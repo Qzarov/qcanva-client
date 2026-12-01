@@ -1506,6 +1506,45 @@ const storageRows = computed<StorageRow[]>(() => {
   color: #8df5f3;
 }
 
+:global(:root[data-theme='light']) .pp {
+  background: rgba(248, 252, 249, 0.96);
+  border-left-color: rgba(20, 48, 28, 0.14);
+  color: #132117;
+}
+
+:global(:root[data-theme='light']) .pp-sec {
+  border-top-color: rgba(20, 48, 28, 0.12);
+}
+
+:global(:root[data-theme='light']) .pp-sec-h,
+:global(:root[data-theme='light']) .pp-kv dt,
+:global(:root[data-theme='light']) .pp-ml-sublabel {
+  color: #425448;
+}
+
+:global(:root[data-theme='light']) .pp-sec-h {
+  font-weight: 600;
+}
+
+:global(:root[data-theme='light']) .pp-exif-summary {
+  background: rgba(20, 48, 28, 0.06);
+  color: #1f3326;
+}
+
+:global(:root[data-theme='light']) .pp-act {
+  background: rgba(20, 48, 28, 0.07);
+  color: #16261b;
+}
+
+:global(:root[data-theme='light']) .pp-act:hover {
+  background: rgba(20, 48, 28, 0.12);
+}
+
+:global(:root[data-theme='light']) .pp-meta-badge {
+  background: rgba(16, 136, 56, 0.14);
+  color: #0c5e28;
+}
+
 :global(:root[data-theme='light']) .pp-ml-tag-person {
   border-color: rgba(13, 148, 136, 0.42);
   background: rgba(13, 148, 136, 0.12);

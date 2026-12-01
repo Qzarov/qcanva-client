@@ -711,6 +711,14 @@ async function toggleViewerAlbum(albumId: string): Promise<void> {
       : currentAlbumIds.value.filter((id) => id !== albumId);
   } finally {
     if (albumMenuBusyId.value === albumId) albumMenuBusyId.value = null;
+    void nextTick(() => {
+      if (!albumMenuOpen.value || !rootEl.value) return;
+      if (!rootEl.value.contains(document.activeElement)) {
+        const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(albumId) : albumId;
+        const btn = albumMenuEl.value?.querySelector<HTMLElement>(`[data-viewer-album-choice="${safeId}"]`);
+        (btn ?? rootEl.value).focus();
+      }
+    });
   }
 }
 
@@ -1880,6 +1888,15 @@ function onTouchEnd(event: TouchEvent): void {
 
 let opener: HTMLElement | null = null;
 
+function onDocKeydown(event: KeyboardEvent): void {
+  if (!rootEl.value) return;
+  if (event.target instanceof Node && rootEl.value.contains(event.target)) return;
+  if (document.querySelector('[data-album-share-dialog], [data-gallery-upload-folder-picker], .dashboard-modal-backdrop')) return;
+  const tag = (event.target as HTMLElement | null)?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  onKeydown(event);
+}
+
 onMounted(async () => {
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   measureStageContentBox();
@@ -1891,6 +1908,7 @@ onMounted(async () => {
     window.addEventListener('resize', measureStageContentBox);
   }
   document.addEventListener('pointerdown', onDocAlbumPointerDown);
+  document.addEventListener('keydown', onDocKeydown);
   loadItem();
   await nextTick();
   measureStageContentBox();
@@ -1909,6 +1927,7 @@ onBeforeUnmount(() => {
     window.removeEventListener('resize', measureStageContentBox);
   }
   document.removeEventListener('pointerdown', onDocAlbumPointerDown);
+  document.removeEventListener('keydown', onDocKeydown);
   releaseStagePointerCapture();
   unbindWindowPointerListeners();
   cleanupFilmstripDrag();
@@ -2406,10 +2425,25 @@ onBeforeUnmount(() => {
     display: none;
   }
   .pv-actions {
-    gap: 4px;
+    gap: 2px;
+  }
+  .pv-icon-btn {
+    width: 32px;
+    height: 32px;
+  }
+  .pv-title-center {
+    text-align: left;
   }
   .pv-sub-line {
-    font-size: 11px;
+    justify-content: flex-start;
+    gap: 3px;
+    font-size: 10.5px;
+  }
+  .pv-name {
+    display: none;
+  }
+  .pv-name + span[aria-hidden='true'] {
+    display: none;
   }
   .pv-stage {
     padding: 8px 12px 14px;
