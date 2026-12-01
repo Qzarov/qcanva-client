@@ -456,4 +456,34 @@ describe('useYandexMediaCache', () => {
 
     localStorage.clear();
   });
+
+  it('B-057/B-058: preserves EXIF takenAt, gpsLat, and gpsLon across cache write/read', async () => {
+    const { fakeFactory } = createFakeIndexedDb(new Map());
+    Object.defineProperty(globalThis, 'indexedDB', {
+      value: fakeFactory,
+      configurable: true,
+      writable: true,
+    });
+    const itemWithExif: YandexItem = {
+      ...makeItem('/Фотокамера/gps.jpg'),
+      takenAt: '2026-06-15T12:34:56Z',
+      gpsLat: 55.7558,
+      gpsLon: 37.6173,
+    };
+
+    await setCachedYandexFolder('/Фотокамера', {
+      items: [itemWithExif],
+      nextCursor: null,
+      hasMore: false,
+      savedAt: 700_000,
+    });
+
+    const cached = await getCachedYandexFolder('/Фотокамера');
+    expect(cached?.items[0]).toMatchObject({
+      path: '/Фотокамера/gps.jpg',
+      takenAt: '2026-06-15T12:34:56Z',
+      gpsLat: 55.7558,
+      gpsLon: 37.6173,
+    });
+  });
 });

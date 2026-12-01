@@ -288,7 +288,8 @@ describe('DashboardView B-001 & B-005 regressions', () => {
 
       const dropzone = wrapper.get('[data-dashboard-dropzone]');
       await dropzone.trigger('dragenter', { dataTransfer: { types: ['Files'] } });
-      expect(wrapper.find('[data-drop-overlay]').exists()).toBe(true);
+      // B-060: central blocking DriveUploadOverlay is suppressed in Gallery mode
+      expect(wrapper.find('[data-drop-overlay]').exists()).toBe(false);
 
       const img1 = new File(['a'], 'sunset.jpg', { type: 'image/jpeg' });
       await dropzone.trigger('drop', { dataTransfer: { types: ['Files'], files: [img1] } });

@@ -8,15 +8,22 @@ import {
 import { onAuthCleared } from '../../api/client';
 import {
   photosApi,
+  type DateSubKey,
   type FeedParams,
   type FeedPeriod,
+  type FolderAlbumSubKey,
   type SortKey,
   type SortSpec,
   type SubKey,
 } from '../../api/photos';
 
-export type SubSortKey = 'folder' | 'album';
+export type SubSortKey = 'date' | 'folder' | 'album';
 export type CaptionKey = 'folder' | 'album' | 'size' | 'access';
+export type PhotosViewSubs = {
+  date: DateSubKey;
+  folder: FolderAlbumSubKey;
+  album: FolderAlbumSubKey;
+};
 
 export type PhotosViewState = {
   /** Active sort keys in priority order; direction and sub are derived from dirs/subs. */
@@ -24,7 +31,7 @@ export type PhotosViewState = {
   /** Remembered direction (desc flag) per key, also for keys that are not in sort. */
   dirs: Record<SortKey, boolean>;
   /** Remembered sub-sort per key, also for keys that are not in sort. */
-  subs: Record<SubSortKey, SubKey>;
+  subs: PhotosViewSubs;
   period: FeedPeriod;
   filter: 'all' | 'photo' | 'video' | 'fav';
   captions: CaptionKey[];
@@ -40,15 +47,22 @@ export const PHOTOS_VIEW_SAVE_DELAY_MS = 500;
 
 const VALID_SORT_KEYS = new Set<string>(['date', 'folder', 'album', 'size']);
 const VALID_SUB_KEYS = new Set<string>(['name', 'size', 'created', 'added']);
+const VALID_DATE_SUB_KEYS = new Set<string>(['taken', 'uploaded', 'modified']);
 const VALID_CAPTION_KEYS = new Set<string>(['folder', 'album', 'size', 'access']);
 const VALID_PERIODS = new Set<string>(['day', 'month', 'year']);
 const VALID_TILES = new Set<string>(['s', 'm', 'l']);
 
-const SUB_CYCLE: Record<SubKey, SubKey> = {
+const SUB_CYCLE: Record<FolderAlbumSubKey, FolderAlbumSubKey> = {
   name: 'size',
   size: 'created',
   created: 'added',
   added: 'name',
+};
+
+const DATE_SUB_CYCLE: Record<DateSubKey, DateSubKey> = {
+  taken: 'uploaded',
+  uploaded: 'modified',
+  modified: 'taken',
 };
 
 const TILE_CYCLE: Record<'s' | 'm' | 'l', 's' | 'm' | 'l'> = {
@@ -58,6 +72,33 @@ const TILE_CYCLE: Record<'s' | 'm' | 'l', 's' | 'm' | 'l'> = {
 };
 
 const SORT_KEYS: SortKey[] = ['date', 'folder', 'album', 'size'];
+
+export function defaultSubFor(key: 'date'): DateSubKey;
+export function defaultSubFor(key: 'folder' | 'album'): FolderAlbumSubKey;
+export function defaultSubFor(key: SubSortKey): SubKey;
+export function defaultSubFor(key: SubSortKey): SubKey {
+  return key === 'date' ? 'taken' : 'name';
+}
+
+export function parseSortSpec(raw: string): SortSpec | null {
+  const parts = raw.trim().split(':');
+  const key = parts[0];
+  if (!key || !VALID_SORT_KEYS.has(key)) return null;
+  const dirStr = parts[1];
+  const desc = dirStr === 'asc' ? false : true;
+  const subRaw = parts[2];
+  if (key === 'date') {
+    const sub: DateSubKey =
+      subRaw && VALID_DATE_SUB_KEYS.has(subRaw) ? (subRaw as DateSubKey) : 'taken';
+    return { key: 'date', desc, sub };
+  }
+  if (key === 'folder' || key === 'album') {
+    const sub: FolderAlbumSubKey =
+      subRaw && VALID_SUB_KEYS.has(subRaw) ? (subRaw as FolderAlbumSubKey) : 'name';
+    return { key, desc, sub };
+  }
+  return { key: key as SortKey, desc };
+}
 
 function uniformDirs(desc: boolean): Record<SortKey, boolean> {
   return { date: desc, folder: desc, album: desc, size: desc };
@@ -71,14 +112,14 @@ function defaultDirs(): Record<SortKey, boolean> {
   return uniformDirs(true);
 }
 
-function defaultSubs(): Record<SubSortKey, SubKey> {
-  return { folder: 'name', album: 'name' };
+function defaultSubs(): PhotosViewSubs {
+  return { date: 'taken', folder: 'name', album: 'name' };
 }
 
-function makeSpec(key: SortKey, dirs: Record<SortKey, boolean>, subs: Record<SubSortKey, SubKey>): SortSpec {
-  return key === 'folder' || key === 'album'
-    ? { key, desc: dirs[key], sub: subs[key] }
-    : { key, desc: dirs[key] };
+function makeSpec(key: SortKey, dirs: Record<SortKey, boolean>, subs: PhotosViewSubs): SortSpec {
+  if (key === 'date') return { key: 'date', desc: dirs.date, sub: subs.date };
+  if (key === 'folder' || key === 'album') return { key, desc: dirs[key], sub: subs[key] };
+  return { key, desc: dirs[key] };
 }
 
 /** Rebuilds sort specs from the active key order and the per-key maps. */
@@ -123,10 +164,17 @@ function normalizeSort(raw: unknown, defaultSort: SortSpec[]): SortSpec[] {
 
           if (key === 'folder' || key === 'album') {
             const rawSub = (item as { sub?: unknown }).sub;
-            const sub: SubKey =
+            const sub: FolderAlbumSubKey =
               typeof rawSub === 'string' && VALID_SUB_KEYS.has(rawSub)
-                ? (rawSub as SubKey)
+                ? (rawSub as FolderAlbumSubKey)
                 : 'name';
+            result.push({ key, desc, sub });
+          } else if (key === 'date') {
+            const rawSub = (item as { sub?: unknown }).sub;
+            const sub: DateSubKey =
+              typeof rawSub === 'string' && VALID_DATE_SUB_KEYS.has(rawSub)
+                ? (rawSub as DateSubKey)
+                : 'taken';
             result.push({ key, desc, sub });
           } else {
             result.push({ key, desc });
@@ -216,9 +264,13 @@ export function normalizePhotosViewState(raw: unknown): PhotosViewState {
   const dirs = uniformDirs(unifiedDesc);
   const subs = defaultSubs();
   if (obj.subs && typeof obj.subs === 'object' && !Array.isArray(obj.subs)) {
+    const rawDateSub = (obj.subs as Record<string, unknown>).date;
+    if (typeof rawDateSub === 'string' && VALID_DATE_SUB_KEYS.has(rawDateSub)) {
+      subs.date = rawDateSub as DateSubKey;
+    }
     for (const k of ['folder', 'album'] as const) {
       const v = (obj.subs as Record<string, unknown>)[k];
-      if (typeof v === 'string' && VALID_SUB_KEYS.has(v)) subs[k] = v as SubKey;
+      if (typeof v === 'string' && VALID_SUB_KEYS.has(v)) subs[k] = v as FolderAlbumSubKey;
     }
   }
   // Only the key order of the stored sort is used; direction and sub come from dirs/subs.
@@ -487,8 +539,31 @@ function toggleGlobalDir(): void {
 }
 
 function cycleSub(k: SubSortKey): void {
+  mutate((prev) => {
+    if (k === 'date') {
+      return withDerivedSort({
+        ...prev,
+        subs: { ...prev.subs, date: DATE_SUB_CYCLE[prev.subs.date] },
+      });
+    }
+    return withDerivedSort({
+      ...prev,
+      subs: { ...prev.subs, [k]: SUB_CYCLE[prev.subs[k]] },
+    });
+  });
+}
+
+function setSub(k: SubSortKey, sub: SubKey): void {
+  if (k === 'date') {
+    if (!VALID_DATE_SUB_KEYS.has(sub)) return;
+    mutate((prev) =>
+      withDerivedSort({ ...prev, subs: { ...prev.subs, date: sub as DateSubKey } }),
+    );
+    return;
+  }
+  if (!VALID_SUB_KEYS.has(sub)) return;
   mutate((prev) =>
-    withDerivedSort({ ...prev, subs: { ...prev.subs, [k]: SUB_CYCLE[prev.subs[k]] } }),
+    withDerivedSort({ ...prev, subs: { ...prev.subs, [k]: sub as FolderAlbumSubKey } }),
   );
 }
 
@@ -552,6 +627,7 @@ export function usePhotosView(): {
   setAllDirs(desc: boolean): void;
   toggleGlobalDir(): void;
   cycleSub(k: SubSortKey): void;
+  setSub(k: SubSortKey, sub: SubKey): void;
   setPeriod(p: FeedPeriod): void;
   setFilter(f: PhotosViewState['filter']): void;
   toggleCaption(c: CaptionKey): void;
@@ -573,6 +649,7 @@ export function usePhotosView(): {
     setAllDirs,
     toggleGlobalDir,
     cycleSub,
+    setSub,
     setPeriod,
     setFilter,
     toggleCaption,

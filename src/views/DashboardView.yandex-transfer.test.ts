@@ -769,12 +769,13 @@ describe('DashboardView B-052/B-053/B-054 Yandex Disk wiring', () => {
     await flushPromises();
     expect(vm.isExternalDraggingOver).toBe(false);
 
-    // Editable album in Медиа: @upload-files and OS drop upload to 'root' + addItems(albumId, fileIds)
+    // Editable album in Медиа: central DriveUploadOverlay is suppressed in gallery mode (B-060),
+    // while @upload-files and OS drop still upload to 'root' + addItems(albumId, fileIds)
     const dropzone = wrapper.get('[data-dashboard-dropzone]');
     vm.onGallerySelectAlbum('alb-edit');
     await flushPromises();
     await dropzone.trigger('dragenter', { dataTransfer: { types: ['Files'] } });
-    expect(wrapper.find('[data-drop-overlay]').exists()).toBe(true);
+    expect(wrapper.find('[data-drop-overlay]').exists()).toBe(false);
 
     vi.mocked(driveApi.uploadFile).mockClear();
     vi.mocked(spacesApi.addItems).mockClear();

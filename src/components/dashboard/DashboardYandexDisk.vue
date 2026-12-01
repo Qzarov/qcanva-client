@@ -227,6 +227,8 @@
       :x="ctxMenu.x"
       :y="ctxMenu.y"
       :items="ctxMenu.items"
+      :yandex-context="true"
+      :can-open-new-tab="ctxMenu.items.length === 1"
       :can-create="ctxCanCreate"
       :create-options="yandexCreateOptions"
       :can-share="ctxCanShare"
@@ -241,6 +243,7 @@
       :can-delete="true"
       @close="ctxMenu.open = false"
       @open="onCtxOpen"
+      @open-new-tab="onCtxOpenNewTab"
       @create-item="onCtxCreateItem"
       @share="onCtxShare"
       @add-to-album="onCtxAddToAlbum"
@@ -318,6 +321,8 @@ const emit = defineEmits<{
   'open-markdown': [file: YandexItem];
   'import-to-qspace': [paths: string[]];
   move: [paths: string[]];
+  'share-items': [items: YandexItem[]];
+  'open-new-tab': [item: YandexItem];
   /** Something changed on the Disk: the sidebar tree reads again. */
   changed: [];
   feedback: [type: 'success' | 'error', message: string];
@@ -635,7 +640,7 @@ const yandexCreateOptions = computed<ExplorerContextMenuCreateOption[]>(() => [
   { id: 'markdown', label: t('createOptionMarkdown'), icon: 'markdown' },
   { id: 'upload', label: t('driveUploadFiles'), icon: 'upload' },
 ]);
-const ctxCanShare = computed(() => ctxMenu.raw.length === 1 && ctxMenu.raw[0]?.type === 'file');
+const ctxCanShare = computed(() => ctxMenu.raw.length >= 1);
 const ctxCanDownload = computed(() => ctxMenu.raw.length > 0 && ctxMenu.raw.every((item) => item.type === 'file'));
 const ctxCanAddToAlbum = computed(() => ctxMenu.raw.length > 0);
 const ctxCanFavorite = computed(() => ctxMenu.raw.length > 0 && ctxMenu.raw.every((item) => isMedia(item)));
@@ -688,6 +693,30 @@ function onCtxOpen(entry: ExplorerContextMenuItem): void {
   else open(found);
 }
 
+function buildYandexNewTabHref(item: YandexItem): string {
+  if (item.type === 'dir') {
+    const params = new URLSearchParams({ space: 'yandex', path: item.path });
+    return `/dashboard?${params.toString()}`;
+  }
+  const parent = yandexParentPath(item.path);
+  if (isMedia(item)) {
+    const params = new URLSearchParams({ yandexPhoto: item.path, yandexPath: parent });
+    return `/dashboard?${params.toString()}`;
+  }
+  const params = new URLSearchParams({ space: 'yandex', path: parent, yandexFile: item.path });
+  return `/dashboard?${params.toString()}`;
+}
+
+function onCtxOpenNewTab(entry: ExplorerContextMenuItem): void {
+  const found = findCtxRaw(entry);
+  if (!found) return;
+  emit('open-new-tab', found);
+  const href = buildYandexNewTabHref(found);
+  if (typeof window !== 'undefined' && typeof window.open === 'function') {
+    window.open(href, '_blank', 'noopener');
+  }
+}
+
 function onCtxCreateItem(kind: string, entries: ReadonlyArray<ExplorerContextMenuItem>): void {
   const found = findCtxRaw(entries[0]);
   const targetPath = found && found.type === 'dir' ? found.path : props.path;
@@ -701,8 +730,15 @@ function onCtxCreateItem(kind: string, entries: ReadonlyArray<ExplorerContextMen
 }
 
 function onCtxShare(entries: ReadonlyArray<ExplorerContextMenuItem>): void {
-  const found = findCtxRaw(entries[0]);
-  if (found) void copyLink(found);
+  const resolved = entries
+    .map((entry) => findCtxRaw(entry))
+    .filter((item): item is YandexItem => Boolean(item));
+  if (resolved.length === 0) return;
+  if (resolved.length >= 2) {
+    emit('share-items', resolved);
+    return;
+  }
+  void copyLink(resolved[0]!);
 }
 
 async function onCtxAddToAlbum(albumId: string | undefined, entries: ReadonlyArray<ExplorerContextMenuItem>): Promise<void> {

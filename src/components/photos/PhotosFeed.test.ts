@@ -2137,4 +2137,70 @@ describe('PhotosFeed', () => {
 
     w.unmount();
   });
+
+  it('B-057 & B-060: regroups and re-sorts mixed items by date sub-mode (taken/uploaded/modified) and highlights hovered upload drop tile', async () => {
+    const Feed = await load();
+    const { effectiveItemDate } = await import('./groupTitle');
+
+    const itemA = {
+      ...mkItem(1, {
+        fileId: 'f-a',
+        name: 'a.jpg',
+        takenAt: '2026-01-10T10:00:00Z',
+        localTakenAt: '2026-01-10T10:00:00',
+        uploadedAt: '2026-05-01T10:00:00Z',
+        modifiedAt: '2026-03-01T10:00:00Z',
+        folderId: 'fold-1',
+      }),
+    };
+    const itemB = {
+      ...mkItem(2, {
+        fileId: 'yandex:/Trip/b.jpg',
+        name: 'b.jpg',
+        takenAt: '2026-04-15T10:00:00Z',
+        localTakenAt: '2026-04-15T10:00:00',
+        uploadedAt: '2026-02-01T10:00:00Z',
+        modifiedAt: '2026-06-01T10:00:00Z',
+        folderId: '/Trip',
+      }),
+    };
+
+    expect(effectiveItemDate(itemA, 'taken')).toBe('2026-01-10T10:00:00');
+    expect(effectiveItemDate(itemA, 'uploaded')).toBe('2026-05-01T10:00:00Z');
+    expect(effectiveItemDate(itemA, 'modified')).toBe('2026-03-01T10:00:00Z');
+
+    const w = mountFeed(Feed, {
+      externalItems: [itemA, itemB],
+      externalFeedKey: 'mixed',
+      params: params({ period: 'month', levels: ['date'], sort: [{ key: 'date', desc: true, sub: 'taken' }] }),
+      uploadDropFileId: 'yandex:/Trip/b.jpg',
+      uploadDropFolderLabel: 'Trip',
+    });
+    await settle();
+
+    // Taken desc: itemB (2026-04) comes before itemA (2026-01)
+    const idsTaken = w.findAll('[data-file-id]').map((el) => el.attributes('data-file-id'));
+    expect(idsTaken).toEqual(['yandex:/Trip/b.jpg', 'f-a']);
+
+    // B-060: hovered upload drop tile gets highlight class & floating folder badge
+    const dropTile = w.get('[data-file-id="yandex:/Trip/b.jpg"]');
+    expect(dropTile.classes()).toContain('is-upload-drop-target');
+    expect(dropTile.get('[data-tile-drop-badge]').text()).toContain('Trip');
+
+    // Uploaded desc: itemA (2026-05) comes before itemB (2026-02)
+    await w.setProps({
+      params: params({ period: 'month', levels: ['date'], sort: [{ key: 'date', desc: true, sub: 'uploaded' }] }),
+    });
+    await settle();
+    expect(w.findAll('[data-file-id]').map((el) => el.attributes('data-file-id'))).toEqual(['f-a', 'yandex:/Trip/b.jpg']);
+
+    // Modified desc: itemB (2026-06) comes before itemA (2026-03)
+    await w.setProps({
+      params: params({ period: 'month', levels: ['date'], sort: [{ key: 'date', desc: true, sub: 'modified' }] }),
+    });
+    await settle();
+    expect(w.findAll('[data-file-id]').map((el) => el.attributes('data-file-id'))).toEqual(['yandex:/Trip/b.jpg', 'f-a']);
+
+    w.unmount();
+  });
 });

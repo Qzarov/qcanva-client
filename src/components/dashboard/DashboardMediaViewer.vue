@@ -25,9 +25,105 @@
         </button>
         <div class="media-viewer-title">
           <span class="media-viewer-name" :title="current.name" data-media-name>{{ current.name }}</span>
-          <span v-if="dateLabel" class="media-viewer-date">{{ dateLabel }}</span>
+          <span v-if="subtitleMeta" class="media-viewer-date">
+            <span v-if="dateLabel">{{ dateLabel }}</span>
+            <span v-if="dimensionsLabel" data-viewer-dimensions>{{ dateLabel ? ' · ' : '' }}{{ dimensionsLabel }}</span>
+            <span v-if="fileSizeLabel" data-viewer-size>{{ dateLabel || dimensionsLabel ? ' · ' : '' }}{{ fileSizeLabel }}</span>
+          </span>
         </div>
         <span v-if="items.length > 1" class="media-viewer-count" aria-hidden="true">{{ index + 1 }} / {{ items.length }}</span>
+        <button
+          v-if="current.share"
+          type="button"
+          class="media-viewer-icon"
+          :aria-label="t('galleryShare')"
+          :title="t('galleryShare')"
+          data-viewer-share
+          @click="current.share?.()"
+        >
+          <Share2 :size="19" aria-hidden="true" />
+        </button>
+        <div v-if="canAlbumCurrent" ref="albumWrapEl" class="mv-album-wrap">
+          <button
+            ref="albumBtnEl"
+            type="button"
+            class="media-viewer-icon"
+            :class="{ active: albumMenuOpen || currentAlbumIds.length > 0 }"
+            :aria-expanded="albumMenuOpen"
+            aria-haspopup="menu"
+            :aria-label="t('galleryAddToAlbum')"
+            :title="t('galleryAddToAlbum')"
+            data-viewer-album
+            @click.stop="toggleAlbumMenu"
+          >
+            <FolderPlus :size="19" aria-hidden="true" />
+          </button>
+          <Transition name="mv-pop">
+            <div
+              v-if="albumMenuOpen"
+              class="mv-album-menu"
+              role="menu"
+              :aria-label="t('galleryAddToAlbum')"
+              data-viewer-album-menu
+              @click.stop
+              @pointerdown.stop
+            >
+              <div class="mv-album-menu-head">{{ t('galleryAddToAlbum') }}</div>
+              <div v-if="albumMenuLoading" class="mv-album-menu-note">{{ t('photosLoading') }}</div>
+              <div v-else class="mv-album-menu-list">
+                <button
+                  v-for="alb in albumMenuList"
+                  :key="alb.id"
+                  type="button"
+                  role="menuitemcheckbox"
+                  class="mv-album-item"
+                  :class="{ 'is-member': currentAlbumIds.includes(alb.id) }"
+                  :aria-checked="currentAlbumIds.includes(alb.id)"
+                  :data-viewer-album-choice="alb.id"
+                  :disabled="albumMenuBusyId === alb.id"
+                  @click.stop="toggleViewerAlbum(alb.id)"
+                >
+                  <span class="mv-album-item-name">{{ alb.name }}</span>
+                  <Check v-if="currentAlbumIds.includes(alb.id)" :size="14" class="mv-album-check" aria-hidden="true" />
+                </button>
+              </div>
+              <div class="mv-album-menu-sep" role="separator"></div>
+              <form v-if="creatingNewAlbum" class="mv-album-new-form" @submit.prevent="submitNewViewerAlbum">
+                <input
+                  ref="newAlbumInputEl"
+                  v-model="newAlbumName"
+                  type="text"
+                  class="mv-album-new-input"
+                  maxlength="120"
+                  :placeholder="t('photosNewAlbumName')"
+                  data-viewer-new-album-input
+                  @keydown.stop="onNewAlbumInputKeydown"
+                />
+                <button
+                  type="submit"
+                  class="mv-album-new-submit"
+                  :aria-label="t('create')"
+                  :title="t('create')"
+                  :disabled="!newAlbumName.trim() || albumMenuCreating"
+                  data-viewer-new-album-submit
+                >
+                  <Check :size="14" aria-hidden="true" />
+                </button>
+              </form>
+              <button
+                v-else
+                type="button"
+                role="menuitem"
+                class="mv-album-item mv-album-new-trigger"
+                data-viewer-new-album-trigger
+                @click.stop="startNewViewerAlbum"
+              >
+                <Plus :size="14" aria-hidden="true" />
+                <span>{{ t('photosPanelNewAlbum') }}</span>
+              </button>
+            </div>
+          </Transition>
+        </div>
         <button type="button" class="media-viewer-icon" :aria-label="t('download')" :title="t('download')" data-media-download @click="current.download()">
           <Download :size="20" aria-hidden="true" />
         </button>
@@ -63,6 +159,7 @@
             playsinline
             preload="metadata"
             data-media-video
+            @loadedmetadata="onVideoLoadedMetadata"
             @error="videoFailed = true"
           ></video>
           <div v-else class="media-viewer-video-note" data-media-video-note>
@@ -88,8 +185,10 @@
           data-media-image
           :data-media-full="shownSrc === fullSrc || undefined"
           :data-media-zoom="zoom.scale > 1 ? zoom.scale.toFixed(2) : undefined"
+          @load="onImageLoad"
+          @click.stop
           @error="onImageError"
-          @dblclick="onDoubleClick"
+          @dblclick.stop="onDoubleClick"
         />
         <p v-else class="media-viewer-note" data-media-unavailable>{{ loading ? t('driveLoading') : t('mediaViewerUnavailable') }}</p>
         <!-- The original loads out of sight and swaps in once it is ready. -->
@@ -113,8 +212,18 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { ChevronLeft, ChevronRight, Download, X } from '@lucide/vue';
+import { Check, ChevronLeft, ChevronRight, Download, FolderPlus, Plus, Share2, X } from '@lucide/vue';
+import { formatFileSize } from '../../api/drive';
+import { isPhotosMock, type Album } from '../../api/photos';
+import { spacesApi } from '../../api/spaces';
 import { useI18n } from '../../composables/useI18n';
+import { useSpaces } from '../../composables/useSpaces';
+import {
+  addGalleryAlbumItems,
+  createGalleryAlbum,
+  listGalleryAlbums,
+  removeGalleryAlbumItems,
+} from '../photos/usePhotoSelectionActions';
 
 export type MediaViewerItem = {
   key: string;
@@ -122,11 +231,20 @@ export type MediaViewerItem = {
   /** A video plays in the viewer; anything else shows as a picture. */
   kind?: 'image' | 'video';
   date?: string | null;
+  width?: number | null;
+  height?: number | null;
+  sizeBytes?: number | null;
+  size?: number | null;
+  fileId?: string | null;
+  yandexPath?: string | null;
+  albumIds?: string[];
+  canAlbum?: boolean;
   /** Shown at once, if there is one. */
   preview: string | null;
   /** The original, asked for when the picture is opened. */
   loadFull: () => Promise<string | null>;
   download: () => void | Promise<void>;
+  share?: () => void | Promise<void>;
 };
 
 const props = defineProps<{ items: readonly MediaViewerItem[]; start: number }>();
@@ -188,10 +306,147 @@ function go(next: number) {
   if (next < 0 || next >= props.items.length) return;
   index.value = next;
 }
+const albumWrapEl = ref<HTMLElement | null>(null);
+const albumBtnEl = ref<HTMLButtonElement | null>(null);
+const newAlbumInputEl = ref<HTMLInputElement | null>(null);
+const albumMenuOpen = ref(false);
+const albumMenuLoading = ref(false);
+const albumMenuBusyId = ref<string | null>(null);
+const albumMenuList = ref<Album[]>([]);
+const creatingNewAlbum = ref(false);
+const newAlbumName = ref('');
+const albumMenuCreating = ref(false);
+const currentAlbumIds = ref<string[]>([...(current.value?.albumIds ?? [])]);
+
+const canAlbumCurrent = computed(() => {
+  const it = current.value;
+  if (!it) return false;
+  if (it.canAlbum === false) return false;
+  return Boolean(it.canAlbum || it.fileId || it.yandexPath);
+});
+
+function closeAlbumMenu(restoreFocus = false): void {
+  if (!albumMenuOpen.value) return;
+  albumMenuOpen.value = false;
+  creatingNewAlbum.value = false;
+  newAlbumName.value = '';
+  if (restoreFocus) void nextTick(() => albumBtnEl.value?.focus());
+}
+
+async function loadEditableAlbums(): Promise<Album[]> {
+  const all = await listGalleryAlbums();
+  if (typeof isPhotosMock === 'function' && isPhotosMock()) return all;
+  const roIds = new Set(
+    useSpaces().spaces.value
+      .filter((s) => s.role === 'viewer')
+      .map((s) => s.id),
+  );
+  return roIds.size ? all.filter((a) => !roIds.has(a.id)) : all;
+}
+
+async function toggleAlbumMenu(): Promise<void> {
+  if (albumMenuOpen.value) {
+    closeAlbumMenu(false);
+    return;
+  }
+  albumMenuOpen.value = true;
+  creatingNewAlbum.value = false;
+  newAlbumName.value = '';
+  albumMenuLoading.value = true;
+  try {
+    albumMenuList.value = await loadEditableAlbums();
+  } catch {
+    albumMenuList.value = [];
+  } finally {
+    albumMenuLoading.value = false;
+  }
+}
+
+async function toggleViewerAlbum(albumId: string): Promise<void> {
+  const it = current.value;
+  if (!it || albumMenuBusyId.value) return;
+  const wasMember = currentAlbumIds.value.includes(albumId);
+  const nextIds = wasMember
+    ? currentAlbumIds.value.filter((id) => id !== albumId)
+    : [...currentAlbumIds.value, albumId];
+  albumMenuBusyId.value = albumId;
+  currentAlbumIds.value = nextIds;
+  try {
+    if (it.yandexPath) {
+      if (wasMember) await spacesApi.removeItems(albumId, { yandexPaths: [it.yandexPath] });
+      else await spacesApi.addItems(albumId, { yandexPaths: [it.yandexPath] });
+    } else if (it.fileId) {
+      if (wasMember) await removeGalleryAlbumItems(albumId, [it.fileId]);
+      else await addGalleryAlbumItems(albumId, [it.fileId]);
+    }
+  } catch {
+    currentAlbumIds.value = wasMember
+      ? (currentAlbumIds.value.includes(albumId) ? currentAlbumIds.value : [...currentAlbumIds.value, albumId])
+      : currentAlbumIds.value.filter((id) => id !== albumId);
+  } finally {
+    if (albumMenuBusyId.value === albumId) albumMenuBusyId.value = null;
+  }
+}
+
+function startNewViewerAlbum(): void {
+  creatingNewAlbum.value = true;
+  newAlbumName.value = '';
+  void nextTick(() => newAlbumInputEl.value?.focus());
+}
+
+function onNewAlbumInputKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    creatingNewAlbum.value = false;
+    newAlbumName.value = '';
+  }
+}
+
+async function submitNewViewerAlbum(): Promise<void> {
+  const it = current.value;
+  const name = newAlbumName.value.trim();
+  if (!it || !name || albumMenuCreating.value) return;
+  albumMenuCreating.value = true;
+  try {
+    const { id } = await createGalleryAlbum(name);
+    if (it.yandexPath) await spacesApi.addItems(id, { yandexPaths: [it.yandexPath] });
+    else if (it.fileId) await addGalleryAlbumItems(id, [it.fileId]);
+    if (!currentAlbumIds.value.includes(id)) currentAlbumIds.value = [...currentAlbumIds.value, id];
+    creatingNewAlbum.value = false;
+    newAlbumName.value = '';
+    try {
+      albumMenuList.value = await loadEditableAlbums();
+    } catch {
+      albumMenuList.value = [...albumMenuList.value, { id, name, count: 1, bytes: 0, createdAt: '', addedAt: '', coverFileIds: [] }];
+    }
+  } catch {
+    // Keep input open so user can retry or cancel
+  } finally {
+    albumMenuCreating.value = false;
+  }
+}
+
+function onDocAlbumPointerDown(event: PointerEvent): void {
+  if (!albumMenuOpen.value) return;
+  const target = event.target as Node | null;
+  if (target && albumWrapEl.value?.contains(target)) return;
+  closeAlbumMenu(false);
+}
+
 watch(index, () => {
+  closeAlbumMenu(false);
+  currentAlbumIds.value = [...(current.value?.albumIds ?? [])];
   resetZoom();
   void show();
 });
+
+watch(
+  () => (current.value?.albumIds ?? []).join(','),
+  (joined) => {
+    currentAlbumIds.value = joined ? joined.split(',').filter(Boolean) : [];
+  },
+);
 
 // ----- zoom: a picture, 1x to 5x, around the point under the fingers or the cursor
 const MAX_SCALE = 5;
@@ -290,8 +545,45 @@ let suppressClick = false;
 const zoomable = (event: Event) =>
   !isVideo.value && Boolean(imageEl.value) && !(event.target as Element | null)?.closest?.('button, video');
 
+const resolvedDimensions = ref<{ width: number; height: number } | null>(null);
+watch(
+  current,
+  (item) => {
+    resolvedDimensions.value =
+      item?.width && item?.height && item.width > 0 && item.height > 0
+        ? { width: item.width, height: item.height }
+        : null;
+  },
+  { immediate: true },
+);
+const dimensionsLabel = computed(() => {
+  const dims = resolvedDimensions.value;
+  return dims && dims.width > 0 && dims.height > 0 ? `${Math.round(dims.width)} × ${Math.round(dims.height)}` : '';
+});
+const fileSizeLabel = computed(() => {
+  const bytes = current.value?.sizeBytes ?? current.value?.size;
+  return typeof bytes === 'number' && Number.isFinite(bytes) && bytes > 0 ? formatFileSize(bytes) : '';
+});
+const subtitleMeta = computed(() => Boolean(dateLabel.value || dimensionsLabel.value || fileSizeLabel.value));
+
+function onImageLoad(event: Event) {
+  const el = event.target as HTMLImageElement | null;
+  if (!el || el.naturalWidth <= 0 || el.naturalHeight <= 0) return;
+  if (!resolvedDimensions.value || shownSrc.value === fullSrc.value || el.naturalWidth > resolvedDimensions.value.width) {
+    resolvedDimensions.value = { width: el.naturalWidth, height: el.naturalHeight };
+  }
+}
+
+function onVideoLoadedMetadata(event: Event) {
+  const el = event.target as HTMLVideoElement | null;
+  if (!el || el.videoWidth <= 0 || el.videoHeight <= 0) return;
+  if (!resolvedDimensions.value) {
+    resolvedDimensions.value = { width: el.videoWidth, height: el.videoHeight };
+  }
+}
+
 function onStageClick() {
-  if (suppressClick) {
+  if (suppressClick || zoom.scale > 1.001) {
     suppressClick = false;
     return;
   }
@@ -385,7 +677,13 @@ function close() {
 const inPlayer = (event: Event) => event.target instanceof HTMLVideoElement;
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') close();
+  if (event.key === 'Escape') {
+    if (albumMenuOpen.value) {
+      closeAlbumMenu(true);
+    } else {
+      close();
+    }
+  }
   else if (inPlayer(event)) return;
   else if (event.key === 'ArrowLeft') go(index.value - 1);
   else if (event.key === 'ArrowRight') go(index.value + 1);
@@ -416,6 +714,7 @@ function onTouchEnd(event: TouchEvent) {
 let referrerMeta: HTMLMetaElement | null = null;
 onMounted(() => {
   if (typeof document === 'undefined') return;
+  document.addEventListener('pointerdown', onDocAlbumPointerDown, true);
   referrerMeta = document.createElement('meta');
   referrerMeta.name = 'referrer';
   referrerMeta.content = 'no-referrer';
@@ -423,6 +722,9 @@ onMounted(() => {
   document.head.appendChild(referrerMeta);
 });
 onBeforeUnmount(() => {
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('pointerdown', onDocAlbumPointerDown, true);
+  }
   referrerMeta?.remove();
   referrerMeta = null;
 });
@@ -470,10 +772,157 @@ onMounted(async () => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.media-viewer-date,
+.media-viewer-date {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
 .media-viewer-count {
   font-size: 12px;
-  color: rgba(255, 255, 255, 0.6);
+  color: rgba(255, 255, 255, 0.72);
+  white-space: nowrap;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.mv-album-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.mv-album-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  min-width: 220px;
+  max-width: min(280px, calc(100vw - 24px));
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(14, 24, 17, 0.94);
+  border: 1px solid rgba(140, 255, 140, 0.24);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(20px) saturate(1.25);
+  -webkit-backdrop-filter: blur(20px) saturate(1.25);
+  color: #f0fff0;
+}
+.mv-album-menu-head {
+  padding: 5px 8px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: rgba(210, 245, 215, 0.78);
+}
+.mv-album-menu-note {
+  padding: 8px;
+  font-size: 12.5px;
+  color: rgba(210, 245, 215, 0.7);
+}
+.mv-album-menu-list {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mv-album-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.mv-album-item:hover:not(:disabled) {
+  background: rgba(140, 255, 140, 0.14);
+}
+.mv-album-item.is-member {
+  color: #9eff9e;
+  font-weight: 600;
+}
+.mv-album-item-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mv-album-check {
+  flex: none;
+  color: var(--ui-brand, #44cf6e);
+}
+.mv-album-menu-sep {
+  height: 1px;
+  margin: 5px 4px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.mv-album-new-trigger {
+  justify-content: flex-start;
+  color: #9eff9e;
+}
+.mv-album-new-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 2px 0;
+}
+.mv-album-new-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(140, 255, 140, 0.35);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f0fff0;
+  font: inherit;
+  font-size: 12.5px;
+}
+.mv-album-new-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid rgba(140, 255, 140, 0.45);
+  background: rgba(0, 255, 0, 0.2);
+  color: #b8ffb8;
+  cursor: pointer;
+  flex: none;
+}
+.mv-album-new-submit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.mv-album-item:focus-visible,
+.mv-album-new-input:focus-visible,
+.mv-album-new-submit:focus-visible {
+  outline: 2px solid var(--ui-focus, #44cf6e);
+  outline-offset: 2px;
+}
+.mv-pop-enter-active,
+.mv-pop-leave-active {
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+.mv-pop-enter-from,
+.mv-pop-leave-to {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.97);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mv-pop-enter-active,
+  .mv-pop-leave-active {
+    transition: none;
+  }
 }
 .media-viewer-icon {
   display: grid;

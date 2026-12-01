@@ -392,10 +392,10 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     await nextTick();
     expect(wrapper.find('[data-explorer-fab]').exists()).toBe(true);
 
-    // Yandex Disk -> hidden
+    // Yandex Disk -> visible in Batch 13 (B-060)
     (wrapper.vm as any).openYandexPath('/');
     await nextTick();
-    expect(wrapper.find('[data-explorer-fab]').exists()).toBe(false);
+    expect(wrapper.find('[data-explorer-fab]').exists()).toBe(true);
 
     // Album -> hidden
     (wrapper.vm as any).selectDashboardSection({ kind: 'space', spaceId: 'alb-1' });
@@ -407,8 +407,12 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     await nextTick();
     expect(wrapper.find('[data-explorer-fab]').exists()).toBe(false);
 
-    // Gallery -> hidden
+    // Gallery (Медиа) -> visible in Batch 13 (B-060), hidden in Gallery Trash
     await wrapper.get('[data-mode-btn="media"]').trigger('click');
+    await nextTick();
+    expect(wrapper.find('[data-explorer-fab]').exists()).toBe(true);
+
+    (wrapper.vm as any).onGallerySelectSection('trash');
     await nextTick();
     expect(wrapper.find('[data-explorer-fab]').exists()).toBe(false);
   });

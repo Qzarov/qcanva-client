@@ -33,6 +33,7 @@ import {
   isPhotosMock,
   photosApi,
   renditionUrl,
+  type DateSubKey,
   type FeedGroup,
   type FeedItem,
   type FeedParams,
@@ -66,6 +67,7 @@ import {
 import {
   compareFolderHierarchy,
   dateGroupTitle,
+  effectiveItemDate,
   formatDuration,
   groupKeysForItem,
   groupTitle,
@@ -109,6 +111,8 @@ const props = withDefaults(defineProps<{
   externalFeedKey?: string | null;
   selected: Set<string>;
   current: string | null;
+  uploadDropFileId?: string | null;
+  uploadDropFolderLabel?: string | null;
 }>(), {
   tile: undefined,
   tileHeight: undefined,
@@ -127,6 +131,8 @@ const props = withDefaults(defineProps<{
   externalHasMore: false,
   externalLoadingMore: false,
   externalFeedKey: null,
+  uploadDropFileId: null,
+  uploadDropFolderLabel: null,
 });
 
 const emit = defineEmits<{
@@ -867,20 +873,29 @@ function dateOfKey(key: string): number | null {
   return Date.UTC(p.year, (p.month ?? 1) - 1, p.day ?? 1);
 }
 
+function activeDateSub(sort: readonly SortSpec[]): DateSubKey {
+  const spec = sort.find((s) => s.key === 'date');
+  if (spec?.sub === 'uploaded' || spec?.sub === 'modified' || spec?.sub === 'taken') {
+    return spec.sub;
+  }
+  return 'taken';
+}
+
 function pickGroupFor(
   list: FeedGroup[],
   item: FeedItem,
   level: SortKey,
   period: FeedParams['period'],
   prefer?: string,
+  dateSub: DateSubKey = 'taken',
 ): FeedGroup | null {
-  const keys = groupKeysForItem(item, level, period);
+  const keys = groupKeysForItem(item, level, period, dateSub);
   const hit =
     (prefer !== undefined ? list.find((g) => g.key === prefer && keys.includes(g.key)) : undefined) ??
     list.find((g) => keys.includes(g.key));
   if (hit) return hit;
   if (level === 'date') {
-    const target = Date.parse(item.localTakenAt ?? item.takenAt ?? '');
+    const target = Date.parse(effectiveItemDate(item, dateSub) ?? '');
     if (!Number.isNaN(target)) {
       let best: FeedGroup | null = null;
       let bestDiff = Infinity;
@@ -906,30 +921,41 @@ function targetUnits(
   params: FeedParams,
 ): Array<{ group: string; sub?: string }> {
   if (!item) return [];
-  const g = pickGroupFor(list, item, params.levels[0] ?? 'date', params.period, anchor.groupKey);
+  const dateSub = activeDateSub(params.sort);
+  const g = pickGroupFor(list, item, params.levels[0] ?? 'date', params.period, anchor.groupKey, dateSub);
   if (!g) return [];
   const l2 = params.levels[1];
   if (l2 && g.subs && g.subs.length > 0) {
-    const s = pickGroupFor(g.subs, item, l2, params.period, anchor.subKey) ?? g.subs[0]!;
+    const s = pickGroupFor(g.subs, item, l2, params.period, anchor.subKey, dateSub) ?? g.subs[0]!;
     return [{ group: g.key, sub: s.key }];
   }
   return [{ group: g.key }];
 }
 
 const SIZE_ORDER: Record<string, number> = { gt50: 0, '10to50': 1, '3to10': 2, lt3: 3 };
-const itemTimestampCache = new WeakMap<FeedItem, number>();
+const itemTimestampCache: Record<DateSubKey, WeakMap<FeedItem, number>> = {
+  taken: new WeakMap<FeedItem, number>(),
+  uploaded: new WeakMap<FeedItem, number>(),
+  modified: new WeakMap<FeedItem, number>(),
+};
 
-function itemTimestampMs(item: FeedItem): number {
-  const cached = itemTimestampCache.get(item);
+function itemTimestampMs(item: FeedItem, dateSub: DateSubKey = 'taken'): number {
+  const cache = itemTimestampCache[dateSub];
+  const cached = cache.get(item);
   if (cached !== undefined) return cached;
-  const ts = Date.parse(item.localTakenAt ?? item.takenAt ?? '');
+  const ts = Date.parse(effectiveItemDate(item, dateSub) ?? '');
   const ms = Number.isNaN(ts) ? 0 : ts;
-  itemTimestampCache.set(item, ms);
+  cache.set(item, ms);
   return ms;
 }
 
-function externalItemGroupKeys(item: FeedItem, level: SortKey, period: FeedParams['period']): string[] {
-  const keys = groupKeysForItem(item, level, period);
+function externalItemGroupKeys(
+  item: FeedItem,
+  level: SortKey,
+  period: FeedParams['period'],
+  dateSub: DateSubKey = 'taken',
+): string[] {
+  const keys = groupKeysForItem(item, level, period, dateSub);
   if (keys.length > 0) return keys;
   if (level === 'date') return ['unknown'];
   return ['root'];
@@ -1011,12 +1037,17 @@ function populateExternalFolderNames(list: readonly FeedItem[]): void {
 }
 
 function compareFeedItems(a: FeedItem, b: FeedItem, sort: SortSpec[]): number {
-  const specs: SortSpec[] = sort.length > 0 ? sort : [{ key: 'date', desc: true }];
+  const specs: SortSpec[] = sort.length > 0 ? sort : [{ key: 'date', desc: true, sub: 'taken' }];
+  const fallbackDateSub = activeDateSub(specs);
   for (const spec of specs) {
     const dir = spec.desc ? -1 : 1;
     let cmp = 0;
     if (spec.key === 'date') {
-      cmp = itemTimestampMs(a) - itemTimestampMs(b);
+      const sub: DateSubKey =
+        spec.sub === 'uploaded' || spec.sub === 'modified' || spec.sub === 'taken'
+          ? spec.sub
+          : 'taken';
+      cmp = itemTimestampMs(a, sub) - itemTimestampMs(b, sub);
     } else if (spec.key === 'size') {
       cmp = a.bytes - b.bytes;
     } else if (spec.key === 'folder') {
@@ -1030,7 +1061,7 @@ function compareFeedItems(a: FeedItem, b: FeedItem, sort: SortSpec[]): number {
     }
     if (cmp !== 0) return cmp * dir;
   }
-  const timeDiff = itemTimestampMs(b) - itemTimestampMs(a);
+  const timeDiff = itemTimestampMs(b, fallbackDateSub) - itemTimestampMs(a, fallbackDateSub);
   if (timeDiff !== 0) return timeDiff;
   return a.name.localeCompare(b.name);
 }
@@ -1125,10 +1156,11 @@ function buildClientBuckets(
 
   const l1: SortKey = params.levels[0] ?? 'date';
   const l2: SortKey | undefined = params.levels[1];
+  const dateSub = activeDateSub(params.sort);
   const topBuckets = new Map<string, FeedItem[]>();
 
   for (const item of filtered) {
-    for (const k1 of externalItemGroupKeys(item, l1, params.period)) {
+    for (const k1 of externalItemGroupKeys(item, l1, params.period, dateSub)) {
       let bucket = topBuckets.get(k1);
       if (!bucket) {
         bucket = [];
@@ -1147,7 +1179,7 @@ function buildClientBuckets(
     if (l2) {
       const subBuckets = new Map<string, FeedItem[]>();
       for (const item of list1) {
-        for (const k2 of externalItemGroupKeys(item, l2, params.period)) {
+        for (const k2 of externalItemGroupKeys(item, l2, params.period, dateSub)) {
           let sb = subBuckets.get(k2);
           if (!sb) {
             sb = [];
@@ -2625,7 +2657,20 @@ function totalCount(): number {
   return groups.value.reduce((s, g) => s + g.count, 0);
 }
 
-defineExpose({ orderedItems, refresh, refreshAlbums, patchItem, removeItems, loadMore, totalCount });
+function folderLabelForItem(item: FeedItem): string | null {
+  const fid = item.folderId;
+  if (!fid) return null;
+  if (fid === '/') return t('yandexDisk');
+  if (fid.startsWith('/')) {
+    const parts = fid.split('/').filter(Boolean);
+    return parts.length > 0 ? `${t('yandexDisk')} / ${parts.join(' / ')}` : t('yandexDisk');
+  }
+  const fromStorage = storageFolderMap.value.get(fid);
+  if (fromStorage) return fromStorage.path.join(' / ');
+  return folderNames.get(fid) || null;
+}
+
+defineExpose({ orderedItems, findItem, folderLabelForItem, refresh, refreshAlbums, patchItem, removeItems, loadMore, totalCount });
 
 onBeforeUnmount(() => {
   epoch++;
@@ -2740,6 +2785,7 @@ onBeforeUnmount(() => {
                   'is-current': current === tl.item.fileId,
                   cur: current === tl.item.fileId,
                   vid: tl.item.kind === 'video',
+                  'is-upload-drop-target': Boolean(uploadDropFileId && uploadDropFileId === tl.item.fileId),
                   'is-dragging-group': dnd.activeDrag.value?.keys.includes(
                     tl.item.fileId.startsWith('yandex:') ? tl.item.fileId : `photo:${tl.item.fileId}`,
                   ),
@@ -2803,6 +2849,11 @@ onBeforeUnmount(() => {
                   <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" :fill="tl.item.favorite ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" /></svg>
                 </button>
                 <span v-if="tl.item.kind === 'video'" class="pf-badge">▶ {{ formatDuration(tl.item.durationSec) }}</span>
+                <span
+                  v-if="uploadDropFileId && uploadDropFileId === tl.item.fileId && uploadDropFolderLabel"
+                  class="pf-drop-folder-badge"
+                  data-tile-drop-badge
+                >{{ uploadDropFolderLabel }}</span>
               </div>
             </template>
           </div>
@@ -3064,6 +3115,30 @@ onBeforeUnmount(() => {
 .pf-tile.is-dragging-group {
   opacity: 0.42;
   transform: scale(0.96);
+}
+.pf-tile.is-upload-drop-target {
+  outline: 3px solid var(--ui-brand, #44cf6e);
+  outline-offset: -3px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-brand, #44cf6e) 45%, transparent), 0 0 18px color-mix(in srgb, var(--ui-brand, #44cf6e) 55%, transparent);
+  z-index: 6;
+}
+.pf-drop-folder-badge {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 6px;
+  z-index: 5;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: rgba(10, 22, 14, 0.84);
+  border: 1px solid color-mix(in srgb, var(--ui-brand, #44cf6e) 65%, transparent);
+  color: #dcffdc;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
 }
 .pf-img {
   position: relative;

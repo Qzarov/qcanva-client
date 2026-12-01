@@ -3,7 +3,7 @@ import { ArrowUpDown, GripVertical } from '@lucide/vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n, type MessageKey } from '../../composables/useI18n';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
-import type { SortKey, SortSpec, SubKey } from '../../api/photos';
+import type { DateSubKey, SortKey, SortSpec, SubKey } from '../../api/photos';
 import { usePhotosView, type CaptionKey } from './usePhotosView';
 
 const props = withDefaults(defineProps<{
@@ -29,6 +29,7 @@ const {
   toggleSortKey,
   toggleGlobalDir,
   cycleSub,
+  setSub,
   toggleCaption,
   reset,
 } = usePhotosView();
@@ -45,7 +46,15 @@ const SUB_LABEL: Record<SubKey, MessageKey> = {
   size: 'photosSubSize',
   created: 'photosSubCreated',
   added: 'photosSubAdded',
+  taken: 'photosSubTaken',
+  uploaded: 'photosSubUploaded',
+  modified: 'photosSubModified',
 };
+const DATE_SUBS: { v: DateSubKey; label: MessageKey }[] = [
+  { v: 'taken', label: 'photosDateSubTaken' },
+  { v: 'uploaded', label: 'photosDateSubUploaded' },
+  { v: 'modified', label: 'photosDateSubModified' },
+];
 const CAPTIONS: { v: CaptionKey; label: MessageKey }[] = [
   { v: 'folder', label: 'photosCaptionFolder' },
   { v: 'album', label: 'photosCaptionAlbums' },
@@ -96,7 +105,8 @@ const effectiveSort = computed(() =>
 const pillValue = computed(() => {
   const parts = effectiveSort.value.map((s) => {
     const name = t(KEY_LABEL[s.key]).toLocaleLowerCase();
-    return s.sub && s.sub !== 'name' ? `${name} (${t(SUB_LABEL[s.sub])})` : name;
+    const defaultSub = s.key === 'date' ? 'taken' : 'name';
+    return s.sub && s.sub !== defaultSub ? `${name} (${t(SUB_LABEL[s.sub])})` : name;
   });
   return parts.length ? parts.join(`, ${t('photosSortThen')} `) : t('photosSortDefault');
 });
@@ -138,17 +148,17 @@ let stopDrag: (() => void) | null = null;
 
 function buildSortSpecs(keys: SortKey[]): SortSpec[] {
   const desc = globalDesc.value;
-  return keys.map((key) =>
-    isSubKey(key)
-      ? { key, desc, sub: state.value.subs[key] }
-      : { key, desc },
-  );
+  return keys.map((key) => {
+    if (key === 'date') return { key: 'date', desc, sub: state.value.subs.date };
+    if (isSubKey(key)) return { key, desc, sub: state.value.subs[key] };
+    return { key, desc };
+  });
 }
 
 function onRowPointerDown(e: PointerEvent, row: SortRow): void {
   if (e.button !== 0 || row.disabled) return;
   const target = e.target as HTMLElement | null;
-  if (target?.closest('.pvb-subbtn')) return;
+  if (target?.closest('.pvb-subbtn, .pvb-date-subs')) return;
 
   const activeKeys = effectiveSort.value.map((s) => s.key);
   let pool: SortKey[];
@@ -285,6 +295,13 @@ function onCycleSub(k: 'folder' | 'album'): void {
   cycleSub(k);
 }
 
+function onSelectDateSub(sub: DateSubKey): void {
+  if (!state.value.sort.some((s) => s.key === 'date')) {
+    toggleSortKey('date');
+  }
+  setSub('date', sub);
+}
+
 function onToggleCaption(c: CaptionKey): void {
   if (props.insideAlbum && c === 'album') return;
   toggleCaption(c);
@@ -393,8 +410,28 @@ onBeforeUnmount(() => {
                 </span>
                 <span>{{ t(KEY_LABEL[row.key]) }}</span>
               </button>
+              <div
+                v-if="row.key === 'date' && (row.on || effectiveSort.length === 0)"
+                class="pvb-date-subs"
+                role="group"
+                :aria-label="t('photosSubTitle')"
+                @click.stop
+              >
+                <button
+                  v-for="ds in DATE_SUBS"
+                  :key="ds.v"
+                  type="button"
+                  class="pvb-date-sub"
+                  :class="{ active: state.subs.date === ds.v }"
+                  :aria-pressed="state.subs.date === ds.v"
+                  :data-testid="`sort-sub-date-${ds.v}`"
+                  @click="onSelectDateSub(ds.v)"
+                >
+                  {{ t(ds.label) }}
+                </button>
+              </div>
               <button
-                v-if="isSubKey(row.key)"
+                v-else-if="isSubKey(row.key)"
                 type="button"
                 class="pvb-subbtn"
                 :data-testid="`sort-sub-${row.key}`"
@@ -651,6 +688,38 @@ onBeforeUnmount(() => {
 }
 .pvb-subbtn:disabled {
   cursor: not-allowed;
+}
+.pvb-date-subs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--ui-glass-btn-bg);
+  flex: none;
+}
+.pvb-date-sub {
+  padding: 2px 7px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: var(--ui-text-secondary);
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pvb-date-sub {
+    transition: none;
+  }
+}
+.pvb-date-sub:hover:not(.active) {
+  background: var(--ui-glass-btn-hover);
+  color: var(--ui-text);
+}
+.pvb-date-sub.active {
+  background: var(--ui-glass-accent-bg);
+  color: var(--ui-glass-accent-text);
+  font-weight: 600;
 }
 .pvb-sep {
   height: 1px;

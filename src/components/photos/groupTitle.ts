@@ -1,4 +1,4 @@
-import type { FeedGroup, FeedItem, FeedPeriod, SortKey } from '../../api/photos';
+import type { DateSubKey, FeedGroup, FeedItem, FeedPeriod, SortKey } from '../../api/photos';
 import { messages, type UiLocale } from '../../composables/useI18n';
 
 export type GroupTitleInfo = {
@@ -136,11 +136,27 @@ function pad(n: number): string {
   return String(n).padStart(2, '0');
 }
 
+/** Resolves the effective ISO timestamp for an item according to the active date sort sub-mode. */
+export function effectiveItemDate(item: FeedItem, dateSub: DateSubKey = 'taken'): string | null {
+  if (dateSub === 'uploaded') {
+    return item.uploadedAt ?? item.takenAt ?? item.modifiedAt ?? null;
+  }
+  if (dateSub === 'modified') {
+    return item.modifiedAt ?? item.uploadedAt ?? item.takenAt ?? null;
+  }
+  return item.localTakenAt ?? item.takenAt ?? item.uploadedAt ?? item.modifiedAt ?? null;
+}
+
 /** Group key a feed item falls into at a level (mirrors the hub's grouping). */
-export function groupKeysForItem(item: FeedItem, level: SortKey, period: FeedPeriod): string[] {
+export function groupKeysForItem(
+  item: FeedItem,
+  level: SortKey,
+  period: FeedPeriod,
+  dateSub: DateSubKey = 'taken',
+): string[] {
   switch (level) {
     case 'date': {
-      const iso = item.localTakenAt ?? item.takenAt;
+      const iso = effectiveItemDate(item, dateSub);
       const m = iso ? /^(\d{4})-(\d{2})-(\d{2})/.exec(iso) : null;
       if (!m) return [];
       return [period === 'year' ? m[1]! : period === 'month' ? `${m[1]}-${m[2]}` : `${m[1]}-${m[2]}-${m[3]}`];

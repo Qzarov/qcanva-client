@@ -68,7 +68,9 @@ function mapYandexItemToViewerMedia(
 ): YandexMediaLibraryItem {
   const isVideo = isYandexVideoItem(item);
   const fileId = `${YANDEX_ID_PREFIX}${item.path}`;
-  const takenAt = item.modifiedAt || item.createdAt || null;
+  const uploadedAt = item.createdAt ?? item.modifiedAt ?? null;
+  const modifiedAt = item.modifiedAt ?? item.createdAt ?? null;
+  const takenAt = item.takenAt ?? item.createdAt ?? item.modifiedAt ?? null;
   const parentPath = yandexParentPath(item.path);
   return {
     fileId,
@@ -79,6 +81,9 @@ function mapYandexItemToViewerMedia(
     processed: false,
     takenAt,
     localTakenAt: takenAt,
+    uploadedAt,
+    modifiedAt,
+    dateSource: item.takenAt ? 'exif' : 'file',
     width: null,
     height: null,
     durationSec: null,
@@ -92,6 +97,9 @@ function mapYandexItemToViewerMedia(
     noReferrer: true,
     sizeBytes: item.size ?? undefined,
     mimeType: item.mime || undefined,
+    md5: item.md5 ?? null,
+    gpsLat: item.gpsLat ?? null,
+    gpsLon: item.gpsLon ?? null,
     yandexPath: item.path,
     publicUrl: item.publicUrl,
     resolveOriginalUrl: async () => (await yandexDisk.downloadLink(item.path)).href,

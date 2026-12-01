@@ -160,27 +160,6 @@
           <span aria-hidden="true">✕</span>
         </button>
 
-        <button
-          v-if="activeSection !== 'trash' && !isReadOnlyFolder && !isReadOnlyAlbum"
-          type="button"
-          class="dp-icon-pill"
-          data-testid="gallery-upload-btn"
-          :title="t('driveUploadFiles')"
-          :aria-label="t('driveUploadFiles')"
-          @click="onGalleryUploadClick"
-        >
-          <Upload :size="15" aria-hidden="true" />
-        </button>
-        <input
-          ref="galleryUploadInputEl"
-          type="file"
-          accept="image/*,video/*"
-          multiple
-          style="display:none"
-          data-testid="gallery-upload-input"
-          @change="onGalleryUploadInputChange"
-        />
-
         <ExplorerInlineSearch
           ref="inlineSearchRef"
           v-model="query"
@@ -209,7 +188,23 @@
         id="dp-tabpanel"
         class="dp-main"
         data-photos-main
+        @dragenter="onGalleryExternalDragEnter"
+        @dragover="onGalleryExternalDragOver"
+        @dragleave="onGalleryExternalDragLeave"
+        @drop="onGalleryExternalDrop"
       >
+        <Transition name="dp-drop-banner-pop">
+          <div
+            v-if="galleryDropTarget"
+            class="dp-drop-target-banner"
+            role="status"
+            aria-live="polite"
+            data-drop-target-banner
+          >
+            <Upload :size="15" aria-hidden="true" />
+            <span>{{ fmt('galleryDropTargetBanner', { folder: galleryDropTarget.label }) }}</span>
+          </div>
+        </Transition>
         <!-- Floating translucent Sort pill overlaid directly on top of the sticky curtain -->
         <div
           v-if="!searchActive && !showPeopleGrid && activeSection !== 'trash'"
@@ -285,6 +280,8 @@
           :headroom-hidden="isTopChromeHidden"
           :selected="selected"
           :current="currentId"
+          :upload-drop-file-id="galleryDropTarget?.fileId ?? null"
+          :upload-drop-folder-label="galleryDropTarget?.label ?? null"
           :external-items="isYandexMode ? yandexFeedItems : null"
           :external-loading="isYandexMode ? yandexLoading : false"
           :external-has-more="isYandexMode ? yandexHasMore : (isPhotoSectionWithYandex ? yandexLib.hasMore.value : false)"
@@ -365,10 +362,30 @@
             <span>{{ t('photosOpen') }}</span>
           </button>
 
+          <button
+            v-if="ctxTargetIds.length === 1"
+            type="button"
+            role="menuitem"
+            class="dp-ctx-item"
+            data-ctx-open-new-tab
+            @click="ctxOpenNewTab"
+          >
+            <ExternalLink :size="14" aria-hidden="true" />
+            <span>{{ t('openInNewTab') }}</span>
+          </button>
+
           <button type="button" role="menuitem" class="dp-ctx-item" data-ctx-favorite @click="ctxToggleFavorite">
             <Heart :size="14" aria-hidden="true" />
             <span>
               {{ ctxAllFavorite ? t('explorerRemoveFromFavorites') : t('explorerAddToFavorites') }}
+              <template v-if="ctxTargetIds.length > 1">({{ ctxTargetIds.length }})</template>
+            </span>
+          </button>
+
+          <button type="button" role="menuitem" class="dp-ctx-item" data-ctx-share @click="ctxShare">
+            <Share2 :size="14" aria-hidden="true" />
+            <span>
+              {{ t('galleryShare') }}
               <template v-if="ctxTargetIds.length > 1">({{ ctxTargetIds.length }})</template>
             </span>
           </button>
@@ -475,6 +492,18 @@
         </template>
 
         <template v-else>
+          <button
+            v-if="ctxTargetIds.length === 1"
+            type="button"
+            role="menuitem"
+            class="dp-ctx-item"
+            data-ctx-open-new-tab
+            @click="ctxOpenNewTab"
+          >
+            <ExternalLink :size="14" aria-hidden="true" />
+            <span>{{ t('openInNewTab') }}</span>
+          </button>
+
           <button type="button" role="menuitem" class="dp-ctx-item" data-ctx-favorite @click="ctxToggleFavorite">
             <Heart :size="14" aria-hidden="true" />
             <span>
@@ -649,7 +678,8 @@
       :has-prev="viewer!.index > 0"
       :has-next="viewer!.index < viewer!.items.length - 1"
       :can-favorite="true"
-      :can-share="!isViewerItemYandex || Boolean(viewerItemPublicUrl)"
+      :can-share="true"
+      :can-album="true"
       :can-delete="true"
       :can-info="true"
       @close="viewer = null"
@@ -659,6 +689,7 @@
       @toggle-favorite="toggleSingleFavorite"
       @share="shareSingleItem"
       @delete="onViewerDelete"
+      @albums-changed="onViewerAlbumsChanged"
       @panel-changed="onPanelChanged"
       @select-tag="onViewerSelectTag"
       @transfer-to-qspace="onViewerTransferToQspace"
@@ -723,6 +754,7 @@ import {
   ChevronRight,
   CloudUpload,
   Download,
+  ExternalLink,
   Eye,
   FolderInput,
   FolderOpen,
@@ -762,6 +794,8 @@ import {
   type YandexItem,
 } from '../../api/yandexDisk';
 import { confirmDialog, promptDialog } from '../../composables/appDialog';
+import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
+import { GROUP_DND_MIME, useExplorerGroupDnd } from '../../composables/useExplorerGroupDnd';
 import {
   GALLERY_TILE_MAX_H,
   GALLERY_TILE_MIN_H,
@@ -840,6 +874,14 @@ export interface GalleryFocusTransfer {
   selectedIds: string[];
 }
 
+export interface GalleryUploadDropTarget {
+  kind: 'qspace' | 'yandex';
+  folderId: string | null;
+  path: string | null;
+  label: string;
+  fileId: string | null;
+}
+
 const emit = defineEmits<{
   (e: 'openFolder', folderId: string, fileId: string): void;
   (e: 'show-folder-in-gallery', folderId: string, fileId: string): void;
@@ -858,6 +900,7 @@ const emit = defineEmits<{
   (e: 'move-yandex-items', paths: string[]): void;
   (e: 'export-to-yandex', ids: string[]): void;
   (e: 'upload-files', files: File[]): void;
+  (e: 'upload-files-to-target', payload: { files: File[]; target: GalleryUploadDropTarget }): void;
 }>();
 
 const { t, locale } = useI18n();
@@ -885,15 +928,154 @@ const isReadOnlyAlbum = computed(() => {
   return role === 'viewer' || role === 'read';
 });
 
-const galleryUploadInputEl = ref<HTMLInputElement | null>(null);
-function onGalleryUploadClick(): void {
-  galleryUploadInputEl.value?.click();
+const groupDnd = useExplorerGroupDnd();
+const galleryDropTarget = ref<GalleryUploadDropTarget | null>(null);
+let galleryDragDepth = 0;
+
+function qspaceFolderHierarchyLabel(folderId: string | null | undefined): string {
+  if (!folderId || folderId === 'root') return homeFolderLabel.value;
+  const byId = new Map(allStorageFolders.value.map((f) => [f.id, f]));
+  const parts: string[] = [];
+  const seen = new Set<string>();
+  let cur = byId.get(folderId);
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    if (cur.name) parts.unshift(cur.name);
+    cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+  }
+  if (parts.length > 0) return parts.join(' / ');
+  if (folderId === props.externalFolderId && folderName.value) return folderName.value;
+  return homeFolderLabel.value;
 }
-function onGalleryUploadInputChange(e: Event): void {
-  const input = e.target as HTMLInputElement | null;
-  const files = Array.from(input?.files ?? []);
-  if (input) input.value = '';
-  if (files.length > 0) emit('upload-files', files);
+
+function yandexHierarchyLabel(path: string | null | undefined): string {
+  if (!path || path === '/') return t('yandexDisk');
+  const parts = path.split('/').filter(Boolean);
+  return parts.length > 0 ? `${t('yandexDisk')} / ${parts.join(' / ')}` : t('yandexDisk');
+}
+
+function resolveFallbackGalleryDropTarget(): GalleryUploadDropTarget {
+  if (isYandexMode.value && props.externalYandexPath !== null && props.externalYandexPath !== undefined) {
+    return {
+      kind: 'yandex',
+      folderId: null,
+      path: props.externalYandexPath,
+      label: yandexHierarchyLabel(props.externalYandexPath),
+      fileId: null,
+    };
+  }
+  if (props.externalFolderId && props.externalFolderId !== 'root') {
+    return {
+      kind: 'qspace',
+      folderId: props.externalFolderId,
+      path: null,
+      label: qspaceFolderHierarchyLabel(props.externalFolderId),
+      fileId: null,
+    };
+  }
+  return {
+    kind: 'qspace',
+    folderId: null,
+    path: null,
+    label: homeFolderLabel.value,
+    fileId: null,
+  };
+}
+
+function resolveGalleryDropTargetForEvent(e: DragEvent): GalleryUploadDropTarget {
+  const directTile = (e.target as HTMLElement | null)?.closest?.('[data-file-id]') as HTMLElement | null;
+  let tileEl = directTile;
+  if (!tileEl && typeof document !== 'undefined' && typeof document.elementFromPoint === 'function') {
+    const pointed = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+    tileEl = pointed?.closest?.('[data-file-id]') as HTMLElement | null;
+  }
+  const fileId = tileEl?.getAttribute('data-file-id') ?? null;
+  if (fileId) {
+    const item = (feedRef.value?.findItem?.(fileId) ?? findLoadedItem(fileId)) as ViewerMediaItem | null | undefined;
+    if (item) {
+      if (isYandexFileId(item.fileId)) {
+        const yPath = (item as YandexViewerMediaItem).yandexPath || yandexPathFromFileId(item.fileId);
+        const parent = yandexParentPath(yPath);
+        const label = item.folderSortPath || feedRef.value?.folderLabelForItem?.(item) || yandexHierarchyLabel(parent);
+        return { kind: 'yandex', folderId: null, path: parent, label, fileId: item.fileId };
+      }
+      // Guard against hovering a read-only shared photo or read-only shared folder (avoid 403 upload)
+      const isSharedReadOnlyTile = Boolean(item.share);
+      const targetFolderMeta = item.folderId
+        ? allStorageFolders.value.find((f) => f.id === item.folderId)
+        : undefined;
+      const isReadOnlyFolder = Boolean(
+        targetFolderMeta && (targetFolderMeta.role === 'read' || (targetFolderMeta.shared && targetFolderMeta.role !== 'edit' && targetFolderMeta.role !== 'owner')),
+      );
+      if (isSharedReadOnlyTile || isReadOnlyFolder) {
+        return resolveFallbackGalleryDropTarget();
+      }
+      const label = item.folderSortPath || feedRef.value?.folderLabelForItem?.(item) || qspaceFolderHierarchyLabel(item.folderId);
+      return { kind: 'qspace', folderId: item.folderId ?? null, path: null, label, fileId: item.fileId };
+    }
+  }
+  return resolveFallbackGalleryDropTarget();
+}
+
+function isExternalGalleryFileDrag(e: DragEvent): boolean {
+  if (props.activeSection === 'trash' || isReadOnlyFolder.value || isReadOnlyAlbum.value) return false;
+  const types = Array.from(e.dataTransfer?.types || []);
+  if (
+    groupDnd.activeDrag.value
+    || types.includes(GROUP_DND_MIME)
+    || types.includes('application/x-qspace-group-drag')
+    || types.includes('application/x-qcanva-folder')
+  ) {
+    return false;
+  }
+  return hasDataTransferFiles(e);
+}
+
+function clearGalleryDropState(): void {
+  galleryDragDepth = 0;
+  galleryDropTarget.value = null;
+}
+
+function onGalleryExternalDragEnter(e: DragEvent): void {
+  if (!isExternalGalleryFileDrag(e)) return;
+  e.preventDefault();
+  galleryDragDepth += 1;
+  galleryDropTarget.value = resolveGalleryDropTargetForEvent(e);
+}
+
+function onGalleryExternalDragOver(e: DragEvent): void {
+  if (!isExternalGalleryFileDrag(e)) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  galleryDropTarget.value = resolveGalleryDropTargetForEvent(e);
+}
+
+function onGalleryExternalDragLeave(e: DragEvent): void {
+  if (!galleryDropTarget.value && galleryDragDepth === 0) return;
+  const host = e.currentTarget as HTMLElement | null;
+  const related = e.relatedTarget as Node | null;
+  if (!related || (host && !host.contains(related))) {
+    clearGalleryDropState();
+    return;
+  }
+  galleryDragDepth = Math.max(0, galleryDragDepth - 1);
+  if (galleryDragDepth === 0) {
+    galleryDropTarget.value = null;
+  }
+}
+
+function onGalleryExternalDrop(e: DragEvent): void {
+  if (!isExternalGalleryFileDrag(e)) {
+    clearGalleryDropState();
+    return;
+  }
+  e.preventDefault();
+  e.stopPropagation();
+  const target = resolveGalleryDropTargetForEvent(e);
+  const files = Array.from(e.dataTransfer?.files || []);
+  clearGalleryDropState();
+  if (files.length === 0) return;
+  emit('upload-files-to-target', { files, target });
 }
 
 const fmt = (key: MessageKey, vars: Record<string, string | number>): string =>
@@ -1049,7 +1231,9 @@ function yandexItemToViewerMedia(item: YandexItem): YandexViewerMediaItem {
   const isVideo = isYandexVideoItem(item);
   const fileId = `${YANDEX_ID_PREFIX}${item.path}`;
   const parentPath = yandexParentPath(item.path);
-  const takenAt = item.modifiedAt || item.createdAt || new Date().toISOString();
+  const uploadedAt = item.createdAt ?? item.modifiedAt ?? null;
+  const modifiedAt = item.modifiedAt ?? item.createdAt ?? null;
+  const takenAt = item.takenAt ?? item.createdAt ?? item.modifiedAt ?? new Date().toISOString();
   const folderLabel = yandexFolderDisplayName(parentPath);
   return {
     fileId,
@@ -1060,6 +1244,9 @@ function yandexItemToViewerMedia(item: YandexItem): YandexViewerMediaItem {
     processed: false,
     takenAt,
     localTakenAt: takenAt,
+    uploadedAt,
+    modifiedAt,
+    dateSource: item.takenAt ? 'exif' : 'file',
     width: null,
     height: null,
     durationSec: null,
@@ -1073,7 +1260,11 @@ function yandexItemToViewerMedia(item: YandexItem): YandexViewerMediaItem {
     noReferrer: true,
     sizeBytes: item.size ?? undefined,
     mimeType: item.mime || undefined,
+    md5: item.md5 ?? null,
+    gpsLat: item.gpsLat ?? null,
+    gpsLon: item.gpsLon ?? null,
     folderName: folderLabel,
+    folderSortPath: yandexHierarchyLabel(parentPath),
     yandexPath: item.path,
     publicUrl: item.publicUrl,
     resolveOriginalUrl: async () => (await yandexDisk.downloadLink(item.path)).href,
@@ -1410,9 +1601,6 @@ function clearYandexPath(): void {
   clearSelection();
   emit('select-yandex-path', null);
 }
-
-const isViewerItemYandex = computed(() => isYandexFileId(viewerItem.value?.fileId));
-const viewerItemPublicUrl = computed(() => (viewerItem.value as YandexViewerMediaItem | null)?.publicUrl ?? null);
 
 const panelItem = computed<ViewerMediaItem | null>(() => {
   const id = panelId.value;
@@ -2480,17 +2668,24 @@ async function toggleFavoriteAction(): Promise<void> {
 
 async function shareSingleItem(item: ViewerMediaItem): Promise<void> {
   if (isYandexFileId(item.fileId)) {
-    const publicUrl = (item as YandexViewerMediaItem).publicUrl;
-    if (publicUrl) {
-      try {
+    const yPath = (item as YandexViewerMediaItem).yandexPath || yandexPathFromFileId(item.fileId);
+    let link = (item as YandexViewerMediaItem).publicUrl ?? null;
+    try {
+      if (!link && yPath) {
+        const published = await yandexDisk.publish(yPath);
+        link = published?.publicUrl ?? null;
+      }
+      if (link) {
         if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(publicUrl);
+          await navigator.clipboard.writeText(link);
         }
         toast.show(t('yandexLinkCopied'), 'success');
-      } catch {
-        toast.show(item.name, 'info');
+        return;
       }
+    } catch {
+      // Fallback to unlisted share space below
     }
+    emit('share-photos', [item.fileId]);
     return;
   }
   try {
@@ -2501,7 +2696,7 @@ async function shareSingleItem(item: ViewerMediaItem): Promise<void> {
     }
     toast.show(t('explorerAlbumLinkCopied'), 'success');
   } catch {
-    toast.show(item.name, 'info');
+    emit('share-photos', [item.fileId]);
   }
 }
 
@@ -2756,6 +2951,25 @@ function ctxOpenViewer(): void {
   const item = ctxMenu.value?.item ?? null;
   closeCtxMenu();
   if (item) onActivate(item);
+}
+
+function ctxOpenNewTab(): void {
+  const item = ctxMenu.value?.item ?? null;
+  closeCtxMenu();
+  if (!item) return;
+  let href: string;
+  if (isYandexFileId(item.fileId)) {
+    const yPath = (item as YandexViewerMediaItem).yandexPath || yandexPathFromFileId(item.fileId);
+    const parent = yandexParentPath(yPath);
+    const params = new URLSearchParams({ yandexPhoto: yPath, mode: 'media', yandexPath: parent });
+    href = `/dashboard?${params.toString()}`;
+  } else {
+    const params = new URLSearchParams({ photo: item.fileId, mode: 'media' });
+    href = `/dashboard?${params.toString()}`;
+  }
+  if (typeof window !== 'undefined' && typeof window.open === 'function') {
+    window.open(href, '_blank', 'noopener');
+  }
 }
 
 function ctxShowFolder(): void {
@@ -3161,6 +3375,9 @@ function onWindowKeydown(e: KeyboardEvent): void {
 
 onMounted(() => {
   window.addEventListener('keydown', onWindowKeydown);
+  window.addEventListener('dragend', clearGalleryDropState);
+  window.addEventListener('blur', clearGalleryDropState);
+  window.addEventListener('drop', clearGalleryDropState);
   if (!isPhotosMock()) {
     void loadSpaces();
     if (!isFocusedScopeActive.value) {
@@ -3550,7 +3767,15 @@ function refresh(opts?: { clearSelection?: boolean; invalidateFolders?: boolean 
   }
 }
 
-defineExpose({ focusFile, focusSearch, getActiveFocusTransfer, refresh });
+function openPhotoById(fileId: string): boolean {
+  if (!fileId) return false;
+  const found = findLoadedItem(fileId);
+  if (!found) return false;
+  onActivate(found);
+  return true;
+}
+
+defineExpose({ focusFile, openPhotoById, focusSearch, getActiveFocusTransfer, refresh });
 
 function closePanel(restoreFocus = true): void {
   const id = panelId.value;
@@ -3577,6 +3802,16 @@ function onOpenAlbum(id: string): void {
   albumName.value = '';
   clearSelection();
   emit('select-album', id);
+}
+
+function onViewerAlbumsChanged(change: { fileId: string; albumIds: string[] }): void {
+  if (viewer.value) {
+    const updated = viewer.value.items.map((i) =>
+      i.fileId === change.fileId ? { ...i, albumIds: change.albumIds } : i,
+    );
+    viewer.value = { items: updated, index: viewer.value.index };
+  }
+  if (!isPhotosMock()) void useSpaces().load(true);
 }
 
 function onPanelChanged(change: { fileId: string; favorite?: boolean; albumIds?: string[] }): void {
@@ -3613,6 +3848,10 @@ onBeforeUnmount(() => {
   clearPointerInsideCtx();
   detachCtxListeners();
   window.removeEventListener('keydown', onWindowKeydown);
+  window.removeEventListener('dragend', clearGalleryDropState);
+  window.removeEventListener('blur', clearGalleryDropState);
+  window.removeEventListener('drop', clearGalleryDropState);
+  clearGalleryDropState();
   cancelSearchTimer();
   searchGen++;
   yandexAbort?.abort();
@@ -4198,8 +4437,7 @@ onBeforeUnmount(() => {
     padding: 0 7px;
     font-size: 11px;
   }
-  .dp-icon-pill[data-testid='aspect-toggle'],
-  .dp-icon-pill[data-testid='gallery-upload-btn'] {
+  .dp-icon-pill[data-testid='aspect-toggle'] {
     height: 26px;
     padding: 0 7px;
   }
@@ -4227,9 +4465,46 @@ onBeforeUnmount(() => {
   }
 }
 
+.dp-drop-target-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 420;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1.5px solid color-mix(in srgb, var(--ui-brand, #44cf6e) 72%, transparent);
+  background: rgba(12, 24, 15, 0.92);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(18px) saturate(1.25);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  color: #dcffdc;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.dp-drop-banner-pop-enter-active,
+.dp-drop-banner-pop-leave-active {
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+.dp-drop-banner-pop-enter-from,
+.dp-drop-banner-pop-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 8px);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dp-panel-slide-enter-active,
-  .dp-panel-slide-leave-active {
+  .dp-panel-slide-leave-active,
+  .dp-drop-banner-pop-enter-active,
+  .dp-drop-banner-pop-leave-active {
     transition: none;
   }
 }

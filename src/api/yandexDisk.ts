@@ -31,6 +31,9 @@ export type YandexItem = {
   mime: string | null;
   mediaType: string | null;
   md5: string | null;
+  takenAt?: string | null;
+  gpsLat?: number | null;
+  gpsLon?: number | null;
   createdAt: string | null;
   modifiedAt: string | null;
   publicUrl: string | null;

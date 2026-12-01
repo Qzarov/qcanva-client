@@ -450,23 +450,31 @@ describe('PhotoViewer', () => {
     img.element.dispatchEvent(new MouseEvent('dblclick', { clientX: 500, clientY: 350, bubbles: true, cancelable: true }));
     await flushPromises();
 
-    // Start mouse drag with buttons: 1 -> captures pointer and sets gesturing
+    // Pointerdown alone does NOT capture pointer (prevents retargeting single-click to stage -> backdrop close)
     dispatchStagePointer('pointerdown', { pointerId: 7, pointerType: 'mouse', button: 0, buttons: 1, clientX: 500, clientY: 350 });
+    await flushPromises();
+    expect(captureSpy).not.toHaveBeenCalled();
+
+    // Moving > 3px starts actual drag-pan, captures pointer and sets gesturing
+    dispatchStagePointer('pointermove', { pointerId: 7, pointerType: 'mouse', buttons: 1, clientX: 510, clientY: 356 });
     await flushPromises();
     expect(captureSpy).toHaveBeenCalledWith(7);
     expect(w.get('[data-viewer-image]').classes()).toContain('is-gesturing');
 
-    // Move with buttons: 0 (mouse released outside stage) -> cleans up and does NOT pan
+    // Move with buttons: 0 (mouse released outside stage) -> cleans up and does NOT pan further
+    const styleBeforeLostRelease = w.get('[data-viewer-image]').attributes('style');
     dispatchStagePointer('pointermove', { pointerId: 7, pointerType: 'mouse', buttons: 0, clientX: 620, clientY: 420 });
     await flushPromises();
     expect(w.get('[data-viewer-image]').classes()).not.toContain('is-gesturing');
-    expect(w.get('[data-viewer-image]').attributes('style')).toContain('translate(0px, 0px)');
+    expect(w.get('[data-viewer-image]').attributes('style')).toBe(styleBeforeLostRelease);
 
     // Start another drag and release via window pointerup (e.g. over top bar / outside stage)
     dispatchStagePointer('pointerdown', { pointerId: 8, pointerType: 'mouse', button: 0, buttons: 1, clientX: 500, clientY: 350 });
+    dispatchStagePointer('pointermove', { pointerId: 8, pointerType: 'mouse', buttons: 1, clientX: 512, clientY: 358 });
     await flushPromises();
     expect(w.get('[data-viewer-image]').classes()).toContain('is-gesturing');
 
+    const styleAfterSecondDrag = w.get('[data-viewer-image]').attributes('style');
     const winUp = new MouseEvent('pointerup', { bubbles: true, cancelable: true });
     Object.defineProperty(winUp, 'pointerId', { value: 8 });
     Object.defineProperty(winUp, 'pointerType', { value: 'mouse' });
@@ -477,7 +485,7 @@ describe('PhotoViewer', () => {
     // Subsequent hover over stage must NOT pan
     dispatchStagePointer('pointermove', { pointerId: 8, pointerType: 'mouse', buttons: 0, clientX: 650, clientY: 450 });
     await flushPromises();
-    expect(w.get('[data-viewer-image]').attributes('style')).toContain('translate(0px, 0px)');
+    expect(w.get('[data-viewer-image]').attributes('style')).toBe(styleAfterSecondDrag);
   });
 
   it('pans zoomed image via pointer drag without closing on backdrop click, and supports dblclick + keyboard zoom', async () => {
@@ -660,5 +668,213 @@ describe('PhotoViewer', () => {
     expect(tags.map((t) => t.text())).toEqual(['закат', 'горы']);
     await tags[0]!.trigger('click');
     expect(w.emitted('select-tag')).toEqual([['закат']]);
+  });
+
+  it('B-056 1.1: centers active filmstrip thumb via horizontal scrollTo (never scrollIntoView) and windows >300 items', async () => {
+    const scrollIntoViewSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewSpy;
+
+    const manyItems = Array.from({ length: 420 }, (_, i) => mkItem({
+      fileId: `f-${i}`,
+      hash: `h-${i}`,
+      name: `img-${i}.jpg`,
+    }));
+
+    const w = await setup(manyItems[210]!, {
+      items: manyItems,
+      total: manyItems.length,
+      index: 210,
+    });
+    const stripEl = w.get('[data-viewer-filmstrip]').element as HTMLElement;
+    const scrollToSpy = vi.fn();
+    stripEl.scrollTo = scrollToSpy;
+
+    // Windowed to ~301 items (never renders all 420 at once)
+    const renderedThumbs = w.findAll('.pv-thumb');
+    expect(renderedThumbs.length).toBeLessThanOrEqual(305);
+    expect(renderedThumbs.length).toBeGreaterThan(100);
+    expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+
+    // Navigating to another item calls strip.scrollTo horizontally and never scrollIntoView
+    await w.setProps({ item: manyItems[215]!, index: 215 });
+    await flushPromises();
+    expect(scrollToSpy).toHaveBeenCalled();
+    expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+  });
+
+  it('B-056 1.2: double-LMB zooms in 2.5x, subsequent single clicks on zoomed photo NEVER close viewer, second double-LMB zooms out to 1x', async () => {
+    const w = await setup(mkItem());
+    const stage = w.get('.pv-stage');
+    const img = w.get('[data-viewer-image]');
+
+    vi.spyOn(stage.element, 'getBoundingClientRect').mockReturnValue({
+      left: 0, top: 0, right: 1000, bottom: 700, width: 1000, height: 700, x: 0, y: 0, toJSON: () => ({}),
+    });
+    vi.spyOn(img.element, 'getBoundingClientRect').mockReturnValue({
+      left: 100, top: 50, right: 900, bottom: 650, width: 800, height: 600, x: 100, y: 50, toJSON: () => ({}),
+    });
+
+    // 1st double-click zooms to 2.5x
+    img.element.dispatchEvent(new MouseEvent('dblclick', { clientX: 500, clientY: 350, bubbles: true, cancelable: true }));
+    await flushPromises();
+    expect(img.attributes('style')).toContain('scale(2.5)');
+
+    // Subsequent single LMB click (pointerdown -> pointerup -> click on img or bubbling to stage) NEVER closes viewer
+    const pd = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, buttons: 1, clientX: 500, clientY: 350 });
+    Object.defineProperty(pd, 'pointerId', { value: 11 });
+    Object.defineProperty(pd, 'pointerType', { value: 'mouse' });
+    img.element.dispatchEvent(pd);
+    const pu = new MouseEvent('pointerup', { bubbles: true, cancelable: true, button: 0, buttons: 0, clientX: 500, clientY: 350 });
+    Object.defineProperty(pu, 'pointerId', { value: 11 });
+    Object.defineProperty(pu, 'pointerType', { value: 'mouse' });
+    img.element.dispatchEvent(pu);
+    await stage.trigger('click');
+    await flushPromises();
+    expect(w.emitted('close')).toBeUndefined();
+
+    // 2nd double-click zooms back out to 1x
+    img.element.dispatchEvent(new MouseEvent('dblclick', { clientX: 500, clientY: 350, bubbles: true, cancelable: true }));
+    await flushPromises();
+    expect(img.attributes('style')).not.toContain('scale(2.5)');
+    expect(w.emitted('close')).toBeUndefined();
+  });
+
+  it('B-056 1.3 & 1.4: fits thumbnail to exact aspect-ratio px box and shows resolution + RU file size in header', async () => {
+    const w = await setup({
+      ...mkItem({ width: 4032, height: 3024 }),
+      sizeBytes: 4_404_019,
+    } as never);
+    await flushPromises();
+
+    // Header resolution and RU file size
+    expect(w.get('[data-viewer-dimensions]').text()).toBe('4032 × 3024');
+    expect(w.get('[data-viewer-size]').text()).toBe('4,2 МБ');
+
+    // Exact fitted width/height px box so thumbnail -> original swap has 0px jump
+    const imgStyle = w.get('[data-viewer-image]').attributes('style') ?? '';
+    expect(imgStyle).toMatch(/width:\s*\d+px/);
+    expect(imgStyle).toMatch(/height:\s*\d+px/);
+    expect(imgStyle).toContain('object-fit: contain');
+  });
+
+  it('B-056 1.5: enables Share for Yandex items and provides working Add-to-Album glass popover with toggle, create, and Esc priority', async () => {
+    const spacesListMock = vi.fn().mockResolvedValue({
+      spaces: [
+        { id: 'alb-1', name: 'Отпуск', role: 'owner', ownerId: 'u1', memberCount: 1, sourceCount: 0, updatedAt: '' },
+        { id: 'alb-ro', name: 'Чужой', role: 'viewer', ownerId: 'u2', memberCount: 1, sourceCount: 0, updatedAt: '' },
+      ],
+    });
+    const spacesAddItemsMock = vi.fn().mockResolvedValue({ added: 1 });
+    const spacesRemoveItemsMock = vi.fn().mockResolvedValue({ removed: 1 });
+    const spacesCreateMock = vi.fn().mockResolvedValue({
+      id: 'alb-new',
+      name: 'Лето',
+      role: 'owner',
+      ownerId: 'u1',
+      memberCount: 1,
+      sourceCount: 0,
+      updatedAt: '',
+    });
+    vi.doMock('../../api/spaces', () => ({
+      spacesApi: {
+        list: spacesListMock,
+        addItems: spacesAddItemsMock,
+        removeItems: spacesRemoveItemsMock,
+        create: spacesCreateMock,
+      },
+    }));
+
+    const yandexItem = mkItem({
+      fileId: 'yandex:/Фото/sea.jpg',
+      name: 'sea.jpg',
+      albumIds: [],
+    });
+    const w = await setup(yandexItem, { canShare: true, canAlbum: true });
+
+    // Share button is enabled even for Yandex without publicUrl
+    const shareBtn = w.get('[data-viewer-share]');
+    expect(shareBtn.attributes('disabled')).toBeUndefined();
+    await shareBtn.trigger('click');
+    expect(w.emitted('share')).toEqual([[yandexItem]]);
+
+    // Add to album popover opens, excludes read-only spaces, toggles Yandex item membership
+    await w.get('[data-viewer-album]').trigger('click');
+    await flushPromises();
+    const menu = w.get('[data-viewer-album-menu]');
+    expect(menu.text()).toContain('Отпуск');
+    expect(menu.text()).not.toContain('Чужой');
+
+    await w.get('[data-viewer-album-choice="alb-1"]').trigger('click');
+    await flushPromises();
+    expect(spacesAddItemsMock).toHaveBeenCalledWith('alb-1', { yandexPaths: ['/Фото/sea.jpg'] });
+    expect(w.emitted('albums-changed')?.length).toBeGreaterThanOrEqual(1);
+
+    // Updating item.albumIds from parent keeps album popover open (never snaps shut on checkbox toggle)
+    await w.setProps({ item: { ...yandexItem, albumIds: ['alb-1'] } });
+    await flushPromises();
+    expect(w.find('[data-viewer-album-menu]').exists()).toBe(true);
+
+    // Toggle again removes from album
+    await w.get('[data-viewer-album-choice="alb-1"]').trigger('click');
+    await flushPromises();
+    expect(spacesRemoveItemsMock).toHaveBeenCalledWith('alb-1', { yandexPaths: ['/Фото/sea.jpg'] });
+
+    // Create new album inline and auto-add current item
+    await w.get('[data-viewer-new-album-trigger]').trigger('click');
+    await w.get('[data-viewer-new-album-input]').setValue('Лето');
+    await w.get('.pv-album-new-form').trigger('submit');
+    await flushPromises();
+    expect(spacesCreateMock).toHaveBeenCalledWith('Лето');
+    expect(spacesAddItemsMock).toHaveBeenCalledWith('alb-new', { yandexPaths: ['/Фото/sea.jpg'] });
+
+    // Esc closes album popover FIRST without closing PhotoViewer
+    await w.get('[role="dialog"]').trigger('keydown', { key: 'Escape' });
+    await flushPromises();
+    expect(w.find('[data-viewer-album-menu]').exists()).toBe(false);
+    expect(w.emitted('close')).toBeUndefined();
+  });
+
+  it('B-061 hydration & windowed filmstrip thumbs: reloads video when deep-linked stub upgrades on same fileId and requests only windowed thumbs', async () => {
+    const stub = mkItem({
+      fileId: 'deep-vid-1',
+      hash: '',
+      kind: 'photo',
+      processed: false,
+      name: 'Загрузка…',
+    });
+    const w = await setup(stub);
+    await flushPromises();
+    expect(w.find('[data-viewer-video]').exists()).toBe(false);
+
+    // Hydrate same fileId into a processed video (as openDeepLinkedPhoto does after photosApi.details)
+    await w.setProps({
+      item: mkItem({
+        fileId: 'deep-vid-1',
+        hash: 'hv-deep-1',
+        kind: 'video',
+        mime: 'video/mp4',
+        processed: true,
+        videoRendition: true,
+        name: 'clip.mp4',
+      }),
+    });
+    await flushPromises();
+    expect(renditionMock).toHaveBeenCalledWith('hv-deep-1', 'video');
+    expect(w.find('[data-viewer-video]').exists()).toBe(true);
+    w.unmount();
+
+    // Windowed filmstrip (>300 items) requests thumbnail tokens only for windowed items, not all 420
+    renditionMock.mockClear();
+    const many = Array.from({ length: 420 }, (_, i) => mkItem({
+      fileId: `win-${i}`,
+      hash: `hwin-${i}`,
+      name: `w-${i}.jpg`,
+      processed: true,
+    }));
+    const wMany = await setup(many[210]!, { items: many, total: 420, index: 210 });
+    await flushPromises();
+    const thumbCalls = renditionMock.mock.calls.filter((c) => c[1] === 'thumbnail');
+    expect(thumbCalls.length).toBeLessThanOrEqual(302);
+    wMany.unmount();
   });
 });

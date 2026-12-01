@@ -284,7 +284,7 @@
       :show-empty-create-folder="canAdd"
       :empty-create-folder-label="t('spaceAddFolder')"
       :show-empty-add="false"
-      :can-share="!ctxMenu.folder"
+      :can-share="true"
       :can-album="ctxCanAddToOtherAlbum"
       :albums="otherAlbums"
       :can-remove-from-album="ctxCanRemoveFromAlbum"
@@ -297,7 +297,8 @@
       :is-favorite="ctxAllFavorite"
       @close="ctxMenu.open = false"
       @open="onCtxOpen"
-      @share="openMembers"
+      @open-new-tab="onCtxOpenNewTab"
+      @share="onCtxShare"
       @add-to-album="onCtxAddToAlbum"
       @remove-from-album="onCtxRemoveFromAlbum"
       @toggle-favorite="onCtxToggleFavorite"
@@ -317,7 +318,13 @@
     />
 
     <SpaceAddDialog v-if="addDialogOpen" @pick="pickSource" @close="addDialogOpen = false" />
-    <AlbumShareDialog v-if="membersOpen && space" :space="space" :me-id="meId" @changed="onMembersChanged" @close="membersOpen = false" />
+    <AlbumShareDialog
+      v-if="membersOpen && (shareDialogSpace ?? space)"
+      :space="(shareDialogSpace ?? space)!"
+      :me-id="meId"
+      @changed="onMembersChanged"
+      @close="closeMembersDialog"
+    />
     <SpaceFolderDialog
       v-if="qspaceOpen"
       ref="qspaceDialog"
@@ -350,7 +357,7 @@ import SpaceFilterDialog from './SpaceFilterDialog.vue';
 import { LAYOUT, matchesMedia } from '../../composables/layoutMedia';
 import { downloadDriveFile, driveApi, getFileExtension, resolveDownloadUrl, withInlineParam, type DriveItem } from '../../api/drive';
 import { invalidateRenditionToken, renditionUrl } from '../../api/photos';
-import { downloadYandexLink } from '../../api/yandexDisk';
+import { downloadYandexLink, yandexParentPath } from '../../api/yandexDisk';
 import { confirmDialog, promptDialog } from '../../composables/appDialog';
 import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload } from '../../composables/useExplorerGroupDnd';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
@@ -1671,6 +1678,108 @@ function onCtxOpen(entry: ExplorerContextMenuItem): void {
   if (found) void open(found);
 }
 
+function onCtxOpenNewTab(entry: ExplorerContextMenuItem): void {
+  const openUrl = (href: string) => {
+    if (typeof window !== 'undefined' && typeof window.open === 'function') {
+      window.open(href, '_blank', 'noopener');
+    }
+  };
+  if (ctxMenu.folder && ctxMenu.folder.key === entry.key) {
+    const qFolderId = qspaceFolderIdOf(ctxMenu.folder);
+    if (qFolderId) {
+      openUrl(`/dashboard?${new URLSearchParams({ folder: qFolderId }).toString()}`);
+      return;
+    }
+    const yFolderPath = yandexFolderPathOf(ctxMenu.folder);
+    if (yFolderPath) {
+      openUrl(`/dashboard?${new URLSearchParams({ space: 'yandex', path: yFolderPath }).toString()}`);
+      return;
+    }
+    return;
+  }
+  const found = shown.value.find((item) => item.key === entry.key);
+  if (!found) return;
+  if (found.origin === 'yandex' && found.path) {
+    const parent = yandexParentPath(found.path);
+    const query: Record<string, string> = isPictureFile(found) || isVideoFile(found)
+      ? { yandexPhoto: found.path, yandexPath: parent }
+      : { space: 'yandex', path: parent, yandexFile: found.path };
+    openUrl(`/dashboard?${new URLSearchParams(query).toString()}`);
+    return;
+  }
+  if (found.origin === 'qspace' && found.id) {
+    if (found.kind === 'canvas') {
+      openUrl(`/canvas/${encodeURIComponent(found.id)}`);
+      return;
+    }
+    if (found.kind === 'text-document') {
+      openUrl(`/docs/${encodeURIComponent(found.id)}`);
+      return;
+    }
+    if (found.kind === 'html-document') {
+      openUrl(`/edit/html/${encodeURIComponent(found.id)}`);
+      return;
+    }
+    if (found.kind === 'interactive-template') {
+      openUrl(`/templates/${encodeURIComponent(found.id)}`);
+      return;
+    }
+    if (found.kind === 'file') {
+      if (isPictureFile(found) || isVideoFile(found)) {
+        openUrl(`/dashboard?${new URLSearchParams({ photo: found.id }).toString()}`);
+      } else {
+        const folderParam = props.activeFolderId || 'root';
+        openUrl(`/dashboard?${new URLSearchParams({ folder: folderParam, file: found.id }).toString()}`);
+      }
+    }
+  }
+}
+
+async function onCtxShare(): Promise<void> {
+  const folderId = qspaceFolderIdOf(ctxMenu.folder);
+  const yandexFolderPath = yandexFolderPathOf(ctxMenu.folder);
+  const fileIds = ctxMenu.items
+    .filter((it) => it.origin === 'qspace' && it.kind === 'file' && Boolean(it.id))
+    .map((it) => it.id!);
+  const yandexPaths = ctxMenu.items
+    .filter((it) => it.origin === 'yandex' && Boolean(it.path))
+    .map((it) => it.path!);
+  const resources = ctxMenu.items
+    .filter((it) => it.origin === 'qspace' && it.kind !== 'file' && Boolean(it.id))
+    .map((it) => ({ kind: it.kind, id: it.id! }));
+
+  if (!folderId && !yandexFolderPath && !fileIds.length && !yandexPaths.length && !resources.length) {
+    openMembers();
+    return;
+  }
+
+  const totalCount = ctxMenu.items.length + (ctxMenu.folder ? 1 : 0);
+  const shareTitle = totalCount === 1
+    ? (ctxMenu.folder?.name || ctxMenu.items[0]?.name || t('share'))
+    : `${t('share')} (${totalCount})`;
+
+  try {
+    const created = await spacesApi.create(shareTitle, { unlisted: true });
+    if (fileIds.length || yandexPaths.length || resources.length) {
+      await spacesApi.addItems(created.id, {
+        ...(fileIds.length ? { fileIds } : {}),
+        ...(yandexPaths.length ? { yandexPaths } : {}),
+        ...(resources.length ? { resources } : {}),
+      });
+    }
+    if (folderId) {
+      await spacesApi.addQspaceFolder(created.id, folderId);
+    }
+    if (yandexFolderPath) {
+      await spacesApi.addYandexFolder(created.id, yandexFolderPath);
+    }
+    shareDialogSpace.value = await spacesApi.get(created.id);
+    membersOpen.value = true;
+  } catch (err) {
+    emit('feedback', 'error', errorText(err, t('spaceActionFailed')));
+  }
+}
+
 async function onCtxAddToAlbum(albumId: string | undefined): Promise<void> {
   const folderId = qspaceFolderIdOf(ctxMenu.folder);
   const yandexFolderPath = yandexFolderPathOf(ctxMenu.folder);
@@ -1935,9 +2044,17 @@ function openYandexPicker() {
   menu.value = '';
   yandexOpen.value = true;
 }
+const shareDialogSpace = ref<SpaceDetails | null>(null);
+
 function openMembers() {
   menu.value = '';
+  shareDialogSpace.value = space.value;
   membersOpen.value = true;
+}
+
+function closeMembersDialog() {
+  membersOpen.value = false;
+  shareDialogSpace.value = null;
 }
 
 async function addQspace(folderId: string) {
@@ -2018,6 +2135,14 @@ async function leave() {
 }
 
 async function onMembersChanged(next: SpaceDetails | null) {
+  if (shareDialogSpace.value && shareDialogSpace.value.id !== props.spaceId) {
+    if (!next) {
+      closeMembersDialog();
+    } else {
+      shareDialogSpace.value = next;
+    }
+    return;
+  }
   if (!next) {
     await loadSpaces(true);
     emit('gone');
@@ -2025,6 +2150,7 @@ async function onMembersChanged(next: SpaceDetails | null) {
   }
   const foldersChanged = next.sources.length !== (space.value?.sources.length ?? 0);
   space.value = next;
+  shareDialogSpace.value = next;
   if (foldersChanged) await load();
   void loadSpaces(true);
 }

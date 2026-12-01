@@ -29,8 +29,16 @@
           <div class="pv-meta-line" data-viewer-meta>{{ formattedDate }}</div>
           <div class="pv-sub-line">
             <span class="pv-name" :title="item.name" data-viewer-name>{{ item.name }}</span>
+            <template v-if="dimensionsLabel">
+              <span aria-hidden="true">·</span>
+              <span class="pv-dims" data-viewer-dimensions>{{ dimensionsLabel }}</span>
+            </template>
+            <template v-if="fileSizeLabel">
+              <span aria-hidden="true">·</span>
+              <span class="pv-size" data-viewer-size>{{ fileSizeLabel }}</span>
+            </template>
             <span v-if="total > 0" aria-hidden="true">·</span>
-            <span v-if="total > 0" class="pv-count" aria-live="polite" data-viewer-pos>
+            <span v-if="total > 0" class="pv-count pv-pos" aria-live="polite" data-viewer-pos>
               {{ index + 1 }} {{ t('photosViewerOf') }} {{ total }}
             </span>
           </div>
@@ -61,6 +69,92 @@
           >
             <Share2 :size="17" aria-hidden="true" />
           </button>
+          <div v-if="canAlbum" ref="albumWrapEl" class="pv-album-wrap">
+            <button
+              ref="albumBtnEl"
+              type="button"
+              class="pv-icon-btn"
+              :class="{ active: albumMenuOpen || currentAlbumIds.length > 0 }"
+              :aria-expanded="albumMenuOpen"
+              aria-haspopup="menu"
+              :aria-label="t('galleryAddToAlbum')"
+              :title="t('galleryAddToAlbum')"
+              data-viewer-album
+              @click.stop="toggleAlbumMenu"
+            >
+              <FolderPlus :size="17" aria-hidden="true" />
+            </button>
+            <Transition name="pv-pop">
+              <div
+                v-if="albumMenuOpen"
+                ref="albumMenuEl"
+                class="pv-album-menu"
+                role="menu"
+                :aria-label="t('galleryAddToAlbum')"
+                data-viewer-album-menu
+                @click.stop
+                @pointerdown.stop
+              >
+                <div class="pv-album-menu-head">{{ t('galleryAddToAlbum') }}</div>
+                <div v-if="albumMenuLoading" class="pv-album-menu-note">{{ t('photosLoading') }}</div>
+                <div v-else class="pv-album-menu-list">
+                  <button
+                    v-for="alb in albumMenuList"
+                    :key="alb.id"
+                    type="button"
+                    role="menuitemcheckbox"
+                    class="pv-album-item"
+                    :class="{ 'is-member': currentAlbumIds.includes(alb.id) }"
+                    :aria-checked="currentAlbumIds.includes(alb.id)"
+                    :data-viewer-album-choice="alb.id"
+                    :disabled="albumMenuBusyId === alb.id"
+                    @click.stop="toggleViewerAlbum(alb.id)"
+                  >
+                    <span class="pv-album-item-name">{{ alb.name }}</span>
+                    <Check v-if="currentAlbumIds.includes(alb.id)" :size="14" class="pv-album-check" aria-hidden="true" />
+                  </button>
+                </div>
+                <div class="pv-album-menu-sep" role="separator"></div>
+                <form
+                  v-if="creatingNewAlbum"
+                  class="pv-album-new-form"
+                  @submit.prevent="submitNewViewerAlbum"
+                >
+                  <input
+                    ref="newAlbumInputEl"
+                    v-model="newAlbumName"
+                    type="text"
+                    class="pv-album-new-input"
+                    maxlength="120"
+                    :placeholder="t('photosNewAlbumName')"
+                    data-viewer-new-album-input
+                    @keydown.stop="onNewAlbumInputKeydown"
+                  />
+                  <button
+                    type="submit"
+                    class="pv-album-new-submit"
+                    :aria-label="t('create')"
+                    :title="t('create')"
+                    :disabled="!newAlbumName.trim() || albumMenuCreating"
+                    data-viewer-new-album-submit
+                  >
+                    <Check :size="14" aria-hidden="true" />
+                  </button>
+                </form>
+                <button
+                  v-else
+                  type="button"
+                  role="menuitem"
+                  class="pv-album-item pv-album-new-trigger"
+                  data-viewer-new-album-trigger
+                  @click.stop="startNewViewerAlbum"
+                >
+                  <Plus :size="14" aria-hidden="true" />
+                  <span>{{ t('photosPanelNewAlbum') }}</span>
+                </button>
+              </div>
+            </Transition>
+          </div>
           <button
             type="button"
             class="pv-icon-btn"
@@ -133,11 +227,12 @@
             playsinline
             data-viewer-video
             @click.stop
+            @loadedmetadata="onVideoLoadedMetadata"
             @error="onVideoError"
           />
           <div
             v-else
-            class="pv-ph"
+            class="pv-ph pv-codec-fallback"
             data-viewer-video-unavailable
             :data-viewer-video-codec-unsupported="videoCodecUnsupported ? '' : undefined"
             @click.stop
@@ -180,14 +275,15 @@
           ref="imgEl"
           class="pv-media"
           :class="{ 'is-zoomed': zoom.scale > 1, 'is-gesturing': gesturing }"
-          :style="zoomStyle"
+          :style="mediaStyle"
           :referrerpolicy="item.noReferrer ? 'no-referrer' : undefined"
           :src="imgSrc"
           :alt="item.name"
           draggable="false"
           data-viewer-image
           :data-viewer-zoom="zoom.scale > 1 ? zoom.scale.toFixed(2) : '1.00'"
-          @click.stop="suppressBackdropClick = false; suppressFilmstripClick = false"
+          @load="onImgLoad"
+          @click.stop="onImageClick"
           @dblclick.stop="onImageDblClick"
           @error="onImgError"
         />
@@ -236,29 +332,29 @@
         @touchstart.passive="stopFilmstripInertia"
       >
         <button
-          v-for="(m, i) in filmstripItems"
-          :key="m.fileId"
+          v-for="entry in windowedFilmstripItems"
+          :key="entry.item.fileId"
           type="button"
           role="option"
           class="pv-thumb"
-          :class="{ active: m.fileId === item.fileId }"
-          :aria-selected="m.fileId === item.fileId"
-          :aria-label="m.name"
-          :title="m.name"
-          :data-filmstrip-id="m.fileId"
-          @click.stop="onFilmstripClick(i, m)"
+          :class="{ active: entry.item.fileId === item.fileId }"
+          :aria-selected="entry.item.fileId === item.fileId"
+          :aria-label="entry.item.name"
+          :title="entry.item.name"
+          :data-filmstrip-id="entry.item.fileId"
+          @click.stop="onFilmstripClick(entry.index, entry.item)"
         >
           <img
-            v-if="filmstripThumbSrc(m)"
-            :referrerpolicy="m.noReferrer ? 'no-referrer' : undefined"
-            :src="filmstripThumbSrc(m)!"
-            :alt="m.name"
+            v-if="filmstripThumbSrc(entry.item)"
+            :referrerpolicy="entry.item.noReferrer ? 'no-referrer' : undefined"
+            :src="filmstripThumbSrc(entry.item)!"
+            :alt="entry.item.name"
             draggable="false"
             loading="lazy"
-            @error="onFilmstripThumbError(m)"
+            @error="onFilmstripThumbError(entry.item)"
           />
           <span v-else class="pv-thumb-ph" aria-hidden="true">
-            <Film v-if="m.kind === 'video'" :size="16" />
+            <Film v-if="entry.item.kind === 'video'" :size="16" />
             <ImageIcon v-else :size="16" />
           </span>
         </button>
@@ -295,8 +391,15 @@ export type ViewerMediaItem = FeedItem & {
   downloadAction?: () => Promise<void> | void;
   noReferrer?: boolean;
   yandexPath?: string | null;
+  publicUrl?: string | null;
   sizeBytes?: number;
+  size?: number;
   mimeType?: string;
+  md5?: string | null;
+  gpsLat?: number | null;
+  gpsLon?: number | null;
+  folderName?: string | null;
+  folderSortPath?: string | null;
 };
 
 export type PhotoViewerItem = ViewerMediaItem;
@@ -304,23 +407,34 @@ export type PhotoViewerItem = ViewerMediaItem;
 
 <script setup lang="ts">
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   Download,
   Film,
+  FolderPlus,
   Heart,
   Hourglass,
   Image as ImageIcon,
   Info,
+  Plus,
   Share2,
   Trash2,
 } from '@lucide/vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { downloadDriveFile, driveApi, resolveDownloadUrl, withInlineParam } from '../../api/drive';
-import { isPhotosMock, renditionUrl } from '../../api/photos';
+import { downloadDriveFile, driveApi, formatFileSize, resolveDownloadUrl, withInlineParam } from '../../api/drive';
+import { isPhotosMock, renditionUrl, type Album } from '../../api/photos';
+import { spacesApi } from '../../api/spaces';
 import { matchesMedia } from '../../composables/layoutMedia';
 import { useI18n } from '../../composables/useI18n';
+import { useSpaces } from '../../composables/useSpaces';
 import PhotoPanel from './PhotoPanel.vue';
+import {
+  addGalleryAlbumItems,
+  createGalleryAlbum,
+  listGalleryAlbums,
+  removeGalleryAlbumItems,
+} from './usePhotoSelectionActions';
 
 const props = withDefaults(defineProps<{
   item: ViewerMediaItem;
@@ -333,12 +447,14 @@ const props = withDefaults(defineProps<{
   hasNext: boolean;
   canFavorite?: boolean;
   canShare?: boolean;
+  canAlbum?: boolean;
   canDelete?: boolean;
   canInfo?: boolean;
 }>(), {
   items: undefined,
   canFavorite: true,
   canShare: true,
+  canAlbum: true,
   canDelete: true,
   canInfo: true,
 });
@@ -352,6 +468,7 @@ const emit = defineEmits<{
   (e: 'toggle-favorite', item: ViewerMediaItem): void;
   (e: 'share', item: ViewerMediaItem): void;
   (e: 'delete', item: ViewerMediaItem): void;
+  (e: 'albums-changed', change: { fileId: string; albumIds: string[] }): void;
   (e: 'panel-changed', change: { fileId: string; favorite?: boolean; albumIds?: string[] }): void;
   (e: 'select-tag', tag: string): void;
   (e: 'transfer-to-qspace', item: ViewerMediaItem): void;
@@ -372,6 +489,288 @@ watch(
 );
 
 const filmstripItems = computed<ViewerMediaItem[]>(() => (props.items && props.items.length > 0 ? props.items : [props.item]));
+const FILMSTRIP_WINDOW_THRESHOLD = 300;
+const FILMSTRIP_WINDOW_RADIUS = 150;
+const windowedFilmstripItems = computed<Array<{ item: ViewerMediaItem; index: number }>>(() => {
+  const list = filmstripItems.value;
+  if (list.length <= FILMSTRIP_WINDOW_THRESHOLD) {
+    return list.map((item, index) => ({ item, index }));
+  }
+  const activeIdx = Math.max(0, Math.min(list.length - 1, props.index));
+  const start = Math.max(0, activeIdx - FILMSTRIP_WINDOW_RADIUS);
+  const end = Math.min(list.length, activeIdx + FILMSTRIP_WINDOW_RADIUS + 1);
+  const out: Array<{ item: ViewerMediaItem; index: number }> = [];
+  for (let i = start; i < end; i++) {
+    out.push({ item: list[i]!, index: i });
+  }
+  return out;
+});
+
+function centerActiveFilmstripThumb(behavior: ScrollBehavior = 'smooth'): void {
+  const strip = filmstripEl.value;
+  if (!strip) return;
+  const thumb = strip.querySelector<HTMLElement>('.pv-thumb.active');
+  if (!thumb) return;
+  const targetLeft = Math.max(0, thumb.offsetLeft - (strip.clientWidth - thumb.offsetWidth) / 2);
+  const effectiveBehavior: ScrollBehavior =
+    behavior === 'smooth' && matchesMedia('(prefers-reduced-motion: reduce)') ? 'auto' : behavior;
+  if (typeof strip.scrollTo === 'function') {
+    strip.scrollTo({ left: targetLeft, behavior: effectiveBehavior });
+  } else {
+    strip.scrollLeft = targetLeft;
+  }
+}
+
+// ----- resolution, file size, and 0px-jump fitted media box -----
+const stageContentBox = reactive({ w: 0, h: 0 });
+const liveNaturalAspect = ref<number | null>(null);
+const resolvedDimensions = ref<{ width: number; height: number } | null>(null);
+let stageResizeObserver: ResizeObserver | null = null;
+
+function measureStageContentBox(): void {
+  const stage = stageEl.value;
+  let w = 0;
+  let h = 0;
+  if (stage && stage.clientWidth > 0 && stage.clientHeight > 0) {
+    let padX = 32;
+    let padY = 24;
+    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+      const cs = window.getComputedStyle(stage);
+      const pl = Number.parseFloat(cs.paddingLeft);
+      const pr = Number.parseFloat(cs.paddingRight);
+      const pt = Number.parseFloat(cs.paddingTop);
+      const pb = Number.parseFloat(cs.paddingBottom);
+      if (Number.isFinite(pl) && Number.isFinite(pr) && (pl > 0 || pr > 0)) padX = pl + pr;
+      if (Number.isFinite(pt) && Number.isFinite(pb) && (pt > 0 || pb > 0)) padY = pt + pb;
+    }
+    w = Math.max(1, stage.clientWidth - padX);
+    h = Math.max(1, stage.clientHeight - padY);
+  } else if (typeof window !== 'undefined') {
+    w = Math.max(200, (window.innerWidth || 1280) - 32);
+    h = Math.max(200, (window.innerHeight || 800) - 160);
+  }
+  stageContentBox.w = w;
+  stageContentBox.h = h;
+}
+
+watch(
+  () => [props.item.fileId, props.item.width, props.item.height] as const,
+  ([, w, h]) => {
+    liveNaturalAspect.value = w && h && w > 0 && h > 0 ? w / h : null;
+    resolvedDimensions.value = w && h && w > 0 && h > 0 ? { width: w, height: h } : null;
+  },
+  { immediate: true },
+);
+
+const mediaAspect = computed<number | null>(() => {
+  if (props.item.width && props.item.height && props.item.width > 0 && props.item.height > 0) {
+    return props.item.width / props.item.height;
+  }
+  return liveNaturalAspect.value && liveNaturalAspect.value > 0 ? liveNaturalAspect.value : null;
+});
+
+const dimensionsLabel = computed<string>(() => {
+  const dims = resolvedDimensions.value;
+  if (!dims || dims.width <= 0 || dims.height <= 0) return '';
+  return `${Math.round(dims.width)} × ${Math.round(dims.height)}`;
+});
+
+const fileSizeLabel = computed<string>(() => {
+  const bytes = props.item.sizeBytes ?? props.item.size ?? props.item.bytes;
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) return '';
+  return formatFileSize(bytes);
+});
+
+function onImgLoad(event: Event): void {
+  const el = event.target as HTMLImageElement | null;
+  if (!el) return;
+  const nw = el.naturalWidth;
+  const nh = el.naturalHeight;
+  if (nw > 0 && nh > 0) {
+    if (!liveNaturalAspect.value) {
+      liveNaturalAspect.value = nw / nh;
+    }
+    const hasPropDims = Boolean(props.item.width && props.item.height && props.item.width > 0 && props.item.height > 0);
+    const isOriginalStep = imgStep === 'originalSrc' || imgStep === 'resolveOriginal' || imgStep === 'downloadLink';
+    if (!hasPropDims && (isOriginalStep || !resolvedDimensions.value || nw > resolvedDimensions.value.width)) {
+      resolvedDimensions.value = { width: nw, height: nh };
+    }
+  }
+}
+
+function onVideoLoadedMetadata(event: Event): void {
+  const el = event.target as HTMLVideoElement | null;
+  if (!el) return;
+  const vw = el.videoWidth;
+  const vh = el.videoHeight;
+  if (vw > 0 && vh > 0 && !(props.item.width && props.item.height)) {
+    resolvedDimensions.value = { width: vw, height: vh };
+  }
+}
+
+// ----- add-to-album glass popover (B-056 1.5) -----
+const albumWrapEl = ref<HTMLElement | null>(null);
+const albumBtnEl = ref<HTMLButtonElement | null>(null);
+const albumMenuEl = ref<HTMLElement | null>(null);
+const newAlbumInputEl = ref<HTMLInputElement | null>(null);
+const albumMenuOpen = ref(false);
+const albumMenuLoading = ref(false);
+const albumMenuBusyId = ref<string | null>(null);
+const albumMenuList = ref<Album[]>([]);
+const creatingNewAlbum = ref(false);
+const newAlbumName = ref('');
+const albumMenuCreating = ref(false);
+const currentAlbumIds = ref<string[]>([...(props.item.albumIds ?? [])]);
+
+watch(
+  () => (props.item.albumIds ?? []).join(','),
+  (idsJoined) => {
+    currentAlbumIds.value = idsJoined ? idsJoined.split(',').filter(Boolean) : [];
+  },
+);
+
+watch(
+  () => props.item.fileId,
+  () => {
+    currentAlbumIds.value = [...(props.item.albumIds ?? [])];
+    albumMenuOpen.value = false;
+    creatingNewAlbum.value = false;
+    newAlbumName.value = '';
+  },
+);
+
+function closeAlbumMenu(restoreFocus = false): void {
+  if (!albumMenuOpen.value) return;
+  albumMenuOpen.value = false;
+  creatingNewAlbum.value = false;
+  newAlbumName.value = '';
+  if (restoreFocus) void nextTick(() => albumBtnEl.value?.focus());
+}
+
+async function loadEditableViewerAlbums(): Promise<Album[]> {
+  const all = await listGalleryAlbums();
+  if (typeof isPhotosMock === 'function' && isPhotosMock()) return all;
+  const roIds = new Set(
+    useSpaces().spaces.value
+      .filter((s) => s.role === 'viewer')
+      .map((s) => s.id),
+  );
+  return roIds.size ? all.filter((a) => !roIds.has(a.id)) : all;
+}
+
+async function toggleAlbumMenu(): Promise<void> {
+  if (albumMenuOpen.value) {
+    closeAlbumMenu(false);
+    return;
+  }
+  albumMenuOpen.value = true;
+  creatingNewAlbum.value = false;
+  newAlbumName.value = '';
+  albumMenuLoading.value = true;
+  try {
+    albumMenuList.value = await loadEditableViewerAlbums();
+  } catch {
+    albumMenuList.value = [];
+  } finally {
+    albumMenuLoading.value = false;
+  }
+}
+
+function viewerYandexPath(item: ViewerMediaItem): string | null {
+  if (item.yandexPath) return item.yandexPath;
+  if (item.fileId.startsWith('yandex:')) return item.fileId.slice('yandex:'.length);
+  return null;
+}
+
+async function toggleViewerAlbum(albumId: string): Promise<void> {
+  if (albumMenuBusyId.value) return;
+  const item = props.item;
+  const fileId = item.fileId;
+  const wasMember = currentAlbumIds.value.includes(albumId);
+  const nextIds = wasMember
+    ? currentAlbumIds.value.filter((id) => id !== albumId)
+    : [...currentAlbumIds.value, albumId];
+  albumMenuBusyId.value = albumId;
+  currentAlbumIds.value = nextIds;
+  try {
+    const yPath = viewerYandexPath(item);
+    if (yPath) {
+      if (wasMember) await spacesApi.removeItems(albumId, { yandexPaths: [yPath] });
+      else await spacesApi.addItems(albumId, { yandexPaths: [yPath] });
+    } else if (wasMember) {
+      await removeGalleryAlbumItems(albumId, [fileId]);
+    } else {
+      await addGalleryAlbumItems(albumId, [fileId]);
+    }
+    emit('albums-changed', { fileId, albumIds: nextIds });
+    emit('panel-changed', { fileId, albumIds: nextIds });
+  } catch {
+    // Roll back on error
+    currentAlbumIds.value = wasMember
+      ? (currentAlbumIds.value.includes(albumId) ? currentAlbumIds.value : [...currentAlbumIds.value, albumId])
+      : currentAlbumIds.value.filter((id) => id !== albumId);
+  } finally {
+    if (albumMenuBusyId.value === albumId) albumMenuBusyId.value = null;
+  }
+}
+
+function startNewViewerAlbum(): void {
+  creatingNewAlbum.value = true;
+  newAlbumName.value = '';
+  void nextTick(() => newAlbumInputEl.value?.focus());
+}
+
+function onNewAlbumInputKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    creatingNewAlbum.value = false;
+    newAlbumName.value = '';
+  }
+}
+
+async function submitNewViewerAlbum(): Promise<void> {
+  const name = newAlbumName.value.trim();
+  if (!name || albumMenuCreating.value) return;
+  albumMenuCreating.value = true;
+  const item = props.item;
+  const fileId = item.fileId;
+  try {
+    const { id } = await createGalleryAlbum(name);
+    const yPath = viewerYandexPath(item);
+    if (yPath) {
+      await spacesApi.addItems(id, { yandexPaths: [yPath] });
+    } else {
+      await addGalleryAlbumItems(id, [fileId]);
+    }
+    const nextIds = currentAlbumIds.value.includes(id) ? currentAlbumIds.value : [...currentAlbumIds.value, id];
+    currentAlbumIds.value = nextIds;
+    creatingNewAlbum.value = false;
+    newAlbumName.value = '';
+    try {
+      albumMenuList.value = await loadEditableViewerAlbums();
+    } catch {
+      albumMenuList.value = [
+        ...albumMenuList.value,
+        { id, name, count: 1, bytes: 0, createdAt: '', addedAt: '', coverFileIds: [] },
+      ];
+    }
+    emit('albums-changed', { fileId, albumIds: nextIds });
+    emit('panel-changed', { fileId, albumIds: nextIds });
+  } catch {
+    // Keep input open so user can retry or cancel
+  } finally {
+    albumMenuCreating.value = false;
+  }
+}
+
+function onDocAlbumPointerDown(event: PointerEvent): void {
+  if (!albumMenuOpen.value) return;
+  const target = event.target as Node | null;
+  if (target && albumWrapEl.value?.contains(target)) return;
+  closeAlbumMenu(false);
+  suppressBackdropClick = true;
+}
 
 const formattedDate = computed(() => {
   const iso = props.item.localTakenAt ?? props.item.takenAt;
@@ -426,11 +825,11 @@ function tryLazyFilmstripOriginal(m: ViewerMediaItem): void {
 }
 
 watch(
-  [filmstripItems, () => props.index],
-  ([list, activeIdx]) => {
-    for (let i = 0; i < list.length; i++) {
-      const m = list[i]!;
-      const nearby = Math.abs(i - activeIdx) <= 12;
+  [windowedFilmstripItems, () => props.index],
+  ([entries, activeIdx]) => {
+    for (const entry of entries) {
+      const m = entry.item;
+      const nearby = Math.abs(entry.index - activeIdx) <= 12;
       if (m.processed && m.hash && !m.fileId.startsWith('yandex:')) {
         if (filmstripThumbs[m.fileId] || requestedFilmstrip.has(m.fileId)) continue;
         requestedFilmstrip.add(m.fileId);
@@ -779,7 +1178,7 @@ async function loadImage(): Promise<void> {
       imgStep = step;
       imgLoading.value = false;
       if (
-        step === 'previewSrc' &&
+        (step === 'previewSrc' || step === 'thumbnail') &&
         item.kind !== 'video' &&
         !fullRequestedForCurrent &&
         (item.originalSrc || item.resolveOriginalUrl)
@@ -933,9 +1332,31 @@ const MAX_SCALE = 6;
 const DOUBLE_TAP_SCALE = 2.5;
 const zoom = reactive({ scale: 1, x: 0, y: 0 });
 const gesturing = ref(false);
-const zoomStyle = computed(() => (zoom.scale > 1 || zoom.x !== 0 || zoom.y !== 0
-  ? { transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` }
-  : undefined));
+const mediaStyle = computed<Record<string, string>>(() => {
+  const style: Record<string, string> = {};
+  const aspect = mediaAspect.value;
+  const availW = stageContentBox.w;
+  const availH = stageContentBox.h;
+  if (aspect && aspect > 0 && availW > 0 && availH > 0) {
+    let fittedW = Math.min(availW, availH * aspect);
+    let fittedH = fittedW / aspect;
+    if (fittedH > availH) {
+      fittedH = availH;
+      fittedW = fittedH * aspect;
+    }
+    style.width = `${Math.max(1, Math.round(fittedW))}px`;
+    style.height = `${Math.max(1, Math.round(fittedH))}px`;
+    style.objectFit = 'contain';
+  } else {
+    style.width = '100%';
+    style.height = '100%';
+    style.objectFit = 'contain';
+  }
+  if (zoom.scale > 1 || zoom.x !== 0 || zoom.y !== 0) {
+    style.transform = `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`;
+  }
+  return style;
+});
 
 const fullPreloadSrc = ref<string | null>(null);
 let fullRequestedForCurrent = false;
@@ -1005,11 +1426,27 @@ let pinch: { distance: number; scale: number; startDistance: number } | null = n
 let suppressBackdropClick = false;
 let touchUsedForZoom = false;
 let windowPointerListenersBound = false;
+let hasCapturedPointerId: number | null = null;
+let pointerDownOnMedia = false;
+let didPanSinceDown = false;
+
+function releaseStagePointerCapture(target?: HTMLElement | null, id?: number): void {
+  const captureId = id ?? hasCapturedPointerId;
+  if (captureId === null || hasCapturedPointerId !== captureId) return;
+  hasCapturedPointerId = null;
+  const el = target ?? stageEl.value;
+  try {
+    el?.releasePointerCapture?.(captureId);
+  } catch {
+    // Ignore synthetic/unsupported pointer capture
+  }
+}
 
 function onWindowPointerRelease(event: PointerEvent): void {
   const id = event.pointerId ?? 1;
   if (!pointers.has(id)) return;
   pointers.delete(id);
+  releaseStagePointerCapture(stageEl.value, id);
   if (pointers.size < 2) pinch = null;
   if (pointers.size === 0) {
     gesturing.value = false;
@@ -1019,6 +1456,7 @@ function onWindowPointerRelease(event: PointerEvent): void {
 
 function onWindowBlur(): void {
   if (pointers.size === 0 && !gesturing.value) return;
+  releaseStagePointerCapture();
   pointers.clear();
   pinch = null;
   gesturing.value = false;
@@ -1042,10 +1480,12 @@ function unbindWindowPointerListeners(): void {
 }
 
 function resetZoom(): void {
+  releaseStagePointerCapture();
   zoom.scale = 1;
   zoom.x = 0;
   zoom.y = 0;
   gesturing.value = false;
+  didPanSinceDown = false;
   pointers.clear();
   pinch = null;
   unbindWindowPointerListeners();
@@ -1140,6 +1580,10 @@ function onStageWheel(event: WheelEvent): void {
 }
 
 function onStagePointerDown(event: PointerEvent): void {
+  pointerDownOnMedia = Boolean(
+    (event.target as Element | null)?.closest?.('[data-viewer-image], [data-viewer-video], .pv-codec-fallback'),
+  );
+  didPanSinceDown = false;
   if (!isStageZoomable(event)) return;
   if (event.pointerType === 'mouse' && event.button !== 0) return;
   const id = event.pointerId ?? 1;
@@ -1154,15 +1598,6 @@ function onStagePointerDown(event: PointerEvent): void {
     gesturing.value = true;
     touchUsedForZoom = true;
     suppressBackdropClick = true;
-  } else if (zoom.scale > 1) {
-    gesturing.value = true;
-  }
-  if (zoom.scale > 1 || pointers.size >= 2) {
-    try {
-      (event.currentTarget as HTMLElement | null)?.setPointerCapture?.(id);
-    } catch {
-      // Ignore synthetic/unsupported pointer capture
-    }
   }
 }
 
@@ -1172,6 +1607,7 @@ function onStagePointerMove(event: PointerEvent): void {
   if (!before) return;
   if (event.pointerType === 'mouse' && before.hasButtons && (event.buttons & 1) === 0) {
     pointers.delete(id);
+    releaseStagePointerCapture(event.currentTarget as HTMLElement | null, id);
     if (pointers.size < 2) pinch = null;
     if (pointers.size === 0) {
       gesturing.value = false;
@@ -1199,12 +1635,24 @@ function onStagePointerMove(event: PointerEvent): void {
     return;
   }
   if (zoom.scale > 1 && pointers.size === 1) {
-    const dx = next.x - before.x;
-    const dy = next.y - before.y;
-    if (Math.hypot(next.x - before.startX, next.y - before.startY) > 3) {
+    const distFromStart = Math.hypot(next.x - before.startX, next.y - before.startY);
+    if (!didPanSinceDown && distFromStart <= 3) {
+      return;
+    }
+    if (!didPanSinceDown) {
+      didPanSinceDown = true;
       suppressBackdropClick = true;
       touchUsedForZoom = true;
+      gesturing.value = true;
+      try {
+        (event.currentTarget as HTMLElement | null)?.setPointerCapture?.(id);
+        hasCapturedPointerId = id;
+      } catch {
+        // Ignore synthetic/unsupported pointer capture
+      }
     }
+    const dx = next.x - before.x;
+    const dy = next.y - before.y;
     zoom.x += dx;
     zoom.y += dy;
     clampPan();
@@ -1214,11 +1662,7 @@ function onStagePointerMove(event: PointerEvent): void {
 function onStagePointerUp(event: PointerEvent): void {
   const id = event.pointerId ?? 1;
   pointers.delete(id);
-  try {
-    (event.currentTarget as HTMLElement | null)?.releasePointerCapture?.(id);
-  } catch {
-    // Ignore synthetic/unsupported pointer capture
-  }
+  releaseStagePointerCapture(event.currentTarget as HTMLElement | null, id);
   if (pointers.size < 2) pinch = null;
   if (pointers.size === 0) {
     gesturing.value = false;
@@ -1226,9 +1670,18 @@ function onStagePointerUp(event: PointerEvent): void {
   }
 }
 
+function onImageClick(): void {
+  suppressBackdropClick = false;
+  suppressFilmstripClick = false;
+  pointerDownOnMedia = false;
+  didPanSinceDown = false;
+}
+
 function onImageDblClick(event: MouseEvent): void {
   if (props.item.kind === 'video' || !imgSrc.value) return;
-  if (zoom.scale > 1) resetZoom();
+  pointerDownOnMedia = false;
+  didPanSinceDown = false;
+  if (zoom.scale > 1.01) resetZoom();
   else zoomAt(DOUBLE_TAP_SCALE, event.clientX, event.clientY);
 }
 
@@ -1251,25 +1704,54 @@ function loadItem(): void {
   void loadVideo();
 }
 
-watch(() => props.item.fileId, async () => {
+let lastLoadedFileId = props.item.fileId;
+
+watch(() => props.item.fileId, async (nextId) => {
+  lastLoadedFileId = nextId;
   resetZoom();
   suppressBackdropClick = false;
   suppressFilmstripClick = false;
+  pointerDownOnMedia = false;
+  didPanSinceDown = false;
   cleanupFilmstripDrag();
   stopFilmstripInertia();
   loadItem();
   await nextTick();
-  filmstripEl.value?.querySelector<HTMLElement>('.pv-thumb.active')?.scrollIntoView?.({
-    inline: 'center',
-    block: 'nearest',
-  });
+  centerActiveFilmstripThumb('smooth');
   if (!rootEl.value?.contains(document.activeElement)) rootEl.value?.focus();
 });
 
+// Deep-linked media hydrates from a lightweight stub with the same fileId: reload once kind/hash/processed upgrades.
+watch(
+  () => [props.item.kind, props.item.hash, props.item.processed] as const,
+  (next, prev) => {
+    if (props.item.fileId !== lastLoadedFileId) return;
+    if (!prev || (next[0] === prev[0] && next[1] === prev[1] && next[2] === prev[2])) return;
+    loadItem();
+  },
+);
+
 function onBackdropClick(e: MouseEvent): void {
-  if (suppressBackdropClick || suppressFilmstripClick) {
+  if (albumMenuOpen.value) {
+    closeAlbumMenu(false);
     suppressBackdropClick = false;
     suppressFilmstripClick = false;
+    pointerDownOnMedia = false;
+    didPanSinceDown = false;
+    e.stopPropagation();
+    return;
+  }
+  if (
+    zoom.scale > 1.001
+    || pointerDownOnMedia
+    || didPanSinceDown
+    || suppressBackdropClick
+    || suppressFilmstripClick
+  ) {
+    suppressBackdropClick = false;
+    suppressFilmstripClick = false;
+    pointerDownOnMedia = false;
+    didPanSinceDown = false;
     e.stopPropagation();
     return;
   }
@@ -1325,6 +1807,10 @@ function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') {
     event.stopPropagation();
     event.preventDefault();
+    if (albumMenuOpen.value) {
+      closeAlbumMenu(true);
+      return;
+    }
     if (sideInfoOpen.value) {
       closeSideInfo();
       return;
@@ -1396,8 +1882,19 @@ let opener: HTMLElement | null = null;
 
 onMounted(async () => {
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  measureStageContentBox();
+  if (typeof ResizeObserver !== 'undefined' && stageEl.value) {
+    stageResizeObserver = new ResizeObserver(measureStageContentBox);
+    stageResizeObserver.observe(stageEl.value);
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', measureStageContentBox);
+  }
+  document.addEventListener('pointerdown', onDocAlbumPointerDown);
   loadItem();
   await nextTick();
+  measureStageContentBox();
+  centerActiveFilmstripThumb('auto');
   rootEl.value?.focus();
 });
 
@@ -1406,6 +1903,13 @@ onBeforeUnmount(() => {
   imgRequest++;
   videoRequest++;
   fullRequest++;
+  stageResizeObserver?.disconnect();
+  stageResizeObserver = null;
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('resize', measureStageContentBox);
+  }
+  document.removeEventListener('pointerdown', onDocAlbumPointerDown);
+  releaseStagePointerCapture();
   unbindWindowPointerListeners();
   cleanupFilmstripDrag();
   stopFilmstripInertia();
@@ -1490,6 +1994,9 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   font-size: 11.5px;
   color: rgba(220, 245, 220, 0.78);
 }
@@ -1501,6 +2008,146 @@ onBeforeUnmount(() => {
 }
 .pv-count {
   flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pv-dims,
+.pv-size {
+  flex: none;
+  white-space: nowrap;
+  color: rgba(210, 245, 215, 0.88);
+  font-variant-numeric: tabular-nums;
+}
+.pv-album-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.pv-album-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  min-width: 224px;
+  max-width: min(290px, calc(100vw - 24px));
+  padding: 6px;
+  border-radius: 14px;
+  background: rgba(14, 24, 17, 0.92);
+  border: 1px solid rgba(140, 255, 140, 0.24);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(20px) saturate(1.25);
+  -webkit-backdrop-filter: blur(20px) saturate(1.25);
+  color: #f0fff0;
+}
+.pv-album-menu-head {
+  padding: 5px 8px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: rgba(210, 245, 215, 0.72);
+}
+.pv-album-menu-note {
+  padding: 8px;
+  font-size: 12.5px;
+  color: rgba(210, 245, 215, 0.65);
+}
+.pv-album-menu-list {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.pv-album-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.pv-album-item:hover:not(:disabled) {
+  background: rgba(140, 255, 140, 0.14);
+}
+.pv-album-item.is-member {
+  color: #9eff9e;
+  font-weight: 600;
+}
+.pv-album-item-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv-album-check {
+  flex: none;
+  color: var(--ui-brand, #44cf6e);
+}
+.pv-album-menu-sep {
+  height: 1px;
+  margin: 5px 4px;
+  background: rgba(255, 255, 255, 0.12);
+}
+.pv-album-new-trigger {
+  justify-content: flex-start;
+  color: #9eff9e;
+}
+.pv-album-new-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 2px 0;
+}
+.pv-album-new-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(140, 255, 140, 0.35);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f0fff0;
+  font: inherit;
+  font-size: 12.5px;
+}
+.pv-album-new-input:focus-visible,
+.pv-album-item:focus-visible,
+.pv-album-new-submit:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+.pv-album-new-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid rgba(140, 255, 140, 0.45);
+  background: rgba(0, 255, 0, 0.2);
+  color: #b8ffb8;
+  cursor: pointer;
+  flex: none;
+}
+.pv-album-new-submit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.pv-pop-enter-active,
+.pv-pop-leave-active {
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+.pv-pop-enter-from,
+.pv-pop-leave-to {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.97);
 }
 .pv-actions {
   display: flex;
@@ -1671,11 +2318,16 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 5px;
-  padding: 8px 18px 14px;
+  gap: 6px;
+  padding: 8px 18px 12px;
+  box-sizing: border-box;
+  height: 68px;
+  position: relative;
+  z-index: 3;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
-  flex: none;
+  flex: 0 0 auto;
   background: linear-gradient(transparent, rgba(6, 10, 8, 0.58));
   cursor: grab;
   user-select: none;
@@ -1691,17 +2343,17 @@ onBeforeUnmount(() => {
   display: none;
 }
 .pv-thumb {
-  width: 42px;
-  height: 42px;
+  width: 46px;
+  height: 46px;
   padding: 0;
   border-radius: 7px;
   overflow: hidden;
-  flex: none;
+  flex: 0 0 46px;
   cursor: pointer;
   border: 2px solid transparent;
   background: rgba(255, 255, 255, 0.08);
   opacity: 0.65;
-  transition: all 0.16s ease;
+  transition: opacity 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
 }
 .pv-thumb:first-child {
   margin-left: auto;
@@ -1714,8 +2366,9 @@ onBeforeUnmount(() => {
   transform: translateY(-2px);
 }
 .pv-thumb.active {
-  width: 58px;
+  width: 46px;
   opacity: 1;
+  transform: scale(1.1);
   border-color: var(--ui-brand);
   box-shadow: 0 0 0 2px rgba(0, 255, 0, 0.25), 0 6px 18px rgba(0, 0, 0, 0.5);
 }
@@ -1742,6 +2395,22 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 640px) {
+  .pv-top {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .pv-back {
+    padding: 6px 8px;
+  }
+  .pv-back span {
+    display: none;
+  }
+  .pv-actions {
+    gap: 4px;
+  }
+  .pv-sub-line {
+    font-size: 11px;
+  }
   .pv-stage {
     padding: 8px 12px 14px;
   }
@@ -1759,7 +2428,10 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pv-media.is-zoomed {
+  .pv-media.is-zoomed,
+  .pv-thumb,
+  .pv-pop-enter-active,
+  .pv-pop-leave-active {
     transition: none;
   }
 }

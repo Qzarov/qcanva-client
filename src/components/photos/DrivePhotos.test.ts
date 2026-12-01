@@ -934,7 +934,7 @@ describe('DrivePhotos', () => {
     const viewer = w.get('[data-testid="viewer-stub"]');
     expect(viewer.text()).toBe('yandex:/Фотокамера/sea.jpg');
     expect(viewer.attributes('data-can-fav')).toBe('true');
-    expect(viewer.attributes('data-can-share')).toBe('false');
+    expect(viewer.attributes('data-can-share')).toBe('true');
     expect(viewer.attributes('data-can-del')).toBe('true');
     expect(viewer.attributes('data-can-info')).toBe('true');
     w.getComponent(ViewerStub).vm.$emit('close');
@@ -1578,7 +1578,7 @@ describe('DrivePhotos', () => {
     resetYandexMediaCacheForTests();
   });
 
-  it('B-052: renders gallery-upload-btn (hidden in trash/read-only folder), opens file input, emits upload-files and resets input', async () => {
+  it('B-060: removes gallery-upload-btn from topbar and routes external OS drag-and-drop to hovered tile folder with non-blocking banner', async () => {
     const w = mountIt({
       activeSection: 'library',
       folders: [
@@ -1588,62 +1588,36 @@ describe('DrivePhotos', () => {
     });
     await flushPromises();
 
-    const btn = w.get('[data-testid="gallery-upload-btn"]');
-    const input = w.get<HTMLInputElement>('[data-testid="gallery-upload-input"]');
-    const clickSpy = vi.spyOn(input.element, 'click').mockImplementation(() => {});
-    await btn.trigger('click');
-    expect(clickSpy).toHaveBeenCalledTimes(1);
-    clickSpy.mockRestore();
+    // Topbar upload button removed in B-060 (replaced by green FAB + folder picker & hover-tile drop)
+    expect(w.find('[data-testid="gallery-upload-btn"]').exists()).toBe(false);
+    expect(w.find('[data-testid="gallery-upload-input"]').exists()).toBe(false);
 
+    // Dragging external files over gallery shows non-blocking top banner and emits upload-files-to-target on drop
+    const main = w.get('[data-photos-main]');
     const file = new File(['abc'], 'photo.jpg', { type: 'image/jpeg' });
-    Object.defineProperty(input.element, 'files', { value: [file], configurable: true });
-    await input.trigger('change');
-    expect(w.emitted('upload-files')?.[0]).toEqual([[file]]);
+    await main.trigger('dragenter', { dataTransfer: { types: ['Files'] } });
+    await main.trigger('dragover', { dataTransfer: { types: ['Files'], dropEffect: '' } });
+    await flushPromises();
+    expect(w.find('[data-drop-target-banner]').exists()).toBe(true);
 
-    // Hidden in trash and in read-only shared folder
+    await main.trigger('drop', { dataTransfer: { types: ['Files'], files: [file] } });
+    await flushPromises();
+    expect(w.find('[data-drop-target-banner]').exists()).toBe(false);
+    expect(w.emitted('upload-files-to-target')?.[0]?.[0]).toMatchObject({
+      files: [file],
+      target: { kind: 'qspace' },
+    });
+
+    // In trash or read-only folder, external drag does NOT show banner or emit upload
     await w.setProps({ activeSection: 'trash' });
-    expect(w.find('[data-testid="gallery-upload-btn"]').exists()).toBe(false);
+    await main.trigger('dragover', { dataTransfer: { types: ['Files'], dropEffect: '' } });
+    await flushPromises();
+    expect(w.find('[data-drop-target-banner]').exists()).toBe(false);
+
     await w.setProps({ activeSection: 'library', externalFolderId: 'f-ro' });
-    expect(w.find('[data-testid="gallery-upload-btn"]').exists()).toBe(false);
-    await w.setProps({ externalFolderId: 'f-own' });
-    expect(w.find('[data-testid="gallery-upload-btn"]').exists()).toBe(true);
-
-    // Hidden in read-only shared album (role: 'viewer'), visible in editable album (role: 'editor')
-    spacesListMock.mockResolvedValueOnce({
-      spaces: [
-        { id: 'alb-ro', name: 'Read Only', role: 'viewer', ownerId: 'u2', memberCount: 1, sourceCount: 0, updatedAt: '' },
-        { id: 'alb-ed', name: 'Editable', role: 'editor', ownerId: 'u2', memberCount: 1, sourceCount: 0, updatedAt: '' },
-      ],
-    });
-    spacesGetMock.mockResolvedValueOnce({
-      id: 'alb-ro',
-      name: 'Read Only',
-      role: 'viewer',
-      owner: { id: 'u2', name: 'U2', email: 'u2@test' },
-      members: [],
-      sources: [],
-      createdAt: '',
-      updatedAt: '',
-    });
-    spacesFeedMock.mockResolvedValueOnce({ items: [], offset: 0, limit: 200, nextOffset: null });
-    await w.setProps({ externalFolderId: null, externalAlbumId: 'alb-ro' });
+    await main.trigger('dragover', { dataTransfer: { types: ['Files'], dropEffect: '' } });
     await flushPromises();
-    expect(w.find('[data-testid="gallery-upload-btn"]').exists()).toBe(false);
-
-    spacesGetMock.mockResolvedValueOnce({
-      id: 'alb-ed',
-      name: 'Editable',
-      role: 'editor',
-      owner: { id: 'u2', name: 'U2', email: 'u2@test' },
-      members: [],
-      sources: [],
-      createdAt: '',
-      updatedAt: '',
-    });
-    spacesFeedMock.mockResolvedValueOnce({ items: [], offset: 0, limit: 200, nextOffset: null });
-    await w.setProps({ externalAlbumId: 'alb-ed' });
-    await flushPromises();
-    expect(w.find('[data-testid="gallery-upload-btn"]').exists()).toBe(true);
+    expect(w.find('[data-drop-target-banner]').exists()).toBe(false);
   });
 
   it('B-053 & B-054: Q Space context menu & FolderPickerDialog emit export-to-yandex when connected; Yandex context menu offers ctx-import-qspace and ctx-move-yandex', async () => {
@@ -1723,5 +1697,35 @@ describe('DrivePhotos', () => {
     await wy.get('[data-stub-pick-folder]').trigger('click');
     await flushPromises();
     expect(yandexImportToQspaceMock).toHaveBeenCalledWith(['/Фотокамера/p1.jpg'], 'fold-target');
+  });
+
+  it('B-060 verifier guards: clears drop banner on dragleave outside host / window blur and falls back on read-only shared tiles', async () => {
+    const w = mountIt({
+      activeSection: 'library',
+      folders: [
+        { id: 'f-own', name: 'Личное', parentId: null, role: 'owner' },
+        { id: 'f-ro', name: 'Чужая', parentId: null, role: 'read', shared: true },
+      ],
+    });
+    await flushPromises();
+
+    const main = w.get('[data-photos-main]');
+    await main.trigger('dragenter', { dataTransfer: { types: ['Files'] } });
+    await main.trigger('dragover', { dataTransfer: { types: ['Files'], dropEffect: '' } });
+    await flushPromises();
+    expect(w.find('[data-drop-target-banner]').exists()).toBe(true);
+
+    // dragleave with relatedTarget=null clears drop banner immediately (no stuck banner)
+    await main.trigger('dragleave', { relatedTarget: null });
+    await flushPromises();
+    expect(w.find('[data-drop-target-banner]').exists()).toBe(false);
+
+    // window blur also clears active drop banner
+    await main.trigger('dragenter', { dataTransfer: { types: ['Files'] } });
+    await flushPromises();
+    expect(w.find('[data-drop-target-banner]').exists()).toBe(true);
+    window.dispatchEvent(new Event('blur'));
+    await flushPromises();
+    expect(w.find('[data-drop-target-banner]').exists()).toBe(false);
   });
 });

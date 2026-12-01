@@ -554,4 +554,136 @@ describe('PhotoPanel', () => {
     expect(wrapper.emitted('changed')![1]).toEqual([{ fileId: 'yandex:/Фото/sunset.jpg', favorite: false }]);
     prefsMod.resetExplorerLayoutPrefs(true);
   });
+
+  it('B-058: renders all 5 structured metadata sections (dates, file, codecs, exif, ml) + Yandex fallback GPS/MD5', async () => {
+    const i18n = await import('../../composables/useI18n');
+    i18n.useI18n().setLocale('ru');
+    const { default: PhotoPanel } = await import('./PhotoPanel.vue');
+
+    detailsMock.mockResolvedValueOnce(
+      mkDetails({
+        item: mkItem({
+          fileId: 'f-rich',
+          name: 'clip.mp4',
+          kind: 'video',
+          mime: 'video/mp4',
+          width: 3840,
+          height: 2160,
+          durationSec: 12.5,
+          takenAt: '2026-07-04T15:30:00Z',
+          localTakenAt: '2026-07-04T18:30:00',
+          uploadedAt: '2026-07-05T10:00:00Z',
+          modifiedAt: '2026-07-06T12:00:00Z',
+        }),
+        uploadedAt: '2026-07-05T10:00:00Z',
+        modifiedAt: '2026-07-06T12:00:00Z',
+        hasVideoRendition: true,
+        meta: {
+          timeZone: 'UTC+3',
+          dateSource: 'exif',
+          exifModifiedAt: '2026-07-04T16:00:00Z',
+          orientation: 1,
+          cameraMake: 'Sony',
+          cameraModel: 'A7 IV',
+          lens: 'FE 24-70mm F2.8 GM II',
+          fNumber: 2.8,
+          exposureTime: '1/250',
+          iso: 400,
+          focalLength: 35,
+          focalLength35mm: 35,
+          exposureBias: -0.33,
+          flash: 'Off',
+          whiteBalance: 'Auto',
+          colorSpace: 'Display P3',
+          bitDepth: 10,
+          software: 'Sony Firmware 3.0',
+          artist: 'Vlad',
+          gpsLat: 55.7558,
+          gpsLon: 37.6173,
+          gpsAltitude: 156,
+          livePhotoCid: null,
+          motionPhoto: false,
+          videoCodec: 'hevc',
+          videoProfile: 'Main 10',
+          pixelFormat: 'yuv420p10le',
+          fps: 59.94,
+          bitrate: 24_000_000,
+          audioCodec: 'aac',
+          audioChannels: 2,
+          audioSampleRate: 48000,
+          containerFormat: 'mov,mp4',
+        },
+        ai: {
+          status: 'ready',
+          caption: 'Прогулка по Москве',
+          tags: ['город', 'вечер'],
+          peopleTags: ['семья', 'женщина'],
+          attributeTags: ['на улице', 'пейзаж'],
+          ocrText: null,
+          model: 'ViT-B-32__openai',
+          source: 'clip',
+        },
+      }),
+    );
+
+    wrapper = mount(PhotoPanel, {
+      props: { fileId: 'f-rich', item: mkItem({ fileId: 'f-rich' }) },
+      attachTo: document.body,
+    });
+    await flushPromises();
+
+    // All 5 sections present
+    const datesSec = wrapper.get('[data-panel-section="dates"]');
+    expect(datesSec.text()).toContain('EXIF');
+    expect(datesSec.text()).toContain('UTC+3');
+
+    const fileSec = wrapper.get('[data-panel-section="file"]');
+    expect(fileSec.text()).toContain('3840 × 2160');
+    expect(fileSec.text()).toContain('Display P3');
+    expect(fileSec.text()).toContain('10-бит');
+
+    const codecsSec = wrapper.get('[data-panel-section="codecs"]');
+    expect(codecsSec.text()).toContain('hevc');
+    expect(codecsSec.text()).toContain('59.94 кадр/с');
+    expect(codecsSec.text()).toContain('aac');
+    expect(codecsSec.text()).toContain('48 кГц');
+
+    const exifSec = wrapper.get('[data-panel-section="exif"]');
+    expect(exifSec.text()).toContain('Sony A7 IV');
+    expect(exifSec.text()).toContain('FE 24-70mm F2.8 GM II');
+    expect(exifSec.text()).toContain('f/2.8');
+    expect(exifSec.text()).toContain('1/250');
+    expect(exifSec.text()).toContain('400');
+    const mapLink = exifSec.get('[data-panel-gps-map]');
+    expect(mapLink.attributes('href')).toContain('openstreetmap.org');
+
+    const mlSec = wrapper.get('[data-panel-section="ml"]');
+    expect(mlSec.get('[data-testid="photo-ml-model"]').text()).toBe('ViT-B-32__openai');
+    expect(mlSec.get('[data-testid="photo-ml-source"]').text()).toBe('clip');
+    expect(mlSec.findAll('[data-testid="photo-ml-people-tag"]').map((b) => b.text())).toEqual(['семья', 'женщина']);
+    expect(mlSec.findAll('[data-testid="photo-ml-tag"]').map((b) => b.text())).toEqual(['на улице', 'пейзаж']);
+
+    // Yandex fallback item shows GPS map link and MD5 without calling Q Space details API
+    wrapper.unmount();
+    detailsMock.mockClear();
+    const ydItem = {
+      ...mkItem({
+        fileId: 'yandex:/Отпуск/beach.jpg',
+        name: 'beach.jpg',
+        takenAt: '2026-08-12T09:15:00Z',
+        modifiedAt: '2026-08-12T10:00:00Z',
+      }),
+      gpsLat: 43.5855,
+      gpsLon: 39.7231,
+      md5: 'd41d8cd98f00b204e9800998ecf8427e',
+    };
+    wrapper = mount(PhotoPanel, {
+      props: { fileId: ydItem.fileId, item: ydItem },
+      attachTo: document.body,
+    });
+    await flushPromises();
+    expect(detailsMock).not.toHaveBeenCalled();
+    expect(wrapper.get('[data-panel-section="file"]').text()).toContain('d41d8cd98f00');
+    expect(wrapper.get('[data-panel-section="exif"]').get('[data-panel-gps-map]').attributes('href')).toContain('43.5855');
+  });
 });

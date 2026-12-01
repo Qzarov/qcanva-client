@@ -41,7 +41,7 @@ describe('usePhotosView', () => {
     expect(state.value).toEqual({
       sort: [],
       dirs: { date: true, folder: true, album: true, size: true },
-      subs: { folder: 'name', album: 'name' },
+      subs: { date: 'taken', folder: 'name', album: 'name' },
       period: 'month',
       filter: 'all',
       captions: [],
@@ -502,7 +502,7 @@ describe('usePhotosView', () => {
     const { state, setSort } = usePhotosView();
 
     setSort([{ key: 'size', desc: false }, { key: 'date', desc: true }]);
-    expect(state.value.sort).toEqual([{ key: 'size', desc: true }, { key: 'date', desc: true }]);
+    expect(state.value.sort).toEqual([{ key: 'size', desc: true }, { key: 'date', desc: true, sub: 'taken' }]);
     setSort([]);
     expect(state.value.sort).toEqual([]);
   });
@@ -518,7 +518,7 @@ describe('usePhotosView', () => {
     const { usePhotosView } = await load();
     const { state } = usePhotosView();
     expect(state.value.dirs).toEqual({ date: true, folder: true, album: true, size: true });
-    expect(state.value.subs).toEqual({ folder: 'name', album: 'name' });
+    expect(state.value.subs).toEqual({ date: 'taken', folder: 'name', album: 'name' });
     expect(state.value.sort).toEqual([
       { key: 'size', desc: true },
       { key: 'album', desc: true, sub: 'name' },
@@ -533,7 +533,7 @@ describe('usePhotosView', () => {
       subs: { folder: 'created', album: 'bogus' },
     });
     expect(st.dirs).toEqual({ date: false, folder: false, album: false, size: false });
-    expect(st.subs).toEqual({ folder: 'created', album: 'name' });
+    expect(st.subs).toEqual({ date: 'taken', folder: 'created', album: 'name' });
   });
 
   it('strips legacy default captions without explicit marker, preserves explicit toggleCaption', async () => {

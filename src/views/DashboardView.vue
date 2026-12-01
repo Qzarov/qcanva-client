@@ -104,7 +104,7 @@
         @drop="onExternalDrop"
       >
       <DriveUploadOverlay
-        :active="isExternalDraggingOver"
+        :active="isExternalDraggingOver && activeSection.kind !== 'gallery'"
         :label="externalDropLabel"
         :show-input="false"
       />
@@ -267,6 +267,9 @@
             <span class="headroom-members-prefix">{{ headroomSpaceCountPrefix }}</span><span class="headroom-members-num">{{ headroomSpaceMembersTotal }}</span>
           </button>
         </template>
+      </template>
+      <template #right>
+        <TabsButton v-if="desktopTabsEnabled" />
       </template>
     </ExplorerHeadroomBar>
 
@@ -767,6 +770,7 @@
           @toggle-select="toggleSelected"
           @items="yandexFiles = $event"
           @upload="uploadToYandex"
+          @share-items="onYandexShareItems"
           @import-to-qspace="(paths) => openYandexTransferModal(paths, { allowYandexMove: false })"
           @move="openDirectYandexMove"
           @changed="onYandexDiskChanged"
@@ -868,6 +872,7 @@
           @move-yandex-items="onDrivePhotosMoveYandexItems"
           @export-to-yandex="(ids) => openYandexExportPicker({ fileIds: ids })"
           @upload-files="onGalleryUploadFiles"
+          @upload-files-to-target="onGalleryUploadFilesToTarget"
         />
       </section>
 
@@ -1091,8 +1096,17 @@
         data-explorer-fab
         :aria-label="t('add')"
         :title="t('add')"
-        @click.stop="openAddDialog({ folderId: activeSection.kind === 'folder' ? activeFolder?.id : undefined })"
+        @click.stop="onExplorerFabClick"
       ><Plus :size="24" aria-hidden="true" /></button>
+      <input
+        ref="galleryFabUploadInput"
+        type="file"
+        accept="image/*,video/*"
+        multiple
+        style="display: none"
+        data-gallery-fab-upload-input
+        @change="onGalleryFabUploadInputChange"
+      />
       <ExplorerMobileTabBar
         v-if="isLoggedIn && isAndroidApp"
         :active-activity="mobileTabActivity"
@@ -1182,6 +1196,7 @@
       :albums="contextMenuAlbums"
       @close="explorerCtxMenu.open = false"
       @open="onCtxMenuOpen"
+      @open-new-tab="onCtxMenuOpenNewTab"
       @create-item="onCtxMenuCreateItem"
       @share="onCtxMenuShare"
       @add-to-album="onCtxMenuAddToAlbum"
@@ -1217,6 +1232,7 @@
       :has-next="mediaViewer.start < mediaViewer.items.length - 1"
       :can-favorite="mediaViewerCanFavorite"
       :can-share="mediaViewerCanShare"
+      :can-album="mediaViewerCanFavorite"
       :can-delete="mediaViewerCanDelete"
       :can-info="mediaViewerCanInfo"
       @close="mediaViewer = null"
@@ -1226,9 +1242,20 @@
       @toggle-favorite="onMediaViewerToggleFavorite"
       @share="onMediaViewerShare"
       @delete="onMediaViewerDelete"
+      @albums-changed="onMediaViewerPanelChanged"
       @panel-changed="onMediaViewerPanelChanged"
       @select-tag="onMediaViewerSelectTag"
       @transfer-to-qspace="onMediaViewerTransferToQspace"
+    />
+
+    <GalleryUploadFolderPicker
+      v-if="galleryUploadPickerOpen"
+      :folders="galleryStorageFolders"
+      :yandex-connected="yandexConnected"
+      :initial-folder-id="galleryFolderId"
+      :initial-yandex-path="galleryYandexPath"
+      @confirm="onGalleryUploadFolderConfirmed"
+      @close="galleryUploadPickerOpen = false"
     />
 
     <MarkdownDocumentViewer
@@ -1386,8 +1413,12 @@ import AlbumShareDialog from '../components/dashboard/AlbumShareDialog.vue';
 const DriveFileProperties = defineAsyncComponent(() => import('../components/DriveFileProperties.vue'));
 import DashboardFilterMenu from '../components/dashboard/DashboardFilterMenu.vue';
 import DashboardSortMenu from '../components/dashboard/DashboardSortMenu.vue';
-import DrivePhotos, { type GalleryFocusTransfer } from '../components/photos/DrivePhotos.vue';
+import DrivePhotos, { type GalleryFocusTransfer, type GalleryUploadDropTarget } from '../components/photos/DrivePhotos.vue';
+import GalleryUploadFolderPicker, { type GalleryUploadDestination } from '../components/photos/GalleryUploadFolderPicker.vue';
 import GallerySidebar, { type GallerySection, type GallerySidebarCounts, type GalleryStorageFolder } from '../components/photos/GallerySidebar.vue';
+import TabsButton from '../components/tabs/TabsButton.vue';
+import { tabsEnabled } from '../tabs/flag';
+import { showTab, tabKeyFor, updateTab } from '../tabs/registry';
 import { photosApi, type FeedItem as PhotoFeedItem } from '../api/photos';
 import { createHeadroomScrollHandler, useExplorerLayoutPrefs } from '../composables/useExplorerLayoutPrefs';
 import { GROUP_DND_MIME, useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload } from '../composables/useExplorerGroupDnd';
@@ -1604,7 +1635,9 @@ export default defineComponent({
     DashboardFilterMenu,
     DashboardSortMenu,
     DrivePhotos,
+    GalleryUploadFolderPicker,
     GallerySidebar,
+    TabsButton,
     DashboardViewToggle,
     DashboardResourceCard,
     ResourceIcon,
@@ -4550,19 +4583,180 @@ export default defineComponent({
       const query = router.currentRoute?.value?.query ?? {};
       const section = typeof query.section === 'string' ? query.section : '';
       const activity = typeof query.activity === 'string' ? query.activity : '';
+      const mode = typeof query.mode === 'string' ? query.mode : '';
       const folder = typeof query.folder === 'string' ? query.folder : '';
+      const file = typeof query.file === 'string' ? query.file : '';
+      const photo = typeof query.photo === 'string' ? query.photo : '';
+      const yandexPhoto = typeof query.yandexPhoto === 'string' ? query.yandexPhoto : '';
+      const yandexPathQuery = typeof query.yandexPath === 'string' ? query.yandexPath : '';
+      const yandexFileQuery = typeof query.yandexFile === 'string' ? query.yandexFile : '';
+      const album = typeof query.album === 'string' ? query.album : '';
       const querySpaceId = typeof query.spaceId === 'string' ? query.spaceId : '';
-      if (!section && !activity && !folder && !querySpaceId) return false;
-      if (section === 'trash') selectDashboardSection({ kind: 'trash' });
-      else if (section === 'gallery' || activity === 'gallery') selectDashboardSection({ kind: 'gallery' });
-      else if (querySpaceId) {
+      const spaceParam = typeof query.space === 'string' ? query.space : '';
+      const pathParam = typeof query.path === 'string' ? query.path : '';
+      if (
+        !section
+        && !activity
+        && !folder
+        && !file
+        && !photo
+        && !yandexPhoto
+        && !album
+        && !querySpaceId
+        && !(spaceParam === 'yandex' && (pathParam || yandexFileQuery))
+      ) {
+        return false;
+      }
+
+      const openDeepLinkedPhoto = (fileId: string) => {
+        const placeholder = driveViewerItem({ id: fileId, name: t('photosLoading'), kind: 'photo' });
+        mediaViewer.value = { items: [placeholder], start: 0, source: 'drive' };
+        void photosApi.details(fileId).then((details) => {
+          const it = details?.item;
+          if (!it || !mediaViewer.value) return;
+          const enriched: ViewerMediaItem = {
+            ...it,
+            sizeBytes: it.bytes,
+            mimeType: it.mime,
+            resolveOriginalUrl: async () => withInlineParam(resolveDownloadUrl((await driveApi.getDownloadLink(it.fileId)).url)),
+            downloadAction: async () => {
+              await downloadDriveFile(it.fileId, it.name);
+            },
+          };
+          const idx = mediaViewer.value.items.findIndex((x) => x.fileId === fileId);
+          if (idx >= 0) {
+            const copy = [...mediaViewer.value.items];
+            copy[idx] = enriched;
+            mediaViewer.value = { ...mediaViewer.value, items: copy };
+          }
+        }).catch(() => {
+          // Keep fallback viewer item if details endpoint unavailable
+        });
+      };
+
+      const openDeepLinkedYandexPhoto = (rawPath: string) => {
+        const normPath = normalizeYandexAlbumPath(rawPath);
+        const name = normPath.split('/').filter(Boolean).pop() || t('yandexDisk');
+        const stub: YandexItem = {
+          path: normPath,
+          name,
+          type: 'file',
+          size: null,
+          mime: isVideoFile({ name }) ? 'video/mp4' : 'image/jpeg',
+          mediaType: isVideoFile({ name }) ? 'video' : 'image',
+          md5: null,
+          createdAt: null,
+          modifiedAt: null,
+          publicUrl: null,
+          previewUrl: null,
+        };
+        mediaViewer.value = {
+          items: [yandexViewerItem(stub)],
+          start: 0,
+          source: 'yandex',
+        };
+      };
+
+      if (photo) {
+        if (mode === 'media') {
+          selectDashboardSection({ kind: 'gallery' });
+        } else if (folder && folder !== 'root') {
+          selectFolder(folder);
+        }
+        openDeepLinkedPhoto(photo);
+      } else if (yandexPhoto) {
+        const targetParent = normalizeYandexAlbumPath(yandexPathQuery || yandexParentPath(yandexPhoto));
+        if (mode === 'media') {
+          onGallerySelectYandex(targetParent);
+          selectDashboardSection({ kind: 'gallery' });
+        } else {
+          openYandexPath(targetParent);
+        }
+        openDeepLinkedYandexPhoto(yandexPhoto);
+      } else if (spaceParam === 'yandex' && (pathParam || yandexFileQuery)) {
+        const targetPath = normalizeYandexAlbumPath(pathParam || yandexParentPath(yandexFileQuery));
+        openYandexPath(targetPath);
+        if (yandexFileQuery) {
+          const normFile = normalizeYandexAlbumPath(yandexFileQuery);
+          const name = normFile.split('/').filter(Boolean).pop() || normFile;
+          if (isPictureFile({ name }) || isVideoFile({ name })) {
+            openDeepLinkedYandexPhoto(normFile);
+          } else if (isMarkdownFile({ name })) {
+            openYandexMarkdown({
+              path: normFile,
+              name,
+              type: 'file',
+              size: null,
+              mime: 'text/markdown',
+              mediaType: null,
+              md5: null,
+              createdAt: null,
+              modifiedAt: null,
+              publicUrl: null,
+              previewUrl: null,
+            });
+          } else {
+            void yandexDisk.downloadLink(normFile).then(({ href }) => downloadYandexLink(href, name)).catch(() => {});
+          }
+        }
+      } else if (album) {
+        if (mode === 'media') {
+          onGallerySelectAlbum(album);
+          selectDashboardSection({ kind: 'gallery' });
+        } else {
+          selectDashboardSection({ kind: 'space', spaceId: album });
+        }
+      } else if (section === 'trash') {
+        selectDashboardSection({ kind: 'trash' });
+      } else if (section === 'gallery' || activity === 'gallery') {
+        selectDashboardSection({ kind: 'gallery' });
+      } else if (querySpaceId) {
         selectDashboardSection({
           kind: 'space',
           spaceId: querySpaceId,
           ...(folder ? { folderId: folder } : {}),
         });
-      } else if (folder) selectFolder(folder);
-      const { section: _section, activity: _activity, folder: _folder, spaceId: _spaceId, ...rest } = query;
+      } else if (folder === 'root') {
+        selectDashboardSection({ kind: 'home' });
+      } else if (folder) {
+        selectFolder(folder);
+      }
+
+      if (file && !photo) {
+        void (async () => {
+          try {
+            const folderKey = folder && folder !== 'root' ? folder : 'root';
+            const res = await driveApi.getFolderItems(folderKey, { slice: 'all', limit: 200 });
+            const found = res.items.find((it) => it.kind !== 'folder' && it.id === file);
+            if (found) {
+              if (isDriveMedia(found)) openDriveImage(found);
+              else if (isMarkdownFile(found)) openDriveMarkdown(found);
+              else void downloadDriveFile(found.id, found.name);
+              return;
+            }
+          } catch {
+            // Fall through to direct preview/download
+          }
+          openDeepLinkedPhoto(file);
+        })();
+      }
+
+      const {
+        section: _section,
+        activity: _activity,
+        mode: _mode,
+        folder: _folder,
+        file: _file,
+        photo: _photo,
+        yandexPhoto: _yandexPhoto,
+        yandexPath: _yandexPath,
+        yandexFile: _yandexFile,
+        album: _album,
+        spaceId: _spaceId,
+        space: _space,
+        path: _path,
+        ...rest
+      } = query;
       void router.replace({ query: rest });
       return true;
     };
@@ -4630,25 +4824,31 @@ export default defineComponent({
       return Boolean(cur.fileId && (cur.fileId.startsWith('yandex:') || cur.noReferrer));
     });
     const mediaViewerCanFavorite = computed(() => mediaViewerIsQspaceFile.value || mediaViewerIsYandexFile.value);
-    const mediaViewerCanShare = computed(() => mediaViewerIsQspaceFile.value);
+    const mediaViewerCanShare = computed(() => mediaViewerIsQspaceFile.value || mediaViewerIsYandexFile.value);
     const mediaViewerCanDelete = computed(() => mediaViewerIsQspaceFile.value);
-    const mediaViewerCanInfo = computed(() => mediaViewerIsQspaceFile.value);
+    const mediaViewerCanInfo = computed(() => mediaViewerIsQspaceFile.value || mediaViewerIsYandexFile.value);
     const yandexViewerItem = (file: YandexItem): ViewerMediaItem => {
       const isVid = isYandexVideoItem(file);
+      const uploadedAt = file.createdAt ?? file.modifiedAt ?? null;
+      const modifiedAt = file.modifiedAt ?? file.createdAt ?? null;
+      const takenAt = file.takenAt ?? file.createdAt ?? file.modifiedAt ?? null;
       return {
         fileId: `yandex:${file.path}`,
-        hash: '',
+        hash: file.md5 || '',
         name: file.name,
         mime: file.mime || (isVid ? 'video/*' : 'image/*'),
         kind: isVid ? 'video' : 'photo',
         processed: false,
-        takenAt: file.modifiedAt ?? null,
-        localTakenAt: file.modifiedAt ?? null,
+        takenAt,
+        localTakenAt: takenAt,
+        uploadedAt,
+        modifiedAt,
+        dateSource: file.takenAt ? 'exif' : 'file',
         width: null,
         height: null,
         durationSec: null,
         bytes: file.size ?? 0,
-        folderId: null,
+        folderId: yandexParentPath(file.path),
         favorite: layoutPrefs.isFavorite(`yandex:${file.path}`),
         albumIds: [],
         thumbhash: null,
@@ -4664,6 +4864,10 @@ export default defineComponent({
         downloadAction: () => downloadYandexFile(file),
         noReferrer: true,
         yandexPath: file.path,
+        publicUrl: file.publicUrl,
+        md5: file.md5 ?? null,
+        gpsLat: file.gpsLat ?? null,
+        gpsLon: file.gpsLon ?? null,
         sizeBytes: file.size ?? undefined,
         mimeType: file.mime ?? undefined,
       };
@@ -4860,7 +5064,24 @@ export default defineComponent({
     };
     const onMediaViewerShare = async () => {
       const cur = mediaViewerCurrent.value;
-      if (!cur || !mediaViewerIsQspaceFile.value) return;
+      if (!cur) return;
+      if (mediaViewerIsYandexFile.value) {
+        const yPath = cur.yandexPath || (cur.fileId.startsWith('yandex:') ? cur.fileId.slice('yandex:'.length) : '');
+        if (!yPath) return;
+        try {
+          const link = cur.publicUrl || (await yandexDisk.publish(yPath))?.publicUrl;
+          if (link) {
+            await navigator.clipboard?.writeText(link);
+            setFeedback('success', t('yandexLinkCopied'));
+            return;
+          }
+        } catch {
+          // Fall back to unlisted share space below
+        }
+        await onGallerySharePhotos([`yandex:${yPath}`]);
+        return;
+      }
+      if (!mediaViewerIsQspaceFile.value) return;
       await onGallerySharePhotos([cur.fileId]);
     };
     const onMediaViewerSelectTag = (tag: string) => {
@@ -5051,11 +5272,16 @@ export default defineComponent({
       const space = url.searchParams.get('space');
       const result = url.searchParams.get('yandex');
       if (space !== 'yandex' && !result) return false;
-      if (isLoggedIn) activeSection.value = { kind: 'yandex', path: '/' };
+      // Deep links with `path` or `yandexFile` (without OAuth `yandex=connected|error`) are handled by takeAddressSection.
+      if (!result && (url.searchParams.get('path') || url.searchParams.get('yandexFile'))) {
+        return false;
+      }
+      const targetPath = normalizeYandexAlbumPath(url.searchParams.get('path') || '/');
+      if (isLoggedIn) activeSection.value = { kind: 'yandex', path: targetPath };
       if (result === 'connected') setFeedback('success', t('yandexConnected'));
       else if (result === 'error') setFeedback('error', url.searchParams.get('reason') === 'denied' ? t('yandexConnectDenied') : t('yandexConnectFailed'));
       void loadYandexStatus(true);
-      for (const key of ['space', 'yandex', 'reason']) url.searchParams.delete(key);
+      for (const key of ['space', 'yandex', 'reason', 'path']) url.searchParams.delete(key);
       const query = Object.fromEntries(url.searchParams.entries());
       if (typeof router?.replace === 'function') void router.replace({ query });
       else window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
@@ -6234,13 +6460,69 @@ export default defineComponent({
       }
     };
 
+    const desktopTabsEnabled = computed(() => !isAndroidApp.value && tabsEnabled());
+
     const showFolderFab = computed(() => (
       !mediaViewer.value && (
         activeSection.value.kind === 'recent'
         || activeSection.value.kind === 'folder'
         || activeSection.value.kind === 'home'
+        || activeSection.value.kind === 'yandex'
+        || (
+          activeSection.value.kind === 'gallery'
+          && gallerySection.value !== 'trash'
+          && !isGalleryAlbumReadOnly.value
+          && !isGalleryFolderReadOnly.value
+        )
       )
     ));
+
+    const galleryUploadPickerOpen = ref(false);
+    const galleryFabUploadInput = ref<HTMLInputElement | null>(null);
+    const pendingGalleryUploadDestination = ref<GalleryUploadDestination | null>(null);
+
+    const onExplorerFabClick = () => {
+      if (activeSection.value.kind === 'gallery') {
+        galleryUploadPickerOpen.value = true;
+        return;
+      }
+      if (activeSection.value.kind === 'yandex') {
+        yandexView.value?.pickFiles?.();
+        return;
+      }
+      openAddDialog({ folderId: activeSection.value.kind === 'folder' ? activeFolder.value?.id : undefined });
+    };
+
+    const onGalleryUploadFolderConfirmed = (target: GalleryUploadDestination) => {
+      pendingGalleryUploadDestination.value = target;
+      galleryUploadPickerOpen.value = false;
+      galleryFabUploadInput.value?.click();
+    };
+
+    const onGalleryFabUploadInputChange = async (event: Event) => {
+      const input = event.target as HTMLInputElement | null;
+      const files = Array.from(input?.files ?? []);
+      if (input) input.value = '';
+      const target = pendingGalleryUploadDestination.value;
+      pendingGalleryUploadDestination.value = null;
+      if (!files.length) return;
+      if (target?.kind === 'yandex') {
+        await uploadToYandex(files, target.path || '/');
+        refreshGalleryView({ clearSelection: false, invalidateFolders: false });
+        return;
+      }
+      const targetFolder = target?.kind === 'qspace' ? (target.folderId ?? 'root') : 'root';
+      const uploadedIds = await uploadFiles(files, targetFolder);
+      if (uploadedIds.length > 0 && galleryAlbumId.value && !isGalleryAlbumReadOnly.value) {
+        try {
+          await spacesApi.addItems(galleryAlbumId.value, uploadedIds);
+          await loadSpaces(true);
+        } catch {
+          // Upload already succeeded into the chosen folder
+        }
+      }
+      refreshGalleryView({ clearSelection: false, invalidateFolders: true });
+    };
 
     const headroomSpaceMembersTotal = computed(() => (
       activeSpace.value ? activeSpace.value.members.length + 1 : 0
@@ -7736,7 +8018,7 @@ export default defineComponent({
         emptyArea: false,
         canCreate: singleIsWritableQspaceFolder,
         createOptions: singleIsWritableQspaceFolder ? qspaceCreateOptions.value : [],
-        canShare: true,
+        canShare: !(allSpacesOnly && items.length >= 2),
         canFavorite: true,
         canMove: items.some((i) => !isSpaceContextItem(i)),
         canDelete: true,
@@ -8205,9 +8487,198 @@ export default defineComponent({
       }
     };
 
+    const onCtxMenuOpenNewTab = (item: ExplorerContextMenuItem) => {
+      const openHref = (href: string) => {
+        if (typeof window !== 'undefined' && typeof window.open === 'function') {
+          window.open(href, '_blank', 'noopener');
+        }
+      };
+
+      const resolveHref = (loc: Parameters<typeof router.resolve>[0]): string => {
+        if (typeof router?.resolve === 'function') {
+          const resolved = router.resolve(loc);
+          if (resolved?.href) return resolved.href;
+        }
+        if (typeof loc === 'string') return loc;
+        const obj = loc as { name?: string; params?: Record<string, string>; query?: Record<string, string> };
+        if (obj.name === 'canvas' && obj.params?.id) return `/canvas/${encodeURIComponent(obj.params.id)}`;
+        if (obj.name === 'text-document' && obj.params?.id) return `/docs/${encodeURIComponent(obj.params.id)}`;
+        if (obj.name === 'html-document' && obj.params?.id) return `/edit/html/${encodeURIComponent(obj.params.id)}`;
+        if (obj.name === 'interactive-template' && obj.params?.id) return `/templates/${encodeURIComponent(obj.params.id)}`;
+        const qs = obj.query ? new URLSearchParams(obj.query).toString() : '';
+        return qs ? `/dashboard?${qs}` : '/dashboard';
+      };
+
+      if (isHomeRootContextItem(item)) {
+        openHref(resolveHref({ name: 'dashboard', query: { folder: 'root' } }));
+        return;
+      }
+
+      if (isYandexFolderContextItem(item)) {
+        const yPath = yandexPathOfContextItem(item);
+        openHref(resolveHref({ name: 'dashboard', query: { space: 'yandex', path: yPath } }));
+        return;
+      }
+
+      if (isYandexFileContextItem(item)) {
+        const yPath = yandexPathOfContextItem(item);
+        const parent = yandexParentPath(yPath);
+        const name = item.name || yPath.split('/').filter(Boolean).pop() || '';
+        const query = isPictureFile({ name }) || isVideoFile({ name })
+          ? { yandexPhoto: yPath, yandexPath: parent }
+          : { space: 'yandex', path: parent, yandexFile: yPath };
+        openHref(resolveHref({ name: 'dashboard', query }));
+        return;
+      }
+
+      if (item.kind === 'folder' && item.id) {
+        openHref(resolveHref({ name: 'dashboard', query: { folder: item.id } }));
+        return;
+      }
+
+      if ((item.kind === 'space' || item.kind === 'album') && item.id) {
+        openHref(resolveHref({ name: 'dashboard', query: { album: item.id } }));
+        return;
+      }
+
+      if ((item.kind === 'drive-file' || item.kind === 'file') && item.id) {
+        const file = activeDriveFiles.value.find((f) => f.id === item.id)
+          || folderDriveFiles.value.find((f) => f.id === item.id)
+          || homeRootDriveFiles.value.find((f) => f.id === item.id);
+        const isMedia = file
+          ? isDriveMedia(file)
+          : (isPictureFile({ name: item.name || '' }) || isVideoFile({ name: item.name || '' }));
+        if (isMedia) {
+          openHref(resolveHref({ name: 'dashboard', query: { photo: item.id } }));
+        } else {
+          const fId = file?.folderId || (activeSection.value.kind === 'folder' ? activeFolder.value?.id : undefined);
+          openHref(resolveHref({
+            name: 'dashboard',
+            query: { ...(fId ? { folder: fId } : {}), file: item.id },
+          }));
+        }
+        return;
+      }
+
+      if (item.id && (
+        item.kind === 'canvas'
+        || item.kind === 'text-document'
+        || item.kind === 'html-document'
+        || item.kind === 'interactive-template'
+        || item.kind === 'board'
+        || item.kind === 'sheet'
+      )) {
+        const routeName = item.kind === 'canvas'
+          ? 'canvas'
+          : item.kind === 'text-document'
+            ? 'text-document'
+            : item.kind === 'html-document'
+              ? 'html-document'
+              : 'interactive-template';
+        const loc = { name: routeName, params: { id: item.id } };
+        if (tabsEnabled()) {
+          const fullPath = resolveHref(loc);
+          showTab({ name: routeName, params: { id: item.id }, fullPath });
+          const key = tabKeyFor({ name: routeName, params: { id: item.id } });
+          if (key && item.name) updateTab(key, { title: item.name });
+          void router.push(loc);
+          return;
+        }
+        openHref(resolveHref(loc));
+      }
+    };
+
+    const shareItemsViaUnlistedSpace = async (items: readonly ExplorerContextMenuItem[]) => {
+      const fileIds: string[] = [];
+      const yandexPaths: string[] = [];
+      const resources: Array<{ kind: string; id: string }> = [];
+      const qspaceFolderIds: string[] = [];
+      const yandexFolderPaths: string[] = [];
+
+      for (const entry of items) {
+        if (isHomeRootContextItem(entry)) continue;
+        if (isYandexFolderContextItem(entry)) {
+          const yPath = yandexPathOfContextItem(entry);
+          if (yPath && yPath !== '/') yandexFolderPaths.push(yPath);
+        } else if (isYandexFileContextItem(entry)) {
+          const yPath = yandexPathOfContextItem(entry);
+          if (yPath && yPath !== '/') yandexPaths.push(yPath);
+        } else if (entry.kind === 'folder' && entry.id) {
+          qspaceFolderIds.push(entry.id);
+        } else if ((entry.kind === 'drive-file' || entry.kind === 'file') && entry.id) {
+          fileIds.push(entry.id);
+        } else if (entry.id && (
+          entry.kind === 'canvas'
+          || entry.kind === 'text-document'
+          || entry.kind === 'html-document'
+          || entry.kind === 'interactive-template'
+          || entry.kind === 'board'
+          || entry.kind === 'sheet'
+        )) {
+          resources.push({ kind: entry.kind, id: entry.id });
+        }
+      }
+
+      if (
+        !fileIds.length
+        && !yandexPaths.length
+        && !resources.length
+        && !qspaceFolderIds.length
+        && !yandexFolderPaths.length
+      ) {
+        return;
+      }
+
+      try {
+        const title = items.length === 1 && items[0]?.name
+          ? items[0].name
+          : (() => {
+              const dateLabel = new Date().toLocaleDateString(locale.value === 'ru' ? 'ru-RU' : 'en-US', {
+                day: 'numeric',
+                month: 'short',
+              });
+              const prefix = locale.value === 'ru' ? 'Общий доступ' : 'Shared selection';
+              return `${prefix} (${dateLabel})`;
+            })();
+        const created = await spacesApi.create(title, { unlisted: true });
+        if (fileIds.length || yandexPaths.length || resources.length) {
+          await spacesApi.addItems(created.id, {
+            ...(fileIds.length ? { fileIds } : {}),
+            ...(yandexPaths.length ? { yandexPaths } : {}),
+            ...(resources.length ? { resources } : {}),
+          });
+        }
+        for (const fId of qspaceFolderIds) {
+          await spacesApi.addQspaceFolder(created.id, fId);
+        }
+        for (const yPath of yandexFolderPaths) {
+          await spacesApi.addYandexFolder(created.id, yPath);
+        }
+        const details = await spacesApi.get(created.id).catch(() => created);
+        sharingAlbum.value = { ...details, unlisted: true };
+      } catch (err) {
+        setFeedback('error', err instanceof Error && err.message ? err.message : t('spaceActionFailed'));
+      }
+    };
+
+    const onYandexShareItems = async (rawItems: readonly YandexItem[]) => {
+      if (!rawItems.length) return;
+      const mapped: ExplorerContextMenuItem[] = rawItems.map((entry) => ({
+        key: entry.type === 'dir' ? `yandex-folder:${entry.path}` : `yandex:${entry.path}`,
+        id: entry.path,
+        name: entry.name,
+        kind: entry.type === 'dir' ? 'yandex-folder' : 'yandex-file',
+      }));
+      await shareItemsViaUnlistedSpace(mapped);
+    };
+
     const onCtxMenuShare = async (items: readonly ExplorerContextMenuItem[]) => {
       const first = items[0];
       if (!first) return;
+      if (items.length >= 2) {
+        await shareItemsViaUnlistedSpace(items);
+        return;
+      }
       if (isAnyYandexContextItem(first)) {
         const yPath = yandexPathOfContextItem(first);
         if (yPath === '/') return;
@@ -8228,14 +8699,7 @@ export default defineComponent({
         const f = allFolderSummaries.value.find((x) => x.id === first.id);
         if (f) void openFolderShareModal(f);
       } else if ((first.kind === 'drive-file' || first.kind === 'file') && first.id) {
-        const file = activeDriveFiles.value.find((f) => f.id === first.id);
-        const folderId = file?.folderId || (activeSection.value.kind === 'folder' ? activeFolder.value?.id : undefined);
-        const folder = folderId ? allFolderSummaries.value.find((x) => x.id === folderId) : null;
-        if (folder) {
-          void openFolderShareModal(folder);
-        } else if (spaceId.value) {
-          void openAlbumShareById(spaceId.value);
-        }
+        await shareItemsViaUnlistedSpace([first]);
       } else if (first.id && (
         first.kind === 'canvas'
         || first.kind === 'html-document'
@@ -8974,6 +9438,12 @@ export default defineComponent({
 
     const onGallerySharePhotos = async (fileIds: string[]) => {
       if (!fileIds.length) return;
+      const yandexPaths = fileIds
+        .filter((id) => id.startsWith('yandex:'))
+        .map((id) => normalizeYandexAlbumPath(id.slice('yandex:'.length)))
+        .filter((p) => p && p !== '/');
+      const qspaceIds = fileIds.filter((id) => id && !id.startsWith('yandex:'));
+      if (!qspaceIds.length && !yandexPaths.length) return;
       try {
         const dateLabel = new Date().toLocaleDateString(locale.value === 'ru' ? 'ru-RU' : 'en-US', {
           day: 'numeric',
@@ -8981,7 +9451,14 @@ export default defineComponent({
         });
         const prefix = locale.value === 'ru' ? 'Общие фото' : 'Shared photos';
         const created = await spacesApi.create(`${prefix} (${dateLabel})`, { unlisted: true });
-        await spacesApi.addItems(created.id, fileIds);
+        if (yandexPaths.length === 0) {
+          await spacesApi.addItems(created.id, qspaceIds);
+        } else {
+          await spacesApi.addItems(created.id, {
+            ...(qspaceIds.length ? { fileIds: qspaceIds } : {}),
+            yandexPaths,
+          });
+        }
         const details = await spacesApi.get(created.id).catch(() => created);
         sharingAlbum.value = { ...details, unlisted: true };
       } catch (err) {
@@ -9116,6 +9593,28 @@ export default defineComponent({
 
     const onGalleryUploadFiles = async (files: File[]) => {
       await uploadFilesToGalleryTarget(files);
+    };
+
+    const onGalleryUploadFilesToTarget = async (payload: { files: File[]; target: GalleryUploadDropTarget }) => {
+      resetExternalDropzone();
+      const { files, target } = payload;
+      if (!files.length) return;
+      if (target.kind === 'yandex') {
+        await uploadToYandex(files, target.path || '/');
+        refreshGalleryView({ clearSelection: false, invalidateFolders: false });
+        return;
+      }
+      const folderId = target.folderId && target.folderId !== 'root' ? target.folderId : 'root';
+      const uploadedIds = await uploadFiles(files, folderId);
+      if (uploadedIds.length > 0 && galleryAlbumId.value && !isGalleryAlbumReadOnly.value) {
+        try {
+          await spacesApi.addItems(galleryAlbumId.value, uploadedIds);
+          await loadSpaces(true);
+        } catch {
+          // Upload already succeeded into the target folder
+        }
+      }
+      refreshGalleryView({ clearSelection: false, invalidateFolders: true });
     };
 
     const onGalleryDropFolder = async (
@@ -9539,7 +10038,15 @@ export default defineComponent({
       onSearchOpenItem,
       onSearchSelectTag,
       showScopedSearchEverywhereCta,
+      desktopTabsEnabled,
       showFolderFab,
+      galleryUploadPickerOpen,
+      galleryFabUploadInput,
+      onExplorerFabClick,
+      onGalleryUploadFolderConfirmed,
+      onGalleryFabUploadInputChange,
+      onGalleryUploadFilesToTarget,
+      onYandexShareItems,
       addDialogTargetFolderName,
       explorerViewMode,
       setExplorerViewMode,
@@ -9621,6 +10128,7 @@ export default defineComponent({
       onCtxMenuEmptyRefresh,
       onTreeContextMenu,
       onCtxMenuOpen,
+      onCtxMenuOpenNewTab,
       onCtxMenuCreateItem,
       onCtxMenuShare,
       onCtxMenuAddToAlbum,

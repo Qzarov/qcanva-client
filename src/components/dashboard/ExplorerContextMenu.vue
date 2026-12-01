@@ -96,6 +96,19 @@
         <span>{{ t('accessGateOpen') }}</span>
       </button>
 
+      <button
+        v-if="count === 1 && canOpenNewTab"
+        type="button"
+        class="explorer-ctx-item"
+        role="menuitem"
+        data-ctx-action="open-new-tab"
+        :data-yandex-ctx-open-new-tab="yandexContext ? '' : undefined"
+        @click="onOpenNewTab"
+      >
+        <ExternalLink :size="15" aria-hidden="true" />
+        <span>{{ t('openInNewTab') }}</span>
+      </button>
+
       <div
         v-if="hasCreateMenu"
         class="explorer-ctx-create-wrap"
@@ -129,6 +142,8 @@
         class="explorer-ctx-item"
         role="menuitem"
         data-ctx-action="share"
+        data-ctx-share
+        :data-yandex-ctx-share="yandexContext ? '' : undefined"
         @click="onShare"
       >
         <Share2 :size="15" aria-hidden="true" />
@@ -418,6 +433,7 @@ import {
   ChevronRight,
   Cloud,
   Download,
+  ExternalLink,
   Eye,
   FileCode2,
   FileText,
@@ -451,6 +467,8 @@ const props = withDefaults(defineProps<{
   emptyCreateFolderLabel?: string;
   canCreate?: boolean;
   createOptions?: ReadonlyArray<ExplorerContextMenuCreateOption>;
+  canOpenNewTab?: boolean;
+  yandexContext?: boolean;
   canShare?: boolean;
   canAlbum?: boolean;
   canRemoveFromAlbum?: boolean;
@@ -473,6 +491,8 @@ const props = withDefaults(defineProps<{
   emptyCreateFolderLabel: '',
   canCreate: false,
   createOptions: () => [],
+  canOpenNewTab: true,
+  yandexContext: false,
   canShare: true,
   canAlbum: true,
   canRemoveFromAlbum: false,
@@ -491,6 +511,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   close: [];
   open: [item: ExplorerContextMenuItem];
+  'open-new-tab': [item: ExplorerContextMenuItem];
   'create-item': [kind: string, items: ReadonlyArray<ExplorerContextMenuItem>];
   share: [items: ReadonlyArray<ExplorerContextMenuItem>];
   'add-to-album': [albumId: string | undefined, items: ReadonlyArray<ExplorerContextMenuItem>];
@@ -876,6 +897,12 @@ function onOpen(): void {
   emit('close');
 }
 
+function onOpenNewTab(): void {
+  const first = props.items[0];
+  if (first) emit('open-new-tab', first);
+  emit('close');
+}
+
 function onCreateTriggerPointerEnter(event: PointerEvent): void {
   if (event.pointerType) {
     lastCreatePointerType = event.pointerType;
@@ -1208,5 +1235,10 @@ function onRefresh(): void {
   height: 1px;
   margin: 3px 6px;
   background: var(--ui-glass-border, var(--ui-border));
+}
+.explorer-ctx-item:focus-visible,
+.explorer-ctx-sub-item:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: -2px;
 }
 </style>

@@ -84,14 +84,85 @@
         </button>
       </div>
 
-      <section v-if="infoRows.length" class="pp-sec" :aria-label="t('photosPanelDetails')">
-        <dl class="pp-kv" data-panel-info>
-          <template v-for="row in infoRows" :key="row.key">
-            <dt>{{ row.label }}</dt>
-            <dd>{{ row.value }}</dd>
-          </template>
-        </dl>
-      </section>
+      <div v-if="hasAnyMetaSection" data-panel-info>
+        <section v-if="dateRows.length" class="pp-sec" data-panel-section="dates" :aria-label="t('panelSectionDates')">
+          <h4 class="pp-sec-h">{{ t('panelSectionDates') }}</h4>
+          <dl class="pp-kv">
+            <template v-for="row in dateRows" :key="row.key">
+              <dt>{{ row.label }}</dt>
+              <dd>
+                <span>{{ row.value }}</span>
+                <span v-if="row.badge" class="pp-meta-badge">{{ row.badge }}</span>
+              </dd>
+            </template>
+          </dl>
+        </section>
+
+        <section v-if="fileRows.length" class="pp-sec" data-panel-section="file" :aria-label="t('panelSectionFile')">
+          <h4 class="pp-sec-h">{{ t('panelSectionFile') }}</h4>
+          <dl class="pp-kv">
+            <template v-for="row in fileRows" :key="row.key">
+              <dt>{{ row.label }}</dt>
+              <dd :class="{ 'pp-dd-mono': row.mono }">
+                <span>{{ row.value }}</span>
+                <button
+                  v-if="row.copyValue"
+                  type="button"
+                  class="pp-copy-btn"
+                  :data-panel-copy="row.key"
+                  :title="copiedKey === row.key ? t('panelCopied') : t('panelCopy')"
+                  @click="copyMetaText(row.key, row.copyValue)"
+                >
+                  {{ copiedKey === row.key ? t('panelCopied') : t('panelCopy') }}
+                </button>
+              </dd>
+            </template>
+          </dl>
+        </section>
+
+        <section v-if="codecRows.length" class="pp-sec" data-panel-section="codecs" :aria-label="t('panelSectionCodecs')">
+          <h4 class="pp-sec-h">{{ t('panelSectionCodecs') }}</h4>
+          <dl class="pp-kv">
+            <template v-for="row in codecRows" :key="row.key">
+              <dt>{{ row.label }}</dt>
+              <dd>{{ row.value }}</dd>
+            </template>
+          </dl>
+        </section>
+
+        <section v-if="exifRows.length || exifSummary" class="pp-sec" data-panel-section="exif" :aria-label="t('panelSectionExif')">
+          <h4 class="pp-sec-h">{{ t('panelSectionExif') }}</h4>
+          <p v-if="exifSummary" class="pp-exif-summary" data-panel-exif-summary>{{ exifSummary }}</p>
+          <dl v-if="exifRows.length" class="pp-kv">
+            <template v-for="row in exifRows" :key="row.key">
+              <dt>{{ row.label }}</dt>
+              <dd>
+                <span>{{ row.value }}</span>
+                <a
+                  v-if="row.mapUrl"
+                  class="pp-map-link"
+                  :href="row.mapUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-panel-gps-map
+                >
+                  {{ t('panelOpenMap') }}
+                </a>
+                <button
+                  v-if="row.copyValue"
+                  type="button"
+                  class="pp-copy-btn"
+                  :data-panel-copy="row.key"
+                  :title="copiedKey === row.key ? t('panelCopied') : t('panelCopy')"
+                  @click="copyMetaText(row.key, row.copyValue)"
+                >
+                  {{ copiedKey === row.key ? t('panelCopied') : t('panelCopy') }}
+                </button>
+              </dd>
+            </template>
+          </dl>
+        </section>
+      </div>
 
       <template v-if="details">
         <section v-if="details.folderPath.length" class="pp-sec" data-panel-folder>
@@ -175,25 +246,46 @@
           </ul>
         </section>
 
-        <section class="pp-sec pp-ml" data-testid="photo-panel-ml">
+        <section class="pp-sec pp-ml" data-testid="photo-panel-ml" data-panel-section="ml">
           <div class="pp-sec-h">
             <h4>{{ mlHeading }}</h4>
-            <span v-if="details.ai?.model" class="pp-ml-model" data-testid="photo-ml-model">{{ details.ai.model }}</span>
+            <div v-if="mlModelBadge || mlSourceBadge" class="pp-ml-badges">
+              <span v-if="mlModelBadge" class="pp-ml-model" data-testid="photo-ml-model">{{ mlModelBadge }}</span>
+              <span v-if="mlSourceBadge" class="pp-ml-model" data-testid="photo-ml-source">{{ mlSourceBadge }}</span>
+            </div>
           </div>
           <p v-if="details.ai?.caption" class="pp-ml-caption" data-testid="photo-ml-caption">
             {{ details.ai.caption }}
           </p>
-          <div v-if="details.ai?.tags?.length" class="pp-ml-tags">
-            <button
-              v-for="tag in details.ai.tags"
-              :key="tag"
-              type="button"
-              class="pp-ml-tag"
-              data-testid="photo-ml-tag"
-              @click="emit('select-tag', tag)"
-            >
-              {{ tag }}
-            </button>
+          <div v-if="mlPeopleTags.length" class="pp-ml-group" data-testid="photo-ml-people">
+            <div class="pp-ml-sublabel">{{ t('panelPeopleTags') }}</div>
+            <div class="pp-ml-tags">
+              <button
+                v-for="tag in mlPeopleTags"
+                :key="`person:${tag}`"
+                type="button"
+                class="pp-ml-tag pp-ml-tag-person"
+                data-testid="photo-ml-people-tag"
+                @click="emit('select-tag', tag)"
+              >
+                {{ tag }}
+              </button>
+            </div>
+          </div>
+          <div v-if="mlAttributeTags.length" class="pp-ml-group">
+            <div v-if="mlPeopleTags.length" class="pp-ml-sublabel">{{ t('panelAttributeTags') }}</div>
+            <div class="pp-ml-tags">
+              <button
+                v-for="tag in mlAttributeTags"
+                :key="tag"
+                type="button"
+                class="pp-ml-tag"
+                data-testid="photo-ml-tag"
+                @click="emit('select-tag', tag)"
+              >
+                {{ tag }}
+              </button>
+            </div>
           </div>
           <details
             v-if="details.ai?.ocrText"
@@ -241,6 +333,7 @@ import {
 import { alertDialog, promptDialog } from '../../composables/appDialog';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
+import { formatDuration } from './groupTitle';
 import type { ViewerMediaItem } from './PhotoViewer.vue';
 import {
   addGalleryAlbumItems,
@@ -341,9 +434,22 @@ const mlHeading = computed(() => (locale.value === 'ru' ? 'ИИ-разметка
 const mlOcrLabel = computed(() =>
   locale.value === 'ru' ? 'Распознанный текст (OCR)' : 'Recognized text (OCR)',
 );
+const mlPeopleTags = computed(() => details.value?.ai?.peopleTags ?? []);
+const mlAttributeTags = computed(() => {
+  const ai = details.value?.ai;
+  if (!ai) return [];
+  if (ai.attributeTags && ai.attributeTags.length > 0) return ai.attributeTags;
+  return ai.tags ?? [];
+});
+const mlModelBadge = computed(() => details.value?.ai?.model || '');
+const mlSourceBadge = computed(() => details.value?.ai?.source || '');
 const showMlEmpty = computed(() => {
   const ai = details.value?.ai;
-  return !ai || ai.status === 'pending' || (!ai.caption && !ai.tags?.length && !ai.ocrText);
+  return (
+    !ai
+    || ai.status === 'pending'
+    || (!ai.caption && !mlPeopleTags.value.length && !mlAttributeTags.value.length && !ai.ocrText)
+  );
 });
 const mlEmptyText = computed(() => {
   const pending = details.value?.ai?.status === 'pending';
@@ -680,76 +786,433 @@ async function newAlbum(): Promise<void> {
   }
 }
 
-// ----- derived rows -----
+// ----- derived structured metadata rows (B-058) -----
 
-const infoRows = computed(() => {
+type MetaRow = {
+  key: string;
+  label: string;
+  value: string;
+  badge?: string;
+  mono?: boolean;
+  copyValue?: string;
+  mapUrl?: string;
+};
+
+const copiedKey = ref<string | null>(null);
+let copiedTimer: ReturnType<typeof setTimeout> | null = null;
+
+async function copyMetaText(key: string, text: string): Promise<void> {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+    }
+    copiedKey.value = key;
+    if (copiedTimer !== null) clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => {
+      if (copiedKey.value === key) copiedKey.value = null;
+      copiedTimer = null;
+    }, 1600);
+  } catch {
+    // Ignore clipboard failure
+  }
+}
+
+onBeforeUnmount(() => {
+  if (copiedTimer !== null) clearTimeout(copiedTimer);
+});
+
+function formatMetaDate(iso: string | null | undefined, asUtc = false): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat(locale.value === 'ru' ? 'ru-RU' : 'en-US', {
+    dateStyle: 'long',
+    timeStyle: 'short',
+    ...(asUtc ? { timeZone: 'UTC' } : {}),
+  }).format(d);
+}
+
+function formatExposureTime(raw: string | number | null | undefined): string {
+  if (raw == null || raw === '') return '';
+  const unit = locale.value === 'ru' ? 'с' : 's';
+  if (typeof raw === 'string') {
+    return /\b[scс]$/i.test(raw.trim()) ? raw.trim() : `${raw.trim()} ${unit}`;
+  }
+  if (!Number.isFinite(raw) || raw <= 0) return '';
+  if (raw < 1) {
+    const denom = Math.round(1 / raw);
+    if (denom >= 2) return `1/${denom} ${unit}`;
+  }
+  return `${Number(raw.toFixed(2))} ${unit}`;
+}
+
+function formatBitrate(bps: number | null | undefined): string {
+  if (bps == null || !Number.isFinite(bps) || bps <= 0) return '';
+  if (bps >= 1_000_000) {
+    const val = (bps / 1_000_000).toFixed(1);
+    return locale.value === 'ru' ? `${val} Мбит/с` : `${val} Mbps`;
+  }
+  const val = Math.round(bps / 1_000);
+  return locale.value === 'ru' ? `${val} Кбит/с` : `${val} Kbps`;
+}
+
+function formatOrientation(val: number | null | undefined): string {
+  if (val == null || !Number.isFinite(val)) return '';
+  const ruMap: Record<number, string> = {
+    1: 'Обычная (0°)',
+    2: 'Отражено по горизонтали',
+    3: 'Поворот 180°',
+    4: 'Отражено по вертикали',
+    5: 'Отражено + 270°',
+    6: 'Поворот 90° по часовой',
+    7: 'Отражено + 90°',
+    8: 'Поворот 270° по часовой',
+  };
+  const enMap: Record<number, string> = {
+    1: 'Normal (0°)',
+    2: 'Flipped horizontal',
+    3: 'Rotated 180°',
+    4: 'Flipped vertical',
+    5: 'Transposed',
+    6: 'Rotated 90° CW',
+    7: 'Transverse',
+    8: 'Rotated 270° CW',
+  };
+  return (locale.value === 'ru' ? ruMap[val] : enMap[val]) ?? String(val);
+}
+
+function formatExactBytes(bytes: number): string {
+  const formatted = formatFileSize(bytes);
+  if (bytes >= 1024) {
+    const grouped = new Intl.NumberFormat(locale.value === 'ru' ? 'ru-RU' : 'en-US').format(Math.round(bytes));
+    const unit = locale.value === 'ru' ? 'Б' : 'B';
+    return `${formatted} (${grouped} ${unit})`;
+  }
+  return formatted;
+}
+
+const activeItem = computed<ViewerMediaItem | FeedItem | null>(() => {
+  if (details.value) return details.value.item;
+  if (fallbackMode.value && props.item) return props.item;
+  return null;
+});
+
+const dateRows = computed<MetaRow[]>(() => {
+  const item = activeItem.value;
+  if (!item) return [];
   const d = details.value;
-  const rows: { key: string; label: string; value: string }[] = [];
+  const meta = d?.meta ?? null;
+  const rows: MetaRow[] = [];
 
-  if (d) {
-    const { item, meta } = d;
-
-    const iso = item.localTakenAt ?? item.takenAt;
-    const date = iso ? new Date(iso) : null;
-    if (date && !Number.isNaN(date.getTime())) {
-      rows.push({
-        key: 'taken',
-        label: t('photosTakenAt'),
-        value: new Intl.DateTimeFormat(locale.value === 'ru' ? 'ru-RU' : 'en-US', {
-          dateStyle: 'long',
-          timeStyle: 'short',
-          // A local wall-clock time is stored as if it were UTC.
-          ...(item.localTakenAt ? { timeZone: 'UTC' } : {}),
-        }).format(date),
-      });
-    }
-
-    const camera = [meta?.cameraMake, meta?.cameraModel].filter(Boolean).join(' ');
-    if (camera) rows.push({ key: 'camera', label: t('photosCamera'), value: camera });
-    if (item.width && item.height) {
-      rows.push({ key: 'res', label: t('photosResolution'), value: `${item.width} × ${item.height}` });
-    }
-    rows.push({ key: 'size', label: t('photosFileSize'), value: formatFileSize(item.bytes) });
-    if (meta?.gpsLat != null && meta.gpsLon != null) {
-      rows.push({
-        key: 'place',
-        label: t('photosPlace'),
-        value: `${meta.gpsLat.toFixed(4)}, ${meta.gpsLon.toFixed(4)}`,
-      });
-    }
-    return rows;
+  const takenIso = item.localTakenAt ?? item.takenAt;
+  const takenText = formatMetaDate(takenIso, Boolean(item.localTakenAt));
+  if (takenText) {
+    const source = meta?.dateSource ?? item.dateSource ?? null;
+    const badge = source === 'exif'
+      ? t('panelDateSourceExif')
+      : source === 'file'
+        ? t('panelDateSourceFile')
+        : undefined;
+    const tzMinutes = (meta as { tzOffsetMinutes?: number | null } | null)?.tzOffsetMinutes;
+    const tzRaw = meta?.timeZone ?? (
+      typeof tzMinutes === 'number' && Number.isFinite(tzMinutes)
+        ? (() => {
+          const sign = tzMinutes >= 0 ? '+' : '-';
+          const abs = Math.abs(Math.round(tzMinutes));
+          const h = Math.floor(abs / 60);
+          const m = abs % 60;
+          return m ? `UTC${sign}${h}:${String(m).padStart(2, '0')}` : `UTC${sign}${h}`;
+        })()
+        : null
+    );
+    const tz = tzRaw ? ` (${tzRaw})` : '';
+    rows.push({
+      key: 'taken',
+      label: t('photosTakenAt'),
+      value: `${takenText}${tz}`,
+      badge,
+    });
   }
 
-  if (fallbackMode.value && props.item) {
-    const item = props.item;
-    const iso = item.localTakenAt ?? item.takenAt;
-    const date = iso ? new Date(iso) : null;
-    if (date && !Number.isNaN(date.getTime())) {
+  const uploadedIso = d?.uploadedAt ?? item.uploadedAt ?? null;
+  const uploadedText = formatMetaDate(uploadedIso);
+  if (uploadedText) {
+    rows.push({
+      key: 'uploaded',
+      label: t('panelUploadedAt'),
+      value: uploadedText,
+    });
+  }
+
+  const modifiedIso = d?.modifiedAt ?? item.modifiedAt ?? null;
+  const modifiedText = formatMetaDate(modifiedIso);
+  if (modifiedText) {
+    rows.push({
+      key: 'modified',
+      label: t('panelModifiedAt'),
+      value: modifiedText,
+    });
+  }
+
+  const exifModIso = meta?.exifModifiedAt ?? null;
+  if (exifModIso && exifModIso !== modifiedIso) {
+    const exifModText = formatMetaDate(exifModIso);
+    if (exifModText) {
       rows.push({
-        key: 'taken',
-        label: t('photosTakenAt'),
-        value: new Intl.DateTimeFormat(locale.value === 'ru' ? 'ru-RU' : 'en-US', {
-          dateStyle: 'long',
-          timeStyle: 'short',
-          ...(item.localTakenAt ? { timeZone: 'UTC' } : {}),
-        }).format(date),
+        key: 'exif-modified',
+        label: t('panelExifModifiedAt'),
+        value: exifModText,
       });
-    }
-    if (item.width && item.height) {
-      rows.push({ key: 'res', label: t('photosResolution'), value: `${item.width} × ${item.height}` });
-    }
-    const bytes = item.sizeBytes ?? item.bytes;
-    if (typeof bytes === 'number' && Number.isFinite(bytes) && (item.sizeBytes != null || bytes > 0)) {
-      rows.push({ key: 'size', label: t('photosFileSize'), value: formatFileSize(bytes) });
-    }
-    const mime = item.mimeType || item.mime;
-    if (mime) {
-      rows.push({ key: 'mime', label: t('fileType'), value: mime });
     }
   }
 
   return rows;
 });
+
+const fileRows = computed<MetaRow[]>(() => {
+  const item = activeItem.value;
+  if (!item) return [];
+  const d = details.value;
+  const meta = d?.meta ?? null;
+  const ext = item as ViewerMediaItem;
+  const rows: MetaRow[] = [];
+
+  if (item.name) {
+    rows.push({ key: 'name', label: t('panelFileName'), value: item.name });
+  }
+
+  const location = d?.folderPath?.length
+    ? d.folderPath.map((p) => p.name).join(' / ')
+    : ext.yandexPath
+      ? (() => {
+        const parts = ext.yandexPath.split('/').filter(Boolean);
+        return parts.length ? `${t('yandexDisk')} / ${parts.join(' / ')}` : t('yandexDisk');
+      })()
+      : ext.folderSortPath || ext.folderName || '';
+  if (location) {
+    rows.push({ key: 'location', label: t('panelLocation'), value: location });
+  }
+
+  const mime = ext.mimeType || item.mime;
+  if (mime) {
+    const container = meta?.containerFormat && !mime.toLowerCase().includes(meta.containerFormat.toLowerCase())
+      ? ` · ${meta.containerFormat}`
+      : '';
+    rows.push({ key: 'format', label: t('panelFormat'), value: `${mime}${container}` });
+  }
+
+  const bytes = ext.sizeBytes ?? item.bytes;
+  if (typeof bytes === 'number' && Number.isFinite(bytes) && (d || ext.sizeBytes != null || bytes > 0)) {
+    rows.push({ key: 'size', label: t('photosFileSize'), value: formatExactBytes(bytes) });
+  }
+
+  if (item.width && item.height) {
+    const mp = (item.width * item.height) / 1_000_000;
+    const mpText = mp >= 0.1 ? ` · ${mp.toFixed(1)} ${locale.value === 'ru' ? 'МП' : 'MP'}` : '';
+    rows.push({
+      key: 'res',
+      label: t('photosResolution'),
+      value: `${item.width} × ${item.height}${mpText}`,
+    });
+  }
+
+  if (meta?.orientation != null) {
+    rows.push({ key: 'orientation', label: t('panelOrientation'), value: formatOrientation(meta.orientation) });
+  }
+  if (meta?.colorSpace) {
+    rows.push({ key: 'colorSpace', label: t('panelColorSpace'), value: meta.colorSpace });
+  }
+  if (meta?.bitDepth != null && meta.bitDepth > 0) {
+    const suffix = locale.value === 'ru' ? '-бит' : '-bit';
+    rows.push({ key: 'bitDepth', label: t('panelBitDepth'), value: `${meta.bitDepth}${suffix}` });
+  }
+  if (meta?.livePhotoCid || meta?.motionPhoto) {
+    rows.push({
+      key: 'livePhoto',
+      label: t('panelLivePhoto'),
+      value: meta.motionPhoto ? 'Motion Photo' : 'Live Photo',
+    });
+  }
+
+  if (d) {
+    const webParts: string[] = [];
+    if (d.hasVideoRendition || item.videoRendition) webParts.push('720p H.264');
+    else if (d.hasPreview) webParts.push(locale.value === 'ru' ? 'превью' : 'preview');
+    else if (d.hasThumbnail) webParts.push(locale.value === 'ru' ? 'миниатюра' : 'thumbnail');
+    if (webParts.length) {
+      rows.push({ key: 'webVersion', label: t('panelWebVersion'), value: webParts.join(', ') });
+    }
+  }
+
+  const isYandex = item.fileId.startsWith('yandex:');
+  const hashRaw = isYandex
+    ? (ext.md5 || (item.hash && !item.hash.startsWith('yandex:') ? item.hash : ''))
+    : item.hash;
+  if (hashRaw) {
+    const algo = isYandex ? 'MD5' : 'SHA-256';
+    const shortHash = hashRaw.length > 16 ? `${hashRaw.slice(0, 12)}…${hashRaw.slice(-4)}` : hashRaw;
+    rows.push({
+      key: 'hash',
+      label: t('panelHash'),
+      value: `${algo} ${shortHash}`,
+      mono: true,
+      copyValue: hashRaw,
+    });
+  }
+
+  return rows;
+});
+
+const codecRows = computed<MetaRow[]>(() => {
+  const item = activeItem.value;
+  if (!item) return [];
+  const meta = details.value?.meta ?? null;
+  const rows: MetaRow[] = [];
+
+  if (meta?.videoCodec) {
+    const parts = [
+      meta.videoCodec,
+      meta.videoProfile ? `(${meta.videoProfile})` : '',
+      meta.pixelFormat || '',
+    ].filter(Boolean);
+    rows.push({ key: 'videoCodec', label: t('panelVideoCodec'), value: parts.join(' · ') });
+  }
+
+  if (item.durationSec != null && item.durationSec > 0) {
+    rows.push({ key: 'duration', label: t('panelDuration'), value: formatDuration(item.durationSec) });
+  }
+
+  if (meta?.fps != null && Number.isFinite(meta.fps) && meta.fps > 0) {
+    const unit = locale.value === 'ru' ? 'кадр/с' : 'fps';
+    rows.push({ key: 'fps', label: t('panelFps'), value: `${Number(meta.fps.toFixed(2))} ${unit}` });
+  }
+
+  if (meta?.bitrate != null && meta.bitrate > 0) {
+    rows.push({ key: 'bitrate', label: t('panelBitrate'), value: formatBitrate(meta.bitrate) });
+  }
+
+  if (meta?.audioCodec) {
+    const audioParts = [meta.audioCodec];
+    if (meta.audioChannels != null && meta.audioChannels > 0) {
+      audioParts.push(
+        meta.audioChannels === 1
+          ? (locale.value === 'ru' ? 'моно' : 'mono')
+          : meta.audioChannels === 2
+            ? (locale.value === 'ru' ? 'стерео' : 'stereo')
+            : `${meta.audioChannels} ch`,
+      );
+    }
+    if (meta.audioSampleRate != null && meta.audioSampleRate > 0) {
+      const khz = Number((meta.audioSampleRate / 1000).toFixed(1));
+      audioParts.push(`${khz} ${locale.value === 'ru' ? 'кГц' : 'kHz'}`);
+    }
+    rows.push({ key: 'audioCodec', label: t('panelAudioCodec'), value: audioParts.join(' · ') });
+  }
+
+  if (meta?.containerFormat) {
+    rows.push({ key: 'container', label: t('panelContainer'), value: meta.containerFormat });
+  }
+
+  return rows;
+});
+
+const exifSummary = computed<string>(() => {
+  const meta = details.value?.meta;
+  if (!meta) return '';
+  const parts: string[] = [];
+  if (meta.fNumber != null && Number.isFinite(meta.fNumber) && meta.fNumber > 0) {
+    parts.push(`f/${Number(meta.fNumber.toFixed(1))}`);
+  }
+  const shutter = formatExposureTime(meta.exposureTime);
+  if (shutter) parts.push(shutter);
+  if (meta.iso != null && Number.isFinite(meta.iso) && meta.iso > 0) {
+    parts.push(`ISO ${Math.round(meta.iso)}`);
+  }
+  if (meta.focalLength != null && Number.isFinite(meta.focalLength) && meta.focalLength > 0) {
+    const mm = locale.value === 'ru' ? 'мм' : 'mm';
+    const eq = meta.focalLength35mm && meta.focalLength35mm > 0
+      ? ` (${Math.round(meta.focalLength35mm)} ${mm} ${locale.value === 'ru' ? 'экв.' : 'eq.'})`
+      : '';
+    parts.push(`${Number(meta.focalLength.toFixed(1))} ${mm}${eq}`);
+  }
+  return parts.join(' · ');
+});
+
+const exifRows = computed<MetaRow[]>(() => {
+  const item = activeItem.value;
+  if (!item) return [];
+  const meta = details.value?.meta ?? null;
+  const ext = item as ViewerMediaItem;
+  const rows: MetaRow[] = [];
+
+  const camera = [meta?.cameraMake, meta?.cameraModel].filter(Boolean).join(' ');
+  if (camera) rows.push({ key: 'camera', label: t('photosCamera'), value: camera });
+  if (meta?.lens) rows.push({ key: 'lens', label: t('panelLens'), value: meta.lens });
+  if (meta?.fNumber != null && Number.isFinite(meta.fNumber) && meta.fNumber > 0) {
+    rows.push({ key: 'aperture', label: t('panelAperture'), value: `f/${Number(meta.fNumber.toFixed(1))}` });
+  }
+  const shutter = formatExposureTime(meta?.exposureTime);
+  if (shutter) rows.push({ key: 'shutter', label: t('panelShutter'), value: shutter });
+  if (meta?.iso != null && Number.isFinite(meta.iso) && meta.iso > 0) {
+    rows.push({ key: 'iso', label: t('panelIso'), value: String(Math.round(meta.iso)) });
+  }
+  if (meta?.focalLength != null && Number.isFinite(meta.focalLength) && meta.focalLength > 0) {
+    const mm = locale.value === 'ru' ? 'мм' : 'mm';
+    const eq = meta.focalLength35mm && meta.focalLength35mm > 0
+      ? ` (${Math.round(meta.focalLength35mm)} ${mm} ${locale.value === 'ru' ? 'экв.' : 'eq.'})`
+      : '';
+    rows.push({
+      key: 'focalLength',
+      label: t('panelFocalLength'),
+      value: `${Number(meta.focalLength.toFixed(1))} ${mm}${eq}`,
+    });
+  }
+  if (meta?.exposureBias != null && Number.isFinite(meta.exposureBias)) {
+    const sign = meta.exposureBias > 0 ? '+' : '';
+    rows.push({
+      key: 'exposureBias',
+      label: t('panelExposureBias'),
+      value: `${sign}${Number(meta.exposureBias.toFixed(2))} EV`,
+    });
+  }
+  if (meta?.flash != null && meta.flash !== '') {
+    const flashVal = typeof meta.flash === 'boolean'
+      ? (meta.flash ? (locale.value === 'ru' ? 'Да' : 'Yes') : (locale.value === 'ru' ? 'Нет' : 'No'))
+      : String(meta.flash);
+    rows.push({ key: 'flash', label: t('panelFlash'), value: flashVal });
+  }
+  if (meta?.whiteBalance) {
+    rows.push({ key: 'whiteBalance', label: t('panelWhiteBalance'), value: meta.whiteBalance });
+  }
+  if (meta?.software) {
+    rows.push({ key: 'software', label: t('panelSoftware'), value: meta.software });
+  }
+  if (meta?.artist) {
+    rows.push({ key: 'artist', label: t('panelArtist'), value: meta.artist });
+  }
+
+  const lat = meta?.gpsLat ?? ext.gpsLat ?? null;
+  const lon = meta?.gpsLon ?? ext.gpsLon ?? null;
+  if (lat != null && lon != null && Number.isFinite(lat) && Number.isFinite(lon)) {
+    const coords = `${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+    const alt = meta?.gpsAltitude != null && Number.isFinite(meta.gpsAltitude)
+      ? ` · ${Math.round(meta.gpsAltitude)} ${locale.value === 'ru' ? 'м' : 'm'}`
+      : '';
+    rows.push({
+      key: 'place',
+      label: t('photosPlace'),
+      value: `${coords}${alt}`,
+      copyValue: `${lat.toFixed(6)}, ${lon.toFixed(6)}`,
+      mapUrl: `https://www.openstreetmap.org/?mlat=${encodeURIComponent(String(lat))}&mlon=${encodeURIComponent(String(lon))}#map=15/${encodeURIComponent(String(lat))}/${encodeURIComponent(String(lon))}`,
+    });
+  }
+
+  return rows;
+});
+
+const hasAnyMetaSection = computed(
+  () => dateRows.value.length > 0 || fileRows.value.length > 0 || codecRows.value.length > 0 || exifRows.value.length > 0 || Boolean(exifSummary.value),
+);
 
 type StorageRow = { key: string; name: string; label: string; dot: 'ok' | 'part' | 'wait' | 'no' };
 
@@ -807,6 +1270,7 @@ const storageRows = computed<StorageRow[]>(() => {
 }
 
 .pp button:focus-visible,
+.pp a:focus-visible,
 .pp textarea:focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
@@ -969,6 +1433,83 @@ const storageRows = computed<StorageRow[]>(() => {
 
 .pp-kv dd {
   margin: 0;
+  word-break: break-word;
+}
+
+.pp-dd-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.pp-meta-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ui-glass-accent-bg);
+  color: var(--ui-glass-accent-text);
+  font-size: 10.5px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.pp-exif-summary {
+  margin: 0 0 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--ui-glass-btn-bg);
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.pp-copy-btn {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--ui-glass-border);
+  border-radius: 6px;
+  background: var(--ui-glass-btn-bg);
+  color: var(--ui-text-secondary);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-size: 11px;
+}
+
+.pp-copy-btn:hover {
+  background: var(--ui-glass-btn-hover);
+  color: var(--ui-text);
+}
+
+.pp-map-link {
+  margin-left: 6px;
+  color: var(--ui-glass-accent-text);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.pp-map-link:hover {
+  text-decoration: underline;
+}
+
+.pp-ml-group {
+  margin-bottom: 6px;
+}
+
+.pp-ml-sublabel {
+  margin-bottom: 4px;
+  font-size: 11.5px;
+  color: var(--ui-text-muted);
+}
+
+.pp-ml-tag-person {
+  border-color: color-mix(in srgb, #53dfdd 45%, transparent);
+  background: color-mix(in srgb, #53dfdd 14%, transparent);
+  color: #8df5f3;
+}
+
+:global(:root[data-theme='light']) .pp-ml-tag-person {
+  border-color: rgba(13, 148, 136, 0.42);
+  background: rgba(13, 148, 136, 0.12);
+  color: #0b5d60;
 }
 
 .pp-crumbs {
@@ -1109,6 +1650,13 @@ const storageRows = computed<StorageRow[]>(() => {
   font: inherit;
 }
 
+.pp-ml-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
 .pp-ml-model {
   padding: 2px 7px;
   border-radius: 999px;
@@ -1182,5 +1730,12 @@ const storageRows = computed<StorageRow[]>(() => {
 .pp-ml-empty {
   margin: 0;
   font-size: 12.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-ml-tag,
+  .pp-copy-btn {
+    transition: none;
+  }
 }
 </style>

@@ -301,4 +301,32 @@ describe('PhotosViewBar', () => {
     expect(desktop).toMatch(/\.pvb-pop \{[^}]*max-width: calc\(100vw - 16px\)/);
     expect(desktop).toMatch(/\.pvb-st \{[^}]*flex-direction: column;/);
   });
+
+  it('B-057: shows date sub-mode pills (Съёмка / Загрузка / Изменение) on active date row and updates sort serialization', async () => {
+    const { serializeSort } = await vi.importActual<typeof import('../../api/photos')>('../../api/photos');
+    const { view, w } = await setup();
+    await openMenu(w);
+
+    const takenBtn = w.get('[data-testid="sort-sub-date-taken"]');
+    const uploadedBtn = w.get('[data-testid="sort-sub-date-uploaded"]');
+    const modifiedBtn = w.get('[data-testid="sort-sub-date-modified"]');
+    expect(takenBtn.attributes('aria-pressed')).toBe('true');
+
+    await uploadedBtn.trigger('click');
+    await nextTick();
+    expect(view.state.value.subs.date).toBe('uploaded');
+    expect(uploadedBtn.attributes('aria-pressed')).toBe('true');
+    expect(serializeSort(view.state.value.sort)).toBe('date:desc:uploaded');
+
+    await modifiedBtn.trigger('click');
+    await nextTick();
+    expect(view.state.value.subs.date).toBe('modified');
+    expect(modifiedBtn.attributes('aria-pressed')).toBe('true');
+    expect(serializeSort(view.state.value.sort)).toBe('date:desc:modified');
+
+    await takenBtn.trigger('click');
+    await nextTick();
+    expect(view.state.value.subs.date).toBe('taken');
+    expect(serializeSort(view.state.value.sort)).toBe('date:desc:taken');
+  });
 });
