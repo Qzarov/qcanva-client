@@ -490,4 +490,63 @@ describe('PhotoViewer filmstrip LMB drag-to-scroll & ViewerMediaItem fallbacks',
       window.removeEventListener('keydown', windowEscSpy);
     }
   });
+
+  it('B-063: center-glide cancels immediately on pointerdown/touchstart and snaps without rAF under prefers-reduced-motion', async () => {
+    const items = Array.from({ length: 30 }, (_, i) =>
+      mkItem({ fileId: `g-${i}`, hash: `hg-${i}`, name: `g-${i}.jpg` }),
+    );
+    const rafQueue: Array<{ id: number; cb: FrameRequestCallback }> = [];
+    let nextRafId = 1;
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      const id = nextRafId++;
+      rafQueue.push({ id, cb });
+      return id;
+    });
+    const cafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      const idx = rafQueue.findIndex((entry) => entry.id === id);
+      if (idx >= 0) rafQueue.splice(idx, 1);
+    });
+
+    try {
+      const { default: PhotoViewer } = await import('./PhotoViewer.vue');
+      wrapper = mount(PhotoViewer, {
+        props: { item: items[0]!, items, index: 0, total: items.length, hasPrev: false, hasNext: true },
+        attachTo: document.body,
+      });
+      await flushPromises();
+
+      const stripEl = wrapper.get('[data-viewer-filmstrip]').element as HTMLElement;
+      Object.defineProperty(stripEl, 'clientWidth', { value: 400, configurable: true });
+      Object.defineProperty(stripEl, 'scrollWidth', { value: 2000, configurable: true });
+      stripEl.scrollLeft = 0;
+
+      // Navigate to #10 -> schedules smooth rAF center-glide
+      await wrapper.setProps({ item: items[10]!, index: 10 });
+      await flushPromises();
+      expect(rafQueue).toHaveLength(1);
+
+      // pointerdown interrupts active center-glide immediately
+      dispatchPointer(stripEl, 'pointerdown', { pointerId: 21, pointerType: 'mouse', button: 0, buttons: 1, clientX: 200 });
+      expect(cafSpy).toHaveBeenCalled();
+      expect(rafQueue).toHaveLength(0);
+
+      // Navigate to #15 -> schedules glide, touchstart interrupts immediately
+      await wrapper.setProps({ item: items[15]!, index: 15 });
+      await flushPromises();
+      expect(rafQueue).toHaveLength(1);
+      await wrapper.get('[data-viewer-filmstrip]').trigger('touchstart');
+      expect(rafQueue).toHaveLength(0);
+
+      // prefers-reduced-motion: reduce snaps directly with 0 rAF frames
+      matchesMediaMock.mockReturnValue(true);
+      stripEl.scrollLeft = 0;
+      await wrapper.setProps({ item: items[20]!, index: 20 });
+      await flushPromises();
+      expect(rafQueue).toHaveLength(0);
+      expect(stripEl.scrollLeft).toBeGreaterThan(0);
+    } finally {
+      rafSpy.mockRestore();
+      cafSpy.mockRestore();
+    }
+  });
 });

@@ -1,21 +1,30 @@
 import * as clientApi from '../api/client';
 import * as yandexDiskApi from '../api/yandexDisk';
-import { yandexParentPath, type YandexItem } from '../api/yandexDisk';
+import {
+  yandexParentPath,
+  type YandexItem,
+  type YandexMediaDateMode,
+  type YandexMediaSortDir,
+} from '../api/yandexDisk';
 import { useYandexDisk } from './useYandexDisk';
 
 const DB_NAME = 'qcanva-yandex-media-v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = 'folders';
 const MAX_PATHS_PER_SCOPE = 40;
 const MAX_ITEMS_PER_PATH = 5000;
 
+export const YANDEX_CACHE_SCHEMA_VERSION = 2;
 export const YANDEX_CACHE_REVALIDATE_MS = 5 * 60 * 1000;
 
 export type CachedYandexFolderEntry = {
+  schemaVersion: number;
   items: YandexItem[];
   nextCursor: string | null;
   hasMore: boolean;
   savedAt: number;
+  dateMode?: YandexMediaDateMode;
+  sortDir?: YandexMediaSortDir;
 };
 
 type StoredYandexFolderRecord = CachedYandexFolderEntry & {
@@ -59,12 +68,23 @@ function makeCacheKey(scope: string, normalizedPath: string): string {
   return `${scope}::${normalizedPath}`;
 }
 
+function isCurrentSchemaRecord(record: Partial<StoredYandexFolderRecord> | null | undefined): record is StoredYandexFolderRecord {
+  return Boolean(
+    record &&
+    Array.isArray(record.items) &&
+    record.schemaVersion === YANDEX_CACHE_SCHEMA_VERSION,
+  );
+}
+
 function toPublicEntry(record: StoredYandexFolderRecord): CachedYandexFolderEntry {
   return {
+    schemaVersion: record.schemaVersion,
     items: record.items,
     nextCursor: record.nextCursor,
     hasMore: record.hasMore,
     savedAt: record.savedAt,
+    ...(record.dateMode ? { dateMode: record.dateMode } : {}),
+    ...(record.sortDir ? { sortDir: record.sortDir } : {}),
   };
 }
 
@@ -117,13 +137,29 @@ function openCacheDb(): Promise<IDBDatabase | null> {
   dbPromise = new Promise<IDBDatabase | null>((resolve) => {
     try {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
-      req.onupgradeneeded = () => {
+      req.onupgradeneeded = (event) => {
         try {
           const db = req.result;
           if (!db.objectStoreNames.contains(STORE_NAME)) {
             const store = db.createObjectStore(STORE_NAME, { keyPath: 'key' });
             if (typeof store.createIndex === 'function') {
               store.createIndex('scope', 'scope', { unique: false });
+            }
+          } else if (
+            typeof event?.oldVersion === 'number' &&
+            event.oldVersion > 0 &&
+            event.oldVersion < DB_VERSION
+          ) {
+            // Evict pre-v2 entries (cached before EXIF takenAt backfill) on schema upgrade.
+            const upgradeTx = req.transaction;
+            if (upgradeTx && typeof upgradeTx.objectStore === 'function') {
+              upgradeTx.objectStore(STORE_NAME).clear();
+            } else if (typeof db.deleteObjectStore === 'function') {
+              db.deleteObjectStore(STORE_NAME);
+              const store = db.createObjectStore(STORE_NAME, { keyPath: 'key' });
+              if (typeof store.createIndex === 'function') {
+                store.createIndex('scope', 'scope', { unique: false });
+              }
             }
           }
         } catch {
@@ -333,6 +369,10 @@ export function getYandexCacheMemory(path: string, userScope?: string): CachedYa
   const key = makeCacheKey(scope, normPath);
   const hit = memoryCache.get(key);
   if (!hit) return null;
+  if (!isCurrentSchemaRecord(hit)) {
+    memoryCache.delete(key);
+    return null;
+  }
   touchMemoryRecord(hit);
   return toPublicEntry(hit);
 }
@@ -347,22 +387,33 @@ export async function getCachedYandexFolder(
 
   const memHit = memoryCache.get(key);
   if (memHit) {
-    touchMemoryRecord(memHit);
-    return toPublicEntry(memHit);
+    if (!isCurrentSchemaRecord(memHit)) {
+      memoryCache.delete(key);
+    } else {
+      touchMemoryRecord(memHit);
+      return toPublicEntry(memHit);
+    }
   }
 
   const gen = cacheGeneration;
   const idbHit = await idbGetRecord(key);
   if (!idbHit || gen !== cacheGeneration) return null;
+  if (!isCurrentSchemaRecord(idbHit)) {
+    void idbDeleteKeys([key]);
+    return null;
+  }
 
   const hydrated: StoredYandexFolderRecord = {
     key,
     scope,
     path: normPath,
+    schemaVersion: YANDEX_CACHE_SCHEMA_VERSION,
     items: idbHit.items.slice(0, MAX_ITEMS_PER_PATH).map(toPlainYandexItem),
     nextCursor: idbHit.nextCursor ?? null,
     hasMore: Boolean(idbHit.hasMore),
     savedAt: Number(idbHit.savedAt) || Date.now(),
+    ...(idbHit.dateMode ? { dateMode: idbHit.dateMode } : {}),
+    ...(idbHit.sortDir ? { sortDir: idbHit.sortDir } : {}),
     lastAccessedAt: Date.now(),
   };
   touchMemoryRecord(hydrated, hydrated.lastAccessedAt);
@@ -373,7 +424,7 @@ export async function getCachedYandexFolder(
 
 export async function setCachedYandexFolder(
   path: string,
-  entry: Omit<CachedYandexFolderEntry, 'savedAt'> & { savedAt?: number },
+  entry: Omit<CachedYandexFolderEntry, 'savedAt' | 'schemaVersion'> & { savedAt?: number; schemaVersion?: number },
   userScope?: string,
 ): Promise<void> {
   const normPath = normalizeYandexCachePath(path);
@@ -387,10 +438,13 @@ export async function setCachedYandexFolder(
     key,
     scope,
     path: normPath,
+    schemaVersion: YANDEX_CACHE_SCHEMA_VERSION,
     items: plainItems,
     nextCursor: entry.nextCursor ?? null,
     hasMore: Boolean(entry.hasMore),
     savedAt,
+    ...(entry.dateMode ? { dateMode: entry.dateMode } : {}),
+    ...(entry.sortDir ? { sortDir: entry.sortDir } : {}),
     lastAccessedAt: now,
   };
 

@@ -470,16 +470,40 @@ function buildLayoutGroups(): LayoutGroup[] {
         : undefined;
     if (hasClientFilter) {
       if (subs) {
-        const nonEmptySubs = subs.filter((s) => {
-          const loaded = filteredItemsMap.value.get(unitKey(g.key, s.key));
-          return loaded === undefined || loaded.length > 0;
-        });
+        const nonEmptySubs = subs
+          .map((s) => {
+            const uk = unitKey(g.key, s.key);
+            const loaded = filteredItemsMap.value.get(uk);
+            if (loaded === undefined) return s;
+            if (loaded.length === 0) return null;
+            const effectiveCount = !cursors.get(uk) ? loaded.length : s.count;
+            unitCount.set(uk, effectiveCount);
+            return { ...s, count: effectiveCount };
+          })
+          .filter((s): s is NonNullable<typeof s> => s !== null);
         if (nonEmptySubs.length === 0) continue;
-        out.push({ key: g.key, title: info.title, count: g.count, subs: nonEmptySubs });
+        const allSubsLoaded = nonEmptySubs.every((s) => {
+          const uk = unitKey(g.key, s.key);
+          return filteredItemsMap.value.get(uk) !== undefined && !cursors.get(uk);
+        });
+        const effectiveGroupCount = allSubsLoaded
+          ? nonEmptySubs.reduce((sum, s) => sum + s.count, 0)
+          : g.count;
+        unitCount.set(g.key, effectiveGroupCount);
+        out.push({ key: g.key, title: info.title, count: effectiveGroupCount, subs: nonEmptySubs });
         continue;
       }
       const loaded = filteredItemsMap.value.get(g.key);
       if (loaded !== undefined && loaded.length === 0) continue;
+      if (loaded !== undefined && !cursors.get(g.key)) {
+        unitCount.set(g.key, loaded.length);
+        out.push({
+          key: g.key,
+          title: info.title,
+          count: loaded.length,
+        });
+        continue;
+      }
     }
     out.push({
       key: g.key,

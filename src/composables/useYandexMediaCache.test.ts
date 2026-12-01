@@ -11,6 +11,7 @@ import {
   normalizeYandexCachePath,
   resetYandexMediaCacheForTests,
   setCachedYandexFolder,
+  YANDEX_CACHE_SCHEMA_VERSION,
 } from './useYandexMediaCache';
 
 vi.mock('../api/client', async (importOriginal) => {
@@ -191,6 +192,7 @@ describe('useYandexMediaCache', () => {
 
     const mem = getYandexCacheMemory('Фотокамера');
     expect(mem).toEqual({
+      schemaVersion: YANDEX_CACHE_SCHEMA_VERSION,
       items: [item],
       nextCursor: 'cur-2',
       hasMore: true,
@@ -238,6 +240,7 @@ describe('useYandexMediaCache', () => {
 
     const restored = await getCachedYandexFolder('/Отпуск');
     expect(restored).toEqual({
+      schemaVersion: YANDEX_CACHE_SCHEMA_VERSION,
       items: [item],
       nextCursor: 'cur-next',
       hasMore: true,
@@ -420,6 +423,7 @@ describe('useYandexMediaCache', () => {
 
     const restored = await getCachedYandexFolder('/Фотокамера');
     expect(restored).toEqual({
+      schemaVersion: YANDEX_CACHE_SCHEMA_VERSION,
       items: [itemA],
       nextCursor: 'cur-a',
       hasMore: true,
@@ -485,5 +489,129 @@ describe('useYandexMediaCache', () => {
       gpsLat: 55.7558,
       gpsLon: 37.6173,
     });
+  });
+
+  it('B-062: evicts stale v1/missing-schemaVersion IDB entries on read and clears store on v1->v2 upgrade while serving v2 takenAt entries', async () => {
+    const backing = new Map<string, any>();
+    // Pre-populate stale v1 records (one without schemaVersion, one with schemaVersion: 1)
+    backing.set('alice::/МСТА 2026 🌞', {
+      key: 'alice::/МСТА 2026 🌞',
+      scope: 'alice',
+      path: '/МСТА 2026 🌞',
+      items: [makeItem('/МСТА 2026 🌞/old-no-exif.jpg')],
+      nextCursor: null,
+      hasMore: false,
+      savedAt: Date.now() - 1000,
+      lastAccessedAt: Date.now() - 1000,
+    });
+    backing.set('alice::/Старая', {
+      key: 'alice::/Старая',
+      scope: 'alice',
+      path: '/Старая',
+      schemaVersion: 1,
+      items: [makeItem('/Старая/v1.jpg')],
+      nextCursor: null,
+      hasMore: false,
+      savedAt: Date.now() - 1000,
+      lastAccessedAt: Date.now() - 1000,
+    });
+
+    const { fakeFactory } = createFakeIndexedDb(backing);
+    Object.defineProperty(globalThis, 'indexedDB', {
+      value: fakeFactory,
+      configurable: true,
+      writable: true,
+    });
+
+    // Reading stale v1 entries discards them and deletes them from IDB
+    expect(await getCachedYandexFolder('/МСТА 2026 🌞')).toBeNull();
+    expect(await getCachedYandexFolder('/Старая')).toBeNull();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(backing.has('alice::/МСТА 2026 🌞')).toBe(false);
+    expect(backing.has('alice::/Старая')).toBe(false);
+
+    // Writing a v2 entry with takenAt, dateMode, sortDir serves it cleanly
+    const mayItem: YandexItem = {
+      ...makeItem('/МСТА 2026 🌞/IMG_001.jpg'),
+      takenAt: '2026-05-12T10:00:00.000Z',
+      createdAt: '2026-06-10T15:00:00.000Z',
+      modifiedAt: '2026-06-10T15:00:00.000Z',
+    };
+    await setCachedYandexFolder('/МСТА 2026 🌞', {
+      items: [mayItem],
+      nextCursor: null,
+      hasMore: false,
+      dateMode: 'taken',
+      sortDir: 'desc',
+      savedAt: 800_000,
+    });
+
+    resetYandexMediaCacheForTests();
+    const v2 = await getCachedYandexFolder('/МСТА 2026 🌞');
+    expect(v2).toEqual({
+      schemaVersion: 2,
+      items: [mayItem],
+      nextCursor: null,
+      hasMore: false,
+      dateMode: 'taken',
+      sortDir: 'desc',
+      savedAt: 800_000,
+    });
+
+    // Real IDB v1 -> v2 upgrade clears all stale rows in object store
+    const upgradeBacking = new Map<string, any>([
+      ['alice::/МСТА 2026 🌞', { key: 'alice::/МСТА 2026 🌞', scope: 'alice', items: [makeItem('/МСТА 2026 🌞/v1.jpg')] }],
+    ]);
+    let capturedOpenVersion = 0;
+    const upgradeDb = {
+      objectStoreNames: { contains: () => true },
+      onversionchange: null,
+      close: vi.fn(),
+      transaction: () => ({
+        objectStore: () => ({
+          get: (k: string) => {
+            const req: Record<string, any> = { result: undefined, onsuccess: null, onerror: null };
+            queueMicrotask(() => { req.result = upgradeBacking.get(k); req.onsuccess?.({ target: req }); });
+            return req;
+          },
+          clear: () => { upgradeBacking.clear(); },
+        }),
+      }),
+    };
+    Object.defineProperty(globalThis, 'indexedDB', {
+      value: {
+        open: (_name: string, version: number) => {
+          capturedOpenVersion = version;
+          const req: Record<string, any> = {
+            result: upgradeDb,
+            transaction: { objectStore: () => ({ clear: () => upgradeBacking.clear() }) },
+            onupgradeneeded: null,
+            onsuccess: null,
+            onerror: null,
+            onblocked: null,
+          };
+          queueMicrotask(() => {
+            req.onupgradeneeded?.({ target: req, oldVersion: 1, newVersion: version });
+            req.onsuccess?.({ target: req });
+          });
+          return req;
+        },
+      },
+      configurable: true,
+      writable: true,
+    });
+
+    resetYandexMediaCacheForTests();
+    expect(await getCachedYandexFolder('/МСТА 2026 🌞')).toBeNull();
+    expect(capturedOpenVersion).toBe(2);
+    expect(upgradeBacking.size).toBe(0);
+
+    // listMediaPage forwards dateMode and sortDir query params
+    vi.mocked(request).mockResolvedValueOnce({ items: [mayItem], hasMore: false, nextCursor: null });
+    await yandexDisk.listMediaPage('/МСТА 2026 🌞', { dateMode: 'uploaded', sortDir: 'asc' });
+    const reqCalls = vi.mocked(request).mock.calls;
+    const reqUrl = new URL(reqCalls[reqCalls.length - 1]![0] as string, 'http://x');
+    expect(reqUrl.searchParams.get('dateMode')).toBe('uploaded');
+    expect(reqUrl.searchParams.get('sortDir')).toBe('asc');
   });
 });

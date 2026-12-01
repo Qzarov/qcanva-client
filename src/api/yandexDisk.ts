@@ -51,6 +51,8 @@ export type YandexListing = {
 
 export type YandexOutcome = { status: 'done' } | { status: 'pending'; operationId: string };
 export type YandexSort = 'name' | '-name' | 'modified' | '-modified';
+export type YandexMediaDateMode = 'taken' | 'uploaded' | 'modified';
+export type YandexMediaSortDir = 'asc' | 'desc';
 export type YandexPreviewSize = 'S' | 'M' | 'L' | 'XL';
 export type YandexMediaPage = {
   items: YandexItem[];
@@ -276,6 +278,8 @@ export const yandexDisk = {
       cursor?: string | null;
       previewSize?: YandexPreviewSize;
       kind?: 'all' | 'photo' | 'video';
+      dateMode?: YandexMediaDateMode;
+      sortDir?: YandexMediaSortDir;
       refresh?: boolean | '1';
       signal?: AbortSignal;
     } = {},
@@ -324,6 +328,8 @@ export const yandexDisk = {
         cursor: opts.cursor ?? undefined,
         previewSize,
         kind: opts.kind,
+        dateMode: opts.dateMode,
+        sortDir: opts.sortDir,
         refresh: opts.refresh ? '1' : undefined,
       })}`,
       signal ? { signal } : undefined,

@@ -327,37 +327,44 @@
         :aria-label="t('galleryFilmstrip')"
         data-viewer-filmstrip
         @click="onBackdropClick"
+        @scroll.passive="onFilmstripScroll"
         @wheel="onFilmstripWheel"
         @pointerdown="onFilmstripPointerDown"
-        @touchstart.passive="stopFilmstripInertia"
+        @touchstart.passive="stopFilmstripMotion"
       >
-        <button
-          v-for="entry in windowedFilmstripItems"
-          :key="entry.item.fileId"
-          type="button"
-          role="option"
-          class="pv-thumb"
-          :class="{ active: entry.item.fileId === item.fileId }"
-          :aria-selected="entry.item.fileId === item.fileId"
-          :aria-label="entry.item.name"
-          :title="entry.item.name"
-          :data-filmstrip-id="entry.item.fileId"
-          @click.stop="onFilmstripClick(entry.index, entry.item)"
+        <div
+          class="pv-filmstrip-track"
+          :style="filmstripTrackStyle"
+          data-viewer-filmstrip-track
         >
-          <img
-            v-if="filmstripThumbSrc(entry.item)"
-            :referrerpolicy="entry.item.noReferrer ? 'no-referrer' : undefined"
-            :src="filmstripThumbSrc(entry.item)!"
-            :alt="entry.item.name"
-            draggable="false"
-            loading="lazy"
-            @error="onFilmstripThumbError(entry.item)"
-          />
-          <span v-else class="pv-thumb-ph" aria-hidden="true">
-            <Film v-if="entry.item.kind === 'video'" :size="16" />
-            <ImageIcon v-else :size="16" />
-          </span>
-        </button>
+          <button
+            v-for="entry in windowedFilmstripItems"
+            :key="entry.item.fileId"
+            type="button"
+            role="option"
+            class="pv-thumb"
+            :class="{ active: entry.item.fileId === item.fileId }"
+            :aria-selected="entry.item.fileId === item.fileId"
+            :aria-label="entry.item.name"
+            :title="entry.item.name"
+            :data-filmstrip-id="entry.item.fileId"
+            @click.stop="onFilmstripClick(entry.index, entry.item)"
+          >
+            <img
+              v-if="filmstripThumbSrc(entry.item)"
+              :referrerpolicy="entry.item.noReferrer ? 'no-referrer' : undefined"
+              :src="filmstripThumbSrc(entry.item)!"
+              :alt="entry.item.name"
+              draggable="false"
+              loading="lazy"
+              @error="onFilmstripThumbError(entry.item)"
+            />
+            <span v-else class="pv-thumb-ph" aria-hidden="true">
+              <Film v-if="entry.item.kind === 'video'" :size="16" />
+              <ImageIcon v-else :size="16" />
+            </span>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -491,14 +498,30 @@ watch(
 const filmstripItems = computed<ViewerMediaItem[]>(() => (props.items && props.items.length > 0 ? props.items : [props.item]));
 const FILMSTRIP_WINDOW_THRESHOLD = 300;
 const FILMSTRIP_WINDOW_RADIUS = 150;
+const FILMSTRIP_WINDOW_HYSTERESIS = 40;
+const FILMSTRIP_THUMB_WIDTH = 46;
+const FILMSTRIP_GAP = 6;
+const FILMSTRIP_PITCH = FILMSTRIP_THUMB_WIDTH + FILMSTRIP_GAP;
+const FILMSTRIP_EDGE_PAD = 24;
+const FILMSTRIP_CENTER_NEAR_MS = 280;
+const FILMSTRIP_CENTER_JUMP_MS = 240;
+
+const windowAnchorIdx = ref(Math.max(0, props.index));
+
+const filmstripWindow = computed<{ start: number; end: number; windowed: boolean }>(() => {
+  const total = filmstripItems.value.length;
+  if (total <= FILMSTRIP_WINDOW_THRESHOLD) {
+    return { start: 0, end: total, windowed: false };
+  }
+  const anchor = Math.max(0, Math.min(total - 1, windowAnchorIdx.value));
+  const start = Math.max(0, anchor - FILMSTRIP_WINDOW_RADIUS);
+  const end = Math.min(total, anchor + FILMSTRIP_WINDOW_RADIUS + 1);
+  return { start, end, windowed: true };
+});
+
 const windowedFilmstripItems = computed<Array<{ item: ViewerMediaItem; index: number }>>(() => {
   const list = filmstripItems.value;
-  if (list.length <= FILMSTRIP_WINDOW_THRESHOLD) {
-    return list.map((item, index) => ({ item, index }));
-  }
-  const activeIdx = Math.max(0, Math.min(list.length - 1, props.index));
-  const start = Math.max(0, activeIdx - FILMSTRIP_WINDOW_RADIUS);
-  const end = Math.min(list.length, activeIdx + FILMSTRIP_WINDOW_RADIUS + 1);
+  const { start, end } = filmstripWindow.value;
   const out: Array<{ item: ViewerMediaItem; index: number }> = [];
   for (let i = start; i < end; i++) {
     out.push({ item: list[i]!, index: i });
@@ -506,19 +529,170 @@ const windowedFilmstripItems = computed<Array<{ item: ViewerMediaItem; index: nu
   return out;
 });
 
+const filmstripTrackStyle = computed<Record<string, string>>(() => {
+  const total = filmstripItems.value.length;
+  const { start, end, windowed } = filmstripWindow.value;
+  if (!windowed) {
+    return {
+      paddingLeft: `${FILMSTRIP_EDGE_PAD}px`,
+      paddingRight: `${FILMSTRIP_EDGE_PAD}px`,
+      justifyContent: 'center',
+    };
+  }
+  return {
+    paddingLeft: `${FILMSTRIP_EDGE_PAD + start * FILMSTRIP_PITCH}px`,
+    paddingRight: `${FILMSTRIP_EDGE_PAD + Math.max(0, total - end) * FILMSTRIP_PITCH}px`,
+    justifyContent: 'flex-start',
+  };
+});
+
+function syncWindowAnchor(targetIdx: number, force = false): void {
+  const total = filmstripItems.value.length;
+  if (total <= FILMSTRIP_WINDOW_THRESHOLD) return;
+  const clamped = Math.max(0, Math.min(total - 1, Math.round(targetIdx)));
+  const current = windowAnchorIdx.value;
+  const { start, end } = filmstripWindow.value;
+  const outsideWindow = clamped < start || clamped >= end;
+  if (force || outsideWindow || Math.abs(clamped - current) >= FILMSTRIP_WINDOW_HYSTERESIS) {
+    windowAnchorIdx.value = clamped;
+  }
+}
+
+function syncWindowAnchorFromScroll(strip: HTMLElement | null): void {
+  if (!strip) return;
+  const total = filmstripItems.value.length;
+  if (total <= FILMSTRIP_WINDOW_THRESHOLD) return;
+  const centerPx = strip.scrollLeft + strip.clientWidth / 2 - FILMSTRIP_EDGE_PAD;
+  const centerIdx = Math.max(0, Math.min(total - 1, Math.round(centerPx / FILMSTRIP_PITCH)));
+  syncWindowAnchor(centerIdx, false);
+}
+
+function onFilmstripScroll(): void {
+  syncWindowAnchorFromScroll(filmstripEl.value);
+}
+
+watch(
+  () => filmstripItems.value.length,
+  (len) => {
+    if (len <= 0) return;
+    if (windowAnchorIdx.value >= len) {
+      windowAnchorIdx.value = Math.max(0, Math.min(len - 1, props.index));
+    }
+  },
+);
+
+let centerAnimRafId: number | null = null;
+let centerAnimToken = 0;
+
+function stopFilmstripCenterAnim(): void {
+  centerAnimToken++;
+  if (centerAnimRafId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(centerAnimRafId);
+  }
+  centerAnimRafId = null;
+}
+
+function stopFilmstripMotion(): void {
+  stopFilmstripCenterAnim();
+  stopFilmstripInertia();
+}
+
+function clampFilmstripLeft(strip: HTMLElement, left: number): number {
+  if (strip.scrollWidth > 0 && strip.clientWidth > 0) {
+    const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth);
+    return Math.max(0, Math.min(maxScroll, left));
+  }
+  return Math.max(0, left);
+}
+
+function applyFilmstripScrollLeft(strip: HTMLElement, left: number): void {
+  const clamped = clampFilmstripLeft(strip, left);
+  if (typeof strip.scrollTo === 'function') {
+    strip.scrollTo({ left: clamped, behavior: 'auto' });
+    if (Math.abs(strip.scrollLeft - clamped) > 1) {
+      strip.scrollLeft = clamped;
+    }
+  } else {
+    strip.scrollLeft = clamped;
+  }
+}
+
+function resolveActiveThumbCenterLeft(strip: HTMLElement): number | null {
+  const thumb = strip.querySelector<HTMLElement>('.pv-thumb.active');
+  const total = filmstripItems.value.length;
+  const activeIdx = Math.max(0, Math.min(total - 1, props.index));
+
+  let thumbLeft: number;
+  let thumbWidth: number;
+  if (thumb && thumb.offsetWidth > 0) {
+    thumbLeft = thumb.offsetLeft;
+    thumbWidth = thumb.offsetWidth;
+  } else if (thumb || total > 0) {
+    thumbLeft = FILMSTRIP_EDGE_PAD + activeIdx * FILMSTRIP_PITCH;
+    thumbWidth = FILMSTRIP_THUMB_WIDTH;
+  } else {
+    return null;
+  }
+  return clampFilmstripLeft(strip, thumbLeft - (strip.clientWidth - thumbWidth) / 2);
+}
+
 function centerActiveFilmstripThumb(behavior: ScrollBehavior = 'smooth'): void {
   const strip = filmstripEl.value;
   if (!strip) return;
-  const thumb = strip.querySelector<HTMLElement>('.pv-thumb.active');
-  if (!thumb) return;
-  const targetLeft = Math.max(0, thumb.offsetLeft - (strip.clientWidth - thumb.offsetWidth) / 2);
-  const effectiveBehavior: ScrollBehavior =
-    behavior === 'smooth' && matchesMedia('(prefers-reduced-motion: reduce)') ? 'auto' : behavior;
-  if (typeof strip.scrollTo === 'function') {
-    strip.scrollTo({ left: targetLeft, behavior: effectiveBehavior });
-  } else {
-    strip.scrollLeft = targetLeft;
+  stopFilmstripMotion();
+
+  const targetLeft = resolveActiveThumbCenterLeft(strip);
+  if (targetLeft === null) return;
+
+  const currentLeft = strip.scrollLeft;
+  const delta = targetLeft - currentLeft;
+  if (Math.abs(delta) < 1) {
+    return;
   }
+
+  const reducedMotion = matchesMedia('(prefers-reduced-motion: reduce)');
+  if (behavior === 'auto' || reducedMotion || typeof requestAnimationFrame !== 'function') {
+    applyFilmstripScrollLeft(strip, targetLeft);
+    return;
+  }
+
+  const viewportW = strip.clientWidth;
+  const isLongJump = Math.abs(delta) > viewportW * 1.5;
+  let startLeft = currentLeft;
+  let durationMs = FILMSTRIP_CENTER_NEAR_MS;
+
+  if (isLongJump) {
+    const sign = Math.sign(delta);
+    const leadIn = Math.min(viewportW * 0.4, 240);
+    startLeft = clampFilmstripLeft(strip, targetLeft - sign * leadIn);
+    applyFilmstripScrollLeft(strip, startLeft);
+    durationMs = FILMSTRIP_CENTER_JUMP_MS;
+    if (Math.abs(targetLeft - startLeft) < 1) {
+      return;
+    }
+  }
+
+  const myToken = ++centerAnimToken;
+  let startTs: number | null = null;
+  const distance = targetLeft - startLeft;
+
+  const step = (ts: number): void => {
+    centerAnimRafId = null;
+    if (!alive || myToken !== centerAnimToken) return;
+    const el = filmstripEl.value;
+    if (!el) return;
+    if (startTs === null) startTs = Math.max(0, ts - FILMSTRIP_FRAME_MS);
+    const elapsed = Math.max(0, ts - startTs);
+    const t = Math.min(1, elapsed / durationMs);
+    const eased = 1 - Math.pow(1 - t, 4);
+    const nextLeft = t >= 1 ? targetLeft : startLeft + distance * eased;
+    applyFilmstripScrollLeft(el, nextLeft);
+    if (t < 1 && myToken === centerAnimToken) {
+      centerAnimRafId = requestAnimationFrame(step);
+    }
+  };
+
+  centerAnimRafId = requestAnimationFrame(step);
 }
 
 // ----- resolution, file size, and 0px-jump fitted media box -----
@@ -833,11 +1007,12 @@ function tryLazyFilmstripOriginal(m: ViewerMediaItem): void {
 }
 
 watch(
-  [windowedFilmstripItems, () => props.index],
-  ([entries, activeIdx]) => {
+  [windowedFilmstripItems, () => props.index, windowAnchorIdx],
+  ([entries, activeIdx, anchorIdx]) => {
     for (const entry of entries) {
       const m = entry.item;
-      const nearby = Math.abs(entry.index - activeIdx) <= 12;
+      const nearby =
+        Math.abs(entry.index - activeIdx) <= 12 || Math.abs(entry.index - anchorIdx) <= 12;
       if (m.processed && m.hash && !m.fileId.startsWith('yandex:')) {
         if (filmstripThumbs[m.fileId] || requestedFilmstrip.has(m.fileId)) continue;
         requestedFilmstrip.add(m.fileId);
@@ -866,6 +1041,7 @@ function onFilmstripClick(index: number, item: ViewerMediaItem): void {
     suppressBackdropClick = false;
     return;
   }
+  stopFilmstripMotion();
   if (item.fileId === props.item.fileId) return;
   emit('jump', index, item);
 }
@@ -918,14 +1094,15 @@ function stepFilmstripInertia(now: number): void {
 
   const prev = el.scrollLeft;
   el.scrollLeft = prev + filmstripVel * dtFactor;
+  syncWindowAnchorFromScroll(el);
   const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
   if (maxScroll > 0 && el.scrollLeft === prev && (prev <= 0 || prev >= maxScroll)) {
     stopFilmstripInertia();
     return;
   }
 
-  filmstripVel *= Math.pow(0.88, dtFactor);
-  if (Math.abs(filmstripVel) < 0.35) {
+  filmstripVel *= Math.pow(0.91, dtFactor);
+  if (Math.abs(filmstripVel) < 0.25) {
     stopFilmstripInertia();
     return;
   }
@@ -968,10 +1145,11 @@ function finishFilmstripDrag(allowInertia: boolean): void {
     suppressBackdropClick = true;
     if (
       allowInertia &&
-      Math.abs(vx) >= 0.35 &&
+      Math.abs(vx) >= 0.25 &&
       staleMs <= FILMSTRIP_STALE_RELEASE_MS &&
       !matchesMedia('(prefers-reduced-motion: reduce)')
     ) {
+      stopFilmstripCenterAnim();
       filmstripVel = Math.max(-95, Math.min(95, vx));
       if (filmstripRafId === null && typeof requestAnimationFrame === 'function') {
         filmstripLastTs = 0;
@@ -982,7 +1160,7 @@ function finishFilmstripDrag(allowInertia: boolean): void {
 }
 
 function onFilmstripPointerDown(event: PointerEvent): void {
-  stopFilmstripInertia();
+  stopFilmstripMotion();
   suppressFilmstripClick = false;
   suppressBackdropClick = false;
 
@@ -1038,6 +1216,7 @@ function onFilmstripWindowPointerMove(event: PointerEvent): void {
   const dx = event.clientX - filmstripDragLastX;
   if (dx !== 0) {
     el.scrollLeft -= dx;
+    syncWindowAnchorFromScroll(el);
     const rawDt = ts - filmstripDragLastTs;
     const dt = rawDt > 0 ? Math.max(4, rawDt) : FILMSTRIP_FRAME_MS;
     const instantVx = (-dx / dt) * FILMSTRIP_FRAME_MS;
@@ -1089,13 +1268,17 @@ function onFilmstripWheel(event: WheelEvent): void {
   const deltaPx = event.deltaMode === 1 ? raw * 36 : event.deltaMode === 2 ? raw * 320 : raw;
   if (deltaPx === 0) return;
 
+  stopFilmstripCenterAnim();
+
   if (matchesMedia('(prefers-reduced-motion: reduce)')) {
     stopFilmstripInertia();
     el.scrollLeft += deltaPx;
+    syncWindowAnchorFromScroll(el);
     return;
   }
 
   el.scrollLeft += deltaPx * 0.4;
+  syncWindowAnchorFromScroll(el);
   filmstripVel = Math.max(-95, Math.min(95, filmstripVel + deltaPx * 0.25));
 
   if (filmstripRafId === null && typeof requestAnimationFrame === 'function') {
@@ -1714,20 +1897,31 @@ function loadItem(): void {
 
 let lastLoadedFileId = props.item.fileId;
 
-watch(() => props.item.fileId, async (nextId) => {
-  lastLoadedFileId = nextId;
-  resetZoom();
-  suppressBackdropClick = false;
-  suppressFilmstripClick = false;
-  pointerDownOnMedia = false;
-  didPanSinceDown = false;
-  cleanupFilmstripDrag();
-  stopFilmstripInertia();
-  loadItem();
-  await nextTick();
-  centerActiveFilmstripThumb('smooth');
-  if (!rootEl.value?.contains(document.activeElement)) rootEl.value?.focus();
-});
+watch(
+  () => [props.item.fileId, props.index] as const,
+  async ([nextId, nextIndex]) => {
+    const fileChanged = nextId !== lastLoadedFileId;
+    lastLoadedFileId = nextId;
+    syncWindowAnchor(nextIndex);
+    if (fileChanged) {
+      resetZoom();
+      suppressBackdropClick = false;
+      suppressFilmstripClick = false;
+      pointerDownOnMedia = false;
+      didPanSinceDown = false;
+      cleanupFilmstripDrag();
+      stopFilmstripMotion();
+      loadItem();
+    } else {
+      stopFilmstripCenterAnim();
+    }
+    await nextTick();
+    centerActiveFilmstripThumb('smooth');
+    if (fileChanged && !rootEl.value?.contains(document.activeElement)) {
+      rootEl.value?.focus();
+    }
+  },
+);
 
 // Deep-linked media hydrates from a lightweight stub with the same fileId: reload once kind/hash/processed upgrades.
 watch(
@@ -1931,7 +2125,7 @@ onBeforeUnmount(() => {
   releaseStagePointerCapture();
   unbindWindowPointerListeners();
   cleanupFilmstripDrag();
-  stopFilmstripInertia();
+  stopFilmstripMotion();
   if (opener?.isConnected) opener.focus();
 });
 </script>
@@ -2337,20 +2531,35 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 6px;
-  padding: 8px 18px 12px;
+  padding: 12px 0 14px;
+  padding-bottom: max(14px, env(safe-area-inset-bottom, 0px));
   box-sizing: border-box;
-  height: 68px;
+  height: calc(76px + env(safe-area-inset-bottom, 0px));
   position: relative;
   z-index: 3;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
   flex: 0 0 auto;
-  background: linear-gradient(transparent, rgba(6, 10, 8, 0.58));
+  background: linear-gradient(transparent, rgba(6, 10, 8, 0.64));
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
   cursor: grab;
   user-select: none;
   -webkit-user-select: none;
+}
+:root[data-theme='light'] .pv-filmstrip {
+  background: linear-gradient(transparent, rgba(16, 24, 18, 0.62));
+}
+.pv-filmstrip-track {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: max-content;
+  min-width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
 }
 .pv-filmstrip.is-dragging {
   cursor: grabbing;
@@ -2368,28 +2577,37 @@ onBeforeUnmount(() => {
   border-radius: 7px;
   overflow: hidden;
   flex: 0 0 46px;
+  position: relative;
+  z-index: 1;
   cursor: pointer;
   border: 2px solid transparent;
   background: rgba(255, 255, 255, 0.08);
   opacity: 0.65;
-  transition: opacity 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+  transition:
+    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 220ms ease;
 }
-.pv-thumb:first-child {
-  margin-left: auto;
-}
-.pv-thumb:last-child {
-  margin-right: auto;
-}
-.pv-thumb:hover {
-  opacity: 0.94;
+.pv-thumb:hover:not(.active) {
+  opacity: 0.92;
   transform: translateY(-2px);
+  border-color: rgba(255, 255, 255, 0.28);
 }
 .pv-thumb.active {
   width: 46px;
   opacity: 1;
-  transform: scale(1.1);
-  border-color: var(--ui-brand);
-  box-shadow: 0 0 0 2px rgba(0, 255, 0, 0.25), 0 6px 18px rgba(0, 0, 0, 0.5);
+  transform: scale(1.08);
+  border-color: var(--ui-brand, #44cf6e);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--ui-brand, #44cf6e) 32%, transparent),
+    0 8px 20px rgba(0, 0, 0, 0.52);
+  z-index: 2;
+}
+.pv-thumb:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--ui-focus, var(--ui-brand, #44cf6e));
+  outline-offset: 2px;
 }
 .pv-thumb img {
   width: 100%;

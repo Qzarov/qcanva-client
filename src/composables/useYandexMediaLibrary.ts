@@ -8,6 +8,8 @@ import {
   yandexParentPath,
   yandexPreviewUrl,
   type YandexItem,
+  type YandexMediaDateMode,
+  type YandexMediaSortDir,
 } from '../api/yandexDisk';
 import type { ViewerMediaItem } from '../components/photos/PhotoViewer.vue';
 import { useExplorerLayoutPrefs } from './useExplorerLayoutPrefs';
@@ -35,6 +37,8 @@ const loadingMore = ref(false);
 const hasMore = ref(false);
 let nextCursor: string | null = null;
 let fetchedAt = 0;
+let activeDateMode: YandexMediaDateMode | undefined;
+let activeSortDir: YandexMediaSortDir | undefined;
 let inFlight: Promise<YandexMediaLibraryItem[]> | null = null;
 let loadMoreInFlight: Promise<void> | null = null;
 let fetchController: AbortController | null = null;
@@ -70,7 +74,8 @@ function mapYandexItemToViewerMedia(
   const fileId = `${YANDEX_ID_PREFIX}${item.path}`;
   const uploadedAt = item.createdAt ?? item.modifiedAt ?? null;
   const modifiedAt = item.modifiedAt ?? item.createdAt ?? null;
-  const takenAt = item.takenAt ?? item.createdAt ?? item.modifiedAt ?? null;
+  const exifTakenAt = item.takenAt || null;
+  const takenAt = exifTakenAt ?? item.createdAt ?? item.modifiedAt ?? null;
   const parentPath = yandexParentPath(item.path);
   return {
     fileId,
@@ -83,7 +88,7 @@ function mapYandexItemToViewerMedia(
     localTakenAt: takenAt,
     uploadedAt,
     modifiedAt,
-    dateSource: item.takenAt ? 'exif' : 'file',
+    dateSource: exifTakenAt ? 'exif' : 'file',
     width: null,
     height: null,
     durationSec: null,
@@ -141,13 +146,23 @@ function pauseBackgroundLoads(): void {
 
 function startRootFetch(
   yd: ReturnType<typeof useYandexDisk>,
-  opts: { force: boolean; background: boolean },
+  opts: {
+    force: boolean;
+    background: boolean;
+    dateMode?: YandexMediaDateMode;
+    sortDir?: YandexMediaSortDir;
+  },
 ): Promise<YandexMediaLibraryItem[]> {
   const myGen = ++generation;
   fetchController?.abort();
   abortLoadMore();
   loadMoreInFlight = null;
   loadingMore.value = false;
+
+  const dateMode = opts.dateMode ?? activeDateMode;
+  const sortDir = opts.sortDir ?? activeSortDir;
+  activeDateMode = dateMode;
+  activeSortDir = sortDir;
 
   const controller = new AbortController();
   fetchController = controller;
@@ -158,10 +173,19 @@ function startRootFetch(
   let promise: Promise<YandexMediaLibraryItem[]> | null = null;
   promise = (async (): Promise<YandexMediaLibraryItem[]> => {
     try {
-      const fetchOpts: { limit: number; previewSize: 'M'; signal: AbortSignal; refresh?: '1' } = {
+      const fetchOpts: {
+        limit: number;
+        previewSize: 'M';
+        signal: AbortSignal;
+        dateMode?: YandexMediaDateMode;
+        sortDir?: YandexMediaSortDir;
+        refresh?: '1';
+      } = {
         limit: YANDEX_MEDIA_PAGE_LIMIT,
         previewSize: 'M',
         signal: controller.signal,
+        ...(dateMode ? { dateMode } : {}),
+        ...(sortDir ? { sortDir } : {}),
       };
       if (opts.force) {
         fetchOpts.refresh = '1';
@@ -178,6 +202,8 @@ function startRootFetch(
         items: pageItems,
         nextCursor,
         hasMore: hasMore.value,
+        ...(dateMode ? { dateMode } : {}),
+        ...(sortDir ? { sortDir } : {}),
       });
       return items.value;
     } catch (err) {
@@ -202,7 +228,10 @@ function startRootFetch(
   return promise;
 }
 
-async function ensureLoaded(force = false): Promise<YandexMediaLibraryItem[]> {
+async function ensureLoaded(
+  force = false,
+  sortOpts?: { dateMode?: YandexMediaDateMode; sortDir?: YandexMediaSortDir },
+): Promise<YandexMediaLibraryItem[]> {
   const yd = useYandexDisk();
   if (!yd.status.value) {
     await yd.load();
@@ -216,7 +245,17 @@ async function ensureLoaded(force = false): Promise<YandexMediaLibraryItem[]> {
     return [];
   }
 
-  if (!force) {
+  const nextDateMode = sortOpts?.dateMode ?? activeDateMode;
+  const nextSortDir = sortOpts?.sortDir ?? activeSortDir;
+  const sortChanged = Boolean(
+    sortOpts &&
+    ((sortOpts.dateMode !== undefined && sortOpts.dateMode !== activeDateMode) ||
+      (sortOpts.sortDir !== undefined && sortOpts.sortDir !== activeSortDir)),
+  );
+  if (sortOpts?.dateMode !== undefined) activeDateMode = sortOpts.dateMode;
+  if (sortOpts?.sortDir !== undefined) activeSortDir = sortOpts.sortDir;
+
+  if (!force && !sortChanged) {
     if (inFlight) {
       return inFlight;
     }
@@ -228,7 +267,12 @@ async function ensureLoaded(force = false): Promise<YandexMediaLibraryItem[]> {
     if (entryGen !== generation) {
       return items.value;
     }
-    if (cached) {
+    const cacheSortCompatible =
+      cached &&
+      (!cached.hasMore ||
+        ((cached.dateMode ?? 'taken') === (nextDateMode ?? 'taken') &&
+          (cached.sortDir ?? 'desc') === (nextSortDir ?? 'desc')));
+    if (cached && cacheSortCompatible) {
       rawItems.value = cached.items;
       nextCursor = cached.nextCursor;
       hasMore.value = Boolean(cached.hasMore && cached.nextCursor);
@@ -237,7 +281,7 @@ async function ensureLoaded(force = false): Promise<YandexMediaLibraryItem[]> {
       if (Date.now() - cached.savedAt < YANDEX_CACHE_REVALIDATE_MS) {
         return items.value;
       }
-      void startRootFetch(yd, { force: false, background: true });
+      void startRootFetch(yd, { force: false, background: true, dateMode: nextDateMode, sortDir: nextSortDir });
       return items.value;
     }
     if (fetchedAt > 0 && Date.now() - fetchedAt < YANDEX_CACHE_REVALIDATE_MS) {
@@ -245,7 +289,7 @@ async function ensureLoaded(force = false): Promise<YandexMediaLibraryItem[]> {
     }
   }
 
-  return startRootFetch(yd, { force, background: false });
+  return startRootFetch(yd, { force, background: false, dateMode: nextDateMode, sortDir: nextSortDir });
 }
 
 async function loadMore(): Promise<void> {
@@ -256,6 +300,8 @@ async function loadMore(): Promise<void> {
 
   const myGen = generation;
   const cursor = nextCursor;
+  const dateMode = activeDateMode;
+  const sortDir = activeSortDir;
   const controller = new AbortController();
   loadMoreController = controller;
   loadingMore.value = true;
@@ -266,6 +312,8 @@ async function loadMore(): Promise<void> {
         limit: YANDEX_MEDIA_PAGE_LIMIT,
         previewSize: 'M',
         cursor,
+        ...(dateMode ? { dateMode } : {}),
+        ...(sortDir ? { sortDir } : {}),
         signal: controller.signal,
       });
       if (myGen !== generation || controller.signal.aborted) return;
@@ -287,6 +335,8 @@ async function loadMore(): Promise<void> {
         items: rawItems.value,
         nextCursor,
         hasMore: hasMore.value,
+        ...(dateMode ? { dateMode } : {}),
+        ...(sortDir ? { sortDir } : {}),
       });
     } catch (err) {
       if (isAbortError(err) || controller.signal.aborted) {
@@ -342,6 +392,8 @@ export function resetYandexMediaLibraryForTests(): void {
   hasMore.value = false;
   nextCursor = null;
   fetchedAt = 0;
+  activeDateMode = undefined;
+  activeSortDir = undefined;
   inFlight = null;
   loadMoreInFlight = null;
   resetYandexMediaCacheForTests();

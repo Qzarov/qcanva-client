@@ -792,6 +792,8 @@ import {
   yandexParentPath,
   yandexPreviewUrl,
   type YandexItem,
+  type YandexMediaDateMode,
+  type YandexMediaSortDir,
 } from '../../api/yandexDisk';
 import { confirmDialog, promptDialog } from '../../composables/appDialog';
 import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
@@ -1233,7 +1235,8 @@ function yandexItemToViewerMedia(item: YandexItem): YandexViewerMediaItem {
   const parentPath = yandexParentPath(item.path);
   const uploadedAt = item.createdAt ?? item.modifiedAt ?? null;
   const modifiedAt = item.modifiedAt ?? item.createdAt ?? null;
-  const takenAt = item.takenAt ?? item.createdAt ?? item.modifiedAt ?? new Date().toISOString();
+  const exifTakenAt = item.takenAt || null;
+  const takenAt = exifTakenAt ?? item.createdAt ?? item.modifiedAt ?? new Date().toISOString();
   const folderLabel = yandexFolderDisplayName(parentPath);
   return {
     fileId,
@@ -1246,7 +1249,7 @@ function yandexItemToViewerMedia(item: YandexItem): YandexViewerMediaItem {
     localTakenAt: takenAt,
     uploadedAt,
     modifiedAt,
-    dateSource: item.takenAt ? 'exif' : 'file',
+    dateSource: exifTakenAt ? 'exif' : 'file',
     width: null,
     height: null,
     durationSec: null,
@@ -1289,7 +1292,10 @@ function spaceFeedYandexItemToViewerMedia(spaceId: string, item: SpaceFeedItem):
   if (!isVideo && !isImage) return null;
   const fileId = `${YANDEX_ID_PREFIX}${item.path}`;
   const parentPath = yandexParentPath(item.path);
-  const takenAt = item.updatedAt || new Date().toISOString();
+  const exifTakenAt = item.takenAt || null;
+  const uploadedAt = item.updatedAt || null;
+  const modifiedAt = item.updatedAt || null;
+  const takenAt = exifTakenAt ?? item.updatedAt ?? new Date().toISOString();
   const folderLabel = yandexFolderDisplayName(parentPath);
   const previewSrc = item.previewUrl ? resolveDownloadUrl(item.previewUrl) : null;
   const sourceId = item.sourceId;
@@ -1306,6 +1312,9 @@ function spaceFeedYandexItemToViewerMedia(spaceId: string, item: SpaceFeedItem):
     processed: false,
     takenAt,
     localTakenAt: takenAt,
+    uploadedAt,
+    modifiedAt,
+    dateSource: exifTakenAt ? 'exif' : 'file',
     width: null,
     height: null,
     durationSec: null,
@@ -1364,6 +1373,20 @@ let yandexAbort: AbortController | null = null;
 let yandexLoadMoreAbort: AbortController | null = null;
 let yandexLoadSeq = 0;
 let yandexRevalidating = false;
+let yandexLoadedDateMode: YandexMediaDateMode = 'taken';
+let yandexLoadedSortDir: YandexMediaSortDir = 'desc';
+
+const activeYandexDateSort = computed<{ dateMode: YandexMediaDateMode; sortDir: YandexMediaSortDir }>(() => {
+  const spec = view.feedParams.value.sort.find((s) => s.key === 'date');
+  const rawSub = spec?.sub ?? view.state.value.subs.date;
+  const dateMode: YandexMediaDateMode =
+    rawSub === 'uploaded' || rawSub === 'modified' || rawSub === 'taken'
+      ? rawSub
+      : 'taken';
+  const isDesc = spec ? spec.desc : view.state.value.dirs.date;
+  const sortDir: YandexMediaSortDir = isDesc ? 'desc' : 'asc';
+  return { dateMode, sortDir };
+});
 
 function abortYandexLoadMore(): void {
   yandexLoadMoreAbort?.abort();
@@ -1451,14 +1474,24 @@ async function loadYandexMedia(path: string, force = false): Promise<void> {
   yandexLoadingMore.value = false;
   yandexRevalidating = false;
 
+  const { dateMode, sortDir } = activeYandexDateSort.value;
+  const cacheMatchesSort = (entry: CachedYandexFolderEntry): boolean =>
+    !entry.hasMore ||
+    ((entry.dateMode ?? 'taken') === dateMode && (entry.sortDir ?? 'desc') === sortDir);
+
   const applyCached = (entry: CachedYandexFolderEntry): void => {
     yandexRawItems.value = entry.items;
     yandexNextCursor = entry.nextCursor;
     yandexHasMore.value = Boolean(entry.hasMore && entry.nextCursor);
+    yandexLoadedDateMode = entry.dateMode ?? dateMode;
+    yandexLoadedSortDir = entry.sortDir ?? sortDir;
     yandexLoading.value = false;
   };
 
   let cached: CachedYandexFolderEntry | null = !force ? getYandexCacheMemory(path) : null;
+  if (cached && !cacheMatchesSort(cached)) {
+    cached = null;
+  }
   if (cached) {
     applyCached(cached);
   } else {
@@ -1469,9 +1502,10 @@ async function loadYandexMedia(path: string, force = false): Promise<void> {
   }
 
   if (!force && !cached) {
-    cached = await getCachedYandexFolder(path);
+    const idbHit = await getCachedYandexFolder(path);
     if (seq !== yandexLoadSeq || controller.signal.aborted) return;
-    if (cached) {
+    if (idbHit && cacheMatchesSort(idbHit)) {
+      cached = idbHit;
       applyCached(cached);
     }
   }
@@ -1488,6 +1522,8 @@ async function loadYandexMedia(path: string, force = false): Promise<void> {
   try {
     const page = await yandexDisk.listMediaPage(path, {
       limit: YANDEX_FOLDER_PAGE_LIMIT,
+      dateMode,
+      sortDir,
       signal: controller.signal,
       ...(force ? { refresh: '1' as const } : {}),
     });
@@ -1505,11 +1541,15 @@ async function loadYandexMedia(path: string, force = false): Promise<void> {
     yandexRawItems.value = pageItems;
     yandexNextCursor = page.nextCursor ?? null;
     yandexHasMore.value = Boolean(page.hasMore && yandexNextCursor);
+    yandexLoadedDateMode = dateMode;
+    yandexLoadedSortDir = sortDir;
     yandexLoading.value = false;
     void setCachedYandexFolder(path, {
       items: yandexRawItems.value,
       nextCursor: yandexNextCursor,
       hasMore: yandexHasMore.value,
+      dateMode,
+      sortDir,
     });
   } catch (err) {
     if (seq !== yandexLoadSeq || controller.signal.aborted) return;
@@ -1538,6 +1578,8 @@ async function loadMoreYandexFolder(): Promise<void> {
 
   const path = props.externalYandexPath;
   const cursor = yandexNextCursor;
+  const dateMode = yandexLoadedDateMode;
+  const sortDir = yandexLoadedSortDir;
   const seq = yandexLoadSeq;
   yandexLoadMoreAbort?.abort();
   const controller = new AbortController();
@@ -1547,6 +1589,8 @@ async function loadMoreYandexFolder(): Promise<void> {
     const page = await yandexDisk.listMediaPage(path, {
       limit: YANDEX_FOLDER_PAGE_LIMIT,
       cursor,
+      dateMode,
+      sortDir,
       signal: controller.signal,
     });
     if (seq !== yandexLoadSeq || controller.signal.aborted) return;
@@ -1568,6 +1612,8 @@ async function loadMoreYandexFolder(): Promise<void> {
       items: yandexRawItems.value,
       nextCursor: yandexNextCursor,
       hasMore: yandexHasMore.value,
+      dateMode,
+      sortDir,
     });
   } catch (err) {
     if (seq !== yandexLoadSeq || controller.signal.aborted) return;
@@ -2082,6 +2128,16 @@ watch(
   { immediate: true },
 );
 
+watch(
+  () => `${activeYandexDateSort.value.dateMode}:${activeYandexDateSort.value.sortDir}`,
+  () => {
+    if (!isYandexMode.value || props.externalYandexPath === null || props.externalYandexPath === undefined) return;
+    if (yandexHasMore.value) {
+      void loadYandexMedia(props.externalYandexPath, false);
+    }
+  },
+);
+
 async function loadFolderName(id: string): Promise<void> {
   try {
     if (typeof driveApi?.getFolder !== 'function') return;
@@ -2127,8 +2183,9 @@ async function loadAlbumName(id: string): Promise<void> {
               .map((s) => s.yandexPath as string),
           ),
         ];
+        const { dateMode, sortDir } = activeYandexDateSort.value;
         const mediaPromises = yandexPaths.map((p) =>
-          yandexDisk.listMediaPage(p, { limit: YANDEX_FOLDER_PAGE_LIMIT }).then((page) => page.items),
+          yandexDisk.listMediaPage(p, { limit: YANDEX_FOLDER_PAGE_LIMIT, dateMode, sortDir }).then((page) => page.items),
         );
         const feedPromise = typeof spacesApi?.feed === 'function'
           ? spacesApi.feed(id, { types: ['image', 'video'], limit: 200 })

@@ -2203,4 +2203,68 @@ describe('PhotosFeed', () => {
 
     w.unmount();
   });
+
+  it('B-062: Yandex folder items with May 2026 takenAt and June 2026 createdAt/modifiedAt bucket strictly into Май 2026 under taken and Июнь 2026 under uploaded', async () => {
+    const Feed = await load();
+    const mstaItems = Array.from({ length: 4 }, (_, i) =>
+      mkItem(i + 1, {
+        fileId: `yandex:/МСТА 2026 🌞/IMG_00${i + 1}.jpg`,
+        name: `IMG_00${i + 1}.jpg`,
+        takenAt: `2026-05-1${i + 1}T10:00:00.000Z`,
+        localTakenAt: `2026-05-1${i + 1}T10:00:00.000Z`,
+        uploadedAt: `2026-06-1${i + 1}T15:00:00.000Z`,
+        modifiedAt: `2026-06-1${i + 1}T15:00:00.000Z`,
+        dateSource: 'exif',
+        folderId: '/МСТА 2026 🌞',
+      }),
+    );
+
+    const w = mountFeed(Feed, {
+      externalItems: mstaItems,
+      externalFeedKey: '/МСТА 2026 🌞',
+      params: params({ period: 'month', levels: ['date'], sort: [{ key: 'date', desc: true, sub: 'taken' }] }),
+    });
+    await settle();
+
+    // Under Date Taken, all 4 items bucket strictly into Май 2026 (NOT Июнь 2026)
+    const takenHeads = w.findAll('.pgh-title').map((el) => el.text());
+    expect(takenHeads).toEqual(['Май 2026']);
+    expect(w.find('.pgh-count').text()).toBe('4');
+
+    // Switching to Date Uploaded re-buckets immediately into Июнь 2026
+    await w.setProps({
+      params: params({ period: 'month', levels: ['date'], sort: [{ key: 'date', desc: true, sub: 'uploaded' }] }),
+    });
+    await settle();
+    const uploadedHeads = w.findAll('.pgh-title').map((el) => el.text());
+    expect(uploadedHeads).toEqual(['Июнь 2026']);
+    expect(w.find('.pgh-count').text()).toBe('4');
+
+    w.unmount();
+  });
+
+  it('B-062: Q Space folder filter displays the folder own item count in month headers instead of library-wide summary count', async () => {
+    const Feed = await load();
+    const folderItems = [
+      mkItem(1, { folderId: 'fold-trip', takenAt: '2026-05-12T10:00:00.000Z', localTakenAt: '2026-05-12T10:00:00.000Z' }),
+      mkItem(2, { folderId: 'fold-trip', takenAt: '2026-05-14T10:00:00.000Z', localTakenAt: '2026-05-14T10:00:00.000Z' }),
+      mkItem(3, { folderId: 'fold-other', takenAt: '2026-05-16T10:00:00.000Z', localTakenAt: '2026-05-16T10:00:00.000Z' }),
+    ];
+    summaryMock.mockResolvedValue({
+      groups: [{ key: '2026-05', count: 50 }],
+    });
+    itemsMock.mockResolvedValue({ items: folderItems, nextCursor: null });
+
+    const w = mountFeed(Feed, {
+      folderFilterId: 'fold-trip',
+      params: params({ period: 'month', levels: ['date'], sort: [{ key: 'date', desc: true, sub: 'taken' }] }),
+    });
+    await settle();
+
+    expect(w.findAll('.pgh-title').map((el) => el.text())).toEqual(['Май 2026']);
+    expect(w.find('.pgh-count').text()).toBe('2');
+    expect(w.findAll('.pf-tile')).toHaveLength(2);
+
+    w.unmount();
+  });
 });

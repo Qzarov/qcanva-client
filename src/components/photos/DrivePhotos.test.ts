@@ -1728,4 +1728,107 @@ describe('DrivePhotos', () => {
     await flushPromises();
     expect(w.find('[data-drop-target-banner]').exists()).toBe(false);
   });
+
+  it('B-062: passes dateMode/sortDir to Yandex listMediaPage, preserves EXIF takenAt vs June createdAt, and reads takenAt in spaceFeedYandexItemToViewerMedia', async () => {
+    const { yandexDisk } = await import('../../api/yandexDisk');
+    useYandexDisk().status.value = {
+      enabled: true,
+      connected: true,
+      reconnectRequired: false,
+      login: 'vlad',
+      displayName: 'Vlad',
+      email: null,
+      avatarUrl: null,
+    };
+    yandexStatusMock.mockResolvedValue(useYandexDisk().status.value);
+
+    const mstaRaw = {
+      path: '/МСТА 2026 🌞/DSC0001.jpg',
+      name: 'DSC0001.jpg',
+      type: 'file' as const,
+      size: 4096,
+      mime: 'image/jpeg',
+      mediaType: 'image',
+      md5: 'md5-msta-1',
+      takenAt: '2026-05-12T10:00:00.000Z',
+      createdAt: '2026-06-10T15:00:00.000Z',
+      modifiedAt: '2026-06-10T15:00:00.000Z',
+      publicUrl: null,
+      previewUrl: '/api/yandex-disk/preview?path=/МСТА%202026/DSC0001.jpg&size=M',
+    };
+
+    const listPageSpy = vi.spyOn(yandexDisk, 'listMediaPage').mockResolvedValue({
+      items: [mstaRaw],
+      total: 498,
+      limit: 100,
+      hasMore: true,
+      nextCursor: 'cur-2',
+    });
+
+    const view = usePhotosView();
+    view.setSort([{ key: 'date', desc: true, sub: 'taken' }]);
+    view.setSub('date', 'taken');
+    view.setAllDirs(true);
+
+    const w = mountIt({ externalYandexPath: '/МСТА 2026 🌞' });
+    await flushPromises();
+
+    expect(listPageSpy).toHaveBeenCalledWith(
+      '/МСТА 2026 🌞',
+      expect.objectContaining({ dateMode: 'taken', sortDir: 'desc' }),
+    );
+    const feedVm = w.findComponent(FeedStub);
+    const externalItems = feedVm.props('externalItems') as FeedItem[];
+    expect(externalItems).toHaveLength(1);
+    expect(externalItems[0]!.takenAt).toBe('2026-05-12T10:00:00.000Z');
+    expect(externalItems[0]!.localTakenAt).toBe('2026-05-12T10:00:00.000Z');
+    expect(externalItems[0]!.uploadedAt).toBe('2026-06-10T15:00:00.000Z');
+    expect(externalItems[0]!.dateSource).toBe('exif');
+
+    // Switching sort to uploaded asc while hasMore=true reloads server page with matching dateMode/sortDir
+    view.setSub('date', 'uploaded');
+    view.setAllDirs(false);
+    await flushPromises();
+    expect(listPageSpy).toHaveBeenLastCalledWith(
+      '/МСТА 2026 🌞',
+      expect.objectContaining({ dateMode: 'uploaded', sortDir: 'asc' }),
+    );
+
+    // Space feed Yandex item uses item.takenAt when present with dateSource='exif'
+    spacesGetMock.mockResolvedValueOnce({ id: 'sp-msta', name: 'МСТА Альбом', role: 'owner', sources: [] });
+    spacesFeedMock.mockResolvedValueOnce({
+      items: [
+        {
+          key: 'y:1',
+          sourceId: 'src-1',
+          origin: 'yandex',
+          kind: 'file',
+          id: null,
+          path: '/МСТА 2026 🌞/ALB_01.jpg',
+          name: 'ALB_01.jpg',
+          mime: 'image/jpeg',
+          mediaType: 'image',
+          size: 2048,
+          takenAt: '2026-05-14T09:30:00.000Z',
+          updatedAt: '2026-06-11T12:00:00.000Z',
+          addedBy: { id: 'u1', name: 'Vlad' },
+          previewUrl: '/api/spaces/sp-msta/preview',
+        },
+      ],
+      offset: 0,
+      limit: 200,
+      nextOffset: null,
+    });
+
+    await w.setProps({ externalYandexPath: null, externalAlbumId: 'sp-msta' });
+    await flushPromises();
+    const suppItems = w.findComponent(FeedStub).props('supplementaryItems') as FeedItem[];
+    expect(suppItems).toHaveLength(1);
+    expect(suppItems[0]!.takenAt).toBe('2026-05-14T09:30:00.000Z');
+    expect(suppItems[0]!.localTakenAt).toBe('2026-05-14T09:30:00.000Z');
+    expect(suppItems[0]!.uploadedAt).toBe('2026-06-11T12:00:00.000Z');
+    expect(suppItems[0]!.dateSource).toBe('exif');
+
+    listPageSpy.mockRestore();
+  });
 });

@@ -877,4 +877,132 @@ describe('PhotoViewer', () => {
     expect(thumbCalls.length).toBeLessThanOrEqual(302);
     wMany.unmount();
   });
+
+  it('B-063: 498-item filmstrip keeps invariant virtual track geometry across window shifts, allows scrubbing past #150 from #0, and glides monotonically with zero backwards rewind', async () => {
+    const scrollIntoViewSpy = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoViewSpy;
+
+    const rafQueue: Array<{ id: number; cb: FrameRequestCallback }> = [];
+    let nextRafId = 1;
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      const id = nextRafId++;
+      rafQueue.push({ id, cb });
+      return id;
+    });
+    const cafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      const idx = rafQueue.findIndex((entry) => entry.id === id);
+      if (idx >= 0) rafQueue.splice(idx, 1);
+    });
+
+    try {
+      const total = 498;
+      const items = Array.from({ length: total }, (_, i) =>
+        mkItem({ fileId: `msta-${i}`, hash: `hm-${i}`, name: `msta-${i}.jpg`, processed: true }),
+      );
+
+      const w = await setup(items[0]!, { items, index: 0, total, hasPrev: false, hasNext: true });
+      const stripEl = w.get('[data-viewer-filmstrip]').element as HTMLElement;
+      const trackEl = w.get('[data-viewer-filmstrip-track]').element as HTMLElement;
+
+      const PITCH = 52;
+      const THUMB_W = 46;
+      const EDGE_PAD = 24;
+      const VIRTUAL_TOTAL_W = EDGE_PAD * 2 + total * PITCH - 6;
+
+      Object.defineProperty(stripEl, 'clientWidth', { value: 800, configurable: true });
+      Object.defineProperty(stripEl, 'scrollWidth', { value: VIRTUAL_TOTAL_W, configurable: true });
+      const scrollToSpy = vi.fn((arg: ScrollToOptions | number) => {
+        const left = typeof arg === 'number' ? arg : (arg.left ?? 0);
+        stripEl.scrollLeft = left;
+      });
+      stripEl.scrollTo = scrollToSpy as unknown as typeof stripEl.scrollTo;
+
+      const measureVirtualTrackWidth = () => {
+        const pl = parseFloat(trackEl.style.paddingLeft || '0');
+        const pr = parseFloat(trackEl.style.paddingRight || '0');
+        const rendered = w.findAll('.pv-thumb').length;
+        return pl + (rendered * PITCH - 6) + pr;
+      };
+
+      // Initially anchored at #0: rendered [0..150], virtual width invariant
+      expect(w.findAll('.pv-thumb').length).toBeLessThanOrEqual(305);
+      expect(parseFloat(trackEl.style.paddingLeft)).toBe(EDGE_PAD);
+      expect(measureVirtualTrackWidth()).toBe(VIRTUAL_TOTAL_W);
+
+      // Scrubbing past #150 via passive scroll shifts the window so #240 is rendered without clicking first
+      stripEl.scrollLeft = 240 * PITCH - 400;
+      stripEl.dispatchEvent(new Event('scroll'));
+      await flushPromises();
+
+      expect(w.find('[data-filmstrip-id="msta-240"]').exists()).toBe(true);
+      expect(w.findAll('.pv-thumb').length).toBeLessThanOrEqual(305);
+      expect(measureVirtualTrackWidth()).toBe(VIRTUAL_TOTAL_W);
+
+      // Now simulate user at active #100, scrolled rightward so #240 is visible near the right side of the 800px strip
+      await w.setProps({ item: items[100]!, index: 100 });
+      await flushPromises();
+      rafQueue.length = 0;
+
+      // Position scrollLeft so #240 (x = 24 + 240*52 = 12504) sits near the right edge of viewport
+      const targetFor240 = EDGE_PAD + 240 * PITCH - (800 - THUMB_W) / 2; // 12127
+      const startScrollLeft = targetFor240 - 260; // 11867 -> #240 is 260px to the right of center
+      stripEl.scrollLeft = startScrollLeft;
+      stripEl.dispatchEvent(new Event('scroll'));
+      await flushPromises();
+
+      const thumb240 = w.get('[data-filmstrip-id="msta-240"]');
+      // Provide realistic layout metrics matching virtual track coordinates
+      Object.defineProperty(thumb240.element, 'offsetLeft', { value: EDGE_PAD + 240 * PITCH, configurable: true });
+      Object.defineProperty(thumb240.element, 'offsetWidth', { value: THUMB_W, configurable: true });
+
+      await thumb240.trigger('click');
+      const jumpEvents = w.emitted('jump') ?? [];
+      expect(jumpEvents[jumpEvents.length - 1]).toEqual([240, items[240]]);
+
+      // Parent updates active item to #240
+      await w.setProps({ item: items[240]!, index: 240 });
+      await flushPromises();
+
+      // Virtual width stayed strictly invariant; rAF center-glide is scheduled
+      expect(measureVirtualTrackWidth()).toBe(VIRTUAL_TOTAL_W);
+      expect(rafQueue).toHaveLength(1);
+
+      // Step through rAF frames: scrollLeft MUST advance monotonically from startScrollLeft -> targetFor240 (ZERO backwards jump!)
+      const positions: number[] = [stripEl.scrollLeft];
+      let ts = 16.67;
+      let guard = 0;
+      while (rafQueue.length > 0 && guard < 40) {
+        const job = rafQueue.shift()!;
+        job.cb(ts);
+        positions.push(stripEl.scrollLeft);
+        ts += 16.67;
+        guard++;
+      }
+
+      expect(positions.length).toBeGreaterThan(5);
+      for (let i = 1; i < positions.length; i++) {
+        expect(positions[i]!).toBeGreaterThanOrEqual(positions[i - 1]!);
+      }
+      expect(Math.abs(positions[positions.length - 1]! - targetFor240)).toBeLessThan(1);
+      expect(scrollToSpy).toHaveBeenCalled();
+      expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+
+      // Interrupting an in-flight center-glide via wheel cancels the glide rAF cleanly
+      stripEl.scrollLeft = targetFor240 - 300;
+      await w.setProps({ item: items[241]!, index: 241 });
+      await flushPromises();
+      expect(rafQueue).toHaveLength(1);
+
+      stripEl.dispatchEvent(new WheelEvent('wheel', { deltaY: 60, bubbles: true, cancelable: true }));
+      expect(cafSpy).toHaveBeenCalled();
+      // Pointerdown interrupts both glide and wheel inertia
+      await w.get('[data-viewer-filmstrip]').trigger('pointerdown');
+      expect(rafQueue).toHaveLength(0);
+
+      w.unmount();
+    } finally {
+      rafSpy.mockRestore();
+      cafSpy.mockRestore();
+    }
+  });
 });

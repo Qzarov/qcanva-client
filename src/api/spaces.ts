@@ -71,6 +71,7 @@ export type SpaceFeedItem = {
   mime: string | null;
   mediaType: string | null;
   size: number | null;
+  takenAt?: string | null;
   updatedAt: string | null;
   addedBy: { id: string; name: string | null };
   previewUrl: string | null;
