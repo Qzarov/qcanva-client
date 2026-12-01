@@ -1829,6 +1829,31 @@ describe('DrivePhotos', () => {
     expect(suppItems[0]!.uploadedAt).toBe('2026-06-11T12:00:00.000Z');
     expect(suppItems[0]!.dateSource).toBe('exif');
 
+    // In All Photos (library), root '/' fetch forwards dateMode/sortDir and reloads when sort changes while hasMore=true
+    view.setSub('date', 'taken');
+    view.setAllDirs(true);
+    listPageSpy.mockClear();
+    listPageSpy.mockResolvedValue({
+      items: [mstaRaw],
+      total: 498,
+      limit: 120,
+      hasMore: true,
+      nextCursor: 'root-cur-2',
+    });
+    await w.setProps({ externalYandexPath: null, externalAlbumId: null, activeSection: 'library' });
+    await flushPromises();
+    expect(listPageSpy).toHaveBeenCalledWith(
+      '/',
+      expect.objectContaining({ dateMode: 'taken', sortDir: 'desc' }),
+    );
+    view.setSub('date', 'modified');
+    view.setAllDirs(false);
+    await flushPromises();
+    expect(listPageSpy).toHaveBeenLastCalledWith(
+      '/',
+      expect.objectContaining({ dateMode: 'modified', sortDir: 'asc' }),
+    );
+
     listPageSpy.mockRestore();
   });
 });

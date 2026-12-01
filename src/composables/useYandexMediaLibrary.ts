@@ -245,12 +245,14 @@ async function ensureLoaded(
     return [];
   }
 
+  const prevDateMode = activeDateMode ?? 'taken';
+  const prevSortDir = activeSortDir ?? 'desc';
   const nextDateMode = sortOpts?.dateMode ?? activeDateMode;
   const nextSortDir = sortOpts?.sortDir ?? activeSortDir;
   const sortChanged = Boolean(
     sortOpts &&
-    ((sortOpts.dateMode !== undefined && sortOpts.dateMode !== activeDateMode) ||
-      (sortOpts.sortDir !== undefined && sortOpts.sortDir !== activeSortDir)),
+    ((sortOpts.dateMode !== undefined && sortOpts.dateMode !== prevDateMode) ||
+      (sortOpts.sortDir !== undefined && sortOpts.sortDir !== prevSortDir)),
   );
   if (sortOpts?.dateMode !== undefined) activeDateMode = sortOpts.dateMode;
   if (sortOpts?.sortDir !== undefined) activeSortDir = sortOpts.sortDir;

@@ -2405,8 +2405,7 @@ onBeforeUnmount(() => {
 }
 .pv-back:focus-visible,
 .pv-icon-btn:focus-visible,
-.pv-nav:focus-visible,
-.pv-thumb:focus-visible {
+.pv-nav:focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
 }
@@ -2556,6 +2555,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 6px;
+  flex: 0 0 auto;
   width: max-content;
   min-width: 100%;
   margin: 0 auto;
@@ -2606,7 +2606,7 @@ onBeforeUnmount(() => {
 }
 .pv-thumb:focus-visible {
   opacity: 1;
-  outline: 2px solid var(--ui-focus, var(--ui-brand, #44cf6e));
+  outline: 2px solid var(--ui-brand, #44cf6e);
   outline-offset: 2px;
 }
 .pv-thumb img {

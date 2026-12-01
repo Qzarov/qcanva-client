@@ -1005,4 +1005,24 @@ describe('PhotoViewer', () => {
       cafSpy.mockRestore();
     }
   });
+
+  it('B-063 CSS invariants: .pv-filmstrip-track disables flex shrink and .pv-thumb:focus-visible uses high-contrast brand token', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const source = fs.readFileSync(path.resolve(__dirname, 'PhotoViewer.vue'), 'utf8');
+    const styleBlock = source.match(/<style[^>]*>([\s\S]*?)<\/style>/)?.[1] ?? '';
+
+    const trackMatch = styleBlock.match(/(?:^|\n)\s*\.pv-filmstrip-track\s*\{([^}]*)\}/);
+    expect(trackMatch).not.toBeNull();
+    const trackRule = trackMatch![1]!;
+    expect(trackRule).toMatch(/flex:\s*0\s+0\s+auto|flex-shrink:\s*0/);
+    expect(trackRule).toMatch(/width:\s*max-content/);
+    expect(trackRule).toMatch(/min-width:\s*100%/);
+
+    const focusMatch = styleBlock.match(/(?:^|\n)\s*\.pv-thumb:focus-visible\s*\{([^}]*)\}/);
+    expect(focusMatch).not.toBeNull();
+    const focusRule = focusMatch![1]!;
+    expect(focusRule).toMatch(/outline:\s*2px\s+solid\s+var\(--ui-brand/);
+    expect(focusRule).not.toMatch(/var\(--ui-focus/);
+  });
 });

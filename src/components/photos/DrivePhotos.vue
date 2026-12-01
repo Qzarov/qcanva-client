@@ -1432,7 +1432,7 @@ watch(
     if (active) {
       yandexLib.pauseBackgroundLoads?.();
     } else if (prev === true && !isPhotosMock()) {
-      void yandexLib.ensureLoaded();
+      void yandexLib.ensureLoaded(false, activeYandexDateSort.value);
     }
   },
   { immediate: true, flush: 'sync' },
@@ -2131,9 +2131,14 @@ watch(
 watch(
   () => `${activeYandexDateSort.value.dateMode}:${activeYandexDateSort.value.sortDir}`,
   () => {
-    if (!isYandexMode.value || props.externalYandexPath === null || props.externalYandexPath === undefined) return;
-    if (yandexHasMore.value) {
-      void loadYandexMedia(props.externalYandexPath, false);
+    if (isYandexMode.value && props.externalYandexPath !== null && props.externalYandexPath !== undefined) {
+      if (yandexHasMore.value) {
+        void loadYandexMedia(props.externalYandexPath, false);
+      }
+      return;
+    }
+    if (isPhotoSectionWithYandex.value && yandexLib.hasMore.value && !isPhotosMock()) {
+      void yandexLib.ensureLoaded(false, activeYandexDateSort.value);
     }
   },
 );
@@ -3220,7 +3225,7 @@ async function deleteYandexIds(ids: string[]): Promise<boolean> {
       ...(props.externalYandexPath ? [props.externalYandexPath] : []),
     ]);
     if (!isFocusedScopeActive.value) {
-      void yandexLib.ensureLoaded();
+      void yandexLib.ensureLoaded(false, activeYandexDateSort.value);
     }
     clearSelection();
     const removedIds = new Set([...removedPaths].map((p) => `${YANDEX_ID_PREFIX}${p}`));
@@ -3300,7 +3305,7 @@ async function onViewerDelete(item: ViewerMediaItem): Promise<void> {
         ...(props.externalYandexPath ? [props.externalYandexPath] : []),
       ]);
       if (!isFocusedScopeActive.value) {
-        void yandexLib.ensureLoaded();
+        void yandexLib.ensureLoaded(false, activeYandexDateSort.value);
       }
     } else {
       await driveApi.trashFile(item.fileId);
@@ -3438,7 +3443,7 @@ onMounted(() => {
   if (!isPhotosMock()) {
     void loadSpaces();
     if (!isFocusedScopeActive.value) {
-      void yandexLib.ensureLoaded();
+      void yandexLib.ensureLoaded(false, activeYandexDateSort.value);
     }
   }
   void refreshSidebarCounts();
@@ -3816,7 +3821,7 @@ function refresh(opts?: { clearSelection?: boolean; invalidateFolders?: boolean 
     void feedRef.value?.refresh();
   }
   if (!isPhotosMock() && !isFocusedScopeActive.value) {
-    void yandexLib.ensureLoaded();
+    void yandexLib.ensureLoaded(false, activeYandexDateSort.value);
   }
   void refreshSidebarCounts();
   if (searchActive.value && searchQuery.value) {
