@@ -30,8 +30,10 @@
         :search-query="searchQuery"
         :search-all-drive="searchAllDrive"
         :create-menu-open="createMenuOpen"
+        :can-share-folder="currentFolderId !== 'root'"
         @back="goBack"
         @upload="triggerFileInput"
+        @share-folder="onShareCurrentFolder"
         @toggle-mobile-search="mobileSearchOpen = !mobileSearchOpen"
         @update:search-query="searchQuery = $event"
         @update:search-all-drive="searchAllDrive = $event"
@@ -84,6 +86,7 @@
             :item-drive-path="itemDrivePath"
             @open="onItemClick"
             @toggle-menu="(item) => toggleFileMenu(item.id)"
+            @share="onShareDriveItem"
             @download="onDownloadFile"
             @rename="onRenameFile"
             @phone-fetch="onPhoneFetch"
@@ -116,6 +119,15 @@
         :item="markdownViewerItem"
         @close="markdownItem = null"
       />
+
+      <UnifiedSharePanel
+        v-if="driveShareTarget"
+        :open="Boolean(driveShareTarget)"
+        :target-type="driveShareTarget.targetType"
+        :target-id="driveShareTarget.targetId"
+        :title="driveShareTarget.title"
+        @close="driveShareTarget = null"
+      />
     </main>
   </div>
 </template>
@@ -126,6 +138,8 @@ import { useRouter } from 'vue-router';
 import { marked } from 'marked';
 import { textDocuments } from '../api/client';
 import { driveApi, resolveDownloadUrl, type DriveItem } from '../api/drive';
+import type { ShareTargetType } from '../api/shares';
+import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useI18n } from '../composables/useI18n';
 import DriveFileProperties from '../components/DriveFileProperties.vue';
@@ -268,6 +282,35 @@ const { folderRoleLabel, breadcrumbTrail, sliceDefs, getSliceCount, displayedIte
 
 function triggerFileInput() {
   uploadOverlay.value?.open();
+}
+
+const driveShareTarget = ref<{ targetType: ShareTargetType; targetId: string; title: string } | null>(null);
+
+function resolveDriveShareTargetType(kind: DriveItem['kind']): ShareTargetType {
+  if (kind === 'folder') return 'folder';
+  if (kind === 'canvas') return 'canvas';
+  if (kind === 'text-document') return 'text-document';
+  if (kind === 'html-document') return 'html-document';
+  if (kind === 'board' || kind === 'sheet') return 'interactive-template';
+  return 'file';
+}
+
+function onShareDriveItem(item: DriveItem) {
+  activeFileMenuId.value = null;
+  driveShareTarget.value = {
+    targetType: resolveDriveShareTargetType(item.kind),
+    targetId: item.id,
+    title: item.name,
+  };
+}
+
+function onShareCurrentFolder() {
+  if (currentFolderId.value === 'root') return;
+  driveShareTarget.value = {
+    targetType: 'folder',
+    targetId: currentFolderId.value,
+    title: folderTitle.value,
+  };
 }
 
 useDriveLifecycle({

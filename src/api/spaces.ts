@@ -7,10 +7,12 @@ import { request } from './client';
  */
 
 export type SpaceRole = 'owner' | 'editor' | 'viewer';
+export type SpaceKind = 'album' | 'share_bundle';
 
 export type SpaceSummary = {
   id: string;
   name: string;
+  kind?: SpaceKind;
   role: SpaceRole;
   ownerId: string;
   memberCount: number;
@@ -41,6 +43,7 @@ export type SpaceDetails = {
   owners?: Array<{ id: string; name: string | null }>;
   id: string;
   name: string;
+  kind?: SpaceKind;
   role: SpaceRole;
   owner: { id: string; name: string | null; email: string };
   members: SpaceMember[];
@@ -134,11 +137,18 @@ const noContent = (call: Promise<unknown>) => call.then(() => undefined).catch((
 export const spacesApi = {
   list: () => request<{ spaces: SpaceSummary[] }>('/spaces').then((res) => ({
     ...res,
-    spaces: (res?.spaces ?? []).filter((s) => !s.unlisted),
+    spaces: (res?.spaces ?? []).filter((s) => !s.unlisted && s.kind !== 'share_bundle'),
   })),
-  create: (name: string, options?: { unlisted?: boolean }) =>
-    request<SpaceDetails>('/spaces', json('POST', { name, ...(options?.unlisted ? { unlisted: true } : {}) })),
+  create: (name: string, options?: { unlisted?: boolean; kind?: SpaceKind }) => {
+    const isBundle = options?.kind === 'share_bundle' || options?.unlisted === true;
+    const payload: Record<string, unknown> = { name };
+    if (options?.kind) payload.kind = options.kind;
+    if (isBundle) payload.unlisted = true;
+    return request<SpaceDetails>('/spaces', json('POST', payload));
+  },
   get: (id: string) => request<SpaceDetails>(`/spaces/${encodeURIComponent(id)}`),
+  update: (id: string, patch: { name?: string; kind?: SpaceKind }) =>
+    request<SpaceDetails>(`/spaces/${encodeURIComponent(id)}`, json('PATCH', patch)),
   rename: (id: string, name: string) => request<SpaceDetails>(`/spaces/${encodeURIComponent(id)}`, json('PATCH', { name })),
   remove: (id: string) => noContent(request(`/spaces/${encodeURIComponent(id)}`, { method: 'DELETE' })),
   addMember: (id: string, email: string, role: 'editor' | 'viewer') =>

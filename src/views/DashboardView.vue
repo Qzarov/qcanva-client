@@ -842,6 +842,19 @@
       </section>
 
       <section
+        v-if="isLoggedIn && activeSection.kind === 'my-links'"
+        class="dashboard-folder-content"
+        data-dashboard-view="my-links"
+      >
+        <DashboardMyLinks
+          ref="myLinksViewRef"
+          @configure="onConfigureOutgoingShare"
+          @saved-as-album="onUnifiedShareSavedAsAlbum"
+          @feedback="setFeedback"
+        />
+      </section>
+
+      <section
         v-if="isLoggedIn && activeSection.kind === 'gallery'"
         class="dashboard-gallery-content"
         data-dashboard-view="gallery"
@@ -1134,43 +1147,19 @@
       @import="onAddImport"
     />
 
-    <AlbumShareDialog
-      v-if="sharingAlbum"
-      :space="sharingAlbum"
-      :me-id="currentUser?.id || ''"
-      @changed="onSharingAlbumChanged"
-      @close="onCloseSharingAlbum"
-    />
-
-    <ResourceSharePanel
-      v-if="resourceShare.open"
-      :open="resourceShare.open"
-      :title="resourceShare.title"
-      :url="resourceShareUrl"
-      :copy-link="copyResourceShareLink"
-      :slug-prefix="resourceShareSlugPrefix"
-      :slug-error="resourceShare.slugError"
-      :saving-slug="resourceShare.savingSlug"
-      :visibility="resourceShare.visibility"
-      :allow-public-edit="resourceShare.allowPublicEdit"
-      :listed-in-public="resourceShare.listedInPublic"
-      :public-hidden="resourceShare.publicHidden"
-      :permissions="resourceShare.permissions"
-      glass
-      v-model:slug="resourceShare.slug"
-      v-model:share-email="resourceShare.shareEmail"
-      v-model:share-role="resourceShare.shareRole"
-      v-model:password-access-enabled="resourceShare.passwordAccessEnabled"
-      v-model:password-access-password="resourceShare.passwordAccessPassword"
-      v-model:password-access-role="resourceShare.passwordAccessRole"
-      @close="closeResourceShareModal"
-      @update:visibility="setResourceShareVisibility"
-      @update:allow-public-edit="setResourceShareAllowPublicEdit"
-      @update:listed-in-public="setResourceShareListedInPublic"
-      @save-password="saveResourceSharePassword"
-      @save-slug="saveResourceShareSlug"
-      @invite="inviteResourceShare"
-      @revoke="revokeResourceShare"
+    <UnifiedSharePanel
+      v-if="unifiedShare"
+      :open="Boolean(unifiedShare)"
+      :target-type="unifiedShare.targetType"
+      :target-id="unifiedShare.targetId"
+      :path="unifiedShare.path"
+      :is-dir="unifiedShare.isDir"
+      :title="unifiedShare.title"
+      :auto-sync-badge="unifiedShare.autoSyncBadge"
+      @changed="onUnifiedShareChanged"
+      @saved-as-album="onUnifiedShareSavedAsAlbum"
+      @feedback="setFeedback"
+      @close="onCloseUnifiedShare"
     />
 
     <ExplorerContextMenu
@@ -1409,7 +1398,8 @@ import type {
   InlineSearchScopeMode,
   InlineSearchTypeFilter,
 } from '../components/dashboard/ExplorerInlineSearch.vue';
-import AlbumShareDialog from '../components/dashboard/AlbumShareDialog.vue';
+import DashboardMyLinks from '../components/dashboard/DashboardMyLinks.vue';
+import type { OutgoingShareItemDto, ShareStateDto, ShareTargetType } from '../api/shares';
 const DriveFileProperties = defineAsyncComponent(() => import('../components/DriveFileProperties.vue'));
 import DashboardFilterMenu from '../components/dashboard/DashboardFilterMenu.vue';
 import DashboardSortMenu from '../components/dashboard/DashboardSortMenu.vue';
@@ -1427,7 +1417,7 @@ import { forgetResourceTab } from '../tabs/forget';
 import DashboardViewToggle from '../components/dashboard/DashboardViewToggle.vue';
 import DashboardResourceCard from '../components/dashboard/DashboardResourceCard.vue';
 import ResourceIcon from '../components/ResourceIcon.vue';
-import ResourceSharePanel, { type SharePermission, type ShareRole, type ShareVisibility } from '../components/ResourceSharePanel.vue';
+import UnifiedSharePanel, { type UnifiedShareCloseSummary } from '../components/UnifiedSharePanel.vue';
 import DashboardToolbarControls from '../components/dashboard/DashboardToolbarControls.vue';
 import DashboardStatusOverlays from '../components/dashboard/DashboardStatusOverlays.vue';
 import DashboardRecentResources from '../components/dashboard/DashboardRecentResources.vue';
@@ -1630,7 +1620,7 @@ export default defineComponent({
     ExplorerContextMenu,
     ExplorerDragBadge,
     ExplorerMobileTabBar,
-    AlbumShareDialog,
+    DashboardMyLinks,
     DriveFileProperties,
     DashboardFilterMenu,
     DashboardSortMenu,
@@ -1641,7 +1631,7 @@ export default defineComponent({
     DashboardViewToggle,
     DashboardResourceCard,
     ResourceIcon,
-    ResourceSharePanel,
+    UnifiedSharePanel,
     DashboardToolbarControls,
     DashboardStatusOverlays,
     DashboardRecentResources,
@@ -1968,15 +1958,6 @@ export default defineComponent({
       folderId: '',
       sourceName: '',
       value: '',
-    });
-    const folderShareModal = ref<{ open: boolean; folderId: string; name: string; email: string; role: 'read' | 'edit'; permissions: any[]; loading: boolean }>({
-      open: false,
-      folderId: '',
-      name: '',
-      email: '',
-      role: 'read',
-      permissions: [],
-      loading: false,
     });
     const tagsModal = ref<{ open: boolean; resourceId: string; resourceType: FolderItem['type']; tags: CanvasTag[] }>({
       open: false,
@@ -3600,57 +3581,13 @@ export default defineComponent({
       gallerySidebarRef.value?.invalidateFolderFilesCache?.();
     };
 
-    const loadFolderPermissions = async () => {
-      if (!folderShareModal.value.folderId) return;
-      folderShareModal.value.loading = true;
-      try {
-        folderShareModal.value.permissions = await resourceFolders.permissions(folderShareModal.value.folderId);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Failed to load folder permissions';
-        setFeedback('error', message);
-      } finally {
-        folderShareModal.value.loading = false;
-      }
-    };
-
     const openFolderShareModal = async (folder: FolderSummary) => {
       closeCardMenu();
-      folderShareModal.value = {
-        open: true,
-        folderId: folder.id,
-        name: folder.name,
-        email: '',
-        role: 'read',
-        permissions: [],
-        loading: false,
-      };
-      await loadFolderPermissions();
-    };
-
-    const closeFolderShareModal = () => {
-      folderShareModal.value = { open: false, folderId: '', name: '', email: '', role: 'read', permissions: [], loading: false };
-    };
-
-    const shareFolder = async () => {
-      const email = folderShareModal.value.email.trim();
-      if (!folderShareModal.value.folderId || !email) return;
-      await runAction(
-        'share-folder',
-        () => resourceFolders.share(folderShareModal.value.folderId, email, folderShareModal.value.role),
-        t('folderSharedWith').replace('{email}', email),
-      );
-      folderShareModal.value.email = '';
-      await loadFolderPermissions();
-    };
-
-    const revokeFolderAccess = async (userId: string) => {
-      if (!folderShareModal.value.folderId || !userId) return;
-      await runAction(
-        'revoke-folder',
-        () => resourceFolders.revoke(folderShareModal.value.folderId, userId),
-        t('folderAccessRevoked'),
-      );
-      await loadFolderPermissions();
+      openUnifiedShare({
+        targetType: 'folder',
+        targetId: folder.id,
+        title: folder.name,
+      });
     };
 
     const openTagsModal = (item: FolderItem) => {
@@ -5068,21 +5005,20 @@ export default defineComponent({
       if (mediaViewerIsYandexFile.value) {
         const yPath = cur.yandexPath || (cur.fileId.startsWith('yandex:') ? cur.fileId.slice('yandex:'.length) : '');
         if (!yPath) return;
-        try {
-          const link = cur.publicUrl || (await yandexDisk.publish(yPath))?.publicUrl;
-          if (link) {
-            await navigator.clipboard?.writeText(link);
-            setFeedback('success', t('yandexLinkCopied'));
-            return;
-          }
-        } catch {
-          // Fall back to unlisted share space below
-        }
-        await onGallerySharePhotos([`yandex:${yPath}`]);
+        openUnifiedShare({
+          targetType: 'yandex_ref',
+          path: yPath,
+          isDir: false,
+          title: cur.name || yPath.split('/').filter(Boolean).pop() || t('yandexDisk'),
+        });
         return;
       }
       if (!mediaViewerIsQspaceFile.value) return;
-      await onGallerySharePhotos([cur.fileId]);
+      openUnifiedShare({
+        targetType: 'file',
+        targetId: cur.fileId,
+        title: cur.name || t('share'),
+      });
     };
     const onMediaViewerSelectTag = (tag: string) => {
       mediaViewer.value = null;
@@ -7137,247 +7073,106 @@ export default defineComponent({
     };
 
     // Album Share Modal (unified space entity)
-    const sharingAlbum = ref<SpaceDetails | null>(null);
-    const openAlbumShareById = async (targetId: string) => {
-      try {
-        sharingAlbum.value = await spacesApi.get(targetId);
-      } catch (err) {
-        setFeedback('error', err instanceof Error && err.message ? err.message : t('spaceLoadFailed'));
-      }
-    };
-    const onSharingAlbumChanged = (next: SpaceDetails | null) => {
-      const prevId = sharingAlbum.value?.id;
-      const wasUnlisted = Boolean(sharingAlbum.value?.unlisted || next?.unlisted);
-      sharingAlbum.value = next && wasUnlisted ? { ...next, unlisted: true } : next;
-      if (next && activeSpace.value?.id === next.id) {
-        activeSpace.value = next;
-      } else if (!next && !wasUnlisted && prevId && spaceId.value === prevId) {
-        leaveSpaceSection();
-        return;
-      }
-      if (!wasUnlisted) {
-        void loadSpaces(true);
-      }
-    };
-    const onCloseSharingAlbum = () => {
-      const current = sharingAlbum.value;
-      sharingAlbum.value = null;
-      if (current?.unlisted && current.members.length === 0) {
-        void spacesApi.remove(current.id).catch(() => {});
-      }
-    };
-
-    // Resource Share Panel (canvas / html-document / text-document / interactive-template)
     type ResourceShareKind = 'canvas' | 'html-document' | 'text-document' | 'interactive-template';
-    const resourceShare = reactive<{
-      open: boolean;
-      kind: ResourceShareKind;
-      id: string;
-      title: string;
-      slug: string;
-      slugError: string;
-      savingSlug: boolean;
-      visibility: ShareVisibility;
-      allowPublicEdit: boolean;
-      listedInPublic: boolean;
-      publicHidden: boolean;
-      permissions: SharePermission[];
-      shareEmail: string;
-      shareRole: ShareRole;
-      passwordAccessEnabled: boolean;
-      passwordAccessPassword: string;
-      passwordAccessRole: ShareRole;
-    }>({
-      open: false,
-      kind: 'canvas',
-      id: '',
-      title: '',
-      slug: '',
-      slugError: '',
-      savingSlug: false,
-      visibility: 'private',
-      allowPublicEdit: false,
-      listedInPublic: false,
-      publicHidden: false,
-      permissions: [],
-      shareEmail: '',
-      shareRole: 'read',
-      passwordAccessEnabled: false,
-      passwordAccessPassword: '',
-      passwordAccessRole: 'read',
-    });
-
-    const resourceShareSlugPrefix = computed(() => {
-      if (resourceShare.kind === 'html-document') return '/html/';
-      if (resourceShare.kind === 'text-document') return '/docs/';
-      if (resourceShare.kind === 'interactive-template') return '/templates/';
-      return '/canvas/';
-    });
-    const resourceShareUrl = computed(() => {
-      const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      return `${origin}${resourceShareSlugPrefix.value}${resourceShare.slug || resourceShare.id}`;
-    });
-
-    const resourceShareApiOf = (kind: ResourceShareKind) => {
-      if (kind === 'html-document') return htmlDocuments;
-      if (kind === 'text-document') return textDocuments;
-      if (kind === 'interactive-template') return interactiveTemplates;
-      return canvas;
+    type UnifiedShareTarget = {
+      targetType: ShareTargetType;
+      targetId?: string;
+      path?: string;
+      isDir?: boolean;
+      title?: string;
+      tempBundleId?: string;
+      autoSyncBadge?: boolean;
     };
 
-    const loadResourceSharePermissions = async () => {
-      if (!resourceShare.id) return;
+    const myLinksViewRef = ref<{ reload?: () => Promise<void> } | null>(null);
+    const unifiedShare = ref<UnifiedShareTarget | null>(null);
+
+    const openUnifiedShare = (target: UnifiedShareTarget) => {
+      unifiedShare.value = target;
+    };
+
+    const openAlbumShareById = async (targetId: string) => {
+      const known = allSpaces.value.find((s) => s.id === targetId);
+      let title = known?.name || t('share');
+      let autoSyncBadge = false;
       try {
-        resourceShare.permissions = await resourceShareApiOf(resourceShare.kind).permissions(resourceShare.id);
+        const details = await spacesApi.get(targetId);
+        if (details) {
+          title = details.name || title;
+          autoSyncBadge = Boolean(details.sources?.some((s) => s.kind === 'yandex' && s.yandexPath !== '/.qspace-direct'));
+        }
       } catch {
-        resourceShare.permissions = [];
+        // Keep known title if metadata fetch fails
       }
+      openUnifiedShare({
+        targetType: 'space',
+        targetId,
+        title,
+        autoSyncBadge,
+      });
     };
 
     const openResourceShareModal = async (kind: ResourceShareKind, id: string) => {
       const known = dashboardItemsByKey.value.get(`${kind}:${id}`);
-      resourceShare.open = true;
-      resourceShare.kind = kind;
-      resourceShare.id = id;
-      resourceShare.title = known?.title || t('share');
-      resourceShare.slug = (known && 'slug' in known && known.slug) || '';
-      resourceShare.slugError = '';
-      resourceShare.savingSlug = false;
-      resourceShare.visibility = (known && 'visibility' in known && known.visibility) || 'private';
-      resourceShare.allowPublicEdit = Boolean(known && 'allowPublicEdit' in known && known.allowPublicEdit);
-      resourceShare.listedInPublic = false;
-      resourceShare.publicHidden = false;
-      resourceShare.permissions = [];
-      resourceShare.shareEmail = '';
-      resourceShare.shareRole = 'read';
-      resourceShare.passwordAccessEnabled = false;
-      resourceShare.passwordAccessPassword = '';
-      resourceShare.passwordAccessRole = 'read';
-
-      try {
-        if (kind === 'canvas') {
-          const res = await canvas.get(id);
-          const rec = res?.canvas as any;
-          if (rec) {
-            resourceShare.title = rec.title || resourceShare.title;
-            resourceShare.slug = rec.slug || '';
-            resourceShare.visibility = rec.visibility || (rec.isPublic ? 'public' : 'private');
-            resourceShare.allowPublicEdit = Boolean(rec.allowPublicEdit);
-            resourceShare.listedInPublic = Boolean(rec.listedInPublic);
-            resourceShare.publicHidden = Boolean(rec.publicHidden);
-            resourceShare.passwordAccessEnabled = Boolean(rec.passwordAccessEnabled);
-            resourceShare.passwordAccessRole = rec.passwordAccessRole === 'edit' ? 'edit' : 'read';
-          }
-        } else if (kind === 'html-document') {
-          const res = await htmlDocuments.get(id);
-          const doc = res?.document as any;
-          if (doc) {
-            resourceShare.title = doc.title || resourceShare.title;
-            resourceShare.slug = doc.slug || '';
-            resourceShare.visibility = doc.visibility || (doc.shared ? 'public' : 'private');
-            resourceShare.allowPublicEdit = Boolean(doc.allowPublicEdit);
-            resourceShare.listedInPublic = Boolean(doc.listedInPublic);
-            resourceShare.publicHidden = Boolean(doc.publicHidden);
-            resourceShare.passwordAccessEnabled = Boolean(doc.passwordAccessEnabled);
-            resourceShare.passwordAccessRole = doc.passwordAccessRole === 'edit' ? 'edit' : 'read';
-          }
-        } else if (kind === 'text-document') {
-          const res = await textDocuments.get(id);
-          const doc = res?.document as any;
-          if (doc) {
-            resourceShare.title = doc.title || resourceShare.title;
-            resourceShare.slug = doc.slug || '';
-            resourceShare.visibility = doc.visibility || 'private';
-            resourceShare.allowPublicEdit = Boolean(doc.allowPublicEdit);
-            resourceShare.listedInPublic = Boolean(doc.listedInPublic);
-            resourceShare.publicHidden = Boolean(doc.publicHidden);
-            resourceShare.passwordAccessEnabled = Boolean(doc.passwordAccessEnabled);
-            resourceShare.passwordAccessRole = doc.passwordAccessRole === 'edit' ? 'edit' : 'read';
-          }
-        } else {
-          const tpl = await interactiveTemplates.get(id);
-          if (tpl) resourceShare.title = tpl.title || resourceShare.title;
-        }
-      } catch {
-        // Keep seeded item fields if fetch fails
-      }
-      await loadResourceSharePermissions();
-    };
-
-    const closeResourceShareModal = () => {
-      resourceShare.open = false;
-    };
-
-    const copyResourceShareLink = async () => {
-      try {
-        await navigator.clipboard?.writeText(resourceShareUrl.value);
-      } catch {
-        // Clipboard may be unavailable in headless tests
-      }
-    };
-
-    const updateResourceShareSettings = async (patch: Record<string, unknown>) => {
-      if (resourceShare.kind === 'interactive-template') return;
-      try {
-        await (resourceShareApiOf(resourceShare.kind) as typeof canvas).update(resourceShare.id, patch as any);
-        await load({ showLoading: false });
-      } catch (err) {
-        setFeedback('error', err instanceof Error && err.message ? err.message : t('spaceActionFailed'));
-      }
-    };
-
-    const setResourceShareVisibility = (v: ShareVisibility) => {
-      resourceShare.visibility = v;
-      if (v === 'public') resourceShare.allowPublicEdit = false;
-      void updateResourceShareSettings({ visibility: v, isPublic: v === 'public' });
-    };
-    const setResourceShareAllowPublicEdit = (v: boolean) => {
-      resourceShare.allowPublicEdit = v;
-      void updateResourceShareSettings({ allowPublicEdit: v });
-    };
-    const setResourceShareListedInPublic = (v: boolean) => {
-      resourceShare.listedInPublic = v;
-      void updateResourceShareSettings({ listedInPublic: v });
-    };
-    const saveResourceSharePassword = () => {
-      void updateResourceShareSettings({
-        passwordAccessEnabled: resourceShare.passwordAccessEnabled,
-        passwordAccessPassword: resourceShare.passwordAccessPassword || undefined,
-        passwordAccessRole: resourceShare.passwordAccessRole,
+      openUnifiedShare({
+        targetType: kind,
+        targetId: id,
+        title: known?.title || t('share'),
       });
-      resourceShare.passwordAccessPassword = '';
     };
-    const saveResourceShareSlug = async () => {
-      if (resourceShare.kind === 'interactive-template') return;
-      resourceShare.savingSlug = true;
-      resourceShare.slugError = '';
-      try {
-        await (resourceShareApiOf(resourceShare.kind) as typeof canvas).update(resourceShare.id, { slug: resourceShare.slug.trim() || null } as any);
-        await load({ showLoading: false });
-      } catch (err) {
-        resourceShare.slugError = err instanceof Error && err.message ? err.message : t('spaceActionFailed');
-      } finally {
-        resourceShare.savingSlug = false;
+
+    const onConfigureOutgoingShare = (item: OutgoingShareItemDto) => {
+      openUnifiedShare({
+        targetType: item.targetType,
+        targetId: item.targetId,
+        path: item.yandexPath || undefined,
+        isDir: item.isDir ?? undefined,
+        title: item.title,
+      });
+    };
+
+    const onUnifiedShareChanged = async (nextState: ShareStateDto) => {
+      if (nextState.targetType === 'space') {
+        if (activeSpace.value?.id === nextState.targetId) {
+          try {
+            activeSpace.value = await spacesApi.get(nextState.targetId);
+          } catch {
+            // Keep existing activeSpace
+          }
+        }
+        if (nextState.spaceKind !== 'share_bundle') {
+          void loadSpaces(true);
+        }
+      }
+      if (activeSection.value.kind === 'my-links') {
+        void myLinksViewRef.value?.reload?.();
       }
     };
-    const inviteResourceShare = async () => {
-      const email = resourceShare.shareEmail.trim();
-      if (!email || !resourceShare.id) return;
-      try {
-        await resourceShareApiOf(resourceShare.kind).share(resourceShare.id, email, resourceShare.shareRole);
-        resourceShare.shareEmail = '';
-        await loadResourceSharePermissions();
-      } catch (err) {
-        setFeedback('error', err instanceof Error && err.message ? err.message : t('spaceActionFailed'));
+
+    const onUnifiedShareSavedAsAlbum = (updatedSpace: SpaceDetails) => {
+      if (unifiedShare.value?.tempBundleId === updatedSpace.id) {
+        unifiedShare.value = { ...unifiedShare.value, tempBundleId: undefined, title: updatedSpace.name };
+      }
+      if (activeSpace.value?.id === updatedSpace.id) {
+        activeSpace.value = updatedSpace;
+      }
+      void loadSpaces(true);
+      if (activeSection.value.kind === 'my-links') {
+        void myLinksViewRef.value?.reload?.();
       }
     };
-    const revokeResourceShare = async (userId: string) => {
-      if (!resourceShare.id || !userId) return;
-      try {
-        await resourceShareApiOf(resourceShare.kind).revoke(resourceShare.id, userId);
-        await loadResourceSharePermissions();
-      } catch (err) {
-        setFeedback('error', err instanceof Error && err.message ? err.message : t('spaceActionFailed'));
+
+    const onCloseUnifiedShare = (summary?: UnifiedShareCloseSummary) => {
+      const current = unifiedShare.value;
+      unifiedShare.value = null;
+      if (
+        current?.tempBundleId
+        && summary
+        && !summary.hasLink
+        && summary.grantCount === 0
+        && !summary.convertedToAlbum
+      ) {
+        void spacesApi.remove(current.tempBundleId).catch(() => {});
       }
     };
 
@@ -8640,7 +8435,7 @@ export default defineComponent({
               const prefix = locale.value === 'ru' ? 'Общий доступ' : 'Shared selection';
               return `${prefix} (${dateLabel})`;
             })();
-        const created = await spacesApi.create(title, { unlisted: true });
+        const created = await spacesApi.create(title, { kind: 'share_bundle', unlisted: true });
         if (fileIds.length || yandexPaths.length || resources.length) {
           await spacesApi.addItems(created.id, {
             ...(fileIds.length ? { fileIds } : {}),
@@ -8654,8 +8449,12 @@ export default defineComponent({
         for (const yPath of yandexFolderPaths) {
           await spacesApi.addYandexFolder(created.id, yPath);
         }
-        const details = await spacesApi.get(created.id).catch(() => created);
-        sharingAlbum.value = { ...details, unlisted: true };
+        openUnifiedShare({
+          targetType: 'space',
+          targetId: created.id,
+          title,
+          tempBundleId: created.id,
+        });
       } catch (err) {
         setFeedback('error', err instanceof Error && err.message ? err.message : t('spaceActionFailed'));
       }
@@ -8663,6 +8462,18 @@ export default defineComponent({
 
     const onYandexShareItems = async (rawItems: readonly YandexItem[]) => {
       if (!rawItems.length) return;
+      if (rawItems.length === 1) {
+        const only = rawItems[0]!;
+        if (only.path && only.path !== '/') {
+          openUnifiedShare({
+            targetType: 'yandex_ref',
+            path: only.path,
+            isDir: only.type === 'dir',
+            title: only.name || only.path.split('/').filter(Boolean).pop() || t('yandexDisk'),
+          });
+        }
+        return;
+      }
       const mapped: ExplorerContextMenuItem[] = rawItems.map((entry) => ({
         key: entry.type === 'dir' ? `yandex-folder:${entry.path}` : `yandex:${entry.path}`,
         id: entry.path,
@@ -8682,15 +8493,12 @@ export default defineComponent({
       if (isAnyYandexContextItem(first)) {
         const yPath = yandexPathOfContextItem(first);
         if (yPath === '/') return;
-        try {
-          const published = await yandexDisk.publish(yPath);
-          const link = published?.publicUrl;
-          if (!link) throw new Error(t('yandexLinkFailed'));
-          await navigator.clipboard?.writeText(link);
-          setFeedback('success', t('yandexLinkCopied'));
-        } catch (err) {
-          setFeedback('error', err instanceof Error && err.message ? err.message : t('yandexLinkFailed'));
-        }
+        openUnifiedShare({
+          targetType: 'yandex_ref',
+          path: yPath,
+          isDir: isYandexFolderContextItem(first),
+          title: first.name || yPath.split('/').filter(Boolean).pop() || t('yandexDisk'),
+        });
         return;
       }
       if ((first.kind === 'space' || first.kind === 'album') && first.id) {
@@ -8699,7 +8507,11 @@ export default defineComponent({
         const f = allFolderSummaries.value.find((x) => x.id === first.id);
         if (f) void openFolderShareModal(f);
       } else if ((first.kind === 'drive-file' || first.kind === 'file') && first.id) {
-        await shareItemsViaUnlistedSpace([first]);
+        openUnifiedShare({
+          targetType: 'file',
+          targetId: first.id,
+          title: first.name || t('share'),
+        });
       } else if (first.id && (
         first.kind === 'canvas'
         || first.kind === 'html-document'
@@ -9091,15 +8903,13 @@ export default defineComponent({
         || propertiesFile.value
         || templatePickerOpen.value
         || addDialog.value.open
-        || sharingAlbum.value
+        || Boolean(unifiedShare.value)
         || renameFolderModal.value.open
         || folderParentModal.value.open
         || descriptionModal.value.open
-        || folderShareModal.value.open
         || tagsModal.value.open
         || transferModal.value.open
         || tagSheetOpen.value
-        || resourceShare.open
         || (typeof document !== 'undefined' && Boolean(document.querySelector('[role="dialog"], .modal-backdrop, .drive-properties-backdrop, [data-explorer-context-menu]')))
       ) {
         return;
@@ -9444,13 +9254,32 @@ export default defineComponent({
         .filter((p) => p && p !== '/');
       const qspaceIds = fileIds.filter((id) => id && !id.startsWith('yandex:'));
       if (!qspaceIds.length && !yandexPaths.length) return;
+      if (qspaceIds.length + yandexPaths.length === 1) {
+        if (yandexPaths.length === 1) {
+          const yPath = yandexPaths[0]!;
+          openUnifiedShare({
+            targetType: 'yandex_ref',
+            path: yPath,
+            isDir: false,
+            title: yPath.split('/').filter(Boolean).pop() || t('yandexDisk'),
+          });
+          return;
+        }
+        openUnifiedShare({
+          targetType: 'file',
+          targetId: qspaceIds[0]!,
+          title: t('share'),
+        });
+        return;
+      }
       try {
         const dateLabel = new Date().toLocaleDateString(locale.value === 'ru' ? 'ru-RU' : 'en-US', {
           day: 'numeric',
           month: 'short',
         });
         const prefix = locale.value === 'ru' ? 'Общие фото' : 'Shared photos';
-        const created = await spacesApi.create(`${prefix} (${dateLabel})`, { unlisted: true });
+        const title = `${prefix} (${dateLabel})`;
+        const created = await spacesApi.create(title, { kind: 'share_bundle', unlisted: true });
         if (yandexPaths.length === 0) {
           await spacesApi.addItems(created.id, qspaceIds);
         } else {
@@ -9459,8 +9288,12 @@ export default defineComponent({
             yandexPaths,
           });
         }
-        const details = await spacesApi.get(created.id).catch(() => created);
-        sharingAlbum.value = { ...details, unlisted: true };
+        openUnifiedShare({
+          targetType: 'space',
+          targetId: created.id,
+          title,
+          tempBundleId: created.id,
+        });
       } catch (err) {
         setFeedback('error', err instanceof Error && err.message ? err.message : t('spaceActionFailed'));
       }
@@ -9869,10 +9702,6 @@ export default defineComponent({
       renameFolderModal,
       closeRenameFolderModal,
       saveRenameFolderModal,
-      folderShareModal,
-      closeFolderShareModal,
-      shareFolder,
-      revokeFolderAccess,
       tagsModal,
       tagSuggestions,
       addSuggestedTag,
@@ -10082,23 +9911,15 @@ export default defineComponent({
       interactiveTableRows,
       publicTableRows,
       openExplorerTableRow,
-      sharingAlbum,
+      myLinksViewRef,
+      unifiedShare,
+      openUnifiedShare,
       openAlbumShareById,
-      onSharingAlbumChanged,
-      onCloseSharingAlbum,
-      resourceShare,
-      resourceShareSlugPrefix,
-      resourceShareUrl,
       openResourceShareModal,
-      closeResourceShareModal,
-      copyResourceShareLink,
-      setResourceShareVisibility,
-      setResourceShareAllowPublicEdit,
-      setResourceShareListedInPublic,
-      saveResourceSharePassword,
-      saveResourceShareSlug,
-      inviteResourceShare,
-      revokeResourceShare,
+      onConfigureOutgoingShare,
+      onUnifiedShareChanged,
+      onUnifiedShareSavedAsAlbum,
+      onCloseUnifiedShare,
       onDropGroupToFolder,
       onDropGroupToAlbum,
       onDropGroupToYandex,
@@ -10214,7 +10035,6 @@ export default defineComponent({
       isOwnedResource,
       folderModal,
       renameFolderModal,
-      folderShareModal,
       tagsModal,
       transferModal,
       folderSummaries,
@@ -10365,9 +10185,6 @@ export default defineComponent({
       saveRenameFolderModal,
       deleteFolder,
       openFolderShareModal,
-      closeFolderShareModal,
-      shareFolder,
-      revokeFolderAccess,
       deleteHtmlDocument,
       deleteTextDocument,
       openHtmlDocument,

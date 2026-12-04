@@ -179,15 +179,32 @@ export function isPasswordAccess(): boolean {
 
 export type ApiRequestInit = RequestInit & { skipAuthRedirect?: boolean };
 
+function activeShareTokenFromLocation(): string | null {
+  if (typeof window === 'undefined' || !window.location?.search) return null;
+  try {
+    const st = new URLSearchParams(window.location.search).get('st');
+    return st && st.trim() ? st.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function request<T>(path: string, options: ApiRequestInit = {}): Promise<T> {
   const token = getToken();
+  const shareToken = activeShareTokenFromLocation();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string> || {}),
   };
   if (token) headers['Authorization'] = `Bearer ${token}`;
+  if (shareToken && !headers['X-Share-Token']) headers['X-Share-Token'] = shareToken;
 
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  const fetchInit: RequestInit = {
+    ...options,
+    headers,
+    ...(shareToken && !options.credentials ? { credentials: 'include' } : {}),
+  };
+  const res = await fetch(`${API_BASE}${path}`, fetchInit);
 
   if (res.status === 401 && !options.skipAuthRedirect) {
     clearToken();

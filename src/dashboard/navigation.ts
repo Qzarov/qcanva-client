@@ -1,4 +1,4 @@
-export type DashboardTopLevelSection = 'home' | 'shared' | 'interactive' | 'public' | 'drive' | 'trash' | 'spaces' | 'gallery';
+export type DashboardTopLevelSection = 'home' | 'shared' | 'my-links' | 'interactive' | 'public' | 'drive' | 'trash' | 'spaces' | 'gallery';
 
 export type ExplorerSidebarPanel = 'explorer' | 'search' | 'gallery';
 

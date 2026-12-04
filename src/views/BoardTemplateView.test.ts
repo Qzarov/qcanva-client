@@ -42,6 +42,25 @@ vi.mock('vue-router', () => {
   };
 });
 
+const sharesMocks = vi.hoisted(() => ({
+  getState: vi.fn(),
+  addGrant: vi.fn(),
+  removeGrant: vi.fn(),
+}));
+
+vi.mock('../api/shares', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/shares')>();
+  return {
+    ...actual,
+    sharesApi: {
+      ...actual.sharesApi,
+      getState: sharesMocks.getState,
+      addGrant: sharesMocks.addGrant,
+      removeGrant: sharesMocks.removeGrant,
+    },
+  };
+});
+
 vi.mock('../api/client', () => ({
   uploadImage: vi.fn(),
   contacts: { list: vi.fn().mockResolvedValue({ contacts: [] }) },
@@ -211,8 +230,34 @@ describe('BoardTemplateView', () => {
       return socketState.data.value;
     });
 
+    sharesMocks.getState.mockResolvedValue({
+      targetType: 'interactive-template',
+      targetId: 'template-1',
+      title: 'Команда',
+      link: null,
+      grants: [
+        { id: 'g-1', userId: 'user-2', email: 'reader@example.com', name: 'Reader', role: 'viewer' },
+      ],
+      capabilities: {
+        canEditLink: false,
+        canListInPublic: false,
+        canCustomSlug: false,
+        canNativeYandex: false,
+        canSaveAsAlbum: false,
+        grantRoles: ['viewer', 'editor'],
+      },
+    });
+    sharesMocks.addGrant.mockResolvedValue({
+      id: 'g-2',
+      userId: 'user-3',
+      email: 'editor@example.com',
+      name: null,
+      role: 'editor',
+    });
+    sharesMocks.removeGrant.mockResolvedValue({ ok: true });
+
     const wrapper = mount(BoardTemplateView, {
-      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+      global: { stubs: { Teleport: true, RouterLink: { template: '<a><slot /></a>' } } },
     });
     await flushPromises();
 
@@ -221,18 +266,27 @@ describe('BoardTemplateView', () => {
       { userId: 'user-2', name: 'Reader' },
     ]);
     await wrapper.getComponent({ name: 'BoardEditor' }).vm.$emit('manage-access');
-    await wrapper.vm.$nextTick();
-    expect(wrapper.find('[data-testid="share-dialog"]').exists()).toBe(true);
-
-    await wrapper.get('[data-testid="share-dialog"] input[type="email"]').setValue('editor@example.com');
-    await wrapper.get('[data-testid="share-dialog"] select').setValue('edit');
-    await wrapper.get('[data-testid="share-dialog"] form').trigger('submit');
     await flushPromises();
-    expect(interactiveTemplates.share).toHaveBeenCalledWith('template-1', 'editor@example.com', 'edit');
+    expect(wrapper.find('[data-testid="unified-share-panel"]').exists()).toBe(true);
 
-    await wrapper.get('[data-testid="share-dialog"] article button').trigger('click');
+    await wrapper.get('#usp-grant-email').setValue('editor@example.com');
+    await wrapper.get('[data-testid="usp-grant-role"]').setValue('editor');
+    await wrapper.get('.usp-grant-form').trigger('submit');
     await flushPromises();
-    expect(interactiveTemplates.revoke).toHaveBeenCalledWith('template-1', 'user-2');
+    expect(sharesMocks.addGrant).toHaveBeenCalledWith(expect.objectContaining({
+      targetType: 'interactive-template',
+      targetId: 'template-1',
+      email: 'editor@example.com',
+      role: 'editor',
+    }));
+
+    await wrapper.get('[data-grant-user="user-2"] [data-testid="usp-grant-remove"]').trigger('click');
+    await flushPromises();
+    expect(sharesMocks.removeGrant).toHaveBeenCalledWith({
+      targetType: 'interactive-template',
+      targetId: 'template-1',
+      userId: 'user-2',
+    });
   });
 
   it('shows a non-disclosing access error when the board is forbidden', async () => {

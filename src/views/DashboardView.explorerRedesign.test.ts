@@ -611,11 +611,12 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(spaceTile.text()).toContain('Семья');
     expect(spaceTile.text()).toContain('5');
 
-    // Unified album share always opens AlbumShareDialog via spacesApi.get
+    // Unified album share always opens UnifiedSharePanel via spacesApi.get
     await (wrapper.vm as any).openAlbumShareById('alb-1');
     await flushPromises();
     expect(spacesApi.get).toHaveBeenCalledWith('alb-1');
-    expect((wrapper.vm as any).sharingAlbum?.id).toBe('alb-1');
+    expect((wrapper.vm as any).unifiedShare?.targetId).toBe('alb-1');
+    expect((wrapper.vm as any).unifiedShare?.targetType).toBe('space');
 
     // Dropping drive files adds via spacesApi.addItems and refreshes spaces
     await (wrapper.vm as any).onGalleryDropAlbum('alb-1', ['df-1', 'df-2']);
@@ -674,13 +675,12 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     await nextTick();
     expect(wrapper.find('[data-explorer-sel-badge]').exists()).toBe(false);
 
-    // Real Share dialog on canvas (NOT fake toast)
+    // Real UnifiedSharePanel on canvas (NOT fake toast)
     await (wrapper.vm as any).onCtxMenuShare([{ key: 'canvas:c1', id: 'c1', kind: 'canvas', name: 'Маршрут' }]);
     await flushPromises();
-    expect(canvas.get).toHaveBeenCalledWith('c1');
-    expect((wrapper.vm as any).resourceShare.open).toBe(true);
-    expect(document.body.querySelector('.text-doc-share-panel')).not.toBeNull();
-    (wrapper.vm as any).closeResourceShareModal();
+    expect((wrapper.vm as any).unifiedShare).toMatchObject({ targetType: 'canvas', targetId: 'c1' });
+    expect(document.body.querySelector('[data-testid="unified-share-panel"]')).not.toBeNull();
+    (wrapper.vm as any).onCloseUnifiedShare();
 
     // Real Rename for canvas, text-doc, html-doc, drive-file, and space
     const renameAndCommit = async (item: any, nextVal: string) => {
@@ -878,7 +878,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect((wrapper.vm as any).activeSection).toEqual({ kind: 'recent' });
   });
 
-  it('creates shared album + opens AlbumShareDialog on DrivePhotos share-photos and syncs album on select-album', async () => {
+  it('creates share_bundle + opens UnifiedSharePanel on DrivePhotos share-photos and syncs album on select-album', async () => {
     dashboardRoute.query = { activity: 'gallery' };
     const wrapper = mountDashboard();
     await flushPromises();
@@ -891,17 +891,22 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     const listCallsBefore = vi.mocked(spacesApi.list).mock.calls.length;
     await wrapper.get('[data-stub-share-photos]').trigger('click');
     await flushPromises();
-    expect(spacesApi.create).toHaveBeenCalledWith(expect.any(String), { unlisted: true });
+    expect(spacesApi.create).toHaveBeenCalledWith(expect.any(String), { kind: 'share_bundle', unlisted: true });
     expect(spacesApi.addItems).toHaveBeenCalledWith('alb-shared-new', ['f0', 'f1']);
-    expect((wrapper.vm as any).sharingAlbum?.id).toBe('alb-shared-new');
-    expect((wrapper.vm as any).sharingAlbum?.unlisted).toBe(true);
+    expect((wrapper.vm as any).unifiedShare?.targetId).toBe('alb-shared-new');
+    expect((wrapper.vm as any).unifiedShare?.tempBundleId).toBe('alb-shared-new');
     expect(vi.mocked(spacesApi.list).mock.calls.length).toBe(listCallsBefore);
 
-    // Closing without inviting deletes the empty unlisted share
-    (wrapper.vm as any).onCloseSharingAlbum();
+    // Closing without enabling a link or inviting deletes the empty share_bundle
+    (wrapper.vm as any).onCloseUnifiedShare({
+      hasLink: false,
+      grantCount: 0,
+      convertedToAlbum: false,
+      targetId: 'alb-shared-new',
+    });
     await flushPromises();
     expect(spacesApi.remove).toHaveBeenCalledWith('alb-shared-new');
-    expect((wrapper.vm as any).sharingAlbum).toBeNull();
+    expect((wrapper.vm as any).unifiedShare).toBeNull();
   });
 
   it('restores DashboardSortMenu in ExplorerHeadroomBar and syncs sort order across both Grid tiles and ExplorerTableView rows', async () => {
@@ -1526,9 +1531,8 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(wrapper.find('[data-headroom-space-share]').exists()).toBe(false);
     await wrapper.get('[data-headroom-space-members]').trigger('click');
     await flushPromises();
-    expect(wrapper.find('[data-album-share-dialog]').exists()).toBe(true);
-    await wrapper.get('[data-album-share-dialog] .dialog-close, [data-album-share-dialog] button[aria-label]').trigger('click').catch(() => {});
-    (wrapper.vm as any).onCloseSharingAlbum?.();
+    expect(document.body.querySelector('[data-testid="unified-share-panel"]')).not.toBeNull();
+    (wrapper.vm as any).onCloseUnifiedShare();
     await nextTick();
 
     // Even while Q Space -> home folders are collapsed, expanding Альбомы -> alb-1 reveals > on own attached folder and expands 2nd & 3rd-level subfolders!

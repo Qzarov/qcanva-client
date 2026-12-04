@@ -45,11 +45,13 @@
       />
     </main>
 
-    <BoardShareDialog
-      v-if="shareDialogOpen && role === 'owner'"
-      :board-id="boardId"
-      :participants="permissions"
-      @updated="handlePermissionsUpdated"
+    <UnifiedSharePanel
+      v-if="role === 'owner'"
+      :open="shareDialogOpen"
+      target-type="interactive-template"
+      :target-id="boardId"
+      :title="template?.title || ''"
+      @changed="handleUnifiedShareChanged"
       @close="shareDialogOpen = false"
     />
   </div>
@@ -62,7 +64,8 @@ import { markResourceOpened } from '../composables/useRecentResource';
 import { interactiveTemplates, textDocuments, type InteractiveTemplate } from '../api/client';
 import type { BoardOperation, BoardParticipant } from '../boards/types';
 import BoardEditor from '../components/board/BoardEditor.vue';
-import BoardShareDialog from '../components/board/BoardShareDialog.vue';
+import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
+import type { ShareStateDto } from '../api/shares';
 import AccountMenu from '../components/AccountMenu.vue';
 import { useBoardSocket } from '../composables/useBoardSocket';
 import { useResourceBackTarget } from '../composables/useResourceBackTarget';
@@ -228,8 +231,13 @@ async function loadParticipants(loadingBoardId = boardId.value) {
   }
 }
 
-function handlePermissionsUpdated(updated: Participant[]) {
-  permissions.value = updated;
+function handleUnifiedShareChanged(nextState: ShareStateDto) {
+  permissions.value = nextState.grants.map((g) => ({
+    userId: g.userId,
+    email: g.email,
+    name: g.name || '',
+    role: g.role === 'editor' ? 'edit' : 'read',
+  }));
   const currentBoardId = boardId.value;
   const currentLoadSequence = loadSequence;
   void requestSnapshot({

@@ -1825,18 +1825,18 @@ describe('DashboardView groups', () => {
     expect(wrapper.find('[data-resource-icon="text-document"]').exists()).toBe(true);
   });
 
-  it('shares groups through the group access modal', async () => {
+  it('opens UnifiedSharePanel when sharing a folder', async () => {
     const wrapper = mountDashboard();
     await flushPromises();
 
     const vm = wrapper.vm as any;
     await vm.openFolderShareModal({ id: 'folder-b', role: 'owner', name: 'Target', items: [] });
-    vm.folderShareModal.email = 'reader@example.com';
-    vm.folderShareModal.role = 'edit';
-    await vm.shareFolder();
 
-    expect(resourceFolders.permissions).toHaveBeenCalledWith('folder-b');
-    expect(resourceFolders.share).toHaveBeenCalledWith('folder-b', 'reader@example.com', 'edit');
+    expect(vm.unifiedShare).toMatchObject({
+      targetType: 'folder',
+      targetId: 'folder-b',
+      title: 'Target',
+    });
   });
 
   it('pins HTML documents through the unified action menu handler', async () => {

@@ -9,7 +9,6 @@ import { nextTick } from 'vue';
 import ExplorerTableView, { type ExplorerTableRow } from './ExplorerTableView.vue';
 import ExplorerContextMenu from './ExplorerContextMenu.vue';
 import ExplorerDragBadge from './ExplorerDragBadge.vue';
-import AlbumShareDialog from './AlbumShareDialog.vue';
 import DashboardSpace from './DashboardSpace.vue';
 import DashboardAddDialog from './DashboardAddDialog.vue';
 import DashboardSelectionBar from './DashboardSelectionBar.vue';
@@ -18,7 +17,7 @@ import DriveItemsView from '../DriveItemsView.vue';
 
 import { spacesApi, type SpaceDetails } from '../../api/spaces';
 import { driveApi, type DriveItem } from '../../api/drive';
-import { confirmDialog, promptDialog } from '../../composables/appDialog';
+import { promptDialog } from '../../composables/appDialog';
 import { resetExplorerGroupDnd, startGroupDrag, updateGroupDragPosition } from '../../composables/useExplorerGroupDnd';
 import { PREF_KEYS, resetExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
@@ -395,13 +394,14 @@ describe('DashboardSpace (T-018 Albums redesign)', () => {
     });
   });
 
-  it('renders clean header without top subfolder pills, persists [Лента | Таблица] in localStorage, and opens AlbumShareDialog', async () => {
+  it('renders clean header without top subfolder pills, persists [Лента | Таблица] in localStorage, and opens UnifiedSharePanel', async () => {
     const wrapper = mount(DashboardSpace, {
       props: {
         spaceId: 'space-1',
         meId: 'u-1',
         folderOptions: [{ id: 'folder-1', name: 'Горы', depth: 0, path: '' }],
       },
+      global: { stubs: { Teleport: true } },
     });
     await flushPromises();
 
@@ -435,9 +435,9 @@ describe('DashboardSpace (T-018 Albums redesign)', () => {
     await wrapper.get('[data-row-key="q:file:f-1"]').trigger('contextmenu', { clientX: 50, clientY: 60 });
     expect(wrapper.find('[data-explorer-context-menu]').exists()).toBe(true);
 
-    // Clickable Members button opens AlbumShareDialog
+    // Clickable Members button opens UnifiedSharePanel
     await wrapper.get('[data-space-count]').trigger('click');
-    expect(wrapper.find('[data-album-share-dialog]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="unified-share-panel"]').exists()).toBe(true);
   });
 
   it('has clickable members count pill with no ⋯ menu, exposes rename, and filters by sourceFilterId prop from left tree', async () => {
@@ -451,19 +451,20 @@ describe('DashboardSpace (T-018 Albums redesign)', () => {
         folderOptions: [{ id: 'folder-1', name: 'Горы', depth: 0, path: '' }],
         sourceFilterId: 'src-1',
       },
+      global: { stubs: { Teleport: true } },
     });
     await flushPromises();
 
     expect(spacesApi.feed).toHaveBeenCalledWith('space-1', expect.objectContaining({ sourceIds: ['src-1'] }));
 
-    // B-023: no ⋯ menu in DashboardSpace header; Участников: N is a clickable button opening AlbumShareDialog
+    // B-023: no ⋯ menu in DashboardSpace header; Участников: N is a clickable button opening UnifiedSharePanel
     expect(wrapper.find('[data-space-menu]').exists()).toBe(false);
     expect(wrapper.find('[data-space-actions]').exists()).toBe(false);
     const countBtn = wrapper.get('button[data-space-count]');
     expect(countBtn.text().trim()).toBe('Участников: 2');
     await countBtn.trigger('click');
     await nextTick();
-    expect(wrapper.find('[data-album-share-dialog]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="unified-share-panel"]').exists()).toBe(true);
 
     // Exposed rename method still works cleanly
     await (wrapper.vm as any).rename();
@@ -785,77 +786,6 @@ describe('DashboardSpace (T-018 Albums redesign)', () => {
     await wrapper.setProps({ activeYandexSourceId: null, activeYandexSubpath: null });
     await flushPromises();
     expect(vm.navigateUp()).toBe(false);
-  });
-});
-
-describe('AlbumShareDialog', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    localStorage.clear();
-    useI18n().setLocale('ru');
-  });
-
-  it('invites, changes role, and removes member without fake public link toggle', async () => {
-    const baseSpace = makeSpaceDetails();
-    const afterInvite = makeSpaceDetails({
-      members: [
-        ...baseSpace.members,
-        { id: 'u-3', name: 'Борис', email: 'boris@example.com', role: 'viewer' },
-      ],
-    });
-    const afterRole = makeSpaceDetails({
-      members: [
-        { id: 'u-2', name: 'Аня', email: 'anya@example.com', role: 'viewer' },
-        { id: 'u-3', name: 'Борис', email: 'boris@example.com', role: 'viewer' },
-      ],
-    });
-    const afterRemove = makeSpaceDetails({
-      members: [{ id: 'u-2', name: 'Аня', email: 'anya@example.com', role: 'viewer' }],
-    });
-
-    vi.mocked(spacesApi.addMember).mockResolvedValue(afterInvite);
-    vi.mocked(spacesApi.setRole).mockResolvedValue(afterRole);
-    vi.mocked(spacesApi.removeMember).mockResolvedValue(undefined);
-    vi.mocked(spacesApi.get).mockResolvedValue(afterRemove);
-    vi.mocked(confirmDialog).mockResolvedValue(true);
-
-    const wrapper = mount(AlbumShareDialog, {
-      props: { space: baseSpace, meId: 'u-1' },
-    });
-
-    expect(wrapper.text()).toContain('Q Space/Поделились со мной');
-    expect(wrapper.find('[data-album-public-toggle]').exists()).toBe(false);
-    expect(wrapper.find('[data-album-public-url]').exists()).toBe(false);
-
-    // Invite member
-    await wrapper.get('[data-space-invite-email]').setValue('boris@example.com');
-    await wrapper.get('[data-space-invite-role]').setValue('viewer');
-    await wrapper.get('[data-space-invite]').trigger('submit');
-    await flushPromises();
-    expect(spacesApi.addMember).toHaveBeenCalledWith('space-1', 'boris@example.com', 'viewer');
-
-    // Change existing member role
-    await wrapper.get('[data-space-member="anya@example.com"] [data-space-member-role]').setValue('viewer');
-    await flushPromises();
-    expect(spacesApi.setRole).toHaveBeenCalledWith('space-1', 'u-2', 'viewer');
-
-    // Remove member
-    await wrapper.get('[data-space-member="anya@example.com"] [data-space-member-remove]').trigger('click');
-    await flushPromises();
-    expect(spacesApi.removeMember).toHaveBeenCalledWith('space-1', 'u-2');
-    expect(wrapper.emitted('changed')?.length).toBeGreaterThanOrEqual(3);
-  });
-
-  it('closes AlbumShareDialog on Escape even when no input inside has focus', async () => {
-    const wrapper = mount(AlbumShareDialog, {
-      attachTo: document.body,
-      props: { space: makeSpaceDetails(), meId: 'u-1' },
-    });
-
-    expect(wrapper.find('[data-album-share-dialog]').exists()).toBe(true);
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    await flushPromises();
-    expect(wrapper.find('[data-album-share-dialog]').exists()).toBe(false);
   });
 });
 

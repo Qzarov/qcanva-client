@@ -1,4 +1,4 @@
-> Сверено с `q-space` @ 7f83f24 + `feat/explorer-albums-gallery-redesign`, 2026-11-27.
+> Сверено с `q-space` @ 4a0aa88 + `feat/t040-unified-sharing-ui`, 2026-12-04.
 
 # Функциональная карта веб-клиента QCanva (qcanva-client)
 
@@ -68,7 +68,7 @@
 | Плавающий перетаскиваемый журнал фоновых процессов с сохранением позиции (загрузки на Диск и Яндекс Диск, массовое скачивание/перемещение/удаление, синхронизация и обработка превью) с прогрессом, раскрытием и отменой | в интерфейсе | `src/components/ActivityJournal.vue`, `src/composables/useActivityJournal.ts`, `src/composables/useExplorerLayoutPrefs.ts`, `src/App.vue` | `—` |
 | Жест Pull-to-refresh для обновления кэша дашборда | в интерфейсе | `src/views/DashboardView.vue` | `—` |
 | Рассмотрение входящих запросов доступа (одобрение / отказ) | в интерфейсе | `src/views/DashboardView.vue` | `GET /api/access-requests/incoming`, `PUT /api/access-requests/:id` |
-| Альбомы (ex-Spaces) и облака (`Clouds` → Яндекс Диск / скоро Telegram): единое дерево в сайдбаре, двойной вид «Лента / Таблица» и диалог «Поделиться альбомом» (приглашения и роли из 4 точек входа) | в интерфейсе | `src/views/DashboardView.vue`, `src/components/dashboard/DashboardSidebar.vue`, `src/components/dashboard/DashboardSpace.vue`, `src/components/dashboard/AlbumShareDialog.vue`, `src/components/dashboard/DashboardYandexDisk.vue` | `GET /api/integrations/yandex`, `GET /api/yandex-disk/items`, `GET /api/spaces`, `POST /api/spaces`, `POST/PATCH/DELETE /api/spaces/:id/members` |
+| Альбомы (ex-Spaces) и облака (`Clouds` → Яндекс Диск / скоро Telegram): единое дерево в сайдбаре, двойной вид «Лента / Таблица» и единая панель доступа `UnifiedSharePanel` | в интерфейсе | `src/views/DashboardView.vue`, `src/components/dashboard/DashboardSidebar.vue`, `src/components/dashboard/DashboardSpace.vue`, `src/components/UnifiedSharePanel.vue`, `src/components/dashboard/DashboardYandexDisk.vue` | `GET /api/integrations/yandex`, `GET /api/yandex-disk/items`, `GET /api/spaces`, `POST /api/spaces`, `PATCH /api/spaces/:id`, `GET /api/shares/state` |
 | Фильтрация ленты альбома по папкам из дерева, типам файлов (включая категорию «Книги» с `.pdf`), расширениям, владельцам и участникам | в интерфейсе | `src/components/dashboard/DashboardSpace.vue`, `src/components/dashboard/SpaceFilterDialog.vue`, `src/dashboard/space-feed-types.ts` | `GET /api/spaces/:id/feed`, `GET /api/spaces/feed-types` |
 
 ---
@@ -194,7 +194,7 @@
 | Добавление, переименование, удаление и перемещение колонок | в интерфейсе | `src/components/board/BoardEditor.vue` | `WebSocket /boards-ws` |
 | Создание, редактирование и перетаскивание карточек | в интерфейсе | `src/components/board/BoardEditor.vue` | `WebSocket /boards-ws` |
 | Привязка текстовых документов к карточкам канбана | в интерфейсе | `src/components/board/BoardEditor.vue` | `GET /api/text-documents/:id` |
-| Приглашение соавторов к доске и отзыв прав | в интерфейсе | `src/components/board/BoardShareDialog.vue` | `POST /api/interactive-templates/:id/share`, `DELETE /api/interactive-templates/:id/share`, `GET /api/interactive-templates/:id/share` |
+| Приглашение соавторов к доске и настройка доступа по ссылке | в интерфейсе | `src/views/BoardTemplateView.vue`, `src/components/UnifiedSharePanel.vue` | `GET /api/shares/state`, `PUT /api/shares/link`, `POST/PATCH/DELETE /api/shares/grants` |
 
 ---
 
@@ -230,15 +230,13 @@
 
 | Функция | Статус | Где в коде | Эндпоинт хаба |
 |---|---|---|---|
-| Унифицированная панель общего доступа (ResourceSharePanel) | в интерфейсе | `src/components/ResourceSharePanel.vue` (канвасы и текстовые документы; у HTML-документов своя панель в `src/views/HtmlDocumentView.vue`) | `—` |
-| Копирование канонической публичной ссылки ресурса | в интерфейсе | `src/components/ResourceSharePanel.vue` (канвасы и текстовые документы; у HTML-документов своя панель в `src/views/HtmlDocumentView.vue`) | `—` |
-| Переключение уровня видимости (Private / Authenticated / Public) | в интерфейсе | `src/components/ResourceSharePanel.vue` (канвасы и текстовые документы; у HTML-документов своя панель в `src/views/HtmlDocumentView.vue`) | `PUT /api/canvas/:id`, `PUT /api/html-documents/:id`, `PUT /api/text-documents/:id` |
-| Разрешение публичного редактирования без авторизации | в интерфейсе | `src/components/ResourceSharePanel.vue` (канвасы и текстовые документы; у HTML-документов своя панель в `src/views/HtmlDocumentView.vue`) | `PUT /api/canvas/:id`, `PUT /api/html-documents/:id`, `PUT /api/text-documents/:id` |
-| Включение в общий публичный каталог ресурсов | в интерфейсе | `src/components/ResourceSharePanel.vue` (канвасы и текстовые документы; у HTML-документов своя панель в `src/views/HtmlDocumentView.vue`) | `PUT /api/canvas/:id`, `PUT /api/html-documents/:id`, `PUT /api/text-documents/:id` |
-| Назначение пользовательского короткого адреса (Slug) | в интерфейсе | `src/components/ResourceSharePanel.vue` (канвасы и текстовые документы; у HTML-документов своя панель в `src/views/HtmlDocumentView.vue`) | `PUT /api/canvas/:id`, `PUT /api/html-documents/:id`, `PUT /api/text-documents/:id` |
-| Защита ресурса персональным паролем (роли Viewer / Editor) | в интерфейсе | `src/components/ResourceSharePanel.vue` (канвасы и текстовые документы; у HTML-документов своя панель в `src/views/HtmlDocumentView.vue`) | `PUT /api/canvas/:id`, `PUT /api/html-documents/:id`, `PUT /api/text-documents/:id` |
-| Приглашение соавторов по email с выбором роли | в интерфейсе | `src/components/ResourceSharePanel.vue` (канвасы и текстовые документы; у HTML-документов своя панель в `src/views/HtmlDocumentView.vue`) | `POST /api/canvas/:id/share`, `POST /api/html-documents/:id/share`, `POST /api/text-documents/:id/share` |
-| Отзыв индивидуального доступа пользователя к ресурсу | в интерфейсе | `src/components/ResourceSharePanel.vue` (канвасы и текстовые документы; у HTML-документов своя панель в `src/views/HtmlDocumentView.vue`) | `DELETE /api/canvas/:id/share`, `DELETE /api/html-documents/:id/share`, `DELETE /api/text-documents/:id/share` |
+| Единая панель шаринга (`UnifiedSharePanel`) для файлов, папок, канвасов, документов, HTML, досок, альбомов, подборок и Яндекс.Диска | в интерфейсе | `src/components/UnifiedSharePanel.vue`, `src/api/shares.ts`, `src/views/DriveView.vue` | `GET /api/shares/state`, `PUT /api/shares/link`, `POST /api/shares/link/:id/reissue`, `DELETE /api/shares/link/:id` |
+| Двойной режим шаринга Яндекс.Диска: нативная ссылка `yadi.sk` (публикация и закрытие доступа `unpublish`) и доступ через Q Space | в интерфейсе | `src/components/UnifiedSharePanel.vue`, `src/components/dashboard/DashboardYandexDisk.vue` | `POST /api/shares/yandex-ref`, `POST /api/shares/yandex-native/publish`, `POST /api/shares/yandex-native/unpublish` |
+| Настройка режима ссылки (без входа / только для вошедших / только по почте), пароля, срока действия, перевыпуска, кастомного slug и публикации в «Публичные» | в интерфейсе | `src/components/UnifiedSharePanel.vue` | `PUT /api/shares/link`, `POST /api/shares/link/:id/reissue`, `DELETE /api/shares/link/:id` |
+| Независимые приглашения по email с выбором роли и отзывом доступа | в интерфейсе | `src/components/UnifiedSharePanel.vue` | `POST /api/shares/grants`, `PATCH /api/shares/grants`, `DELETE /api/shares/grants` |
+| Конвертация временной подборки (`share_bundle`) в альбом в 1 клик | в интерфейсе | `src/components/UnifiedSharePanel.vue`, `src/components/dashboard/DashboardMyLinks.vue` | `PATCH /api/spaces/:id` |
+| Гостевая страница общего доступа `/s/:token` (без входа, пароль с rate-limit, галерея/файлы/ресурсы, скачивание) | в интерфейсе | `src/views/SharedView.vue`, `src/router/index.ts`, `src/api/shares.ts` | `GET /api/s/:token`, `POST /api/s/:token/unlock`, `GET /api/s/:token/download` |
+| Раздел сайдбара «Мои ссылки» (`qspace:my-links`) для управления исходящими ссылками, подборками и публикациями Я.Диска | в интерфейсе | `src/components/dashboard/DashboardSidebar.vue`, `src/components/dashboard/DashboardMyLinks.vue`, `src/views/DashboardView.vue` | `GET /api/shares/outgoing` |
 | Экран блокировки при 401/403 (AccessGate) | в интерфейсе | `src/components/AccessGate.vue` | `POST /api/auth/resource-password-login` |
 | Отправка запроса владельцу на получение прав просмотра или правки | в интерфейсе | `src/components/AccessRequestDialog.vue` | `POST /api/access-requests` |
 

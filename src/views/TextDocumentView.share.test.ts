@@ -26,7 +26,19 @@ const mocks = vi.hoisted(() => ({
   showToast: vi.fn(),
   get: vi.fn(),
   update: vi.fn(),
+  getShareState: vi.fn(),
 }));
+
+vi.mock('../api/shares', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/shares')>();
+  return {
+    ...actual,
+    sharesApi: {
+      ...actual.sharesApi,
+      getState: mocks.getShareState,
+    },
+  };
+});
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: routeState.id }, fullPath: `/docs/${routeState.id}`, query: routeState.query }),
@@ -108,6 +120,37 @@ beforeEach(() => {
   routeState.id = 'doc-1';
   routeState.query = {};
   mocks.get.mockResolvedValue(docPayload());
+  mocks.getShareState.mockResolvedValue({
+    targetType: 'text-document',
+    targetId: 'doc-1',
+    title: 'Notes',
+    link: {
+      id: 'link-doc-1',
+      token: 'tok-doc-1',
+      url: '/s/tok-doc-1',
+      slug: null,
+      slugPrefix: '/docs/',
+      targetType: 'text-document',
+      targetId: 'doc-1',
+      authRequired: false,
+      role: 'viewer',
+      passwordEnabled: false,
+      expiresAt: null,
+      listedInPublic: false,
+      publicHidden: false,
+      label: null,
+      createdAt: '2026-12-04T10:00:00Z',
+    },
+    grants: [],
+    capabilities: {
+      canEditLink: true,
+      canListInPublic: true,
+      canCustomSlug: true,
+      canNativeYandex: false,
+      canSaveAsAlbum: false,
+      grantRoles: ['viewer', 'editor'],
+    },
+  });
 });
 
 describe('Share sheet', () => {
@@ -116,19 +159,21 @@ describe('Share sheet', () => {
     expect(wrapper.vm.showShare).toBe(false);
 
     await wrapper.get('.text-doc-access-btn').trigger('click');
+    await flushPromises();
 
     expect(wrapper.vm.showShare).toBe(true);
-    expect(document.querySelector('.text-doc-share-panel')).toBeTruthy();
+    expect(document.querySelector('[data-testid="unified-share-panel"]')).toBeTruthy();
 
     wrapper.unmount();
   });
 
-  it('puts copying the link first in the panel', async () => {
+  it('puts copying the link in the primary link section of the panel', async () => {
     const wrapper = await mountEditableDoc();
     await wrapper.get('.text-doc-access-btn').trigger('click');
+    await flushPromises();
 
-    const firstSection = document.querySelector('.text-doc-share-panel .share-panel-body > .share-section');
-    expect(firstSection?.querySelector('.share-link-row')).toBeTruthy();
+    const firstSection = document.querySelector('[data-testid="usp-link-section"]');
+    expect(firstSection?.querySelector('[data-testid="usp-copy-link-btn"]')).toBeTruthy();
 
     wrapper.unmount();
   });
@@ -136,9 +181,10 @@ describe('Share sheet', () => {
   it('closes on an outside tap (the backdrop)', async () => {
     const wrapper = await mountEditableDoc();
     await wrapper.get('.text-doc-access-btn').trigger('click');
+    await flushPromises();
     expect(wrapper.vm.showShare).toBe(true);
 
-    document.querySelector('.text-doc-share-backdrop')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    document.querySelector('.usp-backdrop')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await flushPromises();
 
     expect(wrapper.vm.showShare).toBe(false);
@@ -149,8 +195,9 @@ describe('Share sheet', () => {
   it('does NOT close on a tap inside the sheet', async () => {
     const wrapper = await mountEditableDoc();
     await wrapper.get('.text-doc-access-btn').trigger('click');
+    await flushPromises();
 
-    document.querySelector('.text-doc-share-panel')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    document.querySelector('[data-testid="unified-share-panel"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     await flushPromises();
 
     expect(wrapper.vm.showShare).toBe(true);
@@ -227,9 +274,7 @@ describe('custom slug (front task 9/10)', () => {
     wrapper.vm.slugInput = 'Invalid Slug!';
     await wrapper.vm.$nextTick();
 
-    // The sheet (ResourceSharePanel) shows the format error inline...
-    expect(document.querySelector('.text-doc-share-panel .slug-error')?.textContent?.trim()).toBeTruthy();
-    // ...and the save never reaches the API, even when called directly.
+    // The save never reaches the API, even when called directly.
     await wrapper.vm.saveSlug();
 
     expect(mocks.update).not.toHaveBeenCalled();
@@ -273,16 +318,16 @@ describe('custom slug (front task 9/10)', () => {
 });
 
 describe('Password protected access (front task: merged into General Access)', () => {
-  it('has no standalone Password Access section - the checkbox lives in General Access', async () => {
+  it('has no standalone Password Access section - the checkbox lives in Link Access', async () => {
     const wrapper = await mountEditableDoc();
     await wrapper.get('.text-doc-access-btn').trigger('click');
+    await flushPromises();
 
-    const sectionTitles = Array.from(document.querySelectorAll('.share-section-title')).map((el) => el.textContent);
+    const sectionTitles = Array.from(document.querySelectorAll('.usp-section-title')).map((el) => el.textContent);
     expect(sectionTitles.some((title) => /password/i.test(title || ''))).toBe(false);
 
-    // General Access = the section holding the visibility picker (no longer the first one: copying the link is).
-    const generalSection = document.querySelector('.share-visibility-select')?.closest('.share-section');
-    const checkboxLabels = Array.from(generalSection!.querySelectorAll('label.share-checkbox')).map((el) => el.textContent);
+    const linkSection = document.querySelector('[data-testid="usp-link-section"]');
+    const checkboxLabels = Array.from(linkSection!.querySelectorAll('label.usp-checkbox')).map((el) => el.textContent);
     expect(checkboxLabels.some((label) => /password/i.test(label || ''))).toBe(true);
 
     wrapper.unmount();
@@ -291,16 +336,20 @@ describe('Password protected access (front task: merged into General Access)', (
   it('shows the password field directly under the checkbox once checked, hides it otherwise', async () => {
     const wrapper = await mountEditableDoc();
     await wrapper.get('.text-doc-access-btn').trigger('click');
+    await flushPromises();
 
-    expect(document.querySelector('.share-password-form')).toBeNull();
+    expect(document.querySelector('.usp-password-form')).toBeNull();
 
-    wrapper.vm.passwordAccessEnabled = true;
-    await wrapper.vm.$nextTick();
-    expect(document.querySelector('.share-password-form')).toBeTruthy();
+    const toggle = document.querySelector<HTMLInputElement>('[data-testid="usp-password-toggle"]')!;
+    toggle.checked = true;
+    toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    await flushPromises();
+    expect(document.querySelector('.usp-password-form')).toBeTruthy();
 
-    wrapper.vm.passwordAccessEnabled = false;
-    await wrapper.vm.$nextTick();
-    expect(document.querySelector('.share-password-form')).toBeNull();
+    toggle.checked = false;
+    toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    await flushPromises();
+    expect(document.querySelector('.usp-password-form')).toBeNull();
 
     wrapper.unmount();
   });
@@ -362,9 +411,10 @@ describe('Copy link (front task 8/11)', () => {
   it('has no standalone Copy Link button - the URL row itself is the control', async () => {
     const wrapper = await mountEditableDoc();
     await wrapper.get('.text-doc-access-btn').trigger('click');
+    await flushPromises();
 
     expect(document.querySelector('.share-copy-link-btn')).toBeNull();
-    const row = document.querySelector('.share-link-row');
+    const row = document.querySelector('[data-testid="usp-copy-link-btn"]');
     expect(row).toBeTruthy();
     expect(row?.tagName).toBe('BUTTON');
 
@@ -377,16 +427,17 @@ describe('Copy link (front task 8/11)', () => {
     vi.useFakeTimers();
     const wrapper = await mountEditableDoc();
     await wrapper.get('.text-doc-access-btn').trigger('click');
-
-    document.querySelector<HTMLElement>('.share-link-row')!.click();
     await flushPromises();
 
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('/docs/doc-1'));
-    expect(document.querySelector('.share-link-copied')).toBeTruthy();
-
-    vi.advanceTimersByTime(1500);
+    document.querySelector<HTMLElement>('[data-testid="usp-copy-link-btn"]')!.click();
     await flushPromises();
-    expect(document.querySelector('.share-link-copied')).toBeNull();
+
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('/s/tok-doc-1'));
+    expect(document.querySelector('.usp-copied-tag')).toBeTruthy();
+
+    vi.advanceTimersByTime(1700);
+    await flushPromises();
+    expect(document.querySelector('.usp-copied-tag')).toBeNull();
 
     vi.useRealTimers();
     wrapper.unmount();

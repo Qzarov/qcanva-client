@@ -196,40 +196,6 @@
     </div>
 </UiModal>
 
-<UiModal v-if="folderShareModal.open" class="dashboard-modal" backdrop-class="dashboard-modal-backdrop" :label="t('share')" @close="closeFolderShareModal">
-
-    <div class="dashboard-modal-head">
-      <h3>Share group</h3>
-      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeFolderShareModal">x</UiIconButton>
-    </div>
-    <p class="dashboard-modal-note">Sharing "{{ folderShareModal.name }}" grants access to all resources in this Group.</p>
-    <div class="share-section">
-      <div class="share-section-title">Invite people</div>
-      <div class="share-form">
-        <ContactEmailInput v-model.trim="folderShareModal.email" placeholder="Email" :exclude="folderShareModal.permissions.map((p: any) => p.user?.email ?? '')" />
-        <select v-model="folderShareModal.role">
-          <option value="read">Can view</option>
-          <option value="edit">Can edit</option>
-        </select>
-        <button @click="shareFolder" :disabled="isBusy || !folderShareModal.email.trim()">
-          {{ actionLabel('share-folder', 'Invite') }}
-        </button>
-      </div>
-      <div v-if="folderShareModal.loading" class="dashboard-modal-note">Loading access...</div>
-      <div v-else-if="!folderShareModal.permissions.length" class="dashboard-modal-note">No invited people yet.</div>
-      <div v-else class="share-list">
-        <div v-for="permission in folderShareModal.permissions" :key="permission.id || permission.userId" class="share-item">
-          <span>{{ permission.user?.email || permission.userId }}</span>
-          <span class="share-item-role">{{ permission.role === 'edit' ? 'Can edit' : 'Can view' }}</span>
-          <button @click="revokeFolderAccess(permission.userId)" :disabled="isBusy">x</button>
-        </div>
-      </div>
-    </div>
-    <div class="dashboard-modal-actions">
-      <UiButton class="btn-ghost" variant="ghost" @click="closeFolderShareModal" :disabled="isBusy">Close</UiButton>
-    </div>
-</UiModal>
-
 <UiModal v-if="tagsModal.open" class="dashboard-modal" backdrop-class="dashboard-modal-backdrop" :label="t('editTags')" @close="closeTagsModal">
 
     <div class="dashboard-modal-head">
@@ -298,7 +264,6 @@
 <script setup lang="ts">
 import { computed, isRef, nextTick, ref, watch } from 'vue';
 import { Check, X } from '@lucide/vue';
-import ContactEmailInput from '../ContactEmailInput.vue';
 import UiButton from '../ui/UiButton.vue';
 import UiIconButton from '../ui/UiIconButton.vue';
 import UiModal from '../ui/UiModal.vue';
@@ -370,10 +335,6 @@ const saveDescriptionModal = read('saveDescriptionModal');
 const renameFolderModal = read('renameFolderModal');
 const closeRenameFolderModal = read('closeRenameFolderModal');
 const saveRenameFolderModal = read('saveRenameFolderModal');
-const folderShareModal = read('folderShareModal');
-const closeFolderShareModal = read('closeFolderShareModal');
-const shareFolder = read('shareFolder');
-const revokeFolderAccess = read('revokeFolderAccess');
 const tagsModal = read('tagsModal');
 const tagSuggestions = read('tagSuggestions');
 const addSuggestedTag = read('addSuggestedTag');

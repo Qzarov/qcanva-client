@@ -2085,7 +2085,7 @@ let opener: HTMLElement | null = null;
 function onDocKeydown(event: KeyboardEvent): void {
   if (!rootEl.value) return;
   if (event.target instanceof Node && rootEl.value.contains(event.target)) return;
-  if (document.querySelector('[data-album-share-dialog], [data-gallery-upload-folder-picker], .dashboard-modal-backdrop')) return;
+  if (document.querySelector('[data-testid="unified-share-panel"], [data-gallery-upload-folder-picker], .dashboard-modal-backdrop')) return;
   const tag = (event.target as HTMLElement | null)?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   onKeydown(event);

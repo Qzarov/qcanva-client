@@ -129,6 +129,7 @@ function parseLastExplorerRoute(raw: string | null): DashboardSection | null {
     if (
       parsed.kind === 'home'
       || parsed.kind === 'shared'
+      || parsed.kind === 'my-links'
       || parsed.kind === 'public'
       || parsed.kind === 'trash'
       || parsed.kind === 'spaces'

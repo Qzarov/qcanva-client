@@ -160,6 +160,7 @@
               :data-dashboard-folder="row.kind === 'folder' ? row.folderId : undefined"
               :data-album-related="row.albumRelated && !row.active ? 'true' : undefined"
               :data-dashboard-section="row.sectionKind"
+              :data-testid="row.key === 'qspace:my-links' ? 'sidebar-my-links' : undefined"
               :data-home-link="row.key === 'qspace:home' ? '' : undefined"
               :data-space="row.key === 'clouds:yandex' ? 'yandex' : undefined"
               :data-cloud="row.key === 'clouds:telegram' ? 'telegram' : undefined"
@@ -210,6 +211,7 @@
                 <Cloud v-else-if="row.key === 'root:clouds' || row.kind === 'yandex-root'" :size="15" />
                 <Images v-else-if="row.key === 'root:albums'" :size="15" />
                 <Users v-else-if="row.key === 'qspace:shared'" :size="15" />
+                <Link2 v-else-if="row.key === 'qspace:my-links'" :size="15" />
                 <Globe2 v-else-if="row.key === 'qspace:public'" :size="15" />
                 <House v-else-if="row.key === 'qspace:home'" :size="15" />
                 <Send v-else-if="row.key === 'clouds:telegram'" :size="15" />
@@ -374,6 +376,7 @@ import {
   House,
   Image as ImageIcon,
   Images,
+  Link2,
   PanelLeft,
   Plus,
   Send,
@@ -1047,7 +1050,9 @@ watch(() => props.activeSection, (next, prev) => {
             ? 'qspace:home'
             : next.kind === 'shared'
               ? 'qspace:shared'
-              : next.kind === 'public'
+              : next.kind === 'my-links'
+                ? 'qspace:my-links'
+                : next.kind === 'public'
                 ? 'qspace:public'
                 : next.kind === 'spaces'
                   ? 'root:albums'
@@ -1159,6 +1164,21 @@ const visibleRows = computed<TreeRow[]>(() => {
       active: isSectionActive({ kind: 'shared' }),
       draggable: false,
       sectionKind: 'shared',
+    });
+
+    rows.push({
+      key: 'qspace:my-links',
+      parentKey: 'root:qspace',
+      kind: 'section',
+      label: t('myLinks'),
+      ariaLabel: t('myLinks'),
+      title: t('myLinks'),
+      depth: 1,
+      expandable: false,
+      expanded: false,
+      active: isSectionActive({ kind: 'my-links' }),
+      draggable: false,
+      sectionKind: 'my-links',
     });
 
     rows.push({
