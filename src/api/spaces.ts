@@ -15,6 +15,10 @@ export type SpaceSummary = {
   ownerId: string;
   memberCount: number;
   sourceCount: number;
+  itemCount?: number;
+  mediaCount?: number;
+  coverFileIds?: string[];
+  unlisted?: boolean;
   updatedAt: string;
 };
 
@@ -41,6 +45,11 @@ export type SpaceDetails = {
   owner: { id: string; name: string | null; email: string };
   members: SpaceMember[];
   sources: SpaceSource[];
+  itemFolderIds?: string[];
+  itemCount?: number;
+  mediaCount?: number;
+  coverFileIds?: string[];
+  unlisted?: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -52,7 +61,7 @@ export type SpaceFeedItem = {
   /** Whose it is; an older hub leaves it out. */
   owner?: { id: string; name: string | null };
   key: string;
-  sourceId: string;
+  sourceId: string | null;
   origin: 'qspace' | 'yandex';
   /** canvas, text-document, html-document, board, sheet, file. */
   kind: string;
@@ -62,9 +71,14 @@ export type SpaceFeedItem = {
   mime: string | null;
   mediaType: string | null;
   size: number | null;
+  takenAt?: string | null;
   updatedAt: string | null;
   addedBy: { id: string; name: string | null };
   previewUrl: string | null;
+  hash?: string | null;
+  mediaProcessed?: boolean;
+  videoRendition?: boolean;
+  folderId?: string | null;
 };
 
 export type SpaceFeed = {
@@ -76,6 +90,39 @@ export type SpaceFeed = {
   typeCounts?: Partial<Record<SpaceFeedType, number>>;
 };
 
+export type SpaceResourceRef = {
+  kind: string;
+  id: string;
+};
+
+export type SpaceItemsInput =
+  | readonly string[]
+  | {
+      fileIds?: readonly string[];
+      yandexPaths?: readonly string[];
+      resources?: readonly SpaceResourceRef[];
+    };
+
+function normalizeSpaceItemsBody(input: SpaceItemsInput): {
+  fileIds?: string[];
+  yandexPaths?: string[];
+  resources?: SpaceResourceRef[];
+} {
+  if (Array.isArray(input)) {
+    return { fileIds: [...input] };
+  }
+  const obj = input as Exclude<SpaceItemsInput, readonly string[]>;
+  const body: {
+    fileIds?: string[];
+    yandexPaths?: string[];
+    resources?: SpaceResourceRef[];
+  } = {};
+  if (obj.fileIds !== undefined) body.fileIds = [...obj.fileIds];
+  if (obj.yandexPaths !== undefined) body.yandexPaths = [...obj.yandexPaths];
+  if (obj.resources !== undefined) body.resources = [...obj.resources];
+  return body;
+}
+
 const json = (method: string, body?: unknown): RequestInit => ({ method, body: body === undefined ? undefined : JSON.stringify(body) });
 
 /** 204 has no JSON body: request() fails to parse it, which is success here. */
@@ -85,8 +132,12 @@ const noContent = (call: Promise<unknown>) => call.then(() => undefined).catch((
 });
 
 export const spacesApi = {
-  list: () => request<{ spaces: SpaceSummary[] }>('/spaces'),
-  create: (name: string) => request<SpaceDetails>('/spaces', json('POST', { name })),
+  list: () => request<{ spaces: SpaceSummary[] }>('/spaces').then((res) => ({
+    ...res,
+    spaces: (res?.spaces ?? []).filter((s) => !s.unlisted),
+  })),
+  create: (name: string, options?: { unlisted?: boolean }) =>
+    request<SpaceDetails>('/spaces', json('POST', { name, ...(options?.unlisted ? { unlisted: true } : {}) })),
   get: (id: string) => request<SpaceDetails>(`/spaces/${encodeURIComponent(id)}`),
   rename: (id: string, name: string) => request<SpaceDetails>(`/spaces/${encodeURIComponent(id)}`, json('PATCH', { name })),
   remove: (id: string) => noContent(request(`/spaces/${encodeURIComponent(id)}`, { method: 'DELETE' })),
@@ -102,6 +153,10 @@ export const spacesApi = {
     request<SpaceDetails>(`/spaces/${encodeURIComponent(id)}/sources`, json('POST', { kind: 'yandex', path })),
   removeSource: (id: string, sourceId: string) =>
     noContent(request(`/spaces/${encodeURIComponent(id)}/sources/${encodeURIComponent(sourceId)}`, { method: 'DELETE' })),
+  addItems: (id: string, input: SpaceItemsInput) =>
+    request<{ added: number }>(`/spaces/${encodeURIComponent(id)}/items`, json('PUT', normalizeSpaceItemsBody(input))),
+  removeItems: (id: string, input: SpaceItemsInput) =>
+    request<{ removed: number }>(`/spaces/${encodeURIComponent(id)}/items`, json('DELETE', normalizeSpaceItemsBody(input))),
   /** Each kind of file the feed's filters offer, with the extensions it takes. */
   feedTypes: () => request<{ types: Array<{ type: SpaceFeedType; extensions: string[] }> }>('/spaces/feed-types'),
   /**
@@ -122,4 +177,6 @@ export const spacesApi = {
   },
   yandexDownload: (id: string, sourceId: string, path: string) =>
     request<{ href: string }>(`/spaces/${encodeURIComponent(id)}/sources/${encodeURIComponent(sourceId)}/download?path=${encodeURIComponent(path)}`),
+  yandexStreamLink: (id: string, sourceId: string, path: string) =>
+    request<{ url: string }>(`/spaces/${encodeURIComponent(id)}/yandex-stream-link?sourceId=${encodeURIComponent(sourceId)}&path=${encodeURIComponent(path)}`),
 };

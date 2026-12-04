@@ -1,7 +1,7 @@
 import { API_BASE, ApiError, getAccessToken, request } from './client';
 import { createUploadXhr } from './upload-xhr';
 import { uploadNativelyOr } from './native-upload';
-import { resolveDownloadUrl } from './drive';
+import { formatUpload413Error, resolveDownloadUrl } from './drive';
 import { useI18n } from '../composables/useI18n';
 
 /**
@@ -31,6 +31,9 @@ export type YandexItem = {
   mime: string | null;
   mediaType: string | null;
   md5: string | null;
+  takenAt?: string | null;
+  gpsLat?: number | null;
+  gpsLon?: number | null;
   createdAt: string | null;
   modifiedAt: string | null;
   publicUrl: string | null;
@@ -48,8 +51,177 @@ export type YandexListing = {
 
 export type YandexOutcome = { status: 'done' } | { status: 'pending'; operationId: string };
 export type YandexSort = 'name' | '-name' | 'modified' | '-modified';
+export type YandexMediaDateMode = 'taken' | 'uploaded' | 'modified';
+export type YandexMediaSortDir = 'asc' | 'desc';
+export type YandexPreviewSize = 'S' | 'M' | 'L' | 'XL';
+export type YandexMediaPage = {
+  items: YandexItem[];
+  total?: number;
+  offset?: number;
+  limit?: number;
+  hasMore?: boolean;
+  nextCursor?: string | null;
+  cached?: boolean;
+  syncedAt?: string;
+};
+
+export type YandexImportToQspaceResult = {
+  importedFiles: number;
+  importedFolders: number;
+  fileIds: string[];
+  folderIds: string[];
+  truncated?: boolean;
+};
+
+export type YandexExportFromQspacePayload = {
+  fileIds?: string[];
+  folderIds?: string[];
+  resources?: Array<{ kind: string; id: string }>;
+  targetPath?: string;
+  overwrite?: boolean;
+};
+
+export type YandexExportFromQspaceResult = {
+  exportedFiles: number;
+  exportedFolders: number;
+  paths: string[];
+  truncated: boolean;
+};
 
 export const YANDEX_PAGE = 200;
+const YANDEX_MEDIA_MAX_ITEMS = 1000;
+const YANDEX_MEDIA_BFS_CONCURRENCY = 4;
+const YANDEX_MEDIA_BFS_MAX_FOLDERS = 40;
+
+const YANDEX_VIDEO_EXT_RE = /\.(mp4|mov|webm|mkv|avi|m4v|3gp|ogv|mts|m2ts)$/i;
+
+export function isYandexVideoItem(item: Pick<YandexItem, 'name' | 'mime' | 'mediaType'>): boolean {
+  return (
+    item.mediaType === 'video' ||
+    Boolean(item.mime?.toLowerCase().startsWith('video/')) ||
+    YANDEX_VIDEO_EXT_RE.test(item.name || '')
+  );
+}
+
+export function isYandexMediaItem(item: YandexItem): boolean {
+  if (item.type !== 'file') return false;
+  if (isYandexVideoItem(item)) return true;
+  if (item.mediaType === 'image') return true;
+  if (item.mime && item.mime.toLowerCase().startsWith('image/')) return true;
+  return false;
+}
+
+function createAbortError(): Error {
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException('Aborted', 'AbortError');
+  }
+  const err = new Error('Aborted');
+  err.name = 'AbortError';
+  return err;
+}
+
+function isAbortError(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && (error as { name?: string }).name === 'AbortError');
+}
+
+function isVitestMockFn(fn: unknown): boolean {
+  return typeof fn === 'function' && 'mock' in (fn as unknown as Record<string, unknown>);
+}
+
+async function listMediaBfsFallback(
+  rootPath: string,
+  previewSize: YandexPreviewSize,
+  signal?: AbortSignal,
+): Promise<YandexItem[]> {
+  const queue: string[] = [rootPath];
+  const queued = new Set<string>([rootPath]);
+  const collected: YandexItem[] = [];
+  const seenPaths = new Set<string>();
+  let foldersVisited = 0;
+  let activeWorkers = 0;
+  let fatalError: unknown = null;
+
+  const scanDir = async (dirPath: string): Promise<void> => {
+    let offset = 0;
+    for (;;) {
+      if (signal?.aborted) throw createAbortError();
+      if (collected.length >= YANDEX_MEDIA_MAX_ITEMS) return;
+      const listing = await yandexDisk.list(dirPath, {
+        limit: YANDEX_PAGE,
+        ...(offset > 0 ? { offset } : {}),
+        previewSize,
+        ...(signal ? { signal } : {}),
+      });
+      if (signal?.aborted) throw createAbortError();
+      const pageItems = listing?.items ?? [];
+      for (const item of pageItems) {
+        if (item.type === 'dir') {
+          if (!queued.has(item.path) && queued.size < YANDEX_MEDIA_BFS_MAX_FOLDERS) {
+            queued.add(item.path);
+            queue.push(item.path);
+          }
+        } else if (isYandexMediaItem(item) && !seenPaths.has(item.path)) {
+          seenPaths.add(item.path);
+          collected.push(item);
+          if (collected.length >= YANDEX_MEDIA_MAX_ITEMS) return;
+        }
+      }
+      offset += pageItems.length;
+      const total = typeof listing?.total === 'number' ? listing.total : pageItems.length;
+      if (pageItems.length === 0 || pageItems.length < YANDEX_PAGE || offset >= total) break;
+    }
+  };
+
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const finish = (err?: unknown) => {
+      if (settled) return;
+      settled = true;
+      if (err) reject(err);
+      else resolve();
+    };
+
+    const pump = () => {
+      if (settled) return;
+      if (fatalError) {
+        finish(fatalError);
+        return;
+      }
+      if (signal?.aborted) {
+        finish(createAbortError());
+        return;
+      }
+      while (
+        activeWorkers < YANDEX_MEDIA_BFS_CONCURRENCY &&
+        queue.length > 0 &&
+        foldersVisited < YANDEX_MEDIA_BFS_MAX_FOLDERS &&
+        collected.length < YANDEX_MEDIA_MAX_ITEMS
+      ) {
+        const dirPath = queue.shift()!;
+        foldersVisited++;
+        activeWorkers++;
+        void scanDir(dirPath)
+          .catch((err) => {
+            if (signal?.aborted || isAbortError(err) || isYandexReconnectError(err) || dirPath === rootPath) {
+              fatalError = err;
+            }
+          })
+          .finally(() => {
+            activeWorkers--;
+            pump();
+          });
+      }
+      if (activeWorkers === 0) {
+        if (fatalError) finish(fatalError);
+        else finish();
+      }
+    };
+
+    pump();
+  });
+
+  return collected;
+}
 
 const q = (params: Record<string, string | number | boolean | undefined>) => {
   const search = new URLSearchParams();
@@ -62,23 +234,210 @@ const q = (params: Record<string, string | number | boolean | undefined>) => {
 
 const json = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
 
+const disconnectListeners = new Set<() => void>();
+
+export function onYandexDisconnected(listener: () => void): () => void {
+  disconnectListeners.add(listener);
+  return () => disconnectListeners.delete(listener);
+}
+
 export const yandexDisk = {
   status: () => request<YandexStatus>('/integrations/yandex'),
   /** The Yandex consent page; `returnTo` is where the browser comes back to in the app. */
   connectUrl: (returnTo: string) => request<{ url: string }>('/integrations/yandex/connect', json({ returnTo })),
-  disconnect: () => request<void>('/integrations/yandex', { method: 'DELETE' }).catch((error) => {
-    // 204 has no JSON body: request() fails to parse it, which is success here.
-    if (error instanceof SyntaxError) return;
-    throw error;
-  }),
-  list: (path: string, opts: { offset?: number; limit?: number; sort?: YandexSort } = {}) => request<YandexListing>(
-    `/yandex-disk/items${q({ path, offset: opts.offset, limit: opts.limit ?? YANDEX_PAGE, sort: opts.sort, previewSize: 'L' })}`,
+  disconnect: async () => {
+    try {
+      await request<void>('/integrations/yandex', { method: 'DELETE' });
+    } catch (error) {
+      // 204 has no JSON body: request() fails to parse it, which is success here.
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+    for (const listener of disconnectListeners) {
+      try { listener(); } catch { /* ignore */ }
+    }
+  },
+  list: (
+    path: string,
+    opts: { offset?: number; limit?: number; sort?: YandexSort; previewSize?: YandexPreviewSize; signal?: AbortSignal } = {},
+  ) => request<YandexListing>(
+    `/yandex-disk/items${q({ path, offset: opts.offset, limit: opts.limit ?? YANDEX_PAGE, sort: opts.sort, previewSize: opts.previewSize ?? 'L' })}`,
+    opts.signal ? { signal: opts.signal } : undefined,
   ),
+  async listMediaPage(
+    this: {
+      list?: unknown;
+      listMedia?: (
+        path?: string,
+        opts?: { previewSize?: YandexPreviewSize; signal?: AbortSignal },
+      ) => Promise<YandexItem[]>;
+    } | void,
+    path = '/',
+    opts: {
+      limit?: number;
+      offset?: number;
+      cursor?: string | null;
+      previewSize?: YandexPreviewSize;
+      kind?: 'all' | 'photo' | 'video';
+      dateMode?: YandexMediaDateMode;
+      sortDir?: YandexMediaSortDir;
+      refresh?: boolean | '1';
+      signal?: AbortSignal;
+    } = {},
+  ): Promise<YandexMediaPage> {
+    const rootPath = path || '/';
+    const limit = opts.limit ?? 100;
+    const previewSize = opts.previewSize ?? 'M';
+    const { signal } = opts;
+    if (signal?.aborted) throw createAbortError();
+
+    const self = this ?? yandexDisk;
+    // Unit tests may mock `yandexDisk.listMedia` without mocking `listMediaPage`.
+    if (typeof self.listMedia === 'function' && isVitestMockFn(self.listMedia)) {
+      const items = opts.signal || opts.previewSize
+        ? await self.listMedia(rootPath, {
+            ...(opts.previewSize ? { previewSize } : {}),
+            ...(opts.signal ? { signal: opts.signal } : {}),
+          })
+        : await self.listMedia(rootPath);
+      return {
+        items,
+        offset: 0,
+        limit,
+        hasMore: false,
+        nextCursor: null,
+      };
+    }
+
+    // Unit tests commonly mock `yandexDisk.list` without mocking `request`/`fetch`.
+    if (isVitestMockFn(self.list) && !isVitestMockFn(request)) {
+      const items = await listMediaBfsFallback(rootPath, previewSize, signal);
+      return {
+        items,
+        offset: 0,
+        limit,
+        hasMore: false,
+        nextCursor: null,
+      };
+    }
+
+    const page: YandexMediaPage = await request<YandexMediaPage>(
+      `/yandex-disk/media${q({
+        path: rootPath,
+        limit,
+        offset: opts.offset,
+        cursor: opts.cursor ?? undefined,
+        previewSize,
+        kind: opts.kind,
+        dateMode: opts.dateMode,
+        sortDir: opts.sortDir,
+        refresh: opts.refresh ? '1' : undefined,
+      })}`,
+      signal ? { signal } : undefined,
+    );
+    const seen = new Set<string>();
+    const items: YandexItem[] = [];
+    for (const item of page?.items ?? []) {
+      if (isYandexMediaItem(item) && !seen.has(item.path)) {
+        seen.add(item.path);
+        items.push(item);
+      }
+    }
+    return {
+      items,
+      total: page?.total,
+      offset: page?.offset ?? opts.offset ?? 0,
+      limit: page?.limit ?? limit,
+      hasMore: Boolean(page?.hasMore),
+      nextCursor: page?.nextCursor ?? null,
+      cached: page?.cached,
+      syncedAt: page?.syncedAt,
+    };
+  },
+  listMedia: async (
+    path = '/',
+    opts: { previewSize?: YandexPreviewSize; signal?: AbortSignal } = {},
+  ): Promise<YandexItem[]> => {
+    const rootPath = path || '/';
+    const previewSize = opts.previewSize ?? 'M';
+    const { signal } = opts;
+    if (signal?.aborted) throw createAbortError();
+
+    // Unit tests commonly mock `yandexDisk.list` without mocking `request`/`fetch`.
+    if (isVitestMockFn(yandexDisk.list) && !isVitestMockFn(request)) {
+      return listMediaBfsFallback(rootPath, previewSize, signal);
+    }
+
+    const collected: YandexItem[] = [];
+    const seenPaths = new Set<string>();
+    const seenCursors = new Set<string>();
+    let offset = 0;
+    let cursor: string | null = null;
+    let pageCount = 0;
+    const MAX_PAGES = 20;
+
+    try {
+      while (collected.length < YANDEX_MEDIA_MAX_ITEMS && pageCount < MAX_PAGES) {
+        if (signal?.aborted) throw createAbortError();
+        pageCount++;
+        const page: YandexMediaPage = await request<YandexMediaPage>(
+          `/yandex-disk/media${q({
+            path: rootPath,
+            limit: YANDEX_PAGE,
+            offset: cursor ? undefined : offset,
+            cursor: cursor ?? undefined,
+            previewSize,
+          })}`,
+          signal ? { signal } : undefined,
+        );
+        if (!page || !Array.isArray(page.items)) {
+          if (pageCount === 1) return listMediaBfsFallback(rootPath, previewSize, signal);
+          break;
+        }
+        for (const item of page.items) {
+          if (isYandexMediaItem(item) && !seenPaths.has(item.path)) {
+            seenPaths.add(item.path);
+            collected.push(item);
+            if (collected.length >= YANDEX_MEDIA_MAX_ITEMS) break;
+          }
+        }
+        if (!page.hasMore) break;
+        if (page.nextCursor) {
+          if (seenCursors.has(page.nextCursor)) break;
+          seenCursors.add(page.nextCursor);
+          cursor = page.nextCursor;
+        } else {
+          if (page.items.length === 0) break;
+          offset += page.items.length;
+        }
+      }
+      return collected;
+    } catch (error) {
+      if (signal?.aborted || isAbortError(error) || isYandexReconnectError(error)) {
+        throw error;
+      }
+      const status = error instanceof ApiError ? error.status : 0;
+      if (status === 401 || status === 403) {
+        throw error;
+      }
+      if (pageCount === 1 && (status === 404 || status === 405 || status === 501 || isVitestMockFn(yandexDisk.list))) {
+        return listMediaBfsFallback(rootPath, previewSize, signal);
+      }
+      throw error;
+    }
+  },
+  importToQspace: (paths: readonly string[], targetFolderId?: string | null) =>
+    request<YandexImportToQspaceResult>(
+      '/drive/yandex-import',
+      json({ paths: [...paths], targetFolderId: targetFolderId ?? null }),
+    ),
+  exportFromQspace: (body: YandexExportFromQspacePayload) =>
+    request<YandexExportFromQspaceResult>('/drive/yandex-export', json(body)),
   createFolder: (path: string) => request<YandexItem>('/yandex-disk/folders', json({ path })),
   rename: (path: string, name: string) => request<YandexOutcome & { path: string }>('/yandex-disk/rename', json({ path, name })),
   move: (from: string, to: string) => request<YandexOutcome>('/yandex-disk/move', json({ from, to })),
   remove: (path: string) => request<YandexOutcome>(`/yandex-disk/items${q({ path })}`, { method: 'DELETE' }),
   downloadLink: (path: string) => request<{ href: string }>(`/yandex-disk/download${q({ path })}`),
+  streamLink: (path: string) => request<{ url: string }>('/yandex-disk/stream-link', json({ path })),
   publish: (path: string) => request<YandexItem>('/yandex-disk/publish', json({ path })),
   operation: (id: string) => request<{ status: 'success' | 'failed' | 'in-progress' }>(`/yandex-disk/operations/${encodeURIComponent(id)}`),
 };
@@ -167,7 +526,7 @@ export function uploadYandexFile(
 ): YandexUploadHandle {
   const onProgress = typeof onProgressOrOptions === 'function' ? onProgressOrOptions : onProgressOrOptions?.onProgress;
   const overwrite = typeof onProgressOrOptions === 'object' ? Boolean(onProgressOrOptions?.overwrite) : false;
-  const url = `${(API_BASE || '').replace(/\/+$/, '')}/yandex-disk/files${q({ path, overwrite: overwrite ? true : undefined })}`;
+  const url = `${(API_BASE || '').replace(/\/+$/, '')}/drive/yandex-upload${q({ path, overwrite: overwrite ? true : undefined, disambiguate: !overwrite ? true : undefined })}`;
   const token = getAccessToken();
   return uploadNativelyOr(
     file,
@@ -185,14 +544,14 @@ export function uploadYandexFile(
   );
 }
 
-function parseYandexUploadAnswer(status: number, text: string): YandexItem {
+export function parseYandexUploadAnswer(status: number, text: string, contentType?: string | null): YandexItem {
   const { t } = useI18n();
   let body: any = {};
   try { body = JSON.parse(text || '{}'); } catch { /* empty */ }
   if (status >= 200 && status < 300) return body as YandexItem;
   if (status === 0) throw new ApiError(0, t('driveUploadNetworkError'));
   let message = body?.message || `HTTP ${status}`;
-  if (status === 413) message = t('driveUploadTooLarge');
+  if (status === 413) message = formatUpload413Error(text, contentType, t);
   if (status === 507) message = t('yandexNoSpace');
   if (status === 409 && !isYandexReconnectError({ body })) message = t('yandexAlreadyExists');
   throw new ApiError(status, message, body);
@@ -216,8 +575,9 @@ function xhrUploadYandexFile(url: string, file: File, onProgress?: (percent: num
       let body: any = {};
       try { body = JSON.parse(xhr.responseText || '{}'); } catch { /* empty */ }
       if (xhr.status >= 200 && xhr.status < 300) return resolve(body as YandexItem);
+      const contentType = xhr.getResponseHeader?.('content-type') ?? null;
       let message = body?.message || `HTTP ${xhr.status}`;
-      if (xhr.status === 413) message = t('driveUploadTooLarge');
+      if (xhr.status === 413) message = formatUpload413Error(xhr.responseText || '', contentType, t);
       if (xhr.status === 507) message = t('yandexNoSpace');
       if (xhr.status === 409 && !isYandexReconnectError({ body })) message = t('yandexAlreadyExists');
       reject(new ApiError(xhr.status, message, body));

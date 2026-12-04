@@ -9,7 +9,9 @@ import {
 } from './clientMediaUpload';
 
 export type SortKey = 'date' | 'folder' | 'album' | 'size';
-export type SubKey = 'name' | 'size' | 'created' | 'added';
+export type FolderAlbumSubKey = 'name' | 'size' | 'created' | 'added';
+export type DateSubKey = 'taken' | 'uploaded' | 'modified';
+export type SubKey = FolderAlbumSubKey | DateSubKey;
 export type SortSpec = { key: SortKey; desc: boolean; sub?: SubKey };
 
 export type FeedPeriod = 'day' | 'month' | 'year';
@@ -53,8 +55,12 @@ export type FeedItem = {
   mime: string;
   kind: 'photo' | 'video';
   processed: boolean;
+  videoRendition?: boolean;
   takenAt: string | null;
   localTakenAt: string | null;
+  uploadedAt?: string | null;
+  modifiedAt?: string | null;
+  dateSource?: 'exif' | 'file' | null;
   width: number | null;
   height: number | null;
   durationSec: number | null;
@@ -72,10 +78,35 @@ export interface PhotoMeta {
   lens: string | null;
   gpsLat: number | null;
   gpsLon: number | null;
+  gpsAltitude?: number | null;
   timeZone: string | null;
   orientation: number | null;
   livePhotoCid: string | null;
   motionPhoto: boolean;
+  dateSource?: 'exif' | 'file' | null;
+  exifModifiedAt?: string | null;
+  processedAt?: string | null;
+  fNumber?: number | null;
+  exposureTime?: string | number | null;
+  iso?: number | null;
+  focalLength?: number | null;
+  focalLength35mm?: number | null;
+  exposureBias?: number | null;
+  flash?: string | boolean | null;
+  whiteBalance?: string | null;
+  colorSpace?: string | null;
+  bitDepth?: number | null;
+  software?: string | null;
+  artist?: string | null;
+  videoCodec?: string | null;
+  videoProfile?: string | null;
+  pixelFormat?: string | null;
+  fps?: number | null;
+  bitrate?: number | null;
+  audioCodec?: string | null;
+  audioChannels?: number | null;
+  audioSampleRate?: number | null;
+  containerFormat?: string | null;
 }
 
 export interface PhotoEdit {
@@ -92,6 +123,17 @@ export interface PhotoReplica {
   lastSeenAt: string | null;
 }
 
+export interface PhotoAiDetails {
+  status: 'ready' | 'clip_only' | 'pending';
+  caption: string | null;
+  tags: string[];
+  peopleTags?: string[];
+  attributeTags?: string[];
+  ocrText: string | null;
+  model: string | null;
+  source: 'provider' | 'mcp' | 'clip' | null;
+}
+
 export interface PhotoDetails {
   item: FeedItem;
   meta: PhotoMeta | null;
@@ -102,6 +144,12 @@ export interface PhotoDetails {
     hubCopy: 'present' | 'evicting' | 'absent';
     replicas: PhotoReplica[];
   };
+  ai?: PhotoAiDetails | null;
+  uploadedAt?: string | null;
+  modifiedAt?: string | null;
+  hasThumbnail?: boolean;
+  hasPreview?: boolean;
+  hasVideoRendition?: boolean;
 }
 
 export interface Album {
@@ -195,7 +243,7 @@ export function serializeSort(sort: SortSpec[]): string {
   return sort
     .map((s) => {
       const dir = s.desc ? 'desc' : 'asc';
-      if ((s.key === 'folder' || s.key === 'album') && s.sub) {
+      if ((s.key === 'folder' || s.key === 'album' || s.key === 'date') && s.sub) {
         return `${s.key}:${dir}:${s.sub}`;
       }
       return `${s.key}:${dir}`;
@@ -351,6 +399,7 @@ export const hubPhotosApi: PhotosApi = {
     return request<void>(`/me/preferences/${encodeURIComponent(key)}`, {
       method: 'PUT',
       body: JSON.stringify({ value }),
+      keepalive: true,
     });
   },
 };

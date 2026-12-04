@@ -35,16 +35,13 @@ describe('usePhotosView', () => {
 
   it('defaults match spec', async () => {
     const { usePhotosView, defaultPhotosViewState } = await load();
-    const { state, levels, feedParams } = usePhotosView();
+    const { state, globalDesc, levels, feedParams } = usePhotosView();
 
     expect(state.value).toEqual(defaultPhotosViewState());
     expect(state.value).toEqual({
-      sort: [
-        { key: 'date', desc: true },
-        { key: 'folder', desc: false, sub: 'name' },
-      ],
-      dirs: { date: true, folder: false, album: false, size: true },
-      subs: { folder: 'name', album: 'name' },
+      sort: [],
+      dirs: { date: true, folder: true, album: true, size: true },
+      subs: { date: 'taken', folder: 'name', album: 'name' },
       period: 'month',
       filter: 'all',
       captions: [],
@@ -52,12 +49,10 @@ describe('usePhotosView', () => {
       tile: 'm',
       collapsedShares: [],
     });
+    expect(globalDesc.value).toBe(true);
     expect(levels.value).toEqual(['date']);
     expect(feedParams.value).toEqual({
-      sort: [
-        { key: 'date', desc: true },
-        { key: 'folder', desc: false, sub: 'name' },
-      ],
+      sort: [],
       levels: ['date'],
       period: 'month',
       filter: 'all',
@@ -68,10 +63,13 @@ describe('usePhotosView', () => {
 
   it('levels: date then folder when folder sorted after date and captioned', async () => {
     const { usePhotosView } = await load();
-    const { levels, toggleCaption } = usePhotosView();
+    const { levels, toggleSortKey, toggleCaption } = usePhotosView();
 
     expect(levels.value).toEqual(['date']);
-    toggleCaption('folder');
+    toggleSortKey('date');
+    toggleSortKey('folder');
+    expect(levels.value).toEqual(['date', 'folder']);
+    toggleCaption('access');
     expect(levels.value).toEqual(['date', 'folder']);
   });
 
@@ -96,12 +94,13 @@ describe('usePhotosView', () => {
     expect(levels.value).toEqual(['folder', 'date']);
   });
 
-  it('caption not in sort goes to tile', async () => {
+  it('caption not in sort goes to tile (including access)', async () => {
     const { usePhotosView } = await load();
     const { captionOnTile, levels, toggleCaption } = usePhotosView();
 
     toggleCaption('album');
-    expect(captionOnTile.value).toEqual(['album']);
+    toggleCaption('access');
+    expect(captionOnTile.value).toEqual(['album', 'access']);
     expect(levels.value).toEqual(['date']);
   });
 
@@ -112,7 +111,7 @@ describe('usePhotosView', () => {
     toggleSortKey('album');
     expect(state.value.sort[state.value.sort.length - 1]).toEqual({
       key: 'album',
-      desc: false,
+      desc: true,
       sub: 'name',
     });
     expect(state.value.captions).toContain('album');
@@ -124,12 +123,8 @@ describe('usePhotosView', () => {
     });
     expect(state.value.captions).toContain('size');
 
-    // Toggle date off first so state is without date
-    toggleSortKey('date');
-    expect(state.value.sort.some((s) => s.key === 'date')).toBe(false);
+    // Toggle date on (does not add a caption)
     const captionsSnapshot = [...state.value.captions];
-
-    // Re-enabling date does not add a caption
     toggleSortKey('date');
     expect(state.value.sort.some((s) => s.key === 'date')).toBe(true);
     expect(state.value.captions).toEqual(captionsSnapshot);
@@ -150,8 +145,10 @@ describe('usePhotosView', () => {
 
   it('setAllDirs', async () => {
     const { usePhotosView } = await load();
-    const { state, setAllDirs } = usePhotosView();
+    const { state, setAllDirs, toggleSortKey } = usePhotosView();
 
+    toggleSortKey('date');
+    toggleSortKey('folder');
     setAllDirs(true);
     expect(state.value.sort.every((s) => s.desc === true)).toBe(true);
 
@@ -159,23 +156,31 @@ describe('usePhotosView', () => {
     expect(state.value.sort.every((s) => s.desc === false)).toBe(true);
   });
 
-  it('toggleDir flips only the given key', async () => {
+  it('toggleGlobalDir and toggleDir keep all keys synchronized to one global direction', async () => {
     const { usePhotosView } = await load();
-    const { state, toggleDir } = usePhotosView();
+    const { state, globalDesc, toggleGlobalDir, toggleDir, toggleSortKey } = usePhotosView();
 
-    toggleDir('date');
-    expect(state.value.sort.find((s) => s.key === 'date')?.desc).toBe(false);
-    expect(state.value.sort.find((s) => s.key === 'folder')?.desc).toBe(false);
+    toggleSortKey('date');
+    toggleSortKey('folder');
+    expect(globalDesc.value).toBe(true);
+    expect(state.value.sort.every((s) => s.desc === true)).toBe(true);
+
+    toggleGlobalDir();
+    expect(globalDesc.value).toBe(false);
+    expect(state.value.dirs).toEqual({ date: false, folder: false, album: false, size: false });
+    expect(state.value.sort.every((s) => s.desc === false)).toBe(true);
 
     toggleDir('folder');
-    expect(state.value.sort.find((s) => s.key === 'date')?.desc).toBe(false);
-    expect(state.value.sort.find((s) => s.key === 'folder')?.desc).toBe(true);
+    expect(globalDesc.value).toBe(true);
+    expect(state.value.dirs).toEqual({ date: true, folder: true, album: true, size: true });
+    expect(state.value.sort.every((s) => s.desc === true)).toBe(true);
   });
 
   it('cycleSub order', async () => {
     const { usePhotosView } = await load();
     const { state, cycleSub, toggleSortKey } = usePhotosView();
 
+    toggleSortKey('folder');
     cycleSub('folder');
     expect(state.value.sort.find((s) => s.key === 'folder')?.sub).toBe('size');
     cycleSub('folder');
@@ -210,35 +215,42 @@ describe('usePhotosView', () => {
     expect(state.value.tile).toBe('m');
   });
 
-  it('persists to localStorage immediately and to hub debounced', async () => {
+  it('persists to localStorage immediately and to hub debounced (omitting filter)', async () => {
     const { usePhotosView, PHOTOS_VIEW_STORAGE_KEY, PHOTOS_VIEW_PREFERENCE_KEY } = await load();
-    const { state, setPeriod, setFilter } = usePhotosView();
+    const { state, setPeriod, setShared, setFilter } = usePhotosView();
 
     setPeriod('year');
 
     const raw = localStorage.getItem(PHOTOS_VIEW_STORAGE_KEY);
     expect(raw).not.toBeNull();
-    expect(JSON.parse(raw!).period).toBe('year');
+    const parsed = JSON.parse(raw!);
+    expect(parsed.period).toBe('year');
+    expect('filter' in parsed).toBe(false);
 
     await vi.advanceTimersByTimeAsync(499);
     expect(putPrefMock).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(1);
     expect(putPrefMock).toHaveBeenCalledTimes(1);
-    expect(putPrefMock).toHaveBeenCalledWith(PHOTOS_VIEW_PREFERENCE_KEY, state.value);
+    const { filter: _f1, ...expected1 } = state.value;
+    expect(putPrefMock).toHaveBeenCalledWith(PHOTOS_VIEW_PREFERENCE_KEY, expected1);
 
     putPrefMock.mockClear();
 
     setPeriod('day');
     await vi.advanceTimersByTimeAsync(200);
+    setShared(false);
     setFilter('photo');
     await vi.advanceTimersByTimeAsync(499);
     expect(putPrefMock).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(1);
     expect(putPrefMock).toHaveBeenCalledTimes(1);
-    expect(putPrefMock).toHaveBeenCalledWith(PHOTOS_VIEW_PREFERENCE_KEY, state.value);
+    const { filter: _f2, ...expected2 } = state.value;
+    expect('filter' in expected2).toBe(false);
+    expect(putPrefMock).toHaveBeenCalledWith(PHOTOS_VIEW_PREFERENCE_KEY, expected2);
     expect(state.value.period).toBe('day');
+    expect(state.value.shared).toBe(false);
     expect(state.value.filter).toBe('photo');
   });
 
@@ -296,7 +308,7 @@ describe('usePhotosView', () => {
     expect(state.value.filter).toBe('all');
     expect(state.value.tile).toBe('m');
     expect(state.value.shared).toBe(true);
-    expect(state.value.sort).toEqual([{ key: 'folder', desc: false, sub: 'name' }]);
+    expect(state.value.sort).toEqual([{ key: 'folder', desc: true, sub: 'name' }]);
     expect(state.value.captions).toEqual(['folder']);
     expect(state.value.collapsedShares).toEqual(['share-1']);
     expect('extraKey' in (state.value as Record<string, unknown>)).toBe(false);
@@ -314,7 +326,7 @@ describe('usePhotosView', () => {
     expect(normalizePhotosViewState('x')).toEqual(defaultPhotosViewState());
   });
 
-  it('hub value arriving after load is applied', async () => {
+  it('hub value arriving after load applies persisted fields without overwriting filter', async () => {
     getPrefMock.mockResolvedValue({ period: 'year', filter: 'video' });
 
     const { usePhotosView, PHOTOS_VIEW_STORAGE_KEY } = await load();
@@ -324,9 +336,41 @@ describe('usePhotosView', () => {
     await Promise.resolve();
 
     expect(state.value.period).toBe('year');
-    expect(state.value.filter).toBe('video');
-    expect(JSON.parse(localStorage.getItem(PHOTOS_VIEW_STORAGE_KEY)!).period).toBe('year');
+    expect(state.value.filter).toBe('all');
+    const saved = JSON.parse(localStorage.getItem(PHOTOS_VIEW_STORAGE_KEY)!);
+    expect(saved.period).toBe('year');
+    expect('filter' in saved).toBe(false);
     expect(putPrefMock).not.toHaveBeenCalled();
+  });
+
+  it('B-049: stale localStorage { filter: "video" } and hub { filter: "video" } always hydrate with filter "all" and do not clobber active section filter', async () => {
+    localStorage.setItem(
+      'qcanva:photos:view:v1',
+      JSON.stringify({ period: 'day', filter: 'video', tile: 'l' }),
+    );
+    let resolveGetPref!: (val: unknown) => void;
+    getPrefMock.mockReturnValue(
+      new Promise((resolve) => {
+        resolveGetPref = resolve;
+      }),
+    );
+
+    const { usePhotosView, normalizePhotosViewState } = await load();
+    expect(normalizePhotosViewState({ filter: 'video', period: 'year' }).filter).toBe('all');
+
+    const { state, setFilter } = usePhotosView();
+    expect(state.value.filter).toBe('all');
+    expect(state.value.period).toBe('day');
+    expect(state.value.tile).toBe('l');
+
+    // Simulate section setting filter to 'photo' before async hub response returns stale 'video'
+    setFilter('photo');
+    resolveGetPref({ period: 'year', filter: 'video' });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(state.value.period).toBe('year');
+    expect(state.value.filter).toBe('photo');
   });
 
   it('hub value does not override a change made meanwhile', async () => {
@@ -365,10 +409,7 @@ describe('usePhotosView', () => {
     expect(state.value.period).toBe('day');
     expect(state.value.filter).toBe('all');
     expect(state.value.tile).toBe('m');
-    expect(state.value.sort).toEqual([
-      { key: 'date', desc: true },
-      { key: 'folder', desc: false, sub: 'name' },
-    ]);
+    expect(state.value.sort).toEqual([]);
   });
 
   it('toggleShareCollapsed and reset', async () => {
@@ -392,31 +433,33 @@ describe('usePhotosView', () => {
     expect(state.value.collapsedShares).toEqual(['share-root-2']);
 
     reset();
+    const { filter: _ignoredFilter, ...persistedDefaults } = defaultPhotosViewState();
     expect(state.value).toEqual(defaultPhotosViewState());
     expect(JSON.parse(localStorage.getItem(PHOTOS_VIEW_STORAGE_KEY)!)).toEqual(
-      defaultPhotosViewState(),
+      persistedDefaults,
     );
 
     await vi.advanceTimersByTimeAsync(500);
     expect(putPrefMock).toHaveBeenCalledWith(
       PHOTOS_VIEW_PREFERENCE_KEY,
-      defaultPhotosViewState(),
+      persistedDefaults,
     );
   });
 
-  it('toggle off then on keeps direction and sub', async () => {
+  it('toggle off then on keeps global direction and sub', async () => {
     const { usePhotosView } = await load();
-    const { state, toggleSortKey, toggleDir, cycleSub } = usePhotosView();
+    const { state, toggleSortKey, toggleGlobalDir, cycleSub } = usePhotosView();
 
-    toggleDir('folder');
+    toggleSortKey('folder');
+    toggleGlobalDir();
     cycleSub('folder');
     toggleSortKey('folder');
     expect(state.value.sort.some((s) => s.key === 'folder')).toBe(false);
-    expect(state.value.dirs.folder).toBe(true);
+    expect(state.value.dirs.folder).toBe(false);
     expect(state.value.subs.folder).toBe('size');
 
     toggleSortKey('folder');
-    expect(state.value.sort[state.value.sort.length - 1]).toEqual({ key: 'folder', desc: true, sub: 'size' });
+    expect(state.value.sort[state.value.sort.length - 1]).toEqual({ key: 'folder', desc: false, sub: 'size' });
   });
 
   it('setAllDirs reaches inactive keys', async () => {
@@ -437,7 +480,7 @@ describe('usePhotosView', () => {
     let view = mod.usePhotosView();
     view.toggleDir('size');
     view.cycleSub('album');
-    expect(view.state.value.sort.map((s) => s.key)).toEqual(['date', 'folder']);
+    expect(view.state.value.sort.map((s) => s.key)).toEqual([]);
     expect(view.state.value.dirs.size).toBe(false);
     expect(view.state.value.subs.album).toBe('size');
 
@@ -448,10 +491,20 @@ describe('usePhotosView', () => {
     expect(view.state.value.subs.album).toBe('size');
     view.toggleSortKey('album');
     view.toggleSortKey('size');
-    expect(view.state.value.sort.slice(2)).toEqual([
+    expect(view.state.value.sort).toEqual([
       { key: 'album', desc: false, sub: 'size' },
       { key: 'size', desc: false },
     ]);
+  });
+
+  it('setSort replaces sort specs while preserving dirs/subs', async () => {
+    const { usePhotosView } = await load();
+    const { state, setSort } = usePhotosView();
+
+    setSort([{ key: 'size', desc: false }, { key: 'date', desc: true }]);
+    expect(state.value.sort).toEqual([{ key: 'size', desc: true }, { key: 'date', desc: true, sub: 'taken' }]);
+    setSort([]);
+    expect(state.value.sort).toEqual([]);
   });
 
   it('old stored state without dirs and subs migrates to defaults', async () => {
@@ -464,11 +517,11 @@ describe('usePhotosView', () => {
     );
     const { usePhotosView } = await load();
     const { state } = usePhotosView();
-    expect(state.value.dirs).toEqual({ date: true, folder: false, album: false, size: true });
-    expect(state.value.subs).toEqual({ folder: 'name', album: 'name' });
+    expect(state.value.dirs).toEqual({ date: true, folder: true, album: true, size: true });
+    expect(state.value.subs).toEqual({ date: 'taken', folder: 'name', album: 'name' });
     expect(state.value.sort).toEqual([
       { key: 'size', desc: true },
-      { key: 'album', desc: false, sub: 'name' },
+      { key: 'album', desc: true, sub: 'name' },
     ]);
     expect(state.value.period).toBe('day');
   });
@@ -480,6 +533,49 @@ describe('usePhotosView', () => {
       subs: { folder: 'created', album: 'bogus' },
     });
     expect(st.dirs).toEqual({ date: false, folder: false, album: false, size: false });
-    expect(st.subs).toEqual({ folder: 'created', album: 'name' });
+    expect(st.subs).toEqual({ date: 'taken', folder: 'created', album: 'name' });
+  });
+
+  it('strips legacy default captions without explicit marker, preserves explicit toggleCaption', async () => {
+    localStorage.setItem(
+      'qcanva:photos:view:v1',
+      JSON.stringify({
+        sort: [],
+        captions: ['folder', 'album'],
+      }),
+    );
+    let mod = await load();
+    let view = mod.usePhotosView();
+    expect(view.state.value.captions).toEqual([]);
+
+    view.toggleCaption('folder');
+    expect(view.state.value.captions).toEqual(['folder']);
+
+    vi.resetModules();
+    mod = await load();
+    view = mod.usePhotosView();
+    expect(view.state.value.captions).toEqual(['folder']);
+  });
+
+  it('serializes in-flight putPreference saves without overlapping PUTs', async () => {
+    let resolveFirst!: () => void;
+    putPrefMock.mockImplementationOnce(() => new Promise<void>((r) => { resolveFirst = r; }));
+    const { usePhotosView } = await load();
+    const { setPeriod } = usePhotosView();
+
+    setPeriod('year');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(putPrefMock).toHaveBeenCalledTimes(1);
+
+    // Trigger another save while first PUT is still in flight
+    setPeriod('day');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(putPrefMock).toHaveBeenCalledTimes(1);
+
+    resolveFirst();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(putPrefMock).toHaveBeenCalledTimes(2);
+    expect(putPrefMock.mock.calls[1]![1]).toMatchObject({ period: 'day' });
   });
 });
