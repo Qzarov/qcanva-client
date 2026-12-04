@@ -644,9 +644,12 @@ const resourceOpenRoute = computed(() => {
 });
 
 function itemResourceRoute(item: PublicShareItemDto) {
-  if (item.openPath && item.openPath.startsWith('/')) return item.openPath;
-  if (!item.id) return null;
-  return buildResourceRoute(item.resourceType || item.kind || '', item.id);
+  if (item.id) {
+    const known = buildResourceRoute(item.resourceType || item.kind || '', item.id);
+    if (known) return known;
+  }
+  if (item.openPath && /^\/(?![/\\])/.test(item.openPath)) return item.openPath;
+  return null;
 }
 
 function itemKey(item: PublicShareItemDto, idx: number): string {

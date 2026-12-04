@@ -225,12 +225,13 @@ describe('SharedView (/s/:token)', () => {
       downloadUrl: '/api/s/share-tok-1/download',
       breadcrumbs: [{ id: null, name: 'Документы' }],
       folders: [{ id: 'fld-sub', kind: 'folder', name: 'Договоры' }],
-      items: [],
+      items: [{ id: 'h-1', kind: 'html-document', name: 'Отчёт', openPath: '/html/h-1?st=share-tok-1' }],
     });
 
     const w2 = mountSharedView();
     await flushPromises();
     expect(w2.find('[data-testid="shared-breadcrumbs"]').attributes('aria-label')).toBe('Навигация по папкам');
+    expect(w2.find('[data-testid="shared-file-row"] a.sv-row-action').attributes('href')).toBe('/edit/html/h-1?st=share-tok-1');
     await w2.find('[data-testid="shared-folder-row"]').trigger('click');
     await flushPromises();
     expect(getPublicMock).toHaveBeenLastCalledWith('share-tok-1', { subFolderId: 'fld-sub', subPath: undefined });
