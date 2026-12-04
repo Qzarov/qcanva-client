@@ -22,8 +22,10 @@ describe('DriveItemActionsMenu', () => {
     });
 
     expect(wrapper.findAll('[role="menuitem"]').map((entry) => entry.attributes('data-action'))).toEqual([
-      'download', 'rename', 'properties', 'trash',
+      'share', 'download', 'rename', 'properties', 'trash',
     ]);
+    await wrapper.get('[data-action="share"]').trigger('click');
+    expect(wrapper.emitted('share')).toHaveLength(1);
     await wrapper.get('[data-action="rename"]').trigger('click');
     expect(wrapper.emitted('rename')).toHaveLength(1);
   });

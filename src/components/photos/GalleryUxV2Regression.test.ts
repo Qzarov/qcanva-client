@@ -12,7 +12,7 @@ import { resetSpaces, useSpaces } from '../../composables/useSpaces';
 import { resetYandexDiskStatus, useYandexDisk } from '../../composables/useYandexDisk';
 import { resetYandexMediaLibraryForTests } from '../../composables/useYandexMediaLibrary';
 import DashboardView from '../../views/DashboardView.vue';
-import AlbumShareDialog from '../dashboard/AlbumShareDialog.vue';
+import UnifiedSharePanel from '../UnifiedSharePanel.vue';
 import DrivePhotos from './DrivePhotos.vue';
 import drivePhotosSource from './DrivePhotos.vue?raw';
 import GallerySidebar from './GallerySidebar.vue';
@@ -676,42 +676,6 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect(gs.find('[data-gallery-album="sp-unl"]').exists()).toBe(false);
     gs.unmount();
 
-    // 3. AlbumShareDialog with unlisted: true in RU and EN, and zero public link controls
-    const unlistedSpace = {
-      id: 'sp-unl',
-      name: 'Общие фото (26 нояб.)',
-      role: 'owner' as const,
-      owner: { id: 'u1', name: 'Vlad', email: 'vlad@example.com' },
-      members: [],
-      sources: [],
-      unlisted: true,
-      createdAt: '2026-11-26T10:00:00Z',
-      updatedAt: '2026-11-26T10:00:00Z',
-    };
-    const dlgRu = mount(AlbumShareDialog, {
-      attachTo: document.body,
-      props: { space: unlistedSpace, meId: 'u1' },
-    });
-    expect(dlgRu.get('.album-share-modal h3').text()).toBe('Поделиться фото');
-    expect(dlgRu.get('.album-share-hint').text()).toBe('Приглашённые участники увидят выбранные фото в своей медиатеке');
-    expect(dlgRu.text()).not.toContain('Совместный альбом');
-    expect(dlgRu.text()).not.toContain('Публичная ссылка');
-    expect(dlgRu.find('input[readonly]').exists()).toBe(false);
-    expect(dlgRu.find('[data-copy-link]').exists()).toBe(false);
-    dlgRu.unmount();
-
-    useI18n().setLocale('en');
-    const dlgEn = mount(AlbumShareDialog, {
-      attachTo: document.body,
-      props: { space: unlistedSpace, meId: 'u1' },
-    });
-    expect(dlgEn.get('.album-share-modal h3').text()).toBe('Share photos');
-    expect(dlgEn.get('.album-share-hint').text()).toBe('Invited users will see the selected photos in their library');
-    expect(dlgEn.text()).not.toContain('Shared album');
-    expect(dlgEn.text()).not.toContain('Copy link');
-    dlgEn.unmount();
-    useI18n().setLocale('ru');
-
     // 4. DrivePhotos shareSingleItem writes full resolveDownloadUrl(res.url) to clipboard
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
@@ -731,20 +695,10 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect(writeTextMock.mock.calls[0]![0]).toMatch(/^https?:\/\/.*\/api\/drive\/files\/f1\?token=share-tok$/);
     dp.unmount();
 
-    // 5. DashboardView onGallerySharePhotos creates { unlisted: true }, does NOT refresh visible spaces, and deletes on close without inviting
+    // 5. DashboardView onGallerySharePhotos creates { kind: 'share_bundle', unlisted: true }, does NOT refresh visible spaces, and deletes on close without link/grants
     resetSpaces();
     spacesListMock.mockResolvedValue({
       spaces: [{ id: 'sp-vis', name: 'Видимый', role: 'owner', ownerId: 'u1', memberCount: 1, updatedAt: '' }],
-    });
-    spacesGetMock.mockResolvedValueOnce({
-      id: 'sp-new',
-      name: 'Общие фото',
-      role: 'owner',
-      owner: { id: 'u1', name: 'Vlad', email: 'vlad@example.com' },
-      members: [],
-      sources: [],
-      createdAt: '2026-11-26T10:00:00Z',
-      updatedAt: '2026-11-26T10:00:00Z',
     });
     dashboardRoute.query = { activity: 'gallery' };
 
@@ -752,6 +706,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
       attachTo: document.body,
       global: {
         stubs: {
+          Teleport: true,
           RouterLink: { props: ['to'], template: '<a :href="typeof to === \'string\' ? to : \'\'"><slot /></a>' },
           DrivePhotos: {
             props: ['activeSection', 'externalAlbumId', 'externalAlbumMembersCount', 'externalFolderId', 'folders'],
@@ -769,17 +724,18 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     await dash.get('[data-stub-share-photos]').trigger('click');
     await settle();
 
-    expect(spacesCreateMock).toHaveBeenCalledWith(expect.any(String), { unlisted: true });
+    expect(spacesCreateMock).toHaveBeenCalledWith(expect.any(String), { kind: 'share_bundle', unlisted: true });
     expect(spacesAddItemsMock).toHaveBeenCalledWith('sp-new', ['f1', 'f2']);
     expect(spacesListMock.mock.calls.length).toBe(listCallsBefore);
-    expect(dash.get('[data-album-share-dialog] h3').text()).toBe('Поделиться фото');
+    expect(dash.find('[data-testid="unified-share-panel"]').exists()).toBe(true);
 
-    // Closing AlbumShareDialog without inviting calls spacesApi.remove(id)
-    await dash.get('[data-album-share-dialog] .dashboard-modal-close').trigger('click');
-    await settle();
-    expect(dash.find('[data-album-share-dialog]').exists()).toBe(false);
-    // In VTU, stubbed <Transition> does not emit @after-leave automatically; fire the close event that @after-leave emits
-    dash.getComponent(AlbumShareDialog).vm.$emit('close');
+    // Closing UnifiedSharePanel without link/grants calls spacesApi.remove(id)
+    dash.getComponent(UnifiedSharePanel).vm.$emit('close', {
+      hasLink: false,
+      grantCount: 0,
+      convertedToAlbum: false,
+      targetId: 'sp-new',
+    });
     await settle();
     expect(spacesRemoveMock).toHaveBeenCalledWith('sp-new');
     expect(spacesListMock.mock.calls.length).toBe(listCallsBefore);

@@ -1,4 +1,4 @@
-> Сверено с `q-space` @ 7f83f24 + `feat/explorer-albums-gallery-redesign`, 2026-11-26.
+> Сверено с `q-space` @ 4a0aa88 + `feat/t040-unified-sharing-ui`, 2026-12-04.
 
 # Архитектура веб-клиента QCanva (qcanva-client)
 
@@ -84,12 +84,14 @@
 - `src/components/HubOverrideField.vue`: отладочное поле ввода для переключения URL хаба во время выполнения.
 - `src/components/LanguageToggle.vue`: компактная кнопка переключения языка интерфейса (RU / EN).
 - `src/components/MarkdownDocumentViewer.vue`: полноэкранный просмотрщик и редактор `.md`-файлов (оформленный в стиле `TextDocumentView.vue`) с санитизированным рендерингом Markdown (`src/documents/markdown-viewer.ts`), оглавлением, переключением «Просмотр / Исходный код», сохранением на Яндекс Диск, скачиванием и переводом в совместный текстовый документ.
-- `src/components/ResourceSharePanel.vue`: панель доступа (видимость, пароль, slug, приглашения соавторов) для канвасов и текстовых документов; HTML-документы используют свою панель в `src/views/HtmlDocumentView.vue`.
+- `src/components/UnifiedSharePanel.vue`: единая Liquid Glass slide-over панель доступа для всех типов целей (`canvas`, `text-document`, `html-document`, `interactive-template`, `file`, `folder`, `space`, `yandex_ref`) с контекстными возможностями (`capabilities`), двойным режимом Яндекс.Диска (`yadi.sk` + `unpublish` и Q Space), паролем, сроком действия, перевыпуском ссылки, email-грантами и конвертацией `share_bundle` в альбом.
+- `src/views/SharedView.vue`: публичная / гостевая страница `/s/:token` без обязательной авторизации с поддержкой `locked: 'auth' | 'password'`, автовыбором представления (`media` / `files` / `resource`) и скачиванием.
+- `src/components/dashboard/DashboardMyLinks.vue`: раздел сайдбара «Мои ссылки» (`qspace:my-links`) для управления исходящими ссылками, подборками (`share_bundle`) и опубликованными объектами Яндекс.Диска.
+- `src/api/shares.ts`: клиент единого API шаринга (`/api/shares/*`, `/api/s/:token/*`).
 - `src/components/ThemeMenu.vue`: плавающее меню быстрого выбора темы оформления для публичных экранов.
 - `src/components/ThemeSelector.vue`: селектор темы оформления (Светлая, Тёмная, Системная).
 - `src/components/ToastContainer.vue`: всплывающие уведомления (тосты) об успехе, ошибках или системных событиях.
-- `src/components/board/BoardEditor.vue`: рабочая область канбан-доски с перетаскиванием колонок, карточек и привязкой документов.
-- `src/components/board/BoardShareDialog.vue`: модальное окно приглашения соавторов и настройки прав доступа к канбан-доске.
+- `src/components/board/BoardEditor.vue`: рабочая область канбан-доски с перетаскиванием колонок, карточек и привязкой документов (доступ настраивается через `src/components/UnifiedSharePanel.vue`).
 - `src/components/DriveItemsView.vue`, `src/components/DriveItemCard.vue`: отображение сетки и списка файлов `/drive` с пакетным запросом миниатюр карточек через `driveApi.getThumbLinks` (`POST /api/drive/thumbs/links`) для картинок, видео, PDF, EPUB и текстовых файлов с фоллбеком на типовые иконки.
 - `src/components/dashboard/DashboardSidebar.vue`: единый сворачиваемый и изменяемый по ширине (`160..440 px`, `< 110 px` сворачивает) сайдбар без узкого Activity Bar с плашкой `Главная`, единым деревом (`Q Space` → `shared`/`public`/`home`, `Clouds` → Яндекс Диск / Telegram скоро, `Альбомы` с компактной кнопкой `+`, `Корзина`), нижним переключателем режимов `[ Файлы | Медиа ]`, футером (`AccountMenu` + кнопка `Устройства и синк` с индикатором онлайна), авто-раскрытием при наведении перетаскивания (450 мс) и слотом `#gallery-sidebar`.
 - `src/components/dashboard/ExplorerInlineSearch.vue`: единая inline-строка поиска `S2` (`Ctrl+K`) для шапок `Файлы` и `Медиа` со снимаемой пилюлей области (`в: <название> ×` / `Backspace` → глобальный поиск), телепортируемым Liquid Glass выпадающим меню, чипами типов (`all | folder | doc | pdf | media`), смысловыми ML-метками без `#` и мгновенными результатами.
@@ -98,7 +100,7 @@
 - `src/components/dashboard/ExplorerTableView.vue`: сортируемая таблица Windows Explorer без колонки чекбоксов с поддержкой `Click` / `Ctrl` / `Shift` / `Shift+↑↓` и группового Drag & Drop.
 - `src/components/dashboard/ExplorerContextMenu.vue`, `src/components/dashboard/ExplorerDragBadge.vue`: плавающее контекстное меню одиночных/групповых действий и пилюля счётчика перетаскиваемой группы объектов.
 - `src/components/dashboard/DashboardAddDialog.vue`: диалог создания и загрузки (6 плиток `3×2`: Канвас, Документ, HTML, Шаблон, Папка, Альбом и большая drag-and-drop зона загрузки).
-- `src/components/dashboard/DashboardSpace.vue`, `src/components/dashboard/AlbumShareDialog.vue`: представление альбома с двойным видом («Лента / Таблица»), фильтрацией по дереву и диалогом «Поделиться альбомом» (приглашения и роли участников).
+- `src/components/dashboard/DashboardSpace.vue`: представление альбома с двойным видом («Лента / Таблица»), фильтрацией по дереву и настройкой доступа через `src/components/UnifiedSharePanel.vue`.
 - `src/components/dashboard/DashboardYandexDisk.vue`: просмотр и управление файлами и папками подключённого Яндекс Диска внутри дашборда.
 - `src/components/dashboard/DashboardViewToggle.vue`: строго иконочный переключатель режима отображения (`explorer`: плитка/таблица; `album`: лента/таблица).
 - `src/components/dashboard/InteractiveTemplatePicker.vue`: диалог выбора типа интерактивного шаблона или импорта персонажа из JSON.

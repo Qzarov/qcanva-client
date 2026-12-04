@@ -854,11 +854,19 @@ describe('Batch 9: B-040 Create submenu, B-041 Yandex->QSpace transfer, B-042 Fi
       expect(wrapper.find(`[data-ctx-action="${action}"]`).exists(), `expected action ${action}`).toBe(true);
     }
 
-    // Share -> publishes and copies link
+    // Share -> opens UnifiedSharePanel for yandex_ref '/Фото' (does not auto-publish on Yandex Disk)
     await wrapper.get('[data-ctx-action="share"]').trigger('click');
     await flushPromises();
-    expect(yandexDisk.publish).toHaveBeenCalledWith('/Фото');
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('https://yadi.sk/d/shared');
+    expect(yandexDisk.publish).not.toHaveBeenCalled();
+    expect(vm.unifiedShare).toMatchObject({
+      targetType: 'yandex_ref',
+      path: '/Фото',
+      isDir: true,
+      title: 'Фото',
+    });
+    expect(document.body.querySelector('[data-testid="unified-share-panel"]')).not.toBeNull();
+    vm.unifiedShare = null;
+    await nextTick();
 
     // Favorite -> toggles yandex:/Фото
     vm.onGalleryYandexContextMenu({ event: new MouseEvent('contextmenu'), path: '/Фото', name: 'Фото' });

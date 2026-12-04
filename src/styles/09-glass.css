@@ -555,7 +555,7 @@
 .text-doc-slash-sheet,
 .html-history-panel,
 .html-sync-popover,
-.html-editor-page :is(.mobile-action-popover, .html-share-panel) {
+.html-editor-page .mobile-action-popover {
   background: var(--ui-glass-tint), var(--ui-glass-bg);
   border-color: var(--ui-glass-border);
   box-shadow: var(--ui-glass-surface-shadow);

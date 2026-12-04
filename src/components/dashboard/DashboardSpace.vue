@@ -318,11 +318,16 @@
     />
 
     <SpaceAddDialog v-if="addDialogOpen" @pick="pickSource" @close="addDialogOpen = false" />
-    <AlbumShareDialog
+    <UnifiedSharePanel
       v-if="membersOpen && (shareDialogSpace ?? space)"
-      :space="(shareDialogSpace ?? space)!"
-      :me-id="meId"
-      @changed="onMembersChanged"
+      :open="membersOpen"
+      target-type="space"
+      :target-id="(shareDialogSpace ?? space)!.id"
+      :title="(shareDialogSpace ?? space)!.name"
+      :auto-sync-badge="Boolean((shareDialogSpace ?? space)?.sources?.some((s) => s.kind === 'yandex' && s.yandexPath !== '/.qspace-direct'))"
+      @changed="onUnifiedShareChanged"
+      @saved-as-album="onSavedAsAlbum"
+      @feedback="(kind, msg) => emit('feedback', kind, msg)"
       @close="closeMembersDialog"
     />
     <SpaceFolderDialog
@@ -374,7 +379,7 @@ import type { MarkdownViewerItem } from '../MarkdownDocumentViewer.vue';
 import ResourceIcon from '../ResourceIcon.vue';
 
 const DriveFileProperties = defineAsyncComponent(() => import('../DriveFileProperties.vue'));
-import AlbumShareDialog from './AlbumShareDialog.vue';
+import UnifiedSharePanel, { type UnifiedShareCloseSummary } from '../UnifiedSharePanel.vue';
 import DashboardViewToggle from './DashboardViewToggle.vue';
 import ExplorerContextMenu, { type ExplorerContextMenuItem } from './ExplorerContextMenu.vue';
 import ExplorerTableView, { type ExplorerExternalSortMode, type ExplorerSortCol, type ExplorerSortDir, type ExplorerTableRow } from './ExplorerTableView.vue';
@@ -1759,7 +1764,7 @@ async function onCtxShare(): Promise<void> {
     : `${t('share')} (${totalCount})`;
 
   try {
-    const created = await spacesApi.create(shareTitle, { unlisted: true });
+    const created = await spacesApi.create(shareTitle, { kind: 'share_bundle', unlisted: true });
     if (fileIds.length || yandexPaths.length || resources.length) {
       await spacesApi.addItems(created.id, {
         ...(fileIds.length ? { fileIds } : {}),
@@ -1773,7 +1778,7 @@ async function onCtxShare(): Promise<void> {
     if (yandexFolderPath) {
       await spacesApi.addYandexFolder(created.id, yandexFolderPath);
     }
-    shareDialogSpace.value = await spacesApi.get(created.id);
+    shareDialogSpace.value = { ...(await spacesApi.get(created.id)), kind: 'share_bundle', unlisted: true };
     membersOpen.value = true;
   } catch (err) {
     emit('feedback', 'error', errorText(err, t('spaceActionFailed')));
@@ -2052,9 +2057,18 @@ function openMembers() {
   membersOpen.value = true;
 }
 
-function closeMembersDialog() {
+function closeMembersDialog(summary?: UnifiedShareCloseSummary) {
+  const current = shareDialogSpace.value;
   membersOpen.value = false;
   shareDialogSpace.value = null;
+  const isTempBundle = Boolean(
+    current
+    && current.id !== props.spaceId
+    && (current.kind === 'share_bundle' || current.unlisted),
+  );
+  if (isTempBundle && current && summary && !summary.hasLink && summary.grantCount === 0 && !summary.convertedToAlbum) {
+    void spacesApi.remove(current.id).catch(() => {});
+  }
 }
 
 async function addQspace(folderId: string) {
@@ -2134,24 +2148,19 @@ async function leave() {
   }
 }
 
-async function onMembersChanged(next: SpaceDetails | null) {
-  if (shareDialogSpace.value && shareDialogSpace.value.id !== props.spaceId) {
-    if (!next) {
-      closeMembersDialog();
-    } else {
-      shareDialogSpace.value = next;
-    }
-    return;
+async function onUnifiedShareChanged() {
+  if (!shareDialogSpace.value || shareDialogSpace.value.id !== props.spaceId) return;
+  try {
+    const fresh = await spacesApi.get(props.spaceId);
+    space.value = fresh;
+    shareDialogSpace.value = fresh;
+    void loadSpaces(true);
+  } catch {
+    // Keep current details on transient fetch error
   }
-  if (!next) {
-    await loadSpaces(true);
-    emit('gone');
-    return;
-  }
-  const foldersChanged = next.sources.length !== (space.value?.sources.length ?? 0);
-  space.value = next;
-  shareDialogSpace.value = next;
-  if (foldersChanged) await load();
+}
+
+function onSavedAsAlbum() {
   void loadSpaces(true);
 }
 

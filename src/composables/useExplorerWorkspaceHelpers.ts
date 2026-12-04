@@ -112,6 +112,15 @@ export function buildExplorerPath(
     return { segments, editablePath: `${qSpaceLabel}/shared` };
   }
 
+  if (section.kind === 'my-links') {
+    const myLinksLabel = ctx.t('myLinks') || 'Мои ссылки';
+    const segments: ExplorerPathSegment[] = [
+      { id: 'root:qspace', label: qSpaceLabel, icon: 'qspace' },
+      { id: 'root:my-links', label: myLinksLabel, icon: 'shared', current: true },
+    ];
+    return { segments, editablePath: `${qSpaceLabel}/${myLinksLabel}` };
+  }
+
   if (section.kind === 'public') {
     const segments: ExplorerPathSegment[] = [
       { id: 'root:qspace', label: qSpaceLabel, icon: 'qspace' },

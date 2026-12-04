@@ -44,7 +44,8 @@ export default defineComponent({
       try {
         const res = await auth.login(login.value, password.value);
         setToken(res.token, res.user?.role, res.user?.accessMode || 'user', res.user);
-        const redirectTarget = isSafeLocalRedirect(route.query.redirect) ? route.query.redirect : '/dashboard';
+        const rawNext = route.query.next ?? route.query.redirect;
+        const redirectTarget = isSafeLocalRedirect(rawNext) ? rawNext : '/dashboard';
         router.push(redirectTarget);
       } catch (e: any) {
         error.value = e.message;

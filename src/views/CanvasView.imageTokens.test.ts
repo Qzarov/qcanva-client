@@ -125,7 +125,7 @@ describe('CanvasView image tokens integration', () => {
           AccessGate: true,
           CanvasColorMenu: true,
           ChatPanel: true,
-          ResourceSharePanel: true,
+          UnifiedSharePanel: true,
           MobileNodeToolbar: true,
           CanvasDrawingPanel: true,
           MobileModebar: true,

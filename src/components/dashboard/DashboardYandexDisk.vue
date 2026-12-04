@@ -734,11 +734,7 @@ function onCtxShare(entries: ReadonlyArray<ExplorerContextMenuItem>): void {
     .map((entry) => findCtxRaw(entry))
     .filter((item): item is YandexItem => Boolean(item));
   if (resolved.length === 0) return;
-  if (resolved.length >= 2) {
-    emit('share-items', resolved);
-    return;
-  }
-  void copyLink(resolved[0]!);
+  emit('share-items', resolved);
 }
 
 async function onCtxAddToAlbum(albumId: string | undefined, entries: ReadonlyArray<ExplorerContextMenuItem>): Promise<void> {
@@ -888,18 +884,9 @@ async function remove(list: YandexItem[]) {
   }
 }
 
-async function copyLink(file: YandexItem) {
+function copyLink(file: YandexItem) {
   menu.value = '';
-  try {
-    const published = file.publicUrl ? file : await yandexDisk.publish(file.path);
-    const link = published.publicUrl;
-    if (!link) throw new Error(t('yandexLinkFailed'));
-    file.publicUrl = link;
-    await navigator.clipboard?.writeText(link);
-    emit('feedback', 'success', t('yandexLinkCopied'));
-  } catch (err) {
-    failed(err, t('yandexLinkFailed'));
-  }
+  emit('share-items', [file]);
 }
 
 async function createFolderAt(targetPath: string) {

@@ -91,37 +91,15 @@
       </header>
       <div v-if="cacheStatus" class="resource-cache-status" :class="`resource-cache-status-${cacheStatus.kind}`">{{ cacheStatus.text }}</div>
 
-      <!-- Share sheet: shared with the canvas (ResourceSharePanel.vue). -->
-      <ResourceSharePanel
+      <UnifiedSharePanel
         v-if="role === 'owner'"
         :open="showShare"
-        :title="t('shareDocumentTitle')"
-        :url="documentUrl"
-        :copy-link="copyDocumentLink"
-        slug-prefix="/docs/"
-        slug-placeholder="my-document"
-        :slug-error="slugError"
-        :saving-slug="savingSlug"
-        :visibility="visibility"
-        :allow-public-edit="allowPublicEdit"
-        :listed-in-public="listedInPublic"
-        :public-hidden="publicHidden"
-        :permissions="permissions"
-        glass
-        v-model:slug="slugInput"
-        v-model:share-email="shareEmail"
-        v-model:share-role="shareRole"
-        v-model:password-access-enabled="passwordAccessEnabled"
-        v-model:password-access-password="passwordAccessPassword"
-        v-model:password-access-role="passwordAccessRole"
+        target-type="text-document"
+        :target-id="resolvedId"
+        :title="title || t('shareDocumentTitle')"
+        @changed="(next) => { slug = next.link?.slug ?? null; }"
+        @feedback="(_kind, msg) => showToast(msg)"
         @close="closeShare"
-        @update:visibility="(v) => { visibility = v; saveAccessSettings(); }"
-        @update:allow-public-edit="(v) => { allowPublicEdit = v; saveAccessSettings(); }"
-        @update:listed-in-public="(v) => { listedInPublic = v; saveAccessSettings(); }"
-        @save-password="savePasswordAccess"
-        @save-slug="saveSlug"
-        @invite="doShare"
-        @revoke="doRevoke"
       />
 
       <TextDocumentHistoryPanel
@@ -521,7 +499,7 @@ import { TextSelection } from '@tiptap/pm/state';
 import * as Y from 'yjs';
 import { accessRequests, ApiError, auth, getCurrentUser, isAuthenticated, setToken, textDocuments, uploadImage, type BacklinkItem, type MentionResolution } from '../api/client';
 import { getPublicOrigin } from '../api/public-origin';
-import ResourceSharePanel from '../components/ResourceSharePanel.vue';
+import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 import { slugFormatIsValid } from '../sharing/slug';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useTextDocumentSocket, type TextDocumentReject } from '../composables/useTextDocumentSocket';
@@ -555,7 +533,7 @@ import UiInput from '../components/ui/UiInput.vue';
 import UiTextarea from '../components/ui/UiTextarea.vue';
 
 export default defineComponent({
-  components: { AccountMenu, AccessRequestDialog, AccessGate, BackButton, BubbleMenu, ResourceSharePanel, TextDocumentOutline, TextDocumentHistoryPanel, TextDocumentMobileMenu, TextDocumentBacklinks, TextDocumentSlashMenu, TextDocumentMentionMenu, TextDocumentBubbleMenu, EditorContent, UiInput, UiTextarea, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, ExternalLink, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, Rows3, Trash2, Undo2, Unlink },
+  components: { AccountMenu, AccessRequestDialog, AccessGate, BackButton, BubbleMenu, UnifiedSharePanel, TextDocumentOutline, TextDocumentHistoryPanel, TextDocumentMobileMenu, TextDocumentBacklinks, TextDocumentSlashMenu, TextDocumentMentionMenu, TextDocumentBubbleMenu, EditorContent, UiInput, UiTextarea, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, ExternalLink, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, Rows3, Trash2, Undo2, Unlink },
   setup() {
     const route = useRoute();
     const router = useRouter();
@@ -2667,6 +2645,9 @@ export default defineComponent({
       restoreSelectedHistory,
       focusEditor,
       focusEditorStart,
+      resolvedId,
+      slug,
+      showToast,
     };
   },
 });

@@ -354,7 +354,7 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     });
   });
 
-  it('renders clickable Участников: 1 and Участников: 3 pills opening AlbumShareDialog with NO ⋯ menu', async () => {
+  it('renders clickable Участников: 1 and Участников: 3 pills opening UnifiedSharePanel with NO ⋯ menu', async () => {
     const wrapper = mountDashboard();
     await flushPromises();
 
@@ -369,11 +369,11 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     expect(wrapper.get('[data-headroom-space-members]').text().trim()).toBe('Участников: 1');
     expect(wrapper.find('[data-headroom-space-share]').exists()).toBe(false);
 
-    // Click pill -> opens AlbumShareDialog, and inviting a member updates pill cleanly to Участников: 2 (never "12")
+    // Click pill -> opens UnifiedSharePanel, and inviting a member refreshes pill cleanly to Участников: 2 (never "12")
     await wrapper.get('[data-headroom-space-members]').trigger('click');
     await flushPromises();
-    expect(wrapper.find('[data-album-share-dialog]').exists()).toBe(true);
-    (wrapper.vm as any).onSharingAlbumChanged({
+    expect(document.querySelector('[data-testid="unified-share-panel"]')).toBeTruthy();
+    vi.mocked(spacesApi.get).mockResolvedValueOnce({
       id: 'alb-own',
       name: 'Семья',
       role: 'owner',
@@ -383,10 +383,20 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
       createdAt: '2026-11-20T10:00:00Z',
       updatedAt: '2026-11-22T10:00:00Z',
     });
+    await (wrapper.vm as any).onUnifiedShareChanged({
+      targetType: 'space',
+      targetId: 'alb-own',
+      title: 'Семья',
+      spaceKind: 'album',
+      link: null,
+      grants: [],
+      capabilities: { canEditLink: true, canListInPublic: false, canCustomSlug: false, canNativeYandex: false, canSaveAsAlbum: false, grantRoles: ['viewer', 'editor'] },
+    });
+    await flushPromises();
     await nextTick();
     expect(wrapper.get('[data-headroom-space-members]').text().trim()).toBe('Участников: 2');
     expect(wrapper.get('[data-headroom-space-members]').attributes('title')).toBe('Участников: 2');
-    (wrapper.vm as any).onCloseSharingAlbum();
+    (wrapper.vm as any).onCloseUnifiedShare();
     await nextTick();
 
     // Gallery members count includes owner (backend SpaceSummary.memberCount excludes owner)
@@ -406,7 +416,7 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     expect(wrapper.find('[data-headroom-space-menu]').exists()).toBe(false);
     await wrapper.get('[data-headroom-space-members]').trigger('click');
     await flushPromises();
-    expect(wrapper.find('[data-album-share-dialog]').exists()).toBe(true);
+    expect(document.querySelector('[data-testid="unified-share-panel"]')).toBeTruthy();
   });
 
   it('shows owner vs member actions in Album ПКМ context menu (no Download/Move/AddToAlbum)', async () => {
