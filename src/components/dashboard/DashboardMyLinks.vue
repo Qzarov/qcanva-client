@@ -691,8 +691,9 @@ onBeforeUnmount(() => {
 
   .ml-btn-secondary,
   .ml-btn-danger-ghost,
-  .ml-filter-pill {
-    min-height: 40px;
+  .ml-filter-pill,
+  .ml-search-input {
+    min-height: 44px;
   }
 }
 </style>

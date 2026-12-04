@@ -61,7 +61,10 @@ vi.mock('../api/shares', async (importOriginal) => {
   };
 });
 
+const isAuthenticatedMock = vi.hoisted(() => vi.fn(() => true));
+
 vi.mock('../api/client', () => ({
+  isAuthenticated: isAuthenticatedMock,
   uploadImage: vi.fn(),
   contacts: { list: vi.fn().mockResolvedValue({ contacts: [] }) },
   textDocuments: { list: vi.fn().mockResolvedValue({ documents: [] }), get: vi.fn().mockRejectedValue(new Error('no access')) },
@@ -390,5 +393,38 @@ describe('BoardTemplateView', () => {
 
     await wrapper.get('[data-card-id="c-own"] [data-testid="card-open-document"]').trigger('click');
     expect(routerPush).toHaveBeenCalledWith({ name: 'text-document', params: { id: 'doc-own' } });
+    wrapper.unmount();
+  });
+
+  it('skips authenticated textDocuments.list() when an unauthenticated guest opens a shared board with linked docs', async () => {
+    isAuthenticatedMock.mockReturnValue(false);
+    vi.mocked(textDocuments.list).mockClear();
+    vi.mocked(textDocuments.get).mockReset();
+    vi.mocked(interactiveTemplates.get).mockResolvedValue({
+      id: 'template-guest', title: 'Публичная доска', templateType: 'trello-board', data: {}, createdAt: '', updatedAt: '',
+    });
+    vi.mocked(textDocuments.get).mockResolvedValue({ document: { id: 'doc-9', title: 'Гостевой документ' }, role: 'read' });
+    requestSnapshot.mockImplementation(async () => {
+      socketState.data.value = {
+        version: 1,
+        columns: [{ id: 'col-1', title: 'В работе' }],
+        cards: [{ id: 'card-1', columnId: 'col-1', title: 'Старое', documentId: 'doc-9', description: '', position: 0, labelIds: [], checklist: [], comments: [] }],
+        labels: [],
+      };
+      socketState.role.value = 'read';
+      socketState.syncStatus.value = 'synced';
+      return socketState.data.value;
+    });
+
+    const wrapper = mount(BoardTemplateView, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    await flushPromises();
+
+    expect(textDocuments.list).not.toHaveBeenCalled();
+    expect(textDocuments.get).toHaveBeenCalledWith('doc-9');
+    expect(wrapper.getComponent({ name: 'BoardEditor' }).props('documentTitles')).toEqual({ 'doc-9': 'Гостевой документ' });
+    wrapper.unmount();
+    isAuthenticatedMock.mockReturnValue(true);
   });
 });

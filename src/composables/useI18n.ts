@@ -1250,6 +1250,8 @@ export const messages = {
     sharedPageEditBadge: 'Можно редактировать',
     sharedPageYandexUnavailable: 'Аккаунт Яндекс.Диска владельца временно недоступен.',
     sharedPageVideoUnsupported: 'Браузер не может воспроизвести это видео — скачайте файл.',
+    sharedPageBreadcrumbsAria: 'Навигация по папкам',
+    sharedPageNextAria: 'Следующий',
     driveShare: 'Поделиться',
   },
   en: {
@@ -2475,6 +2477,8 @@ export const messages = {
     sharedPageEditBadge: 'Can edit',
     sharedPageYandexUnavailable: 'The owner’s Yandex Disk account is temporarily unavailable.',
     sharedPageVideoUnsupported: 'Your browser cannot play this video — download the file.',
+    sharedPageBreadcrumbsAria: 'Folder navigation',
+    sharedPageNextAria: 'Next',
     driveShare: 'Share',
   },
 } as const;

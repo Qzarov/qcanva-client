@@ -485,7 +485,7 @@ export const interactiveTemplates = {
   list: () => request<{ own?: InteractiveTemplate[]; shared?: InteractiveTemplate[]; templates: InteractiveTemplate[] }>('/interactive-templates'),
   create: (payload: { templateType: InteractiveTemplate['templateType']; title?: string; data?: Record<string, unknown> }) =>
     request<InteractiveTemplate>('/interactive-templates', { method: 'POST', body: JSON.stringify(payload) }),
-  get: (id: string) => request<InteractiveTemplate & { imageToken?: string; imageTokenExpiresAt?: string }>(`/interactive-templates/${id}`),
+  get: (id: string) => request<InteractiveTemplate & { imageToken?: string; imageTokenExpiresAt?: string }>(`/interactive-templates/${id}`, { skipAuthRedirect: true }),
   refreshImageToken: (id: string) =>
     request<{ imageToken: string; imageTokenExpiresAt: string }>(`/interactive-templates/${id}/image-token`, { method: 'POST' }),
   snapshot: (id: string) => request<{ template: InteractiveTemplate; role: 'owner' | 'read' | 'edit'; revision: number; participants: Array<{ userId: string; name: string }> }>(`/interactive-templates/${id}/snapshot`, { skipAuthRedirect: true }),

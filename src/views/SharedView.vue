@@ -190,7 +190,7 @@
           <nav
             v-if="unlocked.breadcrumbs && unlocked.breadcrumbs.length > 1"
             class="sv-breadcrumbs"
-            aria-label="Breadcrumb"
+            :aria-label="t('sharedPageBreadcrumbsAria')"
             data-testid="shared-breadcrumbs"
           >
             <button
@@ -245,7 +245,7 @@
           <nav
             v-if="unlocked.breadcrumbs && unlocked.breadcrumbs.length > 0"
             class="sv-breadcrumbs"
-            aria-label="Breadcrumb"
+            :aria-label="t('sharedPageBreadcrumbsAria')"
             data-testid="shared-breadcrumbs"
           >
             <button
@@ -442,7 +442,7 @@
           v-if="previewList.length > 1"
           type="button"
           class="sv-lightbox-nav sv-lightbox-next"
-          aria-label="Next"
+          :aria-label="t('sharedPageNextAria')"
           @click="stepPreview(1)"
         >
           <ChevronRight :size="24" aria-hidden="true" />
@@ -550,13 +550,13 @@ const resourceTypeLabel = computed(() => {
 });
 
 function isImageItem(item: PublicShareItemDto): boolean {
-  if (item.mediaType === 'image' || item.kind === 'photo') return true;
+  if (item.mediaKind === 'image' || item.mediaType === 'image' || item.kind === 'photo') return true;
   if (item.mime?.startsWith('image/')) return true;
   return /\.(jpe?g|png|webp|gif|avif|heic|svg)$/i.test(item.name);
 }
 
 function isVideoItem(item: PublicShareItemDto): boolean {
-  if (item.mediaType === 'video' || item.kind === 'video') return true;
+  if (item.mediaKind === 'video' || item.mediaType === 'video' || item.kind === 'video') return true;
   if (item.mime?.startsWith('video/')) return true;
   return /\.(mp4|mov|webm|mkv|m4v|avi)$/i.test(item.name);
 }
@@ -570,7 +570,7 @@ function isFolderItem(item: PublicShareItemDto): boolean {
 }
 
 function isResourceItem(item: PublicShareItemDto): boolean {
-  return ['canvas', 'text-document', 'html-document', 'interactive-template', 'board', 'sheet'].includes(item.kind);
+  return Boolean(item.kind && ['canvas', 'text-document', 'html-document', 'interactive-template', 'board', 'sheet'].includes(item.kind));
 }
 
 const folderEntries = computed<PublicShareItemDto[]>(() => {
@@ -644,8 +644,9 @@ const resourceOpenRoute = computed(() => {
 });
 
 function itemResourceRoute(item: PublicShareItemDto) {
+  if (item.openPath && item.openPath.startsWith('/')) return item.openPath;
   if (!item.id) return null;
-  return buildResourceRoute(item.resourceType || item.kind, item.id);
+  return buildResourceRoute(item.resourceType || item.kind || '', item.id);
 }
 
 function itemKey(item: PublicShareItemDto, idx: number): string {

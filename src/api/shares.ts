@@ -125,17 +125,20 @@ export type OutgoingShareItemDto = {
 export type PublicShareItemDto = {
   id?: string | null;
   key?: string;
-  kind: string;
+  kind?: string;
   origin?: 'qspace' | 'yandex';
   name: string;
   mime?: string | null;
   mediaType?: string | null;
+  mediaKind?: 'image' | 'video' | null;
+  isMedia?: boolean;
   size?: number | null;
   updatedAt?: string | null;
   takenAt?: string | null;
   previewUrl?: string | null;
   streamUrl?: string | null;
   downloadUrl?: string | null;
+  openPath?: string | null;
   path?: string | null;
   subPath?: string | null;
   folderId?: string | null;

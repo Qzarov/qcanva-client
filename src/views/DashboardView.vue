@@ -8517,8 +8517,14 @@ export default defineComponent({
         || first.kind === 'html-document'
         || first.kind === 'text-document'
         || first.kind === 'interactive-template'
+        || first.kind === 'board'
+        || first.kind === 'sheet'
       )) {
-        void openResourceShareModal(first.kind, first.id);
+        const targetKind: ResourceShareKind =
+          first.kind === 'board' || first.kind === 'sheet'
+            ? 'interactive-template'
+            : first.kind;
+        void openResourceShareModal(targetKind, first.id);
       }
     };
 

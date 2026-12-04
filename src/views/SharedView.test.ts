@@ -89,8 +89,8 @@ describe('SharedView (/s/:token)', () => {
       authRequired: false,
       downloadUrl: '/api/s/share-tok-1/download',
       items: [
-        { id: 'f-1', kind: 'file', name: 'beach.jpg', mediaType: 'image', mime: 'image/jpeg', size: 120000, previewUrl: '/api/s/share-tok-1/file/f-1?size=preview' },
-        { id: 'f-2', kind: 'file', name: 'clip.mp4', mediaType: 'video', mime: 'video/mp4', size: 4200000, previewUrl: '/api/s/share-tok-1/file/f-2?size=thumbnail', streamUrl: '/api/s/share-tok-1/file/f-2?size=video' },
+        { id: 'f-1', name: 'beach.bin', mediaKind: 'image', isMedia: true, size: 120000, previewUrl: '/api/s/share-tok-1/file/f-1?size=preview' },
+        { id: 'f-2', name: 'clip.bin', mediaKind: 'video', isMedia: true, size: 4200000, previewUrl: '/api/s/share-tok-1/file/f-2?size=thumbnail', streamUrl: '/api/s/share-tok-1/file/f-2?size=video' },
       ],
     });
 
@@ -102,9 +102,10 @@ describe('SharedView (/s/:token)', () => {
     expect(w.findAll('[data-testid="shared-media-item"]')).toHaveLength(2);
     expect(w.find('[data-testid="shared-download-btn"]').attributes('href')).toContain('/s/share-tok-1/download');
 
-    // Click video tile -> opens lightbox with click-to-play video (no autoplay!)
+    // Click video tile -> opens lightbox with click-to-play video (no autoplay!) and localized Russian Next aria-label
     await w.findAll('[data-testid="shared-media-item"]')[1]!.trigger('click');
     expect(w.find('[data-testid="shared-lightbox"]').exists()).toBe(true);
+    expect(w.find('.sv-lightbox-next').attributes('aria-label')).toBe('Следующий');
     const videoEl = w.find('video');
     expect(videoEl.exists()).toBe(true);
     expect(videoEl.attributes('autoplay')).toBeUndefined();
@@ -229,6 +230,7 @@ describe('SharedView (/s/:token)', () => {
 
     const w2 = mountSharedView();
     await flushPromises();
+    expect(w2.find('[data-testid="shared-breadcrumbs"]').attributes('aria-label')).toBe('Навигация по папкам');
     await w2.find('[data-testid="shared-folder-row"]').trigger('click');
     await flushPromises();
     expect(getPublicMock).toHaveBeenLastCalledWith('share-tok-1', { subFolderId: 'fld-sub', subPath: undefined });

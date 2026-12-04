@@ -1831,6 +1831,9 @@ onBeforeUnmount(() => {
   .usp-btn-secondary,
   .usp-btn-danger,
   .usp-btn-danger-ghost,
+  .usp-btn-text-danger,
+  .usp-collapse-trigger,
+  .usp-checkbox,
   .usp-input,
   .usp-select,
   .usp-icon-danger-btn {

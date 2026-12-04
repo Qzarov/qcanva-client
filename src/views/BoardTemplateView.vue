@@ -61,7 +61,7 @@
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { markResourceOpened } from '../composables/useRecentResource';
-import { interactiveTemplates, textDocuments, type InteractiveTemplate } from '../api/client';
+import { interactiveTemplates, isAuthenticated, textDocuments, type InteractiveTemplate } from '../api/client';
 import type { BoardOperation, BoardParticipant } from '../boards/types';
 import BoardEditor from '../components/board/BoardEditor.vue';
 import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
@@ -117,10 +117,12 @@ watch(() => linkedDocumentIds.value.join(','), async () => {
   if (!missing.length) return;
   missing.forEach((id) => requestedDocumentIds.add(id));
   const found: Record<string, string> = {};
-  try {
-    const { documents } = await textDocuments.list();
-    for (const doc of documents) if (missing.includes(doc?.id) && typeof doc.title === 'string') found[doc.id] = doc.title;
-  } catch { /* the list is a shortcut; each document is asked for below */ }
+  if (isAuthenticated()) {
+    try {
+      const { documents } = await textDocuments.list();
+      for (const doc of documents) if (missing.includes(doc?.id) && typeof doc.title === 'string') found[doc.id] = doc.title;
+    } catch { /* the list is a shortcut; each document is asked for below */ }
+  }
   // Not in the user's own list: shared by link or public documents are still readable one by one.
   await Promise.all(missing.filter((id) => !(id in found)).slice(0, 20).map(async (id) => {
     try {
