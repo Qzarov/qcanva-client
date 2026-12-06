@@ -1,5 +1,11 @@
 <template>
-  <WishlistModalShell :title="t('wlShareTitle')" wide @close="emit('close')">
+  <UiModal ref="modal" class="wl-modal wl-modal-wide" :backdrop-class="backdropClass" :label="t('wlShareTitle')" @close="emit('close')" @keydown.tab="trapTab">
+    <header class="wl-modal-head">
+      <h2>{{ t('wlShareTitle') }}</h2>
+      <UiIconButton :label="t('wlClose')" variant="clear" class="wl-close-btn" data-testid="modal-close" @click="emit('close')">
+        <X :size="20" aria-hidden="true" />
+      </UiIconButton>
+    </header>
     <p class="wl-hint">{{ title }}</p>
     <p v-if="error" class="wl-error" role="alert">{{ error }}</p>
 
@@ -7,25 +13,34 @@
       <label class="wl-switch-row">
         <span>
           <strong>{{ t('wlSharePublic') }}</strong>
-          <span class="wl-hint" style="display:block">{{ t('wlSharePublicHint') }}</span>
+          <span class="wl-hint wl-switch-hint">{{ t('wlSharePublicHint') }}</span>
         </span>
-        <input type="checkbox" data-testid="share-public-switch" data-autofocus :checked="publicEnabled" :disabled="busy || loading" @change="onToggle" />
+        <input
+          type="checkbox"
+          role="switch"
+          :aria-checked="publicEnabled"
+          data-testid="share-public-switch"
+          data-autofocus
+          :checked="publicEnabled"
+          :disabled="busy || loading"
+          @change="onToggle"
+        />
       </label>
     </template>
 
     <div v-if="publicEnabled && publicUrl" class="wl-field">
       <label :for="`${uid}-link`">{{ t('wlShareLinkLabel') }}</label>
       <div class="wl-link-row">
-        <input :id="`${uid}-link`" class="wl-input" data-testid="share-link" readonly :value="publicUrl" @focus="($event.target as HTMLInputElement).select()" />
-        <button type="button" class="wl-btn wl-btn-primary" data-testid="share-copy" @click="copy">
+        <UiInput :id="`${uid}-link`" :model-value="publicUrl" input-class="wl-field-control" data-testid="share-link" readonly @focus="($event.target as HTMLInputElement).select()" />
+        <UiButton variant="primary" data-testid="share-copy" @click="copy">
           <component :is="copied ? Check : Copy" :size="16" aria-hidden="true" />
           <span aria-live="polite">{{ copied ? t('wlShareCopied') : t('wlShareCopy') }}</span>
-        </button>
+        </UiButton>
       </div>
-      <button v-if="isOwner" type="button" class="wl-btn" data-testid="share-regenerate" :disabled="busy" @click="regenerate">
+      <UiButton v-if="isOwner" variant="subtle" data-testid="share-regenerate" :disabled="busy" @click="regenerate">
         <RefreshCw :size="16" aria-hidden="true" />
         <span>{{ t('wlShareRegenerate') }}</span>
-      </button>
+      </UiButton>
     </div>
     <p v-else-if="!isOwner && !loading" class="wl-hint" data-testid="share-link-note">{{ publicEnabled ? t('wlShareLinkOnByOwner') : t('wlShareLinkOff') }}</p>
 
@@ -34,14 +49,14 @@
         <span class="wl-label">{{ t('wlShareInviteLabel') }}</span>
         <div class="wl-invite-row">
           <div data-testid="share-invite-email">
-            <ContactEmailInput v-model="email" class="wl-input" required placeholder="friend@example.com" :exclude="members.map((m) => m.email ?? '')" />
+            <ContactEmailInput v-model="email" class="wl-field-control" required placeholder="friend@example.com" :exclude="members.map((m) => m.email ?? '')" />
           </div>
-          <select v-model="inviteRole" class="wl-input" :aria-label="t('wlShareRoleEdit') + ' / ' + t('wlShareRoleRead')">
+          <select v-model="inviteRole" class="wl-field-control" :aria-label="t('wlShareRoleEdit') + ' / ' + t('wlShareRoleRead')">
             <option value="edit">{{ t('wlShareRoleEdit') }}</option>
             <option value="read">{{ t('wlShareRoleRead') }}</option>
           </select>
         </div>
-        <button type="submit" class="wl-btn" :disabled="busy || !email.trim()">{{ t('inviteBtn') }}</button>
+        <UiButton type="submit" variant="subtle" :disabled="busy || !email.trim()">{{ t('inviteBtn') }}</UiButton>
       </form>
 
       <div class="wl-members" aria-live="polite">
@@ -53,28 +68,35 @@
             <small v-if="member.name && member.email">{{ member.email }}</small>
           </span>
           <span class="wl-role">{{ member.role === 'edit' ? t('wlShareRoleEdit') : t('wlShareRoleRead') }}</span>
-          <button type="button" class="wl-btn" :disabled="busy" @click="revoke(member.userId)">{{ t('wlShareRevoke') }}</button>
+          <UiButton variant="subtle" :disabled="busy" @click="revoke(member.userId)">{{ t('wlShareRevoke') }}</UiButton>
         </article>
       </div>
     </template>
-  </WishlistModalShell>
+  </UiModal>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { Check, Copy, RefreshCw } from '@lucide/vue';
+import { Check, Copy, RefreshCw, X } from '@lucide/vue';
 import { interactiveTemplates, wishlists } from '../../api/client';
 import { getPublicOrigin } from '../../api/public-origin';
 import { confirmDialog } from '../../composables/appDialog';
 import { useI18n } from '../../composables/useI18n';
 import ContactEmailInput from '../ContactEmailInput.vue';
-import WishlistModalShell from './WishlistModalShell.vue';
+import UiButton from '../ui/UiButton.vue';
+import UiIconButton from '../ui/UiIconButton.vue';
+import UiInput from '../ui/UiInput.vue';
+import UiModal from '../ui/UiModal.vue';
+import { useWishlistDialog } from './useWishlistDialog';
 
 type Member = { userId: string; email?: string; name?: string; role: 'read' | 'edit' };
 
-const props = defineProps<{ templateId: string; title: string; role: 'owner' | 'edit' | 'read' }>();
+const props = defineProps<{ templateId: string; title: string; role: 'owner' | 'edit' | 'read'; backdropClass?: string }>();
 const emit = defineEmits<{ close: [] }>();
 const { t } = useI18n();
+
+const modal = ref<{ root: HTMLElement | null } | null>(null);
+const { trapTab } = useWishlistDialog(modal, () => emit('close'));
 
 const uid = `wl-share-${Math.random().toString(36).slice(2, 9)}`;
 const isOwner = computed(() => props.role === 'owner');
@@ -105,7 +127,7 @@ async function loadMembers() {
 
 onMounted(async () => {
   try {
-    const snapshot = (await wishlists.get(props.templateId)) as { publicEnabled?: boolean; publicToken?: string | null };
+    const snapshot = await wishlists.get(props.templateId);
     publicEnabled.value = Boolean(snapshot.publicEnabled);
     publicToken.value = snapshot.publicToken ?? null;
     if (isOwner.value) await loadMembers();

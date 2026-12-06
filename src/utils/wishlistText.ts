@@ -1,7 +1,28 @@
 export type WishlistTextToken = { type: 'text' | 'link'; value: string; href?: string };
 
 const URL_RE = /https?:\/\/[^\s<>"']+/gi;
-const TRAILING_RE = /[.,;:!?)]+$/;
+const TRAILING_PUNCT = new Set(['.', ',', ';', ':', '!', '?', '…', '»', '”', ']']);
+
+function splitTrailing(raw: string): { url: string; trailing: string } {
+  let url = raw;
+  let trailing = '';
+  let opens = (url.match(/\(/g) ?? []).length;
+  let closes = (url.match(/\)/g) ?? []).length;
+  while (url.length > 0) {
+    const last = url[url.length - 1]!;
+    if (TRAILING_PUNCT.has(last)) {
+      url = url.slice(0, -1);
+      trailing = last + trailing;
+    } else if (last === ')' && closes > opens) {
+      url = url.slice(0, -1);
+      trailing = ')' + trailing;
+      closes -= 1;
+    } else {
+      break;
+    }
+  }
+  return { url, trailing };
+}
 
 /**
  * Splits plain text into text and link tokens. Only http(s) URLs become links
@@ -20,9 +41,7 @@ export function tokenizeWishlistText(text: string): WishlistTextToken[] {
   };
   for (const match of source.matchAll(URL_RE)) {
     const start = match.index ?? 0;
-    let url = match[0];
-    const trailing = TRAILING_RE.exec(url)?.[0] ?? '';
-    if (trailing) url = url.slice(0, -trailing.length);
+    const { url, trailing } = splitTrailing(match[0]);
     let valid = false;
     try {
       const parsed = new URL(url);

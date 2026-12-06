@@ -1721,7 +1721,7 @@ function onCtxOpenNewTab(entry: ExplorerContextMenuItem): void {
       openUrl(`/edit/html/${encodeURIComponent(found.id)}`);
       return;
     }
-    if (found.kind === 'interactive-template') {
+    if (found.kind === 'interactive-template' || found.kind === 'board' || found.kind === 'sheet' || found.kind === 'wishlist') {
       openUrl(`/templates/${encodeURIComponent(found.id)}`);
       return;
     }

@@ -42,6 +42,19 @@ export function toBoardItems(items: readonly RawItem[] | undefined): BoardItem[]
     .sort((a, b) => a.order - b.order);
 }
 
+/** Allows only http(s) URLs for external gift links. */
+export function safeHttpUrl(raw: string | null | undefined): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim();
+  if (!cleaned) return null;
+  try {
+    const parsed = new URL(cleaned);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? cleaned : null;
+  } catch {
+    return null;
+  }
+}
+
 /** `youtube.com` out of `https://www.youtube.com/watch?v=1`; the raw text when it is not a URL. */
 export function hostOf(url: string): string {
   try {

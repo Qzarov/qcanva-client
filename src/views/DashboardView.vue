@@ -1147,6 +1147,7 @@
       :template-id="wishlistShare.id"
       :title="wishlistShare.title"
       :role="wishlistShare.role"
+      backdrop-class="dashboard-modal-backdrop"
       @close="wishlistShare = null"
     />
 
@@ -7250,10 +7251,23 @@ export default defineComponent({
 
     const openResourceShareModal = async (kind: ResourceShareKind, id: string) => {
       if (kind === 'interactive-template') {
-        const wishlist = interactiveTemplateItems.value.find((item) => item.id === id && item.templateType === 'wishlist');
-        if (wishlist) {
-          wishlistShare.value = { id, title: wishlist.title, role: wishlist.role ?? 'owner' };
-          return;
+        const cached = interactiveTemplateItems.value.find((item) => item.id === id);
+        if (cached) {
+          if (cached.templateType === 'wishlist') {
+            wishlistShare.value = { id, title: cached.title, role: cached.role ?? 'owner' };
+            return;
+          }
+        } else {
+          try {
+            const loaded = await interactiveTemplates.get(id);
+            if (loaded.templateType === 'wishlist') {
+              wishlistShare.value = { id, title: loaded.title, role: loaded.role ?? 'owner' };
+              return;
+            }
+          } catch (cause) {
+            setFeedback('error', cause instanceof Error && cause.message ? cause.message : t('wlShareLoadFailed'));
+            return;
+          }
         }
       }
       const known = dashboardItemsByKey.value.get(`${kind}:${id}`);
@@ -8736,8 +8750,14 @@ export default defineComponent({
         || first.kind === 'html-document'
         || first.kind === 'text-document'
         || first.kind === 'interactive-template'
+        || first.kind === 'board'
+        || first.kind === 'sheet'
+        || first.kind === 'wishlist'
       )) {
-        void openResourceShareModal(first.kind, first.id);
+        const shareKind = (first.kind === 'board' || first.kind === 'sheet' || first.kind === 'wishlist')
+          ? 'interactive-template'
+          : first.kind;
+        void openResourceShareModal(shareKind, first.id);
       }
     };
 
@@ -9131,6 +9151,7 @@ export default defineComponent({
         || transferModal.value.open
         || tagSheetOpen.value
         || resourceShare.open
+        || wishlistShare.value
         || (typeof document !== 'undefined' && Boolean(document.querySelector('[role="dialog"], .modal-backdrop, .drive-properties-backdrop, [data-explorer-context-menu]')))
       ) {
         return;

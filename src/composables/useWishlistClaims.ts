@@ -23,25 +23,46 @@ const isClaim = (value: unknown): value is WishlistClaim => {
 
 /**
  * Reservations a guest made in this browser, per wishlist, so «Cancel» keeps working
- * after a reload. Storage may be missing, full or corrupted (private mode): nothing here throws.
+ * after a reload. Storage may be missing, full or corrupted (private mode): an
+ * in-memory mirror keeps claims working for the current session without throwing.
  */
 export function useWishlistClaims(templateId: Ref<string>) {
+  const memory = new Map<string, WishlistClaim[]>();
+  const writeFailed = new Set<string>();
+  let memoryGuestName = '';
+
   const read = (): WishlistClaim[] => {
-    if (!templateId.value) return [];
+    const id = templateId.value;
+    if (!id) return [];
+    if (writeFailed.has(id)) return [...(memory.get(id) ?? [])];
     try {
-      const raw = storage()?.getItem(CLAIMS_KEY(templateId.value));
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed.filter(isClaim) : [];
+      const store = storage();
+      if (!store) return [...(memory.get(id) ?? [])];
+      const raw = store.getItem(CLAIMS_KEY(id));
+      if (raw === null) return [];
+      const parsed = JSON.parse(raw);
+      const valid = Array.isArray(parsed) ? parsed.filter(isClaim) : [];
+      memory.set(id, valid);
+      return [...valid];
     } catch {
-      return [];
+      return [...(memory.get(id) ?? [])];
     }
   };
   const write = (claims: WishlistClaim[]) => {
-    if (!templateId.value) return;
+    const id = templateId.value;
+    if (!id) return;
+    memory.set(id, [...claims]);
     try {
-      storage()?.setItem(CLAIMS_KEY(templateId.value), JSON.stringify(claims));
+      const store = storage();
+      if (!store) {
+        writeFailed.add(id);
+        return;
+      }
+      store.setItem(CLAIMS_KEY(id), JSON.stringify(claims));
+      writeFailed.delete(id);
     } catch {
-      // Quota or private mode: the claim just will not survive a reload.
+      // Quota or private mode: keep the session alive through the in-memory mirror.
+      writeFailed.add(id);
     }
   };
 
@@ -56,12 +77,13 @@ export function useWishlistClaims(templateId: Ref<string>) {
   const removeClaim = (reservationId: string) => write(read().filter((c) => c.reservationId !== reservationId));
   const getLastGuestName = (): string => {
     try {
-      return storage()?.getItem(GUEST_NAME_KEY) ?? '';
+      return storage()?.getItem(GUEST_NAME_KEY) ?? memoryGuestName;
     } catch {
-      return '';
+      return memoryGuestName;
     }
   };
   const setLastGuestName = (name: string) => {
+    memoryGuestName = name;
     try {
       storage()?.setItem(GUEST_NAME_KEY, name);
     } catch {

@@ -1,7 +1,7 @@
 <template>
   <div v-if="loading" class="wl-page"><div class="wl-state"><span class="wl-spinner" aria-hidden="true"></span><p>{{ t('wlLoading') }}</p></div></div>
   <div v-else-if="notFound" class="wl-page"><div class="wl-state" role="alert" data-testid="wl-not-found"><h1>{{ t('wlPublicNotFound') }}</h1></div></div>
-  <div v-else-if="error || !snapshot" class="wl-page"><div class="wl-state" role="alert"><h1>{{ error || t('wlLoadFailed') }}</h1><button type="button" class="wl-btn" @click="load()">{{ t('wlRetry') }}</button></div></div>
+  <div v-else-if="error || !snapshot" class="wl-page"><div class="wl-state" role="alert"><h1>{{ error || t('wlLoadFailed') }}</h1><UiButton variant="subtle" @click="load()">{{ t('wlRetry') }}</UiButton></div></div>
   <WishlistBoard
     v-else
     :mode="snapshot.viewerMode"
@@ -33,6 +33,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { ApiError, wishlists, type WishlistPublicSnapshot } from '../api/client';
 import { resolveResourceImageUrl } from '../canvas/imageUrls';
+import UiButton from '../components/ui/UiButton.vue';
 import WishlistBoard from '../components/wishlist/WishlistBoard.vue';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useI18n } from '../composables/useI18n';
@@ -49,7 +50,7 @@ import { toBoardItems, type BoardItem } from '../utils/wishlistBoard';
  */
 const route = useRoute();
 const { t } = useI18n();
-const token = computed(() => String(route.params.token));
+const token = computed(() => String(route.params.token ?? ''));
 const snapshot = ref<WishlistPublicSnapshot | null>(null);
 const items = ref<BoardItem[]>([]);
 const loading = ref(true);
@@ -82,7 +83,7 @@ const cachedTemplateId = ref(readLinkedTemplateId(token.value));
 const claimsTemplateId = computed(() => snapshot.value?.id ?? cachedTemplateId.value);
 // Claims are keyed by templateId so they survive link regeneration and are shared with /templates/:id.
 const claims = useWishlistClaims(claimsTemplateId);
-const { imageToken, setImageToken, handleImageError } = useResourceImageTokens({
+const { imageToken, setImageToken, handleImageError, reset: resetImageTokens } = useResourceImageTokens({
   resourceType: 'interactive-template',
   getResourceId: () => snapshot.value?.id ?? '',
   refreshTokenApi: () => wishlists.refreshPublicImageToken(token.value),
@@ -93,6 +94,13 @@ const resolveImage = (url: string) => resolveResourceImageUrl(url, 'interactive-
 
 async function load(silent = false) {
   if (unmounted) return;
+  const currentToken = token.value.trim();
+  if (!currentToken) {
+    snapshot.value = null;
+    items.value = [];
+    loading.value = false;
+    return;
+  }
   if (silent && inFlight) { reloadAfter = true; return; }
   inFlight = true;
   if (!silent) {
@@ -102,7 +110,6 @@ async function load(silent = false) {
     error.value = '';
   }
   const sequence = ++loadSequence;
-  const currentToken = token.value;
   const sentTemplateId = claimsTemplateId.value;
   const sentClaims = claims.getClaims().map((c) => c.claimToken);
   try {
@@ -157,9 +164,10 @@ onBeforeUnmount(() => {
 });
 watch(token, () => {
   clearTimeout(refreshTimer);
+  resetImageTokens();
   snapshot.value = null;
   items.value = [];
-  cachedTemplateId.value = readLinkedTemplateId(token.value);
+  cachedTemplateId.value = token.value ? readLinkedTemplateId(token.value) : '';
   void load();
 }, { immediate: true });
 </script>

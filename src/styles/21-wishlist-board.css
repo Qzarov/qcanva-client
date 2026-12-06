@@ -26,7 +26,7 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
-  padding: 8px 18px;
+  padding: max(12px, env(safe-area-inset-top, 0px)) 18px 8px;
   border-bottom: 1px solid var(--ui-border);
   background: var(--ui-glass-bg);
   backdrop-filter: blur(18px);
@@ -75,7 +75,7 @@
 .wl-banner a { display: inline-flex; align-items: center; min-height: 44px; color: var(--ui-glass-accent-text); font-weight: 600; }
 
 /* Hero. */
-.wl-hero { min-width: 0; margin-bottom: 18px; padding: 20px 22px; border: 1px solid var(--ui-border); border-radius: 18px; background: var(--ui-glass-card-bg); box-shadow: var(--ui-glass-card-shadow); }
+.wl-hero { min-width: 0; margin-bottom: 18px; padding: 20px 22px; border: 1px solid var(--ui-border); border-radius: 18px; background: var(--ui-glass-tint), var(--ui-glass-card-bg); box-shadow: var(--ui-glass-card-shadow); }
 .wl-hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 12px; min-width: 0; }
 .wl-hero-title { display: flex; flex: 1; align-items: flex-start; gap: 11px; min-width: 0; }
 .wl-hero-title h1 { margin: 0; font-size: clamp(1.25rem, 2.5vw, 1.8rem); font-weight: 700; letter-spacing: -0.02em; line-height: 1.22; overflow-wrap: anywhere; }
@@ -101,8 +101,8 @@
 
 /* Cards. */
 .wl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; align-items: stretch; }
-.wl-card { position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--ui-border); border-radius: 16px; background: var(--ui-glass-card-bg); box-shadow: var(--ui-glass-card-shadow); transition: border-color .18s, background .18s, opacity .18s; }
-.wl-card:hover { border-color: var(--ui-glass-border); background: var(--ui-glass-card-hover); }
+.wl-card { position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--ui-border); border-radius: 16px; background: var(--ui-glass-tint), var(--ui-glass-card-bg); box-shadow: var(--ui-glass-card-shadow); transition: border-color .18s, background .18s, opacity .18s; }
+.wl-card:hover { border-color: var(--ui-glass-border); background: var(--ui-glass-tint), var(--ui-glass-card-hover); }
 .wl-card.is-hot { border-color: var(--fire-border); box-shadow: inset 0 1px 0 var(--ui-glass-highlight), 0 0 0 1px var(--fire-soft); }
 .wl-card.is-taken { opacity: .74; }
 .wl-card.is-taken:hover { opacity: .94; }
@@ -130,7 +130,7 @@
 .wl-badge.is-mine { border-color: var(--ui-success); background: var(--ui-surface-solid); color: var(--ui-success-foreground); }
 
 /* 44 px tap target, a smaller visible pill. */
-.wl-hot-toggle, .wl-spoil-eye { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 44px; min-height: 44px; padding: 0 12px; border: 0; background: transparent; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.wl-hot-toggle, .wl-spoil-eye { position: relative; isolation: isolate; display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 44px; min-height: 44px; padding: 0 12px; border: 0; background: transparent; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
 .wl-hot-toggle::before, .wl-spoil-eye::before { content: ''; position: absolute; inset: 5px; z-index: -1; border: 1px solid var(--ui-border); border-radius: 999px; background: var(--ui-surface-solid); }
 .wl-hot-toggle { color: var(--ui-text-muted); }
 .wl-hot-toggle:hover { color: var(--fire-accent); }
@@ -176,8 +176,8 @@
 .wl-state .wl-spinner { width: 28px; height: 28px; border: 3px solid var(--ui-border); border-top-color: var(--ui-brand); border-radius: 50%; animation: wl-spin .8s linear infinite; }
 @keyframes wl-spin { to { transform: rotate(360deg); } }
 
-@media (max-width: 640px) {
-  .wl-topbar { padding: 8px 12px; }
+@media (max-width: 640px), (max-height: 500px) and (orientation: landscape) {
+  .wl-topbar { padding-inline: 12px; }
   .wl-shell { padding: 14px 12px calc(92px + env(safe-area-inset-bottom, 0px)); }
   .wl-hero { padding: 15px 14px; border-radius: 16px; }
   .wl-hero-title h1 { font-size: 1.25rem; }

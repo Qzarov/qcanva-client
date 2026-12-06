@@ -82,6 +82,38 @@ describe('WishlistBoard hero note', () => {
     const wrapper = mountBoard(ownerProps([item()]));
     expect(wrapper.find('[data-testid="wl-note-toggle"]').exists()).toBe(false);
   });
+
+  it('measures note height via ResizeObserver and ignores the 360-char heuristic when layout size is known', async () => {
+    const ro: { cb: (() => void) | null } = { cb: null };
+    const disconnect = vi.fn();
+    const origRO = (globalThis as any).ResizeObserver;
+    (globalThis as any).ResizeObserver = class {
+      constructor(cb: () => void) { ro.cb = cb; }
+      observe() {}
+      disconnect = disconnect;
+    };
+    let scrollH = 120;
+    const origDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight');
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => scrollH });
+    try {
+      const wrapper = mountBoard(ownerProps([item()], { description: 'а'.repeat(400) }));
+      await flushPromises();
+      // Even with 400 chars, measured height 120 <= 152 so no collapse toggle
+      expect(wrapper.find('[data-testid="wl-note-toggle"]').exists()).toBe(false);
+
+      // Viewport narrows -> ResizeObserver fires with taller content -> toggle appears
+      scrollH = 220;
+      ro.cb?.();
+      await flushPromises();
+      expect(wrapper.find('[data-testid="wl-note-toggle"]').exists()).toBe(true);
+      wrapper.unmount();
+      expect(disconnect).toHaveBeenCalled();
+    } finally {
+      (globalThis as any).ResizeObserver = origRO;
+      if (origDesc) Object.defineProperty(HTMLElement.prototype, 'scrollHeight', origDesc);
+      else delete (HTMLElement.prototype as any).scrollHeight;
+    }
+  });
 });
 
 describe('WishlistBoard owner cards', () => {
@@ -161,6 +193,16 @@ describe('WishlistBoard owner cards', () => {
     const wrapper = mountBoard(ownerProps([item(), item({ id: 'i2', title: 'Книга', order: 1 })]));
     await wrapper.findAll('[data-testid="wl-move-down"]')[0]!.trigger('click');
     expect(wrapper.emitted('reorder')).toEqual([[['i2', 'i1']]]);
+  });
+
+  it('renders an external link only for http(s) URLs', () => {
+    const wrapper = mountBoard(ownerProps([
+      item({ id: 'safe', url: 'https://ozon.ru/p/1' }),
+      item({ id: 'unsafe', url: 'javascript:alert(1)', order: 1 }),
+    ]));
+    const cards = wrapper.findAll('[data-testid="wl-card"]');
+    expect(cards[0]!.find('a.wl-store-link').attributes('href')).toBe('https://ozon.ru/p/1');
+    expect(cards[1]!.find('a.wl-store-link').exists()).toBe(false);
   });
 });
 
@@ -294,11 +336,14 @@ describe('WishlistBoard add flow (failure keeps the input)', () => {
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
-  it('closes the modal after a plain successful save', async () => {
+  it('closes the modal after a plain successful save and hides the FAB while a modal is open', async () => {
     const saveItem = vi.fn().mockResolvedValue(undefined);
-    await openAdd(saveItem);
+    const { wrapper } = await openAdd(saveItem);
+    expect(wrapper.find('[data-testid="wl-fab"]').exists()).toBe(false);
+    expect(document.querySelector('.ui-modal-backdrop')).not.toBeNull();
     (document.querySelector('[data-testid="item-save"]') as HTMLElement).click();
     await flushPromises();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(wrapper.find('[data-testid="wl-fab"]').exists()).toBe(true);
   });
 });

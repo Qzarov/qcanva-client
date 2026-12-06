@@ -1,6 +1,6 @@
 <template>
   <div v-if="loading" class="wl-page"><div class="wl-state"><span class="wl-spinner" aria-hidden="true"></span><p>{{ t('wlLoading') }}</p></div></div>
-  <div v-else-if="error || !snapshot" class="wl-page"><div class="wl-state" role="alert"><h1>{{ error || t('wlLoadFailed') }}</h1><button type="button" class="wl-btn" @click="router.push(backTarget.to)">{{ backTarget.label }}</button></div></div>
+  <div v-else-if="error || !snapshot" class="wl-page"><div class="wl-state" role="alert"><h1>{{ error || t('wlLoadFailed') }}</h1><UiButton variant="subtle" @click="router.push(backTarget.to)">{{ backTarget.label }}</UiButton></div></div>
   <template v-else>
     <WishlistBoard
       :mode="snapshot.viewerMode"
@@ -33,10 +33,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { wishlists, type WishlistRevealScope, type WishlistSnapshot } from '../api/client';
 import { resolveResourceImageUrl } from '../canvas/imageUrls';
+import UiButton from '../components/ui/UiButton.vue';
 import WishlistBoard from '../components/wishlist/WishlistBoard.vue';
 import type { WishlistItemFormPayload } from '../components/wishlist/WishlistItemModal.vue';
 import WishlistShareModal from '../components/wishlist/WishlistShareModal.vue';
@@ -46,23 +47,26 @@ import { useI18n } from '../composables/useI18n';
 import { useResourceBackTarget } from '../composables/useResourceBackTarget';
 import { useResourceImageTokens } from '../composables/useResourceImageTokens';
 import { useToast } from '../composables/useToast';
+import { useActiveListener, useViewActivity } from '../composables/useViewActivity';
 import { useWishlistClaims } from '../composables/useWishlistClaims';
 import { useWishlistGuestActions } from '../composables/useWishlistGuestActions';
+import { useTab } from '../tabs/tabContext';
 import { toBoardItems, type BoardItem } from '../utils/wishlistBoard';
 
 /**
  * `/templates/:id` for a wishlist. Owner and editor get the blind owner board (the
  * hub never sends them who reserved what); a reader gets the guest board and books
  * through the in-app routes. Optimistic where safe: the 🔥 toggle, fulfilled and
- * order change at once and roll back (field by field) with a toast on failure.
+ * order change at once and roll back (latest-wins per item/reorder) on failure.
  */
 const route = useRoute();
 const router = useRouter();
 const { t } = useI18n();
 const toast = useToast();
+const tab = useTab();
 const { backTarget } = useResourceBackTarget();
 
-const templateId = computed(() => String(route.params.id));
+const templateId = computed(() => String(route.params.id ?? ''));
 const snapshot = ref<WishlistSnapshot | null>(null);
 const items = ref<BoardItem[]>([]);
 const title = ref('');
@@ -72,40 +76,111 @@ const loading = ref(true);
 const error = ref('');
 const shareOpen = ref(false);
 let loadSequence = 0;
+let inFlight = false;
+let reloadAfter = false;
+let unmounted = false;
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+const hotGen = new Map<string, number>();
+const hotBase = new Map<string, 'normal' | 'high'>();
+const fulfilledGen = new Map<string, number>();
+const fulfilledBase = new Map<string, boolean>();
+let reorderGen = 0;
+let reorderBase: Map<string, number> | null = null;
 
 const claims = useWishlistClaims(templateId);
-const { imageToken, setImageToken, handleImageError } = useResourceImageTokens({
+const { imageToken, setImageToken, handleImageError, reset: resetImageTokens } = useResourceImageTokens({
   resourceType: 'interactive-template',
   getResourceId: () => templateId.value,
 });
 useDocumentTitle(title);
+watch(title, (value) => { if (value) tab.setTitle(value); }, { immediate: true });
 
 const isOwner = computed(() => snapshot.value?.role === 'owner');
 const canEdit = computed(() => snapshot.value?.viewerMode === 'owner');
 const resolveImage = (url: string) => resolveResourceImageUrl(url, 'interactive-template', templateId.value, imageToken.value);
 
 async function load(silent = false) {
-  const sequence = ++loadSequence;
+  if (unmounted) return;
   const id = templateId.value;
-  if (!silent) { loading.value = true; error.value = ''; }
+  if (!id) {
+    snapshot.value = null;
+    items.value = [];
+    loading.value = false;
+    return;
+  }
+  if (silent && inFlight) { reloadAfter = true; return; }
+  inFlight = true;
+  const sequence = ++loadSequence;
+  if (!silent) {
+    reloadAfter = false;
+    loading.value = true;
+    error.value = '';
+  }
   try {
     const result = await wishlists.get(id, claims.getClaims().map((c) => c.claimToken));
-    if (sequence !== loadSequence) return;
+    if (unmounted || sequence !== loadSequence) return;
     snapshot.value = result;
     items.value = toBoardItems(result.items);
     title.value = result.title;
     eventDate.value = result.eventDate;
     description.value = result.description;
+    error.value = '';
     setImageToken(result.imageToken, result.imageTokenExpiresAt);
   } catch (cause) {
-    if (sequence !== loadSequence) return;
+    if (unmounted || sequence !== loadSequence) return;
     if (silent) toast.show(cause instanceof Error && cause.message ? cause.message : t('wlLoadFailed'), 'error');
     else error.value = cause instanceof Error && cause.message ? cause.message : t('wlLoadFailed');
   } finally {
-    if (sequence === loadSequence) loading.value = false;
+    if (sequence === loadSequence) {
+      inFlight = false;
+      loading.value = false;
+      if (reloadAfter && !unmounted) { reloadAfter = false; void load(true); }
+    }
   }
 }
-watch(templateId, () => { snapshot.value = null; void load(); }, { immediate: true });
+
+watch(templateId, () => {
+  clearTimeout(refreshTimer);
+  resetImageTokens();
+  snapshot.value = null;
+  items.value = [];
+  hotGen.clear();
+  hotBase.clear();
+  fulfilledGen.clear();
+  fulfilledBase.clear();
+  reorderGen += 1;
+  reorderBase = null;
+  void load();
+}, { immediate: true });
+
+function scheduleRefresh() {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => {
+    if (active.value && !unmounted) void load(true);
+  }, 300);
+}
+
+let shownOnce = false;
+const { active } = useViewActivity({
+  onShow: () => {
+    if (!shownOnce) { shownOnce = true; return; }
+    scheduleRefresh();
+  },
+  onHide: () => {
+    clearTimeout(refreshTimer);
+  },
+});
+
+useActiveListener(document, 'visibilitychange', () => {
+  if (document.visibilityState === 'visible') scheduleRefresh();
+});
+
+onBeforeUnmount(() => {
+  unmounted = true;
+  reloadAfter = false;
+  clearTimeout(refreshTimer);
+});
 
 const guest = useWishlistGuestActions({
   claims,
@@ -122,24 +197,53 @@ const failToast = (cause: unknown) => toast.show(cause instanceof Error && cause
 async function toggleHot(id: string) {
   const current = items.value.find((i) => i.id === id);
   if (!current) return;
-  const before = current.priority;
-  const next = before === 'high' ? 'normal' : 'high';
+  const gen = (hotGen.get(id) ?? 0) + 1;
+  hotGen.set(id, gen);
+  if (!hotBase.has(id)) hotBase.set(id, current.priority);
+  const next = current.priority === 'high' ? 'normal' : 'high';
   patchItem(id, { priority: next });
   try {
-    await wishlists.updateItem(templateId.value, id, { priority: next });
+    const saved = await wishlists.updateItem(templateId.value, id, { priority: next });
+    const confirmed = saved?.priority === 'high' ? 'high' : saved?.priority === 'normal' ? 'normal' : next;
+    if (hotGen.get(id) === gen) {
+      hotBase.delete(id);
+      patchItem(id, { priority: confirmed });
+    } else {
+      hotBase.set(id, confirmed);
+    }
   } catch (cause) {
-    patchItem(id, { priority: before });
-    failToast(cause);
+    if (hotGen.get(id) === gen) {
+      const base = hotBase.get(id) ?? current.priority;
+      hotBase.delete(id);
+      patchItem(id, { priority: base });
+      failToast(cause);
+    }
   }
 }
 
 async function setFulfilled(id: string, fulfilled: boolean) {
+  const current = items.value.find((i) => i.id === id);
+  if (!current) return;
+  const gen = (fulfilledGen.get(id) ?? 0) + 1;
+  fulfilledGen.set(id, gen);
+  if (!fulfilledBase.has(id)) fulfilledBase.set(id, current.fulfilled);
   patchItem(id, { fulfilled });
   try {
-    await wishlists.updateItem(templateId.value, id, { fulfilled });
+    const saved = await wishlists.updateItem(templateId.value, id, { fulfilled });
+    const confirmed = typeof saved?.fulfilled === 'boolean' ? saved.fulfilled : fulfilled;
+    if (fulfilledGen.get(id) === gen) {
+      fulfilledBase.delete(id);
+      patchItem(id, { fulfilled: confirmed });
+    } else {
+      fulfilledBase.set(id, confirmed);
+    }
   } catch (cause) {
-    patchItem(id, { fulfilled: !fulfilled });
-    failToast(cause);
+    if (fulfilledGen.get(id) === gen) {
+      const base = fulfilledBase.get(id) ?? !fulfilled;
+      fulfilledBase.delete(id);
+      patchItem(id, { fulfilled: base });
+      failToast(cause);
+    }
   }
 }
 
@@ -159,13 +263,28 @@ async function removeItem(id: string) {
 }
 
 async function reorder(ids: string[]) {
-  const before = new Map(items.value.map((i) => [i.id, i.order]));
-  items.value = items.value.map((i) => (ids.includes(i.id) ? { ...i, order: ids.indexOf(i.id) } : i));
+  const gen = ++reorderGen;
+  if (!reorderBase) reorderBase = new Map(items.value.map((i) => [i.id, i.order]));
+  const nextOrder = new Map(ids.map((id, index) => [id, index]));
+  let tail = ids.length;
+  for (const item of items.value.filter((i) => !nextOrder.has(i.id)).sort((a, b) => a.order - b.order)) {
+    nextOrder.set(item.id, tail++);
+  }
+  items.value = items.value.map((i) => ({ ...i, order: nextOrder.get(i.id) ?? i.order }));
   try {
     await wishlists.reorder(templateId.value, ids);
+    if (gen === reorderGen) {
+      reorderBase = null;
+    } else {
+      reorderBase = nextOrder;
+    }
   } catch (cause) {
-    items.value = items.value.map((i) => ({ ...i, order: before.get(i.id) ?? i.order }));
-    failToast(cause);
+    if (gen === reorderGen) {
+      const before = reorderBase;
+      reorderBase = null;
+      if (before) items.value = items.value.map((i) => ({ ...i, order: before.get(i.id) ?? i.order }));
+      failToast(cause);
+    }
   }
 }
 

@@ -1,13 +1,19 @@
 <template>
-  <WishlistModalShell :title="t('wlReserveTitle')" @close="emit('close')">
+  <UiModal ref="modal" class="wl-modal" :label="t('wlReserveTitle')" @close="emit('close')" @keydown.tab="trapTab">
+    <header class="wl-modal-head">
+      <h2>{{ t('wlReserveTitle') }}</h2>
+      <UiIconButton :label="t('wlClose')" variant="clear" class="wl-close-btn" data-testid="modal-close" @click="emit('close')">
+        <X :size="20" aria-hidden="true" />
+      </UiIconButton>
+    </header>
     <form novalidate @submit.prevent="submit">
       <p class="wl-spoil-item">{{ itemTitle }}</p>
       <div class="wl-field">
         <label :for="nameId">{{ t('wlReserveNameLabel') }}</label>
-        <input
+        <UiInput
           :id="nameId"
           v-model="name"
-          class="wl-input"
+          input-class="wl-field-control"
           :class="{ 'is-invalid': nameError }"
           data-testid="reserve-name"
           data-autofocus
@@ -24,35 +30,42 @@
       </div>
       <div class="wl-field">
         <label :for="noteId">{{ t('wlReserveNoteLabel') }}</label>
-        <input
+        <UiInput
           :id="noteId"
           v-model="note"
-          class="wl-input"
+          input-class="wl-field-control"
           data-testid="reserve-note"
           maxlength="300"
           :placeholder="t('wlReserveNotePlaceholder')"
         />
       </div>
-      <button type="submit" class="wl-btn wl-btn-primary wl-btn-block" data-testid="reserve-confirm" :disabled="busy">
+      <UiButton type="submit" variant="primary" block data-testid="reserve-confirm" :disabled="busy">
         <Check :size="18" aria-hidden="true" />
         <span>{{ t('wlReserveConfirm') }}</span>
-      </button>
+      </UiButton>
     </form>
-  </WishlistModalShell>
+  </UiModal>
 </template>
 
 <script setup lang="ts">
 import { ref } from 'vue';
-import { Check } from '@lucide/vue';
+import { Check, X } from '@lucide/vue';
 import { useI18n } from '../../composables/useI18n';
 import { useWishlistClaims } from '../../composables/useWishlistClaims';
-import WishlistModalShell from './WishlistModalShell.vue';
+import UiButton from '../ui/UiButton.vue';
+import UiIconButton from '../ui/UiIconButton.vue';
+import UiInput from '../ui/UiInput.vue';
+import UiModal from '../ui/UiModal.vue';
+import { useWishlistDialog } from './useWishlistDialog';
 
 /** Guest reservation form. Never emits `confirm` without a name; the board calls the API. */
 defineProps<{ itemTitle: string; busy?: boolean }>();
 const emit = defineEmits<{ confirm: [payload: { guestName: string; guestNote: string | null }]; close: [] }>();
 const { t } = useI18n();
 const { getLastGuestName, setLastGuestName } = useWishlistClaims(ref(''));
+
+const modal = ref<{ root: HTMLElement | null } | null>(null);
+const { trapTab } = useWishlistDialog(modal, () => emit('close'));
 
 const uid = Math.random().toString(36).slice(2, 9);
 const nameId = `wl-reserve-name-${uid}`;

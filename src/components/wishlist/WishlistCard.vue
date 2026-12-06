@@ -49,9 +49,9 @@
         </span>
       </div>
 
-      <div v-if="item.url" class="wl-card-meta">
-        <a class="wl-store-link" :href="item.url" target="_blank" rel="noopener noreferrer nofollow">
-          <span>{{ hostOf(item.url) }}</span>
+      <div v-if="itemHref" class="wl-card-meta">
+        <a class="wl-store-link" :href="itemHref" target="_blank" rel="noopener noreferrer nofollow">
+          <span>{{ hostOf(itemHref) }}</span>
           <ExternalLink :size="12" aria-hidden="true" />
         </a>
       </div>
@@ -101,7 +101,7 @@
 import { computed } from 'vue';
 import { Check, ChevronDown, ChevronUp, ExternalLink, Eye, Gift, Pencil, Trash2 } from '@lucide/vue';
 import { useI18n } from '../../composables/useI18n';
-import { hostOf, type BoardItem, type WishlistRevealView } from '../../utils/wishlistBoard';
+import { hostOf, safeHttpUrl, type BoardItem, type WishlistRevealView } from '../../utils/wishlistBoard';
 import WishlistRichText from './WishlistRichText.vue';
 
 /**
@@ -126,6 +126,7 @@ const emit = defineEmits<{
 }>();
 const { t } = useI18n();
 
+const itemHref = computed(() => safeHttpUrl(props.item.url));
 const mine = computed(() => props.item.reservations.find((r) => r.isMine) ?? null);
 /** A single-gift wish somebody else has reserved. */
 const taken = computed(() => props.mode === 'guest' && !props.item.allowMultiple && props.item.reservations.length > 0 && !mine.value);

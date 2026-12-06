@@ -85,7 +85,7 @@
       </section>
     </main>
 
-    <button v-if="canEdit" type="button" class="fab-create" data-testid="wl-fab" :aria-label="t('wlAddWish')" :title="t('wlAddWish')" @click="modal = { kind: 'item', itemId: null }">
+    <button v-if="canEdit && !modal" type="button" class="fab-create" data-testid="wl-fab" :aria-label="t('wlAddWish')" :title="t('wlAddWish')" @click="modal = { kind: 'item', itemId: null }">
       <Plus :size="24" aria-hidden="true" />
     </button>
 

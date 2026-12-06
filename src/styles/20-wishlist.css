@@ -1,69 +1,48 @@
 /*
- * Wishlist template: modal chrome and form controls. Shared by the five
- * wishlist modals (item, header, reserve, spoil, share); Task 8 builds the
- * board on top. Tokens only (01-global.css / 09-glass.css); light theme is
- * switched by the tokens themselves, so no per-theme colour is written here.
+ * Wishlist template: modal chrome and form controls hosted inside `UiModal`.
+ * Tokens only (01-global.css / 09-glass.css); light theme is switched by the
+ * tokens themselves, so no per-theme colour is written here.
  */
-
-.wl-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 130;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: var(--ui-overlay);
-  backdrop-filter: blur(3px);
-}
 
 .wl-modal {
   display: flex;
   flex-direction: column;
   gap: 14px;
   box-sizing: border-box;
-  width: min(460px, 100%);
   max-height: 90dvh;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 20px;
-  border: 1px solid var(--ui-border);
-  border-radius: 16px;
-  background: var(--ui-surface-solid);
   color: var(--ui-text);
-  box-shadow: var(--ui-glass-shadow);
   font-family: 'Noto Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
-.wl-modal-wide { width: min(560px, 100%); }
+.ui-modal.wl-modal { width: min(460px, 100%); padding: 20px; }
+.ui-modal.wl-modal.wl-modal-wide { width: min(560px, 100%); }
 
 .wl-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .wl-modal-head h2 { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
 
-.wl-icon-btn {
-  display: inline-grid;
-  place-items: center;
+.wl-modal .wl-modal-head .wl-close-btn {
   flex: none;
   width: 44px;
   height: 44px;
   margin: -8px -8px -8px 0;
-  border: 0;
   border-radius: 10px;
-  background: transparent;
   color: var(--ui-text-secondary);
-  cursor: pointer;
 }
-.wl-icon-btn:hover { background: var(--ui-surface-subtle); color: var(--ui-text); }
+.wl-modal .wl-modal-head .wl-close-btn:hover { background: var(--ui-surface-subtle); color: var(--ui-text); }
 
 .wl-modal form { display: flex; flex-direction: column; gap: 14px; margin: 0; }
 
 .wl-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .wl-field > label, .wl-label { font-size: 13px; font-weight: 600; color: var(--ui-text-secondary); }
 .wl-hint { font-size: 12px; color: var(--ui-text-muted); }
+.wl-switch-hint { display: block; }
 .wl-error { margin: 0; font-size: 12.5px; font-weight: 500; color: var(--ui-danger-foreground); }
 .wl-counter { align-self: flex-end; font-size: 12px; color: var(--ui-text-muted); }
 .wl-counter.is-near-limit { color: var(--ui-danger-foreground); }
 
-.wl-input, .wl-textarea {
+.wl-modal .wl-field-control {
   box-sizing: border-box;
   width: 100%;
   min-height: 44px;
@@ -78,40 +57,32 @@
   outline: none;
   transition: border-color .15s, box-shadow .15s;
 }
-.wl-input:focus, .wl-textarea:focus { border-color: var(--ui-glass-accent-border); box-shadow: 0 0 0 3px var(--ui-glass-accent-bg); }
-.wl-input.is-invalid, .wl-textarea.is-invalid { border-color: var(--ui-danger); }
-.wl-textarea { min-height: 84px; resize: vertical; }
-.wl-textarea.is-autogrow { resize: none; overflow: hidden; }
+.wl-modal .wl-field-control:focus { border-color: var(--ui-glass-accent-border); box-shadow: 0 0 0 3px var(--ui-glass-accent-bg); }
+.wl-modal .wl-field-control.is-invalid { border-color: var(--ui-danger); }
+.wl-modal .wl-textarea-control { min-height: 84px; resize: vertical; }
+.wl-modal .wl-textarea-control.is-autogrow { resize: none; overflow: hidden; }
 
-/* Buttons: pill / primary / ghost, 44px touch targets. */
-.wl-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  box-sizing: border-box;
+/* 44px touch targets for UiButton actions inside wishlist modals and state screens. */
+.wl-modal .ui-button.ui-button--md,
+.wl-state .ui-button.ui-button--md {
   min-height: 44px;
-  padding: 0 16px;
-  border: 1px solid var(--ui-border);
   border-radius: 10px;
-  background: var(--ui-glass-card-bg);
-  color: var(--ui-text);
-  font: inherit;
   font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
 }
-.wl-btn:hover { border-color: var(--ui-glass-accent-border); }
-.wl-btn:disabled { opacity: .5; cursor: default; }
-.wl-btn-primary { border-color: var(--ui-brand); background: var(--ui-brand); color: var(--ui-brand-on); }
-.wl-btn-danger { border-color: var(--ui-danger); color: var(--ui-danger-foreground); }
-.wl-btn-block { width: 100%; }
 .wl-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.wl-actions .wl-btn { flex: 1 1 auto; }
+.wl-actions .ui-button { flex: 1 1 auto; }
 
-/* «Сколько?» segmented control. */
-.wl-segment { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; border: 1px solid var(--ui-border); border-radius: 12px; background: var(--ui-surface-subtle); }
-.wl-segment button {
+/* «Сколько?» segmented control (UiSegmentedControl). */
+.wl-modal .wl-segment.ui-segmented-control {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: var(--ui-surface-subtle);
+}
+.wl-modal .wl-segment.ui-segmented-control > button {
   min-height: 44px;
   border: 1px solid transparent;
   border-radius: 9px;
@@ -122,7 +93,11 @@
   font-weight: 600;
   cursor: pointer;
 }
-.wl-segment button[aria-pressed='true'] { border-color: var(--ui-glass-accent-border); background: var(--ui-glass-accent-bg); color: var(--ui-glass-accent-text); }
+.wl-modal .wl-segment.ui-segmented-control > button.active {
+  border-color: var(--ui-glass-accent-border);
+  background: var(--ui-glass-accent-bg);
+  color: var(--ui-glass-accent-text);
+}
 
 /* Photo: dropzone and preview. */
 .wl-dropzone {
@@ -172,8 +147,7 @@
   box-shadow: 0 6px 18px var(--fire-soft), inset 0 0 0 1px var(--fire-border);
 }
 
-/* Spoiler question. */
-.wl-spoil-question { margin: 0; padding: 8px 4px 0; text-align: center; font-size: 16px; font-weight: 600; line-height: 1.45; }
+/* Spoiler dialog body. */
 .wl-spoil-item { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--ui-glass-card-bg); text-align: center; font-weight: 700; overflow-wrap: anywhere; }
 .wl-spoil-actions { display: flex; flex-direction: column; gap: 8px; }
 
@@ -181,7 +155,7 @@
 .wl-switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border: 1px solid var(--ui-border); border-radius: 12px; background: var(--ui-glass-card-bg); }
 .wl-switch-row input[type='checkbox'] { flex: none; width: 24px; height: 24px; accent-color: var(--ui-brand); cursor: pointer; }
 .wl-link-row { display: flex; gap: 8px; }
-.wl-link-row .wl-input { flex: 1 1 auto; min-width: 0; }
+.wl-link-row .wl-field-control { flex: 1 1 auto; min-width: 0; }
 .wl-invite-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: end; }
 .wl-invite-row select { min-height: 44px; }
 .wl-members { display: flex; flex-direction: column; }
@@ -195,8 +169,8 @@
 .wl-modal :is(button, input, select, textarea, a):focus-visible { outline: 2px solid var(--ui-glass-accent-border); outline-offset: 2px; }
 
 @media (max-width: 480px) {
-  .wl-modal-backdrop { padding: 8px; }
-  .wl-modal { padding: 16px; }
+  .ui-modal-backdrop { --ui-modal-padding: 8px; }
+  .ui-modal.wl-modal { padding: 16px; }
   .wl-invite-row { grid-template-columns: 1fr; }
   .wl-member { grid-template-columns: 1fr auto; }
   .wl-member > .wl-role { display: none; }

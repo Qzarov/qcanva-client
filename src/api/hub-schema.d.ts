@@ -4154,7 +4154,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "canvas" | "text-document" | "html-document" | "board" | "sheet";
+            kind: "canvas" | "text-document" | "html-document" | "board" | "sheet" | "wishlist";
         };
         FolderNameDto: Record<string, never>;
         FromToDto: Record<string, never>;
@@ -9482,8 +9482,7 @@ export interface operations {
     InteractiveTemplatesController_wishlist: {
         parameters: {
             query?: never;
-            header: {
-                "x-wishlist-claims": string;
+            header?: {
                 /** @description Comma-separated claim tokens of the caller's guest reservations (max 50). */
                 "X-Wishlist-Claims"?: string;
             };
@@ -9527,7 +9526,6 @@ export interface operations {
                         ownerName: string;
                         publicEnabled: boolean;
                         publicToken: string | null;
-                        revision: number;
                         /** @enum {string} */
                         role: "owner" | "edit" | "read";
                         /** @enum {string} */
@@ -9826,8 +9824,7 @@ export interface operations {
     InteractiveTemplatesController_wishlistCancel: {
         parameters: {
             query?: never;
-            header: {
-                "x-wishlist-claim-token": string;
+            header?: {
                 /** @description Claim token of the reservation being cancelled. */
                 "X-Wishlist-Claim-Token"?: string;
             };
@@ -9876,7 +9873,6 @@ export interface operations {
                     "application/json": {
                         description: string;
                         eventDate: string | null;
-                        revision: number;
                         title: string;
                     };
                 };
@@ -12281,8 +12277,7 @@ export interface operations {
     PublicWishlistController_get: {
         parameters: {
             query?: never;
-            header: {
-                "x-wishlist-claims": string;
+            header?: {
                 /** @description Comma-separated claim tokens of the caller's guest reservations (max 50). */
                 "X-Wishlist-Claims"?: string;
             };
@@ -12322,7 +12317,6 @@ export interface operations {
                             url: string | null;
                         }[];
                         ownerName: string;
-                        revision: number;
                         title: string;
                         /** @enum {number} */
                         version: 1;
@@ -12433,8 +12427,7 @@ export interface operations {
     PublicWishlistController_cancel: {
         parameters: {
             query?: never;
-            header: {
-                "x-wishlist-claim-token": string;
+            header?: {
                 /** @description Claim token of the reservation being cancelled. */
                 "X-Wishlist-Claim-Token"?: string;
             };

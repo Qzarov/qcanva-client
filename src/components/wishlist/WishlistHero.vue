@@ -36,9 +36,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { CalendarDays, ChevronDown, EyeOff, Gift, Pencil } from '@lucide/vue';
-import { LAYOUT } from '../../composables/layoutMedia';
+import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { useI18n } from '../../composables/useI18n';
 import WishlistRichText from './WishlistRichText.vue';
 
@@ -57,11 +57,15 @@ const measured = ref(0);
 const LONG_TEXT = 360;
 const LONG_LINES = 7;
 
-const limit = () => (typeof window !== 'undefined' && window.matchMedia?.(LAYOUT.canvasCompact).matches ? 108 : 152);
-// jsdom has no layout, so a long text counts as long even when nothing can be measured.
-const long = computed(() => Boolean(props.description) && (
-  measured.value > limit() || props.description.length > LONG_TEXT || props.description.split('\n').length > LONG_LINES
-));
+const isCompact = useMediaQuery(LAYOUT.canvasCompact);
+const limit = computed(() => (isCompact.value ? 108 : 152));
+// When layout measurement is available (scrollHeight > 0), height alone decides collapse;
+// jsdom has no layout (scrollHeight === 0), so keep the text heuristics only as fallback.
+const long = computed(() => {
+  if (!props.description) return false;
+  if (measured.value > 0) return measured.value > limit.value;
+  return props.description.length > LONG_TEXT || props.description.split('\n').length > LONG_LINES;
+});
 
 function measure() {
   const el = bodyEl.value;
@@ -69,7 +73,27 @@ function measure() {
   // Measured without the clamp: scrollHeight is the full height even while max-height cuts the box.
   measured.value = el.scrollHeight;
 }
-onMounted(() => nextTick(measure));
+
+let observer: ResizeObserver | null = null;
+function detachObserver() {
+  observer?.disconnect();
+  observer = null;
+}
+
+watch(bodyEl, (el) => {
+  detachObserver();
+  if (!el) {
+    measured.value = 0;
+    return;
+  }
+  measure();
+  if (typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(measure);
+    observer.observe(el);
+  }
+}, { immediate: true, flush: 'post' });
+
+onBeforeUnmount(detachObserver);
 watch(() => props.description, () => nextTick(measure));
 
 const dateLabel = computed(() => {

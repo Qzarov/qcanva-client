@@ -1,12 +1,18 @@
 <template>
-  <WishlistModalShell :title="mode === 'create' ? t('wlItemNewTitle') : t('wlItemEditTitle')" @close="emit('close')">
+  <UiModal ref="modal" class="wl-modal" :label="modalTitle" @close="emit('close')" @keydown.tab="trapTab">
+    <header class="wl-modal-head">
+      <h2>{{ modalTitle }}</h2>
+      <UiIconButton :label="t('wlClose')" variant="clear" class="wl-close-btn" data-testid="modal-close" @click="emit('close')">
+        <X :size="20" aria-hidden="true" />
+      </UiIconButton>
+    </header>
     <form novalidate @submit.prevent="submit(false)" @keydown.enter.ctrl.prevent="submit(false)" @keydown.enter.meta.prevent="submit(false)">
       <div class="wl-field">
         <label :for="`${uid}-title`">{{ t('wlItemTitleLabel') }}</label>
-        <input
+        <UiInput
           :id="`${uid}-title`"
           v-model="title"
-          class="wl-input"
+          input-class="wl-field-control"
           :class="{ 'is-invalid': titleError }"
           data-testid="item-title"
           data-autofocus
@@ -20,10 +26,10 @@
 
       <div class="wl-field">
         <label :for="`${uid}-url`">{{ t('wlItemUrlLabel') }}</label>
-        <input
+        <UiInput
           :id="`${uid}-url`"
           v-model="url"
-          class="wl-input"
+          input-class="wl-field-control"
           :class="{ 'is-invalid': urlError }"
           data-testid="item-url"
           type="url"
@@ -37,17 +43,14 @@
 
       <div class="wl-field">
         <span class="wl-label">{{ t('wlHowMany') }}</span>
-        <div class="wl-segment" role="group" :aria-label="t('wlHowMany')">
-          <button type="button" data-testid="qty-option" :aria-pressed="!allowMultiple" @click="allowMultiple = false">{{ t('wlOne') }}</button>
-          <button type="button" data-testid="qty-option" :aria-pressed="allowMultiple" @click="allowMultiple = true">{{ t('wlMany') }}</button>
-        </div>
+        <UiSegmentedControl v-model="qtyMode" class="wl-segment" :label="t('wlHowMany')" :options="qtyOptions" />
       </div>
 
       <div class="wl-field">
         <span class="wl-label">{{ t('wlPhotoLabel') }}</span>
         <div v-if="previewSrc" class="wl-photo">
           <img :src="previewSrc" :alt="t('wlPhotoAlt')" data-testid="item-image" />
-          <button type="button" class="wl-btn" data-testid="item-image-remove" @click="removePhoto">{{ t('wlPhotoRemove') }}</button>
+          <UiButton variant="subtle" data-testid="item-image-remove" @click="removePhoto">{{ t('wlPhotoRemove') }}</UiButton>
         </div>
         <button
           v-else
@@ -66,10 +69,10 @@
 
       <div class="wl-field">
         <label :for="`${uid}-desc`">{{ t('wlItemDescLabel') }}</label>
-        <textarea
+        <UiTextarea
           :id="`${uid}-desc`"
           v-model="description"
-          class="wl-textarea"
+          textarea-class="wl-field-control wl-textarea-control"
           data-testid="item-description"
           maxlength="2000"
           :placeholder="t('wlItemDescPlaceholder')"
@@ -79,22 +82,31 @@
       <button type="button" class="wl-hot-btn" data-testid="hot-toggle" :aria-pressed="hot" @click="hot = !hot">🔥 {{ t('wlHot') }}</button>
 
       <div class="wl-actions">
-        <button type="button" class="wl-btn wl-btn-primary" data-testid="item-save" :disabled="busy || uploading" @click="submit(false)">
+        <UiButton variant="primary" data-testid="item-save" :disabled="busy || uploading" @click="submit(false)">
           {{ mode === 'create' ? t('wlItemAdd') : t('wlSave') }}
-        </button>
-        <button v-if="mode === 'create'" type="button" class="wl-btn" data-testid="item-save-more" :disabled="busy || uploading" @click="submit(true)">
+        </UiButton>
+        <UiButton v-if="mode === 'create'" variant="subtle" data-testid="item-save-more" :disabled="busy || uploading" @click="submit(true)">
           {{ t('wlSaveAndAdd') }}
-        </button>
+        </UiButton>
       </div>
     </form>
-  </WishlistModalShell>
+  </UiModal>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, ref } from 'vue';
+import { X } from '@lucide/vue';
 import { uploadImage } from '../../api/client';
 import { useI18n } from '../../composables/useI18n';
-import WishlistModalShell from './WishlistModalShell.vue';
+import { useActiveListener } from '../../composables/useViewActivity';
+import { safeHttpUrl } from '../../utils/wishlistBoard';
+import UiButton from '../ui/UiButton.vue';
+import UiIconButton from '../ui/UiIconButton.vue';
+import UiInput from '../ui/UiInput.vue';
+import UiModal from '../ui/UiModal.vue';
+import UiSegmentedControl from '../ui/UiSegmentedControl.vue';
+import UiTextarea from '../ui/UiTextarea.vue';
+import { useWishlistDialog } from './useWishlistDialog';
 
 export type WishlistItemFormPayload = {
   title: string;
@@ -116,7 +128,11 @@ const props = defineProps<{
 const emit = defineEmits<{ save: [payload: WishlistItemFormPayload, more: boolean]; close: [] }>();
 const { t } = useI18n();
 
+const modal = ref<{ root: HTMLElement | null } | null>(null);
+const { trapTab } = useWishlistDialog(modal, () => emit('close'));
+
 const uid = `wl-item-${Math.random().toString(36).slice(2, 9)}`;
+const modalTitle = computed(() => (props.mode === 'create' ? t('wlItemNewTitle') : t('wlItemEditTitle')));
 const title = ref(props.item?.title ?? '');
 const url = ref(props.item?.url ?? '');
 const description = ref(props.item?.description ?? '');
@@ -125,15 +141,32 @@ const imageUrl = ref<string | null>(props.item?.imageUrl ?? null);
 const localPreview = ref<string | null>(null);
 const previewSrc = computed(() => localPreview.value
   ?? (imageUrl.value ? (props.resolveImage ? props.resolveImage(imageUrl.value) : imageUrl.value) : ''));
+
+let uploadGen = 0;
+
 function setLocalPreview(file: File | null) {
   if (localPreview.value && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(localPreview.value);
   localPreview.value = file && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : null;
 }
+
 function removePhoto() {
+  uploadGen += 1;
+  uploading.value = false;
   imageUrl.value = null;
   setLocalPreview(null);
+  photoError.value = '';
 }
+
 const allowMultiple = ref(Boolean(props.item?.allowMultiple));
+const qtyMode = computed<'one' | 'many'>({
+  get: () => (allowMultiple.value ? 'many' : 'one'),
+  set: (value) => { allowMultiple.value = value === 'many'; },
+});
+const qtyOptions = computed(() => [
+  { value: 'one' as const, label: t('wlOne'), attrs: { 'data-testid': 'qty-option' } },
+  { value: 'many' as const, label: t('wlMany'), attrs: { 'data-testid': 'qty-option' } },
+]);
+
 const hot = ref(props.item?.priority === 'high');
 const titleError = ref(false);
 const urlError = ref(false);
@@ -142,15 +175,6 @@ const uploading = ref(false);
 const dragOver = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
 
-const isHttpUrl = (value: string) => {
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-  } catch {
-    return false;
-  }
-};
-
 function reset() {
   title.value = '';
   url.value = '';
@@ -158,7 +182,8 @@ function reset() {
   removePhoto();
   allowMultiple.value = false;
   hot.value = false;
-  photoError.value = '';
+  titleError.value = false;
+  urlError.value = false;
 }
 
 function submit(more: boolean) {
@@ -166,7 +191,7 @@ function submit(more: boolean) {
   const cleanTitle = title.value.trim();
   const cleanUrl = url.value.trim();
   titleError.value = !cleanTitle || cleanTitle.length > 160;
-  urlError.value = Boolean(cleanUrl) && !isHttpUrl(cleanUrl);
+  urlError.value = Boolean(cleanUrl) && !safeHttpUrl(cleanUrl);
   if (titleError.value || urlError.value) return;
   emit('save', {
     title: cleanTitle,
@@ -180,17 +205,24 @@ function submit(more: boolean) {
 defineExpose({ reset });
 
 async function attach(file: File) {
-  if (!file.type.startsWith('image/')) return;
+  if (!file.type.startsWith('image/')) {
+    photoError.value = t('wlPhotoNotImage');
+    return;
+  }
+  const gen = ++uploadGen;
   photoError.value = '';
   uploading.value = true;
   setLocalPreview(file);
   try {
-    imageUrl.value = (await uploadImage(file)).url;
+    const uploaded = await uploadImage(file);
+    if (gen !== uploadGen) return;
+    imageUrl.value = uploaded.url;
   } catch (cause) {
+    if (gen !== uploadGen) return;
     setLocalPreview(null);
     photoError.value = cause instanceof Error && cause.message ? cause.message : t('wlPhotoFailed');
   } finally {
-    uploading.value = false;
+    if (gen === uploadGen) uploading.value = false;
   }
 }
 
@@ -200,23 +232,28 @@ function onPick(event: Event) {
   input.value = '';
   if (file) void attach(file);
 }
+
 function onDrop(event: DragEvent) {
   dragOver.value = false;
   const file = event.dataTransfer?.files?.[0];
   if (file) void attach(file);
 }
 
-// Ctrl/Cmd+V anywhere while the modal is open attaches a picture from the clipboard.
+// Ctrl/Cmd+V anywhere while the modal (and its view) is active attaches a clipboard file.
 function onPaste(event: ClipboardEvent) {
-  const entry = Array.from(event.clipboardData?.items ?? []).find((item) => item.kind === 'file' && item.type.startsWith('image/'));
-  const file = entry?.getAsFile();
+  const items = Array.from(event.clipboardData?.items ?? []);
+  const imageItem = items.find((item) => item.kind === 'file' && item.type.startsWith('image/'));
+  const fileItem = imageItem ?? items.find((item) => item.kind === 'file');
+  const file = fileItem?.getAsFile() ?? event.clipboardData?.files?.[0] ?? null;
   if (!file) return;
   event.preventDefault();
   void attach(file);
 }
-onMounted(() => document.addEventListener('paste', onPaste));
+
+useActiveListener(document, 'paste', onPaste);
 onBeforeUnmount(() => {
-  document.removeEventListener('paste', onPaste);
+  uploadGen += 1;
+  uploading.value = false;
   setLocalPreview(null);
 });
 </script>

@@ -30,7 +30,7 @@ const guestItem = (over = {}) => ({
   fulfilled: false, order: 0, createdAt: '2026-01-01T00:00:00Z', isMine: false, removedByOwner: false, reservations: [], ...over,
 });
 const guestSnapshot = (items: unknown[] = [guestItem()], over: Record<string, unknown> = {}) => ({
-  viewerMode: 'guest', id: 't1', title: 'Мой ДР', description: '', eventDate: null, ownerName: 'Влад', revision: 1,
+  viewerMode: 'guest', id: 't1', title: 'Мой ДР', description: '', eventDate: null, ownerName: 'Влад',
   imageToken: 'img', imageTokenExpiresAt: new Date(Date.now() + 3_600_000).toISOString(), items, ...over,
 });
 const deferred = <T,>() => {
@@ -234,5 +234,27 @@ describe('PublicWishlistView', () => {
     slow.resolve(guestSnapshot());
     await flushPromises();
     expect(api.getPublic).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips loading when route token is empty or undefined', async () => {
+    (route.params as { token?: string }).token = undefined;
+    mountView();
+    await flushPromises();
+    expect(api.getPublic).not.toHaveBeenCalled();
+  });
+
+  it('resets the image token cache when the token changes', async () => {
+    const uuidA = '00000000-0000-0000-0000-000000000001.png';
+    const uuidB = '00000000-0000-0000-0000-000000000002.png';
+    api.getPublic
+      .mockResolvedValueOnce(guestSnapshot([guestItem({ id: 'i1', imageUrl: `/api/interactive-templates/t1/images/${uuidA}` })], { id: 't1', imageToken: 'img-1' }))
+      .mockResolvedValueOnce(guestSnapshot([guestItem({ id: 'i1', imageUrl: `/api/interactive-templates/t2/images/${uuidB}` })], { id: 't2', imageToken: 'img-2' }));
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.get('.wl-card-media img').attributes('src')).toContain('t=img-1');
+
+    route.params.token = 'tok2';
+    await flushPromises();
+    expect(wrapper.get('.wl-card-media img').attributes('src')).toContain('t=img-2');
   });
 });
