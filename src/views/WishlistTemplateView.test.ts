@@ -175,6 +175,33 @@ describe('WishlistTemplateView', () => {
     expect(hot().attributes('aria-pressed')).toBe('false');
   });
 
+  it('owner: a stale success arriving after the newest toggle settled does not poison the next rollback', async () => {
+    api.get.mockResolvedValue(snapshot('owner'));
+    let resolve1!: (v: unknown) => void;
+    let resolve2!: (v: unknown) => void;
+    let reject3!: (e: Error) => void;
+    api.updateItem
+      .mockReturnValueOnce(new Promise((r) => { resolve1 = r; }))
+      .mockReturnValueOnce(new Promise((r) => { resolve2 = r; }))
+      .mockReturnValueOnce(new Promise((_, r) => { reject3 = r; }));
+    const wrapper = mountView();
+    await flushPromises();
+    const hot = () => wrapper.findAll('[data-testid="wl-hot-toggle"]')[0]!;
+
+    await hot().trigger('click'); // → high (slow)
+    await hot().trigger('click'); // → normal
+    resolve2({ ...ownerItem('a', 0), priority: 'normal' });
+    await flushPromises();
+    resolve1({ ...ownerItem('a', 0), priority: 'high' }); // stale, after the newest settled
+    await flushPromises();
+    expect(hot().attributes('aria-pressed')).toBe('false');
+
+    await hot().trigger('click'); // → high, then fails
+    reject3(new Error('nope'));
+    await flushPromises();
+    expect(hot().attributes('aria-pressed')).toBe('false');
+  });
+
   it('owner: toggles fulfilled optimistically and rolls back with a toast on failure', async () => {
     api.get.mockResolvedValue(snapshot('owner'));
     let rejectFulfil!: (e: Error) => void;

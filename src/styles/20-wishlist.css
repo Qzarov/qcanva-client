@@ -16,8 +16,8 @@
   font-family: 'Noto Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
-.ui-modal.wl-modal { width: min(460px, 100%); padding: 20px; }
-.ui-modal.wl-modal.wl-modal-wide { width: min(560px, 100%); }
+.ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal { width: min(460px, 100%); padding: 20px; }
+.ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal.wl-modal-wide { width: min(560px, 100%); }
 
 .wl-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .wl-modal-head h2 { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
@@ -169,8 +169,8 @@
 .wl-modal :is(button, input, select, textarea, a):focus-visible { outline: 2px solid var(--ui-glass-accent-border); outline-offset: 2px; }
 
 @media (max-width: 480px) {
-  .ui-modal-backdrop { --ui-modal-padding: 8px; }
-  .ui-modal.wl-modal { padding: 16px; }
+  .ui-modal-backdrop.wl-modal-backdrop { --ui-modal-padding: 8px; }
+  .ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal { padding: 16px; }
   .wl-invite-row { grid-template-columns: 1fr; }
   .wl-member { grid-template-columns: 1fr auto; }
   .wl-member > .wl-role { display: none; }

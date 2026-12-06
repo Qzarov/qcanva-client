@@ -208,7 +208,8 @@ async function toggleHot(id: string) {
     if (hotGen.get(id) === gen) {
       hotBase.delete(id);
       patchItem(id, { priority: confirmed });
-    } else {
+    } else if (hotBase.has(id)) {
+      // A newer toggle is still in flight: its rollback must land on what the server now holds.
       hotBase.set(id, confirmed);
     }
   } catch (cause) {
@@ -234,7 +235,7 @@ async function setFulfilled(id: string, fulfilled: boolean) {
     if (fulfilledGen.get(id) === gen) {
       fulfilledBase.delete(id);
       patchItem(id, { fulfilled: confirmed });
-    } else {
+    } else if (fulfilledBase.has(id)) {
       fulfilledBase.set(id, confirmed);
     }
   } catch (cause) {
@@ -275,7 +276,7 @@ async function reorder(ids: string[]) {
     await wishlists.reorder(templateId.value, ids);
     if (gen === reorderGen) {
       reorderBase = null;
-    } else {
+    } else if (reorderBase) {
       reorderBase = nextOrder;
     }
   } catch (cause) {

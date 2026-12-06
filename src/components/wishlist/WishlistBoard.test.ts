@@ -336,10 +336,11 @@ describe('WishlistBoard add flow (failure keeps the input)', () => {
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
-  it('closes the modal after a plain successful save and hides the FAB while a modal is open', async () => {
+  it('closes the modal after a plain successful save and keeps the FAB mounted for focus return', async () => {
     const saveItem = vi.fn().mockResolvedValue(undefined);
     const { wrapper } = await openAdd(saveItem);
-    expect(wrapper.find('[data-testid="wl-fab"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="wl-fab"]').exists()).toBe(true);
+    expect(document.querySelector('.ui-modal-backdrop.wl-modal-backdrop')).not.toBeNull();
     expect(document.querySelector('.ui-modal-backdrop')).not.toBeNull();
     (document.querySelector('[data-testid="item-save"]') as HTMLElement).click();
     await flushPromises();

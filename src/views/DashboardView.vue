@@ -8750,13 +8750,10 @@ export default defineComponent({
         || first.kind === 'html-document'
         || first.kind === 'text-document'
         || first.kind === 'interactive-template'
-        || first.kind === 'board'
-        || first.kind === 'sheet'
         || first.kind === 'wishlist'
       )) {
-        const shareKind = (first.kind === 'board' || first.kind === 'sheet' || first.kind === 'wishlist')
-          ? 'interactive-template'
-          : first.kind;
+        // Only wishlists are routed from their Drive kind; boards and sheets keep their previous behaviour.
+        const shareKind = first.kind === 'wishlist' ? 'interactive-template' : first.kind;
         void openResourceShareModal(shareKind, first.id);
       }
     };

@@ -1,5 +1,5 @@
 <template>
-  <UiModal ref="modal" class="wl-modal wl-modal-wide" :backdrop-class="backdropClass" :label="t('wlShareTitle')" @close="emit('close')" @keydown.tab="trapTab">
+  <UiModal ref="modal" class="wl-modal wl-modal-wide" :backdrop-class="backdropClass ? `wl-modal-backdrop ${backdropClass}` : 'wl-modal-backdrop'" :label="t('wlShareTitle')" @close="emit('close')" @keydown.tab="trapTab">
     <header class="wl-modal-head">
       <h2>{{ t('wlShareTitle') }}</h2>
       <UiIconButton :label="t('wlClose')" variant="clear" class="wl-close-btn" data-testid="modal-close" @click="emit('close')">
