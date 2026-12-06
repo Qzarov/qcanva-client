@@ -1,4 +1,4 @@
-> Сверено с `q-space` @ 7f83f24 + `feat/explorer-albums-gallery-redesign`, 2026-11-27.
+> Сверено с `q-space` @ 7f83f24 + `feat/explorer-albums-gallery-redesign` + `feat/wishlist-template`, 2026-12-07.
 
 # Функциональная карта веб-клиента QCanva (qcanva-client)
 
@@ -215,6 +215,27 @@
 
 ---
 
+## 9a. Вишлист
+
+Тип шаблона `wishlist`. Экраны делят одну доску `WishlistBoard`; все вызовы хаба идут через `wishlists.*` в `src/api/client.ts`. Стили — `src/styles/21-wishlist-board.css` (доска) и `src/styles/20-wishlist.css` (модалки).
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Создание вишлиста: плитка «Вишлист» в диалоге «Добавить» и в выборе шаблона | в интерфейсе | `src/components/dashboard/DashboardAddDialog.vue`, `src/components/dashboard/InteractiveTemplatePicker.vue` | `POST /api/interactive-templates` |
+| Экран владельца и редактора `/templates/:id`: шапка (название, дата, заметка), карточки желаний, фильтры «Все» / «🔥 Оч хочу», круглая зелёная кнопка «+». Владелец видит желания «вслепую»: кто и что забронировал, хаб не отдаёт | в интерфейсе | `src/views/WishlistTemplateView.vue`, `src/components/wishlist/WishlistBoard.vue`, `src/components/wishlist/WishlistCard.vue` | `GET /api/interactive-templates/:id/wishlist` |
+| Шапка: правка названия, даты события и длинной заметки; заметка выше 152 px (108 px на телефоне) сворачивается под «Развернуть заметку и размеры» | в интерфейсе | `src/components/wishlist/WishlistHero.vue`, `src/components/wishlist/WishlistHeaderModal.vue` | `PATCH /api/interactive-templates/:id/wishlist/settings` |
+| Желание: добавление, правка (название, ссылка, фото — загрузка, перетаскивание или Ctrl+V, комментарий, «Сколько?», «🔥 Оч хочу»), «Сохранить и добавить ещё» (при ошибке введённое остаётся), удаление с подтверждением | в интерфейсе | `src/components/wishlist/WishlistItemModal.vue`, `src/views/WishlistTemplateView.vue` | `POST`, `PATCH`, `DELETE /api/interactive-templates/:id/wishlist/items` |
+| Один клик по 🔥 на карточке меняет приоритет; «Исполнено» и «Вернуть» (секция «Исполненные желания») меняют статус; оба действия применяются сразу и откатываются с уведомлением при ошибке | в интерфейсе | `src/views/WishlistTemplateView.vue` | `PATCH /api/interactive-templates/:id/wishlist/items/:itemId` |
+| Порядок карточек: перетаскивание на десктопе и кнопки «Выше» / «Ниже» (только при фильтре «Все») | в интерфейсе | `src/components/wishlist/WishlistCard.vue`, `src/views/WishlistTemplateView.vue` | `PUT /api/interactive-templates/:id/wishlist/order` |
+| «Спалить сюрприз» (только владелец): красный глаз на карточке, вопрос, затем «Дарить будут?!!!» или «Кто дарит?!!!»; ответ показывается в рамке с «Скрыть» и не хранится после перезагрузки | в интерфейсе | `src/components/wishlist/WishlistSpoilModal.vue`, `src/components/wishlist/WishlistBoard.vue` | `POST /api/interactive-templates/:id/wishlist/items/:itemId/reveal` |
+| Гостевой вид для читателя (роль `read`) в приложении: фильтры «Свободные» / «Мои брони», бронь и «Отменить мою бронь», секция «Убрано владельцем (бронь осталась)» | в интерфейсе | `src/views/WishlistTemplateView.vue`, `src/components/wishlist/WishlistReserveModal.vue` | `POST /api/interactive-templates/:id/wishlist/items/:itemId/reserve`, `DELETE .../reservations/:reservationId` |
+| Публичная страница `/w/:token` без входа: гость называет себя и бронирует; токен брони хранится в браузере и отправляется при загрузке и отмене; «Этот подарок уже забронировали» при конфликте; страница сама обновляется, когда вкладка снова видна | в интерфейсе | `src/views/PublicWishlistView.vue`, `src/composables/useWishlistClaims.ts`, `src/composables/useWishlistGuestActions.ts` | `GET /api/wishlists/public/:token`, `POST .../items/:itemId/reserve`, `DELETE .../reservations/:reservationId` |
+| Владелец, открывший свою публичную ссылку, видит доску без броней, плашку «Это ваш вишлист — брони скрыты, чтобы не испортить сюрприз» и ссылку «Открыть для редактирования» | в интерфейсе | `src/views/PublicWishlistView.vue` | `GET /api/wishlists/public/:token` |
+| Картинки желаний по токену ресурса (на публичной странице токен обновляется через ссылку) | в интерфейсе | `src/views/PublicWishlistView.vue`, `src/composables/useResourceImageTokens.ts` | `POST /api/wishlists/public/:token/image-token` |
+| «Поделиться»: публичная ссылка (вкл/выкл, перевыпуск, копирование) и доступ по email; редактору показывается, что ссылкой управляет владелец | в интерфейсе | `src/components/wishlist/WishlistShareModal.vue` | `POST /api/interactive-templates/:id/wishlist/public-link` |
+
+---
+
 ## 10. Совместная работа и чат
 
 | Функция | Статус | Где в коде | Эндпоинт хаба |
@@ -332,8 +353,6 @@
 
 | Функция src/api | Эндпоинт | Файл |
 |---|---|---|
-| `wishlists.get`, `updateSettings`, `addItem`, `updateItem`, `deleteItem`, `reorder`, `reveal`, `reserveInternal`, `cancelInternal` | `/api/interactive-templates/:id/wishlist/*` (до экранов вишлиста) | `src/api/client.ts` |
-| `wishlists.getPublic`, `reservePublic`, `cancelPublic`, `refreshPublicImageToken` | `/api/wishlists/public/:token/*` (до публичной страницы) | `src/api/client.ts` |
 | `auth.refreshToken` | `POST /api/auth/refresh-token` | `src/api/client.ts` |
 | `auth.me` | `GET /api/auth/me` | `src/api/client.ts` |
 | `htmlDocuments.createGroup` | `POST /api/resource-folders` | `src/api/client.ts` |
