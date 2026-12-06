@@ -29,7 +29,7 @@
 | Получение списка собственных и доступных канвасов | в интерфейсе | `src/views/DashboardView.vue` | `GET /api/canvas` |
 | Получение списка HTML-документов пользователя | в интерфейсе | `src/views/DashboardView.vue` | `GET /api/html-documents` |
 | Получение списка текстовых документов пользователя | в интерфейсе | `src/views/DashboardView.vue` | `GET /api/text-documents` |
-| Получение списка интерактивных шаблонов (доски, листы) | в интерфейсе | `src/views/DashboardView.vue` | `GET /api/interactive-templates` |
+| Получение списка интерактивных шаблонов (доски, листы, вишлисты) | в интерфейсе | `src/views/DashboardView.vue` | `GET /api/interactive-templates` |
 | Получение списка публичных ресурсов (без авторизации) | в интерфейсе | `src/views/DashboardView.vue` | `GET /api/canvas`, `GET /api/html-documents/public`, `GET /api/text-documents/public` |
 | Создание нового канваса | в интерфейсе | `src/views/DashboardView.vue` | `POST /api/canvas` |
 | Создание нового HTML-документа | в интерфейсе | `src/views/DashboardView.vue` | `POST /api/html-documents` |
