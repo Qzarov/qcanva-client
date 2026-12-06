@@ -12,7 +12,9 @@
       :aria-label="title"
       tabindex="-1"
     >
-      <button type="button" class="access-request-dialog-close" :aria-label="t('close')" @click="close">×</button>
+      <button type="button" class="access-request-dialog-close" :aria-label="t('close')" @click="close">
+        <X :size="18" aria-hidden="true" />
+      </button>
 
       <div class="access-request-dialog-icon" aria-hidden="true">
         <Lock :size="28" :stroke-width="1.5" />
@@ -52,7 +54,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { Lock } from '@lucide/vue';
+import { Lock, X } from '@lucide/vue';
 import { accessRequests, type ResourceType } from '../api/client';
 import { useI18n } from '../composables/useI18n';
 
@@ -140,3 +142,63 @@ async function submit() {
   }
 }
 </script>
+
+<style scoped>
+.access-request-backdrop {
+  background: var(--ui-modal-scrim, rgba(6, 10, 8, 0.62));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.access-request-dialog {
+  border-radius: 16px;
+  border: 1px solid var(--ui-modal-border, rgba(255, 255, 255, 0.16));
+  background: var(--ui-glass-tint), var(--ui-modal-surface, var(--ui-surface-solid));
+  box-shadow: var(--ui-shadow);
+  color: var(--ui-text);
+}
+
+.access-request-dialog-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--ui-text-muted);
+}
+
+.access-request-dialog-close:hover {
+  background: var(--ui-glass-btn-hover);
+  color: var(--ui-text);
+}
+
+.access-gate-select {
+  color-scheme: dark;
+  background-color: var(--ui-surface-solid, #1e2024);
+  color: var(--ui-text, #f1f5f9);
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
+}
+
+:global(:root[data-theme='light']) .access-gate-select {
+  color-scheme: light;
+  background-color: var(--ui-surface-solid, #ffffff);
+  color: var(--ui-text, #172019);
+}
+
+.access-gate-select option,
+.access-gate-select optgroup {
+  background-color: var(--ui-surface-solid, #1e2024);
+  color: var(--ui-text, #f1f5f9);
+}
+
+:global(:root[data-theme='light']) .access-gate-select option,
+:global(:root[data-theme='light']) .access-gate-select optgroup {
+  background-color: var(--ui-surface-solid, #ffffff);
+  color: var(--ui-text, #172019);
+}
+
+.access-gate-btn-primary {
+  background: var(--ui-modal-cta-bg, var(--ui-brand));
+  color: var(--ui-modal-cta-on, #06180a);
+  border-color: transparent;
+  font-weight: 600;
+}
+</style>

@@ -17,7 +17,7 @@
     <header class="dashboard-modal-head dashboard-add-head">
       <h3>{{ t('add') }}</h3>
       <button type="button" class="dashboard-modal-close" :aria-label="t('close')" @click="emit('close')">
-        <X :size="16" aria-hidden="true" />
+        <X :size="18" aria-hidden="true" />
       </button>
     </header>
 

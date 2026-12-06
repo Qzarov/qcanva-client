@@ -324,7 +324,9 @@ function getReplicaStateText(rep: ReplicaPlace): string {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--ui-modal-scrim, rgba(6, 10, 8, 0.62));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   padding: 16px;
   box-sizing: border-box;
 }
@@ -332,30 +334,34 @@ function getReplicaStateText(rep: ReplicaPlace): string {
 .drive-properties-dialog {
   position: relative;
   width: 100%;
-  max-width: 480px;
-  max-height: 90vh;
-  max-height: 90dvh;
-  overflow-y: auto;
+  max-width: 460px;
+  max-height: 82vh;
+  max-height: 82dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   box-sizing: border-box;
-  padding: 24px;
+  padding: 0;
   border-radius: 16px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-surface-elevated);
+  border: 1px solid var(--ui-modal-border, rgba(255, 255, 255, 0.16));
+  background: var(--ui-glass-tint), var(--ui-modal-surface, var(--ui-surface-solid));
   color: var(--ui-text);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--ui-shadow);
 }
 
 .drive-properties-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 20px;
+  padding: 14px 16px 12px 18px;
+  border-bottom: 1px solid var(--ui-modal-divider, var(--ui-border));
+  flex-shrink: 0;
 }
 
 .drive-properties-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
   line-height: 1.3;
   color: var(--ui-text);
@@ -378,24 +384,51 @@ function getReplicaStateText(rep: ReplicaPlace): string {
 }
 
 .drive-properties-close-btn:hover {
-  background: var(--ui-surface-subtle);
+  background: var(--ui-glass-btn-hover);
   color: var(--ui-text);
 }
 
 .drive-properties-loading {
-  padding: 24px 0;
+  padding: 24px 18px;
   text-align: center;
   color: var(--ui-text-muted);
   font-size: 14px;
 }
 
 .drive-properties-error {
+  margin: 16px 18px;
   padding: 16px;
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--ui-surface-subtle);
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
   color: var(--ui-danger);
   font-size: 14px;
+}
+
+.drive-properties-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 18px 20px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36)) transparent;
+}
+
+.drive-properties-content::-webkit-scrollbar {
+  width: 6px;
+}
+
+.drive-properties-content::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.drive-properties-content::-webkit-scrollbar-thumb {
+  background: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36));
+  border-radius: 999px;
+}
+
+.drive-properties-content::-webkit-scrollbar-thumb:hover {
+  background: var(--ui-modal-scrollbar-thumb-hover, rgba(68, 207, 110, 0.62));
 }
 
 .drive-properties-error-title {
@@ -581,7 +614,7 @@ function getReplicaStateText(rep: ReplicaPlace): string {
     width: 100%;
     border-radius: 16px 16px 0 0;
     max-height: 85dvh;
-    padding: 20px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+    padding: 0 0 env(safe-area-inset-bottom, 0px);
     border-bottom: none;
     border-left: none;
     border-right: none;

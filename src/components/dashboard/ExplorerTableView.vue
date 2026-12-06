@@ -158,6 +158,18 @@
         </template>
         <span v-else class="exp-cell muted">—</span>
       </span>
+
+      <button
+        v-if="showRowMenuButton && effectiveSelected.length <= 1"
+        type="button"
+        class="exp-row-more-btn"
+        :title="t('groupActions')"
+        :aria-label="t('groupActions')"
+        :data-row-menu-btn="row.key"
+        @click.stop="onRowMoreClick($event, row, index)"
+      >
+        <MoreHorizontal :size="15" aria-hidden="true" />
+      </button>
     </div>
   </div>
 </template>
@@ -193,7 +205,7 @@ export interface ExplorerTableRow<T = unknown> {
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { File as FileIcon, Folder, Image as ImageIcon, Video } from '@lucide/vue';
+import { File as FileIcon, Folder, Image as ImageIcon, MoreHorizontal, Video } from '@lucide/vue';
 import { formatFileSize, getFileExtension } from '../../api/drive';
 import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
 import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload, type GroupDragSource } from '../../composables/useExplorerGroupDnd';
@@ -215,12 +227,14 @@ const props = withDefaults(defineProps<{
   dragSource?: GroupDragSource;
   emptyText?: string;
   allowEmptyContextMenu?: boolean;
+  showRowMenuButton?: boolean;
 }>(), {
   hideSource: false,
   hideAlbums: false,
   disableAlbumSort: false,
   dragSource: 'explorer',
   allowEmptyContextMenu: false,
+  showRowMenuButton: true,
 });
 
 const emit = defineEmits<{
@@ -301,11 +315,11 @@ const effectiveSelected = computed(() => props.selectedKeys ?? internalSelected.
 const selectedSet = computed(() => new Set(effectiveSelected.value));
 const draggingKeys = computed(() => new Set(activeDrag.value?.keys ?? []));
 
-const isFolderRow = (row: ExplorerTableRow) => Boolean(row.isFolder || row.kind === 'folder');
+const isFolderRow = (row: ExplorerTableRow) => Boolean(row.isFolder || row.kind === 'folder' || row.kind === 'yandex-folder');
 const isResourceKind = (kind: string) => ['canvas', 'text-document', 'html-document', 'board', 'sheet', 'interactive-template'].includes(kind);
 const isVideoRow = (row: ExplorerTableRow) => isVideoFile({ name: row.name, kind: row.kind });
 const isImageRow = (row: ExplorerTableRow) => isPictureFile({ name: row.name, kind: row.kind });
-const isMarkdownRow = (row: ExplorerTableRow) => row.kind === 'file' && isMarkdownFile({ name: row.name });
+const isMarkdownRow = (row: ExplorerTableRow) => (row.kind === 'file' || row.kind === 'yandex-file') && isMarkdownFile({ name: row.name });
 
 function rowTypeLabel(row: ExplorerTableRow): string {
   if (row.typeLabel) return row.typeLabel;
@@ -327,8 +341,18 @@ function formatDate(value?: string | null): string {
   return formatFileDateTime(value, locale.value) || '—';
 }
 
+function stripLeadingHashes(value: string): string {
+  return value.replace(/^#+/, '').trim();
+}
+
 function normalizedAlbums(row: ExplorerTableRow): ExplorerAlbumRef[] {
-  return (row.albumNames ?? []).map((entry) => (typeof entry === 'string' ? { name: entry } : entry));
+  return (row.albumNames ?? [])
+    .map((entry) => {
+      const refEntry = typeof entry === 'string' ? { name: entry } : entry;
+      const cleanName = stripLeadingHashes(refEntry.name);
+      return { ...refEntry, name: cleanName || refEntry.name };
+    })
+    .filter((entry) => Boolean(entry.name));
 }
 
 function compareRows(a: ExplorerTableRow, b: ExplorerTableRow): number {
@@ -431,6 +455,14 @@ function onRowContextMenu(event: MouseEvent, row: ExplorerTableRow, index: numbe
     focusIdx.value = index;
     commitSelection([row.key]);
   }
+  emit('contextmenu', event, row);
+}
+
+function onRowMoreClick(event: MouseEvent, row: ExplorerTableRow, index: number): void {
+  if (effectiveSelected.value.length > 1) return;
+  anchorIdx.value = index;
+  focusIdx.value = index;
+  commitSelection([row.key]);
   emit('contextmenu', event, row);
 }
 
@@ -669,6 +701,7 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
 }
 
 .exp-row {
+  position: relative;
   height: 34px;
   border-radius: 8px;
   font-size: 12.5px;
@@ -677,6 +710,48 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
   user-select: none;
   border: 1px solid transparent;
   transition: background-color 0.08s ease, border-color 0.08s ease;
+}
+.exp-row-more-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid var(--ui-glass-border, var(--ui-border));
+  background: var(--ui-surface-solid);
+  color: var(--ui-text-secondary);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+.exp-row:hover .exp-row-more-btn,
+.exp-row:focus-within .exp-row-more-btn,
+.exp-row.selected .exp-row-more-btn {
+  opacity: 1;
+  pointer-events: auto;
+}
+.exp-row-more-btn:hover {
+  background: var(--ui-glass-btn-hover, var(--ui-surface-subtle));
+  color: var(--ui-text);
+}
+.exp-row-more-btn:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .exp-row,
+  .exp-row-more-btn {
+    transition: none;
+  }
 }
 .exp-row:hover {
   background: var(--ui-glass-btn-hover, var(--ui-surface-subtle));

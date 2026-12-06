@@ -471,7 +471,9 @@ describe('PhotoPanel', () => {
     );
     const w = await setup('f1');
     const ml = w.get('[data-testid="photo-panel-ml"]');
-    expect(ml.text()).toContain('ИИ-разметка');
+    expect(ml.text()).toContain('Теги');
+    expect(ml.text()).not.toContain('ИИ-разметка');
+    expect(ml.text()).not.toContain('#');
     expect(w.get('[data-testid="photo-ml-model"]').text()).toBe('gemini-2.5-flash');
     expect(w.get('[data-testid="photo-ml-caption"]').text()).toBe('Солнечный закат над горным озером');
     expect(w.get('[data-testid="photo-ml-ocr"]').text()).toContain('ALTAI CAMP 2026');
@@ -482,7 +484,7 @@ describe('PhotoPanel', () => {
     await tagBtns[1]!.trigger('click');
     expect(w.emitted('select-tag')).toEqual([['горы']]);
 
-    // Pending ML indexing state (RU & EN)
+    // Pending tag indexing state (RU & EN)
     detailsMock.mockResolvedValueOnce(
       mkDetails({
         item: mkItem({ fileId: 'f2' }),
@@ -491,13 +493,13 @@ describe('PhotoPanel', () => {
     );
     await w.setProps({ fileId: 'f2' });
     await flushPromises();
-    expect(w.get('[data-testid="photo-ml-empty"]').text()).toBe('Ожидает ML-индексации');
+    expect(w.get('[data-testid="photo-ml-empty"]').text()).toBe('Ожидает индексации тегов');
 
     const i18n = await import('../../composables/useI18n');
     i18n.useI18n().setLocale('en');
     await flushPromises();
-    expect(w.get('[data-testid="photo-panel-ml"]').text()).toContain('AI & ML Info');
-    expect(w.get('[data-testid="photo-ml-empty"]').text()).toBe('Pending ML indexing');
+    expect(w.get('[data-testid="photo-panel-ml"]').text()).toContain('Tags');
+    expect(w.get('[data-testid="photo-ml-empty"]').text()).toBe('Pending tag indexing');
 
     // Empty / clip_only without tags
     detailsMock.mockResolvedValueOnce(
@@ -509,11 +511,11 @@ describe('PhotoPanel', () => {
     await w.setProps({ fileId: 'f3' });
     await flushPromises();
     expect(w.get('[data-testid="photo-ml-model"]').text()).toBe('ViT-B-32__openai');
-    expect(w.get('[data-testid="photo-ml-empty"]').text()).toBe('No ML tags detected');
+    expect(w.get('[data-testid="photo-ml-empty"]').text()).toBe('No tags yet');
 
     i18n.useI18n().setLocale('ru');
     await flushPromises();
-    expect(w.get('[data-testid="photo-ml-empty"]').text()).toBe('ML-теги не определены');
+    expect(w.get('[data-testid="photo-ml-empty"]').text()).toBe('Теги не заданы');
   });
 
   it('Item 4: enables favorite heart toggle for Yandex fallback items via explorer layout prefs', async () => {
@@ -657,11 +659,42 @@ describe('PhotoPanel', () => {
     const mapLink = exifSec.get('[data-panel-gps-map]');
     expect(mapLink.attributes('href')).toContain('openstreetmap.org');
 
-    const mlSec = wrapper.get('[data-panel-section="ml"]');
-    expect(mlSec.get('[data-testid="photo-ml-model"]').text()).toBe('ViT-B-32__openai');
-    expect(mlSec.get('[data-testid="photo-ml-source"]').text()).toBe('clip');
-    expect(mlSec.findAll('[data-testid="photo-ml-people-tag"]').map((b) => b.text())).toEqual(['семья', 'женщина']);
-    expect(mlSec.findAll('[data-testid="photo-ml-tag"]').map((b) => b.text())).toEqual(['на улице', 'пейзаж']);
+    const tagsSec = wrapper.get('[data-panel-section="tags"]');
+    expect(tagsSec.get('[data-testid="photo-ml-model"]').text()).toBe('ViT-B-32__openai');
+    expect(tagsSec.get('[data-testid="photo-ml-source"]').text()).toBe('clip');
+    expect(tagsSec.find('[data-testid="photo-ml-people"]').exists()).toBe(false);
+    expect(tagsSec.findAll('[data-testid="photo-ml-tag"]').map((b) => b.text())).toEqual([
+      'семья',
+      'женщина',
+      'на улице',
+      'пейзаж',
+    ]);
+    expect(tagsSec.text()).not.toContain('#');
+
+    // #7: Merges mlPeopleTags + mlAttributeTags + manual tags into single unified block with deduplication & stripped #
+    detailsMock.mockResolvedValueOnce({
+      ...mkDetails({
+        item: mkItem({ fileId: 'f-unified' }),
+        ai: {
+          status: 'ready',
+          caption: null,
+          tags: [],
+          peopleTags: ['#Семья'],
+          attributeTags: ['##природа', 'семья'],
+          ocrText: null,
+          model: null,
+          source: null,
+        },
+      }),
+      tags: ['#отпуск', 'Природа'],
+    } as never);
+    await wrapper.setProps({ fileId: 'f-unified' });
+    await flushPromises();
+    expect(wrapper.findAll('[data-testid="photo-ml-tag"]').map((b) => b.text())).toEqual([
+      'Семья',
+      'природа',
+      'отпуск',
+    ]);
 
     // Yandex fallback item shows GPS map link and MD5 without calling Q Space details API
     wrapper.unmount();

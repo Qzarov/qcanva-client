@@ -249,7 +249,14 @@ const isHeadroomHidden = computed(() =>
   !open.value && !props.forceVisible && (props.hidden || prefs.headroomHidden.value),
 );
 
+function keepHeaderVisible(): void {
+  if (prefs.headroomHidden.value) {
+    prefs.setHeadroomHidden(false);
+  }
+}
+
 watch(open, (val) => {
+  keepHeaderVisible();
   emit('menu-open', val);
 });
 
@@ -261,6 +268,7 @@ function updatePopTop(): void {
 }
 
 function toggleMenu(): void {
+  keepHeaderVisible();
   if (!open.value) updatePopTop();
   open.value = !open.value;
 }
@@ -272,6 +280,7 @@ watch(pillValue, () => {
 
 function closeMenu(returnFocus = false): void {
   if (!open.value) return;
+  keepHeaderVisible();
   stopDrag?.();
   open.value = false;
   if (returnFocus) void nextTick(() => pill.value?.focus());
@@ -337,6 +346,8 @@ onBeforeUnmount(() => {
     :class="{ 'is-hidden': isHeadroomHidden, 'is-active': open || hasActiveCustomizations }"
     role="group"
     :aria-label="t('photosViewBarLabel')"
+    @pointerdown="keepHeaderVisible"
+    @click="keepHeaderVisible"
   >
     <div ref="root" class="pvb-popwrap" @keydown="onMenuKeydown" @focusout="onFocusOut">
       <button

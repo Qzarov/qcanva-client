@@ -1128,3 +1128,164 @@
     animation: none;
   }
 }
+
+/* ===== Canonical Popup & Modal Design System (aligned with GalleryUploadFolderPicker) ===== */
+.dashboard-modal-backdrop,
+.access-request-backdrop {
+  background: var(--ui-modal-scrim, rgba(6, 10, 8, 0.62));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.dashboard-modal,
+.dashboard-view .dashboard-modal,
+.access-request-dialog {
+  border-radius: 16px;
+  border: 1px solid var(--ui-modal-border, rgba(255, 255, 255, 0.16));
+  background: var(--ui-glass-tint), var(--ui-modal-surface, var(--ui-surface-solid));
+  box-shadow: var(--ui-shadow);
+  color: var(--ui-text);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.dashboard-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--ui-modal-divider, var(--ui-border));
+}
+
+.dashboard-modal-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ui-text);
+}
+
+.dashboard-modal-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ui-text-muted);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.dashboard-modal-close:hover {
+  background: var(--ui-glass-btn-hover);
+  color: var(--ui-text);
+}
+
+.dashboard-modal-close:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+.dashboard-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ui-modal-divider, var(--ui-border));
+}
+
+.dashboard-modal-actions .btn-ghost,
+.dashboard-view .dashboard-modal-actions .btn-ghost {
+  padding: 8px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
+  background: var(--ui-glass-btn-bg);
+  color: var(--ui-text);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.dashboard-modal-actions .btn-ghost:hover:not(:disabled),
+.dashboard-view .dashboard-modal-actions .btn-ghost:hover:not(:disabled) {
+  background: var(--ui-glass-btn-hover);
+}
+
+.dashboard-modal-actions .btn-primary,
+.dashboard-view .dashboard-modal-actions .btn-primary {
+  padding: 8px 14px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: var(--ui-modal-cta-bg, var(--ui-brand));
+  color: var(--ui-modal-cta-on, #06180a);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.dashboard-modal-actions .btn-primary:hover:not(:disabled),
+.dashboard-view .dashboard-modal-actions .btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.dashboard-modal,
+.dashboard-modal .folder-parent-list {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36)) transparent;
+}
+
+.dashboard-modal::-webkit-scrollbar,
+.dashboard-modal .folder-parent-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.dashboard-modal::-webkit-scrollbar-track,
+.dashboard-modal .folder-parent-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dashboard-modal::-webkit-scrollbar-thumb,
+.dashboard-modal .folder-parent-list::-webkit-scrollbar-thumb {
+  background: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36));
+  border-radius: 999px;
+}
+
+.dashboard-modal::-webkit-scrollbar-thumb:hover,
+.dashboard-modal .folder-parent-list::-webkit-scrollbar-thumb:hover {
+  background: var(--ui-modal-scrollbar-thumb-hover, rgba(68, 207, 110, 0.62));
+}
+
+/* Solid readable dropdowns for AccessGate & AccessRequestDialog across Dark/Light themes */
+.access-gate-select {
+  color-scheme: dark;
+  background-color: var(--ui-modal-surface, var(--ui-surface-solid));
+  color: var(--ui-text);
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
+}
+
+:root[data-theme='light'] .access-gate-select {
+  color-scheme: light;
+  background-color: var(--ui-surface-solid, #ffffff);
+  color: var(--ui-text, #172019);
+}
+
+.access-gate-select option,
+.access-gate-select optgroup {
+  background-color: var(--ui-surface-solid, #1e2024);
+  color: var(--ui-text, #f1f5f9);
+}
+
+:root[data-theme='light'] .access-gate-select option,
+:root[data-theme='light'] .access-gate-select optgroup {
+  background-color: var(--ui-surface-solid, #ffffff);
+  color: var(--ui-text, #172019);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-modal-close {
+    transition: none;
+  }
+}

@@ -122,6 +122,24 @@ export type OutgoingShareItemDto = {
   updatedAt?: string;
 };
 
+export type OutgoingShareContainedItemDto = {
+  id: string;
+  name: string;
+  kind: string;
+  origin: 'qspace' | 'yandex' | 'resource';
+  mime?: string | null;
+  sizeBytes?: number | null;
+  path?: string | null;
+};
+
+export type OutgoingShareItemsResponseDto = {
+  targetType: ShareTargetType;
+  targetId: string;
+  title: string;
+  totalCount: number;
+  items: OutgoingShareContainedItemDto[];
+};
+
 export type PublicShareItemDto = {
   id?: string | null;
   key?: string;
@@ -269,6 +287,13 @@ export const sharesApi = {
 
   outgoing: () =>
     request<{ items: OutgoingShareItemDto[] }>('/shares/outgoing'),
+
+  outgoingItems: (targetType: ShareTargetType, targetId: string) => {
+    const search = new URLSearchParams();
+    search.set('targetType', targetType);
+    search.set('targetId', targetId);
+    return request<OutgoingShareItemsResponseDto>(`/shares/outgoing/items?${search.toString()}`);
+  },
 
   getPublic: (token: string, opts?: { subFolderId?: string; subPath?: string }) => {
     const search = new URLSearchParams();

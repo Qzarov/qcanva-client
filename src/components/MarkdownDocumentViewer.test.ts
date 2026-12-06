@@ -326,9 +326,9 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     const { downloadDriveFile } = await import('../api/drive');
     expect(downloadDriveFile).not.toHaveBeenCalled();
 
-    // Download via actions menu
+    // Download via unified ExplorerContextMenu opened by ⋯ button
     await mdCard.get('[data-space-file-menu="q:file:f-md-space"]').trigger('click');
-    await mdCard.get('[data-action="download"]').trigger('click');
+    await wrapper.get('[data-explorer-context-menu] [data-ctx-action="download"]').trigger('click');
     await flushPromises();
     expect(downloadDriveFile).toHaveBeenCalledWith('f-md-space', 'План.md');
   });
@@ -374,9 +374,9 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     const { downloadYandexLink } = await import('../api/yandexDisk');
     expect(downloadYandexLink).not.toHaveBeenCalled();
 
-    // Download via actions menu still works
+    // Download via unified ExplorerContextMenu opened by ⋯ button
     await mdCard.get('[data-yandex-file-menu="/readme.md"]').trigger('click');
-    await mdCard.get('[data-action="download"]').trigger('click');
+    await wrapper.get('[data-explorer-context-menu] [data-ctx-action="download"]').trigger('click');
     await flushPromises();
     expect(downloadYandexLink).toHaveBeenCalledWith('https://downloader.disk.yandex.ru/disk/readme.md', 'readme.md');
     localStorage.removeItem('token');

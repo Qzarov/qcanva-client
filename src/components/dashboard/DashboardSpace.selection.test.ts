@@ -140,21 +140,25 @@ describe('DashboardSpace selection', () => {
     expect(wrapper.find('[data-explorer-context-menu]').exists()).toBe(true);
     expect(wrapper.find('[data-ctx-header]').exists()).toBe(false);
 
-    // Right-click already-selected item in multi-selection preserves selection and opens menu for all
-    await wrapper.setProps({ selectedKeys: ['q:text-document:doc-1', 'q:file:f-pdf'] });
-    await docCard.trigger('contextmenu');
-    expect(wrapper.emitted('update:selectedKeys')).toHaveLength(3);
-    expect(wrapper.find('[data-explorer-context-menu]').exists()).toBe(true);
-    expect(wrapper.find('[data-ctx-header]').exists()).toBe(true);
-    expect(wrapper.find('[data-ctx-action="move"]').exists()).toBe(true);
+    // Single-select right-click opens unified ExplorerContextMenu with move-unified & delete
+    expect(wrapper.find('[data-ctx-action="move-unified"]').exists()).toBe(true);
     expect(wrapper.find('[data-ctx-action="delete"]').exists()).toBe(true);
+    await wrapper.get('[data-ctx-action="move-unified"]').trigger('click');
+    expect(wrapper.emitted('move')?.[0]).toEqual([['q:file:f-pdf']]);
 
-    await wrapper.get('[data-ctx-action="move"]').trigger('click');
-    expect(wrapper.emitted('move')?.[0]).toEqual([['q:text-document:doc-1', 'q:file:f-pdf']]);
-
-    await docCard.trigger('contextmenu');
+    await fileCard.trigger('contextmenu');
     await wrapper.get('[data-ctx-action="delete"]').trigger('click');
-    expect(wrapper.emitted('delete')?.[0]).toEqual([['q:text-document:doc-1', 'q:file:f-pdf']]);
+    expect(wrapper.emitted('delete')?.[0]).toEqual([['q:file:f-pdf']]);
+
+    // Right-click already-selected item in multi-selection (> 1) suppresses vertical menu and emits show-multiselect-bar
+    await wrapper.setProps({ selectedKeys: ['q:text-document:doc-1', 'q:file:f-pdf'] });
+    await docCard.trigger('contextmenu', { clientX: 220, clientY: 180 });
+    expect(wrapper.find('[data-explorer-context-menu]').exists()).toBe(false);
+    expect(wrapper.emitted('show-multiselect-bar')?.[0]?.[0]).toMatchObject({
+      x: 220,
+      y: 180,
+      keys: ['q:text-document:doc-1', 'q:file:f-pdf'],
+    });
 
     // hideHeader omits .folder-manager-top and exposes header/action methods
     await wrapper.setProps({ hideHeader: true });

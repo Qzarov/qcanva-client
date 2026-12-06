@@ -43,6 +43,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .dashboard-central-shell {
+  position: relative;
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -61,10 +62,9 @@
   max-width: 100%;
 }
 .dashboard-central-shell .app-main {
-  /* Always the 1fr row, even when the header above is hidden (desktop):
-     otherwise main took the auto row, was only as tall as its content, and
-     its overflow clipped a menu opened near the bottom of a short page
-     (a near-empty folder's "⋯"). */
+  /* Always the 1fr row for legacy .app-header layouts; overlay headroom layouts
+     promote .app-main to grid-row: 1 / -1 in 19-explorer-redesign.css so hiding
+     the headroom bar leaves zero dead gap at the top. */
   grid-row: 2;
   min-width: 0;
   max-width: 100%;
@@ -900,10 +900,10 @@
   color: var(--ui-text-secondary);
   font-size: 11px;
 }
-/* Переходы из боковой панели: раздел встаёт под верхний край ленты с небольшим отступом. */
+/* Переходы из боковой панели: раздел встаёт под верхний край ленты с учётом оверлея шапки. */
 .dashboard-feed-section,
 .dashboard-feed-anchor {
-  scroll-margin-top: 16px;
+  scroll-margin-top: calc(var(--explorer-headroom-h, 52px) + 16px);
 }
 .dashboard-feed-section + .dashboard-feed-section {
   margin-top: 28px;

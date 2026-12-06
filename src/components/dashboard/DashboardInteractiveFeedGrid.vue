@@ -20,9 +20,16 @@
       <span v-if="cardFolderPath(item)" class="card-folder" data-card-folder :title="cardFolderPath(item)"><Folder :size="12" aria-hidden="true" /><span class="card-folder-name">{{ cardFolderPath(item) }}</span></span>
       <span class="card-date">{{ formatDate(item.updatedAt) }}</span>
     </div>
-    <button class="card-manage" :data-menu-trigger="menuId(item)" @click.stop="emit('toggle-menu', menuId(item), $event)" title="Действия с шаблоном" :disabled="isBusy">⋯</button>
+    <button
+      v-if="!isMultiSelected"
+      class="card-manage"
+      :data-menu-trigger="menuId(item)"
+      @click.stop="onManageClick($event, item)"
+      title="Действия с шаблоном"
+      :disabled="isBusy"
+    >⋯</button>
     <DashboardResourceMenu
-      v-if="openMenuCanvasId === menuId(item)"
+      v-if="openMenuCanvasId === menuId(item) && !isMultiSelected"
       :actions="resourceActions(item, 'interactive')"
       :disabled="isBusy"
       :menu-id="menuId(item)"
@@ -33,6 +40,7 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import { Folder } from '@lucide/vue';
 import ResourceIcon from '../ResourceIcon.vue';
 import DashboardResourceMenu from './DashboardResourceMenu.vue';
@@ -41,7 +49,7 @@ import type { DashboardResourceAction, DashboardResourceActionItem } from './res
 
 type InteractiveTemplateRecord = any;
 
-defineProps<{
+const props = defineProps<{
   items: InteractiveTemplateRecord[];
   isLoggedIn: boolean;
   isBusy: boolean;
@@ -53,15 +61,28 @@ defineProps<{
   formatDate: (value: string) => string;
   interactiveTemplateTypeLabel: (value: any) => string;
   resourceActions: (item: any, scope: 'interactive') => DashboardResourceActionItem[];
+  selectedKeys?: readonly string[];
+  selectedCount?: number;
 }>();
 
 const emit = defineEmits<{
   open: [id: string];
   'toggle-selected': [key: string];
   'toggle-menu': [id: string, event: Event];
+  'open-context-menu': [event: MouseEvent, item: InteractiveTemplateRecord];
   'select-action': [item: any, action: DashboardResourceAction];
   'contextmenu': [event: MouseEvent, item: InteractiveTemplateRecord];
 }>();
+
+const isMultiSelected = computed(() => {
+  const count = props.selectedCount ?? props.selectedKeys?.length ?? 0;
+  return count > 1;
+});
+
+function onManageClick(event: MouseEvent, item: InteractiveTemplateRecord): void {
+  emit('open-context-menu', event, item);
+  emit('toggle-menu', menuId(item), event);
+}
 
 const menuId = (item: any) => `interactive-template:${item.id}`;
 

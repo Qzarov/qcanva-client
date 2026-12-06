@@ -8,6 +8,8 @@ import {
   shareKey,
   H1_HEIGHT,
   H2_HEIGHT,
+  MAX_TILES_PER_ROW,
+  minRowHeightForWidth,
 } from './photoGridLayout';
 
 function mkItem(i: number, opts?: Partial<FeedItem>): FeedItem {
@@ -594,5 +596,45 @@ describe('photoGridLayout', () => {
     expect(tileRows[1]!.top - (tileRows[0]!.top + tileRows[0]!.height)).toBeCloseTo(2, 5);
     expect(layout.groupTops.get('2026-10')).toBe(0);
     expect(layout.groupTops.get('2026-09')).toBe(tileRows[1]!.top);
+  });
+
+  it('#18: caps max zoomed-out rows to MAX_TILES_PER_ROW (14) in both square and ratio modes on wide viewports', () => {
+    expect(MAX_TILES_PER_ROW).toBe(14);
+    expect(minRowHeightForWidth(1620, 2)).toBeCloseTo((1620 - 2 * 13) / 14, 4);
+
+    const manySquare = Array.from({ length: 40 }, (_, i) => mkItem(i, { width: 1000, height: 1000 }));
+    for (const width of [1620, 1920, 3400]) {
+      const sq = computeLayout({
+        groups: [{ key: 'g1', title: 'G', count: manySquare.length }],
+        items: new Map([['g1', manySquare]]),
+        width,
+        rowHeight: 72,
+        gap: 2,
+        collapsedShares: new Set(),
+        aspectMode: 'square',
+      });
+      const tileRows = sq.rows.filter((r) => r.kind === 'tiles');
+      expect(tileRows[0]!.tiles!.length).toBe(14);
+      for (const row of tileRows) {
+        expect(row.tiles!.length).toBeLessThanOrEqual(14);
+      }
+    }
+
+    // Ratio mode with narrow portraits also never exceeds 14 tiles per row
+    const narrowPortraits = Array.from({ length: 40 }, (_, i) => mkItem(i, { width: 500, height: 1000 }));
+    const ratio = computeLayout({
+      groups: [{ key: 'g1', title: 'G', count: narrowPortraits.length }],
+      items: new Map([['g1', narrowPortraits]]),
+      width: 1920,
+      rowHeight: 72,
+      gap: 2,
+      collapsedShares: new Set(),
+      aspectMode: 'ratio',
+    });
+    const ratioRows = ratio.rows.filter((r) => r.kind === 'tiles');
+    expect(ratioRows.length).toBeGreaterThan(1);
+    for (const row of ratioRows) {
+      expect(row.tiles!.length).toBeLessThanOrEqual(14);
+    }
   });
 });

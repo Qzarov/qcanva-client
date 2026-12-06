@@ -1101,9 +1101,9 @@ onBeforeUnmount(() => {
   position: fixed;
   inset: 0;
   z-index: 119;
-  background: var(--ui-overlay, rgba(0, 0, 0, 0.45));
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: var(--ui-modal-scrim, rgba(6, 10, 8, 0.62));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .usp-panel {
@@ -1115,12 +1115,10 @@ onBeforeUnmount(() => {
   width: min(440px, calc(100vw - 24px));
   display: flex;
   flex-direction: column;
-  border-radius: 18px;
-  border: 1px solid var(--ui-glass-border, var(--ui-border));
-  background: var(--ui-glass-tint), var(--ui-glass-bg, var(--ui-surface-elevated));
-  box-shadow: var(--ui-glass-shadow, var(--ui-shadow));
-  backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.2);
-  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.2);
+  border-radius: 16px;
+  border: 1px solid var(--ui-modal-border, rgba(255, 255, 255, 0.16));
+  background: var(--ui-glass-tint), var(--ui-modal-surface, var(--ui-surface-solid));
+  box-shadow: var(--ui-shadow);
   color: var(--ui-text);
   outline: none;
   overflow: hidden;
@@ -1136,8 +1134,8 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 18px 14px;
-  border-bottom: 1px solid var(--ui-border);
+  padding: 14px 16px 12px 18px;
+  border-bottom: 1px solid var(--ui-modal-divider, var(--ui-border));
   flex-shrink: 0;
 }
 
@@ -1211,10 +1209,29 @@ onBeforeUnmount(() => {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 18px 20px;
+  padding: 14px 16px 18px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36)) transparent;
+}
+
+.usp-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.usp-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.usp-body::-webkit-scrollbar-thumb {
+  background: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36));
+  border-radius: 999px;
+}
+
+.usp-body::-webkit-scrollbar-thumb:hover {
+  background: var(--ui-modal-scrollbar-thumb-hover, rgba(68, 207, 110, 0.62));
 }
 
 .usp-loading {
@@ -1441,11 +1458,35 @@ onBeforeUnmount(() => {
   min-height: 38px;
   padding: 7px 10px;
   border-radius: 9px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
+  background-color: var(--ui-surface-subtle);
   color: var(--ui-text);
   font: inherit;
   font-size: 13px;
+}
+
+.usp-select {
+  color-scheme: dark;
+  background-color: var(--ui-surface-solid, #1e2024);
+  color: var(--ui-text, #f1f5f9);
+}
+
+:global(:root[data-theme='light']) .usp-select {
+  color-scheme: light;
+  background-color: var(--ui-surface-solid, #ffffff);
+  color: var(--ui-text, #172019);
+}
+
+.usp-select option,
+.usp-select optgroup {
+  background-color: var(--ui-surface-solid, #1e2024);
+  color: var(--ui-text, #f1f5f9);
+}
+
+:global(:root[data-theme='light']) .usp-select option,
+:global(:root[data-theme='light']) .usp-select optgroup {
+  background-color: var(--ui-surface-solid, #ffffff);
+  color: var(--ui-text, #172019);
 }
 
 .usp-subblock {
@@ -1632,13 +1673,17 @@ onBeforeUnmount(() => {
 }
 
 .usp-btn-primary {
-  border: 1px solid var(--ui-brand);
-  background: var(--ui-brand);
-  color: var(--ui-brand-on);
+  border: 1px solid transparent;
+  background: var(--ui-modal-cta-bg, var(--ui-brand));
+  color: var(--ui-modal-cta-on, #06180a);
+}
+
+.usp-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
 }
 
 .usp-btn-secondary {
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
   background: var(--ui-glass-btn-bg, var(--ui-surface-subtle));
   color: var(--ui-text);
 }
@@ -1780,9 +1825,9 @@ onBeforeUnmount(() => {
 }
 
 .usp-footer {
-  padding: 12px 18px 16px;
-  border-top: 1px solid var(--ui-border);
-  background: var(--ui-glass-card-bg, var(--ui-surface));
+  padding: 12px 16px;
+  border-top: 1px solid var(--ui-modal-divider, var(--ui-border));
+  background: transparent;
   flex-shrink: 0;
 }
 

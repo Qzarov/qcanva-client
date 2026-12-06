@@ -339,35 +339,27 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(wrapper.find('[data-explorer-search]').exists()).toBe(false);
     expect(wrapper.find('.path-frame').exists()).toBe(false);
 
-    // Ctrl+K focuses ExplorerInlineSearch input and opens teleported popover
+    // Ctrl+K focuses ExplorerInlineSearch input without opening a results dropdown (#8.1)
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
     await nextTick();
     const s2Input = wrapper.get('[data-s2-input]');
     expect(document.activeElement).toBe(s2Input.element);
-    const pop = document.body.querySelector('[data-s2-popover]') as HTMLElement | null;
-    expect(pop).not.toBeNull();
+    expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
 
-    // Pick folder from S2 popover
-    await s2Input.setValue('Грузия');
+    // Typing filters inline in the workspace (NO floating dropdown overlay)
+    await s2Input.setValue('Поездки');
     await nextTick();
-    const folderBtn = document.body.querySelector('[data-s2-folder="folder-child"]') as HTMLButtonElement | null;
-    expect(folderBtn).not.toBeNull();
-    folderBtn!.click();
+    expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
+    expect(wrapper.text()).toContain('Поездки');
+    await wrapper.get('[data-s2-clear]').trigger('click');
     await nextTick();
-    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'folder', folderId: 'folder-child' });
 
-    // Clear scope, pick Album from S2 popover
-    await s2Input.trigger('focus');
+    // Opening unified filter popover via filter button inside search bar works cleanly (#8.3)
+    await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
     await nextTick();
-    const scopeClear = wrapper.find('[data-s2-scope-clear]');
-    if (scopeClear.exists()) await scopeClear.trigger('click');
-    await s2Input.setValue('Семья');
+    expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).not.toBeNull();
+    await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
     await nextTick();
-    const albumBtn = document.body.querySelector('[data-s2-album="alb-1"]') as HTMLButtonElement | null;
-    expect(albumBtn).not.toBeNull();
-    albumBtn!.click();
-    await nextTick();
-    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'space', spaceId: 'alb-1' });
   });
 
   it('shows the round + FAB on Главная (recent), Q Space/home, and concrete Q Space folders (hidden on Yandex, Album, Trash, Gallery)', async () => {
@@ -587,7 +579,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     await wrapper.get('[data-home-link]').trigger('click');
     await flushPromises();
     expect((wrapper.vm as any).activeSection).toEqual({ kind: 'home' });
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('в: Q Space');
+    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Q disk');
     const homeView = wrapper.get('[data-dashboard-view="home"]');
     expect(homeView.text()).toContain('Поездки');
     expect(homeView.text()).toContain('Корневой канвас');
@@ -661,14 +653,12 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(wrapper.find('[data-selection-bar]').exists()).toBe(false);
     expect(wrapper.get('[data-explorer-sel-badge]').text()).toContain('2');
 
-    // Right-click already-selected row preserves both keys with their OWN distinct IDs (never duplicating row.id!)
-    await r2.trigger('contextmenu');
+    // Right-click already-selected row in multi-selection (> 1) suppresses vertical menu (#1) and anchors FloatingMultiselectBar
+    await r2.trigger('contextmenu', { clientX: 160, clientY: 220 });
     await nextTick();
-    expect((wrapper.vm as any).explorerCtxMenu.open).toBe(true);
-    expect((wrapper.vm as any).explorerCtxMenu.items.map((i: any) => ({ key: i.key, id: i.id }))).toEqual([
-      { key: 'canvas:c1', id: 'c1' },
-      { key: 'text-document:t1', id: 't1' },
-    ]);
+    expect((wrapper.vm as any).explorerCtxMenu.open).toBe(false);
+    expect(document.body.querySelector('[data-floating-multiselect-bar]')).not.toBeNull();
+    expect((wrapper.vm as any).selectedKeys).toEqual(['canvas:c1', 'text-document:t1']);
 
     // Clicking (N ✕) chip clears selection
     await wrapper.get('[data-explorer-sel-badge]').trigger('click');
@@ -732,9 +722,9 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect((wrapper.vm as any).explorerCtxMenu.open).toBe(true);
     expect((wrapper.vm as any).explorerCtxMenu.emptyArea).toBe(true);
 
-    // Single Headroom header: DashboardFolderHeader removed, folder menu lives in Headroom #actions
+    // Single Headroom header: DashboardFolderHeader removed, and folder ⋯ menu moved to sidebar tree (#4)
     expect(wrapper.find('.folder-manager-top').exists()).toBe(false);
-    expect(wrapper.find('[data-headroom-folder-menu]').exists()).toBe(true);
+    expect(wrapper.find('[data-headroom-folder-menu]').exists()).toBe(false);
   });
 
   it('populates sidebarFolders titles with untitled fallback and fetches drive files when showFilesInTree turns ON', async () => {
@@ -931,9 +921,10 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     const wrapper = mountDashboard();
     await flushPromises();
 
-    // Sort trigger sits inside ExplorerHeadroomBar next to Filter trigger
+    // Sort trigger sits inside ExplorerHeadroomBar while unified filter button sits inside ExplorerInlineSearch (#8.3)
     const headroom = wrapper.get('[data-headroom-bar]');
-    expect(headroom.find('[data-filter-menu-trigger]').exists()).toBe(true);
+    expect(headroom.find('[data-testid="s2-filter-toggle"]').exists()).toBe(true);
+    expect(headroom.find('[data-filter-menu-trigger]').exists()).toBe(false);
     expect(headroom.find('[data-sort-menu-trigger]').exists()).toBe(true);
 
     // Open folder in Grid mode: default updated-desc puts Zeta before Alpha
@@ -973,11 +964,12 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     tableKeys = wrapper.findAll('[data-dashboard-view="folder"] [data-row-key]').map((el) => el.attributes('data-row-key'));
     expect(tableKeys).toEqual(['canvas:c-old', 'canvas:c-new']);
 
-    // B-020: Album view keeps DashboardSortMenu and swaps DashboardFilterMenu for the compact space filter button
+    // #8.3: Album view keeps DashboardSortMenu and unified inline search filter toggle (no separate space filter button)
     (wrapper.vm as any).selectDashboardSection({ kind: 'space', spaceId: 'alb-1' });
     await nextTick();
     expect(headroom.find('[data-sort-menu-trigger]').exists()).toBe(true);
-    expect(headroom.find('[data-headroom-space-filter]').exists()).toBe(true);
+    expect(headroom.find('[data-testid="s2-filter-toggle"]').exists()).toBe(true);
+    expect(headroom.find('[data-headroom-space-filter]').exists()).toBe(false);
     expect(headroom.find('[data-filter-menu-trigger]').exists()).toBe(false);
   });
 
@@ -999,10 +991,10 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
     expect(searchInput.attributes('placeholder')).toBe('Поиск по всему Q Space…');
 
-    // Q Space/home scope pill and filtering in both Grid and Table
+    // Q Space/home scope pill ('Q disk') and filtering in both Grid and Table
     await wrapper.get('[data-home-link]').trigger('click');
     await nextTick();
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('в: Q Space');
+    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Q disk');
 
     await searchInput.setValue('бюджет');
     await nextTick();
@@ -1027,7 +1019,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     // Folder scope pill and filtering (subfolders + items in both Table and Grid)
     await wrapper.get('[data-dashboard-folder="folder-home"]').trigger('click');
     await nextTick();
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('в: Поездки');
+    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Поездки');
 
     await searchInput.setValue('Грузия');
     await nextTick();
@@ -1047,15 +1039,15 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     // Album & Yandex Disk scope pills
     (wrapper.vm as any).selectDashboardSection({ kind: 'space', spaceId: 'alb-1' });
     await flushPromises();
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('в: Семья');
+    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Семья');
 
     (wrapper.vm as any).openYandexPath('/');
     await nextTick();
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('в: Яндекс Диск');
+    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Яндекс Диск');
 
     (wrapper.vm as any).openYandexPath('/Фото/Отпуск');
     await nextTick();
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('в: Отпуск');
+    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Отпуск');
   });
 
   it('B-008: never enables Android mode in a narrow web browser (<= 768px), keeps desktop popovers + expand-sidebar drawer trigger, and enables Android mode only when Capacitor.isNativePlatform() === true', async () => {
@@ -1082,11 +1074,12 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(webWrapper.find('[data-activity-bar]').exists()).toBe(false);
     expect(webWrapper.find('[data-sidebar-expand-btn]').exists()).toBe(true);
 
-    // Filter & Sort menus stay crisp desktop dropdowns (NOT phone bottom sheets)
-    await webWrapper.get('[data-filter-menu-trigger]').trigger('click');
+    // Unified Filter popover & Sort menu stay crisp desktop dropdowns (NOT phone bottom sheets)
+    await webWrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
     await nextTick();
-    expect(webWrapper.find('[data-filter-menu]').exists()).toBe(true);
-    expect(webWrapper.get('[data-filter-menu]').classes()).not.toContain('dashboard-menu-sheet');
+    expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).not.toBeNull();
+    await webWrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await nextTick();
 
     await webWrapper.get('[data-sort-menu-trigger]').trigger('click');
     await nextTick();
@@ -1119,11 +1112,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(androidWrapper.find('[data-mobile-tabbar]').exists()).toBe(true);
     expect(androidWrapper.find('[data-mobile-tab="search"]').exists()).toBe(false);
 
-    // Filter & Sort menus open as phone bottom sheets teleported to body
-    await androidWrapper.get('[data-filter-menu-trigger]').trigger('click');
-    await nextTick();
-    expect(document.body.querySelector('[data-filter-menu]')?.classList.contains('dashboard-menu-sheet')).toBe(true);
-
+    // Sort menu opens as phone bottom sheet teleported to body
     await androidWrapper.get('[data-sort-menu-trigger]').trigger('click');
     await nextTick();
     expect(document.body.querySelector('[data-sort-menu]')?.classList.contains('dashboard-menu-sheet')).toBe(true);
@@ -1169,17 +1158,19 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     // Selection remains intact while closing modal
     expect((wrapper.vm as any).selectedKeys).toEqual(['canvas:c1']);
 
-    // 2. Two-stage Esc on S2 search
+    // 2. Two-stage Esc on S2 search & unified filter popover (#8.1 & #8.3)
     const searchInput = wrapper.get('[data-s2-input]');
     await searchInput.trigger('focus');
     await searchInput.setValue('Марш');
     await nextTick();
-    expect(document.body.querySelector('[data-s2-popover]')).not.toBeNull();
+    await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await nextTick();
+    expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).not.toBeNull();
 
-    // 1st Esc collapses popover, keeps query and selection
+    // 1st Esc collapses filter popover, keeps query and selection
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await nextTick();
-    expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
+    expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).toBeNull();
     expect((wrapper.vm as any).searchQuery).toBe('Марш');
     expect((wrapper.vm as any).selectedKeys).toEqual(['canvas:c1']);
 
@@ -1187,7 +1178,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     await nextTick();
     expect((wrapper.vm as any).searchQuery).toBe('');
-    expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
+    expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).toBeNull();
     expect((wrapper.vm as any).selectedKeys).toEqual(['canvas:c1']);
 
     // DashboardView's own card menu (openMenuCanvasId with .card-menu[data-card-menu] in DOM) closes on Esc without clearing selection

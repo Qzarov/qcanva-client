@@ -21,7 +21,6 @@ import { useExplorerGroupDnd } from '../../composables/useExplorerGroupDnd';
 import photosFeedSource from './PhotosFeed.vue?raw';
 import photosGroupHeadSource from './PhotosGroupHead.vue?raw';
 import photosViewBarSource from './PhotosViewBar.vue?raw';
-import inlineSearchSource from '../dashboard/ExplorerInlineSearch.vue?raw';
 import { resetPhotosView } from './usePhotosView';
 
 const WIDTH = 800;
@@ -433,17 +432,16 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect(feed.classes()).not.toContain('headroom-hidden');
   });
 
-  it('B-011: focusing search in DrivePhotos opens teleported [data-s2-popover], shows scope pill and ML tags without #, and clicking tag runs photosApi.search', async () => {
+  it('B-011: filter button in DrivePhotos opens teleported [data-s2-popover], shows scope pill and unified tags without #, and clicking tag runs photosApi.search', async () => {
     const w = mountDrivePhotos();
     await settle();
 
     const pill = w.get('[data-s2-scope-pill]');
-    expect(pill.text()).toContain('в: Медиатека');
+    expect(pill.text()).toContain('Медиатека');
     expect(w.find('[data-s2-scope-clear]').exists()).toBe(true);
     expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
 
-    const input = w.get('[data-s2-input]');
-    await input.trigger('focus');
+    await w.get('[data-testid="s2-filter-toggle"]').trigger('click');
     await nextTick();
 
     const pop = document.body.querySelector('[data-s2-popover]') as HTMLElement | null;
@@ -466,12 +464,12 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     // Active album scope pill
     await w.setProps({ externalAlbumId: 'alb-1' });
     await settle();
-    expect(w.get('[data-s2-scope-pill]').text()).toContain('в: Отпуск');
+    expect(w.get('[data-s2-scope-pill]').text()).toContain('Отпуск');
 
     // Active folder scope pill
     await w.setProps({ externalAlbumId: null, externalFolderId: 'fold-1' });
     await settle();
-    expect(w.get('[data-s2-scope-pill]').text()).toContain('в: Алтай');
+    expect(w.get('[data-s2-scope-pill]').text()).toContain('Алтай');
   });
 
   it('Items #1 & #3a: DrivePhotos sidebar expand button and GallerySidebar + album button', async () => {
@@ -609,13 +607,10 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     });
   });
 
-  it('390x844 mobile Media topbar: prevents dp-top-left/dp-top-center overlap and S2 search right-edge overflow', async () => {
+  it('390x844 mobile Media topbar: prevents dp-top-left/dp-top-center overlap and keeps search on left (.dp-top-left)', async () => {
     expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-top-left\s*\{[^}]*flex:\s*0\s+0\s+auto;/);
     expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-top-center\s*\{[^}]*position:\s*static;[^}]*transform:\s*none;[^}]*margin:\s*0\s+auto;/);
     expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-seg-btn\s*\{[^}]*height:\s*26px;[^}]*padding:\s*0\s+7px;[^}]*font-size:\s*11\.5px;/);
-
-    expect(inlineSearchSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.s2-wrap\.in-gallery\s*\{[^}]*flex:\s*0\s+1\s+84px;[^}]*min-width:\s*68px;/);
-    expect(inlineSearchSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.s2-wrap\.in-gallery\.is-open\s*\{[^}]*left:\s*6px;[^}]*right:\s*6px;/);
 
     const w = mountDrivePhotos({ showSidebarExpand: true });
     await settle();
@@ -623,11 +618,11 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect(w.find('[data-testid="info-toggle"]').exists()).toBe(false);
     expect(w.find('[data-testid="share-btn"]').exists()).toBe(false);
     expect(w.find('[data-testid="favorite-btn"]').exists()).toBe(false);
-    const s2Wrap = w.get('[data-s2-search]');
+    const s2Wrap = w.get('.dp-top-left [data-s2-search]');
     expect(s2Wrap.classes()).toContain('in-gallery');
     expect(s2Wrap.classes()).not.toContain('is-open');
 
-    await w.get('[data-s2-input]').trigger('focus');
+    await w.get('[data-testid="s2-filter-toggle"]').trigger('click');
     await nextTick();
     expect(s2Wrap.classes()).toContain('is-open');
   });
@@ -910,12 +905,13 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect(w.find('[data-testid="selection-badge"]').exists()).toBe(false);
     expect(w.get('[data-file-id="f2"]').classes()).not.toContain('is-current');
 
-    // Search with open popover: 1st Escape collapses popover, 2nd Escape clears query & search grid
+    // Search with open filter popover: 1st Escape collapses popover, 2nd Escape clears query & search grid
     const input = w.get('[data-s2-input]');
-    await input.trigger('focus');
     await input.setValue('закат');
     await input.trigger('keydown', { key: 'Enter' });
     await settle();
+    await w.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await nextTick();
     expect(document.body.querySelector('[data-s2-popover]')).not.toBeNull();
     expect(w.find('[data-testid="photos-search-grid"]').exists()).toBe(true);
 
@@ -1118,21 +1114,14 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     await nextTick();
 
-    // 4. Multi-select: same folder shows button, mixed folders hides button
+    // 4. Multi-select disables vertical context menu and displays floating horizontal action bar
     await w.get('[data-file-id="f-sub-1"]').trigger('click');
     await w.get('[data-file-id="f-sub-2"]').trigger('click', { ctrlKey: true });
     await nextTick();
     await w.get('[data-file-id="f-sub-2"]').trigger('contextmenu');
     await nextTick();
-    expect(w.find('[data-testid="gallery-context-menu"] [data-ctx-show-folder]').exists()).toBe(true);
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
-    await nextTick();
-
-    await w.get('[data-file-id="f-root-1"]').trigger('click', { ctrlKey: true });
-    await nextTick();
-    await w.get('[data-file-id="f-root-1"]').trigger('contextmenu');
-    await nextTick();
-    expect(w.find('[data-testid="gallery-context-menu"] [data-ctx-show-folder]').exists()).toBe(false);
+    expect(w.find('[data-testid="gallery-context-menu"]').exists()).toBe(false);
+    expect(w.find('[data-testid="gallery-multiselect-bar"]').exists()).toBe(true);
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     await nextTick();
 
@@ -1153,13 +1142,21 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect((input.element as HTMLInputElement).value).toBe('');
     w.unmount();
 
-    // 6. GallerySidebar re-opens collapsed Q Space / home / shared groups and expands ancestors when activeFolderId changes
-    const scrollSpy = vi.fn();
+    // 6. GallerySidebar re-opens collapsed Q Space / home / shared groups, expands ancestors, and scrolls container via scrollTo (never scrollIntoView!)
+    const scrollIntoViewSpy = vi.fn();
     const origScrollIntoView = HTMLElement.prototype.scrollIntoView;
-    HTMLElement.prototype.scrollIntoView = scrollSpy;
+    HTMLElement.prototype.scrollIntoView = scrollIntoViewSpy;
+    const scrollHost = document.createElement('div');
+    scrollHost.setAttribute('data-sidebar-scroll', '');
+    Object.defineProperty(scrollHost, 'clientHeight', { configurable: true, value: 200 });
+    Object.defineProperty(scrollHost, 'scrollHeight', { configurable: true, value: 900 });
+    scrollHost.getBoundingClientRect = () => ({ top: 0, bottom: 200, left: 0, right: 260, width: 260, height: 200, x: 0, y: 0, toJSON: () => ({}) });
+    const scrollToSpy = vi.fn();
+    scrollHost.scrollTo = scrollToSpy;
+    document.body.appendChild(scrollHost);
     try {
       const gs = mount(GallerySidebar, {
-        attachTo: document.body,
+        attachTo: scrollHost,
         props: {
           activeSection: 'library',
           activeFolderId: null,
@@ -1184,12 +1181,16 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
       expect(gs.get('[data-gallery-folder="f-parent"]').classes()).toContain('active');
       expect(gs.find('[data-gallery-folder="f-sub"]').exists()).toBe(true);
 
-      // Setting activeFolderId='f-sub' opens qspace + home, expands f-parent, and scrolls f-sub into view
+      // Setting activeFolderId='f-sub' opens qspace + home, expands f-parent, and scrolls container via scrollTo (never scrollIntoView)
+      const subEl = gs.get('[data-gallery-folder="f-sub"]').element as HTMLElement;
+      subEl.getBoundingClientRect = () => ({ top: 450, bottom: 480, left: 0, right: 260, width: 260, height: 30, x: 0, y: 450, toJSON: () => ({}) });
+      scrollToSpy.mockClear();
       await gs.setProps({ activeFolderId: 'f-sub', highlightedFolderId: 'f-sub' });
       await settle();
       expect(gs.find('[data-gallery-folder="f-sub"]').exists()).toBe(true);
       expect(gs.get('[data-gallery-folder="f-sub"]').classes()).toContain('active');
-      expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest' });
+      expect(scrollIntoViewSpy).not.toHaveBeenCalled();
+      expect(scrollToSpy).toHaveBeenCalledWith(expect.objectContaining({ top: expect.any(Number) }));
 
       // Setting activeFolderId='f-shared' opens shared group too
       await gs.setProps({ activeFolderId: 'f-shared', highlightedFolderId: null });
@@ -1203,6 +1204,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
       expect(gs.get('[data-gallery-tree-root="home"]').classes()).toContain('active');
       gs.unmount();
     } finally {
+      scrollHost.remove();
       HTMLElement.prototype.scrollIntoView = origScrollIntoView;
     }
   });
@@ -1720,10 +1722,23 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     sb.unmount();
   });
 
-  it('Batch7 Item 5 (B-031): Album selection dims albumRelatedFolderIds (.is-album-related, NOT .active), auto-expands ONLY their ancestor chains, and collapses unrelated branches on album switch', async () => {
-    expect(gallerySidebarSource).toContain('.gs-row-wrap.is-album-related');
-    expect(gallerySidebarSource).toContain('7%, transparent');
-    expect(gallerySidebarSource).toContain('20%, transparent');
+  it('#14, #4, #10: Album selection NEVER highlights/expands source folders (.is-album-related removed), folder rows have ⋯ button, and tree files cap at 8 with Show more', async () => {
+    expect(gallerySidebarSource).not.toContain('.gs-row-wrap.is-album-related');
+    expect(gallerySidebarSource).not.toContain('syncAlbumRelatedExpansion');
+    expect(gallerySidebarSource).not.toContain('syncAlbumRelatedYandexExpansion');
+
+    // Mock 15 files inside f-other to verify #10 cap of 8 + Show more
+    const manyFiles = Array.from({ length: 15 }, (_, i) => ({
+      id: `mf-${i}`,
+      name: `pic_${i}.jpg`,
+      kind: 'photo' as const,
+      mime: 'image/jpeg',
+      size: 1024,
+      deletedAt: null,
+    }));
+    getFolderItemsMock.mockImplementation(async (fid: string) => (
+      fid === 'f-other' ? { items: manyFiles, nextCursor: null } : { items: [], nextCursor: null }
+    ));
 
     const sb = mount(GallerySidebar, {
       attachTo: document.body,
@@ -1743,18 +1758,22 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
         albums: [
           { id: 'alb-1', name: 'Отпуск', count: 4, bytes: 0, createdAt: '', addedAt: '', coverFileIds: [] },
           { id: 'alb-2', name: 'Офис', count: 2, bytes: 0, createdAt: '', addedAt: '', coverFileIds: [] },
-          { id: 'alb-3', name: 'Пустой', count: 0, bytes: 0, createdAt: '', addedAt: '', coverFileIds: [] },
         ],
       },
     });
     await settle();
+
+    // #4: Every Q Space folder row has [data-gs-folder-more] calling the exact same folder-contextmenu emit as right-click
+    const moreBtn = sb.get('[data-gallery-folder="f-other"] [data-gs-folder-more]');
+    await moreBtn.trigger('click');
+    expect(sb.emitted('folder-contextmenu')?.[0]?.[0]).toEqual(expect.objectContaining({ folderId: 'f-other' }));
 
     // Manually expand unrelated branch f-other first
     await sb.get('[data-gallery-folder="f-other"] .gs-caret-btn').trigger('click');
     await nextTick();
     expect(sb.find('[data-gallery-folder="f-other-child"]').exists()).toBe(true);
 
-    // Select Album 1 with related folders in both own (f-leaf) and shared (f-shared-leaf) subtrees
+    // #14: Selecting Album 1 collapses unrelated branch f-other and NEVER expands or highlights source folders!
     await sb.setProps({
       activeAlbumId: 'alb-1',
       albumRelatedFolderIds: new Set(['f-leaf', 'f-shared-leaf']),
@@ -1762,41 +1781,32 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     await nextTick();
 
     expect(sb.get('[data-gallery-album="alb-1"]').classes()).toContain('active');
-    expect(sb.find('[data-gallery-folder="f-leaf"]').exists()).toBe(true);
-    expect(sb.find('[data-gallery-folder="f-shared-leaf"]').exists()).toBe(true);
-    // Unrelated branch f-other was collapsed cleanly
     expect(sb.find('[data-gallery-folder="f-other-child"]').exists()).toBe(false);
-
-    // Dim .is-album-related (NOT .active) on related folders
-    const leafRow = sb.get('[data-gallery-folder="f-leaf"]');
-    expect(leafRow.classes()).toContain('is-album-related');
-    expect(leafRow.classes()).not.toContain('active');
-
-    const sharedLeafRow = sb.get('[data-gallery-folder="f-shared-leaf"]');
-    expect(sharedLeafRow.classes()).toContain('is-album-related');
-    expect(sharedLeafRow.classes()).not.toContain('active');
-
-    // Switch to Album 2 -> expands ONLY f-other -> f-other-child and collapses Album 1's branches
-    await sb.setProps({
-      activeAlbumId: 'alb-2',
-      albumRelatedFolderIds: new Set(['f-other-child']),
-    });
-    await nextTick();
-
-    expect(sb.find('[data-gallery-folder="f-other-child"]').exists()).toBe(true);
-    expect(sb.get('[data-gallery-folder="f-other-child"]').classes()).toContain('is-album-related');
-    expect(sb.get('[data-gallery-folder="f-other-child"]').classes()).not.toContain('active');
     expect(sb.find('[data-gallery-folder="f-leaf"]').exists()).toBe(false);
     expect(sb.find('[data-gallery-folder="f-shared-leaf"]').exists()).toBe(false);
+    expect(sb.find('.is-album-related').exists()).toBe(false);
 
-    // Switch to Album 3 with empty albumRelatedFolderIds -> collapses all folders cleanly
+    // Selecting a specific folder highlights & expands ONLY its minimal path
     await sb.setProps({
-      activeAlbumId: 'alb-3',
-      albumRelatedFolderIds: new Set(),
+      activeAlbumId: null,
+      highlightedFolderId: 'f-leaf',
     });
     await nextTick();
-    expect(sb.find('[data-gallery-folder="f-other-child"]').exists()).toBe(false);
-    expect(sb.find('[data-gallery-folder="f-leaf"]').exists()).toBe(false);
+    expect(sb.find('[data-gallery-folder="f-leaf"]').exists()).toBe(true);
+    expect(sb.get('[data-gallery-folder="f-leaf"]').classes()).toContain('is-highlighted');
+
+    // #10: With showFilesInTree enabled, folder displays at most 8 files + Show more button (expands remaining)
+    useExplorerLayoutPrefs().setShowFilesInTree(true);
+    await sb.setProps({ activeFolderId: 'f-other', highlightedFolderId: null });
+    await settle();
+    const visibleFiles = sb.findAll('[data-gallery-tree-file]');
+    expect(visibleFiles.length).toBe(8);
+    const showMoreBtn = sb.get('[data-gs-show-more-folder="f-other"]');
+    expect(showMoreBtn.text()).toContain('Показать ещё 7');
+    await showMoreBtn.trigger('click');
+    await settle();
+    expect(sb.findAll('[data-gallery-tree-file]').length).toBe(15);
+    expect(sb.find('[data-gs-show-more-folder="f-other"]').exists()).toBe(false);
 
     sb.unmount();
   });
@@ -1934,7 +1944,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
 
     expect(yandexListMediaMock).toHaveBeenCalledWith('/Фотокамера', expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(dp.get('[data-testid="gallery-yandex-crumb"]').text()).toContain('Фотокамера');
-    expect(dp.get('[data-s2-scope-pill]').text()).toContain('в: Фотокамера');
+    expect(dp.get('[data-s2-scope-pill]').text()).toContain('Фотокамера');
 
     // Both Yandex photo and video render inside PhotosFeed without leaving Медиа
     const photoTile = dp.get('[data-file-id="yandex:/Фотокамера/sunset.jpg"]');
@@ -2090,19 +2100,24 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     });
     await settle();
 
-    // Auto-expanded clouds + '/' -> /Фотокамера is visible with .is-album-related
+    // #14: Album selection NEVER auto-expands or highlights albumRelatedYandexPaths
+    expect(sb.find('[data-gallery-yandex="/Фотокамера"]').exists()).toBe(false);
+
+    // Expand Yandex root manually -> /Фотокамера has NO .is-album-related and has [data-gs-folder-more] ⋯ button
+    await sb.get('[data-gallery-yandex-toggle="/"]').trigger('click');
+    await settle();
     const ySub = sb.get('[data-gallery-yandex="/Фотокамера"]');
-    expect(ySub.classes()).toContain('is-album-related');
+    expect(ySub.classes()).not.toContain('is-album-related');
     expect(ySub.classes()).not.toContain('active');
 
-    // Root Яндекс Диск is draggable and emits yandex-contextmenu
+    // Root Яндекс Диск is draggable and emits yandex-contextmenu via right-click AND via [data-gs-folder-more]
     const yRoot = sb.get('[data-gallery-yandex-root]');
     expect(yRoot.attributes('draggable')).toBe('true');
     await yRoot.trigger('contextmenu', { clientX: 50, clientY: 90 });
     expect(sb.emitted('yandex-contextmenu')?.[0]?.[0]).toEqual(
       expect.objectContaining({ path: '/', name: 'Яндекс Диск' }),
     );
-    await ySub.trigger('contextmenu', { clientX: 50, clientY: 120 });
+    await ySub.get('[data-gs-folder-more]').trigger('click');
     expect(sb.emitted('yandex-contextmenu')?.[1]?.[0]).toEqual(
       expect.objectContaining({ path: '/Фотокамера', name: 'Фотокамера' }),
     );

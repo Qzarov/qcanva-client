@@ -4,20 +4,16 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 
 const {
   outgoingMock,
-  reissueLinkMock,
+  outgoingItemsMock,
   revokeLinkMock,
   unpublishYandexNativeMock,
-  spacesUpdateMock,
   confirmDialogMock,
-  promptDialogMock,
 } = vi.hoisted(() => ({
   outgoingMock: vi.fn(),
-  reissueLinkMock: vi.fn(),
+  outgoingItemsMock: vi.fn(),
   revokeLinkMock: vi.fn(),
   unpublishYandexNativeMock: vi.fn(),
-  spacesUpdateMock: vi.fn(),
   confirmDialogMock: vi.fn(),
-  promptDialogMock: vi.fn(),
 }));
 
 vi.mock('../../api/shares', async (importOriginal) => {
@@ -27,22 +23,15 @@ vi.mock('../../api/shares', async (importOriginal) => {
     sharesApi: {
       ...actual.sharesApi,
       outgoing: outgoingMock,
-      reissueLink: reissueLinkMock,
+      outgoingItems: outgoingItemsMock,
       revokeLink: revokeLinkMock,
       unpublishYandexNative: unpublishYandexNativeMock,
     },
   };
 });
 
-vi.mock('../../api/spaces', () => ({
-  spacesApi: {
-    update: spacesUpdateMock,
-  },
-}));
-
 vi.mock('../../composables/appDialog', () => ({
   confirmDialog: confirmDialogMock,
-  promptDialog: promptDialogMock,
 }));
 
 import DashboardMyLinks from './DashboardMyLinks.vue';
@@ -64,6 +53,7 @@ const sampleItems: OutgoingShareItemDto[] = [
     authRequired: false,
     passwordEnabled: true,
     grantCount: 2,
+    createdAt: '2026-12-01T10:00:00Z',
   },
   {
     id: 'out-2',
@@ -78,6 +68,7 @@ const sampleItems: OutgoingShareItemDto[] = [
     authRequired: true,
     itemCount: 14,
     grantCount: 1,
+    createdAt: '2026-12-04T14:30:00Z',
   },
   {
     id: 'out-3',
@@ -89,6 +80,17 @@ const sampleItems: OutgoingShareItemDto[] = [
     nativePubUrl: 'https://yadi.sk/i/demo123',
     url: 'https://yadi.sk/i/demo123',
   },
+  {
+    id: 'out-album-hidden',
+    kind: 'link',
+    targetType: 'space',
+    targetId: 'sp-album-1',
+    title: 'Семья 2026',
+    linkId: 'link-album',
+    token: 'tok-album',
+    url: '/s/tok-album',
+    spaceKind: 'album',
+  },
 ];
 
 describe('DashboardMyLinks', () => {
@@ -96,12 +98,35 @@ describe('DashboardMyLinks', () => {
     vi.clearAllMocks();
     useI18n().setLocale('ru');
     outgoingMock.mockResolvedValue({ items: sampleItems });
+    outgoingItemsMock.mockResolvedValue({
+      targetType: 'space',
+      targetId: 'sp-bundle-1',
+      title: 'Подборка фото (4 дек.)',
+      totalCount: 2,
+      items: [
+        {
+          id: 'file-1',
+          name: 'sunset.jpg',
+          kind: 'file',
+          origin: 'qspace',
+          mime: 'image/jpeg',
+          sizeBytes: 204800,
+          path: null,
+        },
+        {
+          id: 'yd-1',
+          name: 'beach.mp4',
+          kind: 'file',
+          origin: 'yandex',
+          mime: 'video/mp4',
+          sizeBytes: 10485760,
+          path: '/Photos/beach.mp4',
+        },
+      ],
+    });
     confirmDialogMock.mockResolvedValue(true);
-    promptDialogMock.mockResolvedValue('Отпуск в Сочи');
-    reissueLinkMock.mockResolvedValue({ id: 'link-1-new', token: 'tok-1-new' });
     revokeLinkMock.mockResolvedValue({ ok: true });
     unpublishYandexNativeMock.mockResolvedValue({ refId: 'yref-1', yandexPath: '/Photos/Sochi.jpg', nativePubUrl: null });
-    spacesUpdateMock.mockResolvedValue({ id: 'sp-bundle-1', name: 'Отпуск в Сочи', kind: 'album' });
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: { writeText: vi.fn().mockResolvedValue(undefined) },
@@ -111,13 +136,22 @@ describe('DashboardMyLinks', () => {
   afterEach(() => {
     wrapper?.unmount();
     wrapper = null;
+    document.body.innerHTML = '';
   });
 
-  it('lists outgoing shares, filters by category and search, and copies links', async () => {
-    wrapper = mount(DashboardMyLinks);
+  it('filters out regular albums (#20.1), removes top search bar (#20.4), supports external searchQuery & category tabs, and copies links', async () => {
+    wrapper = mount(DashboardMyLinks, {
+      attachTo: document.body,
+    });
     await flushPromises();
 
+    // #20.1: regular album (spaceKind === 'album') is excluded client-side
     expect(wrapper.findAll('.ml-card')).toHaveLength(3);
+    expect(wrapper.text()).not.toContain('Семья 2026');
+
+    // #20.4: top search bar is removed completely
+    expect(wrapper.find('[data-testid="my-links-search"]').exists()).toBe(false);
+    expect(wrapper.find('.ml-search-wrap').exists()).toBe(false);
 
     // Filter: Bundles
     await wrapper.find('[data-testid="my-links-filter-bundles"]').trigger('click');
@@ -129,43 +163,90 @@ describe('DashboardMyLinks', () => {
     expect(wrapper.findAll('.ml-card')).toHaveLength(1);
     expect(wrapper.text()).toContain('Sochi.jpg');
 
-    // Filter: All + search
+    // Filter: All + external searchQuery prop
     await wrapper.find('[data-testid="my-links-filter-all"]').trigger('click');
-    await wrapper.find('[data-testid="my-links-search"]').setValue('Дорожная');
+    await wrapper.setProps({ searchQuery: 'Дорожная' });
     expect(wrapper.findAll('.ml-card')).toHaveLength(1);
+    expect(wrapper.text()).toContain('Дорожная карта');
 
     // Copy link
     await wrapper.find('[data-testid="my-link-copy-btn"]').trigger('click');
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expect.stringContaining('/s/tok-1'));
   });
 
-  it('supports reissue, revoke, Yandex unpublish, configure, and save-as-album', async () => {
-    wrapper = mount(DashboardMyLinks);
+  it('renders strictly 3 actions (Copy, Properties, Revoke) and supports both Grid and Table view modes (#20.2, #20.3)', async () => {
+    wrapper = mount(DashboardMyLinks, {
+      attachTo: document.body,
+      props: { viewMode: 'grid' },
+    });
     await flushPromises();
 
-    // Configure emits item
-    await wrapper.find('[data-testid="my-link-row-out-1"] [data-testid="my-link-configure-btn"]').trigger('click');
-    expect(wrapper.emitted('configure')?.[0]?.[0]).toMatchObject({ id: 'out-1', targetId: 'cv-1' });
+    // Default grid view
+    expect(wrapper.find('[data-testid="my-links-grid"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="my-links-table"]').exists()).toBe(false);
 
-    // Reissue
-    await wrapper.find('[data-testid="my-link-row-out-1"] [data-testid="my-link-reissue-btn"]').trigger('click');
-    await flushPromises();
-    expect(reissueLinkMock).toHaveBeenCalledWith('link-1');
+    // Removed legacy buttons must not exist
+    expect(wrapper.find('[data-testid="my-link-configure-btn"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="my-link-reissue-btn"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="my-link-save-album-btn"]').exists()).toBe(false);
+
+    // Exactly 3 action buttons on a regular share bundle item
+    const bundleCard = wrapper.get('[data-testid="my-link-row-out-2"]');
+    expect(bundleCard.findAll('.ml-actions button')).toHaveLength(3);
+    expect(bundleCard.find('[data-testid="my-link-copy-btn"]').exists()).toBe(true);
+    expect(bundleCard.find('[data-testid="my-link-properties-btn"]').exists()).toBe(true);
+    expect(bundleCard.find('[data-testid="my-link-revoke-btn"]').exists()).toBe(true);
+
+    // Switch to Table view (#20.3)
+    await wrapper.setProps({ viewMode: 'table' });
+    expect(wrapper.find('[data-testid="my-links-table"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="my-links-grid"]').exists()).toBe(false);
+    expect(wrapper.findAll('.ml-table-row')).toHaveLength(3);
+    const tableBundleRow = wrapper.get('[data-testid="my-link-row-out-2"]');
+    expect(tableBundleRow.findAll('.ml-td-actions button')).toHaveLength(3);
 
     // Revoke regular link
-    await wrapper.find('[data-testid="my-link-row-out-1"] [data-testid="my-link-revoke-btn"]').trigger('click');
+    await wrapper.get('[data-testid="my-link-row-out-1"] [data-testid="my-link-revoke-btn"]').trigger('click');
     await flushPromises();
     expect(revokeLinkMock).toHaveBeenCalledWith('link-1');
 
-    // Save share_bundle as album
-    await wrapper.find('[data-testid="my-link-row-out-2"] [data-testid="my-link-save-album-btn"]').trigger('click');
-    await flushPromises();
-    expect(spacesUpdateMock).toHaveBeenCalledWith('sp-bundle-1', { kind: 'album', name: 'Отпуск в Сочи' });
-    expect(wrapper.emitted('saved-as-album')?.[0]?.[0]).toMatchObject({ id: 'sp-bundle-1', kind: 'album' });
-
-    // Unpublish Yandex native
-    await wrapper.find('[data-testid="my-link-row-out-3"] [data-testid="my-link-revoke-btn"]').trigger('click');
+    // Unpublish Yandex native link
+    await wrapper.get('[data-testid="my-link-row-out-3"] [data-testid="my-link-revoke-btn"]').trigger('click');
     await flushPromises();
     expect(unpublishYandexNativeMock).toHaveBeenCalledWith('/Photos/Sochi.jpg');
+  });
+
+  it('opens read-only Properties modal listing metadata and shared objects from sharesApi.outgoingItems (#20.2)', async () => {
+    wrapper = mount(DashboardMyLinks, {
+      attachTo: document.body,
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    await wrapper.get('[data-testid="my-link-row-out-2"] [data-testid="my-link-properties-btn"]').trigger('click');
+    await flushPromises();
+
+    expect(outgoingItemsMock).toHaveBeenCalledWith('space', 'sp-bundle-1');
+
+    const modal = wrapper.get('[data-testid="my-link-properties-modal"]');
+    expect(modal.text()).toContain('Свойства ссылки');
+    expect(modal.text()).toContain('Подборка фото (4 дек.)');
+    expect(modal.get('[data-testid="my-link-properties-url"]').text()).toContain('/s/tok-2');
+
+    // Strictly read-only: zero inputs/selects or reissue/save buttons inside modal
+    expect(modal.find('input, select, textarea').exists()).toBe(false);
+    expect(modal.findAll('.ml-prop-foot button')).toHaveLength(1);
+    expect(modal.get('[data-testid="my-link-properties-close-btn"]').text()).toBe('Закрыть');
+
+    // Shared objects list rendered
+    const objItems = modal.findAll('[data-testid="my-link-properties-item"]');
+    expect(objItems).toHaveLength(2);
+    expect(objItems[0]!.text()).toContain('sunset.jpg');
+    expect(objItems[1]!.text()).toContain('beach.mp4');
+    expect(objItems[1]!.text()).toContain('/Photos/beach.mp4');
+
+    // Close modal via footer button
+    await modal.get('[data-testid="my-link-properties-close-btn"]').trigger('click');
+    expect(wrapper.find('[data-testid="my-link-properties-modal"]').exists()).toBe(false);
   });
 });

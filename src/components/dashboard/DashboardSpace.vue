@@ -193,6 +193,15 @@
                 <span class="card-folder space-added-by">{{ item.addedBy.name || '' }}</span>
                 <span class="card-date">{{ formatDate(item.updatedAt) }}</span>
               </div>
+              <button
+                v-if="effectiveSelectedKeys.length <= 1"
+                type="button"
+                class="card-manage"
+                :title="t('groupActions')"
+                :aria-label="t('groupActions')"
+                :data-space-file-menu="item.key"
+                @click.stop="openItemContextMenuFromButton($event, item)"
+              >⋯</button>
             </article>
             <!-- A file - QCanva's or Yandex Disk's - as files show everywhere. -->
             <article
@@ -235,20 +244,14 @@
                 <span v-if="isVideo(item) && previewOf(item)" class="folder-file-play"><Play :size="14" aria-hidden="true" /></span>
               </span>
               <button
-                v-if="isMarkdown(item)"
+                v-if="effectiveSelectedKeys.length <= 1"
                 type="button"
                 class="card-manage"
                 :title="t('groupActions')"
                 :aria-label="t('groupActions')"
                 :data-space-file-menu="item.key"
-                @click.stop="toggleMenu('file:' + item.key)"
+                @click.stop="openItemContextMenuFromButton($event, item)"
               >⋯</button>
-              <Transition name="card-menu-pop">
-                <div v-if="menu === 'file:' + item.key" class="card-menu" :data-space-file-actions="item.key" @click.stop>
-                  <button type="button" class="card-menu-item" data-action="open" @click.stop="menu = ''; open(item)">{{ t('openDocument') }}</button>
-                  <button type="button" class="card-menu-item" data-action="download" @click.stop="menu = ''; download(item)">{{ t('download') }}</button>
-                </div>
-              </Transition>
             </article>
           </template>
           </div>
@@ -303,6 +306,7 @@
       @remove-from-album="onCtxRemoveFromAlbum"
       @toggle-favorite="onCtxToggleFavorite"
       @move="onCtxMove"
+      @move-unified="onCtxMove"
       @download="onCtxDownload"
       @properties="onCtxProperties"
       @delete="onCtxDelete"
@@ -462,6 +466,8 @@ const props = withDefaults(defineProps<{
   hideViewToggle?: boolean;
   /** Hide internal header bar when ExplorerHeadroomBar owns it. */
   hideHeader?: boolean;
+  /** Optional external type filters from ExplorerInlineSearch. */
+  externalTypes?: readonly string[];
 }>(), {
   hierarchical: false,
   activeFolderId: null,
@@ -469,6 +475,7 @@ const props = withDefaults(defineProps<{
   activeYandexSubpath: null,
   externalSortSeq: 0,
   hideHeader: false,
+  externalTypes: () => [],
 });
 
 const emit = defineEmits<{
@@ -491,6 +498,7 @@ const emit = defineEmits<{
   gone: [];
   move: [keys: string[]];
   delete: [keys: string[]];
+  'show-multiselect-bar': [payload: { x: number; y: number; keys: string[] }];
   'drop-on-folder': [folderId: string, payload: GroupDragPayload];
   feedback: [type: 'success' | 'error', message: string];
 }>();
@@ -553,10 +561,10 @@ const feedFilters = () => ({
   addedBy: filterPeople.value,
 });
 const filtered = computed(() =>
-  Boolean(props.sourceFilterId || activeFilterCount.value > 0),
+  Boolean(props.sourceFilterId || activeFilterCount.value > 0 || (props.externalTypes?.length ?? 0) > 0),
 );
 const hasActiveSearchOrFilter = computed(() =>
-  Boolean((props.query || '').trim() || activeFilterCount.value > 0),
+  Boolean((props.query || '').trim() || activeFilterCount.value > 0 || (props.externalTypes?.length ?? 0) > 0),
 );
 
 const adders = computed(() => {
@@ -649,7 +657,25 @@ function sortSpaceFolders(list: SpaceFolderEntry[]): SpaceFolderEntry[] {
   return copy;
 }
 
+function matchesExternalTypes(item: SpaceFeedItem): boolean {
+  const ext = props.externalTypes ?? [];
+  if (!ext.length) return true;
+  return ext.some((tId) => {
+    if (tId === 'folder') return false;
+    if (tId === 'canvas') return item.kind === 'canvas';
+    if (tId === 'html' || tId === 'html-document') return item.kind === 'html-document';
+    if (tId === 'doc' || tId === 'document' || tId === 'text-document') return item.kind === 'text-document' || isMarkdown(item);
+    if (tId === 'board' || tId === 'interactive-template') return item.kind === 'board' || item.kind === 'sheet' || item.kind === 'interactive-template';
+    if (tId === 'photo') return isPicture(item);
+    if (tId === 'video') return isVideo(item);
+    if (tId === 'media') return isPicture(item) || isVideo(item);
+    if (tId === 'file') return item.kind === 'file';
+    return true;
+  });
+}
+
 function matchesClientFilters(item: SpaceFeedItem): boolean {
+  if (!matchesExternalTypes(item)) return false;
   if (filterExts.value.length) {
     const ext = getFileExtension(item.name).toLocaleLowerCase();
     const wantedExts = filterExts.value.map((e) => e.replace(/^\./, '').toLocaleLowerCase());
@@ -688,6 +714,8 @@ const rootSourceFolders = computed<SpaceFolderEntry[]>(() => {
 });
 
 const visibleFolders = computed<SpaceFolderEntry[]>(() => {
+  const ext = props.externalTypes ?? [];
+  if (ext.length > 0 && !ext.includes('folder')) return [];
   const base = inQspaceFolder.value
     ? folderSubfolders.value
     : inYandexFolder.value
@@ -714,7 +742,7 @@ const shown = computed(() => {
     // (items inside attached sources are reached by opening the folder tiles above).
     list = items.value.filter((item) => !item.sourceId || !rootSourceIds.value.has(item.sourceId));
   } else {
-    list = items.value;
+    list = items.value.filter(matchesExternalTypes);
   }
   if (needle) {
     list = list.filter((item) => item.name.toLocaleLowerCase().includes(needle));
@@ -1515,8 +1543,11 @@ const ctxAllFavorite = computed(() =>
 
 const ctxCanMove = computed(() =>
   !ctxMenu.folder
-  && props.folderOptions.length > 0
-  && partitionMovableSpaceItems(ctxMenu.items, space.value?.role, props.meId).movable.length > 0,
+  && (
+    ((props.folderOptions.length > 0 || yandexConnected.value)
+      && partitionMovableSpaceItems(ctxMenu.items, space.value?.role, props.meId).movable.length > 0)
+    || ctxMenu.items.some((item) => item.origin === 'yandex' && Boolean(item.path))
+  ),
 );
 
 const ctxCanDelete = computed(() => {
@@ -1577,7 +1608,17 @@ const ctxCanProperties = computed(() => {
   return ctxMenu.items.length === 1 && Boolean(first && first.origin === 'qspace' && first.kind === 'file' && first.id);
 });
 
-function openItemContextMenu(event: MouseEvent, item: SpaceFeedItem): void {
+function openItemContextMenuFromButton(event: MouseEvent, item: SpaceFeedItem): void {
+  if (effectiveSelectedKeys.value.length > 1) return;
+  const trigger = event.currentTarget as HTMLElement | null;
+  const rect = trigger?.getBoundingClientRect?.();
+  const anchor = rect && (rect.width > 0 || rect.height > 0)
+    ? { x: Math.round(rect.right), y: Math.round(rect.bottom + 4) }
+    : undefined;
+  openItemContextMenu(event, item, anchor);
+}
+
+function openItemContextMenu(event: MouseEvent, item: SpaceFeedItem, anchor?: { x: number; y: number }): void {
   const key = selectKeyOf(item);
   let selectedItems: SpaceFeedItem[];
   if (effectiveSelectedKeys.value.includes(key)) {
@@ -1588,8 +1629,15 @@ function openItemContextMenu(event: MouseEvent, item: SpaceFeedItem): void {
     onTableSelection([key]);
     selectedItems = [item];
   }
-  ctxMenu.x = event.clientX;
-  ctxMenu.y = event.clientY;
+  const x = anchor?.x ?? event.clientX;
+  const y = anchor?.y ?? event.clientY;
+  if (effectiveSelectedKeys.value.length > 1 && effectiveSelectedKeys.value.includes(key)) {
+    ctxMenu.open = false;
+    emit('show-multiselect-bar', { x, y, keys: [...effectiveSelectedKeys.value] });
+    return;
+  }
+  ctxMenu.x = x;
+  ctxMenu.y = y;
   ctxMenu.emptyArea = false;
   ctxMenu.folder = null;
   ctxMenu.items = selectedItems;
@@ -1597,6 +1645,11 @@ function openItemContextMenu(event: MouseEvent, item: SpaceFeedItem): void {
 }
 
 function openFolderContextMenu(event: MouseEvent, folder: SpaceFolderEntry): void {
+  if (effectiveSelectedKeys.value.length > 1 && effectiveSelectedKeys.value.includes(folder.key)) {
+    ctxMenu.open = false;
+    emit('show-multiselect-bar', { x: event.clientX, y: event.clientY, keys: [...effectiveSelectedKeys.value] });
+    return;
+  }
   ctxMenu.x = event.clientX;
   ctxMenu.y = event.clientY;
   ctxMenu.emptyArea = false;
@@ -1997,9 +2050,6 @@ async function download(item: SpaceFeedItem) {
 }
 
 // ----- the space's menus
-function toggleMenu(name: string) {
-  menu.value = menu.value === name ? '' : name;
-}
 const closeMenu = (event: MouseEvent) => {
   const target = event.target as HTMLElement | null;
   if (!target?.closest('.folder-manager-menu, [data-space-add-menu], .card-menu, .card-manage')) menu.value = '';
@@ -2250,6 +2300,58 @@ function toggleFilters(): void {
   filterMenuOpen.value = !filterMenuOpen.value;
 }
 
+function canRemoveKeysFromAlbum(keys: readonly string[]): boolean {
+  if (!canAdd.value || !keys.length) return false;
+  const keySet = new Set(keys);
+  const matchingFolders = visibleFolders.value.filter((f) => keySet.has(f.key) && Boolean(f.source));
+  if (matchingFolders.length) return true;
+  const matchingItems = shown.value.filter((it) => keySet.has(it.key));
+  return matchingItems.some((it) => (
+    (!it.sourceId && it.origin === 'qspace' && Boolean(it.id))
+    || (it.origin === 'yandex' && (!it.sourceId || !rootSourceIds.value.has(it.sourceId)) && Boolean(it.path))
+  ));
+}
+
+async function removeKeysFromAlbum(keys: readonly string[]): Promise<void> {
+  if (!canAdd.value || !keys.length) return;
+  const keySet = new Set(keys);
+  const matchingFolders = visibleFolders.value.filter((f) => keySet.has(f.key) && Boolean(f.source));
+  const matchingItems = shown.value.filter((it) => keySet.has(it.key));
+  const fileIds = matchingItems
+    .filter((it) => !it.sourceId && it.origin === 'qspace' && it.kind === 'file' && Boolean(it.id))
+    .map((it) => it.id!);
+  const yandexPaths = matchingItems
+    .filter((it) => it.origin === 'yandex' && (!it.sourceId || !rootSourceIds.value.has(it.sourceId)) && Boolean(it.path))
+    .map((it) => it.path!);
+  const resources = matchingItems
+    .filter((it) => !it.sourceId && it.origin === 'qspace' && it.kind !== 'file' && Boolean(it.id))
+    .map((it) => ({ kind: it.kind, id: it.id! }));
+  if (!matchingFolders.length && !fileIds.length && !yandexPaths.length && !resources.length) return;
+  try {
+    for (const folder of matchingFolders) {
+      if (folder.source) {
+        await spacesApi.removeSource(props.spaceId, folder.source.id);
+      }
+    }
+    if (fileIds.length || yandexPaths.length || resources.length) {
+      if (!yandexPaths.length && !resources.length) {
+        await spacesApi.removeItems(props.spaceId, fileIds);
+      } else {
+        await spacesApi.removeItems(props.spaceId, {
+          ...(fileIds.length ? { fileIds } : {}),
+          ...(yandexPaths.length ? { yandexPaths } : {}),
+          ...(resources.length ? { resources } : {}),
+        });
+      }
+    }
+    onTableSelection([]);
+    await reload();
+    void loadSpaces(true);
+  } catch (err) {
+    emit('feedback', 'error', errorText(err, t('spaceActionFailed')));
+  }
+}
+
 defineExpose({
   reload,
   startAdd,
@@ -2265,6 +2367,8 @@ defineExpose({
   toggleFilters,
   navigateUp,
   currentFolderName,
+  canRemoveKeysFromAlbum,
+  removeKeysFromAlbum,
 });
 </script>
 

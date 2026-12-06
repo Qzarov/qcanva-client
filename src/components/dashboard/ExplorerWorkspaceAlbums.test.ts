@@ -801,10 +801,7 @@ describe('ExplorerContextMenu & ExplorerDragBadge', () => {
         open: true,
         x: 5000,
         y: 5000,
-        items: [
-          { key: 'k1', id: '1', name: 'One.jpg' },
-          { key: 'k2', id: '2', name: 'Two.jpg' },
-        ],
+        items: [{ key: 'k1', id: '1', name: 'One.jpg' }],
         canMove: true,
         canDelete: true,
         canRename: true,
@@ -814,13 +811,13 @@ describe('ExplorerContextMenu & ExplorerDragBadge', () => {
     });
 
     const menu = wrapper.get('[data-explorer-context-menu]');
-    expect(menu.find('[data-ctx-action="open"]').exists()).toBe(false);
-    expect(menu.find('[data-ctx-action="rename"]').exists()).toBe(false);
-    expect(menu.get('[data-ctx-action="share"]').text()).toContain('Поделиться (2)');
-    expect(menu.get('[data-ctx-action="favorite"]').text()).toContain('Добавить в Избранное (2)');
-    expect(menu.get('[data-ctx-action="move"]').text()).toContain('Переместить (2)…');
-    expect(menu.get('[data-ctx-action="download"]').text()).toContain('Скачать (2)');
-    expect(menu.get('[data-ctx-action="delete"]').text()).toContain('Удалить (2)');
+    expect(menu.find('[data-ctx-action="open"]').exists()).toBe(true);
+    expect(menu.find('[data-ctx-action="rename"]').exists()).toBe(true);
+    expect(menu.get('[data-ctx-action="share"]').text()).toContain('Поделиться');
+    expect(menu.get('[data-ctx-action="favorite"]').text()).toContain('Добавить в Избранное');
+    expect(menu.get('[data-ctx-action="move-unified"]').text()).toContain('Переместить');
+    expect(menu.get('[data-ctx-action="download"]').text()).toContain('Скачать');
+    expect(menu.get('[data-ctx-action="delete"]').text()).toContain('Удалить');
 
     // Viewport clamping keeps menu within innerWidth / innerHeight
     const leftPx = parseInt((menu.element as HTMLElement).style.left, 10);
@@ -841,6 +838,16 @@ describe('ExplorerContextMenu & ExplorerDragBadge', () => {
     // Esc closes menu
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(wrapper.emitted('close')?.length).toBeGreaterThanOrEqual(2);
+
+    // Multi-select (> 1 items) suppresses the vertical context menu in favor of FloatingMultiselectBar
+    await wrapper.setProps({
+      items: [
+        { key: 'k1', id: '1', name: 'One.jpg' },
+        { key: 'k2', id: '2', name: 'Two.jpg' },
+      ],
+    });
+    await nextTick();
+    expect(wrapper.find('[data-explorer-context-menu]').exists()).toBe(false);
   });
 
   it('B-022: ExplorerContextMenu hover flyout supports diagonal grace timer, click-after-hover stay open, outside-click safety, scroll safety, + New Album, and keyboard arrows', async () => {

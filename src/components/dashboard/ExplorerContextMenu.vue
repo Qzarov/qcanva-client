@@ -1,7 +1,7 @@
 <template>
   <Transition name="card-menu-pop">
     <div
-      v-if="open && (emptyArea || items.length > 0)"
+      v-if="isMenuVisible"
       ref="menuEl"
       class="explorer-ctx-menu"
       role="menu"
@@ -80,10 +80,6 @@
       </template>
 
       <template v-else>
-        <div v-if="count > 1" class="explorer-ctx-header" data-ctx-header>
-          <span>{{ selectedHeaderLabel }}</span>
-        </div>
-
       <button
         v-if="count === 1"
         type="button"
@@ -208,39 +204,15 @@
       ></div>
 
       <button
-        v-if="canImportToQspace"
+        v-if="canMoveUnified"
         type="button"
         class="explorer-ctx-item"
         role="menuitem"
-        data-ctx-action="import-to-qspace"
-        @click="onImportToQspace"
-      >
-        <HardDrive :size="15" aria-hidden="true" />
-        <span>{{ t('yandexImportToQspaceAction') }}</span>
-      </button>
-
-      <button
-        v-if="canMove"
-        type="button"
-        class="explorer-ctx-item"
-        role="menuitem"
-        data-ctx-action="move"
-        @click="onMove"
+        data-ctx-action="move-unified"
+        @click="onMoveUnified"
       >
         <FolderInput :size="15" aria-hidden="true" />
         <span>{{ moveLabel }}</span>
-      </button>
-
-      <button
-        v-if="canExportToYandex"
-        type="button"
-        class="explorer-ctx-item"
-        role="menuitem"
-        data-ctx-action="export-to-yandex"
-        @click="onExportToYandex"
-      >
-        <Cloud :size="15" aria-hidden="true" />
-        <span>{{ t('yandexExportToYandexAction') }}</span>
       </button>
 
       <button
@@ -299,7 +271,7 @@
   <Teleport to="body">
     <Transition name="ctx-flyout-pop">
       <div
-        v-if="open && hasCreateMenu && createOpen"
+        v-if="isMenuVisible && hasCreateMenu && createOpen"
         ref="createFlyoutEl"
         class="explorer-ctx-flyout"
         role="menu"
@@ -346,7 +318,7 @@
   <Teleport to="body">
     <Transition name="ctx-flyout-pop">
       <div
-        v-if="open && !emptyArea && items.length > 0 && canAlbum && albumsOpen"
+        v-if="isMenuVisible && !emptyArea && canAlbum && albumsOpen"
         ref="flyoutEl"
         class="explorer-ctx-flyout"
         role="menu"
@@ -375,7 +347,12 @@
             :data-ctx-album="album.id"
             @click="onPickAlbum(album.id)"
           >
-            <span class="explorer-ctx-dot" :style="{ background: album.color || 'var(--color-brands, #44cf6e)' }" aria-hidden="true"></span>
+            <Images
+              :size="14"
+              class="explorer-ctx-album-icon"
+              :style="{ color: album.color || 'var(--color-brands, #44cf6e)' }"
+              aria-hidden="true"
+            />
             <span class="explorer-ctx-sub-name">{{ album.name }}</span>
             <Check v-if="album.active" :size="13" class="explorer-ctx-check" aria-hidden="true" />
           </button>
@@ -431,7 +408,6 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import {
   Check,
   ChevronRight,
-  Cloud,
   Download,
   ExternalLink,
   Eye,
@@ -441,8 +417,8 @@ import {
   FolderInput,
   FolderMinus,
   FolderPlus,
-  HardDrive,
   Heart,
+  Images,
   Info,
   Pencil,
   Plus,
@@ -517,6 +493,7 @@ const emit = defineEmits<{
   'add-to-album': [albumId: string | undefined, items: ReadonlyArray<ExplorerContextMenuItem>];
   'remove-from-album': [items: ReadonlyArray<ExplorerContextMenuItem>];
   'toggle-favorite': [items: ReadonlyArray<ExplorerContextMenuItem>];
+  'move-unified': [items: ReadonlyArray<ExplorerContextMenuItem>];
   'import-to-qspace': [items: ReadonlyArray<ExplorerContextMenuItem>];
   move: [items: ReadonlyArray<ExplorerContextMenuItem>];
   'export-to-yandex': [items: ReadonlyArray<ExplorerContextMenuItem>];
@@ -551,28 +528,23 @@ let createOpenedByHover = false;
 let lastCreatePointerType = '';
 
 const count = computed(() => props.items.length);
+const isMenuVisible = computed(() => Boolean(props.open && (props.emptyArea || count.value === 1)));
 const hasCreateMenu = computed(() => Boolean(props.canCreate && props.createOptions && props.createOptions.length > 0));
-const withCount = (label: string) => (count.value > 1 ? `${label} (${count.value})` : label);
+const canMoveUnified = computed(() =>
+  Boolean(props.canMove || props.canImportToQspace || props.canExportToYandex),
+);
 
-const selectedHeaderLabel = computed(() => t('selectedCount').replace('{n}', String(count.value)));
-const shareLabel = computed(() => withCount(t('explorerShareGroup')));
-const favoriteLabel = computed(() => {
-  const base = props.isFavorite ? t('explorerRemoveFromFavorites') : t('explorerAddToFavorites');
-  return count.value > 1 && !props.isFavorite ? `${base} (${count.value})` : base;
-});
-const moveLabel = computed(() => {
-  const base = t('explorerMoveGroup');
-  if (count.value <= 1) return base;
-  return base.endsWith('…') ? `${base.slice(0, -1)} (${count.value})…` : `${base} (${count.value})`;
-});
-const downloadLabel = computed(() => withCount(t('download')));
-const effectiveDeleteLabel = computed(() => withCount(props.deleteLabel || t('delete')));
-const removeFromAlbumLabel = computed(() => withCount(t('photosSelRemoveFromAlbum')));
+const shareLabel = computed(() => t('explorerShareGroup'));
+const favoriteLabel = computed(() =>
+  props.isFavorite ? t('explorerRemoveFromFavorites') : t('explorerAddToFavorites'),
+);
+const moveLabel = computed(() => t('explorerMoveGroup'));
+const downloadLabel = computed(() => t('download'));
+const effectiveDeleteLabel = computed(() => props.deleteLabel || t('delete'));
+const removeFromAlbumLabel = computed(() => t('photosSelRemoveFromAlbum'));
 const hasSecondaryActions = computed(() =>
   Boolean(
-    props.canImportToQspace
-    || props.canMove
-    || props.canExportToYandex
+    canMoveUnified.value
     || (count.value === 1 && props.canRename)
     || props.canDownload
     || (count.value === 1 && props.canProperties),
@@ -792,7 +764,7 @@ function onOutsidePointerDown(event: Event): void {
 }
 
 function onMenuFocusOut(event: FocusEvent): void {
-  if (!props.open || pointerInsideMenu) return;
+  if (!isMenuVisible.value || pointerInsideMenu) return;
   const next = event.relatedTarget as Node | null;
   if (!next || !isInsideMenuOrFlyout(next)) {
     emit('close');
@@ -852,12 +824,12 @@ function detachListeners(): void {
   document.removeEventListener('focusin', onDocFocusIn, true);
 }
 
-watch(() => props.open, (isOpen) => {
+watch(isMenuVisible, (visible) => {
   closeAlbumsFlyout();
   closeCreateFlyout();
   lastAlbumPointerType = '';
   lastCreatePointerType = '';
-  if (isOpen) {
+  if (visible) {
     attachListeners();
     focusAndMeasureMenu();
   } else {
@@ -866,7 +838,7 @@ watch(() => props.open, (isOpen) => {
 }, { immediate: true });
 
 watch(() => [props.x, props.y] as const, () => {
-  if (props.open) {
+  if (isMenuVisible.value) {
     closeAlbumsFlyout();
     closeCreateFlyout();
     focusAndMeasureMenu();
@@ -874,13 +846,13 @@ watch(() => [props.x, props.y] as const, () => {
 });
 
 watch(() => props.albums?.length, () => {
-  if (props.open && albumsOpen.value) {
+  if (isMenuVisible.value && albumsOpen.value) {
     void nextTick(measureFlyout);
   }
 });
 
 watch(() => props.createOptions?.length, () => {
-  if (props.open && createOpen.value) {
+  if (isMenuVisible.value && createOpen.value) {
     void nextTick(measureCreateFlyout);
   }
 });
@@ -1045,18 +1017,8 @@ function onToggleFavorite(): void {
   emit('close');
 }
 
-function onImportToQspace(): void {
-  emit('import-to-qspace', props.items);
-  emit('close');
-}
-
-function onMove(): void {
-  emit('move', props.items);
-  emit('close');
-}
-
-function onExportToYandex(): void {
-  emit('export-to-yandex', props.items);
+function onMoveUnified(): void {
+  emit('move-unified', props.items);
   emit('close');
 }
 
@@ -1216,10 +1178,7 @@ function onRefresh(): void {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.explorer-ctx-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+.explorer-ctx-album-icon {
   flex: none;
 }
 .explorer-ctx-check {

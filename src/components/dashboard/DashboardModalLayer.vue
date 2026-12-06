@@ -24,7 +24,7 @@
         :class="{ active: tagSheetDraft.includes(tag) }"
         @click="toggleDraftTag(tag)"
       >
-        <span>#{{ tag }}</span>
+        <span>{{ stripTagHash(tag) }}</span>
         <Check v-if="tagSheetDraft.includes(tag)" :size="14" aria-hidden="true" />
       </button>
     </div>
@@ -38,7 +38,7 @@
 
     <div class="dashboard-modal-head">
       <h3>{{ folderModalTitle }}</h3>
-      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeFolderModal">x</UiIconButton>
+      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeFolderModal"><X :size="16" aria-hidden="true" /></UiIconButton>
     </div>
     <input
       v-if="!folderModalMoves"
@@ -89,7 +89,7 @@
 
     <div class="dashboard-modal-head">
       <h3>{{ t('addFolderTitle') }}: {{ subfolderModal.parentName }}</h3>
-      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeSubfolderModal">x</UiIconButton>
+      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeSubfolderModal"><X :size="16" aria-hidden="true" /></UiIconButton>
     </div>
     <input
       ref="subfolderModalInput"
@@ -112,7 +112,7 @@
 
     <div class="dashboard-modal-head">
       <h3>{{ t('moveFolderIntoTitle') }}: {{ folderParentModal.name }}</h3>
-      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeFolderParentModal">x</UiIconButton>
+      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeFolderParentModal"><X :size="16" aria-hidden="true" /></UiIconButton>
     </div>
     <div class="dashboard-modal-note">{{ t('moveFolderIntoNote') }}</div>
     <div v-if="folderParentOptions.length" class="folder-parent-list">
@@ -148,7 +148,7 @@
 
     <div class="dashboard-modal-head">
       <h3>{{ descriptionModal.title || t('description') }}</h3>
-      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeDescriptionModal">x</UiIconButton>
+      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeDescriptionModal"><X :size="16" aria-hidden="true" /></UiIconButton>
     </div>
     <textarea
       v-if="descriptionModal.canEdit"
@@ -179,7 +179,7 @@
 
     <div class="dashboard-modal-head">
       <h3>{{ t('editGroup') }}</h3>
-      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeRenameFolderModal">x</UiIconButton>
+      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeRenameFolderModal"><X :size="16" aria-hidden="true" /></UiIconButton>
     </div>
     <input
       v-model.trim="renameFolderModal.value"
@@ -200,7 +200,7 @@
 
     <div class="dashboard-modal-head">
       <h3>Edit tags</h3>
-      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeTagsModal">x</UiIconButton>
+      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeTagsModal"><X :size="16" aria-hidden="true" /></UiIconButton>
     </div>
     <div v-if="tagSuggestions.length" class="tag-filter-list">
       <button
@@ -209,7 +209,7 @@
         class="tag-filter color-tag"
         :style="{ '--tag-color': tag.color }"
         @click="addSuggestedTag(tag)"
-      >#{{ tag.name }}</button>
+      >{{ stripTagHash(tag.name) }}</button>
     </div>
     <div class="tag-editor-list">
       <div v-for="(tag, index) in tagsModal.tags" :key="tag.id" class="tag-editor-row">
@@ -241,7 +241,7 @@
 
     <div class="dashboard-modal-head">
       <h3>Transfer ownership</h3>
-      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeTransferModal">x</UiIconButton>
+      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeTransferModal"><X :size="16" aria-hidden="true" /></UiIconButton>
     </div>
     <input
       v-model.trim="transferModal.email"
@@ -267,6 +267,7 @@ import { Check, X } from '@lucide/vue';
 import UiButton from '../ui/UiButton.vue';
 import UiIconButton from '../ui/UiIconButton.vue';
 import UiModal from '../ui/UiModal.vue';
+import { stripTagHash } from './ActiveFiltersStrip.vue';
 
 const props = defineProps({ context: { type: Object, required: true } });
 const context = computed(() => (props.context || {}) as Record<string, any>);

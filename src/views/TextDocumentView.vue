@@ -1,5 +1,5 @@
 <template>
-  <div ref="pageRef" class="text-doc-page" @scroll.passive="onPageScroll">
+  <div ref="pageRef" class="text-doc-page" :class="{ 'is-topbar-hidden': isTopbarHidden }" @scroll.passive="onPageScroll">
     <div v-if="loading" class="canvas-loading">Loading document...</div>
     <AccessGate
       v-else-if="accessDenied"
@@ -19,7 +19,22 @@
         below) so the header holds only chrome, never document content -
         matching Notion's own split between "page title" and "app bar".
       -->
-      <header class="text-doc-topbar">
+      <div
+        v-if="isTopbarHidden"
+        class="text-doc-headroom-sensor"
+        data-text-doc-headroom-sensor
+        aria-hidden="true"
+        @mouseenter="revealTopbarOnEdgeHover"
+      />
+      <header
+        class="text-doc-topbar"
+        :class="{ 'is-hidden': isTopbarHidden }"
+        :data-topbar-hidden="isTopbarHidden ? 'true' : undefined"
+        @mouseenter="topbarHovering = true"
+        @mouseleave="topbarHovering = false"
+        @focusin="topbarFocusWithin = true"
+        @focusout="onTopbarFocusOut"
+      >
         <BackButton :to="backTarget.to" :label="backTarget.label" />
         <div class="text-doc-topbar-actions">
           <!-- Outline: first action after Back, visible on mobile/tablet where there is no sidebar -->
@@ -2449,9 +2464,83 @@ export default defineComponent({
       return false;
     });
 
+    // Headroom topbar: hides smoothly on scroll down, reveals on scroll up or top-edge hover.
+    // Never hides while any popover, share/history panel, mobile menu, or topbar control is open/focused.
+    const topbarHidden = ref(false);
+    const topbarHovering = ref(false);
+    const topbarFocusWithin = ref(false);
+    const topbarPinned = computed(() => (
+      showShare.value
+      || showHistory.value
+      || docMenuOpen.value
+      || outlineMobileOpen.value
+      || linkEditorOpen.value
+      || linkActionOpen.value
+      || slashOpen.value
+      || mentionOpen.value
+      || topbarHovering.value
+      || topbarFocusWithin.value
+    ));
+    const isTopbarHidden = computed(() => topbarHidden.value && !topbarPinned.value);
+
+    watch(topbarPinned, (pinned) => {
+      if (pinned) topbarHidden.value = false;
+    });
+
+    const revealTopbarOnEdgeHover = () => {
+      topbarHovering.value = true;
+      topbarHidden.value = false;
+    };
+
+    const onTopbarFocusOut = (event: FocusEvent) => {
+      const current = event.currentTarget as HTMLElement | null;
+      const related = event.relatedTarget as Node | null;
+      if (current && related && current.contains(related)) return;
+      topbarFocusWithin.value = false;
+    };
+
+    let lastHeadroomScrollY = 0;
+    let headroomAnchorY = 0;
+    let headroomDir: -1 | 0 | 1 = 0;
+    const hasOpenTopbarPopover = () => (
+      typeof document !== 'undefined'
+      && Boolean(document.querySelector('.account-menu-popover, .account-menu-dropdown, .account-menu-backdrop'))
+    );
+    const updateTopbarHeadroom = () => {
+      const el = pageRef.value;
+      if (!el) return;
+      const y = Math.max(0, el.scrollTop);
+      if (y <= 24) {
+        topbarHidden.value = false;
+        lastHeadroomScrollY = y;
+        headroomAnchorY = y;
+        headroomDir = 0;
+        return;
+      }
+      const step = y - lastHeadroomScrollY;
+      lastHeadroomScrollY = y;
+      if (step === 0) return;
+      const dir: -1 | 1 = step > 0 ? 1 : -1;
+      if (dir !== headroomDir) {
+        headroomDir = dir;
+        headroomAnchorY = y - step;
+      }
+      const delta = y - headroomAnchorY;
+      if (delta > 12 && y > 64) {
+        if (!topbarPinned.value && !hasOpenTopbarPopover()) {
+          topbarHidden.value = true;
+        }
+        headroomAnchorY = y;
+      } else if (delta < -8) {
+        topbarHidden.value = false;
+        headroomAnchorY = y;
+      }
+    };
+
     // The outline follows the scroll (one update per frame).
     let pageScrollFrame = 0;
     const onPageScroll = () => {
+      updateTopbarHeadroom();
       if (pageScrollFrame) return;
       pageScrollFrame = requestAnimationFrame(() => {
         pageScrollFrame = 0;
@@ -2474,6 +2563,11 @@ export default defineComponent({
       slashOpen,
       pageRef,
       onPageScroll,
+      isTopbarHidden,
+      topbarHovering,
+      topbarFocusWithin,
+      revealTopbarOnEdgeHover,
+      onTopbarFocusOut,
       hasCaret,
       slashItems,
       slashIndex,

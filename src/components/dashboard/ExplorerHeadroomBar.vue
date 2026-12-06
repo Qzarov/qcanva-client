@@ -1,5 +1,6 @@
 <template>
   <div
+    ref="rootRef"
     class="top-chrome explorer-headroom"
     :class="{ 'is-hidden': headroomHidden, 'is-elevated': elevated, 'is-android-app': androidApp }"
     data-headroom-bar
@@ -59,18 +60,29 @@
       <ExplorerInlineSearch
         ref="inlineSearchRef"
         :model-value="searchQuery"
+        :inline-results-mode="searchInlineResultsMode"
         :scope-mode="searchScopeMode"
         :scope-label="searchScopeLabel"
         :type-filter="searchTypeFilter"
+        :selected-types="searchSelectedTypes"
+        :type-options="searchTypeOptions"
+        :tags="searchTags"
+        :ml-tags="searchMlTags"
+        :selected-tags="searchSelectedTags"
+        :show-filters="searchShowFilters"
+        :extra-filter-count="computedExtraFilterCount"
         :folders="searchFolders"
         :albums="searchAlbums"
         :items="searchItems"
-        :ml-tags="searchMlTags"
         :placeholder="searchPlaceholder"
         :loading="searchLoading"
         @update:model-value="emit('update:searchQuery', $event)"
         @update:scope-mode="emit('update:searchScopeMode', $event)"
         @update:type-filter="emit('update:searchTypeFilter', $event)"
+        @update:selected-types="emit('update:searchSelectedTypes', $event)"
+        @update:selected-tags="emit('update:searchSelectedTags', $event)"
+        @toggle-tag="emit('toggle-search-tag', $event)"
+        @reset-filters="onResetAllFilters"
         @select-folder="emit('select-search-folder', $event)"
         @select-album="emit('select-search-album', $event)"
         @open-item="emit('open-search-item', $event)"
@@ -152,6 +164,26 @@
         <slot name="right" />
       </div>
     </header>
+
+    <slot name="active-filters">
+      <ActiveFiltersStrip
+        v-if="showActiveFiltersStrip"
+        :types="stripTypes"
+        :tags="searchSelectedTags ?? []"
+        :scope-label="shouldShowScopeInStrip ? searchScopeLabel : null"
+        :scope-mode="searchScopeMode ?? 'current'"
+        :date-label="activeDateFilter"
+        :favorites="activeFavoritesFilter"
+        :chips="activeFilterChips"
+        @remove-type="onStripRemoveType"
+        @remove-tag="onStripRemoveTag"
+        @remove-scope="emit('update:searchScopeMode', 'global')"
+        @remove-date="emit('clear-date-filter')"
+        @remove-favorites="emit('clear-favorites-filter')"
+        @remove-chip="emit('remove-active-filter-chip', $event)"
+        @reset-all="onResetAllFilters"
+      />
+    </slot>
   </div>
 </template>
 
@@ -170,7 +202,7 @@ export type HeadroomViewToggleMode = 'explorer' | 'album' | 'none';
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
   ArrowLeft,
   ArrowUp,
@@ -185,12 +217,14 @@ import {
   type ExplorerViewMode,
 } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
+import ActiveFiltersStrip, { type ActiveFilterChip } from './ActiveFiltersStrip.vue';
 import ExplorerInlineSearch, {
   type InlineSearchAlbum,
   type InlineSearchFolder,
   type InlineSearchItem,
   type InlineSearchScopeMode,
   type InlineSearchTypeFilter,
+  type InlineSearchTypeOption,
 } from './ExplorerInlineSearch.vue';
 
 const props = withDefaults(defineProps<{
@@ -209,15 +243,29 @@ const props = withDefaults(defineProps<{
   androidApp?: boolean;
   pathError?: boolean;
   searchQuery?: string;
+  searchInlineResultsMode?: boolean;
   searchScopeMode?: InlineSearchScopeMode;
   searchScopeLabel?: string | null;
   searchTypeFilter?: InlineSearchTypeFilter;
+  searchSelectedTypes?: readonly string[];
+  searchTypeOptions?: readonly InlineSearchTypeOption[];
+  searchTags?: readonly string[];
+  searchMlTags?: readonly string[];
+  searchSelectedTags?: readonly string[];
+  searchShowFilters?: boolean;
+  searchExtraFilterCount?: number;
   searchFolders?: InlineSearchFolder[];
   searchAlbums?: InlineSearchAlbum[];
   searchItems?: InlineSearchItem[];
-  searchMlTags?: string[];
   searchPlaceholder?: string;
   searchLoading?: boolean;
+  /** Render ActiveFiltersStrip below header automatically when any filter is active. */
+  showActiveFiltersStrip?: boolean;
+  /** Force showing scope chip in ActiveFiltersStrip even if no other filter is active. */
+  showScopeInStrip?: boolean;
+  activeDateFilter?: string | null;
+  activeFavoritesFilter?: boolean;
+  activeFilterChips?: readonly ActiveFilterChip[];
 }>(), {
   headroomHidden: false,
   elevated: false,
@@ -234,15 +282,27 @@ const props = withDefaults(defineProps<{
   androidApp: false,
   pathError: false,
   searchQuery: '',
+  searchInlineResultsMode: true,
   searchScopeMode: undefined,
   searchScopeLabel: null,
   searchTypeFilter: undefined,
+  searchSelectedTypes: undefined,
+  searchTypeOptions: undefined,
+  searchTags: () => [],
+  searchMlTags: () => [],
+  searchSelectedTags: undefined,
+  searchShowFilters: true,
+  searchExtraFilterCount: 0,
   searchFolders: () => [],
   searchAlbums: () => [],
   searchItems: () => [],
-  searchMlTags: () => [],
   searchPlaceholder: '',
   searchLoading: false,
+  showActiveFiltersStrip: true,
+  showScopeInStrip: false,
+  activeDateFilter: null,
+  activeFavoritesFilter: false,
+  activeFilterChips: () => [],
 });
 
 const emit = defineEmits<{
@@ -255,6 +315,13 @@ const emit = defineEmits<{
   'update:searchQuery': [value: string];
   'update:searchScopeMode': [mode: InlineSearchScopeMode];
   'update:searchTypeFilter': [filter: InlineSearchTypeFilter];
+  'update:searchSelectedTypes': [types: string[]];
+  'update:searchSelectedTags': [tags: string[]];
+  'toggle-search-tag': [tag: string];
+  'reset-search-filters': [];
+  'clear-date-filter': [];
+  'clear-favorites-filter': [];
+  'remove-active-filter-chip': [chip: ActiveFilterChip];
   'select-search-folder': [folderId: string];
   'select-search-album': [albumId: string];
   'open-search-item': [item: InlineSearchItem];
@@ -265,10 +332,71 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const prefs = useExplorerLayoutPrefs();
 
+const rootRef = ref<HTMLElement | null>(null);
 const inlineSearchRef = ref<InstanceType<typeof ExplorerInlineSearch> | null>(null);
 
 const resolvedViewMode = computed<ExplorerViewMode>(() => props.viewMode ?? prefs.viewMode.value);
 const resolvedAlbumViewMode = computed<AlbumViewMode>(() => props.albumViewMode ?? prefs.albumView.value);
+
+const stripTypes = computed<string[]>(() => {
+  if (props.searchSelectedTypes && props.searchSelectedTypes.length > 0) {
+    return props.searchSelectedTypes.filter((v) => v && v !== 'all');
+  }
+  if (props.searchTypeFilter && props.searchTypeFilter !== 'all') {
+    return [props.searchTypeFilter];
+  }
+  return [];
+});
+
+const hasNonScopeFilters = computed(() => (
+  stripTypes.value.length > 0
+  || (props.searchSelectedTags?.length ?? 0) > 0
+  || Boolean(props.activeDateFilter)
+  || Boolean(props.activeFavoritesFilter)
+  || (props.activeFilterChips?.length ?? 0) > 0
+));
+
+const shouldShowScopeInStrip = computed(() => (
+  Boolean(props.searchScopeLabel)
+  && props.searchScopeMode !== 'global'
+  && (props.showScopeInStrip || hasNonScopeFilters.value)
+));
+
+const computedExtraFilterCount = computed(() => (
+  (props.searchExtraFilterCount ?? 0)
+  + (props.activeDateFilter ? 1 : 0)
+  + (props.activeFavoritesFilter ? 1 : 0)
+  + (props.activeFilterChips?.length ?? 0)
+));
+
+function onStripRemoveType(typeId: string) {
+  if (props.searchSelectedTypes !== undefined) {
+    const next = props.searchSelectedTypes.filter((tItem) => tItem !== typeId);
+    emit('update:searchSelectedTypes', next);
+    emit('update:searchTypeFilter', next.length === 1 ? (next[0] as InlineSearchTypeFilter) : 'all');
+  } else {
+    emit('update:searchTypeFilter', 'all');
+  }
+}
+
+function onStripRemoveTag(tag: string) {
+  emit('toggle-search-tag', tag);
+  if (props.searchSelectedTags !== undefined) {
+    emit(
+      'update:searchSelectedTags',
+      props.searchSelectedTags.filter((tItem) => tItem.trim().replace(/^#+/, '').toLowerCase() !== tag.toLowerCase()),
+    );
+  }
+}
+
+function onResetAllFilters() {
+  emit('update:searchTypeFilter', 'all');
+  emit('update:searchSelectedTypes', []);
+  emit('update:searchSelectedTags', []);
+  if (props.activeDateFilter) emit('clear-date-filter');
+  if (props.activeFavoritesFilter) emit('clear-favorites-filter');
+  emit('reset-search-filters');
+}
 
 function selectViewMode(mode: ExplorerViewMode) {
   if (props.viewMode === undefined) prefs.setViewMode(mode);
@@ -287,16 +415,41 @@ function onWindowKeydown(event: KeyboardEvent) {
   }
 }
 
+// Keep --explorer-headroom-h synced on parent .dashboard-central-shell so .app-main top padding adapts
+// automatically when ActiveFiltersStrip opens/closes while still leaving zero gap when .is-hidden.
+let heightObserver: ResizeObserver | null = null;
+function syncHeadroomHeightVar() {
+  const el = rootRef.value;
+  const host = el?.parentElement;
+  if (!el || !host) return;
+  const h = Math.round(el.offsetHeight || el.getBoundingClientRect().height || 0);
+  if (h > 0) {
+    host.style.setProperty('--explorer-headroom-h', `${h}px`);
+  }
+}
+
 onMounted(() => {
   window.addEventListener('keydown', onWindowKeydown);
+  void nextTick(syncHeadroomHeightVar);
+  if (typeof ResizeObserver !== 'undefined' && rootRef.value) {
+    heightObserver = new ResizeObserver(() => syncHeadroomHeightVar());
+    heightObserver.observe(rootRef.value);
+  }
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeydown);
+  heightObserver?.disconnect();
+  heightObserver = null;
+  rootRef.value?.parentElement?.style.removeProperty('--explorer-headroom-h');
 });
 
 defineExpose({
   focusSearch: () => inlineSearchRef.value?.focus(),
+  openSearchFilters: () => inlineSearchRef.value?.openFilters?.(),
+  closeSearchFilters: () => inlineSearchRef.value?.closeFilters?.(),
+  toggleSearchFilters: () => inlineSearchRef.value?.toggleFilters?.(),
+  isSearchFilterOpen: () => inlineSearchRef.value?.isFilterOpen?.() ?? false,
   isSearchPopoverOpen: () => inlineSearchRef.value?.isPopoverOpen?.() ?? false,
   handleSearchEscape: () => inlineSearchRef.value?.handleEscape?.() ?? false,
 });

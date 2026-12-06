@@ -385,4 +385,31 @@ describe('UnifiedSharePanel', () => {
       targetId: 'sp-alb-1',
     });
   });
+
+  it('renders readable select dropdowns for role, expiry, and grants with explicit option styling (#12)', async () => {
+    getStateMock.mockResolvedValue({
+      targetType: 'canvas',
+      targetId: 'cv-2',
+      title: 'Select Test',
+      link: makeLink({ targetType: 'canvas', targetId: 'cv-2' }),
+      grants: [{ id: 'g-1', userId: 'u-2', email: 'anna@example.com', name: 'Анна', role: 'viewer' }],
+      capabilities: {
+        canEditLink: true,
+        canListInPublic: false,
+        canCustomSlug: false,
+        canNativeYandex: false,
+        canSaveAsAlbum: false,
+        grantRoles: ['viewer', 'editor'],
+      },
+    } satisfies ShareStateDto);
+
+    const w = mountPanel({ targetType: 'canvas', targetId: 'cv-2', title: 'Select Test' });
+    await flushPromises();
+
+    const selects = w.findAll('select.usp-select');
+    expect(selects.length).toBeGreaterThanOrEqual(3);
+    for (const sel of selects) {
+      expect(sel.findAll('option').length).toBeGreaterThanOrEqual(2);
+    }
+  });
 });

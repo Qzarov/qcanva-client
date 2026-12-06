@@ -27,8 +27,8 @@
         :android-app="isAndroidApp"
         :folders="sidebarFolders"
         :all-folders="sidebarAllFolders"
-        :album-related-folder-ids="activeSection.kind === 'space' ? activeAlbumRelatedFolderIds : null"
-        :album-related-yandex-paths="activeSection.kind === 'space' ? activeAlbumRelatedYandexPaths : null"
+        :highlighted-folder-id="highlightedWorkspaceFolderId"
+        :highlighted-yandex-path="highlightedWorkspaceYandexPath"
         :selected-workspace-keys="selectedKeys"
         :spaces="isLoggedIn"
         :yandex-refresh-key="yandexRefreshKey"
@@ -70,8 +70,6 @@
             :active-album-id="galleryAlbumId"
             :active-folder-id="galleryFolderId"
             :active-yandex-path="galleryYandexPath"
-            :album-related-folder-ids="galleryAlbumId ? activeAlbumRelatedFolderIds : null"
-            :album-related-yandex-paths="galleryAlbumId ? activeAlbumRelatedYandexPaths : null"
             :highlighted-folder-id="galleryHighlightFolderId"
             :highlighted-file-id="galleryHighlightFileId"
             :folders="galleryStorageFolders"
@@ -150,56 +148,33 @@
       :show-mobile-menu-button="false"
       :android-app="isAndroidApp"
       v-model:search-query="searchQuery"
+      :search-inline-results-mode="true"
       v-model:search-scope-mode="s2ScopeMode"
       :search-scope-label="s2ScopeLabel"
       v-model:search-type-filter="s2TypeFilter"
+      :search-selected-types="searchSelectedTypes"
+      :search-type-options="explorerTypeOptions"
+      :search-tags="allTagNames"
+      :search-selected-tags="selectedTags"
       :search-folders="s2SearchFolders"
       :search-albums="s2SearchAlbums"
       :search-items="s2SearchItems"
       :search-ml-tags="allTagNames"
+      :show-active-filters-strip="true"
       @expand-sidebar="onExpandSidebar"
       @open-mobile-sidebar="openMobileSidebar"
       @go-back="goToParentFolder"
       @go-up="goToParentFolder"
+      @update:search-selected-types="onUpdateSearchSelectedTypes"
+      @update:search-selected-tags="onUpdateSearchSelectedTags"
+      @reset-search-filters="resetFilters"
       @select-search-folder="onSearchSelectFolder"
       @select-search-album="onSearchSelectAlbum"
       @open-search-item="onSearchOpenItem"
-      @select-search-tag="onSearchSelectTag"
       @update:view-mode="setExplorerViewMode"
       @update:album-view-mode="setAlbumViewMode"
     >
       <template #filters>
-        <DashboardFilterMenu
-          v-if="spaceId === null"
-          :open="openControlMenu === 'filter:desktop'"
-          :types="contentTypes"
-          :tags="allTagNames"
-          :selected-tags="selectedTags"
-          :with-files="activeSection.kind === 'folder' || activeSection.kind === 'home'"
-          :sheet="isAndroidApp && isMobileHeadroom"
-          @toggle="toggleToolbarMenu('filter:desktop')"
-          @update:types="contentTypes = $event"
-          @toggle-tag="toggleSelectedTag"
-          @reset="clearTypeAndTagFilters"
-        />
-        <button
-          v-else
-          type="button"
-          class="icon-btn headroom-space-filter-btn"
-          :class="{ active: (spaceView?.activeFilterCount ?? 0) > 0 }"
-          :aria-label="t('filters')"
-          :title="t('filters')"
-          :aria-expanded="Boolean(spaceView?.filterMenuOpen)"
-          data-headroom-space-filter
-          @click.stop="spaceView?.toggleFilters()"
-        >
-          <SlidersHorizontal :size="15" aria-hidden="true" />
-          <span
-            v-if="(spaceView?.activeFilterCount ?? 0) > 0"
-            class="dashboard-filter-badge"
-            data-headroom-space-filter-count
-          >{{ spaceView?.activeFilterCount }}</span>
-        </button>
         <DashboardSortMenu
           v-if="activeSection.kind !== 'trash'"
           :open="openControlMenu === 'sort:desktop'"
@@ -222,37 +197,6 @@
           <span>{{ selectedKeys.length }}</span>
           <span aria-hidden="true">✕</span>
         </button>
-
-        <div
-          v-if="activeSection.kind === 'folder' && activeFolder && activeFolder.role === 'owner'"
-          class="folder-manager-menu headroom-folder-menu"
-        >
-          <button
-            type="button"
-            class="icon-btn headroom-actions-trigger"
-            data-headroom-folder-menu
-            :title="t('groupActions')"
-            :aria-label="t('groupActions')"
-            :aria-expanded="openControlMenu === 'folder:' + activeFolder.id"
-            :disabled="isBusy"
-            @click.stop="toggleFolderMenu(activeFolder.id)"
-          >⋯</button>
-          <Transition name="card-menu-pop">
-            <div
-              v-if="openControlMenu === 'folder:' + activeFolder.id"
-              class="mobile-action-popover headroom-action-popover"
-              data-headroom-folder-actions
-              @click.stop
-            >
-              <button type="button" class="card-menu-item" data-folder-import @click="openAddDialog({ folderId: activeFolder.id, importKind: 'file' })" :disabled="isBusy">{{ t('import') }}</button>
-              <button type="button" class="card-menu-item" data-folder-share @click="openFolderShareModal(activeFolder)" :disabled="isBusy">{{ t('share') }}</button>
-              <button v-if="activeFolder.name !== 'Unsorted'" type="button" class="card-menu-item" data-folder-rename @click="openRenameFolderModal(activeFolder)" :disabled="isBusy">{{ t('rename') }}</button>
-              <button type="button" class="card-menu-item" data-folder-add-subfolder @click="openSubfolderModal(activeFolder)" :disabled="isBusy">{{ t('addFolder') }}</button>
-              <button v-if="activeFolder.name !== 'Unsorted'" type="button" class="card-menu-item" data-action="move-folder-parent" @click="openFolderParentModal(activeFolder)" :disabled="isBusy">{{ t('moveFolderInto') }}</button>
-              <button v-if="activeFolder.name !== 'Unsorted'" type="button" class="card-menu-item danger" data-folder-delete @click="deleteFolder(activeFolder)" :disabled="isBusy">{{ t('delete') }}</button>
-            </div>
-          </Transition>
-        </div>
 
         <template v-if="spaceId !== null && activeSpace">
           <button
@@ -373,13 +317,13 @@
         v-if="visibleRecent.length && explorerViewMode === 'table'"
         :rows="recentTableRows"
         :selected-keys="selectedKeys"
-        :hide-albums="true"
         :external-sort-mode="sortMode"
         :external-sort-seq="sortSyncSeq"
         @update:selected-keys="onWorkspaceSelectionChange"
         @update:sort="onExplorerTableSort"
         @open="openExplorerTableRow"
         @contextmenu="onTableRowContextMenu"
+        @album-click="onOpenAlbumByIdOrName"
       />
       <DashboardRecentResources
         v-else-if="visibleRecent.length"
@@ -556,6 +500,7 @@
               @open="openExplorerTableRow"
               @contextmenu="onTableRowContextMenu"
               @empty-contextmenu="onEmptyAreaContextMenu"
+              @album-click="onOpenAlbumByIdOrName"
               @drop-on-folder="(targetRow, payload) => onDropGroupToFolder(targetRow.id, payload)"
               @drop-external-files="(p) => onDropExternalFilesToFolder(p.folderId, p.files)"
             />
@@ -616,25 +561,27 @@
                 @cancel-rename="renamingId = ''"
                 @toggle-selected="toggleSelected"
                 @toggle-pinned="togglePinned"
-                @toggle-menu="toggleCardMenu"
+                @open-context-menu="(ev, item) => onGridItemContextMenu(ev, item)"
                 @select-action="handleResourceAction"
                 @contextmenu="(ev, item) => onGridItemContextMenu(ev, item)"
               />
               <DashboardFolderFiles
                 folder-id="root"
                 :query="searchQuery"
-                :filtered-out="(!typePasses(contentTypes, 'file') && !typePasses(contentTypes, 'text-document')) || selectedTags.length > 0"
+                :filtered-out="(!typePasses(contentTypes, 'file') && !typePasses(contentTypes, 'text-document')) || selectedTags.length > 0 || (searchSelectedTypes.length > 0 && !searchSelectedTypes.includes('file') && !searchSelectedTypes.includes('text-document') && !searchSelectedTypes.includes('doc'))"
                 :markdown-only="!typePasses(contentTypes, 'file') && typePasses(contentTypes, 'text-document')"
                 :sort-mode="sortMode"
                 :refresh-key="folderFilesRefreshKey"
                 :selectable="isLoggedIn"
                 :selected-keys="selectedKeys"
+                :selected-count="selectedKeys.length"
                 @count="homeRootFileCount = $event"
                 @files="homeRootDriveFiles = $event"
                 @toggle-select="toggleSelected"
                 @open-image="openDriveImage"
                 @open-markdown="openDriveMarkdown"
                 @previews="folderDrivePreviews = $event"
+                @open-context-menu="({ event, item }) => onGridDriveFileContextMenu(event, item)"
                 @contextmenu="(ev, file) => onGridDriveFileContextMenu(ev, file)"
               />
             </div>
@@ -664,6 +611,7 @@
                   @open="openExplorerTableRow"
                   @contextmenu="onTableRowContextMenu"
                   @empty-contextmenu="onEmptyAreaContextMenu"
+                  @album-click="onOpenAlbumByIdOrName"
                   @drop-on-folder="(targetRow, payload) => onDropGroupToFolder(targetRow.id, payload)"
                   @drop-external-files="(p) => onDropExternalFilesToFolder(p.folderId, p.files)"
                 />
@@ -724,25 +672,27 @@
                     @cancel-rename="renamingId = ''"
                     @toggle-selected="toggleSelected"
                     @toggle-pinned="togglePinned"
-                    @toggle-menu="toggleCardMenu"
+                    @open-context-menu="(ev, item) => onGridItemContextMenu(ev, item)"
                     @select-action="handleResourceAction"
                     @contextmenu="(ev, item) => onGridItemContextMenu(ev, item)"
                   />
                   <DashboardFolderFiles
                     :folder-id="activeFolder.id"
                     :query="searchQuery"
-                    :filtered-out="(!typePasses(contentTypes, 'file') && !typePasses(contentTypes, 'text-document')) || selectedTags.length > 0"
+                    :filtered-out="(!typePasses(contentTypes, 'file') && !typePasses(contentTypes, 'text-document')) || selectedTags.length > 0 || (searchSelectedTypes.length > 0 && !searchSelectedTypes.includes('file') && !searchSelectedTypes.includes('text-document') && !searchSelectedTypes.includes('doc'))"
                     :markdown-only="!typePasses(contentTypes, 'file') && typePasses(contentTypes, 'text-document')"
                     :sort-mode="sortMode"
                     :refresh-key="folderFilesRefreshKey"
                     :selectable="isLoggedIn"
                     :selected-keys="selectedKeys"
+                    :selected-count="selectedKeys.length"
                     @count="activeFolderFileCount = $event"
                     @files="folderDriveFiles = $event"
                     @toggle-select="toggleSelected"
                     @open-image="openDriveImage"
                     @open-markdown="openDriveMarkdown"
                     @previews="folderDrivePreviews = $event"
+                    @open-context-menu="({ event, item }) => onGridDriveFileContextMenu(event, item)"
                     @contextmenu="(ev, file) => onGridDriveFileContextMenu(ev, file)"
                   />
                 </div>
@@ -760,19 +710,24 @@
           :path="yandexPath"
           :query="s2ScopeMode === 'current' ? searchQuery : ''"
           :sort-mode="sortMode"
-          :view-mode="recentViewMode"
+          :external-sort-seq="sortSyncSeq"
+          :view-mode="explorerViewMode"
           :hide-view-toggle="true"
           :refresh-key="yandexRefreshKey"
           :selected-keys="selectedKeys"
+          :album-memberships="albumMemberships"
+          :suppress-multiselect-context-menu="true"
           @navigate="openYandexPath"
-          @update:view-mode="setRecentViewMode"
+          @update:view-mode="(mode) => setExplorerViewMode(mode === 'table' || mode === 'list' ? 'table' : 'grid')"
           @update:selected-keys="onWorkspaceSelectionChange"
           @toggle-select="toggleSelected"
           @items="yandexFiles = $event"
           @upload="uploadToYandex"
           @share-items="onYandexShareItems"
-          @import-to-qspace="(paths) => openYandexTransferModal(paths, { allowYandexMove: false })"
-          @move="openDirectYandexMove"
+          @import-to-qspace="(paths) => openUnifiedMoveForYandex(paths)"
+          @unified-move="onYandexUnifiedMove"
+          @show-multiselect-bar="onShowMultiselectBar"
+          @open-album="onOpenAlbumByIdOrName"
           @changed="onYandexDiskChanged"
           @feedback="setFeedback"
           @open-image="openYandexImage"
@@ -812,6 +767,7 @@
           :hide-view-toggle="true"
           :hide-header="true"
           :query="searchQuery"
+          :external-types="searchSelectedTypes"
           :me-id="currentUser?.id || ''"
           :folder-options="folderOptions"
           :selected-keys="selectedKeys"
@@ -827,8 +783,9 @@
           @items="spaceFeedItems = $event"
           @space="activeSpace = $event"
           @gone="leaveSpaceSection"
-          @move="openBulkMoveModal"
+          @move="onSpaceMoveKeys"
           @delete="bulkDelete"
+          @show-multiselect-bar="onShowMultiselectBar"
           @feedback="setFeedback"
         />
       </section>
@@ -848,8 +805,8 @@
       >
         <DashboardMyLinks
           ref="myLinksViewRef"
-          @configure="onConfigureOutgoingShare"
-          @saved-as-album="onUnifiedShareSavedAsAlbum"
+          :view-mode="explorerViewMode"
+          :search-query="searchQuery"
           @feedback="setFeedback"
         />
       </section>
@@ -871,6 +828,7 @@
           :folders="galleryStorageFolders"
           :hide-internal-tabs="true"
           :show-sidebar-expand="showSidebarExpand"
+          :use-external-move-picker="true"
           @expand-sidebar="onExpandSidebar"
           @focus-photo="onGalleryFocusPhoto"
           @clear-album="onGalleryClearAlbum"
@@ -882,11 +840,25 @@
           @update:counts="gallerySidebarCounts = $event"
           @show-folder-in-gallery="onGalleryShowFolder"
           @open-folder="(folderId) => selectFolder(folderId)"
+          @move-items="onDrivePhotosMoveItems"
           @move-yandex-items="onDrivePhotosMoveYandexItems"
           @export-to-yandex="(ids) => openYandexExportPicker({ fileIds: ids })"
           @upload-files="onGalleryUploadFiles"
           @upload-files-to-target="onGalleryUploadFilesToTarget"
-        />
+        >
+          <template #filters-strip="strip">
+            <ActiveFiltersStrip
+              :types="strip.types"
+              :scope-label="strip.scopeLabel"
+              :scope-mode="strip.scopeMode"
+              :favorites="strip.favorites"
+              @remove-type="strip.removeType"
+              @remove-scope="strip.removeScope"
+              @remove-favorites="strip.removeFavorites"
+              @reset-all="strip.resetAll"
+            />
+          </template>
+        </DrivePhotos>
       </section>
 
       <div
@@ -903,13 +875,13 @@
           v-if="sharedFiltered.length && explorerViewMode === 'table'"
           :rows="sharedTableRows"
           :selected-keys="selectedKeys"
-          :hide-albums="true"
           :external-sort-mode="sortMode"
           :external-sort-seq="sortSyncSeq"
           @update:selected-keys="onWorkspaceSelectionChange"
           @update:sort="onExplorerTableSort"
           @open="openExplorerTableRow"
           @contextmenu="onTableRowContextMenu"
+          @album-click="onOpenAlbumByIdOrName"
         />
         <div v-else class="dash-grid" data-feed-grid="shared">
           <DashboardFeedResourceGrid
@@ -917,6 +889,8 @@
             scope="shared"
             :is-logged-in="isLoggedIn"
             :is-busy="isBusy"
+            :selected-keys="selectedKeys"
+            :selected-count="selectedKeys.length"
             :open-menu-canvas-id="openMenuCanvasId"
             :card-menu-style="cardMenuStyle"
             :selection-key="selectionKey"
@@ -928,7 +902,7 @@
             @open-html="openHtmlDocument"
             @open-text="openTextDocument"
             @toggle-selected="toggleSelected"
-            @toggle-menu="toggleCardMenu"
+            @open-context-menu="({ event, item }) => onGridItemContextMenu(event, item)"
             @select-action="handleResourceAction"
             @contextmenu="(ev, item) => onGridItemContextMenu(ev, item)"
           />
@@ -968,19 +942,21 @@
           v-if="visibleInteractiveTemplateItems.length && explorerViewMode === 'table'"
           :rows="interactiveTableRows"
           :selected-keys="selectedKeys"
-          :hide-albums="true"
           :external-sort-mode="sortMode"
           :external-sort-seq="sortSyncSeq"
           @update:selected-keys="onWorkspaceSelectionChange"
           @update:sort="onExplorerTableSort"
           @open="openExplorerTableRow"
           @contextmenu="onTableRowContextMenu"
+          @album-click="onOpenAlbumByIdOrName"
         />
         <div v-else class="dash-grid" data-feed-grid="interactive">
           <DashboardInteractiveFeedGrid
             :items="feedItems(visibleInteractiveTemplateItems, 'interactive')"
             :is-logged-in="isLoggedIn"
             :is-busy="isBusy"
+            :selected-keys="selectedKeys"
+            :selected-count="selectedKeys.length"
             :open-menu-canvas-id="openMenuCanvasId"
             :card-menu-style="cardMenuStyle"
             :selection-key="selectionKey"
@@ -991,7 +967,7 @@
             :resource-actions="resourceActions"
             @open="openInteractiveTemplate"
             @toggle-selected="toggleSelected"
-            @toggle-menu="toggleCardMenu"
+            @open-context-menu="(ev, item) => onGridItemContextMenu(ev, item)"
             @select-action="handleResourceAction"
             @contextmenu="(ev, item) => onGridItemContextMenu(ev, item)"
           />
@@ -1048,13 +1024,13 @@
           v-if="publicFiltered.length && explorerViewMode === 'table'"
           :rows="publicTableRows"
           :selected-keys="selectedKeys"
-          :hide-albums="true"
           :external-sort-mode="sortMode"
           :external-sort-seq="sortSyncSeq"
           @update:selected-keys="onWorkspaceSelectionChange"
           @update:sort="onExplorerTableSort"
           @open="openExplorerTableRow"
           @contextmenu="onTableRowContextMenu"
+          @album-click="onOpenAlbumByIdOrName"
         />
         <div v-else class="dash-grid" data-feed-grid="public">
           <DashboardFeedResourceGrid
@@ -1062,6 +1038,8 @@
             scope="public"
             :is-logged-in="isLoggedIn"
             :is-busy="isBusy"
+            :selected-keys="selectedKeys"
+            :selected-count="selectedKeys.length"
             :open-menu-canvas-id="openMenuCanvasId"
             :card-menu-style="cardMenuStyle"
             :selection-key="selectionKey"
@@ -1073,7 +1051,7 @@
             @open-html="openHtmlDocument"
             @open-text="openTextDocument"
             @toggle-selected="toggleSelected"
-            @toggle-menu="toggleCardMenu"
+            @open-context-menu="({ event, item }) => onGridItemContextMenu(event, item)"
             @select-action="handleResourceAction"
             @contextmenu="(ev, item) => onGridItemContextMenu(ev, item)"
           />
@@ -1191,7 +1169,8 @@
       @add-to-album="onCtxMenuAddToAlbum"
       @toggle-favorite="onCtxMenuToggleFavorite"
       @import-to-qspace="onCtxImportYandexToQspace"
-      @move="onCtxMenuMove"
+      @move="onCtxMenuMoveUnified"
+      @move-unified="onCtxMenuMoveUnified"
       @export-to-yandex="onCtxExportToYandex"
       @rename="onCtxMenuRename"
       @download="onCtxMenuDownload"
@@ -1200,6 +1179,33 @@
       @create-folder="onCtxMenuEmptyCreateFolder"
       @add="onCtxMenuEmptyAdd"
       @refresh="onCtxMenuEmptyRefresh"
+    />
+
+    <FloatingMultiselectBar
+      v-if="isLoggedIn && activeSection.kind !== 'gallery'"
+      :open="selectedKeys.length > 1"
+      :count="selectedKeys.length"
+      :x="multiselectBar.anchored ? multiselectBar.x : null"
+      :y="multiselectBar.anchored ? multiselectBar.y : null"
+      :busy="isBusy"
+      :can-move="multiselectCanMove"
+      :can-album="multiselectCanAlbum"
+      :can-remove-from-album="multiselectCanRemoveFromAlbum"
+      :can-share="multiselectCanShare"
+      :can-favorite="multiselectCanFavorite"
+      :is-favorite="multiselectAllFavorite"
+      :can-download="multiselectCanDownload"
+      :can-delete="multiselectCanDelete"
+      :albums="multiselectAlbums"
+      @move="onMultiselectMove"
+      @add-to-album="onMultiselectAddToAlbum"
+      @remove-from-album="onMultiselectRemoveFromAlbum"
+      @share="onMultiselectShare"
+      @toggle-favorite="onMultiselectToggleFavorite"
+      @download="onMultiselectDownload"
+      @delete="onMultiselectDelete"
+      @clear="clearSelection"
+      @close="onCloseMultiselectBar"
     />
 
     <DriveFileProperties
@@ -1253,26 +1259,20 @@
       @close="markdownViewer = null"
     />
 
-    <YandexFolderPicker
-      v-if="yandexMove"
-      ref="yandexPicker"
-      :sources="yandexMove.sources"
-      :start="yandexMove.start"
-      :busy="isBusy"
-      @confirm="confirmYandexMove"
-      @close="yandexMove = null"
-    />
-
-    <YandexFolderPicker
-      v-if="yandexExportModal"
-      :sources="[]"
-      start="/"
-      :busy="yandexExportModal.busy"
-      :title="t('yandexExportToYandexTitle')"
-      :confirm-label="t('yandexExportHere')"
-      data-yandex-export-picker
-      @confirm="confirmYandexExport"
-      @close="closeYandexExportPicker"
+    <UnifiedMovePickerModal
+      :open="Boolean(unifiedMoveModal)"
+      :title="unifiedMoveModal?.title || ''"
+      :source-origin="unifiedMoveModal?.sourceOrigin || 'qspace'"
+      :folders="unifiedMoveFolderNodes"
+      :yandex-connected="yandexConnected"
+      :disabled-folder-ids="unifiedMoveDisabledFolderIds"
+      :disabled-yandex-paths="unifiedMoveDisabledYandexPaths"
+      :initial-qspace-folder-id="unifiedMoveModal?.initialQspaceFolderId"
+      :initial-yandex-path="unifiedMoveModal?.initialYandexPath"
+      :busy="Boolean(unifiedMoveModal?.busy || isBusy)"
+      @select-qspace="confirmUnifiedMoveToQspace"
+      @select-yandex="confirmUnifiedMoveToYandex"
+      @close="closeUnifiedMoveModal"
     />
 
     <input
@@ -1283,74 +1283,6 @@
       data-yandex-ctx-file-input
       @change="onYandexCtxFilesPicked"
     />
-
-    <div
-      v-if="yandexTransferModal"
-      class="dashboard-modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      :aria-label="t('yandexTransferToQspaceTitle')"
-      data-yandex-transfer-modal
-      @click.self="closeYandexTransferModal"
-    >
-      <div class="dashboard-modal yandex-picker">
-        <div class="dashboard-modal-head">
-          <h3>
-            {{ yandexTransferModal.paths.length > 1
-              ? `${t('yandexTransferToQspaceTitle')} (${yandexTransferModal.paths.length})`
-              : t('yandexTransferToQspaceTitle') }}
-          </h3>
-          <button type="button" class="dashboard-modal-close" :aria-label="t('cancel')" @click="closeYandexTransferModal">x</button>
-        </div>
-        <div class="dashboard-modal-note">{{ t('chooseFolder') }}</div>
-        <div class="folder-parent-list" data-yandex-transfer-list>
-          <button
-            type="button"
-            class="folder-parent-option folder-destination"
-            :class="{ active: yandexTransferModal.selectedFolderId === '' }"
-            data-yandex-transfer-folder="root"
-            @click="yandexTransferModal.selectedFolderId = ''"
-          >
-            <span class="folder-destination-name">{{ t('explorerHomeFolder') }}</span>
-            <span class="folder-destination-path">{{ t('inRoot') }}</span>
-          </button>
-          <button
-            v-for="folder in folderOptions"
-            :key="folder.id"
-            type="button"
-            class="folder-parent-option folder-destination"
-            :class="{ active: yandexTransferModal.selectedFolderId === folder.id }"
-            :style="{ paddingLeft: 12 + folder.depth * 16 + 'px' }"
-            :data-yandex-transfer-folder="folder.id"
-            @click="yandexTransferModal.selectedFolderId = folder.id"
-          >
-            <span class="folder-destination-name">
-              <span v-if="folder.depth" class="folder-destination-branch" aria-hidden="true">└</span>
-              {{ folder.name }}
-            </span>
-            <span class="folder-destination-path">{{ folder.path || t('inRoot') }}</span>
-          </button>
-        </div>
-        <div class="dashboard-modal-actions dashboard-modal-actions-row">
-          <button
-            v-if="yandexTransferModal.allowYandexMove"
-            type="button"
-            class="btn-ghost"
-            :disabled="yandexTransferModal.busy"
-            data-yandex-transfer-to-yandex
-            @click="switchYandexTransferToYandex"
-          >{{ t('yandexTransferMoveInYandex') }}</button>
-          <button type="button" class="btn-ghost" :disabled="yandexTransferModal.busy" @click="closeYandexTransferModal">{{ t('cancel') }}</button>
-          <button
-            type="button"
-            class="btn-primary"
-            :disabled="yandexTransferModal.busy"
-            data-yandex-transfer-confirm
-            @click="confirmYandexTransferToQspace"
-          >{{ t('yandexTransferConfirm') }}</button>
-        </div>
-      </div>
-    </div>
 
     <InteractiveTemplatePicker
       v-if="templatePickerOpen"
@@ -1389,6 +1321,12 @@ import ExplorerContextMenu, {
   type ExplorerContextMenuCreateOption,
   type ExplorerContextMenuItem,
 } from '../components/dashboard/ExplorerContextMenu.vue';
+import ActiveFiltersStrip, { stripTagHash } from '../components/dashboard/ActiveFiltersStrip.vue';
+import FloatingMultiselectBar from '../components/dashboard/FloatingMultiselectBar.vue';
+import UnifiedMovePickerModal, {
+  type UnifiedMoveFolderNode,
+  type UnifiedMoveSourceOrigin,
+} from '../components/dashboard/UnifiedMovePickerModal.vue';
 import ExplorerDragBadge from '../components/dashboard/ExplorerDragBadge.vue';
 import ExplorerMobileTabBar, { type ExplorerMobileTabId } from '../components/dashboard/ExplorerMobileTabBar.vue';
 import type {
@@ -1397,13 +1335,13 @@ import type {
   InlineSearchItem,
   InlineSearchScopeMode,
   InlineSearchTypeFilter,
+  InlineSearchTypeOption,
 } from '../components/dashboard/ExplorerInlineSearch.vue';
 import DashboardMyLinks from '../components/dashboard/DashboardMyLinks.vue';
-import type { OutgoingShareItemDto, ShareStateDto, ShareTargetType } from '../api/shares';
+import type { ShareStateDto, ShareTargetType } from '../api/shares';
 const DriveFileProperties = defineAsyncComponent(() => import('../components/DriveFileProperties.vue'));
-import DashboardFilterMenu from '../components/dashboard/DashboardFilterMenu.vue';
 import DashboardSortMenu from '../components/dashboard/DashboardSortMenu.vue';
-import DrivePhotos, { type GalleryFocusTransfer, type GalleryUploadDropTarget } from '../components/photos/DrivePhotos.vue';
+import DrivePhotos, { type GalleryFocusTransfer, type GalleryMoveRequest, type GalleryUploadDropTarget } from '../components/photos/DrivePhotos.vue';
 import GalleryUploadFolderPicker, { type GalleryUploadDestination } from '../components/photos/GalleryUploadFolderPicker.vue';
 import GallerySidebar, { type GallerySection, type GallerySidebarCounts, type GalleryStorageFolder } from '../components/photos/GallerySidebar.vue';
 import TabsButton from '../components/tabs/TabsButton.vue';
@@ -1446,7 +1384,6 @@ import { useUploadSummary } from '../dashboard/upload-summary';
 import { plansApi } from '../api/plans';
 import { uploadClientPreviewForItems } from '../api/clientMediaUpload';
 import DashboardYandexDisk from '../components/dashboard/DashboardYandexDisk.vue';
-import YandexFolderPicker from '../components/dashboard/YandexFolderPicker.vue';
 import PhotoViewer, { type ViewerMediaItem } from '../components/photos/PhotoViewer.vue';
 import MarkdownDocumentViewer, { type MarkdownViewerItem } from '../components/MarkdownDocumentViewer.vue';
 import { fetchMarkdownTextFromUrl } from '../documents/markdown-viewer';
@@ -1455,7 +1392,7 @@ import DashboardTrash from '../components/dashboard/DashboardTrash.vue';
 import { createUploadWakeLock, runUploadQueue, type UploadJob } from '../dashboard/upload-queue';
 import { nativeUploadAvailable } from '../api/native-upload';
 import { adminApi, type PublicResourceType } from '../api/admin';
-import { spacesApi, type SpaceDetails, type SpaceFeedItem } from '../api/spaces';
+import { spacesApi, type SpaceDetails, type SpaceFeedItem, type SpaceMembershipsResponse } from '../api/spaces';
 import {
   partitionDeletableSpaceItems,
   partitionMovableSpaceItems,
@@ -1618,11 +1555,13 @@ export default defineComponent({
     ExplorerHeadroomBar,
     ExplorerTableView,
     ExplorerContextMenu,
+    ActiveFiltersStrip,
+    FloatingMultiselectBar,
+    UnifiedMovePickerModal,
     ExplorerDragBadge,
     ExplorerMobileTabBar,
     DashboardMyLinks,
     DriveFileProperties,
-    DashboardFilterMenu,
     DashboardSortMenu,
     DrivePhotos,
     GalleryUploadFolderPicker,
@@ -1648,7 +1587,6 @@ export default defineComponent({
     DashboardUploadBadge,
     DriveUploadOverlay,
     DashboardYandexDisk,
-    YandexFolderPicker,
     PhotoViewer,
     MarkdownDocumentViewer,
     DashboardSpace,
@@ -2068,10 +2006,76 @@ export default defineComponent({
       const names = new Set<string>();
       for (const item of dashboardItemsByKey.value.values()) {
         if (!typePasses(contentTypes.value, item.type)) continue;
-        for (const tag of item.tags || []) names.add(tag.name);
+        for (const tag of item.tags || []) {
+          const clean = stripTagHash(tag.name);
+          if (clean) names.add(clean);
+        }
       }
       return Array.from(names).sort();
     });
+
+    const CONTENT_TYPE_SET = new Set<DashboardContentType>([
+      'canvas',
+      'html-document',
+      'text-document',
+      'interactive-template',
+      'file',
+    ]);
+    const searchSelectedTypes = ref<string[]>([]);
+    const explorerTypeOptions = computed<InlineSearchTypeOption[]>(() => {
+      const withFiles = activeSection.value.kind === 'folder'
+        || activeSection.value.kind === 'home'
+        || activeSection.value.kind === 'space'
+        || activeSection.value.kind === 'yandex';
+      const opts: InlineSearchTypeOption[] = [
+        { id: 'folder', label: t('filterTypeFolders'), icon: 'folder' },
+        { id: 'text-document', label: t('filterTypeDocuments'), icon: 'doc' },
+        { id: 'canvas', label: t('filterTypeCanvases'), icon: 'canvas' },
+        { id: 'interactive-template', label: t('filterTypeBoards'), icon: 'board' },
+        { id: 'html-document', label: 'HTML', icon: 'html' },
+      ];
+      if (withFiles) {
+        opts.push({ id: 'file', label: t('driveFiles'), icon: 'file' });
+      }
+      return opts;
+    });
+    const onUpdateSearchSelectedTypes = (next: string[]) => {
+      const cleaned = [...new Set(next.filter((v) => v && v !== 'all'))];
+      searchSelectedTypes.value = cleaned;
+      const mappedContent: DashboardContentType[] = [];
+      for (const entry of cleaned) {
+        if (CONTENT_TYPE_SET.has(entry as DashboardContentType)) {
+          mappedContent.push(entry as DashboardContentType);
+        } else if (entry === 'doc' || entry === 'document') {
+          mappedContent.push('text-document');
+        } else if (entry === 'board') {
+          mappedContent.push('interactive-template');
+        } else if (entry === 'html') {
+          mappedContent.push('html-document');
+        } else if (entry === 'media' || entry === 'photo' || entry === 'video' || entry === 'pdf') {
+          mappedContent.push('file');
+        }
+      }
+      contentTypes.value = [...new Set(mappedContent)];
+      s2TypeFilter.value = cleaned.length === 1 && cleaned[0] === 'folder' ? 'folder' : 'all';
+    };
+    watch(
+      contentTypes,
+      (next) => {
+        const hasFolder = searchSelectedTypes.value.includes('folder');
+        const nextCombined = [...(hasFolder ? ['folder'] : []), ...next];
+        if (
+          nextCombined.length !== searchSelectedTypes.value.length
+          || nextCombined.some((v, idx) => searchSelectedTypes.value[idx] !== v)
+        ) {
+          searchSelectedTypes.value = nextCombined;
+        }
+      },
+      { deep: true },
+    );
+    const onUpdateSearchSelectedTags = (next: string[]) => {
+      selectedTags.value = [...new Set(next.map(stripTagHash).filter(Boolean))];
+    };
 
     const isTagSelected = (tag: string) => selectedTags.value.includes(tag);
     const toggleSelectedTag = (tag: string) => {
@@ -2348,6 +2352,7 @@ export default defineComponent({
       && !activeSubfolders.value.length,
     ));
     const matchesS2ItemType = (itemType: FolderItem['type']): boolean => {
+      if (searchSelectedTypes.value.length === 1 && searchSelectedTypes.value[0] === 'folder') return false;
       const f = s2TypeFilter.value;
       if (f === 'all') return true;
       if (f === 'doc') return itemType === 'canvas' || itemType === 'html-document' || itemType === 'text-document' || itemType === 'interactive-template';
@@ -2356,7 +2361,7 @@ export default defineComponent({
     const activeFolder = computed(() => {
       const folder = allFolderSummaries.value.find((item) => item.id === selectedFolderId.value);
       if (!folder) return null;
-      const isGlobalSearch = s2ScopeMode.value === 'global' && (Boolean(searchQuery.value.trim()) || s2TypeFilter.value !== 'all');
+      const isGlobalSearch = s2ScopeMode.value === 'global' && (Boolean(searchQuery.value.trim()) || s2TypeFilter.value !== 'all' || searchSelectedTypes.value.length > 0 || selectedTags.value.length > 0);
       if (isGlobalSearch) {
         const seen = new Set<string>();
         const globalItems: FolderItem[] = [];
@@ -2856,6 +2861,7 @@ export default defineComponent({
         incomingRequests.value = isLoggedIn ? await accessRequests.incoming() : [];
         if (isLoggedIn) {
           sharedResourceTags.value = (await tags.list()).tags.map(({ name, color }) => ({ name, color }));
+          void refreshAlbumMemberships();
         }
         const availableFolders = new Set(ownResourceFolders.value.map((folder) => folder.id));
         // Drop collapse flags for folders that no longer exist; everything else
@@ -3132,54 +3138,47 @@ export default defineComponent({
     };
 
     const openMoveFolderModal = (c: CanvasRecord) => {
-      closeCardMenu();
-      draggingResourceFolderId.value = c.folderId || null;
-      folderModal.value = {
-        open: true,
-        resourceId: c.id,
-        resourceType: 'canvas',
-        folderId: c.folderId || '',
-        value: c.folder || '',
-      };
+      openUnifiedMoveModal({
+        sourceOrigin: 'qspace',
+        resources: [{ type: 'canvas', id: c.id, folderId: c.folderId ?? null }],
+        fileIds: [],
+        folderIds: [],
+        yandexPaths: [],
+        initialQspaceFolderId: c.folderId ?? null,
+      });
     };
 
     const openMoveHtmlFolderModal = (doc: HtmlDocumentRecord) => {
-      closeCardMenu();
-      const currentFolder = ownResourceFolders.value.find((folder) => folder.id === doc.folderId);
-      draggingResourceFolderId.value = doc.folderId || null;
-      folderModal.value = {
-        open: true,
-        resourceId: doc.id,
-        resourceType: 'html-document',
-        folderId: doc.folderId || '',
-        value: currentFolder?.name || '',
-      };
+      openUnifiedMoveModal({
+        sourceOrigin: 'qspace',
+        resources: [{ type: 'html-document', id: doc.id, folderId: doc.folderId ?? null }],
+        fileIds: [],
+        folderIds: [],
+        yandexPaths: [],
+        initialQspaceFolderId: doc.folderId ?? null,
+      });
     };
 
     const openMoveTextDocumentFolderModal = (doc: TextDocumentRecord) => {
-      closeCardMenu();
-      const currentFolder = ownResourceFolders.value.find((folder) => folder.id === doc.folderId);
-      draggingResourceFolderId.value = doc.folderId || null;
-      folderModal.value = {
-        open: true,
-        resourceId: doc.id,
-        resourceType: 'text-document',
-        folderId: doc.folderId || '',
-        value: currentFolder?.name || '',
-      };
+      openUnifiedMoveModal({
+        sourceOrigin: 'qspace',
+        resources: [{ type: 'text-document', id: doc.id, folderId: doc.folderId ?? null }],
+        fileIds: [],
+        folderIds: [],
+        yandexPaths: [],
+        initialQspaceFolderId: doc.folderId ?? null,
+      });
     };
 
     const openMoveInteractiveTemplateFolderModal = (template: InteractiveTemplate) => {
-      closeCardMenu();
-      const currentFolder = ownResourceFolders.value.find((folder) => folder.id === template.folderId);
-      draggingResourceFolderId.value = template.folderId || null;
-      folderModal.value = {
-        open: true,
-        resourceId: template.id,
-        resourceType: 'interactive-template',
-        folderId: template.folderId || '',
-        value: currentFolder?.name || '',
-      };
+      openUnifiedMoveModal({
+        sourceOrigin: 'qspace',
+        resources: [{ type: 'interactive-template', id: template.id, folderId: template.folderId ?? null }],
+        fileIds: [],
+        folderIds: [],
+        yandexPaths: [],
+        initialQspaceFolderId: template.folderId ?? null,
+      });
     };
 
     const openMoveResourceFolderModal = (item: FolderItem) => {
@@ -3967,38 +3966,7 @@ export default defineComponent({
     });
 
     const openBulkMoveModal = () => {
-      if (activeSection.value.kind === 'space') {
-        const { movable, skipped } = spaceMovable.value;
-        if (!movable.length || !folderOptions.value.length) return;
-        closeCardMenu();
-        openControlMenu.value = '';
-        draggingResourceFolderId.value = null;
-        folderModal.value = {
-          open: true,
-          resourceId: '',
-          resourceType: 'canvas',
-          folderId: '',
-          value: '',
-          bulk: movable.map((item) => item.key),
-          bulkSkipped: skipped,
-        };
-        return;
-      }
-      if (selectedYandexFiles.value.length) {
-        openYandexMove(selectedYandexFiles.value.map((file) => file.path));
-        return;
-      }
-      closeCardMenu();
-      openControlMenu.value = '';
-      draggingResourceFolderId.value = null;
-      folderModal.value = {
-        open: true,
-        resourceId: '',
-        resourceType: 'canvas',
-        folderId: '',
-        value: '',
-        bulk: [...selectedKeys.value],
-      };
+      openUnifiedMoveForKeys(selectedKeys.value);
     };
 
     const normalizeYandexAlbumPath = (raw: string): string => {
@@ -4219,7 +4187,7 @@ export default defineComponent({
 
     // ----- Spaces: the user's Yandex Disk as a dashboard section
     const yandexView = ref<InstanceType<typeof DashboardYandexDisk> | null>(null);
-    const yandexPicker = ref<InstanceType<typeof YandexFolderPicker> | null>(null);
+    const yandexPicker = ref<{ close?: () => void } | null>(null);
     const yandexCtxFileInput = ref<HTMLInputElement | null>(null);
     const yandexCtxUploadTarget = ref<string | null>(null);
     const yandexPath = computed(() => (activeSection.value.kind === 'yandex' ? activeSection.value.path : null));
@@ -4272,74 +4240,306 @@ export default defineComponent({
       void gallerySidebarRef.value?.refreshYandex?.();
       refreshGalleryView({ clearSelection: false, invalidateFolders: false });
     };
-    const openYandexTransferModal = (
-      sources: string[],
-      opts: { allowYandexMove?: boolean } = {},
-    ) => {
+    // ----- Unified Move Picker Modal (#11) — single destination picker across Q Space & Yandex Disk
+    type UnifiedMoveResourceRef = {
+      type: FolderItem['type'];
+      id: string;
+      folderId?: string | null;
+    };
+    type UnifiedMoveModalState = {
+      sourceOrigin: UnifiedMoveSourceOrigin;
+      resources: UnifiedMoveResourceRef[];
+      fileIds: string[];
+      folderIds: string[];
+      yandexPaths: string[];
+      spaceItems?: SpaceFeedItem[];
+      initialQspaceFolderId?: string | null;
+      initialYandexPath?: string | null;
+      title?: string;
+      fromGallery?: boolean;
+      busy: boolean;
+    };
+    const unifiedMoveModal = ref<UnifiedMoveModalState | null>(null);
+    const unifiedMoveFolderNodes = computed<UnifiedMoveFolderNode[]>(() =>
+      ownResourceFolders.value
+        .filter((f) => !isTechnicalFolder(f))
+        .map((f) => ({
+          id: f.id,
+          name: f.name,
+          parentId: f.parentId ?? null,
+          role: f.role,
+        })),
+    );
+    const unifiedMoveDisabledFolderIds = computed<string[]>(() => {
+      const modal = unifiedMoveModal.value;
+      if (!modal || !modal.folderIds.length) return [];
+      const blocked = new Set<string>();
+      for (const fId of modal.folderIds) {
+        blocked.add(fId);
+        for (const desc of descendantFolderIds(ownResourceFolders.value, fId)) {
+          blocked.add(desc);
+        }
+      }
+      return [...blocked];
+    });
+    const unifiedMoveDisabledYandexPaths = computed<string[]>(() => {
+      const modal = unifiedMoveModal.value;
+      if (!modal || !modal.yandexPaths.length) return [];
+      return [...new Set(modal.yandexPaths.map(normalizeYandexAlbumPath).filter((p) => p && p !== '/'))];
+    });
+    const openUnifiedMoveModal = (payload: Omit<UnifiedMoveModalState, 'busy'>) => {
       closeCardMenu();
-      const cleaned = [...new Set(sources.map((s) => normalizeYandexAlbumPath(s)).filter(Boolean))];
-      if (!cleaned.length) return;
-      yandexTransferModal.value = {
-        paths: cleaned,
-        selectedFolderId: '',
-        allowYandexMove: Boolean(opts.allowYandexMove ?? true) && !cleaned.includes('/'),
+      openControlMenu.value = '';
+      if (
+        !payload.resources.length
+        && !payload.fileIds.length
+        && !payload.folderIds.length
+        && !payload.yandexPaths.length
+      ) {
+        return;
+      }
+      unifiedMoveModal.value = {
+        ...payload,
         busy: false,
       };
     };
-    const closeYandexTransferModal = () => {
-      if (yandexTransferModal.value?.busy) return;
-      yandexTransferModal.value = null;
+    const closeUnifiedMoveModal = () => {
+      if (unifiedMoveModal.value?.busy) return;
+      unifiedMoveModal.value = null;
     };
-    const switchYandexTransferToYandex = () => {
-      const modal = yandexTransferModal.value;
-      if (!modal || modal.busy) return;
-      const sources = [...modal.paths];
-      const first = sources[0];
-      yandexTransferModal.value = null;
-      if (!first) return;
-      yandexMove.value = { sources, start: yandexParentPath(first) };
+    const openUnifiedMoveForYandex = (sources: string[], opts: { fromGallery?: boolean } = {}) => {
+      const cleaned = [...new Set(sources.map((s) => normalizeYandexAlbumPath(s)).filter(Boolean))];
+      if (!cleaned.length) return;
+      const first = cleaned[0]!;
+      openUnifiedMoveModal({
+        sourceOrigin: 'yandex',
+        resources: [],
+        fileIds: [],
+        folderIds: [],
+        yandexPaths: cleaned,
+        initialYandexPath: first === '/' ? '/' : yandexParentPath(first),
+        fromGallery: opts.fromGallery,
+      });
     };
-    const confirmYandexTransferToQspace = async () => {
-      const modal = yandexTransferModal.value;
+    const openUnifiedMoveForKeys = (keys: readonly string[]) => {
+      if (!keys.length) return;
+      if (activeSection.value.kind === 'space') {
+        const picked = selectedSpaceItemsOf(keys);
+        const meId = currentUser.value?.id || '';
+        const yPaths = picked
+          .filter((item) => (
+            item.origin === 'yandex'
+            && item.path
+            && (!item.addedBy?.id || item.addedBy.id === meId)
+            && (!item.owner?.id || item.owner.id === meId)
+          ))
+          .map((item) => normalizeYandexAlbumPath(item.path!))
+          .filter(Boolean);
+        const { movable } = partitionMovableSpaceItems(picked, activeSpace.value?.role, meId);
+        const resources: UnifiedMoveResourceRef[] = movable
+          .filter((item) => item.kind !== 'file' && item.id)
+          .map((item) => ({ type: toFolderResourceType(item.kind), id: item.id! }));
+        const fileIds = movable
+          .filter((item) => item.kind === 'file' && item.id)
+          .map((item) => item.id!);
+        const hasQspace = resources.length > 0 || fileIds.length > 0;
+        const hasYandex = yPaths.length > 0;
+        if (!hasQspace && !hasYandex) return;
+        openUnifiedMoveModal({
+          sourceOrigin: hasQspace && hasYandex ? 'mixed' : hasYandex ? 'yandex' : 'qspace',
+          resources,
+          fileIds,
+          folderIds: [],
+          yandexPaths: [...new Set(yPaths)],
+          spaceItems: picked,
+          initialQspaceFolderId: activeSpaceFolderId.value ?? null,
+        });
+        return;
+      }
+      const resources: UnifiedMoveResourceRef[] = selectedItemsOf(keys).map((item) => ({
+        type: item.type,
+        id: item.id,
+        folderId: item.folderId ?? null,
+      }));
+      const fileIds = selectedDriveFilesOf(keys).map((file) => file.id);
+      const folderIds = keys
+        .filter((k) => k.startsWith('folder:'))
+        .map((k) => k.slice('folder:'.length))
+        .filter(Boolean);
+      const yandexPaths = new Set<string>();
+      for (const file of selectedYandexFiles.value) {
+        if (keys.includes(`yandex:${file.path}`) || keys.includes(`yandex-folder:${file.path}`)) {
+          yandexPaths.add(normalizeYandexAlbumPath(file.path));
+        }
+      }
+      for (const k of keys) {
+        if (k.startsWith('yandex-folder:') || k.startsWith('yandex-file:') || k.startsWith('yandex:')) {
+          const raw = k.replace(/^(yandex-folder:|yandex-file:|yandex:)/, '');
+          if (raw) yandexPaths.add(normalizeYandexAlbumPath(raw));
+        }
+      }
+      const yList = [...yandexPaths].filter(Boolean);
+      const hasQspace = resources.length > 0 || fileIds.length > 0 || folderIds.length > 0;
+      const hasYandex = yList.length > 0;
+      if (!hasQspace && !hasYandex) return;
+      openUnifiedMoveModal({
+        sourceOrigin: hasQspace && hasYandex ? 'mixed' : hasYandex ? 'yandex' : 'qspace',
+        resources,
+        fileIds: [...new Set(fileIds)],
+        folderIds: [...new Set(folderIds)],
+        yandexPaths: yList,
+        initialQspaceFolderId: activeSection.value.kind === 'folder' ? activeFolder.value?.id ?? null : null,
+        initialYandexPath: activeSection.value.kind === 'yandex' ? yandexPath.value : undefined,
+      });
+    };
+    const onSpaceMoveKeys = (keys: string[]) => {
+      openUnifiedMoveForKeys(keys.length ? keys : selectedKeys.value);
+    };
+    const onYandexUnifiedMove = (payload: { items: YandexItem[]; paths: string[] }) => {
+      openUnifiedMoveForYandex(payload.paths);
+    };
+    const onDrivePhotosMoveItems = (payload: GalleryMoveRequest) => {
+      const fileIds = [...new Set((payload.fileIds ?? []).filter(Boolean))];
+      const yandexPaths = [...new Set((payload.yandexPaths ?? []).map(normalizeYandexAlbumPath).filter(Boolean))];
+      if (!fileIds.length && !yandexPaths.length) return;
+      const hasQspace = fileIds.length > 0;
+      const hasYandex = yandexPaths.length > 0;
+      openUnifiedMoveModal({
+        sourceOrigin: hasQspace && hasYandex ? 'mixed' : hasYandex ? 'yandex' : 'qspace',
+        resources: [],
+        fileIds,
+        folderIds: [],
+        yandexPaths,
+        initialQspaceFolderId: galleryFolderId.value === 'root' ? null : galleryFolderId.value,
+        initialYandexPath: galleryYandexPath.value ?? undefined,
+        fromGallery: true,
+      });
+    };
+    const confirmUnifiedMoveToQspace = async (targetFolderId: string | null) => {
+      const modal = unifiedMoveModal.value;
       if (!modal || modal.busy) return;
-      const targetFolderId = modal.selectedFolderId || null;
+      modal.busy = true;
       const targetName = targetFolderId
         ? (allFolderSummaries.value.find((f) => f.id === targetFolderId)?.name
           || allResourceFolders.value.find((f) => f.id === targetFolderId)?.name
           || t('explorerHomeFolder'))
         : t('explorerHomeFolder');
-      modal.busy = true;
       try {
-        const res = await yandexDisk.importToQspace(modal.paths, targetFolderId);
-        const importedCount = (res?.importedFiles ?? 0) + (res?.importedFolders ?? 0) || modal.paths.length;
-        yandexTransferModal.value = null;
+        let importedCount = 0;
+        if (modal.yandexPaths.length) {
+          const res = await yandexDisk.importToQspace(modal.yandexPaths, targetFolderId);
+          importedCount = (res?.importedFiles ?? 0) + (res?.importedFolders ?? 0) || modal.yandexPaths.length;
+        }
+        const moveOps: Array<() => Promise<unknown>> = [];
+        for (const fId of modal.folderIds) {
+          if (isFolderAncestorOrSelf(fId, targetFolderId)) continue;
+          const currentFolder = allResourceFolders.value.find((f) => f.id === fId);
+          if (currentFolder && (currentFolder.parentId ?? null) === targetFolderId) continue;
+          moveOps.push(() => resourceFolders.moveFolder(fId, targetFolderId));
+        }
+        for (const resItem of modal.resources) {
+          if ((resItem.folderId ?? null) === targetFolderId) continue;
+          if (targetFolderId === null) {
+            if (resItem.type === 'canvas') moveOps.push(() => canvas.update(resItem.id, { folderId: null }));
+            else if (resItem.type === 'html-document') moveOps.push(() => htmlDocuments.update(resItem.id, { folderId: null }));
+            else if (resItem.type === 'text-document') moveOps.push(() => textDocuments.update(resItem.id, { folderId: null }));
+          } else {
+            moveOps.push(() => resourceFolders.move(targetFolderId, resItem.type, resItem.id));
+          }
+        }
+        for (const fileId of modal.fileIds) {
+          moveOps.push(() => driveApi.moveFile(fileId, targetFolderId));
+        }
+        if (moveOps.length) {
+          await runBulkMoveWithJournal(targetName, moveOps);
+        } else if (importedCount > 0) {
+          setFeedback('success', t('yandexImportedToFolder').replace('{folder}', targetName).replace('{n}', String(importedCount)));
+        }
+        unifiedMoveModal.value = null;
         if (targetFolderId) expandTree(targetFolderId);
-        setFeedback('success', t('yandexImportedToFolder').replace('{folder}', targetName).replace('{n}', String(importedCount)));
         clearSelection();
         folderFilesRefreshKey.value += 1;
         sidebarDriveFiles.forget();
         refreshFolderFileCounts();
         void spaceView.value?.reload?.();
         void loadSpaces(true);
+        void refreshAlbumMemberships();
         gallerySidebarRef.value?.invalidateFolderFilesCache?.();
         refreshGalleryView({ clearSelection: true, invalidateFolders: true });
         await load({ showLoading: false });
       } catch (err) {
-        if (yandexTransferModal.value) yandexTransferModal.value.busy = false;
+        if (unifiedMoveModal.value) unifiedMoveModal.value.busy = false;
         setFeedback('error', err instanceof Error && err.message ? err.message : t('yandexImportFailed'));
       }
     };
+    const confirmUnifiedMoveToYandex = async (targetPath: string) => {
+      const modal = unifiedMoveModal.value;
+      if (!modal || modal.busy) return;
+      modal.busy = true;
+      const target = normalizeYandexAlbumPath(targetPath || '/');
+      try {
+        const yPathsToMove = modal.yandexPaths.filter((p) => Boolean(p) && p !== '/');
+        if (yPathsToMove.length) {
+          await runAction('yandex-move', async () => {
+            for (const source of yPathsToMove) {
+              const name = source.slice(source.lastIndexOf('/') + 1);
+              if (yandexParentPath(source) === target) continue;
+              await settleYandexOutcome(await yandexDisk.move(source, joinYandexPath(target, name)));
+            }
+          }, t('bulkMovedTo')
+            .replace('{folder}', target === '/' ? t('yandexDisk') : target.slice(target.lastIndexOf('/') + 1))
+            .replace('{n}', String(yPathsToMove.length)));
+          const open = yandexPath.value;
+          const followed = open && yPathsToMove.find((source) => open === source || open.startsWith(`${source}/`));
+          if (open && followed) {
+            openYandexPath(joinYandexPath(target, followed.slice(followed.lastIndexOf('/') + 1)) + open.slice(followed.length));
+          }
+        }
+        const hasQspace = modal.fileIds.length > 0 || modal.folderIds.length > 0 || modal.resources.length > 0;
+        if (hasQspace) {
+          const ok = await exportToYandex({
+            fileIds: modal.fileIds,
+            folderIds: modal.folderIds,
+            resources: modal.resources.map((r) => ({ kind: resolveExportResourceKind(r.type, r.id), id: r.id })),
+          }, target);
+          if (!ok) {
+            if (unifiedMoveModal.value) unifiedMoveModal.value.busy = false;
+            return;
+          }
+        }
+        unifiedMoveModal.value = null;
+        clearSelection();
+        yandexRefreshKey.value += 1;
+        invalidateYandexMediaLibrary();
+        void invalidateYandexFolderCache([...yPathsToMove, target, '/']);
+        void gallerySidebarRef.value?.refreshYandex?.();
+        void refreshAlbumMemberships();
+        refreshGalleryView({ clearSelection: true, invalidateFolders: false });
+      } catch (err) {
+        if (unifiedMoveModal.value) unifiedMoveModal.value.busy = false;
+        setFeedback('error', err instanceof Error && err.message ? err.message : t('yandexOperationFailed'));
+      }
+    };
+
+    const openYandexTransferModal = (
+      sources: string[],
+      _opts: { allowYandexMove?: boolean } = {},
+    ) => {
+      openUnifiedMoveForYandex(sources);
+    };
+    const closeYandexTransferModal = () => {
+      closeUnifiedMoveModal();
+    };
+    const switchYandexTransferToYandex = () => {};
+    const confirmYandexTransferToQspace = async () => {};
     const openYandexMove = (sources: string[]) => {
-      openYandexTransferModal(sources, { allowYandexMove: true });
+      openUnifiedMoveForYandex(sources);
     };
     const openDirectYandexMove = (paths: string[]) => {
-      closeCardMenu();
-      const cleaned = [...new Set(paths.map((p) => normalizeYandexAlbumPath(p)).filter((p) => Boolean(p) && p !== '/'))];
-      if (!cleaned.length) return;
-      yandexMove.value = { sources: cleaned, start: yandexParentPath(cleaned[0]!) };
+      openUnifiedMoveForYandex(paths);
     };
     const onDrivePhotosMoveYandexItems = (paths: string[]) => {
-      openDirectYandexMove(paths);
+      openUnifiedMoveForYandex(paths, { fromGallery: true });
     };
     const exportToYandex = async (payload: YandexExportPayload, targetPath: string): Promise<boolean> => {
       const fileIds = [...new Set((payload.fileIds ?? []).filter(Boolean))];
@@ -4370,23 +4570,24 @@ export default defineComponent({
       }
     };
     const openYandexExportPicker = (payload: YandexExportPayload) => {
-      closeCardMenu();
       const fileIds = [...new Set((payload.fileIds ?? []).filter(Boolean))];
       const folderIds = [...new Set((payload.folderIds ?? []).filter(Boolean))];
-      const resourcesMap = new Map<string, { kind: string; id: string }>();
+      const resources: UnifiedMoveResourceRef[] = [];
       for (const r of payload.resources ?? []) {
-        if (r?.kind && r?.id) resourcesMap.set(`${r.kind}:${r.id}`, { kind: r.kind, id: r.id });
+        if (r?.kind && r?.id) {
+          const mappedType = r.kind === 'board' || r.kind === 'sheet' ? 'interactive-template' : (r.kind as FolderItem['type']);
+          resources.push({ type: mappedType, id: r.id });
+        }
       }
-      const resources = [...resourcesMap.values()];
       if (!fileIds.length && !folderIds.length && !resources.length) return;
-      yandexExportModal.value = {
-        payload: {
-          ...(fileIds.length ? { fileIds } : {}),
-          ...(folderIds.length ? { folderIds } : {}),
-          ...(resources.length ? { resources } : {}),
-        },
-        busy: false,
-      };
+      openUnifiedMoveModal({
+        sourceOrigin: 'qspace',
+        resources,
+        fileIds,
+        folderIds,
+        yandexPaths: [],
+        initialYandexPath: '/',
+      });
     };
     const closeYandexExportPicker = () => {
       if (yandexExportModal.value?.busy) return;
@@ -4422,7 +4623,7 @@ export default defineComponent({
       } catch {
         // runAction already showed why.
       }
-      yandexPicker.value?.close();
+      yandexPicker.value?.close?.();
       if (!moved) return;
       clearSelection();
       yandexRefreshKey.value += 1;
@@ -5898,6 +6099,8 @@ export default defineComponent({
     const clearTypeAndTagFilters = () => {
       contentTypes.value = [];
       selectedTags.value = [];
+      searchSelectedTypes.value = [];
+      s2TypeFilter.value = 'all';
     };
 
     const selectSortMode = (mode: typeof sortMode.value) => {
@@ -5976,8 +6179,9 @@ export default defineComponent({
       const parentId = activeFolder.value?.id;
       if (!parentId) return [];
       if (s2TypeFilter.value !== 'all' && s2TypeFilter.value !== 'folder') return [];
+      if (searchSelectedTypes.value.length > 0 && !searchSelectedTypes.value.includes('folder')) return [];
       const needle = searchQuery.value.trim().toLocaleLowerCase();
-      const isGlobalSearch = s2ScopeMode.value === 'global' && (Boolean(needle) || s2TypeFilter.value !== 'all');
+      const isGlobalSearch = s2ScopeMode.value === 'global' && (Boolean(needle) || s2TypeFilter.value !== 'all' || searchSelectedTypes.value.length > 0);
       return allResourceFolders.value
         .filter((folder) => (isGlobalSearch ? true : (folder.parentId ?? null) === parentId))
         .filter((folder) => !needle || folder.name.toLocaleLowerCase().includes(needle))
@@ -5997,12 +6201,13 @@ export default defineComponent({
     });
 
     /** True once any of search/type/tags actually narrows the result set. */
-    const hasActiveFilter = computed(() => Boolean(searchQuery.value.trim() || s2TypeFilter.value !== 'all' || selectedTags.value.length || contentTypes.value.length));
+    const hasActiveFilter = computed(() => Boolean(searchQuery.value.trim() || s2TypeFilter.value !== 'all' || selectedTags.value.length || contentTypes.value.length || searchSelectedTypes.value.length));
     const resetFilters = () => {
       searchQuery.value = '';
       s2TypeFilter.value = 'all';
       selectedTags.value = [];
       contentTypes.value = [];
+      searchSelectedTypes.value = [];
     };
 
     /**
@@ -6123,15 +6328,14 @@ export default defineComponent({
       return currentParentId ? [{ id: 'root', name: '', depth: 0, path: '' }, ...options] : options;
     });
     const openFolderParentModal = (folder: { id: string; name: string; parentId?: string | null }) => {
-      closeCardMenu();
-      openControlMenu.value = '';
-      folderParentModal.value = {
-        open: true,
-        folderId: folder.id,
-        name: folder.name,
-        currentParentId: folder.parentId ?? null,
-        targetId: '',
-      };
+      openUnifiedMoveModal({
+        sourceOrigin: 'qspace',
+        resources: [],
+        fileIds: [],
+        folderIds: [folder.id],
+        yandexPaths: [],
+        initialQspaceFolderId: folder.parentId ?? null,
+      });
     };
     const closeFolderParentModal = () => {
       folderParentModal.value = { open: false, folderId: '', name: '', currentParentId: null, targetId: '' };
@@ -6580,7 +6784,7 @@ export default defineComponent({
     // Unified S2 Inline Search scope & data (real folders, albums, resources & drive files)
     const s2ScopeLabel = computed<string | null>(() => {
       if (activeSection.value.kind === 'folder' && activeFolder.value) return activeFolder.value.name;
-      if (activeSection.value.kind === 'home') return t('qSpace');
+      if (activeSection.value.kind === 'home') return 'Q disk';
       if (activeSection.value.kind === 'yandex') {
         const p = activeSection.value.path || '/';
         return p !== '/' ? (p.split('/').filter(Boolean).pop() || t('yandexDisk')) : t('yandexDisk');
@@ -6928,12 +7132,39 @@ export default defineComponent({
       }
     };
 
+    // Album memberships map (#16) for Table «Альбомы» column across all non-Album sections
+    const albumMemberships = ref<SpaceMembershipsResponse | null>(null);
+    const refreshAlbumMemberships = async () => {
+      if (!isLoggedIn || typeof spacesApi.memberships !== 'function') {
+        albumMemberships.value = null;
+        return;
+      }
+      try {
+        albumMemberships.value = await spacesApi.memberships();
+      } catch {
+        // Keep last known memberships on transient error
+      }
+    };
+    watch(allSpaces, () => {
+      void refreshAlbumMemberships();
+    }, { immediate: true });
+
+    const onOpenAlbumByIdOrName = (albumIdOrName: string) => {
+      const target = allSpaces.value.find((s) => s.id === albumIdOrName || s.name === albumIdOrName)
+        || albumMemberships.value?.albums?.find((a) => a.id === albumIdOrName || a.name === albumIdOrName);
+      const targetId = target?.id || albumIdOrName;
+      if (targetId) {
+        selectDashboardSection({ kind: 'space', spaceId: targetId });
+      }
+    };
+
     // Real Q Space/home root folder contents (with global search expansion when s2ScopeMode === 'global')
     const homeRootSubfolders = computed(() => {
       if (s2TypeFilter.value !== 'all' && s2TypeFilter.value !== 'folder') return [];
+      if (searchSelectedTypes.value.length > 0 && !searchSelectedTypes.value.includes('folder')) return [];
       const ownIds = new Set(ownResourceFolders.value.map((f) => f.id));
       const needle = searchQuery.value.trim().toLocaleLowerCase();
-      const isGlobalSearch = s2ScopeMode.value === 'global' && (Boolean(needle) || s2TypeFilter.value !== 'all');
+      const isGlobalSearch = s2ScopeMode.value === 'global' && (Boolean(needle) || s2TypeFilter.value !== 'all' || searchSelectedTypes.value.length > 0);
       return allFolderSummaries.value
         .filter((folder) => (
           isGlobalSearch
@@ -6954,7 +7185,7 @@ export default defineComponent({
         .sort((a, b) => a.name.localeCompare(b.name));
     });
     const homeRootItems = computed<FolderItem[]>(() => {
-      const isGlobalSearch = s2ScopeMode.value === 'global' && (Boolean(searchQuery.value.trim()) || s2TypeFilter.value !== 'all');
+      const isGlobalSearch = s2ScopeMode.value === 'global' && (Boolean(searchQuery.value.trim()) || s2TypeFilter.value !== 'all' || searchSelectedTypes.value.length > 0 || selectedTags.value.length > 0);
       if (isGlobalSearch) {
         const seen = new Set<string>();
         const globalItems: FolderItem[] = [];
@@ -6987,7 +7218,7 @@ export default defineComponent({
     ));
     const showScopedSearchEverywhereCta = computed(() => {
       if (s2ScopeMode.value !== 'current' || !s2ScopeLabel.value) return false;
-      if (!searchQuery.value.trim() && s2TypeFilter.value === 'all') return false;
+      if (!searchQuery.value.trim() && s2TypeFilter.value === 'all' && !searchSelectedTypes.value.length && !selectedTags.value.length) return false;
       if (activeSection.value.kind === 'home') return homeRootEmpty.value;
       if (activeSection.value.kind === 'folder') return activeFolderEmpty.value;
       if (activeSection.value.kind === 'yandex') {
@@ -7003,7 +7234,7 @@ export default defineComponent({
         homeRootSubfolders.value,
         homeRootItems.value,
         homeRootDriveFiles.value,
-        { sourceLabel: `${t('qSpace')}/${t('explorerHomeFolder')}`, t, selectionKey },
+        { sourceLabel: `${t('qSpace')}/${t('explorerHomeFolder')}`, t, selectionKey, albumMemberships: albumMemberships.value },
       ),
     );
 
@@ -7014,7 +7245,7 @@ export default defineComponent({
         activeSubfolders.value,
         activeFolder.value.items,
         folderDriveFiles.value,
-        { sourceLabel: t('qSpace'), t, selectionKey },
+        { sourceLabel: t('qSpace'), t, selectionKey, albumMemberships: albumMemberships.value },
       );
     });
     const recentTableRows = computed<ExplorerTableRow[]>(() =>
@@ -7028,7 +7259,7 @@ export default defineComponent({
           folderId: null,
         })),
         [],
-        { sourceLabel: t('qSpace'), t, selectionKey },
+        { sourceLabel: t('qSpace'), t, selectionKey, albumMemberships: albumMemberships.value },
       ),
     );
     const sharedTableRows = computed<ExplorerTableRow[]>(() =>
@@ -7036,7 +7267,7 @@ export default defineComponent({
         [],
         feedItems(sharedFiltered.value, 'shared'),
         [],
-        { sourceLabel: `${t('qSpace')}/${t('sharedWithMe')}`, t, selectionKey },
+        { sourceLabel: `${t('qSpace')}/${t('sharedWithMe')}`, t, selectionKey, albumMemberships: albumMemberships.value },
       ),
     );
     const interactiveTableRows = computed<ExplorerTableRow[]>(() =>
@@ -7044,7 +7275,7 @@ export default defineComponent({
         [],
         feedItems(visibleInteractiveTemplateItems.value, 'interactive'),
         [],
-        { sourceLabel: t('qSpace'), t, selectionKey },
+        { sourceLabel: t('qSpace'), t, selectionKey, albumMemberships: albumMemberships.value },
       ),
     );
     const publicTableRows = computed<ExplorerTableRow[]>(() =>
@@ -7052,7 +7283,7 @@ export default defineComponent({
         [],
         feedItems(publicFiltered.value, 'public'),
         [],
-        { sourceLabel: `${t('qSpace')}/${t('public')}`, t, selectionKey },
+        { sourceLabel: `${t('qSpace')}/${t('public')}`, t, selectionKey, albumMemberships: albumMemberships.value },
       ),
     );
     const openExplorerTableRow = (row: ExplorerTableRow) => {
@@ -7121,16 +7352,6 @@ export default defineComponent({
       });
     };
 
-    const onConfigureOutgoingShare = (item: OutgoingShareItemDto) => {
-      openUnifiedShare({
-        targetType: item.targetType,
-        targetId: item.targetId,
-        path: item.yandexPath || undefined,
-        isDir: item.isDir ?? undefined,
-        title: item.title,
-      });
-    };
-
     const onUnifiedShareChanged = async (nextState: ShareStateDto) => {
       if (nextState.targetType === 'space') {
         if (activeSpace.value?.id === nextState.targetId) {
@@ -7142,6 +7363,7 @@ export default defineComponent({
         }
         if (nextState.spaceKind !== 'share_bundle') {
           void loadSpaces(true);
+          void refreshAlbumMemberships();
         }
       }
       if (activeSection.value.kind === 'my-links') {
@@ -7533,11 +7755,9 @@ export default defineComponent({
       if (added > 0) {
         setFeedback('success', t('explorerAddToAlbum'));
         await loadSpaces(true);
+        void refreshAlbumMemberships();
         if (spaceId.value === targetSpaceId) {
           void spaceView.value?.reload?.();
-        }
-        if (activeAlbumIdForTree.value === targetSpaceId) {
-          void refreshActiveAlbumRelatedSources(targetSpaceId);
         }
         refreshGalleryView({ clearSelection: false, invalidateFolders: false });
       }
@@ -7732,8 +7952,39 @@ export default defineComponent({
       return folder.role !== 'read';
     };
 
+    // Floating horizontal multiselect bar (#1)
+    const multiselectBar = ref<{ anchored: boolean; x: number | null; y: number | null }>({
+      anchored: false,
+      x: null,
+      y: null,
+    });
+    watch(
+      () => selectedKeys.value.length,
+      (len) => {
+        if (len <= 1 && multiselectBar.value.anchored) {
+          multiselectBar.value = { anchored: false, x: null, y: null };
+        }
+      },
+    );
+    const onShowMultiselectBar = (payload: { x: number; y: number; keys?: string[] }) => {
+      explorerCtxMenu.value.open = false;
+      if (payload.keys && payload.keys.length > 1) {
+        selectedKeys.value = [...payload.keys];
+      }
+      multiselectBar.value = { anchored: true, x: payload.x, y: payload.y };
+    };
+    const onCloseMultiselectBar = () => {
+      multiselectBar.value = { anchored: false, x: null, y: null };
+    };
+
     const openContextMenuForItems = (x: number, y: number, items: ExplorerContextMenuItem[]) => {
       if (!items.length) return;
+      // #1: when > 1 object is selected, NEVER open vertical ПКМ — open/anchor horizontal multiselect bar
+      if (items.length > 1) {
+        explorerCtxMenu.value.open = false;
+        multiselectBar.value = { anchored: true, x, y };
+        return;
+      }
       const first = items[0]!;
       const renamableKinds = new Set([
         'folder',
@@ -7805,6 +8056,12 @@ export default defineComponent({
       const deleteLabel = singleIsSpace && singleSpace && singleSpace.role !== 'owner'
         ? t('spaceLeave')
         : '';
+      const canDelete = items.length === 1 && first.kind === 'interactive-template'
+        ? (() => {
+            const tpl = interactiveTemplateItems.value.find((item) => item.id === first.id);
+            return tpl ? tpl.role === 'owner' : true;
+          })()
+        : true;
       explorerCtxMenu.value = {
         open: true,
         x,
@@ -7816,7 +8073,7 @@ export default defineComponent({
         canShare: !(allSpacesOnly && items.length >= 2),
         canFavorite: true,
         canMove: items.some((i) => !isSpaceContextItem(i)),
-        canDelete: true,
+        canDelete,
         canRename,
         canDownload: !allSpacesOnly,
         canProperties: items.length === 1 && (first.kind === 'drive-file' || first.kind === 'file') && Boolean(first.id),
@@ -7909,8 +8166,21 @@ export default defineComponent({
       openContextMenuForItems(x, y, items.length ? items : [clickedItem]);
     };
 
+    const resolveEventAnchor = (event: MouseEvent): { x: number; y: number } => {
+      if (event.clientX !== 0 || event.clientY !== 0) {
+        return { x: event.clientX, y: event.clientY };
+      }
+      const el = (event.currentTarget ?? event.target) as HTMLElement | null;
+      const rect = el?.getBoundingClientRect?.();
+      if (rect && (rect.width > 0 || rect.height > 0)) {
+        return { x: Math.round(rect.right), y: Math.round(rect.bottom + 4) };
+      }
+      return { x: event.clientX, y: event.clientY };
+    };
+
     const onTableRowContextMenu = (event: MouseEvent, row: ExplorerTableRow) => {
-      openContextMenuForKeys(event.clientX, event.clientY, {
+      const { x, y } = resolveEventAnchor(event);
+      openContextMenuForKeys(x, y, {
         key: row.key,
         id: row.id,
         kind: row.kind,
@@ -7920,7 +8190,8 @@ export default defineComponent({
 
     const onGridItemContextMenu = (event: MouseEvent, item: { type: string; id: string; title?: string | null; name?: string | null }) => {
       const key = selectionKey(item);
-      openContextMenuForKeys(event.clientX, event.clientY, {
+      const { x, y } = resolveEventAnchor(event);
+      openContextMenuForKeys(x, y, {
         key,
         id: item.id,
         kind: item.type,
@@ -7929,7 +8200,8 @@ export default defineComponent({
     };
 
     const onGridDriveFileContextMenu = (event: MouseEvent, file: DriveItem) => {
-      openContextMenuForKeys(event.clientX, event.clientY, {
+      const { x, y } = resolveEventAnchor(event);
+      openContextMenuForKeys(x, y, {
         key: `drive-file:${file.id}`,
         id: file.id,
         kind: 'drive-file',
@@ -7938,7 +8210,8 @@ export default defineComponent({
     };
 
     const onGridFolderContextMenu = (event: MouseEvent, folder: { id: string; name: string }) => {
-      openContextMenuForKeys(event.clientX, event.clientY, {
+      const { x, y } = resolveEventAnchor(event);
+      openContextMenuForKeys(x, y, {
         key: `folder:${folder.id}`,
         id: folder.id,
         kind: 'folder',
@@ -8627,22 +8900,46 @@ export default defineComponent({
       openYandexExportPicker(partitionQspaceExportItems(items));
     };
 
-    const onCtxMenuMove = (items: readonly ExplorerContextMenuItem[]) => {
-      if (items.length && items.every(isAnyYandexContextItem)) {
-        const paths = [...new Set(items.map(yandexPathOfContextItem).filter((p) => Boolean(p) && p !== '/'))];
-        if (paths.length) {
-          openDirectYandexMove(paths);
+    const onCtxMenuMoveUnified = (items: readonly ExplorerContextMenuItem[]) => {
+      if (!items.length) return;
+      const yPaths = [...new Set(items.filter(isAnyYandexContextItem).map(yandexPathOfContextItem).filter(Boolean))];
+      const qspaceItems = items.filter((i) => !isAnyYandexContextItem(i) && !isSpaceContextItem(i) && !isHomeRootContextItem(i));
+      const resources: UnifiedMoveResourceRef[] = [];
+      const fileIds: string[] = [];
+      const folderIds: string[] = [];
+      const resourceKinds = new Set<FolderItem['type']>(['canvas', 'text-document', 'html-document', 'interactive-template']);
+      for (const item of qspaceItems) {
+        if (item.kind === 'folder' || item.key.startsWith('folder:')) {
+          const fId = item.id || item.key.replace(/^folder:/, '');
+          if (fId) folderIds.push(fId);
+        } else if (item.kind === 'drive-file' || item.kind === 'file' || item.key.startsWith('drive-file:')) {
+          const id = item.id || item.key.replace(/^drive-file:/, '');
+          if (id) fileIds.push(id);
+        } else if (item.kind && (resourceKinds.has(item.kind as FolderItem['type']) || item.kind === 'board' || item.kind === 'sheet')) {
+          const mappedType: FolderItem['type'] = item.kind === 'board' || item.kind === 'sheet'
+            ? 'interactive-template'
+            : (item.kind as FolderItem['type']);
+          const id = item.id || item.key.replace(/^[^:]+:/, '');
+          const known = dashboardItemsByKey.value.get(`${mappedType}:${id}`);
+          if (id) resources.push({ type: mappedType, id, folderId: known?.folderId ?? null });
         }
-        return;
       }
-      const keys = items.map((i) => i.key).filter((k) => !k.startsWith('folder:') && !k.startsWith('space:') && !k.startsWith('album:'));
-      if (keys.length) {
-        selectedKeys.value = keys;
-        openBulkMoveModal();
-      } else if (items[0]?.kind === 'folder' && items[0].id) {
-        const f = allFolderSummaries.value.find((x) => x.id === items[0]!.id);
-        if (f) openFolderParentModal(f);
-      }
+      const hasQspace = resources.length > 0 || fileIds.length > 0 || folderIds.length > 0;
+      const hasYandex = yPaths.length > 0;
+      if (!hasQspace && !hasYandex) return;
+      openUnifiedMoveModal({
+        sourceOrigin: hasQspace && hasYandex ? 'mixed' : hasYandex ? 'yandex' : 'qspace',
+        resources,
+        fileIds: [...new Set(fileIds)],
+        folderIds: [...new Set(folderIds)],
+        yandexPaths: yPaths,
+        initialQspaceFolderId: activeSection.value.kind === 'folder' ? activeFolder.value?.id ?? null : null,
+        initialYandexPath: yPaths[0] ? (yPaths[0] === '/' ? '/' : yandexParentPath(yPaths[0])) : undefined,
+      });
+    };
+
+    const onCtxMenuMove = (items: readonly ExplorerContextMenuItem[]) => {
+      onCtxMenuMoveUnified(items);
     };
 
     const onCtxMenuRename = async (item: ExplorerContextMenuItem) => {
@@ -8877,10 +9174,78 @@ export default defineComponent({
       openContextMenuForItems(x, y, eligible);
     };
 
+    const multiselectItems = computed<ExplorerContextMenuItem[]>(() =>
+      selectedKeys.value
+        .map((k) => resolveContextMenuItem(k))
+        .filter((item): item is ExplorerContextMenuItem => Boolean(item)),
+    );
+    const multiselectCanMove = computed(() =>
+      multiselectItems.value.some((i) => !isSpaceContextItem(i) && !isHomeRootContextItem(i) && yandexPathOfContextItem(i) !== '/'),
+    );
+    const multiselectCanAlbum = computed(() =>
+      multiselectItems.value.some(isAlbumEligibleContextItem),
+    );
+    const multiselectCanRemoveFromAlbum = computed(() =>
+      activeSection.value.kind === 'space'
+      && Boolean((spaceView.value as { canRemoveKeysFromAlbum?: (keys: readonly string[]) => boolean } | null)?.canRemoveKeysFromAlbum?.(selectedKeys.value)),
+    );
+    const multiselectCanShare = computed(() =>
+      multiselectItems.value.length > 0
+      && !(multiselectItems.value.every(isSpaceContextItem) && multiselectItems.value.length >= 2),
+    );
+    const multiselectCanFavorite = computed(() =>
+      multiselectItems.value.length > 0
+      && multiselectItems.value.every((i) => !isHomeRootContextItem(i) && yandexPathOfContextItem(i) !== '/'),
+    );
+    const multiselectAllFavorite = computed(() =>
+      multiselectItems.value.length > 0
+      && multiselectItems.value.every((i) => layoutPrefs.isFavorite(favoriteKeyOfContextItem(i))),
+    );
+    const multiselectCanDownload = computed(() =>
+      multiselectItems.value.length > 0
+      && !multiselectItems.value.every(isSpaceContextItem),
+    );
+    const multiselectCanDelete = computed(() =>
+      activeSection.value.kind === 'space'
+        ? (spaceDeletable.value.docs.length + spaceDeletable.value.files.length > 0)
+        : multiselectItems.value.length > 0,
+    );
+    const multiselectAlbums = computed(() =>
+      allSpaces.value
+        .filter((s) => !s.unlisted && (!s.role || s.role === 'owner' || s.role === 'editor') && s.id !== spaceId.value)
+        .map((s) => ({ id: s.id, name: s.name })),
+    );
+    const onMultiselectMove = () => {
+      openUnifiedMoveForKeys(selectedKeys.value);
+    };
+    const onMultiselectAddToAlbum = (albumId: string | undefined) => {
+      void onCtxMenuAddToAlbum(albumId, multiselectItems.value);
+    };
+    const onMultiselectRemoveFromAlbum = () => {
+      void (spaceView.value as { removeKeysFromAlbum?: (keys: readonly string[]) => Promise<void> } | null)?.removeKeysFromAlbum?.(selectedKeys.value);
+    };
+    const onMultiselectShare = () => {
+      void onCtxMenuShare(multiselectItems.value);
+    };
+    const onMultiselectToggleFavorite = () => {
+      onCtxMenuToggleFavorite(multiselectItems.value);
+    };
+    const onMultiselectDownload = () => {
+      void onCtxMenuDownload(multiselectItems.value);
+    };
+    const onMultiselectDelete = () => {
+      void onCtxMenuDelete(multiselectItems.value);
+    };
+
     // Global Escape hierarchy in Files mode (DrivePhotos owns Gallery Escape)
     const onExplorerEscapeKeydown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (activeSection.value.kind === 'gallery') return;
+      if (unifiedMoveModal.value) {
+        closeUnifiedMoveModal();
+        event.preventDefault();
+        return;
+      }
       if (folderModal.value.open) {
         closeFolderModal();
         event.preventDefault();
@@ -8888,6 +9253,11 @@ export default defineComponent({
       }
       if (subfolderModal.value.open) {
         closeSubfolderModal();
+        event.preventDefault();
+        return;
+      }
+      if (unifiedMoveModal.value) {
+        closeUnifiedMoveModal();
         event.preventDefault();
         return;
       }
@@ -8916,7 +9286,7 @@ export default defineComponent({
         || tagsModal.value.open
         || transferModal.value.open
         || tagSheetOpen.value
-        || (typeof document !== 'undefined' && Boolean(document.querySelector('[role="dialog"], .modal-backdrop, .drive-properties-backdrop, [data-explorer-context-menu]')))
+        || (typeof document !== 'undefined' && Boolean(document.querySelector('[role="dialog"]:not([data-s2-popover]), .modal-backdrop, .drive-properties-backdrop, [data-explorer-context-menu]')))
       ) {
         return;
       }
@@ -9090,98 +9460,41 @@ export default defineComponent({
     const galleryHighlightFileId = ref<string | null>(null);
     const galleryYandexPath = ref<string | null>(null);
     const gallerySidebarCounts = ref<GallerySidebarCounts>({});
-    const activeAlbumRelatedFolderIds = ref<Set<string>>(new Set());
-    const activeAlbumRelatedYandexPaths = ref<Set<string>>(new Set());
-
-    const activeAlbumIdForTree = computed<string | null>(() => {
-      if (activeSection.value.kind === 'gallery') return galleryAlbumId.value;
-      if (activeSection.value.kind === 'space') return activeSection.value.spaceId;
+    // #14: Highlight only the specifically selected folder in the sidebar tree (never highlight/expand folders when an Album is selected)
+    const highlightedWorkspaceFolderId = computed<string | null>(() => {
+      if (selectedKeys.value.length !== 1) return null;
+      const only = selectedKeys.value[0]!;
+      if (only.startsWith('folder:')) {
+        return only.slice('folder:'.length) || null;
+      }
+      if (activeSection.value.kind === 'space' && only.startsWith('source:') && activeSpace.value) {
+        const srcId = only.slice('source:'.length);
+        const src = activeSpace.value.sources.find((s) => s.id === srcId && s.kind === 'qspace');
+        return src?.folderId ?? null;
+      }
+      return null;
+    });
+    const highlightedWorkspaceYandexPath = computed<string | null>(() => {
+      if (selectedKeys.value.length !== 1) return null;
+      const only = selectedKeys.value[0]!;
+      if (only.startsWith('yandex-folder:')) {
+        return normalizeYandexAlbumPath(only.slice('yandex-folder:'.length));
+      }
+      if (activeSection.value.kind === 'yandex' && only.startsWith('yandex:')) {
+        const yPath = normalizeYandexAlbumPath(only.slice('yandex:'.length));
+        const match = yandexFiles.value.find((f) => normalizeYandexAlbumPath(f.path) === yPath && f.type === 'dir');
+        if (match) return yPath;
+      }
+      if (activeSection.value.kind === 'space' && only.startsWith('source:') && activeSpace.value) {
+        const srcId = only.slice('source:'.length);
+        const src = activeSpace.value.sources.find((s) => s.id === srcId && s.kind === 'yandex');
+        return src?.yandexPath ? normalizeYandexAlbumPath(src.yandexPath) : null;
+      }
       return null;
     });
 
-    const computeFolderAncestorsForTree = (folderIds: ReadonlySet<string>): string[] => {
-      if (!folderIds.size) return [];
-      const parentById = new Map<string, string | null>();
-      for (const f of allFolderSummaries.value) parentById.set(f.id, f.parentId ?? null);
-      for (const f of allResourceFolders.value) {
-        if (!parentById.has(f.id)) parentById.set(f.id, f.parentId ?? null);
-      }
-      const ancestors = new Set<string>();
-      for (const fid of folderIds) {
-        const visited = new Set<string>([fid]);
-        let parentId = parentById.get(fid) ?? null;
-        while (parentId && !visited.has(parentId)) {
-          visited.add(parentId);
-          ancestors.add(parentId);
-          parentId = parentById.get(parentId) ?? null;
-        }
-      }
-      return [...ancestors];
-    };
-
-    let albumRelatedFoldersSeq = 0;
-    const refreshActiveAlbumRelatedSources = async (albumId: string | null) => {
-      const seq = ++albumRelatedFoldersSeq;
-      activeAlbumRelatedFolderIds.value = new Set();
-      activeAlbumRelatedYandexPaths.value = new Set();
-      if (!albumId) {
-        return;
-      }
-      const ids = new Set<string>();
-      const yPaths = new Set<string>();
-      let hasItemFolderIds = false;
-      try {
-        if (typeof spacesApi.get === 'function') {
-          const details = await spacesApi.get(albumId);
-          if (seq !== albumRelatedFoldersSeq) return;
-          for (const src of details?.sources ?? []) {
-            if (src.kind === 'qspace' && src.folderId) {
-              ids.add(src.folderId);
-            } else if (src.kind === 'yandex' && src.yandexPath) {
-              yPaths.add(normalizeYandexAlbumPath(src.yandexPath));
-            }
-          }
-          if (Array.isArray(details?.itemFolderIds)) {
-            hasItemFolderIds = true;
-            for (const fid of details.itemFolderIds) {
-              if (fid) ids.add(fid);
-            }
-          }
-        }
-      } catch {
-        // Non-fatal: fall through to photosApi.summary discovery if available.
-      }
-      if (!hasItemFolderIds && typeof photosApi?.summary === 'function') {
-        try {
-          const summary = await photosApi.summary({
-            sort: [{ key: 'folder', desc: false, sub: 'name' }],
-            levels: ['folder'],
-            period: 'month',
-            filter: 'all',
-            shared: true,
-            albumId,
-          });
-          if (seq !== albumRelatedFoldersSeq) return;
-          for (const group of summary?.groups ?? []) {
-            if (group.key && group.key !== 'none' && group.key !== 'root') {
-              ids.add(group.key);
-            }
-          }
-        } catch {
-          // Non-fatal: keep whatever sources gave us.
-        }
-      }
-      if (seq !== albumRelatedFoldersSeq) return;
-      activeAlbumRelatedFolderIds.value = ids;
-      activeAlbumRelatedYandexPaths.value = yPaths;
-      if (activeSection.value.kind === 'space' && activeSection.value.spaceId === albumId) {
-        expandedTreeIds.value = computeFolderAncestorsForTree(ids);
-      }
-    };
-
-    watch(activeAlbumIdForTree, (albumId) => {
-      void refreshActiveAlbumRelatedSources(albumId);
-    }, { immediate: true });
+    const activeAlbumRelatedFolderIds = ref<Set<string>>(new Set());
+    const activeAlbumRelatedYandexPaths = ref<Set<string>>(new Set());
 
     const galleryAlbumMembersCount = computed<number | null>(() => {
       if (!galleryAlbumId.value) return null;
@@ -9382,11 +9695,9 @@ export default defineComponent({
 
     const onGalleryAlbumSourcesChanged = async (albumId: string) => {
       await loadSpaces(true);
+      void refreshAlbumMemberships();
       if (spaceId.value === albumId) {
         void spaceView.value?.reload?.();
-      }
-      if (activeAlbumIdForTree.value === albumId) {
-        void refreshActiveAlbumRelatedSources(albumId);
       }
       refreshGalleryView({ clearSelection: false, invalidateFolders: false });
     };
@@ -9917,12 +10228,53 @@ export default defineComponent({
       interactiveTableRows,
       publicTableRows,
       openExplorerTableRow,
+      albumMemberships,
+      refreshAlbumMemberships,
+      onOpenAlbumByIdOrName,
+      searchSelectedTypes,
+      explorerTypeOptions,
+      onUpdateSearchSelectedTypes,
+      onUpdateSearchSelectedTags,
+      unifiedMoveModal,
+      unifiedMoveFolderNodes,
+      unifiedMoveDisabledFolderIds,
+      unifiedMoveDisabledYandexPaths,
+      openUnifiedMoveModal,
+      closeUnifiedMoveModal,
+      openUnifiedMoveForYandex,
+      openUnifiedMoveForKeys,
+      onSpaceMoveKeys,
+      onYandexUnifiedMove,
+      onDrivePhotosMoveItems,
+      confirmUnifiedMoveToQspace,
+      confirmUnifiedMoveToYandex,
+      multiselectBar,
+      onShowMultiselectBar,
+      onCloseMultiselectBar,
+      multiselectItems,
+      multiselectCanMove,
+      multiselectCanAlbum,
+      multiselectCanRemoveFromAlbum,
+      multiselectCanShare,
+      multiselectCanFavorite,
+      multiselectAllFavorite,
+      multiselectCanDownload,
+      multiselectCanDelete,
+      multiselectAlbums,
+      onMultiselectMove,
+      onMultiselectAddToAlbum,
+      onMultiselectRemoveFromAlbum,
+      onMultiselectShare,
+      onMultiselectToggleFavorite,
+      onMultiselectDownload,
+      onMultiselectDelete,
+      highlightedWorkspaceFolderId,
+      highlightedWorkspaceYandexPath,
       myLinksViewRef,
       unifiedShare,
       openUnifiedShare,
       openAlbumShareById,
       openResourceShareModal,
-      onConfigureOutgoingShare,
       onUnifiedShareChanged,
       onUnifiedShareSavedAsAlbum,
       onCloseUnifiedShare,
@@ -9962,6 +10314,7 @@ export default defineComponent({
       onCtxMenuToggleFavorite,
       onCtxImportYandexToQspace,
       onCtxMenuMove,
+      onCtxMenuMoveUnified,
       onCtxExportToYandex,
       onYandexCtxFilesPicked,
       onCtxMenuRename,

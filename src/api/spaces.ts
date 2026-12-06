@@ -98,6 +98,21 @@ export type SpaceResourceRef = {
   id: string;
 };
 
+export type SpaceMembershipEntry = {
+  id: string;
+  name: string;
+  sourceFolderIds: string[];
+  coveredFolderIds: string[];
+  itemFileIds: string[];
+  itemResourceKeys: string[];
+  yandexSourcePaths: string[];
+  yandexItemPaths: string[];
+};
+
+export type SpaceMembershipsResponse = {
+  albums: SpaceMembershipEntry[];
+};
+
 export type SpaceItemsInput =
   | readonly string[]
   | {
@@ -139,6 +154,7 @@ export const spacesApi = {
     ...res,
     spaces: (res?.spaces ?? []).filter((s) => !s.unlisted && s.kind !== 'share_bundle'),
   })),
+  memberships: () => request<SpaceMembershipsResponse>('/spaces/memberships'),
   create: (name: string, options?: { unlisted?: boolean; kind?: SpaceKind }) => {
     const isBundle = options?.kind === 'share_bundle' || options?.unlisted === true;
     const payload: Record<string, unknown> = { name };

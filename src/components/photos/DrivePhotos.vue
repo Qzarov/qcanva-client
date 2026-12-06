@@ -10,6 +10,8 @@
       class="dp-top"
       :class="{ 'is-hidden': isTopChromeHidden }"
       data-testid="gallery-topbar"
+      @pointerdown="revealTopChrome"
+      @click="revealTopChrome"
     >
       <div class="dp-top-left">
         <button
@@ -23,6 +25,25 @@
         >
           <PanelLeft :size="16" aria-hidden="true" />
         </button>
+
+        <ExplorerInlineSearch
+          ref="inlineSearchRef"
+          v-model="query"
+          v-model:scope-mode="searchScopeMode"
+          v-model:type-filter="searchTypeFilter"
+          in-gallery
+          :scope-label="scopeLabel"
+          :albums="inlineSearchAlbums"
+          :folders="inlineSearchFolders"
+          :items="inlineSearchItems"
+          :ml-tags="suggestedTags"
+          :loading="searchLoading"
+          @select-tag="selectSuggestedTag"
+          @select-album="onOpenAlbum"
+          @select-folder="onSearchSelectFolder"
+          @open-item="onSearchOpenItem"
+          @submit="runSearchNow"
+        />
 
         <button
           v-if="isYandexMode"
@@ -69,53 +90,6 @@
           <ChevronLeft :size="14" aria-hidden="true" />
           <span>{{ selectedPeopleLabels.join(', ') }}</span>
         </button>
-
-        <template v-if="!showPeopleGrid && activeSection !== 'trash'">
-          <button
-            type="button"
-            class="dp-icon-pill"
-            :class="{ active: prefs.galleryAspectMode.value === 'ratio' }"
-            :title="aspectToggleLabel"
-            :aria-label="aspectToggleLabel"
-            :aria-pressed="prefs.galleryAspectMode.value === 'ratio'"
-            data-testid="aspect-toggle"
-            @click="prefs.toggleGalleryAspectMode()"
-          >
-            <LayoutGrid v-if="prefs.galleryAspectMode.value === 'square'" :size="15" aria-hidden="true" />
-            <RectangleHorizontal v-else :size="15" aria-hidden="true" />
-          </button>
-
-          <div class="dp-zoom-wrap" :title="t('galleryZoomSlider')">
-            <button
-              type="button"
-              class="dp-zoom-step"
-              :aria-label="t('galleryZoomOut')"
-              data-testid="zoom-out"
-              @click="stepZoom(-24)"
-            >
-              −
-            </button>
-            <input
-              type="range"
-              class="dp-zoom-slider"
-              :min="GALLERY_TILE_MIN_H"
-              :max="GALLERY_TILE_MAX_H"
-              :value="prefs.photoTileH.value"
-              :aria-label="t('galleryZoomSlider')"
-              data-testid="zoom-slider"
-              @input="onZoomInput"
-            />
-            <button
-              type="button"
-              class="dp-zoom-step"
-              :aria-label="t('galleryZoomIn')"
-              data-testid="zoom-in"
-              @click="stepZoom(24)"
-            >
-              +
-            </button>
-          </div>
-        </template>
       </div>
 
       <div class="dp-top-center">
@@ -148,6 +122,53 @@
       </div>
 
       <div class="dp-top-right">
+        <template v-if="!showPeopleGrid && activeSection !== 'trash'">
+          <button
+            type="button"
+            class="dp-icon-pill"
+            :class="{ active: prefs.galleryAspectMode.value === 'ratio' }"
+            :title="aspectToggleLabel"
+            :aria-label="aspectToggleLabel"
+            :aria-pressed="prefs.galleryAspectMode.value === 'ratio'"
+            data-testid="aspect-toggle"
+            @click="prefs.toggleGalleryAspectMode()"
+          >
+            <LayoutGrid v-if="prefs.galleryAspectMode.value === 'square'" :size="15" aria-hidden="true" />
+            <RectangleHorizontal v-else :size="15" aria-hidden="true" />
+          </button>
+
+          <div class="dp-zoom-wrap" :title="t('galleryZoomSlider')">
+            <button
+              type="button"
+              class="dp-zoom-step"
+              :aria-label="t('galleryZoomOut')"
+              data-testid="zoom-out"
+              @click="stepZoom(-24)"
+            >
+              −
+            </button>
+            <input
+              type="range"
+              class="dp-zoom-slider"
+              :min="effectiveTileMinH"
+              :max="GALLERY_TILE_MAX_H"
+              :value="zoomSliderValue"
+              :aria-label="t('galleryZoomSlider')"
+              data-testid="zoom-slider"
+              @input="onZoomInput"
+            />
+            <button
+              type="button"
+              class="dp-zoom-step"
+              :aria-label="t('galleryZoomIn')"
+              data-testid="zoom-in"
+              @click="stepZoom(24)"
+            >
+              +
+            </button>
+          </div>
+        </template>
+
         <button
           v-if="selected.size >= 2"
           type="button"
@@ -159,27 +180,27 @@
           <span>{{ selected.size }}</span>
           <span aria-hidden="true">✕</span>
         </button>
-
-        <ExplorerInlineSearch
-          ref="inlineSearchRef"
-          v-model="query"
-          v-model:scope-mode="searchScopeMode"
-          v-model:type-filter="searchTypeFilter"
-          in-gallery
-          :scope-label="scopeLabel"
-          :albums="inlineSearchAlbums"
-          :folders="inlineSearchFolders"
-          :items="inlineSearchItems"
-          :ml-tags="suggestedTags"
-          :loading="searchLoading"
-          @select-tag="selectSuggestedTag"
-          @select-album="onOpenAlbum"
-          @select-folder="onSearchSelectFolder"
-          @open-item="onSearchOpenItem"
-          @submit="runSearchNow"
-        />
       </div>
     </header>
+
+    <div
+      v-if="$slots['filters-strip']"
+      class="dp-filters-strip-slot"
+      :class="{ 'is-hidden': isTopChromeHidden }"
+      @pointerdown="revealTopChrome"
+    >
+      <slot
+        name="filters-strip"
+        :types="galleryStripTypes"
+        :scope-label="galleryStripScopeLabel"
+        :scope-mode="searchScopeMode"
+        :favorites="galleryStripFavorites"
+        :remove-type="onGalleryStripRemoveType"
+        :remove-scope="onGalleryStripRemoveScope"
+        :remove-favorites="onGalleryStripRemoveFavorites"
+        :reset-all="onGalleryStripResetAll"
+      />
+    </div>
 
     <p v-if="mockMode" class="dp-mock" role="status" data-photos-mock-banner>{{ t('photosMockBanner') }}</p>
 
@@ -210,12 +231,14 @@
           v-if="!searchActive && !showPeopleGrid && activeSection !== 'trash'"
           class="dp-float-sort"
           :class="{ 'is-headroom-hidden': isTopChromeHidden }"
+          @pointerdown="revealTopChrome"
+          @click="revealTopChrome"
         >
           <PhotosViewBar
             :hidden="false"
             :force-visible="true"
             :inside-album="Boolean(effectiveAlbumId)"
-            @menu-open="sortMenuOpen = $event"
+            @menu-open="onSortMenuOpenChange"
           />
         </div>
 
@@ -297,6 +320,7 @@
           @set-selection="onSetSelection"
           @contextmenu="onFeedContextMenu"
           @toggle-favorite="toggleSingleFavorite"
+          @feed-width="feedWidth = $event"
           @summary="onFeedSummary"
           @units-loaded="onFeedUnitsLoaded"
           @reach-end="onFeedReachEnd"
@@ -341,10 +365,102 @@
       </Transition>
     </div>
 
-    <!-- Gallery Right-Click Context Menu (Group actions open ONLY on right-click) -->
+    <!-- Floating Horizontal Action Bar for Gallery Multi-Select (selected.size > 1) -->
+    <Transition name="dp-multiselect-pop">
+      <div
+        v-if="selected.size > 1"
+        ref="multiselectBarEl"
+        class="dp-multiselect-bar"
+        :class="{ 'is-pulsing': multiselectBarPulse }"
+        role="toolbar"
+        tabindex="-1"
+        :aria-label="multiselectBarLabel"
+        data-testid="gallery-multiselect-bar"
+        @click.stop
+        @contextmenu.prevent
+      >
+        <span class="dp-msb-count" data-testid="multiselect-count">{{ selected.size }}</span>
+        <span class="dp-msb-sep" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="dp-msb-btn"
+          data-testid="multiselect-move"
+          :title="multiselectLabels.move"
+          @click="moveSelectedAction"
+        >
+          <FolderInput :size="15" aria-hidden="true" />
+          <span class="dp-msb-label">{{ multiselectLabels.move }}</span>
+        </button>
+        <button
+          type="button"
+          class="dp-msb-btn"
+          data-testid="multiselect-album"
+          :title="multiselectLabels.album"
+          @click="actions.toggleAlbumMenu()"
+        >
+          <FolderPlus :size="15" aria-hidden="true" />
+          <span class="dp-msb-label">{{ multiselectLabels.album }}</span>
+        </button>
+        <button
+          type="button"
+          class="dp-msb-btn"
+          data-testid="multiselect-share"
+          :title="multiselectLabels.share"
+          @click="shareAction"
+        >
+          <Share2 :size="15" aria-hidden="true" />
+          <span class="dp-msb-label">{{ multiselectLabels.share }}</span>
+        </button>
+        <button
+          type="button"
+          class="dp-msb-btn"
+          :class="{ 'is-active': allTargetsFavorite }"
+          :aria-pressed="allTargetsFavorite"
+          data-testid="multiselect-favorite"
+          :title="multiselectLabels.favorite"
+          @click="toggleFavoriteAction"
+        >
+          <Heart :size="15" :fill="allTargetsFavorite ? 'currentColor' : 'none'" aria-hidden="true" />
+          <span class="dp-msb-label">{{ multiselectLabels.favorite }}</span>
+        </button>
+        <button
+          type="button"
+          class="dp-msb-btn"
+          data-testid="multiselect-download"
+          :title="multiselectLabels.download"
+          @click="downloadSelectedAction"
+        >
+          <Download :size="15" aria-hidden="true" />
+          <span class="dp-msb-label">{{ multiselectLabels.download }}</span>
+        </button>
+        <button
+          type="button"
+          class="dp-msb-btn dp-msb-danger"
+          data-testid="multiselect-delete"
+          :title="multiselectLabels.delete"
+          @click="deleteSelectedAction"
+        >
+          <Trash2 :size="15" aria-hidden="true" />
+          <span class="dp-msb-label">{{ multiselectLabels.delete }}</span>
+        </button>
+        <span class="dp-msb-sep" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="dp-msb-clear"
+          data-testid="multiselect-clear"
+          :aria-label="t('photosSelClear')"
+          :title="t('photosSelClear')"
+          @click="clearSelection"
+        >
+          <X :size="15" aria-hidden="true" />
+        </button>
+      </div>
+    </Transition>
+
+    <!-- Single-item Gallery Right-Click Context Menu (disabled when selected.size > 1) -->
     <Transition name="card-menu-pop">
       <div
-        v-if="ctxMenu"
+        v-if="ctxMenu && selected.size <= 1"
         ref="ctxMenuEl"
         class="dp-ctx-menu"
         role="menu"
@@ -378,16 +494,12 @@
             <Heart :size="14" aria-hidden="true" />
             <span>
               {{ ctxAllFavorite ? t('explorerRemoveFromFavorites') : t('explorerAddToFavorites') }}
-              <template v-if="ctxTargetIds.length > 1">({{ ctxTargetIds.length }})</template>
             </span>
           </button>
 
           <button type="button" role="menuitem" class="dp-ctx-item" data-ctx-share @click="ctxShare">
             <Share2 :size="14" aria-hidden="true" />
-            <span>
-              {{ t('galleryShare') }}
-              <template v-if="ctxTargetIds.length > 1">({{ ctxTargetIds.length }})</template>
-            </span>
+            <span>{{ t('galleryShare') }}</span>
           </button>
 
           <div class="dp-ctx-sep" role="separator"></div>
@@ -444,30 +556,12 @@
             type="button"
             role="menuitem"
             class="dp-ctx-item"
-            data-ctx-import-qspace
-            data-testid="ctx-import-qspace"
-            @click="ctxImportToQspace"
-          >
-            <FolderInput :size="14" aria-hidden="true" />
-            <span>
-              {{ t('yandexImportToQspaceAction') }}
-              <template v-if="ctxTargetIds.length > 1">({{ ctxTargetIds.length }})</template>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            role="menuitem"
-            class="dp-ctx-item"
             data-ctx-move
-            data-testid="ctx-move-yandex"
+            data-testid="ctx-move"
             @click="ctxOpenMove"
           >
             <FolderInput :size="14" aria-hidden="true" />
-            <span>
-              {{ t('yandexMoveOnYandexAction') }}
-              <template v-if="ctxTargetIds.length > 1">({{ ctxTargetIds.length }})</template>
-            </span>
+            <span>{{ t('photosMoveAction') }}…</span>
           </button>
 
           <button type="button" role="menuitem" class="dp-ctx-item" data-ctx-download @click="ctxDownload">
@@ -484,10 +578,7 @@
 
           <button type="button" role="menuitem" class="dp-ctx-item dp-ctx-danger" data-ctx-delete @click="ctxDelete">
             <Trash2 :size="14" aria-hidden="true" />
-            <span>
-              {{ t('delete') }}
-              <template v-if="ctxTargetIds.length > 1">({{ ctxTargetIds.length }})</template>
-            </span>
+            <span>{{ t('delete') }}</span>
           </button>
         </template>
 
@@ -508,16 +599,12 @@
             <Heart :size="14" aria-hidden="true" />
             <span>
               {{ ctxAllFavorite ? t('explorerRemoveFromFavorites') : t('explorerAddToFavorites') }}
-              <template v-if="ctxTargetIds.length > 1">({{ ctxTargetIds.length }})</template>
             </span>
           </button>
 
           <button type="button" role="menuitem" class="dp-ctx-item" data-ctx-share @click="ctxShare">
             <Share2 :size="14" aria-hidden="true" />
-            <span>
-              {{ t('galleryShare') }}
-              <template v-if="ctxTargetIds.length > 1">({{ ctxTargetIds.length }})</template>
-            </span>
+            <span>{{ t('galleryShare') }}</span>
           </button>
 
           <div class="dp-ctx-sep" role="separator"></div>
@@ -570,28 +657,16 @@
             <span>{{ t('photosShowFolder') }}</span>
           </button>
 
-          <button type="button" role="menuitem" class="dp-ctx-item" data-ctx-move @click="ctxOpenMove">
-            <FolderInput :size="14" aria-hidden="true" />
-            <span>
-              {{ t('photosMoveAction') }}
-              <template v-if="ctxTargetIds.length > 1">({{ ctxTargetIds.length }})</template>…
-            </span>
-          </button>
-
           <button
-            v-if="isYandexAvailable"
             type="button"
             role="menuitem"
             class="dp-ctx-item"
-            data-ctx-export-yandex
-            data-testid="ctx-export-yandex"
-            @click="ctxExportToYandex"
+            data-ctx-move
+            data-testid="ctx-move"
+            @click="ctxOpenMove"
           >
-            <CloudUpload :size="14" aria-hidden="true" />
-            <span>
-              {{ t('yandexExportToYandexAction') }}
-              <template v-if="ctxTargetIds.length > 1">({{ ctxTargetIds.length }})</template>
-            </span>
+            <FolderInput :size="14" aria-hidden="true" />
+            <span>{{ t('photosMoveAction') }}…</span>
           </button>
 
           <button type="button" role="menuitem" class="dp-ctx-item" data-ctx-download @click="ctxDownload">
@@ -608,10 +683,7 @@
 
           <button type="button" role="menuitem" class="dp-ctx-item dp-ctx-danger" data-ctx-delete @click="ctxDelete">
             <Trash2 :size="14" aria-hidden="true" />
-            <span>
-              {{ t('delete') }}
-              <template v-if="ctxTargetIds.length > 1">({{ ctxTargetIds.length }})</template>
-            </span>
+            <span>{{ t('delete') }}</span>
           </button>
         </template>
       </div>
@@ -731,6 +803,7 @@
             :data-group-album-choice="alb.id"
             @click="onGroupAddToAlbum(alb.id)"
           >
+            <Folder :size="14" aria-hidden="true" />
             <span>{{ alb.name }}</span>
           </button>
           <button
@@ -739,6 +812,7 @@
             data-group-album-new
             @click="onGroupCreateAlbumAndAdd()"
           >
+            <Plus :size="14" aria-hidden="true" />
             <span>{{ t('photosPanelNewAlbum') }}</span>
           </button>
         </div>
@@ -752,10 +826,10 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  CloudUpload,
   Download,
   ExternalLink,
   Eye,
+  Folder,
   FolderInput,
   FolderOpen,
   FolderPlus,
@@ -799,8 +873,9 @@ import { confirmDialog, promptDialog } from '../../composables/appDialog';
 import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
 import { GROUP_DND_MIME, useExplorerGroupDnd } from '../../composables/useExplorerGroupDnd';
 import {
+  effectiveGalleryMinTileHeight,
+  GALLERY_MAX_TILES_PER_ROW,
   GALLERY_TILE_MAX_H,
-  GALLERY_TILE_MIN_H,
   useExplorerLayoutPrefs,
 } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n, type MessageKey } from '../../composables/useI18n';
@@ -856,6 +931,8 @@ const props = withDefaults(defineProps<{
   hideInternalTabs?: boolean;
   showSidebarExpand?: boolean;
   people?: readonly GalleryPerson[];
+  /** When true, unified Move emits `move-items` without opening the internal FolderPickerDialog. */
+  useExternalMovePicker?: boolean;
 }>(), {
   activeSection: 'library',
   externalAlbumId: null,
@@ -867,6 +944,7 @@ const props = withDefaults(defineProps<{
   hideInternalTabs: false,
   showSidebarExpand: false,
   people: undefined,
+  useExternalMovePicker: false,
 });
 
 export interface GalleryFocusTransfer {
@@ -884,6 +962,11 @@ export interface GalleryUploadDropTarget {
   fileId: string | null;
 }
 
+export interface GalleryMoveRequest {
+  fileIds: string[];
+  yandexPaths: string[];
+}
+
 const emit = defineEmits<{
   (e: 'openFolder', folderId: string, fileId: string): void;
   (e: 'show-folder-in-gallery', folderId: string, fileId: string): void;
@@ -899,6 +982,7 @@ const emit = defineEmits<{
   (e: 'drop-folder', folderId: string | null, fileIds: string[], folderIds: string[]): void;
   (e: 'drop-album', albumId: string, fileIds: string[], folderIds: string[]): void;
   (e: 'folder-contextmenu', payload: { event: MouseEvent; folderId: string }): void;
+  (e: 'move-items', payload: GalleryMoveRequest): void;
   (e: 'move-yandex-items', paths: string[]): void;
   (e: 'export-to-yandex', ids: string[]): void;
   (e: 'upload-files', files: File[]): void;
@@ -1736,6 +1820,32 @@ const scopeLabel = computed<string>(() => {
   return t('galleryLibrary');
 });
 
+const galleryStripTypes = computed<string[]>(() =>
+  searchTypeFilter.value && searchTypeFilter.value !== 'all' ? [searchTypeFilter.value] : [],
+);
+const galleryStripFavorites = computed<boolean>(() =>
+  props.activeSection === 'favorites' && (searchActive.value || galleryStripTypes.value.length > 0),
+);
+const galleryStripScopeLabel = computed<string | null>(() => {
+  if (searchScopeMode.value !== 'current') return null;
+  if (!searchActive.value && galleryStripTypes.value.length === 0) return null;
+  return scopeLabel.value || null;
+});
+function onGalleryStripRemoveType(): void {
+  searchTypeFilter.value = 'all';
+}
+function onGalleryStripRemoveScope(): void {
+  searchScopeMode.value = 'global';
+}
+function onGalleryStripRemoveFavorites(): void {
+  searchScopeMode.value = 'global';
+}
+function onGalleryStripResetAll(): void {
+  searchTypeFilter.value = 'all';
+  searchScopeMode.value = 'global';
+  clearSearch();
+}
+
 function matchesActiveFolderScope(item: FeedItem): boolean {
   const fid = props.externalFolderId;
   if (!fid) return true;
@@ -1942,8 +2052,11 @@ function clearSearch(): void {
 }
 
 function selectSuggestedTag(tag: string): void {
+  const clean = tag.trim().replace(/^#+/, '').trim();
+  if (!clean) return;
+  inlineSearchRef.value?.close?.();
   cancelSearchTimer();
-  query.value = tag;
+  query.value = clean;
   startSearch();
 }
 
@@ -2253,17 +2366,65 @@ function clearAlbumFilter(): void {
 }
 
 // ----- topbar controls: aspect, zoom, period -----
+const feedWidth = ref(0);
+const effectiveTileMinH = computed(() =>
+  effectiveGalleryMinTileHeight(feedWidth.value, 2, GALLERY_MAX_TILES_PER_ROW),
+);
+const zoomSliderValue = computed(() =>
+  Math.max(effectiveTileMinH.value, Math.min(GALLERY_TILE_MAX_H, prefs.photoTileH.value)),
+);
+
 const aspectToggleLabel = computed(() =>
   prefs.galleryAspectMode.value === 'square' ? t('gallerySquareGrid') : t('galleryRatioGrid'),
 );
 
 function onZoomInput(e: Event): void {
   const val = Number((e.target as HTMLInputElement).value);
-  prefs.setPhotoTileH(val);
+  prefs.setPhotoTileH(Math.max(effectiveTileMinH.value, val));
 }
 
 function stepZoom(delta: number): void {
-  prefs.setPhotoTileH(prefs.photoTileH.value + delta);
+  prefs.setPhotoTileH(Math.max(effectiveTileMinH.value, zoomSliderValue.value + delta));
+}
+
+const multiselectBarEl = ref<HTMLElement | null>(null);
+const multiselectBarPulse = ref(false);
+let multiselectBarPulseTimer: ReturnType<typeof setTimeout> | null = null;
+
+const multiselectBarLabel = computed(() =>
+  locale.value === 'ru' ? 'Действия с выбранными файлами' : 'Actions for selected items',
+);
+const multiselectLabels = computed(() => (
+  locale.value === 'ru'
+    ? {
+        move: 'Переместить',
+        album: 'В альбом',
+        share: 'Поделиться',
+        favorite: 'Избранное',
+        download: 'Скачать',
+        delete: 'Удалить',
+      }
+    : {
+        move: 'Move',
+        album: 'Album',
+        share: 'Share',
+        favorite: 'Favorite',
+        download: 'Download',
+        delete: 'Delete',
+      }
+));
+
+function pulseMultiselectBar(): void {
+  multiselectBarPulse.value = false;
+  if (multiselectBarPulseTimer !== null) clearTimeout(multiselectBarPulseTimer);
+  void nextTick(() => {
+    multiselectBarPulse.value = true;
+    multiselectBarEl.value?.focus({ preventScroll: true });
+    multiselectBarPulseTimer = setTimeout(() => {
+      multiselectBarPulseTimer = null;
+      multiselectBarPulse.value = false;
+    }, 320);
+  });
 }
 
 function selectPeriod(period: FeedPeriod): void {
@@ -2617,13 +2778,21 @@ function closeCtxMenu(): void {
   ctxAlbumsOpen.value = false;
   clearPointerInsideCtx();
   detachCtxListeners();
+  if (multiselectBarPulseTimer !== null) {
+    clearTimeout(multiselectBarPulseTimer);
+    multiselectBarPulseTimer = null;
+  }
 }
 
 function onFeedContextMenu(e: MouseEvent, item: FeedItem): void {
-  const targets =
-    selected.value.size >= 2 && selected.value.has(item.fileId)
-      ? [...selected.value]
-      : [item.fileId];
+  // Multi-select disables vertical context menu and highlights the floating horizontal bar instead.
+  if (selected.value.size > 1) {
+    closeCtxMenu();
+    revealTopChrome();
+    pulseMultiselectBar();
+    return;
+  }
+  const targets = [item.fileId];
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
   const x = Math.min(e.clientX, vw - 240);
@@ -3073,21 +3242,6 @@ function ctxShowFolder(): void {
   });
 }
 
-function ctxImportToQspace(): void {
-  const ids = [...ctxTargetIds.value];
-  closeCtxMenu();
-  if (ids.length === 0) return;
-  ctxActionTargets.value = ids;
-  actions.openMove();
-}
-
-function ctxExportToYandex(): void {
-  const ids = ctxTargetIds.value.filter((id) => !isYandexFileId(id));
-  closeCtxMenu();
-  if (ids.length === 0) return;
-  emit('export-to-yandex', ids);
-}
-
 function onMoveSelectYandex(): void {
   const ids = moveTargetIds.value.filter((id) => !isYandexFileId(id));
   actions.closeMove();
@@ -3095,18 +3249,28 @@ function onMoveSelectYandex(): void {
   emit('export-to-yandex', ids);
 }
 
-function ctxOpenMove(): void {
-  const ids = [...ctxTargetIds.value];
-  closeCtxMenu();
+function triggerUnifiedMove(ids: string[]): void {
   if (ids.length === 0) return;
   const yandexPaths = ids.filter(isYandexFileId).map(yandexPathFromFileId);
   const qspaceIds = ids.filter((id) => !isYandexFileId(id));
+  emit('move-items', { fileIds: qspaceIds, yandexPaths });
+  if (props.useExternalMovePicker) return;
   if (yandexPaths.length > 0 && qspaceIds.length === 0) {
     emit('move-yandex-items', yandexPaths);
     return;
   }
   ctxActionTargets.value = ids;
   actions.openMove();
+}
+
+function ctxOpenMove(): void {
+  const ids = [...ctxTargetIds.value];
+  closeCtxMenu();
+  triggerUnifiedMove(ids);
+}
+
+function moveSelectedAction(): void {
+  triggerUnifiedMove([...selected.value]);
 }
 
 async function onMovePickedFolder(folder: PickedFolder): Promise<void> {
@@ -3377,6 +3541,17 @@ async function deleteSelectedAction(): Promise<void> {
   await deleteFileIds([...selected.value]);
 }
 
+function revealTopChrome(): void {
+  if (prefs.headroomHidden.value) {
+    prefs.setHeadroomHidden(false);
+  }
+}
+
+function onSortMenuOpenChange(open: boolean): void {
+  sortMenuOpen.value = open;
+  revealTopChrome();
+}
+
 const isTopChromeHidden = computed(() => (
   prefs.headroomHidden.value
   && !searchActive.value
@@ -3393,12 +3568,38 @@ watch(searchActive, (active) => {
   if (active) prefs.setHeadroomHidden(false);
 });
 
+watch(
+  [
+    sortMenuOpen,
+    () => Boolean(ctxMenu.value),
+    () => actions.albumMenuOpen.value,
+    moveOpen,
+    () => props.activeSection,
+    effectiveAlbumId,
+    () => props.externalFolderId,
+    () => props.externalYandexPath,
+  ],
+  () => {
+    prefs.setHeadroomHidden(false);
+  },
+);
+
+watch(
+  () => selected.value.size,
+  (size) => {
+    if (size > 1) {
+      closeCtxMenu();
+      prefs.setHeadroomHidden(false);
+    }
+  },
+);
+
 function onWindowKeydown(e: KeyboardEvent): void {
   if (e.key !== 'Escape' || e.defaultPrevented) return;
   if (
     viewer.value
     || moveOpen.value
-    || document.querySelector('[role="dialog"]:not(.dp-album-picker), .modal-backdrop')
+    || document.querySelector('[role="dialog"]:not(.dp-album-picker):not([data-s2-popover]), .modal-backdrop')
   ) {
     return;
   }
@@ -3436,6 +3637,7 @@ function onWindowKeydown(e: KeyboardEvent): void {
 }
 
 onMounted(() => {
+  prefs.setHeadroomHidden(false);
   window.addEventListener('keydown', onWindowKeydown);
   window.addEventListener('dragend', clearGalleryDropState);
   window.addEventListener('blur', clearGalleryDropState);
@@ -3909,6 +4111,10 @@ onBeforeUnmount(() => {
   cancelCloseCtxAlbums();
   clearPointerInsideCtx();
   detachCtxListeners();
+  if (multiselectBarPulseTimer !== null) {
+    clearTimeout(multiselectBarPulseTimer);
+    multiselectBarPulseTimer = null;
+  }
   window.removeEventListener('keydown', onWindowKeydown);
   window.removeEventListener('dragend', clearGalleryDropState);
   window.removeEventListener('blur', clearGalleryDropState);
@@ -3973,11 +4179,29 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  flex: 1 1 0;
+}
+
+.dp-top-left {
+  justify-content: flex-start;
 }
 
 .dp-top-right {
-  flex: 1 1 auto;
   justify-content: flex-end;
+}
+
+.dp-filters-strip-slot {
+  position: absolute;
+  top: var(--dp-top-h, 50px);
+  left: 0;
+  right: 0;
+  z-index: 24;
+  transition: transform 0.22s ease, opacity 0.2s ease;
+}
+.dp-filters-strip-slot.is-hidden {
+  transform: translateY(calc(-100% - var(--dp-top-h, 50px)));
+  opacity: 0;
+  pointer-events: none;
 }
 
 .dp-top-center {
@@ -4527,6 +4751,130 @@ onBeforeUnmount(() => {
   }
 }
 
+.dp-multiselect-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 410;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100vw - 24px);
+  padding: 6px 8px 6px 12px;
+  border-radius: 999px;
+  background: var(--ui-glass-tint), var(--ui-surface-solid);
+  border: 1px solid var(--ui-glass-border);
+  box-shadow: var(--ui-shadow, 0 18px 44px rgba(0, 0, 0, 0.36));
+  backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.25);
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.25);
+  color: var(--ui-text);
+  outline: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+  transition: box-shadow 0.16s ease, border-color 0.16s ease;
+}
+.dp-multiselect-bar::-webkit-scrollbar {
+  display: none;
+}
+.dp-multiselect-bar.is-pulsing {
+  border-color: var(--ui-brand);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ui-brand) 36%, transparent), var(--ui-shadow, 0 18px 44px rgba(0, 0, 0, 0.36));
+}
+.dp-msb-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--ui-glass-accent-bg);
+  color: var(--ui-glass-accent-text);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.dp-msb-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--ui-border);
+  margin: 0 2px;
+  flex: none;
+}
+.dp-msb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  flex: none;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.dp-msb-btn:hover {
+  background: var(--ui-glass-btn-hover);
+}
+.dp-msb-btn.is-active {
+  color: var(--ui-glass-accent-text);
+  background: var(--ui-glass-accent-bg);
+}
+.dp-msb-danger {
+  color: var(--ui-danger, #e5484d);
+}
+.dp-msb-danger:hover {
+  background: color-mix(in srgb, var(--ui-danger, #e5484d) 14%, transparent);
+}
+.dp-msb-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-text-muted);
+  cursor: pointer;
+  flex: none;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.dp-msb-clear:hover {
+  background: var(--ui-glass-btn-hover);
+  color: var(--ui-text);
+}
+.dp-msb-btn:focus-visible,
+.dp-msb-clear:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 1px;
+}
+.dp-multiselect-pop-enter-active,
+.dp-multiselect-pop-leave-active {
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.dp-multiselect-pop-enter-from,
+.dp-multiselect-pop-leave-to {
+  opacity: 0;
+  transform: translate(-50%, 10px);
+}
+@media (max-width: 780px) {
+  .dp-msb-label {
+    display: none;
+  }
+  .dp-msb-btn {
+    padding: 0 9px;
+  }
+}
+
 .dp-drop-target-banner {
   position: fixed;
   left: 50%;
@@ -4565,6 +4913,8 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .dp-panel-slide-enter-active,
   .dp-panel-slide-leave-active,
+  .dp-multiselect-pop-enter-active,
+  .dp-multiselect-pop-leave-active,
   .dp-drop-banner-pop-enter-active,
   .dp-drop-banner-pop-leave-active {
     transition: none;

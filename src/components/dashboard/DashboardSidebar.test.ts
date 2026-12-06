@@ -661,4 +661,188 @@ describe('DashboardSidebar', () => {
       resetSpaces();
     }
   });
+
+  it('#4: renders SVG ⋯ button ([data-tree-folder-more]) on Q Space folders, Yandex folders, and Albums emitting the exact same tree-contextmenu payload as right-click', async () => {
+    const { useYandexDisk, resetYandexDiskStatus } = await import('../../composables/useYandexDisk');
+    const { useSpaces, resetSpaces } = await import('../../composables/useSpaces');
+    resetYandexDiskStatus();
+    resetSpaces();
+    useYandexDisk().status.value = {
+      enabled: true,
+      connected: true,
+      reconnectRequired: false,
+      login: 'ivan',
+      displayName: 'Ivan',
+      email: 'ivan@yandex.ru',
+      avatarUrl: null,
+    };
+    useSpaces().spaces.value = [
+      { id: 'alb-1', name: 'Family', role: 'owner', ownerId: 'user-1', memberCount: 2, sourceCount: 1, itemCount: 5, updatedAt: '2026-11-07T10:00:00Z' },
+    ];
+    useSpaces().loaded.value = true;
+    const listSpy = vi.spyOn(yandexDisk, 'list').mockResolvedValue({
+      item: { path: '/', name: 'Yandex Disk', type: 'dir', size: null, mime: null, mediaType: null, md5: null, createdAt: null, modifiedAt: null, publicUrl: null, previewUrl: null },
+      total: 1,
+      offset: 0,
+      limit: 100,
+      items: [
+        { path: '/Trips', name: 'Trips', type: 'dir', size: null, mime: null, mediaType: null, md5: null, createdAt: null, modifiedAt: null, publicUrl: null, previewUrl: null },
+      ],
+    });
+
+    try {
+      const wrapper = mountSidebar({ spaces: true });
+      await wrapper.get('[data-yandex-toggle="/"]').trigger('click');
+      await flushPromises();
+
+      // Q Space folder ⋯ button uses SVG icon and matches contextmenu
+      const folderMore = wrapper.get('[data-dashboard-folder="project"] [data-tree-folder-more]');
+      expect(folderMore.find('svg').exists()).toBe(true);
+      await folderMore.trigger('click', { clientX: 120, clientY: 80 });
+      await wrapper.get('[data-dashboard-folder="project"]').trigger('contextmenu', { clientX: 120, clientY: 80 });
+
+      const emitted = wrapper.emitted('tree-contextmenu') as Array<[{ nodeKey: string; kind: string; targetId: string; selectedKeys: string[] }]>;
+      expect(emitted).toHaveLength(2);
+      expect(emitted[0]![0]).toMatchObject({ nodeKey: 'folder:project', kind: 'folder', targetId: 'project', selectedKeys: ['folder:project'] });
+      expect(emitted[1]![0]).toMatchObject({ nodeKey: 'folder:project', kind: 'folder', targetId: 'project', selectedKeys: ['folder:project'] });
+
+      // Yandex folder ⋯ button
+      const yandexMore = wrapper.get('[data-yandex-folder="/Trips"] [data-tree-folder-more]');
+      expect(yandexMore.find('svg').exists()).toBe(true);
+      await yandexMore.trigger('click', { clientX: 130, clientY: 90 });
+      expect(emitted[2]![0]).toMatchObject({ nodeKey: 'yandex:/Trips', kind: 'yandex-dir', targetId: '/Trips' });
+
+      // Album ⋯ button
+      const albumMore = wrapper.get('[data-album-id="alb-1"] [data-tree-folder-more]');
+      expect(albumMore.find('svg').exists()).toBe(true);
+      await albumMore.trigger('click', { clientX: 140, clientY: 100 });
+      expect(emitted[3]![0]).toMatchObject({ nodeKey: 'album:alb-1', kind: 'album', targetId: 'alb-1' });
+    } finally {
+      listSpy.mockRestore();
+      resetYandexDiskStatus();
+      resetSpaces();
+    }
+  });
+
+  it('#10: caps displayed files per folder at 8 for both Q Space and Yandex folders and expands in steps on "Показать ещё N…"', async () => {
+    useI18n().setLocale('ru');
+    useExplorerLayoutPrefs().setShowFilesInTree(true);
+    const { useYandexDisk, resetYandexDiskStatus } = await import('../../composables/useYandexDisk');
+    resetYandexDiskStatus();
+    useYandexDisk().status.value = {
+      enabled: true,
+      connected: true,
+      reconnectRequired: false,
+      login: 'ivan',
+      displayName: 'Ivan',
+      email: 'ivan@yandex.ru',
+      avatarUrl: null,
+    };
+
+    const manyQspaceFiles = Array.from({ length: 12 }, (_, idx) => ({
+      kind: 'file' as const,
+      key: `project/drive-file:f${idx + 1}`,
+      id: `f${idx + 1}`,
+      type: 'drive-file' as const,
+      title: `File ${String(idx + 1).padStart(2, '0')}.jpg`,
+      folderId: 'project',
+      depth: 1,
+    }));
+
+    const manyYandexFiles = Array.from({ length: 11 }, (_, idx) => ({
+      path: `/yfile-${String(idx + 1).padStart(2, '0')}.jpg`,
+      name: `yfile-${String(idx + 1).padStart(2, '0')}.jpg`,
+      type: 'file' as const,
+      size: 100,
+      mime: 'image/jpeg',
+      mediaType: 'image',
+      md5: null,
+      createdAt: null,
+      modifiedAt: null,
+      publicUrl: null,
+      previewUrl: null,
+    }));
+
+    const listSpy = vi.spyOn(yandexDisk, 'list').mockResolvedValue({
+      item: { path: '/', name: 'Yandex Disk', type: 'dir', size: null, mime: null, mediaType: null, md5: null, createdAt: null, modifiedAt: null, publicUrl: null, previewUrl: null },
+      total: manyYandexFiles.length,
+      offset: 0,
+      limit: 100,
+      items: manyYandexFiles,
+    });
+
+    try {
+      const wrapper = mountSidebar({
+        folders: [folders[1], ...manyQspaceFiles],
+      });
+
+      // Q Space folder capped at 8 files + "Показать ещё 4…"
+      expect(wrapper.findAll('[data-sidebar-file]')).toHaveLength(8);
+      const qMore = wrapper.get('[data-tree-show-more="project"]');
+      expect(qMore.text()).toContain('Показать ещё 4');
+      await qMore.trigger('click');
+      expect(wrapper.findAll('[data-sidebar-file]')).toHaveLength(12);
+      expect(wrapper.find('[data-tree-show-more="project"]').exists()).toBe(false);
+
+      // Yandex folder capped at 8 files + "Показать ещё 3…"
+      await wrapper.get('[data-yandex-toggle="/"]').trigger('click');
+      await flushPromises();
+      expect(wrapper.findAll('[data-yandex-file]')).toHaveLength(8);
+      const yMore = wrapper.get('[data-tree-show-more="/"]');
+      expect(yMore.text()).toContain('Показать ещё 3');
+      await yMore.trigger('click');
+      expect(wrapper.findAll('[data-yandex-file]')).toHaveLength(11);
+      expect(wrapper.find('[data-tree-show-more="/"]').exists()).toBe(false);
+    } finally {
+      listSpy.mockRestore();
+      resetYandexDiskStatus();
+    }
+  });
+
+  it('#13 & #14: removes .is-album-related highlight/auto-expand, highlights workspace-selected folder with minimal branch expansion, collapses unrelated branches, and smooth-scrolls container', async () => {
+    const deepFolders: DashboardFolderNavItem[] = [
+      { id: 'root-a', name: 'BranchA', parentId: null, depth: 0, role: 'owner', technical: false, expanded: true, hasChildren: true, draggable: true, dropActive: false, reorderTarget: false },
+      { id: 'child-a', name: 'LeafA', parentId: 'root-a', depth: 1, role: 'owner', technical: false, expanded: false, hasChildren: false, draggable: true, dropActive: false, reorderTarget: false },
+      { id: 'root-b', name: 'BranchB', parentId: null, depth: 0, role: 'owner', technical: false, expanded: false, hasChildren: true, draggable: true, dropActive: false, reorderTarget: false },
+      { id: 'child-b', name: 'LeafB', parentId: 'root-b', depth: 1, role: 'owner', technical: false, expanded: false, hasChildren: false, draggable: true, dropActive: false, reorderTarget: false },
+    ];
+
+    const wrapper = mountSidebar({
+      activeSection: { kind: 'space', spaceId: 'alb-1' },
+      folders: deepFolders,
+      allFolders: deepFolders.map((f) => ({ id: f.id, name: f.name, parentId: f.parentId, hasChildren: f.hasChildren })),
+      albumRelatedFolderIds: new Set(['child-b']),
+    }, document.body);
+
+    // #14: Album selection MUST NOT apply .is-album-related or auto-expand album-related folders
+    expect(wrapper.find('.is-album-related').exists()).toBe(false);
+    expect(wrapper.find('[data-album-related]').exists()).toBe(false);
+    expect(wrapper.find('[data-dashboard-folder="child-b"]').exists()).toBe(false);
+
+    // Mock container.scrollTo to verify #13 container-scoped smooth scroll
+    const scrollEl = wrapper.get('[data-sidebar-scroll]').element as HTMLElement;
+    const scrollToSpy = vi.fn();
+    scrollEl.scrollTo = scrollToSpy;
+
+    // Select folder child-b via highlightedFolderId -> expands root-b, collapses unrelated root-a, highlights child-b, scrolls container
+    await wrapper.setProps({
+      activeSection: { kind: 'home' },
+      highlightedFolderId: 'child-b',
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-dashboard-folder="child-b"]').exists()).toBe(true);
+    expect(wrapper.get('[data-dashboard-folder="child-b"]').classes()).toContain('active');
+    expect(wrapper.find('[data-dashboard-folder="child-a"]').exists()).toBe(false); // unrelated BranchA collapsed!
+    expect(scrollToSpy).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'smooth' }));
+
+    // Switching highlightedFolderId to child-a collapses BranchB and expands BranchA
+    scrollToSpy.mockClear();
+    await wrapper.setProps({ highlightedFolderId: 'child-a' });
+    await flushPromises();
+    expect(wrapper.find('[data-dashboard-folder="child-a"]').exists()).toBe(true);
+    expect(wrapper.get('[data-dashboard-folder="child-a"]').classes()).toContain('active');
+    expect(wrapper.find('[data-dashboard-folder="child-b"]').exists()).toBe(false);
+    expect(scrollToSpy).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'smooth' }));
+  });
 });
