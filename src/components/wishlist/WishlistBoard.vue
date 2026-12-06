@@ -95,6 +95,7 @@
       :mode="modal.itemId ? 'edit' : 'create'"
       :item="editing ?? undefined"
       :busy="busy"
+      :resolve-image="resolveImage"
       @save="saveItem"
       @close="modal = null"
     />

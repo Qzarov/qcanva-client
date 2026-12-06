@@ -110,7 +110,7 @@ describe('WishlistItemModal', () => {
     document.dispatchEvent(event);
     await flushPromises();
     expect(api.uploadImage).toHaveBeenCalledWith(file);
-    expect(wrapper.get('[data-testid="item-image"]').attributes('src')).toBe('https://cdn.test/a.png');
+    expect(wrapper.find('[data-testid="item-image"]').exists()).toBe(true);
     await wrapper.get('[data-testid="item-title"]').setValue('Лампа');
     await wrapper.get('[data-testid="item-save"]').trigger('click');
     expect((wrapper.emitted('save')![0] as any[])[0].imageUrl).toBe('https://cdn.test/a.png');
@@ -119,6 +119,43 @@ describe('WishlistItemModal', () => {
     api.uploadImage.mockClear();
     document.dispatchEvent(event);
     expect(api.uploadImage).not.toHaveBeenCalled();
+  });
+
+  it('previews a picked photo from the local file right away (the stored URL is not servable yet)', async () => {
+    const created: string[] = [];
+    const revoked: string[] = [];
+    const origCreate = (URL as any).createObjectURL;
+    const origRevoke = (URL as any).revokeObjectURL;
+    (URL as any).createObjectURL = vi.fn(() => { const u = `blob:local-${created.length}`; created.push(u); return u; });
+    (URL as any).revokeObjectURL = vi.fn((u: string) => revoked.push(u));
+    try {
+      let finish!: (v: { key: string; url: string }) => void;
+      api.uploadImage.mockReturnValue(new Promise((r) => { finish = r; }));
+      const wrapper = mount(WishlistItemModal, { props: { mode: 'create' }, attachTo: document.body });
+      const file = new File(['x'], 'a.png', { type: 'image/png' });
+      const event = new Event('paste') as any;
+      event.clipboardData = { items: [{ kind: 'file', type: 'image/png', getAsFile: () => file }], files: [file] };
+      document.dispatchEvent(event);
+      await flushPromises();
+      expect(wrapper.get('[data-testid="item-image"]').attributes('src')).toBe('blob:local-0');
+      finish({ key: 'k', url: '/api/canvas/files/images/u.png' });
+      await flushPromises();
+      expect(wrapper.get('[data-testid="item-image"]').attributes('src')).toBe('blob:local-0');
+      await wrapper.get('[data-testid="item-image-remove"]').trigger('click');
+      expect(revoked).toContain('blob:local-0');
+      wrapper.unmount();
+    } finally {
+      (URL as any).createObjectURL = origCreate;
+      (URL as any).revokeObjectURL = origRevoke;
+    }
+  });
+
+  it('shows the existing photo of an edited wish through resolveImage', () => {
+    const wrapper = mount(WishlistItemModal, {
+      props: { mode: 'edit', item: { title: 'Лампа', imageUrl: '/api/canvas/files/images/u.png' }, resolveImage: (u: string) => `${u}?t=tok` },
+      attachTo: document.body,
+    });
+    expect(wrapper.get('[data-testid="item-image"]').attributes('src')).toBe('/api/canvas/files/images/u.png?t=tok');
   });
 
   it('shows an upload error inline', async () => {

@@ -45,9 +45,9 @@
 
       <div class="wl-field">
         <span class="wl-label">{{ t('wlPhotoLabel') }}</span>
-        <div v-if="imageUrl" class="wl-photo">
-          <img :src="imageUrl" :alt="t('wlPhotoAlt')" data-testid="item-image" />
-          <button type="button" class="wl-btn" data-testid="item-image-remove" @click="imageUrl = null">{{ t('wlPhotoRemove') }}</button>
+        <div v-if="previewSrc" class="wl-photo">
+          <img :src="previewSrc" :alt="t('wlPhotoAlt')" data-testid="item-image" />
+          <button type="button" class="wl-btn" data-testid="item-image-remove" @click="removePhoto">{{ t('wlPhotoRemove') }}</button>
         </div>
         <button
           v-else
@@ -91,7 +91,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { uploadImage } from '../../api/client';
 import { useI18n } from '../../composables/useI18n';
 import WishlistModalShell from './WishlistModalShell.vue';
@@ -109,6 +109,8 @@ const props = defineProps<{
   mode: 'create' | 'edit';
   item?: Partial<WishlistItemFormPayload>;
   busy?: boolean;
+  /** Turns a stored image URL into one the browser can load (tokenized route). */
+  resolveImage?: (url: string) => string;
 }>();
 /** `more` = «Сохранить и добавить ещё»: the parent calls `reset()` once the save went through. */
 const emit = defineEmits<{ save: [payload: WishlistItemFormPayload, more: boolean]; close: [] }>();
@@ -119,6 +121,18 @@ const title = ref(props.item?.title ?? '');
 const url = ref(props.item?.url ?? '');
 const description = ref(props.item?.description ?? '');
 const imageUrl = ref<string | null>(props.item?.imageUrl ?? null);
+// A freshly picked file is shown from memory: its stored URL is served only once the wish is saved.
+const localPreview = ref<string | null>(null);
+const previewSrc = computed(() => localPreview.value
+  ?? (imageUrl.value ? (props.resolveImage ? props.resolveImage(imageUrl.value) : imageUrl.value) : ''));
+function setLocalPreview(file: File | null) {
+  if (localPreview.value && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(localPreview.value);
+  localPreview.value = file && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : null;
+}
+function removePhoto() {
+  imageUrl.value = null;
+  setLocalPreview(null);
+}
 const allowMultiple = ref(Boolean(props.item?.allowMultiple));
 const hot = ref(props.item?.priority === 'high');
 const titleError = ref(false);
@@ -141,7 +155,7 @@ function reset() {
   title.value = '';
   url.value = '';
   description.value = '';
-  imageUrl.value = null;
+  removePhoto();
   allowMultiple.value = false;
   hot.value = false;
   photoError.value = '';
@@ -169,9 +183,11 @@ async function attach(file: File) {
   if (!file.type.startsWith('image/')) return;
   photoError.value = '';
   uploading.value = true;
+  setLocalPreview(file);
   try {
     imageUrl.value = (await uploadImage(file)).url;
   } catch (cause) {
+    setLocalPreview(null);
     photoError.value = cause instanceof Error && cause.message ? cause.message : t('wlPhotoFailed');
   } finally {
     uploading.value = false;
@@ -199,5 +215,8 @@ function onPaste(event: ClipboardEvent) {
   void attach(file);
 }
 onMounted(() => document.addEventListener('paste', onPaste));
-onBeforeUnmount(() => document.removeEventListener('paste', onPaste));
+onBeforeUnmount(() => {
+  document.removeEventListener('paste', onPaste);
+  setLocalPreview(null);
+});
 </script>
