@@ -31,6 +31,8 @@ export function useWishlistGuestActions({ claims, reserve, cancel, reload }: Opt
       if (cause instanceof ApiError && cause.status === 409) {
         // Somebody was faster: say so and show the board as it is now.
         toast.show(t('wlAlreadyReserved'), 'error');
+      } else if (cause instanceof ApiError && cause.status === 403) {
+        // The viewer is the owner (e.g. logged in after opening the link): reload to show the owner banner without a raw error toast.
       } else {
         throw cause;
       }

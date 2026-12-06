@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { reactive } from 'vue';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { useToast } from '../composables/useToast';
 
@@ -10,11 +11,12 @@ const api = vi.hoisted(() => ({
   cancelPublic: vi.fn(),
   refreshPublicImageToken: vi.fn(),
 }));
+const route = reactive({ params: { token: 'tok1' }, query: {} });
 vi.mock('../api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../api/client')>()),
   wishlists: api,
 }));
-vi.mock('vue-router', () => ({ useRoute: () => ({ params: { token: 'tok1' }, query: {} }) }));
+vi.mock('vue-router', () => ({ useRoute: () => route }));
 vi.mock('../composables/useDocumentTitle', () => ({ useDocumentTitle: () => undefined }));
 
 import { ApiError } from '../api/client';
@@ -27,10 +29,26 @@ const guestItem = (over = {}) => ({
   id: 'i1', title: 'Лампа', description: '', url: null, imageUrl: null, priority: 'normal', allowMultiple: false,
   fulfilled: false, order: 0, createdAt: '2026-01-01T00:00:00Z', isMine: false, removedByOwner: false, reservations: [], ...over,
 });
-const guestSnapshot = (items: unknown[] = [guestItem()]) => ({
+const guestSnapshot = (items: unknown[] = [guestItem()], over: Record<string, unknown> = {}) => ({
   viewerMode: 'guest', id: 't1', title: 'Мой ДР', description: '', eventDate: null, ownerName: 'Влад', revision: 1,
-  imageToken: 'img', imageTokenExpiresAt: new Date(Date.now() + 3_600_000).toISOString(), items,
+  imageToken: 'img', imageTokenExpiresAt: new Date(Date.now() + 3_600_000).toISOString(), items, ...over,
 });
+const deferred = <T,>() => {
+  let resolve!: (value: T) => void;
+  let reject!: (cause: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+};
+async function withVisibility(state: DocumentVisibilityState, fn: () => Promise<void>) {
+  const original = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+  try {
+    await fn();
+  } finally {
+    if (original) Object.defineProperty(document, 'visibilityState', original);
+    else delete (document as { visibilityState?: unknown }).visibilityState;
+  }
+}
 const stubs = { 'router-link': { props: ['to'], template: '<a :href="to"><slot /></a>' } };
 const mountView = () => mount(PublicWishlistView, { global: { stubs }, attachTo: document.body });
 
@@ -45,6 +63,7 @@ const book = async (wrapper: ReturnType<typeof mountView>) => {
 
 beforeEach(() => {
   Object.values(api).forEach((fn) => fn.mockReset());
+  route.params.token = 'tok1';
   localStorage.clear();
   document.body.innerHTML = '';
   useToast().toasts.value = [];
@@ -60,12 +79,29 @@ describe('PublicWishlistView', () => {
     expect(wrapper.find('[data-testid="wl-card"]').exists()).toBe(false);
   });
 
-  it('asks for the page anonymously with the stored claims', async () => {
-    localStorage.setItem('qspace:wishlist-claims:tok1', JSON.stringify([{ itemId: 'i1', reservationId: 'r9', claimToken: 'ct-old', createdAt: '' }]));
+  it('asks for the page anonymously with the stored claims when link->template is cached', async () => {
+    localStorage.setItem('qspace:wishlist-link:tok1', 't1');
+    localStorage.setItem('qspace:wishlist-claims:t1', JSON.stringify([{ itemId: 'i1', reservationId: 'r9', claimToken: 'ct-old', createdAt: '' }]));
     api.getPublic.mockResolvedValue(guestSnapshot());
     mountView();
     await flushPromises();
+    expect(api.getPublic).toHaveBeenCalledTimes(1);
     expect(api.getPublic).toHaveBeenCalledWith('tok1', ['ct-old']);
+  });
+
+  it('sends template claims on a second token via one silent refetch when uncached', async () => {
+    localStorage.setItem('qspace:wishlist-claims:t1', JSON.stringify([{ itemId: 'i1', reservationId: 'r9', claimToken: 'ct-old', createdAt: '' }]));
+    route.params.token = 'tok2';
+    api.getPublic
+      .mockResolvedValueOnce(guestSnapshot())
+      .mockResolvedValueOnce(guestSnapshot([guestItem({ reservations: [reservation({ id: 'r9', guestName: 'Катя', isMine: true })] })]));
+    const wrapper = mountView();
+    await flushPromises();
+    expect(api.getPublic).toHaveBeenCalledTimes(2);
+    expect(api.getPublic.mock.calls[0]).toEqual(['tok2', []]);
+    expect(api.getPublic.mock.calls[1]).toEqual(['tok2', ['ct-old']]);
+    expect(localStorage.getItem('qspace:wishlist-link:tok2')).toBe('t1');
+    expect(wrapper.find('[data-testid="wl-unbook"]').exists()).toBe(true);
   });
 
   it('shows the read-only banner to the owner and no booking buttons', async () => {
@@ -80,14 +116,16 @@ describe('PublicWishlistView', () => {
     expect(wrapper.find('[data-testid="wl-back"]').exists()).toBe(false);
   });
 
-  it('stores the claim after reserving and sends it on the reload', async () => {
+  it('stores the claim under templateId after reserving and sends it on the reload', async () => {
     api.getPublic.mockResolvedValue(guestSnapshot());
     api.reservePublic.mockResolvedValue({ claimToken: 'ct-new', reservation: reservation({ id: 'r7', guestName: 'Катя', isMine: true }) });
     const wrapper = mountView();
     await flushPromises();
     await book(wrapper);
     expect(api.reservePublic).toHaveBeenCalledWith('tok1', 'i1', { guestName: 'Катя', guestNote: null });
-    expect(JSON.parse(localStorage.getItem('qspace:wishlist-claims:tok1')!)).toEqual([
+    expect(localStorage.getItem('qspace:wishlist-link:tok1')).toBe('t1');
+    expect(localStorage.getItem('qspace:wishlist-claims:tok1')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('qspace:wishlist-claims:t1')!)).toEqual([
       expect.objectContaining({ itemId: 'i1', reservationId: 'r7', claimToken: 'ct-new' }),
     ]);
     expect(api.getPublic).toHaveBeenCalledTimes(2);
@@ -103,12 +141,27 @@ describe('PublicWishlistView', () => {
     await book(wrapper);
     expect(useToast().toasts.value.map((t) => t.message)).toContain('Этот подарок уже забронировали');
     expect(api.getPublic).toHaveBeenCalledTimes(2);
-    expect(localStorage.getItem('qspace:wishlist-claims:tok1')).toBeNull();
+    expect(localStorage.getItem('qspace:wishlist-claims:t1')).toBeNull();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it('on 403 closes the modal, reloads into the owner banner and shows no error toast', async () => {
+    api.getPublic
+      .mockResolvedValueOnce(guestSnapshot())
+      .mockResolvedValueOnce(guestSnapshot([], { viewerMode: 'owner' }));
+    api.reservePublic.mockRejectedValue(new ApiError(403, 'Forbidden'));
+    const wrapper = mountView();
+    await flushPromises();
+    await book(wrapper);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(api.getPublic).toHaveBeenCalledTimes(2);
+    expect(wrapper.get('[data-testid="wl-owner-banner"]').text()).toContain('Это ваш вишлист');
+    expect(useToast().toasts.value).toEqual([]);
+  });
+
   it('cancels with the matching claim token and forgets it', async () => {
-    localStorage.setItem('qspace:wishlist-claims:tok1', JSON.stringify([{ itemId: 'i1', reservationId: 'r7', claimToken: 'ct-7', createdAt: '' }]));
+    localStorage.setItem('qspace:wishlist-link:tok1', 't1');
+    localStorage.setItem('qspace:wishlist-claims:t1', JSON.stringify([{ itemId: 'i1', reservationId: 'r7', claimToken: 'ct-7', createdAt: '' }]));
     api.getPublic.mockResolvedValue(guestSnapshot([guestItem({ reservations: [reservation({ id: 'r7', guestName: 'Катя', isMine: true })] })]));
     api.cancelPublic.mockResolvedValue({ cancelled: true, itemId: 'i1', reservationId: 'r7' });
     const wrapper = mountView();
@@ -116,7 +169,7 @@ describe('PublicWishlistView', () => {
     await wrapper.get('[data-testid="wl-unbook"]').trigger('click');
     await flushPromises();
     expect(api.cancelPublic).toHaveBeenCalledWith('tok1', 'r7', 'ct-7');
-    expect(JSON.parse(localStorage.getItem('qspace:wishlist-claims:tok1')!)).toEqual([]);
+    expect(JSON.parse(localStorage.getItem('qspace:wishlist-claims:t1')!)).toEqual([]);
   });
 
   it('refreshes once when the tab becomes visible, without overlapping requests', async () => {
@@ -125,11 +178,61 @@ describe('PublicWishlistView', () => {
     mountView();
     await flushPromises();
     expect(api.getPublic).toHaveBeenCalledTimes(1);
-    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
-    document.dispatchEvent(new Event('visibilitychange'));
-    document.dispatchEvent(new Event('visibilitychange'));
-    await vi.advanceTimersByTimeAsync(400);
-    await flushPromises();
+    await withVisibility('visible', async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(400);
+      await flushPromises();
+    });
     expect(api.getPublic).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears error and shows the board after a silent refresh succeeds', async () => {
+    vi.useFakeTimers();
+    api.getPublic.mockRejectedValueOnce(new Error('Сеть недоступна')).mockResolvedValueOnce(guestSnapshot());
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.text()).toContain('Сеть недоступна');
+    expect(wrapper.find('[data-testid="wl-card"]').exists()).toBe(false);
+    await withVisibility('visible', async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(400);
+      await flushPromises();
+    });
+    expect(wrapper.find('[data-testid="wl-card"]').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain('Сеть недоступна');
+  });
+
+  it('ignores a slow load for the old token when the token switches', async () => {
+    const slow1 = deferred<ReturnType<typeof guestSnapshot>>();
+    const fast2 = deferred<ReturnType<typeof guestSnapshot>>();
+    api.getPublic.mockReturnValueOnce(slow1.promise).mockReturnValueOnce(fast2.promise);
+    const wrapper = mountView();
+    await flushPromises();
+    route.params.token = 'tok2';
+    await flushPromises();
+    slow1.resolve(guestSnapshot([], { id: 't1', title: 'Старый' }));
+    await flushPromises();
+    expect(wrapper.find('.wl-spinner').exists()).toBe(true);
+    fast2.resolve(guestSnapshot([], { id: 't2', title: 'Новый' }));
+    await flushPromises();
+    expect(wrapper.get('[data-testid="wl-topbar-title"]').text()).toBe('Новый');
+    expect(localStorage.getItem('qspace:wishlist-link:tok1')).toBeNull();
+    expect(localStorage.getItem('qspace:wishlist-link:tok2')).toBe('t2');
+  });
+
+  it('does not start a queued reloadAfter fetch after unmount', async () => {
+    vi.useFakeTimers();
+    const slow = deferred<ReturnType<typeof guestSnapshot>>();
+    api.getPublic.mockReturnValueOnce(slow.promise).mockResolvedValue(guestSnapshot());
+    const wrapper = mountView();
+    await withVisibility('visible', async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(350);
+    });
+    wrapper.unmount();
+    slow.resolve(guestSnapshot());
+    await flushPromises();
+    expect(api.getPublic).toHaveBeenCalledTimes(1);
   });
 });

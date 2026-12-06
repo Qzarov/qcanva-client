@@ -59,10 +59,29 @@ const title = computed(() => snapshot.value?.title ?? '');
 let loadSequence = 0;
 let inFlight = false;
 let reloadAfter = false;
+let unmounted = false;
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
-// Claims are kept per link: the template id is not known before the first answer.
-const claims = useWishlistClaims(token);
+const LINK_KEY = (linkToken: string) => `qspace:wishlist-link:${linkToken}`;
+function readLinkedTemplateId(linkToken: string): string {
+  try {
+    return typeof localStorage === 'undefined' ? '' : (localStorage.getItem(LINK_KEY(linkToken)) ?? '');
+  } catch {
+    return '';
+  }
+}
+function writeLinkedTemplateId(linkToken: string, templateId: string) {
+  try {
+    if (typeof localStorage !== 'undefined' && templateId) localStorage.setItem(LINK_KEY(linkToken), templateId);
+  } catch {
+    // Private mode or full storage: the next visit will do one silent refetch.
+  }
+}
+
+const cachedTemplateId = ref(readLinkedTemplateId(token.value));
+const claimsTemplateId = computed(() => snapshot.value?.id ?? cachedTemplateId.value);
+// Claims are keyed by templateId so they survive link regeneration and are shared with /templates/:id.
+const claims = useWishlistClaims(claimsTemplateId);
 const { imageToken, setImageToken, handleImageError } = useResourceImageTokens({
   resourceType: 'interactive-template',
   getResourceId: () => snapshot.value?.id ?? '',
@@ -73,19 +92,33 @@ useDocumentTitle(title);
 const resolveImage = (url: string) => resolveResourceImageUrl(url, 'interactive-template', snapshot.value?.id, imageToken.value);
 
 async function load(silent = false) {
-  if (inFlight) { reloadAfter = true; return; }
+  if (unmounted) return;
+  if (silent && inFlight) { reloadAfter = true; return; }
   inFlight = true;
+  if (!silent) {
+    reloadAfter = false;
+    loading.value = true;
+    notFound.value = false;
+    error.value = '';
+  }
   const sequence = ++loadSequence;
-  if (!silent) { loading.value = true; notFound.value = false; error.value = ''; }
+  const currentToken = token.value;
+  const sentTemplateId = claimsTemplateId.value;
+  const sentClaims = claims.getClaims().map((c) => c.claimToken);
   try {
-    const result = await wishlists.getPublic(token.value, claims.getClaims().map((c) => c.claimToken));
-    if (sequence !== loadSequence) return;
+    const result = await wishlists.getPublic(currentToken, sentClaims);
+    if (unmounted || sequence !== loadSequence) return;
     snapshot.value = result;
     items.value = toBoardItems(result.items);
     notFound.value = false;
+    error.value = '';
+    writeLinkedTemplateId(currentToken, result.id);
+    cachedTemplateId.value = result.id;
     setImageToken(result.imageToken, result.imageTokenExpiresAt);
+    // First visit on a link with no cached templateId: if claims exist for this template, refetch once with them.
+    if (sentTemplateId !== result.id && claims.getClaims().length > 0) reloadAfter = true;
   } catch (cause) {
-    if (sequence !== loadSequence) return;
+    if (unmounted || sequence !== loadSequence) return;
     if (cause instanceof ApiError && cause.status === 404) {
       snapshot.value = null;
       notFound.value = true;
@@ -93,10 +126,12 @@ async function load(silent = false) {
       error.value = cause instanceof Error && cause.message ? cause.message : t('wlLoadFailed');
     }
   } finally {
-    inFlight = false;
-    if (sequence === loadSequence) loading.value = false;
-    // A reload asked for while this one ran (a booking just landed) is not lost.
-    if (reloadAfter) { reloadAfter = false; void load(true); }
+    if (sequence === loadSequence) {
+      inFlight = false;
+      loading.value = false;
+      // A reload asked for while this one ran (a booking just landed, or claims discovered) is not lost.
+      if (reloadAfter && !unmounted) { reloadAfter = false; void load(true); }
+    }
   }
 }
 
@@ -115,8 +150,16 @@ function onVisible() {
 }
 onMounted(() => document.addEventListener('visibilitychange', onVisible));
 onBeforeUnmount(() => {
+  unmounted = true;
+  reloadAfter = false;
   document.removeEventListener('visibilitychange', onVisible);
   clearTimeout(refreshTimer);
 });
-watch(token, () => { snapshot.value = null; void load(); }, { immediate: true });
+watch(token, () => {
+  clearTimeout(refreshTimer);
+  snapshot.value = null;
+  items.value = [];
+  cachedTemplateId.value = readLinkedTemplateId(token.value);
+  void load();
+}, { immediate: true });
 </script>

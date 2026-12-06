@@ -303,4 +303,18 @@ describe('useWishlistClaims', () => {
     expect(claims.getLastGuestName()).toBe('Маша');
     expect(localStorage.getItem('qspace:wishlist-guest-name')).toBe('Маша');
   });
+  it('re-reads the current key when the templateId ref changes and ignores empty keys', () => {
+    const id = ref('');
+    const claims = useWishlistClaims(id);
+    claims.saveClaim({ itemId: 'i', reservationId: 'r0', claimToken: 'c0' });
+    expect(claims.getClaims()).toEqual([]);
+    expect(localStorage.getItem('qspace:wishlist-claims:')).toBeNull();
+    id.value = 't1';
+    claims.saveClaim({ itemId: 'i', reservationId: 'r1', claimToken: 'c1' });
+    expect(claims.getClaims().map((c) => c.claimToken)).toEqual(['c1']);
+    id.value = 't2';
+    expect(claims.getClaims()).toEqual([]);
+    id.value = 't1';
+    expect(claims.getClaims().map((c) => c.claimToken)).toEqual(['c1']);
+  });
 });

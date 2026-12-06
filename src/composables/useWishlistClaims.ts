@@ -27,6 +27,7 @@ const isClaim = (value: unknown): value is WishlistClaim => {
  */
 export function useWishlistClaims(templateId: Ref<string>) {
   const read = (): WishlistClaim[] => {
+    if (!templateId.value) return [];
     try {
       const raw = storage()?.getItem(CLAIMS_KEY(templateId.value));
       const parsed = raw ? JSON.parse(raw) : [];
@@ -36,6 +37,7 @@ export function useWishlistClaims(templateId: Ref<string>) {
     }
   };
   const write = (claims: WishlistClaim[]) => {
+    if (!templateId.value) return;
     try {
       storage()?.setItem(CLAIMS_KEY(templateId.value), JSON.stringify(claims));
     } catch {

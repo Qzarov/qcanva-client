@@ -40,6 +40,8 @@ describe('WishlistBoard owner topbar', () => {
     expect(back.attributes('aria-label')).toBeTruthy();
     expect(share.attributes('aria-label')).toBeTruthy();
     expect(wrapper.get('[data-testid="wl-topbar-title"]').text()).toBe('Мой ДР');
+    expect(wrapper.get('[data-testid="wl-topbar-title"]').element.tagName).toBe('SPAN');
+    expect(wrapper.findAll('h1')).toHaveLength(1);
     expect(wrapper.find('[data-testid="wl-download"]').exists()).toBe(false);
     expect(wrapper.find('select').exists()).toBe(false);
     expect(wrapper.find('[data-testid="wl-fab"]').exists()).toBe(true);

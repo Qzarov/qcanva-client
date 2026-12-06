@@ -4,7 +4,7 @@
       <button v-if="showBack" type="button" class="wl-tool-btn" data-testid="wl-back" :aria-label="t('wlBack')" :title="t('wlBack')" @click="emit('back')">
         <ArrowLeft :size="18" aria-hidden="true" />
       </button>
-      <h1 class="wl-topbar-title" data-testid="wl-topbar-title" :title="title">{{ title }}</h1>
+      <span class="wl-topbar-title" data-testid="wl-topbar-title" :title="title">{{ title }}</span>
       <button v-if="showShare" type="button" class="wl-tool-btn" data-testid="wl-share" :aria-label="t('wlShareBtn')" :title="t('wlShareBtn')" @click="emit('share')">
         <Share2 :size="18" aria-hidden="true" />
       </button>
@@ -118,7 +118,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { ArrowLeft, Check, ChevronDown, Plus, Share2, Undo2 } from '@lucide/vue';
 import type { WishlistRevealResult, WishlistRevealScope } from '../../api/client';
 import { useI18n } from '../../composables/useI18n';
@@ -173,6 +173,9 @@ const { t } = useI18n();
 const toast = useToast();
 
 const filter = ref<Filter>('all');
+watch(() => props.mode, (mode) => {
+  if (mode === 'owner' && (filter.value === 'free' || filter.value === 'mine')) filter.value = 'all';
+});
 const fulfilledOpen = ref(false);
 const modal = ref<Modal | null>(null);
 const busy = ref(false);
