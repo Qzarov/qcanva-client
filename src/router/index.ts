@@ -88,6 +88,12 @@ const router = createRouter({
       component: () => import('../views/BoardTemplateView.vue'),
       meta: { requiresAuth: true },
     },
+    {
+      // The public wishlist: anonymous guests book gifts here, so no auth guard.
+      path: '/w/:token',
+      name: 'public-wishlist',
+      component: () => import('../views/PublicWishlistView.vue'),
+    },
     { path: '/mcp', redirect: { name: 'settings', query: { section: 'mcp' } } },
     {
       path: '/admin',

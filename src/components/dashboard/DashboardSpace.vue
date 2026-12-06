@@ -652,7 +652,7 @@ function matchesClientFilters(item: SpaceFeedItem): boolean {
   }
   if (filterTypes.value.length) {
     const matchesAny = filterTypes.value.some((ft) => {
-      if (ft === 'canva') return item.kind === 'canvas' || item.kind === 'board' || item.kind === 'sheet';
+      if (ft === 'canva') return item.kind === 'canvas' || item.kind === 'board' || item.kind === 'sheet' || item.kind === 'wishlist';
       if (ft === 'document') return item.kind === 'text-document' || item.kind === 'html-document' || isMarkdown(item);
       if (ft === 'image') return isPicture(item);
       if (ft === 'video') return isVideo(item);
@@ -742,6 +742,7 @@ function itemTypeLabel(item: SpaceFeedItem): string {
   if (item.kind === 'html-document') return 'HTML';
   if (item.kind === 'board') return t('driveBoard');
   if (item.kind === 'sheet') return t('driveSheet');
+  if (item.kind === 'wishlist') return t('driveWishlist');
   return getFileExtension(item.name);
 }
 
@@ -869,8 +870,8 @@ const isVideo = (item: SpaceFeedItem) => isVideoFile(fileLike(item));
 const isPicture = (item: SpaceFeedItem) => isPictureFile(fileLike(item));
 const isMarkdown = (item: SpaceFeedItem) => item.kind === 'file' && isMarkdownFile(fileLike(item));
 const withPicture = (item: SpaceFeedItem) => item.kind === 'file' && (hasCardPicture(fileLike(item)) || Boolean(item.origin === 'yandex' && item.previewUrl));
-const thumbKind = (item: SpaceFeedItem) => (item.kind === 'board' || item.kind === 'sheet' ? 'interactive-template' : item.kind);
-const templateType = (item: SpaceFeedItem) => (item.kind === 'board' ? 'trello-board' : item.kind === 'sheet' ? 'dnd-character' : null);
+const thumbKind = (item: SpaceFeedItem) => (item.kind === 'board' || item.kind === 'sheet' || item.kind === 'wishlist' ? 'interactive-template' : item.kind);
+const templateType = (item: SpaceFeedItem) => (item.kind === 'board' ? 'trello-board' : item.kind === 'sheet' ? 'dnd-character' : item.kind === 'wishlist' ? 'wishlist' : null);
 
 const noPicture = reactive(new Set<string>());
 const pictureless = (item: SpaceFeedItem) => (item.origin === 'yandex' ? !item.previewUrl : false) || broken.has(item.key) || noPicture.has(item.key);
@@ -1720,7 +1721,7 @@ function onCtxOpenNewTab(entry: ExplorerContextMenuItem): void {
       openUrl(`/edit/html/${encodeURIComponent(found.id)}`);
       return;
     }
-    if (found.kind === 'interactive-template') {
+    if (found.kind === 'interactive-template' || found.kind === 'board' || found.kind === 'sheet' || found.kind === 'wishlist') {
       openUrl(`/templates/${encodeURIComponent(found.id)}`);
       return;
     }

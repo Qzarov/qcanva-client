@@ -169,4 +169,51 @@ describe('DashboardSpace selection', () => {
     const emittedSpace = wrapper.emitted('space');
     expect(emittedSpace?.[emittedSpace.length - 1]?.[0]).toMatchObject({ id: 'space-1', role: 'owner' });
   });
+
+  it('opens wishlist items in a new tab via /templates/:id', async () => {
+    vi.mocked(spacesApi.feed).mockResolvedValueOnce({
+      items: [
+        {
+          key: 'q:wishlist:wl-1',
+          sourceId: 'src-q',
+          origin: 'qspace',
+          kind: 'wishlist',
+          id: 'wl-1',
+          path: null,
+          name: 'Мой вишлист',
+          mime: null,
+          mediaType: null,
+          size: null,
+          updatedAt: '2026-11-06T10:00:00Z',
+          addedBy: { id: 'user-1', name: 'Me' },
+          owner: { id: 'user-1', name: 'Me' },
+          previewUrl: null,
+        },
+      ],
+      offset: 0,
+      limit: 60,
+      nextOffset: null,
+    });
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    try {
+      const wrapper = mount(DashboardSpace, {
+        props: {
+          spaceId: 'space-1',
+          viewMode: 'grid',
+          meId: 'user-1',
+          folderOptions: [{ id: 'folder-a', name: 'Work', depth: 0, path: '' }],
+          selectedKeys: [],
+        },
+      });
+      await flushPromises();
+
+      await wrapper.get('[data-space-item="q:wishlist:wl-1"]').trigger('contextmenu');
+      const openNewTabBtn = wrapper.find('[data-ctx-action="open-new-tab"]');
+      expect(openNewTabBtn.exists()).toBe(true);
+      await openNewTabBtn.trigger('click');
+      expect(openSpy).toHaveBeenCalledWith('/templates/wl-1', '_blank', 'noopener');
+    } finally {
+      openSpy.mockRestore();
+    }
+  });
 });

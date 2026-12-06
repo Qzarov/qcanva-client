@@ -1,4 +1,4 @@
-> Сверено с `q-space` @ 7f83f24 + `feat/explorer-albums-gallery-redesign`, 2026-11-26.
+> Сверено с `q-space` @ 7f83f24 + `feat/explorer-albums-gallery-redesign` + `feat/wishlist-template`, 2026-12-07.
 
 # Архитектура веб-клиента QCanva (qcanva-client)
 
@@ -29,7 +29,8 @@
 | `/settings` | `settings` | `src/views/SettingsView.vue` | `meta: { requiresAuth: true }` |
 | `/html-settings` | — | *Redirect* на `/settings?section=html` | Публичный редирект для обратной совместимости |
 | `/docs/:id` | `text-document` | `src/views/TextDocumentView.vue` | Публичный (проверка прав и AccessGate внутри) |
-| `/templates/:id` | `interactive-template` | `src/views/BoardTemplateView.vue` | `meta: { requiresAuth: true }` |
+| `/templates/:id` | `interactive-template` | `src/views/BoardTemplateView.vue` | `meta: { requiresAuth: true }` (внутри делегирует к `WishlistTemplateView.vue` для вишлиста и `InteractiveTemplateView.vue` для листа персонажа) |
+| `/w/:token` | `public-wishlist` | `src/views/PublicWishlistView.vue` | Публичный (анонимное бронирование подарков по `X-Wishlist-Claims` / `X-Wishlist-Claim-Token`) |
 | `/mcp` | — | *Redirect* на `/settings?section=mcp` | Публичный редирект для MCP-клиентов |
 | `/admin` | `admin` | `src/views/AdminView.vue` | `meta: { requiresAuth: true }` — клиент пускает любого вошедшего; роль admin/superadmin проверяет хаб (`AdminGuard`), иначе запросы страницы получают 403 |
 | `/plugins` | `plugins` | `src/views/PluginsView.vue` | `meta: { requiresAuth: true }` |
@@ -58,8 +59,10 @@
 - `src/views/HtmlDocumentView.vue`: редактор и изолированный предпросмотр HTML-документов с поддержкой PDF-экспорта и чекбоксов.
 - `src/views/SettingsView.vue`: экран настроек аккаунта, тем оформления, языка, MCP-токенов и параметров ИИ-генерации.
 - `src/views/TextDocumentView.vue`: совместный rich-text редактор TipTap + Yjs с поддержкой slash-команд, оглавления, упоминаний и обратных ссылок.
-- `src/views/BoardTemplateView.vue`: контейнер интерактивных шаблонов, направляющий к канбан-доске или листу персонажа.
+- `src/views/BoardTemplateView.vue`: контейнер интерактивных шаблонов, направляющий к канбан-доске, листу персонажа или вишлисту.
 - `src/views/InteractiveTemplateView.vue`: интерактивный лист персонажа D&D 5e с режимами Setup и Play, дайсроллером и привязкой к канвасу.
+- `src/views/WishlistTemplateView.vue`: экран вишлиста для владельца, редактора и читателя (`/templates/:id`) с оптимистичным редактированием, «Спалить сюрприз» и управлением доступом.
+- `src/views/PublicWishlistView.vue`: публичная страница вишлиста (`/w/:token`) для анонимных гостей (бронирование/отмена через браузерные claim-токены) и read-only баннер для владельца.
 - `src/views/AdminView.vue`: консоль администратора для управления пользователями, квотами хранилища и доступом к истории канвасов.
 - `src/views/PluginsView.vue`: информационное представление об управлении плагинами непосредственно внутри ресурсов.
 - `src/views/DownloadsView.vue`: витрина скачивания клиентов Q Space (`/downloads`) для Linux (`qspace-agent` с `latest.json`, `install.sh` и прямыми бинарниками `x86_64`/`aarch64`), Android (прямой APK при наличии `VITE_ANDROID_APK_URL` или GitHub Releases) и планируемых десктопных сборок (Windows / macOS).
@@ -90,6 +93,7 @@
 - `src/components/ToastContainer.vue`: всплывающие уведомления (тосты) об успехе, ошибках или системных событиях.
 - `src/components/board/BoardEditor.vue`: рабочая область канбан-доски с перетаскиванием колонок, карточек и привязкой документов.
 - `src/components/board/BoardShareDialog.vue`: модальное окно приглашения соавторов и настройки прав доступа к канбан-доске.
+- `src/components/wishlist/` (`WishlistBoard.vue`, `WishlistHero.vue`, `WishlistCard.vue`, `WishlistRichText.vue`, `WishlistItemModal.vue`, `WishlistHeaderModal.vue`, `WishlistReserveModal.vue`, `WishlistSpoilModal.vue`, `WishlistShareModal.vue`): доска вишлиста, карточки подарков и диалоги управления/бронирования/доступа поверх общих `src/components/ui/` примитивов.
 - `src/components/DriveItemsView.vue`, `src/components/DriveItemCard.vue`: отображение сетки и списка файлов `/drive` с пакетным запросом миниатюр карточек через `driveApi.getThumbLinks` (`POST /api/drive/thumbs/links`) для картинок, видео, PDF, EPUB и текстовых файлов с фоллбеком на типовые иконки.
 - `src/components/dashboard/DashboardSidebar.vue`: единый сворачиваемый и изменяемый по ширине (`160..440 px`, `< 110 px` сворачивает) сайдбар без узкого Activity Bar с плашкой `Главная`, единым деревом (`Q Space` → `shared`/`public`/`home`, `Clouds` → Яндекс Диск / Telegram скоро, `Альбомы` с компактной кнопкой `+`, `Корзина`), нижним переключателем режимов `[ Файлы | Медиа ]`, футером (`AccountMenu` + кнопка `Устройства и синк` с индикатором онлайна), авто-раскрытием при наведении перетаскивания (450 мс) и слотом `#gallery-sidebar`.
 - `src/components/dashboard/ExplorerInlineSearch.vue`: единая inline-строка поиска `S2` (`Ctrl+K`) для шапок `Файлы` и `Медиа` со снимаемой пилюлей области (`в: <название> ×` / `Backspace` → глобальный поиск), телепортируемым Liquid Glass выпадающим меню, чипами типов (`all | folder | doc | pdf | media`), смысловыми ML-метками без `#` и мгновенными результатами.
@@ -167,7 +171,7 @@
 
 | Файл модуля | Домен хаба / Назначение | Экспортируемые клиенты и функции |
 |---|---|---|
-| [`src/api/client.ts`](../src/api/client.ts) | Базовый транспорт, авторизация, канвасы, документы, теги, папки, MCP | `request()`, `auth`, `resourceFolders`, `canvas`, `htmlDocuments`, `textDocuments`, `interactiveTemplates`, `plugins`, `accessRequests`, `tags`, `mcpTokens`, `recentResources`, `uploadImage()` |
+| [`src/api/client.ts`](../src/api/client.ts) | Базовый транспорт, авторизация, канвасы, документы, теги, папки, вишлисты, MCP | `request()`, `auth`, `resourceFolders`, `canvas`, `htmlDocuments`, `textDocuments`, `interactiveTemplates`, `wishlists`, `plugins`, `accessRequests`, `tags`, `mcpTokens`, `recentResources`, `uploadImage()` |
 | [`src/api/drive.ts`](../src/api/drive.ts) | Диск Q Disk, файлы, папки, корзина, безопасность Q Control, устройства | `driveApi`, `uploadFile()`, `downloadDriveFile()`, `resolveDownloadUrl()`, утилиты размеров и реплик |
 | [`src/api/downloads.ts`](../src/api/downloads.ts) | Публичная раздача сборок `qspace-agent` и ссылка на Android APK | `fetchAgentManifest()`, `parseAgentManifest()`, `agentInstallCommand()`, `agentBinaryUrl()`, `getAndroidApkUrl()` |
 | [`src/api/photos.ts`](../src/api/photos.ts) | Фото: лента, поиск, альбомы, сведения о фото, предпочтения вида, токены миниатюр | `photosApi`, `hubPhotosApi`, `renditionUrl()`, `isSearchUnavailable()`, `isPhotosEnabled()` |
@@ -290,7 +294,7 @@ flowchart TD
         V_DOC["TextDocumentView.vue"]
         V_HTML["HtmlDocumentView.vue"]
         V_DRIVE["DriveView.vue / DriveDevicesView.vue"]
-        V_BOARD["BoardTemplateView.vue / InteractiveTemplateView.vue"]
+        V_BOARD["BoardTemplateView.vue / InteractiveTemplateView.vue / WishlistTemplateView.vue / PublicWishlistView.vue"]
     end
 
     subgraph State["Модульное состояние (Composables & Singletons)"]

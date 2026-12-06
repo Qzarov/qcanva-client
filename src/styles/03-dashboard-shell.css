@@ -1289,6 +1289,7 @@
 .resource-icon[data-resource-kind="html-document"] { color: var(--resource-icon-html); }
 .resource-icon[data-resource-kind="board"] { color: var(--resource-icon-board); }
 .resource-icon[data-resource-kind="sheet"] { color: var(--resource-icon-sheet); }
+.resource-icon[data-resource-kind="wishlist"] { color: var(--resource-icon-wishlist); }
 .resource-icon[data-resource-kind="template"] { color: var(--resource-icon-template); }
 .card-title-input {
   font-size: 16px;

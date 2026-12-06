@@ -334,6 +334,7 @@
             <FileCode2 v-else-if="opt.icon === 'html'" :size="14" aria-hidden="true" />
             <SquareKanban v-else-if="opt.icon === 'board'" :size="14" aria-hidden="true" />
             <Swords v-else-if="opt.icon === 'sheet'" :size="14" aria-hidden="true" />
+            <Gift v-else-if="opt.icon === 'wishlist'" :size="14" aria-hidden="true" />
             <Upload v-else-if="opt.icon === 'upload'" :size="15" aria-hidden="true" />
             <Plus v-else :size="14" aria-hidden="true" />
             <span class="explorer-ctx-sub-name">{{ opt.label }}</span>
@@ -417,7 +418,7 @@ export interface ExplorerContextMenuAlbum {
   active?: boolean;
 }
 
-export type ExplorerContextCreateIcon = 'folder' | 'markdown' | 'canvas' | 'html' | 'board' | 'sheet' | 'upload';
+export type ExplorerContextCreateIcon = 'folder' | 'markdown' | 'canvas' | 'html' | 'board' | 'sheet' | 'wishlist' | 'upload';
 
 export interface ExplorerContextMenuCreateOption {
   id: string;
@@ -449,6 +450,7 @@ import {
   RefreshCw,
   Share2,
   SquareKanban,
+  Gift,
   Swords,
   Trash2,
   Upload,
