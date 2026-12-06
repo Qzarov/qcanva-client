@@ -1,6 +1,7 @@
 <template>
   <component
     :is="cardTag"
+    v-file-info="cardHoverInfo"
     :data-select-key="selectable ? selectKey : undefined"
     :data-selected="selectable ? selected || undefined : undefined"
     :class="cardClasses"
@@ -73,6 +74,9 @@ import ResourceIcon from '../ResourceIcon.vue';
 import ResourceThumb from './ResourceThumb.vue';
 import DashboardResourceMenu from './DashboardResourceMenu.vue';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
+import { useI18n } from '../../composables/useI18n';
+import { vFileInfo, type FileInfo } from '../../directives/fileInfo';
+import { formatFileDateTime } from '../../dashboard/file-info';
 import type { DashboardResourceAction, DashboardResourceActionItem } from './resource-card.types';
 
 type ResourceTag = { name: string; color: string };
@@ -160,9 +164,22 @@ const emit = defineEmits<{
   'contextmenu': [event: MouseEvent];
 }>();
 
+const { t, locale } = useI18n();
+
 const isMultiSelected = computed(() => {
   const count = props.selectedCount ?? props.selectedKeys?.length ?? 0;
   return count > 1;
+});
+
+const cardHoverInfo = computed<FileInfo>(() => {
+  const modified = formatFileDateTime(props.resource.updatedAt, locale.value) || props.dateLabel;
+  return {
+    title: props.resource.title || props.titleFallback,
+    rows: [
+      [t('fileInfoType'), props.iconLabel],
+      [t('fileInfoModified'), modified],
+    ],
+  };
 });
 
 function stripTagPrefix(name: string): string {

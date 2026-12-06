@@ -176,6 +176,7 @@
               :data-space-item="item.key"
               :data-select-key="selectKeyOf(item)"
               :data-selected="isSelected(item) || undefined"
+              v-file-info="resourceInfoOf(item)"
               @click="onTileClick($event, item)"
               @dblclick.stop="onTileDblClick($event, item)"
               @keydown.enter="onTileEnter($event, item)"
@@ -374,7 +375,7 @@ import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import { vFileInfo } from '../../directives/fileInfo';
-import { fileInfo, nameParts } from '../../dashboard/file-info';
+import { fileInfo, formatFileDateTime, nameParts } from '../../dashboard/file-info';
 import { partitionDeletableSpaceItems, partitionMovableSpaceItems } from '../../dashboard/space-selection';
 import { selectRange, toggleSelection } from '../../dashboard/selection';
 import { hasCardPicture, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
@@ -923,6 +924,23 @@ const infoOf = (item: SpaceFeedItem) => {
   info.rows.unshift([t('spaceAddedBy'), item.addedBy.name || ''], [t('spaceFrom'), item.origin === 'yandex' ? t('yandexDisk') : t('qSpace')]);
   return info;
 };
+const resourceKindLabel = (item: SpaceFeedItem) => {
+  if (item.kind === 'canvas') return t('canvas');
+  if (item.kind === 'text-document') return t('driveDocument');
+  if (item.kind === 'html-document') return t('htmlDocument');
+  if (item.kind === 'board') return t('driveBoard');
+  if (item.kind === 'sheet') return t('driveSheet');
+  return t('interactiveTemplate');
+};
+const resourceInfoOf = (item: SpaceFeedItem) => ({
+  title: item.name || t('untitled'),
+  rows: [
+    [t('fileInfoType'), resourceKindLabel(item)],
+    [t('spaceAddedBy'), item.addedBy.name || ''],
+    [t('spaceFrom'), item.origin === 'yandex' ? t('yandexDisk') : t('qSpace')],
+    [t('fileInfoModified'), formatFileDateTime(item.updatedAt, locale.value)],
+  ] as Array<[string, string]>,
+});
 const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
 
 // ----- loading
