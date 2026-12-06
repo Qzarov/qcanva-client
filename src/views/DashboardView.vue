@@ -1121,7 +1121,7 @@
     </div>
     </main>
       <button
-        v-if="isLoggedIn && showFolderFab"
+        v-if="isLoggedIn && showFolderFab && !showMobileSelectionBar"
         type="button"
         class="dashboard-fab fab-create"
         data-explorer-fab
