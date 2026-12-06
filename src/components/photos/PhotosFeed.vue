@@ -3093,9 +3093,6 @@ onBeforeUnmount(() => {
 .pf.headroom-hidden .pf-stick {
   top: 0;
 }
-:global(.is-android-app) .pf.headroom-hidden .pf-stick {
-  top: env(safe-area-inset-top, 0px);
-}
 .pf-stick-inner {
   position: absolute;
   top: 0;
@@ -3186,9 +3183,6 @@ onBeforeUnmount(() => {
     user-select: none;
     -webkit-user-select: none;
   }
-}
-:global(.is-android-app) .pf-scroller {
-  padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
 }
 .pf-tile.is-dragging-group {
   opacity: 0.42;
@@ -3459,5 +3453,14 @@ onBeforeUnmount(() => {
   background: var(--ui-glass-btn-bg);
   color: var(--ui-text);
   cursor: pointer;
+}
+</style>
+
+<style>
+.is-android-app .pf.headroom-hidden .pf-stick {
+  top: env(safe-area-inset-top, 0px);
+}
+.is-android-app .pf-scroller {
+  padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
 }
 </style>

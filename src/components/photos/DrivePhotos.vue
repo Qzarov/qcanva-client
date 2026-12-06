@@ -4436,9 +4436,6 @@ onBeforeUnmount(() => {
 .dp-float-sort.is-headroom-hidden {
   top: 7px;
 }
-:global(.is-android-app) .dp-float-sort.is-headroom-hidden {
-  top: calc(7px + env(safe-area-inset-top, 0px));
-}
 
 .dp-search-grid {
   padding-top: calc(var(--dp-top-h, 50px) + 6px);
@@ -4646,9 +4643,6 @@ onBeforeUnmount(() => {
   backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.2);
   -webkit-backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.2);
   color: var(--ui-text);
-}
-:global(.is-android-app) .dp-selection-bar {
-  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
 }
 .dp-sel-bar-btn {
   display: inline-flex;
@@ -4942,9 +4936,6 @@ onBeforeUnmount(() => {
   text-overflow: ellipsis;
   pointer-events: none;
 }
-:global(.is-android-app) .dp-drop-target-banner {
-  bottom: calc(80px + env(safe-area-inset-bottom, 0px));
-}
 .dp-drop-banner-pop-enter-active,
 .dp-drop-banner-pop-leave-active {
   transition: opacity 0.14s ease, transform 0.14s ease;
@@ -4962,5 +4953,17 @@ onBeforeUnmount(() => {
   .dp-drop-banner-pop-leave-active {
     transition: none;
   }
+}
+</style>
+
+<style>
+.is-android-app .dp-float-sort.is-headroom-hidden {
+  top: calc(7px + env(safe-area-inset-top, 0px));
+}
+.is-android-app .dp-selection-bar {
+  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+}
+.is-android-app .dp-drop-target-banner {
+  bottom: calc(80px + env(safe-area-inset-bottom, 0px));
 }
 </style>

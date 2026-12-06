@@ -302,7 +302,10 @@ onBeforeUnmount(() => {
     -webkit-user-select: none;
   }
 }
-:global(.is-android-app) .sg {
+</style>
+
+<style>
+.is-android-app .sg {
   padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
 }
 </style>

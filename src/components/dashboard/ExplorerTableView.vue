@@ -807,20 +807,6 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
   font-size: 13px;
 }
 
-@media (max-width: 720px) {
-  :global(.is-android-app) .exp-table-shell .exp-table-head,
-  :global(.is-android-app) .exp-table-shell .exp-row {
-    grid-template-columns: minmax(0, 1fr) 74px !important;
-    min-width: 0 !important;
-  }
-  :global(.is-android-app) .col-hide-sm {
-    display: none !important;
-  }
-  :global(.is-android-app) .exp-row {
-    height: 38px;
-  }
-}
-
 .exp-row {
   position: relative;
 }
@@ -869,6 +855,22 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
     width: 44px;
     height: 44px;
     right: 0;
+  }
+}
+</style>
+
+<style>
+@media (max-width: 720px) {
+  .is-android-app .exp-table-shell .exp-table-head,
+  .is-android-app .exp-table-shell .exp-row {
+    grid-template-columns: minmax(0, 1fr) 74px !important;
+    min-width: 0 !important;
+  }
+  .is-android-app .exp-table-shell .col-hide-sm {
+    display: none !important;
+  }
+  .is-android-app .exp-table-shell .exp-row {
+    height: 38px;
   }
 }
 </style>

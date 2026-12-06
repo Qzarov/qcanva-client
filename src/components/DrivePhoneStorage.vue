@@ -440,13 +440,15 @@ const lastSyncText = computed(() => {
 });
 
 const connectionClass = computed(() => {
-  if (!lastCycle.value) return 'muted';
-  return lastCycle.value.offline ? 'off' : 'ok';
+  if (lastCycle.value) return lastCycle.value.offline ? 'off' : 'ok';
+  if ((node.value?.lastCycleAt ?? 0) > 0) return 'ok';
+  return 'muted';
 });
 
 const connectionText = computed(() => {
-  if (!lastCycle.value) return t('phoneWaitingFirstSync');
-  return lastCycle.value.offline ? t('phoneOffline') : t('phoneOnline');
+  if (lastCycle.value) return lastCycle.value.offline ? t('phoneOffline') : t('phoneOnline');
+  if ((node.value?.lastCycleAt ?? 0) > 0) return t('phoneOnline');
+  return t('phoneWaitingFirstSync');
 });
 
 const transferReadyText = computed(() =>
