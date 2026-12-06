@@ -21,7 +21,9 @@
 </template>
 
 <script lang="ts">
-import { computed, defineComponent, provide, type Component } from 'vue';
+import { computed, defineComponent, onBeforeUnmount, onMounted, provide, type Component } from 'vue';
+import { App as CapacitorApp } from '@capacitor/app';
+import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
 import { useRoute, type RouteLocationNormalizedLoaded } from 'vue-router';
 import { createTabContext, TAB_CONTEXT } from './tabs/tabContext';
 import ActivityJournal from './components/ActivityJournal.vue';
@@ -32,6 +34,7 @@ import { tabsEnabled } from './tabs/flag';
 import { hostFor, hostName } from './tabs/TabHost';
 import { installScrollMemory } from './tabs/scrollMemory';
 import { isSleepReady, liveTabKeys, tabKeyFor, tabs } from './tabs/registry';
+import { usePhoneNode } from './composables/usePhoneNode';
 
 /**
  * A plain pass-through for pages that are not kept alive. One that is still a
@@ -68,6 +71,46 @@ export default defineComponent({
     const liveHostNames = computed(() =>
       tabs.value.filter((tab) => liveTabKeys.value.has(tab.key)).map((tab) => hostName(tab.key)),
     );
+
+    // On native Android, keep the phone storage node subscribed globally so
+    // ActivityJournal reflects live sync transfers on any route, and notify the
+    // Rust node of foreground/background state for battery-aware hub polling.
+    let unsubscribePhone: (() => void) | null = null;
+    let appStateHandle: PluginListenerHandle | null = null;
+    let appUnmounted = false;
+
+    onMounted(() => {
+      if (Capacitor.getPlatform() !== 'android') return;
+      const phoneNode = usePhoneNode();
+      unsubscribePhone = phoneNode.subscribe();
+      void phoneNode.ensureLoaded().then(() => {
+        if (!appUnmounted) void phoneNode.setAppForeground(true);
+      });
+      void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+        void phoneNode.setAppForeground(isActive);
+        if (isActive) {
+          void phoneNode.refreshPermissions();
+          void phoneNode.refreshStatus();
+        }
+      }).then((handle) => {
+        if (appUnmounted) {
+          void handle.remove().catch(() => {});
+        } else {
+          appStateHandle = handle;
+        }
+      }).catch(() => {});
+    });
+
+    onBeforeUnmount(() => {
+      appUnmounted = true;
+      unsubscribePhone?.();
+      unsubscribePhone = null;
+      if (appStateHandle) {
+        void appStateHandle.remove().catch(() => {});
+        appStateHandle = null;
+      }
+    });
+
     return { tabMode, viewKeyFor, hostOf, hostKey, liveHostNames };
   },
 });

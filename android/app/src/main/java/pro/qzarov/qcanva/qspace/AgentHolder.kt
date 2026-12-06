@@ -9,6 +9,7 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.write
@@ -42,9 +43,23 @@ object AgentHolder {
 
     private val backend: QSpaceBackend? by lazy { NativeBackendFactory.create() }
 
-    // Commands hold the read lock; open, start, stop and close hold the write
-    // lock, so the node is never closed under a running command.
+    // Serializes register / start / stop / close so slow network or thread-join
+    // calls never race each other while never blocking read-only commands
+    // (status, syncNow, retrySync, etc.) on the node handle.
+    private val lifecycleLock = Any()
+
+    // Held in read mode while invoking methods on [node], and in write mode
+    // ONLY for microsecond swaps of [node] and final [close()] after workers
+    // have already stopped.
     private val rw = ReentrantReadWriteLock()
+
+    // Dedicated single-thread executor for serialized async stop on Service
+    // teardown, guarded by [generation] so a rapid stop->start never lets an
+    // old Service instance tear down a freshly started node.
+    private val lifecycleExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "qspace-lifecycle").apply { isDaemon = true }
+    }
+    private val generation = AtomicLong(0L)
 
     @Volatile
     private var node: QSpaceNodeHandle? = null
@@ -57,6 +72,9 @@ object AgentHolder {
     var lastError: String? = null
         private set
 
+    @Volatile
+    private var appForeground = false
+
     private val listeners = CopyOnWriteArraySet<(JSONObject) -> Unit>()
 
     // Rust calls the listener on its own threads, sometimes holding a lock;
@@ -67,6 +85,10 @@ object AgentHolder {
 
     @Volatile
     private var lastProgressAt = 0L
+
+    fun nextGeneration(): Long = generation.incrementAndGet()
+
+    fun currentGeneration(): Long = generation.get()
 
     fun availability(context: Context): Availability = when {
         Build.VERSION.SDK_INT < MIN_SDK -> Availability.ANDROID_TOO_OLD
@@ -114,11 +136,11 @@ object AgentHolder {
 
     fun register(context: Context, hubUrl: String, userToken: String, root: String, name: String): JSONObject {
         val b = requireBackend(context)
-        rw.write {
+        synchronized(lifecycleLock) {
             if (isRunning) {
                 throw QSpaceException("ALREADY_RUNNING", "Stop the storage node before registering again")
             }
-            closeLocked()
+            closeNodeHandle()
             val dir = configDir(context).apply { mkdirs() }
             return b.register(hubUrl, userToken, root, name, DEVICE_KIND, dir.path)
         }
@@ -126,7 +148,11 @@ object AgentHolder {
 
     /** Runs [block] on the open node, opening it if needed (without starting sync). */
     fun <T> withNode(context: Context, block: (QSpaceNodeHandle) -> T): T {
-        if (node == null) rw.write { openLocked(context) }
+        if (node == null) {
+            synchronized(lifecycleLock) {
+                ensureOpenLocked(context)
+            }
+        }
         rw.read {
             val n = node ?: throw QSpaceException("NOT_OPEN", "The storage node was just stopped, try again")
             return block(n)
@@ -134,38 +160,58 @@ object AgentHolder {
     }
 
     fun startNode(context: Context) {
-        rw.write {
+        var started = false
+        synchronized(lifecycleLock) {
             if (isRunning) return
+            val n = ensureOpenLocked(context)
             try {
-                openLocked(context).start(::dispatch)
+                // Run start() outside rw.write so concurrent status()/snapshot()
+                // calls do not freeze while iroh or disk init runs.
+                rw.read {
+                    n.setAppForeground(appForeground)
+                    n.start(::dispatch)
+                }
                 isRunning = true
                 lastError = null
+                started = true
             } catch (e: Exception) {
                 lastError = e.message
-                // A failed start can leave the node half set up (marked as
-                // running, iroh endpoint bound but never announced to the
-                // hub); the next attempt has to begin from a fresh node.
-                closeLocked()
+                isRunning = false
+                // A failed start can leave the node half set up; the next
+                // attempt begins from a fresh node handle.
+                try {
+                    n.stop()
+                } catch (_: Exception) {
+                }
+                closeNodeHandle()
                 throw e
             }
         }
-        dispatchState()
+        if (started) dispatchState()
     }
 
     /** Stops sync and closes the node, which also shuts iroh down. */
     fun stopNode() {
-        rw.write {
-            if (isRunning) {
-                try {
-                    node?.stop()
-                } catch (e: Exception) {
-                    Log.w(TAG, "stop failed", e)
-                }
-            }
-            isRunning = false
-            closeLocked()
+        synchronized(lifecycleLock) {
+            stopNodeLocked()
         }
         dispatchState()
+    }
+
+    /**
+     * Queues a stop on the serialized lifecycle executor only if no newer
+     * [QSpaceAgentService] generation has started since [expectedGen].
+     */
+    fun stopNodeAsyncIfGeneration(expectedGen: Long) {
+        lifecycleExecutor.execute {
+            var stopped = false
+            synchronized(lifecycleLock) {
+                if (generation.get() != expectedGen) return@execute
+                stopNodeLocked()
+                stopped = true
+            }
+            if (stopped) dispatchState()
+        }
     }
 
     fun networkChanged() {
@@ -179,18 +225,41 @@ object AgentHolder {
         }
     }
 
-    /** Everything the UI needs in one object; the node part only when it can be read. */
+    fun retrySync(context: Context) {
+        withNode(context) { it.retrySync() }
+    }
+
+    /**
+     * Tells the native node whether the Android UI is in the foreground so it
+     * can adapt its hub polling cadence. Never opens a closed node on its own.
+     */
+    fun setAppForeground(foreground: Boolean) {
+        appForeground = foreground
+        rw.read {
+            val n = node ?: return
+            try {
+                n.setAppForeground(foreground)
+            } catch (e: Exception) {
+                Log.w(TAG, "set_app_foreground failed", e)
+            }
+        }
+    }
+
+    /** Everything the UI needs in one object; the node part only when it is open or enabled. */
     fun snapshot(context: Context): JSONObject {
         val availability = availability(context)
         val registered = isRegistered(context)
+        val enabled = isEnabled(context)
         val out = JSONObject()
             .put("available", availability == Availability.AVAILABLE)
             .put("availability", availability.wire)
             .put("registered", registered)
-            .put("enabled", isEnabled(context))
+            .put("enabled", enabled)
             .put("running", isRunning)
             .put("lastError", lastError ?: JSONObject.NULL)
-        if (availability == Availability.AVAILABLE && registered) {
+        // Do not open the node (which spins up a Tokio runtime) when the user
+        // has switched the storage node off and no handle is currently open.
+        if (availability == Availability.AVAILABLE && registered && (node != null || enabled)) {
             try {
                 out.put("node", withNode(context) { it.status() })
             } catch (e: QSpaceException) {
@@ -198,6 +267,22 @@ object AgentHolder {
             }
         }
         return out
+    }
+
+    private fun stopNodeLocked() {
+        val n = node
+        val wasRunning = isRunning
+        isRunning = false
+        if (n != null && wasRunning) {
+            // Stop worker threads outside rw.write so status() never deadlocks
+            // or freezes while workers unwind.
+            try {
+                n.stop()
+            } catch (e: Exception) {
+                Log.w(TAG, "stop failed", e)
+            }
+        }
+        closeNodeHandle()
     }
 
     private fun requireBackend(context: Context): QSpaceBackend {
@@ -208,18 +293,25 @@ object AgentHolder {
         return backend!!
     }
 
-    private fun openLocked(context: Context): QSpaceNodeHandle {
+    private fun ensureOpenLocked(context: Context): QSpaceNodeHandle {
         node?.let { return it }
         val b = requireBackend(context)
         if (!isRegistered(context)) {
             throw QSpaceException("NOT_REGISTERED", "This phone is not registered as a storage device")
         }
-        return b.open(configDir(context).path).also { node = it }
+        val opened = b.open(configDir(context).path)
+        rw.write {
+            node = opened
+        }
+        return opened
     }
 
-    private fun closeLocked() {
-        val n = node ?: return
-        node = null
+    private fun closeNodeHandle() {
+        val n = rw.write {
+            val current = node
+            node = null
+            current
+        } ?: return
         try {
             n.close()
         } catch (e: Exception) {
@@ -229,13 +321,22 @@ object AgentHolder {
 
     private fun dispatch(event: JSONObject) {
         when (event.optString("type")) {
-            "downloadProgress" -> {
+            "downloadProgress", "uploadProgress" -> {
                 val now = SystemClock.elapsedRealtime()
-                val finished = event.optLong("doneBytes") >= event.optLong("totalBytes")
+                val total = event.optLong("totalBytes")
+                val finished = total > 0 && event.optLong("doneBytes") >= total
                 if (!finished && now - lastProgressAt < PROGRESS_INTERVAL_MS) return
                 lastProgressAt = now
             }
-            "error" -> lastError = event.optString("message")
+            "error" -> {
+                val message = if (event.isNull("message")) null else event.optString("message").takeIf { it.isNotBlank() }
+                if (message != null) lastError = message
+            }
+            "stopped" -> {
+                isRunning = false
+                val reason = if (event.isNull("reason")) null else event.optString("reason").takeIf { it.isNotBlank() }
+                if (reason != null) lastError = reason
+            }
         }
         events.execute {
             for (listener in listeners) {
@@ -245,6 +346,9 @@ object AgentHolder {
                     Log.w(TAG, "event listener failed", e)
                 }
             }
+        }
+        if (event.optString("type") == "stopped") {
+            dispatchState()
         }
     }
 

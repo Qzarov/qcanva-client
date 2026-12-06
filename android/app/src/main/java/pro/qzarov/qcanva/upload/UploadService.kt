@@ -33,6 +33,7 @@ class UploadService : Service() {
         private const val TAG = "UploadService"
         private const val CHANNEL_ID = "qcanva_uploads"
         private const val NOTIFICATION_ID = 4201
+        private const val WAKELOCK_TIMEOUT_MS = 30 * 60_000L
 
         @Volatile private var instance: UploadService? = null
         private val main = Handler(Looper.getMainLooper())
@@ -81,30 +82,58 @@ class UploadService : Service() {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), type)
         } catch (e: Exception) {
             Log.e(TAG, "startForeground refused", e)
+            stopSelf()
+            return START_NOT_STICKY
         }
-        if (wakeLock == null) {
-            wakeLock = (getSystemService(Context.POWER_SERVICE) as PowerManager)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "qcanva:uploads")
-                .apply { setReferenceCounted(false); acquire() }
-        }
-        if (wifiLock == null) {
-            @Suppress("DEPRECATION")
-            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WifiManager.WIFI_MODE_FULL_HIGH_PERF else WifiManager.WIFI_MODE_FULL
-            wifiLock = (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
-                .createWifiLock(mode, "qcanva:uploads")
-                .apply { setReferenceCounted(false); acquire() }
-        }
+        acquireLocks()
         if (UploadQueue.active() == 0) stopWhenIdle()
         return START_NOT_STICKY
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        // Android 15+ caps dataSync foreground services at 6 hours; release
+        // locks and stop cleanly instead of triggering RemoteServiceException.
+        Log.w(TAG, "foreground service timeout for type $fgsType")
+        releaseLocks()
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
         instance = null
-        try { wakeLock?.release() } catch (_: Exception) {}
-        try { wifiLock?.release() } catch (_: Exception) {}
+        releaseLocks()
+        super.onDestroy()
+    }
+
+    private fun acquireLocks() {
+        if (wakeLock == null) {
+            wakeLock = (getSystemService(Context.POWER_SERVICE) as? PowerManager)
+                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "qcanva:uploads")
+                ?.apply { setReferenceCounted(false) }
+        }
+        try {
+            wakeLock?.acquire(WAKELOCK_TIMEOUT_MS)
+        } catch (e: Exception) {
+            Log.w(TAG, "cannot acquire wake lock", e)
+        }
+        if (wifiLock == null) {
+            @Suppress("DEPRECATION")
+            val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL
+            wifiLock = (applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
+                ?.createWifiLock(mode, "qcanva:uploads")
+                ?.apply { setReferenceCounted(false) }
+        }
+        try {
+            if (wifiLock?.isHeld == false) wifiLock?.acquire()
+        } catch (e: Exception) {
+            Log.w(TAG, "cannot acquire wifi lock", e)
+        }
+    }
+
+    private fun releaseLocks() {
+        try { wakeLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) {}
+        try { wifiLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) {}
         wakeLock = null
         wifiLock = null
-        super.onDestroy()
     }
 
     private fun buildNotification(): Notification {
@@ -133,6 +162,9 @@ class UploadService : Service() {
         val now = System.currentTimeMillis()
         if (now - lastUpdate < 700L) return
         lastUpdate = now
+        if (UploadQueue.active() > 0) {
+            try { wakeLock?.acquire(WAKELOCK_TIMEOUT_MS) } catch (_: Exception) {}
+        }
         try {
             NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, buildNotification())
         } catch (e: SecurityException) {

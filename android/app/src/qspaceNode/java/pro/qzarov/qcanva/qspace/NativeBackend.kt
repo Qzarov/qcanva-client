@@ -53,6 +53,8 @@ private class NativeNode(private val node: QSpaceNode) : QSpaceNodeHandle {
     override fun stop() = mapErrors { node.stop() }
     override fun status(): JSONObject = mapErrors { node.status().toJson() }
     override fun syncNow() = mapErrors { node.syncNow() }
+    override fun retrySync() = mapErrors { node.retrySync() }
+    override fun setAppForeground(foreground: Boolean) = mapErrors { node.setAppForeground(foreground) }
     override fun pause() = mapErrors { node.pause() }
     override fun resume(): Boolean = mapErrors { node.resume() }
 
@@ -141,6 +143,22 @@ private fun NodeStatus.toJson(): JSONObject = JSONObject()
     .put("downloadBytesTotal", downloadBytesTotal.toLong())
     .put("downloadCurrentFiles", JSONArray(downloadCurrentFiles))
     .put("text", text)
+    .put("lastError", lastError ?: JSONObject.NULL)
+    .put("pendingDownloadFiles", pendingDownloadFiles.toLong())
+    .put("pendingDownloadBytes", pendingDownloadBytes.toLong())
+    .put("pendingUploadFiles", pendingUploadFiles.toLong())
+    .put("pendingUploadBytes", pendingUploadBytes.toLong())
+    .put("uploadActiveFiles", JSONArray(uploadActiveFiles))
+    .put("uploadBytesDone", uploadBytesDone.toLong())
+    .put("uploadBytesTotal", uploadBytesTotal.toLong())
+    .put("uploadLastError", uploadLastError ?: JSONObject.NULL)
+    .put("uploadRejectedFiles", uploadRejectedFiles.toLong())
+    .put("waitingOfflineFiles", waitingOfflineFiles.toLong())
+    .put("waitingNoSourceFiles", waitingNoSourceFiles.toLong())
+    .put("waitingSummary", waitingSummary ?: JSONObject.NULL)
+    .put("failedOpErrors", JSONArray(failedOpErrors))
+    .put("detailedText", detailedText)
+    .put("transferReady", transferReady)
 
 private fun CycleSummary.toJson(): JSONObject = JSONObject()
     .put("at", at.toLong())
@@ -166,6 +184,22 @@ private fun NodeEvent.toJson(): JSONObject = when (this) {
         .put("hash", hash)
         .put("success", success)
         .put("error", error ?: JSONObject.NULL)
+    is NodeEvent.UploadProgress -> JSONObject()
+        .put("type", "uploadProgress")
+        .put("hash", hash)
+        .put("name", name)
+        .put("doneBytes", doneBytes.toLong())
+        .put("totalBytes", totalBytes.toLong())
+    is NodeEvent.UploadFinished -> JSONObject()
+        .put("type", "uploadFinished")
+        .put("hash", hash)
+        .put("name", name)
+        .put("success", success)
+        .put("skipped", skipped)
+        .put("error", error ?: JSONObject.NULL)
+    is NodeEvent.Stopped -> JSONObject()
+        .put("type", "stopped")
+        .put("reason", reason ?: JSONObject.NULL)
     is NodeEvent.Error -> JSONObject().put("type", "error").put("message", message)
 }
 
