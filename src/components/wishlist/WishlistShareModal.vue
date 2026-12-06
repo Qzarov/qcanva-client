@@ -99,7 +99,8 @@ const modal = ref<{ root: HTMLElement | null } | null>(null);
 const { trapTab } = useWishlistDialog(modal, () => emit('close'));
 
 const uid = `wl-share-${Math.random().toString(36).slice(2, 9)}`;
-const isOwner = computed(() => props.role === 'owner');
+const resolvedRole = ref<'owner' | 'edit' | 'read' | null>(null);
+const isOwner = computed(() => resolvedRole.value === 'owner');
 const publicEnabled = ref(false);
 const publicToken = ref<string | null>(null);
 const members = ref<Member[]>([]);
@@ -128,9 +129,14 @@ async function loadMembers() {
 onMounted(async () => {
   try {
     const snapshot = await wishlists.get(props.templateId);
+    const effectiveRole: 'owner' | 'edit' | 'read' =
+      snapshot.role === 'owner' || snapshot.role === 'edit' || snapshot.role === 'read'
+        ? snapshot.role
+        : props.role;
+    resolvedRole.value = effectiveRole;
     publicEnabled.value = Boolean(snapshot.publicEnabled);
     publicToken.value = snapshot.publicToken ?? null;
-    if (isOwner.value) await loadMembers();
+    if (effectiveRole === 'owner') await loadMembers();
   } catch (cause) {
     error.value = messageOf(cause, t('wlShareLoadFailed'));
   } finally {

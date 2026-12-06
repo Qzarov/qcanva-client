@@ -7368,14 +7368,14 @@ export default defineComponent({
         const cached = interactiveTemplateItems.value.find((item) => item.id === id);
         if (cached) {
           if (cached.templateType === 'wishlist') {
-            wishlistShare.value = { id, title: cached.title, role: cached.role ?? 'owner' };
+            wishlistShare.value = { id, title: cached.title, role: cached.role ?? 'read' };
             return;
           }
         } else {
           try {
             const loaded = await interactiveTemplates.get(id);
             if (loaded.templateType === 'wishlist') {
-              wishlistShare.value = { id, title: loaded.title, role: loaded.role ?? 'owner' };
+              wishlistShare.value = { id, title: loaded.title, role: loaded.role ?? 'read' };
               return;
             }
           } catch (cause) {
