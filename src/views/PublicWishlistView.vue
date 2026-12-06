@@ -1,0 +1,122 @@
+<template>
+  <div v-if="loading" class="wl-page"><div class="wl-state"><span class="wl-spinner" aria-hidden="true"></span><p>{{ t('wlLoading') }}</p></div></div>
+  <div v-else-if="notFound" class="wl-page"><div class="wl-state" role="alert" data-testid="wl-not-found"><h1>{{ t('wlPublicNotFound') }}</h1></div></div>
+  <div v-else-if="error || !snapshot" class="wl-page"><div class="wl-state" role="alert"><h1>{{ error || t('wlLoadFailed') }}</h1><button type="button" class="wl-btn" @click="load()">{{ t('wlRetry') }}</button></div></div>
+  <WishlistBoard
+    v-else
+    :mode="snapshot.viewerMode"
+    :can-edit="false"
+    :can-reveal="false"
+    :title="snapshot.title"
+    :event-date="snapshot.eventDate"
+    :description="snapshot.description"
+    :owner-name="snapshot.ownerName"
+    :items="items"
+    :show-back="false"
+    :show-share="false"
+    :resolve-image="resolveImage"
+    :reserve-item="guest.reserveItem"
+    @unbook="guest.unbook"
+    @image-error="(id, url) => handleImageError(id, url)"
+  >
+    <template v-if="snapshot.viewerMode === 'owner'" #banner>
+      <div class="wl-banner" role="status" data-testid="wl-owner-banner">
+        <span>{{ t('wlPublicOwnerBanner') }}</span>
+        <router-link :to="`/templates/${snapshot.id}`" data-testid="wl-open-edit">{{ t('wlOpenForEdit') }}</router-link>
+      </div>
+    </template>
+  </WishlistBoard>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
+import { ApiError, wishlists, type WishlistPublicSnapshot } from '../api/client';
+import { resolveResourceImageUrl } from '../canvas/imageUrls';
+import WishlistBoard from '../components/wishlist/WishlistBoard.vue';
+import { useDocumentTitle } from '../composables/useDocumentTitle';
+import { useI18n } from '../composables/useI18n';
+import { useResourceImageTokens } from '../composables/useResourceImageTokens';
+import { useWishlistClaims } from '../composables/useWishlistClaims';
+import { useWishlistGuestActions } from '../composables/useWishlistGuestActions';
+import { toBoardItems, type BoardItem } from '../utils/wishlistBoard';
+
+/**
+ * `/w/:token`: the public wishlist, open to anonymous visitors. A guest books and
+ * cancels with a claim token kept in this browser. The owner opening their own link
+ * sees a read-only blind board with a banner (the hub withholds the reservations).
+ * The page re-reads itself when the tab becomes visible again.
+ */
+const route = useRoute();
+const { t } = useI18n();
+const token = computed(() => String(route.params.token));
+const snapshot = ref<WishlistPublicSnapshot | null>(null);
+const items = ref<BoardItem[]>([]);
+const loading = ref(true);
+const notFound = ref(false);
+const error = ref('');
+const title = computed(() => snapshot.value?.title ?? '');
+let loadSequence = 0;
+let inFlight = false;
+let reloadAfter = false;
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+// Claims are kept per link: the template id is not known before the first answer.
+const claims = useWishlistClaims(token);
+const { imageToken, setImageToken, handleImageError } = useResourceImageTokens({
+  resourceType: 'interactive-template',
+  getResourceId: () => snapshot.value?.id ?? '',
+  refreshTokenApi: () => wishlists.refreshPublicImageToken(token.value),
+});
+useDocumentTitle(title);
+
+const resolveImage = (url: string) => resolveResourceImageUrl(url, 'interactive-template', snapshot.value?.id, imageToken.value);
+
+async function load(silent = false) {
+  if (inFlight) { reloadAfter = true; return; }
+  inFlight = true;
+  const sequence = ++loadSequence;
+  if (!silent) { loading.value = true; notFound.value = false; error.value = ''; }
+  try {
+    const result = await wishlists.getPublic(token.value, claims.getClaims().map((c) => c.claimToken));
+    if (sequence !== loadSequence) return;
+    snapshot.value = result;
+    items.value = toBoardItems(result.items);
+    notFound.value = false;
+    setImageToken(result.imageToken, result.imageTokenExpiresAt);
+  } catch (cause) {
+    if (sequence !== loadSequence) return;
+    if (cause instanceof ApiError && cause.status === 404) {
+      snapshot.value = null;
+      notFound.value = true;
+    } else if (!silent) {
+      error.value = cause instanceof Error && cause.message ? cause.message : t('wlLoadFailed');
+    }
+  } finally {
+    inFlight = false;
+    if (sequence === loadSequence) loading.value = false;
+    // A reload asked for while this one ran (a booking just landed) is not lost.
+    if (reloadAfter) { reloadAfter = false; void load(true); }
+  }
+}
+
+const guest = useWishlistGuestActions({
+  claims,
+  reserve: (itemId, payload) => wishlists.reservePublic(token.value, itemId, payload),
+  cancel: (reservationId, claimToken) => wishlists.cancelPublic(token.value, reservationId, claimToken),
+  reload: () => load(true),
+});
+
+// A short debounce, and a refresh already under way is never doubled.
+function onVisible() {
+  if (document.visibilityState !== 'visible') return;
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => void load(true), 300);
+}
+onMounted(() => document.addEventListener('visibilitychange', onVisible));
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisible);
+  clearTimeout(refreshTimer);
+});
+watch(token, () => { snapshot.value = null; void load(); }, { immediate: true });
+</script>

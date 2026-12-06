@@ -1,5 +1,6 @@
 <template>
   <InteractiveTemplateView v-if="templateType === 'dnd-character'" />
+  <WishlistTemplateView v-else-if="templateType === 'wishlist'" />
 
   <div v-else class="board-template-page">
     <header class="board-template-header">
@@ -67,6 +68,7 @@ import AccountMenu from '../components/AccountMenu.vue';
 import { useBoardSocket } from '../composables/useBoardSocket';
 import { useResourceBackTarget } from '../composables/useResourceBackTarget';
 import InteractiveTemplateView from './InteractiveTemplateView.vue';
+import WishlistTemplateView from './WishlistTemplateView.vue';
 import { useTab } from '../tabs/tabContext';
 import TabsButton from '../components/tabs/TabsButton.vue';
 import { useLivenessChecks } from '../tabs/useLivenessChecks';
@@ -188,7 +190,8 @@ async function load() {
     template.value = loadedTemplate;
     markResourceOpened('interactive-template', loadedTemplate.id);
     templateType.value = loadedTemplate.templateType;
-    if (loadedTemplate.templateType === 'dnd-character') return;
+    // A character sheet and a wishlist load themselves: no board snapshot, no board socket.
+    if (loadedTemplate.templateType === 'dnd-character' || loadedTemplate.templateType === 'wishlist') return;
 
     const snapshot = await requestSnapshot({
       boardId: loadingBoardId,

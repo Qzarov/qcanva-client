@@ -165,7 +165,7 @@ const trapTab = (event: KeyboardEvent) => {
 .template-picker-close { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border-radius: 8px; border: 1px solid var(--ui-glass-border); background: var(--ui-glass-btn-bg); color: var(--ui-text-secondary); cursor: pointer; transition: background-color .15s, color .15s; }
 .template-picker-close:hover { background: var(--ui-glass-btn-hover); color: var(--ui-text); }
 
-.template-picker-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.template-picker-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .template-picker-tile {
   display: grid; align-content: start; gap: 8px; min-height: 156px; padding: 16px; text-align: left; font: inherit; color: inherit; cursor: pointer;
   border: 1px solid var(--ui-glass-border); border-radius: 14px;

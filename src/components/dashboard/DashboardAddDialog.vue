@@ -373,7 +373,8 @@ onMounted(() => {
 }
 .dashboard-add-grid-3 {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Four template tiles: a 2x2 block, not 3 + 1. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 .dashboard-add-form-actions {
