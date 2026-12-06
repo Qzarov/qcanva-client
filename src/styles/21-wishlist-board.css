@@ -167,26 +167,7 @@
 .wl-removed-hint { display: block; color: var(--ui-text-muted); font-size: 12px; }
 .wl-empty { margin: 14px 4px; color: var(--ui-text-muted); font-size: 13.5px; }
 
-/* Round green + (Q Space standard FAB). */
-.wl-fab {
-  position: fixed;
-  right: 24px;
-  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
-  z-index: 40;
-  display: inline-grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  border: 1px solid var(--ui-glass-accent-border);
-  border-radius: 999px;
-  background: var(--ui-brand);
-  color: var(--ui-brand-on);
-  box-shadow: var(--ui-glass-shadow);
-  cursor: pointer;
-  transition: transform .16s ease, box-shadow .16s ease;
-}
-.wl-fab:hover { transform: translateY(-2px) scale(1.03); }
-.wl-fab:active { transform: scale(.96); }
+/* The "+" is the app's standard `.fab-create` (19-explorer-redesign.css). */
 
 /* States of /w/:token. */
 .wl-state { display: grid; place-content: center; justify-items: center; gap: 8px; min-height: 60dvh; padding: 24px; color: var(--ui-text-secondary); text-align: center; }
@@ -202,11 +183,9 @@
   .wl-hero-title h1 { font-size: 1.25rem; }
   .wl-note-body.is-collapsed { max-height: 108px; }
   .wl-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-  .wl-fab { right: 16px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); }
   .wl-mini-btn { font-size: 12px; padding: 0 4px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wl-card, .wl-fab, .wl-state .wl-spinner { transition: none !important; animation: none !important; }
-  .wl-fab:hover, .wl-fab:active { transform: none; }
+  .wl-card, .wl-state .wl-spinner { transition: none !important; animation: none !important; }
 }
