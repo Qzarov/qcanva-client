@@ -86,8 +86,8 @@
 
 .wl-note { position: relative; padding-top: 14px; border-top: 1px solid var(--ui-border); }
 .wl-note-body { position: relative; max-width: 74ch; color: var(--ui-text-secondary); font-size: 14.5px; line-height: 1.58; white-space: pre-line; overflow-wrap: anywhere; }
-.wl-note-body.is-collapsed { max-height: 152px; overflow: hidden; }
-.wl-note-body.is-collapsed::after { content: ''; position: absolute; inset: auto 0 0; height: 52px; background: linear-gradient(to bottom, transparent, var(--ui-surface-solid)); pointer-events: none; }
+/* The fade is a mask, not an overlay: the hero is translucent glass, so a colour gradient would show as a band. */
+.wl-note-body.is-collapsed { max-height: 152px; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 52px), transparent); mask-image: linear-gradient(to bottom, black calc(100% - 52px), transparent); }
 .wl-note-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 2px; border: 0; background: transparent; color: var(--ui-glass-accent-text); font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; }
 .wl-note-toggle:hover { text-decoration: underline; }
 .wl-page .is-flipped { transform: rotate(180deg); }
