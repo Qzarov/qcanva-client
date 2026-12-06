@@ -72,6 +72,7 @@ import ResourceIcon from '../ResourceIcon.vue';
 import ResourceThumb from './ResourceThumb.vue';
 import DashboardResourceMenu from './DashboardResourceMenu.vue';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
+import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
 import type { DashboardResourceAction, DashboardResourceActionItem } from './resource-card.types';
 
 type ResourceTag = { name: string; color: string };
@@ -162,6 +163,14 @@ function isInteractiveCardControl(target: EventTarget | null): boolean {
 
 function onCardClick(event: MouseEvent): void {
   if (props.renaming || isInteractiveCardControl(event.target)) return;
+  if (isTouchInteraction(event)) {
+    if (!(props.selectedKeys?.length)) {
+      emit('open');
+    } else {
+      emit('toggle-select');
+    }
+    return;
+  }
   emit('select', event);
 }
 
@@ -176,8 +185,9 @@ function onCardEnter(event: KeyboardEvent): void {
 }
 
 const dnd = useExplorerGroupDnd();
+const { isCoarse } = useTouchDevice();
 const cardKey = computed(() => props.selectKey || `${props.kind}:${props.resource.id}`);
-const isDraggable = computed(() => (props.draggable || props.selectable) && !props.renaming);
+const isDraggable = computed(() => !isCoarse.value && (props.draggable || props.selectable) && !props.renaming);
 
 function parseSelectedKeyEntry(key: string): GroupDragEntry {
   const sep = key.indexOf(':');

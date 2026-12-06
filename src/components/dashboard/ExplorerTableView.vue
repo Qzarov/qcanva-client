@@ -108,7 +108,11 @@
       :data-row-kind="row.kind"
       :data-selected="selectedSet.has(row.key) ? 'true' : undefined"
       :data-select-key="row.key"
-      draggable="true"
+      :draggable="!isCoarse"
+      @pointerdown="lp.onPointerDown($event, row)"
+      @pointermove="lp.onPointerMove"
+      @pointerup="lp.cancel"
+      @pointercancel="lp.cancel"
       @click="onRowClick($event, row, index)"
       @dblclick="emit('open', row)"
       @contextmenu.prevent.stop="onRowContextMenu($event, row, index)"
@@ -158,6 +162,15 @@
         </template>
         <span v-else class="exp-cell muted">—</span>
       </span>
+
+      <button
+        type="button"
+        class="exp-row-menu-btn"
+        :title="t('groupActions')"
+        :aria-label="t('groupActions')"
+        :data-row-menu="row.key"
+        @click.stop="onRowContextMenu($event, row, index)"
+      >⋯</button>
     </div>
   </div>
 </template>
@@ -198,6 +211,7 @@ import { formatFileSize, getFileExtension } from '../../api/drive';
 import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
 import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload, type GroupDragSource } from '../../composables/useExplorerGroupDnd';
 import { useI18n } from '../../composables/useI18n';
+import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
 import { formatFileDateTime } from '../../dashboard/file-info';
 import { isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
 import ResourceIcon from '../ResourceIcon.vue';
@@ -235,6 +249,7 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+const { isCoarse } = useTouchDevice();
 const {
   activeDrag,
   startGroupDrag,
@@ -390,6 +405,15 @@ function commitSelection(next: string[]): void {
   emit('update:selectedKeys', unique);
 }
 
+const lp = useTileLongPress<ExplorerTableRow>({
+  onLongPress: (row) => {
+    const next = new Set(effectiveSelected.value);
+    if (next.has(row.key)) next.delete(row.key);
+    else next.add(row.key);
+    commitSelection([...next]);
+  },
+});
+
 function selectRange(fromIdx: number, toIdx: number): void {
   const list = sortedRows.value;
   if (!list.length) return;
@@ -400,6 +424,21 @@ function selectRange(fromIdx: number, toIdx: number): void {
 }
 
 function onRowClick(event: MouseEvent, row: ExplorerTableRow, index: number): void {
+  if (lp.consumeSwallowNextClick()) return;
+  if ((event.target as HTMLElement | null)?.closest('.exp-row-menu-btn, .album-pill')) return;
+  if (isTouchInteraction(event)) {
+    if (effectiveSelected.value.length === 0) {
+      emit('open', row);
+    } else {
+      const next = new Set(effectiveSelected.value);
+      if (next.has(row.key)) next.delete(row.key);
+      else next.add(row.key);
+      anchorIdx.value = index;
+      focusIdx.value = index;
+      commitSelection([...next]);
+    }
+    return;
+  }
   if (event.shiftKey) {
     let anchor = anchorIdx.value;
     if (anchor < 0) {
@@ -779,6 +818,57 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
   }
   :global(.is-android-app) .exp-row {
     height: 38px;
+  }
+}
+
+.exp-row {
+  position: relative;
+}
+
+.exp-row-menu-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+.exp-row:hover .exp-row-menu-btn,
+.exp-row:focus-within .exp-row-menu-btn,
+.exp-row-menu-btn:focus-visible {
+  opacity: 1;
+}
+
+.exp-row-menu-btn:hover {
+  background: var(--ui-glass-btn-hover, var(--ui-surface-subtle));
+  color: var(--ui-text);
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .exp-row {
+    padding-right: 44px;
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+  .exp-row-menu-btn {
+    opacity: 1;
+    width: 44px;
+    height: 44px;
+    right: 0;
   }
 }
 </style>

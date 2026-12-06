@@ -1,16 +1,18 @@
 <template>
   <div v-if="items.length" class="dashboard-recents-layout" :class="recentViewMode === 'grid' ? 'dashboard-recents-grid' : 'dashboard-recents-list'" :aria-label="t('recentResources')" data-recent-layout>
-    <button
+    <div
       v-for="item in items"
       :key="`${item.type}-${item.id}`"
+      role="button"
+      tabindex="0"
       :data-select-key="isLoggedIn ? selectionKey(item) : undefined"
       :data-selected="isSelected(item) || undefined"
-      :draggable="isLoggedIn || undefined"
+      :draggable="(isLoggedIn && !isCoarse) || undefined"
       class="dashboard-recent-card"
       :class="{ 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes(selectionKey(item))) }"
-      type="button"
+      @click="onCardClick($event, item)"
       @dblclick.stop="emit('open', item)"
-      @keydown.enter.prevent="emit('open', item)"
+      @keydown.enter.self.prevent="emit('open', item)"
       @contextmenu.prevent.stop="emit('contextmenu', $event, item)"
       @dragstart="onDragStart($event, item)"
       @drag="onDragMove"
@@ -24,7 +26,14 @@
         <span class="dashboard-recent-meta">{{ formatOpenedAt(item.openedAt) }}</span>
         <span class="dashboard-recent-meta-mobile">{{ formatMobileDate(new Date(item.openedAt).toISOString()) }}</span>
       </span>
-    </button>
+      <button
+        type="button"
+        class="card-manage"
+        :title="t('groupActions')"
+        :aria-label="t('groupActions')"
+        @click.stop="emit('contextmenu', $event, item)"
+      >⋯</button>
+    </div>
   </div>
 </template>
 
@@ -34,23 +43,37 @@ import ResourceIcon from '../ResourceIcon.vue';
 import ResourceThumb from './ResourceThumb.vue';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
 import { useI18n } from '../../composables/useI18n';
+import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
 
 type RecentResourceItem = any;
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   items: RecentResourceItem[];
   recentViewMode: 'grid' | 'list';
   isLoggedIn: boolean;
+  hasSelection?: boolean;
   selectionKey: (item: any) => string;
   isSelected: (item: any) => boolean;
   folderPath: (item: any) => string | null;
   formatOpenedAt: (value: number) => string;
   formatMobileDate: (value: string) => string;
-}>();
+}>(), {
+  hasSelection: false,
+});
 
 const emit = defineEmits<{ open: [item: RecentResourceItem]; toggle: [item: RecentResourceItem]; contextmenu: [event: MouseEvent, item: RecentResourceItem] }>();
 const { t } = useI18n();
 const dnd = useExplorerGroupDnd();
+const { isCoarse } = useTouchDevice();
+
+function onCardClick(event: MouseEvent, item: RecentResourceItem): void {
+  if ((event.target as HTMLElement | null)?.closest('.card-manage')) return;
+  if (isTouchInteraction(event)) {
+    event.stopPropagation();
+    if (!props.hasSelection) emit('open', item);
+    else emit('toggle', item);
+  }
+}
 
 function toDragEntry(item: RecentResourceItem): GroupDragEntry {
   return {
@@ -83,3 +106,35 @@ function onDragEnd(): void {
   dnd.endGroupDrag();
 }
 </script>
+
+<style scoped>
+.dashboard-recent-card {
+  position: relative;
+}
+.dashboard-recent-card .card-manage {
+  top: 6px;
+  right: 6px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .dashboard-recent-card:not(:hover):not(:focus-within) .card-manage {
+    opacity: 0;
+  }
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .dashboard-recent-card {
+    padding-right: 44px;
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+  .dashboard-recent-card .card-manage {
+    opacity: 1;
+    width: 44px;
+    height: 44px;
+    top: 2px;
+    right: 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+</style>

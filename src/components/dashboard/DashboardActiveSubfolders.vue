@@ -1,9 +1,10 @@
 <template>
   <div v-if="subfolders.length" class="dash-grid subfolder-grid">
-    <button
+    <div
       v-for="child in subfolders"
       :key="'subfolder-' + child.id"
-      type="button"
+      role="button"
+      tabindex="0"
       class="subfolder-card"
       :data-select-key="'folder:' + child.id"
       :data-selected="selectedKeys?.includes('folder:' + child.id) || undefined"
@@ -11,10 +12,10 @@
         'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes('folder:' + child.id)),
         'is-drop-target': dropTargetFolderId === child.id,
       }"
-      :draggable="isOwner || undefined"
+      :draggable="(isOwner && !isCoarse) || undefined"
       @click="onSubfolderClick($event, child.id)"
       @dblclick.stop="emit('select', child.id)"
-      @keydown.enter.prevent="emit('select', child.id)"
+      @keydown.enter.self.prevent="emit('select', child.id)"
       @contextmenu.prevent.stop="emit('contextmenu', $event, child)"
       @dragstart="onSubfolderDragStart($event, child)"
       @drag="onSubfolderDragMove"
@@ -27,7 +28,15 @@
       <span class="subfolder-card-name">{{ child.name }}</span>
       <span class="subfolder-card-count">{{ child.count || t('emptyFolder') }}</span>
       <span v-if="child.latest" class="subfolder-card-date" data-folder-tile-date>{{ formatDate(child.latest) }}</span>
-    </button>
+      <button
+        type="button"
+        class="card-manage subfolder-card-menu"
+        :title="t('groupActions')"
+        :aria-label="t('groupActions')"
+        :data-subfolder-menu="child.id"
+        @click.stop="emit('contextmenu', $event, child)"
+      >⋯</button>
+    </div>
   </div>
   <div v-if="activeFolderEmpty && (hasActiveFilter || !isOwner)" class="dash-empty" data-folder-empty>
     {{ hasActiveFilter ? t('noFilterMatches') : t('noFolderItems') }}
@@ -46,6 +55,7 @@ import { Plus } from '@lucide/vue';
 import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
 import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload } from '../../composables/useExplorerGroupDnd';
 import { useI18n } from '../../composables/useI18n';
+import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
 
 type SubfolderItem = { id: string; name: string; count?: number | string; latest?: string | null };
 
@@ -68,10 +78,20 @@ const emit = defineEmits<{
   'drop-on-folder': [folderId: string, payload: GroupDragPayload];
 }>();
 const { t } = useI18n();
+const { isCoarse } = useTouchDevice();
 const dnd = useExplorerGroupDnd();
 const dropTargetFolderId = ref<string | null>(null);
 
 function onSubfolderClick(event: MouseEvent, folderId: string): void {
+  if ((event.target as HTMLElement | null)?.closest('.card-manage')) return;
+  if (isTouchInteraction(event)) {
+    if (!(props.selectedKeys?.length)) {
+      emit('select', folderId);
+    } else {
+      emit('select-item', folderId, event);
+    }
+    return;
+  }
   emit('select-item', folderId, event);
 }
 
@@ -186,3 +206,36 @@ function onSubfolderDrop(event: DragEvent, child: SubfolderItem): void {
   }
 }
 </script>
+
+<style scoped>
+.subfolder-card {
+  position: relative;
+  padding-right: 36px;
+}
+.subfolder-card-menu {
+  top: 8px;
+  right: 6px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .subfolder-card:not(:hover):not(:focus-within) .subfolder-card-menu {
+    opacity: 0;
+  }
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .subfolder-card {
+    padding-right: 44px;
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+  .subfolder-card-menu {
+    opacity: 1;
+    width: 44px;
+    height: 44px;
+    top: 2px;
+    right: 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+</style>

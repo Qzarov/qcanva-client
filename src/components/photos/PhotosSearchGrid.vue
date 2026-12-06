@@ -3,6 +3,7 @@ import { nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } fro
 import { renditionUrl, type FeedItem } from '../../api/photos';
 import { formatDragCountLabel, useExplorerGroupDnd } from '../../composables/useExplorerGroupDnd';
 import { useI18n } from '../../composables/useI18n';
+import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
 import { formatDuration } from './groupTitle';
 
 type SearchGridItem = FeedItem & {
@@ -29,6 +30,7 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n();
 const dnd = useExplorerGroupDnd();
+const { isCoarse } = useTouchDevice();
 let dragGhostEl: HTMLElement | null = null;
 
 const TILE_MIN = { s: 110, m: 170, l: 250 } as const;
@@ -121,6 +123,18 @@ function label(item: FeedItem): string {
   return item.name;
 }
 
+function onTileClick(event: MouseEvent, item: FeedItem): void {
+  emit('open', item);
+  if (isTouchInteraction(event)) {
+    emit('activate', item);
+  }
+}
+
+function onTileDblClick(event: MouseEvent, item: FeedItem): void {
+  if (isTouchInteraction(event)) return;
+  emit('activate', item);
+}
+
 function onTileDragStart(e: DragEvent, item: FeedItem): void {
   const byId = new Map(props.items.map((i) => [i.fileId, i]));
   const sel = props.selected;
@@ -188,9 +202,9 @@ onBeforeUnmount(() => {
           :class="{ cur: current === item.fileId }"
           :data-file-id="item.fileId"
           :aria-label="label(item)"
-          draggable="true"
-          @click="emit('open', item)"
-          @dblclick="emit('activate', item)"
+          :draggable="!isCoarse"
+          @click="onTileClick($event, item)"
+          @dblclick="onTileDblClick($event, item)"
           @contextmenu.prevent.stop="emit('contextmenu', $event, item)"
           @dragstart="onTileDragStart($event, item)"
           @dragend="onTileDragEnd"
@@ -280,5 +294,15 @@ onBeforeUnmount(() => {
   background: rgba(0, 0, 0, 0.6);
   color: #fff;
   font-size: 11px;
+}
+@media (pointer: coarse) {
+  .sg-tile {
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+:global(.is-android-app) .sg {
+  padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
 }
 </style>

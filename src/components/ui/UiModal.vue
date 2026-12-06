@@ -19,7 +19,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { registerBackHandler } from '../../composables/useBackHandler';
 
 defineOptions({ inheritAttrs: false });
 
@@ -30,6 +31,18 @@ defineProps<{
 
 const emit = defineEmits<{ close: [] }>();
 const root = ref<HTMLElement | null>(null);
+
+let unregisterBack: (() => void) | null = null;
+onMounted(() => {
+  unregisterBack = registerBackHandler(() => {
+    emit('close');
+    return true;
+  });
+});
+onBeforeUnmount(() => {
+  unregisterBack?.();
+  unregisterBack = null;
+});
 
 defineExpose({ root });
 </script>

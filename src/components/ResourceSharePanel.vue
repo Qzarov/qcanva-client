@@ -153,6 +153,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { Check, Copy, Link2, X } from '@lucide/vue';
 import { useI18n } from '../composables/useI18n';
+import { registerBackHandler } from '../composables/useBackHandler';
 import ContactEmailInput from './ContactEmailInput.vue';
 import UiCard from './ui/UiCard.vue';
 import { slugFormatIsValid } from '../sharing/slug';
@@ -241,12 +242,26 @@ const copyFromRow = async () => {
 const onEscape = (event: KeyboardEvent) => {
   if (event.key === 'Escape') emit('close');
 };
+let unregisterBack: (() => void) | null = null;
 watch(() => props.open, (open) => {
-  if (open) window.addEventListener('keydown', onEscape);
-  else window.removeEventListener('keydown', onEscape);
+  if (open) {
+    window.addEventListener('keydown', onEscape);
+    if (!unregisterBack) {
+      unregisterBack = registerBackHandler(() => {
+        emit('close');
+        return true;
+      });
+    }
+  } else {
+    window.removeEventListener('keydown', onEscape);
+    unregisterBack?.();
+    unregisterBack = null;
+  }
 }, { immediate: true });
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onEscape);
+  unregisterBack?.();
+  unregisterBack = null;
   if (linkCopiedTimer) clearTimeout(linkCopiedTimer);
 });
 </script>

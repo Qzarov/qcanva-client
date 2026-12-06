@@ -106,6 +106,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ChevronDown, ChevronRight, Cloud, Folder, X } from '@lucide/vue';
 import { yandexDisk, type YandexItem } from '../../api/yandexDisk';
+import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 import type { GalleryStorageFolder } from './GallerySidebar.vue';
 
@@ -312,9 +313,15 @@ function onWindowKeydown(event: KeyboardEvent): void {
   }
 }
 
+let unregisterBack: (() => void) | null = null;
+
 onMounted(() => {
   previouslyFocused = document.activeElement as HTMLElement | null;
   window.addEventListener('keydown', onWindowKeydown, true);
+  unregisterBack = registerBackHandler(() => {
+    emit('close');
+    return true;
+  });
   if (props.yandexConnected && props.initialYandexPath !== null && props.initialYandexPath !== undefined) {
     const p = props.initialYandexPath || '/';
     selectedKey.value = `yandex:${p}`;
@@ -355,6 +362,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeydown, true);
+  unregisterBack?.();
+  unregisterBack = null;
   if (previouslyFocused && typeof previouslyFocused.focus === 'function' && document.contains(previouslyFocused)) {
     previouslyFocused.focus();
   }

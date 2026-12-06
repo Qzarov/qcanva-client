@@ -119,18 +119,23 @@
         <div v-else-if="!loaded" class="dash-empty" data-yandex-loading>{{ t('driveLoading') }}</div>
         <template v-else>
           <div v-if="shownFolders.length" class="dash-grid subfolder-grid">
-            <button
+            <div
               v-for="folder in shownFolders"
               :key="folder.path"
-              type="button"
+              role="button"
+              tabindex="0"
               class="subfolder-card"
-              draggable="true"
+              :draggable="!isCoarse"
               :data-yandex-subfolder="folder.path"
               :data-select-key="keyOf(folder)"
               :data-selected="effectiveSelectedKeys.includes(keyOf(folder)) || undefined"
+              @pointerdown="itemLp.onPointerDown($event, folder)"
+              @pointermove="itemLp.onPointerMove"
+              @pointerup="itemLp.cancel"
+              @pointercancel="itemLp.cancel"
               @click="onItemClick($event, folder)"
               @dblclick.stop="emit('navigate', folder.path)"
-              @keydown.enter.prevent="emit('navigate', folder.path)"
+              @keydown.enter.self.prevent="emit('navigate', folder.path)"
               @contextmenu.prevent.stop="openItemContextMenu($event, folder)"
               @dragstart="onItemDragStart($event, folder)"
               @drag="onItemDragMove"
@@ -140,7 +145,15 @@
               <span class="subfolder-card-name">{{ folder.name }}</span>
               <span v-if="dirCounts[folder.path] !== undefined" class="subfolder-card-count" data-yandex-subfolder-count>{{ dirCounts[folder.path] || t('emptyFolder') }}</span>
               <span v-if="folder.modifiedAt" class="subfolder-card-date" data-folder-tile-date>{{ formatDateTime(folder.modifiedAt) }}</span>
-            </button>
+              <button
+                type="button"
+                class="card-manage subfolder-card-menu"
+                :title="t('groupActions')"
+                :aria-label="t('groupActions')"
+                :data-yandex-folder-menu="folder.path"
+                @click.stop="openItemContextMenu($event, folder)"
+              >⋯</button>
+            </div>
           </div>
           <div v-if="!shownFolders.length && !shownFiles.length && query" class="dash-empty" data-yandex-empty>{{ t('noFilterMatches') }}</div>
           <div class="dash-grid">
@@ -160,13 +173,17 @@
               :class="{ 'has-preview': withPicture(file) || Boolean(previewOf(file)), 'is-markdown-doc': isMarkdown(file) }"
               role="button"
               tabindex="0"
-              draggable="true"
+              :draggable="!isCoarse"
               :data-yandex-file="file.path"
               :data-file-kind="isMarkdown(file) ? 'markdown' : undefined"
               :data-select-key="keyOf(file)"
               :data-selected="effectiveSelectedKeys.includes(keyOf(file)) || undefined"
               v-file-info="infoOf(file)"
               :aria-label="`${isMarkdown(file) ? t('openDocument') : t('folderFileDownload')}: ${file.name}`"
+              @pointerdown="itemLp.onPointerDown($event, file)"
+              @pointermove="itemLp.onPointerMove"
+              @pointerup="itemLp.cancel"
+              @pointercancel="itemLp.cancel"
               @click="onItemClick($event, file)"
               @dblclick.stop="onFileDblClick($event, file)"
               @keydown.enter="onFileEnter($event, file)"
@@ -198,7 +215,7 @@
                 <FilePlaceholder v-else :name="file.name" :kind="isVideo(file) ? 'video' : isImage(file) ? 'picture' : 'file'" />
                 <span v-if="isVideo(file) && previewOf(file)" class="folder-file-play"><Play :size="14" aria-hidden="true" /></span>
               </span>
-              <button class="card-manage" :title="t('groupActions')" :data-yandex-file-menu="file.path" @click.stop="toggleMenu('file:' + file.path)">⋯</button>
+              <button type="button" class="card-manage" :title="t('groupActions')" :aria-label="t('groupActions')" :data-yandex-file-menu="file.path" @click.stop="onFileMenuClick($event, file)">⋯</button>
               <Transition name="card-menu-pop">
                 <div v-if="menu === 'file:' + file.path" class="card-menu" @click.stop>
                   <button class="card-menu-item" data-action="download" @click="download(file)">{{ t('download') }}</button>
@@ -282,6 +299,7 @@ import { useExplorerGroupDnd } from '../../composables/useExplorerGroupDnd';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
+import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import { invalidateYandexMediaLibrary } from '../../composables/useYandexMediaLibrary';
 import { vFileInfo } from '../../directives/fileInfo';
@@ -333,6 +351,7 @@ const { status, load: loadStatus, noteError } = useYandexDisk();
 const { spaces, load: loadSpaces } = useSpaces();
 const layoutPrefs = useExplorerLayoutPrefs();
 const dnd = useExplorerGroupDnd();
+const { isCoarse } = useTouchDevice();
 const connected = computed(() => Boolean(status.value?.enabled && status.value.connected));
 
 const items = ref<YandexItem[]>([]);
@@ -354,13 +373,41 @@ function commitSelection(next: string[]): void {
   emit('update:selectedKeys', unique);
 }
 
+const itemLp = useTileLongPress<YandexItem>({
+  onLongPress: (item) => {
+    const key = keyOf(item);
+    selectionAnchorKey.value = key;
+    commitSelection(toggleSelection(effectiveSelectedKeys.value, key));
+  },
+});
+
 function allSelectableKeys(): string[] {
   return [...shownFolders.value, ...shownFiles.value].map(keyOf);
 }
 
+function onFileMenuClick(event: MouseEvent, file: YandexItem): void {
+  if (isTouchInteraction(event)) {
+    menu.value = '';
+    openItemContextMenu(event, file);
+    return;
+  }
+  toggleMenu('file:' + file.path);
+}
+
 function onItemClick(event: MouseEvent, item: YandexItem): void {
+  if (itemLp.consumeSwallowNextClick()) return;
   if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu')) return;
   const key = keyOf(item);
+  if (isTouchInteraction(event)) {
+    if (effectiveSelectedKeys.value.length === 0) {
+      if (item.type === 'dir') emit('navigate', item.path);
+      else open(item);
+    } else {
+      selectionAnchorKey.value = key;
+      commitSelection(toggleSelection(effectiveSelectedKeys.value, key));
+    }
+    return;
+  }
   if (event.shiftKey) {
     event.preventDefault();
     event.stopPropagation();
@@ -1061,5 +1108,49 @@ defineExpose({ reload, pickFiles, items });
   gap: 6px;
   flex-shrink: 0;
   white-space: nowrap;
+}
+.subfolder-card {
+  position: relative;
+  padding-right: 36px;
+}
+.subfolder-card-menu {
+  top: 8px;
+  right: 6px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .subfolder-card:not(:hover):not(:focus-within) .subfolder-card-menu {
+    opacity: 0;
+  }
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .subfolder-card {
+    padding-right: 44px;
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+  .subfolder-card-menu {
+    opacity: 1;
+    width: 44px;
+    height: 44px;
+    top: 2px;
+    right: 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .folder-file-card {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+  .folder-file-card .card-manage {
+    opacity: 1;
+    width: 44px;
+    height: 44px;
+    top: 2px;
+    right: 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
 }
 </style>

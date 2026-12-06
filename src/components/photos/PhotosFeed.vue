@@ -52,6 +52,7 @@ import {
   useExplorerGroupDnd,
 } from '../../composables/useExplorerGroupDnd';
 import { useSpaces } from '../../composables/useSpaces';
+import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
 import { usePhotosView, type CaptionKey } from './usePhotosView';
 import {
   anchorAt,
@@ -166,6 +167,7 @@ const { t, locale } = useI18n();
 const view = usePhotosView();
 const prefs = useExplorerLayoutPrefs();
 const dnd = useExplorerGroupDnd();
+const { isCoarse } = useTouchDevice();
 const onHeadroomScroll = createHeadroomScrollHandler();
 
 const scroller = ref<HTMLElement | null>(null);
@@ -266,6 +268,7 @@ const resolvedAspectMode = computed<'square' | 'ratio'>(
 );
 
 const hasMultiSelect = computed(() => props.selected.size >= 1);
+const showCheckmarks = computed(() => hasMultiSelect.value || (isCoarse.value && props.selected.size >= 1));
 const collapsedShares = computed(() => new Set(view.state.value.collapsedShares));
 const level1 = computed<SortKey>(() => appliedParams.value.levels[0] ?? 'date');
 const level2 = computed<SortKey | undefined>(() => appliedParams.value.levels[1]);
@@ -275,6 +278,20 @@ const effectiveHeadroomHidden = computed(
 );
 
 const selectionAnchorId = ref<string | null>(null);
+const tileLongPress = useTileLongPress<FeedItem>({
+  delayMs: 420,
+  moveThresholdPx: 8,
+  onLongPress: (item) => {
+    const next = new Set(props.selected);
+    if (next.has(item.fileId)) {
+      next.delete(item.fileId);
+    } else {
+      next.add(item.fileId);
+    }
+    selectionAnchorId.value = item.fileId;
+    emit('set-selection', [...next]);
+  },
+});
 const isMarqueeActive = ref(false);
 const marqueeRect = ref<{ left: number; top: number; width: number; height: number } | null>(null);
 let lastMarqueeTs = 0;
@@ -2025,10 +2042,27 @@ function rangeIdsBetween(fromId: string, toId: string): string[] {
 }
 
 function onTileClick(e: MouseEvent, item: FeedItem): void {
+  if (tileLongPress.consumeSwallowNextClick()) return;
   if (Date.now() - lastMarqueeTs < 180) return;
 
   if ((e.target as HTMLElement | null)?.closest('[data-chk]')) {
     toggleOne(item);
+    return;
+  }
+
+  if (isTouchInteraction(e)) {
+    if (props.selected.size >= 1) {
+      const next = new Set(props.selected);
+      if (next.has(item.fileId)) next.delete(item.fileId);
+      else next.add(item.fileId);
+      selectionAnchorId.value = item.fileId;
+      emit('set-selection', [...next]);
+    } else {
+      selectionAnchorId.value = item.fileId;
+      emit('open', item);
+      emit('focus-photo', item);
+      emit('activate', item);
+    }
     return;
   }
 
@@ -2068,11 +2102,14 @@ function onTileClick(e: MouseEvent, item: FeedItem): void {
 }
 
 function onTileDblClick(e: MouseEvent, item: FeedItem): void {
+  if (isTouchInteraction(e)) return;
   if ((e.target as HTMLElement | null)?.closest('[data-chk]')) return;
   emit('activate', item);
 }
 
 function onTileContextMenu(e: MouseEvent, item: FeedItem): void {
+  tileLongPress.onContextMenu(e);
+  if (e.defaultPrevented) return;
   e.preventDefault();
   if (!props.selected.has(item.fileId) && props.selected.size < 2) {
     selectionAnchorId.value = item.fileId;
@@ -2113,7 +2150,7 @@ let stopMarquee: (() => void) | null = null;
 
 function onScrollerPointerDown(e: PointerEvent): void {
   cancelPending();
-  if (e.button !== 0) return;
+  if (e.button !== 0 || isTouchInteraction(e)) return;
   const target = e.target as HTMLElement | null;
   if (!target) return;
   // Clicking on an already selected tile allows HTML5 Group DnD instead of marquee.
@@ -2720,8 +2757,8 @@ onBeforeUnmount(() => {
   <div
     class="pf"
     :class="{
-      'has-multi-select': hasMultiSelect,
-      'sel-on': hasMultiSelect,
+      'has-multi-select': showCheckmarks,
+      'sel-on': showCheckmarks,
       'is-marquee': isMarqueeActive,
       'headroom-hidden': effectiveHeadroomHidden,
     }"
@@ -2743,7 +2780,7 @@ onBeforeUnmount(() => {
           :count="stuck.row.count ?? 0"
           :folder="headFor(stuck.row)?.isFolder"
           :pressed="groupPressed(stuck.row.groupKey)"
-          :selecting="hasMultiSelect"
+          :selecting="showCheckmarks"
           :curtain="true"
           @pick="pickGroup(stuck.row.groupKey)"
         />
@@ -2778,7 +2815,7 @@ onBeforeUnmount(() => {
               :count="row.count ?? 0"
               :folder="headFor(row)?.isFolder"
               :pressed="groupPressed(row.groupKey, row.subKey)"
-              :selecting="hasMultiSelect"
+              :selecting="showCheckmarks"
               :curtain="row.kind === 'h1' && isOverlayDateWall"
               @pick="pickGroup(row.groupKey, row.subKey)"
             />
@@ -2804,8 +2841,8 @@ onBeforeUnmount(() => {
                 :key="tl.item.fileId"
                 class="pf-tile"
                 :class="{
-                  'is-checked': hasMultiSelect && selected.has(tl.item.fileId),
-                  sel: hasMultiSelect && selected.has(tl.item.fileId),
+                  'is-checked': showCheckmarks && selected.has(tl.item.fileId),
+                  sel: showCheckmarks && selected.has(tl.item.fileId),
                   'is-current': current === tl.item.fileId,
                   cur: current === tl.item.fileId,
                   vid: tl.item.kind === 'video',
@@ -2815,12 +2852,16 @@ onBeforeUnmount(() => {
                   ),
                 }"
                 :data-file-id="tl.item.fileId"
-                draggable="true"
+                :draggable="!isCoarse"
                 tabindex="0"
                 role="button"
                 :aria-label="tileLabel(tl.item)"
-                :aria-pressed="current === tl.item.fileId || (hasMultiSelect && selected.has(tl.item.fileId))"
+                :aria-pressed="current === tl.item.fileId || (showCheckmarks && selected.has(tl.item.fileId))"
                 :style="{ left: `${tl.left}px`, width: `${tl.width}px`, height: `${row.height}px` }"
+                @pointerdown="tileLongPress.onPointerDown($event, tl.item)"
+                @pointermove="tileLongPress.onPointerMove"
+                @pointerup="tileLongPress.cancel"
+                @pointercancel="tileLongPress.cancel"
                 @click="onTileClick($event, tl.item)"
                 @dblclick="onTileDblClick($event, tl.item)"
                 @contextmenu="onTileContextMenu($event, tl.item)"
@@ -2849,7 +2890,7 @@ onBeforeUnmount(() => {
                   :title="rawTileThumbSrc(tl.item) === null && (hasExplicitPreview(tl.item) || thumbs.get(tl.item.hash) === null || !tl.item.processed) ? t('photosThumbUnavailable') : undefined"
                 ></div>
                 <button
-                  v-if="hasMultiSelect"
+                  v-if="showCheckmarks"
                   type="button"
                   class="pf-chk"
                   data-chk
@@ -3052,6 +3093,9 @@ onBeforeUnmount(() => {
 .pf.headroom-hidden .pf-stick {
   top: 0;
 }
+:global(.is-android-app) .pf.headroom-hidden .pf-stick {
+  top: env(safe-area-inset-top, 0px);
+}
 .pf-stick-inner {
   position: absolute;
   top: 0;
@@ -3135,6 +3179,16 @@ onBeforeUnmount(() => {
   cursor: pointer;
   user-select: none;
   transition: box-shadow 0.12s ease, opacity 0.14s ease, transform 0.14s ease;
+}
+@media (pointer: coarse) {
+  .pf-tile {
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+:global(.is-android-app) .pf-scroller {
+  padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
 }
 .pf-tile.is-dragging-group {
   opacity: 0.42;

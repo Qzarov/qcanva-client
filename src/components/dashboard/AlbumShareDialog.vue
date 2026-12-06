@@ -90,6 +90,7 @@ import { X } from '@lucide/vue';
 import ContactEmailInput from '../ContactEmailInput.vue';
 import { spacesApi, type SpaceDetails, type SpaceMember } from '../../api/spaces';
 import { confirmDialog } from '../../composables/appDialog';
+import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 
 const props = defineProps<{
@@ -188,12 +189,21 @@ function onWindowKeydown(event: KeyboardEvent): void {
   }
 }
 
+let unregisterBack: (() => void) | null = null;
+
 onMounted(() => {
   window.addEventListener('keydown', onWindowKeydown);
+  unregisterBack = registerBackHandler(() => {
+    if (!visible.value) return false;
+    close();
+    return true;
+  });
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeydown);
+  unregisterBack?.();
+  unregisterBack = null;
 });
 </script>
 

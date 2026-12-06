@@ -16,6 +16,7 @@
           type="button"
           class="settings-nav-item"
           :class="{ active: section === item.key }"
+          :aria-label="t(item.label)"
           :aria-current="section === item.key ? 'page' : undefined"
           :data-settings-section="item.key"
           @click="select(item.key)"
@@ -226,6 +227,7 @@ watch(section, (value) => {
   height: 100dvh;
   overflow-y: auto;
   overflow-x: hidden;
+  padding-bottom: max(24px, env(safe-area-inset-bottom, 0px));
   color: var(--ui-text);
 }
 .settings-topbar {
@@ -235,7 +237,8 @@ watch(section, (value) => {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px max(16px, env(safe-area-inset-left));
+  padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px));
+  padding-top: max(12px, env(safe-area-inset-top, 0px));
   border-bottom: 1px solid var(--ui-glass-border);
 }
 .settings-topbar h1 { flex: 1; margin: 0; font-size: 18px; }
@@ -340,17 +343,24 @@ watch(section, (value) => {
 .settings-saved { color: var(--ui-glass-accent-text); font-size: 13px; }
 
 @media (max-width: 760px) {
-  .settings-layout { grid-template-columns: 1fr; gap: 16px; padding-top: 14px; }
-  /* The sections become one glass pill across the top. */
+  .settings-back { min-width: 44px; min-height: 44px; }
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 14px; }
+  /* The sections become a horizontally scrollable glass pill bar across the top. */
   .settings-nav {
     position: static;
     display: flex;
+    min-width: 0;
+    max-width: 100%;
     overflow-x: auto;
+    gap: 4px;
     padding: 4px;
     border-radius: 999px;
     scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
   }
-  .settings-nav-item { flex: 1 1 0; justify-content: center; gap: 6px; min-height: 38px; padding: 0 8px; border-radius: 999px; font-size: 13px; }
+  .settings-nav::-webkit-scrollbar { display: none; }
+  .settings-nav-item { flex: 0 0 auto; justify-content: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 999px; font-size: 13px; white-space: nowrap; scroll-snap-align: start; }
   .settings-nav-label { display: none; }
   .settings-nav-short { display: inline; white-space: nowrap; }
   .settings-card { padding: 16px; }

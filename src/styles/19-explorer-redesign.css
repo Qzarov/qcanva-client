@@ -189,7 +189,7 @@ body.resizing * {
 }
 
 .dashboard-sidebar.explorer-sidebar.collapsed.mobile-open {
-  padding: 0;
+  padding: env(safe-area-inset-top, 0px) 0 0;
   opacity: 1;
 }
 
@@ -884,11 +884,11 @@ body.resizing * {
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
-  height: 50px;
+  height: calc(50px + env(safe-area-inset-top, 0px));
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 14px;
+  padding: env(safe-area-inset-top, 0px) 14px 0;
 }
 
 .explorer-headroom .mobile-menu-btn {
@@ -1240,7 +1240,7 @@ body.resizing * {
 .space-overview-card-wrap > .subfolder-card {
   flex: 1 1 auto;
   min-width: 0;
-  padding: 12px 12px 44px;
+  padding: 12px 40px 44px 12px;
 }
 
 .space-overview-card-wrap > .subfolder-card .subfolder-card-name {
@@ -1450,7 +1450,7 @@ body.resizing * {
   }
 
   .explorer-headroom .ws-header {
-    padding: 0 8px;
+    padding-inline: 8px;
     gap: 5px;
   }
 
@@ -1473,7 +1473,7 @@ body.resizing * {
   .explorer-headroom .ws-header.is-mobile-search-open .headroom-search-wrap {
     display: flex;
     position: absolute;
-    inset: 8px;
+    inset: calc(8px + env(safe-area-inset-top, 0px)) 8px 8px;
     width: auto;
     max-width: none;
     height: 30px;
@@ -1596,11 +1596,19 @@ body.resizing * {
   }
 
   .dashboard-view:not(.is-android-app) .dashboard-central-shell .app-main:not(.app-main-gallery) {
-    padding-bottom: 24px;
+    padding-bottom: 0;
   }
 
   .dashboard-view.is-android-app .dashboard-central-shell .app-main:not(.app-main-gallery) {
-    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: 0;
+  }
+
+  .dashboard-view:not(.is-android-app) .dashboard-central-shell .app-main:not(.app-main-gallery) > .dashboard-shell:not(.dashboard-shell-gallery) {
+    padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .dashboard-view.is-android-app .dashboard-central-shell .app-main:not(.app-main-gallery) > .dashboard-shell:not(.dashboard-shell-gallery) {
+    padding-bottom: calc(136px + env(safe-area-inset-bottom, 0px));
   }
 
   .dashboard-view .dashboard-sidebar.explorer-sidebar {
@@ -1635,6 +1643,7 @@ body.resizing * {
     opacity: 1 !important;
     z-index: 300;
     transition: none;
+    padding-top: env(safe-area-inset-top, 0px);
   }
 
   .dashboard-view.is-android-app .dashboard-sidebar.explorer-sidebar.mobile-open .dashboard-sidebar-footer {
@@ -1650,7 +1659,7 @@ body.resizing * {
     right: 10px;
     bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     min-height: 52px;
-    padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 6px;
     border-radius: 22px;
     z-index: 250;
     background: var(--ui-glass-tint), var(--explorer-glass-bg-deep);
@@ -1666,11 +1675,12 @@ body.resizing * {
     align-items: center;
     justify-content: center;
     gap: 2px;
+    min-height: 44px;
     border: 1px solid transparent;
     border-radius: 16px;
     background: transparent;
     color: var(--explorer-muted);
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 500;
     padding: 4px 2px;
     min-width: 0;
@@ -1702,12 +1712,69 @@ body.resizing * {
     display: none;
   }
 
+  .dashboard-view:not(.is-android-app) .fab-create,
+  .dashboard-view:not(.is-android-app) .dashboard-fab {
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    width: 52px;
+    height: 52px;
+  }
+
   .dashboard-view.is-android-app .fab-create,
   .dashboard-view.is-android-app .dashboard-fab {
     right: 14px;
     bottom: calc(74px + env(safe-area-inset-bottom, 0px));
-    width: 46px;
-    height: 46px;
+    width: 52px;
+    height: 52px;
+  }
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .dashboard-view .icon-btn,
+  .dashboard-view .explorer-headroom-controls .dashboard-icon-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .dashboard-view .explorer-headroom .ws-header .icon-btn,
+  .dashboard-view .explorer-headroom .ws-header .explorer-headroom-controls .dashboard-icon-button {
+    width: 38px;
+    min-width: 38px;
+    height: 38px;
+    min-height: 38px;
+    position: relative;
+  }
+
+  .dashboard-view .explorer-headroom .ws-header .icon-btn::after,
+  .dashboard-view .explorer-headroom .ws-header .explorer-headroom-controls .dashboard-icon-button::after {
+    content: '';
+    position: absolute;
+    inset: -3px;
+  }
+
+  .dashboard-view .explorer-headroom .ws-header .seg-btn {
+    min-width: 34px;
+    height: 34px;
+    position: relative;
+  }
+
+  .dashboard-view .explorer-headroom .ws-header .seg-btn::after {
+    content: '';
+    position: absolute;
+    inset: -5px -4px;
+  }
+
+  .dashboard-view .explorer-sidebar .sb-header-actions .icon-btn {
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    min-height: 34px;
+    position: relative;
+  }
+
+  .dashboard-view .explorer-sidebar .sb-header-actions .icon-btn::after {
+    content: '';
+    position: absolute;
+    inset: -5px;
   }
 }
 

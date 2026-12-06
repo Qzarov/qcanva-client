@@ -31,6 +31,7 @@
 import { CheckCheck, Download, FolderHeart, FolderInput, Share2, Trash2, X } from '@lucide/vue';
 import { formatFileSize } from '../../api/drive';
 import { useI18n } from '../../composables/useI18n';
+import { vHint } from '../../directives/hint';
 
 withDefaults(defineProps<{
   selectedCount: number;

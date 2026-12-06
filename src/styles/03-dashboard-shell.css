@@ -834,6 +834,7 @@
   gap: 8px;
 }
 .dashboard-recent-card {
+  position: relative;
   width: 100%;
   min-width: 0;
   min-height: 104px;
@@ -849,6 +850,20 @@
   color: var(--ui-text);
   cursor: pointer;
   text-align: left;
+}
+.dashboard-recent-card:has(> .card-manage) {
+  padding-right: 38px;
+}
+.dashboard-recent-card .card-manage {
+  display: inline-grid;
+  place-items: center;
+  top: 6px;
+  right: 6px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .dashboard .dashboard-recent-card:not(:hover):not(:focus-within) .card-manage {
+    opacity: 0;
+  }
 }
 .dashboard-recent-card:hover {
   border-color: color-mix(in srgb, var(--color-brands) 45%, var(--ui-border));
