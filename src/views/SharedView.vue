@@ -541,10 +541,11 @@ const targetIcon = computed(() => {
 });
 
 const resourceTypeLabel = computed(() => {
-  const type = unlocked.value?.resource?.type || unlocked.value?.targetType;
+  const type: string | undefined = unlocked.value?.resource?.type || unlocked.value?.targetType;
   if (type === 'canvas') return t('driveCanvas');
   if (type === 'text-document') return t('driveDocument');
   if (type === 'html-document') return 'HTML';
+  if (type === 'wishlist') return t('driveWishlist');
   if (type === 'interactive-template') return t('driveBoard');
   return '';
 });
@@ -570,7 +571,7 @@ function isFolderItem(item: PublicShareItemDto): boolean {
 }
 
 function isResourceItem(item: PublicShareItemDto): boolean {
-  return Boolean(item.kind && ['canvas', 'text-document', 'html-document', 'interactive-template', 'board', 'sheet'].includes(item.kind));
+  return Boolean(item.kind && ['canvas', 'text-document', 'html-document', 'interactive-template', 'board', 'sheet', 'wishlist'].includes(item.kind));
 }
 
 const folderEntries = computed<PublicShareItemDto[]>(() => {
@@ -630,7 +631,7 @@ function buildResourceRoute(type: string, id: string) {
   if (type === 'canvas') return { path: `/canvas/${encodeURIComponent(id)}`, query };
   if (type === 'text-document') return { path: `/docs/${encodeURIComponent(id)}`, query };
   if (type === 'html-document') return { path: `/edit/html/${encodeURIComponent(id)}`, query };
-  if (type === 'interactive-template' || type === 'board' || type === 'sheet') {
+  if (type === 'interactive-template' || type === 'board' || type === 'sheet' || type === 'wishlist') {
     return { path: `/templates/${encodeURIComponent(id)}`, query };
   }
   return null;

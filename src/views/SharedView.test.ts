@@ -236,4 +236,28 @@ describe('SharedView (/s/:token)', () => {
     await flushPromises();
     expect(getPublicMock).toHaveBeenLastCalledWith('share-tok-1', { subFolderId: 'fld-sub', subPath: undefined });
   });
+
+  it('routes wishlist items inside a shared folder to /templates/:id?st=...', async () => {
+    getPublicMock.mockResolvedValue({
+      locked: null,
+      token: 'share-tok-1',
+      targetType: 'folder',
+      targetId: 'fld-wl',
+      title: 'Праздники',
+      role: 'viewer',
+      viewHint: 'files',
+      expiresAt: null,
+      authRequired: false,
+      downloadUrl: '/api/s/share-tok-1/download',
+      breadcrumbs: [{ id: null, name: 'Праздники' }],
+      folders: [],
+      items: [
+        { id: 'wl-9', name: 'День рождения', kind: 'wishlist' },
+      ],
+    });
+
+    const w = mountSharedView();
+    await flushPromises();
+    expect(w.find('[data-testid="shared-file-row"] a.sv-row-action').attributes('href')).toBe('/templates/wl-9?st=share-tok-1');
+  });
 });

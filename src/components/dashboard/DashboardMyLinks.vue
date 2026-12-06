@@ -384,6 +384,7 @@ import {
   File,
   FileText,
   Folder,
+  Gift,
   Globe,
   Image as ImageIcon,
   Images,
@@ -515,6 +516,7 @@ function containedItemIcon(obj: OutgoingShareContainedItemDto) {
     case 'text-document': return FileText;
     case 'html-document': return Code;
     case 'sheet': return Table2;
+    case 'wishlist': return Gift;
     case 'canvas':
     case 'board':
     case 'interactive-template': return LayoutGrid;

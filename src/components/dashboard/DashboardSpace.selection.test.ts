@@ -216,6 +216,11 @@ describe('DashboardSpace selection', () => {
       expect(openNewTabBtn.exists()).toBe(true);
       await openNewTabBtn.trigger('click');
       expect(openSpy).toHaveBeenCalledWith('/templates/wl-1', '_blank', 'noopener');
+
+      // Sharing a single wishlist delegates to the dedicated /w/:token wishlist share flow
+      await wrapper.get('[data-space-item="q:wishlist:wl-1"]').trigger('contextmenu');
+      await wrapper.get('[data-ctx-action="share"]').trigger('click');
+      expect(wrapper.emitted('share-wishlist')?.[0]).toEqual(['wl-1']);
     } finally {
       openSpy.mockRestore();
     }

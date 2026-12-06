@@ -125,6 +125,7 @@
           <ResourceIcon
             v-else-if="isResourceKind(row.kind)"
             :kind="row.kind"
+            :template-type="row.templateType"
             :size="16"
           />
           <Video v-else-if="isVideoRow(row)" :size="16" />
@@ -190,6 +191,7 @@ export interface ExplorerTableRow<T = unknown> {
   key: string;
   id: string;
   kind: string;
+  templateType?: string | null;
   name: string;
   updatedAt?: string | null;
   typeLabel?: string;
@@ -330,6 +332,12 @@ function rowTypeLabel(row: ExplorerTableRow): string {
   if (row.kind === 'board') return t('driveBoard');
   if (row.kind === 'sheet') return t('driveSheet');
   if (row.kind === 'wishlist') return t('driveWishlist');
+  if (row.kind === 'interactive-template') {
+    if (row.templateType === 'wishlist') return t('driveWishlist');
+    if (row.templateType === 'trello-board') return t('driveBoard');
+    if (row.templateType === 'dnd-character') return t('driveSheet');
+    return t('interactiveTemplate');
+  }
   return getFileExtension(row.name);
 }
 

@@ -2,6 +2,7 @@
   <article
     v-for="item in items"
     :key="item.id"
+    v-file-info="hoverInfoOf(item)"
     :data-select-key="isLoggedIn ? selectionKey(item) : undefined"
     :data-selected="isSelected(item) || undefined"
     class="canvas-card html-doc-card interactive-template-card"
@@ -45,6 +46,9 @@ import { Folder } from '@lucide/vue';
 import ResourceIcon from '../ResourceIcon.vue';
 import DashboardResourceMenu from './DashboardResourceMenu.vue';
 import ResourceThumb from './ResourceThumb.vue';
+import { useI18n } from '../../composables/useI18n';
+import { formatFileDateTime } from '../../dashboard/file-info';
+import { vFileInfo, type FileInfo } from '../../directives/fileInfo';
 import type { DashboardResourceAction, DashboardResourceActionItem } from './resource-card.types';
 
 type InteractiveTemplateRecord = any;
@@ -74,10 +78,23 @@ const emit = defineEmits<{
   'contextmenu': [event: MouseEvent, item: InteractiveTemplateRecord];
 }>();
 
+const { t, locale } = useI18n();
+
 const isMultiSelected = computed(() => {
   const count = props.selectedCount ?? props.selectedKeys?.length ?? 0;
   return count > 1;
 });
+
+function hoverInfoOf(item: InteractiveTemplateRecord): FileInfo {
+  const modified = formatFileDateTime(item.updatedAt, locale.value) || props.formatDate(item.updatedAt);
+  return {
+    title: item.title || t('untitled'),
+    rows: [
+      [t('fileInfoType'), props.interactiveTemplateTypeLabel(item.templateType)],
+      [t('fileInfoModified'), modified],
+    ],
+  };
+}
 
 function onManageClick(event: MouseEvent, item: InteractiveTemplateRecord): void {
   emit('open-context-menu', event, item);

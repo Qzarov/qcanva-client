@@ -785,6 +785,7 @@
           @gone="leaveSpaceSection"
           @move="onSpaceMoveKeys"
           @delete="bulkDelete"
+          @share-wishlist="(id) => openResourceShareModal('interactive-template', id)"
           @show-multiselect-bar="onShowMultiselectBar"
           @feedback="setFeedback"
         />
@@ -4589,7 +4590,7 @@ export default defineComponent({
       const resources: UnifiedMoveResourceRef[] = [];
       for (const r of payload.resources ?? []) {
         if (r?.kind && r?.id) {
-          const mappedType = r.kind === 'board' || r.kind === 'sheet' ? 'interactive-template' : (r.kind as FolderItem['type']);
+          const mappedType = r.kind === 'board' || r.kind === 'sheet' || r.kind === 'wishlist' ? 'interactive-template' : (r.kind as FolderItem['type']);
           resources.push({ type: mappedType, id: r.id });
         }
       }
@@ -7269,8 +7270,10 @@ export default defineComponent({
           type: r.type,
           id: r.id,
           title: r.title,
+          updatedAt: r.updatedAt ?? null,
           openedAt: r.openedAt,
           folderId: null,
+          templateType: r.templateType ?? null,
         })),
         [],
         { sourceLabel: t('qSpace'), t, selectionKey, albumMemberships: albumMemberships.value },
@@ -8036,6 +8039,9 @@ export default defineComponent({
         'drive-file',
         'file',
         'interactive-template',
+        'board',
+        'sheet',
+        'wishlist',
       ]);
       const singleIsHomeRoot = items.length === 1 && isHomeRootContextItem(first);
       if (singleIsHomeRoot) {
@@ -8096,7 +8102,12 @@ export default defineComponent({
       const deleteLabel = singleIsSpace && singleSpace && singleSpace.role !== 'owner'
         ? t('spaceLeave')
         : '';
-      const canDelete = items.length === 1 && first.kind === 'interactive-template'
+      const canDelete = items.length === 1 && (
+        first.kind === 'interactive-template'
+        || first.kind === 'board'
+        || first.kind === 'sheet'
+        || first.kind === 'wishlist'
+      )
         ? (() => {
             const tpl = interactiveTemplateItems.value.find((item) => item.id === first.id);
             return tpl ? tpl.role === 'owner' : true;
@@ -8963,8 +8974,8 @@ export default defineComponent({
         } else if (item.kind === 'drive-file' || item.kind === 'file' || item.key.startsWith('drive-file:')) {
           const id = item.id || item.key.replace(/^drive-file:/, '');
           if (id) fileIds.push(id);
-        } else if (item.kind && (resourceKinds.has(item.kind as FolderItem['type']) || item.kind === 'board' || item.kind === 'sheet')) {
-          const mappedType: FolderItem['type'] = item.kind === 'board' || item.kind === 'sheet'
+        } else if (item.kind && (resourceKinds.has(item.kind as FolderItem['type']) || item.kind === 'board' || item.kind === 'sheet' || item.kind === 'wishlist')) {
+          const mappedType: FolderItem['type'] = item.kind === 'board' || item.kind === 'sheet' || item.kind === 'wishlist'
             ? 'interactive-template'
             : (item.kind as FolderItem['type']);
           const id = item.id || item.key.replace(/^[^:]+:/, '');
@@ -9074,7 +9085,7 @@ export default defineComponent({
         folderFilesRefreshKey.value += 1;
         return;
       }
-      if (item.kind === 'interactive-template') {
+      if (item.kind === 'interactive-template' || item.kind === 'board' || item.kind === 'sheet' || item.kind === 'wishlist') {
         await runAction('rename-interactive-template', () => interactiveTemplates.update(item.id!, { title: nextName }), t('save'));
         await load({ showLoading: false });
       }

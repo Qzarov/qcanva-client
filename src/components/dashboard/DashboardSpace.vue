@@ -499,6 +499,7 @@ const emit = defineEmits<{
   gone: [];
   move: [keys: string[]];
   delete: [keys: string[]];
+  'share-wishlist': [templateId: string];
   'show-multiselect-bar': [payload: { x: number; y: number; keys: string[] }];
   'drop-on-folder': [folderId: string, payload: GroupDragPayload];
   feedback: [type: 'success' | 'error', message: string];
@@ -666,7 +667,7 @@ function matchesExternalTypes(item: SpaceFeedItem): boolean {
     if (tId === 'canvas') return item.kind === 'canvas';
     if (tId === 'html' || tId === 'html-document') return item.kind === 'html-document';
     if (tId === 'doc' || tId === 'document' || tId === 'text-document') return item.kind === 'text-document' || isMarkdown(item);
-    if (tId === 'board' || tId === 'interactive-template') return item.kind === 'board' || item.kind === 'sheet' || item.kind === 'interactive-template';
+    if (tId === 'board' || tId === 'interactive-template') return item.kind === 'board' || item.kind === 'sheet' || item.kind === 'wishlist' || item.kind === 'interactive-template';
     if (tId === 'photo') return isPicture(item);
     if (tId === 'video') return isVideo(item);
     if (tId === 'media') return isPicture(item) || isVideo(item);
@@ -931,6 +932,7 @@ const resourceKindLabel = (item: SpaceFeedItem) => {
   if (item.kind === 'html-document') return t('htmlDocument');
   if (item.kind === 'board') return t('driveBoard');
   if (item.kind === 'sheet') return t('driveSheet');
+  if (item.kind === 'wishlist') return t('driveWishlist');
   return t('interactiveTemplate');
 };
 const resourceInfoOf = (item: SpaceFeedItem) => ({
@@ -1813,6 +1815,17 @@ function onCtxOpenNewTab(entry: ExplorerContextMenuItem): void {
 }
 
 async function onCtxShare(): Promise<void> {
+  // Single wishlist keeps its dedicated surprise-protected /w/:token share dialog.
+  if (
+    !ctxMenu.folder
+    && ctxMenu.items.length === 1
+    && ctxMenu.items[0]!.origin === 'qspace'
+    && ctxMenu.items[0]!.kind === 'wishlist'
+    && ctxMenu.items[0]!.id
+  ) {
+    emit('share-wishlist', ctxMenu.items[0]!.id);
+    return;
+  }
   const folderId = qspaceFolderIdOf(ctxMenu.folder);
   const yandexFolderPath = yandexFolderPathOf(ctxMenu.folder);
   const fileIds = ctxMenu.items

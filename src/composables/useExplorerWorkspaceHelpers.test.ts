@@ -13,7 +13,7 @@ const memberships: SpaceMembershipsResponse = {
       sourceFolderIds: ['f-trip'],
       coveredFolderIds: ['f-trip', 'f-trip-day1'],
       itemFileIds: ['file-direct'],
-      itemResourceKeys: ['canvas:cv-1', 'board:tpl-board', 'sheet:tpl-sheet', 'text-document:doc-1'],
+      itemResourceKeys: ['canvas:cv-1', 'board:tpl-board', 'sheet:tpl-sheet', 'wishlist:tpl-wl', 'text-document:doc-1'],
       yandexSourcePaths: ['/Photos'],
       yandexItemPaths: ['/Docs/itinerary.pdf'],
     },
@@ -58,6 +58,12 @@ describe('useExplorerWorkspaceHelpers (#16 album memberships)', () => {
     expect(resolveAlbumsForItem({ kind: 'interactive-template', id: 'tpl-sheet', folderId: null }, memberships)).toEqual([
       { id: 'alb-trip', name: 'Поездка 2026', inherited: false },
     ]);
+    expect(resolveAlbumsForItem({ kind: 'interactive-template', id: 'tpl-wl', folderId: null }, memberships)).toEqual([
+      { id: 'alb-trip', name: 'Поездка 2026', inherited: false },
+    ]);
+    expect(resolveAlbumsForItem({ kind: 'wishlist', id: 'tpl-wl', folderId: null }, memberships)).toEqual([
+      { id: 'alb-trip', name: 'Поездка 2026', inherited: false },
+    ]);
     expect(resolveAlbumsForItem({ kind: 'html-document', id: 'html-in-folder', folderId: 'f-trip' }, memberships)).toEqual([
       { id: 'alb-trip', name: 'Поездка 2026', inherited: true },
     ]);
@@ -80,7 +86,10 @@ describe('useExplorerWorkspaceHelpers (#16 album memberships)', () => {
     const t = (key: string) => key;
     const rows = buildFolderExplorerTableRows(
       [{ id: 'f-trip-day1', name: 'День 1', updatedAt: '2026-12-01T10:00:00Z' }],
-      [{ type: 'canvas', id: 'cv-1', title: 'План', folderId: 'unrelated' }],
+      [
+        { type: 'canvas', id: 'cv-1', title: 'План', folderId: 'unrelated' },
+        { type: 'interactive-template', id: 'tpl-wl', title: 'День рождения', templateType: 'wishlist', folderId: 'unrelated' },
+      ],
       [
         {
           id: 'file-direct',
@@ -109,6 +118,12 @@ describe('useExplorerWorkspaceHelpers (#16 album memberships)', () => {
       { id: 'alb-trip', name: 'Поездка 2026', inherited: true },
     ]);
     expect(rows.find((r) => r.key === 'canvas:cv-1')?.albumNames).toEqual([
+      { id: 'alb-trip', name: 'Поездка 2026', inherited: false },
+    ]);
+    const wlRow = rows.find((r) => r.key === 'interactive-template:tpl-wl');
+    expect(wlRow?.templateType).toBe('wishlist');
+    expect(wlRow?.typeLabel).toBe('driveWishlist');
+    expect(wlRow?.albumNames).toEqual([
       { id: 'alb-trip', name: 'Поездка 2026', inherited: false },
     ]);
     expect(rows.find((r) => r.key === 'drive-file:file-direct')?.albumNames).toEqual([

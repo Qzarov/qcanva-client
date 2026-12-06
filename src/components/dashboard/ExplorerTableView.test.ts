@@ -58,4 +58,29 @@ describe('ExplorerTableView (#7 tag hash stripping & #2/#3 row menu)', () => {
     expect(wrapper.find('[data-row-menu-btn="file:1"]').exists()).toBe(false);
     expect(wrapper.find('[data-row-menu-btn="file:2"]').exists()).toBe(false);
   });
+
+  it('renders wishlist icon and type label for interactive-template wishlist rows', () => {
+    const wrapper = mount(ExplorerTableView, {
+      props: {
+        rows: [
+          {
+            key: 'interactive-template:wl-1',
+            id: 'wl-1',
+            kind: 'interactive-template',
+            templateType: 'wishlist',
+            name: 'День рождения',
+            updatedAt: '2026-12-03T10:00:00Z',
+            sizeBytes: null,
+            sourceLabel: 'Q Space',
+            albumNames: [{ id: 'a1', name: 'Праздники' }],
+            raw: {},
+          },
+        ],
+      },
+    });
+    const row = wrapper.get('[data-row-key="interactive-template:wl-1"]');
+    expect(row.get('.resource-icon').attributes('data-resource-kind')).toBe('wishlist');
+    expect(row.text()).toContain('Вишлист');
+    expect(row.get('.album-pill').text()).toBe('Праздники');
+  });
 });

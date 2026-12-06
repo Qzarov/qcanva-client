@@ -242,13 +242,24 @@ export interface ResourceLike {
   templateType?: string | null;
 }
 
-export function resourceTypeLabel(type: string, t: (key: any) => string): string {
+export function resourceTypeLabel(
+  type: string,
+  t: (key: any) => string,
+  templateType?: string | null,
+): string {
   switch (type) {
     case 'folder': return t('group');
     case 'canvas': return t('canvas');
     case 'html-document': return 'HTML';
     case 'text-document': return t('document');
-    case 'interactive-template': return t('interactiveTemplate');
+    case 'board': return t('driveBoard');
+    case 'sheet': return t('driveSheet');
+    case 'wishlist': return t('driveWishlist');
+    case 'interactive-template':
+      if (templateType === 'wishlist') return t('driveWishlist');
+      if (templateType === 'trello-board') return t('driveBoard');
+      if (templateType === 'dnd-character') return t('driveSheet');
+      return t('interactiveTemplate');
     case 'drive-file': return t('driveFile');
     default: return t('driveFile');
   }
@@ -337,10 +348,16 @@ export function resolveAlbumsForItem(
     } else {
       let direct = false;
       if (id) {
-        if (kind === 'interactive-template') {
+        if (
+          kind === 'interactive-template'
+          || kind === 'board'
+          || kind === 'sheet'
+          || kind === 'wishlist'
+        ) {
           direct =
             itemResourceKeys.includes(`board:${id}`)
             || itemResourceKeys.includes(`sheet:${id}`)
+            || itemResourceKeys.includes(`wishlist:${id}`)
             || itemResourceKeys.includes(`interactive-template:${id}`)
             || (Boolean(target.templateType) && itemResourceKeys.includes(`${target.templateType}:${id}`));
         } else {
@@ -403,9 +420,10 @@ export function buildFolderExplorerTableRows(
       key: opts.selectionKey(item),
       id: item.id,
       kind: item.type,
+      templateType: item.templateType ?? null,
       name: item.title || item.name || opts.t('untitled'),
       updatedAt: item.updatedAt || (item.openedAt ? new Date(item.openedAt).toISOString() : null),
-      typeLabel: resourceTypeLabel(item.type, opts.t),
+      typeLabel: resourceTypeLabel(item.type, opts.t, item.templateType),
       sizeBytes: null,
       sourceLabel: opts.sourceLabel,
       albumNames: resolveAlbumsForItem(
