@@ -1860,4 +1860,77 @@ describe('DrivePhotos', () => {
 
     listPageSpy.mockRestore();
   });
+
+  it('Batch 15 (#8.3, #8.5): applies searchTypeFilter to feed & search results, resets tag badge on clear/reset, and offsets strip height', async () => {
+    const imgItem = mkItem(1, { fileId: 'f-img-1', kind: 'photo', name: 'sunset.jpg' });
+    const vidItem = mkItem(2, { fileId: 'f-vid-1', kind: 'video', name: 'sunset.mp4', mime: 'video/mp4' });
+    searchMock.mockResolvedValue({ items: [imgItem, vidItem], nextCursor: null });
+
+    const w = mount(DrivePhotos, {
+      attachTo: document.body,
+      props: { activeSection: 'library' },
+      slots: {
+        'filters-strip': `
+          <template #filters-strip="strip">
+            <div data-test-strip>
+              <button v-if="strip.types.length || strip.tags.length" data-test-reset @click="strip.resetAll()">Reset</button>
+            </div>
+          </template>
+        `,
+      },
+      global: {
+        stubs: {
+          PhotosFeed: FeedStub,
+          PhotoViewer: ViewerStub,
+          PhotoPanel: PanelStub,
+          PhotosViewBar: true,
+          PhotosPeopleGrid: true,
+          PhotosTrash: true,
+          PhotoUploadModal: true,
+          UnifiedSharePanel: true,
+          GalleryUploadFolderPicker: true,
+          FloatingMultiselectBar: true,
+          YandexFolderPicker: true,
+        },
+      },
+    });
+    await flushPromises();
+
+    // Initially no active filter strip -> --dp-strip-h is 0px
+    expect(w.get('[data-drive-photos]').classes()).not.toContain('has-filters-strip');
+    expect((w.get('[data-drive-photos]').element as HTMLElement).style.getPropertyValue('--dp-strip-h')).toBe('0px');
+
+    // Open Gallery Filters popover and select "Видео"
+    await w.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await flushPromises();
+    document.body.querySelector<HTMLButtonElement>('[data-testid="s2-filter-popover"] [data-s2-type-chip="video"]')?.click();
+    await flushPromises();
+
+    // Feed filter updates to 'video' and strip offset becomes non-zero
+    expect((w.findComponent(FeedStub).props('params') as { filter: string }).filter).toBe('video');
+    expect(w.get('[data-drive-photos]').classes()).toContain('has-filters-strip');
+    expect((w.get('[data-drive-photos]').element as HTMLElement).style.getPropertyValue('--dp-strip-h')).not.toBe('0px');
+
+    // Search results are filtered to video only
+    await typeQuery(w, 'sunset');
+    expect(w.findAll('[data-testid="photos-search-grid"] [data-file-id]').map((n) => n.attributes('data-file-id'))).toEqual(['f-vid-1']);
+
+    // Selecting a tag in Gallery Filters updates badge, and resetAll clears both type & tag so badge disappears (no stuck '1')
+    if (!document.body.querySelector('[data-testid="s2-filter-popover"]')) {
+      await w.get('[data-testid="s2-filter-toggle"]').trigger('click');
+      await flushPromises();
+    }
+    const firstTag = document.body.querySelector<HTMLButtonElement>('[data-testid="s2-filter-popover"] [data-s2-tag-chip]');
+    expect(firstTag).not.toBeNull();
+    firstTag!.click();
+    await flushPromises();
+    expect(w.find('[data-testid="s2-filter-count"]').exists()).toBe(true);
+
+    await w.get('[data-test-reset]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-testid="s2-filter-count"]').exists()).toBe(false);
+    expect((w.findComponent(FeedStub).props('params') as { filter: string }).filter).toBe('all');
+    expect(w.get('[data-drive-photos]').classes()).not.toContain('has-filters-strip');
+    expect((w.get('[data-drive-photos]').element as HTMLElement).style.getPropertyValue('--dp-strip-h')).toBe('0px');
+  });
 });

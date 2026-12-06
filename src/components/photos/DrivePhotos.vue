@@ -2,6 +2,8 @@
   <section
     ref="rootEl"
     class="drive-photos"
+    :class="{ 'has-filters-strip': hasActiveFiltersStrip }"
+    :style="{ '--dp-strip-h': filtersStripHeightCss }"
     data-drive-photos
     @keydown="onRootKeydown"
   >
@@ -31,6 +33,7 @@
           v-model="query"
           v-model:scope-mode="searchScopeMode"
           v-model:type-filter="searchTypeFilter"
+          :selected-tags="searchSelectedTags"
           in-gallery
           :scope-label="scopeLabel"
           :albums="inlineSearchAlbums"
@@ -38,11 +41,12 @@
           :items="inlineSearchItems"
           :ml-tags="suggestedTags"
           :loading="searchLoading"
-          @select-tag="selectSuggestedTag"
+          @update:selected-tags="onUpdateSearchSelectedTags"
           @select-album="onOpenAlbum"
           @select-folder="onSearchSelectFolder"
           @open-item="onSearchOpenItem"
           @submit="runSearchNow"
+          @reset-filters="onGalleryStripResetAll"
         />
 
         <button
@@ -185,17 +189,20 @@
 
     <div
       v-if="$slots['filters-strip']"
+      ref="filtersStripSlotEl"
       class="dp-filters-strip-slot"
-      :class="{ 'is-hidden': isTopChromeHidden }"
+      :class="{ 'is-hidden': isTopChromeHidden, 'is-empty': !hasActiveFiltersStrip }"
       @pointerdown="revealTopChrome"
     >
       <slot
         name="filters-strip"
         :types="galleryStripTypes"
+        :tags="searchSelectedTags"
         :scope-label="galleryStripScopeLabel"
         :scope-mode="searchScopeMode"
         :favorites="galleryStripFavorites"
         :remove-type="onGalleryStripRemoveType"
+        :remove-tag="onGalleryStripRemoveTag"
         :remove-scope="onGalleryStripRemoveScope"
         :remove-favorites="onGalleryStripRemoveFavorites"
         :reset-all="onGalleryStripResetAll"
@@ -845,7 +852,7 @@ import {
   Users,
   X,
 } from '@lucide/vue';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useSlots, watch } from 'vue';
 import { getCurrentUser, resourceFolders, type ResourceFolderSummary } from '../../api/client';
 import { downloadDriveFile, driveApi, resolveDownloadUrl } from '../../api/drive';
 import {
@@ -1478,7 +1485,7 @@ function abortYandexLoadMore(): void {
 }
 
 const yandexFeedItems = computed<YandexViewerMediaItem[]>(() =>
-  yandexRawItems.value.map(yandexItemToViewerMedia),
+  yandexRawItems.value.map(yandexItemToViewerMedia).filter(matchesSearchTypeFilter),
 );
 
 let albumLoadSeq = 0;
@@ -1742,7 +1749,21 @@ const panelItem = computed<ViewerMediaItem | null>(() => {
 });
 const isPanelItemYandex = computed(() => isYandexFileId(panelId.value) || isYandexFileId(panelItem.value?.fileId));
 
+const query = ref('');
+const searchQuery = ref('');
+const searchScopeMode = ref<InlineSearchScopeMode>('current');
+const searchTypeFilter = ref<InlineSearchTypeFilter>('all');
+const searchSelectedTags = ref<string[]>([]);
+
+function matchesSearchTypeFilter(item: Pick<ViewerMediaItem, 'kind'>): boolean {
+  if (searchTypeFilter.value === 'photo') return item.kind !== 'video';
+  if (searchTypeFilter.value === 'video') return item.kind === 'video';
+  return true;
+}
+
 const effectiveFeedFilter = computed<PhotosViewState['filter']>(() => {
+  if (searchTypeFilter.value === 'photo') return 'photo';
+  if (searchTypeFilter.value === 'video') return 'video';
   if (effectiveAlbumId.value || props.externalFolderId || isYandexMode.value) return 'all';
   if (props.activeSection === 'photos') return 'photo';
   if (props.activeSection === 'videos') return 'video';
@@ -1794,10 +1815,6 @@ const effectiveCaptionOnTile = computed(() => (
 // ----- search (unified S2 inline search + live CLIP/hybrid POST /api/photos/search) -----
 
 type SearchError = '' | 'unavailable' | 'failed';
-const query = ref('');
-const searchQuery = ref('');
-const searchScopeMode = ref<InlineSearchScopeMode>('current');
-const searchTypeFilter = ref<InlineSearchTypeFilter>('all');
 const searchItems = shallowRef<FeedItem[]>([]);
 const searchCursor = ref<string | null>(null);
 const searchLoading = ref(false);
@@ -1820,19 +1837,83 @@ const scopeLabel = computed<string>(() => {
   return t('galleryLibrary');
 });
 
+const slots = useSlots();
+const filtersStripSlotEl = ref<HTMLElement | null>(null);
+const filtersStripMeasuredHeight = ref(0);
+let filtersStripResizeObserver: ResizeObserver | null = null;
+
 const galleryStripTypes = computed<string[]>(() =>
   searchTypeFilter.value && searchTypeFilter.value !== 'all' ? [searchTypeFilter.value] : [],
 );
 const galleryStripFavorites = computed<boolean>(() =>
-  props.activeSection === 'favorites' && (searchActive.value || galleryStripTypes.value.length > 0),
+  props.activeSection === 'favorites' && (searchActive.value || galleryStripTypes.value.length > 0 || searchSelectedTags.value.length > 0),
 );
 const galleryStripScopeLabel = computed<string | null>(() => {
   if (searchScopeMode.value !== 'current') return null;
-  if (!searchActive.value && galleryStripTypes.value.length === 0) return null;
+  if (!searchActive.value && galleryStripTypes.value.length === 0 && searchSelectedTags.value.length === 0) return null;
   return scopeLabel.value || null;
 });
+const hasActiveFiltersStrip = computed<boolean>(() => (
+  Boolean(slots['filters-strip'])
+  && (
+    galleryStripTypes.value.length > 0
+    || searchSelectedTags.value.length > 0
+    || galleryStripFavorites.value
+    || Boolean(galleryStripScopeLabel.value)
+  )
+));
+const filtersStripHeightCss = computed<string>(() => {
+  if (!hasActiveFiltersStrip.value) return '0px';
+  const measured = Math.round(filtersStripMeasuredHeight.value);
+  return `${measured > 0 ? measured : 38}px`;
+});
+
+function syncFiltersStripHeight(): void {
+  const el = filtersStripSlotEl.value;
+  if (!el || !hasActiveFiltersStrip.value) {
+    filtersStripMeasuredHeight.value = 0;
+    return;
+  }
+  const rect = el.getBoundingClientRect();
+  filtersStripMeasuredHeight.value = rect.height || el.offsetHeight || 0;
+}
+
+watch([filtersStripSlotEl, hasActiveFiltersStrip], async ([el, active]) => {
+  filtersStripResizeObserver?.disconnect();
+  filtersStripResizeObserver = null;
+  if (!active || !el) {
+    filtersStripMeasuredHeight.value = 0;
+    return;
+  }
+  await nextTick();
+  syncFiltersStripHeight();
+  if (typeof ResizeObserver !== 'undefined') {
+    filtersStripResizeObserver = new ResizeObserver(() => {
+      syncFiltersStripHeight();
+    });
+    filtersStripResizeObserver.observe(el);
+  }
+}, { immediate: true });
+
+function onUpdateSearchSelectedTags(nextTags: string[]): void {
+  const cleaned = [...new Set(nextTags.map((tItem) => tItem.trim().replace(/^#+/, '').trim()).filter(Boolean))];
+  searchSelectedTags.value = cleaned;
+  if (!cleaned.length) {
+    if (query.value.trim()) clearSearch();
+    return;
+  }
+  inlineSearchRef.value?.close?.();
+  cancelSearchTimer();
+  query.value = cleaned.join(' ');
+  startSearch();
+}
 function onGalleryStripRemoveType(): void {
   searchTypeFilter.value = 'all';
+}
+function onGalleryStripRemoveTag(tag: string): void {
+  const lower = tag.trim().replace(/^#+/, '').trim().toLowerCase();
+  const remaining = searchSelectedTags.value.filter((item) => item.toLowerCase() !== lower);
+  onUpdateSearchSelectedTags(remaining);
 }
 function onGalleryStripRemoveScope(): void {
   searchScopeMode.value = 'global';
@@ -1842,6 +1923,7 @@ function onGalleryStripRemoveFavorites(): void {
 }
 function onGalleryStripResetAll(): void {
   searchTypeFilter.value = 'all';
+  searchSelectedTags.value = [];
   searchScopeMode.value = 'global';
   clearSearch();
 }
@@ -1903,15 +1985,15 @@ function matchesYandexSearchQuery(item: ViewerMediaItem, qLower: string): boolea
 const scopedSearchItems = computed<ViewerMediaItem[]>(() => {
   const qLower = searchQuery.value.trim().toLowerCase();
   if (isYandexScopedSearch.value) {
-    if (!qLower) return yandexFeedItems.value;
-    return yandexFeedItems.value.filter((it) => matchesYandexSearchQuery(it, qLower));
+    if (!qLower) return yandexFeedItems.value.filter(matchesSearchTypeFilter);
+    return yandexFeedItems.value.filter((it) => matchesSearchTypeFilter(it) && matchesYandexSearchQuery(it, qLower));
   }
-  const qspaceFiltered = searchItems.value.filter(itemMatchesScope);
+  const qspaceFiltered = searchItems.value.filter((it) => itemMatchesScope(it) && matchesSearchTypeFilter(it));
   let yandexPool: readonly ViewerMediaItem[] = [];
   if (searchScopeMode.value !== 'current' || (!effectiveAlbumId.value && !props.externalFolderId && !isYandexMode.value)) {
-    yandexPool = yandexLib.items.value.filter(matchesActiveSectionScope);
+    yandexPool = yandexLib.items.value.filter((it) => matchesActiveSectionScope(it) && matchesSearchTypeFilter(it));
   } else if (effectiveAlbumId.value && albumYandexFeedItems.value.length > 0) {
-    yandexPool = albumYandexFeedItems.value;
+    yandexPool = albumYandexFeedItems.value.filter(matchesSearchTypeFilter);
   }
   if (yandexPool.length === 0 || !qLower) return qspaceFiltered;
   const yMatches = yandexPool.filter((it) => matchesYandexSearchQuery(it, qLower));
@@ -2048,12 +2130,14 @@ function runSearchNow(): void {
 function clearSearch(): void {
   cancelSearchTimer();
   query.value = '';
+  searchSelectedTags.value = [];
   endSearch();
 }
 
 function selectSuggestedTag(tag: string): void {
   const clean = tag.trim().replace(/^#+/, '').trim();
   if (!clean) return;
+  searchSelectedTags.value = [clean];
   inlineSearchRef.value?.close?.();
   cancelSearchTimer();
   query.value = clean;
@@ -2093,6 +2177,7 @@ watch(query, (value) => {
   cancelSearchTimer();
   const trimmed = value.trim();
   if (trimmed === '') {
+    if (searchSelectedTags.value.length > 0) searchSelectedTags.value = [];
     if (searchActive.value) endSearch();
     return;
   }
@@ -4108,6 +4193,8 @@ function onPanelChanged(change: { fileId: string; favorite?: boolean; albumIds?:
 
 onBeforeUnmount(() => {
   stopDrag?.();
+  filtersStripResizeObserver?.disconnect();
+  filtersStripResizeObserver = null;
   cancelCloseCtxAlbums();
   clearPointerInsideCtx();
   detachCtxListeners();
@@ -4197,6 +4284,9 @@ onBeforeUnmount(() => {
   right: 0;
   z-index: 24;
   transition: transform 0.22s ease, opacity 0.2s ease;
+}
+.dp-filters-strip-slot.is-empty {
+  pointer-events: none;
 }
 .dp-filters-strip-slot.is-hidden {
   transform: translateY(calc(-100% - var(--dp-top-h, 50px)));
@@ -4409,7 +4499,7 @@ onBeforeUnmount(() => {
 
 .dp-float-sort {
   position: absolute;
-  top: calc(var(--dp-top-h, 50px) + 7px);
+  top: calc(var(--dp-top-h, 50px) + var(--dp-strip-h, 0px) + 7px);
   right: 64px;
   z-index: 12;
   transition: top 0.22s ease;
@@ -4419,7 +4509,7 @@ onBeforeUnmount(() => {
 }
 
 .dp-search-grid {
-  padding-top: calc(var(--dp-top-h, 50px) + 6px);
+  padding-top: calc(var(--dp-top-h, 50px) + var(--dp-strip-h, 0px) + 6px);
 }
 
 .dp-feed {

@@ -1322,7 +1322,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
 
     const floatSortMatch = drivePhotosSource.match(/\.dp-float-sort\s*\{([^}]*)\}/);
     expect(floatSortMatch).not.toBeNull();
-    expect(floatSortMatch![1]).toContain('top: calc(var(--dp-top-h, 50px) + 7px);');
+    expect(floatSortMatch![1]).toContain('top: calc(var(--dp-top-h, 50px) + var(--dp-strip-h, 0px) + 7px);');
     expect(floatSortMatch![1]).toContain('z-index: 12;');
     expect(floatSortMatch![1]).toContain('transition: top 0.22s ease;');
 

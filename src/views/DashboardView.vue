@@ -849,10 +849,12 @@
           <template #filters-strip="strip">
             <ActiveFiltersStrip
               :types="strip.types"
+              :tags="strip.tags"
               :scope-label="strip.scopeLabel"
               :scope-mode="strip.scopeMode"
               :favorites="strip.favorites"
               @remove-type="strip.removeType"
+              @remove-tag="strip.removeTag"
               @remove-scope="strip.removeScope"
               @remove-favorites="strip.removeFavorites"
               @reset-all="strip.resetAll"
