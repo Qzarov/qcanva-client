@@ -45,7 +45,8 @@ export function useDriveNavigation(options: {
       case 'text-document': router.push(`/docs/${item.id}`); break;
       case 'html-document': router.push(`/edit/html/${item.id}`); break;
       case 'board':
-      case 'sheet': router.push(`/templates/${item.id}`); break;
+      case 'sheet':
+      case 'wishlist': router.push(`/templates/${item.id}`); break;
       case 'file':
         if (options.onOpenMarkdown && isMarkdownFile(item)) {
           await options.onOpenMarkdown(item);

@@ -11,14 +11,14 @@
 
 <script setup lang="ts">
 import { computed, type Component } from 'vue';
-import { File as FileIcon, FileCode2, FileText, LayoutTemplate, SquareKanban, Swords, Workflow } from '@lucide/vue';
+import { File as FileIcon, FileCode2, FileText, Gift, LayoutTemplate, SquareKanban, Swords, Workflow } from '@lucide/vue';
 import { resourceIconKey, type ResourceIconKey } from './resource-icon';
 
 const props = withDefaults(
   defineProps<{
-    /** canvas | text-document | html-document | interactive-template | board | sheet | file */
+    /** canvas | text-document | html-document | interactive-template | board | sheet | wishlist | file */
     kind: string | null | undefined;
-    /** For an interactive template: trello-board / dnd-character. */
+    /** For an interactive template: trello-board / dnd-character / wishlist. */
     templateType?: string | null;
     size?: number;
   }>(),
@@ -31,6 +31,7 @@ const ICONS: Record<ResourceIconKey, Component> = {
   'html-document': FileCode2,
   board: SquareKanban,
   sheet: Swords,
+  wishlist: Gift,
   template: LayoutTemplate,
   file: FileIcon,
 };

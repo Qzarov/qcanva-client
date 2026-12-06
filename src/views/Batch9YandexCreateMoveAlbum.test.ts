@@ -512,7 +512,7 @@ describe('Batch 9: B-040 Create submenu, B-041 Yandex->QSpace transfer, B-042 Fi
     await wrapper.get('[data-ctx-action="create-submenu"]').trigger('mouseenter');
     await nextTick();
     const optionIds = Array.from(document.body.querySelectorAll('[data-ctx-create-option]')).map((el) => el.getAttribute('data-ctx-create-option'));
-    expect(optionIds).toEqual(['folder', 'markdown', 'canvas', 'html', 'board', 'sheet']);
+    expect(optionIds).toEqual(['folder', 'markdown', 'canvas', 'html', 'board', 'sheet', 'wishlist']);
 
     // Create subfolder via prompt
     vi.mocked(promptDialog).mockResolvedValueOnce('Новая подпапка');
@@ -536,6 +536,9 @@ describe('Batch 9: B-040 Create submenu, B-041 Yandex->QSpace transfer, B-042 Fi
 
     await vm.onCtxMenuCreateItem('sheet', [{ key: 'folder:folder-home', id: 'folder-home', kind: 'folder', name: 'Q Disk' }]);
     expect(interactiveTemplates.create).toHaveBeenCalledWith(expect.objectContaining({ templateType: 'dnd-character' }));
+
+    await vm.onCtxMenuCreateItem('wishlist', [{ key: 'folder:folder-home', id: 'folder-home', kind: 'folder', name: 'Q Disk' }]);
+    expect(interactiveTemplates.create).toHaveBeenCalledWith(expect.objectContaining({ templateType: 'wishlist', title: 'Мой вишлист' }));
 
     // 2) Read-only shared folder -> Создать ▸ hidden
     vm.onGalleryFolderContextMenu({ event: new MouseEvent('contextmenu', { clientX: 80, clientY: 80 }), folderId: 'folder-ro' });

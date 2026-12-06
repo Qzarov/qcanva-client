@@ -722,6 +722,7 @@ import { defineComponent, ref, shallowRef, computed, onMounted, onUnmounted, nex
 import { confirmRestoreRevision } from '../composables/appDialog';
 import { useRoute, useRouter } from 'vue-router';
 import { accessRequests, ApiError, auth, canvas as canvasApi, getCurrentUser, htmlDocuments as htmlDocumentsApi, interactiveTemplates, isAuthenticated, isAdmin, setToken, textDocuments as textDocumentsApi, type InteractiveTemplate } from '../api/client';
+import { isCanvasImportableTemplate } from '../canvas/importableTemplates';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import ChatPanel from '../components/ChatPanel.vue';
 import AccountMenu from '../components/AccountMenu.vue';
@@ -1184,11 +1185,12 @@ export default defineComponent({
       templateImportOpen.value = !templateImportOpen.value;
       if (!templateImportOpen.value || templateImportItems.value.length) return;
       templateImportLoading.value = true;
-      try { templateImportItems.value = (await interactiveTemplates.list()).templates; }
+      try { templateImportItems.value = (await interactiveTemplates.list()).templates.filter(isCanvasImportableTemplate); }
       catch (error: any) { showToast(error?.message || t('failedLoadTemplates'), 'error'); }
       finally { templateImportLoading.value = false; }
     };
     const importTemplateToCanvas = (template: InteractiveTemplate) => {
+      if (!isCanvasImportableTemplate(template)) return;
       if (template.templateType === 'trello-board') {
         canvasRef.value?.addBoardPreview?.({ boardId: template.id, title: template.title });
       } else {

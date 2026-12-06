@@ -44,8 +44,20 @@ vi.mock('../api/client', () => ({
   },
   interactiveTemplates: {
     list: vi.fn().mockResolvedValue({ templates: [] }),
+    get: vi.fn(),
     create: vi.fn(),
     delete: vi.fn(),
+    permissions: vi.fn().mockResolvedValue([]),
+    share: vi.fn(),
+    revoke: vi.fn(),
+  },
+  wishlists: {
+    get: vi.fn().mockResolvedValue({ publicEnabled: false, publicToken: null }),
+    setPublicLink: vi.fn(),
+  },
+  contactsApi: {
+    list: vi.fn().mockResolvedValue({ contacts: [] }),
+    suggestions: vi.fn().mockResolvedValue({ suggestions: [] }),
   },
   recentResources: {
     list: vi.fn().mockResolvedValue([]),
@@ -3203,5 +3215,37 @@ describe('Home/Spaces Yandex Disk display', () => {
     vm.searchQuery = 'unmatched-space-query';
     await nextTick();
     expect(wrapper.find('[data-recent-space-tile="space-1"]').exists()).toBe(false);
+  });
+
+  it('opens WishlistShareModal with dashboard-modal-backdrop when sharing a wishlist not yet in interactiveTemplateItems and never falls back to ResourceSharePanel', async () => {
+    vi.mocked(interactiveTemplates.get).mockResolvedValueOnce({
+      id: 'wl-cold',
+      title: 'ДР Влада',
+      templateType: 'wishlist',
+      role: 'owner',
+      data: {},
+      createdAt: '',
+      updatedAt: '',
+    });
+    const wrapper = mountDashboard();
+    await flushPromises();
+
+    const vm = wrapper.vm as any;
+    await vm.openResourceShareModal('interactive-template', 'wl-cold');
+    await flushPromises();
+
+    expect(interactiveTemplates.get).toHaveBeenCalledWith('wl-cold');
+    expect(vm.wishlistShare).toEqual({ id: 'wl-cold', title: 'ДР Влада', role: 'owner' });
+    expect(wrapper.find('.dashboard-modal-backdrop [data-testid="share-public-switch"]').exists()).toBe(true);
+    expect(wrapper.find('[data-share-panel]').exists()).toBe(false);
+
+    // If template metadata fetch fails, still never falls back to ResourceSharePanel
+    vm.wishlistShare = null;
+    await flushPromises();
+    vi.mocked(interactiveTemplates.get).mockRejectedValueOnce(new Error('network error'));
+    await vm.openResourceShareModal('interactive-template', 'wl-broken');
+    await flushPromises();
+    expect(vm.wishlistShare).toBeNull();
+    expect(wrapper.find('[data-share-panel]').exists()).toBe(false);
   });
 });

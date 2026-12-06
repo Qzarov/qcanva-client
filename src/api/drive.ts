@@ -17,6 +17,7 @@ export type DriveItemKind =
   | 'html-document'
   | 'board'
   | 'sheet'
+  | 'wishlist'
   | 'file'
   | 'photo'
   | 'video';
@@ -52,19 +53,24 @@ type GeneratedDriveItem = ItemOf<GeneratedDriveItemsResponse['items']>;
 
 export type DriveThumbLink = { status: 'ready'; url: string } | { status: 'pending' } | { status: 'none' };
 
-export type DriveItem = Refine<
-  GeneratedDriveItem,
+export type DriveItem = Override<
+  Refine<
+    GeneratedDriveItem,
+    {
+      kind: DriveItemKind;
+      placed?: boolean;
+      parentId?: string | null;
+    }
+  >,
   {
-    kind: DriveItemKind;
-    placed?: boolean;
-    parentId?: string | null;
+    // Хаб теперь всегда шлёт эти поля, но старые хабы и фикстуры их опускают.
+    hash?: string | null; // расходится со схемой хаба: string | null (обязательное)
+    mediaProcessed?: boolean; // расходится со схемой хаба: boolean (обязательное)
+    videoRendition?: boolean; // расходится со схемой хаба: boolean (обязательное)
   }
 > & {
   deletedAt?: string | null; // нет в схеме хаба
   snippet?: string | null; // нет в схеме хаба
-  hash?: string;
-  mediaProcessed?: boolean;
-  videoRendition?: boolean;
 };
 
 export type DriveItemsResponse = Override<

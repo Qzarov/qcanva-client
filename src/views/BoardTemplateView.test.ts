@@ -219,6 +219,26 @@ describe('BoardTemplateView', () => {
     expect(connect).not.toHaveBeenCalled();
   });
 
+  it('delegates wishlist templates without starting board socket or snapshot', async () => {
+    vi.mocked(interactiveTemplates.get).mockResolvedValue({
+      id: 'template-1', title: 'ДР', templateType: 'wishlist', data: {}, createdAt: '', updatedAt: '',
+    });
+
+    const wrapper = mount(BoardTemplateView, {
+      global: {
+        stubs: {
+          WishlistTemplateView: { template: '<div data-testid="wishlist-template-editor" />' },
+          RouterLink: { template: '<a><slot /></a>' },
+        },
+      },
+    });
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="wishlist-template-editor"]').exists()).toBe(true);
+    expect(requestSnapshot).not.toHaveBeenCalled();
+    expect(connect).not.toHaveBeenCalled();
+  });
+
   it('loads participants and exposes access management only for the owner', async () => {
     vi.mocked(interactiveTemplates.get).mockResolvedValue({
       id: 'template-1', title: 'Команда', templateType: 'trello-board', data: {}, createdAt: '', updatedAt: '',
