@@ -74,7 +74,7 @@ export async function uploadClientPreviewForFile(file: File, hash: string): Prom
  */
 export async function uploadClientPreviewForItems(
   files: File | File[],
-  items?: Array<{ name?: string; hash?: string }>,
+  items?: Array<{ name?: string; hash?: string | null }>,
 ): Promise<void> {
   try {
     if (!Array.isArray(items) || items.length === 0) return;

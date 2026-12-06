@@ -26,7 +26,7 @@ export const isMovableSpaceItem = (
 export function toFolderResourceType(kind: string): ResourceType {
   if (kind === 'html-document') return 'html-document';
   if (kind === 'text-document') return 'text-document';
-  if (kind === 'board' || kind === 'sheet' || kind === 'interactive-template') return 'interactive-template';
+  if (kind === 'board' || kind === 'sheet' || kind === 'wishlist' || kind === 'interactive-template') return 'interactive-template';
   return 'canvas';
 }
 

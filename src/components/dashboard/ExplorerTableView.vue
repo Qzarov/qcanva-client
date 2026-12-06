@@ -302,7 +302,7 @@ const selectedSet = computed(() => new Set(effectiveSelected.value));
 const draggingKeys = computed(() => new Set(activeDrag.value?.keys ?? []));
 
 const isFolderRow = (row: ExplorerTableRow) => Boolean(row.isFolder || row.kind === 'folder');
-const isResourceKind = (kind: string) => ['canvas', 'text-document', 'html-document', 'board', 'sheet', 'interactive-template'].includes(kind);
+const isResourceKind = (kind: string) => ['canvas', 'text-document', 'html-document', 'board', 'sheet', 'wishlist', 'interactive-template'].includes(kind);
 const isVideoRow = (row: ExplorerTableRow) => isVideoFile({ name: row.name, kind: row.kind });
 const isImageRow = (row: ExplorerTableRow) => isPictureFile({ name: row.name, kind: row.kind });
 const isMarkdownRow = (row: ExplorerTableRow) => row.kind === 'file' && isMarkdownFile({ name: row.name });
@@ -315,6 +315,7 @@ function rowTypeLabel(row: ExplorerTableRow): string {
   if (row.kind === 'html-document') return 'HTML';
   if (row.kind === 'board') return t('driveBoard');
   if (row.kind === 'sheet') return t('driveSheet');
+  if (row.kind === 'wishlist') return t('driveWishlist');
   return getFileExtension(row.name);
 }
 

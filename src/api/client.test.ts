@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { canvas, getCurrentUser, htmlDocuments, interactiveTemplates, isAdmin, recentResources, refreshCurrentUserRole, request, resourceFolders, setToken, textDocuments } from './client';
+import { canvas, getCurrentUser, htmlDocuments, interactiveTemplates, isAdmin, recentResources, refreshCurrentUserRole, request, resourceFolders, setToken, textDocuments, wishlistHeaders, wishlists } from './client';
 
 function jsonBody(call: [RequestInfo | URL, RequestInit?]) {
   return JSON.parse((call[1] as RequestInit).body as string);
@@ -423,5 +423,68 @@ describe('request() without a body', () => {
         keepalive: true,
       }),
     );
+  });
+});
+
+describe('wishlists API client', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  const okFetch = () =>
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200, json: async () => ({}) } as Response);
+  const headersOf = (call: [RequestInfo | URL, RequestInit?]) => (call[1] as RequestInit).headers as Record<string, string>;
+
+  it('joins claims with commas and omits the header when there are none', () => {
+    expect(wishlistHeaders(['a', ' b ', ''])).toEqual({ 'X-Wishlist-Claims': 'a,b' });
+    expect(wishlistHeaders([])).toEqual({});
+    expect(wishlistHeaders(undefined, '  ')).toEqual({});
+    expect(wishlistHeaders(undefined, 'tok')).toEqual({ 'X-Wishlist-Claim-Token': 'tok' });
+  });
+
+  it('sends claims on the public read without bouncing guests to /login', async () => {
+    const fetchMock = okFetch();
+    await wishlists.getPublic('tok/en', ['c1', 'c2']);
+    const call = fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit?];
+    expect(call[0]).toBe('http://localhost:3001/api/wishlists/public/tok%2Fen');
+    expect(headersOf(call)['X-Wishlist-Claims']).toBe('c1,c2');
+  });
+
+  it('does not redirect a guest on 401 from public routes', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status: 401, json: async () => ({}) } as Response);
+    await expect(wishlists.getPublic('t')).rejects.toMatchObject({ status: 401 });
+    await expect(wishlists.reservePublic('t', 'i', { guestName: 'x' })).rejects.toMatchObject({ status: 401 });
+    await expect(wishlists.cancelPublic('t', 'r', 'ct')).rejects.toMatchObject({ status: 401 });
+    await expect(wishlists.refreshPublicImageToken('t')).rejects.toMatchObject({ status: 401 });
+  });
+
+  it('puts the cancel token in X-Wishlist-Claim-Token and omits it when absent', async () => {
+    const fetchMock = okFetch();
+    await wishlists.cancelPublic('t', 'r1', 'claim-1');
+    await wishlists.cancelInternal('w1', 'r2');
+    const first = fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit?];
+    const second = fetchMock.mock.calls[1] as [RequestInfo | URL, RequestInit?];
+    expect(first[0]).toBe('http://localhost:3001/api/wishlists/public/t/reservations/r1');
+    expect(headersOf(first)['X-Wishlist-Claim-Token']).toBe('claim-1');
+    expect(headersOf(second)).not.toHaveProperty('X-Wishlist-Claim-Token');
+    expect((second[1] as RequestInit).method).toBe('DELETE');
+  });
+
+  it('omits X-Wishlist-Claims on the owner read when no claims are given', async () => {
+    const fetchMock = okFetch();
+    await wishlists.get('w1');
+    expect(headersOf(fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit?])).not.toHaveProperty('X-Wishlist-Claims');
+  });
+
+  it('uses the hub verbs for item edits', async () => {
+    const fetchMock = okFetch();
+    await wishlists.updateItem('w1', 'i1', { fulfilled: true });
+    await wishlists.reorder('w1', ['a', 'b']);
+    await wishlists.reveal('w1', 'i1', 'who');
+    const calls = fetchMock.mock.calls as Array<[RequestInfo | URL, RequestInit?]>;
+    expect(calls.map((c) => (c[1] as RequestInit).method)).toEqual(['PATCH', 'PUT', 'POST']);
+    expect(jsonBody(calls[1]!)).toEqual({ itemIds: ['a', 'b'] });
+    expect(jsonBody(calls[2]!)).toEqual({ scope: 'who' });
   });
 });

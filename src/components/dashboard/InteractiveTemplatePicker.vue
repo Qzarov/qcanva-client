@@ -24,6 +24,13 @@
             <strong>Канбан-доска</strong>
             <small>Списки и карточки задач в стиле Trello</small>
           </button>
+          <button type="button" class="template-picker-tile" data-template-type="wishlist" :disabled="busy" @click="emit('create', 'wishlist')">
+            <span class="template-picker-icon" aria-hidden="true">
+              <Gift :size="22" :stroke-width="1.7" />
+            </span>
+            <strong>Вишлист</strong>
+            <small>Список желаний со ссылкой для друзей и тайной бронью</small>
+          </button>
           <button type="button" class="template-picker-tile" data-template-import="dnd-character" :disabled="busy || reading" @click="fileInput?.click()">
             <span class="template-picker-icon" aria-hidden="true">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v11M7.5 10.5l4.5 4.5 4.5-4.5M4.5 16.5v2a2 2 0 002 2h11a2 2 0 002-2v-2" /></svg>
@@ -71,6 +78,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { Gift } from '@lucide/vue';
 import { useBackHandler } from '../../composables/useBackHandler';
 import { CharacterImportError, MAX_IMPORT_FILE_BYTES, importHeadline, importLongStoryShort, type CharacterImport } from '../../dnd/importLongStoryShort';
 
@@ -80,7 +88,7 @@ import { CharacterImportError, MAX_IMPORT_FILE_BYTES, importHeadline, importLong
  * what will be carried over and what will not - and only then confirmed.
  */
 defineProps<{ busy?: boolean }>();
-const emit = defineEmits<{ close: []; create: [type: 'dnd-character' | 'trello-board']; import: [result: CharacterImport] }>();
+const emit = defineEmits<{ close: []; create: [type: 'dnd-character' | 'trello-board' | 'wishlist']; import: [result: CharacterImport] }>();
 
 const review = ref<CharacterImport | null>(null);
 const fileName = ref('');

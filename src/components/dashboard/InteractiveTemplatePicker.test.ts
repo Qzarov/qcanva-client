@@ -21,12 +21,19 @@ describe('InteractiveTemplatePicker', () => {
     const wrapper = mountPicker();
     await flushPromises();
     expect(wrapper.findAll('.template-picker-tile').map((tile) => tile.get('strong').text())).toEqual([
-      'Карточка персонажа D&D', 'Канбан-доска', 'Импорт персонажа D&D',
+      'Карточка персонажа D&D', 'Канбан-доска', 'Вишлист', 'Импорт персонажа D&D',
     ]);
     expect(document.activeElement).toBe(wrapper.get('[data-template-type="dnd-character"]').element);
 
     await wrapper.get('[data-template-type="trello-board"]').trigger('click');
     expect(wrapper.emitted('create')).toEqual([['trello-board']]);
+    wrapper.unmount();
+  });
+
+  it('creates a wishlist from its tile', async () => {
+    const wrapper = mountPicker();
+    await wrapper.get('[data-template-type="wishlist"]').trigger('click');
+    expect(wrapper.emitted('create')).toEqual([['wishlist']]);
     wrapper.unmount();
   });
 

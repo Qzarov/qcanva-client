@@ -50,7 +50,9 @@ export const normalizeTextDocument = (document: any): any => ({
 
 export const normalizeInteractiveTemplate = (template: any): any => ({
   ...template,
-  title: template.templateType === 'dnd-character' ? characterSheetTitle(template.data, template.title || 'Новый персонаж') : template.title,
+  title: template.templateType === 'dnd-character'
+    ? characterSheetTitle(template.data, template.title || 'Новый персонаж')
+    : template.templateType === 'wishlist' ? template.title || 'Мой вишлист' : template.title,
   type: 'interactive-template',
   folderId: template.folderId || null,
   tags: normalizeTags(template.tags),

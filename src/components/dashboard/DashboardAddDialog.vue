@@ -53,6 +53,10 @@
             <span class="dashboard-add-option-icon" aria-hidden="true"><SquareKanban :size="20" /></span>
             <strong>{{ t('templateKanban') }}</strong>
           </button>
+          <button type="button" class="dashboard-add-option" data-template-type="wishlist" :disabled="busy" @click="emit('create-template', 'wishlist', folderId)">
+            <span class="dashboard-add-option-icon" aria-hidden="true"><Gift :size="20" /></span>
+            <strong>{{ t('templateWishlist') }}</strong>
+          </button>
           <button type="button" class="dashboard-add-option" data-template-import="dnd-character" :disabled="busy" @click="emit('import-character', folderId)">
             <span class="dashboard-add-option-icon" aria-hidden="true"><FileInput :size="20" /></span>
             <strong>{{ t('templateImportCharacter') }}</strong>
@@ -135,6 +139,7 @@ import {
   FileInput,
   FileText,
   FolderPlus,
+  Gift,
   Images,
   LayoutTemplate,
   SquareKanban,
@@ -152,7 +157,7 @@ import UiModal from '../ui/UiModal.vue';
 
 export type AddCreateKind = 'canvas' | 'html-document' | 'text-document';
 type CreateTile = AddCreateKind | 'interactive-template' | 'folder' | 'album';
-type TemplateType = 'dnd-character' | 'trello-board';
+type TemplateType = 'dnd-character' | 'trello-board' | 'wishlist';
 
 const props = defineProps<{
   /** Own folders (kept for prop compatibility). */

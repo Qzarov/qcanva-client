@@ -3092,19 +3092,20 @@ export default defineComponent({
     };
 
     const interactiveTemplateTypeLabel = (templateType: InteractiveTemplate['templateType']) =>
-      templateType === 'trello-board' ? 'Канбан-доска' : 'D&D персонаж';
+      templateType === 'trello-board' ? 'Канбан-доска' : templateType === 'wishlist' ? 'Вишлист' : 'D&D персонаж';
 
     // `imported` is a character read from a file: the sheet is created already filled in.
     const createInteractiveTemplate = async (templateType: InteractiveTemplate['templateType'] = 'dnd-character', imported?: CharacterImport) => {
       openControlMenu.value = '';
       templatePickerOpen.value = false;
       const isBoard = templateType === 'trello-board';
+      const isWishlist = templateType === 'wishlist';
       const template = await runAction(
         'create-interactive-template',
         () => interactiveTemplates.create(imported
           ? { templateType, title: imported.title, data: imported.data as unknown as Record<string, unknown> }
-          : { templateType, title: isBoard ? '' : 'Новый персонаж' }),
-        imported ? 'Персонаж импортирован' : isBoard ? 'Канбан-доска создана' : 'Шаблон персонажа создан',
+          : { templateType, title: isBoard ? '' : isWishlist ? 'Мой вишлист' : 'Новый персонаж' }),
+        imported ? 'Персонаж импортирован' : isBoard ? 'Канбан-доска создана' : isWishlist ? 'Вишлист создан' : 'Шаблон персонажа создан',
       );
       if (!template) return;
       const folderId = templateFolderId.value;
@@ -4109,7 +4110,7 @@ export default defineComponent({
     const resolveExportResourceKind = (kind: string, id: string): string => {
       if (kind !== 'interactive-template') return kind;
       const tpl = interactiveTemplateItems.value.find((item) => item.id === id);
-      return tpl?.templateType === 'trello-board' ? 'board' : 'sheet';
+      return tpl?.templateType === 'trello-board' ? 'board' : tpl?.templateType === 'wishlist' ? 'wishlist' : 'sheet';
     };
 
     const hasYandexExportPayload = (payload: {
@@ -4128,7 +4129,7 @@ export default defineComponent({
       const fileIds = new Set<string>();
       const folderIds = new Set<string>();
       const resourcesMap = new Map<string, { kind: string; id: string }>();
-      const resourceKinds = new Set(['canvas', 'text-document', 'html-document', 'interactive-template', 'board', 'sheet']);
+      const resourceKinds = new Set(['canvas', 'text-document', 'html-document', 'interactive-template', 'board', 'sheet', 'wishlist']);
       for (const entry of entries) {
         if (!entry || entry.key.startsWith('y:')) continue;
         if (extractYandexDragEntry({ key: entry.key, id: entry.id || '', kind: entry.kind || '', path: entry.path })) continue;
@@ -7546,7 +7547,7 @@ export default defineComponent({
           } else if (entry.kind === 'text-document') {
             await textDocuments.update(entry.id, { folderId });
             moved += 1;
-          } else if (entry.kind === 'interactive-template' || entry.kind === 'board' || entry.kind === 'sheet') {
+          } else if (entry.kind === 'interactive-template' || entry.kind === 'board' || entry.kind === 'sheet' || entry.kind === 'wishlist') {
             if (folderId !== null) {
               await resourceFolders.move(folderId, 'interactive-template', entry.id);
               moved += 1;
@@ -7667,6 +7668,7 @@ export default defineComponent({
         'interactive-template',
         'board',
         'sheet',
+        'wishlist',
       ]);
       for (const entry of payload.items) {
         const yandexEntry = extractYandexDragEntry(entry);
@@ -7691,7 +7693,7 @@ export default defineComponent({
         } else if (resourceKinds.has(entry.kind)) {
           const refId = entry.id || entry.key.replace(/^[^:]+:/, '');
           if (refId) {
-            const canonicalKind = entry.kind === 'board' || entry.kind === 'sheet'
+            const canonicalKind = entry.kind === 'board' || entry.kind === 'sheet' || entry.kind === 'wishlist'
               ? 'interactive-template'
               : entry.kind;
             resourcesMap.set(`${canonicalKind}:${refId}`, { kind: canonicalKind, id: refId });
@@ -7757,6 +7759,7 @@ export default defineComponent({
       { id: 'html', label: t('createOptionHtml'), icon: 'html' },
       { id: 'board', label: t('driveBoard'), icon: 'board' },
       { id: 'sheet', label: t('driveSheet'), icon: 'sheet' },
+      { id: 'wishlist', label: t('driveWishlist'), icon: 'wishlist' },
     ]);
     const yandexCreateOptions = computed<ExplorerContextMenuCreateOption[]>(() => [
       { id: 'folder', label: t('createOptionFolder'), icon: 'folder' },
@@ -7870,6 +7873,7 @@ export default defineComponent({
         || item.kind === 'interactive-template'
         || item.kind === 'board'
         || item.kind === 'sheet'
+        || item.kind === 'wishlist'
       ) {
         return Boolean(item.id || item.key.replace(/^[^:]+:/, ''));
       }
@@ -8484,6 +8488,11 @@ export default defineComponent({
       if (kind === 'sheet') {
         templateFolderId.value = targetFolderId;
         await createInteractiveTemplate('dnd-character');
+        return;
+      }
+      if (kind === 'wishlist') {
+        templateFolderId.value = targetFolderId;
+        await createInteractiveTemplate('wishlist');
       }
     };
 
@@ -8567,6 +8576,7 @@ export default defineComponent({
         || item.kind === 'interactive-template'
         || item.kind === 'board'
         || item.kind === 'sheet'
+        || item.kind === 'wishlist'
       )) {
         const routeName = item.kind === 'canvas'
           ? 'canvas'
@@ -8614,6 +8624,7 @@ export default defineComponent({
           || entry.kind === 'interactive-template'
           || entry.kind === 'board'
           || entry.kind === 'sheet'
+          || entry.kind === 'wishlist'
         )) {
           resources.push({ kind: entry.kind, id: entry.id });
         }

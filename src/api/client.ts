@@ -1,6 +1,7 @@
 import { clearTabs } from '../tabs/registry';
 import { resolveApiBase } from './hubOverride';
 import { planErrorText } from './plan-errors';
+import type { HubResponse, ItemOf } from './hub-types';
 export const API_BASE = resolveApiBase();
 
 export const MAX_IMAGE_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -452,7 +453,7 @@ export const plugins = {
 export type InteractiveTemplate = {
   id: string;
   title: string;
-  templateType: 'dnd-character' | 'trello-board';
+  templateType: 'dnd-character' | 'trello-board' | 'wishlist';
   data: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
@@ -484,6 +485,97 @@ export const interactiveTemplates = {
   history: (id: string) => request<{ entries: SheetHistoryEntry[] }>(`/interactive-templates/${id}/history`),
   restoreSetup: (id: string, entryId: string) =>
     request<{ revision: number; rolledBack: number }>(`/interactive-templates/${id}/history/restore`, { method: 'POST', body: JSON.stringify({ entryId }) }),
+};
+
+// ---------------------------------------------------------------- wishlist
+// Типы ответов — из сгенерированной схемы хаба. Тела запросов в схеме пока пустые
+// (`Record<string, never>`: DTO хаба без swagger-метаданных), поэтому их формы описаны
+// здесь по классам из canvas-server-back/src/interactive-templates/wishlist.http.ts.
+export type WishlistSnapshot = HubResponse<'/api/interactive-templates/{id}/wishlist', 'get'>;
+export type WishlistItem = ItemOf<WishlistSnapshot['items']>;
+/** Публичная страница: владельцу, открывшему свою ссылку, хаб отдаёт owner-вид, остальным — guest-вид. */
+export type WishlistPublicSnapshot = HubResponse<'/api/wishlists/public/{token}', 'get'>;
+export type WishlistPublicGuestSnapshot = Extract<WishlistPublicSnapshot, { viewerMode: 'guest' }>;
+export type WishlistPublicOwnerSnapshot = Extract<WishlistPublicSnapshot, { viewerMode: 'owner' }>;
+export type WishlistGuestItem = ItemOf<WishlistPublicGuestSnapshot['items']>;
+export type WishlistReservation = ItemOf<WishlistGuestItem['reservations']>;
+export type WishlistSettingsResult = HubResponse<'/api/interactive-templates/{id}/wishlist/settings', 'patch'>;
+export type WishlistPublicLinkResult = HubResponse<'/api/interactive-templates/{id}/wishlist/public-link', 'post'>;
+export type WishlistRevealResult = HubResponse<'/api/interactive-templates/{id}/wishlist/items/{itemId}/reveal', 'post'>;
+export type WishlistReserveResult = HubResponse<'/api/wishlists/public/{token}/items/{itemId}/reserve', 'post'>;
+export type WishlistCancelResult = HubResponse<'/api/wishlists/public/{token}/reservations/{reservationId}', 'delete'>;
+export type WishlistImageToken = HubResponse<'/api/wishlists/public/{token}/image-token', 'post'>;
+
+export type WishlistSettingsPayload = { title?: string; eventDate?: string | null; description?: string };
+export type WishlistPublicLinkPayload = { enabled: boolean; regenerate?: boolean };
+export type WishlistItemPayload = {
+  title: string;
+  description?: string;
+  url?: string | null;
+  imageUrl?: string | null;
+  priority?: 'normal' | 'high';
+  allowMultiple?: boolean;
+};
+export type WishlistItemUpdatePayload = Partial<WishlistItemPayload> & { fulfilled?: boolean };
+export type WishlistReservePayload = { guestName: string; guestNote?: string | null };
+export type WishlistRevealScope = 'status' | 'who';
+
+/** Заголовки X-Wishlist-Claims (список токенов через запятую; пусто — без заголовка) и X-Wishlist-Claim-Token. */
+export function wishlistHeaders(claims?: readonly string[], claimToken?: string): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const list = (claims ?? []).map((c) => c.trim()).filter(Boolean);
+  if (list.length > 0) headers['X-Wishlist-Claims'] = list.join(',');
+  const token = claimToken?.trim();
+  if (token) headers['X-Wishlist-Claim-Token'] = token;
+  return headers;
+}
+
+const wl = (id: string) => `/interactive-templates/${encodeURIComponent(id)}/wishlist`;
+const wlPublic = (token: string) => `/wishlists/public/${encodeURIComponent(token)}`;
+const seg = encodeURIComponent;
+const json = (body: unknown) => JSON.stringify(body);
+
+export const wishlists = {
+  get: (id: string, claims?: readonly string[]) =>
+    request<WishlistSnapshot>(wl(id), { headers: wishlistHeaders(claims), skipAuthRedirect: true }),
+  updateSettings: (id: string, payload: WishlistSettingsPayload) =>
+    request<WishlistSettingsResult>(`${wl(id)}/settings`, { method: 'PATCH', body: json(payload) }),
+  setPublicLink: (id: string, payload: WishlistPublicLinkPayload) =>
+    request<WishlistPublicLinkResult>(`${wl(id)}/public-link`, { method: 'POST', body: json(payload) }),
+  addItem: (id: string, payload: WishlistItemPayload) =>
+    request<WishlistItem>(`${wl(id)}/items`, { method: 'POST', body: json(payload) }),
+  updateItem: (id: string, itemId: string, payload: WishlistItemUpdatePayload) =>
+    request<WishlistItem>(`${wl(id)}/items/${seg(itemId)}`, { method: 'PATCH', body: json(payload) }),
+  deleteItem: (id: string, itemId: string) =>
+    request<void>(`${wl(id)}/items/${seg(itemId)}`, { method: 'DELETE' }),
+  reorder: (id: string, itemIds: string[]) =>
+    request<void>(`${wl(id)}/order`, { method: 'PUT', body: json({ itemIds }) }),
+  reveal: (id: string, itemId: string, scope: WishlistRevealScope) =>
+    request<WishlistRevealResult>(`${wl(id)}/items/${seg(itemId)}/reveal`, { method: 'POST', body: json({ scope }) }),
+  reserveInternal: (id: string, itemId: string, payload: WishlistReservePayload) =>
+    request<WishlistReserveResult>(`${wl(id)}/items/${seg(itemId)}/reserve`, { method: 'POST', body: json(payload) }),
+  cancelInternal: (id: string, reservationId: string, claimToken?: string) =>
+    request<WishlistCancelResult>(`${wl(id)}/reservations/${seg(reservationId)}`, {
+      method: 'DELETE',
+      headers: wishlistHeaders(undefined, claimToken),
+    }),
+  // Публичные маршруты: аноним-гость не должен улетать на /login (на хабе опциональный JWT-гард).
+  getPublic: (token: string, claims?: readonly string[]) =>
+    request<WishlistPublicSnapshot>(wlPublic(token), { headers: wishlistHeaders(claims), skipAuthRedirect: true }),
+  reservePublic: (token: string, itemId: string, payload: WishlistReservePayload) =>
+    request<WishlistReserveResult>(`${wlPublic(token)}/items/${seg(itemId)}/reserve`, {
+      method: 'POST',
+      body: json(payload),
+      skipAuthRedirect: true,
+    }),
+  cancelPublic: (token: string, reservationId: string, claimToken?: string) =>
+    request<WishlistCancelResult>(`${wlPublic(token)}/reservations/${seg(reservationId)}`, {
+      method: 'DELETE',
+      headers: wishlistHeaders(undefined, claimToken),
+      skipAuthRedirect: true,
+    }),
+  refreshPublicImageToken: (token: string) =>
+    request<WishlistImageToken>(`${wlPublic(token)}/image-token`, { method: 'POST', skipAuthRedirect: true }),
 };
 
 export type SheetHistoryEntry = {
