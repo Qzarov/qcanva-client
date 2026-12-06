@@ -63,4 +63,18 @@ class NetworkChangeFilterTest {
         assertTrue(filter.onCapabilitiesChanged(100L, NetworkChangeFilter.TRANSPORT_WIFI, validated = true))
         assertFalse(filter.onCapabilitiesChanged(100L, NetworkChangeFilter.TRANSPORT_WIFI, validated = true))
     }
+
+    @Test
+    fun triggersOnFirstNetworkAfterOfflineBootSeed() {
+        val filter = NetworkChangeFilter()
+        filter.seed(
+            networkHandle = -1L,
+            transports = 0,
+            validated = false,
+            interfaceName = null,
+            addresses = emptyList(),
+        )
+
+        assertTrue(filter.onAvailable(300L))
+    }
 }

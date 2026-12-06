@@ -86,6 +86,7 @@ class QSpaceAgentService : Service() {
     private var transferWakeLock: PowerManager.WakeLock? = null
     private var transferWifiLock: WifiManager.WifiLock? = null
     private val lockGuard = Any()
+    private val releaseTransferLocksTimeout = Runnable { releaseTransferLocks() }
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val networkFilter = NetworkChangeFilter()
     private var lastText: String = ""
@@ -176,10 +177,11 @@ class QSpaceAgentService : Service() {
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         // connectedDevice has no time limit today; if a future Android adds
-        // one, stop cleanly instead of being killed with an exception.
+        // one, stop unconditionally instead of stopSelf(startId) so a newer
+        // startId cannot prevent teardown and trigger ForegroundServiceDidNotStopInTimeException.
         Log.w(TAG, "foreground service timeout for type $fgsType")
         releaseTransferLocks()
-        stopSelf(startId)
+        stopSelf()
     }
 
     override fun onDestroy() {
@@ -189,6 +191,7 @@ class QSpaceAgentService : Service() {
         unregisterNetworkCallback()
         main.removeCallbacks(networkChanged)
         main.removeCallbacks(retryStart)
+        main.removeCallbacks(releaseTransferLocksTimeout)
         releaseTransferLocks()
         releaseMulticastLock()
         // Serialized and generation-guarded in AgentHolder so a rapid
@@ -263,7 +266,7 @@ class QSpaceAgentService : Service() {
                     val dlQueue = status.optLong("downloadQueueLen")
                     val pendingDl = status.optLong("pendingDownloadFiles")
                     val pendingUl = status.optLong("pendingUploadFiles")
-                    val activeUl = status.optLong("uploadActiveFiles")
+                    val activeUl = status.optJSONArray("uploadActiveFiles")?.length() ?: 0
                     transferActive = dlQueue > 0 || pendingDl > 0 || pendingUl > 0 || activeUl > 0
                     getString(
                         R.string.qspace_notification_running,
@@ -380,11 +383,14 @@ class QSpaceAgentService : Service() {
             } catch (e: Exception) {
                 Log.w(TAG, "cannot acquire transfer wifi lock", e)
             }
+            main.removeCallbacks(releaseTransferLocksTimeout)
+            main.postDelayed(releaseTransferLocksTimeout, TRANSFER_WAKELOCK_TIMEOUT_MS)
         }
     }
 
     private fun releaseTransferLocks() {
         synchronized(lockGuard) {
+            main.removeCallbacks(releaseTransferLocksTimeout)
             try { transferWakeLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) {}
             try { transferWifiLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) {}
         }
@@ -393,8 +399,8 @@ class QSpaceAgentService : Service() {
     private fun registerNetworkCallback() {
         if (networkCallback != null) return
         val cm = getSystemService(ConnectivityManager::class.java) ?: return
-        // Seed initial fingerprint from the current active network so the
-        // registration callback burst does not fire a redundant networkChanged.
+        // Seed initial fingerprint from the current active network (or offline
+        // sentinel when booting without network so the first onAvailable triggers).
         val active = cm.activeNetwork
         if (active != null) {
             val caps = cm.getNetworkCapabilities(active)
@@ -405,6 +411,14 @@ class QSpaceAgentService : Service() {
                 validated = caps?.let(::isValidatedInternet) ?: false,
                 interfaceName = lp?.interfaceName,
                 addresses = lp?.let(::linkAddressList) ?: emptyList(),
+            )
+        } else {
+            networkFilter.seed(
+                networkHandle = -1L,
+                transports = 0,
+                validated = false,
+                interfaceName = null,
+                addresses = emptyList(),
             )
         }
         // Native code does not see Wi-Fi <-> mobile switches; iroh needs to be

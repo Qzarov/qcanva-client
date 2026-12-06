@@ -482,9 +482,19 @@ async function setAppForeground(foreground: boolean): Promise<void> {
 
 function scrubDiagnosticText(value: string): string {
   return value
-    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
-    .replace(/\b(qcv|gho|ghp)_[A-Za-z0-9_-]+/g, '$1_[REDACTED]')
-    .replace(/([?&](?:token|access_token|device_token|sig|signature|X-Amz-Signature)=)[^&\s]+/gi, '$1[REDACTED]');
+    .replace(/(Authorization\s*[:=]\s*)(?:Bearer\s+|Basic\s+|Token\s+)?[^\s,"';]+/gi, '$1[REDACTED]')
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_JWT]')
+    .replace(/\b(qcv|gho|ghp|ghs)_[A-Za-z0-9_-]+/g, '$1_[REDACTED]')
+    .replace(
+      /((?:"|')?(?:device_token|deviceToken|access_token|accessToken|userToken|refresh_token|password|secret)(?:"|')?\s*[:=]\s*(?:"|')?)[^"',&\s}]+/gi,
+      '$1[REDACTED]',
+    )
+    .replace(
+      /([?&](?:token|access_token|device_token|grant|sig|signature|X-Amz-Signature|X-Amz-Credential|X-Amz-Security-Token|AWSAccessKeyId)=)[^&\s"']+/gi,
+      '$1[REDACTED]',
+    )
+    .replace(/(https?:\/\/)([^:@/\s]+):([^@/\s]+)@/gi, '$1[REDACTED]:[REDACTED]@');
 }
 
 /** Builds a safe plain-text diagnostics summary with zero tokens or secrets. */
@@ -495,7 +505,7 @@ export function buildPhoneDiagnostics(): string {
   const cycle = lastCycle.value;
   const lines: string[] = [
     `Q Space Android Storage Node Diagnostics (${new Date().toISOString()})`,
-    `hub: ${hubUrlFromApiBase(API_BASE)}`,
+    `hub: ${scrubDiagnosticText(hubUrlFromApiBase(API_BASE))}`,
     `availability: ${availability.value?.availability ?? 'unknown'} (available=${available.value})`,
     `state: registered=${registered.value} enabled=${enabled.value} running=${running.value}`,
   ];

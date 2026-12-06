@@ -266,17 +266,17 @@ describe('DrivePhoneStorage.vue', () => {
     availableAs({ registered: true, enabled: true, running: true });
     agent.api.status.mockResolvedValue(
       snapshot({
-        lastError: 'Bearer secret.jwt.token failed with qcv_supersecret123',
+        lastError: 'Authorization: Basic dXNlcjpwYXNz Bearer secret.jwt.token qcv_supersecret123 eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3OCJ9.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c',
         node: {
           ...node,
           transferReady: false,
-          uploadLastError: 'hub returned 503',
+          uploadLastError: 'hub returned 503 {"device_token":"devtok_999"} https://alice:hunter2@hub.example/api',
           uploadRejectedFiles: 2,
           waitingOfflineFiles: 3,
           waitingNoSourceFiles: 1,
           waitingSummary: 'Waiting on Home PC',
           failedOpErrors: ['download photos/a.jpg: timeout'],
-          detailedText: 'detail?token=abc123&ok=1',
+          detailedText: 'detail?token=abc123&X-Amz-Credential=AKIA123&X-Amz-Security-Token=sec999&grant=gr123&ok=1',
         },
       }),
     );
@@ -307,11 +307,25 @@ describe('DrivePhoneStorage.vue', () => {
     expect(writeText).toHaveBeenCalledTimes(1);
     const copied = writeText.mock.calls[0]?.[0] as string;
     expect(copied).toContain('nodeId: node-phone');
+    expect(copied).toContain('Authorization: [REDACTED]');
     expect(copied).toContain('Bearer [REDACTED]');
+    expect(copied).toContain('[REDACTED_JWT]');
     expect(copied).toContain('qcv_[REDACTED]');
+    expect(copied).toContain('"device_token":"[REDACTED]"');
+    expect(copied).toContain('https://[REDACTED]:[REDACTED]@hub.example/api');
     expect(copied).toContain('token=[REDACTED]');
+    expect(copied).toContain('X-Amz-Credential=[REDACTED]');
+    expect(copied).toContain('X-Amz-Security-Token=[REDACTED]');
+    expect(copied).toContain('grant=[REDACTED]');
+    expect(copied).not.toContain('dXNlcjpwYXNz');
     expect(copied).not.toContain('secret.jwt.token');
+    expect(copied).not.toContain('SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c');
     expect(copied).not.toContain('qcv_supersecret123');
+    expect(copied).not.toContain('devtok_999');
+    expect(copied).not.toContain('hunter2');
+    expect(copied).not.toContain('AKIA123');
+    expect(copied).not.toContain('sec999');
+    expect(copied).not.toContain('gr123');
     expect(copied).not.toContain('abc123');
   });
 

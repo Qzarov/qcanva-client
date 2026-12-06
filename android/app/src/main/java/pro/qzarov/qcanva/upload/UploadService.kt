@@ -92,10 +92,11 @@ class UploadService : Service() {
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         // Android 15+ caps dataSync foreground services at 6 hours; release
-        // locks and stop cleanly instead of triggering RemoteServiceException.
+        // locks and stop unconditionally instead of stopSelf(startId) so a
+        // newer enqueue startId cannot block teardown and crash the process.
         Log.w(TAG, "foreground service timeout for type $fgsType")
         releaseLocks()
-        stopSelf(startId)
+        stopSelf()
     }
 
     override fun onDestroy() {

@@ -160,10 +160,15 @@ object AgentHolder {
     }
 
     fun startNode(context: Context) {
-        var started = false
+        var shouldDispatchState = false
         synchronized(lifecycleLock) {
             if (isRunning) return
             val n = ensureOpenLocked(context)
+            // Mark running BEFORE n.start() so an immediate NodeEvent.Stopped
+            // emitted on the spawned Rust thread cannot be overwritten back to
+            // isRunning = true / lastError = null after start() returns.
+            isRunning = true
+            lastError = null
             try {
                 // Run start() outside rw.write so concurrent status()/snapshot()
                 // calls do not freeze while iroh or disk init runs.
@@ -171,9 +176,7 @@ object AgentHolder {
                     n.setAppForeground(appForeground)
                     n.start(::dispatch)
                 }
-                isRunning = true
-                lastError = null
-                started = true
+                shouldDispatchState = true
             } catch (e: Exception) {
                 lastError = e.message
                 isRunning = false
@@ -184,10 +187,11 @@ object AgentHolder {
                 } catch (_: Exception) {
                 }
                 closeNodeHandle()
+                dispatchState()
                 throw e
             }
         }
-        if (started) dispatchState()
+        if (shouldDispatchState) dispatchState()
     }
 
     /** Stops sync and closes the node, which also shuts iroh down. */
@@ -271,11 +275,11 @@ object AgentHolder {
 
     private fun stopNodeLocked() {
         val n = node
-        val wasRunning = isRunning
         isRunning = false
-        if (n != null && wasRunning) {
-            // Stop worker threads outside rw.write so status() never deadlocks
-            // or freezes while workers unwind.
+        if (n != null) {
+            // Stop worker threads unconditionally (idempotent in Rust) even if
+            // NodeEvent.Stopped already flipped isRunning=false, outside rw.write
+            // so status() never deadlocks or freezes while workers unwind.
             try {
                 n.stop()
             } catch (e: Exception) {
