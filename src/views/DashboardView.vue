@@ -1142,6 +1142,14 @@
       @close="onCloseSharingAlbum"
     />
 
+    <WishlistShareModal
+      v-if="wishlistShare"
+      :template-id="wishlistShare.id"
+      :title="wishlistShare.title"
+      :role="wishlistShare.role"
+      @close="wishlistShare = null"
+    />
+
     <ResourceSharePanel
       v-if="resourceShare.open"
       :open="resourceShare.open"
@@ -1410,6 +1418,7 @@ import type {
   InlineSearchTypeFilter,
 } from '../components/dashboard/ExplorerInlineSearch.vue';
 import AlbumShareDialog from '../components/dashboard/AlbumShareDialog.vue';
+import WishlistShareModal from '../components/wishlist/WishlistShareModal.vue';
 const DriveFileProperties = defineAsyncComponent(() => import('../components/DriveFileProperties.vue'));
 import DashboardFilterMenu from '../components/dashboard/DashboardFilterMenu.vue';
 import DashboardSortMenu from '../components/dashboard/DashboardSortMenu.vue';
@@ -1631,6 +1640,7 @@ export default defineComponent({
     ExplorerDragBadge,
     ExplorerMobileTabBar,
     AlbumShareDialog,
+    WishlistShareModal,
     DriveFileProperties,
     DashboardFilterMenu,
     DashboardSortMenu,
@@ -7235,7 +7245,17 @@ export default defineComponent({
       }
     };
 
+    // A wishlist has its own share window (public link + invites) instead of the generic panel.
+    const wishlistShare = ref<{ id: string; title: string; role: 'owner' | 'edit' | 'read' } | null>(null);
+
     const openResourceShareModal = async (kind: ResourceShareKind, id: string) => {
+      if (kind === 'interactive-template') {
+        const wishlist = interactiveTemplateItems.value.find((item) => item.id === id && item.templateType === 'wishlist');
+        if (wishlist) {
+          wishlistShare.value = { id, title: wishlist.title, role: wishlist.role ?? 'owner' };
+          return;
+        }
+      }
       const known = dashboardItemsByKey.value.get(`${kind}:${id}`);
       resourceShare.open = true;
       resourceShare.kind = kind;
@@ -10101,6 +10121,7 @@ export default defineComponent({
       resourceShareSlugPrefix,
       resourceShareUrl,
       openResourceShareModal,
+      wishlistShare,
       closeResourceShareModal,
       copyResourceShareLink,
       setResourceShareVisibility,

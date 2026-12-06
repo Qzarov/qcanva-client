@@ -1,0 +1,286 @@
+// @vitest-environment jsdom
+
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { ref } from 'vue';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useI18n } from '../../composables/useI18n';
+import { useWishlistClaims } from '../../composables/useWishlistClaims';
+import { tokenizeWishlistText } from '../../utils/wishlistText';
+
+const api = vi.hoisted(() => ({
+  uploadImage: vi.fn(),
+  get: vi.fn(),
+  setPublicLink: vi.fn(),
+  permissions: vi.fn(),
+  share: vi.fn(),
+  revoke: vi.fn(),
+  confirm: vi.fn(),
+}));
+vi.mock('../../api/client', () => ({
+  uploadImage: api.uploadImage,
+  wishlists: { get: api.get, setPublicLink: api.setPublicLink },
+  contactsApi: { list: () => Promise.resolve({ contacts: [] }), suggestions: () => Promise.resolve({ suggestions: [] }) },
+  interactiveTemplates: { permissions: api.permissions, share: api.share, revoke: api.revoke },
+}));
+vi.mock('../../composables/appDialog', () => ({ confirmDialog: api.confirm }));
+vi.mock('../../api/public-origin', () => ({ getPublicOrigin: () => 'https://q.test' }));
+
+import WishlistItemModal from './WishlistItemModal.vue';
+import WishlistHeaderModal from './WishlistHeaderModal.vue';
+import WishlistReserveModal from './WishlistReserveModal.vue';
+import WishlistSpoilModal from './WishlistSpoilModal.vue';
+import WishlistShareModal from './WishlistShareModal.vue';
+import WishlistRichText from './WishlistRichText.vue';
+
+enableAutoUnmount(afterEach);
+beforeEach(() => {
+  useI18n().setLocale('ru');
+  localStorage.clear();
+  vi.clearAllMocks();
+});
+
+describe('WishlistReserveModal', () => {
+  it('blocks an empty name with an inline error and does not emit', async () => {
+    const wrapper = mount(WishlistReserveModal, { props: { itemTitle: 'Лампа' } });
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('confirm')).toBeUndefined();
+    expect(wrapper.get('[role="alert"]').text()).toContain('Напишите, как вас зовут');
+  });
+
+  it('emits trimmed name and note, remembers the name, uses the exact placeholder', async () => {
+    const wrapper = mount(WishlistReserveModal, { props: { itemTitle: 'Лампа' } });
+    expect(wrapper.get('[data-testid="reserve-note"]').attributes('placeholder')).toBe('Этот подарок достоин дарить только я!');
+    await wrapper.get('[data-testid="reserve-name"]').setValue('  Маша ');
+    await wrapper.get('[data-testid="reserve-note"]').setValue('');
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('confirm')).toEqual([[{ guestName: 'Маша', guestNote: null }]]);
+    expect(localStorage.getItem('qspace:wishlist-guest-name')).toBe('Маша');
+  });
+
+  it('prefills the last guest name', () => {
+    localStorage.setItem('qspace:wishlist-guest-name', 'Петя');
+    const wrapper = mount(WishlistReserveModal, { props: { itemTitle: 'Лампа' } });
+    expect((wrapper.get('[data-testid="reserve-name"]').element as HTMLInputElement).value).toBe('Петя');
+  });
+});
+
+describe('WishlistItemModal', () => {
+  it('toggles Одын / Несколько and the hot button, emits a payload without price', async () => {
+    const wrapper = mount(WishlistItemModal, { props: { mode: 'create' } });
+    const [one, many] = wrapper.findAll('[data-testid="qty-option"]');
+    expect(one!.text()).toBe('Одын');
+    expect(many!.text()).toBe('Несколько');
+    expect(one!.attributes('aria-pressed')).toBe('true');
+    await many!.trigger('click');
+    expect(many!.attributes('aria-pressed')).toBe('true');
+    expect(one!.attributes('aria-pressed')).toBe('false');
+
+    const hot = wrapper.get('[data-testid="hot-toggle"]');
+    expect(hot.text()).toBe('🔥 Оч хочу');
+    expect(hot.attributes('aria-pressed')).toBe('false');
+    await hot.trigger('click');
+    expect(hot.attributes('aria-pressed')).toBe('true');
+
+    await wrapper.get('[data-testid="item-title"]').setValue('Лампа');
+    await wrapper.get('[data-testid="item-save"]').trigger('click');
+    expect(wrapper.emitted('save')).toEqual([[{
+      title: 'Лампа', description: '', url: null, imageUrl: null, priority: 'high', allowMultiple: true,
+    }]]);
+    expect(Object.keys((wrapper.emitted('save')![0] as any[])[0])).not.toContain('price');
+  });
+
+  it('requires a title and an http(s) url', async () => {
+    const wrapper = mount(WishlistItemModal, { props: { mode: 'create' } });
+    await wrapper.get('[data-testid="item-save"]').trigger('click');
+    expect(wrapper.emitted('save')).toBeUndefined();
+    expect(wrapper.text()).toContain('Укажите название желания');
+    await wrapper.get('[data-testid="item-title"]').setValue('Лампа');
+    await wrapper.get('[data-testid="item-url"]').setValue('javascript:alert(1)');
+    await wrapper.get('[data-testid="item-save"]').trigger('click');
+    expect(wrapper.emitted('save')).toBeUndefined();
+    expect(wrapper.text()).toContain('http://');
+  });
+
+  it('uploads an image pasted from the clipboard and removes the listener on unmount', async () => {
+    api.uploadImage.mockResolvedValue({ key: 'k', url: 'https://cdn.test/a.png' });
+    const wrapper = mount(WishlistItemModal, { props: { mode: 'create' }, attachTo: document.body });
+    const file = new File(['x'], 'a.png', { type: 'image/png' });
+    const event = new Event('paste') as any;
+    event.clipboardData = { items: [{ kind: 'file', type: 'image/png', getAsFile: () => file }], files: [file] };
+    document.dispatchEvent(event);
+    await flushPromises();
+    expect(api.uploadImage).toHaveBeenCalledWith(file);
+    expect(wrapper.get('[data-testid="item-image"]').attributes('src')).toBe('https://cdn.test/a.png');
+    await wrapper.get('[data-testid="item-title"]').setValue('Лампа');
+    await wrapper.get('[data-testid="item-save"]').trigger('click');
+    expect((wrapper.emitted('save')![0] as any[])[0].imageUrl).toBe('https://cdn.test/a.png');
+
+    wrapper.unmount();
+    api.uploadImage.mockClear();
+    document.dispatchEvent(event);
+    expect(api.uploadImage).not.toHaveBeenCalled();
+  });
+
+  it('shows an upload error inline', async () => {
+    api.uploadImage.mockRejectedValue(new Error('boom'));
+    const wrapper = mount(WishlistItemModal, { props: { mode: 'create' }, attachTo: document.body });
+    const file = new File(['x'], 'a.png', { type: 'image/png' });
+    const event = new Event('paste') as any;
+    event.clipboardData = { items: [{ kind: 'file', type: 'image/png', getAsFile: () => file }], files: [file] };
+    document.dispatchEvent(event);
+    await flushPromises();
+    expect(wrapper.get('[data-testid="item-photo-error"]').text()).toContain('boom');
+    wrapper.unmount();
+  });
+
+  it('save-and-add-more emits and resets the form (create mode only)', async () => {
+    const wrapper = mount(WishlistItemModal, { props: { mode: 'create' } });
+    await wrapper.get('[data-testid="item-title"]').setValue('Лампа');
+    await wrapper.get('[data-testid="item-save-more"]').trigger('click');
+    expect(wrapper.emitted('save')).toHaveLength(1);
+    expect((wrapper.get('[data-testid="item-title"]').element as HTMLInputElement).value).toBe('');
+    const edit = mount(WishlistItemModal, { props: { mode: 'edit', item: { title: 'A', description: 'd', url: null, imageUrl: null, priority: 'high', allowMultiple: true } } });
+    expect(edit.find('[data-testid="item-save-more"]').exists()).toBe(false);
+    expect((edit.get('[data-testid="item-title"]').element as HTMLInputElement).value).toBe('A');
+    expect(edit.get('[data-testid="hot-toggle"]').attributes('aria-pressed')).toBe('true');
+  });
+});
+
+describe('WishlistHeaderModal', () => {
+  it('emits title, event date (empty -> null) and description', async () => {
+    const wrapper = mount(WishlistHeaderModal, { props: { title: 'ДР', eventDate: null, description: '' } });
+    await wrapper.get('[data-testid="header-title"]').setValue('Мой ДР');
+    await wrapper.get('[data-testid="header-note"]').setValue('Привет');
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('save')).toEqual([[{ title: 'Мой ДР', eventDate: null, description: 'Привет' }]]);
+  });
+});
+
+describe('WishlistSpoilModal', () => {
+  it('asks the question and emits cancel / status / who', async () => {
+    const wrapper = mount(WishlistSpoilModal, { props: { itemTitle: 'Лампа' } });
+    expect(wrapper.text()).toContain('Вы хотите обойтись без сюрприза? 😢');
+    expect(wrapper.text()).toContain('Лампа');
+    const buttons = wrapper.findAll('button[data-spoil]');
+    expect(buttons.map((b) => b.text())).toEqual(['Нет!!!', 'Дарить будут?!!!', 'Кто дарит?!!!']);
+    await buttons[0]!.trigger('click');
+    await buttons[1]!.trigger('click');
+    await buttons[2]!.trigger('click');
+    expect(wrapper.emitted('cancel')).toHaveLength(1);
+    expect(wrapper.emitted('status')).toHaveLength(1);
+    expect(wrapper.emitted('who')).toHaveLength(1);
+  });
+});
+
+describe('WishlistShareModal', () => {
+  const owner = { publicEnabled: true, publicToken: 'tok123' };
+  beforeEach(() => {
+    api.get.mockResolvedValue(owner);
+    api.permissions.mockResolvedValue([]);
+  });
+
+  it('shows the public link and lets the owner switch it off', async () => {
+    api.setPublicLink.mockResolvedValue({ publicEnabled: false, publicToken: 'tok123' });
+    const wrapper = mount(WishlistShareModal, { props: { templateId: 't1', title: 'ДР', role: 'owner' } });
+    await flushPromises();
+    expect((wrapper.get('[data-testid="share-link"]').element as HTMLInputElement).value).toBe('https://q.test/w/tok123');
+    await wrapper.get('[data-testid="share-public-switch"]').setValue(false);
+    await flushPromises();
+    expect(api.setPublicLink).toHaveBeenCalledWith('t1', { enabled: false });
+    expect(wrapper.find('[data-testid="share-link"]').exists()).toBe(false);
+  });
+
+  it('regenerates only after confirmation', async () => {
+    api.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    api.setPublicLink.mockResolvedValue({ publicEnabled: true, publicToken: 'new456' });
+    const wrapper = mount(WishlistShareModal, { props: { templateId: 't1', title: 'ДР', role: 'owner' } });
+    await flushPromises();
+    await wrapper.get('[data-testid="share-regenerate"]').trigger('click');
+    await flushPromises();
+    expect(api.setPublicLink).not.toHaveBeenCalled();
+    await wrapper.get('[data-testid="share-regenerate"]').trigger('click');
+    await flushPromises();
+    expect(api.setPublicLink).toHaveBeenCalledWith('t1', { enabled: true, regenerate: true });
+    expect((wrapper.get('[data-testid="share-link"]').element as HTMLInputElement).value).toBe('https://q.test/w/new456');
+  });
+
+  it('gives editors a read-only link without the switch', async () => {
+    const wrapper = mount(WishlistShareModal, { props: { templateId: 't1', title: 'ДР', role: 'edit' } });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="share-public-switch"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="share-regenerate"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="share-link"]').exists()).toBe(true);
+  });
+
+  it('invites by email through the template API', async () => {
+    api.share.mockResolvedValue({});
+    const wrapper = mount(WishlistShareModal, { props: { templateId: 't1', title: 'ДР', role: 'owner' } });
+    await flushPromises();
+    await wrapper.get('[data-testid="share-invite-email"] input').setValue('a@b.co');
+    await wrapper.get('[data-testid="share-invite-form"]').trigger('submit');
+    await flushPromises();
+    expect(api.share).toHaveBeenCalledWith('t1', 'a@b.co', 'edit');
+  });
+});
+
+describe('tokenizeWishlistText', () => {
+  it('linkifies https urls and strips trailing punctuation', () => {
+    expect(tokenizeWishlistText('см. https://ozon.ru/x, ок')).toEqual([
+      { type: 'text', value: 'см. ' },
+      { type: 'link', value: 'https://ozon.ru/x', href: 'https://ozon.ru/x' },
+      { type: 'text', value: ', ок' },
+    ]);
+  });
+  it('leaves javascript: and data: as plain text', () => {
+    expect(tokenizeWishlistText('javascript:alert(1)')).toEqual([{ type: 'text', value: 'javascript:alert(1)' }]);
+    expect(tokenizeWishlistText('x http://')).toEqual([{ type: 'text', value: 'x http://' }]);
+  });
+  it('renders links with a safe rel and no HTML injection', () => {
+    const wrapper = mount(WishlistRichText, { props: { text: '<img src=x onerror=1> https://a.b/c' } });
+    expect(wrapper.find('img').exists()).toBe(false);
+    const a = wrapper.get('a');
+    expect(a.attributes('rel')).toBe('noopener noreferrer nofollow');
+    expect(a.attributes('target')).toBe('_blank');
+  });
+});
+
+describe('useWishlistClaims', () => {
+  it('saves, lists and removes claims per template', () => {
+    const claims = useWishlistClaims(ref('t1'));
+    claims.saveClaim({ itemId: 'i', reservationId: 'r1', claimToken: 'c1' });
+    claims.saveClaim({ itemId: 'i', reservationId: 'r2', claimToken: 'c2' });
+    expect(claims.getClaims().map((c) => c.reservationId)).toEqual(['r1', 'r2']);
+    expect(useWishlistClaims(ref('t2')).getClaims()).toEqual([]);
+    claims.removeClaim('r1');
+    expect(claims.getClaims().map((c) => c.reservationId)).toEqual(['r2']);
+    expect(localStorage.getItem('qspace:wishlist-claims:t1')).toBeTruthy();
+  });
+  it('keeps at most 50 claims, dropping the oldest', () => {
+    const claims = useWishlistClaims(ref('t1'));
+    for (let i = 0; i < 55; i++) claims.saveClaim({ itemId: 'i', reservationId: `r${i}`, claimToken: `c${i}` });
+    const list = claims.getClaims();
+    expect(list).toHaveLength(50);
+    expect(list[0]!.reservationId).toBe('r5');
+  });
+  it('tolerates corrupted storage and storage exceptions', () => {
+    localStorage.setItem('qspace:wishlist-claims:t1', '{not json');
+    const claims = useWishlistClaims(ref('t1'));
+    expect(claims.getClaims()).toEqual([]);
+    localStorage.setItem('qspace:wishlist-claims:t1', JSON.stringify([{ foo: 1 }, { itemId: 'i', reservationId: 'r', claimToken: 'c' }]));
+    expect(claims.getClaims()).toHaveLength(1);
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    expect(() => claims.saveClaim({ itemId: 'i', reservationId: 'x', claimToken: 'y' })).not.toThrow();
+    expect(() => claims.setLastGuestName('Маша')).not.toThrow();
+    spy.mockRestore();
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('denied'); });
+    expect(claims.getClaims()).toEqual([]);
+    expect(claims.getLastGuestName()).toBe('');
+    get.mockRestore();
+  });
+  it('remembers the guest name', () => {
+    const claims = useWishlistClaims(ref('t1'));
+    claims.setLastGuestName('Маша');
+    expect(claims.getLastGuestName()).toBe('Маша');
+    expect(localStorage.getItem('qspace:wishlist-guest-name')).toBe('Маша');
+  });
+});

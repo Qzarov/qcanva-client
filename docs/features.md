@@ -35,6 +35,7 @@
 | Создание нового HTML-документа | в интерфейсе | `src/views/DashboardView.vue` | `POST /api/html-documents` |
 | Создание нового текстового документа | в интерфейсе | `src/views/DashboardView.vue` | `POST /api/text-documents` |
 | Создание интерактивного шаблона (доска / лист D&D 5e / вишлист) | в интерфейсе | `src/components/dashboard/InteractiveTemplatePicker.vue` | `POST /api/interactive-templates` |
+| Доступ к вишлисту: публичная ссылка `/w/<токен>` (вкл/выкл, перевыпуск) и приглашения по email, из контекстного меню Проводника | в интерфейсе | `src/components/wishlist/WishlistShareModal.vue` | `POST /api/interactive-templates/:id/wishlist/public-link`, `/share` |
 | Создание папки ресурсов | в интерфейсе | `src/views/DashboardView.vue` | `POST /api/resource-folders` |
 | Создание вложенной подпапки в дереве | в интерфейсе | `src/views/DashboardView.vue` | `POST /api/resource-folders` |
 | Перемещение папки в иерархии (re-parenting) | в интерфейсе | `src/views/DashboardView.vue` | `PUT /api/resource-folders/:id/parent` |
@@ -331,7 +332,7 @@
 
 | Функция src/api | Эндпоинт | Файл |
 |---|---|---|
-| `wishlists.get`, `updateSettings`, `setPublicLink`, `addItem`, `updateItem`, `deleteItem`, `reorder`, `reveal`, `reserveInternal`, `cancelInternal` | `/api/interactive-templates/:id/wishlist/*` (до экранов вишлиста) | `src/api/client.ts` |
+| `wishlists.get`, `updateSettings`, `addItem`, `updateItem`, `deleteItem`, `reorder`, `reveal`, `reserveInternal`, `cancelInternal` | `/api/interactive-templates/:id/wishlist/*` (до экранов вишлиста) | `src/api/client.ts` |
 | `wishlists.getPublic`, `reservePublic`, `cancelPublic`, `refreshPublicImageToken` | `/api/wishlists/public/:token/*` (до публичной страницы) | `src/api/client.ts` |
 | `auth.refreshToken` | `POST /api/auth/refresh-token` | `src/api/client.ts` |
 | `auth.me` | `GET /api/auth/me` | `src/api/client.ts` |
