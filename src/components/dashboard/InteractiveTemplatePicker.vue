@@ -28,8 +28,8 @@
             <span class="template-picker-icon" aria-hidden="true">
               <Gift :size="22" :stroke-width="1.7" />
             </span>
-            <strong>Вишлист</strong>
-            <small>Список желаний со ссылкой для друзей и тайной бронью</small>
+            <strong>{{ t('templateWishlist') }}</strong>
+            <small>{{ t('templateWishlistHint') }}</small>
           </button>
           <button type="button" class="template-picker-tile" data-template-import="dnd-character" :disabled="busy || reading" @click="fileInput?.click()">
             <span class="template-picker-icon" aria-hidden="true">
@@ -79,6 +79,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { Gift } from '@lucide/vue';
+import { useI18n } from '../../composables/useI18n';
 import { useBackHandler } from '../../composables/useBackHandler';
 import { CharacterImportError, MAX_IMPORT_FILE_BYTES, importHeadline, importLongStoryShort, type CharacterImport } from '../../dnd/importLongStoryShort';
 
@@ -88,6 +89,7 @@ import { CharacterImportError, MAX_IMPORT_FILE_BYTES, importHeadline, importLong
  * what will be carried over and what will not - and only then confirmed.
  */
 defineProps<{ busy?: boolean }>();
+const { t } = useI18n();
 const emit = defineEmits<{ close: []; create: [type: 'dnd-character' | 'trello-board' | 'wishlist']; import: [result: CharacterImport] }>();
 
 const review = ref<CharacterImport | null>(null);

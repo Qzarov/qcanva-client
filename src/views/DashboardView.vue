@@ -3092,7 +3092,7 @@ export default defineComponent({
     };
 
     const interactiveTemplateTypeLabel = (templateType: InteractiveTemplate['templateType']) =>
-      templateType === 'trello-board' ? 'Канбан-доска' : templateType === 'wishlist' ? 'Вишлист' : 'D&D персонаж';
+      templateType === 'trello-board' ? 'Канбан-доска' : templateType === 'wishlist' ? t('templateWishlist') : 'D&D персонаж';
 
     // `imported` is a character read from a file: the sheet is created already filled in.
     const createInteractiveTemplate = async (templateType: InteractiveTemplate['templateType'] = 'dnd-character', imported?: CharacterImport) => {
@@ -3104,8 +3104,8 @@ export default defineComponent({
         'create-interactive-template',
         () => interactiveTemplates.create(imported
           ? { templateType, title: imported.title, data: imported.data as unknown as Record<string, unknown> }
-          : { templateType, title: isBoard ? '' : isWishlist ? 'Мой вишлист' : 'Новый персонаж' }),
-        imported ? 'Персонаж импортирован' : isBoard ? 'Канбан-доска создана' : isWishlist ? 'Вишлист создан' : 'Шаблон персонажа создан',
+          : { templateType, title: isBoard ? '' : isWishlist ? t('wishlistDefaultTitle') : 'Новый персонаж' }),
+        imported ? 'Персонаж импортирован' : isBoard ? 'Канбан-доска создана' : isWishlist ? t('wishlistCreated') : 'Шаблон персонажа создан',
       );
       if (!template) return;
       const folderId = templateFolderId.value;

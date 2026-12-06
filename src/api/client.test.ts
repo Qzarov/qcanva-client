@@ -477,6 +477,18 @@ describe('wishlists API client', () => {
     expect(headersOf(fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit?])).not.toHaveProperty('X-Wishlist-Claims');
   });
 
+  it('redirects to /login on 401 for the authenticated owner read', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status: 401, json: async () => ({}) } as Response);
+    const original = window.location;
+    Object.defineProperty(window, 'location', { configurable: true, value: { href: '/w' } });
+    try {
+      await expect(wishlists.get('w1')).rejects.toMatchObject({ status: 401 });
+      expect(window.location.href).toBe('/login');
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
+  });
+
   it('uses the hub verbs for item edits', async () => {
     const fetchMock = okFetch();
     await wishlists.updateItem('w1', 'i1', { fulfilled: true });

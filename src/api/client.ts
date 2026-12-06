@@ -537,7 +537,7 @@ const json = (body: unknown) => JSON.stringify(body);
 
 export const wishlists = {
   get: (id: string, claims?: readonly string[]) =>
-    request<WishlistSnapshot>(wl(id), { headers: wishlistHeaders(claims), skipAuthRedirect: true }),
+    request<WishlistSnapshot>(wl(id), { headers: wishlistHeaders(claims) }),
   updateSettings: (id: string, payload: WishlistSettingsPayload) =>
     request<WishlistSettingsResult>(`${wl(id)}/settings`, { method: 'PATCH', body: json(payload) }),
   setPublicLink: (id: string, payload: WishlistPublicLinkPayload) =>
