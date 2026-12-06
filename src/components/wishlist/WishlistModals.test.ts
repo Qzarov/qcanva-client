@@ -85,7 +85,7 @@ describe('WishlistItemModal', () => {
     await wrapper.get('[data-testid="item-save"]').trigger('click');
     expect(wrapper.emitted('save')).toEqual([[{
       title: 'Лампа', description: '', url: null, imageUrl: null, priority: 'high', allowMultiple: true,
-    }]]);
+    }, false]]);
     expect(Object.keys((wrapper.emitted('save')![0] as any[])[0])).not.toContain('price');
   });
 
@@ -133,11 +133,15 @@ describe('WishlistItemModal', () => {
     wrapper.unmount();
   });
 
-  it('save-and-add-more emits and resets the form (create mode only)', async () => {
+  it('save-and-add-more emits with more=true and keeps the input until the parent calls reset()', async () => {
     const wrapper = mount(WishlistItemModal, { props: { mode: 'create' } });
     await wrapper.get('[data-testid="item-title"]').setValue('Лампа');
     await wrapper.get('[data-testid="item-save-more"]').trigger('click');
     expect(wrapper.emitted('save')).toHaveLength(1);
+    expect((wrapper.emitted('save')![0] as any[])[1]).toBe(true);
+    expect((wrapper.get('[data-testid="item-title"]').element as HTMLInputElement).value).toBe('Лампа');
+    (wrapper.vm as any).reset();
+    await wrapper.vm.$nextTick();
     expect((wrapper.get('[data-testid="item-title"]').element as HTMLInputElement).value).toBe('');
     const edit = mount(WishlistItemModal, { props: { mode: 'edit', item: { title: 'A', description: 'd', url: null, imageUrl: null, priority: 'high', allowMultiple: true } } });
     expect(edit.find('[data-testid="item-save-more"]').exists()).toBe(false);
@@ -210,6 +214,22 @@ describe('WishlistShareModal', () => {
     expect(wrapper.find('[data-testid="share-public-switch"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="share-regenerate"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="share-link"]').exists()).toBe(true);
+  });
+
+  it('tells an editor the owner manages the link when it is on but the token is not exposed', async () => {
+    api.get.mockResolvedValue({ publicEnabled: true, publicToken: null });
+    const wrapper = mount(WishlistShareModal, { props: { templateId: 't1', title: 'ДР', role: 'edit' } });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="share-link"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="share-copy"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="share-link-note"]').text()).toBe('Публичная ссылка включена — ею управляет владелец');
+  });
+
+  it('tells an editor the link is off when it is off', async () => {
+    api.get.mockResolvedValue({ publicEnabled: false, publicToken: null });
+    const wrapper = mount(WishlistShareModal, { props: { templateId: 't1', title: 'ДР', role: 'edit' } });
+    await flushPromises();
+    expect(wrapper.get('[data-testid="share-link-note"]').text()).toBe('Публичная ссылка выключена');
   });
 
   it('invites by email through the template API', async () => {

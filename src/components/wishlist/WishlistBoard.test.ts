@@ -1,0 +1,302 @@
+// @vitest-environment jsdom
+
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useToast } from '../../composables/useToast';
+import type { BoardItem } from '../../utils/wishlistBoard';
+
+vi.mock('../../api/client', () => ({ uploadImage: vi.fn(), wishlists: {} }));
+
+import WishlistBoard from './WishlistBoard.vue';
+
+enableAutoUnmount(afterEach);
+
+const item = (over: Partial<BoardItem> = {}): BoardItem => ({
+  id: 'i1', title: 'Лампа', description: '', url: null, imageUrl: null, priority: 'normal',
+  allowMultiple: false, fulfilled: false, order: 0, reservations: [], removedByOwner: false, ...over,
+});
+const base = {
+  title: 'Мой ДР', eventDate: '2026-05-14', description: 'Привет', ownerName: 'Влад',
+  showBack: true, showShare: true,
+};
+const ownerProps = (items: BoardItem[], extra: Record<string, unknown> = {}) =>
+  ({ ...base, mode: 'owner' as const, canEdit: true, canReveal: true, items, ...extra });
+const guestProps = (items: BoardItem[], extra: Record<string, unknown> = {}) =>
+  ({ ...base, mode: 'guest' as const, canEdit: false, canReveal: false, showShare: false, items, ...extra });
+const mountBoard = (props: Record<string, unknown>) => mount(WishlistBoard, { props: props as any, attachTo: document.body });
+
+beforeEach(() => {
+  document.body.innerHTML = '';
+  useToast().toasts.value = [];
+});
+
+describe('WishlistBoard owner topbar', () => {
+  it('has icon-only back and share, a floating + and no download or sort controls', async () => {
+    const wrapper = mountBoard(ownerProps([item()]));
+    const back = wrapper.get('[data-testid="wl-back"]');
+    const share = wrapper.get('[data-testid="wl-share"]');
+    expect(back.text()).toBe('');
+    expect(share.text()).toBe('');
+    expect(back.attributes('aria-label')).toBeTruthy();
+    expect(share.attributes('aria-label')).toBeTruthy();
+    expect(wrapper.get('[data-testid="wl-topbar-title"]').text()).toBe('Мой ДР');
+    expect(wrapper.find('[data-testid="wl-download"]').exists()).toBe(false);
+    expect(wrapper.find('select').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="wl-fab"]').exists()).toBe(true);
+    await back.trigger('click');
+    await share.trigger('click');
+    expect(wrapper.emitted('back')).toHaveLength(1);
+    expect(wrapper.emitted('share')).toHaveLength(1);
+  });
+
+  it('shows only «Все» and «Оч хочу» filters to the owner', () => {
+    const wrapper = mountBoard(ownerProps([item()]));
+    const filters = wrapper.findAll('[data-filter]').map((b) => b.attributes('data-filter'));
+    expect(filters).toEqual(['all', 'hot']);
+  });
+
+  it('hides FAB and every edit control when the board is read-only', () => {
+    const wrapper = mountBoard(ownerProps([item()], { canEdit: false, canReveal: false, showShare: false }));
+    for (const id of ['wl-fab', 'wl-share', 'wl-edit', 'wl-fulfil', 'wl-delete', 'wl-hot-toggle', 'wl-spoil-eye']) {
+      expect(wrapper.find(`[data-testid="${id}"]`).exists()).toBe(false);
+    }
+  });
+});
+
+describe('WishlistBoard hero note', () => {
+  it('collapses a long note and expands it with aria-expanded', async () => {
+    const wrapper = mountBoard(ownerProps([item()], { description: 'строка\n'.repeat(40) }));
+    const toggle = wrapper.get('[data-testid="wl-note-toggle"]');
+    expect(toggle.attributes('aria-expanded')).toBe('false');
+    expect(toggle.text()).toContain('Развернуть заметку и размеры');
+    expect(wrapper.get('[data-testid="wl-note-body"]').classes()).toContain('is-collapsed');
+    await toggle.trigger('click');
+    expect(toggle.attributes('aria-expanded')).toBe('true');
+    expect(toggle.text()).toContain('Свернуть заметку');
+    expect(wrapper.get('[data-testid="wl-note-body"]').classes()).not.toContain('is-collapsed');
+  });
+
+  it('does not offer collapsing a short note', () => {
+    const wrapper = mountBoard(ownerProps([item()]));
+    expect(wrapper.find('[data-testid="wl-note-toggle"]').exists()).toBe(false);
+  });
+});
+
+describe('WishlistBoard owner cards', () => {
+  it('toggles 🔥 in one click without opening a modal', async () => {
+    const wrapper = mountBoard(ownerProps([item()]));
+    const hot = wrapper.get('[data-testid="wl-hot-toggle"]');
+    expect(hot.attributes('aria-pressed')).toBe('false');
+    await hot.trigger('click');
+    expect(wrapper.emitted('toggle-hot')).toEqual([['i1']]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('reveals the status after the spoil question and hides it again', async () => {
+    const revealItem = vi.fn().mockResolvedValue({ reserved: true, count: 2 });
+    const wrapper = mountBoard(ownerProps([item()], { revealItem }));
+    const eye = wrapper.get('[data-testid="wl-spoil-eye"]');
+    expect(eye.attributes('aria-label')).toBe('Спалить сюрприз');
+    expect(eye.text()).toBe('');
+    await eye.trigger('click');
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    (document.querySelector('[data-spoil="status"]') as HTMLElement).click();
+    await flushPromises();
+    expect(revealItem).toHaveBeenCalledWith('i1', 'status');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(wrapper.get('[data-testid="wl-reveal-box"]').text()).toContain('Дарить будут: да (2)');
+    await wrapper.get('[data-testid="wl-reveal-hide"]').trigger('click');
+    expect(wrapper.find('[data-testid="wl-reveal-box"]').exists()).toBe(false);
+  });
+
+  it('shows who gives it, with notes, and "nobody" when empty', async () => {
+    const revealItem = vi.fn()
+      .mockResolvedValueOnce({ reserved: true, count: 1, reservations: [{ id: 'r', guestName: 'Маша', guestNote: 'я куплю', createdAt: '' }] })
+      .mockResolvedValueOnce({ reserved: false, count: 0, reservations: [] });
+    const wrapper = mountBoard(ownerProps([item(), item({ id: 'i2', title: 'Книга', order: 1 })], { revealItem }));
+    await wrapper.findAll('[data-testid="wl-spoil-eye"]')[0]!.trigger('click');
+    (document.querySelector('[data-spoil="who"]') as HTMLElement).click();
+    await flushPromises();
+    expect(wrapper.get('[data-testid="wl-reveal-box"]').text()).toContain('Маша');
+    expect(wrapper.get('[data-testid="wl-reveal-box"]').text()).toContain('я куплю');
+    await wrapper.findAll('[data-testid="wl-spoil-eye"]')[1]!.trigger('click');
+    (document.querySelector('[data-spoil="status"]') as HTMLElement).click();
+    await flushPromises();
+    expect(wrapper.findAll('[data-testid="wl-reveal-box"]')[1]!.text()).toContain('Пока никто не бронировал');
+  });
+
+  it('cancelling the spoil question reveals nothing', async () => {
+    const revealItem = vi.fn();
+    const wrapper = mountBoard(ownerProps([item()], { revealItem }));
+    await wrapper.get('[data-testid="wl-spoil-eye"]').trigger('click');
+    (document.querySelector('[data-spoil="cancel"]') as HTMLElement).click();
+    await flushPromises();
+    expect(revealItem).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-testid="wl-reveal-box"]').exists()).toBe(false);
+  });
+
+  it('has one footer row: edit, fulfilled, delete; delete and fulfil emit', async () => {
+    const wrapper = mountBoard(ownerProps([item()]));
+    const row = wrapper.get('[data-testid="wl-owner-foot"]');
+    expect(row.findAll('button').map((b) => b.text())).toEqual(['Править', 'Исполнено', 'Удалить']);
+    await wrapper.get('[data-testid="wl-fulfil"]').trigger('click');
+    await wrapper.get('[data-testid="wl-delete"]').trigger('click');
+    expect(wrapper.emitted('fulfill')).toEqual([['i1']]);
+    expect(wrapper.emitted('remove')).toEqual([['i1']]);
+  });
+
+  it('renders a photo card with a 4:3 box only when there is an image, a text card otherwise', () => {
+    const wrapper = mountBoard(ownerProps([
+      item({ imageUrl: '/api/canvas/files/images/a.png' }),
+      item({ id: 'i2', title: 'Без фото', order: 1 }),
+    ], { resolveImage: (u: string) => `${u}?t=x` }));
+    const cards = wrapper.findAll('[data-testid="wl-card"]');
+    expect(cards[0]!.find('.wl-card-media img').attributes('src')).toBe('/api/canvas/files/images/a.png?t=x');
+    expect(cards[1]!.find('.wl-card-media').exists()).toBe(false);
+  });
+
+  it('reorders with the keyboard-accessible buttons', async () => {
+    const wrapper = mountBoard(ownerProps([item(), item({ id: 'i2', title: 'Книга', order: 1 })]));
+    await wrapper.findAll('[data-testid="wl-move-down"]')[0]!.trigger('click');
+    expect(wrapper.emitted('reorder')).toEqual([[['i2', 'i1']]]);
+  });
+});
+
+describe('WishlistBoard fulfilled section', () => {
+  it('lists fulfilled wishes with «Вернуть» for the owner', async () => {
+    const wrapper = mountBoard(ownerProps([item(), item({ id: 'f1', title: 'Готово', fulfilled: true, order: 1 })]));
+    expect(wrapper.find('[data-testid="wl-unfulfil"]').exists()).toBe(false);
+    const toggle = wrapper.get('[data-testid="wl-fulfilled-toggle"]');
+    expect(toggle.attributes('aria-expanded')).toBe('false');
+    await toggle.trigger('click');
+    expect(toggle.attributes('aria-expanded')).toBe('true');
+    await wrapper.get('[data-testid="wl-unfulfil"]').trigger('click');
+    expect(wrapper.emitted('unfulfill')).toEqual([['f1']]);
+  });
+
+  it('is read-only for guests', async () => {
+    const wrapper = mountBoard(guestProps([item({ id: 'f1', fulfilled: true })]));
+    await wrapper.get('[data-testid="wl-fulfilled-toggle"]').trigger('click');
+    expect(wrapper.text()).toContain('Лампа');
+    expect(wrapper.find('[data-testid="wl-unfulfil"]').exists()).toBe(false);
+  });
+});
+
+describe('WishlistBoard guest mode', () => {
+  const guestItems = () => [
+    item({ id: 'free', title: 'Свободный', order: 0 }),
+    item({ id: 'taken', title: 'Занятый', order: 1, reservations: [{ id: 'r1', guestName: 'Олег', guestNote: 'мой', isMine: false }] }),
+    item({ id: 'mine', title: 'Мой', order: 2, reservations: [{ id: 'r2', guestName: 'Маша', guestNote: null, isMine: true }] }),
+    item({ id: 'multi', title: 'Много', order: 3, allowMultiple: true, priority: 'high', reservations: [{ id: 'r3', guestName: 'Дима', guestNote: null, isMine: false }] }),
+    item({ id: 'gone', title: 'Убранный', order: 4, removedByOwner: true, reservations: [{ id: 'r4', guestName: 'Маша', guestNote: null, isMine: true }] }),
+  ];
+  const titles = (w: ReturnType<typeof mountBoard>) => w.findAll('[data-testid="wl-card"] .wl-card-title').map((n) => n.text());
+
+  it('offers the four filters and filters free / mine / hot', async () => {
+    const wrapper = mountBoard(guestProps(guestItems()));
+    expect(wrapper.findAll('[data-filter]').map((b) => b.attributes('data-filter'))).toEqual(['all', 'free', 'hot', 'mine']);
+    expect(titles(wrapper)).toEqual(['Свободный', 'Занятый', 'Мой', 'Много']);
+    await wrapper.get('[data-filter="free"]').trigger('click');
+    expect(titles(wrapper)).toEqual(['Свободный', 'Много']);
+    await wrapper.get('[data-filter="mine"]').trigger('click');
+    expect(titles(wrapper)).toEqual(['Мой']);
+    await wrapper.get('[data-filter="hot"]').trigger('click');
+    expect(titles(wrapper)).toEqual(['Много']);
+  });
+
+  it('shows the removed-by-owner notice separately from the cards', () => {
+    const wrapper = mountBoard(guestProps(guestItems()));
+    const section = wrapper.get('[data-testid="wl-removed-section"]');
+    expect(section.text()).toContain('Убрано владельцем (бронь осталась)');
+    expect(section.text()).toContain('Убранный');
+    expect(titles(wrapper)).not.toContain('Убранный');
+  });
+
+  it('shows reservers as pills and the right action per card', () => {
+    const wrapper = mountBoard(guestProps(guestItems()));
+    const cards = wrapper.findAll('[data-testid="wl-card"]');
+    expect(cards[0]!.find('[data-testid="wl-book"]').exists()).toBe(true);
+    expect(cards[1]!.find('[data-testid="wl-taken"]').attributes('disabled')).toBeDefined();
+    expect(cards[1]!.text()).toContain('Олег');
+    expect(cards[1]!.text()).toContain('мой');
+    expect(cards[2]!.find('[data-testid="wl-unbook"]').exists()).toBe(true);
+    expect(cards[3]!.text()).toContain('Можно дарить несколько');
+    expect(cards[3]!.text()).toContain('Уже берут: 1');
+    expect(cards[3]!.find('[data-testid="wl-book"]').exists()).toBe(true);
+  });
+
+  it('books through the reserve modal and unbooks with an emit', async () => {
+    const reserveItem = vi.fn().mockResolvedValue(undefined);
+    const wrapper = mountBoard(guestProps(guestItems(), { reserveItem }));
+    await wrapper.findAll('[data-testid="wl-book"]')[0]!.trigger('click');
+    const name = document.querySelector('[data-testid="reserve-name"]') as HTMLInputElement;
+    name.value = 'Катя';
+    name.dispatchEvent(new Event('input'));
+    (document.querySelector('[data-testid="reserve-confirm"]') as HTMLElement).click();
+    await flushPromises();
+    expect(reserveItem).toHaveBeenCalledWith('free', { guestName: 'Катя', guestNote: null });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    await wrapper.get('[data-testid="wl-unbook"]').trigger('click');
+    expect(wrapper.emitted('unbook')).toEqual([['mine', 'r2']]);
+  });
+
+  it('keeps the reserve modal open and says why when the reservation fails', async () => {
+    const reserveItem = vi.fn().mockRejectedValue(new Error('сеть упала'));
+    const wrapper = mountBoard(guestProps(guestItems(), { reserveItem }));
+    await wrapper.findAll('[data-testid="wl-book"]')[0]!.trigger('click');
+    const name = document.querySelector('[data-testid="reserve-name"]') as HTMLInputElement;
+    name.value = 'Катя';
+    name.dispatchEvent(new Event('input'));
+    (document.querySelector('[data-testid="reserve-confirm"]') as HTMLElement).click();
+    await flushPromises();
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(useToast().toasts.value.map((t) => t.message)).toContain('сеть упала');
+  });
+
+  it('never shows owner controls or the eye to a guest', () => {
+    const wrapper = mountBoard(guestProps(guestItems()));
+    for (const id of ['wl-fab', 'wl-spoil-eye', 'wl-edit', 'wl-hot-toggle', 'wl-move-down']) {
+      expect(wrapper.find(`[data-testid="${id}"]`).exists()).toBe(false);
+    }
+  });
+});
+
+describe('WishlistBoard add flow (failure keeps the input)', () => {
+  const openAdd = async (saveItem: ReturnType<typeof vi.fn>) => {
+    const wrapper = mountBoard(ownerProps([], { saveItem }));
+    await wrapper.get('[data-testid="wl-fab"]').trigger('click');
+    const title = document.querySelector('[data-testid="item-title"]') as HTMLInputElement;
+    title.value = 'Лампа';
+    title.dispatchEvent(new Event('input'));
+    return { wrapper, title };
+  };
+
+  it('keeps the typed wish and shows the error when «Сохранить и добавить ещё» fails', async () => {
+    const saveItem = vi.fn().mockRejectedValue(new Error('сервер недоступен'));
+    const { title } = await openAdd(saveItem);
+    (document.querySelector('[data-testid="item-save-more"]') as HTMLElement).click();
+    await flushPromises();
+    expect(saveItem).toHaveBeenCalledWith(null, expect.objectContaining({ title: 'Лампа' }));
+    expect(title.value).toBe('Лампа');
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(useToast().toasts.value.map((t) => t.message)).toContain('сервер недоступен');
+  });
+
+  it('resets the form only after a successful «Сохранить и добавить ещё»', async () => {
+    const saveItem = vi.fn().mockResolvedValue(undefined);
+    const { title } = await openAdd(saveItem);
+    (document.querySelector('[data-testid="item-save-more"]') as HTMLElement).click();
+    await flushPromises();
+    expect(title.value).toBe('');
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+
+  it('closes the modal after a plain successful save', async () => {
+    const saveItem = vi.fn().mockResolvedValue(undefined);
+    await openAdd(saveItem);
+    (document.querySelector('[data-testid="item-save"]') as HTMLElement).click();
+    await flushPromises();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+});

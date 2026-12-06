@@ -27,7 +27,7 @@
         <span>{{ t('wlShareRegenerate') }}</span>
       </button>
     </div>
-    <p v-else-if="!isOwner && !loading" class="wl-hint">{{ t('wlShareLinkOff') }}</p>
+    <p v-else-if="!isOwner && !loading" class="wl-hint" data-testid="share-link-note">{{ publicEnabled ? t('wlShareLinkOnByOwner') : t('wlShareLinkOff') }}</p>
 
     <template v-if="isOwner">
       <form class="wl-field" data-testid="share-invite-form" @submit.prevent="invite">

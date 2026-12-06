@@ -110,7 +110,8 @@ const props = defineProps<{
   item?: Partial<WishlistItemFormPayload>;
   busy?: boolean;
 }>();
-const emit = defineEmits<{ save: [payload: WishlistItemFormPayload]; close: [] }>();
+/** `more` = «Сохранить и добавить ещё»: the parent calls `reset()` once the save went through. */
+const emit = defineEmits<{ save: [payload: WishlistItemFormPayload, more: boolean]; close: [] }>();
 const { t } = useI18n();
 
 const uid = `wl-item-${Math.random().toString(36).slice(2, 9)}`;
@@ -160,9 +161,9 @@ function submit(more: boolean) {
     imageUrl: imageUrl.value,
     priority: hot.value ? 'high' : 'normal',
     allowMultiple: allowMultiple.value,
-  });
-  if (more) reset();
+  }, more);
 }
+defineExpose({ reset });
 
 async function attach(file: File) {
   if (!file.type.startsWith('image/')) return;
