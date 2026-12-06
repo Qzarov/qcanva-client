@@ -150,6 +150,7 @@ import { Cloud, Download, HardDrive, Eraser, House, Laptop, Smartphone, Triangle
 import { driveApi, formatFileSize, hubHoldsCopy, type DriveDevice, type DriveFileMeta } from '../api/drive';
 import { useI18n } from '../composables/useI18n';
 import { replicaPlaces, type ReplicaPlace } from './driveReplicaPlaces';
+import { registerBackHandler } from '../composables/useBackHandler';
 import { phoneErrorText, phoneEvictText, phoneFetchText, usePhoneNode } from '../composables/usePhoneNode';
 
 const props = defineProps<{
@@ -258,13 +259,21 @@ watch(() => props.fileId, () => {
   phoneRefused.value = false;
 });
 
+let unregisterBack: (() => void) | null = null;
+
 onMounted(() => {
   window.addEventListener('keydown', onKeydown);
+  unregisterBack = registerBackHandler(() => {
+    emit('close');
+    return true;
+  });
   void phone.ensureLoaded();
 });
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown);
+  unregisterBack?.();
+  unregisterBack = null;
 });
 
 const places = computed(() => {

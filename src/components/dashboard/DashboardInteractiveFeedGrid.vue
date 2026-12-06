@@ -7,6 +7,7 @@
     class="canvas-card html-doc-card interactive-template-card"
     :data-template-resource="item.id"
     tabindex="0"
+    @click="onCardClick($event, item.id)"
     @dblclick="onCardDblClick($event, item.id)"
     @keydown.enter.prevent="onCardEnter($event, item.id)"
     @contextmenu.prevent.stop="emit('contextmenu', $event, item)"
@@ -34,6 +35,7 @@
 
 <script setup lang="ts">
 import { Folder } from '@lucide/vue';
+import { isTouchInteraction } from '../../composables/useTouchDevice';
 import ResourceIcon from '../ResourceIcon.vue';
 import DashboardResourceMenu from './DashboardResourceMenu.vue';
 import ResourceThumb from './ResourceThumb.vue';
@@ -64,6 +66,11 @@ const emit = defineEmits<{
 }>();
 
 const menuId = (item: any) => `interactive-template:${item.id}`;
+
+function onCardClick(event: MouseEvent, id: string): void {
+  if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu')) return;
+  if (isTouchInteraction(event)) emit('open', id);
+}
 
 function onCardDblClick(event: MouseEvent, id: string): void {
   if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu')) return;

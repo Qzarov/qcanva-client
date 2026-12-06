@@ -135,19 +135,24 @@
 
         <template v-else>
           <div v-if="visibleFolders.length" class="dash-grid subfolder-grid" data-space-subfolders>
-            <button
+            <div
               v-for="folder in visibleFolders"
               :key="folder.key"
-              type="button"
+              role="button"
+              tabindex="0"
               class="subfolder-card"
               :class="{ 'is-drop-target': dropTargetFolderKey === folder.key }"
               :data-space-folder="folder.id"
               :data-select-key="folder.key"
               :data-selected="effectiveSelectedKeys.includes(folder.key) || undefined"
-              :draggable="Boolean(folder.folderId) || undefined"
+              :draggable="(Boolean(folder.folderId) && !isCoarse) || undefined"
+              @pointerdown="tileLp.onPointerDown($event, folder.key)"
+              @pointermove="tileLp.onPointerMove"
+              @pointerup="tileLp.cancel"
+              @pointercancel="tileLp.cancel"
               @click="onFolderTileClick($event, folder)"
               @dblclick.stop="enterSpaceFolder(folder)"
-              @keydown.enter.prevent="enterSpaceFolder(folder)"
+              @keydown.enter.self.prevent="enterSpaceFolder(folder)"
               @contextmenu.prevent.stop="openFolderContextMenu($event, folder)"
               @dragstart="onSpaceFolderDragStart($event, folder)"
               @drag="onFeedDragMove"
@@ -161,7 +166,15 @@
               </span>
               <span class="subfolder-card-name">{{ folder.name }}</span>
               <span v-if="folder.count !== null" class="subfolder-card-count">{{ folder.count }}</span>
-            </button>
+              <button
+                type="button"
+                class="card-manage subfolder-card-menu"
+                :title="t('groupActions')"
+                :aria-label="t('groupActions')"
+                :data-space-folder-menu="folder.id"
+                @click.stop="openFolderContextMenu($event, folder)"
+              >⋯</button>
+            </div>
           </div>
 
           <div v-if="shown.length" class="dash-grid" data-space-feed>
@@ -172,10 +185,14 @@
               class="canvas-card html-doc-card"
               role="button"
               tabindex="0"
-              draggable="true"
+              :draggable="!isCoarse"
               :data-space-item="item.key"
               :data-select-key="selectKeyOf(item)"
               :data-selected="isSelected(item) || undefined"
+              @pointerdown="tileLp.onPointerDown($event, selectKeyOf(item))"
+              @pointermove="tileLp.onPointerMove"
+              @pointerup="tileLp.cancel"
+              @pointercancel="tileLp.cancel"
               @click="onTileClick($event, item)"
               @dblclick.stop="onTileDblClick($event, item)"
               @keydown.enter="onTileEnter($event, item)"
@@ -193,6 +210,14 @@
                 <span class="card-folder space-added-by">{{ item.addedBy.name || '' }}</span>
                 <span class="card-date">{{ formatDate(item.updatedAt) }}</span>
               </div>
+              <button
+                type="button"
+                class="card-manage"
+                :title="t('groupActions')"
+                :aria-label="t('groupActions')"
+                :data-space-item-menu="item.key"
+                @click.stop="openItemContextMenu($event, item)"
+              >⋯</button>
             </article>
             <!-- A file - QCanva's or Yandex Disk's - as files show everywhere. -->
             <article
@@ -201,12 +226,16 @@
               :class="{ 'has-preview': withPicture(item), 'is-markdown-doc': isMarkdown(item) }"
               role="button"
               tabindex="0"
-              draggable="true"
+              :draggable="!isCoarse"
               :data-space-item="item.key"
               :data-file-kind="isMarkdown(item) ? 'markdown' : undefined"
               :data-select-key="selectKeyOf(item)"
               :data-selected="isSelected(item) || undefined"
               v-file-info="infoOf(item)"
+              @pointerdown="tileLp.onPointerDown($event, selectKeyOf(item))"
+              @pointermove="tileLp.onPointerMove"
+              @pointerup="tileLp.cancel"
+              @pointercancel="tileLp.cancel"
               @click="onTileClick($event, item)"
               @dblclick.stop="onTileDblClick($event, item)"
               @keydown.enter="onTileEnter($event, item)"
@@ -235,13 +264,12 @@
                 <span v-if="isVideo(item) && previewOf(item)" class="folder-file-play"><Play :size="14" aria-hidden="true" /></span>
               </span>
               <button
-                v-if="isMarkdown(item)"
                 type="button"
                 class="card-manage"
                 :title="t('groupActions')"
                 :aria-label="t('groupActions')"
                 :data-space-file-menu="item.key"
-                @click.stop="toggleMenu('file:' + item.key)"
+                @click.stop="onSpaceFileMenuClick($event, item)"
               >⋯</button>
               <Transition name="card-menu-pop">
                 <div v-if="menu === 'file:' + item.key" class="card-menu" :data-space-file-actions="item.key" @click.stop>
@@ -314,6 +342,7 @@
       v-if="propertiesFile"
       :file-id="propertiesFile.id"
       :file-name="propertiesFile.name"
+      :drive-path="propertiesFile.drivePath"
       @close="propertiesFile = null"
     />
 
@@ -359,10 +388,12 @@ import { downloadDriveFile, driveApi, getFileExtension, resolveDownloadUrl, with
 import { invalidateRenditionToken, renditionUrl } from '../../api/photos';
 import { downloadYandexLink, yandexParentPath } from '../../api/yandexDisk';
 import { confirmDialog, promptDialog } from '../../composables/appDialog';
+import { registerBackHandler } from '../../composables/useBackHandler';
 import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload } from '../../composables/useExplorerGroupDnd';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
+import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import { vFileInfo } from '../../directives/fileInfo';
 import { fileInfo, nameParts } from '../../dashboard/file-info';
@@ -495,6 +526,7 @@ const { spaces: allSpaces, load: loadSpaces } = useSpaces();
 const { status: yandexStatus, load: loadYandexStatus } = useYandexDisk();
 const { albumView, setAlbumView, isFavorite, toggleFavorite } = useExplorerLayoutPrefs();
 const { activeDrag, readGroupDragFromEvent, startGroupDrag, updateGroupDragPosition, endGroupDrag } = useExplorerGroupDnd();
+const { isCoarse } = useTouchDevice();
 const dropTargetFolderKey = ref<string | null>(null);
 
 const isTableView = computed(() => (
@@ -1564,7 +1596,14 @@ const ctxCanRemoveFromAlbum = computed(() => {
   ));
 });
 
-const propertiesFile = ref<{ id: string; name?: string } | null>(null);
+const tileLp = useTileLongPress<string>({
+  onLongPress: (key) => {
+    selectionAnchorKey.value = key;
+    onTableSelection(toggleSelection(effectiveSelectedKeys.value, key));
+  },
+});
+
+const propertiesFile = ref<{ id: string; name?: string; drivePath?: string } | null>(null);
 
 const ctxCanProperties = computed(() => {
   if (ctxMenu.folder) return false;
@@ -1649,12 +1688,43 @@ function selectByClick(event: MouseEvent, key: string): void {
   onTableSelection([key]);
 }
 
+function onSpaceFileMenuClick(event: MouseEvent, item: SpaceFeedItem): void {
+  if (isMarkdown(item) && !isTouchInteraction(event)) {
+    toggleMenu('file:' + item.key);
+    return;
+  }
+  menu.value = '';
+  openItemContextMenu(event, item);
+}
+
 function onFolderTileClick(event: MouseEvent, folder: SpaceFolderEntry): void {
+  if (tileLp.consumeSwallowNextClick()) return;
+  if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu')) return;
+  if (isTouchInteraction(event)) {
+    if (effectiveSelectedKeys.value.length === 0) {
+      enterSpaceFolder(folder);
+    } else {
+      selectionAnchorKey.value = folder.key;
+      onTableSelection(toggleSelection(effectiveSelectedKeys.value, folder.key));
+    }
+    return;
+  }
   selectByClick(event, folder.key);
 }
 
 function onTileClick(event: MouseEvent, item: SpaceFeedItem): void {
+  if (tileLp.consumeSwallowNextClick()) return;
   if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu')) return;
+  if (isTouchInteraction(event)) {
+    const key = selectKeyOf(item);
+    if (effectiveSelectedKeys.value.length === 0) {
+      void open(item);
+    } else {
+      selectionAnchorKey.value = key;
+      onTableSelection(toggleSelection(effectiveSelectedKeys.value, key));
+    }
+    return;
+  }
   selectByClick(event, selectKeyOf(item));
 }
 
@@ -1896,10 +1966,49 @@ async function onCtxDownload(entries: ReadonlyArray<ExplorerContextMenuItem>): P
   }
 }
 
+function resolveFolderOptionPath(folderId: string): string | null {
+  const opt = props.folderOptions.find((f) => f.id === folderId);
+  if (!opt) return null;
+  const parentSegs = opt.path
+    ? opt.path.split(/\s*\/\s*/).map((seg) => seg.trim()).filter(Boolean)
+    : [];
+  const joined = [...parentSegs, opt.name].filter(Boolean).join('/');
+  return joined || null;
+}
+
+function resolveQspaceDrivePath(found: SpaceFeedItem): string | undefined {
+  if (found.origin !== 'qspace' || !found.name) return undefined;
+  let folderPath = '';
+  const sourceFolderId = found.sourceId ? sourceById.value.get(found.sourceId)?.folderId : null;
+  const directFolderId = found.folderId || (inQspaceFolder.value ? props.activeFolderId : null) || sourceFolderId || null;
+
+  if (directFolderId) {
+    const resolved = resolveFolderOptionPath(directFolderId);
+    if (resolved) folderPath = resolved;
+  }
+  if (!folderPath && inQspaceFolder.value && folderTrail.value.length > 0) {
+    const rootCrumb = folderTrail.value[0]!;
+    const rootBase = resolveFolderOptionPath(rootCrumb.id) || rootCrumb.name;
+    const rest = folderTrail.value.slice(1).map((c) => c.name).filter(Boolean);
+    folderPath = [rootBase, ...rest].filter(Boolean).join('/');
+  }
+  if (!folderPath && sourceFolderId) {
+    folderPath = resolveFolderOptionPath(sourceFolderId) || sourceById.value.get(found.sourceId!)?.title || '';
+  }
+
+  const cleanFolder = folderPath.replace(/^\/+|\/+$/g, '');
+  const cleanName = found.name.replace(/^\/+/, '');
+  return cleanFolder ? `${cleanFolder}/${cleanName}` : cleanName;
+}
+
 function onCtxProperties(entry: ExplorerContextMenuItem): void {
   const found = shown.value.find((item) => item.key === entry.key);
   if (found && found.origin === 'qspace' && found.kind === 'file' && found.id) {
-    propertiesFile.value = { id: found.id, name: found.name };
+    propertiesFile.value = {
+      id: found.id,
+      name: found.name,
+      drivePath: resolveQspaceDrivePath(found),
+    };
   }
 }
 
@@ -2056,6 +2165,41 @@ function closeMembersDialog() {
   membersOpen.value = false;
   shareDialogSpace.value = null;
 }
+
+const backCleanups: Array<() => void> = [];
+function registerModalBack(isOpen: () => boolean, close: () => void): void {
+  let unregister: (() => void) | null = null;
+  const stop = watch(
+    isOpen,
+    (open) => {
+      if (open) {
+        if (!unregister) {
+          unregister = registerBackHandler(() => {
+            if (!isOpen()) return false;
+            close();
+            return true;
+          });
+        }
+      } else {
+        unregister?.();
+        unregister = null;
+      }
+    },
+    { immediate: true },
+  );
+  backCleanups.push(() => {
+    stop();
+    unregister?.();
+    unregister = null;
+  });
+}
+
+registerModalBack(() => filterMenuOpen.value, () => { filterMenuOpen.value = false; });
+registerModalBack(() => yandexOpen.value, () => { yandexOpen.value = false; });
+registerModalBack(() => qspaceOpen.value, () => { qspaceOpen.value = false; });
+registerModalBack(() => membersOpen.value, closeMembersDialog);
+registerModalBack(() => addDialogOpen.value, () => { addDialogOpen.value = false; });
+registerModalBack(() => Boolean(propertiesFile.value), () => { propertiesFile.value = null; });
 
 async function addQspace(folderId: string) {
   busy.value = true;
@@ -2229,6 +2373,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   loadId += 1;
   folderLoadSeq += 1;
+  for (const cleanup of backCleanups) cleanup();
   document.removeEventListener('click', closeMenu);
   window.removeEventListener('keydown', onWindowKeydown);
   if (previewTimer) clearTimeout(previewTimer);
@@ -2350,5 +2495,49 @@ defineExpose({
   background: var(--ui-glass-btn-hover, var(--ui-surface-subtle));
   border-color: var(--ui-glass-accent-border, var(--color-brands));
   color: var(--ui-glass-accent-text, var(--color-brands));
+}
+.subfolder-card {
+  position: relative;
+  padding-right: 36px;
+}
+.subfolder-card-menu {
+  top: 8px;
+  right: 6px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .subfolder-card:not(:hover):not(:focus-within) .subfolder-card-menu {
+    opacity: 0;
+  }
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .subfolder-card {
+    padding-right: 44px;
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+  .subfolder-card-menu {
+    opacity: 1;
+    width: 44px;
+    height: 44px;
+    top: 2px;
+    right: 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .canvas-card {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+  .canvas-card .card-manage {
+    opacity: 1;
+    width: 44px;
+    height: 44px;
+    top: 2px;
+    right: 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
 }
 </style>

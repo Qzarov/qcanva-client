@@ -102,12 +102,13 @@
   margin-bottom: 10px;
 }
 .subfolder-card {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
   min-height: 52px;
-  padding: 10px 12px;
+  padding: 10px 38px 10px 12px;
   border: 1px solid color-mix(in srgb, var(--color-brands) 30%, transparent);
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-brands) 8%, transparent);
@@ -120,6 +121,86 @@
   background: color-mix(in srgb, var(--color-brands) 16%, transparent);
   border-color: color-mix(in srgb, var(--color-brands) 55%, transparent);
   color: var(--ui-text);
+}
+.subfolder-card .subfolder-card-menu {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 2;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: opacity var(--transition-fast), background var(--transition-fast), color var(--transition-fast);
+}
+.subfolder-card .subfolder-card-menu:hover {
+  color: var(--ui-text);
+  background: var(--ui-glass-btn-hover, var(--ui-surface-subtle));
+  box-shadow: var(--ui-glass-inset-highlight, none);
+}
+.subfolder-card .subfolder-card-menu:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .subfolder-card:not(:hover):not(:focus-within) .subfolder-card-menu {
+    opacity: 0;
+  }
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .dashboard .canvas-card:not(:hover):not(:focus-within) .card-manage,
+  .dashboard .dashboard-recent-card:not(:hover):not(:focus-within) .card-manage,
+  .dashboard .dashboard-list-view .dashboard-folder-content .canvas-card:not(:hover):not(:focus-within) .card-manage,
+  .subfolder-card:not(:hover):not(:focus-within) .subfolder-card-menu,
+  .card-manage,
+  .subfolder-card .subfolder-card-menu {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .dashboard-view .subfolder-card {
+    padding: 10px 36px 10px 10px;
+  }
+
+  .dashboard-view .dashboard-recent-card:has(> .card-manage) {
+    padding-right: 40px;
+  }
+
+  .dashboard-view .card-manage,
+  .dashboard-view .canvas-card .card-manage,
+  .dashboard-view .dashboard-recent-card .card-manage,
+  .dashboard-view .subfolder-card .subfolder-card-menu {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    min-height: 34px;
+    display: inline-grid;
+    place-items: center;
+    top: 4px;
+    right: 4px;
+  }
+
+  .dashboard-view .dashboard-list-view .dashboard-folder-content .canvas-card .card-manage {
+    position: relative;
+    top: auto;
+    right: auto;
+    transform: none;
+  }
+
+  .dashboard-view .card-manage::after,
+  .dashboard-view .subfolder-card .subfolder-card-menu::after {
+    content: '';
+    position: absolute;
+    inset: -5px;
+  }
 }
 .subfolder-card-icon {
   flex: 0 0 auto;

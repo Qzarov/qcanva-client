@@ -10,7 +10,7 @@
     :class="{ 'has-preview': withPicture(file), 'is-markdown-doc': isMarkdown(file), 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes('drive-file:' + file.id)) }"
     role="button"
     tabindex="0"
-    :draggable="selectable || undefined"
+    :draggable="(selectable && !isCoarse) || undefined"
     :data-folder-file="file.id"
     :data-file-kind="isMarkdown(file) ? 'markdown' : undefined"
     :data-select-key="selectable ? 'drive-file:' + file.id : undefined"
@@ -55,13 +55,12 @@
       <span v-if="isVideo(file) && previews[file.id]" class="folder-file-play" data-folder-file-play><Play :size="14" aria-hidden="true" /></span>
     </span>
     <button
-      v-if="isMarkdown(file)"
       type="button"
       class="card-manage"
       :title="t('groupActions')"
       :aria-label="t('groupActions')"
       :data-folder-file-menu="file.id"
-      @click.stop="toggleMenu(file.id)"
+      @click.stop="onFileMenuClick($event, file)"
     >⋯</button>
     <Transition name="card-menu-pop">
       <div v-if="menuId === file.id" class="card-menu" :data-folder-file-actions="file.id" @click.stop>
@@ -100,6 +99,7 @@ import { fileInfo, formatFileDateTime, nameParts } from '../../dashboard/file-in
 import { useActivityJournal } from '../../composables/useActivityJournal';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
 import { useI18n } from '../../composables/useI18n';
+import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
 
 type SortMode = 'updated-desc' | 'updated-asc' | 'title-asc' | 'title-desc';
 
@@ -134,6 +134,7 @@ const emit = defineEmits<{
   'contextmenu': [event: MouseEvent, file: DriveItem];
 }>();
 const { t, locale } = useI18n();
+const { isCoarse } = useTouchDevice();
 const journal = useActivityJournal();
 const dnd = useExplorerGroupDnd();
 const mediaGroupKey = () => `media:thumbs:${props.folderId}`;
@@ -475,8 +476,25 @@ function open(file: DriveItem) {
   else void download(file);
 }
 
+function onFileMenuClick(event: MouseEvent, file: DriveItem) {
+  if (isMarkdown(file) && !isTouchInteraction(event)) {
+    toggleMenu(file.id);
+    return;
+  }
+  menuId.value = null;
+  emit('contextmenu', event, file);
+}
+
 function onCardClick(event: MouseEvent, file: DriveItem) {
   if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu')) return;
+  if (isTouchInteraction(event)) {
+    if (!(props.selectedKeys?.length)) {
+      open(file);
+    } else {
+      emit('toggle-select', 'drive-file:' + file.id);
+    }
+    return;
+  }
   emit('select-item', file, event);
 }
 
