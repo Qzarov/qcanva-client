@@ -1,5 +1,5 @@
 <template>
-  <div ref="pageRef" class="text-doc-page" @scroll.passive="onPageScroll" @keydown="onPageKeydown">
+  <div ref="pageRef" class="text-doc-page" @scroll.passive="onPageScroll">
     <div v-if="loading" class="canvas-loading">Loading document...</div>
     <AccessGate
       v-else-if="accessDenied"
@@ -56,6 +56,7 @@
               type="button"
               class="text-doc-mode-btn"
               :class="{ active: viewMode === 'editor' }"
+              :disabled="sourceSaving"
               :title="t('textDocModeEditor')"
               :aria-label="t('textDocModeEditor')"
               :aria-pressed="viewMode === 'editor'"
@@ -69,6 +70,7 @@
               type="button"
               class="text-doc-mode-btn"
               :class="{ active: viewMode === 'source' }"
+              :disabled="sourceSaving"
               :title="t('textDocModeSource')"
               :aria-label="t('textDocModeSource')"
               :aria-pressed="viewMode === 'source'"
@@ -2047,14 +2049,15 @@ export default defineComponent({
         return false;
       }
       if (!options?.force && !isSourceDirty.value) return true;
+      const submittedMarkdown = sourceDraftContent.value;
       sourceSaving.value = true;
       sourceActionError.value = '';
       try {
         const payload: TextDocumentPutMarkdownBody = options?.force
-          ? { markdown: sourceDraftContent.value }
-          : { markdown: sourceDraftContent.value, expectedRevision: sourceRevision.value };
+          ? { markdown: submittedMarkdown }
+          : { markdown: submittedMarkdown, expectedRevision: sourceRevision.value };
         const result = await textDocuments.putMarkdown(resolvedId.value, payload);
-        sourceSavedContent.value = sourceDraftContent.value;
+        sourceSavedContent.value = submittedMarkdown;
         sourceRevision.value = result.revision;
         sourceSaveConflict.value = false;
         sourceConflictRevision.value = null;
@@ -2093,6 +2096,7 @@ export default defineComponent({
 
     let switchingViewMode = false;
     async function setViewMode(next: 'editor' | 'source') {
+      if (sourceSaving.value) return;
       if (next === viewMode.value || switchingViewMode) return;
       if (next === 'source') {
         closeSlashMenu();
@@ -2126,16 +2130,20 @@ export default defineComponent({
       }
       sourceLoadSeq += 1;
       viewMode.value = 'editor';
-      if (sourceLastSavedRevision.value !== null && sourceLastSavedRevision.value > revision.value) {
+      const latestSourceRevision = Math.max(sourceRevision.value, sourceLastSavedRevision.value ?? 0);
+      if ((sourceHasLoaded.value || sourceLastSavedRevision.value !== null) && latestSourceRevision > revision.value) {
         sourceLastSavedRevision.value = null;
         if (connected.value) resync();
         else void load();
+      } else {
+        sourceLastSavedRevision.value = null;
       }
     }
 
     function onPageKeydown(event: KeyboardEvent) {
-      if (viewMode.value !== 'source') return;
-      if ((event.ctrlKey || event.metaKey) && (event.key.toLowerCase() === 's' || event.code === 'KeyS')) {
+      if (!tab.active.value || viewMode.value !== 'source' || showShare.value || showHistory.value) return;
+      if (event.altKey || event.shiftKey) return;
+      if ((event.ctrlKey || event.metaKey) && ((event.key || '').toLowerCase() === 's' || event.code === 'KeyS')) {
         if (canEditContent.value) {
           event.preventDefault();
           if (isSourceDirty.value && !sourceSaving.value && !sourceLoading.value && !sourceLoadError.value) {
@@ -2151,6 +2159,39 @@ export default defineComponent({
         event.returnValue = '';
       }
     };
+
+    let confirmingRouteLeave = false;
+    const unregisterLeave = typeof router.beforeEach === 'function'
+      ? router.beforeEach(async (to) => {
+          if (Boolean(tab.key) || !tab.active.value) return true;
+          if (viewMode.value !== 'source') return true;
+          if (
+            to?.name === 'text-document' &&
+            (to.params?.id === resolvedId.value || (slug.value && to.params?.id === slug.value))
+          ) {
+            return true;
+          }
+          if (sourceSaving.value || confirmingRouteLeave) return false;
+          if (!isSourceDirty.value) return true;
+          confirmingRouteLeave = true;
+          try {
+            const confirmed = await confirmDialog({
+              title: t('textDocSourceDiscardTitle'),
+              message: t('textDocSourceDiscardBody'),
+              confirmLabel: t('textDocSourceDiscardConfirm'),
+              cancelLabel: t('cancel'),
+              danger: true,
+            });
+            if (confirmed) {
+              sourceDraftContent.value = sourceSavedContent.value;
+              return true;
+            }
+            return false;
+          } finally {
+            confirmingRouteLeave = false;
+          }
+        })
+      : null;
 
     const savingVisible = useCalmSaving(() => pendingUpdatesCount.value > 0);
     useSyncActivity({
@@ -2758,12 +2799,15 @@ export default defineComponent({
       }
       if (typeof window !== 'undefined') {
         window.addEventListener('beforeunload', onBeforeUnload);
+        window.addEventListener('keydown', onPageKeydown);
       }
       void load();
     });
     onBeforeUnmount(() => {
+      unregisterLeave?.();
       if (typeof window !== 'undefined') {
         window.removeEventListener('beforeunload', onBeforeUnload);
+        window.removeEventListener('keydown', onPageKeydown);
       }
       if (cacheStatusTimeout) clearTimeout(cacheStatusTimeout);
       disconnect();

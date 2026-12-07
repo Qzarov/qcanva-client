@@ -9,6 +9,16 @@ import TextDocumentView from './TextDocumentView.vue';
 
 const push = vi.fn();
 const replace = vi.fn();
+const beforeEachGuards: Array<(to: any, from: any) => unknown> = [];
+const unregisterGuardMock = vi.fn();
+const beforeEachMock = vi.fn((guard: (to: any, from: any) => unknown) => {
+  beforeEachGuards.push(guard);
+  return () => {
+    unregisterGuardMock();
+    const idx = beforeEachGuards.indexOf(guard);
+    if (idx >= 0) beforeEachGuards.splice(idx, 1);
+  };
+});
 const showToastMock = vi.hoisted(() => vi.fn());
 const resyncMock = vi.hoisted(() => vi.fn());
 
@@ -18,7 +28,7 @@ const tiptapMock = vi.hoisted(() => ({
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: 'doc-1' }, fullPath: '/docs/doc-1', query: {} }),
-  useRouter: () => ({ push, replace }),
+  useRouter: () => ({ push, replace, beforeEach: beforeEachMock }),
 }));
 
 vi.mock('@tiptap/vue-3', async () => {
@@ -153,6 +163,7 @@ async function mountView(role: 'owner' | 'edit' | 'read' = 'owner') {
   });
 
   const wrapper = mount(TextDocumentView, {
+    attachTo: document.body,
     global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
   });
   await flushPromises();
@@ -163,6 +174,7 @@ async function mountView(role: 'owner' | 'edit' | 'read' = 'owner') {
 describe('TextDocumentView Markdown source mode', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    beforeEachGuards.length = 0;
     useI18n().setLocale('ru');
   });
 
@@ -405,5 +417,164 @@ describe('TextDocumentView Markdown source mode', () => {
     expect((wrapper.find('[data-text-doc-source-input]').element as HTMLTextAreaElement).value).toBe(SAMPLE_MD);
 
     wrapper.unmount();
+  });
+
+  it('preserves dirty state if user keeps typing while putMarkdown is in flight', async () => {
+    const wrapper = await mountView('owner');
+    let resolveSave!: (value: { revision: number; metaRevision: number; changed: boolean }) => void;
+    vi.mocked(textDocuments.putMarkdown).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveSave = resolve; }),
+    );
+
+    await wrapper.find('[data-text-doc-mode="source"]').trigger('click');
+    await flushPromises();
+
+    const textarea = wrapper.find('[data-text-doc-source-input]');
+    const v1 = `${SAMPLE_MD}\nVersion 1`;
+    await textarea.setValue(v1);
+
+    await wrapper.find('[data-text-doc-source-save]').trigger('click');
+    await wrapper.vm.$nextTick();
+
+    // User keeps typing before the in-flight PUT resolves
+    const v2 = `${v1} + extra`;
+    await textarea.setValue(v2);
+
+    resolveSave({ revision: 4, metaRevision: 1, changed: true });
+    await flushPromises();
+
+    expect(textDocuments.putMarkdown).toHaveBeenCalledWith('doc-1', {
+      markdown: v1,
+      expectedRevision: 3,
+    });
+    expect((wrapper.vm as any).isSourceDirty).toBe(true);
+    expect((wrapper.find('[data-text-doc-source-save]').element as HTMLButtonElement).disabled).toBe(false);
+
+    wrapper.unmount();
+  });
+
+  it('blocks mode switching while saveMarkdownSource is in flight', async () => {
+    const wrapper = await mountView('owner');
+    let resolveSave!: (value: { revision: number; metaRevision: number; changed: boolean }) => void;
+    vi.mocked(textDocuments.putMarkdown).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveSave = resolve; }),
+    );
+
+    await wrapper.find('[data-text-doc-mode="source"]').trigger('click');
+    await flushPromises();
+
+    await wrapper.find('[data-text-doc-source-input]').setValue(`${SAMPLE_MD}\nSaving...`);
+    await wrapper.find('[data-text-doc-source-save]').trigger('click');
+    await wrapper.vm.$nextTick();
+
+    const editorBtn = wrapper.find('[data-text-doc-mode="editor"]');
+    const sourceBtn = wrapper.find('[data-text-doc-mode="source"]');
+    expect((editorBtn.element as HTMLButtonElement).disabled).toBe(true);
+    expect((sourceBtn.element as HTMLButtonElement).disabled).toBe(true);
+
+    // Direct call while saving must also be ignored without prompting confirmDialog
+    await (wrapper.vm as any).setViewMode('editor');
+    expect(confirmDialog).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-text-doc-source-input]').exists()).toBe(true);
+
+    resolveSave({ revision: 4, metaRevision: 1, changed: true });
+    await flushPromises();
+
+    expect((editorBtn.element as HTMLButtonElement).disabled).toBe(false);
+    expect((sourceBtn.element as HTMLButtonElement).disabled).toBe(false);
+
+    wrapper.unmount();
+  });
+
+  it('resyncs editor when returning from source mode after conflict Reload advanced revision', async () => {
+    const wrapper = await mountView('owner');
+
+    await wrapper.find('[data-text-doc-mode="source"]').trigger('click');
+    await flushPromises();
+
+    await wrapper.find('[data-text-doc-source-input]').setValue(`${SAMPLE_MD}\nConflict draft`);
+    vi.mocked(textDocuments.putMarkdown).mockRejectedValueOnce(
+      new ApiError(409, 'Revision mismatch', {
+        code: 'revision_mismatch',
+        currentRevision: 7,
+        currentMarkdown: '# Server rev 7',
+      }),
+    );
+    await wrapper.find('[data-text-doc-source-save]').trigger('click');
+    await flushPromises();
+
+    vi.mocked(textDocuments.getMarkdown).mockResolvedValueOnce({
+      markdown: '# Server rev 7',
+      revision: 7,
+      metaRevision: 2,
+      title: 'Project notes',
+      frontmatterYaml: null,
+    });
+    await wrapper.find('[data-text-doc-source-conflict-reload]').trigger('click');
+    await flushPromises();
+
+    resyncMock.mockClear();
+    await wrapper.find('[data-text-doc-mode="editor"]').trigger('click');
+    await flushPromises();
+
+    expect(resyncMock).toHaveBeenCalledTimes(1);
+
+    wrapper.unmount();
+  });
+
+  it('ignores AltGr+S and Ctrl+Shift+S, but saves on Ctrl+S dispatched on window', async () => {
+    const wrapper = await mountView('owner');
+    vi.mocked(textDocuments.putMarkdown).mockResolvedValueOnce({ revision: 4, metaRevision: 1, changed: true });
+
+    await wrapper.find('[data-text-doc-mode="source"]').trigger('click');
+    await flushPromises();
+
+    await wrapper.find('[data-text-doc-source-input]').setValue(`${SAMPLE_MD}\nWindow save`);
+
+    const altGrEvent = new KeyboardEvent('keydown', { key: 's', code: 'KeyS', ctrlKey: true, altKey: true, cancelable: true });
+    window.dispatchEvent(altGrEvent);
+    expect(altGrEvent.defaultPrevented).toBe(false);
+
+    const ctrlShiftEvent = new KeyboardEvent('keydown', { key: 'S', code: 'KeyS', ctrlKey: true, shiftKey: true, cancelable: true });
+    window.dispatchEvent(ctrlShiftEvent);
+    expect(ctrlShiftEvent.defaultPrevented).toBe(false);
+    expect(textDocuments.putMarkdown).not.toHaveBeenCalled();
+
+    const saveEvent = new KeyboardEvent('keydown', { key: 's', code: 'KeyS', ctrlKey: true, cancelable: true });
+    window.dispatchEvent(saveEvent);
+    await flushPromises();
+
+    expect(saveEvent.defaultPrevented).toBe(true);
+    expect(textDocuments.putMarkdown).toHaveBeenCalledTimes(1);
+
+    wrapper.unmount();
+  });
+
+  it('guards SPA navigation via router.beforeEach when source has unsaved edits', async () => {
+    const wrapper = await mountView('owner');
+    expect(beforeEachGuards.length).toBe(1);
+    const guard = beforeEachGuards[0]!;
+
+    await wrapper.find('[data-text-doc-mode="source"]').trigger('click');
+    await flushPromises();
+
+    // Clean source allows navigation without confirmDialog
+    await expect(guard({ name: 'dashboard', params: {} }, { name: 'text-document', params: { id: 'doc-1' } })).resolves.toBe(true);
+    expect(confirmDialog).not.toHaveBeenCalled();
+
+    await wrapper.find('[data-text-doc-source-input]').setValue(`${SAMPLE_MD}\nUnsaved leave`);
+
+    // Cancel confirmation blocks navigation
+    vi.mocked(confirmDialog).mockResolvedValueOnce(false);
+    await expect(guard({ name: 'dashboard', params: {} }, { name: 'text-document', params: { id: 'doc-1' } })).resolves.toBe(false);
+    expect(confirmDialog).toHaveBeenCalledTimes(1);
+
+    // Confirming allows navigation
+    vi.mocked(confirmDialog).mockResolvedValueOnce(true);
+    await expect(guard({ name: 'dashboard', params: {} }, { name: 'text-document', params: { id: 'doc-1' } })).resolves.toBe(true);
+    expect(confirmDialog).toHaveBeenCalledTimes(2);
+
+    wrapper.unmount();
+    expect(unregisterGuardMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -298,20 +298,6 @@
   }
 }
 
-@media (max-width: 420px) {
-  .text-doc-topbar {
-    padding: calc(8px + env(safe-area-inset-top)) 8px 8px;
-    gap: 4px;
-  }
-
-  .text-doc-outline-btn,
-  .text-doc-undo-btn,
-  .text-doc-redo-btn {
-    width: 36px;
-    height: 36px;
-  }
-}
-
 /* THE PAGE TITLE (front task: title placement). Lives inside .text-doc-paper,
    above EditorContent - visually the document's own first line, not header
    chrome. Bigger than the body's own H1 (see collapsible-heading.ts's
@@ -2984,6 +2970,20 @@ button.text-doc-callout-icon:focus-visible {
   .text-doc-slash-sheet-item .text-doc-slash-icon svg {
     width: 20px;
     height: 20px;
+  }
+}
+
+@media (max-width: 420px) {
+  .text-doc-topbar {
+    padding: calc(8px + env(safe-area-inset-top)) 8px 8px;
+    gap: 4px;
+  }
+
+  .text-doc-outline-btn,
+  .text-doc-undo-btn,
+  .text-doc-redo-btn {
+    width: 36px;
+    height: 36px;
   }
 }
 
