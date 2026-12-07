@@ -861,16 +861,18 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
       return ev;
     };
 
-    // Pinch together (ratio <= 0.82): 2 -> 3 -> 4 cols
+    // Pinch together (ratio <= 0.82): 2 -> 3 -> 4 cols & HUD pill displays density
     fireTouch('touchstart', [{ x: 100, y: 200 }, { x: 260, y: 200 }]);
     const move1 = fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 220, y: 200 }]); // 120/160 = 0.75
     expect(move1.defaultPrevented).toBe(true);
     await nextTick();
     expect(shellEl.attributes('data-mobile-tile-cols')).toBe('3');
+    expect(wrapper.get('[data-testid="pinch-density-hud"]').text()).toBe('3 в ряд');
 
     fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 190, y: 200 }]); // 90/120 = 0.75
     await nextTick();
     expect(shellEl.attributes('data-mobile-tile-cols')).toBe('4');
+    expect(wrapper.get('[data-testid="pinch-density-hud"]').text()).toBe('4 в ряд');
     expect(localStorage.getItem('qspace:mobileTileCols')).toBe('4');
 
     // Spread apart (ratio >= 1.22): 4 -> 3 -> 2 -> 1 col

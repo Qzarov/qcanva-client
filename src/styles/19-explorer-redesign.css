@@ -1672,7 +1672,7 @@ body.resizing * {
     bottom: 0;
     margin-left: 0;
     width: min(290px, 84vw) !important;
-    padding: 0;
+    padding: env(safe-area-inset-top, 0px) 0 0;
     z-index: 300;
     transform: translateX(-105%);
     visibility: hidden;
@@ -1698,6 +1698,42 @@ body.resizing * {
     z-index: 300;
     transition: none;
     padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  .dashboard-view:not(.is-drawer-dragging) .dashboard-sidebar.explorer-sidebar {
+    transition: transform 260ms var(--motion-spring-sheet, cubic-bezier(0.32, 0.72, 0, 1)), visibility 0s linear 260ms;
+  }
+
+  .dashboard-view:not(.is-drawer-dragging) .dashboard-sidebar.explorer-sidebar.mobile-open,
+  .dashboard-view:not(.is-drawer-dragging) .dashboard-sidebar.explorer-sidebar.is-open,
+  .dashboard-view:not(.is-drawer-dragging) .dashboard-sidebar.explorer-sidebar.open {
+    transition: transform 260ms var(--motion-spring-sheet, cubic-bezier(0.32, 0.72, 0, 1)), visibility 0s linear 0s;
+  }
+
+  .dashboard-view.is-drawer-dragging .dashboard-sidebar.explorer-sidebar,
+  .dashboard-view.is-drawer-dragging .dashboard-sidebar.explorer-sidebar.mobile-open,
+  .dashboard-view.is-drawer-dragging .dashboard-sidebar.explorer-sidebar.is-open,
+  .dashboard-view.is-drawer-dragging .dashboard-sidebar.explorer-sidebar.open {
+    transform: translate3d(var(--drawer-drag-x, 0px), 0, 0) !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+    opacity: 1 !important;
+    transition: none !important;
+    will-change: transform;
+  }
+
+  .dashboard-view.is-drawer-dragging .dashboard-sidebar-frame > .dashboard-sidebar-backdrop {
+    opacity: var(--drawer-drag-opacity, 1);
+    transition: none !important;
+  }
+
+  .drawer-swipe-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 294;
+    background: var(--ui-overlay);
+    pointer-events: none;
+    will-change: opacity;
   }
 
   .dashboard-view.is-android-app .dashboard-sidebar.explorer-sidebar.mobile-open .dashboard-sidebar-footer {
@@ -2088,11 +2124,69 @@ body.resizing * {
   }
 }
 
+/* ===== Pinch-to-Zoom Floating Density HUD Pill & GPU Tactile Press States ===== */
+.explorer-pinch-hud {
+  position: fixed;
+  top: calc(var(--explorer-headroom-h, 52px) + 12px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 340;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--ui-glass-tint), var(--explorer-glass-bg-deep);
+  border: 1px solid var(--ui-glass-border);
+  box-shadow: var(--ui-glass-surface-shadow);
+  backdrop-filter: blur(var(--ui-glass-blur)) saturate(1.22);
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur)) saturate(1.22);
+  color: var(--ui-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.pinch-hud-fade-enter-active,
+.pinch-hud-fade-leave-active {
+  transition: opacity 180ms ease, transform 180ms var(--motion-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.pinch-hud-fade-enter-from,
+.pinch-hud-fade-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -6px) scale(0.95);
+}
+
+.icon-btn,
+.sb-expand-btn,
+.explorer-mobile-tabbar .m-tab {
+  -webkit-tap-highlight-color: transparent;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease, transform 120ms var(--motion-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.icon-btn:active:not(:disabled),
+.sb-expand-btn:active:not(:disabled),
+.explorer-mobile-tabbar .m-tab:active {
+  transform: scale(0.93);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dashboard-view .dashboard-sidebar.explorer-sidebar,
+  .dashboard-view .dashboard-sidebar.explorer-sidebar.mobile-open,
   .top-chrome.explorer-headroom,
   .sb-sash::after,
-  .sb-sash.collapsed-edge::before {
-    transition: none;
+  .sb-sash.collapsed-edge::before,
+  .icon-btn,
+  .sb-expand-btn,
+  .explorer-mobile-tabbar .m-tab,
+  .pinch-hud-fade-enter-active,
+  .pinch-hud-fade-leave-active {
+    transition: none !important;
+  }
+
+  .icon-btn:active,
+  .sb-expand-btn:active,
+  .explorer-mobile-tabbar .m-tab:active {
+    transform: none !important;
   }
 }

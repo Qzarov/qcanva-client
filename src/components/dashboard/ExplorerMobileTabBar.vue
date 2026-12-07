@@ -13,7 +13,7 @@
       :aria-label="tab.label"
       :aria-current="activeActivity === tab.id ? 'page' : undefined"
       :data-mobile-tab="tab.id"
-      @click="emit('select-activity', tab.id)"
+      @click="onSelectTab(tab.id)"
     >
       <component :is="tab.icon" :size="18" aria-hidden="true" />
       <span>{{ tab.label }}</span>
@@ -25,10 +25,11 @@
 import { computed, type Component } from 'vue';
 import { FolderTree, House, Images } from '@lucide/vue';
 import { useI18n } from '../../composables/useI18n';
+import { emitQSpaceHaptic } from '../../composables/usePinchGridZoom';
 
 export type ExplorerMobileTabId = 'home' | 'explorer' | 'gallery';
 
-defineProps<{
+const props = defineProps<{
   activeActivity: ExplorerMobileTabId;
 }>();
 
@@ -37,6 +38,13 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+
+function onSelectTab(id: ExplorerMobileTabId): void {
+  if (props.activeActivity !== id) {
+    emitQSpaceHaptic('tick');
+  }
+  emit('select-activity', id);
+}
 
 const tabs = computed<Array<{ id: ExplorerMobileTabId; label: string; icon: Component }>>(() => [
   { id: 'home', label: t('home'), icon: House },

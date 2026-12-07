@@ -5,6 +5,21 @@ export const PINCH_STEP_OUT_RATIO = 0.82;
 export const PINCH_MIN_START_DISTANCE = 8;
 export const PINCH_DEFAULT_COOLDOWN_MS = 350;
 
+export type QSpaceHapticKind = 'tick' | 'selection' | 'longPress' | 'confirm' | 'reject';
+
+/**
+ * Decoupled haptic event emitter consumed by the native shell listener (`qspace:haptic`),
+ * with a safe no-op fallback in non-browser/SSR environments.
+ */
+export function emitQSpaceHaptic(kind: QSpaceHapticKind): void {
+  if (typeof window === 'undefined' || typeof CustomEvent === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent('qspace:haptic', { detail: { kind } }));
+  } catch {
+    // Ignore dispatch errors in restricted environments.
+  }
+}
+
 const IGNORED_TARGET_SELECTOR =
   '.dashboard-modal-backdrop, .explorer-context-menu, .dp-ctx-menu, .photo-viewer, input, textarea, select, [contenteditable="true"]';
 
@@ -182,19 +197,11 @@ export function usePinchGridZoom(
       if (stepRatio >= stepInRatio) {
         anchorDist = dist;
         options.onStep(1);
-        try {
-          navigator.vibrate?.(8);
-        } catch {
-          // Ignore unsupported/blocked vibration.
-        }
+        emitQSpaceHaptic('tick');
       } else if (stepRatio <= stepOutRatio) {
         anchorDist = dist;
         options.onStep(-1);
-        try {
-          navigator.vibrate?.(8);
-        } catch {
-          // Ignore unsupported/blocked vibration.
-        }
+        emitQSpaceHaptic('tick');
       }
     }
   };

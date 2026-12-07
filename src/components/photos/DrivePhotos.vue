@@ -216,11 +216,27 @@
         id="dp-tabpanel"
         class="dp-main"
         data-photos-main
+        @touchstart.passive="onGalleryPullStart"
+        @touchmove="onGalleryPullMove"
+        @touchend="onGalleryPullEnd"
+        @touchcancel="resetGalleryPull"
         @dragenter="onGalleryExternalDragEnter"
         @dragover="onGalleryExternalDragOver"
         @dragleave="onGalleryExternalDragLeave"
         @drop="onGalleryExternalDrop"
       >
+        <div
+          v-if="galleryPullDistance > 0 || galleryRefreshing"
+          class="dp-pull-indicator"
+          :class="{ 'is-ready': galleryPullReady, 'is-refreshing': galleryRefreshing }"
+          :style="galleryPullStyle"
+          role="status"
+          aria-live="polite"
+          data-testid="gallery-pull-indicator"
+        >
+          <span class="dp-pull-spinner" aria-hidden="true"></span>
+          <span>{{ galleryRefreshing ? t('updatingList') : galleryPullReady ? (locale === 'ru' ? 'Отпустите для обновления' : 'Release to refresh') : (locale === 'ru' ? 'Потяните для обновления' : 'Pull to refresh') }}</span>
+        </div>
         <Transition name="dp-drop-banner-pop">
           <div
             v-if="galleryDropTarget"
@@ -999,6 +1015,7 @@ import {
   useExplorerLayoutPrefs,
 } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n, type MessageKey } from '../../composables/useI18n';
+import { emitQSpaceHaptic } from '../../composables/usePinchGridZoom';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useSpaces } from '../../composables/useSpaces';
 import { useToast } from '../../composables/useToast';
@@ -4435,7 +4452,122 @@ function onPanelChanged(change: { fileId: string; favorite?: boolean; albumIds?:
   }
 }
 
+// ----- damped rubber-band pull-to-refresh (Media) -----
+const GALLERY_PULL_THRESHOLD = 72;
+let galleryPullStartY: number | null = null;
+let galleryPullStartX: number | null = null;
+let galleryPullHapticFired = false;
+const galleryPullDistance = ref(0);
+const galleryRefreshing = ref(false);
+let galleryRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+
+const galleryPullReady = computed(() => galleryPullDistance.value >= GALLERY_PULL_THRESHOLD);
+const galleryPullStyle = computed(() => {
+  const offset = galleryRefreshing.value ? 14 : Math.min(56, Math.round(galleryPullDistance.value * 0.55));
+  const opacity = galleryRefreshing.value ? 1 : Math.min(1, galleryPullDistance.value / 36);
+  return {
+    transform: `translate3d(-50%, ${offset}px, 0)`,
+    opacity: opacity.toFixed(2),
+  };
+});
+
+function resetGalleryPull(): void {
+  galleryPullStartY = null;
+  galleryPullStartX = null;
+  galleryPullHapticFired = false;
+  galleryPullDistance.value = 0;
+}
+
+function canStartGalleryPull(event: TouchEvent): boolean {
+  if (event.touches.length !== 1 || galleryRefreshing.value) return false;
+  if (viewer.value || ctxMenu.value || moveOpen.value || actions.albumMenuOpen.value) return false;
+  if (showPeopleGrid.value || props.activeSection === 'trash') return false;
+  if (feedRef.value?.isPinching) return false;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest('[data-testid="scrubber"], .dp-top, .dp-ctx-menu, .dp-album-picker, input, textarea, select')) {
+    return false;
+  }
+  const touch = event.touches[0];
+  if (!touch || touch.clientX <= 24) return false;
+  const currentScrollTop = searchActive.value
+    ? (rootEl.value?.querySelector<HTMLElement>('.sg')?.scrollTop ?? 0)
+    : (feedRef.value?.getScrollTop?.() ?? 0);
+  return currentScrollTop <= 0;
+}
+
+function onGalleryPullStart(event: TouchEvent): void {
+  if (!canStartGalleryPull(event)) {
+    resetGalleryPull();
+    return;
+  }
+  const touch = event.touches[0];
+  if (!touch) return;
+  galleryPullStartY = touch.clientY;
+  galleryPullStartX = touch.clientX;
+  galleryPullHapticFired = false;
+}
+
+function onGalleryPullMove(event: TouchEvent): void {
+  if (event.touches.length !== 1 || feedRef.value?.isPinching) {
+    if (galleryPullStartY !== null) resetGalleryPull();
+    return;
+  }
+  if (galleryPullStartY === null || galleryPullStartX === null || galleryRefreshing.value) return;
+  const touch = event.touches[0];
+  if (!touch) return;
+  const dy = touch.clientY - galleryPullStartY;
+  const dx = touch.clientX - galleryPullStartX;
+  if (dy <= 0) {
+    galleryPullDistance.value = 0;
+    return;
+  }
+  if (galleryPullDistance.value === 0 && Math.abs(dx) > dy * 0.9) {
+    resetGalleryPull();
+    return;
+  }
+  const currentScrollTop = searchActive.value
+    ? (rootEl.value?.querySelector<HTMLElement>('.sg')?.scrollTop ?? 0)
+    : (feedRef.value?.getScrollTop?.() ?? 0);
+  if (currentScrollTop > 0) {
+    resetGalleryPull();
+    return;
+  }
+  const damped = Math.min(GALLERY_PULL_THRESHOLD + 40, Math.pow(dy, 0.78));
+  galleryPullDistance.value = damped;
+  if (damped >= GALLERY_PULL_THRESHOLD && !galleryPullHapticFired) {
+    galleryPullHapticFired = true;
+    emitQSpaceHaptic('confirm');
+  }
+  if (event.cancelable) {
+    event.preventDefault();
+  }
+}
+
+function onGalleryPullEnd(): void {
+  const shouldRefresh = galleryPullDistance.value >= GALLERY_PULL_THRESHOLD && !galleryRefreshing.value;
+  resetGalleryPull();
+  if (!shouldRefresh) return;
+  galleryRefreshing.value = true;
+  if (galleryRefreshTimer !== null) clearTimeout(galleryRefreshTimer);
+  try {
+    if (searchActive.value) {
+      void runSearchNow();
+    } else {
+      void feedRef.value?.refresh?.();
+    }
+  } finally {
+    galleryRefreshTimer = setTimeout(() => {
+      galleryRefreshTimer = null;
+      galleryRefreshing.value = false;
+    }, 650);
+  }
+}
+
 onBeforeUnmount(() => {
+  if (galleryRefreshTimer !== null) {
+    clearTimeout(galleryRefreshTimer);
+    galleryRefreshTimer = null;
+  }
   stopDrag?.();
   filtersStripResizeObserver?.disconnect();
   filtersStripResizeObserver = null;
@@ -4691,6 +4823,50 @@ onBeforeUnmount(() => {
   color: var(--ui-text-secondary);
   cursor: pointer;
   flex: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 120ms ease, color 120ms ease, transform 120ms var(--motion-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.dp-icon-btn:active {
+  transform: scale(0.93);
+}
+.dp-pull-indicator {
+  position: absolute;
+  top: calc(var(--dp-top-h, 50px) + 6px);
+  left: 50%;
+  z-index: 28;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-glass-border);
+  background: var(--ui-glass-tint, transparent), var(--ui-glass-bg, rgba(13, 17, 14, 0.8));
+  box-shadow: var(--ui-glass-surface-shadow);
+  backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.22);
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.22);
+  color: var(--ui-text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.dp-pull-indicator.is-ready {
+  border-color: var(--ui-glass-accent-border);
+  color: var(--ui-glass-accent-text);
+}
+.dp-pull-spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--ui-text) 28%, transparent);
+  border-top-color: var(--ui-accent-strong, var(--ui-brand));
+}
+.dp-pull-indicator.is-refreshing .dp-pull-spinner {
+  animation: dp-pull-spin 0.75s linear infinite;
+}
+@keyframes dp-pull-spin {
+  to { transform: rotate(360deg); }
 }
 .dp-icon-btn:hover {
   background: var(--ui-glass-btn-hover);
@@ -5398,6 +5574,8 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .dp-icon-btn,
+  .dp-icon-btn:active,
   .dp-panel-slide-enter-active,
   .dp-panel-slide-leave-active,
   .dp-multiselect-pop-enter-active,
@@ -5405,6 +5583,7 @@ onBeforeUnmount(() => {
   .dp-drop-banner-pop-enter-active,
   .dp-drop-banner-pop-leave-active {
     transition: none;
+    transform: none;
   }
 }
 </style>

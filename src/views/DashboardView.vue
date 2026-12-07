@@ -1,11 +1,19 @@
 <template>
   <div
+    ref="dashboardViewRoot"
     class="app-layout dashboard-view"
-    :class="{ 'is-android-app': isAndroidApp }"
+    :class="{ 'is-android-app': isAndroidApp, 'is-drawer-dragging': drawerSwipe.isDragging.value }"
+    :style="drawerSwipe.hostStyle.value"
     @click.capture="onAppClickCapture"
     @keydown.capture="onAppKeydownCapture"
     @click="closeCardMenu"
   >
+    <div
+      v-if="drawerSwipe.isDragging.value && !mobileSidebarOpen"
+      class="drawer-swipe-scrim"
+      :style="{ opacity: drawerSwipe.dragProgress.value }"
+      aria-hidden="true"
+    ></div>
     <div
       class="dashboard-app-shell explorer-app-shell"
       :class="{
@@ -132,6 +140,17 @@
         :transfer-status-text="transferStatusText"
         :transfer-status-percent="transferStatusPercent"
       />
+      <Transition name="pinch-hud-fade">
+        <div
+          v-if="filesPinchHudVisible"
+          class="explorer-pinch-hud"
+          role="status"
+          aria-live="polite"
+          data-testid="pinch-density-hud"
+        >
+          {{ filesPinchHudLabel }}
+        </div>
+      </Transition>
     <DashboardPublicHeader v-if="!isLoggedIn" v-model:search-query="searchQuery" :folder-search-placeholder="folderSearchPlaceholder" />
     <ExplorerHeadroomBar
       v-else-if="activeSection.kind !== 'gallery'"
@@ -1525,7 +1544,8 @@ import { useDashboardResourceDrag } from '../composables/useDashboardResourceDra
 import { useDashboardFolderDrag } from '../composables/useDashboardFolderDrag';
 import { useDashboardMarquee } from '../composables/useDashboardMarquee';
 import { useDashboardLongPress } from '../composables/useDashboardLongPress';
-import { usePinchGridZoom } from '../composables/usePinchGridZoom';
+import { emitQSpaceHaptic, usePinchGridZoom } from '../composables/usePinchGridZoom';
+import { useDrawerSwipePhysics } from '../composables/useDrawerSwipePhysics';
 import { useDashboardBulkDownload } from '../composables/useDashboardBulkDownload';
 import { useDashboardBulkDelete } from '../composables/useDashboardBulkDelete';
 import { useDashboardActionRunner } from '../composables/useDashboardActionRunner';
@@ -1720,11 +1740,13 @@ export default defineComponent({
     const sharedResourceTags = ref<ResourceTag[]>([]);
     const loading = ref(true);
     const isRefreshing = ref(false);
+    const dashboardViewRoot = ref<HTMLElement | null>(null);
     const dashboardMain = ref<HTMLElement | null>(null);
     const dashboardPullDistance = ref(0);
     const isAndroidApp = computed(() => Capacitor.isNativePlatform());
     const isNativeDashboard = isAndroidApp.value;
     let dashboardPullStartY: number | null = null;
+    let dashboardPullHapticFired = false;
     const searchQuery = ref('');
     /**
      * Multi-select, AND semantics: an item must carry every tag in this list
@@ -2981,11 +3003,21 @@ export default defineComponent({
 
     const resetDashboardPull = () => {
       dashboardPullStartY = null;
+      dashboardPullHapticFired = false;
       dashboardPullDistance.value = 0;
     };
 
     const onDashboardPullStart = (event: TouchEvent) => {
-      if (!isNativeDashboard || isRefreshing.value || loading.value || resourceDrag.value || event.touches.length !== 1 || filesPinch.isPinching.value) return;
+      if (
+        !isNativeDashboard
+        || isRefreshing.value
+        || loading.value
+        || resourceDrag.value
+        || event.touches.length !== 1
+        || filesPinch.isPinching.value
+        || drawerSwipe.isDragging.value
+        || activeSection.value.kind === 'gallery'
+      ) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest('.dashboard-modal-backdrop, input, textarea, select, [contenteditable="true"]')) return;
       if ((dashboardMain.value?.scrollTop || 0) > 0) return;
@@ -2996,11 +3028,13 @@ export default defineComponent({
       if ((activeFolderBody.value?.scrollTop || 0) > 0) return;
       const point = event.touches[0];
       if (!point) return;
+      if (typeof point.clientX === 'number' && point.clientX <= 24) return;
       dashboardPullStartY = point.clientY;
+      dashboardPullHapticFired = false;
     };
 
     const onDashboardPullMove = (event: TouchEvent) => {
-      if (event.touches.length !== 1 || filesPinch.isPinching.value) {
+      if (event.touches.length !== 1 || filesPinch.isPinching.value || drawerSwipe.isDragging.value) {
         if (dashboardPullStartY !== null) resetDashboardPull();
         return;
       }
@@ -3020,7 +3054,12 @@ export default defineComponent({
         resetDashboardPull();
         return;
       }
-      dashboardPullDistance.value = Math.min(distance, DASHBOARD_PULL_THRESHOLD + 36);
+      const damped = Math.min(Math.pow(distance, 0.78), DASHBOARD_PULL_THRESHOLD + 40);
+      dashboardPullDistance.value = damped;
+      if (damped >= DASHBOARD_PULL_THRESHOLD && !dashboardPullHapticFired) {
+        dashboardPullHapticFired = true;
+        emitQSpaceHaptic('confirm');
+      }
       // Prevent the native elastic overscroll only while this dashboard gesture
       // is active, leaving ordinary scrolling and card dragging unchanged.
       event.preventDefault();
@@ -4032,11 +4071,27 @@ export default defineComponent({
     });
     const mobileTileCols = layoutPrefs.mobileTileCols;
     const desktopTileCols = layoutPrefs.desktopTileCols;
+    const filesPinchHudVisible = ref(false);
+    let filesPinchHudTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearFilesPinchHudTimer = () => {
+      if (filesPinchHudTimer !== null) {
+        clearTimeout(filesPinchHudTimer);
+        filesPinchHudTimer = null;
+      }
+    };
+    const filesPinchHudLabel = computed(() => {
+      const cols = isMobileHeadroom.value
+        ? mobileTileCols.value
+        : (desktopTileCols.value ?? DESKTOP_TILE_COLS_DEFAULT);
+      return locale.value === 'ru' ? `${cols} в ряд` : `${cols} per row`;
+    });
     const filesPinch = usePinchGridZoom(dashboardMain, {
       enabled: () => explorerGridPinchEnabled.value,
       onPinchStart: () => {
         cancelLongPress();
         resetDashboardPull();
+        clearFilesPinchHudTimer();
+        filesPinchHudVisible.value = true;
       },
       onStep: (direction) => {
         if (isMobileHeadroom.value) {
@@ -4046,7 +4101,22 @@ export default defineComponent({
           layoutPrefs.setDesktopTileCols(current - direction);
         }
       },
+      onPinchEnd: () => {
+        clearFilesPinchHudTimer();
+        filesPinchHudTimer = setTimeout(() => {
+          filesPinchHudTimer = null;
+          filesPinchHudVisible.value = false;
+        }, 550);
+      },
     });
+    const drawerSwipe = useDrawerSwipePhysics(dashboardViewRoot, {
+      enabled: () => isLoggedIn && isMobileHeadroom.value,
+      isOpen: mobileSidebarOpen,
+      canOpen: () => !mediaViewer.value && !addDialog.value.open && !filesPinch.isPinching.value && !explorerCtxMenu.value,
+      onOpen: () => openMobileSidebar(),
+      onClose: () => closeMobileSidebar(),
+    });
+    onBeforeUnmount(clearFilesPinchHudTimer);
     const onSelectionClickCapture = (event: MouseEvent) => {
       if (filesPinch.isRecentlyPinched()) {
         event.preventDefault();
@@ -4077,6 +4147,7 @@ export default defineComponent({
         event.preventDefault();
         event.stopPropagation();
         toggleSelected(key);
+        emitQSpaceHaptic('selection');
         return;
       }
       event.preventDefault();
@@ -10535,6 +10606,7 @@ export default defineComponent({
       tagFilterList,
       activeFolderBody,
       hasTagOverflow,
+      dashboardViewRoot,
       dashboardMain,
       isAndroidApp,
       isNativeDashboard,
@@ -10606,6 +10678,9 @@ export default defineComponent({
       desktopTileCols,
       explorerGridPinchEnabled,
       explorerGridDensityStyle,
+      filesPinchHudVisible,
+      filesPinchHudLabel,
+      drawerSwipe,
       onSidebarCollapseButton,
       onSwitchSidebarMode,
       devicesOnlineCount,

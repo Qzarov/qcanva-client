@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from '../../composables/useI18n';
+import { emitQSpaceHaptic } from '../../composables/usePinchGridZoom';
 
 export type ScrubGroup = {
   key: string;
@@ -28,6 +29,7 @@ const root = ref<HTMLElement | null>(null);
 const height = ref(0);
 const dragging = ref(false);
 const hover = ref<{ y: number; label: string } | null>(null);
+let lastHapticGroupKey: string | null = null;
 
 const total = computed(() => props.groups.reduce((s, g) => s + g.count, 0) || 1);
 
@@ -158,11 +160,18 @@ function move(e: PointerEvent, jump: boolean): void {
   const sp = spans.value[idx]!;
   const frac = Math.min(Math.max((yf - sp.start) / (sp.size || 1), 0), 0.999);
   hover.value = { y, label: labelFor(sp.key, frac) };
-  if (jump) emit('jump', sp.key, frac);
+  if (jump) {
+    if (dragging.value && lastHapticGroupKey !== null && lastHapticGroupKey !== sp.key) {
+      emitQSpaceHaptic('tick');
+    }
+    lastHapticGroupKey = sp.key;
+    emit('jump', sp.key, frac);
+  }
 }
 
 function onDown(e: PointerEvent): void {
   dragging.value = true;
+  lastHapticGroupKey = null;
   const el = root.value;
   if (el && typeof el.setPointerCapture === 'function' && e.pointerId !== undefined) {
     try {
@@ -178,8 +187,12 @@ function onMove(e: PointerEvent): void {
   move(e, dragging.value);
 }
 
-function onUp(): void {
+function onUp(e: PointerEvent): void {
   dragging.value = false;
+  lastHapticGroupKey = null;
+  if (e.pointerType !== 'mouse') {
+    hover.value = null;
+  }
 }
 
 function onLeave(): void {
@@ -329,5 +342,18 @@ onBeforeUnmount(() => {
   background: rgba(255, 255, 255, 0.92);
   border-color: rgba(20, 91, 37, 0.22);
   color: var(--ui-text);
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .scrub {
+    min-width: 40px;
+  }
+  .scrub-hover {
+    right: 48px;
+    padding: 6px 12px;
+    font-size: 13px;
+    border-radius: 10px;
+    box-shadow: var(--ui-glass-surface-shadow);
+  }
 }
 </style>

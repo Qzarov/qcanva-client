@@ -8,7 +8,7 @@ import {
   useExplorerLayoutPrefs,
 } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
-import { usePinchGridZoom } from '../../composables/usePinchGridZoom';
+import { emitQSpaceHaptic, usePinchGridZoom } from '../../composables/usePinchGridZoom';
 import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
 import { formatDuration } from './groupTitle';
 
@@ -36,7 +36,6 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
-const { isCoarse } = useTouchDevice();
 const prefs = useExplorerLayoutPrefs();
 const dnd = useExplorerGroupDnd();
 const { isCoarse } = useTouchDevice();
@@ -54,16 +53,54 @@ const resolvedTileMin = computed(() => {
   return TILE_MIN[props.tile];
 });
 
+function estimateSearchCols(tileMinPx: number): number {
+  const containerW = root.value?.clientWidth ? Math.max(120, root.value.clientWidth - 32) : 328;
+  return Math.max(1, Math.floor((containerW + 4) / (Math.max(1, tileMinPx) + 4)));
+}
+
+const pinchHudVisible = ref(false);
+const pinchHudCols = ref(2);
+let pinchHudTimer: ReturnType<typeof setTimeout> | null = null;
 let pinchStartTileH: number = TILE_MIN.m;
+let pinchLastCols = 2;
+
+const pinchHudLabel = computed(() => (
+  locale.value === 'ru' ? `${pinchHudCols.value} в ряд` : `${pinchHudCols.value} per row`
+));
+
+function clearPinchHudTimer(): void {
+  if (pinchHudTimer !== null) {
+    clearTimeout(pinchHudTimer);
+    pinchHudTimer = null;
+  }
+}
+
 const pinchZoom = usePinchGridZoom(root, {
   onPinchStart: () => {
+    clearPinchHudTimer();
     pinchStartTileH = resolvedTileMin.value;
+    pinchLastCols = estimateSearchCols(pinchStartTileH);
+    pinchHudCols.value = pinchLastCols;
+    pinchHudVisible.value = true;
   },
   onScale: ({ ratio }) => {
     const nextH = Math.max(GALLERY_TILE_MIN_H, Math.min(GALLERY_TILE_MAX_H, Math.round(pinchStartTileH * ratio)));
     if (nextH !== prefs.photoTileH.value) {
       prefs.setPhotoTileH(nextH);
     }
+    const nextCols = estimateSearchCols(nextH);
+    pinchHudCols.value = nextCols;
+    if (nextCols !== pinchLastCols) {
+      pinchLastCols = nextCols;
+      emitQSpaceHaptic('tick');
+    }
+  },
+  onPinchEnd: () => {
+    clearPinchHudTimer();
+    pinchHudTimer = setTimeout(() => {
+      pinchHudTimer = null;
+      pinchHudVisible.value = false;
+    }, 550);
   },
 });
 
@@ -210,6 +247,7 @@ function onTileDragEnd(): void {
 
 onBeforeUnmount(() => {
   alive = false;
+  clearPinchHudTimer();
   if (roRaf && typeof cancelAnimationFrame === 'function') {
     cancelAnimationFrame(roRaf);
     roRaf = 0;
@@ -225,6 +263,17 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="root" class="sg" data-testid="photos-search-grid" @scroll.passive="onScroll">
+    <Transition name="sg-pinch-hud-fade">
+      <div
+        v-if="pinchHudVisible"
+        class="sg-pinch-hud"
+        role="status"
+        aria-live="polite"
+        data-testid="pinch-density-hud"
+      >
+        {{ pinchHudLabel }}
+      </div>
+    </Transition>
     <ul class="sg-grid" :style="{ '--sg-min': `${resolvedTileMin}px` }" role="list">
       <li v-for="item in items" :key="item.fileId" class="sg-cell" role="listitem">
         <button
@@ -262,11 +311,39 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .sg {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: 4px 12px 24px 20px;
   touch-action: pan-y;
+}
+.sg-pinch-hud {
+  position: sticky;
+  top: 10px;
+  z-index: 20;
+  width: max-content;
+  margin: 0 auto -30px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--ui-glass-tint, transparent), var(--ui-glass-bg, rgba(13, 17, 14, 0.78));
+  border: 1px solid var(--ui-glass-border);
+  box-shadow: var(--ui-glass-surface-shadow);
+  backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.22);
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.22);
+  color: var(--ui-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.sg-pinch-hud-fade-enter-active,
+.sg-pinch-hud-fade-leave-active {
+  transition: opacity 180ms ease;
+}
+.sg-pinch-hud-fade-enter-from,
+.sg-pinch-hud-fade-leave-to {
+  opacity: 0;
 }
 .sg-grid {
   list-style: none;

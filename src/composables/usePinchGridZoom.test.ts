@@ -113,10 +113,13 @@ describe('usePinchGridZoom', () => {
     scope.stop();
   });
 
-  it('re-anchors discrete steps across multiple levels in one continuous spread or pinch', () => {
+  it('re-anchors discrete steps across multiple levels in one continuous spread or pinch and emits tick haptics', () => {
     const el = document.createElement('div');
     const targetRef = ref<HTMLElement | null>(el);
     const steps: Array<1 | -1> = [];
+    const haptics: string[] = [];
+    const onHaptic = (e: Event) => haptics.push((e as CustomEvent).detail?.kind);
+    window.addEventListener('qspace:haptic', onHaptic);
 
     const scope = effectScope();
     scope.run(() => usePinchGridZoom(targetRef, {
@@ -140,8 +143,10 @@ describe('usePinchGridZoom', () => {
     // Pinch back together to 120 (120 / 160 = 0.75 <= 0.82) -> -1 step
     dispatchTouch(el, 'touchmove', [{ x: 100, y: 100 }, { x: 220, y: 100 }]);
     expect(steps).toEqual([1, 1, -1]);
+    expect(haptics).toEqual(['tick', 'tick', 'tick']);
 
     dispatchTouch(el, 'touchend', []);
+    window.removeEventListener('qspace:haptic', onHaptic);
     scope.stop();
   });
 

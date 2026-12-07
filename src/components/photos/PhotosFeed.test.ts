@@ -2346,6 +2346,8 @@ describe('PhotosFeed', () => {
     fireTouch('touchstart', [{ x: 100, y: 150 }, { x: 200, y: 150 }]);
     const spreadEv = fireTouch('touchmove', [{ x: 50, y: 150 }, { x: 250, y: 150 }]); // 2.0x -> bigger tiles
     expect(spreadEv.defaultPrevented).toBe(true);
+    await nextTick();
+    expect(w.find('[data-testid="pinch-density-hud"]').exists()).toBe(true);
     fireTouch('touchend', []);
     await nextTick();
 
