@@ -25,6 +25,7 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * Native Android shell integration for Q Space:
@@ -62,12 +63,29 @@ class QSpaceShellPlugin : Plugin() {
     @Volatile
     private var lastHandledIntentIdentity: Int = 0
 
+    private fun submitIo(onRejected: (() -> Unit)? = null, block: () -> Unit) {
+        if (ioExecutor.isShutdown) {
+            onRejected?.invoke()
+            return
+        }
+        try {
+            ioExecutor.execute(block)
+        } catch (_: RejectedExecutionException) {
+            onRejected?.invoke()
+        }
+    }
+
     override fun load() {
         super.load()
-        val appContext = context?.applicationContext ?: return
-        ioExecutor.execute {
-            pruneStaleCacheFiles(appContext)
+        val appContext = context?.applicationContext
+        if (appContext != null) {
+            submitIo {
+                pruneStaleCacheFiles(appContext)
+            }
         }
+        // Handle cold-start ACTION_SEND / ACTION_SEND_MULTIPLE launch intents.
+        // Duplicate delivery from BridgeActivity.onNewIntent is ignored via intent identity.
+        processShareIntent(activity?.intent)
     }
 
     override fun handleOnDestroy() {
@@ -118,12 +136,19 @@ class QSpaceShellPlugin : Plugin() {
 
     @PluginMethod
     fun getPendingSharedFiles(call: PluginCall) {
-        val payload = synchronized(stagedLock) {
-            val payload = buildSharedPayload(stagedFiles.values.toList(), pendingSkippedCount)
-            pendingSkippedCount = 0
-            payload
+        // Queue on ioExecutor so cold-start stageIncomingUris finishes first (FIFO).
+        submitIo(
+            onRejected = {
+                call.resolve(buildSharedPayload(emptyList(), 0))
+            },
+        ) {
+            val payload = synchronized(stagedLock) {
+                val payload = buildSharedPayload(stagedFiles.values.toList(), pendingSkippedCount)
+                pendingSkippedCount = 0
+                payload
+            }
+            call.resolve(payload)
         }
-        call.resolve(payload)
     }
 
     @PluginMethod
@@ -141,7 +166,11 @@ class QSpaceShellPlugin : Plugin() {
         }
 
         val appContext = context?.applicationContext
-        ioExecutor.execute {
+        submitIo(
+            onRejected = {
+                call.resolve(JSObject().put("cleared", 0))
+            },
+        ) {
             val toDelete = mutableListOf<File>()
             synchronized(stagedLock) {
                 if (requestedIds == null) {
@@ -201,7 +230,7 @@ class QSpaceShellPlugin : Plugin() {
         val appContext = context?.applicationContext ?: return
         val fallbackMime = intent.type
 
-        ioExecutor.execute {
+        submitIo {
             stageIncomingUris(appContext, uris, fallbackMime)
         }
     }
