@@ -1,4 +1,4 @@
-> Сверено с `q-space` @ 2b6456b + `feat/t028-qdoc-to-markdown-ui`, 2026-12-07.
+> Сверено с `q-space` @ e972b2a + `fix/t028-markdown-ui-polish`, 2026-12-07.
 
 # Архитектура веб-клиента QCanva (qcanva-client)
 
@@ -75,6 +75,7 @@
 - `src/components/ActivityJournal.vue`: глобальный плавающий виджет журнала фоновых процессов в правом нижнем углу (компактная пилюля со счётчиком и общим прогрессом, раскрывающийся список задач загрузки, скачивания, массовых операций, синхронизации и обработки медиа с кнопками отмены и очистки, перетаскиваемый по экрану с сохранением позиции через `useExplorerLayoutPrefs().setActivityJournalPos`); подавляет дублирующие локальные панели (`DashboardUploadPanel`, `DashboardUploadBadge`, `DashboardStatusOverlays`, `DriveUploadPanel`).
 - `src/components/AccountMenu.vue`: меню профиля пользователя с переключением темы, переходом в настройки и выходом.
 - `src/components/AppDialogHost.vue`: глобальный хост очереди модальных окон приложения (alert, confirm, prompt).
+- `src/components/UploadConflictDialogHost.vue`: глобальный хост модального окна разрешения конфликтов имён при загрузке файлов (`src/composables/uploadConflictDialog.ts`: «Заменить», «Оставить оба», «Отмена», поддержка `text-document` с заметкой про Историю и защита `read-only-doc`).
 - `src/components/BackButton.vue`: кнопка возврата на предыдущий экран с индикатором открытых вкладок.
 - `src/canvas/CanvasColorMenu.vue`: выпадающее меню выбора цветов заливки, границ и текста узлов канваса.
 - `src/canvas/CanvasDrawingPanel.vue`: плавающая панель инструментов свободного рисования и геометрических фигур на канвасе.
@@ -174,7 +175,7 @@
 | Файл модуля | Домен хаба / Назначение | Экспортируемые клиенты и функции |
 |---|---|---|
 | [`src/api/client.ts`](../src/api/client.ts) | Базовый транспорт, авторизация, канвасы, документы, теги, папки, вишлисты, MCP | `request()`, `auth`, `resourceFolders`, `canvas`, `htmlDocuments`, `textDocuments`, `interactiveTemplates`, `wishlists`, `plugins`, `accessRequests`, `tags`, `mcpTokens`, `recentResources`, `uploadImage()` |
-| [`src/api/drive.ts`](../src/api/drive.ts) | Диск Q Disk, файлы, папки, корзина, безопасность Q Control, устройства | `driveApi`, `uploadFile()`, `downloadDriveFile()`, `resolveDownloadUrl()`, утилиты размеров и реплик |
+| [`src/api/drive.ts`](../src/api/drive.ts) | Диск Q Disk, файлы, папки, корзина, безопасность Q Control, устройства | `driveApi`, `uploadFile()`, `checkUploadConflicts()`, `downloadDriveFile()`, `resolveDownloadUrl()`, утилиты размеров и реплик |
 | [`src/api/downloads.ts`](../src/api/downloads.ts) | Публичная раздача сборок `qspace-agent` и ссылка на Android APK | `fetchAgentManifest()`, `parseAgentManifest()`, `agentInstallCommand()`, `agentBinaryUrl()`, `getAndroidApkUrl()` |
 | [`src/api/photos.ts`](../src/api/photos.ts) | Фото: лента, поиск, альбомы, сведения о фото, предпочтения вида, токены миниатюр | `photosApi`, `hubPhotosApi`, `renditionUrl()`, `isSearchUnavailable()`, `isPhotosEnabled()` |
 | [`src/api/clientMediaUpload.ts`](../src/api/clientMediaUpload.ts) | Фоновая загрузка клиентских миниатюр и базовых метаданных после `uploadFile()` | `uploadClientThumbnail()`, `uploadClientMediaMeta()`, `uploadClientPreviewForFile()`, `uploadClientPreviewForItems()` |

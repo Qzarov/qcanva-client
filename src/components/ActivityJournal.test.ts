@@ -18,6 +18,7 @@ vi.mock('../api/drive', async (importOriginal) => {
     ...actual,
     driveApi: {
       ...actual.driveApi,
+      checkUploadConflicts: vi.fn().mockResolvedValue({ conflicts: [] }),
       uploadFile: vi.fn(),
     },
   };
@@ -171,6 +172,7 @@ describe('ActivityJournal.vue', () => {
 
     const file = new File(['hello world'], 'archive.tar.gz', { type: 'application/gzip' });
     const uploadRun = driveUpload.handleFilesUpload([file]);
+    await flushPromises();
     await nextTick();
 
     expect(journalWrapper.find('[data-activity-pill]').exists()).toBe(true);

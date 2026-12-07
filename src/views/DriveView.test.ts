@@ -59,6 +59,7 @@ vi.mock('../api/drive', async (importOriginal) => {
       getFolder: vi.fn(),
       getFolderItems: vi.fn(),
       search: vi.fn(),
+      checkUploadConflicts: vi.fn().mockResolvedValue({ conflicts: [] }),
       uploadFile: vi.fn(),
       getDownloadLink: vi.fn(),
       renameFile: vi.fn(),

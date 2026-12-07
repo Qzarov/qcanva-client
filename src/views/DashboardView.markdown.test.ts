@@ -6,6 +6,7 @@ import DashboardView from './DashboardView.vue';
 import { textDocuments } from '../api/client';
 import { driveApi } from '../api/drive';
 import { fetchYandexContent, uploadYandexFile } from '../api/yandexDisk';
+import { currentUploadConflictDialog, resetUploadConflictDialogs } from '../composables/uploadConflictDialog';
 import { setShowFilesInTree } from '../composables/useExplorerLayoutPrefs';
 
 enableAutoUnmount(afterEach);
@@ -75,6 +76,8 @@ vi.mock('../api/drive', async (importOriginal) => {
       getFolderItems: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
       getDownloadLink: vi.fn().mockResolvedValue({ url: '/api/drive/files/f-shared-md?token=tok', expiresAt: '' }),
       getFileMeta: vi.fn().mockResolvedValue({ hash: 'sha-meta-1', replicas: [] }),
+      checkUploadConflicts: vi.fn().mockResolvedValue({ conflicts: [] }),
+      uploadFile: vi.fn(() => ({ promise: Promise.resolve({ items: [] }), abort: vi.fn() })),
       updateDriveFileText: vi.fn(),
       bindDriveFileToTextDocument: vi.fn(),
     },
@@ -452,6 +455,68 @@ describe('DashboardView Markdown viewer integration', () => {
     expect(vm.sidebarFolders.some((entry: any) => entry.kind === 'file' && entry.type === 'drive-file' && entry.id === 'f-root-qdoc')).toBe(false);
 
     setShowFilesInTree(false);
+    wrapper.unmount();
+  });
+
+  it('resolves upload name conflicts in DashboardView.uploadFiles, forwards onConflict, refreshes text docs on replace, and aborts on cancel', async () => {
+    resetUploadConflictDialogs();
+    const wrapper = mount(DashboardView, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    await flushPromises();
+
+    const vm = wrapper.vm as any;
+    vm.selectFolder('folder-own');
+    await flushPromises();
+
+    const mdFile = new File(['# Updated'], 'Spec.md', { type: 'text/markdown' });
+    vi.mocked(driveApi.checkUploadConflicts).mockResolvedValue({
+      conflicts: [
+        {
+          name: 'Spec.md',
+          existingId: 'f-spec',
+          existingName: 'Spec.md',
+          kind: 'text-document',
+          resourceId: 'doc-spec',
+          sizeBytes: 42,
+          updatedAt: '2026-12-07T00:00:00.000Z',
+        },
+      ],
+    });
+    vi.mocked(driveApi.uploadFile).mockReturnValue({
+      promise: Promise.resolve({
+        items: [{ id: 'f-spec', name: 'Spec.md', kind: 'file', mime: 'text/markdown', sizeBytes: 9, sortDate: '2026-12-07T00:00:00.000Z', updatedAt: '2026-12-07T00:00:00.000Z', ownerId: 'user-1', folderId: 'folder-own', placed: true }],
+      }),
+      abort: vi.fn(),
+    });
+
+    const dropzone = wrapper.get('[data-dashboard-dropzone]');
+
+    // 1. Cancelled upload does not call driveApi.uploadFile
+    await dropzone.trigger('drop', { dataTransfer: { types: ['Files'], files: [mdFile] } });
+    await flushPromises();
+    expect(currentUploadConflictDialog.value).not.toBeNull();
+    currentUploadConflictDialog.value!.settle('cancel');
+    await flushPromises();
+    expect(driveApi.uploadFile).not.toHaveBeenCalled();
+
+    // 2. Replace text-document forwards onConflict: 'replace' and refreshes text documents list
+    vi.mocked(textDocuments.list).mockClear();
+    await dropzone.trigger('drop', { dataTransfer: { types: ['Files'], files: [mdFile] } });
+    await flushPromises();
+    expect(currentUploadConflictDialog.value).not.toBeNull();
+    currentUploadConflictDialog.value!.settle('replace');
+    await flushPromises();
+    await flushPromises();
+
+    expect(driveApi.uploadFile).toHaveBeenCalledWith(
+      'folder-own',
+      mdFile,
+      expect.objectContaining({ onProgress: expect.any(Function), onConflict: 'replace' }),
+    );
+    expect(textDocuments.list).toHaveBeenCalled();
+
+    resetUploadConflictDialogs();
     wrapper.unmount();
   });
 });
