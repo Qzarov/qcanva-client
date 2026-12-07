@@ -1,8 +1,9 @@
 import { ref, type ComputedRef } from 'vue';
-import { driveApi, formatFileSize, formatUpload413Error, isGeneric413Message, isHtml413Response } from '../api/drive';
+import { driveApi, formatFileSize, formatUpload413Error, isGeneric413Message, isHtml413Response, type UploadConflictMode } from '../api/drive';
 import { uploadClientPreviewForItems } from '../api/clientMediaUpload';
 import type { DriveUploadItem } from '../components/DriveUploadPanel.vue';
 import { useActivityJournal } from './useActivityJournal';
+import { resolveUploadConflicts } from './uploadConflictDialog';
 import { useI18n } from './useI18n';
 
 const MAX_CONCURRENT_UPLOADS = 4;
@@ -24,15 +25,23 @@ export function useDriveUpload(options: {
 
   async function handleFilesUpload(files: File[]) {
     if (files.length === 0) return;
+    const targetFolderId = options.folderId.value;
+    const { cancelled, plan } = await resolveUploadConflicts(targetFolderId, files);
+    if (cancelled || plan.length === 0) return;
     uploadPanelVisible.value = true;
-    const newItems: DriveUploadItem[] = files.map((file) => ({
-      id: `up-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      file,
-      name: file.name,
-      size: file.size,
-      progress: 0,
-      status: 'uploading',
-    }));
+    const conflictModes = new Map<string, UploadConflictMode>();
+    const newItems: DriveUploadItem[] = plan.map(({ file, onConflict }) => {
+      const id = `up-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      if (onConflict) conflictModes.set(id, onConflict);
+      return {
+        id,
+        file,
+        name: file.name,
+        size: file.size,
+        progress: 0,
+        status: 'uploading',
+      };
+    });
     uploads.value = [...newItems, ...uploads.value];
 
     for (const item of newItems) {
@@ -60,7 +69,7 @@ export function useDriveUpload(options: {
       }
       const taskId = taskIds.get(item.id);
       try {
-        const handle = driveApi.uploadFile(options.folderId.value, item.file, (percent) => {
+        const onProgress = (percent: number) => {
           const found = uploads.value.find((upload) => upload.id === item.id);
           if (found) found.progress = percent;
           if (taskId) {
@@ -69,7 +78,11 @@ export function useDriveUpload(options: {
               detail: uploadDetail(item.size, percent),
             });
           }
-        });
+        };
+        const onConflict = conflictModes.get(item.id);
+        const handle = onConflict
+          ? driveApi.uploadFile(targetFolderId, item.file, { onProgress, onConflict })
+          : driveApi.uploadFile(targetFolderId, item.file, onProgress);
         item.abort = () => handle.abort();
         const result = await handle.promise;
         void uploadClientPreviewForItems(item.file, result?.items);

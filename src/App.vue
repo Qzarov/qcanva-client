@@ -18,6 +18,7 @@
   <ActivityJournal />
   <ToastContainer />
   <AppDialogHost />
+  <UploadConflictDialogHost />
 </template>
 
 <script lang="ts">
@@ -29,6 +30,7 @@ import { createTabContext, TAB_CONTEXT } from './tabs/tabContext';
 import ActivityJournal from './components/ActivityJournal.vue';
 import ToastContainer from './components/ToastContainer.vue';
 import AppDialogHost from './components/AppDialogHost.vue';
+import UploadConflictDialogHost from './components/UploadConflictDialogHost.vue';
 import { viewKeyFor } from './router/view-remount';
 import { tabsEnabled } from './tabs/flag';
 import { hostFor, hostName } from './tabs/TabHost';
@@ -62,7 +64,7 @@ const Passthrough: Component = {
 };
 
 export default defineComponent({
-  components: { ActivityJournal, ToastContainer, AppDialogHost },
+  components: { ActivityJournal, ToastContainer, AppDialogHost, UploadConflictDialogHost },
   setup() {
     const tabMode = tabsEnabled();
     if (tabMode) installScrollMemory();

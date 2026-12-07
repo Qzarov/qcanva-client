@@ -3,6 +3,7 @@ import type { Editor } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { Transaction } from '@tiptap/pm/state';
+import { ySyncPluginKey } from 'y-prosemirror';
 import { headingBlocks } from './collapsible-heading';
 
 /**
@@ -191,7 +192,10 @@ export const HeadingId = Extension.create({
       new Plugin({
         key: HeadingIdPluginKey,
         appendTransaction(transactions, _oldState, newState) {
-          if (!transactions.some((tr) => tr.docChanged)) return null;
+          const byUser = transactions.some(
+            (tr) => tr.docChanged && !tr.getMeta(ySyncPluginKey)?.isChangeOrigin,
+          );
+          if (!byUser) return null;
           const missing = headingsMissingId(newState.doc);
           if (missing.length === 0) return null;
 

@@ -13,6 +13,7 @@ vi.mock('../api/drive', async (importOriginal) => {
     ...actual,
     driveApi: {
       ...actual.driveApi,
+      checkUploadConflicts: vi.fn().mockResolvedValue({ conflicts: [] }),
       uploadFile: vi.fn(),
     },
   };
@@ -28,10 +29,10 @@ describe('useDriveUpload B-003 413 error preservation', () => {
     const file = new File(['x'], 'archive.zip', { type: 'application/zip' });
     const loadCurrentFolder = vi.fn().mockResolvedValue(undefined);
 
-    vi.mocked(driveApi.uploadFile).mockReturnValueOnce({
+    vi.mocked(driveApi.uploadFile).mockImplementationOnce(() => ({
       promise: Promise.reject(new ApiError(413, 'Файл превышает лимит (500 МБ)', { limitBytes: 524288000 })),
       abort: vi.fn(),
-    });
+    }));
 
     const { uploads, handleFilesUpload } = useDriveUpload({
       folderId: computed(() => 'folder-1'),
@@ -48,10 +49,10 @@ describe('useDriveUpload B-003 413 error preservation', () => {
     const file = new File(['x'], 'video.mp4', { type: 'video/mp4' });
     const loadCurrentFolder = vi.fn().mockResolvedValue(undefined);
 
-    vi.mocked(driveApi.uploadFile).mockReturnValueOnce({
+    vi.mocked(driveApi.uploadFile).mockImplementationOnce(() => ({
       promise: Promise.reject(new ApiError(413, 'Превышен лимит размера запроса на прокси-сервере (413)', {})),
       abort: vi.fn(),
-    });
+    }));
 
     const { uploads, handleFilesUpload } = useDriveUpload({
       folderId: computed(() => 'folder-1'),
@@ -68,10 +69,10 @@ describe('useDriveUpload B-003 413 error preservation', () => {
     const file = new File(['x'], 'iso.img');
     const loadCurrentFolder = vi.fn().mockResolvedValue(undefined);
 
-    vi.mocked(driveApi.uploadFile).mockReturnValueOnce({
+    vi.mocked(driveApi.uploadFile).mockImplementationOnce(() => ({
       promise: Promise.reject(new ApiError(413, 'HTTP 413', { limitBytes: 5368709120 })),
       abort: vi.fn(),
-    });
+    }));
 
     const { uploads, handleFilesUpload } = useDriveUpload({
       folderId: computed(() => 'folder-1'),
@@ -88,10 +89,10 @@ describe('useDriveUpload B-003 413 error preservation', () => {
     const file = new File(['x'], 'huge.bin');
     const loadCurrentFolder = vi.fn().mockResolvedValue(undefined);
 
-    vi.mocked(driveApi.uploadFile).mockReturnValueOnce({
+    vi.mocked(driveApi.uploadFile).mockImplementationOnce(() => ({
       promise: Promise.reject(new ApiError(413, 'Payload Too Large', {})),
       abort: vi.fn(),
-    });
+    }));
 
     const { uploads, handleFilesUpload } = useDriveUpload({
       folderId: computed(() => 'folder-1'),

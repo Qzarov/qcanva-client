@@ -1,4 +1,4 @@
-> Сверено с `q-space` @ e972b2a + `feat/mobile-pinch-zoom-and-topbar-menu`, 2026-12-07.
+> Сверено с `q-space` @ 9152ce2 (T-028 `fix/t028-markdown-ui-polish`) + `feat/t025-android-client-sync` (`feat/mobile-pinch-zoom-and-topbar-menu`), 2026-12-07.
 
 # Функциональная карта веб-клиента QCanva (qcanva-client)
 
@@ -84,8 +84,9 @@
 | Фильтрация элементов по срезам (Все, Медиа, Файлы, Документы) | в интерфейсе | `src/views/DriveView.vue` | `GET /api/drive/folders/:id/items` |
 | Сортировка элементов по имени, дате и размеру | в интерфейсе | `src/views/DriveView.vue` | `GET /api/drive/folders/:id/items` |
 | Поиск по текущей папке или по всему диску | в интерфейсе | `src/views/DriveView.vue` | `GET /api/drive/search` |
-| Загрузка файлов через системный диалог выбора | в интерфейсе | `src/views/DriveView.vue` | `POST /api/drive/folders/:folderId/files` |
-| Загрузка файлов перетаскиванием (Drag & Drop) на окно | в интерфейсе | `src/views/DriveView.vue` | `POST /api/drive/folders/:folderId/files` |
+| Загрузка файлов через системный диалог выбора | в интерфейсе | `src/views/DriveView.vue`, `src/views/DashboardView.vue` | `POST /api/drive/folders/:folderId/files` |
+| Загрузка файлов перетаскиванием (Drag & Drop) на окно | в интерфейсе | `src/views/DriveView.vue`, `src/views/DashboardView.vue` | `POST /api/drive/folders/:folderId/files` |
+| Предпроверка совпадений имён при загрузке и диалог «Заменить или оставить оба?» (с пометкой про Историю для документов Q Space и защитой read-only документов) | в интерфейсе | `src/composables/uploadConflictDialog.ts`, `src/components/UploadConflictDialogHost.vue`, `src/composables/useDriveUpload.ts`, `src/views/DashboardView.vue` | `POST /api/drive/folders/:id/files/check-conflicts`, `POST /api/drive/folders/:id/files?onConflict=keep-both\|replace` |
 | Плавающая панель прогресса загрузок с возможностью отмены (через глобальный `ActivityJournal`, либо `DriveUploadPanel` в изоляции) | в интерфейсе | `src/components/ActivityJournal.vue`, `src/views/DriveView.vue` | `—` |
 | Создание новой папки диска | в интерфейсе | `src/views/DriveView.vue` | `POST /api/resource-folders` |
 | Переименование файла на диске | в интерфейсе | `src/views/DriveView.vue` | `PATCH /api/drive/files/:id` |
