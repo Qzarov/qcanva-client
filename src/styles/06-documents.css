@@ -92,6 +92,226 @@
   color: var(--ui-accent-strong);
 }
 
+/* Segmented mode toggle (Editor | MD source) */
+.text-doc-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-subtle);
+  flex-shrink: 0;
+}
+
+.text-doc-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.text-doc-mode-btn:hover:not(.active) {
+  color: var(--ui-text);
+  background: var(--ui-glass-btn-bg, var(--ui-surface-subtle));
+}
+
+.text-doc-mode-btn.active {
+  background: var(--ui-brand-soft);
+  border-color: var(--ui-glass-accent-border, var(--ui-border));
+  color: var(--ui-accent-strong);
+  font-weight: 600;
+}
+
+.text-doc-mode-btn:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 1px;
+}
+
+.text-doc-source-save-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.text-doc-source-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.text-doc-source-readonly-hint {
+  align-self: flex-start;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-subtle);
+  color: var(--ui-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.text-doc-source-conflict {
+  padding: 14px 16px;
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid color-mix(in srgb, var(--ui-warning) 45%, transparent);
+  background: var(--ui-warning-soft);
+  color: var(--ui-text);
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.text-doc-source-conflict-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ui-warning-foreground);
+  font-weight: 600;
+}
+
+.text-doc-source-conflict-body {
+  margin: 0;
+  line-height: 1.45;
+  color: var(--ui-text);
+}
+
+.text-doc-source-conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.text-doc-source-conflict-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  font-weight: 600;
+}
+
+.text-doc-source-alert,
+.text-doc-source-error {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid color-mix(in srgb, var(--ui-danger) 40%, transparent);
+  background: var(--ui-danger-soft);
+  color: var(--ui-danger-foreground);
+  font-size: 14px;
+}
+
+.text-doc-source-error-text {
+  margin: 0;
+}
+
+.text-doc-source-error-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.text-doc-source-status {
+  padding: 24px 0;
+  color: var(--ui-text-muted);
+  font-size: 15px;
+}
+
+.text-doc-source-editor {
+  display: block;
+  width: 100%;
+  min-height: 62vh;
+  padding: 16px 18px;
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid var(--ui-glass-border, var(--ui-border));
+  background: var(--ui-surface-subtle);
+  color: var(--content-document-text, var(--ui-text));
+  font-family: 'DM Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 14px;
+  line-height: 1.65;
+  tab-size: 2;
+  resize: vertical;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.text-doc-source-editor:focus {
+  border-color: var(--ui-accent-strong);
+  box-shadow: 0 0 0 3px var(--ui-glass-focus-glow);
+}
+
+.text-doc-source-editor[readonly] {
+  opacity: 0.92;
+  cursor: text;
+}
+
+@media (max-width: 960px) {
+  .text-doc-mode-label {
+    display: none;
+  }
+
+  .text-doc-mode-btn {
+    width: 34px;
+    padding: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .text-doc-source-save-label {
+    display: none;
+  }
+
+  .text-doc-source-save-btn {
+    width: 38px;
+    height: 38px;
+    padding: 0;
+  }
+
+  .text-doc-mode-toggle {
+    padding: 2px;
+  }
+
+  .text-doc-mode-btn {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+@media (max-width: 420px) {
+  .text-doc-topbar {
+    padding: calc(8px + env(safe-area-inset-top)) 8px 8px;
+    gap: 4px;
+  }
+
+  .text-doc-outline-btn,
+  .text-doc-undo-btn,
+  .text-doc-redo-btn {
+    width: 36px;
+    height: 36px;
+  }
+}
+
 /* THE PAGE TITLE (front task: title placement). Lives inside .text-doc-paper,
    above EditorContent - visually the document's own first line, not header
    chrome. Bigger than the body's own H1 (see collapsible-heading.ts's

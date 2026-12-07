@@ -1,4 +1,4 @@
-> Сверено с `q-space` @ 7f83f24 + `feat/explorer-albums-gallery-redesign` + `feat/wishlist-template`, 2026-12-07.
+> Сверено с `q-space` @ 254f30b + `feat/t028-qdoc-to-markdown-ui`, 2026-12-07.
 
 # Архитектура веб-клиента QCanva (qcanva-client)
 
@@ -58,7 +58,7 @@
 - `src/views/DriveDevicesView.vue`: центр управления безопасностью Q Control (ЦУП), мониторинг устройств синхронизации и утерянных файлов.
 - `src/views/HtmlDocumentView.vue`: редактор и изолированный предпросмотр HTML-документов с поддержкой PDF-экспорта и чекбоксов.
 - `src/views/SettingsView.vue`: экран настроек аккаунта, тем оформления, языка, MCP-токенов и параметров ИИ-генерации.
-- `src/views/TextDocumentView.vue`: совместный rich-text редактор TipTap + Yjs с поддержкой slash-команд, оглавления, упоминаний и обратных ссылок.
+- `src/views/TextDocumentView.vue`: совместный rich-text редактор TipTap + Yjs с поддержкой slash-команд, оглавления, упоминаний, обратных ссылок и переключателя режимов `Редактор | Исходник MD` (чтение/правка сырого `.md` с YAML frontmatter через `GET/PUT /api/text-documents/:id/markdown`, явное сохранение с `expectedRevision`, обработка конфликта `409 revision_mismatch` и подтверждение сброса несохранённых правок).
 - `src/views/BoardTemplateView.vue`: контейнер интерактивных шаблонов, направляющий к канбан-доске, листу персонажа или вишлисту.
 - `src/views/InteractiveTemplateView.vue`: интерактивный лист персонажа D&D 5e с режимами Setup и Play, дайсроллером и привязкой к канвасу.
 - `src/views/WishlistTemplateView.vue`: экран вишлиста для владельца, редактора и читателя (`/templates/:id`) с оптимистичным редактированием, «Спалить сюрприз» и управлением доступом.
@@ -86,7 +86,7 @@
 - `src/components/DriveFileProperties.vue`: панель свойств файла с хешем SHA-256, метаданными, репликами и действиями телефона.
 - `src/components/HubOverrideField.vue`: отладочное поле ввода для переключения URL хаба во время выполнения.
 - `src/components/LanguageToggle.vue`: компактная кнопка переключения языка интерфейса (RU / EN).
-- `src/components/MarkdownDocumentViewer.vue`: полноэкранный просмотрщик и редактор `.md`-файлов (оформленный в стиле `TextDocumentView.vue`) с санитизированным рендерингом Markdown (`src/documents/markdown-viewer.ts`), оглавлением, переключением «Просмотр / Исходный код», сохранением на Яндекс Диск, скачиванием и переводом в совместный текстовый документ.
+- `src/components/MarkdownDocumentViewer.vue`: полноэкранный просмотрщик и редактор непривязанных `.md`-файлов (оформленный в стиле `TextDocumentView.vue`) с санитизированным рендерингом Markdown (`src/documents/markdown-viewer.ts`), оглавлением, переключением «Просмотр / Исходный код», прямым сохранением на Q Disk (`PUT /api/drive/files/:id/text` с `expectedHash` и баннером конфликта `409 hash_mismatch`) или Яндекс Диск, скачиванием и ленивой привязкой in-place к совместному текстовому документу (`POST /api/drive/files/:id/bind-text-document`, для внешних/read-only `.md` — импорт копией); для загруженных `.qdoc`-архивов в Проводнике и на Диске доступно действие импорта (`POST /api/text-documents/import-qdoc`).
 - `src/components/ResourceSharePanel.vue`: панель доступа (видимость, пароль, slug, приглашения соавторов) для канвасов и текстовых документов; HTML-документы используют свою панель в `src/views/HtmlDocumentView.vue`.
 - `src/components/ThemeMenu.vue`: плавающее меню быстрого выбора темы оформления для публичных экранов.
 - `src/components/ThemeSelector.vue`: селектор темы оформления (Светлая, Тёмная, Системная).

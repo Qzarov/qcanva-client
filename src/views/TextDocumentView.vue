@@ -1,5 +1,5 @@
 <template>
-  <div ref="pageRef" class="text-doc-page" @scroll.passive="onPageScroll">
+  <div ref="pageRef" class="text-doc-page" @scroll.passive="onPageScroll" @keydown="onPageKeydown">
     <div v-if="loading" class="canvas-loading">Loading document...</div>
     <AccessGate
       v-else-if="accessDenied"
@@ -24,7 +24,7 @@
         <div class="text-doc-topbar-actions">
           <!-- Outline: first action after Back, visible on mobile/tablet where there is no sidebar -->
           <button
-            v-if="!outlineIsDesktop"
+            v-if="!outlineIsDesktop && viewMode === 'editor'"
             type="button"
             class="btn-ghost text-doc-outline-btn"
             :class="{ active: outlinePanelOpen }"
@@ -34,7 +34,7 @@
             @click="toggleOutlinePanel"
           ><ListTree :size="17" aria-hidden="true" /></button>
           <button
-            v-if="canEditContent"
+            v-if="canEditContent && viewMode === 'editor'"
             type="button"
             class="btn-ghost text-doc-undo-btn"
             :disabled="!canUndo"
@@ -43,7 +43,7 @@
             @click="undoEdit"
           ><Undo2 :size="17" aria-hidden="true" /></button>
           <button
-            v-if="canEditContent"
+            v-if="canEditContent && viewMode === 'editor'"
             type="button"
             class="btn-ghost text-doc-redo-btn"
             :disabled="!canRedo"
@@ -51,6 +51,47 @@
             :aria-label="t('redo')"
             @click="redoEdit"
           ><Redo2 :size="17" aria-hidden="true" /></button>
+          <div class="text-doc-mode-toggle" role="group" :aria-label="t('textDocModeGroupAria')">
+            <button
+              type="button"
+              class="text-doc-mode-btn"
+              :class="{ active: viewMode === 'editor' }"
+              :title="t('textDocModeEditor')"
+              :aria-label="t('textDocModeEditor')"
+              :aria-pressed="viewMode === 'editor'"
+              data-text-doc-mode="editor"
+              @click="setViewMode('editor')"
+            >
+              <FileText :size="15" aria-hidden="true" />
+              <span class="text-doc-mode-label">{{ t('textDocModeEditor') }}</span>
+            </button>
+            <button
+              type="button"
+              class="text-doc-mode-btn"
+              :class="{ active: viewMode === 'source' }"
+              :title="t('textDocModeSource')"
+              :aria-label="t('textDocModeSource')"
+              :aria-pressed="viewMode === 'source'"
+              data-text-doc-mode="source"
+              @click="setViewMode('source')"
+            >
+              <Code2 :size="15" aria-hidden="true" />
+              <span class="text-doc-mode-label">{{ t('textDocModeSource') }}</span>
+            </button>
+          </div>
+          <button
+            v-if="canEditContent && viewMode === 'source'"
+            type="button"
+            class="btn-primary btn-sm text-doc-source-save-btn"
+            :disabled="sourceLoading || Boolean(sourceLoadError) || sourceSaving || !isSourceDirty"
+            :title="t('save')"
+            :aria-label="t('save')"
+            data-text-doc-source-save
+            @click="() => saveMarkdownSource()"
+          >
+            <Save :size="15" aria-hidden="true" />
+            <span class="text-doc-source-save-label">{{ t('save') }}</span>
+          </button>
           <!-- Fullscreen width (web only): drops the 920px reading cap so the
                document fills the space beside the outline panel - or the whole
                width when the panel is hidden. Icon-only with a tooltip. -->
@@ -67,7 +108,7 @@
           <button v-if="role === 'owner'" class="btn-ghost btn-sm text-doc-access-btn" @click="showShare = !showShare">{{ t('share') }}</button>
           <button class="btn-ghost btn-sm text-doc-history-btn" @click="toggleHistory">{{ t('history') }}</button>
           <button
-            v-if="canEditContent"
+            v-if="canEditContent && viewMode === 'editor'"
             type="button"
             class="text-doc-sync"
             :class="`text-doc-sync-${syncStatus.kind}`"
@@ -144,7 +185,7 @@
            document that arrived over it, where the honest thing to offer is
            both a new page and the fact that deleting blocks works. -->
       <div
-        v-if="canEditContent && capacityNotice"
+        v-if="viewMode === 'editor' && canEditContent && capacityNotice"
         class="text-doc-capacity"
         :class="`text-doc-capacity-${capacityNotice.level}`"
         data-capacity-notice
@@ -187,6 +228,7 @@
       -->
       <div ref="docBodyRef" class="text-doc-body">
         <TextDocumentOutline
+          v-if="viewMode === 'editor'"
           :is-desktop="outlineIsDesktop"
           :panel-open="outlinePanelOpen"
           :mobile-open="outlineMobileOpen"
@@ -213,7 +255,7 @@
         <article
           ref="docPaperRef"
           class="text-doc-paper"
-          :class="{ readonly: !canEditContent }"
+          :class="{ readonly: !canEditContent, 'text-doc-paper--source': viewMode === 'source' }"
           @click="focusEditor($event)"
           @paste="onEditorPaste"
           @drop="onEditorDrop"
@@ -243,43 +285,110 @@
             @click.stop
           />
           <h1 v-else class="text-doc-title-page-readonly" @click.stop>{{ title || t('untitledDocument') }}</h1>
-          <EditorContent v-if="editor" :editor="editor" />
-          <!-- LIST NESTING on a phone (list-indent.ts): no Tab on an on-screen
-               keyboard, so the left gutter beside the caret's list item holds
-               "→" (one level in, what Tab does) and, from the second level on,
-               "←" (one level out, Shift+Tab). In the gutter column of the "+",
-               never over the text. @pointerdown.prevent keeps the caret and
-               the keyboard where they are. -->
-          <Transition name="text-doc-list-arrows">
-            <div
-              v-if="listArrows"
-              class="text-doc-list-arrows"
-              :style="{ top: listArrows.top + 'px', left: listArrows.left + 'px' }"
-              data-list-arrows
-              @click.stop
-            >
-              <button
-                v-if="listArrows.level >= 2"
-                type="button"
-                class="text-doc-list-arrow"
-                data-list-move="outdent"
-                :title="t('listOutdent')"
-                :aria-label="t('listOutdent')"
-                @pointerdown.prevent
-                @click="listMove(-1)"
-              ><ArrowLeft :size="18" aria-hidden="true" /></button>
-              <button
-                type="button"
-                class="text-doc-list-arrow"
-                data-list-move="indent"
-                :title="t('listIndent')"
-                :aria-label="t('listIndent')"
-                :disabled="!listArrows.canIndent"
-                @pointerdown.prevent
-                @click="listMove(1)"
-              ><ArrowRight :size="18" aria-hidden="true" /></button>
+
+          <div v-if="viewMode === 'source'" class="text-doc-source-pane" data-text-doc-source-pane @click.stop>
+            <div v-if="sourceSaveConflict" class="text-doc-source-conflict" role="alert" data-text-doc-source-conflict>
+              <div class="text-doc-source-conflict-head">
+                <AlertTriangle :size="16" aria-hidden="true" />
+                <strong>{{ t('textDocSourceConflictTitle') }}</strong>
+              </div>
+              <p class="text-doc-source-conflict-body">{{ t('textDocSourceConflictBody') }}</p>
+              <div class="text-doc-source-conflict-actions">
+                <button
+                  type="button"
+                  class="btn-ghost btn-sm text-doc-source-conflict-btn"
+                  :disabled="sourceLoading || sourceSaving"
+                  data-text-doc-source-conflict-reload
+                  @click="onSourceConflictReload"
+                >
+                  <RotateCcw :size="14" aria-hidden="true" />
+                  <span>{{ t('textDocSourceConflictReload') }}</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn-primary btn-sm text-doc-source-conflict-btn"
+                  :disabled="sourceLoading || sourceSaving"
+                  data-text-doc-source-conflict-overwrite
+                  @click="onSourceConflictOverwrite"
+                >
+                  <Save :size="14" aria-hidden="true" />
+                  <span>{{ t('textDocSourceConflictOverwrite') }}</span>
+                </button>
+              </div>
             </div>
-          </Transition>
+
+            <p v-if="sourceActionError" class="text-doc-source-alert" role="alert" data-text-doc-source-action-error>
+              {{ sourceActionError }}
+            </p>
+
+            <div v-if="sourceLoading && !sourceHasLoaded" class="text-doc-source-status" data-text-doc-source-loading>
+              {{ t('loadingDots') }}
+            </div>
+
+            <div v-else-if="sourceLoadError && !sourceHasLoaded" class="text-doc-source-error" role="alert" data-text-doc-source-error>
+              <p class="text-doc-source-error-text">{{ sourceLoadError }}</p>
+              <div class="text-doc-source-error-actions">
+                <button type="button" class="btn-ghost btn-sm" data-text-doc-source-retry @click="() => loadMarkdownSource()">
+                  {{ t('retry') }}
+                </button>
+              </div>
+            </div>
+
+            <template v-else>
+              <div v-if="!canEditContent" class="text-doc-source-readonly-hint" data-text-doc-source-readonly>
+                {{ t('textDocSourceReadOnlyHint') }}
+              </div>
+              <textarea
+                ref="sourceTextareaRef"
+                v-model="sourceDraftContent"
+                class="text-doc-source-editor"
+                :readonly="!canEditContent"
+                :aria-label="t('textDocSourceAria')"
+                spellcheck="false"
+                data-text-doc-source-input
+              ></textarea>
+            </template>
+          </div>
+
+          <div v-show="viewMode === 'editor'" class="text-doc-editor-pane">
+            <EditorContent v-if="editor" :editor="editor" />
+            <!-- LIST NESTING on a phone (list-indent.ts): no Tab on an on-screen
+                 keyboard, so the left gutter beside the caret's list item holds
+                 "→" (one level in, what Tab does) and, from the second level on,
+                 "←" (one level out, Shift+Tab). In the gutter column of the "+",
+                 never over the text. @pointerdown.prevent keeps the caret and
+                 the keyboard where they are. -->
+            <Transition name="text-doc-list-arrows">
+              <div
+                v-if="listArrows"
+                class="text-doc-list-arrows"
+                :style="{ top: listArrows.top + 'px', left: listArrows.left + 'px' }"
+                data-list-arrows
+                @click.stop
+              >
+                <button
+                  v-if="listArrows.level >= 2"
+                  type="button"
+                  class="text-doc-list-arrow"
+                  data-list-move="outdent"
+                  :title="t('listOutdent')"
+                  :aria-label="t('listOutdent')"
+                  @pointerdown.prevent
+                  @click="listMove(-1)"
+                ><ArrowLeft :size="18" aria-hidden="true" /></button>
+                <button
+                  type="button"
+                  class="text-doc-list-arrow"
+                  data-list-move="indent"
+                  :title="t('listIndent')"
+                  :aria-label="t('listIndent')"
+                  :disabled="!listArrows.canIndent"
+                  @pointerdown.prevent
+                  @click="listMove(1)"
+                ><ArrowRight :size="18" aria-hidden="true" /></button>
+              </div>
+            </Transition>
+          </div>
         </article>
 
         <!--
@@ -302,6 +411,7 @@
             backlinks too), rather than repeated per item or left unsaid.
         -->
         <TextDocumentBacklinks
+          v-show="viewMode === 'editor'"
           :loaded="backlinksLoaded"
           :expanded="backlinksExpanded"
           :items="backlinks"
@@ -331,7 +441,7 @@
       <!-- The selection bubble. Chrome in the app's themed --ui-* palette,
            like the toolbar; nothing here reaches the Yjs document. -->
       <TextDocumentBubbleMenu
-        v-if="editor && canEditContent"
+        v-if="editor && canEditContent && viewMode === 'editor'"
         :editor="editor"
         :should-show="bubbleShouldShow"
         :tippy-options="bubbleTippyOptions"
@@ -358,7 +468,7 @@
         touches the schema or the selection model itself.
       -->
       <BubbleMenu
-        v-if="editor && canEditContent"
+        v-if="editor && canEditContent && viewMode === 'editor'"
         class="text-doc-table-menu"
         :editor="editor"
         :should-show="tableMenuShouldShow"
@@ -482,7 +592,7 @@
 
 <script lang="ts">
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { confirmRestoreRevision } from '../composables/appDialog';
+import { confirmDialog, confirmRestoreRevision } from '../composables/appDialog';
 import { useViewActivity } from '../composables/useViewActivity';
 import { useTab } from '../tabs/tabContext';
 import { useLivenessChecks } from '../tabs/useLivenessChecks';
@@ -519,7 +629,7 @@ import { canMoveCurrentTableLine, moveCurrentTableLine, type TableAxis } from '.
 import { yUndoPluginKey } from 'y-prosemirror';
 import { TextSelection } from '@tiptap/pm/state';
 import * as Y from 'yjs';
-import { accessRequests, ApiError, auth, getCurrentUser, isAuthenticated, setToken, textDocuments, uploadImage, type BacklinkItem, type MentionResolution } from '../api/client';
+import { accessRequests, ApiError, auth, getCurrentUser, isAuthenticated, setToken, textDocuments, uploadImage, type BacklinkItem, type MentionResolution, type TextDocumentPutMarkdownBody } from '../api/client';
 import { getPublicOrigin } from '../api/public-origin';
 import ResourceSharePanel from '../components/ResourceSharePanel.vue';
 import { slugFormatIsValid } from '../sharing/slug';
@@ -549,13 +659,13 @@ import TextDocumentBacklinks from '../components/TextDocumentBacklinks.vue';
 import TextDocumentSlashMenu from '../components/TextDocumentSlashMenu.vue';
 import TextDocumentMentionMenu from '../components/TextDocumentMentionMenu.vue';
 import TextDocumentBubbleMenu from '../components/TextDocumentBubbleMenu.vue';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, ExternalLink, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, Rows3, Trash2, Undo2, Unlink } from '@lucide/vue';
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Code2, Columns3, Copy, ExternalLink, FileText, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, RotateCcw, Rows3, Save, Trash2, Undo2, Unlink } from '@lucide/vue';
 import BackButton from '../components/BackButton.vue';
 import UiInput from '../components/ui/UiInput.vue';
 import UiTextarea from '../components/ui/UiTextarea.vue';
 
 export default defineComponent({
-  components: { AccountMenu, AccessRequestDialog, AccessGate, BackButton, BubbleMenu, ResourceSharePanel, TextDocumentOutline, TextDocumentHistoryPanel, TextDocumentMobileMenu, TextDocumentBacklinks, TextDocumentSlashMenu, TextDocumentMentionMenu, TextDocumentBubbleMenu, EditorContent, UiInput, UiTextarea, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, ExternalLink, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, Rows3, Trash2, Undo2, Unlink },
+  components: { AccountMenu, AccessRequestDialog, AccessGate, BackButton, BubbleMenu, ResourceSharePanel, TextDocumentOutline, TextDocumentHistoryPanel, TextDocumentMobileMenu, TextDocumentBacklinks, TextDocumentSlashMenu, TextDocumentMentionMenu, TextDocumentBubbleMenu, EditorContent, UiInput, UiTextarea, AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Code2, Columns3, Copy, ExternalLink, FileText, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, RotateCcw, Rows3, Save, Trash2, Undo2, Unlink },
   setup() {
     const route = useRoute();
     const router = useRouter();
@@ -778,6 +888,7 @@ export default defineComponent({
       Array.from(list || []).filter((file) => file.type.startsWith('image/'));
 
     const onEditorPaste = (event: ClipboardEvent) => {
+      if (viewMode.value !== 'editor') return;
       const files = imageFilesFrom(event.clipboardData?.files);
       if (!files.length || !canEditContent.value) return;
       // Let the default paste run for anything that is not an image.
@@ -786,6 +897,7 @@ export default defineComponent({
     };
 
     const onEditorDrop = (event: DragEvent) => {
+      if (viewMode.value !== 'editor') return;
       const files = imageFilesFrom(event.dataTransfer?.files);
       if (!files.length || !canEditContent.value) return;
       event.preventDefault();
@@ -1840,7 +1952,205 @@ export default defineComponent({
     // Liveness and the tab's state (docs/app-tabs-plan.md).
     useLivenessChecks(probeSocket);
     watch(() => connected.value, (on) => tab.setStatus(on ? 'online' : 'reconnecting'), { immediate: true });
-    watch(() => pendingUpdatesCount.value, (count) => tab.setUnsent(count > 0), { immediate: true });
+
+    const viewMode = ref<'editor' | 'source'>('editor');
+    const sourceTextareaRef = ref<HTMLTextAreaElement | null>(null);
+    const sourceLoading = ref(false);
+    const sourceLoadError = ref('');
+    const sourceActionError = ref('');
+    const sourceSaving = ref(false);
+    const sourceSaveConflict = ref(false);
+    const sourceConflictRevision = ref<number | null>(null);
+    const sourceConflictMarkdown = ref<string | null>(null);
+    const sourceSavedContent = ref('');
+    const sourceDraftContent = ref('');
+    const sourceRevision = ref(0);
+    const sourceHasLoaded = ref(false);
+    const sourceLastSavedRevision = ref<number | null>(null);
+    const isSourceDirty = computed(
+      () => canEditContent.value && sourceHasLoaded.value && sourceDraftContent.value !== sourceSavedContent.value,
+    );
+
+    watch(
+      [() => pendingUpdatesCount.value, () => viewMode.value === 'source' && isSourceDirty.value],
+      ([count, sourceDirty]) => tab.setUnsent(count > 0 || sourceDirty),
+      { immediate: true },
+    );
+
+    function extractMarkdownErrorPayload(err: unknown): {
+      status?: number;
+      code?: string;
+      currentRevision?: number;
+      currentMarkdown?: string;
+    } {
+      if (!err || typeof err !== 'object') return {};
+      const status = typeof (err as { status?: unknown }).status === 'number'
+        ? (err as { status: number }).status
+        : undefined;
+      const rawBody = (err as { body?: unknown; data?: unknown }).body ?? (err as { data?: unknown }).data;
+      const payload = rawBody && typeof rawBody === 'object' ? (rawBody as Record<string, unknown>) : {};
+      return {
+        status,
+        code: typeof payload.code === 'string' ? payload.code : undefined,
+        currentRevision: typeof payload.currentRevision === 'number' ? payload.currentRevision : undefined,
+        currentMarkdown: typeof payload.currentMarkdown === 'string' ? payload.currentMarkdown : undefined,
+      };
+    }
+
+    let sourceLoadSeq = 0;
+    async function loadMarkdownSource(options?: { preserveDraftOnError?: boolean }) {
+      const seq = ++sourceLoadSeq;
+      sourceLoading.value = true;
+      sourceActionError.value = '';
+      if (!options?.preserveDraftOnError) {
+        sourceLoadError.value = '';
+        sourceHasLoaded.value = false;
+        sourceSaveConflict.value = false;
+        sourceConflictRevision.value = null;
+        sourceConflictMarkdown.value = null;
+      }
+      try {
+        const res = await textDocuments.getMarkdown(resolvedId.value);
+        if (seq !== sourceLoadSeq) return;
+        sourceSavedContent.value = res.markdown;
+        sourceDraftContent.value = res.markdown;
+        sourceRevision.value = res.revision;
+        sourceHasLoaded.value = true;
+        sourceLoadError.value = '';
+        sourceSaveConflict.value = false;
+        sourceConflictRevision.value = null;
+        sourceConflictMarkdown.value = null;
+        if (typeof res.title === 'string' && res.title && title.value === savedTitle.value) {
+          title.value = res.title;
+          savedTitle.value = res.title;
+        }
+        if (canEditContent.value) {
+          void nextTick(() => sourceTextareaRef.value?.focus());
+        }
+      } catch (err) {
+        if (seq !== sourceLoadSeq) return;
+        const message = err instanceof Error && err.message ? err.message : t('markdownLoadFailed');
+        if (options?.preserveDraftOnError && sourceHasLoaded.value) {
+          sourceActionError.value = message;
+        } else {
+          sourceLoadError.value = message;
+        }
+      } finally {
+        if (seq === sourceLoadSeq) {
+          sourceLoading.value = false;
+        }
+      }
+    }
+
+    async function saveMarkdownSource(options?: { force?: boolean }): Promise<boolean> {
+      if (!canEditContent.value || sourceSaving.value || sourceLoading.value || Boolean(sourceLoadError.value)) {
+        return false;
+      }
+      if (!options?.force && !isSourceDirty.value) return true;
+      sourceSaving.value = true;
+      sourceActionError.value = '';
+      try {
+        const payload: TextDocumentPutMarkdownBody = options?.force
+          ? { markdown: sourceDraftContent.value }
+          : { markdown: sourceDraftContent.value, expectedRevision: sourceRevision.value };
+        const result = await textDocuments.putMarkdown(resolvedId.value, payload);
+        sourceSavedContent.value = sourceDraftContent.value;
+        sourceRevision.value = result.revision;
+        sourceSaveConflict.value = false;
+        sourceConflictRevision.value = null;
+        sourceConflictMarkdown.value = null;
+        sourceActionError.value = '';
+        if (result.changed) {
+          sourceLastSavedRevision.value = result.revision;
+        }
+        showToast(t('markdownSaved'), 'success');
+        return true;
+      } catch (err) {
+        const info = extractMarkdownErrorPayload(err);
+        if (info.status === 409 && info.code === 'revision_mismatch') {
+          sourceSaveConflict.value = true;
+          sourceConflictRevision.value = info.currentRevision ?? null;
+          sourceConflictMarkdown.value = info.currentMarkdown ?? null;
+          sourceActionError.value = '';
+        } else {
+          sourceActionError.value = err instanceof Error && err.message ? err.message : t('markdownSaveFailed');
+        }
+        return false;
+      } finally {
+        sourceSaving.value = false;
+      }
+    }
+
+    function onSourceConflictReload() {
+      if (sourceLoading.value || sourceSaving.value) return;
+      void loadMarkdownSource({ preserveDraftOnError: true });
+    }
+
+    function onSourceConflictOverwrite() {
+      if (sourceLoading.value || sourceSaving.value) return;
+      void saveMarkdownSource({ force: true });
+    }
+
+    let switchingViewMode = false;
+    async function setViewMode(next: 'editor' | 'source') {
+      if (next === viewMode.value || switchingViewMode) return;
+      if (next === 'source') {
+        closeSlashMenu();
+        cancelMentionMenu();
+        closeLinkEditor();
+        closeLinkActionMenu();
+        outlineMobileOpen.value = false;
+        viewMode.value = 'source';
+        void loadMarkdownSource();
+        return;
+      }
+      if (isSourceDirty.value) {
+        switchingViewMode = true;
+        try {
+          const confirmed = await confirmDialog({
+            title: t('textDocSourceDiscardTitle'),
+            message: t('textDocSourceDiscardBody'),
+            confirmLabel: t('textDocSourceDiscardConfirm'),
+            cancelLabel: t('cancel'),
+            danger: true,
+          });
+          if (!confirmed) return;
+        } finally {
+          switchingViewMode = false;
+        }
+        sourceDraftContent.value = sourceSavedContent.value;
+        sourceSaveConflict.value = false;
+        sourceConflictRevision.value = null;
+        sourceConflictMarkdown.value = null;
+        sourceActionError.value = '';
+      }
+      sourceLoadSeq += 1;
+      viewMode.value = 'editor';
+      if (sourceLastSavedRevision.value !== null && sourceLastSavedRevision.value > revision.value) {
+        sourceLastSavedRevision.value = null;
+        if (connected.value) resync();
+        else void load();
+      }
+    }
+
+    function onPageKeydown(event: KeyboardEvent) {
+      if (viewMode.value !== 'source') return;
+      if ((event.ctrlKey || event.metaKey) && (event.key.toLowerCase() === 's' || event.code === 'KeyS')) {
+        if (canEditContent.value) {
+          event.preventDefault();
+          if (isSourceDirty.value && !sourceSaving.value && !sourceLoading.value && !sourceLoadError.value) {
+            void saveMarkdownSource();
+          }
+        }
+      }
+    }
+
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (viewMode.value === 'source' && isSourceDirty.value) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    };
 
     const savingVisible = useCalmSaving(() => pendingUpdatesCount.value > 0);
     useSyncActivity({
@@ -2284,6 +2594,7 @@ export default defineComponent({
         await textDocuments.restoreHistorySnapshot(resolvedId.value, selectedHistory.value.revision);
         selectedHistory.value = null;
         await load();
+        if (viewMode.value === 'source') await loadMarkdownSource();
         await loadHistory();
         showToast('Document restored', 'success');
       } catch (e: any) {
@@ -2295,6 +2606,7 @@ export default defineComponent({
 
     const FOCUS_EDITOR_IGNORE = '[data-tippy-root], .text-doc-table-menu, button, input, textarea, select, label, a';
     function focusEditor(event?: MouseEvent) {
+      if (viewMode.value !== 'editor') return;
       if (!canEditContent.value) {
         notifyReadOnlyEditAttempt();
         return;
@@ -2315,6 +2627,10 @@ export default defineComponent({
     /** Enter from the title field: continues into the body, not below existing content. */
     function focusEditorStart() {
       if (!canEditContent.value) return;
+      if (viewMode.value === 'source') {
+        sourceTextareaRef.value?.focus();
+        return;
+      }
       editor.value?.chain().focus('start').run();
     }
 
@@ -2440,9 +2756,15 @@ export default defineComponent({
         loading.value = false;
         if (cached.stale) cacheStatus.value = { kind: 'refreshing', text: t('refreshingSaved') };
       }
+      if (typeof window !== 'undefined') {
+        window.addEventListener('beforeunload', onBeforeUnload);
+      }
       void load();
     });
     onBeforeUnmount(() => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('beforeunload', onBeforeUnload);
+      }
       if (cacheStatusTimeout) clearTimeout(cacheStatusTimeout);
       disconnect();
       editor.value?.destroy();
@@ -2462,6 +2784,7 @@ export default defineComponent({
       if (outlineMobileOpen.value) { closeOutlineMobile(); return true; }
       if (showShare.value) { closeShare(); return true; }
       if (showHistory.value) { closeHistory(); return true; }
+      if (viewMode.value === 'source') { void setViewMode('editor'); return true; }
       if (editor.value?.isFocused || hasCaret.value) {
         editor.value?.commands.blur();
         hasCaret.value = false;
@@ -2667,6 +2990,22 @@ export default defineComponent({
       restoreSelectedHistory,
       focusEditor,
       focusEditorStart,
+      viewMode,
+      sourceTextareaRef,
+      sourceLoading,
+      sourceLoadError,
+      sourceActionError,
+      sourceSaving,
+      sourceSaveConflict,
+      sourceDraftContent,
+      sourceHasLoaded,
+      isSourceDirty,
+      setViewMode,
+      loadMarkdownSource,
+      saveMarkdownSource,
+      onSourceConflictReload,
+      onSourceConflictOverwrite,
+      onPageKeydown,
     };
   },
 });

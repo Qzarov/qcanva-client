@@ -696,7 +696,7 @@
 /* Floating glass pills (bg + blur + lift), readable against the transparent
    bar - an upgrade from the flat inset panes. `.text-doc-sync` is left out on
    purpose so the phone bare-dot rule above still holds. */
-.text-doc-page .text-doc-topbar :is(.back-btn, .btn-ghost, .account-menu-trigger),
+.text-doc-page .text-doc-topbar :is(.back-btn, .btn-ghost, .account-menu-trigger, .text-doc-mode-toggle),
 .html-editor-page .html-editor-bar :is(.back-btn, .btn-ghost, .account-menu-trigger) {
   background: var(--ui-glass-tint), var(--ui-glass-bg);
   border: 1px solid var(--ui-glass-border);
@@ -704,6 +704,11 @@
   backdrop-filter: blur(var(--ui-glass-blur)) saturate(1.2);
   -webkit-backdrop-filter: blur(var(--ui-glass-blur)) saturate(1.2);
   color: var(--ui-text);
+}
+.text-doc-page .text-doc-topbar .text-doc-mode-btn.active {
+  background: var(--ui-glass-accent-tint), var(--ui-glass-accent-bg);
+  border-color: var(--ui-glass-accent-border);
+  color: var(--ui-glass-accent-text);
 }
 @media (hover: hover) {
   .text-doc-page .text-doc-topbar :is(.back-btn, .btn-ghost, .account-menu-trigger):hover:not(:disabled, .active),
