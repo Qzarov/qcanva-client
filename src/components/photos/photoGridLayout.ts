@@ -11,7 +11,18 @@ export const GAP = 4,
   SHARE_HEIGHT = 32,
   MAX_STRETCH = 1.6,
   MIN_RATIO = 0.25,
-  MAX_RATIO = 4;
+  MAX_RATIO = 4,
+  MAX_TILES_PER_ROW = 14;
+
+/** Minimum row height for `width` so maximum zoom-out yields at most `maxTiles` per row. */
+export function minRowHeightForWidth(
+  width: number,
+  gap = GAP,
+  maxTiles = MAX_TILES_PER_ROW
+): number {
+  if (!(width > 0) || !Number.isFinite(width) || maxTiles <= 0) return 0;
+  return Math.max(1, (width - gap * (maxTiles - 1)) / maxTiles);
+}
 
 export type GroupTitle = string;
 
@@ -91,7 +102,8 @@ export function computeLayout(input: LayoutInput): Layout {
   if (!(width > 0) || !Number.isFinite(width)) {
     return { rows: [], totalHeight: 0, groupTops: new Map() };
   }
-  const rowHeight = input.rowHeight;
+  const minRowH = minRowHeightForWidth(width, gap, MAX_TILES_PER_ROW);
+  const rowHeight = Math.max(input.rowHeight, minRowH);
   const collapsedShares = input.collapsedShares;
   const aspectMode = input.aspectMode ?? 'ratio';
 
@@ -115,7 +127,10 @@ export function computeLayout(input: LayoutInput): Layout {
     if (runItems.length === 0) return;
 
     if (aspectMode === 'square') {
-      const cols = Math.max(1, Math.floor((width + gap) / (rowHeight + gap)));
+      const cols = Math.min(
+        MAX_TILES_PER_ROW,
+        Math.max(1, Math.floor((width + gap) / (rowHeight + gap) + 1e-6))
+      );
       const tileSize = Math.max(1, (width - gap * (cols - 1)) / cols);
       for (let i = 0; i < runItems.length; i += cols) {
         const tiles: Array<{ item: FeedItem; left: number; width: number }> = [];
@@ -145,8 +160,9 @@ export function computeLayout(input: LayoutInput): Layout {
       let sumBasis = bases[i] ?? 0;
       i++;
       while (i < runItems.length) {
-        const nextBasis = bases[i] ?? 0;
         const countInRow = i - rowStart + 1;
+        if (countInRow > MAX_TILES_PER_ROW) break;
+        const nextBasis = bases[i] ?? 0;
         if (sumBasis + nextBasis + gap * (countInRow - 1) <= width) {
           sumBasis += nextBasis;
           i++;
@@ -192,7 +208,10 @@ export function computeLayout(input: LayoutInput): Layout {
   ) {
     if (unitItems === undefined) {
       if (count > 0) {
-        const perRow = Math.max(1, Math.floor((width + gap) / (rowHeight + gap)));
+        const perRow = Math.min(
+          MAX_TILES_PER_ROW,
+          Math.max(1, Math.floor((width + gap) / (rowHeight + gap) + 1e-6))
+        );
         const numRows = Math.ceil(count / perRow);
         const height = numRows * (rowHeight + gap) - gap;
         addRow({

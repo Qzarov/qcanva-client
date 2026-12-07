@@ -11,17 +11,6 @@
     <div v-if="!hideChromeControls && activeFolder.role === 'owner'" class="folder-manager-menu folder-create-menu">
       <button class="folder-manager-trigger folder-create-trigger" data-folder-create-menu @click.stop="emit('add')" :title="t('add')" :aria-label="t('add')" :disabled="isBusy"><Plus :size="17" aria-hidden="true" /></button>
     </div>
-    <div v-if="activeFolder.role === 'owner'" class="folder-manager-menu">
-      <button class="folder-manager-trigger" @click.stop="emit('toggle-menu')" :title="t('groupActions')" :disabled="isBusy">⋯</button>
-      <div v-if="menuOpen" class="mobile-action-popover" @click.stop>
-        <button class="card-menu-item" data-folder-import @click="emit('import')" :disabled="isBusy">{{ t('import') }}</button>
-        <button class="card-menu-item" @click="emit('share')" :disabled="isBusy">{{ t('share') }}</button>
-        <button v-if="activeFolder.name !== 'Unsorted'" class="card-menu-item" @click="emit('rename')" :disabled="isBusy">{{ t('rename') }}</button>
-        <button class="card-menu-item" @click="emit('add-subfolder')" :disabled="isBusy">{{ t('addFolder') }}</button>
-        <button v-if="activeFolder.name !== 'Unsorted'" class="card-menu-item" data-action="move-folder-parent" @click="emit('move-parent')" :disabled="isBusy">{{ t('moveFolderInto') }}</button>
-        <button v-if="activeFolder.name !== 'Unsorted'" class="card-menu-item danger" @click="emit('delete')" :disabled="isBusy">{{ t('delete') }}</button>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -31,7 +20,7 @@ import type { RecentViewMode } from '../../dashboard/recent-view';
 import { useI18n } from '../../composables/useI18n';
 import DashboardViewToggle from './DashboardViewToggle.vue';
 
-defineProps<{ activeFolder: { id: string; name: string; role?: string; canvasCount: number; htmlDocumentCount: number; textDocumentCount?: number }; activeFolderFileCount: number; recentViewMode: RecentViewMode; isBusy: boolean; menuOpen: boolean; hideChromeControls?: boolean }>();
+defineProps<{ activeFolder: { id: string; name: string; role?: string; canvasCount: number; htmlDocumentCount: number; textDocumentCount?: number }; activeFolderFileCount: number; recentViewMode: RecentViewMode; isBusy: boolean; menuOpen?: boolean; hideChromeControls?: boolean }>();
 const emit = defineEmits<{ back: []; 'update:view-mode': [value: RecentViewMode]; add: []; 'toggle-menu': []; import: []; share: []; rename: []; 'add-subfolder': []; 'move-parent': []; delete: [] }>();
 const { t } = useI18n();
 </script>

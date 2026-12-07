@@ -40,12 +40,12 @@
         <span v-else class="drive-ext-badge drive-ext-badge-sm">{{ getFileExtension(item.name) }}</span>
         <span class="drive-card-name" :title="item.name">{{ item.name }}</span>
         <DriveItemActionsMenu
-          v-if="isFileKind(item)"
           :item="item"
           :active="menuActive"
           :phone-active="phoneActive"
           :phone-path-available="phonePathAvailable"
           @toggle="emit('toggle-menu')"
+          @share="emit('share')"
           @download="emit('download')"
           @rename="emit('rename')"
           @phone-fetch="emit('phone-fetch')"
@@ -82,6 +82,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   open: [];
   'toggle-menu': [];
+  share: [];
   download: [];
   rename: [];
   'phone-fetch': [];
@@ -104,7 +105,6 @@ function onThumbError(): void {
   emit('thumb-error');
 }
 
-const isFileKind = (item: DriveItem) => item.kind === 'file' || item.kind === 'photo' || item.kind === 'video';
 const isImageItem = (item: DriveItem) => item.kind === 'photo' || (item.kind === 'file' && !!item.mime?.startsWith('image/'));
 const isVideoItem = (item: DriveItem) => item.kind === 'video' || (item.kind === 'file' && !!item.mime?.startsWith('video/'));
 const isMediaItem = (item: DriveItem) => isImageItem(item) || isVideoItem(item);

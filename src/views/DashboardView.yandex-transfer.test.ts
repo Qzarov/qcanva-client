@@ -519,35 +519,35 @@ describe('DashboardView B-052/B-053/B-054 Yandex Disk wiring', () => {
     await flushPromises();
     expect(driveApi.uploadFile).toHaveBeenCalledWith('folder-home', f2, expect.any(Function));
 
-    // @move-yandex-items opens YandexFolderPicker directly (NOT yandexTransferModal)
+    // @move-yandex-items & @move-items open UnifiedMovePickerModal (#11)
     await wrapper.findComponent(DrivePhotos).vm.$emit('move-yandex-items', ['/Видео/a.jpg']);
     await nextTick();
-    expect(wrapper.find('[data-yandex-transfer-modal]').exists()).toBe(false);
-    expect(vm.yandexMove).toEqual({ sources: ['/Видео/a.jpg'], start: '/Видео' });
-    vm.yandexMove = null;
+    expect(document.body.querySelector('[data-unified-move-picker]')).not.toBeNull();
+    expect(vm.unifiedMoveModal?.yandexPaths).toEqual(['/Видео/a.jpg']);
+    vm.closeUnifiedMoveModal();
+    await nextTick();
 
-    // @export-to-yandex opens YandexFolderPicker in export mode
+    // @export-to-yandex opens UnifiedMovePickerModal and confirms exportFromQspace
     await wrapper.findComponent(DrivePhotos).vm.$emit('export-to-yandex', ['df-1']);
     await nextTick();
-    const exportPicker = wrapper.find('[data-yandex-export-picker]');
-    expect(exportPicker.exists()).toBe(true);
-    await vm.confirmYandexExport('/Видео');
+    expect(document.body.querySelector('[data-unified-move-picker]')).not.toBeNull();
+    await vm.confirmUnifiedMoveToYandex('/Видео');
     await flushPromises();
     expect(yandexDisk.exportFromQspace).toHaveBeenCalledWith({
       fileIds: ['df-1'],
       targetPath: '/Видео',
     });
-    expect(wrapper.find('[data-yandex-export-picker]').exists()).toBe(false);
+    expect(document.body.querySelector('[data-unified-move-picker]')).toBeNull();
 
     // Export failure keeps picker usable and shows error toast
     vi.mocked(yandexDisk.exportFromQspace).mockRejectedValueOnce(new Error('Disk full'));
     await wrapper.findComponent(DrivePhotos).vm.$emit('export-to-yandex', ['df-1']);
     await nextTick();
-    await vm.confirmYandexExport('/Видео');
+    await vm.confirmUnifiedMoveToYandex('/Видео');
     await flushPromises();
     expect(vm.feedback?.type).toBe('error');
     expect(vm.feedback?.message).toBe('Disk full');
-    vm.closeYandexExportPicker();
+    vm.closeUnifiedMoveModal();
 
     // GallerySidebar drops
     const osFile = new File(['x'], 'os.png', { type: 'image/png' });
@@ -569,18 +569,18 @@ describe('DashboardView B-052/B-053/B-054 Yandex Disk wiring', () => {
     await flushPromises();
     const vm = wrapper.vm as unknown as Record<string, any>;
 
-    // DashboardYandexDisk @import-to-qspace opens yandexTransferModal without allowYandexMove
+    // DashboardYandexDisk @import-to-qspace & @unified-move open UnifiedMovePickerModal (#11)
     vm.selectDashboardSection({ kind: 'yandex', path: '/' });
     await flushPromises();
     const yandexView = wrapper.findComponent(DashboardYandexDisk);
     await yandexView.vm.$emit('import-to-qspace', ['/Видео']);
     await nextTick();
-    expect(wrapper.find('[data-yandex-transfer-modal]').exists()).toBe(true);
-    expect(wrapper.find('[data-yandex-transfer-to-yandex]').exists()).toBe(false);
-    vm.closeYandexTransferModal();
+    expect(document.body.querySelector('[data-unified-move-picker]')).not.toBeNull();
+    expect(vm.unifiedMoveModal?.yandexPaths).toEqual(['/Видео']);
+    vm.closeUnifiedMoveModal();
     await nextTick();
 
-    // ExplorerContextMenu on Yandex item: distinct Перенести в Q Space… vs Переместить…
+    // ExplorerContextMenu on Yandex item: single unified Move opens UnifiedMovePickerModal
     const ctxMenus = wrapper.findAllComponents(ExplorerContextMenu);
     const ctxMenu = ctxMenus[ctxMenus.length - 1]!;
     vm.onTreeContextMenu({
@@ -591,23 +591,16 @@ describe('DashboardView B-052/B-053/B-054 Yandex Disk wiring', () => {
       selectedKeys: [],
     });
     await nextTick();
-    expect(ctxMenu.props('canImportToQspace')).toBe(true);
-    expect(ctxMenu.props('canExportToYandex')).toBe(false);
     expect(ctxMenu.props('canMove')).toBe(true);
 
-    await ctxMenu.vm.$emit('import-to-qspace', vm.explorerCtxMenu.items);
+    await ctxMenu.vm.$emit('move-unified', vm.explorerCtxMenu.items);
     await nextTick();
-    expect(wrapper.find('[data-yandex-transfer-modal]').exists()).toBe(true);
-    expect(wrapper.find('[data-yandex-transfer-to-yandex]').exists()).toBe(false);
-    vm.closeYandexTransferModal();
-
-    await ctxMenu.vm.$emit('move', vm.explorerCtxMenu.items);
+    expect(document.body.querySelector('[data-unified-move-picker]')).not.toBeNull();
+    expect(vm.unifiedMoveModal?.yandexPaths).toEqual(['/Видео']);
+    vm.closeUnifiedMoveModal();
     await nextTick();
-    expect(wrapper.find('[data-yandex-transfer-modal]').exists()).toBe(false);
-    expect(vm.yandexMove).toEqual({ sources: ['/Видео'], start: '/' });
-    vm.yandexMove = null;
 
-    // ExplorerContextMenu on Q Space mixed items (drive-file, folder, canvas, text-document, html-document, board, sheet)
+    // Q Space mixed items (drive-file, folder, canvas, text-document, html-document, board, sheet) export to Yandex via UnifiedMovePickerModal
     vm.selectFolder('folder-home');
     await flushPromises();
     vm.selectedKeys = [
@@ -619,20 +612,11 @@ describe('DashboardView B-052/B-053/B-054 Yandex Disk wiring', () => {
       'interactive-template:tpl-board',
       'interactive-template:tpl-sheet',
     ];
-    vm.onTableRowContextMenu(new MouseEvent('contextmenu', { clientX: 10, clientY: 10 }), {
-      key: 'drive-file:df-1',
-      id: 'df-1',
-      kind: 'drive-file',
-      name: 'plan.pdf',
-    } as any);
     await nextTick();
-    expect(ctxMenu.props('canExportToYandex')).toBe(true);
-    expect(ctxMenu.props('canImportToQspace')).toBe(false);
-
-    await ctxMenu.vm.$emit('export-to-yandex', vm.explorerCtxMenu.items);
+    vm.openBulkMoveModal();
     await nextTick();
-    expect(wrapper.find('[data-yandex-export-picker]').exists()).toBe(true);
-    await vm.confirmYandexExport('/');
+    expect(document.body.querySelector('[data-unified-move-picker]')).not.toBeNull();
+    await vm.confirmUnifiedMoveToYandex('/');
     await flushPromises();
     expect(yandexDisk.exportFromQspace).toHaveBeenCalledWith({
       fileIds: ['df-1'],
@@ -647,16 +631,13 @@ describe('DashboardView B-052/B-053/B-054 Yandex Disk wiring', () => {
       targetPath: '/',
     });
 
-    // Bulk-move modal has [data-bulk-move-to-yandex] -> closes bulk modal and opens export picker
+    // Bulk move to Yandex subfolder '/Видео'
+    vi.mocked(yandexDisk.exportFromQspace).mockClear();
     vm.selectedKeys = ['drive-file:df-1', 'canvas:c1'];
     vm.openBulkMoveModal();
     await nextTick();
-    const bulkYandexBtn = wrapper.get('[data-bulk-move-to-yandex]');
-    await bulkYandexBtn.trigger('click');
-    await nextTick();
-    expect(vm.folderModal.open).toBe(false);
-    expect(wrapper.find('[data-yandex-export-picker]').exists()).toBe(true);
-    await vm.confirmYandexExport('/Видео');
+    expect(document.body.querySelector('[data-unified-move-picker]')).not.toBeNull();
+    await vm.confirmUnifiedMoveToYandex('/Видео');
     await flushPromises();
     expect(yandexDisk.exportFromQspace).toHaveBeenCalledWith({
       fileIds: ['df-1'],
@@ -707,23 +688,23 @@ describe('DashboardView B-052/B-053/B-054 Yandex Disk wiring', () => {
     await flushPromises();
     expect(yandexDisk.importToQspace).toHaveBeenCalledWith(['/a.jpg', '/Видео'], 'folder-target');
 
-    // B-053/B-054: DashboardYandexDisk @move opens YandexFolderPicker directly (NOT yandexTransferModal)
+    // B-053/B-054 + #11: DashboardYandexDisk @unified-move opens UnifiedMovePickerModal
     vm.selectDashboardSection({ kind: 'yandex', path: '/' });
     await flushPromises();
-    await wrapper.findComponent(DashboardYandexDisk).vm.$emit('move', ['/Видео']);
+    await wrapper.findComponent(DashboardYandexDisk).vm.$emit('unified-move', { items: [], paths: ['/Видео'] });
     await nextTick();
-    expect(wrapper.find('[data-yandex-transfer-modal]').exists()).toBe(false);
-    expect(vm.yandexMove).toEqual({ sources: ['/Видео'], start: '/' });
-    vm.yandexMove = null;
+    expect(document.body.querySelector('[data-unified-move-picker]')).not.toBeNull();
+    expect(vm.unifiedMoveModal?.yandexPaths).toEqual(['/Видео']);
+    vm.closeUnifiedMoveModal();
+    await nextTick();
 
-    // B-053/B-054: Yandex root '/' import via ContextMenu, onDropGroupToFolder, and onGalleryDropFolder
+    // B-053/B-054 + #11: Yandex root '/' import via ContextMenu, onDropGroupToFolder, and onGalleryDropFolder
     vi.mocked(yandexDisk.importToQspace).mockClear();
     vm.onCtxImportYandexToQspace([{ key: 'yandex-folder:/', id: '/', kind: 'yandex-folder', name: 'Яндекс Диск' }]);
     await nextTick();
-    expect(wrapper.find('[data-yandex-transfer-modal]').exists()).toBe(true);
-    expect(vm.yandexTransferModal?.paths).toEqual(['/']);
-    expect(vm.yandexTransferModal?.allowYandexMove).toBe(false);
-    vm.closeYandexTransferModal();
+    expect(document.body.querySelector('[data-unified-move-picker]')).not.toBeNull();
+    expect(vm.unifiedMoveModal?.yandexPaths).toEqual(['/']);
+    vm.closeUnifiedMoveModal();
     await nextTick();
 
     await vm.onDropGroupToFolder('folder-target', {

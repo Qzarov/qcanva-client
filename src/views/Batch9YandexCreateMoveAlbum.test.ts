@@ -664,30 +664,34 @@ describe('Batch 9: B-040 Create submenu, B-041 Yandex->QSpace transfer, B-042 Fi
     await flushPromises();
     expect(yandexDisk.importToQspace).toHaveBeenCalledWith(['/cat.jpg', '/Фото'], null);
 
-    // DrivePhotos @move-yandex-items opens YandexFolderPicker directly for internal Yandex moves
+    // DrivePhotos @move-yandex-items opens UnifiedMovePickerModal (#11)
     vm.onDrivePhotosMoveYandexItems(['/cat.jpg']);
     await nextTick();
-    expect(vm.yandexMove).toEqual({ sources: ['/cat.jpg'], start: '/' });
-    vm.yandexMove = null;
+    expect(document.body.querySelector('[data-unified-move-picker]')).not.toBeNull();
+    vm.closeUnifiedMoveModal();
     await nextTick();
 
-    // Transfer modal (Перенести в Q Space…) -> choose Q Space folder -> importToQspace
+    // Unified move modal -> choose Q Space folder -> importToQspace
     vi.mocked(yandexDisk.importToQspace).mockClear();
     vm.openYandexMove(['/cat.jpg']);
     await nextTick();
-    expect(wrapper.find('[data-yandex-transfer-modal]').exists()).toBe(true);
-    await wrapper.get('[data-yandex-transfer-folder="folder-home"]').trigger('click');
-    await wrapper.get('[data-yandex-transfer-confirm]').trigger('click');
+    expect(document.body.querySelector('[data-unified-move-picker]')).not.toBeNull();
+    document.body.querySelector<HTMLElement>('[data-move-folder-option="qspace:folder-home"]')?.click();
+    await nextTick();
+    document.body.querySelector<HTMLButtonElement>('[data-ump-confirm]')?.click();
     await flushPromises();
     expect(yandexDisk.importToQspace).toHaveBeenCalledWith(['/cat.jpg'], 'folder-home');
 
-    // Switching from Transfer modal to Yandex-internal picker opens YandexFolderPicker
+    // Unified move modal -> choose Yandex folder -> yandexDisk.move
+    vi.mocked(yandexDisk.move).mockClear();
     vm.openYandexMove(['/cat.jpg']);
+    await flushPromises();
     await nextTick();
-    await wrapper.get('[data-yandex-transfer-to-yandex]').trigger('click');
+    document.body.querySelector<HTMLElement>('[data-move-folder-option="yandex:/Фото"]')?.click();
     await nextTick();
-    expect(wrapper.find('[data-yandex-transfer-modal]').exists()).toBe(false);
-    expect(vm.yandexMove).toEqual({ sources: ['/cat.jpg'], start: '/' });
+    document.body.querySelector<HTMLButtonElement>('[data-ump-confirm]')?.click();
+    await flushPromises();
+    expect(yandexDisk.move).toHaveBeenCalledWith('/cat.jpg', '/Фото/cat.jpg');
   });
 
   // -------------------------------------------------------------------------
@@ -709,12 +713,11 @@ describe('Batch 9: B-040 Create submenu, B-041 Yandex->QSpace transfer, B-042 Fi
       { key: 'yandex:/cat.jpg', id: '/cat.jpg', kind: 'yandex-file', name: 'cat.jpg' },
     ];
 
-    // Select mixed keys and invoke openAddSelectionToAlbum -> opens context menu with В альбом ▸ for selected objects
+    // Select mixed keys -> FloatingMultiselectBar (#1) exposes В альбом action for multi-selection
     vm.selectedKeys = ['canvas:c1', 'folder:folder-home'];
-    vm.openAddSelectionToAlbum();
     await nextTick();
-    expect(wrapper.find('[data-ctx-action="add-to-album"]').exists()).toBe(true);
-    expect(vm.explorerCtxMenu.items.map((i: any) => i.key)).toEqual(['canvas:c1', 'folder:folder-home']);
+    expect(document.body.querySelector('[data-floating-multiselect-bar]')).not.toBeNull();
+    expect(document.body.querySelector('[data-multiselect-action="album"]')).not.toBeNull();
 
     await vm.onCtxMenuAddToAlbum('alb-1', mixedSelection);
     await flushPromises();
@@ -755,10 +758,9 @@ describe('Batch 9: B-040 Create submenu, B-041 Yandex->QSpace transfer, B-042 Fi
     await flushPromises();
     expect(yandexDisk.createFolder).toHaveBeenCalledWith('/Фото/Подпапка');
 
-    // Right-click selected folder + file -> adds both to album
-    await yd.setProps({ selectedKeys: ['yandex:/Фото', 'yandex:/cat.jpg'] });
+    // Right-click single Yandex file -> adds to album; multi-select right-click suppresses vertical menu (#1)
+    await yd.setProps({ selectedKeys: ['yandex:/cat.jpg'] });
     await nextTick();
-
     await yd.get('[data-yandex-file="/cat.jpg"]').trigger('contextmenu');
     await nextTick();
     expect(yd.find('[data-ctx-action="add-to-album"]').exists()).toBe(true);
@@ -766,8 +768,16 @@ describe('Batch 9: B-040 Create submenu, B-041 Yandex->QSpace transfer, B-042 Fi
     await nextTick();
     document.body.querySelector<HTMLButtonElement>('[data-ctx-album="alb-1"]')?.click();
     await flushPromises();
-    expect(spacesApi.addYandexFolder).toHaveBeenCalledWith('alb-1', '/Фото');
     expect(spacesApi.addItems).toHaveBeenCalledWith('alb-1', { yandexPaths: ['/cat.jpg'] });
+
+    await yd.setProps({ selectedKeys: ['yandex:/Фото', 'yandex:/cat.jpg'] });
+    await nextTick();
+    await yd.get('[data-yandex-file="/cat.jpg"]').trigger('contextmenu', { clientX: 50, clientY: 60 });
+    await nextTick();
+    expect(yd.find('[data-explorer-context-menu]').exists()).toBe(false);
+    expect(yd.emitted('show-multiselect-bar')?.[0]?.[0]).toMatchObject({
+      keys: ['yandex:/Фото', 'yandex:/cat.jpg'],
+    });
 
     // 2) DashboardSpace: right-click Yandex file and Canvas inside alb-1 -> add to alb-2
     vi.mocked(spacesApi.addItems).mockClear();
@@ -813,7 +823,7 @@ describe('Batch 9: B-040 Create submenu, B-041 Yandex->QSpace transfer, B-042 Fi
         viewMode: 'grid',
         meId: 'user-1',
         folderOptions: [],
-        selectedKeys: ['y:src-direct:/cat.jpg', 'q:canvas:c1'],
+        selectedKeys: ['q:canvas:c1'],
       },
     });
     await flushPromises();
@@ -826,7 +836,6 @@ describe('Batch 9: B-040 Create submenu, B-041 Yandex->QSpace transfer, B-042 Fi
     document.body.querySelector<HTMLButtonElement>('[data-ctx-album="alb-2"]')?.click();
     await flushPromises();
     expect(spacesApi.addItems).toHaveBeenCalledWith('alb-2', {
-      yandexPaths: ['/cat.jpg'],
       resources: [{ kind: 'canvas', id: 'c1' }],
     });
   });
@@ -853,15 +862,23 @@ describe('Batch 9: B-040 Create submenu, B-041 Yandex->QSpace transfer, B-042 Fi
     });
     await nextTick();
 
-    for (const action of ['open', 'create-submenu', 'share', 'add-to-album', 'favorite', 'move', 'rename', 'download', 'delete']) {
+    for (const action of ['open', 'create-submenu', 'share', 'add-to-album', 'favorite', 'move-unified', 'rename', 'download', 'delete']) {
       expect(wrapper.find(`[data-ctx-action="${action}"]`).exists(), `expected action ${action}`).toBe(true);
     }
 
-    // Share -> publishes and copies link
+    // Share -> opens UnifiedSharePanel for yandex_ref '/Фото' (does not auto-publish on Yandex Disk)
     await wrapper.get('[data-ctx-action="share"]').trigger('click');
     await flushPromises();
-    expect(yandexDisk.publish).toHaveBeenCalledWith('/Фото');
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith('https://yadi.sk/d/shared');
+    expect(yandexDisk.publish).not.toHaveBeenCalled();
+    expect(vm.unifiedShare).toMatchObject({
+      targetType: 'yandex_ref',
+      path: '/Фото',
+      isDir: true,
+      title: 'Фото',
+    });
+    expect(document.body.querySelector('[data-testid="unified-share-panel"]')).not.toBeNull();
+    vm.unifiedShare = null;
+    await nextTick();
 
     // Favorite -> toggles yandex:/Фото
     vm.onGalleryYandexContextMenu({ event: new MouseEvent('contextmenu'), path: '/Фото', name: 'Фото' });
@@ -898,13 +915,12 @@ describe('Batch 9: B-040 Create submenu, B-041 Yandex->QSpace transfer, B-042 Fi
     expect(vm.galleryYandexPath).toBe('/');
     expect(galleryRefreshSpy).toHaveBeenCalledWith({ clearSelection: true, invalidateFolders: false });
 
-    // Yandex root '/': allows open/create/album/import-to-qspace/download, disables internal move/rename/delete
+    // Yandex root '/': allows open/create/album/move-unified/download, disables rename/delete
     vm.onGalleryYandexContextMenu({ event: new MouseEvent('contextmenu'), path: '/', name: 'Яндекс Диск' });
     await nextTick();
-    for (const action of ['open', 'create-submenu', 'add-to-album', 'import-to-qspace', 'download']) {
+    for (const action of ['open', 'create-submenu', 'add-to-album', 'move-unified', 'download']) {
       expect(wrapper.find(`[data-ctx-action="${action}"]`).exists(), `root action ${action}`).toBe(true);
     }
-    expect(wrapper.find('[data-ctx-action="move"]').exists()).toBe(false);
     expect(wrapper.find('[data-ctx-action="rename"]').exists()).toBe(false);
     expect(wrapper.find('[data-ctx-action="delete"]').exists()).toBe(false);
   });

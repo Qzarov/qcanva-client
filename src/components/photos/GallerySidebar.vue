@@ -24,6 +24,7 @@ import {
   House,
   Image as ImageIcon,
   LogOut,
+  MoreHorizontal,
   Pencil,
   Plus,
   Send,
@@ -254,9 +255,25 @@ function treeFileName(item: DriveItem): string {
   return item.name || (item as unknown as { title?: string }).title || t('untitled');
 }
 
+const SIDEBAR_FILE_PAGE_SIZE = 8;
+const SIDEBAR_FILE_EXPAND_STEP = 20;
+
 const expandedFolders = ref<Set<string>>(new Set());
 const folderFiles = reactive<Record<string, DriveItem[]>>({});
+const qspaceFolderCursors = reactive<Record<string, string | null>>({});
+const qspaceFileLimits = reactive<Record<string, number>>({});
 const loadingFolderFiles = new Set<string>();
+
+const folderMoreLabel = computed(() => (locale.value === 'ru' ? 'Действия с папкой' : 'Folder actions'));
+
+function formatShowMoreLabel(remaining: number, hasServerMore = false): string {
+  if (locale.value === 'ru') {
+    if (remaining > 0) return hasServerMore ? `Показать ещё ${remaining}+…` : `Показать ещё ${remaining}…`;
+    return 'Показать ещё…';
+  }
+  if (remaining > 0) return hasServerMore ? `Show ${remaining}+ more…` : `Show ${remaining} more…`;
+  return 'Show more…';
+}
 
 async function ensureFolderFiles(folderId: string): Promise<void> {
   if (!showFilesInTree.value || folderFiles[folderId] || loadingFolderFiles.has(folderId)) return;
@@ -265,16 +282,55 @@ async function ensureFolderFiles(folderId: string): Promise<void> {
     const res = await driveApi.getFolderItems(folderId, { slice: 'media', limit: 30 });
     if (!alive) return;
     folderFiles[folderId] = (res.items ?? []).filter((it) => it.kind !== 'folder' && !it.deletedAt);
+    qspaceFolderCursors[folderId] = res.nextCursor ?? null;
   } catch {
-    if (alive) folderFiles[folderId] = [];
+    if (alive) {
+      folderFiles[folderId] = [];
+      qspaceFolderCursors[folderId] = null;
+    }
   } finally {
     loadingFolderFiles.delete(folderId);
+  }
+}
+
+async function showMoreFolderFiles(folderId: string): Promise<void> {
+  const nextLimit = (qspaceFileLimits[folderId] ?? SIDEBAR_FILE_PAGE_SIZE) + SIDEBAR_FILE_EXPAND_STEP;
+  qspaceFileLimits[folderId] = nextLimit;
+  const loaded = folderFiles[folderId] ?? [];
+  const cursor = qspaceFolderCursors[folderId];
+  if (cursor && loaded.length < nextLimit && !loadingFolderFiles.has(folderId)) {
+    loadingFolderFiles.add(folderId);
+    try {
+      const res = await driveApi.getFolderItems(folderId, { slice: 'media', limit: 30, cursor });
+      if (!alive) return;
+      const incoming = (res.items ?? []).filter((it) => it.kind !== 'folder' && !it.deletedAt);
+      const seen = new Set((folderFiles[folderId] ?? []).map((it) => it.id));
+      const merged = [...(folderFiles[folderId] ?? [])];
+      for (const it of incoming) {
+        if (!seen.has(it.id)) {
+          seen.add(it.id);
+          merged.push(it);
+        }
+      }
+      folderFiles[folderId] = merged;
+      qspaceFolderCursors[folderId] = res.nextCursor ?? null;
+    } catch {
+      // Keep already loaded items
+    } finally {
+      loadingFolderFiles.delete(folderId);
+    }
   }
 }
 
 function invalidateFolderFilesCache(): void {
   for (const key of Object.keys(folderFiles)) {
     delete folderFiles[key];
+  }
+  for (const key of Object.keys(qspaceFolderCursors)) {
+    delete qspaceFolderCursors[key];
+  }
+  for (const key of Object.keys(qspaceFileLimits)) {
+    delete qspaceFileLimits[key];
   }
   loadingFolderFiles.clear();
   if (!showFilesInTree.value) return;
@@ -322,61 +378,98 @@ function ensureFolderGroupOpen(id: string): void {
   }
 }
 
-function scrollActiveFolderIntoView(id: string): void {
-  void nextTick(() => {
+function findSidebarScrollContainer(nav: HTMLElement): HTMLElement {
+  const marked = nav.closest<HTMLElement>('[data-sidebar-scroll], .dashboard-sidebar-scroll');
+  if (marked) return marked;
+  let cur: HTMLElement | null = nav;
+  while (cur && cur !== document.body && cur !== document.documentElement) {
+    if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+      const oy = window.getComputedStyle(cur).overflowY;
+      if ((oy === 'auto' || oy === 'scroll' || oy === 'overlay') && cur.scrollHeight > cur.clientHeight) {
+        return cur;
+      }
+    }
+    cur = cur.parentElement;
+  }
+  return nav;
+}
+
+function scrollTargetRowIntoView(selector: string): void {
+  const run = () => {
     const nav = rootEl.value;
-    if (!nav) return;
-    const safe = id.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-    const selector = id === 'root' ? '[data-gallery-tree-root="home"]' : `[data-gallery-folder="${safe}"]`;
-    nav.querySelector<HTMLElement>(selector)?.scrollIntoView?.({ block: 'nearest' });
+    if (!nav || !alive) return;
+    const row = nav.querySelector<HTMLElement>(selector);
+    if (!row) return;
+    const container = findSidebarScrollContainer(nav);
+    const cRect = container.getBoundingClientRect();
+    const rRect = row.getBoundingClientRect();
+    const containerH = container.clientHeight || cRect.height;
+    if (containerH <= 0) return;
+
+    const relativeTop = rRect.top - cRect.top + container.scrollTop;
+    const rowH = rRect.height || row.offsetHeight || 30;
+    const margin = 12;
+    const viewTop = container.scrollTop;
+    const viewBottom = viewTop + containerH;
+
+    if (relativeTop >= viewTop + margin && relativeTop + rowH <= viewBottom - margin) {
+      return;
+    }
+    const targetTop = Math.max(0, Math.round(relativeTop - containerH / 2 + rowH / 2));
+    const reduced =
+      typeof window !== 'undefined'
+      && typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (typeof container.scrollTo === 'function') {
+      container.scrollTo({ top: targetTop, behavior: reduced ? 'auto' : 'smooth' });
+    } else {
+      container.scrollTop = targetTop;
+    }
+  };
+  void nextTick(() => {
+    run();
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => run());
+    }
   });
 }
 
-/** Exclusive auto-expand for album-related folders: expand ONLY their ancestor chains and collapse all others. */
-function syncAlbumRelatedExpansion(): void {
-  if (!effectiveActiveAlbumId.value) return;
-  const related = props.albumRelatedFolderIds;
-  if (!related || related.size === 0) {
-    expandedFolders.value = new Set();
+function scrollActiveFolderIntoView(id: string): void {
+  const safe = id.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  const selector = id === 'root' ? '[data-gallery-tree-root="home"]' : `[data-gallery-folder="${safe}"]`;
+  scrollTargetRowIntoView(selector);
+}
+
+function scrollYandexPathIntoView(path: string): void {
+  const norm = normalizeYandexPath(path);
+  const safe = norm.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  scrollTargetRowIntoView(`[data-gallery-yandex="${safe}"]`);
+}
+
+const YANDEX_TREE_CHILD_LIMIT = 100;
+type YandexTreeNode = { items: YandexItem[] | null; total: number; loading: boolean };
+const yandexNodes = reactive<Record<string, YandexTreeNode>>({});
+const yandexExpandedPaths = ref<Set<string>>(new Set());
+const yandexFileLimits = reactive<Record<string, number>>({});
+
+function collapseUnrelatedYandexPaths(targetPath: string | null): void {
+  if (yandexExpandedPaths.value.size === 0) return;
+  if (!targetPath) {
+    yandexExpandedPaths.value = new Set();
     return;
   }
-
-  let needHome = false;
-  let needShared = false;
-  const ancestors = new Set<string>();
-
-  for (const fid of related) {
-    if (fid === 'root') {
-      needHome = true;
-      continue;
-    }
-    let cur = folderMap.value.get(fid);
-    if (!cur) continue;
-    if (cur.role === 'read' || cur.shared) needShared = true;
-    else needHome = true;
-    const guard = new Set<string>();
-    while (cur?.parentId && !guard.has(cur.parentId)) {
-      guard.add(cur.parentId);
-      ancestors.add(cur.parentId);
-      cur = folderMap.value.get(cur.parentId);
-      if (cur) {
-        if (cur.role === 'read' || cur.shared) needShared = true;
-        else needHome = true;
-      }
-    }
+  const norm = normalizeYandexPath(targetPath);
+  const parts = norm.split('/').filter(Boolean);
+  const allowed = new Set<string>(['/']);
+  for (let i = 0; i < parts.length; i++) {
+    allowed.add(`/${parts.slice(0, i + 1).join('/')}`);
   }
-
-  if (needHome || needShared) {
-    const nextGroups = new Set(openGroups.value);
-    nextGroups.add('qspace');
-    if (needHome) nextGroups.add('home');
-    if (needShared) nextGroups.add('shared');
-    openGroups.value = nextGroups;
+  const next = new Set<string>();
+  for (const p of yandexExpandedPaths.value) {
+    if (allowed.has(p)) next.add(p);
   }
-
-  expandedFolders.value = ancestors;
-  if (showFilesInTree.value) {
-    for (const id of ancestors) void ensureFolderFiles(id);
+  if (next.size !== yandexExpandedPaths.value.size) {
+    yandexExpandedPaths.value = next;
   }
 }
 
@@ -386,9 +479,8 @@ watch(
     if (id) {
       ensureFolderGroupOpen(id);
       collapseUnrelatedFolders(id, true);
+      collapseUnrelatedYandexPaths(null);
       scrollActiveFolderIntoView(id);
-    } else if (effectiveActiveAlbumId.value) {
-      syncAlbumRelatedExpansion();
     } else if (!props.highlightedFolderId) {
       collapseUnrelatedFolders(null, false);
     }
@@ -397,13 +489,15 @@ watch(
 );
 
 watch(
-  [effectiveActiveAlbumId, () => props.albumRelatedFolderIds],
-  ([albId]) => {
-    if (albId && !props.activeFolderId) {
-      syncAlbumRelatedExpansion();
+  effectiveActiveAlbumId,
+  (albId) => {
+    if (albId && !props.activeFolderId && !highlightedQspaceFolderId.value) {
+      collapseUnrelatedFolders(null, false);
+    }
+    if (albId && !props.activeYandexPath && !highlightedYandexFolderPath.value) {
+      collapseUnrelatedYandexPaths(null);
     }
   },
-  { immediate: true },
 );
 
 function normalizeYandexPath(path: string): string {
@@ -461,21 +555,6 @@ function isFolderRowHighlighted(folderId: string): boolean {
   return props.activeFolderId !== folderId && highlightedQspaceFolderId.value === folderId;
 }
 
-function isFolderRowAlbumRelated(folderId: string): boolean {
-  if (isFolderRowActive(folderId) || isFolderRowHighlighted(folderId)) return false;
-  return Boolean(props.albumRelatedFolderIds?.has(folderId));
-}
-
-const normalizedAlbumYandexPaths = computed<ReadonlySet<string> | null>(() => {
-  const src = props.albumRelatedYandexPaths;
-  if (!src || src.size === 0) return null;
-  const out = new Set<string>();
-  for (const p of src) {
-    if (p) out.add(normalizeYandexPath(p));
-  }
-  return out.size > 0 ? out : null;
-});
-
 function isYandexRowActive(path: string): boolean {
   if (isFileHighlightActive.value) return false;
   const norm = normalizeYandexPath(path);
@@ -492,23 +571,21 @@ function isYandexRowHighlighted(path: string): boolean {
   return activeNorm !== norm && highlightedYandexFolderPath.value === norm;
 }
 
-function isYandexRowAlbumRelated(path: string): boolean {
-  if (isYandexRowActive(path) || isYandexRowHighlighted(path)) return false;
-  return Boolean(normalizedAlbumYandexPaths.value?.has(normalizeYandexPath(path)));
-}
-
 watch(
   highlightedQspaceFolderId,
   (id) => {
     if (id === 'root') {
       ensureFolderGroupOpen('root');
+      collapseUnrelatedFolders(null, false);
+      collapseUnrelatedYandexPaths(null);
       if (showFilesInTree.value) void ensureFolderFiles('root');
+      scrollActiveFolderIntoView('root');
     } else if (id) {
       ensureFolderGroupOpen(id);
       collapseUnrelatedFolders(id, showFilesInTree.value || id === props.activeFolderId);
+      collapseUnrelatedYandexPaths(null);
       if (showFilesInTree.value) void ensureFolderFiles(id);
-    } else if (effectiveActiveAlbumId.value && !props.activeFolderId) {
-      syncAlbumRelatedExpansion();
+      scrollActiveFolderIntoView(id);
     } else if (!props.activeFolderId) {
       collapseUnrelatedFolders(null, false);
     }
@@ -529,6 +606,8 @@ watch(
       collapseUnrelatedFolders(targetFolder, true);
       void ensureFolderFiles(targetFolder);
     }
+    const safeFile = fileId.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    scrollTargetRowIntoView(`[data-gallery-tree-file="${safeFile}"]`);
   },
   { immediate: true },
 );
@@ -537,8 +616,6 @@ watch(allFolders, () => {
   if (props.activeFolderId) {
     ensureFolderGroupOpen(props.activeFolderId);
     collapseUnrelatedFolders(props.activeFolderId, true);
-  } else if (effectiveActiveAlbumId.value) {
-    syncAlbumRelatedExpansion();
   } else if (highlightedQspaceFolderId.value) {
     if (highlightedQspaceFolderId.value === 'root') {
       ensureFolderGroupOpen('root');
@@ -591,7 +668,8 @@ function toggleFolderExpand(folderId: string): void {
 
 type TreeRow =
   | { kind: 'folder'; key: string; folder: GalleryStorageFolder; depth: number; expanded: boolean; hasChildren: boolean }
-  | { kind: 'file'; key: string; item: DriveItem; folderId: string; depth: number };
+  | { kind: 'file'; key: string; item: DriveItem; folderId: string; depth: number }
+  | { kind: 'show-more'; key: string; folderId: string; remaining: number; hasMore: boolean; depth: number };
 
 function buildTreeRowsFor(
   byParent: Map<string | null, GalleryStorageFolder[]>,
@@ -616,12 +694,26 @@ function buildTreeRowsFor(
       if (isExpanded) {
         walk(folder.id, depth + 1);
         if (showFilesInTree.value) {
-          for (const file of files) {
+          const limit = qspaceFileLimits[folder.id] ?? SIDEBAR_FILE_PAGE_SIZE;
+          const visibleFiles = files.slice(0, limit);
+          for (const file of visibleFiles) {
             out.push({
               kind: 'file',
               key: `file:${folder.id}:${file.id}`,
               item: file,
               folderId: folder.id,
+              depth: depth + 1,
+            });
+          }
+          const remaining = Math.max(0, files.length - visibleFiles.length);
+          const hasMore = Boolean(qspaceFolderCursors[folder.id]);
+          if (remaining > 0 || hasMore) {
+            out.push({
+              kind: 'show-more',
+              key: `more:${folder.id}`,
+              folderId: folder.id,
+              remaining,
+              hasMore,
               depth: depth + 1,
             });
           }
@@ -655,12 +747,27 @@ const qspaceVisibleRows = computed<QspaceRenderRow[]>(() => {
   if (homeHasChildren.value && openGroups.value.has('home')) {
     rows.push(...homeTreeRows.value);
     if (showFilesInTree.value) {
-      for (const file of folderFiles['root'] ?? []) {
+      const rootFiles = folderFiles['root'] ?? [];
+      const limit = qspaceFileLimits['root'] ?? SIDEBAR_FILE_PAGE_SIZE;
+      const visibleFiles = rootFiles.slice(0, limit);
+      for (const file of visibleFiles) {
         rows.push({
           kind: 'file',
           key: `file:root:${file.id}`,
           item: file,
           folderId: 'root',
+          depth: 2,
+        });
+      }
+      const remaining = Math.max(0, rootFiles.length - visibleFiles.length);
+      const hasMore = Boolean(qspaceFolderCursors['root']);
+      if (remaining > 0 || hasMore) {
+        rows.push({
+          kind: 'show-more',
+          key: 'more:root',
+          folderId: 'root',
+          remaining,
+          hasMore,
           depth: 2,
         });
       }
@@ -670,11 +777,6 @@ const qspaceVisibleRows = computed<QspaceRenderRow[]>(() => {
 });
 
 // ----- Yandex Disk (Clouds — full recursive expandable tree) -----
-const YANDEX_TREE_CHILD_LIMIT = 100;
-type YandexTreeNode = { items: YandexItem[] | null; total: number; loading: boolean };
-const yandexNodes = reactive<Record<string, YandexTreeNode>>({});
-const yandexExpandedPaths = ref<Set<string>>(new Set());
-
 const isYandexPathExpanded = (path: string): boolean => yandexExpandedPaths.value.has(path);
 
 function yandexNodeHasChildren(path: string): boolean {
@@ -767,7 +869,7 @@ async function toggleYandexPath(path: string): Promise<void> {
   }
 }
 
-async function expandYandexAncestors(path: string): Promise<void> {
+async function expandYandexAncestors(path: string, collapseUnrelated = false): Promise<void> {
   if (!openGroups.value.has('clouds')) {
     const nextGroups = new Set(openGroups.value);
     nextGroups.add('clouds');
@@ -779,7 +881,7 @@ async function expandYandexAncestors(path: string): Promise<void> {
   for (let i = 0; i < parts.length - 1; i++) {
     ancestors.push(`/${parts.slice(0, i + 1).join('/')}`);
   }
-  const nextExp = new Set(yandexExpandedPaths.value);
+  const nextExp = collapseUnrelated ? new Set<string>() : new Set(yandexExpandedPaths.value);
   for (const anc of ancestors) {
     if (!yandexNodes[anc]?.items && !yandexNodes[anc]?.loading) {
       await readYandexNode(anc);
@@ -804,36 +906,18 @@ watch(
   [() => props.activeYandexPath, () => yandexStatus.value?.connected],
   ([path, connected]) => {
     if (path && connected) {
-      void expandYandexAncestors(path);
+      collapseUnrelatedFolders(null, false);
+      void expandYandexAncestors(path, true).then(() => {
+        if (alive && props.activeYandexPath === path) {
+          scrollYandexPathIntoView(path);
+        }
+      });
     } else if (path && !openGroups.value.has('clouds')) {
       const nextGroups = new Set(openGroups.value);
       nextGroups.add('clouds');
       openGroups.value = nextGroups;
-    }
-  },
-  { immediate: true },
-);
-
-async function syncAlbumRelatedYandexExpansion(): Promise<void> {
-  if (!effectiveActiveAlbumId.value) return;
-  const related = normalizedAlbumYandexPaths.value;
-  if (!related || related.size === 0) return;
-  if (!openGroups.value.has('clouds')) {
-    const nextGroups = new Set(openGroups.value);
-    nextGroups.add('clouds');
-    openGroups.value = nextGroups;
-  }
-  if (!yandexStatus.value?.connected) return;
-  for (const path of related) {
-    await expandYandexAncestors(path);
-  }
-}
-
-watch(
-  [effectiveActiveAlbumId, normalizedAlbumYandexPaths, () => yandexStatus.value?.connected],
-  ([albId]) => {
-    if (albId && !props.activeYandexPath) {
-      void syncAlbumRelatedYandexExpansion();
+    } else if (!path && !highlightedYandexFolderPath.value) {
+      collapseUnrelatedYandexPaths(null);
     }
   },
   { immediate: true },
@@ -844,9 +928,22 @@ watch(
   ([yFilePath, yFolderPath, showFiles, connected]) => {
     if (!connected) return;
     if (showFiles && yFilePath) {
-      void expandYandexAncestors(yFilePath);
-    } else if (!showFiles && yFolderPath) {
-      void expandYandexAncestors(yFolderPath);
+      collapseUnrelatedFolders(null, false);
+      void expandYandexAncestors(yFilePath, true).then(() => {
+        if (alive) {
+          const safe = yFilePath.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+          scrollTargetRowIntoView(`[data-gallery-yandex-file="${safe}"]`);
+        }
+      });
+    } else if (yFolderPath) {
+      collapseUnrelatedFolders(null, false);
+      void expandYandexAncestors(yFolderPath, true).then(() => {
+        if (alive) {
+          scrollYandexPathIntoView(yFolderPath);
+        }
+      });
+    } else if (!props.activeYandexPath) {
+      collapseUnrelatedYandexPaths(null);
     }
   },
   { immediate: true },
@@ -854,7 +951,19 @@ watch(
 
 type YandexTreeRow =
   | { kind: 'dir'; key: string; item: YandexItem; path: string; depth: number; expanded: boolean; hasChildren: boolean }
-  | { kind: 'file'; key: string; item: YandexItem; path: string; parentPath: string; depth: number };
+  | { kind: 'file'; key: string; item: YandexItem; path: string; parentPath: string; depth: number }
+  | { kind: 'show-more'; key: string; parentPath: string; remaining: number; hasMore: boolean; depth: number };
+
+function showMoreYandexFiles(parentPath: string): void {
+  const node = yandexNodes[parentPath];
+  const files = node?.items ? node.items.filter(isYandexMediaItem) : [];
+  const currentLimit = yandexFileLimits[parentPath] ?? SIDEBAR_FILE_PAGE_SIZE;
+  if (currentLimit >= files.length && node && node.total > (node.items?.length ?? 0)) {
+    onSelectYandex(parentPath);
+    return;
+  }
+  yandexFileLimits[parentPath] = currentLimit + SIDEBAR_FILE_EXPAND_STEP;
+}
 
 const yandexRootExpandable = computed(() => yandexNodeHasChildren('/'));
 const yandexRootExpanded = computed(() => yandexRootExpandable.value && isYandexPathExpanded('/'));
@@ -886,13 +995,28 @@ const yandexTreeRows = computed<YandexTreeRow[]>(() => {
         walk(dir.path, depth + 1, nextVisited);
       }
     }
-    for (const file of files) {
+    const limit = yandexFileLimits[parentPath] ?? SIDEBAR_FILE_PAGE_SIZE;
+    const visibleFiles = files.slice(0, limit);
+    for (const file of visibleFiles) {
       rows.push({
         kind: 'file',
         key: `yf:${file.path}`,
         item: file,
         path: file.path,
         parentPath,
+        depth,
+      });
+    }
+    const extraServerItems = Math.max(0, (node.total ?? 0) - node.items.length);
+    const remainingLoaded = Math.max(0, files.length - visibleFiles.length);
+    const remaining = remainingLoaded + (showFilesInTree.value && files.length > 0 ? extraServerItems : 0);
+    if (remaining > 0) {
+      rows.push({
+        kind: 'show-more',
+        key: `ymore:${parentPath}`,
+        parentPath,
+        remaining,
+        hasMore: extraServerItems > 0 && remainingLoaded === 0,
         depth,
       });
     }
@@ -903,6 +1027,7 @@ const yandexTreeRows = computed<YandexTreeRow[]>(() => {
 
 function onSelectYandex(path: string): void {
   collapseUnrelatedFolders(null, false);
+  collapseUnrelatedYandexPaths(path);
   emit('select-yandex', path);
 }
 
@@ -1405,24 +1530,26 @@ function onFolderContextMenu(event: MouseEvent, folder: GalleryStorageFolder): v
 function onSelectSection(section: GallerySection): void {
   if (section === 'people') return;
   collapseUnrelatedFolders(null, false);
+  collapseUnrelatedYandexPaths(null);
   emit('select-section', section);
 }
 
 function onSelectTrash(): void {
   collapseUnrelatedFolders(null, false);
+  collapseUnrelatedYandexPaths(null);
   emit('select-section', 'trash');
   emit('open-trash');
 }
 
 function onSelectAlbum(albumId: string): void {
-  if (albumId !== effectiveActiveAlbumId.value) {
-    collapseUnrelatedFolders(null, false);
-  }
+  collapseUnrelatedFolders(null, false);
+  collapseUnrelatedYandexPaths(null);
   emit('select-album', albumId);
 }
 
 function onSelectFolder(folderId: string): void {
   collapseUnrelatedFolders(folderId, true);
+  collapseUnrelatedYandexPaths(null);
   emit('select-folder', folderId);
 }
 
@@ -1900,7 +2027,6 @@ onBeforeUnmount(() => {
           class="gs-row-wrap gs-tree-row"
           :class="{
             active: isHomeRootActive,
-            'is-album-related': !isHomeRootActive && !isHomeRootHighlighted && Boolean(albumRelatedFolderIds?.has('root')),
             'is-highlighted': isHomeRootHighlighted,
             'drag-over': isDropActive('folder', 'root'),
             'drop-over': isDropActive('folder', 'root'),
@@ -1943,7 +2069,6 @@ onBeforeUnmount(() => {
           class="gs-row-wrap gs-tree-row"
           :class="{
             active: isFolderRowActive(row.folder.id),
-            'is-album-related': isFolderRowAlbumRelated(row.folder.id),
             'is-highlighted': isFolderRowHighlighted(row.folder.id),
             'drag-over': isDropActive('folder', row.folder.id),
             'drop-over': isDropActive('folder', row.folder.id),
@@ -1982,7 +2107,32 @@ onBeforeUnmount(() => {
             <span class="gs-icon" aria-hidden="true"><Folder :size="15" /></span>
             <span class="gs-name">{{ treeFolderName(row.folder) }}</span>
           </button>
+          <button
+            type="button"
+            class="gs-more-btn"
+            data-gs-folder-more
+            :data-gs-folder-more-id="row.folder.id"
+            :aria-label="folderMoreLabel"
+            :title="folderMoreLabel"
+            @click.stop="onFolderContextMenu($event, row.folder)"
+          >
+            <MoreHorizontal :size="14" aria-hidden="true" />
+          </button>
         </div>
+
+        <button
+          v-else-if="row.kind === 'show-more'"
+          type="button"
+          role="treeitem"
+          class="gs-row gs-tree-row gs-show-more-row"
+          :style="rowIndent(row.depth)"
+          data-gs-show-more
+          :data-gs-show-more-folder="row.folderId"
+          @click="showMoreFolderFiles(row.folderId)"
+        >
+          <span class="gs-caret-spacer" aria-hidden="true"></span>
+          <span class="gs-name">{{ formatShowMoreLabel(row.remaining, row.hasMore) }}</span>
+        </button>
 
         <button
           v-else
@@ -2044,7 +2194,6 @@ onBeforeUnmount(() => {
             class="gs-row-wrap gs-tree-row"
             :class="{
               active: isYandexRowActive('/'),
-              'is-album-related': isYandexRowAlbumRelated('/'),
               'is-highlighted': isYandexRowHighlighted('/'),
               'drag-over': isDropActive('yandex', '/'),
               'drop-over': isDropActive('yandex', '/'),
@@ -2083,6 +2232,17 @@ onBeforeUnmount(() => {
               <span class="gs-icon" aria-hidden="true"><Cloud :size="15" /></span>
               <span class="gs-name">{{ t('yandexDisk') }}</span>
             </button>
+            <button
+              type="button"
+              class="gs-more-btn"
+              data-gs-folder-more
+              data-gs-yandex-more="/"
+              :aria-label="folderMoreLabel"
+              :title="folderMoreLabel"
+              @click.stop="onYandexContextMenu($event, '/', t('yandexDisk'))"
+            >
+              <MoreHorizontal :size="14" aria-hidden="true" />
+            </button>
           </div>
           <template v-for="yrow in yandexTreeRows" :key="yrow.key">
             <div
@@ -2092,7 +2252,6 @@ onBeforeUnmount(() => {
               class="gs-row-wrap gs-tree-row"
               :class="{
                 active: isYandexRowActive(yrow.path),
-                'is-album-related': isYandexRowAlbumRelated(yrow.path),
                 'is-highlighted': isYandexRowHighlighted(yrow.path),
                 'drag-over': isDropActive('yandex', yrow.path),
                 'drop-over': isDropActive('yandex', yrow.path),
@@ -2131,7 +2290,31 @@ onBeforeUnmount(() => {
                 <span class="gs-icon" aria-hidden="true"><Folder :size="15" /></span>
                 <span class="gs-name">{{ yrow.item.name || t('untitled') }}</span>
               </button>
+              <button
+                type="button"
+                class="gs-more-btn"
+                data-gs-folder-more
+                :data-gs-yandex-more="yrow.path"
+                :aria-label="folderMoreLabel"
+                :title="folderMoreLabel"
+                @click.stop="onYandexContextMenu($event, yrow.path, yrow.item.name || t('untitled'))"
+              >
+                <MoreHorizontal :size="14" aria-hidden="true" />
+              </button>
             </div>
+            <button
+              v-else-if="yrow.kind === 'show-more'"
+              type="button"
+              role="treeitem"
+              class="gs-row gs-tree-row gs-show-more-row"
+              :style="rowIndent(yrow.depth)"
+              data-gs-show-more
+              :data-gs-show-more-yandex="yrow.parentPath"
+              @click="showMoreYandexFiles(yrow.parentPath)"
+            >
+              <span class="gs-caret-spacer" aria-hidden="true"></span>
+              <span class="gs-name">{{ formatShowMoreLabel(yrow.remaining, yrow.hasMore) }}</span>
+            </button>
             <button
               v-else
               type="button"
@@ -2345,11 +2528,6 @@ onBeforeUnmount(() => {
   color: var(--ui-text);
   box-shadow: var(--ui-glass-inset-highlight);
 }
-.gs-row-wrap.is-album-related {
-  background: color-mix(in srgb, var(--color-brands, #44cf6e) 7%, transparent);
-  border-color: color-mix(in srgb, var(--color-brands, #44cf6e) 20%, transparent);
-  color: var(--ui-text-secondary);
-}
 .gs-row.is-highlighted,
 .gs-row-wrap.is-highlighted {
   background: color-mix(in srgb, var(--color-brands, #44cf6e) 11%, transparent);
@@ -2414,7 +2592,8 @@ onBeforeUnmount(() => {
   font-size: 11px;
   color: var(--ui-text-muted);
 }
-.gs-share-btn {
+.gs-share-btn,
+.gs-more-btn {
   width: 22px;
   height: 22px;
   border: 0;
@@ -2430,12 +2609,26 @@ onBeforeUnmount(() => {
 }
 .gs-row-wrap:hover .gs-share-btn,
 .gs-row-wrap:focus-within .gs-share-btn,
-.gs-row-wrap.active .gs-share-btn {
+.gs-row-wrap.active .gs-share-btn,
+.gs-row-wrap:hover .gs-more-btn,
+.gs-row-wrap:focus-within .gs-more-btn,
+.gs-row-wrap.active .gs-more-btn,
+.gs-row-wrap.is-highlighted .gs-more-btn {
   opacity: 1;
 }
-.gs-share-btn:hover {
+.gs-share-btn:hover,
+.gs-more-btn:hover {
   background: var(--ui-glass-btn-hover);
   color: var(--ui-glass-accent-text);
+}
+.gs-show-more-row {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ui-glass-accent-text, var(--ui-brand));
+  opacity: 0.9;
+}
+.gs-show-more-row:hover {
+  opacity: 1;
 }
 .gs-caret-btn,
 .gs-caret-spacer {
@@ -2500,6 +2693,7 @@ onBeforeUnmount(() => {
 .gs.compact .gs-name,
 .gs.compact .gs-meta,
 .gs.compact .gs-share-btn,
+.gs.compact .gs-more-btn,
 .gs.compact .gs-soon-pill {
   display: none;
 }

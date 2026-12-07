@@ -225,6 +225,7 @@ describe('ExplorerInlineSearch', () => {
         modelValue: '',
         scopeMode: 'current',
         scopeLabel: 'Поездки',
+        inlineResultsMode: false,
         folders: [
           { id: 'f1', name: 'Поездки', path: 'Q Space/home/Поездки' },
           { id: 'f2', name: 'Работа', path: 'Q Space/home/Работа' },
@@ -244,29 +245,30 @@ describe('ExplorerInlineSearch', () => {
     await input.trigger('focus');
     await flushPromises();
 
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('в: Поездки');
+    // Clean scope pill without "в: " prefix; empty focus does NOT open results popup
+    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Поездки');
     expect(wrapper.find('[data-s2-clear]').exists()).toBe(false);
+    expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
 
+    // Clicking the filter button opens the unified filter popover
+    await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await nextTick();
+    const filterPop = document.body.querySelector('[data-testid="s2-filter-popover"]') as HTMLElement | null;
+    expect(filterPop).not.toBeNull();
+    (filterPop!.querySelector('[data-s2-type-chip="pdf"]') as HTMLButtonElement).click();
+    await nextTick();
+    expect(wrapper.emitted('update:typeFilter')?.[0]).toEqual(['pdf']);
+    (filterPop!.querySelector('[data-s2-type-chip="pdf"]') as HTMLButtonElement).click();
+    await nextTick();
+    await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await nextTick();
+
+    // Typing a query opens legacy results popover when inlineResultsMode is false and shows single clear button
+    await wrapper.setProps({ modelValue: 'Семья' });
+    await input.trigger('focus');
+    await nextTick();
     const pop = document.body.querySelector('[data-s2-popover]') as HTMLElement | null;
     expect(pop).not.toBeNull();
-
-    // Filter by PDF chip
-    (pop!.querySelector('[data-s2-type-chip="pdf"]') as HTMLButtonElement).click();
-    await nextTick();
-    expect(pop!.querySelectorAll('[data-s2-item]')).toHaveLength(1);
-    expect(pop!.querySelector('[data-s2-item="i2"]')?.textContent).toContain('Билеты.pdf');
-    expect(pop!.querySelector('[data-s2-album]')).toBeNull();
-    expect(pop!.querySelector('[data-s2-folder]')).toBeNull();
-
-    // Filter by Media chip
-    (pop!.querySelector('[data-s2-type-chip="media"]') as HTMLButtonElement).click();
-    await nextTick();
-    expect(pop!.querySelectorAll('[data-s2-item]')).toHaveLength(1);
-    expect(pop!.querySelector('[data-s2-item="i3"]')?.textContent).toContain('Закат.jpg');
-
-    // Back to All and type query -> single clear button appears and clears
-    (pop!.querySelector('[data-s2-type-chip="all"]') as HTMLButtonElement).click();
-    await wrapper.setProps({ modelValue: 'Семья' });
     expect(wrapper.findAll('[data-s2-clear]')).toHaveLength(1);
     expect(pop!.querySelector('[data-s2-album="a1"]')).not.toBeNull();
     expect(pop!.querySelectorAll('[data-s2-item]')).toHaveLength(0);
@@ -311,11 +313,11 @@ describe('ExplorerHeadroomBar & ExplorerMobileTabBar', () => {
     await wrapper.get('[data-sidebar-expand-btn].sb-expand-btn').trigger('click');
     expect(wrapper.emitted('expand-sidebar')).toHaveLength(1);
 
-    // Ctrl+K focuses inline search and opens teleported popover
+    // Ctrl+K focuses inline search (without popping dropdown on empty query)
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true }));
     await nextTick();
     expect(document.activeElement).toBe(wrapper.get('[data-s2-input]').element);
-    expect(document.body.querySelector('[data-s2-popover]')).not.toBeNull();
+    expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
 
     // Icon-only view toggle emits update:viewMode
     const tableBtn = wrapper.get('[data-view-toggle="table"]');
@@ -340,7 +342,7 @@ describe('ExplorerHeadroomBar & ExplorerMobileTabBar', () => {
 
       const input = wrapper.get('[data-s2-input]');
       expect(input.attributes('placeholder')).toBe('Поиск в Поездки…');
-      expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('в: Поездки');
+      expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Поездки');
       expect(wrapper.find('[data-s2-clear]').exists()).toBe(false);
 
       // Single-key typing does not bubble to window shortcuts
@@ -351,17 +353,17 @@ describe('ExplorerHeadroomBar & ExplorerMobileTabBar', () => {
       await input.setValue('Грузия');
       expect(wrapper.emitted('update:searchQuery')?.[0]).toEqual(['Грузия']);
 
-      // When non-empty, clear button appears and resets query; Esc closes popover without bubbling
+      // When non-empty, clear button appears and resets query; Esc closes filter popover without bubbling
       await wrapper.setProps({ searchQuery: 'Грузия' });
       await wrapper.get('[data-s2-clear]').trigger('click');
       expect(wrapper.emitted('update:searchQuery')?.[1]).toEqual(['']);
 
-      await input.trigger('focus');
+      await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
       await nextTick();
-      expect(document.body.querySelector('[data-s2-popover]')).not.toBeNull();
+      expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).not.toBeNull();
       await input.trigger('keydown', { key: 'Escape' });
       await nextTick();
-      expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
+      expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).toBeNull();
       expect(windowKeydown).not.toHaveBeenCalled();
     } finally {
       window.removeEventListener('keydown', windowKeydown);

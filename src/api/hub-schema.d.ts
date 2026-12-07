@@ -3021,6 +3021,278 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/s/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicSharesController_getPublic"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/s/{token}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicSharesController_download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/s/{token}/file/{fileId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicSharesController_getFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/s/{token}/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PublicSharesController_unlock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/s/{token}/yandex/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicSharesController_yandexDownload"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/s/{token}/yandex/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicSharesController_yandexPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/s/{token}/yandex/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicSharesController_yandexStream"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SharesController_addGrant"];
+        delete: operations["SharesController_deleteGrant"];
+        options?: never;
+        head?: never;
+        patch: operations["SharesController_updateGrant"];
+        trace?: never;
+    };
+    "/api/shares/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["SharesController_upsertLink"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/link/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["SharesController_revokeLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/link/{id}/reissue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SharesController_reissueLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/outgoing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SharesController_outgoing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/outgoing/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SharesController_outgoingItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SharesController_getState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/yandex-native/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SharesController_publishYandexNative"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/yandex-native/unpublish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SharesController_unpublishYandexNative"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/yandex-ref": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SharesController_ensureYandexRef"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/spaces": {
         parameters: {
             query?: never;
@@ -3054,6 +3326,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/spaces/memberships": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compact album-membership index for computing the Albums column outside Albums views. */
+        get: operations["SpacesController_memberships"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/spaces/{id}": {
         parameters: {
             query?: never;
@@ -3067,7 +3356,7 @@ export interface paths {
         delete: operations["SpacesController_remove"];
         options?: never;
         head?: never;
-        patch: operations["SpacesController_rename"];
+        patch: operations["SpacesController_update"];
         trace?: never;
     };
     "/api/spaces/{id}/feed": {
@@ -4034,6 +4323,18 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AddShareGrantDto: {
+            /** Format: email */
+            email: string;
+            /** @description Yandex Disk path when targetType=yandex_ref */
+            path?: string;
+            /** @enum {string} */
+            role: "viewer" | "editor";
+            /** Format: uuid */
+            targetId?: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+        };
         ApplyTextDocumentUpdateDto: Record<string, never>;
         ArchiveDto: Record<string, never>;
         Canvas: {
@@ -4132,11 +4433,26 @@ export interface components {
         CreateGroupDto: Record<string, never>;
         CreatePlanDto: Record<string, never>;
         CreateSpaceDto: {
+            /** @enum {string} */
+            kind?: "album" | "share_bundle";
             name: string;
             unlisted?: boolean;
         };
         CreateTextDocumentDto: Record<string, never>;
         CreateWishlistItemDto: Record<string, never>;
+        DeleteShareGrantDto: {
+            /** Format: uuid */
+            targetId: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+            /** Format: uuid */
+            userId: string;
+        };
+        EnsureYandexRefDto: {
+            isDir?: boolean;
+            /** @example /Photos/Vacation */
+            path: string;
+        };
         ExportFromQspaceDto: {
             fileIds: string[];
             folderIds: string[];
@@ -4276,11 +4592,55 @@ export interface components {
         MoveDocumentDto: Record<string, never>;
         MoveFolderDto: Record<string, never>;
         MoveResourceDto: Record<string, never>;
-        NameDto: {
-            name: string;
-        };
         NoteDto: Record<string, never>;
         OpenRecentResourceDto: Record<string, never>;
+        OutgoingShareItemDto: {
+            authRequired: boolean;
+            createdAt: string;
+            expiresAt?: string | null;
+            grantCount: number;
+            id: string;
+            isDir?: boolean | null;
+            itemCount: number;
+            /** @enum {string} */
+            kind: "link" | "bundle" | "yandex_native";
+            linkId?: string | null;
+            listedInPublic: boolean;
+            nativePubUrl?: string | null;
+            passwordEnabled: boolean;
+            /** @enum {string|null} */
+            role?: "viewer" | "editor" | null;
+            /** @enum {string|null} */
+            spaceKind?: "album" | "share_bundle" | null;
+            targetId: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+            title: string;
+            token?: string | null;
+            url?: string | null;
+            yandexPath?: string | null;
+        };
+        OutgoingShareItemsResponseDto: {
+            items: components["schemas"]["OutgoingShareObjectItemDto"][];
+            targetId: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+            title: string;
+            totalCount: number;
+        };
+        OutgoingShareObjectItemDto: {
+            id: string;
+            kind: string;
+            mime?: string | null;
+            name: string;
+            /** @enum {string} */
+            origin: "qspace" | "yandex" | "resource";
+            path?: string | null;
+            sizeBytes?: number | null;
+        };
+        OutgoingSharesResponseDto: {
+            items: components["schemas"]["OutgoingShareItemDto"][];
+        };
         PathDto: Record<string, never>;
         RegisterDto: Record<string, never>;
         RenameDto: Record<string, never>;
@@ -4329,15 +4689,85 @@ export interface components {
         SetPluginDto: Record<string, never>;
         SetRoleDto: Record<string, never>;
         SettingsDto: Record<string, never>;
+        ShareCapabilitiesDto: {
+            canCustomSlug: boolean;
+            canEditLink: boolean;
+            canListInPublic: boolean;
+            canNativeYandex: boolean;
+            canSaveAsAlbum: boolean;
+            grantRoles: ("viewer" | "editor" | "contributor")[];
+        };
         ShareDto: Record<string, never>;
         ShareFolderDto: Record<string, never>;
+        ShareGrantItemDto: {
+            createdAt: string;
+            email: string;
+            id: string;
+            name?: string | null;
+            /** @enum {string} */
+            role: "viewer" | "contributor" | "editor";
+            userId: string;
+        };
         ShareInteractiveTemplateDto: Record<string, never>;
+        ShareLinkDto: {
+            authRequired: boolean;
+            createdAt: string;
+            expiresAt?: string | null;
+            id: string;
+            label?: string | null;
+            listedInPublic: boolean;
+            passwordEnabled: boolean;
+            publicHidden: boolean;
+            /** @enum {string} */
+            role: "viewer" | "editor";
+            slug?: string | null;
+            slugPrefix?: string | null;
+            targetId: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+            token: string;
+            url: string;
+        };
+        ShareStateDto: {
+            capabilities: components["schemas"]["ShareCapabilitiesDto"];
+            grants: components["schemas"]["ShareGrantItemDto"][];
+            isDir?: boolean;
+            link?: components["schemas"]["ShareLinkDto"] | null;
+            nativePubUrl?: string | null;
+            /** @enum {string} */
+            spaceKind?: "album" | "share_bundle";
+            targetId: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+            title: string;
+            yandexPath?: string;
+        };
         ShareTextDocumentDto: Record<string, never>;
         SourceDto: Record<string, never>;
         SpaceItemsDto: {
             fileIds: string[];
             resources: components["schemas"]["SpaceResourceItemDto"][];
             yandexPaths: string[];
+        };
+        SpaceMembershipEntryDto: {
+            /** @description All Q Space folder UUIDs covered by attached folders and their descendants */
+            coveredFolderIds: string[];
+            /** Format: uuid */
+            id: string;
+            /** @description Directly attached drive_file UUIDs (space_item) */
+            itemFileIds: string[];
+            /** @description Directly attached Q Space resource keys in '<kind>:<refId>' format (canvas, text-document, html-document, board, sheet) */
+            itemResourceKeys: string[];
+            name: string;
+            /** @description Directly attached Q Space folder UUIDs (space_source) */
+            sourceFolderIds: string[];
+            /** @description Caller's direct Yandex Disk file paths added to the album */
+            yandexItemPaths: string[];
+            /** @description Caller's Yandex Disk folder paths attached to the album */
+            yandexSourcePaths: string[];
+        };
+        SpaceMembershipsResponseDto: {
+            albums: components["schemas"]["SpaceMembershipEntryDto"][];
         };
         SpaceResourceItemDto: {
             /** Format: uuid */
@@ -4417,11 +4847,29 @@ export interface components {
         ThumbLinksDto: Record<string, never>;
         TransferOwnershipDto: Record<string, never>;
         TransferTextDocumentOwnershipDto: Record<string, never>;
+        UnlockShareDto: {
+            password: string;
+        };
         UpdateCanvasDto: Record<string, never>;
         UpdateDocumentDto: Record<string, never>;
         UpdateHistoryAccessDto: Record<string, never>;
         UpdatePlanDto: Record<string, never>;
         UpdateRulerSettingsDto: Record<string, never>;
+        UpdateShareGrantDto: {
+            /** @enum {string} */
+            role: "viewer" | "editor";
+            /** Format: uuid */
+            targetId: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+            /** Format: uuid */
+            userId: string;
+        };
+        UpdateSpaceDto: {
+            /** @enum {string} */
+            kind: "album" | "share_bundle";
+            name: string;
+        };
         UpdateTagDto: Record<string, never>;
         UpdateTextDocumentDto: Record<string, never>;
         UpdateWishlistItemDto: Record<string, never>;
@@ -4443,6 +4891,24 @@ export interface components {
             /** @enum {string} */
             source: "provider" | "mcp";
             tags: string[];
+        };
+        UpsertShareLinkDto: {
+            authRequired?: boolean;
+            clearPassword?: boolean;
+            /** Format: date-time */
+            expiresAt?: string | null;
+            label?: string | null;
+            listedInPublic?: boolean;
+            password?: string;
+            /** @description Yandex Disk path when targetType=yandex_ref */
+            path?: string;
+            /** @enum {string} */
+            role?: "viewer" | "editor";
+            slug?: string | null;
+            /** Format: uuid */
+            targetId?: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
         };
         User: {
             canvases: components["schemas"]["Canvas"][];
@@ -4514,6 +4980,15 @@ export interface components {
             offset: number;
             /** Format: date-time */
             syncedAt?: string;
+        };
+        YandexNativePublishDto: {
+            isDir?: boolean;
+            /** @example /Photos/Vacation/img.jpg */
+            path: string;
+        };
+        YandexNativeUnpublishDto: {
+            /** @example /Photos/Vacation/img.jpg */
+            path: string;
         };
         YandexRecentListingResponseDto: {
             items: components["schemas"]["YandexItemDto"][];
@@ -11216,6 +11691,480 @@ export interface operations {
             };
         };
     };
+    PublicSharesController_getPublic: {
+        parameters: {
+            query?: {
+                subFolderId?: string;
+                subPath?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string|null} */
+                        locked: "auth" | "password" | null;
+                        targetType: string;
+                    };
+                };
+            };
+        };
+    };
+    PublicSharesController_download: {
+        parameters: {
+            query?: {
+                fileId?: string;
+                subPath?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                    "application/zip": string;
+                };
+            };
+        };
+    };
+    PublicSharesController_getFile: {
+        parameters: {
+            query?: {
+                size?: "thumbnail" | "preview" | "video";
+                inline?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+                fileId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                    "image/*": string;
+                    "video/*": string;
+                };
+            };
+        };
+    };
+    PublicSharesController_unlock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnlockShareDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+        };
+    };
+    PublicSharesController_yandexDownload: {
+        parameters: {
+            query?: {
+                subPath?: string;
+                sourceId?: string;
+                itemId?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                    "application/zip": string;
+                };
+            };
+        };
+    };
+    PublicSharesController_yandexPreview: {
+        parameters: {
+            query?: {
+                subPath?: string;
+                sourceId?: string;
+                itemId?: string;
+                size?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+        };
+    };
+    PublicSharesController_yandexStream: {
+        parameters: {
+            query?: {
+                subPath?: string;
+                sourceId?: string;
+                itemId?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                    "audio/*": string;
+                    "image/*": string;
+                    "video/*": string;
+                };
+            };
+        };
+    };
+    SharesController_addGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddShareGrantDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareGrantItemDto"];
+                };
+            };
+        };
+    };
+    SharesController_deleteGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteShareGrantDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+        };
+    };
+    SharesController_updateGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateShareGrantDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareGrantItemDto"];
+                };
+            };
+        };
+    };
+    SharesController_upsertLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertShareLinkDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareLinkDto"];
+                };
+            };
+        };
+    };
+    SharesController_revokeLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+        };
+    };
+    SharesController_reissueLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareLinkDto"];
+                };
+            };
+        };
+    };
+    SharesController_outgoing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutgoingSharesResponseDto"];
+                };
+            };
+        };
+    };
+    SharesController_outgoingItems: {
+        parameters: {
+            query: {
+                targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+                targetId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutgoingShareItemsResponseDto"];
+                };
+            };
+        };
+    };
+    SharesController_getState: {
+        parameters: {
+            query: {
+                targetType: string;
+                targetId?: string;
+                path?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareStateDto"];
+                };
+            };
+        };
+    };
+    SharesController_publishYandexNative: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["YandexNativePublishDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        nativePubUrl: string | null;
+                        /** Format: uuid */
+                        refId: string;
+                        yandexPath: string;
+                    };
+                };
+            };
+        };
+    };
+    SharesController_unpublishYandexNative: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["YandexNativeUnpublishDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        nativePubUrl: string | null;
+                        /** Format: uuid */
+                        refId: string;
+                        yandexPath: string;
+                    };
+                };
+            };
+        };
+    };
+    SharesController_ensureYandexRef: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnsureYandexRefDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        isDir: boolean;
+                        nativePubUrl: string | null;
+                        yandexPath: string;
+                    };
+                };
+            };
+        };
+    };
     SpacesController_list: {
         parameters: {
             query?: never;
@@ -11271,6 +12220,25 @@ export interface operations {
             };
         };
     };
+    SpacesController_memberships: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceMembershipsResponseDto"];
+                };
+            };
+        };
+    };
     SpacesController_get: {
         parameters: {
             query?: never;
@@ -11309,7 +12277,7 @@ export interface operations {
             };
         };
     };
-    SpacesController_rename: {
+    SpacesController_update: {
         parameters: {
             query?: never;
             header?: never;
@@ -11320,7 +12288,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NameDto"];
+                "application/json": components["schemas"]["UpdateSpaceDto"];
             };
         };
         responses: {

@@ -531,19 +531,27 @@ describe('Batch 13 — B-059, B-060, B-061 Integration', () => {
     await ydW.get('[data-yandex-ctx-open-new-tab]').trigger('click');
     expect(openSpy).toHaveBeenCalledWith(expect.stringContaining('yandexPhoto='), '_blank', 'noopener');
 
-    // Select two files and right-click Share -> emits share-items with both items
-    await cards[0]!.trigger('click');
-    await cards[1]!.trigger('click', { ctrlKey: true });
-    await cards[1]!.trigger('contextmenu');
+    // Single-file right-click Share emits share-items with that item
+    await cards[0]!.trigger('contextmenu');
     await nextTick();
     await ydW.get('[data-yandex-ctx-share]').trigger('click');
-    const shareEmit = ydW.emitted('share-items')?.[0]?.[0] as Array<{ path: string }>;
-    expect(shareEmit.map((i) => i.path)).toEqual(['/a.jpg', '/b.jpg']);
+    const singleShareEmit = ydW.emitted('share-items')?.[0]?.[0] as Array<{ path: string }>;
+    expect(singleShareEmit.map((i) => i.path)).toEqual(['/a.jpg']);
+
+    // Multi-select (> 1) suppresses vertical context menu and emits show-multiselect-bar with both keys
+    await cards[0]!.trigger('click');
+    await cards[1]!.trigger('click', { ctrlKey: true });
+    await cards[1]!.trigger('contextmenu', { clientX: 120, clientY: 140 });
+    await nextTick();
+    expect(ydW.find('[data-explorer-context-menu]').exists()).toBe(false);
+    expect(ydW.emitted('show-multiselect-bar')?.[0]?.[0]).toMatchObject({
+      keys: ['yandex:/a.jpg', 'yandex:/b.jpg'],
+    });
 
     openSpy.mockRestore();
   });
 
-  it('B-059: DashboardView shares multi-selection and single drive-file via unlisted Space, and handles Yandex multi-share', async () => {
+  it('B-059: DashboardView opens UnifiedSharePanel for single drive-file, creates share_bundle for multi-selection, and handles Yandex multi-share', async () => {
     const wrapper = mountDashboard();
     await flushPromises();
     const vm = wrapper.vm as unknown as Record<string, any>;
@@ -552,16 +560,15 @@ describe('Batch 13 — B-059, B-060, B-061 Integration', () => {
     await wrapper.get('[data-dashboard-folder="folder-home"]').trigger('click');
     await flushPromises();
 
-    // Single drive-file right-click Share -> creates unlisted Space & adds fileId
+    // Single drive-file right-click Share -> opens UnifiedSharePanel directly for targetType 'file'
     await vm.onCtxMenuShare([
       { key: 'drive-file:df-1', kind: 'drive-file', id: 'df-1', name: 'plan.pdf' },
     ]);
     await flushPromises();
-    expect(spacesApi.create).toHaveBeenCalledWith('plan.pdf', { unlisted: true });
-    expect(spacesApi.addItems).toHaveBeenCalledWith('share-unlisted-1', { fileIds: ['df-1'] });
-    expect(vm.sharingAlbum?.id).toBe('share-unlisted-1');
+    expect(spacesApi.create).not.toHaveBeenCalled();
+    expect(vm.unifiedShare).toMatchObject({ targetType: 'file', targetId: 'df-1', title: 'plan.pdf' });
 
-    // Multi-selection (folder + drive-file + canvas) -> creates unlisted Space & attaches all
+    // Multi-selection (folder + drive-file + canvas) -> creates share_bundle Space & attaches all
     vi.mocked(spacesApi.create).mockClear();
     vi.mocked(spacesApi.addItems).mockClear();
     vi.mocked(spacesApi.addQspaceFolder).mockClear();
@@ -571,7 +578,7 @@ describe('Batch 13 — B-059, B-060, B-061 Integration', () => {
       { key: 'canvas:c1', kind: 'canvas', id: 'c1', name: 'Canvas 1' },
     ]);
     await flushPromises();
-    expect(spacesApi.create).toHaveBeenCalledWith(expect.any(String), { unlisted: true });
+    expect(spacesApi.create).toHaveBeenCalledWith(expect.any(String), { kind: 'share_bundle', unlisted: true });
     expect(spacesApi.addQspaceFolder).toHaveBeenCalledWith('share-unlisted-1', 'folder-photos');
     expect(spacesApi.addItems).toHaveBeenCalledWith('share-unlisted-1', {
       fileIds: ['df-1'],
@@ -586,7 +593,7 @@ describe('Batch 13 — B-059, B-060, B-061 Integration', () => {
       { path: '/b.jpg', name: 'b.jpg', type: 'file' },
     ]);
     await flushPromises();
-    expect(spacesApi.create).toHaveBeenCalledWith(expect.any(String), { unlisted: true });
+    expect(spacesApi.create).toHaveBeenCalledWith(expect.any(String), { kind: 'share_bundle', unlisted: true });
     expect(spacesApi.addItems).toHaveBeenCalledWith('share-unlisted-1', { yandexPaths: ['/a.jpg', '/b.jpg'] });
   });
 
@@ -759,21 +766,29 @@ describe('Batch 13 — B-059, B-060, B-061 Integration', () => {
         folderOptions: [],
         selectedKeys: ['q:file:f1', 'q:file:f2'],
       },
-      global: { stubs: { Teleport: true, AlbumShareDialog: true } },
+      global: { stubs: { Teleport: true, UnifiedSharePanel: true } },
     });
     await flushPromises();
     const ctxMenu = spaceW.findComponent(ExplorerContextMenu);
-    // Right-click on f1 opens ctx menu for both selected items
+    // Multi-select (> 1) right-click suppresses vertical ctx menu and emits show-multiselect-bar
     const tiles = spaceW.findAll('[data-space-item]');
     expect(tiles.length).toBe(2);
+    await tiles[0]!.trigger('contextmenu', { clientX: 80, clientY: 90 });
+    await flushPromises();
+    expect(spaceW.find('[data-explorer-context-menu]').exists()).toBe(false);
+    expect(spaceW.emitted('show-multiselect-bar')?.[0]?.[0]).toMatchObject({
+      keys: ['q:file:f1', 'q:file:f2'],
+    });
+    // Single-item right-click opens ctxMenu; open-new-tab & share work cleanly
+    await spaceW.setProps({ selectedKeys: ['q:file:f1'] });
     await tiles[0]!.trigger('contextmenu');
     await flushPromises();
     ctxMenu.vm.$emit('open-new-tab', { key: 'q:file:f1', kind: 'file', id: 'f1', name: 'one.jpg' });
     expect(openSpy).toHaveBeenCalledWith(expect.stringContaining('photo=f1'), '_blank', 'noopener');
     ctxMenu.vm.$emit('share');
     await flushPromises();
-    expect(spacesApi.create).toHaveBeenCalledWith(expect.any(String), { unlisted: true });
-    expect(spacesApi.addItems).toHaveBeenCalledWith('share-unlisted-1', { fileIds: ['f1', 'f2'] });
+    expect(spacesApi.create).toHaveBeenCalledWith(expect.any(String), { kind: 'share_bundle', unlisted: true });
+    expect(spacesApi.addItems).toHaveBeenCalledWith('share-unlisted-1', { fileIds: ['f1'] });
     openSpy.mockRestore();
     spaceW.unmount();
 
@@ -796,7 +811,8 @@ describe('Batch 13 — B-059, B-060, B-061 Integration', () => {
       name: 'Семья',
     });
     await nextTick();
-    expect(dvm.explorerCtxMenu.canShare).toBe(false);
+    expect(document.body.querySelector('[data-floating-multiselect-bar]')).not.toBeNull();
+    expect(document.body.querySelector('[data-floating-multiselect-bar] [data-multiselect-action="share"]')).toBeNull();
     dashW.unmount();
   });
 });

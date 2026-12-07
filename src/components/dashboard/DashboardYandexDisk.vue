@@ -44,6 +44,7 @@
         </button>
         <div class="folder-manager-menu folder-create-menu">
           <button
+            type="button"
             class="folder-manager-trigger folder-create-trigger"
             data-yandex-add
             :title="t('add')"
@@ -53,23 +54,40 @@
           ><Plus :size="17" aria-hidden="true" /></button>
           <Transition name="card-menu-pop">
             <div v-if="menu === 'add'" class="mobile-action-popover" data-yandex-add-menu @click.stop>
-              <button class="card-menu-item" data-yandex-upload @click="pickFiles">{{ t('driveUploadFiles') }}</button>
-              <button class="card-menu-item" data-yandex-new-folder @click="createFolder">{{ t('addFolder') }}</button>
+              <button type="button" class="card-menu-item yandex-menu-row" data-yandex-upload @click="pickFiles">
+                <Upload :size="15" aria-hidden="true" />
+                <span>{{ t('driveUploadFiles') }}</span>
+              </button>
+              <button type="button" class="card-menu-item yandex-menu-row" data-yandex-new-folder @click="createFolder">
+                <FolderPlus :size="15" aria-hidden="true" />
+                <span>{{ t('addFolder') }}</span>
+              </button>
             </div>
           </Transition>
         </div>
-        <div class="folder-manager-menu">
+        <div class="folder-manager-menu yandex-account-menu">
           <button
-            class="folder-manager-trigger"
-            data-yandex-folder-menu
-            :title="t('groupActions')"
-            :aria-expanded="menu === 'folder'"
-            @click.stop="toggleMenu('folder')"
-          >⋯</button>
+            type="button"
+            class="yandex-account-trigger"
+            data-yandex-account-trigger
+            :title="accountName"
+            :aria-label="`${t('yandexDisk')}: ${accountName}`"
+            :aria-expanded="menu === 'account'"
+            @click.stop="toggleMenu('account')"
+          >
+            <img
+              v-if="status?.avatarUrl && !avatarBroken"
+              referrerpolicy="no-referrer"
+              class="yandex-account-chip-avatar"
+              :src="status.avatarUrl"
+              alt=""
+              @error="avatarBroken = true"
+            />
+            <span v-else class="yandex-account-chip-avatar yandex-account-avatar-letter" aria-hidden="true">{{ accountInitial }}</span>
+            <span class="yandex-account-chip-name">{{ accountName }}</span>
+          </button>
           <Transition name="card-menu-pop">
-            <!-- The folder menu (a bottom sheet on a phone, like every folder's),
-                 headed by the connected account. -->
-            <div v-if="menu === 'folder'" class="mobile-action-popover yandex-space-menu" data-yandex-space-menu @click.stop>
+            <div v-if="menu === 'account'" class="mobile-action-popover yandex-space-menu" data-yandex-account-menu @click.stop>
               <div class="yandex-account-card" data-yandex-account>
                 <img
                   v-if="status?.avatarUrl && !avatarBroken"
@@ -86,13 +104,14 @@
                   <span v-if="accountEmail" class="yandex-account-email" data-yandex-account-email>{{ accountEmail }}</span>
                 </span>
               </div>
-              <template v-if="path !== '/'">
-                <button class="card-menu-item" data-yandex-rename-folder @click="rename(currentFolder)">{{ t('rename') }}</button>
-                <button class="card-menu-item" data-yandex-move-folder @click="move([path])">{{ t('moveFolderInto') }}</button>
-              </template>
-              <a class="card-menu-item" :href="webUrl" target="_blank" rel="noopener noreferrer" data-yandex-open-web @click="menu = ''">{{ t('yandexOpenOnYandex') }}</a>
-              <button v-if="path !== '/'" class="card-menu-item danger" data-yandex-delete-folder @click="remove([currentFolder])">{{ t('delete') }}</button>
-              <button v-else class="card-menu-item danger" data-yandex-disconnect @click="disconnect">{{ t('yandexDisconnect') }}</button>
+              <a class="card-menu-item yandex-menu-row" :href="webUrl" target="_blank" rel="noopener noreferrer" data-yandex-open-web @click="menu = ''">
+                <ExternalLink :size="15" aria-hidden="true" />
+                <span>{{ t('yandexOpenOnYandex') }}</span>
+              </a>
+              <button type="button" class="card-menu-item yandex-menu-row danger" data-yandex-disconnect @click="disconnect">
+                <Unlink :size="15" aria-hidden="true" />
+                <span>{{ t('yandexDisconnect') }}</span>
+              </button>
             </div>
           </Transition>
         </div>
@@ -118,6 +137,24 @@
         </div>
         <div v-else-if="!loaded" class="dash-empty" data-yandex-loading>{{ t('driveLoading') }}</div>
         <template v-else>
+          <ExplorerTableView
+            v-if="isTableMode"
+            :rows="tableRows"
+            :selected-keys="effectiveSelectedKeys"
+            :external-sort-mode="sortMode"
+            :external-sort-seq="externalSortSeq"
+            :empty-text="query ? t('noFilterMatches') : t('emptyFolder')"
+            :show-row-menu-button="true"
+            drag-source="explorer"
+            data-yandex-table
+            @update:selected-keys="commitSelection"
+            @open="onTableRowOpen"
+            @contextmenu="onTableRowContextMenu"
+            @album-click="(albumId) => emit('open-album', albumId)"
+            @drop-on-folder="onTableDropOnFolder"
+            @drop-external-files="onTableDropExternalFiles"
+          />
+          <template v-else>
           <div v-if="shownFolders.length" class="dash-grid subfolder-grid">
             <button
               v-for="folder in shownFolders"
@@ -198,18 +235,18 @@
                 <FilePlaceholder v-else :name="file.name" :kind="isVideo(file) ? 'video' : isImage(file) ? 'picture' : 'file'" />
                 <span v-if="isVideo(file) && previewOf(file)" class="folder-file-play"><Play :size="14" aria-hidden="true" /></span>
               </span>
-              <button class="card-manage" :title="t('groupActions')" :data-yandex-file-menu="file.path" @click.stop="toggleMenu('file:' + file.path)">⋯</button>
-              <Transition name="card-menu-pop">
-                <div v-if="menu === 'file:' + file.path" class="card-menu" @click.stop>
-                  <button class="card-menu-item" data-action="download" @click="download(file)">{{ t('download') }}</button>
-                  <button class="card-menu-item" data-action="rename" @click="rename(file)">{{ t('rename') }}</button>
-                  <button class="card-menu-item" data-action="move" @click="move([file.path])">{{ t('moveToGroup') }}</button>
-                  <button class="card-menu-item" data-action="link" @click="copyLink(file)">{{ t('yandexCopyLink') }}</button>
-                  <button class="card-menu-item danger" data-action="delete" @click="remove([file])">{{ t('delete') }}</button>
-                </div>
-              </Transition>
+              <button
+                v-if="effectiveSelectedKeys.length <= 1"
+                type="button"
+                class="card-manage"
+                :title="t('groupActions')"
+                :aria-label="t('groupActions')"
+                :data-yandex-file-menu="file.path"
+                @click.stop="openItemContextMenuFromButton($event, file)"
+              ><MoreHorizontal :size="16" aria-hidden="true" /></button>
             </article>
           </div>
+          </template>
           <button
             v-if="items.length < total"
             type="button"
@@ -250,6 +287,7 @@
       @toggle-favorite="onCtxToggleFavorite"
       @import-to-qspace="onCtxImportToQspace"
       @move="onCtxMove"
+      @move-unified="onCtxMove"
       @rename="onCtxRename"
       @download="onCtxDownload"
       @delete="onCtxDelete"
@@ -259,7 +297,20 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { ArrowLeft, Cloud, File as FileIcon, Image as ImageIcon, Play, Plus, Upload, Video } from '@lucide/vue';
+import {
+  ArrowLeft,
+  Cloud,
+  ExternalLink,
+  File as FileIcon,
+  FolderPlus,
+  Image as ImageIcon,
+  MoreHorizontal,
+  Play,
+  Plus,
+  Unlink,
+  Upload,
+  Video,
+} from '@lucide/vue';
 import {
   downloadYandexLink,
   isYandexMediaItem,
@@ -275,11 +326,12 @@ import {
   type YandexSort,
 } from '../../api/yandexDisk';
 import { getFileExtension } from '../../api/drive';
-import { spacesApi } from '../../api/spaces';
+import { spacesApi, type SpaceMembershipsResponse } from '../../api/spaces';
 import { isDocumentWithPicture, isMarkdownFile } from '../../dashboard/thumb-kinds';
 import { alertDialog, confirmDialog, promptDialog } from '../../composables/appDialog';
-import { useExplorerGroupDnd } from '../../composables/useExplorerGroupDnd';
+import { useExplorerGroupDnd, type GroupDragPayload } from '../../composables/useExplorerGroupDnd';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
+import { resolveAlbumsForItem } from '../../composables/useExplorerWorkspaceHelpers';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
 import { useYandexDisk } from '../../composables/useYandexDisk';
@@ -290,23 +342,31 @@ import FilePlaceholder from './FilePlaceholder.vue';
 import { fileInfo, formatFileDateTime, nameParts } from '../../dashboard/file-info';
 import { selectRange, toggleSelection } from '../../dashboard/selection';
 import DashboardViewToggle from './DashboardViewToggle.vue';
+import ExplorerTableView, { type ExplorerTableRow } from './ExplorerTableView.vue';
 import ExplorerContextMenu, {
   type ExplorerContextMenuCreateOption,
   type ExplorerContextMenuItem,
 } from './ExplorerContextMenu.vue';
 
 type SortMode = 'updated-desc' | 'updated-asc' | 'title-asc' | 'title-desc';
-type ViewMode = 'grid' | 'list';
+type ViewMode = 'grid' | 'table' | 'list';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   path: string;
   query?: string;
   sortMode?: SortMode;
-  viewMode: ViewMode;
+  externalSortSeq?: number;
+  viewMode?: ViewMode;
   refreshKey?: number;
   selectedKeys?: readonly string[];
   hideViewToggle?: boolean;
-}>();
+  albumMemberships?: SpaceMembershipsResponse | null;
+  suppressMultiselectContextMenu?: boolean;
+}>(), {
+  viewMode: 'grid',
+  albumMemberships: null,
+  suppressMultiselectContextMenu: false,
+});
 const emit = defineEmits<{
   navigate: [path: string];
   'update:viewMode': [mode: ViewMode];
@@ -321,12 +381,18 @@ const emit = defineEmits<{
   'open-markdown': [file: YandexItem];
   'import-to-qspace': [paths: string[]];
   move: [paths: string[]];
+  'unified-move': [payload: { items: YandexItem[]; paths: string[] }];
+  'show-multiselect-bar': [payload: { x: number; y: number; items: YandexItem[]; keys: string[] }];
+  'drop-on-folder': [targetPath: string, payload: GroupDragPayload];
+  'open-album': [albumIdOrName: string];
   'share-items': [items: YandexItem[]];
   'open-new-tab': [item: YandexItem];
   /** Something changed on the Disk: the sidebar tree reads again. */
   changed: [];
   feedback: [type: 'success' | 'error', message: string];
 }>();
+
+const isTableMode = computed(() => props.viewMode === 'table' || props.viewMode === 'list');
 
 const { t, locale } = useI18n();
 const { status, load: loadStatus, noteError } = useYandexDisk();
@@ -442,10 +508,6 @@ const infoOf = (item: YandexItem) => fileInfo({
 const previewOf = (item: YandexItem) => (brokenPreviews.has(item.path) ? null : yandexPreviewUrl(item));
 
 const title = computed(() => (props.path === '/' ? t('yandexDisk') : props.path.slice(props.path.lastIndexOf('/') + 1)));
-const currentFolder = computed<YandexItem>(() => ({
-  path: props.path, name: title.value, type: 'dir', size: null, mime: null, mediaType: null, md5: null,
-  createdAt: null, modifiedAt: null, publicUrl: null, previewUrl: null,
-}));
 const webUrl = computed(() => `https://disk.yandex.ru/client/disk${props.path === '/' ? '' : props.path.split('/').map(encodeURIComponent).join('/')}`);
 const countLabel = computed(() => `${total.value} ${t('yandexItems')}`);
 
@@ -476,6 +538,73 @@ const matching = computed(() => {
 });
 const shownFolders = computed(() => matching.value.filter((item) => item.type === 'dir'));
 const shownFiles = computed(() => matching.value.filter((item) => item.type === 'file'));
+
+const tableRows = computed<ExplorerTableRow<YandexItem>[]>(() => {
+  const rows: ExplorerTableRow<YandexItem>[] = [];
+  const sourceLabel = t('yandexDisk');
+  for (const folder of shownFolders.value) {
+    rows.push({
+      key: keyOf(folder),
+      id: folder.path,
+      kind: 'yandex-folder',
+      name: folder.name,
+      updatedAt: folder.modifiedAt || folder.createdAt || null,
+      typeLabel: t('group'),
+      sizeBytes: null,
+      sourceLabel,
+      albumNames: resolveAlbumsForItem(
+        { kind: 'yandex-folder', path: folder.path },
+        props.albumMemberships,
+      ),
+      path: folder.path,
+      isFolder: true,
+      raw: folder,
+    });
+  }
+  for (const file of shownFiles.value) {
+    rows.push({
+      key: keyOf(file),
+      id: file.path,
+      kind: 'yandex-file',
+      name: file.name,
+      updatedAt: file.modifiedAt || file.createdAt || null,
+      typeLabel: file.mime || getFileExtension(file.name) || t('driveFile'),
+      sizeBytes: file.size ?? null,
+      sourceLabel,
+      albumNames: resolveAlbumsForItem(
+        { kind: 'yandex-file', path: file.path },
+        props.albumMemberships,
+      ),
+      path: file.path,
+      isFolder: false,
+      raw: file,
+    });
+  }
+  return rows;
+});
+
+function onTableRowOpen(row: ExplorerTableRow): void {
+  const item = row.raw as YandexItem | undefined;
+  if (!item) return;
+  if (item.type === 'dir') emit('navigate', item.path);
+  else open(item);
+}
+
+function onTableRowContextMenu(event: MouseEvent, row: ExplorerTableRow): void {
+  const item = row.raw as YandexItem | undefined;
+  if (!item) return;
+  openItemContextMenu(event, item);
+}
+
+function onTableDropOnFolder(targetRow: ExplorerTableRow, payload: GroupDragPayload): void {
+  emit('drop-on-folder', targetRow.id, payload);
+}
+
+function onTableDropExternalFiles(payload: { folderId: string; files: File[] }): void {
+  if (connected.value && payload.files.length) {
+    emit('upload', payload.files, payload.folderId);
+  }
+}
 
 /**
  * How many items each subfolder holds, as a dashboard folder tile shows: the
@@ -641,9 +770,9 @@ const yandexCreateOptions = computed<ExplorerContextMenuCreateOption[]>(() => [
   { id: 'upload', label: t('driveUploadFiles'), icon: 'upload' },
 ]);
 const ctxCanShare = computed(() => ctxMenu.raw.length >= 1);
-const ctxCanDownload = computed(() => ctxMenu.raw.length > 0 && ctxMenu.raw.every((item) => item.type === 'file'));
+const ctxCanDownload = computed(() => ctxMenu.raw.length > 0);
 const ctxCanAddToAlbum = computed(() => ctxMenu.raw.length > 0);
-const ctxCanFavorite = computed(() => ctxMenu.raw.length > 0 && ctxMenu.raw.every((item) => isMedia(item)));
+const ctxCanFavorite = computed(() => ctxMenu.raw.length > 0);
 const ctxAllFavorite = computed(() =>
   ctxMenu.raw.length > 0 && ctxMenu.raw.every((item) => layoutPrefs.isFavorite(keyOf(item))),
 );
@@ -653,7 +782,17 @@ const editableAlbums = computed(() =>
     .map((s) => ({ id: s.id, name: s.name })),
 );
 
-function openItemContextMenu(event: MouseEvent, item: YandexItem): void {
+function openItemContextMenuFromButton(event: MouseEvent, item: YandexItem): void {
+  if (effectiveSelectedKeys.value.length > 1) return;
+  const trigger = event.currentTarget as HTMLElement | null;
+  const rect = trigger?.getBoundingClientRect?.();
+  const anchor = rect && (rect.width > 0 || rect.height > 0)
+    ? { x: Math.round(rect.right), y: Math.round(rect.bottom + 4) }
+    : undefined;
+  openItemContextMenu(event, item, anchor);
+}
+
+function openItemContextMenu(event: MouseEvent, item: YandexItem, anchor?: { x: number; y: number }): void {
   menu.value = '';
   const key = keyOf(item);
   let targetItems: YandexItem[];
@@ -669,8 +808,22 @@ function openItemContextMenu(event: MouseEvent, item: YandexItem): void {
     }
     targetItems = [item];
   }
-  ctxMenu.x = event.clientX;
-  ctxMenu.y = event.clientY;
+  const x = anchor?.x ?? event.clientX;
+  const y = anchor?.y ?? event.clientY;
+  if (targetItems.length > 1) {
+    emit('show-multiselect-bar', {
+      x,
+      y,
+      items: targetItems,
+      keys: targetItems.map(keyOf),
+    });
+    if (props.suppressMultiselectContextMenu) {
+      ctxMenu.open = false;
+      return;
+    }
+  }
+  ctxMenu.x = x;
+  ctxMenu.y = y;
   ctxMenu.raw = targetItems;
   ctxMenu.items = targetItems.map((entry) => ({
     key: keyOf(entry),
@@ -734,11 +887,7 @@ function onCtxShare(entries: ReadonlyArray<ExplorerContextMenuItem>): void {
     .map((entry) => findCtxRaw(entry))
     .filter((item): item is YandexItem => Boolean(item));
   if (resolved.length === 0) return;
-  if (resolved.length >= 2) {
-    emit('share-items', resolved);
-    return;
-  }
-  void copyLink(resolved[0]!);
+  emit('share-items', resolved);
 }
 
 async function onCtxAddToAlbum(albumId: string | undefined, entries: ReadonlyArray<ExplorerContextMenuItem>): Promise<void> {
@@ -782,7 +931,7 @@ async function onCtxAddToAlbum(albumId: string | undefined, entries: ReadonlyArr
 function onCtxToggleFavorite(entries: ReadonlyArray<ExplorerContextMenuItem>): void {
   const list = entries
     .map((entry) => findCtxRaw(entry))
-    .filter((item): item is YandexItem => Boolean(item && isMedia(item)));
+    .filter((item): item is YandexItem => Boolean(item));
   if (!list.length) return;
   const nextFav = !list.every((item) => layoutPrefs.isFavorite(keyOf(item)));
   for (const item of list) {
@@ -799,8 +948,11 @@ function onCtxImportToQspace(entries: ReadonlyArray<ExplorerContextMenuItem>): v
 }
 
 function onCtxMove(entries: ReadonlyArray<ExplorerContextMenuItem>): void {
-  const paths = entries.map((entry) => findCtxRaw(entry)?.path).filter((p): p is string => Boolean(p));
-  if (paths.length) move(paths);
+  const resolved = entries.map((entry) => findCtxRaw(entry)).filter((item): item is YandexItem => Boolean(item));
+  const paths = resolved.map((item) => item.path);
+  if (paths.length) {
+    move(paths, resolved);
+  }
 }
 
 function onCtxRename(entry: ExplorerContextMenuItem): void {
@@ -811,7 +963,7 @@ function onCtxRename(entry: ExplorerContextMenuItem): void {
 async function onCtxDownload(entries: ReadonlyArray<ExplorerContextMenuItem>): Promise<void> {
   for (const entry of entries) {
     const found = findCtxRaw(entry);
-    if (found && found.type === 'file') await download(found);
+    if (found) await download(found);
   }
 }
 
@@ -863,9 +1015,11 @@ async function rename(item: YandexItem) {
   }
 }
 
-function move(paths: string[]) {
+function move(paths: string[], resolvedItems?: YandexItem[]) {
   menu.value = '';
   emit('move', paths);
+  const itemsList = resolvedItems ?? items.value.filter((item) => paths.includes(item.path));
+  emit('unified-move', { items: itemsList, paths });
 }
 
 async function remove(list: YandexItem[]) {
@@ -885,20 +1039,6 @@ async function remove(list: YandexItem[]) {
     emit('changed');
   } catch (err) {
     failed(err, t('driveMoveToTrashFailedMessage'));
-  }
-}
-
-async function copyLink(file: YandexItem) {
-  menu.value = '';
-  try {
-    const published = file.publicUrl ? file : await yandexDisk.publish(file.path);
-    const link = published.publicUrl;
-    if (!link) throw new Error(t('yandexLinkFailed'));
-    file.publicUrl = link;
-    await navigator.clipboard?.writeText(link);
-    emit('feedback', 'success', t('yandexLinkCopied'));
-  } catch (err) {
-    failed(err, t('yandexLinkFailed'));
   }
 }
 
@@ -1061,5 +1201,59 @@ defineExpose({ reload, pickFiles, items });
   gap: 6px;
   flex-shrink: 0;
   white-space: nowrap;
+}
+.yandex-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.yandex-account-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 180px;
+  height: 32px;
+  padding: 0 10px 0 4px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-glass-border, var(--ui-border));
+  background: var(--ui-glass-btn-bg, var(--ui-surface-subtle));
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.yandex-account-trigger:hover {
+  background: var(--ui-glass-btn-hover, var(--ui-surface));
+}
+.yandex-account-trigger:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+.yandex-account-chip-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 650;
+}
+.yandex-account-chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .yandex-account-chip-name {
+    display: none;
+  }
+  .yandex-account-trigger {
+    padding: 0 4px;
+  }
 }
 </style>

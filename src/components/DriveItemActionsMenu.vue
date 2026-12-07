@@ -21,15 +21,19 @@
       data-file-menu
       @click.stop
     >
-      <button type="button" role="menuitem" class="drive-item-menu-action" data-action="download" :aria-label="t('driveDownloadFileAria')" @click="emit('download')">
+      <button type="button" role="menuitem" class="drive-item-menu-action" data-action="share" :aria-label="t('driveShare')" @click="emit('share')">
+        <Share2 :size="15" aria-hidden="true" />
+        <span>{{ t('driveShare') }}</span>
+      </button>
+      <button v-if="isFileKind" type="button" role="menuitem" class="drive-item-menu-action" data-action="download" :aria-label="t('driveDownloadFileAria')" @click="emit('download')">
         <Download :size="15" aria-hidden="true" />
         <span>{{ t('driveDownload') }}</span>
       </button>
-      <button type="button" role="menuitem" class="drive-item-menu-action" data-action="rename" :aria-label="t('driveRenameFileAria')" @click="emit('rename')">
+      <button v-if="isFileKind" type="button" role="menuitem" class="drive-item-menu-action" data-action="rename" :aria-label="t('driveRenameFileAria')" @click="emit('rename')">
         <Edit2 :size="15" aria-hidden="true" />
         <span>{{ t('driveRename') }}</span>
       </button>
-      <template v-if="phoneActive && phonePathAvailable">
+      <template v-if="isFileKind && phoneActive && phonePathAvailable">
         <button type="button" role="menuitem" class="drive-item-menu-action" data-action="phone-fetch" @click="emit('phone-fetch')">
           <Smartphone :size="15" aria-hidden="true" />
           <span>{{ t('phoneFetch') }}</span>
@@ -39,11 +43,11 @@
           <span>{{ t('phoneEvict') }}</span>
         </button>
       </template>
-      <button type="button" role="menuitem" class="drive-item-menu-action" data-action="properties" :aria-label="t('fileProperties')" @click="emit('properties')">
+      <button v-if="isFileKind" type="button" role="menuitem" class="drive-item-menu-action" data-action="properties" :aria-label="t('fileProperties')" @click="emit('properties')">
         <Info :size="15" aria-hidden="true" />
         <span>{{ t('fileProperties') }}</span>
       </button>
-      <button type="button" role="menuitem" class="drive-item-menu-action drive-menu-danger" data-action="trash" :aria-label="t('driveMoveToTrashAria')" @click="emit('trash')">
+      <button v-if="isFileKind" type="button" role="menuitem" class="drive-item-menu-action drive-menu-danger" data-action="trash" :aria-label="t('driveMoveToTrashAria')" @click="emit('trash')">
         <Trash2 :size="15" aria-hidden="true" />
         <span>{{ t('driveMoveToTrash') }}</span>
       </button>
@@ -52,11 +56,12 @@
 </template>
 
 <script setup lang="ts">
-import { Edit2, Download, Eraser, Info, MoreVertical, Smartphone, Trash2 } from '@lucide/vue';
+import { computed } from 'vue';
+import { Edit2, Download, Eraser, Info, MoreVertical, Share2, Smartphone, Trash2 } from '@lucide/vue';
 import type { DriveItem } from '../api/drive';
 import { useI18n } from '../composables/useI18n';
 
-defineProps<{
+const props = defineProps<{
   item: DriveItem;
   active: boolean;
   phoneActive: boolean;
@@ -65,6 +70,7 @@ defineProps<{
 
 const emit = defineEmits<{
   toggle: [];
+  share: [];
   download: [];
   rename: [];
   'phone-fetch': [];
@@ -74,6 +80,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const isFileKind = computed(() => props.item.kind === 'file' || props.item.kind === 'photo' || props.item.kind === 'video');
 </script>
 
 <style scoped>

@@ -10,6 +10,7 @@
       :thumb-url="brokenThumbs.has(item.id) ? null : (thumbUrls[item.id] ?? null)"
       @open="emit('open', item)"
       @toggle-menu="emit('toggle-menu', item)"
+      @share="emit('share', item)"
       @download="emit('download', item)"
       @rename="emit('rename', item)"
       @phone-fetch="emit('phone-fetch', item)"
@@ -29,6 +30,7 @@
       :phone-path-available="Boolean(itemDrivePath(item))"
       @open="emit('open', item)"
       @toggle-menu="emit('toggle-menu', item)"
+      @share="emit('share', item)"
       @download="emit('download', item)"
       @rename="emit('rename', item)"
       @phone-fetch="emit('phone-fetch', item)"
@@ -57,6 +59,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   open: [item: DriveItem];
   'toggle-menu': [item: DriveItem];
+  share: [item: DriveItem];
   download: [item: DriveItem];
   rename: [item: DriveItem];
   'phone-fetch': [item: DriveItem];

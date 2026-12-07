@@ -520,7 +520,7 @@ describe('DrivePhotos', () => {
     const countsEmits = w.emitted('update:counts') ?? [];
     const lastCounts = countsEmits[countsEmits.length - 1]?.[0] as { people?: number } | undefined;
     expect(lastCounts?.people ?? 0).toBe(0);
-    await w.get('[data-s2-input]').trigger('focus');
+    await w.get('[data-testid="s2-filter-toggle"]').trigger('click');
     await flushPromises();
     const pop = document.body.querySelector('[data-s2-popover]');
     expect(pop).toBeTruthy();
@@ -573,35 +573,39 @@ describe('DrivePhotos', () => {
     expect(w.get('[data-testid="feed-stub"]').attributes('data-album')).toBe('alb1');
   });
 
-  it('never renders auto-popping SelectionBar; shows topbar (N ✕) badge and right-click context menu for bulk move', async () => {
+  it('#1: multi-select shows floating horizontal bar (gallery-multiselect-bar), disables vertical ПКМ, and wires bulk move & clear', async () => {
     const w = mountIt();
     await flushPromises();
-    expect(w.find('.sel-bar').exists()).toBe(false);
+    expect(w.find('[data-testid="gallery-multiselect-bar"]').exists()).toBe(false);
     expect(w.find('[data-testid="selection-badge"]').exists()).toBe(false);
 
     await w.get('[data-stub-select]').trigger('click');
-    expect(w.find('.sel-bar').exists()).toBe(false);
+    const bar = w.get('[data-testid="gallery-multiselect-bar"]');
+    expect(bar.get('[data-testid="multiselect-count"]').text()).toBe('2');
     expect(w.get('[data-testid="selection-badge"]').text()).toContain('2');
 
-    // Right-click opens Gallery context menu
+    // Right-click during multi-select MUST NOT open vertical .dp-ctx-menu
     await w.get('[data-file-id="f0"]').trigger('contextmenu');
-    expect(w.find('[data-testid="gallery-context-menu"]').exists()).toBe(true);
-    await w.get('[data-ctx-move]').trigger('click');
+    expect(w.find('[data-testid="gallery-context-menu"]').exists()).toBe(false);
+    expect(w.find('[data-testid="gallery-multiselect-bar"]').exists()).toBe(true);
 
+    // Clicking Move on the floating horizontal bar emits unified move-items and opens move picker
+    await bar.get('[data-testid="multiselect-move"]').trigger('click');
+    expect(w.emitted('move-items')?.[0]).toEqual([{ fileIds: ['f0', 'f1'], yandexPaths: [] }]);
     const picker = w.get('[data-testid="picker-stub"]');
     expect(picker.attributes('data-excl')).toBe('["fold1"]');
     expect(picker.text()).toContain('2');
 
-    await w.get('[data-testid="selection-badge"]').trigger('click');
+    await bar.get('[data-testid="multiselect-clear"]').trigger('click');
+    expect(w.find('[data-testid="gallery-multiselect-bar"]').exists()).toBe(false);
     expect(w.find('[data-testid="selection-badge"]').exists()).toBe(false);
   });
 
-  it('context menu favorite action toggles favorite for all selected items', async () => {
+  it('floating horizontal bar favorite action toggles favorite for all selected items', async () => {
     const w = mountIt();
     await flushPromises();
     await w.get('[data-stub-select]').trigger('click');
-    await w.get('[data-file-id="f0"]').trigger('contextmenu');
-    await w.get('[data-ctx-favorite]').trigger('click');
+    await w.get('[data-testid="multiselect-favorite"]').trigger('click');
     await flushPromises();
     expect(editMock).toHaveBeenCalledWith('f0', { favorite: true });
     expect(editMock).toHaveBeenCalledWith('f1', { favorite: true });
@@ -698,25 +702,27 @@ describe('DrivePhotos', () => {
     expect(w.find('[data-testid="feed-stub"]').exists()).toBe(false);
   });
 
-  it('opens teleported search popover on input focus/click with semantic ML tags (no #) and scope pill, closes on Escape or selection', async () => {
+  it('#8.6 & #7: search sits on left (.dp-top-left), opens unified filter popover via toggle button with tags (no #) and clean scope pill', async () => {
     const w = mountIt();
     await flushPromises();
+    expect(w.find('.dp-top-left [data-s2-search]').exists()).toBe(true);
+    expect(w.find('.dp-top-right [data-s2-search]').exists()).toBe(false);
     expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
-    expect(w.get('[data-s2-scope-pill]').text()).toContain('в: Медиатека');
+    expect(w.get('[data-s2-scope-pill]').text()).toContain('Медиатека');
 
-    const input = w.get('[data-s2-input]');
-    await input.trigger('focus');
+    await w.get('[data-testid="s2-filter-toggle"]').trigger('click');
     await flushPromises();
     const pop = document.body.querySelector('[data-s2-popover]');
     expect(pop).toBeTruthy();
-    expect(pop?.textContent).toContain('Смысловые ML-метки');
+    expect(pop?.textContent).toContain('Теги');
+    expect(pop?.textContent).not.toContain('Смысловые ML-метки');
     expect(pop?.textContent).not.toContain('#');
 
-    await input.trigger('keydown', { key: 'Escape' });
+    await w.get('[data-s2-input]').trigger('keydown', { key: 'Escape' });
     await flushPromises();
     expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
 
-    await input.trigger('click');
+    await w.get('[data-testid="s2-filter-toggle"]').trigger('click');
     await flushPromises();
     const tagChip = document.body.querySelector<HTMLButtonElement>('[data-s2-ml-chip="природа"]');
     expect(tagChip).toBeTruthy();
@@ -729,9 +735,9 @@ describe('DrivePhotos', () => {
   it('passes selectedItems to PhotoPanel for 2+ group inspector and wires group actions', async () => {
     const w = mountIt();
     await flushPromises();
-    await w.get('[data-stub-select]').trigger('click');
     await w.get('[data-file-id="f0"]').trigger('contextmenu');
     await w.get('[data-ctx-properties]').trigger('click');
+    await w.get('[data-stub-select]').trigger('click');
 
     const panel = w.get('[data-photo-panel]');
     expect(panel.attributes('data-panel-selected-count')).toBe('2');
@@ -752,45 +758,39 @@ describe('DrivePhotos', () => {
     expect(spacesAddItemsMock).toHaveBeenCalledWith('alb1', ['f0', 'f1']);
   });
 
-  it('handles 2+ share-photos, right-click on unselected tile during multi-select, multi-download, Escape ctxMenu, and PhotoPanel select-album emit', async () => {
+  it('handles 2+ floating bar share/download, disables vertical ctxMenu during multi-select, single-item Escape ctxMenu, and PhotoPanel select-album emit', async () => {
     extraFeedItems = [mkItem(2, { folderId: 'fold2' })];
     const w = mountIt();
     await flushPromises();
 
-    // Select 2 items (f0, f1)
+    // Select 2 items (f0, f1) -> vertical ctxMenu disabled even on unselected tile; floating bar handles share & download
     await w.get('[data-stub-select]').trigger('click');
     expect(w.find('[data-testid="share-btn"]').exists()).toBe(false);
-
-    // Right-click unselected tile f2 while f0, f1 are selected -> Move targets ONLY f2 (1 item)
     await w.get('[data-file-id="f2"]').trigger('contextmenu');
-    expect(w.find('[data-testid="gallery-context-menu"]').exists()).toBe(true);
-    await w.get('[data-ctx-move]').trigger('click');
-    const picker = w.get('[data-testid="picker-stub"]');
-    expect(picker.attributes('data-excl')).toBe('["fold2"]');
-    expect(picker.text()).toContain('1');
-    w.getComponent(PickerStub).vm.$emit('close');
-    await flushPromises();
-    expect(w.find('[data-testid="picker-stub"]').exists()).toBe(false);
+    expect(w.find('[data-testid="gallery-context-menu"]').exists()).toBe(false);
 
-    // Right-click selected f0 -> Share emits share-photos with 2 ids
-    await w.get('[data-file-id="f0"]').trigger('contextmenu');
-    await w.get('[data-ctx-share]').trigger('click');
+    // Floating bar Share emits share-photos with 2 ids
+    await w.get('[data-testid="multiselect-share"]').trigger('click');
     expect(w.emitted('share-photos')?.[0]).toEqual([['f0', 'f1']]);
 
-    // Right-click selected f0 -> Download downloads BOTH f0 and f1
-    await w.get('[data-file-id="f0"]').trigger('contextmenu');
-    await w.get('[data-ctx-download]').trigger('click');
+    // Floating bar Download downloads BOTH f0 and f1
+    await w.get('[data-testid="multiselect-download"]').trigger('click');
     await flushPromises();
     expect(downloadDriveFileMock).toHaveBeenCalledWith('f0', 'p0.jpg');
     expect(downloadDriveFileMock).toHaveBeenCalledWith('f1', 'p1.jpg');
 
-    // Window Escape closes open context menu without clearing selection
+    // Clear selection -> single-item right-click opens vertical ctxMenu with SVG icons on every item; Escape closes it
+    await w.get('[data-testid="multiselect-clear"]').trigger('click');
     await w.get('[data-file-id="f0"]').trigger('contextmenu');
-    expect(w.find('[data-testid="gallery-context-menu"]').exists()).toBe(true);
+    const menu = w.get('[data-testid="gallery-context-menu"]');
+    const items = menu.findAll('.dp-ctx-item');
+    expect(items.length).toBeGreaterThan(0);
+    for (const btn of items) {
+      expect(btn.find('svg').exists()).toBe(true);
+    }
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await flushPromises();
     expect(w.find('[data-testid="gallery-context-menu"]').exists()).toBe(false);
-    expect(w.find('[data-testid="selection-badge"]').exists()).toBe(true);
 
     // Clicking album chip in PhotoPanel emits select-album
     await w.get('[data-file-id="f0"]').trigger('contextmenu');
@@ -805,7 +805,7 @@ describe('DrivePhotos', () => {
     expect(w.find('[data-testid="gallery-trash-view"]').exists()).toBe(true);
   });
 
-  it('refreshes people count on units-loaded, clears text query on selecting album from search, closes popover on Escape, and refreshes albums on ctxAddToAlbum', async () => {
+  it('refreshes people count on units-loaded, closes filter popover on Escape, and refreshes albums on ctxAddToAlbum', async () => {
     const w = mountIt({ people: [{ id: 'owner-1', name: 'Оля', count: 1, coverHash: null }] });
     await flushPromises();
 
@@ -816,29 +816,14 @@ describe('DrivePhotos', () => {
     const lastCounts = countsEmits[countsEmits.length - 1]?.[0] as { people?: number };
     expect(lastCounts?.people).toBe(1);
 
-    // Search text + focus -> Esc closes popover; selecting album from search clears active query & emits select-album
+    // Filter popover opens on filter toggle button and closes on Escape
     const input = w.get('[data-s2-input]');
-    await input.setValue('Алтай');
-    await vi.advanceTimersByTimeAsync(400);
-    await flushPromises();
-    await input.trigger('focus');
+    await w.get('[data-testid="s2-filter-toggle"]').trigger('click');
     await flushPromises();
     expect(document.body.querySelector('[data-s2-popover]')).toBeTruthy();
     await input.trigger('keydown', { key: 'Escape' });
     await flushPromises();
     expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
-
-    await input.trigger('focus');
-    await flushPromises();
-    const albumRow = document.body.querySelector<HTMLButtonElement>('[data-s2-album="alb1"]');
-    expect(albumRow).toBeTruthy();
-    albumRow!.click();
-    await flushPromises();
-    expect((input.element as HTMLInputElement).value).toBe('');
-    expect(w.emitted('select-album')?.[0]).toEqual(['alb1']);
-    expect(w.get('[data-testid="gallery-album-crumb"]').text()).toContain('Алтай');
-    await w.get('[data-testid="gallery-album-crumb"]').trigger('click');
-    await flushPromises();
 
     // ctxAddToAlbum preloads albums once on contextmenu (no duplicate request on quick hover), refreshes albums and increments panelEpoch
     spacesAddItemsMock.mockResolvedValueOnce({ added: 1 });
@@ -917,7 +902,7 @@ describe('DrivePhotos', () => {
 
     expect(yandexListMediaMock).toHaveBeenCalledWith('/', expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(w.get('[data-testid="gallery-yandex-crumb"]').text()).toContain('Яндекс Диск');
-    expect(w.get('[data-s2-scope-pill]').text()).toContain('в: Яндекс Диск');
+    expect(w.get('[data-s2-scope-pill]').text()).toContain('Яндекс Диск');
     expect(w.get('[data-testid="feed-stub"]').attributes('data-external-count')).toBe('2');
 
     // Local Yandex search filters without hitting photosApi.search
@@ -1284,7 +1269,7 @@ describe('DrivePhotos', () => {
     expect(w.find('[data-file-id="yandex:/Фотокамера/sun.jpg"]').exists()).toBe(true);
     expect(w.find('[data-file-id="yandex:/Фотокамера/moon.jpg"]').exists()).toBe(true);
     expect(w.find('[data-file-id="yandex:/Фотокамера/clip.mp4"]').exists()).toBe(false);
-    expect(w.get('[data-s2-scope-pill]').text()).toContain('в: Фото');
+    expect(w.get('[data-s2-scope-pill]').text()).toContain('Фото');
 
     const countsEmits = w.emitted('update:counts') ?? [];
     const lastCounts = countsEmits[countsEmits.length - 1]?.[0] as {
@@ -1620,36 +1605,35 @@ describe('DrivePhotos', () => {
     expect(w.find('[data-drop-target-banner]').exists()).toBe(false);
   });
 
-  it('B-053 & B-054: Q Space context menu & FolderPickerDialog emit export-to-yandex when connected; Yandex context menu offers ctx-import-qspace and ctx-move-yandex', async () => {
-    const wDisconnected = mountIt({ yandexConnected: false });
-    await flushPromises();
-    await wDisconnected.get('[data-file-id="f0"]').trigger('contextmenu');
-    expect(wDisconnected.find('[data-testid="ctx-export-yandex"]').exists()).toBe(false);
-    await wDisconnected.get('[data-ctx-move]').trigger('click');
-    expect(wDisconnected.get('[data-testid="picker-stub"]').attributes('data-show-yandex')).toBe('false');
-    wDisconnected.unmount();
-
+  it('#11: single-item context menu merges Q Space and Yandex move items into one unified Переместить… emitting move-items', async () => {
     const w = mountIt({ yandexConnected: true });
     await flushPromises();
 
-    // Q Space tile context menu -> Скопировать на Яндекс Диск… emits export-to-yandex(['f0'])
+    // Q Space tile context menu has ONLY ONE unified Move item (no separate ctx-export-yandex)
     await w.get('[data-file-id="f0"]').trigger('contextmenu');
-    const exportBtn = w.get('[data-testid="ctx-export-yandex"]');
-    expect(exportBtn.text()).toContain('Скопировать на Яндекс Диск…');
-    await exportBtn.trigger('click');
-    expect(w.emitted('export-to-yandex')?.[0]).toEqual([['f0']]);
-
-    // Q Space tile -> Переместить… -> FolderPickerDialog "На Яндекс Диск…" closes picker and emits export-to-yandex(['f0'])
-    await w.get('[data-file-id="f0"]').trigger('contextmenu');
-    await w.get('[data-ctx-move]').trigger('click');
+    expect(w.find('[data-testid="ctx-export-yandex"]').exists()).toBe(false);
+    const moveBtn = w.get('[data-testid="ctx-move"]');
+    expect(moveBtn.text()).toContain('Переместить…');
+    expect(moveBtn.find('svg').exists()).toBe(true);
+    await moveBtn.trigger('click');
+    expect(w.emitted('move-items')?.[0]).toEqual([{ fileIds: ['f0'], yandexPaths: [] }]);
     const picker = w.get('[data-testid="picker-stub"]');
     expect(picker.attributes('data-show-yandex')).toBe('true');
     await w.get('[data-testid="folder-picker-yandex-btn"]').trigger('click');
     expect(w.find('[data-testid="picker-stub"]').exists()).toBe(false);
-    expect(w.emitted('export-to-yandex')?.[1]).toEqual([['f0']]);
+    expect(w.emitted('export-to-yandex')?.[0]).toEqual([['f0']]);
     w.unmount();
 
-    // Yandex tile context menu -> ctx-import-qspace & ctx-move-yandex
+    // When useExternalMovePicker is true, emits move-items WITHOUT opening internal FolderPickerDialog
+    const wExt = mountIt({ yandexConnected: true, useExternalMovePicker: true });
+    await flushPromises();
+    await wExt.get('[data-file-id="f0"]').trigger('contextmenu');
+    await wExt.get('[data-testid="ctx-move"]').trigger('click');
+    expect(wExt.emitted('move-items')?.[0]).toEqual([{ fileIds: ['f0'], yandexPaths: [] }]);
+    expect(wExt.find('[data-testid="picker-stub"]').exists()).toBe(false);
+    wExt.unmount();
+
+    // Yandex tile context menu ALSO has ONE unified Переместить… (no split ctx-import-qspace / ctx-move-yandex)
     yandexListMediaMock.mockResolvedValueOnce([
       {
         path: '/Фотокамера/p1.jpg',
@@ -1678,25 +1662,45 @@ describe('DrivePhotos', () => {
     await flushPromises();
 
     await wy.get('[data-file-id="yandex:/Фотокамера/p1.jpg"]').trigger('contextmenu');
-    const importBtn = wy.get('[data-testid="ctx-import-qspace"]');
-    const moveYandexBtn = wy.get('[data-testid="ctx-move-yandex"]');
-    expect(importBtn.text()).toContain('Перенести в Q Space…');
-    expect(moveYandexBtn.text()).toContain('Переместить на Яндекс Диске…');
-
-    // Move on Yandex Disk -> emits move-yandex-items
-    await moveYandexBtn.trigger('click');
+    expect(wy.find('[data-testid="ctx-import-qspace"]').exists()).toBe(false);
+    expect(wy.find('[data-testid="ctx-move-yandex"]').exists()).toBe(false);
+    const yMoveBtn = wy.get('[data-testid="ctx-move"]');
+    expect(yMoveBtn.text()).toContain('Переместить…');
+    expect(yMoveBtn.find('svg').exists()).toBe(true);
+    await yMoveBtn.trigger('click');
+    expect(wy.emitted('move-items')?.[0]).toEqual([{ fileIds: [], yandexPaths: ['/Фотокамера/p1.jpg'] }]);
     expect(wy.emitted('move-yandex-items')?.[0]).toEqual([['/Фотокамера/p1.jpg']]);
+    wy.unmount();
+  });
 
-    // Transfer to Q Space -> opens FolderPickerDialog (no Yandex button) and calls yandexDisk.importToQspace
-    await wy.get('[data-file-id="yandex:/Фотокамера/p1.jpg"]').trigger('contextmenu');
-    await wy.get('[data-testid="ctx-import-qspace"]').trigger('click');
-    const yPicker = wy.get('[data-testid="picker-stub"]');
-    expect(yPicker.attributes('data-show-yandex')).toBe('false');
-    expect(yPicker.attributes('data-excl')).toBe('[]');
-    expect(yPicker.attributes('data-root')).toBe('false');
-    await wy.get('[data-stub-pick-folder]').trigger('click');
+  it('#9: clicking inside .dp-top or opening/closing sort menu clears headroomHidden and never snaps header hidden', async () => {
+    const prefsMod = await import('../../composables/useExplorerLayoutPrefs');
+    const w = mountIt();
     await flushPromises();
-    expect(yandexImportToQspaceMock).toHaveBeenCalledWith(['/Фотокамера/p1.jpg'], 'fold-target');
+    const topbar = w.get('[data-testid="gallery-topbar"]');
+
+    prefsMod.setHeadroomHidden(true);
+    await flushPromises();
+    expect(topbar.classes()).toContain('is-hidden');
+
+    // Clicking inside .dp-top explicitly clears headroomHidden
+    await topbar.trigger('click');
+    await flushPromises();
+    expect(prefsMod.useExplorerLayoutPrefs().headroomHidden.value).toBe(false);
+    expect(topbar.classes()).not.toContain('is-hidden');
+
+    // Opening and closing sort menu clears headroomHidden so closing dropdown NEVER snaps header hidden
+    prefsMod.setHeadroomHidden(true);
+    await flushPromises();
+    expect(topbar.classes()).toContain('is-hidden');
+    w.getComponent(ViewBarStub).vm.$emit('menu-open', true);
+    await flushPromises();
+    expect(topbar.classes()).not.toContain('is-hidden');
+    w.getComponent(ViewBarStub).vm.$emit('menu-open', false);
+    await flushPromises();
+    expect(prefsMod.useExplorerLayoutPrefs().headroomHidden.value).toBe(false);
+    expect(topbar.classes()).not.toContain('is-hidden');
+    w.unmount();
   });
 
   it('B-060 verifier guards: clears drop banner on dragleave outside host / window blur and falls back on read-only shared tiles', async () => {
@@ -1855,5 +1859,78 @@ describe('DrivePhotos', () => {
     );
 
     listPageSpy.mockRestore();
+  });
+
+  it('Batch 15 (#8.3, #8.5): applies searchTypeFilter to feed & search results, resets tag badge on clear/reset, and offsets strip height', async () => {
+    const imgItem = mkItem(1, { fileId: 'f-img-1', kind: 'photo', name: 'sunset.jpg' });
+    const vidItem = mkItem(2, { fileId: 'f-vid-1', kind: 'video', name: 'sunset.mp4', mime: 'video/mp4' });
+    searchMock.mockResolvedValue({ items: [imgItem, vidItem], nextCursor: null });
+
+    const w = mount(DrivePhotos, {
+      attachTo: document.body,
+      props: { activeSection: 'library' },
+      slots: {
+        'filters-strip': `
+          <template #filters-strip="strip">
+            <div data-test-strip>
+              <button v-if="strip.types.length || strip.tags.length" data-test-reset @click="strip.resetAll()">Reset</button>
+            </div>
+          </template>
+        `,
+      },
+      global: {
+        stubs: {
+          PhotosFeed: FeedStub,
+          PhotoViewer: ViewerStub,
+          PhotoPanel: PanelStub,
+          PhotosViewBar: true,
+          PhotosPeopleGrid: true,
+          PhotosTrash: true,
+          PhotoUploadModal: true,
+          UnifiedSharePanel: true,
+          GalleryUploadFolderPicker: true,
+          FloatingMultiselectBar: true,
+          YandexFolderPicker: true,
+        },
+      },
+    });
+    await flushPromises();
+
+    // Initially no active filter strip -> --dp-strip-h is 0px
+    expect(w.get('[data-drive-photos]').classes()).not.toContain('has-filters-strip');
+    expect((w.get('[data-drive-photos]').element as HTMLElement).style.getPropertyValue('--dp-strip-h')).toBe('0px');
+
+    // Open Gallery Filters popover and select "Видео"
+    await w.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await flushPromises();
+    document.body.querySelector<HTMLButtonElement>('[data-testid="s2-filter-popover"] [data-s2-type-chip="video"]')?.click();
+    await flushPromises();
+
+    // Feed filter updates to 'video' and strip offset becomes non-zero
+    expect((w.findComponent(FeedStub).props('params') as { filter: string }).filter).toBe('video');
+    expect(w.get('[data-drive-photos]').classes()).toContain('has-filters-strip');
+    expect((w.get('[data-drive-photos]').element as HTMLElement).style.getPropertyValue('--dp-strip-h')).not.toBe('0px');
+
+    // Search results are filtered to video only
+    await typeQuery(w, 'sunset');
+    expect(w.findAll('[data-testid="photos-search-grid"] [data-file-id]').map((n) => n.attributes('data-file-id'))).toEqual(['f-vid-1']);
+
+    // Selecting a tag in Gallery Filters updates badge, and resetAll clears both type & tag so badge disappears (no stuck '1')
+    if (!document.body.querySelector('[data-testid="s2-filter-popover"]')) {
+      await w.get('[data-testid="s2-filter-toggle"]').trigger('click');
+      await flushPromises();
+    }
+    const firstTag = document.body.querySelector<HTMLButtonElement>('[data-testid="s2-filter-popover"] [data-s2-tag-chip]');
+    expect(firstTag).not.toBeNull();
+    firstTag!.click();
+    await flushPromises();
+    expect(w.find('[data-testid="s2-filter-count"]').exists()).toBe(true);
+
+    await w.get('[data-test-reset]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-testid="s2-filter-count"]').exists()).toBe(false);
+    expect((w.findComponent(FeedStub).props('params') as { filter: string }).filter).toBe('all');
+    expect(w.get('[data-drive-photos]').classes()).not.toContain('has-filters-strip');
+    expect((w.get('[data-drive-photos]').element as HTMLElement).style.getPropertyValue('--dp-strip-h')).toBe('0px');
   });
 });

@@ -113,6 +113,11 @@ const router = createRouter({
       component: () => import('../views/DownloadsView.vue'),
     },
     {
+      path: '/s/:token',
+      name: 'shared-link',
+      component: () => import('../views/SharedView.vue'),
+    },
+    {
       path: '/canvas/:id',
       name: 'canvas',
       component: () => import('../views/CanvasView.vue'),
@@ -122,6 +127,9 @@ const router = createRouter({
 
 router.beforeEach((to) => {
   if (to.meta.requiresAuth && !isAuthenticated()) {
+    if (to.name === 'interactive-template' && typeof to.query.st === 'string' && to.query.st.trim()) {
+      return;
+    }
     return { name: 'login', query: { redirect: to.fullPath } };
   }
 });

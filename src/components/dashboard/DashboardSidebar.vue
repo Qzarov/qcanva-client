@@ -142,13 +142,13 @@
               role="treeitem"
               class="tree-row"
               :class="{
-                active: highlightedFileRowKey ? row.key === highlightedFileRowKey : row.active,
-                'is-album-related': Boolean(row.albumRelated && !(highlightedFileRowKey ? row.key === highlightedFileRowKey : row.active)),
-                'kbd-focus': highlightedFileRowKey ? row.key === highlightedFileRowKey : treeFocusKey === row.key,
-                'tree-selected': highlightedFileRowKey ? row.key === highlightedFileRowKey : treeSelectedKeys.has(row.key),
+                active: highlightedRowKey ? row.key === highlightedRowKey : row.active,
+                'kbd-focus': highlightedRowKey ? row.key === highlightedRowKey : treeFocusKey === row.key,
+                'tree-selected': highlightedRowKey ? row.key === highlightedRowKey : treeSelectedKeys.has(row.key),
                 'drag-over': isDropHighlight(row),
                 'is-group-node': row.isGroup,
                 'is-disabled': row.disabled,
+                'is-more-row': row.kind === 'more' || row.kind === 'yandex-more',
                 'dashboard-sidebar-folder': row.kind === 'folder',
                 'dashboard-sidebar-file': row.kind === 'file' || row.kind === 'yandex-file',
               }"
@@ -158,8 +158,8 @@
               :data-tree-key="row.key"
               :data-tree-kind="row.kind"
               :data-dashboard-folder="row.kind === 'folder' ? row.folderId : undefined"
-              :data-album-related="row.albumRelated && !row.active ? 'true' : undefined"
               :data-dashboard-section="row.sectionKind"
+              :data-testid="row.key === 'qspace:my-links' ? 'sidebar-my-links' : undefined"
               :data-home-link="row.key === 'qspace:home' ? '' : undefined"
               :data-space="row.key === 'clouds:yandex' ? 'yandex' : undefined"
               :data-cloud="row.key === 'clouds:telegram' ? 'telegram' : undefined"
@@ -171,8 +171,9 @@
               :data-album-folder="row.kind === 'album-folder' ? row.sourceFolderId : undefined"
               :data-sidebar-file="row.kind === 'file' ? row.fileKey : undefined"
               :data-sidebar-more="row.kind === 'more' ? row.folderId : undefined"
+              :data-tree-show-more="row.kind === 'more' || row.kind === 'yandex-more' ? (row.folderId ?? row.yandexPath ?? row.key) : undefined"
               :draggable="row.draggable"
-              :aria-current="row.active ? 'page' : undefined"
+              :aria-current="(highlightedRowKey ? row.key === highlightedRowKey : row.active) ? 'page' : undefined"
               :aria-disabled="row.disabled ? 'true' : undefined"
               :aria-label="row.ariaLabel ?? row.label"
               :title="row.title"
@@ -210,6 +211,7 @@
                 <Cloud v-else-if="row.key === 'root:clouds' || row.kind === 'yandex-root'" :size="15" />
                 <Images v-else-if="row.key === 'root:albums'" :size="15" />
                 <Users v-else-if="row.key === 'qspace:shared'" :size="15" />
+                <Link2 v-else-if="row.key === 'qspace:my-links'" :size="15" />
                 <Globe2 v-else-if="row.key === 'qspace:public'" :size="15" />
                 <House v-else-if="row.key === 'qspace:home'" :size="15" />
                 <Send v-else-if="row.key === 'clouds:telegram'" :size="15" />
@@ -250,6 +252,18 @@
                 <Share2 :size="13" aria-hidden="true" />
               </button>
               <span v-if="row.meta !== undefined" class="tree-meta">{{ row.meta }}</span>
+              <button
+                v-if="hasRowMoreButton(row)"
+                type="button"
+                class="tree-row-more-btn"
+                :aria-label="t('groupActions')"
+                :title="t('groupActions')"
+                :data-tree-folder-more="row.folderId ?? row.yandexPath ?? row.albumId ?? row.key"
+                @mousedown.stop
+                @click.stop="onRowMoreClick($event, row)"
+              >
+                <MoreHorizontal :size="14" aria-hidden="true" />
+              </button>
               <button
                 v-if="row.key === 'root:albums'"
                 type="button"
@@ -355,6 +369,11 @@
   </div>
 </template>
 
+<script lang="ts">
+export const SIDEBAR_FILES_PER_FOLDER_LIMIT = 8;
+export const SIDEBAR_FILES_EXPAND_STEP = 20;
+</script>
+
 <script setup lang="ts">
 import {
   ChevronDown,
@@ -374,6 +393,8 @@ import {
   House,
   Image as ImageIcon,
   Images,
+  Link2,
+  MoreHorizontal,
   PanelLeft,
   Plus,
   Send,
@@ -416,31 +437,33 @@ import SharedSidebarShell from '../SharedSidebarShell.vue';
 
 export type ExplorerSidebarMode = 'files' | 'media';
 
+export type TreeRowKind =
+  | 'root'
+  | 'section'
+  | 'folder'
+  | 'file'
+  | 'more'
+  | 'yandex-root'
+  | 'yandex-dir'
+  | 'yandex-file'
+  | 'yandex-more'
+  | 'telegram'
+  | 'album'
+  | 'album-source'
+  | 'album-folder';
+
 export interface TreeContextMenuPayload {
   event: MouseEvent;
   nodeKey: string;
   selectedKeys: string[];
-  kind: TreeRow['kind'];
+  kind: TreeRowKind;
   targetId: string;
 }
 
 interface TreeRow {
   key: string;
   parentKey: string | null;
-  kind:
-    | 'root'
-    | 'section'
-    | 'folder'
-    | 'file'
-    | 'more'
-    | 'yandex-root'
-    | 'yandex-dir'
-    | 'yandex-file'
-    | 'yandex-more'
-    | 'telegram'
-    | 'album'
-    | 'album-source'
-    | 'album-folder';
+  kind: TreeRowKind;
   label: string;
   ariaLabel?: string;
   title?: string;
@@ -449,7 +472,6 @@ interface TreeRow {
   expandable: boolean;
   expanded: boolean;
   active: boolean;
-  albumRelated?: boolean;
   draggable: boolean;
   disabled?: boolean;
   soon?: boolean;
@@ -467,6 +489,8 @@ interface TreeRow {
   sourceYandexPath?: string | null;
   yandexSubpath?: string | null;
   albumFolderKey?: string;
+  moreScopeKey?: string;
+  moreAction?: 'expand' | 'open-folder';
 }
 
 const appVersion = '2.2';
@@ -480,13 +504,17 @@ const props = withDefaults(defineProps<{
   mobileOpen: boolean;
   androidApp?: boolean;
   folders: readonly DashboardSidebarNavItem[];
-  /** Unpruned folder list (all depths) so Albums tree expands own/shared subfolders even when Q Space folders are collapsed. */
+  /** Unpruned folder list (all depths) so Albums & workspace selection resolve ancestors even when branches are collapsed. */
   allFolders?: readonly { id: string; name: string; parentId: string | null; hasChildren?: boolean }[];
-  /** Folder IDs belonging to the currently selected Album (dim highlight + exclusive auto-expand). */
+  /** @deprecated No longer highlights or auto-expands folders on Album selection (#14). Kept optional for backwards-compatible typing. */
   albumRelatedFolderIds?: ReadonlySet<string> | null;
-  /** Yandex Disk folder paths belonging to the currently selected Album (dim highlight + auto-expand). */
+  /** @deprecated No longer highlights or auto-expands Yandex folders on Album selection (#14). Kept optional for backwards-compatible typing. */
   albumRelatedYandexPaths?: ReadonlySet<string> | null;
-  /** Workspace selected keys (e.g. `drive-file:<id>`) for exclusive file row highlight when showFilesInTree is ON. */
+  /** Folder selected in main workspace tiles: expands only its ancestors, highlights & scrolls to it, collapses unrelated branches (#13 & #14). */
+  highlightedFolderId?: string | null;
+  /** Yandex folder path selected in main workspace tiles: expands only its ancestors, highlights & scrolls to it, collapses unrelated branches (#13 & #14). */
+  highlightedYandexPath?: string | null;
+  /** Workspace selected keys (e.g. `drive-file:<id>`, `folder:<id>`) for exclusive row highlight. */
   selectedWorkspaceKeys?: readonly string[];
   admin?: boolean;
   spaces?: boolean;
@@ -503,6 +531,8 @@ const props = withDefaults(defineProps<{
   androidApp: false,
   albumRelatedFolderIds: null,
   albumRelatedYandexPaths: null,
+  highlightedFolderId: null,
+  highlightedYandexPath: null,
   selectedWorkspaceKeys: () => [],
   admin: false,
   spaces: true,
@@ -612,6 +642,15 @@ function isFolderExpanded(folder: DashboardFolderNavItem): boolean {
   return folder.expanded;
 }
 
+// Per-folder visible file limit (#10: cap at 8 files initially, expand by +20 on "Показать ещё N…")
+const folderFileVisibleLimit = reactive<Record<string, number>>({});
+function getVisibleFileLimit(scopeKey: string): number {
+  return folderFileVisibleLimit[scopeKey] ?? SIDEBAR_FILES_PER_FOLDER_LIMIT;
+}
+function expandFolderFileLimit(scopeKey: string) {
+  folderFileVisibleLimit[scopeKey] = getVisibleFileLimit(scopeKey) + SIDEBAR_FILES_EXPAND_STEP;
+}
+
 // Yandex Disk tree state
 type YandexNode = { items: YandexItem[] | null; total: number; loading: boolean };
 const yandexNodes = reactive<Record<string, YandexNode>>({});
@@ -625,7 +664,7 @@ async function readYandexPath(path: string) {
   const node = yandexNodes[path];
   node.loading = true;
   try {
-    const listing = await yandexDisk.list(path, { limit: SIDEBAR_FOLDER_CHILD_LIMIT + 1, sort: 'name' });
+    const listing = await yandexDisk.list(path, { limit: 100, sort: 'name' });
     node.items = [...listing.items].sort((a, b) => {
       const dirDiff = Number(b.type === 'dir') - Number(a.type === 'dir');
       if (dirDiff !== 0) return dirDiff;
@@ -874,49 +913,20 @@ async function syncAlbumTreeToActiveSection(section: DashboardSection): Promise<
 
 function folderAncestors(folderId: string): Set<string> {
   const chain = new Set<string>();
-  let cur = folderLookup.value.get(folderId);
-  while (cur) {
+  let cur: { id: string; parentId: string | null } | undefined = albumLocalFolderLookup.value.get(folderId) ?? folderLookup.value.get(folderId);
+  const visited = new Set<string>();
+  while (cur && !visited.has(cur.id)) {
+    visited.add(cur.id);
     chain.add(cur.id);
-    cur = cur.parentId ? folderLookup.value.get(cur.parentId) : undefined;
+    cur = cur.parentId ? (albumLocalFolderLookup.value.get(cur.parentId) ?? folderLookup.value.get(cur.parentId)) : undefined;
   }
   return chain;
 }
 
-function computeAlbumRelatedAncestors(ids: ReadonlySet<string> | null | undefined): Set<string> {
-  const ancestors = new Set<string>();
-  if (!ids || ids.size === 0) return ancestors;
-  for (const fid of ids) {
-    let cur = albumLocalFolderLookup.value.get(fid) ?? folderLookup.value.get(fid);
-    const visited = new Set<string>([fid]);
-    while (cur?.parentId && !visited.has(cur.parentId)) {
-      visited.add(cur.parentId);
-      ancestors.add(cur.parentId);
-      cur = albumLocalFolderLookup.value.get(cur.parentId) ?? folderLookup.value.get(cur.parentId);
-    }
-  }
-  return ancestors;
-}
-
-function applyAlbumRelatedExpansion(ids: ReadonlySet<string> | null | undefined): void {
-  if (props.activeSection.kind !== 'space') return;
-  const keepAncestors = computeAlbumRelatedAncestors(ids);
-  if (ids && ids.size > 0) {
-    const roots = new Set(openRoots.value);
-    roots.add('root:qspace');
-    roots.add('qspace:home');
-    openRoots.value = roots;
-  }
-  for (const folder of folderLookup.value.values()) {
-    const shouldExpand = keepAncestors.has(folder.id);
-    const exp = isFolderExpanded(folder);
-    if (exp && !shouldExpand) {
-      localFolderOverrides[folder.id] = false;
-      if (folder.expanded) emit('toggle-folder', folder.id);
-    } else if (!exp && shouldExpand) {
-      localFolderOverrides[folder.id] = true;
-      if (!folder.expanded) emit('toggle-folder', folder.id);
-    }
-  }
+function strictFolderAncestors(folderId: string): Set<string> {
+  const chain = folderAncestors(folderId);
+  chain.delete(folderId);
+  return chain;
 }
 
 function normalizeYandexTreePath(raw: string): string {
@@ -926,76 +936,107 @@ function normalizeYandexTreePath(raw: string): string {
   return withSlash.replace(/\/+$/, '') || '/';
 }
 
-const normalizedAlbumRelatedYandexPaths = computed<Set<string>>(() => {
-  const set = new Set<string>();
-  if (!props.albumRelatedYandexPaths) return set;
-  for (const p of props.albumRelatedYandexPaths) {
-    if (p) set.add(normalizeYandexTreePath(p));
+function yandexStrictAncestorPaths(rawPath: string): string[] {
+  const normalized = normalizeYandexTreePath(rawPath);
+  if (normalized === '/') return [];
+  const out: string[] = ['/'];
+  const segments = normalized.split('/').filter(Boolean);
+  let acc = '';
+  for (let i = 0; i < segments.length - 1; i += 1) {
+    acc += `/${segments[i]}`;
+    out.push(acc);
   }
-  return set;
-});
-
-function isYandexPathAlbumRelated(path: string): boolean {
-  if (!normalizedAlbumRelatedYandexPaths.value.size) return false;
-  return normalizedAlbumRelatedYandexPaths.value.has(normalizeYandexTreePath(path));
+  return out;
 }
 
-async function applyAlbumRelatedYandexExpansion(paths: ReadonlySet<string> | null | undefined): Promise<void> {
-  if (props.activeSection.kind !== 'space') return;
-  if (!paths || paths.size === 0) {
+const pendingScrollKey = ref<string | null>(null);
+
+/** Container-scoped smooth scroll to a tree row — NEVER calls element.scrollIntoView() which can scroll outer window (#13). */
+function scrollRowIntoView(targetKey: string | null): boolean {
+  if (!targetKey) return false;
+  const container = scrollContainerRef.value;
+  if (!container) {
+    pendingScrollKey.value = targetKey;
+    return false;
+  }
+  const escaped = targetKey.replace(/["\\]/g, '\\$&');
+  const el = container.querySelector<HTMLElement>(`[data-tree-key="${escaped}"]`);
+  if (!el) {
+    pendingScrollKey.value = targetKey;
+    return false;
+  }
+  pendingScrollKey.value = null;
+  const cRect = container.getBoundingClientRect();
+  const eRect = el.getBoundingClientRect();
+  const hasLayoutRects = cRect.height > 0 || eRect.height > 0;
+  const rowTop = hasLayoutRects
+    ? (eRect.top - cRect.top + container.scrollTop)
+    : el.offsetTop;
+  const rowHeight = hasLayoutRects ? eRect.height : (el.offsetHeight || 30);
+  const viewTop = container.scrollTop;
+  const viewHeight = container.clientHeight;
+  const viewBottom = viewTop + viewHeight;
+  const margin = 12;
+  if (hasLayoutRects && viewHeight > 0 && rowTop >= viewTop + margin && (rowTop + rowHeight) <= viewBottom - margin) {
+    return true;
+  }
+  const targetTop = Math.max(0, Math.round(rowTop - Math.max(0, (viewHeight - rowHeight) / 2)));
+  if (typeof container.scrollTo === 'function') {
+    container.scrollTo({ top: targetTop, behavior: 'smooth' });
+  } else {
+    container.scrollTop = targetTop;
+  }
+  return true;
+}
+
+function applyQspaceFolderBranch(keepExpanded: Set<string>, mustExpand: Set<string>) {
+  for (const folder of folderLookup.value.values()) {
+    const exp = isFolderExpanded(folder);
+    if (exp && !keepExpanded.has(folder.id)) {
+      localFolderOverrides[folder.id] = false;
+      if (folder.expanded) emit('toggle-folder', folder.id);
+    } else if (!exp && mustExpand.has(folder.id)) {
+      localFolderOverrides[folder.id] = true;
+      if (!folder.expanded) emit('toggle-folder', folder.id);
+    }
+  }
+}
+
+function collapseToActiveSectionMinimalPath() {
+  const section = props.activeSection;
+  if (section.kind === 'folder') {
+    const keep = folderAncestors(section.folderId);
+    const mustExpand = strictFolderAncestors(section.folderId);
+    applyQspaceFolderBranch(keep, mustExpand);
+    const roots = new Set(openRoots.value);
+    roots.add('root:qspace');
+    roots.add('qspace:home');
+    openRoots.value = roots;
     yandexOpen.value = [];
-    return;
-  }
-  const roots = new Set(openRoots.value);
-  roots.add('root:clouds');
-  openRoots.value = roots;
-
-  const toOpen = new Set<string>(['/']);
-  for (const rawPath of paths) {
-    if (!rawPath) continue;
-    const normalized = normalizeYandexTreePath(rawPath);
-    if (normalized === '/') continue;
-    const segments = normalized.split('/').filter(Boolean);
+  } else if (section.kind === 'yandex') {
+    applyQspaceFolderBranch(new Set(), new Set());
+    const keepPaths = new Set<string>(['/']);
+    const parts = section.path.split('/').filter(Boolean);
     let acc = '';
-    for (let i = 0; i < segments.length - 1; i += 1) {
-      acc += `/${segments[i]}`;
-      toOpen.add(acc);
+    for (const part of parts) {
+      acc += `/${part}`;
+      keepPaths.add(acc);
     }
-  }
-  const ordered = [...toOpen].sort((a, b) => a.length - b.length);
-  yandexOpen.value = ordered;
-  if (yandexStatus.value?.connected) {
-    for (const seg of ordered) {
-      if (!yandexNodes[seg]?.items && !yandexNodes[seg]?.loading) {
-        await readYandexPath(seg);
-      }
+    yandexOpen.value = yandexOpen.value.filter((p) => keepPaths.has(p));
+    const roots = new Set(openRoots.value);
+    roots.add('root:clouds');
+    openRoots.value = roots;
+  } else {
+    applyQspaceFolderBranch(new Set(), new Set());
+    yandexOpen.value = [];
+    if (section.kind === 'home') {
+      const roots = new Set(openRoots.value);
+      roots.add('root:qspace');
+      roots.add('qspace:home');
+      openRoots.value = roots;
     }
   }
 }
-
-watch(
-  [
-    () => (props.activeSection.kind === 'space' ? props.activeSection.spaceId : null),
-    () => props.albumRelatedFolderIds,
-  ],
-  ([spaceId, relatedIds]) => {
-    if (!spaceId) return;
-    applyAlbumRelatedExpansion(relatedIds);
-  },
-  { immediate: true },
-);
-
-watch(
-  [
-    () => (props.activeSection.kind === 'space' ? props.activeSection.spaceId : null),
-    () => props.albumRelatedYandexPaths,
-  ],
-  ([spaceId, relatedYandexPaths]) => {
-    if (!spaceId) return;
-    void applyAlbumRelatedYandexExpansion(relatedYandexPaths);
-  },
-  { immediate: true },
-);
 
 const activeOwnedFolderId = computed<string | null>(() => {
   if (props.activeSection.kind !== 'folder') return null;
@@ -1004,8 +1045,8 @@ const activeOwnedFolderId = computed<string | null>(() => {
   return f.id;
 });
 
-// Auto-collapse accordion on Q Space / Clouds folders when navigating to another folder or exiting
-watch(() => props.activeSection, (next, prev) => {
+// Auto-collapse accordion on Q Space / Clouds folders when navigating to another folder or exiting (#13 & #14)
+watch(() => props.activeSection, async (next, prev) => {
   if (!prev) return;
   if (
     next.kind === prev.kind
@@ -1025,13 +1066,15 @@ watch(() => props.activeSection, (next, prev) => {
     return;
   }
 
-  // B-012: Clear stale selection/focus highlight whenever navigating away (especially trash/recent/gallery)
+  let nextActiveKey: string | null = null;
+  // Clear stale selection/focus highlight whenever navigating away (especially trash/recent/gallery)
   if (next.kind === 'trash' || next.kind === 'recent' || next.kind === 'gallery') {
     treeSelectedKeys.value = new Set();
     treeFocusKey.value = null;
     lastSelectedIdx.value = -1;
+    nextActiveKey = next.kind === 'trash' ? 'trash' : null;
   } else {
-    const nextActiveKey = next.kind === 'folder'
+    nextActiveKey = next.kind === 'folder'
       ? `folder:${next.folderId}`
       : next.kind === 'space'
         ? (
@@ -1047,7 +1090,9 @@ watch(() => props.activeSection, (next, prev) => {
             ? 'qspace:home'
             : next.kind === 'shared'
               ? 'qspace:shared'
-              : next.kind === 'public'
+              : next.kind === 'my-links'
+                ? 'qspace:my-links'
+                : next.kind === 'public'
                 ? 'qspace:public'
                 : next.kind === 'spaces'
                   ? 'root:albums'
@@ -1062,50 +1107,14 @@ watch(() => props.activeSection, (next, prev) => {
   }
 
   if (next.kind === 'space') {
-    void syncAlbumTreeToActiveSection(next);
+    await syncAlbumTreeToActiveSection(next);
   }
 
-  // Q Space folder accordion
-  if (next.kind === 'space') {
-    applyAlbumRelatedExpansion(props.albumRelatedFolderIds);
-  } else {
-    const keepFolders = next.kind === 'folder' ? folderAncestors(next.folderId) : new Set<string>();
-    for (const folder of folderLookup.value.values()) {
-      const exp = isFolderExpanded(folder);
-      if (exp && !keepFolders.has(folder.id)) {
-        localFolderOverrides[folder.id] = false;
-        if (folder.expanded) emit('toggle-folder', folder.id);
-      } else if (next.kind === 'folder' && keepFolders.has(folder.id) && folder.id !== next.folderId && !exp) {
-        localFolderOverrides[folder.id] = true;
-        if (!folder.expanded) emit('toggle-folder', folder.id);
-      }
-    }
-  }
-  if (next.kind === 'folder' || next.kind === 'home') {
-    const roots = new Set(openRoots.value);
-    roots.add('root:qspace');
-    roots.add('qspace:home');
-    openRoots.value = roots;
-  }
+  // Collapse unrelated Q Space & Yandex branches (NO album-related folder auto-expansion per #14!)
+  collapseToActiveSectionMinimalPath();
 
-  // Clouds (Yandex Disk) accordion
-  if (next.kind === 'yandex') {
-    const keepPaths = new Set<string>(['/']);
-    const parts = next.path.split('/').filter(Boolean);
-    let acc = '';
-    for (const part of parts) {
-      acc += `/${part}`;
-      keepPaths.add(acc);
-    }
-    yandexOpen.value = yandexOpen.value.filter((p) => keepPaths.has(p));
-    const roots = new Set(openRoots.value);
-    roots.add('root:clouds');
-    openRoots.value = roots;
-  } else if (next.kind === 'space') {
-    void applyAlbumRelatedYandexExpansion(props.albumRelatedYandexPaths);
-  } else {
-    yandexOpen.value = [];
-  }
+  await nextTick();
+  scrollRowIntoView(nextActiveKey ?? findActiveRowKey());
 });
 
 // Active section helpers
@@ -1159,6 +1168,21 @@ const visibleRows = computed<TreeRow[]>(() => {
       active: isSectionActive({ kind: 'shared' }),
       draggable: false,
       sectionKind: 'shared',
+    });
+
+    rows.push({
+      key: 'qspace:my-links',
+      parentKey: 'root:qspace',
+      kind: 'section',
+      label: t('myLinks'),
+      ariaLabel: t('myLinks'),
+      title: t('myLinks'),
+      depth: 1,
+      expandable: false,
+      expanded: false,
+      active: isSectionActive({ kind: 'my-links' }),
+      draggable: false,
+      sectionKind: 'my-links',
     });
 
     rows.push({
@@ -1244,7 +1268,6 @@ const visibleRows = computed<TreeRow[]>(() => {
         expandable: yandexRootExpandable,
         expanded: rootOpen,
         active: yandexRootActive,
-        albumRelated: Boolean(!yandexRootActive && isYandexPathAlbumRelated('/')),
         draggable: yandexConnected,
         yandexPath: '/',
       });
@@ -1435,7 +1458,6 @@ function appendQspaceFolderRows(rows: TreeRow[], parentRowKey: string, baseDepth
         : Boolean(folder.hasChildren || subSubFolders.length > 0);
       const expanded = expandable && isFolderExpanded(folder);
       const active = isSectionActive({ kind: 'folder', folderId: folder.id });
-      const albumRelated = Boolean(!active && props.albumRelatedFolderIds?.has(folder.id));
       rows.push({
         key: fKey,
         parentKey,
@@ -1445,7 +1467,6 @@ function appendQspaceFolderRows(rows: TreeRow[], parentRowKey: string, baseDepth
         expandable,
         expanded,
         active,
-        albumRelated,
         draggable: folder.draggable,
         folderId: folder.id,
         folderItem: folder,
@@ -1460,7 +1481,11 @@ function appendQspaceFolderRows(rows: TreeRow[], parentRowKey: string, baseDepth
           const sortedFiles = [...files].sort((a, b) => (
             resolveFileName(a).localeCompare(resolveFileName(b), undefined, { sensitivity: 'base' })
           ));
-          for (const file of sortedFiles) {
+          const scopeKey = `qspace:${folder.id}`;
+          const visibleLimit = getVisibleFileLimit(scopeKey);
+          const visibleFiles = sortedFiles.slice(0, visibleLimit);
+          const hiddenLocalCount = Math.max(0, sortedFiles.length - visibleFiles.length);
+          for (const file of visibleFiles) {
             rows.push({
               key: `file:${file.key}`,
               parentKey: fKey,
@@ -1477,18 +1502,24 @@ function appendQspaceFolderRows(rows: TreeRow[], parentRowKey: string, baseDepth
             });
           }
           const moreItem = childMore.get(folder.id);
-          if (moreItem) {
+          const totalRemaining = hiddenLocalCount + (moreItem?.count ?? 0);
+          if (totalRemaining > 0) {
+            const label = hiddenLocalCount > 0
+              ? (locale.value === 'ru' ? `Показать ещё ${totalRemaining}…` : `Show ${totalRemaining} more…`)
+              : t('sidebarMoreItems').replace('{n}', String(moreItem!.count));
             rows.push({
-              key: `more:${moreItem.key}`,
+              key: moreItem ? `more:${moreItem.key}` : `more:${folder.id}`,
               parentKey: fKey,
               kind: 'more',
-              label: t('sidebarMoreItems').replace('{n}', String(moreItem.count)),
+              label,
               depth: depth + 1,
               expandable: false,
               expanded: false,
               active: false,
               draggable: false,
               folderId: folder.id,
+              moreScopeKey: scopeKey,
+              moreAction: hiddenLocalCount > 0 ? 'expand' : 'open-folder',
             });
           }
         }
@@ -1507,7 +1538,11 @@ function appendQspaceFolderRows(rows: TreeRow[], parentRowKey: string, baseDepth
       const sortedRootFiles = [...rootFiles].sort((a, b) => (
         resolveFileName(a).localeCompare(resolveFileName(b), undefined, { sensitivity: 'base' })
       ));
-      for (const file of sortedRootFiles) {
+      const rootScopeKey = 'qspace:root';
+      const visibleLimit = getVisibleFileLimit(rootScopeKey);
+      const visibleRootFiles = sortedRootFiles.slice(0, visibleLimit);
+      const hiddenLocalCount = Math.max(0, sortedRootFiles.length - visibleRootFiles.length);
+      for (const file of visibleRootFiles) {
         rows.push({
           key: `file:${file.key}`,
           parentKey: parentRowKey,
@@ -1524,18 +1559,24 @@ function appendQspaceFolderRows(rows: TreeRow[], parentRowKey: string, baseDepth
         });
       }
       const rootMore = childMore.get('root') ?? childMore.get('');
-      if (rootMore) {
+      const totalRemaining = hiddenLocalCount + (rootMore?.count ?? 0);
+      if (totalRemaining > 0) {
+        const label = hiddenLocalCount > 0
+          ? (locale.value === 'ru' ? `Показать ещё ${totalRemaining}…` : `Show ${totalRemaining} more…`)
+          : t('sidebarMoreItems').replace('{n}', String(rootMore!.count));
         rows.push({
-          key: `more:${rootMore.key}`,
+          key: rootMore ? `more:${rootMore.key}` : 'more:root',
           parentKey: parentRowKey,
           kind: 'more',
-          label: t('sidebarMoreItems').replace('{n}', String(rootMore.count)),
+          label,
           depth: baseDepth,
           expandable: false,
           expanded: false,
           active: false,
           draggable: false,
           folderId: 'root',
+          moreScopeKey: rootScopeKey,
+          moreAction: hiddenLocalCount > 0 ? 'expand' : 'open-folder',
         });
       }
     }
@@ -1548,7 +1589,7 @@ function appendYandexRows(rows: TreeRow[], path: string, parentKey: string, dept
   const dirs = node.items.filter((i) => i.type === 'dir');
   const files = showFilesInTree.value ? node.items.filter((i) => i.type !== 'dir') : [];
 
-  for (const dir of dirs.slice(0, SIDEBAR_FOLDER_CHILD_LIMIT)) {
+  for (const dir of dirs) {
     const key = `yandex:${dir.path}`;
     const childNode = yandexNodes[dir.path];
     const dirExpandable = childNode?.items
@@ -1567,7 +1608,6 @@ function appendYandexRows(rows: TreeRow[], path: string, parentKey: string, dept
       expandable: dirExpandable,
       expanded: open,
       active: dirActive,
-      albumRelated: Boolean(!dirActive && isYandexPathAlbumRelated(dir.path)),
       draggable: true,
       yandexPath: dir.path,
       yandexItem: dir,
@@ -1577,20 +1617,46 @@ function appendYandexRows(rows: TreeRow[], path: string, parentKey: string, dept
     }
   }
 
-  for (const file of files.slice(0, Math.max(0, SIDEBAR_FOLDER_CHILD_LIMIT - dirs.length))) {
-    rows.push({
-      key: `yandex-file:${file.path}`,
-      parentKey,
-      kind: 'yandex-file',
-      label: file.name,
-      depth,
-      expandable: false,
-      expanded: false,
-      active: false,
-      draggable: true,
-      yandexPath: file.path,
-      yandexItem: file,
-    });
+  if (showFilesInTree.value) {
+    const scopeKey = `yandex:${path}`;
+    const visibleLimit = getVisibleFileLimit(scopeKey);
+    const visibleFiles = files.slice(0, visibleLimit);
+    const hiddenLocalFiles = Math.max(0, files.length - visibleFiles.length);
+    const unfetchedCount = Math.max(0, (node.total ?? 0) - node.items.length);
+    const totalRemaining = hiddenLocalFiles + unfetchedCount;
+
+    for (const file of visibleFiles) {
+      rows.push({
+        key: `yandex-file:${file.path}`,
+        parentKey,
+        kind: 'yandex-file',
+        label: file.name,
+        depth,
+        expandable: false,
+        expanded: false,
+        active: false,
+        draggable: true,
+        yandexPath: file.path,
+        yandexItem: file,
+      });
+    }
+
+    if (totalRemaining > 0) {
+      rows.push({
+        key: `yandex-more:${path}`,
+        parentKey,
+        kind: 'yandex-more',
+        label: locale.value === 'ru' ? `Показать ещё ${totalRemaining}…` : `Show ${totalRemaining} more…`,
+        depth,
+        expandable: false,
+        expanded: false,
+        active: false,
+        draggable: false,
+        yandexPath: path,
+        moreScopeKey: scopeKey,
+        moreAction: hiddenLocalFiles > 0 ? 'expand' : 'open-folder',
+      });
+    }
   }
 }
 
@@ -1723,8 +1789,119 @@ const highlightedFileRowKey = computed<string | null>(() => {
   return null;
 });
 
+const effectiveHighlightedFolderId = computed<string | null>(() => {
+  if (props.highlightedFolderId) return props.highlightedFolderId;
+  if (props.selectedWorkspaceKeys && props.selectedWorkspaceKeys.length === 1) {
+    const selKey = props.selectedWorkspaceKeys[0]!;
+    if (selKey.startsWith('folder:')) {
+      return selKey.slice('folder:'.length) || null;
+    }
+  }
+  return null;
+});
+
+const effectiveHighlightedYandexPath = computed<string | null>(() => {
+  if (props.highlightedYandexPath) return normalizeYandexTreePath(props.highlightedYandexPath);
+  if (props.selectedWorkspaceKeys && props.selectedWorkspaceKeys.length === 1) {
+    const selKey = props.selectedWorkspaceKeys[0]!;
+    if (selKey.startsWith('yandex-folder:')) {
+      const raw = selKey.slice('yandex-folder:'.length);
+      return raw ? normalizeYandexTreePath(raw) : null;
+    }
+  }
+  return null;
+});
+
+const highlightedRowKey = computed<string | null>(() => {
+  if (highlightedFileRowKey.value) return highlightedFileRowKey.value;
+  if (effectiveHighlightedFolderId.value) return `folder:${effectiveHighlightedFolderId.value}`;
+  if (effectiveHighlightedYandexPath.value) {
+    return effectiveHighlightedYandexPath.value === '/'
+      ? 'clouds:yandex'
+      : `yandex:${effectiveHighlightedYandexPath.value}`;
+  }
+  return null;
+});
+
+// #13 & #14: Highlight workspace-selected folder -> expand ONLY its ancestors, collapse unrelated branches, smooth scroll container to it
+watch(
+  () => visibleRows.value.length,
+  async () => {
+    if (!pendingScrollKey.value) return;
+    await nextTick();
+    scrollRowIntoView(pendingScrollKey.value);
+  },
+);
+
+watch(
+  [effectiveHighlightedFolderId, effectiveHighlightedYandexPath],
+  async ([nextFolderId, nextYandexPath], prev) => {
+    const [prevFolderId, prevYandexPath] = prev ?? [null, null];
+    if (nextFolderId === prevFolderId && nextYandexPath === prevYandexPath) return;
+    if (!nextFolderId && !nextYandexPath && !prevFolderId && !prevYandexPath) return;
+
+    if (nextFolderId) {
+      const roots = new Set(openRoots.value);
+      roots.add('root:qspace');
+      roots.add('qspace:home');
+      openRoots.value = roots;
+      const ancestors = strictFolderAncestors(nextFolderId);
+      applyQspaceFolderBranch(ancestors, ancestors);
+      yandexOpen.value = [];
+      await nextTick();
+      scrollRowIntoView(`folder:${nextFolderId}`);
+      return;
+    }
+
+    if (nextYandexPath) {
+      applyQspaceFolderBranch(new Set(), new Set());
+      const roots = new Set(openRoots.value);
+      roots.add('root:clouds');
+      openRoots.value = roots;
+      const ancestorPaths = yandexStrictAncestorPaths(nextYandexPath);
+      yandexOpen.value = ancestorPaths;
+      if (yandexStatus.value?.connected) {
+        for (const seg of ancestorPaths) {
+          if (!yandexNodes[seg]?.items && !yandexNodes[seg]?.loading) {
+            await readYandexPath(seg);
+          }
+        }
+      }
+      await nextTick();
+      scrollRowIntoView(nextYandexPath === '/' ? 'clouds:yandex' : `yandex:${nextYandexPath}`);
+      return;
+    }
+
+    // Selection cleared -> collapse back to minimal expanded path for activeSection
+    collapseToActiveSectionMinimalPath();
+    await nextTick();
+    scrollRowIntoView(findActiveRowKey());
+  },
+  { immediate: true },
+);
+
 function isMultiSelectable(row: TreeRow): boolean {
   return row.kind === 'folder' || row.kind === 'file' || row.kind === 'yandex-dir' || row.kind === 'yandex-file' || row.kind === 'album';
+}
+
+function hasRowMoreButton(row: TreeRow): boolean {
+  if (row.disabled) return false;
+  return row.kind === 'folder' || row.kind === 'yandex-dir' || row.kind === 'yandex-root' || row.kind === 'album';
+}
+
+function onRowMoreClick(event: MouseEvent, row: TreeRow) {
+  if (event.clientX === 0 && event.clientY === 0 && event.currentTarget instanceof HTMLElement) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const synthetic = new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: Math.round(rect.right),
+      clientY: Math.round(rect.bottom),
+    });
+    onRowContextMenu(synthetic, row);
+    return;
+  }
+  onRowContextMenu(event, row);
 }
 
 function activateRow(row: TreeRow) {
@@ -1741,7 +1918,27 @@ function activateRow(row: TreeRow) {
     emit('select', { kind: row.sectionKind } as DashboardSection);
     return;
   }
-  if ((row.kind === 'folder' || row.kind === 'more') && row.folderId) {
+  if (row.kind === 'more') {
+    if (row.moreAction === 'expand' && row.moreScopeKey) {
+      expandFolderFileLimit(row.moreScopeKey);
+      return;
+    }
+    if (row.folderId) {
+      emit('select', { kind: 'folder', folderId: row.folderId });
+    }
+    return;
+  }
+  if (row.kind === 'yandex-more') {
+    if (row.moreAction === 'expand' && row.moreScopeKey) {
+      expandFolderFileLimit(row.moreScopeKey);
+      return;
+    }
+    if (row.yandexPath) {
+      emit('select', { kind: 'yandex', path: row.yandexPath });
+    }
+    return;
+  }
+  if (row.kind === 'folder' && row.folderId) {
     emit('select', { kind: 'folder', folderId: row.folderId });
     return;
   }
@@ -2407,9 +2604,7 @@ async function revealCurrentInTree() {
   if (!targetKey) return;
   treeFocusKey.value = targetKey;
   await nextTick();
-  const escaped = targetKey.replace(/["\\]/g, '\\$&');
-  const el = scrollContainerRef.value?.querySelector<HTMLElement>(`[data-tree-key="${escaped}"]`);
-  el?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  scrollRowIntoView(targetKey);
 }
 
 function collapseSidebar() {
@@ -2565,12 +2760,5 @@ defineExpose({
 .tree-twisty:focus-visible {
   outline: none !important;
   box-shadow: none !important;
-}
-
-.tree-row.is-album-related:not(.active),
-.dashboard-sidebar.explorer-sidebar .tree-row.dashboard-sidebar-folder.is-album-related:not(.active) {
-  background: color-mix(in srgb, var(--color-brands, #44cf6e) 7%, transparent);
-  border: 1px solid color-mix(in srgb, var(--color-brands, #44cf6e) 20%, transparent);
-  color: var(--ui-text-secondary, var(--ui-text));
 }
 </style>

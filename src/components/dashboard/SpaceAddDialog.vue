@@ -13,7 +13,7 @@
     >
       <header class="dashboard-modal-head dashboard-add-head">
         <h3>{{ t('spaceAddFolder') }}</h3>
-        <button type="button" class="dashboard-modal-close" :aria-label="t('close')" @click="emit('close')"><X :size="16" aria-hidden="true" /></button>
+        <button type="button" class="dashboard-modal-close" :aria-label="t('close')" @click="emit('close')"><X :size="18" aria-hidden="true" /></button>
       </header>
       <div class="dashboard-add-grid">
         <button type="button" class="dashboard-add-option" data-space-add-qspace @click="emit('pick', 'qspace')">

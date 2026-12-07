@@ -1,5 +1,5 @@
 <template>
-  <div ref="pageRef" class="text-doc-page" @scroll.passive="onPageScroll">
+  <div ref="pageRef" class="text-doc-page" :class="{ 'is-topbar-hidden': isTopbarHidden }" @scroll.passive="onPageScroll">
     <div v-if="loading" class="canvas-loading">Loading document...</div>
     <AccessGate
       v-else-if="accessDenied"
@@ -19,7 +19,22 @@
         below) so the header holds only chrome, never document content -
         matching Notion's own split between "page title" and "app bar".
       -->
-      <header class="text-doc-topbar">
+      <div
+        v-if="isTopbarHidden"
+        class="text-doc-headroom-sensor"
+        data-text-doc-headroom-sensor
+        aria-hidden="true"
+        @mouseenter="revealTopbarOnEdgeHover"
+      />
+      <header
+        class="text-doc-topbar"
+        :class="{ 'is-hidden': isTopbarHidden }"
+        :data-topbar-hidden="isTopbarHidden ? 'true' : undefined"
+        @mouseenter="topbarHovering = true"
+        @mouseleave="topbarHovering = false"
+        @focusin="topbarFocusWithin = true"
+        @focusout="onTopbarFocusOut"
+      >
         <BackButton :to="backTarget.to" :label="backTarget.label" />
         <div class="text-doc-topbar-actions">
           <!-- Outline: first action after Back, visible on mobile/tablet where there is no sidebar -->
@@ -91,37 +106,15 @@
       </header>
       <div v-if="cacheStatus" class="resource-cache-status" :class="`resource-cache-status-${cacheStatus.kind}`">{{ cacheStatus.text }}</div>
 
-      <!-- Share sheet: shared with the canvas (ResourceSharePanel.vue). -->
-      <ResourceSharePanel
+      <UnifiedSharePanel
         v-if="role === 'owner'"
         :open="showShare"
-        :title="t('shareDocumentTitle')"
-        :url="documentUrl"
-        :copy-link="copyDocumentLink"
-        slug-prefix="/docs/"
-        slug-placeholder="my-document"
-        :slug-error="slugError"
-        :saving-slug="savingSlug"
-        :visibility="visibility"
-        :allow-public-edit="allowPublicEdit"
-        :listed-in-public="listedInPublic"
-        :public-hidden="publicHidden"
-        :permissions="permissions"
-        glass
-        v-model:slug="slugInput"
-        v-model:share-email="shareEmail"
-        v-model:share-role="shareRole"
-        v-model:password-access-enabled="passwordAccessEnabled"
-        v-model:password-access-password="passwordAccessPassword"
-        v-model:password-access-role="passwordAccessRole"
+        target-type="text-document"
+        :target-id="resolvedId"
+        :title="title || t('shareDocumentTitle')"
+        @changed="(next) => { slug = next.link?.slug ?? null; }"
+        @feedback="(_kind, msg) => showToast(msg)"
         @close="closeShare"
-        @update:visibility="(v) => { visibility = v; saveAccessSettings(); }"
-        @update:allow-public-edit="(v) => { allowPublicEdit = v; saveAccessSettings(); }"
-        @update:listed-in-public="(v) => { listedInPublic = v; saveAccessSettings(); }"
-        @save-password="savePasswordAccess"
-        @save-slug="saveSlug"
-        @invite="doShare"
-        @revoke="doRevoke"
       />
 
       <TextDocumentHistoryPanel
@@ -521,7 +514,7 @@ import { TextSelection } from '@tiptap/pm/state';
 import * as Y from 'yjs';
 import { accessRequests, ApiError, auth, getCurrentUser, isAuthenticated, setToken, textDocuments, uploadImage, type BacklinkItem, type MentionResolution } from '../api/client';
 import { getPublicOrigin } from '../api/public-origin';
-import ResourceSharePanel from '../components/ResourceSharePanel.vue';
+import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 import { slugFormatIsValid } from '../sharing/slug';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useTextDocumentSocket, type TextDocumentReject } from '../composables/useTextDocumentSocket';
@@ -555,7 +548,7 @@ import UiInput from '../components/ui/UiInput.vue';
 import UiTextarea from '../components/ui/UiTextarea.vue';
 
 export default defineComponent({
-  components: { AccountMenu, AccessRequestDialog, AccessGate, BackButton, BubbleMenu, ResourceSharePanel, TextDocumentOutline, TextDocumentHistoryPanel, TextDocumentMobileMenu, TextDocumentBacklinks, TextDocumentSlashMenu, TextDocumentMentionMenu, TextDocumentBubbleMenu, EditorContent, UiInput, UiTextarea, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, ExternalLink, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, Rows3, Trash2, Undo2, Unlink },
+  components: { AccountMenu, AccessRequestDialog, AccessGate, BackButton, BubbleMenu, UnifiedSharePanel, TextDocumentOutline, TextDocumentHistoryPanel, TextDocumentMobileMenu, TextDocumentBacklinks, TextDocumentSlashMenu, TextDocumentMentionMenu, TextDocumentBubbleMenu, EditorContent, UiInput, UiTextarea, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, ExternalLink, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, Rows3, Trash2, Undo2, Unlink },
   setup() {
     const route = useRoute();
     const router = useRouter();
@@ -2471,9 +2464,83 @@ export default defineComponent({
       return false;
     });
 
+    // Headroom topbar: hides smoothly on scroll down, reveals on scroll up or top-edge hover.
+    // Never hides while any popover, share/history panel, mobile menu, or topbar control is open/focused.
+    const topbarHidden = ref(false);
+    const topbarHovering = ref(false);
+    const topbarFocusWithin = ref(false);
+    const topbarPinned = computed(() => (
+      showShare.value
+      || showHistory.value
+      || docMenuOpen.value
+      || outlineMobileOpen.value
+      || linkEditorOpen.value
+      || linkActionOpen.value
+      || slashOpen.value
+      || mentionOpen.value
+      || topbarHovering.value
+      || topbarFocusWithin.value
+    ));
+    const isTopbarHidden = computed(() => topbarHidden.value && !topbarPinned.value);
+
+    watch(topbarPinned, (pinned) => {
+      if (pinned) topbarHidden.value = false;
+    });
+
+    const revealTopbarOnEdgeHover = () => {
+      topbarHovering.value = true;
+      topbarHidden.value = false;
+    };
+
+    const onTopbarFocusOut = (event: FocusEvent) => {
+      const current = event.currentTarget as HTMLElement | null;
+      const related = event.relatedTarget as Node | null;
+      if (current && related && current.contains(related)) return;
+      topbarFocusWithin.value = false;
+    };
+
+    let lastHeadroomScrollY = 0;
+    let headroomAnchorY = 0;
+    let headroomDir: -1 | 0 | 1 = 0;
+    const hasOpenTopbarPopover = () => (
+      typeof document !== 'undefined'
+      && Boolean(document.querySelector('.account-menu-popover, .account-menu-dropdown, .account-menu-backdrop'))
+    );
+    const updateTopbarHeadroom = () => {
+      const el = pageRef.value;
+      if (!el) return;
+      const y = Math.max(0, el.scrollTop);
+      if (y <= 24) {
+        topbarHidden.value = false;
+        lastHeadroomScrollY = y;
+        headroomAnchorY = y;
+        headroomDir = 0;
+        return;
+      }
+      const step = y - lastHeadroomScrollY;
+      lastHeadroomScrollY = y;
+      if (step === 0) return;
+      const dir: -1 | 1 = step > 0 ? 1 : -1;
+      if (dir !== headroomDir) {
+        headroomDir = dir;
+        headroomAnchorY = y - step;
+      }
+      const delta = y - headroomAnchorY;
+      if (delta > 12 && y > 64) {
+        if (!topbarPinned.value && !hasOpenTopbarPopover()) {
+          topbarHidden.value = true;
+        }
+        headroomAnchorY = y;
+      } else if (delta < -8) {
+        topbarHidden.value = false;
+        headroomAnchorY = y;
+      }
+    };
+
     // The outline follows the scroll (one update per frame).
     let pageScrollFrame = 0;
     const onPageScroll = () => {
+      updateTopbarHeadroom();
       if (pageScrollFrame) return;
       pageScrollFrame = requestAnimationFrame(() => {
         pageScrollFrame = 0;
@@ -2496,6 +2563,11 @@ export default defineComponent({
       slashOpen,
       pageRef,
       onPageScroll,
+      isTopbarHidden,
+      topbarHovering,
+      topbarFocusWithin,
+      revealTopbarOnEdgeHover,
+      onTopbarFocusOut,
       hasCaret,
       slashItems,
       slashIndex,
@@ -2667,6 +2739,9 @@ export default defineComponent({
       restoreSelectedHistory,
       focusEditor,
       focusEditorStart,
+      resolvedId,
+      slug,
+      showToast,
     };
   },
 });

@@ -243,6 +243,7 @@ async function openSpace(role: SpaceRole = 'owner', feedItems: SpaceFeedItem[] =
   vi.mocked(spacesApi.feed).mockResolvedValue({ items: feedItems, offset: 0, limit: 60, nextOffset: null });
 
   const wrapper = mount(DashboardView, {
+    attachTo: document.body,
     global: {
       directives: { hint: {} },
       stubs: {
@@ -311,9 +312,10 @@ describe('DashboardView Spaces multi-selection and bulk move', () => {
     (wrapper.vm as any).openBulkMoveModal();
     await nextTick();
 
-    expect(wrapper.find('[data-bulk-move-skipped]').exists()).toBe(false);
-    await wrapper.findAll('.folder-destination').find((el) => el.text().includes('Archive'))!.trigger('click');
-    await wrapper.get('[data-folder-modal-actions] .btn-primary').trigger('click');
+    expect(document.body.querySelector('[data-unified-move-picker]')).not.toBeNull();
+    document.body.querySelector<HTMLElement>('[data-move-folder-option="qspace:folder-b"]')?.click();
+    await nextTick();
+    document.body.querySelector<HTMLButtonElement>('[data-ump-confirm]')?.click();
     await flushPromises();
 
     expect(resourceFolders.move).toHaveBeenCalledTimes(2);
@@ -333,8 +335,9 @@ describe('DashboardView Spaces multi-selection and bulk move', () => {
 
     (wrapper.vm as any).openBulkMoveModal();
     await nextTick();
-    await wrapper.findAll('.folder-destination').find((el) => el.text().includes('Archive'))!.trigger('click');
-    await wrapper.get('[data-folder-modal-actions] .btn-primary').trigger('click');
+    document.body.querySelector<HTMLElement>('[data-move-folder-option="qspace:folder-b"]')?.click();
+    await nextTick();
+    document.body.querySelector<HTMLButtonElement>('[data-ump-confirm]')?.click();
     await flushPromises();
 
     expect(resourceFolders.move).toHaveBeenCalledWith('folder-b', 'text-document', 'doc-1');
@@ -352,11 +355,10 @@ describe('DashboardView Spaces multi-selection and bulk move', () => {
     (wrapper.vm as any).openBulkMoveModal();
     await nextTick();
 
-    expect(wrapper.find('[data-bulk-move-skipped]').exists()).toBe(true);
-    expect(wrapper.get('.dashboard-modal h3').text()).toContain('(1)');
-
-    await wrapper.findAll('.folder-destination').find((el) => el.text().includes('Archive'))!.trigger('click');
-    await wrapper.get('[data-folder-modal-actions] .btn-primary').trigger('click');
+    expect(document.body.querySelector('[data-unified-move-picker]')).not.toBeNull();
+    document.body.querySelector<HTMLElement>('[data-move-folder-option="qspace:folder-b"]')?.click();
+    await nextTick();
+    document.body.querySelector<HTMLButtonElement>('[data-ump-confirm]')?.click();
     await flushPromises();
 
     expect(resourceFolders.move).toHaveBeenCalledTimes(1);

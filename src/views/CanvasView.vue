@@ -489,38 +489,15 @@
         </div>
       </Teleport>
 
-      <!-- Share sheet: the same one text documents use (ResourceSharePanel.vue). -->
-      <ResourceSharePanel
+      <UnifiedSharePanel
         v-if="role === 'owner'"
         :teleport-disabled="isFullscreen"
         :open="showShare"
-        :title="t('shareCanvasTitle')"
-        :url="publicUrl"
-        :copy-link="copyPublicLink"
-        slug-prefix="/canvas/"
-        slug-placeholder="my-canvas"
-        :slug-error="slugError"
-        :saving-slug="savingSlug"
-        :visibility="visibility"
-        :allow-public-edit="allowPublicEdit"
-        :listed-in-public="listedInPublic"
-        :public-hidden="publicHidden"
-        :permissions="permissions"
-        glass
-        v-model:slug="slugInput"
-        v-model:share-email="shareEmail"
-        v-model:share-role="shareRole"
-        v-model:password-access-enabled="passwordAccessEnabled"
-        v-model:password-access-password="passwordAccessPassword"
-        v-model:password-access-role="passwordAccessRole"
+        target-type="canvas"
+        :target-id="resolvedId"
+        :title="title || t('shareCanvasTitle')"
+        @changed="(next) => { slug = next.link?.slug ?? null; }"
         @close="showShare = false"
-        @update:visibility="setVisibility"
-        @update:allow-public-edit="setAllowPublicEdit"
-        @update:listed-in-public="setListedInPublic"
-        @save-password="savePasswordAccess"
-        @save-slug="saveSlug"
-        @invite="doShare"
-        @revoke="doRevoke"
       />
 
       <!-- History panel -->
@@ -783,7 +760,7 @@ import CanvasNodeToolbar from '../canvas/CanvasNodeToolbar.vue';
 import CanvasColorMenu from '../canvas/CanvasColorMenu.vue';
 import CanvasDrawingPanel from '../canvas/CanvasDrawingPanel.vue';
 import BackButton from '../components/BackButton.vue';
-import ResourceSharePanel from '../components/ResourceSharePanel.vue';
+import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 import UiCard from '../components/ui/UiCard.vue';
 import { slugFormatIsValid } from '../sharing/slug';
 import { getPublicOrigin } from '../api/public-origin';
@@ -796,7 +773,7 @@ interface CanvasChangePayload {
 }
 
 export default defineComponent({
-  components: { CanvasDrawingPanel, CanvasColorMenu, CanvasRulerSettings,AccountMenu, AccessGate, BackButton, ResourceSharePanel, UiCard, CanvasLoader, ChatPanel, MobileModebar, MobileNodeToolbar, CanvasNodeToolbar },
+  components: { CanvasDrawingPanel, CanvasColorMenu, CanvasRulerSettings,AccountMenu, AccessGate, BackButton, UnifiedSharePanel, UiCard, CanvasLoader, ChatPanel, MobileModebar, MobileNodeToolbar, CanvasNodeToolbar },
   setup() {
     const route = useRoute();
     const router = useRouter();

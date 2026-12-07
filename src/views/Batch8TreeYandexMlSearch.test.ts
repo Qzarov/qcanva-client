@@ -594,7 +594,7 @@ describe('Batch 8 Explorer: Tree Exclusive Highlight, Yandex Search Scope, Yande
 
     expect((wrapper.vm as any).s2ScopeLabel).toBe('Яндекс Диск');
     expect((wrapper.vm as any).s2ScopeMode).toBe('current');
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('в: Яндекс Диск');
+    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Яндекс Диск');
 
     // Scoped Yandex suggestions come from exposed DashboardYandexDisk.items (folders + files, no Q Space albums)
     expect((wrapper.vm as any).s2SearchFolders.map((f: any) => f.name)).toContain('Фото');
@@ -736,13 +736,13 @@ describe('Batch 8 Explorer: Tree Exclusive Highlight, Yandex Search Scope, Yande
     expect(spacesApi.create).toHaveBeenCalledWith('Новый альбом');
     expect(spacesApi.addYandexFolder).toHaveBeenCalledWith('alb-new', '/Фото');
 
-    // 2. DashboardSidebar: yandex-dir & clouds:yandex draggable + albumRelatedYandexPaths auto-expand & highlight
+    // 2. DashboardSidebar: yandex-dir & clouds:yandex draggable + highlightedYandexPath auto-expand & highlight (#14)
     const sb = mount(DashboardSidebar, {
       props: {
-        activeSection: { kind: 'space', spaceId: 'alb-1' },
+        activeSection: { kind: 'yandex', path: '/Фото' },
         mobileOpen: false,
         folders: [],
-        albumRelatedYandexPaths: new Set(['/Фото/Отпуск']),
+        highlightedYandexPath: '/Фото/Отпуск',
       },
     });
     await flushPromises();
@@ -751,7 +751,7 @@ describe('Batch 8 Explorer: Tree Exclusive Highlight, Yandex Search Scope, Yande
     expect(sb.get('[data-space="yandex"]').attributes('draggable')).toBe('true');
     const ySubRow = sb.get('[data-yandex-folder="/Фото/Отпуск"]');
     expect(ySubRow.attributes('draggable')).toBe('true');
-    expect(ySubRow.classes()).toContain('is-album-related');
+    expect(ySubRow.classes()).toContain('active');
 
     await ySubRow.trigger('dragstart');
     expect(dnd.activeDrag.value?.items).toEqual([
