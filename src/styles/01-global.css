@@ -4,6 +4,12 @@
   box-sizing: border-box;
 }
 
+button,
+a,
+[role='button'] {
+  -webkit-tap-highlight-color: transparent;
+}
+
 /* ===== Frox Design Tokens ===== */
 :root,
 :root[data-theme='dark'] {
@@ -414,7 +420,7 @@
   --radius-xl: 20px;
   --radius-full: 9999px;
 
-  /* Transitions */
+  /* Transitions & Spring Physics */
   --transition-fast: 0.15s ease;
   --transition-std: 0.3s ease;
   --transition-popover: opacity 0.2s ease, transform 0.24s cubic-bezier(0.2, 0, 0, 1);
@@ -422,6 +428,8 @@
   --transition-mobile-surface-transform: background 0.15s, color 0.15s, transform 0.15s;
   --transition-surface: background var(--transition-fast), color var(--transition-fast);
   --transition-border: border-color var(--transition-fast);
+  --motion-spring-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-spring-sheet: cubic-bezier(0.32, 0.72, 0, 1);
 
   /* Shadows */
   --shadow-dropdown: 0 40px 120px 0 rgba(0, 0, 0, 0.24);

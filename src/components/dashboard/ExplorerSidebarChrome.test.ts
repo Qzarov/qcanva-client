@@ -370,21 +370,21 @@ describe('ExplorerHeadroomBar & ExplorerMobileTabBar', () => {
     }
   });
 
-  it('renders mobile bottom tab bar with 4 tabs (Home, Files, Media, Menu) and NO Search tab', async () => {
+  it('renders mobile bottom tab bar with 3 tabs (Home, Files, Media) and NO Menu or Search tab', async () => {
     const wrapper = mount(ExplorerMobileTabBar, {
       props: { activeActivity: 'explorer' },
     });
 
-    expect(wrapper.findAll('.m-tab')).toHaveLength(4);
+    expect(wrapper.findAll('.m-tab')).toHaveLength(3);
     expect(wrapper.find('[data-mobile-tab="search"]').exists()).toBe(false);
+    expect(wrapper.find('[data-mobile-tab="menu"]').exists()).toBe(false);
+    expect(wrapper.find('.m-tab-menu').exists()).toBe(false);
     expect(wrapper.get('[data-mobile-tab="explorer"]').classes()).toContain('active');
     expect(wrapper.get('[data-mobile-tab="explorer"]').text()).toContain('Файлы');
     expect(wrapper.get('[data-mobile-tab="gallery"]').text()).toContain('Медиа');
 
     await wrapper.get('[data-mobile-tab="gallery"]').trigger('click');
     expect(wrapper.emitted('select-activity')?.[0]).toEqual(['gallery']);
-    await wrapper.get('[data-mobile-tab="menu"]').trigger('click');
-    expect(wrapper.emitted('open-menu')).toHaveLength(1);
   });
 });
 

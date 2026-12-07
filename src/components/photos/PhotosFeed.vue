@@ -46,8 +46,10 @@ import {
   createHeadroomScrollHandler,
   effectiveGalleryMinTileHeight,
   GALLERY_TILE_DEFAULT_H,
+  GALLERY_TILE_MAX_H,
   useExplorerLayoutPrefs,
 } from '../../composables/useExplorerLayoutPrefs';
+import { emitQSpaceHaptic, usePinchGridZoom } from '../../composables/usePinchGridZoom';
 import {
   formatDragCountLabel,
   useExplorerGroupDnd,
@@ -299,6 +301,7 @@ const tileLongPress = useTileLongPress<FeedItem>({
     }
     selectionAnchorId.value = item.fileId;
     emit('set-selection', [...next]);
+    emitQSpaceHaptic('longPress');
   },
 });
 const isMarqueeActive = ref(false);
@@ -1762,6 +1765,65 @@ function onWheel(e: WheelEvent): void {
   emit('zoom', prefs.photoTileH.value);
 }
 
+function estimateColumnsForTileH(tileH: number): number {
+  const effectiveW = width.value > 0 ? width.value : 360;
+  return Math.min(
+    MAX_TILES_PER_ROW,
+    Math.max(1, Math.floor((effectiveW + GALLERY_WALL_GAP) / (Math.max(1, tileH) + GALLERY_WALL_GAP) + 1e-6)),
+  );
+}
+
+const pinchHudVisible = ref(false);
+const pinchHudCols = ref(2);
+let pinchHudTimer: ReturnType<typeof setTimeout> | null = null;
+let pinchStartTileH = GALLERY_TILE_DEFAULT_H;
+let pinchLastCols = 2;
+
+const pinchHudLabel = computed(() => (
+  locale.value === 'ru' ? `${pinchHudCols.value} в ряд` : `${pinchHudCols.value} per row`
+));
+
+function clearPinchHudTimer(): void {
+  if (pinchHudTimer !== null) {
+    clearTimeout(pinchHudTimer);
+    pinchHudTimer = null;
+  }
+}
+
+const pinchZoom = usePinchGridZoom(scroller, {
+  onPinchStart: () => {
+    tileLongPress.cancel();
+    cancelPending();
+    stopMarquee?.();
+    clearPinchHudTimer();
+    pinchStartTileH = Math.max(effectiveMinRowHeight.value, rowHeight.value);
+    pinchLastCols = estimateColumnsForTileH(pinchStartTileH);
+    pinchHudCols.value = pinchLastCols;
+    pinchHudVisible.value = true;
+  },
+  onScale: ({ ratio }) => {
+    const minH = effectiveMinRowHeight.value;
+    const nextH = Math.max(minH, Math.min(GALLERY_TILE_MAX_H, Math.round(pinchStartTileH * ratio)));
+    if (nextH !== prefs.photoTileH.value) {
+      prefs.setPhotoTileH(nextH);
+      emit('zoom', prefs.photoTileH.value);
+    }
+    const nextCols = estimateColumnsForTileH(nextH);
+    pinchHudCols.value = nextCols;
+    if (nextCols !== pinchLastCols) {
+      pinchLastCols = nextCols;
+      emitQSpaceHaptic('tick');
+    }
+  },
+  onPinchEnd: () => {
+    clearPinchHudTimer();
+    pinchHudTimer = setTimeout(() => {
+      pinchHudTimer = null;
+      pinchHudVisible.value = false;
+    }, 550);
+  },
+});
+
 function onJump(key: string, frac: number): void {
   const entry = groupTopList.value.find((g) => g.key === key);
   if (!entry) return;
@@ -2128,6 +2190,7 @@ function rangeIdsBetween(fromId: string, toId: string): string[] {
 function onTileClick(e: MouseEvent, item: FeedItem): void {
   if (tileLongPress.consumeSwallowNextClick()) return;
   if (Date.now() - lastMarqueeTs < 180) return;
+  if (pinchZoom.isRecentlyPinched()) return;
 
   if ((e.target as HTMLElement | null)?.closest('[data-chk]')) {
     toggleOne(item);
@@ -2141,6 +2204,7 @@ function onTileClick(e: MouseEvent, item: FeedItem): void {
       else next.add(item.fileId);
       selectionAnchorId.value = item.fileId;
       emit('set-selection', [...next]);
+      emitQSpaceHaptic('selection');
     } else {
       selectionAnchorId.value = item.fileId;
       emit('open', item);
@@ -2186,6 +2250,7 @@ function onTileClick(e: MouseEvent, item: FeedItem): void {
 }
 
 function onTileDblClick(e: MouseEvent, item: FeedItem): void {
+  if (pinchZoom.isRecentlyPinched()) return;
   if (isTouchInteraction(e)) return;
   if ((e.target as HTMLElement | null)?.closest('[data-chk]')) return;
   emit('activate', item);
@@ -2234,6 +2299,7 @@ let stopMarquee: (() => void) | null = null;
 
 function onScrollerPointerDown(e: PointerEvent): void {
   cancelPending();
+  if (pinchZoom.isPinching.value || pinchZoom.isRecentlyPinched()) return;
   if (e.button !== 0 || isTouchInteraction(e)) return;
   const target = e.target as HTMLElement | null;
   if (!target) return;
@@ -2819,11 +2885,28 @@ function folderLabelForItem(item: FeedItem): string | null {
   return folderNames.get(fid) || null;
 }
 
-defineExpose({ orderedItems, findItem, folderLabelForItem, refresh, refreshAlbums, patchItem, removeItems, loadMore, totalCount });
+function getScrollTop(): number {
+  return scroller.value?.scrollTop ?? 0;
+}
+
+defineExpose({
+  orderedItems,
+  findItem,
+  folderLabelForItem,
+  refresh,
+  refreshAlbums,
+  patchItem,
+  removeItems,
+  loadMore,
+  totalCount,
+  getScrollTop,
+  isPinching: pinchZoom.isPinching,
+});
 
 onBeforeUnmount(() => {
   epoch++;
   stopMarquee?.();
+  clearPinchHudTimer();
   clearScrollTimers();
   clearProgrammaticScrollGuard();
   cancelAllExternalThumbs();
@@ -2853,6 +2936,18 @@ onBeforeUnmount(() => {
     }"
     data-testid="photos-feed"
   >
+    <Transition name="pf-pinch-hud-fade">
+      <div
+        v-if="pinchHudVisible"
+        class="pf-pinch-hud"
+        role="status"
+        aria-live="polite"
+        data-testid="pinch-density-hud"
+      >
+        {{ pinchHudLabel }}
+      </div>
+    </Transition>
+
     <div
       v-if="stuck"
       class="pf-stick"
@@ -3091,6 +3186,7 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   padding: var(--dp-top-h, 50px) 4px 48px 2px;
   scrollbar-width: none;
+  touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
   outline: none;
@@ -3264,7 +3360,50 @@ onBeforeUnmount(() => {
   contain: strict;
   cursor: pointer;
   user-select: none;
-  transition: box-shadow 0.12s ease, opacity 0.14s ease, transform 0.14s ease;
+  -webkit-tap-highlight-color: transparent;
+  transition: box-shadow 0.12s ease, opacity 0.14s ease, transform 140ms var(--motion-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.pf-tile:active {
+  transform: scale(0.975);
+}
+.pf-pinch-hud {
+  position: absolute;
+  top: calc(var(--dp-top-h, 50px) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--ui-glass-tint, transparent), var(--ui-glass-bg, rgba(13, 17, 14, 0.78));
+  border: 1px solid var(--ui-glass-border);
+  box-shadow: var(--ui-glass-surface-shadow);
+  backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.22);
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.22);
+  color: var(--ui-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.pf-pinch-hud-fade-enter-active,
+.pf-pinch-hud-fade-leave-active {
+  transition: opacity 180ms ease, transform 180ms var(--motion-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.pf-pinch-hud-fade-enter-from,
+.pf-pinch-hud-fade-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -6px) scale(0.95);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pf-tile,
+  .pf-pinch-hud-fade-enter-active,
+  .pf-pinch-hud-fade-leave-active {
+    transition: none;
+  }
+  .pf-tile:active {
+    transform: none;
+  }
 }
 @media (pointer: coarse) {
   .pf-tile {

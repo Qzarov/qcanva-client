@@ -2317,4 +2317,54 @@ describe('PhotosFeed', () => {
 
     w.unmount();
   });
+
+  it('scales photoTileH smoothly via 2-finger pinch (56..300) and suppresses trailing tile click', async () => {
+    const prefsMod = await import('../../composables/useExplorerLayoutPrefs');
+    prefsMod.resetExplorerLayoutPrefs(true);
+    const Feed = await load();
+    const list = Array.from({ length: 12 }, (_, i) => mkItem(i));
+    summaryMock.mockResolvedValue({ groups: [{ key: '2026-05', count: 12 }] });
+    itemsMock.mockResolvedValue({ items: list, nextCursor: null });
+
+    const w = mountFeed(Feed, {
+      params: params({ period: 'month', levels: ['date'], sort: [{ key: 'date', desc: true, sub: 'taken' }] }),
+    });
+    await settle();
+
+    const scroller = w.get('.pf-scroller').element as HTMLElement;
+    const fireTouch = (type: 'touchstart' | 'touchmove' | 'touchend', pts: Array<{ x: number; y: number }>) => {
+      const ev = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'touches', {
+        value: pts.map((p, idx) => ({ identifier: idx, clientX: p.x, clientY: p.y, target: scroller })),
+        configurable: true,
+      });
+      scroller.dispatchEvent(ev);
+      return ev;
+    };
+
+    const startH = prefsMod.useExplorerLayoutPrefs().photoTileH.value;
+    fireTouch('touchstart', [{ x: 100, y: 150 }, { x: 200, y: 150 }]);
+    const spreadEv = fireTouch('touchmove', [{ x: 50, y: 150 }, { x: 250, y: 150 }]); // 2.0x -> bigger tiles
+    expect(spreadEv.defaultPrevented).toBe(true);
+    await nextTick();
+    expect(w.find('[data-testid="pinch-density-hud"]').exists()).toBe(true);
+    fireTouch('touchend', []);
+    await nextTick();
+
+    expect(prefsMod.useExplorerLayoutPrefs().photoTileH.value).toBeGreaterThan(startH);
+    expect(prefsMod.useExplorerLayoutPrefs().photoTileH.value).toBeLessThanOrEqual(300);
+
+    // Trailing click immediately after pinch must be suppressed
+    await w.findAll('.pf-tile')[0]!.trigger('click');
+    expect(w.emitted('open')).toBeUndefined();
+
+    // Pinch together -> dense mobile floor down to 56px
+    fireTouch('touchstart', [{ x: 40, y: 150 }, { x: 320, y: 150 }]);
+    fireTouch('touchmove', [{ x: 160, y: 150 }, { x: 200, y: 150 }]);
+    fireTouch('touchend', []);
+    await nextTick();
+    expect(prefsMod.useExplorerLayoutPrefs().photoTileH.value).toBeLessThan(startH);
+
+    w.unmount();
+  });
 });

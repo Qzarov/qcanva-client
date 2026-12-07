@@ -93,4 +93,20 @@ describe('PhotosScrubber', () => {
     ]);
     w.unmount();
   });
+
+  it('emits tick haptic when crossing date headers during drag', async () => {
+    const haptics: string[] = [];
+    const onHaptic = (e: Event) => haptics.push((e as CustomEvent).detail?.kind);
+    window.addEventListener('qspace:haptic', onHaptic);
+
+    const w = mountScrubber();
+    await fire(w, 'pointerdown', 110); // 2026-10
+    await fire(w, 'pointermove', 220); // 2026-09 -> tick
+    await fire(w, 'pointermove', 450); // 2025-12 -> tick
+    await fire(w, 'pointerup', 450);
+    expect(haptics).toEqual(['tick', 'tick']);
+
+    window.removeEventListener('qspace:haptic', onHaptic);
+    w.unmount();
+  });
 });

@@ -1222,8 +1222,27 @@
   border-radius: var(--radius-lg);
   padding: 20px;
   cursor: pointer;
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), transform 140ms var(--motion-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1));
   overflow: visible;
+}
+.canvas-card:active {
+  transform: scale(0.975);
+}
+.dashboard-recent-card {
+  -webkit-tap-highlight-color: transparent;
+}
+.dashboard-recent-card:active {
+  transform: scale(0.975);
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-card,
+  .canvas-card:active,
+  .dashboard-recent-card,
+  .dashboard-recent-card:active {
+    transition: none;
+    transform: none;
+  }
 }
 .card-open-link {
   position: absolute;

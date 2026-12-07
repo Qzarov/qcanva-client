@@ -1,4 +1,5 @@
 import { onBeforeUnmount, ref } from 'vue';
+import { emitQSpaceHaptic } from './usePinchGridZoom';
 
 export function useDashboardLongPress(options: {
   enabled: boolean;
@@ -17,6 +18,10 @@ export function useDashboardLongPress(options: {
   const onSelectionPointerDown = (event: PointerEvent) => {
     swallowNextClick = false;
     if (!options.enabled || event.pointerType === 'mouse') return;
+    if (event.isPrimary === false) {
+      cancelLongPress();
+      return;
+    }
     const card = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-select-key]');
     if (!card) return;
     cancelLongPress();
@@ -26,6 +31,7 @@ export function useDashboardLongPress(options: {
       swallowNextClick = true;
       const key = card.dataset.selectKey;
       if (key) options.toggleSelected(key);
+      emitQSpaceHaptic('longPress');
       navigator.vibrate?.(10);
     }, 420);
   };
