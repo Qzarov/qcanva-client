@@ -1,18 +1,23 @@
 <template>
   <div
     class="drive-properties-backdrop"
+    :style="sheetDrag.backdropStyle.value"
     data-properties-backdrop
     @click.self="emit('close')"
   >
     <div
+      ref="dialogEl"
       class="drive-properties-dialog"
+      :class="{ 'is-sheet-dragging': sheetDrag.isActive.value }"
+      :style="sheetDrag.sheetStyle.value"
       role="dialog"
       aria-modal="true"
       aria-labelledby="drive-properties-title"
       tabindex="-1"
       @keydown.esc="emit('close')"
     >
-      <div class="drive-properties-header">
+      <div class="drive-properties-grabber" data-sheet-handle aria-hidden="true"></div>
+      <div class="drive-properties-header" data-sheet-handle>
         <h2 id="drive-properties-title" class="drive-properties-title">
           {{ meta?.name || fileName || '' }}
         </h2>
@@ -35,7 +40,7 @@
         <p class="drive-properties-error-msg">{{ error }}</p>
       </div>
 
-      <div v-else-if="meta" class="drive-properties-content">
+      <div v-else-if="meta" ref="contentEl" class="drive-properties-content">
         <div class="drive-properties-meta-grid">
           <div class="drive-properties-meta-row">
             <span class="drive-properties-meta-label">{{ t('fileSize') }}</span>
@@ -148,10 +153,12 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Cloud, Download, HardDrive, Eraser, House, Laptop, Smartphone, TriangleAlert, X } from '@lucide/vue';
 import { driveApi, formatFileSize, hubHoldsCopy, type DriveDevice, type DriveFileMeta } from '../api/drive';
+import { LAYOUT, useMediaQuery } from '../composables/layoutMedia';
 import { useI18n } from '../composables/useI18n';
 import { replicaPlaces, type ReplicaPlace } from './driveReplicaPlaces';
 import { registerBackHandler } from '../composables/useBackHandler';
 import { phoneErrorText, phoneEvictText, phoneFetchText, usePhoneNode } from '../composables/usePhoneNode';
+import { useSheetDragPhysics } from '../composables/useSheetDragPhysics';
 
 const props = defineProps<{
   fileId: string;
@@ -165,6 +172,15 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+const dialogEl = ref<HTMLElement | null>(null);
+const contentEl = ref<HTMLElement | null>(null);
+const isCompactViewport = useMediaQuery(LAYOUT.canvasCompact);
+const sheetDrag = useSheetDragPhysics({
+  sheetEl: dialogEl,
+  scrollEl: contentEl,
+  enabled: isCompactViewport,
+  onClose: () => emit('close'),
+});
 
 const loading = ref(true);
 const error = ref<string | null>(null);
@@ -612,21 +628,79 @@ function getReplicaStateText(rep: ReplicaPlace): string {
   flex-shrink: 0;
 }
 
+.drive-properties-grabber {
+  display: none;
+}
+
+@keyframes drive-properties-backdrop-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes drive-properties-sheet-enter {
+  from {
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 @media (max-width: 640px) {
   .drive-properties-backdrop {
     align-items: flex-end;
     padding: 0;
+    animation: drive-properties-backdrop-fade 200ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 
   .drive-properties-dialog {
     max-width: 100%;
     width: 100%;
-    border-radius: 16px 16px 0 0;
-    max-height: 85dvh;
-    padding: 0 0 env(safe-area-inset-bottom, 0px);
+    border-radius: 20px 20px 0 0;
+    max-height: 86dvh;
+    padding: 0 0 max(12px, env(safe-area-inset-bottom, 0px));
     border-bottom: none;
     border-left: none;
     border-right: none;
+    overscroll-behavior: contain;
+    animation: drive-properties-sheet-enter 280ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .drive-properties-dialog.is-sheet-dragging {
+    animation: none;
+  }
+
+  .drive-properties-grabber {
+    display: block;
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--ui-modal-border, rgba(255, 255, 255, 0.24));
+    opacity: 0.78;
+    margin: 10px auto 2px;
+    flex-shrink: 0;
+  }
+
+  .drive-properties-header {
+    padding: 10px 14px 12px 18px;
+  }
+
+  .drive-properties-close-btn {
+    width: 44px;
+    height: 44px;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drive-properties-backdrop,
+  .drive-properties-dialog {
+    animation: none;
+    transition: none;
   }
 }
 </style>
