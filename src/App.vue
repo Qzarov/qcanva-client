@@ -21,7 +21,7 @@
 </template>
 
 <script lang="ts">
-import { computed, defineComponent, onBeforeUnmount, onMounted, provide, type Component } from 'vue';
+import { computed, defineComponent, onBeforeUnmount, onMounted, provide, watch, type Component } from 'vue';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
 import { useRoute, type RouteLocationNormalizedLoaded } from 'vue-router';
@@ -35,6 +35,16 @@ import { hostFor, hostName } from './tabs/TabHost';
 import { installScrollMemory } from './tabs/scrollMemory';
 import { isSleepReady, liveTabKeys, tabKeyFor, tabs } from './tabs/registry';
 import { usePhoneNode } from './composables/usePhoneNode';
+import { useActivityJournal } from './composables/useActivityJournal';
+import { useToast } from './composables/useToast';
+import { useI18n } from './composables/useI18n';
+import { isAuthenticated } from './api/client';
+import { driveApi } from './api/drive';
+import { uploadClientPreviewForItems } from './api/clientMediaUpload';
+import {
+  createSharedFilesUploadCoordinator,
+  initNativeShell,
+} from './native/qspaceShell';
 
 /**
  * A plain pass-through for pages that are not kept alive. One that is still a
@@ -72,15 +82,43 @@ export default defineComponent({
       tabs.value.filter((tab) => liveTabKeys.value.has(tab.key)).map((tab) => hostName(tab.key)),
     );
 
+    const currentRoute = useRoute();
+    const journal = useActivityJournal();
+    const toast = useToast();
+    const { locale } = useI18n();
+
+    const sharedUploadCoordinator = createSharedFilesUploadCoordinator({
+      isAuthenticated,
+      uploadFile: (folderId, file, onProgress) => driveApi.uploadFile(folderId, file, onProgress),
+      onItemUploaded: (file, items) => {
+        void uploadClientPreviewForItems(file, items);
+      },
+      journal,
+      showToast: (message, type, duration) => toast.show(message, type, duration),
+      getLocale: () => locale.value,
+    });
+
     // On native Android, keep the phone storage node subscribed globally so
-    // ActivityJournal reflects live sync transfers on any route, and notify the
-    // Rust node of foreground/background state for battery-aware hub polling.
+    // ActivityJournal reflects live sync transfers on any route, notify the
+    // Rust node of foreground/background state for battery-aware hub polling,
+    // and wire native shell haptics, system-bar contrast, and Share intents.
     let unsubscribePhone: (() => void) | null = null;
+    let disposeNativeShell: (() => void) | null = null;
     let appStateHandle: PluginListenerHandle | null = null;
     let appUnmounted = false;
 
+    watch(
+      () => currentRoute.fullPath,
+      () => {
+        sharedUploadCoordinator.flushPending();
+      },
+    );
+
     onMounted(() => {
       if (Capacitor.getPlatform() !== 'android') return;
+      disposeNativeShell = initNativeShell({
+        onSharedFiles: (payload) => sharedUploadCoordinator.enqueue(payload),
+      });
       const phoneNode = usePhoneNode();
       unsubscribePhone = phoneNode.subscribe();
       void phoneNode.ensureLoaded().then(() => {
@@ -91,6 +129,7 @@ export default defineComponent({
         if (isActive) {
           void phoneNode.refreshPermissions();
           void phoneNode.refreshStatus();
+          sharedUploadCoordinator.flushPending();
         }
       }).then((handle) => {
         if (appUnmounted) {
@@ -103,6 +142,8 @@ export default defineComponent({
 
     onBeforeUnmount(() => {
       appUnmounted = true;
+      disposeNativeShell?.();
+      disposeNativeShell = null;
       unsubscribePhone?.();
       unsubscribePhone = null;
       if (appStateHandle) {
