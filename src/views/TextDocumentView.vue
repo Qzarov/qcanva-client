@@ -223,10 +223,9 @@
       -->
       <div ref="docBodyRef" class="text-doc-body">
         <TextDocumentOutline
-          v-if="viewMode === 'editor'"
-          :is-desktop="outlineIsDesktop"
+          :is-desktop="outlineIsDesktop && viewMode === 'editor'"
           :panel-open="outlinePanelOpen"
-          :mobile-open="outlineMobileOpen"
+          :mobile-open="outlineMobileOpen && viewMode === 'editor'"
           :resizing="outlineResizing"
           :width="outlineWidth"
           :labels="outlineLabels"
@@ -436,7 +435,7 @@
       <!-- The selection bubble. Chrome in the app's themed --ui-* palette,
            like the toolbar; nothing here reaches the Yjs document. -->
       <TextDocumentBubbleMenu
-        v-if="editor && canEditContent && viewMode === 'editor'"
+        v-if="editor && canEditContent"
         :editor="editor"
         :should-show="bubbleShouldShow"
         :tippy-options="bubbleTippyOptions"
@@ -463,7 +462,7 @@
         touches the schema or the selection model itself.
       -->
       <BubbleMenu
-        v-if="editor && canEditContent && viewMode === 'editor'"
+        v-if="editor && canEditContent"
         class="text-doc-table-menu"
         :editor="editor"
         :should-show="tableMenuShouldShow"
@@ -588,6 +587,7 @@
 <script lang="ts">
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { confirmDialog, confirmRestoreRevision, currentAppDialog } from '../composables/appDialog';
+import { currentUploadConflictDialog } from '../composables/uploadConflictDialog';
 import { useViewActivity } from '../composables/useViewActivity';
 import { useTab } from '../tabs/tabContext';
 import { useLivenessChecks } from '../tabs/useLivenessChecks';
@@ -1155,8 +1155,10 @@ export default defineComponent({
     // mobile the link editor is the Teleported bottom sheet, and the in-bubble
     // form is display:none there, so forcing the bubble open would only leave an
     // empty tippy box floating behind the sheet.
-    const bubbleShouldShow = ({ state, from, to }: { state: any; from: number; to: number }) =>
-      (linkEditorOpen.value && !isMobileEditorLayout()) || shouldShowBubbleMenu(state, from, to);
+    const bubbleShouldShow = ({ state, from, to }: { state: any; from: number; to: number }) => {
+      if (viewMode.value !== 'editor') return false;
+      return (linkEditorOpen.value && !isMobileEditorLayout()) || shouldShowBubbleMenu(state, from, to);
+    };
 
     // A native selection menu appears ON SELECTION on both touch (iOS edit menu,
     // Android action bar) AND some desktop browsers (e.g. Yandex on Linux), and
@@ -1189,7 +1191,10 @@ export default defineComponent({
      * shouldShowBubbleMenu is - so the toolbar tracks the cursor moving
      * between cells rather than needing a drag-select first.
      */
-    const tableMenuShouldShow = ({ editor: bubbleEditor }: { editor: Editor }) => bubbleEditor.isActive('table');
+    const tableMenuShouldShow = ({ editor: bubbleEditor }: { editor: Editor }) => {
+      if (viewMode.value !== 'editor') return false;
+      return bubbleEditor.isActive('table');
+    };
 
     /**
      * TABLE MENU POSITION (front task: anchor to the table, not the cell).
@@ -2045,11 +2050,7 @@ export default defineComponent({
       const submittedMarkdown = sourceDraftContent.value;
       sourceSaving.value = true;
       sourceActionError.value = '';
-      try {
-        const payload: TextDocumentPutMarkdownBody = options?.force
-          ? { markdown: submittedMarkdown }
-          : { markdown: submittedMarkdown, expectedRevision: sourceRevision.value };
-        const result = await textDocuments.putMarkdown(resolvedId.value, payload);
+      const applySavedResult = (result: { revision: number; changed?: boolean }) => {
         sourceSavedContent.value = submittedMarkdown;
         sourceRevision.value = result.revision;
         sourceSaveConflict.value = false;
@@ -2060,8 +2061,8 @@ export default defineComponent({
           sourceLastSavedRevision.value = result.revision;
         }
         showToast(t('markdownSaved'), 'success');
-        return true;
-      } catch (err) {
+      };
+      const applySaveError = (err: unknown) => {
         const info = extractMarkdownErrorPayload(err);
         if (info.status === 409 && info.code === 'revision_mismatch') {
           sourceSaveConflict.value = true;
@@ -2071,6 +2072,38 @@ export default defineComponent({
         } else {
           sourceActionError.value = err instanceof Error && err.message ? err.message : t('markdownSaveFailed');
         }
+      };
+      try {
+        const payload: TextDocumentPutMarkdownBody = options?.force
+          ? { markdown: submittedMarkdown }
+          : { markdown: submittedMarkdown, expectedRevision: sourceRevision.value };
+        const result = await textDocuments.putMarkdown(resolvedId.value, payload);
+        applySavedResult(result);
+        return true;
+      } catch (err) {
+        const info = extractMarkdownErrorPayload(err);
+        if (
+          !options?.force
+          && info.status === 409
+          && info.code === 'revision_mismatch'
+          && typeof info.currentRevision === 'number'
+          && typeof info.currentMarkdown === 'string'
+          && info.currentMarkdown === sourceSavedContent.value
+        ) {
+          sourceRevision.value = info.currentRevision;
+          try {
+            const retryResult = await textDocuments.putMarkdown(resolvedId.value, {
+              markdown: submittedMarkdown,
+              expectedRevision: info.currentRevision,
+            });
+            applySavedResult(retryResult);
+            return true;
+          } catch (retryErr) {
+            applySaveError(retryErr);
+            return false;
+          }
+        }
+        applySaveError(err);
         return false;
       } finally {
         sourceSaving.value = false;
@@ -2098,6 +2131,8 @@ export default defineComponent({
         closeLinkActionMenu();
         outlineMobileOpen.value = false;
         viewMode.value = 'source';
+        hasCaret.value = false;
+        editor.value?.commands?.blur?.();
         void loadMarkdownSource();
         return;
       }
@@ -2147,6 +2182,7 @@ export default defineComponent({
         || switchingViewMode
         || confirmingRouteLeave
         || Boolean(currentAppDialog?.value)
+        || Boolean(currentUploadConflictDialog?.value)
       ) return;
       if (event.altKey || event.shiftKey) return;
       if ((event.ctrlKey || event.metaKey) && ((event.key || '').toLowerCase() === 's' || event.code === 'KeyS')) {

@@ -682,4 +682,115 @@ describe('TextDocumentView Markdown source mode', () => {
 
     wrapper.unmount();
   });
+
+  it('keeps BubbleMenu instances mounted across editor <-> source toggles, blurs editor, and suppresses shouldShow in source mode', async () => {
+    const wrapper = await mountView('owner');
+    const vm = wrapper.vm as any;
+
+    const initialMenus = wrapper.findAll('.mock-bubble-menu');
+    expect(initialMenus).toHaveLength(2);
+    const initialNodes = initialMenus.map((m) => m.element);
+
+    const fakeTableEditor = { isActive: (name: string) => name === 'table' };
+    const fakeSelectionState = {
+      selection: {
+        empty: false,
+      },
+      doc: {
+        textBetween: () => 'selected text',
+        resolve: () => ({
+          depth: 1,
+          node: () => ({ type: { spec: { code: false } } }),
+          marks: () => [],
+        }),
+      },
+    };
+
+    expect(vm.tableMenuShouldShow({ editor: fakeTableEditor })).toBe(true);
+    expect(vm.bubbleShouldShow({ state: fakeSelectionState, from: 1, to: 10 })).toBe(true);
+
+    // Switch editor -> source: blur called, BubbleMenus stay mounted (same DOM nodes), shouldShow returns false
+    await wrapper.find('[data-text-doc-mode="source"]').trigger('click');
+    await flushPromises();
+
+    expect(tiptapMock.editorRef.value.commands.blur).toHaveBeenCalled();
+    const sourceMenus = wrapper.findAll('.mock-bubble-menu');
+    expect(sourceMenus).toHaveLength(2);
+    expect(sourceMenus.map((m) => m.element)).toEqual(initialNodes);
+    expect(vm.bubbleShouldShow({ state: fakeSelectionState, from: 1, to: 10 })).toBe(false);
+    expect(vm.tableMenuShouldShow({ editor: fakeTableEditor })).toBe(false);
+
+    // Switch source -> editor: BubbleMenus still same mounted DOM nodes, shouldShow active again
+    await wrapper.find('[data-text-doc-mode="editor"]').trigger('click');
+    await flushPromises();
+
+    const restoredMenus = wrapper.findAll('.mock-bubble-menu');
+    expect(restoredMenus).toHaveLength(2);
+    expect(restoredMenus.map((m) => m.element)).toEqual(initialNodes);
+    expect(vm.bubbleShouldShow({ state: fakeSelectionState, from: 1, to: 10 })).toBe(true);
+    expect(vm.tableMenuShouldShow({ editor: fakeTableEditor })).toBe(true);
+
+    wrapper.unmount();
+  });
+
+  it('transparently retries once on no-op 409 revision_mismatch when currentMarkdown matches saved baseline, but shows conflict banner on real divergence', async () => {
+    const wrapper = await mountView('owner');
+
+    await wrapper.find('[data-text-doc-mode="source"]').trigger('click');
+    await flushPromises();
+
+    const textarea = wrapper.find('[data-text-doc-source-input]');
+    const draftV1 = `${SAMPLE_MD}\n\nLocal addition.`;
+    await textarea.setValue(draftV1);
+
+    // (a) No-op 409: server bumped revision 3 -> 4 with byte-identical Markdown
+    vi.mocked(textDocuments.putMarkdown)
+      .mockRejectedValueOnce(
+        new ApiError(409, 'Revision mismatch', {
+          code: 'revision_mismatch',
+          currentRevision: 4,
+          currentMarkdown: SAMPLE_MD,
+        }),
+      )
+      .mockResolvedValueOnce({ revision: 5, metaRevision: 1, changed: true });
+
+    await wrapper.find('[data-text-doc-source-save]').trigger('click');
+    await flushPromises();
+
+    expect(textDocuments.putMarkdown).toHaveBeenCalledTimes(2);
+    expect(textDocuments.putMarkdown).toHaveBeenNthCalledWith(1, 'doc-1', {
+      markdown: draftV1,
+      expectedRevision: 3,
+    });
+    expect(textDocuments.putMarkdown).toHaveBeenNthCalledWith(2, 'doc-1', {
+      markdown: draftV1,
+      expectedRevision: 4,
+    });
+    expect(wrapper.find('[data-text-doc-source-conflict]').exists()).toBe(false);
+    expect((wrapper.find('[data-text-doc-source-save]').element as HTMLButtonElement).disabled).toBe(true);
+
+    // (b) Real 409: server Markdown actually diverged -> no retry, shows conflict banner
+    vi.mocked(textDocuments.putMarkdown).mockClear();
+    const draftV2 = `${draftV1}\nAnother edit.`;
+    await textarea.setValue(draftV2);
+    vi.mocked(textDocuments.putMarkdown).mockRejectedValueOnce(
+      new ApiError(409, 'Revision mismatch', {
+        code: 'revision_mismatch',
+        currentRevision: 6,
+        currentMarkdown: `${draftV1}\nRemote collaborator line.`,
+      }),
+    );
+
+    await wrapper.find('[data-text-doc-source-save]').trigger('click');
+    await flushPromises();
+
+    expect(textDocuments.putMarkdown).toHaveBeenCalledTimes(1);
+    expect(textDocuments.putMarkdown).toHaveBeenCalledWith('doc-1', {
+      markdown: draftV2,
+      expectedRevision: 5,
+    });
+    expect(wrapper.find('[data-text-doc-source-conflict]').exists()).toBe(true);
+
+    wrapper.unmount();
+  });
 });

@@ -341,6 +341,10 @@ export type DriveFileTextResponse = Override<
 
 export type DriveBindTextDocumentResponse = HubResponse<'/api/drive/files/{id}/bind-text-document', 'post'>;
 
+export type UploadConflictMode = 'keep-both' | 'replace';
+export type DriveCheckUploadConflictsResponse = HubResponse<'/api/drive/folders/{id}/files/check-conflicts', 'post'>;
+export type UploadConflictInfo = ItemOf<DriveCheckUploadConflictsResponse['conflicts']>;
+
 /**
  * A device counts as online when the hub heard from it within this window.
  * A running agent talks to the hub at least once a minute, so three missed
@@ -379,6 +383,13 @@ export interface UploadHandle {
 export interface UploadOptions {
   onProgress?: (percent: number) => void;
   signal?: AbortSignal;
+  onConflict?: UploadConflictMode;
+}
+
+function buildUploadUrl(folderId: string, onConflict?: UploadConflictMode): string {
+  const base = (API_BASE || '').replace(/\/+$/, '');
+  const qs = onConflict ? `?onConflict=${encodeURIComponent(onConflict)}` : '';
+  return `${base}/drive/folders/${encodeURIComponent(folderId)}/files${qs}`;
 }
 
 function buildQueryString(params: Record<string, string | number | undefined | null>): string {
@@ -489,12 +500,13 @@ export function uploadFile(
   const single = Array.isArray(files) ? (files.length === 1 ? files[0]! : null) : files;
   const onProgress = typeof optionsOrProgress === 'function' ? optionsOrProgress : optionsOrProgress?.onProgress;
   const signal = typeof optionsOrProgress === 'object' ? optionsOrProgress?.signal : undefined;
+  const onConflict = typeof optionsOrProgress === 'object' ? optionsOrProgress?.onConflict : undefined;
   if (!single || signal) return xhrUploadFile(folderId, files, optionsOrProgress);
   const token = getAccessToken();
   return uploadNativelyOr(
     single,
     {
-      url: `${(API_BASE || '').replace(/\/+$/, '')}/drive/folders/${encodeURIComponent(folderId)}/files`,
+      url: buildUploadUrl(folderId, onConflict),
       method: 'POST',
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       mode: 'multipart',
@@ -596,10 +608,10 @@ function xhrUploadFile(
   const xhr = createUploadXhr();
   const onProgress = typeof optionsOrProgress === 'function' ? optionsOrProgress : optionsOrProgress?.onProgress;
   const signal = typeof optionsOrProgress === 'object' ? optionsOrProgress?.signal : undefined;
+  const onConflict = typeof optionsOrProgress === 'object' ? optionsOrProgress?.onConflict : undefined;
 
   const promise = new Promise<{ items: DriveItem[] }>((resolve, reject) => {
-    const base = (API_BASE || '').replace(/\/+$/, '');
-    const url = `${base}/drive/folders/${encodeURIComponent(folderId)}/files`;
+    const url = buildUploadUrl(folderId, onConflict);
 
     xhr.open('POST', url, true);
 
@@ -691,6 +703,20 @@ export function bindDriveFileToTextDocument(
   return request<DriveBindTextDocumentResponse>(`/drive/files/${encodeURIComponent(id)}/bind-text-document`, {
     method: 'POST',
   });
+}
+
+/** Check whether candidate upload filenames collide with active files in a folder. */
+export function checkUploadConflicts(
+  folderId: string,
+  names: string[],
+): Promise<DriveCheckUploadConflictsResponse> {
+  return request<DriveCheckUploadConflictsResponse>(
+    `/drive/folders/${encodeURIComponent(folderId)}/files/check-conflicts`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ names }),
+    },
+  );
 }
 
 export const driveApi = {
@@ -872,6 +898,7 @@ export const driveApi = {
   },
 
   uploadFile,
+  checkUploadConflicts,
   downloadDriveFile,
   updateDriveFileText,
   bindDriveFileToTextDocument,

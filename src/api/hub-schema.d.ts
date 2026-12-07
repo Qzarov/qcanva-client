@@ -1290,6 +1290,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/drive/folders/{id}/files/check-conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check whether candidate upload filenames collide with active files in a folder. */
+        post: operations["DriveController_checkUploadConflicts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/drive/folders/{id}/files/register": {
         parameters: {
             query?: never;
@@ -7842,6 +7859,8 @@ export interface operations {
         parameters: {
             query?: {
                 token?: string;
+                /** @description Optional name-collision policy: 'keep-both' appends a numeric suffix, 'replace' updates an unbound file or writable bound .md document in place. */
+                onConflict?: "keep-both" | "replace";
             };
             header?: never;
             path: {
@@ -7874,6 +7893,44 @@ export interface operations {
                             placed: boolean;
                             sizeBytes: number;
                             sortDate: string;
+                            updatedAt: string;
+                        }[];
+                    };
+                };
+            };
+        };
+    };
+    DriveController_checkUploadConflicts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    names: string[];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        conflicts: {
+                            existingId: string;
+                            existingName: string;
+                            /** @enum {string} */
+                            kind: "file" | "text-document" | "read-only-doc";
+                            name: string;
+                            resourceId: string | null;
+                            sizeBytes: number;
                             updatedAt: string;
                         }[];
                     };

@@ -1315,6 +1315,7 @@
 import { ChevronDown, ChevronUp, File as FileIcon, Folder, Plus, SlidersHorizontal, Users, UsersRound } from '@lucide/vue';
 import { defineAsyncComponent, defineComponent, ref, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type Ref } from 'vue';
 import { alertDialog, confirmDelete, confirmDialog, promptDialog } from '../composables/appDialog';
+import { currentUploadConflictDialog, resolveUploadConflicts } from '../composables/uploadConflictDialog';
 import { selectAll, selectRange, selectionKey, toggleSelection } from '../dashboard/selection';
 import { buildZip, canvasFileContent, safeFileName, saveBlob, splitFileName, textDocumentFileContent, uniqueFileName, type ArchiveFile } from '../dashboard/archive';
 import { DEFAULT_TAG_COLOR, genTagId, normalizeCanvas, normalizeHtmlDocument, normalizeInteractiveTemplate, normalizeResourceFolder, normalizeTextDocument } from '../dashboard/resource-normalizers';
@@ -5644,28 +5645,37 @@ export default defineComponent({
       if (!files.length) return [];
       const folderId = await resolveCreateFolderId(explicitFolderId);
       if (!folderId) return [];
+      const { cancelled, plan } = await resolveUploadConflicts(folderId, files);
+      if (cancelled || !plan.length) return [];
       if (folderId !== 'root' && !ownResourceFolders.value.some((folder) => folder.id === folderId)) {
         await refreshFoldersQuietly();
       }
-      const batch = files.map((file) => ({
+      const batch = plan.map(({ file, onConflict, replacedDoc }) => ({
         id: `up-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         file,
         name: file.name,
         size: file.size,
         progress: 0,
         status: 'uploading' as const,
+        onConflict,
+        replacedDoc,
       }));
-      uploads.value = [...batch.map(({ file: _file, ...row }) => row), ...uploads.value];
+      uploads.value = [...batch.map(({ file: _file, onConflict: _onConflict, replacedDoc: _replacedDoc, ...row }) => row), ...uploads.value];
       registerUploadBatch(batch);
       uploadPanelOpen.value = true;
       const uploadedIds: string[] = [];
-      await runDashboardUploads(batch.map(({ id, file }) => ({
+      let replacedTextDoc = false;
+      await runDashboardUploads(batch.map(({ id, file, onConflict, replacedDoc }) => ({
         id,
         start: () => {
-          const handle = driveApi.uploadFile(folderId, file, (percent) => setUploadProgress(id, percent));
+          const onProgress = (percent: number) => setUploadProgress(id, percent);
+          const handle = onConflict
+            ? driveApi.uploadFile(folderId, file, { onProgress, onConflict })
+            : driveApi.uploadFile(folderId, file, onProgress);
           return {
             abort: handle.abort,
             promise: handle.promise.then((res) => {
+              if (replacedDoc) replacedTextDoc = true;
               for (const item of res?.items ?? []) {
                 if (item?.id) uploadedIds.push(item.id);
               }
@@ -5676,7 +5686,16 @@ export default defineComponent({
         },
       })));
       folderFilesRefreshKey.value += 1;
-      refreshFolderFileCounts();
+      if (replacedTextDoc) {
+        if (isLoggedIn) {
+          await load({ showLoading: false });
+        } else {
+          await refreshFoldersQuietly();
+          refreshFolderFileCounts();
+        }
+      } else {
+        refreshFolderFileCounts();
+      }
       if (activeSection.value.kind === 'gallery') {
         refreshGalleryView();
       }
@@ -6056,6 +6075,7 @@ export default defineComponent({
 
     const canDropExternalFiles = computed(() => Boolean(
       isLoggedIn
+      && !currentUploadConflictDialog.value
       && !addDialog.value.open
       && !templatePickerOpen.value
       && !mediaViewer.value
@@ -6396,7 +6416,8 @@ export default defineComponent({
       folderFiles.forget();
       folderFiles.want([...countedFolderIds.value, ...sidebarServerFolderIds.value]);
       sidebarDriveFiles.forget();
-      sidebarDriveFiles.want(sidebarServerFolderIds.value.filter(isTreeExpanded));
+      const sidebarIds = sidebarServerFolderIds.value.filter(isTreeExpanded);
+      sidebarDriveFiles.want(layoutPrefs.showFilesInTree.value ? ['root', ...sidebarIds] : sidebarIds);
     };
 
     const openSubfolderModal = (folder: FolderSummary) => {
@@ -9469,7 +9490,8 @@ export default defineComponent({
         || transferModal.value.open
         || tagSheetOpen.value
         || wishlistShare.value
-        || (typeof document !== 'undefined' && Boolean(document.querySelector('[role="dialog"]:not([data-s2-popover]), .modal-backdrop, .drive-properties-backdrop, [data-explorer-context-menu]')))
+        || Boolean(currentUploadConflictDialog.value)
+        || (typeof document !== 'undefined' && Boolean(document.querySelector('[role="dialog"]:not([data-s2-popover]), [role="alertdialog"], [data-upload-conflict-dialog], .modal-backdrop, .drive-properties-backdrop, [data-explorer-context-menu]')))
       ) {
         return;
       }

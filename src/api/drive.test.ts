@@ -474,4 +474,58 @@ describe('drive API and utilities', () => {
       }
     });
   });
+
+  describe('upload conflict check and onConflict query parameter', () => {
+    it('checkUploadConflicts posts candidate names to /drive/folders/:id/files/check-conflicts', async () => {
+      vi.mocked(request).mockResolvedValueOnce({ conflicts: [] });
+
+      const res = await driveApi.checkUploadConflicts('folder/1', ['notes.md', 'photo.jpg']);
+
+      expect(request).toHaveBeenCalledWith(
+        '/drive/folders/folder%2F1/files/check-conflicts',
+        {
+          method: 'POST',
+          body: JSON.stringify({ names: ['notes.md', 'photo.jpg'] }),
+        },
+      );
+      expect(res).toEqual({ conflicts: [] });
+    });
+
+    it('appends ?onConflict=replace and ?onConflict=keep-both to uploadFile XHR URL when specified', async () => {
+      const originalXHR = window.XMLHttpRequest;
+      const openSpy = vi.fn();
+      const mockXHR: any = {
+        open: openSpy,
+        setRequestHeader: vi.fn(),
+        send: vi.fn(),
+        abort: vi.fn(),
+        getResponseHeader: vi.fn().mockReturnValue('application/json'),
+        upload: {},
+        status: 201,
+        responseText: JSON.stringify({ items: [] }),
+      };
+      const MockCtor = vi.fn(function (this: any) { return mockXHR; });
+      window.XMLHttpRequest = MockCtor as any;
+      try {
+        const file = new File(['# hi'], 'notes.md', { type: 'text/markdown' });
+
+        const h1 = uploadFile('folder-1', file, { onConflict: 'replace' });
+        mockXHR.onload();
+        await h1.promise;
+        expect(openSpy).toHaveBeenLastCalledWith('POST', expect.stringMatching(/\/drive\/folders\/folder-1\/files\?onConflict=replace$/), true);
+
+        const h2 = uploadFile('folder-1', file, { onConflict: 'keep-both' });
+        mockXHR.onload();
+        await h2.promise;
+        expect(openSpy).toHaveBeenLastCalledWith('POST', expect.stringMatching(/\/drive\/folders\/folder-1\/files\?onConflict=keep-both$/), true);
+
+        const h3 = uploadFile('folder-1', file);
+        mockXHR.onload();
+        await h3.promise;
+        expect(openSpy).toHaveBeenLastCalledWith('POST', expect.stringMatching(/\/drive\/folders\/folder-1\/files$/), true);
+      } finally {
+        window.XMLHttpRequest = originalXHR;
+      }
+    });
+  });
 });
