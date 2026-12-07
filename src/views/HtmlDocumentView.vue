@@ -116,100 +116,16 @@
       </div>
     </header>
     <div v-if="cacheStatus" class="resource-cache-status" :class="`resource-cache-status-${cacheStatus.kind}`">{{ cacheStatus.text }}</div>
-    <section v-if="showShare && role === 'owner'" class="share-panel html-share-panel">
-      <div class="share-panel-header">
-        <h3>{{ t('access') }}</h3>
-        <button class="btn-ghost btn-sm" @click="showShare = false">×</button>
-      </div>
-
-      <div class="share-section">
-        <!-- Copying the link is what people open this for: first. -->
-        <template v-if="visibility === 'public'">
-          <div class="share-section-title">{{ t('publicDocumentLink') }}</div>
-          <div class="slug-row" data-share-copy-row>
-            <input :value="publicUrl" class="slug-input" readonly :aria-label="t('publicDocumentLink')" />
-            <button class="btn-ghost btn-sm" @click="copyPublicLink">{{ t('copyBtn') }}</button>
-          </div>
-          <div class="slug-hint">{{ t('publicLinkHint') }}</div>
-        </template>
-        <div class="share-section-title">{{ t('shareLinkSection') }}</div>
-        <div class="slug-row">
-          <span class="slug-prefix">/html/</span>
-          <input
-            v-model="slugInput"
-            class="slug-input"
-            placeholder="my-page"
-            spellcheck="false"
-            autocapitalize="off"
-            autocomplete="off"
-            @keydown.enter="saveSlug"
-          />
-          <button class="btn-ghost btn-sm" :disabled="savingSlug" @click="saveSlug">{{ t('save') }}</button>
-        </div>
-        <div class="slug-hint">{{ t('slugHint') }}</div>
-      </div>
-
-      <div class="share-section">
-        <div class="share-section-title">{{ t('whoCanView') }}</div>
-        <select class="share-visibility-select" v-model="visibility" @change="saveAccessSettings">
-          <option value="private">{{ t('visibilityPrivate') }}</option>
-          <option value="authenticated">{{ t('visibilityAuthOnly') }}</option>
-          <option value="public">{{ t('visibilityPublic') }}</option>
-        </select>
-        <label class="share-checkbox">
-          <input type="checkbox" v-model="allowPublicEdit" @change="saveAccessSettings" />
-          <span>{{ t('allowPublicEditing') }}</span>
-        </label>
-        <!-- An admin took it out of Public: locked; pressing it says why. -->
-        <label class="share-checkbox" :class="{ 'share-checkbox-locked': publicHidden }" data-share-listed @click="publicHidden && (hiddenNote = true)">
-          <input
-            type="checkbox"
-            :checked="listedInPublic && !publicHidden"
-            :disabled="visibility !== 'public' || publicHidden"
-            @change="listedInPublic = ($event.target as HTMLInputElement).checked; saveAccessSettings()"
-          />
-          <span class="share-checkbox-text">
-            {{ t('showInPublic') }}
-            <small v-if="publicHidden && hiddenNote" class="share-hidden-note" role="status" data-share-hidden-by-admin>{{ t('hiddenByAdmin') }}</small>
-          </span>
-        </label>
-      </div>
-
-      <div class="share-section">
-        <div class="share-section-title">{{ t('invitePeople') }}</div>
-        <div class="share-form">
-          <ContactEmailInput v-model.trim="shareEmail" :placeholder="t('email')" :exclude="permissions.map((p) => p.user?.email ?? '')" />
-          <select v-model="shareRole">
-            <option value="read">{{ t('canView') }}</option>
-            <option value="edit">{{ t('canEdit') }}</option>
-          </select>
-          <button @click="doShare">{{ t('inviteBtn') }}</button>
-        </div>
-        <div v-if="permissions.length" class="share-list">
-          <div v-for="p in permissions" :key="p.id" class="share-item">
-            <span>{{ p.user?.email || p.userId }}</span>
-            <span class="share-item-role">{{ p.role === 'edit' ? t('canEdit') : t('canView') }}</span>
-            <button @click="doRevoke(p.userId)">×</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="share-section">
-        <div class="share-section-title">{{ t('passwordAccessSection') }}</div>
-        <label class="share-checkbox">
-          <input type="checkbox" v-model="passwordAccessEnabled" />
-          <span>{{ t('enablePasswordAccess') }}</span>
-        </label>
-        <div v-if="passwordAccessEnabled" class="share-form">
-          <input v-model="passwordAccessPassword" type="password" :placeholder="t('newPasswordPlaceholder')" />
-          <select v-model="passwordAccessRole">
-            <option value="read">{{ t('canView') }}</option>
-            <option value="edit">{{ t('canEdit') }}</option>
-          </select>
-          <button @click="savePasswordAccess">{{ t('save') }}</button>
-        </div>
-      </div>
-    </section>
+    <UnifiedSharePanel
+      v-if="role === 'owner'"
+      :open="showShare"
+      target-type="html-document"
+      :target-id="resolvedId"
+      :title="title || t('access')"
+      @changed="(next) => { slug = next.link?.slug ?? null; }"
+      @feedback="(_kind, msg) => showToast(msg)"
+      @close="showShare = false"
+    />
     <section v-if="showHistory" class="html-history-panel">
       <div class="html-history-list">
         <div class="html-history-head">
@@ -244,8 +160,7 @@
           <iframe
             :srcdoc="historyPreviewSrcdoc"
             class="html-browser-preview"
-            sandbox="allow-same-origin allow-scripts allow-forms"
-            @load="onHistoryPreviewLoad"
+            sandbox=""
           ></iframe>
         </template>
       </div>
@@ -264,7 +179,7 @@
         ref="previewFrame"
         :srcdoc="previewSrcdoc"
         class="html-browser-preview"
-        sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
+        sandbox="allow-scripts allow-forms allow-popups"
         @load="onPreviewLoad"
       ></iframe>
       <div v-else-if="viewMode === 'split' && canEditContent" class="html-editor-grid">
@@ -275,9 +190,10 @@
           spellcheck="false"
         ></textarea>
         <iframe
+          ref="splitPreviewFrame"
           :srcdoc="previewSrcdoc"
           class="html-browser-preview"
-          sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox"
+          sandbox="allow-scripts allow-forms allow-popups"
           @load="onPreviewLoad"
         ></iframe>
       </div>
@@ -312,23 +228,29 @@ import { useReadOnlyNotice } from '../composables/useReadOnlyNotice';
 import { readNativeResourceCache, writeNativeResourceCache } from '../composables/useNativeResourceCache';
 import { createSyncEventStore, syncReasonLabel, type SyncRejectReason } from '../canvas/syncEvents';
 import { downloadHtmlDocument } from '../html/htmlDocumentExport';
-import { serializeDocumentWithFormState } from '../html/formStateSerialization';
-import { captureFrameScroll, restoreFrameScroll } from '../html/scrollRestoration';
-import { bindInPageLinks } from '../html/inPageLinks';
+import {
+  PREVIEW_BRIDGE_CHANNEL,
+  createPreviewBridgeToken,
+  extractImageIdFromSrc,
+  injectPreviewBridge,
+  isBridgeMessageFromFrame,
+  stripPreviewBridgeAndUnmapImages,
+} from '../html/previewBridge';
 import type { FrameScrollPosition } from '../html/scrollRestoration';
 import type { HtmlVisualOp } from '../html/visualHtmlOps';
 import { useI18n } from '../composables/useI18n';
 import { markResourceOpened } from '../composables/useRecentResource';
 import { resolveSyncStatus, useCalmSaving } from '../composables/useCalmSyncStatus';
+import { useSyncActivity } from '../composables/useActivityJournal';
 import { useResourceImageTokens } from '../composables/useResourceImageTokens';
 import { mapHtmlImageUrls } from '../canvas/imageUrls';
 import BackButton from '../components/BackButton.vue';
 import { tabsEnabled } from '../tabs/flag';
 import { Code2, Download, Eye, MoreVertical, Save } from '@lucide/vue';
-import ContactEmailInput from '../components/ContactEmailInput.vue';
 
+import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 export default defineComponent({
-  components: { AccountMenu, BackButton, HtmlVisualEditor, AccessGate, ContactEmailInput, Code2, Download, Eye, MoreVertical, Save },
+  components: { AccountMenu, BackButton, HtmlVisualEditor, AccessGate, UnifiedSharePanel, Code2, Download, Eye, MoreVertical, Save },
   setup() {
     const route = useRoute();
     const router = useRouter();
@@ -390,8 +312,10 @@ export default defineComponent({
     const historyLoading = ref(false);
     const historyItems = ref<any[]>([]);
     const selectedHistory = ref<any | null>(null);
+    const previewBridgeToken = createPreviewBridgeToken();
     const previewSrcdoc = computed(() => {
-      return mapHtmlImageUrls(html.value, 'html-document', resolvedId.value, imageToken.value);
+      const mapped = mapHtmlImageUrls(html.value, 'html-document', resolvedId.value, imageToken.value);
+      return injectPreviewBridge(mapped, previewBridgeToken);
     });
     const historyPreviewSrcdoc = computed(() => {
       return mapHtmlImageUrls(selectedHistory.value?.html || '', 'html-document', resolvedId.value, imageToken.value);
@@ -419,8 +343,15 @@ export default defineComponent({
     const syncEvents = syncEventStore.events;
     const pendingVisualOp = ref<HtmlVisualOp | null>(null);
     const previewFrame = ref<HTMLIFrameElement | null>(null);
+    const splitPreviewFrame = ref<HTMLIFrameElement | null>(null);
     const sourceEditor = ref<HTMLTextAreaElement | null>(null);
     let pendingPreviewScroll: FrameScrollPosition | null = null;
+    type PendingCapture = {
+      resolve: (value: { html: string; scroll: FrameScrollPosition } | null) => void;
+      timer: ReturnType<typeof setTimeout>;
+    };
+    const pendingStateCaptures = new Map<string, PendingCapture>();
+    let captureSeq = 0;
     let htmlSocketInitialized = false;
     const canEditContent = computed(() => role.value === 'owner' || role.value === 'edit');
     const currentUser = computed(() => getCurrentUser());
@@ -470,6 +401,12 @@ export default defineComponent({
       clearPendingOps,
     } = useHtmlSocket(resolvedId);
     const htmlSavingVisible = useCalmSaving(() => saving.value || pendingOpsCount.value > 0);
+    useSyncActivity({
+      groupKey: `sync:html:${id}`,
+      title: () => title.value || t('activityJournalSyncHtmlTitle'),
+      status: () => resolveSyncStatus({ failed: !!syncIssue.value, offline: !htmlWsConnected.value, saving: htmlSavingVisible.value }),
+      detail: () => htmlSyncTitle.value,
+    });
 
     async function load() {
       try {
@@ -504,10 +441,6 @@ export default defineComponent({
         passwordAccessEnabled.value = !!res.document.passwordAccessEnabled;
         passwordAccessRole.value = res.document.passwordAccessRole || 'read';
         role.value = res.role;
-        if (res.role === 'read' && res.document.visibility === 'public') {
-          window.location.replace(`/api/html-documents/${slug.value || id}/stream`);
-          return;
-        }
         // Prettify the address bar: prefer the slug when present.
         const preferred = slug.value || res.document.id;
         if (route.params.id !== preferred) {
@@ -563,15 +496,48 @@ export default defineComponent({
       }
     }
 
-    function syncHtmlFromPreview() {
-      if (viewMode.value !== 'preview') return;
-      const doc = previewFrame.value?.contentDocument;
-      if (!doc?.documentElement) return;
-      html.value = serializeDocumentWithFormState(doc);
+    function requestPreviewState(frame: HTMLIFrameElement | null): Promise<{ html: string; scroll: FrameScrollPosition } | null> {
+      const targetWindow = frame?.contentWindow;
+      if (!targetWindow || typeof targetWindow.postMessage !== 'function') {
+        return Promise.resolve(null);
+      }
+      const requestId = `cap-${++captureSeq}`;
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          pendingStateCaptures.delete(requestId);
+          resolve(null);
+        }, 250);
+        pendingStateCaptures.set(requestId, { resolve, timer });
+        try {
+          targetWindow.postMessage(
+            {
+              channel: PREVIEW_BRIDGE_CHANNEL,
+              token: previewBridgeToken,
+              type: 'capture-state',
+              requestId,
+            },
+            '*',
+          );
+        } catch {
+          clearTimeout(timer);
+          pendingStateCaptures.delete(requestId);
+          resolve(null);
+        }
+      });
     }
 
-    function downloadDocument() {
-      syncHtmlFromPreview();
+    async function syncHtmlFromPreview(captureScroll = false) {
+      if (viewMode.value !== 'preview') return;
+      const captured = await requestPreviewState(previewFrame.value);
+      if (!captured) return;
+      if (captureScroll) {
+        pendingPreviewScroll = captured.scroll;
+      }
+      html.value = stripPreviewBridgeAndUnmapImages(captured.html);
+    }
+
+    async function downloadDocument() {
+      await syncHtmlFromPreview(false);
       downloadHtmlDocument(title.value, html.value);
     }
 
@@ -583,7 +549,7 @@ export default defineComponent({
         link.href = url;
         link.download = `${(title.value || 'qcanva-document').replace(/[\\/:*?"<>|]+/g, '-').trim() || 'qcanva-document'}.pdf`;
         link.click();
-        URL.revokeObjectURL(url);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
       } catch (error: any) {
         showToast(error?.message || 'Failed to export PDF', 'error');
       }
@@ -594,10 +560,7 @@ export default defineComponent({
       saving.value = true;
       const pageScroll = { x: window.scrollX, y: window.scrollY };
       try {
-        if (viewMode.value === 'preview') {
-          pendingPreviewScroll = captureFrameScroll(previewFrame.value);
-        }
-        syncHtmlFromPreview();
+        await syncHtmlFromPreview(viewMode.value === 'preview');
         if (htmlWsConnected.value && title.value === savedSnapshot.value.title) {
           const op = pendingVisualOp.value?.html === html.value
             ? pendingVisualOp.value
@@ -839,59 +802,72 @@ export default defineComponent({
       }
     }
 
-    async function persistChecklistChange(target: HTMLInputElement) {
-      if (target?.type !== 'checkbox' || !target.dataset.checkId) return;
-      await htmlDocuments.checklist(resolvedId.value, target.dataset.checkId, target.checked);
+    async function persistChecklistChange(checkId: string, checked: boolean) {
+      if (!checkId || checkId.length > 128) return;
+      try {
+        await htmlDocuments.checklist(resolvedId.value, checkId, checked);
+      } catch {
+        // Ignore 403/network errors on background checklist toggle sync from preview bridge.
+      }
     }
 
-    async function onPreviewChange(event: Event) {
-      await persistChecklistChange(event.target as HTMLInputElement);
-    }
-
-    function bindPreviewChecklist(event: Event) {
-      const iframe = event.target as HTMLIFrameElement;
-      const doc = iframe.contentDocument;
-      if (!doc) return;
-      doc.addEventListener('change', (changeEvent) => {
-        void persistChecklistChange(changeEvent.target as HTMLInputElement);
-      });
-    }
-
-    function bindFrameInPageLinks(event: Event) {
-      const doc = (event.target as HTMLIFrameElement).contentDocument;
-      if (doc) bindInPageLinks(doc);
-    }
-
-    function attachFrameImageErrors(iframe: HTMLIFrameElement) {
-      const doc = iframe?.contentDocument;
-      if (!doc) return;
-      doc.addEventListener('error', async (event: Event) => {
-        const target = event.target;
-        if (target instanceof HTMLImageElement) {
-          const src = target.getAttribute('src') || '';
-          const match = src.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
-          const imageId = match ? match[1] : '';
-          if (imageId) {
-            await handleImageError(imageId, src);
-          }
+    function onPreviewBridgeMessage(event: MessageEvent) {
+      if (!isBridgeMessageFromFrame(event, [previewFrame.value, splitPreviewFrame.value], previewBridgeToken)) {
+        return;
+      }
+      const data = event.data;
+      if (data.type === 'checklist-change') {
+        if (typeof data.checkId === 'string' && typeof data.checked === 'boolean') {
+          void persistChecklistChange(data.checkId, data.checked);
         }
-      }, true);
-    }
-
-    function onHistoryPreviewLoad(event: Event) {
-      bindFrameInPageLinks(event);
-      attachFrameImageErrors(event.target as HTMLIFrameElement);
+        return;
+      }
+      if (data.type === 'image-error') {
+        const src = typeof data.src === 'string' ? data.src : '';
+        const imageId = extractImageIdFromSrc(src);
+        if (imageId) {
+          void handleImageError(imageId, src);
+        }
+        return;
+      }
+      if (data.type === 'state-captured' && typeof data.requestId === 'string') {
+        const pending = pendingStateCaptures.get(data.requestId);
+        if (!pending) return;
+        pendingStateCaptures.delete(data.requestId);
+        clearTimeout(pending.timer);
+        if (typeof data.html === 'string') {
+          const scroll: FrameScrollPosition = {
+            x: typeof data.scroll?.x === 'number' && Number.isFinite(data.scroll.x) ? data.scroll.x : 0,
+            y: typeof data.scroll?.y === 'number' && Number.isFinite(data.scroll.y) ? data.scroll.y : 0,
+          };
+          pending.resolve({ html: data.html, scroll });
+        } else {
+          pending.resolve(null);
+        }
+      }
     }
 
     function onPreviewLoad(event: Event) {
-      bindPreviewChecklist(event);
-      bindFrameInPageLinks(event);
       const iframe = event.target as HTMLIFrameElement;
-      attachFrameImageErrors(iframe);
       const scroll = pendingPreviewScroll;
       if (!scroll) return;
       pendingPreviewScroll = null;
-      requestAnimationFrame(() => restoreFrameScroll(iframe, scroll));
+      requestAnimationFrame(() => {
+        try {
+          iframe?.contentWindow?.postMessage(
+            {
+              channel: PREVIEW_BRIDGE_CHANNEL,
+              token: previewBridgeToken,
+              type: 'restore-scroll',
+              x: scroll.x,
+              y: scroll.y,
+            },
+            '*',
+          );
+        } catch {
+          // Preview iframe may have unmounted before scroll restore ran.
+        }
+      });
     }
 
     async function loadPermissions() {
@@ -988,12 +964,19 @@ export default defineComponent({
       window.addEventListener('keydown', onEditorKeydown);
       window.addEventListener('keydown', closeBarMenusOnEscape);
       window.addEventListener('click', closeBarMenus);
+      window.addEventListener('message', onPreviewBridgeMessage);
     });
     onBeforeUnmount(() => {
       if (cacheStatusTimeout) clearTimeout(cacheStatusTimeout);
+      for (const pending of pendingStateCaptures.values()) {
+        clearTimeout(pending.timer);
+        pending.resolve(null);
+      }
+      pendingStateCaptures.clear();
       window.removeEventListener('keydown', onEditorKeydown);
       window.removeEventListener('keydown', closeBarMenusOnEscape);
       window.removeEventListener('click', closeBarMenus);
+      window.removeEventListener('message', onPreviewBridgeMessage);
     });
     return {
       toggleBarMenu, closeBarMenus, tabMode: tabsEnabled(),
@@ -1004,13 +987,13 @@ export default defineComponent({
       showSyncEvents, syncEvents, syncReasonLabel, formatSyncEventTime, pendingVisualOp,
       requestingAccess, accessRequestSent, showShare, shareEmail,
       shareRole, permissions, checkingResourcePassword,
-      passwordAccessEnabled, passwordAccessPassword, passwordAccessRole, saving, previewFrame, sourceEditor,
+      passwordAccessEnabled, passwordAccessPassword, passwordAccessRole, saving, previewFrame, splitPreviewFrame, sourceEditor,
       showHistory, showHtmlActions, showExportMenu, historyLoading, historyItems, selectedHistory, restoringHistory,
-      save, saveAccessSettings, savePasswordAccess, onPreviewChange, bindPreviewChecklist, onPreviewLoad, onHistoryPreviewLoad, doShare,
+      save, saveAccessSettings, savePasswordAccess, onPreviewLoad, doShare,
       slug, slugInput, savingSlug, saveSlug, publicUrl, copyPublicLink,
       doRevoke, requestHtmlAccess, loginWithHtmlPassword, formatHtml, wrapSelection, insertSnippet, notifyReadOnlyEditAttempt,
       downloadDocument, exportPdfDocument, loadHistory, toggleHistory, openHistoryEntry, restoreSelectedHistory,
-      imageToken, resolvedId, previewSrcdoc, historyPreviewSrcdoc, handleImageError,
+      imageToken, resolvedId, previewSrcdoc, historyPreviewSrcdoc, handleImageError, showToast,
     };
   },
 });

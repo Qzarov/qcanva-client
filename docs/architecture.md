@@ -1,0 +1,339 @@
+> Сверено с `q-space` @ e972b2a + `fix/t028-markdown-ui-polish`, 2026-12-07.
+
+# Архитектура веб-клиента QCanva (qcanva-client)
+
+Веб-клиент QCanva — клиентское приложение системы Q Space, реализованное на **Vue 3, Vite и TypeScript**. Приложение собирается как веб-SPA для современных браузеров и компилируется в нативное Android-приложение через **Capacitor**.
+
+Общая схема всей распределённой системы Q Space приведена в хабе: [docs/architecture/system.md](https://github.com/Qzarov/canvas-server-back/blob/q-space/docs/architecture/system.md).
+
+---
+
+## 1. Маршрутизация и структура страниц
+
+Маршрутизатор сконфигурирован в [`src/router/index.ts`](../src/router/index.ts). Тонкая настройка ремонтирования компонентов при смене пути вынесена в [`src/router/view-remount.ts`](../src/router/view-remount.ts).
+
+### Таблица маршрутов
+
+| Путь маршрута | Имя маршрута | Компонент представления | Ограничения и Guards |
+|---|---|---|---|
+| `/login` | `login` | `src/views/LoginView.vue` | Публичный |
+| `/register` | `register` | `src/views/RegisterView.vue` | Публичный |
+| `/` | `landing` | `src/views/LandingView.vue` | Публичный |
+| `/dashboard` | `dashboard` | `src/views/DashboardView.vue` | Доступен гостям (публичный режим) и пользователям |
+| `/drive` | `drive` | `src/views/DriveView.vue` | `meta: { requiresAuth: true }` |
+| `/drive/trash` | `drive-trash` | *Redirect* на `/dashboard?section=trash` (`src/components/dashboard/DashboardTrash.vue`) | `meta: { requiresAuth: true }` |
+| `/drive/devices` | `drive-devices` | `src/views/DriveDevicesView.vue` | `meta: { requiresAuth: true }` |
+| `/drive/:folderId` | `drive-folder` | `src/views/DriveView.vue` | `meta: { requiresAuth: true }` |
+| `/html-docs` | `html-docs` | *Redirect* на `/dashboard?type=html` | `meta: { requiresAuth: true }` |
+| `/edit/html/:id` | `html-document` | `src/views/HtmlDocumentView.vue` | Публичный (проверка прав и AccessGate внутри) |
+| `/settings` | `settings` | `src/views/SettingsView.vue` | `meta: { requiresAuth: true }` |
+| `/html-settings` | — | *Redirect* на `/settings?section=html` | Публичный редирект для обратной совместимости |
+| `/docs/:id` | `text-document` | `src/views/TextDocumentView.vue` | Публичный (проверка прав и AccessGate внутри) |
+| `/templates/:id` | `interactive-template` | `src/views/BoardTemplateView.vue` | `meta: { requiresAuth: true }` (внутри делегирует к `WishlistTemplateView.vue` для вишлиста и `InteractiveTemplateView.vue` для листа персонажа) |
+| `/w/:token` | `public-wishlist` | `src/views/PublicWishlistView.vue` | Публичный (анонимное бронирование подарков по `X-Wishlist-Claims` / `X-Wishlist-Claim-Token`) |
+| `/mcp` | — | *Redirect* на `/settings?section=mcp` | Публичный редирект для MCP-клиентов |
+| `/admin` | `admin` | `src/views/AdminView.vue` | `meta: { requiresAuth: true }` — клиент пускает любого вошедшего; роль admin/superadmin проверяет хаб (`AdminGuard`), иначе запросы страницы получают 403 |
+| `/plugins` | `plugins` | `src/views/PluginsView.vue` | `meta: { requiresAuth: true }` |
+| `/downloads` | `downloads` | `src/views/DownloadsView.vue` | Публичный (доступен гостям и вошедшим пользователям) |
+| `/canvas/:id` | `canvas` | `src/views/CanvasView.vue` | Публичный (проверка прав и AccessGate внутри) |
+
+### Хуки маршрутизатора и ремонтирование
+
+- **`router.beforeEach`**: Проверяет флаг `to.meta.requiresAuth`. Если токен отсутствует (`isAuthenticated() === false`), перенаправляет на `/login` с сохранением `redirect`-параметра.
+- **`router.afterEach`**: Сбрасывает базовый заголовок вкладки окна в `QCanva`. Если активна система вкладок (`tabsEnabled()`), регистрирует вкладку за текущим пользователем через `ensureTabsFor()` и активирует её через `showTab(to)`.
+- **Точечное ремонтирование (`viewKeyFor`)**: Чтобы избежать мерцания экрана при смене UUID на человекочитаемый Slug (канонизация URL), глобальный ключ по всему пути не используется. Ремонтирование по полному пути (`REMOUNT_ON_PATH_CHANGE`) включено **только для текстовых документов** (`text-document`), так как смена ID документа требует пересоздания экземпляра TipTap, ProseMirror и Y.Doc. Канвасы и HTML-документы переключают содержимое через `watch`.
+
+---
+
+## 2. Представления (Views) и ключевые компоненты
+
+### Представления (`src/views/`)
+
+- `src/views/LoginView.vue`: форма аутентификации пользователя по email и паролю с поддержкой перенаправления.
+- `src/views/RegisterView.vue`: форма создания нового аккаунта с именем, email и паролем.
+- `src/views/LandingView.vue`: публичная посадочная страница с информацией о сервисе и ссылками на вход.
+- `src/views/DashboardView.vue`: главное рабочее пространство с лентой недавних ресурсов, деревом папок, тегами и поиском.
+- `src/views/DriveView.vue`: файловый менеджер облачного диска Q Space с поддержкой папок, загрузки файлов и фотоальбомов.
+- `src/components/dashboard/DashboardTrash.vue`: секция корзины удалённых файлов диска в дашборде (`/dashboard?section=trash`) с возможностью восстановления и окончательного удаления.
+- `src/views/DriveDevicesView.vue`: центр управления безопасностью Q Control (ЦУП), мониторинг устройств синхронизации и утерянных файлов.
+- `src/views/HtmlDocumentView.vue`: редактор и изолированный предпросмотр HTML-документов с поддержкой PDF-экспорта и чекбоксов.
+- `src/views/SettingsView.vue`: экран настроек аккаунта, тем оформления, языка, MCP-токенов и параметров ИИ-генерации.
+- `src/views/TextDocumentView.vue`: совместный rich-text редактор TipTap + Yjs с поддержкой slash-команд, оглавления, упоминаний, обратных ссылок и переключателя режимов `Редактор | Исходник MD` (чтение/правка сырого `.md` с YAML frontmatter через `GET/PUT /api/text-documents/:id/markdown`, явное сохранение с `expectedRevision`, обработка конфликта `409 revision_mismatch` и подтверждение сброса несохранённых правок).
+- `src/views/BoardTemplateView.vue`: контейнер интерактивных шаблонов, направляющий к канбан-доске, листу персонажа или вишлисту.
+- `src/views/InteractiveTemplateView.vue`: интерактивный лист персонажа D&D 5e с режимами Setup и Play, дайсроллером и привязкой к канвасу.
+- `src/views/WishlistTemplateView.vue`: экран вишлиста для владельца, редактора и читателя (`/templates/:id`) с оптимистичным редактированием, «Спалить сюрприз» и управлением доступом.
+- `src/views/PublicWishlistView.vue`: публичная страница вишлиста (`/w/:token`) для анонимных гостей (бронирование/отмена через браузерные claim-токены) и read-only баннер для владельца.
+- `src/views/AdminView.vue`: консоль администратора для управления пользователями, квотами хранилища и доступом к истории канвасов.
+- `src/views/PluginsView.vue`: информационное представление об управлении плагинами непосредственно внутри ресурсов.
+- `src/views/DownloadsView.vue`: витрина скачивания клиентов Q Space (`/downloads`) для Linux (`qspace-agent` с `latest.json`, `install.sh` и прямыми бинарниками `x86_64`/`aarch64`), Android (прямой APK при наличии `VITE_ANDROID_APK_URL` или GitHub Releases) и планируемых десктопных сборок (Windows / macOS).
+- `src/views/CanvasView.vue`: бесконечный совместный холст (whiteboard) с узлами, стрелками, рисованием, линейкой и встроенным чатом.
+
+### Ключевые компоненты (`src/components/`)
+
+- `src/components/AccessGate.vue`: экран ввода пароля или отправки заявки владельцу при блокировке 401/403.
+- `src/components/AccessRequestDialog.vue`: модальный диалог отправки запроса на чтение или редактирование закрытого ресурса.
+- `src/components/ActivityJournal.vue`: глобальный плавающий виджет журнала фоновых процессов в правом нижнем углу (компактная пилюля со счётчиком и общим прогрессом, раскрывающийся список задач загрузки, скачивания, массовых операций, синхронизации и обработки медиа с кнопками отмены и очистки, перетаскиваемый по экрану с сохранением позиции через `useExplorerLayoutPrefs().setActivityJournalPos`); подавляет дублирующие локальные панели (`DashboardUploadPanel`, `DashboardUploadBadge`, `DashboardStatusOverlays`, `DriveUploadPanel`).
+- `src/components/AccountMenu.vue`: меню профиля пользователя с переключением темы, переходом в настройки и выходом.
+- `src/components/AppDialogHost.vue`: глобальный хост очереди модальных окон приложения (alert, confirm, prompt).
+- `src/components/UploadConflictDialogHost.vue`: глобальный хост модального окна разрешения конфликтов имён при загрузке файлов (`src/composables/uploadConflictDialog.ts`: «Заменить», «Оставить оба», «Отмена», поддержка `text-document` с заметкой про Историю и защита `read-only-doc`).
+- `src/components/BackButton.vue`: кнопка возврата на предыдущий экран с индикатором открытых вкладок.
+- `src/canvas/CanvasColorMenu.vue`: выпадающее меню выбора цветов заливки, границ и текста узлов канваса.
+- `src/canvas/CanvasDrawingPanel.vue`: плавающая панель инструментов свободного рисования и геометрических фигур на канвасе.
+- `src/components/CanvasLoader.vue`: ядро визуализации бесконечного канваса, рендеринга узлов, соединений и курсоров соавторов.
+- `src/components/CanvasRulerSettings.vue`: модальное окно настройки единиц измерения (метры/футы) и масштаба совместной линейки.
+- `src/components/ChatPanel.vue`: боковая панель группового чата канваса с цитированием сообщений и ссылками на узлы.
+- `src/components/DriveDeviceFolderDialog.vue`: диалог инспекции правил репликации и подсчёта файлов папки на конкретном устройстве.
+- `src/components/DriveDeviceRemoveDialog.vue`: диалог подтверждения отзыва/отключения устройства из центра Q Control.
+- `src/components/DriveFileProperties.vue`: панель свойств файла с хешем SHA-256, метаданными, репликами и действиями телефона.
+- `src/components/HubOverrideField.vue`: отладочное поле ввода для переключения URL хаба во время выполнения.
+- `src/components/LanguageToggle.vue`: компактная кнопка переключения языка интерфейса (RU / EN).
+- `src/components/MarkdownDocumentViewer.vue`: полноэкранный просмотрщик и редактор непривязанных `.md`-файлов (оформленный в стиле `TextDocumentView.vue`) с санитизированным рендерингом Markdown (`src/documents/markdown-viewer.ts`), оглавлением, переключением «Просмотр / Исходный код», прямым сохранением на Q Disk (`PUT /api/drive/files/:id/text` с `expectedHash` и баннером конфликта `409 hash_mismatch`) или Яндекс Диск, скачиванием и ленивой привязкой in-place к совместному текстовому документу (`POST /api/drive/files/:id/bind-text-document`, для внешних/read-only `.md` — импорт копией); для загруженных `.qdoc`-архивов в Проводнике и на Диске доступно действие импорта (`POST /api/text-documents/import-qdoc`).
+- `src/components/UnifiedSharePanel.vue`: единая Liquid Glass slide-over панель доступа для всех типов целей (`canvas`, `text-document`, `html-document`, `interactive-template`, `file`, `folder`, `space`, `yandex_ref`) с контекстными возможностями (`capabilities`), двойным режимом Яндекс.Диска (`yadi.sk` + `unpublish` и Q Space), паролем, сроком действия, перевыпуском ссылки, email-грантами и конвертацией `share_bundle` в альбом.
+- `src/views/SharedView.vue`: публичная / гостевая страница `/s/:token` без обязательной авторизации с поддержкой `locked: 'auth' | 'password'`, автовыбором представления (`media` / `files` / `resource`) и скачиванием.
+- `src/components/dashboard/DashboardMyLinks.vue`: раздел сайдбара «Мои ссылки» (`qspace:my-links`) для управления исходящими ссылками, подборками (`share_bundle`) и опубликованными объектами Яндекс.Диска.
+- `src/api/shares.ts`: клиент единого API шаринга (`/api/shares/*`, `/api/s/:token/*`).
+- `src/components/ThemeMenu.vue`: плавающее меню быстрого выбора темы оформления для публичных экранов.
+- `src/components/ThemeSelector.vue`: селектор темы оформления (Светлая, Тёмная, Системная).
+- `src/components/ToastContainer.vue`: всплывающие уведомления (тосты) об успехе, ошибках или системных событиях.
+- `src/components/board/BoardEditor.vue`: рабочая область канбан-доски с перетаскиванием колонок, карточек и привязкой документов (доступ настраивается через `src/components/UnifiedSharePanel.vue`).
+- `src/components/wishlist/` (`WishlistBoard.vue`, `WishlistHero.vue`, `WishlistCard.vue`, `WishlistRichText.vue`, `WishlistItemModal.vue`, `WishlistHeaderModal.vue`, `WishlistReserveModal.vue`, `WishlistSpoilModal.vue`, `WishlistShareModal.vue`): доска вишлиста, карточки подарков и диалоги управления/бронирования/доступа поверх общих `src/components/ui/` примитивов.
+- `src/components/DriveItemsView.vue`, `src/components/DriveItemCard.vue`: отображение сетки и списка файлов `/drive` с пакетным запросом миниатюр карточек через `driveApi.getThumbLinks` (`POST /api/drive/thumbs/links`) для картинок, видео, PDF, EPUB и текстовых файлов с фоллбеком на типовые иконки.
+- `src/components/dashboard/DashboardSidebar.vue`: единый сворачиваемый и изменяемый по ширине (`160..440 px`, `< 110 px` сворачивает) сайдбар без узкого Activity Bar с плашкой `Главная`, единым деревом (`Q Space` → `shared`/`public`/`home`, `Clouds` → Яндекс Диск / Telegram скоро, `Альбомы` с компактной кнопкой `+`, `Корзина`), нижним переключателем режимов `[ Файлы | Медиа ]`, футером (`AccountMenu` + кнопка `Устройства и синк` с индикатором онлайна), авто-раскрытием при наведении перетаскивания (450 мс) и слотом `#gallery-sidebar`.
+- `src/components/dashboard/ExplorerInlineSearch.vue`: единая inline-строка поиска `S2` (`Ctrl+K`) для шапок `Файлы` и `Медиа` со снимаемой пилюлей области (`в: <название> ×` / `Backspace` → глобальный поиск), телепортируемым Liquid Glass выпадающим меню, чипами типов (`all | folder | doc | pdf | media`), смысловыми ML-метками без `#` и мгновенными результатами.
+- `src/components/dashboard/ExplorerHeadroomBar.vue`: верхняя панель 46 px с авто-скрытием при прокрутке (Headroom), кнопкой раскрытия свёрнутого сайдбара `◧`, навигационными стрелками, единым поиском `ExplorerInlineSearch.vue` и иконочным переключателем вида.
+- `src/components/dashboard/ExplorerMobileTabBar.vue`: нижняя капсульная панель переключения режимов на мобильных экранах Capacitor Android (`Главная | Файлы | Медиа | Меню`).
+- `src/components/dashboard/ExplorerTableView.vue`: сортируемая таблица Windows Explorer без колонки чекбоксов с поддержкой `Click` / `Ctrl` / `Shift` / `Shift+↑↓` и группового Drag & Drop.
+- `src/components/dashboard/ExplorerContextMenu.vue`, `src/components/dashboard/ExplorerDragBadge.vue`: плавающее контекстное меню одиночных/групповых действий и пилюля счётчика перетаскиваемой группы объектов.
+- `src/components/dashboard/DashboardAddDialog.vue`: диалог создания и загрузки (6 плиток `3×2`: Канвас, Документ, HTML, Шаблон, Папка, Альбом и большая drag-and-drop зона загрузки).
+- `src/components/dashboard/DashboardSpace.vue`: представление альбома с двойным видом («Лента / Таблица»), фильтрацией по дереву и настройкой доступа через `src/components/UnifiedSharePanel.vue`.
+- `src/components/dashboard/DashboardYandexDisk.vue`: просмотр и управление файлами и папками подключённого Яндекс Диска внутри дашборда.
+- `src/components/dashboard/DashboardViewToggle.vue`: строго иконочный переключатель режима отображения (`explorer`: плитка/таблица; `album`: лента/таблица).
+- `src/components/dashboard/InteractiveTemplatePicker.vue`: диалог выбора типа интерактивного шаблона или импорта персонажа из JSON.
+- `src/components/photos/DrivePhotos.vue`: контейнер Галереи в стиле macOS Photos (верхняя панель без стрелок навигации: «Квадраты/Пропорции», ползунок масштаба `72..280 px`, сегменты `Годы | Месяцы | Дни`, бейдж `(N ✕)`, `ⓘ`, `↑ Поделиться`, `♡ Избранное`, поиск по смыслу, контекстное меню группы и изменяемая по ширине панель свойств).
+- `src/components/photos/GallerySidebar.vue`, `src/components/photos/GalleryPeopleGrid.vue`: боковая панель Галереи (`Фото`, `Альбомы`, `Папки хранилища` с авто-подсветкой выбранного файла) и сетка портретов людей.
+- `src/components/photos/PhotosViewBar.vue`, `src/components/photos/usePhotosView.ts`: плавающая кнопка многоключевой сортировки и выбора подписей плиток, синхронизированная с Headroom.
+- `src/components/photos/PhotosFeed.vue`, `src/components/photos/photoGridLayout.ts`, `src/components/photos/groupTitle.ts`, `src/components/photos/PhotosGroupHead.vue`: виртуализированная стена фото (`gap: 2px`, режимы `square`/`ratio`, `Ctrl+wheel`/pinch zoom, спокойный одиночный клик без зелёной галочки, групповые галочки при `2+` выделенных, marquee и Group DnD).
+- `src/components/photos/PhotosScrubber.vue`: слайдер по датам/группам внутри ленты.
+- `src/components/photos/PhotosSearchGrid.vue`: плоская сетка результатов поиска (`photosApi.search`) без групп и слайдера.
+- `src/components/photos/PhotoPanel.vue`: панель свойств фото в стиле Liquid Glass (`photosApi.details/edit/albums`).
+- `src/components/photos/PhotoViewer.vue`: полупрозрачный просмотр фото и видео (`backdrop-filter: blur(22px)`, закрытие кликом по фону, независимая боковая панель `ⓘ` и нижняя лента миниатюр Filmstrip).
+- `src/components/photos/usePhotoSelectionActions.ts`: действия переноса, добавления в альбом и удаления для выделенных фото.
+- `src/components/settings/McpTokensPanel.vue`: панель выпуска и управления личными токенами доступа по протоколу MCP.
+- `src/components/tabs/TabsButton.vue`: кнопка со счётчиком вкладок для вызова панели переключения активных ресурсов на Android.
+
+---
+
+## 3. Состояние приложения (State Management)
+
+> [!IMPORTANT]
+> **В клиенте нет Pinia и Vuex**: использование внешних библиотек управления состоянием исключено. Состояние распределено по **модульным реактивным синглтонам** (`reactive`, `ref`, `shallowRef`) и composables-функциям.
+
+### Модульные синглтоны состояния
+
+1. **Реестр вкладок приложения** — [`src/tabs/registry.ts`](../src/tabs/registry.ts):
+   - Хранит список открытых вкладок: `const state = reactive<State>({ tabs: [], aliases: {}, activeKey: null })`.
+   - Кэширует вкладки пользователя (до 8 вкладок, до 3 одновременно бодрствующих страниц в `<KeepAlive>`), персистится в `localStorage['qcanva:tabs:<userId>']`.
+2. **Память скролла спящих вкладок** — [`src/tabs/scrollMemory.ts`](../src/tabs/scrollMemory.ts):
+   - Хранит смещения скролла: `const positions = new Map<Element, { top: number; left: number }>()`.
+   - Предотвращает сброс прокрутки DOM-элементов браузером при засыпании вкладки и восстанавливает позицию при пробуждении.
+3. **Очередь системных диалогов** — [`src/composables/appDialog.ts`](../src/composables/appDialog.ts):
+   - Очередь диалогов: `const queue = shallowRef<AppDialogEntry[]>([])`.
+   - Обеспечивает асинхронные вызовы `confirmDialog()`, `alertDialog()`, `promptDialog()`, `confirmDelete()`.
+4. **Система всплывающих тостов** — [`src/composables/useToast.ts`](../src/composables/useToast.ts):
+   - Список уведомлений: `const toasts = ref<Toast[]>([])`.
+   - Управляет временем отображения и авто-закрытием всплывающих сообщений.
+5. **Тема оформления** — [`src/composables/useTheme.ts`](../src/composables/useTheme.ts):
+   - Предпочтение темы: `const preference = ref<ThemePreference>(...)`.
+   - Синхронизирует выбор пользователя (`light`, `dark`, `system`) с системным медиа-запросом и классами корневого элемента `document.documentElement`.
+6. **Языковая локаль** — [`src/composables/useI18n.ts`](../src/composables/useI18n.ts):
+   - Текущий язык: `const locale = ref<UiLocale>(initialLocale())`.
+   - Синхронизирует значение с атрибутом `<html lang="...">` и хранилищем `localStorage['qcanva:locale']`.
+7. **Стек кнопки «Назад» (Android Back Button)** — [`src/composables/useBackHandler.ts`](../src/composables/useBackHandler.ts):
+   - Стек обработчиков: `const handlers: BackHandler[] = []`.
+   - Реализует структуру LIFO: открытые диалоги, шторки и подпапки закрываются по кнопке «Назад» раньше, чем произойдёт выход из приложения или смена роута.
+8. **Локальная нода хранения телефона** — [`src/composables/usePhoneNode.ts`](../src/composables/usePhoneNode.ts):
+   - Модульное состояние: `availability`, `snapshot`, `permissions`, `policy`, `liveDownloads = reactive(new Map())`.
+   - Управляет состоянием встроенного в Android Rust-агента хранения.
+9. **Кэш подписанных токенов миниатюр фото** — [`src/api/photos.ts`](../src/api/photos.ts):
+   - Кэш токенов: `const tokenCache = new Map<string, { token: string; expiresAt: number }>()` (пачки до 500 хэшей, запас 60 с).
+   - Кеширует временные токены для отображения картинок Immich через защищённые URL без отправки Bearer-заголовка в `<img src>`.
+10. **Журнал фоновых процессов** — [`src/composables/useActivityJournal.ts`](../src/composables/useActivityJournal.ts):
+   - Модульный реестр задач `tasks = ref<ActivityTask[]>([])` (`upload`, `download`, `bulk`, `sync`, `media`) с прогрессом `0..100` или `null` (indeterminate), статусами (`running` / `done` / `error` / `cancelled`), взвешенным общим прогрессом активной волны, отменой (`cancelTask` / `AbortController`) и мостом `useSyncActivity()` для редакторов.
+11. **Настройки раскладки и групповой Drag & Drop** — [`src/composables/useExplorerLayoutPrefs.ts`](../src/composables/useExplorerLayoutPrefs.ts), [`src/composables/useExplorerGroupDnd.ts`](../src/composables/useExplorerGroupDnd.ts):
+   - Модульный синглтон `useExplorerLayoutPrefs` персистит `qspace:viewMode`, `qspace:albumView`, `qspace:sidebarCollapsed`, `qspace:sidebarWidth`, `qspace:lastExplorerRoute`, `qspace:showFilesInTree`, `qspace:galleryAspectMode`, `qspace:photoTileH`, `qspace:activityJournalPos` и `qspace:favorites` в `localStorage` и держит состояние `headroomHidden`.
+   - `useExplorerGroupDnd` хранит `activeDrag`, `dragCursor`, `dropTarget`, `springHoverId` и таймер авто-раскрытия папок `SPRING_EXPAND_DELAY_MS = 450`.
+   - [`src/composables/useExplorerWorkspaceHelpers.ts`](../src/composables/useExplorerWorkspaceHelpers.ts) предоставляет чистые функции построения/разрешения путей (`buildExplorerPath`, `resolveExplorerPath`) и нормализации строк таблицы (`buildFolderExplorerTableRows`).
+
+---
+
+## 4. API-слой (`src/api/*`)
+
+Все HTTP-запросы к бэкенд-хабу централизованы в директории `src/api/`. Базовый URL формируется динамически через `resolveApiBase()` и по умолчанию имеет глобальный префикс `/api`. Все защищённые запросы автоматически добавляют заголовок `Authorization: Bearer <token>`.
+
+### Карта модулей API и доменов хаба
+
+| Файл модуля | Домен хаба / Назначение | Экспортируемые клиенты и функции |
+|---|---|---|
+| [`src/api/client.ts`](../src/api/client.ts) | Базовый транспорт, авторизация, канвасы, документы, теги, папки, вишлисты, MCP | `request()`, `auth`, `resourceFolders`, `canvas`, `htmlDocuments`, `textDocuments`, `interactiveTemplates`, `wishlists`, `plugins`, `accessRequests`, `tags`, `mcpTokens`, `recentResources`, `uploadImage()` |
+| [`src/api/drive.ts`](../src/api/drive.ts) | Диск Q Disk, файлы, папки, корзина, безопасность Q Control, устройства | `driveApi`, `uploadFile()`, `checkUploadConflicts()`, `downloadDriveFile()`, `resolveDownloadUrl()`, утилиты размеров и реплик |
+| [`src/api/downloads.ts`](../src/api/downloads.ts) | Публичная раздача сборок `qspace-agent` и ссылка на Android APK | `fetchAgentManifest()`, `parseAgentManifest()`, `agentInstallCommand()`, `agentBinaryUrl()`, `getAndroidApkUrl()` |
+| [`src/api/photos.ts`](../src/api/photos.ts) | Фото: лента, поиск, альбомы, сведения о фото, предпочтения вида, токены миниатюр | `photosApi`, `hubPhotosApi`, `renditionUrl()`, `isSearchUnavailable()`, `isPhotosEnabled()` |
+| [`src/api/clientMediaUpload.ts`](../src/api/clientMediaUpload.ts) | Фоновая загрузка клиентских миниатюр и базовых метаданных после `uploadFile()` | `uploadClientThumbnail()`, `uploadClientMediaMeta()`, `uploadClientPreviewForFile()`, `uploadClientPreviewForItems()` |
+| [`src/utils/clientMediaPreview.ts`](../src/utils/clientMediaPreview.ts) | Чистый TS-генератор ~250px миниатюр (Canvas) и парсер базового JPEG EXIF / длительности видео | `generateClientMediaPreview()`, `parseJpegExif()`, `isSupportedClientMedia()` |
+| [`src/api/photos.mock.ts`](../src/api/photos.mock.ts) | Генератор мок-данных фото для разработки и тестов без хаба | `createPhotosMock()`, `renditionUrlMock()` |
+| [`src/api/admin.ts`](../src/api/admin.ts) | Консоль администратора: лимиты файлов, квоты хранилища | `adminRequest()`, `adminApi` |
+| [`src/api/hubOverride.ts`](../src/api/hubOverride.ts) | Отладочный резолв адреса хаба и WebSocket-ориджина | `resolveApiBase()`, `resolveWsOrigin()`, `isHubOverrideAllowed()`, `normalizeHubOverride()` |
+| [`src/api/hubSwitch.ts`](../src/api/hubSwitch.ts) | Безопасная смена сервера с обязательным сбросом JWT токена | `applyHubOverride()` |
+| [`src/api/public-origin.ts`](../src/api/public-origin.ts) | Вычисление канонического домена для ссылок общего доступа | `getPublicOrigin()` (защита от `https://localhost` в Capacitor) |
+| [`src/api/hub-schema.d.ts`](../src/api/hub-schema.d.ts) | Типы API хаба, сгенерированные `openapi-typescript` из схемы хаба `canvas-server-back/docs/api/openapi.json`. Руками не править | `paths`, `operations`, `components` |
+| [`src/api/hub-types.ts`](../src/api/hub-types.ts) | Выборки из сгенерированной схемы для модулей `src/api/*` | `HubResponse`, `HubBody`, `HubQuery`, `HubSchema`, `ItemOf`, `Refine` |
+
+### Типы API хаба из схемы OpenAPI
+
+Хаб строит схему OpenAPI из кода (`npm run openapi:export`, файл [`canvas-server-back/docs/api/openapi.json`](https://github.com/Qzarov/canvas-server-back/blob/q-space/docs/api/openapi.json)). Клиент генерирует из неё типы командой `npm run api:types` → `src/api/hub-schema.d.ts`. Модули `src/api/*` не описывают ответы и тела хаба руками, а выводят их из схемы через [`src/api/hub-types.ts`](../src/api/hub-types.ts):
+
+- `HubResponse<'/api/drive/limits', 'get'>` — JSON успешного ответа; `HubBody<…>` — тело запроса; `HubQuery<…>` — query-параметры. Пути — как в схеме, с префиксом `/api`.
+- `Refine<T, { kind: DriveItemKind }>` — сгенерированный тип с уточнёнными полями (союз литералов вместо `string`). Уточнять можно только поле, которое есть в схеме, и только совместимым типом.
+- Где клиент ждёт не то, что объявил хаб, тип собирается через `Omit<…> & { … }` с комментарием `// расходится со схемой хаба` или `// нет в схеме хаба`; где схема ответ не описывает — остаётся ручной тип с комментарием `// схема хаба не описывает …`.
+
+Поэтому, когда хаб меняет ответ, после перегенерации типов `npm run build` падает в `src/api/*` или в местах использования, а не молча в рантайме.
+
+Ограничения схемы хаба: в большинстве объектов нет списка `required`, поэтому генерация идёт с `--properties-required-by-default` — объявленное поле считается обязательным, `nullable` даёт `| null`. DTO тел без `@ApiProperty` генерируются как `Record<string, never>`.
+
+Переведены `drive.ts` и `admin.ts`; `client.ts`, `photos.ts` пока на ручных типах.
+
+---
+
+## 5. Реальное время и совместная работа (Realtime / Collaboration)
+
+Клиент взаимодействует с WebSocket-сервером хаба на базе библиотеки **Socket.IO**. Каждому типу совместного ресурса выделен изолированный неймспейс (`${WS_URL}/<namespace>`).
+
+### Таблица пространств имён WebSocket
+
+| Ресурс | Namespace | Движок / Протокол | Ключевые события | Composable |
+|---|---|---|---|---|
+| Канвас | `/canvas-ws` | Операционные трансформации (`canvas-op`) с откатом к snapshot | `join-canvas`, `canvas-op`, `canvas-update`, `cursor-move`, `ruler-update`, `chat-send` | [`src/composables/useCanvasSocket.ts`](../src/composables/useCanvasSocket.ts) |
+| Текстовые документы | `/text-docs-ws` | Yjs CRDT + TipTap (`y-prosemirror`, awareness) | `join-text-document`, `text-doc-update`, `text-doc-awareness`, `text-doc-room-state` | [`src/composables/useTextDocumentSocket.ts`](../src/composables/useTextDocumentSocket.ts) |
+| Канбан-доски | `/boards-ws` | Секвенционированные ревизии операций доски | `join-board`, `board-op`, `board-op-applied`, `board-op-ack`, `board-room-state` | [`src/composables/useBoardSocket.ts`](../src/composables/useBoardSocket.ts) |
+| Листы персонажей | `/character-sheets-ws` | Replay-движок поверх подтверждённого состояния | `join-sheet`, `sheet-op`, `sheet-applied`, `sheet-roll`, `sheet-rolled` | [`src/composables/useCharacterSheetSocket.ts`](../src/composables/useCharacterSheetSocket.ts) |
+| HTML-документы | `/html-ws` | Ревизионные операции изменений HTML | `join-html`, `html-op`, `html-op-ack`, `html-room-state` | [`src/composables/useHtmlSocket.ts`](../src/composables/useHtmlSocket.ts) |
+
+### Особенности реализации совместной работы
+
+1. **Yjs CRDT в текстовых документах**: Текст хранится в виде двоичного Y.Doc. Изменения транслируются как base64-кодированные бинарные diff-пакеты (`text-doc-update`). Курсоры и выделения соавторов передаются через протокол Awareness без сохранения в историю документа.
+2. **Канвас: гибридный OT и Snapshot Fallback**: При нормальной связи канвас шлёт точечные мутации `canvas-op`. При сетевых коллизиях, задержках ack или разрыве связи включается circuit breaker, сбрасывающий состояние в полный слепок `canvas-update` / `resync`.
+3. **Лист D&D: Deterministic Replay**: Во избежание гонок при бросках кубиков и списании хитпоинтов клиент никогда не применяет удалённые операции напрямую к оптимистичному состоянию. Локальный интерфейс вычисляется путём накатывания очереди неподтверждённых локальных операций на серверную ревизию (`confirmedRevision`).
+
+---
+
+## 6. Интернационализация (i18n)
+
+Интернационализация реализована в единственном файле [`src/composables/useI18n.ts`](../src/composables/useI18n.ts) без привлечения сторонних библиотек.
+
+- **Поддерживаемые языки**: Русский (`ru`) и Английский (`en`).
+- **Структура словаря**: `export const messages = { ru: { ... }, en: { ... } } as const;`.
+- **Строгая проверка типов**: Тип ключа определён как `export type MessageKey = keyof typeof messages.en;`. TypeScript на этапе сборки контролирует, что каждый добавленный ключ присутствует в обоих словарях.
+- **Хранение**: Выбранный язык хранится в `localStorage['qcanva:locale']`. По умолчанию язык определяется по заголовку браузера (`navigator.language.startsWith('ru') ? 'ru' : 'en'`).
+- **Синхронизация с DOM**: При смене локали обновляется атрибут `<html lang="...">`, что обеспечивает корректные переносы слов и работу скринридеров.
+
+---
+
+## 7. Переменные окружения и флаги (`VITE_*`)
+
+*(Приведены только имена и влияние на поведение; значения и секреты опущены согласно правилам)*
+
+| Имя переменной | Где используется в коде | Назначение и влияние на поведение |
+|---|---|---|
+| `VITE_API_URL` | [`src/api/hubOverride.ts`](../src/api/hubOverride.ts) | Базовый URL хаба по умолчанию при сборке (например, `http://localhost:3001/api`), если не задан оверрайд |
+| `VITE_CANONICAL_ORIGIN` | [`src/api/public-origin.ts`](../src/api/public-origin.ts) | Канонический домен сервиса для формирования публичных ссылок общего доступа (предотвращает утечку localhost) |
+| `VITE_ALLOW_HUB_OVERRIDE` | [`src/api/hubOverride.ts`](../src/api/hubOverride.ts), [`capacitor.config.ts`](../capacitor.config.ts) | При значении `1` включает UI смены адреса хаба в настройках и разрешает Mixed Content (HTTP) в WebView Android для отладки на стендах |
+| `VITE_PHOTOS_ENABLED` | [`src/api/photos.ts`](../src/api/photos.ts) | Фича-флаг: при значении `1` включает раздел «Фото» и переключатель «Файлы/Фото» на Диске |
+| `VITE_PHOTOS_MOCK` | [`src/api/photos.ts`](../src/api/photos.ts) | Мок-флаг: при значении `1` подставляет локальные сгенерированные фото, папки и альбомы вместо API фото хаба |
+| `VITE_ANDROID_APK_URL` | [`src/api/downloads.ts`](../src/api/downloads.ts) | Необязательный прямой URL APK-файла Android для кнопки скачивания на `/downloads` (иначе показывается ссылка на GitHub Releases) |
+
+---
+
+## 8. Сборка Android и Capacitor
+
+Приложение адаптировано под сборку в нативный APK/AAB для Android с использованием **Capacitor 8**.
+
+- **Конфигурация ([`capacitor.config.ts`](../capacitor.config.ts))**:
+  - `appId`: `pro.qzarov.qcanva`, `webDir`: `dist`.
+  - `androidScheme`: `https`. Внутренний WebView загружает веб-ресурсы с локального адреса `https://localhost`.
+  - `CapacitorHttp`: встроенный HTTP-плагин активирован, поэтому все стандартные вызовы `fetch()` выполняются через нативный сетевой стек Android, минуя ограничения CORS WebView.
+  - `allowMixedContent`: динамически включается, если сборка производилась с `VITE_ALLOW_HUB_OVERRIDE=1` (для локальных стендов без SSL).
+  - `loggingBehavior: 'none'`: отключает вывод аргументов нативных плагинов Capacitor в `logcat` (исключает утечку JWT / заголовков авторизации в debug-сборках); debug-сборка использует `applicationIdSuffix ".debug"` (`pro.qzarov.qcanva.debug`) для совместной установки рядом с релизным APK.
+- **Спящий режим и вкладки ([`src/tabs/`](../src/tabs/))**:
+  - На мобильных устройствах открытые документы и канвасы преобразуются во вкладки, управляемые динамическими хостами (`TabHost.ts`) внутри `<KeepAlive :include="liveHostNames">`.
+  - При сворачивании вкладки вызывается хук сна (`useViewActivity`), который отключает фоновые таймеры и слушатели, а `src/tabs/scrollMemory.ts` запоминает позицию скролла.
+- **Встроенная нода хранения (`qspace-agent`)**:
+  - Пакет Android включает нативный плагин `QSpaceAgent` ([`src/native/qspaceAgent.ts`](../src/native/qspaceAgent.ts)), связывающийся через UniFFI с ядром синхронизации на Rust (`libqspace_ffi.so`, `retrySync`, `setAppForeground`, расширенные метрики очередей и ошибок).
+  - Демон работает в Android Foreground Service (`QSpaceAgentService`, тип `connectedDevice` с фильтрацией сетевых переключений `NetworkChangeFilter` и ограниченными wake/Wi-Fi локами на время передач), а управление и диагностика ноды отображаются в `DrivePhoneStorage.vue` внутри раздела «Устройства» (`DriveDevicesView.vue`).
+
+---
+
+## 9. Тестирование
+
+### Unit и компонентные тесты (Vitest)
+- **Конфигурация**: [`vitest.config.ts`](../vitest.config.ts), расширяет базовый [`vite.config.ts`](../vite.config.ts).
+- **Файл окружения**: [`src/test-setup.ts`](../src/test-setup.ts) добавляет jsdom-заглушки `Element.prototype.scrollIntoView` и `Range.prototype.getClientRects` / `getBoundingClientRect`.
+- **Изоляция зависимостей**: В блоке `server.deps.inline` принудительно трансформируются `tippy.js`, `@tiptap/vue-3`, `@tiptap/extension-bubble-menu`, `@tiptap/extension-drag-handle`, что устраняет проблемы ESM/CJS резолвинга в среде Node.js.
+- **Запуск**: `npm run test:unit -- --maxWorkers=2` (согласно [docs/rules.md](rules.md)).
+
+### Скриншотные регрессионные тесты (Playwright)
+- **Конфигурация**: [`playwright.config.ts`](../playwright.config.ts).
+- **Область проверки**: Регрессионные тесты тем оформления и цветовых палитр (`tests/theme.visual.spec.ts`).
+- **Параметры проверки**: `maxDiffPixelRatio: 0.01`, автоматический запуск dev-сервера на порту 4175 с отключением анимаций.
+- **Запуск**: `npm run test:visual`.
+
+---
+
+## 10. Потоки данных приложения
+
+```mermaid
+flowchart TD
+    subgraph UI["Пользовательский интерфейс (Views & Components)"]
+        V_DASH["DashboardView.vue"]
+        V_CANVAS["CanvasView.vue"]
+        V_DOC["TextDocumentView.vue"]
+        V_HTML["HtmlDocumentView.vue"]
+        V_DRIVE["DriveView.vue / DriveDevicesView.vue"]
+        V_BOARD["BoardTemplateView.vue / InteractiveTemplateView.vue / WishlistTemplateView.vue / PublicWishlistView.vue"]
+    end
+
+    subgraph State["Модульное состояние (Composables & Singletons)"]
+        S_TABS["Реестр вкладок (src/tabs/registry.ts)"]
+        S_I18N["Локаль i18n (src/composables/useI18n.ts)"]
+        S_THEME["Тема (src/composables/useTheme.ts)"]
+        S_DIALOG["Очередь диалогов (src/composables/appDialog.ts)"]
+        S_PHONE["Нода Android (src/composables/usePhoneNode.ts)"]
+        S_WS_CANVAS["useCanvasSocket.ts"]
+        S_WS_DOC["useTextDocumentSocket.ts (Yjs CRDT)"]
+        S_WS_BOARD["useBoardSocket.ts"]
+        S_WS_SHEET["useCharacterSheetSocket.ts"]
+    end
+
+    subgraph API["Слой взаимодействия с API (src/api/*)"]
+        A_CLIENT["src/api/client.ts (request, auth, resources)"]
+        A_DRIVE["src/api/drive.ts (driveApi, uploadFile)"]
+        A_PHOTOS["src/api/photos.ts (photosApi, mediaApi)"]
+        A_ADMIN["src/api/admin.ts (adminApi)"]
+        A_ORIGIN["src/api/hubOverride.ts & public-origin.ts"]
+    end
+
+    subgraph Hub["Серверный хаб (canvas-server-back)"]
+        H_HTTP["REST API (/api/*)"]
+        H_WS["Socket.IO Namespaces (/canvas-ws, /text-docs-ws, etc.)"]
+        H_STORAGE["Файловое хранилище S3 / Диск"]
+    end
+
+    UI --> State
+    UI --> API
+    State --> API
+    S_WS_CANVAS -.->|WebSocket| H_WS
+    S_WS_DOC -.->|WebSocket Yjs| H_WS
+    S_WS_BOARD -.->|WebSocket| H_WS
+    S_WS_SHEET -.->|WebSocket| H_WS
+    API -->|CapacitorHttp / fetch| H_HTTP
+    H_HTTP --> H_STORAGE
+```

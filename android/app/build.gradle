@@ -104,6 +104,12 @@ android {
         }
     }
     buildTypes {
+        debug {
+            // Coexists side-by-side with release-signed pro.qzarov.qcanva on
+            // physical devices without uninstalling or wiping production data.
+            applicationIdSuffix ".debug"
+            versionNameSuffix "-debug"
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'

@@ -36,14 +36,16 @@ vi.mock('../api/photos', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/photos')>();
   return {
     ...actual,
-    isPhotosMock: vi.fn(() => false),
     // Photos is behind VITE_PHOTOS_ENABLED; most tests here run the build that has it.
     isPhotosEnabled: vi.fn(() => true),
+    isPhotosMock: vi.fn(() => false),
     photosApi: {
-      getBuckets: vi.fn().mockResolvedValue({ buckets: [] }),
-      getBucket: vi.fn().mockResolvedValue({ month: '', items: [] }),
+      summary: vi.fn().mockResolvedValue({ groups: [] }),
+      items: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
       search: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
-      getPeople: vi.fn().mockResolvedValue({ people: [] }),
+      albums: vi.fn().mockResolvedValue([]),
+      getPreference: vi.fn().mockResolvedValue(null),
+      putPreference: vi.fn().mockResolvedValue(undefined),
     },
   };
 });
@@ -57,6 +59,7 @@ vi.mock('../api/drive', async (importOriginal) => {
       getFolder: vi.fn(),
       getFolderItems: vi.fn(),
       search: vi.fn(),
+      checkUploadConflicts: vi.fn().mockResolvedValue({ conflicts: [] }),
       uploadFile: vi.fn(),
       getDownloadLink: vi.fn(),
       renameFile: vi.fn(),
@@ -65,6 +68,9 @@ vi.mock('../api/drive', async (importOriginal) => {
       restoreFile: vi.fn(),
       getTrash: vi.fn(),
       getFileMeta: vi.fn(),
+      updateDriveFileText: vi.fn(),
+      bindDriveFileToTextDocument: vi.fn(),
+      getThumbLinks: vi.fn().mockResolvedValue({ links: {} }),
       listDevices: vi.fn(),
     },
   };
@@ -82,6 +88,8 @@ vi.mock('../api/client', async (importOriginal) => {
     },
     textDocuments: {
       create: vi.fn(),
+      replaceContent: vi.fn(),
+      importQdoc: vi.fn(),
     },
   };
 });
@@ -232,9 +240,7 @@ describe('DriveView', () => {
     route.query = {};
     replace.mockClear();
     vi.mocked(isPhotosEnabled).mockReturnValue(true);
-    vi.mocked(photosApi.getBuckets).mockResolvedValue({ buckets: [] });
-    vi.mocked(photosApi.getBucket).mockResolvedValue({ month: '', items: [] });
-    vi.mocked(photosApi.getPeople).mockResolvedValue({ people: [] });
+    vi.mocked(photosApi.summary).mockResolvedValue({ groups: [] });
     vi.mocked(photosApi.search).mockResolvedValue({ items: [], nextCursor: null });
 
     vi.mocked(driveApi.getFolder).mockResolvedValue(mockRootFolder);
@@ -273,6 +279,7 @@ describe('DriveView', () => {
       deletedAt: null,
       replicas: [],
     });
+    vi.mocked(driveApi.getThumbLinks).mockResolvedValue({ links: {} });
     vi.mocked(driveApi.listDevices).mockResolvedValue([]);
     resetPhoneNodeState();
     phoneAgent.isAvailable.mockResolvedValue({
@@ -565,30 +572,17 @@ describe('DriveView', () => {
     expect(textDocuments.create).toHaveBeenCalledWith({ title: 'Untitled document', folderId: 'folder-altay' });
   });
 
-  it('renders DrivePhotos in Photos tab with correct folderId, supports tab switch and query view=photos', async () => {
+  it('renders DrivePhotos in the Photos tab and loads the feed summary', async () => {
     const wrapper = mountDriveView();
     await flushPromises();
 
-    // Click "Фото" tab
     await wrapper.get('[data-tab="photos"]').trigger('click');
     await flushPromises();
 
     expect(wrapper.find('[data-photos-tab]').exists()).toBe(true);
     expect(wrapper.find('[data-drive-photos]').exists()).toBe(true);
-    expect(photosApi.getBuckets).toHaveBeenCalledWith({ folderId: null, personId: null });
-
-    // When route.params.folderId is set, photosApi.getBuckets is called with that folderId
-    route.params = { folderId: 'folder-altay' };
-    vi.mocked(driveApi.getFolder).mockResolvedValue(mockSubfolder);
-    const subfolderWrapper = mountDriveView();
-    await flushPromises();
-
-    await subfolderWrapper.get('[data-tab="photos"]').trigger('click');
-    await flushPromises();
-
-    expect(subfolderWrapper.find('[data-photos-tab]').exists()).toBe(true);
-    expect(subfolderWrapper.find('[data-drive-photos]').exists()).toBe(true);
-    expect(photosApi.getBuckets).toHaveBeenCalledWith({ folderId: 'folder-altay', personId: null });
+    expect(photosApi.summary).toHaveBeenCalled();
+    expect(wrapper.get('[data-photos-title]').text()).toBe('Фото');
   });
 
   it('clicking [data-view-switch-photos] calls router.replace with query {view:"photos"}', async () => {
@@ -853,6 +847,78 @@ describe('DriveView', () => {
     clickSpy.mockRestore();
   });
 
+  it('displays .md files like documents, opens them in MarkdownDocumentViewer on click instead of downloading, and preserves download in the actions menu', async () => {
+    route.params = { folderId: 'folder-altay' };
+    vi.mocked(driveApi.getFolder).mockResolvedValue(mockSubfolder);
+    vi.mocked(driveApi.getFolderItems).mockResolvedValue({
+      items: [
+        {
+          kind: 'file',
+          id: 'file-md-1',
+          name: 'Маршрут Алтай.md',
+          mime: 'text/markdown',
+          sizeBytes: 1024,
+          sortDate: '2026-10-15T10:00:00Z',
+          updatedAt: '2026-10-15T10:00:00Z',
+          ownerId: 'user-1',
+          folderId: 'folder-altay',
+        },
+      ],
+      nextCursor: null,
+    });
+    vi.mocked(driveApi.getDownloadLink).mockResolvedValue({
+      url: '/api/drive/files/file-md-1?token=md-token-1',
+      expiresAt: '2026-10-16T12:00:00Z',
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('# День 1\n\nПрилёт в Горно-Алтайск.', { status: 200 }),
+    );
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    const wrapper = mountDriveView();
+    await flushPromises();
+
+    const mdCard = wrapper.get('[data-drive-item="file-md-1"]');
+    expect(mdCard.attributes('data-file-kind')).toBe('markdown');
+    expect(mdCard.find('.drive-card-doc-mock').exists()).toBe(true);
+    expect(mdCard.find('[data-resource-kind="text-document"]').exists()).toBe(true);
+
+    // Clicking the card opens the in-app Markdown viewer without downloading
+    await mdCard.trigger('click');
+    await flushPromises();
+
+    expect(clickSpy).not.toHaveBeenCalled();
+    expect(fetchSpy).toHaveBeenCalledWith('http://localhost:3001/api/drive/files/file-md-1?token=md-token-1', undefined);
+    const viewer = wrapper.get('[data-markdown-viewer]');
+    expect(viewer.get('[data-md-title]').text()).toBe('Маршрут Алтай');
+    expect(viewer.get('[data-md-content]').text()).toContain('Прилёт в Горно-Алтайск.');
+
+    // "Visual editor" binds the Q Disk Markdown file in place without cloning via textDocuments.create
+    vi.mocked(driveApi.bindDriveFileToTextDocument).mockResolvedValueOnce({
+      id: 'doc-from-md',
+      slug: null,
+      title: 'Маршрут Алтай',
+      revision: 1,
+      alreadyBound: false,
+    });
+    await viewer.get('[data-md-open-as-doc]').trigger('click');
+    await flushPromises();
+    expect(driveApi.bindDriveFileToTextDocument).toHaveBeenCalledWith('file-md-1');
+    expect(textDocuments.create).not.toHaveBeenCalled();
+    expect(textDocuments.replaceContent).not.toHaveBeenCalled();
+    expect(push).toHaveBeenCalledWith('/docs/doc-from-md');
+    expect(wrapper.find('[data-markdown-viewer]').exists()).toBe(false);
+
+    // Download via the card's ⋯ actions menu still triggers a browser download
+    await wrapper.get('[data-file-menu-btn="file-md-1"]').trigger('click');
+    await wrapper.get('[data-action="download"]').trigger('click');
+    await flushPromises();
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+
+    clickSpy.mockRestore();
+    fetchSpy.mockRestore();
+  });
+
   it('file menu has accessible names, renames via promptDialog and PATCH, and trashes via confirmDialog and DELETE', async () => {
     route.params = { folderId: 'folder-altay' };
     vi.mocked(driveApi.getFolder).mockResolvedValue(mockSubfolder);
@@ -1070,6 +1136,7 @@ describe('in English', () => {
       promise: Promise.resolve({ items: [] }),
       abort: vi.fn(),
     });
+    vi.mocked(driveApi.getThumbLinks).mockResolvedValue({ links: {} });
     vi.mocked(driveApi.listDevices).mockResolvedValue([]);
     resetPhoneNodeState();
     phoneAgent.isAvailable.mockResolvedValue({
@@ -1129,5 +1196,98 @@ describe('in English', () => {
     await flushPromises();
     await wrapper.get('[data-file-menu-btn="file-doc-1"]').trigger('click');
     expect(wrapper.find('[data-action="phone-fetch"]').exists()).toBe(false);
+  });
+
+  it('supports Q Disk direct markdown save, in-place lazy bind, and manual .qdoc import in DriveView', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('# Drive Note\n\nBody', { status: 200 }));
+    route.params = { folderId: 'folder-altay' };
+    vi.mocked(driveApi.getFolder).mockResolvedValue(mockSubfolder);
+    vi.mocked(driveApi.getFolderItems).mockResolvedValue({
+      items: [
+        {
+          kind: 'file',
+          id: 'file-md-1',
+          name: 'Notes.md',
+          mime: 'text/markdown',
+          sizeBytes: 42,
+          sortDate: '2026-10-15T12:00:00Z',
+          updatedAt: '2026-10-15T12:00:00Z',
+          ownerId: 'user-1',
+          folderId: 'folder-altay',
+          hash: 'sha-drive-1',
+        },
+        {
+          kind: 'file',
+          id: 'file-qdoc-1',
+          name: 'OldDoc.qdoc',
+          mime: 'application/octet-stream',
+          sizeBytes: 300,
+          sortDate: '2026-10-15T12:00:00Z',
+          updatedAt: '2026-10-15T12:00:00Z',
+          ownerId: 'user-1',
+          folderId: 'folder-altay',
+        },
+      ],
+      nextCursor: null,
+    });
+    vi.mocked(driveApi.getDownloadLink).mockResolvedValue({ url: '/api/drive/files/file-md-1?token=t', expiresAt: '' });
+    vi.mocked(driveApi.updateDriveFileText).mockResolvedValue({
+      id: 'file-md-1',
+      kind: 'file',
+      name: 'Notes.md',
+      mime: 'text/markdown',
+      sizeBytes: 50,
+      sortDate: '2026-10-15T12:00:00Z',
+      updatedAt: '2026-10-15T12:01:00Z',
+      ownerId: 'user-1',
+      folderId: 'folder-altay',
+      placed: true,
+      hash: 'sha-drive-2',
+    });
+    vi.mocked(driveApi.bindDriveFileToTextDocument).mockResolvedValue({
+      id: 'doc-bound-1',
+      slug: 'notes-bound',
+      title: 'Notes',
+      revision: 1,
+      alreadyBound: false,
+    });
+    vi.mocked(textDocuments.importQdoc).mockResolvedValue({
+      deletedSource: false,
+      document: { id: 'doc-qdoc-1', slug: 'old-doc', title: 'OldDoc' } as any,
+    });
+
+    const wrapper = mountDriveView();
+    await flushPromises();
+
+    // Open .md file -> edit in source mode -> save directly via updateDriveFileText
+    await wrapper.get('[data-drive-item="file-md-1"]').trigger('click');
+    await flushPromises();
+    await flushPromises();
+
+    await wrapper.get('[data-md-mode="source"]').trigger('click');
+    await wrapper.get('[data-md-source]').setValue('# Drive Note v2');
+    await wrapper.get('[data-md-save]').trigger('click');
+    await flushPromises();
+
+    expect(driveApi.updateDriveFileText).toHaveBeenCalledWith('file-md-1', {
+      content: '# Drive Note v2',
+      expectedHash: 'sha-drive-1',
+    });
+
+    // Click Visual editor CTA -> in-place bind without calling textDocuments.create
+    await wrapper.get('[data-md-open-as-doc]').trigger('click');
+    await flushPromises();
+    expect(driveApi.bindDriveFileToTextDocument).toHaveBeenCalledWith('file-md-1');
+    expect(textDocuments.create).not.toHaveBeenCalled();
+    expect(push).toHaveBeenCalledWith('/docs/notes-bound');
+
+    // Manual .qdoc import from file actions menu
+    await wrapper.get('[data-file-menu-btn="file-qdoc-1"]').trigger('click');
+    await wrapper.get('[data-action="import-qdoc"]').trigger('click');
+    await flushPromises();
+    expect(textDocuments.importQdoc).toHaveBeenCalledWith({ fileId: 'file-qdoc-1', deleteSource: false });
+    expect(push).toHaveBeenCalledWith('/docs/old-doc');
+
+    fetchSpy.mockRestore();
   });
 });

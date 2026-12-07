@@ -1,4 +1,5 @@
 import { request } from './client';
+import type { HubBody, HubResponse } from './hub-types';
 
 export async function adminRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
   return request<T>(path, options);
@@ -20,6 +21,7 @@ export interface HiddenPublicResource {
 
 export type AdminSettingsSource = 'db' | 'env' | 'default';
 
+// схема хаба не описывает ответ
 export interface AdminStorageUsage {
   usedBytes: number;
   blobs: number;
@@ -30,6 +32,7 @@ export interface AdminStorageUsage {
   freeBytes: number | null;
 }
 
+// схема хаба не описывает ответ
 export interface AdminSettings {
   driveMaxFileBytes: number;
   driveMaxFileBytesDefault: number;
@@ -37,6 +40,9 @@ export interface AdminSettings {
   /** Absent on a hub that predates the usage report. */
   storage?: AdminStorageUsage;
 }
+
+export type AdminMediaSettings = HubResponse<'/api/admin/settings/media', 'get'>;
+export type UpdateAdminMediaSettingsBody = Partial<HubBody<'/api/admin/settings/media', 'patch'>>;
 
 export const adminApi = {
   /** Out of the Public directory for everyone; the owner cannot list it again. The link still opens it. */
@@ -56,9 +62,22 @@ export const adminApi = {
     return adminRequest<AdminSettings>('/admin/settings');
   },
 
+  // схема хаба не описывает тело
+  // схема хаба не описывает ответ
   updateSettings(body: { driveMaxFileBytes?: number | null; storageCapacityBytes?: number | null }): Promise<AdminSettings | { ok: boolean }> {
     return adminRequest<AdminSettings | { ok: boolean }>('/admin/settings', {
       method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  },
+
+  getMediaSettings(): Promise<AdminMediaSettings> {
+    return adminRequest<AdminMediaSettings>('/admin/settings/media');
+  },
+
+  updateMediaSettings(body: UpdateAdminMediaSettingsBody): Promise<AdminMediaSettings> {
+    return adminRequest<AdminMediaSettings>('/admin/settings/media', {
+      method: 'PATCH',
       body: JSON.stringify(body),
     });
   },

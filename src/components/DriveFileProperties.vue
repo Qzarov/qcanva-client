@@ -1,18 +1,23 @@
 <template>
   <div
     class="drive-properties-backdrop"
+    :style="sheetDrag.backdropStyle.value"
     data-properties-backdrop
     @click.self="emit('close')"
   >
     <div
+      ref="dialogEl"
       class="drive-properties-dialog"
+      :class="{ 'is-sheet-dragging': sheetDrag.isActive.value }"
+      :style="sheetDrag.sheetStyle.value"
       role="dialog"
       aria-modal="true"
       aria-labelledby="drive-properties-title"
       tabindex="-1"
       @keydown.esc="emit('close')"
     >
-      <div class="drive-properties-header">
+      <div class="drive-properties-grabber" data-sheet-handle aria-hidden="true"></div>
+      <div class="drive-properties-header" data-sheet-handle>
         <h2 id="drive-properties-title" class="drive-properties-title">
           {{ meta?.name || fileName || '' }}
         </h2>
@@ -35,7 +40,7 @@
         <p class="drive-properties-error-msg">{{ error }}</p>
       </div>
 
-      <div v-else-if="meta" class="drive-properties-content">
+      <div v-else-if="meta" ref="contentEl" class="drive-properties-content">
         <div class="drive-properties-meta-grid">
           <div class="drive-properties-meta-row">
             <span class="drive-properties-meta-label">{{ t('fileSize') }}</span>
@@ -148,9 +153,12 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Cloud, Download, HardDrive, Eraser, House, Laptop, Smartphone, TriangleAlert, X } from '@lucide/vue';
 import { driveApi, formatFileSize, hubHoldsCopy, type DriveDevice, type DriveFileMeta } from '../api/drive';
+import { LAYOUT, useMediaQuery } from '../composables/layoutMedia';
 import { useI18n } from '../composables/useI18n';
 import { replicaPlaces, type ReplicaPlace } from './driveReplicaPlaces';
+import { registerBackHandler } from '../composables/useBackHandler';
 import { phoneErrorText, phoneEvictText, phoneFetchText, usePhoneNode } from '../composables/usePhoneNode';
+import { useSheetDragPhysics } from '../composables/useSheetDragPhysics';
 
 const props = defineProps<{
   fileId: string;
@@ -164,6 +172,15 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+const dialogEl = ref<HTMLElement | null>(null);
+const contentEl = ref<HTMLElement | null>(null);
+const isCompactViewport = useMediaQuery(LAYOUT.canvasCompact);
+const sheetDrag = useSheetDragPhysics({
+  sheetEl: dialogEl,
+  scrollEl: contentEl,
+  enabled: isCompactViewport,
+  onClose: () => emit('close'),
+});
 
 const loading = ref(true);
 const error = ref<string | null>(null);
@@ -258,13 +275,21 @@ watch(() => props.fileId, () => {
   phoneRefused.value = false;
 });
 
+let unregisterBack: (() => void) | null = null;
+
 onMounted(() => {
   window.addEventListener('keydown', onKeydown);
+  unregisterBack = registerBackHandler(() => {
+    emit('close');
+    return true;
+  });
   void phone.ensureLoaded();
 });
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown);
+  unregisterBack?.();
+  unregisterBack = null;
 });
 
 const places = computed(() => {
@@ -324,7 +349,9 @@ function getReplicaStateText(rep: ReplicaPlace): string {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--ui-modal-scrim, rgba(6, 10, 8, 0.62));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   padding: 16px;
   box-sizing: border-box;
 }
@@ -332,30 +359,34 @@ function getReplicaStateText(rep: ReplicaPlace): string {
 .drive-properties-dialog {
   position: relative;
   width: 100%;
-  max-width: 480px;
-  max-height: 90vh;
-  max-height: 90dvh;
-  overflow-y: auto;
+  max-width: 460px;
+  max-height: 82vh;
+  max-height: 82dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   box-sizing: border-box;
-  padding: 24px;
+  padding: 0;
   border-radius: 16px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-surface-elevated);
+  border: 1px solid var(--ui-modal-border, rgba(255, 255, 255, 0.16));
+  background: var(--ui-glass-tint), var(--ui-modal-surface, var(--ui-surface-solid));
   color: var(--ui-text);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--ui-shadow);
 }
 
 .drive-properties-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 20px;
+  padding: 14px 16px 12px 18px;
+  border-bottom: 1px solid var(--ui-modal-divider, var(--ui-border));
+  flex-shrink: 0;
 }
 
 .drive-properties-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
   line-height: 1.3;
   color: var(--ui-text);
@@ -378,24 +409,51 @@ function getReplicaStateText(rep: ReplicaPlace): string {
 }
 
 .drive-properties-close-btn:hover {
-  background: var(--ui-surface-subtle);
+  background: var(--ui-glass-btn-hover);
   color: var(--ui-text);
 }
 
 .drive-properties-loading {
-  padding: 24px 0;
+  padding: 24px 18px;
   text-align: center;
   color: var(--ui-text-muted);
   font-size: 14px;
 }
 
 .drive-properties-error {
+  margin: 16px 18px;
   padding: 16px;
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--ui-surface-subtle);
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
   color: var(--ui-danger);
   font-size: 14px;
+}
+
+.drive-properties-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 18px 20px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36)) transparent;
+}
+
+.drive-properties-content::-webkit-scrollbar {
+  width: 6px;
+}
+
+.drive-properties-content::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.drive-properties-content::-webkit-scrollbar-thumb {
+  background: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36));
+  border-radius: 999px;
+}
+
+.drive-properties-content::-webkit-scrollbar-thumb:hover {
+  background: var(--ui-modal-scrollbar-thumb-hover, rgba(68, 207, 110, 0.62));
 }
 
 .drive-properties-error-title {
@@ -570,21 +628,79 @@ function getReplicaStateText(rep: ReplicaPlace): string {
   flex-shrink: 0;
 }
 
+.drive-properties-grabber {
+  display: none;
+}
+
+@keyframes drive-properties-backdrop-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes drive-properties-sheet-enter {
+  from {
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 @media (max-width: 640px) {
   .drive-properties-backdrop {
     align-items: flex-end;
     padding: 0;
+    animation: drive-properties-backdrop-fade 200ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 
   .drive-properties-dialog {
     max-width: 100%;
     width: 100%;
-    border-radius: 16px 16px 0 0;
-    max-height: 85dvh;
-    padding: 20px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+    border-radius: 20px 20px 0 0;
+    max-height: 86dvh;
+    padding: 0 0 max(12px, env(safe-area-inset-bottom, 0px));
     border-bottom: none;
     border-left: none;
     border-right: none;
+    overscroll-behavior: contain;
+    animation: drive-properties-sheet-enter 280ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  .drive-properties-dialog.is-sheet-dragging {
+    animation: none;
+  }
+
+  .drive-properties-grabber {
+    display: block;
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--ui-modal-border, rgba(255, 255, 255, 0.24));
+    opacity: 0.78;
+    margin: 10px auto 2px;
+    flex-shrink: 0;
+  }
+
+  .drive-properties-header {
+    padding: 10px 14px 12px 18px;
+  }
+
+  .drive-properties-close-btn {
+    width: 44px;
+    height: 44px;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drive-properties-backdrop,
+  .drive-properties-dialog {
+    animation: none;
+    transition: none;
   }
 }
 </style>

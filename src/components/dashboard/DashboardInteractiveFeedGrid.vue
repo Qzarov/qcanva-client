@@ -2,15 +2,19 @@
   <article
     v-for="item in items"
     :key="item.id"
+    v-file-info="hoverInfoOf(item)"
     :data-select-key="isLoggedIn ? selectionKey(item) : undefined"
     :data-selected="isSelected(item) || undefined"
     class="canvas-card html-doc-card interactive-template-card"
     :data-template-resource="item.id"
-    @click="emit('open', item.id)"
+    tabindex="0"
+    @click="onCardClick($event, item.id)"
+    @dblclick="onCardDblClick($event, item.id)"
+    @keydown.enter.prevent="onCardEnter($event, item.id)"
+    @contextmenu.prevent.stop="emit('contextmenu', $event, item)"
   >
     <ResourceThumb kind="interactive-template" :id="item.id" :version="item.updatedAt" />
     <div class="card-title card-title-with-icon">
-      <span v-if="isLoggedIn" class="card-select" data-select-box role="checkbox" tabindex="0" :aria-checked="isSelected(item)" :aria-label="t('selectItem')" @keydown.enter.prevent.stop="emit('toggle-selected', selectionKey(item))" @keydown.space.prevent.stop="emit('toggle-selected', selectionKey(item))"><Check :size="12" aria-hidden="true" /></span>
       <ResourceIcon kind="interactive-template" :template-type="item.templateType" data-resource-icon="interactive-template" :data-template-type="item.templateType" role="img" :aria-label="interactiveTemplateTypeLabel(item.templateType)" />
       <span class="card-title-text">{{ item.title }}</span>
     </div>
@@ -18,9 +22,16 @@
       <span v-if="cardFolderPath(item)" class="card-folder" data-card-folder :title="cardFolderPath(item)"><Folder :size="12" aria-hidden="true" /><span class="card-folder-name">{{ cardFolderPath(item) }}</span></span>
       <span class="card-date">{{ formatDate(item.updatedAt) }}</span>
     </div>
-    <button class="card-manage" :data-menu-trigger="menuId(item)" @click.stop="emit('toggle-menu', menuId(item), $event)" title="Действия с шаблоном" :disabled="isBusy">⋯</button>
+    <button
+      v-if="!isMultiSelected"
+      class="card-manage"
+      :data-menu-trigger="menuId(item)"
+      @click.stop="onManageClick($event, item)"
+      title="Действия с шаблоном"
+      :disabled="isBusy"
+    >⋯</button>
     <DashboardResourceMenu
-      v-if="openMenuCanvasId === menuId(item)"
+      v-if="openMenuCanvasId === menuId(item) && !isMultiSelected"
       :actions="resourceActions(item, 'interactive')"
       :disabled="isBusy"
       :menu-id="menuId(item)"
@@ -31,15 +42,21 @@
 </template>
 
 <script setup lang="ts">
-import { Check, Folder } from '@lucide/vue';
-import { useI18n } from '../../composables/useI18n';
+import { computed } from 'vue';
+import { Folder } from '@lucide/vue';
+import { isTouchInteraction } from '../../composables/useTouchDevice';
 import ResourceIcon from '../ResourceIcon.vue';
 import DashboardResourceMenu from './DashboardResourceMenu.vue';
 import ResourceThumb from './ResourceThumb.vue';
+import { useI18n } from '../../composables/useI18n';
+import { formatFileDateTime } from '../../dashboard/file-info';
+import { vFileInfo, type FileInfo } from '../../directives/fileInfo';
 import type { DashboardResourceAction, DashboardResourceActionItem } from './resource-card.types';
 
-defineProps<{
-  items: any[];
+type InteractiveTemplateRecord = any;
+
+const props = defineProps<{
+  items: InteractiveTemplateRecord[];
   isLoggedIn: boolean;
   isBusy: boolean;
   openMenuCanvasId: string;
@@ -50,15 +67,56 @@ defineProps<{
   formatDate: (value: string) => string;
   interactiveTemplateTypeLabel: (value: any) => string;
   resourceActions: (item: any, scope: 'interactive') => DashboardResourceActionItem[];
+  selectedKeys?: readonly string[];
+  selectedCount?: number;
 }>();
 
 const emit = defineEmits<{
   open: [id: string];
   'toggle-selected': [key: string];
   'toggle-menu': [id: string, event: Event];
+  'open-context-menu': [event: MouseEvent, item: InteractiveTemplateRecord];
   'select-action': [item: any, action: DashboardResourceAction];
+  'contextmenu': [event: MouseEvent, item: InteractiveTemplateRecord];
 }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
+
+const isMultiSelected = computed(() => {
+  const count = props.selectedCount ?? props.selectedKeys?.length ?? 0;
+  return count > 1;
+});
+
+function hoverInfoOf(item: InteractiveTemplateRecord): FileInfo {
+  const modified = formatFileDateTime(item.updatedAt, locale.value) || props.formatDate(item.updatedAt);
+  return {
+    title: item.title || t('untitled'),
+    rows: [
+      [t('fileInfoType'), props.interactiveTemplateTypeLabel(item.templateType)],
+      [t('fileInfoModified'), modified],
+    ],
+  };
+}
+
+function onManageClick(event: MouseEvent, item: InteractiveTemplateRecord): void {
+  emit('open-context-menu', event, item);
+  emit('toggle-menu', menuId(item), event);
+}
+
 const menuId = (item: any) => `interactive-template:${item.id}`;
+
+function onCardClick(event: MouseEvent, id: string): void {
+  if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu')) return;
+  if (isTouchInteraction(event)) emit('open', id);
+}
+
+function onCardDblClick(event: MouseEvent, id: string): void {
+  if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu')) return;
+  emit('open', id);
+}
+
+function onCardEnter(event: KeyboardEvent, id: string): void {
+  if ((event.target as HTMLElement | null)?.closest('button, a, input, textarea, .card-menu')) return;
+  emit('open', id);
+}
 </script>

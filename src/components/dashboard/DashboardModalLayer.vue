@@ -24,7 +24,7 @@
         :class="{ active: tagSheetDraft.includes(tag) }"
         @click="toggleDraftTag(tag)"
       >
-        <span>#{{ tag }}</span>
+        <span>{{ stripTagHash(tag) }}</span>
         <Check v-if="tagSheetDraft.includes(tag)" :size="14" aria-hidden="true" />
       </button>
     </div>
@@ -34,14 +34,15 @@
     </div>
 </UiModal>
 
-<UiModal v-if="folderModal.open" class="dashboard-modal" backdrop-class="dashboard-modal-backdrop" :label="t('moveToGroupTitle')" @close="closeFolderModal">
+<UiModal v-if="folderModal.open" class="dashboard-modal" backdrop-class="dashboard-modal-backdrop" :label="folderModalTitle" @close="closeFolderModal">
 
     <div class="dashboard-modal-head">
-      <h3>{{ folderModal.bulk?.length ? t('moveSelectedTitle').replace('{n}', String(folderModal.bulk.length)) : folderModal.resourceId ? t('moveToGroupTitle') : t('createGroup') }}</h3>
-      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeFolderModal">x</UiIconButton>
+      <h3>{{ folderModalTitle }}</h3>
+      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeFolderModal"><X :size="16" aria-hidden="true" /></UiIconButton>
     </div>
     <input
       v-if="!folderModalMoves"
+      ref="folderModalInput"
       v-model.trim="folderModal.value"
       class="dashboard-modal-input"
       :placeholder="t('groupNameTitle')"
@@ -49,6 +50,9 @@
       @keydown.enter.prevent="saveFolderModal"
     />
     <div v-if="folderModalMoves" class="dashboard-modal-note">{{ t('chooseFolder') }}</div>
+    <div v-if="folderModalMoves && folderModal.bulkSkipped" class="dashboard-modal-note" data-bulk-move-skipped>
+      {{ t('bulkMoveSkipped').replace('{n}', String(folderModal.bulkSkipped)) }}
+    </div>
     <div v-if="folderModalMoves && folderOptions.length" class="folder-parent-list">
       <button
         v-for="folder in folderOptions"
@@ -66,6 +70,14 @@
       </button>
     </div>
     <div class="dashboard-modal-actions dashboard-modal-actions-row" data-folder-modal-actions>
+      <UiButton
+        v-if="canBulkMoveToYandex"
+        class="btn-ghost"
+        variant="ghost"
+        data-bulk-move-to-yandex
+        :disabled="isBusy"
+        @click="switchBulkMoveToYandex"
+      >{{ t('yandexExportToYandexShort') }}</UiButton>
       <UiButton class="btn-ghost" variant="ghost" @click="closeFolderModal" :disabled="isBusy">{{ t('cancel') }}</UiButton>
       <UiButton class="btn-primary" variant="primary" @click="saveFolderModal" :disabled="isBusy || !canSaveFolderModal">
         {{ actionLabel(folderModalMoves ? 'move-folder' : 'create-folder', folderModalMoves ? t('move') : t('create')) }}
@@ -77,9 +89,10 @@
 
     <div class="dashboard-modal-head">
       <h3>{{ t('addFolderTitle') }}: {{ subfolderModal.parentName }}</h3>
-      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeSubfolderModal">x</UiIconButton>
+      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeSubfolderModal"><X :size="16" aria-hidden="true" /></UiIconButton>
     </div>
     <input
+      ref="subfolderModalInput"
       v-model.trim="subfolderModal.value"
       class="dashboard-modal-input"
       :placeholder="t('folderName')"
@@ -99,7 +112,7 @@
 
     <div class="dashboard-modal-head">
       <h3>{{ t('moveFolderIntoTitle') }}: {{ folderParentModal.name }}</h3>
-      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeFolderParentModal">x</UiIconButton>
+      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeFolderParentModal"><X :size="16" aria-hidden="true" /></UiIconButton>
     </div>
     <div class="dashboard-modal-note">{{ t('moveFolderIntoNote') }}</div>
     <div v-if="folderParentOptions.length" class="folder-parent-list">
@@ -135,7 +148,7 @@
 
     <div class="dashboard-modal-head">
       <h3>{{ descriptionModal.title || t('description') }}</h3>
-      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeDescriptionModal">x</UiIconButton>
+      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeDescriptionModal"><X :size="16" aria-hidden="true" /></UiIconButton>
     </div>
     <textarea
       v-if="descriptionModal.canEdit"
@@ -166,7 +179,7 @@
 
     <div class="dashboard-modal-head">
       <h3>{{ t('editGroup') }}</h3>
-      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeRenameFolderModal">x</UiIconButton>
+      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeRenameFolderModal"><X :size="16" aria-hidden="true" /></UiIconButton>
     </div>
     <input
       v-model.trim="renameFolderModal.value"
@@ -183,45 +196,11 @@
     </div>
 </UiModal>
 
-<UiModal v-if="folderShareModal.open" class="dashboard-modal" backdrop-class="dashboard-modal-backdrop" :label="t('share')" @close="closeFolderShareModal">
-
-    <div class="dashboard-modal-head">
-      <h3>Share group</h3>
-      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeFolderShareModal">x</UiIconButton>
-    </div>
-    <p class="dashboard-modal-note">Sharing "{{ folderShareModal.name }}" grants access to all resources in this Group.</p>
-    <div class="share-section">
-      <div class="share-section-title">Invite people</div>
-      <div class="share-form">
-        <ContactEmailInput v-model.trim="folderShareModal.email" placeholder="Email" :exclude="folderShareModal.permissions.map((p: any) => p.user?.email ?? '')" />
-        <select v-model="folderShareModal.role">
-          <option value="read">Can view</option>
-          <option value="edit">Can edit</option>
-        </select>
-        <button @click="shareFolder" :disabled="isBusy || !folderShareModal.email.trim()">
-          {{ actionLabel('share-folder', 'Invite') }}
-        </button>
-      </div>
-      <div v-if="folderShareModal.loading" class="dashboard-modal-note">Loading access...</div>
-      <div v-else-if="!folderShareModal.permissions.length" class="dashboard-modal-note">No invited people yet.</div>
-      <div v-else class="share-list">
-        <div v-for="permission in folderShareModal.permissions" :key="permission.id || permission.userId" class="share-item">
-          <span>{{ permission.user?.email || permission.userId }}</span>
-          <span class="share-item-role">{{ permission.role === 'edit' ? 'Can edit' : 'Can view' }}</span>
-          <button @click="revokeFolderAccess(permission.userId)" :disabled="isBusy">x</button>
-        </div>
-      </div>
-    </div>
-    <div class="dashboard-modal-actions">
-      <UiButton class="btn-ghost" variant="ghost" @click="closeFolderShareModal" :disabled="isBusy">Close</UiButton>
-    </div>
-</UiModal>
-
 <UiModal v-if="tagsModal.open" class="dashboard-modal" backdrop-class="dashboard-modal-backdrop" :label="t('editTags')" @close="closeTagsModal">
 
     <div class="dashboard-modal-head">
       <h3>Edit tags</h3>
-      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeTagsModal">x</UiIconButton>
+      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeTagsModal"><X :size="16" aria-hidden="true" /></UiIconButton>
     </div>
     <div v-if="tagSuggestions.length" class="tag-filter-list">
       <button
@@ -230,7 +209,7 @@
         class="tag-filter color-tag"
         :style="{ '--tag-color': tag.color }"
         @click="addSuggestedTag(tag)"
-      >#{{ tag.name }}</button>
+      >{{ stripTagHash(tag.name) }}</button>
     </div>
     <div class="tag-editor-list">
       <div v-for="(tag, index) in tagsModal.tags" :key="tag.id" class="tag-editor-row">
@@ -262,7 +241,7 @@
 
     <div class="dashboard-modal-head">
       <h3>Transfer ownership</h3>
-      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeTransferModal">x</UiIconButton>
+      <UiIconButton class="dashboard-modal-close" :label="t('close')" variant="clear" @click="closeTransferModal"><X :size="16" aria-hidden="true" /></UiIconButton>
     </div>
     <input
       v-model.trim="transferModal.email"
@@ -283,12 +262,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, isRef } from 'vue';
+import { computed, isRef, nextTick, ref, watch } from 'vue';
 import { Check, X } from '@lucide/vue';
-import ContactEmailInput from '../ContactEmailInput.vue';
 import UiButton from '../ui/UiButton.vue';
 import UiIconButton from '../ui/UiIconButton.vue';
 import UiModal from '../ui/UiModal.vue';
+import { stripTagHash } from './ActiveFiltersStrip.vue';
 
 const props = defineProps({ context: { type: Object, required: true } });
 const context = computed(() => (props.context || {}) as Record<string, any>);
@@ -310,12 +289,43 @@ const applyTagSheet = read('applyTagSheet');
 const folderModal = read('folderModal');
 const closeFolderModal = read('closeFolderModal');
 const folderModalMoves = read('folderModalMoves');
+const folderModalTitle = computed(() => (
+  folderModal.value?.bulk?.length
+    ? t.value('moveSelectedTitle').replace('{n}', String(folderModal.value.bulk.length))
+    : folderModal.value?.resourceId
+      ? t.value('moveToGroupTitle')
+      : t.value('createGroup')
+));
+const folderModalInput = ref<HTMLInputElement | null>(null);
+const subfolderModalInput = ref<HTMLInputElement | null>(null);
 const folderOptions = read('folderOptions');
 const canSaveFolderModal = read('canSaveFolderModal');
 const saveFolderModal = read('saveFolderModal');
+const canBulkMoveToYandex = read('canBulkMoveToYandex');
+const switchBulkMoveToYandex = read('switchBulkMoveToYandex');
 const subfolderModal = read('subfolderModal');
 const closeSubfolderModal = read('closeSubfolderModal');
 const saveSubfolderModal = read('saveSubfolderModal');
+
+watch(
+  () => [Boolean(folderModal.value?.open), Boolean(folderModalMoves.value)] as const,
+  ([open, moves]) => {
+    if (open && !moves) {
+      void nextTick(() => folderModalInput.value?.focus());
+    }
+  },
+  { immediate: true },
+);
+
+watch(
+  () => Boolean(subfolderModal.value?.open),
+  (open) => {
+    if (open) {
+      void nextTick(() => subfolderModalInput.value?.focus());
+    }
+  },
+  { immediate: true },
+);
 const folderParentModal = read('folderParentModal');
 const folderParentOptions = read('folderParentOptions');
 const closeFolderParentModal = read('closeFolderParentModal');
@@ -326,10 +336,6 @@ const saveDescriptionModal = read('saveDescriptionModal');
 const renameFolderModal = read('renameFolderModal');
 const closeRenameFolderModal = read('closeRenameFolderModal');
 const saveRenameFolderModal = read('saveRenameFolderModal');
-const folderShareModal = read('folderShareModal');
-const closeFolderShareModal = read('closeFolderShareModal');
-const shareFolder = read('shareFolder');
-const revokeFolderAccess = read('revokeFolderAccess');
 const tagsModal = read('tagsModal');
 const tagSuggestions = read('tagSuggestions');
 const addSuggestedTag = read('addSuggestedTag');

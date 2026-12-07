@@ -14,7 +14,7 @@ import org.json.JSONObject
  * thread.
  */
 interface QSpaceBackend {
-    /** Registers this phone with the hub and writes device.json into [configDir]. */
+    /** Registers this phone with the hub and writes config.json into [configDir]. */
     fun register(
         hubUrl: String,
         userToken: String,
@@ -33,6 +33,8 @@ interface QSpaceNodeHandle : AutoCloseable {
     fun stop()
     fun status(): JSONObject
     fun syncNow()
+    fun retrySync()
+    fun setAppForeground(foreground: Boolean)
     fun pause()
     fun resume(): Boolean
     fun fetch(path: String): JSONObject

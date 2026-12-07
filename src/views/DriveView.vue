@@ -30,8 +30,10 @@
         :search-query="searchQuery"
         :search-all-drive="searchAllDrive"
         :create-menu-open="createMenuOpen"
+        :can-share-folder="currentFolderId !== 'root'"
         @back="goBack"
         @upload="triggerFileInput"
+        @share-folder="onShareCurrentFolder"
         @toggle-mobile-search="mobileSearchOpen = !mobileSearchOpen"
         @update:search-query="searchQuery = $event"
         @update:search-all-drive="searchAllDrive = $event"
@@ -47,7 +49,7 @@
       <!-- Photos Tab View: feed of the whole drive or of the folder subtree -->
       <section v-if="activeTab === 'photos'" class="drive-photos-tab" data-photos-tab>
         <DriveContentHeader mode="photos" :photos-title="photosTitle" />
-        <DrivePhotos :folder-id="photosFolderId" @open-folder="openPhotoInFolder" />
+        <DrivePhotos @open-folder="openPhotoInFolder" />
       </section>
 
       <!-- Files Tab View -->
@@ -84,6 +86,8 @@
             :item-drive-path="itemDrivePath"
             @open="onItemClick"
             @toggle-menu="(item) => toggleFileMenu(item.id)"
+            @share="onShareDriveItem"
+            @import-qdoc="onImportQdocFile"
             @download="onDownloadFile"
             @rename="onRenameFile"
             @phone-fetch="onPhoneFetch"
@@ -95,9 +99,9 @@
         </DriveContentState>
       </section>
 
-      <!-- Upload Panel (Bottom-right desktop, bottom-sheet mobile) -->
+      <!-- Upload Panel (Bottom-right desktop, bottom-sheet mobile; hidden when ActivityJournal is mounted) -->
       <DriveUploadPanel
-        v-if="uploadPanelVisible && uploads.length > 0"
+        v-if="!journalActive && uploadPanelVisible && uploads.length > 0"
         :uploads="uploads"
         @cancel="cancelUpload"
         @hide="uploadPanelVisible = false"
@@ -110,15 +114,39 @@
         :drive-path="itemDrivePath(propertiesItem)"
         @close="propertiesItem = null"
       />
+
+      <MarkdownDocumentViewer
+        v-if="markdownViewerItem"
+        :item="markdownViewerItem"
+        @close="markdownItem = null"
+      />
+
+      <UnifiedSharePanel
+        v-if="driveShareTarget"
+        :open="Boolean(driveShareTarget)"
+        :target-type="driveShareTarget.targetType"
+        :target-id="driveShareTarget.targetId"
+        :title="driveShareTarget.title"
+        @close="driveShareTarget = null"
+      />
     </main>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
+import { marked } from 'marked';
+import { textDocuments } from '../api/client';
+import { driveApi, resolveDownloadUrl, type DriveItem } from '../api/drive';
+import { alertDialog } from '../composables/appDialog';
+import type { ShareTargetType } from '../api/shares';
+import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useI18n } from '../composables/useI18n';
 import DriveFileProperties from '../components/DriveFileProperties.vue';
+import MarkdownDocumentViewer, { type MarkdownViewerItem, type MarkdownViewerSaveOptions } from '../components/MarkdownDocumentViewer.vue';
+import { fetchMarkdownTextFromUrl } from '../documents/markdown-viewer';
 import DriveUploadPanel from '../components/DriveUploadPanel.vue';
 import DriveUploadOverlay from '../components/DriveUploadOverlay.vue';
 import DriveHeader from '../components/DriveHeader.vue';
@@ -147,7 +175,7 @@ const { t } = useI18n();
 const { route, currentFolderId, activeSlice, activeSort, activeOrder, viewMode, loading, loadingMore, error, mobileSearchOpen } = useDrivePageState();
 
 // State
-const photosTitle = computed(() => (photosFolderId.value ? folderTitle.value : t('drivePhotos')));
+const photosTitle = computed(() => t('drivePhotos'));
 
 // File input & Uploads
 const uploadOverlay = ref<InstanceType<typeof DriveUploadOverlay> | null>(null);
@@ -185,13 +213,99 @@ const { phoneActive, itemDrivePath, onPhoneFetch, onPhoneEvict, ensureLoaded: en
   activeFileMenuId,
 });
 
-const { photosEnabled, activeTab, photosFolderId, setTab, openPhotoInFolder, onItemClick, navigateToFolder, goBack } = useDriveNavigation({
+const router = useRouter();
+const markdownItem = ref<DriveItem | null>(null);
+const markdownCurrentHash = ref('');
+let markdownLoadCount = 0;
+
+watch(markdownItem, (item) => {
+  markdownCurrentHash.value = item?.hash ?? '';
+  markdownLoadCount = 0;
+});
+
+const markdownViewerItem = computed<MarkdownViewerItem | null>(() => {
+  const item = markdownItem.value;
+  if (!item) return null;
+  const folderRole = folderInfo.value?.folder?.role;
+  const canWrite = currentFolderId.value === 'root'
+    || !folderRole
+    || folderRole === 'owner'
+    || folderRole === 'editor';
+  return {
+    key: `drive-file:${item.id}`,
+    name: item.name,
+    date: item.updatedAt || item.sortDate,
+    loadText: async () => {
+      markdownLoadCount += 1;
+      const res = await driveApi.getDownloadLink(item.id);
+      const text = await fetchMarkdownTextFromUrl(resolveDownloadUrl(res.url));
+      if (canWrite && (markdownLoadCount > 1 || !markdownCurrentHash.value)) {
+        try {
+          const meta = await driveApi.getFileMeta(item.id);
+          if (meta?.hash) markdownCurrentHash.value = meta.hash;
+        } catch {
+          // Graceful fallback when file metadata endpoint is unavailable
+        }
+      }
+      return text;
+    },
+    download: () => onDownloadFile(item),
+    ...(canWrite
+      ? {
+          save: async (content: string, opts?: MarkdownViewerSaveOptions) => {
+            const expectedHash = opts?.force ? undefined : (markdownCurrentHash.value || undefined);
+            const res = await driveApi.updateDriveFileText(item.id, {
+              content,
+              ...(expectedHash ? { expectedHash } : {}),
+            });
+            if (res?.hash) markdownCurrentHash.value = res.hash;
+            void loadCurrentFolder();
+          },
+          openAsDocumentMode: 'bind' as const,
+          bindAsDocument: async () => {
+            const bound = await driveApi.bindDriveFileToTextDocument(item.id);
+            void loadCurrentFolder();
+            router.push(`/docs/${bound.slug || bound.id}`);
+          },
+        }
+      : {
+          openAsDocumentMode: 'import' as const,
+          openAsDocument: async (content: string, title: string) => {
+            const created = await textDocuments.create({ title, folderId: null });
+            await textDocuments.replaceContent?.(created.id, { html: marked.parse(content, { async: false }) as string });
+            router.push(`/docs/${created.slug || created.id}`);
+          },
+        }),
+  };
+});
+
+async function onImportQdocFile(item: DriveItem) {
+  activeFileMenuId.value = null;
+  try {
+    const res = await textDocuments.importQdoc({ fileId: item.id, deleteSource: false });
+    await loadCurrentFolder();
+    const doc = res?.document;
+    if (doc?.slug || doc?.id) {
+      router.push(`/docs/${doc.slug || doc.id}`);
+    }
+  } catch (error: any) {
+    await alertDialog({
+      title: t('qdocImportAsMarkdown'),
+      message: error?.message || t('qdocImportFailed'),
+    });
+  }
+}
+
+const { photosEnabled, activeTab, setTab, openPhotoInFolder, onItemClick, navigateToFolder, goBack } = useDriveNavigation({
   currentFolderId,
   folderPath: computed(() => folderInfo.value?.path || []),
   onDownloadFile,
+  onOpenMarkdown: (item) => {
+    markdownItem.value = item;
+  },
 });
 
-const { uploads, uploadPanelVisible, onFilesSelected, handleFilesUpload, cancelUpload } = useDriveUpload({
+const { uploads, uploadPanelVisible, journalActive, onFilesSelected, handleFilesUpload, cancelUpload } = useDriveUpload({
   folderId: currentFolderId,
   loadCurrentFolder,
 });
@@ -227,6 +341,35 @@ const { folderRoleLabel, breadcrumbTrail, sliceDefs, getSliceCount, displayedIte
 
 function triggerFileInput() {
   uploadOverlay.value?.open();
+}
+
+const driveShareTarget = ref<{ targetType: ShareTargetType; targetId: string; title: string } | null>(null);
+
+function resolveDriveShareTargetType(kind: DriveItem['kind']): ShareTargetType {
+  if (kind === 'folder') return 'folder';
+  if (kind === 'canvas') return 'canvas';
+  if (kind === 'text-document') return 'text-document';
+  if (kind === 'html-document') return 'html-document';
+  if (kind === 'board' || kind === 'sheet') return 'interactive-template';
+  return 'file';
+}
+
+function onShareDriveItem(item: DriveItem) {
+  activeFileMenuId.value = null;
+  driveShareTarget.value = {
+    targetType: resolveDriveShareTargetType(item.kind),
+    targetId: item.id,
+    title: item.name,
+  };
+}
+
+function onShareCurrentFolder() {
+  if (currentFolderId.value === 'root') return;
+  driveShareTarget.value = {
+    targetType: 'folder',
+    targetId: currentFolderId.value,
+    title: folderTitle.value,
+  };
 }
 
 useDriveLifecycle({

@@ -43,9 +43,14 @@
   grid-template-columns: minmax(0, 1fr);
 }
 .dashboard-central-shell {
+  position: relative;
+  width: 100%;
   min-width: 0;
+  max-width: 100%;
   min-height: 0;
+  box-sizing: border-box;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   overflow: hidden;
 }
@@ -53,15 +58,18 @@
    into an implicit third row below the screen. */
 .dashboard-central-shell > .app-header {
   grid-row: 1;
+  min-width: 0;
+  max-width: 100%;
 }
 .dashboard-central-shell .app-main {
-  /* Always the 1fr row, even when the header above is hidden (desktop):
-     otherwise main took the auto row, was only as tall as its content, and
-     its overflow clipped a menu opened near the bottom of a short page
-     (a near-empty folder's "⋯"). */
+  /* Always the 1fr row for legacy .app-header layouts; overlay headroom layouts
+     promote .app-main to grid-row: 1 / -1 in 19-explorer-redesign.css so hiding
+     the headroom bar leaves zero dead gap at the top. */
   grid-row: 2;
   min-width: 0;
+  max-width: 100%;
   min-height: 0;
+  box-sizing: border-box;
   overflow-y: auto;
   overscroll-behavior-y: contain;
 }
@@ -339,6 +347,20 @@
   padding-top: 12px;
   border-top: 1px solid var(--ui-border);
 }
+.dashboard-sidebar .dashboard-sidebar-downloads {
+  text-decoration: none;
+  border-color: color-mix(in srgb, var(--ui-glass-border) 80%, transparent);
+  background: var(--ui-surface-subtle);
+  color: var(--ui-text);
+}
+.dashboard-sidebar .dashboard-sidebar-downloads .dashboard-sidebar-icon {
+  color: var(--ui-accent-strong);
+}
+.dashboard-sidebar .dashboard-sidebar-downloads:hover {
+  border-color: var(--ui-glass-accent-border);
+  background: var(--ui-brand-soft);
+  color: var(--ui-text);
+}
 .dashboard-sidebar-version {
   font-size: 11px;
   color: var(--ui-text-secondary);
@@ -534,6 +556,9 @@
 }
 .dashboard-shell {
   width: min(1280px, 100%);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   margin: 0 auto;
 }
 .dash-header {
@@ -556,6 +581,12 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+.public-downloads-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
 }
 .dash-actions-secondary {
   display: flex;
@@ -803,6 +834,7 @@
   gap: 8px;
 }
 .dashboard-recent-card {
+  position: relative;
   width: 100%;
   min-width: 0;
   min-height: 104px;
@@ -818,6 +850,20 @@
   color: var(--ui-text);
   cursor: pointer;
   text-align: left;
+}
+.dashboard-recent-card:has(> .card-manage) {
+  padding-right: 38px;
+}
+.dashboard-recent-card .card-manage {
+  display: inline-grid;
+  place-items: center;
+  top: 6px;
+  right: 6px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .dashboard .dashboard-recent-card:not(:hover):not(:focus-within) .card-manage {
+    opacity: 0;
+  }
 }
 .dashboard-recent-card:hover {
   border-color: color-mix(in srgb, var(--color-brands) 45%, var(--ui-border));
@@ -869,10 +915,10 @@
   color: var(--ui-text-secondary);
   font-size: 11px;
 }
-/* Переходы из боковой панели: раздел встаёт под верхний край ленты с небольшим отступом. */
+/* Переходы из боковой панели: раздел встаёт под верхний край ленты с учётом оверлея шапки. */
 .dashboard-feed-section,
 .dashboard-feed-anchor {
-  scroll-margin-top: 16px;
+  scroll-margin-top: calc(var(--explorer-headroom-h, 52px) + 16px);
 }
 .dashboard-feed-section + .dashboard-feed-section {
   margin-top: 28px;
@@ -1176,8 +1222,27 @@
   border-radius: var(--radius-lg);
   padding: 20px;
   cursor: pointer;
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), transform 140ms var(--motion-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1));
   overflow: visible;
+}
+.canvas-card:active {
+  transform: scale(0.975);
+}
+.dashboard-recent-card {
+  -webkit-tap-highlight-color: transparent;
+}
+.dashboard-recent-card:active {
+  transform: scale(0.975);
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-card,
+  .canvas-card:active,
+  .dashboard-recent-card,
+  .dashboard-recent-card:active {
+    transition: none;
+    transform: none;
+  }
 }
 .card-open-link {
   position: absolute;
@@ -1258,6 +1323,7 @@
 .resource-icon[data-resource-kind="html-document"] { color: var(--resource-icon-html); }
 .resource-icon[data-resource-kind="board"] { color: var(--resource-icon-board); }
 .resource-icon[data-resource-kind="sheet"] { color: var(--resource-icon-sheet); }
+.resource-icon[data-resource-kind="wishlist"] { color: var(--resource-icon-wishlist); }
 .resource-icon[data-resource-kind="template"] { color: var(--resource-icon-template); }
 .card-title-input {
   font-size: 16px;
@@ -1380,7 +1446,12 @@
   border-radius: var(--radius-full);
 }
 .card-delete:hover { color: var(--ui-danger-foreground); background: color-mix(in srgb, var(--ui-danger) 15%, transparent); }
-.dash-section { margin-top: 32px; }
+.dash-section {
+  margin-top: 32px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
 .dash-section h2 { font-size: 18px; margin-bottom: 0; color: var(--ui-text-secondary); }
 .dashboard-workspace {
   display: grid;
@@ -1481,7 +1552,11 @@
   cursor: help;
 }
 .folder-nav-item.active .folder-technical-icon { color: color-mix(in srgb, var(--color-brands) 70%, var(--ui-text)); }
-.dashboard-folder-content { min-width: 0; }
+.dashboard-folder-content {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
 .canvas-card-welcome { border-color: color-mix(in srgb, var(--ui-info) 30%, transparent); }
 .canvas-card-welcome:hover { border-color: color-mix(in srgb, var(--ui-info) 60%, transparent); }
 .badge-public { background: var(--ui-info-soft); color: var(--ui-info-foreground); }
@@ -1495,6 +1570,9 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 10px 12px;
   border: 1px solid var(--ui-border);
   border-radius: var(--radius-sm);
@@ -1618,6 +1696,9 @@
    own with a scrollbar inside the page's. */
 .folder-manager-body {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .folder-collapse-enter-active,
 .folder-collapse-leave-active {

@@ -180,7 +180,7 @@ describe('TextDocumentView i18n hardcode guard', () => {
     // their content outside wrapper's own DOM subtree - wrapper.find() only
     // sees the mounted component's own render tree, even attached, so this
     // reads the real DOM node Teleport actually moved them into.
-    const sharePanel = document.querySelector('.text-doc-share-panel')?.outerHTML ?? '';
+    const sharePanel = document.querySelector('[data-testid="unified-share-panel"]')?.outerHTML ?? '';
     expect(sharePanel).not.toBe('');
     const shareStaleEnglish = [
       'Access', 'Link', 'Save', 'Who can view', 'Private - only invited people',

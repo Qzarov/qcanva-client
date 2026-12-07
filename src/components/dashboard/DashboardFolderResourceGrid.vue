@@ -12,8 +12,11 @@
       :select-key="selectionKey(item)"
       :selected="isSelected(item)"
       :selectable="isLoggedIn"
+      :selected-keys="selectedKeys"
       :busy="isBusy"
       :dragging="draggingResourceId === item.id"
+      :draggable="isLoggedIn && renamingId !== item.id"
+      :renaming="renamingId === item.id"
       card-tag="div"
       :renameable="true"
       :show-pin="isOwnedResource(item)"
@@ -27,7 +30,9 @@
       @toggle-select="emit('toggle-selected', selectionKey(item))"
       @toggle-pin="emit('toggle-pinned', item)"
       @toggle-menu="emit('toggle-menu', item.id, $event)"
+      @open-context-menu="(payload) => emit('open-context-menu', payload.event, item)"
       @select-action="emit('select-action', item, $event)"
+      @contextmenu="(ev) => emit('contextmenu', ev, item)"
     >
       <template #title>
         <input
@@ -56,8 +61,10 @@
       :select-key="selectionKey(item)"
       :selected="isSelected(item)"
       :selectable="isLoggedIn"
+      :selected-keys="selectedKeys"
       :busy="isBusy"
       :dragging="draggingResourceId === item.id"
+      :draggable="isLoggedIn"
       :show-pin="isOwnedResource(item)"
       pin-title="Pin HTML"
       :open-href="`/edit/html/${item.slug || item.id}`"
@@ -71,7 +78,9 @@
       @toggle-select="emit('toggle-selected', selectionKey(item))"
       @toggle-pin="emit('toggle-pinned', item)"
       @toggle-menu="emit('toggle-menu', item.id, $event)"
+      @open-context-menu="(payload) => emit('open-context-menu', payload.event, item)"
       @select-action="emit('select-action', item, $event)"
+      @contextmenu="(ev) => emit('contextmenu', ev, item)"
     />
 
     <DashboardResourceCard
@@ -86,8 +95,10 @@
       :select-key="selectionKey(item)"
       :selected="isSelected(item)"
       :selectable="isLoggedIn"
+      :selected-keys="selectedKeys"
       :busy="isBusy"
       :dragging="draggingResourceId === item.id"
+      :draggable="isLoggedIn"
       :folder-resource="`interactive-template:${item.id}`"
       :badge-text="item.role && item.role !== 'owner' ? item.role : null"
       :show-tags="false"
@@ -99,7 +110,9 @@
       @open="emit('open-interactive', item.id)"
       @toggle-select="emit('toggle-selected', selectionKey(item))"
       @toggle-menu="emit('toggle-menu', `folder:interactive-template:${item.id}`, $event)"
+      @open-context-menu="(payload) => emit('open-context-menu', payload.event, item)"
       @select-action="emit('select-action', item, $event)"
+      @contextmenu="(ev) => emit('contextmenu', ev, item)"
     />
 
     <DashboardResourceCard
@@ -114,8 +127,10 @@
       :select-key="selectionKey(item)"
       :selected="isSelected(item)"
       :selectable="isLoggedIn"
+      :selected-keys="selectedKeys"
       :busy="isBusy"
       :dragging="draggingResourceId === item.id"
+      :draggable="isLoggedIn"
       :show-pin="isOwnedResource(item)"
       pin-title="Pin document"
       :open-href="`/docs/${item.slug || item.id}`"
@@ -129,7 +144,9 @@
       @toggle-select="emit('toggle-selected', selectionKey(item))"
       @toggle-pin="emit('toggle-pinned', item)"
       @toggle-menu="emit('toggle-menu', item.id, $event)"
+      @open-context-menu="(payload) => emit('open-context-menu', payload.event, item)"
       @select-action="emit('select-action', item, $event)"
+      @contextmenu="(ev) => emit('contextmenu', ev, item)"
     />
   </template>
 </template>
@@ -141,12 +158,14 @@ import DashboardResourceCard from './DashboardResourceCard.vue';
 import type { DashboardResourceAction, DashboardResourceActionItem } from './resource-card.types';
 
 type RecentResourceType = 'html-document' | 'text-document';
+type FolderGridItem = any;
 
 const props = defineProps<{
-  items: any[];
+  items: FolderGridItem[];
   isLoggedIn: boolean;
   isBusy: boolean;
   draggingResourceId: string | null;
+  selectedKeys?: readonly string[];
   openMenuCanvasId: string;
   renamingId: string;
   cardMenuStyle: Record<string, string> | null;
@@ -171,17 +190,20 @@ const emit = defineEmits<{
   'toggle-selected': [key: string];
   'toggle-pinned': [item: any];
   'toggle-menu': [id: string, event: Event];
+  'open-context-menu': [event: MouseEvent, item: FolderGridItem];
   'select-action': [item: any, action: DashboardResourceAction];
+  'contextmenu': [event: MouseEvent, item: FolderGridItem];
 }>();
 
 const { t } = useI18n();
-const renameInput = ref<HTMLInputElement | null>(null);
+const renameInput = ref<HTMLInputElement | HTMLInputElement[] | null>(null);
 
 watch(() => props.renamingId, (id) => {
   if (!id) return;
   void nextTick(() => {
-    renameInput.value?.focus();
-    renameInput.value?.select();
+    const input = Array.isArray(renameInput.value) ? renameInput.value[0] : renameInput.value;
+    input?.focus();
+    input?.select();
   });
 });
 </script>

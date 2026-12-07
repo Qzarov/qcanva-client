@@ -7,34 +7,29 @@
     :key="file.id"
     :ref="(el) => watchVisible(el as Element | null, file)"
     class="canvas-card folder-file-card"
-    :class="{ 'has-preview': withPicture(file) }"
+    :class="{ 'has-preview': withPicture(file), 'is-markdown-doc': isMarkdown(file), 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes('drive-file:' + file.id)) }"
     role="button"
     tabindex="0"
+    :draggable="(selectable && !isCoarse) || undefined"
     :data-folder-file="file.id"
+    :data-file-kind="isMarkdown(file) ? 'markdown' : undefined"
     :data-select-key="selectable ? 'drive-file:' + file.id : undefined"
     :data-selected="selectedKeys?.includes('drive-file:' + file.id) || undefined"
     v-file-info="infoOf(file)"
-    :aria-label="`${t('folderFileDownload')}: ${file.name}`"
-    @click="open(file)"
-    @keydown.enter.prevent="open(file)"
-    @keydown.space.prevent="open(file)"
+    :aria-label="`${isMarkdown(file) ? t('openDocument') : t('folderFileDownload')}: ${file.name}`"
+    @click="onCardClick($event, file)"
+    @dblclick.stop="onCardDblClick($event, file)"
+    @keydown.enter.prevent="onCardEnter($event, file)"
+    @contextmenu.prevent.stop="emit('contextmenu', $event, file)"
+    @dragstart="onFileDragStart($event, file)"
+    @drag="onFileDragMove"
+    @dragend="onFileDragEnd"
   >
     <div class="card-title card-title-with-icon">
-      <!-- Ticked like any other item of the dashboard (the dashboard handles the click). -->
-      <span
-        v-if="selectable"
-        class="card-select"
-        data-select-box
-        role="checkbox"
-        tabindex="0"
-        :aria-checked="selectedKeys?.includes('drive-file:' + file.id) ?? false"
-        :aria-label="t('selectItem')"
-        @keydown.enter.prevent.stop="emit('toggle-select', 'drive-file:' + file.id)"
-        @keydown.space.prevent.stop="emit('toggle-select', 'drive-file:' + file.id)"
-      ><Check :size="12" aria-hidden="true" /></span>
       <span class="folder-file-kind" aria-hidden="true">
         <Video v-if="isVideo(file)" :size="16" />
         <ImageIcon v-else-if="isImage(file)" :size="16" />
+        <ResourceIcon v-else-if="isMarkdown(file)" kind="text-document" :size="16" />
         <FileIcon v-else :size="16" />
       </span>
       <!-- A long name breaks before its extension, not inside a word. -->
@@ -54,11 +49,36 @@
         alt=""
         decoding="async"
         data-folder-file-preview
-        @error="dropPreview(file.id)"
+        @error="dropPreview(file)"
       />
       <FilePlaceholder v-else :name="file.name" :kind="isVideo(file) ? 'video' : isImage(file) ? 'picture' : 'file'" />
       <span v-if="isVideo(file) && previews[file.id]" class="folder-file-play" data-folder-file-play><Play :size="14" aria-hidden="true" /></span>
     </span>
+    <button
+      v-if="!isMultiSelected"
+      type="button"
+      class="card-manage"
+      :title="t('groupActions')"
+      :aria-label="t('groupActions')"
+      :data-folder-file-menu="file.id"
+      @click.stop="onManageClick($event, file)"
+    >⋯</button>
+    <Transition name="card-menu-pop">
+      <div v-if="menuId === file.id && !isMultiSelected" class="card-menu" :data-folder-file-actions="file.id" @click.stop>
+        <button v-if="isMarkdown(file)" type="button" class="card-menu-item folder-file-menu-item" data-action="open" @click.stop="openFromMenu(file)">
+          <Eye :size="15" aria-hidden="true" />
+          <span>{{ t('openDocument') }}</span>
+        </button>
+        <button v-if="isQdoc(file)" type="button" class="card-menu-item folder-file-menu-item" data-action="import-qdoc" @click.stop="importQdocFromMenu(file)">
+          <FileText :size="15" aria-hidden="true" />
+          <span>{{ t('qdocImportAsMarkdown') }}</span>
+        </button>
+        <button type="button" class="card-menu-item folder-file-menu-item" data-action="download" @click.stop="downloadFromMenu(file)">
+          <Download :size="15" aria-hidden="true" />
+          <span>{{ t('download') }}</span>
+        </button>
+      </div>
+    </Transition>
   </article>
   <p v-if="failed" class="folder-files-note" role="alert" data-folder-files-error>{{ t('folderFilesLoadFailed') }}</p>
   <router-link
@@ -70,8 +90,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
-import { Check, File as FileIcon, Image as ImageIcon, Play, Video } from '@lucide/vue';
+import { computed, getCurrentInstance, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { Download, Eye, File as FileIcon, FileText, Image as ImageIcon, Play, Video } from '@lucide/vue';
 import {
   driveApi,
   downloadDriveFile,
@@ -80,12 +100,17 @@ import {
   type DriveItem,
   type DriveThumbLink,
 } from '../../api/drive';
-import { isBrowserImage, isPictureFile, isVideoFile, hasCardPicture } from '../../dashboard/thumb-kinds';
+import { invalidateRenditionToken, renditionUrl } from '../../api/photos';
+import { isMarkdownFile, isPictureFile, isQdocFile, isVideoFile, hasCardPicture } from '../../dashboard/thumb-kinds';
 import { alertDialog } from '../../composables/appDialog';
 import { vFileInfo } from '../../directives/fileInfo';
+import ResourceIcon from '../ResourceIcon.vue';
 import FilePlaceholder from './FilePlaceholder.vue';
 import { fileInfo, formatFileDateTime, nameParts } from '../../dashboard/file-info';
+import { useActivityJournal } from '../../composables/useActivityJournal';
+import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
 import { useI18n } from '../../composables/useI18n';
+import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
 
 type SortMode = 'updated-desc' | 'updated-asc' | 'title-asc' | 'title-desc';
 
@@ -95,6 +120,8 @@ const props = defineProps<{
   query?: string;
   /** A type or tag filter is on: files have neither, so none of them match. */
   filteredOut?: boolean;
+  /** Only Markdown files pass (e.g. when the Documents filter is checked without Files). */
+  markdownOnly?: boolean;
   sortMode?: SortMode;
   /** Bumped by the dashboard after an upload into this folder: read the files again. */
   refreshKey?: number;
@@ -102,34 +129,54 @@ const props = defineProps<{
   selectable?: boolean;
   /** What is ticked on the dashboard (`drive-file:<id>` for these files). */
   selectedKeys?: readonly string[];
+  /** Explicit selection count (hides per-card ⋯ trigger when > 1). */
+  selectedCount?: number;
 }>();
 const emit = defineEmits<{
   count: [count: number];
   /** The files shown, for the dashboard's actions on what is ticked. */
   files: [files: DriveItem[]];
   'toggle-select': [key: string];
+  'select-item': [file: DriveItem, event: MouseEvent];
   /** The card pictures found so far, for the full-screen viewer. */
   previews: [previews: Readonly<Record<string, string>>];
-  /** A picture or a video was clicked: the dashboard shows it full screen. */
+  /** A picture or a video was opened: the dashboard shows it full screen. */
   'open-image': [file: DriveItem];
+  /** A Markdown file was opened: the dashboard opens it as a document. */
+  'open-markdown': [file: DriveItem];
+  /** A legacy .qdoc file was chosen for manual import to Markdown document. */
+  'import-qdoc': [file: DriveItem];
+  'contextmenu': [event: MouseEvent, file: DriveItem];
+  'open-context-menu': [payload: { event: MouseEvent; item: DriveItem }];
 }>();
+const instance = getCurrentInstance();
+const isMultiSelected = computed(() => {
+  const count = props.selectedCount ?? props.selectedKeys?.length ?? 0;
+  return count > 1;
+});
 const { t, locale } = useI18n();
+const { isCoarse } = useTouchDevice();
+const journal = useActivityJournal();
+const dnd = useExplorerGroupDnd();
+const mediaGroupKey = () => `media:thumbs:${props.folderId}`;
+let mediaPendingTotal = 0;
+let mediaTrackingActive = false;
+let mediaCancelled = false;
 
 /** Files of a folder shown here; the rest are a link away, in the Drive. */
 const PAGE = 200;
-/** A picture larger than this is not fetched just for a preview. */
-const PREVIEW_MAX_BYTES = 15 * 1024 * 1024;
-/** Previews fetched at once: a folder of photos must not fire hundreds of requests. */
-const PREVIEW_CONCURRENCY = 4;
 
 const files = ref<DriveItem[]>([]);
 const hasMore = ref(false);
 const failed = ref(false);
+const menuId = ref<string | null>(null);
 
 // By type or by extension: a HEIC or a RAW often comes as application/octet-stream.
 const isImage = (file: DriveItem) => isPictureFile(file);
 const isVideo = (file: DriveItem) => isVideoFile(file);
 const isMedia = (file: DriveItem) => isImage(file) || isVideo(file);
+const isMarkdown = (file: DriveItem) => isMarkdownFile(file);
+const isQdoc = (file: DriveItem) => isQdocFile(file);
 /** A picture square: pictures, videos, PDFs, EPUBs and text files (the hub draws those too). */
 const withPicture = (file: DriveItem) => hasCardPicture(file);
 const infoOf = (file: DriveItem) => fileInfo({
@@ -143,8 +190,9 @@ const infoOf = (file: DriveItem) => fileInfo({
 
 const shown = computed(() => {
   if (props.filteredOut) return [];
+  const baseList = props.markdownOnly ? files.value.filter(isMarkdown) : files.value;
   const needle = (props.query || '').trim().toLocaleLowerCase();
-  const matching = needle ? files.value.filter((file) => file.name.toLocaleLowerCase().includes(needle)) : files.value;
+  const matching = needle ? baseList.filter((file) => file.name.toLocaleLowerCase().includes(needle)) : baseList;
   const sort = props.sortMode || 'updated-desc';
   return [...matching].sort((a, b) => {
     if (sort === 'title-asc' || sort === 'title-desc') {
@@ -190,23 +238,33 @@ async function load(folderId: string) {
   }
 }
 
-// ----- previews: a signed link per picture, asked for once the card is on screen
+// ----- previews: unified media renditions for photo/video, drive thumbs for docs/unindexed
 const previews = reactive<Record<string, string>>({});
-const queue: DriveItem[] = [];
 const requested = new Set<string>();
-let running = 0;
+const renditionTried = new Set<string>();
+const renditionActive = new Set<string>();
+const renditionRetried = new Set<string>();
 let observer: IntersectionObserver | null = null;
 const observed = new Map<Element, DriveItem>();
 
 function resetPreviews() {
   for (const key of Object.keys(previews)) delete previews[key];
-  queue.length = 0;
+  pictureless.clear();
   waiting.clear();
   retries.clear();
+  renditionTried.clear();
+  renditionActive.clear();
+  renditionRetried.clear();
   if (batchTimer) clearTimeout(batchTimer);
   if (retryTimer) clearTimeout(retryTimer);
   batchTimer = null;
   retryTimer = null;
+  if (mediaTrackingActive) {
+    journal.removeGroupTask(mediaGroupKey(), { runningOnly: true });
+    mediaTrackingActive = false;
+  }
+  mediaPendingTotal = 0;
+  mediaCancelled = false;
   requested.clear();
   observer?.disconnect();
   observed.clear();
@@ -214,31 +272,16 @@ function resetPreviews() {
 
 /** Every picture, video, PDF, EPUB and text file: the hub makes card pictures for them. */
 const wantsPreview = (file: DriveItem) => withPicture(file);
-/** No card picture from the hub: a picture the browser shows as it is, if not too big. */
-const canShowOriginal = (file: DriveItem) => isBrowserImage(file) && (file.sizeBytes ?? 0) <= PREVIEW_MAX_BYTES;
+const isSha256Hex = (hash?: string | null): hash is string =>
+  typeof hash === 'string' && /^[0-9a-f]{64}$/i.test(hash);
+const canUseMediaRendition = (file: DriveItem) =>
+  isMedia(file)
+  && Boolean(file.hash)
+  && file.mediaProcessed !== false
+  && (file.mediaProcessed === true || isSha256Hex(file.hash));
 
-// The original, by its download link: the fallback when the hub has no card picture.
-function pump() {
-  while (running < PREVIEW_CONCURRENCY && queue.length) {
-    const file = queue.shift()!;
-    const forLoad = loadId;
-    running += 1;
-    driveApi.getDownloadLink(file.id)
-      .then(({ url }) => { if (forLoad === loadId) previews[file.id] = resolveDownloadUrl(url); })
-      .catch(() => { if (forLoad === loadId) pictureless.add(file.id); /* no copy on the hub, or no access: the drawn one stays */ })
-      .finally(() => { running -= 1; pump(); });
-  }
-}
 /** Files known to have no picture (not just one on its way): their drawn one is short. */
 const pictureless = reactive(new Set<string>());
-function showOriginal(file: DriveItem) {
-  if (!canShowOriginal(file)) {
-    pictureless.add(file.id);
-    return;
-  }
-  queue.push(file);
-  pump();
-}
 
 // Card pictures from the hub, asked for in batches of what came on screen.
 const THUMB_BATCH_DELAY_MS = 120;
@@ -248,7 +291,7 @@ const waiting = new Map<string, DriveItem>();
 const retries = new Map<string, number>();
 let batchTimer: ReturnType<typeof setTimeout> | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
-/** An older hub without card pictures: back to the originals for good. */
+/** An older hub without card pictures: fall back to clean file-type icon placeholders. */
 let hubThumbs = true;
 
 function scheduleBatch(delay = THUMB_BATCH_DELAY_MS) {
@@ -262,7 +305,7 @@ async function flushThumbs() {
   if (!batch.length) return;
   const forLoad = loadId;
   if (!hubThumbs) {
-    batch.forEach(showOriginal);
+    batch.forEach((file) => pictureless.add(file.id));
     return;
   }
   let links: Record<string, DriveThumbLink>;
@@ -270,8 +313,13 @@ async function flushThumbs() {
     links = (await driveApi.getThumbLinks(batch.map((file) => file.id)))?.links ?? {};
   } catch (error) {
     if (forLoad !== loadId) return;
+    if (mediaTrackingActive) {
+      journal.removeGroupTask(mediaGroupKey(), { runningOnly: true });
+      mediaTrackingActive = false;
+    }
+    if (mediaCancelled) return;
     if ((error as { status?: number } | null)?.status === 404) hubThumbs = false;
-    batch.forEach(showOriginal);
+    batch.forEach((file) => pictureless.add(file.id));
     return;
   }
   if (forLoad !== loadId) return;
@@ -282,23 +330,77 @@ async function flushThumbs() {
     else if (link?.status === 'pending' && (retries.get(file.id) ?? 0) < THUMB_RETRIES) {
       retries.set(file.id, (retries.get(file.id) ?? 0) + 1);
       again.push(file);
-      // Meanwhile the original, where the browser shows it (a PDF has none: its square waits).
-      if (!previews[file.id] && canShowOriginal(file)) showOriginal(file);
-    } else if (!previews[file.id]) showOriginal(file);
+    } else if (!previews[file.id]) pictureless.add(file.id);
   }
+  if (mediaCancelled) return;
   if (again.length) {
+    mediaPendingTotal = Math.max(mediaPendingTotal, again.length);
+    mediaTrackingActive = true;
+    const done = Math.max(0, mediaPendingTotal - again.length);
+    const progress = mediaPendingTotal > 0 ? Math.round((done / mediaPendingTotal) * 100) : null;
+    const groupKey = mediaGroupKey();
+    journal.upsertGroupTask(groupKey, {
+      kind: 'media',
+      title: t('activityJournalMediaTitle'),
+      detail: t('activityJournalMediaPending').replace('{n}', String(again.length)),
+      progress,
+      status: 'running',
+      cancellable: true,
+      cancel: () => {
+        mediaCancelled = true;
+        if (retryTimer) {
+          clearTimeout(retryTimer);
+          retryTimer = null;
+        }
+        waiting.clear();
+        mediaTrackingActive = false;
+      },
+    });
     if (retryTimer) clearTimeout(retryTimer);
     retryTimer = setTimeout(() => {
       retryTimer = null;
       for (const file of again) waiting.set(file.id, file);
       void flushThumbs();
     }, THUMB_RETRY_MS);
+  } else if (mediaTrackingActive) {
+    mediaTrackingActive = false;
+    journal.upsertGroupTask(mediaGroupKey(), {
+      kind: 'media',
+      title: t('activityJournalMediaTitle'),
+      detail: t('activityJournalMediaReady'),
+      progress: 100,
+      status: 'done',
+      cancellable: false,
+    });
   }
 }
 
 function requestPreview(file: DriveItem) {
   if (requested.has(file.id) || !wantsPreview(file)) return;
   requested.add(file.id);
+  if (canUseMediaRendition(file) && !renditionTried.has(file.id)) {
+    renditionTried.add(file.id);
+    renditionActive.add(file.id);
+    const forLoad = loadId;
+    void renditionUrl(file.hash!, 'thumbnail')
+      .then((url) => {
+        if (forLoad !== loadId) return;
+        if (url) {
+          previews[file.id] = url;
+          return;
+        }
+        renditionActive.delete(file.id);
+        waiting.set(file.id, file);
+        scheduleBatch();
+      })
+      .catch(() => {
+        if (forLoad !== loadId) return;
+        renditionActive.delete(file.id);
+        waiting.set(file.id, file);
+        scheduleBatch();
+      });
+    return;
+  }
   waiting.set(file.id, file);
   scheduleBatch();
 }
@@ -322,17 +424,76 @@ function watchVisible(el: Element | null, file: DriveItem) {
   observer.observe(el);
 }
 
-function dropPreview(id: string) {
-  delete previews[id];
-  pictureless.add(id);
+function dropPreview(file: DriveItem) {
+  delete previews[file.id];
+  if (renditionActive.has(file.id)) {
+    if (file.hash && !renditionRetried.has(file.id)) {
+      renditionRetried.add(file.id);
+      invalidateRenditionToken(file.hash);
+      const forLoad = loadId;
+      void renditionUrl(file.hash, 'thumbnail')
+        .then((url) => {
+          if (forLoad !== loadId) return;
+          if (url) {
+            previews[file.id] = url;
+            return;
+          }
+          renditionActive.delete(file.id);
+          waiting.set(file.id, file);
+          scheduleBatch(0);
+        })
+        .catch(() => {
+          if (forLoad !== loadId) return;
+          renditionActive.delete(file.id);
+          waiting.set(file.id, file);
+          scheduleBatch(0);
+        });
+      return;
+    }
+    renditionActive.delete(file.id);
+    waiting.set(file.id, file);
+    scheduleBatch(0);
+    return;
+  }
+  pictureless.add(file.id);
 }
 
 watch(previews, (value) => emit('previews', { ...value }), { deep: true });
 
+function onManageClick(event: MouseEvent, file: DriveItem) {
+  emit('open-context-menu', { event, item: file });
+  const hasContextMenuListener = Boolean(instance?.vnode.props?.onOpenContextMenu);
+  if (hasContextMenuListener) {
+    menuId.value = null;
+    return;
+  }
+  if (!isTouchInteraction(event) && (isMarkdown(file) || isQdoc(file))) {
+    menuId.value = menuId.value === file.id ? null : file.id;
+  } else {
+    menuId.value = null;
+    emit('contextmenu', event, file);
+  }
+}
+
+const closeMenu = (event: MouseEvent) => {
+  if (!(event.target as HTMLElement | null)?.closest('.card-menu, .card-manage')) {
+    menuId.value = null;
+  }
+};
+
+onMounted(() => {
+  document.addEventListener('click', closeMenu);
+});
+
 onBeforeUnmount(() => {
   loadId += 1;
+  document.removeEventListener('click', closeMenu);
   if (batchTimer) clearTimeout(batchTimer);
   if (retryTimer) clearTimeout(retryTimer);
+  if (mediaTrackingActive) {
+    journal.removeGroupTask(mediaGroupKey(), { runningOnly: true });
+    mediaTrackingActive = false;
+  }
   observer?.disconnect();
 });
 
@@ -340,10 +501,50 @@ onBeforeUnmount(() => {
 watch(() => props.folderId, (folderId) => { void load(folderId); }, { immediate: true });
 watch(() => props.refreshKey, () => { void load(props.folderId); });
 
-/** A picture or a video opens in the viewer; any other file downloads. */
+/** A picture or a video opens in the viewer; a Markdown file opens as a document; any other file downloads. */
 function open(file: DriveItem) {
+  menuId.value = null;
   if (isImage(file) || isVideo(file)) emit('open-image', file);
+  else if (isMarkdown(file)) emit('open-markdown', file);
   else void download(file);
+}
+
+function onCardClick(event: MouseEvent, file: DriveItem) {
+  if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu')) return;
+  if (isTouchInteraction(event)) {
+    if (!(props.selectedKeys?.length)) {
+      open(file);
+    } else {
+      emit('toggle-select', 'drive-file:' + file.id);
+    }
+    return;
+  }
+  emit('select-item', file, event);
+}
+
+function onCardDblClick(event: MouseEvent, file: DriveItem) {
+  if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu')) return;
+  open(file);
+}
+
+function onCardEnter(event: KeyboardEvent, file: DriveItem) {
+  if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu, button')) return;
+  open(file);
+}
+
+function openFromMenu(file: DriveItem) {
+  menuId.value = null;
+  open(file);
+}
+
+function importQdocFromMenu(file: DriveItem) {
+  menuId.value = null;
+  emit('import-qdoc', file);
+}
+
+function downloadFromMenu(file: DriveItem) {
+  menuId.value = null;
+  void download(file);
 }
 
 async function download(file: DriveItem) {
@@ -356,4 +557,63 @@ async function download(file: DriveItem) {
     });
   }
 }
+
+function parseSelectedKeyEntry(key: string): GroupDragEntry {
+  const sep = key.indexOf(':');
+  if (sep > 0) {
+    return {
+      key,
+      id: key.slice(sep + 1),
+      kind: key.slice(0, sep),
+    };
+  }
+  return { key, id: key, kind: 'drive-file' };
+}
+
+function onFileDragStart(event: DragEvent, file: DriveItem): void {
+  if (!props.selectable) return;
+  const key = 'drive-file:' + file.id;
+  const selfEntry: GroupDragEntry = {
+    key,
+    id: file.id,
+    kind: 'drive-file',
+    name: file.name,
+    folderId: file.folderId ?? file.parentId ?? props.folderId,
+  };
+  const items: GroupDragEntry[] = props.selectedKeys?.includes(key) && props.selectedKeys.length > 1
+    ? props.selectedKeys.map((k) => {
+        if (k === key) return selfEntry;
+        const known = shown.value.find((candidate) => 'drive-file:' + candidate.id === k);
+        if (known) {
+          return {
+            key: k,
+            id: known.id,
+            kind: 'drive-file',
+            name: known.name,
+            folderId: known.folderId ?? known.parentId ?? props.folderId,
+          };
+        }
+        return parseSelectedKeyEntry(k);
+      })
+    : [selfEntry];
+  dnd.startGroupDrag({ source: 'explorer', items }, event);
+}
+
+function onFileDragMove(event: DragEvent): void {
+  if (event.clientX || event.clientY) {
+    dnd.updateGroupDragPosition(event.clientX, event.clientY);
+  }
+}
+
+function onFileDragEnd(): void {
+  dnd.endGroupDrag();
+}
 </script>
+
+<style scoped>
+.folder-file-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+</style>
