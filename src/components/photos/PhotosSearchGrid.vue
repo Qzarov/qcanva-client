@@ -1,8 +1,14 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue';
 import { renditionUrl, type FeedItem } from '../../api/photos';
 import { formatDragCountLabel, useExplorerGroupDnd } from '../../composables/useExplorerGroupDnd';
+import {
+  GALLERY_TILE_MAX_H,
+  GALLERY_TILE_MIN_H,
+  useExplorerLayoutPrefs,
+} from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
+import { usePinchGridZoom } from '../../composables/usePinchGridZoom';
 import { formatDuration } from './groupTitle';
 
 type SearchGridItem = FeedItem & {
@@ -14,6 +20,7 @@ type SearchGridItem = FeedItem & {
 const props = defineProps<{
   items: SearchGridItem[];
   tile: 's' | 'm' | 'l';
+  tileHeight?: number;
   current: string | null;
   selected?: ReadonlySet<string>;
   /** More pages exist and none is loading: reaching the end asks for the next one. */
@@ -28,6 +35,7 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+const prefs = useExplorerLayoutPrefs();
 const dnd = useExplorerGroupDnd();
 let dragGhostEl: HTMLElement | null = null;
 
@@ -36,6 +44,35 @@ const END_MARGIN = 400;
 const FILL_MARGIN = 8;
 
 const root = ref<HTMLElement | null>(null);
+const resolvedTileMin = computed(() => {
+  if (props.tileHeight !== undefined && Number.isFinite(props.tileHeight)) {
+    return Math.max(GALLERY_TILE_MIN_H, Math.min(GALLERY_TILE_MAX_H, Math.round(props.tileHeight)));
+  }
+  return TILE_MIN[props.tile];
+});
+
+let pinchStartTileH: number = TILE_MIN.m;
+const pinchZoom = usePinchGridZoom(root, {
+  onPinchStart: () => {
+    pinchStartTileH = resolvedTileMin.value;
+  },
+  onScale: ({ ratio }) => {
+    const nextH = Math.max(GALLERY_TILE_MIN_H, Math.min(GALLERY_TILE_MAX_H, Math.round(pinchStartTileH * ratio)));
+    if (nextH !== prefs.photoTileH.value) {
+      prefs.setPhotoTileH(nextH);
+    }
+  },
+});
+
+function onTileClick(item: FeedItem): void {
+  if (pinchZoom.isRecentlyPinched()) return;
+  emit('open', item);
+}
+
+function onTileDblClick(item: FeedItem): void {
+  if (pinchZoom.isRecentlyPinched()) return;
+  emit('activate', item);
+}
 const thumbs = shallowReactive(new Map<string, string | null>());
 const failedExternalThumbs = shallowReactive(new Set<string>());
 const requested = new Set<string>();
@@ -180,7 +217,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="root" class="sg" data-testid="photos-search-grid" @scroll.passive="onScroll">
-    <ul class="sg-grid" :style="{ '--sg-min': `${TILE_MIN[tile]}px` }" role="list">
+    <ul class="sg-grid" :style="{ '--sg-min': `${resolvedTileMin}px` }" role="list">
       <li v-for="item in items" :key="item.fileId" class="sg-cell" role="listitem">
         <button
           type="button"
@@ -189,8 +226,8 @@ onBeforeUnmount(() => {
           :data-file-id="item.fileId"
           :aria-label="label(item)"
           draggable="true"
-          @click="emit('open', item)"
-          @dblclick="emit('activate', item)"
+          @click="onTileClick(item)"
+          @dblclick="onTileDblClick(item)"
           @contextmenu.prevent.stop="emit('contextmenu', $event, item)"
           @dragstart="onTileDragStart($event, item)"
           @dragend="onTileDragEnd"
@@ -221,13 +258,14 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow-y: auto;
   padding: 4px 12px 24px 20px;
+  touch-action: pan-y;
 }
 .sg-grid {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--sg-min), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--sg-min)), 1fr));
   gap: 4px;
 }
 .sg-cell {

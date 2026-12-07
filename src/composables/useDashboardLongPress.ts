@@ -17,6 +17,10 @@ export function useDashboardLongPress(options: {
   const onSelectionPointerDown = (event: PointerEvent) => {
     swallowNextClick = false;
     if (!options.enabled || event.pointerType === 'mouse') return;
+    if (event.isPrimary === false) {
+      cancelLongPress();
+      return;
+    }
     const card = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-select-key]');
     if (!card) return;
     cancelLongPress();

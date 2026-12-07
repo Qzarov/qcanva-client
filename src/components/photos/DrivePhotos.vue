@@ -267,6 +267,7 @@
             class="dp-search-grid"
             :items="scopedSearchItems"
             :tile="view.state.value.tile"
+            :tile-height="prefs.photoTileH.value"
             :current="currentId"
             :selected="selected"
             :has-more="searchCursor !== null && !searchLoading"
@@ -4838,6 +4839,18 @@ onBeforeUnmount(() => {
     position: static;
     flex: 1 1 auto;
     width: auto !important;
+  }
+}
+
+@media (max-width: 768px) {
+  .dp-top .dp-icon-btn.sb-expand-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 11px;
+    color: var(--ui-text);
+    flex: none;
   }
 }
 

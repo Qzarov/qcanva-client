@@ -209,9 +209,9 @@ function mountDashboard() {
       stubs: {
         RouterLink: { props: ['to'], template: '<a :href="typeof to === \'string\' ? to : \'\'"><slot /></a>' },
         DrivePhotos: {
-          props: ['activeSection', 'externalAlbumId', 'externalAlbumMembersCount', 'externalFolderId'],
-          emits: ['clear-album', 'select-album', 'share-album', 'share-photos', 'open-trash', 'update:counts', 'show-folder-in-gallery', 'focus-photo'],
-          template: '<div data-drive-photos-stub :data-album="externalAlbumId ?? \'\'" :data-folder="externalFolderId ?? \'\'" :data-section="activeSection"><button type="button" data-stub-clear-album @click="$emit(\'clear-album\')">Clear</button><button type="button" data-stub-select-album @click="$emit(\'select-album\', \'alb-1\')">SelectAlbum</button><button type="button" data-stub-share-photos @click="$emit(\'share-photos\', [\'f0\', \'f1\'])">SharePhotos</button><button type="button" data-stub-open-trash @click="$emit(\'open-trash\')">Trash</button><button type="button" data-stub-show-folder @click="$emit(\'show-folder-in-gallery\', \'folder-child\', \'df-photo-1\')">ShowFolder</button><button type="button" data-stub-show-root @click="$emit(\'show-folder-in-gallery\', \'root\', \'df-root-1\')">ShowRoot</button>Gallery</div>',
+          props: ['activeSection', 'externalAlbumId', 'externalAlbumMembersCount', 'externalFolderId', 'showSidebarExpand'],
+          emits: ['expand-sidebar', 'clear-album', 'select-album', 'share-album', 'share-photos', 'open-trash', 'update:counts', 'show-folder-in-gallery', 'focus-photo'],
+          template: '<div data-drive-photos-stub :data-album="externalAlbumId ?? \'\'" :data-folder="externalFolderId ?? \'\'" :data-section="activeSection"><button v-if="showSidebarExpand" type="button" data-sidebar-expand-btn @click="$emit(\'expand-sidebar\')">Expand</button><button type="button" data-stub-clear-album @click="$emit(\'clear-album\')">Clear</button><button type="button" data-stub-select-album @click="$emit(\'select-album\', \'alb-1\')">SelectAlbum</button><button type="button" data-stub-share-photos @click="$emit(\'share-photos\', [\'f0\', \'f1\'])">SharePhotos</button><button type="button" data-stub-open-trash @click="$emit(\'open-trash\')">Trash</button><button type="button" data-stub-show-folder @click="$emit(\'show-folder-in-gallery\', \'folder-child\', \'df-photo-1\')">ShowFolder</button><button type="button" data-stub-show-root @click="$emit(\'show-folder-in-gallery\', \'root\', \'df-root-1\')">ShowRoot</button>Gallery</div>',
         },
         DashboardTrash: { template: '<div data-dashboard-view="trash">Trash</div>' },
         DashboardYandexDisk: { template: '<div data-dashboard-view="yandex">Yandex</div>' },
@@ -770,27 +770,59 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(favBox.text()).toContain('Маршрут');
   });
 
-  it('renders 4-tab mobile bottom bar without Поиск, opens mobile drawer on Меню, and preserves sidebarCollapsed across modes', async () => {
+  it('renders 3-tab mobile bottom bar without Меню/Поиск, opens mobile drawer via top-left button in Home/Files/Media, and preserves sidebarCollapsed across modes', async () => {
     isNativePlatform.mockReturnValue(true);
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === LAYOUT.dashboardDrawer,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })));
     const wrapper = mountDashboard();
     await flushPromises();
 
-    expect(wrapper.findAll('.m-tab')).toHaveLength(4);
+    expect(wrapper.findAll('.m-tab')).toHaveLength(3);
     expect(wrapper.find('[data-mobile-tab="search"]').exists()).toBe(false);
+    expect(wrapper.find('[data-mobile-tab="menu"]').exists()).toBe(false);
+    expect(wrapper.find('.m-tab-menu').exists()).toBe(false);
 
-    // Collapse sidebar and enter Gallery mode
-    await wrapper.get('[data-sidebar-collapse-btn]').trigger('click');
+    // Top-left sidebar button is visible in Home even when sidebarCollapsed is false
+    expect(useExplorerLayoutPrefs().sidebarCollapsed.value).toBe(false);
+    expect(wrapper.find('[data-sidebar-expand-btn]').exists()).toBe(true);
+    await wrapper.get('[data-sidebar-expand-btn]').trigger('click');
     await nextTick();
-    expect(useExplorerLayoutPrefs().sidebarCollapsed.value).toBe(true);
+    expect((wrapper.vm as any).mobileSidebarOpen).toBe(true);
+    expect(wrapper.get('.dashboard-sidebar').classes()).toContain('mobile-open');
 
+    // Close drawer, switch to Files, verify top-left button opens drawer
+    await wrapper.get('[data-sidebar-close]').trigger('click');
+    await nextTick();
+    expect((wrapper.vm as any).mobileSidebarOpen).toBe(false);
+
+    await wrapper.get('[data-mobile-tab="explorer"]').trigger('click');
+    await nextTick();
+    expect(wrapper.find('[data-sidebar-expand-btn]').exists()).toBe(true);
+    await wrapper.get('[data-sidebar-expand-btn]').trigger('click');
+    await nextTick();
+    expect((wrapper.vm as any).mobileSidebarOpen).toBe(true);
+    await wrapper.get('[data-sidebar-close]').trigger('click');
+    await nextTick();
+
+    // Collapse desktop pref and enter Gallery mode
+    useExplorerLayoutPrefs().setSidebarCollapsed(true);
+    await nextTick();
     await wrapper.get('[data-mobile-tab="gallery"]').trigger('click');
     await nextTick();
     expect((wrapper.vm as any).activeSection).toEqual({ kind: 'gallery' });
     expect((wrapper.vm as any).sidebarMode).toBe('media');
     expect(useExplorerLayoutPrefs().sidebarCollapsed.value).toBe(true);
 
-    // Tapping Меню opens mobile drawer without losing mode
-    await wrapper.get('[data-mobile-tab="menu"]').trigger('click');
+    // Top-left button inside DrivePhotos opens mobile drawer without losing mode
+    expect(wrapper.find('[data-sidebar-expand-btn]').exists()).toBe(true);
+    await wrapper.get('[data-sidebar-expand-btn]').trigger('click');
     await nextTick();
     expect((wrapper.vm as any).mobileSidebarOpen).toBe(true);
     expect(wrapper.get('.dashboard-sidebar').classes()).toContain('mobile-open');
@@ -800,6 +832,68 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     await nextTick();
     expect((wrapper.vm as any).sidebarMode).toBe('files');
     expect(useExplorerLayoutPrefs().sidebarCollapsed.value).toBe(true);
+  });
+
+  it('supports 2-finger pinch-to-zoom column density (1..4) in Files grid mode without affecting table mode or triggering accidental clicks', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === LAYOUT.dashboardDrawer,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })));
+    const wrapper = mountDashboard();
+    await flushPromises();
+
+    const mainEl = wrapper.get('main.app-main.dashboard').element as HTMLElement;
+    const shellEl = wrapper.get('.dashboard-shell');
+    expect(shellEl.attributes('data-mobile-tile-cols')).toBe('2');
+
+    const fireTouch = (type: 'touchstart' | 'touchmove' | 'touchend', pts: Array<{ x: number; y: number }>) => {
+      const ev = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'touches', {
+        value: pts.map((p, idx) => ({ identifier: idx, clientX: p.x, clientY: p.y, target: mainEl })),
+        configurable: true,
+      });
+      mainEl.dispatchEvent(ev);
+      return ev;
+    };
+
+    // Pinch together (ratio <= 0.82): 2 -> 3 -> 4 cols
+    fireTouch('touchstart', [{ x: 100, y: 200 }, { x: 260, y: 200 }]);
+    const move1 = fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 220, y: 200 }]); // 120/160 = 0.75
+    expect(move1.defaultPrevented).toBe(true);
+    await nextTick();
+    expect(shellEl.attributes('data-mobile-tile-cols')).toBe('3');
+
+    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 190, y: 200 }]); // 90/120 = 0.75
+    await nextTick();
+    expect(shellEl.attributes('data-mobile-tile-cols')).toBe('4');
+    expect(localStorage.getItem('qspace:mobileTileCols')).toBe('4');
+
+    // Spread apart (ratio >= 1.22): 4 -> 3 -> 2 -> 1 col
+    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 220, y: 200 }]); // 120/90 = 1.33
+    await nextTick();
+    expect(shellEl.attributes('data-mobile-tile-cols')).toBe('3');
+    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 260, y: 200 }]); // 160/120 = 1.33
+    await nextTick();
+    expect(shellEl.attributes('data-mobile-tile-cols')).toBe('2');
+    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 320, y: 200 }]); // 220/160 = 1.375
+    await nextTick();
+    expect(shellEl.attributes('data-mobile-tile-cols')).toBe('1');
+    fireTouch('touchend', []);
+
+    // Switch to table view -> data-mobile-tile-cols removed and pinch does not affect table mode
+    useExplorerLayoutPrefs().setViewMode('table');
+    await nextTick();
+    expect(shellEl.attributes('data-mobile-tile-cols')).toBeUndefined();
+    fireTouch('touchstart', [{ x: 100, y: 200 }, { x: 260, y: 200 }]);
+    const tableMove = fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 180, y: 200 }]);
+    expect(tableMove.defaultPrevented).toBe(false);
+    expect(useExplorerLayoutPrefs().mobileTileCols.value).toBe(1);
+    fireTouch('touchend', []);
   });
 
   it('highlights Files mode on Q Space/home, persists home in lastExplorerRoute, avoids stale FAB folderId, and navigates ↑ correctly', async () => {
@@ -1110,7 +1204,10 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
 
     expect(androidWrapper.get('.dashboard-view').classes()).toContain('is-android-app');
     expect(androidWrapper.find('[data-mobile-tabbar]').exists()).toBe(true);
+    expect(androidWrapper.findAll('.m-tab')).toHaveLength(3);
     expect(androidWrapper.find('[data-mobile-tab="search"]').exists()).toBe(false);
+    expect(androidWrapper.find('[data-mobile-tab="menu"]').exists()).toBe(false);
+    expect(androidWrapper.find('[data-sidebar-expand-btn]').exists()).toBe(true);
 
     // Sort menu opens as phone bottom sheet teleported to body
     await androidWrapper.get('[data-sort-menu-trigger]').trigger('click');

@@ -1,0 +1,265 @@
+import { getCurrentScope, onScopeDispose, readonly, ref, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue';
+
+export const PINCH_STEP_IN_RATIO = 1.22;
+export const PINCH_STEP_OUT_RATIO = 0.82;
+export const PINCH_MIN_START_DISTANCE = 8;
+export const PINCH_DEFAULT_COOLDOWN_MS = 350;
+
+const IGNORED_TARGET_SELECTOR =
+  '.dashboard-modal-backdrop, .explorer-context-menu, .dp-ctx-menu, .photo-viewer, input, textarea, select, [contenteditable="true"]';
+
+export interface PinchScalePayload {
+  ratio: number;
+  distance: number;
+  startDistance: number;
+}
+
+export interface UsePinchGridZoomOptions {
+  /** Whether pinch handling is currently active (e.g. grid mode only). Defaults to `true`. */
+  enabled?: MaybeRefOrGetter<boolean>;
+  /** Spread ratio threshold that triggers a zoom-in step (`+1`). Defaults to `1.22`. */
+  stepInRatio?: number;
+  /** Pinch ratio threshold that triggers a zoom-out step (`-1`). Defaults to `0.82`. */
+  stepOutRatio?: number;
+  /** Called once when a valid 2-finger gesture begins. */
+  onPinchStart?: () => void;
+  /**
+   * Continuous mode callback (rAF-throttled): called with current `distance / startDistance` ratio.
+   * Ideal for smooth gallery `photoTileH` scaling.
+   */
+  onScale?: (payload: PinchScalePayload) => void;
+  /**
+   * Discrete step callback: `+1` when fingers spread apart (`ratio >= stepInRatio`, larger tiles / fewer columns),
+   * `-1` when fingers pinch together (`ratio <= stepOutRatio`, smaller tiles / more columns).
+   * Automatically re-anchors `startDistance` after each step so one continuous gesture can step across levels.
+   */
+  onStep?: (direction: 1 | -1) => void;
+  /** Called when the 2-finger gesture ends or cancels. */
+  onPinchEnd?: () => void;
+}
+
+export interface PinchTouchLike {
+  clientX: number;
+  clientY: number;
+}
+
+export function getTouchDistance(touches: ArrayLike<PinchTouchLike>): number {
+  if (!touches || touches.length < 2) return 0;
+  const a = touches[0];
+  const b = touches[1];
+  if (!a || !b) return 0;
+  return Math.hypot(b.clientX - a.clientX, b.clientY - a.clientY);
+}
+
+function isIgnoredTarget(target: EventTarget | null): boolean {
+  if (!target || typeof (target as HTMLElement).closest !== 'function') return false;
+  return Boolean((target as HTMLElement).closest(IGNORED_TARGET_SELECTOR));
+}
+
+export function usePinchGridZoom(
+  targetRef: Ref<HTMLElement | null>,
+  options: UsePinchGridZoomOptions,
+) {
+  const isPinching = ref(false);
+  const lastPinchEndAt = ref(0);
+
+  const stepInRatio = options.stepInRatio ?? PINCH_STEP_IN_RATIO;
+  const stepOutRatio = options.stepOutRatio ?? PINCH_STEP_OUT_RATIO;
+
+  let startDist = 0;
+  let anchorDist = 0;
+  let gestureActive = false;
+  let rafId: number | null = null;
+  let pendingScale: PinchScalePayload | null = null;
+
+  const isEnabled = (): boolean => {
+    if (options.enabled === undefined) return true;
+    return Boolean(toValue(options.enabled));
+  };
+
+  const cancelScheduledScale = () => {
+    if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(rafId);
+    }
+    rafId = null;
+    pendingScale = null;
+  };
+
+  const flushScale = () => {
+    rafId = null;
+    const payload = pendingScale;
+    pendingScale = null;
+    if (payload && gestureActive) {
+      options.onScale?.(payload);
+    }
+  };
+
+  const scheduleScale = (payload: PinchScalePayload) => {
+    pendingScale = payload;
+    if (typeof requestAnimationFrame !== 'function') {
+      flushScale();
+      return;
+    }
+    if (rafId !== null) return;
+    rafId = requestAnimationFrame(flushScale);
+  };
+
+  const endGesture = () => {
+    const wasActive = gestureActive;
+    if (pendingScale && gestureActive) {
+      const payload = pendingScale;
+      cancelScheduledScale();
+      options.onScale?.(payload);
+    } else {
+      cancelScheduledScale();
+    }
+    gestureActive = false;
+    startDist = 0;
+    anchorDist = 0;
+    if (wasActive || isPinching.value) {
+      isPinching.value = false;
+      lastPinchEndAt.value = Date.now();
+      options.onPinchEnd?.();
+    }
+  };
+
+  const beginGesture = (touches: TouchList) => {
+    const dist = getTouchDistance(touches);
+    gestureActive = true;
+    isPinching.value = true;
+    startDist = dist >= PINCH_MIN_START_DISTANCE ? dist : 0;
+    anchorDist = startDist;
+    options.onPinchStart?.();
+  };
+
+  const onTouchStart = (event: TouchEvent) => {
+    if (!isEnabled()) return;
+    if (event.touches.length !== 2) return;
+    if (isIgnoredTarget(event.target)) return;
+    beginGesture(event.touches);
+  };
+
+  const onTouchMove = (event: TouchEvent) => {
+    if (event.touches.length !== 2) {
+      if (gestureActive) {
+        // Keep pinch cooldown active if one finger already lifted mid-gesture.
+        lastPinchEndAt.value = Date.now();
+      }
+      return;
+    }
+    if (!isEnabled()) {
+      if (gestureActive) endGesture();
+      return;
+    }
+    if (!gestureActive) {
+      if (isIgnoredTarget(event.target)) return;
+      beginGesture(event.touches);
+    }
+
+    if (event.cancelable) {
+      event.preventDefault();
+    }
+
+    const dist = getTouchDistance(event.touches);
+    if (dist < PINCH_MIN_START_DISTANCE) return;
+
+    if (startDist < PINCH_MIN_START_DISTANCE) {
+      startDist = dist;
+      anchorDist = dist;
+      return;
+    }
+
+    if (options.onScale) {
+      scheduleScale({
+        ratio: dist / startDist,
+        distance: dist,
+        startDistance: startDist,
+      });
+    }
+
+    if (options.onStep && anchorDist >= PINCH_MIN_START_DISTANCE) {
+      const stepRatio = dist / anchorDist;
+      if (stepRatio >= stepInRatio) {
+        anchorDist = dist;
+        options.onStep(1);
+        try {
+          navigator.vibrate?.(8);
+        } catch {
+          // Ignore unsupported/blocked vibration.
+        }
+      } else if (stepRatio <= stepOutRatio) {
+        anchorDist = dist;
+        options.onStep(-1);
+        try {
+          navigator.vibrate?.(8);
+        } catch {
+          // Ignore unsupported/blocked vibration.
+        }
+      }
+    }
+  };
+
+  const onTouchEnd = (event: TouchEvent) => {
+    if (!gestureActive) return;
+    if (event.touches.length < 2) {
+      endGesture();
+    }
+  };
+
+  const onTouchCancel = () => {
+    if (!gestureActive) return;
+    endGesture();
+  };
+
+  let boundEl: HTMLElement | null = null;
+
+  const detach = () => {
+    if (!boundEl) return;
+    boundEl.removeEventListener('touchstart', onTouchStart);
+    boundEl.removeEventListener('touchmove', onTouchMove);
+    boundEl.removeEventListener('touchend', onTouchEnd);
+    boundEl.removeEventListener('touchcancel', onTouchCancel);
+    boundEl = null;
+    if (gestureActive) {
+      cancelScheduledScale();
+      gestureActive = false;
+      startDist = 0;
+      anchorDist = 0;
+      isPinching.value = false;
+    }
+  };
+
+  const attach = (el: HTMLElement | null) => {
+    if (boundEl === el) return;
+    detach();
+    if (!el) return;
+    boundEl = el;
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', onTouchCancel, { passive: true });
+  };
+
+  const stopWatch = watch(targetRef, (el) => {
+    attach(el);
+  }, { immediate: true });
+
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      stopWatch();
+      detach();
+    });
+  }
+
+  const isRecentlyPinched = (cooldownMs = PINCH_DEFAULT_COOLDOWN_MS): boolean => {
+    if (isPinching.value) return true;
+    if (lastPinchEndAt.value === 0) return false;
+    return Date.now() - lastPinchEndAt.value < cooldownMs;
+  };
+
+  return {
+    isPinching: readonly(isPinching),
+    lastPinchEndAt: readonly(lastPinchEndAt),
+    isRecentlyPinched,
+  };
+}

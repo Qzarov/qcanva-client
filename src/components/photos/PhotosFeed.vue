@@ -46,8 +46,10 @@ import {
   createHeadroomScrollHandler,
   effectiveGalleryMinTileHeight,
   GALLERY_TILE_DEFAULT_H,
+  GALLERY_TILE_MAX_H,
   useExplorerLayoutPrefs,
 } from '../../composables/useExplorerLayoutPrefs';
+import { usePinchGridZoom } from '../../composables/usePinchGridZoom';
 import {
   formatDragCountLabel,
   useExplorerGroupDnd,
@@ -1745,6 +1747,23 @@ function onWheel(e: WheelEvent): void {
   emit('zoom', prefs.photoTileH.value);
 }
 
+let pinchStartTileH = GALLERY_TILE_DEFAULT_H;
+const pinchZoom = usePinchGridZoom(scroller, {
+  onPinchStart: () => {
+    cancelPending();
+    stopMarquee?.();
+    pinchStartTileH = Math.max(effectiveMinRowHeight.value, rowHeight.value);
+  },
+  onScale: ({ ratio }) => {
+    const minH = effectiveMinRowHeight.value;
+    const nextH = Math.max(minH, Math.min(GALLERY_TILE_MAX_H, Math.round(pinchStartTileH * ratio)));
+    if (nextH !== prefs.photoTileH.value) {
+      prefs.setPhotoTileH(nextH);
+      emit('zoom', prefs.photoTileH.value);
+    }
+  },
+});
+
 function onJump(key: string, frac: number): void {
   const entry = groupTopList.value.find((g) => g.key === key);
   if (!entry) return;
@@ -2110,6 +2129,7 @@ function rangeIdsBetween(fromId: string, toId: string): string[] {
 
 function onTileClick(e: MouseEvent, item: FeedItem): void {
   if (Date.now() - lastMarqueeTs < 180) return;
+  if (pinchZoom.isRecentlyPinched()) return;
 
   if ((e.target as HTMLElement | null)?.closest('[data-chk]')) {
     toggleOne(item);
@@ -2152,6 +2172,7 @@ function onTileClick(e: MouseEvent, item: FeedItem): void {
 }
 
 function onTileDblClick(e: MouseEvent, item: FeedItem): void {
+  if (pinchZoom.isRecentlyPinched()) return;
   if ((e.target as HTMLElement | null)?.closest('[data-chk]')) return;
   emit('activate', item);
 }
@@ -2197,6 +2218,7 @@ let stopMarquee: (() => void) | null = null;
 
 function onScrollerPointerDown(e: PointerEvent): void {
   cancelPending();
+  if (pinchZoom.isPinching.value || pinchZoom.isRecentlyPinched()) return;
   if (e.button !== 0) return;
   const target = e.target as HTMLElement | null;
   if (!target) return;
@@ -3050,6 +3072,7 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   padding: var(--dp-top-h, 50px) 4px 48px 2px;
   scrollbar-width: none;
+  touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
   outline: none;

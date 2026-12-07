@@ -18,23 +18,12 @@
       <component :is="tab.icon" :size="18" aria-hidden="true" />
       <span>{{ tab.label }}</span>
     </button>
-
-    <button
-      type="button"
-      class="m-tab m-tab-menu"
-      :aria-label="t('openNavigation')"
-      data-mobile-tab="menu"
-      @click="emit('open-menu')"
-    >
-      <Menu :size="18" aria-hidden="true" />
-      <span>{{ locale === 'ru' ? 'Меню' : 'Menu' }}</span>
-    </button>
   </nav>
 </template>
 
 <script setup lang="ts">
 import { computed, type Component } from 'vue';
-import { FolderTree, House, Images, Menu } from '@lucide/vue';
+import { FolderTree, House, Images } from '@lucide/vue';
 import { useI18n } from '../../composables/useI18n';
 
 export type ExplorerMobileTabId = 'home' | 'explorer' | 'gallery';
@@ -45,7 +34,6 @@ defineProps<{
 
 const emit = defineEmits<{
   'select-activity': [activity: ExplorerMobileTabId];
-  'open-menu': [];
 }>();
 
 const { t, locale } = useI18n();
