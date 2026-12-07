@@ -202,6 +202,162 @@ describe('MarkdownDocumentViewer', () => {
     await wrapper.get('[data-markdown-viewer]').trigger('keydown', { key: 'Escape' });
     expect(wrapper.emitted('close')).toHaveLength(1);
   });
+
+  it('supports Ctrl+S save and renders 409 hash_mismatch conflict banner with Reload and Overwrite actions', async () => {
+    const loadText = vi.fn()
+      .mockResolvedValueOnce('# Original')
+      .mockResolvedValueOnce('# Disk version');
+    const conflictErr = Object.assign(new Error('Hash mismatch'), {
+      status: 409,
+      body: { code: 'hash_mismatch', currentHash: 'sha-disk-2' },
+    });
+    const save = vi.fn()
+      .mockRejectedValueOnce(conflictErr)
+      .mockResolvedValueOnce(undefined);
+
+    const wrapper = mount(MarkdownDocumentViewer, {
+      props: {
+        item: {
+          key: 'drive-file:md-qdisk',
+          name: 'notes.md',
+          loadText,
+          download: vi.fn(),
+          save,
+        },
+      },
+    });
+    await flushPromises();
+
+    // Switch to source mode and edit
+    await wrapper.get('[data-md-mode="source"]').trigger('click');
+    const source = wrapper.get('[data-md-source]');
+    await source.setValue('# Local edit');
+
+    // Ctrl+S triggers save -> hits 409 hash_mismatch
+    await source.trigger('keydown', { key: 's', ctrlKey: true });
+    await flushPromises();
+
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenLastCalledWith('# Local edit');
+    expect(wrapper.find('[data-md-conflict]').exists()).toBe(true);
+    expect(wrapper.find('[data-md-action-error]').exists()).toBe(false);
+
+    // Clicking Overwrite retries save with force: true and clears conflict
+    await wrapper.get('[data-md-conflict-overwrite]').trigger('click');
+    await flushPromises();
+
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenLastCalledWith('# Local edit', { force: true, currentHash: 'sha-disk-2' });
+    expect(wrapper.find('[data-md-conflict]').exists()).toBe(false);
+
+    // Another conflict -> Reload from disk reloads latest content and clears conflict
+    save.mockRejectedValueOnce(conflictErr);
+    await source.setValue('# Another local edit');
+    await wrapper.get('[data-md-save]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-md-conflict]').exists()).toBe(true);
+
+    await wrapper.get('[data-md-conflict-reload]').trigger('click');
+    await flushPromises();
+
+    expect(loadText).toHaveBeenCalledTimes(2);
+    expect(wrapper.find('[data-md-conflict]').exists()).toBe(false);
+    expect((wrapper.get('[data-md-source]').element as HTMLTextAreaElement).value).toBe('# Disk version');
+  });
+
+  it('distinguishes Q Disk in-place bind CTA (saving dirty edits first) from external copy-import CTA', async () => {
+    const callOrder: string[] = [];
+    const save = vi.fn().mockImplementation(async () => {
+      callOrder.push('save');
+    });
+    const bindAsDocument = vi.fn().mockImplementation(async () => {
+      callOrder.push('bind');
+    });
+
+    const qdiskWrapper = mount(MarkdownDocumentViewer, {
+      props: {
+        item: {
+          key: 'drive-file:md-bind',
+          name: 'Spec.md',
+          loadText: vi.fn().mockResolvedValue('# Spec v1'),
+          download: vi.fn(),
+          save,
+          bindAsDocument,
+          openAsDocumentMode: 'bind',
+        },
+      },
+    });
+    await flushPromises();
+
+    const bindBtn = qdiskWrapper.get('[data-md-open-as-doc]');
+    expect(bindBtn.attributes('data-md-open-as-doc-mode')).toBe('bind');
+    expect(bindBtn.text()).toContain('Визуальный редактор');
+
+    // Edit in source mode, then click bind without manually pressing Save
+    await qdiskWrapper.get('[data-md-mode="source"]').trigger('click');
+    await qdiskWrapper.get('[data-md-source]').setValue('# Spec v2');
+    await bindBtn.trigger('click');
+    await flushPromises();
+
+    expect(callOrder).toEqual(['save', 'bind']);
+    expect(save).toHaveBeenCalledWith('# Spec v2');
+    expect(bindAsDocument).toHaveBeenCalledTimes(1);
+    expect(qdiskWrapper.emitted('close')).toHaveLength(1);
+
+    // External / read-only copy import uses "Импортировать в Q Space" (and English label when locale='en')
+    const importBtnWrapper = mount(MarkdownDocumentViewer, {
+      props: {
+        item: {
+          key: 'yandex:/external.md',
+          name: 'external.md',
+          loadText: vi.fn().mockResolvedValue('# External'),
+          download: vi.fn(),
+          openAsDocument: vi.fn().mockResolvedValue(undefined),
+        },
+      },
+    });
+    await flushPromises();
+    const importBtn = importBtnWrapper.get('[data-md-open-as-doc]');
+    expect(importBtn.attributes('data-md-open-as-doc-mode')).toBe('import');
+    expect(importBtn.text()).toContain('Импортировать в Q Space');
+
+    useI18n().setLocale('en');
+    await flushPromises();
+    expect(importBtnWrapper.get('[data-md-open-as-doc]').text()).toContain('Import to Q Space');
+  });
+
+  it('aborts in-place bind if pre-bind save hits a 409 hash_mismatch conflict', async () => {
+    const save = vi.fn().mockRejectedValueOnce(Object.assign(new Error('Hash mismatch'), {
+      status: 409,
+      body: { code: 'hash_mismatch', currentHash: 'sha-newer' },
+    }));
+    const bindAsDocument = vi.fn().mockResolvedValue(undefined);
+
+    const wrapper = mount(MarkdownDocumentViewer, {
+      props: {
+        item: {
+          key: 'drive-file:md-bind-conflict',
+          name: 'Spec.md',
+          loadText: vi.fn().mockResolvedValue('# v1'),
+          download: vi.fn(),
+          save,
+          bindAsDocument,
+          openAsDocumentMode: 'bind',
+        },
+      },
+    });
+    await flushPromises();
+
+    await wrapper.get('[data-md-mode="source"]').trigger('click');
+    await wrapper.get('[data-md-source]').setValue('# v2');
+    await wrapper.get('[data-md-open-as-doc]').trigger('click');
+    await flushPromises();
+
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(bindAsDocument).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-md-conflict]').exists()).toBe(true);
+    expect(wrapper.emitted('close')).toBeFalsy();
+  });
 });
 
 describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYandexDisk', () => {
@@ -267,6 +423,37 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     await wrapper.setProps({ markdownOnly: true });
     expect(wrapper.findAll('[data-folder-file]')).toHaveLength(1);
     expect(wrapper.find('[data-folder-file="f-md-1"]').exists()).toBe(true);
+  });
+
+  it('DashboardFolderFiles exposes manual import-qdoc action in card menu for legacy .qdoc files', async () => {
+    const qdocFile: DriveItem = {
+      kind: 'file',
+      id: 'f-qdoc-1',
+      name: 'Legacy Note.QDOC',
+      mime: 'application/octet-stream',
+      sizeBytes: 1024,
+      sortDate: '2026-11-20T10:00:00Z',
+      updatedAt: '2026-11-20T10:00:00Z',
+      ownerId: 'u-1',
+      folderId: 'folder-1',
+    };
+    vi.mocked(driveApi.getFolderItems).mockImplementation(async (_folderId, params) => {
+      if (params?.slice === 'files') return { items: [qdocFile], nextCursor: null };
+      return { items: [], nextCursor: null };
+    });
+
+    const wrapper = mount(DashboardFolderFiles, {
+      props: { folderId: 'folder-1' },
+      global: { stubs: { RouterLink: true } },
+    });
+    await flushPromises();
+
+    const qdocCard = wrapper.get('[data-folder-file="f-qdoc-1"]');
+    await qdocCard.get('[data-folder-file-menu="f-qdoc-1"]').trigger('click');
+    const importAction = qdocCard.get('[data-action="import-qdoc"]');
+    expect(importAction.text()).toContain('Импортировать в Markdown-документ');
+    await importAction.trigger('click');
+    expect(wrapper.emitted('import-qdoc')?.[0]).toEqual([qdocFile]);
   });
 
   it('DashboardSpace displays .md files with document icon, emits open-markdown on click, and downloads from actions menu', async () => {

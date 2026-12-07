@@ -21,6 +21,10 @@
       data-file-menu
       @click.stop
     >
+      <button v-if="isQdocFile(item)" type="button" role="menuitem" class="drive-item-menu-action" data-action="import-qdoc" :aria-label="t('qdocImportAsMarkdown')" @click="emit('import-qdoc')">
+        <FileText :size="15" aria-hidden="true" />
+        <span>{{ t('qdocImportAsMarkdown') }}</span>
+      </button>
       <button type="button" role="menuitem" class="drive-item-menu-action" data-action="download" :aria-label="t('driveDownloadFileAria')" @click="emit('download')">
         <Download :size="15" aria-hidden="true" />
         <span>{{ t('driveDownload') }}</span>
@@ -52,8 +56,9 @@
 </template>
 
 <script setup lang="ts">
-import { Edit2, Download, Eraser, Info, MoreVertical, Smartphone, Trash2 } from '@lucide/vue';
+import { Edit2, Download, Eraser, FileText, Info, MoreVertical, Smartphone, Trash2 } from '@lucide/vue';
 import type { DriveItem } from '../api/drive';
+import { isQdocFile } from '../dashboard/thumb-kinds';
 import { useI18n } from '../composables/useI18n';
 
 defineProps<{
@@ -65,6 +70,7 @@ defineProps<{
 
 const emit = defineEmits<{
   toggle: [];
+  'import-qdoc': [];
   download: [];
   rename: [];
   'phone-fetch': [];

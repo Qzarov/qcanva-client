@@ -55,7 +55,7 @@
       <span v-if="isVideo(file) && previews[file.id]" class="folder-file-play" data-folder-file-play><Play :size="14" aria-hidden="true" /></span>
     </span>
     <button
-      v-if="isMarkdown(file)"
+      v-if="isMarkdown(file) || isQdoc(file)"
       type="button"
       class="card-manage"
       :title="t('groupActions')"
@@ -65,7 +65,8 @@
     >⋯</button>
     <Transition name="card-menu-pop">
       <div v-if="menuId === file.id" class="card-menu" :data-folder-file-actions="file.id" @click.stop>
-        <button type="button" class="card-menu-item" data-action="open" @click.stop="openFromMenu(file)">{{ t('openDocument') }}</button>
+        <button v-if="isMarkdown(file)" type="button" class="card-menu-item" data-action="open" @click.stop="openFromMenu(file)">{{ t('openDocument') }}</button>
+        <button v-if="isQdoc(file)" type="button" class="card-menu-item" data-action="import-qdoc" @click.stop="importQdocFromMenu(file)">{{ t('qdocImportAsMarkdown') }}</button>
         <button type="button" class="card-menu-item" data-action="download" @click.stop="downloadFromMenu(file)">{{ t('download') }}</button>
       </div>
     </Transition>
@@ -91,7 +92,7 @@ import {
   type DriveThumbLink,
 } from '../../api/drive';
 import { invalidateRenditionToken, renditionUrl } from '../../api/photos';
-import { isMarkdownFile, isPictureFile, isVideoFile, hasCardPicture } from '../../dashboard/thumb-kinds';
+import { isMarkdownFile, isPictureFile, isQdocFile, isVideoFile, hasCardPicture } from '../../dashboard/thumb-kinds';
 import { alertDialog } from '../../composables/appDialog';
 import { vFileInfo } from '../../directives/fileInfo';
 import ResourceIcon from '../ResourceIcon.vue';
@@ -131,6 +132,8 @@ const emit = defineEmits<{
   'open-image': [file: DriveItem];
   /** A Markdown file was opened: the dashboard opens it as a document. */
   'open-markdown': [file: DriveItem];
+  /** A legacy .qdoc file was chosen for manual import to Markdown document. */
+  'import-qdoc': [file: DriveItem];
   'contextmenu': [event: MouseEvent, file: DriveItem];
 }>();
 const { t, locale } = useI18n();
@@ -154,6 +157,7 @@ const isImage = (file: DriveItem) => isPictureFile(file);
 const isVideo = (file: DriveItem) => isVideoFile(file);
 const isMedia = (file: DriveItem) => isImage(file) || isVideo(file);
 const isMarkdown = (file: DriveItem) => isMarkdownFile(file);
+const isQdoc = (file: DriveItem) => isQdocFile(file);
 /** A picture square: pictures, videos, PDFs, EPUBs and text files (the hub draws those too). */
 const withPicture = (file: DriveItem) => hasCardPicture(file);
 const infoOf = (file: DriveItem) => fileInfo({
@@ -493,6 +497,11 @@ function onCardEnter(event: KeyboardEvent, file: DriveItem) {
 function openFromMenu(file: DriveItem) {
   menuId.value = null;
   open(file);
+}
+
+function importQdocFromMenu(file: DriveItem) {
+  menuId.value = null;
+  emit('import-qdoc', file);
 }
 
 function downloadFromMenu(file: DriveItem) {

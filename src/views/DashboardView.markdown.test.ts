@@ -29,6 +29,7 @@ vi.mock('../api/client', () => ({
   textDocuments: {
     create: vi.fn(),
     replaceContent: vi.fn(),
+    importQdoc: vi.fn(),
     delete: vi.fn(),
     duplicate: vi.fn(),
     list: vi.fn().mockResolvedValue({ documents: [] }),
@@ -72,6 +73,9 @@ vi.mock('../api/drive', async (importOriginal) => {
       getFolder: vi.fn().mockResolvedValue({ folder: { id: 'folder-shared' }, path: [], counts: { media: 0, files: 1, docs: 0, folders: 0 } }),
       getFolderItems: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
       getDownloadLink: vi.fn().mockResolvedValue({ url: '/api/drive/files/f-shared-md?token=tok', expiresAt: '' }),
+      getFileMeta: vi.fn().mockResolvedValue({ hash: 'sha-meta-1', replicas: [] }),
+      updateDriveFileText: vi.fn(),
+      bindDriveFileToTextDocument: vi.fn(),
     },
   };
 });
@@ -143,9 +147,14 @@ describe('DashboardView Markdown viewer integration', () => {
     wrapper.unmount();
   });
 
-  it('keeps an owned folderId when converting an owned .md file into a text-document', async () => {
-    vi.mocked(textDocuments.create).mockResolvedValue({ id: 'new-doc-own', title: 'Owned Note' });
-    vi.mocked(textDocuments.replaceContent).mockResolvedValue({ id: 'new-doc-own' } as any);
+  it('binds an owned Q Disk .md file in place via bindDriveFileToTextDocument without cloning via textDocuments.create', async () => {
+    vi.mocked(driveApi.bindDriveFileToTextDocument).mockResolvedValue({
+      id: 'bound-doc-own',
+      slug: 'owned-note',
+      title: 'Owned Note',
+      revision: 1,
+      alreadyBound: false,
+    });
 
     const wrapper = mount(DashboardView, {
       global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
@@ -153,16 +162,114 @@ describe('DashboardView Markdown viewer integration', () => {
     await flushPromises();
 
     const vm = wrapper.vm as any;
-    vm.openDriveMarkdown({ id: 'f-own-md', name: 'Owned Note.md', folderId: 'folder-own' });
+    const prevRefreshKey = vm.folderFilesRefreshKey;
+    vm.openDriveMarkdown({ id: 'f-own-md', name: 'Owned Note.md', folderId: 'folder-own', hash: 'sha-own-1' });
     await flushPromises();
     await flushPromises();
 
-    await wrapper.get('[data-md-open-as-doc]').trigger('click');
+    const cta = wrapper.get('[data-md-open-as-doc]');
+    expect(cta.attributes('data-md-open-as-doc-mode')).toBe('bind');
+    await cta.trigger('click');
     await flushPromises();
     await flushPromises();
 
-    expect(textDocuments.create).toHaveBeenCalledWith({ title: 'Owned Note', folderId: 'folder-own' });
-    expect(push).toHaveBeenCalledWith('/docs/new-doc-own');
+    expect(driveApi.bindDriveFileToTextDocument).toHaveBeenCalledWith('f-own-md');
+    expect(textDocuments.create).not.toHaveBeenCalled();
+    expect(textDocuments.replaceContent).not.toHaveBeenCalled();
+    expect(vm.folderFilesRefreshKey).toBeGreaterThan(prevRefreshKey);
+    expect(push).toHaveBeenCalledWith('/docs/owned-note');
+
+    wrapper.unmount();
+  });
+
+  it('saves Q Disk .md files directly with expectedHash and resolves 409 hash_mismatch via Overwrite', async () => {
+    const conflictError = Object.assign(new Error('Hash mismatch'), {
+      status: 409,
+      body: { code: 'hash_mismatch', currentHash: 'sha-server-2' },
+    });
+    vi.mocked(driveApi.updateDriveFileText)
+      .mockRejectedValueOnce(conflictError)
+      .mockResolvedValueOnce({
+        id: 'f-own-save',
+        kind: 'file',
+        name: 'Draft.md',
+        mime: 'text/markdown',
+        sizeBytes: 18,
+        sortDate: '2026-12-07T00:00:00Z',
+        updatedAt: '2026-12-07T00:00:00Z',
+        ownerId: 'user-1',
+        folderId: 'folder-own',
+        placed: true,
+        hash: 'sha-new-3',
+      });
+
+    const wrapper = mount(DashboardView, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    await flushPromises();
+
+    const vm = wrapper.vm as any;
+    vm.openDriveMarkdown({ id: 'f-own-save', name: 'Draft.md', folderId: 'folder-own', hash: 'sha-initial-1' });
+    await flushPromises();
+    await flushPromises();
+
+    await wrapper.get('[data-md-mode="source"]').trigger('click');
+    await wrapper.get('[data-md-source]').setValue('# Draft updated');
+    await wrapper.get('[data-md-save]').trigger('click');
+    await flushPromises();
+
+    expect(driveApi.updateDriveFileText).toHaveBeenNthCalledWith(1, 'f-own-save', {
+      content: '# Draft updated',
+      expectedHash: 'sha-initial-1',
+    });
+    expect(wrapper.find('[data-md-conflict]').exists()).toBe(true);
+
+    await wrapper.get('[data-md-conflict-overwrite]').trigger('click');
+    await flushPromises();
+
+    expect(driveApi.updateDriveFileText).toHaveBeenNthCalledWith(2, 'f-own-save', {
+      content: '# Draft updated',
+    });
+    expect(wrapper.find('[data-md-conflict]').exists()).toBe(false);
+
+    wrapper.unmount();
+  });
+
+  it('exposes manual .qdoc import in ExplorerContextMenu and opens imported Markdown document', async () => {
+    vi.mocked(textDocuments.importQdoc).mockResolvedValue({
+      deletedSource: false,
+      document: { id: 'imported-doc-1', slug: 'legacy-note', title: 'Legacy Note' } as any,
+    });
+
+    const wrapper = mount(DashboardView, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    await flushPromises();
+
+    const vm = wrapper.vm as any;
+    vm.onGridDriveFileContextMenu(
+      { clientX: 120, clientY: 120 } as MouseEvent,
+      {
+        kind: 'file',
+        id: 'f-qdoc-9',
+        name: 'Legacy Note.qdoc',
+        mime: 'application/octet-stream',
+        sizeBytes: 512,
+        sortDate: '2026-12-07T00:00:00Z',
+        updatedAt: '2026-12-07T00:00:00Z',
+        ownerId: 'user-1',
+        folderId: 'folder-own',
+      },
+    );
+    await flushPromises();
+
+    expect(vm.ctxCanImportQdoc).toBe(true);
+    const importBtn = wrapper.get('[data-ctx-action="import-qdoc"]');
+    await importBtn.trigger('click');
+    await flushPromises();
+
+    expect(textDocuments.importQdoc).toHaveBeenCalledWith({ fileId: 'f-qdoc-9', deleteSource: false });
+    expect(push).toHaveBeenCalledWith('/docs/legacy-note');
 
     wrapper.unmount();
   });

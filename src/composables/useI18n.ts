@@ -29,6 +29,12 @@ const locale = ref<UiLocale>(initialLocale());
 export const messages = {
   ru: {
     markdownOpenAsDoc: 'Открыть как документ', markdownOpenAsDocFailed: 'Не удалось создать документ', markdownEmpty: 'Документ пуст', markdownLoadFailed: 'Не удалось загрузить документ', markdownSaved: 'Документ сохранён', markdownSaveFailed: 'Не удалось сохранить документ', openDocument: 'Открыть документ',
+    markdownVisualEditor: 'Визуальный редактор', markdownVisualEditorHint: 'Открыть в визуальном редакторе для совместной работы без дублирования файла',
+    markdownImportToQspace: 'Импортировать в Q Space', markdownImportToQspaceHint: 'Создать копию документа в Q Space',
+    markdownConflictTitle: 'Файл изменился на диске', markdownConflictBody: 'Пока вы редактировали документ, файл обновился на другом устройстве. Загрузите актуальную версию или перезапишите её.',
+    markdownConflictReload: 'Загрузить с диска', markdownConflictOverwrite: 'Перезаписать',
+    markdownBindBytesUnavailable: 'Содержимое файла ещё недоступно на хабе — дождитесь синхронизации устройства',
+    qdocImportAsMarkdown: 'Импортировать в Markdown-документ', qdocImportFailed: 'Не удалось импортировать файл .qdoc',
     spaceAllTypes: 'Все типы', spaceTypes: 'Типы',
     spaceTypeBook: 'Книги', spaceFilterOwner: 'Владелец', spaceFilterAdvanced: 'Дополнительно', spaceFilterExtensions: 'Расширения файлов', spaceFilterExtensionsPlaceholder: 'pdf, mp4, h3m', spaceAllFolders: 'Все папки', spaceFeed: 'Лента',
     spaceFilterAddedBy: 'Добавил папку', spaceTypeCanva: 'Документы QCanva', spaceTypeDocument: 'Документы', spaceTypeImage: 'Фото', spaceTypeVideo: 'Видео', spaceTypeAudio: 'Аудио', spaceTypeOther: 'Другое',
@@ -1167,6 +1173,12 @@ export const messages = {
   },
   en: {
     markdownOpenAsDoc: 'Open as document', markdownOpenAsDocFailed: 'Could not create document', markdownEmpty: 'Document is empty', markdownLoadFailed: 'Could not load document', markdownSaved: 'Document saved', markdownSaveFailed: 'Could not save document', openDocument: 'Open document',
+    markdownVisualEditor: 'Visual editor', markdownVisualEditorHint: 'Open in visual editor for collaboration without duplicating the file',
+    markdownImportToQspace: 'Import to Q Space', markdownImportToQspaceHint: 'Create a document copy in Q Space',
+    markdownConflictTitle: 'File changed on disk', markdownConflictBody: 'This file was updated elsewhere while you were editing. Reload the latest version from disk or overwrite it.',
+    markdownConflictReload: 'Reload from disk', markdownConflictOverwrite: 'Overwrite',
+    markdownBindBytesUnavailable: 'File bytes are not available on the hub yet — wait for your device to sync',
+    qdocImportAsMarkdown: 'Import as Markdown document', qdocImportFailed: 'Could not import .qdoc file',
     spaceAllTypes: 'All kinds', spaceTypes: 'Kinds',
     spaceTypeBook: 'Books', spaceFilterOwner: 'Owner', spaceFilterAdvanced: 'More', spaceFilterExtensions: 'File extensions', spaceFilterExtensionsPlaceholder: 'pdf, mp4, h3m', spaceAllFolders: 'All folders', spaceFeed: 'Feed',
     spaceFilterAddedBy: 'Added the folder', spaceTypeCanva: 'QCanva documents', spaceTypeDocument: 'Documents', spaceTypeImage: 'Photos', spaceTypeVideo: 'Videos', spaceTypeAudio: 'Audio', spaceTypeOther: 'Other',

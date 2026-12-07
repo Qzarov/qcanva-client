@@ -46,6 +46,7 @@
           :phone-active="phoneActive"
           :phone-path-available="phonePathAvailable"
           @toggle="emit('toggle-menu')"
+          @import-qdoc="emit('import-qdoc')"
           @download="emit('download')"
           @rename="emit('rename')"
           @phone-fetch="emit('phone-fetch')"
@@ -82,6 +83,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   open: [];
   'toggle-menu': [];
+  'import-qdoc': [];
   download: [];
   rename: [];
   'phone-fetch': [];

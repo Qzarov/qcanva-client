@@ -11,7 +11,7 @@
     <div class="drive-row-size-col"><span v-if="item.sizeBytes !== null && item.sizeBytes !== undefined" class="drive-size">{{ formatFileSize(item.sizeBytes) }}</span><span v-else class="drive-kind-pill">{{ getKindLabel(item.kind) }}</span></div>
     <div class="drive-row-date-col"><span class="drive-date">{{ formatDate(item.updatedAt || item.sortDate) }}</span></div>
     <div v-if="isFileKind(item)" class="drive-row-menu-col" @click.stop>
-      <DriveItemActionsMenu :item="item" :active="menuActive" :phone-active="phoneActive" :phone-path-available="phonePathAvailable" @toggle="emit('toggle-menu')" @download="emit('download')" @rename="emit('rename')" @phone-fetch="emit('phone-fetch')" @phone-evict="emit('phone-evict')" @properties="emit('properties')" @trash="emit('trash')" />
+      <DriveItemActionsMenu :item="item" :active="menuActive" :phone-active="phoneActive" :phone-path-available="phonePathAvailable" @toggle="emit('toggle-menu')" @import-qdoc="emit('import-qdoc')" @download="emit('download')" @rename="emit('rename')" @phone-fetch="emit('phone-fetch')" @phone-evict="emit('phone-evict')" @properties="emit('properties')" @trash="emit('trash')" />
     </div>
   </div>
 </template>
@@ -25,7 +25,7 @@ import { isMarkdownFile } from '../dashboard/thumb-kinds';
 import { useI18n } from '../composables/useI18n';
 
 defineProps<{ item: DriveItem; menuActive: boolean; phoneActive: boolean; phonePathAvailable: boolean }>();
-const emit = defineEmits<{ open: []; 'toggle-menu': []; download: []; rename: []; 'phone-fetch': []; 'phone-evict': []; properties: []; trash: [] }>();
+const emit = defineEmits<{ open: []; 'toggle-menu': []; 'import-qdoc': []; download: []; rename: []; 'phone-fetch': []; 'phone-evict': []; properties: []; trash: [] }>();
 const { t, locale } = useI18n();
 const isFileKind = (item: DriveItem) => item.kind === 'file' || item.kind === 'photo' || item.kind === 'video';
 const isImageItem = (item: DriveItem) => item.kind === 'photo' || (item.kind === 'file' && !!item.mime?.startsWith('image/'));
