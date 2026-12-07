@@ -489,38 +489,15 @@
         </div>
       </Teleport>
 
-      <!-- Share sheet: the same one text documents use (ResourceSharePanel.vue). -->
-      <ResourceSharePanel
+      <UnifiedSharePanel
         v-if="role === 'owner'"
         :teleport-disabled="isFullscreen"
         :open="showShare"
-        :title="t('shareCanvasTitle')"
-        :url="publicUrl"
-        :copy-link="copyPublicLink"
-        slug-prefix="/canvas/"
-        slug-placeholder="my-canvas"
-        :slug-error="slugError"
-        :saving-slug="savingSlug"
-        :visibility="visibility"
-        :allow-public-edit="allowPublicEdit"
-        :listed-in-public="listedInPublic"
-        :public-hidden="publicHidden"
-        :permissions="permissions"
-        glass
-        v-model:slug="slugInput"
-        v-model:share-email="shareEmail"
-        v-model:share-role="shareRole"
-        v-model:password-access-enabled="passwordAccessEnabled"
-        v-model:password-access-password="passwordAccessPassword"
-        v-model:password-access-role="passwordAccessRole"
+        target-type="canvas"
+        :target-id="resolvedId"
+        :title="title || t('shareCanvasTitle')"
+        @changed="(next) => { slug = next.link?.slug ?? null; }"
         @close="showShare = false"
-        @update:visibility="setVisibility"
-        @update:allow-public-edit="setAllowPublicEdit"
-        @update:listed-in-public="setListedInPublic"
-        @save-password="savePasswordAccess"
-        @save-slug="saveSlug"
-        @invite="doShare"
-        @revoke="doRevoke"
       />
 
       <!-- History panel -->
@@ -745,6 +722,7 @@ import { defineComponent, ref, shallowRef, computed, onMounted, onUnmounted, nex
 import { confirmRestoreRevision } from '../composables/appDialog';
 import { useRoute, useRouter } from 'vue-router';
 import { accessRequests, ApiError, auth, canvas as canvasApi, getCurrentUser, htmlDocuments as htmlDocumentsApi, interactiveTemplates, isAuthenticated, isAdmin, setToken, textDocuments as textDocumentsApi, type InteractiveTemplate } from '../api/client';
+import { isCanvasImportableTemplate } from '../canvas/importableTemplates';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import ChatPanel from '../components/ChatPanel.vue';
 import AccountMenu from '../components/AccountMenu.vue';
@@ -782,7 +760,7 @@ import CanvasNodeToolbar from '../canvas/CanvasNodeToolbar.vue';
 import CanvasColorMenu from '../canvas/CanvasColorMenu.vue';
 import CanvasDrawingPanel from '../canvas/CanvasDrawingPanel.vue';
 import BackButton from '../components/BackButton.vue';
-import ResourceSharePanel from '../components/ResourceSharePanel.vue';
+import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 import UiCard from '../components/ui/UiCard.vue';
 import { slugFormatIsValid } from '../sharing/slug';
 import { getPublicOrigin } from '../api/public-origin';
@@ -795,7 +773,7 @@ interface CanvasChangePayload {
 }
 
 export default defineComponent({
-  components: { CanvasDrawingPanel, CanvasColorMenu, CanvasRulerSettings,AccountMenu, AccessGate, BackButton, ResourceSharePanel, UiCard, CanvasLoader, ChatPanel, MobileModebar, MobileNodeToolbar, CanvasNodeToolbar },
+  components: { CanvasDrawingPanel, CanvasColorMenu, CanvasRulerSettings,AccountMenu, AccessGate, BackButton, UnifiedSharePanel, UiCard, CanvasLoader, ChatPanel, MobileModebar, MobileNodeToolbar, CanvasNodeToolbar },
   setup() {
     const route = useRoute();
     const router = useRouter();
@@ -1207,11 +1185,12 @@ export default defineComponent({
       templateImportOpen.value = !templateImportOpen.value;
       if (!templateImportOpen.value || templateImportItems.value.length) return;
       templateImportLoading.value = true;
-      try { templateImportItems.value = (await interactiveTemplates.list()).templates; }
+      try { templateImportItems.value = (await interactiveTemplates.list()).templates.filter(isCanvasImportableTemplate); }
       catch (error: any) { showToast(error?.message || t('failedLoadTemplates'), 'error'); }
       finally { templateImportLoading.value = false; }
     };
     const importTemplateToCanvas = (template: InteractiveTemplate) => {
+      if (!isCanvasImportableTemplate(template)) return;
       if (template.templateType === 'trello-board') {
         canvasRef.value?.addBoardPreview?.({ boardId: template.id, title: template.title });
       } else {

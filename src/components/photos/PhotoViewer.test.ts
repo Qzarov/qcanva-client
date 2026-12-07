@@ -1025,4 +1025,47 @@ describe('PhotoViewer', () => {
     expect(focusRule).toMatch(/outline:\s*2px\s+solid\s+var\(--ui-brand/);
     expect(focusRule).not.toMatch(/var\(--ui-focus/);
   });
+
+  it('#19: fullscreen video receives stage-fitted mediaStyle (16/9 fallback before metadata, live videoWidth/videoHeight after loadedmetadata)', async () => {
+    vi.doMock('../../api/photos', () => ({
+      renditionUrl: renditionMock,
+      isPhotosMock: () => false,
+      photosApi: { details: vi.fn(), edit: vi.fn() },
+    }));
+    const w = await setup({
+      ...mkItem({
+        fileId: 'vid-1',
+        kind: 'video',
+        mime: 'video/mp4',
+        name: 'clip.mp4',
+        width: null,
+        height: null,
+        videoRendition: true,
+      }),
+      originalSrc: 'https://cdn.example/clip.mp4',
+    } as never);
+    await flushPromises();
+
+    const video = w.get('[data-viewer-video]');
+    const videoEl = video.element as HTMLVideoElement;
+    // Before metadata loads: immediately fills stage using 16/9 fallback (never tiny intrinsic width: auto)
+    const initW = Number.parseFloat(videoEl.style.width);
+    const initH = Number.parseFloat(videoEl.style.height);
+    expect(initW).toBeGreaterThan(200);
+    expect(initH).toBeGreaterThan(100);
+    expect(initW / initH).toBeCloseTo(16 / 9, 1);
+    expect(videoEl.style.objectFit).toBe('contain');
+
+    // After loadedmetadata with portrait 720x1280 dimensions: updates liveNaturalAspect & fitted box cleanly
+    Object.defineProperty(videoEl, 'videoWidth', { configurable: true, value: 720 });
+    Object.defineProperty(videoEl, 'videoHeight', { configurable: true, value: 1280 });
+    await video.trigger('loadedmetadata');
+    await flushPromises();
+
+    const portraitW = Number.parseFloat(videoEl.style.width);
+    const portraitH = Number.parseFloat(videoEl.style.height);
+    expect(portraitH).toBeGreaterThan(portraitW);
+    expect(portraitW / portraitH).toBeCloseTo(720 / 1280, 1);
+    expect(videoEl.style.objectFit).toBe('contain');
+  });
 });

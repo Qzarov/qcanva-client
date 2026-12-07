@@ -181,8 +181,7 @@ describe('DashboardView + ActivityJournal integration', () => {
     await nextTick();
     vm.openBulkMoveModal();
     await nextTick();
-    vm.folderModal.folderId = 'folder-archive';
-    const movePromise = vm.saveFolderModal();
+    const movePromise = vm.confirmUnifiedMoveToQspace('folder-archive');
     await nextTick();
 
     await journalWrapper.get('[data-activity-pill]').trigger('click');

@@ -1,6 +1,7 @@
 import { clearTabs } from '../tabs/registry';
 import { resolveApiBase } from './hubOverride';
 import { planErrorText } from './plan-errors';
+import type { HubBody, HubResponse, ItemOf } from './hub-types';
 export const API_BASE = resolveApiBase();
 
 export const MAX_IMAGE_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -179,15 +180,32 @@ export function isPasswordAccess(): boolean {
 
 export type ApiRequestInit = RequestInit & { skipAuthRedirect?: boolean };
 
+function activeShareTokenFromLocation(): string | null {
+  if (typeof window === 'undefined' || !window.location?.search) return null;
+  try {
+    const st = new URLSearchParams(window.location.search).get('st');
+    return st && st.trim() ? st.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function request<T>(path: string, options: ApiRequestInit = {}): Promise<T> {
   const token = getToken();
+  const shareToken = activeShareTokenFromLocation();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(options.headers as Record<string, string> || {}),
   };
   if (token) headers['Authorization'] = `Bearer ${token}`;
+  if (shareToken && !headers['X-Share-Token']) headers['X-Share-Token'] = shareToken;
 
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  const fetchInit: RequestInit = {
+    ...options,
+    headers,
+    ...(shareToken && !options.credentials ? { credentials: 'include' } : {}),
+  };
+  const res = await fetch(`${API_BASE}${path}`, fetchInit);
 
   if (res.status === 401 && !options.skipAuthRedirect) {
     clearToken();
@@ -197,7 +215,7 @@ export async function request<T>(path: string, options: ApiRequestInit = {}): Pr
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, planErrorText(body) || body.message || `HTTP ${res.status}`, body);
+    throw new ApiError(res.status, planErrorText(body) || body?.message || `HTTP ${res.status}`, body ?? {});
   }
 
   // 204/205 and empty bodies (e.g. DELETE /photos/albums/:id) carry no JSON.
@@ -452,7 +470,7 @@ export const plugins = {
 export type InteractiveTemplate = {
   id: string;
   title: string;
-  templateType: 'dnd-character' | 'trello-board';
+  templateType: 'dnd-character' | 'trello-board' | 'wishlist';
   data: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
@@ -468,7 +486,7 @@ export const interactiveTemplates = {
   list: () => request<{ own?: InteractiveTemplate[]; shared?: InteractiveTemplate[]; templates: InteractiveTemplate[] }>('/interactive-templates'),
   create: (payload: { templateType: InteractiveTemplate['templateType']; title?: string; data?: Record<string, unknown> }) =>
     request<InteractiveTemplate>('/interactive-templates', { method: 'POST', body: JSON.stringify(payload) }),
-  get: (id: string) => request<InteractiveTemplate & { imageToken?: string; imageTokenExpiresAt?: string }>(`/interactive-templates/${id}`),
+  get: (id: string) => request<InteractiveTemplate & { imageToken?: string; imageTokenExpiresAt?: string }>(`/interactive-templates/${id}`, { skipAuthRedirect: true }),
   refreshImageToken: (id: string) =>
     request<{ imageToken: string; imageTokenExpiresAt: string }>(`/interactive-templates/${id}/image-token`, { method: 'POST' }),
   snapshot: (id: string) => request<{ template: InteractiveTemplate; role: 'owner' | 'read' | 'edit'; revision: number; participants: Array<{ userId: string; name: string }> }>(`/interactive-templates/${id}/snapshot`, { skipAuthRedirect: true }),
@@ -484,6 +502,97 @@ export const interactiveTemplates = {
   history: (id: string) => request<{ entries: SheetHistoryEntry[] }>(`/interactive-templates/${id}/history`),
   restoreSetup: (id: string, entryId: string) =>
     request<{ revision: number; rolledBack: number }>(`/interactive-templates/${id}/history/restore`, { method: 'POST', body: JSON.stringify({ entryId }) }),
+};
+
+// ---------------------------------------------------------------- wishlist
+// Типы ответов — из сгенерированной схемы хаба. Тела запросов в схеме пока пустые
+// (`Record<string, never>`: DTO хаба без swagger-метаданных), поэтому их формы описаны
+// здесь по классам из canvas-server-back/src/interactive-templates/wishlist.http.ts.
+export type WishlistSnapshot = HubResponse<'/api/interactive-templates/{id}/wishlist', 'get'>;
+export type WishlistItem = ItemOf<WishlistSnapshot['items']>;
+/** Публичная страница: владельцу, открывшему свою ссылку, хаб отдаёт owner-вид, остальным — guest-вид. */
+export type WishlistPublicSnapshot = HubResponse<'/api/wishlists/public/{token}', 'get'>;
+export type WishlistPublicGuestSnapshot = Extract<WishlistPublicSnapshot, { viewerMode: 'guest' }>;
+export type WishlistPublicOwnerSnapshot = Extract<WishlistPublicSnapshot, { viewerMode: 'owner' }>;
+export type WishlistGuestItem = ItemOf<WishlistPublicGuestSnapshot['items']>;
+export type WishlistReservation = ItemOf<WishlistGuestItem['reservations']>;
+export type WishlistSettingsResult = HubResponse<'/api/interactive-templates/{id}/wishlist/settings', 'patch'>;
+export type WishlistPublicLinkResult = HubResponse<'/api/interactive-templates/{id}/wishlist/public-link', 'post'>;
+export type WishlistRevealResult = HubResponse<'/api/interactive-templates/{id}/wishlist/items/{itemId}/reveal', 'post'>;
+export type WishlistReserveResult = HubResponse<'/api/wishlists/public/{token}/items/{itemId}/reserve', 'post'>;
+export type WishlistCancelResult = HubResponse<'/api/wishlists/public/{token}/reservations/{reservationId}', 'delete'>;
+export type WishlistImageToken = HubResponse<'/api/wishlists/public/{token}/image-token', 'post'>;
+
+export type WishlistSettingsPayload = { title?: string; eventDate?: string | null; description?: string };
+export type WishlistPublicLinkPayload = { enabled: boolean; regenerate?: boolean };
+export type WishlistItemPayload = {
+  title: string;
+  description?: string;
+  url?: string | null;
+  imageUrl?: string | null;
+  priority?: 'normal' | 'high';
+  allowMultiple?: boolean;
+};
+export type WishlistItemUpdatePayload = Partial<WishlistItemPayload> & { fulfilled?: boolean };
+export type WishlistReservePayload = { guestName: string; guestNote?: string | null };
+export type WishlistRevealScope = 'status' | 'who';
+
+/** Заголовки X-Wishlist-Claims (список токенов через запятую; пусто — без заголовка) и X-Wishlist-Claim-Token. */
+export function wishlistHeaders(claims?: readonly string[], claimToken?: string): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const list = (claims ?? []).map((c) => c.trim()).filter(Boolean);
+  if (list.length > 0) headers['X-Wishlist-Claims'] = list.join(',');
+  const token = claimToken?.trim();
+  if (token) headers['X-Wishlist-Claim-Token'] = token;
+  return headers;
+}
+
+const wl = (id: string) => `/interactive-templates/${encodeURIComponent(id)}/wishlist`;
+const wlPublic = (token: string) => `/wishlists/public/${encodeURIComponent(token)}`;
+const seg = encodeURIComponent;
+const json = (body: unknown) => JSON.stringify(body);
+
+export const wishlists = {
+  get: (id: string, claims?: readonly string[]) =>
+    request<WishlistSnapshot>(wl(id), { headers: wishlistHeaders(claims) }),
+  updateSettings: (id: string, payload: WishlistSettingsPayload) =>
+    request<WishlistSettingsResult>(`${wl(id)}/settings`, { method: 'PATCH', body: json(payload) }),
+  setPublicLink: (id: string, payload: WishlistPublicLinkPayload) =>
+    request<WishlistPublicLinkResult>(`${wl(id)}/public-link`, { method: 'POST', body: json(payload) }),
+  addItem: (id: string, payload: WishlistItemPayload) =>
+    request<WishlistItem>(`${wl(id)}/items`, { method: 'POST', body: json(payload) }),
+  updateItem: (id: string, itemId: string, payload: WishlistItemUpdatePayload) =>
+    request<WishlistItem>(`${wl(id)}/items/${seg(itemId)}`, { method: 'PATCH', body: json(payload) }),
+  deleteItem: (id: string, itemId: string) =>
+    request<void>(`${wl(id)}/items/${seg(itemId)}`, { method: 'DELETE' }),
+  reorder: (id: string, itemIds: string[]) =>
+    request<void>(`${wl(id)}/order`, { method: 'PUT', body: json({ itemIds }) }),
+  reveal: (id: string, itemId: string, scope: WishlistRevealScope) =>
+    request<WishlistRevealResult>(`${wl(id)}/items/${seg(itemId)}/reveal`, { method: 'POST', body: json({ scope }) }),
+  reserveInternal: (id: string, itemId: string, payload: WishlistReservePayload) =>
+    request<WishlistReserveResult>(`${wl(id)}/items/${seg(itemId)}/reserve`, { method: 'POST', body: json(payload) }),
+  cancelInternal: (id: string, reservationId: string, claimToken?: string) =>
+    request<WishlistCancelResult>(`${wl(id)}/reservations/${seg(reservationId)}`, {
+      method: 'DELETE',
+      headers: wishlistHeaders(undefined, claimToken),
+    }),
+  // Публичные маршруты: аноним-гость не должен улетать на /login (на хабе опциональный JWT-гард).
+  getPublic: (token: string, claims?: readonly string[]) =>
+    request<WishlistPublicSnapshot>(wlPublic(token), { headers: wishlistHeaders(claims), skipAuthRedirect: true }),
+  reservePublic: (token: string, itemId: string, payload: WishlistReservePayload) =>
+    request<WishlistReserveResult>(`${wlPublic(token)}/items/${seg(itemId)}/reserve`, {
+      method: 'POST',
+      body: json(payload),
+      skipAuthRedirect: true,
+    }),
+  cancelPublic: (token: string, reservationId: string, claimToken?: string) =>
+    request<WishlistCancelResult>(`${wlPublic(token)}/reservations/${seg(reservationId)}`, {
+      method: 'DELETE',
+      headers: wishlistHeaders(undefined, claimToken),
+      skipAuthRedirect: true,
+    }),
+  refreshPublicImageToken: (token: string) =>
+    request<WishlistImageToken>(`${wlPublic(token)}/image-token`, { method: 'POST', skipAuthRedirect: true }),
 };
 
 export type SheetHistoryEntry = {
@@ -527,6 +636,12 @@ export type MentionResolution =
  * `MentionResolution` above and for the same disclosure reasoning (§7.3).
  */
 export type BacklinkItem = { id: string; title: string; accessible: boolean };
+
+export type TextDocumentMarkdown = HubResponse<'/api/text-documents/{id}/markdown', 'get'>;
+export type TextDocumentPutMarkdownBody = HubBody<'/api/text-documents/{id}/markdown', 'put'>;
+export type TextDocumentPutMarkdownResult = HubResponse<'/api/text-documents/{id}/markdown', 'put'>;
+export type TextDocumentImportQdocBody = HubBody<'/api/text-documents/import-qdoc', 'post'>;
+export type TextDocumentImportQdocResult = HubResponse<'/api/text-documents/import-qdoc', 'post'>;
 
 export const textDocuments = {
   list: () => request<{ documents: any[] }>('/text-documents'),
@@ -577,6 +692,18 @@ export const textDocuments = {
    */
   backlinks: (id: string) =>
     request<{ items: BacklinkItem[] }>(`/text-documents/${id}/backlinks`, { skipAuthRedirect: true }),
+  getMarkdown: (id: string) =>
+    request<TextDocumentMarkdown>(`/text-documents/${encodeURIComponent(id)}/markdown`, { skipAuthRedirect: true }),
+  putMarkdown: (id: string, payload: TextDocumentPutMarkdownBody) =>
+    request<TextDocumentPutMarkdownResult>(`/text-documents/${encodeURIComponent(id)}/markdown`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  importQdoc: (payload: TextDocumentImportQdocBody) =>
+    request<TextDocumentImportQdocResult>('/text-documents/import-qdoc', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };
 
 export const accessRequests = {

@@ -3,6 +3,7 @@
     <div
       v-for="item in items"
       :key="`${item.type}-${item.id}`"
+      v-file-info="hoverInfoOf(item)"
       role="button"
       tabindex="0"
       :data-select-key="isLoggedIn ? selectionKey(item) : undefined"
@@ -42,8 +43,11 @@ import { Folder } from '@lucide/vue';
 import ResourceIcon from '../ResourceIcon.vue';
 import ResourceThumb from './ResourceThumb.vue';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
+import { resourceTypeLabel } from '../../composables/useExplorerWorkspaceHelpers';
 import { useI18n } from '../../composables/useI18n';
 import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
+import { formatFileDateTime } from '../../dashboard/file-info';
+import { vFileInfo, type FileInfo } from '../../directives/fileInfo';
 
 type RecentResourceItem = any;
 
@@ -62,7 +66,7 @@ const props = withDefaults(defineProps<{
 });
 
 const emit = defineEmits<{ open: [item: RecentResourceItem]; toggle: [item: RecentResourceItem]; contextmenu: [event: MouseEvent, item: RecentResourceItem] }>();
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const dnd = useExplorerGroupDnd();
 const { isCoarse } = useTouchDevice();
 
@@ -73,6 +77,18 @@ function onCardClick(event: MouseEvent, item: RecentResourceItem): void {
     if (!props.hasSelection) emit('open', item);
     else emit('toggle', item);
   }
+}
+
+function hoverInfoOf(item: RecentResourceItem): FileInfo {
+  const rawDate = item.updatedAt || (item.openedAt ? new Date(item.openedAt).toISOString() : null);
+  const modified = formatFileDateTime(rawDate, locale.value) || props.formatOpenedAt(item.openedAt);
+  return {
+    title: item.title || t('untitled'),
+    rows: [
+      [t('fileInfoType'), resourceTypeLabel(item.type, t, item.templateType)],
+      [t('fileInfoModified'), modified],
+    ],
+  };
 }
 
 function toDragEntry(item: RecentResourceItem): GroupDragEntry {

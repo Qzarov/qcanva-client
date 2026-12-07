@@ -44,8 +44,20 @@ vi.mock('../api/client', () => ({
   },
   interactiveTemplates: {
     list: vi.fn().mockResolvedValue({ templates: [] }),
+    get: vi.fn(),
     create: vi.fn(),
     delete: vi.fn(),
+    permissions: vi.fn().mockResolvedValue([]),
+    share: vi.fn(),
+    revoke: vi.fn(),
+  },
+  wishlists: {
+    get: vi.fn().mockResolvedValue({ publicEnabled: false, publicToken: null }),
+    setPublicLink: vi.fn(),
+  },
+  contactsApi: {
+    list: vi.fn().mockResolvedValue({ contacts: [] }),
+    suggestions: vi.fn().mockResolvedValue({ suggestions: [] }),
   },
   recentResources: {
     list: vi.fn().mockResolvedValue([]),
@@ -340,7 +352,7 @@ describe('dashboard sidebar navigation', () => {
     const card = wrapper.findAll('.canvas-card').find((el) => el.find('.card-title-text').exists() && el.get('.card-title-text').text() === 'Roadmap')!;
     expect(card).toBeTruthy();
     expect(card.findAll('.card-meta > *').map((el) => el.classes()[0])).toEqual(['card-tags', 'card-date']);
-    expect(card.get('.card-meta .card-tags').text()).toBe('#plan');
+    expect(card.get('.card-meta .card-tags').text()).toBe('plan');
     expect(card.find('[data-card-folder]').exists()).toBe(false);
     expect(card.find('.card-title .badge').exists()).toBe(false);
     expect(card.find('.badge-owner').exists()).toBe(false);
@@ -633,21 +645,23 @@ describe('dashboard sidebar navigation', () => {
 
     vm.openFolderParentModal(vm.activeFolder);
     await nextTick();
-    const destinations = () => wrapper.findAll('[data-folder-parent-option]').map((b) => b.attributes('data-folder-parent-option'));
-    // Not itself, not its own subfolder, not the technical Unsorted; root is offered only for a nested folder.
-    expect(destinations()).toEqual(['folder-h']);
+    // UnifiedMovePickerModal disables itself and its own subtree, leaving folder-h selectable (#11)
+    expect(document.body.querySelector('[data-move-folder-option="qspace:folder-w"]')?.getAttribute('aria-disabled')).toBe('true');
+    expect(document.body.querySelector('[data-move-folder-option="qspace:folder-h"]')?.getAttribute('aria-disabled')).toBeNull();
 
-    await wrapper.get('[data-folder-parent-option="folder-h"]').trigger('click');
-    await wrapper.get('[data-folder-parent-save]').trigger('click');
+    document.body.querySelector<HTMLElement>('[data-move-folder-option="qspace:folder-h"]')?.click();
+    await nextTick();
+    document.body.querySelector<HTMLButtonElement>('[data-ump-confirm]')?.click();
     await flushPromises();
     expect(resourceFolders.moveFolder).toHaveBeenCalledWith('folder-w', 'folder-h');
 
     // A nested folder can go back to the root.
     vm.openFolderParentModal({ id: 'folder-w1', name: 'Plans', parentId: 'folder-w' });
     await nextTick();
-    expect(destinations()).toContain('root');
-    await wrapper.get('[data-folder-parent-option="root"]').trigger('click');
-    await wrapper.get('[data-folder-parent-save]').trigger('click');
+    expect(document.body.querySelector('[data-move-folder-option="qspace:root"]')).not.toBeNull();
+    document.body.querySelector<HTMLElement>('[data-move-folder-option="qspace:root"]')?.click();
+    await nextTick();
+    document.body.querySelector<HTMLButtonElement>('[data-ump-confirm]')?.click();
     await flushPromises();
     expect(resourceFolders.moveFolder).toHaveBeenLastCalledWith('folder-w1', null);
     withDefaultFolders();
@@ -962,9 +976,11 @@ describe('dashboard sidebar navigation', () => {
     expect(wrapper.findAll('.dash-sort-button-mobile')).toHaveLength(0);
     expect(wrapper.find('.dash-sort-select').exists()).toBe(false);
 
-    const headroomFilter = wrapper.get('[data-headroom-bar] [data-filter-menu-trigger]');
+    const headroomFilter = wrapper.get('[data-headroom-bar] [data-testid="s2-filter-toggle"]');
     await headroomFilter.trigger('click');
-    expect(wrapper.find('[data-filter-menu]').exists()).toBe(true);
+    await nextTick();
+    expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).not.toBeNull();
+    await headroomFilter.trigger('click');
     vm.sortMode = 'title-asc';
     expect(vm.sortMode).toBe('title-asc');
   });
@@ -1086,7 +1102,7 @@ describe('dashboard sidebar navigation', () => {
     const head = wrapper.get('[data-section="public"] .dash-section-head');
     expect(head.find('h2').exists()).toBe(true);
     expect(head.find('[data-sort-menu-trigger]').exists()).toBe(false);
-    expect(wrapper.findAll('[data-headroom-bar] [data-filter-menu-trigger]')).toHaveLength(1);
+    expect(wrapper.findAll('[data-headroom-bar] [data-testid="s2-filter-toggle"]')).toHaveLength(1);
   });
 
   it('filters interactive templates by search and resource type', async () => {
@@ -1423,10 +1439,11 @@ describe('DashboardView groups', () => {
     await nextTick();
 
     await wrapper.find('[data-menu-trigger="interactive-template:board-shared"]').trigger('click');
+    await nextTick();
 
-    const menu = wrapper.find('[data-card-menu="interactive-template:board-shared"]');
-    expect(menu.find('[data-action="move-to-folder"]').exists()).toBe(true);
-    expect(menu.find('[data-action="delete"]').exists()).toBe(false);
+    const menu = wrapper.get('[data-explorer-context-menu]');
+    expect(menu.find('[data-ctx-action="move-unified"]').exists()).toBe(true);
+    expect(menu.find('[data-ctx-action="delete"]').exists()).toBe(false);
   });
 
   it('offers move and delete for an owned interactive template', async () => {
@@ -1447,10 +1464,11 @@ describe('DashboardView groups', () => {
     await nextTick();
 
     await wrapper.find('[data-menu-trigger="interactive-template:board-owned"]').trigger('click');
+    await nextTick();
 
-    const menu = wrapper.find('[data-card-menu="interactive-template:board-owned"]');
-    expect(menu.find('[data-action="move-to-folder"]').exists()).toBe(true);
-    expect(menu.find('[data-action="delete"]').exists()).toBe(true);
+    const menu = wrapper.get('[data-explorer-context-menu]');
+    expect(menu.find('[data-ctx-action="move-unified"]').exists()).toBe(true);
+    expect(menu.find('[data-ctx-action="delete"]').exists()).toBe(true);
   });
 
   it('refreshes folders after deleting an owned interactive template', async () => {
@@ -1488,9 +1506,10 @@ describe('DashboardView groups', () => {
     await nextTick();
 
     await wrapper.find('[data-menu-trigger="public:canvas:canvas-public"]').trigger('click');
-    await wrapper.find('[data-card-menu="public:canvas:canvas-public"] [data-action="move-to-folder"]').trigger('click');
-    (wrapper.vm as any).folderModal.folderId = 'folder-b';
-    await (wrapper.vm as any).saveFolderModal();
+    await nextTick();
+    await wrapper.get('[data-explorer-context-menu] [data-ctx-action="move-unified"]').trigger('click');
+    await nextTick();
+    await (wrapper.vm as any).confirmUnifiedMoveToQspace('folder-b');
 
     expect(resourceFolders.move).toHaveBeenCalledWith('folder-b', 'canvas', 'canvas-public');
   });
@@ -1591,8 +1610,8 @@ describe('DashboardView groups', () => {
 
     const vm = wrapper.vm as any;
     vm.openMoveHtmlFolderModal({ id: 'doc-1', type: 'html-document', folderId: 'folder-b', title: 'Doc 1', tags: [] });
-    vm.folderModal.folderId = 'folder-c';
-    await vm.saveFolderModal();
+    await nextTick();
+    await vm.confirmUnifiedMoveToQspace('folder-c');
 
     expect(resourceFolders.move).toHaveBeenCalledWith('folder-c', 'html-document', 'doc-1');
   });
@@ -1629,8 +1648,8 @@ describe('DashboardView groups', () => {
 
     const vm = wrapper.vm as any;
     vm.openMoveTextDocumentFolderModal({ id: 'doc-1', type: 'text-document', folderId: 'folder-a', title: 'Doc', tags: [] });
-    vm.folderModal.folderId = 'folder-b';
-    await vm.saveFolderModal();
+    await nextTick();
+    await vm.confirmUnifiedMoveToQspace('folder-b');
 
     expect(resourceFolders.move).toHaveBeenCalledWith('folder-b', 'text-document', 'doc-1');
   });
@@ -1825,18 +1844,18 @@ describe('DashboardView groups', () => {
     expect(wrapper.find('[data-resource-icon="text-document"]').exists()).toBe(true);
   });
 
-  it('shares groups through the group access modal', async () => {
+  it('opens UnifiedSharePanel when sharing a folder', async () => {
     const wrapper = mountDashboard();
     await flushPromises();
 
     const vm = wrapper.vm as any;
     await vm.openFolderShareModal({ id: 'folder-b', role: 'owner', name: 'Target', items: [] });
-    vm.folderShareModal.email = 'reader@example.com';
-    vm.folderShareModal.role = 'edit';
-    await vm.shareFolder();
 
-    expect(resourceFolders.permissions).toHaveBeenCalledWith('folder-b');
-    expect(resourceFolders.share).toHaveBeenCalledWith('folder-b', 'reader@example.com', 'edit');
+    expect(vm.unifiedShare).toMatchObject({
+      targetType: 'folder',
+      targetId: 'folder-b',
+      title: 'Target',
+    });
   });
 
   it('pins HTML documents through the unified action menu handler', async () => {
@@ -2018,7 +2037,7 @@ describe('DashboardView groups', () => {
       expect(wrapper.find('.folder-back-button').exists()).toBe(false);
       expect(wrapper.find('[data-headroom-bar] [data-nav-back]').exists()).toBe(true);
       expect(wrapper.get('[data-headroom-bar]').text()).toContain('Archive');
-      expect(wrapper.find('[data-headroom-folder-menu]').exists()).toBe(true);
+      expect(wrapper.find('[data-headroom-folder-menu]').exists()).toBe(false);
     });
 
     it('has exactly one back arrow in the Headroom bar: to the parent folder when nested, to Home at the root', async () => {
@@ -2269,26 +2288,31 @@ describe('DashboardView groups', () => {
       expect(seen.filter((label) => label === 'Описание')).toHaveLength(3);
     });
 
-    it('localises the folder menu, including the add-folder action', async () => {
+    it('localises the folder menu, including the create action', async () => {
       const { setLocale } = useI18n();
       setLocale('en');
       withEveryResourceType();
       const wrapper = mountDashboard();
       await flushPromises();
       const vm = wrapper.vm as any;
-      vm.selectFolder('folder-a');
-      vm.toggleFolderMenu('folder-a');
+      vm.onTreeContextMenu({
+        event: new MouseEvent('contextmenu', { clientX: 40, clientY: 40 }),
+        nodeKey: 'folder:folder-a',
+        kind: 'folder',
+        targetId: 'folder-a',
+        selectedKeys: [],
+      });
       await nextTick();
 
-      let labels = wrapper.findAll('.card-menu-item').map((node: any) => node.text());
-      expect(labels).toContain('Add folder');
+      let labels = wrapper.findAll('[data-explorer-context-menu] [data-ctx-action]').map((node: any) => node.text().trim());
+      expect(labels.some((l: string) => l.includes('Create'))).toBe(true);
       expect(labels.filter((label: string) => CYRILLIC.test(label))).toEqual([]);
 
       setLocale('ru');
       await nextTick();
-      labels = wrapper.findAll('.card-menu-item').map((node: any) => node.text());
-      expect(labels).toContain('Добавить папку');
-      expect(labels).not.toContain('Add folder');
+      labels = wrapper.findAll('[data-explorer-context-menu] [data-ctx-action]').map((node: any) => node.text().trim());
+      expect(labels.some((l: string) => l.includes('Создать'))).toBe(true);
+      expect(labels.some((l: string) => l.includes('Create'))).toBe(false);
     });
   });
 
@@ -2419,7 +2443,7 @@ describe('DashboardView groups', () => {
       ]);
     });
 
-    it('renders each destination indented and labelled with its path', async () => {
+    it('renders each destination indented in UnifiedMovePickerModal tree', async () => {
       withTree();
       const wrapper = mountDashboard();
       await flushPromises();
@@ -2428,19 +2452,24 @@ describe('DashboardView groups', () => {
       vm.openMoveFolderModal({ id: 'canvas-1', title: 'Canvas 1', folderId: 'root-a', folder: 'Alpha' });
       await nextTick();
 
-      const rows = wrapper.findAll('.folder-destination');
-      expect(rows).toHaveLength(4);
+      const modal = document.body.querySelector('[data-unified-move-picker]') as HTMLElement | null;
+      expect(modal).not.toBeNull();
+      // Expand Beta and Nested to reveal full hierarchy
+      modal!.querySelector<HTMLButtonElement>('[data-move-folder-option="qspace:root-b"] .ump-chev')?.click();
+      await nextTick();
+      modal!.querySelector<HTMLButtonElement>('[data-move-folder-option="qspace:child"] .ump-chev')?.click();
+      await nextTick();
 
-      const nested = rows.find((row: any) => row.text().includes('Nested'));
-      expect(nested?.attributes('style')).toContain('padding-left: 28px');
-      expect(nested?.find('.folder-destination-path').text()).toBe('Beta');
-
-      const deeper = rows.find((row: any) => row.text().includes('Deeper'));
-      expect(deeper?.attributes('style')).toContain('padding-left: 44px');
-      expect(deeper?.find('.folder-destination-path').text()).toBe('Beta / Nested');
+      const alpha = modal!.querySelector<HTMLElement>('[data-move-folder-option="qspace:root-a"]');
+      const nested = modal!.querySelector<HTMLElement>('[data-move-folder-option="qspace:child"]');
+      const deeper = modal!.querySelector<HTMLElement>('[data-move-folder-option="qspace:grandchild"]');
+      expect(alpha?.textContent).toContain('Alpha');
+      expect(nested?.style.paddingLeft).toBe('44px');
+      expect(deeper?.style.paddingLeft).toBe('62px');
+      vm.closeUnifiedMoveModal();
     });
 
-    it('marks a root destination as being at the root', async () => {
+    it('renders Q Space root node and root-level folders inside UnifiedMovePickerModal', async () => {
       withTree();
       const wrapper = mountDashboard();
       await flushPromises();
@@ -2451,8 +2480,11 @@ describe('DashboardView groups', () => {
       vm.openMoveFolderModal({ id: 'canvas-1', title: 'Canvas 1', folderId: 'root-a', folder: 'Alpha' });
       await nextTick();
 
-      const alpha = wrapper.findAll('.folder-destination').find((row: any) => row.text().includes('Alpha'));
-      expect(alpha?.find('.folder-destination-path').text()).toBe('At the root');
+      const rootRow = document.body.querySelector<HTMLElement>('[data-move-folder-option="qspace:root"]');
+      const alphaRow = document.body.querySelector<HTMLElement>('[data-move-folder-option="qspace:root-a"]');
+      expect(rootRow).not.toBeNull();
+      expect(alphaRow?.textContent).toContain('Alpha');
+      vm.closeUnifiedMoveModal();
     });
 
     it('moves the resource into the nested folder that was picked', async () => {
@@ -2464,9 +2496,13 @@ describe('DashboardView groups', () => {
       vm.openMoveFolderModal({ id: 'canvas-1', title: 'Canvas 1', folderId: 'root-a', folder: 'Alpha' });
       await nextTick();
 
-      const nested = wrapper.findAll('.folder-destination').find((row: any) => row.text().includes('Nested'));
-      await nested?.trigger('click');
-      await vm.saveFolderModal();
+      const modal = document.body.querySelector('[data-unified-move-picker]') as HTMLElement;
+      modal.querySelector<HTMLButtonElement>('[data-move-folder-option="qspace:root-b"] .ump-chev')?.click();
+      await nextTick();
+      modal.querySelector<HTMLElement>('[data-move-folder-option="qspace:child"]')?.click();
+      await nextTick();
+      modal.querySelector<HTMLButtonElement>('[data-ump-confirm]')?.click();
+      await flushPromises();
 
       expect(resourceFolders.move).toHaveBeenCalledWith('child', 'canvas', 'canvas-1');
     });
@@ -2638,15 +2674,18 @@ describe('mobile Dashboard filters: Recent, folder counters, tag sheet', () => {
     expect(wrapper.find('.tag-filter-list-desktop').exists()).toBe(false);
     expect(wrapper.find('.tag-filter-list-mobile').exists()).toBe(false);
 
-    await wrapper.get('[data-headroom-bar] [data-filter-menu-trigger]').trigger('click');
-    const chips = () => wrapper.findAll('[data-filter-menu] [data-filter-tag]');
-    expect(chips().map((el) => el.text())).toEqual(['#architecture', '#dev']);
-    await wrapper.get('[data-filter-tag="dev"]').trigger('click');
+    await wrapper.get('[data-headroom-bar] [data-testid="s2-filter-toggle"]').trigger('click');
+    await nextTick();
+    const chips = () => Array.from(document.body.querySelectorAll<HTMLButtonElement>('[data-testid="s2-filter-popover"] [data-s2-tag-chip]'));
+    expect(chips().map((el) => el.textContent?.trim())).toEqual(['architecture', 'dev']);
+    document.body.querySelector<HTMLButtonElement>('[data-s2-tag-chip="dev"]')?.click();
+    await nextTick();
     expect(vm.selectedTags).toEqual(['dev']);
-    expect(wrapper.get('[data-filter-tag="dev"]').attributes('aria-pressed')).toBe('true');
+    expect(document.body.querySelector('[data-s2-tag-chip="dev"]')?.getAttribute('aria-pressed')).toBe('true');
     // Both still listed: a selected tag does not hide the others.
     expect(chips()).toHaveLength(2);
-    expect(wrapper.get('[data-headroom-bar] [data-filter-count]').text()).toBe('1');
+    expect(wrapper.get('[data-headroom-bar] [data-testid="s2-filter-count"]').text()).toBe('1');
+    await wrapper.get('[data-headroom-bar] [data-testid="s2-filter-toggle"]').trigger('click');
   });
 
   it('filters by several types at once from the filter menu, with Files only in a folder, and resets', async () => {
@@ -2655,18 +2694,22 @@ describe('mobile Dashboard filters: Recent, folder counters, tag sheet', () => {
     const vm = wrapper.vm as any;
     expect(wrapper.find('.content-type-tabs').exists()).toBe(false);
 
-    const trigger = () => wrapper.get('[data-headroom-bar] [data-filter-menu-trigger]');
+    const trigger = () => wrapper.get('[data-headroom-bar] [data-testid="s2-filter-toggle"]');
     await trigger().trigger('click');
-    const types = () => wrapper.findAll('[data-filter-menu] [data-filter-type]').map((el) => el.attributes('data-filter-type'));
-    expect(types()).toEqual(['canvas', 'html-document', 'text-document', 'interactive-template']);
+    await nextTick();
+    const types = () => Array.from(document.body.querySelectorAll('[data-testid="s2-filter-popover"] [data-s2-type-chip]')).map((el) => el.getAttribute('data-s2-type-chip'));
+    expect(types()).toEqual(expect.arrayContaining(['canvas', 'html-document', 'text-document', 'interactive-template']));
 
-    await wrapper.get('[data-filter-type="canvas"] input').setValue(true);
-    await wrapper.get('[data-filter-type="text-document"] input').setValue(true);
+    document.body.querySelector<HTMLButtonElement>('[data-s2-type-chip="canvas"]')?.click();
+    await nextTick();
+    document.body.querySelector<HTMLButtonElement>('[data-s2-type-chip="text-document"]')?.click();
+    await nextTick();
     expect(vm.contentTypes).toEqual(['canvas', 'text-document']);
     expect(vm.contentFilter).toBe('mixed');
     expect(vm.hasActiveFilter).toBe(true);
 
-    await wrapper.get('[data-filter-reset]').trigger('click');
+    document.body.querySelector<HTMLButtonElement>('[data-testid="s2-filter-reset"]')?.click();
+    await nextTick();
     expect(vm.contentTypes).toEqual([]);
     expect(vm.contentFilter).toBe('all');
 
@@ -2677,8 +2720,12 @@ describe('mobile Dashboard filters: Recent, folder counters, tag sheet', () => {
     // In a folder the menu offers its files too.
     vm.selectFolder(vm.sidebarFolders[0].id);
     await flushPromises();
-    if (!wrapper.find('[data-filter-menu]').exists()) await trigger().trigger('click');
+    if (!document.body.querySelector('[data-testid="s2-filter-popover"]')) {
+      await trigger().trigger('click');
+      await nextTick();
+    }
     expect(types()).toContain('file');
+    await trigger().trigger('click');
   });
 
   it('sorts Recent by the shared sortMode - title and updated, both directions', async () => {
@@ -3040,8 +3087,13 @@ describe('mobile Dashboard filters: Recent, folder counters, tag sheet', () => {
     // The tag exists (allTagNames), and is rendered as a selectable chip -
     // this is the bug: it used to be silently dropped.
     expect(vm.allTagNames).toContain('nicheTag');
-    await wrapper.get('[data-headroom-bar] [data-filter-menu-trigger]').trigger('click');
-    expect(wrapper.findAll('[data-filter-menu] [data-filter-tag]').some((el) => el.text() === '#nicheTag')).toBe(true);
+    await wrapper.get('[data-headroom-bar] [data-testid="s2-filter-toggle"]').trigger('click');
+    await nextTick();
+    expect(
+      Array.from(document.body.querySelectorAll('[data-testid="s2-filter-popover"] [data-s2-tag-chip]'))
+        .some((el) => el.textContent?.trim() === 'nicheTag'),
+    ).toBe(true);
+    await wrapper.get('[data-headroom-bar] [data-testid="s2-filter-toggle"]').trigger('click');
 
     // Baseline: Recent shows the one item that's actually in its history.
     expect(wrapper.findAll('.dashboard-recent-title').map((el) => el.text())).toEqual(['Other Item']);
@@ -3163,5 +3215,37 @@ describe('Home/Spaces Yandex Disk display', () => {
     vm.searchQuery = 'unmatched-space-query';
     await nextTick();
     expect(wrapper.find('[data-recent-space-tile="space-1"]').exists()).toBe(false);
+  });
+
+  it('opens WishlistShareModal with dashboard-modal-backdrop when sharing a wishlist not yet in interactiveTemplateItems and never falls back to ResourceSharePanel', async () => {
+    vi.mocked(interactiveTemplates.get).mockResolvedValueOnce({
+      id: 'wl-cold',
+      title: 'ДР Влада',
+      templateType: 'wishlist',
+      role: 'owner',
+      data: {},
+      createdAt: '',
+      updatedAt: '',
+    });
+    const wrapper = mountDashboard();
+    await flushPromises();
+
+    const vm = wrapper.vm as any;
+    await vm.openResourceShareModal('interactive-template', 'wl-cold');
+    await flushPromises();
+
+    expect(interactiveTemplates.get).toHaveBeenCalledWith('wl-cold');
+    expect(vm.wishlistShare).toEqual({ id: 'wl-cold', title: 'ДР Влада', role: 'owner' });
+    expect(wrapper.find('.dashboard-modal-backdrop [data-testid="share-public-switch"]').exists()).toBe(true);
+    expect(wrapper.find('[data-share-panel]').exists()).toBe(false);
+
+    // If template metadata fetch fails, still never falls back to ResourceSharePanel
+    vm.wishlistShare = null;
+    await flushPromises();
+    vi.mocked(interactiveTemplates.get).mockRejectedValueOnce(new Error('network error'));
+    await vm.openResourceShareModal('interactive-template', 'wl-broken');
+    await flushPromises();
+    expect(vm.wishlistShare).toBeNull();
+    expect(wrapper.find('[data-share-panel]').exists()).toBe(false);
   });
 });

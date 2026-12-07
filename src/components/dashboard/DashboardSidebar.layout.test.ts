@@ -133,4 +133,33 @@ describe('dashboard sidebar layout contract', () => {
     expect(css).toContain('padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px))');
     expect(css).toContain('.canvas-card .card-select');
   });
+
+  it('#6: overlays .top-chrome.explorer-headroom at position:absolute z-index:30 and gives .app-main grid-row 1/-1 with --explorer-headroom-h padding so hiding leaves zero dead gap', () => {
+    const HeadroomHarness = defineComponent({
+      template: `
+        <div class="dashboard-central-shell">
+          <div class="top-chrome explorer-headroom" data-headroom-bar>
+            <header class="ws-header"></header>
+          </div>
+          <main class="app-main dashboard">Content</main>
+        </div>
+      `,
+    });
+    const wrapper = mount(HeadroomHarness, { attachTo: document.body });
+
+    const headroomStyle = getComputedStyle(wrapper.get('[data-headroom-bar]').element);
+    expect(headroomStyle.position).toBe('absolute');
+    expect(headroomStyle.top).toBe('0px');
+    expect(headroomStyle.left).toBe('0px');
+    expect(headroomStyle.right).toBe('0px');
+    expect(headroomStyle.zIndex).toBe('30');
+
+    const mainStyle = getComputedStyle(wrapper.get('.app-main').element);
+    expect(mainStyle.gridRow).toBe('1 / -1');
+
+    const css = readGlobalCss();
+    expect(css).toContain('.dashboard-central-shell > .top-chrome.explorer-headroom ~ .app-main:not(.app-main-gallery)');
+    expect(css).toContain('padding-top: calc(var(--explorer-headroom-h, 52px) + 16px)');
+    expect(css).toContain('transform: translateY(-100%)');
+  });
 });

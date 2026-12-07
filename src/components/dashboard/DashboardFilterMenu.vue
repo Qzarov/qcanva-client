@@ -51,7 +51,7 @@
             :aria-pressed="selectedTags.includes(tag)"
             :data-filter-tag="tag"
             @click="emit('toggle-tag', tag)"
-          >#{{ tag }}</button>
+          >{{ tag.replace(/^#+/, '') }}</button>
         </div>
       </div>
   </UiMenu>

@@ -126,3 +126,30 @@ export default defineComponent({
   },
 });
 </script>
+
+<style scoped>
+.access-gate-select {
+  color-scheme: dark;
+  background-color: var(--ui-surface-solid, #1e2024);
+  color: var(--ui-text, #f1f5f9);
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
+}
+
+:global(:root[data-theme='light']) .access-gate-select {
+  color-scheme: light;
+  background-color: var(--ui-surface-solid, #ffffff);
+  color: var(--ui-text, #172019);
+}
+
+.access-gate-select option,
+.access-gate-select optgroup {
+  background-color: var(--ui-surface-solid, #1e2024);
+  color: var(--ui-text, #f1f5f9);
+}
+
+:global(:root[data-theme='light']) .access-gate-select option,
+:global(:root[data-theme='light']) .access-gate-select optgroup {
+  background-color: var(--ui-surface-solid, #ffffff);
+  color: var(--ui-text, #172019);
+}
+</style>

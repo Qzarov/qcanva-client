@@ -55,17 +55,28 @@
       <span v-if="isVideo(file) && previews[file.id]" class="folder-file-play" data-folder-file-play><Play :size="14" aria-hidden="true" /></span>
     </span>
     <button
+      v-if="!isMultiSelected"
       type="button"
       class="card-manage"
       :title="t('groupActions')"
       :aria-label="t('groupActions')"
       :data-folder-file-menu="file.id"
-      @click.stop="onFileMenuClick($event, file)"
+      @click.stop="onManageClick($event, file)"
     >⋯</button>
     <Transition name="card-menu-pop">
-      <div v-if="menuId === file.id" class="card-menu" :data-folder-file-actions="file.id" @click.stop>
-        <button type="button" class="card-menu-item" data-action="open" @click.stop="openFromMenu(file)">{{ t('openDocument') }}</button>
-        <button type="button" class="card-menu-item" data-action="download" @click.stop="downloadFromMenu(file)">{{ t('download') }}</button>
+      <div v-if="menuId === file.id && !isMultiSelected" class="card-menu" :data-folder-file-actions="file.id" @click.stop>
+        <button v-if="isMarkdown(file)" type="button" class="card-menu-item folder-file-menu-item" data-action="open" @click.stop="openFromMenu(file)">
+          <Eye :size="15" aria-hidden="true" />
+          <span>{{ t('openDocument') }}</span>
+        </button>
+        <button v-if="isQdoc(file)" type="button" class="card-menu-item folder-file-menu-item" data-action="import-qdoc" @click.stop="importQdocFromMenu(file)">
+          <FileText :size="15" aria-hidden="true" />
+          <span>{{ t('qdocImportAsMarkdown') }}</span>
+        </button>
+        <button type="button" class="card-menu-item folder-file-menu-item" data-action="download" @click.stop="downloadFromMenu(file)">
+          <Download :size="15" aria-hidden="true" />
+          <span>{{ t('download') }}</span>
+        </button>
       </div>
     </Transition>
   </article>
@@ -79,8 +90,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { File as FileIcon, Image as ImageIcon, Play, Video } from '@lucide/vue';
+import { computed, getCurrentInstance, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { Download, Eye, File as FileIcon, FileText, Image as ImageIcon, Play, Video } from '@lucide/vue';
 import {
   driveApi,
   downloadDriveFile,
@@ -90,7 +101,7 @@ import {
   type DriveThumbLink,
 } from '../../api/drive';
 import { invalidateRenditionToken, renditionUrl } from '../../api/photos';
-import { isMarkdownFile, isPictureFile, isVideoFile, hasCardPicture } from '../../dashboard/thumb-kinds';
+import { isMarkdownFile, isPictureFile, isQdocFile, isVideoFile, hasCardPicture } from '../../dashboard/thumb-kinds';
 import { alertDialog } from '../../composables/appDialog';
 import { vFileInfo } from '../../directives/fileInfo';
 import ResourceIcon from '../ResourceIcon.vue';
@@ -118,6 +129,8 @@ const props = defineProps<{
   selectable?: boolean;
   /** What is ticked on the dashboard (`drive-file:<id>` for these files). */
   selectedKeys?: readonly string[];
+  /** Explicit selection count (hides per-card ⋯ trigger when > 1). */
+  selectedCount?: number;
 }>();
 const emit = defineEmits<{
   count: [count: number];
@@ -131,8 +144,16 @@ const emit = defineEmits<{
   'open-image': [file: DriveItem];
   /** A Markdown file was opened: the dashboard opens it as a document. */
   'open-markdown': [file: DriveItem];
+  /** A legacy .qdoc file was chosen for manual import to Markdown document. */
+  'import-qdoc': [file: DriveItem];
   'contextmenu': [event: MouseEvent, file: DriveItem];
+  'open-context-menu': [payload: { event: MouseEvent; item: DriveItem }];
 }>();
+const instance = getCurrentInstance();
+const isMultiSelected = computed(() => {
+  const count = props.selectedCount ?? props.selectedKeys?.length ?? 0;
+  return count > 1;
+});
 const { t, locale } = useI18n();
 const { isCoarse } = useTouchDevice();
 const journal = useActivityJournal();
@@ -155,6 +176,7 @@ const isImage = (file: DriveItem) => isPictureFile(file);
 const isVideo = (file: DriveItem) => isVideoFile(file);
 const isMedia = (file: DriveItem) => isImage(file) || isVideo(file);
 const isMarkdown = (file: DriveItem) => isMarkdownFile(file);
+const isQdoc = (file: DriveItem) => isQdocFile(file);
 /** A picture square: pictures, videos, PDFs, EPUBs and text files (the hub draws those too). */
 const withPicture = (file: DriveItem) => hasCardPicture(file);
 const infoOf = (file: DriveItem) => fileInfo({
@@ -438,8 +460,19 @@ function dropPreview(file: DriveItem) {
 
 watch(previews, (value) => emit('previews', { ...value }), { deep: true });
 
-function toggleMenu(id: string) {
-  menuId.value = menuId.value === id ? null : id;
+function onManageClick(event: MouseEvent, file: DriveItem) {
+  emit('open-context-menu', { event, item: file });
+  const hasContextMenuListener = Boolean(instance?.vnode.props?.onOpenContextMenu);
+  if (hasContextMenuListener) {
+    menuId.value = null;
+    return;
+  }
+  if (!isTouchInteraction(event) && (isMarkdown(file) || isQdoc(file))) {
+    menuId.value = menuId.value === file.id ? null : file.id;
+  } else {
+    menuId.value = null;
+    emit('contextmenu', event, file);
+  }
 }
 
 const closeMenu = (event: MouseEvent) => {
@@ -476,15 +509,6 @@ function open(file: DriveItem) {
   else void download(file);
 }
 
-function onFileMenuClick(event: MouseEvent, file: DriveItem) {
-  if (isMarkdown(file) && !isTouchInteraction(event)) {
-    toggleMenu(file.id);
-    return;
-  }
-  menuId.value = null;
-  emit('contextmenu', event, file);
-}
-
 function onCardClick(event: MouseEvent, file: DriveItem) {
   if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu')) return;
   if (isTouchInteraction(event)) {
@@ -511,6 +535,11 @@ function onCardEnter(event: KeyboardEvent, file: DriveItem) {
 function openFromMenu(file: DriveItem) {
   menuId.value = null;
   open(file);
+}
+
+function importQdocFromMenu(file: DriveItem) {
+  menuId.value = null;
+  emit('import-qdoc', file);
 }
 
 function downloadFromMenu(file: DriveItem) {
@@ -580,3 +609,11 @@ function onFileDragEnd(): void {
   dnd.endGroupDrag();
 }
 </script>
+
+<style scoped>
+.folder-file-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+</style>

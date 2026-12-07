@@ -202,6 +202,304 @@ describe('MarkdownDocumentViewer', () => {
     await wrapper.get('[data-markdown-viewer]').trigger('keydown', { key: 'Escape' });
     expect(wrapper.emitted('close')).toHaveLength(1);
   });
+
+  it('supports Ctrl+S save and renders 409 hash_mismatch conflict banner with Reload and Overwrite actions', async () => {
+    const loadText = vi.fn()
+      .mockResolvedValueOnce('# Original')
+      .mockResolvedValueOnce('# Disk version');
+    const conflictErr = Object.assign(new Error('Hash mismatch'), {
+      status: 409,
+      body: { code: 'hash_mismatch', currentHash: 'sha-disk-2' },
+    });
+    const save = vi.fn()
+      .mockRejectedValueOnce(conflictErr)
+      .mockResolvedValueOnce(undefined);
+
+    const wrapper = mount(MarkdownDocumentViewer, {
+      props: {
+        item: {
+          key: 'drive-file:md-qdisk',
+          name: 'notes.md',
+          loadText,
+          download: vi.fn(),
+          save,
+        },
+      },
+    });
+    await flushPromises();
+
+    // Switch to source mode and edit
+    await wrapper.get('[data-md-mode="source"]').trigger('click');
+    const source = wrapper.get('[data-md-source]');
+    await source.setValue('# Local edit');
+
+    // Ctrl+S triggers save -> hits 409 hash_mismatch
+    await source.trigger('keydown', { key: 's', ctrlKey: true });
+    await flushPromises();
+
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenLastCalledWith('# Local edit');
+    expect(wrapper.find('[data-md-conflict]').exists()).toBe(true);
+    expect(wrapper.find('[data-md-action-error]').exists()).toBe(false);
+
+    // Clicking Overwrite retries save with force: true and clears conflict
+    await wrapper.get('[data-md-conflict-overwrite]').trigger('click');
+    await flushPromises();
+
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenLastCalledWith('# Local edit', { force: true, currentHash: 'sha-disk-2' });
+    expect(wrapper.find('[data-md-conflict]').exists()).toBe(false);
+
+    // Another conflict -> Reload from disk reloads latest content and clears conflict
+    save.mockRejectedValueOnce(conflictErr);
+    await source.setValue('# Another local edit');
+    await wrapper.get('[data-md-save]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-md-conflict]').exists()).toBe(true);
+
+    await wrapper.get('[data-md-conflict-reload]').trigger('click');
+    await flushPromises();
+
+    expect(loadText).toHaveBeenCalledTimes(2);
+    expect(wrapper.find('[data-md-conflict]').exists()).toBe(false);
+    expect((wrapper.get('[data-md-source]').element as HTMLTextAreaElement).value).toBe('# Disk version');
+  });
+
+  it('distinguishes Q Disk in-place bind CTA (saving dirty edits first) from external copy-import CTA', async () => {
+    const callOrder: string[] = [];
+    const save = vi.fn().mockImplementation(async () => {
+      callOrder.push('save');
+    });
+    const bindAsDocument = vi.fn().mockImplementation(async () => {
+      callOrder.push('bind');
+    });
+
+    const qdiskWrapper = mount(MarkdownDocumentViewer, {
+      props: {
+        item: {
+          key: 'drive-file:md-bind',
+          name: 'Spec.md',
+          loadText: vi.fn().mockResolvedValue('# Spec v1'),
+          download: vi.fn(),
+          save,
+          bindAsDocument,
+          openAsDocumentMode: 'bind',
+        },
+      },
+    });
+    await flushPromises();
+
+    const bindBtn = qdiskWrapper.get('[data-md-open-as-doc]');
+    expect(bindBtn.attributes('data-md-open-as-doc-mode')).toBe('bind');
+    expect(bindBtn.text()).toContain('Визуальный редактор');
+
+    // Edit in source mode, then click bind without manually pressing Save
+    await qdiskWrapper.get('[data-md-mode="source"]').trigger('click');
+    await qdiskWrapper.get('[data-md-source]').setValue('# Spec v2');
+    await bindBtn.trigger('click');
+    await flushPromises();
+
+    expect(callOrder).toEqual(['save', 'bind']);
+    expect(save).toHaveBeenCalledWith('# Spec v2');
+    expect(bindAsDocument).toHaveBeenCalledTimes(1);
+    expect(qdiskWrapper.emitted('close')).toHaveLength(1);
+
+    // External / read-only copy import uses "Импортировать в Q Space" (and English label when locale='en')
+    const importBtnWrapper = mount(MarkdownDocumentViewer, {
+      props: {
+        item: {
+          key: 'yandex:/external.md',
+          name: 'external.md',
+          loadText: vi.fn().mockResolvedValue('# External'),
+          download: vi.fn(),
+          openAsDocument: vi.fn().mockResolvedValue(undefined),
+        },
+      },
+    });
+    await flushPromises();
+    const importBtn = importBtnWrapper.get('[data-md-open-as-doc]');
+    expect(importBtn.attributes('data-md-open-as-doc-mode')).toBe('import');
+    expect(importBtn.text()).toContain('Импортировать в Q Space');
+
+    useI18n().setLocale('en');
+    await flushPromises();
+    expect(importBtnWrapper.get('[data-md-open-as-doc]').text()).toContain('Import to Q Space');
+  });
+
+  it('aborts in-place bind if pre-bind save hits a 409 hash_mismatch conflict', async () => {
+    const save = vi.fn().mockRejectedValueOnce(Object.assign(new Error('Hash mismatch'), {
+      status: 409,
+      body: { code: 'hash_mismatch', currentHash: 'sha-newer' },
+    }));
+    const bindAsDocument = vi.fn().mockResolvedValue(undefined);
+
+    const wrapper = mount(MarkdownDocumentViewer, {
+      props: {
+        item: {
+          key: 'drive-file:md-bind-conflict',
+          name: 'Spec.md',
+          loadText: vi.fn().mockResolvedValue('# v1'),
+          download: vi.fn(),
+          save,
+          bindAsDocument,
+          openAsDocumentMode: 'bind',
+        },
+      },
+    });
+    await flushPromises();
+
+    await wrapper.get('[data-md-mode="source"]').trigger('click');
+    await wrapper.get('[data-md-source]').setValue('# v2');
+    await wrapper.get('[data-md-open-as-doc]').trigger('click');
+    await flushPromises();
+
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(bindAsDocument).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-md-conflict]').exists()).toBe(true);
+    expect(wrapper.emitted('close')).toBeFalsy();
+  });
+
+  it('shows follow-up actionError alongside conflict banner when Overwrite fails with a non-conflict error', async () => {
+    const save = vi.fn()
+      .mockRejectedValueOnce(Object.assign(new Error('Hash mismatch'), {
+        status: 409,
+        body: { code: 'hash_mismatch', currentHash: 'sha-disk-2' },
+      }))
+      .mockRejectedValueOnce(Object.assign(new Error('Server unavailable'), { status: 500 }));
+
+    const wrapper = mount(MarkdownDocumentViewer, {
+      props: {
+        item: {
+          key: 'drive-file:md-overwrite-err',
+          name: 'notes.md',
+          loadText: vi.fn().mockResolvedValue('# Initial'),
+          download: vi.fn(),
+          save,
+        },
+      },
+    });
+    await flushPromises();
+
+    await wrapper.get('[data-md-mode="source"]').trigger('click');
+    await wrapper.get('[data-md-source]').setValue('# Edited');
+    await wrapper.get('[data-md-save]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-md-conflict]').exists()).toBe(true);
+    expect(wrapper.find('[data-md-action-error]').exists()).toBe(false);
+
+    await wrapper.get('[data-md-conflict-overwrite]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-md-conflict]').exists()).toBe(true);
+    expect(wrapper.find('[data-md-action-error]').exists()).toBe(true);
+    expect(wrapper.get('[data-md-action-error]').text()).toContain('Server unavailable');
+  });
+
+  it('triggers save on Ctrl+S when using a non-Latin keyboard layout (key="ы", code="KeyS")', async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    const wrapper = mount(MarkdownDocumentViewer, {
+      props: {
+        item: {
+          key: 'drive-file:md-ru-ctrl-s',
+          name: 'Заметки.md',
+          loadText: vi.fn().mockResolvedValue('# Черновик'),
+          download: vi.fn(),
+          save,
+        },
+      },
+    });
+    await flushPromises();
+
+    await wrapper.get('[data-md-mode="source"]').trigger('click');
+    const source = wrapper.get('[data-md-source]');
+    await source.setValue('# Обновлено');
+
+    await source.trigger('keydown', { key: 'ы', code: 'KeyS', ctrlKey: true });
+    await flushPromises();
+
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith('# Обновлено');
+  });
+
+  it('preserves dirty state when user keeps typing while save is in flight', async () => {
+    let resolveSave!: () => void;
+    const save = vi.fn()
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { resolveSave = resolve; }))
+      .mockResolvedValueOnce(undefined);
+
+    const wrapper = mount(MarkdownDocumentViewer, {
+      props: {
+        item: {
+          key: 'drive-file:md-inflight',
+          name: 'draft.md',
+          loadText: vi.fn().mockResolvedValue('# Initial'),
+          download: vi.fn(),
+          save,
+        },
+      },
+    });
+    await flushPromises();
+
+    await wrapper.get('[data-md-mode="source"]').trigger('click');
+    const source = wrapper.get('[data-md-source]');
+    await source.setValue('# V1');
+    await wrapper.get('[data-md-save]').trigger('click');
+    await wrapper.vm.$nextTick();
+
+    // User keeps typing before the in-flight save resolves
+    await source.setValue('# V1 + more');
+
+    resolveSave();
+    await flushPromises();
+
+    expect(save).toHaveBeenNthCalledWith(1, '# V1');
+    const saveBtn = wrapper.get('[data-md-save]').element as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(false);
+
+    // Saving again persists the newer edits
+    await wrapper.get('[data-md-save]').trigger('click');
+    await flushPromises();
+    expect(save).toHaveBeenNthCalledWith(2, '# V1 + more');
+    expect((wrapper.get('[data-md-save]').element as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('ignores AltGr+S (Ctrl+Alt+S) and Ctrl+Shift+S instead of hijacking them as save', async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    const wrapper = mount(MarkdownDocumentViewer, {
+      props: {
+        item: {
+          key: 'drive-file:md-modifiers',
+          name: 'notes.md',
+          loadText: vi.fn().mockResolvedValue('# Initial'),
+          download: vi.fn(),
+          save,
+        },
+      },
+    });
+    await flushPromises();
+
+    await wrapper.get('[data-md-mode="source"]').trigger('click');
+    const source = wrapper.get('[data-md-source]');
+    await source.setValue('# Edited');
+
+    const altGrEvent = new KeyboardEvent('keydown', { key: 's', code: 'KeyS', ctrlKey: true, altKey: true, cancelable: true, bubbles: true });
+    source.element.dispatchEvent(altGrEvent);
+    expect(altGrEvent.defaultPrevented).toBe(false);
+
+    const ctrlShiftEvent = new KeyboardEvent('keydown', { key: 'S', code: 'KeyS', ctrlKey: true, shiftKey: true, cancelable: true, bubbles: true });
+    source.element.dispatchEvent(ctrlShiftEvent);
+    expect(ctrlShiftEvent.defaultPrevented).toBe(false);
+    await flushPromises();
+
+    expect(save).not.toHaveBeenCalled();
+
+    const plainCtrlS = new KeyboardEvent('keydown', { key: 's', code: 'KeyS', ctrlKey: true, cancelable: true, bubbles: true });
+    source.element.dispatchEvent(plainCtrlS);
+    await flushPromises();
+    expect(plainCtrlS.defaultPrevented).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYandexDisk', () => {
@@ -269,6 +567,37 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     expect(wrapper.find('[data-folder-file="f-md-1"]').exists()).toBe(true);
   });
 
+  it('DashboardFolderFiles exposes manual import-qdoc action in card menu for legacy .qdoc files', async () => {
+    const qdocFile: DriveItem = {
+      kind: 'file',
+      id: 'f-qdoc-1',
+      name: 'Legacy Note.QDOC',
+      mime: 'application/octet-stream',
+      sizeBytes: 1024,
+      sortDate: '2026-11-20T10:00:00Z',
+      updatedAt: '2026-11-20T10:00:00Z',
+      ownerId: 'u-1',
+      folderId: 'folder-1',
+    };
+    vi.mocked(driveApi.getFolderItems).mockImplementation(async (_folderId, params) => {
+      if (params?.slice === 'files') return { items: [qdocFile], nextCursor: null };
+      return { items: [], nextCursor: null };
+    });
+
+    const wrapper = mount(DashboardFolderFiles, {
+      props: { folderId: 'folder-1' },
+      global: { stubs: { RouterLink: true } },
+    });
+    await flushPromises();
+
+    const qdocCard = wrapper.get('[data-folder-file="f-qdoc-1"]');
+    await qdocCard.get('[data-folder-file-menu="f-qdoc-1"]').trigger('click');
+    const importAction = qdocCard.get('[data-action="import-qdoc"]');
+    expect(importAction.text()).toContain('Импортировать в Markdown-документ');
+    await importAction.trigger('click');
+    expect(wrapper.emitted('import-qdoc')?.[0]).toEqual([qdocFile]);
+  });
+
   it('DashboardSpace displays .md files with document icon, emits open-markdown on click, and downloads from actions menu', async () => {
     vi.mocked(spacesApi.get).mockResolvedValue({
       id: 'space-1',
@@ -326,9 +655,9 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     const { downloadDriveFile } = await import('../api/drive');
     expect(downloadDriveFile).not.toHaveBeenCalled();
 
-    // Download via actions menu
+    // Download via unified ExplorerContextMenu opened by ⋯ button
     await mdCard.get('[data-space-file-menu="q:file:f-md-space"]').trigger('click');
-    await mdCard.get('[data-action="download"]').trigger('click');
+    await wrapper.get('[data-explorer-context-menu] [data-ctx-action="download"]').trigger('click');
     await flushPromises();
     expect(downloadDriveFile).toHaveBeenCalledWith('f-md-space', 'План.md');
   });
@@ -374,9 +703,9 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     const { downloadYandexLink } = await import('../api/yandexDisk');
     expect(downloadYandexLink).not.toHaveBeenCalled();
 
-    // Download via actions menu still works
+    // Download via unified ExplorerContextMenu opened by ⋯ button
     await mdCard.get('[data-yandex-file-menu="/readme.md"]').trigger('click');
-    await mdCard.get('[data-action="download"]').trigger('click');
+    await wrapper.get('[data-explorer-context-menu] [data-ctx-action="download"]').trigger('click');
     await flushPromises();
     expect(downloadYandexLink).toHaveBeenCalledWith('https://downloader.disk.yandex.ru/disk/readme.md', 'readme.md');
     localStorage.removeItem('token');

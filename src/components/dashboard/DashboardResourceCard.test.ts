@@ -57,7 +57,7 @@ describe('DashboardResourceCard', () => {
     expect(wrapper.get('[data-select-key]').attributes('data-select-key')).toBe('canvas:canvas-1');
     expect(wrapper.get('[data-select-key]').attributes('data-selected')).toBeUndefined();
     expect(wrapper.get('.card-title-text').text()).toBe('Roadmap');
-    expect(wrapper.get('.card-tag').text()).toBe('#work');
+    expect(wrapper.get('.card-tag').text()).toBe('work');
     expect(wrapper.get('.card-date').text()).toBe('9 Nov');
     expect(wrapper.get('[data-card-menu]').attributes('data-card-menu')).toBe('canvas-1');
 
@@ -76,8 +76,15 @@ describe('DashboardResourceCard', () => {
     await wrapper.get('[data-action="delete"]').trigger('click');
 
     expect(wrapper.emitted('toggle-menu')).toHaveLength(1);
+    expect(wrapper.emitted('open-context-menu')).toHaveLength(1);
+    expect(wrapper.emitted('open-context-menu')?.[0]?.[0]).toMatchObject({ item: baseProps.resource });
     expect(wrapper.emitted('toggle-pin')).toHaveLength(1);
     expect(wrapper.emitted('select-action')).toEqual([['delete']]);
+
+    // Multi-select hides per-card ⋯ button (#2)
+    await wrapper.setProps({ selectedCount: 2 });
+    expect(wrapper.find('.card-manage').exists()).toBe(false);
+    expect(wrapper.find('[data-card-menu]').exists()).toBe(false);
   });
 
   it('starts single and multi-item Group DnD on DashboardResourceCard and updates/clears drag state', async () => {
@@ -333,7 +340,7 @@ describe('Explorer Grid & Folder DnD wiring', () => {
     await recents.get('[data-select-key="canvas:r1"]').trigger('contextmenu');
     expect(recents.emitted('contextmenu')?.[0]?.[1]).toEqual(recentItem);
 
-    const feedItem = { id: 's1', type: 'text-document', title: 'Shared Doc', updatedAt: '2026-11-09T12:00:00.000Z' };
+    const feedItem = { id: 's1', type: 'text-document', title: 'Shared Doc', updatedAt: '2026-11-09T12:00:00.000Z', tags: [{ name: '#notes', color: '#50d1b2' }] };
     const feedGrid = mount(DashboardFeedResourceGrid, {
       props: {
         items: [feedItem],
@@ -350,6 +357,11 @@ describe('Explorer Grid & Folder DnD wiring', () => {
       },
     });
     expect(feedGrid.find('.card-select, [data-select-box]').exists()).toBe(false);
+    expect(feedGrid.get('.card-tag').text()).toBe('notes');
+    await feedGrid.get('.card-manage').trigger('click');
+    expect(feedGrid.emitted('open-context-menu')?.[0]?.[0]).toMatchObject({ item: feedItem });
+    await feedGrid.setProps({ selectedCount: 2 });
+    expect(feedGrid.find('.card-manage').exists()).toBe(false);
     await feedGrid.get('[data-select-key="text-document:s1"]').trigger('contextmenu');
     expect(feedGrid.emitted('contextmenu')?.[0]?.[1]).toEqual(feedItem);
 

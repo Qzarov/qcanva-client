@@ -502,12 +502,6 @@
   color: var(--dark-text-primary);
   font-size: 13px;
 }
-.html-share-panel {
-  position: static;
-  width: auto;
-  border-radius: 0;
-  border-width: 0 0 1px;
-}
 .html-history-panel {
   display: grid;
   grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);

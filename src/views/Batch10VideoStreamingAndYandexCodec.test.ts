@@ -353,11 +353,11 @@ describe('Batch 10: Video Streaming & Yandex Unsupported Codec UX', () => {
       'Неподдерживаемый кодек — воспроизвести получится только при переносе в Q Space',
     );
 
-    // Click Transfer to Q Space -> closes PhotoViewer and opens [data-yandex-transfer-modal]
+    // Click Transfer to Q Space -> closes PhotoViewer and opens unified move picker [data-unified-move-picker]
     await codecBox.get('[data-viewer-transfer-qspace]').trigger('click');
     await flushPromises();
 
     expect(wrapper.find('[data-photo-viewer]').exists()).toBe(false);
-    expect(wrapper.find('[data-yandex-transfer-modal]').exists()).toBe(true);
+    expect(document.body.querySelector('[data-unified-move-picker]')).not.toBeNull();
   });
 });

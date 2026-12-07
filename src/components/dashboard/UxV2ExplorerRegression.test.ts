@@ -167,23 +167,27 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
       },
     });
 
-    // Scope pill shows "в: Поездки" and clear button
+    // Clean scope pill without "в: " prefix; empty focus does NOT auto-open popover
     const pill = wrapper.get('[data-s2-scope-pill]');
-    expect(pill.text()).toContain('в: Поездки');
-    expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
+    expect(pill.text()).toContain('Поездки');
+    expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).toBeNull();
 
-    // Opens on focus and teleports popover into document.body (outside .s2-wrap)
     const input = wrapper.get('[data-s2-input]');
     await input.trigger('focus');
     await nextTick();
-    let pop = document.body.querySelector('[data-s2-popover]') as HTMLElement | null;
+    expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).toBeNull();
+
+    // Clicking the filter button opens the teleported filter popover into document.body
+    await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await nextTick();
+    let pop = document.body.querySelector('[data-testid="s2-filter-popover"]') as HTMLElement | null;
     expect(pop).not.toBeNull();
     expect(wrapper.element.contains(pop!)).toBe(false);
 
-    // 5 type chips + non-empty ML tags WITHOUT leading '#'
-    const typeChips = Array.from(pop!.querySelectorAll('[data-s2-type-chip]')).map((el) => el.getAttribute('data-s2-type-chip'));
-    expect(typeChips).toEqual(['all', 'folder', 'doc', 'pdf', 'media']);
-    const mlChips = Array.from(pop!.querySelectorAll('[data-s2-ml-chip]'));
+    // Unified type options + non-empty tags WITHOUT leading '#'
+    const typeOpts = Array.from(pop!.querySelectorAll('[data-s2-type-chip]')).map((el) => el.getAttribute('data-s2-type-chip'));
+    expect(typeOpts.length).toBeGreaterThanOrEqual(5);
+    const mlChips = Array.from(pop!.querySelectorAll('[data-s2-tag-chip]'));
     expect(mlChips.length).toBeGreaterThan(0);
     for (const chip of mlChips) {
       const text = chip.textContent?.trim() ?? '';
@@ -192,17 +196,14 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     }
     expect(mlChips.map((c) => c.textContent?.trim())).toEqual(expect.arrayContaining(['горы', 'море', 'закат']));
 
-    // Clicking scope × switches to 'global' and shows "Сузить до «Поездки»"
+    // Clicking scope × switches to 'global', then Backspace on empty switches back to 'global' after restoring 'current'
     await wrapper.get('[data-s2-scope-clear]').trigger('click');
     expect(wrapper.emitted('update:scopeMode')?.[0]).toEqual(['global']);
     await wrapper.setProps({ scopeMode: 'global' });
     expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
-    const narrowBtn = document.body.querySelector('[data-s2-narrow-scope]') as HTMLButtonElement | null;
-    expect(narrowBtn).not.toBeNull();
-    expect(narrowBtn!.textContent).toContain('Сузить до «Поездки»');
-
-    // Clicking "Сузить до «Поездки»" restores current scope, then Backspace on empty switches back to 'global'
-    narrowBtn!.click();
+    const scopeCurrentBtn = document.body.querySelector('[data-s2-scope-option="current"]') as HTMLButtonElement | null;
+    expect(scopeCurrentBtn).not.toBeNull();
+    scopeCurrentBtn!.click();
     expect(wrapper.emitted('update:scopeMode')?.[1]).toEqual(['current']);
     await wrapper.setProps({ scopeMode: 'current' });
     expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(true);
@@ -210,20 +211,20 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     await input.trigger('keydown', { key: 'Backspace' });
     expect(wrapper.emitted('update:scopeMode')?.[2]).toEqual(['global']);
 
-    // Escape closes popover
+    // Escape closes filter popover
     await input.trigger('keydown', { key: 'Escape' });
     await nextTick();
-    expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
+    expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).toBeNull();
 
-    // Clicking input opens popover, outside mousedown/pointerdown closes it
-    await input.trigger('click');
+    // Clicking filter button re-opens popover, outside mousedown/pointerdown closes it
+    await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
     await nextTick();
-    pop = document.body.querySelector('[data-s2-popover]') as HTMLElement | null;
+    pop = document.body.querySelector('[data-testid="s2-filter-popover"]') as HTMLElement | null;
     expect(pop).not.toBeNull();
 
     document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
     await nextTick();
-    expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
+    expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).toBeNull();
   });
 
   it('B-012 + UX v2 + B-014 + Item #3: DashboardSidebar clears stale album highlight on Trash, renders mode switch, compact + on Albums, removes devices btn, and keeps AccountMenu links', async () => {
@@ -616,6 +617,7 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
         scopeMode: 'current',
         scopeLabel: 'Поездки',
         typeFilter: 'pdf',
+        inlineResultsMode: false,
         items: [{ id: 'i1', title: 'Билеты.pdf', type: 'pdf', mimeType: 'application/pdf' }],
       },
     });
@@ -680,7 +682,7 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     // 1. S2 search: focus right after 2nd Esc or restored from a dialog must NOT re-open popover
     const s2 = mount(ExplorerInlineSearch, {
       attachTo: document.body,
-      props: { modelValue: 'горы', typeFilter: 'media' },
+      props: { modelValue: 'горы', typeFilter: 'media', inlineResultsMode: false },
     });
     const input = s2.get('[data-s2-input]');
     await input.trigger('focus');
@@ -752,10 +754,6 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
           renameFolderModal: ref({ open: false, id: '', value: '' }),
           closeRenameFolderModal: vi.fn(),
           saveRenameFolderModal: vi.fn(),
-          folderShareModal: ref({ open: false, folder: null, email: '', role: 'read', permissions: [] }),
-          closeFolderShareModal: vi.fn(),
-          shareFolder: vi.fn(),
-          revokeFolderAccess: vi.fn(),
           tagsModal: ref({ open: false, title: '', tags: [], input: '', color: '' }),
           tagSuggestions: ref([]),
           addSuggestedTag: vi.fn(),
@@ -914,11 +912,11 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     expect(topRedesign).toMatch(/\.dash-section\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;[^}]*box-sizing:\s*border-box;/);
     expect(topRedesign).toMatch(/\.dashboard-folder-content,[\s\S]*\.folder-manager-row,[\s\S]*\.yandex-disk-view\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;[^}]*box-sizing:\s*border-box;/);
     expect(topRedesign).toMatch(/\.folder-manager-body\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;[^}]*box-sizing:\s*border-box;/);
-    expect(topRedesign).toMatch(/\.top-chrome\.explorer-headroom,\s*\.explorer-headroom\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;[^}]*box-sizing:\s*border-box;/);
-    expect(topRedesign).toMatch(/\.explorer-headroom\s+\.ws-header\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;[^}]*box-sizing:\s*border-box;/);
-    expect(topRedesign).toMatch(/\.explorer-headroom-controls\s*\{[^}]*flex:\s*none;/);
-    expect(searchSrc).toMatch(/\.s2-wrap\s*\{[^}]*flex:\s*1\s+1\s+0;[^}]*min-width:\s*0;[^}]*max-width:\s*460px;/);
-    expect(searchSrc).toMatch(/\.s2-wrap\.is-open,\s*\.s2-wrap:focus-within,\s*\.s2-wrap\.has-query\s*\{[^}]*max-width:\s*720px;/);
+    expect(redesignCss).toMatch(/\.top-chrome\.explorer-headroom,\s*\.explorer-headroom\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;[^}]*box-sizing:\s*border-box;/);
+    expect(redesignCss).toMatch(/\.explorer-headroom\s+\.ws-header\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;[^}]*box-sizing:\s*border-box;/);
+    expect(redesignCss).toMatch(/\.explorer-headroom-controls\s*\{[^}]*flex:\s*none;/);
+    expect(searchSrc).toMatch(/\.s2-wrap\s*\{[^}]*flex:\s*1\s+1\s+0;[^}]*min-width:\s*0;[^}]*max-width:\s*480px;/);
+    expect(searchSrc).toMatch(/\.s2-wrap\.is-open,[\s\S]*\.s2-wrap\.has-query\s*\{[^}]*max-width:\s*720px;/);
 
     expect(shellCss).toMatch(/\.dashboard-central-shell\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;[^}]*box-sizing:\s*border-box;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
     expect(shellCss).toMatch(/\.dashboard-central-shell\s*>\s*\.app-header\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/);
@@ -954,10 +952,10 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     const searchSrc = fs.readFileSync(path.resolve(__dirname, './ExplorerInlineSearch.vue'), 'utf8');
 
     // Smooth elongation CSS in Files and Media + reduced-motion opt-out
-    expect(searchSrc).toMatch(/\.s2-wrap\s*\{[^}]*flex:\s*1\s+1\s+0;[^}]*min-width:\s*0;[^}]*max-width:\s*460px;[^}]*transition:\s*max-width\s+0\.28s\s+cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\);/);
-    expect(searchSrc).toMatch(/\.s2-wrap\.is-open,\s*\.s2-wrap:focus-within,\s*\.s2-wrap\.has-query\s*\{[^}]*max-width:\s*720px;/);
-    expect(searchSrc).toMatch(/\.s2-wrap\.in-gallery\s*\{[^}]*flex:\s*0\s+1\s+280px;[^}]*min-width:\s*180px;[^}]*max-width:\s*300px;[^}]*transition:[\s\S]*flex-basis\s+0\.28s\s+cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)[\s\S]*max-width\s+0\.28s\s+cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)/);
-    expect(searchSrc).toMatch(/\.s2-wrap\.in-gallery\.is-open,\s*\.s2-wrap\.in-gallery:focus-within,\s*\.s2-wrap\.in-gallery\.has-query\s*\{[^}]*flex:\s*1\s+1\s+560px;[^}]*max-width:\s*min\(620px,\s*100%\);/);
+    expect(searchSrc).toMatch(/\.s2-wrap\s*\{[^}]*flex:\s*1\s+1\s+0;[^}]*min-width:\s*0;[^}]*max-width:\s*480px;[^}]*transition:\s*max-width\s+0\.26s\s+cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\);/);
+    expect(searchSrc).toMatch(/\.s2-wrap\.is-open,[\s\S]*\.s2-wrap\.has-query\s*\{[^}]*max-width:\s*720px;/);
+    expect(searchSrc).toMatch(/\.s2-wrap\.in-gallery\s*\{[^}]*flex:\s*0\s+1\s+300px;[^}]*min-width:\s*196px;[^}]*max-width:\s*340px;[^}]*transition:[\s\S]*flex-basis\s+0\.26s\s+cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)[\s\S]*max-width\s+0\.26s\s+cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)/);
+    expect(searchSrc).toMatch(/\.s2-wrap\.in-gallery\.is-open,[\s\S]*\.s2-wrap\.in-gallery\.has-query\s*\{[^}]*flex:\s*1\s+1\s+520px;[^}]*max-width:\s*min\(600px,\s*100%\);/);
     expect(searchSrc).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*\.s2-wrap,[\s\S]*\.s2-wrap\.in-gallery,[\s\S]*transition:\s*none;/);
 
     // Mock ResizeObserver to verify live popover width/left tracking during box expansion
@@ -981,6 +979,7 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
         props: {
           modelValue: '',
           inGallery: true,
+          inlineResultsMode: false,
           scopeLabel: 'Медиатека',
         },
       });
@@ -1005,7 +1004,7 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
 
       const pop = document.body.querySelector<HTMLElement>('[data-s2-popover]');
       expect(pop).toBeTruthy();
-      expect(pop!.style.width).toBe('520px');
+      expect(pop!.style.width).toBe('460px');
 
       // Simulate box growing to 600px mid-transition -> ResizeObserver updates popover width to 600px
       currentRect = { left: 380, right: 980, top: 10, bottom: 46, width: 600, height: 36, x: 380, y: 10, toJSON() {} } as DOMRect;

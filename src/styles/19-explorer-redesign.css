@@ -54,6 +54,14 @@ body.resizing * {
   padding-inline: clamp(12px, 2.2vw, 28px);
 }
 
+/* #6 Reclaim hidden headroom space on Home & Files pages:
+   .app-main occupies full viewport height (grid-row: 1 / -1) while
+   .top-chrome.explorer-headroom overlays cleanly at position: absolute. */
+.dashboard-central-shell > .top-chrome.explorer-headroom ~ .app-main:not(.app-main-gallery) {
+  grid-row: 1 / -1;
+  padding-top: calc(var(--explorer-headroom-h, 52px) + 16px);
+}
+
 .dashboard-shell {
   display: flex;
   flex-direction: column;
@@ -605,7 +613,8 @@ body.resizing * {
   flex: none;
 }
 
-.tree-alb-share-btn {
+.tree-alb-share-btn,
+.tree-row-more-btn {
   width: 22px;
   height: 22px;
   padding: 0;
@@ -623,12 +632,40 @@ body.resizing * {
 
 .tree-row:hover .tree-alb-share-btn,
 .tree-row:focus-within .tree-alb-share-btn,
-.tree-row.active .tree-alb-share-btn {
+.tree-row.active .tree-alb-share-btn,
+.tree-row:hover .tree-row-more-btn,
+.tree-row:focus-within .tree-row-more-btn,
+.tree-row.active .tree-row-more-btn,
+.tree-row.tree-selected .tree-row-more-btn {
   opacity: 1;
 }
 
-.tree-alb-share-btn:hover {
+.tree-alb-share-btn:hover,
+.tree-row-more-btn:hover {
   background: var(--ui-glass-btn-hover);
+  color: var(--ui-glass-accent-text);
+}
+
+.tree-row-more-btn:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 1px;
+}
+
+@media (hover: none) {
+  .tree-row-more-btn {
+    opacity: 0.72;
+  }
+}
+
+.tree-row.is-more-row {
+  color: var(--explorer-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  height: 26px;
+}
+
+.tree-row.is-more-row:hover {
   color: var(--ui-glass-accent-text);
 }
 
@@ -837,9 +874,13 @@ body.resizing * {
   text-decoration: underline;
 }
 
-/* ===== Headroom 50px Top Chrome & Editable Glass Path Bar ===== */
+/* ===== Headroom 50px Top Chrome (Absolute Overlay so hiding leaves ZERO gap) ===== */
 .dashboard-central-shell > .top-chrome.explorer-headroom {
-  grid-row: 1;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -855,22 +896,23 @@ body.resizing * {
 }
 
 .top-chrome.explorer-headroom {
-  position: sticky;
+  position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  z-index: 16;
+  z-index: 30;
   background: var(--ui-glass-tint), var(--ui-glass-bg);
   border-bottom: 1px solid var(--ui-glass-border);
   box-shadow: inset 0 -1px 0 var(--ui-glass-highlight);
   backdrop-filter: blur(var(--ui-glass-blur)) saturate(1.25);
   -webkit-backdrop-filter: blur(var(--ui-glass-blur)) saturate(1.25);
   transform: translateY(0);
+  will-change: transform;
   transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s ease;
 }
 
 .top-chrome.explorer-headroom.is-hidden {
-  transform: translateY(calc(-100% - 2px));
+  transform: translateY(-100%);
   pointer-events: none;
 }
 
@@ -1609,6 +1651,11 @@ body.resizing * {
 
   .dashboard-view.is-android-app .dashboard-central-shell .app-main:not(.app-main-gallery) > .dashboard-shell:not(.dashboard-shell-gallery) {
     padding-bottom: calc(136px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .dashboard-central-shell > .top-chrome.explorer-headroom ~ .app-main.dashboard:not(.app-main-gallery),
+  .dashboard-central-shell > .top-chrome.explorer-headroom ~ .app-main:not(.app-main-gallery) {
+    padding-top: calc(var(--explorer-headroom-h, 52px) + 12px);
   }
 
   .dashboard-view .dashboard-sidebar.explorer-sidebar {

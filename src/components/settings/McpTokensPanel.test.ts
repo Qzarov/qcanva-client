@@ -12,7 +12,7 @@ vi.mock('../../api/client', () => ({
   canvas: { list: vi.fn().mockResolvedValue({ own: [{ id: 'c-1', title: 'Board' }], shared: [], public: [] }) },
   htmlDocuments: { list: vi.fn().mockResolvedValue({ groups: [], documents: [] }) },
   textDocuments: { list: vi.fn().mockResolvedValue({ documents: [{ id: 'd-1', title: 'Backlog' }] }) },
-  interactiveTemplates: { list: vi.fn().mockResolvedValue({ templates: [{ id: 'b-1', title: 'Sprint board', templateType: 'trello-board' }, { id: 's-1', title: 'Arwen', templateType: 'dnd-character' }] }) },
+  interactiveTemplates: { list: vi.fn().mockResolvedValue({ templates: [{ id: 'b-1', title: 'Sprint board', templateType: 'trello-board' }, { id: 's-1', title: 'Arwen', templateType: 'dnd-character' }, { id: 'w-1', title: 'Birthday', templateType: 'wishlist' }] }) },
 }));
 vi.mock('../../composables/appDialog', () => ({ confirmDialog: vi.fn(), promptDialog: vi.fn() }));
 vi.mock('../../api/public-origin', () => ({ getPublicOrigin: () => 'https://qcanva.qzarov.pro' }));
@@ -65,6 +65,8 @@ describe('McpTokensPanel', () => {
     const typeOf = (key: string) => wrapper.get(`[data-mcp-resource="${key}"]`).element.parentElement!.querySelector('.mcp-type')!.textContent;
     await wrapper.get('[data-mcp-resource-search]').setValue('arw');
     expect(typeOf('interactive-template:s-1')).toBe('Character');
+    await wrapper.get('[data-mcp-resource-search]').setValue('birth');
+    expect(typeOf('interactive-template:w-1')).toBe('Wishlist');
     await wrapper.get('[data-mcp-resource-search]').setValue('sprint');
     expect(typeOf('interactive-template:b-1')).toBe('Board');
     await wrapper.get('[data-mcp-resource="interactive-template:b-1"]').trigger('change');

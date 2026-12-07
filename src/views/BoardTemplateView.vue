@@ -1,5 +1,6 @@
 <template>
   <InteractiveTemplateView v-if="templateType === 'dnd-character'" />
+  <WishlistTemplateView v-else-if="templateType === 'wishlist'" />
 
   <div v-else class="board-template-page">
     <header class="board-template-header">
@@ -45,11 +46,13 @@
       />
     </main>
 
-    <BoardShareDialog
-      v-if="shareDialogOpen && role === 'owner'"
-      :board-id="boardId"
-      :participants="permissions"
-      @updated="handlePermissionsUpdated"
+    <UnifiedSharePanel
+      v-if="role === 'owner'"
+      :open="shareDialogOpen"
+      target-type="interactive-template"
+      :target-id="boardId"
+      :title="template?.title || ''"
+      @changed="handleUnifiedShareChanged"
       @close="shareDialogOpen = false"
     />
   </div>
@@ -59,14 +62,16 @@
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { markResourceOpened } from '../composables/useRecentResource';
-import { interactiveTemplates, textDocuments, type InteractiveTemplate } from '../api/client';
+import { interactiveTemplates, isAuthenticated, textDocuments, type InteractiveTemplate } from '../api/client';
 import type { BoardOperation, BoardParticipant } from '../boards/types';
 import BoardEditor from '../components/board/BoardEditor.vue';
-import BoardShareDialog from '../components/board/BoardShareDialog.vue';
+import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
+import type { ShareStateDto } from '../api/shares';
 import AccountMenu from '../components/AccountMenu.vue';
 import { useBoardSocket } from '../composables/useBoardSocket';
 import { useResourceBackTarget } from '../composables/useResourceBackTarget';
 import InteractiveTemplateView from './InteractiveTemplateView.vue';
+import WishlistTemplateView from './WishlistTemplateView.vue';
 import { useTab } from '../tabs/tabContext';
 import TabsButton from '../components/tabs/TabsButton.vue';
 import { useLivenessChecks } from '../tabs/useLivenessChecks';
@@ -114,10 +119,12 @@ watch(() => linkedDocumentIds.value.join(','), async () => {
   if (!missing.length) return;
   missing.forEach((id) => requestedDocumentIds.add(id));
   const found: Record<string, string> = {};
-  try {
-    const { documents } = await textDocuments.list();
-    for (const doc of documents) if (missing.includes(doc?.id) && typeof doc.title === 'string') found[doc.id] = doc.title;
-  } catch { /* the list is a shortcut; each document is asked for below */ }
+  if (isAuthenticated()) {
+    try {
+      const { documents } = await textDocuments.list();
+      for (const doc of documents) if (missing.includes(doc?.id) && typeof doc.title === 'string') found[doc.id] = doc.title;
+    } catch { /* the list is a shortcut; each document is asked for below */ }
+  }
   // Not in the user's own list: shared by link or public documents are still readable one by one.
   await Promise.all(missing.filter((id) => !(id in found)).slice(0, 20).map(async (id) => {
     try {
@@ -188,7 +195,8 @@ async function load() {
     template.value = loadedTemplate;
     markResourceOpened('interactive-template', loadedTemplate.id);
     templateType.value = loadedTemplate.templateType;
-    if (loadedTemplate.templateType === 'dnd-character') return;
+    // A character sheet and a wishlist load themselves: no board snapshot, no board socket.
+    if (loadedTemplate.templateType === 'dnd-character' || loadedTemplate.templateType === 'wishlist') return;
 
     const snapshot = await requestSnapshot({
       boardId: loadingBoardId,
@@ -228,8 +236,13 @@ async function loadParticipants(loadingBoardId = boardId.value) {
   }
 }
 
-function handlePermissionsUpdated(updated: Participant[]) {
-  permissions.value = updated;
+function handleUnifiedShareChanged(nextState: ShareStateDto) {
+  permissions.value = nextState.grants.map((g) => ({
+    userId: g.userId,
+    email: g.email,
+    name: g.name || '',
+    role: g.role === 'editor' ? 'edit' : 'read',
+  }));
   const currentBoardId = boardId.value;
   const currentLoadSequence = loadSequence;
   void requestSnapshot({

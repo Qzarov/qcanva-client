@@ -84,7 +84,7 @@ describe('DashboardYandexDisk', () => {
     });
   });
 
-  it('omits .card-select from file cards so icons stay visible and opens context menu on right-click of folders and files', async () => {
+  it('omits .card-select, removes top-right folder ⋯ (#4), and opens unified ExplorerContextMenu on ПКМ and single-card ⋯ (#2, #3)', async () => {
     const wrapper = mount(DashboardYandexDisk, {
       attachTo: document.body,
       props: {
@@ -95,34 +95,97 @@ describe('DashboardYandexDisk', () => {
     });
     await flushPromises();
 
+    // #4: top-right folder ⋯ button is removed, while account trigger remains accessible
+    expect(wrapper.find('[data-yandex-folder-menu]').exists()).toBe(false);
+    await wrapper.get('[data-yandex-account-trigger]').trigger('click');
+    expect(wrapper.find('[data-yandex-account-menu]').exists()).toBe(true);
+    expect(wrapper.find('[data-yandex-disconnect]').exists()).toBe(true);
+
     // No .card-select or [data-select-box] anywhere in Yandex Disk cards
     expect(wrapper.find('.card-select, [data-select-box]').exists()).toBe(false);
     expect(wrapper.find('.folder-file-kind').exists()).toBe(true);
 
-    // Right-click file card opens ExplorerContextMenu with import-to-qspace & move
-    await wrapper.get('[data-yandex-file="/report.pdf"]').trigger('contextmenu');
+    // #2: clicking ⋯ on a single card opens the EXACT same ExplorerContextMenu as ПКМ (no .card-menu)
+    await wrapper.get('[data-yandex-file-menu="/report.pdf"]').trigger('click');
+    expect(wrapper.find('.card-menu').exists()).toBe(false);
     expect(wrapper.find('[data-explorer-context-menu]').exists()).toBe(true);
-    expect(wrapper.find('[data-ctx-action="import-to-qspace"]').exists()).toBe(true);
-    expect(wrapper.find('[data-ctx-action="move"]').exists()).toBe(true);
+    expect(wrapper.find('[data-ctx-action="move-unified"]').exists()).toBe(true);
     expect(wrapper.find('[data-ctx-action="rename"]').exists()).toBe(true);
     expect(wrapper.find('[data-ctx-action="download"]').exists()).toBe(true);
     expect(wrapper.find('[data-ctx-action="delete"]').exists()).toBe(true);
 
-    // Clicking import-to-qspace emits import-to-qspace with file path
-    await wrapper.get('[data-ctx-action="import-to-qspace"]').trigger('click');
-    expect(wrapper.emitted('import-to-qspace')?.[0]).toEqual([['/report.pdf']]);
-
-    // Clicking move in context menu emits move with file path
-    await wrapper.get('[data-yandex-file="/report.pdf"]').trigger('contextmenu');
-    await wrapper.get('[data-ctx-action="move"]').trigger('click');
+    // Clicking unified Move in context menu emits move and unified-move with file path
+    await wrapper.get('[data-ctx-action="move-unified"]').trigger('click');
     expect(wrapper.emitted('move')?.[0]).toEqual([['/report.pdf']]);
+    expect(wrapper.emitted('unified-move')?.[0]?.[0]).toMatchObject({ paths: ['/report.pdf'] });
 
-    // Right-click folder card opens ExplorerContextMenu
+    // Right-click folder card opens ExplorerContextMenu (identical actions to Sidebar Tree #15)
     await wrapper.get('[data-yandex-subfolder="/Docs"]').trigger('contextmenu');
     expect(wrapper.find('[data-explorer-context-menu]').exists()).toBe(true);
-    expect(wrapper.find('[data-ctx-action="download"]').exists()).toBe(false);
+    expect(wrapper.find('[data-ctx-action="download"]').exists()).toBe(true);
     await wrapper.get('[data-ctx-action="open"]').trigger('click');
     expect(wrapper.emitted('navigate')?.[0]).toEqual(['/Docs']);
+
+    // #3: when >1 items are selected, card ⋯ button is hidden and right-click emits show-multiselect-bar
+    await wrapper.setProps({ selectedKeys: ['yandex:/Docs', 'yandex:/report.pdf'] });
+    expect(wrapper.find('[data-yandex-file-menu="/report.pdf"]').exists()).toBe(false);
+    await wrapper.get('[data-yandex-file="/report.pdf"]').trigger('contextmenu');
+    expect(wrapper.emitted('show-multiselect-bar')?.[0]?.[0]).toMatchObject({
+      keys: ['yandex:/Docs', 'yandex:/report.pdf'],
+    });
+    // And ExplorerContextMenu stays hidden on multi-select (#1)
+    expect(wrapper.find('[data-explorer-context-menu]').exists()).toBe(false);
+  });
+
+  it('renders ExplorerTableView in table mode (#17) with resolved album names (#16) and row interactions', async () => {
+    const wrapper = mount(DashboardYandexDisk, {
+      attachTo: document.body,
+      props: {
+        path: '/',
+        viewMode: 'table',
+        selectedKeys: [],
+        albumMemberships: {
+          albums: [
+            {
+              id: 'alb-1',
+              name: 'Work Docs',
+              sourceFolderIds: [],
+              coveredFolderIds: [],
+              itemFileIds: [],
+              itemResourceKeys: [],
+              yandexSourcePaths: ['/Docs'],
+              yandexItemPaths: ['/report.pdf'],
+            },
+          ],
+        },
+      },
+    });
+    await flushPromises();
+
+    // Renders ExplorerTableView instead of grid cards
+    expect(wrapper.find('[data-explorer-table]').exists()).toBe(true);
+    expect(wrapper.find('[data-yandex-file="/report.pdf"]').exists()).toBe(false);
+
+    const docsRow = wrapper.get('[data-row-key="yandex:/Docs"]');
+    const fileRow = wrapper.get('[data-row-key="yandex:/report.pdf"]');
+    expect(docsRow.text()).toContain('Work Docs');
+    expect(fileRow.text()).toContain('Work Docs');
+
+    // Click selects, dblclick navigates/opens
+    await docsRow.trigger('click');
+    const selectedEmits = wrapper.emitted('update:selectedKeys') ?? [];
+    expect(selectedEmits[selectedEmits.length - 1]).toEqual([['yandex:/Docs']]);
+    await docsRow.trigger('dblclick');
+    expect(wrapper.emitted('navigate')?.[0]).toEqual(['/Docs']);
+
+    // Row ⋯ button opens unified context menu
+    await fileRow.get('[data-row-menu-btn="yandex:/report.pdf"]').trigger('click');
+    expect(wrapper.find('[data-explorer-context-menu]').exists()).toBe(true);
+    expect(wrapper.find('[data-ctx-action="download"]').exists()).toBe(true);
+
+    // When >1 selected, row ⋯ button hides
+    await wrapper.setProps({ selectedKeys: ['yandex:/Docs', 'yandex:/report.pdf'] });
+    expect(wrapper.find('[data-row-menu-btn="yandex:/report.pdf"]').exists()).toBe(false);
   });
 
   it('provides a dedicated Upload button in header and targets right-clicked subfolder on Create -> Upload files', async () => {
@@ -174,7 +237,7 @@ describe('DashboardYandexDisk', () => {
     expect(wrapper.emitted('upload')?.[2]).toEqual([[backRootFile], '/']);
   });
 
-  it('renders export-to-yandex action in ExplorerContextMenu when canExportToYandex is true', async () => {
+  it('renders unified move-unified action in ExplorerContextMenu when canExportToYandex is true', async () => {
     const items = [{ key: 'canvas:c1', id: 'c1', name: 'Board', kind: 'canvas' }];
     const menu = mount(ExplorerContextMenu, {
       attachTo: document.body,
@@ -188,9 +251,8 @@ describe('DashboardYandexDisk', () => {
     });
     await flushPromises();
 
-    const exportBtn = menu.get('[data-ctx-action="export-to-yandex"]');
-    expect(exportBtn.text()).toContain('Copy to Yandex Disk');
-    await exportBtn.trigger('click');
-    expect(menu.emitted('export-to-yandex')?.[0]).toEqual([items]);
+    const moveBtn = menu.get('[data-ctx-action="move-unified"]');
+    await moveBtn.trigger('click');
+    expect(menu.emitted('move-unified')?.[0]).toEqual([items]);
   });
 });

@@ -17,7 +17,7 @@
     <header class="dashboard-modal-head dashboard-add-head">
       <h3>{{ t('add') }}</h3>
       <button type="button" class="dashboard-modal-close" :aria-label="t('close')" @click="emit('close')">
-        <X :size="16" aria-hidden="true" />
+        <X :size="18" aria-hidden="true" />
       </button>
     </header>
 
@@ -52,6 +52,10 @@
           <button type="button" class="dashboard-add-option" data-template-type="trello-board" :disabled="busy" @click="emit('create-template', 'trello-board', folderId)">
             <span class="dashboard-add-option-icon" aria-hidden="true"><SquareKanban :size="20" /></span>
             <strong>{{ t('templateKanban') }}</strong>
+          </button>
+          <button type="button" class="dashboard-add-option" data-template-type="wishlist" :disabled="busy" @click="emit('create-template', 'wishlist', folderId)">
+            <span class="dashboard-add-option-icon" aria-hidden="true"><Gift :size="20" /></span>
+            <strong>{{ t('templateWishlist') }}</strong>
           </button>
           <button type="button" class="dashboard-add-option" data-template-import="dnd-character" :disabled="busy" @click="emit('import-character', folderId)">
             <span class="dashboard-add-option-icon" aria-hidden="true"><FileInput :size="20" /></span>
@@ -135,6 +139,7 @@ import {
   FileInput,
   FileText,
   FolderPlus,
+  Gift,
   Images,
   LayoutTemplate,
   SquareKanban,
@@ -152,7 +157,7 @@ import UiModal from '../ui/UiModal.vue';
 
 export type AddCreateKind = 'canvas' | 'html-document' | 'text-document';
 type CreateTile = AddCreateKind | 'interactive-template' | 'folder' | 'album';
-type TemplateType = 'dnd-character' | 'trello-board';
+type TemplateType = 'dnd-character' | 'trello-board' | 'wishlist';
 
 const props = defineProps<{
   /** Own folders (kept for prop compatibility). */
@@ -368,7 +373,8 @@ onMounted(() => {
 }
 .dashboard-add-grid-3 {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Four template tiles: a 2x2 block, not 3 + 1. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 .dashboard-add-form-actions {

@@ -1,6 +1,7 @@
 <template>
   <component
     :is="cardTag"
+    v-file-info="cardHoverInfo"
     :data-select-key="selectable ? selectKey : undefined"
     :data-selected="selectable ? selected || undefined : undefined"
     :class="cardClasses"
@@ -32,7 +33,7 @@
           :key="tag.name"
           class="card-tag color-tag"
           :style="{ '--tag-color': tag.color }"
-        >#{{ tag.name }}</span>
+        >{{ stripTagPrefix(tag.name) }}</span>
       </div>
       <span v-if="folderPath" class="card-folder" data-card-folder :title="folderPath">{{ folderPath }}</span>
       <span class="card-date">{{ dateLabel }}</span>
@@ -49,14 +50,15 @@
       @click.stop="emit('toggle-pin')"
     >{{ resource.pinned ? '★' : '☆' }}</button>
     <button
+      v-if="!isMultiSelected"
       class="card-manage"
       :data-menu-trigger="menuId"
       :disabled="busy"
       :title="menuTitle"
-      @click.stop="emit('toggle-menu', $event)"
+      @click.stop="onManageClick($event)"
     >⋯</button>
     <DashboardResourceMenu
-      v-if="menuOpen"
+      v-if="menuOpen && !isMultiSelected"
       :actions="actions"
       :disabled="busy"
       :menu-id="menuId"
@@ -73,6 +75,9 @@ import ResourceThumb from './ResourceThumb.vue';
 import DashboardResourceMenu from './DashboardResourceMenu.vue';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
 import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
+import { useI18n } from '../../composables/useI18n';
+import { vFileInfo, type FileInfo } from '../../directives/fileInfo';
+import { formatFileDateTime } from '../../dashboard/file-info';
 import type { DashboardResourceAction, DashboardResourceActionItem } from './resource-card.types';
 
 type ResourceTag = { name: string; color: string };
@@ -99,6 +104,7 @@ const props = withDefaults(defineProps<{
   selected?: boolean;
   selectable?: boolean;
   selectedKeys?: readonly string[];
+  selectedCount?: number;
   busy?: boolean;
   dragging?: boolean;
   draggable?: boolean;
@@ -124,6 +130,7 @@ const props = withDefaults(defineProps<{
   selected: false,
   selectable: false,
   selectedKeys: undefined,
+  selectedCount: undefined,
   busy: false,
   dragging: false,
   draggable: false,
@@ -153,9 +160,37 @@ const emit = defineEmits<{
   'toggle-select': [];
   'toggle-pin': [];
   'toggle-menu': [event: Event];
+  'open-context-menu': [payload: { event: MouseEvent; item: CardResource }];
   'select-action': [action: DashboardResourceAction];
   'contextmenu': [event: MouseEvent];
 }>();
+
+const { t, locale } = useI18n();
+
+const isMultiSelected = computed(() => {
+  const count = props.selectedCount ?? props.selectedKeys?.length ?? 0;
+  return count > 1;
+});
+
+const cardHoverInfo = computed<FileInfo>(() => {
+  const modified = formatFileDateTime(props.resource.updatedAt, locale.value) || props.dateLabel;
+  return {
+    title: props.resource.title || props.titleFallback,
+    rows: [
+      [t('fileInfoType'), props.iconLabel],
+      [t('fileInfoModified'), modified],
+    ],
+  };
+});
+
+function stripTagPrefix(name: string): string {
+  return name.replace(/^#+/, '');
+}
+
+function onManageClick(event: MouseEvent): void {
+  emit('open-context-menu', { event, item: props.resource });
+  emit('toggle-menu', event);
+}
 
 function isInteractiveCardControl(target: EventTarget | null): boolean {
   return Boolean((target as HTMLElement | null)?.closest('.card-manage, .card-menu, .card-pin, .card-title-input'));

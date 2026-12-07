@@ -1,0 +1,451 @@
+<template>
+  <div
+    v-if="hasActiveFilters"
+    class="active-filters-strip"
+    role="region"
+    :aria-label="stripAriaLabel"
+    data-testid="active-filters-strip"
+  >
+    <div class="afs-chips" role="list">
+      <span
+        v-for="chip in resolvedChips"
+        :key="`${chip.kind}:${chip.id}`"
+        class="afs-chip"
+        :class="`is-${chip.kind}`"
+        role="listitem"
+        :data-testid="`active-filter-chip-${chip.kind}-${chip.id}`"
+        :data-filter-chip-kind="chip.kind"
+        :data-filter-chip-id="chip.id"
+      >
+        <span class="afs-chip-icon" aria-hidden="true">
+          <Folder v-if="chip.icon === 'folder'" :size="12" />
+          <ImageIcon v-else-if="chip.icon === 'photo' || chip.icon === 'media'" :size="12" />
+          <Video v-else-if="chip.icon === 'video'" :size="12" />
+          <FileText v-else-if="chip.icon === 'doc' || chip.icon === 'pdf'" :size="12" />
+          <PenTool v-else-if="chip.icon === 'canvas'" :size="12" />
+          <Kanban v-else-if="chip.icon === 'board'" :size="12" />
+          <Code2 v-else-if="chip.icon === 'html'" :size="12" />
+          <TagIcon v-else-if="chip.kind === 'tag'" :size="12" />
+          <Calendar v-else-if="chip.kind === 'date'" :size="12" />
+          <Heart v-else-if="chip.kind === 'favorites'" :size="12" />
+          <MapPin v-else-if="chip.kind === 'scope'" :size="12" />
+          <FileIcon v-else :size="12" />
+        </span>
+        <span class="afs-chip-label">{{ chip.label }}</span>
+        <button
+          v-if="chip.removable !== false"
+          type="button"
+          class="afs-chip-remove"
+          :aria-label="removeChipLabel(chip.label)"
+          :title="removeChipLabel(chip.label)"
+          :data-testid="`active-filter-remove-${chip.kind}-${chip.id}`"
+          @click="onRemoveChip(chip)"
+        >
+          <X :size="11" aria-hidden="true" />
+        </button>
+      </span>
+    </div>
+
+    <button
+      type="button"
+      class="afs-reset-btn"
+      data-testid="active-filters-reset"
+      @click="emit('reset-all')"
+    >
+      <RotateCcw :size="12" aria-hidden="true" />
+      <span>{{ resetAllLabel }}</span>
+    </button>
+  </div>
+</template>
+
+<script lang="ts">
+export type ActiveFilterChipKind = 'scope' | 'type' | 'tag' | 'date' | 'favorites' | 'custom';
+
+export interface ActiveFilterChip {
+  id: string;
+  kind: ActiveFilterChipKind;
+  label: string;
+  removable?: boolean;
+  icon?: string;
+}
+
+export function stripTagHash(raw: string): string {
+  return raw.trim().replace(/^#+/, '').trim();
+}
+
+export function formatScopeDisplayLabel(raw: string | null | undefined): string {
+  if (!raw) return '';
+  let text = raw.trim();
+  // Strip verbose prefixes like "Область: «Q Disk»" or "Scope: “Q Disk”"
+  text = text.replace(/^(?:Область|Scope)\s*:\s*/i, '').trim();
+  text = text.replace(/^[«“"'`]+|[»”"'`]+$/g, '').trim();
+  if (/^q\s*disk$/i.test(text)) return 'Q disk';
+  return text;
+}
+</script>
+
+<script setup lang="ts">
+import { computed } from 'vue';
+import {
+  Calendar,
+  Code2,
+  File as FileIcon,
+  FileText,
+  Folder,
+  Heart,
+  Image as ImageIcon,
+  Kanban,
+  MapPin,
+  PenTool,
+  RotateCcw,
+  Tag as TagIcon,
+  Video,
+  X,
+} from '@lucide/vue';
+import { useI18n } from '../../composables/useI18n';
+
+const props = withDefaults(defineProps<{
+  chips?: readonly ActiveFilterChip[];
+  types?: readonly string[];
+  typeLabels?: Readonly<Record<string, string>>;
+  tags?: readonly string[];
+  scopeLabel?: string | null;
+  scopeMode?: 'current' | 'global';
+  dateLabel?: string | null;
+  favorites?: boolean;
+}>(), {
+  chips: () => [],
+  types: () => [],
+  typeLabels: () => ({}),
+  tags: () => [],
+  scopeLabel: null,
+  scopeMode: 'current',
+  dateLabel: null,
+  favorites: false,
+});
+
+const emit = defineEmits<{
+  'remove-type': [type: string];
+  'remove-tag': [tag: string];
+  'remove-scope': [];
+  'remove-date': [];
+  'remove-favorites': [];
+  'remove-chip': [chip: ActiveFilterChip];
+  'reset-all': [];
+}>();
+
+const { locale } = useI18n();
+const isRu = computed(() => locale.value === 'ru');
+
+const stripAriaLabel = computed(() => (isRu.value ? 'Активные фильтры' : 'Active filters'));
+const resetAllLabel = computed(() => (isRu.value ? 'Сбросить всё' : 'Reset all'));
+const favoritesLabel = computed(() => (isRu.value ? 'Избранное' : 'Favorites'));
+
+function removeChipLabel(label: string): string {
+  return isRu.value ? `Убрать фильтр «${label}»` : `Remove filter "${label}"`;
+}
+
+function defaultTypeLabel(typeId: string): string {
+  const custom = props.typeLabels?.[typeId];
+  if (custom) return custom;
+  const ru = isRu.value;
+  switch (typeId) {
+    case 'photo':
+    case 'image':
+      return ru ? 'Фото' : 'Photos';
+    case 'video':
+      return ru ? 'Видео' : 'Videos';
+    case 'media':
+      return ru ? 'Медиа' : 'Media';
+    case 'doc':
+    case 'document':
+    case 'text-document':
+      return ru ? 'Документы' : 'Documents';
+    case 'pdf':
+      return 'PDF';
+    case 'canvas':
+      return ru ? 'Канвасы' : 'Canvases';
+    case 'board':
+    case 'interactive-template':
+      return ru ? 'Доски' : 'Boards';
+    case 'html':
+    case 'html-document':
+      return 'HTML';
+    case 'folder':
+      return ru ? 'Папки' : 'Folders';
+    case 'file':
+      return ru ? 'Файлы' : 'Files';
+    default:
+      return typeId;
+  }
+}
+
+function iconForType(typeId: string): string {
+  switch (typeId) {
+    case 'photo':
+    case 'image':
+      return 'photo';
+    case 'video':
+      return 'video';
+    case 'media':
+      return 'media';
+    case 'doc':
+    case 'document':
+    case 'text-document':
+      return 'doc';
+    case 'pdf':
+      return 'pdf';
+    case 'canvas':
+      return 'canvas';
+    case 'board':
+    case 'interactive-template':
+      return 'board';
+    case 'html':
+    case 'html-document':
+      return 'html';
+    case 'folder':
+      return 'folder';
+    default:
+      return 'file';
+  }
+}
+
+const resolvedChips = computed<ActiveFilterChip[]>(() => {
+  const out: ActiveFilterChip[] = [];
+
+  if (props.scopeMode !== 'global' && props.scopeLabel) {
+    const cleanScope = formatScopeDisplayLabel(props.scopeLabel);
+    if (cleanScope) {
+      out.push({
+        id: 'scope',
+        kind: 'scope',
+        label: cleanScope,
+        removable: true,
+      });
+    }
+  }
+
+  for (const rawType of props.types) {
+    const typeId = rawType.trim();
+    if (!typeId || typeId === 'all') continue;
+    out.push({
+      id: typeId,
+      kind: 'type',
+      label: defaultTypeLabel(typeId),
+      icon: iconForType(typeId),
+      removable: true,
+    });
+  }
+
+  const seenTags = new Set<string>();
+  for (const rawTag of props.tags) {
+    const clean = stripTagHash(rawTag);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seenTags.has(key)) continue;
+    seenTags.add(key);
+    out.push({
+      id: clean,
+      kind: 'tag',
+      label: clean,
+      removable: true,
+    });
+  }
+
+  if (props.dateLabel && props.dateLabel.trim()) {
+    out.push({
+      id: 'date',
+      kind: 'date',
+      label: props.dateLabel.trim(),
+      removable: true,
+    });
+  }
+
+  if (props.favorites) {
+    out.push({
+      id: 'favorites',
+      kind: 'favorites',
+      label: favoritesLabel.value,
+      removable: true,
+    });
+  }
+
+  for (const chip of props.chips) {
+    const label = chip.kind === 'tag'
+      ? stripTagHash(chip.label)
+      : chip.kind === 'scope'
+        ? formatScopeDisplayLabel(chip.label)
+        : chip.label.trim();
+    if (!label) continue;
+    out.push({
+      ...chip,
+      label,
+    });
+  }
+
+  return out;
+});
+
+const hasActiveFilters = computed(() => resolvedChips.value.length > 0);
+
+function onRemoveChip(chip: ActiveFilterChip) {
+  if (chip.kind === 'type') {
+    emit('remove-type', chip.id);
+  } else if (chip.kind === 'tag') {
+    emit('remove-tag', chip.id);
+  } else if (chip.kind === 'scope') {
+    emit('remove-scope');
+  } else if (chip.kind === 'date') {
+    emit('remove-date');
+  } else if (chip.kind === 'favorites') {
+    emit('remove-favorites');
+  }
+  emit('remove-chip', chip);
+}
+</script>
+
+<style scoped>
+.active-filters-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 5px 14px;
+  border-top: 1px solid var(--ui-glass-border);
+  background: color-mix(in srgb, var(--ui-surface-solid) 68%, transparent);
+  color: var(--ui-text);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.afs-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.afs-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  max-width: 220px;
+  padding: 0 5px 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-glass-accent-border);
+  background: var(--ui-glass-accent-tint), var(--ui-glass-accent-bg);
+  color: var(--ui-glass-accent-text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.afs-chip.is-scope {
+  border-color: var(--ui-glass-border);
+  background: var(--ui-glass-btn-bg);
+  color: var(--ui-text);
+}
+
+.afs-chip-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  opacity: 0.85;
+}
+
+.afs-chip-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.afs-chip-remove {
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  cursor: pointer;
+  opacity: 0.78;
+  transition: background 0.12s ease, opacity 0.12s ease;
+}
+
+.afs-chip-remove:hover {
+  background: var(--ui-glass-btn-hover);
+  opacity: 1;
+}
+
+.afs-chip-remove:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 1px;
+  opacity: 1;
+}
+
+.afs-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--ui-glass-border);
+  border-radius: 999px;
+  background: var(--ui-glass-btn-bg);
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex: none;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.afs-reset-btn:hover {
+  background: var(--ui-glass-btn-hover);
+  border-color: var(--ui-glass-accent-border);
+  color: var(--ui-text);
+}
+
+.afs-reset-btn:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .active-filters-strip {
+    padding: 5px 8px;
+    gap: 6px;
+  }
+
+  .afs-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .afs-chips::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .afs-chip-remove,
+  .afs-reset-btn {
+    transition: none;
+  }
+}
+</style>

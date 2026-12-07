@@ -1056,7 +1056,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Download file with Range support. Accepts Bearer auth OR ?token= */
+        /** Download or inline-stream a file with Range support. Accepts Bearer auth OR ?token= */
         get: operations["DriveController_download"];
         put?: never;
         post?: never;
@@ -1066,6 +1066,23 @@ export interface paths {
         head?: never;
         /** Rename and/or move a file. */
         patch: operations["DriveController_update"];
+        trace?: never;
+    };
+    "/api/drive/files/{id}/bind-text-document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lazily bind an unbound .md/.markdown file in place to a collaborative text document. */
+        post: operations["DriveController_bindTextDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/drive/files/{id}/bytes": {
@@ -1164,6 +1181,23 @@ export interface paths {
         put?: never;
         /** Restore a soft-deleted file. */
         post: operations["DriveController_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/drive/files/{id}/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save UTF-8 text content directly for an unbound or writable bound text/markdown file. */
+        put: operations["DriveController_fileText"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1630,6 +1664,60 @@ export interface paths {
         /** List user's files in trash. */
         get: operations["DriveController_trash"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/drive/yandex-export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Streams files, folders, and Q Space documents into Yandex Disk (under `/api/drive/` for 900s proxy timeout). */
+        post: operations["YandexDriveUploadController_exportFromQspace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/drive/yandex-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Streams files and folders from Yandex Disk into Q Space (under `/api/drive/` for 900s proxy timeout). */
+        post: operations["YandexDriveUploadController_importToQspace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/drive/yandex-upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Raw body upload: `PUT /api/drive/yandex-upload?path=/a/b.mp4[&overwrite=true][&disambiguate=1]`
+         *     with `Content-Length`. Streamed to Yandex without buffering.
+         */
+        put: operations["YandexDriveUploadController_upload"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2221,6 +2309,150 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/interactive-templates/{id}/wishlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["InteractiveTemplatesController_wishlist"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/interactive-templates/{id}/wishlist/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["InteractiveTemplatesController_wishlistAddItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/interactive-templates/{id}/wishlist/items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["InteractiveTemplatesController_wishlistDeleteItem"];
+        options?: never;
+        head?: never;
+        patch: operations["InteractiveTemplatesController_wishlistUpdateItem"];
+        trace?: never;
+    };
+    "/api/interactive-templates/{id}/wishlist/items/{itemId}/reserve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["InteractiveTemplatesController_wishlistReserve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/interactive-templates/{id}/wishlist/items/{itemId}/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["InteractiveTemplatesController_wishlistReveal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/interactive-templates/{id}/wishlist/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["InteractiveTemplatesController_wishlistOrder"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/interactive-templates/{id}/wishlist/public-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["InteractiveTemplatesController_wishlistPublicLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/interactive-templates/{id}/wishlist/reservations/{reservationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["InteractiveTemplatesController_wishlistCancel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/interactive-templates/{id}/wishlist/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["InteractiveTemplatesController_wishlistSettings"];
+        trace?: never;
+    };
     "/api/mcp": {
         parameters: {
             query?: never;
@@ -2422,6 +2654,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["OgController_templates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/og/w/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["OgController_wishlist"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2807,6 +3055,278 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/s/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicSharesController_getPublic"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/s/{token}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicSharesController_download"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/s/{token}/file/{fileId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicSharesController_getFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/s/{token}/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PublicSharesController_unlock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/s/{token}/yandex/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicSharesController_yandexDownload"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/s/{token}/yandex/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicSharesController_yandexPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/s/{token}/yandex/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicSharesController_yandexStream"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SharesController_addGrant"];
+        delete: operations["SharesController_deleteGrant"];
+        options?: never;
+        head?: never;
+        patch: operations["SharesController_updateGrant"];
+        trace?: never;
+    };
+    "/api/shares/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["SharesController_upsertLink"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/link/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["SharesController_revokeLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/link/{id}/reissue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SharesController_reissueLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/outgoing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SharesController_outgoing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/outgoing/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SharesController_outgoingItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SharesController_getState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/yandex-native/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SharesController_publishYandexNative"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/yandex-native/unpublish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SharesController_unpublishYandexNative"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/yandex-ref": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SharesController_ensureYandexRef"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/spaces": {
         parameters: {
             query?: never;
@@ -2840,6 +3360,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/spaces/memberships": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compact album-membership index for computing the Albums column outside Albums views. */
+        get: operations["SpacesController_memberships"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/spaces/{id}": {
         parameters: {
             query?: never;
@@ -2853,7 +3390,7 @@ export interface paths {
         delete: operations["SpacesController_remove"];
         options?: never;
         head?: never;
-        patch: operations["SpacesController_rename"];
+        patch: operations["SpacesController_update"];
         trace?: never;
     };
     "/api/spaces/{id}/feed": {
@@ -2882,7 +3419,7 @@ export interface paths {
         };
         get?: never;
         put: operations["SpacesController_addItems"];
-        post?: never;
+        post: operations["SpacesController_addItemsPost"];
         delete: operations["SpacesController_removeItems"];
         options?: never;
         head?: never;
@@ -2971,6 +3508,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/spaces/{id}/yandex-stream-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A Yandex file of the space: a signed Range-capable hub stream link, through its adder's account. */
+        get: operations["SpacesController_yandexStreamLink"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tags": {
         parameters: {
             query?: never;
@@ -3013,6 +3567,22 @@ export interface paths {
         get: operations["TextDocumentsController_list"];
         put?: never;
         post: operations["TextDocumentsController_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/text-documents/import-qdoc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["TextDocumentsController_importQdoc"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3195,6 +3765,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/text-documents/{id}/markdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TextDocumentsController_getMarkdown"];
+        put: operations["TextDocumentsController_putMarkdown"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/text-documents/{id}/mentions": {
         parameters: {
             query?: never;
@@ -3307,6 +3893,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wishlists/public/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicWishlistController_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wishlists/public/{token}/image-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PublicWishlistController_imageToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wishlists/public/{token}/items/{itemId}/reserve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PublicWishlistController_reserve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wishlists/public/{token}/reservations/{reservationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["PublicWishlistController_cancel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/yandex-disk/content": {
         parameters: {
             query?: never;
@@ -3357,6 +4007,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/yandex-disk/export-from-qspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Streams files, folders, and Q Space documents into Yandex Disk without removing Q Space originals. */
+        post: operations["YandexDiskController_exportFromQspace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/yandex-disk/files": {
         parameters: {
             query?: never;
@@ -3366,7 +4033,7 @@ export interface paths {
         };
         get?: never;
         /**
-         * Raw body upload: `PUT /api/yandex-disk/files?path=/a/b.jpg[&overwrite=true]`
+         * Raw body upload: `PUT /api/yandex-disk/files?path=/a/b.jpg[&overwrite=true][&disambiguate=1]`
          *     with `Content-Length`. Streamed to Yandex without buffering.
          */
         put: operations["YandexDiskController_upload"];
@@ -3387,6 +4054,23 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["YandexDiskController_createFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/yandex-disk/import-to-qspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Streams files and folders from Yandex Disk into Q Space without removing originals. */
+        post: operations["YandexDiskController_importToQspace"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3420,6 +4104,22 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["YandexDiskController_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/yandex-disk/media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["YandexDiskController_media"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3532,6 +4232,40 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["YandexDiskController_rename"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/yandex-disk/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Zero-buffering Range stream for `<video src>`: authorised by signed `t`, not by JWT. */
+        get: operations["YandexDiskController_stream"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/yandex-disk/stream-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A signed hub stream link for `<video src>` with Range support. */
+        post: operations["YandexDiskController_streamLink"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3655,6 +4389,18 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AddShareGrantDto: {
+            /** Format: email */
+            email: string;
+            /** @description Yandex Disk path when targetType=yandex_ref */
+            path?: string;
+            /** @enum {string} */
+            role: "viewer" | "editor";
+            /** Format: uuid */
+            targetId?: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+        };
         ApplyTextDocumentUpdateDto: Record<string, never>;
         ArchiveDto: Record<string, never>;
         Canvas: {
@@ -3753,10 +4499,45 @@ export interface components {
         CreateGroupDto: Record<string, never>;
         CreatePlanDto: Record<string, never>;
         CreateSpaceDto: {
+            /** @enum {string} */
+            kind?: "album" | "share_bundle";
             name: string;
             unlisted?: boolean;
         };
         CreateTextDocumentDto: Record<string, never>;
+        CreateWishlistItemDto: Record<string, never>;
+        DeleteShareGrantDto: {
+            /** Format: uuid */
+            targetId: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+            /** Format: uuid */
+            userId: string;
+        };
+        EnsureYandexRefDto: {
+            isDir?: boolean;
+            /** @example /Photos/Vacation */
+            path: string;
+        };
+        ExportFromQspaceDto: {
+            fileIds: string[];
+            folderIds: string[];
+            overwrite: boolean;
+            resources: components["schemas"]["ExportResourceRefDto"][];
+            targetPath: string;
+        };
+        ExportFromQspaceResponseDto: {
+            exportedFiles: number;
+            exportedFolders: number;
+            paths: string[];
+            truncated: boolean;
+        };
+        ExportResourceRefDto: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "canvas" | "text-document" | "html-document" | "board" | "sheet" | "wishlist";
+        };
         FolderNameDto: Record<string, never>;
         FromToDto: Record<string, never>;
         GenerateDto: Record<string, never>;
@@ -3834,6 +4615,10 @@ export interface components {
             user: components["schemas"]["User"];
             userId: string;
         };
+        ImportToQspaceDto: {
+            paths: string[];
+            targetFolderId?: string | null;
+        };
         IndexPhotosDto: {
             fileIds: string[];
             limit: number;
@@ -3849,6 +4634,9 @@ export interface components {
             folderId: string | null;
             id: string;
             ownerId: string;
+            publicEnabled: boolean;
+            /** @description Unguessable token of the public read-only link; unique when set. */
+            publicToken: string | null;
             revision: number;
             templateType: string;
             title: string;
@@ -3870,17 +4658,62 @@ export interface components {
         MoveDocumentDto: Record<string, never>;
         MoveFolderDto: Record<string, never>;
         MoveResourceDto: Record<string, never>;
-        NameDto: {
-            name: string;
-        };
         NoteDto: Record<string, never>;
         OpenRecentResourceDto: Record<string, never>;
+        OutgoingShareItemDto: {
+            authRequired: boolean;
+            createdAt: string;
+            expiresAt?: string | null;
+            grantCount: number;
+            id: string;
+            isDir?: boolean | null;
+            itemCount: number;
+            /** @enum {string} */
+            kind: "link" | "bundle" | "yandex_native";
+            linkId?: string | null;
+            listedInPublic: boolean;
+            nativePubUrl?: string | null;
+            passwordEnabled: boolean;
+            /** @enum {string|null} */
+            role?: "viewer" | "editor" | null;
+            /** @enum {string|null} */
+            spaceKind?: "album" | "share_bundle" | null;
+            targetId: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+            title: string;
+            token?: string | null;
+            url?: string | null;
+            yandexPath?: string | null;
+        };
+        OutgoingShareItemsResponseDto: {
+            items: components["schemas"]["OutgoingShareObjectItemDto"][];
+            targetId: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+            title: string;
+            totalCount: number;
+        };
+        OutgoingShareObjectItemDto: {
+            id: string;
+            kind: string;
+            mime?: string | null;
+            name: string;
+            /** @enum {string} */
+            origin: "qspace" | "yandex" | "resource";
+            path?: string | null;
+            sizeBytes?: number | null;
+        };
+        OutgoingSharesResponseDto: {
+            items: components["schemas"]["OutgoingShareItemDto"][];
+        };
         PathDto: Record<string, never>;
         RegisterDto: Record<string, never>;
         RenameDto: Record<string, never>;
         RenameMcpTokenDto: Record<string, never>;
         ReorderFoldersDto: Record<string, never>;
         ReplaceTextDocumentContentDto: Record<string, never>;
+        ReserveWishlistDto: Record<string, never>;
         ResolveAccessRequestDto: Record<string, never>;
         ResourceFolder: {
             canvases: components["schemas"]["Canvas"][];
@@ -3922,22 +4755,105 @@ export interface components {
         SetPluginDto: Record<string, never>;
         SetRoleDto: Record<string, never>;
         SettingsDto: Record<string, never>;
+        ShareCapabilitiesDto: {
+            canCustomSlug: boolean;
+            canEditLink: boolean;
+            canListInPublic: boolean;
+            canNativeYandex: boolean;
+            canSaveAsAlbum: boolean;
+            grantRoles: ("viewer" | "editor" | "contributor")[];
+        };
         ShareDto: Record<string, never>;
         ShareFolderDto: Record<string, never>;
+        ShareGrantItemDto: {
+            createdAt: string;
+            email: string;
+            id: string;
+            name?: string | null;
+            /** @enum {string} */
+            role: "viewer" | "contributor" | "editor";
+            userId: string;
+        };
         ShareInteractiveTemplateDto: Record<string, never>;
+        ShareLinkDto: {
+            authRequired: boolean;
+            createdAt: string;
+            expiresAt?: string | null;
+            id: string;
+            label?: string | null;
+            listedInPublic: boolean;
+            passwordEnabled: boolean;
+            publicHidden: boolean;
+            /** @enum {string} */
+            role: "viewer" | "editor";
+            slug?: string | null;
+            slugPrefix?: string | null;
+            targetId: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+            token: string;
+            url: string;
+        };
+        ShareStateDto: {
+            capabilities: components["schemas"]["ShareCapabilitiesDto"];
+            grants: components["schemas"]["ShareGrantItemDto"][];
+            isDir?: boolean;
+            link?: components["schemas"]["ShareLinkDto"] | null;
+            nativePubUrl?: string | null;
+            /** @enum {string} */
+            spaceKind?: "album" | "share_bundle";
+            targetId: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+            title: string;
+            yandexPath?: string;
+        };
         ShareTextDocumentDto: Record<string, never>;
         SourceDto: Record<string, never>;
-        SpaceItemsDto: Record<string, never>;
+        SpaceItemsDto: {
+            fileIds: string[];
+            resources: components["schemas"]["SpaceResourceItemDto"][];
+            yandexPaths: string[];
+        };
+        SpaceMembershipEntryDto: {
+            /** @description All Q Space folder UUIDs covered by attached folders and their descendants */
+            coveredFolderIds: string[];
+            /** Format: uuid */
+            id: string;
+            /** @description Directly attached drive_file UUIDs (space_item) */
+            itemFileIds: string[];
+            /** @description Directly attached Q Space resource keys in '<kind>:<refId>' format (canvas, text-document, html-document, board, sheet) */
+            itemResourceKeys: string[];
+            name: string;
+            /** @description Directly attached Q Space folder UUIDs (space_source) */
+            sourceFolderIds: string[];
+            /** @description Caller's direct Yandex Disk file paths added to the album */
+            yandexItemPaths: string[];
+            /** @description Caller's Yandex Disk folder paths attached to the album */
+            yandexSourcePaths: string[];
+        };
+        SpaceMembershipsResponseDto: {
+            albums: components["schemas"]["SpaceMembershipEntryDto"][];
+        };
+        SpaceResourceItemDto: {
+            /** Format: uuid */
+            id: string;
+            kind: string;
+        };
         TextDocument: {
             allowPublicEdit: boolean;
             /** Format: date-time */
             createdAt: string;
+            /** Format: date-time */
+            deletedAt: string | null;
             /** @description Free-form note about this resource, shown and edited from the dashboard. */
             description: string | null;
             folderId: string | null;
             folderRef: components["schemas"]["ResourceFolder"] | null;
+            frontmatterYaml: string | null;
             id: string;
             listedInPublic: boolean;
+            metaRevision: number;
             owner: components["schemas"]["User"];
             ownerId: string;
             passwordAccessEnabled: boolean;
@@ -4001,13 +4917,32 @@ export interface components {
         ThumbLinksDto: Record<string, never>;
         TransferOwnershipDto: Record<string, never>;
         TransferTextDocumentOwnershipDto: Record<string, never>;
+        UnlockShareDto: {
+            password: string;
+        };
         UpdateCanvasDto: Record<string, never>;
         UpdateDocumentDto: Record<string, never>;
         UpdateHistoryAccessDto: Record<string, never>;
         UpdatePlanDto: Record<string, never>;
         UpdateRulerSettingsDto: Record<string, never>;
+        UpdateShareGrantDto: {
+            /** @enum {string} */
+            role: "viewer" | "editor";
+            /** Format: uuid */
+            targetId: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+            /** Format: uuid */
+            userId: string;
+        };
+        UpdateSpaceDto: {
+            /** @enum {string} */
+            kind: "album" | "share_bundle";
+            name: string;
+        };
         UpdateTagDto: Record<string, never>;
         UpdateTextDocumentDto: Record<string, never>;
+        UpdateWishlistItemDto: Record<string, never>;
         UpsertAiProviderDto: {
             /** @description API key (encrypted at rest; omitted to keep existing key, empty/null to clear) */
             apiKey?: Record<string, never> | null;
@@ -4026,6 +4961,24 @@ export interface components {
             /** @enum {string} */
             source: "provider" | "mcp";
             tags: string[];
+        };
+        UpsertShareLinkDto: {
+            authRequired?: boolean;
+            clearPassword?: boolean;
+            /** Format: date-time */
+            expiresAt?: string | null;
+            label?: string | null;
+            listedInPublic?: boolean;
+            password?: string;
+            /** @description Yandex Disk path when targetType=yandex_ref */
+            path?: string;
+            /** @enum {string} */
+            role?: "viewer" | "editor";
+            slug?: string | null;
+            /** Format: uuid */
+            targetId?: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
         };
         User: {
             canvases: components["schemas"]["Canvas"][];
@@ -4056,6 +5009,59 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             userId: string;
+        };
+        WishlistOrderDto: Record<string, never>;
+        WishlistPublicLinkDto: Record<string, never>;
+        WishlistRevealDto: Record<string, never>;
+        WishlistSettingsDto: Record<string, never>;
+        YandexItemDto: {
+            createdAt: string | null;
+            deletedAt?: string | null;
+            gpsLat?: number | null;
+            gpsLon?: number | null;
+            md5: string | null;
+            mediaType: string | null;
+            mime: string | null;
+            modifiedAt: string | null;
+            name: string;
+            originPath?: string | null;
+            path: string;
+            previewUrl: string | null;
+            publicUrl: string | null;
+            size: number | null;
+            /** Format: date-time */
+            takenAt?: string | null;
+            /** @enum {string} */
+            type: "dir" | "file";
+        };
+        YandexListingResponseDto: {
+            item: components["schemas"]["YandexItemDto"];
+            items: components["schemas"]["YandexItemDto"][];
+            limit: number;
+            offset: number;
+            total: number;
+        };
+        YandexMediaListingResponseDto: {
+            cached?: boolean;
+            hasMore: boolean;
+            items: components["schemas"]["YandexItemDto"][];
+            limit: number;
+            nextCursor: string | null;
+            offset: number;
+            /** Format: date-time */
+            syncedAt?: string;
+        };
+        YandexNativePublishDto: {
+            isDir?: boolean;
+            /** @example /Photos/Vacation/img.jpg */
+            path: string;
+        };
+        YandexNativeUnpublishDto: {
+            /** @example /Photos/Vacation/img.jpg */
+            path: string;
+        };
+        YandexRecentListingResponseDto: {
+            items: components["schemas"]["YandexItemDto"][];
         };
     };
     responses: never;
@@ -6270,6 +7276,7 @@ export interface operations {
     DriveController_download: {
         parameters: {
             query?: {
+                inline?: string;
                 token?: unknown;
             };
             header?: never;
@@ -6349,6 +7356,33 @@ export interface operations {
                         sizeBytes: number | null;
                         sortDate: string;
                         updatedAt: string;
+                    };
+                };
+            };
+        };
+    };
+    DriveController_bindTextDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        alreadyBound: boolean;
+                        id: string;
+                        revision: number;
+                        slug: string | null;
+                        title: string;
                     };
                 };
             };
@@ -6553,6 +7587,46 @@ export interface operations {
                         ownerId: string;
                         placed: boolean;
                         sizeBytes: number | null;
+                        sortDate: string;
+                        updatedAt: string;
+                    };
+                };
+            };
+        };
+    };
+    DriveController_fileText: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    content: string;
+                    expectedHash?: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        folderId?: string | null;
+                        hash: string;
+                        id: string;
+                        kind: string;
+                        mime?: string | null;
+                        name: string;
+                        ownerId: string;
+                        placed: boolean;
+                        sizeBytes: number;
                         sortDate: string;
                         updatedAt: string;
                     };
@@ -6878,8 +7952,10 @@ export interface operations {
                     "application/json": {
                         items: {
                             folderId: string | null;
+                            hash: string | null;
                             id: string;
                             kind: string;
+                            mediaProcessed: boolean;
                             mime: string | null;
                             name: string;
                             ownerId: string;
@@ -6888,6 +7964,7 @@ export interface operations {
                             sizeBytes: number | null;
                             sortDate: string;
                             updatedAt: string;
+                            videoRendition: boolean;
                         }[];
                         nextCursor: string | null;
                     };
@@ -7483,8 +8560,10 @@ export interface operations {
                     "application/json": {
                         items: {
                             folderId: string | null;
+                            hash: string | null;
                             id: string;
                             kind: string;
+                            mediaProcessed: boolean;
                             mime: string | null;
                             name: string;
                             ownerId: string;
@@ -7494,6 +8573,7 @@ export interface operations {
                             snippet: string | null;
                             sortDate: string;
                             updatedAt: string;
+                            videoRendition: boolean;
                         }[];
                         nextCursor: string | null;
                     };
@@ -7636,6 +8716,75 @@ export interface operations {
                         }[];
                         nextCursor: string | null;
                     };
+                };
+            };
+        };
+    };
+    YandexDriveUploadController_exportFromQspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportFromQspaceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportFromQspaceResponseDto"];
+                };
+            };
+        };
+    };
+    YandexDriveUploadController_importToQspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportToQspaceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    YandexDriveUploadController_upload: {
+        parameters: {
+            query: {
+                path: string;
+                overwrite?: string;
+                disambiguate?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
                 };
             };
         };
@@ -8602,7 +9751,7 @@ export interface operations {
                 "application/json": {
                     data: Record<string, never>;
                     /** @enum {string} */
-                    templateType: "dnd-character" | "trello-board";
+                    templateType: "dnd-character" | "trello-board" | "wishlist";
                     title: string;
                 };
             };
@@ -8937,6 +10086,406 @@ export interface operations {
                         revision: number;
                         role: string;
                         template: Record<string, never>;
+                    };
+                };
+            };
+        };
+    };
+    InteractiveTemplatesController_wishlist: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Comma-separated claim tokens of the caller's guest reservations (max 50). */
+                "X-Wishlist-Claims"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: date-time */
+                        createdAt: string;
+                        description: string;
+                        eventDate: string | null;
+                        id: string;
+                        imageToken: string;
+                        /** Format: date-time */
+                        imageTokenExpiresAt: string;
+                        items: {
+                            allowMultiple: boolean;
+                            /** Format: date-time */
+                            archivedAt: string | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            description: string;
+                            fulfilled: boolean;
+                            id: string;
+                            imageUrl: string | null;
+                            order: number;
+                            /** @enum {string} */
+                            priority: "normal" | "high";
+                            title: string;
+                            url: string | null;
+                        }[];
+                        ownerName: string;
+                        publicEnabled: boolean;
+                        publicToken: string | null;
+                        /** @enum {string} */
+                        role: "owner" | "edit" | "read";
+                        /** @enum {string} */
+                        templateType: "wishlist";
+                        title: string;
+                        /** Format: date-time */
+                        updatedAt: string;
+                        /** @enum {number} */
+                        version: 1;
+                        /** @enum {string} */
+                        viewerMode: "owner";
+                    } | {
+                        /** Format: date-time */
+                        createdAt: string;
+                        description: string;
+                        eventDate: string | null;
+                        id: string;
+                        imageToken: string;
+                        /** Format: date-time */
+                        imageTokenExpiresAt: string;
+                        items: {
+                            allowMultiple: boolean;
+                            /** Format: date-time */
+                            createdAt: string;
+                            description: string;
+                            fulfilled: boolean;
+                            id: string;
+                            imageUrl: string | null;
+                            isMine: boolean;
+                            order: number;
+                            /** @enum {string} */
+                            priority: "normal" | "high";
+                            removedByOwner: boolean;
+                            reservations: {
+                                /** Format: date-time */
+                                createdAt: string;
+                                guestName: string;
+                                guestNote: string | null;
+                                id: string;
+                                isMine: boolean;
+                            }[];
+                            title: string;
+                            url: string | null;
+                        }[];
+                        ownerName: string;
+                        publicEnabled: boolean;
+                        publicToken: string | null;
+                        revision: number;
+                        /** @enum {string} */
+                        role: "owner" | "edit" | "read";
+                        /** @enum {string} */
+                        templateType: "wishlist";
+                        title: string;
+                        /** Format: date-time */
+                        updatedAt: string;
+                        /** @enum {string} */
+                        viewerMode: "guest";
+                    };
+                };
+            };
+        };
+    };
+    InteractiveTemplatesController_wishlistAddItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWishlistItemDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        allowMultiple: boolean;
+                        /** Format: date-time */
+                        archivedAt: string | null;
+                        /** Format: date-time */
+                        createdAt: string;
+                        description: string;
+                        fulfilled: boolean;
+                        id: string;
+                        imageUrl: string | null;
+                        order: number;
+                        /** @enum {string} */
+                        priority: "normal" | "high";
+                        title: string;
+                        url: string | null;
+                    };
+                };
+            };
+        };
+    };
+    InteractiveTemplatesController_wishlistDeleteItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        deleted: boolean;
+                        itemId: string;
+                    };
+                };
+            };
+        };
+    };
+    InteractiveTemplatesController_wishlistUpdateItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWishlistItemDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        allowMultiple: boolean;
+                        /** Format: date-time */
+                        archivedAt: string | null;
+                        /** Format: date-time */
+                        createdAt: string;
+                        description: string;
+                        fulfilled: boolean;
+                        id: string;
+                        imageUrl: string | null;
+                        order: number;
+                        /** @enum {string} */
+                        priority: "normal" | "high";
+                        title: string;
+                        url: string | null;
+                    };
+                };
+            };
+        };
+    };
+    InteractiveTemplatesController_wishlistReserve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReserveWishlistDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        claimToken: string;
+                        reservation: {
+                            /** Format: date-time */
+                            createdAt: string;
+                            guestName: string;
+                            guestNote: string | null;
+                            id: string;
+                            isMine: boolean;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    InteractiveTemplatesController_wishlistReveal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WishlistRevealDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        reservations?: {
+                            /** Format: date-time */
+                            createdAt: string;
+                            guestName: string;
+                            guestNote: string | null;
+                            id: string;
+                        }[];
+                        reserved: boolean;
+                    };
+                };
+            };
+        };
+    };
+    InteractiveTemplatesController_wishlistOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WishlistOrderDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        itemIds: string[];
+                    };
+                };
+            };
+        };
+    };
+    InteractiveTemplatesController_wishlistPublicLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WishlistPublicLinkDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        publicEnabled: boolean;
+                        publicToken: string | null;
+                    };
+                };
+            };
+        };
+    };
+    InteractiveTemplatesController_wishlistCancel: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Claim token of the reservation being cancelled. */
+                "X-Wishlist-Claim-Token"?: string;
+            };
+            path: {
+                id: string;
+                reservationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cancelled: boolean;
+                        itemId: string;
+                        reservationId: string;
+                    };
+                };
+            };
+        };
+    };
+    InteractiveTemplatesController_wishlistSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WishlistSettingsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        description: string;
+                        eventDate: string | null;
+                        title: string;
                     };
                 };
             };
@@ -9441,6 +10990,27 @@ export interface operations {
             };
         };
     };
+    OgController_wishlist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+        };
+    };
     PhotoAiController_getAnnotation: {
         parameters: {
             query?: never;
@@ -9770,7 +11340,91 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": {
+                        ai: {
+                            attributeTags: string[];
+                            caption: string | null;
+                            model: string | null;
+                            ocrText: string | null;
+                            peopleTags: string[];
+                            /** @enum {string|null} */
+                            source: "provider" | "mcp" | "clip" | null;
+                            /** @enum {string} */
+                            status: "ready" | "clip_only" | "pending";
+                            tags: string[];
+                        };
+                        albums: {
+                            id: string;
+                            name: string;
+                        }[];
+                        edit: {
+                            description: string | null;
+                            favorite: boolean;
+                            rating: number | null;
+                        };
+                        folderPath: {
+                            id: string;
+                            name: string;
+                        }[];
+                        hasPreview: boolean;
+                        hasThumbnail: boolean;
+                        hasVideoRendition: boolean;
+                        item: Record<string, never>;
+                        meta: {
+                            artist: string | null;
+                            audioChannels: number | null;
+                            audioCodec: string | null;
+                            audioSampleRate: number | null;
+                            bitDepth: number | null;
+                            bitrate: number | null;
+                            cameraMake: string | null;
+                            cameraModel: string | null;
+                            colorSpace: string | null;
+                            containerFormat: string | null;
+                            /** @enum {string|null} */
+                            dateSource: "exif" | "file" | null;
+                            /** Format: date-time */
+                            exifModifiedAt: string | null;
+                            exposureBias: number | null;
+                            exposureTime: string | null;
+                            fNumber: number | null;
+                            flash: string | null;
+                            focalLength: number | null;
+                            focalLength35mm: number | null;
+                            fps: number | null;
+                            gpsAltitude: number | null;
+                            gpsLat: number | null;
+                            gpsLon: number | null;
+                            iso: number | null;
+                            lens: string | null;
+                            livePhotoCid: string | null;
+                            motionPhoto: boolean;
+                            orientation: number | null;
+                            pixelFormat: string | null;
+                            /** Format: date-time */
+                            processedAt: string | null;
+                            software: string | null;
+                            timeZone: string | null;
+                            videoCodec: string | null;
+                            videoProfile: string | null;
+                            whiteBalance: string | null;
+                        } | null;
+                        /** Format: date-time */
+                        modifiedAt: string;
+                        storage: {
+                            /** @enum {string} */
+                            hubCopy: "present" | "evicting" | "absent";
+                            replicas: {
+                                kind: string;
+                                lastSeenAt: string | null;
+                                name: string;
+                                nodeId: string;
+                                state: string;
+                            }[];
+                        };
+                        /** Format: date-time */
+                        uploadedAt: string;
+                    };
                 };
             };
         };
@@ -10174,6 +11828,480 @@ export interface operations {
             };
         };
     };
+    PublicSharesController_getPublic: {
+        parameters: {
+            query?: {
+                subFolderId?: string;
+                subPath?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string|null} */
+                        locked: "auth" | "password" | null;
+                        targetType: string;
+                    };
+                };
+            };
+        };
+    };
+    PublicSharesController_download: {
+        parameters: {
+            query?: {
+                fileId?: string;
+                subPath?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                    "application/zip": string;
+                };
+            };
+        };
+    };
+    PublicSharesController_getFile: {
+        parameters: {
+            query?: {
+                size?: "thumbnail" | "preview" | "video";
+                inline?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+                fileId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                    "image/*": string;
+                    "video/*": string;
+                };
+            };
+        };
+    };
+    PublicSharesController_unlock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnlockShareDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+        };
+    };
+    PublicSharesController_yandexDownload: {
+        parameters: {
+            query?: {
+                subPath?: string;
+                sourceId?: string;
+                itemId?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                    "application/zip": string;
+                };
+            };
+        };
+    };
+    PublicSharesController_yandexPreview: {
+        parameters: {
+            query?: {
+                subPath?: string;
+                sourceId?: string;
+                itemId?: string;
+                size?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+        };
+    };
+    PublicSharesController_yandexStream: {
+        parameters: {
+            query?: {
+                subPath?: string;
+                sourceId?: string;
+                itemId?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                    "audio/*": string;
+                    "image/*": string;
+                    "video/*": string;
+                };
+            };
+        };
+    };
+    SharesController_addGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddShareGrantDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareGrantItemDto"];
+                };
+            };
+        };
+    };
+    SharesController_deleteGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteShareGrantDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+        };
+    };
+    SharesController_updateGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateShareGrantDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareGrantItemDto"];
+                };
+            };
+        };
+    };
+    SharesController_upsertLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpsertShareLinkDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareLinkDto"];
+                };
+            };
+        };
+    };
+    SharesController_revokeLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+        };
+    };
+    SharesController_reissueLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareLinkDto"];
+                };
+            };
+        };
+    };
+    SharesController_outgoing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutgoingSharesResponseDto"];
+                };
+            };
+        };
+    };
+    SharesController_outgoingItems: {
+        parameters: {
+            query: {
+                targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+                targetId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutgoingShareItemsResponseDto"];
+                };
+            };
+        };
+    };
+    SharesController_getState: {
+        parameters: {
+            query: {
+                targetType: string;
+                targetId?: string;
+                path?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareStateDto"];
+                };
+            };
+        };
+    };
+    SharesController_publishYandexNative: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["YandexNativePublishDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        nativePubUrl: string | null;
+                        /** Format: uuid */
+                        refId: string;
+                        yandexPath: string;
+                    };
+                };
+            };
+        };
+    };
+    SharesController_unpublishYandexNative: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["YandexNativeUnpublishDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        nativePubUrl: string | null;
+                        /** Format: uuid */
+                        refId: string;
+                        yandexPath: string;
+                    };
+                };
+            };
+        };
+    };
+    SharesController_ensureYandexRef: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnsureYandexRefDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        isDir: boolean;
+                        nativePubUrl: string | null;
+                        yandexPath: string;
+                    };
+                };
+            };
+        };
+    };
     SpacesController_list: {
         parameters: {
             query?: never;
@@ -10229,6 +12357,25 @@ export interface operations {
             };
         };
     };
+    SpacesController_memberships: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceMembershipsResponseDto"];
+                };
+            };
+        };
+    };
     SpacesController_get: {
         parameters: {
             query?: never;
@@ -10267,7 +12414,7 @@ export interface operations {
             };
         };
     };
-    SpacesController_rename: {
+    SpacesController_update: {
         parameters: {
             query?: never;
             header?: never;
@@ -10278,7 +12425,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NameDto"];
+                "application/json": components["schemas"]["UpdateSpaceDto"];
             };
         };
         responses: {
@@ -10319,6 +12466,29 @@ export interface operations {
         };
     };
     SpacesController_addItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpaceItemsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    SpacesController_addItemsPost: {
         parameters: {
             query?: never;
             header?: never;
@@ -10496,6 +12666,32 @@ export interface operations {
             };
         };
     };
+    SpacesController_yandexStreamLink: {
+        parameters: {
+            query: {
+                sourceId: string;
+                path: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        url: string;
+                    };
+                };
+            };
+        };
+    };
     TagsController_list: {
         parameters: {
             query?: never;
@@ -10628,6 +12824,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TextDocument"];
+                };
+            };
+        };
+    };
+    TextDocumentsController_importQdoc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    deleteSource?: boolean;
+                    fileId: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        deletedSource: boolean;
+                        document: components["schemas"]["TextDocument"];
+                    };
                 };
             };
         };
@@ -10973,6 +13198,65 @@ export interface operations {
             };
         };
     };
+    TextDocumentsController_getMarkdown: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        frontmatterYaml: string | null;
+                        markdown: string;
+                        metaRevision: number;
+                        revision: number;
+                        title: string;
+                    };
+                };
+            };
+        };
+    };
+    TextDocumentsController_putMarkdown: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expectedRevision?: number;
+                    markdown: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        changed: boolean;
+                        metaRevision: number;
+                        revision: number;
+                    };
+                };
+            };
+        };
+    };
     TextDocumentsController_mentions: {
         parameters: {
             query?: never;
@@ -11183,6 +13467,185 @@ export interface operations {
             };
         };
     };
+    PublicWishlistController_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Comma-separated claim tokens of the caller's guest reservations (max 50). */
+                "X-Wishlist-Claims"?: string;
+            };
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        description: string;
+                        eventDate: string | null;
+                        id: string;
+                        imageToken: string;
+                        /** Format: date-time */
+                        imageTokenExpiresAt: string;
+                        items: {
+                            allowMultiple: boolean;
+                            /** Format: date-time */
+                            archivedAt: string | null;
+                            /** Format: date-time */
+                            createdAt: string;
+                            description: string;
+                            fulfilled: boolean;
+                            id: string;
+                            imageUrl: string | null;
+                            order: number;
+                            /** @enum {string} */
+                            priority: "normal" | "high";
+                            title: string;
+                            url: string | null;
+                        }[];
+                        ownerName: string;
+                        title: string;
+                        /** @enum {number} */
+                        version: 1;
+                        /** @enum {string} */
+                        viewerMode: "owner";
+                    } | {
+                        description: string;
+                        eventDate: string | null;
+                        id: string;
+                        imageToken: string;
+                        /** Format: date-time */
+                        imageTokenExpiresAt: string;
+                        items: {
+                            allowMultiple: boolean;
+                            /** Format: date-time */
+                            createdAt: string;
+                            description: string;
+                            fulfilled: boolean;
+                            id: string;
+                            imageUrl: string | null;
+                            isMine: boolean;
+                            order: number;
+                            /** @enum {string} */
+                            priority: "normal" | "high";
+                            removedByOwner: boolean;
+                            reservations: {
+                                /** Format: date-time */
+                                createdAt: string;
+                                guestName: string;
+                                guestNote: string | null;
+                                id: string;
+                                isMine: boolean;
+                            }[];
+                            title: string;
+                            url: string | null;
+                        }[];
+                        ownerName: string;
+                        revision: number;
+                        title: string;
+                        /** @enum {string} */
+                        viewerMode: "guest";
+                    };
+                };
+            };
+        };
+    };
+    PublicWishlistController_imageToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        imageToken: string;
+                        /** Format: date-time */
+                        imageTokenExpiresAt: string;
+                    };
+                };
+            };
+        };
+    };
+    PublicWishlistController_reserve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReserveWishlistDto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        claimToken: string;
+                        reservation: {
+                            /** Format: date-time */
+                            createdAt: string;
+                            guestName: string;
+                            guestNote: string | null;
+                            id: string;
+                            isMine: boolean;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    PublicWishlistController_cancel: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Claim token of the reservation being cancelled. */
+                "X-Wishlist-Claim-Token"?: string;
+            };
+            path: {
+                token: string;
+                reservationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cancelled: boolean;
+                        itemId: string;
+                        reservationId: string;
+                    };
+                };
+            };
+        };
+    };
     YandexDiskController_content: {
         parameters: {
             query: {
@@ -11244,11 +13707,35 @@ export interface operations {
             };
         };
     };
+    YandexDiskController_exportFromQspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportFromQspaceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportFromQspaceResponseDto"];
+                };
+            };
+        };
+    };
     YandexDiskController_upload: {
         parameters: {
             query: {
                 path: string;
                 overwrite?: string;
+                disambiguate?: string;
             };
             header?: never;
             path?: never;
@@ -11280,6 +13767,29 @@ export interface operations {
         };
         responses: {
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    YandexDiskController_importToQspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportToQspaceDto"];
+            };
+        };
+        responses: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11326,7 +13836,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["YandexListingResponseDto"];
                 };
             };
         };
@@ -11353,6 +13863,35 @@ export interface operations {
             };
         };
     };
+    YandexDiskController_media: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                kind?: string;
+                refresh?: string;
+                dateMode?: string;
+                sortDir?: string;
+                previewSize?: unknown;
+                offset?: unknown;
+                limit?: unknown;
+                path?: unknown;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YandexMediaListingResponseDto"];
+                };
+            };
+        };
+    };
     YandexDiskController_meta: {
         parameters: {
             query: {
@@ -11370,7 +13909,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": Record<string, never>;
+                    "application/json": components["schemas"]["YandexItemDto"];
                 };
             };
         };
@@ -11479,7 +14018,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["YandexRecentListingResponseDto"];
+                };
             };
         };
     };
@@ -11502,6 +14043,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+        };
+    };
+    YandexDiskController_stream: {
+        parameters: {
+            query: {
+                path: string;
+                t: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    YandexDiskController_streamLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PathDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        url: string;
+                    };
                 };
             };
         };

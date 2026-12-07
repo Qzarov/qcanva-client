@@ -172,6 +172,13 @@ vi.mock('../api/drive', async () => {
       getFolderItems: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
       getThumbLinks: vi.fn().mockResolvedValue({ links: {} }),
       getDownloadLink: vi.fn().mockResolvedValue({ url: '/download/md-1' }),
+      bindDriveFileToTextDocument: vi.fn().mockResolvedValue({
+        id: 'readme-doc',
+        slug: 'readme-doc',
+        title: 'README',
+        revision: 1,
+        alreadyBound: false,
+      }),
       listDevices: vi.fn().mockResolvedValue([]),
     },
   };
@@ -354,7 +361,7 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     });
   });
 
-  it('renders clickable Участников: 1 and Участников: 3 pills opening AlbumShareDialog with NO ⋯ menu', async () => {
+  it('renders clickable Участников: 1 and Участников: 3 pills opening UnifiedSharePanel with NO ⋯ menu', async () => {
     const wrapper = mountDashboard();
     await flushPromises();
 
@@ -369,11 +376,11 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     expect(wrapper.get('[data-headroom-space-members]').text().trim()).toBe('Участников: 1');
     expect(wrapper.find('[data-headroom-space-share]').exists()).toBe(false);
 
-    // Click pill -> opens AlbumShareDialog, and inviting a member updates pill cleanly to Участников: 2 (never "12")
+    // Click pill -> opens UnifiedSharePanel, and inviting a member refreshes pill cleanly to Участников: 2 (never "12")
     await wrapper.get('[data-headroom-space-members]').trigger('click');
     await flushPromises();
-    expect(wrapper.find('[data-album-share-dialog]').exists()).toBe(true);
-    (wrapper.vm as any).onSharingAlbumChanged({
+    expect(document.querySelector('[data-testid="unified-share-panel"]')).toBeTruthy();
+    vi.mocked(spacesApi.get).mockResolvedValueOnce({
       id: 'alb-own',
       name: 'Семья',
       role: 'owner',
@@ -383,10 +390,20 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
       createdAt: '2026-11-20T10:00:00Z',
       updatedAt: '2026-11-22T10:00:00Z',
     });
+    await (wrapper.vm as any).onUnifiedShareChanged({
+      targetType: 'space',
+      targetId: 'alb-own',
+      title: 'Семья',
+      spaceKind: 'album',
+      link: null,
+      grants: [],
+      capabilities: { canEditLink: true, canListInPublic: false, canCustomSlug: false, canNativeYandex: false, canSaveAsAlbum: false, grantRoles: ['viewer', 'editor'] },
+    });
+    await flushPromises();
     await nextTick();
     expect(wrapper.get('[data-headroom-space-members]').text().trim()).toBe('Участников: 2');
     expect(wrapper.get('[data-headroom-space-members]').attributes('title')).toBe('Участников: 2');
-    (wrapper.vm as any).onCloseSharingAlbum();
+    (wrapper.vm as any).onCloseUnifiedShare();
     await nextTick();
 
     // Gallery members count includes owner (backend SpaceSummary.memberCount excludes owner)
@@ -406,7 +423,7 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     expect(wrapper.find('[data-headroom-space-menu]').exists()).toBe(false);
     await wrapper.get('[data-headroom-space-members]').trigger('click');
     await flushPromises();
-    expect(wrapper.find('[data-album-share-dialog]').exists()).toBe(true);
+    expect(document.querySelector('[data-testid="unified-share-panel"]')).toBeTruthy();
   });
 
   it('shows owner vs member actions in Album ПКМ context menu (no Download/Move/AddToAlbum)', async () => {
@@ -509,14 +526,15 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     expect((wFresh.vm as any).activeSection).toEqual({ kind: 'recent' });
     wFresh.unmount();
 
-    // 2. Folder -> open Markdown via MarkdownDocumentViewer "Открыть как документ" -> unmount -> remount restores folder-home
+    // 2. Folder -> open Markdown via MarkdownDocumentViewer in-place visual editor bind -> unmount -> remount restores folder-home
     const wMd = mountDashboard();
     await flushPromises();
     (wMd.vm as any).selectFolder('folder-home');
     await flushPromises();
     (wMd.vm as any).openDriveMarkdown({ id: 'md-1', name: 'README.md', folderId: 'folder-home' });
-    await (wMd.vm as any).markdownViewer.openAsDocument('# Hello', 'README');
-    expect(textDocuments.create).toHaveBeenCalled();
+    await (wMd.vm as any).markdownViewer.bindAsDocument();
+    expect(driveApi.bindDriveFileToTextDocument).toHaveBeenCalledWith('md-1');
+    expect(textDocuments.create).not.toHaveBeenCalled();
     expect(push).toHaveBeenCalledWith('/docs/readme-doc');
     wMd.unmount();
 

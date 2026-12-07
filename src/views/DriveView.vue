@@ -30,8 +30,10 @@
         :search-query="searchQuery"
         :search-all-drive="searchAllDrive"
         :create-menu-open="createMenuOpen"
+        :can-share-folder="currentFolderId !== 'root'"
         @back="goBack"
         @upload="triggerFileInput"
+        @share-folder="onShareCurrentFolder"
         @toggle-mobile-search="mobileSearchOpen = !mobileSearchOpen"
         @update:search-query="searchQuery = $event"
         @update:search-all-drive="searchAllDrive = $event"
@@ -84,6 +86,8 @@
             :item-drive-path="itemDrivePath"
             @open="onItemClick"
             @toggle-menu="(item) => toggleFileMenu(item.id)"
+            @share="onShareDriveItem"
+            @import-qdoc="onImportQdocFile"
             @download="onDownloadFile"
             @rename="onRenameFile"
             @phone-fetch="onPhoneFetch"
@@ -116,20 +120,32 @@
         :item="markdownViewerItem"
         @close="markdownItem = null"
       />
+
+      <UnifiedSharePanel
+        v-if="driveShareTarget"
+        :open="Boolean(driveShareTarget)"
+        :target-type="driveShareTarget.targetType"
+        :target-id="driveShareTarget.targetId"
+        :title="driveShareTarget.title"
+        @close="driveShareTarget = null"
+      />
     </main>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { marked } from 'marked';
 import { textDocuments } from '../api/client';
 import { driveApi, resolveDownloadUrl, type DriveItem } from '../api/drive';
+import { alertDialog } from '../composables/appDialog';
+import type { ShareTargetType } from '../api/shares';
+import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useI18n } from '../composables/useI18n';
 import DriveFileProperties from '../components/DriveFileProperties.vue';
-import MarkdownDocumentViewer, { type MarkdownViewerItem } from '../components/MarkdownDocumentViewer.vue';
+import MarkdownDocumentViewer, { type MarkdownViewerItem, type MarkdownViewerSaveOptions } from '../components/MarkdownDocumentViewer.vue';
 import { fetchMarkdownTextFromUrl } from '../documents/markdown-viewer';
 import DriveUploadPanel from '../components/DriveUploadPanel.vue';
 import DriveUploadOverlay from '../components/DriveUploadOverlay.vue';
@@ -199,29 +215,86 @@ const { phoneActive, itemDrivePath, onPhoneFetch, onPhoneEvict, ensureLoaded: en
 
 const router = useRouter();
 const markdownItem = ref<DriveItem | null>(null);
+const markdownCurrentHash = ref('');
+let markdownLoadCount = 0;
+
+watch(markdownItem, (item) => {
+  markdownCurrentHash.value = item?.hash ?? '';
+  markdownLoadCount = 0;
+});
+
 const markdownViewerItem = computed<MarkdownViewerItem | null>(() => {
   const item = markdownItem.value;
   if (!item) return null;
+  const folderRole = folderInfo.value?.folder?.role;
+  const canWrite = currentFolderId.value === 'root'
+    || !folderRole
+    || folderRole === 'owner'
+    || folderRole === 'editor';
   return {
     key: `drive-file:${item.id}`,
     name: item.name,
     date: item.updatedAt || item.sortDate,
     loadText: async () => {
+      markdownLoadCount += 1;
       const res = await driveApi.getDownloadLink(item.id);
-      return fetchMarkdownTextFromUrl(resolveDownloadUrl(res.url));
+      const text = await fetchMarkdownTextFromUrl(resolveDownloadUrl(res.url));
+      if (canWrite && (markdownLoadCount > 1 || !markdownCurrentHash.value)) {
+        try {
+          const meta = await driveApi.getFileMeta(item.id);
+          if (meta?.hash) markdownCurrentHash.value = meta.hash;
+        } catch {
+          // Graceful fallback when file metadata endpoint is unavailable
+        }
+      }
+      return text;
     },
     download: () => onDownloadFile(item),
-    openAsDocument: async (content: string, title: string) => {
-      const canCreateInFolder = folderInfo.value?.folder.role === 'owner';
-      const targetFolderId = canCreateInFolder
-        ? (item.folderId ?? (currentFolderId.value === 'root' ? null : currentFolderId.value))
-        : null;
-      const created = await textDocuments.create({ title, folderId: targetFolderId });
-      await textDocuments.replaceContent?.(created.id, { html: marked.parse(content, { async: false }) as string });
-      router.push(`/docs/${created.slug || created.id}`);
-    },
+    ...(canWrite
+      ? {
+          save: async (content: string, opts?: MarkdownViewerSaveOptions) => {
+            const expectedHash = opts?.force ? undefined : (markdownCurrentHash.value || undefined);
+            const res = await driveApi.updateDriveFileText(item.id, {
+              content,
+              ...(expectedHash ? { expectedHash } : {}),
+            });
+            if (res?.hash) markdownCurrentHash.value = res.hash;
+            void loadCurrentFolder();
+          },
+          openAsDocumentMode: 'bind' as const,
+          bindAsDocument: async () => {
+            const bound = await driveApi.bindDriveFileToTextDocument(item.id);
+            void loadCurrentFolder();
+            router.push(`/docs/${bound.slug || bound.id}`);
+          },
+        }
+      : {
+          openAsDocumentMode: 'import' as const,
+          openAsDocument: async (content: string, title: string) => {
+            const created = await textDocuments.create({ title, folderId: null });
+            await textDocuments.replaceContent?.(created.id, { html: marked.parse(content, { async: false }) as string });
+            router.push(`/docs/${created.slug || created.id}`);
+          },
+        }),
   };
 });
+
+async function onImportQdocFile(item: DriveItem) {
+  activeFileMenuId.value = null;
+  try {
+    const res = await textDocuments.importQdoc({ fileId: item.id, deleteSource: false });
+    await loadCurrentFolder();
+    const doc = res?.document;
+    if (doc?.slug || doc?.id) {
+      router.push(`/docs/${doc.slug || doc.id}`);
+    }
+  } catch (error: any) {
+    await alertDialog({
+      title: t('qdocImportAsMarkdown'),
+      message: error?.message || t('qdocImportFailed'),
+    });
+  }
+}
 
 const { photosEnabled, activeTab, setTab, openPhotoInFolder, onItemClick, navigateToFolder, goBack } = useDriveNavigation({
   currentFolderId,
@@ -268,6 +341,35 @@ const { folderRoleLabel, breadcrumbTrail, sliceDefs, getSliceCount, displayedIte
 
 function triggerFileInput() {
   uploadOverlay.value?.open();
+}
+
+const driveShareTarget = ref<{ targetType: ShareTargetType; targetId: string; title: string } | null>(null);
+
+function resolveDriveShareTargetType(kind: DriveItem['kind']): ShareTargetType {
+  if (kind === 'folder') return 'folder';
+  if (kind === 'canvas') return 'canvas';
+  if (kind === 'text-document') return 'text-document';
+  if (kind === 'html-document') return 'html-document';
+  if (kind === 'board' || kind === 'sheet') return 'interactive-template';
+  return 'file';
+}
+
+function onShareDriveItem(item: DriveItem) {
+  activeFileMenuId.value = null;
+  driveShareTarget.value = {
+    targetType: resolveDriveShareTargetType(item.kind),
+    targetId: item.id,
+    title: item.name,
+  };
+}
+
+function onShareCurrentFolder() {
+  if (currentFolderId.value === 'root') return;
+  driveShareTarget.value = {
+    targetType: 'folder',
+    targetId: currentFolderId.value,
+    title: folderTitle.value,
+  };
 }
 
 useDriveLifecycle({

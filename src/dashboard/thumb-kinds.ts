@@ -43,6 +43,11 @@ export function isMarkdownFile(file: FileLike): boolean {
   return mime === 'text/markdown' || mime === 'text/x-markdown';
 }
 
+export function isQdocFile(file: FileLike): boolean {
+  if (file.kind && file.kind !== 'file' && file.kind !== 'drive-file') return false;
+  return extension(file.name) === 'qdoc';
+}
+
 export function isDocumentWithPicture(file: FileLike): boolean {
   if (DOC_PICTURE_EXT.has(extension(file.name))) return true;
   return file.mime === 'application/pdf' || file.mime === 'application/epub+zip';

@@ -80,17 +80,18 @@
         </button>
 
         <button
-          v-if="item.openAsDocument"
+          v-if="hasDocumentAction"
           type="button"
           class="btn-ghost btn-sm markdown-doc-action-btn"
           :disabled="loading || Boolean(loadError) || converting || saving"
-          :title="t('markdownOpenAsDoc')"
-          :aria-label="t('markdownOpenAsDoc')"
+          :title="documentActionTooltip"
+          :aria-label="documentActionLabel"
+          :data-md-open-as-doc-mode="isBindAction ? 'bind' : 'import'"
           data-md-open-as-doc
           @click="onOpenAsDocument"
         >
           <FileText :size="16" aria-hidden="true" />
-          <span class="markdown-doc-action-label">{{ t('markdownOpenAsDoc') }}</span>
+          <span class="markdown-doc-action-label">{{ documentActionLabel }}</span>
         </button>
 
         <button
@@ -101,7 +102,7 @@
           :title="t('driveSave')"
           :aria-label="t('driveSave')"
           data-md-save
-          @click="onSave"
+          @click="() => onSave()"
         >
           <Save :size="16" aria-hidden="true" />
           <span class="markdown-doc-action-label">{{ t('driveSave') }}</span>
@@ -161,6 +162,36 @@
 
           <h1 class="text-doc-title-page-readonly" data-md-title>{{ displayTitle }}</h1>
 
+          <div v-if="saveConflict" class="markdown-doc-conflict" role="alert" data-md-conflict>
+            <div class="markdown-doc-conflict-head">
+              <AlertTriangle :size="16" aria-hidden="true" />
+              <strong>{{ t('markdownConflictTitle') }}</strong>
+            </div>
+            <p class="markdown-doc-conflict-body">{{ t('markdownConflictBody') }}</p>
+            <div class="markdown-doc-conflict-actions">
+              <button
+                type="button"
+                class="btn-ghost btn-sm markdown-doc-conflict-btn"
+                :disabled="loading || saving"
+                data-md-conflict-reload
+                @click="onConflictReload"
+              >
+                <RotateCcw :size="14" aria-hidden="true" />
+                <span>{{ t('markdownConflictReload') }}</span>
+              </button>
+              <button
+                type="button"
+                class="btn-primary btn-sm markdown-doc-conflict-btn"
+                :disabled="loading || saving"
+                data-md-conflict-overwrite
+                @click="onConflictOverwrite"
+              >
+                <Save :size="14" aria-hidden="true" />
+                <span>{{ t('markdownConflictOverwrite') }}</span>
+              </button>
+            </div>
+          </div>
+
           <p v-if="actionError" class="markdown-doc-alert" role="alert" data-md-action-error>
             {{ actionError }}
           </p>
@@ -210,6 +241,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import {
+  AlertTriangle,
   ArrowLeft,
   Code2,
   Download,
@@ -218,6 +250,7 @@ import {
   ListTree,
   Maximize2,
   Minimize2,
+  RotateCcw,
   Save,
 } from '@lucide/vue';
 import ResourceIcon from './ResourceIcon.vue';
@@ -227,14 +260,21 @@ import { useI18n } from '../composables/useI18n';
 import { importTitle } from '../dashboard/import-files';
 import { downloadMarkdownBlob, renderMarkdownDocument } from '../documents/markdown-viewer';
 
+export type MarkdownViewerSaveOptions = {
+  force?: boolean;
+  currentHash?: string;
+};
+
 export type MarkdownViewerItem = {
   key: string;
   name: string;
   date?: string | null;
   loadText: () => Promise<string>;
   download: () => void | Promise<void>;
-  save?: (content: string) => Promise<void>;
+  save?: (content: string, options?: MarkdownViewerSaveOptions) => Promise<void>;
+  bindAsDocument?: () => Promise<void>;
   openAsDocument?: (content: string, title: string) => Promise<void>;
+  openAsDocumentMode?: 'bind' | 'import';
 };
 
 const props = defineProps<{ item: MarkdownViewerItem }>();
@@ -251,6 +291,8 @@ const activeHeadingId = ref<string | null>(null);
 const loading = ref(false);
 const loadError = ref('');
 const actionError = ref('');
+const saveConflict = ref(false);
+const conflictCurrentHash = ref('');
 const saving = ref(false);
 const converting = ref(false);
 
@@ -262,6 +304,15 @@ const isDirty = computed(() => hasLoaded.value && draftContent.value !== savedCo
 const displayTitle = computed(() => importTitle(props.item.name) || props.item.name || t('untitled'));
 const extensionLabel = computed(() => getFileExtension(props.item.name));
 const rendered = computed(() => renderMarkdownDocument(draftContent.value));
+
+const hasDocumentAction = computed(() => Boolean(props.item.bindAsDocument || props.item.openAsDocument));
+const isBindAction = computed(() => Boolean(props.item.bindAsDocument || props.item.openAsDocumentMode === 'bind'));
+const documentActionLabel = computed(() => (
+  isBindAction.value ? t('markdownVisualEditor') : t('markdownImportToQspace')
+));
+const documentActionTooltip = computed(() => (
+  isBindAction.value ? t('markdownVisualEditorHint') : t('markdownImportToQspaceHint')
+));
 
 const dateLabel = computed(() => {
   const value = props.item.date;
@@ -281,6 +332,8 @@ async function load() {
   loading.value = true;
   loadError.value = '';
   actionError.value = '';
+  saveConflict.value = false;
+  conflictCurrentHash.value = '';
   hasLoaded.value = false;
   try {
     const text = await props.item.loadText();
@@ -333,29 +386,96 @@ async function onDownload() {
   }
 }
 
-async function onSave() {
-  if (!props.item.save || saving.value || !isDirty.value) return;
+function extractErrorPayload(err: unknown): { status?: number; code?: string; currentHash?: string } {
+  if (!err || typeof err !== 'object') return {};
+  const status = typeof (err as { status?: unknown }).status === 'number'
+    ? (err as { status: number }).status
+    : undefined;
+  const rawBody = (err as { body?: unknown; data?: unknown }).body ?? (err as { data?: unknown }).data;
+  const payload = rawBody && typeof rawBody === 'object' ? (rawBody as Record<string, unknown>) : {};
+  return {
+    status,
+    code: typeof payload.code === 'string' ? payload.code : undefined,
+    currentHash: typeof payload.currentHash === 'string' && payload.currentHash ? payload.currentHash : undefined,
+  };
+}
+
+async function performSave(options?: { force?: boolean }): Promise<boolean> {
+  if (!props.item.save || saving.value) return false;
+  if (!options?.force && !isDirty.value) return true;
+  const submittedContent = draftContent.value;
   saving.value = true;
   actionError.value = '';
   try {
-    await props.item.save(draftContent.value);
-    savedContent.value = draftContent.value;
+    if (options?.force) {
+      const saveOpts: MarkdownViewerSaveOptions = {
+        force: true,
+        ...(conflictCurrentHash.value ? { currentHash: conflictCurrentHash.value } : {}),
+      };
+      await props.item.save(submittedContent, saveOpts);
+    } else {
+      await props.item.save(submittedContent);
+    }
+    savedContent.value = submittedContent;
+    saveConflict.value = false;
+    conflictCurrentHash.value = '';
+    return true;
   } catch (err) {
-    actionError.value = err instanceof Error && err.message ? err.message : t('markdownSaveFailed');
+    const info = extractErrorPayload(err);
+    if (info.status === 409 && info.code === 'hash_mismatch') {
+      saveConflict.value = true;
+      conflictCurrentHash.value = info.currentHash ?? '';
+      actionError.value = '';
+    } else {
+      actionError.value = err instanceof Error && err.message ? err.message : t('markdownSaveFailed');
+    }
+    return false;
   } finally {
     saving.value = false;
   }
 }
 
+async function onSave(options?: { force?: boolean }) {
+  if (!props.item.save || saving.value || (!options?.force && !isDirty.value)) return;
+  await performSave(options);
+}
+
+function onConflictReload() {
+  if (loading.value || saving.value) return;
+  void load();
+}
+
+function onConflictOverwrite() {
+  if (loading.value || saving.value) return;
+  void onSave({ force: true });
+}
+
 async function onOpenAsDocument() {
-  if (!props.item.openAsDocument || converting.value) return;
+  if (!hasDocumentAction.value || converting.value || saving.value) return;
   converting.value = true;
   actionError.value = '';
   try {
-    await props.item.openAsDocument(draftContent.value, displayTitle.value);
+    if (isBindAction.value) {
+      if (isDirty.value && props.item.save) {
+        const saved = await performSave();
+        if (!saved) return;
+      }
+      if (props.item.bindAsDocument) {
+        await props.item.bindAsDocument();
+      } else if (props.item.openAsDocument) {
+        await props.item.openAsDocument(draftContent.value, displayTitle.value);
+      }
+    } else if (props.item.openAsDocument) {
+      await props.item.openAsDocument(draftContent.value, displayTitle.value);
+    }
     close();
   } catch (err) {
-    actionError.value = err instanceof Error && err.message ? err.message : t('markdownOpenAsDocFailed');
+    const info = extractErrorPayload(err);
+    if (info.status === 409 && info.code === 'file_bytes_unavailable') {
+      actionError.value = t('markdownBindBytesUnavailable');
+    } else {
+      actionError.value = err instanceof Error && err.message ? err.message : t('markdownOpenAsDocFailed');
+    }
   } finally {
     converting.value = false;
   }
@@ -367,6 +487,16 @@ function close() {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if ((event.ctrlKey || event.metaKey) && ((event.key || '').toLowerCase() === 's' || event.code === 'KeyS')) {
+    if (event.altKey || event.shiftKey) return;
+    if (props.item.save && mode.value === 'source') {
+      event.preventDefault();
+      if (isDirty.value && !saving.value && !loading.value && !loadError.value) {
+        void onSave();
+      }
+    }
+    return;
+  }
   if (event.key === 'Escape') {
     if (event.target instanceof HTMLTextAreaElement && mode.value === 'source') {
       mode.value = 'preview';
@@ -531,6 +661,49 @@ onMounted(async () => {
   background: var(--ui-danger-soft, rgba(239, 68, 68, 0.1));
   color: var(--ui-danger-foreground, #fca5a5);
   font-size: 14px;
+}
+
+.markdown-doc-conflict {
+  margin: 12px 0 18px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md, 10px);
+  border: 1px solid color-mix(in srgb, var(--ui-warning, #e0de71) 45%, var(--ui-modal-border, transparent));
+  background: color-mix(in srgb, var(--ui-warning-soft, rgba(224, 222, 113, 0.14)) 72%, var(--ui-modal-surface, var(--ui-surface-solid)));
+  color: var(--ui-text);
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.markdown-doc-conflict-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ui-warning-foreground, var(--ui-warning, #e0de71));
+  font-weight: 600;
+}
+
+.markdown-doc-conflict-body {
+  margin: 0;
+  line-height: 1.45;
+  color: var(--ui-text);
+}
+
+.markdown-doc-conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.markdown-doc-conflict-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  font-weight: 600;
 }
 
 .markdown-doc-error-actions {

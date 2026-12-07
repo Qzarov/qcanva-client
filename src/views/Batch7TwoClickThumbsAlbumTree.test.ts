@@ -504,8 +504,8 @@ describe('Batch 7 — Disable Album Sort Inside Album (Item 4)', () => {
   });
 });
 
-describe('Batch 7 — Album Dim Highlight & Exclusive Auto-Expand in DashboardSidebar (Item 5)', () => {
-  it('dims albumRelatedFolderIds with .is-album-related (not .active), expands ONLY their ancestors, and collapses unrelated branches on album switch', async () => {
+describe('Batch 7 + Batch 15 (#14) — Tree Folder Highlight & No Album Auto-Expand in DashboardSidebar', () => {
+  it('does NOT auto-expand or dim-highlight folders on album selection, and highlights/expands ONLY workspace-selected highlightedFolderId', async () => {
     const folders = [
       { id: 'p1', name: 'Parent 1', parentId: null, depth: 0, role: 'owner' as const, technical: false, expanded: false, hasChildren: true, draggable: false, dropActive: false, reorderTarget: false },
       { id: 'c1', name: 'Child 1', parentId: 'p1', depth: 1, role: 'owner' as const, technical: false, expanded: false, hasChildren: false, draggable: false, dropActive: false, reorderTarget: false },
@@ -525,28 +525,28 @@ describe('Batch 7 — Album Dim Highlight & Exclusive Auto-Expand in DashboardSi
     });
     await flushPromises();
 
-    // Parent 1 expanded, Child 1 visible and dimmed (.is-album-related, NOT .active)
-    const c1Row = wrapper.get('[data-dashboard-folder="c1"]');
-    expect(c1Row.classes()).toContain('is-album-related');
-    expect(c1Row.classes()).not.toContain('active');
-    expect(c1Row.attributes('data-album-related')).toBe('true');
-
-    // Unrelated Parent 2 collapsed -> Child 2 is not rendered
-    expect(wrapper.find('[data-dashboard-folder="c2"]').exists()).toBe(false);
-
-    // Selected Album row itself is .active
+    // Batch 15 #14: Album selection must NOT auto-expand Parent 1 or dim-highlight Child 1
+    expect(wrapper.find('[data-dashboard-folder="c1"]').exists()).toBe(false);
+    expect(wrapper.find('.is-album-related').exists()).toBe(false);
     expect(wrapper.get('[data-album-id="alb-1"]').classes()).toContain('active');
 
-    // Switch to Album 2 related to c2 -> Parent 2 expands, Parent 1 collapses!
+    // Selecting a concrete folder in workspace (highlightedFolderId = 'c1') expands ONLY its ancestors and highlights it
     await wrapper.setProps({
-      activeSection: { kind: 'space', spaceId: 'alb-2' },
-      albumRelatedFolderIds: new Set(['c2']),
+      activeSection: { kind: 'home' },
+      highlightedFolderId: 'c1',
     });
     await flushPromises();
 
+    const c1Row = wrapper.get('[data-dashboard-folder="c1"]');
+    expect(c1Row.classes()).toContain('active');
+    expect(wrapper.find('[data-dashboard-folder="c2"]').exists()).toBe(false);
+
+    // Switching highlightedFolderId to 'c2' expands Parent 2 and collapses Parent 1
+    await wrapper.setProps({ highlightedFolderId: 'c2' });
+    await flushPromises();
+
     const c2Row = wrapper.get('[data-dashboard-folder="c2"]');
-    expect(c2Row.classes()).toContain('is-album-related');
-    expect(c2Row.classes()).not.toContain('active');
+    expect(c2Row.classes()).toContain('active');
     expect(wrapper.find('[data-dashboard-folder="c1"]').exists()).toBe(false);
   });
 });
@@ -666,14 +666,14 @@ describe('Batch 7 — DashboardView Wiring for Album Related Folders (Item 5) & 
     expect(vm.activeSection).toEqual({ kind: 'gallery' });
     expect(vm.galleryYandexPath).toBe('/Фотокамера');
 
-    // Selecting an Album clears galleryYandexPath & galleryHighlightFolderId, computes activeAlbumRelatedFolderIds = {'c1','c2'}
+    // Selecting an Album clears galleryYandexPath & galleryHighlightFolderId, and per #14 does NOT dim-highlight folders
     vm.galleryHighlightFolderId = 'p2';
     await wrapper.get('[data-stub-album]').trigger('click');
     await flushPromises();
     expect(vm.galleryYandexPath).toBeNull();
     expect(vm.galleryHighlightFolderId).toBeNull();
     expect(wrapper.get('[data-gallery-sidebar-stub]').attributes('data-highlighted-folder')).toBe('');
-    expect(wrapper.get('[data-gallery-sidebar-stub]').attributes('data-album-related')).toBe('c1,c2');
+    expect(wrapper.get('[data-gallery-sidebar-stub]').attributes('data-album-related')).toBe('');
 
     // Focusing a photo inside an album must NOT restore bright galleryHighlightFolderId
     vm.onGalleryFocusPhoto({ fileId: 'f1', folderId: 'p2' });
@@ -686,36 +686,6 @@ describe('Batch 7 — DashboardView Wiring for Album Related Folders (Item 5) & 
     expect(vm.galleryFolderId).toBe('p1');
     expect(vm.galleryYandexPath).toBeNull();
     expect(photosApi.summary).not.toHaveBeenCalled();
-
-    // When itemFolderIds is omitted from spacesApi.get (older hub/mock), falls back to photosApi.summary
-    // Also verify switching Album A -> Album B synchronously clears stale activeAlbumRelatedFolderIds while in flight
-    vm.onGallerySelectAlbum('alb-1');
-    await flushPromises();
-    expect([...vm.activeAlbumRelatedFolderIds].sort()).toEqual(['c1', 'c2']);
-
-    let resolveAlb2!: (v: any) => void;
-    vi.mocked(spacesApi.get).mockImplementationOnce(() => new Promise((r) => { resolveAlb2 = r; }));
-    vi.mocked(photosApi.summary).mockResolvedValueOnce({
-      groups: [{ key: 'c2', label: 'Child 2', count: 3 } as any],
-    });
-    vm.onGallerySelectAlbum('alb-2');
-    await nextTick();
-    // Stale alb-1 folders cleared synchronously before alb-2 finishes loading
-    expect(vm.activeAlbumRelatedFolderIds.size).toBe(0);
-
-    resolveAlb2({
-      id: 'alb-2',
-      name: 'Album Two',
-      role: 'owner',
-      owner: { id: 'u1', name: 'Me', email: 'me@test' },
-      members: [],
-      sources: [],
-      createdAt: '2026-11-01T00:00:00Z',
-      updatedAt: '2026-11-20T00:00:00Z',
-    });
-    await flushPromises();
-    expect(photosApi.summary).toHaveBeenCalledWith(expect.objectContaining({ albumId: 'alb-2', levels: ['folder'] }));
-    expect([...vm.activeAlbumRelatedFolderIds]).toEqual(['c2']);
 
     // Global Enter in DashboardView must NOT kick out of Space when a folder:<id> is selected
     vm.selectDashboardSection({ kind: 'space', spaceId: 'alb-1' });

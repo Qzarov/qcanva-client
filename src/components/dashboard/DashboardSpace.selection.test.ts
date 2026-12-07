@@ -140,21 +140,25 @@ describe('DashboardSpace selection', () => {
     expect(wrapper.find('[data-explorer-context-menu]').exists()).toBe(true);
     expect(wrapper.find('[data-ctx-header]').exists()).toBe(false);
 
-    // Right-click already-selected item in multi-selection preserves selection and opens menu for all
-    await wrapper.setProps({ selectedKeys: ['q:text-document:doc-1', 'q:file:f-pdf'] });
-    await docCard.trigger('contextmenu');
-    expect(wrapper.emitted('update:selectedKeys')).toHaveLength(3);
-    expect(wrapper.find('[data-explorer-context-menu]').exists()).toBe(true);
-    expect(wrapper.find('[data-ctx-header]').exists()).toBe(true);
-    expect(wrapper.find('[data-ctx-action="move"]').exists()).toBe(true);
+    // Single-select right-click opens unified ExplorerContextMenu with move-unified & delete
+    expect(wrapper.find('[data-ctx-action="move-unified"]').exists()).toBe(true);
     expect(wrapper.find('[data-ctx-action="delete"]').exists()).toBe(true);
+    await wrapper.get('[data-ctx-action="move-unified"]').trigger('click');
+    expect(wrapper.emitted('move')?.[0]).toEqual([['q:file:f-pdf']]);
 
-    await wrapper.get('[data-ctx-action="move"]').trigger('click');
-    expect(wrapper.emitted('move')?.[0]).toEqual([['q:text-document:doc-1', 'q:file:f-pdf']]);
-
-    await docCard.trigger('contextmenu');
+    await fileCard.trigger('contextmenu');
     await wrapper.get('[data-ctx-action="delete"]').trigger('click');
-    expect(wrapper.emitted('delete')?.[0]).toEqual([['q:text-document:doc-1', 'q:file:f-pdf']]);
+    expect(wrapper.emitted('delete')?.[0]).toEqual([['q:file:f-pdf']]);
+
+    // Right-click already-selected item in multi-selection (> 1) suppresses vertical menu and emits show-multiselect-bar
+    await wrapper.setProps({ selectedKeys: ['q:text-document:doc-1', 'q:file:f-pdf'] });
+    await docCard.trigger('contextmenu', { clientX: 220, clientY: 180 });
+    expect(wrapper.find('[data-explorer-context-menu]').exists()).toBe(false);
+    expect(wrapper.emitted('show-multiselect-bar')?.[0]?.[0]).toMatchObject({
+      x: 220,
+      y: 180,
+      keys: ['q:text-document:doc-1', 'q:file:f-pdf'],
+    });
 
     // hideHeader omits .folder-manager-top and exposes header/action methods
     await wrapper.setProps({ hideHeader: true });
@@ -168,5 +172,57 @@ describe('DashboardSpace selection', () => {
     expect(emittedItems?.[emittedItems.length - 1]?.[0]).toHaveLength(2);
     const emittedSpace = wrapper.emitted('space');
     expect(emittedSpace?.[emittedSpace.length - 1]?.[0]).toMatchObject({ id: 'space-1', role: 'owner' });
+  });
+
+  it('opens wishlist items in a new tab via /templates/:id', async () => {
+    vi.mocked(spacesApi.feed).mockResolvedValueOnce({
+      items: [
+        {
+          key: 'q:wishlist:wl-1',
+          sourceId: 'src-q',
+          origin: 'qspace',
+          kind: 'wishlist',
+          id: 'wl-1',
+          path: null,
+          name: 'Мой вишлист',
+          mime: null,
+          mediaType: null,
+          size: null,
+          updatedAt: '2026-11-06T10:00:00Z',
+          addedBy: { id: 'user-1', name: 'Me' },
+          owner: { id: 'user-1', name: 'Me' },
+          previewUrl: null,
+        },
+      ],
+      offset: 0,
+      limit: 60,
+      nextOffset: null,
+    });
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    try {
+      const wrapper = mount(DashboardSpace, {
+        props: {
+          spaceId: 'space-1',
+          viewMode: 'grid',
+          meId: 'user-1',
+          folderOptions: [{ id: 'folder-a', name: 'Work', depth: 0, path: '' }],
+          selectedKeys: [],
+        },
+      });
+      await flushPromises();
+
+      await wrapper.get('[data-space-item="q:wishlist:wl-1"]').trigger('contextmenu');
+      const openNewTabBtn = wrapper.find('[data-ctx-action="open-new-tab"]');
+      expect(openNewTabBtn.exists()).toBe(true);
+      await openNewTabBtn.trigger('click');
+      expect(openSpy).toHaveBeenCalledWith('/templates/wl-1', '_blank', 'noopener');
+
+      // Sharing a single wishlist delegates to the dedicated /w/:token wishlist share flow
+      await wrapper.get('[data-space-item="q:wishlist:wl-1"]').trigger('contextmenu');
+      await wrapper.get('[data-ctx-action="share"]').trigger('click');
+      expect(wrapper.emitted('share-wishlist')?.[0]).toEqual(['wl-1']);
+    } finally {
+      openSpy.mockRestore();
+    }
   });
 });

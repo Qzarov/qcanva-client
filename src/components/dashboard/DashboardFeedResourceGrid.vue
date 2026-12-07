@@ -27,11 +27,11 @@
         <span class="card-date">{{ formatDate(item.updatedAt) }}</span>
       </div>
       <div v-if="item.tags?.length" class="card-tags">
-        <span v-for="tag in item.tags" :key="tag.name" class="card-tag color-tag" :style="{ '--tag-color': tag.color }">#{{ tag.name }}</span>
+        <span v-for="tag in item.tags" :key="tag.name" class="card-tag color-tag" :style="{ '--tag-color': tag.color }">{{ stripTagPrefix(tag.name) }}</span>
       </div>
-      <button class="card-manage" :data-menu-trigger="menuId(item)" @click.stop="emit('toggle-menu', menuId(item), $event)" :title="t('groupActions')" :disabled="isBusy">⋯</button>
+      <button v-if="!isMultiSelected" class="card-manage" :data-menu-trigger="menuId(item)" @click.stop="onManageClick($event, item)" :title="t('groupActions')" :disabled="isBusy">⋯</button>
       <DashboardResourceMenu
-        v-if="openMenuCanvasId === menuId(item)"
+        v-if="openMenuCanvasId === menuId(item) && !isMultiSelected"
         :actions="resourceActions(item, scope)"
         :disabled="isBusy"
         :menu-id="menuId(item)"
@@ -67,11 +67,11 @@
         <span class="card-date">{{ formatDate(item.updatedAt) }}</span>
       </div>
       <div v-if="item.tags?.length" class="card-tags">
-        <span v-for="tag in item.tags" :key="tag.name" class="card-tag color-tag" :style="{ '--tag-color': tag.color }">#{{ tag.name }}</span>
+        <span v-for="tag in item.tags" :key="tag.name" class="card-tag color-tag" :style="{ '--tag-color': tag.color }">{{ stripTagPrefix(tag.name) }}</span>
       </div>
-      <button class="card-manage" :data-menu-trigger="menuId(item)" @click.stop="emit('toggle-menu', menuId(item), $event)" :title="t('groupActions')" :disabled="isBusy">⋯</button>
+      <button v-if="!isMultiSelected" class="card-manage" :data-menu-trigger="menuId(item)" @click.stop="onManageClick($event, item)" :title="t('groupActions')" :disabled="isBusy">⋯</button>
       <DashboardResourceMenu
-        v-if="openMenuCanvasId === menuId(item)"
+        v-if="openMenuCanvasId === menuId(item) && !isMultiSelected"
         :actions="resourceActions(item, scope)"
         :disabled="isBusy"
         :menu-id="menuId(item)"
@@ -107,11 +107,11 @@
         <span class="card-date">{{ formatDate(item.updatedAt) }}</span>
       </div>
       <div v-if="item.tags?.length" class="card-tags">
-        <span v-for="tag in item.tags" :key="tag.name" class="card-tag color-tag" :style="{ '--tag-color': tag.color }">#{{ tag.name }}</span>
+        <span v-for="tag in item.tags" :key="tag.name" class="card-tag color-tag" :style="{ '--tag-color': tag.color }">{{ stripTagPrefix(tag.name) }}</span>
       </div>
-      <button class="card-manage" :data-menu-trigger="menuId(item)" @click.stop="emit('toggle-menu', menuId(item), $event)" :title="t('groupActions')" :disabled="isBusy">⋯</button>
+      <button v-if="!isMultiSelected" class="card-manage" :data-menu-trigger="menuId(item)" @click.stop="onManageClick($event, item)" :title="t('groupActions')" :disabled="isBusy">⋯</button>
       <DashboardResourceMenu
-        v-if="openMenuCanvasId === menuId(item)"
+        v-if="openMenuCanvasId === menuId(item) && !isMultiSelected"
         :actions="resourceActions(item, scope)"
         :disabled="isBusy"
         :menu-id="menuId(item)"
@@ -123,6 +123,7 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import { Folder } from '@lucide/vue';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
 import { useI18n } from '../../composables/useI18n';
@@ -146,6 +147,8 @@ const props = defineProps<{
   cardFolderPath: (item: any) => string;
   formatDate: (value: string) => string;
   resourceActions: (item: any, scope: 'shared' | 'public') => DashboardResourceActionItem[];
+  selectedKeys?: readonly string[];
+  selectedCount?: number;
 }>();
 
 const emit = defineEmits<{
@@ -154,6 +157,7 @@ const emit = defineEmits<{
   'open-text': [id: string];
   'toggle-selected': [key: string];
   'toggle-menu': [id: string, event: Event];
+  'open-context-menu': [payload: { event: MouseEvent; item: FeedResourceItem }];
   'select-action': [item: any, action: DashboardResourceAction];
   'contextmenu': [event: MouseEvent, item: FeedResourceItem];
 }>();
@@ -162,6 +166,19 @@ const { t } = useI18n();
 const { isCoarse } = useTouchDevice();
 const dnd = useExplorerGroupDnd();
 const menuId = (item: any) => `${props.scope}:${item.type}:${item.id}`;
+const isMultiSelected = computed(() => {
+  const count = props.selectedCount ?? props.selectedKeys?.length ?? 0;
+  return count > 1;
+});
+
+function stripTagPrefix(name: string): string {
+  return name.replace(/^#+/, '');
+}
+
+function onManageClick(event: MouseEvent, item: FeedResourceItem): void {
+  emit('open-context-menu', { event, item });
+  emit('toggle-menu', menuId(item), event);
+}
 
 function onCardClick(event: MouseEvent, openFn: () => void): void {
   if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu')) return;
