@@ -260,7 +260,7 @@ const actionLabel = (action: McpTokenAction) => ACTIONS.find((entry) => entry.ke
 const typeLabel = (resource: PickResource) => {
   if (resource.type === 'canvas') return t('canvas');
   if (resource.type === 'html-document') return 'HTML';
-  if (resource.type === 'interactive-template') return t(resource.templateType === 'trello-board' ? 'mcpTypeBoard' : 'mcpTypeSheet');
+  if (resource.type === 'interactive-template') return t(resource.templateType === 'trello-board' ? 'mcpTypeBoard' : resource.templateType === 'wishlist' ? 'mcpTypeWishlist' : 'mcpTypeSheet');
   return t('document');
 };
 

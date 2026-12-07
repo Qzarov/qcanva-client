@@ -14,6 +14,24 @@
     <p v-if="loading" class="admin-note">{{ t('loadingDots') }}</p>
 
     <template v-else>
+      <div class="admin-tabs" role="tablist">
+        <button
+          v-for="item in TABS"
+          :key="item.key"
+          type="button"
+          role="tab"
+          class="admin-tab"
+          :class="{ active: tab === item.key }"
+          :aria-selected="tab === item.key"
+          :data-admin-tab="item.key"
+          @click="tab = item.key"
+        >{{ t(item.label) }}</button>
+      </div>
+
+      <AdminPlansPanel v-if="tab === 'plans'" @changed="loadAssignments" />
+      <AdminAnalyticsPanel v-else-if="tab === 'analytics'" />
+
+      <template v-else>
       <div class="admin-stats">
         <div class="admin-card stat-card">
           <div class="stat-value">{{ stats.userCount }}</div>
@@ -143,6 +161,74 @@
         </div>
       </section>
 
+      <section v-if="mediaSupported" id="media" class="admin-card admin-media-section" data-admin-media-section>
+        <h2>{{ t('adminMediaTitle') }}</h2>
+        <div class="admin-storage-card">
+          <div class="admin-media-toggle-row">
+            <label class="admin-media-toggle-label" for="admin-media-fallback-toggle">
+              <input
+                id="admin-media-fallback-toggle"
+                v-model="mediaFallbackEnabled"
+                type="checkbox"
+                class="admin-media-checkbox"
+                data-admin-media-fallback-toggle
+                :disabled="mediaSaving"
+                @change="toggleMediaFallback"
+              />
+              <span>{{ t('adminMediaFallbackLabel') }}</span>
+            </label>
+            <span v-if="mediaSettings" class="admin-storage-muted" data-admin-media-fallback-source>
+              ({{ mediaEnabledSourceText }})
+            </span>
+          </div>
+          <div class="admin-storage-muted" data-admin-media-fallback-hint>
+            {{ t('adminMediaFallbackHint') }}
+          </div>
+
+          <div class="admin-storage-field admin-storage-capacity">
+            <label for="admin-media-grace-minutes" class="admin-storage-label">{{ t('adminMediaGraceLabel') }}</label>
+            <div class="admin-storage-controls">
+              <input
+                id="admin-media-grace-minutes"
+                v-model.number="mediaGraceMinutesInput"
+                type="number"
+                min="1"
+                max="10080"
+                step="1"
+                class="admin-storage-input"
+                data-admin-media-grace-input
+                placeholder="30"
+              />
+              <span class="admin-storage-muted">{{ t('adminMediaGraceUnitMin') }}</span>
+              <button
+                type="button"
+                class="btn-primary"
+                data-admin-media-grace-save
+                :disabled="mediaSaving"
+                @click="saveMediaGraceMinutes"
+              >
+                {{ t('save') }}
+              </button>
+              <button
+                type="button"
+                class="btn-ghost"
+                data-admin-media-grace-reset
+                :disabled="mediaSaving"
+                @click="resetMediaGraceMinutes"
+              >
+                {{ t('adminReset') }}
+              </button>
+            </div>
+            <div v-if="mediaSettings" class="admin-storage-effective" data-admin-media-grace-effective>
+              {{ t('adminCurrentValue') }} <strong>{{ mediaSettings.hubMediaFallbackGraceMinutes }} {{ t('adminMediaGraceUnitMin') }}</strong> ({{ mediaGraceSourceText }})
+            </div>
+            <div class="admin-storage-muted" data-admin-media-grace-hint>
+              {{ t('adminMediaGraceHint') }}
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="admin-card">
         <h2>{{ t('adminUsersTitle') }}</h2>
         <!-- Wider than a phone: the table scrolls sideways inside its card. -->
@@ -153,6 +239,7 @@
             <th>{{ t('adminColName') }}</th>
             <th>{{ t('adminColEmail') }}</th>
             <th>{{ t('adminColRole') }}</th>
+            <th>{{ t('planName') }}</th>
             <th>{{ t('adminColCanvases') }}</th>
             <th>{{ t('adminColRegistered') }}</th>
             <th>{{ t('adminColLastActive') }}</th>
@@ -174,6 +261,9 @@
                 <option value="superadmin">{{ t('adminRoleSuperadmin') }}</option>
               </select>
               <span v-else class="badge" :class="roleBadge(u.role)">{{ u.role }}</span>
+            </td>
+            <td>
+              <button type="button" class="btn-ghost btn-sm admin-plan-open" :data-admin-user-plan="u.email" @click="planUser = u">{{ assignmentOf(u.id) || '—' }}</button>
             </td>
             <td>{{ u.canvasCount }}</td>
             <td>{{ formatDate(u.createdAt) }}</td>
@@ -255,8 +345,10 @@
           </table>
         </div>
       </section>
+      </template>
     </template>
     </main>
+    <AdminUserPlanDialog v-if="planUser" :user="planUser" @changed="loadAssignments" @close="planUser = null" />
   </div>
 </template>
 
@@ -266,14 +358,31 @@ import { isSuperAdmin } from '../api/client';
 import { useToast } from '../composables/useToast';
 import AccountMenu from '../components/AccountMenu.vue';
 import { ArrowLeft } from '@lucide/vue';
-import { adminRequest, adminApi, type AdminSettings, type HiddenPublicResource } from '../api/admin';
+import { adminRequest, adminApi, type AdminMediaSettings, type AdminSettings, type HiddenPublicResource } from '../api/admin';
 import { useI18n } from '../composables/useI18n';
+import { plansApi, type PlanAssignment } from '../api/plans';
+import AdminPlansPanel from '../components/admin/AdminPlansPanel.vue';
+import AdminAnalyticsPanel from '../components/admin/AdminAnalyticsPanel.vue';
+import AdminUserPlanDialog from '../components/admin/AdminUserPlanDialog.vue';
 
 function getToken() { return localStorage.getItem('token'); }
 
 export default defineComponent({
-  components: { AccountMenu, ArrowLeft },
+  components: { AccountMenu, ArrowLeft, AdminPlansPanel, AdminAnalyticsPanel, AdminUserPlanDialog },
   setup() {
+    const TABS = [
+      { key: 'overview', label: 'adminTabOverview' },
+      { key: 'plans', label: 'plansTitle' },
+      { key: 'analytics', label: 'analyticsTitle' },
+    ] as const;
+    const tab = ref<(typeof TABS)[number]['key']>('overview');
+    const planUser = ref<{ id: string; name: string; email: string } | null>(null);
+    const assignments = ref<PlanAssignment[]>([]);
+    const assignmentOf = (userId: string) => assignments.value.find((row) => row.userId === userId)?.planName;
+    const loadAssignments = () => plansApi.assignments().then((rows) => {
+      assignments.value = Array.isArray(rows) ? rows : [];
+    }).catch(() => undefined);
+    onMounted(loadAssignments);
     const { show: showToast } = useToast();
     const { t } = useI18n();
     const users = ref<any[]>([]);
@@ -291,6 +400,37 @@ export default defineComponent({
     const capacityInput = ref<number | null>(null);
     const capacityUnit = ref<'MB' | 'GB' | 'TB'>('GB');
     const CAPACITY_MULT = { MB: 1024 ** 2, GB: 1024 ** 3, TB: 1024 ** 4 } as const;
+
+    // Hub media fallback section state
+    const mediaSettings = ref<AdminMediaSettings | null>(null);
+    const mediaSupported = ref(true);
+    const mediaSaving = ref(false);
+    const mediaFallbackEnabled = ref(false);
+    const mediaGraceMinutesInput = ref<number | null>(30);
+
+    function syncMediaFromSettings(m: AdminMediaSettings) {
+      mediaSettings.value = m;
+      mediaFallbackEnabled.value = m.hubMediaFallbackEnabled;
+      mediaGraceMinutesInput.value = m.hubMediaFallbackGraceMinutes;
+    }
+
+    function formatMediaSource(source?: 'db' | 'env' | 'default'): string {
+      switch (source) {
+        case 'db':
+          return t('adminMediaSourceDb');
+        case 'env':
+          return t('adminMediaSourceEnv');
+        default:
+          return t('adminMediaSourceDefault');
+      }
+    }
+
+    const mediaEnabledSourceText = computed(() =>
+      formatMediaSource(mediaSettings.value?.hubMediaFallbackEnabledSource),
+    );
+    const mediaGraceSourceText = computed(() =>
+      formatMediaSource(mediaSettings.value?.hubMediaFallbackGraceMinutesSource),
+    );
 
     function formatStorageBytes(bytes: number): string {
       const units = ['driveUnitB', 'driveUnitKB', 'driveUnitMB', 'driveUnitGB', 'driveUnitTB'] as const;
@@ -443,6 +583,21 @@ export default defineComponent({
         }
       }
 
+      try {
+        const media = await adminApi.getMediaSettings();
+        if (media && typeof media.hubMediaFallbackEnabled === 'boolean') {
+          syncMediaFromSettings(media);
+        } else {
+          mediaSupported.value = false;
+        }
+      } catch (e: any) {
+        if (e.status === 404 || e.message?.includes('404')) {
+          mediaSupported.value = false;
+        } else {
+          showToast(e.message || t('adminMediaLoadFailed'), 'error');
+        }
+      }
+
       loading.value = false;
     };
 
@@ -515,6 +670,57 @@ export default defineComponent({
     };
 
     const resetCapacity = () => putCapacity(null, 'adminStorageCapacityResetDone');
+
+    const toggleMediaFallback = async () => {
+      const next = mediaFallbackEnabled.value;
+      mediaSaving.value = true;
+      try {
+        const updated = await adminApi.updateMediaSettings({ hubMediaFallbackEnabled: next });
+        syncMediaFromSettings(updated);
+        showToast(t('adminMediaFallbackSaved'), 'success');
+      } catch (e: any) {
+        mediaFallbackEnabled.value = mediaSettings.value?.hubMediaFallbackEnabled ?? !next;
+        showToast(e.message || t('adminMediaSaveFailed'), 'error');
+      } finally {
+        mediaSaving.value = false;
+      }
+    };
+
+    const saveMediaGraceMinutes = async () => {
+      const val = mediaGraceMinutesInput.value;
+      if (
+        typeof val !== 'number' ||
+        !Number.isInteger(val) ||
+        val < 1 ||
+        val > 10080
+      ) {
+        showToast(t('adminMediaGraceInvalid'), 'error');
+        return;
+      }
+      mediaSaving.value = true;
+      try {
+        const updated = await adminApi.updateMediaSettings({ hubMediaFallbackGraceMinutes: val });
+        syncMediaFromSettings(updated);
+        showToast(t('adminMediaFallbackSaved'), 'success');
+      } catch (e: any) {
+        showToast(e.message || t('adminMediaSaveFailed'), 'error');
+      } finally {
+        mediaSaving.value = false;
+      }
+    };
+
+    const resetMediaGraceMinutes = async () => {
+      mediaSaving.value = true;
+      try {
+        const updated = await adminApi.updateMediaSettings({ hubMediaFallbackGraceMinutes: null });
+        syncMediaFromSettings(updated);
+        showToast(t('adminMediaFallbackResetDone'), 'success');
+      } catch (e: any) {
+        showToast(e.message || t('adminMediaSaveFailed'), 'error');
+      } finally {
+        mediaSaving.value = false;
+      }
+    };
 
     const changeRole = async (userId: string, role: string) => {
       try {
@@ -597,6 +803,11 @@ export default defineComponent({
       hiddenSupported,
       restoring,
       resourceLink,
+      TABS,
+      tab,
+      planUser,
+      assignmentOf,
+      loadAssignments,
       typeLabel,
       showInPublic,
       users,
@@ -624,6 +835,16 @@ export default defineComponent({
       sourceText,
       saveStorageLimit,
       resetStorageLimit,
+      mediaSettings,
+      mediaSupported,
+      mediaSaving,
+      mediaFallbackEnabled,
+      mediaGraceMinutesInput,
+      mediaEnabledSourceText,
+      mediaGraceSourceText,
+      toggleMediaFallback,
+      saveMediaGraceMinutes,
+      resetMediaGraceMinutes,
       changeRole,
       changeHistoryAccess,
       roleBadge,
@@ -668,8 +889,8 @@ export default defineComponent({
   padding: 24px 16px calc(48px + env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
-.admin-note { margin: 0; color: var(--ui-text-secondary); }
-.admin-card {
+:deep(.admin-note) { margin: 0; color: var(--ui-text-secondary); }
+:deep(.admin-card) {
   display: grid;
   gap: 14px;
   min-width: 0;
@@ -679,22 +900,22 @@ export default defineComponent({
   background: var(--ui-glass-tint), var(--ui-glass-card-bg);
   box-shadow: inset 0 1px 0 var(--ui-glass-highlight), 0 6px 20px rgba(0, 0, 0, 0.12);
 }
-.admin-card h2 { margin: 0; font-size: 16px; }
-.admin-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; margin: 0; }
+:deep(.admin-card h2) { margin: 0; font-size: 16px; }
+:deep(.admin-stats) { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; margin: 0; }
 @media (max-width: 520px) {
-  .admin-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  :deep(.admin-stats) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 }
-.stat-card { gap: 2px; }
-.stat-value { font-size: 28px; font-weight: 750; line-height: 1.1; }
-.stat-label { color: var(--ui-text-secondary); font-size: 13px; }
-.admin-table-wrap { min-width: 0; overflow-x: auto; margin: 0 -4px; padding: 0 4px; }
-.admin-empty { margin: 0; color: var(--ui-text-secondary); font-size: 14px; }
+:deep(.stat-card) { gap: 2px; }
+:deep(.stat-value) { font-size: 28px; font-weight: 750; line-height: 1.1; }
+:deep(.stat-label) { color: var(--ui-text-secondary); font-size: 13px; }
+:deep(.admin-table-wrap) { min-width: 0; overflow-x: auto; margin: 0 -4px; padding: 0 4px; }
+:deep(.admin-empty) { margin: 0; color: var(--ui-text-secondary); font-size: 14px; }
 .admin-link { color: inherit; font-weight: 600; text-decoration: none; }
 .admin-link:hover { text-decoration: underline; }
 /* A table again on a phone too (the old phone rule made it a scrolling
    block): the card's wrap scrolls it sideways. */
-.admin-table { display: table; width: 100%; border-collapse: collapse; font-size: 14px; white-space: normal; }
-.admin-table th {
+:deep(.admin-table) { display: table; width: 100%; border-collapse: collapse; font-size: 14px; white-space: normal; }
+:deep(.admin-table th) {
   padding: 8px 10px;
   border-bottom: 1px solid var(--ui-border);
   color: var(--ui-text-secondary);
@@ -705,14 +926,14 @@ export default defineComponent({
   text-transform: uppercase;
   white-space: nowrap;
 }
-.admin-table td {
+:deep(.admin-table td) {
   padding: 10px;
   border-bottom: 1px solid var(--ui-border);
   vertical-align: middle;
   white-space: nowrap;
 }
-.admin-table tbody tr:last-child td { border-bottom: 0; }
-.admin-table tbody tr:hover td { background: var(--ui-glass-btn-hover); }
+:deep(.admin-table tbody tr:last-child td) { border-bottom: 0; }
+:deep(.admin-table tbody tr:hover td) { background: var(--ui-glass-btn-hover); }
 .role-select {
   min-height: 34px;
   padding: 4px 10px;
@@ -812,4 +1033,30 @@ export default defineComponent({
 .admin-storage-capacity .admin-storage-effective {
   margin-top: 0;
 }
+.admin-media-toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.admin-media-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ui-text);
+  cursor: pointer;
+}
+.admin-media-checkbox {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--color-brands);
+  cursor: pointer;
+}
+.admin-tabs { display: inline-flex; justify-self: start; gap: 4px; padding: 3px; border: 1px solid var(--ui-glass-border); border-radius: 999px; background: var(--ui-glass-btn-bg); }
+.admin-tab { padding: 6px 14px; border: 0; border-radius: 999px; background: transparent; color: var(--ui-text-secondary); font: inherit; font-size: 14px; cursor: pointer; transition: background-color 0.15s ease, color 0.15s ease; }
+.admin-tab.active { background: var(--ui-glass-accent-bg, var(--ui-surface-subtle)); color: var(--ui-text); font-weight: 600; }
+.admin-plan-open { width: auto; }
 </style>

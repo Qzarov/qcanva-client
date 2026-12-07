@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { canvas, getCurrentUser, htmlDocuments, interactiveTemplates, isAdmin, refreshCurrentUserRole, resourceFolders, setToken, textDocuments } from './client';
+import { ApiError, canvas, getCurrentUser, htmlDocuments, interactiveTemplates, isAdmin, recentResources, refreshCurrentUserRole, request, resourceFolders, setToken, textDocuments, wishlistHeaders, wishlists } from './client';
 
 function jsonBody(call: [RequestInfo | URL, RequestInit?]) {
   return JSON.parse((call[1] as RequestInit).body as string);
@@ -48,6 +48,51 @@ describe('resourceFolders API client', () => {
       headers: {
         'Content-Type': 'application/json',
       },
+    });
+  });
+});
+
+describe('request transport', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it('treats a 204 response as a successful empty result', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 204 } as Response);
+    await expect(request<void>('/admin/example', { method: 'DELETE' })).resolves.toBeUndefined();
+  });
+
+  it('propagates 409 conflict fields (hash_mismatch, file_bytes_unavailable) on ApiError.body and tolerates null error JSON', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      json: async () => ({ code: 'hash_mismatch', currentHash: 'abc123', message: 'Hash mismatch' }),
+    } as Response);
+    await expect(request('/drive/files/f-1/text', { method: 'PUT', body: '{}' })).rejects.toMatchObject({
+      status: 409,
+      body: { code: 'hash_mismatch', currentHash: 'abc123' },
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      json: async () => ({ code: 'file_bytes_unavailable', message: 'Bytes unavailable' }),
+    } as Response);
+    await expect(request('/drive/files/f-1/bind-text-document', { method: 'POST' })).rejects.toMatchObject({
+      status: 409,
+      body: { code: 'file_bytes_unavailable' },
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      json: async () => null,
+    } as Response);
+    await expect(request('/drive/files/f-1/text')).rejects.toMatchObject({
+      status: 500,
+      message: 'HTTP 500',
+      body: {},
     });
   });
 });
@@ -307,6 +352,115 @@ describe('textDocuments API client', () => {
       }),
     );
   });
+
+  it('gets markdown source without auth redirect on 401', async () => {
+    const payload = {
+      markdown: '---\nqspace_id: doc-1\n---\n\n# Title\n',
+      revision: 3,
+      metaRevision: 1,
+      title: 'Title',
+      frontmatterYaml: 'qspace_id: doc-1\n',
+    };
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => payload,
+    } as Response);
+
+    await expect(textDocuments.getMarkdown('doc/1')).resolves.toEqual(payload);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:3001/api/text-documents/doc%2F1/markdown',
+      expect.objectContaining({
+        skipAuthRedirect: true,
+        headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+      }),
+    );
+
+    const original = window.location;
+    Object.defineProperty(window, 'location', { configurable: true, value: { href: '/docs/doc-1' } });
+    try {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        json: async () => ({ message: 'Unauthorized' }),
+      } as Response);
+      await expect(textDocuments.getMarkdown('doc-1')).rejects.toMatchObject({ status: 401 });
+      expect(window.location.href).toBe('/docs/doc-1');
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
+  });
+
+  it('puts markdown source with expectedRevision and preserves 409 revision_mismatch payload', async () => {
+    localStorage.setItem('token', 'token-1');
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ revision: 4, metaRevision: 1, changed: true }),
+    } as Response);
+
+    const res = await textDocuments.putMarkdown('doc-1', {
+      markdown: '# Updated\n',
+      expectedRevision: 3,
+    });
+    expect(res).toEqual({ revision: 4, metaRevision: 1, changed: true });
+    expect(fetchMock).toHaveBeenCalledWith('http://localhost:3001/api/text-documents/doc-1/markdown', {
+      method: 'PUT',
+      body: JSON.stringify({ markdown: '# Updated\n', expectedRevision: 3 }),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer token-1',
+      },
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      json: async () => ({
+        statusCode: 409,
+        code: 'revision_mismatch',
+        currentRevision: 5,
+        currentMarkdown: '# Server version\n',
+        message: 'Document has changed',
+      }),
+    } as Response);
+
+    let caught: unknown;
+    try {
+      await textDocuments.putMarkdown('doc-1', { markdown: '# Mine\n', expectedRevision: 3 });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(ApiError);
+    expect(caught).toMatchObject({
+      status: 409,
+      body: {
+        code: 'revision_mismatch',
+        currentRevision: 5,
+        currentMarkdown: '# Server version\n',
+      },
+    });
+  });
+
+  it('imports a .qdoc file via POST /text-documents/import-qdoc', async () => {
+    localStorage.setItem('token', 'token-1');
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      json: async () => ({ document: { id: 'doc-9', title: 'Imported' }, deletedSource: true }),
+    } as Response);
+
+    const res = await textDocuments.importQdoc({ fileId: 'file-9', deleteSource: true });
+    expect(res).toEqual({ document: { id: 'doc-9', title: 'Imported' }, deletedSource: true });
+    expect(fetchMock).toHaveBeenCalledWith('http://localhost:3001/api/text-documents/import-qdoc', {
+      method: 'POST',
+      body: JSON.stringify({ fileId: 'file-9', deleteSource: true }),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer token-1',
+      },
+    });
+  });
 });
 
 describe('canvas API client', () => {
@@ -370,5 +524,121 @@ describe('canvas API client', () => {
       data: '{"nodes":[],"edges":[]}',
       folderId: 'folder-1',
     });
+  });
+});
+
+describe('request() without a body', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  it('returns undefined for 204 instead of failing on empty JSON', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+    await expect(request<void>('/photos/albums/a-1', { method: 'DELETE' })).resolves.toBeUndefined();
+  });
+
+  it('returns undefined for an empty 200 body', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('', { status: 200, headers: { 'content-length': '0' } }),
+    );
+    await expect(request<void>('/x')).resolves.toBeUndefined();
+  });
+
+  it('still parses JSON bodies', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ ok: 1 }), { status: 200, headers: { 'content-type': 'application/json' } }),
+    );
+    await expect(request<{ ok: number }>('/x')).resolves.toEqual({ ok: 1 });
+  });
+
+  it('forwards keepalive: true for recentResources.markOpened across native navigations', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } }),
+    );
+    await recentResources.markOpened('text-document', 'doc-1');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:3001/api/recent-resources',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ resourceType: 'text-document', resourceId: 'doc-1' }),
+        keepalive: true,
+      }),
+    );
+  });
+});
+
+describe('wishlists API client', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  const okFetch = () =>
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200, json: async () => ({}) } as Response);
+  const headersOf = (call: [RequestInfo | URL, RequestInit?]) => (call[1] as RequestInit).headers as Record<string, string>;
+
+  it('joins claims with commas and omits the header when there are none', () => {
+    expect(wishlistHeaders(['a', ' b ', ''])).toEqual({ 'X-Wishlist-Claims': 'a,b' });
+    expect(wishlistHeaders([])).toEqual({});
+    expect(wishlistHeaders(undefined, '  ')).toEqual({});
+    expect(wishlistHeaders(undefined, 'tok')).toEqual({ 'X-Wishlist-Claim-Token': 'tok' });
+  });
+
+  it('sends claims on the public read without bouncing guests to /login', async () => {
+    const fetchMock = okFetch();
+    await wishlists.getPublic('tok/en', ['c1', 'c2']);
+    const call = fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit?];
+    expect(call[0]).toBe('http://localhost:3001/api/wishlists/public/tok%2Fen');
+    expect(headersOf(call)['X-Wishlist-Claims']).toBe('c1,c2');
+  });
+
+  it('does not redirect a guest on 401 from public routes', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status: 401, json: async () => ({}) } as Response);
+    await expect(wishlists.getPublic('t')).rejects.toMatchObject({ status: 401 });
+    await expect(wishlists.reservePublic('t', 'i', { guestName: 'x' })).rejects.toMatchObject({ status: 401 });
+    await expect(wishlists.cancelPublic('t', 'r', 'ct')).rejects.toMatchObject({ status: 401 });
+    await expect(wishlists.refreshPublicImageToken('t')).rejects.toMatchObject({ status: 401 });
+  });
+
+  it('puts the cancel token in X-Wishlist-Claim-Token and omits it when absent', async () => {
+    const fetchMock = okFetch();
+    await wishlists.cancelPublic('t', 'r1', 'claim-1');
+    await wishlists.cancelInternal('w1', 'r2');
+    const first = fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit?];
+    const second = fetchMock.mock.calls[1] as [RequestInfo | URL, RequestInit?];
+    expect(first[0]).toBe('http://localhost:3001/api/wishlists/public/t/reservations/r1');
+    expect(headersOf(first)['X-Wishlist-Claim-Token']).toBe('claim-1');
+    expect(headersOf(second)).not.toHaveProperty('X-Wishlist-Claim-Token');
+    expect((second[1] as RequestInit).method).toBe('DELETE');
+  });
+
+  it('omits X-Wishlist-Claims on the owner read when no claims are given', async () => {
+    const fetchMock = okFetch();
+    await wishlists.get('w1');
+    expect(headersOf(fetchMock.mock.calls[0] as [RequestInfo | URL, RequestInit?])).not.toHaveProperty('X-Wishlist-Claims');
+  });
+
+  it('redirects to /login on 401 for the authenticated owner read', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status: 401, json: async () => ({}) } as Response);
+    const original = window.location;
+    Object.defineProperty(window, 'location', { configurable: true, value: { href: '/w' } });
+    try {
+      await expect(wishlists.get('w1')).rejects.toMatchObject({ status: 401 });
+      expect(window.location.href).toBe('/login');
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
+  });
+
+  it('uses the hub verbs for item edits', async () => {
+    const fetchMock = okFetch();
+    await wishlists.updateItem('w1', 'i1', { fulfilled: true });
+    await wishlists.reorder('w1', ['a', 'b']);
+    await wishlists.reveal('w1', 'i1', 'who');
+    const calls = fetchMock.mock.calls as Array<[RequestInfo | URL, RequestInit?]>;
+    expect(calls.map((c) => (c[1] as RequestInit).method)).toEqual(['PATCH', 'PUT', 'POST']);
+    expect(jsonBody(calls[1]!)).toEqual({ itemIds: ['a', 'b'] });
+    expect(jsonBody(calls[2]!)).toEqual({ scope: 'who' });
   });
 });

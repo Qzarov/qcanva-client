@@ -32,7 +32,7 @@
         <header class="dashboard-modal-head dashboard-add-head">
           <h3>{{ t('filters') }}</h3>
           <button v-if="activeCount" type="button" class="space-filter-reset" data-space-filter-reset @click="emit('reset')">{{ t('resetFilters') }}</button>
-          <button type="button" class="dashboard-modal-close" :aria-label="t('close')" @click="emit('toggle')"><X :size="16" aria-hidden="true" /></button>
+          <button type="button" class="dashboard-modal-close" :aria-label="t('close')" @click="emit('toggle')"><X :size="18" aria-hidden="true" /></button>
         </header>
 
         <!-- The kinds: square tiles, as the Add window's. -->

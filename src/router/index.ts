@@ -31,6 +31,11 @@ const router = createRouter({
       name: 'drive',
       component: () => import('../views/DriveView.vue'),
       meta: { requiresAuth: true },
+      beforeEnter: (to) => {
+        if (to.query.view === 'photos') {
+          return { name: 'dashboard', query: { activity: 'gallery' } };
+        }
+      },
     },
     {
       // The trash is in the dashboard now.
@@ -83,6 +88,12 @@ const router = createRouter({
       component: () => import('../views/BoardTemplateView.vue'),
       meta: { requiresAuth: true },
     },
+    {
+      // The public wishlist: anonymous guests book gifts here, so no auth guard.
+      path: '/w/:token',
+      name: 'public-wishlist',
+      component: () => import('../views/PublicWishlistView.vue'),
+    },
     { path: '/mcp', redirect: { name: 'settings', query: { section: 'mcp' } } },
     {
       path: '/admin',
@@ -97,6 +108,16 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/downloads',
+      name: 'downloads',
+      component: () => import('../views/DownloadsView.vue'),
+    },
+    {
+      path: '/s/:token',
+      name: 'shared-link',
+      component: () => import('../views/SharedView.vue'),
+    },
+    {
       path: '/canvas/:id',
       name: 'canvas',
       component: () => import('../views/CanvasView.vue'),
@@ -106,6 +127,9 @@ const router = createRouter({
 
 router.beforeEach((to) => {
   if (to.meta.requiresAuth && !isAuthenticated()) {
+    if (to.name === 'interactive-template' && typeof to.query.st === 'string' && to.query.st.trim()) {
+      return;
+    }
     return { name: 'login', query: { redirect: to.fullPath } };
   }
 });

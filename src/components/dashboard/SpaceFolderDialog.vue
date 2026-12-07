@@ -2,11 +2,13 @@
   <!-- Add one of one's own QCanva folders to a shared space: the members then
        see everything in it, however deep, read-only. -->
   <Transition name="yandex-picker" appear @after-leave="emit('close')">
-    <div v-if="visible" class="dashboard-modal-backdrop" data-space-folder-dialog @click.self="close">
-      <div class="dashboard-modal">
+    <div v-if="visible" class="dashboard-modal-backdrop" data-space-folder-dialog @click.self="close" @keydown.esc.prevent.stop="close">
+      <div class="dashboard-modal space-folder-modal" role="dialog" aria-modal="true" :aria-label="t('spaceAddFolder')" tabindex="-1">
         <div class="dashboard-modal-head">
           <h3>{{ t('spaceAddFolder') }}</h3>
-          <button class="dashboard-modal-close" :aria-label="t('cancel')" @click="close">x</button>
+          <button type="button" class="dashboard-modal-close" :aria-label="t('cancel')" @click="close">
+            <X :size="18" aria-hidden="true" />
+          </button>
         </div>
         <div class="folder-parent-list" data-space-folder-options>
           <p v-if="!folders.length" class="dashboard-modal-note">{{ t('spaceNoOwnFolders') }}</p>
@@ -29,8 +31,8 @@
           </button>
         </div>
         <div class="dashboard-modal-actions dashboard-modal-actions-row">
-          <button class="btn-ghost" :disabled="busy" @click="close">{{ t('cancel') }}</button>
-          <button class="btn-primary" :disabled="busy || !picked" data-space-folder-confirm @click="picked && emit('confirm', picked)">{{ t('spaceAdd') }}</button>
+          <button type="button" class="btn-ghost" :disabled="busy" @click="close">{{ t('cancel') }}</button>
+          <button type="button" class="btn-primary" :disabled="busy || !picked" data-space-folder-confirm @click="picked && emit('confirm', picked)">{{ t('spaceAdd') }}</button>
         </div>
       </div>
     </div>
@@ -39,6 +41,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue';
+import { X } from '@lucide/vue';
 import { useI18n } from '../../composables/useI18n';
 
 defineProps<{

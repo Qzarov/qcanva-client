@@ -1,0 +1,372 @@
+> Сверено с `q-space` @ 9152ce2 (T-028 `fix/t028-markdown-ui-polish`) + `feat/t025-android-client-sync` (`feat/mobile-pinch-zoom-and-topbar-menu`), 2026-12-07.
+
+# Функциональная карта веб-клиента QCanva (qcanva-client)
+
+В документе систематизированы все пользовательские и системные функции веб-клиента `qcanva-client`, сгруппированные по экранам и функциональным областям. Статус каждой функции строго определён (`в интерфейсе`, `за флагом <VITE_NAME>`, `только Android`, `служебное`), указан точный файл расположения в коде и соответствующий эндпоинт хаба `canvas-server-back`.
+
+---
+
+## 1. Вход и аккаунт
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Аутентификация по email и паролю | в интерфейсе | `src/views/LoginView.vue` | `POST /api/auth/login` |
+| Регистрация новой учётной записи | в интерфейсе | `src/views/RegisterView.vue` | `POST /api/auth/register` |
+| Выход из учётной записи с очисткой реестра вкладок | в интерфейсе | `src/components/AccountMenu.vue` | `—` |
+| Отображение профиля текущего пользователя | в интерфейсе | `src/components/AccountMenu.vue` | `—` |
+| Переключение темы оформления (светлая / тёмная / системная) | в интерфейсе | `src/components/ThemeSelector.vue` | `—` |
+| Быстрое переключение языка интерфейса (RU / EN) | в интерфейсе | `src/components/LanguageToggle.vue` | `—` |
+| Вход по временному паролю к защищённому ресурсу | в интерфейсе | `src/components/AccessGate.vue` | `POST /api/auth/resource-password-login` |
+| Отладочное переопределение адреса хаба | за флагом `VITE_ALLOW_HUB_OVERRIDE` | `src/components/HubOverrideField.vue` | `—` |
+
+---
+
+## 2. Дашборд и ресурсы
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Просмотр списка недавних открытых ресурсов (Recents) | в интерфейсе | `src/views/DashboardView.vue` | `GET /api/recent-resources` |
+| Получение списка собственных и доступных канвасов | в интерфейсе | `src/views/DashboardView.vue` | `GET /api/canvas` |
+| Получение списка HTML-документов пользователя | в интерфейсе | `src/views/DashboardView.vue` | `GET /api/html-documents` |
+| Получение списка текстовых документов пользователя | в интерфейсе | `src/views/DashboardView.vue` | `GET /api/text-documents` |
+| Получение списка интерактивных шаблонов (доски, листы, вишлисты) | в интерфейсе | `src/views/DashboardView.vue` | `GET /api/interactive-templates` |
+| Получение списка публичных ресурсов (без авторизации) | в интерфейсе | `src/views/DashboardView.vue` | `GET /api/canvas`, `GET /api/html-documents/public`, `GET /api/text-documents/public` |
+| Создание нового канваса | в интерфейсе | `src/views/DashboardView.vue` | `POST /api/canvas` |
+| Создание нового HTML-документа | в интерфейсе | `src/views/DashboardView.vue` | `POST /api/html-documents` |
+| Создание нового текстового документа | в интерфейсе | `src/views/DashboardView.vue` | `POST /api/text-documents` |
+| Создание интерактивного шаблона (доска / лист D&D 5e / вишлист) | в интерфейсе | `src/components/dashboard/InteractiveTemplatePicker.vue` | `POST /api/interactive-templates` |
+| Доступ к вишлисту: публичная ссылка `/w/<токен>` (вкл/выкл, перевыпуск) и приглашения по email, из контекстного меню Проводника | в интерфейсе | `src/components/wishlist/WishlistShareModal.vue` | `POST /api/interactive-templates/:id/wishlist/public-link`, `/share` |
+| Создание папки ресурсов | в интерфейсе | `src/views/DashboardView.vue` | `POST /api/resource-folders` |
+| Создание вложенной подпапки в дереве | в интерфейсе | `src/views/DashboardView.vue` | `POST /api/resource-folders` |
+| Перемещение папки в иерархии (re-parenting) | в интерфейсе | `src/views/DashboardView.vue` | `PUT /api/resource-folders/:id/parent` |
+| Переименование папки ресурсов | в интерфейсе | `src/views/DashboardView.vue` | `PUT /api/resource-folders/:id` |
+| Удаление папки ресурсов | в интерфейсе | `src/views/DashboardView.vue` | `DELETE /api/resource-folders/:id` |
+| Перемещение ресурса между папками (модальное окно и DnD) | в интерфейсе | `src/views/DashboardView.vue` | `PUT /api/resource-folders/:id/resources` |
+| Множественное выделение и групповые действия (перемещение, скачивание архивом, удаление) в Spaces с учётом ролей (`owner` / `editor` / `viewer`) и владения | в интерфейсе | `src/components/dashboard/DashboardSpace.vue`, `src/dashboard/space-selection.ts`, `src/views/DashboardView.vue` | `PUT /api/resource-folders/:id/resources`, `PATCH /api/drive/files/:id` |
+| Изменение порядка сортировки папок перетаскиванием | в интерфейсе | `src/views/DashboardView.vue` | `PUT /api/resource-folders/order` |
+| Приглашение пользователя к папке ресурсов | в интерфейсе | `src/views/DashboardView.vue` | `POST /api/resource-folders/:id/share` |
+| Отзыв доступа к папке ресурсов | в интерфейсе | `src/views/DashboardView.vue` | `DELETE /api/resource-folders/:id/share` |
+| Просмотр прав доступа к папке ресурсов | в интерфейсе | `src/views/DashboardView.vue` | `GET /api/resource-folders/:id/permissions` |
+| Закрепление ресурса (pin / unpin) | в интерфейсе | `src/views/DashboardView.vue` | `PUT /api/canvas/:id`, `PUT /api/html-documents/:id`, `PUT /api/text-documents/:id` |
+| Быстрое инлайн-переименование ресурса | в интерфейсе | `src/views/DashboardView.vue` | `PUT /api/canvas/:id` |
+| Редактирование описания ресурса | в интерфейсе | `src/views/DashboardView.vue` | `PUT /api/canvas/:id`, `PUT /api/html-documents/:id`, `PUT /api/text-documents/:id` |
+| Дублирование ресурса | в интерфейсе | `src/views/DashboardView.vue` | `POST /api/canvas/:id/duplicate`, `POST /api/html-documents/:id/duplicate`, `POST /api/text-documents/:id/duplicate` |
+| Передача владения ресурсом другому пользователю | в интерфейсе | `src/views/DashboardView.vue` | `POST /api/canvas/:id/transfer-ownership`, `POST /api/html-documents/:id/transfer-ownership`, `POST /api/text-documents/:id/transfer-ownership` |
+| Удаление ресурса | в интерфейсе | `src/views/DashboardView.vue` | `DELETE /api/canvas/:id`, `DELETE /api/html-documents/:id`, `DELETE /api/text-documents/:id`, `DELETE /api/interactive-templates/:id` |
+| Привязка цветных тегов к ресурсу | в интерфейсе | `src/views/DashboardView.vue` | `PUT /api/canvas/:id`, `PUT /api/html-documents/:id`, `PUT /api/text-documents/:id` |
+| Глобальное управление тегами (список, переименование, цвет, удаление) | в интерфейсе | `src/views/DashboardView.vue` | `GET /api/tags`, `PUT /api/tags/:name`, `DELETE /api/tags/:name` |
+| Фильтрация по типам ресурсов (канвас, HTML, документы, шаблоны) | в интерфейсе | `src/views/DashboardView.vue` | `—` |
+| Фильтрация по выбранным тегам | в интерфейсе | `src/views/DashboardView.vue` | `—` |
+| Полнотекстовый поиск по названию, группе и тегам | в интерфейсе | `src/views/DashboardView.vue` | `—` |
+| Переключение отображения ресурсов (плитка / таблица; в альбомах — лента / таблица, иконки без подписей, персистентно в `qspace:viewMode` и `qspace:albumView`) | в интерфейсе | `src/components/dashboard/DashboardViewToggle.vue`, `src/composables/useExplorerLayoutPrefs.ts` | `—` |
+| Сортируемая таблица Windows Explorer без колонки чекбоксов (`Имя`, `Изменён`, `Тип`, `Размер`, `Источник`, `Альбомы`; `Click`/`Ctrl`/`Shift`/`Shift+↑↓`) | в интерфейсе | `src/components/dashboard/ExplorerTableView.vue`, `src/composables/useExplorerWorkspaceHelpers.ts` | `—` |
+| Контекстное меню (одиночные и групповые действия: открыть, поделиться, в альбом с боковым hover-подменю и «Новый альбом…», избранное, переместить, переименовать, скачать, свойства, удалить) | в интерфейсе | `src/components/dashboard/ExplorerContextMenu.vue` | `—` |
+| Групповой Drag & Drop (перетаскивание нескольких выделенных объектов с плавающим бейджем и авто-раскрытием папок через 450 мс) | в интерфейсе | `src/composables/useExplorerGroupDnd.ts`, `src/components/dashboard/ExplorerDragBadge.vue`, `src/components/dashboard/DashboardSidebar.vue` | `—` |
+| Боковая панель Explorer UX v2 (единый сворачиваемый и изменяемый по ширине сайдбар без Activity Bar, плашка `Главная`, дерево `Q Space` / `Clouds` / `Альбомы` с `+` в заголовке / `Корзина`, нижний переключатель `[ Файлы | Медиа ]`, футер `AccountMenu` + `Устройства и синк`, мобильный таббар Android из 3 вкладок `Главная \| Файлы \| Медиа` без кнопки «Меню» — шторка открывается кнопкой в левом верхнем углу `.ws-header`/`.dp-top` и жестом свайпа от левого края `1:1`) | в интерфейсе | `src/components/dashboard/DashboardSidebar.vue`, `src/components/AccountMenu.vue`, `src/components/dashboard/ExplorerMobileTabBar.vue`, `src/components/dashboard/ExplorerHeadroomBar.vue`, `src/components/photos/DrivePhotos.vue`, `src/composables/useDrawerSwipePhysics.ts` | `—` |
+| Верхняя панель Headroom 46 px с единым inline-поиском `S2` (`Ctrl+K`, снимаемая пилюля области, телепортируемый dropdown с ML-метками без `#`), кнопкой раскрытия сайдбара/шторки `◧` (`>= 44×44 px` на мобильных) и плавающей круглой кнопкой `+` (на `Главной` и внутри папок, 6 плиток включая `Альбом`) | в интерфейсе | `src/components/dashboard/ExplorerHeadroomBar.vue`, `src/components/dashboard/ExplorerInlineSearch.vue`, `src/components/dashboard/DashboardAddDialog.vue`, `src/views/DashboardView.vue` | `—` |
+| Масштабирование сетки плиток двумя пальцами (`pinch-to-zoom`) с плавающей пилюлей плотности (`N в ряд`) и хаптикой `qspace:haptic` в режиме плитки «Файлов» (`1..4` колонки на мобильных `<= 768 px`, `2..8` на больших сенсорных экранах, персистентно в `qspace:mobileTileCols` / `qspace:desktopTileCols`, без влияния на таблицу и с подавлением случайного тапа/long-press) | в интерфейсе | `src/composables/usePinchGridZoom.ts`, `src/composables/useExplorerLayoutPrefs.ts`, `src/views/DashboardView.vue` | `—` |
+| Импорт файлов `.canvas`, `.json`, `.html`, `.htm` | в интерфейсе | `src/views/DashboardView.vue` | `POST /api/canvas`, `POST /api/html-documents` |
+| Загрузка файлов перетаскиванием (Drag & Drop) на Home и внутри папок | в интерфейсе | `src/views/DashboardView.vue`, `src/composables/useDriveDropzone.ts` | `POST /api/drive/folders/:folderId/files` |
+| Плавающий перетаскиваемый журнал фоновых процессов с сохранением позиции (загрузки на Диск и Яндекс Диск, массовое скачивание/перемещение/удаление, синхронизация и обработка превью) с прогрессом, раскрытием и отменой | в интерфейсе | `src/components/ActivityJournal.vue`, `src/composables/useActivityJournal.ts`, `src/composables/useExplorerLayoutPrefs.ts`, `src/App.vue` | `—` |
+| Жест Pull-to-refresh с упругим демпфированием и хаптикой `confirm` для обновления «Файлов» и «Медиа» | в интерфейсе | `src/views/DashboardView.vue`, `src/components/photos/DrivePhotos.vue` | `—` |
+| Рассмотрение входящих запросов доступа (одобрение / отказ) | в интерфейсе | `src/views/DashboardView.vue` | `GET /api/access-requests/incoming`, `PUT /api/access-requests/:id` |
+| Альбомы (ex-Spaces) и облака (`Clouds` → Яндекс Диск / скоро Telegram): единое дерево в сайдбаре, двойной вид «Лента / Таблица» и единая панель доступа `UnifiedSharePanel` | в интерфейсе | `src/views/DashboardView.vue`, `src/components/dashboard/DashboardSidebar.vue`, `src/components/dashboard/DashboardSpace.vue`, `src/components/UnifiedSharePanel.vue`, `src/components/dashboard/DashboardYandexDisk.vue` | `GET /api/integrations/yandex`, `GET /api/yandex-disk/items`, `GET /api/spaces`, `POST /api/spaces`, `PATCH /api/spaces/:id`, `GET /api/shares/state` |
+| Фильтрация ленты альбома по папкам из дерева, типам файлов (включая категорию «Книги» с `.pdf`), расширениям, владельцам и участникам | в интерфейсе | `src/components/dashboard/DashboardSpace.vue`, `src/components/dashboard/SpaceFilterDialog.vue`, `src/dashboard/space-feed-types.ts` | `GET /api/spaces/:id/feed`, `GET /api/spaces/feed-types` |
+
+---
+
+## 3. Диск «Файлы»
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Просмотр папки диска и навигация по хлебным крошкам | в интерфейсе | `src/views/DriveView.vue` | `GET /api/drive/folders/:id` |
+| Список файлов и папок с курсорной пагинацией и пакетной подгрузкой миниатюр карточек в сетке | в интерфейсе | `src/views/DriveView.vue`, `src/components/DriveItemsView.vue`, `src/components/DriveItemCard.vue` | `GET /api/drive/folders/:id/items`, `POST /api/drive/thumbs/links` |
+| Фильтрация элементов по срезам (Все, Медиа, Файлы, Документы) | в интерфейсе | `src/views/DriveView.vue` | `GET /api/drive/folders/:id/items` |
+| Сортировка элементов по имени, дате и размеру | в интерфейсе | `src/views/DriveView.vue` | `GET /api/drive/folders/:id/items` |
+| Поиск по текущей папке или по всему диску | в интерфейсе | `src/views/DriveView.vue` | `GET /api/drive/search` |
+| Загрузка файлов через системный диалог выбора | в интерфейсе | `src/views/DriveView.vue`, `src/views/DashboardView.vue` | `POST /api/drive/folders/:folderId/files` |
+| Загрузка файлов перетаскиванием (Drag & Drop) на окно | в интерфейсе | `src/views/DriveView.vue`, `src/views/DashboardView.vue` | `POST /api/drive/folders/:folderId/files` |
+| Предпроверка совпадений имён при загрузке и диалог «Заменить или оставить оба?» (с пометкой про Историю для документов Q Space и защитой read-only документов) | в интерфейсе | `src/composables/uploadConflictDialog.ts`, `src/components/UploadConflictDialogHost.vue`, `src/composables/useDriveUpload.ts`, `src/views/DashboardView.vue` | `POST /api/drive/folders/:id/files/check-conflicts`, `POST /api/drive/folders/:id/files?onConflict=keep-both\|replace` |
+| Плавающая панель прогресса загрузок с возможностью отмены (через глобальный `ActivityJournal`, либо `DriveUploadPanel` в изоляции) | в интерфейсе | `src/components/ActivityJournal.vue`, `src/views/DriveView.vue` | `—` |
+| Создание новой папки диска | в интерфейсе | `src/views/DriveView.vue` | `POST /api/resource-folders` |
+| Переименование файла на диске | в интерфейсе | `src/views/DriveView.vue` | `PATCH /api/drive/files/:id` |
+| Скачивание файла по временной подписанной ссылке | в интерфейсе | `src/views/DriveView.vue` | `POST /api/drive/files/:id/download-link` |
+| Просмотр и редактирование `.md`-файлов (рендеринг Markdown, оглавление, правка исходного кода с прямым сохранением на Q Disk по `expectedHash` и обработкой конфликта `409 hash_mismatch`, ленивая привязка in-place к совместному текстовому документу без дубликата, сохранение/импорт для Яндекс Диска и read-only файлов) в папках, на Диске, в Spaces и на Яндекс Диске | в интерфейсе | `src/components/MarkdownDocumentViewer.vue`, `src/documents/markdown-viewer.ts`, `src/components/dashboard/DashboardFolderFiles.vue`, `src/components/dashboard/DashboardSpace.vue`, `src/components/dashboard/DashboardYandexDisk.vue`, `src/views/DashboardView.vue`, `src/views/DriveView.vue` | `POST /api/drive/files/:id/download-link`, `PUT /api/drive/files/:id/text`, `POST /api/drive/files/:id/bind-text-document`, `GET /api/yandex-disk/content`, `PUT /api/yandex-disk/files`, `POST /api/text-documents`, `PUT /api/text-documents/:id/content` |
+| Импорт загруженных архивов `.qdoc` в текстовый Markdown-документ Q Space (с сохранением исходного файла) | в интерфейсе | `src/views/DashboardView.vue`, `src/views/DriveView.vue`, `src/components/dashboard/ExplorerContextMenu.vue`, `src/components/DriveItemActionsMenu.vue` | `POST /api/text-documents/import-qdoc` |
+| Просмотр свойств файла (хеш SHA-256, тип, реплики хранения) | в интерфейсе | `src/components/DriveFileProperties.vue` | `GET /api/drive/files/:id/meta`, `GET /api/drive/devices` |
+| Перемещение файла в корзину | в интерфейсе | `src/views/DriveView.vue` | `DELETE /api/drive/files/:id` |
+| Просмотр удалённых файлов в корзине | в интерфейсе | `src/components/dashboard/DashboardTrash.vue` | `GET /api/drive/trash` |
+| Восстановление файла из корзины в исходную папку | в интерфейсе | `src/components/dashboard/DashboardTrash.vue` | `POST /api/drive/files/:id/restore` |
+| Окончательное безвозвратное удаление файла | в интерфейсе | `src/components/dashboard/DashboardTrash.vue` | `DELETE /api/drive/files/:id?permanent=true` |
+
+---
+
+## 4. Фото
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Переключатель режимов «Файлы» / «Фото» в боковом меню | за флагом `VITE_PHOTOS_ENABLED` | `src/views/DriveView.vue` | `—` |
+| Панель macOS Photos: кнопка шторки в левом верхнем углу (`>= 44×44 px` на мобильных), переключатель «Квадраты / Пропорции», слайдер масштаба `56..300 px` (и `Ctrl+wheel` / двухпальцевый `pinch-to-zoom` в ленте и результатах поиска), сегменты `Годы \| Месяцы \| Дни`, бейдж группового выделения `(N ✕)`, `ⓘ`, `↑ Поделиться`, `♡ Избранное` и поиск | за флагом `VITE_PHOTOS_ENABLED` | `src/components/photos/DrivePhotos.vue`, `src/components/photos/PhotosFeed.vue`, `src/components/photos/PhotosSearchGrid.vue`, `src/composables/usePinchGridZoom.ts`, `src/composables/useExplorerLayoutPrefs.ts` | `—` |
+| Боковая панель Галереи (`Фото`: Медиатека, Люди, Избранное, Недавние, Видео, Корзина; `Альбомы` с обложками и шарингом; дерево `Папки хранилища` с авто-подсветкой выбранного фото) и сетка портретов людей | за флагом `VITE_PHOTOS_ENABLED` | `src/components/photos/GallerySidebar.vue`, `src/components/photos/GalleryPeopleGrid.vue` | `GET /api/photos/albums`, `GET /api/spaces` |
+| Лента фото с плавающей кнопкой сортировки по приоритетам (`Сортировка: по дате ▾`), подписями на плитках (`папка`, `альбомы`, `размер`, `доступ`), группировкой по дню/месяцу/году и Group DnD | за флагом `VITE_PHOTOS_ENABLED` | `src/components/photos/PhotosFeed.vue`, `src/components/photos/PhotosViewBar.vue` | `GET /api/photos/feed/summary`, `GET /api/photos/feed/items` |
+| Сохранение вида ленты (сортировка, группы, фильтр, подписи, общие, размер и режим пропорций) в `localStorage` и в предпочтениях пользователя | за флагом `VITE_PHOTOS_ENABLED` | `src/components/photos/usePhotosView.ts`, `src/composables/useExplorerLayoutPrefs.ts` | `GET/PUT /api/me/preferences/photos.view` |
+| Слайдер по датам или по группам рядом с лентой | за флагом `VITE_PHOTOS_ENABLED` | `src/components/photos/PhotosScrubber.vue` | `—` |
+| Выделение фото (чекбокс при 2+ выделенных, `Ctrl`/`Shift`, рамка marquee), групповые действия через ПКМ и верхнюю панель («В альбом» с боковым hover-подменю, «Переместить», «Избранное», «Поделиться», «Скачать», «Удалить») | за флагом `VITE_PHOTOS_ENABLED` | `src/components/photos/DrivePhotos.vue`, `src/components/photos/PhotosFeed.vue`, `src/components/photos/usePhotoSelectionActions.ts` | `PUT/DELETE /api/photos/albums/:id/items`, `PATCH /api/drive/files/:id` |
+| Перенос выделенных фото в папку диска (частичный сбой не теряет выделение неудавшихся) | за флагом `VITE_PHOTOS_ENABLED` | `src/components/photos/usePhotoSelectionActions.ts`, `src/components/FolderPickerDialog.vue` | `PATCH /api/drive/files/:id` |
+| Изменяемая по ширине панель фото справа (`240..480 px`, закрытие перетаскиванием/кнопкой): избранное, открыть, скачать оригинал, сведения, путь, альбомы, где хранится, описание | за флагом `VITE_PHOTOS_ENABLED` | `src/components/photos/PhotoPanel.vue`, `src/components/photos/DrivePhotos.vue` | `GET/PATCH /api/photos/files/:id`, `PUT /api/photos/albums/:id/items` |
+| Переход к папке фото на вкладке «Файлы» и синхронизация фокуса в дереве Галереи | за флагом `VITE_PHOTOS_ENABLED` | `src/components/photos/DrivePhotos.vue`, `src/components/photos/GallerySidebar.vue`, `src/views/DriveView.vue` | `—` |
+| Полупрозрачный просмотр фото и видео (клик по фону закрывает, `ⓘ` открывает боковую панель без закрытия, нижняя лента миниатюр Filmstrip; умный выбор `videoRendition` / `inline=1` без лишних 404, прямой стриминг с Яндекс Диска через `referrer: same-origin` с Range-фоллбэком и UX неподдерживаемого кодека с переносом в Q Space) | в интерфейсе | `src/components/photos/PhotoViewer.vue`, `src/api/yandexDisk.ts`, `src/api/spaces.ts`, `src/api/drive.ts`, `index.html` | `POST /api/media/tokens`, `GET /api/drive/files/:id?inline=1`, `POST /api/yandex-disk/stream-link`, `GET /api/spaces/:id/yandex-stream-link`, `GET /api/yandex-disk/stream` |
+| Альбомы: список с обложками и числом фото в боковой панели, создание и добавление из ленты и панели фото | за флагом `VITE_PHOTOS_ENABLED` | `src/components/photos/GallerySidebar.vue`, `src/components/photos/PhotoPanel.vue`, `src/components/photos/usePhotoSelectionActions.ts` | `GET/POST /api/photos/albums` |
+| Просмотр одного альбома лентой с возвратом к списку или переходом через сайдбар | за флагом `VITE_PHOTOS_ENABLED` | `src/components/photos/DrivePhotos.vue`, `src/components/photos/GallerySidebar.vue` | `GET /api/photos/feed/summary`, `GET /api/photos/feed/items` |
+| Поиск по фото: плоская сетка результатов по релевантности без групп и слайдера; при недоступности поиска на хабе — «Поиск сейчас недоступен» | за флагом `VITE_PHOTOS_ENABLED` | `src/components/photos/DrivePhotos.vue`, `src/components/photos/PhotosSearchGrid.vue` | `POST /api/photos/search` |
+| Использование локальных сгенерированных демо-данных вместо хаба | за флагом `VITE_PHOTOS_MOCK` | `src/api/photos.mock.ts` | `—` |
+| Клиентская генерация миниатюры (~250 px WebP/JPEG) и извлечение базовых EXIF/размеров/длительности видео при загрузке (best-effort для мгновенного отображения в «Фото» без ожидания воркера) | в интерфейсе (фон) | `src/utils/clientMediaPreview.ts`, `src/api/clientMediaUpload.ts`, `src/composables/useDriveUpload.ts`, `src/views/DashboardView.vue` | `PUT /api/media/:hash/rendition?size=thumbnail`, `PUT /api/media/:hash/meta` |
+
+---
+
+## 5. Текстовые документы
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Загрузка содержимого и прав доступа документа | в интерфейсе | `src/views/TextDocumentView.vue` | `GET /api/text-documents/:id` |
+| Совместное редактирование реального времени (TipTap + Yjs CRDT) | в интерфейсе | `src/views/TextDocumentView.vue` | `WebSocket /text-docs-ws` |
+| Отображение удалённых курсоров и выделений соавторов | в интерфейсе | `src/views/TextDocumentView.vue` | `WebSocket /text-docs-ws` |
+| Восстановление сессии и подгрузка снепшота при разрыве связи | в интерфейсе | `src/views/TextDocumentView.vue` | `GET /api/text-documents/:id/snapshot`, `POST /api/text-documents/:id/updates` |
+| Инлайн-редактирование заголовка страницы Notion-стиля | в интерфейсе | `src/views/TextDocumentView.vue` | `PUT /api/text-documents/:id` |
+| Всплывающее меню команд Slash (`/`) | в интерфейсе | `src/views/TextDocumentView.vue` | `—` |
+| Всплывающее меню упоминаний документов и заголовков (`@`) | в интерфейсе | `src/text-documents/mention-menu.ts` | `GET /api/text-documents/search` |
+| Разрешение заголовков упоминаний без раскрытия тела документов | в интерфейсе | `src/views/TextDocumentView.vue` | `GET /api/text-documents/:id/mentions` |
+| Панель обратных ссылок (Backlinks) на текущий документ | в интерфейсе | `src/views/TextDocumentView.vue` | `GET /api/text-documents/:id/backlinks` |
+| Плавающее контекстное меню форматирования выделенного текста | в интерфейсе | `src/views/TextDocumentView.vue` | `—` |
+| Работа с таблицами (добавление строк/колонок, ручки перемещения) | в интерфейсе | `src/views/TextDocumentView.vue` | `—` |
+| Блоки с подсветкой синтаксиса кода (lowlight / highlight.js) | в интерфейсе | `src/views/TextDocumentView.vue` | `—` |
+| Сворачиваемые заголовки (Collapsible headings) | в интерфейсе | `src/views/TextDocumentView.vue` | `—` |
+| Боковая панель оглавления (Outline) с переходом к секциям | в интерфейсе | `src/views/TextDocumentView.vue` | `—` |
+| Контроль лимита блоков и автоматическое разбиение на страницы | в интерфейсе | `src/views/TextDocumentView.vue` | `POST /api/text-documents` |
+| Загрузка и вставка изображений в текст документа | в интерфейсе | `src/views/TextDocumentView.vue` | `POST /api/canvas/files` |
+| Просмотр истории изменений документа и восстановление ревизий | в интерфейсе | `src/views/TextDocumentView.vue` | `GET /api/text-documents/:id/history`, `GET /api/text-documents/:id/history/:revision`, `POST /api/text-documents/:id/history/:revision/restore` |
+| Режим `Редактор \| Исходник MD`: просмотр и редактирование исходного Markdown с YAML frontmatter, явное сохранение по кнопке и `Ctrl+S`, подтверждение при уходе с несохранёнными правками, баннер конфликта `409 revision_mismatch` (Загрузить актуальный / Перезаписать) и read-only просмотр для зрителей | в интерфейсе | `src/views/TextDocumentView.vue` | `GET /api/text-documents/:id/markdown`, `PUT /api/text-documents/:id/markdown` |
+| Переключение полноэкранного режима редактирования | в интерфейсе | `src/views/TextDocumentView.vue` | `—` |
+
+---
+
+## 6. HTML-документы
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Загрузка метаданных и HTML-кода документа | в интерфейсе | `src/views/HtmlDocumentView.vue` | `GET /api/html-documents/:id` |
+| Интерактивный предпросмотр документа в песочнице `iframe` | в интерфейсе | `src/views/HtmlDocumentView.vue` | `—` |
+| Редактор исходного кода страницы | в интерфейсе | `src/views/HtmlDocumentView.vue` | `PUT /api/html-documents/:id` |
+| Раздельный режим отображения (Split View) | в интерфейсе | `src/views/HtmlDocumentView.vue` | `—` |
+| Сохранение интерактивного состояния чекбоксов внутри iframe | в интерфейсе | `src/views/HtmlDocumentView.vue` | `PUT /api/html-documents/:id/checklist` |
+| Экспорт HTML-документа в PDF | в интерфейсе | `src/views/HtmlDocumentView.vue` | `GET /api/html-documents/:id/export/pdf` |
+| Локальное скачивание файла `.html` | в интерфейсе | `src/views/HtmlDocumentView.vue` | `—` |
+| Просмотр истории версий HTML с превью и откат ревизии | в интерфейсе | `src/views/HtmlDocumentView.vue` | `GET /api/html-documents/:id/history`, `GET /api/html-documents/:id/history/:entryId`, `POST /api/html-documents/:id/history/:entryId/restore` |
+| Совместная синхронизация изменений по протоколу WebSocket | в интерфейсе | `src/composables/useHtmlSocket.ts` | `WebSocket /html-ws` |
+
+---
+
+## 7. Канвасы и рисование
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Загрузка графа узлов, связей и состояния канваса | в интерфейсе | `src/views/CanvasView.vue` | `GET /api/canvas/:id` |
+| Совместное редактирование канваса по протоколу OT (`canvas-op`) | в интерфейсе | `src/views/CanvasView.vue` | `WebSocket /canvas-ws` |
+| Трансляция курсоров и присутствия соавторов в комнате | в интерфейсе | `src/views/CanvasView.vue` | `WebSocket /canvas-ws` |
+| Аварийная синхронизация полного снепшота (circuit breaker) | в интерфейсе | `src/views/CanvasView.vue` | `POST /api/canvas/:id/resync`, `PUT /api/canvas/:id` |
+| Добавление и форматирование текстовых карточек и заметок | в интерфейсе | `src/components/CanvasLoader.vue` | `WebSocket /canvas-ws` |
+| Загрузка и размещение картинок на канвасе | в интерфейсе | `src/components/CanvasLoader.vue` | `POST /api/canvas/files` |
+| Встраивание интерактивных текстовых и HTML-документов | в интерфейсе | `src/components/CanvasLoader.vue` | `GET /api/text-documents`, `GET /api/html-documents` |
+| Встраивание интерактивных шаблонов (досок, персонажей) | в интерфейсе | `src/components/CanvasLoader.vue` | `GET /api/interactive-templates` |
+| Свободное рисование (ручка, маркер, геометрические фигуры, ластик) | в интерфейсе | `src/canvas/CanvasDrawingPanel.vue` | `WebSocket /canvas-ws` |
+| Настройка заливки, границ и цветов узлов канваса | в интерфейсе | `src/canvas/CanvasColorMenu.vue` | `—` |
+| Совместная линейка измерений расстояний (Ruler tool) | в интерфейсе | `src/composables/useCanvasRuler.ts` | `WebSocket /canvas-ws` |
+| Настройка единиц измерения линейки (метры, футы, масштаб) | в интерфейсе | `src/components/CanvasRulerSettings.vue` | `PUT /api/canvas/:id/ruler-settings` |
+| Встроенный групповой чат канваса с цитированием узлов | в интерфейсе | `src/components/ChatPanel.vue` | `GET /api/canvas/:id/messages`, `WebSocket /canvas-ws` |
+| Бросок игральных костей (Dice roller) с отправкой в чат | в интерфейсе | `src/views/CanvasView.vue` | `WebSocket /canvas-ws` |
+| Просмотр истории канваса и откат к ревизии | в интерфейсе | `src/views/CanvasView.vue` | `GET /api/canvas/:id/history`, `GET /api/canvas/:id/history/:revision/snapshot`, `POST /api/canvas/:id/history/:revision/restore` |
+| Настройка политики доступа к истории (владелец / редакторы / все) | в интерфейсе | `src/views/CanvasView.vue` | `PUT /api/canvas/:id/history-access` |
+
+---
+
+## 8. Доски (Kanban)
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Загрузка канбан-доски и списков колонок | в интерфейсе | `src/views/BoardTemplateView.vue` | `GET /api/interactive-templates/:id` |
+| Совместная синхронизация операций доски через WebSocket | в интерфейсе | `src/composables/useBoardSocket.ts` | `WebSocket /boards-ws` |
+| Получение начального снепшота комнаты доски | в интерфейсе | `src/composables/useBoardSocket.ts` | `GET /api/interactive-templates/:id/snapshot` |
+| Добавление, переименование, удаление и перемещение колонок | в интерфейсе | `src/components/board/BoardEditor.vue` | `WebSocket /boards-ws` |
+| Создание, редактирование и перетаскивание карточек | в интерфейсе | `src/components/board/BoardEditor.vue` | `WebSocket /boards-ws` |
+| Привязка текстовых документов к карточкам канбана | в интерфейсе | `src/components/board/BoardEditor.vue` | `GET /api/text-documents/:id` |
+| Приглашение соавторов к доске и настройка доступа по ссылке | в интерфейсе | `src/views/BoardTemplateView.vue`, `src/components/UnifiedSharePanel.vue` | `GET /api/shares/state`, `PUT /api/shares/link`, `POST/PATCH/DELETE /api/shares/grants` |
+
+---
+
+## 9. Листы персонажа (D&D 5e)
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Переключение режимов: Setup (настройка параметров) / Play (игра) | в интерфейсе | `src/views/InteractiveTemplateView.vue` | `—` |
+| Совместная синхронизация листа (строгий replay операций) | в интерфейсе | `src/composables/useCharacterSheetSocket.ts` | `WebSocket /character-sheets-ws` |
+| Локальный Undo / Redo в режиме Setup | в интерфейсе | `src/views/InteractiveTemplateView.vue` | `—` |
+| Быстрый дайсроллер с произвольными формулами костей | в интерфейсе | `src/components/DndQuickRoll.vue` | `WebSocket /character-sheets-ws` |
+| Привязка листа к канвасу (трансляция бросков костей в чат) | в интерфейсе | `src/components/DndCanvasLink.vue` | `WebSocket /character-sheets-ws` |
+| Просмотр истории правок листа персонажа | в интерфейсе | `src/components/DndSheetHistory.vue` | `GET /api/interactive-templates/:id/history` |
+| Откат состояния листа к исторической записи настройки | в интерфейсе | `src/components/DndSheetHistory.vue` | `POST /api/interactive-templates/:id/history/restore` |
+| Загрузка аватара/портрета персонажа | в интерфейсе | `src/views/InteractiveTemplateView.vue` | `POST /api/canvas/files` |
+| Импорт персонажа из формата LongStoryShort JSON | в интерфейсе | `src/components/dashboard/InteractiveTemplatePicker.vue` | `POST /api/interactive-templates` |
+
+---
+
+## 9a. Вишлист
+
+Тип шаблона `wishlist`. Экраны делят одну доску `WishlistBoard`; все вызовы хаба идут через `wishlists.*` в `src/api/client.ts`. Стили — `src/styles/21-wishlist-board.css` (доска) и `src/styles/20-wishlist.css` (модалки).
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Создание вишлиста: плитка «Вишлист» в диалоге «Добавить» и в выборе шаблона | в интерфейсе | `src/components/dashboard/DashboardAddDialog.vue`, `src/components/dashboard/InteractiveTemplatePicker.vue` | `POST /api/interactive-templates` |
+| Экран владельца и редактора `/templates/:id`: шапка (название, дата, заметка), карточки желаний, фильтры «Все» / «🔥 Оч хочу», плавающая кнопка «+» как в Проводнике. Владелец видит желания «вслепую»: кто и что забронировал, хаб не отдаёт | в интерфейсе | `src/views/WishlistTemplateView.vue`, `src/components/wishlist/WishlistBoard.vue`, `src/components/wishlist/WishlistCard.vue` | `GET /api/interactive-templates/:id/wishlist` |
+| Шапка: правка названия, даты события и длинной заметки; заметка выше 152 px (108 px на телефоне) сворачивается под «Развернуть заметку и размеры» | в интерфейсе | `src/components/wishlist/WishlistHero.vue`, `src/components/wishlist/WishlistHeaderModal.vue` | `PATCH /api/interactive-templates/:id/wishlist/settings` |
+| Желание: добавление, правка (название, ссылка, фото — загрузка, перетаскивание или Ctrl+V, комментарий, «Сколько?», «🔥 Оч хочу»), «Сохранить и добавить ещё» (при ошибке введённое остаётся), удаление с подтверждением | в интерфейсе | `src/components/wishlist/WishlistItemModal.vue`, `src/views/WishlistTemplateView.vue` | `POST`, `PATCH`, `DELETE /api/interactive-templates/:id/wishlist/items` |
+| Один клик по 🔥 на карточке меняет приоритет; «Исполнено» и «Вернуть» (секция «Исполненные желания») меняют статус; оба действия применяются сразу и откатываются с уведомлением при ошибке | в интерфейсе | `src/views/WishlistTemplateView.vue` | `PATCH /api/interactive-templates/:id/wishlist/items/:itemId` |
+| Порядок карточек: перетаскивание на десктопе и кнопки «Выше» / «Ниже» (только при фильтре «Все») | в интерфейсе | `src/components/wishlist/WishlistCard.vue`, `src/views/WishlistTemplateView.vue` | `PUT /api/interactive-templates/:id/wishlist/order` |
+| «Спалить сюрприз» (только владелец): красный глаз на карточке, вопрос, затем «Дарить будут?!!!» или «Кто дарит?!!!»; ответ показывается в рамке с «Скрыть» и не хранится после перезагрузки | в интерфейсе | `src/components/wishlist/WishlistSpoilModal.vue`, `src/components/wishlist/WishlistBoard.vue` | `POST /api/interactive-templates/:id/wishlist/items/:itemId/reveal` |
+| Гостевой вид для читателя (роль `read`) в приложении: фильтры «Свободные» / «Мои брони», бронь и «Отменить мою бронь», секция «Убрано владельцем (бронь осталась)» | в интерфейсе | `src/views/WishlistTemplateView.vue`, `src/components/wishlist/WishlistReserveModal.vue` | `POST /api/interactive-templates/:id/wishlist/items/:itemId/reserve`, `DELETE .../reservations/:reservationId` |
+| Публичная страница `/w/:token` без входа: гость называет себя и бронирует; токен брони хранится в браузере и отправляется при загрузке и отмене; «Этот подарок уже забронировали» при конфликте; страница сама обновляется, когда вкладка снова видна | в интерфейсе | `src/views/PublicWishlistView.vue`, `src/composables/useWishlistClaims.ts`, `src/composables/useWishlistGuestActions.ts` | `GET /api/wishlists/public/:token`, `POST .../items/:itemId/reserve`, `DELETE .../reservations/:reservationId` |
+| Владелец, открывший свою публичную ссылку, видит доску без броней, плашку «Это ваш вишлист — брони скрыты, чтобы не испортить сюрприз» и ссылку «Открыть для редактирования» | в интерфейсе | `src/views/PublicWishlistView.vue` | `GET /api/wishlists/public/:token` |
+| Картинки желаний по токену ресурса (на публичной странице токен обновляется через ссылку) | в интерфейсе | `src/views/PublicWishlistView.vue`, `src/composables/useResourceImageTokens.ts` | `POST /api/wishlists/public/:token/image-token` |
+| «Поделиться»: публичная ссылка (вкл/выкл, перевыпуск, копирование) и доступ по email; редактору показывается, что ссылкой управляет владелец | в интерфейсе | `src/components/wishlist/WishlistShareModal.vue` | `POST /api/interactive-templates/:id/wishlist/public-link` |
+
+---
+
+## 10. Совместная работа и чат
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Отображение присутствия активных пользователей (аватары, цвета) | в интерфейсе | `src/views/CanvasView.vue`, `src/views/TextDocumentView.vue` | `WebSocket /canvas-ws`, `WebSocket /text-docs-ws` |
+| Передача и визуализация курсоров соавторов | в интерфейсе | `src/views/CanvasView.vue`, `src/views/TextDocumentView.vue` | `WebSocket /canvas-ws`, `WebSocket /text-docs-ws` |
+| Чат канваса реального времени с цитированием сообщений | в интерфейсе | `src/components/ChatPanel.vue` | `WebSocket /canvas-ws`, `GET /api/canvas/:id/messages` |
+| Прикрепление узлов канваса к сообщениям чата | в интерфейсе | `src/components/ChatPanel.vue` | `WebSocket /canvas-ws` |
+| Измерение расстояний совместной линейкой на канвасе | в интерфейсе | `src/composables/useCanvasRuler.ts` | `WebSocket /canvas-ws` |
+
+---
+
+## 11. Шаринг и доступ
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Единая панель шаринга (`UnifiedSharePanel`) для файлов, папок, канвасов, документов, HTML, досок, альбомов, подборок и Яндекс.Диска | в интерфейсе | `src/components/UnifiedSharePanel.vue`, `src/api/shares.ts`, `src/views/DriveView.vue` | `GET /api/shares/state`, `PUT /api/shares/link`, `POST /api/shares/link/:id/reissue`, `DELETE /api/shares/link/:id` |
+| Двойной режим шаринга Яндекс.Диска: нативная ссылка `yadi.sk` (публикация и закрытие доступа `unpublish`) и доступ через Q Space | в интерфейсе | `src/components/UnifiedSharePanel.vue`, `src/components/dashboard/DashboardYandexDisk.vue` | `POST /api/shares/yandex-ref`, `POST /api/shares/yandex-native/publish`, `POST /api/shares/yandex-native/unpublish` |
+| Настройка режима ссылки (без входа / только для вошедших / только по почте), пароля, срока действия, перевыпуска, кастомного slug и публикации в «Публичные» | в интерфейсе | `src/components/UnifiedSharePanel.vue` | `PUT /api/shares/link`, `POST /api/shares/link/:id/reissue`, `DELETE /api/shares/link/:id` |
+| Независимые приглашения по email с выбором роли и отзывом доступа | в интерфейсе | `src/components/UnifiedSharePanel.vue` | `POST /api/shares/grants`, `PATCH /api/shares/grants`, `DELETE /api/shares/grants` |
+| Конвертация временной подборки (`share_bundle`) в альбом в 1 клик | в интерфейсе | `src/components/UnifiedSharePanel.vue`, `src/components/dashboard/DashboardMyLinks.vue` | `PATCH /api/spaces/:id` |
+| Гостевая страница общего доступа `/s/:token` (без входа, пароль с rate-limit, галерея/файлы/ресурсы, скачивание) | в интерфейсе | `src/views/SharedView.vue`, `src/router/index.ts`, `src/api/shares.ts` | `GET /api/s/:token`, `POST /api/s/:token/unlock`, `GET /api/s/:token/download` |
+| Раздел сайдбара «Мои ссылки» (`qspace:my-links`) для управления исходящими ссылками, подборками и публикациями Я.Диска | в интерфейсе | `src/components/dashboard/DashboardSidebar.vue`, `src/components/dashboard/DashboardMyLinks.vue`, `src/views/DashboardView.vue` | `GET /api/shares/outgoing` |
+| Экран блокировки при 401/403 (AccessGate) | в интерфейсе | `src/components/AccessGate.vue` | `POST /api/auth/resource-password-login` |
+| Отправка запроса владельцу на получение прав просмотра или правки | в интерфейсе | `src/components/AccessRequestDialog.vue` | `POST /api/access-requests` |
+
+---
+
+## 12. Устройства / Q Control (ЦУП)
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Сводка безопасности файлов («В безопасности ли мои файлы?») | в интерфейсе | `src/views/DriveDevicesView.vue` | `GET /api/drive/safety` |
+| Проверка сохранности файлов на сервере по корневым папкам | в интерфейсе | `src/views/DriveDevicesView.vue` | `GET /api/drive/safety/folders` |
+| Мониторинг подключённых устройств хранения и статуса синхронизации | в интерфейсе | `src/views/DriveDevicesView.vue` | `GET /api/drive/devices` |
+| Просмотр детальных правил хранения и числа файлов на устройстве | в интерфейсе | `src/components/DriveDeviceFolderDialog.vue` | `GET /api/drive/folders/:id` |
+| Отзыв / отключение устройства от хранилища Q Space | в интерфейсе | `src/components/DriveDeviceRemoveDialog.vue` | `DELETE /api/drive/devices/:id` |
+| Просмотр списка утерянных файлов (Lost files без онлайн-копий) | в интерфейсе | `src/views/DriveDevicesView.vue` | `GET /api/drive/safety/lost` |
+| Массовое перемещение утерянных файлов в корзину | в интерфейсе | `src/views/DriveDevicesView.vue` | `POST /api/drive/safety/lost/trash` |
+| Страница скачивания клиентов (`/downloads`): hero-обзор, динамический манифест `qspace-agent` для Linux (`install.sh`, `x86_64`/`aarch64`, SHA-256), Android APK / GitHub Releases, статусы «Скоро» для Windows и macOS, ссылки из сайдбара, меню аккаунта, публичной шапки и лендинга | в интерфейсе | `src/views/DownloadsView.vue`, `src/api/downloads.ts`, `src/components/dashboard/DashboardSidebar.vue`, `src/components/AccountMenu.vue`, `src/components/dashboard/DashboardPublicHeader.vue`, `src/views/LandingView.vue` | `GET /downloads/qspace-agent/latest.json`, `GET /downloads/qspace-agent/install.sh`, `GET /downloads/qspace-agent/:name` |
+
+---
+
+## 13. Настройки
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Просмотр данных аккаунта и аватара пользователя | в интерфейсе | `src/views/SettingsView.vue` | `—` |
+| Выбор цветовой схемы интерфейса | в интерфейсе | `src/views/SettingsView.vue` | `—` |
+| Выбор языка пользовательского интерфейса | в интерфейсе | `src/views/SettingsView.vue` | `—` |
+| Настройка параметров генерации HTML (модель OpenRouter и API-ключ) | в интерфейсе | `src/views/SettingsView.vue` | `GET /api/html-documents/settings/current`, `PUT /api/html-documents/settings/current` |
+| Отладочное переопределение адреса хаба | за флагом `VITE_ALLOW_HUB_OVERRIDE` | `src/components/HubOverrideField.vue` | `—` |
+
+---
+
+## 14. Android-специфика
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Реестр открытых вкладок ресурсов (App Tabs) | только Android | `src/tabs/registry.ts` | `—` |
+| Кнопка со счётчиком вкладок и панель переключения | только Android | `src/components/tabs/TabsButton.vue` | `—` |
+| Спящий режим вкладок (KeepAlive) и сохранение скролла | только Android | `src/tabs/scrollMemory.ts` | `—` |
+| Перехват аппаратной кнопки Назад (стек useBackHandler) | только Android | `src/composables/useBackHandler.ts` | `—` |
+| Мониторинг, настройка и диагностика локальной ноды хранения телефона (Rust core FFI: разрешения, очереди загрузок/отправок, `retrySync`, копирование диагностики) | только Android | `src/components/DrivePhoneStorage.vue`, `src/composables/usePhoneNode.ts`, `src/views/DriveDevicesView.vue` | `—` |
+| Действие «Скачать на телефон» (phone fetch) для файла на Диске и в Проводнике | только Android | `src/components/DriveFileProperties.vue`, `src/views/DashboardView.vue`, `src/views/DriveView.vue` | `—` |
+| Действие «Освободить место на телефоне» (phone evict) | только Android | `src/components/DriveFileProperties.vue`, `src/views/DashboardView.vue`, `src/views/DriveView.vue` | `—` |
+| Запрос системных разрешений Android (All files, батарея) | только Android | `src/native/qspaceAgent.ts` | `—` |
+
+---
+
+## 15. Панель администратора (Admin)
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Сводная статистика системы (пользователи и канвасы) | в интерфейсе | `src/views/AdminView.vue` | `GET /api/admin/stats` |
+| Список пользователей и назначение ролей (User / Admin / Superadmin) | в интерфейсе | `src/views/AdminView.vue` | `GET /api/admin/users`, `PUT /api/admin/users/:userId/role` |
+| Список всех канвасов и управление политикой доступа к истории | в интерфейсе | `src/views/AdminView.vue` | `GET /api/admin/canvases`, `PUT /api/admin/canvases/:canvasId/history-access` |
+| Настройка максимального размера загружаемого файла | в интерфейсе | `src/views/AdminView.vue` | `GET /api/admin/settings`, `PUT /api/admin/settings` |
+| Настройка лимита емкости диска сервера | в интерфейсе | `src/views/AdminView.vue` | `GET /api/admin/settings`, `PUT /api/admin/settings` |
+| Переключатель фоллбека обработки медиа на хабе для пользователей без `media-worker` и период ожидания домашнего узла | в интерфейсе | `src/views/AdminView.vue`, `src/api/admin.ts` | `GET /api/admin/settings/media`, `PATCH /api/admin/settings/media` |
+
+---
+
+## 16. MCP-токены (Model Context Protocol)
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Отображение персонального HTTP-эндпоинта MCP сервера | в интерфейсе | `src/components/settings/McpTokensPanel.vue` | `—` |
+| Просмотр списка выпущенных персональных токенов MCP | в интерфейсе | `src/components/settings/McpTokensPanel.vue` | `GET /api/mcp-tokens` |
+| Выпуск токена с выбором разрешённых действий и скоупа папок | в интерфейсе | `src/components/settings/McpTokensPanel.vue` | `POST /api/mcp-tokens` |
+| Генерация конфигурации подключения MCP клиента (json) | в интерфейсе | `src/components/settings/McpTokensPanel.vue` | `—` |
+| Переименование MCP-токена | в интерфейсе | `src/components/settings/McpTokensPanel.vue` | `PATCH /api/mcp-tokens/:id` |
+| Отзыв MCP-токена | в интерфейсе | `src/components/settings/McpTokensPanel.vue` | `DELETE /api/mcp-tokens/:id` |
+
+---
+
+## 17. Служебное
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Очередь глобальных диалогов приложения (confirm / alert / prompt) | служебное | `src/components/AppDialogHost.vue` | `—` |
+| Контейнер отображения всплывающих тостов (toasts) | служебное | `src/components/ToastContainer.vue` | `—` |
+| Обновление токенов картинок канваса | служебное | `src/composables/useCanvasImageTokens.ts` | `POST /api/canvas/:id/image-token` |
+| Обновление токенов картинок ресурсов (HTML, шаблоны, документы) | служебное | `src/composables/useResourceImageTokens.ts` | `POST /api/html-documents/:id/image-token`, `POST /api/interactive-templates/:id/image-token`, `POST /api/text-documents/:id/image-token` |
+| Фиксация открытия ресурса для истории недавних | служебное | `src/composables/useRecentResource.ts` | `POST /api/recent-resources` |
+| Локальное кэширование ресурсов для быстрого открытия на Android | служебное | `src/composables/useNativeResourceCache.ts` | `—` |
+
+---
+
+## Есть в API-слое, нет в интерфейсе
+
+В таблице перечислены экспортированные API-функции хаба, которые объявлены в клиентском API-слое `src/api/*`, но **не вызываются ни одним компонентом, представлением или composable**. Проверено поиском по всей кодовой базе:
+
+| Функция src/api | Эндпоинт | Файл |
+|---|---|---|
+| `auth.refreshToken` | `POST /api/auth/refresh-token` | `src/api/client.ts` |
+| `auth.me` | `GET /api/auth/me` | `src/api/client.ts` |
+| `htmlDocuments.createGroup` | `POST /api/resource-folders` | `src/api/client.ts` |
+| `htmlDocuments.renameGroup` | `PUT /api/resource-folders/:id` | `src/api/client.ts` |
+| `htmlDocuments.move` | `PUT /api/resource-folders/:folderId/resources` | `src/api/client.ts` |
+| `textDocuments.moveToFolder` | `PUT /api/resource-folders/:folderId/resources` | `src/api/client.ts` |
+| `driveApi.moveFile` | `PATCH /api/drive/files/:id` | `src/api/drive.ts` |
+| `driveApi.updateFile` | `PATCH /api/drive/files/:id` | `src/api/drive.ts` |
+| `driveApi.updateDevice` | `PATCH /api/drive/devices/:id` | `src/api/drive.ts` |
+| `driveApi.getDevicePolicy` | `GET /api/drive/devices/:id/policy` | `src/api/drive.ts` |
+| `driveApi.setDevicePolicy` | `PUT /api/drive/devices/:id/policy` | `src/api/drive.ts` |
+| `driveApi.getUnderReplicated` | `GET /api/drive/replication/under` | `src/api/drive.ts` |
+| `htmlDocuments.generate` | `POST /api/html-documents/generate` | `src/api/client.ts` |
+| `driveApi.createPairingCode` | `POST /api/drive/devices/pairing-codes` | `src/api/drive.ts` |
+| `driveApi.cancelPairingCode` | `DELETE /api/drive/devices/pairing-codes/:id` | `src/api/drive.ts` |

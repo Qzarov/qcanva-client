@@ -1,6 +1,6 @@
 <template>
   <div class="access-gate">
-    <div class="access-gate-card">
+    <UiCard as="div" layout="inherit" class="access-gate-card">
       <div class="access-gate-icon">
         <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
           <rect x="3" y="11" width="18" height="11" rx="2" />
@@ -62,7 +62,7 @@
       </div>
 
       <router-link :to="{ name: 'dashboard' }" class="access-gate-back">{{ t('home') }}</router-link>
-    </div>
+    </UiCard>
   </div>
 </template>
 
@@ -71,11 +71,13 @@ import { computed, defineComponent, ref, type PropType } from 'vue';
 import { useRoute } from 'vue-router';
 import { getCurrentUser, isAuthenticated } from '../api/client';
 import { useI18n } from '../composables/useI18n';
+import UiCard from './ui/UiCard.vue';
 
 export type AccessGateResourceType = 'text-document' | 'html-document' | 'canvas';
 
 export default defineComponent({
   name: 'AccessGate',
+  components: { UiCard },
   props: {
     resourceType: { type: String as PropType<AccessGateResourceType>, required: true },
     /**
@@ -124,3 +126,30 @@ export default defineComponent({
   },
 });
 </script>
+
+<style scoped>
+.access-gate-select {
+  color-scheme: dark;
+  background-color: var(--ui-surface-solid, #1e2024);
+  color: var(--ui-text, #f1f5f9);
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
+}
+
+:global(:root[data-theme='light']) .access-gate-select {
+  color-scheme: light;
+  background-color: var(--ui-surface-solid, #ffffff);
+  color: var(--ui-text, #172019);
+}
+
+.access-gate-select option,
+.access-gate-select optgroup {
+  background-color: var(--ui-surface-solid, #1e2024);
+  color: var(--ui-text, #f1f5f9);
+}
+
+:global(:root[data-theme='light']) .access-gate-select option,
+:global(:root[data-theme='light']) .access-gate-select optgroup {
+  background-color: var(--ui-surface-solid, #ffffff);
+  color: var(--ui-text, #172019);
+}
+</style>
