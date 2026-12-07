@@ -25,6 +25,10 @@
         <Share2 :size="15" aria-hidden="true" />
         <span>{{ t('driveShare') }}</span>
       </button>
+      <button v-if="isFileKind && isQdocFile(item)" type="button" role="menuitem" class="drive-item-menu-action" data-action="import-qdoc" :aria-label="t('qdocImportAsMarkdown')" @click="emit('import-qdoc')">
+        <FileText :size="15" aria-hidden="true" />
+        <span>{{ t('qdocImportAsMarkdown') }}</span>
+      </button>
       <button v-if="isFileKind" type="button" role="menuitem" class="drive-item-menu-action" data-action="download" :aria-label="t('driveDownloadFileAria')" @click="emit('download')">
         <Download :size="15" aria-hidden="true" />
         <span>{{ t('driveDownload') }}</span>
@@ -57,8 +61,9 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Edit2, Download, Eraser, Info, MoreVertical, Share2, Smartphone, Trash2 } from '@lucide/vue';
+import { Edit2, Download, Eraser, FileText, Info, MoreVertical, Share2, Smartphone, Trash2 } from '@lucide/vue';
 import type { DriveItem } from '../api/drive';
+import { isQdocFile } from '../dashboard/thumb-kinds';
 import { useI18n } from '../composables/useI18n';
 
 const props = defineProps<{
@@ -71,6 +76,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   toggle: [];
   share: [];
+  'import-qdoc': [];
   download: [];
   rename: [];
   'phone-fetch': [];

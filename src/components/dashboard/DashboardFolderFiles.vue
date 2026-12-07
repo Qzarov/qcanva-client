@@ -65,9 +65,13 @@
     >⋯</button>
     <Transition name="card-menu-pop">
       <div v-if="menuId === file.id && !isMultiSelected" class="card-menu" :data-folder-file-actions="file.id" @click.stop>
-        <button type="button" class="card-menu-item folder-file-menu-item" data-action="open" @click.stop="openFromMenu(file)">
+        <button v-if="isMarkdown(file)" type="button" class="card-menu-item folder-file-menu-item" data-action="open" @click.stop="openFromMenu(file)">
           <Eye :size="15" aria-hidden="true" />
           <span>{{ t('openDocument') }}</span>
+        </button>
+        <button v-if="isQdoc(file)" type="button" class="card-menu-item folder-file-menu-item" data-action="import-qdoc" @click.stop="importQdocFromMenu(file)">
+          <FileText :size="15" aria-hidden="true" />
+          <span>{{ t('qdocImportAsMarkdown') }}</span>
         </button>
         <button type="button" class="card-menu-item folder-file-menu-item" data-action="download" @click.stop="downloadFromMenu(file)">
           <Download :size="15" aria-hidden="true" />
@@ -87,7 +91,7 @@
 
 <script setup lang="ts">
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { Download, Eye, File as FileIcon, Image as ImageIcon, Play, Video } from '@lucide/vue';
+import { Download, Eye, File as FileIcon, FileText, Image as ImageIcon, Play, Video } from '@lucide/vue';
 import {
   driveApi,
   downloadDriveFile,
@@ -97,7 +101,7 @@ import {
   type DriveThumbLink,
 } from '../../api/drive';
 import { invalidateRenditionToken, renditionUrl } from '../../api/photos';
-import { isMarkdownFile, isPictureFile, isVideoFile, hasCardPicture } from '../../dashboard/thumb-kinds';
+import { isMarkdownFile, isPictureFile, isQdocFile, isVideoFile, hasCardPicture } from '../../dashboard/thumb-kinds';
 import { alertDialog } from '../../composables/appDialog';
 import { vFileInfo } from '../../directives/fileInfo';
 import ResourceIcon from '../ResourceIcon.vue';
@@ -139,6 +143,8 @@ const emit = defineEmits<{
   'open-image': [file: DriveItem];
   /** A Markdown file was opened: the dashboard opens it as a document. */
   'open-markdown': [file: DriveItem];
+  /** A legacy .qdoc file was chosen for manual import to Markdown document. */
+  'import-qdoc': [file: DriveItem];
   'contextmenu': [event: MouseEvent, file: DriveItem];
   'open-context-menu': [payload: { event: MouseEvent; item: DriveItem }];
 }>();
@@ -168,6 +174,7 @@ const isImage = (file: DriveItem) => isPictureFile(file);
 const isVideo = (file: DriveItem) => isVideoFile(file);
 const isMedia = (file: DriveItem) => isImage(file) || isVideo(file);
 const isMarkdown = (file: DriveItem) => isMarkdownFile(file);
+const isQdoc = (file: DriveItem) => isQdocFile(file);
 /** A picture square: pictures, videos, PDFs, EPUBs and text files (the hub draws those too). */
 const withPicture = (file: DriveItem) => hasCardPicture(file);
 const infoOf = (file: DriveItem) => fileInfo({
@@ -454,7 +461,7 @@ watch(previews, (value) => emit('previews', { ...value }), { deep: true });
 function onManageClick(event: MouseEvent, file: DriveItem) {
   emit('open-context-menu', { event, item: file });
   const hasContextMenuListener = Boolean(instance?.vnode.props?.onOpenContextMenu);
-  if (!hasContextMenuListener && isMarkdown(file)) {
+  if (!hasContextMenuListener && (isMarkdown(file) || isQdoc(file))) {
     menuId.value = menuId.value === file.id ? null : file.id;
   } else {
     menuId.value = null;
@@ -513,6 +520,11 @@ function onCardEnter(event: KeyboardEvent, file: DriveItem) {
 function openFromMenu(file: DriveItem) {
   menuId.value = null;
   open(file);
+}
+
+function importQdocFromMenu(file: DriveItem) {
+  menuId.value = null;
+  emit('import-qdoc', file);
 }
 
 function downloadFromMenu(file: DriveItem) {

@@ -580,6 +580,7 @@
                 @toggle-select="toggleSelected"
                 @open-image="openDriveImage"
                 @open-markdown="openDriveMarkdown"
+                @import-qdoc="importDriveQdoc"
                 @previews="folderDrivePreviews = $event"
                 @open-context-menu="({ event, item }) => onGridDriveFileContextMenu(event, item)"
                 @contextmenu="(ev, file) => onGridDriveFileContextMenu(ev, file)"
@@ -691,6 +692,7 @@
                     @toggle-select="toggleSelected"
                     @open-image="openDriveImage"
                     @open-markdown="openDriveMarkdown"
+                    @import-qdoc="importDriveQdoc"
                     @previews="folderDrivePreviews = $event"
                     @open-context-menu="({ event, item }) => onGridDriveFileContextMenu(event, item)"
                     @contextmenu="(ev, file) => onGridDriveFileContextMenu(ev, file)"
@@ -1163,6 +1165,7 @@
       :can-share="explorerCtxMenu.canShare"
       :can-favorite="explorerCtxMenu.canFavorite"
       :can-import-to-qspace="ctxCanImportToQspace"
+      :can-import-qdoc="ctxCanImportQdoc"
       :can-move="explorerCtxMenu.canMove"
       :can-export-to-yandex="ctxCanExportToYandex"
       :can-album="contextMenuCanAlbum"
@@ -1181,6 +1184,7 @@
       @add-to-album="onCtxMenuAddToAlbum"
       @toggle-favorite="onCtxMenuToggleFavorite"
       @import-to-qspace="onCtxImportYandexToQspace"
+      @import-qdoc="onCtxMenuImportQdoc"
       @move="onCtxMenuMoveUnified"
       @move-unified="onCtxMenuMoveUnified"
       @export-to-yandex="onCtxExportToYandex"
@@ -1398,7 +1402,7 @@ import { plansApi } from '../api/plans';
 import { uploadClientPreviewForItems } from '../api/clientMediaUpload';
 import DashboardYandexDisk from '../components/dashboard/DashboardYandexDisk.vue';
 import PhotoViewer, { type ViewerMediaItem } from '../components/photos/PhotoViewer.vue';
-import MarkdownDocumentViewer, { type MarkdownViewerItem } from '../components/MarkdownDocumentViewer.vue';
+import MarkdownDocumentViewer, { type MarkdownViewerItem, type MarkdownViewerSaveOptions } from '../components/MarkdownDocumentViewer.vue';
 import { fetchMarkdownTextFromUrl } from '../documents/markdown-viewer';
 import DashboardSpace, { type SpaceMediaViewerItem } from '../components/dashboard/DashboardSpace.vue';
 import DashboardTrash from '../components/dashboard/DashboardTrash.vue';
@@ -1446,7 +1450,7 @@ import { useSegmentThumb } from '../composables/useSegmentThumb';
 import { writeRecentViewMode, type RecentViewMode } from '../dashboard/recent-view';
 import { descendantFolderIds, folderIdByResourceKey, folderPaths } from '../dashboard/folder-paths';
 import { childFolderCounts, folderLatestChange } from '../dashboard/folder-stats';
-import { isMarkdownFile, isPictureFile, isVideoFile } from '../dashboard/thumb-kinds';
+import { isMarkdownFile, isPictureFile, isQdocFile, isVideoFile } from '../dashboard/thumb-kinds';
 import { formatRelativeDate } from '../dashboard/relative-date';
 import { computeVisibleTagFitCount } from '../dashboard/tag-fit';
 import { useDashboardFeedScrollSpy, type FeedSection } from '../composables/useDashboardFeedScrollSpy';
@@ -2541,7 +2545,20 @@ export default defineComponent({
       }
       if (file.type === 'drive-file' && (file.fileKind === 'markdown' || isMarkdownFile({ name: file.title }))) {
         mobileSidebarOpen.value = false;
-        openDriveMarkdown({ id: file.id, name: file.title || t('untitled'), folderId: file.folderId === 'root' ? null : file.folderId });
+        const pool = file.folderId === 'root'
+          ? (homeRootDriveFiles.value.length ? homeRootDriveFiles.value : (sidebarDriveFiles.files.root || []))
+          : (activeSection.value.kind === 'folder' && activeFolder.value?.id === file.folderId && folderDriveFiles.value.length
+            ? folderDriveFiles.value
+            : (sidebarDriveFiles.files[file.folderId] || []));
+        const matched = pool.find((candidate) => candidate.id === file.id);
+        openDriveMarkdown({
+          id: file.id,
+          name: matched?.name || file.title || t('untitled'),
+          updatedAt: matched?.updatedAt ?? null,
+          folderId: file.folderId === 'root' ? 'root' : file.folderId,
+          ownerId: matched?.ownerId ?? (file.folderId === 'root' ? currentUser.value?.id ?? null : null),
+          hash: matched?.hash ?? null,
+        });
         return;
       }
       if (file.type === 'drive-file') {
@@ -5318,14 +5335,51 @@ export default defineComponent({
       recordDashboardReturnOrigin();
       router.push(`/docs/${created.slug || created.id}`);
     };
-    const openDriveMarkdown = (file: { id: string; name: string; updatedAt?: string | null; folderId?: string | null }) => {
+    const isDriveFileWritable = (file: { folderId?: string | null; ownerId?: string | null }): boolean => {
+      if (!isLoggedIn) return false;
+      const myId = currentUser.value?.id;
+      if (file.ownerId && myId && file.ownerId === myId) return true;
+      if (file.folderId === 'root') return true;
+      if (!file.folderId) {
+        if (activeSection.value.kind === 'folder' && activeFolder.value) {
+          const role = String(activeFolder.value.role || '');
+          return role !== 'read' && role !== 'viewer';
+        }
+        return true;
+      }
+      const folder = allResourceFolders.value.find((f) => f.id === file.folderId);
+      if (!folder) return true;
+      const role = String(folder.role || '');
+      return role !== 'read' && role !== 'viewer';
+    };
+    const openDriveMarkdown = (file: {
+      id: string;
+      name: string;
+      updatedAt?: string | null;
+      folderId?: string | null;
+      ownerId?: string | null;
+      hash?: string | null;
+    }) => {
+      const canWrite = isDriveFileWritable(file);
+      let currentHash = file.hash || '';
+      let loadCount = 0;
       markdownViewer.value = {
         key: `drive-file:${file.id}`,
         name: file.name,
         date: file.updatedAt ?? null,
         loadText: async () => {
+          loadCount += 1;
           const { url } = await driveApi.getDownloadLink(file.id);
-          return fetchMarkdownTextFromUrl(resolveDownloadUrl(url));
+          const text = await fetchMarkdownTextFromUrl(resolveDownloadUrl(url));
+          if (canWrite && (loadCount > 1 || !currentHash)) {
+            try {
+              const meta = await driveApi.getFileMeta(file.id);
+              if (meta?.hash) currentHash = meta.hash;
+            } catch {
+              // Older hub or mock without getFileMeta: proceed without expectedHash
+            }
+          }
+          return text;
         },
         download: async () => {
           try {
@@ -5334,10 +5388,56 @@ export default defineComponent({
             setFeedback('error', error instanceof Error && error.message ? error.message : t('driveDownloadLinkFailed'));
           }
         },
-        ...(isLoggedIn
-          ? { openAsDocument: (content: string, title: string) => openMarkdownAsTextDocument(content, title, file.folderId) }
-          : {}),
+        ...(canWrite
+          ? {
+              save: async (content: string, opts?: MarkdownViewerSaveOptions) => {
+                const expectedHash = opts?.force ? undefined : (currentHash || undefined);
+                const res = await driveApi.updateDriveFileText(file.id, {
+                  content,
+                  ...(expectedHash ? { expectedHash } : {}),
+                });
+                if (res?.hash) currentHash = res.hash;
+                folderFilesRefreshKey.value += 1;
+                refreshFolderFileCounts();
+                setFeedback('success', t('markdownSaved'));
+              },
+              openAsDocumentMode: 'bind' as const,
+              bindAsDocument: async () => {
+                const bound = await driveApi.bindDriveFileToTextDocument(file.id);
+                if (homeRootDriveFiles.value.some((entry) => entry.id === file.id)) {
+                  homeRootDriveFiles.value = homeRootDriveFiles.value.filter((entry) => entry.id !== file.id);
+                }
+                folderFilesRefreshKey.value += 1;
+                sidebarDriveFiles.forget();
+                refreshFolderFileCounts();
+                void refreshFoldersQuietly();
+                recordDashboardReturnOrigin();
+                router.push(`/docs/${bound.slug || bound.id}`);
+              },
+            }
+          : isLoggedIn
+            ? {
+                openAsDocumentMode: 'import' as const,
+                openAsDocument: (content: string, title: string) => openMarkdownAsTextDocument(content, title, file.folderId),
+              }
+            : {}),
       };
+    };
+    const importDriveQdoc = async (file: { id: string; name?: string }) => {
+      try {
+        const res = await textDocuments.importQdoc({ fileId: file.id, deleteSource: false });
+        folderFilesRefreshKey.value += 1;
+        sidebarDriveFiles.forget();
+        refreshFolderFileCounts();
+        void refreshFoldersQuietly();
+        recordDashboardReturnOrigin();
+        const doc = res?.document;
+        if (doc?.slug || doc?.id) {
+          router.push(`/docs/${doc.slug || doc.id}`);
+        }
+      } catch (error) {
+        setFeedback('error', error instanceof Error && error.message ? error.message : t('qdocImportFailed'));
+      }
     };
     const openYandexMarkdown = (file: YandexItem) => {
       markdownViewer.value = {
@@ -5361,15 +5461,21 @@ export default defineComponent({
           setFeedback('success', t('markdownSaved'));
         },
         ...(isLoggedIn
-          ? { openAsDocument: (content: string, title: string) => openMarkdownAsTextDocument(content, title) }
+          ? {
+              openAsDocumentMode: 'import' as const,
+              openAsDocument: (content: string, title: string) => openMarkdownAsTextDocument(content, title),
+            }
           : {}),
       };
     };
     const openSpaceMarkdown = (item: MarkdownViewerItem) => {
       markdownViewer.value = {
         ...item,
-        ...(isLoggedIn && !item.openAsDocument
-          ? { openAsDocument: (content: string, title: string) => openMarkdownAsTextDocument(content, title) }
+        ...(isLoggedIn && !item.openAsDocument && !item.bindAsDocument
+          ? {
+              openAsDocumentMode: 'import' as const,
+              openAsDocument: (content: string, title: string) => openMarkdownAsTextDocument(content, title),
+            }
           : {}),
       };
     };
@@ -7945,6 +8051,17 @@ export default defineComponent({
       && explorerCtxMenu.value.items.every((item) => isAnyYandexContextItem(item))
     ));
 
+    const ctxCanImportQdoc = computed(() => {
+      if (!isLoggedIn || explorerCtxMenu.value.emptyArea || activeSection.value.kind === 'trash') return false;
+      if (explorerCtxMenu.value.items.length !== 1) return false;
+      const item = explorerCtxMenu.value.items[0]!;
+      if (isAnyYandexContextItem(item) || isSpaceContextItem(item) || isHomeRootContextItem(item) || item.key.startsWith('y:')) {
+        return false;
+      }
+      const isDrive = item.kind === 'drive-file' || item.kind === 'file' || item.key.startsWith('drive-file:');
+      return Boolean(isDrive && item.id && isQdocFile({ name: item.name || '' }));
+    });
+
     const ctxCanExportToYandex = computed(() => {
       if (!yandexConnected.value) return false;
       if (explorerCtxMenu.value.emptyArea || activeSection.value.kind === 'trash') return false;
@@ -8948,6 +9065,12 @@ export default defineComponent({
       const paths = [...new Set(items.filter(isAnyYandexContextItem).map(yandexPathOfContextItem).filter(Boolean))];
       if (paths.length) {
         openYandexTransferModal(paths, { allowYandexMove: false });
+      }
+    };
+
+    const onCtxMenuImportQdoc = (item: ExplorerContextMenuItem) => {
+      if (item.id) {
+        void importDriveQdoc({ id: item.id, name: item.name });
       }
     };
 
@@ -10123,6 +10246,7 @@ export default defineComponent({
       openDriveImage,
       openYandexMarkdown,
       openDriveMarkdown,
+      importDriveQdoc,
       openSpaceMarkdown,
       mediaViewer,
       markdownViewer,
@@ -10354,6 +10478,7 @@ export default defineComponent({
       contextMenuAlbums,
       contextMenuCanAlbum,
       ctxCanImportToQspace,
+      ctxCanImportQdoc,
       ctxCanExportToYandex,
       onTableRowContextMenu,
       onGridItemContextMenu,
@@ -10374,6 +10499,7 @@ export default defineComponent({
       onCtxMenuAddToAlbum,
       onCtxMenuToggleFavorite,
       onCtxImportYandexToQspace,
+      onCtxMenuImportQdoc,
       onCtxMenuMove,
       onCtxMenuMoveUnified,
       onCtxExportToYandex,

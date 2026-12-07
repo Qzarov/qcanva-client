@@ -326,6 +326,21 @@ export type DriveTrashLostBody = Refine<
   }
 >;
 
+export type DriveFileTextBody = HubBody<'/api/drive/files/{id}/text', 'put'>;
+
+export type DriveFileTextResponse = Override<
+  Refine<
+    HubResponse<'/api/drive/files/{id}/text', 'put'>,
+    { kind: DriveItemKind }
+  >,
+  {
+    folderId: string | null; // расходится со схемой хаба: string | null | undefined
+    mime: string | null; // расходится со схемой хаба: string | null | undefined
+  }
+>;
+
+export type DriveBindTextDocumentResponse = HubResponse<'/api/drive/files/{id}/bind-text-document', 'post'>;
+
 /**
  * A device counts as online when the hub heard from it within this window.
  * A running agent talks to the hub at least once a minute, so three missed
@@ -658,6 +673,26 @@ export async function downloadDriveFile(id: string, filename?: string): Promise<
   return absoluteUrl;
 }
 
+/** Save UTF-8 text content directly for an unbound or writable bound text/markdown file. */
+export function updateDriveFileText(
+  id: string,
+  payload: DriveFileTextBody,
+): Promise<DriveFileTextResponse> {
+  return request<DriveFileTextResponse>(`/drive/files/${encodeURIComponent(id)}/text`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+/** Lazily bind an unbound .md/.markdown file in place to a collaborative text document. */
+export function bindDriveFileToTextDocument(
+  id: string,
+): Promise<DriveBindTextDocumentResponse> {
+  return request<DriveBindTextDocumentResponse>(`/drive/files/${encodeURIComponent(id)}/bind-text-document`, {
+    method: 'POST',
+  });
+}
+
 export const driveApi = {
   getFolder(id: string): Promise<DriveFolderResponse> {
     return request<DriveFolderResponse>(`/drive/folders/${encodeURIComponent(id)}`);
@@ -838,4 +873,6 @@ export const driveApi = {
 
   uploadFile,
   downloadDriveFile,
+  updateDriveFileText,
+  bindDriveFileToTextDocument,
 };

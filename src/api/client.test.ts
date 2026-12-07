@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { canvas, getCurrentUser, htmlDocuments, interactiveTemplates, isAdmin, recentResources, refreshCurrentUserRole, request, resourceFolders, setToken, textDocuments, wishlistHeaders, wishlists } from './client';
+import { ApiError, canvas, getCurrentUser, htmlDocuments, interactiveTemplates, isAdmin, recentResources, refreshCurrentUserRole, request, resourceFolders, setToken, textDocuments, wishlistHeaders, wishlists } from './client';
 
 function jsonBody(call: [RequestInfo | URL, RequestInit?]) {
   return JSON.parse((call[1] as RequestInit).body as string);
@@ -61,6 +61,39 @@ describe('request transport', () => {
   it('treats a 204 response as a successful empty result', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 204 } as Response);
     await expect(request<void>('/admin/example', { method: 'DELETE' })).resolves.toBeUndefined();
+  });
+
+  it('propagates 409 conflict fields (hash_mismatch, file_bytes_unavailable) on ApiError.body and tolerates null error JSON', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      json: async () => ({ code: 'hash_mismatch', currentHash: 'abc123', message: 'Hash mismatch' }),
+    } as Response);
+    await expect(request('/drive/files/f-1/text', { method: 'PUT', body: '{}' })).rejects.toMatchObject({
+      status: 409,
+      body: { code: 'hash_mismatch', currentHash: 'abc123' },
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      json: async () => ({ code: 'file_bytes_unavailable', message: 'Bytes unavailable' }),
+    } as Response);
+    await expect(request('/drive/files/f-1/bind-text-document', { method: 'POST' })).rejects.toMatchObject({
+      status: 409,
+      body: { code: 'file_bytes_unavailable' },
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      json: async () => null,
+    } as Response);
+    await expect(request('/drive/files/f-1/text')).rejects.toMatchObject({
+      status: 500,
+      message: 'HTTP 500',
+      body: {},
+    });
   });
 });
 
@@ -318,6 +351,115 @@ describe('textDocuments API client', () => {
         headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
       }),
     );
+  });
+
+  it('gets markdown source without auth redirect on 401', async () => {
+    const payload = {
+      markdown: '---\nqspace_id: doc-1\n---\n\n# Title\n',
+      revision: 3,
+      metaRevision: 1,
+      title: 'Title',
+      frontmatterYaml: 'qspace_id: doc-1\n',
+    };
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => payload,
+    } as Response);
+
+    await expect(textDocuments.getMarkdown('doc/1')).resolves.toEqual(payload);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:3001/api/text-documents/doc%2F1/markdown',
+      expect.objectContaining({
+        skipAuthRedirect: true,
+        headers: expect.objectContaining({ 'Content-Type': 'application/json' }),
+      }),
+    );
+
+    const original = window.location;
+    Object.defineProperty(window, 'location', { configurable: true, value: { href: '/docs/doc-1' } });
+    try {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        json: async () => ({ message: 'Unauthorized' }),
+      } as Response);
+      await expect(textDocuments.getMarkdown('doc-1')).rejects.toMatchObject({ status: 401 });
+      expect(window.location.href).toBe('/docs/doc-1');
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
+  });
+
+  it('puts markdown source with expectedRevision and preserves 409 revision_mismatch payload', async () => {
+    localStorage.setItem('token', 'token-1');
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ revision: 4, metaRevision: 1, changed: true }),
+    } as Response);
+
+    const res = await textDocuments.putMarkdown('doc-1', {
+      markdown: '# Updated\n',
+      expectedRevision: 3,
+    });
+    expect(res).toEqual({ revision: 4, metaRevision: 1, changed: true });
+    expect(fetchMock).toHaveBeenCalledWith('http://localhost:3001/api/text-documents/doc-1/markdown', {
+      method: 'PUT',
+      body: JSON.stringify({ markdown: '# Updated\n', expectedRevision: 3 }),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer token-1',
+      },
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      json: async () => ({
+        statusCode: 409,
+        code: 'revision_mismatch',
+        currentRevision: 5,
+        currentMarkdown: '# Server version\n',
+        message: 'Document has changed',
+      }),
+    } as Response);
+
+    let caught: unknown;
+    try {
+      await textDocuments.putMarkdown('doc-1', { markdown: '# Mine\n', expectedRevision: 3 });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(ApiError);
+    expect(caught).toMatchObject({
+      status: 409,
+      body: {
+        code: 'revision_mismatch',
+        currentRevision: 5,
+        currentMarkdown: '# Server version\n',
+      },
+    });
+  });
+
+  it('imports a .qdoc file via POST /text-documents/import-qdoc', async () => {
+    localStorage.setItem('token', 'token-1');
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      json: async () => ({ document: { id: 'doc-9', title: 'Imported' }, deletedSource: true }),
+    } as Response);
+
+    const res = await textDocuments.importQdoc({ fileId: 'file-9', deleteSource: true });
+    expect(res).toEqual({ document: { id: 'doc-9', title: 'Imported' }, deletedSource: true });
+    expect(fetchMock).toHaveBeenCalledWith('http://localhost:3001/api/text-documents/import-qdoc', {
+      method: 'POST',
+      body: JSON.stringify({ fileId: 'file-9', deleteSource: true }),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer token-1',
+      },
+    });
   });
 });
 

@@ -1,7 +1,7 @@
 import { clearTabs } from '../tabs/registry';
 import { resolveApiBase } from './hubOverride';
 import { planErrorText } from './plan-errors';
-import type { HubResponse, ItemOf } from './hub-types';
+import type { HubBody, HubResponse, ItemOf } from './hub-types';
 export const API_BASE = resolveApiBase();
 
 export const MAX_IMAGE_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -215,7 +215,7 @@ export async function request<T>(path: string, options: ApiRequestInit = {}): Pr
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, planErrorText(body) || body.message || `HTTP ${res.status}`, body);
+    throw new ApiError(res.status, planErrorText(body) || body?.message || `HTTP ${res.status}`, body ?? {});
   }
 
   // 204/205 and empty bodies (e.g. DELETE /photos/albums/:id) carry no JSON.
@@ -637,6 +637,12 @@ export type MentionResolution =
  */
 export type BacklinkItem = { id: string; title: string; accessible: boolean };
 
+export type TextDocumentMarkdown = HubResponse<'/api/text-documents/{id}/markdown', 'get'>;
+export type TextDocumentPutMarkdownBody = HubBody<'/api/text-documents/{id}/markdown', 'put'>;
+export type TextDocumentPutMarkdownResult = HubResponse<'/api/text-documents/{id}/markdown', 'put'>;
+export type TextDocumentImportQdocBody = HubBody<'/api/text-documents/import-qdoc', 'post'>;
+export type TextDocumentImportQdocResult = HubResponse<'/api/text-documents/import-qdoc', 'post'>;
+
 export const textDocuments = {
   list: () => request<{ documents: any[] }>('/text-documents'),
   publicList: () => request<{ documents: any[] }>('/text-documents/public', { skipAuthRedirect: true }),
@@ -686,6 +692,18 @@ export const textDocuments = {
    */
   backlinks: (id: string) =>
     request<{ items: BacklinkItem[] }>(`/text-documents/${id}/backlinks`, { skipAuthRedirect: true }),
+  getMarkdown: (id: string) =>
+    request<TextDocumentMarkdown>(`/text-documents/${encodeURIComponent(id)}/markdown`, { skipAuthRedirect: true }),
+  putMarkdown: (id: string, payload: TextDocumentPutMarkdownBody) =>
+    request<TextDocumentPutMarkdownResult>(`/text-documents/${encodeURIComponent(id)}/markdown`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  importQdoc: (payload: TextDocumentImportQdocBody) =>
+    request<TextDocumentImportQdocResult>('/text-documents/import-qdoc', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };
 
 export const accessRequests = {

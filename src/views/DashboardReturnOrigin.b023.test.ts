@@ -172,6 +172,13 @@ vi.mock('../api/drive', async () => {
       getFolderItems: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
       getThumbLinks: vi.fn().mockResolvedValue({ links: {} }),
       getDownloadLink: vi.fn().mockResolvedValue({ url: '/download/md-1' }),
+      bindDriveFileToTextDocument: vi.fn().mockResolvedValue({
+        id: 'readme-doc',
+        slug: 'readme-doc',
+        title: 'README',
+        revision: 1,
+        alreadyBound: false,
+      }),
       listDevices: vi.fn().mockResolvedValue([]),
     },
   };
@@ -519,14 +526,15 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     expect((wFresh.vm as any).activeSection).toEqual({ kind: 'recent' });
     wFresh.unmount();
 
-    // 2. Folder -> open Markdown via MarkdownDocumentViewer "Открыть как документ" -> unmount -> remount restores folder-home
+    // 2. Folder -> open Markdown via MarkdownDocumentViewer in-place visual editor bind -> unmount -> remount restores folder-home
     const wMd = mountDashboard();
     await flushPromises();
     (wMd.vm as any).selectFolder('folder-home');
     await flushPromises();
     (wMd.vm as any).openDriveMarkdown({ id: 'md-1', name: 'README.md', folderId: 'folder-home' });
-    await (wMd.vm as any).markdownViewer.openAsDocument('# Hello', 'README');
-    expect(textDocuments.create).toHaveBeenCalled();
+    await (wMd.vm as any).markdownViewer.bindAsDocument();
+    expect(driveApi.bindDriveFileToTextDocument).toHaveBeenCalledWith('md-1');
+    expect(textDocuments.create).not.toHaveBeenCalled();
     expect(push).toHaveBeenCalledWith('/docs/readme-doc');
     wMd.unmount();
 

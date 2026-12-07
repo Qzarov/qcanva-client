@@ -46,6 +46,7 @@
           :phone-path-available="phonePathAvailable"
           @toggle="emit('toggle-menu')"
           @share="emit('share')"
+          @import-qdoc="emit('import-qdoc')"
           @download="emit('download')"
           @rename="emit('rename')"
           @phone-fetch="emit('phone-fetch')"
@@ -83,6 +84,7 @@ const emit = defineEmits<{
   open: [];
   'toggle-menu': [];
   share: [];
+  'import-qdoc': [];
   download: [];
   rename: [];
   'phone-fetch': [];

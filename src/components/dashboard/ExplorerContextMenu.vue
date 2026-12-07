@@ -204,6 +204,18 @@
       ></div>
 
       <button
+        v-if="count === 1 && canImportQdoc"
+        type="button"
+        class="explorer-ctx-item"
+        role="menuitem"
+        data-ctx-action="import-qdoc"
+        @click="onImportQdoc"
+      >
+        <FileText :size="15" aria-hidden="true" />
+        <span>{{ t('qdocImportAsMarkdown') }}</span>
+      </button>
+
+      <button
         v-if="canMoveUnified"
         type="button"
         class="explorer-ctx-item"
@@ -452,6 +464,7 @@ const props = withDefaults(defineProps<{
   canRemoveFromAlbum?: boolean;
   canFavorite?: boolean;
   canImportToQspace?: boolean;
+  canImportQdoc?: boolean;
   canMove?: boolean;
   canExportToYandex?: boolean;
   canDelete?: boolean;
@@ -476,6 +489,7 @@ const props = withDefaults(defineProps<{
   canRemoveFromAlbum: false,
   canFavorite: true,
   canImportToQspace: false,
+  canImportQdoc: false,
   canMove: true,
   canExportToYandex: false,
   canDelete: true,
@@ -497,6 +511,7 @@ const emit = defineEmits<{
   'toggle-favorite': [items: ReadonlyArray<ExplorerContextMenuItem>];
   'move-unified': [items: ReadonlyArray<ExplorerContextMenuItem>];
   'import-to-qspace': [items: ReadonlyArray<ExplorerContextMenuItem>];
+  'import-qdoc': [item: ExplorerContextMenuItem];
   move: [items: ReadonlyArray<ExplorerContextMenuItem>];
   'export-to-yandex': [items: ReadonlyArray<ExplorerContextMenuItem>];
   rename: [item: ExplorerContextMenuItem];
@@ -547,6 +562,7 @@ const removeFromAlbumLabel = computed(() => t('photosSelRemoveFromAlbum'));
 const hasSecondaryActions = computed(() =>
   Boolean(
     canMoveUnified.value
+    || (count.value === 1 && props.canImportQdoc)
     || (count.value === 1 && props.canRename)
     || props.canDownload
     || (count.value === 1 && props.canProperties),
@@ -1016,6 +1032,12 @@ function onRemoveFromAlbum(): void {
 
 function onToggleFavorite(): void {
   emit('toggle-favorite', props.items);
+  emit('close');
+}
+
+function onImportQdoc(): void {
+  const first = props.items[0];
+  if (first) emit('import-qdoc', first);
   emit('close');
 }
 

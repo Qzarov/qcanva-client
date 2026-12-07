@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isMarkdownFile } from '../dashboard/thumb-kinds';
+import { isMarkdownFile, isQdocFile } from '../dashboard/thumb-kinds';
 import {
   downloadMarkdownBlob,
   fetchMarkdownTextFromUrl,
@@ -23,6 +23,16 @@ describe('isMarkdownFile', () => {
     expect(isMarkdownFile({ name: 'video.md', kind: 'video' })).toBe(false);
     expect(isMarkdownFile({ name: 'contract.pdf', kind: 'file', mime: 'application/pdf' })).toBe(false);
     expect(isMarkdownFile({ name: 'notes.txt', kind: 'file', mime: 'text/plain' })).toBe(false);
+  });
+});
+
+describe('isQdocFile', () => {
+  it('recognizes .qdoc files case-insensitively and rejects folders or other extensions', () => {
+    expect(isQdocFile({ name: 'legacy.qdoc' })).toBe(true);
+    expect(isQdocFile({ name: 'Report.QDOC', kind: 'file' })).toBe(true);
+    expect(isQdocFile({ name: 'Archive.Qdoc', kind: 'drive-file' })).toBe(true);
+    expect(isQdocFile({ name: 'legacy.qdoc', kind: 'folder' })).toBe(false);
+    expect(isQdocFile({ name: 'notes.md', kind: 'file' })).toBe(false);
   });
 });
 
