@@ -1,7 +1,8 @@
 <template>
   <div
     ref="rootEl"
-    class="pv"
+    class="pv pv-overlay"
+    :style="touchPhysics.backdropStyle.value"
     role="dialog"
     aria-modal="true"
     :aria-label="t('photosViewerLabel')"
@@ -9,11 +10,9 @@
     tabindex="-1"
     @click="onBackdropClick"
     @keydown="onKeydown"
-    @touchstart.passive="onTouchStart"
-    @touchend.passive="onTouchEnd"
   >
     <div class="pv-main" @click="onBackdropClick">
-      <div class="pv-top" @click="onBackdropClick">
+      <div class="pv-top" :style="touchPhysics.chromeStyle.value" @click="onBackdropClick">
         <button
           type="button"
           class="pv-back"
@@ -207,6 +206,7 @@
           v-if="hasPrev"
           type="button"
           class="pv-nav pv-prev"
+          :style="touchPhysics.chromeStyle.value"
           :aria-label="t('photosPrevious')"
           data-viewer-prev
           @click.stop="emit('prev')"
@@ -275,7 +275,7 @@
           :key="item.fileId"
           ref="imgEl"
           class="pv-media"
-          :class="{ 'is-zoomed': zoom.scale > 1, 'is-gesturing': gesturing }"
+          :class="{ 'is-zoomed': zoom.scale > 1, 'is-gesturing': gesturing || touchPhysics.isGesturing.value }"
           :style="mediaStyle"
           :referrerpolicy="item.noReferrer ? 'no-referrer' : undefined"
           :src="imgSrc"
@@ -311,6 +311,7 @@
           v-if="hasNext"
           type="button"
           class="pv-nav pv-next"
+          :style="touchPhysics.chromeStyle.value"
           :aria-label="t('photosNext')"
           data-viewer-next
           @click.stop="emit('next')"
@@ -324,6 +325,7 @@
         ref="filmstripEl"
         class="pv-filmstrip"
         :class="{ 'is-dragging': filmstripDragging }"
+        :style="touchPhysics.chromeStyle.value"
         role="listbox"
         :aria-label="t('galleryFilmstrip')"
         data-viewer-filmstrip
@@ -436,6 +438,7 @@ import { spacesApi } from '../../api/spaces';
 import { matchesMedia } from '../../composables/layoutMedia';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
+import { usePhotoViewerTouchPhysics } from '../../composables/usePhotoViewerTouchPhysics';
 import { useSpaces } from '../../composables/useSpaces';
 import PhotoPanel from './PhotoPanel.vue';
 import {
@@ -1556,7 +1559,10 @@ const mediaStyle = computed<Record<string, string>>(() => {
     style.height = '100%';
     style.objectFit = 'contain';
   }
-  if (zoom.scale > 1 || zoom.x !== 0 || zoom.y !== 0) {
+  const touchTransform = touchPhysics.mediaTransformStyle.value;
+  if (Object.keys(touchTransform).length > 0) {
+    Object.assign(style, touchTransform);
+  } else if (zoom.scale > 1 || zoom.x !== 0 || zoom.y !== 0) {
     style.transform = `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`;
   }
   return style;
@@ -1628,7 +1634,6 @@ function onFullPreloadLoad(): void {
 const pointers = new Map<number, { x: number; y: number; startX: number; startY: number; hasButtons: boolean }>();
 let pinch: { distance: number; scale: number; startDistance: number } | null = null;
 let suppressBackdropClick = false;
-let touchUsedForZoom = false;
 let windowPointerListenersBound = false;
 let hasCapturedPointerId: number | null = null;
 let pointerDownOnMedia = false;
@@ -1784,6 +1789,7 @@ function onStageWheel(event: WheelEvent): void {
 }
 
 function onStagePointerDown(event: PointerEvent): void {
+  if (event.pointerType === 'touch') return;
   pointerDownOnMedia = Boolean(
     (event.target as Element | null)?.closest?.('[data-viewer-image], [data-viewer-video], .pv-codec-fallback'),
   );
@@ -1800,12 +1806,12 @@ function onStagePointerDown(event: PointerEvent): void {
     const dist = pinchDistance();
     pinch = { distance: dist, scale: zoom.scale, startDistance: dist };
     gesturing.value = true;
-    touchUsedForZoom = true;
     suppressBackdropClick = true;
   }
 }
 
 function onStagePointerMove(event: PointerEvent): void {
+  if (event.pointerType === 'touch') return;
   const id = event.pointerId ?? 1;
   const before = pointers.get(id);
   if (!before) return;
@@ -1846,7 +1852,6 @@ function onStagePointerMove(event: PointerEvent): void {
     if (!didPanSinceDown) {
       didPanSinceDown = true;
       suppressBackdropClick = true;
-      touchUsedForZoom = true;
       gesturing.value = true;
       try {
         (event.currentTarget as HTMLElement | null)?.setPointerCapture?.(id);
@@ -1864,6 +1869,7 @@ function onStagePointerMove(event: PointerEvent): void {
 }
 
 function onStagePointerUp(event: PointerEvent): void {
+  if (event.pointerType === 'touch') return;
   const id = event.pointerId ?? 1;
   pointers.delete(id);
   releaseStagePointerCapture(event.currentTarget as HTMLElement | null, id);
@@ -1883,11 +1889,34 @@ function onImageClick(): void {
 
 function onImageDblClick(event: MouseEvent): void {
   if (props.item.kind === 'video' || !imgSrc.value) return;
+  if (touchPhysics.shouldIgnoreDblClick()) return;
   pointerDownOnMedia = false;
   didPanSinceDown = false;
   if (zoom.scale > 1.01) resetZoom();
   else zoomAt(DOUBLE_TAP_SCALE, event.clientX, event.clientY);
 }
+
+const touchPhysics = usePhotoViewerTouchPhysics({
+  stageEl,
+  zoom,
+  canZoom: () => props.item.kind !== 'video' && Boolean(imgSrc.value),
+  hasPrev: () => props.hasPrev,
+  hasNext: () => props.hasNext,
+  disabled: () => albumMenuOpen.value || sideInfoOpen.value,
+  getImageFrame: (fallbackX, fallbackY) => imageFrame(fallbackX, fallbackY),
+  clampPan,
+  zoomAt,
+  resetZoom,
+  onZoomUpgrade: () => {
+    void maybeUpgradeFullRes();
+  },
+  onPrev: () => emit('prev'),
+  onNext: () => emit('next'),
+  onClose: () => emit('close'),
+  onGestureSuppressClick: () => {
+    suppressBackdropClick = true;
+  },
+});
 
 function stageCenter(): { x: number; y: number } {
   const rect = stageEl.value?.getBoundingClientRect();
@@ -1917,6 +1946,7 @@ watch(
     lastLoadedFileId = nextId;
     syncWindowAnchor(nextIndex);
     if (fileChanged) {
+      touchPhysics.reset();
       resetZoom();
       suppressBackdropClick = false;
       suppressFilmstripClick = false;
@@ -2071,28 +2101,6 @@ function onKeydown(event: KeyboardEvent): void {
   event.preventDefault();
 }
 
-let touchX: number | null = null;
-function onTouchStart(event: TouchEvent): void {
-  if ((event.target as Element | null)?.closest?.('[data-viewer-filmstrip]')) {
-    touchX = null;
-    return;
-  }
-  if (event.touches.length === 1) touchUsedForZoom = false;
-  if (zoom.scale > 1 || event.touches.length > 1) {
-    touchX = null;
-    return;
-  }
-  touchX = event.touches[0]?.clientX ?? null;
-}
-function onTouchEnd(event: TouchEvent): void {
-  if (touchX === null) return;
-  const dx = (event.changedTouches[0]?.clientX ?? touchX) - touchX;
-  touchX = null;
-  if (zoom.scale > 1 || touchUsedForZoom) return;
-  if (dx > 60 && props.hasPrev) emit('prev');
-  else if (dx < -60 && props.hasNext) emit('next');
-}
-
 let opener: HTMLElement | null = null;
 let unregisterBackHandler: (() => void) | null = null;
 
@@ -2106,6 +2114,9 @@ function onDocKeydown(event: KeyboardEvent): void {
 }
 
 onMounted(async () => {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.viewerFullscreen = '1';
+  }
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   unregisterBackHandler = registerBackHandler(() => {
     if (albumMenuOpen.value) {
@@ -2138,6 +2149,10 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   alive = false;
+  if (typeof document !== 'undefined') {
+    delete document.documentElement.dataset.viewerFullscreen;
+  }
+  touchPhysics.reset();
   unregisterBackHandler?.();
   unregisterBackHandler = null;
   imgRequest++;
@@ -2167,14 +2182,14 @@ onBeforeUnmount(() => {
   overflow: hidden;
   height: 100vh;
   height: 100dvh;
-  background: rgba(6, 10, 8, 0.72);
+  background: rgba(6, 10, 8, calc(0.72 * var(--pv-scrim-alpha, 1)));
   backdrop-filter: blur(22px) saturate(1.18);
   -webkit-backdrop-filter: blur(22px) saturate(1.18);
   color: #f0fff0;
   outline: none;
 }
 :root[data-theme='light'] .pv {
-  background: rgba(18, 28, 21, 0.56);
+  background: rgba(18, 28, 21, calc(0.56 * var(--pv-scrim-alpha, 1)));
 }
 .pv-main {
   flex: 1;
@@ -2430,6 +2445,12 @@ onBeforeUnmount(() => {
   background: rgba(255, 93, 115, 0.22);
   border-color: rgba(255, 93, 115, 0.55);
   color: #ff8a9b;
+}
+.pv-back,
+.pv-icon-btn,
+.pv-nav,
+.pv-thumb {
+  -webkit-tap-highlight-color: transparent;
 }
 .pv-back:focus-visible,
 .pv-icon-btn:focus-visible,

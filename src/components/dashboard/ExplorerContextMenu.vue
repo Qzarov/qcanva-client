@@ -1,16 +1,19 @@
 <template>
-  <div
-    v-if="isCompactSheet && isMenuVisible"
-    class="explorer-ctx-backdrop"
-    data-ctx-backdrop
-    @click.stop="emit('close')"
-  ></div>
-  <Transition name="card-menu-pop">
+  <Transition name="ctx-sheet-fade">
+    <div
+      v-if="isCompactSheet && isMenuVisible"
+      class="explorer-ctx-backdrop"
+      :style="sheetDrag.backdropStyle.value"
+      data-ctx-backdrop
+      @click.stop="emit('close')"
+    ></div>
+  </Transition>
+  <Transition :name="isCompactSheet ? 'ctx-sheet-slide' : 'card-menu-pop'">
     <div
       v-if="isMenuVisible"
       ref="menuEl"
       class="explorer-ctx-menu"
-      :class="{ 'is-sheet': isCompactSheet }"
+      :class="{ 'is-sheet': isCompactSheet, 'is-sheet-dragging': sheetDrag.isActive.value }"
       :data-ctx-sheet="isCompactSheet ? 'true' : undefined"
       role="menu"
       tabindex="-1"
@@ -23,10 +26,16 @@
       @click.stop
       @contextmenu.prevent
     >
-      <div v-if="isCompactSheet" class="explorer-ctx-handle" aria-hidden="true"></div>
+      <div v-if="isCompactSheet" class="explorer-ctx-handle" data-sheet-handle aria-hidden="true"></div>
 
+      <Transition
+        :name="isCompactSheet ? (submenuDirection === 'fwd' ? 'ctx-sheet-drill-fwd' : 'ctx-sheet-drill-back') : undefined"
+        :mode="isCompactSheet ? 'out-in' : undefined"
+        :css="isCompactSheet"
+      >
+        <div :key="isCompactSheet ? (sheetSubmenu ?? 'root') : 'desktop'" class="explorer-ctx-pane">
       <template v-if="isCompactSheet && sheetSubmenu === 'create'">
-        <div class="explorer-ctx-sheet-head">
+        <div class="explorer-ctx-sheet-head" data-sheet-handle>
           <button type="button" class="explorer-ctx-back" data-ctx-back @click="sheetSubmenu = null">
             <ArrowLeft :size="16" aria-hidden="true" />
             <span>{{ t('back') }}</span>
@@ -50,7 +59,7 @@
       </template>
 
       <template v-else-if="isCompactSheet && sheetSubmenu === 'albums'">
-        <div class="explorer-ctx-sheet-head">
+        <div class="explorer-ctx-sheet-head" data-sheet-handle>
           <button type="button" class="explorer-ctx-back" data-ctx-back @click="sheetSubmenu = null">
             <ArrowLeft :size="16" aria-hidden="true" />
             <span>{{ t('back') }}</span>
@@ -351,6 +360,8 @@
         </button>
       </template>
       </template>
+        </div>
+      </Transition>
     </div>
   </Transition>
 
@@ -513,6 +524,7 @@ import {
 } from '@lucide/vue';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
+import { useSheetDragPhysics } from '../../composables/useSheetDragPhysics';
 import { useTouchDevice } from '../../composables/useTouchDevice';
 
 const props = withDefaults(defineProps<{
@@ -602,6 +614,7 @@ const createFlyoutEl = ref<HTMLElement | null>(null);
 const albumsOpen = ref(false);
 const createOpen = ref(false);
 const sheetSubmenu = ref<null | 'create' | 'albums'>(null);
+const submenuDirection = ref<'fwd' | 'back'>('fwd');
 
 const CREATE_ICON_MAP: Record<ExplorerContextCreateIcon, Component> = {
   folder: FolderPlus,
@@ -632,6 +645,12 @@ let lastCreatePointerType = '';
 
 const count = computed(() => props.items.length);
 const isMenuVisible = computed(() => Boolean(props.open && (props.emptyArea || count.value === 1)));
+const sheetDragEnabled = computed(() => isCompactSheet.value && isMenuVisible.value);
+const sheetDrag = useSheetDragPhysics({
+  sheetEl: menuEl,
+  enabled: sheetDragEnabled,
+  onClose: () => emit('close'),
+});
 const hasCreateMenu = computed(() => Boolean(props.canCreate && props.createOptions && props.createOptions.length > 0));
 const canMoveUnified = computed(() =>
   Boolean(props.canMove || props.canImportToQspace || props.canExportToYandex),
@@ -656,7 +675,7 @@ const hasSecondaryActions = computed(() =>
 );
 
 const positionStyle = computed(() => {
-  if (isCompactSheet.value) return {};
+  if (isCompactSheet.value) return sheetDrag.sheetStyle.value;
   const vw = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 800;
   const w = measured.value.w;
@@ -938,11 +957,13 @@ function clearBackHandler(): void {
 
 watch(isMenuVisible, (visible) => {
   sheetSubmenu.value = null;
+  submenuDirection.value = 'fwd';
   closeAlbumsFlyout();
   closeCreateFlyout();
   lastAlbumPointerType = '';
   lastCreatePointerType = '';
   if (visible) {
+    sheetDrag.reset();
     attachListeners();
     focusAndMeasureMenu();
     clearBackHandler();
@@ -961,7 +982,8 @@ watch(isMenuVisible, (visible) => {
   }
 }, { immediate: true });
 
-watch(sheetSubmenu, () => {
+watch(sheetSubmenu, (next) => {
+  submenuDirection.value = next ? 'fwd' : 'back';
   if (!isMenuVisible.value || !isCompactSheet.value) return;
   markPointerInside();
   void nextTick(() => {
@@ -1443,5 +1465,74 @@ function onRefresh(): void {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.explorer-ctx-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.explorer-ctx-item,
+.explorer-ctx-back {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ctx-sheet-fade-enter-active,
+.ctx-sheet-fade-leave-active {
+  transition: opacity 200ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.ctx-sheet-fade-enter-from,
+.ctx-sheet-fade-leave-to {
+  opacity: 0;
+}
+
+.ctx-sheet-slide-enter-active {
+  transition: transform 260ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.ctx-sheet-slide-leave-active {
+  transition: transform 200ms cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+.ctx-sheet-slide-enter-from,
+.ctx-sheet-slide-leave-to {
+  transform: translate3d(0, 100%, 0);
+}
+
+.ctx-sheet-drill-fwd-enter-active,
+.ctx-sheet-drill-fwd-leave-active,
+.ctx-sheet-drill-back-enter-active,
+.ctx-sheet-drill-back-leave-active {
+  transition:
+    opacity 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ctx-sheet-drill-fwd-enter-from {
+  opacity: 0;
+  transform: translate3d(18px, 0, 0);
+}
+.ctx-sheet-drill-fwd-leave-to {
+  opacity: 0;
+  transform: translate3d(-14px, 0, 0);
+}
+.ctx-sheet-drill-back-enter-from {
+  opacity: 0;
+  transform: translate3d(-18px, 0, 0);
+}
+.ctx-sheet-drill-back-leave-to {
+  opacity: 0;
+  transform: translate3d(14px, 0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ctx-sheet-fade-enter-active,
+  .ctx-sheet-fade-leave-active,
+  .ctx-sheet-slide-enter-active,
+  .ctx-sheet-slide-leave-active,
+  .ctx-sheet-drill-fwd-enter-active,
+  .ctx-sheet-drill-fwd-leave-active,
+  .ctx-sheet-drill-back-enter-active,
+  .ctx-sheet-drill-back-leave-active {
+    transition: none;
+  }
 }
 </style>
