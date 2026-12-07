@@ -149,6 +149,7 @@ export type UnifiedMoveSourceOrigin = 'qspace' | 'yandex' | 'mixed';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { ChevronDown, ChevronRight, Cloud, Folder, Home, X } from '@lucide/vue';
 import { yandexDisk, type YandexItem } from '../../api/yandexDisk';
+import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 
 type SelectedTarget =
@@ -458,6 +459,8 @@ function detachKeyListener(): void {
   window.removeEventListener('keydown', onWindowKeydown, true);
 }
 
+let unregisterBack: (() => void) | null = null;
+
 watch(
   () => props.open,
   (isOpen) => {
@@ -465,12 +468,20 @@ watch(
       previouslyFocused = document.activeElement as HTMLElement | null;
       initSelectionOnOpen();
       attachKeyListener();
+      if (!unregisterBack) {
+        unregisterBack = registerBackHandler(() => {
+          if (!props.busy) emit('close');
+          return true;
+        });
+      }
       void nextTick(() => {
         const selectedEl = dialogEl.value?.querySelector<HTMLElement>('.ump-row.is-selected');
         (selectedEl ?? dialogEl.value)?.focus?.();
       });
     } else {
       detachKeyListener();
+      unregisterBack?.();
+      unregisterBack = null;
       if (previouslyFocused && typeof previouslyFocused.focus === 'function' && document.contains(previouslyFocused)) {
         previouslyFocused.focus();
       }
@@ -482,6 +493,8 @@ watch(
 
 onBeforeUnmount(() => {
   detachKeyListener();
+  unregisterBack?.();
+  unregisterBack = null;
 });
 </script>
 

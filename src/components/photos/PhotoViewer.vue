@@ -434,6 +434,7 @@ import { downloadDriveFile, driveApi, formatFileSize, resolveDownloadUrl, withIn
 import { isPhotosMock, renditionUrl, type Album } from '../../api/photos';
 import { spacesApi } from '../../api/spaces';
 import { matchesMedia } from '../../composables/layoutMedia';
+import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
 import PhotoPanel from './PhotoPanel.vue';
@@ -2093,6 +2094,7 @@ function onTouchEnd(event: TouchEvent): void {
 }
 
 let opener: HTMLElement | null = null;
+let unregisterBackHandler: (() => void) | null = null;
 
 function onDocKeydown(event: KeyboardEvent): void {
   if (!rootEl.value) return;
@@ -2105,6 +2107,18 @@ function onDocKeydown(event: KeyboardEvent): void {
 
 onMounted(async () => {
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  unregisterBackHandler = registerBackHandler(() => {
+    if (albumMenuOpen.value) {
+      closeAlbumMenu(true);
+      return true;
+    }
+    if (sideInfoOpen.value) {
+      closeSideInfo();
+      return true;
+    }
+    emit('close');
+    return true;
+  });
   measureStageContentBox();
   if (typeof ResizeObserver !== 'undefined' && stageEl.value) {
     stageResizeObserver = new ResizeObserver(measureStageContentBox);
@@ -2124,6 +2138,8 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   alive = false;
+  unregisterBackHandler?.();
+  unregisterBackHandler = null;
   imgRequest++;
   videoRequest++;
   fullRequest++;
@@ -2645,21 +2661,18 @@ onBeforeUnmount(() => {
 
 @media (max-width: 640px) {
   .pv-top {
-    padding: 8px 10px;
+    padding: max(10px, env(safe-area-inset-top, 0px)) 10px 8px;
     gap: 6px;
   }
   .pv-back {
-    padding: 6px 8px;
+    padding: 0 10px;
+    justify-content: center;
   }
   .pv-back span {
     display: none;
   }
   .pv-actions {
-    gap: 2px;
-  }
-  .pv-icon-btn {
-    width: 32px;
-    height: 32px;
+    gap: 3px;
   }
   .pv-title-center {
     text-align: left;
@@ -2684,10 +2697,50 @@ onBeforeUnmount(() => {
   .pv-nav {
     display: none;
   }
+  .pv-filmstrip {
+    padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
+  }
   .pv-side {
     position: fixed;
     inset: 0 0 0 auto;
     z-index: 5;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    box-sizing: border-box;
+  }
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .pv-back,
+  .pv-icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .pv-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .pv-actions {
+    gap: 3px;
+  }
+}
+
+@media (max-width: 520px) {
+  .pv-top {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .pv-title-center {
+    order: 3;
+    flex: 1 0 100%;
+    text-align: left;
+  }
+  .pv-album-wrap {
+    position: static;
+  }
+  .pv-album-menu {
+    right: 10px;
+    top: calc(max(10px, env(safe-area-inset-top, 0px)) + 54px);
   }
 }
 

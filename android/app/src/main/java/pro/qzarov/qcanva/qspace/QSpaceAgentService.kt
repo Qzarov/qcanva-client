@@ -1,6 +1,7 @@
 package pro.qzarov.qcanva.qspace
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
@@ -9,6 +10,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
@@ -16,6 +18,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.util.Log
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
@@ -27,6 +30,7 @@ import pro.qzarov.qcanva.MainActivity
 import pro.qzarov.qcanva.R
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 /**
  * Keeps the storage node running while the phone serves and receives files
@@ -57,6 +61,7 @@ class QSpaceAgentService : Service() {
         private const val NETWORK_DEBOUNCE_MS = 1_000L
         private const val START_RETRY_FIRST_MS = 30_000L
         private const val START_RETRY_MAX_MS = 15 * 60_000L
+        private const val TRANSFER_WAKELOCK_TIMEOUT_MS = 10 * 60_000L
 
         @Volatile
         var isAlive = false
@@ -78,30 +83,51 @@ class QSpaceAgentService : Service() {
     private lateinit var worker: ExecutorService
     private val main = Handler(Looper.getMainLooper())
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var transferWakeLock: PowerManager.WakeLock? = null
+    private var transferWifiLock: WifiManager.WifiLock? = null
+    private val lockGuard = Any()
+    private val releaseTransferLocksTimeout = Runnable { releaseTransferLocks() }
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val networkFilter = NetworkChangeFilter()
     private var lastText: String = ""
     private var paused = false
 
+    @Volatile
+    private var destroyed = false
+
+    @Volatile
+    private var sessionGen: Long = 0L
+
     private val onEvent: (JSONObject) -> Unit = { event ->
-        when (event.optString("type")) {
-            "cycleFinished", "paused", "resumed", "state", "error", "downloadFinished" ->
-                worker.execute { refreshNotification() }
+        if (!destroyed) {
+            when (event.optString("type")) {
+                "downloadProgress", "uploadProgress" -> {
+                    acquireTransferLocks()
+                }
+                "cycleFinished", "paused", "resumed", "state", "error", "stopped",
+                "downloadFinished", "uploadFinished" ->
+                    postWorker { refreshNotification() }
+            }
         }
     }
 
     private val networkChanged = Runnable {
-        worker.execute { if (AgentHolder.isRunning) AgentHolder.networkChanged() else startNode() }
+        postWorker {
+            if (AgentHolder.isRunning) AgentHolder.networkChanged() else startNode()
+        }
     }
 
     /** Pause before the next start attempt; touched only on [worker]. */
     private var startRetryMs = START_RETRY_FIRST_MS
-    private val retryStart = Runnable { worker.execute { startNode() } }
+    private val retryStart = Runnable { postWorker { startNode() } }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        destroyed = false
         isAlive = true
+        sessionGen = AgentHolder.nextGeneration()
         worker = Executors.newSingleThreadExecutor { r -> Thread(r, "qspace-service") }
         lastText = getString(R.string.qspace_notification_starting)
         NotificationManagerCompat.from(this).createNotificationChannel(
@@ -132,8 +158,8 @@ class QSpaceAgentService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
-            ACTION_PAUSE -> worker.execute { command { AgentHolder.withNode(this) { it.pause() } } }
-            ACTION_RESUME -> worker.execute { command { AgentHolder.withNode(this) { it.resume() } } }
+            ACTION_PAUSE -> postWorker { command { AgentHolder.withNode(this) { it.pause() } } }
+            ACTION_RESUME -> postWorker { command { AgentHolder.withNode(this) { it.resume() } } }
             else -> {
                 // ACTION_START, or a null intent when the system restarts us.
                 if (!AgentHolder.shouldRun(this)) {
@@ -143,7 +169,7 @@ class QSpaceAgentService : Service() {
                 }
                 acquireMulticastLock()
                 registerNetworkCallback()
-                worker.execute { startNode() }
+                postWorker { startNode() }
             }
         }
         return START_STICKY
@@ -151,22 +177,40 @@ class QSpaceAgentService : Service() {
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         // connectedDevice has no time limit today; if a future Android adds
-        // one, stop cleanly instead of being killed with an exception.
+        // one, stop unconditionally instead of stopSelf(startId) so a newer
+        // startId cannot prevent teardown and trigger ForegroundServiceDidNotStopInTimeException.
         Log.w(TAG, "foreground service timeout for type $fgsType")
+        releaseTransferLocks()
         stopSelf()
     }
 
     override fun onDestroy() {
+        destroyed = true
         isAlive = false
         AgentHolder.removeListener(onEvent)
+        unregisterNetworkCallback()
         main.removeCallbacks(networkChanged)
         main.removeCallbacks(retryStart)
-        unregisterNetworkCallback()
+        main.removeCallbacks(releaseTransferLocksTimeout)
+        releaseTransferLocks()
         releaseMulticastLock()
-        // Stopping joins the sync thread: not on the main thread.
-        worker.execute { AgentHolder.stopNode() }
+        // Serialized and generation-guarded in AgentHolder so a rapid
+        // stop -> start never lets this teardown stop the new service's node.
+        AgentHolder.stopNodeAsyncIfGeneration(sessionGen)
         worker.shutdown()
         super.onDestroy()
+    }
+
+    private fun postWorker(block: () -> Unit) {
+        if (destroyed) return
+        try {
+            worker.execute {
+                if (destroyed) return@execute
+                block()
+            }
+        } catch (_: RejectedExecutionException) {
+            // Service is tearing down; ignore trailing callbacks safely.
+        }
     }
 
     /**
@@ -178,12 +222,16 @@ class QSpaceAgentService : Service() {
     private fun startNode() {
         main.removeCallbacks(retryStart)
         if (!AgentHolder.isRunning && AgentHolder.shouldRun(this)) {
+            acquireTransferLocks()
             try {
                 AgentHolder.startNode(this)
                 startRetryMs = START_RETRY_FIRST_MS
             } catch (e: Exception) {
+                releaseTransferLocks()
                 Log.e(TAG, "node failed to start, next try in ${startRetryMs / 1000} s", e)
-                main.postDelayed(retryStart, startRetryMs)
+                if (!destroyed) {
+                    main.postDelayed(retryStart, startRetryMs)
+                }
                 startRetryMs = (startRetryMs * 2).coerceAtMost(START_RETRY_MAX_MS)
             }
         }
@@ -201,8 +249,10 @@ class QSpaceAgentService : Service() {
 
     /** Runs on [worker]: reading the status touches SQLite. */
     private fun refreshNotification() {
+        if (destroyed) return
         var text: String
         paused = false
+        var transferActive = false
         try {
             val status = if (AgentHolder.isRunning) AgentHolder.withNode(this) { it.status() } else null
             text = when {
@@ -212,15 +262,29 @@ class QSpaceAgentService : Service() {
                     paused = true
                     getString(R.string.qspace_notification_paused)
                 }
-                else -> getString(
-                    R.string.qspace_notification_running,
-                    status.optLong("synced"),
-                    status.optLong("files"),
-                )
+                else -> {
+                    val dlQueue = status.optLong("downloadQueueLen")
+                    val pendingDl = status.optLong("pendingDownloadFiles")
+                    val pendingUl = status.optLong("pendingUploadFiles")
+                    val activeUl = status.optJSONArray("uploadActiveFiles")?.length() ?: 0
+                    transferActive = dlQueue > 0 || pendingDl > 0 || pendingUl > 0 || activeUl > 0
+                    getString(
+                        R.string.qspace_notification_running,
+                        status.optLong("synced"),
+                        status.optLong("files"),
+                    )
+                }
             }
         } catch (e: Exception) {
             text = getString(R.string.qspace_notification_error, e.message ?: "")
         }
+
+        if (transferActive && !paused) {
+            acquireTransferLocks()
+        } else {
+            releaseTransferLocks()
+        }
+
         lastText = text
         // Without POST_NOTIFICATIONS the service still runs; the notification
         // is only hidden from the shade.
@@ -259,13 +323,15 @@ class QSpaceAgentService : Service() {
             .build()
     }
 
-    private fun serviceIntent(action: String, requestCode: Int): PendingIntent =
-        PendingIntent.getService(
-            this,
-            requestCode,
-            Intent(this, QSpaceAgentService::class.java).setAction(action),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
+    private fun serviceIntent(action: String, requestCode: Int): PendingIntent {
+        val intent = Intent(this, QSpaceAgentService::class.java).setAction(action)
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PendingIntent.getForegroundService(this, requestCode, intent, flags)
+        } else {
+            PendingIntent.getService(this, requestCode, intent, flags)
+        }
+    }
 
     private fun acquireMulticastLock() {
         if (multicastLock != null) return
@@ -283,15 +349,115 @@ class QSpaceAgentService : Service() {
         multicastLock = null
     }
 
+    /**
+     * Holds a bounded PARTIAL_WAKE_LOCK + WifiLock only while sync transfers
+     * are active, preventing Doze from stalling mid-blob downloads/uploads.
+     */
+    @SuppressLint("WakelockTimeout")
+    private fun acquireTransferLocks() {
+        synchronized(lockGuard) {
+            if (destroyed) return
+            if (transferWakeLock == null) {
+                transferWakeLock = (getSystemService(Context.POWER_SERVICE) as? PowerManager)
+                    ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "qcanva:qspace-sync")
+                    ?.apply { setReferenceCounted(false) }
+            }
+            try {
+                transferWakeLock?.acquire(TRANSFER_WAKELOCK_TIMEOUT_MS)
+            } catch (e: Exception) {
+                Log.w(TAG, "cannot acquire transfer wake lock", e)
+            }
+            if (transferWifiLock == null) {
+                @Suppress("DEPRECATION")
+                val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    WifiManager.WIFI_MODE_FULL
+                }
+                transferWifiLock = (applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager)
+                    ?.createWifiLock(mode, "qcanva:qspace-sync")
+                    ?.apply { setReferenceCounted(false) }
+            }
+            try {
+                if (transferWifiLock?.isHeld == false) transferWifiLock?.acquire()
+            } catch (e: Exception) {
+                Log.w(TAG, "cannot acquire transfer wifi lock", e)
+            }
+            main.removeCallbacks(releaseTransferLocksTimeout)
+            main.postDelayed(releaseTransferLocksTimeout, TRANSFER_WAKELOCK_TIMEOUT_MS)
+        }
+    }
+
+    private fun releaseTransferLocks() {
+        synchronized(lockGuard) {
+            main.removeCallbacks(releaseTransferLocksTimeout)
+            try { transferWakeLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) {}
+            try { transferWifiLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) {}
+        }
+    }
+
     private fun registerNetworkCallback() {
         if (networkCallback != null) return
         val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        // Seed initial fingerprint from the current active network (or offline
+        // sentinel when booting without network so the first onAvailable triggers).
+        val active = cm.activeNetwork
+        if (active != null) {
+            val caps = cm.getNetworkCapabilities(active)
+            val lp = cm.getLinkProperties(active)
+            networkFilter.seed(
+                networkHandle = active.networkHandle,
+                transports = caps?.let(::transportMask) ?: 0,
+                validated = caps?.let(::isValidatedInternet) ?: false,
+                interfaceName = lp?.interfaceName,
+                addresses = lp?.let(::linkAddressList) ?: emptyList(),
+            )
+        } else {
+            networkFilter.seed(
+                networkHandle = -1L,
+                transports = 0,
+                validated = false,
+                interfaceName = null,
+                addresses = emptyList(),
+            )
+        }
         // Native code does not see Wi-Fi <-> mobile switches; iroh needs to be
-        // told so it rebinds sockets and re-probes paths.
+        // told when the network handle, transport, validation, or IP addresses
+        // actually change — NOT on every Samsung One UI RSSI/bandwidth tick.
         val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) = scheduleNetworkChanged()
-            override fun onLost(network: Network) = scheduleNetworkChanged()
-            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = scheduleNetworkChanged()
+            override fun onAvailable(network: Network) {
+                if (networkFilter.onAvailable(network.networkHandle)) {
+                    scheduleNetworkChanged()
+                }
+            }
+
+            override fun onLost(network: Network) {
+                if (networkFilter.onLost(network.networkHandle)) {
+                    scheduleNetworkChanged()
+                }
+            }
+
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (networkFilter.onCapabilitiesChanged(
+                        network.networkHandle,
+                        transportMask(caps),
+                        isValidatedInternet(caps),
+                    )
+                ) {
+                    scheduleNetworkChanged()
+                }
+            }
+
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+                if (networkFilter.onLinkPropertiesChanged(
+                        network.networkHandle,
+                        linkProperties.interfaceName,
+                        linkAddressList(linkProperties),
+                    )
+                ) {
+                    scheduleNetworkChanged()
+                }
+            }
         }
         try {
             cm.registerDefaultNetworkCallback(callback)
@@ -311,7 +477,24 @@ class QSpaceAgentService : Service() {
         }
     }
 
+    private fun transportMask(caps: NetworkCapabilities): Int {
+        var mask = 0
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) mask = mask or NetworkChangeFilter.TRANSPORT_WIFI
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) mask = mask or NetworkChangeFilter.TRANSPORT_CELLULAR
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) mask = mask or NetworkChangeFilter.TRANSPORT_ETHERNET
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) mask = mask or NetworkChangeFilter.TRANSPORT_VPN
+        return mask
+    }
+
+    private fun isValidatedInternet(caps: NetworkCapabilities): Boolean =
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+
+    private fun linkAddressList(lp: LinkProperties): List<String> =
+        lp.linkAddresses.mapNotNull { it.address?.hostAddress }.sorted()
+
     private fun scheduleNetworkChanged() {
+        if (destroyed) return
         main.removeCallbacks(networkChanged)
         main.postDelayed(networkChanged, NETWORK_DEBOUNCE_MS)
     }

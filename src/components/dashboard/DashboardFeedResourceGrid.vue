@@ -4,10 +4,11 @@
       v-if="item.type === 'canvas'"
       :data-select-key="isLoggedIn ? selectionKey(item) : undefined"
       :data-selected="isSelected(item) || undefined"
-      :draggable="isLoggedIn || undefined"
+      :draggable="(isLoggedIn && !isCoarse) || undefined"
       class="canvas-card"
       :class="{ 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes(selectionKey(item))) }"
       tabindex="0"
+      @click="onCardClick($event, () => emit('open-canvas', item.slug || item.id))"
       @dblclick="onCardDblClick($event, () => emit('open-canvas', item.slug || item.id))"
       @keydown.enter.prevent="onCardEnter($event, () => emit('open-canvas', item.slug || item.id))"
       @contextmenu.prevent.stop="emit('contextmenu', $event, item)"
@@ -43,10 +44,11 @@
       v-else-if="item.type === 'html-document'"
       :data-select-key="isLoggedIn ? selectionKey(item) : undefined"
       :data-selected="isSelected(item) || undefined"
-      :draggable="isLoggedIn || undefined"
+      :draggable="(isLoggedIn && !isCoarse) || undefined"
       class="canvas-card html-doc-card"
       :class="{ 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes(selectionKey(item))) }"
       tabindex="0"
+      @click="onCardClick($event, () => emit('open-html', item.slug || item.id))"
       @dblclick="onCardDblClick($event, () => emit('open-html', item.slug || item.id))"
       @keydown.enter.prevent="onCardEnter($event, () => emit('open-html', item.slug || item.id))"
       @contextmenu.prevent.stop="emit('contextmenu', $event, item)"
@@ -82,10 +84,11 @@
       v-else
       :data-select-key="isLoggedIn ? selectionKey(item) : undefined"
       :data-selected="isSelected(item) || undefined"
-      :draggable="isLoggedIn || undefined"
+      :draggable="(isLoggedIn && !isCoarse) || undefined"
       class="canvas-card html-doc-card"
       :class="{ 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes(selectionKey(item))) }"
       tabindex="0"
+      @click="onCardClick($event, () => emit('open-text', item.slug || item.id))"
       @dblclick="onCardDblClick($event, () => emit('open-text', item.slug || item.id))"
       @keydown.enter.prevent="onCardEnter($event, () => emit('open-text', item.slug || item.id))"
       @contextmenu.prevent.stop="emit('contextmenu', $event, item)"
@@ -124,6 +127,7 @@ import { computed } from 'vue';
 import { Folder } from '@lucide/vue';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
 import { useI18n } from '../../composables/useI18n';
+import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
 import DashboardResourceMenu from './DashboardResourceMenu.vue';
 import ResourceThumb from './ResourceThumb.vue';
 import ResourceIcon from '../ResourceIcon.vue';
@@ -159,6 +163,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const { isCoarse } = useTouchDevice();
 const dnd = useExplorerGroupDnd();
 const menuId = (item: any) => `${props.scope}:${item.type}:${item.id}`;
 const isMultiSelected = computed(() => {
@@ -173,6 +178,11 @@ function stripTagPrefix(name: string): string {
 function onManageClick(event: MouseEvent, item: FeedResourceItem): void {
   emit('open-context-menu', { event, item });
   emit('toggle-menu', menuId(item), event);
+}
+
+function onCardClick(event: MouseEvent, openFn: () => void): void {
+  if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu')) return;
+  if (isTouchInteraction(event)) openFn();
 }
 
 function onCardDblClick(event: MouseEvent, openFn: () => void): void {

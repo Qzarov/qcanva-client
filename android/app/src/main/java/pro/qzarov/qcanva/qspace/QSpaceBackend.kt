@@ -33,6 +33,8 @@ interface QSpaceNodeHandle : AutoCloseable {
     fun stop()
     fun status(): JSONObject
     fun syncNow()
+    fun retrySync()
+    fun setAppForeground(foreground: Boolean)
     fun pause()
     fun resume(): Boolean
     fun fetch(path: String): JSONObject

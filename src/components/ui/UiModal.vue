@@ -20,6 +20,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue';
+import { useBackHandler } from '../../composables/useBackHandler';
 
 defineOptions({ inheritAttrs: false });
 
@@ -30,6 +31,11 @@ defineProps<{
 
 const emit = defineEmits<{ close: [] }>();
 const root = ref<HTMLElement | null>(null);
+
+useBackHandler(() => {
+  emit('close');
+  return true;
+});
 
 defineExpose({ root });
 </script>

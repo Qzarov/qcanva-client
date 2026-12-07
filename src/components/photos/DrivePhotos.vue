@@ -373,10 +373,10 @@
       </Transition>
     </div>
 
-    <!-- Floating Horizontal Action Bar for Gallery Multi-Select (selected.size > 1) -->
+    <!-- Floating Horizontal Action Bar for Gallery Multi-Select (selected.size > 1 on desktop; mobile uses thumb-zone dp-selection-bar) -->
     <Transition name="dp-multiselect-pop">
       <div
-        v-if="selected.size > 1"
+        v-if="selected.size > 1 && !isCompactSheet"
         ref="multiselectBarEl"
         class="dp-multiselect-bar"
         :class="{ 'is-pulsing': multiselectBarPulse }"
@@ -466,21 +466,72 @@
     </Transition>
 
     <!-- Single-item Gallery Right-Click Context Menu (disabled when selected.size > 1) -->
+    <div
+      v-if="ctxMenu && selected.size <= 1 && isCompactSheet"
+      class="dp-ctx-backdrop"
+      data-gallery-ctx-backdrop
+      @click="closeCtxMenu"
+    ></div>
     <Transition name="card-menu-pop">
       <div
         v-if="ctxMenu && selected.size <= 1"
         ref="ctxMenuEl"
         class="dp-ctx-menu"
+        :class="{ 'is-sheet': isCompactSheet }"
         role="menu"
         tabindex="-1"
         data-testid="gallery-context-menu"
-        :style="{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }"
+        :data-gallery-ctx-sheet="isCompactSheet ? 'true' : undefined"
+        :style="isCompactSheet ? undefined : { left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }"
         @click.stop
         @pointerdown="markPointerInsideCtx"
         @mousedown="markPointerInsideCtx"
         @focusout="onCtxFocusOut"
       >
-        <template v-if="ctxIsYandex">
+        <div v-if="isCompactSheet" class="dp-ctx-sheet-handle" aria-hidden="true"></div>
+
+        <template v-if="isCompactSheet && ctxAlbumsOpen">
+          <div class="dp-ctx-sheet-subhead">
+            <button
+              type="button"
+              class="dp-ctx-sheet-back"
+              data-ctx-back
+              @click="closeCtxAlbumsFlyout(true)"
+            >
+              <ChevronLeft :size="16" aria-hidden="true" />
+              <span>{{ t('galleryBack') }}</span>
+            </button>
+            <span class="dp-ctx-sheet-subtitle">{{ t('explorerAddToAlbum') }}</span>
+          </div>
+          <div v-if="ctxAlbumsList.length" class="dp-ctx-sheet-scroll">
+            <button
+              v-for="alb in ctxAlbumsList"
+              :key="alb.id"
+              type="button"
+              role="menuitem"
+              class="dp-ctx-item dp-ctx-sub-item"
+              :data-gallery-ctx-album="alb.id"
+              @click="ctxAddToAlbum(alb.id)"
+            >
+              <span class="dp-ctx-dot" aria-hidden="true"></span>
+              <span class="dp-ctx-sub-name">{{ alb.name }}</span>
+              <Check v-if="ctxSingleItemAlbumIds.has(alb.id)" :size="13" class="dp-ctx-check" aria-hidden="true" />
+            </button>
+          </div>
+          <div v-if="ctxAlbumsList.length" class="dp-ctx-sep" role="separator"></div>
+          <button
+            type="button"
+            role="menuitem"
+            class="dp-ctx-item dp-ctx-sub-item dp-ctx-new-album"
+            data-gallery-ctx-new-album
+            @click="ctxCreateAlbumAndAdd"
+          >
+            <Plus :size="14" aria-hidden="true" />
+            <span class="dp-ctx-sub-name">{{ t('photosPanelNewAlbum') }}</span>
+          </button>
+        </template>
+
+        <template v-else-if="ctxIsYandex">
           <button type="button" role="menuitem" class="dp-ctx-item" data-ctx-open @click="ctxOpenViewer">
             <Eye :size="14" aria-hidden="true" />
             <span>{{ t('photosOpen') }}</span>
@@ -700,7 +751,7 @@
     <Teleport to="body">
       <Transition name="ctx-flyout-pop">
         <div
-          v-if="ctxMenu && ctxAlbumsOpen"
+          v-if="ctxMenu && ctxAlbumsOpen && !isCompactSheet"
           ref="ctxFlyoutEl"
           class="dp-ctx-flyout"
           role="menu"
@@ -748,6 +799,67 @@
         </div>
       </Transition>
     </Teleport>
+
+    <div
+      v-if="isCompactSheet && selected.size >= 1 && !viewerItem"
+      class="dp-selection-bar"
+      role="region"
+      :aria-label="t('selectionActions')"
+      data-gallery-selection-bar
+    >
+      <button
+        type="button"
+        class="dp-sel-bar-btn dp-sel-bar-clear"
+        data-gallery-sel-clear
+        :aria-label="t('clearSelection')"
+        :title="t('clearSelection')"
+        @click="clearSelection"
+      >
+        <X :size="18" aria-hidden="true" />
+        <span class="dp-sel-bar-count">{{ selected.size }}</span>
+      </button>
+      <span class="dp-sel-bar-sep" aria-hidden="true"></span>
+      <button
+        type="button"
+        class="dp-sel-bar-btn"
+        data-gallery-sel-share
+        :aria-label="t('galleryShare')"
+        :title="t('galleryShare')"
+        @click="mobileShareSelected"
+      >
+        <Share2 :size="18" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        class="dp-sel-bar-btn"
+        data-gallery-sel-album
+        :aria-label="t('galleryAddToAlbum')"
+        :title="t('galleryAddToAlbum')"
+        @click="mobileAlbumSelected"
+      >
+        <FolderPlus :size="18" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        class="dp-sel-bar-btn"
+        data-gallery-sel-download
+        :aria-label="t('photosDownload')"
+        :title="t('photosDownload')"
+        @click="mobileDownloadSelected"
+      >
+        <Download :size="18" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        class="dp-sel-bar-btn danger"
+        data-gallery-sel-delete
+        :aria-label="t('delete')"
+        :title="t('delete')"
+        @click="mobileDeleteSelected"
+      >
+        <Trash2 :size="18" aria-hidden="true" />
+      </button>
+    </div>
 
     <PhotoViewer
       v-if="viewerItem"
@@ -887,8 +999,10 @@ import {
   useExplorerLayoutPrefs,
 } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n, type MessageKey } from '../../composables/useI18n';
+import { registerBackHandler } from '../../composables/useBackHandler';
 import { useSpaces } from '../../composables/useSpaces';
 import { useToast } from '../../composables/useToast';
+import { useTouchDevice } from '../../composables/useTouchDevice';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import {
   getCachedYandexFolder,
@@ -1004,6 +1118,7 @@ const homeFolderLabel = computed(() => {
   return locale.value === 'ru' ? 'Домашняя' : 'Home';
 });
 const toast = useToast();
+const { isCompactSheet } = useTouchDevice();
 const view = usePhotosView();
 const prefs = useExplorerLayoutPrefs();
 const { spaces, load: loadSpaces } = useSpaces();
@@ -2651,7 +2766,14 @@ watch(
   moveOpen,
   (open) => {
     if (open) moveExcl.value = actions.moveExclusion();
-    else ctxActionTargets.value = null;
+    else if (!actions.albumMenuOpen.value) ctxActionTargets.value = null;
+  },
+  { flush: 'sync' },
+);
+watch(
+  () => actions.albumMenuOpen.value,
+  (open) => {
+    if (!open && !moveOpen.value) ctxActionTargets.value = null;
   },
   { flush: 'sync' },
 );
@@ -2775,11 +2897,23 @@ async function preloadCtxAlbums(): Promise<void> {
 function openCtxAlbumsFlyout(byHover: boolean, focusFirst = false): void {
   cancelCloseCtxAlbums();
   const wasOpen = ctxAlbumsOpen.value;
+  if (isCompactSheet.value) {
+    ctxMenuEl.value?.focus({ preventScroll: true });
+  }
   ctxAlbumsOpen.value = true;
   if (byHover) ctxAlbumsOpenedByHover = true;
   else if (!wasOpen) ctxAlbumsOpenedByHover = false;
   if (!ctxAlbumsLoaded && !ctxAlbumsLoading) {
     void preloadCtxAlbums();
+  }
+  if (isCompactSheet.value) {
+    void nextTick(() => {
+      const targetBtn = focusFirst
+        ? ctxMenuEl.value?.querySelector<HTMLButtonElement>('button[role="menuitem"]')
+        : ctxMenuEl.value?.querySelector<HTMLButtonElement>('[data-ctx-back]');
+      (targetBtn ?? ctxMenuEl.value)?.focus({ preventScroll: true });
+    });
+    return;
   }
   measureCtxFlyout();
   void nextTick(() => {
@@ -2793,10 +2927,19 @@ function openCtxAlbumsFlyout(byHover: boolean, focusFirst = false): void {
 
 function closeCtxAlbumsFlyout(returnFocus = false): void {
   cancelCloseCtxAlbums();
+  if (isCompactSheet.value) {
+    ctxMenuEl.value?.focus({ preventScroll: true });
+  }
   ctxAlbumsOpen.value = false;
   ctxAlbumsOpenedByHover = false;
   if (returnFocus) {
-    ctxAlbumTriggerEl.value?.focus({ preventScroll: true });
+    if (isCompactSheet.value) {
+      void nextTick(() => {
+        ctxAlbumTriggerEl.value?.focus({ preventScroll: true });
+      });
+    } else {
+      ctxAlbumTriggerEl.value?.focus({ preventScroll: true });
+    }
   }
 }
 
@@ -3054,7 +3197,7 @@ function onCtxAlbumTriggerPointerEnter(e: PointerEvent): void {
 }
 
 function onCtxAlbumTriggerEnter(): void {
-  if (ctxLastAlbumPointerType === 'touch') return;
+  if (ctxLastAlbumPointerType === 'touch' || isCompactSheet.value) return;
   openCtxAlbumsFlyout(true);
 }
 
@@ -3627,6 +3770,37 @@ async function deleteSelectedAction(): Promise<void> {
   await deleteFileIds([...selected.value]);
 }
 
+async function mobileShareSelected(): Promise<void> {
+  const ids = [...selected.value];
+  if (ids.length === 0) return;
+  const first = findLoadedItem(ids[0]!);
+  if (ids.length === 1 && first) {
+    await shareSingleItem(first);
+  } else {
+    emit('share-photos', ids);
+  }
+}
+
+function mobileAlbumSelected(): void {
+  const ids = [...selected.value];
+  if (ids.length === 0) return;
+  ctxActionTargets.value = ids;
+  actions.toggleAlbumMenu();
+}
+
+async function mobileDownloadSelected(): Promise<void> {
+  const ids = [...selected.value];
+  if (ids.length === 0) return;
+  const items = ids
+    .map((id) => findLoadedItem(id))
+    .filter((x): x is ViewerMediaItem => Boolean(x));
+  await downloadFeedItems(items);
+}
+
+async function mobileDeleteSelected(): Promise<void> {
+  await deleteFileIds([...selected.value]);
+}
+
 function revealTopChrome(): void {
   if (prefs.headroomHidden.value) {
     prefs.setHeadroomHidden(false);
@@ -3653,6 +3827,75 @@ const isTopChromeHidden = computed(() => (
 watch(searchActive, (active) => {
   if (active) prefs.setHeadroomHidden(false);
 });
+
+watch(
+  () => Boolean(searchQuery.value.trim()),
+  (active, _prev, onCleanup) => {
+    if (!active) return;
+    const off = registerBackHandler(() => {
+      clearSearch();
+      return true;
+    });
+    onCleanup(off);
+  },
+  { flush: 'sync' },
+);
+
+watch(
+  () => selected.value.size > 0,
+  (hasSel, _prev, onCleanup) => {
+    if (!hasSel) return;
+    const off = registerBackHandler(() => {
+      clearSelection();
+      return true;
+    });
+    onCleanup(off);
+  },
+  { flush: 'sync' },
+);
+
+watch(
+  () => Boolean(panelOpen.value),
+  (open, _prev, onCleanup) => {
+    if (!open) return;
+    const off = registerBackHandler(() => {
+      closePanel(false);
+      return true;
+    });
+    onCleanup(off);
+  },
+  { flush: 'sync' },
+);
+
+watch(
+  () => actions.albumMenuOpen.value,
+  (open, _prev, onCleanup) => {
+    if (!open) return;
+    const off = registerBackHandler(() => {
+      actions.closeAlbumMenu();
+      return true;
+    });
+    onCleanup(off);
+  },
+  { flush: 'sync' },
+);
+
+watch(
+  () => Boolean(ctxMenu.value),
+  (open, _prev, onCleanup) => {
+    if (!open) return;
+    const off = registerBackHandler(() => {
+      if (ctxAlbumsOpen.value) {
+        closeCtxAlbumsFlyout(true);
+        return true;
+      }
+      closeCtxMenu();
+      return true;
+    });
+    onCleanup(off);
+  },
+  { flush: 'sync' },
+);
 
 watch(
   [
@@ -4222,7 +4465,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .drive-photos {
-  --dp-top-h: 50px;
+  --dp-top-h: calc(50px + env(safe-area-inset-top, 0px));
   position: relative;
   display: flex;
   flex-direction: column;
@@ -4244,7 +4487,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 12px;
+  padding: calc(6px + env(safe-area-inset-top, 0px)) 12px 6px;
   border-bottom: 1px solid var(--ui-glass-border, var(--ui-border));
   background: var(--ui-glass-tint, transparent), var(--ui-glass-bg, transparent);
   backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.18);
@@ -4606,6 +4849,12 @@ onBeforeUnmount(() => {
   padding-top: var(--dp-top-h, 50px);
 }
 
+.dp-ctx-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1099;
+  background: var(--ui-overlay, rgba(0, 0, 0, 0.36));
+}
 .dp-ctx-menu {
   position: fixed;
   z-index: 1100;
@@ -4623,6 +4872,133 @@ onBeforeUnmount(() => {
   gap: 2px;
   outline: none;
   transform-origin: top left;
+}
+.dp-ctx-menu.is-sheet {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: auto;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  max-height: min(78dvh, calc(100dvh - 48px));
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 8px 12px max(12px, env(safe-area-inset-bottom, 0px));
+  border-radius: 18px 18px 0 0;
+  border-bottom: 0;
+  transform-origin: bottom center;
+}
+.dp-ctx-menu.is-sheet .dp-ctx-item {
+  min-height: 44px;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+.dp-ctx-sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--ui-glass-border, rgba(255, 255, 255, 0.28));
+  margin: 2px auto 8px;
+  flex: none;
+}
+.dp-ctx-sheet-subhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--ui-glass-border);
+}
+.dp-ctx-sheet-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 10px 0 6px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--ui-glass-btn-bg);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dp-ctx-sheet-subtitle {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ui-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dp-ctx-sheet-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 46dvh;
+  overflow-y: auto;
+}
+.dp-selection-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 260;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100vw - 20px);
+  padding: 4px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-glass-border);
+  background: var(--ui-glass-tint), var(--ui-glass-bg);
+  box-shadow: var(--ui-glass-surface-shadow);
+  backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.2);
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.2);
+  color: var(--ui-text);
+}
+.dp-sel-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-glass-border);
+  border-radius: 999px;
+  background: var(--ui-glass-btn-bg);
+  box-shadow: var(--ui-glass-inset-highlight);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.dp-sel-bar-btn.dp-sel-bar-clear {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  padding: 0 8px;
+}
+.dp-sel-bar-btn.danger {
+  color: var(--ui-danger);
+}
+.dp-sel-bar-btn:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+.dp-sel-bar-count {
+  font-variant-numeric: tabular-nums;
+}
+.dp-sel-bar-sep {
+  width: 1px;
+  height: 22px;
+  margin: 0 2px;
+  background: var(--ui-glass-border);
+  flex: none;
 }
 .dp-ctx-item {
   display: flex;
@@ -4785,7 +5161,7 @@ onBeforeUnmount(() => {
 
 @media (max-width: 720px) {
   .dp-top {
-    padding: 0 6px;
+    padding: env(safe-area-inset-top, 0px) 6px 0;
     gap: 4px;
   }
   .dp-top-left {
@@ -4818,10 +5194,6 @@ onBeforeUnmount(() => {
     height: 26px;
     padding: 0 7px;
   }
-  .dp-icon-btn {
-    width: 26px;
-    height: 26px;
-  }
   .dp-seg-btn {
     height: 26px;
     padding: 0 7px;
@@ -4839,6 +5211,18 @@ onBeforeUnmount(() => {
     position: static;
     flex: 1 1 auto;
     width: auto !important;
+  }
+  .dp-album-picker-backdrop {
+    padding-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .dp-icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
   }
 }
 
@@ -4981,7 +5365,7 @@ onBeforeUnmount(() => {
 .dp-drop-target-banner {
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   z-index: 420;
   display: inline-flex;
@@ -5022,5 +5406,17 @@ onBeforeUnmount(() => {
   .dp-drop-banner-pop-leave-active {
     transition: none;
   }
+}
+</style>
+
+<style>
+.is-android-app .dp-float-sort.is-headroom-hidden {
+  top: calc(7px + env(safe-area-inset-top, 0px));
+}
+.is-android-app .dp-selection-bar {
+  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+}
+.is-android-app .dp-drop-target-banner {
+  bottom: calc(80px + env(safe-area-inset-bottom, 0px));
 }
 </style>

@@ -1,5 +1,7 @@
 package pro.qzarov.qcanva.upload
 
+import android.content.pm.ApplicationInfo
+import android.security.NetworkSecurityPolicy
 import android.util.Log
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
@@ -38,10 +40,20 @@ class NativeUploadPlugin : Plugin() {
         UploadQueue.removeListener(forward)
     }
 
+    private fun isDebuggableBuild(): Boolean =
+        (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+
     private fun isAllowedUploadUrl(raw: String): Boolean {
         if (raw.contains('\r') || raw.contains('\n')) return false
         val parsed = try { URL(raw) } catch (_: Exception) { return false }
-        return parsed.protocol.equals("https", ignoreCase = true) && !parsed.host.isNullOrBlank()
+        val host = parsed.host
+        if (host.isNullOrBlank()) return false
+        if (parsed.protocol.equals("https", ignoreCase = true)) return true
+        // Local stand/dev debug builds allow plain http via src/debug/AndroidManifest.xml.
+        if (parsed.protocol.equals("http", ignoreCase = true) && isDebuggableBuild()) {
+            return NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted(host)
+        }
+        return false
     }
 
     private fun sanitizeHeaderToken(value: String): String =

@@ -12,8 +12,10 @@ import {
 } from '../api/drive';
 import DriveDeviceFolderDialog from '../components/DriveDeviceFolderDialog.vue';
 import DriveDeviceRemoveDialog from '../components/DriveDeviceRemoveDialog.vue';
+import DrivePhoneStorage from '../components/DrivePhoneStorage.vue';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useI18n } from '../composables/useI18n';
+import { usePhoneNode } from '../composables/usePhoneNode';
 import { useToast } from '../composables/useToast';
 import {
   countKeptFolders,
@@ -40,6 +42,7 @@ const props = defineProps<{
 
 const { t, locale } = useI18n();
 const toast = useToast();
+const { nodeId: thisNodeId } = usePhoneNode();
 
 if (!props.embedded) useDocumentTitle(computed(() => `${t('cupTitle')} — ${t('drive')}`));
 
@@ -648,6 +651,9 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
+      <!-- Android storage node setup, live status & diagnostics (hidden on web/desktop). -->
+      <DrivePhoneStorage />
+
       <!-- 1. Are my files safe? -->
       <section
         v-if="!loadingDevices && !devicesError && notices.length"
@@ -894,7 +900,12 @@ onBeforeUnmount(() => {
                   <Cloud v-else :size="22" />
                 </span>
                 <div class="device-body">
-                  <h3 class="device-name">{{ device.name }}</h3>
+                  <div class="device-name-row">
+                    <h3 class="device-name">{{ device.name }}</h3>
+                    <span v-if="thisNodeId && device.id === thisNodeId" class="device-this-badge" data-this-device>
+                      {{ t('phoneThisDevice') }}
+                    </span>
+                  </div>
                   <p
                     class="device-connection"
                     :data-online="online(device) ? 'true' : 'false'"
@@ -1360,12 +1371,31 @@ onBeforeUnmount(() => {
   gap: 3px;
 }
 
+.device-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .device-name {
   margin: 0;
   font-size: 17px;
   font-weight: 600;
   color: var(--ui-text, #f8fff8);
   overflow-wrap: anywhere;
+}
+
+.device-this-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-glass-accent-border, var(--ui-border, rgba(255, 255, 255, 0.16)));
+  background: var(--ui-glass-accent-bg, var(--ui-surface-subtle, rgba(68, 207, 110, 0.12)));
+  color: var(--ui-glass-accent-text, var(--ui-success-foreground, #44cf6e));
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .device-connection,
@@ -1425,17 +1455,16 @@ onBeforeUnmount(() => {
 }
 
 .device-state-error {
-  color: var(--ui-text-muted, #7ea582);
-  display: inline-block;
+  color: var(--ui-text-secondary, #d6f2d6);
+  display: block;
+  margin-top: 2px;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: bottom;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .device-state-error::before {
-  content: '· ';
+  content: '';
 }
 
 .device-row.offline .device-name,

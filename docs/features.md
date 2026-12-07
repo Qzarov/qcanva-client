@@ -302,9 +302,9 @@
 | Кнопка со счётчиком вкладок и панель переключения | только Android | `src/components/tabs/TabsButton.vue` | `—` |
 | Спящий режим вкладок (KeepAlive) и сохранение скролла | только Android | `src/tabs/scrollMemory.ts` | `—` |
 | Перехват аппаратной кнопки Назад (стек useBackHandler) | только Android | `src/composables/useBackHandler.ts` | `—` |
-| Мониторинг локальной ноды хранения телефона (Rust core FFI) | только Android | `src/composables/usePhoneNode.ts` | `—` |
-| Действие «Скачать на телефон» (phone fetch) для файла на Диске | только Android | `src/views/DriveView.vue` | `—` |
-| Действие «Освободить место на телефоне» (phone evict) | только Android | `src/views/DriveView.vue` | `—` |
+| Мониторинг, настройка и диагностика локальной ноды хранения телефона (Rust core FFI: разрешения, очереди загрузок/отправок, `retrySync`, копирование диагностики) | только Android | `src/components/DrivePhoneStorage.vue`, `src/composables/usePhoneNode.ts`, `src/views/DriveDevicesView.vue` | `—` |
+| Действие «Скачать на телефон» (phone fetch) для файла на Диске и в Проводнике | только Android | `src/components/DriveFileProperties.vue`, `src/views/DashboardView.vue`, `src/views/DriveView.vue` | `—` |
+| Действие «Освободить место на телефоне» (phone evict) | только Android | `src/components/DriveFileProperties.vue`, `src/views/DashboardView.vue`, `src/views/DriveView.vue` | `—` |
 | Запрос системных разрешений Android (All files, батарея) | только Android | `src/native/qspaceAgent.ts` | `—` |
 
 ---

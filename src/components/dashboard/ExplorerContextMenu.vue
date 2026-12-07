@@ -1,9 +1,17 @@
 <template>
+  <div
+    v-if="isCompactSheet && isMenuVisible"
+    class="explorer-ctx-backdrop"
+    data-ctx-backdrop
+    @click.stop="emit('close')"
+  ></div>
   <Transition name="card-menu-pop">
     <div
       v-if="isMenuVisible"
       ref="menuEl"
       class="explorer-ctx-menu"
+      :class="{ 'is-sheet': isCompactSheet }"
+      :data-ctx-sheet="isCompactSheet ? 'true' : undefined"
       role="menu"
       tabindex="-1"
       :aria-label="t('groupActions')"
@@ -15,7 +23,73 @@
       @click.stop
       @contextmenu.prevent
     >
-      <template v-if="emptyArea">
+      <div v-if="isCompactSheet" class="explorer-ctx-handle" aria-hidden="true"></div>
+
+      <template v-if="isCompactSheet && sheetSubmenu === 'create'">
+        <div class="explorer-ctx-sheet-head">
+          <button type="button" class="explorer-ctx-back" data-ctx-back @click="sheetSubmenu = null">
+            <ArrowLeft :size="16" aria-hidden="true" />
+            <span>{{ t('back') }}</span>
+          </button>
+          <span class="explorer-ctx-sheet-title">{{ t('addCreate') }}</span>
+        </div>
+        <div class="explorer-ctx-sheet-list" data-ctx-create-list>
+          <button
+            v-for="opt in createOptions"
+            :key="opt.id"
+            type="button"
+            class="explorer-ctx-item explorer-ctx-sub-item"
+            role="menuitem"
+            :data-ctx-create-option="opt.id"
+            @click="onPickCreateOption(opt.id)"
+          >
+            <component :is="createOptionIcon(opt.icon)" :size="opt.icon === 'upload' ? 15 : 14" aria-hidden="true" />
+            <span class="explorer-ctx-sub-name">{{ opt.label }}</span>
+          </button>
+        </div>
+      </template>
+
+      <template v-else-if="isCompactSheet && sheetSubmenu === 'albums'">
+        <div class="explorer-ctx-sheet-head">
+          <button type="button" class="explorer-ctx-back" data-ctx-back @click="sheetSubmenu = null">
+            <ArrowLeft :size="16" aria-hidden="true" />
+            <span>{{ t('back') }}</span>
+          </button>
+          <span class="explorer-ctx-sheet-title">{{ t('explorerAddToAlbum') }}</span>
+        </div>
+        <div class="explorer-ctx-sheet-list" data-ctx-album-list>
+          <button
+            v-for="album in albums"
+            :key="album.id"
+            type="button"
+            class="explorer-ctx-item explorer-ctx-sub-item"
+            role="menuitem"
+            :data-ctx-album="album.id"
+            @click="onPickAlbum(album.id)"
+          >
+            <span class="explorer-ctx-dot" :style="{ background: album.color || 'var(--color-brands, #44cf6e)' }" aria-hidden="true"></span>
+            <span class="explorer-ctx-sub-name">{{ album.name }}</span>
+            <Check v-if="album.active" :size="13" class="explorer-ctx-check" aria-hidden="true" />
+          </button>
+          <div
+            v-if="albums?.length"
+            class="explorer-ctx-sep"
+            role="separator"
+          ></div>
+          <button
+            type="button"
+            class="explorer-ctx-item explorer-ctx-sub-item explorer-ctx-new-album"
+            role="menuitem"
+            data-ctx-new-album
+            @click="onCreateNewAlbum"
+          >
+            <Plus :size="14" aria-hidden="true" />
+            <span class="explorer-ctx-sub-name">{{ t('photosPanelNewAlbum') }}</span>
+          </button>
+        </div>
+      </template>
+
+      <template v-else-if="emptyArea">
         <div
           v-if="hasCreateMenu"
           class="explorer-ctx-create-wrap"
@@ -283,7 +357,7 @@
   <Teleport to="body">
     <Transition name="ctx-flyout-pop">
       <div
-        v-if="isMenuVisible && hasCreateMenu && createOpen"
+        v-if="!isCompactSheet && isMenuVisible && hasCreateMenu && createOpen"
         ref="createFlyoutEl"
         class="explorer-ctx-flyout"
         role="menu"
@@ -312,15 +386,7 @@
             :data-ctx-create-option="opt.id"
             @click="onPickCreateOption(opt.id)"
           >
-            <FolderPlus v-if="opt.icon === 'folder'" :size="14" aria-hidden="true" />
-            <FileText v-else-if="opt.icon === 'markdown'" :size="14" aria-hidden="true" />
-            <Workflow v-else-if="opt.icon === 'canvas'" :size="14" aria-hidden="true" />
-            <FileCode2 v-else-if="opt.icon === 'html'" :size="14" aria-hidden="true" />
-            <SquareKanban v-else-if="opt.icon === 'board'" :size="14" aria-hidden="true" />
-            <Swords v-else-if="opt.icon === 'sheet'" :size="14" aria-hidden="true" />
-            <Gift v-else-if="opt.icon === 'wishlist'" :size="14" aria-hidden="true" />
-            <Upload v-else-if="opt.icon === 'upload'" :size="15" aria-hidden="true" />
-            <Plus v-else :size="14" aria-hidden="true" />
+            <component :is="createOptionIcon(opt.icon)" :size="opt.icon === 'upload' ? 15 : 14" aria-hidden="true" />
             <span class="explorer-ctx-sub-name">{{ opt.label }}</span>
           </button>
         </div>
@@ -331,7 +397,7 @@
   <Teleport to="body">
     <Transition name="ctx-flyout-pop">
       <div
-        v-if="isMenuVisible && !emptyArea && canAlbum && albumsOpen"
+        v-if="!isCompactSheet && isMenuVisible && !emptyArea && canAlbum && albumsOpen"
         ref="flyoutEl"
         class="explorer-ctx-flyout"
         role="menu"
@@ -417,8 +483,9 @@ export interface ExplorerContextMenuCreateOption {
 </script>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch, type Component } from 'vue';
 import {
+  ArrowLeft,
   Check,
   ChevronRight,
   Download,
@@ -444,7 +511,9 @@ import {
   Upload,
   Workflow,
 } from '@lucide/vue';
+import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
+import { useTouchDevice } from '../../composables/useTouchDevice';
 
 const props = withDefaults(defineProps<{
   open: boolean;
@@ -524,6 +593,7 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const { isCompactSheet } = useTouchDevice();
 const menuEl = ref<HTMLElement | null>(null);
 const albumTriggerEl = ref<HTMLButtonElement | null>(null);
 const flyoutEl = ref<HTMLElement | null>(null);
@@ -531,6 +601,22 @@ const createTriggerEl = ref<HTMLButtonElement | null>(null);
 const createFlyoutEl = ref<HTMLElement | null>(null);
 const albumsOpen = ref(false);
 const createOpen = ref(false);
+const sheetSubmenu = ref<null | 'create' | 'albums'>(null);
+
+const CREATE_ICON_MAP: Record<ExplorerContextCreateIcon, Component> = {
+  folder: FolderPlus,
+  markdown: FileText,
+  canvas: Workflow,
+  html: FileCode2,
+  board: SquareKanban,
+  sheet: Swords,
+  wishlist: Gift,
+  upload: Upload,
+};
+
+function createOptionIcon(icon?: ExplorerContextCreateIcon): Component {
+  return (icon && CREATE_ICON_MAP[icon]) || Plus;
+}
 const measured = ref({ w: 232, h: 300 });
 const flyoutSide = ref<'right' | 'left'>('right');
 const flyoutPos = ref<{ left: number; top: number }>({ left: 0, top: 0 });
@@ -570,6 +656,7 @@ const hasSecondaryActions = computed(() =>
 );
 
 const positionStyle = computed(() => {
+  if (isCompactSheet.value) return {};
   const vw = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 800;
   const w = measured.value.w;
@@ -612,8 +699,8 @@ function computeSideFlyout(
   const triggerRect = triggerEl?.getBoundingClientRect();
   const flyoutRect = targetEl?.getBoundingClientRect();
 
-  const fallbackMenuLeft = Number.parseFloat(positionStyle.value.left) || props.x;
-  const fallbackMenuTop = Number.parseFloat(positionStyle.value.top) || props.y;
+  const fallbackMenuLeft = Number.parseFloat(positionStyle.value.left ?? '') || props.x;
+  const fallbackMenuTop = Number.parseFloat(positionStyle.value.top ?? '') || props.y;
   const hasMenuRect = Boolean(menuRect && (menuRect.width > 0 || menuRect.right > 0 || menuRect.left > 0));
   const menuLeft = hasMenuRect ? menuRect!.left : fallbackMenuLeft;
   const menuRight = hasMenuRect ? menuRect!.right : fallbackMenuLeft + measured.value.w;
@@ -778,11 +865,12 @@ function onOutsidePointerDown(event: Event): void {
   if (!menuEl.value) return;
   const target = event.target as Node | null;
   if (isInsideMenuOrFlyout(target)) return;
+  if ((target as Element | null)?.closest?.('[data-ctx-backdrop]')) return;
   emit('close');
 }
 
 function onMenuFocusOut(event: FocusEvent): void {
-  if (!isMenuVisible.value || pointerInsideMenu) return;
+  if (!isMenuVisible.value || pointerInsideMenu || isCompactSheet.value) return;
   const next = event.relatedTarget as Node | null;
   if (!next || !isInsideMenuOrFlyout(next)) {
     emit('close');
@@ -842,7 +930,14 @@ function detachListeners(): void {
   document.removeEventListener('focusin', onDocFocusIn, true);
 }
 
+let unregisterBack: (() => void) | null = null;
+function clearBackHandler(): void {
+  unregisterBack?.();
+  unregisterBack = null;
+}
+
 watch(isMenuVisible, (visible) => {
+  sheetSubmenu.value = null;
   closeAlbumsFlyout();
   closeCreateFlyout();
   lastAlbumPointerType = '';
@@ -850,10 +945,29 @@ watch(isMenuVisible, (visible) => {
   if (visible) {
     attachListeners();
     focusAndMeasureMenu();
+    clearBackHandler();
+    unregisterBack = registerBackHandler(() => {
+      if (!isMenuVisible.value) return false;
+      if (sheetSubmenu.value !== null) {
+        sheetSubmenu.value = null;
+        return true;
+      }
+      emit('close');
+      return true;
+    });
   } else {
+    clearBackHandler();
     detachListeners();
   }
 }, { immediate: true });
+
+watch(sheetSubmenu, () => {
+  if (!isMenuVisible.value || !isCompactSheet.value) return;
+  markPointerInside();
+  void nextTick(() => {
+    menuEl.value?.focus({ preventScroll: true });
+  });
+});
 
 watch(() => [props.x, props.y] as const, () => {
   if (isMenuVisible.value) {
@@ -876,6 +990,7 @@ watch(() => props.createOptions?.length, () => {
 });
 
 onBeforeUnmount(() => {
+  clearBackHandler();
   cancelCloseAlbums();
   cancelCloseCreate();
   detachListeners();
@@ -900,7 +1015,7 @@ function onCreateTriggerPointerEnter(event: PointerEvent): void {
 }
 
 function onCreateTriggerEnter(): void {
-  if (lastCreatePointerType === 'touch') return;
+  if (isCompactSheet.value || lastCreatePointerType === 'touch') return;
   openCreateFlyout(true);
 }
 
@@ -916,6 +1031,10 @@ function onCreateTriggerKeydown(event: KeyboardEvent): void {
   if (event.key === 'ArrowRight') {
     event.preventDefault();
     event.stopPropagation();
+    if (isCompactSheet.value) {
+      sheetSubmenu.value = 'create';
+      return;
+    }
     openCreateFlyout(false, true);
   } else if (event.key === 'ArrowLeft' && createOpen.value) {
     event.preventDefault();
@@ -937,6 +1056,10 @@ function onCreateFlyoutKeydown(event: KeyboardEvent): void {
 function onCreateTriggerClick(): void {
   const pointerType = lastCreatePointerType;
   lastCreatePointerType = '';
+  if (isCompactSheet.value) {
+    sheetSubmenu.value = 'create';
+    return;
+  }
   if (!createOpen.value) {
     openCreateFlyout(false);
     return;
@@ -966,7 +1089,7 @@ function onAlbumTriggerPointerEnter(event: PointerEvent): void {
 }
 
 function onAlbumTriggerEnter(): void {
-  if (lastAlbumPointerType === 'touch') return;
+  if (isCompactSheet.value || lastAlbumPointerType === 'touch') return;
   openAlbumsFlyout(true);
 }
 
@@ -982,6 +1105,10 @@ function onAlbumTriggerKeydown(event: KeyboardEvent): void {
   if (event.key === 'ArrowRight') {
     event.preventDefault();
     event.stopPropagation();
+    if (isCompactSheet.value) {
+      sheetSubmenu.value = 'albums';
+      return;
+    }
     openAlbumsFlyout(false, true);
   } else if (event.key === 'ArrowLeft' && albumsOpen.value) {
     event.preventDefault();
@@ -1003,6 +1130,10 @@ function onFlyoutKeydown(event: KeyboardEvent): void {
 function onAlbumTriggerClick(): void {
   const pointerType = lastAlbumPointerType;
   lastAlbumPointerType = '';
+  if (isCompactSheet.value) {
+    sheetSubmenu.value = 'albums';
+    return;
+  }
   if (!albumsOpen.value) {
     openAlbumsFlyout(false);
     return;
@@ -1220,8 +1351,97 @@ function onRefresh(): void {
   background: var(--ui-glass-border, var(--ui-border));
 }
 .explorer-ctx-item:focus-visible,
-.explorer-ctx-sub-item:focus-visible {
+.explorer-ctx-sub-item:focus-visible,
+.explorer-ctx-back:focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: -2px;
+}
+
+.explorer-ctx-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1899;
+  background: rgba(0, 0, 0, 0.36);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+
+.explorer-ctx-menu.is-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: auto;
+  width: 100%;
+  min-width: 0;
+  max-width: 100vw;
+  border-radius: 18px 18px 0 0;
+  border-bottom: 0;
+  padding: 8px 10px max(12px, env(safe-area-inset-bottom, 0px));
+  max-height: min(78dvh, 560px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  transform-origin: bottom center;
+  box-sizing: border-box;
+}
+
+.explorer-ctx-menu.is-sheet .explorer-ctx-item {
+  min-height: 44px;
+  font-size: 14px;
+  padding: 10px 12px;
+}
+
+.explorer-ctx-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--ui-glass-border, var(--ui-border));
+  opacity: 0.72;
+  margin: 2px auto 8px;
+  flex: none;
+}
+
+.explorer-ctx-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px 8px;
+  border-bottom: 1px solid var(--ui-glass-border, var(--ui-border));
+  margin-bottom: 4px;
+}
+
+.explorer-ctx-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 12px 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ui-glass-accent-text, var(--color-brands));
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.explorer-ctx-back:hover {
+  background: var(--ui-glass-btn-hover, var(--ui-surface-subtle));
+}
+
+.explorer-ctx-sheet-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.explorer-ctx-sheet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 </style>

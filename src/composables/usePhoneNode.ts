@@ -29,6 +29,13 @@ export interface LiveDownload {
   totalBytes: number;
 }
 
+export interface LiveUpload {
+  hash: string;
+  name: string;
+  doneBytes: number;
+  totalBytes: number;
+}
+
 export interface EvictSummary {
   freedBytes: number;
   evicted: number;
@@ -131,6 +138,7 @@ const permissions = ref<AgentPermissions | null>(null);
 const policy = ref<PolicyInfo | null>(null);
 const lastCycle = ref<CycleSummary | null>(null);
 const liveDownloads = reactive(new Map<string, LiveDownload>());
+const liveUploads = reactive(new Map<string, LiveUpload>());
 
 let loading: Promise<void> | null = null;
 let listener: Promise<PluginListenerHandle> | null = null;
@@ -199,13 +207,18 @@ function scheduleStatus(delay = 400) {
 const PHONE_SYNC_GROUP_KEY = 'phone-node:sync';
 let phoneSyncTracked = false;
 
-function syncPhoneDownloadsToJournal() {
+function syncPhoneTransfersToJournal() {
   const journal = useActivityJournal();
   const { t } = useI18n();
-  if (liveDownloads.size > 0) {
+  const activeCount = liveDownloads.size + liveUploads.size;
+  if (activeCount > 0) {
     let doneBytes = 0;
     let totalBytes = 0;
     for (const item of liveDownloads.values()) {
+      doneBytes += item.doneBytes;
+      totalBytes += item.totalBytes;
+    }
+    for (const item of liveUploads.values()) {
       doneBytes += item.doneBytes;
       totalBytes += item.totalBytes;
     }
@@ -241,8 +254,8 @@ function onEvent(event: NodeEvent) {
       break;
     case 'cycleFinished':
       lastCycle.value = event.summary;
-      if (phoneSyncTracked && liveDownloads.size === 0) {
-        syncPhoneDownloadsToJournal();
+      if (phoneSyncTracked && liveDownloads.size === 0 && liveUploads.size === 0) {
+        syncPhoneTransfersToJournal();
       }
       scheduleStatus(0);
       break;
@@ -266,12 +279,53 @@ function onEvent(event: NodeEvent) {
         doneBytes: event.doneBytes,
         totalBytes: event.totalBytes,
       });
-      syncPhoneDownloadsToJournal();
+      syncPhoneTransfersToJournal();
       break;
     case 'downloadFinished':
       liveDownloads.delete(event.hash);
-      syncPhoneDownloadsToJournal();
+      syncPhoneTransfersToJournal();
       scheduleStatus();
+      break;
+    case 'uploadProgress':
+      liveUploads.set(event.hash, {
+        hash: event.hash,
+        name: event.name,
+        doneBytes: event.doneBytes,
+        totalBytes: event.totalBytes,
+      });
+      syncPhoneTransfersToJournal();
+      break;
+    case 'uploadFinished':
+      liveUploads.delete(event.hash);
+      syncPhoneTransfersToJournal();
+      scheduleStatus();
+      break;
+    case 'stopped':
+      liveDownloads.clear();
+      liveUploads.clear();
+      if (snapshot.value) {
+        snapshot.value = {
+          ...snapshot.value,
+          running: false,
+          lastError: event.reason ?? snapshot.value.lastError,
+        };
+      }
+      if (phoneSyncTracked) {
+        phoneSyncTracked = false;
+        if (event.reason) {
+          useActivityJournal().upsertGroupTask(PHONE_SYNC_GROUP_KEY, {
+            kind: 'sync',
+            title: useI18n().t('activityJournalPhoneSyncTitle'),
+            detail: event.reason,
+            progress: null,
+            status: 'error',
+            cancellable: false,
+          });
+        } else {
+          useActivityJournal().removeGroupTask(PHONE_SYNC_GROUP_KEY, { runningOnly: true });
+        }
+      }
+      scheduleStatus(0);
       break;
     case 'error':
       if (snapshot.value) snapshot.value = { ...snapshot.value, lastError: event.message };
@@ -353,6 +407,7 @@ async function enable(options: { root?: string; reconnect?: boolean } = {}): Pro
 async function disable(): Promise<void> {
   await qspaceAgent.stop();
   liveDownloads.clear();
+  liveUploads.clear();
   phoneSyncTracked = false;
   useActivityJournal().removeGroupTask(PHONE_SYNC_GROUP_KEY, { runningOnly: true });
   await refreshAvailability();
@@ -370,8 +425,8 @@ async function syncNow(): Promise<void> {
   });
   try {
     await qspaceAgent.syncNow();
-    if (liveDownloads.size === 0) {
-      syncPhoneDownloadsToJournal();
+    if (liveDownloads.size === 0 && liveUploads.size === 0) {
+      syncPhoneTransfersToJournal();
     }
     scheduleStatus();
   } catch (err) {
@@ -386,6 +441,124 @@ async function syncNow(): Promise<void> {
     });
     throw err;
   }
+}
+
+async function retrySync(): Promise<void> {
+  phoneSyncTracked = true;
+  useActivityJournal().upsertGroupTask(PHONE_SYNC_GROUP_KEY, {
+    kind: 'sync',
+    title: useI18n().t('activityJournalPhoneSyncTitle'),
+    progress: null,
+    status: 'running',
+    cancellable: false,
+  });
+  try {
+    await qspaceAgent.retrySync();
+    if (liveDownloads.size === 0 && liveUploads.size === 0) {
+      syncPhoneTransfersToJournal();
+    }
+    scheduleStatus(0);
+  } catch (err) {
+    phoneSyncTracked = false;
+    useActivityJournal().upsertGroupTask(PHONE_SYNC_GROUP_KEY, {
+      kind: 'sync',
+      title: useI18n().t('activityJournalPhoneSyncTitle'),
+      detail: phoneErrorText(err, useI18n().t),
+      progress: null,
+      status: 'error',
+      cancellable: false,
+    });
+    throw err;
+  }
+}
+
+async function setAppForeground(foreground: boolean): Promise<void> {
+  try {
+    await qspaceAgent.setAppForeground({ foreground });
+  } catch {
+    // Non-Android or stub builds: safe no-op.
+  }
+}
+
+function scrubDiagnosticText(value: string): string {
+  return value
+    .replace(/(Authorization\s*[:=]\s*)(?:Bearer\s+|Basic\s+|Token\s+)?[^\s,"';]+/gi, '$1[REDACTED]')
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [REDACTED]')
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, '[REDACTED_JWT]')
+    .replace(/\b(qcv|gho|ghp|ghs)_[A-Za-z0-9_-]+/g, '$1_[REDACTED]')
+    .replace(
+      /((?:"|')?(?:device_token|deviceToken|access_token|accessToken|userToken|refresh_token|password|secret)(?:"|')?\s*[:=]\s*(?:"|')?)[^"',&\s}]+/gi,
+      '$1[REDACTED]',
+    )
+    .replace(
+      /([?&](?:token|access_token|device_token|grant|sig|signature|X-Amz-Signature|X-Amz-Credential|X-Amz-Security-Token|AWSAccessKeyId)=)[^&\s"']+/gi,
+      '$1[REDACTED]',
+    )
+    .replace(/(https?:\/\/)([^:@/\s]+):([^@/\s]+)@/gi, '$1[REDACTED]:[REDACTED]@');
+}
+
+/** Builds a safe plain-text diagnostics summary with zero tokens or secrets. */
+export function buildPhoneDiagnostics(): string {
+  const snap = snapshot.value;
+  const node = snap?.node;
+  const perms = permissions.value;
+  const cycle = lastCycle.value;
+  const lines: string[] = [
+    `Q Space Android Storage Node Diagnostics (${new Date().toISOString()})`,
+    `hub: ${scrubDiagnosticText(hubUrlFromApiBase(API_BASE))}`,
+    `availability: ${availability.value?.availability ?? 'unknown'} (available=${available.value})`,
+    `state: registered=${registered.value} enabled=${enabled.value} running=${running.value}`,
+  ];
+  if (perms) {
+    lines.push(
+      `permissions: allFiles=${perms.allFiles} notifications=${perms.notifications} batteryExemption=${perms.batteryExemption}`,
+    );
+  }
+  if (snap?.lastError) {
+    lines.push(`serviceLastError: ${scrubDiagnosticText(snap.lastError)}`);
+  }
+  if (snap?.nodeError) {
+    lines.push(`nodeError: ${scrubDiagnosticText(snap.nodeError)}`);
+  }
+  if (node) {
+    lines.push(`nodeId: ${node.nodeId}`);
+    lines.push(`deviceName: ${node.deviceName}`);
+    lines.push(`root: ${node.root}`);
+    lines.push(
+      `sync: files=${node.files} synced=${node.synced} pending=${node.pending} failedOps=${node.failedOps} paused=${node.paused}${node.pauseReason ? ` (${scrubDiagnosticText(node.pauseReason)})` : ''}`,
+    );
+    lines.push(
+      `storage: local=${node.materializedFiles} (${node.materializedBytes} B) remoteOnly=${node.remoteOnlyFiles} (${node.remoteOnlyBytes} B) mode=${policy.value?.defaultMode ?? 'unknown'}`,
+    );
+    lines.push(`transferReady: ${node.transferReady ?? 'unknown'}`);
+    lines.push(
+      `downloads: queue=${node.downloadQueueLen} pending=${node.pendingDownloadFiles ?? 0} (${node.pendingDownloadBytes ?? 0} B) progress=${node.downloadBytesDone}/${node.downloadBytesTotal}`,
+    );
+    lines.push(
+      `uploads: pending=${node.pendingUploadFiles ?? 0} (${node.pendingUploadBytes ?? 0} B) active=${node.uploadActiveFiles?.length ?? 0} rejected=${node.uploadRejectedFiles ?? 0} progress=${node.uploadBytesDone ?? 0}/${node.uploadBytesTotal ?? 0}`,
+    );
+    lines.push(
+      `waiting: bytes=${node.waitingBytes} offline=${node.waitingOfflineFiles ?? 0} noSource=${node.waitingNoSourceFiles ?? 0}${node.waitingSummary ? ` (${scrubDiagnosticText(node.waitingSummary)})` : ''}`,
+    );
+    if (node.lastError) lines.push(`nodeLastError: ${scrubDiagnosticText(node.lastError)}`);
+    if (node.uploadLastError) lines.push(`uploadLastError: ${scrubDiagnosticText(node.uploadLastError)}`);
+    if (node.failedOpErrors?.length) {
+      lines.push(`failedOpErrors (${node.failedOpErrors.length}):`);
+      for (const err of node.failedOpErrors.slice(0, 10)) {
+        lines.push(`  - ${scrubDiagnosticText(err)}`);
+      }
+    }
+    if (node.detailedText) {
+      lines.push('details:');
+      lines.push(scrubDiagnosticText(node.detailedText));
+    }
+  }
+  if (cycle) {
+    lines.push(
+      `lastCycle: at=${cycle.at} pulled=${cycle.pulled} planned=${cycle.planned} applied=${cycle.applied} failed=${cycle.failed} blocked=${cycle.blocked} offline=${cycle.offline}`,
+    );
+  }
+  return lines.join('\n');
 }
 
 async function togglePause(): Promise<void> {
@@ -432,6 +605,7 @@ export function resetPhoneNodeState() {
   lastCycle.value = null;
   registeredHubUrl.value = readStoredPhoneHubUrl();
   liveDownloads.clear();
+  liveUploads.clear();
   phoneSyncTracked = false;
   useActivityJournal().removeGroupTask(PHONE_SYNC_GROUP_KEY);
   loading = null;
@@ -449,6 +623,7 @@ export function usePhoneNode() {
     policy,
     lastCycle,
     liveDownloads,
+    liveUploads,
     available,
     registered,
     enabled,
@@ -466,9 +641,12 @@ export function usePhoneNode() {
     enable,
     disable,
     syncNow,
+    retrySync,
+    setAppForeground,
     togglePause,
     fetchPath,
     evictPath,
     requestPermission,
+    buildDiagnostics: buildPhoneDiagnostics,
   };
 }

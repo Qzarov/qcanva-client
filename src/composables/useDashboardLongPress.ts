@@ -31,11 +31,11 @@ export function useDashboardLongPress(options: {
       const key = card.dataset.selectKey;
       if (key) options.toggleSelected(key);
       navigator.vibrate?.(10);
-    }, 450);
+    }, 420);
   };
 
   const onSelectionPointerMove = (event: PointerEvent) => {
-    if (longPressStart.value && Math.hypot(event.clientX - longPressStart.value.x, event.clientY - longPressStart.value.y) > 10) {
+    if (longPressStart.value && Math.hypot(event.clientX - longPressStart.value.x, event.clientY - longPressStart.value.y) > 8) {
       cancelLongPress();
     }
   };

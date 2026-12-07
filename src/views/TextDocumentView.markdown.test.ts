@@ -682,4 +682,62 @@ describe('TextDocumentView Markdown source mode', () => {
 
     wrapper.unmount();
   });
+
+  it('keeps BubbleMenu instances mounted across editor -> source -> editor switches, blurs editor, and gates shouldShow', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const wrapper = await mountView('owner');
+
+    try {
+      const bubblesBefore = wrapper.findAll('.mock-bubble-menu');
+      expect(bubblesBefore.length).toBe(2);
+      const firstEl = bubblesBefore[0]!.element;
+      const secondEl = bubblesBefore[1]!.element;
+
+      // Simulate tippy.js reparenting BubbleMenu elements into document.body
+      document.body.appendChild(firstEl);
+      document.body.appendChild(secondEl);
+
+      const blurMock = tiptapMock.editorRef.value.commands.blur;
+      blurMock.mockClear();
+
+      // Switch editor -> source
+      await wrapper.find('[data-text-doc-mode="source"]').trigger('click');
+      await flushPromises();
+
+      expect(blurMock).toHaveBeenCalledTimes(1);
+      // Both BubbleMenu DOM nodes remain mounted (not torn down by v-if)
+      expect(document.body.contains(firstEl)).toBe(true);
+      expect(document.body.contains(secondEl)).toBe(true);
+
+      // Both shouldShow predicates return false while in source mode
+      const vm = wrapper.vm as any;
+      expect(
+        vm.bubbleShouldShow({
+          state: { selection: { empty: false }, doc: { textBetween: () => 'hello' } },
+          from: 1,
+          to: 6,
+        }),
+      ).toBe(false);
+      expect(vm.tableMenuShouldShow({ editor: { isActive: () => true } })).toBe(false);
+
+      // Switch source -> editor (no insertBefore / reparent crash)
+      await wrapper.find('[data-text-doc-mode="editor"]').trigger('click');
+      await flushPromises();
+
+      expect(document.body.contains(firstEl)).toBe(true);
+      expect(document.body.contains(secondEl)).toBe(true);
+      expect(vm.tableMenuShouldShow({ editor: { isActive: () => true } })).toBe(true);
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      wrapper.unmount();
+      firstElCleanup(document.body);
+      errorSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+  });
 });
+
+function firstElCleanup(root: HTMLElement) {
+  root.querySelectorAll('.mock-bubble-menu').forEach((el) => el.remove());
+}

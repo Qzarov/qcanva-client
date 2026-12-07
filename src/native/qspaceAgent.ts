@@ -63,6 +63,22 @@ export interface NodeStatus {
   downloadCurrentFiles: string[];
   /** Human-readable summary from the core (English). */
   text: string;
+  lastError?: string | null;
+  pendingDownloadFiles?: number;
+  pendingDownloadBytes?: number;
+  pendingUploadFiles?: number;
+  pendingUploadBytes?: number;
+  uploadActiveFiles?: string[];
+  uploadBytesDone?: number;
+  uploadBytesTotal?: number;
+  uploadLastError?: string | null;
+  uploadRejectedFiles?: number;
+  waitingOfflineFiles?: number;
+  waitingNoSourceFiles?: number;
+  waitingSummary?: string | null;
+  failedOpErrors?: string[];
+  detailedText?: string;
+  transferReady?: boolean;
 }
 
 export interface AgentSnapshot extends Omit<AgentAvailability, 'defaultRoot'> {
@@ -114,6 +130,9 @@ export type NodeEvent =
   | { type: 'resumed' }
   | { type: 'downloadProgress'; hash: string; doneBytes: number; totalBytes: number }
   | { type: 'downloadFinished'; hash: string; success: boolean; error: string | null }
+  | { type: 'uploadProgress'; hash: string; name: string; doneBytes: number; totalBytes: number }
+  | { type: 'uploadFinished'; hash: string; name: string; success: boolean; skipped: boolean; error: string | null }
+  | { type: 'stopped'; reason: string | null }
   | { type: 'error'; message: string };
 
 export type PermissionValue = 'granted' | 'prompt';
@@ -143,6 +162,8 @@ interface QSpaceAgentPlugin {
   stop(): Promise<void>;
   status(): Promise<AgentSnapshot>;
   syncNow(): Promise<void>;
+  retrySync(): Promise<void>;
+  setAppForeground(options: { foreground: boolean }): Promise<void>;
   pause(): Promise<void>;
   resume(): Promise<{ resumed: boolean }>;
   fetch(options: { path: string }): Promise<FetchOutcome>;
@@ -196,6 +217,8 @@ export const qspaceAgent = {
   stop: native('stop'),
   status: native('status'),
   syncNow: native('syncNow'),
+  retrySync: native('retrySync'),
+  setAppForeground: native('setAppForeground'),
   pause: native('pause'),
   resume: native('resume'),
   fetch: native('fetch'),

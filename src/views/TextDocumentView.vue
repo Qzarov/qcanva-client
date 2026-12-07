@@ -436,7 +436,7 @@
       <!-- The selection bubble. Chrome in the app's themed --ui-* palette,
            like the toolbar; nothing here reaches the Yjs document. -->
       <TextDocumentBubbleMenu
-        v-if="editor && canEditContent && viewMode === 'editor'"
+        v-if="editor && canEditContent"
         :editor="editor"
         :should-show="bubbleShouldShow"
         :tippy-options="bubbleTippyOptions"
@@ -463,7 +463,7 @@
         touches the schema or the selection model itself.
       -->
       <BubbleMenu
-        v-if="editor && canEditContent && viewMode === 'editor'"
+        v-if="editor && canEditContent"
         class="text-doc-table-menu"
         :editor="editor"
         :should-show="tableMenuShouldShow"
@@ -1155,8 +1155,10 @@ export default defineComponent({
     // mobile the link editor is the Teleported bottom sheet, and the in-bubble
     // form is display:none there, so forcing the bubble open would only leave an
     // empty tippy box floating behind the sheet.
-    const bubbleShouldShow = ({ state, from, to }: { state: any; from: number; to: number }) =>
-      (linkEditorOpen.value && !isMobileEditorLayout()) || shouldShowBubbleMenu(state, from, to);
+    const bubbleShouldShow = ({ state, from, to }: { state: any; from: number; to: number }) => {
+      if (viewMode.value !== 'editor') return false;
+      return (linkEditorOpen.value && !isMobileEditorLayout()) || shouldShowBubbleMenu(state, from, to);
+    };
 
     // A native selection menu appears ON SELECTION on both touch (iOS edit menu,
     // Android action bar) AND some desktop browsers (e.g. Yandex on Linux), and
@@ -1189,7 +1191,10 @@ export default defineComponent({
      * shouldShowBubbleMenu is - so the toolbar tracks the cursor moving
      * between cells rather than needing a drag-select first.
      */
-    const tableMenuShouldShow = ({ editor: bubbleEditor }: { editor: Editor }) => bubbleEditor.isActive('table');
+    const tableMenuShouldShow = ({ editor: bubbleEditor }: { editor: Editor }) => {
+      if (viewMode.value !== 'editor') return false;
+      return bubbleEditor.isActive('table');
+    };
 
     /**
      * TABLE MENU POSITION (front task: anchor to the table, not the cell).
@@ -2098,6 +2103,7 @@ export default defineComponent({
         closeLinkActionMenu();
         outlineMobileOpen.value = false;
         viewMode.value = 'source';
+        editor.value?.commands.blur();
         void loadMarkdownSource();
         return;
       }

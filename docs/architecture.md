@@ -261,12 +261,13 @@
   - `androidScheme`: `https`. Внутренний WebView загружает веб-ресурсы с локального адреса `https://localhost`.
   - `CapacitorHttp`: встроенный HTTP-плагин активирован, поэтому все стандартные вызовы `fetch()` выполняются через нативный сетевой стек Android, минуя ограничения CORS WebView.
   - `allowMixedContent`: динамически включается, если сборка производилась с `VITE_ALLOW_HUB_OVERRIDE=1` (для локальных стендов без SSL).
+  - `loggingBehavior: 'none'`: отключает вывод аргументов нативных плагинов Capacitor в `logcat` (исключает утечку JWT / заголовков авторизации в debug-сборках); debug-сборка использует `applicationIdSuffix ".debug"` (`pro.qzarov.qcanva.debug`) для совместной установки рядом с релизным APK.
 - **Спящий режим и вкладки ([`src/tabs/`](../src/tabs/))**:
   - На мобильных устройствах открытые документы и канвасы преобразуются во вкладки, управляемые динамическими хостами (`TabHost.ts`) внутри `<KeepAlive :include="liveHostNames">`.
   - При сворачивании вкладки вызывается хук сна (`useViewActivity`), который отключает фоновые таймеры и слушатели, а `src/tabs/scrollMemory.ts` запоминает позицию скролла.
 - **Встроенная нода хранения (`qspace-agent`)**:
-  - Пакет Android включает нативный плагин `QSpaceAgent` ([`src/native/qspaceAgent.ts`](../src/native/qspaceAgent.ts)), связывающийся через FFI с демоном синхронизации на Rust.
-  - Демон работает в Android Foreground Service и обеспечивает синхронизацию файлов устройства с диском хаба в фоновом режиме.
+  - Пакет Android включает нативный плагин `QSpaceAgent` ([`src/native/qspaceAgent.ts`](../src/native/qspaceAgent.ts)), связывающийся через UniFFI с ядром синхронизации на Rust (`libqspace_ffi.so`, `retrySync`, `setAppForeground`, расширенные метрики очередей и ошибок).
+  - Демон работает в Android Foreground Service (`QSpaceAgentService`, тип `connectedDevice` с фильтрацией сетевых переключений `NetworkChangeFilter` и ограниченными wake/Wi-Fi локами на время передач), а управление и диагностика ноды отображаются в `DrivePhoneStorage.vue` внутри раздела «Устройства» (`DriveDevicesView.vue`).
 
 ---
 
