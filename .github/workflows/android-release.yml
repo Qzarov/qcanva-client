@@ -25,7 +25,7 @@ jobs:
       # QSPACE_AGENT_DEPLOY_KEY (private half of a read-only deploy key on
       # qspace-agent). Without the secret the release is built without the
       # storage node, and the app reports it as unavailable.
-      QSPACE_AGENT_REF: 4993f2772954646168a983132d36d2be725d17f9
+      QSPACE_AGENT_REF: ea697fed7b7ad73d9d776e27de21fbfcdadf8290
       QSPACE_NATIVE: ${{ secrets.QSPACE_AGENT_DEPLOY_KEY != '' }}
     steps:
       - name: Check out source

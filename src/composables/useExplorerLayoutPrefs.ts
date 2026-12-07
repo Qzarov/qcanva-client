@@ -28,6 +28,8 @@ export const PREF_KEYS = {
   showFilesInTree: 'qspace:showFilesInTree',
   galleryAspectMode: 'qspace:galleryAspectMode',
   photoTileH: 'qspace:photoTileH',
+  mobileTileCols: 'qspace:mobileTileCols',
+  desktopTileCols: 'qspace:desktopTileCols',
   activityJournalPos: 'qspace:activityJournalPos',
   favorites: 'qspace:favorites',
 } as const;
@@ -37,10 +39,18 @@ export const SIDEBAR_MIN_WIDTH = 160;
 export const SIDEBAR_MAX_WIDTH = 440;
 export const SIDEBAR_COLLAPSE_THRESHOLD = 110;
 
-export const GALLERY_TILE_MIN_H = 72;
-export const GALLERY_TILE_MAX_H = 280;
+export const GALLERY_TILE_MIN_H = 56;
+export const GALLERY_TILE_MAX_H = 300;
 export const GALLERY_TILE_DEFAULT_H = 148;
 export const GALLERY_MAX_TILES_PER_ROW = 14;
+
+export const MOBILE_TILE_COLS_MIN = 1;
+export const MOBILE_TILE_COLS_MAX = 4;
+export const MOBILE_TILE_COLS_DEFAULT = 2;
+
+export const DESKTOP_TILE_COLS_MIN = 2;
+export const DESKTOP_TILE_COLS_MAX = 8;
+export const DESKTOP_TILE_COLS_DEFAULT = 4;
 
 function getStorage(): Storage | null {
   try {
@@ -82,6 +92,16 @@ export function clampSidebarWidth(width: number): number {
 export function clampPhotoTileHeight(height: number): number {
   if (!Number.isFinite(height)) return GALLERY_TILE_DEFAULT_H;
   return Math.max(GALLERY_TILE_MIN_H, Math.min(GALLERY_TILE_MAX_H, Math.round(height)));
+}
+
+export function clampMobileTileCols(cols: number): number {
+  if (!Number.isFinite(cols)) return MOBILE_TILE_COLS_DEFAULT;
+  return Math.max(MOBILE_TILE_COLS_MIN, Math.min(MOBILE_TILE_COLS_MAX, Math.round(cols)));
+}
+
+export function clampDesktopTileCols(cols: number): number {
+  if (!Number.isFinite(cols)) return DESKTOP_TILE_COLS_DEFAULT;
+  return Math.max(DESKTOP_TILE_COLS_MIN, Math.min(DESKTOP_TILE_COLS_MAX, Math.round(cols)));
 }
 
 /**
@@ -194,6 +214,8 @@ const lastExplorerRoute = ref<DashboardSection | null>(null);
 const showFilesInTree = ref<boolean>(false);
 const galleryAspectMode = ref<GalleryAspectMode>('square');
 const photoTileH = ref<number>(GALLERY_TILE_DEFAULT_H);
+const mobileTileCols = ref<number>(MOBILE_TILE_COLS_DEFAULT);
+const desktopTileCols = ref<number | null>(null);
 const activityJournalPos = ref<ActivityJournalPosition | null>(null);
 const favorites = ref<string[]>([]);
 const headroomHidden = ref<boolean>(false);
@@ -225,6 +247,10 @@ function hydrateFromStorage(): void {
   galleryAspectMode.value = parseGalleryAspect(readString(PREF_KEYS.galleryAspectMode));
   const rawTileH = readString(PREF_KEYS.photoTileH);
   photoTileH.value = rawTileH !== null ? clampPhotoTileHeight(Number(rawTileH)) : GALLERY_TILE_DEFAULT_H;
+  const rawMobileCols = readString(PREF_KEYS.mobileTileCols);
+  mobileTileCols.value = rawMobileCols !== null ? clampMobileTileCols(Number(rawMobileCols)) : MOBILE_TILE_COLS_DEFAULT;
+  const rawDesktopCols = readString(PREF_KEYS.desktopTileCols);
+  desktopTileCols.value = rawDesktopCols !== null ? clampDesktopTileCols(Number(rawDesktopCols)) : null;
   activityJournalPos.value = parseJournalPos(readString(PREF_KEYS.activityJournalPos));
   favorites.value = parseFavorites(readString(PREF_KEYS.favorites));
 }
@@ -306,6 +332,25 @@ export function setPhotoTileH(height: number): void {
   const clamped = clampPhotoTileHeight(height);
   photoTileH.value = clamped;
   writeString(PREF_KEYS.photoTileH, String(clamped));
+}
+
+export function setMobileTileCols(cols: number): void {
+  hydrateFromStorage();
+  const clamped = clampMobileTileCols(cols);
+  mobileTileCols.value = clamped;
+  writeString(PREF_KEYS.mobileTileCols, String(clamped));
+}
+
+export function setDesktopTileCols(cols: number | null): void {
+  hydrateFromStorage();
+  if (cols === null) {
+    desktopTileCols.value = null;
+    removeKey(PREF_KEYS.desktopTileCols);
+    return;
+  }
+  const clamped = clampDesktopTileCols(cols);
+  desktopTileCols.value = clamped;
+  writeString(PREF_KEYS.desktopTileCols, String(clamped));
 }
 
 export function setActivityJournalPos(pos: ActivityJournalPosition | null): void {
@@ -403,6 +448,8 @@ export function useExplorerLayoutPrefs() {
     showFilesInTree: readonly(showFilesInTree),
     galleryAspectMode: readonly(galleryAspectMode),
     photoTileH: readonly(photoTileH),
+    mobileTileCols: readonly(mobileTileCols),
+    desktopTileCols: readonly(desktopTileCols),
     activityJournalPos: readonly(activityJournalPos),
     favorites: readonly(favorites),
     headroomHidden: readonly(headroomHidden),
@@ -417,6 +464,8 @@ export function useExplorerLayoutPrefs() {
     setGalleryAspectMode,
     toggleGalleryAspectMode,
     setPhotoTileH,
+    setMobileTileCols,
+    setDesktopTileCols,
     setActivityJournalPos,
     isFavorite: isExplorerFavorite,
     toggleFavorite: toggleExplorerFavorite,
@@ -436,6 +485,8 @@ export function resetExplorerLayoutPrefs(clearStorage = false): void {
   showFilesInTree.value = false;
   galleryAspectMode.value = 'square';
   photoTileH.value = GALLERY_TILE_DEFAULT_H;
+  mobileTileCols.value = MOBILE_TILE_COLS_DEFAULT;
+  desktopTileCols.value = null;
   activityJournalPos.value = null;
   favorites.value = [];
   headroomHidden.value = false;

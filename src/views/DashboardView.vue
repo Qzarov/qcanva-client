@@ -1,11 +1,19 @@
 <template>
   <div
+    ref="dashboardViewRoot"
     class="app-layout dashboard-view"
-    :class="{ 'is-android-app': isAndroidApp }"
+    :class="{ 'is-android-app': isAndroidApp, 'is-drawer-dragging': drawerSwipe.isDragging.value }"
+    :style="drawerSwipe.hostStyle.value"
     @click.capture="onAppClickCapture"
     @keydown.capture="onAppKeydownCapture"
     @click="closeCardMenu"
   >
+    <div
+      v-if="drawerSwipe.isDragging.value && !mobileSidebarOpen"
+      class="drawer-swipe-scrim"
+      :style="{ opacity: drawerSwipe.dragProgress.value }"
+      aria-hidden="true"
+    ></div>
     <div
       class="dashboard-app-shell explorer-app-shell"
       :class="{
@@ -132,6 +140,17 @@
         :transfer-status-text="transferStatusText"
         :transfer-status-percent="transferStatusPercent"
       />
+      <Transition name="pinch-hud-fade">
+        <div
+          v-if="filesPinchHudVisible"
+          class="explorer-pinch-hud"
+          role="status"
+          aria-live="polite"
+          data-testid="pinch-density-hud"
+        >
+          {{ filesPinchHudLabel }}
+        </div>
+      </Transition>
     <DashboardPublicHeader v-if="!isLoggedIn" v-model:search-query="searchQuery" :folder-search-placeholder="folderSearchPlaceholder" />
     <ExplorerHeadroomBar
       v-else-if="activeSection.kind !== 'gallery'"
@@ -220,7 +239,10 @@
     <main
       ref="dashboardMain"
       class="app-main dashboard"
-      :class="{ 'app-main-gallery': isLoggedIn && activeSection.kind === 'gallery' }"
+      :class="{
+        'app-main-gallery': isLoggedIn && activeSection.kind === 'gallery',
+        'is-pinch-zoom-surface': explorerGridPinchEnabled,
+      }"
       @scroll.passive="onDashboardMainScroll"
       @pointerdown="onDashboardMainPointerDown"
       @contextmenu="onDashboardMainContextMenu"
@@ -235,6 +257,9 @@
       ref="dashboardShell"
       class="dashboard-shell"
       :class="[{ 'dashboard-list-view': !isLoggedIn && recentViewMode === 'list', 'dashboard-selecting': selectedKeys.length > 0, 'dashboard-marquee-active': Boolean(marquee), 'dashboard-shell-gallery': isLoggedIn && activeSection.kind === 'gallery' }, 'dashboard-nav-' + navDirection]"
+      :data-mobile-tile-cols="explorerViewMode === 'grid' ? mobileTileCols : undefined"
+      :data-desktop-tile-cols="explorerViewMode === 'grid' && desktopTileCols !== null ? desktopTileCols : undefined"
+      :style="explorerGridDensityStyle"
       @click.capture="onSelectionClickCapture"
       @pointerdown.capture="onSelectionPointerDown"
       @pointermove.capture="onSelectionPointerMove"
@@ -282,16 +307,18 @@
           <h2>{{ t('explorerFavorites') }}</h2>
         </div>
         <div class="dash-grid subfolder-grid" data-home-favorites>
-          <button
+          <div
             v-for="fav in favoriteTiles"
             :key="fav.key"
-            type="button"
+            role="button"
+            tabindex="0"
             class="subfolder-card"
             :data-favorite-tile="fav.key"
             :data-select-key="fav.key"
             :data-selected="selectedKeys.includes(fav.key) || undefined"
+            @click="onFavoriteTileClick($event, fav)"
             @dblclick.stop="openFavoriteTile(fav)"
-            @keydown.enter.prevent="openFavoriteTile(fav)"
+            @keydown.enter.self.prevent="openFavoriteTile(fav)"
             @contextmenu.prevent.stop="onFavoriteTileContextMenu($event, fav)"
           >
             <span class="subfolder-card-icon" aria-hidden="true">
@@ -302,7 +329,15 @@
             </span>
             <span class="subfolder-card-name">{{ fav.name }}</span>
             <span class="subfolder-card-count">{{ fav.subtitle }}</span>
-          </button>
+            <button
+              type="button"
+              class="card-manage subfolder-card-menu"
+              :title="t('groupActions')"
+              :aria-label="t('groupActions')"
+              :data-favorite-menu="fav.key"
+              @click.stop="onFavoriteTileContextMenu($event, fav)"
+            >⋯</button>
+          </div>
         </div>
       </template>
 
@@ -330,6 +365,7 @@
         :items="visibleRecent"
         :recent-view-mode="recentViewMode"
         :is-logged-in="isLoggedIn"
+        :has-selection="selectedKeys.length > 0"
         :selection-key="selectionKey"
         :is-selected="isSelected"
         :folder-path="recentFolderPath"
@@ -377,17 +413,19 @@
         </button>
       </div>
       <div v-if="recentFolderTiles.length" class="dash-grid subfolder-grid" data-recent-folders>
-        <button
+        <div
           v-for="folder in recentFolderTiles"
           :key="'recent-folder-' + folder.id"
-          type="button"
+          role="button"
+          tabindex="0"
           class="subfolder-card"
           :class="{ 'subfolder-card-zero-match': folder.zeroMatch, 'is-drop-target': recentFolderDropTargetId === folder.id }"
           :data-recent-folder-tile="folder.id"
           :data-select-key="'folder:' + folder.id"
           :data-selected="selectedKeys.includes('folder:' + folder.id) || undefined"
+          @click="onRecentFolderTileClick($event, folder.id)"
           @dblclick.stop="selectFolder(folder.id)"
-          @keydown.enter.prevent="selectFolder(folder.id)"
+          @keydown.enter.self.prevent="selectFolder(folder.id)"
           @contextmenu.prevent.stop="onGridFolderContextMenu($event, folder)"
           @dragover="onRecentFolderDragOver($event, folder.id)"
           @dragleave="onRecentFolderDragLeave($event, folder.id)"
@@ -397,7 +435,15 @@
           <span class="subfolder-card-name">{{ folder.name }}</span>
           <span class="subfolder-card-count">{{ folder.displayCount }}</span>
           <span v-if="folder.latest" class="subfolder-card-date" data-folder-tile-date>{{ formatDate(folder.latest) }}</span>
-        </button>
+          <button
+            type="button"
+            class="card-manage subfolder-card-menu"
+            :title="t('groupActions')"
+            :aria-label="t('groupActions')"
+            :data-recent-folder-menu="folder.id"
+            @click.stop="onGridFolderContextMenu($event, folder)"
+          >⋯</button>
+        </div>
       </div>
       <div v-else class="dash-grid subfolder-grid" data-recent-folders-empty>
         <button type="button" class="dashboard-add-tile dashboard-add-tile-folder" data-feed-add="folders" @click.stop="openAddFromTile('folders')">
@@ -415,21 +461,31 @@
           :key="'recent-space-' + space.id"
           class="space-overview-card-wrap"
         >
-          <button
-            type="button"
+          <div
+            role="button"
+            tabindex="0"
             class="subfolder-card"
             :data-recent-space-tile="space.id"
             :data-select-key="'space:' + space.id"
             :data-selected="selectedKeys.includes('space:' + space.id) || undefined"
+            @click="onSpaceTileClick($event, space.id)"
             @dblclick.stop="selectDashboardSection({ kind: 'space', spaceId: space.id })"
-            @keydown.enter.prevent="selectDashboardSection({ kind: 'space', spaceId: space.id })"
+            @keydown.enter.self.prevent="selectDashboardSection({ kind: 'space', spaceId: space.id })"
             @contextmenu.prevent.stop="onSpaceTileContextMenu($event, space)"
           >
             <span class="subfolder-card-icon" aria-hidden="true"><UsersRound :size="13" /></span>
             <span class="subfolder-card-name">{{ space.name }}</span>
             <span class="subfolder-card-count">{{ space.itemCount || space.sourceCount || t('emptyFolder') }}</span>
             <span v-if="space.updatedAt" class="subfolder-card-date" data-folder-tile-date>{{ formatDate(space.updatedAt) }}</span>
-          </button>
+            <button
+              type="button"
+              class="card-manage subfolder-card-menu"
+              :title="t('groupActions')"
+              :aria-label="t('groupActions')"
+              :data-recent-space-menu="space.id"
+              @click.stop="onSpaceTileContextMenu($event, space)"
+            >⋯</button>
+          </div>
           <button
             type="button"
             class="space-overview-share-btn"
@@ -1086,7 +1142,7 @@
     </div>
     </main>
       <button
-        v-if="isLoggedIn && showFolderFab"
+        v-if="isLoggedIn && showFolderFab && !showMobileSelectionBar"
         type="button"
         class="dashboard-fab fab-create"
         data-explorer-fab
@@ -1103,11 +1159,31 @@
         data-gallery-fab-upload-input
         @change="onGalleryFabUploadInputChange"
       />
+      <Transition name="dashboard-selection-bar">
+        <DashboardSelectionBar
+          v-if="showMobileSelectionBar"
+          :selected-count="selectedKeys.length"
+          :selected-size="selectedSize"
+          :all-on-screen-selected="allOnScreenSelected"
+          :can-move="selectionBarCanMove"
+          :can-share="true"
+          :can-add-to-album="selectionBarCanAddToAlbum"
+          :bulk-delete-count="bulkDeleteCount"
+          :is-busy="isBusy"
+          :download-busy="Boolean(downloadStatus)"
+          @clear="clearSelection"
+          @select-all="selectAllOnScreen"
+          @share="onSelectionBarShare"
+          @add-to-album="openAddSelectionToAlbum"
+          @move="openBulkMoveModal"
+          @download="bulkDownload"
+          @delete="bulkDelete"
+        />
+      </Transition>
       <ExplorerMobileTabBar
         v-if="isLoggedIn && isAndroidApp"
         :active-activity="mobileTabActivity"
         @select-activity="onSelectActivity"
-        @open-menu="openMobileSidebar"
       />
       </div>
     </div>
@@ -1199,7 +1275,7 @@
 
     <FloatingMultiselectBar
       v-if="isLoggedIn && activeSection.kind !== 'gallery'"
-      :open="selectedKeys.length > 1"
+      :open="selectedKeys.length > 1 && !showMobileSelectionBar"
       :count="selectedKeys.length"
       :x="multiselectBar.anchored ? multiselectBar.x : null"
       :y="multiselectBar.anchored ? multiselectBar.y : null"
@@ -1228,6 +1304,7 @@
       v-if="propertiesFile"
       :file-id="propertiesFile.id"
       :file-name="propertiesFile.name"
+      :drive-path="resolveDriveFilePath(propertiesFile.id, propertiesFile.name)"
       @close="propertiesFile = null"
     />
 
@@ -1329,7 +1406,8 @@ import { useRouter } from 'vue-router';
 import { accessRequests, canvas, getCurrentUser, htmlDocuments, interactiveTemplates, isAdmin, isAuthenticated, MAX_DESCRIPTION_LENGTH, recentResources as recentResourcesApi, refreshCurrentUserRole, resourceFolders, tags, textDocuments, type InteractiveTemplate, type ResourceFolderSummary, type ResourceTag } from '../api/client';
 import { useI18n } from '../composables/useI18n';
 import { LAYOUT, matchesMedia, useMediaQuery } from '../composables/layoutMedia';
-import { useBackHandler } from '../composables/useBackHandler';
+import { registerBackHandler, useBackHandler } from '../composables/useBackHandler';
+import { isTouchInteraction, useTouchDevice } from '../composables/useTouchDevice';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import DashboardSidebar, { type ExplorerSidebarMode, type TreeContextMenuPayload } from '../components/dashboard/DashboardSidebar.vue';
 import ExplorerHeadroomBar, { type HeadroomViewToggleMode } from '../components/dashboard/ExplorerHeadroomBar.vue';
@@ -1366,7 +1444,11 @@ import TabsButton from '../components/tabs/TabsButton.vue';
 import { tabsEnabled } from '../tabs/flag';
 import { showTab, tabKeyFor, updateTab } from '../tabs/registry';
 import { photosApi, type FeedItem as PhotoFeedItem } from '../api/photos';
-import { createHeadroomScrollHandler, useExplorerLayoutPrefs } from '../composables/useExplorerLayoutPrefs';
+import {
+  createHeadroomScrollHandler,
+  DESKTOP_TILE_COLS_DEFAULT,
+  useExplorerLayoutPrefs,
+} from '../composables/useExplorerLayoutPrefs';
 import { GROUP_DND_MIME, useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload } from '../composables/useExplorerGroupDnd';
 import { buildFolderExplorerTableRows, resourceTypeLabel } from '../composables/useExplorerWorkspaceHelpers';
 import { forgetResourceTab } from '../tabs/forget';
@@ -1376,6 +1458,7 @@ import ResourceIcon from '../components/ResourceIcon.vue';
 import UnifiedSharePanel, { type UnifiedShareCloseSummary } from '../components/UnifiedSharePanel.vue';
 import DashboardToolbarControls from '../components/dashboard/DashboardToolbarControls.vue';
 import DashboardStatusOverlays from '../components/dashboard/DashboardStatusOverlays.vue';
+import DashboardSelectionBar from '../components/dashboard/DashboardSelectionBar.vue';
 import DashboardRecentResources from '../components/dashboard/DashboardRecentResources.vue';
 import DashboardActiveSubfolders from '../components/dashboard/DashboardActiveSubfolders.vue';
 import DashboardFolderResourceGrid from '../components/dashboard/DashboardFolderResourceGrid.vue';
@@ -1462,6 +1545,8 @@ import { useDashboardResourceDrag } from '../composables/useDashboardResourceDra
 import { useDashboardFolderDrag } from '../composables/useDashboardFolderDrag';
 import { useDashboardMarquee } from '../composables/useDashboardMarquee';
 import { useDashboardLongPress } from '../composables/useDashboardLongPress';
+import { emitQSpaceHaptic, usePinchGridZoom } from '../composables/usePinchGridZoom';
+import { useDrawerSwipePhysics } from '../composables/useDrawerSwipePhysics';
 import { useDashboardBulkDownload } from '../composables/useDashboardBulkDownload';
 import { useDashboardBulkDelete } from '../composables/useDashboardBulkDelete';
 import { useDashboardActionRunner } from '../composables/useDashboardActionRunner';
@@ -1592,6 +1677,7 @@ export default defineComponent({
     UnifiedSharePanel,
     DashboardToolbarControls,
     DashboardStatusOverlays,
+    DashboardSelectionBar,
     DashboardRecentResources,
     DashboardActiveSubfolders,
     DashboardFolderResourceGrid,
@@ -1655,11 +1741,13 @@ export default defineComponent({
     const sharedResourceTags = ref<ResourceTag[]>([]);
     const loading = ref(true);
     const isRefreshing = ref(false);
+    const dashboardViewRoot = ref<HTMLElement | null>(null);
     const dashboardMain = ref<HTMLElement | null>(null);
     const dashboardPullDistance = ref(0);
     const isAndroidApp = computed(() => Capacitor.isNativePlatform());
     const isNativeDashboard = isAndroidApp.value;
     let dashboardPullStartY: number | null = null;
+    let dashboardPullHapticFired = false;
     const searchQuery = ref('');
     /**
      * Multi-select, AND semantics: an item must carry every tag in this list
@@ -1678,6 +1766,7 @@ export default defineComponent({
     const sortMode = ref<'updated-desc' | 'updated-asc' | 'title-asc' | 'title-desc'>('updated-desc');
     const sortSyncSeq = ref(0);
     const isMobileHeadroom = useMediaQuery(LAYOUT.dashboardDrawer);
+    const { isCoarse, isCompactViewport } = useTouchDevice();
     const openMenuCanvasId = ref('');
     const openControlMenu = ref('');
     const activeSection = ref<DashboardSection>({ kind: isLoggedIn ? 'recent' : 'public' });
@@ -2915,11 +3004,21 @@ export default defineComponent({
 
     const resetDashboardPull = () => {
       dashboardPullStartY = null;
+      dashboardPullHapticFired = false;
       dashboardPullDistance.value = 0;
     };
 
     const onDashboardPullStart = (event: TouchEvent) => {
-      if (!isNativeDashboard || isRefreshing.value || loading.value || resourceDrag.value || event.touches.length !== 1) return;
+      if (
+        !isNativeDashboard
+        || isRefreshing.value
+        || loading.value
+        || resourceDrag.value
+        || event.touches.length !== 1
+        || filesPinch.isPinching.value
+        || drawerSwipe.isDragging.value
+        || activeSection.value.kind === 'gallery'
+      ) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest('.dashboard-modal-backdrop, input, textarea, select, [contenteditable="true"]')) return;
       if ((dashboardMain.value?.scrollTop || 0) > 0) return;
@@ -2930,10 +3029,16 @@ export default defineComponent({
       if ((activeFolderBody.value?.scrollTop || 0) > 0) return;
       const point = event.touches[0];
       if (!point) return;
+      if (typeof point.clientX === 'number' && point.clientX <= 24) return;
       dashboardPullStartY = point.clientY;
+      dashboardPullHapticFired = false;
     };
 
     const onDashboardPullMove = (event: TouchEvent) => {
+      if (event.touches.length !== 1 || filesPinch.isPinching.value || drawerSwipe.isDragging.value) {
+        if (dashboardPullStartY !== null) resetDashboardPull();
+        return;
+      }
       if (dashboardPullStartY === null || !isNativeDashboard || resourceDrag.value?.active) return;
       const point = event.touches[0];
       if (!point) return;
@@ -2950,7 +3055,12 @@ export default defineComponent({
         resetDashboardPull();
         return;
       }
-      dashboardPullDistance.value = Math.min(distance, DASHBOARD_PULL_THRESHOLD + 36);
+      const damped = Math.min(Math.pow(distance, 0.78), DASHBOARD_PULL_THRESHOLD + 40);
+      dashboardPullDistance.value = damped;
+      if (damped >= DASHBOARD_PULL_THRESHOLD && !dashboardPullHapticFired) {
+        dashboardPullHapticFired = true;
+        emitQSpaceHaptic('confirm');
+      }
       // Prevent the native elastic overscroll only while this dashboard gesture
       // is active, leaving ordinary scrolling and card dragging unchanged.
       event.preventDefault();
@@ -3953,13 +4063,74 @@ export default defineComponent({
     const { marquee, startMarquee } = useDashboardMarquee({ enabled: isLoggedIn, dashboardShell, selectedKeys });
     const onDashboardMainPointerDown = (event: PointerEvent) => {
       if (activeSection.value.kind === 'gallery') return;
+      if (filesPinch.isPinching.value || filesPinch.isRecentlyPinched()) return;
       startMarquee(event);
     };
     const { cancelLongPress, onSelectionPointerDown, onSelectionPointerMove, onSelectionContextMenu, consumeSwallowNextClick } = useDashboardLongPress({
       enabled: isLoggedIn,
       toggleSelected,
     });
+    const mobileTileCols = layoutPrefs.mobileTileCols;
+    const desktopTileCols = layoutPrefs.desktopTileCols;
+    const filesPinchHudVisible = ref(false);
+    let filesPinchHudTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearFilesPinchHudTimer = () => {
+      if (filesPinchHudTimer !== null) {
+        clearTimeout(filesPinchHudTimer);
+        filesPinchHudTimer = null;
+      }
+    };
+    const filesPinchHudLabel = computed(() => {
+      const cols = isMobileHeadroom.value
+        ? mobileTileCols.value
+        : (desktopTileCols.value ?? DESKTOP_TILE_COLS_DEFAULT);
+      return locale.value === 'ru' ? `${cols} в ряд` : `${cols} per row`;
+    });
+    const filesPinch = usePinchGridZoom(dashboardMain, {
+      enabled: () => explorerGridPinchEnabled.value,
+      onPinchStart: () => {
+        cancelLongPress();
+        resetDashboardPull();
+        clearFilesPinchHudTimer();
+        filesPinchHudVisible.value = true;
+      },
+      onStep: (direction) => {
+        if (isMobileHeadroom.value) {
+          layoutPrefs.setMobileTileCols(mobileTileCols.value - direction);
+        } else {
+          const current = desktopTileCols.value ?? DESKTOP_TILE_COLS_DEFAULT;
+          layoutPrefs.setDesktopTileCols(current - direction);
+        }
+      },
+      onPinchEnd: () => {
+        clearFilesPinchHudTimer();
+        filesPinchHudTimer = setTimeout(() => {
+          filesPinchHudTimer = null;
+          filesPinchHudVisible.value = false;
+        }, 550);
+      },
+    });
+    const drawerSwipe = useDrawerSwipePhysics(dashboardViewRoot, {
+      enabled: () => isLoggedIn && isMobileHeadroom.value,
+      isOpen: mobileSidebarOpen,
+      canOpen: () => (
+        !mediaViewer.value
+        && !addDialog.value.open
+        && !filesPinch.isPinching.value
+        && !explorerCtxMenu.value
+        && !propertiesFile.value
+        && (typeof document === 'undefined' || document.documentElement.dataset.viewerFullscreen !== '1')
+      ),
+      onOpen: () => openMobileSidebar(),
+      onClose: () => closeMobileSidebar(),
+    });
+    onBeforeUnmount(clearFilesPinchHudTimer);
     const onSelectionClickCapture = (event: MouseEvent) => {
+      if (filesPinch.isRecentlyPinched()) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       if (consumeSwallowNextClick()) {
         // The click that ends a long press must not open the card it ticked.
         event.preventDefault();
@@ -3975,9 +4146,20 @@ export default defineComponent({
       const onBox = Boolean(target?.closest('[data-select-box]'));
       // The card's own menu, pin, share button, and rename field keep working.
       if (!onBox && target?.closest('.card-manage, .card-menu, .card-pin, .card-title-input, .space-overview-share-btn')) return;
+      const key = card.dataset.selectKey!;
+      if (isTouchInteraction(event) && !onBox && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+        if (selectedKeys.value.length === 0) {
+          // On touch in browse mode, let 1-tap reach the card/tile to open immediately.
+          return;
+        }
+        event.preventDefault();
+        event.stopPropagation();
+        toggleSelected(key);
+        emitQSpaceHaptic('selection');
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
-      const key = card.dataset.selectKey!;
       if (event.shiftKey) {
         const onScreen = selectableOnScreen();
         const anchor = selectionAnchor && onScreen.includes(selectionAnchor) ? selectionAnchor : onScreen[0] || key;
@@ -3991,12 +4173,6 @@ export default defineComponent({
         sidebarRef.value?.clearTreeSelection?.();
       }
     };
-    // Android's Back clears the selection before it leaves the folder.
-    useBackHandler(() => {
-      if (!selectedKeys.value.length) return false;
-      clearSelection();
-      return true;
-    });
 
     const openBulkMoveModal = () => {
       openUnifiedMoveForKeys(selectedKeys.value);
@@ -6700,9 +6876,61 @@ export default defineComponent({
       }
       return false;
     };
-    // Android's system Back inside a folder does the same as the folder's
-    // own back arrow, rather than main.ts offering to exit the app.
+    // Android's system Back LIFO base stack (lowest priority registered first):
+    // folder up -> active search -> selection -> (dynamic: sidebar drawer, menus, modals, viewers).
     useBackHandler(goToParentFolder);
+    useBackHandler(() => {
+      if (!searchQuery.value.trim()) return false;
+      searchQuery.value = '';
+      return true;
+    });
+    useBackHandler(() => {
+      if (!selectedKeys.value.length) return false;
+      clearSelection();
+      return true;
+    });
+
+    const bindDynamicBackHandler = (active: () => boolean, onBack: () => boolean) => {
+      let unregister: (() => void) | null = null;
+      watch(active, (isOpen) => {
+        if (isOpen) {
+          if (!unregister) unregister = registerBackHandler(onBack);
+        } else {
+          unregister?.();
+          unregister = null;
+        }
+      }, { immediate: true });
+      onBeforeUnmount(() => {
+        unregister?.();
+        unregister = null;
+      });
+    };
+
+    bindDynamicBackHandler(
+      () => mobileSidebarOpen.value,
+      () => {
+        if (!mobileSidebarOpen.value) return false;
+        closeMobileSidebar();
+        return true;
+      },
+    );
+    bindDynamicBackHandler(
+      () => Boolean(openControlMenu.value || openMenuCanvasId.value),
+      () => {
+        if (!openControlMenu.value && !openMenuCanvasId.value) return false;
+        openControlMenu.value = '';
+        closeCardMenu();
+        return true;
+      },
+    );
+    bindDynamicBackHandler(
+      () => Boolean(yandexMove.value),
+      () => {
+        if (!yandexMove.value) return false;
+        yandexMove.value = null;
+        return true;
+      },
+    );
 
     const toggleSidebarWidth = () => {
       const nextCollapsed = !sidebarCollapsed.value;
@@ -6721,18 +6949,41 @@ export default defineComponent({
     });
 
     const showSidebarExpand = computed(() => {
-      if (!isLoggedIn || isAndroidApp.value) return false;
+      if (!isLoggedIn) return false;
       if (isMobileHeadroom.value) return !mobileSidebarOpen.value;
       return sidebarCollapsed.value;
     });
 
     const onExpandSidebar = () => {
       if (isMobileHeadroom.value) {
-        openMobileSidebar();
+        if (mobileSidebarOpen.value) {
+          closeMobileSidebar();
+        } else {
+          openMobileSidebar();
+        }
       } else {
         onSidebarCollapsedChange(false);
       }
     };
+
+    const explorerGridPinchEnabled = computed(() => (
+      isLoggedIn
+      && activeSection.value.kind !== 'gallery'
+      && explorerViewMode.value === 'grid'
+      && !mediaViewer.value
+      && !addDialog.value.open
+    ));
+
+    const explorerGridDensityStyle = computed<Record<string, string> | undefined>(() => {
+      if (explorerViewMode.value !== 'grid') return undefined;
+      const vars: Record<string, string> = {
+        '--explorer-mobile-cols': String(mobileTileCols.value),
+      };
+      if (desktopTileCols.value !== null) {
+        vars['--explorer-desktop-cols'] = String(desktopTileCols.value);
+      }
+      return vars;
+    });
 
     const onSidebarCollapseButton = () => {
       if (isMobileHeadroom.value && mobileSidebarOpen.value) {
@@ -7933,6 +8184,28 @@ export default defineComponent({
 
     // Multi-select Right-Click Context Menu
     const propertiesFile = ref<{ id: string; name?: string } | null>(null);
+    const resolveDriveFilePath = (fileId: string, fallbackName?: string): string | undefined => {
+      const file = [...folderDriveFiles.value, ...homeRootDriveFiles.value].find((f) => f.id === fileId);
+      const name = file?.name || fallbackName;
+      if (!name) return undefined;
+      const folderId = file?.folderId
+        ?? file?.parentId
+        ?? (activeSection.value.kind === 'folder' ? activeFolder.value?.id : null);
+      if (!folderId || folderId === 'root') return name;
+      const byId = new Map(allResourceFolders.value.map((f) => [f.id, f]));
+      const segments: string[] = [];
+      const seen = new Set<string>();
+      let curId: string | null | undefined = folderId;
+      while (curId && !seen.has(curId)) {
+        seen.add(curId);
+        const folder = byId.get(curId);
+        if (!folder || !folder.name) break;
+        segments.push(folder.name);
+        curId = folder.parentId ?? null;
+      }
+      segments.reverse();
+      return [...segments, name].join('/');
+    };
     const qspaceCreateOptions = computed<ExplorerContextMenuCreateOption[]>(() => [
       { id: 'folder', label: t('createOptionFolder'), icon: 'folder' },
       { id: 'markdown', label: t('createOptionMarkdown'), icon: 'markdown' },
@@ -9254,7 +9527,10 @@ export default defineComponent({
 
     const onCtxMenuProperties = (item: ExplorerContextMenuItem) => {
       if ((item.kind === 'drive-file' || item.kind === 'file') && item.id) {
-        propertiesFile.value = { id: item.id, name: item.name };
+        propertiesFile.value = {
+          id: item.id,
+          name: item.name,
+        };
       }
     };
 
@@ -9349,6 +9625,57 @@ export default defineComponent({
       }
       selectedKeys.value = items.map((i) => i.key);
       void bulkDelete();
+    };
+
+    const showMobileSelectionBar = computed(() => (
+      isLoggedIn
+      && activeSection.value.kind !== 'gallery'
+      && selectedKeys.value.length >= 1
+      && (isCoarse.value || isCompactViewport.value || isAndroidApp.value)
+    ));
+
+    const selectionBarCanMove = computed(() => (
+      activeSection.value.kind !== 'trash' && selectedKeys.value.length > 0
+    ));
+
+    const selectionBarCanAddToAlbum = computed(() => (
+      activeSection.value.kind !== 'trash'
+      && selectedKeys.value
+        .map((k) => resolveContextMenuItem(k))
+        .filter((item): item is ExplorerContextMenuItem => Boolean(item))
+        .some(isAlbumEligibleContextItem)
+    ));
+
+    const onSelectionBarShare = () => {
+      const resolved = selectedKeys.value
+        .map((k) => resolveContextMenuItem(k))
+        .filter((item): item is ExplorerContextMenuItem => Boolean(item));
+      if (resolved.length) {
+        void onCtxMenuShare(resolved);
+        return;
+      }
+      shareSelectedGroup();
+    };
+
+    const onFavoriteTileClick = (event: MouseEvent, fav: HomeFavoriteTile) => {
+      if ((event.target as HTMLElement | null)?.closest('.card-manage')) return;
+      if (isTouchInteraction(event) && selectedKeys.value.length === 0) {
+        openFavoriteTile(fav);
+      }
+    };
+
+    const onRecentFolderTileClick = (event: MouseEvent, folderId: string) => {
+      if ((event.target as HTMLElement | null)?.closest('.card-manage')) return;
+      if (isTouchInteraction(event) && selectedKeys.value.length === 0) {
+        selectFolder(folderId);
+      }
+    };
+
+    const onSpaceTileClick = (event: MouseEvent, targetSpaceId: string) => {
+      if ((event.target as HTMLElement | null)?.closest('.card-manage, .space-overview-share-btn')) return;
+      if (isTouchInteraction(event) && selectedKeys.value.length === 0) {
+        selectDashboardSection({ kind: 'space', spaceId: targetSpaceId });
+      }
     };
 
     const shareSelectedGroup = () => {
@@ -10308,6 +10635,7 @@ export default defineComponent({
       tagFilterList,
       activeFolderBody,
       hasTagOverflow,
+      dashboardViewRoot,
       dashboardMain,
       isAndroidApp,
       isNativeDashboard,
@@ -10375,6 +10703,13 @@ export default defineComponent({
       mobileTabActivity,
       showSidebarExpand,
       onExpandSidebar,
+      mobileTileCols,
+      desktopTileCols,
+      explorerGridPinchEnabled,
+      explorerGridDensityStyle,
+      filesPinchHudVisible,
+      filesPinchHudLabel,
+      drawerSwipe,
       onSidebarCollapseButton,
       onSwitchSidebarMode,
       devicesOnlineCount,
@@ -10422,6 +10757,13 @@ export default defineComponent({
       onSidebarCollapsedChange,
       favoriteTiles,
       openFavoriteTile,
+      onFavoriteTileClick,
+      onRecentFolderTileClick,
+      onSpaceTileClick,
+      showMobileSelectionBar,
+      selectionBarCanMove,
+      selectionBarCanAddToAlbum,
+      onSelectionBarShare,
       homeRootSubfolders,
       homeRootItems,
       homeRootDriveFiles,
@@ -10496,6 +10838,7 @@ export default defineComponent({
       onRecentFolderDrop,
       buildGroupDragEntriesForKeys,
       propertiesFile,
+      resolveDriveFilePath,
       explorerCtxMenu,
       contextMenuAlbums,
       contextMenuCanAlbum,

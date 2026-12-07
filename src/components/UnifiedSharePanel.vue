@@ -545,6 +545,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { registerBackHandler } from '../composables/useBackHandler';
 import {
   AlertCircle,
   Check,
@@ -1070,6 +1071,8 @@ const onWindowKeydown = (event: KeyboardEvent) => {
   }
 };
 
+let unregisterBack: (() => void) | null = null;
+
 watch(
   () => [props.open, props.targetType, props.targetId, props.path] as const,
   ([isOpen]) => {
@@ -1079,12 +1082,20 @@ watch(
       slugExpanded.value = false;
       confirmReissue.value = false;
       window.addEventListener('keydown', onWindowKeydown);
+      if (!unregisterBack) {
+        unregisterBack = registerBackHandler(() => {
+          handleEscape();
+          return true;
+        });
+      }
       void loadState();
       void nextTick(() => {
         panelEl.value?.focus({ preventScroll: true });
       });
     } else {
       window.removeEventListener('keydown', onWindowKeydown);
+      unregisterBack?.();
+      unregisterBack = null;
     }
   },
   { immediate: true },
@@ -1092,6 +1103,8 @@ watch(
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeydown);
+  unregisterBack?.();
+  unregisterBack = null;
   if (copiedTimer) clearTimeout(copiedTimer);
 });
 </script>

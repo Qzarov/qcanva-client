@@ -108,7 +108,11 @@
       :data-row-kind="row.kind"
       :data-selected="selectedSet.has(row.key) ? 'true' : undefined"
       :data-select-key="row.key"
-      draggable="true"
+      :draggable="!isCoarse"
+      @pointerdown="lp.onPointerDown($event, row)"
+      @pointermove="lp.onPointerMove"
+      @pointerup="lp.cancel"
+      @pointercancel="lp.cancel"
       @click="onRowClick($event, row, index)"
       @dblclick="emit('open', row)"
       @contextmenu.prevent.stop="onRowContextMenu($event, row, index)"
@@ -167,6 +171,7 @@
         :title="t('groupActions')"
         :aria-label="t('groupActions')"
         :data-row-menu-btn="row.key"
+        :data-row-menu="row.key"
         @click.stop="onRowMoreClick($event, row, index)"
       >
         <MoreHorizontal :size="15" aria-hidden="true" />
@@ -212,6 +217,7 @@ import { formatFileSize, getFileExtension } from '../../api/drive';
 import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
 import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload, type GroupDragSource } from '../../composables/useExplorerGroupDnd';
 import { useI18n } from '../../composables/useI18n';
+import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
 import { formatFileDateTime } from '../../dashboard/file-info';
 import { isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
 import ResourceIcon from '../ResourceIcon.vue';
@@ -251,6 +257,7 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+const { isCoarse } = useTouchDevice();
 const {
   activeDrag,
   startGroupDrag,
@@ -423,6 +430,15 @@ function commitSelection(next: string[]): void {
   emit('update:selectedKeys', unique);
 }
 
+const lp = useTileLongPress<ExplorerTableRow>({
+  onLongPress: (row) => {
+    const next = new Set(effectiveSelected.value);
+    if (next.has(row.key)) next.delete(row.key);
+    else next.add(row.key);
+    commitSelection([...next]);
+  },
+});
+
 function selectRange(fromIdx: number, toIdx: number): void {
   const list = sortedRows.value;
   if (!list.length) return;
@@ -433,6 +449,21 @@ function selectRange(fromIdx: number, toIdx: number): void {
 }
 
 function onRowClick(event: MouseEvent, row: ExplorerTableRow, index: number): void {
+  if (lp.consumeSwallowNextClick()) return;
+  if ((event.target as HTMLElement | null)?.closest('.exp-row-more-btn, .exp-row-menu-btn, .album-pill')) return;
+  if (isTouchInteraction(event)) {
+    if (effectiveSelected.value.length === 0) {
+      emit('open', row);
+    } else {
+      const next = new Set(effectiveSelected.value);
+      if (next.has(row.key)) next.delete(row.key);
+      else next.add(row.key);
+      anchorIdx.value = index;
+      focusIdx.value = index;
+      commitSelection([...next]);
+    }
+    return;
+  }
   if (event.shiftKey) {
     let anchor = anchorIdx.value;
     if (anchor < 0) {
@@ -852,16 +883,35 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
   font-size: 13px;
 }
 
+@media (max-width: 720px), (pointer: coarse) {
+  .exp-row {
+    padding-right: 44px;
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+  .exp-row-more-btn {
+    opacity: 1;
+    pointer-events: auto;
+    width: 44px;
+    height: 44px;
+    right: 0;
+    border-color: transparent;
+    background: transparent;
+  }
+}
+</style>
+
+<style>
 @media (max-width: 720px) {
-  :global(.is-android-app) .exp-table-shell .exp-table-head,
-  :global(.is-android-app) .exp-table-shell .exp-row {
+  .is-android-app .exp-table-shell .exp-table-head,
+  .is-android-app .exp-table-shell .exp-row {
     grid-template-columns: minmax(0, 1fr) 74px !important;
     min-width: 0 !important;
   }
-  :global(.is-android-app) .col-hide-sm {
+  .is-android-app .exp-table-shell .col-hide-sm {
     display: none !important;
   }
-  :global(.is-android-app) .exp-row {
+  .is-android-app .exp-table-shell .exp-row {
     height: 38px;
   }
 }

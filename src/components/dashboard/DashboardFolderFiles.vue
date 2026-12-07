@@ -10,7 +10,7 @@
     :class="{ 'has-preview': withPicture(file), 'is-markdown-doc': isMarkdown(file), 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes('drive-file:' + file.id)) }"
     role="button"
     tabindex="0"
-    :draggable="selectable || undefined"
+    :draggable="(selectable && !isCoarse) || undefined"
     :data-folder-file="file.id"
     :data-file-kind="isMarkdown(file) ? 'markdown' : undefined"
     :data-select-key="selectable ? 'drive-file:' + file.id : undefined"
@@ -110,6 +110,7 @@ import { fileInfo, formatFileDateTime, nameParts } from '../../dashboard/file-in
 import { useActivityJournal } from '../../composables/useActivityJournal';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
 import { useI18n } from '../../composables/useI18n';
+import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
 
 type SortMode = 'updated-desc' | 'updated-asc' | 'title-asc' | 'title-desc';
 
@@ -154,6 +155,7 @@ const isMultiSelected = computed(() => {
   return count > 1;
 });
 const { t, locale } = useI18n();
+const { isCoarse } = useTouchDevice();
 const journal = useActivityJournal();
 const dnd = useExplorerGroupDnd();
 const mediaGroupKey = () => `media:thumbs:${props.folderId}`;
@@ -461,10 +463,15 @@ watch(previews, (value) => emit('previews', { ...value }), { deep: true });
 function onManageClick(event: MouseEvent, file: DriveItem) {
   emit('open-context-menu', { event, item: file });
   const hasContextMenuListener = Boolean(instance?.vnode.props?.onOpenContextMenu);
-  if (!hasContextMenuListener && (isMarkdown(file) || isQdoc(file))) {
+  if (hasContextMenuListener) {
+    menuId.value = null;
+    return;
+  }
+  if (!isTouchInteraction(event) && (isMarkdown(file) || isQdoc(file))) {
     menuId.value = menuId.value === file.id ? null : file.id;
   } else {
     menuId.value = null;
+    emit('contextmenu', event, file);
   }
 }
 
@@ -504,6 +511,14 @@ function open(file: DriveItem) {
 
 function onCardClick(event: MouseEvent, file: DriveItem) {
   if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu')) return;
+  if (isTouchInteraction(event)) {
+    if (!(props.selectedKeys?.length)) {
+      open(file);
+    } else {
+      emit('toggle-select', 'drive-file:' + file.id);
+    }
+    return;
+  }
   emit('select-item', file, event);
 }
 

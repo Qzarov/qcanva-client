@@ -942,7 +942,10 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     expect(tableSrc).toMatch(/\.col-sort-btn\s*>\s*span:first-child\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;[^}]*min-width:\s*0;/);
     expect(tableSrc).toMatch(/\.exp-sort-arrow\s*\{[^}]*flex:\s*none;/);
     expect(tableSrc).toMatch(/\.album-pill\s*\{[^}]*max-width:\s*100%;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/);
-    expect(tableSrc).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*:global\(\.is-android-app\)\s+\.exp-table-shell\s+\.exp-table-head,[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+74px\s*!important;[\s\S]*min-width:\s*0\s*!important;/);
+    expect(tableSrc).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.is-android-app\s+\.exp-table-shell\s+\.exp-table-head,[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+74px\s*!important;[\s\S]*min-width:\s*0\s*!important;/);
+    // Regression guard: Vue 3 <style scoped> truncates `:global(.is-android-app) <child>`
+    // into bare `.is-android-app { display: none !important }`, blanking the whole Android app!
+    expect(tableSrc).not.toContain(':global(.is-android-app)');
   });
 
   it('Item 7: ExplorerInlineSearch elongates smoothly on focus/open/has-query in both Files and Media and tracks popover width via ResizeObserver', async () => {

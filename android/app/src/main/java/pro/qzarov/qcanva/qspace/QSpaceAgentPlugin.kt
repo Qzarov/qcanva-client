@@ -99,6 +99,9 @@ class QSpaceAgentPlugin : Plugin() {
         if (!AgentHolder.isRegistered(context)) {
             throw QSpaceException("NOT_REGISTERED", "Register this phone first")
         }
+        if (!hasAllFilesAccess()) {
+            throw QSpaceException("PERMISSION_ALL_FILES", "All-files access is required to start the storage node")
+        }
         AgentHolder.setEnabled(context, true)
         WatchdogWorker.schedule(context)
         QSpaceAgentService.start(context)
@@ -110,6 +113,9 @@ class QSpaceAgentPlugin : Plugin() {
         AgentHolder.setEnabled(context, false)
         WatchdogWorker.cancel(context)
         QSpaceAgentService.stop(context)
+        if (!QSpaceAgentService.isAlive) {
+            AgentHolder.stopNode()
+        }
         null
     }
 
@@ -119,6 +125,19 @@ class QSpaceAgentPlugin : Plugin() {
     @PluginMethod
     fun syncNow(call: PluginCall) = background(call) {
         AgentHolder.withNode(context) { it.syncNow() }
+        null
+    }
+
+    @PluginMethod
+    fun retrySync(call: PluginCall) = background(call) {
+        AgentHolder.retrySync(context)
+        null
+    }
+
+    @PluginMethod
+    fun setAppForeground(call: PluginCall) = background(call) {
+        val foreground = call.getBoolean("foreground", false) ?: false
+        AgentHolder.setAppForeground(foreground)
         null
     }
 

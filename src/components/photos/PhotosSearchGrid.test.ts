@@ -118,4 +118,45 @@ describe('PhotosSearchGrid', () => {
     w.unmount();
     expect(observers[0]!.disconnect).toHaveBeenCalled();
   });
+
+  it('scales tile size via 2-finger pinch and suppresses trailing click', async () => {
+    const prefsMod = await import('../../composables/useExplorerLayoutPrefs');
+    prefsMod.resetExplorerLayoutPrefs(true);
+    const w = mount(PhotosSearchGrid, {
+      props: {
+        items: Array.from({ length: 6 }, (_, i) => mkItem(i)),
+        tile: 'm',
+        tileHeight: 148,
+        current: null,
+        hasMore: false,
+      },
+      attachTo: document.body,
+    });
+    await nextTick();
+
+    const rootEl = w.get('[data-testid="photos-search-grid"]').element as HTMLElement;
+    const fireTouch = (type: 'touchstart' | 'touchmove' | 'touchend', pts: Array<{ x: number; y: number }>) => {
+      const ev = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'touches', {
+        value: pts.map((p, idx) => ({ identifier: idx, clientX: p.x, clientY: p.y, target: rootEl })),
+        configurable: true,
+      });
+      rootEl.dispatchEvent(ev);
+      return ev;
+    };
+
+    fireTouch('touchstart', [{ x: 100, y: 100 }, { x: 200, y: 100 }]);
+    const ev = fireTouch('touchmove', [{ x: 120, y: 100 }, { x: 170, y: 100 }]); // 0.5x -> ~74px
+    expect(ev.defaultPrevented).toBe(true);
+    fireTouch('touchend', []);
+    await nextTick();
+
+    expect(prefsMod.useExplorerLayoutPrefs().photoTileH.value).toBeLessThan(148);
+    expect(prefsMod.useExplorerLayoutPrefs().photoTileH.value).toBeGreaterThanOrEqual(56);
+
+    await w.findAll('.sg-tile')[0]!.trigger('click');
+    expect(w.emitted('open')).toBeUndefined();
+
+    w.unmount();
+  });
 });

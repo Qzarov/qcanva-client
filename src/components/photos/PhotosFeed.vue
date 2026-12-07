@@ -46,13 +46,16 @@ import {
   createHeadroomScrollHandler,
   effectiveGalleryMinTileHeight,
   GALLERY_TILE_DEFAULT_H,
+  GALLERY_TILE_MAX_H,
   useExplorerLayoutPrefs,
 } from '../../composables/useExplorerLayoutPrefs';
+import { emitQSpaceHaptic, usePinchGridZoom } from '../../composables/usePinchGridZoom';
 import {
   formatDragCountLabel,
   useExplorerGroupDnd,
 } from '../../composables/useExplorerGroupDnd';
 import { useSpaces } from '../../composables/useSpaces';
+import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
 import { usePhotosView, type CaptionKey } from './usePhotosView';
 import {
   anchorAt,
@@ -169,6 +172,7 @@ const { t, locale } = useI18n();
 const view = usePhotosView();
 const prefs = useExplorerLayoutPrefs();
 const dnd = useExplorerGroupDnd();
+const { isCoarse } = useTouchDevice();
 const onHeadroomScroll = createHeadroomScrollHandler();
 
 const scroller = ref<HTMLElement | null>(null);
@@ -275,6 +279,7 @@ const resolvedAspectMode = computed<'square' | 'ratio'>(
 );
 
 const hasMultiSelect = computed(() => props.selected.size >= 1);
+const showCheckmarks = computed(() => hasMultiSelect.value || (isCoarse.value && props.selected.size >= 1));
 const collapsedShares = computed(() => new Set(view.state.value.collapsedShares));
 const level1 = computed<SortKey>(() => appliedParams.value.levels[0] ?? 'date');
 const level2 = computed<SortKey | undefined>(() => appliedParams.value.levels[1]);
@@ -284,6 +289,21 @@ const effectiveHeadroomHidden = computed(
 );
 
 const selectionAnchorId = ref<string | null>(null);
+const tileLongPress = useTileLongPress<FeedItem>({
+  delayMs: 420,
+  moveThresholdPx: 8,
+  onLongPress: (item) => {
+    const next = new Set(props.selected);
+    if (next.has(item.fileId)) {
+      next.delete(item.fileId);
+    } else {
+      next.add(item.fileId);
+    }
+    selectionAnchorId.value = item.fileId;
+    emit('set-selection', [...next]);
+    emitQSpaceHaptic('longPress');
+  },
+});
 const isMarqueeActive = ref(false);
 const marqueeRect = ref<{ left: number; top: number; width: number; height: number } | null>(null);
 let lastMarqueeTs = 0;
@@ -1745,6 +1765,65 @@ function onWheel(e: WheelEvent): void {
   emit('zoom', prefs.photoTileH.value);
 }
 
+function estimateColumnsForTileH(tileH: number): number {
+  const effectiveW = width.value > 0 ? width.value : 360;
+  return Math.min(
+    MAX_TILES_PER_ROW,
+    Math.max(1, Math.floor((effectiveW + GALLERY_WALL_GAP) / (Math.max(1, tileH) + GALLERY_WALL_GAP) + 1e-6)),
+  );
+}
+
+const pinchHudVisible = ref(false);
+const pinchHudCols = ref(2);
+let pinchHudTimer: ReturnType<typeof setTimeout> | null = null;
+let pinchStartTileH = GALLERY_TILE_DEFAULT_H;
+let pinchLastCols = 2;
+
+const pinchHudLabel = computed(() => (
+  locale.value === 'ru' ? `${pinchHudCols.value} в ряд` : `${pinchHudCols.value} per row`
+));
+
+function clearPinchHudTimer(): void {
+  if (pinchHudTimer !== null) {
+    clearTimeout(pinchHudTimer);
+    pinchHudTimer = null;
+  }
+}
+
+const pinchZoom = usePinchGridZoom(scroller, {
+  onPinchStart: () => {
+    tileLongPress.cancel();
+    cancelPending();
+    stopMarquee?.();
+    clearPinchHudTimer();
+    pinchStartTileH = Math.max(effectiveMinRowHeight.value, rowHeight.value);
+    pinchLastCols = estimateColumnsForTileH(pinchStartTileH);
+    pinchHudCols.value = pinchLastCols;
+    pinchHudVisible.value = true;
+  },
+  onScale: ({ ratio }) => {
+    const minH = effectiveMinRowHeight.value;
+    const nextH = Math.max(minH, Math.min(GALLERY_TILE_MAX_H, Math.round(pinchStartTileH * ratio)));
+    if (nextH !== prefs.photoTileH.value) {
+      prefs.setPhotoTileH(nextH);
+      emit('zoom', prefs.photoTileH.value);
+    }
+    const nextCols = estimateColumnsForTileH(nextH);
+    pinchHudCols.value = nextCols;
+    if (nextCols !== pinchLastCols) {
+      pinchLastCols = nextCols;
+      emitQSpaceHaptic('tick');
+    }
+  },
+  onPinchEnd: () => {
+    clearPinchHudTimer();
+    pinchHudTimer = setTimeout(() => {
+      pinchHudTimer = null;
+      pinchHudVisible.value = false;
+    }, 550);
+  },
+});
+
 function onJump(key: string, frac: number): void {
   const entry = groupTopList.value.find((g) => g.key === key);
   if (!entry) return;
@@ -2109,10 +2188,29 @@ function rangeIdsBetween(fromId: string, toId: string): string[] {
 }
 
 function onTileClick(e: MouseEvent, item: FeedItem): void {
+  if (tileLongPress.consumeSwallowNextClick()) return;
   if (Date.now() - lastMarqueeTs < 180) return;
+  if (pinchZoom.isRecentlyPinched()) return;
 
   if ((e.target as HTMLElement | null)?.closest('[data-chk]')) {
     toggleOne(item);
+    return;
+  }
+
+  if (isTouchInteraction(e)) {
+    if (props.selected.size >= 1) {
+      const next = new Set(props.selected);
+      if (next.has(item.fileId)) next.delete(item.fileId);
+      else next.add(item.fileId);
+      selectionAnchorId.value = item.fileId;
+      emit('set-selection', [...next]);
+      emitQSpaceHaptic('selection');
+    } else {
+      selectionAnchorId.value = item.fileId;
+      emit('open', item);
+      emit('focus-photo', item);
+      emit('activate', item);
+    }
     return;
   }
 
@@ -2152,11 +2250,15 @@ function onTileClick(e: MouseEvent, item: FeedItem): void {
 }
 
 function onTileDblClick(e: MouseEvent, item: FeedItem): void {
+  if (pinchZoom.isRecentlyPinched()) return;
+  if (isTouchInteraction(e)) return;
   if ((e.target as HTMLElement | null)?.closest('[data-chk]')) return;
   emit('activate', item);
 }
 
 function onTileContextMenu(e: MouseEvent, item: FeedItem): void {
+  tileLongPress.onContextMenu(e);
+  if (e.defaultPrevented) return;
   e.preventDefault();
   if (!props.selected.has(item.fileId) && props.selected.size < 2) {
     selectionAnchorId.value = item.fileId;
@@ -2197,7 +2299,8 @@ let stopMarquee: (() => void) | null = null;
 
 function onScrollerPointerDown(e: PointerEvent): void {
   cancelPending();
-  if (e.button !== 0) return;
+  if (pinchZoom.isPinching.value || pinchZoom.isRecentlyPinched()) return;
+  if (e.button !== 0 || isTouchInteraction(e)) return;
   const target = e.target as HTMLElement | null;
   if (!target) return;
   // Clicking on an already selected tile allows HTML5 Group DnD instead of marquee.
@@ -2782,11 +2885,28 @@ function folderLabelForItem(item: FeedItem): string | null {
   return folderNames.get(fid) || null;
 }
 
-defineExpose({ orderedItems, findItem, folderLabelForItem, refresh, refreshAlbums, patchItem, removeItems, loadMore, totalCount });
+function getScrollTop(): number {
+  return scroller.value?.scrollTop ?? 0;
+}
+
+defineExpose({
+  orderedItems,
+  findItem,
+  folderLabelForItem,
+  refresh,
+  refreshAlbums,
+  patchItem,
+  removeItems,
+  loadMore,
+  totalCount,
+  getScrollTop,
+  isPinching: pinchZoom.isPinching,
+});
 
 onBeforeUnmount(() => {
   epoch++;
   stopMarquee?.();
+  clearPinchHudTimer();
   clearScrollTimers();
   clearProgrammaticScrollGuard();
   cancelAllExternalThumbs();
@@ -2809,13 +2929,25 @@ onBeforeUnmount(() => {
   <div
     class="pf"
     :class="{
-      'has-multi-select': hasMultiSelect,
-      'sel-on': hasMultiSelect,
+      'has-multi-select': showCheckmarks,
+      'sel-on': showCheckmarks,
       'is-marquee': isMarqueeActive,
       'headroom-hidden': effectiveHeadroomHidden,
     }"
     data-testid="photos-feed"
   >
+    <Transition name="pf-pinch-hud-fade">
+      <div
+        v-if="pinchHudVisible"
+        class="pf-pinch-hud"
+        role="status"
+        aria-live="polite"
+        data-testid="pinch-density-hud"
+      >
+        {{ pinchHudLabel }}
+      </div>
+    </Transition>
+
     <div
       v-if="stuck"
       class="pf-stick"
@@ -2832,7 +2964,7 @@ onBeforeUnmount(() => {
           :count="stuck.row.count ?? 0"
           :folder="headFor(stuck.row)?.isFolder"
           :pressed="groupPressed(stuck.row.groupKey)"
-          :selecting="hasMultiSelect"
+          :selecting="showCheckmarks"
           :curtain="true"
           @pick="pickGroup(stuck.row.groupKey)"
         />
@@ -2867,7 +2999,7 @@ onBeforeUnmount(() => {
               :count="row.count ?? 0"
               :folder="headFor(row)?.isFolder"
               :pressed="groupPressed(row.groupKey, row.subKey)"
-              :selecting="hasMultiSelect"
+              :selecting="showCheckmarks"
               :curtain="row.kind === 'h1' && isOverlayDateWall"
               @pick="pickGroup(row.groupKey, row.subKey)"
             />
@@ -2893,8 +3025,8 @@ onBeforeUnmount(() => {
                 :key="tl.item.fileId"
                 class="pf-tile"
                 :class="{
-                  'is-checked': hasMultiSelect && selected.has(tl.item.fileId),
-                  sel: hasMultiSelect && selected.has(tl.item.fileId),
+                  'is-checked': showCheckmarks && selected.has(tl.item.fileId),
+                  sel: showCheckmarks && selected.has(tl.item.fileId),
                   'is-current': current === tl.item.fileId,
                   cur: current === tl.item.fileId,
                   vid: tl.item.kind === 'video',
@@ -2904,12 +3036,16 @@ onBeforeUnmount(() => {
                   ),
                 }"
                 :data-file-id="tl.item.fileId"
-                draggable="true"
+                :draggable="!isCoarse"
                 tabindex="0"
                 role="button"
                 :aria-label="tileLabel(tl.item)"
-                :aria-pressed="current === tl.item.fileId || (hasMultiSelect && selected.has(tl.item.fileId))"
+                :aria-pressed="current === tl.item.fileId || (showCheckmarks && selected.has(tl.item.fileId))"
                 :style="{ left: `${tl.left}px`, width: `${tl.width}px`, height: `${row.height}px` }"
+                @pointerdown="tileLongPress.onPointerDown($event, tl.item)"
+                @pointermove="tileLongPress.onPointerMove"
+                @pointerup="tileLongPress.cancel"
+                @pointercancel="tileLongPress.cancel"
                 @click="onTileClick($event, tl.item)"
                 @dblclick="onTileDblClick($event, tl.item)"
                 @contextmenu="onTileContextMenu($event, tl.item)"
@@ -2938,7 +3074,7 @@ onBeforeUnmount(() => {
                   :title="rawTileThumbSrc(tl.item) === null && (hasExplicitPreview(tl.item) || thumbs.get(tl.item.hash) === null || !tl.item.processed) ? t('photosThumbUnavailable') : undefined"
                 ></div>
                 <button
-                  v-if="hasMultiSelect"
+                  v-if="showCheckmarks"
                   type="button"
                   class="pf-chk"
                   data-chk
@@ -3050,6 +3186,7 @@ onBeforeUnmount(() => {
   overflow-y: auto;
   padding: var(--dp-top-h, 50px) 4px 48px 2px;
   scrollbar-width: none;
+  touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
   outline: none;
@@ -3223,7 +3360,57 @@ onBeforeUnmount(() => {
   contain: strict;
   cursor: pointer;
   user-select: none;
-  transition: box-shadow 0.12s ease, opacity 0.14s ease, transform 0.14s ease;
+  -webkit-tap-highlight-color: transparent;
+  transition: box-shadow 0.12s ease, opacity 0.14s ease, transform 140ms var(--motion-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.pf-tile:active {
+  transform: scale(0.975);
+}
+.pf-pinch-hud {
+  position: absolute;
+  top: calc(var(--dp-top-h, 50px) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--ui-glass-tint, transparent), var(--ui-glass-bg, rgba(13, 17, 14, 0.78));
+  border: 1px solid var(--ui-glass-border);
+  box-shadow: var(--ui-glass-surface-shadow);
+  backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.22);
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.22);
+  color: var(--ui-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.pf-pinch-hud-fade-enter-active,
+.pf-pinch-hud-fade-leave-active {
+  transition: opacity 180ms ease, transform 180ms var(--motion-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.pf-pinch-hud-fade-enter-from,
+.pf-pinch-hud-fade-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -6px) scale(0.95);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pf-tile,
+  .pf-pinch-hud-fade-enter-active,
+  .pf-pinch-hud-fade-leave-active {
+    transition: none;
+  }
+  .pf-tile:active {
+    transform: none;
+  }
+}
+@media (pointer: coarse) {
+  .pf-tile {
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
 }
 .pf-tile.is-dragging-group {
   opacity: 0.42;
@@ -3494,5 +3681,14 @@ onBeforeUnmount(() => {
   background: var(--ui-glass-btn-bg);
   color: var(--ui-text);
   cursor: pointer;
+}
+</style>
+
+<style>
+.is-android-app .pf.headroom-hidden .pf-stick {
+  top: env(safe-area-inset-top, 0px);
+}
+.is-android-app .pf-scroller {
+  padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
 }
 </style>

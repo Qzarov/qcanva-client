@@ -683,6 +683,41 @@ describe('TextDocumentView Markdown source mode', () => {
     wrapper.unmount();
   });
 
+  it('survives tippy reparenting BubbleMenu nodes into document.body across editor <-> source toggles without Vue errors', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const wrapper = await mountView('owner');
+
+    try {
+      const bubblesBefore = wrapper.findAll('.mock-bubble-menu');
+      expect(bubblesBefore.length).toBe(2);
+      const firstEl = bubblesBefore[0]!.element;
+      const secondEl = bubblesBefore[1]!.element;
+
+      // Simulate tippy.js reparenting BubbleMenu elements into document.body
+      document.body.appendChild(firstEl);
+      document.body.appendChild(secondEl);
+
+      // Switch editor -> source: nodes are not torn down by v-if
+      await wrapper.find('[data-text-doc-mode="source"]').trigger('click');
+      await flushPromises();
+      expect(document.body.contains(firstEl)).toBe(true);
+      expect(document.body.contains(secondEl)).toBe(true);
+
+      // Switch source -> editor (no insertBefore / reparent crash)
+      await wrapper.find('[data-text-doc-mode="editor"]').trigger('click');
+      await flushPromises();
+      expect(document.body.contains(firstEl)).toBe(true);
+      expect(document.body.contains(secondEl)).toBe(true);
+      expect(errorSpy).not.toHaveBeenCalled();
+    } finally {
+      wrapper.unmount();
+      firstElCleanup(document.body);
+      errorSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+  });
+
   it('keeps BubbleMenu instances mounted across editor <-> source toggles, blurs editor, and suppresses shouldShow in source mode', async () => {
     const wrapper = await mountView('owner');
     const vm = wrapper.vm as any;
@@ -794,3 +829,7 @@ describe('TextDocumentView Markdown source mode', () => {
     wrapper.unmount();
   });
 });
+
+function firstElCleanup(root: HTMLElement) {
+  root.querySelectorAll('.mock-bubble-menu').forEach((el) => el.remove());
+}

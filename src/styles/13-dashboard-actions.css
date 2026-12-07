@@ -55,9 +55,25 @@
 /* A long press ticks a card on a touch screen: no callout or text
    selection on cards there. */
 @media (pointer: coarse) {
-  :is(.canvas-card, .dashboard-recent-card) {
+  :is(.subfolder-card, .canvas-card, .dashboard-recent-card, .exp-row) {
     -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
     user-select: none;
+  }
+}
+
+.subfolder-card {
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s, border-color 0.15s, transform 140ms var(--motion-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1));
+}
+.subfolder-card:active {
+  transform: scale(0.975);
+}
+@media (prefers-reduced-motion: reduce) {
+  .subfolder-card,
+  .subfolder-card:active {
+    transition: none;
+    transform: none;
   }
 }
 /* Ticking, not opening: no text selection while picking several. */
@@ -144,6 +160,36 @@
   opacity: 0;
   transform: translate(-50%, -12px);
 }
+@media (max-width: 720px), (pointer: coarse) {
+  .dashboard-selection-bar {
+    position: fixed;
+    top: auto;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    z-index: 340;
+    gap: 6px;
+    padding: 6px 8px;
+    max-width: calc(100vw - 16px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .dashboard-selection-bar::-webkit-scrollbar {
+    display: none;
+  }
+  .dashboard-view.is-android-app .dashboard-selection-bar,
+  .is-android-app .dashboard-selection-bar {
+    bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  }
+  .dashboard-selection-icon {
+    flex: 0 0 auto;
+    width: 44px;
+    height: 44px;
+  }
+  .dashboard-selection-bar-enter-from,
+  .dashboard-selection-bar-leave-to {
+    opacity: 0;
+    transform: translate(-50%, 12px);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .dashboard-selection-bar-enter-active,
   .dashboard-selection-bar-leave-active {
@@ -202,6 +248,9 @@
   .dashboard-download-status {
     bottom: calc(88px + env(safe-area-inset-bottom, 0px));
   }
+}
+.is-android-app .dashboard-download-status {
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
 }
 @media (prefers-reduced-motion: reduce) {
   .dashboard-download-status-enter-active,

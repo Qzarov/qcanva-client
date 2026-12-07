@@ -86,12 +86,38 @@ describe('useExplorerLayoutPrefs', () => {
     expect(reloaded.activityJournalPos.value).toEqual({ x: 120, y: 340 });
   });
 
-  it('clamps gallery tile height to 72..280 and drives headroom scroll state', () => {
+  it('clamps gallery tile height to 56..300, persists mobile/desktop tile cols, and drives headroom scroll state', () => {
     const prefs = useExplorerLayoutPrefs();
     prefs.setPhotoTileH(20);
-    expect(prefs.photoTileH.value).toBe(72);
+    expect(prefs.photoTileH.value).toBe(56);
     prefs.setPhotoTileH(999);
-    expect(prefs.photoTileH.value).toBe(280);
+    expect(prefs.photoTileH.value).toBe(300);
+
+    expect(prefs.mobileTileCols.value).toBe(2);
+    expect(prefs.desktopTileCols.value).toBeNull();
+
+    prefs.setMobileTileCols(0);
+    expect(prefs.mobileTileCols.value).toBe(1);
+    prefs.setMobileTileCols(9);
+    expect(prefs.mobileTileCols.value).toBe(4);
+    prefs.setMobileTileCols(3);
+    expect(localStorage.getItem(PREF_KEYS.mobileTileCols)).toBe('3');
+
+    prefs.setDesktopTileCols(12);
+    expect(prefs.desktopTileCols.value).toBe(8);
+    prefs.setDesktopTileCols(1);
+    expect(prefs.desktopTileCols.value).toBe(2);
+    prefs.setDesktopTileCols(5);
+    expect(localStorage.getItem(PREF_KEYS.desktopTileCols)).toBe('5');
+
+    resetExplorerLayoutPrefs(false);
+    const reloaded = useExplorerLayoutPrefs();
+    expect(reloaded.mobileTileCols.value).toBe(3);
+    expect(reloaded.desktopTileCols.value).toBe(5);
+
+    reloaded.setDesktopTileCols(null);
+    expect(reloaded.desktopTileCols.value).toBeNull();
+    expect(localStorage.getItem(PREF_KEYS.desktopTileCols)).toBeNull();
 
     const onScroll = createHeadroomScrollHandler();
     onScroll(0);
