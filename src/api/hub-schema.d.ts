@@ -1068,6 +1068,23 @@ export interface paths {
         patch: operations["DriveController_update"];
         trace?: never;
     };
+    "/api/drive/files/{id}/bind-text-document": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lazily bind an unbound .md/.markdown file in place to a collaborative text document. */
+        post: operations["DriveController_bindTextDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/drive/files/{id}/bytes": {
         parameters: {
             query?: never;
@@ -1164,6 +1181,23 @@ export interface paths {
         put?: never;
         /** Restore a soft-deleted file. */
         post: operations["DriveController_restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/drive/files/{id}/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save UTF-8 text content directly for an unbound or writable bound text/markdown file. */
+        put: operations["DriveController_fileText"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3250,6 +3284,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/text-documents/import-qdoc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["TextDocumentsController_importQdoc"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/text-documents/public": {
         parameters: {
             query?: never;
@@ -3419,6 +3469,22 @@ export interface paths {
         };
         get: operations["TextDocumentsController_getImage"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/text-documents/{id}/markdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TextDocumentsController_getMarkdown"];
+        put: operations["TextDocumentsController_putMarkdown"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4348,12 +4414,16 @@ export interface components {
             allowPublicEdit: boolean;
             /** Format: date-time */
             createdAt: string;
+            /** Format: date-time */
+            deletedAt: string | null;
             /** @description Free-form note about this resource, shown and edited from the dashboard. */
             description: string | null;
             folderId: string | null;
             folderRef: components["schemas"]["ResourceFolder"] | null;
+            frontmatterYaml: string | null;
             id: string;
             listedInPublic: boolean;
+            metaRevision: number;
             owner: components["schemas"]["User"];
             ownerId: string;
             passwordAccessEnabled: boolean;
@@ -6816,6 +6886,33 @@ export interface operations {
             };
         };
     };
+    DriveController_bindTextDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        alreadyBound: boolean;
+                        id: string;
+                        revision: number;
+                        slug: string | null;
+                        title: string;
+                    };
+                };
+            };
+        };
+    };
     DriveController_fileBytes: {
         parameters: {
             query?: never;
@@ -7015,6 +7112,46 @@ export interface operations {
                         ownerId: string;
                         placed: boolean;
                         sizeBytes: number | null;
+                        sortDate: string;
+                        updatedAt: string;
+                    };
+                };
+            };
+        };
+    };
+    DriveController_fileText: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    content: string;
+                    expectedHash?: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        folderId?: string | null;
+                        hash: string;
+                        id: string;
+                        kind: string;
+                        mime?: string | null;
+                        name: string;
+                        ownerId: string;
+                        placed: boolean;
+                        sizeBytes: number;
                         sortDate: string;
                         updatedAt: string;
                     };
@@ -11723,6 +11860,35 @@ export interface operations {
             };
         };
     };
+    TextDocumentsController_importQdoc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    deleteSource?: boolean;
+                    fileId: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        deletedSource: boolean;
+                        document: components["schemas"]["TextDocument"];
+                    };
+                };
+            };
+        };
+    };
     TextDocumentsController_publicList: {
         parameters: {
             query?: never;
@@ -12060,6 +12226,65 @@ export interface operations {
                 content: {
                     "application/octet-stream": string;
                     "image/*": string;
+                };
+            };
+        };
+    };
+    TextDocumentsController_getMarkdown: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        frontmatterYaml: string | null;
+                        markdown: string;
+                        metaRevision: number;
+                        revision: number;
+                        title: string;
+                    };
+                };
+            };
+        };
+    };
+    TextDocumentsController_putMarkdown: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expectedRevision?: number;
+                    markdown: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        changed: boolean;
+                        metaRevision: number;
+                        revision: number;
+                    };
                 };
             };
         };

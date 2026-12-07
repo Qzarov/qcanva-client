@@ -2,6 +2,7 @@
 
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import {
+  bindDriveFileToTextDocument,
   driveApi,
   downloadDriveFile,
   formatFileSize,
@@ -11,10 +12,11 @@ import {
   liveReplicas,
   parseUploadAnswer,
   resolveDownloadUrl,
+  updateDriveFileText,
   uploadFile,
 } from './drive';
 import { parseYandexUploadAnswer, uploadYandexFile } from './yandexDisk';
-import { request, setToken } from './client';
+import { ApiError, request, setToken } from './client';
 import { useI18n } from '../composables/useI18n';
 
 vi.mock('./client', async (importOriginal) => {
@@ -282,6 +284,84 @@ describe('drive API and utilities', () => {
       vi.mocked(request).mockResolvedValueOnce({ items: [], nextCursor: null });
       await driveApi.getTrash({ cursor: 'cur-1', limit: 20 });
       expect(request).toHaveBeenCalledWith('/drive/trash?cursor=cur-1&limit=20');
+    });
+
+    it('updateDriveFileText sends PUT to /drive/files/:id/text with content and expectedHash', async () => {
+      const updated = {
+        id: 'file-1',
+        name: 'note.md',
+        kind: 'file',
+        mime: 'text/markdown',
+        sizeBytes: 12,
+        folderId: 'folder-1',
+        ownerId: 'u-1',
+        placed: true,
+        sortDate: '2026-12-07T00:00:00Z',
+        updatedAt: '2026-12-07T00:00:00Z',
+        hash: 'new-hash',
+      };
+      vi.mocked(request).mockResolvedValueOnce(updated);
+
+      const res = await driveApi.updateDriveFileText('file/1', {
+        content: '# Hello\n',
+        expectedHash: 'old-hash',
+      });
+
+      expect(request).toHaveBeenCalledWith('/drive/files/file%2F1/text', {
+        method: 'PUT',
+        body: JSON.stringify({ content: '# Hello\n', expectedHash: 'old-hash' }),
+      });
+      expect(res).toEqual(updated);
+      expect(driveApi.updateDriveFileText).toBe(updateDriveFileText);
+    });
+
+    it('updateDriveFileText omits expectedHash when not provided and propagates 409 hash_mismatch', async () => {
+      vi.mocked(request).mockResolvedValueOnce({ id: 'file-1', hash: 'h2' });
+      await updateDriveFileText('file-1', { content: '# Force\n' });
+      expect(request).toHaveBeenCalledWith('/drive/files/file-1/text', {
+        method: 'PUT',
+        body: JSON.stringify({ content: '# Force\n' }),
+      });
+
+      const conflict = new ApiError(409, 'File content has changed', {
+        code: 'hash_mismatch',
+        currentHash: 'server-hash-99',
+      });
+      vi.mocked(request).mockRejectedValueOnce(conflict);
+
+      await expect(
+        driveApi.updateDriveFileText('file-1', { content: '# Stale\n', expectedHash: 'old-hash' }),
+      ).rejects.toMatchObject({
+        status: 409,
+        body: { code: 'hash_mismatch', currentHash: 'server-hash-99' },
+      });
+    });
+
+    it('bindDriveFileToTextDocument sends POST to /drive/files/:id/bind-text-document and propagates 409', async () => {
+      const bound = {
+        id: 'doc-1',
+        slug: 'note',
+        title: 'Note',
+        revision: 0,
+        alreadyBound: false,
+      };
+      vi.mocked(request).mockResolvedValueOnce(bound);
+
+      const res = await driveApi.bindDriveFileToTextDocument('file/2');
+
+      expect(request).toHaveBeenCalledWith('/drive/files/file%2F2/bind-text-document', {
+        method: 'POST',
+      });
+      expect(res).toEqual(bound);
+      expect(driveApi.bindDriveFileToTextDocument).toBe(bindDriveFileToTextDocument);
+
+      vi.mocked(request).mockRejectedValueOnce(
+        new ApiError(409, 'File bytes unavailable', { code: 'file_bytes_unavailable' }),
+      );
+      await expect(bindDriveFileToTextDocument('file-2')).rejects.toMatchObject({
+        status: 409,
+        body: { code: 'file_bytes_unavailable' },
+      });
     });
   });
 
