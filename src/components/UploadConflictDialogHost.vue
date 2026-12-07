@@ -4,7 +4,9 @@
     :key="entry.id"
     class="upload-conflict-backdrop"
     data-upload-conflict-backdrop
-    @click.self="dismissUploadConflictDialog"
+    @click.self="dismiss(entry)"
+    @dragover.prevent
+    @drop.prevent
   >
     <section
       ref="dialog"
@@ -13,9 +15,8 @@
       aria-modal="true"
       aria-labelledby="upload-conflict-title"
       aria-describedby="upload-conflict-body"
+      tabindex="-1"
       data-upload-conflict-dialog
-      @keydown.esc.prevent.stop="dismissUploadConflictDialog"
-      @keydown.tab="trapTab"
     >
       <h2 id="upload-conflict-title" class="upload-conflict-title">{{ dialogTitle }}</h2>
 
@@ -78,7 +79,7 @@
           type="button"
           class="btn-ghost"
           data-upload-conflict-cancel
-          @click="choose('cancel')"
+          @click="choose(entry, 'cancel')"
         >
           {{ t('cancel') }}
         </button>
@@ -87,7 +88,7 @@
           type="button"
           :class="allReadOnlyDoc ? 'btn-primary' : 'btn-ghost'"
           data-upload-conflict-keep-both
-          @click="choose('keep-both')"
+          @click="choose(entry, 'keep-both')"
         >
           {{ t('uploadConflictKeepBoth') }}
         </button>
@@ -97,7 +98,7 @@
           class="btn-primary"
           :disabled="allReadOnlyDoc"
           data-upload-conflict-replace
-          @click="choose('replace')"
+          @click="choose(entry, 'replace')"
         >
           {{ t('uploadConflictReplace') }}
         </button>
@@ -113,6 +114,7 @@ import {
   currentUploadConflictDialog as entry,
   dismissUploadConflictDialog,
   type UploadConflictChoice,
+  type UploadConflictDialogEntry,
 } from '../composables/uploadConflictDialog';
 import { registerBackHandler } from '../composables/useBackHandler';
 import { useI18n } from '../composables/useI18n';
@@ -151,15 +153,68 @@ const singleBodyText = computed(() => {
   return t('uploadConflictSingleBody').replace('{name}', name);
 });
 
-const choose = (choice: UploadConflictChoice) => {
+const choose = (activeEntry: UploadConflictDialogEntry, choice: UploadConflictChoice) => {
+  if (!activeEntry || activeEntry !== entry.value) return;
+  if (choice === 'replace' && allReadOnlyDoc.value) return;
+  activeEntry.settle(choice);
+};
+
+const dismiss = (activeEntry: UploadConflictDialogEntry) => {
+  if (!activeEntry || activeEntry !== entry.value) return;
+  activeEntry.settle('cancel');
+};
+
+const onWindowKeydown = (event: KeyboardEvent) => {
   const open = entry.value;
   if (!open) return;
-  if (choice === 'replace' && allReadOnlyDoc.value) return;
-  open.settle(choice);
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    open.settle('cancel');
+    return;
+  }
+  if (event.key !== 'Tab') return;
+  const root = dialog.value;
+  if (!root) return;
+  const focusables = Array.from(root.querySelectorAll<HTMLElement>('button:not(:disabled)'));
+  if (focusables.length === 0) {
+    event.preventDefault();
+    root.focus();
+    return;
+  }
+  const first = focusables[0]!;
+  const last = focusables[focusables.length - 1]!;
+  const active = document.activeElement as HTMLElement | null;
+  const inside = Boolean(active && root.contains(active));
+  if (!inside || active === root) {
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+    return;
+  }
+  if (event.shiftKey && active === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && active === last) {
+    event.preventDefault();
+    first.focus();
+  }
 };
 
 let previousFocus: HTMLElement | null = null;
 let releaseBack: (() => void) | null = null;
+let keydownBound = false;
+
+const attachKeydown = () => {
+  if (keydownBound || typeof window === 'undefined') return;
+  window.addEventListener('keydown', onWindowKeydown, true);
+  keydownBound = true;
+};
+
+const detachKeydown = () => {
+  if (!keydownBound || typeof window === 'undefined') return;
+  window.removeEventListener('keydown', onWindowKeydown, true);
+  keydownBound = false;
+};
 
 watch(
   entry,
@@ -167,8 +222,10 @@ watch(
     if (open && !previous) {
       previousFocus = document.activeElement as HTMLElement | null;
       releaseBack = registerBackHandler(dismissUploadConflictDialog);
+      attachKeydown();
     }
     if (!open) {
+      detachKeydown();
       releaseBack?.();
       releaseBack = null;
       if (previousFocus?.isConnected) previousFocus.focus();
@@ -182,20 +239,10 @@ watch(
   { immediate: true, flush: 'post' },
 );
 
-onBeforeUnmount(() => releaseBack?.());
-
-const trapTab = (event: KeyboardEvent) => {
-  const elements = Array.from(dialog.value?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []);
-  const first = elements[0];
-  const last = elements[elements.length - 1];
-  if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault();
-    last?.focus();
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault();
-    first?.focus();
-  }
-};
+onBeforeUnmount(() => {
+  detachKeydown();
+  releaseBack?.();
+});
 </script>
 
 <style scoped>

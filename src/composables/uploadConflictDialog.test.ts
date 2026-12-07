@@ -188,4 +188,79 @@ describe('uploadConflictDialog & UploadConflictDialogHost', () => {
     expect(currentUploadConflictDialog.value).toBeNull();
     expect(res).toEqual({ cancelled: false, plan: [{ file }] });
   });
+
+  it('deduplicates case-colliding intra-batch filenames (Draft.md + draft.md) so only the first replaces and later ones keep-both', async () => {
+    const wrapper = mount(UploadConflictDialogHost, { attachTo: document.body });
+    const first = new File(['v1'], 'Draft.md', { type: 'text/markdown' });
+    const second = new File(['v2'], 'draft.md', { type: 'text/markdown' });
+    const freshA = new File(['a'], 'Note.txt', { type: 'text/plain' });
+    const freshB = new File(['b'], 'note.txt', { type: 'text/plain' });
+
+    // (a) With server conflict on draft.md + user chooses Replace
+    checkSpy.mockResolvedValueOnce({
+      conflicts: [makeConflict({ name: 'draft.md', existingName: 'draft.md', kind: 'text-document', resourceId: 'doc-1' })],
+    });
+    const replacePromise = resolveUploadConflicts('folder-1', [first, second, freshA, freshB]);
+    await flushPromises();
+    await wrapper.get('[data-upload-conflict-replace]').trigger('click');
+    await flushPromises();
+
+    await expect(replacePromise).resolves.toEqual({
+      cancelled: false,
+      plan: [
+        { file: first, onConflict: 'replace', replacedDoc: true },
+        { file: second, onConflict: 'keep-both' },
+        { file: freshA },
+        { file: freshB, onConflict: 'keep-both' },
+      ],
+    });
+
+    // (b) Without server conflicts, 2nd intra-batch case-colliding file still gets keep-both
+    checkSpy.mockResolvedValueOnce({ conflicts: [] });
+    await expect(resolveUploadConflicts('folder-1', [first, second])).resolves.toEqual({
+      cancelled: false,
+      plan: [
+        { file: first },
+        { file: second, onConflict: 'keep-both' },
+      ],
+    });
+
+    wrapper.unmount();
+  });
+
+  it('handles Escape and Tab focus trapping from document.body after clicking non-interactive text', async () => {
+    const wrapper = mount(UploadConflictDialogHost, { attachTo: document.body });
+    const file = new File(['x'], 'report.pdf');
+    checkSpy.mockResolvedValue({
+      conflicts: [makeConflict({ name: 'report.pdf', kind: 'file' })],
+    });
+
+    const promise = resolveUploadConflicts('folder-1', [file]);
+    await flushPromises();
+
+    // Simulate focus dropping back to document.body after clicking non-interactive text
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    document.body.focus();
+
+    // Tab from document.body must pull focus back inside the dialog
+    const tabEvent = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true, bubbles: true });
+    window.dispatchEvent(tabEvent);
+    expect(tabEvent.defaultPrevented).toBe(true);
+    expect(wrapper.get('[data-upload-conflict-dialog]').element.contains(document.activeElement)).toBe(true);
+
+    // Drop focus to document.body again and press Escape -> cancels dialog cleanly in capture phase
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    const bubbleEscapeSpy = vi.fn();
+    window.addEventListener('keydown', bubbleEscapeSpy);
+    const escEvent = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true });
+    window.dispatchEvent(escEvent);
+    window.removeEventListener('keydown', bubbleEscapeSpy);
+    await flushPromises();
+
+    expect(escEvent.defaultPrevented).toBe(true);
+    expect(bubbleEscapeSpy).not.toHaveBeenCalled();
+    await expect(promise).resolves.toEqual({ cancelled: true, plan: [] });
+
+    wrapper.unmount();
+  });
 });

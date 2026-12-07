@@ -59,10 +59,16 @@ export function resetUploadConflictDialogs(): void {
 }
 
 function defaultPlan(files: File[]): ResolveUploadConflictsResult {
-  return {
-    cancelled: false,
-    plan: files.map((file) => ({ file })),
-  };
+  const seenLowers = new Set<string>();
+  const plan: UploadPlanEntry[] = files.map((file) => {
+    const lower = file.name.toLowerCase();
+    if (lower && seenLowers.has(lower)) {
+      return { file, onConflict: 'keep-both' };
+    }
+    if (lower) seenLowers.add(lower);
+    return { file };
+  });
+  return { cancelled: false, plan };
 }
 
 /**
@@ -117,15 +123,25 @@ export async function resolveUploadConflicts(
     if (conflict.existingName) conflictByLower.set(conflict.existingName.toLowerCase(), conflict);
   }
 
+  const replacedLowers = new Set<string>();
+  const seenLowers = new Set<string>();
+
   const plan: UploadPlanEntry[] = files.map((file) => {
-    const match = conflictByLower.get(file.name.toLowerCase());
-    if (!match) return { file };
-    if (choice === 'keep-both') {
+    const lower = file.name.toLowerCase();
+    const alreadySeen = Boolean(lower && seenLowers.has(lower));
+    if (lower) seenLowers.add(lower);
+
+    const match = lower ? conflictByLower.get(lower) : undefined;
+    if (!match) {
+      return alreadySeen ? { file, onConflict: 'keep-both' } : { file };
+    }
+    if (choice === 'keep-both' || match.kind === 'read-only-doc') {
       return { file, onConflict: 'keep-both' };
     }
-    if (match.kind === 'read-only-doc') {
+    if (lower && replacedLowers.has(lower)) {
       return { file, onConflict: 'keep-both' };
     }
+    if (lower) replacedLowers.add(lower);
     return {
       file,
       onConflict: 'replace',

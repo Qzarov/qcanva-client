@@ -587,6 +587,7 @@
 <script lang="ts">
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { confirmDialog, confirmRestoreRevision, currentAppDialog } from '../composables/appDialog';
+import { currentUploadConflictDialog } from '../composables/uploadConflictDialog';
 import { useViewActivity } from '../composables/useViewActivity';
 import { useTab } from '../tabs/tabContext';
 import { useLivenessChecks } from '../tabs/useLivenessChecks';
@@ -2181,6 +2182,7 @@ export default defineComponent({
         || switchingViewMode
         || confirmingRouteLeave
         || Boolean(currentAppDialog?.value)
+        || Boolean(currentUploadConflictDialog?.value)
       ) return;
       if (event.altKey || event.shiftKey) return;
       if ((event.ctrlKey || event.metaKey) && ((event.key || '').toLowerCase() === 's' || event.code === 'KeyS')) {

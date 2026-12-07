@@ -423,7 +423,13 @@ describe('DashboardView Markdown viewer integration', () => {
     vm.selectFolder('folder-own');
     await flushPromises();
 
-    // 1. Bind .md -> sidebarDriveFiles.forget() evicts stale root cache
+    // 1. Bind .md -> sidebar cache for root is evicted and refreshed from server
+    vi.mocked(driveApi.getFolderItems).mockImplementation(async (folderId, params) => {
+      if (folderId === 'root' && params?.slice === 'files') {
+        return { items: [rootQdocFile], nextCursor: null };
+      }
+      return { items: [], nextCursor: null };
+    });
     vm.openDriveMarkdown({ id: 'f-root-bind', name: 'Root Bind.md', folderId: 'root', ownerId: 'user-1' });
     await flushPromises();
     await flushPromises();
@@ -433,7 +439,7 @@ describe('DashboardView Markdown viewer integration', () => {
 
     expect(vm.sidebarFolders.some((entry: any) => entry.kind === 'file' && entry.type === 'drive-file' && entry.id === 'f-root-bind')).toBe(false);
 
-    // 2. Repopulate sidebar cache for root and run importDriveQdoc -> sidebarDriveFiles.forget() evicts it
+    // 2. Repopulate sidebar cache for root and run importDriveQdoc -> sidebar cache for root is evicted and refreshed
     vm.homeRootDriveFiles = [];
     vi.mocked(driveApi.getFolderItems).mockImplementation(async (folderId, params) => {
       if (folderId === 'root' && params?.slice === 'files') {
@@ -448,6 +454,7 @@ describe('DashboardView Markdown viewer integration', () => {
     await flushPromises();
     expect(vm.sidebarFolders.some((entry: any) => entry.kind === 'file' && entry.id === 'f-root-qdoc')).toBe(true);
 
+    vi.mocked(driveApi.getFolderItems).mockResolvedValue({ items: [], nextCursor: null });
     await vm.importDriveQdoc({ id: 'f-root-qdoc', name: 'Legacy Root.qdoc' });
     await flushPromises();
     await flushPromises();

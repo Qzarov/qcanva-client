@@ -25,7 +25,8 @@ export function useDriveUpload(options: {
 
   async function handleFilesUpload(files: File[]) {
     if (files.length === 0) return;
-    const { cancelled, plan } = await resolveUploadConflicts(options.folderId.value, files);
+    const targetFolderId = options.folderId.value;
+    const { cancelled, plan } = await resolveUploadConflicts(targetFolderId, files);
     if (cancelled || plan.length === 0) return;
     uploadPanelVisible.value = true;
     const conflictModes = new Map<string, UploadConflictMode>();
@@ -80,8 +81,8 @@ export function useDriveUpload(options: {
         };
         const onConflict = conflictModes.get(item.id);
         const handle = onConflict
-          ? driveApi.uploadFile(options.folderId.value, item.file, { onProgress, onConflict })
-          : driveApi.uploadFile(options.folderId.value, item.file, onProgress);
+          ? driveApi.uploadFile(targetFolderId, item.file, { onProgress, onConflict })
+          : driveApi.uploadFile(targetFolderId, item.file, onProgress);
         item.abort = () => handle.abort();
         const result = await handle.promise;
         void uploadClientPreviewForItems(item.file, result?.items);

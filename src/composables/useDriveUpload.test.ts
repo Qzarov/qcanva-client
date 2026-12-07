@@ -1,4 +1,4 @@
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { driveApi } from '../api/drive';
 import * as clientMediaUpload from '../api/clientMediaUpload';
@@ -161,5 +161,50 @@ describe('useDriveUpload client preview hook', () => {
       expect.objectContaining({ onProgress: expect.any(Function), onConflict: 'replace' }),
     );
     expect(loadCurrentFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it('snapshots targetFolderId before conflict modal so navigating folders mid-dialog uploads to the original folder', async () => {
+    const folderIdRef = ref('folder-original');
+    const file = new File(['# v2'], 'notes.md', { type: 'text/markdown' });
+    const loadCurrentFolder = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(driveApi.checkUploadConflicts).mockResolvedValue({
+      conflicts: [
+        {
+          name: 'notes.md',
+          existingId: 'f-1',
+          existingName: 'notes.md',
+          kind: 'file',
+          resourceId: null,
+          sizeBytes: 10,
+          updatedAt: '2026-12-07T00:00:00.000Z',
+        },
+      ],
+    });
+    vi.mocked(driveApi.uploadFile).mockReturnValue({
+      promise: Promise.resolve({ items: [] }),
+      abort: vi.fn(),
+    });
+
+    const { handleFilesUpload } = useDriveUpload({
+      folderId: computed(() => folderIdRef.value),
+      loadCurrentFolder,
+    });
+
+    const run = handleFilesUpload([file]);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(currentUploadConflictDialog.value).not.toBeNull();
+    // User switches active folder while the modal is open
+    folderIdRef.value = 'folder-other';
+    currentUploadConflictDialog.value!.settle('replace');
+    await run;
+
+    expect(driveApi.checkUploadConflicts).toHaveBeenCalledWith('folder-original', ['notes.md']);
+    expect(driveApi.uploadFile).toHaveBeenCalledWith(
+      'folder-original',
+      file,
+      expect.objectContaining({ onProgress: expect.any(Function), onConflict: 'replace' }),
+    );
   });
 });

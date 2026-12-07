@@ -1315,7 +1315,7 @@
 import { ChevronDown, ChevronUp, File as FileIcon, Folder, Plus, SlidersHorizontal, Users, UsersRound } from '@lucide/vue';
 import { defineAsyncComponent, defineComponent, ref, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type Ref } from 'vue';
 import { alertDialog, confirmDelete, confirmDialog, promptDialog } from '../composables/appDialog';
-import { resolveUploadConflicts } from '../composables/uploadConflictDialog';
+import { currentUploadConflictDialog, resolveUploadConflicts } from '../composables/uploadConflictDialog';
 import { selectAll, selectRange, selectionKey, toggleSelection } from '../dashboard/selection';
 import { buildZip, canvasFileContent, safeFileName, saveBlob, splitFileName, textDocumentFileContent, uniqueFileName, type ArchiveFile } from '../dashboard/archive';
 import { DEFAULT_TAG_COLOR, genTagId, normalizeCanvas, normalizeHtmlDocument, normalizeInteractiveTemplate, normalizeResourceFolder, normalizeTextDocument } from '../dashboard/resource-normalizers';
@@ -5686,14 +5686,15 @@ export default defineComponent({
         },
       })));
       folderFilesRefreshKey.value += 1;
-      refreshFolderFileCounts();
       if (replacedTextDoc) {
-        sidebarDriveFiles.forget();
         if (isLoggedIn) {
-          void load({ showLoading: false });
+          await load({ showLoading: false });
         } else {
-          void refreshFoldersQuietly();
+          await refreshFoldersQuietly();
+          refreshFolderFileCounts();
         }
+      } else {
+        refreshFolderFileCounts();
       }
       if (activeSection.value.kind === 'gallery') {
         refreshGalleryView();
@@ -6074,6 +6075,7 @@ export default defineComponent({
 
     const canDropExternalFiles = computed(() => Boolean(
       isLoggedIn
+      && !currentUploadConflictDialog.value
       && !addDialog.value.open
       && !templatePickerOpen.value
       && !mediaViewer.value
@@ -6414,7 +6416,8 @@ export default defineComponent({
       folderFiles.forget();
       folderFiles.want([...countedFolderIds.value, ...sidebarServerFolderIds.value]);
       sidebarDriveFiles.forget();
-      sidebarDriveFiles.want(sidebarServerFolderIds.value.filter(isTreeExpanded));
+      const sidebarIds = sidebarServerFolderIds.value.filter(isTreeExpanded);
+      sidebarDriveFiles.want(layoutPrefs.showFilesInTree.value ? ['root', ...sidebarIds] : sidebarIds);
     };
 
     const openSubfolderModal = (folder: FolderSummary) => {
@@ -9487,7 +9490,8 @@ export default defineComponent({
         || transferModal.value.open
         || tagSheetOpen.value
         || wishlistShare.value
-        || (typeof document !== 'undefined' && Boolean(document.querySelector('[role="dialog"]:not([data-s2-popover]), .modal-backdrop, .drive-properties-backdrop, [data-explorer-context-menu]')))
+        || Boolean(currentUploadConflictDialog.value)
+        || (typeof document !== 'undefined' && Boolean(document.querySelector('[role="dialog"]:not([data-s2-popover]), [role="alertdialog"], [data-upload-conflict-dialog], .modal-backdrop, .drive-properties-backdrop, [data-explorer-context-menu]')))
       ) {
         return;
       }
