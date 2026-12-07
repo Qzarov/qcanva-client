@@ -4112,7 +4112,14 @@ export default defineComponent({
     const drawerSwipe = useDrawerSwipePhysics(dashboardViewRoot, {
       enabled: () => isLoggedIn && isMobileHeadroom.value,
       isOpen: mobileSidebarOpen,
-      canOpen: () => !mediaViewer.value && !addDialog.value.open && !filesPinch.isPinching.value && !explorerCtxMenu.value,
+      canOpen: () => (
+        !mediaViewer.value
+        && !addDialog.value.open
+        && !filesPinch.isPinching.value
+        && !explorerCtxMenu.value
+        && !propertiesFile.value
+        && (typeof document === 'undefined' || document.documentElement.dataset.viewerFullscreen !== '1')
+      ),
       onOpen: () => openMobileSidebar(),
       onClose: () => closeMobileSidebar(),
     });

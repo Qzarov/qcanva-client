@@ -21,7 +21,7 @@ export function emitQSpaceHaptic(kind: QSpaceHapticKind): void {
 }
 
 const IGNORED_TARGET_SELECTOR =
-  '.dashboard-modal-backdrop, .explorer-context-menu, .dp-ctx-menu, .photo-viewer, input, textarea, select, [contenteditable="true"]';
+  '.dashboard-modal-backdrop, .ui-modal-backdrop, .drive-properties-backdrop, .explorer-ctx-menu, .explorer-ctx-backdrop, [data-explorer-context-menu], .dp-ctx-menu, .pv, [data-photo-viewer], .photo-viewer, input, textarea, select, [contenteditable="true"]';
 
 export interface PinchScalePayload {
   ratio: number;

@@ -20,7 +20,7 @@ export const DRAWER_PROGRESS_THRESHOLD = 0.4;
 export const DRAWER_DEFAULT_WIDTH_PX = 290;
 
 const IGNORED_OPEN_TARGET_SELECTOR =
-  '.dashboard-modal-backdrop, .explorer-context-menu, .dp-ctx-menu, .photo-viewer, [data-testid="scrubber"], input, textarea, select, [contenteditable="true"]';
+  '.dashboard-modal-backdrop, .ui-modal-backdrop, .drive-properties-backdrop, .explorer-ctx-menu, .explorer-ctx-backdrop, [data-explorer-context-menu], .dp-ctx-menu, .pv, [data-photo-viewer], .photo-viewer, [data-testid="scrubber"], input, textarea, select, [contenteditable="true"]';
 
 export interface UseDrawerSwipePhysicsOptions {
   /** Whether drawer swipe physics are enabled (e.g. mobile drawer breakpoint <= 768px). */

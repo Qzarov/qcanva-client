@@ -2127,7 +2127,7 @@ body.resizing * {
 /* ===== Pinch-to-Zoom Floating Density HUD Pill & GPU Tactile Press States ===== */
 .explorer-pinch-hud {
   position: fixed;
-  top: calc(var(--explorer-headroom-h, 52px) + 12px + env(safe-area-inset-top, 0px));
+  top: calc(var(--explorer-headroom-h, 52px) + 12px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 340;

@@ -149,4 +149,43 @@ describe('useDrawerSwipePhysics', () => {
     scope.stop();
     expect(removeSpy).toHaveBeenCalledTimes(4);
   });
+
+  it('ignores edge-swipe starting inside PhotoViewer, UiModal, ExplorerContextMenu, and DriveFileProperties overlays', () => {
+    const host = document.createElement('div');
+    const pv = document.createElement('div');
+    pv.className = 'pv';
+    pv.setAttribute('data-photo-viewer', '');
+    const modal = document.createElement('div');
+    modal.className = 'ui-modal-backdrop';
+    const ctx = document.createElement('div');
+    ctx.className = 'explorer-ctx-menu';
+    const propsSheet = document.createElement('div');
+    propsSheet.className = 'drive-properties-backdrop';
+    host.append(pv, modal, ctx, propsSheet);
+
+    const hostRef = ref<HTMLElement | null>(host);
+    const isOpen = ref(false);
+    const onOpen = vi.fn();
+    const onClose = vi.fn();
+
+    const scope = effectScope();
+    const swipe = scope.run(() => useDrawerSwipePhysics(hostRef, {
+      enabled: true,
+      isOpen,
+      getDrawerWidth: () => 280,
+      onOpen,
+      onClose,
+    }))!;
+
+    for (const overlay of [pv, modal, ctx, propsSheet]) {
+      fireTouch(overlay, 'touchstart', [{ x: 10, y: 200 }]);
+      const moveEv = fireTouch(overlay, 'touchmove', [{ x: 180, y: 200 }]);
+      expect(moveEv.defaultPrevented).toBe(false);
+      expect(swipe.isDragging.value).toBe(false);
+      fireTouch(overlay, 'touchend', []);
+    }
+
+    expect(onOpen).not.toHaveBeenCalled();
+    scope.stop();
+  });
 });

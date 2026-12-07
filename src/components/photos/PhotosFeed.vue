@@ -3368,7 +3368,7 @@ onBeforeUnmount(() => {
 }
 .pf-pinch-hud {
   position: absolute;
-  top: calc(var(--dp-top-h, 50px) + 12px + env(safe-area-inset-top, 0px));
+  top: calc(var(--dp-top-h, 50px) + 12px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
