@@ -192,7 +192,7 @@
             </div>
           </div>
 
-          <p v-else-if="actionError" class="markdown-doc-alert" role="alert" data-md-action-error>
+          <p v-if="actionError" class="markdown-doc-alert" role="alert" data-md-action-error>
             {{ actionError }}
           </p>
 
@@ -486,7 +486,7 @@ function close() {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+  if ((event.ctrlKey || event.metaKey) && (event.key.toLowerCase() === 's' || event.code === 'KeyS')) {
     if (props.item.save && mode.value === 'source') {
       event.preventDefault();
       if (isDirty.value && !saving.value && !loading.value && !loadError.value) {

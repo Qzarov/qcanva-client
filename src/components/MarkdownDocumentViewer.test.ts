@@ -358,6 +358,69 @@ describe('MarkdownDocumentViewer', () => {
     expect(wrapper.find('[data-md-conflict]').exists()).toBe(true);
     expect(wrapper.emitted('close')).toBeFalsy();
   });
+
+  it('shows follow-up actionError alongside conflict banner when Overwrite fails with a non-conflict error', async () => {
+    const save = vi.fn()
+      .mockRejectedValueOnce(Object.assign(new Error('Hash mismatch'), {
+        status: 409,
+        body: { code: 'hash_mismatch', currentHash: 'sha-disk-2' },
+      }))
+      .mockRejectedValueOnce(Object.assign(new Error('Server unavailable'), { status: 500 }));
+
+    const wrapper = mount(MarkdownDocumentViewer, {
+      props: {
+        item: {
+          key: 'drive-file:md-overwrite-err',
+          name: 'notes.md',
+          loadText: vi.fn().mockResolvedValue('# Initial'),
+          download: vi.fn(),
+          save,
+        },
+      },
+    });
+    await flushPromises();
+
+    await wrapper.get('[data-md-mode="source"]').trigger('click');
+    await wrapper.get('[data-md-source]').setValue('# Edited');
+    await wrapper.get('[data-md-save]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-md-conflict]').exists()).toBe(true);
+    expect(wrapper.find('[data-md-action-error]').exists()).toBe(false);
+
+    await wrapper.get('[data-md-conflict-overwrite]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-md-conflict]').exists()).toBe(true);
+    expect(wrapper.find('[data-md-action-error]').exists()).toBe(true);
+    expect(wrapper.get('[data-md-action-error]').text()).toContain('Server unavailable');
+  });
+
+  it('triggers save on Ctrl+S when using a non-Latin keyboard layout (key="ы", code="KeyS")', async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    const wrapper = mount(MarkdownDocumentViewer, {
+      props: {
+        item: {
+          key: 'drive-file:md-ru-ctrl-s',
+          name: 'Заметки.md',
+          loadText: vi.fn().mockResolvedValue('# Черновик'),
+          download: vi.fn(),
+          save,
+        },
+      },
+    });
+    await flushPromises();
+
+    await wrapper.get('[data-md-mode="source"]').trigger('click');
+    const source = wrapper.get('[data-md-source]');
+    await source.setValue('# Обновлено');
+
+    await source.trigger('keydown', { key: 'ы', code: 'KeyS', ctrlKey: true });
+    await flushPromises();
+
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith('# Обновлено');
+  });
 });
 
 describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYandexDisk', () => {
