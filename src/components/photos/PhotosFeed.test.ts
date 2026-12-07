@@ -2267,4 +2267,54 @@ describe('PhotosFeed', () => {
 
     w.unmount();
   });
+
+  it('#9: programmatic scroll (scrubber jump / setScroll) never hides headroom; genuine user downward scroll hides and upward scroll restores', async () => {
+    const prefsMod = await import('../../composables/useExplorerLayoutPrefs');
+    prefsMod.resetExplorerLayoutPrefs(true);
+    const Feed = await load();
+    const many = Array.from({ length: 60 }, (_, i) =>
+      mkItem(i, {
+        takenAt: `2026-05-${String((i % 28) + 1).padStart(2, '0')}T10:00:00.000Z`,
+        localTakenAt: `2026-05-${String((i % 28) + 1).padStart(2, '0')}T10:00:00.000Z`,
+      }),
+    );
+    summaryMock.mockResolvedValue({
+      groups: [
+        { key: '2026-05', count: 30 },
+        { key: '2026-04', count: 30 },
+      ],
+    });
+    itemsMock.mockResolvedValue({ items: many.slice(0, 30), nextCursor: null });
+
+    const w = mountFeed(Feed, {
+      params: params({ period: 'month', levels: ['date'], sort: [{ key: 'date', desc: true, sub: 'taken' }] }),
+    });
+    await settle();
+    const scroller = w.get('.pf-scroller').element as HTMLElement;
+
+    // Programmatic scroll via scrubber jump sets scrollTop -> dispatching scroll for that programmatic target MUST NOT hide headroom
+    const scrubber = w.findComponent({ name: 'PhotosScrubber' });
+    if (scrubber.exists()) {
+      scrubber.vm.$emit('jump', '2026-04', 0);
+      await nextTick();
+      scroller.dispatchEvent(new Event('scroll'));
+      await nextTick();
+      expect(prefsMod.useExplorerLayoutPrefs().headroomHidden.value).toBe(false);
+    }
+
+    // Genuine user downward scroll (from current scrollTop + 180px) DOES hide headroom
+    const base = scroller.scrollTop;
+    scroller.scrollTop = base + 180;
+    scroller.dispatchEvent(new Event('scroll'));
+    await nextTick();
+    expect(prefsMod.useExplorerLayoutPrefs().headroomHidden.value).toBe(true);
+
+    // Genuine user upward scroll restores headroom
+    scroller.scrollTop = Math.max(0, base + 100);
+    scroller.dispatchEvent(new Event('scroll'));
+    await nextTick();
+    expect(prefsMod.useExplorerLayoutPrefs().headroomHidden.value).toBe(false);
+
+    w.unmount();
+  });
 });

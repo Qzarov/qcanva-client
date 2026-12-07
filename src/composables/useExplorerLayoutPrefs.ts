@@ -40,6 +40,7 @@ export const SIDEBAR_COLLAPSE_THRESHOLD = 110;
 export const GALLERY_TILE_MIN_H = 72;
 export const GALLERY_TILE_MAX_H = 280;
 export const GALLERY_TILE_DEFAULT_H = 148;
+export const GALLERY_MAX_TILES_PER_ROW = 14;
 
 function getStorage(): Storage | null {
   try {
@@ -81,6 +82,23 @@ export function clampSidebarWidth(width: number): number {
 export function clampPhotoTileHeight(height: number): number {
   if (!Number.isFinite(height)) return GALLERY_TILE_DEFAULT_H;
   return Math.max(GALLERY_TILE_MIN_H, Math.min(GALLERY_TILE_MAX_H, Math.round(height)));
+}
+
+/**
+ * Effective minimum tile height for a given gallery feed width so maximum zoom-out
+ * lands cleanly at `maxTiles` (14) tiles per row without dead slider travel.
+ */
+export function effectiveGalleryMinTileHeight(
+  feedWidth: number,
+  gap = 2,
+  maxTiles = GALLERY_MAX_TILES_PER_ROW,
+): number {
+  if (!Number.isFinite(feedWidth) || feedWidth <= 0 || maxTiles <= 0) {
+    return GALLERY_TILE_MIN_H;
+  }
+  const raw = (feedWidth - gap * (maxTiles - 1)) / maxTiles;
+  const bounded = Math.floor(raw);
+  return Math.max(GALLERY_TILE_MIN_H, Math.min(GALLERY_TILE_MAX_H - 24, bounded));
 }
 
 function parseViewMode(raw: string | null): ExplorerViewMode {
@@ -129,6 +147,7 @@ function parseLastExplorerRoute(raw: string | null): DashboardSection | null {
     if (
       parsed.kind === 'home'
       || parsed.kind === 'shared'
+      || parsed.kind === 'my-links'
       || parsed.kind === 'public'
       || parsed.kind === 'trash'
       || parsed.kind === 'spaces'
@@ -327,13 +346,19 @@ export function setHeadroomHidden(hidden: boolean): void {
   headroomHidden.value = hidden;
 }
 
+export interface HeadroomScrollHandler {
+  (scrollTop: number): void;
+  /** Syncs the internal last-scroll baseline without changing visibility (use on programmatic scroll or reset). */
+  reset(scrollTop?: number): void;
+}
+
 /**
  * Computes whether Headroom header should hide based on vertical scroll delta.
  * Resets to visible near the top (`scrollTop <= 32`) or when scrolling upward.
  */
-export function createHeadroomScrollHandler(onChange?: (hidden: boolean) => void) {
+export function createHeadroomScrollHandler(onChange?: (hidden: boolean) => void): HeadroomScrollHandler {
   let lastY = 0;
-  return (scrollTop: number) => {
+  const handler = ((scrollTop: number) => {
     const y = Math.max(0, scrollTop);
     const delta = y - lastY;
     if (y <= 32) {
@@ -353,7 +378,11 @@ export function createHeadroomScrollHandler(onChange?: (hidden: boolean) => void
       }
     }
     lastY = y;
+  }) as HeadroomScrollHandler;
+  handler.reset = (scrollTop = 0) => {
+    lastY = Math.max(0, scrollTop);
   };
+  return handler;
 }
 
 export function useExplorerLayoutPrefs() {

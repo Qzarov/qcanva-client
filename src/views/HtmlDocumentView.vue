@@ -116,100 +116,16 @@
       </div>
     </header>
     <div v-if="cacheStatus" class="resource-cache-status" :class="`resource-cache-status-${cacheStatus.kind}`">{{ cacheStatus.text }}</div>
-    <section v-if="showShare && role === 'owner'" class="share-panel html-share-panel">
-      <div class="share-panel-header">
-        <h3>{{ t('access') }}</h3>
-        <button class="btn-ghost btn-sm" @click="showShare = false">×</button>
-      </div>
-
-      <div class="share-section">
-        <!-- Copying the link is what people open this for: first. -->
-        <template v-if="visibility === 'public'">
-          <div class="share-section-title">{{ t('publicDocumentLink') }}</div>
-          <div class="slug-row" data-share-copy-row>
-            <input :value="publicUrl" class="slug-input" readonly :aria-label="t('publicDocumentLink')" />
-            <button class="btn-ghost btn-sm" @click="copyPublicLink">{{ t('copyBtn') }}</button>
-          </div>
-          <div class="slug-hint">{{ t('publicLinkHint') }}</div>
-        </template>
-        <div class="share-section-title">{{ t('shareLinkSection') }}</div>
-        <div class="slug-row">
-          <span class="slug-prefix">/html/</span>
-          <input
-            v-model="slugInput"
-            class="slug-input"
-            placeholder="my-page"
-            spellcheck="false"
-            autocapitalize="off"
-            autocomplete="off"
-            @keydown.enter="saveSlug"
-          />
-          <button class="btn-ghost btn-sm" :disabled="savingSlug" @click="saveSlug">{{ t('save') }}</button>
-        </div>
-        <div class="slug-hint">{{ t('slugHint') }}</div>
-      </div>
-
-      <div class="share-section">
-        <div class="share-section-title">{{ t('whoCanView') }}</div>
-        <select class="share-visibility-select" v-model="visibility" @change="saveAccessSettings">
-          <option value="private">{{ t('visibilityPrivate') }}</option>
-          <option value="authenticated">{{ t('visibilityAuthOnly') }}</option>
-          <option value="public">{{ t('visibilityPublic') }}</option>
-        </select>
-        <label class="share-checkbox">
-          <input type="checkbox" v-model="allowPublicEdit" @change="saveAccessSettings" />
-          <span>{{ t('allowPublicEditing') }}</span>
-        </label>
-        <!-- An admin took it out of Public: locked; pressing it says why. -->
-        <label class="share-checkbox" :class="{ 'share-checkbox-locked': publicHidden }" data-share-listed @click="publicHidden && (hiddenNote = true)">
-          <input
-            type="checkbox"
-            :checked="listedInPublic && !publicHidden"
-            :disabled="visibility !== 'public' || publicHidden"
-            @change="listedInPublic = ($event.target as HTMLInputElement).checked; saveAccessSettings()"
-          />
-          <span class="share-checkbox-text">
-            {{ t('showInPublic') }}
-            <small v-if="publicHidden && hiddenNote" class="share-hidden-note" role="status" data-share-hidden-by-admin>{{ t('hiddenByAdmin') }}</small>
-          </span>
-        </label>
-      </div>
-
-      <div class="share-section">
-        <div class="share-section-title">{{ t('invitePeople') }}</div>
-        <div class="share-form">
-          <ContactEmailInput v-model.trim="shareEmail" :placeholder="t('email')" :exclude="permissions.map((p) => p.user?.email ?? '')" />
-          <select v-model="shareRole">
-            <option value="read">{{ t('canView') }}</option>
-            <option value="edit">{{ t('canEdit') }}</option>
-          </select>
-          <button @click="doShare">{{ t('inviteBtn') }}</button>
-        </div>
-        <div v-if="permissions.length" class="share-list">
-          <div v-for="p in permissions" :key="p.id" class="share-item">
-            <span>{{ p.user?.email || p.userId }}</span>
-            <span class="share-item-role">{{ p.role === 'edit' ? t('canEdit') : t('canView') }}</span>
-            <button @click="doRevoke(p.userId)">×</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="share-section">
-        <div class="share-section-title">{{ t('passwordAccessSection') }}</div>
-        <label class="share-checkbox">
-          <input type="checkbox" v-model="passwordAccessEnabled" />
-          <span>{{ t('enablePasswordAccess') }}</span>
-        </label>
-        <div v-if="passwordAccessEnabled" class="share-form">
-          <input v-model="passwordAccessPassword" type="password" :placeholder="t('newPasswordPlaceholder')" />
-          <select v-model="passwordAccessRole">
-            <option value="read">{{ t('canView') }}</option>
-            <option value="edit">{{ t('canEdit') }}</option>
-          </select>
-          <button @click="savePasswordAccess">{{ t('save') }}</button>
-        </div>
-      </div>
-    </section>
+    <UnifiedSharePanel
+      v-if="role === 'owner'"
+      :open="showShare"
+      target-type="html-document"
+      :target-id="resolvedId"
+      :title="title || t('access')"
+      @changed="(next) => { slug = next.link?.slug ?? null; }"
+      @feedback="(_kind, msg) => showToast(msg)"
+      @close="showShare = false"
+    />
     <section v-if="showHistory" class="html-history-panel">
       <div class="html-history-list">
         <div class="html-history-head">
@@ -331,10 +247,10 @@ import { mapHtmlImageUrls } from '../canvas/imageUrls';
 import BackButton from '../components/BackButton.vue';
 import { tabsEnabled } from '../tabs/flag';
 import { Code2, Download, Eye, MoreVertical, Save } from '@lucide/vue';
-import ContactEmailInput from '../components/ContactEmailInput.vue';
 
+import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 export default defineComponent({
-  components: { AccountMenu, BackButton, HtmlVisualEditor, AccessGate, ContactEmailInput, Code2, Download, Eye, MoreVertical, Save },
+  components: { AccountMenu, BackButton, HtmlVisualEditor, AccessGate, UnifiedSharePanel, Code2, Download, Eye, MoreVertical, Save },
   setup() {
     const route = useRoute();
     const router = useRouter();
@@ -1077,7 +993,7 @@ export default defineComponent({
       slug, slugInput, savingSlug, saveSlug, publicUrl, copyPublicLink,
       doRevoke, requestHtmlAccess, loginWithHtmlPassword, formatHtml, wrapSelection, insertSnippet, notifyReadOnlyEditAttempt,
       downloadDocument, exportPdfDocument, loadHistory, toggleHistory, openHistoryEntry, restoreSelectedHistory,
-      imageToken, resolvedId, previewSrcdoc, historyPreviewSrcdoc, handleImageError,
+      imageToken, resolvedId, previewSrcdoc, historyPreviewSrcdoc, handleImageError, showToast,
     };
   },
 });

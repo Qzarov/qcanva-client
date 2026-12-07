@@ -246,9 +246,9 @@
           </ul>
         </section>
 
-        <section class="pp-sec pp-ml" data-testid="photo-panel-ml" data-panel-section="ml">
+        <section class="pp-sec pp-ml" data-testid="photo-panel-ml" data-panel-section="tags">
           <div class="pp-sec-h">
-            <h4>{{ mlHeading }}</h4>
+            <h4>{{ tagsHeading }}</h4>
             <div v-if="mlModelBadge || mlSourceBadge" class="pp-ml-badges">
               <span v-if="mlModelBadge" class="pp-ml-model" data-testid="photo-ml-model">{{ mlModelBadge }}</span>
               <span v-if="mlSourceBadge" class="pp-ml-model" data-testid="photo-ml-source">{{ mlSourceBadge }}</span>
@@ -257,35 +257,17 @@
           <p v-if="details.ai?.caption" class="pp-ml-caption" data-testid="photo-ml-caption">
             {{ details.ai.caption }}
           </p>
-          <div v-if="mlPeopleTags.length" class="pp-ml-group" data-testid="photo-ml-people">
-            <div class="pp-ml-sublabel">{{ t('panelPeopleTags') }}</div>
-            <div class="pp-ml-tags">
-              <button
-                v-for="tag in mlPeopleTags"
-                :key="`person:${tag}`"
-                type="button"
-                class="pp-ml-tag pp-ml-tag-person"
-                data-testid="photo-ml-people-tag"
-                @click="emit('select-tag', tag)"
-              >
-                {{ tag }}
-              </button>
-            </div>
-          </div>
-          <div v-if="mlAttributeTags.length" class="pp-ml-group">
-            <div v-if="mlPeopleTags.length" class="pp-ml-sublabel">{{ t('panelAttributeTags') }}</div>
-            <div class="pp-ml-tags">
-              <button
-                v-for="tag in mlAttributeTags"
-                :key="tag"
-                type="button"
-                class="pp-ml-tag"
-                data-testid="photo-ml-tag"
-                @click="emit('select-tag', tag)"
-              >
-                {{ tag }}
-              </button>
-            </div>
+          <div v-if="unifiedTags.length" class="pp-ml-tags" data-testid="photo-unified-tags">
+            <button
+              v-for="tag in unifiedTags"
+              :key="tag"
+              type="button"
+              class="pp-ml-tag"
+              data-testid="photo-ml-tag"
+              @click="emit('select-tag', tag)"
+            >
+              {{ tag }}
+            </button>
           </div>
           <details
             v-if="details.ai?.ocrText"
@@ -296,8 +278,8 @@
             <summary class="pp-ml-ocr-summary">{{ mlOcrLabel }}</summary>
             <pre class="pp-ml-ocr-text">{{ details.ai.ocrText }}</pre>
           </details>
-          <p v-if="showMlEmpty" class="pp-muted pp-ml-empty" data-testid="photo-ml-empty">
-            {{ mlEmptyText }}
+          <p v-if="showTagsEmpty" class="pp-muted pp-ml-empty" data-testid="photo-ml-empty">
+            {{ tagsEmptyText }}
           </p>
         </section>
 
@@ -430,33 +412,59 @@ const showFavoriteBtn = computed(
   () => props.canFavorite && (Boolean(details.value) || isYandexFallback.value),
 );
 
-const mlHeading = computed(() => (locale.value === 'ru' ? 'ИИ-разметка' : 'AI & ML Info'));
+function normalizeTagLabel(raw: string): string {
+  return raw.trim().replace(/^#+/, '').trim();
+}
+
+const tagsHeading = computed(() => (locale.value === 'ru' ? 'Теги' : 'Tags'));
 const mlOcrLabel = computed(() =>
   locale.value === 'ru' ? 'Распознанный текст (OCR)' : 'Recognized text (OCR)',
 );
-const mlPeopleTags = computed(() => details.value?.ai?.peopleTags ?? []);
-const mlAttributeTags = computed(() => {
+const unifiedTags = computed<string[]>(() => {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (raw: unknown) => {
+    if (typeof raw !== 'string') return;
+    const clean = normalizeTagLabel(raw);
+    if (!clean) return;
+    const key = clean.toLocaleLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(clean);
+  };
   const ai = details.value?.ai;
-  if (!ai) return [];
-  if (ai.attributeTags && ai.attributeTags.length > 0) return ai.attributeTags;
-  return ai.tags ?? [];
+  if (ai?.peopleTags) {
+    for (const tag of ai.peopleTags) add(tag);
+  }
+  if (ai?.attributeTags && ai.attributeTags.length > 0) {
+    for (const tag of ai.attributeTags) add(tag);
+  } else if (ai?.tags) {
+    for (const tag of ai.tags) add(tag);
+  }
+  const manualDetailsTags = (details.value as (PhotoDetails & { tags?: string[] }) | null)?.tags;
+  if (Array.isArray(manualDetailsTags)) {
+    for (const tag of manualDetailsTags) add(tag);
+  }
+  const itemTags = (details.value?.item as (FeedItem & { tags?: string[] }) | undefined)?.tags
+    ?? (props.item as (ViewerMediaItem & { tags?: string[] }) | null)?.tags;
+  if (Array.isArray(itemTags)) {
+    for (const tag of itemTags) add(tag);
+  }
+  return out;
 });
 const mlModelBadge = computed(() => details.value?.ai?.model || '');
 const mlSourceBadge = computed(() => details.value?.ai?.source || '');
-const showMlEmpty = computed(() => {
+const showTagsEmpty = computed(() => {
   const ai = details.value?.ai;
-  return (
-    !ai
-    || ai.status === 'pending'
-    || (!ai.caption && !mlPeopleTags.value.length && !mlAttributeTags.value.length && !ai.ocrText)
-  );
+  if (unifiedTags.value.length > 0) return false;
+  return !ai || ai.status === 'pending' || (!ai.caption && !ai.ocrText);
 });
-const mlEmptyText = computed(() => {
+const tagsEmptyText = computed(() => {
   const pending = details.value?.ai?.status === 'pending';
   if (locale.value === 'ru') {
-    return pending ? 'Ожидает ML-индексации' : 'ML-теги не определены';
+    return pending ? 'Ожидает индексации тегов' : 'Теги не заданы';
   }
-  return pending ? 'Pending ML indexing' : 'No ML tags detected';
+  return pending ? 'Pending tag indexing' : 'No tags yet';
 });
 
 const menuOpen = ref(false);

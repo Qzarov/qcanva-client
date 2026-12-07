@@ -667,8 +667,8 @@ onMounted(async () => {
   margin: 12px 0 18px;
   padding: 14px 16px;
   border-radius: var(--radius-md, 10px);
-  border: 1px solid color-mix(in srgb, var(--ui-warning, #e0de71) 45%, transparent);
-  background: var(--ui-warning-soft, rgba(224, 222, 113, 0.14));
+  border: 1px solid color-mix(in srgb, var(--ui-warning, #e0de71) 45%, var(--ui-modal-border, transparent));
+  background: color-mix(in srgb, var(--ui-warning-soft, rgba(224, 222, 113, 0.14)) 72%, var(--ui-modal-surface, var(--ui-surface-solid)));
   color: var(--ui-text);
   font-size: 14px;
   display: flex;

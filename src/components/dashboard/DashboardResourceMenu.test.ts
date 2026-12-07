@@ -17,6 +17,9 @@ describe('DashboardResourceMenu', () => {
     });
 
     expect(wrapper.findAll('[data-action]').map((button) => button.text())).toEqual(['Move', 'Delete']);
+    for (const button of wrapper.findAll('[data-action]')) {
+      expect(button.find('svg').exists()).toBe(true);
+    }
     expect(wrapper.get('[data-action="delete"]').classes()).toContain('danger');
 
     await wrapper.get('[data-action="delete"]').trigger('click');

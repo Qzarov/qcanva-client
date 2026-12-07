@@ -5,6 +5,9 @@
         <ArrowLeft :size="20" aria-hidden="true" />
       </button>
       <h1 class="drive-mobile-title">{{ folderTitle }}</h1>
+      <button v-if="canShareFolder && activeTab !== 'photos'" type="button" class="drive-mobile-header-btn" :aria-label="t('driveShare')" data-mobile-share-button :title="t('driveShare')" @click="emit('share-folder')">
+        <Share2 :size="18" aria-hidden="true" />
+      </button>
       <button v-if="activeTab !== 'photos'" type="button" class="drive-mobile-header-btn" :aria-label="t('driveUploadFiles')" data-mobile-upload-button :title="t('driveUploadFiles')" @click="emit('upload')">
         <Upload :size="18" aria-hidden="true" />
       </button>
@@ -44,6 +47,10 @@
         @update:all-drive="emit('update:searchAllDrive', $event)"
         @clear="emit('clear-search')"
       />
+      <button v-if="canShareFolder && activeTab !== 'photos'" type="button" class="drive-btn drive-btn-secondary" data-share-folder-button :aria-label="t('driveShare')" @click="emit('share-folder')">
+        <Share2 :size="16" aria-hidden="true" />
+        <span>{{ t('driveShare') }}</span>
+      </button>
       <button v-if="activeTab !== 'photos'" type="button" class="drive-btn drive-btn-primary" data-upload-button :aria-label="t('driveUploadFiles')" @click="emit('upload')">
         <Upload :size="16" aria-hidden="true" />
         <span>{{ t('driveUpload') }}</span>
@@ -60,7 +67,7 @@
 </template>
 
 <script setup lang="ts">
-import { ArrowLeft, MonitorSmartphone, Search, Upload } from '@lucide/vue';
+import { ArrowLeft, MonitorSmartphone, Search, Share2, Upload } from '@lucide/vue';
 import type { DriveBreadcrumb } from '../api/drive';
 import type { DriveTab } from '../composables/useDriveNavigation';
 import { useI18n } from '../composables/useI18n';
@@ -75,11 +82,13 @@ defineProps<{
   searchQuery: string;
   searchAllDrive: boolean;
   createMenuOpen: boolean;
+  canShareFolder?: boolean;
 }>();
 
 const emit = defineEmits<{
   back: [];
   upload: [];
+  'share-folder': [];
   'toggle-mobile-search': [];
   'update:searchQuery': [value: string];
   'update:searchAllDrive': [value: boolean];

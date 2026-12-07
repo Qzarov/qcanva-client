@@ -42,7 +42,29 @@ vi.mock('vue-router', () => {
   };
 });
 
+const sharesMocks = vi.hoisted(() => ({
+  getState: vi.fn(),
+  addGrant: vi.fn(),
+  removeGrant: vi.fn(),
+}));
+
+vi.mock('../api/shares', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/shares')>();
+  return {
+    ...actual,
+    sharesApi: {
+      ...actual.sharesApi,
+      getState: sharesMocks.getState,
+      addGrant: sharesMocks.addGrant,
+      removeGrant: sharesMocks.removeGrant,
+    },
+  };
+});
+
+const isAuthenticatedMock = vi.hoisted(() => vi.fn(() => true));
+
 vi.mock('../api/client', () => ({
+  isAuthenticated: isAuthenticatedMock,
   uploadImage: vi.fn(),
   contacts: { list: vi.fn().mockResolvedValue({ contacts: [] }) },
   textDocuments: { list: vi.fn().mockResolvedValue({ documents: [] }), get: vi.fn().mockRejectedValue(new Error('no access')) },
@@ -231,8 +253,34 @@ describe('BoardTemplateView', () => {
       return socketState.data.value;
     });
 
+    sharesMocks.getState.mockResolvedValue({
+      targetType: 'interactive-template',
+      targetId: 'template-1',
+      title: 'Команда',
+      link: null,
+      grants: [
+        { id: 'g-1', userId: 'user-2', email: 'reader@example.com', name: 'Reader', role: 'viewer' },
+      ],
+      capabilities: {
+        canEditLink: false,
+        canListInPublic: false,
+        canCustomSlug: false,
+        canNativeYandex: false,
+        canSaveAsAlbum: false,
+        grantRoles: ['viewer', 'editor'],
+      },
+    });
+    sharesMocks.addGrant.mockResolvedValue({
+      id: 'g-2',
+      userId: 'user-3',
+      email: 'editor@example.com',
+      name: null,
+      role: 'editor',
+    });
+    sharesMocks.removeGrant.mockResolvedValue({ ok: true });
+
     const wrapper = mount(BoardTemplateView, {
-      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+      global: { stubs: { Teleport: true, RouterLink: { template: '<a><slot /></a>' } } },
     });
     await flushPromises();
 
@@ -241,18 +289,27 @@ describe('BoardTemplateView', () => {
       { userId: 'user-2', name: 'Reader' },
     ]);
     await wrapper.getComponent({ name: 'BoardEditor' }).vm.$emit('manage-access');
-    await wrapper.vm.$nextTick();
-    expect(wrapper.find('[data-testid="share-dialog"]').exists()).toBe(true);
-
-    await wrapper.get('[data-testid="share-dialog"] input[type="email"]').setValue('editor@example.com');
-    await wrapper.get('[data-testid="share-dialog"] select').setValue('edit');
-    await wrapper.get('[data-testid="share-dialog"] form').trigger('submit');
     await flushPromises();
-    expect(interactiveTemplates.share).toHaveBeenCalledWith('template-1', 'editor@example.com', 'edit');
+    expect(wrapper.find('[data-testid="unified-share-panel"]').exists()).toBe(true);
 
-    await wrapper.get('[data-testid="share-dialog"] article button').trigger('click');
+    await wrapper.get('#usp-grant-email').setValue('editor@example.com');
+    await wrapper.get('[data-testid="usp-grant-role"]').setValue('editor');
+    await wrapper.get('.usp-grant-form').trigger('submit');
     await flushPromises();
-    expect(interactiveTemplates.revoke).toHaveBeenCalledWith('template-1', 'user-2');
+    expect(sharesMocks.addGrant).toHaveBeenCalledWith(expect.objectContaining({
+      targetType: 'interactive-template',
+      targetId: 'template-1',
+      email: 'editor@example.com',
+      role: 'editor',
+    }));
+
+    await wrapper.get('[data-grant-user="user-2"] [data-testid="usp-grant-remove"]').trigger('click');
+    await flushPromises();
+    expect(sharesMocks.removeGrant).toHaveBeenCalledWith({
+      targetType: 'interactive-template',
+      targetId: 'template-1',
+      userId: 'user-2',
+    });
   });
 
   it('shows a non-disclosing access error when the board is forbidden', async () => {
@@ -356,5 +413,38 @@ describe('BoardTemplateView', () => {
 
     await wrapper.get('[data-card-id="c-own"] [data-testid="card-open-document"]').trigger('click');
     expect(routerPush).toHaveBeenCalledWith({ name: 'text-document', params: { id: 'doc-own' } });
+    wrapper.unmount();
+  });
+
+  it('skips authenticated textDocuments.list() when an unauthenticated guest opens a shared board with linked docs', async () => {
+    isAuthenticatedMock.mockReturnValue(false);
+    vi.mocked(textDocuments.list).mockClear();
+    vi.mocked(textDocuments.get).mockReset();
+    vi.mocked(interactiveTemplates.get).mockResolvedValue({
+      id: 'template-guest', title: 'Публичная доска', templateType: 'trello-board', data: {}, createdAt: '', updatedAt: '',
+    });
+    vi.mocked(textDocuments.get).mockResolvedValue({ document: { id: 'doc-9', title: 'Гостевой документ' }, role: 'read' });
+    requestSnapshot.mockImplementation(async () => {
+      socketState.data.value = {
+        version: 1,
+        columns: [{ id: 'col-1', title: 'В работе' }],
+        cards: [{ id: 'card-1', columnId: 'col-1', title: 'Старое', documentId: 'doc-9', description: '', position: 0, labelIds: [], checklist: [], comments: [] }],
+        labels: [],
+      };
+      socketState.role.value = 'read';
+      socketState.syncStatus.value = 'synced';
+      return socketState.data.value;
+    });
+
+    const wrapper = mount(BoardTemplateView, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    await flushPromises();
+
+    expect(textDocuments.list).not.toHaveBeenCalled();
+    expect(textDocuments.get).toHaveBeenCalledWith('doc-9');
+    expect(wrapper.getComponent({ name: 'BoardEditor' }).props('documentTitles')).toEqual({ 'doc-9': 'Гостевой документ' });
+    wrapper.unmount();
+    isAuthenticatedMock.mockReturnValue(true);
   });
 });

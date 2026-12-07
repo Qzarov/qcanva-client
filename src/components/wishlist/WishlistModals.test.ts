@@ -419,6 +419,27 @@ describe('WishlistShareModal', () => {
     await flushPromises();
     expect(api.share).toHaveBeenCalledWith('t1', 'a@b.co', 'edit');
   });
+
+  it('derives non-owner state from snapshot.role === "read" and never renders owner controls or calls permissions()', async () => {
+    api.get.mockResolvedValueOnce({ role: 'read', publicEnabled: true, publicToken: null });
+    const wrapper = mount(WishlistShareModal, { props: { templateId: 't1', title: 'ДР', role: 'owner' } });
+    await flushPromises();
+    expect(api.permissions).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-testid="share-public-switch"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="share-invite-form"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="share-regenerate"]').exists()).toBe(false);
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="share-link-note"]').text()).toBe('Публичная ссылка включена — ею управляет владелец');
+  });
+
+  it('upgrades to owner controls when caller fails closed to role="read" and server snapshot confirms role="owner"', async () => {
+    api.get.mockResolvedValueOnce({ role: 'owner', publicEnabled: true, publicToken: 'tok123' });
+    const wrapper = mount(WishlistShareModal, { props: { templateId: 't1', title: 'ДР', role: 'read' } });
+    await flushPromises();
+    expect(api.permissions).toHaveBeenCalledWith('t1');
+    expect(wrapper.find('[data-testid="share-public-switch"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="share-invite-form"]').exists()).toBe(true);
+  });
 });
 
 describe('tokenizeWishlistText', () => {

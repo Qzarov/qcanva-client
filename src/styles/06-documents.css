@@ -22,6 +22,19 @@
   --text-doc-sticky-offset: 80px;
 }
 
+.text-doc-page.is-topbar-hidden {
+  --text-doc-sticky-offset: 24px;
+}
+
+.text-doc-headroom-sensor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 14px;
+  z-index: 31;
+}
+
 /* Two children only now that the title has moved into the page body
    (.text-doc-title-page-input below) - back button on the left, actions on
    the right, nothing to reserve a middle column for. */
@@ -38,6 +51,33 @@
   border-bottom: 1px solid var(--ui-border);
   background: var(--ui-surface-solid);
   backdrop-filter: blur(10px);
+  transform: translateY(0);
+  opacity: 1;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+  will-change: transform;
+}
+
+.text-doc-topbar.is-hidden {
+  transform: translateY(-100%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.text-doc-page.is-topbar-hidden .text-doc-outline-panel {
+  top: 0;
+  max-height: 100vh;
+}
+
+.text-doc-page.is-topbar-hidden .text-doc-capacity {
+  top: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .text-doc-topbar,
+  .text-doc-outline-panel,
+  .text-doc-capacity {
+    transition: none;
+  }
 }
 
 .text-doc-back-btn {
@@ -172,8 +212,8 @@
 .text-doc-source-conflict {
   padding: 14px 16px;
   border-radius: var(--radius-md, 10px);
-  border: 1px solid color-mix(in srgb, var(--ui-warning) 45%, transparent);
-  background: var(--ui-warning-soft);
+  border: 1px solid color-mix(in srgb, var(--ui-warning) 45%, var(--ui-modal-border, transparent));
+  background: color-mix(in srgb, var(--ui-warning-soft) 72%, var(--ui-modal-surface, var(--ui-surface-solid)));
   color: var(--ui-text);
   font-size: 14px;
   display: flex;
@@ -244,7 +284,7 @@
   min-height: 62vh;
   padding: 16px 18px;
   border-radius: var(--radius-md, 10px);
-  border: 1px solid var(--ui-glass-border, var(--ui-border));
+  border: 1px solid var(--ui-modal-border, var(--ui-glass-border, var(--ui-border)));
   background: var(--ui-surface-subtle);
   color: var(--content-document-text, var(--ui-text));
   font-family: 'DM Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -543,6 +583,7 @@
   position: sticky;
   top: 100px;
   z-index: 24;
+  transition: top 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
@@ -642,6 +683,7 @@
   flex-direction: column;
   max-height: calc(100vh - 56px);
   border-right: 1px solid var(--ui-border);
+  transition: top 0.22s cubic-bezier(0.22, 1, 0.36, 1), max-height 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   /* The positioning context for .text-doc-outline-resize-handle below -
      `position: sticky` already establishes one, same as `relative` would. */
 }

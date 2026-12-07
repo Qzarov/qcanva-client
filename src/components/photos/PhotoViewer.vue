@@ -219,6 +219,7 @@
             v-if="videoSrc"
             :key="`${item.fileId}:${videoSource}`"
             class="pv-media"
+            :style="mediaStyle"
             :src="videoSrc"
             :poster="imgSrc ?? undefined"
             preload="metadata"
@@ -727,6 +728,8 @@ function measureStageContentBox(): void {
   stageContentBox.h = h;
 }
 
+const VIDEO_DEFAULT_ASPECT = 16 / 9;
+
 watch(
   () => [props.item.fileId, props.item.width, props.item.height] as const,
   ([, w, h]) => {
@@ -737,10 +740,16 @@ watch(
 );
 
 const mediaAspect = computed<number | null>(() => {
+  if (liveNaturalAspect.value && liveNaturalAspect.value > 0) {
+    return liveNaturalAspect.value;
+  }
   if (props.item.width && props.item.height && props.item.width > 0 && props.item.height > 0) {
     return props.item.width / props.item.height;
   }
-  return liveNaturalAspect.value && liveNaturalAspect.value > 0 ? liveNaturalAspect.value : null;
+  if (props.item.kind === 'video') {
+    return VIDEO_DEFAULT_ASPECT;
+  }
+  return null;
 });
 
 const dimensionsLabel = computed<string>(() => {
@@ -777,8 +786,11 @@ function onVideoLoadedMetadata(event: Event): void {
   if (!el) return;
   const vw = el.videoWidth;
   const vh = el.videoHeight;
-  if (vw > 0 && vh > 0 && !(props.item.width && props.item.height)) {
-    resolvedDimensions.value = { width: vw, height: vh };
+  if (vw > 0 && vh > 0) {
+    liveNaturalAspect.value = vw / vh;
+    if (!(props.item.width && props.item.height)) {
+      resolvedDimensions.value = { width: vw, height: vh };
+    }
   }
 }
 
@@ -2085,7 +2097,7 @@ let opener: HTMLElement | null = null;
 function onDocKeydown(event: KeyboardEvent): void {
   if (!rootEl.value) return;
   if (event.target instanceof Node && rootEl.value.contains(event.target)) return;
-  if (document.querySelector('[data-album-share-dialog], [data-gallery-upload-folder-picker], .dashboard-modal-backdrop')) return;
+  if (document.querySelector('[data-testid="unified-share-panel"], [data-gallery-upload-folder-picker], .dashboard-modal-backdrop')) return;
   const tag = (event.target as HTMLElement | null)?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   onKeydown(event);

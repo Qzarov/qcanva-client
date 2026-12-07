@@ -183,6 +183,16 @@
   --content-interactive-accent-strong: #baf5c7;
   --content-interactive-accent-soft: #1d3924;
   --content-interactive-shadow: 0 8px 25px rgba(0, 0, 0, 0.28);
+
+  /* Canonical modal & popup tokens (aligned with GalleryUploadFolderPicker) */
+  --ui-modal-scrim: rgba(6, 10, 8, 0.62);
+  --ui-modal-surface: #1e2022;
+  --ui-modal-border: rgba(255, 255, 255, 0.16);
+  --ui-modal-divider: rgba(255, 255, 255, 0.1);
+  --ui-modal-cta-bg: #20e53e;
+  --ui-modal-cta-on: #06180a;
+  --ui-modal-scrollbar-thumb: rgba(68, 207, 110, 0.36);
+  --ui-modal-scrollbar-thumb-hover: rgba(68, 207, 110, 0.62);
   color-scheme: dark;
 }
 
@@ -350,6 +360,16 @@
   --content-interactive-accent-strong: #145b25;
   --content-interactive-accent-soft: #ddf7e2;
   --content-interactive-shadow: 0 8px 25px rgba(26, 48, 31, 0.12);
+
+  /* Canonical modal & popup tokens (light theme) */
+  --ui-modal-scrim: rgba(15, 23, 42, 0.42);
+  --ui-modal-surface: #ffffff;
+  --ui-modal-border: rgba(15, 23, 42, 0.12);
+  --ui-modal-divider: rgba(15, 23, 42, 0.1);
+  --ui-modal-cta-bg: #20cf45;
+  --ui-modal-cta-on: #06180a;
+  --ui-modal-scrollbar-thumb: rgba(20, 91, 37, 0.28);
+  --ui-modal-scrollbar-thumb-hover: rgba(20, 91, 37, 0.5);
   color-scheme: light;
 }
 
@@ -473,5 +493,27 @@ body {
 #app {
   min-width: 0;
   overflow-x: hidden;
+}
+
+/* Global native <select> / <option> contrast safety across Dark & Light themes:
+   prevents white-on-white OS dropdown popups on Linux/Windows/Chromium. */
+select {
+  color-scheme: dark;
+}
+
+:root[data-theme='light'] select {
+  color-scheme: light;
+}
+
+select option,
+select optgroup {
+  background-color: var(--ui-surface-solid, #1e2024);
+  color: var(--ui-text, #f1f5f9);
+}
+
+:root[data-theme='light'] select option,
+:root[data-theme='light'] select optgroup {
+  background-color: var(--ui-surface-solid, #ffffff);
+  color: var(--ui-text, #172019);
 }
 

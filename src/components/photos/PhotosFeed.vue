@@ -44,6 +44,7 @@ import { driveApi, formatFileSize } from '../../api/drive';
 import { useI18n } from '../../composables/useI18n';
 import {
   createHeadroomScrollHandler,
+  effectiveGalleryMinTileHeight,
   GALLERY_TILE_DEFAULT_H,
   useExplorerLayoutPrefs,
 } from '../../composables/useExplorerLayoutPrefs';
@@ -57,6 +58,7 @@ import {
   anchorAt,
   computeLayout,
   H1_HEIGHT,
+  MAX_TILES_PER_ROW,
   restoreAnchor,
   visibleRows,
   type Anchor,
@@ -144,6 +146,7 @@ const emit = defineEmits<{
   (e: 'contextmenu', event: MouseEvent, item: FeedItem): void;
   (e: 'toggle-favorite', item: FeedItem): void;
   (e: 'zoom', tileHeight: number): void;
+  (e: 'feed-width', width: number): void;
   (e: 'summary', totalCount: number): void;
   (e: 'units-loaded'): void;
   (e: 'reach-end'): void;
@@ -249,6 +252,10 @@ const loadingMoreLabel = computed(() => (locale.value === 'ru' ? 'Подгруз
 let wasExternalReady = false;
 let reachEndGuardedKey = '';
 
+const effectiveMinRowHeight = computed(() =>
+  effectiveGalleryMinTileHeight(width.value, GALLERY_WALL_GAP, MAX_TILES_PER_ROW),
+);
+
 const rowHeight = computed(() => {
   if (props.tileHeight !== undefined && Number.isFinite(props.tileHeight)) {
     return props.tileHeight;
@@ -259,7 +266,9 @@ const rowHeight = computed(() => {
   return prefs.photoTileH.value;
 });
 
-const effectiveOverscan = computed(() => Math.max(160, Math.min(440, Math.round(rowHeight.value * 2.4))));
+const effectiveOverscan = computed(() =>
+  Math.max(160, Math.min(440, Math.round(Math.max(rowHeight.value, effectiveMinRowHeight.value) * 2.4))),
+);
 
 const resolvedAspectMode = computed<'square' | 'ratio'>(
   () => props.aspectMode ?? prefs.galleryAspectMode.value,
@@ -537,6 +546,51 @@ function rebuildIndexes(next: Layout): void {
   });
 }
 
+let isProgrammaticScroll = false;
+let programmaticScrollTarget: number | null = null;
+let programmaticScrollTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearProgrammaticScrollGuard(): void {
+  if (programmaticScrollTimer !== null) {
+    clearTimeout(programmaticScrollTimer);
+    programmaticScrollTimer = null;
+  }
+  isProgrammaticScroll = false;
+  programmaticScrollTarget = null;
+}
+
+function markProgrammaticScroll(targetTop: number): void {
+  isProgrammaticScroll = true;
+  programmaticScrollTarget = targetTop;
+  onHeadroomScroll.reset(targetTop);
+  if (programmaticScrollTimer !== null) clearTimeout(programmaticScrollTimer);
+  programmaticScrollTimer = setTimeout(() => {
+    programmaticScrollTimer = null;
+    isProgrammaticScroll = false;
+    programmaticScrollTarget = null;
+  }, 180);
+}
+
+function resetScrollToTop(): void {
+  const el = scroller.value;
+  lastScrollTop = 0;
+  scrollTop.value = 0;
+  prefs.setHeadroomHidden(false);
+  if (el) {
+    const prev = el.scrollTop;
+    el.scrollTop = 0;
+    if (Math.abs(el.scrollTop - prev) > 0.5) {
+      markProgrammaticScroll(el.scrollTop);
+    } else {
+      clearProgrammaticScrollGuard();
+      onHeadroomScroll.reset(0);
+    }
+  } else {
+    clearProgrammaticScrollGuard();
+    onHeadroomScroll.reset(0);
+  }
+}
+
 function clampScroll(v: number): number {
   const max = Math.max(0, layout.value.totalHeight - viewportH.value);
   return Math.min(Math.max(v, 0), max);
@@ -545,9 +599,22 @@ function clampScroll(v: number): number {
 function setScroll(v: number): void {
   const next = clampScroll(v);
   const el = scroller.value;
-  if (el) el.scrollTop = next;
-  lastScrollTop = next;
-  scrollTop.value = next;
+  if (el) {
+    const prev = el.scrollTop;
+    el.scrollTop = next;
+    const actual = el.scrollTop;
+    if (Math.abs(actual - prev) > 0.5) {
+      markProgrammaticScroll(actual);
+    } else {
+      onHeadroomScroll.reset(actual);
+    }
+    lastScrollTop = actual;
+    scrollTop.value = actual;
+  } else {
+    onHeadroomScroll.reset(next);
+    lastScrollTop = next;
+    scrollTop.value = next;
+  }
 }
 
 /** True when restoreAnchor has something to land on (the file itself or any dated tile). */
@@ -1474,9 +1541,7 @@ function syncExternalFeed(preserveScroll = false): void {
   if (!preserveScroll) {
     clearScrollTimers();
     keptAnchor = null;
-    lastScrollTop = 0;
-    scrollTop.value = 0;
-    if (scroller.value) scroller.value.scrollTop = 0;
+    resetScrollToTop();
     layout.value = { rows: [], totalHeight: 0, groupTops: new Map() };
   }
 
@@ -1621,7 +1686,19 @@ function onScroll(): void {
   const nextTop = el.scrollTop;
   const delta = nextTop - lastScrollTop;
   lastScrollTop = nextTop;
-  onHeadroomScroll(nextTop);
+
+  if (isProgrammaticScroll) {
+    if (programmaticScrollTarget !== null && Math.abs(nextTop - programmaticScrollTarget) <= 2) {
+      clearProgrammaticScrollGuard();
+      onHeadroomScroll.reset(nextTop);
+    } else {
+      // User (or external scroll) moved to a different position than the programmatic target.
+      clearProgrammaticScrollGuard();
+      onHeadroomScroll(nextTop);
+    }
+  } else {
+    onHeadroomScroll(nextTop);
+  }
 
   if (Math.abs(delta) > rowHeight.value * 1.5) {
     cancelOutOfViewportExternalThumbs();
@@ -1654,10 +1731,17 @@ function onScroll(): void {
 
 function onWheel(e: WheelEvent): void {
   cancelPending();
-  if (!e.ctrlKey && !e.metaKey) return;
+  if (!e.ctrlKey && !e.metaKey) {
+    if (Math.abs(e.deltaY) > 0) {
+      clearProgrammaticScrollGuard();
+    }
+    return;
+  }
   e.preventDefault();
   const step = -e.deltaY * (Math.abs(e.deltaY) < 20 ? 1.8 : 0.35);
-  prefs.setPhotoTileH(rowHeight.value + step);
+  const minH = effectiveMinRowHeight.value;
+  const base = Math.max(minH, rowHeight.value);
+  prefs.setPhotoTileH(Math.max(minH, base + step));
   emit('zoom', prefs.photoTileH.value);
 }
 
@@ -2340,7 +2424,11 @@ let ro: ResizeObserver | null = null;
 let roRaf = 0;
 
 function measure(): void {
-  width.value = sizer.value?.clientWidth ?? 0;
+  const nextW = sizer.value?.clientWidth ?? 0;
+  if (width.value !== nextW) {
+    width.value = nextW;
+    emit('feed-width', nextW);
+  }
   viewportH.value = scroller.value?.clientHeight ?? 0;
 }
 
@@ -2445,9 +2533,7 @@ watch(
     externalThumbFailed.clear();
     keptAnchor = null;
     pending = null;
-    lastScrollTop = 0;
-    scrollTop.value = 0;
-    if (scroller.value) scroller.value.scrollTop = 0;
+    resetScrollToTop();
     groups.value = [];
     items.value = new Map();
     layout.value = { rows: [], totalHeight: 0, groupTops: new Map() };
@@ -2504,6 +2590,8 @@ watch(
 );
 
 onMounted(() => {
+  prefs.setHeadroomHidden(false);
+  onHeadroomScroll.reset(scroller.value?.scrollTop ?? 0);
   measure();
   if (typeof ResizeObserver !== 'undefined') {
     ro = new ResizeObserver(scheduleMeasure);
@@ -2700,6 +2788,7 @@ onBeforeUnmount(() => {
   epoch++;
   stopMarquee?.();
   clearScrollTimers();
+  clearProgrammaticScrollGuard();
   cancelAllExternalThumbs();
   if (jumpTimer !== null) clearTimeout(jumpTimer);
   if (roRaf && typeof cancelAnimationFrame === 'function') {

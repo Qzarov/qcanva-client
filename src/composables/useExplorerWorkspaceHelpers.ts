@@ -1,7 +1,7 @@
 import type { DriveItem } from '../api/drive';
-import type { SpaceSummary } from '../api/spaces';
+import type { SpaceMembershipsResponse, SpaceSummary } from '../api/spaces';
 import type { ExplorerPathSegment } from '../components/dashboard/ExplorerHeadroomBar.vue';
-import type { ExplorerTableRow } from '../components/dashboard/ExplorerTableView.vue';
+import type { ExplorerAlbumRef, ExplorerTableRow } from '../components/dashboard/ExplorerTableView.vue';
 import type { DashboardSection } from '../dashboard/navigation';
 
 export interface ExplorerPathFolder {
@@ -110,6 +110,15 @@ export function buildExplorerPath(
       { id: 'root:shared', label: 'shared', icon: 'shared', current: true },
     ];
     return { segments, editablePath: `${qSpaceLabel}/shared` };
+  }
+
+  if (section.kind === 'my-links') {
+    const myLinksLabel = ctx.t('myLinks') || 'Мои ссылки';
+    const segments: ExplorerPathSegment[] = [
+      { id: 'root:qspace', label: qSpaceLabel, icon: 'qspace' },
+      { id: 'root:my-links', label: myLinksLabel, icon: 'shared', current: true },
+    ];
+    return { segments, editablePath: `${qSpaceLabel}/${myLinksLabel}` };
   }
 
   if (section.kind === 'public') {
@@ -233,16 +242,144 @@ export interface ResourceLike {
   templateType?: string | null;
 }
 
-export function resourceTypeLabel(type: string, t: (key: any) => string): string {
+export function resourceTypeLabel(
+  type: string,
+  t: (key: any) => string,
+  templateType?: string | null,
+): string {
   switch (type) {
     case 'folder': return t('group');
     case 'canvas': return t('canvas');
     case 'html-document': return 'HTML';
     case 'text-document': return t('document');
-    case 'interactive-template': return t('interactiveTemplate');
+    case 'board': return t('driveBoard');
+    case 'sheet': return t('driveSheet');
+    case 'wishlist': return t('driveWishlist');
+    case 'interactive-template':
+      if (templateType === 'wishlist') return t('driveWishlist');
+      if (templateType === 'trello-board') return t('driveBoard');
+      if (templateType === 'dnd-character') return t('driveSheet');
+      return t('interactiveTemplate');
     case 'drive-file': return t('driveFile');
     default: return t('driveFile');
   }
+}
+
+export interface AlbumMembershipLookupTarget {
+  kind: string;
+  id?: string | null;
+  folderId?: string | null;
+  path?: string | null;
+  templateType?: string | null;
+}
+
+function normalizeYandexLookupPath(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '/') return '/';
+  const withSlash = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return withSlash.replace(/\/+$/, '') || '/';
+}
+
+/**
+ * Resolves all regular albums containing a given folder, file, Q Space resource, or Yandex Disk item
+ * using the `GET /api/spaces/memberships` index.
+ */
+export function resolveAlbumsForItem(
+  target: AlbumMembershipLookupTarget,
+  memberships?: SpaceMembershipsResponse | null,
+): ExplorerAlbumRef[] {
+  const albums = memberships?.albums;
+  if (!albums?.length) return [];
+
+  const kind = target.kind;
+  const id = target.id ?? null;
+  const folderId = target.folderId ?? null;
+  const isYandex = kind === 'yandex-folder' || kind === 'yandex-file' || (Boolean(target.path) && !id);
+  const normPath = target.path ? normalizeYandexLookupPath(target.path) : null;
+
+  const matched: ExplorerAlbumRef[] = [];
+  const seen = new Set<string>();
+
+  for (const album of albums) {
+    if (!album?.id || seen.has(album.id)) continue;
+
+    const sourceFolderIds = album.sourceFolderIds ?? [];
+    const coveredFolderIds = album.coveredFolderIds ?? [];
+    const itemFileIds = album.itemFileIds ?? [];
+    const itemResourceKeys = album.itemResourceKeys ?? [];
+    const yandexSourcePaths = album.yandexSourcePaths ?? [];
+    const yandexItemPaths = album.yandexItemPaths ?? [];
+
+    let isMatch = false;
+    let inherited = false;
+
+    if (isYandex) {
+      if (normPath) {
+        const directItem = yandexItemPaths.some((p) => normalizeYandexLookupPath(p) === normPath);
+        const directSource = yandexSourcePaths.some((p) => normalizeYandexLookupPath(p) === normPath);
+        const prefixSource = yandexSourcePaths.some((raw) => {
+          const p = normalizeYandexLookupPath(raw);
+          return p === '/' || normPath === p || normPath.startsWith(`${p}/`);
+        });
+        if (directItem || directSource || prefixSource) {
+          isMatch = true;
+          inherited = !directItem && !directSource && prefixSource;
+        }
+      }
+    } else if (kind === 'folder') {
+      const targetFolderId = id || folderId;
+      if (targetFolderId) {
+        const direct = sourceFolderIds.includes(targetFolderId);
+        const covered = coveredFolderIds.includes(targetFolderId);
+        if (direct || covered) {
+          isMatch = true;
+          inherited = !direct && sourceFolderIds.length > 0;
+        }
+      }
+    } else if (kind === 'file' || kind === 'drive-file') {
+      const direct = Boolean(id && itemFileIds.includes(id));
+      const viaFolder = Boolean(
+        folderId && (coveredFolderIds.includes(folderId) || sourceFolderIds.includes(folderId)),
+      );
+      if (direct || viaFolder) {
+        isMatch = true;
+        inherited = !direct && viaFolder;
+      }
+    } else {
+      let direct = false;
+      if (id) {
+        if (
+          kind === 'interactive-template'
+          || kind === 'board'
+          || kind === 'sheet'
+          || kind === 'wishlist'
+        ) {
+          direct =
+            itemResourceKeys.includes(`board:${id}`)
+            || itemResourceKeys.includes(`sheet:${id}`)
+            || itemResourceKeys.includes(`wishlist:${id}`)
+            || itemResourceKeys.includes(`interactive-template:${id}`)
+            || (Boolean(target.templateType) && itemResourceKeys.includes(`${target.templateType}:${id}`));
+        } else {
+          direct = itemResourceKeys.includes(`${kind}:${id}`);
+        }
+      }
+      const viaFolder = Boolean(
+        folderId && (coveredFolderIds.includes(folderId) || sourceFolderIds.includes(folderId)),
+      );
+      if (direct || viaFolder) {
+        isMatch = true;
+        inherited = !direct && viaFolder;
+      }
+    }
+
+    if (isMatch) {
+      seen.add(album.id);
+      matched.push({ id: album.id, name: album.name, inherited });
+    }
+  }
+
+  return matched;
 }
 
 export function buildFolderExplorerTableRows(
@@ -253,6 +390,7 @@ export function buildFolderExplorerTableRows(
     sourceLabel: string;
     t: (key: any) => string;
     selectionKey: (item: { type: string; id: string }) => string;
+    albumMemberships?: SpaceMembershipsResponse | null;
   },
 ): ExplorerTableRow[] {
   const rows: ExplorerTableRow[] = [];
@@ -267,7 +405,10 @@ export function buildFolderExplorerTableRows(
       typeLabel: opts.t('group'),
       sizeBytes: null,
       sourceLabel: opts.sourceLabel,
-      albumNames: [],
+      albumNames: resolveAlbumsForItem(
+        { kind: 'folder', id: sub.id, folderId: sub.id },
+        opts.albumMemberships,
+      ),
       folderId: sub.id,
       isFolder: true,
       raw: sub,
@@ -279,12 +420,16 @@ export function buildFolderExplorerTableRows(
       key: opts.selectionKey(item),
       id: item.id,
       kind: item.type,
+      templateType: item.templateType ?? null,
       name: item.title || item.name || opts.t('untitled'),
       updatedAt: item.updatedAt || (item.openedAt ? new Date(item.openedAt).toISOString() : null),
-      typeLabel: resourceTypeLabel(item.type, opts.t),
+      typeLabel: resourceTypeLabel(item.type, opts.t, item.templateType),
       sizeBytes: null,
       sourceLabel: opts.sourceLabel,
-      albumNames: [],
+      albumNames: resolveAlbumsForItem(
+        { kind: item.type, id: item.id, folderId: item.folderId, templateType: item.templateType },
+        opts.albumMemberships,
+      ),
       folderId: item.folderId ?? null,
       isFolder: false,
       raw: item,
@@ -301,7 +446,10 @@ export function buildFolderExplorerTableRows(
       typeLabel: file.mime || opts.t('driveFile'),
       sizeBytes: file.sizeBytes ?? null,
       sourceLabel: opts.sourceLabel,
-      albumNames: [],
+      albumNames: resolveAlbumsForItem(
+        { kind: 'file', id: file.id, folderId: file.folderId },
+        opts.albumMemberships,
+      ),
       folderId: file.folderId ?? null,
       isFolder: false,
       raw: file,

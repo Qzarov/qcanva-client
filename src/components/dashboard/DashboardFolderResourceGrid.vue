@@ -30,6 +30,7 @@
       @toggle-select="emit('toggle-selected', selectionKey(item))"
       @toggle-pin="emit('toggle-pinned', item)"
       @toggle-menu="emit('toggle-menu', item.id, $event)"
+      @open-context-menu="(payload) => emit('open-context-menu', payload.event, item)"
       @select-action="emit('select-action', item, $event)"
       @contextmenu="(ev) => emit('contextmenu', ev, item)"
     >
@@ -77,6 +78,7 @@
       @toggle-select="emit('toggle-selected', selectionKey(item))"
       @toggle-pin="emit('toggle-pinned', item)"
       @toggle-menu="emit('toggle-menu', item.id, $event)"
+      @open-context-menu="(payload) => emit('open-context-menu', payload.event, item)"
       @select-action="emit('select-action', item, $event)"
       @contextmenu="(ev) => emit('contextmenu', ev, item)"
     />
@@ -108,6 +110,7 @@
       @open="emit('open-interactive', item.id)"
       @toggle-select="emit('toggle-selected', selectionKey(item))"
       @toggle-menu="emit('toggle-menu', `folder:interactive-template:${item.id}`, $event)"
+      @open-context-menu="(payload) => emit('open-context-menu', payload.event, item)"
       @select-action="emit('select-action', item, $event)"
       @contextmenu="(ev) => emit('contextmenu', ev, item)"
     />
@@ -141,6 +144,7 @@
       @toggle-select="emit('toggle-selected', selectionKey(item))"
       @toggle-pin="emit('toggle-pinned', item)"
       @toggle-menu="emit('toggle-menu', item.id, $event)"
+      @open-context-menu="(payload) => emit('open-context-menu', payload.event, item)"
       @select-action="emit('select-action', item, $event)"
       @contextmenu="(ev) => emit('contextmenu', ev, item)"
     />
@@ -186,6 +190,7 @@ const emit = defineEmits<{
   'toggle-selected': [key: string];
   'toggle-pinned': [item: any];
   'toggle-menu': [id: string, event: Event];
+  'open-context-menu': [event: MouseEvent, item: FolderGridItem];
   'select-action': [item: any, action: DashboardResourceAction];
   'contextmenu': [event: MouseEvent, item: FolderGridItem];
 }>();

@@ -129,7 +129,7 @@ describe('HtmlDocumentView i18n hardcode guard', () => {
       expect(header).not.toContain(word);
     }
 
-    const sharePanel = wrapper.find('.html-share-panel').html();
+    const sharePanel = document.querySelector('[data-testid="unified-share-panel"]')?.innerHTML ?? wrapper.find('[data-testid="unified-share-panel"]').html();
     const shareStaleEnglish = [
       'Access', 'Link', 'Save', 'Who can view', 'Private — only invited people',
       'Auth only — any logged-in user', 'Public — anyone with the link',
