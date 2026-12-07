@@ -6,6 +6,7 @@ import DashboardView from './DashboardView.vue';
 import { textDocuments } from '../api/client';
 import { driveApi } from '../api/drive';
 import { fetchYandexContent, uploadYandexFile } from '../api/yandexDisk';
+import { setShowFilesInTree } from '../composables/useExplorerLayoutPrefs';
 
 enableAutoUnmount(afterEach);
 
@@ -321,6 +322,136 @@ describe('DashboardView Markdown viewer integration', () => {
 
     expect(uploadYandexFile).toHaveBeenCalledWith('/notes.md', expect.any(File), { overwrite: true });
 
+    wrapper.unmount();
+  });
+
+  it('opens own root .md from sidebar as writable even when a read-only shared folder is active', async () => {
+    const wrapper = mount(DashboardView, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    await flushPromises();
+
+    const vm = wrapper.vm as any;
+    vm.selectFolder('folder-shared');
+    await flushPromises();
+
+    await vm.openSidebarFile({
+      kind: 'file',
+      key: 'root/drive-file:f-root-md',
+      id: 'f-root-md',
+      folderId: 'root',
+      type: 'drive-file',
+      fileKind: 'markdown',
+      title: 'Root Note.md',
+      depth: 0,
+    });
+    await flushPromises();
+    await flushPromises();
+
+    // Must be writable: in-place Visual Editor ('bind') CTA and Save button in source mode
+    const cta = wrapper.get('[data-md-open-as-doc]');
+    expect(cta.attributes('data-md-open-as-doc-mode')).toBe('bind');
+    await wrapper.get('[data-md-mode="source"]').trigger('click');
+    expect(wrapper.find('[data-md-save]').exists()).toBe(true);
+
+    wrapper.unmount();
+  });
+
+  it('evicts stale sidebar drive-file cache after bindAsDocument and importDriveQdoc', async () => {
+    setShowFilesInTree(false);
+    const rootMdFile = {
+      kind: 'file' as const,
+      id: 'f-root-bind',
+      name: 'Root Bind.md',
+      mime: 'text/markdown',
+      sizeBytes: 120,
+      sortDate: '2026-12-07T00:00:00Z',
+      updatedAt: '2026-12-07T00:00:00Z',
+      ownerId: 'user-1',
+      folderId: null,
+    };
+    const rootQdocFile = {
+      kind: 'file' as const,
+      id: 'f-root-qdoc',
+      name: 'Legacy Root.qdoc',
+      mime: 'application/octet-stream',
+      sizeBytes: 240,
+      sortDate: '2026-12-07T00:00:00Z',
+      updatedAt: '2026-12-07T00:00:00Z',
+      ownerId: 'user-1',
+      folderId: null,
+    };
+
+    vi.mocked(driveApi.getFolderItems).mockImplementation(async (folderId, params) => {
+      if (folderId === 'root' && params?.slice === 'files') {
+        return { items: [rootMdFile, rootQdocFile], nextCursor: null };
+      }
+      return { items: [], nextCursor: null };
+    });
+    vi.mocked(driveApi.bindDriveFileToTextDocument).mockResolvedValue({
+      id: 'bound-root-doc',
+      slug: 'root-bind',
+      title: 'Root Bind',
+      revision: 1,
+      alreadyBound: false,
+    });
+    vi.mocked(textDocuments.importQdoc).mockResolvedValue({
+      deletedSource: false,
+      document: { id: 'imported-root-doc', slug: 'legacy-root', title: 'Legacy Root' } as any,
+    });
+
+    const wrapper = mount(DashboardView, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    await flushPromises();
+    await flushPromises();
+
+    // Populate sidebarDriveFiles.files.root after initial load()
+    setShowFilesInTree(true);
+    await flushPromises();
+    await flushPromises();
+
+    const vm = wrapper.vm as any;
+    expect(vm.sidebarFolders.some((entry: any) => entry.kind === 'file' && entry.id === 'f-root-bind')).toBe(true);
+    expect(vm.sidebarFolders.some((entry: any) => entry.kind === 'file' && entry.id === 'f-root-qdoc')).toBe(true);
+
+    // Also populate homeRootDriveFiles to ensure stale root cache is dropped when another folder is active
+    vm.homeRootDriveFiles = [rootMdFile, rootQdocFile];
+    vm.selectFolder('folder-own');
+    await flushPromises();
+
+    // 1. Bind .md -> sidebarDriveFiles.forget() evicts stale root cache
+    vm.openDriveMarkdown({ id: 'f-root-bind', name: 'Root Bind.md', folderId: 'root', ownerId: 'user-1' });
+    await flushPromises();
+    await flushPromises();
+    await wrapper.get('[data-md-open-as-doc]').trigger('click');
+    await flushPromises();
+    await flushPromises();
+
+    expect(vm.sidebarFolders.some((entry: any) => entry.kind === 'file' && entry.type === 'drive-file' && entry.id === 'f-root-bind')).toBe(false);
+
+    // 2. Repopulate sidebar cache for root and run importDriveQdoc -> sidebarDriveFiles.forget() evicts it
+    vm.homeRootDriveFiles = [];
+    vi.mocked(driveApi.getFolderItems).mockImplementation(async (folderId, params) => {
+      if (folderId === 'root' && params?.slice === 'files') {
+        return { items: [rootQdocFile], nextCursor: null };
+      }
+      return { items: [], nextCursor: null };
+    });
+    setShowFilesInTree(false);
+    await flushPromises();
+    setShowFilesInTree(true);
+    await flushPromises();
+    await flushPromises();
+    expect(vm.sidebarFolders.some((entry: any) => entry.kind === 'file' && entry.id === 'f-root-qdoc')).toBe(true);
+
+    await vm.importDriveQdoc({ id: 'f-root-qdoc', name: 'Legacy Root.qdoc' });
+    await flushPromises();
+    await flushPromises();
+
+    expect(vm.sidebarFolders.some((entry: any) => entry.kind === 'file' && entry.type === 'drive-file' && entry.id === 'f-root-qdoc')).toBe(false);
+
+    setShowFilesInTree(false);
     wrapper.unmount();
   });
 });

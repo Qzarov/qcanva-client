@@ -2556,7 +2556,20 @@ export default defineComponent({
       }
       if (file.type === 'drive-file' && (file.fileKind === 'markdown' || isMarkdownFile({ name: file.title }))) {
         mobileSidebarOpen.value = false;
-        openDriveMarkdown({ id: file.id, name: file.title || t('untitled'), folderId: file.folderId === 'root' ? null : file.folderId });
+        const pool = file.folderId === 'root'
+          ? (homeRootDriveFiles.value.length ? homeRootDriveFiles.value : (sidebarDriveFiles.files.root || []))
+          : (activeSection.value.kind === 'folder' && activeFolder.value?.id === file.folderId && folderDriveFiles.value.length
+            ? folderDriveFiles.value
+            : (sidebarDriveFiles.files[file.folderId] || []));
+        const matched = pool.find((candidate) => candidate.id === file.id);
+        openDriveMarkdown({
+          id: file.id,
+          name: matched?.name || file.title || t('untitled'),
+          updatedAt: matched?.updatedAt ?? null,
+          folderId: file.folderId === 'root' ? 'root' : file.folderId,
+          ownerId: matched?.ownerId ?? (file.folderId === 'root' ? currentUser.value?.id ?? null : null),
+          hash: matched?.hash ?? null,
+        });
         return;
       }
       if (file.type === 'drive-file') {
@@ -5186,7 +5199,8 @@ export default defineComponent({
       if (!isLoggedIn) return false;
       const myId = currentUser.value?.id;
       if (file.ownerId && myId && file.ownerId === myId) return true;
-      if (!file.folderId || file.folderId === 'root') {
+      if (file.folderId === 'root') return true;
+      if (!file.folderId) {
         if (activeSection.value.kind === 'folder' && activeFolder.value) {
           const role = String(activeFolder.value.role || '');
           return role !== 'read' && role !== 'viewer';
@@ -5250,7 +5264,11 @@ export default defineComponent({
               openAsDocumentMode: 'bind' as const,
               bindAsDocument: async () => {
                 const bound = await driveApi.bindDriveFileToTextDocument(file.id);
+                if (homeRootDriveFiles.value.some((entry) => entry.id === file.id)) {
+                  homeRootDriveFiles.value = homeRootDriveFiles.value.filter((entry) => entry.id !== file.id);
+                }
                 folderFilesRefreshKey.value += 1;
+                sidebarDriveFiles.forget();
                 refreshFolderFileCounts();
                 void refreshFoldersQuietly();
                 recordDashboardReturnOrigin();
@@ -5269,6 +5287,7 @@ export default defineComponent({
       try {
         const res = await textDocuments.importQdoc({ fileId: file.id, deleteSource: false });
         folderFilesRefreshKey.value += 1;
+        sidebarDriveFiles.forget();
         refreshFolderFileCounts();
         void refreshFoldersQuietly();
         recordDashboardReturnOrigin();

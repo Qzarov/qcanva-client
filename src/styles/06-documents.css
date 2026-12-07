@@ -2618,6 +2618,12 @@ button.text-doc-callout-icon:focus-visible {
     background: transparent;
   }
 
+  .text-doc-paper.text-doc-paper--source {
+    /* Source mode has no TipTap block controls in the left gutter; keep horizontal
+       padding symmetric so the Markdown textarea uses the full mobile width. */
+    padding: 4px 12px;
+  }
+
   .text-doc-paper.readonly {
     background: transparent;
   }

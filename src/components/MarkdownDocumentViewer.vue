@@ -403,6 +403,7 @@ function extractErrorPayload(err: unknown): { status?: number; code?: string; cu
 async function performSave(options?: { force?: boolean }): Promise<boolean> {
   if (!props.item.save || saving.value) return false;
   if (!options?.force && !isDirty.value) return true;
+  const submittedContent = draftContent.value;
   saving.value = true;
   actionError.value = '';
   try {
@@ -411,11 +412,11 @@ async function performSave(options?: { force?: boolean }): Promise<boolean> {
         force: true,
         ...(conflictCurrentHash.value ? { currentHash: conflictCurrentHash.value } : {}),
       };
-      await props.item.save(draftContent.value, saveOpts);
+      await props.item.save(submittedContent, saveOpts);
     } else {
-      await props.item.save(draftContent.value);
+      await props.item.save(submittedContent);
     }
-    savedContent.value = draftContent.value;
+    savedContent.value = submittedContent;
     saveConflict.value = false;
     conflictCurrentHash.value = '';
     return true;
@@ -486,7 +487,8 @@ function close() {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if ((event.ctrlKey || event.metaKey) && (event.key.toLowerCase() === 's' || event.code === 'KeyS')) {
+  if ((event.ctrlKey || event.metaKey) && ((event.key || '').toLowerCase() === 's' || event.code === 'KeyS')) {
+    if (event.altKey || event.shiftKey) return;
     if (props.item.save && mode.value === 'source') {
       event.preventDefault();
       if (isDirty.value && !saving.value && !loading.value && !loadError.value) {

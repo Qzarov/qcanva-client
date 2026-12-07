@@ -46,7 +46,7 @@ vi.mock('@tiptap/vue-3', async () => {
     destroy: vi.fn(),
   });
   return {
-    EditorContent: { props: ['editor'], template: '<div class="mock-editor" />' },
+    EditorContent: { props: ['editor'], template: '<div class="mock-editor ProseMirror" />' },
     BubbleMenu: {
       props: ['editor', 'shouldShow', 'tippyOptions', 'pluginKey', 'updateDelay'],
       template: '<div class="mock-bubble-menu"><slot /></div>',
@@ -96,10 +96,14 @@ vi.mock('../api/client', () => ({
   },
 }));
 
-vi.mock('../composables/appDialog', () => ({
-  confirmDialog: vi.fn(),
-  confirmRestoreRevision: vi.fn(),
-}));
+vi.mock('../composables/appDialog', async () => {
+  const actual = await vi.importActual<typeof import('../composables/appDialog')>('../composables/appDialog');
+  return {
+    ...actual,
+    confirmDialog: vi.fn(),
+    confirmRestoreRevision: vi.fn(),
+  };
+});
 
 vi.mock('../composables/useTextDocumentSocket', async () => {
   const vue = await vi.importActual<typeof import('vue')>('vue');
@@ -576,5 +580,106 @@ describe('TextDocumentView Markdown source mode', () => {
 
     wrapper.unmount();
     expect(unregisterGuardMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps --text-doc-table-bleed intact in source mode, recalculates on editor return, and reloads mention resolutions', async () => {
+    const wrapper = await mountView('owner');
+    const vm = wrapper.vm as any;
+
+    const bodyEl = vm.docBodyRef as HTMLElement;
+    const paperEl = vm.docPaperRef as HTMLElement;
+    const proseEl = paperEl.querySelector('.ProseMirror') as HTMLElement;
+    expect(bodyEl).toBeTruthy();
+    expect(paperEl).toBeTruthy();
+    expect(proseEl).toBeTruthy();
+
+    let visibleColumnRight = 900;
+    vi.spyOn(bodyEl, 'getBoundingClientRect').mockReturnValue({
+      left: 0, right: 1200, top: 0, bottom: 800, width: 1200, height: 800, x: 0, y: 0, toJSON: () => ({}),
+    } as DOMRect);
+    vi.spyOn(proseEl, 'getBoundingClientRect').mockImplementation(() => {
+      const right = vm.viewMode === 'editor' ? visibleColumnRight : 0;
+      return {
+        left: 0, right, top: 0, bottom: right ? 600 : 0, width: right, height: right ? 600 : 0, x: 0, y: 0, toJSON: () => ({}),
+      } as DOMRect;
+    });
+
+    // Establish baseline bleed in editor mode (1200 - 900 - 32 = 268px)
+    vm.toggleOutlinePanel();
+    await wrapper.vm.$nextTick();
+    await flushPromises();
+    expect(paperEl.style.getPropertyValue('--text-doc-table-bleed')).toBe('268px');
+
+    // Switch to source mode, save an edit mentioning another doc, and toggle fullscreen while hidden
+    vi.mocked(textDocuments.mentions).mockClear();
+    vi.mocked(textDocuments.putMarkdown).mockResolvedValueOnce({ revision: 4, metaRevision: 1, changed: true });
+
+    await wrapper.find('[data-text-doc-mode="source"]').trigger('click');
+    await flushPromises();
+
+    // Toggling fullscreen while in source mode must NOT overwrite bleed with bogus rect.right === 0 (1168px)
+    vm.fullscreenDoc = true;
+    await wrapper.vm.$nextTick();
+    await flushPromises();
+    expect(paperEl.style.getPropertyValue('--text-doc-table-bleed')).toBe('268px');
+
+    // Save a newly typed mention in source mode
+    await wrapper.find('[data-text-doc-source-input]').setValue(`${SAMPLE_MD}\n\nSee @[Target](doc:doc-2)`);
+    await wrapper.find('[data-text-doc-source-save]').trigger('click');
+    await flushPromises();
+
+    // Return to editor mode with wider fullscreen column (1200 - 1000 - 32 = 168px)
+    visibleColumnRight = 1000;
+    await wrapper.find('[data-text-doc-mode="editor"]').trigger('click');
+    await wrapper.vm.$nextTick();
+    await flushPromises();
+
+    expect(paperEl.style.getPropertyValue('--text-doc-table-bleed')).toBe('168px');
+    expect(resyncMock).toHaveBeenCalled();
+    expect(textDocuments.mentions).toHaveBeenCalledWith('doc-1');
+
+    wrapper.unmount();
+  });
+
+  it('does not trigger Ctrl+S save while discard confirmDialog is open', async () => {
+    const wrapper = await mountView('owner');
+
+    await wrapper.find('[data-text-doc-mode="source"]').trigger('click');
+    await flushPromises();
+
+    await wrapper.find('[data-text-doc-source-input]').setValue(`${SAMPLE_MD}\nUnsaved edit`);
+
+    let resolveConfirm!: (value: boolean) => void;
+    vi.mocked(confirmDialog).mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => { resolveConfirm = resolve; }),
+    );
+
+    // Clicking Editor opens discard confirmDialog and keeps it pending
+    const switchPromise = wrapper.find('[data-text-doc-mode="editor"]').trigger('click');
+    await wrapper.vm.$nextTick();
+    expect(confirmDialog).toHaveBeenCalledTimes(1);
+
+    // Ctrl+S while confirmDialog is open must NOT call putMarkdown or hijack keydown
+    const blockedEvent = new KeyboardEvent('keydown', { key: 's', code: 'KeyS', ctrlKey: true, cancelable: true });
+    window.dispatchEvent(blockedEvent);
+    await flushPromises();
+
+    expect(blockedEvent.defaultPrevented).toBe(false);
+    expect(textDocuments.putMarkdown).not.toHaveBeenCalled();
+
+    // Cancel dialog -> Ctrl+S works again
+    resolveConfirm(false);
+    await switchPromise;
+    await flushPromises();
+
+    vi.mocked(textDocuments.putMarkdown).mockResolvedValueOnce({ revision: 4, metaRevision: 1, changed: true });
+    const saveEvent = new KeyboardEvent('keydown', { key: 's', code: 'KeyS', ctrlKey: true, cancelable: true });
+    window.dispatchEvent(saveEvent);
+    await flushPromises();
+
+    expect(saveEvent.defaultPrevented).toBe(true);
+    expect(textDocuments.putMarkdown).toHaveBeenCalledTimes(1);
+
+    wrapper.unmount();
   });
 });

@@ -421,6 +421,85 @@ describe('MarkdownDocumentViewer', () => {
     expect(save).toHaveBeenCalledTimes(1);
     expect(save).toHaveBeenCalledWith('# Обновлено');
   });
+
+  it('preserves dirty state when user keeps typing while save is in flight', async () => {
+    let resolveSave!: () => void;
+    const save = vi.fn()
+      .mockImplementationOnce(() => new Promise<void>((resolve) => { resolveSave = resolve; }))
+      .mockResolvedValueOnce(undefined);
+
+    const wrapper = mount(MarkdownDocumentViewer, {
+      props: {
+        item: {
+          key: 'drive-file:md-inflight',
+          name: 'draft.md',
+          loadText: vi.fn().mockResolvedValue('# Initial'),
+          download: vi.fn(),
+          save,
+        },
+      },
+    });
+    await flushPromises();
+
+    await wrapper.get('[data-md-mode="source"]').trigger('click');
+    const source = wrapper.get('[data-md-source]');
+    await source.setValue('# V1');
+    await wrapper.get('[data-md-save]').trigger('click');
+    await wrapper.vm.$nextTick();
+
+    // User keeps typing before the in-flight save resolves
+    await source.setValue('# V1 + more');
+
+    resolveSave();
+    await flushPromises();
+
+    expect(save).toHaveBeenNthCalledWith(1, '# V1');
+    const saveBtn = wrapper.get('[data-md-save]').element as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(false);
+
+    // Saving again persists the newer edits
+    await wrapper.get('[data-md-save]').trigger('click');
+    await flushPromises();
+    expect(save).toHaveBeenNthCalledWith(2, '# V1 + more');
+    expect((wrapper.get('[data-md-save]').element as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('ignores AltGr+S (Ctrl+Alt+S) and Ctrl+Shift+S instead of hijacking them as save', async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    const wrapper = mount(MarkdownDocumentViewer, {
+      props: {
+        item: {
+          key: 'drive-file:md-modifiers',
+          name: 'notes.md',
+          loadText: vi.fn().mockResolvedValue('# Initial'),
+          download: vi.fn(),
+          save,
+        },
+      },
+    });
+    await flushPromises();
+
+    await wrapper.get('[data-md-mode="source"]').trigger('click');
+    const source = wrapper.get('[data-md-source]');
+    await source.setValue('# Edited');
+
+    const altGrEvent = new KeyboardEvent('keydown', { key: 's', code: 'KeyS', ctrlKey: true, altKey: true, cancelable: true, bubbles: true });
+    source.element.dispatchEvent(altGrEvent);
+    expect(altGrEvent.defaultPrevented).toBe(false);
+
+    const ctrlShiftEvent = new KeyboardEvent('keydown', { key: 'S', code: 'KeyS', ctrlKey: true, shiftKey: true, cancelable: true, bubbles: true });
+    source.element.dispatchEvent(ctrlShiftEvent);
+    expect(ctrlShiftEvent.defaultPrevented).toBe(false);
+    await flushPromises();
+
+    expect(save).not.toHaveBeenCalled();
+
+    const plainCtrlS = new KeyboardEvent('keydown', { key: 's', code: 'KeyS', ctrlKey: true, cancelable: true, bubbles: true });
+    source.element.dispatchEvent(plainCtrlS);
+    await flushPromises();
+    expect(plainCtrlS.defaultPrevented).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYandexDisk', () => {

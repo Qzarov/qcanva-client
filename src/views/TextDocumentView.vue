@@ -594,7 +594,7 @@
 
 <script lang="ts">
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { confirmDialog, confirmRestoreRevision } from '../composables/appDialog';
+import { confirmDialog, confirmRestoreRevision, currentAppDialog } from '../composables/appDialog';
 import { useViewActivity } from '../composables/useViewActivity';
 import { useTab } from '../tabs/tabContext';
 import { useLivenessChecks } from '../tabs/useLivenessChecks';
@@ -2130,18 +2130,31 @@ export default defineComponent({
       }
       sourceLoadSeq += 1;
       viewMode.value = 'editor';
+      const hadSavedSourceEdit = sourceLastSavedRevision.value !== null;
       const latestSourceRevision = Math.max(sourceRevision.value, sourceLastSavedRevision.value ?? 0);
-      if ((sourceHasLoaded.value || sourceLastSavedRevision.value !== null) && latestSourceRevision > revision.value) {
-        sourceLastSavedRevision.value = null;
-        if (connected.value) resync();
-        else void load();
-      } else {
-        sourceLastSavedRevision.value = null;
+      sourceLastSavedRevision.value = null;
+      if ((sourceHasLoaded.value || hadSavedSourceEdit) && latestSourceRevision > revision.value) {
+        if (connected.value) {
+          resync();
+          void loadMentionResolutions();
+        } else {
+          void load();
+        }
+      } else if (hadSavedSourceEdit) {
+        void loadMentionResolutions();
       }
     }
 
     function onPageKeydown(event: KeyboardEvent) {
-      if (!tab.active.value || viewMode.value !== 'source' || showShare.value || showHistory.value) return;
+      if (
+        !tab.active.value
+        || viewMode.value !== 'source'
+        || showShare.value
+        || showHistory.value
+        || switchingViewMode
+        || confirmingRouteLeave
+        || Boolean(currentAppDialog?.value)
+      ) return;
       if (event.altKey || event.shiftKey) return;
       if ((event.ctrlKey || event.metaKey) && ((event.key || '').toLowerCase() === 's' || event.code === 'KeyS')) {
         if (canEditContent.value) {
@@ -2448,6 +2461,7 @@ export default defineComponent({
     // Keeps a stretched table clear of the window's own right edge.
     const TABLE_BLEED_RIGHT_GUTTER = 32;
     function updateTableBleed(): void {
+      if (viewMode.value !== 'editor') return;
       const body = docBodyRef.value;
       const paper = docPaperRef.value;
       const column = paper?.querySelector('.ProseMirror');
@@ -2471,7 +2485,7 @@ export default defineComponent({
     // The outline panel can move the (fixed-width) column sideways without
     // resizing the body or the shell, which is all the observer watches; and
     // the editor's own `.ProseMirror` element can mount after the paper does.
-    watch([outlineWidth, outlinePanelOpen, outlineIsDesktop, fullscreenDoc, editor], () => {
+    watch([outlineWidth, outlinePanelOpen, outlineIsDesktop, fullscreenDoc, editor, viewMode], () => {
       void nextTick(updateTableBleed);
     });
     onBeforeUnmount(() => tableBleedObserver?.disconnect());
