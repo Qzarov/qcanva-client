@@ -2199,9 +2199,15 @@ function requestGrantedThumbs(): void {
       })
       .catch(() => {
         thumbFetching.delete(hash);
-        thumbs.set(hash, null);
-        thumbFailed.add(fileId);
-        syncThumbScheduler(0);
+        if (!thumbScheduler.isGranted(fileId)) return;
+        const outcome = thumbScheduler.onError(fileId);
+        if (outcome === 'retry') {
+          invalidateRenditionToken(hash);
+          thumbs.delete(hash);
+        } else {
+          thumbFailed.add(fileId);
+          thumbs.set(hash, null);
+        }
       });
   }
 }

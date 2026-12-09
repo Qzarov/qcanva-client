@@ -765,5 +765,51 @@ describe('photoGridLayout', () => {
       expect(ph.chunkIndexes).toEqual([0]);
       expect(ph.height).toBe(Math.ceil(200 / 10) * 100 - 0);
     });
+
+    it('placeholder anchor in [7..14] keeps unitIndex at the line when chunk 7 loads', () => {
+      const stickyOffset = H1_HEIGHT;
+      const before = sq(3000, [0, 1, 2, 3, 4, 5, 6]);
+      const ph = before.rows.find((r) => r.kind === 'placeholder' && r.groupKey === 'g1')!;
+      expect(ph.chunkIndexes).toEqual([7, 8, 9, 10, 11, 12, 13, 14]);
+
+      // Case 1: anchor inside chunk 7 (near top of placeholder [7..14]) -> chunk 7 loads into tiles
+      const scrollInChunk7 = ph.top - stickyOffset + 350; // row 3.5 of chunk 7 -> unitIndex ~1435
+      const anchor7 = anchorAt(before.rows, scrollInChunk7, stickyOffset);
+      expect(anchor7).not.toBeNull();
+      expect(anchor7!.fileId).toBe('');
+      expect(anchor7!.unitIndex).toBeGreaterThanOrEqual(1430);
+      expect(anchor7!.unitIndex).toBeLessThan(1440);
+
+      const after = sq(3000, [0, 1, 2, 3, 4, 5, 6, 7]);
+      const restored7 = restoreAnchor(after.rows, anchor7!, [], stickyOffset);
+      const targetRow = after.rows.find(
+        (r) => r.kind === 'tiles' && r.tiles?.some((t) => t.item.fileId === `file_${anchor7!.unitIndex}`),
+      )!;
+      expect(targetRow).toBeDefined();
+      expect(Math.abs(restored7 + stickyOffset - targetRow.top)).toBeLessThanOrEqual(100);
+      expect(Math.abs(restored7 - scrollInChunk7)).toBeLessThanOrEqual(100);
+
+      // Case 2: anchor inside chunk 9 of placeholder [7..14] -> chunk 7 loads, placeholder becomes [8..14]
+      const scrollInChunk9 = ph.top - stickyOffset + 4350; // ~4350px into [7..14] -> chunk 9
+      const anchor9 = anchorAt(before.rows, scrollInChunk9, stickyOffset);
+      expect(anchor9).not.toBeNull();
+      expect(Math.floor(anchor9!.unitIndex! / FEED_CHUNK_SIZE)).toBe(9);
+
+      const restored9 = restoreAnchor(after.rows, anchor9!, [], stickyOffset);
+      expect(Math.abs(restored9 - scrollInChunk9)).toBeLessThanOrEqual(100);
+    });
+
+    it('anchor on a loaded tile stays unchanged when a later chunk loads', () => {
+      const stickyOffset = H1_HEIGHT;
+      const before = sq(3000, [0, 1, 2]);
+      const scrollTop = 2550;
+      const anchor = anchorAt(before.rows, scrollTop, stickyOffset);
+      expect(anchor).not.toBeNull();
+      expect(anchor!.fileId).not.toBe('');
+
+      const after = sq(3000, [0, 1, 2, 3, 4]);
+      const restored = restoreAnchor(after.rows, anchor!, [], stickyOffset);
+      expect(restored).toBe(scrollTop);
+    });
   });
 });

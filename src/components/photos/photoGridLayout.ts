@@ -233,7 +233,8 @@ export function computeLayout(input: LayoutInput): Layout {
     groupKey: string,
     subKey: string | undefined,
     height: number,
-    chunkIndexes: number[]
+    chunkIndexes: number[],
+    count?: number
   ) {
     addRow({
       kind: 'placeholder',
@@ -242,6 +243,7 @@ export function computeLayout(input: LayoutInput): Layout {
       groupKey,
       ...(subKey !== undefined ? { subKey } : {}),
       chunkIndexes,
+      ...(count !== undefined ? { count } : {}),
     });
   }
 
@@ -270,7 +272,8 @@ export function computeLayout(input: LayoutInput): Layout {
         groupKey,
         subKey,
         (endRow - runStart) * (tileSize + gap) - gap,
-        [...runChunks].sort((x, y) => x - y)
+        [...runChunks].sort((x, y) => x - y),
+        Math.max(1, Math.min(unit.count, endRow * cols) - runStart * cols)
       );
       runStart = -1;
       runChunks = new Set();
@@ -316,7 +319,7 @@ export function computeLayout(input: LayoutInput): Layout {
     let runChunks: number[] = [];
     const flush = () => {
       if (runChunks.length === 0) return;
-      addPlaceholder(groupKey, subKey, placeholderHeight(runItems), runChunks);
+      addPlaceholder(groupKey, subKey, placeholderHeight(runItems), runChunks, runItems);
       runItems = 0;
       runChunks = [];
     };
@@ -372,7 +375,7 @@ export function computeLayout(input: LayoutInput): Layout {
     }
     layoutSplitItems(groupKey, subKey, unitItems);
     if (missingChunks.length > 0) {
-      addPlaceholder(groupKey, subKey, placeholderHeight(missingItems), missingChunks);
+      addPlaceholder(groupKey, subKey, placeholderHeight(missingItems), missingChunks, missingItems);
     }
   }
 
@@ -533,6 +536,8 @@ export type Anchor = {
   placeholderFrac?: number;
   /** First and last chunk index covered by the anchored placeholder row. */
   placeholderRange?: [number, number];
+  /** Total item count covered by the anchored placeholder row. */
+  placeholderSpan?: number;
 };
 
 export function anchorAt(
@@ -558,9 +563,9 @@ export function anchorAt(
       const chunks = row.chunkIndexes ?? [];
       const firstChunk = chunks[0] ?? 0;
       const lastChunk = chunks.length > 0 ? chunks[chunks.length - 1]! : firstChunk;
-      const spanChunks = Math.max(1, lastChunk - firstChunk + 1);
+      const spanItems = row.count ?? Math.max(1, (lastChunk - firstChunk + 1) * FEED_CHUNK_SIZE);
       const frac = row.height > 0 ? Math.min(1, Math.max(0, (line - row.top) / row.height)) : 0;
-      const unitIndex = firstChunk * FEED_CHUNK_SIZE + Math.floor(frac * spanChunks * FEED_CHUNK_SIZE);
+      const unitIndex = firstChunk * FEED_CHUNK_SIZE + Math.floor(frac * spanItems);
       return {
         fileId: '',
         groupKey: row.groupKey,
@@ -570,6 +575,7 @@ export function anchorAt(
         unitIndex,
         placeholderFrac: frac,
         placeholderRange: [firstChunk, lastChunk],
+        placeholderSpan: spanItems,
       };
     }
   }
@@ -587,18 +593,32 @@ export function restoreAnchor(
     unitIndex?: number;
     placeholderFrac?: number;
     placeholderRange?: [number, number];
+    placeholderSpan?: number;
   },
   items: FeedItem[],
   stickyOffset: number
 ): number {
   if (anchor.fileId === '' && anchor.unitIndex !== undefined && anchor.groupKey !== undefined) {
+    const targetIdx = anchor.unitIndex;
+    const exactIdx =
+      anchor.placeholderRange !== undefined &&
+      anchor.placeholderFrac !== undefined &&
+      anchor.placeholderSpan !== undefined
+        ? anchor.placeholderRange[0] * FEED_CHUNK_SIZE + anchor.placeholderFrac * anchor.placeholderSpan
+        : targetIdx;
+    const targetChunk = Math.floor(targetIdx / FEED_CHUNK_SIZE);
     let unitStartTop = Infinity;
     let unitEndBottom = -Infinity;
+    let lastTileRow: Row | null = null;
+    const unitRows: Row[] = [];
+
     for (const row of rows) {
       if (row.groupKey !== anchor.groupKey || row.subKey !== anchor.subKey) continue;
       if (row.kind !== 'tiles' && row.kind !== 'placeholder') continue;
+      unitRows.push(row);
       if (row.top < unitStartTop) unitStartTop = row.top;
       if (row.top + row.height > unitEndBottom) unitEndBottom = row.top + row.height;
+      if (row.kind === 'tiles') lastTileRow = row;
       // Exact match: the same placeholder span still exists (e.g. a chunk above shifted it).
       if (row.kind === 'placeholder' && anchor.placeholderRange && row.chunkIndexes && row.chunkIndexes.length > 0) {
         const c0 = row.chunkIndexes[0]!;
@@ -608,9 +628,45 @@ export function restoreAnchor(
         }
       }
     }
+
+    // If the target chunk is still inside a (possibly split) placeholder, interpolate within THAT placeholder.
+    for (const row of unitRows) {
+      if (row.kind !== 'placeholder' || !row.chunkIndexes || row.chunkIndexes.length === 0) continue;
+      if (row.chunkIndexes.includes(targetChunk)) {
+        const c0 = row.chunkIndexes[0]!;
+        const c1 = row.chunkIndexes[row.chunkIndexes.length - 1]!;
+        const spanItems = row.count ?? Math.max(1, (c1 - c0 + 1) * FEED_CHUNK_SIZE);
+        const localFrac = Math.min(1, Math.max(0, (exactIdx - c0 * FEED_CHUNK_SIZE) / spanItems));
+        return Math.max(0, row.top + localFrac * row.height - stickyOffset);
+      }
+    }
+
+    // Otherwise the target chunk has loaded into tiles rows; walk unit rows to locate targetIdx.
+    let idx = 0;
+    for (const row of unitRows) {
+      if (row.kind === 'placeholder' && row.chunkIndexes && row.chunkIndexes.length > 0) {
+        const c1 = row.chunkIndexes[row.chunkIndexes.length - 1]!;
+        idx = (c1 + 1) * FEED_CHUNK_SIZE;
+        continue;
+      }
+      if (row.kind === 'tiles' && row.tiles && row.tiles.length > 0) {
+        const len = row.tiles.length;
+        if (targetIdx >= idx && targetIdx < idx + len) {
+          const rowFrac = Math.min(1, Math.max(0, (exactIdx - idx) / len));
+          return Math.max(0, row.top + rowFrac * row.height - stickyOffset);
+        }
+        idx += len;
+      }
+    }
+
     if (unitStartTop < Infinity && unitEndBottom >= unitStartTop) {
-      const frac = anchor.placeholderFrac ?? 0;
-      return Math.max(0, unitStartTop + frac * (unitEndBottom - unitStartTop) - stickyOffset);
+      if (anchor.placeholderRange && anchor.placeholderRange[0] === 0) {
+        const frac = anchor.placeholderFrac ?? 0;
+        return Math.max(0, unitStartTop + frac * (unitEndBottom - unitStartTop) - stickyOffset);
+      }
+      if (lastTileRow) {
+        return Math.max(0, lastTileRow.top - stickyOffset);
+      }
     }
     return 0;
   }

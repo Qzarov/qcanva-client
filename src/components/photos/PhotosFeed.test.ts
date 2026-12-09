@@ -2564,4 +2564,29 @@ describe('PhotosFeed', () => {
       vi.useRealTimers();
     }
   });
+
+  it('renditionUrl rejection retries once after delay and resolves to img src', async () => {
+    vi.useFakeTimers();
+    try {
+      summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 1 }] });
+      itemsAtMock.mockResolvedValue({ items: [mkItem(0)] });
+      renditionMock
+        .mockRejectedValueOnce(new Error('network blip'))
+        .mockResolvedValueOnce('blob:h0-recovered');
+
+      const Feed = await load();
+      const w = mountFeed(Feed, { tileHeight: 120, aspectMode: 'square' });
+      await settle();
+
+      expect(invalidateMock).toHaveBeenCalledWith('h0');
+      expect(w.find('[data-file-id="f0"] img[src]').exists()).toBe(false);
+
+      vi.advanceTimersByTime(1000);
+      await settle();
+      expect(w.get('[data-file-id="f0"] img').attributes('src')).toBe('blob:h0-recovered');
+      w.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
