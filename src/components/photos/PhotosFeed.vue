@@ -207,7 +207,10 @@ const thumbFetching = new Set<string>();
 const thumbFailed = shallowReactive(new Set<string>());
 const thumbGrantVersion = ref(0);
 let visibleTaskItems = new Map<string, FeedItem>();
+const THUMB_FADE_SETTLE_MS = 200;
 const loadedTileImgIds = reactive(new Set<string>());
+const settledTileImgIds = reactive(new Set<string>());
+const tileFadeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const folderNames = shallowReactive(new Map<string, string>());
 const folderRequested = new Set<string>();
 const albumNames = shallowRef(new Map<string, string>());
@@ -2143,6 +2146,39 @@ function tileLabel(item: FeedItem): string {
   return label;
 }
 
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function clearTileFadeTimer(fileId: string): void {
+  const timer = tileFadeTimers.get(fileId);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    tileFadeTimers.delete(fileId);
+  }
+}
+
+function clearAllTileFadeTimers(): void {
+  for (const timer of tileFadeTimers.values()) clearTimeout(timer);
+  tileFadeTimers.clear();
+}
+
+function settleTileImg(fileId: string): void {
+  clearTileFadeTimer(fileId);
+  if (!loadedTileImgIds.has(fileId)) return;
+  if (settledTileImgIds.has(fileId)) return;
+  settledTileImgIds.add(fileId);
+  while (settledTileImgIds.size > MAX_LOADED_TILE_IMG_IDS) {
+    const oldest = settledTileImgIds.values().next().value;
+    if (oldest === undefined) break;
+    settledTileImgIds.delete(oldest);
+  }
+}
+
 function markTileImgLoaded(fileId: string): void {
   if (loadedTileImgIds.has(fileId)) return;
   loadedTileImgIds.add(fileId);
@@ -2150,7 +2186,20 @@ function markTileImgLoaded(fileId: string): void {
     const oldest = loadedTileImgIds.values().next().value;
     if (oldest === undefined) break;
     loadedTileImgIds.delete(oldest);
+    settledTileImgIds.delete(oldest);
+    clearTileFadeTimer(oldest);
   }
+  if (prefersReducedMotion()) {
+    settleTileImg(fileId);
+    return;
+  }
+  clearTileFadeTimer(fileId);
+  tileFadeTimers.set(
+    fileId,
+    setTimeout(() => {
+      settleTileImg(fileId);
+    }, THUMB_FADE_SETTLE_MS),
+  );
 }
 
 function rawTileThumbSrc(item: FeedItem): string | null {
@@ -2292,8 +2341,15 @@ function onThumbLoad(_e: Event, item: FeedItem): void {
   thumbScheduler.onLoaded(item.fileId);
 }
 
+function onThumbTransitionEnd(e: TransitionEvent, item: FeedItem): void {
+  if (e.propertyName && e.propertyName !== 'opacity') return;
+  settleTileImg(item.fileId);
+}
+
 function onThumbError(item: FeedItem): void {
   loadedTileImgIds.delete(item.fileId);
+  settledTileImgIds.delete(item.fileId);
+  clearTileFadeTimer(item.fileId);
   if (!thumbScheduler.isGranted(item.fileId)) return;
   const outcome = thumbScheduler.onError(item.fileId);
   if (hasExplicitPreview(item)) {
@@ -3062,6 +3118,7 @@ onBeforeUnmount(() => {
   clearPinchHudTimer();
   clearScrollTimers();
   clearProgrammaticScrollGuard();
+  clearAllTileFadeTimers();
   thumbScheduler.dispose();
   if (jumpTimer !== null) clearTimeout(jumpTimer);
   if (roRaf && typeof cancelAnimationFrame === 'function') {
@@ -3220,10 +3277,11 @@ onBeforeUnmount(() => {
                   decoding="async"
                   @load="onThumbLoad($event, tl.item)"
                   @error="onThumbError(tl.item)"
+                  @transitionend="onThumbTransitionEnd($event, tl.item)"
                   @vue:before-unmount="onThumbBeforeUnmount"
                 />
                 <div
-                  v-if="!loadedTileImgIds.has(tl.item.fileId)"
+                  v-if="!settledTileImgIds.has(tl.item.fileId)"
                   class="pf-nothumb"
                   :style="tilePlaceholderStyle(tl.item)"
                   :title="isThumbUnavailable(tl.item) ? t('photosThumbUnavailable') : undefined"

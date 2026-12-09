@@ -2613,11 +2613,15 @@ describe('PhotosFeed', () => {
       expect(ph0.style.backgroundSize).toBe('cover');
       expect(ph0.getAttribute('title')).toBeNull();
 
-      // Once f0 loads: .pf-nothumb is removed and img gets .is-loaded
+      // Once f0 loads: img gets .is-loaded while .pf-nothumb stays mounted for the 150ms fade,
+      // then unmounts once the opacity transition settles.
       await w.get('[data-file-id="f0"] img').trigger('load');
       await settle();
-      expect(w.find('[data-file-id="f0"] .pf-nothumb').exists()).toBe(false);
       expect(w.get('[data-file-id="f0"] img').classes()).toContain('is-loaded');
+      expect(w.find('[data-file-id="f0"] .pf-nothumb').exists()).toBe(true);
+      await w.get('[data-file-id="f0"] img').trigger('transitionend', { propertyName: 'opacity' });
+      await settle();
+      expect(w.find('[data-file-id="f0"] .pf-nothumb').exists()).toBe(false);
 
       // Permanent failure on f1 (2 errors): placeholder must NOT keep thumbhash background and MUST show unavailable title
       await w.get('[data-file-id="f1"] img').trigger('error');
@@ -2637,11 +2641,74 @@ describe('PhotosFeed', () => {
     }
   });
 
+  it('keeps thumbhash background visible at the moment img gets .is-loaded until opacity fade finishes or reduced-motion settles it', async () => {
+    vi.useFakeTimers();
+    const origMatchMedia = window.matchMedia;
+    try {
+      const sampleThumbhash = '1QcSHQRnh493V4dIh4eXh1h4kJUI';
+      summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 2 }] });
+      itemsAtMock.mockResolvedValue({
+        items: [
+          mkItem(0, { thumbhash: sampleThumbhash }),
+          mkItem(1, { thumbhash: sampleThumbhash }),
+        ],
+      });
+      renditionMock.mockImplementation(async (h) => `blob:${h}`);
+
+      const Feed = await load();
+      const w = mountFeed(Feed, { tileHeight: 120, aspectMode: 'square' });
+      await settle();
+
+      // At the moment f0 gets .is-loaded, thumbhash placeholder is still mounted behind it
+      await w.get('[data-file-id="f0"] img').trigger('load');
+      await settle();
+      expect(w.get('[data-file-id="f0"] img').classes()).toContain('is-loaded');
+      const ph0DuringFade = w.get('[data-file-id="f0"] .pf-nothumb').element as HTMLElement;
+      expect(ph0DuringFade.style.backgroundImage).toMatch(/^url\(["']?data:image\/png;base64,/);
+      expect(ph0DuringFade.style.backgroundSize).toBe('cover');
+
+      // Non-opacity transitionend does not prematurely unmount the placeholder
+      await w.get('[data-file-id="f0"] img').trigger('transitionend', { propertyName: 'transform' });
+      await settle();
+      expect(w.find('[data-file-id="f0"] .pf-nothumb').exists()).toBe(true);
+
+      // Fallback timer (~200ms) settles and unmounts the placeholder if transitionend never fires
+      vi.advanceTimersByTime(200);
+      await settle();
+      expect(w.find('[data-file-id="f0"] .pf-nothumb').exists()).toBe(false);
+
+      // Under prefers-reduced-motion: reduce, placeholder settles immediately on load
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: query === '(prefers-reduced-motion: reduce)',
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })) as unknown as typeof window.matchMedia;
+
+      await w.get('[data-file-id="f1"] img').trigger('load');
+      await settle();
+      expect(w.get('[data-file-id="f1"] img').classes()).toContain('is-loaded');
+      expect(w.find('[data-file-id="f1"] .pf-nothumb').exists()).toBe(false);
+
+      w.unmount();
+    } finally {
+      window.matchMedia = origMatchMedia;
+      vi.useRealTimers();
+    }
+  });
+
   it('fades loaded tile images in with opacity transition <= 150ms', async () => {
     const { readFileSync } = await import('node:fs');
     const { resolve } = await import('node:path');
     const sfcSource = readFileSync(resolve(process.cwd(), 'src/components/photos/PhotosFeed.vue'), 'utf8');
     const imgCss = sfcSource.match(/\.pf-img\s*\{[^}]*\}/)?.[0] ?? '';
+    const loadedCss = sfcSource.match(/\.pf-img\.is-loaded\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(imgCss).toMatch(/opacity:\s*0\s*;/);
+    expect(loadedCss).toMatch(/opacity:\s*1\s*;/);
     const opacityMatch = imgCss.match(/opacity\s+(\d+(?:\.\d+)?)(ms|s)/);
     expect(opacityMatch).not.toBeNull();
     const durationMs =
