@@ -143,7 +143,7 @@ let extraFeedItems: FeedItem[] = [];
 const FeedStub = defineComponent({
   name: 'PhotosFeed',
   props: ['params', 'captionOnTile', 'tile', 'tileHeight', 'aspectMode', 'folderFilterId', 'peopleFilter', 'recentLimit', 'selected', 'current', 'externalItems', 'externalLoading', 'externalHasMore', 'externalLoadingMore', 'externalFeedKey', 'supplementaryItems', 'supplementaryLoading', 'storageFolders'],
-  emits: ['open', 'focus-photo', 'activate', 'toggle-select', 'set-selection', 'contextmenu', 'toggle-favorite', 'units-loaded', 'reach-end'],
+  emits: ['open', 'focus-photo', 'activate', 'toggle-select', 'set-selection', 'contextmenu', 'toggle-favorite', 'units-loaded', 'reach-end', 'first-screen-ready'],
   setup(props, { emit, expose }) {
     const resolvedItems = (): FeedItem[] => {
       if (Array.isArray(props.externalItems)) return props.externalItems as FeedItem[];
@@ -183,6 +183,7 @@ const FeedStub = defineComponent({
           h('button', { 'data-stub-select': '', onClick: () => emit('set-selection', ['f0', 'f1']) }, 'select'),
           h('button', { 'data-stub-units-loaded': '', onClick: () => emit('units-loaded') }, 'units'),
           h('button', { 'data-stub-reach-end': '', onClick: () => emit('reach-end') }, 'reach-end'),
+          h('button', { 'data-stub-first-screen-ready': '', onClick: () => emit('first-screen-ready') }, 'ready'),
           ...resolvedItems().map((it) =>
             h(
               'button',
@@ -692,6 +693,8 @@ describe('DrivePhotos', () => {
   it('renders in-Gallery Recently Deleted view when activeSection is "trash" and emits update:counts', async () => {
     const w = mountIt({ activeSection: 'library' });
     await flushPromises();
+    await w.get('[data-stub-first-screen-ready]').trigger('click');
+    await flushPromises();
     expect(w.emitted('update:counts')?.length).toBeGreaterThan(0);
 
     await w.setProps({ activeSection: 'trash' });
@@ -1004,6 +1007,8 @@ describe('DrivePhotos', () => {
 
     const w = mountIt({ activeSection: 'library' });
     await flushPromises();
+    await w.get('[data-stub-first-screen-ready]').trigger('click');
+    await flushPromises();
 
     // 1. Yandex items are passed as supplementaryItems to PhotosFeed and added to sidebar counts
     expect(w.get('[data-testid="feed-stub"]').attributes('data-supplementary-count')).toBe('2');
@@ -1261,6 +1266,8 @@ describe('DrivePhotos', () => {
     yandexListMediaMock.mockResolvedValue([yPhoto1, yPhoto2, yVideo]);
 
     const w = mountIt({ activeSection: 'photos' });
+    await flushPromises();
+    await w.get('[data-stub-first-screen-ready]').trigger('click');
     await flushPromises();
 
     const feed = w.get('[data-testid="feed-stub"]');
@@ -1932,5 +1939,101 @@ describe('DrivePhotos', () => {
     expect((w.findComponent(FeedStub).props('params') as { filter: string }).filter).toBe('all');
     expect(w.get('[data-drive-photos]').classes()).not.toContain('has-filters-strip');
     expect((w.get('[data-drive-photos]').element as HTMLElement).style.getPropertyValue('--dp-strip-h')).toBe('0px');
+    w.unmount();
+  });
+
+  it('sidebar counts wait for first screen', async () => {
+    const { photosApi } = await import('../../api/photos');
+    const summarySpy = vi.mocked(photosApi.summary);
+    const itemsSpy = vi.mocked(photosApi.items);
+    const cwDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    const chDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 400 });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 600 });
+
+    const mountWithRealFeed = (): VueWrapper => {
+      wrapper = mount(DrivePhotos, {
+        props: { activeSection: 'library' },
+        attachTo: document.body,
+        global: {
+          stubs: {
+            PhotoPanel: PanelStub,
+            PhotosViewBar: ViewBarStub,
+            PhotoViewer: ViewerStub,
+            FolderPickerDialog: PickerStub,
+          },
+        },
+      }) as unknown as VueWrapper;
+      return wrapper;
+    };
+
+    try {
+      // 1) Release on first-screen-ready event from PhotosFeed
+      summarySpy.mockClear().mockResolvedValue({ groups: [{ key: '2026-10', count: 500 }] });
+      itemsSpy.mockClear().mockResolvedValue({ items: [mkItem(0), mkItem(1)], nextCursor: null });
+      getTrashMock.mockClear();
+      spacesListMock.mockClear();
+
+      const w = mountWithRealFeed();
+      for (let i = 0; i < 6; i++) await flushPromises();
+
+      // Before first-screen-ready: only the feed's own summary ran; sidebar counts, trash & albums wait
+      expect(summarySpy).toHaveBeenCalledTimes(1);
+      expect(getTrashMock).not.toHaveBeenCalled();
+      expect(spacesListMock).not.toHaveBeenCalled();
+
+      // Load all visible tile images so PhotosFeed emits first-screen-ready
+      const imgs = w.findAll('img.pf-img');
+      expect(imgs.length).toBeGreaterThan(0);
+      for (const img of imgs) {
+        await img.trigger('load');
+      }
+      for (let i = 0; i < 6; i++) await flushPromises();
+
+      expect(summarySpy).toHaveBeenCalledTimes(5);
+      expect(getTrashMock).toHaveBeenCalledTimes(1);
+      expect(spacesListMock).toHaveBeenCalledTimes(1);
+
+      // Advancing past 1500 ms does not re-trigger deferred startup requests
+      await vi.advanceTimersByTimeAsync(2000);
+      await flushPromises();
+      expect(summarySpy).toHaveBeenCalledTimes(5);
+      expect(getTrashMock).toHaveBeenCalledTimes(1);
+      expect(spacesListMock).toHaveBeenCalledTimes(1);
+
+      w.unmount();
+      wrapper = null;
+
+      // 2) Fallback after 1500 ms when first-screen-ready has not arrived yet
+      resetSpaces();
+      summarySpy.mockClear().mockResolvedValue({ groups: [{ key: '2026-10', count: 500 }] });
+      itemsSpy.mockClear().mockResolvedValue({ items: [mkItem(0), mkItem(1)], nextCursor: null });
+      getTrashMock.mockClear();
+      spacesListMock.mockClear();
+
+      mountWithRealFeed();
+      for (let i = 0; i < 6; i++) await flushPromises();
+
+      expect(summarySpy).toHaveBeenCalledTimes(1);
+      expect(getTrashMock).not.toHaveBeenCalled();
+      expect(spacesListMock).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1499);
+      await flushPromises();
+      expect(summarySpy).toHaveBeenCalledTimes(1);
+      expect(getTrashMock).not.toHaveBeenCalled();
+      expect(spacesListMock).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      for (let i = 0; i < 6; i++) await flushPromises();
+      expect(summarySpy).toHaveBeenCalledTimes(5);
+      expect(getTrashMock).toHaveBeenCalledTimes(1);
+      expect(spacesListMock).toHaveBeenCalledTimes(1);
+    } finally {
+      if (cwDesc) Object.defineProperty(HTMLElement.prototype, 'clientWidth', cwDesc);
+      else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+      if (chDesc) Object.defineProperty(HTMLElement.prototype, 'clientHeight', chDesc);
+      else delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
+    }
   });
 });

@@ -149,6 +149,7 @@ const emit = defineEmits<{
   (e: 'summary', totalCount: number): void;
   (e: 'units-loaded'): void;
   (e: 'reach-end'): void;
+  (e: 'first-screen-ready'): void;
 }>();
 
 /** Thumbnail row height fallback per discrete tile preset, px. */
@@ -206,6 +207,7 @@ const thumbs = shallowReactive(new Map<string, string | null>());
 const thumbFetching = new Set<string>();
 const thumbFailed = shallowReactive(new Set<string>());
 const thumbGrantVersion = ref(0);
+let firstScreenReadyEmitted = false;
 let visibleTaskItems = new Map<string, FeedItem>();
 const THUMB_FADE_SETTLE_MS = 200;
 const loadedTileImgIds = reactive(new Set<string>());
@@ -826,6 +828,7 @@ function relayout(): void {
   if (next.rows.length === 0) {
     syncThumbScheduler(0);
     maybeEmitReachEnd();
+    checkFirstScreenReady();
     return;
   }
 
@@ -838,6 +841,7 @@ function relayout(): void {
   ensureLoaded();
   syncThumbScheduler(0);
   maybeEmitReachEnd();
+  checkFirstScreenReady();
 }
 
 function resetReachEndGuard(): void {
@@ -906,6 +910,7 @@ function loadChunk(group: string, sub: string | undefined, chunk: number): Promi
       if (current()) {
         failed.add(ck);
         if (supplementaryByUnit.value.has(key)) relayout();
+        else checkFirstScreenReady();
       }
     } finally {
       if (inflight.get(ck) === run) inflight.delete(ck);
@@ -1734,6 +1739,7 @@ function syncExternalFeed(preserveScroll = false): void {
   pending = null;
   status.value = props.externalLoading && built.groups.length === 0 ? 'loading' : 'ready';
   wasExternalReady = true;
+  if (!preserveScroll) firstScreenReadyEmitted = false;
   emit('summary', built.totalFiltered);
   relayout();
   emit('units-loaded');
@@ -1777,6 +1783,7 @@ async function refresh(): Promise<void> {
     failed.clear();
     status.value = 'ready';
     pending = null;
+    firstScreenReadyEmitted = false;
     emit('summary', mergedGroups.reduce((s, g) => s + g.count, 0));
     if (anchor && mergedGroups.length > 0) {
       const targetList = targetUnits(anchor, anchorItem, mergedGroups, params);
@@ -2275,9 +2282,46 @@ function requestGrantedThumbs(): void {
         } else {
           thumbFailed.add(fileId);
           thumbs.set(hash, null);
+          checkFirstScreenReady();
         }
       });
   }
+}
+
+function checkFirstScreenReady(): void {
+  if (firstScreenReadyEmitted) return;
+  if (status.value !== 'ready') return;
+  if (props.supplementaryLoading && groups.value.length === 0) return;
+  if (layout.value.rows.length === 0) {
+    if (groups.value.length === 0) {
+      firstScreenReadyEmitted = true;
+      emit('first-screen-ready');
+    }
+    return;
+  }
+  if (viewportH.value <= 0) return;
+  const vTop = lastScrollTop;
+  const vBottom = vTop + viewportH.value;
+  const candidates = visibleRows(layout.value.rows, vTop, viewportH.value, 0);
+  for (const row of candidates) {
+    if (!(row.top < vBottom && row.top + row.height > vTop)) continue;
+    if (row.kind === 'placeholder' || (row.chunkIndexes && row.chunkIndexes.length > 0)) {
+      const uk = unitKey(row.groupKey, row.subKey);
+      const missingChunks = row.chunkIndexes ?? [0];
+      for (const c of missingChunks) {
+        if (!failed.has(chunkKey(uk, c))) return;
+      }
+    }
+    if (row.kind === 'tiles' && row.tiles) {
+      for (const tl of row.tiles) {
+        if (!loadedTileImgIds.has(tl.item.fileId) && !isThumbUnavailable(tl.item)) {
+          return;
+        }
+      }
+    }
+  }
+  firstScreenReadyEmitted = true;
+  emit('first-screen-ready');
 }
 
 function syncThumbScheduler(
@@ -2327,18 +2371,22 @@ function syncCompletedTileImgs(): void {
   if (!sc) return;
   const imgs = sc.querySelectorAll<HTMLImageElement>('img.pf-img:not(.is-loaded)');
   if (imgs.length === 0) return;
+  let anyLoaded = false;
   for (const el of imgs) {
     if (!el.complete || el.naturalWidth <= 0) continue;
     const fileId = el.closest('[data-file-id]')?.getAttribute('data-file-id');
     if (!fileId || loadedTileImgIds.has(fileId)) continue;
     markTileImgLoaded(fileId);
     thumbScheduler.onLoaded(fileId);
+    anyLoaded = true;
   }
+  if (anyLoaded) checkFirstScreenReady();
 }
 
 function onThumbLoad(_e: Event, item: FeedItem): void {
   markTileImgLoaded(item.fileId);
   thumbScheduler.onLoaded(item.fileId);
+  checkFirstScreenReady();
 }
 
 function onThumbTransitionEnd(e: TransitionEvent, item: FeedItem): void {
@@ -2355,6 +2403,7 @@ function onThumbError(item: FeedItem): void {
   if (hasExplicitPreview(item)) {
     if (outcome === 'failed') {
       thumbFailed.add(item.fileId);
+      checkFirstScreenReady();
     }
     return;
   }
@@ -2365,6 +2414,7 @@ function onThumbError(item: FeedItem): void {
   } else {
     thumbFailed.add(item.fileId);
     thumbs.set(item.hash, null);
+    checkFirstScreenReady();
   }
 }
 

@@ -2716,4 +2716,63 @@ describe('PhotosFeed', () => {
     expect(durationMs).toBeGreaterThan(0);
     expect(durationMs).toBeLessThanOrEqual(150);
   });
+
+  it('emits first-screen-ready once when all visible tiles load or are unavailable, and again after refresh', async () => {
+    summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 3 }] });
+    let resolveItems!: (v: { items: FeedItem[]; nextCursor: string | null }) => void;
+    itemsMock.mockImplementationOnce(
+      () => new Promise((r) => { resolveItems = r; }),
+    );
+    const Feed = await load();
+    const w = mountFeed(Feed, { tileHeight: 180 });
+    await settle();
+
+    // Still waiting on chunk 0 (placeholder in viewport) -> must not emit
+    expect(w.emitted('first-screen-ready')).toBeUndefined();
+
+    // Deliver 2 processed tiles + 1 unprocessed (unavailable) tile
+    resolveItems({
+      items: [mkItem(0), mkItem(1), mkItem(2, { processed: false })],
+      nextCursor: null,
+    });
+    await settle();
+
+    // Still waiting for f0 and f1 images to load
+    expect(w.emitted('first-screen-ready')).toBeUndefined();
+
+    const imgs = w.findAll('img.pf-img');
+    expect(imgs.length).toBe(2);
+    await imgs[0]!.trigger('load');
+    await settle();
+    expect(w.emitted('first-screen-ready')).toBeUndefined();
+
+    await imgs[1]!.trigger('load');
+    await settle();
+    expect(w.emitted('first-screen-ready')).toHaveLength(1);
+
+    // Extra load events must not re-emit
+    await imgs[0]!.trigger('load');
+    await settle();
+    expect(w.emitted('first-screen-ready')).toHaveLength(1);
+
+    // After refresh(), emits once more when the new first screen is ready
+    itemsMock.mockResolvedValueOnce({
+      items: [mkItem(10, { processed: false })],
+      nextCursor: null,
+    });
+    summaryMock.mockResolvedValueOnce({ groups: [{ key: '2026-10', count: 1 }] });
+    await (w.vm as unknown as { refresh: () => Promise<void> }).refresh();
+    await settle();
+    expect(w.emitted('first-screen-ready')).toHaveLength(2);
+    w.unmount();
+  });
+
+  it('emits first-screen-ready once when feed has no tiles after first layout', async () => {
+    summaryMock.mockResolvedValue({ groups: [] });
+    const Feed = await load();
+    const w = mountFeed(Feed);
+    await settle();
+    expect(w.emitted('first-screen-ready')).toHaveLength(1);
+    w.unmount();
+  });
 });
