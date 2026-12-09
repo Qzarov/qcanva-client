@@ -33,9 +33,35 @@ export type LayoutGroup = {
   subs?: Array<{ key: string; title: GroupTitle; count: number }>;
 };
 
+/** Number of feed items per hub chunk (offset range `[i*FEED_CHUNK_SIZE, ...)`). */
+export const FEED_CHUNK_SIZE = 200;
+
+export type FeedSegmentLayout = {
+  key: string;
+  count: number;
+  share?: { rootFolderId: string; rootName: string; ownerName: string };
+};
+
+export type UnitData = {
+  count: number;
+  /** `chunks.get(i)` = items at offsets `[i*FEED_CHUNK_SIZE, ...)` in hub order. */
+  chunks: ReadonlyMap<number, FeedItem[]>;
+  /** Filled only by the hub-segments mode (not used yet). */
+  segments?: FeedSegmentLayout[];
+};
+
+/** Wraps a fully loaded list into a unit: all chunks present. */
+export function unitFromList(items: FeedItem[]): UnitData {
+  const chunks = new Map<number, FeedItem[]>();
+  for (let i = 0; i * FEED_CHUNK_SIZE < items.length; i++) {
+    chunks.set(i, items.slice(i * FEED_CHUNK_SIZE, (i + 1) * FEED_CHUNK_SIZE));
+  }
+  return { count: items.length, chunks };
+}
+
 export type LayoutInput = {
   groups: LayoutGroup[];
-  items: Map<string, FeedItem[] | undefined>; // key = group.key, or `${group.key}|${sub.key}` for a sub. undefined/missing = not loaded
+  units: Map<string, UnitData | undefined>; // key = group.key, or `${group.key}|${sub.key}` for a sub. undefined/missing = nothing loaded
   width: number;
   rowHeight: number;
   gap?: number /* default GAP */;
@@ -64,6 +90,8 @@ export type Row = {
     collapsed: boolean;
     key: string;
   }; // kind 'share'
+  /** Chunks still to load: always set on 'placeholder'; on a partially loaded 'tiles' row only when it misses some. */
+  chunkIndexes?: number[];
 };
 
 export type Layout = {
@@ -123,15 +151,16 @@ export function computeLayout(input: LayoutInput): Layout {
     hasRows = true;
   }
 
+  const cols = Math.min(
+    MAX_TILES_PER_ROW,
+    Math.max(1, Math.floor((width + gap) / (rowHeight + gap) + 1e-6))
+  );
+  const tileSize = Math.max(1, (width - gap * (cols - 1)) / cols);
+
   function layoutTileRun(runItems: FeedItem[], groupKey: string, subKey?: string) {
     if (runItems.length === 0) return;
 
     if (aspectMode === 'square') {
-      const cols = Math.min(
-        MAX_TILES_PER_ROW,
-        Math.max(1, Math.floor((width + gap) / (rowHeight + gap) + 1e-6))
-      );
-      const tileSize = Math.max(1, (width - gap * (cols - 1)) / cols);
       for (let i = 0; i < runItems.length; i += cols) {
         const tiles: Array<{ item: FeedItem; left: number; width: number }> = [];
         const end = Math.min(runItems.length, i + cols);
@@ -200,31 +229,158 @@ export function computeLayout(input: LayoutInput): Layout {
     }
   }
 
+  function addPlaceholder(
+    groupKey: string,
+    subKey: string | undefined,
+    height: number,
+    chunkIndexes: number[]
+  ) {
+    addRow({
+      kind: 'placeholder',
+      top: nextTop(),
+      height,
+      groupKey,
+      ...(subKey !== undefined ? { subKey } : {}),
+      chunkIndexes,
+    });
+  }
+
+  /** Estimated height of `n` not yet loaded items (ratio mode) / exact (square mode). */
+  function placeholderHeight(n: number): number {
+    const h = aspectMode === 'square' ? tileSize : rowHeight;
+    return Math.ceil(n / cols) * (h + gap) - gap;
+  }
+
+  function chunkLen(count: number, c: number): number {
+    return Math.min(FEED_CHUNK_SIZE, count - c * FEED_CHUNK_SIZE);
+  }
+
+  /** Index-deterministic square grid: tile `i` sits at row floor(i / cols), col i % cols. */
+  function layoutSquareSequence(
+    groupKey: string,
+    subKey: string | undefined,
+    unit: UnitData
+  ) {
+    const totalRows = Math.ceil(unit.count / cols);
+    let runStart = -1;
+    let runChunks = new Set<number>();
+    const flush = (endRow: number) => {
+      if (runStart < 0) return;
+      addPlaceholder(
+        groupKey,
+        subKey,
+        (endRow - runStart) * (tileSize + gap) - gap,
+        [...runChunks].sort((x, y) => x - y)
+      );
+      runStart = -1;
+      runChunks = new Set();
+    };
+    for (let r = 0; r < totalRows; r++) {
+      const start = r * cols;
+      const end = Math.min(unit.count, start + cols);
+      const tiles: Array<{ item: FeedItem; left: number; width: number }> = [];
+      const missing = new Set<number>();
+      for (let idx = start; idx < end; idx++) {
+        const c = Math.floor(idx / FEED_CHUNK_SIZE);
+        const list = unit.chunks.get(c);
+        if (!list) {
+          missing.add(c);
+          continue;
+        }
+        const item = list[idx - c * FEED_CHUNK_SIZE];
+        if (item) tiles.push({ item, left: (idx - start) * (tileSize + gap), width: tileSize });
+      }
+      if (tiles.length === 0 && missing.size > 0) {
+        if (runStart < 0) runStart = r;
+        for (const c of missing) runChunks.add(c);
+        continue;
+      }
+      flush(r);
+      addRow({
+        kind: 'tiles',
+        top: nextTop(),
+        height: tileSize,
+        groupKey,
+        ...(subKey !== undefined ? { subKey } : {}),
+        tiles,
+        ...(missing.size > 0 ? { chunkIndexes: [...missing].sort((x, y) => x - y) } : {}),
+      });
+    }
+    flush(totalRows);
+  }
+
+  /** Justified layout per loaded chunk (a chunk boundary breaks the row); missing chunks become placeholders. */
+  function layoutRatioChunks(groupKey: string, subKey: string | undefined, unit: UnitData) {
+    const nChunks = Math.ceil(unit.count / FEED_CHUNK_SIZE);
+    let runItems = 0;
+    let runChunks: number[] = [];
+    const flush = () => {
+      if (runChunks.length === 0) return;
+      addPlaceholder(groupKey, subKey, placeholderHeight(runItems), runChunks);
+      runItems = 0;
+      runChunks = [];
+    };
+    for (let c = 0; c < nChunks; c++) {
+      const list = unit.chunks.get(c);
+      if (!list) {
+        runItems += chunkLen(unit.count, c);
+        runChunks.push(c);
+        continue;
+      }
+      flush();
+      layoutTileRun(list, groupKey, subKey);
+    }
+    flush();
+  }
+
   function layoutUnitContent(
     groupKey: string,
     subKey: string | undefined,
-    count: number,
-    unitItems: FeedItem[] | undefined
+    groupCount: number,
+    unit: UnitData | undefined
   ) {
-    if (unitItems === undefined) {
-      if (count > 0) {
-        const perRow = Math.min(
-          MAX_TILES_PER_ROW,
-          Math.max(1, Math.floor((width + gap) / (rowHeight + gap) + 1e-6))
-        );
-        const numRows = Math.ceil(count / perRow);
-        const height = numRows * (rowHeight + gap) - gap;
-        addRow({
-          kind: 'placeholder',
-          top: nextTop(),
-          height,
-          groupKey,
-          ...(subKey !== undefined ? { subKey } : {}),
-        });
+    const u: UnitData = unit ?? { count: groupCount, chunks: new Map() };
+    if (u.count <= 0) return;
+
+    let hasShared = false;
+    for (const list of u.chunks.values()) {
+      if (list.some((it) => it.share !== null && it.share !== undefined)) {
+        hasShared = true;
+        break;
       }
+    }
+
+    if (!hasShared) {
+      if (aspectMode === 'square') layoutSquareSequence(groupKey, subKey, u);
+      else layoutRatioChunks(groupKey, subKey, u);
       return;
     }
 
+    // Shared items present (own/shared split by loaded items, C1 limitation): compact
+    // layout of what is loaded, placeholders of missing chunks at the end.
+    const unitItems: FeedItem[] = [];
+    const missingChunks: number[] = [];
+    let missingItems = 0;
+    const nChunks = Math.ceil(u.count / FEED_CHUNK_SIZE);
+    for (let c = 0; c < nChunks; c++) {
+      const list = u.chunks.get(c);
+      if (list) unitItems.push(...list);
+      else {
+        missingChunks.push(c);
+        missingItems += chunkLen(u.count, c);
+      }
+    }
+    layoutSplitItems(groupKey, subKey, unitItems);
+    if (missingChunks.length > 0) {
+      addPlaceholder(groupKey, subKey, placeholderHeight(missingItems), missingChunks);
+    }
+  }
+
+  function layoutSplitItems(
+    groupKey: string,
+    subKey: string | undefined,
+    unitItems: FeedItem[]
+  ) {
     const ownItems: FeedItem[] = [];
     const sharedItems: FeedItem[] = [];
     for (const item of unitItems) {
@@ -313,10 +469,10 @@ export function computeLayout(input: LayoutInput): Layout {
           title: sub.title,
           count: sub.count,
         });
-        layoutUnitContent(group.key, sub.key, sub.count, input.items.get(subKeyStr));
+        layoutUnitContent(group.key, sub.key, sub.count, input.units.get(subKeyStr));
       }
     } else {
-      layoutUnitContent(group.key, undefined, group.count, input.items.get(group.key));
+      layoutUnitContent(group.key, undefined, group.count, input.units.get(group.key));
     }
   }
 

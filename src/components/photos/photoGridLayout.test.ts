@@ -1,7 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import type { FeedItem } from '../../api/photos';
 import {
-  computeLayout,
+  computeLayout as computeChunkedLayout,
+  FEED_CHUNK_SIZE,
+  unitFromList,
+  type LayoutInput,
+  type UnitData,
   visibleRows,
   anchorAt,
   restoreAnchor,
@@ -37,6 +41,27 @@ function mkItem(i: number, opts?: Partial<FeedItem>): FeedItem {
     share: null,
     ...opts,
   };
+}
+
+/** Legacy-shaped entry: fully loaded lists (or undefined) per unit key. */
+function computeLayout(
+  input: Omit<LayoutInput, 'units'> & { items: Map<string, FeedItem[] | undefined> }
+) {
+  const { items, ...rest } = input;
+  const units = new Map<string, UnitData | undefined>();
+  for (const [k, list] of items) units.set(k, list ? unitFromList(list) : undefined);
+  return computeChunkedLayout({ ...rest, units });
+}
+
+/** Unit with `count` items of which only the listed chunks are loaded. */
+function partialUnit(count: number, loaded: number[], opts?: (i: number) => Partial<FeedItem>): UnitData {
+  const chunks = new Map<number, FeedItem[]>();
+  for (const c of loaded) {
+    const from = c * FEED_CHUNK_SIZE;
+    const to = Math.min(count, from + FEED_CHUNK_SIZE);
+    chunks.set(c, Array.from({ length: to - from }, (_, k) => mkItem(from + k, opts?.(from + k))));
+  }
+  return { count, chunks };
 }
 
 describe('photoGridLayout', () => {
@@ -636,5 +661,109 @@ describe('photoGridLayout', () => {
     for (const row of ratioRows) {
       expect(row.tiles!.length).toBeLessThanOrEqual(14);
     }
+  });
+
+  describe('chunked skeleton', () => {
+    const base = { width: 1000, rowHeight: 100, gap: 0, collapsedShares: new Set<string>() };
+    // width 1000 / rowHeight 100 / gap 0 => 10 columns, tile 100px (10 divides the chunk size)
+    const groups = (count: number) => [
+      { key: 'g1', title: 'G1', count },
+      { key: 'g2', title: 'G2', count: 3 },
+    ];
+    const g2 = unitFromList([mkItem(900), mkItem(901), mkItem(902)]);
+    const sq = (count: number, loaded: number[]) =>
+      computeChunkedLayout({
+        ...base,
+        groups: groups(count),
+        units: new Map([
+          ['g1', partialUnit(count, loaded)],
+          ['g2', g2],
+        ]),
+        aspectMode: 'square',
+      });
+
+    it('square: unit height depends only on count', () => {
+      const a = sq(450, [0]);
+      const b = sq(450, [0, 1, 2]);
+      expect(a.groupTops.get('g2')).toBe(b.groupTops.get('g2'));
+      expect(a.totalHeight).toBe(b.totalHeight);
+    });
+
+    it('square: loading a chunk never moves already placed tiles', () => {
+      const a = sq(450, [0]);
+      const b = sq(450, [0, 1]);
+      const pos = (l: ReturnType<typeof sq>) =>
+        new Map(
+          l.rows.flatMap((r) =>
+            (r.tiles ?? []).map((t) => [t.item.fileId, `${r.top}:${t.left}`] as const)
+          )
+        );
+      const pa = pos(a);
+      const pb = pos(b);
+      expect(pa.size).toBeGreaterThanOrEqual(200);
+      for (const [id, where] of pa) expect(pb.get(id)).toBe(where);
+    });
+
+    it('square: boundaries 0/200/201', () => {
+      const zero = sq(0, []);
+      expect(zero.rows.filter((r) => r.groupKey === 'g1' && r.kind !== 'h1')).toHaveLength(0);
+      const full = sq(200, [0]);
+      expect(full.rows.some((r) => r.kind === 'placeholder')).toBe(false);
+      const over = sq(201, [0]);
+      const ph = over.rows.filter((r) => r.kind === 'placeholder');
+      expect(ph).toHaveLength(1);
+      expect(ph[0]!.chunkIndexes).toEqual([1]);
+      expect(ph[0]!.height).toBe(100);
+    });
+
+    it('placeholder lists missing chunks', () => {
+      const l = sq(1000, [2]);
+      const ph = l.rows.filter((r) => r.kind === 'placeholder');
+      expect(ph.map((r) => r.chunkIndexes)).toEqual([[0, 1], [3, 4]]);
+    });
+
+    it('square: partial row keeps exact lefts and reports the missing chunk', () => {
+      const l = computeChunkedLayout({
+        ...base,
+        width: 700,
+        rowHeight: 100,
+        groups: [{ key: 'g1', title: 'G1', count: 201 }],
+        units: new Map([['g1', partialUnit(201, [0])]]),
+        aspectMode: 'square',
+      });
+      // 7 columns: row 28 spans indices 196..202; 196..199 loaded, 200 is missing
+      const partial = l.rows.filter((r) => r.kind === 'tiles').pop()!;
+      expect(partial.tiles).toHaveLength(4);
+      expect(partial.tiles![3]!.left).toBeCloseTo(3 * 100);
+      expect(partial.chunkIndexes).toEqual([1]);
+    });
+
+    it('ratio: chunk boundary breaks row', () => {
+      const l = computeChunkedLayout({
+        ...base,
+        width: 1000,
+        rowHeight: 130, // 7 tiles of ratio 1 per row; 200 % 7 != 0
+        groups: [{ key: 'g1', title: 'G1', count: 400 }],
+        units: new Map([['g1', partialUnit(400, [0, 1])]]),
+        aspectMode: 'ratio',
+      });
+      const idx = (id: string) => Number(id.split('_')[1]);
+      for (const r of l.rows.filter((x) => x.kind === 'tiles')) {
+        const chunks = new Set(r.tiles!.map((t) => Math.floor(idx(t.item.fileId) / FEED_CHUNK_SIZE)));
+        expect(chunks.size).toBe(1);
+      }
+    });
+
+    it('ratio: missing chunk becomes an estimated placeholder', () => {
+      const l = computeChunkedLayout({
+        ...base,
+        groups: [{ key: 'g1', title: 'G1', count: 400 }],
+        units: new Map([['g1', partialUnit(400, [1])]]),
+        aspectMode: 'ratio',
+      });
+      const ph = l.rows.find((r) => r.kind === 'placeholder')!;
+      expect(ph.chunkIndexes).toEqual([0]);
+      expect(ph.height).toBe(Math.ceil(200 / 10) * 100 - 0);
+    });
   });
 });

@@ -60,6 +60,8 @@ import { usePhotosView, type CaptionKey } from './usePhotosView';
 import {
   anchorAt,
   computeLayout,
+  unitFromList,
+  type UnitData,
   H1_HEIGHT,
   MAX_TILES_PER_ROW,
   restoreAnchor,
@@ -678,12 +680,12 @@ function relayout(): void {
     }
   }
 
-  const layoutItems = new Map<string, FeedItem[]>();
+  const layoutUnits = new Map<string, UnitData | undefined>();
   const originalByProxy = new Map<FeedItem, FeedItem>();
   const useRatioFallback = resolvedAspectMode.value === 'ratio';
   for (const [k, list] of filteredItemsMap.value) {
     if (!useRatioFallback) {
-      layoutItems.set(k, list);
+      layoutUnits.set(k, unitFromList(list));
       continue;
     }
     let changed = false;
@@ -696,12 +698,12 @@ function relayout(): void {
       }
       return it;
     });
-    layoutItems.set(k, changed ? mapped : list);
+    layoutUnits.set(k, unitFromList(changed ? mapped : list));
   }
 
   const next = computeLayout({
     groups: buildLayoutGroups(),
-    items: layoutItems,
+    units: layoutUnits,
     width: width.value,
     rowHeight: rowHeight.value,
     gap: GALLERY_WALL_GAP,
