@@ -2287,6 +2287,27 @@ describe('PhotosFeed', () => {
     w.unmount();
   });
 
+  it('slow finger scrolling (1px per event) still wakes the floating scrubber thumb', async () => {
+    const Feed = await load();
+    summaryMock.mockResolvedValue({ groups: [{ key: '2026-05', count: 30 }, { key: '2026-04', count: 30 }] });
+    itemsMock.mockResolvedValue({ items: Array.from({ length: 30 }, (_, i) => mkItem(i)), nextCursor: null });
+    const w = mountFeed(Feed, {
+      params: params({ period: 'month', levels: ['date'], sort: [{ key: 'date', desc: true, sub: 'taken' }] }),
+    });
+    await settle();
+    const scroller = w.get('.pf-scroller').element as HTMLElement;
+    const scrubber = w.findComponent({ name: 'PhotosScrubber' });
+    expect(scrubber.exists()).toBe(true);
+    const before = scrubber.props('activity') as number;
+    for (let i = 1; i <= 6; i++) {
+      scroller.scrollTop = i;
+      scroller.dispatchEvent(new Event('scroll'));
+    }
+    await nextTick();
+    expect(scrubber.props('activity') as number).toBeGreaterThan(before);
+    w.unmount();
+  });
+
   it('#9: programmatic scroll (scrubber jump / setScroll) never hides headroom; genuine user downward scroll hides and upward scroll restores', async () => {
     const prefsMod = await import('../../composables/useExplorerLayoutPrefs');
     prefsMod.resetExplorerLayoutPrefs(true);
