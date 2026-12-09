@@ -9,7 +9,7 @@ import { isPhotosEnabled, photosApi } from '../api/photos';
 import { canvas, resourceFolders, textDocuments } from '../api/client';
 import { alertDialog, confirmDialog, promptDialog } from '../composables/appDialog';
 import { useI18n } from '../composables/useI18n';
-import { clearMarkdownFileSourcesForTests, getMarkdownFileSource } from '../composables/useMarkdownFileSource';
+import { clearMarkdownFileSourcesForTests, encodeFileSourceKey, getMarkdownFileSource } from '../composables/useMarkdownFileSource';
 import { resetPhoneNodeState } from '../composables/usePhoneNode';
 
 const phoneAgent = vi.hoisted(() => ({
@@ -24,7 +24,7 @@ const phoneAgent = vi.hoisted(() => ({
 
 vi.mock('../native/qspaceAgent', () => ({ qspaceAgent: phoneAgent }));
 
-const route = reactive({ params: {} as Record<string, string>, path: '/drive', query: {} as Record<string, string> });
+const route = reactive({ params: {} as Record<string, string>, path: '/drive', fullPath: '/drive', query: {} as Record<string, string> });
 const push = vi.fn();
 const replace = vi.fn(() => Promise.resolve());
 
@@ -238,6 +238,7 @@ describe('DriveView', () => {
     useI18n().setLocale('ru');
     route.params = {};
     route.path = '/drive';
+    route.fullPath = '/drive';
     route.query = {};
     replace.mockClear();
     vi.mocked(isPhotosEnabled).mockReturnValue(true);
@@ -809,18 +810,18 @@ describe('DriveView', () => {
     await flushPromises();
 
     const fileCard = wrapper.get('[data-drive-item="file-doc-1"]');
-    expect(fileCard.get('.drive-card-name').text()).toBe('Contract');
+    expect(fileCard.get('.drive-card-name').text()).toBe('Contract.pdf');
     expect(fileCard.get('.drive-card-name').attributes('title')).toBe('Contract.pdf');
     expect(fileCard.text()).toContain('PDF');
     expect(fileCard.text()).toContain('1,5 КБ');
 
     const imgCard = wrapper.get('[data-drive-item="file-img-1"]');
-    expect(imgCard.get('.drive-card-name').text()).toBe('Photo');
+    expect(imgCard.get('.drive-card-name').text()).toBe('Photo.png');
     expect(imgCard.get('.drive-card-name').attributes('title')).toBe('Photo.png');
     expect(imgCard.text()).toContain('2,4 МБ');
 
     const vidCard = wrapper.get('[data-drive-item="file-vid-1"]');
-    expect(vidCard.get('.drive-card-name').text()).toBe('Video');
+    expect(vidCard.get('.drive-card-name').text()).toBe('Video.mp4');
     expect(vidCard.get('.drive-card-name').attributes('title')).toBe('Video.mp4');
     expect(vidCard.text()).toContain('50 МБ');
   });
@@ -897,7 +898,7 @@ describe('DriveView', () => {
     expect(driveApi.bindDriveFileToTextDocument).toHaveBeenCalledWith('file-md-1');
     expect(textDocuments.create).not.toHaveBeenCalled();
     expect(textDocuments.replaceContent).not.toHaveBeenCalled();
-    expect(push).toHaveBeenCalledWith('/docs/doc-from-md');
+    expect(push).toHaveBeenCalledWith({ path: '/docs/doc-from-md', query: { from: '/drive' } });
     expect(getMarkdownFileSource('drive-file:file-md-1')).toBeNull();
 
     // Rename via ⋯ actions menu hides .md in prompt and re-appends .md when omitted
@@ -963,7 +964,7 @@ describe('DriveView', () => {
     await wrapper.get('[data-drive-item="file-md-fail"]').trigger('click');
     await flushPromises();
 
-    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: 'drive-file:file-md-fail' } });
+    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: encodeFileSourceKey('drive-file:file-md-fail') }, query: { from: '/drive' } });
     const bytesFallbackSource = getMarkdownFileSource('drive-file:file-md-fail');
     expect(bytesFallbackSource?.name).toBe('Draft.md');
     expect(bytesFallbackSource?.openAsDocument).toBeUndefined();
@@ -977,7 +978,7 @@ describe('DriveView', () => {
     // Generic bind failure -> read-only markdown-file + markdownBindFailed toast
     await wrapper.get('[data-drive-item="file-md-fail"]').trigger('click');
     await flushPromises();
-    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: 'drive-file:file-md-fail' } });
+    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: encodeFileSourceKey('drive-file:file-md-fail') }, query: { from: '/drive' } });
     const genericFallbackSource = getMarkdownFileSource('drive-file:file-md-fail');
     expect(genericFallbackSource?.openAsDocument).toBeUndefined();
     expect(wrapper.get('[data-drive-toast]').text()).toContain('Не удалось открыть как документ — показываю только просмотр');
@@ -994,7 +995,7 @@ describe('DriveView', () => {
     await flushPromises();
     await roWrapper.get('[data-drive-item="file-md-fail"]').trigger('click');
     await flushPromises();
-    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: 'drive-file:file-md-fail' } });
+    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: encodeFileSourceKey('drive-file:file-md-fail') }, query: { from: '/drive' } });
     expect(getMarkdownFileSource('drive-file:file-md-fail')?.openAsDocumentMode).toBe('import');
 
     fetchSpy.mockRestore();
@@ -1351,7 +1352,7 @@ describe('in English', () => {
     expect(docCard.get('.drive-kind-pill').text()).toBe('Документ');
 
     const qdocCard = wrapper.get('[data-drive-item="file-qdoc-1"]');
-    expect(qdocCard.get('.drive-card-name').text()).toBe('OldDoc');
+    expect(qdocCard.get('.drive-card-name').text()).toBe('OldDoc.qdoc');
     expect(qdocCard.get('.drive-card-name').attributes('title')).toBe('OldDoc.qdoc');
 
     // C3: text-document actions menu has download -> downloads getMarkdown as <title>.md
@@ -1367,7 +1368,7 @@ describe('in English', () => {
 
     expect(driveApi.bindDriveFileToTextDocument).toHaveBeenCalledWith('file-md-1');
     expect(textDocuments.create).not.toHaveBeenCalled();
-    expect(push).toHaveBeenCalledWith('/docs/notes-bound');
+    expect(push).toHaveBeenCalledWith({ path: '/docs/notes-bound', query: { from: '/drive' } });
 
     // C5: .qdoc has no import-qdoc action and clicking it downloads like a regular file
     await wrapper.get('[data-file-menu-btn="file-qdoc-1"]').trigger('click');

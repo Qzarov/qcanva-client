@@ -7,7 +7,7 @@
       <ResourceIcon v-else-if="item.kind !== 'file' || isMarkdownItem(item)" :kind="isMarkdownItem(item) ? 'text-document' : item.kind" :size="20" aria-hidden="true" />
       <span v-else class="drive-ext-badge">{{ getFileExtension(item.name) }}</span>
     </div>
-    <div class="drive-row-name-col"><span class="drive-row-name" :title="item.name">{{ isFileLike(item) ? displayFileName(item.name) : item.name }}</span></div>
+    <div class="drive-row-name-col"><span class="drive-row-name" :title="item.name">{{ isMarkdownItem(item) ? displayFileName(item.name) : item.name }}</span></div>
     <div class="drive-row-size-col"><span v-if="item.sizeBytes !== null && item.sizeBytes !== undefined" class="drive-size">{{ formatFileSize(item.sizeBytes) }}</span><span v-else class="drive-kind-pill">{{ getKindLabel(item) }}</span></div>
     <div class="drive-row-date-col"><span class="drive-date">{{ formatDate(item.updatedAt || item.sortDate) }}</span></div>
     <div class="drive-row-menu-col" @click.stop>
@@ -27,7 +27,6 @@ import { useI18n } from '../composables/useI18n';
 defineProps<{ item: DriveItem; menuActive: boolean; phoneActive: boolean; phonePathAvailable: boolean }>();
 const emit = defineEmits<{ open: []; 'toggle-menu': []; share: []; download: []; rename: []; 'phone-fetch': []; 'phone-evict': []; properties: []; trash: [] }>();
 const { t, locale } = useI18n();
-const isFileLike = (item: DriveItem) => item.kind === 'file' || item.kind === 'photo' || item.kind === 'video';
 const isImageItem = (item: DriveItem) => item.kind === 'photo' || (item.kind === 'file' && !!item.mime?.startsWith('image/'));
 const isVideoItem = (item: DriveItem) => item.kind === 'video' || (item.kind === 'file' && !!item.mime?.startsWith('video/'));
 const isMarkdownItem = (item: DriveItem) => item.kind === 'file' && !isImageItem(item) && !isVideoItem(item) && isMarkdownFile(item);

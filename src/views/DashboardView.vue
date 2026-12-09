@@ -324,6 +324,7 @@
             <span class="subfolder-card-icon" aria-hidden="true">
               <UsersRound v-if="fav.kind === 'space'" :size="13" />
               <Folder v-else-if="fav.kind === 'folder'" :size="13" />
+              <ResourceIcon v-else-if="isMarkdownFavorite(fav)" kind="text-document" :size="13" />
               <FileIcon v-else-if="fav.kind === 'drive-file' || fav.kind === 'file'" :size="13" />
               <ResourceIcon v-else :kind="fav.kind" :size="13" />
             </span>
@@ -1477,8 +1478,8 @@ import { plansApi } from '../api/plans';
 import { uploadClientPreviewForItems } from '../api/clientMediaUpload';
 import DashboardYandexDisk from '../components/dashboard/DashboardYandexDisk.vue';
 import PhotoViewer, { type ViewerMediaItem } from '../components/photos/PhotoViewer.vue';
-import { registerMarkdownFileSource, type MarkdownViewerItem } from '../composables/useMarkdownFileSource';
-import { downloadMarkdownBlob, fetchMarkdownTextFromUrl, isFileBytesUnavailableError } from '../documents/markdown-viewer';
+import { encodeFileSourceKey, registerMarkdownFileSource, type MarkdownViewerItem } from '../composables/useMarkdownFileSource';
+import { downloadMarkdownBlob, fetchMarkdownTextFromUrl, isFileBytesUnavailableError, renderMarkdownForEditor } from '../documents/markdown-viewer';
 import { useToast } from '../composables/useToast';
 import DashboardSpace, { type SpaceMediaViewerItem } from '../components/dashboard/DashboardSpace.vue';
 import DashboardTrash from '../components/dashboard/DashboardTrash.vue';
@@ -1509,7 +1510,6 @@ import { useYandexDisk } from '../composables/useYandexDisk';
 import { invalidateYandexFolderCache } from '../composables/useYandexMediaCache';
 import { invalidateYandexMediaLibrary } from '../composables/useYandexMediaLibrary';
 import { importTitle, type ImportKind } from '../dashboard/import-files';
-import { marked } from 'marked';
 import type { CharacterImport } from '../dnd/importLongStoryShort';
 import {
   SIDEBAR_FOLDER_CHILD_LIMIT,
@@ -4337,7 +4337,7 @@ export default defineComponent({
       }
       if (item.type === 'text-document') {
         const res = await textDocuments.getMarkdown(item.id);
-        const docBase = safeFileName(item.title || res?.title, t('untitled'));
+        const docBase = safeFileName((item.title || res?.title || '').replace(/\.(?:md|markdown)$/i, ''), t('untitled'));
         return { name: uniqueFileName(docBase, 'md', taken), content: res?.markdown ?? '' };
       }
       const template = await interactiveTemplates.get(item.id);
@@ -5536,7 +5536,7 @@ export default defineComponent({
       const ownedFolderId = candidate && ownResourceFolders.value.some((f) => f.id === candidate) ? candidate : undefined;
       const folderId = await resolveCreateFolderId(ownedFolderId);
       const created = await textDocuments.create({ title, folderId });
-      await textDocuments.replaceContent(created.id, { html: marked.parse(content, { async: false }) as string });
+      await textDocuments.replaceContent(created.id, { html: renderMarkdownForEditor(content) });
       rememberCreatedResource('text-document', created);
       recordDashboardReturnOrigin();
       router.push(`/docs/${created.slug || created.id}`);
@@ -5589,11 +5589,7 @@ export default defineComponent({
           return fetchMarkdownTextFromUrl(resolveDownloadUrl(url));
         },
         download: async () => {
-          try {
-            await downloadDriveFile(file.id, file.name);
-          } catch (error) {
-            setFeedback('error', error instanceof Error && error.message ? error.message : t('driveDownloadLinkFailed'));
-          }
+          await downloadDriveFile(file.id, file.name);
         },
         ...(options.allowImport
           ? {
@@ -5603,7 +5599,7 @@ export default defineComponent({
           : {}),
       });
       recordDashboardReturnOrigin();
-      router.push({ name: 'markdown-file', params: { key } });
+      router.push({ name: 'markdown-file', params: { key: encodeFileSourceKey(key) } });
     };
     const openDriveMarkdown = async (file: {
       id: string;
@@ -5622,7 +5618,9 @@ export default defineComponent({
           const msg = isFileBytesUnavailableError(error) ? t('markdownBytesUnavailable') : t('markdownBindFailed');
           setFeedback('error', msg);
           showToast(msg, 'error');
-          openDriveMarkdownFile(file, { allowImport: false });
+          openDriveMarkdownFile(file, {
+            allowImport: isLoggedIn && (error as { status?: number } | null)?.status === 403,
+          });
         } finally {
           openingDriveMarkdownIds.delete(file.id);
         }
@@ -5644,7 +5642,10 @@ export default defineComponent({
             return fetchMarkdownTextFromUrl(href, { referrerPolicy: 'no-referrer' });
           }
         },
-        download: () => downloadYandexFile(file),
+        download: async () => {
+          const { href } = await yandexDisk.downloadLink(file.path);
+          downloadYandexLink(href, file.name);
+        },
         save: async (content: string) => {
           const blob = new File([content], file.name, { type: 'text/markdown' });
           await uploadYandexFile(file.path, blob, { overwrite: true }).promise;
@@ -5659,7 +5660,7 @@ export default defineComponent({
           : {}),
       });
       recordDashboardReturnOrigin();
-      router.push({ name: 'markdown-file', params: { key } });
+      router.push({ name: 'markdown-file', params: { key: encodeFileSourceKey(key) } });
     };
     const openSpaceMarkdown = (item: MarkdownViewerItem) => {
       const key = registerMarkdownFileSource({
@@ -5672,7 +5673,7 @@ export default defineComponent({
           : {}),
       });
       recordDashboardReturnOrigin();
-      router.push({ name: 'markdown-file', params: { key } });
+      router.push({ name: 'markdown-file', params: { key: encodeFileSourceKey(key) } });
     };
     const uploadTaskIds = new Map<string, string>();
     const uploadByteDetail = (size: number, percent: number) => {
@@ -6228,7 +6229,7 @@ export default defineComponent({
           } else if (kind === 'markdown') {
             const doc = await runAction('import-text-document', async () => {
               const created = await textDocuments.create({ title, folderId: target });
-              await textDocuments.replaceContent(created.id, { html: marked.parse(text, { async: false }) as string });
+              await textDocuments.replaceContent(created.id, { html: renderMarkdownForEditor(text) });
               return created;
             }, t('importedNamed').replace('{title}', title));
             if (doc) opened.push(`/docs/${doc.slug || doc.id}`);
@@ -7485,9 +7486,9 @@ export default defineComponent({
             || homeRootDriveFiles.value.find((f) => f.id === id);
           const meta = rememberedFavoriteMeta[key];
           if (file) {
-            result.push({ key, kind: 'drive-file', id: file.id, name: file.name, subtitle: resourceTypeLabel('drive-file', t) });
+            result.push({ key, kind: 'drive-file', id: file.id, name: file.name, subtitle: favoriteFileSubtitle(file.name) });
           } else if (meta) {
-            result.push({ key, kind: 'drive-file', id: meta.id, name: meta.name, subtitle: resourceTypeLabel('drive-file', t) });
+            result.push({ key, kind: 'drive-file', id: meta.id, name: meta.name, subtitle: favoriteFileSubtitle(meta.name) });
           }
         } else {
           const item = (dashboardItemsByKey.value as ReadonlyMap<string, FolderItem>).get(key);
@@ -7514,6 +7515,10 @@ export default defineComponent({
       }
       return result;
     });
+    const favoriteFileSubtitle = (name: string): string =>
+      isMarkdownFile({ name }) ? t('document') : resourceTypeLabel('drive-file', t);
+    const isMarkdownFavorite = (fav: HomeFavoriteTile): boolean =>
+      (fav.kind === 'drive-file' || fav.kind === 'file') && isMarkdownFile({ name: fav.name });
     const favoriteDisplayName = (fav: HomeFavoriteTile): string => {
       if ((fav.kind === 'drive-file' || fav.kind === 'file') && isMarkdownFile({ name: fav.name })) {
         return displayFileName(fav.name);
@@ -9510,7 +9515,7 @@ export default defineComponent({
         await load({ showLoading: false });
         return;
       }
-      if (item.kind === 'drive-file' || item.kind === 'file') {
+      if (isDriveFile) {
         await runAction('rename-drive-file', () => driveApi.renameFile(item.id!, nextName), t('save'));
         folderFilesRefreshKey.value += 1;
         return;
@@ -10620,6 +10625,7 @@ export default defineComponent({
       openDriveMarkdown,
       openSpaceMarkdown,
       favoriteDisplayName,
+      isMarkdownFavorite,
       mediaViewer,
       folderDrivePreviews,
       spaceView,

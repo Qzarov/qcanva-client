@@ -1,4 +1,4 @@
-import type { DriveItem } from '../api/drive';
+import { getFileExtension, type DriveItem } from '../api/drive';
 import type { SpaceMembershipsResponse, SpaceSummary } from '../api/spaces';
 import { isMarkdownFile } from '../dashboard/thumb-kinds';
 import type { ExplorerPathSegment } from '../components/dashboard/ExplorerHeadroomBar.vue';
@@ -444,7 +444,7 @@ export function buildFolderExplorerTableRows(
       kind: 'file',
       name: file.name,
       updatedAt: file.updatedAt || file.sortDate || null,
-      typeLabel: isMarkdownFile(file) ? opts.t('document') : (file.mime || opts.t('driveFile')),
+      typeLabel: isMarkdownFile(file) ? opts.t('document') : getFileExtension(file.name),
       sizeBytes: file.sizeBytes ?? null,
       sourceLabel: opts.sourceLabel,
       albumNames: resolveAlbumsForItem(
