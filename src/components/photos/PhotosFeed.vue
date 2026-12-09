@@ -17,6 +17,7 @@ import {
   isPhotosMock,
   photosApi,
   renditionUrl,
+  thumbSrcFor,
   type DateSubKey,
   type FeedGroup,
   type FeedItem,
@@ -46,6 +47,7 @@ import {
   computeLayout,
   FEED_CHUNK_SIZE,
   unitFromList,
+  type FeedSegmentLayout,
   type UnitData,
   H1_HEIGHT,
   MAX_TILES_PER_ROW,
@@ -184,6 +186,7 @@ const groups = shallowRef<FeedGroup[]>([]);
 const qspaceGroups = shallowRef<FeedGroup[]>([]);
 const qspaceUnits = new Set<string>();
 const qspaceUnitCount = new Map<string, number>();
+const qspaceUnitSegments = new Map<string, FeedSegmentLayout[]>();
 const supplementaryGroups = shallowRef<FeedGroup[]>([]);
 const supplementaryByUnit = shallowRef(new Map<string, FeedItem[]>());
 /** Params the displayed groups and items belong to (props.params may be ahead while loading). */
@@ -206,6 +209,7 @@ const MAX_LOADED_TILE_IMG_IDS = 4000;
 const thumbs = shallowReactive(new Map<string, string | null>());
 const thumbFetching = new Set<string>();
 const thumbFailed = shallowReactive(new Set<string>());
+const thumbFallbackHashes = new Set<string>();
 const thumbGrantVersion = ref(0);
 let firstScreenReadyEmitted = false;
 let visibleTaskItems = new Map<string, FeedItem>();
@@ -780,23 +784,40 @@ function relayout(): void {
   const hasFilter = hasClientFilterComputed.value;
   const hasSupp = !isExternalMode.value && supplementaryByUnit.value.size > 0;
 
-  const toLayoutUnit = (u: MutableUnitState): UnitData => {
-    if (!useRatioFallback) return u;
+  const toLayoutUnit = (k: string, u: MutableUnitState): UnitData => {
+    const segs = qspaceUnitSegments.get(k);
+    if (!useRatioFallback) {
+      return segs ? { count: u.count, chunks: u.chunks, segments: segs } : u;
+    }
     const mappedChunks = new Map<number, FeedItem[]>();
     for (const [c, list] of u.chunks) {
       mappedChunks.set(c, mapRatioFallbackList(list, originalByProxy));
     }
-    return { count: u.count, chunks: mappedChunks };
+    return segs
+      ? { count: u.count, chunks: mappedChunks, segments: segs }
+      : { count: u.count, chunks: mappedChunks };
   };
 
   if (!hasFilter && !hasSupp) {
     for (const [k, u] of units.value) {
-      layoutUnits.set(k, toLayoutUnit(u));
+      layoutUnits.set(k, toLayoutUnit(k, u));
+    }
+    for (const [k, segs] of qspaceUnitSegments) {
+      if (!layoutUnits.has(k)) {
+        const cnt = qspaceUnitCount.get(k) ?? unitCount.get(k) ?? 0;
+        if (cnt > 0) layoutUnits.set(k, { count: cnt, chunks: new Map(), segments: segs });
+      }
     }
   } else if (!hasFilter && hasSupp) {
     for (const [k, u] of units.value) {
       if (!supplementaryByUnit.value.has(k)) {
-        layoutUnits.set(k, toLayoutUnit(u));
+        layoutUnits.set(k, toLayoutUnit(k, u));
+      }
+    }
+    for (const [k, segs] of qspaceUnitSegments) {
+      if (!supplementaryByUnit.value.has(k) && !layoutUnits.has(k)) {
+        const cnt = qspaceUnitCount.get(k) ?? unitCount.get(k) ?? 0;
+        if (cnt > 0) layoutUnits.set(k, { count: cnt, chunks: new Map(), segments: segs });
       }
     }
     for (const [k, list] of filteredItemsMap.value) {
@@ -1538,19 +1559,41 @@ function buildClientBuckets(
   return { groups: nextGroups, itemsByUnit: nextItems, totalFiltered: filtered.length };
 }
 
+function toLayoutSegments(segments?: FeedGroup['segments']): FeedSegmentLayout[] | undefined {
+  if (!segments || segments.length === 0) return undefined;
+  return segments.map((seg) => ({
+    key: seg.key,
+    count: seg.count,
+    ...(seg.share
+      ? {
+          share: {
+            rootFolderId: seg.share.rootFolderId,
+            rootName: seg.share.rootName,
+            ownerName: seg.share.ownerName,
+          },
+        }
+      : {}),
+  }));
+}
+
 function recordQSpaceUnits(list: readonly FeedGroup[]): void {
   qspaceUnits.clear();
   qspaceUnitCount.clear();
+  qspaceUnitSegments.clear();
   for (const g of list) {
     if (g.subs && g.subs.length > 0) {
       for (const s of g.subs) {
         const uk = unitKey(g.key, s.key);
         qspaceUnits.add(uk);
         qspaceUnitCount.set(uk, s.count);
+        const segs = toLayoutSegments(s.segments);
+        if (segs) qspaceUnitSegments.set(uk, segs);
       }
     } else {
       qspaceUnits.add(g.key);
       qspaceUnitCount.set(g.key, g.count);
+      const segs = toLayoutSegments(g.segments);
+      if (segs) qspaceUnitSegments.set(g.key, segs);
     }
   }
 }
@@ -1778,6 +1821,7 @@ function syncExternalFeed(preserveScroll = false): void {
   qspaceGroups.value = [];
   qspaceUnits.clear();
   qspaceUnitCount.clear();
+  qspaceUnitSegments.clear();
   supplementaryGroups.value = [];
   supplementaryByUnit.value = new Map();
   groups.value = built.groups;
@@ -1800,6 +1844,7 @@ function syncExternalFeed(preserveScroll = false): void {
 async function refresh(): Promise<void> {
   if (props.externalItems !== null) {
     thumbFailed.clear();
+    thumbFallbackHashes.clear();
     visibleTaskItems = new Map();
     thumbScheduler.reset();
     syncExternalFeed(wasExternalReady);
@@ -1817,7 +1862,10 @@ async function refresh(): Promise<void> {
     anchor = keptAnchor.anchor;
     anchorItem = keptAnchor.item ?? findItem(anchor.fileId);
   }
-  const params = props.params;
+  const params: FeedParams =
+    props.params.sources && props.params.sources.length > 0
+      ? props.params
+      : { ...props.params, sources: ['qspace'] };
 
   if (groups.value.length === 0) status.value = 'loading';
   try {
@@ -1837,6 +1885,7 @@ async function refresh(): Promise<void> {
     inflight.clear();
     failed.clear();
     thumbFailed.clear();
+    thumbFallbackHashes.clear();
     visibleTaskItems = new Map();
     thumbScheduler.reset();
     status.value = 'ready';
@@ -2282,13 +2331,18 @@ function markTileImgLoaded(fileId: string): void {
   );
 }
 
+function isExternalOnlyThumb(item: FeedItem): boolean {
+  return item.source === 'yandex' || (hasExplicitPreview(item) && !item.processed);
+}
+
 function rawTileThumbSrc(item: FeedItem): string | null {
-  const ext = item as ExternalFeedItem;
-  if ('previewSrc' in ext) {
-    if (thumbFailed.has(item.fileId)) return null;
-    return ext.previewSrc || null;
+  if (thumbFailed.has(item.fileId)) return null;
+  if (!thumbFallbackHashes.has(item.hash)) {
+    const direct = thumbSrcFor(item);
+    if (direct) return direct;
   }
-  if (!item.processed || thumbFailed.has(item.fileId)) return null;
+  if (isExternalOnlyThumb(item)) return null;
+  if (!item.processed) return null;
   return thumbs.get(item.hash) ?? null;
 }
 
@@ -2300,11 +2354,9 @@ function tileThumbSrc(item: FeedItem): string | null {
 }
 
 function isThumbUnavailable(item: FeedItem): boolean {
-  return (
-    thumbFailed.has(item.fileId) ||
-    (!hasExplicitPreview(item) && !item.processed) ||
-    (hasExplicitPreview(item) && !rawTileThumbSrc(item))
-  );
+  if (thumbFailed.has(item.fileId)) return true;
+  if (isExternalOnlyThumb(item)) return !thumbSrcFor(item);
+  return !item.processed && !thumbSrcFor(item);
 }
 
 function tilePlaceholderStyle(item: FeedItem): Record<string, string> | undefined {
@@ -2327,16 +2379,17 @@ function tileNoReferrer(item: FeedItem): boolean {
 
 function canRequestThumb(item: FeedItem): boolean {
   if (thumbFailed.has(item.fileId)) return false;
-  if (hasExplicitPreview(item)) {
-    return Boolean((item as ExternalFeedItem).previewSrc);
-  }
+  if (thumbSrcFor(item)) return true;
+  if (isExternalOnlyThumb(item)) return false;
   return Boolean(item.processed);
 }
 
 function requestGrantedThumbs(): void {
   for (const [fileId, item] of visibleTaskItems) {
-    if (hasExplicitPreview(item) || !item.processed || thumbFailed.has(fileId)) continue;
+    if (thumbFailed.has(fileId)) continue;
     if (!thumbScheduler.isGranted(fileId)) continue;
+    if (!thumbFallbackHashes.has(item.hash) && thumbSrcFor(item)) continue;
+    if (isExternalOnlyThumb(item) || !item.processed) continue;
     if (thumbs.get(item.hash) || thumbFetching.has(item.hash)) continue;
     thumbFetching.add(item.hash);
     const hash = item.hash;
@@ -2473,7 +2526,7 @@ function onThumbError(item: FeedItem): void {
   clearTileFadeTimer(item.fileId);
   if (!thumbScheduler.isGranted(item.fileId)) return;
   const outcome = thumbScheduler.onError(item.fileId);
-  if (hasExplicitPreview(item)) {
+  if (isExternalOnlyThumb(item)) {
     if (outcome === 'failed') {
       thumbFailed.add(item.fileId);
       checkFirstScreenReady();
@@ -2481,6 +2534,7 @@ function onThumbError(item: FeedItem): void {
     return;
   }
   if (outcome === 'retry') {
+    thumbFallbackHashes.add(item.hash);
     invalidateRenditionToken(item.hash);
     thumbs.delete(item.hash);
     thumbFetching.delete(item.hash);
@@ -2923,6 +2977,7 @@ watch(
     clearScrollTimers();
     wasExternalReady = false;
     thumbFailed.clear();
+    thumbFallbackHashes.clear();
     visibleTaskItems = new Map();
     thumbScheduler.reset();
     resetReachEndGuard();
@@ -2942,6 +2997,7 @@ watch(
         syncExternalFeed(true);
       } else {
         thumbFailed.clear();
+        thumbFallbackHashes.clear();
         visibleTaskItems = new Map();
         thumbScheduler.reset();
         syncExternalFeed(false);
@@ -2951,6 +3007,7 @@ watch(
     clearScrollTimers();
     wasExternalReady = false;
     thumbFailed.clear();
+    thumbFallbackHashes.clear();
     visibleTaskItems = new Map();
     thumbScheduler.reset();
     keptAnchor = null;
@@ -3095,15 +3152,27 @@ function removeItems(fileIds: string[]): void {
   let anyRemoved = false;
   const removedByUnit = new Map<string, number>();
   const qspaceRemovedByUnit = new Map<string, number>();
+  const removedByUnitSeg = new Map<string, Map<string, number>>();
   const nextUnits = new Map<string, MutableUnitState>();
   for (const [key, u] of units.value) {
     let unitDiff = 0;
     const nextChunks = new Map<number, FeedItem[]>();
     for (const [c, list] of u.chunks) {
-      const filtered = list.filter((it) => !removeSet.has(it.fileId));
-      if (filtered.length !== list.length) {
-        anyRemoved = true;
-        unitDiff += list.length - filtered.length;
+      const filtered: FeedItem[] = [];
+      for (const it of list) {
+        if (removeSet.has(it.fileId)) {
+          anyRemoved = true;
+          unitDiff += 1;
+          const segKey = it.share ? it.share.rootFolderId : 'own';
+          let segMap = removedByUnitSeg.get(key);
+          if (!segMap) {
+            segMap = new Map<string, number>();
+            removedByUnitSeg.set(key, segMap);
+          }
+          segMap.set(segKey, (segMap.get(segKey) ?? 0) + 1);
+        } else {
+          filtered.push(it);
+        }
       }
       nextChunks.set(c, filtered);
     }
@@ -3126,6 +3195,22 @@ function removeItems(fileIds: string[]): void {
   }
   if (!anyRemoved) return;
 
+  const pruneSegments = (
+    uk: string,
+    segs: FeedGroup['segments'],
+  ): FeedGroup['segments'] => {
+    if (!segs || segs.length === 0) return segs;
+    const segRemoved = removedByUnitSeg.get(uk);
+    if (!segRemoved) return segs;
+    const nextSegs = segs
+      .map((seg) => ({
+        ...seg,
+        count: Math.max(0, seg.count - (segRemoved.get(seg.key) ?? 0)),
+      }))
+      .filter((seg) => seg.count > 0);
+    return nextSegs;
+  };
+
   const pruneGroups = (
     source: readonly FeedGroup[],
     removedMap: ReadonlyMap<string, number>,
@@ -3142,7 +3227,8 @@ function removeItems(fileIds: string[]): void {
           groupRemoved += removed;
           const nextCount = Math.max(0, s.count - removed);
           if (nextCount > 0) {
-            nextSubs.push({ ...s, count: nextCount });
+            const nextSegs = pruneSegments(uk, s.segments);
+            nextSubs.push({ ...s, count: nextCount, ...(nextSegs ? { segments: nextSegs } : {}) });
           } else {
             deleteEmptyFromUnits?.delete(uk);
           }
@@ -3155,7 +3241,8 @@ function removeItems(fileIds: string[]): void {
         const removed = removedMap.get(g.key) ?? 0;
         const nextCount = Math.max(0, g.count - removed);
         if (nextCount > 0) {
-          pruned.push({ ...g, count: nextCount });
+          const nextSegs = pruneSegments(g.key, g.segments);
+          pruned.push({ ...g, count: nextCount, ...(nextSegs ? { segments: nextSegs } : {}) });
         } else {
           deleteEmptyFromUnits?.delete(g.key);
         }

@@ -2141,9 +2141,39 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect(sb.emitted('drop-favorites')).toBeUndefined();
     sb.unmount();
 
-    // 2. DrivePhotos + real PhotosFeed renders Yandex photo inside Медиатека alongside Q Space photos
+    // 2. DrivePhotos + real PhotosFeed renders Yandex photo inside Медиатека via unified hub feed (sources=['qspace','yandex'])
+    const yLakeFeedItem = mkItem(99, {
+      fileId: 'yandex:/Фотокамера/lake.jpg',
+      hash: 'y-lake',
+      name: 'lake.jpg',
+      processed: false,
+      source: 'yandex',
+      previewSrc: '/api/yandex-disk/thumb?path=%2F%D0%A4%D0%BE%D1%82%D0%BE%D0%BA%D0%B0%D0%BC%D0%B5%D1%80%D0%B0%2Flake.jpg&size=M',
+    });
+    const prevSummaryImpl = summaryMock.getMockImplementation();
+    const prevItemsImpl = itemsMock.getMockImplementation();
+    summaryMock.mockImplementation(async (p) => {
+      const base = prevSummaryImpl ? await prevSummaryImpl(p) : { groups: [{ key: '2026-10', count: 3 }] };
+      if (p?.sources?.includes('yandex') && base.groups.length > 0) {
+        return {
+          ...base,
+          groups: base.groups.map((g: { key: string; count: number }, idx: number) =>
+            idx === 0 ? { ...g, count: g.count + 1 } : g,
+          ),
+        };
+      }
+      return base;
+    });
+    itemsMock.mockImplementation(async (p, g, s, c, l) => {
+      const base = prevItemsImpl ? await prevItemsImpl(p, g, s, c, l) : { items: [], nextCursor: null };
+      if (p?.sources?.includes('yandex') && g === '2026-10') {
+        return { ...base, items: [...base.items, yLakeFeedItem] };
+      }
+      return base;
+    });
     const dp = mountDrivePhotos({ activeSection: 'library' });
     await settle();
+    expect(summaryMock).toHaveBeenCalledWith(expect.objectContaining({ sources: ['qspace', 'yandex'] }));
     expect(dp.find('[data-file-id="f1"]').exists()).toBe(true);
     expect(dp.find('[data-file-id="yandex:/Фотокамера/lake.jpg"]').exists()).toBe(true);
 

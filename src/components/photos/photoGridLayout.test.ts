@@ -811,5 +811,72 @@ describe('photoGridLayout', () => {
       const restored = restoreAnchor(after.rows, anchor!, [], stickyOffset);
       expect(restored).toBe(scrollTop);
     });
+
+    it('segments: share bar is placed before its items arrive', () => {
+      const segments = [
+        { key: 'own', count: 250 },
+        {
+          key: 'root',
+          count: 3,
+          share: { rootFolderId: 'root', rootName: 'Shared Root', ownerName: 'Alice' },
+        },
+      ];
+      const shareObj = {
+        rootFolderId: 'root',
+        rootName: 'Shared Root',
+        ownerId: 'u-alice',
+        ownerName: 'Alice',
+      };
+
+      const chunk0 = Array.from({ length: FEED_CHUNK_SIZE }, (_, i) => mkItem(i));
+      const chunk1 = [
+        ...Array.from({ length: 50 }, (_, i) => mkItem(FEED_CHUNK_SIZE + i)),
+        ...Array.from({ length: 3 }, (_, i) => mkItem(250 + i, { share: shareObj })),
+      ];
+
+      const before = computeChunkedLayout({
+        groups: [{ key: '2026-10', title: '2026-10', count: 253 }],
+        units: new Map([
+          ['2026-10', { count: 253, chunks: new Map([[0, chunk0]]), segments }],
+        ]),
+        width: 800,
+        rowHeight: 160,
+        gap: 4,
+        collapsedShares: new Set(),
+        aspectMode: 'square',
+      });
+
+      const shareBefore = before.rows.find((r) => r.kind === 'share');
+      expect(shareBefore).toBeDefined();
+      expect(shareBefore!.share?.rootFolderId).toBe('root');
+      expect(shareBefore!.count).toBe(3);
+
+      const after = computeChunkedLayout({
+        groups: [{ key: '2026-10', title: '2026-10', count: 253 }],
+        units: new Map([
+          [
+            '2026-10',
+            {
+              count: 253,
+              chunks: new Map([
+                [0, chunk0],
+                [1, chunk1],
+              ]),
+              segments,
+            },
+          ],
+        ]),
+        width: 800,
+        rowHeight: 160,
+        gap: 4,
+        collapsedShares: new Set(),
+        aspectMode: 'square',
+      });
+
+      const shareAfter = after.rows.find((r) => r.kind === 'share');
+      expect(shareAfter).toBeDefined();
+      expect(shareAfter!.top).toBe(shareBefore!.top);
+      expect(after.totalHeight).toBe(before.totalHeight);
+    });
   });
 });

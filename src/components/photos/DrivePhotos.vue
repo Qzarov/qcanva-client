@@ -331,8 +331,8 @@
           :upload-drop-folder-label="galleryDropTarget?.label ?? null"
           :external-items="isYandexMode ? yandexFeedItems : null"
           :external-loading="isYandexMode ? yandexLoading : false"
-          :external-has-more="isYandexMode ? yandexHasMore : (isPhotoSectionWithYandex ? yandexLib.hasMore.value : false)"
-          :external-loading-more="isYandexMode ? yandexLoadingMore : (isPhotoSectionWithYandex ? yandexLib.loadingMore.value : false)"
+          :external-has-more="isYandexMode ? yandexHasMore : false"
+          :external-loading-more="isYandexMode ? yandexLoadingMore : false"
           :external-feed-key="isYandexMode ? props.externalYandexPath : null"
           :supplementary-items="supplementaryFeedItems"
           :supplementary-loading="Boolean(effectiveAlbumId) && albumMetaLoading"
@@ -992,6 +992,7 @@ import {
   type Album,
   type FeedItem,
   type FeedPeriod,
+  type FeedSource,
   type SortKey,
 } from '../../api/photos';
 import { spacesApi, type SpaceFeedItem } from '../../api/spaces';
@@ -1653,11 +1654,9 @@ const isFocusedScopeActive = computed(
 
 watch(
   isFocusedScopeActive,
-  (active, prev) => {
+  (active) => {
     if (active) {
       yandexLib.pauseBackgroundLoads?.();
-    } else if (prev === true && !isPhotosMock()) {
-      void yandexLib.ensureLoaded(false, activeYandexDateSort.value);
     }
   },
   { immediate: true, flush: 'sync' },
@@ -1668,7 +1667,16 @@ const isPhotoSectionWithYandex = computed(() =>
   && !props.externalFolderId
   && !isYandexMode.value
   && selectedPeople.value.length === 0
-  && props.activeSection !== 'trash',
+  && props.activeSection !== 'trash'
+  && props.activeSection !== 'favorites',
+);
+
+const isFavoritesSection = computed(() =>
+  !effectiveAlbumId.value
+  && !props.externalFolderId
+  && !isYandexMode.value
+  && selectedPeople.value.length === 0
+  && props.activeSection === 'favorites',
 );
 
 const supplementaryFeedItems = computed<ViewerMediaItem[] | null>(() => {
@@ -1676,15 +1684,8 @@ const supplementaryFeedItems = computed<ViewerMediaItem[] | null>(() => {
   if (effectiveAlbumId.value) {
     return albumYandexFeedItems.value.length > 0 ? albumYandexFeedItems.value : null;
   }
-  if (isPhotoSectionWithYandex.value) {
-    let list = yandexLib.items.value;
-    if (props.activeSection === 'photos') {
-      list = list.filter((item) => item.kind !== 'video');
-    } else if (props.activeSection === 'videos') {
-      list = list.filter((item) => item.kind === 'video');
-    } else if (props.activeSection === 'favorites') {
-      list = list.filter((item) => item.favorite);
-    }
+  if (isFavoritesSection.value) {
+    const list = yandexLib.items.value.filter((item) => item.favorite);
     return list.length > 0 ? list : null;
   }
   return null;
@@ -1860,10 +1861,6 @@ async function loadMoreYandexFolder(): Promise<void> {
 function onFeedReachEnd(): void {
   if (isYandexMode.value) {
     void loadMoreYandexFolder();
-    return;
-  }
-  if (isPhotoSectionWithYandex.value && yandexLib.hasMore.value) {
-    void yandexLib.loadMore();
   }
 }
 
@@ -1926,14 +1923,19 @@ watch(
 const feedParams = computed(() => {
   const base = view.feedParams.value;
   const filter = effectiveFeedFilter.value;
+  const sources: FeedSource[] =
+    isPhotoSectionWithYandex.value && filter !== 'fav' && isYandexAvailable.value
+      ? ['qspace', 'yandex']
+      : ['qspace'];
   if (!effectiveAlbumId.value) {
-    return base.filter === filter ? base : { ...base, filter };
+    return { ...base, filter, sources };
   }
   const filteredSort = base.sort.filter((s) => s.key !== 'album');
   const filteredLevels = base.levels.filter((k) => k !== 'album');
   return {
     ...base,
     filter,
+    sources,
     sort: filteredSort,
     levels: filteredLevels.length > 0 ? filteredLevels : (['date'] as SortKey[]),
     albumId: effectiveAlbumId.value,
@@ -2467,10 +2469,6 @@ watch(
       if (yandexHasMore.value) {
         void loadYandexMedia(props.externalYandexPath, false);
       }
-      return;
-    }
-    if (isPhotoSectionWithYandex.value && yandexLib.hasMore.value && !isPhotosMock()) {
-      void yandexLib.ensureLoaded(false, activeYandexDateSort.value);
     }
   },
 );
@@ -3635,9 +3633,6 @@ async function deleteYandexIds(ids: string[]): Promise<boolean> {
       ...removedPaths,
       ...(props.externalYandexPath ? [props.externalYandexPath] : []),
     ]);
-    if (!isFocusedScopeActive.value) {
-      void yandexLib.ensureLoaded(false, activeYandexDateSort.value);
-    }
     clearSelection();
     const removedIds = new Set([...removedPaths].map((p) => `${YANDEX_ID_PREFIX}${p}`));
     if (focusedId.value && removedIds.has(focusedId.value)) {
@@ -3647,6 +3642,9 @@ async function deleteYandexIds(ids: string[]): Promise<boolean> {
     if (panelId.value && removedIds.has(panelId.value)) panelId.value = null;
     if (props.externalYandexPath) {
       void loadYandexMedia(props.externalYandexPath, true);
+    } else {
+      feedRef.value?.removeItems?.([...removedIds]);
+      void feedRef.value?.refresh();
     }
     void refreshSidebarCounts();
   }
@@ -3715,9 +3713,6 @@ async function onViewerDelete(item: ViewerMediaItem): Promise<void> {
         path,
         ...(props.externalYandexPath ? [props.externalYandexPath] : []),
       ]);
-      if (!isFocusedScopeActive.value) {
-        void yandexLib.ensureLoaded(false, activeYandexDateSort.value);
-      }
     } else {
       await driveApi.trashFile(item.fileId);
     }
@@ -4010,11 +4005,6 @@ onMounted(() => {
   window.addEventListener('dragend', clearGalleryDropState);
   window.addEventListener('blur', clearGalleryDropState);
   window.addEventListener('drop', clearGalleryDropState);
-  if (!isPhotosMock()) {
-    if (!isFocusedScopeActive.value) {
-      void yandexLib.ensureLoaded(false, activeYandexDateSort.value);
-    }
-  }
   startupDeferTimer = setTimeout(() => {
     releaseStartupSecondary();
   }, STARTUP_DEFER_MS);
@@ -4025,6 +4015,7 @@ watch(
     () => yandexLib.items.value.map((i) => `${i.fileId}:${i.favorite ? 1 : 0}`).join('|'),
     () => yandexLib.photoCount?.value ?? 0,
     () => yandexLib.videoCount?.value ?? 0,
+    () => prefs.favorites.value.filter(isYandexFileId).join('|'),
   ],
   () => {
     if (startupSecondaryReleased) {
@@ -4058,9 +4049,7 @@ async function refreshSidebarCounts(): Promise<void> {
   const seq = ++countsSeq;
   const counts: GallerySidebarCounts = {};
   const loaded = feedRef.value?.orderedItems() ?? [];
-  const qspaceLoaded = loaded.filter((i) => !isYandexFileId(i.fileId));
-  const yAllSnapshot = yandexLib.items.value;
-  const yCountSnapshot = yAllSnapshot.length;
+  const unifiedSources: FeedSource[] = isYandexAvailable.value ? ['qspace', 'yandex'] : ['qspace'];
 
   const baseParams = {
     sort: [],
@@ -4079,70 +4068,62 @@ async function refreshSidebarCounts(): Promise<void> {
     && !isYandexMode.value
     && selectedPeople.value.length === 0;
 
-  let qspaceLibraryTotal: number | undefined;
+  let libraryTotal: number | undefined;
   if (typeof photosApi?.summary === 'function') {
     try {
-      qspaceLibraryTotal = sumGroups(await photosApi.summary({ ...baseParams, filter: 'all' }));
+      libraryTotal = sumGroups(await photosApi.summary({ ...baseParams, filter: 'all', sources: unifiedSources }));
     } catch {
       // Ignore summary count error
     }
   }
   if (seq !== countsSeq) return;
-  if (qspaceLibraryTotal === undefined && isAllSection && typeof lastFeedTotal === 'number') {
-    qspaceLibraryTotal = Math.max(0, lastFeedTotal - yCountSnapshot);
+  if (libraryTotal === undefined && isAllSection && typeof lastFeedTotal === 'number') {
+    libraryTotal = lastFeedTotal;
   }
-  if ((qspaceLibraryTotal === undefined || qspaceLibraryTotal === 0) && isAllSection && qspaceLoaded.length > 0) {
-    qspaceLibraryTotal = qspaceLoaded.length;
+  if ((libraryTotal === undefined || libraryTotal === 0) && isAllSection && loaded.length > 0) {
+    libraryTotal = loaded.length;
   }
 
-  let qspacePhotoTotal: number | undefined;
+  let photoTotal: number | undefined;
   let qspaceFavTotal: number | undefined;
-  let qspaceVidTotal: number | undefined;
-  if (qspaceLoaded.length > 0 && typeof qspaceLibraryTotal === 'number' && qspaceLoaded.length >= qspaceLibraryTotal && isAllSection) {
-    qspacePhotoTotal = qspaceLoaded.filter((i) => i.kind !== 'video').length;
-    qspaceFavTotal = qspaceLoaded.filter((i) => i.favorite).length;
-    qspaceVidTotal = qspaceLoaded.filter((i) => i.kind === 'video').length;
+  let vidTotal: number | undefined;
+  if (loaded.length > 0 && typeof libraryTotal === 'number' && loaded.length >= libraryTotal && isAllSection) {
+    photoTotal = loaded.filter((i) => i.kind !== 'video').length;
+    qspaceFavTotal = loaded.filter((i) => !isYandexFileId(i.fileId) && i.favorite).length;
+    vidTotal = loaded.filter((i) => i.kind === 'video').length;
   } else if (typeof photosApi?.summary === 'function') {
     const [photoRes, favRes, vidRes] = await Promise.allSettled([
-      photosApi.summary({ ...baseParams, filter: 'photo' }),
-      photosApi.summary({ ...baseParams, filter: 'fav' }),
-      photosApi.summary({ ...baseParams, filter: 'video' }),
+      photosApi.summary({ ...baseParams, filter: 'photo', sources: unifiedSources }),
+      photosApi.summary({ ...baseParams, filter: 'fav', sources: ['qspace'] }),
+      photosApi.summary({ ...baseParams, filter: 'video', sources: unifiedSources }),
     ]);
     if (seq !== countsSeq) return;
     if (photoRes.status === 'fulfilled') {
-      qspacePhotoTotal = sumGroups(photoRes.value);
+      photoTotal = sumGroups(photoRes.value);
     }
     if (favRes.status === 'fulfilled') {
       qspaceFavTotal = sumGroups(favRes.value);
     }
     if (vidRes.status === 'fulfilled') {
-      qspaceVidTotal = sumGroups(vidRes.value);
+      vidTotal = sumGroups(vidRes.value);
     }
   }
 
-  const yAll = yandexLib.items.value;
-  const yCount = yAll.length;
-  const yPhotoCount = yandexLib.photoCount?.value ?? yAll.filter((i) => i.kind !== 'video').length;
-  const yFavCount = yAll.filter((i) => i.favorite).length;
-  const yVidCount = yandexLib.videoCount?.value ?? yAll.filter((i) => i.kind === 'video').length;
+  const yFavCount = isYandexAvailable.value ? prefs.favorites.value.filter(isYandexFileId).length : 0;
 
-  if (typeof qspaceLibraryTotal === 'number') {
-    const combinedLibrary = qspaceLibraryTotal + yCount;
-    counts.library = combinedLibrary;
-    counts.recent = Math.min(24, combinedLibrary);
-  } else if (yCount > 0) {
-    counts.library = yCount;
-    counts.recent = Math.min(24, yCount);
+  if (typeof libraryTotal === 'number') {
+    counts.library = libraryTotal;
+    counts.recent = Math.min(24, libraryTotal);
   }
 
-  if (typeof qspacePhotoTotal === 'number' || yPhotoCount > 0) {
-    counts.photos = (qspacePhotoTotal ?? 0) + yPhotoCount;
+  if (typeof photoTotal === 'number') {
+    counts.photos = photoTotal;
   }
   if (typeof qspaceFavTotal === 'number' || yFavCount > 0) {
     counts.favorites = (qspaceFavTotal ?? 0) + yFavCount;
   }
-  if (typeof qspaceVidTotal === 'number' || yVidCount > 0) {
-    counts.videos = (qspaceVidTotal ?? 0) + yVidCount;
+  if (typeof vidTotal === 'number') {
+    counts.videos = vidTotal;
   }
 
   counts.people = resolvedPeople.value.length;
@@ -4394,9 +4375,6 @@ function refresh(opts?: { clearSelection?: boolean; invalidateFolders?: boolean 
       void loadAlbumName(effectiveAlbumId.value);
     }
     void feedRef.value?.refresh();
-  }
-  if (!isPhotosMock() && !isFocusedScopeActive.value) {
-    void yandexLib.ensureLoaded(false, activeYandexDateSort.value);
   }
   void refreshSidebarCounts();
   if (searchActive.value && searchQuery.value) {

@@ -158,19 +158,23 @@ describe('PhotosFeed', () => {
     getFolderMock.mockReset().mockResolvedValue({ folder: { name: 'Алтай' }, path: [] });
     isMockMode.mockReset().mockReturnValue(false);
     invalidateMock.mockReset();
-    vi.doMock('../../api/photos', () => ({
-      photosApi: {
-        summary: summaryMock,
-        items: itemsMock,
-        itemsAt: itemsAtMock,
-        albums: albumsMock,
-        getPreference: vi.fn().mockResolvedValue(null),
-        putPreference: vi.fn().mockResolvedValue(undefined),
-      },
-      renditionUrl: renditionMock,
-      invalidateRenditionToken: invalidateMock,
-      isPhotosMock: isMockMode,
-    }));
+    vi.doMock('../../api/photos', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('../../api/photos')>();
+      return {
+        ...actual,
+        photosApi: {
+          summary: summaryMock,
+          items: itemsMock,
+          itemsAt: itemsAtMock,
+          albums: albumsMock,
+          getPreference: vi.fn().mockResolvedValue(null),
+          putPreference: vi.fn().mockResolvedValue(undefined),
+        },
+        renditionUrl: renditionMock,
+        invalidateRenditionToken: invalidateMock,
+        isPhotosMock: isMockMode,
+      };
+    });
     vi.doMock('../../api/drive', async (importOriginal) => {
       const actual = await importOriginal<typeof import('../../api/drive')>();
       return { ...actual, driveApi: { getFolder: getFolderMock } };
@@ -1764,14 +1768,14 @@ describe('PhotosFeed', () => {
 
     const imgsBefore = w.findAll('img.pf-img').map((n) => n.element as HTMLImageElement);
     expect(imgsBefore).toHaveLength(2);
-    expect(imgsBefore.every((el) => el.getAttribute('src') === sharedUrl)).toBe(true);
+    expect(imgsBefore.every((el) => el.getAttribute('src')?.endsWith(sharedUrl))).toBe(true);
 
     // Unmount tile A while tile B remains mounted with the same previewSrc URL.
     await w.setProps({ externalItems: [itemB] });
     await settle();
 
     const remainingImg = w.get('img.pf-img').element as HTMLImageElement;
-    expect(remainingImg.getAttribute('src')).toBe(sharedUrl);
+    expect(remainingImg.getAttribute('src')).toContain(sharedUrl);
 
     // Switching externalFeedKey cancels tile B's mounted img by removing the src attribute (no bogus GET /).
     await w.setProps({ externalFeedKey: '/Other', externalItems: [] });
@@ -2936,5 +2940,97 @@ describe('PhotosFeed', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('yandex tile uses previewSrc via scheduler', async () => {
+    const yandexItems = Array.from({ length: 8 }, (_, i) =>
+      mkItem(i, {
+        fileId: `yandex:/Фото/y${i}.jpg`,
+        hash: `yh${i}`,
+        name: `y${i}.jpg`,
+        processed: false,
+        source: 'yandex',
+        previewSrc: `/api/yandex-disk/thumb?path=%2F%D0%A4%D0%BE%D1%82%D0%BE%2Fy${i}.jpg&size=M&t=tok${i}`,
+      }),
+    );
+    summaryMock.mockResolvedValue({
+      groups: [{ key: '2026-10', count: yandexItems.length }],
+    });
+    itemsAtMock.mockResolvedValue({ items: yandexItems });
+
+    const Feed = await load();
+    const w = mountFeed(Feed, { tileHeight: 180, aspectMode: 'square' });
+    await settle();
+
+    // Scheduler grants at most THUMB_MAX_CONCURRENT (6) concurrently
+    const imgsBeforeLoad = w.findAll('img.pf-img');
+    expect(imgsBeforeLoad).toHaveLength(6);
+    expect(renditionMock).not.toHaveBeenCalled();
+
+    const firstImg = w.get('[data-file-id="yandex:/Фото/y0.jpg"] img.pf-img');
+    expect(firstImg.attributes('src')).toContain('/api/yandex-disk/thumb?path=%2F%D0%A4%D0%BE%D1%82%D0%BE%2Fy0.jpg&size=M&t=tok0');
+    expect(firstImg.attributes('referrerpolicy')).toBeUndefined();
+
+    // Loading 2 granted tiles frees slots for the remaining 2
+    await imgsBeforeLoad[0]!.trigger('load');
+    await imgsBeforeLoad[1]!.trigger('load');
+    await settle();
+    expect(w.findAll('img.pf-img')).toHaveLength(8);
+    w.unmount();
+  });
+
+  it('segments: share bar is placed before its items arrive in feed', async () => {
+    const shareObj = {
+      rootFolderId: 'root',
+      rootName: 'Shared Root',
+      ownerId: 'u-alice',
+      ownerName: 'Alice',
+    };
+    const chunk0 = Array.from({ length: 200 }, (_, i) => mkItem(i));
+    const chunk1 = [
+      ...Array.from({ length: 50 }, (_, i) => mkItem(200 + i)),
+      ...Array.from({ length: 3 }, (_, i) => mkItem(250 + i, { share: shareObj })),
+    ];
+    let resolveChunk1!: (v: { items: FeedItem[] }) => void;
+    const chunk1Promise = new Promise<{ items: FeedItem[] }>((r) => {
+      resolveChunk1 = r;
+    });
+
+    summaryMock.mockResolvedValue({
+      groups: [
+        {
+          key: '2026-10',
+          count: 253,
+          segments: [
+            { key: 'own', count: 250 },
+            { key: 'root', count: 3, share: shareObj },
+          ],
+        },
+      ],
+    });
+    itemsAtMock.mockImplementation(async (_p, _g, _s, offset) => {
+      if (offset === 0) return { items: chunk0 };
+      return chunk1Promise;
+    });
+
+    const Feed = await load();
+    const w = mountFeed(Feed, { tileHeight: 160, aspectMode: 'square' });
+    await settle();
+
+    // Scroll down near where the share bar sits (~50 rows of 160px)
+    const totalBefore = parseFloat((w.get('.pf-sizer').element as HTMLElement).style.height);
+    await scrollTo(w, Math.max(0, totalBefore - VIEWPORT));
+    const shareBarBefore = w.find('.pf-row[data-kind="share"]');
+    expect(shareBarBefore.exists()).toBe(true);
+    const shareTopBefore = parseFloat((shareBarBefore.element as HTMLElement).style.top);
+
+    resolveChunk1({ items: chunk1 });
+    await settle();
+
+    const shareBarAfter = w.find('.pf-row[data-kind="share"]');
+    expect(shareBarAfter.exists()).toBe(true);
+    const shareTopAfter = parseFloat((shareBarAfter.element as HTMLElement).style.top);
+    expect(shareTopAfter).toBe(shareTopBefore);
+    w.unmount();
   });
 });
