@@ -43,4 +43,17 @@ describe('TextDocumentMobileMenu', () => {
     expect(hubMenu.emitted('download-file')).toHaveLength(1);
     hubMenu.unmount();
   });
+
+  it('shows download action in file mode without hub-only actions', async () => {
+    const fileMenu = mount(TextDocumentMobileMenu, {
+      props: { open: true, isOwner: true, fileMode: true, canDownload: true },
+    });
+    const buttons = Array.from(document.querySelectorAll<HTMLElement>('.text-doc-menu-item'));
+    expect(buttons).toHaveLength(1);
+    buttons[0]?.click();
+    await nextTick();
+    expect(fileMenu.emitted('download-file')).toHaveLength(1);
+    expect(fileMenu.emitted('share')).toBeUndefined();
+    fileMenu.unmount();
+  });
 });

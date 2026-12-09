@@ -9,7 +9,7 @@ import { fetchYandexContent, uploadYandexFile } from '../api/yandexDisk';
 import { currentUploadConflictDialog, resetUploadConflictDialogs } from '../composables/uploadConflictDialog';
 import { promptDialog } from '../composables/appDialog';
 import { useI18n } from '../composables/useI18n';
-import { clearMarkdownFileSourcesForTests, getMarkdownFileSource } from '../composables/useMarkdownFileSource';
+import { clearMarkdownFileSourcesForTests, encodeFileSourceKey, getMarkdownFileSource } from '../composables/useMarkdownFileSource';
 import { setShowFilesInTree } from '../composables/useExplorerLayoutPrefs';
 
 enableAutoUnmount(afterEach);
@@ -148,7 +148,7 @@ describe('DashboardView Markdown viewer integration', () => {
     vm.openDriveMarkdown({ id: 'f-shared-md', name: 'Shared Note.md', folderId: 'folder-shared' });
     await flushPromises();
 
-    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: 'drive-file:f-shared-md' } });
+    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: encodeFileSourceKey('drive-file:f-shared-md') } });
     const source = getMarkdownFileSource('drive-file:f-shared-md');
     expect(source).not.toBeNull();
     expect(source?.openAsDocumentMode).toBe('import');
@@ -194,6 +194,20 @@ describe('DashboardView Markdown viewer integration', () => {
     wrapper.unmount();
   });
 
+  it('keeps Import available when binding a writable-looking .md is refused with 403', async () => {
+    useI18n().setLocale('ru');
+    vi.mocked(driveApi.bindDriveFileToTextDocument).mockRejectedValueOnce(Object.assign(new Error('Forbidden'), { status: 403 }));
+    const wrapper = mount(DashboardView, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    await flushPromises();
+    await (wrapper.vm as any).openDriveMarkdown({ id: 'f-403-md', name: 'Shared.md', folderId: 'folder-own' });
+    await flushPromises();
+    const source = getMarkdownFileSource('drive-file:f-403-md');
+    expect(source?.openAsDocumentMode).toBe('import');
+    expect(source?.openAsDocument).toBeTypeOf('function');
+  });
+
   it('guards double-clicks on writable drive .md while bind is in flight and falls back to read-only markdown-file with toast on bind failure', async () => {
     useI18n().setLocale('ru');
     let resolveBind!: (val: any) => void;
@@ -221,7 +235,7 @@ describe('DashboardView Markdown viewer integration', () => {
     await vm.openDriveMarkdown({ id: 'f-fail-md', name: 'Broken.md', folderId: 'folder-own' });
     await flushPromises();
 
-    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: 'drive-file:f-fail-md' } });
+    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: encodeFileSourceKey('drive-file:f-fail-md') } });
     const failSource = getMarkdownFileSource('drive-file:f-fail-md');
     expect(failSource).not.toBeNull();
     expect(failSource?.openAsDocument).toBeUndefined();
@@ -237,7 +251,7 @@ describe('DashboardView Markdown viewer integration', () => {
     await vm.openDriveMarkdown({ id: 'f-bytes-md', name: 'Pending.md', folderId: 'folder-own' });
     await flushPromises();
 
-    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: 'drive-file:f-bytes-md' } });
+    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: encodeFileSourceKey('drive-file:f-bytes-md') } });
     const bytesSource = getMarkdownFileSource('drive-file:f-bytes-md');
     expect(bytesSource).not.toBeNull();
     expect(bytesSource?.openAsDocument).toBeUndefined();
@@ -383,7 +397,7 @@ describe('DashboardView Markdown viewer integration', () => {
     });
     await flushPromises();
 
-    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: 'yandex:/notes.md' } });
+    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: encodeFileSourceKey('yandex:/notes.md') } });
     const source = getMarkdownFileSource('yandex:/notes.md');
     expect(source).not.toBeNull();
     expect(await source!.loadText()).toBe('# Yandex Note');

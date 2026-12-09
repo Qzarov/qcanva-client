@@ -207,7 +207,7 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
       },
     });
     const nameTexts = table.findAll('.exp-name-text').map((el) => el.text());
-    expect(nameTexts).toEqual(['Draft', 'Report', 'v1.2']);
+    expect(nameTexts).toEqual(['Draft', 'Report.pdf', 'v1.2']);
     expect(table.findAll('.exp-row')[0]?.text()).toContain('Документ');
 
     const resCard = mount(DashboardResourceCard, {
@@ -258,9 +258,16 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
       limit: 60,
       nextOffset: null,
     });
-    const createUrlSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:http://localhost/space-doc-md');
+    const downloadedBlobs: Blob[] = [];
+    const downloadedNames: string[] = [];
+    const createUrlSpy = vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      downloadedBlobs.push(blob as Blob);
+      return 'blob:http://localhost/space-doc-md';
+    });
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
-    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloadedNames.push(this.download);
+    });
     const spaceWrapper = mount(DashboardSpace, {
       props: { spaceId: 'space-dl-1', viewMode: 'grid', meId: 'u-1', folderOptions: [] },
     });
@@ -271,6 +278,14 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     await spaceWrapper.get('[data-explorer-context-menu] [data-ctx-action="download"]').trigger('click');
     await flushPromises();
     expect(textDocuments.getMarkdown).toHaveBeenCalledWith('doc-sp-1');
+    expect(downloadedNames).toEqual(['Doc.md']);
+    expect(downloadedBlobs).toHaveLength(1);
+    const downloadedText = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsText(downloadedBlobs[0]!);
+    });
+    expect(downloadedText).toBe('---\nqspace_id: doc-sp-1\n---\n\nBody');
     clickSpy.mockRestore();
     createUrlSpy.mockRestore();
   });

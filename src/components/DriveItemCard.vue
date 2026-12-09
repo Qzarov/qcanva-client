@@ -38,7 +38,7 @@
         <Image v-else-if="isImageItem(item)" :size="16" class="drive-file-inline-icon" aria-hidden="true" />
         <ResourceIcon v-else-if="item.kind !== 'file' || isMarkdownItem(item)" :kind="isMarkdownItem(item) ? 'text-document' : item.kind" :size="16" aria-hidden="true" />
         <span v-else class="drive-ext-badge drive-ext-badge-sm">{{ getFileExtension(item.name) }}</span>
-        <span class="drive-card-name" :title="item.name">{{ isFileLike(item) ? displayFileName(item.name) : item.name }}</span>
+        <span class="drive-card-name" :title="item.name">{{ isMarkdownItem(item) ? displayFileName(item.name) : item.name }}</span>
         <DriveItemActionsMenu
           :item="item"
           :active="menuActive"
@@ -105,7 +105,6 @@ function onThumbError(): void {
   emit('thumb-error');
 }
 
-const isFileLike = (item: DriveItem) => item.kind === 'file' || item.kind === 'photo' || item.kind === 'video';
 const isImageItem = (item: DriveItem) => item.kind === 'photo' || (item.kind === 'file' && !!item.mime?.startsWith('image/'));
 const isVideoItem = (item: DriveItem) => item.kind === 'video' || (item.kind === 'file' && !!item.mime?.startsWith('video/'));
 const isMediaItem = (item: DriveItem) => isImageItem(item) || isVideoItem(item);

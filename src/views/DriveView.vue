@@ -141,9 +141,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { marked } from 'marked';
-import { textDocuments } from '../api/client';
-import { driveApi, resolveDownloadUrl, type DriveItem } from '../api/drive';
+import { isAuthenticated, textDocuments } from '../api/client';
+import { downloadDriveFile, driveApi, resolveDownloadUrl, type DriveItem } from '../api/drive';
 import { useDashboardActionRunner } from '../composables/useDashboardActionRunner';
 import type { ShareTargetType } from '../api/shares';
 import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
@@ -151,8 +150,8 @@ import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useI18n } from '../composables/useI18n';
 import { useToast } from '../composables/useToast';
 import DriveFileProperties from '../components/DriveFileProperties.vue';
-import { registerMarkdownFileSource } from '../composables/useMarkdownFileSource';
-import { fetchMarkdownTextFromUrl, isFileBytesUnavailableError } from '../documents/markdown-viewer';
+import { encodeFileSourceKey, registerMarkdownFileSource } from '../composables/useMarkdownFileSource';
+import { fetchMarkdownTextFromUrl, isFileBytesUnavailableError, renderMarkdownForEditor } from '../documents/markdown-viewer';
 import DriveUploadPanel from '../components/DriveUploadPanel.vue';
 import DriveUploadOverlay from '../components/DriveUploadOverlay.vue';
 import DriveHeader from '../components/DriveHeader.vue';
@@ -223,8 +222,14 @@ const router = useRouter();
 const { feedback, setFeedback } = useDashboardActionRunner();
 const { show: showToast } = useToast();
 const openingMarkdownIds = new Set<string>();
+const driveOrigin = () => route.fullPath;
+const isForbiddenError = (err: unknown): boolean => (err as { status?: number } | null)?.status === 403;
 
-const isMarkdownWritable = (): boolean => {
+const isMarkdownWritable = (item: DriveItem): boolean => {
+  const itemFolderId = (item as { folderId?: string | null }).folderId ?? item.parentId ?? null;
+  // The loaded folder's role only speaks for items that live in that folder;
+  // an item from another folder (all-drive search) is tried and falls back on 403.
+  if (itemFolderId && itemFolderId !== currentFolderId.value) return true;
   const folderRole = folderInfo.value?.folder?.role;
   return currentFolderId.value === 'root'
     || !folderRole
@@ -241,29 +246,31 @@ function openDriveMarkdownFile(item: DriveItem, options: { allowImport: boolean 
       const res = await driveApi.getDownloadLink(item.id);
       return fetchMarkdownTextFromUrl(resolveDownloadUrl(res.url));
     },
-    download: () => onDownloadFile(item),
+    download: async () => {
+      await downloadDriveFile(item.id, item.name);
+    },
     ...(options.allowImport
       ? {
           openAsDocumentMode: 'import' as const,
           openAsDocument: async (content: string, title: string) => {
             const created = await textDocuments.create({ title, folderId: null });
-            await textDocuments.replaceContent?.(created.id, { html: marked.parse(content, { async: false }) as string });
-            router.push(`/docs/${created.slug || created.id}`);
+            await textDocuments.replaceContent?.(created.id, { html: renderMarkdownForEditor(content) });
+            router.push({ path: `/docs/${created.slug || created.id}`, query: { from: driveOrigin() } });
           },
         }
       : {}),
   });
-  router.push({ name: 'markdown-file', params: { key } });
+  router.push({ name: 'markdown-file', params: { key: encodeFileSourceKey(key) }, query: { from: driveOrigin() } });
 }
 
 async function openDriveMarkdownAsDocument(item: DriveItem): Promise<void> {
   const bound = await driveApi.bindDriveFileToTextDocument(item.id);
   void loadCurrentFolder();
-  router.push(`/docs/${bound.slug || bound.id}`);
+  router.push({ path: `/docs/${bound.slug || bound.id}`, query: { from: driveOrigin() } });
 }
 
 async function openDriveMarkdown(item: DriveItem): Promise<void> {
-  if (isMarkdownWritable()) {
+  if (isMarkdownWritable(item)) {
     if (openingMarkdownIds.has(item.id)) return;
     openingMarkdownIds.add(item.id);
     try {
@@ -272,7 +279,7 @@ async function openDriveMarkdown(item: DriveItem): Promise<void> {
       const msg = isFileBytesUnavailableError(err) ? t('markdownBytesUnavailable') : t('markdownBindFailed');
       setFeedback('error', msg);
       showToast(msg, 'error');
-      openDriveMarkdownFile(item, { allowImport: false });
+      openDriveMarkdownFile(item, { allowImport: isForbiddenError(err) && isAuthenticated() });
     } finally {
       openingMarkdownIds.delete(item.id);
     }

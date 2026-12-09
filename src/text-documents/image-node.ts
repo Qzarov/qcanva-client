@@ -1,12 +1,32 @@
 import { Extension } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { resolveResourceImageUrl } from '../canvas/imageUrls';
+import { API_BASE, isResourceImageUrl, resolveResourceImageUrl } from '../canvas/imageUrls';
+import { isSafeMarkdownImageSrc } from '../documents/markdown-viewer';
 
 export interface ImageNodeViewConfig {
   getDocumentId: () => string;
   getImageToken: () => string;
   onImageError: (imageId: string, src?: string | null) => Promise<boolean>;
+}
+
+function isExternalHttpImageUrl(url: string): boolean {
+  const trimmed = url.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return false;
+  if (isResourceImageUrl(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (typeof window !== 'undefined' && window.location?.origin && window.location.origin !== 'null') {
+      if (parsed.origin === window.location.origin) return false;
+    }
+    if (/^https?:\/\//i.test(API_BASE)) {
+      const apiOrigin = new URL(API_BASE).origin;
+      if (parsed.origin === apiOrigin) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function createImageNodeView(config: ImageNodeViewConfig) {
@@ -21,8 +41,19 @@ export function createImageNodeView(config: ImageNodeViewConfig) {
 
     const paint = () => {
       const rawSrc = (current.attrs.src as string) || '';
-      const token = config.getImageToken();
-      dom.src = getMappedSrc(rawSrc, token);
+      if (!isSafeMarkdownImageSrc(rawSrc)) {
+        dom.removeAttribute('src');
+        dom.removeAttribute('referrerpolicy');
+      } else {
+        const token = config.getImageToken();
+        const mapped = getMappedSrc(rawSrc, token);
+        dom.src = mapped;
+        if (isExternalHttpImageUrl(mapped)) {
+          dom.referrerPolicy = 'no-referrer';
+        } else {
+          dom.removeAttribute('referrerpolicy');
+        }
+      }
       if (current.attrs.alt) dom.alt = current.attrs.alt;
       else dom.removeAttribute('alt');
       if (current.attrs.title) dom.title = current.attrs.title;
@@ -31,11 +62,17 @@ export function createImageNodeView(config: ImageNodeViewConfig) {
 
     dom.addEventListener('error', async () => {
       const rawSrc = (current.attrs.src as string) || '';
-      if (!rawSrc) return;
+      if (!rawSrc || !isSafeMarkdownImageSrc(rawSrc)) return;
       const refreshed = await config.onImageError(rawSrc, dom.src);
       if (refreshed) {
         const nextToken = config.getImageToken();
-        dom.src = getMappedSrc(rawSrc, nextToken);
+        const mapped = getMappedSrc(rawSrc, nextToken);
+        dom.src = mapped;
+        if (isExternalHttpImageUrl(mapped)) {
+          dom.referrerPolicy = 'no-referrer';
+        } else {
+          dom.removeAttribute('referrerpolicy');
+        }
       }
     });
 

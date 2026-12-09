@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearToken } from '../api/client';
 import { driveApi } from '../api/drive';
 import { yandexDisk } from '../api/yandexDisk';
 import {
   clearMarkdownFileSourcesForTests,
+  decodeFileSourceKey,
+  encodeFileSourceKey,
   getMarkdownFileSource,
   registerMarkdownFileSource,
   restoreMarkdownFileSource,
@@ -127,6 +130,40 @@ describe('useMarkdownFileSource', () => {
     expect(await restoreMarkdownFileSource('')).toBeNull();
     expect(await restoreMarkdownFileSource('drive-file:')).toBeNull();
     expect(await restoreMarkdownFileSource('yandex:')).toBeNull();
-    expect(await restoreMarkdownFileSource('q:file:f-1')).toBeNull();
+    expect(await restoreMarkdownFileSource('q:file:')).toBeNull();
+    expect(await restoreMarkdownFileSource('other:thing')).toBeNull();
+  });
+
+  it('restores a Q Space drive file from a q:file key', async () => {
+    vi.mocked(driveApi.getFileMeta).mockResolvedValue({ id: 'f-1', name: 'Architecture.md', updatedAt: '2026-12-01T10:00:00Z' } as never);
+    const source = await restoreMarkdownFileSource('q:file:f-1');
+    expect(source?.name).toBe('Architecture.md');
+    expect(source?.key).toBe('q:file:f-1');
+  });
+
+  it('encodes keys into a URL-safe segment and decodes them back', () => {
+    for (const key of ['yandex:/a/b.md', 'drive-file:f-1', 'q:file:x', 'yandex:/Папка/файл ёж.md', 'a+b/c?d=e']) {
+      const encoded = encodeFileSourceKey(key);
+      expect(encoded).toMatch(/^[A-Za-z0-9_-]+$/);
+      expect(decodeFileSourceKey(encoded)).toBe(key);
+    }
+    expect(decodeFileSourceKey('')).toBe('');
+    expect(decodeFileSourceKey('not base64!')).toBe('');
+  });
+
+  it('caps the registry at 50 entries and drops the oldest', () => {
+    for (let i = 0; i < 55; i += 1) {
+      registerMarkdownFileSource({ key: `k${i}`, name: `${i}.md`, loadText: async () => '', download: () => {} });
+    }
+    expect(getMarkdownFileSource('k0')).toBeNull();
+    expect(getMarkdownFileSource('k4')).toBeNull();
+    expect(getMarkdownFileSource('k5')).not.toBeNull();
+    expect(getMarkdownFileSource('k54')).not.toBeNull();
+  });
+
+  it('clears the registry when auth is cleared', () => {
+    registerMarkdownFileSource({ key: 'k', name: 'k.md', loadText: async () => '', download: () => {} });
+    clearToken();
+    expect(getMarkdownFileSource('k')).toBeNull();
   });
 });

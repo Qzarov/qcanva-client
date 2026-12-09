@@ -708,11 +708,11 @@ import TextDocumentSlashMenu from '../components/TextDocumentSlashMenu.vue';
 import TextDocumentMentionMenu from '../components/TextDocumentMentionMenu.vue';
 import TextDocumentBubbleMenu from '../components/TextDocumentBubbleMenu.vue';
 import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Code2, Columns3, Copy, Download, ExternalLink, FileText, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, RotateCcw, Rows3, Save, Trash2, Undo2, Unlink } from '@lucide/vue';
-import { marked } from 'marked';
 import { safeFileName } from '../dashboard/archive';
 import { displayFileName, isMarkdownFile } from '../dashboard/thumb-kinds';
-import { downloadMarkdownBlob, extractMarkdownErrorInfo } from '../documents/markdown-viewer';
+import { downloadMarkdownBlob, extractMarkdownErrorInfo, renderMarkdownForEditor } from '../documents/markdown-viewer';
 import {
+  decodeFileSourceKey,
   getMarkdownFileSource,
   restoreMarkdownFileSource,
   type MarkdownViewerItem,
@@ -730,9 +730,10 @@ export default defineComponent({
     const folderId = ref<string | null>(null);
     const { backTarget } = useResourceBackTarget();
     const rawFileKey = route.name === 'markdown-file' ? route.params.key : null;
-    const fileKey = rawFileKey !== null && rawFileKey !== undefined
+    const encodedFileKey = rawFileKey !== null && rawFileKey !== undefined
       ? (Array.isArray(rawFileKey) ? String(rawFileKey[0] ?? '') : String(rawFileKey))
       : null;
+    const fileKey = encodedFileKey !== null ? decodeFileSourceKey(encodedFileKey) : null;
     const isFileMode = fileKey !== null;
     const id = isFileMode ? '' : ((route.params.id as string) || '');
     const resolvedId = ref(id);
@@ -1548,13 +1549,22 @@ export default defineComponent({
       return [...docItems, ...fileItems];
     };
 
+    const mentionBindsInFlight = new Set<string>();
+
     async function handleMentionDriveFile(ed: Editor, range: Range, fileId: string, fallbackTitle: string) {
       if (!canEditContent.value) return;
+      cancelMentionMenu();
+      if (mentionBindsInFlight.has(fileId)) return;
+      mentionBindsInFlight.add(fileId);
       const rangeTracker = trackRange(ed, range);
       try {
         const bound = await driveApi.bindDriveFileToTextDocument(fileId);
         const mappedRange = rangeTracker.resolve();
         rangeTracker.stop();
+        if (ed.isDestroyed || !ed.isEditable || !canEditContent.value) return;
+        const docSize = ed.state.doc.content.size;
+        if (mappedRange.from < 0 || mappedRange.to > docSize || mappedRange.from >= mappedRange.to) return;
+        if (ed.state.doc.textBetween(mappedRange.from, mappedRange.from + 1, '\n', '\n') !== '@') return;
         const label = bound.title || fallbackTitle;
         insertMentionAtRange(ed, mappedRange, { id: bound.id, label });
         mentionResolutions.set(bound.id, { id: bound.id, title: label, accessible: true, deleted: false });
@@ -1564,6 +1574,8 @@ export default defineComponent({
         rangeTracker.stop();
         cancelMentionMenu();
         showToast(t('mentionBindFailed'), 'error');
+      } finally {
+        mentionBindsInFlight.delete(fileId);
       }
     }
 
@@ -2090,7 +2102,7 @@ export default defineComponent({
 
     function applyMarkdownHtmlToEditor(text: string) {
       const normalized = (text ?? '').replace(/^\uFEFF/, '');
-      const html = normalized.trim() ? (marked.parse(normalized, { async: false }) as string) : '';
+      const html = normalized.trim() ? (renderMarkdownForEditor(normalized)) : '';
       fileParsedHtml.value = html;
       const currentEditor = editor.value;
       if (currentEditor?.commands?.setContent) {
@@ -2139,6 +2151,10 @@ export default defineComponent({
         } catch (err) {
           showToast(err instanceof Error && err.message ? err.message : t('driveDownloadLinkFailed'), 'error');
         }
+        return;
+      }
+      if (sourceHasLoaded.value && isSourceDirty.value) {
+        downloadMarkdownBlob(sourceDraftContent.value, safeFileName(title.value, t('untitledDocument')));
         return;
       }
       try {
@@ -2470,7 +2486,7 @@ export default defineComponent({
           if (
             (to?.name === 'text-document' &&
               (to.params?.id === resolvedId.value || (slug.value && to.params?.id === slug.value))) ||
-            (isFileMode && to?.name === 'markdown-file' && to.params?.key === fileKey)
+            (isFileMode && to?.name === 'markdown-file' && to.params?.key === encodedFileKey)
           ) {
             return true;
           }

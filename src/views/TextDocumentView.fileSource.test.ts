@@ -8,9 +8,11 @@ import { driveApi } from '../api/drive';
 import { useI18n } from '../composables/useI18n';
 import {
   clearMarkdownFileSourcesForTests,
+  encodeFileSourceKey,
   registerMarkdownFileSource,
   type MarkdownViewerItem,
 } from '../composables/useMarkdownFileSource';
+import { yandexDisk } from '../api/yandexDisk';
 import { markResourceOpened } from '../composables/useRecentResource';
 import TextDocumentView from './TextDocumentView.vue';
 
@@ -107,6 +109,7 @@ vi.mock('../api/client', () => ({
   getAccessToken: vi.fn(() => 'tok'),
   getCurrentUser: vi.fn(() => ({ id: 'user-1', email: 'owner@example.com' })),
   isAuthenticated: vi.fn(() => true),
+  onAuthCleared: vi.fn(() => () => {}),
   request: vi.fn(),
   setToken: vi.fn(),
   uploadImage: vi.fn(),
@@ -119,6 +122,11 @@ vi.mock('../api/client', () => ({
     putMarkdown: vi.fn(),
   },
 }));
+
+vi.mock('../api/yandexDisk', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/yandexDisk')>();
+  return { ...actual, yandexDisk: { ...actual.yandexDisk, downloadLink: vi.fn() } };
+});
 
 vi.mock('../api/drive', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/drive')>();
@@ -168,8 +176,9 @@ vi.mock('../composables/useToast', () => ({
 async function mountFileView(item?: MarkdownViewerItem, keyOverride?: string) {
   const key = item ? registerMarkdownFileSource(item) : (keyOverride ?? 'unknown:missing');
   routeState.name = 'markdown-file';
-  routeState.params = { key };
-  routeState.fullPath = `/docs/file/${encodeURIComponent(key)}`;
+  const encoded = encodeFileSourceKey(key);
+  routeState.params = { key: encoded };
+  routeState.fullPath = `/docs/file/${encoded}`;
   routeState.query = {};
 
   const wrapper = mount(TextDocumentView, {
@@ -402,7 +411,7 @@ describe('TextDocumentView file mode (markdown-file)', () => {
   });
 
   it('shows unavailable state with markdownFileUnavailable and back button when source cannot be found or restored', async () => {
-    const wrapper = await mountFileView(undefined, 'q:file:nonexistent');
+    const wrapper = await mountFileView(undefined, 'unknown:missing');
 
     const errorEl = wrapper.get('[data-text-doc-file-error]');
     expect(errorEl.text()).toContain('Файл недоступен');
@@ -447,6 +456,40 @@ describe('TextDocumentView file mode (markdown-file)', () => {
     await flushPromises();
     expect((wrapper.get('[data-text-doc-source-input]').element as HTMLTextAreaElement).readOnly).toBe(true);
     expect(wrapper.find('[data-text-doc-source-save]').exists()).toBe(false);
+
+    wrapper.unmount();
+  });
+
+  it('restores a Q Space drive file from a q:file key', async () => {
+    vi.mocked(driveApi.getFileMeta).mockResolvedValue({
+      id: 'sp-1',
+      name: 'Space Note.md',
+      updatedAt: '2026-12-01T10:00:00Z',
+    } as never);
+    vi.mocked(driveApi.getDownloadLink).mockResolvedValue({ url: '/api/drive/files/sp-1?token=tok', expiresAt: '' });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('# From Space', { status: 200 }));
+
+    const wrapper = await mountFileView(undefined, 'q:file:sp-1');
+
+    expect(driveApi.getFileMeta).toHaveBeenCalledWith('sp-1');
+    expect(wrapper.find('[data-text-doc-file-error]').exists()).toBe(false);
+    expect(wrapper.get('.text-doc-title-page-readonly').text()).toBe('Space Note');
+    expect(tiptapMock.setContent).toHaveBeenCalledWith(expect.stringContaining('<h1>From Space</h1>'), false);
+
+    wrapper.unmount();
+  });
+
+  it('restores an encoded yandex key containing slashes', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('# Yandex Body', { status: 200 }));
+    vi.mocked(yandexDisk.downloadLink).mockResolvedValue({ href: 'https://downloader.example/file' } as never);
+
+    const wrapper = await mountFileView(undefined, 'yandex:/a/b.md');
+
+    expect(routeState.params.key).not.toMatch(/[/:]/);
+    expect(yandexDisk.downloadLink).toHaveBeenCalledWith('/a/b.md');
+    expect(wrapper.find('[data-text-doc-file-error]').exists()).toBe(false);
+    expect(wrapper.get('.text-doc-title-page-readonly').text()).toBe('b');
+    expect(tiptapMock.setContent).toHaveBeenCalledWith(expect.stringContaining('<h1>Yandex Body</h1>'), false);
 
     wrapper.unmount();
   });
