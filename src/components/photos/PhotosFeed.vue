@@ -1,20 +1,3 @@
-<script lang="ts">
-const MAX_LOADED_EXTERNAL_THUMBS = 2000;
-const loadedExternalThumbs = new Set<string>();
-
-function touchLoadedExternalThumb(url: string): void {
-  if (loadedExternalThumbs.has(url)) {
-    loadedExternalThumbs.delete(url);
-  }
-  loadedExternalThumbs.add(url);
-  while (loadedExternalThumbs.size > MAX_LOADED_EXTERNAL_THUMBS) {
-    const oldest = loadedExternalThumbs.values().next().value;
-    if (oldest === undefined) break;
-    loadedExternalThumbs.delete(oldest);
-  }
-}
-</script>
-
 <script setup lang="ts">
 import {
   computed,
@@ -29,6 +12,7 @@ import {
   watch,
 } from 'vue';
 import {
+  encodeFeedOffsetCursor,
   invalidateRenditionToken,
   isPhotosMock,
   photosApi,
@@ -60,6 +44,9 @@ import { usePhotosView, type CaptionKey } from './usePhotosView';
 import {
   anchorAt,
   computeLayout,
+  FEED_CHUNK_SIZE,
+  unitFromList,
+  type UnitData,
   H1_HEIGHT,
   MAX_TILES_PER_ROW,
   restoreAnchor,
@@ -69,6 +56,15 @@ import {
   type LayoutGroup,
   type Row,
 } from './photoGridLayout';
+import {
+  createThumbScheduler,
+  THUMB_FLING_VELOCITY,
+  THUMB_MAX_CONCURRENT,
+  THUMB_RETRY_DELAY_MS,
+  THUMB_SETTLE_MS,
+  type ThumbTask,
+} from './thumbScheduler';
+import { thumbhashDataUrl } from './thumbhashPlaceholder';
 import {
   compareFolderHierarchy,
   dateGroupTitle,
@@ -153,18 +149,19 @@ const emit = defineEmits<{
   (e: 'summary', totalCount: number): void;
   (e: 'units-loaded'): void;
   (e: 'reach-end'): void;
+  (e: 'first-screen-ready'): void;
 }>();
 
 /** Thumbnail row height fallback per discrete tile preset, px. */
 const TILE_ROW_HEIGHT = { s: 110, m: 170, l: 250 } as const;
 const GALLERY_WALL_GAP = 2;
-const PAGE_SIZE = 200;
 /** Header band the sticky group title covers; the anchor line sits right below it. */
 const STICKY_OFFSET = H1_HEIGHT;
 /** Height of the floating gallery topbar (.dp-top, matches --dp-top-h: 50px). */
 const TOP_BAR_H = 50;
 const MAX_PENDING_PAGES = 25;
 const MAX_CONCURRENT = 4;
+const MAX_CHUNK_CONCURRENT = 2;
 const JUMP_DEBOUNCE_MS = 80;
 const SCROLL_IDLE_DEBOUNCE_MS = 80;
 
@@ -191,8 +188,8 @@ const supplementaryGroups = shallowRef<FeedGroup[]>([]);
 const supplementaryByUnit = shallowRef(new Map<string, FeedItem[]>());
 /** Params the displayed groups and items belong to (props.params may be ahead while loading). */
 const appliedParams = shallowRef<FeedParams>(props.params);
-const items = shallowRef(new Map<string, FeedItem[]>());
-const cursors = new Map<string, string | null>();
+type MutableUnitState = { count: number; chunks: Map<number, FeedItem[]> };
+const units = shallowRef(new Map<string, MutableUnitState>());
 const inflight = new Map<string, Promise<void>>();
 const failed = new Set<string>();
 let epoch = 0;
@@ -204,19 +201,33 @@ const unitEnd = new Map<string, number>();
 const h1Rows = shallowRef<Row[]>([]);
 const groupTopList = shallowRef<Array<{ key: string; top: number; height: number }>>([]);
 
-const MAX_EXTERNAL_THUMB_CONCURRENCY = 8;
 const MAX_LOADED_TILE_IMG_IDS = 4000;
 
 const thumbs = shallowReactive(new Map<string, string | null>());
-const thumbRequested = new Set<string>();
-const externalThumbFailed = shallowReactive(new Set<string>());
-const activeExternalThumbs = reactive(new Set<string>());
-let externalThumbQueue: string[] = [];
+const thumbFetching = new Set<string>();
+const thumbFailed = shallowReactive(new Set<string>());
+const thumbGrantVersion = ref(0);
+let firstScreenReadyEmitted = false;
+let visibleTaskItems = new Map<string, FeedItem>();
+const THUMB_FADE_SETTLE_MS = 200;
 const loadedTileImgIds = reactive(new Set<string>());
+const settledTileImgIds = reactive(new Set<string>());
+const tileFadeTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const folderNames = shallowReactive(new Map<string, string>());
 const folderRequested = new Set<string>();
 const albumNames = shallowRef(new Map<string, string>());
 let albumsRequested = false;
+
+const thumbScheduler = createThumbScheduler({
+  maxConcurrent: THUMB_MAX_CONCURRENT,
+  flingVelocityPxPerMs: THUMB_FLING_VELOCITY,
+  settleMs: THUMB_SETTLE_MS,
+  retryDelayMs: THUMB_RETRY_DELAY_MS,
+  onChange: () => {
+    thumbGrantVersion.value += 1;
+    requestGrantedThumbs();
+  },
+});
 
 const storageFolderMap = computed(() => {
   const byId = new Map<string, StorageFolderEntry>();
@@ -317,14 +328,57 @@ function unitKeyOf(row: Row): string {
   return unitKey(row.groupKey, row.subKey);
 }
 
+function chunkKey(uk: string, chunk: number): string {
+  return `${uk}#${chunk}`;
+}
+
+function totalChunksFor(count: number): number {
+  return Math.ceil(Math.max(0, count) / FEED_CHUNK_SIZE);
+}
+
+function isUnitFullyLoaded(u: MutableUnitState | undefined, expectedCount: number): boolean {
+  if (expectedCount <= 0) return true;
+  if (!u) return false;
+  const n = totalChunksFor(u.count);
+  for (let c = 0; c < n; c++) {
+    if (!u.chunks.has(c)) return false;
+  }
+  return true;
+}
+
+function unitLoadedList(u: MutableUnitState | undefined): FeedItem[] {
+  if (!u || u.chunks.size === 0) return [];
+  if (u.chunks.size === 1) {
+    const only = u.chunks.values().next().value;
+    return only ? only : [];
+  }
+  const keys = [...u.chunks.keys()].sort((a, b) => a - b);
+  const out: FeedItem[] = [];
+  for (const c of keys) {
+    const list = u.chunks.get(c);
+    if (list) out.push(...list);
+  }
+  return out;
+}
+
+function unitFromListMutable(list: FeedItem[]): MutableUnitState {
+  const chunks = new Map<number, FeedItem[]>();
+  for (let i = 0; i * FEED_CHUNK_SIZE < list.length; i++) {
+    chunks.set(i, list.slice(i * FEED_CHUNK_SIZE, (i + 1) * FEED_CHUNK_SIZE));
+  }
+  return { count: list.length, chunks };
+}
+
 function flattenItems(): FeedItem[] {
   const seen = new Set<string>();
   const out: FeedItem[] = [];
-  for (const list of items.value.values()) {
-    for (const it of list) {
-      if (seen.has(it.fileId)) continue;
-      seen.add(it.fileId);
-      out.push(it);
+  for (const u of units.value.values()) {
+    for (const list of u.chunks.values()) {
+      for (const it of list) {
+        if (seen.has(it.fileId)) continue;
+        seen.add(it.fileId);
+        out.push(it);
+      }
     }
   }
   for (const list of supplementaryByUnit.value.values()) {
@@ -338,9 +392,12 @@ function flattenItems(): FeedItem[] {
 }
 
 function findItem(fileId: string): FeedItem | null {
-  for (const list of items.value.values()) {
-    const it = list.find((i) => i.fileId === fileId);
-    if (it) return it;
+  if (!fileId) return null;
+  for (const u of units.value.values()) {
+    for (const list of u.chunks.values()) {
+      const it = list.find((i) => i.fileId === fileId);
+      if (it) return it;
+    }
   }
   for (const list of supplementaryByUnit.value.values()) {
     const it = list.find((i) => i.fileId === fileId);
@@ -375,10 +432,13 @@ const hasActiveFolderFilter = computed(
   () => Boolean(props.folderFilterId) || Boolean(props.folderIncludeRoot) || Boolean(props.folderFilterIds && props.folderFilterIds.size > 0),
 );
 
+const hasClientFilterComputed = computed(
+  () => hasActiveFolderFilter.value || (props.peopleFilter?.length ?? 0) > 0 || (props.recentLimit ?? 0) > 0,
+);
+
 const filteredItemsMap = computed(() => {
-  const hasFilter = hasActiveFolderFilter.value || (props.peopleFilter?.length ?? 0) > 0 || (props.recentLimit ?? 0) > 0;
+  const hasFilter = hasClientFilterComputed.value;
   const hasSupp = !isExternalMode.value && supplementaryByUnit.value.size > 0;
-  if (!hasFilter && !hasSupp) return items.value;
   const out = new Map<string, FeedItem[]>();
   let remaining = props.recentLimit && props.recentLimit > 0 ? props.recentLimit : Infinity;
 
@@ -406,10 +466,11 @@ const filteredItemsMap = computed(() => {
         out.set(uk, []);
         continue;
       }
-      const qList = items.value.get(uk);
+      const u = units.value.get(uk);
+      const qList = u && u.chunks.size > 0 ? unitLoadedList(u) : undefined;
       const sList = supplementaryByUnit.value.get(uk);
       const hasQUnit = qspaceUnits.has(uk);
-      if (hasQUnit && qList === undefined && !failed.has(uk)) {
+      if (hasQUnit && qList === undefined && !failed.has(chunkKey(uk, 0))) {
         continue;
       }
 
@@ -448,7 +509,9 @@ const filteredItemsMap = computed(() => {
     return out;
   }
 
-  for (const [k, list] of items.value) {
+  for (const [k, u] of units.value) {
+    if (u.chunks.size === 0) continue;
+    const list = unitLoadedList(u);
     let filtered = hasFilter ? list.filter(itemMatchesExternalFilters) : list;
     if (remaining !== Infinity) {
       filtered = filtered.slice(0, Math.max(0, remaining));
@@ -505,7 +568,8 @@ function buildLayoutGroups(): LayoutGroup[] {
             const loaded = filteredItemsMap.value.get(uk);
             if (loaded === undefined) return s;
             if (loaded.length === 0) return null;
-            const effectiveCount = !cursors.get(uk) ? loaded.length : s.count;
+            const complete = isUnitFullyLoaded(units.value.get(uk), qspaceUnitCount.get(uk) ?? s.count);
+            const effectiveCount = complete ? loaded.length : s.count;
             unitCount.set(uk, effectiveCount);
             return { ...s, count: effectiveCount };
           })
@@ -513,7 +577,10 @@ function buildLayoutGroups(): LayoutGroup[] {
         if (nonEmptySubs.length === 0) continue;
         const allSubsLoaded = nonEmptySubs.every((s) => {
           const uk = unitKey(g.key, s.key);
-          return filteredItemsMap.value.get(uk) !== undefined && !cursors.get(uk);
+          return (
+            filteredItemsMap.value.get(uk) !== undefined &&
+            isUnitFullyLoaded(units.value.get(uk), qspaceUnitCount.get(uk) ?? s.count)
+          );
         });
         const effectiveGroupCount = allSubsLoaded
           ? nonEmptySubs.reduce((sum, s) => sum + s.count, 0)
@@ -524,7 +591,10 @@ function buildLayoutGroups(): LayoutGroup[] {
       }
       const loaded = filteredItemsMap.value.get(g.key);
       if (loaded !== undefined && loaded.length === 0) continue;
-      if (loaded !== undefined && !cursors.get(g.key)) {
+      if (
+        loaded !== undefined &&
+        isUnitFullyLoaded(units.value.get(g.key), qspaceUnitCount.get(g.key) ?? g.count)
+      ) {
         unitCount.set(g.key, loaded.length);
         out.push({
           key: g.key,
@@ -637,8 +707,16 @@ function setScroll(v: number): void {
   }
 }
 
-/** True when restoreAnchor has something to land on (the file itself or any dated tile). */
+/** True when restoreAnchor has something to land on (the file itself, a placeholder unit, or any dated tile). */
 function canRestore(rows: Row[], a: Anchor): boolean {
+  if (a.fileId === '' && a.unitIndex !== undefined) {
+    return rows.some(
+      (r) =>
+        (r.kind === 'tiles' || r.kind === 'placeholder') &&
+        r.groupKey === a.groupKey &&
+        r.subKey === a.subKey,
+    );
+  }
   const hasDate = a.localTakenAt != null && !Number.isNaN(Date.parse(a.localTakenAt));
   for (const row of rows) {
     if (row.kind !== 'tiles') continue;
@@ -652,7 +730,7 @@ function canRestore(rows: Row[], a: Anchor): boolean {
   return false;
 }
 
-/** Scrolls so that the anchored photo stays at the same screen position in the new layout. */
+/** Scrolls synchronously so that the anchored photo stays at the same screen position in the new layout. */
 function applyAnchor(a: Anchor): void {
   const rows = layout.value.rows;
   if (!canRestore(rows, a)) return;
@@ -660,9 +738,24 @@ function applyAnchor(a: Anchor): void {
     restoreAnchor(rows, a, a.localTakenAt == null ? flattenItems() : [], STICKY_OFFSET),
   );
   if (Math.abs(target - lastScrollTop) <= 0.5) return;
-  lastScrollTop = target;
-  scrollTop.value = target;
-  void nextTick(() => setScroll(target));
+  setScroll(target);
+}
+
+function mapRatioFallbackList(
+  list: FeedItem[],
+  originalByProxy: Map<FeedItem, FeedItem>,
+): FeedItem[] {
+  let changed = false;
+  const mapped = list.map((it) => {
+    if (it.width == null || it.height == null || it.width <= 0 || it.height <= 0) {
+      changed = true;
+      const proxy: FeedItem = { ...it, width: 4, height: 3 };
+      originalByProxy.set(proxy, it);
+      return proxy;
+    }
+    return it;
+  });
+  return changed ? mapped : list;
 }
 
 function relayout(): void {
@@ -671,37 +764,56 @@ function relayout(): void {
   const hadRows = old.rows.length > 0;
   if (!pending) {
     if (hadRows) {
-      anchor = anchorAt(old.rows, lastScrollTop, STICKY_OFFSET);
-      if (anchor) keptAnchor = { anchor, item: findItem(anchor.fileId) };
+      const candidate = anchorAt(old.rows, lastScrollTop, STICKY_OFFSET);
+      if (candidate && !(candidate.fileId === '' && lastScrollTop <= 0)) {
+        anchor = candidate;
+        keptAnchor = { anchor, item: findItem(anchor.fileId) };
+      }
     } else {
       anchor = keptAnchor?.anchor ?? null;
     }
   }
 
-  const layoutItems = new Map<string, FeedItem[]>();
+  const layoutUnits = new Map<string, UnitData | undefined>();
   const originalByProxy = new Map<FeedItem, FeedItem>();
   const useRatioFallback = resolvedAspectMode.value === 'ratio';
-  for (const [k, list] of filteredItemsMap.value) {
-    if (!useRatioFallback) {
-      layoutItems.set(k, list);
-      continue;
+  const hasFilter = hasClientFilterComputed.value;
+  const hasSupp = !isExternalMode.value && supplementaryByUnit.value.size > 0;
+
+  const toLayoutUnit = (u: MutableUnitState): UnitData => {
+    if (!useRatioFallback) return u;
+    const mappedChunks = new Map<number, FeedItem[]>();
+    for (const [c, list] of u.chunks) {
+      mappedChunks.set(c, mapRatioFallbackList(list, originalByProxy));
     }
-    let changed = false;
-    const mapped = list.map((it) => {
-      if (it.width == null || it.height == null || it.width <= 0 || it.height <= 0) {
-        changed = true;
-        const proxy: FeedItem = { ...it, width: 4, height: 3 };
-        originalByProxy.set(proxy, it);
-        return proxy;
+    return { count: u.count, chunks: mappedChunks };
+  };
+
+  if (!hasFilter && !hasSupp) {
+    for (const [k, u] of units.value) {
+      layoutUnits.set(k, toLayoutUnit(u));
+    }
+  } else if (!hasFilter && hasSupp) {
+    for (const [k, u] of units.value) {
+      if (!supplementaryByUnit.value.has(k)) {
+        layoutUnits.set(k, toLayoutUnit(u));
       }
-      return it;
-    });
-    layoutItems.set(k, changed ? mapped : list);
+    }
+    for (const [k, list] of filteredItemsMap.value) {
+      if (!supplementaryByUnit.value.has(k)) continue;
+      const effective = useRatioFallback ? mapRatioFallbackList(list, originalByProxy) : list;
+      layoutUnits.set(k, unitFromList(effective));
+    }
+  } else {
+    for (const [k, list] of filteredItemsMap.value) {
+      const effective = useRatioFallback ? mapRatioFallbackList(list, originalByProxy) : list;
+      layoutUnits.set(k, unitFromList(effective));
+    }
   }
 
   const next = computeLayout({
     groups: buildLayoutGroups(),
-    items: layoutItems,
+    units: layoutUnits,
     width: width.value,
     rowHeight: rowHeight.value,
     gap: GALLERY_WALL_GAP,
@@ -720,10 +832,15 @@ function relayout(): void {
   }
   if (old.rows.length > 0 || next.rows.length > 0 || old.totalHeight !== next.totalHeight) {
     layout.value = next;
+    if (sizer.value) {
+      sizer.value.style.height = `${next.totalHeight}px`;
+    }
     rebuildIndexes(next);
   }
   if (next.rows.length === 0) {
+    syncThumbScheduler(0);
     maybeEmitReachEnd();
+    checkFirstScreenReady();
     return;
   }
 
@@ -734,7 +851,9 @@ function relayout(): void {
     if (!hadRows) keptAnchor = null;
   }
   ensureLoaded();
+  syncThumbScheduler(0);
   maybeEmitReachEnd();
+  checkFirstScreenReady();
 }
 
 function resetReachEndGuard(): void {
@@ -760,15 +879,18 @@ function maybeEmitReachEnd(): void {
 
 // ----- loading -----
 
-function loadUnit(group: string, sub?: string): Promise<void> {
+function loadChunk(group: string, sub: string | undefined, chunk: number): Promise<void> {
   if (isExternalMode.value) return Promise.resolve();
   const key = unitKey(group, sub);
   if (!qspaceUnits.has(key)) return Promise.resolve();
-  const running = inflight.get(key);
+  const ck = chunkKey(key, chunk);
+  const running = inflight.get(ck);
   if (running) return running;
-  if (failed.has(key)) return Promise.resolve();
-  const have = items.value.get(key);
-  if (have && !cursors.get(key)) return Promise.resolve();
+  if (failed.has(ck)) return Promise.resolve();
+  if (units.value.get(key)?.chunks.has(chunk)) return Promise.resolve();
+  const expectedCount = qspaceUnitCount.get(key) ?? unitCount.get(key) ?? 0;
+  const offset = chunk * FEED_CHUNK_SIZE;
+  if (expectedCount <= 0 || offset >= expectedCount) return Promise.resolve();
 
   const my = epoch;
   const params = appliedParams.value;
@@ -777,47 +899,65 @@ function loadUnit(group: string, sub?: string): Promise<void> {
   run = (async () => {
     await Promise.resolve();
     try {
-      const res = await photosApi.items(params, group, sub ?? null, have ? cursors.get(key) : null, PAGE_SIZE);
+      const res = photosApi.itemsAt
+        ? await photosApi.itemsAt(params, group, sub ?? null, offset, FEED_CHUNK_SIZE)
+        : await photosApi.items(
+            params,
+            group,
+            sub ?? null,
+            offset > 0 ? encodeFeedOffsetCursor(offset) : null,
+            FEED_CHUNK_SIZE,
+          );
       if (!current()) return;
-      const next = new Map(items.value);
-      next.set(key, have ? [...have, ...res.items] : res.items);
-      items.value = next;
-      cursors.set(key, res.nextCursor ?? null);
+      const nextUnits = new Map(units.value);
+      const curUnit = nextUnits.get(key);
+      const nextChunks = new Map(curUnit?.chunks ?? []);
+      nextChunks.set(chunk, res.items);
+      const count = qspaceUnitCount.get(key) ?? curUnit?.count ?? expectedCount;
+      nextUnits.set(key, { count, chunks: nextChunks });
+      units.value = nextUnits;
       relayout();
       emit('units-loaded');
     } catch {
       if (current()) {
-        failed.add(key);
+        failed.add(ck);
         if (supplementaryByUnit.value.has(key)) relayout();
+        else checkFirstScreenReady();
       }
     } finally {
-      if (inflight.get(key) === run) inflight.delete(key);
+      if (inflight.get(ck) === run) inflight.delete(ck);
       if (current()) ensureLoaded();
     }
   })();
-  inflight.set(key, run);
+  inflight.set(ck, run);
   return run;
 }
 
 async function loadAll(group: string, sub?: string): Promise<void> {
   const key = unitKey(group, sub);
+  if (!qspaceUnits.has(key)) return;
   const my = epoch;
-  for (let i = 0; i < 400; i++) {
-    await loadUnit(group, sub);
-    if (my !== epoch || failed.has(key)) return;
-    if (items.value.has(key) && !cursors.get(key)) return;
+  const total = qspaceUnitCount.get(key) ?? unitCount.get(key) ?? 0;
+  const nChunks = totalChunksFor(total);
+  for (let c = 0; c < nChunks; c++) {
+    if (my !== epoch || failed.has(chunkKey(key, c))) return;
+    if (!units.value.get(key)?.chunks.has(c)) {
+      await loadChunk(group, sub, c);
+    }
   }
 }
 
-type Task = { dist: number; run: () => Promise<unknown> };
+type Task = { kind: 'chunk' | 'folder'; dist: number; run: () => Promise<unknown> };
 let wanted = new Map<string, Task>();
 let active = 0;
+let activeChunks = 0;
 
 function pump(): void {
   while (active < MAX_CONCURRENT && wanted.size > 0) {
     let bestId = '';
     let best: Task | null = null;
     for (const [id, task] of wanted) {
+      if (task.kind === 'chunk' && activeChunks >= MAX_CHUNK_CONCURRENT) continue;
       if (!best || task.dist < best.dist) {
         best = task;
         bestId = id;
@@ -825,9 +965,12 @@ function pump(): void {
     }
     if (!best) return;
     wanted.delete(bestId);
+    const isChunk = best.kind === 'chunk';
     active++;
+    if (isChunk) activeChunks++;
     const done = (): void => {
       active--;
+      if (isChunk) activeChunks--;
       pump();
     };
     let p: Promise<unknown>;
@@ -840,28 +983,36 @@ function pump(): void {
   }
 }
 
-function distanceTo(row: Row): number {
-  const top = lastScrollTop;
-  const bottom = top + viewportH.value;
-  if (row.top > bottom) return row.top - bottom;
-  if (row.top + row.height < top) return top - (row.top + row.height);
+function distanceToRange(top: number, bottom: number): number {
+  const vTop = lastScrollTop;
+  const vBottom = vTop + viewportH.value;
+  if (top > vBottom) return top - vBottom;
+  if (bottom < vTop) return vTop - bottom;
   return 0;
 }
 
-function queueNextUnitPage(row: Row, bottom: number, next: Map<string, Task>): void {
+function distanceTo(row: Row): number {
+  return distanceToRange(row.top, row.top + row.height);
+}
+
+function queueChunkTask(
+  row: Row,
+  chunk: number,
+  dist: number,
+  next: Map<string, Task>,
+): void {
   const key = unitKeyOf(row);
   if (!qspaceUnits.has(key)) return;
-  const have = items.value.get(key);
-  const total = qspaceUnitCount.get(key) ?? unitCount.get(key) ?? 0;
-  if (
-    have &&
-    have.length < total &&
-    cursors.get(key) &&
-    (unitEnd.get(key) ?? 0) <= bottom &&
-    !inflight.has(key) &&
-    !failed.has(key)
-  ) {
-    next.set(`u:${key}`, { dist: distanceTo(row), run: () => loadUnit(row.groupKey, row.subKey) });
+  const ck = chunkKey(key, chunk);
+  if (inflight.has(ck) || failed.has(ck) || units.value.get(key)?.chunks.has(chunk)) return;
+  const taskId = `u:${ck}`;
+  const prev = next.get(taskId);
+  if (!prev || dist < prev.dist) {
+    next.set(taskId, {
+      kind: 'chunk',
+      dist,
+      run: () => loadChunk(row.groupKey, row.subKey, chunk),
+    });
   }
 }
 
@@ -870,27 +1021,92 @@ function ensureLoaded(): void {
     wanted = new Map();
     return;
   }
-  const overscan = effectiveOverscan.value;
-  const rows = visibleRows(layout.value.rows, lastScrollTop, viewportH.value, overscan);
-  const bottom = lastScrollTop + viewportH.value + overscan;
+  const dataOverscan = viewportH.value > 0 ? viewportH.value * 2 : effectiveOverscan.value;
+  const dataRows = visibleRows(layout.value.rows, lastScrollTop, viewportH.value, dataOverscan);
+  const lo = lastScrollTop - dataOverscan;
+  const hi = lastScrollTop + viewportH.value + dataOverscan;
   const next = new Map<string, Task>();
   const wantFolders = props.captionOnTile.includes('folder') && !isPhotosMock();
-  for (const row of rows) {
+
+  for (const row of dataRows) {
     if (row.kind === 'placeholder') {
-      const key = unitKeyOf(row);
-      if (!inflight.has(key) && !failed.has(key)) {
-        next.set(`u:${key}`, { dist: distanceTo(row), run: () => loadUnit(row.groupKey, row.subKey) });
+      const chunks = row.chunkIndexes;
+      if (chunks && chunks.length > 0) {
+        const key = unitKeyOf(row);
+        const total = qspaceUnitCount.get(key) ?? unitCount.get(key) ?? 0;
+        const lengths = chunks.map((c) =>
+          Math.max(1, Math.min(FEED_CHUNK_SIZE, total > 0 ? total - c * FEED_CHUNK_SIZE : FEED_CHUNK_SIZE)),
+        );
+        const totalItems = lengths.reduce((s, n) => s + n, 0);
+        let acc = 0;
+        for (let i = 0; i < chunks.length; i++) {
+          const c = chunks[i]!;
+          const len = lengths[i]!;
+          const chunkTop = row.top + (acc / totalItems) * row.height;
+          const chunkBottom = row.top + ((acc + len) / totalItems) * row.height;
+          acc += len;
+          if (chunkBottom < lo || chunkTop > hi) continue;
+          queueChunkTask(row, c, distanceToRange(chunkTop, chunkBottom), next);
+        }
+      } else {
+        queueChunkTask(row, 0, distanceTo(row), next);
       }
-    } else if (row.kind === 'share') {
-      queueNextUnitPage(row, bottom, next);
     } else if (row.kind === 'tiles') {
-      queueNextUnitPage(row, bottom, next);
-      for (const tl of row.tiles ?? []) {
-        requestThumb(tl.item);
-        const id = tl.item.folderId;
-        if (wantFolders && id && !folderNames.has(id) && !folderRequested.has(id)) {
-          const fid = `f:${id}`;
-          if (!next.has(fid)) next.set(fid, { dist: distanceTo(row), run: () => requestFolder(id) });
+      if (row.chunkIndexes && row.chunkIndexes.length > 0) {
+        const dist = distanceTo(row);
+        for (const c of row.chunkIndexes) {
+          queueChunkTask(row, c, dist, next);
+        }
+      }
+      if (wantFolders) {
+        for (const tl of row.tiles ?? []) {
+          const id = tl.item.folderId;
+          if (id && !folderNames.has(id) && !folderRequested.has(id)) {
+            const fid = `f:${id}`;
+            if (!next.has(fid)) {
+              next.set(fid, { kind: 'folder', dist: distanceTo(row), run: () => requestFolder(id) });
+            }
+          }
+        }
+      }
+    }
+  }
+  const hasFilter = hasClientFilterComputed.value;
+  const hasSupp = !isExternalMode.value && supplementaryByUnit.value.size > 0;
+  if (hasFilter || hasSupp) {
+    let recentReached = false;
+    if (props.recentLimit && props.recentLimit > 0) {
+      let totalLoaded = 0;
+      for (const list of filteredItemsMap.value.values()) totalLoaded += list.length;
+      recentReached = totalLoaded >= props.recentLimit;
+    }
+    if (!recentReached) {
+      for (const [key, endY] of unitEnd) {
+        if (!hasFilter && !supplementaryByUnit.value.has(key)) continue;
+        if (!qspaceUnits.has(key)) continue;
+        if (endY < lo || endY > hi) continue;
+        const total = qspaceUnitCount.get(key) ?? unitCount.get(key) ?? 0;
+        const nChunks = totalChunksFor(total);
+        const uState = units.value.get(key);
+        for (let c = 0; c < nChunks; c++) {
+          const ck = chunkKey(key, c);
+          if (uState?.chunks.has(c) || failed.has(ck)) continue;
+          if (!inflight.has(ck)) {
+            const sep = key.indexOf('|');
+            const groupKey = sep < 0 ? key : key.slice(0, sep);
+            const subKey = sep < 0 ? undefined : key.slice(sep + 1);
+            const taskId = `u:${ck}`;
+            const dist = distanceToRange(endY, endY);
+            const prev = next.get(taskId);
+            if (!prev || dist < prev.dist) {
+              next.set(taskId, {
+                kind: 'chunk',
+                dist,
+                run: () => loadChunk(groupKey, subKey, c),
+              });
+            }
+          }
+          break;
         }
       }
     }
@@ -901,15 +1117,6 @@ function ensureLoaded(): void {
 
 function hasExplicitPreview(item: FeedItem): boolean {
   return 'previewSrc' in (item as ExternalFeedItem);
-}
-
-function requestThumb(item: FeedItem): void {
-  if (hasExplicitPreview(item)) return;
-  if (!item.processed || thumbRequested.has(item.hash)) return;
-  thumbRequested.add(item.hash);
-  renditionUrl(item.hash, 'thumbnail')
-    .then((u) => thumbs.set(item.hash, u))
-    .catch(() => thumbs.set(item.hash, null));
 }
 
 function requestFolder(id: string): Promise<void> {
@@ -1350,10 +1557,10 @@ function recordQSpaceUnits(list: readonly FeedGroup[]): void {
 
 function unitLoadedItems(groupKey: string, subKey?: string): FeedItem[] {
   const uk = unitKey(groupKey, subKey);
-  const q = items.value.get(uk);
+  const q = unitLoadedList(units.value.get(uk));
   const s = supplementaryByUnit.value.get(uk);
-  if (q && s) return [...q, ...s];
-  return q ?? s ?? [];
+  if (q.length > 0 && s) return [...q, ...s];
+  return q.length > 0 ? q : (s ?? []);
 }
 
 function groupLoadedItems(g: FeedGroup, parentKey?: string): FeedItem[] {
@@ -1574,13 +1781,17 @@ function syncExternalFeed(preserveScroll = false): void {
   supplementaryGroups.value = [];
   supplementaryByUnit.value = new Map();
   groups.value = built.groups;
-  items.value = built.itemsByUnit;
-  cursors.clear();
+  const nextUnits = new Map<string, MutableUnitState>();
+  for (const [uk, list] of built.itemsByUnit) {
+    nextUnits.set(uk, unitFromListMutable(list));
+  }
+  units.value = nextUnits;
   inflight.clear();
   failed.clear();
   pending = null;
   status.value = props.externalLoading && built.groups.length === 0 ? 'loading' : 'ready';
   wasExternalReady = true;
+  if (!preserveScroll) firstScreenReadyEmitted = false;
   emit('summary', built.totalFiltered);
   relayout();
   emit('units-loaded');
@@ -1588,6 +1799,9 @@ function syncExternalFeed(preserveScroll = false): void {
 
 async function refresh(): Promise<void> {
   if (props.externalItems !== null) {
+    thumbFailed.clear();
+    visibleTaskItems = new Map();
+    thumbScheduler.reset();
     syncExternalFeed(wasExternalReady);
     return;
   }
@@ -1617,29 +1831,34 @@ async function refresh(): Promise<void> {
     const supp = buildClientBuckets(props.supplementaryItems ?? [], params);
     supplementaryGroups.value = supp.groups;
     supplementaryByUnit.value = supp.itemsByUnit;
-    items.value = new Map();
+    units.value = new Map();
     const mergedGroups = mergeFeedGroups(res.groups, supp.groups, params);
     groups.value = mergedGroups;
-    cursors.clear();
     inflight.clear();
     failed.clear();
+    thumbFailed.clear();
+    visibleTaskItems = new Map();
+    thumbScheduler.reset();
     status.value = 'ready';
     pending = null;
+    firstScreenReadyEmitted = false;
     emit('summary', mergedGroups.reduce((s, g) => s + g.count, 0));
     if (anchor && mergedGroups.length > 0) {
-      const units = targetUnits(anchor, anchorItem, mergedGroups, params);
-      if (units.length > 0) pending = { anchor, units, pages: 0 };
+      const targetList = targetUnits(anchor, anchorItem, mergedGroups, params);
+      if (targetList.length > 0) pending = { anchor, units: targetList, pages: 0 };
     }
     relayout();
     const first = pending?.units[0];
     if (first) {
       const top = layout.value.groupTops.get(unitKey(first.group, first.sub));
       if (top !== undefined) {
-        lastScrollTop = clampScroll(top);
-        scrollTop.value = lastScrollTop;
-        void nextTick(() => setScroll(top));
+        setScroll(top);
       }
-      for (const u of pending!.units) void loadUnit(u.group, u.sub);
+      const targetChunk =
+        pending!.anchor.fileId === '' && pending!.anchor.unitIndex !== undefined
+          ? Math.floor(pending!.anchor.unitIndex / FEED_CHUNK_SIZE)
+          : 0;
+      for (const u of pending!.units) void loadChunk(u.group, u.sub, targetChunk);
     }
   } catch {
     if (my === epoch) status.value = 'error';
@@ -1651,20 +1870,49 @@ function resolvePending(): void {
   if (!p) return;
   for (const u of p.units) {
     const key = unitKey(u.group, u.sub);
-    if (failed.has(key)) {
-      pending = null;
-      return;
+    const total = qspaceUnitCount.get(key) ?? unitCount.get(key) ?? 0;
+    const nChunks = totalChunksFor(total);
+    if (p.anchor.fileId === '' && p.anchor.unitIndex !== undefined) {
+      const targetChunk = Math.min(Math.max(0, nChunks - 1), Math.floor(p.anchor.unitIndex / FEED_CHUNK_SIZE));
+      const ck = chunkKey(key, targetChunk);
+      if (failed.has(ck)) {
+        pending = null;
+        return;
+      }
+      if (!units.value.get(key)?.chunks.has(targetChunk)) {
+        void loadChunk(u.group, u.sub, targetChunk);
+        return;
+      }
+      continue;
     }
-    const have = items.value.get(key);
-    if (!have) {
-      void loadUnit(u.group, u.sub);
-      return;
+    const uState = units.value.get(key);
+    let found = false;
+    if (uState) {
+      for (const list of uState.chunks.values()) {
+        if (list.some((i) => i.fileId === p.anchor.fileId)) {
+          found = true;
+          break;
+        }
+      }
     }
-    const found = have.some((i) => i.fileId === p.anchor.fileId);
-    if (!found && cursors.get(key) && p.pages < MAX_PENDING_PAGES) {
-      p.pages++;
-      void loadUnit(u.group, u.sub);
-      return;
+    if (!found) {
+      let nextChunk = -1;
+      for (let c = 0; c < nChunks; c++) {
+        const ck = chunkKey(key, c);
+        if (failed.has(ck)) {
+          pending = null;
+          return;
+        }
+        if (!uState?.chunks.has(c)) {
+          nextChunk = c;
+          break;
+        }
+      }
+      if (nextChunk >= 0 && p.pages < MAX_PENDING_PAGES) {
+        p.pages++;
+        void loadChunk(u.group, u.sub, nextChunk);
+        return;
+      }
     }
   }
   pending = null;
@@ -1681,6 +1929,8 @@ let jumpTimer: ReturnType<typeof setTimeout> | null = null;
 let scrollRaf = 0;
 let flushedScrollTop = 0;
 let scrollIdleTimer: ReturnType<typeof setTimeout> | null = null;
+let lastScrollTime = 0;
+let scrollDirection: 1 | -1 = 1;
 
 function clearScrollTimers(): void {
   if (scrollIdleTimer !== null) {
@@ -1705,6 +1955,12 @@ function onScroll(): void {
   if (sizer.value && sizer.value.clientWidth === 0) return;
   const nextTop = el.scrollTop;
   const delta = nextTop - lastScrollTop;
+  const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const dt = lastScrollTime > 0 && now > lastScrollTime ? now - lastScrollTime : 16;
+  const velocity = Math.abs(delta) / dt;
+  lastScrollTime = now;
+  if (delta > 0) scrollDirection = 1;
+  else if (delta < 0) scrollDirection = -1;
   lastScrollTop = nextTop;
 
   if (isProgrammaticScroll) {
@@ -1720,17 +1976,17 @@ function onScroll(): void {
     onHeadroomScroll(nextTop);
   }
 
+  syncThumbScheduler(velocity, now);
+
   if (Math.abs(delta) > rowHeight.value * 1.5) {
-    cancelOutOfViewportExternalThumbs();
     if (scrollIdleTimer !== null) clearTimeout(scrollIdleTimer);
     scrollIdleTimer = setTimeout(() => {
       scrollIdleTimer = null;
       if (jumpTimer === null) ensureLoaded();
-      syncVisibleExternalThumbs();
+      syncThumbScheduler(0);
     }, SCROLL_IDLE_DEBOUNCE_MS);
   } else if (scrollIdleTimer === null) {
     if (jumpTimer === null) ensureLoaded();
-    syncVisibleExternalThumbs();
   }
 
   if (typeof requestAnimationFrame !== 'function') {
@@ -1892,16 +2148,31 @@ function hoverLabel(key: string, frac: number): string {
   const base = headInfo.get(key)?.title ?? key;
   const p = appliedParams.value;
   if (level1.value !== 'date' || p.period !== 'year') return base;
-  const list = filteredItemsMap.value.get(key) ?? items.value.get(key);
   let month: number | null = null;
-  if (list && list.length > 0) {
-    const it = list[Math.min(list.length - 1, Math.floor(frac * list.length))]!;
+  const useDirectUnit =
+    !hasClientFilterComputed.value &&
+    (isExternalMode.value || !supplementaryByUnit.value.has(key));
+  let it: FeedItem | undefined;
+  if (useDirectUnit) {
+    const u = units.value.get(key);
+    if (u && u.count > 0) {
+      const idx = Math.min(u.count - 1, Math.max(0, Math.floor(frac * u.count)));
+      const chunk = u.chunks.get(Math.floor(idx / FEED_CHUNK_SIZE));
+      it = chunk?.[idx % FEED_CHUNK_SIZE];
+    }
+  } else {
+    const list = filteredItemsMap.value.get(key);
+    if (list && list.length > 0) {
+      it = list[Math.min(list.length - 1, Math.max(0, Math.floor(frac * list.length)))];
+    }
+  }
+  if (it) {
     const m = /^\d{4}-(\d{2})/.exec(it.localTakenAt ?? it.takenAt ?? '');
     if (m) month = Number(m[1]) - 1;
   }
   if (month === null) {
     const desc = p.sort.find((s) => s.key === 'date')?.desc ?? true;
-    const idx = Math.min(11, Math.floor(frac * 12));
+    const idx = Math.min(11, Math.max(0, Math.floor(frac * 12)));
     month = desc ? 11 - idx : idx;
   }
   return `${monthName(month, locale.value)} ${base}`;
@@ -1955,7 +2226,38 @@ function tileLabel(item: FeedItem): string {
   return label;
 }
 
-const retriedThumbs = new Set<string>();
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
+function clearTileFadeTimer(fileId: string): void {
+  const timer = tileFadeTimers.get(fileId);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    tileFadeTimers.delete(fileId);
+  }
+}
+
+function clearAllTileFadeTimers(): void {
+  for (const timer of tileFadeTimers.values()) clearTimeout(timer);
+  tileFadeTimers.clear();
+}
+
+function settleTileImg(fileId: string): void {
+  clearTileFadeTimer(fileId);
+  if (!loadedTileImgIds.has(fileId)) return;
+  if (settledTileImgIds.has(fileId)) return;
+  settledTileImgIds.add(fileId);
+  while (settledTileImgIds.size > MAX_LOADED_TILE_IMG_IDS) {
+    const oldest = settledTileImgIds.values().next().value;
+    if (oldest === undefined) break;
+    settledTileImgIds.delete(oldest);
+  }
+}
 
 function markTileImgLoaded(fileId: string): void {
   if (loadedTileImgIds.has(fileId)) return;
@@ -1964,146 +2266,177 @@ function markTileImgLoaded(fileId: string): void {
     const oldest = loadedTileImgIds.values().next().value;
     if (oldest === undefined) break;
     loadedTileImgIds.delete(oldest);
+    settledTileImgIds.delete(oldest);
+    clearTileFadeTimer(oldest);
   }
-}
-
-function isGatedExternalPreviewUrl(url: string | null | undefined): url is string {
-  return Boolean(url && url.includes('/yandex-disk/preview'));
+  if (prefersReducedMotion()) {
+    settleTileImg(fileId);
+    return;
+  }
+  clearTileFadeTimer(fileId);
+  tileFadeTimers.set(
+    fileId,
+    setTimeout(() => {
+      settleTileImg(fileId);
+    }, THUMB_FADE_SETTLE_MS),
+  );
 }
 
 function rawTileThumbSrc(item: FeedItem): string | null {
   const ext = item as ExternalFeedItem;
   if ('previewSrc' in ext) {
-    if (externalThumbFailed.has(item.fileId)) return null;
+    if (thumbFailed.has(item.fileId)) return null;
     return ext.previewSrc || null;
   }
+  if (!item.processed || thumbFailed.has(item.fileId)) return null;
   return thumbs.get(item.hash) ?? null;
 }
 
 function tileThumbSrc(item: FeedItem): string | null {
-  const url = rawTileThumbSrc(item);
-  if (!url) return null;
-  if (isGatedExternalPreviewUrl(url)) {
-    if (loadedExternalThumbs.has(url)) {
-      return url;
-    }
-    if (activeExternalThumbs.has(url)) {
-      return url;
-    }
-    return null;
-  }
-  return url;
+  void thumbGrantVersion.value;
+  if (thumbFailed.has(item.fileId)) return null;
+  if (!thumbScheduler.isGranted(item.fileId)) return null;
+  return rawTileThumbSrc(item);
+}
+
+function isThumbUnavailable(item: FeedItem): boolean {
+  return (
+    thumbFailed.has(item.fileId) ||
+    (!hasExplicitPreview(item) && !item.processed) ||
+    (hasExplicitPreview(item) && !rawTileThumbSrc(item))
+  );
+}
+
+function tilePlaceholderStyle(item: FeedItem): Record<string, string> | undefined {
+  if (isThumbUnavailable(item)) return undefined;
+  const url = thumbhashDataUrl(item.thumbhash);
+  if (!url) return undefined;
+  return {
+    backgroundImage: `url(${url})`,
+    backgroundSize: 'cover',
+  };
+}
+
+function isRowInViewport(row: Row): boolean {
+  return row.top < scrollTop.value + viewportH.value && row.top + row.height > scrollTop.value;
 }
 
 function tileNoReferrer(item: FeedItem): boolean {
   return Boolean((item as ExternalFeedItem).noReferrer);
 }
 
-function cancelExternalThumbsBatch(urls: ReadonlySet<string>): void {
-  if (urls.size === 0) return;
-  for (const url of urls) {
-    activeExternalThumbs.delete(url);
+function canRequestThumb(item: FeedItem): boolean {
+  if (thumbFailed.has(item.fileId)) return false;
+  if (hasExplicitPreview(item)) {
+    return Boolean((item as ExternalFeedItem).previewSrc);
   }
+  return Boolean(item.processed);
+}
+
+function requestGrantedThumbs(): void {
+  for (const [fileId, item] of visibleTaskItems) {
+    if (hasExplicitPreview(item) || !item.processed || thumbFailed.has(fileId)) continue;
+    if (!thumbScheduler.isGranted(fileId)) continue;
+    if (thumbs.get(item.hash) || thumbFetching.has(item.hash)) continue;
+    thumbFetching.add(item.hash);
+    const hash = item.hash;
+    renditionUrl(hash, 'thumbnail')
+      .then((u) => {
+        thumbFetching.delete(hash);
+        thumbs.set(hash, u);
+      })
+      .catch(() => {
+        thumbFetching.delete(hash);
+        if (!thumbScheduler.isGranted(fileId)) return;
+        const outcome = thumbScheduler.onError(fileId);
+        if (outcome === 'retry') {
+          invalidateRenditionToken(hash);
+          thumbs.delete(hash);
+        } else {
+          thumbFailed.add(fileId);
+          thumbs.set(hash, null);
+          checkFirstScreenReady();
+        }
+      });
+  }
+}
+
+function checkFirstScreenReady(): void {
+  if (firstScreenReadyEmitted) return;
+  if (status.value !== 'ready') return;
+  if (props.supplementaryLoading && groups.value.length === 0) return;
+  if (layout.value.rows.length === 0) {
+    if (groups.value.length === 0) {
+      firstScreenReadyEmitted = true;
+      emit('first-screen-ready');
+    }
+    return;
+  }
+  if (viewportH.value <= 0) return;
+  const vTop = lastScrollTop;
+  const vBottom = vTop + viewportH.value;
+  const candidates = visibleRows(layout.value.rows, vTop, viewportH.value, 0);
+  for (const row of candidates) {
+    if (!(row.top < vBottom && row.top + row.height > vTop)) continue;
+    if (row.kind === 'placeholder' || (row.chunkIndexes && row.chunkIndexes.length > 0)) {
+      const uk = unitKey(row.groupKey, row.subKey);
+      const missingChunks = row.chunkIndexes ?? [0];
+      for (const c of missingChunks) {
+        if (!failed.has(chunkKey(uk, c))) return;
+      }
+    }
+    if (row.kind === 'tiles' && row.tiles) {
+      for (const tl of row.tiles) {
+        if (!loadedTileImgIds.has(tl.item.fileId) && !isThumbUnavailable(tl.item)) {
+          return;
+        }
+      }
+    }
+  }
+  firstScreenReadyEmitted = true;
+  emit('first-screen-ready');
+}
+
+function syncThumbScheduler(
+  velocityPxPerMs = 0,
+  now = typeof performance !== 'undefined' ? performance.now() : Date.now(),
+): void {
+  const rows =
+    layout.value.rows.length === 0
+      ? EMPTY_ROWS
+      : visibleRows(layout.value.rows, lastScrollTop, viewportH.value, effectiveOverscan.value);
+  const tasks: ThumbTask[] = [];
+  const nextItems = new Map<string, FeedItem>();
+  for (const row of rows) {
+    if (row.kind !== 'tiles' || !row.tiles) continue;
+    const top = row.top;
+    const bottom = row.top + row.height;
+    for (const tl of row.tiles) {
+      if (!canRequestThumb(tl.item)) continue;
+      if (nextItems.has(tl.item.fileId)) continue;
+      nextItems.set(tl.item.fileId, tl.item);
+      tasks.push({ id: tl.item.fileId, top, bottom });
+    }
+  }
+  visibleTaskItems = nextItems;
+  thumbScheduler.update({
+    tasks,
+    viewportTop: lastScrollTop,
+    viewportBottom: lastScrollTop + viewportH.value,
+    direction: scrollDirection,
+    velocityPxPerMs,
+    now,
+  });
+  requestGrantedThumbs();
 }
 
 function onThumbBeforeUnmount(vnode: { el?: unknown }): void {
   const el = vnode.el as HTMLImageElement | null | undefined;
   if (!el || typeof el.getAttribute !== 'function') return;
-  const src = el.getAttribute('src');
-  if (src && isGatedExternalPreviewUrl(src) && !loadedExternalThumbs.has(src)) {
+  const fileId = el.closest?.('[data-file-id]')?.getAttribute('data-file-id');
+  if (fileId && !loadedTileImgIds.has(fileId)) {
     el.removeAttribute('src');
   }
-}
-
-function cancelAllExternalThumbs(): void {
-  externalThumbQueue = [];
-  if (activeExternalThumbs.size === 0) return;
-  cancelExternalThumbsBatch(new Set(activeExternalThumbs));
-}
-
-function collectViewportExternalUrls(): Set<string> {
-  const rows = visibleRows(layout.value.rows, lastScrollTop, viewportH.value, effectiveOverscan.value);
-  const visibleUrls = new Set<string>();
-  for (const row of rows) {
-    if (row.kind !== 'tiles' || !row.tiles) continue;
-    for (const tl of row.tiles) {
-      const url = rawTileThumbSrc(tl.item);
-      if (isGatedExternalPreviewUrl(url)) {
-        visibleUrls.add(url);
-      }
-    }
-  }
-  return visibleUrls;
-}
-
-function cancelOutOfViewportExternalThumbs(): void {
-  if (activeExternalThumbs.size === 0 && externalThumbQueue.length === 0) return;
-  const visibleUrls = collectViewportExternalUrls();
-  if (activeExternalThumbs.size > 0) {
-    const toCancel = new Set<string>();
-    for (const url of activeExternalThumbs) {
-      if (!visibleUrls.has(url)) {
-        toCancel.add(url);
-      }
-    }
-    if (toCancel.size > 0) {
-      cancelExternalThumbsBatch(toCancel);
-    }
-  }
-  if (externalThumbQueue.length > 0) {
-    externalThumbQueue = externalThumbQueue.filter((url) => visibleUrls.has(url));
-  }
-}
-
-function pumpExternalThumbQueue(): void {
-  while (activeExternalThumbs.size < MAX_EXTERNAL_THUMB_CONCURRENCY && externalThumbQueue.length > 0) {
-    const nextUrl = externalThumbQueue.pop();
-    if (!nextUrl) continue;
-    if (loadedExternalThumbs.has(nextUrl) || activeExternalThumbs.has(nextUrl)) continue;
-    activeExternalThumbs.add(nextUrl);
-  }
-}
-
-function syncVisibleExternalThumbs(): void {
-  const visibleUrls = collectViewportExternalUrls();
-
-  const toCancel = new Set<string>();
-  for (const url of activeExternalThumbs) {
-    if (!visibleUrls.has(url)) {
-      toCancel.add(url);
-    }
-  }
-  if (toCancel.size > 0) {
-    cancelExternalThumbsBatch(toCancel);
-  }
-
-  const queuedSet = new Set<string>();
-  const keptQueue: string[] = [];
-  for (const url of externalThumbQueue) {
-    if (
-      visibleUrls.has(url) &&
-      !loadedExternalThumbs.has(url) &&
-      !activeExternalThumbs.has(url) &&
-      !queuedSet.has(url)
-    ) {
-      queuedSet.add(url);
-      keptQueue.push(url);
-    }
-  }
-  externalThumbQueue = keptQueue;
-
-  const newlyVisible: string[] = [];
-  for (const url of visibleUrls) {
-    if (!loadedExternalThumbs.has(url) && !activeExternalThumbs.has(url) && !queuedSet.has(url)) {
-      queuedSet.add(url);
-      newlyVisible.push(url);
-    }
-  }
-  for (let i = newlyVisible.length - 1; i >= 0; i--) {
-    externalThumbQueue.push(newlyVisible[i]!);
-  }
-
-  pumpExternalThumbQueue();
 }
 
 function syncCompletedTileImgs(): void {
@@ -2111,67 +2444,51 @@ function syncCompletedTileImgs(): void {
   if (!sc) return;
   const imgs = sc.querySelectorAll<HTMLImageElement>('img.pf-img:not(.is-loaded)');
   if (imgs.length === 0) return;
-  let pumped = false;
+  let anyLoaded = false;
   for (const el of imgs) {
     if (!el.complete || el.naturalWidth <= 0) continue;
     const fileId = el.closest('[data-file-id]')?.getAttribute('data-file-id');
     if (!fileId || loadedTileImgIds.has(fileId)) continue;
     markTileImgLoaded(fileId);
-    const src = el.getAttribute('src');
-    if (isGatedExternalPreviewUrl(src)) {
-      touchLoadedExternalThumb(src);
-      if (activeExternalThumbs.delete(src)) {
-        pumped = true;
-      }
-    }
+    thumbScheduler.onLoaded(fileId);
+    anyLoaded = true;
   }
-  if (pumped && scrollIdleTimer === null) {
-    pumpExternalThumbQueue();
-  }
+  if (anyLoaded) checkFirstScreenReady();
 }
 
 function onThumbLoad(_e: Event, item: FeedItem): void {
   markTileImgLoaded(item.fileId);
-  const url = rawTileThumbSrc(item);
-  if (isGatedExternalPreviewUrl(url)) {
-    touchLoadedExternalThumb(url);
-    if (activeExternalThumbs.delete(url) && scrollIdleTimer === null) {
-      pumpExternalThumbQueue();
-    }
-  }
+  thumbScheduler.onLoaded(item.fileId);
+  checkFirstScreenReady();
+}
+
+function onThumbTransitionEnd(e: TransitionEvent, item: FeedItem): void {
+  if (e.propertyName && e.propertyName !== 'opacity') return;
+  settleTileImg(item.fileId);
 }
 
 function onThumbError(item: FeedItem): void {
-  if (hasExplicitPreview(item)) {
-    const rawUrl = (item as ExternalFeedItem).previewSrc;
-    if (
-      isGatedExternalPreviewUrl(rawUrl) &&
-      !activeExternalThumbs.has(rawUrl) &&
-      !loadedExternalThumbs.has(rawUrl)
-    ) {
-      return;
-    }
-    loadedTileImgIds.delete(item.fileId);
-    externalThumbFailed.add(item.fileId);
-    if (isGatedExternalPreviewUrl(rawUrl)) {
-      loadedExternalThumbs.delete(rawUrl);
-      activeExternalThumbs.delete(rawUrl);
-      if (scrollIdleTimer === null) {
-        pumpExternalThumbQueue();
-      }
-    }
-    return;
-  }
   loadedTileImgIds.delete(item.fileId);
-  if (!item.processed || retriedThumbs.has(item.hash)) {
-    thumbs.set(item.hash, null);
+  settledTileImgIds.delete(item.fileId);
+  clearTileFadeTimer(item.fileId);
+  if (!thumbScheduler.isGranted(item.fileId)) return;
+  const outcome = thumbScheduler.onError(item.fileId);
+  if (hasExplicitPreview(item)) {
+    if (outcome === 'failed') {
+      thumbFailed.add(item.fileId);
+      checkFirstScreenReady();
+    }
     return;
   }
-  retriedThumbs.add(item.hash);
-  invalidateRenditionToken(item.hash);
-  renditionUrl(item.hash, 'thumbnail')
-    .then((u) => thumbs.set(item.hash, u))
-    .catch(() => thumbs.set(item.hash, null));
+  if (outcome === 'retry') {
+    invalidateRenditionToken(item.hash);
+    thumbs.delete(item.hash);
+    thumbFetching.delete(item.hash);
+  } else {
+    thumbFailed.add(item.fileId);
+    thumbs.set(item.hash, null);
+    checkFirstScreenReady();
+  }
 }
 
 function toggleOne(item: FeedItem): void {
@@ -2513,7 +2830,9 @@ function rowKey(row: Row): string {
   const unit = unitKeyOf(row);
   switch (row.kind) {
     case 'tiles':
-      return `t:${unit}:${row.tiles?.[0]?.item.fileId ?? ''}`;
+      return `t:${unit}:${row.tiles?.[0]?.item.fileId ?? Math.round(row.top)}`;
+    case 'placeholder':
+      return `placeholder:${unit}:${row.chunkIndexes?.[0] ?? Math.round(row.top)}`;
     case 'share':
       return `s:${row.share?.key ?? unit}`;
     default:
@@ -2550,7 +2869,9 @@ function scheduleMeasure(): void {
 watch(width, () => relayout());
 watch(viewportH, () => {
   ensureLoaded();
+  syncThumbScheduler(0);
   maybeEmitReachEnd();
+  checkFirstScreenReady();
 });
 watch(() => [props.tile, props.tileHeight, props.aspectMode] as const, () => relayout());
 watch(
@@ -2575,11 +2896,7 @@ watch(locale, () => {
 });
 watch(albumNames, () => resetTileCaptionCache());
 watch(visible, () => {
-  if (scrollIdleTimer !== null) {
-    cancelOutOfViewportExternalThumbs();
-    return;
-  }
-  syncVisibleExternalThumbs();
+  syncThumbScheduler(0);
 }, { immediate: true });
 watch(storageFoldersSig, (next, prev) => {
   if (next === prev) return;
@@ -2596,7 +2913,6 @@ watch(
   () => JSON.stringify(props.params),
   () => {
     clearScrollTimers();
-    cancelAllExternalThumbs();
     void refresh();
   },
 );
@@ -2605,9 +2921,10 @@ watch(
   (next, prev) => {
     if (next === prev || !isExternalMode.value) return;
     clearScrollTimers();
-    cancelAllExternalThumbs();
     wasExternalReady = false;
-    externalThumbFailed.clear();
+    thumbFailed.clear();
+    visibleTaskItems = new Map();
+    thumbScheduler.reset();
     resetReachEndGuard();
     syncExternalFeed(false);
   },
@@ -2619,44 +2936,45 @@ watch(
     if (next !== null) {
       if (wasExternalReady && prev !== null) {
         const present = new Set(next.map((i) => i.fileId));
-        for (const failedId of [...externalThumbFailed]) {
-          if (!present.has(failedId)) externalThumbFailed.delete(failedId);
+        for (const failedId of [...thumbFailed]) {
+          if (!present.has(failedId)) thumbFailed.delete(failedId);
         }
         syncExternalFeed(true);
       } else {
-        cancelAllExternalThumbs();
-        externalThumbFailed.clear();
+        thumbFailed.clear();
+        visibleTaskItems = new Map();
+        thumbScheduler.reset();
         syncExternalFeed(false);
       }
       return;
     }
     clearScrollTimers();
-    cancelAllExternalThumbs();
     wasExternalReady = false;
-    externalThumbFailed.clear();
+    thumbFailed.clear();
+    visibleTaskItems = new Map();
+    thumbScheduler.reset();
     keptAnchor = null;
     pending = null;
     resetScrollToTop();
     groups.value = [];
-    items.value = new Map();
+    units.value = new Map();
     layout.value = { rows: [], totalHeight: 0, groupTops: new Map() };
     rebuildIndexes(layout.value);
+    syncThumbScheduler(0);
     void refresh();
   },
 );
+let prevSupplementaryIds = new Set<string>((props.supplementaryItems ?? []).map((i) => i.fileId));
 watch(
   () => [props.supplementaryItems, props.supplementaryLoading, props.supplementaryItems?.length ?? 0] as const,
   ([next]) => {
     if (isExternalMode.value) return;
     resetReachEndGuard();
-    if (next && next.length > 0) {
-      const present = new Set(next.map((i) => i.fileId));
-      for (const failedId of [...externalThumbFailed]) {
-        if (!present.has(failedId)) externalThumbFailed.delete(failedId);
-      }
-    } else {
-      externalThumbFailed.clear();
+    const nextSuppIds = new Set((next ?? []).map((i) => i.fileId));
+    for (const id of prevSupplementaryIds) {
+      if (!nextSuppIds.has(id)) thumbFailed.delete(id);
     }
+    prevSupplementaryIds = nextSuppIds;
     applySupplementaryItems(true);
   },
 );
@@ -2726,17 +3044,23 @@ function orderedItems(): FeedItem[] {
 
 function patchItem(fileId: string, patch: Partial<Pick<FeedItem, 'favorite' | 'albumIds' | 'folderId'>>): void {
   let touched = false;
-  const next = new Map<string, FeedItem[]>();
-  for (const [key, list] of items.value) {
-    const idx = list.findIndex((i) => i.fileId === fileId);
-    if (idx < 0) {
-      next.set(key, list);
-      continue;
+  const next = new Map<string, MutableUnitState>();
+  for (const [key, u] of units.value) {
+    let unitTouched = false;
+    const nextChunks = new Map<number, FeedItem[]>();
+    for (const [c, list] of u.chunks) {
+      const idx = list.findIndex((i) => i.fileId === fileId);
+      if (idx < 0) {
+        nextChunks.set(c, list);
+        continue;
+      }
+      const copy = list.slice();
+      copy[idx] = { ...list[idx]!, ...patch };
+      nextChunks.set(c, copy);
+      unitTouched = true;
+      touched = true;
     }
-    const copy = list.slice();
-    copy[idx] = { ...list[idx]!, ...patch };
-    next.set(key, copy);
-    touched = true;
+    next.set(key, unitTouched ? { count: u.count, chunks: nextChunks } : u);
   }
   let suppTouched = false;
   const nextSupp = new Map<string, FeedItem[]>();
@@ -2752,7 +3076,7 @@ function patchItem(fileId: string, patch: Partial<Pick<FeedItem, 'favorite' | 'a
     suppTouched = true;
   }
   if (!touched && !suppTouched) return;
-  if (touched) items.value = next;
+  if (touched) units.value = next;
   if (suppTouched) supplementaryByUnit.value = nextSupp;
   relayout();
 }
@@ -2771,16 +3095,23 @@ function removeItems(fileIds: string[]): void {
   let anyRemoved = false;
   const removedByUnit = new Map<string, number>();
   const qspaceRemovedByUnit = new Map<string, number>();
-  const nextItems = new Map<string, FeedItem[]>();
-  for (const [key, list] of items.value) {
-    const filtered = list.filter((it) => !removeSet.has(it.fileId));
-    if (filtered.length !== list.length) {
-      anyRemoved = true;
-      const diff = list.length - filtered.length;
-      removedByUnit.set(key, (removedByUnit.get(key) ?? 0) + diff);
-      qspaceRemovedByUnit.set(key, (qspaceRemovedByUnit.get(key) ?? 0) + diff);
+  const nextUnits = new Map<string, MutableUnitState>();
+  for (const [key, u] of units.value) {
+    let unitDiff = 0;
+    const nextChunks = new Map<number, FeedItem[]>();
+    for (const [c, list] of u.chunks) {
+      const filtered = list.filter((it) => !removeSet.has(it.fileId));
+      if (filtered.length !== list.length) {
+        anyRemoved = true;
+        unitDiff += list.length - filtered.length;
+      }
+      nextChunks.set(c, filtered);
     }
-    nextItems.set(key, filtered);
+    if (unitDiff > 0) {
+      removedByUnit.set(key, (removedByUnit.get(key) ?? 0) + unitDiff);
+      qspaceRemovedByUnit.set(key, (qspaceRemovedByUnit.get(key) ?? 0) + unitDiff);
+    }
+    nextUnits.set(key, { count: Math.max(0, u.count - unitDiff), chunks: nextChunks });
   }
   let anySuppRemoved = false;
   const nextSupp = new Map<string, FeedItem[]>();
@@ -2798,7 +3129,7 @@ function removeItems(fileIds: string[]): void {
   const pruneGroups = (
     source: readonly FeedGroup[],
     removedMap: ReadonlyMap<string, number>,
-    deleteEmptyFromItems?: Map<string, FeedItem[]>,
+    deleteEmptyFromUnits?: Map<string, MutableUnitState>,
   ): FeedGroup[] => {
     const pruned: FeedGroup[] = [];
     for (const g of source) {
@@ -2813,7 +3144,7 @@ function removeItems(fileIds: string[]): void {
           if (nextCount > 0) {
             nextSubs.push({ ...s, count: nextCount });
           } else {
-            deleteEmptyFromItems?.delete(uk);
+            deleteEmptyFromUnits?.delete(uk);
           }
         }
         const nextCount = Math.max(0, g.count - groupRemoved);
@@ -2826,20 +3157,20 @@ function removeItems(fileIds: string[]): void {
         if (nextCount > 0) {
           pruned.push({ ...g, count: nextCount });
         } else {
-          deleteEmptyFromItems?.delete(g.key);
+          deleteEmptyFromUnits?.delete(g.key);
         }
       }
     }
     return pruned;
   };
 
-  const nextGroups = pruneGroups(groups.value, removedByUnit, nextItems);
+  const nextGroups = pruneGroups(groups.value, removedByUnit, nextUnits);
   if (qspaceRemovedByUnit.size > 0 && qspaceGroups.value.length > 0) {
     qspaceGroups.value = pruneGroups(qspaceGroups.value, qspaceRemovedByUnit);
     recordQSpaceUnits(qspaceGroups.value);
   }
 
-  items.value = nextItems;
+  units.value = nextUnits;
   if (anySuppRemoved) supplementaryByUnit.value = nextSupp;
   groups.value = nextGroups;
   relayout();
@@ -2854,13 +3185,19 @@ async function loadMore(): Promise<boolean> {
   if (isExternalMode.value) return false;
   const my = epoch;
   for (const g of groups.value) {
-    const units: Array<{ group: string; sub?: string }> =
-      g.subs && g.subs.length > 0 ? g.subs.map((s) => ({ group: g.key, sub: s.key })) : [{ group: g.key }];
-    for (const u of units) {
+    const unitList: Array<{ group: string; sub?: string; count: number }> =
+      g.subs && g.subs.length > 0
+        ? g.subs.map((s) => ({ group: g.key, sub: s.key, count: s.count }))
+        : [{ group: g.key, count: g.count }];
+    for (const u of unitList) {
       const key = unitKey(u.group, u.sub);
-      if (!qspaceUnits.has(key) || failed.has(key)) continue;
-      if (!items.value.has(key) || Boolean(cursors.get(key))) {
-        await loadUnit(u.group, u.sub);
+      if (!qspaceUnits.has(key)) continue;
+      const total = qspaceUnitCount.get(key) ?? u.count;
+      const nChunks = totalChunksFor(total);
+      const cur = units.value.get(key);
+      for (let c = 0; c < nChunks; c++) {
+        if (cur?.chunks.has(c) || failed.has(chunkKey(key, c))) continue;
+        await loadChunk(u.group, u.sub, c);
         return my === epoch;
       }
     }
@@ -2909,7 +3246,8 @@ onBeforeUnmount(() => {
   clearPinchHudTimer();
   clearScrollTimers();
   clearProgrammaticScrollGuard();
-  cancelAllExternalThumbs();
+  clearAllTileFadeTimers();
+  thumbScheduler.dispose();
   if (jumpTimer !== null) clearTimeout(jumpTimer);
   if (roRaf && typeof cancelAnimationFrame === 'function') {
     cancelAnimationFrame(roRaf);
@@ -3056,22 +3394,25 @@ onBeforeUnmount(() => {
                 @dragend="onTileDragEnd"
               >
                 <img
-                  v-if="rawTileThumbSrc(tl.item)"
+                  v-if="tileThumbSrc(tl.item)"
                   class="pf-img"
                   :class="{ 'is-loaded': loadedTileImgIds.has(tl.item.fileId) }"
                   :src="tileThumbSrc(tl.item) ?? undefined"
+                  :fetchpriority="isRowInViewport(row) ? 'high' : undefined"
                   :referrerpolicy="tileNoReferrer(tl.item) ? 'no-referrer' : undefined"
                   alt=""
                   draggable="false"
                   decoding="async"
                   @load="onThumbLoad($event, tl.item)"
                   @error="onThumbError(tl.item)"
+                  @transitionend="onThumbTransitionEnd($event, tl.item)"
                   @vue:before-unmount="onThumbBeforeUnmount"
                 />
                 <div
-                  v-if="!loadedTileImgIds.has(tl.item.fileId)"
+                  v-if="!settledTileImgIds.has(tl.item.fileId)"
                   class="pf-nothumb"
-                  :title="rawTileThumbSrc(tl.item) === null && (hasExplicitPreview(tl.item) || thumbs.get(tl.item.hash) === null || !tl.item.processed) ? t('photosThumbUnavailable') : undefined"
+                  :style="tilePlaceholderStyle(tl.item)"
+                  :title="isThumbUnavailable(tl.item) ? t('photosThumbUnavailable') : undefined"
                 ></div>
                 <button
                   v-if="showCheckmarks"
@@ -3448,7 +3789,7 @@ onBeforeUnmount(() => {
   object-fit: cover;
   display: block;
   opacity: 0;
-  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 0.15s ease, filter 0.15s ease;
+  transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 0.15s ease, filter 0.15s ease;
   pointer-events: none;
 }
 .pf-img.is-loaded {
@@ -3463,7 +3804,9 @@ onBeforeUnmount(() => {
   z-index: 0;
   width: 100%;
   height: 100%;
-  background: var(--ui-surface-subtle, rgba(255, 255, 255, 0.05));
+  background-color: var(--ui-surface-subtle, rgba(255, 255, 255, 0.05));
+  background-position: center;
+  background-repeat: no-repeat;
 }
 @keyframes pf-shimmer {
   0% { background-position: 200% 0; }

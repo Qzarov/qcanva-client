@@ -348,6 +348,7 @@
           @summary="onFeedSummary"
           @units-loaded="onFeedUnitsLoaded"
           @reach-end="onFeedReachEnd"
+          @first-screen-ready="onFirstScreenReady"
         />
       </div>
 
@@ -3982,6 +3983,27 @@ function onWindowKeydown(e: KeyboardEvent): void {
   }
 }
 
+const STARTUP_DEFER_MS = 1500;
+let startupSecondaryReleased = false;
+let startupDeferTimer: ReturnType<typeof setTimeout> | null = null;
+
+function releaseStartupSecondary(): void {
+  if (startupSecondaryReleased) return;
+  startupSecondaryReleased = true;
+  if (startupDeferTimer !== null) {
+    clearTimeout(startupDeferTimer);
+    startupDeferTimer = null;
+  }
+  if (!isPhotosMock()) {
+    void loadSpaces();
+  }
+  void refreshSidebarCounts();
+}
+
+function onFirstScreenReady(): void {
+  releaseStartupSecondary();
+}
+
 onMounted(() => {
   prefs.setHeadroomHidden(false);
   window.addEventListener('keydown', onWindowKeydown);
@@ -3989,12 +4011,13 @@ onMounted(() => {
   window.addEventListener('blur', clearGalleryDropState);
   window.addEventListener('drop', clearGalleryDropState);
   if (!isPhotosMock()) {
-    void loadSpaces();
     if (!isFocusedScopeActive.value) {
       void yandexLib.ensureLoaded(false, activeYandexDateSort.value);
     }
   }
-  void refreshSidebarCounts();
+  startupDeferTimer = setTimeout(() => {
+    releaseStartupSecondary();
+  }, STARTUP_DEFER_MS);
 });
 
 watch(
@@ -4004,7 +4027,9 @@ watch(
     () => yandexLib.videoCount?.value ?? 0,
   ],
   () => {
-    void refreshSidebarCounts();
+    if (startupSecondaryReleased) {
+      void refreshSidebarCounts();
+    }
   },
 );
 
@@ -4139,7 +4164,9 @@ async function refreshSidebarCounts(): Promise<void> {
 
 function onFeedSummary(total: number): void {
   lastFeedTotal = total;
-  void refreshSidebarCounts();
+  if (startupSecondaryReleased) {
+    void refreshSidebarCounts();
+  }
 }
 
 function onFeedUnitsLoaded(): void {
@@ -4564,6 +4591,10 @@ function onGalleryPullEnd(): void {
 }
 
 onBeforeUnmount(() => {
+  if (startupDeferTimer !== null) {
+    clearTimeout(startupDeferTimer);
+    startupDeferTimer = null;
+  }
   if (galleryRefreshTimer !== null) {
     clearTimeout(galleryRefreshTimer);
     galleryRefreshTimer = null;

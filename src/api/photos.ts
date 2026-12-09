@@ -171,6 +171,13 @@ export interface PhotosApi {
     cursor?: string | null,
     limit?: number,
   ): Promise<{ items: FeedItem[]; nextCursor: string | null }>;
+  itemsAt(
+    p: FeedParams,
+    group: string,
+    sub: string | null,
+    offset: number,
+    limit: number,
+  ): Promise<{ items: FeedItem[] }>;
   details(fileId: string): Promise<PhotoDetails>;
   edit(
     fileId: string,
@@ -293,6 +300,12 @@ export function buildFeedQuery(params: FeedQueryParams): string {
   return qs ? `?${qs}` : '';
 }
 
+/** Encodes a chunk offset in the hub's `base64url(JSON.stringify({ o: offset }))` cursor format. */
+export function encodeFeedOffsetCursor(offset: number): string {
+  const json = JSON.stringify({ o: Math.max(0, Math.floor(offset)) });
+  return btoa(json).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
 export const hubPhotosApi: PhotosApi = {
   summary(p: FeedParams): Promise<{ groups: FeedGroup[] }> {
     return request<{ groups: FeedGroup[] }>(`/photos/feed/summary${buildFeedQuery(p)}`);
@@ -308,6 +321,18 @@ export const hubPhotosApi: PhotosApi = {
     return request<{ items: FeedItem[]; nextCursor: string | null }>(
       `/photos/feed/items${buildFeedQuery({ ...p, group, sub, cursor, limit })}`,
     );
+  },
+
+  async itemsAt(
+    p: FeedParams,
+    group: string,
+    sub: string | null,
+    offset: number,
+    limit: number,
+  ): Promise<{ items: FeedItem[] }> {
+    const cursor = encodeFeedOffsetCursor(offset);
+    const res = await hubPhotosApi.items(p, group, sub, cursor, limit);
+    return { items: res.items };
   },
 
   details(fileId: string): Promise<PhotoDetails> {
@@ -558,6 +583,16 @@ export const photosApi: PhotosApi = {
     return isPhotosMock()
       ? mock().items(p, group, sub, cursor, limit)
       : hubPhotosApi.items(p, group, sub, cursor, limit);
+  },
+  async itemsAt(p, group, sub, offset, limit) {
+    if (isPhotosMock()) {
+      return mock().itemsAt(p, group, sub, offset, limit);
+    }
+    if (this && typeof this.items === 'function' && this.items !== photosApi.items) {
+      const res = await this.items(p, group, sub, offset > 0 ? encodeFeedOffsetCursor(offset) : null, limit);
+      return { items: res.items };
+    }
+    return hubPhotosApi.itemsAt(p, group, sub, offset, limit);
   },
   details(fileId) {
     return isPhotosMock() ? mock().details(fileId) : hubPhotosApi.details(fileId);
