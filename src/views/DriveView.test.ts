@@ -9,6 +9,7 @@ import { isPhotosEnabled, photosApi } from '../api/photos';
 import { canvas, resourceFolders, textDocuments } from '../api/client';
 import { alertDialog, confirmDialog, promptDialog } from '../composables/appDialog';
 import { useI18n } from '../composables/useI18n';
+import { clearMarkdownFileSourcesForTests, getMarkdownFileSource } from '../composables/useMarkdownFileSource';
 import { resetPhoneNodeState } from '../composables/usePhoneNode';
 
 const phoneAgent = vi.hoisted(() => ({
@@ -894,7 +895,7 @@ describe('DriveView', () => {
     expect(textDocuments.create).not.toHaveBeenCalled();
     expect(textDocuments.replaceContent).not.toHaveBeenCalled();
     expect(push).toHaveBeenCalledWith('/docs/doc-from-md');
-    expect(wrapper.find('[data-markdown-viewer]').exists()).toBe(false);
+    expect(getMarkdownFileSource('drive-file:file-md-1')).toBeNull();
 
     // Rename via ⋯ actions menu hides .md in prompt and re-appends .md when omitted
     await wrapper.get('[data-file-menu-btn="file-md-1"]').trigger('click');
@@ -916,7 +917,8 @@ describe('DriveView', () => {
     clickSpy.mockRestore();
   });
 
-  it('falls back to read-only MarkdownDocumentViewer with toast on bind failure, and keeps import overlay for read-only folders', async () => {
+  it('falls back to read-only markdown-file with toast on bind failure, and registers import source for read-only folders', async () => {
+    clearMarkdownFileSourcesForTests();
     useI18n().setLocale('ru');
     route.params = { folderId: 'folder-altay' };
     vi.mocked(driveApi.getFolder).mockResolvedValue(mockSubfolder);
@@ -954,30 +956,33 @@ describe('DriveView', () => {
     const wrapper = mountDriveView();
     await flushPromises();
 
-    // 409 file_bytes_unavailable -> read-only viewer + markdownBytesUnavailable toast
+    // 409 file_bytes_unavailable -> read-only markdown-file + markdownBytesUnavailable toast
     await wrapper.get('[data-drive-item="file-md-fail"]').trigger('click');
     await flushPromises();
-    await flushPromises();
 
-    const viewer = wrapper.get('[data-markdown-viewer]');
-    expect(viewer.get('[data-md-title]').text()).toBe('Draft');
-    expect(viewer.get('[data-md-content]').text()).toContain('Fallback Content');
-    expect(viewer.find('[data-md-open-as-doc]').exists()).toBe(false);
-    await viewer.get('[data-md-mode="source"]').trigger('click');
-    expect(viewer.find('[data-md-save]').exists()).toBe(false);
+    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: 'drive-file:file-md-fail' } });
+    const bytesFallbackSource = getMarkdownFileSource('drive-file:file-md-fail');
+    expect(bytesFallbackSource?.name).toBe('Draft.md');
+    expect(bytesFallbackSource?.openAsDocument).toBeUndefined();
+    expect(bytesFallbackSource?.save).toBeUndefined();
+    expect(await bytesFallbackSource!.loadText()).toContain('Fallback Content');
     expect(wrapper.get('[data-drive-toast]').text()).toContain('Файл ещё не загружен на хаб с устройства — открыт только просмотр');
 
-    await viewer.get('[data-md-close]').trigger('click');
+    clearMarkdownFileSourcesForTests();
+    push.mockClear();
 
-    // Generic bind failure -> read-only viewer + markdownBindFailed toast
+    // Generic bind failure -> read-only markdown-file + markdownBindFailed toast
     await wrapper.get('[data-drive-item="file-md-fail"]').trigger('click');
     await flushPromises();
-    await flushPromises();
-    expect(wrapper.find('[data-markdown-viewer]').exists()).toBe(true);
-    expect(wrapper.find('[data-md-open-as-doc]').exists()).toBe(false);
+    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: 'drive-file:file-md-fail' } });
+    const genericFallbackSource = getMarkdownFileSource('drive-file:file-md-fail');
+    expect(genericFallbackSource?.openAsDocument).toBeUndefined();
     expect(wrapper.get('[data-drive-toast]').text()).toContain('Не удалось открыть как документ — показываю только просмотр');
 
-    // Read-only folder still opens overlay with import mode
+    clearMarkdownFileSourcesForTests();
+    push.mockClear();
+
+    // Read-only folder opens markdown-file with import mode
     vi.mocked(driveApi.getFolder).mockResolvedValueOnce({
       ...mockSubfolder,
       folder: { ...mockSubfolder.folder, role: 'viewer' },
@@ -986,8 +991,8 @@ describe('DriveView', () => {
     await flushPromises();
     await roWrapper.get('[data-drive-item="file-md-fail"]').trigger('click');
     await flushPromises();
-    await flushPromises();
-    expect(roWrapper.get('[data-md-open-as-doc]').attributes('data-md-open-as-doc-mode')).toBe('import');
+    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: 'drive-file:file-md-fail' } });
+    expect(getMarkdownFileSource('drive-file:file-md-fail')?.openAsDocumentMode).toBe('import');
 
     fetchSpy.mockRestore();
   });

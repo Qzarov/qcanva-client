@@ -594,6 +594,7 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
   it('records origin via onBeforeRouteLeave only for resource editor routes and lets URL deep-links take precedence', async () => {
     expect(isResourceEditorRoute({ name: 'canvas', path: '/canvas/1' })).toBe(true);
     expect(isResourceEditorRoute({ name: 'text-document', path: '/docs/1' })).toBe(true);
+    expect(isResourceEditorRoute({ name: 'markdown-file', path: '/docs/file/drive-file%3A1' })).toBe(true);
     expect(isResourceEditorRoute({ name: 'html-document', path: '/edit/html/1' })).toBe(true);
     expect(isResourceEditorRoute({ name: 'interactive-template', path: '/templates/1' })).toBe(true);
     expect(isResourceEditorRoute({ name: 'settings', path: '/settings' })).toBe(false);

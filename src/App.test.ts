@@ -110,6 +110,7 @@ describe('App view remounting', () => {
 describe('viewKeyFor', () => {
   it('keys only the routes on the list, by path', () => {
     expect(viewKeyFor({ name: 'text-document', path: '/docs/a' })).toBe('/docs/a');
+    expect(viewKeyFor({ name: 'markdown-file', path: '/docs/file/a' })).toBe('/docs/file/a');
     expect(viewKeyFor({ name: 'canvas', path: '/canvas/a' })).toBeUndefined();
     expect(viewKeyFor({ name: 'html-document', path: '/edit/html/a' })).toBeUndefined();
     expect(viewKeyFor({ name: 'dashboard', path: '/dashboard' })).toBeUndefined();
@@ -120,7 +121,7 @@ describe('viewKeyFor', () => {
     // Widening this is a decision about two other views' behaviour, not a
     // tidy-up. If a route is added here, the three "does NOT remount" tests
     // above are what says whether it was the right call.
-    expect([...REMOUNT_ON_PATH_CHANGE]).toEqual(['text-document']);
+    expect([...REMOUNT_ON_PATH_CHANGE]).toEqual(['text-document', 'markdown-file']);
   });
 });
 

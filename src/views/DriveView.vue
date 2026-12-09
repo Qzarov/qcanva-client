@@ -115,12 +115,6 @@
         @close="propertiesItem = null"
       />
 
-      <MarkdownDocumentViewer
-        v-if="markdownViewerItem"
-        :item="markdownViewerItem"
-        @close="markdownItem = null; markdownReadOnlyFallback = false"
-      />
-
       <div
         v-if="feedback.message"
         class="dashboard-toast"
@@ -157,8 +151,9 @@ import type { ShareTargetType } from '../api/shares';
 import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useI18n } from '../composables/useI18n';
+import { useToast } from '../composables/useToast';
 import DriveFileProperties from '../components/DriveFileProperties.vue';
-import MarkdownDocumentViewer, { type MarkdownViewerItem } from '../components/MarkdownDocumentViewer.vue';
+import { registerMarkdownFileSource } from '../composables/useMarkdownFileSource';
 import { fetchMarkdownTextFromUrl, isFileBytesUnavailableError } from '../documents/markdown-viewer';
 import DriveUploadPanel from '../components/DriveUploadPanel.vue';
 import DriveUploadOverlay from '../components/DriveUploadOverlay.vue';
@@ -228,8 +223,7 @@ const { phoneActive, itemDrivePath, onPhoneFetch, onPhoneEvict, ensureLoaded: en
 
 const router = useRouter();
 const { feedback, setFeedback } = useDashboardActionRunner();
-const markdownItem = ref<DriveItem | null>(null);
-const markdownReadOnlyFallback = ref(false);
+const { show: showToast } = useToast();
 const openingMarkdownIds = new Set<string>();
 
 const isMarkdownWritable = (): boolean => {
@@ -239,6 +233,30 @@ const isMarkdownWritable = (): boolean => {
     || folderRole === 'owner'
     || folderRole === 'editor';
 };
+
+function openDriveMarkdownFile(item: DriveItem, options: { allowImport: boolean }): void {
+  const key = registerMarkdownFileSource({
+    key: `drive-file:${item.id}`,
+    name: item.name,
+    date: item.updatedAt || item.sortDate,
+    loadText: async () => {
+      const res = await driveApi.getDownloadLink(item.id);
+      return fetchMarkdownTextFromUrl(resolveDownloadUrl(res.url));
+    },
+    download: () => onDownloadFile(item),
+    ...(options.allowImport
+      ? {
+          openAsDocumentMode: 'import' as const,
+          openAsDocument: async (content: string, title: string) => {
+            const created = await textDocuments.create({ title, folderId: null });
+            await textDocuments.replaceContent?.(created.id, { html: marked.parse(content, { async: false }) as string });
+            router.push(`/docs/${created.slug || created.id}`);
+          },
+        }
+      : {}),
+  });
+  router.push({ name: 'markdown-file', params: { key } });
+}
 
 async function openDriveMarkdownAsDocument(item: DriveItem): Promise<void> {
   const bound = await driveApi.bindDriveFileToTextDocument(item.id);
@@ -253,46 +271,17 @@ async function openDriveMarkdown(item: DriveItem): Promise<void> {
     try {
       await openDriveMarkdownAsDocument(item);
     } catch (err) {
-      setFeedback(
-        'error',
-        isFileBytesUnavailableError(err) ? t('markdownBytesUnavailable') : t('markdownBindFailed'),
-      );
-      markdownReadOnlyFallback.value = true;
-      markdownItem.value = item;
+      const msg = isFileBytesUnavailableError(err) ? t('markdownBytesUnavailable') : t('markdownBindFailed');
+      setFeedback('error', msg);
+      showToast(msg, 'error');
+      openDriveMarkdownFile(item, { allowImport: false });
     } finally {
       openingMarkdownIds.delete(item.id);
     }
     return;
   }
-  markdownReadOnlyFallback.value = false;
-  markdownItem.value = item;
+  openDriveMarkdownFile(item, { allowImport: true });
 }
-
-const markdownViewerItem = computed<MarkdownViewerItem | null>(() => {
-  const item = markdownItem.value;
-  if (!item) return null;
-  const allowImport = !markdownReadOnlyFallback.value && !isMarkdownWritable();
-  return {
-    key: `drive-file:${item.id}`,
-    name: item.name,
-    date: item.updatedAt || item.sortDate,
-    loadText: async () => {
-      const res = await driveApi.getDownloadLink(item.id);
-      return fetchMarkdownTextFromUrl(resolveDownloadUrl(res.url));
-    },
-    download: () => onDownloadFile(item),
-    ...(allowImport
-      ? {
-          openAsDocumentMode: 'import' as const,
-          openAsDocument: async (content: string, title: string) => {
-            const created = await textDocuments.create({ title, folderId: null });
-            await textDocuments.replaceContent?.(created.id, { html: marked.parse(content, { async: false }) as string });
-            router.push(`/docs/${created.slug || created.id}`);
-          },
-        }
-      : {}),
-  };
-});
 
 async function onImportQdocFile(item: DriveItem) {
   activeFileMenuId.value = null;

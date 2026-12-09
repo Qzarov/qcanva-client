@@ -9,6 +9,7 @@ import { fetchYandexContent, uploadYandexFile } from '../api/yandexDisk';
 import { currentUploadConflictDialog, resetUploadConflictDialogs } from '../composables/uploadConflictDialog';
 import { promptDialog } from '../composables/appDialog';
 import { useI18n } from '../composables/useI18n';
+import { clearMarkdownFileSourcesForTests, getMarkdownFileSource } from '../composables/useMarkdownFileSource';
 import { setShowFilesInTree } from '../composables/useExplorerLayoutPrefs';
 
 enableAutoUnmount(afterEach);
@@ -123,6 +124,7 @@ vi.mock('../api/spaces', async (importOriginal) => {
 describe('DashboardView Markdown viewer integration', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearMarkdownFileSourcesForTests();
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('# Shared Note\n\nContent', { status: 200 }));
   });
 
@@ -130,7 +132,7 @@ describe('DashboardView Markdown viewer integration', () => {
     vi.restoreAllMocks();
   });
 
-  it('falls back to owned Unsorted folder when converting a .md file from a shared folder into a text-document', async () => {
+  it('registers import file source and navigates to markdown-file for a .md file in a shared folder, falling back to Unsorted on import', async () => {
     vi.mocked(textDocuments.create).mockResolvedValue({ id: 'new-doc-1', title: 'Shared Note' });
     vi.mocked(textDocuments.replaceContent).mockResolvedValue({ id: 'new-doc-1' } as any);
 
@@ -145,16 +147,17 @@ describe('DashboardView Markdown viewer integration', () => {
 
     vm.openDriveMarkdown({ id: 'f-shared-md', name: 'Shared Note.md', folderId: 'folder-shared' });
     await flushPromises();
+
+    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: 'drive-file:f-shared-md' } });
+    const source = getMarkdownFileSource('drive-file:f-shared-md');
+    expect(source).not.toBeNull();
+    expect(source?.openAsDocumentMode).toBe('import');
+
+    const text = await source!.loadText();
+    expect(text).toContain('# Shared Note');
+    await source!.openAsDocument!(text, 'Shared Note');
     await flushPromises();
 
-    expect(wrapper.find('[data-md-error]').exists()).toBe(false);
-    expect(wrapper.get('[data-md-open-as-doc]').attributes('disabled')).toBeUndefined();
-
-    await wrapper.get('[data-md-open-as-doc]').trigger('click');
-    await flushPromises();
-    await flushPromises();
-
-    expect(wrapper.find('[data-md-action-error]').exists()).toBe(false);
     expect(driveApi.getDownloadLink).toHaveBeenCalledWith('f-shared-md');
     expect(textDocuments.create).toHaveBeenCalledWith({ title: 'Shared Note', folderId: 'folder-unsorted' });
     expect(push).toHaveBeenCalledWith('/docs/new-doc-1');
@@ -162,7 +165,7 @@ describe('DashboardView Markdown viewer integration', () => {
     wrapper.unmount();
   });
 
-  it('binds an owned Q Disk .md file directly in place via bindDriveFileToTextDocument without opening the overlay', async () => {
+  it('binds an owned Q Disk .md file directly in place via bindDriveFileToTextDocument without opening markdown-file', async () => {
     vi.mocked(driveApi.bindDriveFileToTextDocument).mockResolvedValue({
       id: 'bound-doc-own',
       slug: 'owned-note',
@@ -184,14 +187,14 @@ describe('DashboardView Markdown viewer integration', () => {
     expect(driveApi.bindDriveFileToTextDocument).toHaveBeenCalledWith('f-own-md');
     expect(textDocuments.create).not.toHaveBeenCalled();
     expect(textDocuments.replaceContent).not.toHaveBeenCalled();
-    expect(wrapper.find('[data-markdown-viewer]').exists()).toBe(false);
+    expect(getMarkdownFileSource('drive-file:f-own-md')).toBeNull();
     expect(vm.folderFilesRefreshKey).toBeGreaterThan(prevRefreshKey);
     expect(push).toHaveBeenCalledWith('/docs/owned-note');
 
     wrapper.unmount();
   });
 
-  it('guards double-clicks on writable drive .md while bind is in flight and falls back to read-only overlay with toast on bind failure', async () => {
+  it('guards double-clicks on writable drive .md while bind is in flight and falls back to read-only markdown-file with toast on bind failure', async () => {
     useI18n().setLocale('ru');
     let resolveBind!: (val: any) => void;
     vi.mocked(driveApi.bindDriveFileToTextDocument).mockImplementationOnce(
@@ -213,21 +216,19 @@ describe('DashboardView Markdown viewer integration', () => {
     await flushPromises();
     expect(push).toHaveBeenCalledWith('/docs/inflight');
 
-    // Generic bind failure -> read-only overlay + markdownBindFailed toast
+    // Generic bind failure -> read-only markdown-file + markdownBindFailed toast
     vi.mocked(driveApi.bindDriveFileToTextDocument).mockRejectedValueOnce(new Error('Network down'));
     await vm.openDriveMarkdown({ id: 'f-fail-md', name: 'Broken.md', folderId: 'folder-own' });
     await flushPromises();
-    await flushPromises();
 
-    expect(wrapper.find('[data-markdown-viewer]').exists()).toBe(true);
-    expect(wrapper.find('[data-md-open-as-doc]').exists()).toBe(false);
-    await wrapper.get('[data-md-mode="source"]').trigger('click');
-    expect(wrapper.find('[data-md-save]').exists()).toBe(false);
+    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: 'drive-file:f-fail-md' } });
+    const failSource = getMarkdownFileSource('drive-file:f-fail-md');
+    expect(failSource).not.toBeNull();
+    expect(failSource?.openAsDocument).toBeUndefined();
+    expect(failSource?.save).toBeUndefined();
     expect(wrapper.get('[data-dashboard-toast]').text()).toContain('Не удалось открыть как документ — показываю только просмотр');
 
-    await wrapper.get('[data-md-close]').trigger('click');
-
-    // 409 file_bytes_unavailable -> read-only overlay + markdownBytesUnavailable toast
+    // 409 file_bytes_unavailable -> read-only markdown-file + markdownBytesUnavailable toast
     const bytesErr = Object.assign(new Error('File bytes unavailable'), {
       status: 409,
       body: { code: 'file_bytes_unavailable' },
@@ -235,10 +236,12 @@ describe('DashboardView Markdown viewer integration', () => {
     vi.mocked(driveApi.bindDriveFileToTextDocument).mockRejectedValueOnce(bytesErr);
     await vm.openDriveMarkdown({ id: 'f-bytes-md', name: 'Pending.md', folderId: 'folder-own' });
     await flushPromises();
-    await flushPromises();
 
-    expect(wrapper.find('[data-markdown-viewer]').exists()).toBe(true);
-    expect(wrapper.find('[data-md-open-as-doc]').exists()).toBe(false);
+    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: 'drive-file:f-bytes-md' } });
+    const bytesSource = getMarkdownFileSource('drive-file:f-bytes-md');
+    expect(bytesSource).not.toBeNull();
+    expect(bytesSource?.openAsDocument).toBeUndefined();
+    expect(bytesSource?.save).toBeUndefined();
     expect(wrapper.get('[data-dashboard-toast]').text()).toContain('Файл ещё не загружен на хаб с устройства — открыт только просмотр');
 
     wrapper.unmount();
@@ -345,9 +348,11 @@ describe('DashboardView Markdown viewer integration', () => {
     });
     await flushPromises();
 
-    await wrapper.get('[data-md-mode="source"]').trigger('click');
-    await wrapper.get('[data-md-source]').setValue('# Yandex Note v2');
-    await wrapper.get('[data-md-save]').trigger('click');
+    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: 'yandex:/notes.md' } });
+    const source = getMarkdownFileSource('yandex:/notes.md');
+    expect(source).not.toBeNull();
+    expect(await source!.loadText()).toBe('# Yandex Note');
+    await source!.save!('# Yandex Note v2');
     await flushPromises();
 
     expect(uploadYandexFile).toHaveBeenCalledWith('/notes.md', expect.any(File), { overwrite: true });
@@ -386,7 +391,7 @@ describe('DashboardView Markdown viewer integration', () => {
 
     expect(driveApi.bindDriveFileToTextDocument).toHaveBeenCalledWith('f-root-md');
     expect(push).toHaveBeenCalledWith('/docs/root-note');
-    expect(wrapper.find('[data-markdown-viewer]').exists()).toBe(false);
+    expect(getMarkdownFileSource('drive-file:f-root-md')).toBeNull();
 
     wrapper.unmount();
   });
