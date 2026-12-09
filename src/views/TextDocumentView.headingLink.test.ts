@@ -51,6 +51,17 @@ vi.mock('../api/client', () => ({
   uploadImage: vi.fn(),
 }));
 
+vi.mock('../api/drive', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/drive')>();
+  return {
+    ...actual,
+    driveApi: {
+      ...actual.driveApi,
+      search: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
+    },
+  };
+});
+
 vi.mock('../composables/useTextDocumentSocket', () => ({
   useTextDocumentSocket: () => ({
     connected: { value: true },

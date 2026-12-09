@@ -1,6 +1,6 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { buildZip, canvasFileContent, safeFileName, splitFileName, textDocumentFileContent, uniqueFileName } from './archive';
+import { buildZip, canvasFileContent, safeFileName, splitFileName, uniqueFileName } from './archive';
 
 describe('dashboard archive', () => {
   it('makes a title fit for a file name', () => {
@@ -19,12 +19,6 @@ describe('dashboard archive', () => {
   it('pretty-prints a canvas and keeps what is not JSON as it is', () => {
     expect(canvasFileContent('{"nodes":[],"edges":[]}')).toBe('{\n  "nodes": [],\n  "edges": []\n}');
     expect(canvasFileContent('not json')).toBe('not json');
-  });
-
-  it('gives a text document a page of its own', () => {
-    const page = textDocumentFileContent('A <b>', '<p>Hi</p>');
-    expect(page).toContain('<title>A &lt;b&gt;</title>');
-    expect(page).toContain('<p>Hi</p>');
   });
 
   it('packs a Drive file as it is, bytes and all, under its own extension', async () => {

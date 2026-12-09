@@ -123,7 +123,7 @@
             <span class="text-doc-file-action-label">{{ t('markdownImportToQspace') }}</span>
           </button>
           <button
-            v-if="isFileMode && fileSource"
+            v-if="!isFileMode || Boolean(fileSource)"
             type="button"
             class="btn-ghost text-doc-download-btn"
             :title="t('download')"
@@ -165,7 +165,7 @@
             :style="docMenuStyle"
             :is-owner="!isFileMode && role === 'owner'"
             :file-mode="isFileMode"
-            :can-download="Boolean(fileSource)"
+            :can-download="!isFileMode || Boolean(fileSource)"
             :can-import="canImportFile"
             @toggle="toggleDocMenu"
             @close="closeDocMenu"
@@ -677,6 +677,7 @@ import { yUndoPluginKey } from 'y-prosemirror';
 import { TextSelection } from '@tiptap/pm/state';
 import * as Y from 'yjs';
 import { accessRequests, ApiError, auth, getCurrentUser, isAuthenticated, setToken, textDocuments, uploadImage, type BacklinkItem, type MentionResolution, type TextDocumentPutMarkdownBody } from '../api/client';
+import { driveApi } from '../api/drive';
 import { getPublicOrigin } from '../api/public-origin';
 import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 import { slugFormatIsValid } from '../sharing/slug';
@@ -708,7 +709,8 @@ import TextDocumentMentionMenu from '../components/TextDocumentMentionMenu.vue';
 import TextDocumentBubbleMenu from '../components/TextDocumentBubbleMenu.vue';
 import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Code2, Columns3, Copy, Download, ExternalLink, FileText, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, RotateCcw, Rows3, Save, Trash2, Undo2, Unlink } from '@lucide/vue';
 import { marked } from 'marked';
-import { displayFileName } from '../dashboard/thumb-kinds';
+import { safeFileName } from '../dashboard/archive';
+import { displayFileName, isMarkdownFile } from '../dashboard/thumb-kinds';
 import { downloadMarkdownBlob, extractMarkdownErrorInfo } from '../documents/markdown-viewer';
 import {
   getMarkdownFileSource,
@@ -1526,17 +1528,44 @@ export default defineComponent({
     /** Powers the picker's search. Server-side filtered to what this user can read (R2) - no client-side widening. */
     const searchMentionCandidates = async (query: string) => {
       if (!canEditContent.value) return [];
-      try {
-        // Titles only: the picker lists pages by name, and matching their
-        // contents made the server read every readable document per keystroke.
-        const result = await textDocuments.search(query, 20, { titleOnly: true });
-        return result.items.map((item: any) => ({ id: item.id, title: item.title }));
-      } catch {
-        // A failed search still leaves the "Create page ..." row: see
-        // buildMentionMenuItems, which always appends it.
-        return [];
-      }
+      const [docsRes, driveRes] = await Promise.allSettled([
+        textDocuments.search(query, 20, { titleOnly: true }),
+        driveApi.search({ q: query, slice: 'files', limit: 20 }),
+      ]);
+      const docItems = docsRes.status === 'fulfilled'
+        ? (docsRes.value?.items ?? []).map((item: any) => ({ id: item.id, title: item.title }))
+        : [];
+      const docIds = new Set(docItems.map((item) => item.id));
+      const fileItems = driveRes.status === 'fulfilled'
+        ? (driveRes.value?.items ?? [])
+            .filter((file) => isMarkdownFile(file) && !docIds.has(file.id))
+            .map((file) => ({
+              id: `drive-file:${file.id}`,
+              title: displayFileName(file.name) || file.name,
+              driveFileId: file.id,
+            }))
+        : [];
+      return [...docItems, ...fileItems];
     };
+
+    async function handleMentionDriveFile(ed: Editor, range: Range, fileId: string, fallbackTitle: string) {
+      if (!canEditContent.value) return;
+      const rangeTracker = trackRange(ed, range);
+      try {
+        const bound = await driveApi.bindDriveFileToTextDocument(fileId);
+        const mappedRange = rangeTracker.resolve();
+        rangeTracker.stop();
+        const label = bound.title || fallbackTitle;
+        insertMentionAtRange(ed, mappedRange, { id: bound.id, label });
+        mentionResolutions.set(bound.id, { id: bound.id, title: label, accessible: true, deleted: false });
+        const view = ed.view;
+        if (view) view.dispatch(view.state.tr);
+      } catch {
+        rangeTracker.stop();
+        cancelMentionMenu();
+        showToast(t('mentionBindFailed'), 'error');
+      }
+    }
 
     /**
      * CREATE PAGE FROM A MENTION (front task 8, spec §7.1).
@@ -1909,6 +1938,10 @@ export default defineComponent({
         searchHeadings,
         onCreateMentionPage: (query, context) => void handleMentionCreatePage(query, context),
         insertMention: (ed, range, item) => {
+          if (item.driveFileId) {
+            void handleMentionDriveFile(ed, range, item.driveFileId, item.title);
+            return;
+          }
           insertMentionAtRange(ed, range, { id: item.id, label: item.title });
           mentionResolutions.set(item.id, { id: item.id, title: item.title, accessible: true, deleted: false });
           const view = ed.view;
@@ -2095,13 +2128,23 @@ export default defineComponent({
     });
 
     async function onFileDownload() {
-      if (!fileSource.value) return;
-      if (sourceHasLoaded.value && isSourceDirty.value) {
-        downloadMarkdownBlob(sourceDraftContent.value, fileSource.value.name);
+      if (isFileMode) {
+        if (!fileSource.value) return;
+        if (sourceHasLoaded.value && isSourceDirty.value) {
+          downloadMarkdownBlob(sourceDraftContent.value, fileSource.value.name);
+          return;
+        }
+        try {
+          await fileSource.value.download();
+        } catch (err) {
+          showToast(err instanceof Error && err.message ? err.message : t('driveDownloadLinkFailed'), 'error');
+        }
         return;
       }
       try {
-        await fileSource.value.download();
+        const res = await textDocuments.getMarkdown(resolvedId.value);
+        const filename = safeFileName(title.value || res?.title, t('untitledDocument'));
+        downloadMarkdownBlob(res?.markdown ?? '', filename);
       } catch (err) {
         showToast(err instanceof Error && err.message ? err.message : t('driveDownloadLinkFailed'), 'error');
       }

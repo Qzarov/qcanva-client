@@ -5,7 +5,6 @@ import {
   displayFileName,
   editableFileName,
   isMarkdownFile,
-  isQdocFile,
   resolveRenamedFileName,
 } from '../dashboard/thumb-kinds';
 import {
@@ -32,8 +31,8 @@ describe('isMarkdownFile', () => {
   });
 });
 
-describe('displayFileName and markdown rename helpers', () => {
-  it('strips trailing .md and .markdown case-insensitively without returning empty string', () => {
+describe('displayFileName and file rename helpers', () => {
+  it('strips trailing 1-8 alphanumeric extensions while preserving leading-dot names and non-empty base', () => {
     expect(displayFileName('README.md')).toBe('README');
     expect(displayFileName('Notes.MD')).toBe('Notes');
     expect(displayFileName('guide.markdown')).toBe('guide');
@@ -41,29 +40,26 @@ describe('displayFileName and markdown rename helpers', () => {
     expect(displayFileName('v1.2.md')).toBe('v1.2');
     expect(displayFileName('.md')).toBe('.md');
     expect(displayFileName('.markdown')).toBe('.markdown');
-    expect(displayFileName('contract.pdf')).toBe('contract.pdf');
-    expect(displayFileName('archive.md.zip')).toBe('archive.md.zip');
+    expect(displayFileName('.env')).toBe('.env');
+    expect(displayFileName('.env.local')).toBe('.env.local');
+    expect(displayFileName('contract.pdf')).toBe('contract');
+    expect(displayFileName('archive.md.zip')).toBe('archive.md');
+    expect(displayFileName('report.longextension')).toBe('report.longextension');
   });
 
-  it('prepares editable name and re-appends original markdown extension when omitted on rename', () => {
+  it('prepares editable name and re-appends original extension when omitted on rename', () => {
     expect(editableFileName('Notes.md', true)).toBe('Notes');
+    expect(editableFileName('contract.pdf', true)).toBe('contract');
     expect(editableFileName('Notes.md', false)).toBe('Notes.md');
     expect(resolveRenamedFileName('Updated', 'Notes.md', true)).toBe('Updated.md');
     expect(resolveRenamedFileName('Updated', 'Guide.markdown', true)).toBe('Updated.markdown');
+    expect(resolveRenamedFileName('Signed', 'contract.pdf', true)).toBe('Signed.pdf');
+    expect(resolveRenamedFileName('Archive', 'backup.7z', true)).toBe('Archive.7z');
+    expect(resolveRenamedFileName('Archive.7z', 'backup.7z', true)).toBe('Archive.7z');
     expect(resolveRenamedFileName('v1.2', 'Notes.md', true)).toBe('v1.2.md');
     expect(resolveRenamedFileName('Updated.md', 'Notes.md', true)).toBe('Updated.md');
     expect(resolveRenamedFileName('Updated.txt', 'Notes.md', true)).toBe('Updated.txt');
     expect(resolveRenamedFileName('NewName', 'contract.pdf', false)).toBe('NewName');
-  });
-});
-
-describe('isQdocFile', () => {
-  it('recognizes .qdoc files case-insensitively and rejects folders or other extensions', () => {
-    expect(isQdocFile({ name: 'legacy.qdoc' })).toBe(true);
-    expect(isQdocFile({ name: 'Report.QDOC', kind: 'file' })).toBe(true);
-    expect(isQdocFile({ name: 'Archive.Qdoc', kind: 'drive-file' })).toBe(true);
-    expect(isQdocFile({ name: 'legacy.qdoc', kind: 'folder' })).toBe(false);
-    expect(isQdocFile({ name: 'notes.md', kind: 'file' })).toBe(false);
   });
 });
 

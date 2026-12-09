@@ -124,6 +124,7 @@ describe('ExplorerTableView (#7 tag hash stripping & #2/#3 row menu)', () => {
     expect(wrapper.get('[data-row-key="drive-file:md-1"] .exp-name-text').text()).toBe('Roadmap');
     expect(wrapper.get('[data-row-key="drive-file:md-1"] .exp-name-text').attributes('title')).toBe('Roadmap.md');
     expect(wrapper.get('[data-row-key="yandex:md-2"] .exp-name-text').text()).toBe('spec');
-    expect(wrapper.get('[data-row-key="drive-file:pdf-1"] .exp-name-text').text()).toBe('Contract.pdf');
+    expect(wrapper.get('[data-row-key="drive-file:pdf-1"] .exp-name-text').text()).toBe('Contract');
+    expect(wrapper.get('[data-row-key="drive-file:pdf-1"] .exp-name-text').attributes('title')).toBe('Contract.pdf');
   });
 });

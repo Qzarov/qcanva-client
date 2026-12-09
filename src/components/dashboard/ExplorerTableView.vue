@@ -137,7 +137,7 @@
           <ResourceIcon v-else-if="isMarkdownRow(row)" kind="text-document" :size="16" />
           <FileIcon v-else :size="16" />
         </span>
-        <span class="exp-name-text" :title="row.name">{{ isMarkdownRow(row) ? displayFileName(row.name) : row.name }}</span>
+        <span class="exp-name-text" :title="row.name">{{ isFileRow(row) ? displayFileName(row.name) : row.name }}</span>
       </span>
 
       <span class="exp-cell muted col-hide-sm" role="gridcell">{{ formatDate(row.updatedAt) }}</span>
@@ -326,6 +326,7 @@ const draggingKeys = computed(() => new Set(activeDrag.value?.keys ?? []));
 
 const isFolderRow = (row: ExplorerTableRow) => Boolean(row.isFolder || row.kind === 'folder' || row.kind === 'yandex-folder');
 const isResourceKind = (kind: string) => ['canvas', 'text-document', 'html-document', 'board', 'sheet', 'wishlist', 'interactive-template'].includes(kind);
+const isFileRow = (row: ExplorerTableRow) => !isFolderRow(row) && !isResourceKind(row.kind);
 const isVideoRow = (row: ExplorerTableRow) => isVideoFile({ name: row.name, kind: row.kind });
 const isImageRow = (row: ExplorerTableRow) => isPictureFile({ name: row.name, kind: row.kind });
 const isMarkdownRow = (row: ExplorerTableRow) => (row.kind === 'file' || row.kind === 'yandex-file' || row.kind === 'drive-file') && isMarkdownFile({ name: row.name });
@@ -345,6 +346,7 @@ function rowTypeLabel(row: ExplorerTableRow): string {
     if (row.templateType === 'dnd-character') return t('driveSheet');
     return t('interactiveTemplate');
   }
+  if (isMarkdownRow(row)) return t('driveDocument');
   return getFileExtension(row.name);
 }
 

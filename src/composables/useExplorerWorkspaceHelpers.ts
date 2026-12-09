@@ -1,5 +1,6 @@
 import type { DriveItem } from '../api/drive';
 import type { SpaceMembershipsResponse, SpaceSummary } from '../api/spaces';
+import { isMarkdownFile } from '../dashboard/thumb-kinds';
 import type { ExplorerPathSegment } from '../components/dashboard/ExplorerHeadroomBar.vue';
 import type { ExplorerAlbumRef, ExplorerTableRow } from '../components/dashboard/ExplorerTableView.vue';
 import type { DashboardSection } from '../dashboard/navigation';
@@ -443,7 +444,7 @@ export function buildFolderExplorerTableRows(
       kind: 'file',
       name: file.name,
       updatedAt: file.updatedAt || file.sortDate || null,
-      typeLabel: file.mime || opts.t('driveFile'),
+      typeLabel: isMarkdownFile(file) ? opts.t('document') : (file.mime || opts.t('driveFile')),
       sizeBytes: file.sizeBytes ?? null,
       sourceLabel: opts.sourceLabel,
       albumNames: resolveAlbumsForItem(

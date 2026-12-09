@@ -38,4 +38,23 @@ describe('DriveItemActionsMenu', () => {
     expect(wrapper.find('[data-action="phone-fetch"]').exists()).toBe(true);
     expect(wrapper.find('[data-action="phone-evict"]').exists()).toBe(true);
   });
+
+  it('exposes share and download for text-document and treats .qdoc as a normal file without import-qdoc', async () => {
+    const docWrapper = mount(DriveItemActionsMenu, {
+      props: { item: { ...item, id: 'doc-1', kind: 'text-document', name: 'Plan' }, active: true, phoneActive: false, phonePathAvailable: false },
+    });
+    expect(docWrapper.findAll('[role="menuitem"]').map((entry) => entry.attributes('data-action'))).toEqual([
+      'share', 'download',
+    ]);
+    await docWrapper.get('[data-action="download"]').trigger('click');
+    expect(docWrapper.emitted('download')).toHaveLength(1);
+
+    const qdocWrapper = mount(DriveItemActionsMenu, {
+      props: { item: { ...item, id: 'qdoc-1', name: 'legacy.qdoc' }, active: true, phoneActive: false, phonePathAvailable: false },
+    });
+    expect(qdocWrapper.find('[data-action="import-qdoc"]').exists()).toBe(false);
+    expect(qdocWrapper.findAll('[role="menuitem"]').map((entry) => entry.attributes('data-action'))).toEqual([
+      'share', 'download', 'rename', 'properties', 'trash',
+    ]);
+  });
 });

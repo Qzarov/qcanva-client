@@ -90,7 +90,7 @@ vi.mock('../api/client', async (importOriginal) => {
     textDocuments: {
       create: vi.fn(),
       replaceContent: vi.fn(),
-      importQdoc: vi.fn(),
+      getMarkdown: vi.fn().mockResolvedValue({ markdown: '---\nqspace_id: doc-1\n---\n\n# Doc\n', revision: 1, title: 'Plan' }),
     },
   };
 });
@@ -809,16 +809,19 @@ describe('DriveView', () => {
     await flushPromises();
 
     const fileCard = wrapper.get('[data-drive-item="file-doc-1"]');
-    expect(fileCard.text()).toContain('Contract.pdf');
+    expect(fileCard.get('.drive-card-name').text()).toBe('Contract');
+    expect(fileCard.get('.drive-card-name').attributes('title')).toBe('Contract.pdf');
     expect(fileCard.text()).toContain('PDF');
     expect(fileCard.text()).toContain('1,5 КБ');
 
     const imgCard = wrapper.get('[data-drive-item="file-img-1"]');
-    expect(imgCard.text()).toContain('Photo.png');
+    expect(imgCard.get('.drive-card-name').text()).toBe('Photo');
+    expect(imgCard.get('.drive-card-name').attributes('title')).toBe('Photo.png');
     expect(imgCard.text()).toContain('2,4 МБ');
 
     const vidCard = wrapper.get('[data-drive-item="file-vid-1"]');
-    expect(vidCard.text()).toContain('Video.mp4');
+    expect(vidCard.get('.drive-card-name').text()).toBe('Video');
+    expect(vidCard.get('.drive-card-name').attributes('title')).toBe('Video.mp4');
     expect(vidCard.text()).toContain('50 МБ');
   });
 
@@ -1026,7 +1029,7 @@ describe('DriveView', () => {
     await flushPromises();
     expect(promptDialog).toHaveBeenCalledWith(expect.objectContaining({
       title: 'Переименовать файл',
-      value: 'Contract.pdf',
+      value: 'Contract',
     }));
     expect(driveApi.renameFile).toHaveBeenCalledWith('file-doc-1', 'NewContract.pdf');
 
@@ -1276,7 +1279,8 @@ describe('in English', () => {
     expect(wrapper.find('[data-action="phone-fetch"]').exists()).toBe(false);
   });
 
-  it('binds writable .md directly on click and supports manual .qdoc import in DriveView', async () => {
+  it('binds writable .md directly on click, treats .qdoc as a regular file, and unifies text-document badge/pill/download', async () => {
+    useI18n().setLocale('ru');
     route.params = { folderId: 'folder-altay' };
     vi.mocked(driveApi.getFolder).mockResolvedValue(mockSubfolder);
     vi.mocked(driveApi.getFolderItems).mockResolvedValue({
@@ -1286,12 +1290,23 @@ describe('in English', () => {
           id: 'file-md-1',
           name: 'Notes.md',
           mime: 'text/markdown',
-          sizeBytes: 42,
+          sizeBytes: null as any,
           sortDate: '2026-10-15T12:00:00Z',
           updatedAt: '2026-10-15T12:00:00Z',
           ownerId: 'user-1',
           folderId: 'folder-altay',
           hash: 'sha-drive-1',
+        },
+        {
+          kind: 'text-document',
+          id: 'doc-item-1',
+          name: 'Roadmap',
+          mime: null,
+          sizeBytes: null as any,
+          sortDate: '2026-10-15T12:00:00Z',
+          updatedAt: '2026-10-15T12:00:00Z',
+          ownerId: 'user-1',
+          folderId: 'folder-altay',
         },
         {
           kind: 'file',
@@ -1314,27 +1329,62 @@ describe('in English', () => {
       revision: 1,
       alreadyBound: false,
     });
-    vi.mocked(textDocuments.importQdoc).mockResolvedValue({
-      deletedSource: false,
-      document: { id: 'doc-qdoc-1', slug: 'old-doc', title: 'OldDoc' } as any,
+    vi.mocked(driveApi.getDownloadLink).mockResolvedValue({
+      url: '/api/drive/files/file-qdoc-1?token=qdoc-tok',
+      expiresAt: '2026-10-16T12:00:00Z',
     });
+
+    const createUrlSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:http://localhost/doc-md');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
     const wrapper = mountDriveView();
     await flushPromises();
 
+    // C1 + C6: text-document gets MD badge, unbound .md gets Документ pill, .qdoc hides extension in display name
+    const mdCard = wrapper.get('[data-drive-item="file-md-1"]');
+    expect(mdCard.get('.drive-kind-pill').text()).toBe('Документ');
+    expect(mdCard.get('.drive-ext-badge-doc').text()).toBe('MD');
+
+    const docCard = wrapper.get('[data-drive-item="doc-item-1"]');
+    expect(docCard.get('.drive-ext-badge-doc').text()).toBe('MD');
+    expect(docCard.get('.drive-kind-pill').text()).toBe('Документ');
+
+    const qdocCard = wrapper.get('[data-drive-item="file-qdoc-1"]');
+    expect(qdocCard.get('.drive-card-name').text()).toBe('OldDoc');
+    expect(qdocCard.get('.drive-card-name').attributes('title')).toBe('OldDoc.qdoc');
+
+    // C3: text-document actions menu has download -> downloads getMarkdown as <title>.md
+    await wrapper.get('[data-file-menu-btn="doc-item-1"]').trigger('click');
+    await wrapper.get('[data-action="download"]').trigger('click');
+    await flushPromises();
+    expect(textDocuments.getMarkdown).toHaveBeenCalledWith('doc-item-1');
+    expect(createUrlSpy).toHaveBeenCalled();
+
     // Click .md file -> binds directly in place without opening overlay or calling textDocuments.create
-    await wrapper.get('[data-drive-item="file-md-1"]').trigger('click');
+    await mdCard.trigger('click');
     await flushPromises();
 
     expect(driveApi.bindDriveFileToTextDocument).toHaveBeenCalledWith('file-md-1');
     expect(textDocuments.create).not.toHaveBeenCalled();
     expect(push).toHaveBeenCalledWith('/docs/notes-bound');
 
-    // Manual .qdoc import from file actions menu
+    // C5: .qdoc has no import-qdoc action and clicking it downloads like a regular file
     await wrapper.get('[data-file-menu-btn="file-qdoc-1"]').trigger('click');
-    await wrapper.get('[data-action="import-qdoc"]').trigger('click');
+    expect(wrapper.find('[data-action="import-qdoc"]').exists()).toBe(false);
+    await wrapper.get('[data-drive-item="file-qdoc-1"]').trigger('click');
     await flushPromises();
-    expect(textDocuments.importQdoc).toHaveBeenCalledWith({ fileId: 'file-qdoc-1', deleteSource: false });
-    expect(push).toHaveBeenCalledWith('/docs/old-doc');
+    expect(driveApi.getDownloadLink).toHaveBeenCalledWith('file-qdoc-1');
+
+    // C6: rename non-markdown file hides extension in prompt and re-appends it when omitted
+    vi.mocked(promptDialog).mockResolvedValueOnce('NewArchive');
+    await wrapper.get('[data-file-menu-btn="file-qdoc-1"]').trigger('click');
+    await wrapper.get('[data-action="rename"]').trigger('click');
+    await flushPromises();
+    expect(promptDialog).toHaveBeenCalledWith(expect.objectContaining({ value: 'OldDoc' }));
+    expect(driveApi.renameFile).toHaveBeenCalledWith('file-qdoc-1', 'NewArchive.qdoc');
+
+    clickSpy.mockRestore();
+    createUrlSpy.mockRestore();
   });
 });

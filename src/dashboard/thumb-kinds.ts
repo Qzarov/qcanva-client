@@ -43,32 +43,30 @@ export function isMarkdownFile(file: FileLike): boolean {
   return mime === 'text/markdown' || mime === 'text/x-markdown';
 }
 
-const MARKDOWN_TRAILING_EXT_RE = /\.(?:md|markdown)$/i;
+const FILE_TRAILING_EXT_RE = /\.[a-zA-Z0-9]{1,8}$/;
 const RENAME_EXPLICIT_EXT_RE = /\.[a-zA-Z][a-zA-Z0-9]{0,9}$/;
 
-/** Strips a trailing .md/.markdown extension for display; keeps ".md" alone non-empty. */
+/** Strips a trailing 1–8 alphanumeric extension for display; keeps leading-dot names (e.g. ".env") and non-empty base. */
 export function displayFileName(name: string): string {
-  const stripped = name.replace(MARKDOWN_TRAILING_EXT_RE, '');
+  if (!name || name.startsWith('.')) return name;
+  const stripped = name.replace(FILE_TRAILING_EXT_RE, '');
   return stripped.length > 0 ? stripped : name;
 }
 
-/** Initial value for the rename prompt: markdown files hide their .md/.markdown suffix. */
-export function editableFileName(name: string, isMarkdown: boolean): string {
-  return isMarkdown ? displayFileName(name) : name;
+/** Initial value for the rename prompt: files hide their extension. */
+export function editableFileName(name: string, isFile = true): string {
+  return isFile ? displayFileName(name) : name;
 }
 
-/** Re-appends the original markdown extension on rename when the user omitted an extension. */
-export function resolveRenamedFileName(input: string, originalName: string, isMarkdown: boolean): string {
+/** Re-appends the original extension on rename when the user omitted an extension. */
+export function resolveRenamedFileName(input: string, originalName: string, isFile = true): string {
   const trimmed = input.trim();
-  if (!trimmed || !isMarkdown) return trimmed;
-  const origMatch = originalName.match(MARKDOWN_TRAILING_EXT_RE);
+  if (!trimmed || !isFile) return trimmed;
+  if (originalName.startsWith('.')) return trimmed;
+  const origMatch = originalName.match(FILE_TRAILING_EXT_RE);
   if (!origMatch) return trimmed;
+  if (trimmed.toLowerCase().endsWith(origMatch[0].toLowerCase())) return trimmed;
   return RENAME_EXPLICIT_EXT_RE.test(trimmed) ? trimmed : `${trimmed}${origMatch[0]}`;
-}
-
-export function isQdocFile(file: FileLike): boolean {
-  if (file.kind && file.kind !== 'file' && file.kind !== 'drive-file') return false;
-  return extension(file.name) === 'qdoc';
 }
 
 export function isDocumentWithPicture(file: FileLike): boolean {

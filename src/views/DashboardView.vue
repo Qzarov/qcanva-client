@@ -636,7 +636,6 @@
                 @toggle-select="toggleSelected"
                 @open-image="openDriveImage"
                 @open-markdown="openDriveMarkdown"
-                @import-qdoc="importDriveQdoc"
                 @previews="folderDrivePreviews = $event"
                 @open-context-menu="({ event, item }) => onGridDriveFileContextMenu(event, item)"
                 @contextmenu="(ev, file) => onGridDriveFileContextMenu(ev, file)"
@@ -748,7 +747,6 @@
                     @toggle-select="toggleSelected"
                     @open-image="openDriveImage"
                     @open-markdown="openDriveMarkdown"
-                    @import-qdoc="importDriveQdoc"
                     @previews="folderDrivePreviews = $event"
                     @open-context-menu="({ event, item }) => onGridDriveFileContextMenu(event, item)"
                     @contextmenu="(ev, file) => onGridDriveFileContextMenu(ev, file)"
@@ -1242,7 +1240,6 @@
       :can-share="explorerCtxMenu.canShare"
       :can-favorite="explorerCtxMenu.canFavorite"
       :can-import-to-qspace="ctxCanImportToQspace"
-      :can-import-qdoc="ctxCanImportQdoc"
       :can-move="explorerCtxMenu.canMove"
       :can-export-to-yandex="ctxCanExportToYandex"
       :can-album="contextMenuCanAlbum"
@@ -1261,7 +1258,6 @@
       @add-to-album="onCtxMenuAddToAlbum"
       @toggle-favorite="onCtxMenuToggleFavorite"
       @import-to-qspace="onCtxImportYandexToQspace"
-      @import-qdoc="onCtxMenuImportQdoc"
       @move="onCtxMenuMoveUnified"
       @move-unified="onCtxMenuMoveUnified"
       @export-to-yandex="onCtxExportToYandex"
@@ -1389,7 +1385,7 @@ import { defineAsyncComponent, defineComponent, ref, reactive, onBeforeUnmount, 
 import { alertDialog, confirmDelete, confirmDialog, promptDialog } from '../composables/appDialog';
 import { currentUploadConflictDialog, resolveUploadConflicts } from '../composables/uploadConflictDialog';
 import { selectAll, selectRange, selectionKey, toggleSelection } from '../dashboard/selection';
-import { buildZip, canvasFileContent, safeFileName, saveBlob, splitFileName, textDocumentFileContent, uniqueFileName, type ArchiveFile } from '../dashboard/archive';
+import { buildZip, canvasFileContent, safeFileName, saveBlob, splitFileName, uniqueFileName, type ArchiveFile } from '../dashboard/archive';
 import { DEFAULT_TAG_COLOR, genTagId, normalizeCanvas, normalizeHtmlDocument, normalizeInteractiveTemplate, normalizeResourceFolder, normalizeTextDocument } from '../dashboard/resource-normalizers';
 import { downloadDriveFile, driveApi, formatFileSize, resolveDownloadUrl, withInlineParam, type DriveItem } from '../api/drive';
 import { useSidebarDriveFiles } from '../composables/useSidebarDriveFiles';
@@ -1482,7 +1478,7 @@ import { uploadClientPreviewForItems } from '../api/clientMediaUpload';
 import DashboardYandexDisk from '../components/dashboard/DashboardYandexDisk.vue';
 import PhotoViewer, { type ViewerMediaItem } from '../components/photos/PhotoViewer.vue';
 import { registerMarkdownFileSource, type MarkdownViewerItem } from '../composables/useMarkdownFileSource';
-import { fetchMarkdownTextFromUrl, isFileBytesUnavailableError } from '../documents/markdown-viewer';
+import { downloadMarkdownBlob, fetchMarkdownTextFromUrl, isFileBytesUnavailableError } from '../documents/markdown-viewer';
 import { useToast } from '../composables/useToast';
 import DashboardSpace, { type SpaceMediaViewerItem } from '../components/dashboard/DashboardSpace.vue';
 import DashboardTrash from '../components/dashboard/DashboardTrash.vue';
@@ -1530,7 +1526,7 @@ import { useSegmentThumb } from '../composables/useSegmentThumb';
 import { writeRecentViewMode, type RecentViewMode } from '../dashboard/recent-view';
 import { descendantFolderIds, folderIdByResourceKey, folderPaths } from '../dashboard/folder-paths';
 import { childFolderCounts, folderLatestChange } from '../dashboard/folder-stats';
-import { displayFileName, editableFileName, isMarkdownFile, isPictureFile, isQdocFile, isVideoFile, resolveRenamedFileName } from '../dashboard/thumb-kinds';
+import { displayFileName, editableFileName, isMarkdownFile, isPictureFile, isVideoFile, resolveRenamedFileName } from '../dashboard/thumb-kinds';
 import { formatRelativeDate } from '../dashboard/relative-date';
 import { computeVisibleTagFitCount } from '../dashboard/tag-fit';
 import { useDashboardFeedScrollSpy, type FeedSection } from '../composables/useDashboardFeedScrollSpy';
@@ -4340,8 +4336,9 @@ export default defineComponent({
         return { name: uniqueFileName(base, 'html', taken), content: res.document?.html || '' };
       }
       if (item.type === 'text-document') {
-        const res = await textDocuments.get(item.id);
-        return { name: uniqueFileName(base, 'html', taken), content: textDocumentFileContent(title, res.document?.snapshot?.html || '') };
+        const res = await textDocuments.getMarkdown(item.id);
+        const docBase = safeFileName(item.title || res?.title, t('untitled'));
+        return { name: uniqueFileName(docBase, 'md', taken), content: res?.markdown ?? '' };
       }
       const template = await interactiveTemplates.get(item.id);
       return {
@@ -4372,7 +4369,7 @@ export default defineComponent({
       }
       return archiveFileOf({ type: toFolderResourceType(item.kind), id: item.id, title: item.name } as FolderItem, taken);
     };
-    const { downloadStatus, bulkDownload } = useDashboardBulkDownload({
+    const { downloadStatus, bulkDownload: runBulkZipDownload } = useDashboardBulkDownload({
       selectedItems,
       selectedDriveFiles,
       selectedYandexFiles,
@@ -4388,6 +4385,43 @@ export default defineComponent({
       saveBlob,
       clearSelection,
     });
+    const downloadSingleTextDocument = async (id: string, fallbackTitle?: string | null) => {
+      try {
+        const res = await textDocuments.getMarkdown(id);
+        const filename = safeFileName(fallbackTitle || res?.title, t('untitled'));
+        downloadMarkdownBlob(res?.markdown ?? '', filename);
+        clearSelection();
+      } catch (err) {
+        setFeedback('error', err instanceof Error && err.message ? err.message : t('driveDownloadLinkFailed'));
+      }
+    };
+    const bulkDownload = async () => {
+      if (
+        selectedItems.value.length === 1
+        && selectedItems.value[0]!.type === 'text-document'
+        && selectedDriveFiles.value.length === 0
+        && selectedYandexFiles.value.length === 0
+        && selectedSpaceItems.value.length === 0
+      ) {
+        const doc = selectedItems.value[0]!;
+        await downloadSingleTextDocument(doc.id, doc.title);
+        return;
+      }
+      if (
+        selectedSpaceItems.value.length === 1
+        && selectedSpaceItems.value[0]!.origin === 'qspace'
+        && selectedSpaceItems.value[0]!.kind === 'text-document'
+        && selectedSpaceItems.value[0]!.id
+        && selectedItems.value.length === 0
+        && selectedDriveFiles.value.length === 0
+        && selectedYandexFiles.value.length === 0
+      ) {
+        const item = selectedSpaceItems.value[0]!;
+        await downloadSingleTextDocument(item.id!, item.name);
+        return;
+      }
+      await runBulkZipDownload();
+    };
 
     // ----- Spaces: the user's Yandex Disk as a dashboard section
     const yandexView = ref<InstanceType<typeof DashboardYandexDisk> | null>(null);
@@ -5595,22 +5629,6 @@ export default defineComponent({
         return;
       }
       openDriveMarkdownFile(file, { allowImport: isLoggedIn });
-    };
-    const importDriveQdoc = async (file: { id: string; name?: string }) => {
-      try {
-        const res = await textDocuments.importQdoc({ fileId: file.id, deleteSource: false });
-        folderFilesRefreshKey.value += 1;
-        sidebarDriveFiles.forget();
-        refreshFolderFileCounts();
-        void refreshFoldersQuietly();
-        recordDashboardReturnOrigin();
-        const doc = res?.document;
-        if (doc?.slug || doc?.id) {
-          router.push(`/docs/${doc.slug || doc.id}`);
-        }
-      } catch (error) {
-        setFeedback('error', error instanceof Error && error.message ? error.message : t('qdocImportFailed'));
-      }
     };
     const openYandexMarkdown = (file: YandexItem) => {
       const key = registerMarkdownFileSource({
@@ -8214,7 +8232,7 @@ export default defineComponent({
     };
     const qspaceCreateOptions = computed<ExplorerContextMenuCreateOption[]>(() => [
       { id: 'folder', label: t('createOptionFolder'), icon: 'folder' },
-      { id: 'markdown', label: t('createOptionMarkdown'), icon: 'markdown' },
+      { id: 'markdown', label: t('document'), icon: 'markdown' },
       { id: 'canvas', label: t('canvas'), icon: 'canvas' },
       { id: 'html', label: t('createOptionHtml'), icon: 'html' },
       { id: 'board', label: t('driveBoard'), icon: 'board' },
@@ -8223,7 +8241,7 @@ export default defineComponent({
     ]);
     const yandexCreateOptions = computed<ExplorerContextMenuCreateOption[]>(() => [
       { id: 'folder', label: t('createOptionFolder'), icon: 'folder' },
-      { id: 'markdown', label: t('createOptionMarkdown'), icon: 'markdown' },
+      { id: 'markdown', label: t('document'), icon: 'markdown' },
       { id: 'upload', label: t('driveUploadFiles'), icon: 'upload' },
     ]);
 
@@ -8350,17 +8368,6 @@ export default defineComponent({
       && explorerCtxMenu.value.items.length > 0
       && explorerCtxMenu.value.items.every((item) => isAnyYandexContextItem(item))
     ));
-
-    const ctxCanImportQdoc = computed(() => {
-      if (!isLoggedIn || explorerCtxMenu.value.emptyArea || activeSection.value.kind === 'trash') return false;
-      if (explorerCtxMenu.value.items.length !== 1) return false;
-      const item = explorerCtxMenu.value.items[0]!;
-      if (isAnyYandexContextItem(item) || isSpaceContextItem(item) || isHomeRootContextItem(item) || item.key.startsWith('y:')) {
-        return false;
-      }
-      const isDrive = item.kind === 'drive-file' || item.kind === 'file' || item.key.startsWith('drive-file:');
-      return Boolean(isDrive && item.id && isQdocFile({ name: item.name || '' }));
-    });
 
     const ctxCanExportToYandex = computed(() => {
       if (!yandexConnected.value) return false;
@@ -9368,12 +9375,6 @@ export default defineComponent({
       }
     };
 
-    const onCtxMenuImportQdoc = (item: ExplorerContextMenuItem) => {
-      if (item.id) {
-        void importDriveQdoc({ id: item.id, name: item.name });
-      }
-    };
-
     const onCtxExportToYandex = (items: readonly ExplorerContextMenuItem[]) => {
       if (!yandexConnected.value) return;
       if (items.some((item) => isAnyYandexContextItem(item) || isSpaceContextItem(item) || isHomeRootContextItem(item) || item.key.startsWith('y:'))) {
@@ -9429,15 +9430,15 @@ export default defineComponent({
         const yPath = yandexPathOfContextItem(item);
         if (yPath === '/') return;
         const currentName = item.name || yPath.split('/').filter(Boolean).pop() || '';
-        const isYandexMd = item.kind === 'yandex-file' && isMarkdownFile({ name: currentName });
+        const isYandexFile = isYandexFileContextItem(item);
         const rawNextName = await promptDialog({
           title: t('rename'),
-          value: editableFileName(currentName, isYandexMd),
+          value: editableFileName(currentName, isYandexFile),
           confirmLabel: t('save'),
           cancelLabel: t('cancel'),
         });
         if (!rawNextName) return;
-        const nextName = resolveRenamedFileName(rawNextName, currentName, isYandexMd);
+        const nextName = resolveRenamedFileName(rawNextName, currentName, isYandexFile);
         if (!nextName || nextName === currentName) return;
         if (nextName.includes('/')) {
           await alertDialog({ title: t('rename'), message: t('yandexBadName') });
@@ -9471,15 +9472,15 @@ export default defineComponent({
         return;
       }
       const currentName = item.name || '';
-      const isDriveMd = (item.kind === 'drive-file' || item.kind === 'file') && isMarkdownFile({ name: currentName });
+      const isDriveFile = item.kind === 'drive-file' || item.kind === 'file' || item.kind === 'photo' || item.kind === 'video';
       const rawNextName = await promptDialog({
         title: t('rename'),
-        value: editableFileName(currentName, isDriveMd),
+        value: editableFileName(currentName, isDriveFile),
         confirmLabel: t('save'),
         cancelLabel: t('cancel'),
       });
       if (!rawNextName) return;
-      const nextName = resolveRenamedFileName(rawNextName, currentName, isDriveMd);
+      const nextName = resolveRenamedFileName(rawNextName, currentName, isDriveFile);
       if (!nextName || nextName === currentName) return;
 
       if (item.kind === 'space' || item.kind === 'album') {
@@ -9532,6 +9533,17 @@ export default defineComponent({
           }
         }
         return;
+      }
+      if (
+        items.length === 1
+        && !isAnyYandexContextItem(items[0]!)
+        && (items[0]!.kind === 'text-document' || items[0]!.key.startsWith('text-document:'))
+      ) {
+        const docId = items[0]!.id || items[0]!.key.replace(/^text-document:/, '');
+        if (docId) {
+          await downloadSingleTextDocument(docId, items[0]!.name);
+          return;
+        }
       }
       selectedKeys.value = items.map((i) => i.key);
       void bulkDownload();
@@ -10606,7 +10618,6 @@ export default defineComponent({
       openDriveImage,
       openYandexMarkdown,
       openDriveMarkdown,
-      importDriveQdoc,
       openSpaceMarkdown,
       favoriteDisplayName,
       mediaViewer,
@@ -10854,7 +10865,6 @@ export default defineComponent({
       contextMenuAlbums,
       contextMenuCanAlbum,
       ctxCanImportToQspace,
-      ctxCanImportQdoc,
       ctxCanExportToYandex,
       onTableRowContextMenu,
       onGridItemContextMenu,
@@ -10870,12 +10880,14 @@ export default defineComponent({
       onTreeContextMenu,
       onCtxMenuOpen,
       onCtxMenuOpenNewTab,
+      qspaceCreateOptions,
+      yandexCreateOptions,
+      archiveFileOf,
       onCtxMenuCreateItem,
       onCtxMenuShare,
       onCtxMenuAddToAlbum,
       onCtxMenuToggleFavorite,
       onCtxImportYandexToQspace,
-      onCtxMenuImportQdoc,
       onCtxMenuMove,
       onCtxMenuMoveUnified,
       onCtxExportToYandex,
