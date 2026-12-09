@@ -1347,12 +1347,6 @@
       @close="galleryUploadPickerOpen = false"
     />
 
-    <MarkdownDocumentViewer
-      v-if="markdownViewer"
-      :item="markdownViewer"
-      @close="markdownViewer = null"
-    />
-
     <UnifiedMovePickerModal
       :open="Boolean(unifiedMoveModal)"
       :title="unifiedMoveModal?.title || ''"
@@ -1487,8 +1481,9 @@ import { plansApi } from '../api/plans';
 import { uploadClientPreviewForItems } from '../api/clientMediaUpload';
 import DashboardYandexDisk from '../components/dashboard/DashboardYandexDisk.vue';
 import PhotoViewer, { type ViewerMediaItem } from '../components/photos/PhotoViewer.vue';
-import MarkdownDocumentViewer, { type MarkdownViewerItem } from '../components/MarkdownDocumentViewer.vue';
+import { registerMarkdownFileSource, type MarkdownViewerItem } from '../composables/useMarkdownFileSource';
 import { fetchMarkdownTextFromUrl, isFileBytesUnavailableError } from '../documents/markdown-viewer';
+import { useToast } from '../composables/useToast';
 import DashboardSpace, { type SpaceMediaViewerItem } from '../components/dashboard/DashboardSpace.vue';
 import DashboardTrash from '../components/dashboard/DashboardTrash.vue';
 import { createUploadWakeLock, runUploadQueue, type UploadJob } from '../dashboard/upload-queue';
@@ -1694,7 +1689,6 @@ export default defineComponent({
     DriveUploadOverlay,
     DashboardYandexDisk,
     PhotoViewer,
-    MarkdownDocumentViewer,
     DashboardSpace,
     DashboardTrash,
     DashboardAddDialog,
@@ -5501,8 +5495,8 @@ export default defineComponent({
       }
     };
 
-    // ----- Markdown files: opened as a document in the viewer instead of downloading
-    const markdownViewer = ref<MarkdownViewerItem | null>(null);
+    // ----- Markdown files: opened in TextDocumentView instead of downloading
+    const { show: showToast } = useToast();
     const openMarkdownAsTextDocument = async (content: string, title: string, targetFolderId?: string | null) => {
       const candidate = targetFolderId || (activeSection.value.kind === 'folder' ? activeFolder.value?.id : undefined);
       const ownedFolderId = candidate && ownResourceFolders.value.some((f) => f.id === candidate) ? candidate : undefined;
@@ -5543,7 +5537,7 @@ export default defineComponent({
       recordDashboardReturnOrigin();
       router.push(`/docs/${bound.slug || bound.id}`);
     };
-    const openDriveMarkdownOverlay = (
+    const openDriveMarkdownFile = (
       file: {
         id: string;
         name: string;
@@ -5552,7 +5546,7 @@ export default defineComponent({
       },
       options: { allowImport: boolean },
     ) => {
-      markdownViewer.value = {
+      const key = registerMarkdownFileSource({
         key: `drive-file:${file.id}`,
         name: file.name,
         date: file.updatedAt ?? null,
@@ -5573,7 +5567,9 @@ export default defineComponent({
               openAsDocument: (content: string, title: string) => openMarkdownAsTextDocument(content, title, file.folderId),
             }
           : {}),
-      };
+      });
+      recordDashboardReturnOrigin();
+      router.push({ name: 'markdown-file', params: { key } });
     };
     const openDriveMarkdown = async (file: {
       id: string;
@@ -5589,17 +5585,16 @@ export default defineComponent({
         try {
           await openDriveMarkdownAsDocument(file);
         } catch (error) {
-          setFeedback(
-            'error',
-            isFileBytesUnavailableError(error) ? t('markdownBytesUnavailable') : t('markdownBindFailed'),
-          );
-          openDriveMarkdownOverlay(file, { allowImport: false });
+          const msg = isFileBytesUnavailableError(error) ? t('markdownBytesUnavailable') : t('markdownBindFailed');
+          setFeedback('error', msg);
+          showToast(msg, 'error');
+          openDriveMarkdownFile(file, { allowImport: false });
         } finally {
           openingDriveMarkdownIds.delete(file.id);
         }
         return;
       }
-      openDriveMarkdownOverlay(file, { allowImport: isLoggedIn });
+      openDriveMarkdownFile(file, { allowImport: isLoggedIn });
     };
     const importDriveQdoc = async (file: { id: string; name?: string }) => {
       try {
@@ -5618,7 +5613,7 @@ export default defineComponent({
       }
     };
     const openYandexMarkdown = (file: YandexItem) => {
-      markdownViewer.value = {
+      const key = registerMarkdownFileSource({
         key: `yandex:${file.path}`,
         name: file.name,
         date: file.modifiedAt,
@@ -5644,10 +5639,12 @@ export default defineComponent({
               openAsDocument: (content: string, title: string) => openMarkdownAsTextDocument(content, title),
             }
           : {}),
-      };
+      });
+      recordDashboardReturnOrigin();
+      router.push({ name: 'markdown-file', params: { key } });
     };
     const openSpaceMarkdown = (item: MarkdownViewerItem) => {
-      markdownViewer.value = {
+      const key = registerMarkdownFileSource({
         ...item,
         ...(isLoggedIn && !item.openAsDocument && !item.bindAsDocument
           ? {
@@ -5655,7 +5652,9 @@ export default defineComponent({
               openAsDocument: (content: string, title: string) => openMarkdownAsTextDocument(content, title),
             }
           : {}),
-      };
+      });
+      recordDashboardReturnOrigin();
+      router.push({ name: 'markdown-file', params: { key } });
     };
     const uploadTaskIds = new Map<string, string>();
     const uploadByteDetail = (size: number, percent: number) => {
@@ -9817,7 +9816,6 @@ export default defineComponent({
       if (explorerCtxMenu.value.open) return;
       if (
         mediaViewer.value
-        || markdownViewer.value
         || yandexMove.value
         || propertiesFile.value
         || templatePickerOpen.value
@@ -10612,7 +10610,6 @@ export default defineComponent({
       openSpaceMarkdown,
       favoriteDisplayName,
       mediaViewer,
-      markdownViewer,
       folderDrivePreviews,
       spaceView,
       spaceId,

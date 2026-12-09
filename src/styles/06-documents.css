@@ -101,7 +101,8 @@
    hit area. */
 .text-doc-undo-btn,
 .text-doc-redo-btn,
-.text-doc-fullscreen-btn {
+.text-doc-fullscreen-btn,
+.text-doc-download-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -180,7 +181,8 @@
   outline-offset: 1px;
 }
 
-.text-doc-source-save-btn {
+.text-doc-source-save-btn,
+.text-doc-file-action-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -318,11 +320,13 @@
 }
 
 @media (max-width: 760px) {
-  .text-doc-source-save-label {
+  .text-doc-source-save-label,
+  .text-doc-file-action-label {
     display: none;
   }
 
-  .text-doc-source-save-btn {
+  .text-doc-source-save-btn,
+  .text-doc-file-action-btn {
     width: 38px;
     height: 38px;
     padding: 0;

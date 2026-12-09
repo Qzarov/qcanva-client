@@ -406,7 +406,7 @@ import { partitionDeletableSpaceItems, partitionMovableSpaceItems } from '../../
 import { selectRange, toggleSelection } from '../../dashboard/selection';
 import { displayFileName, hasCardPicture, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
 import { fetchMarkdownTextFromUrl } from '../../documents/markdown-viewer';
-import type { MarkdownViewerItem } from '../MarkdownDocumentViewer.vue';
+import type { MarkdownViewerItem } from '../../composables/useMarkdownFileSource';
 import ResourceIcon from '../ResourceIcon.vue';
 
 const DriveFileProperties = defineAsyncComponent(() => import('../DriveFileProperties.vue'));
