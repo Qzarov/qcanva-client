@@ -230,6 +230,11 @@ describe('rename rules with extensions', () => {
     expect(editableFileName('archive.tar.gz', true)).toBe('archive');
     expect(resolveRenamedFileName('backup', 'archive.tar.gz', true)).toBe('backup.tar.gz');
     expect(resolveRenamedFileName('backup.tar.gz', 'archive.tar.gz', true)).toBe('backup.tar.gz');
+    expect(resolveRenamedFileName('backup.tar', 'archive.tar.gz', true)).toBe('backup.tar.gz');
+    expect(resolveRenamedFileName('backup.tar', 'archive.tar.bz2', true)).toBe('backup.tar.bz2');
+    expect(resolveRenamedFileName('backup.tar', 'archive.tar.xz', true)).toBe('backup.tar.xz');
+    expect(resolveRenamedFileName('backup.tar.bz2', 'archive.tar.gz', true)).toBe('backup.tar.bz2');
+    expect(resolveRenamedFileName('backup.tar.xz', 'archive.tar.gz', true)).toBe('backup.tar.xz');
   });
 
   it('keeps the original extension unless the typed suffix is a known extension', () => {
@@ -238,10 +243,12 @@ describe('rename rules with extensions', () => {
     expect(resolveRenamedFileName('John.Smith', 'cv.pdf', true)).toBe('John.Smith.pdf');
   });
 
-  it('falls back to the original name for empty or dot-only input', () => {
+  it('falls back to the original name for empty, dot-only, or extension-only input', () => {
     expect(resolveRenamedFileName('.', 'Notes.md', true)).toBe('Notes.md');
     expect(resolveRenamedFileName('..', 'Notes.md', true)).toBe('Notes.md');
     expect(resolveRenamedFileName('  ', 'Notes.md', true)).toBe('Notes.md');
+    expect(resolveRenamedFileName('.md', 'Notes.md', true)).toBe('Notes.md');
+    expect(resolveRenamedFileName('.tar.gz', 'archive.tar.gz', true)).toBe('archive.tar.gz');
   });
 });
 

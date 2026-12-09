@@ -29,6 +29,22 @@ function isExternalHttpImageUrl(url: string): boolean {
   }
 }
 
+function isSafeHubResourceImageSrc(rawSrc: string): boolean {
+  if (!rawSrc || /[\u0000-\u001f\u007f\\]/.test(rawSrc)) return false;
+  const trimmed = rawSrc.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('//') || trimmed.startsWith('/\\')) return false;
+  const schemeMatch = trimmed.match(/^([a-z][a-z0-9+.-]*):/i);
+  if (schemeMatch && schemeMatch[1]?.toLowerCase() !== 'http' && schemeMatch[1]?.toLowerCase() !== 'https') {
+    return false;
+  }
+  return isResourceImageUrl(trimmed);
+}
+
+function isAllowedImageSrc(rawSrc: string): boolean {
+  return isSafeHubResourceImageSrc(rawSrc) || isSafeMarkdownImageSrc(rawSrc);
+}
+
 export function createImageNodeView(config: ImageNodeViewConfig) {
   return (node: ProseMirrorNode) => {
     const dom = document.createElement('img');
@@ -41,7 +57,7 @@ export function createImageNodeView(config: ImageNodeViewConfig) {
 
     const paint = () => {
       const rawSrc = (current.attrs.src as string) || '';
-      if (!isSafeMarkdownImageSrc(rawSrc)) {
+      if (!isAllowedImageSrc(rawSrc)) {
         dom.removeAttribute('src');
         dom.removeAttribute('referrerpolicy');
       } else {
@@ -62,7 +78,7 @@ export function createImageNodeView(config: ImageNodeViewConfig) {
 
     dom.addEventListener('error', async () => {
       const rawSrc = (current.attrs.src as string) || '';
-      if (!rawSrc || !isSafeMarkdownImageSrc(rawSrc)) return;
+      if (!rawSrc || !isAllowedImageSrc(rawSrc)) return;
       const refreshed = await config.onImageError(rawSrc, dom.src);
       if (refreshed) {
         const nextToken = config.getImageToken();

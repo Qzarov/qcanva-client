@@ -32,7 +32,7 @@ describe('TextDocumentMobileMenu', () => {
     wrapper.unmount();
   });
 
-  it('shows download action when canDownload is true in normal and file modes', async () => {
+  it('shows download action when canDownload is true in normal mode', async () => {
     const hubMenu = mount(TextDocumentMobileMenu, {
       props: { open: true, isOwner: false, fileMode: false, canDownload: true },
     });

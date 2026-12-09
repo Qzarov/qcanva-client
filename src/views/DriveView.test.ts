@@ -1388,4 +1388,102 @@ describe('in English', () => {
     clickSpy.mockRestore();
     createUrlSpy.mockRestore();
   });
+
+  it('preserves captured drive origin across file-mode navigation when importing read-only .md', async () => {
+    clearMarkdownFileSourcesForTests();
+    route.params = { folderId: 'folder-1' };
+    route.path = '/drive/folder-1';
+    route.fullPath = '/drive/folder-1';
+    vi.mocked(driveApi.getFolder).mockResolvedValue({
+      folder: { id: 'folder-1', name: 'Shared', parentId: null, ownerId: 'other-user', role: 'viewer' },
+      path: [{ id: 'folder-1', name: 'Shared' }],
+      counts: { media: 0, files: 1, docs: 0, folders: 0 },
+    });
+    vi.mocked(driveApi.getFolderItems).mockResolvedValue({
+      items: [
+        {
+          kind: 'file',
+          id: 'file-ro-md',
+          name: 'Readme.md',
+          mime: 'text/markdown',
+          sizeBytes: 100,
+          sortDate: '2026-10-15T12:00:00Z',
+          updatedAt: '2026-10-15T12:00:00Z',
+          ownerId: 'other-user',
+          folderId: 'folder-1',
+        },
+      ],
+      nextCursor: null,
+    });
+    vi.mocked(textDocuments.create).mockResolvedValue({ id: 'doc-imported-1', slug: 'readme-copy', title: 'Readme' } as any);
+    vi.mocked(textDocuments.replaceContent).mockResolvedValue({ id: 'doc-imported-1' } as any);
+
+    const wrapper = mountDriveView();
+    await flushPromises();
+
+    await wrapper.get('[data-drive-item="file-ro-md"]').trigger('click');
+    await flushPromises();
+
+    const encodedKey = encodeFileSourceKey('drive-file:file-ro-md');
+    expect(push).toHaveBeenCalledWith({
+      name: 'markdown-file',
+      params: { key: encodedKey },
+      query: { from: '/drive/folder-1' },
+    });
+
+    // Simulate navigation to /docs/file/:key changing the reactive route before user clicks Import
+    route.path = `/docs/file/${encodedKey}`;
+    route.fullPath = `/docs/file/${encodedKey}?from=%2Fdrive%2Ffolder-1`;
+
+    const source = getMarkdownFileSource('drive-file:file-ro-md');
+    expect(source?.openAsDocument).toBeTypeOf('function');
+    await source!.openAsDocument!('# Readme', 'Readme');
+    await flushPromises();
+
+    expect(push).toHaveBeenLastCalledWith({
+      path: '/docs/readme-copy',
+      query: { from: '/drive/folder-1' },
+    });
+  });
+
+  it('skips router.push after bind if route changed while bind was in flight, still refreshing folder', async () => {
+    route.params = { folderId: 'folder-altay' };
+    route.path = '/drive/folder-altay';
+    route.fullPath = '/drive/folder-altay';
+    vi.mocked(driveApi.getFolder).mockResolvedValue(mockSubfolder);
+    vi.mocked(driveApi.getFolderItems).mockResolvedValue({
+      items: [
+        {
+          kind: 'file',
+          id: 'file-md-stale',
+          name: 'Stale.md',
+          mime: 'text/markdown',
+          sizeBytes: 50,
+          sortDate: '2026-10-15T12:00:00Z',
+          updatedAt: '2026-10-15T12:00:00Z',
+          ownerId: 'user-1',
+          folderId: 'folder-altay',
+        },
+      ],
+      nextCursor: null,
+    });
+
+    let resolveBind!: (val: any) => void;
+    vi.mocked(driveApi.bindDriveFileToTextDocument).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveBind = resolve; }),
+    );
+
+    const wrapper = mountDriveView();
+    await flushPromises();
+    const initialFolderCalls = vi.mocked(driveApi.getFolder).mock.calls.length;
+
+    await wrapper.get('[data-drive-item="file-md-stale"]').trigger('click');
+    route.fullPath = '/dashboard';
+
+    resolveBind({ id: 'doc-stale', slug: 'stale-bound', title: 'Stale', revision: 1, alreadyBound: false });
+    await flushPromises();
+
+    expect(vi.mocked(driveApi.getFolder).mock.calls.length).toBeGreaterThan(initialFolderCalls);
+    expect(push).not.toHaveBeenCalled();
+  });
 });

@@ -5560,6 +5560,7 @@ export default defineComponent({
     };
     const openingDriveMarkdownIds = new Set<string>();
     const openDriveMarkdownAsDocument = async (file: { id: string }) => {
+      const startFullPath = router.currentRoute?.value?.fullPath;
       const bound = await driveApi.bindDriveFileToTextDocument(file.id);
       if (homeRootDriveFiles.value.some((entry) => entry.id === file.id)) {
         homeRootDriveFiles.value = homeRootDriveFiles.value.filter((entry) => entry.id !== file.id);
@@ -5568,6 +5569,7 @@ export default defineComponent({
       sidebarDriveFiles.forget();
       refreshFolderFileCounts();
       void refreshFoldersQuietly();
+      if (router.currentRoute?.value?.fullPath !== startFullPath) return;
       recordDashboardReturnOrigin();
       router.push(`/docs/${bound.slug || bound.id}`);
     };
