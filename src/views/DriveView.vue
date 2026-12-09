@@ -87,7 +87,6 @@
             @open="onItemClick"
             @toggle-menu="(item) => toggleFileMenu(item.id)"
             @share="onShareDriveItem"
-            @import-qdoc="onImportQdocFile"
             @download="onDownloadFile"
             @rename="onRenameFile"
             @phone-fetch="onPhoneFetch"
@@ -145,7 +144,6 @@ import { useRouter } from 'vue-router';
 import { marked } from 'marked';
 import { textDocuments } from '../api/client';
 import { driveApi, resolveDownloadUrl, type DriveItem } from '../api/drive';
-import { alertDialog } from '../composables/appDialog';
 import { useDashboardActionRunner } from '../composables/useDashboardActionRunner';
 import type { ShareTargetType } from '../api/shares';
 import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
@@ -281,23 +279,6 @@ async function openDriveMarkdown(item: DriveItem): Promise<void> {
     return;
   }
   openDriveMarkdownFile(item, { allowImport: true });
-}
-
-async function onImportQdocFile(item: DriveItem) {
-  activeFileMenuId.value = null;
-  try {
-    const res = await textDocuments.importQdoc({ fileId: item.id, deleteSource: false });
-    await loadCurrentFolder();
-    const doc = res?.document;
-    if (doc?.slug || doc?.id) {
-      router.push(`/docs/${doc.slug || doc.id}`);
-    }
-  } catch (error: any) {
-    await alertDialog({
-      title: t('qdocImportAsMarkdown'),
-      message: error?.message || t('qdocImportFailed'),
-    });
-  }
 }
 
 const { photosEnabled, activeTab, setTab, openPhotoInFolder, onItemClick, navigateToFolder, goBack } = useDriveNavigation({

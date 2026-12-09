@@ -38,6 +38,7 @@ export type MentionMenuDocumentItem = {
   kind: 'document';
   id: string;
   title: string;
+  driveFileId?: string;
 };
 
 /**
@@ -74,7 +75,7 @@ export type MentionMenuItem = MentionMenuDocumentItem | MentionMenuHeadingItem |
  * included), so there is always something to press Enter on.
  */
 export function buildMentionMenuItems(
-  results: Array<{ id: string; title: string }>,
+  results: Array<{ id: string; title: string; driveFileId?: string }>,
   query: string,
   headingResults: Array<{ headingId: string; label: string }> = [],
 ): MentionMenuItem[] {
@@ -82,7 +83,12 @@ export function buildMentionMenuItems(
     ...headingResults.map(
       (result): MentionMenuHeadingItem => ({ kind: 'heading', headingId: result.headingId, label: result.label }),
     ),
-    ...results.map((result): MentionMenuDocumentItem => ({ kind: 'document', id: result.id, title: result.title })),
+    ...results.map((result): MentionMenuDocumentItem => ({
+      kind: 'document',
+      id: result.id,
+      title: result.title,
+      ...(result.driveFileId ? { driveFileId: result.driveFileId } : {}),
+    })),
     { kind: 'create', query },
   ];
 }
@@ -115,7 +121,7 @@ export type MentionMenuOptions = {
    * this calls server-side - this extension adds no filtering of its own and
    * must not be handed a wider search.
    */
-  search: (query: string) => Promise<Array<{ id: string; title: string }>>;
+  search: (query: string) => Promise<Array<{ id: string; title: string; driveFileId?: string }>>;
   /**
    * How long typing has to pause before the NEXT document search goes out.
    * The first search of an opened menu is never delayed - see
@@ -175,7 +181,7 @@ export function insertHeadingLinkAtRange(editor: Editor, range: Range, attrs: { 
     .run();
 }
 
-type MentionSearchResults = Array<{ id: string; title: string }>;
+type MentionSearchResults = Array<{ id: string; title: string; driveFileId?: string }>;
 
 /** How long a document search answer is reused for the same typed text. */
 export const MENTION_SEARCH_TTL_MS = 30_000;

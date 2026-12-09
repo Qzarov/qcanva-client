@@ -7,11 +7,11 @@
       <ResourceIcon v-else-if="item.kind !== 'file' || isMarkdownItem(item)" :kind="isMarkdownItem(item) ? 'text-document' : item.kind" :size="20" aria-hidden="true" />
       <span v-else class="drive-ext-badge">{{ getFileExtension(item.name) }}</span>
     </div>
-    <div class="drive-row-name-col"><span class="drive-row-name" :title="item.name">{{ isMarkdownItem(item) ? displayFileName(item.name) : item.name }}</span></div>
-    <div class="drive-row-size-col"><span v-if="item.sizeBytes !== null && item.sizeBytes !== undefined" class="drive-size">{{ formatFileSize(item.sizeBytes) }}</span><span v-else class="drive-kind-pill">{{ getKindLabel(item.kind) }}</span></div>
+    <div class="drive-row-name-col"><span class="drive-row-name" :title="item.name">{{ isFileLike(item) ? displayFileName(item.name) : item.name }}</span></div>
+    <div class="drive-row-size-col"><span v-if="item.sizeBytes !== null && item.sizeBytes !== undefined" class="drive-size">{{ formatFileSize(item.sizeBytes) }}</span><span v-else class="drive-kind-pill">{{ getKindLabel(item) }}</span></div>
     <div class="drive-row-date-col"><span class="drive-date">{{ formatDate(item.updatedAt || item.sortDate) }}</span></div>
     <div class="drive-row-menu-col" @click.stop>
-      <DriveItemActionsMenu :item="item" :active="menuActive" :phone-active="phoneActive" :phone-path-available="phonePathAvailable" @toggle="emit('toggle-menu')" @share="emit('share')" @import-qdoc="emit('import-qdoc')" @download="emit('download')" @rename="emit('rename')" @phone-fetch="emit('phone-fetch')" @phone-evict="emit('phone-evict')" @properties="emit('properties')" @trash="emit('trash')" />
+      <DriveItemActionsMenu :item="item" :active="menuActive" :phone-active="phoneActive" :phone-path-available="phonePathAvailable" @toggle="emit('toggle-menu')" @share="emit('share')" @download="emit('download')" @rename="emit('rename')" @phone-fetch="emit('phone-fetch')" @phone-evict="emit('phone-evict')" @properties="emit('properties')" @trash="emit('trash')" />
     </div>
   </div>
 </template>
@@ -25,12 +25,13 @@ import { displayFileName, isMarkdownFile } from '../dashboard/thumb-kinds';
 import { useI18n } from '../composables/useI18n';
 
 defineProps<{ item: DriveItem; menuActive: boolean; phoneActive: boolean; phonePathAvailable: boolean }>();
-const emit = defineEmits<{ open: []; 'toggle-menu': []; share: []; 'import-qdoc': []; download: []; rename: []; 'phone-fetch': []; 'phone-evict': []; properties: []; trash: [] }>();
+const emit = defineEmits<{ open: []; 'toggle-menu': []; share: []; download: []; rename: []; 'phone-fetch': []; 'phone-evict': []; properties: []; trash: [] }>();
 const { t, locale } = useI18n();
+const isFileLike = (item: DriveItem) => item.kind === 'file' || item.kind === 'photo' || item.kind === 'video';
 const isImageItem = (item: DriveItem) => item.kind === 'photo' || (item.kind === 'file' && !!item.mime?.startsWith('image/'));
 const isVideoItem = (item: DriveItem) => item.kind === 'video' || (item.kind === 'file' && !!item.mime?.startsWith('video/'));
 const isMarkdownItem = (item: DriveItem) => item.kind === 'file' && !isImageItem(item) && !isVideoItem(item) && isMarkdownFile(item);
-const getKindLabel = (kind: DriveItem['kind']) => ({ folder: t('driveFolder'), canvas: t('driveCanvas'), 'text-document': t('driveDocument'), 'html-document': 'HTML', board: t('driveBoard'), sheet: t('driveSheet'), wishlist: t('driveWishlist'), file: t('driveFile'), photo: t('drivePhoto'), video: t('driveVideo') }[kind] || t('driveFile'));
+const getKindLabel = (item: DriveItem) => (isMarkdownItem(item) ? t('driveDocument') : ({ folder: t('driveFolder'), canvas: t('driveCanvas'), 'text-document': t('driveDocument'), 'html-document': 'HTML', board: t('driveBoard'), sheet: t('driveSheet'), wishlist: t('driveWishlist'), file: t('driveFile'), photo: t('drivePhoto'), video: t('driveVideo') }[item.kind] || t('driveFile')));
 const formatDate = (iso?: string | null) => { if (!iso) return ''; try { return new Date(iso).toLocaleDateString(locale.value === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'short' }); } catch { return iso; } };
 </script>
 

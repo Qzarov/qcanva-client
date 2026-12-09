@@ -237,9 +237,7 @@
                   <ResourceIcon v-else-if="isMarkdown(file)" kind="text-document" :size="16" />
                   <FileIcon v-else :size="16" />
                 </span>
-                <!-- A long name breaks before its extension, not inside a word. -->
-                <span v-if="isMarkdown(file)" class="card-title-text folder-file-name" :title="file.name">{{ displayFileName(file.name) }}</span>
-                <span v-else class="card-title-text folder-file-name">{{ nameParts(file.name).base }}<wbr />{{ nameParts(file.name).ext }}</span>
+                <span class="card-title-text folder-file-name" :title="file.name">{{ displayFileName(file.name) }}</span>
               </div>
               <div class="card-meta folder-file-meta">
                 <!-- The type and when, on one line; the size is in the hover panel. -->
@@ -359,7 +357,7 @@ import { invalidateYandexMediaLibrary } from '../../composables/useYandexMediaLi
 import { vFileInfo } from '../../directives/fileInfo';
 import ResourceIcon from '../ResourceIcon.vue';
 import FilePlaceholder from './FilePlaceholder.vue';
-import { fileInfo, formatFileDateTime, nameParts } from '../../dashboard/file-info';
+import { fileInfo, formatFileDateTime } from '../../dashboard/file-info';
 import { selectRange, toggleSelection } from '../../dashboard/selection';
 import DashboardViewToggle from './DashboardViewToggle.vue';
 import ExplorerTableView, { type ExplorerTableRow } from './ExplorerTableView.vue';
@@ -608,7 +606,7 @@ const tableRows = computed<ExplorerTableRow<YandexItem>[]>(() => {
       kind: 'yandex-file',
       name: file.name,
       updatedAt: file.modifiedAt || file.createdAt || null,
-      typeLabel: file.mime || getFileExtension(file.name) || t('driveFile'),
+      typeLabel: isMarkdown(file) ? t('driveDocument') : (file.mime || getFileExtension(file.name) || t('driveFile')),
       sizeBytes: file.size ?? null,
       sourceLabel,
       albumNames: resolveAlbumsForItem(
@@ -806,7 +804,7 @@ const ctxMenu = reactive<{
 const ctxCanCreate = computed(() => ctxMenu.raw.length === 1 && ctxMenu.raw[0]?.type === 'dir');
 const yandexCreateOptions = computed<ExplorerContextMenuCreateOption[]>(() => [
   { id: 'folder', label: t('createOptionFolder'), icon: 'folder' },
-  { id: 'markdown', label: t('createOptionMarkdown'), icon: 'markdown' },
+  { id: 'markdown', label: t('document'), icon: 'markdown' },
   { id: 'upload', label: t('driveUploadFiles'), icon: 'upload' },
 ]);
 const ctxCanShare = computed(() => ctxMenu.raw.length >= 1);
@@ -1032,15 +1030,15 @@ async function download(file: YandexItem) {
 
 async function rename(item: YandexItem) {
   menu.value = '';
-  const isMd = item.type === 'file' && isMarkdownFile({ name: item.name, mime: item.mime });
+  const isFile = item.type === 'file';
   const rawName = await promptDialog({
     title: t('rename'),
-    value: editableFileName(item.name, isMd),
+    value: editableFileName(item.name, isFile),
     confirmLabel: t('driveSave'),
     cancelLabel: t('cancel'),
   });
   if (!rawName) return;
-  const name = resolveRenamedFileName(rawName, item.name, isMd);
+  const name = resolveRenamedFileName(rawName, item.name, isFile);
   if (!name || name === item.name) return;
   if (name.includes('/')) {
     await alertDialog({ title: t('rename'), message: t('yandexBadName') });

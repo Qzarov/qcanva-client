@@ -31,4 +31,16 @@ describe('TextDocumentMobileMenu', () => {
     expect(wrapper.emitted('close')).toHaveLength(1);
     wrapper.unmount();
   });
+
+  it('shows download action when canDownload is true in normal and file modes', async () => {
+    const hubMenu = mount(TextDocumentMobileMenu, {
+      props: { open: true, isOwner: false, fileMode: false, canDownload: true },
+    });
+    const buttons = Array.from(document.querySelectorAll<HTMLElement>('.text-doc-menu-item'));
+    expect(buttons).toHaveLength(3);
+    buttons[2]?.click();
+    await nextTick();
+    expect(hubMenu.emitted('download-file')).toHaveLength(1);
+    hubMenu.unmount();
+  });
 });

@@ -14,7 +14,7 @@
         <button v-if="!fileMode" type="button" class="text-doc-menu-item" @click="emit('history')">{{ t('history') }}</button>
         <button v-if="!fileMode" type="button" class="text-doc-menu-item" @click="emit('copy-link')">{{ t('copyLink') }}</button>
         <button v-if="fileMode && canImport" type="button" class="text-doc-menu-item" @click="emit('import-file')">{{ t('markdownImportToQspace') }}</button>
-        <button v-if="fileMode && canDownload" type="button" class="text-doc-menu-item" @click="emit('download-file')">{{ t('download') }}</button>
+        <button v-if="canDownload" type="button" class="text-doc-menu-item" @click="emit('download-file')">{{ t('download') }}</button>
       </div>
     </Teleport>
   </div>

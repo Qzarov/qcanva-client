@@ -640,8 +640,6 @@ export type BacklinkItem = { id: string; title: string; accessible: boolean };
 export type TextDocumentMarkdown = HubResponse<'/api/text-documents/{id}/markdown', 'get'>;
 export type TextDocumentPutMarkdownBody = HubBody<'/api/text-documents/{id}/markdown', 'put'>;
 export type TextDocumentPutMarkdownResult = HubResponse<'/api/text-documents/{id}/markdown', 'put'>;
-export type TextDocumentImportQdocBody = HubBody<'/api/text-documents/import-qdoc', 'post'>;
-export type TextDocumentImportQdocResult = HubResponse<'/api/text-documents/import-qdoc', 'post'>;
 
 export const textDocuments = {
   list: () => request<{ documents: any[] }>('/text-documents'),
@@ -697,11 +695,6 @@ export const textDocuments = {
   putMarkdown: (id: string, payload: TextDocumentPutMarkdownBody) =>
     request<TextDocumentPutMarkdownResult>(`/text-documents/${encodeURIComponent(id)}/markdown`, {
       method: 'PUT',
-      body: JSON.stringify(payload),
-    }),
-  importQdoc: (payload: TextDocumentImportQdocBody) =>
-    request<TextDocumentImportQdocResult>('/text-documents/import-qdoc', {
-      method: 'POST',
       body: JSON.stringify(payload),
     }),
 };

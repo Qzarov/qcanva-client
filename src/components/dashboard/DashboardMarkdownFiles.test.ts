@@ -2,18 +2,34 @@
 
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { textDocuments } from '../../api/client';
 import { driveApi, type DriveItem } from '../../api/drive';
 import { spacesApi } from '../../api/spaces';
 import { yandexDisk } from '../../api/yandexDisk';
 import { setShowFilesInTree } from '../../composables/useExplorerLayoutPrefs';
+import { buildFolderExplorerTableRows } from '../../composables/useExplorerWorkspaceHelpers';
 import { useI18n } from '../../composables/useI18n';
 import type { MarkdownViewerItem } from '../../composables/useMarkdownFileSource';
 import { resetYandexDiskStatus, useYandexDisk } from '../../composables/useYandexDisk';
+import { fileInfo } from '../../dashboard/file-info';
 import DriveItemRow from '../DriveItemRow.vue';
 import DashboardFolderFiles from './DashboardFolderFiles.vue';
+import DashboardResourceCard from './DashboardResourceCard.vue';
 import DashboardSidebar from './DashboardSidebar.vue';
 import DashboardSpace from './DashboardSpace.vue';
 import DashboardYandexDisk from './DashboardYandexDisk.vue';
+import ExplorerTableView from './ExplorerTableView.vue';
+
+vi.mock('../../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/client')>();
+  return {
+    ...actual,
+    textDocuments: {
+      ...actual.textDocuments,
+      getMarkdown: vi.fn().mockResolvedValue({ markdown: '---\nqspace_id: doc-sp-1\n---\n\nBody', revision: 1, title: 'Doc' }),
+    },
+  };
+});
 
 vi.mock('../../api/drive', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/drive')>();
@@ -126,12 +142,16 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     await flushPromises();
     expect(downloadDriveFile).toHaveBeenCalledWith('f-md-1', 'Заметки.md');
 
+    const zipCard = wrapper.get('[data-folder-file="f-zip-1"]');
+    expect(zipCard.get('.folder-file-name').text()).toBe('archive');
+    expect(zipCard.get('.folder-file-name').attributes('title')).toBe('archive.zip');
+
     await wrapper.setProps({ markdownOnly: true });
     expect(wrapper.findAll('[data-folder-file]')).toHaveLength(1);
     expect(wrapper.find('[data-folder-file="f-md-1"]').exists()).toBe(true);
   });
 
-  it('DashboardFolderFiles exposes manual import-qdoc action in card menu for legacy .qdoc files', async () => {
+  it('DashboardFolderFiles treats .qdoc as a normal file without import-qdoc action', async () => {
     const qdocFile: DriveItem = {
       kind: 'file',
       id: 'f-qdoc-1',
@@ -155,11 +175,104 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     await flushPromises();
 
     const qdocCard = wrapper.get('[data-folder-file="f-qdoc-1"]');
+    expect(qdocCard.get('.folder-file-name').text()).toBe('Legacy Note');
     await qdocCard.get('[data-folder-file-menu="f-qdoc-1"]').trigger('click');
-    const importAction = qdocCard.get('[data-action="import-qdoc"]');
-    expect(importAction.text()).toContain('Импортировать в Markdown-документ');
-    await importAction.trigger('click');
-    expect(wrapper.emitted('import-qdoc')?.[0]).toEqual([qdocFile]);
+    expect(qdocCard.find('[data-action="import-qdoc"]').exists()).toBe(false);
+    const { downloadDriveFile } = await import('../../api/drive');
+    await qdocCard.trigger('dblclick');
+    expect(downloadDriveFile).toHaveBeenCalledWith('f-qdoc-1', 'Legacy Note.QDOC');
+  });
+
+  it('unifies .md type labels, text-document MD badges, and text-document Space downloads', async () => {
+    const { t } = useI18n();
+    const info = fileInfo({ name: 'Spec.md', size: 100, mime: 'text/markdown', modified: '2026-11-20T10:00:00Z' }, t, 'ru');
+    expect(info.rows.find(([k]) => k === 'Тип')?.[1]).toBe('Документ');
+
+    const tableRows = buildFolderExplorerTableRows(
+      [],
+      [{ type: 'text-document', id: 'doc-t-1', title: 'v1.2' }],
+      [{ kind: 'file', id: 'f-t-1', name: 'Draft.md', mime: 'text/markdown', sizeBytes: 10, updatedAt: '2026-11-20T10:00:00Z', sortDate: '2026-11-20T10:00:00Z', ownerId: 'u-1', folderId: 'f-1' }],
+      { sourceLabel: 'Q Space', t, selectionKey: (i) => `${i.type}:${i.id}` },
+    );
+    expect(tableRows[0]?.typeLabel).toBe('Документ');
+    expect(tableRows[1]?.typeLabel).toBe('Документ');
+
+    const table = mount(ExplorerTableView, {
+      props: {
+        rows: [
+          { key: 'text-document:doc-t-1', id: 'doc-t-1', kind: 'text-document', name: 'v1.2', raw: {} },
+          { key: 'drive-file:f-t-1', id: 'f-t-1', kind: 'file', name: 'Draft.md', raw: {} },
+          { key: 'drive-file:f-t-2', id: 'f-t-2', kind: 'file', name: 'Report.pdf', raw: {} },
+        ],
+      },
+    });
+    const nameTexts = table.findAll('.exp-name-text').map((el) => el.text());
+    expect(nameTexts).toEqual(['Draft', 'Report', 'v1.2']);
+    expect(table.findAll('.exp-row')[0]?.text()).toContain('Документ');
+
+    const resCard = mount(DashboardResourceCard, {
+      props: {
+        resource: { id: 'doc-card-1', title: 'Notes', updatedAt: '2026-11-20T10:00:00Z' },
+        kind: 'text-document',
+        titleFallback: 'Untitled',
+        iconLabel: 'Документ',
+        selectLabel: 'Выбрать',
+        dateLabel: '20 нояб.',
+        mobileDateLabel: '20 нояб.',
+        menuId: 'doc-card-1',
+      },
+      global: { stubs: { ResourceThumb: true } },
+    });
+    expect(resCard.get('.folder-file-ext').text()).toBe('MD');
+
+    // Space download of a text-document calls textDocuments.getMarkdown and downloads .md blob
+    vi.mocked(spacesApi.get).mockResolvedValue({
+      id: 'space-dl-1',
+      name: 'Docs',
+      role: 'owner',
+      owner: { id: 'u-1', name: 'Me', email: 'me@example.com' },
+      members: [],
+      sources: [],
+      createdAt: '2026-11-01T00:00:00Z',
+      updatedAt: '2026-11-20T00:00:00Z',
+    });
+    vi.mocked(spacesApi.feed).mockResolvedValue({
+      items: [
+        {
+          key: 'q:text-document:doc-sp-1',
+          sourceId: 'src-q',
+          origin: 'qspace',
+          kind: 'text-document',
+          id: 'doc-sp-1',
+          path: null,
+          name: 'Doc',
+          mime: null,
+          mediaType: null,
+          size: null,
+          updatedAt: '2026-11-20T10:00:00Z',
+          addedBy: { id: 'u-1', name: 'Me' },
+          previewUrl: null,
+        },
+      ],
+      offset: 0,
+      limit: 60,
+      nextOffset: null,
+    });
+    const createUrlSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:http://localhost/space-doc-md');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const spaceWrapper = mount(DashboardSpace, {
+      props: { spaceId: 'space-dl-1', viewMode: 'grid', meId: 'u-1', folderOptions: [] },
+    });
+    await flushPromises();
+    const docTile = spaceWrapper.get('[data-space-item="q:text-document:doc-sp-1"]');
+    expect(docTile.get('.folder-file-ext').text()).toBe('MD');
+    await docTile.get('[data-space-file-menu="q:text-document:doc-sp-1"]').trigger('click');
+    await spaceWrapper.get('[data-explorer-context-menu] [data-ctx-action="download"]').trigger('click');
+    await flushPromises();
+    expect(textDocuments.getMarkdown).toHaveBeenCalledWith('doc-sp-1');
+    clickSpy.mockRestore();
+    createUrlSpy.mockRestore();
   });
 
   it('DashboardSpace displays .md files without extension, emits open-drive-markdown for own Q Space files, keeps open-markdown for others, and downloads from actions menu', async () => {
@@ -273,6 +386,11 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     await wrapper.get('[data-explorer-context-menu] [data-ctx-action="download"]').trigger('click');
     await flushPromises();
     expect(downloadDriveFile).toHaveBeenCalledWith('f-md-space', 'План.md');
+
+    // Space table view renders Документ for .md files and hides extensions on files
+    await wrapper.setProps({ viewMode: 'table' });
+    const spaceRows = wrapper.findAll('.exp-row');
+    expect(spaceRows.some((r) => r.text().includes('План') && r.text().includes('Документ'))).toBe(true);
   });
 
   it('DashboardYandexDisk displays .md files with document icon and emits open-markdown on click', async () => {
@@ -321,6 +439,9 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     await wrapper.get('[data-explorer-context-menu] [data-ctx-action="download"]').trigger('click');
     await flushPromises();
     expect(downloadYandexLink).toHaveBeenCalledWith('https://downloader.disk.yandex.ru/disk/readme.md', 'readme.md');
+
+    await wrapper.setProps({ viewMode: 'table' });
+    expect(wrapper.get('.exp-row').text()).toContain('Документ');
     localStorage.removeItem('token');
     resetYandexDiskStatus();
   });
@@ -373,7 +494,7 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
           id: 'md-row-1',
           name: 'Changelog.md',
           mime: 'text/markdown',
-          sizeBytes: 320,
+          sizeBytes: null as any,
           sortDate: '2026-11-20T10:00:00Z',
           updatedAt: '2026-11-20T10:00:00Z',
           ownerId: 'u-1',
@@ -387,5 +508,6 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     expect(row.get('[data-drive-item="md-row-1"]').attributes('data-file-kind')).toBe('markdown');
     expect(row.find('[data-resource-kind="text-document"]').exists()).toBe(true);
     expect(row.get('.drive-row-name').text()).toBe('Changelog');
+    expect(row.get('.drive-kind-pill').text()).toBe('Документ');
   });
 });

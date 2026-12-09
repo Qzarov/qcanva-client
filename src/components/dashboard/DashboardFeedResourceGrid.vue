@@ -103,6 +103,7 @@
         <span v-if="scope === 'shared'" class="badge badge-shared card-title-badge">{{ item.role || t('sharedWithMe') }}</span>
       </div>
       <div class="card-meta">
+        <span class="folder-file-ext">MD</span>
         <span v-if="cardFolderPath(item)" class="card-folder" data-card-folder :title="cardFolderPath(item)"><Folder :size="12" aria-hidden="true" /><span class="card-folder-name">{{ cardFolderPath(item) }}</span></span>
         <span class="card-date">{{ formatDate(item.updatedAt) }}</span>
       </div>
