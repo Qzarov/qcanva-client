@@ -218,6 +218,28 @@ export async function fetchMarkdownTextFromUrl(url: string, init?: RequestInit):
 }
 
 /**
+ * Extracts HTTP status and hub error code from an ApiError or error-like payload.
+ */
+export function extractMarkdownErrorInfo(err: unknown): { status?: number; code?: string; currentHash?: string } {
+  if (!err || typeof err !== 'object') return {};
+  const status = typeof (err as { status?: unknown }).status === 'number'
+    ? (err as { status: number }).status
+    : undefined;
+  const rawBody = (err as { body?: unknown; data?: unknown }).body ?? (err as { data?: unknown }).data;
+  const payload = rawBody && typeof rawBody === 'object' ? (rawBody as Record<string, unknown>) : {};
+  return {
+    status,
+    code: typeof payload.code === 'string' ? payload.code : undefined,
+    currentHash: typeof payload.currentHash === 'string' && payload.currentHash ? payload.currentHash : undefined,
+  };
+}
+
+export function isFileBytesUnavailableError(err: unknown): boolean {
+  const info = extractMarkdownErrorInfo(err);
+  return info.status === 409 && info.code === 'file_bytes_unavailable';
+}
+
+/**
  * Downloads a Markdown string as a local `.md` file in the browser.
  */
 export function downloadMarkdownBlob(content: string, filename: string): void {

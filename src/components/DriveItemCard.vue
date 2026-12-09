@@ -38,7 +38,7 @@
         <Image v-else-if="isImageItem(item)" :size="16" class="drive-file-inline-icon" aria-hidden="true" />
         <ResourceIcon v-else-if="item.kind !== 'file' || isMarkdownItem(item)" :kind="isMarkdownItem(item) ? 'text-document' : item.kind" :size="16" aria-hidden="true" />
         <span v-else class="drive-ext-badge drive-ext-badge-sm">{{ getFileExtension(item.name) }}</span>
-        <span class="drive-card-name" :title="item.name">{{ item.name }}</span>
+        <span class="drive-card-name" :title="item.name">{{ isMarkdownItem(item) ? displayFileName(item.name) : item.name }}</span>
         <DriveItemActionsMenu
           :item="item"
           :active="menuActive"
@@ -70,7 +70,7 @@ import { Code, File, Folder, Image, Play, Video } from '@lucide/vue';
 import ResourceIcon from './ResourceIcon.vue';
 import DriveItemActionsMenu from './DriveItemActionsMenu.vue';
 import { formatFileSize, getFileExtension, type DriveItem } from '../api/drive';
-import { isMarkdownFile } from '../dashboard/thumb-kinds';
+import { displayFileName, isMarkdownFile } from '../dashboard/thumb-kinds';
 import { useI18n } from '../composables/useI18n';
 
 const props = defineProps<{

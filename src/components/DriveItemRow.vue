@@ -7,7 +7,7 @@
       <ResourceIcon v-else-if="item.kind !== 'file' || isMarkdownItem(item)" :kind="isMarkdownItem(item) ? 'text-document' : item.kind" :size="20" aria-hidden="true" />
       <span v-else class="drive-ext-badge">{{ getFileExtension(item.name) }}</span>
     </div>
-    <div class="drive-row-name-col"><span class="drive-row-name">{{ item.name }}</span></div>
+    <div class="drive-row-name-col"><span class="drive-row-name" :title="item.name">{{ isMarkdownItem(item) ? displayFileName(item.name) : item.name }}</span></div>
     <div class="drive-row-size-col"><span v-if="item.sizeBytes !== null && item.sizeBytes !== undefined" class="drive-size">{{ formatFileSize(item.sizeBytes) }}</span><span v-else class="drive-kind-pill">{{ getKindLabel(item.kind) }}</span></div>
     <div class="drive-row-date-col"><span class="drive-date">{{ formatDate(item.updatedAt || item.sortDate) }}</span></div>
     <div class="drive-row-menu-col" @click.stop>
@@ -21,7 +21,7 @@ import { Folder, Image, Video } from '@lucide/vue';
 import ResourceIcon from './ResourceIcon.vue';
 import DriveItemActionsMenu from './DriveItemActionsMenu.vue';
 import { formatFileSize, getFileExtension, type DriveItem } from '../api/drive';
-import { isMarkdownFile } from '../dashboard/thumb-kinds';
+import { displayFileName, isMarkdownFile } from '../dashboard/thumb-kinds';
 import { useI18n } from '../composables/useI18n';
 
 defineProps<{ item: DriveItem; menuActive: boolean; phoneActive: boolean; phonePathAvailable: boolean }>();

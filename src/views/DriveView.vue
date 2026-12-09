@@ -118,8 +118,20 @@
       <MarkdownDocumentViewer
         v-if="markdownViewerItem"
         :item="markdownViewerItem"
-        @close="markdownItem = null"
+        @close="markdownItem = null; markdownReadOnlyFallback = false"
       />
+
+      <div
+        v-if="feedback.message"
+        class="dashboard-toast"
+        :class="`dashboard-toast-${feedback.type}`"
+        :role="feedback.type === 'error' ? 'alert' : 'status'"
+        aria-live="polite"
+        data-drive-toast
+        data-dashboard-toast
+      >
+        {{ feedback.message }}
+      </div>
 
       <UnifiedSharePanel
         v-if="driveShareTarget"
@@ -134,19 +146,20 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { marked } from 'marked';
 import { textDocuments } from '../api/client';
 import { driveApi, resolveDownloadUrl, type DriveItem } from '../api/drive';
 import { alertDialog } from '../composables/appDialog';
+import { useDashboardActionRunner } from '../composables/useDashboardActionRunner';
 import type { ShareTargetType } from '../api/shares';
 import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useI18n } from '../composables/useI18n';
 import DriveFileProperties from '../components/DriveFileProperties.vue';
-import MarkdownDocumentViewer, { type MarkdownViewerItem, type MarkdownViewerSaveOptions } from '../components/MarkdownDocumentViewer.vue';
-import { fetchMarkdownTextFromUrl } from '../documents/markdown-viewer';
+import MarkdownDocumentViewer, { type MarkdownViewerItem } from '../components/MarkdownDocumentViewer.vue';
+import { fetchMarkdownTextFromUrl, isFileBytesUnavailableError } from '../documents/markdown-viewer';
 import DriveUploadPanel from '../components/DriveUploadPanel.vue';
 import DriveUploadOverlay from '../components/DriveUploadOverlay.vue';
 import DriveHeader from '../components/DriveHeader.vue';
@@ -214,68 +227,70 @@ const { phoneActive, itemDrivePath, onPhoneFetch, onPhoneEvict, ensureLoaded: en
 });
 
 const router = useRouter();
+const { feedback, setFeedback } = useDashboardActionRunner();
 const markdownItem = ref<DriveItem | null>(null);
-const markdownCurrentHash = ref('');
-let markdownLoadCount = 0;
+const markdownReadOnlyFallback = ref(false);
+const openingMarkdownIds = new Set<string>();
 
-watch(markdownItem, (item) => {
-  markdownCurrentHash.value = item?.hash ?? '';
-  markdownLoadCount = 0;
-});
+const isMarkdownWritable = (): boolean => {
+  const folderRole = folderInfo.value?.folder?.role;
+  return currentFolderId.value === 'root'
+    || !folderRole
+    || folderRole === 'owner'
+    || folderRole === 'editor';
+};
+
+async function openDriveMarkdownAsDocument(item: DriveItem): Promise<void> {
+  const bound = await driveApi.bindDriveFileToTextDocument(item.id);
+  void loadCurrentFolder();
+  router.push(`/docs/${bound.slug || bound.id}`);
+}
+
+async function openDriveMarkdown(item: DriveItem): Promise<void> {
+  if (isMarkdownWritable()) {
+    if (openingMarkdownIds.has(item.id)) return;
+    openingMarkdownIds.add(item.id);
+    try {
+      await openDriveMarkdownAsDocument(item);
+    } catch (err) {
+      setFeedback(
+        'error',
+        isFileBytesUnavailableError(err) ? t('markdownBytesUnavailable') : t('markdownBindFailed'),
+      );
+      markdownReadOnlyFallback.value = true;
+      markdownItem.value = item;
+    } finally {
+      openingMarkdownIds.delete(item.id);
+    }
+    return;
+  }
+  markdownReadOnlyFallback.value = false;
+  markdownItem.value = item;
+}
 
 const markdownViewerItem = computed<MarkdownViewerItem | null>(() => {
   const item = markdownItem.value;
   if (!item) return null;
-  const folderRole = folderInfo.value?.folder?.role;
-  const canWrite = currentFolderId.value === 'root'
-    || !folderRole
-    || folderRole === 'owner'
-    || folderRole === 'editor';
+  const allowImport = !markdownReadOnlyFallback.value && !isMarkdownWritable();
   return {
     key: `drive-file:${item.id}`,
     name: item.name,
     date: item.updatedAt || item.sortDate,
     loadText: async () => {
-      markdownLoadCount += 1;
       const res = await driveApi.getDownloadLink(item.id);
-      const text = await fetchMarkdownTextFromUrl(resolveDownloadUrl(res.url));
-      if (canWrite && (markdownLoadCount > 1 || !markdownCurrentHash.value)) {
-        try {
-          const meta = await driveApi.getFileMeta(item.id);
-          if (meta?.hash) markdownCurrentHash.value = meta.hash;
-        } catch {
-          // Graceful fallback when file metadata endpoint is unavailable
-        }
-      }
-      return text;
+      return fetchMarkdownTextFromUrl(resolveDownloadUrl(res.url));
     },
     download: () => onDownloadFile(item),
-    ...(canWrite
+    ...(allowImport
       ? {
-          save: async (content: string, opts?: MarkdownViewerSaveOptions) => {
-            const expectedHash = opts?.force ? undefined : (markdownCurrentHash.value || undefined);
-            const res = await driveApi.updateDriveFileText(item.id, {
-              content,
-              ...(expectedHash ? { expectedHash } : {}),
-            });
-            if (res?.hash) markdownCurrentHash.value = res.hash;
-            void loadCurrentFolder();
-          },
-          openAsDocumentMode: 'bind' as const,
-          bindAsDocument: async () => {
-            const bound = await driveApi.bindDriveFileToTextDocument(item.id);
-            void loadCurrentFolder();
-            router.push(`/docs/${bound.slug || bound.id}`);
-          },
-        }
-      : {
           openAsDocumentMode: 'import' as const,
           openAsDocument: async (content: string, title: string) => {
             const created = await textDocuments.create({ title, folderId: null });
             await textDocuments.replaceContent?.(created.id, { html: marked.parse(content, { async: false }) as string });
             router.push(`/docs/${created.slug || created.id}`);
           },
-        }),
+        }
+      : {}),
   };
 });
 
@@ -300,9 +315,7 @@ const { photosEnabled, activeTab, setTab, openPhotoInFolder, onItemClick, naviga
   currentFolderId,
   folderPath: computed(() => folderInfo.value?.path || []),
   onDownloadFile,
-  onOpenMarkdown: (item) => {
-    markdownItem.value = item;
-  },
+  onOpenMarkdown: openDriveMarkdown,
 });
 
 const { uploads, uploadPanelVisible, journalActive, onFilesSelected, handleFilesUpload, cancelUpload } = useDriveUpload({

@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isMarkdownFile, isQdocFile } from '../dashboard/thumb-kinds';
+import {
+  displayFileName,
+  editableFileName,
+  isMarkdownFile,
+  isQdocFile,
+  resolveRenamedFileName,
+} from '../dashboard/thumb-kinds';
 import {
   downloadMarkdownBlob,
   fetchMarkdownTextFromUrl,
@@ -23,6 +29,31 @@ describe('isMarkdownFile', () => {
     expect(isMarkdownFile({ name: 'video.md', kind: 'video' })).toBe(false);
     expect(isMarkdownFile({ name: 'contract.pdf', kind: 'file', mime: 'application/pdf' })).toBe(false);
     expect(isMarkdownFile({ name: 'notes.txt', kind: 'file', mime: 'text/plain' })).toBe(false);
+  });
+});
+
+describe('displayFileName and markdown rename helpers', () => {
+  it('strips trailing .md and .markdown case-insensitively without returning empty string', () => {
+    expect(displayFileName('README.md')).toBe('README');
+    expect(displayFileName('Notes.MD')).toBe('Notes');
+    expect(displayFileName('guide.markdown')).toBe('guide');
+    expect(displayFileName('SPEC.Markdown')).toBe('SPEC');
+    expect(displayFileName('v1.2.md')).toBe('v1.2');
+    expect(displayFileName('.md')).toBe('.md');
+    expect(displayFileName('.markdown')).toBe('.markdown');
+    expect(displayFileName('contract.pdf')).toBe('contract.pdf');
+    expect(displayFileName('archive.md.zip')).toBe('archive.md.zip');
+  });
+
+  it('prepares editable name and re-appends original markdown extension when omitted on rename', () => {
+    expect(editableFileName('Notes.md', true)).toBe('Notes');
+    expect(editableFileName('Notes.md', false)).toBe('Notes.md');
+    expect(resolveRenamedFileName('Updated', 'Notes.md', true)).toBe('Updated.md');
+    expect(resolveRenamedFileName('Updated', 'Guide.markdown', true)).toBe('Updated.markdown');
+    expect(resolveRenamedFileName('v1.2', 'Notes.md', true)).toBe('v1.2.md');
+    expect(resolveRenamedFileName('Updated.md', 'Notes.md', true)).toBe('Updated.md');
+    expect(resolveRenamedFileName('Updated.txt', 'Notes.md', true)).toBe('Updated.txt');
+    expect(resolveRenamedFileName('NewName', 'contract.pdf', false)).toBe('NewName');
   });
 });
 

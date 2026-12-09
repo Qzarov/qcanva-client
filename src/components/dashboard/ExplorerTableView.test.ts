@@ -83,4 +83,47 @@ describe('ExplorerTableView (#7 tag hash stripping & #2/#3 row menu)', () => {
     expect(row.text()).toContain('Вишлист');
     expect(row.get('.album-pill').text()).toBe('Праздники');
   });
+
+  it('hides .md/.markdown extension in displayed name for markdown file rows while keeping full title tooltip', () => {
+    const wrapper = mount(ExplorerTableView, {
+      props: {
+        rows: [
+          {
+            key: 'drive-file:md-1',
+            id: 'md-1',
+            kind: 'file',
+            name: 'Roadmap.md',
+            updatedAt: '2026-12-03T10:00:00Z',
+            sizeBytes: 120,
+            sourceLabel: 'Q Space',
+            raw: {},
+          },
+          {
+            key: 'yandex:md-2',
+            id: '/spec.markdown',
+            kind: 'yandex-file',
+            name: 'spec.markdown',
+            updatedAt: '2026-12-03T10:00:00Z',
+            sizeBytes: 120,
+            sourceLabel: 'Yandex Disk',
+            raw: {},
+          },
+          {
+            key: 'drive-file:pdf-1',
+            id: 'pdf-1',
+            kind: 'file',
+            name: 'Contract.pdf',
+            updatedAt: '2026-12-03T10:00:00Z',
+            sizeBytes: 120,
+            sourceLabel: 'Q Space',
+            raw: {},
+          },
+        ],
+      },
+    });
+    expect(wrapper.get('[data-row-key="drive-file:md-1"] .exp-name-text').text()).toBe('Roadmap');
+    expect(wrapper.get('[data-row-key="drive-file:md-1"] .exp-name-text').attributes('title')).toBe('Roadmap.md');
+    expect(wrapper.get('[data-row-key="yandex:md-2"] .exp-name-text').text()).toBe('spec');
+    expect(wrapper.get('[data-row-key="drive-file:pdf-1"] .exp-name-text').text()).toBe('Contract.pdf');
+  });
 });

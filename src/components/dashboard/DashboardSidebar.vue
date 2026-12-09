@@ -430,7 +430,7 @@ import {
   type DashboardSidebarNavItem,
   type SidebarWidthState,
 } from '../../dashboard/navigation';
-import { isMarkdownFile } from '../../dashboard/thumb-kinds';
+import { displayFileName, isMarkdownFile } from '../../dashboard/thumb-kinds';
 import AccountMenu from '../AccountMenu.vue';
 import ResourceIcon from '../ResourceIcon.vue';
 import SharedSidebarShell from '../SharedSidebarShell.vue';
@@ -1486,11 +1486,14 @@ function appendQspaceFolderRows(rows: TreeRow[], parentRowKey: string, baseDepth
           const visibleFiles = sortedFiles.slice(0, visibleLimit);
           const hiddenLocalCount = Math.max(0, sortedFiles.length - visibleFiles.length);
           for (const file of visibleFiles) {
+            const rawName = resolveFileName(file);
+            const isMd = file.fileKind === 'markdown' || (file.type === 'drive-file' && isMarkdownFile({ name: rawName }));
             rows.push({
               key: `file:${file.key}`,
               parentKey: fKey,
               kind: 'file',
-              label: resolveFileName(file) || t('untitled'),
+              label: (isMd ? displayFileName(rawName) : rawName) || t('untitled'),
+              title: isMd && rawName ? rawName : undefined,
               depth: depth + 1,
               expandable: false,
               expanded: false,
@@ -1543,11 +1546,14 @@ function appendQspaceFolderRows(rows: TreeRow[], parentRowKey: string, baseDepth
       const visibleRootFiles = sortedRootFiles.slice(0, visibleLimit);
       const hiddenLocalCount = Math.max(0, sortedRootFiles.length - visibleRootFiles.length);
       for (const file of visibleRootFiles) {
+        const mappedName = resolveFileName(file);
+        const isMd = file.fileKind === 'markdown' || (file.type === 'drive-file' && isMarkdownFile({ name: mappedName }));
         rows.push({
           key: `file:${file.key}`,
           parentKey: parentRowKey,
           kind: 'file',
-          label: resolveFileName(file) || t('untitled'),
+          label: (isMd ? displayFileName(mappedName) : mappedName) || t('untitled'),
+          title: isMd && mappedName ? mappedName : undefined,
           depth: baseDepth,
           expandable: false,
           expanded: false,
@@ -1626,11 +1632,13 @@ function appendYandexRows(rows: TreeRow[], path: string, parentKey: string, dept
     const totalRemaining = hiddenLocalFiles + unfetchedCount;
 
     for (const file of visibleFiles) {
+      const isMd = isMarkdownFile(file);
       rows.push({
         key: `yandex-file:${file.path}`,
         parentKey,
         kind: 'yandex-file',
-        label: file.name,
+        label: isMd ? displayFileName(file.name) : file.name,
+        title: isMd ? file.name : undefined,
         depth,
         expandable: false,
         expanded: false,

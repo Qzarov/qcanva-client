@@ -137,7 +137,7 @@
           <ResourceIcon v-else-if="isMarkdownRow(row)" kind="text-document" :size="16" />
           <FileIcon v-else :size="16" />
         </span>
-        <span class="exp-name-text" :title="row.name">{{ row.name }}</span>
+        <span class="exp-name-text" :title="row.name">{{ isMarkdownRow(row) ? displayFileName(row.name) : row.name }}</span>
       </span>
 
       <span class="exp-cell muted col-hide-sm" role="gridcell">{{ formatDate(row.updatedAt) }}</span>
@@ -219,7 +219,7 @@ import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload, type G
 import { useI18n } from '../../composables/useI18n';
 import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
 import { formatFileDateTime } from '../../dashboard/file-info';
-import { isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
+import { displayFileName, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
 import ResourceIcon from '../ResourceIcon.vue';
 
 const props = withDefaults(defineProps<{
@@ -328,7 +328,7 @@ const isFolderRow = (row: ExplorerTableRow) => Boolean(row.isFolder || row.kind 
 const isResourceKind = (kind: string) => ['canvas', 'text-document', 'html-document', 'board', 'sheet', 'wishlist', 'interactive-template'].includes(kind);
 const isVideoRow = (row: ExplorerTableRow) => isVideoFile({ name: row.name, kind: row.kind });
 const isImageRow = (row: ExplorerTableRow) => isPictureFile({ name: row.name, kind: row.kind });
-const isMarkdownRow = (row: ExplorerTableRow) => (row.kind === 'file' || row.kind === 'yandex-file') && isMarkdownFile({ name: row.name });
+const isMarkdownRow = (row: ExplorerTableRow) => (row.kind === 'file' || row.kind === 'yandex-file' || row.kind === 'drive-file') && isMarkdownFile({ name: row.name });
 
 function rowTypeLabel(row: ExplorerTableRow): string {
   if (row.typeLabel) return row.typeLabel;

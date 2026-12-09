@@ -33,7 +33,8 @@
         <FileIcon v-else :size="16" />
       </span>
       <!-- A long name breaks before its extension, not inside a word. -->
-      <span class="card-title-text folder-file-name">{{ nameParts(file.name).base }}<wbr />{{ nameParts(file.name).ext }}</span>
+      <span v-if="isMarkdown(file)" class="card-title-text folder-file-name" :title="file.name">{{ displayFileName(file.name) }}</span>
+      <span v-else class="card-title-text folder-file-name">{{ nameParts(file.name).base }}<wbr />{{ nameParts(file.name).ext }}</span>
     </div>
     <div class="card-meta folder-file-meta">
       <!-- The type and when, on one line; the size is in the hover panel. -->
@@ -101,7 +102,7 @@ import {
   type DriveThumbLink,
 } from '../../api/drive';
 import { invalidateRenditionToken, renditionUrl } from '../../api/photos';
-import { isMarkdownFile, isPictureFile, isQdocFile, isVideoFile, hasCardPicture } from '../../dashboard/thumb-kinds';
+import { displayFileName, isMarkdownFile, isPictureFile, isQdocFile, isVideoFile, hasCardPicture } from '../../dashboard/thumb-kinds';
 import { alertDialog } from '../../composables/appDialog';
 import { vFileInfo } from '../../directives/fileInfo';
 import ResourceIcon from '../ResourceIcon.vue';
