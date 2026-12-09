@@ -780,17 +780,29 @@ function relayout(): void {
   const hasFilter = hasClientFilterComputed.value;
   const hasSupp = !isExternalMode.value && supplementaryByUnit.value.size > 0;
 
+  const toLayoutUnit = (u: MutableUnitState): UnitData => {
+    if (!useRatioFallback) return u;
+    const mappedChunks = new Map<number, FeedItem[]>();
+    for (const [c, list] of u.chunks) {
+      mappedChunks.set(c, mapRatioFallbackList(list, originalByProxy));
+    }
+    return { count: u.count, chunks: mappedChunks };
+  };
+
   if (!hasFilter && !hasSupp) {
     for (const [k, u] of units.value) {
-      if (!useRatioFallback) {
-        layoutUnits.set(k, u);
-        continue;
+      layoutUnits.set(k, toLayoutUnit(u));
+    }
+  } else if (!hasFilter && hasSupp) {
+    for (const [k, u] of units.value) {
+      if (!supplementaryByUnit.value.has(k)) {
+        layoutUnits.set(k, toLayoutUnit(u));
       }
-      const mappedChunks = new Map<number, FeedItem[]>();
-      for (const [c, list] of u.chunks) {
-        mappedChunks.set(c, mapRatioFallbackList(list, originalByProxy));
-      }
-      layoutUnits.set(k, { count: u.count, chunks: mappedChunks });
+    }
+    for (const [k, list] of filteredItemsMap.value) {
+      if (!supplementaryByUnit.value.has(k)) continue;
+      const effective = useRatioFallback ? mapRatioFallbackList(list, originalByProxy) : list;
+      layoutUnits.set(k, unitFromList(effective));
     }
   } else {
     for (const [k, list] of filteredItemsMap.value) {
@@ -1055,6 +1067,46 @@ function ensureLoaded(): void {
               next.set(fid, { kind: 'folder', dist: distanceTo(row), run: () => requestFolder(id) });
             }
           }
+        }
+      }
+    }
+  }
+  const hasFilter = hasClientFilterComputed.value;
+  const hasSupp = !isExternalMode.value && supplementaryByUnit.value.size > 0;
+  if (hasFilter || hasSupp) {
+    let recentReached = false;
+    if (props.recentLimit && props.recentLimit > 0) {
+      let totalLoaded = 0;
+      for (const list of filteredItemsMap.value.values()) totalLoaded += list.length;
+      recentReached = totalLoaded >= props.recentLimit;
+    }
+    if (!recentReached) {
+      for (const [key, endY] of unitEnd) {
+        if (!hasFilter && !supplementaryByUnit.value.has(key)) continue;
+        if (!qspaceUnits.has(key)) continue;
+        if (endY < lo || endY > hi) continue;
+        const total = qspaceUnitCount.get(key) ?? unitCount.get(key) ?? 0;
+        const nChunks = totalChunksFor(total);
+        const uState = units.value.get(key);
+        for (let c = 0; c < nChunks; c++) {
+          const ck = chunkKey(key, c);
+          if (uState?.chunks.has(c) || failed.has(ck)) continue;
+          if (!inflight.has(ck)) {
+            const sep = key.indexOf('|');
+            const groupKey = sep < 0 ? key : key.slice(0, sep);
+            const subKey = sep < 0 ? undefined : key.slice(sep + 1);
+            const taskId = `u:${ck}`;
+            const dist = distanceToRange(endY, endY);
+            const prev = next.get(taskId);
+            if (!prev || dist < prev.dist) {
+              next.set(taskId, {
+                kind: 'chunk',
+                dist,
+                run: () => loadChunk(groupKey, subKey, c),
+              });
+            }
+          }
+          break;
         }
       }
     }
@@ -1747,6 +1799,9 @@ function syncExternalFeed(preserveScroll = false): void {
 
 async function refresh(): Promise<void> {
   if (props.externalItems !== null) {
+    thumbFailed.clear();
+    visibleTaskItems = new Map();
+    thumbScheduler.reset();
     syncExternalFeed(wasExternalReady);
     return;
   }
@@ -1781,6 +1836,9 @@ async function refresh(): Promise<void> {
     groups.value = mergedGroups;
     inflight.clear();
     failed.clear();
+    thumbFailed.clear();
+    visibleTaskItems = new Map();
+    thumbScheduler.reset();
     status.value = 'ready';
     pending = null;
     firstScreenReadyEmitted = false;
@@ -2090,16 +2148,31 @@ function hoverLabel(key: string, frac: number): string {
   const base = headInfo.get(key)?.title ?? key;
   const p = appliedParams.value;
   if (level1.value !== 'date' || p.period !== 'year') return base;
-  const list = filteredItemsMap.value.get(key);
   let month: number | null = null;
-  if (list && list.length > 0) {
-    const it = list[Math.min(list.length - 1, Math.floor(frac * list.length))]!;
+  const useDirectUnit =
+    !hasClientFilterComputed.value &&
+    (isExternalMode.value || !supplementaryByUnit.value.has(key));
+  let it: FeedItem | undefined;
+  if (useDirectUnit) {
+    const u = units.value.get(key);
+    if (u && u.count > 0) {
+      const idx = Math.min(u.count - 1, Math.max(0, Math.floor(frac * u.count)));
+      const chunk = u.chunks.get(Math.floor(idx / FEED_CHUNK_SIZE));
+      it = chunk?.[idx % FEED_CHUNK_SIZE];
+    }
+  } else {
+    const list = filteredItemsMap.value.get(key);
+    if (list && list.length > 0) {
+      it = list[Math.min(list.length - 1, Math.max(0, Math.floor(frac * list.length)))];
+    }
+  }
+  if (it) {
     const m = /^\d{4}-(\d{2})/.exec(it.localTakenAt ?? it.takenAt ?? '');
     if (m) month = Number(m[1]) - 1;
   }
   if (month === null) {
     const desc = p.sort.find((s) => s.key === 'date')?.desc ?? true;
-    const idx = Math.min(11, Math.floor(frac * 12));
+    const idx = Math.min(11, Math.max(0, Math.floor(frac * 12)));
     month = desc ? 11 - idx : idx;
   }
   return `${monthName(month, locale.value)} ${base}`;
@@ -2798,6 +2871,7 @@ watch(viewportH, () => {
   ensureLoaded();
   syncThumbScheduler(0);
   maybeEmitReachEnd();
+  checkFirstScreenReady();
 });
 watch(() => [props.tile, props.tileHeight, props.aspectMode] as const, () => relayout());
 watch(
@@ -2849,6 +2923,8 @@ watch(
     clearScrollTimers();
     wasExternalReady = false;
     thumbFailed.clear();
+    visibleTaskItems = new Map();
+    thumbScheduler.reset();
     resetReachEndGuard();
     syncExternalFeed(false);
   },
@@ -2866,6 +2942,8 @@ watch(
         syncExternalFeed(true);
       } else {
         thumbFailed.clear();
+        visibleTaskItems = new Map();
+        thumbScheduler.reset();
         syncExternalFeed(false);
       }
       return;
@@ -2873,6 +2951,8 @@ watch(
     clearScrollTimers();
     wasExternalReady = false;
     thumbFailed.clear();
+    visibleTaskItems = new Map();
+    thumbScheduler.reset();
     keptAnchor = null;
     pending = null;
     resetScrollToTop();
@@ -2884,19 +2964,17 @@ watch(
     void refresh();
   },
 );
+let prevSupplementaryIds = new Set<string>((props.supplementaryItems ?? []).map((i) => i.fileId));
 watch(
   () => [props.supplementaryItems, props.supplementaryLoading, props.supplementaryItems?.length ?? 0] as const,
   ([next]) => {
     if (isExternalMode.value) return;
     resetReachEndGuard();
-    if (next && next.length > 0) {
-      const present = new Set(next.map((i) => i.fileId));
-      for (const failedId of [...thumbFailed]) {
-        if (!present.has(failedId)) thumbFailed.delete(failedId);
-      }
-    } else {
-      thumbFailed.clear();
+    const nextSuppIds = new Set((next ?? []).map((i) => i.fileId));
+    for (const id of prevSupplementaryIds) {
+      if (!nextSuppIds.has(id)) thumbFailed.delete(id);
     }
+    prevSupplementaryIds = nextSuppIds;
     applySupplementaryItems(true);
   },
 );

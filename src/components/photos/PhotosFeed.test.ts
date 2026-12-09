@@ -2775,4 +2775,166 @@ describe('PhotosFeed', () => {
     expect(w.emitted('first-screen-ready')).toHaveLength(1);
     w.unmount();
   });
+
+  it('loads chunks at offset 200 and 400 for a 450-item group when another group has a supplementary item', async () => {
+    const all450 = Array.from({ length: 450 }, (_, i) =>
+      mkItem(i, {
+        takenAt: new Date(Date.UTC(2026, 9, 28, 12, 0, 0) - i * 60_000).toISOString(),
+        localTakenAt: new Date(Date.UTC(2026, 9, 28, 12, 0, 0) - i * 60_000).toISOString(),
+      }),
+    );
+    const suppOtherGroup = {
+      ...mkItem(9000, {
+        fileId: 'yandex:/other/sep.jpg',
+        hash: 'y-sep',
+        takenAt: '2026-09-15T10:00:00.000Z',
+        localTakenAt: '2026-09-15T10:00:00.000Z',
+      }),
+      previewSrc: '/api/yandex-disk/preview?path=%2Fother%2Fsep.jpg',
+    };
+    summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 450 }] });
+    itemsAtMock.mockImplementation(async (_p, _g, _s, offset, limit) => ({
+      items: all450.slice(offset, offset + limit),
+    }));
+
+    const Feed = await load();
+    const w = mountFeed(Feed, {
+      tileHeight: 180,
+      supplementaryItems: [suppOtherGroup],
+    });
+    await settle();
+
+    // Scroll to the end of the 450-item group
+    const totalH = parseFloat((w.get('.pf-sizer').element as HTMLElement).style.height);
+    await scrollTo(w, Math.max(0, totalH * 0.5));
+    await scrollTo(w, Math.max(0, totalH - VIEWPORT));
+
+    const offsets = itemsAtMock.mock.calls.map((c) => c[3]);
+    expect(offsets).toContain(0);
+    expect(offsets).toContain(200);
+    expect(offsets).toContain(400);
+    w.unmount();
+  });
+
+  it('loads chunks at offset 200 and 400 for a 450-item group when folderFilterId is set', async () => {
+    const all450 = Array.from({ length: 450 }, (_, i) =>
+      mkItem(i, {
+        folderId: i % 2 === 0 ? 'fold-target' : 'fold-other',
+        takenAt: new Date(Date.UTC(2026, 9, 28, 12, 0, 0) - i * 60_000).toISOString(),
+        localTakenAt: new Date(Date.UTC(2026, 9, 28, 12, 0, 0) - i * 60_000).toISOString(),
+      }),
+    );
+    summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 450 }] });
+    itemsAtMock.mockImplementation(async (_p, _g, _s, offset, limit) => ({
+      items: all450.slice(offset, offset + limit),
+    }));
+
+    const Feed = await load();
+    const w = mountFeed(Feed, {
+      tileHeight: 180,
+      folderFilterId: 'fold-target',
+    });
+    await settle();
+
+    // Scroll progressively to the bottom as chunks expand the filtered list
+    for (let step = 0; step < 3; step++) {
+      await scrollTo(w, Math.max(0, bottomOf(w)));
+    }
+
+    const offsets = itemsAtMock.mock.calls.map((c) => c[3]);
+    expect(offsets).toContain(0);
+    expect(offsets).toContain(200);
+    expect(offsets).toContain(400);
+    w.unmount();
+  });
+
+  it('refresh re-requests a previously failed thumbnail', async () => {
+    vi.useFakeTimers();
+    try {
+      summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 1 }] });
+      itemsAtMock.mockResolvedValue({ items: [mkItem(0)] });
+      renditionMock.mockResolvedValue('/thumb/h0-v1');
+
+      const Feed = await load();
+      const w = mountFeed(Feed, { tileHeight: 180 });
+      await settle();
+
+      const img1 = w.get('img.pf-img');
+      expect(img1.attributes('src')).toBe('/thumb/h0-v1');
+
+      // First error -> retry after delay
+      renditionMock.mockResolvedValueOnce('/thumb/h0-v2');
+      await img1.trigger('error');
+      await settle();
+      vi.advanceTimersByTime(1000);
+      await settle();
+
+      // Second error -> permanently failed
+      const img2 = w.get('img.pf-img');
+      await img2.trigger('error');
+      await settle();
+      expect(w.find('img.pf-img').exists()).toBe(false);
+
+      // Refresh should reset scheduler & thumbFailed and re-request the thumbnail
+      renditionMock.mockResolvedValueOnce('/thumb/h0-v3');
+      await (w.vm as unknown as { refresh: () => Promise<void> }).refresh();
+      await settle();
+
+      const imgAfterRefresh = w.find('img.pf-img');
+      expect(imgAfterRefresh.exists()).toBe(true);
+      expect(imgAfterRefresh.attributes('src')).toBe('/thumb/h0-v3');
+      w.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('updating supplementaryItems preserves failed Q Space thumbnail state', async () => {
+    vi.useFakeTimers();
+    try {
+      summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 1 }] });
+      itemsAtMock.mockResolvedValue({ items: [mkItem(0)] });
+      renditionMock.mockResolvedValue('/thumb/h0-v1');
+
+      const supp1 = {
+        ...mkItem(9001, {
+          fileId: 'yandex:/s1.jpg',
+          hash: 'ys1',
+          takenAt: '2026-09-10T10:00:00.000Z',
+          localTakenAt: '2026-09-10T10:00:00.000Z',
+        }),
+        previewSrc: '/api/yandex-disk/preview?path=%2Fs1.jpg',
+      };
+      const supp2 = {
+        ...mkItem(9002, {
+          fileId: 'yandex:/s2.jpg',
+          hash: 'ys2',
+          takenAt: '2026-09-11T10:00:00.000Z',
+          localTakenAt: '2026-09-11T10:00:00.000Z',
+        }),
+        previewSrc: '/api/yandex-disk/preview?path=%2Fs2.jpg',
+      };
+
+      const Feed = await load();
+      const w = mountFeed(Feed, { tileHeight: 180, supplementaryItems: [supp1] });
+      await settle();
+
+      // Fail Q Space tile f0 twice -> permanently failed
+      await w.get('[data-file-id="f0"] img.pf-img').trigger('error');
+      await settle();
+      vi.advanceTimersByTime(1000);
+      await settle();
+      await w.get('[data-file-id="f0"] img.pf-img').trigger('error');
+      await settle();
+      expect(w.get('[data-file-id="f0"] .pf-nothumb').attributes('title')).toBeTruthy();
+
+      // Update supplementaryItems -> Q Space tile f0 must stay unavailable (not cleared from thumbFailed)
+      await w.setProps({ supplementaryItems: [supp1, supp2] });
+      await settle();
+      expect(w.get('[data-file-id="f0"] .pf-nothumb').attributes('title')).toBeTruthy();
+      w.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

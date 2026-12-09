@@ -21,6 +21,7 @@ export interface ThumbScheduler {
   isGranted(id: string): boolean;
   onLoaded(id: string): void;
   onError(id: string): 'retry' | 'failed';
+  reset(): void;
   dispose(): void;
 }
 export type ThumbSchedulerOptions = {
@@ -161,6 +162,7 @@ export function createThumbScheduler(opts: ThumbSchedulerOptions): ThumbSchedule
       const before = snapshot();
       clearRetryTimer(id);
       inFlight.delete(id);
+      loaded.delete(id);
       const n = (errors.get(id) ?? 0) + 1;
       errors.set(id, n);
       if (n >= 2) {
@@ -178,6 +180,24 @@ export function createThumbScheduler(opts: ThumbSchedulerOptions): ThumbSchedule
       }
       notify(evaluate(before));
       return 'retry';
+    },
+    reset() {
+      if (disposed) return;
+      const before = snapshot();
+      const hadState =
+        inFlight.size > 0 ||
+        loaded.size > 0 ||
+        failed.size > 0 ||
+        errors.size > 0 ||
+        retryTimers.size > 0;
+      clearSettle();
+      flinging = false;
+      clearAllRetryTimers();
+      inFlight.clear();
+      loaded.clear();
+      failed.clear();
+      errors.clear();
+      notify(evaluate(before) || hadState);
     },
     dispose() {
       disposed = true;

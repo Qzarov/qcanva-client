@@ -257,6 +257,53 @@ describe('thumbScheduler', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  it('onError after onLoaded revokes grant, notifies, retries after retryDelayMs, then fails on second error', () => {
+    const { s, onChange } = make();
+    const tasks = tiles(0, 3);
+    s.update(input({ tasks }));
+    s.onLoaded('t0');
+    expect(s.isGranted('t0')).toBe(true);
+    onChange.mockClear();
+
+    expect(s.onError('t0')).toBe('retry');
+    expect(s.isGranted('t0')).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(THUMB_RETRY_DELAY_MS - 1);
+    expect(s.isGranted('t0')).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(1);
+    expect(s.isGranted('t0')).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(2);
+
+    onChange.mockClear();
+    expect(s.onError('t0')).toBe('failed');
+    expect(s.isGranted('t0')).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('reset clears failed, errors, retry timers, loaded and inFlight and notifies', () => {
+    const { s, onChange } = make();
+    const tasks = tiles(0, 3);
+    s.update(input({ tasks }));
+    s.onLoaded('t0');
+    expect(s.onError('t1')).toBe('retry');
+    expect(s.onError('t2')).toBe('retry');
+    expect(s.onError('t2')).toBe('failed');
+    expect(s.isGranted('t2')).toBe(false);
+    onChange.mockClear();
+
+    s.reset();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    // All three tiles are eligible and granted again
+    expect(s.isGranted('t0')).toBe(true);
+    expect(s.isGranted('t1')).toBe(true);
+    expect(s.isGranted('t2')).toBe(true);
+    // Error count was cleared so a new error on t2 returns 'retry' instead of 'failed'
+    expect(s.onError('t2')).toBe('retry');
+  });
+
   it('dispose stops timers and makes update/onLoaded/onError no-ops', () => {
     const { s, onChange } = make();
     const tasks = tiles(0, 5);

@@ -80,7 +80,7 @@ export type Row = {
   groupKey: string;
   subKey?: string;
   title?: string;
-  count?: number; // h1/h2: title and count; share: count of items in block
+  count?: number; // h1/h2: title and count; share: count of items in block; placeholder: item count represented by placeholder
   tiles?: Array<{ item: FeedItem; left: number; width: number }>; // kind 'tiles' (tile height == row.height)
   share?: {
     rootFolderId: string;
