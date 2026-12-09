@@ -743,7 +743,7 @@
   left: 50%;
   bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
-  z-index: 1200;
+  z-index: 1250;
   width: max-content;
   max-width: min(480px, calc(100vw - 32px));
   margin: 0;

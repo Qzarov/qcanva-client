@@ -209,6 +209,7 @@
                 <span class="card-title-text">{{ item.name || t('untitled') }}</span>
               </div>
               <div class="card-meta">
+                <span v-if="item.kind === 'text-document'" class="folder-file-ext">MD</span>
                 <span class="card-folder space-added-by">{{ item.addedBy.name || '' }}</span>
                 <span class="card-date">{{ formatDate(item.updatedAt) }}</span>
               </div>
@@ -254,7 +255,7 @@
                   <ResourceIcon v-else-if="isMarkdown(item)" kind="text-document" :size="16" />
                   <FileIcon v-else :size="16" />
                 </span>
-                <span class="card-title-text folder-file-name">{{ nameParts(item.name).base }}<wbr />{{ nameParts(item.name).ext }}</span>
+                <span class="card-title-text folder-file-name" :title="item.name">{{ displayFileName(item.name) }}</span>
               </div>
               <div class="card-meta folder-file-meta">
                 <!-- The type and when, on one line; the size is in the hover panel. -->
@@ -384,6 +385,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { ChevronRight, File as FileIcon, Folder, Image as ImageIcon, Play, Plus, Users, Video } from '@lucide/vue';
+import { textDocuments } from '../../api/client';
 import { spacesApi, type SpaceDetails, type SpaceFeedItem, type SpaceFeedType, type SpaceSource } from '../../api/spaces';
 import SpaceFilterDialog from './SpaceFilterDialog.vue';
 
@@ -400,12 +402,13 @@ import { useSpaces } from '../../composables/useSpaces';
 import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import { vFileInfo } from '../../directives/fileInfo';
-import { fileInfo, formatFileDateTime, nameParts } from '../../dashboard/file-info';
+import { safeFileName } from '../../dashboard/archive';
+import { fileInfo, formatFileDateTime } from '../../dashboard/file-info';
 import { partitionDeletableSpaceItems, partitionMovableSpaceItems } from '../../dashboard/space-selection';
 import { selectRange, toggleSelection } from '../../dashboard/selection';
-import { hasCardPicture, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
-import { fetchMarkdownTextFromUrl } from '../../documents/markdown-viewer';
-import type { MarkdownViewerItem } from '../MarkdownDocumentViewer.vue';
+import { displayFileName, hasCardPicture, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
+import { downloadMarkdownBlob, fetchMarkdownTextFromUrl } from '../../documents/markdown-viewer';
+import type { MarkdownViewerItem } from '../../composables/useMarkdownFileSource';
 import ResourceIcon from '../ResourceIcon.vue';
 
 const DriveFileProperties = defineAsyncComponent(() => import('../DriveFileProperties.vue'));
@@ -515,6 +518,8 @@ const emit = defineEmits<{
   'open-media': [items: SpaceMediaViewerItem[], start: number];
   /** A Markdown file of the space: opened as a document in the viewer. */
   'open-markdown': [item: MarkdownViewerItem];
+  /** An owned Q Space drive Markdown file: routed through DashboardView.openDriveMarkdown. */
+  'open-drive-markdown': [file: { id: string; name: string; updatedAt?: string | null; folderId?: string | null; ownerId?: string | null; hash?: string | null }];
   'toggle-select': [key: string];
   /** The feed items on screen, for the dashboard's selection actions. */
   items: [items: SpaceFeedItem[]];
@@ -804,6 +809,7 @@ function itemTypeLabel(item: SpaceFeedItem): string {
   if (item.kind === 'board') return t('driveBoard');
   if (item.kind === 'sheet') return t('driveSheet');
   if (item.kind === 'wishlist') return t('driveWishlist');
+  if (isMarkdown(item)) return t('driveDocument');
   return getFileExtension(item.name);
 }
 
@@ -2108,6 +2114,18 @@ async function open(item: SpaceFeedItem) {
     return;
   }
   if (isMarkdown(item)) {
+    const ownerId = item.owner?.id ?? item.addedBy?.id ?? null;
+    if (item.origin === 'qspace' && item.id && props.meId && ownerId === props.meId) {
+      emit('open-drive-markdown', {
+        id: item.id,
+        name: item.name,
+        updatedAt: item.updatedAt ?? null,
+        folderId: item.folderId ?? null,
+        ownerId,
+        hash: item.hash ?? null,
+      });
+      return;
+    }
     emit('open-markdown', markdownViewerItem(item));
     return;
   }
@@ -2167,6 +2185,9 @@ async function download(item: SpaceFeedItem) {
     if (item.origin === 'yandex') {
       const { href } = await spacesApi.yandexDownload(props.spaceId, item.sourceId!, item.path!);
       downloadYandexLink(href, item.name);
+    } else if (item.origin === 'qspace' && item.kind === 'text-document' && item.id) {
+      const res = await textDocuments.getMarkdown(item.id);
+      downloadMarkdownBlob(res?.markdown ?? '', safeFileName(item.name || res?.title, t('untitled')));
     } else if (item.id) {
       await downloadDriveFile(item.id, item.name);
     }

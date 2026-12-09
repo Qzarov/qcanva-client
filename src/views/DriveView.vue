@@ -87,7 +87,6 @@
             @open="onItemClick"
             @toggle-menu="(item) => toggleFileMenu(item.id)"
             @share="onShareDriveItem"
-            @import-qdoc="onImportQdocFile"
             @download="onDownloadFile"
             @rename="onRenameFile"
             @phone-fetch="onPhoneFetch"
@@ -115,11 +114,17 @@
         @close="propertiesItem = null"
       />
 
-      <MarkdownDocumentViewer
-        v-if="markdownViewerItem"
-        :item="markdownViewerItem"
-        @close="markdownItem = null"
-      />
+      <div
+        v-if="feedback.message"
+        class="dashboard-toast"
+        :class="`dashboard-toast-${feedback.type}`"
+        :role="feedback.type === 'error' ? 'alert' : 'status'"
+        aria-live="polite"
+        data-drive-toast
+        data-dashboard-toast
+      >
+        {{ feedback.message }}
+      </div>
 
       <UnifiedSharePanel
         v-if="driveShareTarget"
@@ -134,19 +139,19 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { marked } from 'marked';
-import { textDocuments } from '../api/client';
-import { driveApi, resolveDownloadUrl, type DriveItem } from '../api/drive';
-import { alertDialog } from '../composables/appDialog';
+import { isAuthenticated, textDocuments } from '../api/client';
+import { downloadDriveFile, driveApi, resolveDownloadUrl, type DriveItem } from '../api/drive';
+import { useDashboardActionRunner } from '../composables/useDashboardActionRunner';
 import type { ShareTargetType } from '../api/shares';
 import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useI18n } from '../composables/useI18n';
+import { useToast } from '../composables/useToast';
 import DriveFileProperties from '../components/DriveFileProperties.vue';
-import MarkdownDocumentViewer, { type MarkdownViewerItem, type MarkdownViewerSaveOptions } from '../components/MarkdownDocumentViewer.vue';
-import { fetchMarkdownTextFromUrl } from '../documents/markdown-viewer';
+import { encodeFileSourceKey, registerMarkdownFileSource } from '../composables/useMarkdownFileSource';
+import { fetchMarkdownTextFromUrl, isFileBytesUnavailableError, renderMarkdownForEditor } from '../documents/markdown-viewer';
 import DriveUploadPanel from '../components/DriveUploadPanel.vue';
 import DriveUploadOverlay from '../components/DriveUploadOverlay.vue';
 import DriveHeader from '../components/DriveHeader.vue';
@@ -214,95 +219,84 @@ const { phoneActive, itemDrivePath, onPhoneFetch, onPhoneEvict, ensureLoaded: en
 });
 
 const router = useRouter();
-const markdownItem = ref<DriveItem | null>(null);
-const markdownCurrentHash = ref('');
-let markdownLoadCount = 0;
+const { feedback, setFeedback } = useDashboardActionRunner();
+const { show: showToast } = useToast();
+const openingMarkdownIds = new Set<string>();
+const driveOrigin = () => route.fullPath;
+const isForbiddenError = (err: unknown): boolean => (err as { status?: number } | null)?.status === 403;
 
-watch(markdownItem, (item) => {
-  markdownCurrentHash.value = item?.hash ?? '';
-  markdownLoadCount = 0;
-});
-
-const markdownViewerItem = computed<MarkdownViewerItem | null>(() => {
-  const item = markdownItem.value;
-  if (!item) return null;
+const isMarkdownWritable = (item: DriveItem): boolean => {
+  const itemFolderId = (item as { folderId?: string | null }).folderId ?? item.parentId ?? null;
+  // The loaded folder's role only speaks for items that live in that folder;
+  // an item from another folder (all-drive search) is tried and falls back on 403.
+  if (itemFolderId && itemFolderId !== currentFolderId.value) return true;
   const folderRole = folderInfo.value?.folder?.role;
-  const canWrite = currentFolderId.value === 'root'
+  return currentFolderId.value === 'root'
     || !folderRole
     || folderRole === 'owner'
     || folderRole === 'editor';
-  return {
+};
+
+function openDriveMarkdownFile(item: DriveItem, options: { allowImport: boolean }): void {
+  const origin = driveOrigin();
+  const key = registerMarkdownFileSource({
     key: `drive-file:${item.id}`,
     name: item.name,
     date: item.updatedAt || item.sortDate,
     loadText: async () => {
-      markdownLoadCount += 1;
       const res = await driveApi.getDownloadLink(item.id);
-      const text = await fetchMarkdownTextFromUrl(resolveDownloadUrl(res.url));
-      if (canWrite && (markdownLoadCount > 1 || !markdownCurrentHash.value)) {
-        try {
-          const meta = await driveApi.getFileMeta(item.id);
-          if (meta?.hash) markdownCurrentHash.value = meta.hash;
-        } catch {
-          // Graceful fallback when file metadata endpoint is unavailable
-        }
-      }
-      return text;
+      return fetchMarkdownTextFromUrl(resolveDownloadUrl(res.url));
     },
-    download: () => onDownloadFile(item),
-    ...(canWrite
+    download: async () => {
+      await downloadDriveFile(item.id, item.name);
+    },
+    ...(options.allowImport
       ? {
-          save: async (content: string, opts?: MarkdownViewerSaveOptions) => {
-            const expectedHash = opts?.force ? undefined : (markdownCurrentHash.value || undefined);
-            const res = await driveApi.updateDriveFileText(item.id, {
-              content,
-              ...(expectedHash ? { expectedHash } : {}),
-            });
-            if (res?.hash) markdownCurrentHash.value = res.hash;
-            void loadCurrentFolder();
-          },
-          openAsDocumentMode: 'bind' as const,
-          bindAsDocument: async () => {
-            const bound = await driveApi.bindDriveFileToTextDocument(item.id);
-            void loadCurrentFolder();
-            router.push(`/docs/${bound.slug || bound.id}`);
-          },
-        }
-      : {
           openAsDocumentMode: 'import' as const,
           openAsDocument: async (content: string, title: string) => {
             const created = await textDocuments.create({ title, folderId: null });
-            await textDocuments.replaceContent?.(created.id, { html: marked.parse(content, { async: false }) as string });
-            router.push(`/docs/${created.slug || created.id}`);
+            await textDocuments.replaceContent?.(created.id, { html: renderMarkdownForEditor(content) });
+            router.push({ path: `/docs/${created.slug || created.id}`, query: { from: origin } });
           },
-        }),
-  };
-});
+        }
+      : {}),
+  });
+  router.push({ name: 'markdown-file', params: { key: encodeFileSourceKey(key) }, query: { from: origin } });
+}
 
-async function onImportQdocFile(item: DriveItem) {
-  activeFileMenuId.value = null;
-  try {
-    const res = await textDocuments.importQdoc({ fileId: item.id, deleteSource: false });
-    await loadCurrentFolder();
-    const doc = res?.document;
-    if (doc?.slug || doc?.id) {
-      router.push(`/docs/${doc.slug || doc.id}`);
+async function openDriveMarkdownAsDocument(item: DriveItem): Promise<void> {
+  const origin = driveOrigin();
+  const startFullPath = router.currentRoute?.value?.fullPath ?? route.fullPath;
+  const bound = await driveApi.bindDriveFileToTextDocument(item.id);
+  void loadCurrentFolder();
+  if ((router.currentRoute?.value?.fullPath ?? route.fullPath) !== startFullPath) return;
+  router.push({ path: `/docs/${bound.slug || bound.id}`, query: { from: origin } });
+}
+
+async function openDriveMarkdown(item: DriveItem): Promise<void> {
+  if (isMarkdownWritable(item)) {
+    if (openingMarkdownIds.has(item.id)) return;
+    openingMarkdownIds.add(item.id);
+    try {
+      await openDriveMarkdownAsDocument(item);
+    } catch (err) {
+      const msg = isFileBytesUnavailableError(err) ? t('markdownBytesUnavailable') : t('markdownBindFailed');
+      setFeedback('error', msg);
+      showToast(msg, 'error');
+      openDriveMarkdownFile(item, { allowImport: isForbiddenError(err) && isAuthenticated() });
+    } finally {
+      openingMarkdownIds.delete(item.id);
     }
-  } catch (error: any) {
-    await alertDialog({
-      title: t('qdocImportAsMarkdown'),
-      message: error?.message || t('qdocImportFailed'),
-    });
+    return;
   }
+  openDriveMarkdownFile(item, { allowImport: true });
 }
 
 const { photosEnabled, activeTab, setTab, openPhotoInFolder, onItemClick, navigateToFolder, goBack } = useDriveNavigation({
   currentFolderId,
   folderPath: computed(() => folderInfo.value?.path || []),
   onDownloadFile,
-  onOpenMarkdown: (item) => {
-    markdownItem.value = item;
-  },
+  onOpenMarkdown: openDriveMarkdown,
 });
 
 const { uploads, uploadPanelVisible, journalActive, onFilesSelected, handleFilesUpload, cancelUpload } = useDriveUpload({

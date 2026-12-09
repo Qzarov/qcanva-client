@@ -526,13 +526,13 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     expect((wFresh.vm as any).activeSection).toEqual({ kind: 'recent' });
     wFresh.unmount();
 
-    // 2. Folder -> open Markdown via MarkdownDocumentViewer in-place visual editor bind -> unmount -> remount restores folder-home
+    // 2. Folder -> open writable Markdown directly via in-place document bind -> unmount -> remount restores folder-home
     const wMd = mountDashboard();
     await flushPromises();
     (wMd.vm as any).selectFolder('folder-home');
     await flushPromises();
-    (wMd.vm as any).openDriveMarkdown({ id: 'md-1', name: 'README.md', folderId: 'folder-home' });
-    await (wMd.vm as any).markdownViewer.bindAsDocument();
+    await (wMd.vm as any).openDriveMarkdown({ id: 'md-1', name: 'README.md', folderId: 'folder-home' });
+    await flushPromises();
     expect(driveApi.bindDriveFileToTextDocument).toHaveBeenCalledWith('md-1');
     expect(textDocuments.create).not.toHaveBeenCalled();
     expect(push).toHaveBeenCalledWith('/docs/readme-doc');
@@ -594,6 +594,7 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
   it('records origin via onBeforeRouteLeave only for resource editor routes and lets URL deep-links take precedence', async () => {
     expect(isResourceEditorRoute({ name: 'canvas', path: '/canvas/1' })).toBe(true);
     expect(isResourceEditorRoute({ name: 'text-document', path: '/docs/1' })).toBe(true);
+    expect(isResourceEditorRoute({ name: 'markdown-file', path: '/docs/file/drive-file%3A1' })).toBe(true);
     expect(isResourceEditorRoute({ name: 'html-document', path: '/edit/html/1' })).toBe(true);
     expect(isResourceEditorRoute({ name: 'interactive-template', path: '/templates/1' })).toBe(true);
     expect(isResourceEditorRoute({ name: 'settings', path: '/settings' })).toBe(false);

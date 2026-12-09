@@ -1,5 +1,6 @@
 import { formatFileSize, getFileExtension } from '../api/drive';
 import type { FileInfo } from '../directives/fileInfo';
+import { isMarkdownFile } from './thumb-kinds';
 
 /**
  * What a file card tells on hover (v-file-info), the same for a QCanva
@@ -17,7 +18,8 @@ export const formatFileDateTime = (value: string | null | undefined, locale: str
   });
 };
 
-const typeLabel = (name: string, mime: string | null | undefined) => {
+const typeLabel = (name: string, mime: string | null | undefined, t: T) => {
+  if (isMarkdownFile({ name, mime })) return t('driveDocument');
   const ext = getFileExtension(name);
   return [ext === 'FILE' ? '' : ext, mime || ''].filter(Boolean).join(' · ');
 };
@@ -31,7 +33,7 @@ export function fileInfo(
     title: file.name,
     rows: [
       [t('fileInfoSize'), file.size === null || file.size === undefined ? '' : formatFileSize(file.size)],
-      [t('fileInfoType'), typeLabel(file.name, file.mime)],
+      [t('fileInfoType'), typeLabel(file.name, file.mime, t)],
       [t('fileInfoTaken'), file.taken && file.taken !== file.modified ? formatFileDateTime(file.taken, locale) : ''],
       [t('fileInfoCreated'), file.created && file.created !== file.modified ? formatFileDateTime(file.created, locale) : ''],
       [t('fileInfoModified'), formatFileDateTime(file.modified, locale)],

@@ -304,7 +304,7 @@
                 <FileIcon v-else :size="15" aria-hidden="true" />
               </span>
               <span class="s2-res-main">
-                <span class="s2-res-title">{{ item.title }}</span>
+                <span class="s2-res-title" :title="item.title">{{ displaySearchItemTitle(item) }}</span>
                 <span v-if="item.folderName || item.tags?.length" class="s2-res-sub">
                   {{ item.folderName || '' }}<template v-if="item.folderName && item.tags?.length"> · </template><template v-if="item.tags?.length">{{ item.tags.slice(0, 3).map(stripTagHash).join(', ') }}</template>
                 </span>
@@ -388,6 +388,7 @@ import {
   X,
 } from '@lucide/vue';
 import { useI18n } from '../../composables/useI18n';
+import { displayFileName, isMarkdownFile } from '../../dashboard/thumb-kinds';
 import ResourceIcon from '../ResourceIcon.vue';
 import { formatScopeDisplayLabel, stripTagHash } from './ActiveFiltersStrip.vue';
 
@@ -730,6 +731,14 @@ function itemTypeLabel(item: InlineSearchItem): string {
   if (isPdfItem(item)) return 'PDF';
   if (isMediaItem(item)) return t('explorerSearchMedia');
   return t('addFile');
+}
+
+function displaySearchItemTitle(item: InlineSearchItem): string {
+  const isFileEntry = item.id.startsWith('drive-file:') || item.id.startsWith('yandex:') || Boolean(item.fileId);
+  if (isFileEntry && isMarkdownFile({ name: item.title, mime: item.mimeType })) {
+    return displayFileName(item.title);
+  }
+  return item.title;
 }
 
 const matchedAlbums = computed(() => {

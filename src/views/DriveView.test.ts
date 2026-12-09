@@ -9,6 +9,7 @@ import { isPhotosEnabled, photosApi } from '../api/photos';
 import { canvas, resourceFolders, textDocuments } from '../api/client';
 import { alertDialog, confirmDialog, promptDialog } from '../composables/appDialog';
 import { useI18n } from '../composables/useI18n';
+import { clearMarkdownFileSourcesForTests, encodeFileSourceKey, getMarkdownFileSource } from '../composables/useMarkdownFileSource';
 import { resetPhoneNodeState } from '../composables/usePhoneNode';
 
 const phoneAgent = vi.hoisted(() => ({
@@ -23,7 +24,7 @@ const phoneAgent = vi.hoisted(() => ({
 
 vi.mock('../native/qspaceAgent', () => ({ qspaceAgent: phoneAgent }));
 
-const route = reactive({ params: {} as Record<string, string>, path: '/drive', query: {} as Record<string, string> });
+const route = reactive({ params: {} as Record<string, string>, path: '/drive', fullPath: '/drive', query: {} as Record<string, string> });
 const push = vi.fn();
 const replace = vi.fn(() => Promise.resolve());
 
@@ -89,7 +90,7 @@ vi.mock('../api/client', async (importOriginal) => {
     textDocuments: {
       create: vi.fn(),
       replaceContent: vi.fn(),
-      importQdoc: vi.fn(),
+      getMarkdown: vi.fn().mockResolvedValue({ markdown: '---\nqspace_id: doc-1\n---\n\n# Doc\n', revision: 1, title: 'Plan' }),
     },
   };
 });
@@ -237,6 +238,7 @@ describe('DriveView', () => {
     useI18n().setLocale('ru');
     route.params = {};
     route.path = '/drive';
+    route.fullPath = '/drive';
     route.query = {};
     replace.mockClear();
     vi.mocked(isPhotosEnabled).mockReturnValue(true);
@@ -808,16 +810,19 @@ describe('DriveView', () => {
     await flushPromises();
 
     const fileCard = wrapper.get('[data-drive-item="file-doc-1"]');
-    expect(fileCard.text()).toContain('Contract.pdf');
+    expect(fileCard.get('.drive-card-name').text()).toBe('Contract.pdf');
+    expect(fileCard.get('.drive-card-name').attributes('title')).toBe('Contract.pdf');
     expect(fileCard.text()).toContain('PDF');
     expect(fileCard.text()).toContain('1,5 КБ');
 
     const imgCard = wrapper.get('[data-drive-item="file-img-1"]');
-    expect(imgCard.text()).toContain('Photo.png');
+    expect(imgCard.get('.drive-card-name').text()).toBe('Photo.png');
+    expect(imgCard.get('.drive-card-name').attributes('title')).toBe('Photo.png');
     expect(imgCard.text()).toContain('2,4 МБ');
 
     const vidCard = wrapper.get('[data-drive-item="file-vid-1"]');
-    expect(vidCard.text()).toContain('Video.mp4');
+    expect(vidCard.get('.drive-card-name').text()).toBe('Video.mp4');
+    expect(vidCard.get('.drive-card-name').attributes('title')).toBe('Video.mp4');
     expect(vidCard.text()).toContain('50 МБ');
   });
 
@@ -847,7 +852,7 @@ describe('DriveView', () => {
     clickSpy.mockRestore();
   });
 
-  it('displays .md files like documents, opens them in MarkdownDocumentViewer on click instead of downloading, and preserves download in the actions menu', async () => {
+  it('displays .md files without extension, binds writable .md directly on click, and preserves download and rename (.md re-appended)', async () => {
     route.params = { folderId: 'folder-altay' };
     vi.mocked(driveApi.getFolder).mockResolvedValue(mockSubfolder);
     vi.mocked(driveApi.getFolderItems).mockResolvedValue({
@@ -866,13 +871,14 @@ describe('DriveView', () => {
       ],
       nextCursor: null,
     });
-    vi.mocked(driveApi.getDownloadLink).mockResolvedValue({
-      url: '/api/drive/files/file-md-1?token=md-token-1',
-      expiresAt: '2026-10-16T12:00:00Z',
+    vi.mocked(driveApi.bindDriveFileToTextDocument).mockResolvedValueOnce({
+      id: 'doc-from-md',
+      slug: null,
+      title: 'Маршрут Алтай',
+      revision: 1,
+      alreadyBound: false,
     });
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response('# День 1\n\nПрилёт в Горно-Алтайск.', { status: 200 }),
-    );
+    vi.mocked(promptDialog).mockResolvedValueOnce('Новый маршрут');
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
     const wrapper = mountDriveView();
@@ -882,40 +888,116 @@ describe('DriveView', () => {
     expect(mdCard.attributes('data-file-kind')).toBe('markdown');
     expect(mdCard.find('.drive-card-doc-mock').exists()).toBe(true);
     expect(mdCard.find('[data-resource-kind="text-document"]').exists()).toBe(true);
+    expect(mdCard.get('.drive-card-name').text()).toBe('Маршрут Алтай');
 
-    // Clicking the card opens the in-app Markdown viewer without downloading
+    // Clicking writable .md card binds directly and navigates to /docs/:id without opening overlay
     await mdCard.trigger('click');
     await flushPromises();
 
     expect(clickSpy).not.toHaveBeenCalled();
-    expect(fetchSpy).toHaveBeenCalledWith('http://localhost:3001/api/drive/files/file-md-1?token=md-token-1', undefined);
-    const viewer = wrapper.get('[data-markdown-viewer]');
-    expect(viewer.get('[data-md-title]').text()).toBe('Маршрут Алтай');
-    expect(viewer.get('[data-md-content]').text()).toContain('Прилёт в Горно-Алтайск.');
-
-    // "Visual editor" binds the Q Disk Markdown file in place without cloning via textDocuments.create
-    vi.mocked(driveApi.bindDriveFileToTextDocument).mockResolvedValueOnce({
-      id: 'doc-from-md',
-      slug: null,
-      title: 'Маршрут Алтай',
-      revision: 1,
-      alreadyBound: false,
-    });
-    await viewer.get('[data-md-open-as-doc]').trigger('click');
-    await flushPromises();
     expect(driveApi.bindDriveFileToTextDocument).toHaveBeenCalledWith('file-md-1');
     expect(textDocuments.create).not.toHaveBeenCalled();
     expect(textDocuments.replaceContent).not.toHaveBeenCalled();
-    expect(push).toHaveBeenCalledWith('/docs/doc-from-md');
-    expect(wrapper.find('[data-markdown-viewer]').exists()).toBe(false);
+    expect(push).toHaveBeenCalledWith({ path: '/docs/doc-from-md', query: { from: '/drive' } });
+    expect(getMarkdownFileSource('drive-file:file-md-1')).toBeNull();
+
+    // Rename via ⋯ actions menu hides .md in prompt and re-appends .md when omitted
+    await wrapper.get('[data-file-menu-btn="file-md-1"]').trigger('click');
+    await wrapper.get('[data-action="rename"]').trigger('click');
+    await flushPromises();
+    expect(promptDialog).toHaveBeenCalledWith(expect.objectContaining({ value: 'Маршрут Алтай' }));
+    expect(driveApi.renameFile).toHaveBeenCalledWith('file-md-1', 'Новый маршрут.md');
 
     // Download via the card's ⋯ actions menu still triggers a browser download
+    vi.mocked(driveApi.getDownloadLink).mockResolvedValueOnce({
+      url: '/api/drive/files/file-md-1?token=md-token-1',
+      expiresAt: '2026-10-16T12:00:00Z',
+    });
     await wrapper.get('[data-file-menu-btn="file-md-1"]').trigger('click');
     await wrapper.get('[data-action="download"]').trigger('click');
     await flushPromises();
     expect(clickSpy).toHaveBeenCalledTimes(1);
 
     clickSpy.mockRestore();
+  });
+
+  it('falls back to read-only markdown-file with toast on bind failure, and registers import source for read-only folders', async () => {
+    clearMarkdownFileSourcesForTests();
+    useI18n().setLocale('ru');
+    route.params = { folderId: 'folder-altay' };
+    vi.mocked(driveApi.getFolder).mockResolvedValue(mockSubfolder);
+    vi.mocked(driveApi.getFolderItems).mockResolvedValue({
+      items: [
+        {
+          kind: 'file',
+          id: 'file-md-fail',
+          name: 'Draft.md',
+          mime: 'text/markdown',
+          sizeBytes: 120,
+          sortDate: '2026-10-15T10:00:00Z',
+          updatedAt: '2026-10-15T10:00:00Z',
+          ownerId: 'user-1',
+          folderId: 'folder-altay',
+        },
+      ],
+      nextCursor: null,
+    });
+    vi.mocked(driveApi.getDownloadLink).mockResolvedValue({
+      url: '/api/drive/files/file-md-fail?token=md-fail',
+      expiresAt: '2026-10-16T12:00:00Z',
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      async () => new Response('# Fallback Content', { status: 200 }),
+    );
+    const bytesErr = Object.assign(new Error('File bytes unavailable'), {
+      status: 409,
+      body: { code: 'file_bytes_unavailable' },
+    });
+    vi.mocked(driveApi.bindDriveFileToTextDocument)
+      .mockRejectedValueOnce(bytesErr)
+      .mockRejectedValueOnce(new Error('Bind failed'));
+
+    const wrapper = mountDriveView();
+    await flushPromises();
+
+    // 409 file_bytes_unavailable -> read-only markdown-file + markdownBytesUnavailable toast
+    await wrapper.get('[data-drive-item="file-md-fail"]').trigger('click');
+    await flushPromises();
+
+    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: encodeFileSourceKey('drive-file:file-md-fail') }, query: { from: '/drive' } });
+    const bytesFallbackSource = getMarkdownFileSource('drive-file:file-md-fail');
+    expect(bytesFallbackSource?.name).toBe('Draft.md');
+    expect(bytesFallbackSource?.openAsDocument).toBeUndefined();
+    expect(bytesFallbackSource?.save).toBeUndefined();
+    expect(await bytesFallbackSource!.loadText()).toContain('Fallback Content');
+    expect(wrapper.get('[data-drive-toast]').text()).toContain('Файл ещё не загружен на хаб с устройства — открыт только просмотр');
+
+    clearMarkdownFileSourcesForTests();
+    push.mockClear();
+
+    // Generic bind failure -> read-only markdown-file + markdownBindFailed toast
+    await wrapper.get('[data-drive-item="file-md-fail"]').trigger('click');
+    await flushPromises();
+    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: encodeFileSourceKey('drive-file:file-md-fail') }, query: { from: '/drive' } });
+    const genericFallbackSource = getMarkdownFileSource('drive-file:file-md-fail');
+    expect(genericFallbackSource?.openAsDocument).toBeUndefined();
+    expect(wrapper.get('[data-drive-toast]').text()).toContain('Не удалось открыть как документ — показываю только просмотр');
+
+    clearMarkdownFileSourcesForTests();
+    push.mockClear();
+
+    // Read-only folder opens markdown-file with import mode
+    vi.mocked(driveApi.getFolder).mockResolvedValueOnce({
+      ...mockSubfolder,
+      folder: { ...mockSubfolder.folder, role: 'viewer' },
+    });
+    const roWrapper = mountDriveView();
+    await flushPromises();
+    await roWrapper.get('[data-drive-item="file-md-fail"]').trigger('click');
+    await flushPromises();
+    expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: encodeFileSourceKey('drive-file:file-md-fail') }, query: { from: '/drive' } });
+    expect(getMarkdownFileSource('drive-file:file-md-fail')?.openAsDocumentMode).toBe('import');
+
     fetchSpy.mockRestore();
   });
 
@@ -948,7 +1030,7 @@ describe('DriveView', () => {
     await flushPromises();
     expect(promptDialog).toHaveBeenCalledWith(expect.objectContaining({
       title: 'Переименовать файл',
-      value: 'Contract.pdf',
+      value: 'Contract',
     }));
     expect(driveApi.renameFile).toHaveBeenCalledWith('file-doc-1', 'NewContract.pdf');
 
@@ -1198,8 +1280,8 @@ describe('in English', () => {
     expect(wrapper.find('[data-action="phone-fetch"]').exists()).toBe(false);
   });
 
-  it('supports Q Disk direct markdown save, in-place lazy bind, and manual .qdoc import in DriveView', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('# Drive Note\n\nBody', { status: 200 }));
+  it('binds writable .md directly on click, treats .qdoc as a regular file, and unifies text-document badge/pill/download', async () => {
+    useI18n().setLocale('ru');
     route.params = { folderId: 'folder-altay' };
     vi.mocked(driveApi.getFolder).mockResolvedValue(mockSubfolder);
     vi.mocked(driveApi.getFolderItems).mockResolvedValue({
@@ -1209,12 +1291,23 @@ describe('in English', () => {
           id: 'file-md-1',
           name: 'Notes.md',
           mime: 'text/markdown',
-          sizeBytes: 42,
+          sizeBytes: null as any,
           sortDate: '2026-10-15T12:00:00Z',
           updatedAt: '2026-10-15T12:00:00Z',
           ownerId: 'user-1',
           folderId: 'folder-altay',
           hash: 'sha-drive-1',
+        },
+        {
+          kind: 'text-document',
+          id: 'doc-item-1',
+          name: 'Roadmap',
+          mime: null,
+          sizeBytes: null as any,
+          sortDate: '2026-10-15T12:00:00Z',
+          updatedAt: '2026-10-15T12:00:00Z',
+          ownerId: 'user-1',
+          folderId: 'folder-altay',
         },
         {
           kind: 'file',
@@ -1230,20 +1323,6 @@ describe('in English', () => {
       ],
       nextCursor: null,
     });
-    vi.mocked(driveApi.getDownloadLink).mockResolvedValue({ url: '/api/drive/files/file-md-1?token=t', expiresAt: '' });
-    vi.mocked(driveApi.updateDriveFileText).mockResolvedValue({
-      id: 'file-md-1',
-      kind: 'file',
-      name: 'Notes.md',
-      mime: 'text/markdown',
-      sizeBytes: 50,
-      sortDate: '2026-10-15T12:00:00Z',
-      updatedAt: '2026-10-15T12:01:00Z',
-      ownerId: 'user-1',
-      folderId: 'folder-altay',
-      placed: true,
-      hash: 'sha-drive-2',
-    });
     vi.mocked(driveApi.bindDriveFileToTextDocument).mockResolvedValue({
       id: 'doc-bound-1',
       slug: 'notes-bound',
@@ -1251,43 +1330,160 @@ describe('in English', () => {
       revision: 1,
       alreadyBound: false,
     });
-    vi.mocked(textDocuments.importQdoc).mockResolvedValue({
-      deletedSource: false,
-      document: { id: 'doc-qdoc-1', slug: 'old-doc', title: 'OldDoc' } as any,
+    vi.mocked(driveApi.getDownloadLink).mockResolvedValue({
+      url: '/api/drive/files/file-qdoc-1?token=qdoc-tok',
+      expiresAt: '2026-10-16T12:00:00Z',
     });
+
+    const createUrlSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:http://localhost/doc-md');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
 
     const wrapper = mountDriveView();
     await flushPromises();
 
-    // Open .md file -> edit in source mode -> save directly via updateDriveFileText
-    await wrapper.get('[data-drive-item="file-md-1"]').trigger('click');
+    // C1 + C6: text-document gets MD badge, unbound .md gets Документ pill, .qdoc hides extension in display name
+    const mdCard = wrapper.get('[data-drive-item="file-md-1"]');
+    expect(mdCard.get('.drive-kind-pill').text()).toBe('Документ');
+    expect(mdCard.get('.drive-ext-badge-doc').text()).toBe('MD');
+
+    const docCard = wrapper.get('[data-drive-item="doc-item-1"]');
+    expect(docCard.get('.drive-ext-badge-doc').text()).toBe('MD');
+    expect(docCard.get('.drive-kind-pill').text()).toBe('Документ');
+
+    const qdocCard = wrapper.get('[data-drive-item="file-qdoc-1"]');
+    expect(qdocCard.get('.drive-card-name').text()).toBe('OldDoc.qdoc');
+    expect(qdocCard.get('.drive-card-name').attributes('title')).toBe('OldDoc.qdoc');
+
+    // C3: text-document actions menu has download -> downloads getMarkdown as <title>.md
+    await wrapper.get('[data-file-menu-btn="doc-item-1"]').trigger('click');
+    await wrapper.get('[data-action="download"]').trigger('click');
     await flushPromises();
+    expect(textDocuments.getMarkdown).toHaveBeenCalledWith('doc-item-1');
+    expect(createUrlSpy).toHaveBeenCalled();
+
+    // Click .md file -> binds directly in place without opening overlay or calling textDocuments.create
+    await mdCard.trigger('click');
     await flushPromises();
 
-    await wrapper.get('[data-md-mode="source"]').trigger('click');
-    await wrapper.get('[data-md-source]').setValue('# Drive Note v2');
-    await wrapper.get('[data-md-save]').trigger('click');
-    await flushPromises();
-
-    expect(driveApi.updateDriveFileText).toHaveBeenCalledWith('file-md-1', {
-      content: '# Drive Note v2',
-      expectedHash: 'sha-drive-1',
-    });
-
-    // Click Visual editor CTA -> in-place bind without calling textDocuments.create
-    await wrapper.get('[data-md-open-as-doc]').trigger('click');
-    await flushPromises();
     expect(driveApi.bindDriveFileToTextDocument).toHaveBeenCalledWith('file-md-1');
     expect(textDocuments.create).not.toHaveBeenCalled();
-    expect(push).toHaveBeenCalledWith('/docs/notes-bound');
+    expect(push).toHaveBeenCalledWith({ path: '/docs/notes-bound', query: { from: '/drive' } });
 
-    // Manual .qdoc import from file actions menu
+    // C5: .qdoc has no import-qdoc action and clicking it downloads like a regular file
     await wrapper.get('[data-file-menu-btn="file-qdoc-1"]').trigger('click');
-    await wrapper.get('[data-action="import-qdoc"]').trigger('click');
+    expect(wrapper.find('[data-action="import-qdoc"]').exists()).toBe(false);
+    await wrapper.get('[data-drive-item="file-qdoc-1"]').trigger('click');
     await flushPromises();
-    expect(textDocuments.importQdoc).toHaveBeenCalledWith({ fileId: 'file-qdoc-1', deleteSource: false });
-    expect(push).toHaveBeenCalledWith('/docs/old-doc');
+    expect(driveApi.getDownloadLink).toHaveBeenCalledWith('file-qdoc-1');
 
-    fetchSpy.mockRestore();
+    // C6: rename non-markdown file hides extension in prompt and re-appends it when omitted
+    vi.mocked(promptDialog).mockResolvedValueOnce('NewArchive');
+    await wrapper.get('[data-file-menu-btn="file-qdoc-1"]').trigger('click');
+    await wrapper.get('[data-action="rename"]').trigger('click');
+    await flushPromises();
+    expect(promptDialog).toHaveBeenCalledWith(expect.objectContaining({ value: 'OldDoc' }));
+    expect(driveApi.renameFile).toHaveBeenCalledWith('file-qdoc-1', 'NewArchive.qdoc');
+
+    clickSpy.mockRestore();
+    createUrlSpy.mockRestore();
+  });
+
+  it('preserves captured drive origin across file-mode navigation when importing read-only .md', async () => {
+    clearMarkdownFileSourcesForTests();
+    route.params = { folderId: 'folder-1' };
+    route.path = '/drive/folder-1';
+    route.fullPath = '/drive/folder-1';
+    vi.mocked(driveApi.getFolder).mockResolvedValue({
+      folder: { id: 'folder-1', name: 'Shared', parentId: null, ownerId: 'other-user', role: 'viewer' },
+      path: [{ id: 'folder-1', name: 'Shared' }],
+      counts: { media: 0, files: 1, docs: 0, folders: 0 },
+    });
+    vi.mocked(driveApi.getFolderItems).mockResolvedValue({
+      items: [
+        {
+          kind: 'file',
+          id: 'file-ro-md',
+          name: 'Readme.md',
+          mime: 'text/markdown',
+          sizeBytes: 100,
+          sortDate: '2026-10-15T12:00:00Z',
+          updatedAt: '2026-10-15T12:00:00Z',
+          ownerId: 'other-user',
+          folderId: 'folder-1',
+        },
+      ],
+      nextCursor: null,
+    });
+    vi.mocked(textDocuments.create).mockResolvedValue({ id: 'doc-imported-1', slug: 'readme-copy', title: 'Readme' } as any);
+    vi.mocked(textDocuments.replaceContent).mockResolvedValue({ id: 'doc-imported-1' } as any);
+
+    const wrapper = mountDriveView();
+    await flushPromises();
+
+    await wrapper.get('[data-drive-item="file-ro-md"]').trigger('click');
+    await flushPromises();
+
+    const encodedKey = encodeFileSourceKey('drive-file:file-ro-md');
+    expect(push).toHaveBeenCalledWith({
+      name: 'markdown-file',
+      params: { key: encodedKey },
+      query: { from: '/drive/folder-1' },
+    });
+
+    // Simulate navigation to /docs/file/:key changing the reactive route before user clicks Import
+    route.path = `/docs/file/${encodedKey}`;
+    route.fullPath = `/docs/file/${encodedKey}?from=%2Fdrive%2Ffolder-1`;
+
+    const source = getMarkdownFileSource('drive-file:file-ro-md');
+    expect(source?.openAsDocument).toBeTypeOf('function');
+    await source!.openAsDocument!('# Readme', 'Readme');
+    await flushPromises();
+
+    expect(push).toHaveBeenLastCalledWith({
+      path: '/docs/readme-copy',
+      query: { from: '/drive/folder-1' },
+    });
+  });
+
+  it('skips router.push after bind if route changed while bind was in flight, still refreshing folder', async () => {
+    route.params = { folderId: 'folder-altay' };
+    route.path = '/drive/folder-altay';
+    route.fullPath = '/drive/folder-altay';
+    vi.mocked(driveApi.getFolder).mockResolvedValue(mockSubfolder);
+    vi.mocked(driveApi.getFolderItems).mockResolvedValue({
+      items: [
+        {
+          kind: 'file',
+          id: 'file-md-stale',
+          name: 'Stale.md',
+          mime: 'text/markdown',
+          sizeBytes: 50,
+          sortDate: '2026-10-15T12:00:00Z',
+          updatedAt: '2026-10-15T12:00:00Z',
+          ownerId: 'user-1',
+          folderId: 'folder-altay',
+        },
+      ],
+      nextCursor: null,
+    });
+
+    let resolveBind!: (val: any) => void;
+    vi.mocked(driveApi.bindDriveFileToTextDocument).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveBind = resolve; }),
+    );
+
+    const wrapper = mountDriveView();
+    await flushPromises();
+    const initialFolderCalls = vi.mocked(driveApi.getFolder).mock.calls.length;
+
+    await wrapper.get('[data-drive-item="file-md-stale"]').trigger('click');
+    route.fullPath = '/dashboard';
+
+    resolveBind({ id: 'doc-stale', slug: 'stale-bound', title: 'Stale', revision: 1, alreadyBound: false });
+    await flushPromises();
+
+    expect(vi.mocked(driveApi.getFolder).mock.calls.length).toBeGreaterThan(initialFolderCalls);
+    expect(push).not.toHaveBeenCalled();
   });
 });

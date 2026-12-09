@@ -10,9 +10,11 @@
     <Teleport to="body">
       <div v-if="open" class="text-doc-menu-backdrop" @click="emit('close')"></div>
       <div v-if="open" class="text-doc-menu-popover" :style="style" @click.stop>
-        <button v-if="isOwner" type="button" class="text-doc-menu-item" @click="emit('share')">{{ t('share') }}</button>
-        <button type="button" class="text-doc-menu-item" @click="emit('history')">{{ t('history') }}</button>
-        <button type="button" class="text-doc-menu-item" @click="emit('copy-link')">{{ t('copyLink') }}</button>
+        <button v-if="!fileMode && isOwner" type="button" class="text-doc-menu-item" @click="emit('share')">{{ t('share') }}</button>
+        <button v-if="!fileMode" type="button" class="text-doc-menu-item" @click="emit('history')">{{ t('history') }}</button>
+        <button v-if="!fileMode" type="button" class="text-doc-menu-item" @click="emit('copy-link')">{{ t('copyLink') }}</button>
+        <button v-if="fileMode && canImport" type="button" class="text-doc-menu-item" @click="emit('import-file')">{{ t('markdownImportToQspace') }}</button>
+        <button v-if="canDownload" type="button" class="text-doc-menu-item" @click="emit('download-file')">{{ t('download') }}</button>
       </div>
     </Teleport>
   </div>
@@ -26,6 +28,9 @@ defineProps<{
   open: boolean;
   style?: Record<string, string> | null;
   isOwner: boolean;
+  fileMode?: boolean;
+  canDownload?: boolean;
+  canImport?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -34,6 +39,8 @@ const emit = defineEmits<{
   share: [];
   history: [];
   'copy-link': [];
+  'download-file': [];
+  'import-file': [];
 }>();
 
 const { t } = useI18n();

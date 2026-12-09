@@ -16,6 +16,9 @@ const replace = vi.fn().mockResolvedValue(undefined);
 const sendUpdate = vi.fn();
 const search = vi.fn();
 const mentions = vi.fn();
+const driveSearch = vi.fn();
+const bindDriveFileToTextDocument = vi.fn();
+const showToast = vi.fn();
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: 'doc-1' }, fullPath: '/docs/doc-1' }),
@@ -53,6 +56,18 @@ vi.mock('../api/client', () => ({
   uploadImage: vi.fn(),
 }));
 
+vi.mock('../api/drive', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/drive')>();
+  return {
+    ...actual,
+    driveApi: {
+      ...actual.driveApi,
+      search: (...args: unknown[]) => driveSearch(...args),
+      bindDriveFileToTextDocument: (...args: unknown[]) => bindDriveFileToTextDocument(...args),
+    },
+  };
+});
+
 vi.mock('../composables/useTextDocumentSocket', () => ({
   useTextDocumentSocket: () => ({
     connected: { value: true },
@@ -74,7 +89,7 @@ vi.mock('../composables/useTextDocumentSocket', () => ({
 }));
 
 vi.mock('../composables/useToast', () => ({
-  useToast: () => ({ show: vi.fn() }),
+  useToast: () => ({ show: showToast }),
 }));
 
 // `any`: the assertions reach into the setup's exposed refs, exactly as the
@@ -143,6 +158,8 @@ beforeEach(() => {
     ],
   });
   mentions.mockResolvedValue({ items: [] });
+  driveSearch.mockResolvedValue({ items: [], nextCursor: null });
+  bindDriveFileToTextDocument.mockReset();
 });
 
 describe('mention menu trigger', () => {
@@ -310,6 +327,68 @@ describe('mention menu selection', () => {
     expect(wrapper.vm.pendingMentionCreate).toEqual({ query: 'brand new page' });
     // No mention node was inserted - only the seam fired.
     expect(findNode(wrapper.vm.editor.getJSON(), 'mention')).toBeNull();
+
+    wrapper.unmount();
+  });
+
+  it('includes unbound .md drive files in @-mentions, binds on pick, and shows mentionBindFailed toast on error without inserting', async () => {
+    driveSearch.mockResolvedValue({
+      items: [
+        { id: 'target-1', kind: 'text-document', name: 'Roadmap' },
+        { id: 'drive-md-1', kind: 'file', name: 'Field Guide.md', mime: 'text/markdown' },
+        { id: 'drive-pdf-1', kind: 'file', name: 'Spec.pdf', mime: 'application/pdf' },
+      ],
+      nextCursor: null,
+    });
+    bindDriveFileToTextDocument.mockResolvedValueOnce({
+      id: 'bound-doc-42',
+      slug: 'field-guide',
+      title: 'Field Guide',
+      revision: 1,
+      alreadyBound: false,
+    });
+
+    const wrapper = await mountEditableDoc();
+    wrapper.vm.editor.commands.setContent('<p></p>');
+    wrapper.vm.editor.commands.focus('end');
+
+    await type(wrapper, '@guide');
+    await settleSearch(wrapper);
+
+    expect(driveSearch).toHaveBeenCalledWith({ q: 'guide', slice: 'files', limit: 20 });
+    const driveOptionIdx = wrapper.vm.mentionItems.findIndex((i: any) => i.kind === 'document' && i.driveFileId === 'drive-md-1');
+    expect(driveOptionIdx).toBeGreaterThanOrEqual(0);
+    expect(wrapper.vm.mentionItems[driveOptionIdx]).toEqual({
+      kind: 'document',
+      id: 'drive-file:drive-md-1',
+      title: 'Field Guide',
+      driveFileId: 'drive-md-1',
+    });
+    expect(wrapper.vm.mentionItems.some((i: any) => i.title === 'Spec.pdf' || i.title === 'Spec')).toBe(false);
+
+    wrapper.vm.selectMentionItem(driveOptionIdx);
+    await flushPromises();
+    await wrapper.vm.$nextTick();
+
+    expect(bindDriveFileToTextDocument).toHaveBeenCalledWith('drive-md-1');
+    const mention = findNode(wrapper.vm.editor.getJSON(), 'mention');
+    expect(mention?.attrs).toEqual({ id: 'bound-doc-42', label: 'Field Guide' });
+
+    // Bind failure -> shows mentionBindFailed toast and inserts nothing
+    bindDriveFileToTextDocument.mockRejectedValueOnce(new Error('Forbidden'));
+    wrapper.vm.editor.commands.setContent('<p></p>');
+    wrapper.vm.editor.commands.focus('end');
+    await type(wrapper, '@guide');
+    await settleSearch(wrapper);
+
+    const failIdx = wrapper.vm.mentionItems.findIndex((i: any) => i.kind === 'document' && i.driveFileId === 'drive-md-1');
+    wrapper.vm.selectMentionItem(failIdx);
+    await flushPromises();
+    await wrapper.vm.$nextTick();
+
+    expect(showToast).toHaveBeenCalledWith('Не удалось связать файл — нет прав на изменение', 'error');
+    expect(findNode(wrapper.vm.editor.getJSON(), 'mention')).toBeNull();
+    expect(wrapper.vm.editor.getText()).toContain('@guide');
 
     wrapper.unmount();
   });

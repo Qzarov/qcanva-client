@@ -13,13 +13,17 @@ export type RenderedMarkdownDocument = {
   headings: MarkdownHeading[];
 };
 
+export type RenderMarkdownOptions = {
+  forEditor?: boolean;
+};
+
 const MARKDOWN_ALLOWED_TAGS = [
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
   'p', 'br', 'hr', 'blockquote', 'pre', 'code',
   'ul', 'ol', 'li', 'dl', 'dt', 'dd',
   'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'colgroup', 'col',
   'a', 'img',
-  'strong', 'b', 'em', 'i', 'u', 's', 'del', 'ins', 'mark', 'sub', 'sup', 'small',
+  'strong', 'b', 'em', 'i', 'u', 's', 'del', 'strike', 'ins', 'mark', 'sub', 'sup', 'small',
   'kbd', 'samp', 'var', 'abbr', 'cite', 'q', 'span', 'div',
   'details', 'summary', 'figure', 'figcaption',
   'input',
@@ -60,7 +64,7 @@ function isSafeMarkdownHref(raw: string): boolean {
   return true;
 }
 
-function isSafeMarkdownImageSrc(raw: string): boolean {
+export function isSafeMarkdownImageSrc(raw: string): boolean {
   const normalized = normalizeUrlForCheck(raw);
   if (!normalized) return false;
   if (normalized.startsWith('//') || normalized.startsWith('/\\') || normalized.startsWith('\\')) return false;
@@ -103,11 +107,151 @@ function transformCallouts(rawHtml: string): string {
   );
 }
 
+const CALLOUT_EDITOR_VARIANT: Record<string, 'info' | 'warning' | 'success' | 'danger'> = {
+  note: 'info',
+  info: 'info',
+  tip: 'success',
+  important: 'warning',
+  warning: 'warning',
+  caution: 'danger',
+  danger: 'danger',
+  error: 'danger',
+};
+
+const BLOCK_TAGS = new Set([
+  'address', 'article', 'aside', 'blockquote', 'details', 'dialog', 'dd', 'div', 'dl', 'dt',
+  'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'header', 'hgroup', 'hr', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'ul',
+]);
+
+function firstSignificantNode(parent: globalThis.Node): globalThis.Node | null {
+  let node = parent.firstChild;
+  while (node && node.nodeType === 3 && !(node.textContent ?? '').trim()) {
+    node = node.nextSibling;
+  }
+  return node;
+}
+
+function findLeadingTaskCheckbox(li: Element): HTMLInputElement | null {
+  const first = firstSignificantNode(li);
+  if (!first || first.nodeType !== 1) return null;
+  const el = first as Element;
+  if (el.tagName === 'INPUT' && (el.getAttribute('type') || '').toLowerCase() === 'checkbox') {
+    return el as HTMLInputElement;
+  }
+  if (el.tagName === 'P') {
+    const inner = firstSignificantNode(el);
+    if (inner && inner.nodeType === 1) {
+      const innerEl = inner as Element;
+      if (innerEl.tagName === 'INPUT' && (innerEl.getAttribute('type') || '').toLowerCase() === 'checkbox') {
+        return innerEl as HTMLInputElement;
+      }
+    }
+  }
+  return null;
+}
+
+function normalizeTaskListItem(li: Element, checkbox: HTMLInputElement): void {
+  const checked = checkbox.hasAttribute('checked') || checkbox.checked;
+  const next = checkbox.nextSibling;
+  checkbox.remove();
+  if (next && next.nodeType === 3 && next.textContent) {
+    next.textContent = next.textContent.replace(/^[ \t]+/, '');
+    if (!next.textContent) next.parentNode?.removeChild(next);
+  }
+  li.setAttribute('data-type', 'taskItem');
+  li.setAttribute('data-checked', checked ? 'true' : 'false');
+
+  // Remove empty leading whitespace text nodes
+  while (li.firstChild && li.firstChild.nodeType === 3 && !(li.firstChild.textContent ?? '').trim()) {
+    li.removeChild(li.firstChild);
+  }
+
+  // Ensure leading inline nodes are wrapped in <p> for TipTap TaskItem ("paragraph block*")
+  const firstEl = li.firstElementChild;
+  const hasLeadingBlock = li.firstChild && li.firstChild === firstEl && BLOCK_TAGS.has(firstEl.tagName.toLowerCase());
+  if (!hasLeadingBlock) {
+    const p = li.ownerDocument.createElement('p');
+    const inlineNodes: globalThis.Node[] = [];
+    for (let cur = li.firstChild; cur; cur = cur.nextSibling) {
+      if (cur.nodeType === 1 && BLOCK_TAGS.has((cur as Element).tagName.toLowerCase())) break;
+      inlineNodes.push(cur);
+    }
+    if (inlineNodes.length) {
+      li.insertBefore(p, inlineNodes[0]!);
+      for (const n of inlineNodes) p.appendChild(n);
+    } else {
+      li.insertBefore(p, li.firstChild);
+    }
+  }
+}
+
+function normalizeEditorTaskLists(root: Element): void {
+  const lists = Array.from(root.querySelectorAll('ul')).reverse();
+  for (const ul of lists) {
+    const items = Array.from(ul.children).filter((child) => child.tagName === 'LI');
+    if (!items.length) continue;
+    const flags = items.map((li) => findLeadingTaskCheckbox(li));
+    if (!flags.some(Boolean)) continue;
+
+    if (flags.every(Boolean)) {
+      ul.setAttribute('data-type', 'taskList');
+      items.forEach((li, idx) => normalizeTaskListItem(li, flags[idx]!));
+      continue;
+    }
+
+    // Mixed list: split consecutive runs of task items and regular list items.
+    const parent = ul.parentNode;
+    if (!parent) continue;
+    let currentList: HTMLUListElement | null = null;
+    let currentIsTask: boolean | null = null;
+    items.forEach((li, idx) => {
+      const cb = flags[idx];
+      const isTask = Boolean(cb);
+      if (!currentList || currentIsTask !== isTask) {
+        currentList = ul.ownerDocument.createElement('ul');
+        if (isTask) currentList.setAttribute('data-type', 'taskList');
+        currentIsTask = isTask;
+        parent.insertBefore(currentList, ul);
+      }
+      if (cb) normalizeTaskListItem(li, cb);
+      currentList.appendChild(li);
+    });
+    ul.remove();
+  }
+}
+
+function convertCalloutsForEditor(root: Element): void {
+  for (const blockquote of Array.from(root.querySelectorAll('blockquote[data-md-callout]'))) {
+    const rawKey = (blockquote.getAttribute('data-md-callout') || 'note').toLowerCase();
+    const variant = CALLOUT_EDITOR_VARIANT[rawKey] ?? 'info';
+    const aside = blockquote.ownerDocument.createElement('aside');
+    aside.setAttribute('data-variant', variant);
+    const titleEl = blockquote.querySelector(':scope > p.md-callout-title');
+    if (titleEl) titleEl.remove();
+    while (blockquote.firstChild) {
+      aside.appendChild(blockquote.firstChild);
+    }
+    if (!aside.firstElementChild) {
+      const p = blockquote.ownerDocument.createElement('p');
+      if (aside.textContent) {
+        p.textContent = aside.textContent;
+        aside.textContent = '';
+      }
+      aside.appendChild(p);
+    }
+    blockquote.replaceWith(aside);
+  }
+}
+
 /**
  * Renders Markdown text into sanitized document HTML and extracts an outline
  * of headings (h1..h6) with deterministic anchor IDs.
  */
-export function renderMarkdownDocument(markdown: string): RenderedMarkdownDocument {
+export function renderMarkdownDocument(
+  markdown: string,
+  options?: RenderMarkdownOptions,
+): RenderedMarkdownDocument {
   const source = (markdown ?? '').replace(/^\uFEFF/, '');
   if (!source.trim()) {
     return { html: '', headings: [] };
@@ -180,10 +324,15 @@ export function renderMarkdownDocument(markdown: string): RenderedMarkdownDocume
       const type = (el.getAttribute('type') || '').toLowerCase();
       if (type !== 'checkbox') {
         el.remove();
-      } else {
+      } else if (!options?.forEditor) {
         el.setAttribute('disabled', '');
       }
     }
+  }
+
+  if (options?.forEditor) {
+    normalizeEditorTaskLists(root);
+    convertCalloutsForEditor(root);
   }
 
   // Assign deterministic IDs to headings and collect outline from the sanitized DOM
@@ -193,7 +342,9 @@ export function renderMarkdownDocument(markdown: string): RenderedMarkdownDocume
     const level = Number(el.tagName.slice(1)) || 1;
     const text = (el.textContent || '').trim();
     const id = `md-heading-${index}`;
-    el.setAttribute('id', id);
+    if (!options?.forEditor) {
+      el.setAttribute('id', id);
+    }
     if (text) {
       headings.push({ id, level, text });
     }
@@ -203,6 +354,10 @@ export function renderMarkdownDocument(markdown: string): RenderedMarkdownDocume
     html: root.innerHTML,
     headings,
   };
+}
+
+export function renderMarkdownForEditor(markdown: string): string {
+  return renderMarkdownDocument(markdown, { forEditor: true }).html;
 }
 
 /**
@@ -215,6 +370,28 @@ export async function fetchMarkdownTextFromUrl(url: string, init?: RequestInit):
   }
   const text = await response.text();
   return text.replace(/^\uFEFF/, '');
+}
+
+/**
+ * Extracts HTTP status and hub error code from an ApiError or error-like payload.
+ */
+export function extractMarkdownErrorInfo(err: unknown): { status?: number; code?: string; currentHash?: string } {
+  if (!err || typeof err !== 'object') return {};
+  const status = typeof (err as { status?: unknown }).status === 'number'
+    ? (err as { status: number }).status
+    : undefined;
+  const rawBody = (err as { body?: unknown; data?: unknown }).body ?? (err as { data?: unknown }).data;
+  const payload = rawBody && typeof rawBody === 'object' ? (rawBody as Record<string, unknown>) : {};
+  return {
+    status,
+    code: typeof payload.code === 'string' ? payload.code : undefined,
+    currentHash: typeof payload.currentHash === 'string' && payload.currentHash ? payload.currentHash : undefined,
+  };
+}
+
+export function isFileBytesUnavailableError(err: unknown): boolean {
+  const info = extractMarkdownErrorInfo(err);
+  return info.status === 409 && info.code === 'file_bytes_unavailable';
 }
 
 /**

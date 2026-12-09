@@ -23,7 +23,7 @@
         @error="onThumbError"
       />
       <div v-else-if="item.kind === 'canvas'" class="drive-card-canvas-mock" aria-hidden="true"><div class="canvas-node n1"></div><div class="canvas-node n2"></div><div class="canvas-line"></div></div>
-      <div v-else-if="item.kind === 'text-document' || isMarkdownItem(item)" class="drive-card-doc-mock" aria-hidden="true"><div class="doc-line l-head"></div><div class="doc-line l1"></div><div class="doc-line l2"></div><div class="doc-line l3"></div><span v-if="isMarkdownItem(item)" class="drive-ext-badge drive-ext-badge-doc">{{ getFileExtension(item.name) }}</span></div>
+      <div v-else-if="item.kind === 'text-document' || isMarkdownItem(item)" class="drive-card-doc-mock" aria-hidden="true"><div class="doc-line l-head"></div><div class="doc-line l1"></div><div class="doc-line l2"></div><div class="doc-line l3"></div><span class="drive-ext-badge drive-ext-badge-doc">{{ item.kind === 'text-document' ? 'MD' : (getFileExtension(item.name) === 'FILE' ? 'MD' : getFileExtension(item.name)) }}</span></div>
       <div v-else-if="item.kind === 'html-document'" class="drive-card-html-mock" aria-hidden="true"><Code :size="32" aria-hidden="true" /></div>
       <div v-else-if="item.kind === 'board' || item.kind === 'sheet' || item.kind === 'wishlist'" class="drive-card-board-mock" aria-hidden="true"><div class="board-col"><div class="board-card"></div></div><div class="board-col"><div class="board-card"></div><div class="board-card"></div></div></div>
       <div v-else-if="isMediaItem(item)" class="drive-card-file-mock" aria-hidden="true"><Video v-if="isVideoItem(item)" :size="38" class="drive-media-icon" /><Image v-else :size="38" class="drive-media-icon" /></div>
@@ -38,7 +38,7 @@
         <Image v-else-if="isImageItem(item)" :size="16" class="drive-file-inline-icon" aria-hidden="true" />
         <ResourceIcon v-else-if="item.kind !== 'file' || isMarkdownItem(item)" :kind="isMarkdownItem(item) ? 'text-document' : item.kind" :size="16" aria-hidden="true" />
         <span v-else class="drive-ext-badge drive-ext-badge-sm">{{ getFileExtension(item.name) }}</span>
-        <span class="drive-card-name" :title="item.name">{{ item.name }}</span>
+        <span class="drive-card-name" :title="item.name">{{ isMarkdownItem(item) ? displayFileName(item.name) : item.name }}</span>
         <DriveItemActionsMenu
           :item="item"
           :active="menuActive"
@@ -46,7 +46,6 @@
           :phone-path-available="phonePathAvailable"
           @toggle="emit('toggle-menu')"
           @share="emit('share')"
-          @import-qdoc="emit('import-qdoc')"
           @download="emit('download')"
           @rename="emit('rename')"
           @phone-fetch="emit('phone-fetch')"
@@ -57,7 +56,7 @@
       </div>
       <div class="drive-card-meta">
         <span v-if="item.sizeBytes !== null && item.sizeBytes !== undefined" class="drive-size-meta">{{ formatFileSize(item.sizeBytes) }}</span>
-        <span v-else class="drive-kind-pill">{{ getKindLabel(item.kind) }}</span>
+        <span v-else class="drive-kind-pill">{{ getKindLabel(item) }}</span>
         <span class="drive-date">{{ formatDate(item.updatedAt || item.sortDate) }}</span>
       </div>
     </div>
@@ -70,7 +69,7 @@ import { Code, File, Folder, Image, Play, Video } from '@lucide/vue';
 import ResourceIcon from './ResourceIcon.vue';
 import DriveItemActionsMenu from './DriveItemActionsMenu.vue';
 import { formatFileSize, getFileExtension, type DriveItem } from '../api/drive';
-import { isMarkdownFile } from '../dashboard/thumb-kinds';
+import { displayFileName, isMarkdownFile } from '../dashboard/thumb-kinds';
 import { useI18n } from '../composables/useI18n';
 
 const props = defineProps<{
@@ -84,7 +83,6 @@ const emit = defineEmits<{
   open: [];
   'toggle-menu': [];
   share: [];
-  'import-qdoc': [];
   download: [];
   rename: [];
   'phone-fetch': [];
@@ -111,9 +109,10 @@ const isImageItem = (item: DriveItem) => item.kind === 'photo' || (item.kind ===
 const isVideoItem = (item: DriveItem) => item.kind === 'video' || (item.kind === 'file' && !!item.mime?.startsWith('video/'));
 const isMediaItem = (item: DriveItem) => isImageItem(item) || isVideoItem(item);
 const isMarkdownItem = (item: DriveItem) => item.kind === 'file' && !isMediaItem(item) && isMarkdownFile(item);
-const getKindLabel = (kind: DriveItem['kind']) => {
+const getKindLabel = (item: DriveItem) => {
+  if (isMarkdownItem(item)) return t('driveDocument');
   const labels: Record<string, string> = { folder: t('driveFolder'), canvas: t('driveCanvas'), 'text-document': t('driveDocument'), 'html-document': 'HTML', board: t('driveBoard'), sheet: t('driveSheet'), file: t('driveFile'), photo: t('drivePhoto'), video: t('driveVideo') };
-  return labels[kind] || t('driveFile');
+  return labels[item.kind] || t('driveFile');
 };
 const formatDate = (iso?: string | null) => {
   if (!iso) return '';

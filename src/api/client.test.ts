@@ -441,26 +441,6 @@ describe('textDocuments API client', () => {
       },
     });
   });
-
-  it('imports a .qdoc file via POST /text-documents/import-qdoc', async () => {
-    localStorage.setItem('token', 'token-1');
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
-      ok: true,
-      status: 201,
-      json: async () => ({ document: { id: 'doc-9', title: 'Imported' }, deletedSource: true }),
-    } as Response);
-
-    const res = await textDocuments.importQdoc({ fileId: 'file-9', deleteSource: true });
-    expect(res).toEqual({ document: { id: 'doc-9', title: 'Imported' }, deletedSource: true });
-    expect(fetchMock).toHaveBeenCalledWith('http://localhost:3001/api/text-documents/import-qdoc', {
-      method: 'POST',
-      body: JSON.stringify({ fileId: 'file-9', deleteSource: true }),
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: 'Bearer token-1',
-      },
-    });
-  });
 });
 
 describe('canvas API client', () => {

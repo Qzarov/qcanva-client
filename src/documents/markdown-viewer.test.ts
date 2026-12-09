@@ -1,11 +1,17 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isMarkdownFile, isQdocFile } from '../dashboard/thumb-kinds';
+import {
+  displayFileName,
+  editableFileName,
+  isMarkdownFile,
+  resolveRenamedFileName,
+} from '../dashboard/thumb-kinds';
 import {
   downloadMarkdownBlob,
   fetchMarkdownTextFromUrl,
   renderMarkdownDocument,
+  renderMarkdownForEditor,
 } from './markdown-viewer';
 
 describe('isMarkdownFile', () => {
@@ -26,13 +32,35 @@ describe('isMarkdownFile', () => {
   });
 });
 
-describe('isQdocFile', () => {
-  it('recognizes .qdoc files case-insensitively and rejects folders or other extensions', () => {
-    expect(isQdocFile({ name: 'legacy.qdoc' })).toBe(true);
-    expect(isQdocFile({ name: 'Report.QDOC', kind: 'file' })).toBe(true);
-    expect(isQdocFile({ name: 'Archive.Qdoc', kind: 'drive-file' })).toBe(true);
-    expect(isQdocFile({ name: 'legacy.qdoc', kind: 'folder' })).toBe(false);
-    expect(isQdocFile({ name: 'notes.md', kind: 'file' })).toBe(false);
+describe('displayFileName and file rename helpers', () => {
+  it('strips trailing 1-8 alphanumeric extensions while preserving leading-dot names and non-empty base', () => {
+    expect(displayFileName('README.md')).toBe('README');
+    expect(displayFileName('Notes.MD')).toBe('Notes');
+    expect(displayFileName('guide.markdown')).toBe('guide');
+    expect(displayFileName('SPEC.Markdown')).toBe('SPEC');
+    expect(displayFileName('v1.2.md')).toBe('v1.2');
+    expect(displayFileName('.md')).toBe('.md');
+    expect(displayFileName('.markdown')).toBe('.markdown');
+    expect(displayFileName('.env')).toBe('.env');
+    expect(displayFileName('.env.local')).toBe('.env.local');
+    expect(displayFileName('contract.pdf')).toBe('contract');
+    expect(displayFileName('archive.md.zip')).toBe('archive.md');
+    expect(displayFileName('report.longextension')).toBe('report.longextension');
+  });
+
+  it('prepares editable name and re-appends original extension when omitted on rename', () => {
+    expect(editableFileName('Notes.md', true)).toBe('Notes');
+    expect(editableFileName('contract.pdf', true)).toBe('contract');
+    expect(editableFileName('Notes.md', false)).toBe('Notes.md');
+    expect(resolveRenamedFileName('Updated', 'Notes.md', true)).toBe('Updated.md');
+    expect(resolveRenamedFileName('Updated', 'Guide.markdown', true)).toBe('Updated.markdown');
+    expect(resolveRenamedFileName('Signed', 'contract.pdf', true)).toBe('Signed.pdf');
+    expect(resolveRenamedFileName('Archive', 'backup.7z', true)).toBe('Archive.7z');
+    expect(resolveRenamedFileName('Archive.7z', 'backup.7z', true)).toBe('Archive.7z');
+    expect(resolveRenamedFileName('v1.2', 'Notes.md', true)).toBe('v1.2.md');
+    expect(resolveRenamedFileName('Updated.md', 'Notes.md', true)).toBe('Updated.md');
+    expect(resolveRenamedFileName('Updated.txt', 'Notes.md', true)).toBe('Updated.txt');
+    expect(resolveRenamedFileName('NewName', 'contract.pdf', false)).toBe('NewName');
   });
 });
 
@@ -193,5 +221,83 @@ describe('fetchMarkdownTextFromUrl & downloadMarkdownBlob', () => {
     expect(createUrlSpy).toHaveBeenCalled();
     expect(downloadedName).toBe('notes.md');
     clickSpy.mockRestore();
+  });
+});
+
+describe('rename rules with extensions', () => {
+  it('treats compound archive extensions as one extension', () => {
+    expect(displayFileName('archive.tar.gz')).toBe('archive');
+    expect(editableFileName('archive.tar.gz', true)).toBe('archive');
+    expect(resolveRenamedFileName('backup', 'archive.tar.gz', true)).toBe('backup.tar.gz');
+    expect(resolveRenamedFileName('backup.tar.gz', 'archive.tar.gz', true)).toBe('backup.tar.gz');
+    expect(resolveRenamedFileName('backup.tar', 'archive.tar.gz', true)).toBe('backup.tar.gz');
+    expect(resolveRenamedFileName('backup.tar', 'archive.tar.bz2', true)).toBe('backup.tar.bz2');
+    expect(resolveRenamedFileName('backup.tar', 'archive.tar.xz', true)).toBe('backup.tar.xz');
+    expect(resolveRenamedFileName('backup.tar.bz2', 'archive.tar.gz', true)).toBe('backup.tar.bz2');
+    expect(resolveRenamedFileName('backup.tar.xz', 'archive.tar.gz', true)).toBe('backup.tar.xz');
+  });
+
+  it('keeps the original extension unless the typed suffix is a known extension', () => {
+    expect(resolveRenamedFileName('Section.B', 'Section.A.md', true)).toBe('Section.B.md');
+    expect(resolveRenamedFileName('Notes.7z', 'Notes.md', true)).toBe('Notes.7z');
+    expect(resolveRenamedFileName('John.Smith', 'cv.pdf', true)).toBe('John.Smith.pdf');
+  });
+
+  it('falls back to the original name for empty, dot-only, or extension-only input', () => {
+    expect(resolveRenamedFileName('.', 'Notes.md', true)).toBe('Notes.md');
+    expect(resolveRenamedFileName('..', 'Notes.md', true)).toBe('Notes.md');
+    expect(resolveRenamedFileName('  ', 'Notes.md', true)).toBe('Notes.md');
+    expect(resolveRenamedFileName('.md', 'Notes.md', true)).toBe('Notes.md');
+    expect(resolveRenamedFileName('.tar.gz', 'archive.tar.gz', true)).toBe('archive.tar.gz');
+  });
+});
+
+describe('renderMarkdownForEditor', () => {
+  it('sanitizes scripts, unsafe images and editor-only data attributes', () => {
+    const html = renderMarkdownForEditor(
+      [
+        '<script>alert(1)</script>',
+        '<img src="//attacker.tld/p.png" onerror="x()">',
+        '<img src="DATA:image/svg+xml,abc">',
+        '<span data-mention-id="1">m</span>',
+        '<aside data-variant="warning">x</aside>',
+      ].join('\n\n'),
+    );
+    expect(html).not.toContain('<script');
+    expect(html).not.toContain('attacker.tld');
+    expect(html).not.toContain('onerror');
+    expect(html).not.toContain('svg+xml');
+    expect(html).not.toContain('data-mention-id');
+    expect(html).not.toContain('<aside');
+  });
+
+  it('keeps structural markup the editor needs', () => {
+    const html = renderMarkdownForEditor(
+      '# T\n\n- a\n- b\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```\ncode\n```\n\n> q\n\n[l](https://x.io)\n\n![i](/img.png)',
+    );
+    for (const tag of ['<h1', '<ul', '<table', '<pre', '<blockquote', '<a ', '<img']) {
+      expect(html).toContain(tag);
+    }
+    expect(html).not.toMatch(/<h1[^>]* id=/);
+  });
+
+  it('turns GFM task lists into taskList/taskItem markup', () => {
+    const html = renderMarkdownForEditor('- [ ] todo\n- [x] done');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const ul = doc.querySelector('ul[data-type="taskList"]');
+    expect(ul).not.toBeNull();
+    const items = doc.querySelectorAll('li[data-type="taskItem"]');
+    expect(items).toHaveLength(2);
+    expect(items[0]!.getAttribute('data-checked')).toBe('false');
+    expect(items[1]!.getAttribute('data-checked')).toBe('true');
+    expect(doc.querySelector('input')).toBeNull();
+    expect(items[1]!.textContent).toContain('done');
+  });
+
+  it('converts callouts to editor asides', () => {
+    const html = renderMarkdownForEditor('> [!WARNING]\n> careful');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    expect(doc.querySelector('aside[data-variant="warning"]')).not.toBeNull();
+    expect(doc.querySelector('blockquote')).toBeNull();
   });
 });

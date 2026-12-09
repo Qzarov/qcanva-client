@@ -78,6 +78,11 @@ const router = createRouter({
     // notice link to /mcp.
     { path: '/html-settings', redirect: { name: 'settings', query: { section: 'html' } } },
     {
+      path: '/docs/file/:key',
+      name: 'markdown-file',
+      component: () => import('../views/TextDocumentView.vue'),
+    },
+    {
       path: '/docs/:id',
       name: 'text-document',
       component: () => import('../views/TextDocumentView.vue'),

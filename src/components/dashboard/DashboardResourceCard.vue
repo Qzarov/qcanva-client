@@ -27,6 +27,7 @@
       <span v-if="badgeText" class="badge card-title-badge" :class="badgeClass">{{ badgeText }}</span>
     </div>
     <div class="card-meta">
+      <span v-if="kind === 'text-document'" class="folder-file-ext">MD</span>
       <div v-if="showTags && resource.tags?.length" class="card-tags">
         <span
           v-for="tag in resource.tags"

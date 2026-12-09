@@ -3,7 +3,7 @@ import { strToU8, zip, type Zippable } from 'fflate';
 /**
  * Downloading several dashboard items at once: each becomes a file in one
  * zip - a canvas its .canvas (the JSON the canvas exports), an HTML document
- * its page, a text document its HTML, a template its data as JSON.
+ * its page, a text document its Markdown, a template its data as JSON.
  */
 /** Text for what the dashboard writes itself, bytes for a Drive file taken as it is. */
 export type ArchiveFile = { name: string; content: string | Uint8Array };
@@ -43,16 +43,6 @@ export function canvasFileContent(data: unknown): string {
   } catch {
     return data;
   }
-}
-
-const escapeHtml = (text: string) => text
-  .replace(/&/g, '&amp;')
-  .replace(/</g, '&lt;')
-  .replace(/>/g, '&gt;');
-
-/** A text document comes back as an HTML fragment: give it a page of its own. */
-export function textDocumentFileContent(title: string, fragment: string): string {
-  return `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n<title>${escapeHtml(title)}</title>\n</head>\n<body>\n${fragment}\n</body>\n</html>\n`;
 }
 
 export function buildZip(files: readonly ArchiveFile[]): Promise<Blob> {

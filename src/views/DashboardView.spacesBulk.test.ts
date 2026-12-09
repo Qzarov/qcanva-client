@@ -91,6 +91,7 @@ vi.mock('../api/client', () => ({
     create: vi.fn(),
     delete: vi.fn().mockResolvedValue({}),
     get: vi.fn().mockResolvedValue({ document: { id: 'doc-1', title: 'Plan', snapshot: { html: '<p>Plan</p>' } }, role: 'owner' }),
+    getMarkdown: vi.fn().mockResolvedValue({ markdown: '---\nqspace_id: doc-1\n---\n\nPlan\n', revision: 1, title: 'Plan' }),
     list: vi.fn().mockResolvedValue({ documents: [] }),
     publicList: vi.fn().mockResolvedValue({ documents: [] }),
     update: vi.fn(),
@@ -427,7 +428,7 @@ describe('DashboardView Spaces multi-selection and bulk move', () => {
       await (wrapper.vm as any).bulkDownload();
       await flushPromises();
 
-      expect(textDocuments.get).toHaveBeenCalledWith('doc-1');
+      expect(textDocuments.getMarkdown).toHaveBeenCalledWith('doc-1');
       expect(driveApi.getDownloadLink).toHaveBeenCalledWith('f-1');
       expect(spacesApi.yandexDownload).toHaveBeenCalledWith('space-1', 'src-y', '/Photos/sea.jpg');
       expect(createObjectURL).toHaveBeenCalledTimes(1);

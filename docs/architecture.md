@@ -28,6 +28,7 @@
 | `/edit/html/:id` | `html-document` | `src/views/HtmlDocumentView.vue` | Публичный (проверка прав и AccessGate внутри) |
 | `/settings` | `settings` | `src/views/SettingsView.vue` | `meta: { requiresAuth: true }` |
 | `/html-settings` | — | *Redirect* на `/settings?section=html` | Публичный редирект для обратной совместимости |
+| `/docs/file/:key` | `markdown-file` | `src/views/TextDocumentView.vue` | Файловый режим просмотра `.md` (через реестр `useMarkdownFileSource.ts` или восстановление read-only источника для `drive-file:<id>` / `yandex:<path>`) |
 | `/docs/:id` | `text-document` | `src/views/TextDocumentView.vue` | Публичный (проверка прав и AccessGate внутри) |
 | `/templates/:id` | `interactive-template` | `src/views/BoardTemplateView.vue` | `meta: { requiresAuth: true }` (внутри делегирует к `WishlistTemplateView.vue` для вишлиста и `InteractiveTemplateView.vue` для листа персонажа) |
 | `/w/:token` | `public-wishlist` | `src/views/PublicWishlistView.vue` | Публичный (анонимное бронирование подарков по `X-Wishlist-Claims` / `X-Wishlist-Claim-Token`) |
@@ -41,7 +42,7 @@
 
 - **`router.beforeEach`**: Проверяет флаг `to.meta.requiresAuth`. Если токен отсутствует (`isAuthenticated() === false`), перенаправляет на `/login` с сохранением `redirect`-параметра.
 - **`router.afterEach`**: Сбрасывает базовый заголовок вкладки окна в `QCanva`. Если активна система вкладок (`tabsEnabled()`), регистрирует вкладку за текущим пользователем через `ensureTabsFor()` и активирует её через `showTab(to)`.
-- **Точечное ремонтирование (`viewKeyFor`)**: Чтобы избежать мерцания экрана при смене UUID на человекочитаемый Slug (канонизация URL), глобальный ключ по всему пути не используется. Ремонтирование по полному пути (`REMOUNT_ON_PATH_CHANGE`) включено **только для текстовых документов** (`text-document`), так как смена ID документа требует пересоздания экземпляра TipTap, ProseMirror и Y.Doc. Канвасы и HTML-документы переключают содержимое через `watch`.
+- **Точечное ремонтирование (`viewKeyFor`)**: Чтобы избежать мерцания экрана при смене UUID на человекочитаемый Slug (канонизация URL), глобальный ключ по всему пути не используется. Ремонтирование по полному пути (`REMOUNT_ON_PATH_CHANGE`) включено **только для представлений текстовых документов и файлового Markdown-режима** (`text-document`, `markdown-file`), так как смена ID или ключа файла требует пересоздания экземпляра TipTap, ProseMirror и Y.Doc. Канвасы и HTML-документы переключают содержимое через `watch`.
 
 ---
 
@@ -58,7 +59,7 @@
 - `src/views/DriveDevicesView.vue`: центр управления безопасностью Q Control (ЦУП), мониторинг устройств синхронизации и утерянных файлов.
 - `src/views/HtmlDocumentView.vue`: редактор и изолированный предпросмотр HTML-документов с поддержкой PDF-экспорта и чекбоксов.
 - `src/views/SettingsView.vue`: экран настроек аккаунта, тем оформления, языка, MCP-токенов и параметров ИИ-генерации.
-- `src/views/TextDocumentView.vue`: совместный rich-text редактор TipTap + Yjs с поддержкой slash-команд, оглавления, упоминаний, обратных ссылок и переключателя режимов `Редактор | Исходник MD` (чтение/правка сырого `.md` с YAML frontmatter через `GET/PUT /api/text-documents/:id/markdown`, явное сохранение с `expectedRevision`, обработка конфликта `409 revision_mismatch` и подтверждение сброса несохранённых правок).
+- `src/views/TextDocumentView.vue`: совместный rich-text редактор TipTap + Yjs с поддержкой slash-команд, оглавления, упоминаний, обратных ссылок, переключателя режимов `Редактор | Исходник MD` (чтение/правка сырого `.md` с YAML frontmatter через `GET/PUT /api/text-documents/:id/markdown`, явное сохранение с `expectedRevision`, обработка конфликта `409 revision_mismatch` и подтверждение сброса несохранённых правок) и файлового режима `/docs/file/:key` (`useMarkdownFileSource.ts`) для read-only Q Disk `.md`, Яндекс Диска (с сохранением исходника и обработкой `409 hash_mismatch`), чужих `.md` в Spaces, скачивания и импорта копией в Q Space без подключения Yjs/WebSocket.
 - `src/views/BoardTemplateView.vue`: контейнер интерактивных шаблонов, направляющий к канбан-доске, листу персонажа или вишлисту.
 - `src/views/InteractiveTemplateView.vue`: интерактивный лист персонажа D&D 5e с режимами Setup и Play, дайсроллером и привязкой к канвасу.
 - `src/views/WishlistTemplateView.vue`: экран вишлиста для владельца, редактора и читателя (`/templates/:id`) с оптимистичным редактированием, «Спалить сюрприз» и управлением доступом.
@@ -87,7 +88,7 @@
 - `src/components/DriveFileProperties.vue`: панель свойств файла с хешем SHA-256, метаданными, репликами и действиями телефона.
 - `src/components/HubOverrideField.vue`: отладочное поле ввода для переключения URL хаба во время выполнения.
 - `src/components/LanguageToggle.vue`: компактная кнопка переключения языка интерфейса (RU / EN).
-- `src/components/MarkdownDocumentViewer.vue`: полноэкранный просмотрщик и редактор непривязанных `.md`-файлов (оформленный в стиле `TextDocumentView.vue`) с санитизированным рендерингом Markdown (`src/documents/markdown-viewer.ts`), оглавлением, переключением «Просмотр / Исходный код», прямым сохранением на Q Disk (`PUT /api/drive/files/:id/text` с `expectedHash` и баннером конфликта `409 hash_mismatch`) или Яндекс Диск, скачиванием и ленивой привязкой in-place к совместному текстовому документу (`POST /api/drive/files/:id/bind-text-document`, для внешних/read-only `.md` — импорт копией); для загруженных `.qdoc`-архивов в Проводнике и на Диске доступно действие импорта (`POST /api/text-documents/import-qdoc`).
+- `src/composables/useMarkdownFileSource.ts`: реестр источников `.md`-файлов для файлового режима `TextDocumentView.vue` (`/docs/file/:key`) и восстановление read-only источника при перезагрузке страницы по ключам `drive-file:<id>` (`driveApi.getFileMeta` + `driveApi.getDownloadLink`) и `yandex:<path>` (`yandexDisk.downloadLink`).
 - `src/components/UnifiedSharePanel.vue`: единая Liquid Glass slide-over панель доступа для всех типов целей (`canvas`, `text-document`, `html-document`, `interactive-template`, `file`, `folder`, `space`, `yandex_ref`) с контекстными возможностями (`capabilities`), двойным режимом Яндекс.Диска (`yadi.sk` + `unpublish` и Q Space), паролем, сроком действия, перевыпуском ссылки, email-грантами и конвертацией `share_bundle` в альбом.
 - `src/views/SharedView.vue`: публичная / гостевая страница `/s/:token` без обязательной авторизации с поддержкой `locked: 'auth' | 'password'`, автовыбором представления (`media` / `files` / `resource`) и скачиванием.
 - `src/components/dashboard/DashboardMyLinks.vue`: раздел сайдбара «Мои ссылки» (`qspace:my-links`) для управления исходящими ссылками, подборками (`share_bundle`) и опубликованными объектами Яндекс.Диска.
