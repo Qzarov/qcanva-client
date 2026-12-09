@@ -21,7 +21,7 @@
     >
       <ResourceThumb v-if="recentViewMode === 'grid'" :kind="item.type" :id="item.id" :version="item.updatedAt || undefined" />
       <ResourceIcon :kind="item.type" :template-type="item.templateType" :data-resource-icon="item.type" aria-hidden="true" />
-      <span class="dashboard-recent-title">{{ item.title || t('untitled') }}</span>
+      <span class="dashboard-recent-title">{{ displayRecentTitle(item) }}</span>
       <span class="dashboard-recent-info">
         <span v-if="folderPath(item)" class="dashboard-recent-path" :title="folderPath(item) || undefined" data-recent-folder-path><Folder :size="12" aria-hidden="true" /><span class="dashboard-recent-path-name">{{ folderPath(item) }}</span></span>
         <span class="dashboard-recent-meta">{{ formatOpenedAt(item.openedAt) }}</span>
@@ -47,6 +47,7 @@ import { resourceTypeLabel } from '../../composables/useExplorerWorkspaceHelpers
 import { useI18n } from '../../composables/useI18n';
 import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
 import { formatFileDateTime } from '../../dashboard/file-info';
+import { displayFileName, isMarkdownFile } from '../../dashboard/thumb-kinds';
 import { vFileInfo, type FileInfo } from '../../directives/fileInfo';
 
 type RecentResourceItem = any;
@@ -69,6 +70,15 @@ const emit = defineEmits<{ open: [item: RecentResourceItem]; toggle: [item: Rece
 const { t, locale } = useI18n();
 const dnd = useExplorerGroupDnd();
 const { isCoarse } = useTouchDevice();
+
+function displayRecentTitle(item: RecentResourceItem): string {
+  const raw = item.title || '';
+  if (!raw) return t('untitled');
+  if ((item.type === 'drive-file' || item.type === 'file') && isMarkdownFile({ name: raw })) {
+    return displayFileName(raw);
+  }
+  return raw;
+}
 
 function onCardClick(event: MouseEvent, item: RecentResourceItem): void {
   if ((event.target as HTMLElement | null)?.closest('.card-manage')) return;

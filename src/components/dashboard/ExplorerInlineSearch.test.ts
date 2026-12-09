@@ -199,4 +199,32 @@ describe('ExplorerInlineSearch (#7, #8.1–8.4)', () => {
     expect(wrapper.emitted('update:searchSelectedTypes')?.slice(-1)[0]).toEqual([[]]);
     expect(wrapper.emitted('update:searchSelectedTags')?.slice(-1)[0]).toEqual([[]]);
   });
+
+  it('hides .md/.markdown extension on drive and yandex markdown file search results in legacy dropdown', async () => {
+    const wrapper = mount(ExplorerInlineSearch, {
+      attachTo: document.body,
+      props: {
+        modelValue: 'note',
+        inlineResultsMode: false,
+        scopeMode: 'global',
+        folders: [],
+        items: [
+          { id: 'drive-file:f-1', fileId: 'f-1', title: 'Field Note.md', type: 'document', mimeType: 'text/markdown' },
+          { id: 'yandex:/note.markdown', title: 'Cloud Note.markdown', type: 'document', mimeType: 'text/markdown' },
+          { id: 'drive-file:f-2', fileId: 'f-2', title: 'Notes.pdf', type: 'pdf', mimeType: 'application/pdf' },
+        ],
+      },
+    });
+    await wrapper.get('[data-s2-input]').trigger('focus');
+    await nextTick();
+    await flushPromises();
+
+    const driveTitle = document.body.querySelector('[data-s2-item="drive-file:f-1"] .s2-res-title');
+    const yandexTitle = document.body.querySelector('[data-s2-item="yandex:/note.markdown"] .s2-res-title');
+    const pdfTitle = document.body.querySelector('[data-s2-item="drive-file:f-2"] .s2-res-title');
+    expect(driveTitle?.textContent).toBe('Field Note');
+    expect(driveTitle?.getAttribute('title')).toBe('Field Note.md');
+    expect(yandexTitle?.textContent).toBe('Cloud Note');
+    expect(pdfTitle?.textContent).toBe('Notes.pdf');
+  });
 });

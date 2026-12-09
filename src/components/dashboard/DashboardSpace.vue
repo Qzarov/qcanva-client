@@ -254,7 +254,8 @@
                   <ResourceIcon v-else-if="isMarkdown(item)" kind="text-document" :size="16" />
                   <FileIcon v-else :size="16" />
                 </span>
-                <span class="card-title-text folder-file-name">{{ nameParts(item.name).base }}<wbr />{{ nameParts(item.name).ext }}</span>
+                <span v-if="isMarkdown(item)" class="card-title-text folder-file-name" :title="item.name">{{ displayFileName(item.name) }}</span>
+                <span v-else class="card-title-text folder-file-name">{{ nameParts(item.name).base }}<wbr />{{ nameParts(item.name).ext }}</span>
               </div>
               <div class="card-meta folder-file-meta">
                 <!-- The type and when, on one line; the size is in the hover panel. -->
@@ -403,7 +404,7 @@ import { vFileInfo } from '../../directives/fileInfo';
 import { fileInfo, formatFileDateTime, nameParts } from '../../dashboard/file-info';
 import { partitionDeletableSpaceItems, partitionMovableSpaceItems } from '../../dashboard/space-selection';
 import { selectRange, toggleSelection } from '../../dashboard/selection';
-import { hasCardPicture, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
+import { displayFileName, hasCardPicture, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
 import { fetchMarkdownTextFromUrl } from '../../documents/markdown-viewer';
 import type { MarkdownViewerItem } from '../MarkdownDocumentViewer.vue';
 import ResourceIcon from '../ResourceIcon.vue';
@@ -515,6 +516,8 @@ const emit = defineEmits<{
   'open-media': [items: SpaceMediaViewerItem[], start: number];
   /** A Markdown file of the space: opened as a document in the viewer. */
   'open-markdown': [item: MarkdownViewerItem];
+  /** An owned Q Space drive Markdown file: routed through DashboardView.openDriveMarkdown. */
+  'open-drive-markdown': [file: { id: string; name: string; updatedAt?: string | null; folderId?: string | null; ownerId?: string | null; hash?: string | null }];
   'toggle-select': [key: string];
   /** The feed items on screen, for the dashboard's selection actions. */
   items: [items: SpaceFeedItem[]];
@@ -2108,6 +2111,18 @@ async function open(item: SpaceFeedItem) {
     return;
   }
   if (isMarkdown(item)) {
+    const ownerId = item.owner?.id ?? item.addedBy?.id ?? null;
+    if (item.origin === 'qspace' && item.id && props.meId && ownerId === props.meId) {
+      emit('open-drive-markdown', {
+        id: item.id,
+        name: item.name,
+        updatedAt: item.updatedAt ?? null,
+        folderId: item.folderId ?? null,
+        ownerId,
+        hash: item.hash ?? null,
+      });
+      return;
+    }
     emit('open-markdown', markdownViewerItem(item));
     return;
   }

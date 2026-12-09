@@ -327,7 +327,7 @@
               <FileIcon v-else-if="fav.kind === 'drive-file' || fav.kind === 'file'" :size="13" />
               <ResourceIcon v-else :kind="fav.kind" :size="13" />
             </span>
-            <span class="subfolder-card-name">{{ fav.name }}</span>
+            <span class="subfolder-card-name" :title="fav.name">{{ favoriteDisplayName(fav) }}</span>
             <span class="subfolder-card-count">{{ fav.subtitle }}</span>
             <button
               type="button"
@@ -836,6 +836,7 @@
           @open="openSpaceResource"
           @open-media="openSpaceMedia"
           @open-markdown="openSpaceMarkdown"
+          @open-drive-markdown="openDriveMarkdown"
           @drop-on-folder="(targetFolderId, payload) => onDropGroupToFolder(targetFolderId, payload)"
           @toggle-select="toggleSelected"
           @items="spaceFeedItems = $event"
@@ -1486,8 +1487,8 @@ import { plansApi } from '../api/plans';
 import { uploadClientPreviewForItems } from '../api/clientMediaUpload';
 import DashboardYandexDisk from '../components/dashboard/DashboardYandexDisk.vue';
 import PhotoViewer, { type ViewerMediaItem } from '../components/photos/PhotoViewer.vue';
-import MarkdownDocumentViewer, { type MarkdownViewerItem, type MarkdownViewerSaveOptions } from '../components/MarkdownDocumentViewer.vue';
-import { fetchMarkdownTextFromUrl } from '../documents/markdown-viewer';
+import MarkdownDocumentViewer, { type MarkdownViewerItem } from '../components/MarkdownDocumentViewer.vue';
+import { fetchMarkdownTextFromUrl, isFileBytesUnavailableError } from '../documents/markdown-viewer';
 import DashboardSpace, { type SpaceMediaViewerItem } from '../components/dashboard/DashboardSpace.vue';
 import DashboardTrash from '../components/dashboard/DashboardTrash.vue';
 import { createUploadWakeLock, runUploadQueue, type UploadJob } from '../dashboard/upload-queue';
@@ -1534,7 +1535,7 @@ import { useSegmentThumb } from '../composables/useSegmentThumb';
 import { writeRecentViewMode, type RecentViewMode } from '../dashboard/recent-view';
 import { descendantFolderIds, folderIdByResourceKey, folderPaths } from '../dashboard/folder-paths';
 import { childFolderCounts, folderLatestChange } from '../dashboard/folder-stats';
-import { isMarkdownFile, isPictureFile, isQdocFile, isVideoFile } from '../dashboard/thumb-kinds';
+import { displayFileName, editableFileName, isMarkdownFile, isPictureFile, isQdocFile, isVideoFile, resolveRenamedFileName } from '../dashboard/thumb-kinds';
 import { formatRelativeDate } from '../dashboard/relative-date';
 import { computeVisibleTagFitCount } from '../dashboard/tag-fit';
 import { useDashboardFeedScrollSpy, type FeedSection } from '../composables/useDashboardFeedScrollSpy';
@@ -5529,34 +5530,35 @@ export default defineComponent({
       const role = String(folder.role || '');
       return role !== 'read' && role !== 'viewer';
     };
-    const openDriveMarkdown = (file: {
-      id: string;
-      name: string;
-      updatedAt?: string | null;
-      folderId?: string | null;
-      ownerId?: string | null;
-      hash?: string | null;
-    }) => {
-      const canWrite = isDriveFileWritable(file);
-      let currentHash = file.hash || '';
-      let loadCount = 0;
+    const openingDriveMarkdownIds = new Set<string>();
+    const openDriveMarkdownAsDocument = async (file: { id: string }) => {
+      const bound = await driveApi.bindDriveFileToTextDocument(file.id);
+      if (homeRootDriveFiles.value.some((entry) => entry.id === file.id)) {
+        homeRootDriveFiles.value = homeRootDriveFiles.value.filter((entry) => entry.id !== file.id);
+      }
+      folderFilesRefreshKey.value += 1;
+      sidebarDriveFiles.forget();
+      refreshFolderFileCounts();
+      void refreshFoldersQuietly();
+      recordDashboardReturnOrigin();
+      router.push(`/docs/${bound.slug || bound.id}`);
+    };
+    const openDriveMarkdownOverlay = (
+      file: {
+        id: string;
+        name: string;
+        updatedAt?: string | null;
+        folderId?: string | null;
+      },
+      options: { allowImport: boolean },
+    ) => {
       markdownViewer.value = {
         key: `drive-file:${file.id}`,
         name: file.name,
         date: file.updatedAt ?? null,
         loadText: async () => {
-          loadCount += 1;
           const { url } = await driveApi.getDownloadLink(file.id);
-          const text = await fetchMarkdownTextFromUrl(resolveDownloadUrl(url));
-          if (canWrite && (loadCount > 1 || !currentHash)) {
-            try {
-              const meta = await driveApi.getFileMeta(file.id);
-              if (meta?.hash) currentHash = meta.hash;
-            } catch {
-              // Older hub or mock without getFileMeta: proceed without expectedHash
-            }
-          }
-          return text;
+          return fetchMarkdownTextFromUrl(resolveDownloadUrl(url));
         },
         download: async () => {
           try {
@@ -5565,40 +5567,39 @@ export default defineComponent({
             setFeedback('error', error instanceof Error && error.message ? error.message : t('driveDownloadLinkFailed'));
           }
         },
-        ...(canWrite
+        ...(options.allowImport
           ? {
-              save: async (content: string, opts?: MarkdownViewerSaveOptions) => {
-                const expectedHash = opts?.force ? undefined : (currentHash || undefined);
-                const res = await driveApi.updateDriveFileText(file.id, {
-                  content,
-                  ...(expectedHash ? { expectedHash } : {}),
-                });
-                if (res?.hash) currentHash = res.hash;
-                folderFilesRefreshKey.value += 1;
-                refreshFolderFileCounts();
-                setFeedback('success', t('markdownSaved'));
-              },
-              openAsDocumentMode: 'bind' as const,
-              bindAsDocument: async () => {
-                const bound = await driveApi.bindDriveFileToTextDocument(file.id);
-                if (homeRootDriveFiles.value.some((entry) => entry.id === file.id)) {
-                  homeRootDriveFiles.value = homeRootDriveFiles.value.filter((entry) => entry.id !== file.id);
-                }
-                folderFilesRefreshKey.value += 1;
-                sidebarDriveFiles.forget();
-                refreshFolderFileCounts();
-                void refreshFoldersQuietly();
-                recordDashboardReturnOrigin();
-                router.push(`/docs/${bound.slug || bound.id}`);
-              },
+              openAsDocumentMode: 'import' as const,
+              openAsDocument: (content: string, title: string) => openMarkdownAsTextDocument(content, title, file.folderId),
             }
-          : isLoggedIn
-            ? {
-                openAsDocumentMode: 'import' as const,
-                openAsDocument: (content: string, title: string) => openMarkdownAsTextDocument(content, title, file.folderId),
-              }
-            : {}),
+          : {}),
       };
+    };
+    const openDriveMarkdown = async (file: {
+      id: string;
+      name: string;
+      updatedAt?: string | null;
+      folderId?: string | null;
+      ownerId?: string | null;
+      hash?: string | null;
+    }) => {
+      if (isDriveFileWritable(file)) {
+        if (openingDriveMarkdownIds.has(file.id)) return;
+        openingDriveMarkdownIds.add(file.id);
+        try {
+          await openDriveMarkdownAsDocument(file);
+        } catch (error) {
+          setFeedback(
+            'error',
+            isFileBytesUnavailableError(error) ? t('markdownBytesUnavailable') : t('markdownBindFailed'),
+          );
+          openDriveMarkdownOverlay(file, { allowImport: false });
+        } finally {
+          openingDriveMarkdownIds.delete(file.id);
+        }
+        return;
+      }
+      openDriveMarkdownOverlay(file, { allowImport: isLoggedIn });
     };
     const importDriveQdoc = async (file: { id: string; name?: string }) => {
       try {
@@ -7496,6 +7497,12 @@ export default defineComponent({
       }
       return result;
     });
+    const favoriteDisplayName = (fav: HomeFavoriteTile): string => {
+      if ((fav.kind === 'drive-file' || fav.kind === 'file') && isMarkdownFile({ name: fav.name })) {
+        return displayFileName(fav.name);
+      }
+      return fav.name;
+    };
     const openFavoriteTile = (fav: HomeFavoriteTile) => {
       if (fav.kind === 'space') {
         selectDashboardSection({ kind: 'space', spaceId: fav.id });
@@ -9423,12 +9430,15 @@ export default defineComponent({
         const yPath = yandexPathOfContextItem(item);
         if (yPath === '/') return;
         const currentName = item.name || yPath.split('/').filter(Boolean).pop() || '';
-        const nextName = (await promptDialog({
+        const isYandexMd = item.kind === 'yandex-file' && isMarkdownFile({ name: currentName });
+        const rawNextName = await promptDialog({
           title: t('rename'),
-          value: currentName,
+          value: editableFileName(currentName, isYandexMd),
           confirmLabel: t('save'),
           cancelLabel: t('cancel'),
-        }))?.trim();
+        });
+        if (!rawNextName) return;
+        const nextName = resolveRenamedFileName(rawNextName, currentName, isYandexMd);
         if (!nextName || nextName === currentName) return;
         if (nextName.includes('/')) {
           await alertDialog({ title: t('rename'), message: t('yandexBadName') });
@@ -9462,12 +9472,15 @@ export default defineComponent({
         return;
       }
       const currentName = item.name || '';
-      const nextName = (await promptDialog({
+      const isDriveMd = (item.kind === 'drive-file' || item.kind === 'file') && isMarkdownFile({ name: currentName });
+      const rawNextName = await promptDialog({
         title: t('rename'),
-        value: currentName,
+        value: editableFileName(currentName, isDriveMd),
         confirmLabel: t('save'),
         cancelLabel: t('cancel'),
-      }))?.trim();
+      });
+      if (!rawNextName) return;
+      const nextName = resolveRenamedFileName(rawNextName, currentName, isDriveMd);
       if (!nextName || nextName === currentName) return;
 
       if (item.kind === 'space' || item.kind === 'album') {
@@ -10597,6 +10610,7 @@ export default defineComponent({
       openDriveMarkdown,
       importDriveQdoc,
       openSpaceMarkdown,
+      favoriteDisplayName,
       mediaViewer,
       markdownViewer,
       folderDrivePreviews,

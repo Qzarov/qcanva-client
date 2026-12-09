@@ -238,7 +238,8 @@
                   <FileIcon v-else :size="16" />
                 </span>
                 <!-- A long name breaks before its extension, not inside a word. -->
-                <span class="card-title-text folder-file-name">{{ nameParts(file.name).base }}<wbr />{{ nameParts(file.name).ext }}</span>
+                <span v-if="isMarkdown(file)" class="card-title-text folder-file-name" :title="file.name">{{ displayFileName(file.name) }}</span>
+                <span v-else class="card-title-text folder-file-name">{{ nameParts(file.name).base }}<wbr />{{ nameParts(file.name).ext }}</span>
               </div>
               <div class="card-meta folder-file-meta">
                 <!-- The type and when, on one line; the size is in the hover panel. -->
@@ -345,7 +346,7 @@ import {
 } from '../../api/yandexDisk';
 import { getFileExtension } from '../../api/drive';
 import { spacesApi, type SpaceMembershipsResponse } from '../../api/spaces';
-import { isDocumentWithPicture, isMarkdownFile } from '../../dashboard/thumb-kinds';
+import { displayFileName, editableFileName, isDocumentWithPicture, isMarkdownFile, resolveRenamedFileName } from '../../dashboard/thumb-kinds';
 import { alertDialog, confirmDialog, promptDialog } from '../../composables/appDialog';
 import { useExplorerGroupDnd, type GroupDragPayload } from '../../composables/useExplorerGroupDnd';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
@@ -1031,12 +1032,15 @@ async function download(file: YandexItem) {
 
 async function rename(item: YandexItem) {
   menu.value = '';
-  const name = (await promptDialog({
+  const isMd = item.type === 'file' && isMarkdownFile({ name: item.name, mime: item.mime });
+  const rawName = await promptDialog({
     title: t('rename'),
-    value: item.name,
+    value: editableFileName(item.name, isMd),
     confirmLabel: t('driveSave'),
     cancelLabel: t('cancel'),
-  }))?.trim();
+  });
+  if (!rawName) return;
+  const name = resolveRenamedFileName(rawName, item.name, isMd);
   if (!name || name === item.name) return;
   if (name.includes('/')) {
     await alertDialog({ title: t('rename'), message: t('yandexBadName') });

@@ -1,6 +1,7 @@
 import { ref } from 'vue';
 import { alertDialog, confirmDialog, promptDialog } from './appDialog';
 import { driveApi, resolveDownloadUrl, type DriveItem } from '../api/drive';
+import { editableFileName, isMarkdownFile, resolveRenamedFileName } from '../dashboard/thumb-kinds';
 import { useI18n } from './useI18n';
 
 export function useDriveFileActions(options: { loadCurrentFolder: () => Promise<void> }) {
@@ -30,16 +31,19 @@ export function useDriveFileActions(options: { loadCurrentFolder: () => Promise<
 
   async function onRenameFile(item: DriveItem) {
     activeFileMenuId.value = null;
-    const newName = await promptDialog({
+    const isMd = item.kind === 'file' && isMarkdownFile(item);
+    const rawName = await promptDialog({
       title: t('driveRenameFileTitle'),
       placeholder: t('driveRenameFilePlaceholder'),
-      value: item.name,
+      value: editableFileName(item.name, isMd),
       confirmLabel: t('driveSave'),
       cancelLabel: t('driveCancel'),
     });
-    if (newName && newName.trim() && newName.trim() !== item.name) {
+    if (!rawName) return;
+    const nextName = resolveRenamedFileName(rawName, item.name, isMd);
+    if (nextName && nextName !== item.name) {
       try {
-        await driveApi.renameFile(item.id, newName.trim());
+        await driveApi.renameFile(item.id, nextName);
         await options.loadCurrentFolder();
       } catch (error: any) {
         await alertDialog({

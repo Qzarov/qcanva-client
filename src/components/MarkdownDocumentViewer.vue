@@ -257,8 +257,13 @@ import ResourceIcon from './ResourceIcon.vue';
 import { getFileExtension } from '../api/drive';
 import { useBackHandler } from '../composables/useBackHandler';
 import { useI18n } from '../composables/useI18n';
-import { importTitle } from '../dashboard/import-files';
-import { downloadMarkdownBlob, renderMarkdownDocument } from '../documents/markdown-viewer';
+import { displayFileName } from '../dashboard/thumb-kinds';
+import {
+  downloadMarkdownBlob,
+  extractMarkdownErrorInfo,
+  isFileBytesUnavailableError,
+  renderMarkdownDocument,
+} from '../documents/markdown-viewer';
 
 export type MarkdownViewerSaveOptions = {
   force?: boolean;
@@ -301,7 +306,7 @@ const draftContent = ref('');
 const hasLoaded = ref(false);
 
 const isDirty = computed(() => hasLoaded.value && draftContent.value !== savedContent.value);
-const displayTitle = computed(() => importTitle(props.item.name) || props.item.name || t('untitled'));
+const displayTitle = computed(() => displayFileName(props.item.name) || t('untitled'));
 const extensionLabel = computed(() => getFileExtension(props.item.name));
 const rendered = computed(() => renderMarkdownDocument(draftContent.value));
 
@@ -386,20 +391,6 @@ async function onDownload() {
   }
 }
 
-function extractErrorPayload(err: unknown): { status?: number; code?: string; currentHash?: string } {
-  if (!err || typeof err !== 'object') return {};
-  const status = typeof (err as { status?: unknown }).status === 'number'
-    ? (err as { status: number }).status
-    : undefined;
-  const rawBody = (err as { body?: unknown; data?: unknown }).body ?? (err as { data?: unknown }).data;
-  const payload = rawBody && typeof rawBody === 'object' ? (rawBody as Record<string, unknown>) : {};
-  return {
-    status,
-    code: typeof payload.code === 'string' ? payload.code : undefined,
-    currentHash: typeof payload.currentHash === 'string' && payload.currentHash ? payload.currentHash : undefined,
-  };
-}
-
 async function performSave(options?: { force?: boolean }): Promise<boolean> {
   if (!props.item.save || saving.value) return false;
   if (!options?.force && !isDirty.value) return true;
@@ -421,7 +412,7 @@ async function performSave(options?: { force?: boolean }): Promise<boolean> {
     conflictCurrentHash.value = '';
     return true;
   } catch (err) {
-    const info = extractErrorPayload(err);
+    const info = extractMarkdownErrorInfo(err);
     if (info.status === 409 && info.code === 'hash_mismatch') {
       saveConflict.value = true;
       conflictCurrentHash.value = info.currentHash ?? '';
@@ -470,8 +461,7 @@ async function onOpenAsDocument() {
     }
     close();
   } catch (err) {
-    const info = extractErrorPayload(err);
-    if (info.status === 409 && info.code === 'file_bytes_unavailable') {
+    if (isFileBytesUnavailableError(err)) {
       actionError.value = t('markdownBindBytesUnavailable');
     } else {
       actionError.value = err instanceof Error && err.message ? err.message : t('markdownOpenAsDocFailed');

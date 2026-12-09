@@ -546,6 +546,7 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     const mdCard = wrapper.get('[data-folder-file="f-md-1"]');
     expect(mdCard.attributes('data-file-kind')).toBe('markdown');
     expect(mdCard.find('[data-resource-kind="text-document"]').exists()).toBe(true);
+    expect(mdCard.get('.folder-file-name').text()).toBe('Заметки');
 
     // 1st click selects; double-clicking the .md card opens it as a document instead of downloading
     await mdCard.trigger('click');
@@ -598,7 +599,7 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     expect(wrapper.emitted('import-qdoc')?.[0]).toEqual([qdocFile]);
   });
 
-  it('DashboardSpace displays .md files with document icon, emits open-markdown on click, and downloads from actions menu', async () => {
+  it('DashboardSpace displays .md files without extension, emits open-drive-markdown for own Q Space files, keeps open-markdown for others, and downloads from actions menu', async () => {
     vi.mocked(spacesApi.get).mockResolvedValue({
       id: 'space-1',
       name: 'Команда',
@@ -626,6 +627,38 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
           addedBy: { id: 'u-1', name: 'Me' },
           previewUrl: null,
         },
+        {
+          key: 'q:file:f-md-other',
+          sourceId: 'src-q',
+          origin: 'qspace',
+          kind: 'file',
+          id: 'f-md-other',
+          path: null,
+          name: 'Чужой.md',
+          mime: 'text/markdown',
+          mediaType: null,
+          size: 200,
+          updatedAt: '2026-11-20T09:00:00Z',
+          owner: { id: 'u-2', name: 'Other' },
+          addedBy: { id: 'u-2', name: 'Other' },
+          previewUrl: null,
+        },
+        {
+          key: 'y:file:y-md-space',
+          sourceId: 'src-y',
+          origin: 'yandex',
+          kind: 'file',
+          id: null,
+          path: '/yandex-note.md',
+          name: 'yandex-note.md',
+          mime: 'text/markdown',
+          mediaType: null,
+          size: 180,
+          updatedAt: '2026-11-20T08:00:00Z',
+          owner: { id: 'u-1', name: 'Me' },
+          addedBy: { id: 'u-1', name: 'Me' },
+          previewUrl: null,
+        },
       ],
       offset: 0,
       limit: 60,
@@ -645,13 +678,32 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     const mdCard = wrapper.get('[data-space-item="q:file:f-md-space"]');
     expect(mdCard.attributes('data-file-kind')).toBe('markdown');
     expect(mdCard.find('[data-resource-kind="text-document"]').exists()).toBe(true);
+    expect(mdCard.get('.folder-file-name').text()).toBe('План');
 
     await mdCard.trigger('click');
+    expect(wrapper.emitted('open-drive-markdown')).toBeUndefined();
     expect(wrapper.emitted('open-markdown')).toBeUndefined();
     await mdCard.trigger('dblclick');
-    const emitted = wrapper.emitted('open-markdown');
-    expect(emitted).toHaveLength(1);
-    expect((emitted?.[0]?.[0] as MarkdownViewerItem).name).toBe('План.md');
+    const emittedOwn = wrapper.emitted('open-drive-markdown');
+    expect(emittedOwn).toHaveLength(1);
+    expect(emittedOwn?.[0]?.[0]).toEqual({
+      id: 'f-md-space',
+      name: 'План.md',
+      updatedAt: '2026-11-20T10:00:00Z',
+      folderId: null,
+      ownerId: 'u-1',
+      hash: null,
+    });
+    expect(wrapper.emitted('open-markdown')).toBeUndefined();
+
+    // Non-owned Q Space .md and Yandex .md still emit open-markdown for the overlay viewer
+    await wrapper.get('[data-space-item="q:file:f-md-other"]').trigger('dblclick');
+    await wrapper.get('[data-space-item="y:file:y-md-space"]').trigger('dblclick');
+    const emittedOverlay = wrapper.emitted('open-markdown');
+    expect(emittedOverlay).toHaveLength(2);
+    expect((emittedOverlay?.[0]?.[0] as MarkdownViewerItem).name).toBe('Чужой.md');
+    expect((emittedOverlay?.[1]?.[0] as MarkdownViewerItem).name).toBe('yandex-note.md');
+
     const { downloadDriveFile } = await import('../api/drive');
     expect(downloadDriveFile).not.toHaveBeenCalled();
 
@@ -695,6 +747,7 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     const mdCard = wrapper.get('[data-yandex-file="/readme.md"]');
     expect(mdCard.attributes('data-file-kind')).toBe('markdown');
     expect(mdCard.find('[data-resource-kind="text-document"]').exists()).toBe(true);
+    expect(mdCard.get('.folder-file-name').text()).toBe('readme');
 
     await mdCard.trigger('click');
     expect(wrapper.emitted('open-markdown')).toBeUndefined();
@@ -750,6 +803,7 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     });
     const sidebarFile = sidebar.get('[data-sidebar-file="f-1/drive-file:md-1"]');
     expect(sidebarFile.find('[data-resource-kind="text-document"]').exists()).toBe(true);
+    expect(sidebarFile.get('.tree-name').text()).toBe('Guide');
     setShowFilesInTree(false);
 
     const row = mount(DriveItemRow, {
@@ -772,5 +826,6 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     });
     expect(row.get('[data-drive-item="md-row-1"]').attributes('data-file-kind')).toBe('markdown');
     expect(row.find('[data-resource-kind="text-document"]').exists()).toBe(true);
+    expect(row.get('.drive-row-name').text()).toBe('Changelog');
   });
 });
