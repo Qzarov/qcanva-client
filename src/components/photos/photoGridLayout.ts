@@ -527,6 +527,12 @@ export type Anchor = {
   subKey?: string;
   delta: number;
   localTakenAt: string | null;
+  /** Item offset within the unit when anchored on a placeholder row (fileId is empty). */
+  unitIndex?: number;
+  /** Fractional vertical position inside the anchored placeholder row (0..1). */
+  placeholderFrac?: number;
+  /** First and last chunk index covered by the anchored placeholder row. */
+  placeholderRange?: [number, number];
 };
 
 export function anchorAt(
@@ -536,14 +542,34 @@ export function anchorAt(
 ): Anchor | null {
   const line = scrollTop + stickyOffset;
   for (const row of rows) {
-    const tile = row.kind === 'tiles' ? row.tiles?.[0] : undefined;
-    if (tile && row.top + row.height > line) {
+    if (row.top + row.height <= line) continue;
+    if (row.kind === 'tiles') {
+      const tile = row.tiles?.[0];
+      if (tile) {
+        return {
+          fileId: tile.item.fileId,
+          groupKey: row.groupKey,
+          ...(row.subKey !== undefined ? { subKey: row.subKey } : {}),
+          delta: row.top - line,
+          localTakenAt: tile.item.localTakenAt,
+        };
+      }
+    } else if (row.kind === 'placeholder') {
+      const chunks = row.chunkIndexes ?? [];
+      const firstChunk = chunks[0] ?? 0;
+      const lastChunk = chunks.length > 0 ? chunks[chunks.length - 1]! : firstChunk;
+      const spanChunks = Math.max(1, lastChunk - firstChunk + 1);
+      const frac = row.height > 0 ? Math.min(1, Math.max(0, (line - row.top) / row.height)) : 0;
+      const unitIndex = firstChunk * FEED_CHUNK_SIZE + Math.floor(frac * spanChunks * FEED_CHUNK_SIZE);
       return {
-        fileId: tile.item.fileId,
+        fileId: '',
         groupKey: row.groupKey,
         ...(row.subKey !== undefined ? { subKey: row.subKey } : {}),
         delta: row.top - line,
-        localTakenAt: tile.item.localTakenAt,
+        localTakenAt: null,
+        unitIndex,
+        placeholderFrac: frac,
+        placeholderRange: [firstChunk, lastChunk],
       };
     }
   }
@@ -558,10 +584,37 @@ export function restoreAnchor(
     subKey?: string;
     delta: number;
     localTakenAt?: string | null;
+    unitIndex?: number;
+    placeholderFrac?: number;
+    placeholderRange?: [number, number];
   },
   items: FeedItem[],
   stickyOffset: number
 ): number {
+  if (anchor.fileId === '' && anchor.unitIndex !== undefined && anchor.groupKey !== undefined) {
+    let unitStartTop = Infinity;
+    let unitEndBottom = -Infinity;
+    for (const row of rows) {
+      if (row.groupKey !== anchor.groupKey || row.subKey !== anchor.subKey) continue;
+      if (row.kind !== 'tiles' && row.kind !== 'placeholder') continue;
+      if (row.top < unitStartTop) unitStartTop = row.top;
+      if (row.top + row.height > unitEndBottom) unitEndBottom = row.top + row.height;
+      // Exact match: the same placeholder span still exists (e.g. a chunk above shifted it).
+      if (row.kind === 'placeholder' && anchor.placeholderRange && row.chunkIndexes && row.chunkIndexes.length > 0) {
+        const c0 = row.chunkIndexes[0]!;
+        const c1 = row.chunkIndexes[row.chunkIndexes.length - 1]!;
+        if (c0 === anchor.placeholderRange[0] && c1 === anchor.placeholderRange[1]) {
+          return Math.max(0, row.top - anchor.delta - stickyOffset);
+        }
+      }
+    }
+    if (unitStartTop < Infinity && unitEndBottom >= unitStartTop) {
+      const frac = anchor.placeholderFrac ?? 0;
+      return Math.max(0, unitStartTop + frac * (unitEndBottom - unitStartTop) - stickyOffset);
+    }
+    return 0;
+  }
+
   // A file can repeat in several groups (album level): prefer the copy in the
   // anchor's own group/sub, then the same group, then any copy.
   const matchers: Array<(r: Row) => boolean> = [];

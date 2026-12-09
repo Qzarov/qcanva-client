@@ -9,13 +9,16 @@ const summaryMock = vi.fn<(p: FeedParams) => Promise<{ groups: FeedGroup[] }>>()
 const itemsMock = vi.fn<
   (p: FeedParams, g: string, s: string | null, c?: string | null, l?: number) => Promise<{ items: FeedItem[]; nextCursor: string | null }>
 >();
+const itemsAtMock = vi.fn<
+  (p: FeedParams, g: string, s: string | null, offset: number, limit: number) => Promise<{ items: FeedItem[] }>
+>();
 const albumsMock = vi.fn();
 const renditionMock = vi.fn<(hash: string, size: string) => Promise<string>>();
 const invalidateMock = vi.fn<(hash: string) => void>();
 const getFolderMock = vi.fn();
 const isMockMode = vi.fn(() => false);
 
-const WIDTH = 800;
+let mockWidth = 800;
 const VIEWPORT = 600;
 
 function mkItem(i: number, over: Partial<FeedItem> = {}): FeedItem {
@@ -59,7 +62,7 @@ beforeAll(() => {
   for (const k of ['clientWidth', 'clientHeight', 'scrollTop']) {
     protoDescriptors[k] = Object.getOwnPropertyDescriptor(HTMLElement.prototype, k);
   }
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => WIDTH });
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => mockWidth });
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => VIEWPORT });
   Object.defineProperty(HTMLElement.prototype, 'scrollTop', {
     configurable: true,
@@ -143,8 +146,13 @@ describe('PhotosFeed', () => {
   beforeEach(() => {
     vi.resetModules();
     localStorage.clear();
+    mockWidth = 800;
     summaryMock.mockReset();
     itemsMock.mockReset();
+    itemsAtMock.mockReset().mockImplementation(async (p, g, s, offset, limit) => {
+      const res = await itemsMock(p, g, s, offset > 0 ? String(offset) : null, limit);
+      return { items: res?.items ?? [] };
+    });
     albumsMock.mockReset().mockResolvedValue([]);
     renditionMock.mockReset().mockImplementation(async (hash) => `blob:${hash}`);
     getFolderMock.mockReset().mockResolvedValue({ folder: { name: 'Алтай' }, path: [] });
@@ -154,6 +162,7 @@ describe('PhotosFeed', () => {
       photosApi: {
         summary: summaryMock,
         items: itemsMock,
+        itemsAt: itemsAtMock,
         albums: albumsMock,
         getPreference: vi.fn().mockResolvedValue(null),
         putPreference: vi.fn().mockResolvedValue(undefined),
@@ -503,16 +512,16 @@ describe('PhotosFeed', () => {
     w.unmount();
   });
 
-  it('loads the next page when the viewport reaches the end while the current page is in flight', async () => {
+  it('loads the next chunk when the viewport reaches the end while the current chunk is in flight', async () => {
     summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 201 }] });
     let releaseFirst!: () => void;
-    itemsMock.mockImplementation((_p, _g, _s, cursor) => {
-      if (cursor === 'page-2') {
-        return Promise.resolve({ items: [mkItem(200)], nextCursor: null });
+    itemsAtMock.mockImplementation((_p, _g, _s, offset) => {
+      if (offset === 200) {
+        return Promise.resolve({ items: [mkItem(200)] });
       }
       return new Promise((resolve) => {
         releaseFirst = () =>
-          resolve({ items: Array.from({ length: 200 }, (_, i) => mkItem(i)), nextCursor: 'page-2' });
+          resolve({ items: Array.from({ length: 200 }, (_, i) => mkItem(i)) });
       });
     });
     const Feed = await load();
@@ -523,9 +532,10 @@ describe('PhotosFeed', () => {
     el.scrollTop = 9600;
     el.dispatchEvent(new Event('scroll'));
     releaseFirst();
+    await new Promise((r) => setTimeout(r, 95));
     await settle();
 
-    expect(itemsMock.mock.calls.some((call) => call[3] === 'page-2')).toBe(true);
+    expect(itemsAtMock.mock.calls.some((call) => call[3] === 200)).toBe(true);
     w.unmount();
   });
 
@@ -654,16 +664,13 @@ describe('PhotosFeed', () => {
   });
 
   it('collapsed share block still fetches page 2 when group has more items', async () => {
-    summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 3 }] });
-    itemsMock
-      .mockResolvedValueOnce({
-        items: [mkItem(0, { share: { rootFolderId: 'sh1', rootName: 'Отпуск', ownerId: 'u2', ownerName: 'Аня' } })],
-        nextCursor: 'c2',
-      })
-      .mockResolvedValueOnce({
-        items: [mkItem(1), mkItem(2)],
-        nextCursor: null,
-      });
+    summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 202 }] });
+    const sharedChunk = Array.from({ length: 200 }, (_, i) =>
+      mkItem(i, { share: { rootFolderId: 'sh1', rootName: 'Отпуск', ownerId: 'u2', ownerName: 'Аня' } }),
+    );
+    itemsAtMock.mockImplementation(async (_p, _g, _s, offset) => ({
+      items: offset === 0 ? sharedChunk : [mkItem(200), mkItem(201)],
+    }));
 
     const { usePhotosView } = await import('./usePhotosView');
     usePhotosView().toggleShareCollapsed('2026-10||sh1');
@@ -672,50 +679,59 @@ describe('PhotosFeed', () => {
     const w = mountFeed(Feed);
     await settle();
 
-    expect(itemsMock).toHaveBeenCalledTimes(2);
+    expect(itemsAtMock).toHaveBeenCalledTimes(2);
     expect(w.find('[data-file-id="f0"]').exists()).toBe(false);
-    expect(w.find('[data-file-id="f1"]').exists()).toBe(true);
+    expect(w.find('[data-file-id="f200"]').exists()).toBe(true);
     w.unmount();
   });
 
   it('onThumbError invalidates cached token and retries once before placeholder', async () => {
-    summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 1 }] });
-    itemsMock.mockResolvedValue({ items: [mkItem(0)], nextCursor: null });
-    renditionMock
-      .mockResolvedValueOnce('blob:h0-stale')
-      .mockResolvedValueOnce('blob:h0-fresh');
+    vi.useFakeTimers();
+    try {
+      summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 1 }] });
+      itemsAtMock.mockResolvedValue({ items: [mkItem(0)] });
+      renditionMock
+        .mockResolvedValueOnce('blob:h0-stale')
+        .mockResolvedValueOnce('blob:h0-fresh');
 
-    const Feed = await load();
-    const w = mountFeed(Feed);
-    await settle();
+      const Feed = await load();
+      const w = mountFeed(Feed);
+      await settle();
 
-    await w.get('[data-file-id="f0"] img').trigger('error');
-    await settle();
-    expect(invalidateMock).toHaveBeenCalledWith('h0');
-    expect(w.get('[data-file-id="f0"] img').attributes('src')).toBe('blob:h0-fresh');
+      await w.get('[data-file-id="f0"] img').trigger('error');
+      await settle();
+      expect(invalidateMock).toHaveBeenCalledWith('h0');
 
-    await w.get('[data-file-id="f0"] img').trigger('error');
-    await settle();
-    expect(w.find('[data-file-id="f0"] img').exists()).toBe(false);
-    expect(invalidateMock).toHaveBeenCalledTimes(1);
-    w.unmount();
+      vi.advanceTimersByTime(1000);
+      await settle();
+      expect(w.get('[data-file-id="f0"] img').attributes('src')).toBe('blob:h0-fresh');
+
+      await w.get('[data-file-id="f0"] img').trigger('error');
+      await settle();
+      expect(w.find('[data-file-id="f0"] img').exists()).toBe(false);
+      expect(invalidateMock).toHaveBeenCalledTimes(1);
+      w.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('loadMore loads the next page of a paged group, then the next unloaded group', async () => {
-    const octPage1 = Array.from({ length: 48 }, (_, i) => mkItem(i));
+    const octChunk0 = Array.from({ length: 200 }, (_, i) => mkItem(i));
     summaryMock.mockResolvedValue({
       groups: [
-        { key: '2026-10', count: 80 },
+        { key: '2026-10', count: 201 },
         { key: '2026-09', count: 1 },
       ],
     });
-    itemsMock
-      .mockResolvedValueOnce({ items: octPage1, nextCursor: 'c2' })
-      .mockResolvedValueOnce({ items: [mkItem(48)], nextCursor: null })
-      .mockResolvedValueOnce({
-        items: [mkItem(49, { localTakenAt: '2026-09-10T10:00:00.000Z', takenAt: '2026-09-10T10:00:00.000Z' })],
-        nextCursor: null,
-      });
+    itemsAtMock.mockImplementation(async (_p, g, _s, offset) => {
+      if (g === '2026-10') {
+        return { items: offset === 0 ? octChunk0 : [mkItem(200)] };
+      }
+      return {
+        items: [mkItem(201, { localTakenAt: '2026-09-10T10:00:00.000Z', takenAt: '2026-09-10T10:00:00.000Z' })],
+      };
+    });
 
     const Feed = await load();
     const w = mountFeed(Feed);
@@ -724,15 +740,15 @@ describe('PhotosFeed', () => {
       orderedItems(): FeedItem[];
       loadMore(): Promise<boolean>;
     };
-    expect(api.orderedItems()).toHaveLength(48);
+    expect(api.orderedItems()).toHaveLength(200);
 
     expect(await api.loadMore()).toBe(true);
-    expect(api.orderedItems()).toHaveLength(49);
-    expect(api.orderedItems()[48]!.fileId).toBe('f48');
+    expect(api.orderedItems()).toHaveLength(201);
+    expect(api.orderedItems()[200]!.fileId).toBe('f200');
 
     expect(await api.loadMore()).toBe(true);
-    expect(api.orderedItems()).toHaveLength(50);
-    expect(api.orderedItems()[49]!.fileId).toBe('f49');
+    expect(api.orderedItems()).toHaveLength(202);
+    expect(api.orderedItems()[201]!.fileId).toBe('f201');
 
     expect(await api.loadMore()).toBe(false);
     w.unmount();
@@ -1597,25 +1613,26 @@ describe('PhotosFeed', () => {
     const before = readCoords();
     expect(before).toHaveLength(20);
 
-    const imgs = w.findAll('img.pf-img');
-    expect(imgs).toHaveLength(20);
-    for (const imgW of imgs) {
-      expect(imgW.classes()).not.toContain('is-loaded');
-      const imgEl = imgW.element as HTMLImageElement;
-      Object.defineProperty(imgEl, 'naturalWidth', { configurable: true, value: 1920 });
-      Object.defineProperty(imgEl, 'naturalHeight', { configurable: true, value: 1080 });
-      await imgW.trigger('load');
+    // Scheduler gates up to 6 concurrent imgs at a time; load all batches and verify coordinates never change.
+    for (let round = 0; round < 6; round++) {
+      const pendingImgs = w.findAll('img.pf-img:not(.is-loaded)');
+      if (pendingImgs.length === 0) break;
+      expect(pendingImgs.length).toBeLessThanOrEqual(6);
+      for (const imgW of pendingImgs) {
+        const imgEl = imgW.element as HTMLImageElement;
+        Object.defineProperty(imgEl, 'naturalWidth', { configurable: true, value: 1920 });
+        Object.defineProperty(imgEl, 'naturalHeight', { configurable: true, value: 1080 });
+        await imgW.trigger('load');
+      }
+      await settle();
     }
-    await settle();
 
     expect(readCoords()).toEqual(before);
-    for (const imgW of w.findAll('img.pf-img')) {
-      expect(imgW.classes()).toContain('is-loaded');
-    }
+    expect(w.findAll('img.pf-img.is-loaded')).toHaveLength(20);
     w.unmount();
   });
 
-  it('B-046: gates /yandex-disk/preview loads to max 8 concurrent slots in LIFO viewport order and clears src on switch/unmount', async () => {
+  it('B-046: gates /yandex-disk/preview loads to max 6 concurrent slots via thumbScheduler and clears src on switch/unmount', async () => {
     const Feed = await load();
     const extItems = Array.from({ length: 50 }, (_, i) => ({
       ...mkItem(i, {
@@ -1641,35 +1658,37 @@ describe('PhotosFeed', () => {
     const activeImgs = () =>
       w.findAll('img.pf-img:not(.is-loaded)').filter((img) => Boolean(img.attributes('src')));
 
-    // At most 8 concurrent /yandex-disk/preview imgs have src set at once
+    // At most 6 concurrent /yandex-disk/preview imgs have src set at once
     const initialActive = activeImgs();
-    expect(initialActive.length).toBeLessThanOrEqual(8);
-    expect(initialActive.length).toBe(8);
+    expect(initialActive.length).toBeLessThanOrEqual(6);
+    expect(initialActive.length).toBe(6);
 
     const visibleTileIdsBefore = w.findAll('.pf-tile').map((t) => t.attributes('data-file-id')!);
 
-    // Scroll down so new tiles enter visible at the bottom while some earlier queued tiles remain visible
+    // Scroll down so new tiles enter the viewport
     await scrollTo(w, 600);
+    await new Promise((r) => setTimeout(r, 120));
+    await settle();
     const visibleTileIdsAfter = w.findAll('.pf-tile').map((t) => t.attributes('data-file-id')!);
     const newlyVisibleIds = visibleTileIdsAfter.filter((id) => !visibleTileIdsBefore.includes(id));
     expect(newlyVisibleIds.length).toBeGreaterThan(0);
 
-    // Complete one active load -> the freed slot MUST pick a newly visible URL (LIFO!), not an older queued one
+    // Complete one active load -> the freed slot picks a visible tile (visibility-first)
     const activeBeforeLoad = activeImgs();
-    expect(activeBeforeLoad.length).toBeLessThanOrEqual(8);
+    expect(activeBeforeLoad.length).toBeLessThanOrEqual(6);
     const toComplete = activeBeforeLoad[0]!;
     const activeSetBefore = new Set(activeBeforeLoad.map((i) => i.attributes('src')!));
     await toComplete.trigger('load');
     await settle();
 
     const activeAfterLoad = activeImgs();
-    expect(activeAfterLoad.length).toBeLessThanOrEqual(8);
+    expect(activeAfterLoad.length).toBeLessThanOrEqual(6);
     const startedSrc = activeAfterLoad
       .map((i) => i.attributes('src')!)
       .find((s) => !activeSetBefore.has(s));
     expect(startedSrc).toBeTruthy();
     const startedTileId = `yd:${startedSrc!.split('path=')[1]}`;
-    expect(newlyVisibleIds).toContain(startedTileId);
+    expect(visibleTileIdsAfter).toContain(startedTileId);
 
     // On externalFeedKey switch, in-flight img src attributes are removed (never left as "")
     const inflightElsBeforeSwitch = activeImgs().map((i) => i.element as HTMLImageElement);
@@ -2069,29 +2088,29 @@ describe('PhotosFeed', () => {
       w.findAll('img.pf-img:not(.is-loaded)').filter((img) => Boolean(img.attributes('src')));
 
     const initialActive = activeImgs();
-    expect(initialActive).toHaveLength(8);
+    expect(initialActive).toHaveLength(6);
     const initialEls = initialActive.map((img) => img.element as HTMLImageElement);
 
-    // Fast scroll (> 72 * 1.5 = 108px) far down the wall
+    // Fast scroll (fling > 2 px/ms) far down the wall
     const sc = scroller(w);
     sc.scrollTop = 2000;
     sc.dispatchEvent(new Event('scroll'));
     await nextTick();
 
-    // Immediately after fast scroll (before 80ms debounce): off-screen active imgs have src cleared
+    // Immediately after fast scroll (before 100ms settle): off-screen active imgs have src cleared
     for (const el of initialEls) {
       expect(el.getAttribute('src')).toBeNull();
     }
 
-    // Flush rAF (~25ms < 80ms): new viewport rows mount, but NO new external previews start yet
+    // Flush rAF (~25ms < 100ms): new viewport rows mount, but NO new external previews start during fling
     await new Promise((r) => setTimeout(r, 25));
     await settle();
     expect(activeImgs()).toHaveLength(0);
 
-    // After 80ms idle debounce settles: new viewport external previews start up to 8 concurrent slots
-    await new Promise((r) => setTimeout(r, 75));
+    // After 100ms settle: new viewport external previews start up to 6 concurrent slots
+    await new Promise((r) => setTimeout(r, 95));
     await settle();
-    expect(activeImgs()).toHaveLength(8);
+    expect(activeImgs()).toHaveLength(6);
 
     w.unmount();
   });
@@ -2122,17 +2141,17 @@ describe('PhotosFeed', () => {
     const activeImgs = () =>
       w.findAll('img.pf-img:not(.is-loaded)').filter((img) => Boolean(img.attributes('src')));
     const initialActive = activeImgs();
-    expect(initialActive).toHaveLength(8);
+    expect(initialActive).toHaveLength(6);
     const urlsBefore = new Set(initialActive.map((img) => img.attributes('src')!));
 
-    // Changing params cancels all active external thumbs and synchronously re-queues the same URLs before Vue patches.
+    // Changing params keeps the same active URLs granted
     await w.setProps({
       params: params({ period: 'month', levels: ['date'], sort: [{ key: 'date', desc: true }] }),
     });
     await settle();
 
     const activeAfter = activeImgs();
-    expect(activeAfter).toHaveLength(8);
+    expect(activeAfter).toHaveLength(6);
     expect(new Set(activeAfter.map((img) => img.attributes('src')!))).toEqual(urlsBefore);
 
     w.unmount();
@@ -2366,5 +2385,183 @@ describe('PhotosFeed', () => {
     expect(prefsMod.useExplorerLayoutPrefs().photoTileH.value).toBeLessThan(startH);
 
     w.unmount();
+  });
+
+  it('loads only the chunk under a scrubber jump', async () => {
+    summaryMock.mockResolvedValue({
+      groups: [
+        { key: '2026-11', count: 100 },
+        { key: '2026-10', count: 3000 },
+      ],
+    });
+    itemsAtMock.mockImplementation(async (_p, g, _s, offset, limit) => ({
+      items: Array.from({ length: Math.min(limit, (g === '2026-11' ? 100 : 3000) - offset) }, (_, i) =>
+        mkItem(offset + i, { fileId: `${g}-${offset + i}`, hash: `h-${g}-${offset + i}` }),
+      ),
+    }));
+
+    const Feed = await load();
+    const w = mountFeed(Feed, { aspectMode: 'square' });
+    await settle();
+
+    const scrubber = w.findComponent({ name: 'PhotosScrubber' });
+    scrubber.vm.$emit('jump', '2026-10', 1500 / 3000);
+    await new Promise((r) => setTimeout(r, 110));
+    await settle();
+
+    const octOffsets = itemsAtMock.mock.calls
+      .filter((c) => c[1] === '2026-10')
+      .map((c) => c[3]);
+    expect(octOffsets).toContain(1400);
+    for (const bad of [0, 200, 400, 600, 800, 1000, 1200]) {
+      expect(octOffsets).not.toContain(bad);
+    }
+    w.unmount();
+  });
+
+  it('visible tiles keep their screen position when neighbour chunks arrive', async () => {
+    summaryMock.mockResolvedValue({
+      groups: [{ key: '2026-10', count: 600 }],
+    });
+    const makeChunk = (offset: number, count: number, ratioW: number, ratioH: number) =>
+      Array.from({ length: count }, (_, i) =>
+        mkItem(offset + i, { width: ratioW, height: ratioH }),
+      );
+    let releaseChunk0!: () => void;
+    let releaseChunk2!: () => void;
+    itemsAtMock.mockImplementation((_p, _g, _s, offset) => {
+      if (offset === 0) {
+        return new Promise((resolve) => {
+          // Tall portrait photos so real height differs significantly from placeholder estimate
+          releaseChunk0 = () => resolve({ items: makeChunk(0, 200, 600, 1200) });
+        });
+      }
+      if (offset === 200) {
+        return Promise.resolve({ items: makeChunk(200, 200, 1000, 1000) });
+      }
+      return new Promise((resolve) => {
+        releaseChunk2 = () => resolve({ items: makeChunk(400, 200, 1200, 800) });
+      });
+    });
+
+    const Feed = await load();
+    const w = mountFeed(Feed, { aspectMode: 'ratio' });
+    await settle();
+
+    const scrubber = w.findComponent({ name: 'PhotosScrubber' });
+    scrubber.vm.$emit('jump', '2026-10', 0.45);
+    await new Promise((r) => setTimeout(r, 110));
+    await settle();
+
+    const stBefore = scroller(w).scrollTop;
+    const visibleBefore = w
+      .findAll('.pf-row[data-kind="tiles"]')
+      .filter((r) => {
+        const el = r.element as HTMLElement;
+        const top = parseFloat(el.style.top);
+        const h = parseFloat(el.style.height);
+        return top + h > stBefore + 48 && top < stBefore + VIEWPORT;
+      })
+      .map((r) => ({
+        fileId: r.get('.pf-tile').attributes('data-file-id')!,
+        screenTop: parseFloat((r.element as HTMLElement).style.top) - stBefore,
+      }));
+    expect(visibleBefore.length).toBeGreaterThan(0);
+
+    releaseChunk0();
+    if (releaseChunk2) releaseChunk2();
+    await settle();
+
+    const stAfter = scroller(w).scrollTop;
+    for (const entry of visibleBefore) {
+      const afterScreenTop = rowTopOfFile(w, entry.fileId) - stAfter;
+      expect(Math.abs(afterScreenTop - entry.screenTop)).toBeLessThanOrEqual(0.5);
+    }
+    w.unmount();
+  });
+
+  it('resize keeps anchored tile at top', async () => {
+    const all = Array.from({ length: 80 }, (_, i) => mkItem(i));
+    summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 80 }] });
+    itemsAtMock.mockResolvedValue({ items: all });
+
+    const Feed = await load();
+    const w = mountFeed(Feed, { aspectMode: 'square' });
+    await settle();
+
+    await scrollTo(w, 700);
+    const anchorId = topVisibleFile(w, scroller(w).scrollTop);
+    const beforeScreenTop = rowTopOfFile(w, anchorId) - scroller(w).scrollTop;
+
+    mockWidth = 420;
+    window.dispatchEvent(new Event('resize'));
+    await nextTick();
+
+    const afterScreenTop = rowTopOfFile(w, anchorId) - scroller(w).scrollTop;
+    expect(Math.abs(afterScreenTop - beforeScreenTop)).toBeLessThanOrEqual(1);
+    w.unmount();
+  });
+
+  it('at most 6 img have src at once', async () => {
+    const all = Array.from({ length: 40 }, (_, i) => mkItem(i));
+    summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 40 }] });
+    itemsAtMock.mockResolvedValue({ items: all });
+
+    const Feed = await load();
+    const w = mountFeed(Feed, { tileHeight: 72, aspectMode: 'square' });
+    await settle();
+
+    const imgsWithSrc = w.findAll('img[src]');
+    expect(imgsWithSrc.length).toBeGreaterThan(0);
+    expect(imgsWithSrc.length).toBeLessThanOrEqual(6);
+    w.unmount();
+  });
+
+  it('thumb error retries once with fresh token', async () => {
+    vi.useFakeTimers();
+    try {
+      const all = Array.from({ length: 7 }, (_, i) => mkItem(i));
+      summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 7 }] });
+      itemsAtMock.mockResolvedValue({ items: all });
+      renditionMock.mockImplementation(async (hash) => {
+        if (hash === 'h0') {
+          const calls = renditionMock.mock.calls.filter((c) => c[0] === 'h0').length;
+          return calls <= 1 ? 'blob:h0-stale' : 'blob:h0-fresh';
+        }
+        return `blob:${hash}`;
+      });
+
+      const Feed = await load();
+      const w = mountFeed(Feed, { tileHeight: 120, aspectMode: 'square' });
+      await settle();
+
+      expect(w.get('[data-file-id="f0"] img').attributes('src')).toBe('blob:h0-stale');
+      expect(w.findAll('img[src]').length).toBeLessThanOrEqual(6);
+
+      // First error: invalidates token, pauses before retry, frees slot for f6
+      await w.get('[data-file-id="f0"] img').trigger('error');
+      await settle();
+      expect(invalidateMock).toHaveBeenCalledWith('h0');
+      expect(w.find('[data-file-id="f0"] img[src]').exists()).toBe(false);
+      expect(w.find('[data-file-id="f6"] img[src]').exists()).toBe(true);
+
+      // Load f6 so a slot is free when f0's retry timer fires
+      await w.get('[data-file-id="f6"] img').trigger('load');
+      await settle();
+
+      // Advance past retry pause (1000ms) -> fresh renditionUrl requested and granted
+      vi.advanceTimersByTime(1000);
+      await settle();
+      expect(w.get('[data-file-id="f0"] img').attributes('src')).toBe('blob:h0-fresh');
+
+      // Second error: permanent placeholder, no second invalidation, slot stays free
+      await w.get('[data-file-id="f0"] img').trigger('error');
+      await settle();
+      expect(w.find('[data-file-id="f0"] img').exists()).toBe(false);
+      expect(invalidateMock).toHaveBeenCalledTimes(1);
+      w.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

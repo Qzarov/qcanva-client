@@ -513,6 +513,35 @@ export function createPhotosMock(): PhotosMockApi {
       return { items: page, nextCursor };
     },
 
+    async itemsAt(
+      p: FeedParams,
+      group: string,
+      sub: string | null,
+      offset: number,
+      limit: number,
+    ): Promise<{ items: FeedItem[] }> {
+      const filtered = filterItems(p);
+      const level1: SortKey = p.levels[0] ?? 'date';
+      const level2 = p.levels.length > 1 ? p.levels[1] : undefined;
+
+      const matched = filtered.filter((item) => {
+        const k1List = getItemKeysForLevel(item, level1, p.period);
+        if (!k1List.includes(group)) return false;
+
+        if (sub !== null && sub !== undefined && level2) {
+          const k2List = getItemKeysForLevel(item, level2, p.period);
+          if (!k2List.includes(sub)) return false;
+        }
+        return true;
+      });
+
+      sortFeedItems(matched, p.sort);
+
+      const safeOffset = Math.max(0, Math.floor(offset));
+      const effLimit = Math.min(Math.max(limit, 1), 500);
+      return { items: matched.slice(safeOffset, safeOffset + effLimit) };
+    },
+
     async details(fileId: string): Promise<PhotoDetails> {
       const item = itemsList.find((i) => i.fileId === fileId);
       if (!item) throw new ApiError(404, 'Photo not found');
