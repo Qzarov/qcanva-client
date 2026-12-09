@@ -2589,4 +2589,64 @@ describe('PhotosFeed', () => {
       vi.useRealTimers();
     }
   });
+
+  it('renders thumbhash placeholder on .pf-nothumb until image loads, and drops it on permanent failure', async () => {
+    vi.useFakeTimers();
+    try {
+      const sampleThumbhash = '1QcSHQRnh493V4dIh4eXh1h4kJUI';
+      summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 2 }] });
+      itemsAtMock.mockResolvedValue({
+        items: [
+          mkItem(0, { thumbhash: sampleThumbhash }),
+          mkItem(1, { thumbhash: sampleThumbhash }),
+        ],
+      });
+      renditionMock.mockImplementation(async (h) => `blob:${h}`);
+
+      const Feed = await load();
+      const w = mountFeed(Feed, { tileHeight: 120, aspectMode: 'square' });
+      await settle();
+
+      // Before load: .pf-nothumb has thumbhash data-URL background and background-size: cover
+      const ph0 = w.get('[data-file-id="f0"] .pf-nothumb').element as HTMLElement;
+      expect(ph0.style.backgroundImage).toMatch(/^url\(["']?data:image\/png;base64,/);
+      expect(ph0.style.backgroundSize).toBe('cover');
+      expect(ph0.getAttribute('title')).toBeNull();
+
+      // Once f0 loads: .pf-nothumb is removed and img gets .is-loaded
+      await w.get('[data-file-id="f0"] img').trigger('load');
+      await settle();
+      expect(w.find('[data-file-id="f0"] .pf-nothumb').exists()).toBe(false);
+      expect(w.get('[data-file-id="f0"] img').classes()).toContain('is-loaded');
+
+      // Permanent failure on f1 (2 errors): placeholder must NOT keep thumbhash background and MUST show unavailable title
+      await w.get('[data-file-id="f1"] img').trigger('error');
+      await settle();
+      vi.advanceTimersByTime(1000);
+      await settle();
+      await w.get('[data-file-id="f1"] img').trigger('error');
+      await settle();
+
+      const ph1 = w.get('[data-file-id="f1"] .pf-nothumb').element as HTMLElement;
+      expect(ph1.style.backgroundImage).toBe('');
+      expect(ph1.getAttribute('title')).toBeTruthy();
+
+      w.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('fades loaded tile images in with opacity transition <= 150ms', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const sfcSource = readFileSync(resolve(process.cwd(), 'src/components/photos/PhotosFeed.vue'), 'utf8');
+    const imgCss = sfcSource.match(/\.pf-img\s*\{[^}]*\}/)?.[0] ?? '';
+    const opacityMatch = imgCss.match(/opacity\s+(\d+(?:\.\d+)?)(ms|s)/);
+    expect(opacityMatch).not.toBeNull();
+    const durationMs =
+      opacityMatch![2] === 's' ? Number(opacityMatch![1]) * 1000 : Number(opacityMatch![1]);
+    expect(durationMs).toBeGreaterThan(0);
+    expect(durationMs).toBeLessThanOrEqual(150);
+  });
 });

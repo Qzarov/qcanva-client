@@ -64,6 +64,7 @@ import {
   THUMB_SETTLE_MS,
   type ThumbTask,
 } from './thumbScheduler';
+import { thumbhashDataUrl } from './thumbhashPlaceholder';
 import {
   compareFolderHierarchy,
   dateGroupTitle,
@@ -2169,6 +2170,24 @@ function tileThumbSrc(item: FeedItem): string | null {
   return rawTileThumbSrc(item);
 }
 
+function isThumbUnavailable(item: FeedItem): boolean {
+  return (
+    thumbFailed.has(item.fileId) ||
+    (!hasExplicitPreview(item) && !item.processed) ||
+    (hasExplicitPreview(item) && !rawTileThumbSrc(item))
+  );
+}
+
+function tilePlaceholderStyle(item: FeedItem): Record<string, string> | undefined {
+  if (isThumbUnavailable(item)) return undefined;
+  const url = thumbhashDataUrl(item.thumbhash);
+  if (!url) return undefined;
+  return {
+    backgroundImage: `url(${url})`,
+    backgroundSize: 'cover',
+  };
+}
+
 function isRowInViewport(row: Row): boolean {
   return row.top < scrollTop.value + viewportH.value && row.top + row.height > scrollTop.value;
 }
@@ -3206,7 +3225,8 @@ onBeforeUnmount(() => {
                 <div
                   v-if="!loadedTileImgIds.has(tl.item.fileId)"
                   class="pf-nothumb"
-                  :title="thumbFailed.has(tl.item.fileId) || (!hasExplicitPreview(tl.item) && !tl.item.processed) || (hasExplicitPreview(tl.item) && !rawTileThumbSrc(tl.item)) ? t('photosThumbUnavailable') : undefined"
+                  :style="tilePlaceholderStyle(tl.item)"
+                  :title="isThumbUnavailable(tl.item) ? t('photosThumbUnavailable') : undefined"
                 ></div>
                 <button
                   v-if="showCheckmarks"
@@ -3583,7 +3603,7 @@ onBeforeUnmount(() => {
   object-fit: cover;
   display: block;
   opacity: 0;
-  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 0.15s ease, filter 0.15s ease;
+  transition: opacity 150ms cubic-bezier(0.22, 1, 0.36, 1), transform 0.15s ease, filter 0.15s ease;
   pointer-events: none;
 }
 .pf-img.is-loaded {
@@ -3598,7 +3618,9 @@ onBeforeUnmount(() => {
   z-index: 0;
   width: 100%;
   height: 100%;
-  background: var(--ui-surface-subtle, rgba(255, 255, 255, 0.05));
+  background-color: var(--ui-surface-subtle, rgba(255, 255, 255, 0.05));
+  background-position: center;
+  background-repeat: no-repeat;
 }
 @keyframes pf-shimmer {
   0% { background-position: 200% 0; }
