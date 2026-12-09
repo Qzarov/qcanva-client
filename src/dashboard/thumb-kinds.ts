@@ -52,7 +52,7 @@ const KNOWN_EXTENSIONS = new Set([
   'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'heif', 'avif', 'bmp', 'tif', 'tiff',
   'mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v',
   'mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac',
-  'zip', 'rar', '7z', 'gz', 'tar', 'tgz', 'bz2', 'xz',
+  'zip', 'rar', '7z', 'gz', 'tar', 'tgz', 'bz2', 'xz', 'tar.gz', 'tar.bz2', 'tar.xz',
 ]);
 
 /** The trailing extension of a name (with its dot); `.tar.gz`-style compounds count as one. */
@@ -85,9 +85,17 @@ export function resolveRenamedFileName(input: string, originalName: string, isFi
   if (!trimmed || /^\.+$/.test(trimmed)) return originalName;
   const origExt = trailingExtension(originalName);
   if (!origExt) return trimmed;
-  if (trimmed.toLowerCase().endsWith(origExt.toLowerCase())) return trimmed;
+  const lowerTrimmed = trimmed.toLowerCase();
+  const lowerOrigExt = origExt.toLowerCase();
+  if (lowerTrimmed === lowerOrigExt) return originalName;
+  if (lowerTrimmed.endsWith(lowerOrigExt) && trimmed.length > origExt.length) return trimmed;
   const typed = trailingExtension(trimmed);
-  if (typed && KNOWN_EXTENSIONS.has(typed.slice(1).toLowerCase())) return trimmed;
+  if (typed) {
+    if (COMPOUND_EXT_RE.test(origExt) && typed.toLowerCase() === '.tar') {
+      return `${trimmed.slice(0, -typed.length)}${origExt}`;
+    }
+    if (KNOWN_EXTENSIONS.has(typed.slice(1).toLowerCase())) return trimmed;
+  }
   return `${trimmed}${origExt}`;
 }
 

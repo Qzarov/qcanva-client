@@ -15,9 +15,10 @@ import { setShowFilesInTree } from '../composables/useExplorerLayoutPrefs';
 enableAutoUnmount(afterEach);
 
 const push = vi.fn();
+const currentRoute = { value: { query: {}, fullPath: '/dashboard' } };
 
 vi.mock('vue-router', () => ({
-  useRouter: () => ({ push, replace: vi.fn(), currentRoute: { value: { query: {} } } }),
+  useRouter: () => ({ push, replace: vi.fn(), currentRoute }),
   useRoute: () => ({ query: {} }),
 }));
 
@@ -124,6 +125,7 @@ vi.mock('../api/spaces', async (importOriginal) => {
 describe('DashboardView Markdown viewer integration', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    currentRoute.value.fullPath = '/dashboard';
     clearMarkdownFileSourcesForTests();
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response('# Shared Note\n\nContent', { status: 200 }));
   });
@@ -563,6 +565,32 @@ describe('DashboardView Markdown viewer integration', () => {
     expect(textDocuments.list).toHaveBeenCalled();
 
     resetUploadConflictDialogs();
+    wrapper.unmount();
+  });
+
+  it('skips router.push after bind if route changed while bind was in flight, still refreshing lists', async () => {
+    let resolveBind!: (val: any) => void;
+    vi.mocked(driveApi.bindDriveFileToTextDocument).mockImplementationOnce(
+      () => new Promise((resolve) => { resolveBind = resolve; }),
+    );
+
+    const wrapper = mount(DashboardView, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    await flushPromises();
+
+    const vm = wrapper.vm as any;
+    const prevRefreshKey = vm.folderFilesRefreshKey;
+    const pending = vm.openDriveMarkdown({ id: 'f-stale-md', name: 'Stale.md', folderId: 'folder-own' });
+    currentRoute.value.fullPath = '/canvas/other';
+
+    resolveBind({ id: 'doc-stale', slug: 'stale', title: 'Stale', revision: 1, alreadyBound: false });
+    await pending;
+    await flushPromises();
+
+    expect(vm.folderFilesRefreshKey).toBeGreaterThan(prevRefreshKey);
+    expect(push).not.toHaveBeenCalled();
+
     wrapper.unmount();
   });
 });

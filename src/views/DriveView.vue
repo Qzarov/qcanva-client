@@ -238,6 +238,7 @@ const isMarkdownWritable = (item: DriveItem): boolean => {
 };
 
 function openDriveMarkdownFile(item: DriveItem, options: { allowImport: boolean }): void {
+  const origin = driveOrigin();
   const key = registerMarkdownFileSource({
     key: `drive-file:${item.id}`,
     name: item.name,
@@ -255,18 +256,21 @@ function openDriveMarkdownFile(item: DriveItem, options: { allowImport: boolean 
           openAsDocument: async (content: string, title: string) => {
             const created = await textDocuments.create({ title, folderId: null });
             await textDocuments.replaceContent?.(created.id, { html: renderMarkdownForEditor(content) });
-            router.push({ path: `/docs/${created.slug || created.id}`, query: { from: driveOrigin() } });
+            router.push({ path: `/docs/${created.slug || created.id}`, query: { from: origin } });
           },
         }
       : {}),
   });
-  router.push({ name: 'markdown-file', params: { key: encodeFileSourceKey(key) }, query: { from: driveOrigin() } });
+  router.push({ name: 'markdown-file', params: { key: encodeFileSourceKey(key) }, query: { from: origin } });
 }
 
 async function openDriveMarkdownAsDocument(item: DriveItem): Promise<void> {
+  const origin = driveOrigin();
+  const startFullPath = router.currentRoute?.value?.fullPath ?? route.fullPath;
   const bound = await driveApi.bindDriveFileToTextDocument(item.id);
   void loadCurrentFolder();
-  router.push({ path: `/docs/${bound.slug || bound.id}`, query: { from: driveOrigin() } });
+  if ((router.currentRoute?.value?.fullPath ?? route.fullPath) !== startFullPath) return;
+  router.push({ path: `/docs/${bound.slug || bound.id}`, query: { from: origin } });
 }
 
 async function openDriveMarkdown(item: DriveItem): Promise<void> {
