@@ -3,8 +3,10 @@ import {
   createThumbScheduler,
   THUMB_FLING_VELOCITY,
   THUMB_MAX_CONCURRENT,
+  THUMB_RETRY_DELAY_MS,
   THUMB_SETTLE_MS,
   type ThumbSchedulerInput,
+  type ThumbSchedulerOptions,
   type ThumbTask,
 } from './thumbScheduler';
 
@@ -13,12 +15,13 @@ const tile = (i: number): ThumbTask => ({ id: `t${i}`, top: i * 100, bottom: i *
 const tiles = (from: number, to: number): ThumbTask[] =>
   Array.from({ length: to - from }, (_, k) => tile(from + k));
 
-function make(onChange = vi.fn()) {
+function make(onChange = vi.fn(), extra: Partial<ThumbSchedulerOptions> = {}) {
   const s = createThumbScheduler({
     maxConcurrent: THUMB_MAX_CONCURRENT,
     flingVelocityPxPerMs: THUMB_FLING_VELOCITY,
     settleMs: THUMB_SETTLE_MS,
     onChange,
+    ...extra,
   });
   return { s, onChange };
 }
@@ -45,7 +48,7 @@ describe('thumbScheduler', () => {
   });
 
   it('prefers scroll direction for overscan', () => {
-    // visible: t7, t8 (viewport 0..200); both already loaded; 2 slots
+    // visible: t7, t8 (viewport 0..200)
     const tasks = tiles(0, 14).map((t) => ({ ...t, top: t.top - 700, bottom: t.bottom - 700 }));
     const vp = { viewportTop: 0, viewportBottom: 200 };
     const run = (direction: 1 | -1) => {
@@ -60,7 +63,7 @@ describe('thumbScheduler', () => {
     };
     const down = run(1);
     expect(down.isGranted('t7') && down.isGranted('t8')).toBe(true);
-    // visible tiles are granted first, then the 2 nearest below
+    // visible tiles t7, t8 already loaded; 4 slots -> 3 nearest ahead within 1 viewport + 1 behind
     const sd = createThumbScheduler({
       maxConcurrent: 4, flingVelocityPxPerMs: 2, settleMs: 100, onChange: () => {},
     });
@@ -128,24 +131,145 @@ describe('thumbScheduler', () => {
     expect(s.isGranted('t0')).toBe(false);
   });
 
-  it('retry once then failed', () => {
-    const { s } = make();
+  it('revokes in-flight (not loaded) tile leaving tasks and frees its slot for a waiting tile', () => {
+    const { s, onChange } = make();
+    const tasks = tiles(0, 10);
+    s.update(input({ tasks }));
+    expect(s.isGranted('t0')).toBe(true);
+    expect(s.isGranted('t6')).toBe(false);
+    onChange.mockClear();
+
+    // t0 is still in-flight (not loaded) and disappears from tasks
+    const remaining = tasks.slice(1);
+    s.update(input({ tasks: remaining }));
+    expect(s.isGranted('t0')).toBe(false);
+    expect(s.isGranted('t6')).toBe(true);
+    expect(grantedIds(s, remaining)).toHaveLength(6);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('retry once after retryDelayMs then failed', () => {
+    const { s, onChange } = make();
     const tasks = tiles(0, 3);
     s.update(input({ tasks }));
+    onChange.mockClear();
+
     expect(s.onError('t0')).toBe('retry');
-    expect(s.isGranted('t0')).toBe(true); // back in the queue and re-granted
+    expect(s.isGranted('t0')).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(THUMB_RETRY_DELAY_MS - 1);
+    expect(s.isGranted('t0')).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(1);
+    expect(s.isGranted('t0')).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(2);
+
+    onChange.mockClear();
     expect(s.onError('t0')).toBe('failed');
     expect(s.isGranted('t0')).toBe(false);
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    vi.advanceTimersByTime(THUMB_RETRY_DELAY_MS * 2);
     s.update(input({ tasks }));
     expect(s.isGranted('t0')).toBe(false);
     expect(s.isGranted('t1')).toBe(true);
   });
 
-  it('dispose stops timers', () => {
+  it('frees slot immediately on retry for a waiting tile and notifies onChange', () => {
     const { s, onChange } = make();
-    s.update(input({ tasks: tiles(0, 5), velocityPxPerMs: 9 }));
-    s.dispose();
+    const tasks = tiles(0, 8);
+    s.update(input({ tasks }));
+    expect(s.isGranted('t0')).toBe(true);
+    expect(s.isGranted('t6')).toBe(false);
+    onChange.mockClear();
+
+    expect(s.onError('t0')).toBe('retry');
+    expect(s.isGranted('t0')).toBe(false);
+    expect(s.isGranted('t6')).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    // After t6 loads, a slot opens up; t0 is still in cooldown until retryDelayMs
+    s.onLoaded('t6');
+    expect(s.isGranted('t0')).toBe(false);
+    expect(s.isGranted('t7')).toBe(true);
+    s.onLoaded('t7');
+    expect(s.isGranted('t0')).toBe(false);
+
+    onChange.mockClear();
+    vi.advanceTimersByTime(THUMB_RETRY_DELAY_MS - 1);
+    expect(s.isGranted('t0')).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(s.isGranted('t0')).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('notifies onChange on retry during fling and on failed with/without replacement', () => {
+    // Retry during fling: loses grant without replacement -> onChange must fire
+    const { s: sf, onChange: onChangeFling } = make();
+    const tasks = tiles(0, 8);
+    sf.update(input({ tasks }));
+    sf.update(input({ tasks, velocityPxPerMs: 5 }));
+    onChangeFling.mockClear();
+
+    expect(sf.onError('t0')).toBe('retry');
+    expect(sf.isGranted('t0')).toBe(false);
+    expect(sf.isGranted('t6')).toBe(false); // fling blocks replacement
+    expect(onChangeFling).toHaveBeenCalledTimes(1);
+
+    // Immediate retry (retryDelayMs: 0): re-grant keeps granted set identical -> no spurious onChange
+    const { s: sf2, onChange: onChangeFailRep } = make(vi.fn(), { maxConcurrent: 2, retryDelayMs: 0 });
+    const tasks3 = tiles(0, 3);
+    sf2.update(input({ tasks: tasks3 }));
+    onChangeFailRep.mockClear();
+    expect(sf2.onError('t0')).toBe('retry');
+    expect(sf2.isGranted('t0')).toBe(true);
+    expect(onChangeFailRep).not.toHaveBeenCalled();
+
+    // Second error -> 'failed', t2 takes the freed slot -> onChange fires once
+    expect(sf2.onError('t0')).toBe('failed');
+    expect(sf2.isGranted('t0')).toBe(false);
+    expect(sf2.isGranted('t2')).toBe(true);
+    expect(onChangeFailRep).toHaveBeenCalledTimes(1);
+
+    // Failed without replacement -> t1 loses grant with no waiting tile -> onChange fires once
+    onChangeFailRep.mockClear();
+    expect(sf2.onError('t1')).toBe('retry');
+    expect(sf2.onError('t1')).toBe('failed');
+    expect(sf2.isGranted('t1')).toBe(false);
+    expect(onChangeFailRep).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not re-grant after retryDelayMs if tile is no longer eligible', () => {
+    const { s, onChange } = make(vi.fn(), { retryDelayMs: 500 });
+    const tasks = tiles(0, 3);
+    s.update(input({ tasks }));
+    expect(s.onError('t0')).toBe('retry');
+    // Remove t0 from tasks before retry delay expires
+    s.update(input({ tasks: tasks.slice(1) }));
+    onChange.mockClear();
+
     vi.advanceTimersByTime(500);
+    expect(s.isGranted('t0')).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('dispose stops timers and makes update/onLoaded/onError no-ops', () => {
+    const { s, onChange } = make();
+    const tasks = tiles(0, 5);
+    s.update(input({ tasks }));
+    expect(s.onError('t0')).toBe('retry'); // schedules retry timer
+    s.update(input({ tasks, velocityPxPerMs: 9 })); // schedules settle timer
+    onChange.mockClear();
+
+    s.dispose();
+    s.update(input({ tasks }));
+    s.onLoaded('t1');
+    expect(s.onError('t2')).toBe('failed');
+    vi.advanceTimersByTime(THUMB_RETRY_DELAY_MS + 500);
     expect(onChange).not.toHaveBeenCalled();
   });
 });

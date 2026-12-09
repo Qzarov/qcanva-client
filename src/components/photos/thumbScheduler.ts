@@ -5,6 +5,7 @@
 export const THUMB_MAX_CONCURRENT = 6;
 export const THUMB_FLING_VELOCITY = 2; // px/ms
 export const THUMB_SETTLE_MS = 100;
+export const THUMB_RETRY_DELAY_MS = 1000;
 
 export type ThumbTask = { id: string; top: number; bottom: number };
 export type ThumbSchedulerInput = {
@@ -26,11 +27,13 @@ export type ThumbSchedulerOptions = {
   maxConcurrent: number;
   flingVelocityPxPerMs: number;
   settleMs: number;
+  retryDelayMs?: number;
   onChange: () => void;
   timers?: { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout };
 };
 
 export function createThumbScheduler(opts: ThumbSchedulerOptions): ThumbScheduler {
+  const retryDelayMs = opts.retryDelayMs ?? THUMB_RETRY_DELAY_MS;
   const timers = opts.timers ?? {
     setTimeout: (...a: Parameters<typeof setTimeout>) => globalThis.setTimeout(...a),
     clearTimeout: (...a: Parameters<typeof clearTimeout>) => globalThis.clearTimeout(...a),
@@ -39,6 +42,7 @@ export function createThumbScheduler(opts: ThumbSchedulerOptions): ThumbSchedule
   const loaded = new Set<string>();
   const failed = new Set<string>();
   const errors = new Map<string, number>();
+  const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   let present = new Set<string>();
   let last: ThumbSchedulerInput | null = null;
   let flinging = false;
@@ -58,9 +62,8 @@ export function createThumbScheduler(opts: ThumbSchedulerOptions): ThumbSchedule
     t.top < bottom && t.bottom > top;
 
   /** Recomputes grants from `last`; returns true if the granted set changed. */
-  function evaluate(): boolean {
+  function evaluate(before: string = snapshot()): boolean {
     if (!last) return false;
-    const before = snapshot();
     const { tasks, viewportTop, viewportBottom, direction } = last;
     const vh = viewportBottom - viewportTop;
     present = new Set(tasks.map((t) => t.id));
@@ -76,7 +79,14 @@ export function createThumbScheduler(opts: ThumbSchedulerOptions): ThumbSchedule
       const ahead: { t: ThumbTask; d: number }[] = [];
       const behind: { t: ThumbTask; d: number }[] = [];
       for (const t of tasks) {
-        if (inFlight.has(t.id) || loaded.has(t.id) || failed.has(t.id)) continue;
+        if (
+          inFlight.has(t.id) ||
+          loaded.has(t.id) ||
+          failed.has(t.id) ||
+          retryTimers.has(t.id)
+        ) {
+          continue;
+        }
         const d = distance(t, viewportTop, viewportBottom);
         if (intersects(t, viewportTop, viewportBottom)) visible.push(t);
         else if (d > vh) continue;
@@ -106,6 +116,19 @@ export function createThumbScheduler(opts: ThumbSchedulerOptions): ThumbSchedule
     }
   }
 
+  function clearRetryTimer(id: string) {
+    const t = retryTimers.get(id);
+    if (t !== undefined) {
+      timers.clearTimeout(t);
+      retryTimers.delete(id);
+    }
+  }
+
+  function clearAllRetryTimers() {
+    for (const t of retryTimers.values()) timers.clearTimeout(t);
+    retryTimers.clear();
+  }
+
   return {
     update(input) {
       if (disposed) return;
@@ -125,26 +148,41 @@ export function createThumbScheduler(opts: ThumbSchedulerOptions): ThumbSchedule
       return inFlight.has(id) || (loaded.has(id) && present.has(id));
     },
     onLoaded(id) {
+      if (disposed) return;
+      const before = snapshot();
+      clearRetryTimer(id);
       inFlight.delete(id);
       loaded.add(id);
       errors.delete(id);
-      notify(evaluate());
+      notify(evaluate(before));
     },
     onError(id) {
+      if (disposed) return 'failed';
+      const before = snapshot();
+      clearRetryTimer(id);
       inFlight.delete(id);
       const n = (errors.get(id) ?? 0) + 1;
       errors.set(id, n);
       if (n >= 2) {
         failed.add(id);
-        notify(evaluate());
+        notify(evaluate(before));
         return 'failed';
       }
-      notify(evaluate());
+      if (retryDelayMs > 0) {
+        const timer = timers.setTimeout(() => {
+          retryTimers.delete(id);
+          if (disposed) return;
+          notify(evaluate());
+        }, retryDelayMs);
+        retryTimers.set(id, timer);
+      }
+      notify(evaluate(before));
       return 'retry';
     },
     dispose() {
       disposed = true;
       clearSettle();
+      clearAllRetryTimers();
       inFlight.clear();
     },
   };
