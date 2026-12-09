@@ -15,6 +15,7 @@ export type SubKey = FolderAlbumSubKey | DateSubKey;
 export type SortSpec = { key: SortKey; desc: boolean; sub?: SubKey };
 
 export type FeedPeriod = 'day' | 'month' | 'year';
+export type FeedSource = 'qspace' | 'yandex';
 export type FeedParams = {
   sort: SortSpec[];
   levels: SortKey[];
@@ -22,6 +23,7 @@ export type FeedParams = {
   filter: 'all' | 'photo' | 'video' | 'fav';
   shared: boolean;
   albumId?: string;
+  sources?: FeedSource[];
 };
 
 export type FeedGroupFolder = {
@@ -33,12 +35,32 @@ export type FeedGroupAlbum = {
   name: string;
 };
 
+export type FeedGroupSegment = {
+  key: string;
+  count: number;
+  share?: FeedItemShare;
+};
+
 export type FeedGroup = {
   key: string;
   count: number;
   folder?: FeedGroupFolder;
   album?: FeedGroupAlbum;
   subs?: FeedGroup[];
+  segments?: FeedGroupSegment[];
+};
+
+export type FeedYandexState = 'disconnected' | 'idle' | 'indexing' | 'ready' | 'error';
+
+export type FeedYandexStatus = {
+  state: FeedYandexState;
+  indexed: number;
+  lastFullAt: string | null;
+};
+
+export type FeedSummaryResponse = {
+  groups: FeedGroup[];
+  yandex?: FeedYandexStatus;
 };
 
 export type FeedItemShare = {
@@ -70,6 +92,9 @@ export type FeedItem = {
   albumIds: string[];
   thumbhash: string | null;
   share: FeedItemShare | null;
+  source?: FeedSource;
+  previewSrc?: string | null;
+  thumbUrl?: string | null;
 };
 
 export interface PhotoMeta {
@@ -163,7 +188,7 @@ export interface Album {
 }
 
 export interface PhotosApi {
-  summary(p: FeedParams): Promise<{ groups: FeedGroup[] }>;
+  summary(p: FeedParams): Promise<FeedSummaryResponse>;
   items(
     p: FeedParams,
     group: string,
@@ -279,6 +304,9 @@ export function serializeFeedParams(params: FeedQueryParams): string {
   if (params.albumId !== undefined && params.albumId !== null && params.albumId !== '') {
     parts.push(`albumId=${encodeURIComponent(params.albumId)}`);
   }
+  if (params.sources && params.sources.length > 0) {
+    parts.push(`sources=${params.sources.join(',')}`);
+  }
   if (params.group !== undefined && params.group !== null && params.group !== '') {
     parts.push(`group=${encodeURIComponent(params.group)}`);
   }
@@ -307,8 +335,8 @@ export function encodeFeedOffsetCursor(offset: number): string {
 }
 
 export const hubPhotosApi: PhotosApi = {
-  summary(p: FeedParams): Promise<{ groups: FeedGroup[] }> {
-    return request<{ groups: FeedGroup[] }>(`/photos/feed/summary${buildFeedQuery(p)}`);
+  summary(p: FeedParams): Promise<FeedSummaryResponse> {
+    return request<FeedSummaryResponse>(`/photos/feed/summary${buildFeedQuery(p)}`);
   },
 
   items(
@@ -557,6 +585,19 @@ export async function renditionUrl(
   const token = await fetchRenditionToken(hash);
   const path = `/api/media/${encodeURIComponent(hash)}/rendition?size=${encodeURIComponent(size)}&t=${encodeURIComponent(token)}`;
   return resolveDownloadUrl(path, API_BASE);
+}
+
+/**
+ * Resolves the direct thumbnail URL carried on a feed item (`previewSrc` for Yandex
+ * or `thumbUrl` with a daily token for Q Space) without issuing a `/media/tokens`
+ * request. Returns `null` when the item has neither and the caller should fall back
+ * to `renditionUrl`.
+ */
+export function thumbSrcFor(item: Pick<FeedItem, 'previewSrc' | 'thumbUrl'>): string | null {
+  const raw = item.previewSrc || item.thumbUrl;
+  if (!raw) return null;
+  if (raw.startsWith('data:') || raw.startsWith('blob:')) return raw;
+  return resolveDownloadUrl(raw, API_BASE);
 }
 
 export { uploadClientThumbnail };

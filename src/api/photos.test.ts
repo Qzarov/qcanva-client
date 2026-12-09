@@ -14,9 +14,12 @@ import {
   serializeFeedParams,
   serializeSort,
   setPhotosMock,
+  thumbSrcFor,
+  type FeedItem,
   type FeedParams,
 } from './photos';
-import { ApiError, clearToken, request } from './client';
+import { API_BASE, ApiError, clearToken, request } from './client';
+import { resolveDownloadUrl } from './drive';
 import { usePhotosView } from '../components/photos/usePhotosView';
 
 vi.mock('./client', async (importOriginal) => {
@@ -383,5 +386,147 @@ describe('photos API', () => {
     expect(freshUrl).toContain('tok-user-b');
     expect(localStorage.getItem('qcanva:photos:view:v1')).toBeNull();
     expect(view.state.value.tile).toBe('m');
+  });
+
+  it('serializes sources', async () => {
+    const base: FeedParams = {
+      sort: [{ key: 'date', desc: true }],
+      levels: ['date'],
+      period: 'month',
+      filter: 'all',
+      shared: true,
+    };
+
+    expect(serializeFeedParams(base)).not.toContain('sources=');
+    expect(serializeFeedParams({ ...base, sources: ['qspace', 'yandex'] })).toContain('sources=qspace,yandex');
+    expect(serializeFeedParams({ ...base, sources: ['qspace'] })).toContain('sources=qspace');
+
+    vi.mocked(request).mockResolvedValueOnce({ groups: [] });
+    await hubPhotosApi.summary({ ...base, sources: ['qspace', 'yandex'] });
+    expect(request).toHaveBeenCalledWith(
+      '/photos/feed/summary?sort=date:desc&levels=date&period=month&filter=all&shared=true&sources=qspace,yandex',
+    );
+
+    vi.mocked(request).mockResolvedValueOnce({ items: [], nextCursor: null });
+    await hubPhotosApi.items({ ...base, sources: ['qspace', 'yandex'] }, '2026-10', null);
+    expect(request).toHaveBeenCalledWith(
+      '/photos/feed/items?sort=date:desc&levels=date&period=month&filter=all&shared=true&sources=qspace,yandex&group=2026-10',
+    );
+  });
+
+  it('summary exposes yandex state', async () => {
+    const p: FeedParams = {
+      sort: [{ key: 'date', desc: true }],
+      levels: ['date'],
+      period: 'month',
+      filter: 'all',
+      shared: true,
+      sources: ['qspace', 'yandex'],
+    };
+
+    vi.mocked(request).mockResolvedValueOnce({
+      groups: [
+        {
+          key: '2026-10',
+          count: 15,
+          segments: [
+            { key: 'own', count: 12 },
+            {
+              key: 'root-1',
+              count: 3,
+              share: {
+                rootFolderId: 'root-1',
+                rootName: 'Trip',
+                ownerId: 'u-2',
+                ownerName: 'Alex',
+              },
+            },
+          ],
+        },
+      ],
+      yandex: {
+        state: 'indexing',
+        indexed: 42,
+        lastFullAt: null,
+      },
+    });
+
+    const res = await hubPhotosApi.summary(p);
+    expect(res.yandex).toEqual({
+      state: 'indexing',
+      indexed: 42,
+      lastFullAt: null,
+    });
+    expect(res.groups[0]?.segments).toHaveLength(2);
+    expect(res.groups[0]?.segments?.[0]).toEqual({ key: 'own', count: 12 });
+    expect(res.groups[0]?.segments?.[1]?.share?.rootFolderId).toBe('root-1');
+
+    // Mock also supports sources + segments + Yandex previewSrc items
+    setPhotosMock(true);
+    const mockSummary = await photosApi.summary(p);
+    expect(mockSummary.yandex?.state).toBe('ready');
+    expect(mockSummary.yandex?.indexed).toBeGreaterThan(0);
+    expect(mockSummary.groups.some((g) => Array.isArray(g.segments) && g.segments.length > 0)).toBe(true);
+    const firstGroup = mockSummary.groups[0]!;
+    const mockItems = await photosApi.items(p, firstGroup.key, null, null, 200);
+    const hasYandexWithPreview = mockItems.items.some((i) => i.source === 'yandex' && Boolean(i.previewSrc));
+    expect(hasYandexWithPreview).toBe(true);
+  });
+
+  it('thumbSrcFor prefers thumbUrl and skips token request', () => {
+    const baseItem: FeedItem = {
+      fileId: 'f-1',
+      hash: 'hash-1',
+      name: 'photo.jpg',
+      mime: 'image/jpeg',
+      kind: 'photo',
+      processed: true,
+      takenAt: null,
+      localTakenAt: null,
+      width: 800,
+      height: 600,
+      durationSec: null,
+      bytes: 1234,
+      folderId: null,
+      favorite: false,
+      albumIds: [],
+      thumbhash: null,
+      share: null,
+    };
+
+    const ownUrl = thumbSrcFor({
+      ...baseItem,
+      source: 'qspace',
+      thumbUrl: '/api/media/hash-1/rendition?size=thumbnail&t=daily-tok',
+    });
+    expect(ownUrl).toBe(
+      resolveDownloadUrl('/api/media/hash-1/rendition?size=thumbnail&t=daily-tok', API_BASE),
+    );
+    expect(ownUrl).toMatch(/^https?:\/\//);
+    expect(request).not.toHaveBeenCalled();
+
+    const yandexUrl = thumbSrcFor({
+      ...baseItem,
+      fileId: 'yandex:/Фото/a.jpg',
+      source: 'yandex',
+      processed: false,
+      previewSrc: '/api/yandex-disk/thumb?path=%2F%D0%A4%D0%BE%D1%82%D0%BE%2Fa.jpg&size=M&t=ytok',
+    });
+    expect(yandexUrl).toBe(
+      resolveDownloadUrl(
+        '/api/yandex-disk/thumb?path=%2F%D0%A4%D0%BE%D1%82%D0%BE%2Fa.jpg&size=M&t=ytok',
+        API_BASE,
+      ),
+    );
+    expect(yandexUrl).toMatch(/^https?:\/\//);
+    expect(request).not.toHaveBeenCalled();
+
+    const dataUrl = thumbSrcFor({
+      ...baseItem,
+      previewSrc: 'data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E',
+    });
+    expect(dataUrl).toBe('data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E');
+
+    expect(thumbSrcFor(baseItem)).toBeNull();
   });
 });

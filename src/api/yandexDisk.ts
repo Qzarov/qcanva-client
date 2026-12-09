@@ -2,6 +2,8 @@ import { API_BASE, ApiError, getAccessToken, request } from './client';
 import { createUploadXhr } from './upload-xhr';
 import { uploadNativelyOr } from './native-upload';
 import { formatUpload413Error, resolveDownloadUrl } from './drive';
+import type { HubBody, HubResponse } from './hub-types';
+import type { FeedItem } from './photos';
 import { useI18n } from '../composables/useI18n';
 
 /**
@@ -87,6 +89,10 @@ export type YandexExportFromQspaceResult = {
   paths: string[];
   truncated: boolean;
 };
+
+type YandexMediaLookupBody = HubBody<'/api/yandex-disk/media/lookup', 'post'>;
+type YandexMediaLookupResponse = HubResponse<'/api/yandex-disk/media/lookup', 'post'>;
+type YandexMediaSearchResponse = HubResponse<'/api/yandex-disk/media/search', 'get'>;
 
 export const YANDEX_PAGE = 200;
 const YANDEX_MEDIA_MAX_ITEMS = 1000;
@@ -440,6 +446,18 @@ export const yandexDisk = {
   streamLink: (path: string) => request<{ url: string }>('/yandex-disk/stream-link', json({ path })),
   publish: (path: string) => request<YandexItem>('/yandex-disk/publish', json({ path })),
   operation: (id: string) => request<{ status: 'success' | 'failed' | 'in-progress' }>(`/yandex-disk/operations/${encodeURIComponent(id)}`),
+  lookupMedia: async (paths: readonly string[]): Promise<FeedItem[]> => {
+    if (paths.length === 0) return [];
+    const body: YandexMediaLookupBody = { paths: [...paths] };
+    const res = await request<YandexMediaLookupResponse>('/yandex-disk/media/lookup', json(body));
+    return res.items ?? [];
+  },
+  searchMedia: async (query: string, limit?: number): Promise<FeedItem[]> => {
+    const res = await request<YandexMediaSearchResponse>(
+      `/yandex-disk/media/search${q({ q: query, limit })}`,
+    );
+    return res.items ?? [];
+  },
 };
 
 /** True when the error means the account has to be connected (again). */

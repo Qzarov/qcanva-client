@@ -4,9 +4,11 @@ import type {
   FeedGroup,
   FeedGroupAlbum,
   FeedGroupFolder,
+  FeedGroupSegment,
   FeedItem,
   FeedParams,
   FeedPeriod,
+  FeedSummaryResponse,
   PhotoDetails,
   PhotoEdit,
   PhotoMeta,
@@ -241,12 +243,67 @@ export function createPhotosMock(): PhotosMockApi {
     }
   }
 
+  // Deterministic Yandex Disk mock items (included only when `sources` requests 'yandex')
+  const yandexItemsList: FeedItem[] = [];
+  for (let m = 0; m < totalMonths; m += 1) {
+    const curMonthIdx = startMonth - 1 + m;
+    const year = startYear + Math.floor(curMonthIdx / 12);
+    const month = (curMonthIdx % 12) + 1;
+    const monthStr = `${year}-${String(month).padStart(2, '0')}`;
+
+    for (let i = 0; i < 2; i += 1) {
+      const idx = m * 2 + i;
+      const isVideo = idx % 5 === 0;
+      const kind = isVideo ? 'video' : 'photo';
+      const name = isVideo ? `YD_VID_${monthStr}_${i}.mp4` : `YD_IMG_${monthStr}_${i}.jpg`;
+      const path = `/Фотокамера/${name}`;
+      const idStr = `yandex:${path}`;
+      const dateIso = new Date(Date.UTC(year, month - 1, 10 + i, 12, 0)).toISOString();
+      itemCreatedAt.set(idStr, dateIso);
+
+      yandexItemsList.push({
+        fileId: idStr,
+        hash: `yandex-md5-${idx}`,
+        name,
+        mime: isVideo ? 'video/mp4' : 'image/jpeg',
+        kind,
+        processed: false,
+        takenAt: dateIso,
+        localTakenAt: dateIso,
+        uploadedAt: dateIso,
+        modifiedAt: dateIso,
+        dateSource: 'exif',
+        width: 1600,
+        height: 1200,
+        durationSec: isVideo ? 30 : null,
+        bytes: 4_000_000,
+        folderId: '/Фотокамера',
+        favorite: false,
+        albumIds: [],
+        thumbhash: null,
+        share: null,
+        source: 'yandex',
+        previewSrc: svgUrl((idx * 47) % 360, 'YD', 256, 256),
+      });
+    }
+  }
+
   function getItemDate(item: FeedItem): string {
     return item.localTakenAt ?? itemCreatedAt.get(item.fileId) ?? '2025-01-01T00:00:00.000Z';
   }
 
   function filterItems(p: FeedParams): FeedItem[] {
-    return itemsList.filter((item) => {
+    const hasExplicitSources = Boolean(p.sources && p.sources.length > 0);
+    const includeQspace = !hasExplicitSources || p.sources!.includes('qspace');
+    const includeYandex =
+      hasExplicitSources && p.sources!.includes('yandex') && p.filter !== 'fav' && !p.albumId;
+
+    const pool: FeedItem[] = [
+      ...(includeQspace ? itemsList : []),
+      ...(includeYandex ? yandexItemsList : []),
+    ];
+
+    return pool.filter((item) => {
       if (!p.shared && item.share !== null) return false;
       if (p.filter === 'photo' && item.kind !== 'photo') return false;
       if (p.filter === 'video' && item.kind !== 'video') return false;
@@ -254,6 +311,33 @@ export function createPhotosMock(): PhotosMockApi {
       if (p.albumId && !item.albumIds.includes(p.albumId)) return false;
       return true;
     });
+  }
+
+  function buildSegments(items: FeedItem[]): FeedGroupSegment[] {
+    let ownCount = 0;
+    const shareGroups = new Map<string, { count: number; share: NonNullable<FeedItem['share']> }>();
+    for (const item of items) {
+      if (!item.share) {
+        ownCount += 1;
+      } else {
+        const key = item.share.rootFolderId;
+        const entry = shareGroups.get(key);
+        if (entry) {
+          entry.count += 1;
+        } else {
+          shareGroups.set(key, { count: 1, share: item.share });
+        }
+      }
+    }
+    const segments: FeedGroupSegment[] = [];
+    if (ownCount > 0) {
+      segments.push({ key: 'own', count: ownCount });
+    }
+    for (const key of Array.from(shareGroups.keys()).sort()) {
+      const entry = shareGroups.get(key)!;
+      segments.push({ key, count: entry.count, share: entry.share });
+    }
+    return segments;
   }
 
   function getItemKeysForLevel(item: FeedItem, level: SortKey, period: FeedPeriod): string[] {
@@ -407,12 +491,35 @@ export function createPhotosMock(): PhotosMockApi {
     });
 
     sortFeedItems(matched, p.sort);
+    if (p.sources && p.sources.length > 0) {
+      const own: FeedItem[] = [];
+      const sharedByRoot = new Map<string, FeedItem[]>();
+      for (const item of matched) {
+        if (!item.share) {
+          own.push(item);
+        } else {
+          const key = item.share.rootFolderId;
+          let list = sharedByRoot.get(key);
+          if (!list) {
+            list = [];
+            sharedByRoot.set(key, list);
+          }
+          list.push(item);
+        }
+      }
+      const ordered: FeedItem[] = [...own];
+      for (const key of Array.from(sharedByRoot.keys()).sort()) {
+        ordered.push(...sharedByRoot.get(key)!);
+      }
+      return ordered;
+    }
     return matched;
   }
 
   return {
     drive,
-    async summary(p: FeedParams): Promise<{ groups: FeedGroup[] }> {
+    async summary(p: FeedParams): Promise<FeedSummaryResponse> {
+      const hasExplicitSources = Boolean(p.sources && p.sources.length > 0);
       const filtered = filterItems(p);
       const level1: SortKey = p.levels[0] ?? 'date';
       const level2 = p.levels.length > 1 ? p.levels[1] : undefined;
@@ -483,6 +590,7 @@ export function createPhotosMock(): PhotosMockApi {
               count: subItems.length,
               ...(subFolder ? { folder: subFolder } : {}),
               ...(subAlbum ? { album: subAlbum } : {}),
+              ...(hasExplicitSources ? { segments: buildSegments(subItems) } : {}),
             });
           }
           sortGroups(subs, level2, p.sort, l2ItemsMap);
@@ -494,10 +602,21 @@ export function createPhotosMock(): PhotosMockApi {
           ...(folder ? { folder } : {}),
           ...(album ? { album } : {}),
           ...(subs ? { subs } : {}),
+          ...(!level2 && hasExplicitSources ? { segments: buildSegments(items) } : {}),
         });
       }
 
       sortGroups(groups, level1, p.sort, l1ItemsMap);
+      if (hasExplicitSources && p.sources!.includes('yandex')) {
+        return {
+          groups,
+          yandex: {
+            state: 'ready',
+            indexed: yandexItemsList.length,
+            lastFullAt: '2026-10-20T10:00:00.000Z',
+          },
+        };
+      }
       return { groups };
     },
 

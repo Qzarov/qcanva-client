@@ -4142,6 +4142,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/yandex-disk/media/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look up indexed Yandex Disk media items by path */
+        post: operations["YandexDiskController_mediaLookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/yandex-disk/media/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search indexed Yandex Disk media items by name or path */
+        get: operations["YandexDiskController_mediaSearch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/yandex-disk/meta": {
         parameters: {
             query?: never;
@@ -4283,6 +4317,23 @@ export interface paths {
         put?: never;
         /** A signed hub stream link for `<video src>` with Range support. */
         post: operations["YandexDiskController_streamLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/yandex-disk/thumb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cached Yandex Disk thumbnail image */
+        get: operations["YandexDiskController_thumb"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4671,6 +4722,9 @@ export interface components {
         };
         IssueMcpTokenDto: Record<string, never>;
         LoginDto: Record<string, never>;
+        MediaLookupDto: {
+            paths: string[];
+        };
         MemberDto: Record<string, never>;
         MoveDocumentDto: Record<string, never>;
         MoveFolderDto: Record<string, never>;
@@ -5031,6 +5085,45 @@ export interface components {
         WishlistPublicLinkDto: Record<string, never>;
         WishlistRevealDto: Record<string, never>;
         WishlistSettingsDto: Record<string, never>;
+        YandexFeedItemDto: {
+            albumIds: string[];
+            bytes: number;
+            /** @enum {string|null} */
+            dateSource: "exif" | "file" | null;
+            durationSec: number | null;
+            favorite: boolean;
+            fileId: string;
+            folderId: string | null;
+            hash: string;
+            height: number | null;
+            /** @enum {string} */
+            kind: "photo" | "video";
+            /** Format: date-time */
+            localTakenAt: string | null;
+            mime: string;
+            /** Format: date-time */
+            modifiedAt: string;
+            name: string;
+            previewSrc?: string;
+            processed: boolean;
+            share: components["schemas"]["YandexFeedItemShareDto"] | null;
+            /** @enum {string} */
+            source?: "qspace" | "yandex";
+            /** Format: date-time */
+            takenAt: string | null;
+            thumbUrl?: string;
+            thumbhash: string | null;
+            /** Format: date-time */
+            uploadedAt: string;
+            videoRendition: boolean;
+            width: number | null;
+        };
+        YandexFeedItemShareDto: {
+            ownerId: string;
+            ownerName: string;
+            rootFolderId: string;
+            rootName: string;
+        };
         YandexItemDto: {
             createdAt: string | null;
             deletedAt?: string | null;
@@ -5057,6 +5150,9 @@ export interface components {
             limit: number;
             offset: number;
             total: number;
+        };
+        YandexMediaFeedItemsResponseDto: {
+            items: components["schemas"]["YandexFeedItemDto"][];
         };
         YandexMediaListingResponseDto: {
             cached?: boolean;
@@ -11345,7 +11441,10 @@ export interface operations {
     };
     FeedController_items: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Comma-separated feed sources: qspace, yandex (default: qspace) */
+                sources?: unknown;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -11364,7 +11463,10 @@ export interface operations {
     };
     FeedController_summary: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Comma-separated feed sources: qspace, yandex (default: qspace) */
+                sources?: unknown;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -13949,6 +14051,53 @@ export interface operations {
             };
         };
     };
+    YandexDiskController_mediaLookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MediaLookupDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YandexMediaFeedItemsResponseDto"];
+                };
+            };
+        };
+    };
+    YandexDiskController_mediaSearch: {
+        parameters: {
+            query: {
+                /** @description Maximum items to return (1..200, default 100) */
+                limit?: number;
+                /** @description Search query (at least 2 characters) */
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YandexMediaFeedItemsResponseDto"];
+                };
+            };
+        };
+    };
     YandexDiskController_meta: {
         parameters: {
             query: {
@@ -14146,6 +14295,35 @@ export interface operations {
                         url: string;
                     };
                 };
+            };
+        };
+    };
+    YandexDiskController_thumb: {
+        parameters: {
+            query: {
+                path: string;
+                t: string;
+                size?: "S" | "M" | "L" | "XL";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Thumbnail image bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
