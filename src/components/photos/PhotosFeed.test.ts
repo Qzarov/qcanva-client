@@ -3464,5 +3464,140 @@ describe('PhotosFeed', () => {
       expect(summaryMock).toHaveBeenCalledTimes(callsAfterSwitch);
       w.unmount();
     });
+
+    it('notice row is rendered inline at top of scroller before sizer', async () => {
+      vi.useFakeTimers();
+      const items = Array.from({ length: 8 }, (_, i) => mkItem(i));
+      summaryMock.mockResolvedValue({
+        groups: [{ key: '2026-10', count: 8 }],
+        yandex: { state: 'indexing', indexed: 15, lastFullAt: null },
+      });
+      itemsAtMock.mockResolvedValue({ items });
+
+      const Feed = await load();
+      const w = mountFeed(Feed, { params: unifiedParams(), tileHeight: 160, aspectMode: 'square' });
+      await settle();
+
+      const scrollerEl = w.get('.pf-scroller').element as HTMLElement;
+      const noticeEl = w.get('[data-testid="yandex-status-bar"]').element as HTMLElement;
+      const sizerEl = w.get('.pf-sizer').element as HTMLElement;
+      expect(noticeEl.parentElement).toBe(scrollerEl);
+      expect(noticeEl.nextElementSibling).toBe(sizerEl);
+      w.unmount();
+    });
+
+    it('found-more chip is anchored at bottom of feed and hidden in selection mode', async () => {
+      vi.useFakeTimers();
+      const items = Array.from({ length: 8 }, (_, i) => mkItem(i));
+      summaryMock
+        .mockResolvedValueOnce({
+          groups: [{ key: '2026-10', count: 8 }],
+          yandex: { state: 'indexing', indexed: 8, lastFullAt: null },
+        })
+        .mockResolvedValueOnce({
+          groups: [{ key: '2026-10', count: 14 }],
+          yandex: { state: 'ready', indexed: 14, lastFullAt: '2026-12-12T10:00:00.000Z' },
+        });
+      itemsAtMock.mockResolvedValue({ items });
+
+      const Feed = await load();
+      const w = mountFeed(Feed, { params: unifiedParams(), tileHeight: 160, aspectMode: 'square' });
+      await settle();
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      await settle();
+
+      const feedEl = w.get('[data-testid="photos-feed"]').element as HTMLElement;
+      const scrollerEl = w.get('.pf-scroller').element as HTMLElement;
+      const chipEl = w.get('[data-testid="yandex-found-more-chip"]').element as HTMLElement;
+      expect(chipEl.parentElement).toBe(feedEl);
+      expect(scrollerEl.contains(chipEl)).toBe(false);
+
+      // Hidden while selection mode is active
+      await w.setProps({ selected: new Set(['f0']) });
+      await nextTick();
+      expect(w.find('[data-testid="yandex-found-more-chip"]').exists()).toBe(false);
+
+      // Reappears when selection is cleared
+      await w.setProps({ selected: new Set() });
+      await nextTick();
+      expect(w.find('[data-testid="yandex-found-more-chip"]').exists()).toBe(true);
+      w.unmount();
+    });
+
+    it('found-more chip stays visible when refresh fails', async () => {
+      vi.useFakeTimers();
+      const items = Array.from({ length: 8 }, (_, i) => mkItem(i));
+      summaryMock
+        .mockResolvedValueOnce({
+          groups: [{ key: '2026-10', count: 8 }],
+          yandex: { state: 'indexing', indexed: 8, lastFullAt: null },
+        })
+        .mockResolvedValueOnce({
+          groups: [{ key: '2026-10', count: 13 }],
+          yandex: { state: 'ready', indexed: 13, lastFullAt: '2026-12-12T10:00:00.000Z' },
+        })
+        .mockRejectedValueOnce(new Error('network error'));
+      itemsAtMock.mockResolvedValue({ items });
+
+      const Feed = await load();
+      const w = mountFeed(Feed, { params: unifiedParams(), tileHeight: 160, aspectMode: 'square' });
+      await settle();
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      await settle();
+
+      const chip = w.get('[data-testid="yandex-found-more-chip"]');
+      expect(chip.text()).toContain('Найдено ещё 5 — обновить');
+
+      await chip.trigger('click');
+      await settle();
+
+      const chipAfter = w.find('[data-testid="yandex-found-more-chip"]');
+      expect(chipAfter.exists()).toBe(true);
+      expect(chipAfter.text()).toContain('Найдено ещё 5 — обновить');
+      expect((chipAfter.element as HTMLButtonElement).disabled).toBe(false);
+      w.unmount();
+    });
+
+    it('found-more chip and yandex status clear immediately on params change', async () => {
+      vi.useFakeTimers();
+      const items = Array.from({ length: 8 }, (_, i) => mkItem(i));
+      let resolveNext!: (v: FeedSummaryResponse) => void;
+      summaryMock
+        .mockResolvedValueOnce({
+          groups: [{ key: '2026-10', count: 8 }],
+          yandex: { state: 'indexing', indexed: 8, lastFullAt: null },
+        })
+        .mockResolvedValueOnce({
+          groups: [{ key: '2026-10', count: 12 }],
+          yandex: { state: 'indexing', indexed: 12, lastFullAt: null },
+        })
+        .mockImplementationOnce(
+          () =>
+            new Promise<FeedSummaryResponse>((r) => {
+              resolveNext = r;
+            }),
+        );
+      itemsAtMock.mockResolvedValue({ items });
+
+      const Feed = await load();
+      const w = mountFeed(Feed, { params: unifiedParams(), tileHeight: 160, aspectMode: 'square' });
+      await settle();
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      await settle();
+      expect(w.find('[data-testid="yandex-indexing-banner"]').exists()).toBe(true);
+      expect(w.find('[data-testid="yandex-found-more-chip"]').exists()).toBe(true);
+
+      await w.setProps({ params: params({ filter: 'photo', sources: ['qspace', 'yandex'] }) });
+      await nextTick();
+      expect(w.find('[data-testid="yandex-indexing-banner"]').exists()).toBe(false);
+      expect(w.find('[data-testid="yandex-found-more-chip"]').exists()).toBe(false);
+
+      resolveNext({ groups: [{ key: '2026-10', count: 4 }], yandex: { state: 'ready', indexed: 12, lastFullAt: '2026-12-12T10:00:00.000Z' } });
+      await settle();
+      w.unmount();
+    });
   });
 });

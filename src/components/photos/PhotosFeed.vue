@@ -1854,17 +1854,20 @@ const isUnifiedYandexFeed = computed(
 const yandexStatus = ref<FeedYandexStatus | null>(null);
 const foundMoreCount = ref(0);
 const yandexRetrying = ref(false);
+const foundMoreRefreshing = ref(false);
+const yandexNoticeEl = ref<HTMLElement | null>(null);
 let appliedSummaryTotal = 0;
 let yandexPollTimer: ReturnType<typeof setTimeout> | null = null;
 let yandexPollEpoch = 0;
 let yandexPollInFlight = false;
 
-const showYandexStatusBar = computed(
+const showYandexNotice = computed(
   () =>
     isUnifiedYandexFeed.value &&
-    (yandexStatus.value?.state === 'indexing' ||
-      yandexStatus.value?.state === 'error' ||
-      foundMoreCount.value > 0),
+    (yandexStatus.value?.state === 'indexing' || yandexStatus.value?.state === 'error'),
+);
+const showFoundMoreChip = computed(
+  () => isUnifiedYandexFeed.value && foundMoreCount.value > 0 && !showCheckmarks.value,
 );
 const yandexIndexingLabel = computed(() =>
   t('photosYandexIndexing').replace('{n}', String(yandexStatus.value?.indexed ?? 0)),
@@ -1894,6 +1897,13 @@ function stopYandexPoll(): void {
   yandexPollInFlight = false;
 }
 
+function resetYandexStatusState(): void {
+  stopYandexPoll();
+  yandexStatus.value = null;
+  foundMoreCount.value = 0;
+  yandexRetrying.value = false;
+}
+
 function shouldPollYandex(): boolean {
   return isUnifiedYandexFeed.value && yandexStatus.value?.state === 'indexing';
 }
@@ -1911,7 +1921,17 @@ function applyPolledSummary(res: { groups: FeedGroup[]; yandex?: FeedYandexStatu
   const nextTotal = sumFeedGroupCounts(res.groups);
   const delta = nextTotal - appliedSummaryTotal;
   foundMoreCount.value = delta > 0 ? delta : 0;
+  const wasNoticeVisible = showYandexNotice.value;
+  const noticeH = wasNoticeVisible ? (yandexNoticeEl.value?.offsetHeight ?? 0) : 0;
   yandexStatus.value = res.yandex ?? null;
+  if (wasNoticeVisible && !showYandexNotice.value && noticeH > 0) {
+    void nextTick(() => {
+      const el = scroller.value;
+      if (el && el.scrollTop > 0) {
+        setScroll(Math.max(0, el.scrollTop - noticeH));
+      }
+    });
+  }
   if (res.yandex?.state === 'indexing') {
     scheduleYandexPoll();
   } else {
@@ -1957,13 +1977,20 @@ async function retryYandexSummary(): Promise<void> {
   } catch {
     // Keep error banner visible so the user can retry again.
   } finally {
-    yandexRetrying.value = false;
+    if (myPollEpoch === yandexPollEpoch) {
+      yandexRetrying.value = false;
+    }
   }
 }
 
-function onFoundMoreRefresh(): void {
-  foundMoreCount.value = 0;
-  void refresh();
+async function onFoundMoreRefresh(): Promise<void> {
+  if (foundMoreRefreshing.value) return;
+  foundMoreRefreshing.value = true;
+  try {
+    await refresh();
+  } finally {
+    foundMoreRefreshing.value = false;
+  }
 }
 
 function onVisibilityChange(): void {
@@ -1978,19 +2005,14 @@ function onVisibilityChange(): void {
 
 watch(isUnifiedYandexFeed, (active) => {
   if (!active) {
-    stopYandexPoll();
-    yandexStatus.value = null;
-    foundMoreCount.value = 0;
-    yandexRetrying.value = false;
+    resetYandexStatusState();
   }
 });
 
 async function refresh(): Promise<void> {
   stopYandexPoll();
   if (props.externalItems !== null) {
-    yandexStatus.value = null;
-    foundMoreCount.value = 0;
-    yandexRetrying.value = false;
+    resetYandexStatusState();
     thumbFailed.clear();
     thumbFallbackHashes.clear();
     visibleTaskItems = new Map();
@@ -3126,6 +3148,7 @@ watch(
   () => JSON.stringify(props.params),
   () => {
     clearScrollTimers();
+    resetYandexStatusState();
     void refresh();
   },
 );
@@ -3576,53 +3599,9 @@ onBeforeUnmount(() => {
       'sel-on': showCheckmarks,
       'is-marquee': isMarqueeActive,
       'headroom-hidden': effectiveHeadroomHidden,
-      'has-yandex-bar': showYandexStatusBar,
     }"
     data-testid="photos-feed"
   >
-    <div
-      v-if="showYandexStatusBar"
-      class="pf-yandex-bar"
-      data-testid="yandex-status-bar"
-    >
-      <div
-        v-if="yandexStatus?.state === 'indexing'"
-        class="pf-yandex-banner"
-        role="status"
-        aria-live="polite"
-        data-testid="yandex-indexing-banner"
-      >
-        <span class="pf-loading-more-dot" aria-hidden="true"></span>
-        <span class="pf-yandex-text">{{ yandexIndexingLabel }}</span>
-      </div>
-      <div
-        v-else-if="yandexStatus?.state === 'error'"
-        class="pf-yandex-banner is-error"
-        role="alert"
-        data-testid="yandex-error-banner"
-      >
-        <span class="pf-yandex-text">{{ t('photosYandexIndexError') }}</span>
-        <button
-          type="button"
-          class="pf-yandex-btn"
-          :disabled="yandexRetrying"
-          data-testid="yandex-retry-btn"
-          @click="retryYandexSummary"
-        >
-          {{ t('photosRetry') }}
-        </button>
-      </div>
-      <button
-        v-if="foundMoreCount > 0"
-        type="button"
-        class="pf-yandex-chip"
-        data-testid="yandex-found-more-chip"
-        @click="onFoundMoreRefresh"
-      >
-        {{ yandexFoundMoreLabel }}
-      </button>
-    </div>
-
     <Transition name="pf-pinch-hud-fade">
       <div
         v-if="pinchHudVisible"
@@ -3658,10 +3637,9 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="pf-body">
-      <div
-        ref="scroller"
-        class="pf-scroller"
+    <div
+      ref="scroller"
+      class="pf-scroller"
       tabindex="-1"
       @scroll.passive="onScroll"
       @wheel="onWheel"
@@ -3669,6 +3647,41 @@ onBeforeUnmount(() => {
       @pointerdown="onScrollerPointerDown"
       @keydown="cancelPending"
     >
+      <div
+        v-if="showYandexNotice"
+        ref="yandexNoticeEl"
+        class="pf-yandex-notice"
+        data-testid="yandex-status-bar"
+      >
+        <div
+          v-if="yandexStatus?.state === 'indexing'"
+          class="pf-yandex-banner"
+          role="status"
+          aria-live="polite"
+          data-testid="yandex-indexing-banner"
+        >
+          <span class="pf-loading-more-dot" aria-hidden="true"></span>
+          <span class="pf-yandex-text">{{ yandexIndexingLabel }}</span>
+        </div>
+        <div
+          v-else-if="yandexStatus?.state === 'error'"
+          class="pf-yandex-banner is-error"
+          role="alert"
+          data-testid="yandex-error-banner"
+        >
+          <span class="pf-yandex-text">{{ t('photosYandexIndexError') }}</span>
+          <button
+            type="button"
+            class="pf-yandex-btn"
+            :disabled="yandexRetrying"
+            data-testid="yandex-retry-btn"
+            @click="retryYandexSummary"
+          >
+            {{ t('photosRetry') }}
+          </button>
+        </div>
+      </div>
+
       <div ref="sizer" class="pf-sizer" :style="{ height: `${layout.totalHeight}px` }">
         <template v-for="row in visible" :key="rowKey(row)">
           <div
@@ -3851,15 +3864,25 @@ onBeforeUnmount(() => {
       }"
     ></div>
 
-      <PhotosScrubber
-        v-if="groups.length > 0"
-        :groups="scrubGroups"
-        :kind="level1 === 'date' ? 'date' : 'other'"
-        :current="scrubCurrent"
-        :hover-label="hoverLabel"
-        @jump="onJump"
-      />
-    </div>
+    <PhotosScrubber
+      v-if="groups.length > 0"
+      :groups="scrubGroups"
+      :kind="level1 === 'date' ? 'date' : 'other'"
+      :current="scrubCurrent"
+      :hover-label="hoverLabel"
+      @jump="onJump"
+    />
+
+    <button
+      v-if="showFoundMoreChip"
+      type="button"
+      class="pf-yandex-chip"
+      :disabled="foundMoreRefreshing"
+      data-testid="yandex-found-more-chip"
+      @click="onFoundMoreRefresh"
+    >
+      {{ yandexFoundMoreLabel }}
+    </button>
   </div>
 </template>
 
@@ -3867,40 +3890,21 @@ onBeforeUnmount(() => {
 .pf {
   position: relative;
   display: flex;
-  flex-direction: column;
   min-height: 0;
   height: 100%;
   color: var(--ui-text);
 }
-.pf-body {
-  position: relative;
-  display: flex;
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 0;
-}
-.pf-yandex-bar {
-  position: relative;
-  z-index: 9;
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 8px;
-  margin-top: calc(var(--dp-top-h, 50px) + var(--dp-strip-h, 0px));
-  padding: 6px 12px;
+.pf-yandex-notice {
+  margin: 4px 4px 6px;
+  padding: 6px 210px 6px 12px;
   min-height: 36px;
   box-sizing: border-box;
-  border-bottom: 1px solid var(--ui-border);
+  border-radius: 8px;
+  border: 1px solid var(--ui-border);
   background: var(--ui-surface-subtle);
   color: var(--ui-text-secondary);
   font-size: 12.5px;
   line-height: 1.3;
-  transition: margin-top 0.22s ease;
-}
-.pf.headroom-hidden .pf-yandex-bar {
-  margin-top: 0;
 }
 .pf-yandex-banner {
   display: inline-flex;
@@ -3923,8 +3927,8 @@ onBeforeUnmount(() => {
   justify-content: center;
   flex: none;
   max-width: 100%;
-  min-height: 26px;
-  padding: 3px 10px;
+  min-height: 28px;
+  padding: 4px 12px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 500;
@@ -3937,23 +3941,48 @@ onBeforeUnmount(() => {
   background: var(--ui-glass-btn-bg, var(--ui-surface-solid));
   color: var(--ui-text);
 }
-.pf-yandex-btn:disabled {
+.pf-yandex-btn:disabled,
+.pf-yandex-chip:disabled {
   opacity: 0.6;
   cursor: default;
 }
 .pf-yandex-chip {
-  border: 1px solid color-mix(in srgb, var(--ui-brand) 42%, var(--ui-border));
-  background: color-mix(in srgb, var(--ui-brand) 14%, var(--ui-surface-solid));
+  position: absolute;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 18;
+  max-width: calc(100% - 24px);
+  border: 1px solid color-mix(in srgb, var(--ui-brand) 48%, var(--ui-glass-border, var(--ui-border)));
+  background: var(--ui-glass-tint, transparent), var(--ui-surface-solid);
+  backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.2);
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.2);
+  box-shadow: var(--ui-glass-surface-shadow, 0 8px 24px rgba(0, 0, 0, 0.24));
   color: var(--ui-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .pf-yandex-btn:hover:not(:disabled),
-.pf-yandex-chip:hover {
+.pf-yandex-chip:hover:not(:disabled) {
   border-color: var(--ui-brand);
 }
 .pf-yandex-btn:focus-visible,
 .pf-yandex-chip:focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
+}
+@media (max-width: 640px) {
+  .pf-yandex-notice {
+    padding-right: 130px;
+  }
+}
+@media (pointer: coarse) {
+  .pf-yandex-btn,
+  .pf-yandex-chip {
+    min-height: 44px;
+    padding: 8px 16px;
+  }
 }
 .pf-scroller {
   position: relative;
@@ -3966,9 +3995,6 @@ onBeforeUnmount(() => {
   user-select: none;
   -webkit-user-select: none;
   outline: none;
-}
-.pf.has-yandex-bar .pf-scroller {
-  padding-top: 4px;
 }
 .pf.is-marquee,
 .pf.is-marquee * {
@@ -4469,8 +4495,8 @@ onBeforeUnmount(() => {
 .is-android-app .pf.headroom-hidden .pf-stick {
   top: env(safe-area-inset-top, 0px);
 }
-.is-android-app .pf.headroom-hidden .pf-yandex-bar {
-  margin-top: env(safe-area-inset-top, 0px);
+.is-android-app .pf-yandex-chip {
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
 }
 .is-android-app .pf-scroller {
   padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
