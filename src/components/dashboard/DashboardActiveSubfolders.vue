@@ -60,7 +60,7 @@ import { isFolderWritable } from '../../dashboard/folder-paths';
 
 type SubfolderItem = { id: string; name: string; role?: string | null; count?: number | string; latest?: string | null };
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   subfolders: SubfolderItem[];
   activeFolderEmpty: boolean;
   hasActiveFilter: boolean;
@@ -69,7 +69,9 @@ const props = defineProps<{
   formatDate: (value: string) => string;
   selectedKeys?: readonly string[];
   buildGroupDragEntries?: (keys: readonly string[]) => GroupDragEntry[];
-}>();
+}>(), {
+  canAcceptFiles: undefined,
+});
 const emit = defineEmits<{
   select: [id: string];
   'select-item': [id: string, event: MouseEvent];
