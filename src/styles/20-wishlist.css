@@ -24,7 +24,7 @@
   scrollbar-color: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36)) transparent;
 }
 .ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal.wl-modal-wide { width: min(560px, 100%); }
-.ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal.wl-modal-share-wide { width: min(840px, calc(100vw - 32px)); }
+.ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal.wl-modal-share-wide { width: min(920px, calc(100vw - 32px)); }
 
 .wl-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .wl-modal-head h2 { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
@@ -220,7 +220,7 @@
 
 .wl-share-split {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 180px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 176px minmax(0, 1fr);
   align-items: stretch;
   gap: 0;
 }
@@ -351,11 +351,14 @@
   border-top: 1px solid var(--ui-modal-divider, var(--ui-border));
 }
 .wl-share-private-box {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 12px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  padding: 18px 14px;
   border-radius: 11px;
   border: 1px dashed var(--ui-modal-border, var(--ui-border));
   background: var(--ui-surface-subtle);
@@ -378,7 +381,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 0 12px;
+  padding: 0 10px;
   gap: 10px;
 }
 .wl-share-axis-line {
@@ -394,7 +397,7 @@
   justify-content: center;
   gap: 9px;
   width: 100%;
-  padding: 14px 12px 12px;
+  padding: 14px 10px 12px;
   border-radius: 16px;
   border: 1px solid var(--ui-modal-border, var(--ui-border));
   background: var(--ui-modal-surface, var(--ui-surface-solid));
@@ -500,6 +503,9 @@
   line-height: 1.2;
   white-space: nowrap;
 }
+.wl-pill-icon {
+  flex-shrink: 0;
+}
 .wl-share-copy-pill--public {
   background: var(--ui-glass-accent-bg, var(--ui-brand-soft));
   color: var(--ui-glass-accent-text, var(--ui-success-foreground));
@@ -539,10 +545,20 @@
   background: var(--ui-surface-subtle);
 }
 .wl-members { display: flex; flex-direction: column; gap: 6px; }
-.wl-member { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--ui-modal-border, var(--ui-border)); background: var(--ui-surface-subtle); font-size: 13px; }
-.wl-member-who { min-width: 0; display: flex; flex-direction: column; }
-.wl-member-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.wl-member small { display: block; color: var(--ui-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wl-member { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 8px; padding: 10px 11px; border-radius: 10px; border: 1px solid var(--ui-modal-border, var(--ui-border)); background: var(--ui-surface-subtle); font-size: 13px; }
+.wl-member-who { grid-column: 1 / -1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.wl-member-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.wl-member small { display: block; color: var(--ui-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.wl-member > .wl-role {
+  justify-self: start;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--ui-modal-surface, var(--ui-surface));
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ui-text-secondary);
+}
 
 .wl-share-readonly {
   display: flex;
@@ -565,6 +581,11 @@
 @media (max-width: 759px) {
   .ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal.wl-modal-share-wide {
     width: 100%;
+  }
+  .wl-toggle {
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: flex-end;
   }
   .wl-share-split {
     grid-template-columns: minmax(0, 1fr);
@@ -609,8 +630,6 @@
   .ui-modal-backdrop.wl-modal-backdrop { --ui-modal-padding: 8px; }
   .ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal { padding: 16px; }
   .wl-invite-row { grid-template-columns: 1fr; }
-  .wl-member { grid-template-columns: 1fr auto; }
-  .wl-member > .wl-role { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

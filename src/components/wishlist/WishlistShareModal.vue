@@ -113,8 +113,8 @@
               :class="isPublicCopyActive ? 'wl-share-copy-pill--public' : 'wl-share-copy-pill--private'"
               data-testid="wl-share-copy-status-pill"
             >
-              <Globe v-if="isPublicCopyActive" :size="11" aria-hidden="true" />
-              <Lock v-else :size="11" aria-hidden="true" />
+              <Globe v-if="isPublicCopyActive" :size="12" class="wl-pill-icon" aria-hidden="true" />
+              <Lock v-else :size="12" class="wl-pill-icon" aria-hidden="true" />
               <span>{{ isPublicCopyActive ? t('shareCopyBadgePublic') : t('shareCopyBadgeInvited') }}</span>
             </span>
             <span v-if="compactCopyUrl" class="wl-share-copy-url">{{ compactCopyUrl }}</span>
@@ -209,8 +209,8 @@
             :class="isPublicCopyActive ? 'wl-share-copy-pill--public' : 'wl-share-copy-pill--private'"
             data-testid="wl-share-copy-status-pill"
           >
-            <Globe v-if="isPublicCopyActive" :size="11" aria-hidden="true" />
-            <Lock v-else :size="11" aria-hidden="true" />
+            <Globe v-if="isPublicCopyActive" :size="12" class="wl-pill-icon" aria-hidden="true" />
+            <Lock v-else :size="12" class="wl-pill-icon" aria-hidden="true" />
             <span>{{ isPublicCopyActive ? t('shareCopyBadgePublic') : t('shareCopyBadgeInvited') }}</span>
           </span>
         </span>

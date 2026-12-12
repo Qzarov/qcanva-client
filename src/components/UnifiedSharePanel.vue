@@ -415,8 +415,8 @@
                       :class="publicLinkEnabled ? 'usp-copy-hub-pill--public' : 'usp-copy-hub-pill--private'"
                       data-testid="usp-copy-status-pill"
                     >
-                      <Globe v-if="publicLinkEnabled" :size="11" aria-hidden="true" />
-                      <Lock v-else :size="11" aria-hidden="true" />
+                      <Globe v-if="publicLinkEnabled" :size="12" class="usp-pill-icon" aria-hidden="true" />
+                      <Lock v-else :size="12" class="usp-pill-icon" aria-hidden="true" />
                       <span>{{ publicLinkEnabled ? t('shareCopyBadgePublic') : t('shareCopyBadgeInvited') }}</span>
                     </span>
                     <span v-if="compactCopyUrl" class="usp-copy-hub-url">{{ compactCopyUrl }}</span>
@@ -1211,7 +1211,7 @@ onBeforeUnmount(() => {
 }
 
 .usp-panel {
-  width: min(860px, calc(100vw - 32px));
+  width: min(920px, calc(100vw - 32px));
   max-height: min(86dvh, 720px);
   display: flex;
   flex-direction: column;
@@ -1473,7 +1473,7 @@ onBeforeUnmount(() => {
 /* Main two-column split + centered Copy-Link axis */
 .usp-split {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 184px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 176px minmax(0, 1fr);
   align-items: stretch;
   gap: 0;
 }
@@ -1614,11 +1614,14 @@ onBeforeUnmount(() => {
 
 /* Private-only calm empty state (Public Link OFF) */
 .usp-private-state {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
   gap: 10px;
-  padding: 14px;
+  padding: 20px 16px;
   margin-top: 2px;
   border-radius: 12px;
   border: 1px dashed var(--ui-modal-border, var(--ui-border));
@@ -1658,7 +1661,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 0 12px;
+  padding: 0 10px;
   gap: 10px;
 }
 
@@ -1676,7 +1679,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   gap: 9px;
   width: 100%;
-  padding: 15px 12px 13px;
+  padding: 15px 10px 13px;
   border-radius: 16px;
   border: 1px solid var(--ui-modal-border, var(--ui-border));
   background: var(--ui-modal-surface, var(--ui-surface-solid));
@@ -1778,6 +1781,10 @@ onBeforeUnmount(() => {
   line-height: 1.2;
   white-space: nowrap;
   transition: background-color 180ms ease, color 180ms ease;
+}
+
+.usp-pill-icon {
+  flex-shrink: 0;
 }
 
 .usp-copy-hub-pill--public {
@@ -1884,7 +1891,8 @@ onBeforeUnmount(() => {
 }
 
 .usp-input,
-.usp-select {
+.usp-select,
+:deep(.contact-email-field > input) {
   box-sizing: border-box;
   width: 100%;
   min-height: 38px;
@@ -1898,8 +1906,14 @@ onBeforeUnmount(() => {
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
+.usp-input::placeholder,
+:deep(.contact-email-field > input)::placeholder {
+  color: var(--ui-text-muted);
+}
+
 .usp-input:focus,
-.usp-select:focus {
+.usp-select:focus,
+:deep(.contact-email-field > input:focus) {
   outline: none;
   border-color: var(--ui-glass-accent-border, var(--ui-focus));
   box-shadow: 0 0 0 3px var(--ui-glass-accent-bg, rgba(32, 207, 69, 0.14));
@@ -2157,7 +2171,13 @@ onBeforeUnmount(() => {
   font-size: 12.5px;
 }
 
-.usp-btn-primary:disabled,
+.usp-btn-primary:disabled {
+  background: var(--ui-surface-subtle);
+  border-color: var(--ui-modal-border, var(--ui-border));
+  color: var(--ui-text-muted);
+  cursor: not-allowed;
+}
+
 .usp-btn-secondary:disabled,
 .usp-btn-danger:disabled,
 .usp-btn-danger-ghost:disabled,
@@ -2203,25 +2223,27 @@ onBeforeUnmount(() => {
 }
 
 .usp-grant-item {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 10px 11px;
   border-radius: 10px;
   background: var(--ui-surface-subtle);
   border: 1px solid var(--ui-modal-border, var(--ui-border));
 }
 
 .usp-grant-who {
-  flex: 1;
+  grid-column: 1 / -1;
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 1px;
 }
 
 .usp-grant-name {
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 550;
   color: var(--ui-text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2229,7 +2251,7 @@ onBeforeUnmount(() => {
 }
 
 .usp-grant-email {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ui-text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2237,18 +2259,19 @@ onBeforeUnmount(() => {
 }
 
 .usp-grant-item-role {
-  width: auto;
-  min-width: 104px;
+  width: 100%;
+  min-width: 0;
   min-height: 34px;
   padding: 4px 8px;
-  font-size: 12px;
+  font-size: 12.5px;
 }
 
 .usp-grant-role-pill {
+  justify-self: start;
   font-size: 12px;
   font-weight: 500;
   color: var(--ui-text-secondary);
-  padding: 4px 8px;
+  padding: 4px 9px;
   border-radius: 999px;
   background: var(--ui-modal-surface, var(--ui-surface));
 }
@@ -2404,6 +2427,12 @@ onBeforeUnmount(() => {
     padding: 10px 14px 12px;
   }
 
+  .usp-switch {
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: flex-end;
+  }
+
   .usp-close-btn,
   .usp-yandex-copy-btn,
   .usp-btn-primary,
@@ -2415,6 +2444,7 @@ onBeforeUnmount(() => {
   .usp-checkbox,
   .usp-input,
   .usp-select,
+  :deep(.contact-email-field > input),
   .usp-icon-danger-btn {
     min-height: 44px;
   }
