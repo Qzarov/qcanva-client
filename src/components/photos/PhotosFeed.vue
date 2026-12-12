@@ -916,6 +916,7 @@ function loadChunk(group: string, sub: string | undefined, chunk: number): Promi
   const my = epoch;
   const params = appliedParams.value;
   const current = (): boolean => my === epoch && params === appliedParams.value;
+  const isActiveRun = (): boolean => current() && inflight.get(ck) === run;
   let run: Promise<void> | undefined;
   run = (async () => {
     await Promise.resolve();
@@ -929,7 +930,7 @@ function loadChunk(group: string, sub: string | undefined, chunk: number): Promi
             offset > 0 ? encodeFeedOffsetCursor(offset) : null,
             FEED_CHUNK_SIZE,
           );
-      if (!current() || inflight.get(ck) !== run) return;
+      if (!isActiveRun()) return;
       const nextUnits = new Map(units.value);
       const curUnit = nextUnits.get(key);
       const nextChunks = new Map(curUnit?.chunks ?? []);
@@ -940,14 +941,16 @@ function loadChunk(group: string, sub: string | undefined, chunk: number): Promi
       relayout();
       emit('units-loaded');
     } catch {
-      if (current()) {
+      if (isActiveRun()) {
         failed.add(ck);
         if (supplementaryByUnit.value.has(key)) relayout();
         else checkFirstScreenReady();
       }
     } finally {
-      if (inflight.get(ck) === run) inflight.delete(ck);
-      if (current()) ensureLoaded();
+      if (inflight.get(ck) === run) {
+        inflight.delete(ck);
+        if (current()) ensureLoaded();
+      }
     }
   })();
   inflight.set(ck, run);
@@ -3201,34 +3204,33 @@ function removeItems(fileIds: string[]): void {
     }
 
     // Chunk keys are absolute offsets: after a removal in chunk c, later chunks shift by unitDiff.
-    // Top up chunk c to FEED_CHUNK_SIZE from contiguous loaded chunks (so no gap appears at the
-    // end of chunk c) and drop all chunks > c so ensureLoaded refetches them at shifted offsets.
-    // If chunk c cannot be filled to FEED_CHUNK_SIZE and more items follow, drop chunk c too.
+    // Top up chunk c to its exact new expected length from contiguous loaded donor chunks (handling
+    // boundary crossings where nextCount shrinks into chunk c as well as full chunks) and drop all
+    // chunks > c so ensureLoaded refetches them at shifted offsets. If chunk c cannot reach its
+    // expected length, drop chunk c too so it is refetched cleanly.
     const nextChunks = new Map<number, FeedItem[]>();
     for (const c of sortedChunkKeys) {
       if (c < firstTouched) nextChunks.set(c, filteredByChunk.get(c)!);
     }
-    const isLastChunk = (firstTouched + 1) * FEED_CHUNK_SIZE >= nextCount;
+    const expectedLen = Math.min(FEED_CHUNK_SIZE, nextCount - firstTouched * FEED_CHUNK_SIZE);
     let dropFrom = firstTouched + 1;
-    if (nextCount > 0) {
+    if (expectedLen > 0) {
       const touchedList = filteredByChunk.get(firstTouched) ?? [];
-      if (isLastChunk) {
-        if (touchedList.length > 0) nextChunks.set(firstTouched, touchedList);
-      } else {
-        const topped = [...touchedList];
-        let donorChunk = firstTouched + 1;
-        while (topped.length < FEED_CHUNK_SIZE && filteredByChunk.has(donorChunk)) {
-          const donor = filteredByChunk.get(donorChunk)!;
-          const take = Math.min(FEED_CHUNK_SIZE - topped.length, donor.length);
-          for (let i = 0; i < take; i++) topped.push(donor[i]!);
-          donorChunk += 1;
-        }
-        if (topped.length === FEED_CHUNK_SIZE) {
-          nextChunks.set(firstTouched, topped);
-        } else {
-          dropFrom = firstTouched;
-        }
+      const topped = [...touchedList];
+      let donorChunk = firstTouched + 1;
+      while (topped.length < expectedLen && filteredByChunk.has(donorChunk)) {
+        const donor = filteredByChunk.get(donorChunk)!;
+        const take = Math.min(expectedLen - topped.length, donor.length);
+        for (let i = 0; i < take; i++) topped.push(donor[i]!);
+        donorChunk += 1;
       }
+      if (topped.length === expectedLen) {
+        nextChunks.set(firstTouched, topped);
+      } else {
+        dropFrom = firstTouched;
+      }
+    } else {
+      dropFrom = firstTouched;
     }
     const prefix = `${key}#`;
     for (const ck of [...inflight.keys()]) {

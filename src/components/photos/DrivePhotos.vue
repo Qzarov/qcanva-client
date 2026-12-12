@@ -3640,6 +3640,9 @@ async function deleteYandexIds(ids: string[]): Promise<boolean> {
       focusedItemCache.value = null;
     }
     if (panelId.value && removedIds.has(panelId.value)) panelId.value = null;
+    if (searchItems.value.some((i) => removedIds.has(i.fileId))) {
+      searchItems.value = searchItems.value.filter((i) => !removedIds.has(i.fileId));
+    }
     if (props.externalYandexPath) {
       void loadYandexMedia(props.externalYandexPath, true);
     } else {

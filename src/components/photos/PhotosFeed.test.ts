@@ -3126,4 +3126,67 @@ describe('PhotosFeed', () => {
     await settle();
     w.unmount();
   });
+
+  it('removeItems crossing a chunk boundary (401 -> 399) tops up chunk 0, refetches chunk 1, and loses no items', async () => {
+    const allBefore = Array.from({ length: 401 }, (_, i) => mkItem(i));
+    const removed = new Set(['f3', 'f7']);
+    const allAfter = allBefore.filter((it) => !removed.has(it.fileId));
+    let deleted = false;
+    summaryMock.mockResolvedValue({
+      groups: [{ key: '2026-10', count: 401 }],
+    });
+    itemsAtMock.mockImplementation(async (_p, _g, _s, offset, limit = 200) => {
+      const src = deleted ? allAfter : allBefore;
+      return { items: src.slice(offset, offset + limit) };
+    });
+
+    const Feed = await load();
+    const w = mountFeed(Feed, { tileHeight: 160, aspectMode: 'square' });
+    await settle();
+    // Scroll through middle and bottom so chunks 0, 1, and 2 are all loaded
+    const bottom = bottomOf(w);
+    await scrollTo(w, Math.floor(bottom / 2));
+    await scrollTo(w, bottom);
+    expect(itemsAtMock.mock.calls.filter((c) => c[3] === 200)).toHaveLength(1);
+    expect(itemsAtMock.mock.calls.filter((c) => c[3] === 400)).toHaveLength(1);
+
+    deleted = true;
+    (w.vm as unknown as { removeItems: (ids: string[]) => void }).removeItems(['f3', 'f7']);
+    await settle();
+    await scrollTo(w, bottomOf(w));
+
+    expect(itemsAtMock.mock.calls.filter((c) => c[3] === 200)).toHaveLength(2);
+    const ordered = (w.vm as unknown as { orderedItems: () => FeedItem[] }).orderedItems();
+    expect(ordered).toHaveLength(399);
+    expect(ordered.map((it) => it.fileId)).toEqual(allAfter.map((it) => it.fileId));
+    expect(ordered[398]!.fileId).toBe('f400');
+    w.unmount();
+  });
+
+  it('removeItems shrinking unit into chunk 0 (201 -> 199) pulls f200 from chunk 1 without losing it', async () => {
+    const allBefore = Array.from({ length: 201 }, (_, i) => mkItem(i));
+    const removed = new Set(['f1', 'f2']);
+    const allAfter = allBefore.filter((it) => !removed.has(it.fileId));
+    summaryMock.mockResolvedValue({
+      groups: [{ key: '2026-10', count: 201 }],
+    });
+    itemsAtMock.mockImplementation(async (_p, _g, _s, offset, limit = 200) => ({
+      items: allBefore.slice(offset, offset + limit),
+    }));
+
+    const Feed = await load();
+    const w = mountFeed(Feed, { tileHeight: 160, aspectMode: 'square' });
+    await settle();
+    await scrollTo(w, bottomOf(w));
+    expect(itemsAtMock.mock.calls.filter((c) => c[3] === 200)).toHaveLength(1);
+
+    (w.vm as unknown as { removeItems: (ids: string[]) => void }).removeItems(['f1', 'f2']);
+    await settle();
+
+    const ordered = (w.vm as unknown as { orderedItems: () => FeedItem[] }).orderedItems();
+    expect(ordered).toHaveLength(199);
+    expect(ordered.map((it) => it.fileId)).toEqual(allAfter.map((it) => it.fileId));
+    expect(ordered[198]!.fileId).toBe('f200');
+    w.unmount();
+  });
 });
