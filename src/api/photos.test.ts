@@ -494,24 +494,26 @@ describe('photos API', () => {
       share: null,
     };
 
-    const ownUrl = thumbSrcFor({
+    const ownItem: FeedItem = {
       ...baseItem,
       source: 'qspace',
       thumbUrl: '/api/media/hash-1/rendition?size=thumbnail&t=daily-tok',
-    });
+    };
+    const ownUrl = thumbSrcFor(ownItem);
     expect(ownUrl).toBe(
       resolveDownloadUrl('/api/media/hash-1/rendition?size=thumbnail&t=daily-tok', API_BASE),
     );
     expect(ownUrl).toMatch(/^https?:\/\//);
     expect(request).not.toHaveBeenCalled();
 
-    const yandexUrl = thumbSrcFor({
+    const yandexItem: FeedItem = {
       ...baseItem,
       fileId: 'yandex:/Фото/a.jpg',
       source: 'yandex',
       processed: false,
       previewSrc: '/api/yandex-disk/thumb?path=%2F%D0%A4%D0%BE%D1%82%D0%BE%2Fa.jpg&size=M&t=ytok',
-    });
+    };
+    const yandexUrl = thumbSrcFor(yandexItem);
     expect(yandexUrl).toBe(
       resolveDownloadUrl(
         '/api/yandex-disk/thumb?path=%2F%D0%A4%D0%BE%D1%82%D0%BE%2Fa.jpg&size=M&t=ytok',
