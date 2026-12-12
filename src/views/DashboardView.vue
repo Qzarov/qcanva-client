@@ -1524,7 +1524,7 @@ import {
 import { animateHeight, heightOfFirstChildren } from '../dashboard/motion';
 import { useSegmentThumb } from '../composables/useSegmentThumb';
 import { writeRecentViewMode, type RecentViewMode } from '../dashboard/recent-view';
-import { descendantFolderIds, folderIdByResourceKey, folderPaths } from '../dashboard/folder-paths';
+import { descendantFolderIds, folderIdByResourceKey, folderPaths, isFolderWritable } from '../dashboard/folder-paths';
 import { childFolderCounts, folderLatestChange } from '../dashboard/folder-stats';
 import { displayFileName, editableFileName, isMarkdownFile, isPictureFile, isVideoFile, resolveRenamedFileName } from '../dashboard/thumb-kinds';
 import { formatRelativeDate } from '../dashboard/relative-date';
@@ -4498,16 +4498,23 @@ export default defineComponent({
       busy: boolean;
     };
     const unifiedMoveModal = ref<UnifiedMoveModalState | null>(null);
-    const unifiedMoveFolderNodes = computed<UnifiedMoveFolderNode[]>(() =>
-      ownResourceFolders.value
+    const unifiedMoveRequiresOwnedTarget = computed(() => {
+      const modal = unifiedMoveModal.value;
+      return Boolean(modal && (modal.resources.length > 0 || modal.folderIds.length > 0));
+    });
+    const unifiedMoveFolderNodes = computed<UnifiedMoveFolderNode[]>(() => {
+      const source = unifiedMoveRequiresOwnedTarget.value
+        ? ownResourceFolders.value
+        : allResourceFolders.value.filter((f) => isFolderWritable(f));
+      return source
         .filter((f) => !isTechnicalFolder(f))
         .map((f) => ({
           id: f.id,
           name: f.name,
           parentId: f.parentId ?? null,
           role: f.role,
-        })),
-    );
+        }));
+    });
     const unifiedMoveDisabledFolderIds = computed<string[]>(() => {
       const modal = unifiedMoveModal.value;
       if (!modal || !modal.folderIds.length) return [];
@@ -6253,8 +6260,8 @@ export default defineComponent({
     const canDropToActiveFolder = computed(() => Boolean(
       activeSection.value.kind === 'folder'
       && activeFolder.value
-      && activeFolder.value.role === 'owner'
-      && ownResourceFolders.value.some((folder) => folder.id === activeFolder.value!.id),
+      && isFolderWritable(activeFolder.value)
+      && allResourceFolders.value.some((folder) => folder.id === activeFolder.value!.id),
     ));
 
     const activeGalleryAlbum = computed(() =>
@@ -6387,7 +6394,7 @@ export default defineComponent({
       if (!isLoggedIn || !files.length) return;
       if (folderId) {
         const target = allResourceFolders.value.find((f) => f.id === folderId);
-        if (target && target.role !== 'owner') return;
+        if (target && !isFolderWritable(target)) return;
       }
       await uploadFiles(files, folderId ?? 'root');
     };
@@ -7970,7 +7977,17 @@ export default defineComponent({
       if (!payload?.items?.length) return;
       const target = folderId !== null ? allResourceFolders.value.find((f) => f.id === folderId) : null;
       if (folderId !== null && !target) return;
-      if (target && target.role !== 'owner') return;
+      if (target && !isFolderWritable(target)) return;
+      const isDriveOrYandexEntry = (entry: GroupDragPayload['items'][number]) => Boolean(
+        extractYandexDragEntry(entry)
+        || entry.kind === 'drive-file'
+        || entry.kind === 'file'
+        || entry.kind === 'photo'
+        || entry.kind === 'video'
+        || entry.key.startsWith('drive-file:')
+        || entry.key.startsWith('photo:'),
+      );
+      if (target && target.role !== 'owner' && !payload.items.every(isDriveOrYandexEntry)) return;
       const targetName = folderId === null ? `${t('qSpace')}/${t('explorerHomeFolder')}` : target!.name;
       let moved = 0;
       let failed = 0;

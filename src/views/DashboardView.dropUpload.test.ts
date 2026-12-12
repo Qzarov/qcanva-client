@@ -4,7 +4,7 @@ import { nextTick } from 'vue';
 import { enableAutoUnmount, flushPromises, mount, type MountingOptions } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DashboardView from './DashboardView.vue';
-import { isAuthenticated, resourceFolders } from '../api/client';
+import { canvas, isAuthenticated, resourceFolders } from '../api/client';
 import { driveApi } from '../api/drive';
 import { useI18n } from '../composables/useI18n';
 
@@ -66,6 +66,7 @@ vi.mock('../api/client', () => ({
       ],
       shared: [
         { id: 'folder-shared', name: 'SharedRead', role: 'read', parentId: null, canvases: [], htmlDocuments: [], textDocuments: [] },
+        { id: 'folder-shared-edit', name: 'SharedEdit', role: 'edit', parentId: null, canvases: [], htmlDocuments: [], textDocuments: [] },
       ],
     }),
     move: vi.fn().mockResolvedValue({ id: 'canvas-1', folderId: 'folder-archive' }),
@@ -86,6 +87,7 @@ vi.mock('../api/drive', async () => {
       ...actual.driveApi,
       getFolderItems: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
       getTrash: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
+      moveFile: vi.fn().mockResolvedValue({ id: 'file-1', folderId: 'folder-shared-edit' }),
       uploadFile: vi.fn((_folderId, file, onProgress) => {
         if (typeof onProgress === 'function') onProgress(100);
         return {
@@ -276,5 +278,110 @@ describe('DashboardView external drag-and-drop file upload', () => {
     // Plain text / link drag without Files
     await dropzone.trigger('dragenter', { dataTransfer: { types: ['text/plain', 'text/uri-list'] } });
     expect(wrapper.find('[data-drop-overlay]').exists()).toBe(false);
+  });
+
+  it('allows OS file drop into an opened shared edit folder and blocks shared read folder', async () => {
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+    const dropzone = wrapper.get('[data-dashboard-dropzone]');
+    const file = new File(['# Shared'], 'shared.md', { type: 'text/markdown' });
+
+    vm.selectFolder('folder-shared-edit');
+    await flushPromises();
+    await nextTick();
+
+    await dropzone.trigger('dragenter', { dataTransfer: { types: ['Files'] } });
+    expect(wrapper.find('[data-drop-overlay]').exists()).toBe(true);
+    expect(wrapper.get('[data-drop-overlay]').text()).toContain('SharedEdit');
+
+    await dropzone.trigger('drop', { dataTransfer: { types: ['Files'], files: [file] } });
+    await flushPromises();
+
+    expect(driveApi.uploadFile).toHaveBeenCalledTimes(1);
+    expect(driveApi.uploadFile).toHaveBeenCalledWith('folder-shared-edit', file, expect.any(Function));
+
+    vi.mocked(driveApi.uploadFile).mockClear();
+    await vm.onDropExternalFilesToFolder('folder-shared-edit', [file]);
+    expect(driveApi.uploadFile).toHaveBeenCalledWith('folder-shared-edit', file, expect.any(Function));
+
+    vi.mocked(driveApi.uploadFile).mockClear();
+    await vm.onDropExternalFilesToFolder('folder-shared', [file]);
+    expect(driveApi.uploadFile).not.toHaveBeenCalled();
+  });
+
+  it('lists shared edit folder in UnifiedMovePickerModal for drive files, excludes it for Q Space resources, and never lists shared read folder', async () => {
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+
+    // Moving drive files -> shared 'edit' folder is offered, shared 'read' is never offered
+    vm.openUnifiedMoveModal({
+      sourceOrigin: 'qspace',
+      resources: [],
+      fileIds: ['file-1'],
+      folderIds: [],
+      yandexPaths: [],
+    });
+    await nextTick();
+
+    const modalForFiles = document.body.querySelector('[data-unified-move-picker]') as HTMLElement | null;
+    expect(modalForFiles).not.toBeNull();
+    expect(modalForFiles!.querySelector('[data-move-folder-option="qspace:folder-target"]')).not.toBeNull();
+    expect(modalForFiles!.querySelector('[data-move-folder-option="qspace:folder-shared-edit"]')).not.toBeNull();
+    expect(modalForFiles!.querySelector('[data-move-folder-option="qspace:folder-shared"]')).toBeNull();
+
+    vm.closeUnifiedMoveModal();
+    await nextTick();
+
+    // Selection containing a Q Space resource -> shared 'edit' folder is NOT offered (hub requireOwnedFolder -> 403)
+    vm.openUnifiedMoveModal({
+      sourceOrigin: 'qspace',
+      resources: [{ type: 'canvas', id: 'canvas-1', folderId: 'folder-target' }],
+      fileIds: ['file-1'],
+      folderIds: [],
+      yandexPaths: [],
+    });
+    await nextTick();
+
+    const modalForResources = document.body.querySelector('[data-unified-move-picker]') as HTMLElement | null;
+    expect(modalForResources).not.toBeNull();
+    expect(modalForResources!.querySelector('[data-move-folder-option="qspace:folder-target"]')).not.toBeNull();
+    expect(modalForResources!.querySelector('[data-move-folder-option="qspace:folder-shared-edit"]')).toBeNull();
+    expect(modalForResources!.querySelector('[data-move-folder-option="qspace:folder-shared"]')).toBeNull();
+
+    vm.closeUnifiedMoveModal();
+  });
+
+  it('allows group drop of drive files onto shared edit folder, blocks resources and shared read folder', async () => {
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+
+    await vm.onDropGroupToFolder('folder-shared-edit', {
+      source: 'feed',
+      items: [{ key: 'drive-file:file-1', id: 'file-1', kind: 'drive-file' }],
+      keys: ['drive-file:file-1'],
+      count: 1,
+    });
+    expect(driveApi.moveFile).toHaveBeenCalledWith('file-1', 'folder-shared-edit');
+
+    vi.mocked(driveApi.moveFile).mockClear();
+    await vm.onDropGroupToFolder('folder-shared', {
+      source: 'feed',
+      items: [{ key: 'drive-file:file-1', id: 'file-1', kind: 'drive-file' }],
+      keys: ['drive-file:file-1'],
+      count: 1,
+    });
+    expect(driveApi.moveFile).not.toHaveBeenCalled();
+
+    await vm.onDropGroupToFolder('folder-shared-edit', {
+      source: 'feed',
+      items: [{ key: 'canvas:canvas-1', id: 'canvas-1', kind: 'canvas' }],
+      keys: ['canvas:canvas-1'],
+      count: 1,
+    });
+    expect(canvas.update).not.toHaveBeenCalled();
+    expect(driveApi.moveFile).not.toHaveBeenCalled();
   });
 });

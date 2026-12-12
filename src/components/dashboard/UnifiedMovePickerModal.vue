@@ -151,6 +151,7 @@ import { ChevronDown, ChevronRight, Cloud, Folder, Home, X } from '@lucide/vue';
 import { yandexDisk, type YandexItem } from '../../api/yandexDisk';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
+import { isFolderWritable } from '../../dashboard/folder-paths';
 
 type SelectedTarget =
   | { kind: 'qspace'; folderId: string | null }
@@ -203,7 +204,7 @@ const disabledQspaceSet = computed(() => new Set(props.disabledFolderIds ?? []))
 const disabledYandexSet = computed(() => new Set(props.disabledYandexPaths ?? []));
 
 const writableFolders = computed(() =>
-  (props.folders ?? []).filter((f) => f && f.id && f.role !== 'read'),
+  (props.folders ?? []).filter((f) => Boolean(f && f.id && isFolderWritable(f))),
 );
 
 type QspaceNode = {
@@ -218,9 +219,11 @@ type QspaceNode = {
 const expandedQspace = ref<Set<string>>(new Set(['qspace:root']));
 
 const qspaceNodes = computed<QspaceNode[]>(() => {
+  const writableIds = new Set(writableFolders.value.map((f) => f.id));
   const byParent = new Map<string | null, UnifiedMoveFolderNode[]>();
   for (const f of writableFolders.value) {
-    const pid = f.parentId ?? null;
+    const rawPid = f.parentId ?? null;
+    const pid = rawPid && writableIds.has(rawPid) ? rawPid : null;
     const list = byParent.get(pid) ?? [];
     list.push(f);
     byParent.set(pid, list);
