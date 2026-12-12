@@ -392,12 +392,14 @@ const emit = defineEmits<{
   'toggle-select': [key: string];
   /** The files on screen, for the dashboard's actions on what is ticked. */
   items: [items: YandexItem[]];
+  /** The folders on screen, so multiselect and move dialogs know which yandex: keys are directories. */
+  folders: [folders: YandexItem[]];
   upload: [files: File[], path: string];
   /** A picture or a video was clicked: the dashboard shows it full screen. */
   'open-image': [file: YandexItem];
   /** A Markdown file was clicked: the dashboard opens it as a document. */
   'open-markdown': [file: YandexItem];
-  'import-to-qspace': [paths: string[]];
+  'import-to-qspace': [paths: string[], items?: YandexItem[]];
   move: [paths: string[]];
   'unified-move': [payload: { items: YandexItem[]; paths: string[] }];
   'show-multiselect-bar': [payload: { x: number; y: number; items: YandexItem[]; keys: string[] }];
@@ -667,7 +669,10 @@ async function loadDirCounts(dirs: readonly YandexItem[]) {
   };
   await Promise.all(Array.from({ length: DIR_COUNT_CONCURRENCY }, worker));
 }
-watch(shownFolders, (dirs) => { if (dirs.length) void loadDirCounts(dirs); });
+watch(shownFolders, (dirs) => {
+  emit('folders', dirs);
+  if (dirs.length) void loadDirCounts(dirs);
+}, { immediate: true });
 watch(shownFiles, (files) => emit('items', files), { immediate: true });
 
 const formatDate = (value?: string | null) => {
@@ -981,8 +986,9 @@ function onCtxToggleFavorite(entries: ReadonlyArray<ExplorerContextMenuItem>): v
 }
 
 function onCtxImportToQspace(entries: ReadonlyArray<ExplorerContextMenuItem>): void {
-  const paths = entries.map((entry) => findCtxRaw(entry)?.path).filter((p): p is string => Boolean(p));
-  if (paths.length) emit('import-to-qspace', paths);
+  const resolved = entries.map((entry) => findCtxRaw(entry)).filter((item): item is YandexItem => Boolean(item));
+  const paths = resolved.map((item) => item.path);
+  if (paths.length) emit('import-to-qspace', paths, resolved);
 }
 
 function onCtxMove(entries: ReadonlyArray<ExplorerContextMenuItem>): void {

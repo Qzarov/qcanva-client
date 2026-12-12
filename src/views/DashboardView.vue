@@ -780,9 +780,10 @@
           @update:selected-keys="onWorkspaceSelectionChange"
           @toggle-select="toggleSelected"
           @items="yandexFiles = $event"
+          @folders="yandexFolders = $event"
           @upload="uploadToYandex"
           @share-items="onYandexShareItems"
-          @import-to-qspace="(paths) => openUnifiedMoveForYandex(paths)"
+          @import-to-qspace="onYandexImportToQspace"
           @unified-move="onYandexUnifiedMove"
           @show-multiselect-bar="onShowMultiselectBar"
           @open-album="onOpenAlbumByIdOrName"
@@ -3923,8 +3924,10 @@ export default defineComponent({
      * moved within the Disk, downloaded into the zip, deleted to its trash.
      */
     const yandexFiles = ref<YandexItem[]>([]);
+    const yandexFolders = ref<YandexItem[]>([]);
     const yandexRefreshKey = ref(0);
     const yandexFilesByKey = computed<ReadonlyMap<string, YandexItem>>(() => new Map(yandexFiles.value.map((file) => [`yandex:${file.path}`, file])));
+    const yandexFoldersByKey = computed<ReadonlyMap<string, YandexItem>>(() => new Map(yandexFolders.value.map((dir) => [`yandex:${dir.path}`, dir])));
     const selectedYandexFiles = computed(() => selectedKeys.value
       .map((key) => yandexFilesByKey.value.get(key))
       .filter((file): file is YandexItem => Boolean(file)));
@@ -4554,20 +4557,35 @@ export default defineComponent({
       if (unifiedMoveModal.value?.busy) return;
       unifiedMoveModal.value = null;
     };
+    const isKnownYandexFolderPath = (rawPath: string): boolean => {
+      const norm = normalizeYandexAlbumPath(rawPath);
+      return yandexFolders.value.some((dir) => normalizeYandexAlbumPath(dir.path) === norm)
+        || yandexFiles.value.some((f) => f.type === 'dir' && normalizeYandexAlbumPath(f.path) === norm);
+    };
+    const hasYandexFolderPaths = (paths: readonly string[], items?: readonly YandexItem[]): boolean => {
+      if (items?.some((item) => item?.type === 'dir')) return true;
+      return paths.some(isKnownYandexFolderPath);
+    };
     const openUnifiedMoveForYandex = (sources: string[], opts: { fromGallery?: boolean; hasFolders?: boolean } = {}) => {
       const cleaned = [...new Set(sources.map((s) => normalizeYandexAlbumPath(s)).filter(Boolean))];
       if (!cleaned.length) return;
       const first = cleaned[0]!;
+      const hasFolders = opts.hasFolders !== undefined
+        ? opts.hasFolders
+        : (!opts.fromGallery && hasYandexFolderPaths(cleaned));
       openUnifiedMoveModal({
         sourceOrigin: 'yandex',
         resources: [],
         fileIds: [],
         folderIds: [],
         yandexPaths: cleaned,
-        yandexHasFolders: Boolean(opts.hasFolders),
+        yandexHasFolders: hasFolders,
         initialYandexPath: first === '/' ? '/' : yandexParentPath(first),
         fromGallery: opts.fromGallery,
       });
+    };
+    const onYandexImportToQspace = (paths: string[], items?: YandexItem[]) => {
+      openUnifiedMoveForYandex(paths, { hasFolders: hasYandexFolderPaths(paths, items) });
     };
     const openUnifiedMoveForKeys = (keys: readonly string[]) => {
       if (!keys.length) return;
@@ -4624,8 +4642,14 @@ export default defineComponent({
       }
       for (const k of keys) {
         if (k.startsWith('yandex-folder:') || k.startsWith('yandex-file:') || k.startsWith('yandex:')) {
-          if (k.startsWith('yandex-folder:')) yHasFolders = true;
           const raw = k.replace(/^(yandex-folder:|yandex-file:|yandex:)/, '');
+          if (
+            k.startsWith('yandex-folder:')
+            || yandexFoldersByKey.value.has(k)
+            || (raw && isKnownYandexFolderPath(raw))
+          ) {
+            yHasFolders = true;
+          }
           if (raw) yandexPaths.add(normalizeYandexAlbumPath(raw));
         }
       }
@@ -8635,6 +8659,16 @@ export default defineComponent({
         return { key, id: driveFile.id, kind: 'drive-file', name: driveFile.name };
       }
       if (key.startsWith('yandex:') || key.startsWith('yandex-file:') || key.startsWith('yandex-folder:')) {
+        const yDir = yandexFoldersByKey.value.get(key)
+          || yandexFolders.value.find((d) => `yandex:${d.path}` === key || `yandex-folder:${d.path}` === key);
+        if (yDir) {
+          return {
+            key: `yandex-folder:${yDir.path}`,
+            id: yDir.path,
+            kind: 'yandex-folder',
+            name: yDir.name,
+          };
+        }
         const yFile = yandexFilesByKey.value.get(key)
           || yandexFiles.value.find((f) => `yandex:${f.path}` === key || `yandex-file:${f.path}` === key);
         if (yFile) {
@@ -10650,6 +10684,7 @@ export default defineComponent({
       confirmYandexExport,
       onDrivePhotosMoveYandexItems,
       yandexFiles,
+      yandexFolders,
       openYandexPath,
       openYandexMove,
       confirmYandexMove,
@@ -10854,6 +10889,7 @@ export default defineComponent({
       openUnifiedMoveModal,
       closeUnifiedMoveModal,
       openUnifiedMoveForYandex,
+      onYandexImportToQspace,
       openUnifiedMoveForKeys,
       onSpaceMoveKeys,
       onYandexUnifiedMove,
