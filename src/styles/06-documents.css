@@ -229,6 +229,24 @@
   font-weight: 750;
 }
 
+/* The editable title is a UiTextarea. Its scoped base rule
+   (.ui-textarea[data-v-…]: font: inherit, surface background, visible border)
+   outranks the single-class title rules above, which shrank the title to body
+   size inside a form box. Re-assert the title look at a higher specificity;
+   the mobile size is re-asserted the same way in the 760px media query. */
+.text-doc-paper .ui-textarea.text-doc-title-page-input,
+.text-doc-paper .ui-textarea.text-doc-title-page-input:focus {
+  padding: 4px 0;
+  border-color: transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ui-text);
+  font-family: inherit;
+  font-size: 34px;
+  font-weight: 750;
+  line-height: 1.25;
+}
+
 /* Mobile-only "⋮" document menu (Access/History live here instead of as
    permanent topbar buttons) - hidden by default, shown by the mobile media
    query below. */
@@ -2358,7 +2376,9 @@ button.text-doc-callout-icon:focus-visible {
   /* THE PAGE TITLE, mobile size - smaller than desktop's 34px but still
      bigger than any body heading. */
   .text-doc-title-page-input,
-  .text-doc-title-page-readonly {
+  .text-doc-title-page-readonly,
+  .text-doc-paper .ui-textarea.text-doc-title-page-input,
+  .text-doc-paper .ui-textarea.text-doc-title-page-input:focus {
     font-size: 24px;
     margin-bottom: 14px;
   }
