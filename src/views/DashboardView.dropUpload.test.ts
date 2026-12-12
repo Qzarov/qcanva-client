@@ -492,7 +492,7 @@ describe('DashboardView external drag-and-drop file upload', () => {
     expect(yandexDisk.importToQspace).toHaveBeenCalledWith(['/pic.jpg'], 'folder-shared-edit');
   });
 
-  it('restricts Yandex folders to own folders across import-to-qspace, multiselect move (yandex: keys), and openYandexMove', async () => {
+  it('restricts unknown or folder Yandex items to own folders (fail-safe) and allows known Yandex files into shared edit folders', async () => {
     const wrapper = mountDashboard();
     await flushPromises();
     const vm = wrapper.vm as any;
@@ -505,8 +505,7 @@ describe('DashboardView external drag-and-drop file upload', () => {
     const yandexView = wrapper.findComponent({ name: 'DashboardYandexDisk' });
     expect(yandexView.exists()).toBe(true);
 
-    // Report visible Yandex folders and files
-    yandexView.vm.$emit('folders', [{ name: 'Photos', path: '/Photos', type: 'dir' }]);
+    // Report only visible Yandex files (a selected folder hidden by search is NOT in any list)
     yandexView.vm.$emit('items', [{ name: 'pic.jpg', path: '/pic.jpg', type: 'file' }]);
     await nextTick();
 
@@ -519,7 +518,7 @@ describe('DashboardView external drag-and-drop file upload', () => {
     vm.closeUnifiedMoveModal();
     await nextTick();
 
-    // 2. Context menu import-to-qspace with a Yandex file only -> shared edit folder IS offered
+    // 2. Context menu import-to-qspace with a known Yandex file -> shared edit folder IS offered
     yandexView.vm.$emit('import-to-qspace', ['/pic.jpg'], [{ name: 'pic.jpg', path: '/pic.jpg', type: 'file' }]);
     await nextTick();
     modal = document.body.querySelector('[data-unified-move-picker]') as HTMLElement;
@@ -527,8 +526,8 @@ describe('DashboardView external drag-and-drop file upload', () => {
     vm.closeUnifiedMoveModal();
     await nextTick();
 
-    // 3. Multiselect move with a Yandex folder selected (key uses yandex:/Photos) -> only own folders offered
-    vm.openUnifiedMoveForKeys(['yandex:/Photos']);
+    // 3. Multiselect move with a folder hidden by search (not in yandexFiles) -> fail-safe: own folders only
+    vm.openUnifiedMoveForKeys(['yandex:/HiddenFolder']);
     await nextTick();
     modal = document.body.querySelector('[data-unified-move-picker]') as HTMLElement;
     expect(modal.querySelector('[data-move-folder-option="qspace:folder-target"]')).not.toBeNull();
@@ -536,7 +535,7 @@ describe('DashboardView external drag-and-drop file upload', () => {
     vm.closeUnifiedMoveModal();
     await nextTick();
 
-    // 4. Multiselect move with a Yandex file only -> shared edit folder IS offered
+    // 4. Multiselect move with a known Yandex file -> shared edit folder IS offered
     vm.openUnifiedMoveForKeys(['yandex:/pic.jpg']);
     await nextTick();
     modal = document.body.querySelector('[data-unified-move-picker]') as HTMLElement;
@@ -544,15 +543,26 @@ describe('DashboardView external drag-and-drop file upload', () => {
     vm.closeUnifiedMoveModal();
     await nextTick();
 
-    // 5. openYandexMove / openDirectYandexMove for a known Yandex folder -> only own folders offered
-    vm.openYandexMove(['/Photos']);
+    // 5. openYandexMove / openDirectYandexMove with a path not in any list -> fail-safe: own folders only
+    vm.openYandexMove(['/UnknownPath']);
     await nextTick();
     modal = document.body.querySelector('[data-unified-move-picker]') as HTMLElement;
     expect(modal.querySelector('[data-move-folder-option="qspace:folder-shared-edit"]')).toBeNull();
     vm.closeUnifiedMoveModal();
     await nextTick();
 
-    vm.openDirectYandexMove(['/Photos']);
+    vm.openDirectYandexMove(['/UnknownPath']);
+    await nextTick();
+    modal = document.body.querySelector('[data-unified-move-picker]') as HTMLElement;
+    expect(modal.querySelector('[data-move-folder-option="qspace:folder-shared-edit"]')).toBeNull();
+    vm.closeUnifiedMoveModal();
+    await nextTick();
+
+    // 6. Leaving Yandex section clears yandexFiles cache -> stale path is treated as unknown (own folders only)
+    vm.selectDashboardSection({ kind: 'home' });
+    await flushPromises();
+    await nextTick();
+    vm.openYandexMove(['/pic.jpg']);
     await nextTick();
     modal = document.body.querySelector('[data-unified-move-picker]') as HTMLElement;
     expect(modal.querySelector('[data-move-folder-option="qspace:folder-shared-edit"]')).toBeNull();
