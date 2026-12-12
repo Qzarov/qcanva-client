@@ -2265,9 +2265,62 @@ describe('DrivePhotos', () => {
 
     const feedProps = w.findComponent(FeedStub).props();
     expect((feedProps.params as { sources?: string[] }).sources).toEqual(['qspace']);
-    const supp = feedProps.supplementaryItems as FeedItem[];
+    const supp = feedProps.supplementaryItems as Array<FeedItem & { noReferrer?: boolean }>;
     expect(supp.map((i) => i.fileId)).toEqual(['yandex:/Фото/fav_0.jpg', 'yandex:/Фото/fav_501.jpg']);
     expect(supp.every((i) => i.favorite)).toBe(true);
+    expect(supp.every((i) => !i.noReferrer)).toBe(true);
+  });
+
+  it('favorites lookup uses thumbUrl without noReferrer and preserves items when a batch fails', async () => {
+    useYandexDisk().status.value = {
+      enabled: true,
+      connected: true,
+      reconnectRequired: false,
+      login: 'vlad',
+      displayName: 'Vlad',
+      email: null,
+      avatarUrl: null,
+    };
+    yandexStatusMock.mockResolvedValue(useYandexDisk().status.value);
+
+    const favIds = Array.from({ length: 502 }, (_, i) => `yandex:/Фото/bfav_${i}.jpg`);
+    useExplorerLayoutPrefs().addFavorites(favIds);
+
+    yandexLookupMediaMock
+      .mockRejectedValueOnce(new Error('batch 0 network error'))
+      .mockResolvedValueOnce([
+        mkItem(111, {
+          fileId: 'yandex:/Фото/bfav_501.jpg',
+          name: 'bfav_501.jpg',
+          folderId: '/Фото',
+          source: 'yandex',
+          processed: false,
+          favorite: false,
+          thumbUrl: '/api/yandex-disk/thumb?path=%2F%D0%A4%D0%BE%D1%82%D0%BE%2Fbfav_501.jpg&size=M&t=daily1',
+        }),
+      ]);
+
+    const w = mountIt({ activeSection: 'favorites' });
+    await flushPromises();
+
+    expect(yandexLookupMediaMock).toHaveBeenCalledTimes(2);
+    const suppAfterFirst = w.findComponent(FeedStub).props().supplementaryItems as Array<
+      FeedItem & { noReferrer?: boolean }
+    >;
+    expect(suppAfterFirst.map((i) => i.fileId)).toEqual(['yandex:/Фото/bfav_501.jpg']);
+    expect(suppAfterFirst[0]!.previewSrc).toContain('/api/yandex-disk/thumb?path=%2F%D0%A4%D0%BE%D1%82%D0%BE%2Fbfav_501.jpg&size=M&t=daily1');
+    expect(suppAfterFirst[0]!.noReferrer).toBeUndefined();
+
+    // Triggering a reload where both batches fail must retain previously loaded items still in favorites
+    yandexLookupMediaMock
+      .mockRejectedValueOnce(new Error('batch 0 fail again'))
+      .mockRejectedValueOnce(new Error('batch 1 fail again'));
+    useExplorerLayoutPrefs().addFavorites(['yandex:/Фото/bfav_502.jpg']);
+    await flushPromises();
+
+    expect(yandexLookupMediaMock).toHaveBeenCalledTimes(4);
+    const suppAfterSecond = w.findComponent(FeedStub).props().supplementaryItems as FeedItem[];
+    expect(suppAfterSecond.map((i) => i.fileId)).toEqual(['yandex:/Фото/bfav_501.jpg']);
   });
 
   it('favorites count includes yandex paths', async () => {
@@ -2334,7 +2387,7 @@ describe('DrivePhotos', () => {
         folderId: '/Отпуск',
         source: 'yandex',
         processed: false,
-        previewSrc: '/api/yandex-disk/thumb?path=%2F%D0%9E%D1%82%D0%BF%D1%83%D1%81%D0%BA%2Fsea_yandex.jpg&size=M&t=tok',
+        thumbUrl: '/api/yandex-disk/thumb?path=%2F%D0%9E%D1%82%D0%BF%D1%83%D1%81%D0%BA%2Fsea_yandex.jpg&size=M&t=tok',
       }),
     ]);
 
@@ -2346,6 +2399,109 @@ describe('DrivePhotos', () => {
     expect(useYandexMediaLibrary().items.value).toHaveLength(0);
     const ids = w.findAll('[data-testid="photos-search-grid"] [data-file-id]').map((n) => n.attributes('data-file-id'));
     expect(ids).toEqual(['f7', 'yandex:/Отпуск/sea_yandex.jpg']);
+    const yandexImg = w.get('[data-testid="photos-search-grid"] [data-file-id="yandex:/Отпуск/sea_yandex.jpg"] img');
+    expect(yandexImg.attributes('src')).toContain('/api/yandex-disk/thumb?path=%2F%D0%9E%D1%82%D0%BF%D1%83%D1%81%D0%BA%2Fsea_yandex.jpg&size=M&t=tok');
+    expect(yandexImg.attributes('referrerpolicy')).toBeUndefined();
+
+    // Clearing the query clears Yandex search matches
+    await typeQuery(w, '');
+    expect(w.find('[data-testid="photos-search-grid"]').exists()).toBe(false);
+  });
+
+  it('search isolates yandex and qspace errors', async () => {
+    useYandexDisk().status.value = {
+      enabled: true,
+      connected: true,
+      reconnectRequired: false,
+      login: 'vlad',
+      displayName: 'Vlad',
+      email: null,
+      avatarUrl: null,
+    };
+    yandexStatusMock.mockResolvedValue(useYandexDisk().status.value);
+
+    // 1. searchMedia fails -> Q Space results still render
+    searchMock.mockResolvedValueOnce({ items: [mkItem(7, { name: 'q_ok.jpg' })], nextCursor: null });
+    yandexSearchMediaMock.mockRejectedValueOnce(new Error('yandex hub search failed'));
+
+    const w = mountIt({ activeSection: 'library' });
+    await flushPromises();
+    await typeQuery(w, 'ok');
+
+    const idsQspaceOnly = w
+      .findAll('[data-testid="photos-search-grid"] [data-file-id]')
+      .map((n) => n.attributes('data-file-id'));
+    expect(idsQspaceOnly).toEqual(['f7']);
+    expect(w.find('[data-testid="photos-search-error"]').exists()).toBe(false);
+
+    // 2. photosApi.search fails -> Yandex results still render
+    searchMock.mockRejectedValueOnce(new Error('qspace search failed'));
+    yandexSearchMediaMock.mockResolvedValueOnce([
+      mkItem(71, {
+        fileId: 'yandex:/Фото/y_ok.jpg',
+        name: 'y_ok.jpg',
+        folderId: '/Фото',
+        source: 'yandex',
+        processed: false,
+        thumbUrl: '/api/yandex-disk/thumb?path=%2F%D0%A4%D0%BE%D1%82%D0%BE%2Fy_ok.jpg&size=M&t=tok2',
+      }),
+    ]);
+
+    await typeQuery(w, 'y_ok');
+    const idsYandexOnly = w
+      .findAll('[data-testid="photos-search-grid"] [data-file-id]')
+      .map((n) => n.attributes('data-file-id'));
+    expect(idsYandexOnly).toEqual(['yandex:/Фото/y_ok.jpg']);
+    expect(w.find('[data-testid="photos-search-error"]').exists()).toBe(false);
+  });
+
+  it('deleting a favorited yandex item removes it from prefs.favorites and sidebar count', async () => {
+    const { photosApi } = await import('../../api/photos');
+    vi.mocked(photosApi.summary).mockImplementation(async (p) => {
+      if (p.filter === 'fav') return { groups: [] };
+      return { groups: [{ key: '2026-10', count: 1 }] };
+    });
+
+    useYandexDisk().status.value = {
+      enabled: true,
+      connected: true,
+      reconnectRequired: false,
+      login: 'vlad',
+      displayName: 'Vlad',
+      email: null,
+      avatarUrl: null,
+    };
+    yandexStatusMock.mockResolvedValue(useYandexDisk().status.value);
+
+    const yId = 'yandex:/Фотокамера/del_fav.jpg';
+    useExplorerLayoutPrefs().addFavorites([yId]);
+    const yFeedItem = mkItem(88, {
+      fileId: yId,
+      name: 'del_fav.jpg',
+      folderId: '/Фотокамера',
+      source: 'yandex',
+      processed: false,
+      favorite: true,
+      thumbUrl: '/api/yandex-disk/thumb?path=%2F%D0%A4%D0%BE%D1%82%D0%BE%D0%BA%D0%B0%D0%BC%D0%B5%D1%80%D0%B0%2Fdel_fav.jpg&size=M&t=tok',
+    });
+    extraFeedItems = [yFeedItem];
+
+    const w = mountIt({ activeSection: 'library' });
+    await flushPromises();
+    await w.get('[data-stub-first-screen-ready]').trigger('click');
+    await flushPromises();
+
+    const emitsBefore = w.emitted('update:counts') ?? [];
+    expect((emitsBefore[emitsBefore.length - 1]?.[0] as { favorites?: number })?.favorites).toBe(1);
+
+    await w.get(`[data-file-id="${yId}"]`).trigger('contextmenu');
+    await w.get('[data-ctx-delete]').trigger('click');
+    await flushPromises();
+
+    expect(yandexRemoveMock).toHaveBeenCalledWith('/Фотокамера/del_fav.jpg');
+    expect(useExplorerLayoutPrefs().isFavorite(yId)).toBe(false);
+    const emitsAfter = w.emitted('update:counts') ?? [];
+    expect((emitsAfter[emitsAfter.length - 1]?.[0] as { favorites?: number })?.favorites).toBe(0);
   });
 
   it('stale search response is ignored', async () => {

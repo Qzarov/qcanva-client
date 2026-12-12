@@ -1682,7 +1682,6 @@ function hubYandexFeedItemToViewerMedia(item: FeedItem): YandexViewerMediaItem {
     source: 'yandex',
     favorite: prefs.isFavorite(item.fileId),
     previewSrc: resolvedPreview,
-    noReferrer: true,
     sizeBytes: item.bytes,
     mimeType: item.mime,
     folderName: yandexFolderDisplayName(parentPath),
@@ -1741,24 +1740,36 @@ async function loadFavoriteYandexItems(paths: readonly string[]): Promise<void> 
   const controller = new AbortController();
   favLookupAbort = controller;
   favoriteYandexLoading.value = true;
+  const prevByPath = new Map<string, YandexViewerMediaItem>();
+  for (const prevItem of favoriteYandexItems.value) {
+    prevByPath.set(prevItem.yandexPath, prevItem);
+  }
   const collected: YandexViewerMediaItem[] = [];
   const seenIds = new Set<string>();
   try {
     for (let i = 0; i < paths.length; i += YANDEX_LOOKUP_BATCH_SIZE) {
       if (seq !== favLookupSeq || controller.signal.aborted) return;
       const batch = paths.slice(i, i + YANDEX_LOOKUP_BATCH_SIZE);
-      const items = await yandexDisk.lookupMedia(batch, controller.signal);
-      if (seq !== favLookupSeq || controller.signal.aborted) return;
-      for (const item of items) {
-        if (!seenIds.has(item.fileId)) {
-          seenIds.add(item.fileId);
-          collected.push(hubYandexFeedItemToViewerMedia(item));
+      try {
+        const items = await yandexDisk.lookupMedia(batch, controller.signal);
+        if (seq !== favLookupSeq || controller.signal.aborted) return;
+        for (const item of items) {
+          if (!seenIds.has(item.fileId)) {
+            seenIds.add(item.fileId);
+            collected.push(hubYandexFeedItemToViewerMedia(item));
+          }
+        }
+      } catch {
+        if (seq !== favLookupSeq || controller.signal.aborted) return;
+        for (const p of batch) {
+          const prevItem = prevByPath.get(p);
+          if (prevItem && !seenIds.has(prevItem.fileId)) {
+            seenIds.add(prevItem.fileId);
+            collected.push(prevItem);
+          }
         }
       }
     }
-    if (seq !== favLookupSeq || controller.signal.aborted) return;
-    favoriteYandexItems.value = collected;
-  } catch {
     if (seq !== favLookupSeq || controller.signal.aborted) return;
     favoriteYandexItems.value = collected;
   } finally {
@@ -3806,6 +3817,11 @@ async function deleteYandexIds(ids: string[]): Promise<boolean> {
     ]);
     clearSelection();
     const removedIds = new Set([...removedPaths].map((p) => `${YANDEX_ID_PREFIX}${p}`));
+    for (const id of removedIds) {
+      if (prefs.isFavorite(id)) {
+        prefs.toggleFavorite(id);
+      }
+    }
     if (focusedId.value && removedIds.has(focusedId.value)) {
       focusedId.value = null;
       focusedItemCache.value = null;
@@ -3878,6 +3894,10 @@ async function onViewerDelete(item: ViewerMediaItem): Promise<void> {
       albumYandexRawItems.value = albumYandexRawItems.value.filter((it) => it.path !== path);
       favoriteYandexItems.value = favoriteYandexItems.value.filter((it) => it.yandexPath !== path);
       yandexSearchItems.value = yandexSearchItems.value.filter((it) => it.yandexPath !== path);
+      const removedId = `${YANDEX_ID_PREFIX}${path}`;
+      if (prefs.isFavorite(removedId)) {
+        prefs.toggleFavorite(removedId);
+      }
       if (albumYandexSpaceFeedItems.value) {
         albumYandexSpaceFeedItems.value = {
           ...albumYandexSpaceFeedItems.value,
