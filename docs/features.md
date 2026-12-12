@@ -1,4 +1,4 @@
-> Сверено с `q-space` @ 99392e4 + `feat/gallery-unified-feed-client` @ 3351e15, 2026-12-12.
+> Сверено с `q-space` @ 99392e4 + `feat/gallery-unified-feed-client`, 2026-12-12.
 
 # Функциональная карта веб-клиента QCanva (qcanva-client)
 

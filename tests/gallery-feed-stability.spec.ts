@@ -12,6 +12,7 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 
 const VIEWPORT = { width: 390, height: 844 } as const;
 const API_DELAY_MS = 300;
+const SCROLL_IDLE_SETTLE_MS = 120; // > PhotosFeed.vue SCROLL_IDLE_DEBOUNCE_MS (80 ms)
 const OWN_TOTAL = 10_000;
 const YANDEX_TOTAL = 20_000;
 const MONTHS_COUNT = 36; // 2026-12 down to 2024-01 (~3 years)
@@ -417,6 +418,29 @@ async function readVisibleTilePositions(page: Page): Promise<TileSnapshot[]> {
   });
 }
 
+async function countVisibleSkeletons(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>('[data-testid="photos-feed"] .pf-scroller');
+    if (!scroller) return -1;
+    const sr = scroller.getBoundingClientRect();
+    let count = 0;
+    for (const el of scroller.querySelectorAll<HTMLElement>('.pf-skeleton')) {
+      const r = el.getBoundingClientRect();
+      if (
+        r.width > 0 &&
+        r.height > 0 &&
+        r.bottom > sr.top &&
+        r.top < sr.bottom &&
+        r.right > sr.left &&
+        r.left < sr.right
+      ) {
+        count += 1;
+      }
+    }
+    return count;
+  });
+}
+
 test('tiles never move once visible', async ({ page }) => {
   test.setTimeout(120_000);
 
@@ -457,6 +481,10 @@ test('tiles never move once visible', async ({ page }) => {
   };
 
   await sampleAndAssert('initial');
+  expect(
+    await countVisibleSkeletons(page),
+    'visible .pf-skeleton placeholder remained in viewport after initial load',
+  ).toBe(0);
 
   const stepPx = Math.round(VIEWPORT.height / 3);
   const downSteps = 50 * 3;
@@ -475,11 +503,20 @@ test('tiles never move once visible', async ({ page }) => {
     await waitTwoFrames(page);
     await sampleAndAssert(`${label}:before-load`);
 
-    if (tracker.hasPendingItems()) {
+    // Wait past PhotosFeed's 80 ms scroll-idle debounce before checking pending chunk requests.
+    await page.waitForTimeout(SCROLL_IDLE_SETTLE_MS);
+    while (tracker.hasPendingItems()) {
       await tracker.waitForPendingItems();
       await waitTwoFrames(page);
       await sampleAndAssert(`${label}:after-load`);
     }
+
+    await waitTwoFrames(page);
+    await sampleAndAssert(`${label}:settled`);
+    expect(
+      await countVisibleSkeletons(page),
+      `visible .pf-skeleton placeholder remained in viewport after ${label}`,
+    ).toBe(0);
   };
 
   for (let i = 1; i <= downSteps; i++) {
