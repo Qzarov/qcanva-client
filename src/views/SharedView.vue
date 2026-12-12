@@ -329,7 +329,7 @@
                 >
                   <Film v-if="isVideoItem(item)" :size="18" class="sv-row-icon" aria-hidden="true" />
                   <ImageIcon v-else-if="isImageItem(item)" :size="18" class="sv-row-icon" aria-hidden="true" />
-                  <FileText v-else-if="isResourceItem(item)" :size="18" class="sv-row-icon" aria-hidden="true" />
+                  <FileText v-else-if="isResourceItem(item) || isMarkdownItem(item)" :size="18" class="sv-row-icon" aria-hidden="true" />
                   <File v-else :size="18" class="sv-row-icon" aria-hidden="true" />
                   <span class="sv-row-name">{{ item.name }}</span>
                   <span v-if="item.size !== null && item.size !== undefined" class="sv-row-size">
@@ -428,6 +428,24 @@
             :title="previewItem.name"
             class="sv-lightbox-pdf"
           ></iframe>
+          <div
+            v-else-if="isMarkdownItem(previewItem)"
+            class="sv-lightbox-markdown"
+            data-testid="shared-markdown-viewer"
+          >
+            <div v-if="markdownLoading" class="sv-markdown-loading" data-testid="shared-markdown-loading">
+              {{ t('sharedPageMarkdownLoading') }}
+            </div>
+            <article
+              v-else-if="markdownHtml"
+              class="sv-markdown-content"
+              data-testid="shared-markdown-content"
+              v-html="markdownHtml"
+            ></article>
+            <div v-else class="sv-markdown-empty">
+              {{ t('sharedPageMarkdownEmpty') }}
+            </div>
+          </div>
           <div v-else class="sv-lightbox-generic">
             <File :size="40" aria-hidden="true" />
             <p>{{ previewItem.name }}</p>
@@ -488,6 +506,8 @@ import {
   type PublicShareUnlockedResponse,
 } from '../api/shares';
 import { formatFileSize } from '../api/drive';
+import { isMarkdownFile } from '../dashboard/thumb-kinds';
+import { renderMarkdownDocument } from '../documents/markdown-viewer';
 import ThemeMenu from '../components/ThemeMenu.vue';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useI18n } from '../composables/useI18n';
@@ -512,8 +532,14 @@ const userViewOverride = ref<'media' | 'files' | null>(null);
 const currentSubFolderId = ref<string | undefined>(undefined);
 const currentSubPath = ref<string | undefined>(undefined);
 
+const MAX_MARKDOWN_PREVIEW_BYTES = 2 * 1024 * 1024;
+
 const previewIndex = ref<number | null>(null);
 const previewList = ref<PublicShareItemDto[]>([]);
+const markdownHtml = ref('');
+const markdownLoading = ref(false);
+let markdownAbortController: AbortController | null = null;
+let markdownRequestSeq = 0;
 
 const previewItem = computed<PublicShareItemDto | null>(() => {
   if (previewIndex.value === null) return null;
@@ -564,6 +590,19 @@ function isVideoItem(item: PublicShareItemDto): boolean {
 
 function isPdfItem(item: PublicShareItemDto): boolean {
   return item.mime === 'application/pdf' || /\.pdf$/i.test(item.name);
+}
+
+function isMarkdownItem(item: PublicShareItemDto): boolean {
+  if (isFolderItem(item) || isResourceItem(item) || isImageItem(item) || isVideoItem(item) || isPdfItem(item)) {
+    return false;
+  }
+  return isMarkdownFile({ name: item.name, mime: item.mime });
+}
+
+function isMarkdownPreviewable(item: PublicShareItemDto): boolean {
+  if (!isMarkdownItem(item)) return false;
+  if (typeof item.size === 'number' && item.size > MAX_MARKDOWN_PREVIEW_BYTES) return false;
+  return true;
 }
 
 function isFolderItem(item: PublicShareItemDto): boolean {
@@ -776,6 +815,45 @@ function navigateBreadcrumb(crumb: PublicShareBreadcrumb) {
   });
 }
 
+function resetMarkdownPreview() {
+  markdownRequestSeq += 1;
+  markdownAbortController?.abort();
+  markdownAbortController = null;
+  markdownLoading.value = false;
+  markdownHtml.value = '';
+}
+
+async function loadMarkdownPreview(item: PublicShareItemDto) {
+  markdownAbortController?.abort();
+  const controller = new AbortController();
+  markdownAbortController = controller;
+  const seq = ++markdownRequestSeq;
+  markdownLoading.value = true;
+  markdownHtml.value = '';
+  const url = itemDownloadUrl(item);
+  try {
+    const text = await sharesApi.fetchPublicFileText(url, controller.signal);
+    if (seq !== markdownRequestSeq) return;
+    if (new Blob([text]).size > MAX_MARKDOWN_PREVIEW_BYTES) {
+      closePreview();
+      window.open(url, '_blank', 'noopener');
+      return;
+    }
+    markdownHtml.value = renderMarkdownDocument(text).html;
+  } catch {
+    if (controller.signal.aborted || seq !== markdownRequestSeq) return;
+    closePreview();
+    window.open(url, '_blank', 'noopener');
+  } finally {
+    if (seq === markdownRequestSeq) {
+      markdownLoading.value = false;
+      if (markdownAbortController === controller) {
+        markdownAbortController = null;
+      }
+    }
+  }
+}
+
 function openPreview(_item: PublicShareItemDto, idx: number, sourceList?: PublicShareItemDto[]) {
   previewList.value = sourceList ?? mediaItems.value;
   previewIndex.value = idx;
@@ -787,7 +865,7 @@ function onClickFileRow(item: PublicShareItemDto, idx: number) {
     if (dest) void router.push(dest);
     return;
   }
-  if (isImageItem(item) || isVideoItem(item) || isPdfItem(item)) {
+  if (isImageItem(item) || isVideoItem(item) || isPdfItem(item) || isMarkdownPreviewable(item)) {
     openPreview(item, idx, fileEntries.value);
     return;
   }
@@ -795,6 +873,7 @@ function onClickFileRow(item: PublicShareItemDto, idx: number) {
 }
 
 function closePreview() {
+  resetMarkdownPreview();
   previewIndex.value = null;
 }
 
@@ -818,11 +897,25 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
+watch(previewItem, (item) => {
+  if (!item || !isMarkdownItem(item)) {
+    resetMarkdownPreview();
+    return;
+  }
+  if (!isMarkdownPreviewable(item)) {
+    const url = itemDownloadUrl(item);
+    closePreview();
+    window.open(url, '_blank', 'noopener');
+    return;
+  }
+  void loadMarkdownPreview(item);
+});
+
 watch(token, () => {
   userViewOverride.value = null;
   currentSubFolderId.value = undefined;
   currentSubPath.value = undefined;
-  previewIndex.value = null;
+  closePreview();
   void loadShare();
 }, { immediate: true });
 
@@ -831,6 +924,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  resetMarkdownPreview();
   window.removeEventListener('keydown', onKeydown);
 });
 </script>
@@ -1545,6 +1639,114 @@ onBeforeUnmount(() => {
   background: #ffffff;
 }
 
+.sv-lightbox-markdown {
+  width: min(860px, calc(100vw - 120px));
+  height: calc(100dvh - 120px);
+  overflow-y: auto;
+  padding: 28px 34px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  text-align: left;
+}
+
+.sv-markdown-loading,
+.sv-markdown-empty {
+  padding: 32px 0;
+  text-align: center;
+  color: var(--ui-text-secondary);
+  font-size: 14px;
+}
+
+.sv-markdown-content {
+  font-size: 15px;
+  line-height: 1.68;
+  word-break: break-word;
+}
+
+.sv-markdown-content :deep(h1),
+.sv-markdown-content :deep(h2),
+.sv-markdown-content :deep(h3),
+.sv-markdown-content :deep(h4) {
+  margin: 1.3em 0 0.55em;
+  line-height: 1.3;
+  font-weight: 700;
+  color: var(--ui-text);
+}
+
+.sv-markdown-content :deep(h1:first-child),
+.sv-markdown-content :deep(h2:first-child),
+.sv-markdown-content :deep(p:first-child) {
+  margin-top: 0;
+}
+
+.sv-markdown-content :deep(h1) { font-size: 1.7em; }
+.sv-markdown-content :deep(h2) { font-size: 1.35em; }
+.sv-markdown-content :deep(h3) { font-size: 1.15em; }
+
+.sv-markdown-content :deep(p),
+.sv-markdown-content :deep(ul),
+.sv-markdown-content :deep(ol),
+.sv-markdown-content :deep(blockquote),
+.sv-markdown-content :deep(pre),
+.sv-markdown-content :deep(table) {
+  margin: 0.75em 0;
+}
+
+.sv-markdown-content :deep(ul),
+.sv-markdown-content :deep(ol) {
+  padding-left: 1.5em;
+}
+
+.sv-markdown-content :deep(code) {
+  padding: 0.12em 0.35em;
+  border-radius: 5px;
+  background: var(--ui-surface-subtle);
+  font-size: 0.9em;
+}
+
+.sv-markdown-content :deep(pre) {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--ui-surface-subtle);
+  overflow-x: auto;
+}
+
+.sv-markdown-content :deep(pre code) {
+  padding: 0;
+  background: transparent;
+}
+
+.sv-markdown-content :deep(blockquote) {
+  padding: 4px 14px;
+  border-left: 3px solid var(--ui-brand);
+  color: var(--ui-text-secondary);
+}
+
+.sv-markdown-content :deep(a) {
+  color: var(--ui-brand);
+  text-decoration: underline;
+}
+
+.sv-markdown-content :deep(table) {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.sv-markdown-content :deep(th),
+.sv-markdown-content :deep(td) {
+  padding: 6px 10px;
+  border: 1px solid var(--ui-border);
+}
+
+.sv-markdown-content :deep(img) {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
 .sv-lightbox-generic {
   display: flex;
   flex-direction: column;
@@ -1613,6 +1815,12 @@ onBeforeUnmount(() => {
   .sv-lightbox-img,
   .sv-lightbox-video {
     max-width: calc(100vw - 24px);
+  }
+
+  .sv-lightbox-markdown {
+    width: calc(100vw - 24px);
+    height: calc(100dvh - 96px);
+    padding: 18px 16px;
   }
 }
 

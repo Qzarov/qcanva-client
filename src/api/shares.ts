@@ -322,4 +322,13 @@ export const sharesApi = {
     const base = API_BASE.replace(/\/$/, '');
     return `${base}/s/${encodeURIComponent(token)}/download${query ? `?${query}` : ''}`;
   },
+
+  fetchPublicFileText: async (url: string, signal?: AbortSignal): Promise<string> => {
+    const response = await fetch(url, { credentials: 'include', signal });
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const text = await response.text();
+    return text.replace(/^\uFEFF/, '');
+  },
 };
