@@ -3885,15 +3885,14 @@ onBeforeUnmount(() => {
 }
 .pf-yandex-stack {
   position: absolute;
-  left: 50%;
+  left: 12px;
+  right: 12px;
   bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  transform: translateX(-50%);
   z-index: 18;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  max-width: calc(100% - 24px);
   pointer-events: none;
 }
 .pf-yandex-banner {
