@@ -431,6 +431,7 @@ import {
   type SidebarWidthState,
 } from '../../dashboard/navigation';
 import { displayFileName, isMarkdownFile } from '../../dashboard/thumb-kinds';
+import { isFolderWritable } from '../../dashboard/folder-paths';
 import AccountMenu from '../AccountMenu.vue';
 import ResourceIcon from '../ResourceIcon.vue';
 import SharedSidebarShell from '../SharedSidebarShell.vue';
@@ -2147,15 +2148,35 @@ function isFolderDescendantOrSelf(targetFolderId: string, draggedFolderId: strin
   return false;
 }
 
+function isFolderRowWritable(row: TreeRow): boolean {
+  if (row.kind !== 'folder' || !row.folderId) return false;
+  const folder = folderLookup.value.get(row.folderId);
+  return folder ? isFolderWritable(folder) : false;
+}
+
 function canDropGroupOnFolder(targetFolderId: string, payload: GroupDragPayload): boolean {
   const targetFolder = folderLookup.value.get(targetFolderId);
-  if (targetFolder?.role === 'read') return false;
+  if (targetFolder && !isFolderWritable(targetFolder)) return false;
+  const targetIsOwned = !targetFolder || targetFolder.role === 'owner';
   for (const entry of payload.items) {
     if (entry.kind === 'folder' || entry.key.startsWith('folder:')) {
+      if (!targetIsOwned) return false;
       const draggedFolderId = entry.id || entry.key.replace(/^folder:/, '');
       if (draggedFolderId && isFolderDescendantOrSelf(targetFolderId, draggedFolderId)) {
         return false;
       }
+      continue;
+    }
+    if (!targetIsOwned) {
+      const yEntry = extractYandexPathFromEntry(entry);
+      const isDriveFile = entry.kind === 'drive-file'
+        || entry.kind === 'file'
+        || entry.kind === 'photo'
+        || entry.kind === 'video'
+        || entry.key.startsWith('drive-file:')
+        || entry.key.startsWith('photo:');
+      const isYandexFile = Boolean(yEntry && !yEntry.isDir);
+      if (!isDriveFile && !isYandexFile) return false;
     }
   }
   return payload.items.length > 0;
@@ -2339,7 +2360,7 @@ function onRowDragEnter(event: DragEvent, row: TreeRow) {
   }
 
   if (hasDataTransferFiles(event)) {
-    if ((row.kind === 'folder' && row.folderId) || row.key === 'qspace:home' || isYandexDropTargetRow(row)) {
+    if (isFolderRowWritable(row) || row.key === 'qspace:home' || isYandexDropTargetRow(row)) {
       event.preventDefault();
       event.stopPropagation();
       if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
@@ -2419,7 +2440,7 @@ function onRowDragOver(event: DragEvent, row: TreeRow) {
   }
 
   if (hasDataTransferFiles(event)) {
-    if ((row.kind === 'folder' && row.folderId) || row.key === 'qspace:home' || isYandexDropTargetRow(row)) {
+    if (isFolderRowWritable(row) || row.key === 'qspace:home' || isYandexDropTargetRow(row)) {
       event.preventDefault();
       event.stopPropagation();
       if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
@@ -2530,7 +2551,7 @@ function onRowDrop(event: DragEvent, row: TreeRow) {
   }
 
   if (hasDataTransferFiles(event)) {
-    if ((row.kind === 'folder' && row.folderId) || row.key === 'qspace:home') {
+    if (isFolderRowWritable(row) || row.key === 'qspace:home') {
       event.preventDefault();
       event.stopPropagation();
       const files = Array.from(event.dataTransfer?.files || []);

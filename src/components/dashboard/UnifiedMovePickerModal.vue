@@ -408,8 +408,10 @@ function initSelectionOnOpen(): void {
     if (found && !disabledQspaceSet.value.has(found.id)) {
       const byId = new Map(writableFolders.value.map((f) => [f.id, f]));
       const nextExp = new Set(expandedQspace.value);
+      const visited = new Set<string>();
       let cur: UnifiedMoveFolderNode | undefined = found;
-      while (cur?.parentId) {
+      while (cur?.parentId && !visited.has(cur.id)) {
+        visited.add(cur.id);
         nextExp.add(`qspace:${cur.parentId}`);
         cur = byId.get(cur.parentId);
       }

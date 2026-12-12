@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { descendantFolderIds, folderIdByResourceKey, folderPaths } from './folder-paths';
+import { descendantFolderIds, folderIdByResourceKey, folderPaths, isFolderWritable } from './folder-paths';
 
 const folder = (id: string, name: string, parentId: string | null = null, items: Record<string, Array<{ id: string }>> = {}) => ({
   id, name, parentId, items,
@@ -46,5 +46,19 @@ describe('descendantFolderIds', () => {
 
   it('terminates on a cycle', () => {
     expect([...descendantFolderIds([folder('p', 'P', 'q'), folder('q', 'Q', 'p')], 'p')]).toEqual(['q']);
+  });
+});
+
+describe('isFolderWritable', () => {
+  it('returns true for owner, edit, and editor roles, and false otherwise', () => {
+    expect(isFolderWritable({ role: 'owner' })).toBe(true);
+    expect(isFolderWritable({ role: 'edit' })).toBe(true);
+    expect(isFolderWritable({ role: 'editor' })).toBe(true);
+    expect(isFolderWritable({ role: 'read' })).toBe(false);
+    expect(isFolderWritable({ role: 'viewer' })).toBe(false);
+    expect(isFolderWritable({ role: null })).toBe(false);
+    expect(isFolderWritable({ role: undefined })).toBe(false);
+    expect(isFolderWritable(null)).toBe(false);
+    expect(isFolderWritable(undefined)).toBe(false);
   });
 });
