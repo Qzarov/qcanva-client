@@ -929,7 +929,7 @@ function loadChunk(group: string, sub: string | undefined, chunk: number): Promi
             offset > 0 ? encodeFeedOffsetCursor(offset) : null,
             FEED_CHUNK_SIZE,
           );
-      if (!current()) return;
+      if (!current() || inflight.get(ck) !== run) return;
       const nextUnits = new Map(units.value);
       const curUnit = nextUnits.get(key);
       const nextChunks = new Map(curUnit?.chunks ?? []);
@@ -3156,12 +3156,17 @@ function removeItems(fileIds: string[]): void {
   const nextUnits = new Map<string, MutableUnitState>();
   for (const [key, u] of units.value) {
     let unitDiff = 0;
-    const nextChunks = new Map<number, FeedItem[]>();
-    for (const [c, list] of u.chunks) {
+    const sortedChunkKeys = [...u.chunks.keys()].sort((a, b) => a - b);
+    let firstTouched = Infinity;
+    const filteredByChunk = new Map<number, FeedItem[]>();
+    for (const c of sortedChunkKeys) {
+      const list = u.chunks.get(c)!;
       const filtered: FeedItem[] = [];
+      let touchedHere = false;
       for (const it of list) {
         if (removeSet.has(it.fileId)) {
           anyRemoved = true;
+          touchedHere = true;
           unitDiff += 1;
           const segKey = it.share ? it.share.rootFolderId : 'own';
           let segMap = removedByUnitSeg.get(key);
@@ -3174,13 +3179,65 @@ function removeItems(fileIds: string[]): void {
           filtered.push(it);
         }
       }
-      nextChunks.set(c, filtered);
+      if (touchedHere && c < firstTouched) firstTouched = c;
+      filteredByChunk.set(c, filtered);
     }
-    if (unitDiff > 0) {
-      removedByUnit.set(key, (removedByUnit.get(key) ?? 0) + unitDiff);
-      qspaceRemovedByUnit.set(key, (qspaceRemovedByUnit.get(key) ?? 0) + unitDiff);
+    if (unitDiff === 0) {
+      nextUnits.set(key, u);
+      continue;
     }
-    nextUnits.set(key, { count: Math.max(0, u.count - unitDiff), chunks: nextChunks });
+
+    const nextCount = Math.max(0, u.count - unitDiff);
+    removedByUnit.set(key, (removedByUnit.get(key) ?? 0) + unitDiff);
+    qspaceRemovedByUnit.set(key, (qspaceRemovedByUnit.get(key) ?? 0) + unitDiff);
+
+    if (isExternalMode.value) {
+      const remaining: FeedItem[] = [];
+      for (const c of sortedChunkKeys) {
+        remaining.push(...(filteredByChunk.get(c) ?? []));
+      }
+      nextUnits.set(key, unitFromListMutable(remaining));
+      continue;
+    }
+
+    // Chunk keys are absolute offsets: after a removal in chunk c, later chunks shift by unitDiff.
+    // Top up chunk c to FEED_CHUNK_SIZE from contiguous loaded chunks (so no gap appears at the
+    // end of chunk c) and drop all chunks > c so ensureLoaded refetches them at shifted offsets.
+    // If chunk c cannot be filled to FEED_CHUNK_SIZE and more items follow, drop chunk c too.
+    const nextChunks = new Map<number, FeedItem[]>();
+    for (const c of sortedChunkKeys) {
+      if (c < firstTouched) nextChunks.set(c, filteredByChunk.get(c)!);
+    }
+    const isLastChunk = (firstTouched + 1) * FEED_CHUNK_SIZE >= nextCount;
+    let dropFrom = firstTouched + 1;
+    if (nextCount > 0) {
+      const touchedList = filteredByChunk.get(firstTouched) ?? [];
+      if (isLastChunk) {
+        if (touchedList.length > 0) nextChunks.set(firstTouched, touchedList);
+      } else {
+        const topped = [...touchedList];
+        let donorChunk = firstTouched + 1;
+        while (topped.length < FEED_CHUNK_SIZE && filteredByChunk.has(donorChunk)) {
+          const donor = filteredByChunk.get(donorChunk)!;
+          const take = Math.min(FEED_CHUNK_SIZE - topped.length, donor.length);
+          for (let i = 0; i < take; i++) topped.push(donor[i]!);
+          donorChunk += 1;
+        }
+        if (topped.length === FEED_CHUNK_SIZE) {
+          nextChunks.set(firstTouched, topped);
+        } else {
+          dropFrom = firstTouched;
+        }
+      }
+    }
+    const prefix = `${key}#`;
+    for (const ck of [...inflight.keys()]) {
+      if (ck.startsWith(prefix) && Number(ck.slice(prefix.length)) >= dropFrom) inflight.delete(ck);
+    }
+    for (const ck of [...failed]) {
+      if (ck.startsWith(prefix) && Number(ck.slice(prefix.length)) >= dropFrom) failed.delete(ck);
+    }
+    nextUnits.set(key, { count: nextCount, chunks: nextChunks });
   }
   let anySuppRemoved = false;
   const nextSupp = new Map<string, FeedItem[]>();

@@ -24,6 +24,7 @@ const getTrashMock = vi.hoisted(() => vi.fn());
 const trashFileMock = vi.hoisted(() => vi.fn());
 const editMock = vi.hoisted(() => vi.fn());
 const feedRefresh = vi.hoisted(() => vi.fn());
+const feedRemoveItems = vi.hoisted(() => vi.fn());
 const feedRefreshAlbums = vi.hoisted(() => vi.fn());
 const feedPatch = vi.hoisted(() => vi.fn());
 const feedLoadMore = vi.hoisted(() => vi.fn(async () => false));
@@ -153,6 +154,7 @@ const FeedStub = defineComponent({
     expose({
       orderedItems: resolvedItems,
       refresh: feedRefresh,
+      removeItems: feedRemoveItems,
       refreshAlbums: feedRefreshAlbums,
       patchItem: feedPatch,
       loadMore: feedLoadMore,
@@ -335,6 +337,7 @@ describe('DrivePhotos', () => {
     usePhotosView().reset();
     extraFeedItems = [];
     feedRefresh.mockReset();
+    feedRemoveItems.mockReset();
     feedRefreshAlbums.mockReset();
     feedPatch.mockReset();
     feedLoadMore.mockReset().mockResolvedValue(false);
@@ -2094,6 +2097,49 @@ describe('DrivePhotos', () => {
     expect(listPageSpy).not.toHaveBeenCalled();
     expect(useYandexMediaLibrary().items.value).toHaveLength(0);
     listPageSpy.mockRestore();
+  });
+
+  it('viewer delete of a yandex item in unified all photos updates the feed', async () => {
+    useYandexDisk().status.value = {
+      enabled: true, connected: true, reconnectRequired: false,
+      login: 'vlad', displayName: 'Vlad', email: null, avatarUrl: null,
+    };
+    yandexStatusMock.mockResolvedValue(useYandexDisk().status.value);
+    const yItem = { ...mkItem(70), fileId: 'yandex:/Фото/del.jpg', name: 'del.jpg' } as FeedItem;
+    extraFeedItems = [yItem];
+
+    const w = mountIt({ activeSection: 'library' });
+    await flushPromises();
+    await w.get('[data-stub-first-screen-ready]').trigger('click');
+    await flushPromises();
+    await w.get('[data-file-id="yandex:/Фото/del.jpg"]').trigger('dblclick');
+    await flushPromises();
+    feedRefresh.mockClear();
+
+    w.getComponent(ViewerStub).vm.$emit('delete', yItem);
+    await flushPromises();
+
+    expect(yandexRemoveMock).toHaveBeenCalledWith('/Фото/del.jpg');
+    expect(feedRemoveItems).toHaveBeenCalledWith(['yandex:/Фото/del.jpg']);
+    expect(feedRefresh).toHaveBeenCalled();
+  });
+
+  it('refreshes sidebar counts when yandex availability changes', async () => {
+    const { photosApi } = await import('../../api/photos');
+    const summarySpy = vi.mocked(photosApi.summary);
+    const w = mountIt({ activeSection: 'favorites' });
+    await flushPromises();
+    await w.get('[data-stub-first-screen-ready]').trigger('click');
+    await flushPromises();
+    summarySpy.mockClear();
+
+    useYandexDisk().status.value = {
+      enabled: true, connected: true, reconnectRequired: false,
+      login: 'vlad', displayName: 'Vlad', email: null, avatarUrl: null,
+    };
+    await flushPromises();
+
+    expect(summarySpy).toHaveBeenCalledWith(expect.objectContaining({ sources: ['qspace', 'yandex'] }));
   });
 
   it('album with yandex sources still uses supplementary items', async () => {

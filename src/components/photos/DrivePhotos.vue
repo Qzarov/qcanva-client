@@ -3723,11 +3723,12 @@ async function onViewerDelete(item: ViewerMediaItem): Promise<void> {
   }
   deletingViewerIds.delete(item.fileId);
 
-  if (!isYandex) {
+  if (!(isYandex && props.externalYandexPath)) {
     feedRef.value?.removeItems?.([item.fileId]);
-    if (searchItems.value.some((i) => i.fileId === item.fileId)) {
-      searchItems.value = searchItems.value.filter((i) => i.fileId !== item.fileId);
-    }
+    if (isYandex) void feedRef.value?.refresh();
+  }
+  if (searchItems.value.some((i) => i.fileId === item.fileId)) {
+    searchItems.value = searchItems.value.filter((i) => i.fileId !== item.fileId);
   }
   if (selected.value.has(item.fileId)) {
     onToggleSelect([item.fileId], false);
@@ -4016,6 +4017,7 @@ watch(
     () => yandexLib.photoCount?.value ?? 0,
     () => yandexLib.videoCount?.value ?? 0,
     () => prefs.favorites.value.filter(isYandexFileId).join('|'),
+    () => isYandexAvailable.value,
   ],
   () => {
     if (startupSecondaryReleased) {

@@ -3033,4 +3033,97 @@ describe('PhotosFeed', () => {
     expect(shareTopAfter).toBe(shareTopBefore);
     w.unmount();
   });
+
+  it('removeItems in chunk 0 drops later chunks and refetches them at the shifted offset', async () => {
+    const shareObj = { rootFolderId: 'root', rootName: 'Shared Root', ownerId: 'u-alice', ownerName: 'Alice' };
+    const own = (i: number) => mkItem(i);
+    const shared = (i: number) => mkItem(i, { share: shareObj });
+    const chunk0 = Array.from({ length: 200 }, (_, i) => own(i));
+    const chunk1 = [
+      ...Array.from({ length: 50 }, (_, i) => own(200 + i)),
+      ...Array.from({ length: 3 }, (_, i) => shared(250 + i)),
+    ];
+    // server state after deleting f5: positions shift by one
+    const chunk0After = [...chunk0.filter((it) => it.fileId !== 'f5'), own(200)];
+    const chunk1After = chunk1.slice(1);
+    let deleted = false;
+    summaryMock.mockResolvedValue({
+      groups: [
+        {
+          key: '2026-10',
+          count: 253,
+          segments: [
+            { key: 'own', count: 250 },
+            { key: 'root', count: 3, share: shareObj },
+          ],
+        },
+      ],
+    });
+    itemsAtMock.mockImplementation(async (_p, _g, _s, offset) => {
+      if (offset === 0) return { items: deleted ? chunk0After : chunk0 };
+      return { items: deleted ? chunk1After : chunk1 };
+    });
+
+    const Feed = await load();
+    const w = mountFeed(Feed, { tileHeight: 160, aspectMode: 'square' });
+    await settle();
+    await scrollTo(w, bottomOf(w));
+    expect(itemsAtMock.mock.calls.filter((c) => c[3] === 200)).toHaveLength(1);
+
+    deleted = true;
+    (w.vm as unknown as { removeItems: (ids: string[]) => void }).removeItems(['f5']);
+    await settle();
+    await scrollTo(w, bottomOf(w));
+
+    expect(itemsAtMock.mock.calls.filter((c) => c[3] === 200)).toHaveLength(2);
+    // no gap at index 199: f200 was pulled into chunk 0 and chunk 1 starts at f201
+    const ordered = (w.vm as unknown as { orderedItems: () => FeedItem[] }).orderedItems();
+    expect(ordered).toHaveLength(252);
+    expect(ordered[198]!.fileId).toBe('f199');
+    expect(ordered[199]!.fileId).toBe('f200');
+    expect(ordered[200]!.fileId).toBe('f201');
+    // every share tile sits after the share bar, no own tile after it
+    const rows = w.findAll('.pf-row');
+    const shareTop = parseFloat((w.get('.pf-row[data-kind="share"]').element as HTMLElement).style.top);
+    for (const r of rows) {
+      const top = parseFloat((r.element as HTMLElement).style.top);
+      const ids = r.findAll('[data-file-id]').map((e) => e.attributes('data-file-id')!);
+      if (top > shareTop) expect(ids.every((id) => Number(id.slice(1)) >= 250)).toBe(true);
+      else if (top < shareTop) expect(ids.every((id) => Number(id.slice(1)) < 250)).toBe(true);
+    }
+    // last own tile comes from the refetched chunk and is rendered above the share bar
+    expect(w.find('[data-file-id="f249"]').exists()).toBe(true);
+    w.unmount();
+  });
+
+  it('segments: unit with chunk 0 not loaded yet still places share bar and requests chunk 0', async () => {
+    const shareObj = { rootFolderId: 'root', rootName: 'Shared Root', ownerId: 'u-alice', ownerName: 'Alice' };
+    let resolveChunk0!: (v: { items: FeedItem[] }) => void;
+    const chunk0Promise = new Promise<{ items: FeedItem[] }>((r) => {
+      resolveChunk0 = r;
+    });
+    summaryMock.mockResolvedValue({
+      groups: [
+        {
+          key: '2026-10',
+          count: 10,
+          segments: [
+            { key: 'own', count: 7 },
+            { key: 'root', count: 3, share: shareObj },
+          ],
+        },
+      ],
+    });
+    itemsAtMock.mockImplementation(() => chunk0Promise);
+
+    const Feed = await load();
+    const w = mountFeed(Feed, { tileHeight: 160, aspectMode: 'square' });
+    await settle();
+
+    expect(itemsAtMock).toHaveBeenCalledWith(expect.anything(), '2026-10', null, 0, 200);
+    expect(w.find('.pf-row[data-kind="share"]').exists()).toBe(true);
+    resolveChunk0({ items: [...Array.from({ length: 7 }, (_, i) => mkItem(i)), ...Array.from({ length: 3 }, (_, i) => mkItem(7 + i, { share: shareObj }))] });
+    await settle();
+    w.unmount();
+  });
 });
