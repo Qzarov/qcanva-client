@@ -253,13 +253,13 @@ describe('SharedView markdown preview (B-072)', () => {
     let resolveSecond!: (res: Response) => void;
 
     fetchSpy
-      .mockImplementationOnce((_url, init) => {
+      .mockImplementationOnce((_url: RequestInfo | URL, init?: RequestInit) => {
         signals.push(init?.signal ?? undefined);
         return new Promise<Response>((resolve) => {
           resolveFirst = resolve;
         });
       })
-      .mockImplementationOnce((_url, init) => {
+      .mockImplementationOnce((_url: RequestInfo | URL, init?: RequestInit) => {
         signals.push(init?.signal ?? undefined);
         return new Promise<Response>((resolve) => {
           resolveSecond = resolve;
@@ -292,7 +292,7 @@ describe('SharedView markdown preview (B-072)', () => {
     // Now test closing while a fetch is pending: must abort and NOT call window.open
     let rejectThird!: (err: unknown) => void;
     let thirdSignal: AbortSignal | undefined;
-    fetchSpy.mockImplementationOnce((_url, init) => {
+    fetchSpy.mockImplementationOnce((_url: RequestInfo | URL, init?: RequestInit) => {
       thirdSignal = init?.signal ?? undefined;
       return new Promise<Response>((_resolve, reject) => {
         rejectThird = reject;
@@ -345,7 +345,7 @@ describe('SharedView markdown preview (B-072)', () => {
 
     // 2) No Content-Length, streamed body > 2 MB -> aborts stream and falls back
     let streamSignal: AbortSignal | undefined;
-    fetchSpy.mockImplementationOnce(async (_url, init) => {
+    fetchSpy.mockImplementationOnce(async (_url: RequestInfo | URL, init?: RequestInit) => {
       streamSignal = init?.signal ?? undefined;
       const chunk = new Uint8Array(1024 * 1024).fill(65); // 1 MB of 'A'
       let sent = 0;
