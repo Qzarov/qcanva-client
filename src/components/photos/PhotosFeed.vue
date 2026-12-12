@@ -3851,6 +3851,7 @@ onBeforeUnmount(() => {
     <div
       v-if="showYandexStack"
       class="pf-yandex-stack"
+      :class="{ 'pf-yandex-stack--scrub': scrubOverlay }"
       data-testid="yandex-status-bar"
     >
       <div
@@ -4509,6 +4510,10 @@ onBeforeUnmount(() => {
 }
 .is-android-app .pf-yandex-stack {
   bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+}
+/* Keep the notice clear of the floating scrubber strip on the right (44px). */
+.pf-yandex-stack--scrub {
+  right: 56px;
 }
 .is-android-app .pf-scroller {
   padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
