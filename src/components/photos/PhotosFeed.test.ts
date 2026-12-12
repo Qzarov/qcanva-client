@@ -3465,28 +3465,71 @@ describe('PhotosFeed', () => {
       w.unmount();
     });
 
-    it('notice row is rendered inline at top of scroller before sizer', async () => {
+    it('notice and chip mount in bottom floating stack without affecting scroller coordinates or sticky head', async () => {
       vi.useFakeTimers();
-      const items = Array.from({ length: 8 }, (_, i) => mkItem(i));
-      summaryMock.mockResolvedValue({
-        groups: [{ key: '2026-10', count: 8 }],
-        yandex: { state: 'indexing', indexed: 15, lastFullAt: null },
-      });
+      const items = Array.from({ length: 40 }, (_, i) => mkItem(i));
+      summaryMock
+        .mockResolvedValueOnce({
+          groups: [{ key: '2026-10', count: 40 }],
+          yandex: { state: 'indexing', indexed: 15, lastFullAt: null },
+        })
+        .mockResolvedValueOnce({
+          groups: [{ key: '2026-10', count: 45 }],
+          yandex: { state: 'indexing', indexed: 30, lastFullAt: null },
+        })
+        .mockResolvedValueOnce({
+          groups: [{ key: '2026-10', count: 45 }],
+          yandex: { state: 'ready', indexed: 45, lastFullAt: '2026-12-12T10:00:00.000Z' },
+        });
       itemsAtMock.mockResolvedValue({ items });
 
       const Feed = await load();
       const w = mountFeed(Feed, { params: unifiedParams(), tileHeight: 160, aspectMode: 'square' });
       await settle();
 
+      const feedEl = w.get('[data-testid="photos-feed"]').element as HTMLElement;
       const scrollerEl = w.get('.pf-scroller').element as HTMLElement;
-      const noticeEl = w.get('[data-testid="yandex-status-bar"]').element as HTMLElement;
       const sizerEl = w.get('.pf-sizer').element as HTMLElement;
-      expect(noticeEl.parentElement).toBe(scrollerEl);
-      expect(noticeEl.nextElementSibling).toBe(sizerEl);
+      const stackEl = w.get('[data-testid="yandex-status-bar"]').element as HTMLElement;
+      expect(scrollerEl.firstElementChild).toBe(sizerEl);
+      expect(stackEl.parentElement).toBe(feedEl);
+      expect(scrollerEl.contains(stackEl)).toBe(false);
+
+      // Scroll down to engage sticky-head
+      scrollerEl.scrollTop = 200;
+      scrollerEl.dispatchEvent(new Event('scroll'));
+      await vi.advanceTimersByTimeAsync(100);
+      await settle();
+
+      const stickBefore = w.find('[data-testid="sticky-head"]');
+      expect(stickBefore.exists()).toBe(true);
+      expect(stickBefore.element.parentElement).toBe(feedEl);
+      const scrollBefore = scrollerEl.scrollTop;
+      const rowTopsBefore = w.findAll('.pf-row[data-kind="tiles"]').map((r) => (r.element as HTMLElement).style.top);
+
+      // Poll 1: chip mounts in stack right after notice pill; scrollTop and tile tops unchanged
+      await vi.advanceTimersByTimeAsync(10_000);
+      await settle();
+      const bannerEl = w.get('[data-testid="yandex-indexing-banner"]').element as HTMLElement;
+      const chipEl = w.get('[data-testid="yandex-found-more-chip"]').element as HTMLElement;
+      expect(bannerEl.parentElement).toBe(stackEl);
+      expect(chipEl.parentElement).toBe(stackEl);
+      expect(bannerEl.nextElementSibling).toBe(chipEl);
+      expect(scrollerEl.scrollTop).toBe(scrollBefore);
+      expect(w.findAll('.pf-row[data-kind="tiles"]').map((r) => (r.element as HTMLElement).style.top)).toEqual(rowTopsBefore);
+
+      // Poll 2: notice unmounts on ready, chip stays; scrollTop, tile tops, and sticky-head unchanged
+      await vi.advanceTimersByTimeAsync(10_000);
+      await settle();
+      expect(w.find('[data-testid="yandex-indexing-banner"]').exists()).toBe(false);
+      expect(w.find('[data-testid="yandex-found-more-chip"]').exists()).toBe(true);
+      expect(scrollerEl.scrollTop).toBe(scrollBefore);
+      expect(w.findAll('.pf-row[data-kind="tiles"]').map((r) => (r.element as HTMLElement).style.top)).toEqual(rowTopsBefore);
+      expect(w.find('[data-testid="sticky-head"]').exists()).toBe(true);
       w.unmount();
     });
 
-    it('found-more chip is anchored at bottom of feed and hidden in selection mode', async () => {
+    it('bottom floating stack (notice and chip) is hidden in selection mode', async () => {
       vi.useFakeTimers();
       const items = Array.from({ length: 8 }, (_, i) => mkItem(i));
       summaryMock
@@ -3496,7 +3539,7 @@ describe('PhotosFeed', () => {
         })
         .mockResolvedValueOnce({
           groups: [{ key: '2026-10', count: 14 }],
-          yandex: { state: 'ready', indexed: 14, lastFullAt: '2026-12-12T10:00:00.000Z' },
+          yandex: { state: 'indexing', indexed: 14, lastFullAt: null },
         });
       itemsAtMock.mockResolvedValue({ items });
 
@@ -3507,20 +3550,21 @@ describe('PhotosFeed', () => {
       await vi.advanceTimersByTimeAsync(10_000);
       await settle();
 
-      const feedEl = w.get('[data-testid="photos-feed"]').element as HTMLElement;
-      const scrollerEl = w.get('.pf-scroller').element as HTMLElement;
-      const chipEl = w.get('[data-testid="yandex-found-more-chip"]').element as HTMLElement;
-      expect(chipEl.parentElement).toBe(feedEl);
-      expect(scrollerEl.contains(chipEl)).toBe(false);
+      expect(w.find('[data-testid="yandex-indexing-banner"]').exists()).toBe(true);
+      expect(w.find('[data-testid="yandex-found-more-chip"]').exists()).toBe(true);
 
       // Hidden while selection mode is active
       await w.setProps({ selected: new Set(['f0']) });
       await nextTick();
+      expect(w.find('[data-testid="yandex-status-bar"]').exists()).toBe(false);
+      expect(w.find('[data-testid="yandex-indexing-banner"]').exists()).toBe(false);
       expect(w.find('[data-testid="yandex-found-more-chip"]').exists()).toBe(false);
 
       // Reappears when selection is cleared
       await w.setProps({ selected: new Set() });
       await nextTick();
+      expect(w.find('[data-testid="yandex-status-bar"]').exists()).toBe(true);
+      expect(w.find('[data-testid="yandex-indexing-banner"]').exists()).toBe(true);
       expect(w.find('[data-testid="yandex-found-more-chip"]').exists()).toBe(true);
       w.unmount();
     });

@@ -1855,7 +1855,6 @@ const yandexStatus = ref<FeedYandexStatus | null>(null);
 const foundMoreCount = ref(0);
 const yandexRetrying = ref(false);
 const foundMoreRefreshing = ref(false);
-const yandexNoticeEl = ref<HTMLElement | null>(null);
 let appliedSummaryTotal = 0;
 let yandexPollTimer: ReturnType<typeof setTimeout> | null = null;
 let yandexPollEpoch = 0;
@@ -1864,11 +1863,13 @@ let yandexPollInFlight = false;
 const showYandexNotice = computed(
   () =>
     isUnifiedYandexFeed.value &&
+    !showCheckmarks.value &&
     (yandexStatus.value?.state === 'indexing' || yandexStatus.value?.state === 'error'),
 );
 const showFoundMoreChip = computed(
   () => isUnifiedYandexFeed.value && foundMoreCount.value > 0 && !showCheckmarks.value,
 );
+const showYandexStack = computed(() => showYandexNotice.value || showFoundMoreChip.value);
 const yandexIndexingLabel = computed(() =>
   t('photosYandexIndexing').replace('{n}', String(yandexStatus.value?.indexed ?? 0)),
 );
@@ -1921,17 +1922,7 @@ function applyPolledSummary(res: { groups: FeedGroup[]; yandex?: FeedYandexStatu
   const nextTotal = sumFeedGroupCounts(res.groups);
   const delta = nextTotal - appliedSummaryTotal;
   foundMoreCount.value = delta > 0 ? delta : 0;
-  const wasNoticeVisible = showYandexNotice.value;
-  const noticeH = wasNoticeVisible ? (yandexNoticeEl.value?.offsetHeight ?? 0) : 0;
   yandexStatus.value = res.yandex ?? null;
-  if (wasNoticeVisible && !showYandexNotice.value && noticeH > 0) {
-    void nextTick(() => {
-      const el = scroller.value;
-      if (el && el.scrollTop > 0) {
-        setScroll(Math.max(0, el.scrollTop - noticeH));
-      }
-    });
-  }
   if (res.yandex?.state === 'indexing') {
     scheduleYandexPoll();
   } else {
@@ -3647,41 +3638,6 @@ onBeforeUnmount(() => {
       @pointerdown="onScrollerPointerDown"
       @keydown="cancelPending"
     >
-      <div
-        v-if="showYandexNotice"
-        ref="yandexNoticeEl"
-        class="pf-yandex-notice"
-        data-testid="yandex-status-bar"
-      >
-        <div
-          v-if="yandexStatus?.state === 'indexing'"
-          class="pf-yandex-banner"
-          role="status"
-          aria-live="polite"
-          data-testid="yandex-indexing-banner"
-        >
-          <span class="pf-loading-more-dot" aria-hidden="true"></span>
-          <span class="pf-yandex-text">{{ yandexIndexingLabel }}</span>
-        </div>
-        <div
-          v-else-if="yandexStatus?.state === 'error'"
-          class="pf-yandex-banner is-error"
-          role="alert"
-          data-testid="yandex-error-banner"
-        >
-          <span class="pf-yandex-text">{{ t('photosYandexIndexError') }}</span>
-          <button
-            type="button"
-            class="pf-yandex-btn"
-            :disabled="yandexRetrying"
-            data-testid="yandex-retry-btn"
-            @click="retryYandexSummary"
-          >
-            {{ t('photosRetry') }}
-          </button>
-        </div>
-      </div>
-
       <div ref="sizer" class="pf-sizer" :style="{ height: `${layout.totalHeight}px` }">
         <template v-for="row in visible" :key="rowKey(row)">
           <div
@@ -3873,16 +3829,49 @@ onBeforeUnmount(() => {
       @jump="onJump"
     />
 
-    <button
-      v-if="showFoundMoreChip"
-      type="button"
-      class="pf-yandex-chip"
-      :disabled="foundMoreRefreshing"
-      data-testid="yandex-found-more-chip"
-      @click="onFoundMoreRefresh"
+    <div
+      v-if="showYandexStack"
+      class="pf-yandex-stack"
+      data-testid="yandex-status-bar"
     >
-      {{ yandexFoundMoreLabel }}
-    </button>
+      <div
+        v-if="showYandexNotice && yandexStatus?.state === 'indexing'"
+        class="pf-yandex-banner"
+        role="status"
+        aria-live="polite"
+        data-testid="yandex-indexing-banner"
+      >
+        <span class="pf-loading-more-dot" aria-hidden="true"></span>
+        <span class="pf-yandex-text">{{ yandexIndexingLabel }}</span>
+      </div>
+      <div
+        v-else-if="showYandexNotice && yandexStatus?.state === 'error'"
+        class="pf-yandex-banner is-error"
+        role="alert"
+        data-testid="yandex-error-banner"
+      >
+        <span class="pf-yandex-text">{{ t('photosYandexIndexError') }}</span>
+        <button
+          type="button"
+          class="pf-yandex-btn"
+          :disabled="yandexRetrying"
+          data-testid="yandex-retry-btn"
+          @click="retryYandexSummary"
+        >
+          {{ t('photosRetry') }}
+        </button>
+      </div>
+      <button
+        v-if="showFoundMoreChip"
+        type="button"
+        class="pf-yandex-chip"
+        :disabled="foundMoreRefreshing"
+        data-testid="yandex-found-more-chip"
+        @click="onFoundMoreRefresh"
+      >
+        {{ yandexFoundMoreLabel }}
+      </button>
+    </div>
   </div>
 </template>
 
@@ -3894,26 +3883,41 @@ onBeforeUnmount(() => {
   height: 100%;
   color: var(--ui-text);
 }
-.pf-yandex-notice {
-  margin: 4px 4px 6px;
-  padding: 6px 210px 6px 12px;
-  min-height: 36px;
+.pf-yandex-stack {
+  position: absolute;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 18;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  pointer-events: none;
+}
+.pf-yandex-banner {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  max-width: 100%;
+  padding: 6px 12px;
   box-sizing: border-box;
-  border-radius: 8px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-surface-subtle);
+  border-radius: 999px;
+  border: 1px solid var(--ui-glass-border, var(--ui-border));
+  background: var(--ui-glass-tint, transparent), var(--ui-surface-solid);
+  backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.2);
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.2);
+  box-shadow: var(--ui-glass-surface-shadow, 0 8px 24px rgba(0, 0, 0, 0.24));
   color: var(--ui-text-secondary);
   font-size: 12.5px;
   line-height: 1.3;
 }
-.pf-yandex-banner {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-  min-width: 0;
-}
 .pf-yandex-banner.is-error {
+  border-color: color-mix(in srgb, var(--ui-danger, var(--ui-border)) 48%, var(--ui-glass-border, var(--ui-border)));
   color: var(--ui-danger, var(--ui-text));
 }
 .pf-yandex-text {
@@ -3922,6 +3926,7 @@ onBeforeUnmount(() => {
 }
 .pf-yandex-btn,
 .pf-yandex-chip {
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3947,12 +3952,6 @@ onBeforeUnmount(() => {
   cursor: default;
 }
 .pf-yandex-chip {
-  position: absolute;
-  left: 50%;
-  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  transform: translateX(-50%);
-  z-index: 18;
-  max-width: calc(100% - 24px);
   border: 1px solid color-mix(in srgb, var(--ui-brand) 48%, var(--ui-glass-border, var(--ui-border)));
   background: var(--ui-glass-tint, transparent), var(--ui-surface-solid);
   backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.2);
@@ -3971,11 +3970,6 @@ onBeforeUnmount(() => {
 .pf-yandex-chip:focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
-}
-@media (max-width: 640px) {
-  .pf-yandex-notice {
-    padding-right: 130px;
-  }
 }
 @media (pointer: coarse) {
   .pf-yandex-btn,
@@ -4495,7 +4489,7 @@ onBeforeUnmount(() => {
 .is-android-app .pf.headroom-hidden .pf-stick {
   top: env(safe-area-inset-top, 0px);
 }
-.is-android-app .pf-yandex-chip {
+.is-android-app .pf-yandex-stack {
   bottom: calc(76px + env(safe-area-inset-bottom, 0px));
 }
 .is-android-app .pf-scroller {
