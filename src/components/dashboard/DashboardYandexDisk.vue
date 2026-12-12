@@ -392,8 +392,6 @@ const emit = defineEmits<{
   'toggle-select': [key: string];
   /** The files on screen, for the dashboard's actions on what is ticked. */
   items: [items: YandexItem[]];
-  /** The folders on screen, so multiselect and move dialogs know which yandex: keys are directories. */
-  folders: [folders: YandexItem[]];
   upload: [files: File[], path: string];
   /** A picture or a video was clicked: the dashboard shows it full screen. */
   'open-image': [file: YandexItem];
@@ -669,10 +667,7 @@ async function loadDirCounts(dirs: readonly YandexItem[]) {
   };
   await Promise.all(Array.from({ length: DIR_COUNT_CONCURRENCY }, worker));
 }
-watch(shownFolders, (dirs) => {
-  emit('folders', dirs);
-  if (dirs.length) void loadDirCounts(dirs);
-}, { immediate: true });
+watch(shownFolders, (dirs) => { if (dirs.length) void loadDirCounts(dirs); });
 watch(shownFiles, (files) => emit('items', files), { immediate: true });
 
 const formatDate = (value?: string | null) => {
