@@ -529,5 +529,73 @@ describe('UnifiedSharePanel', () => {
     for (const sel of selects) {
       expect(sel.findAll('option').length).toBeGreaterThanOrEqual(2);
     }
+    // Desktop (>= 760px): both panes remain visible & interactive (no inert / aria-hidden)
+    expect(w.get('[data-testid="usp-link-section"]').attributes('aria-hidden')).toBeUndefined();
+    expect(w.get('[data-testid="usp-grants-section"]').attributes('aria-hidden')).toBeUndefined();
+  });
+
+  it('renders mobile segmented control, switches tabs with inert isolation, collapses secondary settings, and keeps one Copy-Link button', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query.includes('759px'),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })));
+    try {
+      getStateMock.mockResolvedValue({
+        targetType: 'canvas',
+        targetId: 'cv-mob',
+        title: 'Мобильный шеринг',
+        link: makeLink({ targetType: 'canvas', targetId: 'cv-mob', passwordEnabled: true }),
+        grants: [
+          { id: 'g-1', userId: 'u-2', email: 'anna@example.com', name: 'Анна', role: 'viewer' },
+          { id: 'g-2', userId: 'u-3', email: 'oleg@example.com', name: 'Олег', role: 'editor' },
+        ],
+        capabilities: {
+          canEditLink: true,
+          canListInPublic: true,
+          canCustomSlug: true,
+          canNativeYandex: false,
+          canSaveAsAlbum: false,
+          grantRoles: ['viewer', 'editor'],
+        },
+      } satisfies ShareStateDto);
+
+      const w = mountPanel({ targetType: 'canvas', targetId: 'cv-mob', title: 'Мобильный шеринг' });
+      await flushPromises();
+
+      // Segmented control tabs + indicators (green dot for Public ON, count badge "2" for Email)
+      expect(w.get('[data-testid="usp-tab-link"]').attributes('role')).toBe('tab');
+      expect(w.get('[data-testid="usp-tab-link"]').attributes('aria-selected')).toBe('true');
+      expect(w.get('[data-testid="usp-tab-email"]').attributes('aria-selected')).toBe('false');
+      expect(w.find('[data-testid="usp-tab-link-dot"]').exists()).toBe(true);
+      expect(w.get('[data-testid="usp-tab-email-badge"]').text()).toBe('2');
+
+      // Inactive Email pane is aria-hidden + inert on mobile; active Link pane is interactive
+      expect(w.get('[data-testid="usp-link-section"]').attributes('aria-hidden')).toBeUndefined();
+      expect(w.get('[data-testid="usp-grants-section"]').attributes('aria-hidden')).toBe('true');
+
+      // Secondary settings collapsed by default on mobile, password badge still visible on trigger
+      expect(w.get('[data-testid="usp-more-settings-toggle"]').attributes('aria-expanded')).toBe('false');
+      expect(w.find('[data-testid="usp-more-password-badge"]').exists()).toBe(true);
+      expect((w.get('[data-testid="usp-more-settings-body"]').element as HTMLElement).style.display).toBe('none');
+      await w.get('[data-testid="usp-more-settings-toggle"]').trigger('click');
+      expect(w.get('[data-testid="usp-more-settings-toggle"]').attributes('aria-expanded')).toBe('true');
+      expect((w.get('[data-testid="usp-more-settings-body"]').element as HTMLElement).style.display).not.toBe('none');
+
+      // Exactly ONE Copy-Link button with compact mobile status chip
+      expect(w.findAll('[data-testid="usp-copy-link-btn"]')).toHaveLength(1);
+      expect(w.get('[data-testid="usp-copy-status-pill"]').text()).toContain('Публичная');
+
+      // Switch to Email tab -> Link pane becomes aria-hidden, Email pane becomes active, Copy-Link stays single
+      await w.get('[data-testid="usp-tab-email"]').trigger('click');
+      expect(w.get('[data-testid="usp-tab-email"]').attributes('aria-selected')).toBe('true');
+      expect(w.get('[data-testid="usp-tab-link"]').attributes('aria-selected')).toBe('false');
+      expect(w.get('[data-testid="usp-link-section"]').attributes('aria-hidden')).toBe('true');
+      expect(w.get('[data-testid="usp-grants-section"]').attributes('aria-hidden')).toBeUndefined();
+      expect(w.findAll('[data-testid="usp-copy-link-btn"]')).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

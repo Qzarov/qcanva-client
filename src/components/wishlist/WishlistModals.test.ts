@@ -467,6 +467,38 @@ describe('WishlistShareModal', () => {
     expect(wrapper.find('[data-testid="share-public-switch"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="share-invite-form"]').exists()).toBe(true);
   });
+
+  it('switches mobile tabs cleanly on < 760px while keeping a single Copy-Link button and desktop panes unaffected', async () => {
+    api.permissions.mockResolvedValueOnce([{ userId: 'u2', email: 'anna@example.com', name: 'Анна', role: 'edit' }]);
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query.includes('759px'),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })));
+    try {
+      const wrapper = mount(WishlistShareModal, { props: { templateId: 't1', title: 'ДР', role: 'owner' } });
+      await flushPromises();
+
+      const linkTab = wrapper.get('[data-testid="wl-share-tab-link"]');
+      const emailTab = wrapper.get('[data-testid="wl-share-tab-email"]');
+      expect(linkTab.attributes('aria-selected')).toBe('true');
+      expect(emailTab.attributes('aria-selected')).toBe('false');
+      expect(wrapper.find('[data-testid="wl-share-tab-link-dot"]').exists()).toBe(true);
+      expect(wrapper.get('[data-testid="wl-share-tab-email-badge"]').text()).toBe('1');
+      expect(wrapper.get('[data-testid="wl-share-grants-section"]').attributes('aria-hidden')).toBe('true');
+      expect(wrapper.get('[data-testid="wl-share-copy-status-pill"]').text()).toContain('Публичная');
+      expect(wrapper.findAll('[data-testid="share-copy"]')).toHaveLength(1);
+
+      await emailTab.trigger('click');
+      expect(emailTab.attributes('aria-selected')).toBe('true');
+      expect(wrapper.get('[data-testid="wl-share-public-section"]').attributes('aria-hidden')).toBe('true');
+      expect(wrapper.get('[data-testid="wl-share-grants-section"]').attributes('aria-hidden')).toBeUndefined();
+      expect(wrapper.findAll('[data-testid="share-copy"]')).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe('tokenizeWishlistText', () => {
