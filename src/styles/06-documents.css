@@ -985,6 +985,11 @@ body.text-doc-outline-resizing {
 .text-doc-outline-drawer .text-doc-outline-item[data-level='6'] .text-doc-outline-link { padding-left: 72px; }
 
 .text-doc-editor-shell {
+  /* .text-doc-body is a flex row; without an explicit width the shell would
+     shrink-to-fit short content instead of keeping the reading column at its
+     full width (capped at max-width and shrunk via flex-shrink when the
+     outline sidebar leaves less than 920px). */
+  width: 100%;
   max-width: 920px;
   margin: 0 auto;
   padding: 32px 24px 80px;
