@@ -47,4 +47,11 @@ test('mobile page title keeps its own 24px size', async ({ page }) => {
   expect(style.fontSize).toBe('24px');
   expect(style.fontWeight).toBe('750');
   expect(style.backgroundColor).toBe(TRANSPARENT);
+  expect(style.borderTopColor).toBe(TRANSPARENT);
+
+  await page.locator('.text-doc-title-page-input').click();
+  const focused = await getTitleStyle(page);
+  expect(focused.fontSize).toBe('24px');
+  expect(focused.backgroundColor).toBe(TRANSPARENT);
+  expect(focused.borderTopColor).toBe(TRANSPARENT);
 });
