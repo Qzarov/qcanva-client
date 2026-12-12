@@ -126,4 +126,27 @@ describe('UnifiedMovePickerModal', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(wrapper.emitted('close')).toHaveLength(2);
   });
+
+  it('lists shared edit folders (including nested ones without accessible parent) and hides read-only folders', async () => {
+    wrapper = mount(UnifiedMovePickerModal, {
+      props: {
+        open: true,
+        sourceOrigin: 'qspace',
+        folders: [
+          ...sampleFolders,
+          { id: 'f-shared-edit', name: 'Общая редактор', parentId: null, role: 'edit' },
+          { id: 'f-shared-nested', name: 'Вложенная общая', parentId: 'f-unknown-parent', role: 'edit' },
+        ],
+        teleportDisabled: true,
+      },
+    });
+
+    expect(wrapper.find('[data-move-folder-option="qspace:f-shared-edit"]').exists()).toBe(true);
+    expect(wrapper.find('[data-move-folder-option="qspace:f-shared-nested"]').exists()).toBe(true);
+    expect(wrapper.find('[data-move-folder-option="qspace:f-ro"]').exists()).toBe(false);
+
+    await wrapper.get('[data-move-folder-option="qspace:f-shared-nested"]').trigger('click');
+    await wrapper.get('[data-ump-confirm]').trigger('click');
+    expect(wrapper.emitted('select-qspace')).toEqual([['f-shared-nested']]);
+  });
 });
