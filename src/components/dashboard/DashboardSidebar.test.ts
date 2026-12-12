@@ -885,7 +885,7 @@ describe('DashboardSidebar', () => {
     // Dragging a Q Space resource (canvas) over shared edit folder: must NOT highlight or set dropEffect='move'
     const dnd = useExplorerGroupDnd();
     dnd.startGroupDrag({
-      source: 'feed',
+      source: 'explorer',
       items: [{ key: 'canvas:c1', id: 'c1', kind: 'canvas', name: 'Board' }],
     });
     const canvasDt = { types: [], dropEffect: 'none', getData: () => '', setData: () => {} };
@@ -896,7 +896,7 @@ describe('DashboardSidebar', () => {
 
     // Dragging a drive file over shared edit folder: MUST highlight and set dropEffect='move'
     dnd.startGroupDrag({
-      source: 'feed',
+      source: 'explorer',
       items: [{ key: 'drive-file:f1', id: 'f1', kind: 'drive-file', name: 'photo.jpg' }],
     });
     const fileDt = { types: [], dropEffect: 'none', getData: () => '', setData: () => {} };
