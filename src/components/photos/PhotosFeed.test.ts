@@ -3664,5 +3664,128 @@ describe('PhotosFeed', () => {
       await settle();
       w.unmount();
     });
+
+    it('C1: unified-feed Yandex tile reflects prefs.isFavorite reactively even when hub returns favorite=false', async () => {
+      const yId = 'yandex:/Фото/fav_tile.jpg';
+      const yItem = mkItem(0, {
+        fileId: yId,
+        source: 'yandex',
+        favorite: false,
+        processed: false,
+        thumbUrl: '/api/yandex-disk/thumb?path=%2F%D0%A4%D0%BE%D1%82%D0%BE%2Ffav_tile.jpg&size=M',
+      });
+      summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 1 }] });
+      itemsAtMock.mockResolvedValue({ items: [yItem] });
+
+      const Feed = await load();
+      const { useExplorerLayoutPrefs: getPrefs, resetExplorerLayoutPrefs: resetPrefs } = await import('../../composables/useExplorerLayoutPrefs');
+      getPrefs().addFavorites([yId]);
+
+      const w = mountFeed(Feed, { params: unifiedParams(), tileHeight: 160, aspectMode: 'square' });
+      await settle();
+
+      const favBtn = w.get(`[data-file-id="${yId}"] .pf-fav-btn`);
+      expect(favBtn.classes()).toContain('is-fav');
+
+      getPrefs().toggleFavorite(yId);
+      await nextTick();
+      expect(w.get(`[data-file-id="${yId}"] .pf-fav-btn`).classes()).not.toContain('is-fav');
+      resetPrefs(true);
+      w.unmount();
+    });
+
+    it('C2: deferLoad holds initial summary request and fires once when released with updated params', async () => {
+      summaryMock.mockResolvedValue({ groups: [{ key: '2026-10', count: 2 }] });
+      itemsAtMock.mockResolvedValue({ items: [mkItem(0), mkItem(1)] });
+
+      const Feed = await load();
+      const w = mountFeed(Feed, { params: params({ sources: ['qspace'] }), deferLoad: true, tileHeight: 160, aspectMode: 'square' });
+      await settle();
+      expect(summaryMock).not.toHaveBeenCalled();
+
+      // Release deferLoad and switch sources in the same update -> exactly one summary request
+      await w.setProps({ deferLoad: false, params: unifiedParams() });
+      await settle();
+      expect(summaryMock).toHaveBeenCalledTimes(1);
+      expect(summaryMock.mock.calls[0]?.[0]?.sources).toEqual(['qspace', 'yandex']);
+      w.unmount();
+    });
+
+    it('I1: pf-yandex-stack--scrub is gated on scrubOverlay && scrubWorthIt && groups.length > 0', async () => {
+      // Simulate narrow mobile viewport (scrubOverlay = true) with only 2 items (not tall enough for scrubWorthIt)
+      const origMatchMedia = window.matchMedia;
+      window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes('max-width'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })) as unknown as typeof window.matchMedia;
+
+      try {
+        summaryMock.mockResolvedValue({
+          groups: [{ key: '2026-10', count: 2 }],
+          yandex: { state: 'indexing', indexed: 2, lastFullAt: null },
+        });
+        itemsAtMock.mockResolvedValue({ items: [mkItem(0), mkItem(1)] });
+
+        const Feed = await load();
+        const w = mountFeed(Feed, { params: unifiedParams(), tileHeight: 160, aspectMode: 'square' });
+        await settle();
+
+        const stack = w.get('[data-testid="yandex-status-bar"]');
+        expect(stack.classes()).not.toContain('pf-yandex-stack--scrub');
+        w.unmount();
+      } finally {
+        window.matchMedia = origMatchMedia;
+      }
+    });
+
+    it('M3: pollYandexSummary stops after 5 consecutive failures and shows error banner', async () => {
+      vi.useFakeTimers();
+      const items = Array.from({ length: 4 }, (_, i) => mkItem(i));
+      summaryMock
+        .mockResolvedValueOnce({
+          groups: [{ key: '2026-10', count: 4 }],
+          yandex: { state: 'indexing', indexed: 4, lastFullAt: null },
+        })
+        .mockRejectedValue(new Error('503 service unavailable'));
+      itemsAtMock.mockResolvedValue({ items });
+
+      const Feed = await load();
+      const w = mountFeed(Feed, { params: unifiedParams(), tileHeight: 160, aspectMode: 'square' });
+      await settle();
+
+      expect(w.find('[data-testid="yandex-indexing-banner"]').exists()).toBe(true);
+      expect(summaryMock).toHaveBeenCalledTimes(1);
+
+      // 5 consecutive polling errors
+      for (let i = 0; i < 5; i++) {
+        await vi.advanceTimersByTimeAsync(10_000);
+        await settle();
+      }
+      expect(summaryMock).toHaveBeenCalledTimes(6);
+      expect(w.find('[data-testid="yandex-error-banner"]').exists()).toBe(true);
+      expect(w.find('[data-testid="yandex-indexing-banner"]').exists()).toBe(false);
+
+      // Polling must stop after 5th error
+      await vi.advanceTimersByTimeAsync(30_000);
+      await settle();
+      expect(summaryMock).toHaveBeenCalledTimes(6);
+
+      // Manual Retry works again
+      summaryMock.mockResolvedValueOnce({
+        groups: [{ key: '2026-10', count: 4 }],
+        yandex: { state: 'ready', indexed: 4, lastFullAt: '2026-12-12T10:00:00.000Z' },
+      });
+      await w.get('[data-testid="yandex-retry-btn"]').trigger('click');
+      await settle();
+      expect(summaryMock).toHaveBeenCalledTimes(7);
+      expect(w.find('[data-testid="yandex-error-banner"]').exists()).toBe(false);
+      w.unmount();
+    });
   });
 });

@@ -96,6 +96,7 @@ export type StorageFolderEntry = {
 
 const props = withDefaults(defineProps<{
   params: FeedParams;
+  deferLoad?: boolean;
   captionOnTile: CaptionKey[];
   tile?: 's' | 'm' | 'l';
   tileHeight?: number;
@@ -119,6 +120,7 @@ const props = withDefaults(defineProps<{
   uploadDropFileId?: string | null;
   uploadDropFolderLabel?: string | null;
 }>(), {
+  deferLoad: false,
   tile: undefined,
   tileHeight: undefined,
   aspectMode: undefined,
@@ -1491,6 +1493,10 @@ function sortExternalBucketEntries(
   });
 }
 
+function isTileFavorite(item: FeedItem): boolean {
+  return item.fileId.startsWith('yandex:') ? prefs.isFavorite(item.fileId) : item.favorite;
+}
+
 function buildClientBuckets(
   raw: readonly FeedItem[],
   params: FeedParams,
@@ -1498,7 +1504,7 @@ function buildClientBuckets(
   const filtered = raw.filter((item) => {
     if (params.filter === 'photo' && item.kind !== 'photo') return false;
     if (params.filter === 'video' && item.kind !== 'video') return false;
-    if (params.filter === 'fav' && !item.favorite) return false;
+    if (params.filter === 'fav' && !item.favorite && !isTileFavorite(item)) return false;
     return itemMatchesExternalFilters(item);
   });
 
@@ -1862,10 +1868,12 @@ const yandexStatus = ref<FeedYandexStatus | null>(null);
 const foundMoreCount = ref(0);
 const yandexRetrying = ref(false);
 const foundMoreRefreshing = ref(false);
+const YANDEX_POLL_MAX_ERRORS = 5;
 let appliedSummaryTotal = 0;
 let yandexPollTimer: ReturnType<typeof setTimeout> | null = null;
 let yandexPollEpoch = 0;
 let yandexPollInFlight = false;
+let yandexPollConsecutiveErrors = 0;
 
 const showYandexNotice = computed(
   () =>
@@ -1903,6 +1911,7 @@ function stopYandexPoll(): void {
   yandexPollEpoch++;
   clearYandexPollTimer();
   yandexPollInFlight = false;
+  yandexPollConsecutiveErrors = 0;
 }
 
 function resetYandexStatusState(): void {
@@ -1926,6 +1935,7 @@ function scheduleYandexPoll(): void {
 }
 
 function applyPolledSummary(res: { groups: FeedGroup[]; yandex?: FeedYandexStatus }): void {
+  yandexPollConsecutiveErrors = 0;
   const nextTotal = sumFeedGroupCounts(res.groups);
   const delta = nextTotal - appliedSummaryTotal;
   foundMoreCount.value = delta > 0 ? delta : 0;
@@ -1949,7 +1959,16 @@ async function pollYandexSummary(): Promise<void> {
     if (myPollEpoch !== yandexPollEpoch || myFeedEpoch !== epoch || !isUnifiedYandexFeed.value) return;
     applyPolledSummary(res);
   } catch {
-    // Transient network error: keep polling on next tick if still indexing.
+    if (myPollEpoch !== yandexPollEpoch || myFeedEpoch !== epoch || !isUnifiedYandexFeed.value) return;
+    yandexPollConsecutiveErrors += 1;
+    if (yandexPollConsecutiveErrors >= YANDEX_POLL_MAX_ERRORS) {
+      clearYandexPollTimer();
+      yandexStatus.value = {
+        state: 'error',
+        indexed: yandexStatus.value?.indexed ?? 0,
+        lastFullAt: yandexStatus.value?.lastFullAt ?? null,
+      };
+    }
   } finally {
     if (myPollEpoch === yandexPollEpoch) {
       yandexPollInFlight = false;
@@ -3153,8 +3172,10 @@ watch(storageFoldersSig, (next, prev) => {
   }
 });
 watch(
-  () => JSON.stringify(props.params),
-  () => {
+  [() => props.deferLoad, () => JSON.stringify(props.params)],
+  ([deferred, nextParams], [prevDeferred, prevParams]) => {
+    if (deferred) return;
+    if (prevDeferred === false && nextParams === prevParams) return;
     clearScrollTimers();
     resetYandexStatusState();
     void refresh();
@@ -3268,7 +3289,9 @@ onMounted(() => {
   }
   window.addEventListener('resize', measure);
   document.addEventListener('visibilitychange', onVisibilityChange);
-  void refresh();
+  if (!props.deferLoad) {
+    void refresh();
+  }
   syncCompletedTileImgs();
 });
 
@@ -3764,15 +3787,15 @@ onBeforeUnmount(() => {
                   <span v-for="(part, i) in tileCaption(tl.item)" :key="i">{{ part }}</span>
                 </span>
                 <button
-                  v-if="row.height >= 104 || tl.item.favorite"
+                  v-if="row.height >= 104 || isTileFavorite(tl.item)"
                   type="button"
                   class="pf-fav-btn"
-                  :class="{ 'is-fav': tl.item.favorite, 'pf-fav': tl.item.favorite }"
+                  :class="{ 'is-fav': isTileFavorite(tl.item), 'pf-fav': isTileFavorite(tl.item) }"
                   :title="t('photosFavorite')"
                   :aria-label="t('photosFavorite')"
                   @click.stop="emit('toggle-favorite', tl.item)"
                 >
-                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" :fill="tl.item.favorite ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" /></svg>
+                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" :fill="isTileFavorite(tl.item) ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" /></svg>
                 </button>
                 <span v-if="tl.item.kind === 'video'" class="pf-badge">▶ {{ formatDuration(tl.item.durationSec) }}</span>
                 <span
@@ -3798,7 +3821,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div
-        v-if="status === 'loading' || (props.supplementaryLoading && groups.length === 0)"
+        v-if="status === 'loading' || props.deferLoad || (props.supplementaryLoading && groups.length === 0)"
         class="pf-feed-skeleton"
         data-testid="photos-feed-skeleton"
         role="status"
@@ -3851,7 +3874,7 @@ onBeforeUnmount(() => {
     <div
       v-if="showYandexStack"
       class="pf-yandex-stack"
-      :class="{ 'pf-yandex-stack--scrub': scrubOverlay }"
+      :class="{ 'pf-yandex-stack--scrub': scrubOverlay && scrubWorthIt && groups.length > 0 }"
       data-testid="yandex-status-bar"
     >
       <div
@@ -3914,6 +3937,10 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   pointer-events: none;
+}
+/* Keep the notice clear of the floating scrubber strip on the right (44px). */
+.pf-yandex-stack--scrub {
+  right: 56px;
 }
 .pf-yandex-banner {
   pointer-events: auto;
@@ -4510,10 +4537,6 @@ onBeforeUnmount(() => {
 }
 .is-android-app .pf-yandex-stack {
   bottom: calc(76px + env(safe-area-inset-bottom, 0px));
-}
-/* Keep the notice clear of the floating scrubber strip on the right (44px). */
-.pf-yandex-stack--scrub {
-  right: 56px;
 }
 .is-android-app .pf-scroller {
   padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));

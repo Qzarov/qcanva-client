@@ -1,5 +1,6 @@
 import { API_BASE, ApiError, onAuthCleared, request } from './client';
 import { resolveDownloadUrl } from './drive';
+import type { HubSchema, Override } from './hub-types';
 import { createPhotosMock, renditionUrlMock, type PhotosMockApi, type PhotosMockDrive } from './photos.mock';
 import {
   uploadClientMediaMeta as uploadClientMediaMetaImpl,
@@ -15,7 +16,8 @@ export type SubKey = FolderAlbumSubKey | DateSubKey;
 export type SortSpec = { key: SortKey; desc: boolean; sub?: SubKey };
 
 export type FeedPeriod = 'day' | 'month' | 'year';
-export type FeedSource = 'qspace' | 'yandex';
+type HubFeedItemDto = HubSchema<'YandexFeedItemDto'>;
+export type FeedSource = NonNullable<HubFeedItemDto['source']>;
 export type FeedParams = {
   sort: SortSpec[];
   levels: SortKey[];
@@ -50,6 +52,8 @@ export type FeedGroup = {
   segments?: FeedGroupSegment[];
 };
 
+// FeedController_summary in hub-schema.d.ts currently types 200 JSON as Record<string, never>;
+// keep the summary/yandex status shape explicit until OpenAPI declares a response DTO.
 export type FeedYandexState = 'disconnected' | 'idle' | 'indexing' | 'ready' | 'error';
 
 export type FeedYandexStatus = {
@@ -63,39 +67,20 @@ export type FeedSummaryResponse = {
   yandex?: FeedYandexStatus;
 };
 
-export type FeedItemShare = {
-  rootFolderId: string;
-  rootName: string;
-  ownerId: string;
-  ownerName: string;
-};
+export type FeedItemShare = HubSchema<'YandexFeedItemShareDto'>;
 
-export type FeedItem = {
-  fileId: string;
-  hash: string;
-  name: string;
-  mime: string;
-  kind: 'photo' | 'video';
-  processed: boolean;
-  videoRendition?: boolean;
-  takenAt: string | null;
-  localTakenAt: string | null;
-  uploadedAt?: string | null;
-  modifiedAt?: string | null;
-  dateSource?: 'exif' | 'file' | null;
-  width: number | null;
-  height: number | null;
-  durationSec: number | null;
-  bytes: number;
-  folderId: string | null;
-  favorite: boolean;
-  albumIds: string[];
-  thumbhash: string | null;
-  share: FeedItemShare | null;
-  source?: FeedSource;
-  previewSrc?: string | null;
-  thumbUrl?: string | null;
-};
+export type FeedItem = Override<
+  HubFeedItemDto,
+  {
+    // расходится со схемой хаба: поля необязательны/nullable для локальных/legacy объектов и моков
+    videoRendition?: boolean;
+    uploadedAt?: string | null;
+    modifiedAt?: string | null;
+    dateSource?: HubFeedItemDto['dateSource'];
+    previewSrc?: string | null;
+    thumbUrl?: string | null;
+  }
+>;
 
 export interface PhotoMeta {
   cameraMake: string | null;

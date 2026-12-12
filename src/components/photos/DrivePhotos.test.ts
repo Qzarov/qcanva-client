@@ -147,8 +147,8 @@ let extraFeedItems: FeedItem[] = [];
 
 const FeedStub = defineComponent({
   name: 'PhotosFeed',
-  props: ['params', 'captionOnTile', 'tile', 'tileHeight', 'aspectMode', 'folderFilterId', 'peopleFilter', 'recentLimit', 'selected', 'current', 'externalItems', 'externalLoading', 'externalHasMore', 'externalLoadingMore', 'externalFeedKey', 'supplementaryItems', 'supplementaryLoading', 'storageFolders'],
-  emits: ['open', 'focus-photo', 'activate', 'toggle-select', 'set-selection', 'contextmenu', 'toggle-favorite', 'units-loaded', 'reach-end', 'first-screen-ready'],
+  props: ['params', 'deferLoad', 'captionOnTile', 'tile', 'tileHeight', 'aspectMode', 'folderFilterId', 'peopleFilter', 'recentLimit', 'selected', 'current', 'externalItems', 'externalLoading', 'externalHasMore', 'externalLoadingMore', 'externalFeedKey', 'supplementaryItems', 'supplementaryLoading', 'storageFolders'],
+  emits: ['open', 'focus-photo', 'activate', 'toggle-select', 'set-selection', 'contextmenu', 'toggle-favorite', 'units-loaded', 'reach-end', 'first-screen-ready', 'summary'],
   setup(props, { emit, expose }) {
     const resolvedItems = (): FeedItem[] => {
       if (Array.isArray(props.externalItems)) return props.externalItems as FeedItem[];
@@ -2150,7 +2150,7 @@ describe('DrivePhotos', () => {
 
     expect(yandexRemoveMock).toHaveBeenCalledWith('/Фото/del.jpg');
     expect(feedRemoveItems).toHaveBeenCalledWith(['yandex:/Фото/del.jpg']);
-    expect(feedRefresh).toHaveBeenCalled();
+    expect(feedRefresh).not.toHaveBeenCalled();
   });
 
   it('refreshes sidebar counts when yandex availability changes', async () => {
@@ -2565,5 +2565,269 @@ describe('DrivePhotos', () => {
     expect(ids).toEqual(['f20', 'yandex:/Фото/second.jpg']);
     expect(ids).not.toContain('yandex:/Фото/stale.jpg');
     expect(ids).not.toContain('f10');
+  });
+
+  it('C1: opening a unified-feed Yandex photo and video normalizes viewer/panel items and syncs prefs favorite', async () => {
+    useYandexDisk().status.value = {
+      enabled: true,
+      connected: true,
+      reconnectRequired: false,
+      login: 'vlad',
+      displayName: 'Vlad',
+      email: null,
+      avatarUrl: null,
+    };
+    yandexStatusMock.mockResolvedValue(useYandexDisk().status.value);
+
+    const photoId = 'yandex:/Фотокамера/unified_pic.jpg';
+    const videoId = 'yandex:/Фотокамера/unified_vid.mp4';
+    // Client-side favorite is true even though hub FeedItem reports favorite: false
+    useExplorerLayoutPrefs().addFavorites([photoId]);
+
+    const rawPhoto = mkItem(91, {
+      fileId: photoId,
+      name: 'unified_pic.jpg',
+      folderId: '/Фотокамера',
+      source: 'yandex',
+      processed: false,
+      favorite: false,
+      thumbUrl: '/api/yandex-disk/thumb?path=%2F%D0%A4%D0%BE%D1%82%D0%BE%D0%BA%D0%B0%D0%BC%D0%B5%D1%80%D0%B0%2Funified_pic.jpg&size=M&t=tok',
+    });
+    const rawVideo = mkItem(92, {
+      fileId: videoId,
+      name: 'unified_vid.mp4',
+      mime: 'video/mp4',
+      kind: 'video',
+      folderId: '/Фотокамера',
+      source: 'yandex',
+      processed: false,
+      favorite: false,
+      durationSec: 12,
+      thumbUrl: '/api/yandex-disk/thumb?path=%2F%D0%A4%D0%BE%D1%82%D0%BE%D0%BA%D0%B0%D0%BC%D0%B5%D1%80%D0%B0%2Funified_vid.mp4&size=M&t=tok',
+    });
+    extraFeedItems = [rawPhoto, rawVideo];
+
+    const w = mountIt({ activeSection: 'library' });
+    await flushPromises();
+
+    // Open photo in viewer
+    await w.get(`[data-file-id="${photoId}"]`).trigger('dblclick');
+    await flushPromises();
+
+    const viewerPhoto = w.getComponent(ViewerStub).props('item') as Record<string, unknown>;
+    expect(viewerPhoto.fileId).toBe(photoId);
+    expect(typeof viewerPhoto.resolveOriginalUrl).toBe('function');
+    expect(typeof viewerPhoto.downloadAction).toBe('function');
+    expect(viewerPhoto.yandexPath).toBe('/Фотокамера/unified_pic.jpg');
+    expect(String(viewerPhoto.previewSrc)).toContain(rawPhoto.thumbUrl);
+    expect(viewerPhoto.favorite).toBe(true);
+
+    // Toggle favorite on the unified-feed Yandex item via feed event
+    w.getComponent(FeedStub).vm.$emit('toggle-favorite', rawPhoto);
+    await flushPromises();
+    expect(useExplorerLayoutPrefs().isFavorite(photoId)).toBe(false);
+    expect((w.getComponent(ViewerStub).props('item') as Record<string, unknown>).favorite).toBe(false);
+
+    // Toggle back on
+    w.getComponent(FeedStub).vm.$emit('toggle-favorite', rawPhoto);
+    await flushPromises();
+    expect(useExplorerLayoutPrefs().isFavorite(photoId)).toBe(true);
+    expect((w.getComponent(ViewerStub).props('item') as Record<string, unknown>).favorite).toBe(true);
+
+    // Open panel for photo and verify normalized panelItem
+    await w.get(`[data-file-id="${photoId}"]`).trigger('contextmenu');
+    await w.get('[data-ctx-properties]').trigger('click');
+    await flushPromises();
+    const panelItem = w.getComponent(PanelStub).props('item') as Record<string, unknown>;
+    expect(panelItem.fileId).toBe(photoId);
+    expect(typeof panelItem.downloadAction).toBe('function');
+    expect(panelItem.yandexPath).toBe('/Фотокамера/unified_pic.jpg');
+    expect(panelItem.favorite).toBe(true);
+
+    // Open video in viewer and verify resolveStreamFallbackUrl
+    await w.get(`[data-file-id="${videoId}"]`).trigger('dblclick');
+    await flushPromises();
+    const viewerVideo = w.getComponent(ViewerStub).props('item') as Record<string, unknown>;
+    expect(viewerVideo.fileId).toBe(videoId);
+    expect(typeof viewerVideo.resolveOriginalUrl).toBe('function');
+    expect(typeof viewerVideo.resolveStreamFallbackUrl).toBe('function');
+    expect(typeof viewerVideo.downloadAction).toBe('function');
+  });
+
+  it('C2: last-known connected=true boots immediately with sources=[qspace,yandex] and runs sidebar counts once', async () => {
+    const { photosApi } = await import('../../api/photos');
+    const summarySpy = vi.mocked(photosApi.summary);
+    summarySpy.mockClear();
+
+    localStorage.setItem('qspace:yandexConnected', '1');
+    let resolveStatus!: (val: { enabled: boolean; connected: boolean; reconnectRequired: boolean; login: string | null; displayName: string | null; email: null; avatarUrl: null }) => void;
+    yandexStatusMock.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveStatus = resolve; }),
+    );
+
+    const w = mountIt({ activeSection: 'library' });
+    await flushPromises();
+
+    const feed = w.getComponent(FeedStub);
+    expect(feed.props('deferLoad')).toBe(false);
+    expect((feed.props('params') as { sources?: string[] }).sources).toEqual(['qspace', 'yandex']);
+
+    // Release startup secondary -> triggers sidebar counts once
+    await w.get('[data-stub-first-screen-ready]').trigger('click');
+    await flushPromises();
+    const callsAfterFirstReady = summarySpy.mock.calls.length;
+    expect(callsAfterFirstReady).toBeGreaterThan(0);
+
+    // Real status resolves matching last-known (connected: true) -> no duplicate sidebar count wave
+    resolveStatus({
+      enabled: true,
+      connected: true,
+      reconnectRequired: false,
+      login: 'vlad',
+      displayName: 'Vlad',
+      email: null,
+      avatarUrl: null,
+    });
+    await flushPromises();
+    expect(summarySpy.mock.calls.length).toBe(callsAfterFirstReady);
+  });
+
+  it('C2: without last-known, holds feed load until status settles (connected -> qspace,yandex; failure -> qspace; timeout cap 3000ms)', async () => {
+    // 1. Settles with connected: true
+    let resolveStatus!: (val: { enabled: boolean; connected: boolean; reconnectRequired: boolean; login: string | null; displayName: string | null; email: null; avatarUrl: null }) => void;
+    yandexStatusMock.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveStatus = resolve; }),
+    );
+
+    const w1 = mountIt({ activeSection: 'library' });
+    await flushPromises();
+    expect(w1.getComponent(FeedStub).props('deferLoad')).toBe(true);
+
+    resolveStatus({
+      enabled: true,
+      connected: true,
+      reconnectRequired: false,
+      login: 'vlad',
+      displayName: 'Vlad',
+      email: null,
+      avatarUrl: null,
+    });
+    await flushPromises();
+    expect(w1.getComponent(FeedStub).props('deferLoad')).toBe(false);
+    expect((w1.getComponent(FeedStub).props('params') as { sources?: string[] }).sources).toEqual(['qspace', 'yandex']);
+    expect(localStorage.getItem('qspace:yandexConnected')).toBe('1');
+    w1.unmount();
+
+    // 2. Status failure -> settles to qspace
+    localStorage.clear();
+    resetYandexDiskStatus();
+    yandexStatusMock.mockRejectedValueOnce(new Error('network down'));
+
+    const w2 = mountIt({ activeSection: 'library' });
+    await flushPromises();
+    expect(w2.getComponent(FeedStub).props('deferLoad')).toBe(false);
+    expect((w2.getComponent(FeedStub).props('params') as { sources?: string[] }).sources).toEqual(['qspace']);
+    w2.unmount();
+
+    // 3. Status hangs -> 3000ms cap releases with qspace
+    localStorage.clear();
+    resetYandexDiskStatus();
+    yandexStatusMock.mockImplementationOnce(() => new Promise(() => {}));
+
+    const w3 = mountIt({ activeSection: 'library' });
+    await flushPromises();
+    expect(w3.getComponent(FeedStub).props('deferLoad')).toBe(true);
+    await vi.advanceTimersByTimeAsync(2999);
+    expect(w3.getComponent(FeedStub).props('deferLoad')).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    await flushPromises();
+    expect(w3.getComponent(FeedStub).props('deferLoad')).toBe(false);
+    expect((w3.getComponent(FeedStub).props('params') as { sources?: string[] }).sources).toEqual(['qspace']);
+    w3.unmount();
+  });
+
+  it('I2: deleting QSpace or Yandex items calls removeItems without immediate feedRef.refresh()', async () => {
+    useYandexDisk().status.value = {
+      enabled: true,
+      connected: true,
+      reconnectRequired: false,
+      login: 'vlad',
+      displayName: 'Vlad',
+      email: null,
+      avatarUrl: null,
+    };
+    yandexStatusMock.mockResolvedValue(useYandexDisk().status.value);
+
+    const yId = 'yandex:/Фото/del_no_refresh.jpg';
+    extraFeedItems = [mkItem(93, { fileId: yId, name: 'del_no_refresh.jpg', source: 'yandex' })];
+
+    const w = mountIt({ activeSection: 'library' });
+    await flushPromises();
+    feedRefresh.mockClear();
+    feedRemoveItems.mockClear();
+
+    // Delete QSpace item via context menu
+    await w.get('[data-file-id="f0"]').trigger('contextmenu');
+    await w.get('[data-ctx-delete]').trigger('click');
+    await flushPromises();
+    expect(trashFileMock).toHaveBeenCalledWith('f0');
+    expect(feedRemoveItems).toHaveBeenCalledWith(['f0']);
+    expect(feedRefresh).not.toHaveBeenCalled();
+
+    // Delete Yandex item via context menu
+    feedRefresh.mockClear();
+    feedRemoveItems.mockClear();
+    await w.get(`[data-file-id="${yId}"]`).trigger('contextmenu');
+    await w.get('[data-ctx-delete]').trigger('click');
+    await flushPromises();
+    expect(yandexRemoveMock).toHaveBeenCalledWith('/Фото/del_no_refresh.jpg');
+    expect(feedRemoveItems).toHaveBeenCalledWith([yId]);
+    expect(feedRefresh).not.toHaveBeenCalled();
+  });
+
+  it('M1: does not call yandexDisk.searchMedia for queries shorter than 2 characters', async () => {
+    useYandexDisk().status.value = {
+      enabled: true,
+      connected: true,
+      reconnectRequired: false,
+      login: 'vlad',
+      displayName: 'Vlad',
+      email: null,
+      avatarUrl: null,
+    };
+    yandexStatusMock.mockResolvedValue(useYandexDisk().status.value);
+
+    const w = mountIt({ activeSection: 'library' });
+    await flushPromises();
+
+    await typeQuery(w, 'a');
+    expect(yandexSearchMediaMock).not.toHaveBeenCalled();
+
+    await typeQuery(w, 'ab');
+    expect(yandexSearchMediaMock).toHaveBeenCalledTimes(1);
+    expect(yandexSearchMediaMock).toHaveBeenCalledWith('ab', 60, expect.any(AbortSignal));
+  });
+
+  it('M2: surfaces search error when yandexDisk.searchMedia rejects and QSpace returns 0 items', async () => {
+    useYandexDisk().status.value = {
+      enabled: true,
+      connected: true,
+      reconnectRequired: false,
+      login: 'vlad',
+      displayName: 'Vlad',
+      email: null,
+      avatarUrl: null,
+    };
+    yandexStatusMock.mockResolvedValue(useYandexDisk().status.value);
+
+    searchMock.mockResolvedValueOnce({ items: [], nextCursor: null });
+    yandexSearchMediaMock.mockRejectedValueOnce(new Error('yandex search down'));
+
+    const w = mountIt({ activeSection: 'library' });
+    await flushPromises();
+
+    await typeQuery(w, 'море');
+    expect(w.find('[data-photos-search-error]').exists()).toBe(true);
+    expect(w.find('[data-photos-search-empty]').exists()).toBe(false);
   });
 });

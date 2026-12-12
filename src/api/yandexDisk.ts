@@ -454,8 +454,10 @@ export const yandexDisk = {
     return res.items ?? [];
   },
   searchMedia: async (query: string, limit?: number, signal?: AbortSignal): Promise<FeedItem[]> => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) return [];
     const res = await request<YandexMediaSearchResponse>(
-      `/yandex-disk/media/search${q({ q: query, limit })}`,
+      `/yandex-disk/media/search${q({ q: trimmed, limit })}`,
       signal ? { signal } : undefined,
     );
     return res.items ?? [];

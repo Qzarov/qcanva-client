@@ -411,4 +411,12 @@ describe('Yandex Disk calls', () => {
     expect(url2.searchParams.get('q')).toBe('sunset');
     expect(url2.searchParams.get('limit')).toBeNull();
   });
+
+  it('searchMedia skips hub request for queries shorter than 2 characters', async () => {
+    expect(await yandexDisk.searchMedia('')).toEqual([]);
+    expect(await yandexDisk.searchMedia(' ')).toEqual([]);
+    expect(await yandexDisk.searchMedia('a')).toEqual([]);
+    expect(await yandexDisk.searchMedia(' a ')).toEqual([]);
+    expect(mockedRequest).not.toHaveBeenCalled();
+  });
 });
