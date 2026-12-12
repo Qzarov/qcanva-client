@@ -28,7 +28,8 @@
     <!-- Owner view: desktop 2-column + centered hub / mobile segmented control + 2-pane swipe pager + sticky thumb bar -->
     <template v-if="isOwner">
       <div class="wl-share-tabs-wrap" data-testid="wl-share-mobile-tabs">
-        <div class="wl-share-tabs" role="tablist" :aria-label="t('wlShareTitle')">
+        <span id="wl-share-tabs-label" class="wl-share-tabs-label" data-testid="wl-share-tabs-label">{{ t('shareTabsLabel') }}</span>
+        <div class="wl-share-tabs" role="tablist" aria-labelledby="wl-share-tabs-label">
           <span ref="tabThumbEl" class="wl-share-tabs-thumb" aria-hidden="true"></span>
           <button
             id="wl-share-tab-link"

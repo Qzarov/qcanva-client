@@ -125,7 +125,8 @@
 
             <!-- Mobile (< 760px) tactile segmented control (hidden on desktop) -->
             <div class="usp-tabs-wrap" data-testid="usp-mobile-tabs">
-              <div class="usp-tabs" role="tablist" :aria-label="t('sharePanelHeading')">
+              <span id="usp-tabs-label" class="usp-tabs-label" data-testid="usp-tabs-label">{{ t('shareTabsLabel') }}</span>
+              <div class="usp-tabs" role="tablist" aria-labelledby="usp-tabs-label">
                 <span ref="tabThumbEl" class="usp-tabs-thumb" aria-hidden="true"></span>
                 <button
                   id="usp-tab-link"
@@ -2597,10 +2598,20 @@ onBeforeUnmount(() => {
 
   /* Tactile iOS/macOS pill segmented control */
   .usp-tabs-wrap {
-    display: block;
-    padding: 10px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 16px 10px;
     border-bottom: 1px solid var(--ui-modal-divider, var(--ui-border));
     flex-shrink: 0;
+  }
+
+  .usp-tabs-label {
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--ui-text-secondary);
+    padding-left: 2px;
   }
 
   .usp-tabs {

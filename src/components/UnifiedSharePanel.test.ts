@@ -167,10 +167,12 @@ describe('UnifiedSharePanel', () => {
     expect(w.find('[data-testid="usp-mode-off"]').exists()).toBe(false);
     expect(w.text()).not.toContain('Только для вошедших');
 
-    // Tactile switch in left section
+    // Tactile switch in left section & aligned section titles
     const sw = w.get('[data-testid="usp-public-switch"]');
     expect(sw.attributes('role')).toBe('switch');
     expect(sw.attributes('aria-checked')).toBe('true');
+    expect(w.get('[data-testid="usp-link-section"] .usp-section-title').text()).toBe('Публичный доступ');
+    expect(w.get('[data-testid="usp-grants-section"] .usp-section-title').text()).toBe('Доступ для аккаунтов');
 
     // Exactly ONE Q Space copy-link button, inside the centered hub
     expect(w.findAll('[data-testid="usp-copy-link-btn"]')).toHaveLength(1);
@@ -564,9 +566,13 @@ describe('UnifiedSharePanel', () => {
       const w = mountPanel({ targetType: 'canvas', targetId: 'cv-mob', title: 'Мобильный шеринг' });
       await flushPromises();
 
-      // Segmented control tabs + indicators (green dot for Public ON, count badge "2" for Email)
+      // Segmented control label, tabs + indicators (green dot for Public ON, count badge "2" for Accounts)
+      expect(w.get('[data-testid="usp-tabs-label"]').text()).toBe('Доступ');
+      expect(w.get('[role="tablist"]').attributes('aria-labelledby')).toBe('usp-tabs-label');
       expect(w.get('[data-testid="usp-tab-link"]').attributes('role')).toBe('tab');
+      expect(w.get('[data-testid="usp-tab-link"]').text()).toContain('Публичный');
       expect(w.get('[data-testid="usp-tab-link"]').attributes('aria-selected')).toBe('true');
+      expect(w.get('[data-testid="usp-tab-email"]').text()).toContain('Аккаунты');
       expect(w.get('[data-testid="usp-tab-email"]').attributes('aria-selected')).toBe('false');
       expect(w.find('[data-testid="usp-tab-link-dot"]').exists()).toBe(true);
       expect(w.get('[data-testid="usp-tab-email-badge"]').text()).toBe('2');

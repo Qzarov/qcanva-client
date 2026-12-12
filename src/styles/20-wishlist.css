@@ -648,10 +648,19 @@
 
   /* Tactile iOS/macOS pill segmented control */
   .wl-share-tabs-wrap {
-    display: block;
-    padding: 10px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 16px 10px;
     border-bottom: 1px solid var(--ui-modal-divider, var(--ui-border));
     flex: none;
+  }
+  .wl-share-tabs-label {
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--ui-text-secondary);
+    padding-left: 2px;
   }
   .wl-share-tabs {
     position: relative;

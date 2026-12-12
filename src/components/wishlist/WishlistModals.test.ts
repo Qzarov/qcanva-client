@@ -362,6 +362,8 @@ describe('WishlistShareModal', () => {
     expect(wrapper.findAll('[data-testid="share-copy"]')).toHaveLength(1);
     expect(wrapper.find('[data-testid="wl-share-public-section"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="wl-share-grants-section"]').exists()).toBe(true);
+    expect(wrapper.get('[data-testid="wl-share-public-section"] .wl-share-section-title').text()).toBe('Публичный доступ');
+    expect(wrapper.get('[data-testid="wl-share-grants-section"] .wl-share-section-title').text()).toBe('Доступ для аккаунтов');
     expect(wrapper.get('[data-testid="wl-share-copy-status-pill"]').text()).toContain('Публичная ссылка');
     expect(wrapper.get('[data-testid="share-copy"]').attributes('title')).toBe('https://q.test/w/tok123');
 
@@ -482,6 +484,10 @@ describe('WishlistShareModal', () => {
 
       const linkTab = wrapper.get('[data-testid="wl-share-tab-link"]');
       const emailTab = wrapper.get('[data-testid="wl-share-tab-email"]');
+      expect(wrapper.get('[data-testid="wl-share-tabs-label"]').text()).toBe('Доступ');
+      expect(wrapper.get('[role="tablist"]').attributes('aria-labelledby')).toBe('wl-share-tabs-label');
+      expect(linkTab.text()).toContain('Публичный');
+      expect(emailTab.text()).toContain('Аккаунты');
       expect(linkTab.attributes('aria-selected')).toBe('true');
       expect(emailTab.attributes('aria-selected')).toBe('false');
       expect(wrapper.find('[data-testid="wl-share-tab-link-dot"]').exists()).toBe(true);
