@@ -446,15 +446,17 @@ export const yandexDisk = {
   streamLink: (path: string) => request<{ url: string }>('/yandex-disk/stream-link', json({ path })),
   publish: (path: string) => request<YandexItem>('/yandex-disk/publish', json({ path })),
   operation: (id: string) => request<{ status: 'success' | 'failed' | 'in-progress' }>(`/yandex-disk/operations/${encodeURIComponent(id)}`),
-  lookupMedia: async (paths: readonly string[]): Promise<FeedItem[]> => {
+  lookupMedia: async (paths: readonly string[], signal?: AbortSignal): Promise<FeedItem[]> => {
     if (paths.length === 0) return [];
     const body: YandexMediaLookupBody = { paths: [...paths] };
-    const res = await request<YandexMediaLookupResponse>('/yandex-disk/media/lookup', json(body));
+    const init = signal ? { ...json(body), signal } : json(body);
+    const res = await request<YandexMediaLookupResponse>('/yandex-disk/media/lookup', init);
     return res.items ?? [];
   },
-  searchMedia: async (query: string, limit?: number): Promise<FeedItem[]> => {
+  searchMedia: async (query: string, limit?: number, signal?: AbortSignal): Promise<FeedItem[]> => {
     const res = await request<YandexMediaSearchResponse>(
       `/yandex-disk/media/search${q({ q: query, limit })}`,
+      signal ? { signal } : undefined,
     );
     return res.items ?? [];
   },
