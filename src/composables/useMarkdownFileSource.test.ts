@@ -86,7 +86,7 @@ describe('useMarkdownFileSource', () => {
     expect(source).not.toBeNull();
     expect(source?.name).toBe('Architecture.md');
     expect(source?.date).toBe('2026-12-01T10:00:00Z');
-    expect(source?.save).toBeUndefined();
+    expect('save' in source!).toBe(false);
     expect(source?.openAsDocument).toBeUndefined();
 
     const text = await source!.loadText();
@@ -114,7 +114,7 @@ describe('useMarkdownFileSource', () => {
     const source = await restoreMarkdownFileSource('yandex:/Docs/notes.md');
     expect(source).not.toBeNull();
     expect(source?.name).toBe('notes.md');
-    expect(source?.save).toBeUndefined();
+    expect('save' in source!).toBe(false);
     expect(source?.openAsDocument).toBeUndefined();
 
     const text = await source!.loadText();

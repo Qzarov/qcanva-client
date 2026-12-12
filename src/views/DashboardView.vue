@@ -5648,12 +5648,6 @@ export default defineComponent({
           const { href } = await yandexDisk.downloadLink(file.path);
           downloadYandexLink(href, file.name);
         },
-        save: async (content: string) => {
-          const blob = new File([content], file.name, { type: 'text/markdown' });
-          await uploadYandexFile(file.path, blob, { overwrite: true }).promise;
-          yandexRefreshKey.value += 1;
-          setFeedback('success', t('markdownSaved'));
-        },
         ...(isLoggedIn
           ? {
               openAsDocumentMode: 'import' as const,

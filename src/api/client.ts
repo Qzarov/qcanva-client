@@ -1,7 +1,7 @@
 import { clearTabs } from '../tabs/registry';
 import { resolveApiBase } from './hubOverride';
 import { planErrorText } from './plan-errors';
-import type { HubBody, HubResponse, ItemOf } from './hub-types';
+import type { HubResponse, ItemOf } from './hub-types';
 export const API_BASE = resolveApiBase();
 
 export const MAX_IMAGE_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -638,8 +638,6 @@ export type MentionResolution =
 export type BacklinkItem = { id: string; title: string; accessible: boolean };
 
 export type TextDocumentMarkdown = HubResponse<'/api/text-documents/{id}/markdown', 'get'>;
-export type TextDocumentPutMarkdownBody = HubBody<'/api/text-documents/{id}/markdown', 'put'>;
-export type TextDocumentPutMarkdownResult = HubResponse<'/api/text-documents/{id}/markdown', 'put'>;
 
 export const textDocuments = {
   list: () => request<{ documents: any[] }>('/text-documents'),
@@ -692,11 +690,6 @@ export const textDocuments = {
     request<{ items: BacklinkItem[] }>(`/text-documents/${id}/backlinks`, { skipAuthRedirect: true }),
   getMarkdown: (id: string) =>
     request<TextDocumentMarkdown>(`/text-documents/${encodeURIComponent(id)}/markdown`, { skipAuthRedirect: true }),
-  putMarkdown: (id: string, payload: TextDocumentPutMarkdownBody) =>
-    request<TextDocumentPutMarkdownResult>(`/text-documents/${encodeURIComponent(id)}/markdown`, {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    }),
 };
 
 export const accessRequests = {
