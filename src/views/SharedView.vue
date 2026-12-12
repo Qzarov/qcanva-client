@@ -280,8 +280,27 @@
             <div v-else-if="isPdfItem(singleFileItem) && itemStreamUrl(singleFileItem)" class="sv-single-pdf">
               <iframe :src="itemStreamUrl(singleFileItem)" :title="singleFileItem.name" class="sv-pdf-frame"></iframe>
             </div>
+            <div
+              v-else-if="isMarkdownPreviewable(singleFileItem) && (singleMarkdownLoading || singleMarkdownHtml !== null)"
+              class="sv-single-markdown"
+              data-testid="shared-single-markdown"
+            >
+              <div v-if="singleMarkdownLoading" class="sv-markdown-loading" data-testid="shared-markdown-loading">
+                {{ t('sharedPageMarkdownLoading') }}
+              </div>
+              <article
+                v-else-if="singleMarkdownHtml"
+                class="sv-markdown-content"
+                data-testid="shared-markdown-content"
+                v-html="singleMarkdownHtml"
+              ></article>
+              <div v-else class="sv-markdown-empty">
+                {{ t('sharedPageMarkdownEmpty') }}
+              </div>
+            </div>
             <div class="sv-single-meta">
-              <File :size="22" aria-hidden="true" />
+              <FileText v-if="isMarkdownItem(singleFileItem)" :size="22" aria-hidden="true" />
+              <File v-else :size="22" aria-hidden="true" />
               <div class="sv-single-meta-text">
                 <strong>{{ singleFileItem.name }}</strong>
                 <span v-if="singleFileItem.size !== null && singleFileItem.size !== undefined">
@@ -431,6 +450,7 @@
           <div
             v-else-if="isMarkdownItem(previewItem)"
             class="sv-lightbox-markdown"
+            :class="{ 'sv-lightbox-markdown--with-nav': previewList.length > 1 }"
             data-testid="shared-markdown-viewer"
           >
             <div v-if="markdownLoading" class="sv-markdown-loading" data-testid="shared-markdown-loading">
@@ -499,6 +519,7 @@ import {
 } from '@lucide/vue';
 import { ApiError } from '../api/client';
 import {
+  MAX_PUBLIC_TEXT_BYTES,
   resolveShareAssetUrl,
   sharesApi,
   type PublicShareBreadcrumb,
@@ -532,7 +553,7 @@ const userViewOverride = ref<'media' | 'files' | null>(null);
 const currentSubFolderId = ref<string | undefined>(undefined);
 const currentSubPath = ref<string | undefined>(undefined);
 
-const MAX_MARKDOWN_PREVIEW_BYTES = 2 * 1024 * 1024;
+const MAX_MARKDOWN_PREVIEW_BYTES = MAX_PUBLIC_TEXT_BYTES;
 
 const previewIndex = ref<number | null>(null);
 const previewList = ref<PublicShareItemDto[]>([]);
@@ -540,6 +561,11 @@ const markdownHtml = ref('');
 const markdownLoading = ref(false);
 let markdownAbortController: AbortController | null = null;
 let markdownRequestSeq = 0;
+
+const singleMarkdownHtml = ref<string | null>(null);
+const singleMarkdownLoading = ref(false);
+let singleMarkdownAbortController: AbortController | null = null;
+let singleMarkdownRequestSeq = 0;
 
 const previewItem = computed<PublicShareItemDto | null>(() => {
   if (previewIndex.value === null) return null;
@@ -823,6 +849,42 @@ function resetMarkdownPreview() {
   markdownHtml.value = '';
 }
 
+function resetSingleMarkdownPreview() {
+  singleMarkdownRequestSeq += 1;
+  singleMarkdownAbortController?.abort();
+  singleMarkdownAbortController = null;
+  singleMarkdownLoading.value = false;
+  singleMarkdownHtml.value = null;
+}
+
+async function loadSingleMarkdownPreview(item: PublicShareItemDto) {
+  singleMarkdownAbortController?.abort();
+  const controller = new AbortController();
+  singleMarkdownAbortController = controller;
+  const seq = ++singleMarkdownRequestSeq;
+  singleMarkdownLoading.value = true;
+  singleMarkdownHtml.value = null;
+  const url = itemDownloadUrl(item);
+  try {
+    const text = await sharesApi.fetchPublicFileText(url, {
+      signal: controller.signal,
+      maxBytes: MAX_MARKDOWN_PREVIEW_BYTES,
+    });
+    if (seq !== singleMarkdownRequestSeq) return;
+    singleMarkdownHtml.value = renderMarkdownDocument(text).html;
+  } catch {
+    if (controller.signal.aborted || seq !== singleMarkdownRequestSeq) return;
+    singleMarkdownHtml.value = null;
+  } finally {
+    if (seq === singleMarkdownRequestSeq) {
+      singleMarkdownLoading.value = false;
+      if (singleMarkdownAbortController === controller) {
+        singleMarkdownAbortController = null;
+      }
+    }
+  }
+}
+
 async function loadMarkdownPreview(item: PublicShareItemDto) {
   markdownAbortController?.abort();
   const controller = new AbortController();
@@ -832,13 +894,11 @@ async function loadMarkdownPreview(item: PublicShareItemDto) {
   markdownHtml.value = '';
   const url = itemDownloadUrl(item);
   try {
-    const text = await sharesApi.fetchPublicFileText(url, controller.signal);
+    const text = await sharesApi.fetchPublicFileText(url, {
+      signal: controller.signal,
+      maxBytes: MAX_MARKDOWN_PREVIEW_BYTES,
+    });
     if (seq !== markdownRequestSeq) return;
-    if (new Blob([text]).size > MAX_MARKDOWN_PREVIEW_BYTES) {
-      closePreview();
-      window.open(url, '_blank', 'noopener');
-      return;
-    }
     markdownHtml.value = renderMarkdownDocument(text).html;
   } catch {
     if (controller.signal.aborted || seq !== markdownRequestSeq) return;
@@ -911,11 +971,20 @@ watch(previewItem, (item) => {
   void loadMarkdownPreview(item);
 });
 
+watch(singleFileItem, (item) => {
+  if (!item || !isMarkdownPreviewable(item)) {
+    resetSingleMarkdownPreview();
+    return;
+  }
+  void loadSingleMarkdownPreview(item);
+}, { immediate: true });
+
 watch(token, () => {
   userViewOverride.value = null;
   currentSubFolderId.value = undefined;
   currentSubPath.value = undefined;
   closePreview();
+  resetSingleMarkdownPreview();
   void loadShare();
 }, { immediate: true });
 
@@ -925,6 +994,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   resetMarkdownPreview();
+  resetSingleMarkdownPreview();
   window.removeEventListener('keydown', onKeydown);
 });
 </script>
@@ -1639,6 +1709,19 @@ onBeforeUnmount(() => {
   background: #ffffff;
 }
 
+.sv-single-markdown {
+  width: 100%;
+  max-height: 72dvh;
+  overflow-y: auto;
+  padding: 24px 28px;
+  box-sizing: border-box;
+  border-radius: 14px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  text-align: left;
+}
+
 .sv-lightbox-markdown {
   width: min(860px, calc(100vw - 120px));
   height: calc(100dvh - 120px);
@@ -1820,6 +1903,14 @@ onBeforeUnmount(() => {
   .sv-lightbox-markdown {
     width: calc(100vw - 24px);
     height: calc(100dvh - 96px);
+    padding: 18px 16px;
+  }
+
+  .sv-lightbox-markdown--with-nav {
+    padding: 18px 54px;
+  }
+
+  .sv-single-markdown {
     padding: 18px 16px;
   }
 }
