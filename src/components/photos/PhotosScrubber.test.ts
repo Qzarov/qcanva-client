@@ -2,7 +2,7 @@
 
 import { mount, type VueWrapper } from '@vue/test-utils';
 import { nextTick } from 'vue';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import PhotosScrubber, { type ScrubGroup } from './PhotosScrubber.vue';
 
 const groups: ScrubGroup[] = [
@@ -108,5 +108,117 @@ describe('PhotosScrubber', () => {
 
     window.removeEventListener('qspace:haptic', onHaptic);
     w.unmount();
+  });
+  describe('overlay mode (phones): floats over the feed like Google Photos', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    async function fireOn(el: Element, type: string, clientY = 0): Promise<void> {
+      el.dispatchEvent(new MouseEvent(type, { clientY, bubbles: true }));
+      await nextTick();
+    }
+
+    it('rests out of the way: no thumb, no years, a tap on the rail does not jump', async () => {
+      const w = mountScrubber({ overlay: true, current: { key: '2026-09', frac: 0.5 }, activity: 0 });
+      expect(w.classes()).toContain('is-overlay');
+      expect(w.find('[data-testid="scrub-thumb"]').classes()).not.toContain('is-awake');
+      expect(w.findAll('.scrub-year')).toHaveLength(0);
+      expect(w.find('[data-testid="scrub-now"]').exists()).toBe(false);
+      await fire(w, 'pointerdown', 400);
+      expect(w.emitted('jump')).toBeUndefined();
+      w.unmount();
+    });
+
+    it('scrolling wakes the thumb, it fades after a quiet pause', async () => {
+      vi.useFakeTimers();
+      const w = mountScrubber({ overlay: true, current: { key: '2026-09', frac: 0.5 }, activity: 0 });
+      await w.setProps({ activity: 1 });
+      expect(w.get('[data-testid="scrub-thumb"]').classes()).toContain('is-awake');
+      vi.advanceTimersByTime(1000);
+      await w.setProps({ activity: 2 });
+      vi.advanceTimersByTime(1000);
+      await nextTick();
+      expect(w.get('[data-testid="scrub-thumb"]').classes()).toContain('is-awake');
+      vi.advanceTimersByTime(800);
+      await nextTick();
+      expect(w.get('[data-testid="scrub-thumb"]').classes()).not.toContain('is-awake');
+      w.unmount();
+    });
+
+    it('dragging the thumb shows the year rail and scrubs without jumping on grab', async () => {
+      vi.useFakeTimers();
+      // thumb centre: rail top 100 + 22 + (0.1 + 0.5 * 0.3) * (600 - 44) = 261
+      const w = mountScrubber({ overlay: true, current: { key: '2026-09', frac: 0.5 }, activity: 0 });
+      await w.setProps({ activity: 1 });
+      const thumb = w.get('[data-testid="scrub-thumb"]').element;
+      await fireOn(thumb, 'pointerdown', 271);
+      expect(w.emitted('jump')).toBeUndefined();
+      expect(w.classes()).toContain('drag');
+      expect(w.findAll('.scrub-year').map((n) => n.text())).toEqual(['2026', '2025']);
+      // finger 10px below the thumb centre; moving to 410 puts the centre at 300 = 22 + .5 * 556 -> 2025-12
+      await fireOn(thumb, 'pointermove', 410);
+      const [key, frac] = w.emitted('jump')![0] as [string, number];
+      expect(key).toBe('2025-12');
+      expect(frac).toBeCloseTo((0.5 - 0.4) / 0.6, 3);
+      expect(w.get('[data-testid="scrub-hover"]').text()).toBe('Декабрь 2025');
+      await fireOn(thumb, 'pointerup', 410);
+      expect(w.classes()).not.toContain('drag');
+      expect(w.get('[data-testid="scrub-thumb"]').classes()).toContain('is-awake');
+      vi.advanceTimersByTime(2000);
+      await nextTick();
+      expect(w.get('[data-testid="scrub-thumb"]').classes()).not.toContain('is-awake');
+      w.unmount();
+    });
+
+    it('a sleeping thumb cannot be grabbed', async () => {
+      const w = mountScrubber({ overlay: true, current: { key: '2026-09', frac: 0.5 }, activity: 0 });
+      const thumb = w.get('[data-testid="scrub-thumb"]').element;
+      await fireOn(thumb, 'pointerdown', 250);
+      await fireOn(thumb, 'pointermove', 400);
+      expect(w.emitted('jump')).toBeUndefined();
+      w.unmount();
+    });
+      it('reaches both ends of the feed and does not jump on a grab at the end', async () => {
+      vi.useFakeTimers();
+      // at the very bottom the thumb centre is 100 + 600 - 22 = 678
+      const w = mountScrubber({ overlay: true, current: { key: '2025-12', frac: 1 }, activity: 0 });
+      await w.setProps({ activity: 1 });
+      const thumb = w.get('[data-testid="scrub-thumb"]').element;
+      await fireOn(thumb, 'pointerdown', 678);
+      await fireOn(thumb, 'pointermove', 679);
+      let [key, frac] = w.emitted('jump')!.slice(-1)[0] as [string, number];
+      expect(key).toBe('2025-12');
+      expect(frac).toBeGreaterThan(0.99);
+      await fireOn(thumb, 'pointermove', 40);
+      [key, frac] = w.emitted('jump')!.slice(-1)[0] as [string, number];
+      expect(key).toBe('2026-10');
+      expect(frac).toBe(0);
+      await fireOn(thumb, 'pointerup', 40);
+      w.unmount();
+    });
+
+    it('a second finger on the rail neither ends nor restarts the drag', async () => {
+      vi.useFakeTimers();
+      const w = mountScrubber({ overlay: true, current: { key: '2026-09', frac: 0.5 }, activity: 0 });
+      await w.setProps({ activity: 1 });
+      const thumb = w.get('[data-testid="scrub-thumb"]').element;
+      const firePid = async (el: Element, type: string, clientY: number, pointerId: number) => {
+        const ev = new MouseEvent(type, { clientY, bubbles: true });
+        Object.defineProperty(ev, 'pointerId', { value: pointerId });
+        Object.defineProperty(ev, 'pointerType', { value: 'touch' });
+        el.dispatchEvent(ev);
+        await nextTick();
+      };
+      await firePid(thumb, 'pointerdown', 261, 1);
+      await firePid(w.element, 'pointerdown', 600, 2);
+      await firePid(w.element, 'pointerup', 600, 2);
+      expect(w.classes()).toContain('drag');
+      await firePid(thumb, 'pointermove', 400, 1);
+      expect(w.emitted('jump')).toHaveLength(1);
+      await firePid(thumb, 'pointerup', 400, 1);
+      expect(w.classes()).not.toContain('drag');
+      w.unmount();
+    });
   });
 });

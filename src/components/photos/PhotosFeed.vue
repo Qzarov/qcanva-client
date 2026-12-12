@@ -40,6 +40,7 @@ import {
 } from '../../composables/useExplorerGroupDnd';
 import { useSpaces } from '../../composables/useSpaces';
 import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
+import { COARSE_POINTER, LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { usePhotosView, type CaptionKey } from './usePhotosView';
 import {
   anchorAt,
@@ -170,6 +171,12 @@ const view = usePhotosView();
 const prefs = useExplorerLayoutPrefs();
 const dnd = useExplorerGroupDnd();
 const { isCoarse } = useTouchDevice();
+/** Phones and tablets: the scrubber floats over the feed instead of taking a column. */
+const scrubOverlay = useMediaQuery(`${LAYOUT.dashboardDrawer}, ${COARSE_POINTER}`);
+/** Bumped on every user scroll; wakes the floating scrubber thumb. */
+const scrubActivity = ref(0);
+/** Scroll position of the last wake: a slow finger moves 1-2px a frame, so wake on the distance, not the per-event delta. */
+let scrubWakeTop = 0;
 const onHeadroomScroll = createHeadroomScrollHandler();
 
 const scroller = ref<HTMLElement | null>(null);
@@ -1964,6 +1971,13 @@ function onScroll(): void {
   lastScrollTop = nextTop;
 
   if (isProgrammaticScroll) {
+    scrubWakeTop = nextTop;
+  } else if (Math.abs(nextTop - scrubWakeTop) > 2) {
+    scrubWakeTop = nextTop;
+    scrubActivity.value += 1;
+  }
+
+  if (isProgrammaticScroll) {
     if (programmaticScrollTarget !== null && Math.abs(nextTop - programmaticScrollTarget) <= 2) {
       clearProgrammaticScrollGuard();
       onHeadroomScroll.reset(nextTop);
@@ -2143,6 +2157,9 @@ const scrubCurrent = computed(() => {
   const g = list[idx]!;
   return { key: g.key, frac: Math.min(Math.max((line - g.top) / g.height, 0), 1) };
 });
+
+/** A floating thumb on a feed of two screens or less is noise: plain scrolling is enough. */
+const scrubWorthIt = computed(() => viewportH.value <= 0 || layout.value.totalHeight > viewportH.value * 2.5);
 
 function hoverLabel(key: string, frac: number): string {
   const base = headInfo.get(key)?.title ?? key;
@@ -3502,11 +3519,13 @@ onBeforeUnmount(() => {
     ></div>
 
     <PhotosScrubber
-      v-if="groups.length > 0"
+      v-if="groups.length > 0 && (!scrubOverlay || scrubWorthIt)"
       :groups="scrubGroups"
       :kind="level1 === 'date' ? 'date' : 'other'"
       :current="scrubCurrent"
       :hover-label="hoverLabel"
+      :overlay="scrubOverlay"
+      :activity="scrubActivity"
       @jump="onJump"
     />
   </div>
