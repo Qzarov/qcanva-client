@@ -78,3 +78,9 @@ export function descendantFolderIds(folders: readonly FolderLike[], rootId: stri
   }
   return found;
 }
+
+/** Whether the current user can write (upload or move drive files) into a folder. */
+export function isFolderWritable(folder: { role?: string | null } | null | undefined): boolean {
+  if (!folder) return false;
+  return folder.role === 'owner' || folder.role === 'edit' || folder.role === 'editor';
+}

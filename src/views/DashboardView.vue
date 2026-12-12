@@ -678,6 +678,7 @@
                   :active-folder-empty="activeFolderEmpty"
                   :has-active-filter="hasActiveFilter"
                   :is-owner="activeFolder.role === 'owner'"
+                  :can-accept-files="isFolderWritable(activeFolder)"
                   :format-date="formatDate"
                   :selected-keys="selectedKeys"
                   :build-group-drag-entries="buildGroupDragEntriesForKeys"
@@ -781,7 +782,7 @@
           @items="yandexFiles = $event"
           @upload="uploadToYandex"
           @share-items="onYandexShareItems"
-          @import-to-qspace="(paths) => openUnifiedMoveForYandex(paths)"
+          @import-to-qspace="onYandexImportToQspace"
           @unified-move="onYandexUnifiedMove"
           @show-multiselect-bar="onShowMultiselectBar"
           @open-album="onOpenAlbumByIdOrName"
@@ -1524,7 +1525,7 @@ import {
 import { animateHeight, heightOfFirstChildren } from '../dashboard/motion';
 import { useSegmentThumb } from '../composables/useSegmentThumb';
 import { writeRecentViewMode, type RecentViewMode } from '../dashboard/recent-view';
-import { descendantFolderIds, folderIdByResourceKey, folderPaths } from '../dashboard/folder-paths';
+import { descendantFolderIds, folderIdByResourceKey, folderPaths, isFolderWritable } from '../dashboard/folder-paths';
 import { childFolderCounts, folderLatestChange } from '../dashboard/folder-stats';
 import { displayFileName, editableFileName, isMarkdownFile, isPictureFile, isVideoFile, resolveRenamedFileName } from '../dashboard/thumb-kinds';
 import { formatRelativeDate } from '../dashboard/relative-date';
@@ -3924,6 +3925,9 @@ export default defineComponent({
     const yandexFiles = ref<YandexItem[]>([]);
     const yandexRefreshKey = ref(0);
     const yandexFilesByKey = computed<ReadonlyMap<string, YandexItem>>(() => new Map(yandexFiles.value.map((file) => [`yandex:${file.path}`, file])));
+    watch(() => activeSection.value.kind, (kind) => {
+      if (kind !== 'yandex') yandexFiles.value = [];
+    });
     const selectedYandexFiles = computed(() => selectedKeys.value
       .map((key) => yandexFilesByKey.value.get(key))
       .filter((file): file is YandexItem => Boolean(file)));
@@ -4490,6 +4494,7 @@ export default defineComponent({
       fileIds: string[];
       folderIds: string[];
       yandexPaths: string[];
+      yandexHasFolders?: boolean;
       spaceItems?: SpaceFeedItem[];
       initialQspaceFolderId?: string | null;
       initialYandexPath?: string | null;
@@ -4498,16 +4503,23 @@ export default defineComponent({
       busy: boolean;
     };
     const unifiedMoveModal = ref<UnifiedMoveModalState | null>(null);
-    const unifiedMoveFolderNodes = computed<UnifiedMoveFolderNode[]>(() =>
-      ownResourceFolders.value
+    const unifiedMoveRequiresOwnedTarget = computed(() => {
+      const modal = unifiedMoveModal.value;
+      return Boolean(modal && (modal.resources.length > 0 || modal.folderIds.length > 0 || modal.yandexHasFolders));
+    });
+    const unifiedMoveFolderNodes = computed<UnifiedMoveFolderNode[]>(() => {
+      const source = unifiedMoveRequiresOwnedTarget.value
+        ? ownResourceFolders.value
+        : allResourceFolders.value.filter((f) => isFolderWritable(f));
+      return source
         .filter((f) => !isTechnicalFolder(f))
         .map((f) => ({
           id: f.id,
           name: f.name,
           parentId: f.parentId ?? null,
           role: f.role,
-        })),
-    );
+        }));
+    });
     const unifiedMoveDisabledFolderIds = computed<string[]>(() => {
       const modal = unifiedMoveModal.value;
       if (!modal || !modal.folderIds.length) return [];
@@ -4545,19 +4557,37 @@ export default defineComponent({
       if (unifiedMoveModal.value?.busy) return;
       unifiedMoveModal.value = null;
     };
-    const openUnifiedMoveForYandex = (sources: string[], opts: { fromGallery?: boolean } = {}) => {
+    const isKnownYandexFilePath = (rawPath: string, items?: readonly YandexItem[]): boolean => {
+      const norm = normalizeYandexAlbumPath(rawPath);
+      if (!norm || norm === '/') return false;
+      if (items?.some((item) => item?.type === 'file' && normalizeYandexAlbumPath(item.path) === norm)) {
+        return true;
+      }
+      return yandexFiles.value.some((file) => file.type === 'file' && normalizeYandexAlbumPath(file.path) === norm);
+    };
+    const allYandexPathsKnownFiles = (paths: readonly string[], items?: readonly YandexItem[]): boolean => (
+      paths.length > 0 && paths.every((p) => isKnownYandexFilePath(p, items))
+    );
+    const openUnifiedMoveForYandex = (sources: string[], opts: { fromGallery?: boolean; hasFolders?: boolean } = {}) => {
       const cleaned = [...new Set(sources.map((s) => normalizeYandexAlbumPath(s)).filter(Boolean))];
       if (!cleaned.length) return;
       const first = cleaned[0]!;
+      const hasFolders = opts.hasFolders !== undefined
+        ? opts.hasFolders
+        : (!opts.fromGallery && !allYandexPathsKnownFiles(cleaned));
       openUnifiedMoveModal({
         sourceOrigin: 'yandex',
         resources: [],
         fileIds: [],
         folderIds: [],
         yandexPaths: cleaned,
+        yandexHasFolders: hasFolders,
         initialYandexPath: first === '/' ? '/' : yandexParentPath(first),
         fromGallery: opts.fromGallery,
       });
+    };
+    const onYandexImportToQspace = (paths: string[], items?: YandexItem[]) => {
+      openUnifiedMoveForYandex(paths, { hasFolders: !allYandexPathsKnownFiles(paths, items) });
     };
     const openUnifiedMoveForKeys = (keys: readonly string[]) => {
       if (!keys.length) return;
@@ -4617,6 +4647,10 @@ export default defineComponent({
         }
       }
       const yList = [...yandexPaths].filter(Boolean);
+      const yHasFolders = yList.length > 0 && (
+        keys.some((k) => k.startsWith('yandex-folder:'))
+        || !allYandexPathsKnownFiles(yList)
+      );
       const hasQspace = resources.length > 0 || fileIds.length > 0 || folderIds.length > 0;
       const hasYandex = yList.length > 0;
       if (!hasQspace && !hasYandex) return;
@@ -4626,6 +4660,7 @@ export default defineComponent({
         fileIds: [...new Set(fileIds)],
         folderIds: [...new Set(folderIds)],
         yandexPaths: yList,
+        yandexHasFolders: yHasFolders,
         initialQspaceFolderId: activeSection.value.kind === 'folder' ? activeFolder.value?.id ?? null : null,
         initialYandexPath: activeSection.value.kind === 'yandex' ? yandexPath.value : undefined,
       });
@@ -4634,7 +4669,7 @@ export default defineComponent({
       openUnifiedMoveForKeys(keys.length ? keys : selectedKeys.value);
     };
     const onYandexUnifiedMove = (payload: { items: YandexItem[]; paths: string[] }) => {
-      openUnifiedMoveForYandex(payload.paths);
+      openUnifiedMoveForYandex(payload.paths, { hasFolders: !allYandexPathsKnownFiles(payload.paths, payload.items) });
     };
     const onDrivePhotosMoveItems = (payload: GalleryMoveRequest) => {
       const fileIds = [...new Set((payload.fileIds ?? []).filter(Boolean))];
@@ -4761,9 +4796,9 @@ export default defineComponent({
 
     const openYandexTransferModal = (
       sources: string[],
-      _opts: { allowYandexMove?: boolean } = {},
+      opts: { allowYandexMove?: boolean; hasFolders?: boolean } = {},
     ) => {
-      openUnifiedMoveForYandex(sources);
+      openUnifiedMoveForYandex(sources, { hasFolders: opts.hasFolders });
     };
     const closeYandexTransferModal = () => {
       closeUnifiedMoveModal();
@@ -5844,7 +5879,7 @@ export default defineComponent({
       if (!folderId) return [];
       const { cancelled, plan } = await resolveUploadConflicts(folderId, files);
       if (cancelled || !plan.length) return [];
-      if (folderId !== 'root' && !ownResourceFolders.value.some((folder) => folder.id === folderId)) {
+      if (folderId !== 'root' && !allResourceFolders.value.some((folder) => folder.id === folderId)) {
         await refreshFoldersQuietly();
       }
       const batch = plan.map(({ file, onConflict, replacedDoc }) => ({
@@ -6253,8 +6288,8 @@ export default defineComponent({
     const canDropToActiveFolder = computed(() => Boolean(
       activeSection.value.kind === 'folder'
       && activeFolder.value
-      && activeFolder.value.role === 'owner'
-      && ownResourceFolders.value.some((folder) => folder.id === activeFolder.value!.id),
+      && isFolderWritable(activeFolder.value)
+      && allResourceFolders.value.some((folder) => folder.id === activeFolder.value!.id),
     ));
 
     const activeGalleryAlbum = computed(() =>
@@ -6387,7 +6422,7 @@ export default defineComponent({
       if (!isLoggedIn || !files.length) return;
       if (folderId) {
         const target = allResourceFolders.value.find((f) => f.id === folderId);
-        if (target && target.role !== 'owner') return;
+        if (target && !isFolderWritable(target)) return;
       }
       await uploadFiles(files, folderId ?? 'root');
     };
@@ -6526,6 +6561,7 @@ export default defineComponent({
         .map((folder) => ({
           id: folder.id,
           name: folder.name,
+          role: folder.role,
           count:
             (folder.canvasCount || 0) +
             (folder.htmlDocumentCount || 0) +
@@ -7600,6 +7636,7 @@ export default defineComponent({
         .map((folder) => ({
           id: folder.id,
           name: folder.name,
+          role: folder.role,
           count:
             folder.items.length +
             (folderFiles.counts[folder.id] ?? 0) +
@@ -7970,7 +8007,20 @@ export default defineComponent({
       if (!payload?.items?.length) return;
       const target = folderId !== null ? allResourceFolders.value.find((f) => f.id === folderId) : null;
       if (folderId !== null && !target) return;
-      if (target && target.role !== 'owner') return;
+      if (target && !isFolderWritable(target)) return;
+      const isDriveOrYandexFileEntry = (entry: GroupDragPayload['items'][number]) => {
+        const yEntry = extractYandexDragEntry(entry);
+        if (yEntry) return yEntry.kind === 'file';
+        return Boolean(
+          entry.kind === 'drive-file'
+          || entry.kind === 'file'
+          || entry.kind === 'photo'
+          || entry.kind === 'video'
+          || entry.key.startsWith('drive-file:')
+          || entry.key.startsWith('photo:'),
+        );
+      };
+      if (target && target.role !== 'owner' && !payload.items.every(isDriveOrYandexFileEntry)) return;
       const targetName = folderId === null ? `${t('qSpace')}/${t('explorerHomeFolder')}` : target!.name;
       let moved = 0;
       let failed = 0;
@@ -9375,10 +9425,23 @@ export default defineComponent({
       }
     };
 
+    const areAllYandexContextItemsKnownFiles = (items: readonly ExplorerContextMenuItem[]): boolean => {
+      const yandexItems = items.filter(isAnyYandexContextItem);
+      if (!yandexItems.length) return true;
+      return yandexItems.every((item) => (
+        !isYandexFolderContextItem(item)
+        && item.kind === 'yandex-file'
+        && (item.key.startsWith('yandex-file:') || isKnownYandexFilePath(yandexPathOfContextItem(item)))
+      ));
+    };
+
     const onCtxImportYandexToQspace = (items: readonly ExplorerContextMenuItem[]) => {
       const paths = [...new Set(items.filter(isAnyYandexContextItem).map(yandexPathOfContextItem).filter(Boolean))];
       if (paths.length) {
-        openYandexTransferModal(paths, { allowYandexMove: false });
+        openYandexTransferModal(paths, {
+          allowYandexMove: false,
+          hasFolders: !areAllYandexContextItemsKnownFiles(items),
+        });
       }
     };
 
@@ -9423,6 +9486,7 @@ export default defineComponent({
         fileIds: [...new Set(fileIds)],
         folderIds: [...new Set(folderIds)],
         yandexPaths: yPaths,
+        yandexHasFolders: yPaths.length > 0 && !areAllYandexContextItemsKnownFiles(items),
         initialQspaceFolderId: activeSection.value.kind === 'folder' ? activeFolder.value?.id ?? null : null,
         initialYandexPath: yPaths[0] ? (yPaths[0] === '/' ? '/' : yandexParentPath(yPaths[0])) : undefined,
       });
@@ -10820,6 +10884,7 @@ export default defineComponent({
       openUnifiedMoveModal,
       closeUnifiedMoveModal,
       openUnifiedMoveForYandex,
+      onYandexImportToQspace,
       openUnifiedMoveForKeys,
       onSpaceMoveKeys,
       onYandexUnifiedMove,
@@ -11146,6 +11211,7 @@ export default defineComponent({
       isFolderOpen,
       selectFolder,
       isTechnicalFolder,
+      isFolderWritable,
       toggleCardMenu,
       resourceActions,
       handleResourceAction,

@@ -56,18 +56,22 @@ import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
 import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload } from '../../composables/useExplorerGroupDnd';
 import { useI18n } from '../../composables/useI18n';
 import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
+import { isFolderWritable } from '../../dashboard/folder-paths';
 
-type SubfolderItem = { id: string; name: string; count?: number | string; latest?: string | null };
+type SubfolderItem = { id: string; name: string; role?: string | null; count?: number | string; latest?: string | null };
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   subfolders: SubfolderItem[];
   activeFolderEmpty: boolean;
   hasActiveFilter: boolean;
   isOwner: boolean;
+  canAcceptFiles?: boolean;
   formatDate: (value: string) => string;
   selectedKeys?: readonly string[];
   buildGroupDragEntries?: (keys: readonly string[]) => GroupDragEntry[];
-}>();
+}>(), {
+  canAcceptFiles: undefined,
+});
 const emit = defineEmits<{
   select: [id: string];
   'select-item': [id: string, event: MouseEvent];
@@ -155,6 +159,11 @@ function resolveGroupDragPayload(event: DragEvent): GroupDragPayload | null {
   };
 }
 
+function canAcceptExternalFiles(child: SubfolderItem): boolean {
+  if (child.role != null) return isFolderWritable(child);
+  return props.canAcceptFiles ?? props.isOwner;
+}
+
 function onSubfolderDragOver(event: DragEvent, child: SubfolderItem): void {
   const groupPayload = resolveGroupDragPayload(event);
   if (groupPayload) {
@@ -165,7 +174,7 @@ function onSubfolderDragOver(event: DragEvent, child: SubfolderItem): void {
     dropTargetFolderId.value = child.id;
     return;
   }
-  if (props.isOwner && !dnd.activeDrag.value && hasDataTransferFiles(event)) {
+  if (canAcceptExternalFiles(child) && !dnd.activeDrag.value && hasDataTransferFiles(event)) {
     event.preventDefault();
     event.stopPropagation();
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
@@ -196,7 +205,7 @@ function onSubfolderDrop(event: DragEvent, child: SubfolderItem): void {
     dnd.endGroupDrag();
     return;
   }
-  if (props.isOwner && !dnd.activeDrag.value && hasDataTransferFiles(event)) {
+  if (canAcceptExternalFiles(child) && !dnd.activeDrag.value && hasDataTransferFiles(event)) {
     event.preventDefault();
     const files = Array.from(event.dataTransfer?.files || []);
     if (files.length > 0) {

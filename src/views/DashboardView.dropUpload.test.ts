@@ -4,8 +4,9 @@ import { nextTick } from 'vue';
 import { enableAutoUnmount, flushPromises, mount, type MountingOptions } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DashboardView from './DashboardView.vue';
-import { isAuthenticated, resourceFolders } from '../api/client';
+import { canvas, isAuthenticated, resourceFolders } from '../api/client';
 import { driveApi } from '../api/drive';
+import { yandexDisk } from '../api/yandexDisk';
 import { useI18n } from '../composables/useI18n';
 
 vi.mock('vue-router', () => ({
@@ -66,6 +67,8 @@ vi.mock('../api/client', () => ({
       ],
       shared: [
         { id: 'folder-shared', name: 'SharedRead', role: 'read', parentId: null, canvases: [], htmlDocuments: [], textDocuments: [] },
+        { id: 'folder-shared-edit', name: 'SharedEdit', role: 'edit', parentId: null, canvases: [], htmlDocuments: [], textDocuments: [] },
+        { id: 'folder-shared-edit-sub', name: 'SharedEditSub', role: 'edit', parentId: 'folder-shared-edit', canvases: [], htmlDocuments: [], textDocuments: [] },
       ],
     }),
     move: vi.fn().mockResolvedValue({ id: 'canvas-1', folderId: 'folder-archive' }),
@@ -86,6 +89,7 @@ vi.mock('../api/drive', async () => {
       ...actual.driveApi,
       getFolderItems: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
       getTrash: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
+      moveFile: vi.fn().mockResolvedValue({ id: 'file-1', folderId: 'folder-shared-edit' }),
       uploadFile: vi.fn((_folderId, file, onProgress) => {
         if (typeof onProgress === 'function') onProgress(100);
         return {
@@ -93,6 +97,17 @@ vi.mock('../api/drive', async () => {
           abort: vi.fn(),
         };
       }),
+    },
+  };
+});
+
+vi.mock('../api/yandexDisk', async () => {
+  const actual = await vi.importActual<typeof import('../api/yandexDisk')>('../api/yandexDisk');
+  return {
+    ...actual,
+    yandexDisk: {
+      ...actual.yandexDisk,
+      importToQspace: vi.fn().mockResolvedValue({ importedFiles: 1, importedFolders: 0 }),
     },
   };
 });
@@ -276,5 +291,281 @@ describe('DashboardView external drag-and-drop file upload', () => {
     // Plain text / link drag without Files
     await dropzone.trigger('dragenter', { dataTransfer: { types: ['text/plain', 'text/uri-list'] } });
     expect(wrapper.find('[data-drop-overlay]').exists()).toBe(false);
+  });
+
+  it('allows OS file drop into an opened shared edit folder and blocks shared read folder', async () => {
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+    const dropzone = wrapper.get('[data-dashboard-dropzone]');
+    const file = new File(['# Shared'], 'shared.md', { type: 'text/markdown' });
+
+    vm.selectFolder('folder-shared-edit');
+    await flushPromises();
+    await nextTick();
+
+    await dropzone.trigger('dragenter', { dataTransfer: { types: ['Files'] } });
+    expect(wrapper.find('[data-drop-overlay]').exists()).toBe(true);
+    expect(wrapper.get('[data-drop-overlay]').text()).toContain('SharedEdit');
+
+    await dropzone.trigger('drop', { dataTransfer: { types: ['Files'], files: [file] } });
+    await flushPromises();
+
+    expect(driveApi.uploadFile).toHaveBeenCalledTimes(1);
+    expect(driveApi.uploadFile).toHaveBeenCalledWith('folder-shared-edit', file, expect.any(Function));
+
+    vi.mocked(driveApi.uploadFile).mockClear();
+    await vm.onDropExternalFilesToFolder('folder-shared-edit', [file]);
+    expect(driveApi.uploadFile).toHaveBeenCalledWith('folder-shared-edit', file, expect.any(Function));
+
+    vi.mocked(driveApi.uploadFile).mockClear();
+    await vm.onDropExternalFilesToFolder('folder-shared', [file]);
+    expect(driveApi.uploadFile).not.toHaveBeenCalled();
+  });
+
+  it('lists shared edit folder in UnifiedMovePickerModal for drive files, excludes it for Q Space resources, and never lists shared read folder', async () => {
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+
+    // Moving drive files -> shared 'edit' folder is offered, shared 'read' is never offered
+    vm.openUnifiedMoveModal({
+      sourceOrigin: 'qspace',
+      resources: [],
+      fileIds: ['file-1'],
+      folderIds: [],
+      yandexPaths: [],
+    });
+    await nextTick();
+
+    const modalForFiles = document.body.querySelector('[data-unified-move-picker]') as HTMLElement | null;
+    expect(modalForFiles).not.toBeNull();
+    expect(modalForFiles!.querySelector('[data-move-folder-option="qspace:folder-target"]')).not.toBeNull();
+    expect(modalForFiles!.querySelector('[data-move-folder-option="qspace:folder-shared-edit"]')).not.toBeNull();
+    expect(modalForFiles!.querySelector('[data-move-folder-option="qspace:folder-shared"]')).toBeNull();
+
+    vm.closeUnifiedMoveModal();
+    await nextTick();
+
+    // Selection containing a Q Space resource -> shared 'edit' folder is NOT offered (hub requireOwnedFolder -> 403)
+    vm.openUnifiedMoveModal({
+      sourceOrigin: 'qspace',
+      resources: [{ type: 'canvas', id: 'canvas-1', folderId: 'folder-target' }],
+      fileIds: ['file-1'],
+      folderIds: [],
+      yandexPaths: [],
+    });
+    await nextTick();
+
+    const modalForResources = document.body.querySelector('[data-unified-move-picker]') as HTMLElement | null;
+    expect(modalForResources).not.toBeNull();
+    expect(modalForResources!.querySelector('[data-move-folder-option="qspace:folder-target"]')).not.toBeNull();
+    expect(modalForResources!.querySelector('[data-move-folder-option="qspace:folder-shared-edit"]')).toBeNull();
+    expect(modalForResources!.querySelector('[data-move-folder-option="qspace:folder-shared"]')).toBeNull();
+
+    vm.closeUnifiedMoveModal();
+  });
+
+  it('allows group drop of drive files onto shared edit folder, blocks resources and shared read folder', async () => {
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+
+    await vm.onDropGroupToFolder('folder-shared-edit', {
+      source: 'feed',
+      items: [{ key: 'drive-file:file-1', id: 'file-1', kind: 'drive-file' }],
+      keys: ['drive-file:file-1'],
+      count: 1,
+    });
+    expect(driveApi.moveFile).toHaveBeenCalledWith('file-1', 'folder-shared-edit');
+
+    vi.mocked(driveApi.moveFile).mockClear();
+    await vm.onDropGroupToFolder('folder-shared', {
+      source: 'feed',
+      items: [{ key: 'drive-file:file-1', id: 'file-1', kind: 'drive-file' }],
+      keys: ['drive-file:file-1'],
+      count: 1,
+    });
+    expect(driveApi.moveFile).not.toHaveBeenCalled();
+
+    await vm.onDropGroupToFolder('folder-shared-edit', {
+      source: 'feed',
+      items: [{ key: 'canvas:canvas-1', id: 'canvas-1', kind: 'canvas' }],
+      keys: ['canvas:canvas-1'],
+      count: 1,
+    });
+    expect(canvas.update).not.toHaveBeenCalled();
+    expect(driveApi.moveFile).not.toHaveBeenCalled();
+  });
+
+  it('drops OS files onto a sub-folder card inside an opened shared edit folder without bubbling to parent or extra folder refresh', async () => {
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+    const file = new File(['# Sub'], 'sub.md', { type: 'text/markdown' });
+
+    vm.selectFolder('folder-shared-edit');
+    await flushPromises();
+    await nextTick();
+    vi.mocked(resourceFolders.list).mockClear();
+
+    const subCard = wrapper.get('[data-select-key="folder:folder-shared-edit-sub"]');
+    await subCard.trigger('dragover', { dataTransfer: { types: ['Files'], dropEffect: '', getData: () => '' } });
+    expect(subCard.classes()).toContain('is-drop-target');
+
+    await subCard.trigger('drop', { dataTransfer: { types: ['Files'], files: [file], getData: () => '' } });
+    await flushPromises();
+
+    expect(driveApi.uploadFile).toHaveBeenCalledTimes(1);
+    expect(driveApi.uploadFile).toHaveBeenCalledWith('folder-shared-edit-sub', file, expect.any(Function));
+    expect(resourceFolders.list).not.toHaveBeenCalled();
+  });
+
+  it('confirms moving drive files into a shared edit folder via UnifiedMovePickerModal', async () => {
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+
+    vm.openUnifiedMoveModal({
+      sourceOrigin: 'qspace',
+      resources: [],
+      fileIds: ['file-1'],
+      folderIds: [],
+      yandexPaths: [],
+    });
+    await nextTick();
+
+    const modal = document.body.querySelector('[data-unified-move-picker]') as HTMLElement;
+    expect(modal).not.toBeNull();
+    modal.querySelector<HTMLElement>('[data-move-folder-option="qspace:folder-shared-edit"]')?.click();
+    await nextTick();
+    modal.querySelector<HTMLButtonElement>('[data-ump-confirm]')?.click();
+    await flushPromises();
+
+    expect(driveApi.moveFile).toHaveBeenCalledWith('file-1', 'folder-shared-edit');
+  });
+
+  it('allows Yandex files into shared edit folders but restricts Yandex folders to own folders in move modal and drop', async () => {
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+
+    // Yandex file in move dialog -> shared edit folder IS offered
+    vm.onYandexUnifiedMove({
+      items: [{ name: 'pic.jpg', path: '/pic.jpg', type: 'file' }],
+      paths: ['/pic.jpg'],
+    });
+    await nextTick();
+    const modalFile = document.body.querySelector('[data-unified-move-picker]') as HTMLElement;
+    expect(modalFile.querySelector('[data-move-folder-option="qspace:folder-shared-edit"]')).not.toBeNull();
+    vm.closeUnifiedMoveModal();
+    await nextTick();
+
+    // Yandex folder in move dialog -> shared edit folder is NOT offered
+    vm.onYandexUnifiedMove({
+      items: [{ name: 'Photos', path: '/Photos', type: 'dir' }],
+      paths: ['/Photos'],
+    });
+    await nextTick();
+    const modalDir = document.body.querySelector('[data-unified-move-picker]') as HTMLElement;
+    expect(modalDir.querySelector('[data-move-folder-option="qspace:folder-target"]')).not.toBeNull();
+    expect(modalDir.querySelector('[data-move-folder-option="qspace:folder-shared-edit"]')).toBeNull();
+    vm.closeUnifiedMoveModal();
+    await nextTick();
+
+    // Drop Yandex folder onto shared edit folder -> blocked
+    await vm.onDropGroupToFolder('folder-shared-edit', {
+      source: 'sidebar',
+      items: [{ key: 'yandex-folder:/Photos', id: '/Photos', kind: 'yandex-folder', path: '/Photos' }],
+      keys: ['yandex-folder:/Photos'],
+      count: 1,
+    });
+    expect(yandexDisk.importToQspace).not.toHaveBeenCalled();
+
+    // Drop Yandex file onto shared edit folder -> allowed
+    await vm.onDropGroupToFolder('folder-shared-edit', {
+      source: 'sidebar',
+      items: [{ key: 'yandex-file:/pic.jpg', id: '/pic.jpg', kind: 'yandex-file', path: '/pic.jpg' }],
+      keys: ['yandex-file:/pic.jpg'],
+      count: 1,
+    });
+    expect(yandexDisk.importToQspace).toHaveBeenCalledWith(['/pic.jpg'], 'folder-shared-edit');
+  });
+
+  it('restricts unknown or folder Yandex items to own folders (fail-safe) and allows known Yandex files into shared edit folders', async () => {
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+
+    // Open Yandex section so DashboardYandexDisk is mounted
+    vm.selectDashboardSection({ kind: 'yandex', path: '/' });
+    await flushPromises();
+    await nextTick();
+
+    const yandexView = wrapper.findComponent({ name: 'DashboardYandexDisk' });
+    expect(yandexView.exists()).toBe(true);
+
+    // Report only visible Yandex files (a selected folder hidden by search is NOT in any list)
+    yandexView.vm.$emit('items', [{ name: 'pic.jpg', path: '/pic.jpg', type: 'file' }]);
+    await nextTick();
+
+    // 1. Context menu import-to-qspace with a Yandex folder -> only own folders offered
+    yandexView.vm.$emit('import-to-qspace', ['/Photos'], [{ name: 'Photos', path: '/Photos', type: 'dir' }]);
+    await nextTick();
+    let modal = document.body.querySelector('[data-unified-move-picker]') as HTMLElement;
+    expect(modal.querySelector('[data-move-folder-option="qspace:folder-target"]')).not.toBeNull();
+    expect(modal.querySelector('[data-move-folder-option="qspace:folder-shared-edit"]')).toBeNull();
+    vm.closeUnifiedMoveModal();
+    await nextTick();
+
+    // 2. Context menu import-to-qspace with a known Yandex file -> shared edit folder IS offered
+    yandexView.vm.$emit('import-to-qspace', ['/pic.jpg'], [{ name: 'pic.jpg', path: '/pic.jpg', type: 'file' }]);
+    await nextTick();
+    modal = document.body.querySelector('[data-unified-move-picker]') as HTMLElement;
+    expect(modal.querySelector('[data-move-folder-option="qspace:folder-shared-edit"]')).not.toBeNull();
+    vm.closeUnifiedMoveModal();
+    await nextTick();
+
+    // 3. Multiselect move with a folder hidden by search (not in yandexFiles) -> fail-safe: own folders only
+    vm.openUnifiedMoveForKeys(['yandex:/HiddenFolder']);
+    await nextTick();
+    modal = document.body.querySelector('[data-unified-move-picker]') as HTMLElement;
+    expect(modal.querySelector('[data-move-folder-option="qspace:folder-target"]')).not.toBeNull();
+    expect(modal.querySelector('[data-move-folder-option="qspace:folder-shared-edit"]')).toBeNull();
+    vm.closeUnifiedMoveModal();
+    await nextTick();
+
+    // 4. Multiselect move with a known Yandex file -> shared edit folder IS offered
+    vm.openUnifiedMoveForKeys(['yandex:/pic.jpg']);
+    await nextTick();
+    modal = document.body.querySelector('[data-unified-move-picker]') as HTMLElement;
+    expect(modal.querySelector('[data-move-folder-option="qspace:folder-shared-edit"]')).not.toBeNull();
+    vm.closeUnifiedMoveModal();
+    await nextTick();
+
+    // 5. openYandexMove / openDirectYandexMove with a path not in any list -> fail-safe: own folders only
+    vm.openYandexMove(['/UnknownPath']);
+    await nextTick();
+    modal = document.body.querySelector('[data-unified-move-picker]') as HTMLElement;
+    expect(modal.querySelector('[data-move-folder-option="qspace:folder-shared-edit"]')).toBeNull();
+    vm.closeUnifiedMoveModal();
+    await nextTick();
+
+    vm.openDirectYandexMove(['/UnknownPath']);
+    await nextTick();
+    modal = document.body.querySelector('[data-unified-move-picker]') as HTMLElement;
+    expect(modal.querySelector('[data-move-folder-option="qspace:folder-shared-edit"]')).toBeNull();
+    vm.closeUnifiedMoveModal();
+    await nextTick();
+
+    // 6. Leaving Yandex section clears yandexFiles cache -> stale path is treated as unknown (own folders only)
+    vm.selectDashboardSection({ kind: 'home' });
+    await flushPromises();
+    await nextTick();
+    vm.openYandexMove(['/pic.jpg']);
+    await nextTick();
+    modal = document.body.querySelector('[data-unified-move-picker]') as HTMLElement;
+    expect(modal.querySelector('[data-move-folder-option="qspace:folder-shared-edit"]')).toBeNull();
+    vm.closeUnifiedMoveModal();
   });
 });

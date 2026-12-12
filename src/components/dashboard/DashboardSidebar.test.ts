@@ -845,4 +845,64 @@ describe('DashboardSidebar', () => {
     expect(wrapper.find('[data-dashboard-folder="child-b"]').exists()).toBe(false);
     expect(scrollToSpy).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'smooth' }));
   });
+
+  it('does not highlight read-only folders for OS file drops and restricts non-owned folder drop targets to drive/yandex files', async () => {
+    const folders: DashboardFolderNavItem[] = [
+      { id: 'own-f', name: 'Own', parentId: null, depth: 0, role: 'owner', technical: false, expanded: false, hasChildren: false, draggable: true, dropActive: false, reorderTarget: false },
+      { id: 'shared-edit', name: 'SharedEdit', parentId: null, depth: 0, role: 'edit', technical: false, expanded: false, hasChildren: false, draggable: false, dropActive: false, reorderTarget: false },
+      { id: 'shared-read', name: 'SharedRead', parentId: null, depth: 0, role: 'read', technical: false, expanded: false, hasChildren: false, draggable: false, dropActive: false, reorderTarget: false },
+    ];
+    const wrapper = mountSidebar({
+      folders,
+      allFolders: folders.map((f) => ({ id: f.id, name: f.name, parentId: f.parentId, hasChildren: f.hasChildren })),
+    });
+
+    const externalFile = new File(['hello'], 'hello.txt', { type: 'text/plain' });
+    const fileDataTransfer = {
+      types: ['Files'],
+      files: [externalFile],
+      dropEffect: 'none',
+      getData: () => '',
+      setData: () => {},
+    };
+
+    // Read-only folder: must NOT highlight or emit drop-external-files
+    const readRow = wrapper.get('[data-dashboard-folder="shared-read"]');
+    await readRow.trigger('dragover', { dataTransfer: fileDataTransfer });
+    expect(readRow.classes()).not.toContain('drag-over');
+    await readRow.trigger('drop', { dataTransfer: fileDataTransfer });
+    expect(wrapper.emitted('drop-external-files')).toBeUndefined();
+
+    // Shared edit folder: MUST highlight and emit drop-external-files
+    const editRow = wrapper.get('[data-dashboard-folder="shared-edit"]');
+    await editRow.trigger('dragover', { dataTransfer: fileDataTransfer });
+    expect(editRow.classes()).toContain('drag-over');
+    await editRow.trigger('drop', { dataTransfer: fileDataTransfer });
+    expect(wrapper.emitted('drop-external-files')?.[0]).toEqual([
+      { folderId: 'shared-edit', files: [externalFile] },
+    ]);
+
+    // Dragging a Q Space resource (canvas) over shared edit folder: must NOT highlight or set dropEffect='move'
+    const dnd = useExplorerGroupDnd();
+    dnd.startGroupDrag({
+      source: 'explorer',
+      items: [{ key: 'canvas:c1', id: 'c1', kind: 'canvas', name: 'Board' }],
+    });
+    const canvasDt = { types: [], dropEffect: 'none', getData: () => '', setData: () => {} };
+    await editRow.trigger('dragover', { dataTransfer: canvasDt });
+    expect(editRow.classes()).not.toContain('drag-over');
+    expect(canvasDt.dropEffect).toBe('none');
+    dnd.endGroupDrag();
+
+    // Dragging a drive file over shared edit folder: MUST highlight and set dropEffect='move'
+    dnd.startGroupDrag({
+      source: 'explorer',
+      items: [{ key: 'drive-file:f1', id: 'f1', kind: 'drive-file', name: 'photo.jpg' }],
+    });
+    const fileDt = { types: [], dropEffect: 'none', getData: () => '', setData: () => {} };
+    await editRow.trigger('dragover', { dataTransfer: fileDt });
+    expect(editRow.classes()).toContain('drag-over');
+    expect(fileDt.dropEffect).toBe('move');
+    dnd.endGroupDrag();
+  });
 });
