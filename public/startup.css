@@ -65,7 +65,7 @@
   aspect-ratio: 1;
   margin-block-end: calc(var(--side) * .2592);
   transform-origin: 50% var(--pivot);
-  animation: startup-turn var(--cycle) cubic-bezier(.38, 0, .62, 1) infinite;
+  animation: startup-turn var(--cycle) linear infinite;
 }
 
 .startup-mark::before {
@@ -110,23 +110,23 @@
   animation: startup-reveal var(--cycle) ease-in-out infinite;
 }
 
-/* Rotate all three facets together. Each turn starts and ends at rest. */
+/* One continuous turn every 2.4s, even while the facets are moving. */
 @keyframes startup-turn {
-  0%, 10% { transform: rotate(0); }
-  50%, 60% { transform: rotate(360deg); }
-  100% { transform: rotate(720deg); }
+  from { transform: rotate(0); }
+  to { transform: rotate(720deg); }
 }
 
-/* Switch between the facets and the seamless image only when they coincide. */
+/* Each translation takes 768ms. Keep one layer opaque while switching
+   between the three facets and their seamless assembled image. */
 @keyframes startup-assemble {
-  0%, 60%, 100% { transform: none; opacity: 0; }
-  1.5%, 58.5% { transform: none; opacity: 1; }
-  10%, 50% { transform: var(--from); opacity: 1; }
+  0%, 68%, 100% { transform: none; opacity: 0; }
+  1%, 2%, 66%, 67% { transform: none; opacity: 1; }
+  18%, 50% { transform: var(--from); opacity: 1; }
 }
 
 @keyframes startup-reveal {
-  0%, 60%, 100% { opacity: 1; }
-  1.5%, 58.5% { opacity: 0; }
+  0%, 1%, 67%, 100% { opacity: 1; }
+  2%, 66% { opacity: 0; }
 }
 
 @keyframes startup-wave {

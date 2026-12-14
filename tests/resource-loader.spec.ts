@@ -30,6 +30,7 @@ for (const reduced of [false, true]) {
       } else {
         await expect(mark).toHaveCSS('animation-iteration-count', 'infinite');
         await expect(mark).toHaveCSS('animation-duration', '4.8s');
+        await expect(mark).toHaveCSS('animation-timing-function', 'linear');
         // Use the same subtree as the startup handoff, including the rotating parent.
         const { pivot, frames } = await mark.evaluate(el => {
           const whole = el.querySelector('.startup-whole')!;
@@ -40,16 +41,19 @@ for (const reduced of [false, true]) {
           for (const a of animations) a.pause();
           const style = getComputedStyle(el);
           const pivot = style.transformOrigin.split(' ').map(x => parseFloat(x) / parseFloat(style.width));
-          const frames = [0, .05, .1, .3, .5, .55, .6, .8, 1].map(fraction => {
+          const frames = [0, .1, .18, .3, .5, .58, .68, .8, .99, 1, 1.01, .005, .015, .665, .675].map(fraction => {
             for (const a of animations) a.currentTime = 4800 * fraction;
             const translation = new DOMMatrix(getComputedStyle(left).transform);
+            const rotation = new DOMMatrix(style.transform);
             return {
+              fraction,
               x: translation.e / parseFloat(style.width),
               y: translation.f / parseFloat(style.width),
               tilt: translation.b,
               face: Number(getComputedStyle(left).opacity),
               logo: Number(getComputedStyle(whole).opacity),
-              rotation: new DOMMatrix(style.transform).a,
+              cos: rotation.a,
+              sin: rotation.b,
             };
           });
           return { pivot, frames };
@@ -67,10 +71,13 @@ for (const reduced of [false, true]) {
         }
         expect(frames[5].x).toBeCloseTo(frames[1].x, 3);
         for (const i of [6, 7, 8]) expect(frames[i].logo).toBe(1);
-        // Halfway through either turn the mark is upside down.
-        for (const i of [3, 7]) expect(frames[i].rotation).toBeCloseTo(-1);
-        for (const i of [0, 2, 4, 6, 8]) expect(frames[i].rotation).toBeCloseTo(1);
-        expect(frames[8]).toEqual(frames[0]);
+        // Check both axes during assembly, around the loop boundary and at the layer swap.
+        for (const frame of frames) {
+          const angle = frame.fraction * 4 * Math.PI;
+          expect(frame.cos).toBeCloseTo(Math.cos(angle), 3);
+          expect(frame.sin).toBeCloseTo(Math.sin(angle), 3);
+          expect(Math.max(frame.logo, frame.face)).toBe(1);
+        }
       }
     } finally {
       release();
