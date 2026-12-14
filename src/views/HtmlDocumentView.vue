@@ -1,6 +1,6 @@
 <template>
   <div class="html-editor-page">
-    <div v-if="loading" class="canvas-loading">Loading document...</div>
+    <ResourceLoader v-if="loading" />
     <AccessGate
       v-else-if="accessDenied"
       resource-type="html-document"
@@ -211,6 +211,7 @@
 </template>
 
 <script lang="ts">
+import ResourceLoader from '../components/ResourceLoader.vue';
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { confirmRestoreRevision } from '../composables/appDialog';
 import { useRoute, useRouter } from 'vue-router';
@@ -250,7 +251,7 @@ import { Code2, Download, Eye, MoreVertical, Save } from '@lucide/vue';
 
 import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 export default defineComponent({
-  components: { AccountMenu, BackButton, HtmlVisualEditor, AccessGate, UnifiedSharePanel, Code2, Download, Eye, MoreVertical, Save },
+  components: { ResourceLoader, AccountMenu, BackButton, HtmlVisualEditor, AccessGate, UnifiedSharePanel, Code2, Download, Eye, MoreVertical, Save },
   setup() {
     const route = useRoute();
     const router = useRouter();
@@ -410,7 +411,6 @@ export default defineComponent({
 
     async function load() {
       try {
-        if (!hydratedFromCache.value) loading.value = true;
         accessDenied.value = false;
         const res = await htmlDocuments.get(resolvedId.value);
         writeNativeResourceCache('html', [id, res.document.id, res.document.slug || ''], res);
@@ -922,6 +922,7 @@ export default defineComponent({
         });
         setToken(res.token, res.user?.role, res.user?.accessMode || 'resource-password');
         accessDenied.value = false;
+        loading.value = true;
         await load();
       } catch (e: any) {
         showToast(e.message || t('accessGateInvalidPassword'), 'error');

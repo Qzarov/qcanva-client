@@ -35,11 +35,13 @@
       <input ref="portraitInput" type="file" accept="image/*" hidden @change="uploadPortrait" />
     </main>
     <p v-else-if="error" class="template-error">{{ error }}</p>
+    <ResourceLoader v-else />
     <DndModeToast :text="modeToast" />
   </div>
 </template>
 
 <script lang="ts">
+import ResourceLoader from '../components/ResourceLoader.vue';
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { confirmDialog } from '../composables/appDialog';
 import { useActiveListener, useViewActivity } from '../composables/useViewActivity';
@@ -75,7 +77,7 @@ type ViewPrefs = Pick<DndCharacterSheetData, 'activeTab' | 'displayMode'>;
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 export default defineComponent({
-  components: { AccountMenu, DndCharacterSheet, DndCanvasLink, DndCanvasLinkMenuItem, DndSyncStatus, DndQuickRoll, DndModeToast, DndModeToggle, DndUndoButtons, DndSheetHistory, BackButton },
+  components: { ResourceLoader, AccountMenu, DndCharacterSheet, DndCanvasLink, DndCanvasLinkMenuItem, DndSyncStatus, DndQuickRoll, DndModeToast, DndModeToggle, DndUndoButtons, DndSheetHistory, BackButton },
   setup() {
     const route = useRoute();
     const sheetId = String(route.params.id);
