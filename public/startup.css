@@ -1,6 +1,6 @@
 /* Independent of the application bundle, including its fonts and theme tokens. */
 .q-loading-screen {
-  --cycle: 4.8s;
+  --cycle: 2.4s;
   --side: min(138px, 36vw, 36vh);
   --gap: clamp(18px, 4vh, 30px);
   --glow: #b5f3d380;
@@ -65,12 +65,9 @@
   aspect-ratio: 1;
   margin-block-end: calc(var(--side) * .2592);
   transform-origin: 50% var(--pivot);
-  /* Start 82% into a turn. The curve has traversed 315.0088° there, so
-     the 44.9912° offset keeps the first frame upright. Equal endpoint
-     slopes (.5) preserve forward motion at the 9% and 59% speed minima. */
-  --turn-offset: 44.9912deg;
-  animation: startup-turn calc(var(--cycle) / 2) cubic-bezier(.4, .2, .6, .8)
-    calc(var(--cycle) * -.41) infinite;
+  filter: drop-shadow(0 0 18px var(--ring));
+  /* Matching nonzero slopes keep the mark turning through the seam. */
+  animation: startup-turn var(--cycle) cubic-bezier(.4, .2, .6, .8) infinite;
 }
 
 .startup-mark::before {
@@ -107,36 +104,35 @@
 }
 
 .startup-mark img:not(.startup-whole) {
-  animation: startup-assemble var(--cycle) ease-in-out infinite;
+  animation: startup-assemble var(--cycle) infinite;
 }
 
 .startup-whole {
-  filter: drop-shadow(0 0 18px var(--ring));
   animation: startup-reveal var(--cycle) ease-in-out infinite;
 }
 
 @keyframes startup-turn {
-  from { transform: rotate(var(--turn-offset)); }
-  to { transform: rotate(calc(var(--turn-offset) + 1turn)); }
+  from { transform: rotate(0); }
+  to { transform: rotate(1turn); }
 }
 
-/* Each translation takes 768ms. Keep one layer opaque while switching
-   between the three facets and their seamless assembled image. */
+/* Approximate the normalized speed of startup-turn, then mirror it during
+   deceleration. The facets stay opaque even when the full logo covers them. */
 @keyframes startup-assemble {
-  0%, 68%, 100% { transform: none; opacity: 0; }
-  1%, 2%, 66%, 67% { transform: none; opacity: 1; }
-  18%, 50% { transform: var(--from); opacity: 1; }
+  0% { transform: none; animation-timing-function: cubic-bezier(.4, .5, .68, 1); }
+  50% { transform: var(--from); animation-timing-function: cubic-bezier(.32, 0, .6, .5); }
+  100% { transform: none; }
 }
 
 @keyframes startup-reveal {
-  0%, 1%, 67%, 100% { opacity: 1; }
-  2%, 66% { opacity: 0; }
+  0%, 100% { opacity: 1; }
+  2%, 98% { opacity: 0; }
 }
 
 @keyframes startup-wave {
-  0%, 50% { transform: scale(.65); opacity: 0; }
-  10%, 60% { opacity: 1; }
-  49%, 100% { transform: scale(1.65); opacity: 0; }
+  from { transform: scale(.65); opacity: 0; }
+  25% { opacity: 1; }
+  to { transform: scale(1.65); opacity: 0; }
 }
 
 @keyframes startup-expire {
