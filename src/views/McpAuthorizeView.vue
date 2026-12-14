@@ -1,5 +1,6 @@
 <template>
-  <main class="consent">
+  <McpConsentSuccess v-if="approved" :title="t('consentGranted')" :subtitle="t('consentReturning')" />
+  <main v-else class="consent">
     <section>
       <small>OAuth · MCP</small>
       <h1>{{ t('consentTitle') }}</h1>
@@ -40,6 +41,7 @@ import { ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ApiError, clearToken, getAccessToken, oauthConsent } from '../api/client';
 import { useI18n } from '../composables/useI18n';
+import McpConsentSuccess from '../components/McpConsentSuccess.vue';
 import McpAccessFields from '../components/settings/McpAccessFields.vue';
 import { accessGrant, newAccess } from '../components/settings/mcpAccess';
 
@@ -55,6 +57,8 @@ const failed = ref(false);
 const tokenLimit = ref(false);
 const emptyScope = ref(false);
 const busy = ref(false);
+const approved = ref(false);
+let redirectTimer: ReturnType<typeof setTimeout> | undefined;
 let session: string | null;
 let revision = 0;
 
@@ -78,7 +82,12 @@ function handleError(error: unknown) {
 
 watch(() => route.query.requestId, async (requestId, _, onCleanup) => {
   const current = ++revision;
-  onCleanup(() => { revision++; });
+  onCleanup(() => {
+    revision++;
+    clearTimeout(redirectTimer);
+    redirectTimer = undefined;
+  });
+  approved.value = false;
   details.value = null;
   failed.value = busy.value = emptyScope.value = tokenLimit.value = false;
   form.value = newAccess();
@@ -116,7 +125,14 @@ async function decide(approve: boolean) {
     const expected = callback(client.redirectUri);
     const target = callback(redirectUrl);
     if (target.origin !== expected.origin || target.pathname !== expected.pathname) throw new Error('Unexpected callback');
-    window.location.replace(redirectUrl);
+    if (!approve || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      window.location.replace(redirectUrl);
+      return;
+    }
+    approved.value = true;
+    redirectTimer = setTimeout(() => {
+      if (revision === current) window.location.replace(redirectUrl);
+    }, 1800);
   } catch (error) {
     if (revision !== current) return;
     if (approve && error instanceof ApiError && error.status === 400 &&
