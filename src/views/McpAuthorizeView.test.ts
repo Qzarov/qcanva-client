@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { flushPromises, mount } from '@vue/test-utils';
+import { reactive } from 'vue';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import McpAuthorizeView from './McpAuthorizeView.vue';
 import { ApiError, clearToken, getAccessToken, oauthConsent } from '../api/client';
@@ -32,6 +33,8 @@ vi.mock('../api/client', () => ({
 const redirectUri = 'https://app.example.org/callback?source=mcp';
 const redirectUrl = redirectUri + '&code=ok';
 const navigate = vi.fn();
+const matchMedia = vi.fn();
+enableAutoUnmount(afterEach);
 async function open() {
   const wrapper = mount(McpAuthorizeView);
   await flushPromises();
@@ -41,13 +44,16 @@ async function open() {
 describe('MCP OAuth consent', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal('window', { self: window, top: window, Event, MouseEvent, location: { replace: navigate } });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    route.query = reactive({ requestId: 'req' });
+    matchMedia.mockReturnValue({ matches: false });
+    vi.stubGlobal('window', { self: window, top: window, Event, MouseEvent, matchMedia, setTimeout, clearTimeout, location: { replace: navigate } });
     vi.mocked(getAccessToken).mockReturnValue('session');
     vi.mocked(oauthConsent.account).mockResolvedValue({ id: '1', email: 'me@example.org', role: 'user', name: 'Me' });
     vi.mocked(oauthConsent.get).mockResolvedValue({ clientName: '<unverified>', redirectUri });
     vi.mocked(oauthConsent.decide).mockResolvedValue({ redirectUrl });
   });
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
   it('shows the account, app and exact destination and waits for a read-only approval', async () => {
     const wrapper = await open();
@@ -56,12 +62,50 @@ describe('MCP OAuth consent', () => {
     expect(wrapper.get('strong').text()).toBe('app.example.org');
     expect(wrapper.get('code').text()).toBe(redirectUri);
     expect(oauthConsent.decide).not.toHaveBeenCalled();
-    await wrapper.get('.btn-primary').trigger('click');
+    const allow = wrapper.get('.btn-primary');
+    await Promise.all([allow.trigger('click'), allow.trigger('click')]);
     await flushPromises();
+    expect(oauthConsent.decide).toHaveBeenCalledTimes(1);
     expect(oauthConsent.decide).toHaveBeenCalledWith({
       requestId: 'req', approve: true, actions: ['read'], scope: { kind: 'all' }, expiresInDays: 30,
     });
+    expect(wrapper.find('button').exists()).toBe(false);
+    expect(wrapper.text()).toContain('Доступ разрешён');
+    expect(wrapper.text()).toContain('Возвращаемся в приложение…');
+    vi.advanceTimersByTime(1799);
+    expect(navigate).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
     expect(navigate).toHaveBeenCalledWith(redirectUrl);
+    vi.advanceTimersByTime(5000);
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns immediately on approval when reduced motion is preferred', async () => {
+    matchMedia.mockReturnValue({ matches: true });
+    const wrapper = await open();
+    await wrapper.get('.btn-primary').trigger('click');
+    await flushPromises();
+    expect(matchMedia).toHaveBeenCalledWith('(prefers-reduced-motion: reduce)');
+    expect(navigate).toHaveBeenCalledWith(redirectUrl);
+    vi.advanceTimersByTime(1800);
+    expect(navigate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['unmount', 'request change'])('cancels a pending redirect on %s', async (event) => {
+    const wrapper = await open();
+    await wrapper.get('.btn-primary').trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('Доступ разрешён');
+    if (event === 'unmount') {
+      wrapper.unmount();
+    } else {
+      route.query.requestId = 'other';
+      await flushPromises();
+      expect(oauthConsent.get).toHaveBeenLastCalledWith('other');
+      expect(wrapper.find('.btn-primary').exists()).toBe(true);
+    }
+    vi.advanceTimersByTime(1800);
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('requires a nonempty limited scope and sends only selected permissions', async () => {
@@ -83,7 +127,11 @@ describe('MCP OAuth consent', () => {
     const wrapper = await open();
     await wrapper.get('[data-mcp-scope="limited"]').setValue(true);
     await wrapper.get('.btn-ghost').trigger('click');
+    await flushPromises();
     expect(oauthConsent.decide).toHaveBeenCalledWith({ requestId: 'req', approve: false });
+    expect(navigate).toHaveBeenCalledWith(redirectUrl);
+    vi.advanceTimersByTime(1800);
+    expect(navigate).toHaveBeenCalledTimes(1);
   });
 
   it('offers token management and still allows denial when the token limit is reached', async () => {
@@ -127,6 +175,7 @@ describe('MCP OAuth consent', () => {
       const wrapper = await open();
       await wrapper.get('.btn-primary').trigger('click');
       await flushPromises();
+      vi.advanceTimersByTime(1800);
       expect(navigate).not.toHaveBeenCalled();
       expect(wrapper.find('[role="alert"]').exists()).toBe(true);
     },
