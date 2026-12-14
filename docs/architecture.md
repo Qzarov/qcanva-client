@@ -1,4 +1,4 @@
-> Сверено с `q-space` @ 99e15c4 + `feat/gallery-feed-stable-client`, 2026-12-09.
+> Сверено с `feat/gallery-feed-stable-client` @ a4cf1a3 + `feat/mcp-oauth`, 2026-12-14.
 
 # Архитектура веб-клиента QCanva (qcanva-client)
 
@@ -32,6 +32,7 @@
 | `/docs/:id` | `text-document` | `src/views/TextDocumentView.vue` | Публичный (проверка прав и AccessGate внутри) |
 | `/templates/:id` | `interactive-template` | `src/views/BoardTemplateView.vue` | `meta: { requiresAuth: true }` (внутри делегирует к `WishlistTemplateView.vue` для вишлиста и `InteractiveTemplateView.vue` для листа персонажа) |
 | `/w/:token` | `public-wishlist` | `src/views/PublicWishlistView.vue` | Публичный (анонимное бронирование подарков по `X-Wishlist-Claims` / `X-Wishlist-Claim-Token`) |
+| `/mcp/authorize?requestId=…` | `mcp-authorize` | `src/views/McpAuthorizeView.vue` | Требуется вход в аккаунт. При входе сохраняется исходный путь с запросом. Во фрейме форма недоступна. |
 | `/mcp` | — | *Redirect* на `/settings?section=mcp` | Публичный редирект для MCP-клиентов |
 | `/admin` | `admin` | `src/views/AdminView.vue` | `meta: { requiresAuth: true }` — клиент пускает любого вошедшего; роль admin/superadmin проверяет хаб (`AdminGuard`), иначе запросы страницы получают 403 |
 | `/plugins` | `plugins` | `src/views/PluginsView.vue` | `meta: { requiresAuth: true }` |
@@ -119,6 +120,8 @@
 - `src/components/photos/PhotoPanel.vue`: панель свойств фото в стиле Liquid Glass (`photosApi.details/edit/albums`).
 - `src/components/photos/PhotoViewer.vue`: полупрозрачный просмотр фото и видео (`backdrop-filter: blur(22px)`, закрытие кликом по фону, независимая боковая панель `ⓘ` и нижняя лента миниатюр Filmstrip).
 - `src/components/photos/usePhotoSelectionActions.ts`: действия переноса, добавления в альбом и удаления для выделенных фото.
+- `src/views/McpAuthorizeView.vue` запрашивает аккаунт и сведения о клиенте через `oauthConsent`. Страница отправляет решение только по нажатию кнопки и проверяет, что сессия не сменилась. Перед переходом сверяет origin и путь ответа с адресом возврата из запроса согласия.
+- `src/components/settings/McpAccessFields.vue` и `src/components/settings/mcpAccess.ts` отвечают за общие для OAuth и ручной выдачи токенов поля доступа и подготовку прав для хаба.
 - `src/components/settings/McpTokensPanel.vue`: панель выпуска и управления личными токенами доступа по протоколу MCP.
 - `src/components/tabs/TabsButton.vue`: кнопка со счётчиком вкладок для вызова панели переключения активных ресурсов на Android.
 
@@ -175,7 +178,7 @@
 
 | Файл модуля | Домен хаба / Назначение | Экспортируемые клиенты и функции |
 |---|---|---|
-| [`src/api/client.ts`](../src/api/client.ts) | Базовый транспорт, авторизация, канвасы, документы, теги, папки, вишлисты, MCP | `request()`, `auth`, `resourceFolders`, `canvas`, `htmlDocuments`, `textDocuments`, `interactiveTemplates`, `wishlists`, `plugins`, `accessRequests`, `tags`, `mcpTokens`, `recentResources`, `uploadImage()` |
+| [`src/api/client.ts`](../src/api/client.ts) | Базовый транспорт, авторизация, канвасы, документы, теги, папки, вишлисты, MCP | `request()`, `auth`, `resourceFolders`, `canvas`, `htmlDocuments`, `textDocuments`, `interactiveTemplates`, `wishlists`, `plugins`, `accessRequests`, `tags`, `mcpTokens`, `oauthConsent`, `recentResources`, `uploadImage()` |
 | [`src/api/drive.ts`](../src/api/drive.ts) | Диск Q Disk, файлы, папки, корзина, безопасность Q Control, устройства | `driveApi`, `uploadFile()`, `checkUploadConflicts()`, `downloadDriveFile()`, `resolveDownloadUrl()`, утилиты размеров и реплик |
 | [`src/api/downloads.ts`](../src/api/downloads.ts) | Публичная раздача сборок `qspace-agent` и ссылка на Android APK | `fetchAgentManifest()`, `parseAgentManifest()`, `agentInstallCommand()`, `agentBinaryUrl()`, `getAndroidApkUrl()` |
 | [`src/api/photos.ts`](../src/api/photos.ts) | Фото: лента, поиск, альбомы, сведения о фото, предпочтения вида, токены миниатюр | `photosApi`, `hubPhotosApi`, `renditionUrl()`, `isSearchUnavailable()`, `isPhotosEnabled()` |

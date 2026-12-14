@@ -1,4 +1,4 @@
-> Сверено с `q-space` @ 99e15c4 + `feat/gallery-feed-stable-client`, 2026-12-09.
+> Сверено с `feat/gallery-feed-stable-client` @ a4cf1a3 + `feat/mcp-oauth`, 2026-12-14.
 
 # Функциональная карта веб-клиента QCanva (qcanva-client)
 
@@ -327,12 +327,14 @@
 
 | Функция | Статус | Где в коде | Эндпоинт хаба |
 |---|---|---|---|
-| Отображение персонального HTTP-эндпоинта MCP сервера | в интерфейсе | `src/components/settings/McpTokensPanel.vue` | `—` |
+| Подключение MCP через OAuth. До подтверждения видны аккаунт, непроверенное имя приложения, домен и полный адрес возврата | в интерфейсе | `src/views/McpAuthorizeView.vue` | `GET /api/auth/me`, `GET /api/oauth/consent?requestId=…` |
+| Отказ или выдача доступа с выбором прав, ресурсов и срока. По умолчанию доступно только чтение всех ресурсов на 30 дней. При лимите в 20 активных токенов можно открыть настройки MCP, отозвать токен и повторить попытку или отклонить запрос | в интерфейсе | `src/views/McpAuthorizeView.vue`, `src/components/settings/McpAccessFields.vue` | `POST /api/oauth/consent` |
+| Адрес MCP и конфигурация используют хост API, если он указан явно. Для относительного `/api` используется публичный адрес сайта | в интерфейсе | `src/components/settings/McpTokensPanel.vue` | `—` |
 | Просмотр списка выпущенных персональных токенов MCP | в интерфейсе | `src/components/settings/McpTokensPanel.vue` | `GET /api/mcp-tokens` |
 | Выпуск токена с выбором разрешённых действий и скоупа папок | в интерфейсе | `src/components/settings/McpTokensPanel.vue` | `POST /api/mcp-tokens` |
 | Генерация конфигурации подключения MCP клиента (json) | в интерфейсе | `src/components/settings/McpTokensPanel.vue` | `—` |
 | Переименование MCP-токена | в интерфейсе | `src/components/settings/McpTokensPanel.vue` | `PATCH /api/mcp-tokens/:id` |
-| Отзыв MCP-токена | в интерфейсе | `src/components/settings/McpTokensPanel.vue` | `DELETE /api/mcp-tokens/:id` |
+| Отзыв MCP-токена, в том числе выданного через OAuth, в общем списке настроек MCP | в интерфейсе | `src/components/settings/McpTokensPanel.vue` | `DELETE /api/mcp-tokens/:id` |
 
 ---
 
