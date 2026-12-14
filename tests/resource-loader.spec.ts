@@ -45,7 +45,7 @@ for (const reduced of [false, true]) {
           for (const a of animations) a.pause();
           const style = getComputedStyle(el);
           const pivot = style.transformOrigin.split(' ').map(x => parseFloat(x) / parseFloat(style.width));
-          // Sample a whole turn plus the start of the next, every 24ms.
+          // Sample both turns plus the start of the next cycle, every 24ms.
           const frames = Array.from({ length: 102 }, (_, i) => {
             for (const a of animations) a.currentTime = i * 24;
             const tips = blades.map(blade => blade.getPointAtLength(0).x);
@@ -74,20 +74,24 @@ for (const reduced of [false, true]) {
 
         // Unwrap the ±180° boundary, then compare spread to angular speed.
         const steps = frames.slice(1).map((frame, i) => (frame.angle - frames[i].angle + 360) % 360);
-        expect(steps.slice(0, 100).reduce((sum, step) => sum + step, 0)).toBeCloseTo(360, 2);
+        // One complete turn at maximum curvature, then a second as the blades close.
+        expect(frames[50].angle).toBeCloseTo(0, 2);
+        expect(steps.slice(0, 50).reduce((sum, step) => sum + step, 0)).toBeCloseTo(360, 2);
+        expect(steps.slice(0, 100).reduce((sum, step) => sum + step, 0)).toBeCloseTo(720, 2);
         const speeds = steps.map(step => step / .024);
-        expect(Math.min(...speeds)).toBeGreaterThan(35);
-        expect(Math.max(...speeds)).toBeLessThan(520);
-        expect(speeds[0]).toBeLessThan(45);
-        expect(speeds[50]).toBeGreaterThan(500);
+        expect(Math.min(...speeds)).toBeGreaterThan(80);
+        expect(Math.max(...speeds)).toBeLessThan(605);
+        expect(speeds[0]).toBeLessThan(90);
+        expect(speeds[10]).toBeGreaterThan(130);
+        expect(speeds[50]).toBeGreaterThan(595);
         expect(Math.abs(speeds[100] - speeds[99])).toBeLessThan(4);
         const rest = frames[0].tips[0];
         const range = frames[50].tips[0] - rest;
-        // Maintain a broad vortex for at least 120ms on either side of peak speed.
-        for (const i of [45, 55]) expect((frames[i].tips[0] - rest) / range).toBeGreaterThan(.9);
+        // Maintain a broad vortex for at least 240ms on either side of peak speed.
+        for (const i of [40, 60]) expect((frames[i].tips[0] - rest) / range).toBeGreaterThan(.9);
         for (let i = 1; i < 100; i++) {
           const speed = (speeds[i - 1] + speeds[i]) / 2;
-          const normalized = (speed - 35.5) / (512.5 - 35.5);
+          const normalized = (speed - 82.76) / (600 - 82.76);
           const expectedBend = 1 - (1 - normalized) ** 2;
           for (const tip of frames[i].tips) {
             const bend = (tip - rest) / range;
