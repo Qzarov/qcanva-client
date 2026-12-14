@@ -15,8 +15,8 @@
     <title>QCanva</title>
   </head>
   <body>
-    <div id="q-startup" class="q-loading-screen" aria-hidden="true">
-      <div class="startup-mark">
+    <div id="q-startup" class="q-loading-screen">
+      <div class="startup-mark" aria-hidden="true">
         <img class="startup-left" src="/qcanva-logo.png" alt="" />
         <img class="startup-right" src="/qcanva-logo.png" alt="" />
         <img class="startup-base" src="/qcanva-logo.png" alt="" />
@@ -59,7 +59,9 @@
         </svg>
         <img class="startup-whole" src="/qcanva-logo.png" alt="" />
       </div>
-      <span>QCanva</span>
+      <span class="startup-word" role="img" aria-label="QSpace">
+        <span class="startup-letters" aria-hidden="true"><span>Q</span><span>S</span><span>p</span><span>a</span><span>c</span><span>e</span></span>
+      </span>
     </div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>

@@ -1,6 +1,7 @@
 /* Independent of the application bundle, including its fonts and theme tokens. */
 .q-loading-screen {
   --cycle: 2.4s;
+  --turn-easing: cubic-bezier(.58, .16, .42, .84);
   --side: min(138px, 36vw, 36vh);
   --gap: clamp(18px, 4vh, 30px);
   --glow: #b5f3d380;
@@ -46,10 +47,45 @@
   mask-image: radial-gradient(ellipse closest-side, black, transparent);
 }
 
-.q-loading-screen > span { position: relative; }
+.startup-word { position: relative; white-space: nowrap; }
 
-/* Only the initial brand entrance is finite. Resource requests never wait for it. */
-#q-startup > span { animation: startup-brand 420ms ease-out; }
+/* Keep the finite entrance separate from the looping word, so the startup
+   screen can finish without waiting for the next turn. */
+#q-startup > .startup-word { animation: startup-brand 420ms ease-out; }
+
+/* The wave follows the triangle's angle, rather than a fixed delay per letter.
+   One crest crosses the word per revolution, including during acceleration. */
+@property --startup-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: true;
+}
+
+@keyframes startup-letter-phase {
+  from { --startup-angle: 0deg; }
+  to { --startup-angle: 2turn; }
+}
+
+@supports (transform: translateY(calc(1px * cos(0deg)))) {
+  .startup-letters {
+    animation: startup-letter-phase var(--cycle) var(--turn-easing) infinite;
+  }
+
+  .startup-letters > span {
+    display: inline-block;
+    --crest: max(0, calc((cos(var(--startup-angle) - var(--peak)) - .26) / .74));
+    --lift: calc(var(--crest) * var(--crest));
+    transform: translateY(calc(-6px * var(--lift)));
+    text-shadow: 0 0 10px rgb(34 222 141 / calc(.6 * var(--lift)));
+  }
+
+  .startup-letters > :nth-child(1) { --peak: 75deg; }
+  .startup-letters > :nth-child(2) { --peak: 117deg; }
+  .startup-letters > :nth-child(3) { --peak: 159deg; }
+  .startup-letters > :nth-child(4) { --peak: 201deg; }
+  .startup-letters > :nth-child(5) { --peak: 243deg; }
+  .startup-letters > :nth-child(6) { --peak: 285deg; }
+}
 
 @keyframes startup-brand {
   from { opacity: .45; }
@@ -67,7 +103,7 @@
   transform-origin: 50% var(--pivot);
   filter: drop-shadow(0 0 18px var(--ring));
   /* Matching nonzero slopes keep the mark turning through the seam. */
-  animation: startup-turn var(--cycle) cubic-bezier(.58, .16, .42, .84) infinite;
+  animation: startup-turn var(--cycle) var(--turn-easing) infinite;
 }
 
 .startup-mark::before {
@@ -184,5 +220,6 @@
 @media (prefers-reduced-motion: reduce) {
   #q-startup { transition: none; }
   .startup-mark img:not(.startup-whole), .startup-mark::before, .startup-vortex { display: none; }
-  #q-startup > span, .startup-mark, .startup-whole { animation: none; }
+  #q-startup > .startup-word, .startup-letters, .startup-mark, .startup-whole { animation: none; }
+  .startup-letters > span { transform: none; text-shadow: none; }
 }

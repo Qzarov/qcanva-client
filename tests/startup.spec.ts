@@ -27,6 +27,8 @@ for (const theme of ['dark', 'light'] as const) {
       await expect(startup).toHaveCSS('pointer-events', 'none');
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
       await expect(startup.locator('.startup-whole')).toHaveCSS('animation-name', reduced ? 'none' : 'startup-reveal');
+      await expect(startup.getByRole('img', { name: 'QSpace' })).toHaveText('QSpace');
+      await expect(startup.locator('.startup-letters')).toHaveCSS('animation-name', reduced ? 'none' : 'startup-letter-phase');
       await expect(page.locator('#app')).toBeEmpty();
     } finally {
       resume();

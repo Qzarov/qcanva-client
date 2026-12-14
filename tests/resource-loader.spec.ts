@@ -19,12 +19,16 @@ for (const reduced of [false, true]) {
       await expect(page.locator('#q-startup')).toHaveCount(0);
       await expect(loader).toHaveRole('status');
       await expect(loader).toHaveCSS('pointer-events', 'none');
+      await expect(loader.getByRole('img', { name: 'QSpace' })).toHaveText('QSpace');
+      const word = loader.locator('.startup-letters');
       const mark = loader.locator('.startup-mark');
       const logo = loader.locator('.startup-whole');
       const facet = loader.locator('.startup-left');
       const vortex = loader.locator('.startup-vortex');
       if (reduced) {
         await expect(mark).toHaveCSS('animation-name', 'none');
+        await expect(word).toHaveCSS('animation-name', 'none');
+        await expect(word.locator('span').first()).toHaveCSS('transform', 'none');
         await expect(logo).toHaveCSS('animation-name', 'none');
         await expect(logo).toHaveCSS('opacity', '1');
         await expect(facet).toBeHidden();
@@ -36,14 +40,18 @@ for (const reduced of [false, true]) {
         await expect(facet).toBeHidden();
         await expect(vortex.locator('.blade-body')).toHaveCount(3);
         // Use the same subtree as the startup handoff, including the rotating parent.
-        const { pivot, frames } = await mark.evaluate(el => {
+        const { pivot, frames } = await loader.evaluate(el => {
+          const mark = el.querySelector('.startup-mark')!;
+          const letters = Array.from(el.querySelectorAll('.startup-letters > span'));
           const whole = el.querySelector('.startup-whole')!;
           const blades = Array.from(el.querySelectorAll<SVGPathElement>('.blade-body'));
           const animations = el.getAnimations({ subtree: true });
-          const turn = el.getAnimations()[0]!;
-          if (!animations.includes(turn)) throw new Error('The handoff skipped the rotating mark');
+          const turn = mark.getAnimations()[0]!;
+          const wave = el.querySelector('.startup-letters')!.getAnimations()[0]!;
+          if (!animations.includes(turn) || !animations.includes(wave)) throw new Error('Incomplete loader handoff');
+          if (Math.abs(Number(wave.currentTime) - Number(turn.currentTime)) > 1) throw new Error('Wave out of sync');
           for (const a of animations) a.pause();
-          const style = getComputedStyle(el);
+          const style = getComputedStyle(mark);
           const pivot = style.transformOrigin.split(' ').map(x => parseFloat(x) / parseFloat(style.width));
           // Sample both turns plus the start of the next cycle, every 24ms.
           const frames = Array.from({ length: 102 }, (_, i) => {
@@ -54,6 +62,7 @@ for (const reduced of [false, true]) {
             return {
               angle: Math.atan2(rotation.b, rotation.a) * 180 / Math.PI,
               tips,
+              lifts: letters.map(letter => -new DOMMatrix(getComputedStyle(letter).transform).f),
               outerEdge: bounds.y + bounds.height,
               logo: Number(getComputedStyle(whole).opacity),
             };
@@ -66,6 +75,24 @@ for (const reduced of [false, true]) {
           expect(frames[i].angle).toBeCloseTo(0, 2);
           expect(frames[i].logo).toBe(1);
           expect(frames[i].outerEdge).toBeCloseTo(132);
+        }
+        // Each turn starts on the baseline. The crest visits all six letters
+        // left to right at the same angles, despite the varying angular speed.
+        for (const i of [0, 50, 100]) expect(Math.max(...frames[i].lifts)).toBeCloseTo(0);
+        for (const start of [0, 50]) {
+          const turn = frames.slice(start, start + 50);
+          let previous = -1;
+          for (let letter = 0; letter < 6; letter++) {
+            const heights = turn.map(frame => frame.lifts[letter]);
+            const peak = Math.max(...heights);
+            const index = heights.indexOf(peak);
+            expect(peak).toBeGreaterThan(5.5);
+            expect(peak).toBeLessThanOrEqual(6.01);
+            expect(index).toBeGreaterThan(previous);
+            const angle = (turn[index].angle + 360) % 360;
+            expect(Math.abs(angle - (75 + 42 * letter))).toBeLessThan(9);
+            previous = index;
+          }
         }
         // The straight edge actually bows outward while the three tips spiral in.
         expect(frames[50].outerEdge).toBeGreaterThan(240);
