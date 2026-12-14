@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router';
-import { getCurrentUser, isAuthenticated } from '../api/client';
+import { getCurrentUser, isAuthenticated, isPasswordAccess } from '../api/client';
 import { tabsEnabled } from '../tabs/flag';
 import { ensureTabsFor, showTab } from '../tabs/registry';
 
@@ -94,6 +94,12 @@ const router = createRouter({
       name: 'public-wishlist',
       component: () => import('../views/PublicWishlistView.vue'),
     },
+    {
+      path: '/mcp/authorize',
+      name: 'mcp-authorize',
+      component: () => import('../views/McpAuthorizeView.vue'),
+      meta: { requiresAuth: true },
+    },
     { path: '/mcp', redirect: { name: 'settings', query: { section: 'mcp' } } },
     {
       path: '/admin',
@@ -126,7 +132,7 @@ const router = createRouter({
 });
 
 router.beforeEach((to) => {
-  if (to.meta.requiresAuth && !isAuthenticated()) {
+  if (to.meta.requiresAuth && (!isAuthenticated() || (to.name === 'mcp-authorize' && isPasswordAccess()))) {
     if (to.name === 'interactive-template' && typeof to.query.st === 'string' && to.query.st.trim()) {
       return;
     }

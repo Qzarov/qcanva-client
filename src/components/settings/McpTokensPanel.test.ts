@@ -2,6 +2,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import McpTokensPanel from './McpTokensPanel.vue';
+import { resolveApiBase } from '../../api/hubOverride';
 import { mcpTokens } from '../../api/client';
 import { confirmDialog } from '../../composables/appDialog';
 import { useI18n } from '../../composables/useI18n';
@@ -15,6 +16,7 @@ vi.mock('../../api/client', () => ({
   interactiveTemplates: { list: vi.fn().mockResolvedValue({ templates: [{ id: 'b-1', title: 'Sprint board', templateType: 'trello-board' }, { id: 's-1', title: 'Arwen', templateType: 'dnd-character' }, { id: 'w-1', title: 'Birthday', templateType: 'wishlist' }] }) },
 }));
 vi.mock('../../composables/appDialog', () => ({ confirmDialog: vi.fn(), promptDialog: vi.fn() }));
+vi.mock('../../api/hubOverride', () => ({ resolveApiBase: vi.fn(() => '/api') }));
 vi.mock('../../api/public-origin', () => ({ getPublicOrigin: () => 'https://qcanva.qzarov.pro' }));
 
 const record = (overrides: Record<string, unknown> = {}) => ({
@@ -46,6 +48,22 @@ describe('McpTokensPanel', () => {
     expect(active.find('[data-mcp-revoke]').exists()).toBe(true);
     expect(wrapper.get('[data-mcp-token="t-2"]').find('[data-mcp-revoke]').exists()).toBe(false);
   });
+
+  it.each(['https://hub.example.org/api', 'http://127.0.0.1:38421/api/'])(
+    'uses a separate API host for the MCP endpoint and generated config (%s)', async (base) => {
+      vi.mocked(resolveApiBase).mockReturnValueOnce(base);
+      vi.mocked(mcpTokens.issue).mockResolvedValue({ token: 'qcv_secret', record: record() as never });
+      const wrapper = mountView();
+      await flushPromises();
+      const endpoint = base.replace(/\/$/, '') + '/mcp';
+      expect(wrapper.get('[data-mcp-endpoint]').text()).toBe(endpoint);
+      await wrapper.get('[data-mcp-issue-open]').trigger('click');
+      await wrapper.get('[data-mcp-name]').setValue('Laptop');
+      await wrapper.get('[data-mcp-form]').trigger('submit');
+      await flushPromises();
+      expect(JSON.parse(wrapper.get('[data-mcp-config]').text()).mcpServers.qcanva.url).toBe(endpoint);
+    },
+  );
 
   it('issues a limited token with the chosen folder and resource, then shows it once with a client config', async () => {
     vi.mocked(mcpTokens.issue).mockResolvedValue({ token: 'qcv_secret', record: record() as never });
