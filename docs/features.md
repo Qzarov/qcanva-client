@@ -1,4 +1,4 @@
-> Сверено с `dev` @ 6419f28 + `feat/mcp-oauth`, 2026-12-14.
+> Сверено с `dev` @ 6419f28 + `feat/mcp-oauth` + `feat/mcp-consent-animation`, 2026-12-14.
 
 # Функциональная карта веб-клиента QCanva (qcanva-client)
 
@@ -328,6 +328,7 @@
 | Функция | Статус | Где в коде | Эндпоинт хаба |
 |---|---|---|---|
 | Подключение MCP через OAuth. До подтверждения видны аккаунт, непроверенное имя приложения, домен и полный адрес возврата | в интерфейсе | `src/views/McpAuthorizeView.vue` | `GET /api/auth/me`, `GET /api/oauth/consent?requestId=…` |
+| После одобрения экран «Доступ разрешён» виден 1,8 секунды, затем браузер возвращает пользователя в приложение. При отказе или системной настройке уменьшения движения переход происходит сразу | в интерфейсе | `src/views/McpAuthorizeView.vue`, `src/components/McpConsentSuccess.vue` | `POST /api/oauth/consent` |
 | Отказ или выдача доступа с выбором прав, ресурсов и срока. По умолчанию доступно только чтение всех ресурсов на 30 дней. При лимите в 20 активных токенов можно открыть настройки MCP, отозвать токен и повторить попытку или отклонить запрос | в интерфейсе | `src/views/McpAuthorizeView.vue`, `src/components/settings/McpAccessFields.vue` | `POST /api/oauth/consent` |
 | Адрес MCP и конфигурация используют хост API, если он указан явно. Для относительного `/api` используется публичный адрес сайта | в интерфейсе | `src/components/settings/McpTokensPanel.vue` | `—` |
 | Просмотр списка выпущенных персональных токенов MCP | в интерфейсе | `src/components/settings/McpTokensPanel.vue` | `GET /api/mcp-tokens` |
