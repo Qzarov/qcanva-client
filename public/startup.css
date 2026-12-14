@@ -65,7 +65,12 @@
   aspect-ratio: 1;
   margin-block-end: calc(var(--side) * .2592);
   transform-origin: 50% var(--pivot);
-  animation: startup-turn var(--cycle) linear infinite;
+  /* Start 82% into a turn. The curve has traversed 315.0088° there, so
+     the 44.9912° offset keeps the first frame upright. Equal endpoint
+     slopes (.5) preserve forward motion at the 9% and 59% speed minima. */
+  --turn-offset: 44.9912deg;
+  animation: startup-turn calc(var(--cycle) / 2) cubic-bezier(.4, .2, .6, .8)
+    calc(var(--cycle) * -.41) infinite;
 }
 
 .startup-mark::before {
@@ -110,10 +115,9 @@
   animation: startup-reveal var(--cycle) ease-in-out infinite;
 }
 
-/* One continuous turn every 2.4s, even while the facets are moving. */
 @keyframes startup-turn {
-  from { transform: rotate(0); }
-  to { transform: rotate(720deg); }
+  from { transform: rotate(var(--turn-offset)); }
+  to { transform: rotate(calc(var(--turn-offset) + 1turn)); }
 }
 
 /* Each translation takes 768ms. Keep one layer opaque while switching
