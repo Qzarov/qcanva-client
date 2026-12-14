@@ -17,13 +17,14 @@ const app = createApp(App)
 app.use(router)
 app.mount('#app')
 
-// The first route can be lazy. Let it render while the logo assembles, and
+// The first route can be lazy. Let it render while the logo animates, and
 // finish only the remaining frames of its entrance on a warm cache.
 const startup = document.getElementById('q-startup')
 if (startup) {
   void router.isReady().then(async () => {
     await nextTick()
-    const entrance = startup.querySelector('.startup-whole')?.getAnimations?.()[0]
+    if (!startup.isConnected) return // ResourceLoader took over the same animation.
+    const entrance = startup.querySelector('.startup-word')?.getAnimations?.()[0]
     await entrance?.finished?.catch(() => {}) // Motion preference changed mid-animation.
     startup.classList.add('is-ready')
     window.setTimeout(() => startup.remove(), 200)

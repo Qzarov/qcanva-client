@@ -1,6 +1,6 @@
 <template>
   <div ref="pageRef" class="text-doc-page" :class="{ 'is-topbar-hidden': isTopbarHidden }" @scroll.passive="onPageScroll">
-    <div v-if="loading" class="canvas-loading">Loading document...</div>
+    <ResourceLoader v-if="loading" />
     <AccessGate
       v-else-if="accessDenied"
       resource-type="text-document"
@@ -637,6 +637,7 @@
 </template>
 
 <script lang="ts">
+import ResourceLoader from '../components/ResourceLoader.vue';
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { confirmDialog, confirmRestoreRevision, currentAppDialog } from '../composables/appDialog';
 import { currentUploadConflictDialog } from '../composables/uploadConflictDialog';
@@ -723,7 +724,7 @@ import UiInput from '../components/ui/UiInput.vue';
 import UiTextarea from '../components/ui/UiTextarea.vue';
 
 export default defineComponent({
-  components: { AccountMenu, AccessRequestDialog, AccessGate, BackButton, BubbleMenu, UnifiedSharePanel, TextDocumentOutline, TextDocumentHistoryPanel, TextDocumentMobileMenu, TextDocumentBacklinks, TextDocumentSlashMenu, TextDocumentMentionMenu, TextDocumentBubbleMenu, EditorContent, UiInput, UiTextarea, AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Code2, Columns3, Copy, Download, ExternalLink, FileText, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, RotateCcw, Rows3, Save, Trash2, Undo2, Unlink },
+  components: { ResourceLoader, AccountMenu, AccessRequestDialog, AccessGate, BackButton, BubbleMenu, UnifiedSharePanel, TextDocumentOutline, TextDocumentHistoryPanel, TextDocumentMobileMenu, TextDocumentBacklinks, TextDocumentSlashMenu, TextDocumentMentionMenu, TextDocumentBubbleMenu, EditorContent, UiInput, UiTextarea, AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Code2, Columns3, Copy, Download, ExternalLink, FileText, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, RotateCcw, Rows3, Save, Trash2, Undo2, Unlink },
   setup() {
     const route = useRoute();
     const router = useRouter();
@@ -2566,7 +2567,6 @@ export default defineComponent({
         return;
       }
       try {
-        if (!hydratedFromCache.value) loading.value = true;
         accessDenied.value = false;
         const res = await textDocuments.get(resolvedId.value);
         writeNativeResourceCache('text-document', [id, res.document.id, res.document.slug || ''], res);
@@ -2919,6 +2919,7 @@ export default defineComponent({
           password,
         });
         setToken(result.token, result.user?.role || 'user', result.user?.accessMode || 'resource-password', result.user);
+        loading.value = true;
         await load();
       } catch (e: any) {
         showToast(e.message || t('accessGateInvalidPassword'), 'error');

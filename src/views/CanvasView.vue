@@ -1,6 +1,6 @@
 <template>
   <div ref="canvasViewRef" class="canvas-view">
-    <div v-if="loading" class="canvas-loading">Loading canvas...</div>
+    <ResourceLoader v-if="loading" />
     <div v-else-if="error" class="canvas-error">
       <div class="error-modal">
         <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--ui-danger)" stroke-width="1.5">
@@ -718,6 +718,7 @@
 </template>
 
 <script lang="ts">
+import ResourceLoader from '../components/ResourceLoader.vue';
 import { defineComponent, ref, shallowRef, computed, onMounted, onUnmounted, nextTick, watchPostEffect, watch } from 'vue';
 import { confirmRestoreRevision } from '../composables/appDialog';
 import { useRoute, useRouter } from 'vue-router';
@@ -773,7 +774,7 @@ interface CanvasChangePayload {
 }
 
 export default defineComponent({
-  components: { CanvasDrawingPanel, CanvasColorMenu, CanvasRulerSettings,AccountMenu, AccessGate, BackButton, UnifiedSharePanel, UiCard, CanvasLoader, ChatPanel, MobileModebar, MobileNodeToolbar, CanvasNodeToolbar },
+  components: { ResourceLoader, CanvasDrawingPanel, CanvasColorMenu, CanvasRulerSettings,AccountMenu, AccessGate, BackButton, UnifiedSharePanel, UiCard, CanvasLoader, ChatPanel, MobileModebar, MobileNodeToolbar, CanvasNodeToolbar },
   setup() {
     const route = useRoute();
     const router = useRouter();
@@ -1325,6 +1326,7 @@ export default defineComponent({
           return;
         }
         if (canvasData.value) {
+          loading.value = false;
           cacheStatus.value = { kind: 'error', text: t('failedRefreshCached') };
           return;
         }
@@ -1373,6 +1375,7 @@ export default defineComponent({
         });
         setToken(res.token, res.user?.role, res.user?.accessMode || 'resource-password');
         accessDenied.value = false;
+        loading.value = !canvasData.value;
         await load();
       } catch (e: any) {
         showToast(e.message || t('accessGateInvalidPassword'), 'error');
