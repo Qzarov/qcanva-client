@@ -1,6 +1,8 @@
 /* Independent of the application bundle, including its fonts and theme tokens. */
 .q-loading-screen {
-  --cycle: 2.2s;
+  --cycle: 4.8s;
+  --side: min(138px, 36vw, 36vh);
+  --gap: clamp(18px, 4vh, 30px);
   --glow: #b5f3d380;
   --dot: #0c734537;
   --ring: #009f6140;
@@ -13,8 +15,8 @@
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: clamp(10px, 3vh, 22px);
-  background: radial-gradient(ellipse 440px 340px at 50% 47%, var(--glow), transparent), #f5f7f4;
+  gap: var(--gap);
+  background: radial-gradient(ellipse 440px 340px at 50% calc(50% - .6em - var(--gap) / 2), var(--glow), transparent), #f5f7f4;
   color: #123e2c;
   font: 700 clamp(21px, 4vw, 28px)/1.2 system-ui, sans-serif;
   letter-spacing: -.045em;
@@ -56,14 +58,21 @@
 
 .startup-mark {
   position: relative;
-  width: min(138px, 36vw, 36vh);
+  /* The logo's centroid is (256, 322.33) on its 512px square. Give
+     the rotating pieces the same room above and below that point. */
+  --pivot: 62.96%;
+  width: var(--side);
   aspect-ratio: 1;
+  margin-block-end: calc(var(--side) * .2592);
+  transform-origin: 50% var(--pivot);
+  animation: startup-turn var(--cycle) cubic-bezier(.38, 0, .62, 1) infinite;
 }
 
 .startup-mark::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: calc(var(--pivot) - 50%) 0 auto;
+  height: 100%;
   border-radius: 50%;
   box-shadow: 0 0 16px var(--ring), inset 0 0 12px var(--ring);
   opacity: 0;
@@ -78,49 +87,52 @@
 }
 
 .startup-left {
-  --from: translate(-28%, -18%) rotate(-14deg);
-  clip-path: polygon(0 0, 50% 0, 50% 61%, 0 90%);
+  --from: translate(-15%, -9%);
+  clip-path: polygon(0 0, 50% 0, 50% var(--pivot), 0 90%);
 }
 
 .startup-right {
-  --from: translate(28%, -18%) rotate(14deg);
-  clip-path: polygon(50% 0, 100% 0, 100% 90%, 50% 61%);
+  --from: translate(15%, -9%);
+  clip-path: polygon(50% 0, 100% 0, 100% 90%, 50% var(--pivot));
 }
 
 .startup-base {
   --from: translateY(18%);
-  clip-path: polygon(0 90%, 50% 61%, 100% 90%, 100% 100%, 0 100%);
+  clip-path: polygon(0 90%, 50% var(--pivot), 100% 90%, 100% 100%, 0 100%);
 }
 
 .startup-mark img:not(.startup-whole) {
-  animation: startup-assemble var(--cycle) infinite;
+  animation: startup-assemble var(--cycle) ease-in-out infinite;
 }
 
 .startup-whole {
   filter: drop-shadow(0 0 18px var(--ring));
-  animation: startup-reveal var(--cycle) infinite;
+  animation: startup-reveal var(--cycle) ease-in-out infinite;
 }
 
-/* Keep the three pieces visible at both ends of the loop. Cross-fade only
-   when they coincide with the uncut image, so no seams show during the turn. */
+/* Rotate all three facets together. Each turn starts and ends at rest. */
+@keyframes startup-turn {
+  0%, 10% { transform: rotate(0); }
+  50%, 60% { transform: rotate(360deg); }
+  100% { transform: rotate(720deg); }
+}
+
+/* Switch between the facets and the seamless image only when they coincide. */
 @keyframes startup-assemble {
-  from { transform: var(--from); opacity: .68; animation-timing-function: cubic-bezier(.18,.78,.24,1); }
-  16%, 84% { transform: none; opacity: 1; }
-  20%, 80% { transform: none; opacity: 0; }
-  to { transform: var(--from); opacity: .68; }
+  0%, 60%, 100% { transform: none; opacity: 0; }
+  1.5%, 58.5% { transform: none; opacity: 1; }
+  10%, 50% { transform: var(--from); opacity: 1; }
 }
 
 @keyframes startup-reveal {
-  0%, 15% { transform: rotate(0); opacity: 0; }
-  19%, 24% { transform: rotate(0); opacity: 1; animation-timing-function: cubic-bezier(.55,.05,.25,1); }
-  76%, 81% { transform: rotate(360deg); opacity: 1; }
-  85%, to { transform: rotate(360deg); opacity: 0; }
+  0%, 60%, 100% { opacity: 1; }
+  1.5%, 58.5% { opacity: 0; }
 }
 
 @keyframes startup-wave {
-  0%, 15% { transform: scale(.65); opacity: 0; }
-  26% { opacity: 1; }
-  76%, to { transform: scale(1.85); opacity: 0; }
+  0%, 50% { transform: scale(.65); opacity: 0; }
+  10%, 60% { opacity: 1; }
+  49%, 100% { transform: scale(1.65); opacity: 0; }
 }
 
 @keyframes startup-expire {
@@ -130,5 +142,5 @@
 @media (prefers-reduced-motion: reduce) {
   #q-startup { transition: none; }
   .startup-mark img:not(.startup-whole), .startup-mark::before { display: none; }
-  #q-startup > span, .startup-whole { animation: none; }
+  #q-startup > span, .startup-mark, .startup-whole { animation: none; }
 }

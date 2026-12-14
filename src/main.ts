@@ -17,7 +17,7 @@ const app = createApp(App)
 app.use(router)
 app.mount('#app')
 
-// The first route can be lazy. Let it render while the logo assembles, and
+// The first route can be lazy. Let it render while the logo animates, and
 // finish only the remaining frames of its entrance on a warm cache.
 const startup = document.getElementById('q-startup')
 if (startup) {
