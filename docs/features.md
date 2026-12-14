@@ -1,4 +1,4 @@
-> Сверено с `feat/gallery-feed-stable-client` @ a4cf1a3 + `feat/mcp-oauth` + `feat/mcp-consent-animation`, 2026-12-14.
+> Сверено со стендом `stand/yar-fixes-dev` @ b9470ff (галерея, OAuth и анимация согласия) + `feat/startup-triangle`, 2026-12-14.
 
 # Функциональная карта веб-клиента QCanva (qcanva-client)
 
@@ -10,6 +10,7 @@
 
 | Функция | Статус | Где в коде | Эндпоинт хаба |
 |---|---|---|---|
+| При открытии и перезагрузке страницы треугольник QCanva собирается из трёх граней и исчезает после отрисовки первого экрана. Заставка учитывает тему и настройку уменьшения движения, при переходах внутри приложения не повторяется | в интерфейсе | `index.html`, `public/startup.css`, `src/main.ts` | `—` |
 | Аутентификация по email и паролю | в интерфейсе | `src/views/LoginView.vue` | `POST /api/auth/login` |
 | Регистрация новой учётной записи | в интерфейсе | `src/views/RegisterView.vue` | `POST /api/auth/register` |
 | Выход из учётной записи с очисткой реестра вкладок | в интерфейсе | `src/components/AccountMenu.vue` | `—` |
