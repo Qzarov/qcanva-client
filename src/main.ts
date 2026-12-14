@@ -23,17 +23,7 @@ const startup = document.getElementById('q-startup')
 if (startup) {
   void router.isReady().then(async () => {
     await nextTick()
-    // A direct resource link can still be waiting for its data. Hand off
-    // the same frame (including the ripple), without two consecutive intros.
-    const mark = document.querySelector('.resource-loader .startup-mark')
-    if (mark) {
-      const elapsed = startup.querySelector('.startup-whole')?.getAnimations?.()[0]?.currentTime
-      if (typeof elapsed === 'number') {
-        for (const animation of mark.getAnimations({ subtree: true })) animation.currentTime = elapsed
-      }
-      startup.remove()
-      return
-    }
+    if (!startup.isConnected) return // ResourceLoader took over the same animation.
     const entrance = startup.querySelector('span')?.getAnimations?.()[0]
     await entrance?.finished?.catch(() => {}) // Motion preference changed mid-animation.
     startup.classList.add('is-ready')
