@@ -77,17 +77,21 @@ for (const reduced of [false, true]) {
         expect(steps.slice(0, 100).reduce((sum, step) => sum + step, 0)).toBeCloseTo(360, 2);
         const speeds = steps.map(step => step / .024);
         expect(Math.min(...speeds)).toBeGreaterThan(35);
-        expect(Math.max(...speeds)).toBeLessThan(335);
+        expect(Math.max(...speeds)).toBeLessThan(520);
         expect(speeds[0]).toBeLessThan(45);
-        expect(speeds[50]).toBeGreaterThan(310);
+        expect(speeds[50]).toBeGreaterThan(500);
         expect(Math.abs(speeds[100] - speeds[99])).toBeLessThan(4);
+        const rest = frames[0].tips[0];
+        const range = frames[50].tips[0] - rest;
+        // Maintain a broad vortex for at least 120ms on either side of peak speed.
+        for (const i of [45, 55]) expect((frames[i].tips[0] - rest) / range).toBeGreaterThan(.9);
         for (let i = 1; i < 100; i++) {
           const speed = (speeds[i - 1] + speeds[i]) / 2;
-          const rest = frames[0].tips[0];
-          const range = frames[50].tips[0] - rest;
+          const normalized = (speed - 35.5) / (512.5 - 35.5);
+          const expectedBend = 1 - (1 - normalized) ** 2;
           for (const tip of frames[i].tips) {
             const bend = (tip - rest) / range;
-            expect(Math.abs(bend - (speed - 35.6) / (314.6 - 35.6))).toBeLessThan(.025);
+            expect(Math.abs(bend - expectedBend)).toBeLessThan(.025);
           }
         }
       }

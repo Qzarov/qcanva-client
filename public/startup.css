@@ -1,6 +1,10 @@
 /* Independent of the application bundle, including its fonts and theme tokens. */
 .q-loading-screen {
   --cycle: 2.4s;
+  /* The bend follows 1 - (1 - speed)² for normalized angular speed.
+     The broader crest keeps the arcs readable through the fast turn. */
+  --bend-out: cubic-bezier(.94, .25, .78, 1);
+  --bend-back: cubic-bezier(.22, 0, .06, .75);
   --side: min(138px, 36vw, 36vh);
   --gap: clamp(18px, 4vh, 30px);
   --glow: #b5f3d380;
@@ -67,7 +71,7 @@
   transform-origin: 50% var(--pivot);
   filter: drop-shadow(0 0 18px var(--ring));
   /* Matching nonzero slopes keep the mark turning through the seam. */
-  animation: startup-turn var(--cycle) cubic-bezier(.59, .14, .41, .86) infinite;
+  animation: startup-turn var(--cycle) cubic-bezier(.76, .18, .24, .82) infinite;
 }
 
 .startup-mark::before {
@@ -121,8 +125,8 @@
   }
 
   @keyframes startup-bend {
-    0% { d: var(--flat); animation-timing-function: cubic-bezier(.72, .25, .81, 1); }
-    50% { d: var(--bent); animation-timing-function: cubic-bezier(.19, 0, .28, .75); }
+    0% { d: var(--flat); animation-timing-function: var(--bend-out); }
+    50% { d: var(--bent); animation-timing-function: var(--bend-back); }
     100% { d: var(--flat); }
   }
 }
@@ -156,11 +160,10 @@
   to { transform: rotate(1turn); }
 }
 
-/* Approximate the normalized speed of startup-turn, then mirror it during
-   deceleration. The facets stay opaque even when the full logo covers them. */
+/* Match the fallback to the timing of the SVG blades. */
 @keyframes startup-assemble {
-  0% { transform: none; animation-timing-function: cubic-bezier(.72, .25, .81, 1); }
-  50% { transform: var(--from); animation-timing-function: cubic-bezier(.19, 0, .28, .75); }
+  0% { transform: none; animation-timing-function: var(--bend-out); }
+  50% { transform: var(--from); animation-timing-function: var(--bend-back); }
   100% { transform: none; }
 }
 
