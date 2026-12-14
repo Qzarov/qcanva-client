@@ -67,7 +67,7 @@
   transform-origin: 50% var(--pivot);
   filter: drop-shadow(0 0 18px var(--ring));
   /* Matching nonzero slopes keep the mark turning through the seam. */
-  animation: startup-turn var(--cycle) cubic-bezier(.4, .2, .6, .8) infinite;
+  animation: startup-turn var(--cycle) cubic-bezier(.59, .14, .41, .86) infinite;
 }
 
 .startup-mark::before {
@@ -81,13 +81,53 @@
   animation: startup-wave var(--cycle) ease-out infinite;
 }
 
-.startup-mark img {
+.startup-mark img, .startup-vortex {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
 }
 
+.startup-vortex { display: none; overflow: visible; }
+
+/* Each blade starts as one straight side of the logo. The same cubic
+   segments describe the bowed leading edge, tapered tail and its highlights. */
+@supports (d: path("M0 0 L1 1")) {
+  .startup-vortex { display: block; }
+  .startup-mark img:not(.startup-whole) { display: none; }
+
+  .startup-blade path {
+    animation: startup-bend var(--cycle) infinite;
+  }
+
+  .blade-body {
+    --flat: path("M-228 132 C-76 132 76 132 228 132 C171 99 114 66 67 37 C22 37 -22 37 -67 37 C-114 66 -171 99 -228 132 Z");
+    --bent: path("M-166 109 C-110 309 120 332 261 153 C197 202 124 220 54 196 C10 181 -13 154 -60 135 C-100 119 -137 110 -166 109 Z");
+  }
+
+  .blade-bevel {
+    --flat: path("M-228 132 C-76 132 76 132 228 132 L195 112 C66 112 -66 112 -195 112 Z");
+    --bent: path("M-166 109 C-110 309 120 332 261 153 L232 177 C95 306 -99 279 -154 128 Z");
+  }
+
+  .blade-rim {
+    --flat: path("M-195 112 C-66 112 66 112 195 112");
+    --bent: path("M-154 128 C-99 279 95 306 232 177");
+  }
+
+  .blade-crest {
+    --flat: path("M-195 112 C-157 91 -126 75 -108 59 C-36 59 36 59 108 59 C126 75 157 91 195 112");
+    --bent: path("M-154 128 C-108 132 -60 156 -22 181 C46 226 113 253 204 193 C215 187 225 181 232 177");
+  }
+
+  @keyframes startup-bend {
+    0% { d: var(--flat); animation-timing-function: cubic-bezier(.72, .25, .81, 1); }
+    50% { d: var(--bent); animation-timing-function: cubic-bezier(.19, 0, .28, .75); }
+    100% { d: var(--flat); }
+  }
+}
+
+/* Browsers without SVG path interpolation use the clipped logo. */
 .startup-left {
   --from: translate(-15%, -9%);
   clip-path: polygon(0 0, 50% 0, 50% var(--pivot), 0 90%);
@@ -119,14 +159,14 @@
 /* Approximate the normalized speed of startup-turn, then mirror it during
    deceleration. The facets stay opaque even when the full logo covers them. */
 @keyframes startup-assemble {
-  0% { transform: none; animation-timing-function: cubic-bezier(.4, .5, .68, 1); }
-  50% { transform: var(--from); animation-timing-function: cubic-bezier(.32, 0, .6, .5); }
+  0% { transform: none; animation-timing-function: cubic-bezier(.72, .25, .81, 1); }
+  50% { transform: var(--from); animation-timing-function: cubic-bezier(.19, 0, .28, .75); }
   100% { transform: none; }
 }
 
 @keyframes startup-reveal {
   0%, 100% { opacity: 1; }
-  2%, 98% { opacity: 0; }
+  6%, 94% { opacity: 0; }
 }
 
 @keyframes startup-wave {
@@ -141,6 +181,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   #q-startup { transition: none; }
-  .startup-mark img:not(.startup-whole), .startup-mark::before { display: none; }
+  .startup-mark img:not(.startup-whole), .startup-mark::before, .startup-vortex { display: none; }
   #q-startup > span, .startup-mark, .startup-whole { animation: none; }
 }
