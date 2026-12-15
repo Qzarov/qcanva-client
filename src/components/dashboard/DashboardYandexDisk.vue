@@ -397,7 +397,7 @@ const emit = defineEmits<{
   'open-image': [file: YandexItem];
   /** A Markdown file was clicked: the dashboard opens it as a document. */
   'open-markdown': [file: YandexItem];
-  'import-to-qspace': [paths: string[]];
+  'import-to-qspace': [paths: string[], items?: YandexItem[]];
   move: [paths: string[]];
   'unified-move': [payload: { items: YandexItem[]; paths: string[] }];
   'show-multiselect-bar': [payload: { x: number; y: number; items: YandexItem[]; keys: string[] }];
@@ -981,8 +981,9 @@ function onCtxToggleFavorite(entries: ReadonlyArray<ExplorerContextMenuItem>): v
 }
 
 function onCtxImportToQspace(entries: ReadonlyArray<ExplorerContextMenuItem>): void {
-  const paths = entries.map((entry) => findCtxRaw(entry)?.path).filter((p): p is string => Boolean(p));
-  if (paths.length) emit('import-to-qspace', paths);
+  const resolved = entries.map((entry) => findCtxRaw(entry)).filter((item): item is YandexItem => Boolean(item));
+  const paths = resolved.map((item) => item.path);
+  if (paths.length) emit('import-to-qspace', paths, resolved);
 }
 
 function onCtxMove(entries: ReadonlyArray<ExplorerContextMenuItem>): void {

@@ -126,4 +126,64 @@ describe('UnifiedMovePickerModal', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(wrapper.emitted('close')).toHaveLength(2);
   });
+
+  it('lists shared edit folders (including nested ones without accessible parent) and hides read-only folders', async () => {
+    wrapper = mount(UnifiedMovePickerModal, {
+      props: {
+        open: true,
+        sourceOrigin: 'qspace',
+        folders: [
+          ...sampleFolders,
+          { id: 'f-shared-edit', name: 'Общая редактор', parentId: null, role: 'edit' },
+          { id: 'f-shared-nested', name: 'Вложенная общая', parentId: 'f-unknown-parent', role: 'edit' },
+        ],
+        teleportDisabled: true,
+      },
+    });
+
+    expect(wrapper.find('[data-move-folder-option="qspace:f-shared-edit"]').exists()).toBe(true);
+    expect(wrapper.find('[data-move-folder-option="qspace:f-shared-nested"]').exists()).toBe(true);
+    expect(wrapper.find('[data-move-folder-option="qspace:f-ro"]').exists()).toBe(false);
+
+    await wrapper.get('[data-move-folder-option="qspace:f-shared-nested"]').trigger('click');
+    await wrapper.get('[data-ump-confirm]').trigger('click');
+    expect(wrapper.emitted('select-qspace')).toEqual([['f-shared-nested']]);
+  });
+
+  it('keeps own nested folders under their parent with proper depth and guards cyclic parentId in initSelectionOnOpen', async () => {
+    wrapper = mount(UnifiedMovePickerModal, {
+      props: {
+        open: true,
+        sourceOrigin: 'qspace',
+        folders: sampleFolders,
+        teleportDisabled: true,
+      },
+    });
+
+    // Nested own folder is collapsed under f-work initially (not promoted to root)
+    expect(wrapper.find('[data-move-folder-option="qspace:f-sub"]').exists()).toBe(false);
+    await wrapper.get('[data-move-folder-option="qspace:f-work"] .ump-chev').trigger('click');
+    const parentRow = wrapper.get('[data-move-folder-option="qspace:f-work"]');
+    const childRow = wrapper.get('[data-move-folder-option="qspace:f-sub"]');
+    expect(parentRow.attributes('style')).toContain('padding-left: 26px');
+    expect(childRow.attributes('style')).toContain('padding-left: 44px');
+
+    wrapper.unmount();
+
+    // Cyclic parentId must not hang initSelectionOnOpen
+    wrapper = mount(UnifiedMovePickerModal, {
+      props: {
+        open: true,
+        sourceOrigin: 'qspace',
+        folders: [
+          { id: 'cyc-a', name: 'Cycle A', parentId: 'cyc-b', role: 'owner' },
+          { id: 'cyc-b', name: 'Cycle B', parentId: 'cyc-a', role: 'owner' },
+        ],
+        initialQspaceFolderId: 'cyc-a',
+        teleportDisabled: true,
+      },
+    });
+    await flushPromises();
+    expect(wrapper.find('[data-unified-move-picker]').exists()).toBe(true);
+  });
 });
