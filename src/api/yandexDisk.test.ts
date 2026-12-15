@@ -326,6 +326,16 @@ describe('Yandex Disk calls', () => {
     );
   });
 
+  it('bindMarkdown posts the path', async () => {
+    const bound = { id: 'doc-1', slug: 'plan', title: 'Plan', alreadyBound: false };
+    mockedRequest.mockResolvedValueOnce(bound);
+    await expect(yandexDisk.bindMarkdown('/Notes/Plan.md')).resolves.toEqual(bound);
+    expect(mockedRequest).toHaveBeenCalledWith('/yandex-disk-markdown/bind', {
+      method: 'POST',
+      body: JSON.stringify({ path: '/Notes/Plan.md' }),
+    });
+  });
+
   it('lookupMedia posts paths', async () => {
     const mockItem = {
       fileId: 'yandex:/Фото/a.jpg',

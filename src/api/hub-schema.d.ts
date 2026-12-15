@@ -4102,6 +4102,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/yandex-disk-markdown/bind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["YandexMarkdownController_bind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/yandex-disk/content": {
         parameters: {
             query?: never;
@@ -4599,6 +4615,17 @@ export interface components {
         };
         ApplyTextDocumentUpdateDto: Record<string, never>;
         ArchiveDto: Record<string, never>;
+        BindYandexMarkdownDto: {
+            /** @example /Notes/Plan.md */
+            path: string;
+        };
+        BindYandexMarkdownResponseDto: {
+            alreadyBound: boolean;
+            /** Format: uuid */
+            id: string;
+            slug: string | null;
+            title: string;
+        };
         Canvas: {
             allowPublicEdit: boolean;
             checkpoints: components["schemas"]["CanvasCheckpoint"][];
@@ -13334,7 +13361,16 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        documents: components["schemas"]["TextDocument"][];
+                        documents: (components["schemas"]["TextDocument"] & {
+                            externalSource?: {
+                                /** @enum {string} */
+                                kind: "yandex";
+                                lastError: string | null;
+                                path: string;
+                                /** @enum {string} */
+                                status: "ok" | "pending" | "error" | "disconnected" | "missing";
+                            };
+                        })[];
                     };
                 };
             };
@@ -13459,7 +13495,16 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        document: components["schemas"]["TextDocument"];
+                        document: components["schemas"]["TextDocument"] & {
+                            externalSource?: {
+                                /** @enum {string} */
+                                kind: "yandex";
+                                lastError: string | null;
+                                path: string;
+                                /** @enum {string} */
+                                status: "ok" | "pending" | "error" | "disconnected" | "missing";
+                            };
+                        };
                         imageToken: string;
                         /** Format: date-time */
                         imageTokenExpiresAt: string;
@@ -14177,6 +14222,29 @@ export interface operations {
                         itemId: string;
                         reservationId: string;
                     };
+                };
+            };
+        };
+    };
+    YandexMarkdownController_bind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindYandexMarkdownDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BindYandexMarkdownResponseDto"];
                 };
             };
         };

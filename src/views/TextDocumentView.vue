@@ -235,6 +235,10 @@
         />
 
       <main ref="docShellRef" class="text-doc-editor-shell" :class="{ 'text-doc-editor-shell--full': fullscreenDoc }">
+        <p v-if="externalSourceNotice" class="text-doc-external-notice" role="status" data-external-source-notice>
+          <span class="text-doc-capacity-icon" v-html="capacityIcon" aria-hidden="true"></span>
+          <span>{{ externalSourceNotice }}</span>
+        </p>
         <article
           ref="docPaperRef"
           class="text-doc-paper"
@@ -566,7 +570,7 @@ import { canMoveCurrentTableLine, moveCurrentTableLine, type TableAxis } from '.
 import { yUndoPluginKey } from 'y-prosemirror';
 import { TextSelection } from '@tiptap/pm/state';
 import * as Y from 'yjs';
-import { accessRequests, ApiError, auth, getCurrentUser, isAuthenticated, setToken, textDocuments, uploadImage, type BacklinkItem, type MentionResolution } from '../api/client';
+import { accessRequests, ApiError, auth, getCurrentUser, isAuthenticated, setToken, textDocuments, uploadImage, type BacklinkItem, type MentionResolution, type TextDocumentExternalSource } from '../api/client';
 import { driveApi } from '../api/drive';
 import { getPublicOrigin } from '../api/public-origin';
 import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
@@ -678,6 +682,35 @@ export default defineComponent({
     const cacheStatus = ref<{ kind: 'refreshing' | 'success' | 'error'; text: string } | null>(null);
     const hydratedFromCache = ref(false);
     let cacheStatusTimeout: ReturnType<typeof setTimeout> | null = null;
+    /** The Yandex Disk .md this document is bound to; only its owner gets it. */
+    const externalSource = ref<TextDocumentExternalSource | null>(null);
+    const externalSourceNotice = computed(() => {
+      switch (externalSource.value?.status) {
+        case 'missing': return t('yandexDocMissing');
+        case 'disconnected': return t('yandexDocDisconnected');
+        case 'error': return t('yandexDocWriteFailed');
+        default: return '';
+      }
+    });
+    // Opening a document makes the hub check the file in the background, after
+    // it has answered: a problem it reports may already be gone. Ask once more.
+    const EXTERNAL_SOURCE_RECHECK_MS = 8000;
+    let externalSourceTimer: ReturnType<typeof setTimeout> | null = null;
+    const stopExternalSourceRecheck = () => {
+      if (externalSourceTimer) clearTimeout(externalSourceTimer);
+      externalSourceTimer = null;
+    };
+    const setExternalSource = (source: TextDocumentExternalSource | null | undefined) => {
+      stopExternalSourceRecheck();
+      externalSource.value = source ?? null;
+      if (!externalSourceNotice.value) return;
+      externalSourceTimer = setTimeout(() => {
+        externalSourceTimer = null;
+        void textDocuments.get(resolvedId.value)
+          .then((res) => { externalSource.value = res.document.externalSource ?? null; })
+          .catch(() => {});
+      }, EXTERNAL_SOURCE_RECHECK_MS);
+    };
     const accessDenied = ref(false);
     const gatePasswordAccessEnabled = ref<boolean | undefined>(undefined);
     const requestingAccess = ref(false);
@@ -2102,6 +2135,7 @@ export default defineComponent({
           setImageToken(token, expiresAt);
         }
         markResourceOpened('text-document', res.document.id);
+        setExternalSource(res.document.externalSource);
         slug.value = res.document.slug || null;
         slugInput.value = slug.value || '';
         title.value = res.document.title || 'Untitled document';
@@ -2674,6 +2708,7 @@ export default defineComponent({
     });
     onBeforeUnmount(() => {
       if (cacheStatusTimeout) clearTimeout(cacheStatusTimeout);
+      stopExternalSourceRecheck();
       disconnect();
       editor.value?.destroy();
       ydoc.destroy();
@@ -2797,6 +2832,7 @@ export default defineComponent({
 
     return {
       t,
+      externalSourceNotice,
       slashOpen,
       pageRef,
       onPageScroll,
