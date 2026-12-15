@@ -639,6 +639,11 @@ export type BacklinkItem = { id: string; title: string; accessible: boolean };
 
 export type TextDocumentMarkdown = HubResponse<'/api/text-documents/{id}/markdown', 'get'>;
 
+/** The Yandex Disk file a document is bound to; the hub sends it to the owner only. */
+export type TextDocumentExternalSource = NonNullable<
+  HubResponse<'/api/text-documents/{id}', 'get'>['document']['externalSource']
+>;
+
 export const textDocuments = {
   list: () => request<{ documents: any[] }>('/text-documents'),
   publicList: () => request<{ documents: any[] }>('/text-documents/public', { skipAuthRedirect: true }),

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DashboardView from './DashboardView.vue';
 import { textDocuments } from '../api/client';
 import { driveApi } from '../api/drive';
-import { fetchYandexContent, uploadYandexFile } from '../api/yandexDisk';
+import { fetchYandexContent, uploadYandexFile, yandexDisk } from '../api/yandexDisk';
 import { currentUploadConflictDialog, resetUploadConflictDialogs } from '../composables/uploadConflictDialog';
 import { promptDialog } from '../composables/appDialog';
 import { useI18n } from '../composables/useI18n';
@@ -107,6 +107,7 @@ vi.mock('../api/yandexDisk', async (importOriginal) => {
       ...actual.yandexDisk,
       status: vi.fn().mockResolvedValue({ enabled: true, connected: true, reconnectRequired: false, login: 'me', displayName: 'Me' }),
       list: vi.fn().mockResolvedValue({ item: { path: '/', name: 'Disk', type: 'dir' }, items: [], total: 0, offset: 0, limit: 200 }),
+      bindMarkdown: vi.fn(),
     },
   };
 });
@@ -359,36 +360,103 @@ describe('DashboardView Markdown viewer integration', () => {
     wrapper.unmount();
   });
 
-  it('opens Yandex Disk .md files in read-only file mode without save capability', async () => {
-    vi.mocked(fetchYandexContent).mockResolvedValue(new TextEncoder().encode('# Yandex Note'));
-
+  const yandexMd = (path = '/notes.md') => ({
+    path,
+    name: path.split('/').pop()!,
+    type: 'file',
+    size: 13,
+    mime: 'text/markdown',
+    mediaType: 'document',
+    md5: null,
+    createdAt: null,
+    modifiedAt: null,
+    publicUrl: null,
+    previewUrl: null,
+  });
+  const mountDashboard = async () => {
     const wrapper = mount(DashboardView, {
       global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
     });
     await flushPromises();
+    return { wrapper, vm: wrapper.vm as any };
+  };
 
-    const vm = wrapper.vm as any;
-    vm.openYandexMarkdown({
-      path: '/notes.md',
-      name: 'notes.md',
-      type: 'file',
-      size: 13,
-      mime: 'text/markdown',
-      mediaType: 'document',
-      md5: null,
-      createdAt: null,
-      modifiedAt: null,
-      publicUrl: null,
-      previewUrl: null,
-    });
+  it('binds an own Yandex Disk .md file and opens it as a document, once per double click', async () => {
+    vi.mocked(yandexDisk.bindMarkdown).mockResolvedValue({ id: 'doc-ya', slug: 'notes', title: 'notes', alreadyBound: false });
+    const { wrapper, vm } = await mountDashboard();
+
+    const first = vm.openYandexMarkdown(yandexMd());
+    const second = vm.openYandexMarkdown(yandexMd());
+    await Promise.all([first, second]);
+    await flushPromises();
+
+    expect(yandexDisk.bindMarkdown).toHaveBeenCalledTimes(1);
+    expect(yandexDisk.bindMarkdown).toHaveBeenCalledWith('/notes.md');
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledWith('/docs/notes');
+    expect(getMarkdownFileSource('yandex:/notes.md')).toBeNull();
+
+    wrapper.unmount();
+  });
+
+  it.each([
+    [new Error('Network down'), 'Не удалось открыть как документ — показываю только просмотр'],
+    [Object.assign(new Error('x'), { status: 413, body: { code: 'yandex_md_too_large' } }), 'Файл больше 2 МБ — открыт только просмотр'],
+    [Object.assign(new Error('x'), { status: 409, body: { code: 'yandex_reconnect_required' } }), 'Доступ к Яндекс Диску отозван'],
+  ])('falls back to the read-only view with a toast when a Yandex .md cannot be bound (%#)', async (error, toast) => {
+    vi.mocked(yandexDisk.bindMarkdown).mockRejectedValueOnce(error);
+    vi.mocked(fetchYandexContent).mockResolvedValue(new TextEncoder().encode('# Yandex Note'));
+    const { wrapper, vm } = await mountDashboard();
+
+    await vm.openYandexMarkdown(yandexMd());
     await flushPromises();
 
     expect(push).toHaveBeenCalledWith({ name: 'markdown-file', params: { key: encodeFileSourceKey('yandex:/notes.md') } });
     const source = getMarkdownFileSource('yandex:/notes.md');
-    expect(source).not.toBeNull();
     expect(await source!.loadText()).toBe('# Yandex Note');
     expect('save' in source!).toBe(false);
     expect(uploadYandexFile).not.toHaveBeenCalled();
+    expect(wrapper.get('[data-dashboard-toast]').text()).toContain(toast);
+
+    wrapper.unmount();
+  });
+
+  it('opens only the last clicked Yandex .md, and none after leaving the dashboard', async () => {
+    const pending: Record<string, (value: any) => void> = {};
+    vi.mocked(yandexDisk.bindMarkdown).mockImplementation((path) => new Promise((resolve) => { pending[path] = resolve; }));
+    const { wrapper, vm } = await mountDashboard();
+
+    const a = vm.openYandexMarkdown(yandexMd('/a.md'));
+    const b = vm.openYandexMarkdown(yandexMd('/b.md'));
+    // A query-only change (the dashboard tidying a deep link) is not leaving.
+    currentRoute.value.fullPath = '/dashboard?space=yandex';
+    pending['/b.md']!({ id: 'b', slug: null, title: 'b', alreadyBound: true });
+    pending['/a.md']!({ id: 'a', slug: null, title: 'a', alreadyBound: true });
+    await Promise.all([a, b]);
+    expect(push.mock.calls).toEqual([['/docs/b']]);
+
+    const c = vm.openYandexMarkdown(yandexMd('/c.md'));
+    currentRoute.value.fullPath = '/canvas/other';
+    pending['/c.md']!({ id: 'c', slug: null, title: 'c', alreadyBound: true });
+    await c;
+    expect(push).toHaveBeenCalledTimes(1);
+
+    wrapper.unmount();
+  });
+
+  it('keeps Yandex-bound documents out of the Q Disk root but in recents', async () => {
+    const doc = (id: string, extra = {}) => ({ id, title: id, ownerId: 'user-1', folderId: null, updatedAt: '2026-12-15T00:00:00Z', tags: [], visibility: 'private', ...extra });
+    vi.mocked(textDocuments.list).mockResolvedValueOnce({
+      documents: [doc('plain'), doc('bound', { externalSource: { kind: 'yandex', path: '/bound.md', status: 'ok', lastError: null } })],
+    });
+    const { wrapper, vm } = await mountDashboard();
+
+    const ids = (items: Array<{ id: string }>) => items.map((item) => item.id);
+    expect(ids(vm.homeRootItems)).toContain('plain');
+    expect(ids(vm.homeRootItems)).not.toContain('bound');
+    // Recents resolve a document through the same list: opening one records it.
+    vm.openTextDocument('bound');
+    expect(vm.recentResourceHistory.map((item: { id: string }) => item.id)).toContain('bound');
 
     wrapper.unmount();
   });
