@@ -1,0 +1,225 @@
+/* Independent of the application bundle, including its fonts and theme tokens. */
+.q-loading-screen {
+  --cycle: 2.4s;
+  --turn-easing: cubic-bezier(.58, .16, .42, .84);
+  --side: min(138px, 36vw, 36vh);
+  --gap: clamp(18px, 4vh, 30px);
+  --glow: #b5f3d380;
+  --dot: #0c734537;
+  --ring: #009f6140;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--gap);
+  background: radial-gradient(ellipse 440px 340px at 50% calc(50% - .6em - var(--gap) / 2), var(--glow), transparent), #f5f7f4;
+  color: #123e2c;
+  font: 700 clamp(21px, 4vw, 28px)/1.2 system-ui, sans-serif;
+  letter-spacing: -.045em;
+}
+
+#q-startup {
+  transition: opacity 180ms ease-out;
+  /* A missing bundle or stalled navigation must not leave an overlay forever. */
+  animation: startup-expire 0s 12s forwards;
+}
+
+[data-theme="dark"] .q-loading-screen {
+  --glow: #0a3126;
+  --dot: #a3ffda26;
+  --ring: #47ffac40;
+  background-color: #060a0a;
+  color: #f4fbf8;
+}
+
+#q-startup.is-ready { opacity: 0; }
+
+.q-loading-screen::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, var(--dot) 1px, transparent 1.3px) center / 22px 22px;
+  mask-image: radial-gradient(ellipse closest-side, black, transparent);
+}
+
+.startup-word { position: relative; white-space: nowrap; }
+
+/* Keep the finite entrance separate from the looping word, so the startup
+   screen can finish without waiting for the next turn. */
+#q-startup > .startup-word { animation: startup-brand 420ms ease-out; }
+
+/* The wave follows the triangle's angle, rather than a fixed delay per letter.
+   One crest crosses the word per revolution, including during acceleration. */
+@property --startup-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: true;
+}
+
+@keyframes startup-letter-phase {
+  from { --startup-angle: 0deg; }
+  to { --startup-angle: 2turn; }
+}
+
+@supports (transform: translateY(calc(1px * cos(0deg)))) {
+  .startup-letters {
+    animation: startup-letter-phase var(--cycle) var(--turn-easing) infinite;
+  }
+
+  .startup-letters > span {
+    display: inline-block;
+    --crest: max(0, calc((cos(var(--startup-angle) - var(--peak)) - .26) / .74));
+    --lift: calc(var(--crest) * var(--crest));
+    transform: translateY(calc(-6px * var(--lift)));
+    text-shadow: 0 0 10px rgb(34 222 141 / calc(.6 * var(--lift)));
+  }
+
+  .startup-letters > :nth-child(1) { --peak: 75deg; }
+  .startup-letters > :nth-child(2) { --peak: 117deg; }
+  .startup-letters > :nth-child(3) { --peak: 159deg; }
+  .startup-letters > :nth-child(4) { --peak: 201deg; }
+  .startup-letters > :nth-child(5) { --peak: 243deg; }
+  .startup-letters > :nth-child(6) { --peak: 285deg; }
+}
+
+@keyframes startup-brand {
+  from { opacity: .45; }
+  to { opacity: 1; }
+}
+
+.startup-mark {
+  position: relative;
+  /* The logo's centroid is (256, 322.33) on its 512px square. Give
+     the rotating pieces the same room above and below that point. */
+  --pivot: 62.96%;
+  width: var(--side);
+  aspect-ratio: 1;
+  margin-block-end: calc(var(--side) * .2592);
+  transform-origin: 50% var(--pivot);
+  filter: drop-shadow(0 0 18px var(--ring));
+  /* Matching nonzero slopes keep the mark turning through the seam. */
+  animation: startup-turn var(--cycle) var(--turn-easing) infinite;
+}
+
+.startup-mark::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--pivot) - 50%) 0 auto;
+  height: 100%;
+  border-radius: 50%;
+  box-shadow: 0 0 16px var(--ring), inset 0 0 12px var(--ring);
+  opacity: 0;
+  animation: startup-wave var(--cycle) ease-out infinite;
+}
+
+.startup-mark img, .startup-vortex {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.startup-vortex { display: none; overflow: visible; }
+
+/* Each blade starts as one straight side of the logo. The same cubic
+   segments describe the bowed leading edge, tapered tail and its highlights. */
+@supports (d: path("M0 0 L1 1")) {
+  .startup-vortex { display: block; }
+  .startup-mark img:not(.startup-whole) { display: none; }
+
+  .startup-blade path {
+    animation: startup-bend var(--cycle) infinite;
+  }
+
+  .blade-body {
+    --flat: path("M-228 132 C-76 132 76 132 228 132 C171 99 114 66 67 37 C22 37 -22 37 -67 37 C-114 66 -171 99 -228 132 Z");
+    --bent: path("M-166 109 C-110 309 120 332 261 153 C197 202 124 220 54 196 C10 181 -13 154 -60 135 C-100 119 -137 110 -166 109 Z");
+  }
+
+  .blade-bevel {
+    --flat: path("M-228 132 C-76 132 76 132 228 132 L195 112 C66 112 -66 112 -195 112 Z");
+    --bent: path("M-166 109 C-110 309 120 332 261 153 L232 177 C95 306 -99 279 -154 128 Z");
+  }
+
+  .blade-rim {
+    --flat: path("M-195 112 C-66 112 66 112 195 112");
+    --bent: path("M-154 128 C-99 279 95 306 232 177");
+  }
+
+  .blade-crest {
+    --flat: path("M-195 112 C-157 91 -126 75 -108 59 C-36 59 36 59 108 59 C126 75 157 91 195 112");
+    --bent: path("M-154 128 C-108 132 -60 156 -22 181 C46 226 113 253 204 193 C215 187 225 181 232 177");
+  }
+
+  /* Approximate 1 - (1 - speed)² to keep the arcs readable through the turn.
+     Use literal easing values here and in startup-assemble: Chromium ignores
+     var() in animation-timing-function inside keyframes. */
+  @keyframes startup-bend {
+    0% { d: var(--flat); animation-timing-function: cubic-bezier(.72, .65, .6, 1); }
+    50% { d: var(--bent); animation-timing-function: cubic-bezier(.4, 0, .28, .35); }
+    100% { d: var(--flat); }
+  }
+}
+
+/* Browsers without SVG path interpolation use the clipped logo. */
+.startup-left {
+  --from: translate(-15%, -9%);
+  clip-path: polygon(0 0, 50% 0, 50% var(--pivot), 0 90%);
+}
+
+.startup-right {
+  --from: translate(15%, -9%);
+  clip-path: polygon(50% 0, 100% 0, 100% 90%, 50% var(--pivot));
+}
+
+.startup-base {
+  --from: translateY(18%);
+  clip-path: polygon(0 90%, 50% var(--pivot), 100% 90%, 100% 100%, 0 100%);
+}
+
+.startup-mark img:not(.startup-whole) {
+  animation: startup-assemble var(--cycle) infinite;
+}
+
+.startup-whole {
+  animation: startup-reveal var(--cycle) ease-in-out infinite;
+}
+
+@keyframes startup-turn {
+  from { transform: rotate(0); }
+  to { transform: rotate(2turn); }
+}
+
+/* Match the fallback to the timing of the SVG blades. */
+@keyframes startup-assemble {
+  0% { transform: none; animation-timing-function: cubic-bezier(.72, .65, .6, 1); }
+  50% { transform: var(--from); animation-timing-function: cubic-bezier(.4, 0, .28, .35); }
+  100% { transform: none; }
+}
+
+@keyframes startup-reveal {
+  0%, 100% { opacity: 1; }
+  6%, 94% { opacity: 0; }
+}
+
+@keyframes startup-wave {
+  from { transform: scale(.65); opacity: 0; }
+  25% { opacity: 1; }
+  to { transform: scale(1.65); opacity: 0; }
+}
+
+@keyframes startup-expire {
+  to { visibility: hidden; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #q-startup { transition: none; }
+  .startup-mark img:not(.startup-whole), .startup-mark::before, .startup-vortex { display: none; }
+  #q-startup > .startup-word, .startup-letters, .startup-mark, .startup-whole { animation: none; }
+  .startup-letters > span { transform: none; text-shadow: none; }
+}

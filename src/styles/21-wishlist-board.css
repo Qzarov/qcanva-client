@@ -173,8 +173,6 @@
 .wl-state { display: grid; place-content: center; justify-items: center; gap: 8px; min-height: 60dvh; padding: 24px; color: var(--ui-text-secondary); text-align: center; }
 .wl-state h1 { margin: 0; font-size: 18px; color: var(--ui-text); }
 .wl-state p { margin: 0; font-size: 13px; }
-.wl-state .wl-spinner { width: 28px; height: 28px; border: 3px solid var(--ui-border); border-top-color: var(--ui-brand); border-radius: 50%; animation: wl-spin .8s linear infinite; }
-@keyframes wl-spin { to { transform: rotate(360deg); } }
 
 @media (max-width: 640px), (max-height: 500px) and (orientation: landscape) {
   .wl-topbar { padding-inline: 12px; }
@@ -187,5 +185,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wl-card, .wl-state .wl-spinner { transition: none !important; animation: none !important; }
+  .wl-card { transition: none !important; animation: none !important; }
 }

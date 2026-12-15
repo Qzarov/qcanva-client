@@ -95,7 +95,9 @@ describe('SharedView (/s/:token)', () => {
     });
 
     const w = mountSharedView();
+    expect(w.find('.resource-loader').exists()).toBe(true);
     await flushPromises();
+    expect(w.find('.resource-loader').exists()).toBe(false);
 
     expect(getPublicMock).toHaveBeenCalledWith('share-tok-1', { subFolderId: undefined, subPath: undefined });
     expect(w.find('[data-testid="shared-media-grid"]').exists()).toBe(true);

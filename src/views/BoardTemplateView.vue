@@ -25,10 +25,7 @@
     </header>
 
     <main class="board-template-main">
-      <div v-if="loading" class="board-template-state">
-        <span class="board-template-spinner" aria-hidden="true"></span>
-        <p>Загружаем доску…</p>
-      </div>
+      <ResourceLoader v-if="loading" />
       <div v-else-if="visibleError" class="board-template-state board-template-state--error" role="alert">
         <h2>{{ visibleError }}</h2>
         <p>Вернитесь на дашборд или попробуйте открыть ресурс позже.</p>
@@ -59,6 +56,7 @@
 </template>
 
 <script setup lang="ts">
+import ResourceLoader from '../components/ResourceLoader.vue';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { markResourceOpened } from '../composables/useRecentResource';
@@ -295,9 +293,7 @@ watch(() => (templateType.value === 'trello-board' ? pendingCount.value : 0), (c
 .board-template-actions { display:flex; align-items:center; justify-self:end; gap:10px; }
 .board-template-main { display:flex; min-width:0; min-height:0; flex:1; }
 .board-template-state { display:grid; place-content:center; justify-items:center; width:100%; min-height:420px; color:var(--ui-text-secondary); }
-.board-template-spinner { width:28px; height:28px; border:3px solid var(--ui-border); border-top-color:var(--ui-brand); border-radius:50%; animation:board-spin .8s linear infinite; }
 .board-template-state--error h2 { margin:0 0 8px; color:var(--ui-danger-foreground); font-size:18px; }
 .board-template-state--error p { margin:0; color:var(--ui-text-secondary); font-size:12px; }
-@keyframes board-spin { to { transform:rotate(360deg); } }
 @media (max-width:640px) { .board-template-header { grid-template-columns:auto minmax(0,1fr) auto; gap:8px; padding-inline:12px; } .board-template-title { justify-items:end; } .board-template-title input { width:100%; text-align:right; } .board-template-saving { display:none; } }
 </style>

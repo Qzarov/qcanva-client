@@ -5,14 +5,64 @@
     <meta name="referrer" content="same-origin" />
     <meta name="theme-color" content="#071307" />
     <script src="/theme-bootstrap.js"></script>
+    <link rel="stylesheet" href="/startup.css" />
+    <link rel="preload" as="image" href="/qcanva-logo.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Chivo:wght@400;700;900&family=Noto+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,500;1,600;1,700;1,800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Chivo:wght@400;700;900&family=Noto+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,500;1,600;1,700;1,800&display=swap" id="app-fonts" rel="preload" as="style">
     <link rel="icon" type="image/png" href="/favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>QCanva</title>
   </head>
   <body>
+    <div id="q-startup" class="q-loading-screen">
+      <div class="startup-mark" aria-hidden="true">
+        <img class="startup-left" src="/qcanva-logo.png" alt="" />
+        <img class="startup-right" src="/qcanva-logo.png" alt="" />
+        <img class="startup-base" src="/qcanva-logo.png" alt="" />
+        <svg class="startup-vortex" viewBox="0 0 512 512" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="startup-jade" x1="0%" y1="30%" x2="100%" y2="65%">
+              <stop stop-color="#0a584a" />
+              <stop offset=".25" stop-color="#129575" />
+              <stop offset=".51" stop-color="#4df691" />
+              <stop offset=".78" stop-color="#087851" />
+              <stop offset="1" stop-color="#0c443e" />
+            </linearGradient>
+            <linearGradient id="startup-glint">
+              <stop stop-color="#21a48a" />
+              <stop offset=".44" stop-color="#92ffbd" />
+              <stop offset=".66" stop-color="#dcfff1" />
+              <stop offset="1" stop-color="#14d781" />
+            </linearGradient>
+          </defs>
+          <g transform="translate(256 322.33) scale(1.043 1)" stroke-linejoin="round">
+            <g class="startup-blade" transform="rotate(0)">
+              <path class="blade-body" fill="url(#startup-jade)" stroke="#0ab180" stroke-width="3" />
+              <path class="blade-bevel" fill="#003e35" opacity=".56" />
+              <path class="blade-rim" stroke="url(#startup-glint)" stroke-width="5" />
+              <path class="blade-crest" stroke="url(#startup-glint)" stroke-width="4" />
+            </g>
+            <g class="startup-blade" transform="rotate(120)">
+              <path class="blade-body" fill="url(#startup-jade)" stroke="#0ab180" stroke-width="3" />
+              <path class="blade-bevel" fill="#003e35" opacity=".56" />
+              <path class="blade-rim" stroke="url(#startup-glint)" stroke-width="5" />
+              <path class="blade-crest" stroke="url(#startup-glint)" stroke-width="4" />
+            </g>
+            <g class="startup-blade" transform="rotate(240)">
+              <path class="blade-body" fill="url(#startup-jade)" stroke="#0ab180" stroke-width="3" />
+              <path class="blade-bevel" fill="#003e35" opacity=".56" />
+              <path class="blade-rim" stroke="url(#startup-glint)" stroke-width="5" />
+              <path class="blade-crest" stroke="url(#startup-glint)" stroke-width="4" />
+            </g>
+          </g>
+        </svg>
+        <img class="startup-whole" src="/qcanva-logo.png" alt="" />
+      </div>
+      <span class="startup-word" role="img" aria-label="QSpace">
+        <span class="startup-letters" aria-hidden="true"><span>Q</span><span>S</span><span>p</span><span>a</span><span>c</span><span>e</span></span>
+      </span>
+    </div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

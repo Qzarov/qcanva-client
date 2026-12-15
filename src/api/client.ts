@@ -735,6 +735,18 @@ export const contacts = {
     request<{ suggestions: ContactSuggestion[] }>('/contacts/suggestions/dismiss', { method: 'POST', body: JSON.stringify({ email }) }),
 };
 
+export const oauthConsent = {
+  account: () => request<HubResponse<'/api/auth/me', 'get'>>('/auth/me', { skipAuthRedirect: true }),
+  get: (requestId: string) =>
+    request<HubResponse<'/api/oauth/consent', 'get'>>(`/oauth/consent?requestId=${encodeURIComponent(requestId)}`, {
+      skipAuthRedirect: true,
+    }),
+  decide: (input: HubBody<'/api/oauth/consent', 'post'>) =>
+    request<HubResponse<'/api/oauth/consent', 'post'>>('/oauth/consent', {
+      method: 'POST', body: JSON.stringify(input), skipAuthRedirect: true,
+    }),
+};
+
 export type McpTokenAction = 'read' | 'edit' | 'create' | 'delete' | 'share';
 export type McpTokenResourceType = 'canvas' | 'html-document' | 'text-document' | 'interactive-template';
 export type McpTokenScopeInput =
