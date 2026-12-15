@@ -241,7 +241,7 @@ describe('DashboardView Markdown viewer integration', () => {
     const failSource = getMarkdownFileSource('drive-file:f-fail-md');
     expect(failSource).not.toBeNull();
     expect(failSource?.openAsDocument).toBeUndefined();
-    expect(failSource?.save).toBeUndefined();
+    expect('save' in failSource!).toBe(false);
     expect(wrapper.get('[data-dashboard-toast]').text()).toContain('Не удалось открыть как документ — показываю только просмотр');
 
     // 409 file_bytes_unavailable -> read-only markdown-file + markdownBytesUnavailable toast
@@ -257,7 +257,7 @@ describe('DashboardView Markdown viewer integration', () => {
     const bytesSource = getMarkdownFileSource('drive-file:f-bytes-md');
     expect(bytesSource).not.toBeNull();
     expect(bytesSource?.openAsDocument).toBeUndefined();
-    expect(bytesSource?.save).toBeUndefined();
+    expect('save' in bytesSource!).toBe(false);
     expect(wrapper.get('[data-dashboard-toast]').text()).toContain('Файл ещё не загружен на хаб с устройства — открыт только просмотр');
 
     wrapper.unmount();
@@ -359,24 +359,8 @@ describe('DashboardView Markdown viewer integration', () => {
     wrapper.unmount();
   });
 
-  it('saves edited Yandex Disk .md files with overwrite: true', async () => {
+  it('opens Yandex Disk .md files in read-only file mode without save capability', async () => {
     vi.mocked(fetchYandexContent).mockResolvedValue(new TextEncoder().encode('# Yandex Note'));
-    vi.mocked(uploadYandexFile).mockReturnValue({
-      promise: Promise.resolve({
-        path: '/notes.md',
-        name: 'notes.md',
-        type: 'file',
-        size: 16,
-        mime: 'text/markdown',
-        mediaType: 'document',
-        md5: null,
-        createdAt: null,
-        modifiedAt: null,
-        publicUrl: null,
-        previewUrl: null,
-      }),
-      abort: vi.fn(),
-    });
 
     const wrapper = mount(DashboardView, {
       global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
@@ -403,10 +387,8 @@ describe('DashboardView Markdown viewer integration', () => {
     const source = getMarkdownFileSource('yandex:/notes.md');
     expect(source).not.toBeNull();
     expect(await source!.loadText()).toBe('# Yandex Note');
-    await source!.save!('# Yandex Note v2');
-    await flushPromises();
-
-    expect(uploadYandexFile).toHaveBeenCalledWith('/notes.md', expect.any(File), { overwrite: true });
+    expect('save' in source!).toBe(false);
+    expect(uploadYandexFile).not.toHaveBeenCalled();
 
     wrapper.unmount();
   });

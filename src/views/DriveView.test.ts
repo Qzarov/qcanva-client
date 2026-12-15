@@ -968,7 +968,7 @@ describe('DriveView', () => {
     const bytesFallbackSource = getMarkdownFileSource('drive-file:file-md-fail');
     expect(bytesFallbackSource?.name).toBe('Draft.md');
     expect(bytesFallbackSource?.openAsDocument).toBeUndefined();
-    expect(bytesFallbackSource?.save).toBeUndefined();
+    expect('save' in bytesFallbackSource!).toBe(false);
     expect(await bytesFallbackSource!.loadText()).toContain('Fallback Content');
     expect(wrapper.get('[data-drive-toast]').text()).toContain('Файл ещё не загружен на хаб с устройства — открыт только просмотр');
 

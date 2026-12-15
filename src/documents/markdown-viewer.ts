@@ -375,7 +375,7 @@ export async function fetchMarkdownTextFromUrl(url: string, init?: RequestInit):
 /**
  * Extracts HTTP status and hub error code from an ApiError or error-like payload.
  */
-export function extractMarkdownErrorInfo(err: unknown): { status?: number; code?: string; currentHash?: string } {
+export function extractMarkdownErrorInfo(err: unknown): { status?: number; code?: string } {
   if (!err || typeof err !== 'object') return {};
   const status = typeof (err as { status?: unknown }).status === 'number'
     ? (err as { status: number }).status
@@ -385,7 +385,6 @@ export function extractMarkdownErrorInfo(err: unknown): { status?: number; code?
   return {
     status,
     code: typeof payload.code === 'string' ? payload.code : undefined,
-    currentHash: typeof payload.currentHash === 'string' && payload.currentHash ? payload.currentHash : undefined,
   };
 }
 
