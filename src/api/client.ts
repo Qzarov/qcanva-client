@@ -1,7 +1,7 @@
 import { clearTabs } from '../tabs/registry';
 import { resolveApiBase } from './hubOverride';
 import { planErrorText } from './plan-errors';
-import type { HubResponse, ItemOf } from './hub-types';
+import type { HubBody, HubResponse, ItemOf } from './hub-types';
 export const API_BASE = resolveApiBase();
 
 export const MAX_IMAGE_UPLOAD_BYTES = 50 * 1024 * 1024;
