@@ -1,4 +1,4 @@
-> Сверено с `q-space` @ 99392e4 + `feat/gallery-unified-feed-client`, 2026-12-12.
+> Сверено с `q-space` @ 8d1c6c0 + `feat/t046-yandex-md-client`, 2026-12-15.
 
 # Архитектура веб-клиента QCanva (qcanva-client)
 
@@ -59,7 +59,7 @@
 - `src/views/DriveDevicesView.vue`: центр управления безопасностью Q Control (ЦУП), мониторинг устройств синхронизации и утерянных файлов.
 - `src/views/HtmlDocumentView.vue`: редактор и изолированный предпросмотр HTML-документов с поддержкой PDF-экспорта и чекбоксов.
 - `src/views/SettingsView.vue`: экран настроек аккаунта, тем оформления, языка, MCP-токенов и параметров ИИ-генерации.
-- `src/views/TextDocumentView.vue`: совместный rich-text редактор TipTap + Yjs с поддержкой slash-команд, оглавления, упоминаний, обратных ссылок, скачивания `.md` с YAML frontmatter (`GET /api/text-documents/:id/markdown`) и файлового режима `/docs/file/:key` (`useMarkdownFileSource.ts`) для read-only просмотра Q Disk `.md`, Яндекс Диска и чужих `.md` в Spaces, скачивания и импорта копией в Q Space без подключения Yjs/WebSocket.
+- `src/views/TextDocumentView.vue`: совместный rich-text редактор TipTap + Yjs с поддержкой slash-команд, оглавления, упоминаний, обратных ссылок, скачивания `.md` с YAML frontmatter (`GET /api/text-documents/:id/markdown`) и файлового режима `/docs/file/:key` (`useMarkdownFileSource.ts`) для read-only просмотра Q Disk `.md`, чужих `.md` в Spaces и `.md` Яндекс Диска, которые не удалось привязать к документу, скачивания и импорта копией в Q Space без подключения Yjs/WebSocket; у документа, привязанного к `.md` на Яндекс Диске, владельцу показывает плашку о проблеме с файлом (`document.externalSource`).
 - `src/views/BoardTemplateView.vue`: контейнер интерактивных шаблонов, направляющий к канбан-доске, листу персонажа или вишлисту.
 - `src/views/InteractiveTemplateView.vue`: интерактивный лист персонажа D&D 5e с режимами Setup и Play, дайсроллером и привязкой к канвасу.
 - `src/views/WishlistTemplateView.vue`: экран вишлиста для владельца, редактора и читателя (`/templates/:id`) с оптимистичным редактированием, «Спалить сюрприз» и управлением доступом.
@@ -179,7 +179,7 @@
 | [`src/api/drive.ts`](../src/api/drive.ts) | Диск Q Disk, файлы, папки, корзина, безопасность Q Control, устройства | `driveApi`, `uploadFile()`, `checkUploadConflicts()`, `downloadDriveFile()`, `resolveDownloadUrl()`, утилиты размеров и реплик |
 | [`src/api/downloads.ts`](../src/api/downloads.ts) | Публичная раздача сборок `qspace-agent` и ссылка на Android APK | `fetchAgentManifest()`, `parseAgentManifest()`, `agentInstallCommand()`, `agentBinaryUrl()`, `getAndroidApkUrl()` |
 | [`src/api/photos.ts`](../src/api/photos.ts) | Фото: единая лента (`sources`, куски по смещению), поиск, альбомы, сведения о фото, предпочтения вида, прямые ссылки и токены миниатюр | `photosApi`, `hubPhotosApi`, `thumbSrcFor()`, `encodeFeedOffsetCursor()`, `renditionUrl()`, `isSearchUnavailable()`, `isPhotosEnabled()` |
-| [`src/api/yandexDisk.ts`](../src/api/yandexDisk.ts) | Интеграция Яндекс Диска: файлы, папки, стриминг, индекс медиа на хабе (`lookupMedia`, `searchMedia`) | `yandexDisk`, `yandexPreviewUrl()`, `downloadYandexLink()`, `uploadYandexFile()`, `isYandexMediaItem()`, `isYandexReconnectError()` |
+| [`src/api/yandexDisk.ts`](../src/api/yandexDisk.ts) | Интеграция Яндекс Диска: файлы, папки, стриминг, индекс медиа на хабе (`lookupMedia`, `searchMedia`), привязка `.md` к документу (`bindMarkdown`) | `yandexDisk`, `yandexPreviewUrl()`, `downloadYandexLink()`, `uploadYandexFile()`, `isYandexMediaItem()`, `isYandexReconnectError()` |
 | [`src/api/clientMediaUpload.ts`](../src/api/clientMediaUpload.ts) | Фоновая загрузка клиентских миниатюр и базовых метаданных после `uploadFile()` | `uploadClientThumbnail()`, `uploadClientMediaMeta()`, `uploadClientPreviewForFile()`, `uploadClientPreviewForItems()` |
 | [`src/utils/clientMediaPreview.ts`](../src/utils/clientMediaPreview.ts) | Чистый TS-генератор ~250px миниатюр (Canvas) и парсер базового JPEG EXIF / длительности видео | `generateClientMediaPreview()`, `parseJpegExif()`, `isSupportedClientMedia()` |
 | [`src/api/photos.mock.ts`](../src/api/photos.mock.ts) | Генератор мок-данных фото для разработки и тестов без хаба | `createPhotosMock()`, `renditionUrlMock()` |

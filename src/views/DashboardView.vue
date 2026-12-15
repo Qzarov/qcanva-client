@@ -1396,7 +1396,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { markResourceOpened } from '../composables/useRecentResource';
 import * as vueRouter from 'vue-router';
 import { useRouter } from 'vue-router';
-import { accessRequests, canvas, getCurrentUser, htmlDocuments, interactiveTemplates, isAdmin, isAuthenticated, MAX_DESCRIPTION_LENGTH, recentResources as recentResourcesApi, refreshCurrentUserRole, resourceFolders, tags, textDocuments, type InteractiveTemplate, type ResourceFolderSummary, type ResourceTag } from '../api/client';
+import { accessRequests, canvas, getCurrentUser, htmlDocuments, interactiveTemplates, isAdmin, isAuthenticated, MAX_DESCRIPTION_LENGTH, recentResources as recentResourcesApi, refreshCurrentUserRole, resourceFolders, tags, textDocuments, type ApiError, type InteractiveTemplate, type ResourceFolderSummary, type ResourceTag, type TextDocumentExternalSource } from '../api/client';
 import { useI18n } from '../composables/useI18n';
 import { LAYOUT, matchesMedia, useMediaQuery } from '../composables/layoutMedia';
 import { registerBackHandler, useBackHandler } from '../composables/useBackHandler';
@@ -1498,6 +1498,7 @@ import {
   downloadYandexLink,
   fetchYandexContent,
   isYandexMediaItem,
+  isYandexReconnectError,
   isYandexVideoItem,
   joinYandexPath,
   settleYandexOutcome,
@@ -1598,6 +1599,7 @@ type TextDocumentRecord = {
   description?: string | null;
   pinned?: boolean;
   tags: CanvasTag[];
+  externalSource?: TextDocumentExternalSource;
 };
 type InteractiveTemplateRecord = InteractiveTemplate & {
   type: 'interactive-template';
@@ -1628,6 +1630,7 @@ type DashboardCacheState = {
   unfiledCanvases: CanvasRecord[];
   unfiledHtmlDocuments: HtmlDocumentRecord[];
   unfiledTextDocuments: TextDocumentRecord[];
+  yandexTextDocuments?: TextDocumentRecord[];
   sharedResourceTags: ResourceTag[];
   incomingRequests: any[];
 };
@@ -1718,6 +1721,8 @@ export default defineComponent({
     const unfiledCanvases = ref<CanvasRecord[]>([]);
     const unfiledHtmlDocuments = ref<HtmlDocumentRecord[]>([]);
     const unfiledTextDocuments = ref<TextDocumentRecord[]>([]);
+    /** Documents bound to a Yandex Disk .md: they live in the Yandex section, never in the Q Disk root. */
+    const yandexTextDocuments = ref<TextDocumentRecord[]>([]);
     /**
      * The full, unfiltered list each is filtered down FROM (see load()) -
      * unlike canvases, a foldered HTML/text document has no other source
@@ -1945,6 +1950,7 @@ export default defineComponent({
         unfiledCanvases: unfiledCanvases.value,
         unfiledHtmlDocuments: unfiledHtmlDocuments.value,
         unfiledTextDocuments: unfiledTextDocuments.value,
+        yandexTextDocuments: yandexTextDocuments.value,
         sharedResourceTags: sharedResourceTags.value,
         incomingRequests: incomingRequests.value,
       };
@@ -1973,6 +1979,7 @@ export default defineComponent({
         unfiledCanvases.value = cached.state.unfiledCanvases || [];
         unfiledHtmlDocuments.value = cached.state.unfiledHtmlDocuments || [];
         unfiledTextDocuments.value = cached.state.unfiledTextDocuments || [];
+        yandexTextDocuments.value = cached.state.yandexTextDocuments || [];
         sharedResourceTags.value = cached.state.sharedResourceTags || [];
         incomingRequests.value = cached.state.incomingRequests || [];
         loading.value = false;
@@ -2251,7 +2258,7 @@ export default defineComponent({
       for (const document of publicHtmlDocuments.value) {
         for (const tag of document.tags) byName.set(tag.name, tag);
       }
-      for (const document of unfiledTextDocuments.value) {
+      for (const document of [...unfiledTextDocuments.value, ...yandexTextDocuments.value]) {
         for (const tag of document.tags) byName.set(tag.name, tag);
       }
       for (const document of sharedTextDocuments.value) {
@@ -2684,6 +2691,7 @@ export default defineComponent({
       ...unfiledCanvases.value,
       ...unfiledHtmlDocuments.value,
       ...unfiledTextDocuments.value,
+      ...yandexTextDocuments.value,
       ...unfiledInteractiveTemplateItems.value,
     ]);
     const allRecentResourceItems = computed<RecentResourceItem[]>(() => [
@@ -2946,7 +2954,9 @@ export default defineComponent({
           allTextDocumentsRaw.value = (textState.documents || []).map((document: any) => normalizeTextDocument(document));
           unfiledTextDocuments.value = allTextDocumentsRaw.value
             .filter((document) => document.ownerId === currentUser.value?.id)
-            .filter((document) => !folderTextDocumentIds.has(document.id));
+            .filter((document) => !folderTextDocumentIds.has(document.id))
+            .filter((document) => !document.externalSource);
+          yandexTextDocuments.value = allTextDocumentsRaw.value.filter((document) => document.externalSource);
           sharedTextDocuments.value = allTextDocumentsRaw.value
             .filter((document) => document.ownerId !== currentUser.value?.id)
             .filter((document) => document.visibility !== 'public')
@@ -5665,7 +5675,7 @@ export default defineComponent({
       }
       openDriveMarkdownFile(file, { allowImport: isLoggedIn });
     };
-    const openYandexMarkdown = (file: YandexItem) => {
+    const openYandexMarkdownFile = (file: YandexItem) => {
       const key = registerMarkdownFileSource({
         key: `yandex:${file.path}`,
         name: file.name,
@@ -5692,6 +5702,38 @@ export default defineComponent({
       });
       recordDashboardReturnOrigin();
       router.push({ name: 'markdown-file', params: { key: encodeFileSourceKey(key) } });
+    };
+    const dashboardPath = () => router.currentRoute?.value?.fullPath?.split('?')[0];
+    /** The file being bound; a later click replaces it, so only the last one opens. */
+    let openingYandexMarkdown: string | null = null;
+    /** An own Yandex Disk .md opens as a document whose edits go back to the file. */
+    const openYandexMarkdown = async (file: YandexItem) => {
+      if (!isLoggedIn) {
+        openYandexMarkdownFile(file);
+        return;
+      }
+      if (openingYandexMarkdown === file.path) return;
+      openingYandexMarkdown = file.path;
+      const startPath = dashboardPath();
+      const stillWanted = () => openingYandexMarkdown === file.path && dashboardPath() === startPath;
+      try {
+        const bound = await yandexDisk.bindMarkdown(file.path);
+        if (!stillWanted()) return;
+        rememberCreatedResource('text-document', bound);
+        recordDashboardReturnOrigin();
+        router.push(`/docs/${bound.slug || bound.id}`);
+      } catch (error) {
+        if (!stillWanted()) return;
+        const tooLarge = (error as ApiError | null)?.body?.code === 'yandex_md_too_large';
+        const msg = tooLarge
+          ? t('markdownTooLarge')
+          : isYandexReconnectError(error) ? t('yandexReconnectTitle') : t('markdownBindFailed');
+        setFeedback('error', msg);
+        showToast(msg, 'error');
+        openYandexMarkdownFile(file);
+      } finally {
+        if (openingYandexMarkdown === file.path) openingYandexMarkdown = null;
+      }
     };
     const openSpaceMarkdown = (item: MarkdownViewerItem) => {
       const key = registerMarkdownFileSource({
