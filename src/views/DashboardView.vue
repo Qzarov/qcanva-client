@@ -2,12 +2,13 @@
   <div
     ref="dashboardViewRoot"
     class="app-layout dashboard-view"
-    :class="{ 'is-android-app': isAndroidApp, 'is-drawer-dragging': drawerSwipe.isDragging.value }"
+    :class="{ 'winter-dashboard': winterVisible, 'is-android-app': isAndroidApp, 'is-drawer-dragging': drawerSwipe.isDragging.value }"
     :style="drawerSwipe.hostStyle.value"
     @click.capture="onAppClickCapture"
     @keydown.capture="onAppKeydownCapture"
     @click="closeCardMenu"
   >
+    <WinterSnowfall v-if="isHomeFeed && winterVisible && !addDialog.open" home />
     <div
       v-if="drawerSwipe.isDragging.value && !mobileSidebarOpen"
       class="drawer-swipe-scrim"
@@ -1470,6 +1471,9 @@ import { useFolderFileCounts } from '../composables/useFolderFileCounts';
 import { TAG_COLORS } from '../dashboard/tag-colors';
 import { FEED_FALLBACK_COLUMNS, FEED_PHONE_QUERY, feedColumnCount, feedSectionLimit, type FeedRowSection } from '../dashboard/feed-rows';
 import InteractiveTemplatePicker from '../components/dashboard/InteractiveTemplatePicker.vue';
+import { useWinterTheme } from '../composables/useWinterTheme';
+import { useFrostShake } from '../composables/useFrostShake';
+import WinterSnowfall from '../components/dashboard/WinterSnowfall.vue';
 import DashboardAddDialog, { type AddCreateKind } from '../components/dashboard/DashboardAddDialog.vue';
 import DashboardUploadPanel, { type DashboardUpload } from '../components/dashboard/DashboardUploadPanel.vue';
 import DashboardUploadBadge from '../components/dashboard/DashboardUploadBadge.vue';
@@ -1688,6 +1692,7 @@ export default defineComponent({
     PhotoViewer,
     DashboardSpace,
     DashboardTrash,
+    WinterSnowfall,
     DashboardAddDialog,
     InteractiveTemplatePicker,
     ChevronDown,
@@ -1702,6 +1707,8 @@ export default defineComponent({
   setup() {
     const router = useRouter();
     const { t, locale } = useI18n();
+    const { winterVisible } = useWinterTheme();
+    useFrostShake();
     useDocumentTitle(computed(() => t('home')));
     /** Admin shows in the sidebar; checked again with the hub once the dashboard opens. */
     const admin = ref(isAdmin());
@@ -11066,6 +11073,7 @@ export default defineComponent({
       openCreateGroupModal,
       openMoveFolderModal,
       isHomeFeed,
+      winterVisible,
       feedItems,
       feedLimit,
       feedColumns,

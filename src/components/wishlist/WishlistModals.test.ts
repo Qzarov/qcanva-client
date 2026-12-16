@@ -4,6 +4,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, KeepAlive, ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runBackHandlers } from '../../composables/useBackHandler';
+import { useWinterTheme } from '../../composables/useWinterTheme';
 import { useI18n } from '../../composables/useI18n';
 import { useWishlistClaims } from '../../composables/useWishlistClaims';
 import { tokenizeWishlistText } from '../../utils/wishlistText';
@@ -325,12 +326,39 @@ describe('WishlistHeaderModal', () => {
 });
 
 describe('WishlistSpoilModal', () => {
+  it('keeps focus on the safe choice and only decorates the winter dialog', async () => {
+    const { winterEnabled } = useWinterTheme();
+    const initial = winterEnabled.value;
+    const itemTitle = 'Подарок'.repeat(50);
+    try {
+      winterEnabled.value = true;
+      const wrapper = mount(WishlistSpoilModal, { attachTo: document.body, props: { itemTitle } });
+      const cancel = wrapper.get('[data-spoil="cancel"]').element;
+      expect(document.activeElement).toBe(cancel);
+      expect(wrapper.get('.wl-spoil-item').text()).toBe(itemTitle);
+      expect(wrapper.get('.wl-spoil-garland').attributes('aria-hidden')).toBe('true');
+      winterEnabled.value = false;
+      useI18n().setLocale('en');
+      await flushPromises();
+      expect(wrapper.find('.wl-spoil-garland').exists()).toBe(false);
+      expect(wrapper.get('h2').text()).toBe('Reveal the surprise?');
+      expect(document.activeElement).toBe(cancel);
+      await wrapper.get('[data-testid="modal-close"]').trigger('click');
+      expect(wrapper.emitted('cancel')).toHaveLength(1);
+    } finally {
+      winterEnabled.value = initial;
+      useI18n().setLocale('ru');
+    }
+  });
+
   it('asks the question and emits cancel / status / who', async () => {
     const wrapper = mount(WishlistSpoilModal, { props: { itemTitle: 'Лампа' } });
-    expect(wrapper.text()).toContain('Вы хотите обойтись без сюрприза? 😢');
+    expect(wrapper.get('h2').text()).toBe('Раскрыть сюрприз?');
+    expect(wrapper.get('.wl-spoil-hint').text()).toBe('Проверьте бронь без имён или узнайте, кто выбрал подарок и что написал.');
+    expect(wrapper.get('[role="dialog"]').attributes('aria-describedby')).toBe(wrapper.get('.wl-spoil-description').attributes('id'));
     expect(wrapper.text()).toContain('Лампа');
     const buttons = wrapper.findAll('button[data-spoil]');
-    expect(buttons.map((b) => b.text())).toEqual(['Нет!!!', 'Дарить будут?!!!', 'Кто дарит?!!!']);
+    expect(buttons.map((b) => b.text())).toEqual(['Оставить сюрприз', 'Проверить бронь', 'Показать дарителей']);
     await buttons[0]!.trigger('click');
     await buttons[1]!.trigger('click');
     await buttons[2]!.trigger('click');

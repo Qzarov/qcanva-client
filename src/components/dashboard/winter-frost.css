@@ -1,0 +1,104 @@
+/* A transparent, irregular ice mask. Only anchor the tiles that do not
+   already position their own actions or menus. */
+.dashboard-add-dialog.winter-enabled .dashboard-add-option,
+.dashboard-view.winter-dashboard :is(.dash-grid > .dashboard-add-tile, .ml-grid > .ml-card) {
+  position: relative;
+}
+
+.dashboard-add-dialog.winter-enabled,
+.dashboard-view.winter-dashboard,
+.wl-page.wl-winter {
+  /* Fade the feathery tips before they reach the icon and date. */
+  --ice-edge: min(3%, 4px), transparent min(10%, 15px);
+  --ice-shadow: #4986ba;
+  --ice-glint: #76b2dc;
+}
+
+[data-theme='dark'] .dashboard-add-dialog.winter-enabled,
+[data-theme='dark'] .dashboard-view.winter-dashboard,
+[data-theme='dark'] .wl-page.wl-winter {
+  --ice-shadow: #a8daf4;
+  --ice-glint: #f3fcff;
+}
+
+/* Vary the growth direction, including on album cards wrapped for sharing. */
+:is(.dashboard-add-grid, .dash-grid, .dashboard-recents-grid, .ml-grid) > :nth-child(even) {
+  --ice-x: -1;
+}
+
+:is(.dashboard-add-grid, .dash-grid, .dashboard-recents-grid, .ml-grid) > :nth-child(4n + 3),
+:is(.dashboard-add-grid, .dash-grid, .dashboard-recents-grid, .ml-grid) > :nth-child(4n) {
+  --ice-y: -1;
+}
+
+.dashboard-add-dialog.winter-enabled {
+  --ice-opacity: .52;
+  --ice-size: 105% 106%;
+}
+
+/* Keep the gift photo and its corner actions in front of the frost. */
+.wl-page.wl-winter .wl-card {
+  --ice-opacity: .24;
+  --ice-size: 105% 105%;
+  --ice-edge: 1px, transparent 10px;
+}
+.wl-page.wl-winter .wl-card-media {
+  position: relative;
+  background-color: var(--ui-page);
+}
+.wl-page.wl-winter .wl-card::before,
+.dashboard-add-dialog.winter-enabled .dashboard-add-option::before,
+.dashboard-view.winter-dashboard .dashboard-shell:not(.dashboard-list-view) :where(
+  .dashboard-recents-grid > .dashboard-recent-card,
+  .subfolder-grid .subfolder-card,
+  .dash-grid > .canvas-card:not(.has-preview),
+  .dash-grid > .dashboard-add-tile,
+  .ml-grid > .ml-card
+)::before {
+  --winter-frost: 1;
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    linear-gradient(to right, var(--ice-glint) var(--ice-edge)),
+    linear-gradient(to left, var(--ice-shadow) var(--ice-edge)),
+    linear-gradient(to bottom, var(--ice-shadow) var(--ice-edge)),
+    linear-gradient(to top, var(--ice-glint) var(--ice-edge));
+  mask: url('../../assets/winter/glass-rime.webp') center / var(--ice-size, 108% 109%) no-repeat;
+  transform: scale(var(--ice-x, 1), var(--ice-y, 1));
+  opacity: var(--ice-visibility, var(--ice-opacity, .35));
+  transition: opacity var(--ice-recovery, 1.45s) ease-out;
+}
+
+.wl-page.wl-winter .wl-card[data-frost-shaken]::before,
+.dashboard-add-dialog.winter-enabled .dashboard-add-option[data-frost-shaken]::before,
+.dashboard-view.winter-dashboard .dashboard-shell:not(.dashboard-list-view) [data-frost-shaken]::before {
+  opacity: 0;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-winter-motion] :is(.dashboard-add-dialog.winter-enabled, .dashboard-view.winter-dashboard, .wl-page.wl-winter) {
+    --ice-recovery: 460ms;
+  }
+
+  html[data-winter-motion='leaving'] {
+    --ice-visibility: 0;
+  }
+
+  @starting-style {
+    html[data-winter-motion='entering'] :is(.dashboard-add-option, .dashboard-recent-card, .subfolder-card, .canvas-card, .dashboard-add-tile, .ml-card, .wl-card)::before {
+      --ice-visibility: 0;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-add-dialog.winter-enabled,
+  .dashboard-view.winter-dashboard,
+  .wl-page.wl-winter {
+    --ice-recovery: 0s;
+  }
+}

@@ -42,7 +42,19 @@
         <span v-if="currentUser?.email && currentUser.email !== userLabel">{{ currentUser.email }}</span>
       </div>
       <div class="account-menu-theme">
-        <span>{{ t('theme') }}</span>
+        <div class="account-theme-heading">
+          <span>{{ t('theme') }}</span>
+          <button
+            type="button"
+            class="account-winter-toggle"
+            :aria-pressed="winterEnabled"
+            :aria-label="t('winterTheme')"
+            :title="t('winterTheme')"
+            @click="toggleWinter"
+          >
+            <Snowflake :size="17" aria-hidden="true" />
+          </button>
+        </div>
         <ThemeSelector ref="selectorRef" />
       </div>
       <div class="account-menu-language" data-account-menu-language>
@@ -82,11 +94,12 @@
 
 <script setup lang="ts">
 import { useViewActivity } from '../composables/useViewActivity';
-import { Download, LogOut, Puzzle, Settings, Shield } from '@lucide/vue';
+import { Download, LogOut, Puzzle, Settings, Shield, Snowflake } from '@lucide/vue';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import * as clientApi from '../api/client';
 import { useI18n } from '../composables/useI18n';
+import { useWinterTheme } from '../composables/useWinterTheme';
 import { usePlugins } from '../composables/usePlugins';
 import LanguageToggle from './LanguageToggle.vue';
 import ThemeSelector from './ThemeSelector.vue';
@@ -115,6 +128,7 @@ const props = withDefaults(defineProps<{
 
 const router = useRouter();
 const { t, locale } = useI18n();
+const { winterEnabled, toggleWinter } = useWinterTheme();
 const { reset: resetPlugins } = usePlugins();
 const open = ref(false);
 const currentUser = clientApi.getCurrentUser();
@@ -226,7 +240,7 @@ defineExpose({ close });
   z-index: 403;
   top: calc(100% + 8px);
   right: 0;
-  width: min(260px, calc(100vw - 24px));
+  width: min(332px, calc(100vw - 32px));
   padding: 8px;
   border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
@@ -258,15 +272,54 @@ defineExpose({ close });
   font-size: 13px;
 }
 .account-menu-identity span,
-.account-menu-theme > span,
+.account-theme-heading,
 .account-menu-language > span {
   color: var(--ui-text-secondary);
   font-size: 11px;
 }
+.account-theme-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 6px;
+}
+.account-winter-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ui-text-secondary);
+  cursor: pointer;
+}
+.account-winter-toggle:hover {
+  background: var(--ui-glass-btn-hover, var(--ui-surface-subtle));
+}
+.account-winter-toggle[aria-pressed="true"] {
+  border-color: var(--ui-glass-accent-border, var(--ui-border));
+  background: var(--ui-glass-accent-bg, var(--ui-brand-soft));
+  color: var(--ui-glass-accent-text, var(--ui-text));
+}
+.account-winter-toggle:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+.account-menu-theme :deep(.theme-selector) {
+  grid-template-columns: repeat(3, minmax(max-content, 1fr));
+}
+.account-menu-theme :deep(.theme-selector-option) {
+  justify-content: center;
+  gap: 4px;
+  padding-inline: 6px;
+  white-space: nowrap;
+}
 .account-menu-theme {
   display: grid;
-  gap: 7px;
-  padding: 10px;
+  gap: 5px;
+  padding: 6px 4px 10px;
   border-bottom: 1px solid var(--ui-border);
 }
 .account-menu-language {
@@ -323,7 +376,6 @@ defineExpose({ close });
    One translucent, blurred surface for the whole menu; inside it nothing is
    blurred again. Colours are the app's glass tokens, so both themes follow. */
 .account-menu--glass .account-menu-popover {
-  width: min(280px, calc(100vw - 24px));
   padding: 10px;
   border: 1px solid var(--ui-glass-border);
   border-radius: 20px;
@@ -349,11 +401,11 @@ defineExpose({ close });
   font-size: 14px;
 }
 .account-menu--glass .account-menu-identity span,
-.account-menu--glass .account-menu-theme > span,
+.account-menu--glass .account-theme-heading,
 .account-menu--glass .account-menu-language > span {
   font-size: 12px;
 }
-.account-menu--glass .account-menu-theme > span,
+.account-menu--glass .account-theme-heading,
 .account-menu--glass .account-menu-language > span {
   letter-spacing: .04em;
   text-transform: uppercase;
@@ -369,7 +421,6 @@ defineExpose({ close });
 }
 .account-menu--glass :deep(.theme-selector-option) {
   min-height: 32px;
-  padding-inline: 8px;
   border-radius: 999px;
 }
 .account-menu--glass :deep(.theme-selector-option:hover:not(.active)) {
@@ -411,6 +462,14 @@ defineExpose({ close });
   .account-menu--glass :deep(.theme-selector-option) { min-height: 40px; }
 }
 
+@media (max-width: 370px) {
+  .account-menu-theme { padding-inline: 0; }
+  .account-menu-theme :deep(.theme-selector-option) {
+    font-size: 11px;
+    padding-inline: 3px;
+    gap: 3px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .account-menu-popover {
     transition: none;

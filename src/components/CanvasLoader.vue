@@ -27,6 +27,7 @@
     @touchcancel="onTouchEnd"
     @dblclick.prevent="onCanvasDblClick"
   >
+    <slot name="background" />
     <CanvasRulerOverlay :measurements="rulerMeasurements" :settings="rulerSettings" :camera="camera" :viewport-size="viewportSize" />
     <div class="canvas-world" :style="worldStyle">
       <!-- Groups (rendered behind everything) -->

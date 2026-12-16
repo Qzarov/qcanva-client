@@ -31,7 +31,7 @@ vi.mock('vue-router', () => ({
 vi.mock('../components/CanvasLoader.vue', () => ({
   default: defineComponent({
     name: 'CanvasLoaderStub',
-    setup(_props, { expose }) {
+    setup(_props, { expose, slots }) {
       expose({
         applyRemoteData: (...args: unknown[]) => state.applyRemoteData?.(...args),
         addDocumentEmbed: vi.fn(),
@@ -42,7 +42,7 @@ vi.mock('../components/CanvasLoader.vue', () => ({
         borderStyles: [{ value: 'solid', label: 'Solid', svg: '' }],
         drawTool: 'select',
       });
-      return () => null;
+      return () => slots.background?.() ?? null;
     },
   }),
 }));
@@ -146,6 +146,8 @@ vi.mock('../composables/useNativeResourceCache', () => ({
 
 import CanvasView from './CanvasView.vue';
 import { useI18n } from '../composables/useI18n';
+import { useWinterTheme } from '../composables/useWinterTheme';
+import WinterSnowfall from '../components/dashboard/WinterSnowfall.vue';
 
 async function mountCanvas(): Promise<any> {
   const wrapper = mount(CanvasView, {
@@ -169,6 +171,37 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+it('shows editor snowfall only on a loaded canvas while the winter theme is enabled', async () => {
+  const { winterEnabled } = useWinterTheme();
+  const previous = winterEnabled.value;
+  winterEnabled.value = true;
+  const wrapper = mount(CanvasView, {
+    global: { stubs: { ToastContainer: true, LanguageToggle: true, RouterLink: true } },
+  });
+  try {
+    expect(wrapper.find('.resource-loader').exists()).toBe(true);
+    expect(wrapper.findComponent(WinterSnowfall).exists()).toBe(false);
+    await flushPromises();
+    expect(wrapper.getComponent(WinterSnowfall).props('editor')).toBe(true);
+    expect(wrapper.find('.winter-snowfall.is-editor').exists()).toBe(true);
+
+    winterEnabled.value = false;
+    await wrapper.vm.$nextTick();
+    expect(wrapper.findComponent(WinterSnowfall).exists()).toBe(false);
+    winterEnabled.value = true;
+    await wrapper.vm.$nextTick();
+    expect(wrapper.findComponent(WinterSnowfall).exists()).toBe(true);
+
+    wrapper.vm.error = 'Canvas unavailable';
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.canvas-error').exists()).toBe(true);
+    expect(wrapper.findComponent(WinterSnowfall).exists()).toBe(false);
+  } finally {
+    wrapper.unmount();
+    winterEnabled.value = previous;
+  }
 });
 
 describe('canvas sync badge', () => {

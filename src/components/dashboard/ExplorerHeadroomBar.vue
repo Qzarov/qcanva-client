@@ -184,6 +184,7 @@
         @reset-all="onResetAllFilters"
       />
     </slot>
+    <WinterGarland v-if="winterVisible && !headroomHidden" class="headroom-garland" header />
   </div>
 </template>
 
@@ -216,6 +217,8 @@ import {
   type AlbumViewMode,
   type ExplorerViewMode,
 } from '../../composables/useExplorerLayoutPrefs';
+import WinterGarland from './WinterGarland.vue';
+import { useWinterTheme } from '../../composables/useWinterTheme';
 import { useI18n } from '../../composables/useI18n';
 import ActiveFiltersStrip, { type ActiveFilterChip } from './ActiveFiltersStrip.vue';
 import ExplorerInlineSearch, {
@@ -227,6 +230,7 @@ import ExplorerInlineSearch, {
   type InlineSearchTypeOption,
 } from './ExplorerInlineSearch.vue';
 
+const { winterVisible } = useWinterTheme();
 const props = withDefaults(defineProps<{
   headroomHidden?: boolean;
   elevated?: boolean;
@@ -456,6 +460,18 @@ defineExpose({
 </script>
 
 <style scoped>
+/* Anchor to the whole bar so the lights also clear the active filter chips. */
+.headroom-garland {
+  position: absolute;
+  inset: 100% 0 auto;
+  transform-origin: top;
+  transform: scaleY(.74);
+}
+
+@media (max-width: 640px) {
+  .headroom-garland { transform: scaleY(.62); }
+}
+
 .sb-expand-btn {
   display: inline-grid;
   flex: none;

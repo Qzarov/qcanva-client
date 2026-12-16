@@ -712,7 +712,11 @@
         @template-roll="onTemplateRoll"
         @readonly-action="notifyReadOnlyEditAttempt"
         @image-error="onCanvasImageError"
-      />
+      >
+        <template #background>
+          <WinterSnowfall v-if="winterVisible" editor />
+        </template>
+      </CanvasLoader>
     </template>
   </div>
 </template>
@@ -753,6 +757,8 @@ import { useBackHandler } from '../composables/useBackHandler';
 import { useViewActivity } from '../composables/useViewActivity';
 import { useTab } from '../tabs/tabContext';
 import { useLivenessChecks } from '../tabs/useLivenessChecks';
+import WinterSnowfall from '../components/dashboard/WinterSnowfall.vue';
+import { useWinterTheme } from '../composables/useWinterTheme';
 import CanvasLoader from '../components/CanvasLoader.vue';
 import type { CanvasLoaderApi, CanvasTextAlignment } from '../canvas/loaderApi';
 import MobileModebar from '../canvas/MobileModebar.vue';
@@ -774,7 +780,7 @@ interface CanvasChangePayload {
 }
 
 export default defineComponent({
-  components: { ResourceLoader, CanvasDrawingPanel, CanvasColorMenu, CanvasRulerSettings,AccountMenu, AccessGate, BackButton, UnifiedSharePanel, UiCard, CanvasLoader, ChatPanel, MobileModebar, MobileNodeToolbar, CanvasNodeToolbar },
+  components: { WinterSnowfall, ResourceLoader, CanvasDrawingPanel, CanvasColorMenu, CanvasRulerSettings,AccountMenu, AccessGate, BackButton, UnifiedSharePanel, UiCard, CanvasLoader, ChatPanel, MobileModebar, MobileNodeToolbar, CanvasNodeToolbar },
   setup() {
     const route = useRoute();
     const router = useRouter();
@@ -796,6 +802,7 @@ export default defineComponent({
     const { show: showToast } = useToast();
     const { notifyReadOnlyEditAttempt } = useReadOnlyNotice();
     const { t } = useI18n();
+    const { winterVisible } = useWinterTheme();
 
     const copyPublicLink = async () => {
       try {
@@ -2163,6 +2170,7 @@ export default defineComponent({
     return {
       ruler,rulerActive,rulerSettings,rulerMeasurements,rulerSettingsBusy,toggleRuler,closeRuler,saveRulerSettings,
       t,
+      winterVisible,
       route, backTarget, canvasViewRef, topbarRef, nodeToolbarRef, drawToolbarRef, canvasRef, modebarRef, aligns,
       drawColorPickerOpen, drawMobilePopup, drawDesktopPopup, colorAnchor,
       loading, error, accessDenied, gatePasswordAccessEnabled, cacheStatus, requestingAccess, accessRequestSent,

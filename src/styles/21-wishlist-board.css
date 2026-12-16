@@ -136,17 +136,54 @@
 .wl-hot-toggle:hover { color: var(--fire-accent); }
 .wl-hot-toggle.is-on { color: var(--fire-accent); }
 .wl-hot-toggle.is-on::before { border-color: var(--fire-border); background: var(--ui-surface-solid); box-shadow: 0 0 0 3px var(--fire-soft); }
-.wl-spoil-eye { padding: 0; color: var(--ui-danger-foreground); }
-.wl-spoil-eye::before { border-color: var(--ui-danger); }
-.wl-spoil-eye:hover::before { background: var(--ui-danger-soft); }
+.wl-spoil-eye {
+  padding: 0;
+  color: color-mix(in srgb, var(--ui-text) 78%, var(--ui-surface-solid));
+  filter: grayscale(1);
+}
+.wl-spoil-eye::before {
+  border-color: color-mix(in srgb, currentColor 22%, transparent);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+}
+.wl-spoil-eye:hover { color: var(--ui-text); }
+.wl-spoil-eye:hover::before { background: color-mix(in srgb, var(--ui-surface-solid) 92%, currentColor); }
 
 .wl-bookers { display: flex; flex-wrap: wrap; gap: 5px; }
 .wl-booker { display: inline-flex; align-items: center; padding: 3px 8px; border: 1px solid var(--ui-border); border-radius: 7px; background: var(--ui-glass-btn-bg); color: var(--ui-text-muted); font-size: 12px; overflow-wrap: anywhere; }
 .wl-booker.is-mine { border-color: var(--ui-success); background: var(--ui-success-soft); color: var(--ui-success-foreground); font-weight: 600; }
 
-.wl-reveal { display: flex; flex-direction: column; gap: 4px; padding: 9px 11px; border: 1px solid var(--ui-danger); border-radius: 10px; background: var(--ui-danger-soft); font-size: 12.5px; overflow-wrap: anywhere; }
+.wl-reveal {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--ui-text) 14%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ui-surface-solid) 95%, var(--ui-text));
+  color: var(--ui-text);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 .wl-reveal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.wl-reveal-hide { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; margin: -10px -6px; padding: 0 8px; border: 0; background: transparent; color: var(--ui-text-muted); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
+.wl-reveal-head strong { font-weight: 600; }
+.wl-reveal-hide {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  margin: -10px -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: color-mix(in srgb, var(--ui-text) 80%, var(--ui-surface-solid));
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.wl-reveal-hide:hover { color: var(--ui-text); }
 
 .wl-card-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--ui-border); }
 .wl-foot-row { display: flex; align-items: center; gap: 6px; width: 100%; }
@@ -186,4 +223,49 @@
 
 @media (prefers-reduced-motion: reduce) {
   .wl-card { transition: none !important; animation: none !important; }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  /* Keep the transition on the icon even when the winter classes disappear. */
+  :is(.wl-winter-toggle, .account-winter-toggle, .winter-toggle)[aria-pressed] > svg {
+    rotate: 0deg;
+    transition: rotate 320ms cubic-bezier(.2, .75, .2, 1);
+  }
+  :is(.wl-winter-toggle, .account-winter-toggle, .winter-toggle)[aria-pressed="true"] > svg {
+    rotate: 30deg;
+  }
+
+  .wl-winter :is(.wl-chip, .wl-tool-btn, .wl-cta, .wl-mini-btn, .wl-order-btn, .wl-hot-toggle, .wl-spoil-eye, .wl-reveal-hide) {
+    transition: scale 150ms ease-out, translate 150ms ease-out, background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+  }
+  .wl-winter :is(.wl-chip, .wl-tool-btn, .wl-cta, .wl-mini-btn, .wl-order-btn, .wl-hot-toggle, .wl-spoil-eye, .wl-reveal-hide):enabled:active {
+    scale: .97;
+    transition-duration: 75ms;
+  }
+  .wl-winter .wl-reveal { animation: wl-reveal-in 200ms ease-out; }
+
+  /* Only newly inserted gifts fade in while the user operates the filters.
+     Leave existing positions and the card's drag opacity alone. */
+  @starting-style {
+    .wl-winter .wl-chips:focus-within + .wl-grid > .wl-card:not(.is-dragging) { opacity: .48; }
+  }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) {
+  .wl-winter :is(.wl-tool-btn, .wl-cta, .wl-mini-btn, .wl-order-btn, .wl-hot-toggle, .wl-spoil-eye, .wl-reveal-hide):enabled:hover:not(:active) {
+    translate: 0 -1px;
+  }
+  /* The horizontally scrollable chip tray clips vertical movement. */
+  .wl-winter .wl-chip:enabled:hover:not(:active) { scale: .985; }
+  .wl-winter .wl-cta:enabled:hover > svg,
+  .wl-winter .wl-hot-toggle:hover > span[aria-hidden] {
+    animation: wl-gift-tilt 350ms ease-out;
+  }
+}
+@keyframes wl-gift-tilt {
+  35% { rotate: -8deg; scale: 1.09; }
+  70% { rotate: 4deg; }
+}
+@keyframes wl-reveal-in {
+  from { opacity: .45; translate: 0 3px; }
 }
