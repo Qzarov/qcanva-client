@@ -1,4 +1,4 @@
-> Сверено с `feat/gallery-feed-stable-client` @ a4cf1a3 + `feat/mcp-oauth`, 2026-12-14.
+> Сверено с `dev` @ d7dade0 + `deploy/telegram-stand`, 2026-12-17.
 
 # Архитектура веб-клиента QCanva (qcanva-client)
 
@@ -17,6 +17,7 @@
 | Путь маршрута | Имя маршрута | Компонент представления | Ограничения и Guards |
 |---|---|---|---|
 | `/login` | `login` | `src/views/LoginView.vue` | Публичный |
+| `/auth/telegram/callback` | `telegramCallback` | `src/views/TelegramCallback.vue` | Публичный, Telegram OIDC |
 | `/register` | `register` | `src/views/RegisterView.vue` | Публичный |
 | `/` | `landing` | `src/views/LandingView.vue` | Публичный |
 | `/dashboard` | `dashboard` | `src/views/DashboardView.vue` | Доступен гостям (публичный режим) и пользователям |
@@ -40,6 +41,7 @@
 | `/canvas/:id` | `canvas` | `src/views/CanvasView.vue` | Публичный (проверка прав и AccessGate внутри) |
 
 ### Хуки маршрутизатора и ремонтирование
+- **Telegram OIDC**. `src/utils/telegramAuth.ts` хранит одноразовые state, PKCE verifier (S256), режим, идентификатор текущего пользователя и локальный путь в sessionStorage на 10 минут. До создания роутера captureCallback убирает параметры из адреса. После проверки состояния и пользователя `src/api/telegram.ts` передаёт код и verifier хабу для входа или привязки. На Android кнопки скрыты.
 
 - **`router.beforeEach`**: Проверяет флаг `to.meta.requiresAuth`. Если токен отсутствует (`isAuthenticated() === false`), перенаправляет на `/login` с сохранением `redirect`-параметра.
 - **`router.afterEach`**: Сбрасывает базовый заголовок вкладки окна в `QCanva`. Если активна система вкладок (`tabsEnabled()`), регистрирует вкладку за текущим пользователем через `ensureTabsFor()` и активирует её через `showTab(to)`.

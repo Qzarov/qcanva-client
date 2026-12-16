@@ -4,14 +4,15 @@
     <div class="auth-card">
       <h1>Canvas<span class="brand">.</span></h1>
       <form @submit.prevent="onSubmit">
-        <input v-model="login" type="email" placeholder="Email" required />
-        <input v-model="password" type="password" placeholder="Password" required />
+        <input v-model="login" type="email" :placeholder="t('loginEmail')" :aria-label="t('loginEmail')" required />
+        <input v-model="password" type="password" :placeholder="t('loginPassword')" :aria-label="t('loginPassword')" required />
         <p v-if="error" class="error">{{ error }}</p>
-        <button type="submit" :disabled="loading">{{ loading ? 'Signing in...' : 'Sign In' }}</button>
+        <button type="submit" :disabled="loading">{{ t(loading ? 'loginPending' : 'loginSubmit') }}</button>
       </form>
+      <TelegramAuth mode="login" :disabled="loading" />
       <HubOverrideField v-if="isHubOverrideAllowed()" />
-      <p class="auth-link"><router-link to="/">Go to Home</router-link></p>
-      <p class="auth-link">No account? <router-link to="/register">Register</router-link></p>
+      <p class="auth-link"><router-link to="/">{{ t('loginHome') }}</router-link></p>
+      <p class="auth-link">{{ t('loginNoAccount') }} <router-link to="/register"> {{ t('register') }}</router-link></p>
     </div>
   </div>
 </template>
@@ -24,13 +25,15 @@ import ThemeMenu from '../components/ThemeMenu.vue';
 import HubOverrideField from '../components/HubOverrideField.vue';
 import { isHubOverrideAllowed } from '../api/hubOverride';
 
-export function isSafeLocalRedirect(v: unknown): v is string {
-  return typeof v === 'string' && /^\/(?![/\\])/.test(v) && !v.startsWith('/login');
-}
+import { useI18n } from '../composables/useI18n';
+import TelegramAuth from '../components/TelegramAuth.vue';
+import { isSafeLocalRedirect } from '../utils/telegramAuth';
+export { isSafeLocalRedirect };
 
 export default defineComponent({
-  components: { ThemeMenu, HubOverrideField },
+  components: { TelegramAuth, ThemeMenu, HubOverrideField },
   setup() {
+    const { t } = useI18n();
     const router = useRouter();
     const route = useRoute();
     const login = ref('');
@@ -54,7 +57,7 @@ export default defineComponent({
       }
     };
 
-    return { login, password, error, loading, onSubmit, isHubOverrideAllowed };
+    return { t, login, password, error, loading, onSubmit, isHubOverrideAllowed };
   },
 });
 </script>
