@@ -179,17 +179,18 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }
     await expect(page.locator('[data-testid="ruler-tool"]')).not.toBeVisible();
     const dice = page.getByTestId('mobile-plugin-dice');
     const ruler = page.getByTestId('mobile-plugin-ruler');
-    const settings = page.getByTestId('mobile-plugin-settings');
+    const settings = page.locator('.canvas-topbar').getByTestId('mobile-plugin-settings');
     await expect(dice).toBeVisible();
     await expect(ruler).toBeVisible();
     await expect(settings).toBeVisible();
+    await expect(bar.locator("button")).toHaveCount(2);
     await dice.click();
     await expect(page.locator('.dice-panel')).toBeVisible();
     await dice.click();
     await expect(page.locator('.dice-panel')).not.toBeVisible();
     await settings.click();
     await expect(page.locator('.canvas-plugin-panel')).toBeVisible();
-    await settings.click();
+    await page.locator('.canvas-plugin-panel-head button').click();
     await expect(page.locator('.canvas-plugin-panel')).not.toBeVisible();
     await ruler.click();
     await expect(ruler).toHaveAttribute('aria-pressed', 'true');
@@ -201,8 +202,10 @@ test('reader sees the Ruler and view settings but no Dice control', async ({ pag
   await setupMocks(page, { readonly: true, ruler: true, dice: true });
   await page.goto('/canvas/smoke-canvas');
   await expect(page.getByTestId('mobile-plugin-ruler')).toBeVisible();
-  await expect(page.getByTestId('mobile-plugin-settings')).toBeVisible();
   await expect(page.getByTestId('mobile-plugin-dice')).toHaveCount(0);
+  await expect(page.locator('.canvas-topbar-undo, .canvas-topbar-redo')).toHaveCount(0);
+  await page.getByTestId('mobile-plugin-settings').click();
+  await expect(page.locator('.canvas-plugin-panel')).toBeVisible();
 });
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
@@ -217,6 +220,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }
     await trigger.click();
     await expect(page.locator('.mobile-add-sheet')).not.toBeVisible();
     await expect(menu).toBeVisible();
+    await expect(menu.getByTestId('canvas-plugin-settings')).toBeHidden();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await expect(page.locator('.mobile-plugin-bar')).not.toBeVisible();
     const menuBox = await menu.boundingBox();
@@ -377,11 +381,18 @@ for (const vp of VIEWPORTS) {
     expect(backBox?.width).toBeGreaterThanOrEqual(36);
     expect(backBox?.height).toBeGreaterThanOrEqual(36);
 
-    // 2. Undo/Redo are present in header
+    // 2. Undo/Redo are stacked at the left edge across orientations.
     const undoBtn = page.locator('.canvas-topbar-undo');
     const redoBtn = page.locator('.canvas-topbar-redo');
     await expect(undoBtn).toBeVisible();
     await expect(redoBtn).toBeVisible();
+    const [undo, redo] = await Promise.all([undoBtn.boundingBox(), redoBtn.boundingBox()]);
+    expect(undo!.x).toBeGreaterThanOrEqual(0);
+    expect(undo!.x).toBeLessThan(vp.width / 4);
+    expect(Math.abs(undo!.x - redo!.x)).toBeLessThan(1);
+    expect(undo!.y + undo!.height).toBeLessThanOrEqual(redo!.y);
+    expect(Math.abs((undo!.y + redo!.y + redo!.height) / 2 - vp.height / 2)).toBeLessThan(32);
+    await expect(page.locator('.canvas-topbar').getByTestId('mobile-plugin-settings')).toBeVisible();
 
     // 3. Bottom modebar has 4 buttons and fits without horizontal overflow
     const modebar = page.locator('.mobile-modebar');

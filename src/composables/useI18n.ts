@@ -29,6 +29,7 @@ const locale = ref<UiLocale>(initialLocale());
 export const messages = {
   ru: {
     markdownOpenAsDocFailed: 'Не удалось создать документ', markdownLoadFailed: 'Не удалось загрузить документ', markdownSaved: 'Документ сохранён', markdownSaveFailed: 'Не удалось сохранить документ', openDocument: 'Открыть документ',
+    canvasSearchPlaceholder: 'Поиск по канвасу', canvasParticipants: 'Участники',
     markdownFileUnavailable: 'Файл недоступен — откройте его заново из папки',
     markdownImportToQspace: 'Импортировать в Q Space', markdownImportToQspaceHint: 'Создать копию документа в Q Space',
     markdownBindFailed: 'Не удалось открыть как документ — показываю только просмотр',
@@ -1363,6 +1364,7 @@ export const messages = {
   },
   en: {
     markdownOpenAsDocFailed: 'Could not create document', markdownLoadFailed: 'Could not load document', markdownSaved: 'Document saved', markdownSaveFailed: 'Could not save document', openDocument: 'Open document',
+    canvasSearchPlaceholder: 'Search in canvas', canvasParticipants: 'Participants',
     markdownFileUnavailable: 'File is unavailable — open it again from its folder',
     markdownImportToQspace: 'Import to Q Space', markdownImportToQspaceHint: 'Create a document copy in Q Space',
     markdownBindFailed: 'Could not open as a document — showing a read-only preview',
