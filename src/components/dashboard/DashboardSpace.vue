@@ -227,7 +227,7 @@
             <article
               v-else
               class="canvas-card folder-file-card"
-              :class="{ 'has-preview': withPicture(item), 'is-markdown-doc': isMarkdown(item) }"
+              :class="{ 'has-preview': formatPreviews || withPicture(item), 'is-markdown-doc': isMarkdown(item) }"
               role="button"
               tabindex="0"
               :draggable="!isCoarse"
@@ -262,8 +262,9 @@
                 <span class="folder-file-ext">{{ getFileExtension(item.name) }}</span>
                 <span class="card-date">{{ formatDate(item.updatedAt) }}</span>
               </div>
-              <span v-if="withPicture(item)" class="folder-file-thumb" :class="{ 'is-empty': !previewOf(item), 'is-pictureless': !previewOf(item) && pictureless(item) }" aria-hidden="true">
+              <span v-if="formatPreviews || withPicture(item)" class="folder-file-thumb" :class="{ 'is-empty': !previewOf(item), 'is-pictureless': !previewOf(item) && pictureless(item) }" aria-hidden="true">
                 <img v-if="previewOf(item)" :src="previewOf(item)!" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-space-preview @error="onPreviewError(item)" />
+                <FormatPreview v-else-if="formatPreviews && !withPicture(item)" :name="item.name" />
                 <FilePlaceholder v-else :name="item.name" :kind="isVideo(item) ? 'video' : isPicture(item) ? 'picture' : 'file'" />
                 <span v-if="isVideo(item) && previewOf(item)" class="folder-file-play"><Play :size="14" aria-hidden="true" /></span>
               </span>
@@ -417,6 +418,7 @@ import DashboardViewToggle from './DashboardViewToggle.vue';
 import ExplorerContextMenu, { type ExplorerContextMenuItem } from './ExplorerContextMenu.vue';
 import ExplorerTableView, { type ExplorerExternalSortMode, type ExplorerSortCol, type ExplorerSortDir, type ExplorerTableRow } from './ExplorerTableView.vue';
 import FilePlaceholder from './FilePlaceholder.vue';
+import FormatPreview from './FormatPreview.vue';
 import ResourceThumb from './ResourceThumb.vue';
 import SpaceAddDialog from './SpaceAddDialog.vue';
 import SpaceFolderDialog from './SpaceFolderDialog.vue';
@@ -936,6 +938,7 @@ const fileLike = (item: SpaceFeedItem) => ({ name: item.name, mime: item.mime, k
 const isVideo = (item: SpaceFeedItem) => isVideoFile(fileLike(item));
 const isPicture = (item: SpaceFeedItem) => isPictureFile(fileLike(item));
 const isMarkdown = (item: SpaceFeedItem) => item.kind === 'file' && isMarkdownFile(fileLike(item));
+const formatPreviews = import.meta.env.VITE_QSPACE_FORMAT_PREVIEWS_ENABLED === '1';
 const withPicture = (item: SpaceFeedItem) => item.kind === 'file' && (hasCardPicture(fileLike(item), item.origin === 'qspace') || Boolean(item.origin === 'yandex' && item.previewUrl));
 const thumbKind = (item: SpaceFeedItem) => (item.kind === 'board' || item.kind === 'sheet' || item.kind === 'wishlist' ? 'interactive-template' : item.kind);
 const templateType = (item: SpaceFeedItem) => (item.kind === 'board' ? 'trello-board' : item.kind === 'sheet' ? 'dnd-character' : item.kind === 'wishlist' ? 'wishlist' : null);
