@@ -959,6 +959,7 @@
 </template>
 
 <script setup lang="ts">
+import { shortcutKey, layoutShortcutsEnabled } from '../../utils/shortcutKey';
 import {
   Check,
   ChevronLeft,
@@ -4421,9 +4422,10 @@ function closePanel(restoreFocus = true): void {
 }
 
 function onRootKeydown(e: KeyboardEvent): void {
+  if (layoutShortcutsEnabled() && (e.defaultPrevented || (e.target instanceof HTMLElement && e.target.isContentEditable))) return;
   const tag = (e.target as HTMLElement | null)?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-  if (e.key.toLowerCase() === 'i' && !viewer.value && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  if (shortcutKey(e) === 'i' && !viewer.value && !e.ctrlKey && !e.metaKey && !e.altKey) {
     e.preventDefault();
     toggleInfoPanel();
   }

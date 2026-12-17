@@ -1383,6 +1383,7 @@
 </template>
 
 <script lang="ts">
+import { shortcutKey, layoutShortcutsEnabled } from '../utils/shortcutKey';
 import { ChevronDown, ChevronUp, File as FileIcon, Folder, Plus, SlidersHorizontal, Users, UsersRound } from '@lucide/vue';
 import { defineAsyncComponent, defineComponent, ref, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type Ref } from 'vue';
 import { alertDialog, confirmDelete, confirmDialog, promptDialog } from '../composables/appDialog';
@@ -7224,8 +7225,9 @@ export default defineComponent({
 
     // Global shortcut: Ctrl/Cmd+K -> Unified S2 Inline Search in Files or Media
     const onExplorerShortcutKeydown = (event: KeyboardEvent) => {
+      if (layoutShortcutsEnabled() && (event.altKey || event.shiftKey || event.defaultPrevented)) return;
       if (!isLoggedIn || !(event.ctrlKey || event.metaKey)) return;
-      const key = event.key.toLowerCase();
+      const key = shortcutKey(event);
       if (key === 'k') {
         event.preventDefault();
         if (activeSection.value.kind === 'gallery') {

@@ -439,6 +439,21 @@ describe('DrivePhotos', () => {
     expect(w.emitted('clear-album')).toHaveLength(1);
   });
 
+  it('opens info on the physical I key but leaves modified keys alone', async () => {
+    vi.stubEnv('VITE_QSPACE_LAYOUT_SHORTCUTS_ENABLED', '1');
+    try {
+      const w = mountIt();
+      await flushPromises();
+      const root = w.get('[data-drive-photos]');
+      await root.trigger('keydown', { key: 'ш', code: 'KeyI', ctrlKey: true });
+      expect(w.find('[data-photo-panel]').exists()).toBe(false);
+      await root.trigger('keydown', { key: 'ш', code: 'KeyI' });
+      expect(w.get('[data-photo-panel]').attributes('data-panel-file')).toBe('f0');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('exposes focusFile(fileId) to update panelId and focus matching tile', async () => {
     const w = mountIt();
     await flushPromises();

@@ -212,6 +212,7 @@
 </template>
 
 <script lang="ts">
+import { shortcutKey, layoutShortcutsEnabled } from '../utils/shortcutKey';
 import ResourceLoader from '../components/ResourceLoader.vue';
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { confirmRestoreRevision } from '../composables/appDialog';
@@ -743,7 +744,8 @@ export default defineComponent({
     }
 
     function onEditorKeydown(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && role.value !== 'read') {
+      if (layoutShortcutsEnabled() && (event.altKey || event.shiftKey || event.defaultPrevented)) return;
+      if ((event.ctrlKey || event.metaKey) && shortcutKey(event) === 's' && role.value !== 'read') {
         event.preventDefault();
         void save();
       }

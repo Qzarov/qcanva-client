@@ -721,6 +721,8 @@ import TextDocumentSlashMenu from '../components/TextDocumentSlashMenu.vue';
 import TextDocumentMentionMenu from '../components/TextDocumentMentionMenu.vue';
 import TextDocumentBubbleMenu from '../components/TextDocumentBubbleMenu.vue';
 import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Code2, Columns3, Copy, Download, ExternalLink, FileText, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, RotateCcw, Rows3, Save, Trash2, Undo2, Unlink } from '@lucide/vue';
+import { handleLayoutShortcut } from '../text-documents/layout-shortcuts';
+import { layoutShortcutsEnabled, shortcutKey } from '../utils/shortcutKey';
 import { safeFileName } from '../dashboard/archive';
 import { displayFileName, isMarkdownFile } from '../dashboard/thumb-kinds';
 import { markdownMetaEnabled } from '../documents/markdown-meta-enabled';
@@ -2010,9 +2012,9 @@ export default defineComponent({
             closeLinkEditorOnDocumentInput();
             return false;
           },
-          keydown: () => {
+          keydown: (view, event) => {
             closeLinkEditorOnDocumentInput();
-            return false;
+            return handleLayoutShortcut(view, event);
           },
           /**
            * Refuses the browser's own "drag this selection" behaviour:
@@ -2497,7 +2499,7 @@ export default defineComponent({
         || Boolean(currentUploadConflictDialog?.value)
       ) return;
       if (event.altKey || event.shiftKey) return;
-      if ((event.ctrlKey || event.metaKey) && ((event.key || '').toLowerCase() === 's' || event.code === 'KeyS')) {
+      if ((event.ctrlKey || event.metaKey) && (layoutShortcutsEnabled() ? shortcutKey(event) === 's' : (event.key || '').toLowerCase() === 's' || event.code === 'KeyS')) {
         if (canEditSource.value) {
           event.preventDefault();
           if (isSourceDirty.value && !sourceSaving.value && !sourceLoading.value && !sourceLoadError.value) {

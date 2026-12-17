@@ -216,6 +216,7 @@
 </template>
 
 <script lang="ts">
+import { shortcutKey, layoutShortcutsEnabled } from '../../utils/shortcutKey';
 import type { DashboardSection } from '../../dashboard/navigation';
 
 export interface ExplorerPathSegment {
@@ -440,7 +441,8 @@ function selectAlbumViewMode(mode: AlbumViewMode) {
 }
 
 function onWindowKeydown(event: KeyboardEvent) {
-  if ((event.ctrlKey || event.metaKey) && (event.key.toLowerCase() === 'k' || event.code === 'KeyK')) {
+  if (layoutShortcutsEnabled() && (event.altKey || event.shiftKey || event.defaultPrevented)) return;
+  if ((event.ctrlKey || event.metaKey) && (shortcutKey(event) === 'k' || (!layoutShortcutsEnabled() && event.code === 'KeyK'))) {
     event.preventDefault();
     void inlineSearchRef.value?.focus();
   }
