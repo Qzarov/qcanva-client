@@ -592,7 +592,7 @@
                 {{ locale === 'ru' ? 'Искать везде' : 'Search everywhere' }}
               </button>
             </div>
-            <div class="dash-grid" v-show="explorerViewMode !== 'table'">
+            <div v-align-row-previews class="dash-grid" v-show="explorerViewMode !== 'table'">
               <DashboardFolderResourceGrid
                 :items="homeRootItems"
                 :selected-keys="selectedKeys"
@@ -704,7 +704,7 @@
                     {{ locale === 'ru' ? 'Искать везде' : 'Search everywhere' }}
                   </button>
                 </div>
-                <div class="dash-grid" v-show="explorerViewMode !== 'table'">
+                <div v-align-row-previews class="dash-grid" v-show="explorerViewMode !== 'table'">
                   <DashboardFolderResourceGrid
                     :items="activeFolder.items"
                     :selected-keys="selectedKeys"
@@ -1383,6 +1383,7 @@
 </template>
 
 <script lang="ts">
+import { vAlignRowPreviews } from '../directives/alignRowPreviews';
 import { shortcutKey, layoutShortcutsEnabled } from '../utils/shortcutKey';
 import { ChevronDown, ChevronUp, File as FileIcon, Folder, Plus, SlidersHorizontal, Users, UsersRound } from '@lucide/vue';
 import { defineAsyncComponent, defineComponent, ref, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type Ref } from 'vue';
@@ -1652,7 +1653,7 @@ const DASHBOARD_PULL_THRESHOLD = 72;
 const RECENT_RESOURCES_LIMIT = 12;
 
 export default defineComponent({
-  directives: { hint: vHint },
+  directives: { hint: vHint, alignRowPreviews: vAlignRowPreviews },
   components: {
     DashboardSidebar,
     ExplorerHeadroomBar,

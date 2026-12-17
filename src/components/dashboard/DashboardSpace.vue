@@ -178,7 +178,7 @@
             </div>
           </div>
 
-          <div v-if="shown.length" class="dash-grid" data-space-feed>
+          <div v-if="shown.length" v-align-row-previews class="dash-grid" data-space-feed>
           <template v-for="item in shown" :key="item.key">
             <!-- A QCanva document: its own card, picture and icon. -->
             <article
@@ -384,6 +384,7 @@
 </template>
 
 <script setup lang="ts">
+import { vAlignRowPreviews } from '../../directives/alignRowPreviews';
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { ChevronRight, File as FileIcon, Folder, Image as ImageIcon, Play, Plus, Users, Video } from '@lucide/vue';
 import { textDocuments } from '../../api/client';
