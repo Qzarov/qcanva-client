@@ -365,6 +365,7 @@ const VIEWPORTS = [
   { width: 390, height: 844, name: '390px portrait' },
   { width: 430, height: 932, name: '430px portrait' },
   { width: 844, height: 390, name: '390px landscape' },
+  { width: 568, height: 320, name: '320px landscape' },
 ];
 
 for (const vp of VIEWPORTS) {
@@ -381,17 +382,25 @@ for (const vp of VIEWPORTS) {
     expect(backBox?.width).toBeGreaterThanOrEqual(36);
     expect(backBox?.height).toBeGreaterThanOrEqual(36);
 
-    // 2. Undo/Redo are stacked at the left edge across orientations.
+    // 2. The right-side history controls must leave chat and the bottom bar usable.
     const undoBtn = page.locator('.canvas-topbar-undo');
     const redoBtn = page.locator('.canvas-topbar-redo');
     await expect(undoBtn).toBeVisible();
     await expect(redoBtn).toBeVisible();
-    const [undo, redo] = await Promise.all([undoBtn.boundingBox(), redoBtn.boundingBox()]);
-    expect(undo!.x).toBeGreaterThanOrEqual(0);
-    expect(undo!.x).toBeLessThan(vp.width / 4);
-    expect(Math.abs(undo!.x - redo!.x)).toBeLessThan(1);
-    expect(undo!.y + undo!.height).toBeLessThanOrEqual(redo!.y);
-    expect(Math.abs((undo!.y + redo!.y + redo!.height) / 2 - vp.height / 2)).toBeLessThan(32);
+    const chatBtn = page.locator('.canvas-side-chat');
+    await expect(chatBtn).toBeVisible();
+    const [undo, redo, chat] = await Promise.all([undoBtn.boundingBox(), redoBtn.boundingBox(), chatBtn.boundingBox()]);
+    for (const box of [undo!, redo!]) {
+      expect(box.x).toBeGreaterThanOrEqual(vp.width * 0.75);
+      expect(box.x + box.width).toBeLessThanOrEqual(vp.width);
+      expect(box.y).toBeGreaterThanOrEqual(chat!.y + chat!.height);
+    }
+    if (vp.width < vp.height) {
+      expect(Math.abs(undo!.x - redo!.x)).toBeLessThan(1);
+      expect(undo!.y + undo!.height).toBeLessThanOrEqual(redo!.y);
+    } else {
+      expect(undo!.y + undo!.height <= redo!.y || undo!.x + undo!.width <= redo!.x).toBe(true);
+    }
     await expect(page.locator('.canvas-topbar').getByTestId('mobile-plugin-settings')).toBeVisible();
 
     // 3. Bottom modebar has 4 buttons and fits without horizontal overflow
@@ -404,6 +413,7 @@ for (const vp of VIEWPORTS) {
     expect(modebarBox).toBeTruthy();
     if (modebarBox) {
       expect(modebarBox.width).toBeLessThanOrEqual(vp.width + 1);
+      expect(Math.max(undo!.y + undo!.height, redo!.y + redo!.height)).toBeLessThanOrEqual(modebarBox.y);
     }
 
     // 4. Tap '+' Add button to open the bottom sheet

@@ -1,3 +1,5 @@
+.canvas-side-history { display: none; }
+
 /* One surface for the canvas controls, including in glass mode. */
 .canvas-view .canvas-topbar.canvas-header {
   height: calc(48px + env(safe-area-inset-top, 0px));
@@ -147,16 +149,24 @@
     padding-bottom: max(6px, env(safe-area-inset-bottom));
   }
   .canvas-header #canvas-action-menu [data-testid="canvas-plugin-settings"] { display: none; }
-  .canvas-side-history {
+  /* Anchor the chat at mid-height and reserve enough space for both arrows
+     below it, including the drawing tray when open. */
+  .canvas-view:has(.canvas-side-history) {
+    --side-history-height: 96px;
+    --side-chat-center: min(50%, calc(100% - var(--canvas-toolbar-height) - var(--side-tray, 0px) - var(--side-history-height) - 38px));
+  }
+  .canvas-view:has(.mobile-draw-panel) { --side-tray: 78px; }
+  .canvas-view .canvas-side-history {
+    display: flex;
     position: absolute;
-    left: calc(12px + env(safe-area-inset-left, 0px));
-    top: 50%;
-    transform: translateY(-50%);
+    right: calc(12px + env(safe-area-inset-right, 0px));
+    top: calc(var(--side-chat-center, 50%) + 30px);
     flex-direction: column;
     gap: 8px;
     z-index: 90;
   }
-  .canvas-side-history button {
+  .canvas-view .canvas-side-history button {
+    display: inline-flex;
     width: 44px;
     height: 44px;
     border-radius: 50%;
@@ -165,6 +175,10 @@
     box-shadow: var(--ui-glass-surface-shadow);
     backdrop-filter: blur(var(--ui-glass-blur));
     color: var(--ui-text);
+  }
+  .canvas-view .canvas-side-history button:disabled {
+    opacity: 1;
+    color: var(--ui-text-secondary);
   }
   .canvas-side-history button:active:not(:disabled) { background: var(--ui-surface-subtle); }
   .canvas-header #canvas-action-menu button { min-height: 44px; }
@@ -176,10 +190,12 @@
   .canvas-view .canvas-header.canvas-topbar :is(.topbar-title,.topbar-title-ro) { padding-inline: 2px; font-size: 13px; }
 }
 
-/* Keep a full touch target between the plugin strip and the drawing tray. */
-@media (max-height: 330px) and (orientation: landscape) {
-  .canvas-view .mobile-plugin-bar { left: calc(64px + env(safe-area-inset-left, 0px)); }
+/* On short screens put the two arrows side by side beneath the chat. */
+@media (max-height: 440px) and (orientation: landscape) {
+  .canvas-view:has(.mobile-draw-panel):has(.canvas-side-history) { --side-history-height: 44px; }
+  .canvas-view:has(.mobile-draw-panel) .canvas-side-history { flex-direction: row; }
 }
-@media (max-height: 380px) and (orientation: landscape) {
-  .canvas-view:has(.mobile-draw-panel) .canvas-side-history { display: none !important; }
+@media (max-height: 360px) and (orientation: landscape) {
+  .canvas-view:has(.canvas-side-history) { --side-history-height: 44px; }
+  .canvas-view .canvas-side-history { flex-direction: row; }
 }

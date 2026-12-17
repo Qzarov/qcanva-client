@@ -110,7 +110,7 @@
       <div
         v-if="role !== 'read' && !menuOpen && !showPlugins && !addSheetOpen && !showSyncEvents && !searchOpen
           && !showHistory && !showShare && !chatOpen && !pickingNodeForChat && !diceOpen && !drawMobilePopup"
-        class="canvas-side-history mobile-only"
+        class="canvas-side-history"
         @pointerdown.stop
       >
         <button
@@ -2278,7 +2278,7 @@ export default defineComponent({
 }
 @media (max-width: 640px), (max-height: 500px) and (orientation: landscape) {
   .canvas-side-ruler { display: none; }
-  .canvas-side-chat { width: 44px; height: 44px; }
+  .canvas-side-chat { top: var(--side-chat-center, 50%); width: 44px; height: 44px; }
   .chat-drawer { z-index: 203; }
 }
 </style>
