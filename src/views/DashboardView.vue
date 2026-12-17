@@ -1485,7 +1485,8 @@ import { uploadClientPreviewForItems } from '../api/clientMediaUpload';
 import DashboardYandexDisk from '../components/dashboard/DashboardYandexDisk.vue';
 import PhotoViewer, { type ViewerMediaItem } from '../components/photos/PhotoViewer.vue';
 import { encodeFileSourceKey, registerMarkdownFileSource, type MarkdownViewerItem } from '../composables/useMarkdownFileSource';
-import { downloadMarkdownBlob, fetchMarkdownTextFromUrl, isFileBytesUnavailableError, renderMarkdownForEditor } from '../documents/markdown-viewer';
+import { downloadMarkdownBlob, fetchMarkdownTextFromUrl, isFileBytesUnavailableError } from '../documents/markdown-viewer';
+import { importMarkdownContent } from '../documents/import-markdown';
 import { useToast } from '../composables/useToast';
 import DashboardSpace, { type SpaceMediaViewerItem } from '../components/dashboard/DashboardSpace.vue';
 import DashboardTrash from '../components/dashboard/DashboardTrash.vue';
@@ -5579,7 +5580,7 @@ export default defineComponent({
       const ownedFolderId = candidate && ownResourceFolders.value.some((f) => f.id === candidate) ? candidate : undefined;
       const folderId = await resolveCreateFolderId(ownedFolderId);
       const created = await textDocuments.create({ title, folderId });
-      await textDocuments.replaceContent(created.id, { html: renderMarkdownForEditor(content) });
+      await importMarkdownContent(created.id, content);
       rememberCreatedResource('text-document', created);
       recordDashboardReturnOrigin();
       router.push(`/docs/${created.slug || created.id}`);
@@ -6274,7 +6275,7 @@ export default defineComponent({
           } else if (kind === 'markdown') {
             const doc = await runAction('import-text-document', async () => {
               const created = await textDocuments.create({ title, folderId: target });
-              await textDocuments.replaceContent(created.id, { html: renderMarkdownForEditor(text) });
+              await importMarkdownContent(created.id, text);
               return created;
             }, t('importedNamed').replace('{title}', title));
             if (doc) opened.push(`/docs/${doc.slug || doc.id}`);

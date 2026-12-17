@@ -132,12 +132,15 @@
             v-if="!isFileMode || Boolean(fileSource)"
             type="button"
             class="btn-ghost text-doc-download-btn"
-            :title="t('download')"
-            :aria-label="t('download')"
+            :title="!showMarkdownExport ? t('download') : t('exportMarkdown')"
+            :aria-label="!showMarkdownExport ? t('download') : t('exportMarkdown')"
+            :disabled="exportingMarkdown"
+            :class="{ 'text-doc-export-md': showMarkdownExport }"
             data-text-doc-file-download
             @click="onFileDownload"
           >
             <Download :size="17" aria-hidden="true" />
+            <span v-if="showMarkdownExport" aria-hidden="true">.md</span>
           </button>
           <!-- Fullscreen width (web only): drops the 920px reading cap so the
                document fills the space beside the outline panel - or the whole
@@ -173,6 +176,7 @@
             :file-mode="isFileMode"
             :can-download="!isFileMode || Boolean(fileSource)"
             :can-import="canImportFile"
+            :downloading="exportingMarkdown"
             @toggle="toggleDocMenu"
             @close="closeDocMenu"
             @share="openAccessFromDocMenu"
@@ -719,6 +723,7 @@ import TextDocumentBubbleMenu from '../components/TextDocumentBubbleMenu.vue';
 import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Code2, Columns3, Copy, Download, ExternalLink, FileText, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, RotateCcw, Rows3, Save, Trash2, Undo2, Unlink } from '@lucide/vue';
 import { safeFileName } from '../dashboard/archive';
 import { displayFileName, isMarkdownFile } from '../dashboard/thumb-kinds';
+import { markdownMetaEnabled } from '../documents/markdown-meta-enabled';
 import { downloadMarkdownBlob, extractMarkdownErrorInfo, renderMarkdownForEditor } from '../documents/markdown-viewer';
 import {
   decodeFileSourceKey,
@@ -2149,6 +2154,16 @@ export default defineComponent({
       }
     });
 
+    const showMarkdownExport = !isFileMode && markdownMetaEnabled();
+    const exportingMarkdown = ref(false);
+    function exportName(name: string) {
+      const filename = safeFileName(name, t('untitledDocument'));
+      return showMarkdownExport ? filename.replace(/\.markdown$/i, '.md') : filename;
+    }
+    function exportNeedsSync() {
+      return pendingUpdatesCount.value > 0 || Boolean(syncIssue.value);
+    }
+
     async function onFileDownload() {
       if (isFileMode) {
         if (!fileSource.value) return;
@@ -2164,15 +2179,26 @@ export default defineComponent({
         return;
       }
       if (sourceHasLoaded.value && isSourceDirty.value) {
-        downloadMarkdownBlob(sourceDraftContent.value, safeFileName(title.value, t('untitledDocument')));
+        downloadMarkdownBlob(sourceDraftContent.value, exportName(title.value));
         return;
       }
+      if (exportingMarkdown.value) return;
+      if (showMarkdownExport && exportNeedsSync()) {
+        showToast(t('exportMarkdownPending'), 'info');
+        return;
+      }
+      exportingMarkdown.value = showMarkdownExport;
       try {
         const res = await textDocuments.getMarkdown(resolvedId.value);
-        const filename = safeFileName(title.value || res?.title, t('untitledDocument'));
-        downloadMarkdownBlob(res?.markdown ?? '', filename);
+        if (showMarkdownExport && (exportNeedsSync() || res.revision < currentRevision.value)) {
+          showToast(t('exportMarkdownPending'), 'info');
+          return;
+        }
+        downloadMarkdownBlob(res?.markdown ?? '', exportName(title.value || res?.title));
       } catch (err) {
         showToast(err instanceof Error && err.message ? err.message : t('driveDownloadLinkFailed'), 'error');
+      } finally {
+        exportingMarkdown.value = false;
       }
     }
 
@@ -3400,6 +3426,8 @@ export default defineComponent({
       fileSource,
       fileLoadError,
       fileConverting,
+      showMarkdownExport,
+      exportingMarkdown,
       onFileDownload,
       onImportFileAsDocument,
       downloadFileFromDocMenu,

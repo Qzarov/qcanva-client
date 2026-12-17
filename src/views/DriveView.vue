@@ -151,7 +151,8 @@ import { useI18n } from '../composables/useI18n';
 import { useToast } from '../composables/useToast';
 import DriveFileProperties from '../components/DriveFileProperties.vue';
 import { encodeFileSourceKey, registerMarkdownFileSource } from '../composables/useMarkdownFileSource';
-import { fetchMarkdownTextFromUrl, isFileBytesUnavailableError, renderMarkdownForEditor } from '../documents/markdown-viewer';
+import { fetchMarkdownTextFromUrl, isFileBytesUnavailableError } from '../documents/markdown-viewer';
+import { importMarkdownContent } from '../documents/import-markdown';
 import DriveUploadPanel from '../components/DriveUploadPanel.vue';
 import DriveUploadOverlay from '../components/DriveUploadOverlay.vue';
 import DriveHeader from '../components/DriveHeader.vue';
@@ -255,7 +256,7 @@ function openDriveMarkdownFile(item: DriveItem, options: { allowImport: boolean 
           openAsDocumentMode: 'import' as const,
           openAsDocument: async (content: string, title: string) => {
             const created = await textDocuments.create({ title, folderId: null });
-            await textDocuments.replaceContent?.(created.id, { html: renderMarkdownForEditor(content) });
+            await importMarkdownContent(created.id, content);
             router.push({ path: `/docs/${created.slug || created.id}`, query: { from: origin } });
           },
         }
