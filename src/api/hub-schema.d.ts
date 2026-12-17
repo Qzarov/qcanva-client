@@ -2627,7 +2627,7 @@ export interface paths {
         delete: operations["McpTokensController_revoke"];
         options?: never;
         head?: never;
-        patch: operations["McpTokensController_rename"];
+        patch: operations["McpTokensController_update"];
         trace?: never;
     };
     "/api/me/plan": {
@@ -4919,7 +4919,6 @@ export interface components {
         PathDto: Record<string, never>;
         RegisterDto: Record<string, never>;
         RenameDto: Record<string, never>;
-        RenameMcpTokenDto: Record<string, never>;
         ReorderFoldersDto: Record<string, never>;
         ReplaceTextDocumentContentDto: Record<string, never>;
         ReserveWishlistDto: Record<string, never>;
@@ -5144,6 +5143,15 @@ export interface components {
         UpdateCanvasDto: Record<string, never>;
         UpdateDocumentDto: Record<string, never>;
         UpdateHistoryAccessDto: Record<string, never>;
+        UpdateMcpTokenDto: {
+            actions: string[];
+            /** Format: date-time */
+            expectedExpiresAt: string;
+            /** @enum {number} */
+            extendByDays: 7 | 30 | 90 | 365;
+            name: string;
+            scope: Record<string, never>;
+        };
         UpdatePlanDto: Record<string, never>;
         UpdateRulerSettingsDto: Record<string, never>;
         UpdateShareGrantDto: {
@@ -11007,6 +11015,8 @@ export interface operations {
                     "application/json": {
                         tokens: {
                             actions: string[];
+                            canEdit: boolean;
+                            canExtend: boolean;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -11047,6 +11057,8 @@ export interface operations {
                     "application/json": {
                         record: {
                             actions: string[];
+                            canEdit: boolean;
+                            canExtend: boolean;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -11085,6 +11097,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         actions: string[];
+                        canEdit: boolean;
+                        canExtend: boolean;
                         /** Format: date-time */
                         createdAt: string;
                         /** Format: date-time */
@@ -11103,7 +11117,7 @@ export interface operations {
             };
         };
     };
-    McpTokensController_rename: {
+    McpTokensController_update: {
         parameters: {
             query?: never;
             header?: never;
@@ -11114,7 +11128,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RenameMcpTokenDto"];
+                "application/json": components["schemas"]["UpdateMcpTokenDto"];
             };
         };
         responses: {
@@ -11125,6 +11139,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         actions: string[];
+                        canEdit: boolean;
+                        canExtend: boolean;
                         /** Format: date-time */
                         createdAt: string;
                         /** Format: date-time */

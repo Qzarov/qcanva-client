@@ -759,7 +759,16 @@ export type McpTokenResourceType = 'canvas' | 'html-document' | 'text-document' 
 export type McpTokenScopeInput =
   | { kind: 'all' }
   | { kind: 'limited'; folders: string[]; resources: { type: McpTokenResourceType; id: string }[] };
+export type McpTokenPatch = {
+  name?: string;
+  actions?: McpTokenAction[];
+  scope?: McpTokenScopeInput;
+  extendByDays?: number;
+  expectedExpiresAt?: string;
+};
 export type McpTokenRecord = {
+  canEdit?: boolean;
+  canExtend?: boolean;
   id: string;
   name: string;
   tokenPrefix: string;
@@ -785,6 +794,8 @@ export const mcpTokens = {
     request<{ token: string; record: McpTokenRecord }>('/mcp-tokens', { method: 'POST', body: JSON.stringify(input) }),
   rename: (id: string, name: string) =>
     request<McpTokenRecord>(`/mcp-tokens/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
+  update: (id: string, patch: McpTokenPatch) =>
+    request<McpTokenRecord>(`/mcp-tokens/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   revoke: (id: string) => request<McpTokenRecord>(`/mcp-tokens/${id}`, { method: 'DELETE' }),
 };
 

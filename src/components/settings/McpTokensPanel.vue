@@ -29,20 +29,25 @@
       </div>
     </section>
 
-    <form v-if="form" class="mcp-card mcp-form" data-mcp-form @submit.prevent="issue">
-      <h2>{{ t('mcpIssueToken') }}</h2>
+    <form v-if="form" class="mcp-card mcp-form" data-mcp-form ref="formEl" @submit.prevent="submit">
+      <h2>{{ t(editing ? 'mcpEditTitle' : 'mcpIssueToken') }}</h2>
+      <small v-if="editing" class="mcp-note">{{ editing.tokenPrefix }}… · {{ t('mcpEditHint') }}</small>
 
       <label class="mcp-field">
         <span class="mcp-label">{{ t('mcpTokenName') }}</span>
         <input v-model="form.name" class="dashboard-modal-input" maxlength="80" :placeholder="t('mcpTokenNamePlaceholder')" data-mcp-name required />
       </label>
 
-      <McpAccessFields :form="form" />
+      <McpAccessFields :form="form" :editing="editing" />
+      <p v-if="editing" class="mcp-meta" data-mcp-expiry>
+        {{ t('mcpExpires') }} {{ formatDate(editing.expiresAt) }}
+        <strong v-if="form.days">→ {{ formatDate(new Date(Date.parse(editing.expiresAt) + form.days * 86400000).toISOString()) }}</strong>
+      </p>
 
       <p v-if="formError" class="mcp-error" role="alert">{{ formError }}</p>
       <div class="mcp-row-actions">
-        <button type="button" class="btn-ghost" @click="form = null">{{ t('cancel') }}</button>
-        <button type="submit" class="btn-primary" :disabled="issuing" data-mcp-submit>{{ t('mcpCreate') }}</button>
+        <button type="button" class="btn-ghost" :disabled="issuing" @click="cancelForm">{{ t('cancel') }}</button>
+        <button type="submit" class="btn-primary" :disabled="issuing || !form.name.trim() || (!!editing && !changed)" data-mcp-submit>{{ t(editing ? 'save' : 'mcpCreate') }}</button>
       </div>
     </form>
 
@@ -70,8 +75,9 @@
           <span>{{ t('mcpExpires') }} {{ formatDate(token.expiresAt) }}</span>
           <span>{{ token.lastUsedAt ? `${t('mcpLastUsed')} ${formatDateTime(token.lastUsedAt)}` : t('mcpNeverUsed') }}</span>
         </p>
-        <div v-if="token.status === 'active'" class="mcp-row-actions">
-          <button type="button" class="btn-ghost btn-sm" @click="rename(token)">{{ t('mcpRename') }}</button>
+        <div v-if="token.status === 'active' && !form && !issued" class="mcp-row-actions">
+          <button v-if="editEnabled && token.canEdit === true" type="button" class="btn-ghost btn-sm" :data-mcp-edit="token.id" @click="edit(token)">{{ t('mcpEdit') }}</button>
+          <button v-else type="button" class="btn-ghost btn-sm" @click="rename(token)">{{ t('mcpRename') }}</button>
           <button type="button" class="btn-ghost btn-sm mcp-danger" :data-mcp-revoke="token.id" @click="revoke(token)">{{ t('mcpRevoke') }}</button>
         </div>
       </article>
@@ -80,12 +86,12 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref } from 'vue';
 import { Copy, FileText, Folder as FolderIcon, Plus } from '@lucide/vue';
 import {
   mcpTokens,
   type McpTokenAction,
-  type McpTokenRecord,
+  type McpTokenRecord, type McpTokenPatch,
 } from '../../api/client';
 import McpAccessFields from './McpAccessFields.vue';
 import { ACTIONS, accessGrant, newAccess, type McpAccess } from './mcpAccess';
@@ -135,13 +141,59 @@ async function load() {
   }
 }
 
+const editEnabled = import.meta.env.VITE_QSPACE_MCP_TOKEN_EDIT_ENABLED === '1';
+const editing = ref<McpTokenRecord | null>(null);
+const formEl = ref<HTMLFormElement | null>(null);
+
+function draft(token: McpTokenRecord) {
+  const scope = token.scope;
+  return {
+    name: token.name, actions: token.actions.filter(action => action !== 'read'),
+    scopeKind: scope.kind, days: 0,
+    folders: scope.kind === 'limited' ? scope.folders.map(folder => folder.id) : [],
+    resources: scope.kind === 'limited' ? scope.resources.map(({ type, id }) => ({ type, id })) : [],
+  };
+}
+
+function cancelForm() {
+  form.value = null;
+  editing.value = null;
+  formError.value = '';
+}
+
+async function edit(token: McpTokenRecord) {
+  editing.value = token;
+  form.value = draft(token);
+  formError.value = '';
+  await nextTick();
+  formEl.value?.scrollIntoView?.({ block: 'start' });
+}
+
+const changes = computed(() => {
+  const token = editing.value;
+  const value = form.value;
+  const patch: McpTokenPatch = {};
+  if (!token || !value) return patch;
+  const grant = accessGrant(value);
+  const old = accessGrant(draft(token));
+  if (value.name.trim() !== token.name) patch.name = value.name.trim();
+  if (grant && JSON.stringify(grant.actions) !== JSON.stringify(old?.actions)) patch.actions = grant.actions;
+  if (grant && JSON.stringify(grant.scope) !== JSON.stringify(old?.scope)) patch.scope = grant.scope;
+  if (token.canExtend && value.days) {
+    patch.extendByDays = value.days;
+    patch.expectedExpiresAt = token.expiresAt;
+  }
+  return patch;
+});
+const changed = computed(() => Object.keys(changes.value).length > 0 || (form.value && !accessGrant(form.value)));
+
 function openForm() {
   formError.value = '';
   form.value = { name: '', ...newAccess(['edit', 'create']) };
 }
 
-async function issue() {
-  if (!form.value) return;
+async function submit() {
+  if (!form.value || issuing.value) return;
   const value = form.value;
   const grant = accessGrant(value);
   if (!grant) {
@@ -151,6 +203,14 @@ async function issue() {
   issuing.value = true;
   formError.value = '';
   try {
+    if (editing.value) {
+      if (!changed.value) return;
+      const updated = await mcpTokens.update(editing.value.id, changes.value);
+      tokens.value = tokens.value.map(token => token.id === updated.id ? updated : token);
+      cancelForm();
+      toast.show(t('mcpUpdated'), 'success');
+      return;
+    }
     issued.value = await mcpTokens.issue({
       name: value.name.trim(),
       ...grant,
@@ -158,7 +218,12 @@ async function issue() {
     form.value = null;
     await load();
   } catch (error) {
-    formError.value = error instanceof Error && error.message ? error.message : t('mcpIssueFailed');
+    if (editing.value && (error as { status?: number })?.status === 409) {
+      formError.value = t('mcpConflict');
+      await load().catch(() => undefined);
+    } else {
+      formError.value = error instanceof Error && error.message ? error.message : t(editing.value ? 'mcpUpdateFailed' : 'mcpIssueFailed');
+    }
   } finally {
     issuing.value = false;
   }
@@ -199,6 +264,7 @@ onMounted(load);
 /* Liquid Glass, like the rest of the settings page: cards are glass without
    blur (the page header and the menus are the blurred layer), fields and
    pills are inset glass panes, the chosen segment is accent glass. */
+.mcp-form { scroll-margin-block-start: calc(76px + env(safe-area-inset-top, 0px)); }
 .mcp-panel { display: grid; gap: 14px; }
 .mcp-note { flex-basis: 100%; color: var(--ui-text-secondary); }
 .mcp-label { font-size: 11px; font-weight: 600; color: var(--ui-text-secondary); text-transform: uppercase; letter-spacing: 0.05em; }
