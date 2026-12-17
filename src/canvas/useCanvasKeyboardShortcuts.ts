@@ -1,3 +1,4 @@
+import { layoutShortcutsEnabled, shortcutKey } from '../utils/shortcutKey';
 interface CanvasKeyboardOptions {
   rulerActive: () => boolean;
   isEditableTarget: (target: EventTarget | null) => boolean;
@@ -34,33 +35,36 @@ export function useCanvasKeyboardShortcuts(options: CanvasKeyboardOptions) {
       return;
     }
 
-    const modifier = event.ctrlKey || event.metaKey;
-    if (modifier && event.key === 'z' && !event.shiftKey) {
+    const physical = layoutShortcutsEnabled();
+    const modifier = (event.ctrlKey || event.metaKey) && !(physical && event.altKey);
+    const key = physical ? shortcutKey(event) : event.key;
+    const plain = modifier && !(physical && event.shiftKey);
+    if (modifier && key === 'z' && !event.shiftKey) {
       event.preventDefault();
       options.undo();
       return;
     }
-    if (modifier && (event.key === 'Z' || (event.key === 'z' && event.shiftKey))) {
+    if (modifier && (key === 'Z' || (key === 'z' && event.shiftKey))) {
       event.preventDefault();
       options.redo();
       return;
     }
-    if (modifier && event.key === 'c' && options.canCopy()) {
+    if (plain && key === 'c' && options.canCopy()) {
       event.preventDefault();
       options.copySelection();
       return;
     }
-    if (modifier && event.key === 'v' && options.canPaste()) {
+    if (plain && key === 'v' && options.canPaste()) {
       event.preventDefault();
       options.pasteSelection();
       return;
     }
-    if (modifier && event.key.toLowerCase() === 'd' && options.canDuplicate()) {
+    if (plain && key.toLowerCase() === 'd' && options.canDuplicate()) {
       event.preventDefault();
       options.duplicateSelection();
       return;
     }
-    if (modifier && event.key === 'a') {
+    if (plain && key === 'a') {
       event.preventDefault();
       options.selectAll();
       return;

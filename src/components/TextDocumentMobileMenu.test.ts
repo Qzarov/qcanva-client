@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import TextDocumentMobileMenu from './TextDocumentMobileMenu.vue';
 
 describe('TextDocumentMobileMenu', () => {
@@ -32,12 +32,15 @@ describe('TextDocumentMobileMenu', () => {
     wrapper.unmount();
   });
 
-  it('shows download action when canDownload is true in normal mode', async () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+  it.each([undefined, '1'])('shows download action in normal mode with flag %s', async flag => {
+    vi.stubEnv('VITE_QSPACE_MARKDOWN_META_ENABLED', flag);
     const hubMenu = mount(TextDocumentMobileMenu, {
       props: { open: true, isOwner: false, fileMode: false, canDownload: true },
     });
     const buttons = Array.from(document.querySelectorAll<HTMLElement>('.text-doc-menu-item'));
     expect(buttons).toHaveLength(3);
+    expect(buttons[2]?.textContent?.includes('Markdown (.md)')).toBe(flag === '1');
     buttons[2]?.click();
     await nextTick();
     expect(hubMenu.emitted('download-file')).toHaveLength(1);

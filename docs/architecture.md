@@ -1,4 +1,4 @@
-> Сверено с `dev` @ 6419f28 + `feat/mcp-oauth`, 2026-12-14.
+> Сверено с `dev` @ d7dade0 + `deploy/telegram-stand`, 2026-12-17.
 
 # Архитектура веб-клиента QCanva (qcanva-client)
 
@@ -17,6 +17,7 @@
 | Путь маршрута | Имя маршрута | Компонент представления | Ограничения и Guards |
 |---|---|---|---|
 | `/login` | `login` | `src/views/LoginView.vue` | Публичный |
+| `/auth/telegram/callback` | `telegramCallback` | `src/views/TelegramCallback.vue` | Публичный, Telegram OIDC |
 | `/register` | `register` | `src/views/RegisterView.vue` | Публичный |
 | `/` | `landing` | `src/views/LandingView.vue` | Публичный |
 | `/dashboard` | `dashboard` | `src/views/DashboardView.vue` | Доступен гостям (публичный режим) и пользователям |
@@ -40,6 +41,7 @@
 | `/canvas/:id` | `canvas` | `src/views/CanvasView.vue` | Публичный (проверка прав и AccessGate внутри) |
 
 ### Хуки маршрутизатора и ремонтирование
+- **Telegram OIDC**. `src/utils/telegramAuth.ts` хранит одноразовые state, PKCE verifier (S256), режим, идентификатор текущего пользователя и локальный путь в sessionStorage на 10 минут. До создания роутера captureCallback убирает параметры из адреса. После проверки состояния и пользователя `src/api/telegram.ts` передаёт код и verifier хабу для входа или привязки. На Android кнопки скрыты.
 
 - **`router.beforeEach`**: Проверяет флаг `to.meta.requiresAuth`. Если токен отсутствует (`isAuthenticated() === false`), перенаправляет на `/login` с сохранением `redirect`-параметра.
 - **`router.afterEach`**: Сбрасывает базовый заголовок вкладки окна в `QCanva`. Если активна система вкладок (`tabsEnabled()`), регистрирует вкладку за текущим пользователем через `ensureTabsFor()` и активирует её через `showTab(to)`.
@@ -111,10 +113,10 @@
 - `src/components/dashboard/DashboardYandexDisk.vue`: просмотр и управление файлами и папками подключённого Яндекс Диска внутри дашборда.
 - `src/components/dashboard/DashboardViewToggle.vue`: строго иконочный переключатель режима отображения (`explorer`: плитка/таблица; `album`: лента/таблица).
 - `src/components/dashboard/InteractiveTemplatePicker.vue`: диалог выбора типа интерактивного шаблона или импорта персонажа из JSON.
-- `src/components/photos/DrivePhotos.vue`: контейнер Галереи в стиле macOS Photos (верхняя панель без стрелок навигации: «Квадраты/Пропорции», ползунок масштаба `72..280 px`, сегменты `Годы | Месяцы | Дни`, бейдж `(N ✕)`, `ⓘ`, `↑ Поделиться`, `♡ Избранное`, поиск по смыслу, контекстное меню группы и изменяемая по ширине панель свойств).
+- `src/components/photos/DrivePhotos.vue`: контейнер Галереи в стиле macOS Photos (верхняя панель без стрелок навигации: «Квадраты/Пропорции», ползунок масштаба `72..280 px`, сегменты `Годы | Месяцы | Дни`, бейдж `(N ✕)`, `ⓘ`, `↑ Поделиться`, `♡ Избранное`, поиск по смыслу, контекстное меню группы и изменяемая по ширине панель свойств). Стартовые вторичные запросы (`refreshSidebarCounts` со сводками и корзиной, `loadSpaces`) отложены до события `first-screen-ready` от `PhotosFeed` или таймаута `1500 мс`.
 - `src/components/photos/GallerySidebar.vue`, `src/components/photos/GalleryPeopleGrid.vue`: боковая панель Галереи (`Фото`, `Альбомы`, `Папки хранилища` с авто-подсветкой выбранного файла) и сетка портретов людей.
 - `src/components/photos/PhotosViewBar.vue`, `src/components/photos/usePhotosView.ts`: плавающая кнопка многоключевой сортировки и выбора подписей плиток, синхронизированная с Headroom.
-- `src/components/photos/PhotosFeed.vue`, `src/components/photos/photoGridLayout.ts`, `src/components/photos/groupTitle.ts`, `src/components/photos/PhotosGroupHead.vue`: виртуализированная стена фото (`gap: 2px`, режимы `square`/`ratio`, `Ctrl+wheel`/pinch zoom, спокойный одиночный клик без зелёной галочки, групповые галочки при `2+` выделенных, marquee и Group DnD).
+- `src/components/photos/PhotosFeed.vue`, `src/components/photos/photoGridLayout.ts`, `src/components/photos/thumbScheduler.ts`, `src/components/photos/thumbhashPlaceholder.ts`, `src/components/photos/groupTitle.ts`, `src/components/photos/PhotosGroupHead.vue`: виртуализированная стена фото (`gap: 2px`, режимы `square`/`ratio`, `Ctrl+wheel`/pinch zoom, спокойный одиночный клик без зелёной галочки, групповые галочки при `2+` выделенных, marquee и Group DnD). `photoGridLayout.ts` строит каркас раскладки по кускам `FEED_CHUNK_SIZE` (200) через `UnitData` (`count` + `chunks`) с рядами-плейсхолдерами и привязкой прокрутки `anchorAt`/`restoreAnchor` в том же кадре; `thumbScheduler.ts` (`createThumbScheduler`) управляет очередью превью (видимые → запас по направлению → запас против направления, лимит `THUMB_MAX_CONCURRENT = 6`, пауза при броске `THUMB_FLING_VELOCITY`, отмена вне окна и повтор с `THUMB_RETRY_DELAY_MS`); `thumbhashPlaceholder.ts` (`thumbhashDataUrl`) декодирует `thumbhash` в кэшируемые data-URL заглушки; `PhotosFeed.vue` эмитит `first-screen-ready` один раз за обновление ленты, когда все видимые плитки загружены или помечены недоступными.
 - `src/components/photos/PhotosScrubber.vue`: слайдер по датам/группам внутри ленты.
 - `src/components/photos/PhotosSearchGrid.vue`: плоская сетка результатов поиска (`photosApi.search`) без групп и слайдера.
 - `src/components/photos/PhotoPanel.vue`: панель свойств фото в стиле Liquid Glass (`photosApi.details/edit/albums`).

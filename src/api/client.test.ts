@@ -353,6 +353,18 @@ describe('textDocuments API client', () => {
     );
   });
 
+  it('puts the full Markdown into the newly created document', async () => {
+    const markdown = '# Title\n\n<!-- QSPACE-META\n{"version":1,"blocks":[]}\n-->';
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true, status: 200, json: async () => ({ changed: true, revision: 1, metaRevision: 1 }),
+    } as Response);
+    await textDocuments.putMarkdown('new/doc', { markdown });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:3001/api/text-documents/new%2Fdoc/markdown',
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ markdown }) }),
+    );
+  });
+
   it('gets markdown source without auth redirect on 401', async () => {
     const payload = {
       markdown: '---\nqspace_id: doc-1\n---\n\n# Title\n',

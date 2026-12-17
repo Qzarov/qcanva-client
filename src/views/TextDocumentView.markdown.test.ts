@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
 import { flushPromises, mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, textDocuments } from '../api/client';
 import { confirmDialog } from '../composables/appDialog';
 import { useI18n } from '../composables/useI18n';
+import * as markdownViewer from '../documents/markdown-viewer';
 import TextDocumentView from './TextDocumentView.vue';
 
 const push = vi.fn();
@@ -145,6 +146,10 @@ const SAMPLE_MD = [
   '# Heading',
   '',
   'Body paragraph.',
+  '',
+  '<!-- QSPACE-META',
+  '{"version":1,"blocks":[]}',
+  '-->',
 ].join('\n');
 
 async function mountView(role: 'owner' | 'edit' | 'read' = 'owner') {
@@ -716,6 +721,44 @@ describe('TextDocumentView Markdown source mode', () => {
       errorSpy.mockRestore();
       warnSpy.mockRestore();
     }
+  });
+
+  afterEach(() => { vi.unstubAllEnvs(); });
+  it('keeps the existing download label by default', async () => {
+    vi.stubEnv('VITE_QSPACE_MARKDOWN_META_ENABLED', undefined);
+    const wrapper = await mountView();
+    const button = wrapper.get('[data-text-doc-file-download]');
+    expect(button.text()).not.toContain('.md');
+    expect(button.attributes('aria-label')).toBe('Скачать');
+    wrapper.unmount();
+  });
+
+  it('warns instead of exporting pending edits', async () => {
+    vi.stubEnv('VITE_QSPACE_MARKDOWN_META_ENABLED', '1');
+    const wrapper = await mountView();
+    wrapper.vm.pendingUpdatesCount = 1;
+    await wrapper.get('[data-text-doc-file-download]').trigger('click');
+    expect(textDocuments.getMarkdown).not.toHaveBeenCalled();
+    expect(showToastMock).toHaveBeenCalledWith(expect.stringContaining('синхронизации'), 'info');
+    wrapper.unmount();
+  });
+
+  it('downloads markdown with frontmatter via getMarkdown', async () => {
+    vi.stubEnv('VITE_QSPACE_MARKDOWN_META_ENABLED', '1');
+    const downloadSpy = vi.spyOn(markdownViewer, 'downloadMarkdownBlob').mockImplementation(() => {});
+    const wrapper = await mountView('owner');
+
+    const button = wrapper.get('[data-text-doc-file-download]');
+    expect(button.text()).toContain('.md');
+    expect(button.attributes('aria-label')).toBe('Экспорт в Markdown (.md)');
+    await button.trigger('click');
+    await flushPromises();
+
+    expect(textDocuments.getMarkdown).toHaveBeenCalledWith('doc-1');
+    expect(downloadSpy).toHaveBeenCalledWith(SAMPLE_MD, 'Project notes');
+
+    downloadSpy.mockRestore();
+    wrapper.unmount();
   });
 
   it('keeps BubbleMenu instances mounted across editor <-> source toggles, blurs editor, and suppresses shouldShow in source mode', async () => {

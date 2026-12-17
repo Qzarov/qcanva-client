@@ -41,6 +41,7 @@
 </template>
 
 <script lang="ts">
+import { shortcutKey, layoutShortcutsEnabled } from '../utils/shortcutKey';
 import ResourceLoader from '../components/ResourceLoader.vue';
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { confirmDialog } from '../composables/appDialog';
@@ -219,10 +220,11 @@ export default defineComponent({
     // Ctrl+Z / Ctrl+Shift+Z (and Ctrl+Y) in setup mode. A text field keeps its
     // own undo while it has focus.
     const undoKeys = (event: KeyboardEvent) => {
+      if (layoutShortcutsEnabled() && (event.defaultPrevented || (event.target instanceof HTMLElement && event.target.isContentEditable))) return;
       if (mode.value !== 'setup' || readonly.value || !(event.ctrlKey || event.metaKey) || event.altKey) return;
       const target = event.target;
       if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
-      const key = event.key.toLowerCase();
+      const key = shortcutKey(event);
       if (key === 'z' && !event.shiftKey) { event.preventDefault(); undo(); }
       else if ((key === 'z' && event.shiftKey) || key === 'y') { event.preventDefault(); redo(); }
     };

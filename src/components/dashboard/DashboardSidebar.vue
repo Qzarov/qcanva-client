@@ -19,6 +19,7 @@
       @close-mobile="emit('close-mobile')"
     >
       <template #header>
+        <span class="sidebar-ice" aria-hidden="true" />
         <header class="dashboard-sidebar-header sb-header" data-sidebar-header>
           <button
             type="button"
@@ -29,6 +30,14 @@
             @click="onHomeBtnClick"
           >
             Q
+            <svg class="sidebar-sprig" viewBox="0 0 34 17" aria-hidden="true">
+              <path d="M2 13Q12 4 30 8" fill="none" stroke="#387568" stroke-width="1.6" />
+              <path d="M4 12 2 7l6 3-1-7 6 5 2-7 3 6 6-5-1 5 8-2-4 4 6 3-10-2-5 3 1-4-8 5 2-5Z" fill="#45967a" />
+              <path d="M4 10Q4 6 8 7Q10 2 15 5Q20 1 24 5Q29 4 31 8Q26 7 24 8Q21 10 17 7Q12 6 10 9Z" fill="#effaff" />
+              <circle cx="24" cy="9" r="2.5" fill="#cc5658" />
+              <circle cx="28" cy="11" r="2" fill="#ed7870" />
+              <circle cx="23.5" cy="8" r=".8" fill="#fff1dc" />
+            </svg>
           </button>
           <span class="sb-title dashboard-sidebar-label" data-sidebar-title>{{ sidebarTitle }}</span>
           <div class="sb-header-actions" data-sidebar-header-actions>
@@ -304,6 +313,23 @@
 
       <template #footer>
         <div class="sb-mode-switch-wrap">
+          <svg class="sidebar-snowbank" viewBox="0 0 264 22" preserveAspectRatio="none" aria-hidden="true">
+            <g fill="#aed3ed">
+              <path d="M0 9Q7 4 16 7C20 1 37 1 43 9Q53 6 59 13Q70 10 79 16Q87 15 96 20C88 22 70 20 59 21Q50 22 41 20C27 19 15 23 0 21Z"/>
+              <path d="M114 20Q119 15 127 17Q133 11 142 17Q149 16 154 20Q141 22 129 20Z"/>
+              <path d="M185 20Q194 16 202 17Q209 11 220 14Q226 6 237 10Q246 3 256 7Q260 5 264 6V21Q249 19 237 21Q224 22 214 20Q196 22 185 20Z"/>
+            </g>
+            <g fill="#f5fbff">
+              <path d="M0 8Q8 3 16 6C21 0 36 0 43 8Q54 5 59 12Q69 9 79 15Q88 14 96 20Q88 18 78 19Q69 16 59 18Q51 20 40 17C26 15 13 21 0 17Z"/>
+              <path d="M114 20Q119 14 127 16Q133 10 142 16Q149 15 154 20C138 17 133 19 114 20Z"/>
+              <path d="M185 20Q194 15 202 16Q209 10 220 13Q226 5 237 9Q246 2 256 6Q260 4 264 5V16Q252 15 241 18Q230 19 218 17Q206 19 199 18Z"/>
+              <circle cx="102" cy="17" r="1.4" />
+              <circle cx="109" cy="19" r=".8" />
+              <circle cx="177" cy="15" r="1.3" />
+              <circle cx="171" cy="19" r="1.7" />
+              <circle cx="65" cy="7" r="1" />
+            </g>
+          </svg>
           <div
             class="sb-mode-switch"
             role="tablist"
@@ -2789,5 +2815,88 @@ defineExpose({
 .tree-twisty:focus-visible {
   outline: none !important;
   box-shadow: none !important;
+}
+
+.sidebar-snowbank,
+.sidebar-ice,
+.sidebar-sprig {
+  display: none;
+}
+
+.winter-dashboard .sb-brand-mini {
+  position: relative;
+  overflow: visible;
+}
+
+.winter-dashboard .sidebar-sprig {
+  display: block;
+  position: absolute;
+  top: -11px;
+  left: -6px;
+  width: 34px;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1px #16496140);
+}
+
+.winter-dashboard .sidebar-ice {
+  display: block;
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse at 0 33%, #8dcafa14, transparent 70%),
+    radial-gradient(ellipse at 95% 92%, #99d9ff1c, transparent 65%),
+    linear-gradient(125deg, #7fbcdf0a, transparent 70%);
+}
+
+.sidebar-ice::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--ice-glint);
+  mask:
+    linear-gradient(to right, #000, transparent 12px, transparent calc(100% - 12px), #000),
+    url('../../assets/winter/glass-rime.webp') center / 100% 106% no-repeat;
+  mask-composite: intersect;
+  opacity: .21;
+}
+
+.winter-dashboard .sb-mode-switch-wrap {
+  position: relative;
+  margin-top: 21px;
+}
+
+.winter-dashboard .sidebar-snowbank {
+  display: block;
+  position: absolute;
+  inset: auto 0 100%;
+  width: 100%;
+  height: 22px;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1px #548ab64d);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .winter-dashboard .sidebar-sprig,
+  .winter-dashboard .sidebar-ice,
+  .winter-dashboard .sidebar-snowbank {
+    transition: opacity 420ms ease;
+  }
+
+  html[data-winter-motion='leaving'] .winter-dashboard .sidebar-sprig,
+  html[data-winter-motion='leaving'] .winter-dashboard .sidebar-ice,
+  html[data-winter-motion='leaving'] .winter-dashboard .sidebar-snowbank {
+    opacity: 0;
+  }
+
+  @starting-style {
+    .winter-dashboard .sidebar-sprig,
+    .winter-dashboard .sidebar-ice,
+    .winter-dashboard .sidebar-snowbank {
+      opacity: 0;
+    }
+  }
 }
 </style>

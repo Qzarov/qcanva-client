@@ -1,13 +1,22 @@
 <template>
-  <div class="wl-page" :class="{ 'has-fab': canEdit }">
+  <div class="wl-page" :class="{ 'has-fab': canEdit, 'wl-winter': winterVisible }">
+    <WinterSnowfall v-if="winterVisible" class="wl-snow" editor />
     <header class="wl-topbar">
       <button v-if="showBack" type="button" class="wl-tool-btn" data-testid="wl-back" :aria-label="t('wlBack')" :title="t('wlBack')" @click="emit('back')">
         <ArrowLeft :size="18" aria-hidden="true" />
       </button>
       <span class="wl-topbar-title" data-testid="wl-topbar-title" :title="title">{{ title }}</span>
+      <button
+        type="button" class="wl-tool-btn wl-winter-toggle" data-testid="wl-winter-toggle"
+        :aria-label="t('winterTheme')" :title="t('winterTheme')" :aria-pressed="winterEnabled"
+        @click="toggleWinter"
+      >
+        <Snowflake :size="18" aria-hidden="true" />
+      </button>
       <button v-if="showShare" type="button" class="wl-tool-btn" data-testid="wl-share" :aria-label="t('wlShareBtn')" :title="t('wlShareBtn')" @click="emit('share')">
         <Share2 :size="18" aria-hidden="true" />
       </button>
+      <WinterGarland v-if="winterVisible" class="wl-garland" header />
     </header>
 
     <main class="wl-shell">
@@ -121,8 +130,13 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { ArrowLeft, Check, ChevronDown, Plus, Share2, Undo2 } from '@lucide/vue';
+import { ArrowLeft, Check, ChevronDown, Plus, Share2, Snowflake, Undo2 } from '@lucide/vue';
 import type { WishlistRevealResult, WishlistRevealScope } from '../../api/client';
+import { useFrostShake } from '../../composables/useFrostShake';
+import { useWinterTheme } from '../../composables/useWinterTheme';
+import WinterGarland from '../dashboard/WinterGarland.vue';
+import WinterSnowfall from '../dashboard/WinterSnowfall.vue';
+import '../dashboard/winter-frost.css';
 import { useI18n } from '../../composables/useI18n';
 import { useToast } from '../../composables/useToast';
 import { moveId, stepId, type BoardItem, type WishlistRevealView } from '../../utils/wishlistBoard';
@@ -172,6 +186,8 @@ const emit = defineEmits<{
   'image-error': [id: string, url: string | null];
 }>();
 const { t } = useI18n();
+const { winterEnabled, winterVisible, toggleWinter } = useWinterTheme();
+useFrostShake();
 const toast = useToast();
 
 const filter = ref<Filter>('all');
@@ -295,3 +311,34 @@ function dropOn(targetId: string) {
   if (next.join() !== activeIds.value.join()) emit('reorder', next);
 }
 </script>
+
+<style scoped>
+.wl-winter .wl-snow {
+  position: fixed;
+}
+
+/* Keep the content above the fixed snow without changing the page scroll container. */
+.wl-winter .wl-shell {
+  position: relative;
+}
+
+.wl-winter-toggle[aria-pressed='true'] {
+  color: var(--ui-brand);
+  border-color: color-mix(in srgb, var(--ui-brand) 45%, var(--ui-border));
+}
+
+.wl-garland {
+  position: absolute;
+  inset: 100% 0 auto;
+  transform: scaleY(.72);
+  transform-origin: top;
+}
+
+@media (max-width: 640px), (max-height: 500px) and (orientation: landscape) {
+  .wl-garland { transform: scaleY(.54); }
+}
+
+@media print {
+  .wl-garland, .wl-winter-toggle { display: none; }
+}
+</style>

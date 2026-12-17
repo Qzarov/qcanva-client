@@ -2,12 +2,13 @@
   <div
     ref="dashboardViewRoot"
     class="app-layout dashboard-view"
-    :class="{ 'is-android-app': isAndroidApp, 'is-drawer-dragging': drawerSwipe.isDragging.value }"
+    :class="{ 'winter-dashboard': winterVisible, 'is-android-app': isAndroidApp, 'is-drawer-dragging': drawerSwipe.isDragging.value }"
     :style="drawerSwipe.hostStyle.value"
     @click.capture="onAppClickCapture"
     @keydown.capture="onAppKeydownCapture"
     @click="closeCardMenu"
   >
+    <WinterSnowfall v-if="isHomeFeed && winterVisible && !addDialog.open" home />
     <div
       v-if="drawerSwipe.isDragging.value && !mobileSidebarOpen"
       class="drawer-swipe-scrim"
@@ -591,7 +592,7 @@
                 {{ locale === 'ru' ? 'Искать везде' : 'Search everywhere' }}
               </button>
             </div>
-            <div class="dash-grid" v-show="explorerViewMode !== 'table'">
+            <div v-align-row-previews class="dash-grid" v-show="explorerViewMode !== 'table'">
               <DashboardFolderResourceGrid
                 :items="homeRootItems"
                 :selected-keys="selectedKeys"
@@ -703,7 +704,7 @@
                     {{ locale === 'ru' ? 'Искать везде' : 'Search everywhere' }}
                   </button>
                 </div>
-                <div class="dash-grid" v-show="explorerViewMode !== 'table'">
+                <div v-align-row-previews class="dash-grid" v-show="explorerViewMode !== 'table'">
                   <DashboardFolderResourceGrid
                     :items="activeFolder.items"
                     :selected-keys="selectedKeys"
@@ -1382,6 +1383,8 @@
 </template>
 
 <script lang="ts">
+import { vAlignRowPreviews } from '../directives/alignRowPreviews';
+import { shortcutKey, layoutShortcutsEnabled } from '../utils/shortcutKey';
 import { ChevronDown, ChevronUp, File as FileIcon, Folder, Plus, SlidersHorizontal, Users, UsersRound } from '@lucide/vue';
 import { defineAsyncComponent, defineComponent, ref, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type Ref } from 'vue';
 import { alertDialog, confirmDelete, confirmDialog, promptDialog } from '../composables/appDialog';
@@ -1470,6 +1473,10 @@ import { useFolderFileCounts } from '../composables/useFolderFileCounts';
 import { TAG_COLORS } from '../dashboard/tag-colors';
 import { FEED_FALLBACK_COLUMNS, FEED_PHONE_QUERY, feedColumnCount, feedSectionLimit, type FeedRowSection } from '../dashboard/feed-rows';
 import InteractiveTemplatePicker from '../components/dashboard/InteractiveTemplatePicker.vue';
+import { useWinterTheme } from '../composables/useWinterTheme';
+import { useFrostShake } from '../composables/useFrostShake';
+import WinterSnowfall from '../components/dashboard/WinterSnowfall.vue';
+import '../components/dashboard/winter-fab.css';
 import DashboardAddDialog, { type AddCreateKind } from '../components/dashboard/DashboardAddDialog.vue';
 import DashboardUploadPanel, { type DashboardUpload } from '../components/dashboard/DashboardUploadPanel.vue';
 import DashboardUploadBadge from '../components/dashboard/DashboardUploadBadge.vue';
@@ -1480,7 +1487,8 @@ import { uploadClientPreviewForItems } from '../api/clientMediaUpload';
 import DashboardYandexDisk from '../components/dashboard/DashboardYandexDisk.vue';
 import PhotoViewer, { type ViewerMediaItem } from '../components/photos/PhotoViewer.vue';
 import { encodeFileSourceKey, registerMarkdownFileSource, type MarkdownViewerItem } from '../composables/useMarkdownFileSource';
-import { downloadMarkdownBlob, fetchMarkdownTextFromUrl, isFileBytesUnavailableError, renderMarkdownForEditor } from '../documents/markdown-viewer';
+import { downloadMarkdownBlob, fetchMarkdownTextFromUrl, isFileBytesUnavailableError } from '../documents/markdown-viewer';
+import { importMarkdownContent } from '../documents/import-markdown';
 import { useToast } from '../composables/useToast';
 import DashboardSpace, { type SpaceMediaViewerItem } from '../components/dashboard/DashboardSpace.vue';
 import DashboardTrash from '../components/dashboard/DashboardTrash.vue';
@@ -1645,7 +1653,7 @@ const DASHBOARD_PULL_THRESHOLD = 72;
 const RECENT_RESOURCES_LIMIT = 12;
 
 export default defineComponent({
-  directives: { hint: vHint },
+  directives: { hint: vHint, alignRowPreviews: vAlignRowPreviews },
   components: {
     DashboardSidebar,
     ExplorerHeadroomBar,
@@ -1688,6 +1696,7 @@ export default defineComponent({
     PhotoViewer,
     DashboardSpace,
     DashboardTrash,
+    WinterSnowfall,
     DashboardAddDialog,
     InteractiveTemplatePicker,
     ChevronDown,
@@ -1702,6 +1711,8 @@ export default defineComponent({
   setup() {
     const router = useRouter();
     const { t, locale } = useI18n();
+    const { winterVisible } = useWinterTheme();
+    useFrostShake();
     useDocumentTitle(computed(() => t('home')));
     /** Admin shows in the sidebar; checked again with the hub once the dashboard opens. */
     const admin = ref(isAdmin());
@@ -5571,7 +5582,7 @@ export default defineComponent({
       const ownedFolderId = candidate && ownResourceFolders.value.some((f) => f.id === candidate) ? candidate : undefined;
       const folderId = await resolveCreateFolderId(ownedFolderId);
       const created = await textDocuments.create({ title, folderId });
-      await textDocuments.replaceContent(created.id, { html: renderMarkdownForEditor(content) });
+      await importMarkdownContent(created.id, content);
       rememberCreatedResource('text-document', created);
       recordDashboardReturnOrigin();
       router.push(`/docs/${created.slug || created.id}`);
@@ -6266,7 +6277,7 @@ export default defineComponent({
           } else if (kind === 'markdown') {
             const doc = await runAction('import-text-document', async () => {
               const created = await textDocuments.create({ title, folderId: target });
-              await textDocuments.replaceContent(created.id, { html: renderMarkdownForEditor(text) });
+              await importMarkdownContent(created.id, text);
               return created;
             }, t('importedNamed').replace('{title}', title));
             if (doc) opened.push(`/docs/${doc.slug || doc.id}`);
@@ -7215,8 +7226,9 @@ export default defineComponent({
 
     // Global shortcut: Ctrl/Cmd+K -> Unified S2 Inline Search in Files or Media
     const onExplorerShortcutKeydown = (event: KeyboardEvent) => {
+      if (layoutShortcutsEnabled() && (event.altKey || event.shiftKey || event.defaultPrevented)) return;
       if (!isLoggedIn || !(event.ctrlKey || event.metaKey)) return;
-      const key = event.key.toLowerCase();
+      const key = shortcutKey(event);
       if (key === 'k') {
         event.preventDefault();
         if (activeSection.value.kind === 'gallery') {
@@ -11066,6 +11078,7 @@ export default defineComponent({
       openCreateGroupModal,
       openMoveFolderModal,
       isHomeFeed,
+      winterVisible,
       feedItems,
       feedLimit,
       feedColumns,

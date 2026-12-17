@@ -151,6 +151,7 @@
 </template>
 
 <script setup lang="ts">
+import { shortcutKey, layoutShortcutsEnabled } from '../../utils/shortcutKey';
 import { useActiveListener, useViewActivity } from '../../composables/useViewActivity';
 import { computed, onUnmounted, ref } from 'vue';
 import type { BoardCard, BoardColumn as BoardColumnData, BoardData, BoardOperation, BoardParticipant, BoardRole } from '../../boards/types';
@@ -275,7 +276,8 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (isEditableTarget(event.target) || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
+  if (layoutShortcutsEnabled() && (event.altKey || event.defaultPrevented || (event.target instanceof HTMLElement && event.target.isContentEditable))) return;
+  if (isEditableTarget(event.target) || !(event.ctrlKey || event.metaKey) || shortcutKey(event) !== 'z') return;
   event.preventDefault();
   if (event.shiftKey) redoLastOperation();
   else undoLastOperation();

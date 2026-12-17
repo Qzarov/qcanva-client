@@ -9,7 +9,7 @@ import { resetExplorerLayoutPrefs, useExplorerLayoutPrefs } from '../../composab
 import { useI18n } from '../../composables/useI18n';
 import { resetSpaces } from '../../composables/useSpaces';
 import drivePhotosSource from './DrivePhotos.vue?raw';
-import { computeLayout } from './photoGridLayout';
+import { computeLayout, unitFromList } from './photoGridLayout';
 
 const albumsMock = vi.hoisted(() => vi.fn());
 const detailsMock = vi.hoisted(() => vi.fn());
@@ -343,7 +343,7 @@ describe('macOS Photos Gallery (T-021)', () => {
     ];
     const layout = computeLayout({
       groups: [{ key: '2026-10', title: 'Октябрь 2026', count: 5 }],
-      items: new Map([['2026-10', items]]),
+      units: new Map([['2026-10', unitFromList(items)]]),
       width: 606,
       rowHeight: 150,
       gap: 2,

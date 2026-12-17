@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import McpTokensPanel from './McpTokensPanel.vue';
 import { resolveApiBase } from '../../api/hubOverride';
 import { mcpTokens } from '../../api/client';
@@ -8,7 +8,7 @@ import { confirmDialog } from '../../composables/appDialog';
 import { useI18n } from '../../composables/useI18n';
 
 vi.mock('../../api/client', () => ({
-  mcpTokens: { list: vi.fn(), issue: vi.fn(), rename: vi.fn(), revoke: vi.fn() },
+  mcpTokens: { list: vi.fn(), issue: vi.fn(), update: vi.fn(), rename: vi.fn(), revoke: vi.fn() },
   resourceFolders: { list: vi.fn().mockResolvedValue({ own: [{ id: 'f-work', name: 'Work', parentId: null }, { id: 'f-sub', name: 'Sub', parentId: 'f-work' }], shared: [] }) },
   canvas: { list: vi.fn().mockResolvedValue({ own: [{ id: 'c-1', title: 'Board' }], shared: [], public: [] }) },
   htmlDocuments: { list: vi.fn().mockResolvedValue({ groups: [], documents: [] }) },
@@ -132,5 +132,67 @@ describe('McpTokensPanel', () => {
     await wrapper.get('[data-mcp-revoke="t-1"]').trigger('click');
     await flushPromises();
     expect(mcpTokens.revoke).toHaveBeenCalledWith('t-1');
+  });
+});
+
+describe('MCP token editing', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv('VITE_QSPACE_MCP_TOKEN_EDIT_ENABLED', '1');
+    vi.mocked(mcpTokens.list).mockResolvedValue({ tokens: [record({ canEdit: true, canExtend: true }) as never] });
+    vi.mocked(mcpTokens.update).mockResolvedValue(record({ canEdit: true, canExtend: true }) as never);
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('requires the feature flag', async () => {
+    vi.stubEnv('VITE_QSPACE_MCP_TOKEN_EDIT_ENABLED', undefined);
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.find('[data-mcp-edit]').exists()).toBe(false);
+  });
+
+  it('extends from the original expiry without resubmitting permissions', async () => {
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get('[data-mcp-edit]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[data-mcp-folder="f-work"]').element).toHaveProperty('checked', true);
+    expect(wrapper.get('[data-mcp-action="edit"]').element).toHaveProperty('checked', true);
+    expect(wrapper.get('[data-mcp-days="0"]').attributes('aria-checked')).toBe('true');
+    await wrapper.get('[data-mcp-days="90"]').trigger('click');
+    expect(wrapper.get('[data-mcp-expiry]').text()).toContain('2027');
+    await wrapper.get('[data-mcp-form]').trigger('submit');
+    await flushPromises();
+    expect(mcpTokens.update).toHaveBeenCalledWith('t-1', { extendByDays: 90, expectedExpiresAt: record().expiresAt });
+    expect(mcpTokens.issue).not.toHaveBeenCalled();
+    expect(wrapper.find('[data-mcp-secret]').exists()).toBe(false);
+  });
+
+  it('preserves missing selections and only sends changed fields', async () => {
+    vi.mocked(mcpTokens.list).mockResolvedValue({ tokens: [record({ canEdit: true, canExtend: false,
+      scope: { kind: 'limited', folders: [{ id: 'missing', name: 'Old' }], resources: [{ type: 'canvas', id: 'old', title: 'Original' }] }
+    }) as never] });
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get('[data-mcp-edit]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-mcp-days]').exists()).toBe(false);
+    expect(wrapper.get('[data-mcp-resource="canvas:old"]').element).toHaveProperty('checked', true);
+    await wrapper.get('[data-mcp-folder="f-sub"]').trigger('change');
+    await wrapper.get('[data-mcp-action="edit"]').trigger('change');
+    await wrapper.get('[data-mcp-form]').trigger('submit');
+    expect(mcpTokens.update).toHaveBeenCalledWith('t-1', { actions: ['read'],
+      scope: { kind: 'limited', folders: ['missing', 'f-sub'], resources: [{ type: 'canvas', id: 'old' }] } });
+  });
+
+  it('retains the form when expiry changed', async () => {
+    vi.mocked(mcpTokens.update).mockRejectedValueOnce({ status: 409 });
+    const wrapper = mountView();
+    await flushPromises();
+    await wrapper.get('[data-mcp-edit]').trigger('click');
+    await wrapper.get('[data-mcp-days="7"]').trigger('click');
+    await wrapper.get('[data-mcp-form]').trigger('submit');
+    await flushPromises();
+    expect(wrapper.get('[data-mcp-form] [role="alert"]').text()).toBe(useI18n().t('mcpConflict'));
   });
 });

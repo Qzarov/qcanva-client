@@ -506,6 +506,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/telegram/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TelegramController_config"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/telegram/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["TelegramController_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/telegram/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["TelegramController_login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/telegram/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TelegramController_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/canvas": {
         parameters: {
             query?: never;
@@ -2563,7 +2627,7 @@ export interface paths {
         delete: operations["McpTokensController_revoke"];
         options?: never;
         head?: never;
-        patch: operations["McpTokensController_rename"];
+        patch: operations["McpTokensController_update"];
         trace?: never;
     };
     "/api/me/plan": {
@@ -4855,7 +4919,6 @@ export interface components {
         PathDto: Record<string, never>;
         RegisterDto: Record<string, never>;
         RenameDto: Record<string, never>;
-        RenameMcpTokenDto: Record<string, never>;
         ReorderFoldersDto: Record<string, never>;
         ReplaceTextDocumentContentDto: Record<string, never>;
         ReserveWishlistDto: Record<string, never>;
@@ -4985,6 +5048,18 @@ export interface components {
             id: string;
             kind: string;
         };
+        TelegramCodeDto: {
+            code: string;
+            codeVerifier: string;
+        };
+        TelegramConfigDto: {
+            clientId: string;
+            enabled: boolean;
+            redirectUri: string;
+        };
+        TelegramStatusDto: {
+            linked: boolean;
+        };
         TextDocument: {
             allowPublicEdit: boolean;
             /** Format: date-time */
@@ -5068,6 +5143,15 @@ export interface components {
         UpdateCanvasDto: Record<string, never>;
         UpdateDocumentDto: Record<string, never>;
         UpdateHistoryAccessDto: Record<string, never>;
+        UpdateMcpTokenDto: {
+            actions: string[];
+            /** Format: date-time */
+            expectedExpiresAt: string;
+            /** @enum {number} */
+            extendByDays: 7 | 30 | 90 | 365;
+            name: string;
+            scope: Record<string, never>;
+        };
         UpdatePlanDto: Record<string, never>;
         UpdateRulerSettingsDto: Record<string, never>;
         UpdateShareGrantDto: {
@@ -6121,6 +6205,98 @@ export interface operations {
                             role: string;
                         };
                     };
+                };
+            };
+        };
+    };
+    TelegramController_config: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramConfigDto"];
+                };
+            };
+        };
+    };
+    TelegramController_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelegramCodeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramStatusDto"];
+                };
+            };
+        };
+    };
+    TelegramController_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelegramCodeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        token: string;
+                        user: {
+                            email: string;
+                            id: string;
+                            name: string;
+                            role: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    TelegramController_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramStatusDto"];
                 };
             };
         };
@@ -10839,6 +11015,8 @@ export interface operations {
                     "application/json": {
                         tokens: {
                             actions: string[];
+                            canEdit: boolean;
+                            canExtend: boolean;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -10879,6 +11057,8 @@ export interface operations {
                     "application/json": {
                         record: {
                             actions: string[];
+                            canEdit: boolean;
+                            canExtend: boolean;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -10917,6 +11097,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         actions: string[];
+                        canEdit: boolean;
+                        canExtend: boolean;
                         /** Format: date-time */
                         createdAt: string;
                         /** Format: date-time */
@@ -10935,7 +11117,7 @@ export interface operations {
             };
         };
     };
-    McpTokensController_rename: {
+    McpTokensController_update: {
         parameters: {
             query?: never;
             header?: never;
@@ -10946,7 +11128,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RenameMcpTokenDto"];
+                "application/json": components["schemas"]["UpdateMcpTokenDto"];
             };
         };
         responses: {
@@ -10957,6 +11139,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         actions: string[];
+                        canEdit: boolean;
+                        canExtend: boolean;
                         /** Format: date-time */
                         createdAt: string;
                         /** Format: date-time */

@@ -1,11 +1,15 @@
+import { callbackPath, captureCallback } from '../utils/telegramAuth';
 import { createRouter, createWebHistory } from 'vue-router';
 import { getCurrentUser, isAuthenticated, isPasswordAccess } from '../api/client';
 import { tabsEnabled } from '../tabs/flag';
 import { ensureTabsFor, showTab } from '../tabs/registry';
 
+captureCallback();
+
 const router = createRouter({
   history: createWebHistory(),
   routes: [
+    { path: callbackPath, name: 'telegramCallback', component: () => import('../views/TelegramCallback.vue') },
     {
       path: '/login',
       name: 'login',
