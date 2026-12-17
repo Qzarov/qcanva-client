@@ -1474,6 +1474,7 @@ import InteractiveTemplatePicker from '../components/dashboard/InteractiveTempla
 import { useWinterTheme } from '../composables/useWinterTheme';
 import { useFrostShake } from '../composables/useFrostShake';
 import WinterSnowfall from '../components/dashboard/WinterSnowfall.vue';
+import '../components/dashboard/winter-fab.css';
 import DashboardAddDialog, { type AddCreateKind } from '../components/dashboard/DashboardAddDialog.vue';
 import DashboardUploadPanel, { type DashboardUpload } from '../components/dashboard/DashboardUploadPanel.vue';
 import DashboardUploadBadge from '../components/dashboard/DashboardUploadBadge.vue';

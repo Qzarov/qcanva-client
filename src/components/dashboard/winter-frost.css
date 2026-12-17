@@ -1,3 +1,39 @@
+/* Snow sits above each page's own background and below its content.
+   Keep the cards free of new stacking contexts for their fixed menus. */
+.dashboard-view.winter-dashboard,
+.dashboard-add-dialog.winter-enabled,
+.wl-page.wl-winter {
+  isolation: isolate;
+}
+
+/* Back the existing glass highlights with a solid surface so moving flakes
+   disappear under cards, even on the translucent dark theme. */
+.dashboard-view.winter-dashboard .dashboard-feed-section :is(.dashboard-recent-card, .canvas-card, .subfolder-card, .dashboard-add-tile),
+.dashboard-add-dialog.winter-enabled .dashboard-add-option,
+.wl-page.wl-winter .wl-card {
+  --ui-glass-card-bg: color-mix(in srgb, var(--ui-page), white var(--winter-card-light, 5%));
+  --ui-glass-card-hover: color-mix(in srgb, var(--ui-page), white var(--winter-hover-light, 10%));
+}
+[data-theme='light'] :is(.winter-dashboard .dashboard-feed-section, .dashboard-add-dialog.winter-enabled, .wl-page.wl-winter) {
+  --winter-card-light: 62%;
+  --winter-hover-light: 85%;
+}
+.dashboard-view.winter-dashboard .dashboard-feed-section .dashboard-add-tile {
+  background-color: var(--ui-page);
+}
+.dashboard-view.winter-dashboard .dashboard-feed-section .dashboard-add-tile:is(:hover, :focus-visible) {
+  background-color: var(--ui-glass-card-hover);
+}
+.dashboard-add-dialog.winter-enabled .dashboard-add-option.active {
+  background-color: color-mix(in srgb, var(--ui-page), var(--color-brands) 16%);
+}
+.wl-page.wl-winter .wl-card.is-taken:not(.is-dragging) {
+  opacity: 1;
+}
+.wl-page.wl-winter .wl-card.is-taken:not(:hover, .is-dragging) > * {
+  opacity: .74;
+}
+
 /* A transparent, irregular ice mask. Only anchor the tiles that do not
    already position their own actions or menus. */
 .dashboard-add-dialog.winter-enabled .dashboard-add-option,

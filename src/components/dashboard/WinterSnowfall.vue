@@ -44,7 +44,7 @@ const flakes = computed(() => Array.from({ length: props.editor ? 64 : props.hom
 }
 .winter-snowfall.is-home {
   position: fixed;
-  z-index: 4;
+  z-index: -1;
   color: color-mix(in srgb, #d6efff 70%, var(--ui-text));
 }
 .winter-snowfall.is-editor {

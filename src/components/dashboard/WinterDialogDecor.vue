@@ -15,7 +15,7 @@ import WinterSnowfall from './WinterSnowfall.vue';
   position: absolute;
   inset: 0;
   overflow: hidden;
-  z-index: 3;
+  z-index: -1;
   pointer-events: none;
   user-select: none;
 }

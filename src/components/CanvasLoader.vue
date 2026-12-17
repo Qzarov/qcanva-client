@@ -1078,9 +1078,9 @@ export default defineComponent({
         ...templateNodes.value, ...canvasNodes.value, ...documentNodes.value];
       const topFirst = painted.map((node, index) => ({ node, index }))
         .sort((a, b) => (b.node.zIndex ?? 10) - (a.node.zIndex ?? 10) || b.index - a.index);
-      const tolerance = 6 / camera.scale;
+      const tolerance = (isTouchDevice ? 12 : 6) / camera.scale;
       for (const { node: n } of topFirst) {
-        const boundaryOnly = n.type === 'group' && !isTouchDevice;
+        const boundaryOnly = n.type === 'group';
         const margin = boundaryOnly ? tolerance : 0;
         if (wx >= n.x - margin && wx <= n.x + n.width + margin && wy >= n.y - margin && wy <= n.y + n.height + margin) {
           if (boundaryOnly && !hitTestGroupBorder(n, wx, wy, tolerance)) continue;

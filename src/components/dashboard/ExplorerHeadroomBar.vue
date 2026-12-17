@@ -163,6 +163,33 @@
 
         <slot name="right" />
       </div>
+      <div v-if="winterVisible" class="headroom-snow" aria-hidden="true">
+        <svg class="snow-bank" viewBox="0 0 210 22" preserveAspectRatio="none">
+          <defs>
+            <linearGradient id="headroom-snow-shade" x2="0" y2="1">
+              <stop stop-color="#fff" />
+              <stop offset=".42" stop-color="#eaf7ff" />
+              <stop offset=".82" stop-color="#9cc7e2" />
+              <stop offset="1" stop-color="#719fc3" />
+            </linearGradient>
+          </defs>
+          <path d="M9 18Q12 15 21 15Q26 11 34 13Q39 9 46 10Q48 6 58 7Q64 1 77 4Q87 0 98 6Q106 5 110 9Q117 7 122 10Q132 9 136 13Q140 12 143 14Q152 10 160 13Q165 11 169 15Q179 14 184 18Q174 19 162 18Q156 21 151 18L117 19Q109 22 105 19Q82 18 66 19Q62 22 57 19L39 18Q33 20 27 18Z" />
+          <path d="M32 16Q41 12 51 13Q57 7 72 11Q79 9 85 13Q94 12 98 17Q86 15 82 18Q70 16 61 19Q54 15 45 17Z" />
+          <path fill="white" d="M48 10Q50 6 58 7Q64 1 77 4Q87 0 98 6Q105 5 109 9Q97 7 92 9Q81 5 73 8Q63 5 60 9ZM124 13Q132 10 136 14Q131 13 124 15Z" />
+          <circle cx="3" cy="17" r="1.3"/><ellipse cx="192" cy="17" rx="4" ry="1.5"/><circle cx="201" cy="16" r="1"/>
+        </svg>
+        <svg class="snow-islet" viewBox="0 0 126 22" preserveAspectRatio="none">
+          <path d="M9 18Q11 15 19 16Q24 12 31 14Q39 10 47 13Q51 8 60 9Q69 4 77 9Q85 8 89 12Q96 11 100 15Q112 14 116 18L93 18Q89 22 82 19L65 18Q49 21 42 18Z"/>
+          <path d="M52 17Q58 13 66 15Q72 10 79 13Q86 11 91 17Q82 15 79 19Q64 17 52 17Z"/>
+          <circle cx="4" cy="17" r="1"/><ellipse cx="122" cy="17" rx="2.7" ry="1.3"/>
+        </svg>
+        <svg class="snow-crest" viewBox="0 0 184 22" preserveAspectRatio="none">
+          <path d="M12 18Q19 13 27 15Q30 11 39 12Q47 7 57 12Q61 10 68 13Q73 9 81 10Q84 6 91 7Q98 1 109 5Q117 2 124 7Q134 6 139 12Q144 10 150 14Q163 13 169 18L149 18Q143 21 137 18Q124 17 118 20Q113 22 110 19L74 18Q69 21 62 18L42 19Q37 21 32 18Z"/>
+          <path d="M76 16Q81 12 90 14Q96 8 107 11Q117 9 124 13Q133 12 137 17Q125 15 116 18Q110 15 103 17Q95 14 76 16Z"/>
+          <path fill="white" d="M86 9Q96 2 109 5Q117 2 124 7Q131 6 137 11Q128 8 119 10Q113 6 107 8Q95 6 86 9Z"/>
+          <ellipse cx="5" cy="17" rx="3" ry="1.5"/><circle cx="176" cy="17" r="1.4"/>
+        </svg>
+      </div>
     </header>
 
     <slot name="active-filters">
@@ -460,6 +487,60 @@ defineExpose({
 </script>
 
 <style scoped>
+/* Absolute anchors follow the expanding search without taking any flex space. */
+.headroom-snow { display: none; }
+
+@supports (left: anchor(--header-search right)) {
+  .ws-header > :deep(.s2-wrap) { anchor-name: --header-search; }
+  .explorer-headroom-controls { anchor-name: --header-actions; }
+
+  .headroom-snow {
+    display: block;
+    position: absolute;
+    pointer-events: none;
+    left: calc(anchor(--header-search right, 100%) + 8px);
+    right: calc(anchor(--header-actions left, 100%) + 8px);
+    bottom: -4px;
+    height: 22px;
+    container-type: inline-size;
+  }
+
+  .headroom-snow svg {
+    display: none;
+    position: absolute;
+    height: 100%;
+    fill: url(#headroom-snow-shade);
+    filter: drop-shadow(0 1px 1px #426a8e55);
+  }
+
+  @container (min-width: 98px) {
+    .headroom-snow .snow-bank { display: block; width: min(100%, 270px); }
+  }
+
+  @container (min-width: 295px) {
+    .headroom-snow .snow-bank { width: min(57%, 285px); }
+    .headroom-snow .snow-crest { display: block; right: 0; width: min(41%, 225px); }
+  }
+
+  @container (min-width: 510px) {
+    .headroom-snow .snow-bank { width: min(40%, 290px); left: 1%; }
+    .headroom-snow .snow-islet { display: block; left: 44%; width: min(19%, 145px); }
+    .headroom-snow .snow-crest { width: min(32%, 240px); right: 1%; }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .headroom-snow {
+    transition: opacity 360ms ease, scale 400ms ease;
+    transform-origin: bottom;
+  }
+
+  html[data-winter-motion='leaving'] .headroom-snow {
+    opacity: 0;
+    scale: 1 .2;
+  }
+}
+
 /* Anchor to the whole bar so the lights also clear the active filter chips. */
 .headroom-garland {
   position: absolute;
