@@ -1,3 +1,5 @@
+import { defineAsyncComponent, defineComponent, h } from 'vue';
+import { landingsEnabled } from '../landing/intent';
 import { callbackPath, captureCallback } from '../utils/telegramAuth';
 import { createRouter, createWebHistory } from 'vue-router';
 import { getCurrentUser, isAuthenticated, isPasswordAccess } from '../api/client';
@@ -5,6 +7,23 @@ import { tabsEnabled } from '../tabs/flag';
 import { ensureTabsFor, showTab } from '../tabs/registry';
 
 captureCallback();
+
+const productLanding = () => import('../views/ProductLanding.vue');
+const driveView = () => import('../views/DriveView.vue');
+
+// Vue Router caches resolved lazy routes. Pick the view on each mount so
+// signing in from the landing can open the explorer in the same session.
+const driveEntry = defineComponent({
+  name: 'DriveEntry',
+  setup() {
+    if (isAuthenticated()) {
+      const Drive = defineAsyncComponent(driveView);
+      return () => h(Drive);
+    }
+    const Landing = defineAsyncComponent(productLanding);
+    return () => h(Landing, { intent: 'drive' });
+  },
+});
 
 const router = createRouter({
   history: createWebHistory(),
@@ -23,8 +42,14 @@ const router = createRouter({
     {
       path: '/',
       name: 'landing',
-      component: () => import('../views/LandingView.vue'),
+      component: landingsEnabled ? productLanding : () => import('../views/LandingView.vue'),
+      props: landingsEnabled ? { intent: 'photos' } : false,
     },
+    ...(landingsEnabled ? [
+      { path: '/photos', name: 'landing-photos', component: productLanding, props: { intent: 'photos' } },
+      { path: '/workspace', name: 'landing-workspace', component: productLanding, props: { intent: 'workspace' } },
+      { path: '/for/drive', name: 'landing-drive', component: productLanding, props: { intent: 'drive' } },
+    ] : []),
     {
       path: '/dashboard',
       name: 'dashboard',
@@ -33,7 +58,7 @@ const router = createRouter({
     {
       path: '/drive',
       name: 'drive',
-      component: () => import('../views/DriveView.vue'),
+      component: landingsEnabled ? driveEntry : driveView,
       meta: { requiresAuth: true },
       beforeEnter: (to) => {
         if (to.query.view === 'photos') {
@@ -142,6 +167,9 @@ const router = createRouter({
 
 router.beforeEach((to) => {
   if (to.meta.requiresAuth && (!isAuthenticated() || (to.name === 'mcp-authorize' && isPasswordAccess()))) {
+    if (landingsEnabled && to.name === 'drive' && Object.keys(to.query).every(key => key.startsWith('utm_'))) {
+      return;
+    }
     if (to.name === 'interactive-template' && typeof to.query.st === 'string' && to.query.st.trim()) {
       return;
     }
@@ -149,11 +177,12 @@ router.beforeEach((to) => {
   }
 });
 
-// A baseline reset on every navigation. Dashboard/document/canvas views set
+// A baseline reset on every successful navigation. Dashboard/document/canvas views set
 // their own reactive title once mounted (useDocumentTitle); every other
 // route (login, admin, ...) has none of its own, and without this reset it
 // would otherwise keep showing whatever the PREVIOUS page's tab title was.
-router.afterEach((to) => {
+router.afterEach((to, _from, failure) => {
+  if (failure) return;
   document.title = 'QCanva';
   if (!tabsEnabled()) return;
   // Tab mode: the list of open tabs is per user and survives a restart; a

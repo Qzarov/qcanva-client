@@ -12,12 +12,13 @@
       <TelegramAuth mode="login" :disabled="loading" />
       <HubOverrideField v-if="isHubOverrideAllowed()" />
       <p class="auth-link"><router-link to="/">{{ t('loginHome') }}</router-link></p>
-      <p class="auth-link">{{ t('loginNoAccount') }} <router-link to="/register"> {{ t('register') }}</router-link></p>
+      <p class="auth-link">{{ t('loginNoAccount') }} <router-link :to="switchAuthLink($route.query, 'register')"> {{ t('register') }}</router-link></p>
     </div>
   </div>
 </template>
 
 <script lang="ts">
+import { switchAuthLink } from '../landing/intent';
 import { defineComponent, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { auth, setToken } from '../api/client';
@@ -57,7 +58,7 @@ export default defineComponent({
       }
     };
 
-    return { t, login, password, error, loading, onSubmit, isHubOverrideAllowed };
+    return { switchAuthLink, t, login, password, error, loading, onSubmit, isHubOverrideAllowed };
   },
 });
 </script>
