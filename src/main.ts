@@ -3,6 +3,8 @@ import { App as CapacitorApp } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import App from './App.vue'
 import router from './router'
+import { nativeStartRedirect } from './router/nativeStart'
+import { isAuthenticated } from './api/client'
 import './style.css'
 import { applyInitialLocale, useI18n } from './composables/useI18n'
 import { confirmDialog } from './composables/appDialog'
@@ -14,6 +16,10 @@ if (fonts) fonts.rel = 'stylesheet'
 
 applyInitialLocale()
 const app = createApp(App)
+// Before app.use(router): the guard must see the app's first navigation to '/'.
+if (Capacitor.isNativePlatform()) {
+  router.beforeEach((to) => nativeStartRedirect(to, isAuthenticated()))
+}
 app.use(router)
 app.mount('#app')
 
