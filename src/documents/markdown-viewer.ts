@@ -1,5 +1,7 @@
+import { markdownMetaEnabled } from './markdown-meta-enabled';
 import DOMPurify from 'dompurify';
-import { marked } from 'marked';
+import { marked, type TokensList } from 'marked';
+import { DOCUMENT_NODES } from './document-nodes';
 import { downloadFileFromUrl } from '../api/drive';
 
 export type MarkdownHeading = {
@@ -13,13 +15,17 @@ export type RenderedMarkdownDocument = {
   headings: MarkdownHeading[];
 };
 
+export type RenderMarkdownOptions = {
+  forEditor?: boolean;
+};
+
 const MARKDOWN_ALLOWED_TAGS = [
   'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
   'p', 'br', 'hr', 'blockquote', 'pre', 'code',
   'ul', 'ol', 'li', 'dl', 'dt', 'dd',
   'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption', 'colgroup', 'col',
   'a', 'img',
-  'strong', 'b', 'em', 'i', 'u', 's', 'del', 'ins', 'mark', 'sub', 'sup', 'small',
+  'strong', 'b', 'em', 'i', 'u', 's', 'del', 'strike', 'ins', 'mark', 'sub', 'sup', 'small',
   'kbd', 'samp', 'var', 'abbr', 'cite', 'q', 'span', 'div',
   'details', 'summary', 'figure', 'figcaption',
   'input',
@@ -60,7 +66,7 @@ function isSafeMarkdownHref(raw: string): boolean {
   return true;
 }
 
-function isSafeMarkdownImageSrc(raw: string): boolean {
+export function isSafeMarkdownImageSrc(raw: string): boolean {
   const normalized = normalizeUrlForCheck(raw);
   if (!normalized) return false;
   if (normalized.startsWith('//') || normalized.startsWith('/\\') || normalized.startsWith('\\')) return false;
@@ -103,17 +109,203 @@ function transformCallouts(rawHtml: string): string {
   );
 }
 
+const CALLOUT_EDITOR_VARIANT: Record<string, 'info' | 'warning' | 'success' | 'danger'> = {
+  note: 'info',
+  info: 'info',
+  tip: 'success',
+  important: 'warning',
+  warning: 'warning',
+  caution: 'danger',
+  danger: 'danger',
+  error: 'danger',
+};
+
+const BLOCK_TAGS = new Set([
+  'address', 'article', 'aside', 'blockquote', 'details', 'dialog', 'dd', 'div', 'dl', 'dt',
+  'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'header', 'hgroup', 'hr', 'li', 'main', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'ul',
+]);
+
+function firstSignificantNode(parent: globalThis.Node): globalThis.Node | null {
+  let node = parent.firstChild;
+  while (node && node.nodeType === 3 && !(node.textContent ?? '').trim()) {
+    node = node.nextSibling;
+  }
+  return node;
+}
+
+function findLeadingTaskCheckbox(li: Element): HTMLInputElement | null {
+  const first = firstSignificantNode(li);
+  if (!first || first.nodeType !== 1) return null;
+  const el = first as Element;
+  if (el.tagName === 'INPUT' && (el.getAttribute('type') || '').toLowerCase() === 'checkbox') {
+    return el as HTMLInputElement;
+  }
+  if (el.tagName === 'P') {
+    const inner = firstSignificantNode(el);
+    if (inner && inner.nodeType === 1) {
+      const innerEl = inner as Element;
+      if (innerEl.tagName === 'INPUT' && (innerEl.getAttribute('type') || '').toLowerCase() === 'checkbox') {
+        return innerEl as HTMLInputElement;
+      }
+    }
+  }
+  return null;
+}
+
+function normalizeTaskListItem(li: Element, checkbox: HTMLInputElement): void {
+  const checked = checkbox.hasAttribute('checked') || checkbox.checked;
+  const next = checkbox.nextSibling;
+  checkbox.remove();
+  if (next && next.nodeType === 3 && next.textContent) {
+    next.textContent = next.textContent.replace(/^[ \t]+/, '');
+    if (!next.textContent) next.parentNode?.removeChild(next);
+  }
+  li.setAttribute('data-type', 'taskItem');
+  li.setAttribute('data-checked', checked ? 'true' : 'false');
+
+  // Remove empty leading whitespace text nodes
+  while (li.firstChild && li.firstChild.nodeType === 3 && !(li.firstChild.textContent ?? '').trim()) {
+    li.removeChild(li.firstChild);
+  }
+
+  // Ensure leading inline nodes are wrapped in <p> for TipTap TaskItem ("paragraph block*")
+  const firstEl = li.firstElementChild;
+  const hasLeadingBlock = li.firstChild && li.firstChild === firstEl && BLOCK_TAGS.has(firstEl.tagName.toLowerCase());
+  if (!hasLeadingBlock) {
+    const p = li.ownerDocument.createElement('p');
+    const inlineNodes: globalThis.Node[] = [];
+    for (let cur = li.firstChild; cur; cur = cur.nextSibling) {
+      if (cur.nodeType === 1 && BLOCK_TAGS.has((cur as Element).tagName.toLowerCase())) break;
+      inlineNodes.push(cur);
+    }
+    if (inlineNodes.length) {
+      li.insertBefore(p, inlineNodes[0]!);
+      for (const n of inlineNodes) p.appendChild(n);
+    } else {
+      li.insertBefore(p, li.firstChild);
+    }
+  }
+}
+
+function normalizeEditorTaskLists(root: Element): void {
+  const lists = Array.from(root.querySelectorAll('ul')).reverse();
+  for (const ul of lists) {
+    const items = Array.from(ul.children).filter((child) => child.tagName === 'LI');
+    if (!items.length) continue;
+    const flags = items.map((li) => findLeadingTaskCheckbox(li));
+    if (!flags.some(Boolean)) continue;
+
+    if (flags.every(Boolean)) {
+      ul.setAttribute('data-type', 'taskList');
+      items.forEach((li, idx) => normalizeTaskListItem(li, flags[idx]!));
+      continue;
+    }
+
+    // Mixed list: split consecutive runs of task items and regular list items.
+    const parent = ul.parentNode;
+    if (!parent) continue;
+    let currentList: HTMLUListElement | null = null;
+    let currentIsTask: boolean | null = null;
+    items.forEach((li, idx) => {
+      const cb = flags[idx];
+      const isTask = Boolean(cb);
+      if (!currentList || currentIsTask !== isTask) {
+        currentList = ul.ownerDocument.createElement('ul');
+        if (isTask) currentList.setAttribute('data-type', 'taskList');
+        currentIsTask = isTask;
+        parent.insertBefore(currentList, ul);
+      }
+      if (cb) normalizeTaskListItem(li, cb);
+      currentList.appendChild(li);
+    });
+    ul.remove();
+  }
+}
+
+function convertCalloutsForEditor(root: Element): void {
+  for (const blockquote of Array.from(root.querySelectorAll('blockquote[data-md-callout]'))) {
+    const rawKey = (blockquote.getAttribute('data-md-callout') || 'note').toLowerCase();
+    const variant = CALLOUT_EDITOR_VARIANT[rawKey] ?? 'info';
+    const aside = blockquote.ownerDocument.createElement('aside');
+    aside.setAttribute('data-variant', variant);
+    const titleEl = blockquote.querySelector(':scope > p.md-callout-title');
+    if (titleEl) titleEl.remove();
+    while (blockquote.firstChild) {
+      aside.appendChild(blockquote.firstChild);
+    }
+    if (!aside.firstElementChild) {
+      const p = blockquote.ownerDocument.createElement('p');
+      if (aside.textContent) {
+        p.textContent = aside.textContent;
+        aside.textContent = '';
+      }
+      aside.appendChild(p);
+    }
+    blockquote.replaceWith(aside);
+  }
+}
+
+const blockTypes = new Set<string>(DOCUMENT_NODES.filter(node => node.attrs?.includes('blockId')).map(node => node.name));
+const safeId = /^[A-Za-z0-9_-]{1,64}$/;
+
+// Recognise the v1 wire format only. No metadata enters the editor directly:
+// the hub checks fingerprints, duplicate IDs and the actual document structure.
+function isBlockEntry(entry: unknown): boolean {
+  if (!entry || typeof entry !== 'object' || !('type' in entry) || !('key' in entry)) return false;
+  if (typeof entry.type !== 'string' || !blockTypes.has(entry.type) ||
+      typeof entry.key !== 'string' || !/^[a-f0-9]{64}$/.test(entry.key)) return false;
+  return Object.entries(entry).every(([name, value]) => {
+    if (name === 'key' || name === 'type') return true;
+    if (name === 'blockId' || (entry.type === 'heading' && name === 'headingId')) {
+      return typeof value === 'string' && safeId.test(value);
+    }
+    return entry.type === 'heading' && name === 'collapsed' && typeof value === 'boolean';
+  });
+}
+
+export function markdownFooterOffset(source: string, tokens?: TokensList): number {
+  if (!markdownMetaEnabled()) return -1;
+  const start = source.lastIndexOf('<!-- QSPACE-META');
+  if (start < 0 || source.length - start > 256 * 1024 || source.length > 2 * 1024 * 1024) return -1;
+  if (start && !/\r?\n\r?\n$/.test(source.slice(0, start))) return -1;
+  const footer = source.slice(start);
+  const payload = /^<!-- QSPACE-META\r?\n([^\r\n]+)\r?\n-->[ \t\r\n]*$/.exec(footer)?.[1];
+  if (!payload || /--|[<>]/.test(payload)) return -1;
+  const encoder = new TextEncoder();
+  if (encoder.encode(footer).length > 256 * 1024 || encoder.encode(source).length > 2 * 1024 * 1024) return -1;
+  try {
+    const meta = JSON.parse(payload);
+    if (meta?.version !== 1 || Object.keys(meta).length !== 2 || !Array.isArray(meta.blocks) ||
+        meta.blocks.length > 3200 || !meta.blocks.every(isBlockEntry)) return -1;
+    // A footer-shaped suffix inside an unterminated code fence is still code.
+    const blocks = tokens ?? marked.lexer(source);
+    const last = blocks[blocks.length - 1];
+    return last?.type === 'html' && last.raw.trimEnd() === footer.replace(/\r\n/g, '\n').trimEnd() ? start : -1;
+  } catch {
+    return -1;
+  }
+}
+
 /**
  * Renders Markdown text into sanitized document HTML and extracts an outline
  * of headings (h1..h6) with deterministic anchor IDs.
  */
-export function renderMarkdownDocument(markdown: string): RenderedMarkdownDocument {
-  const source = (markdown ?? '').replace(/^\uFEFF/, '');
+export function renderMarkdownDocument(
+  markdown: string,
+  options?: RenderMarkdownOptions,
+): RenderedMarkdownDocument {
+  const raw = (markdown ?? '').replace(/^\uFEFF/, '');
+  const parseOptions = { gfm: true, breaks: true };
+  const tokens = marked.lexer(raw, parseOptions);
+  const footer = markdownFooterOffset(raw, tokens);
+  if (footer >= 0) tokens.pop();
+  const source = footer < 0 ? raw : raw.slice(0, footer);
   if (!source.trim()) {
     return { html: '', headings: [] };
   }
 
-  const parsed = marked.parse(source, { async: false, gfm: true, breaks: true }) as string;
+  const parsed = marked.parser(tokens, parseOptions);
   const withCallouts = transformCallouts(parsed);
 
   if (!DOMPurify.isSupported || typeof document === 'undefined') {
@@ -180,10 +372,15 @@ export function renderMarkdownDocument(markdown: string): RenderedMarkdownDocume
       const type = (el.getAttribute('type') || '').toLowerCase();
       if (type !== 'checkbox') {
         el.remove();
-      } else {
+      } else if (!options?.forEditor) {
         el.setAttribute('disabled', '');
       }
     }
+  }
+
+  if (options?.forEditor) {
+    normalizeEditorTaskLists(root);
+    convertCalloutsForEditor(root);
   }
 
   // Assign deterministic IDs to headings and collect outline from the sanitized DOM
@@ -193,7 +390,9 @@ export function renderMarkdownDocument(markdown: string): RenderedMarkdownDocume
     const level = Number(el.tagName.slice(1)) || 1;
     const text = (el.textContent || '').trim();
     const id = `md-heading-${index}`;
-    el.setAttribute('id', id);
+    if (!options?.forEditor) {
+      el.setAttribute('id', id);
+    }
     if (text) {
       headings.push({ id, level, text });
     }
@@ -203,6 +402,10 @@ export function renderMarkdownDocument(markdown: string): RenderedMarkdownDocume
     html: root.innerHTML,
     headings,
   };
+}
+
+export function renderMarkdownForEditor(markdown: string): string {
+  return renderMarkdownDocument(markdown, { forEditor: true }).html;
 }
 
 /**
@@ -215,6 +418,27 @@ export async function fetchMarkdownTextFromUrl(url: string, init?: RequestInit):
   }
   const text = await response.text();
   return text.replace(/^\uFEFF/, '');
+}
+
+/**
+ * Extracts HTTP status and hub error code from an ApiError or error-like payload.
+ */
+export function extractMarkdownErrorInfo(err: unknown): { status?: number; code?: string } {
+  if (!err || typeof err !== 'object') return {};
+  const status = typeof (err as { status?: unknown }).status === 'number'
+    ? (err as { status: number }).status
+    : undefined;
+  const rawBody = (err as { body?: unknown; data?: unknown }).body ?? (err as { data?: unknown }).data;
+  const payload = rawBody && typeof rawBody === 'object' ? (rawBody as Record<string, unknown>) : {};
+  return {
+    status,
+    code: typeof payload.code === 'string' ? payload.code : undefined,
+  };
+}
+
+export function isFileBytesUnavailableError(err: unknown): boolean {
+  const info = extractMarkdownErrorInfo(err);
+  return info.status === 409 && info.code === 'file_bytes_unavailable';
 }
 
 /**

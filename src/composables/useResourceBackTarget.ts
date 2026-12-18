@@ -9,6 +9,21 @@ import { useI18n } from './useI18n';
 export const CANVAS_ORIGIN_QUERY = 'fromCanvas';
 
 /**
+ * Query parameter carrying the Drive page a document was opened from. Only
+ * internal `/drive` paths are honoured.
+ */
+export const DRIVE_ORIGIN_QUERY = 'from';
+
+function safeDriveOrigin(value: unknown): string | null {
+  const raw = Array.isArray(value) ? value[0] : value;
+  if (typeof raw !== 'string') return null;
+  const path = raw.trim();
+  if (!/^\/drive(?:[/?#]|$)/.test(path)) return null;
+  if (path.includes('\\') || path.includes('//') || /[\u0000-\u001f]/.test(path)) return null;
+  return path;
+}
+
+/**
  * The resolver stays free of the translation layer and hands back a KEY, so it
  * remains a pure function of the URL and testable without a Vue context. Only
  * `useResourceBackTarget` — which already needs one — turns it into text.
@@ -27,10 +42,11 @@ const DASHBOARD_TARGET: ResourceBackTargetRoute = {
  * folder, which used to hijack "back" away from Recent regardless of where
  * the user actually came from.
  */
-export function resolveBackTarget(fromCanvas: unknown): ResourceBackTargetRoute {
+export function resolveBackTarget(fromCanvas: unknown, fromDrive?: unknown): ResourceBackTargetRoute {
   const canvasId = typeof fromCanvas === 'string' ? fromCanvas.trim() : '';
   if (!canvasId || canvasId.includes('/') || canvasId.includes('\\')) {
-    return DASHBOARD_TARGET;
+    const drivePath = safeDriveOrigin(fromDrive);
+    return drivePath ? { to: drivePath, labelKey: 'back' } : DASHBOARD_TARGET;
   }
   return { to: `/canvas/${encodeURIComponent(canvasId)}`, labelKey: 'backToCanvas' };
 }
@@ -41,7 +57,7 @@ export function useResourceBackTarget() {
   // route.query is always present with a real router, but stay defensive so a
   // partially-shaped route can never break rendering of the whole page.
   const backTarget = computed<ResourceBackTarget>(() => {
-    const target = resolveBackTarget(route.query?.[CANVAS_ORIGIN_QUERY]);
+    const target = resolveBackTarget(route.query?.[CANVAS_ORIGIN_QUERY], route.query?.[DRIVE_ORIGIN_QUERY]);
     return { to: target.to, label: t(target.labelKey) };
   });
   return { backTarget };

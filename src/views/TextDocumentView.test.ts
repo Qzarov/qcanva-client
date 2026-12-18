@@ -103,6 +103,7 @@ vi.mock("../api/client", () => ({
       role: "owner",
     }),
     permissions: vi.fn().mockResolvedValue([]),
+    getMarkdown: vi.fn().mockResolvedValue({ markdown: "---\nqspace_id: doc-1\n---\n\n# Editable doc\n", revision: 0, title: "Editable doc" }),
   },
 }));
 
@@ -527,6 +528,31 @@ describe("TextDocumentView", () => {
         resourceId: "doc-1",
         requestedRole: "read",
       });
+    });
+
+    it("exposes top-bar Download button for hub documents and downloads getMarkdown as <title>.md", async () => {
+      const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:http://localhost/hub-md");
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+      let downloadedName = "";
+      const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+        downloadedName = this.download;
+      });
+
+      const wrapper = mount(TextDocumentView);
+      await flushPromises();
+
+      const dlBtn = wrapper.get("[data-text-doc-file-download]");
+      await dlBtn.trigger("click");
+      if (import.meta.env.VITE_QSPACE_DOCUMENT_EXPORT_ENABLED === '1') {
+        await wrapper.get('.text-doc-export-list button').trigger('click');
+      }
+      await flushPromises();
+
+      expect(textDocuments.getMarkdown).toHaveBeenCalledWith("doc-1");
+      expect(downloadedName).toBe("Editable doc.md");
+
+      clickSpy.mockRestore();
+      createUrlSpy.mockRestore();
     });
   });
 });

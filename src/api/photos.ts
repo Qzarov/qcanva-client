@@ -1,5 +1,6 @@
 import { API_BASE, ApiError, onAuthCleared, request } from './client';
 import { resolveDownloadUrl } from './drive';
+import type { HubSchema, Override } from './hub-types';
 import { createPhotosMock, renditionUrlMock, type PhotosMockApi, type PhotosMockDrive } from './photos.mock';
 import {
   uploadClientMediaMeta as uploadClientMediaMetaImpl,
@@ -15,6 +16,8 @@ export type SubKey = FolderAlbumSubKey | DateSubKey;
 export type SortSpec = { key: SortKey; desc: boolean; sub?: SubKey };
 
 export type FeedPeriod = 'day' | 'month' | 'year';
+type HubFeedItemDto = HubSchema<'YandexFeedItemDto'>;
+export type FeedSource = NonNullable<HubFeedItemDto['source']>;
 export type FeedParams = {
   sort: SortSpec[];
   levels: SortKey[];
@@ -22,6 +25,7 @@ export type FeedParams = {
   filter: 'all' | 'photo' | 'video' | 'fav';
   shared: boolean;
   albumId?: string;
+  sources?: FeedSource[];
 };
 
 export type FeedGroupFolder = {
@@ -33,44 +37,50 @@ export type FeedGroupAlbum = {
   name: string;
 };
 
+export type FeedGroupSegment = {
+  key: string;
+  count: number;
+  share?: FeedItemShare;
+};
+
 export type FeedGroup = {
   key: string;
   count: number;
   folder?: FeedGroupFolder;
   album?: FeedGroupAlbum;
   subs?: FeedGroup[];
+  segments?: FeedGroupSegment[];
 };
 
-export type FeedItemShare = {
-  rootFolderId: string;
-  rootName: string;
-  ownerId: string;
-  ownerName: string;
+// FeedController_summary in hub-schema.d.ts currently types 200 JSON as Record<string, never>;
+// keep the summary/yandex status shape explicit until OpenAPI declares a response DTO.
+export type FeedYandexState = 'disconnected' | 'idle' | 'indexing' | 'ready' | 'error';
+
+export type FeedYandexStatus = {
+  state: FeedYandexState;
+  indexed: number;
+  lastFullAt: string | null;
 };
 
-export type FeedItem = {
-  fileId: string;
-  hash: string;
-  name: string;
-  mime: string;
-  kind: 'photo' | 'video';
-  processed: boolean;
-  videoRendition?: boolean;
-  takenAt: string | null;
-  localTakenAt: string | null;
-  uploadedAt?: string | null;
-  modifiedAt?: string | null;
-  dateSource?: 'exif' | 'file' | null;
-  width: number | null;
-  height: number | null;
-  durationSec: number | null;
-  bytes: number;
-  folderId: string | null;
-  favorite: boolean;
-  albumIds: string[];
-  thumbhash: string | null;
-  share: FeedItemShare | null;
+export type FeedSummaryResponse = {
+  groups: FeedGroup[];
+  yandex?: FeedYandexStatus;
 };
+
+export type FeedItemShare = HubSchema<'YandexFeedItemShareDto'>;
+
+export type FeedItem = Override<
+  HubFeedItemDto,
+  {
+    // расходится со схемой хаба: поля необязательны/nullable для локальных/legacy объектов и моков
+    videoRendition?: boolean;
+    uploadedAt?: string | null;
+    modifiedAt?: string | null;
+    dateSource?: HubFeedItemDto['dateSource'];
+    previewSrc?: string | null;
+    thumbUrl?: string | null;
+  }
+>;
 
 export interface PhotoMeta {
   cameraMake: string | null;
@@ -163,7 +173,7 @@ export interface Album {
 }
 
 export interface PhotosApi {
-  summary(p: FeedParams): Promise<{ groups: FeedGroup[] }>;
+  summary(p: FeedParams): Promise<FeedSummaryResponse>;
   items(
     p: FeedParams,
     group: string,
@@ -171,6 +181,13 @@ export interface PhotosApi {
     cursor?: string | null,
     limit?: number,
   ): Promise<{ items: FeedItem[]; nextCursor: string | null }>;
+  itemsAt(
+    p: FeedParams,
+    group: string,
+    sub: string | null,
+    offset: number,
+    limit: number,
+  ): Promise<{ items: FeedItem[] }>;
   details(fileId: string): Promise<PhotoDetails>;
   edit(
     fileId: string,
@@ -272,6 +289,9 @@ export function serializeFeedParams(params: FeedQueryParams): string {
   if (params.albumId !== undefined && params.albumId !== null && params.albumId !== '') {
     parts.push(`albumId=${encodeURIComponent(params.albumId)}`);
   }
+  if (params.sources && params.sources.length > 0) {
+    parts.push(`sources=${params.sources.join(',')}`);
+  }
   if (params.group !== undefined && params.group !== null && params.group !== '') {
     parts.push(`group=${encodeURIComponent(params.group)}`);
   }
@@ -293,9 +313,15 @@ export function buildFeedQuery(params: FeedQueryParams): string {
   return qs ? `?${qs}` : '';
 }
 
+/** Encodes a chunk offset in the hub's `base64url(JSON.stringify({ o: offset }))` cursor format. */
+export function encodeFeedOffsetCursor(offset: number): string {
+  const json = JSON.stringify({ o: Math.max(0, Math.floor(offset)) });
+  return btoa(json).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
 export const hubPhotosApi: PhotosApi = {
-  summary(p: FeedParams): Promise<{ groups: FeedGroup[] }> {
-    return request<{ groups: FeedGroup[] }>(`/photos/feed/summary${buildFeedQuery(p)}`);
+  summary(p: FeedParams): Promise<FeedSummaryResponse> {
+    return request<FeedSummaryResponse>(`/photos/feed/summary${buildFeedQuery(p)}`);
   },
 
   items(
@@ -308,6 +334,18 @@ export const hubPhotosApi: PhotosApi = {
     return request<{ items: FeedItem[]; nextCursor: string | null }>(
       `/photos/feed/items${buildFeedQuery({ ...p, group, sub, cursor, limit })}`,
     );
+  },
+
+  async itemsAt(
+    p: FeedParams,
+    group: string,
+    sub: string | null,
+    offset: number,
+    limit: number,
+  ): Promise<{ items: FeedItem[] }> {
+    const cursor = encodeFeedOffsetCursor(offset);
+    const res = await hubPhotosApi.items(p, group, sub, cursor, limit);
+    return { items: res.items };
   },
 
   details(fileId: string): Promise<PhotoDetails> {
@@ -534,6 +572,19 @@ export async function renditionUrl(
   return resolveDownloadUrl(path, API_BASE);
 }
 
+/**
+ * Resolves the direct thumbnail URL carried on a feed item (`previewSrc` for Yandex
+ * or `thumbUrl` with a daily token for Q Space) without issuing a `/media/tokens`
+ * request. Returns `null` when the item has neither and the caller should fall back
+ * to `renditionUrl`.
+ */
+export function thumbSrcFor(item: Pick<FeedItem, 'previewSrc' | 'thumbUrl'>): string | null {
+  const raw = item.previewSrc || item.thumbUrl;
+  if (!raw) return null;
+  if (raw.startsWith('data:') || raw.startsWith('blob:')) return raw;
+  return resolveDownloadUrl(raw, API_BASE);
+}
+
 export { uploadClientThumbnail };
 export const uploadClientMediaMeta = uploadClientMediaMetaImpl;
 
@@ -558,6 +609,16 @@ export const photosApi: PhotosApi = {
     return isPhotosMock()
       ? mock().items(p, group, sub, cursor, limit)
       : hubPhotosApi.items(p, group, sub, cursor, limit);
+  },
+  async itemsAt(p, group, sub, offset, limit) {
+    if (isPhotosMock()) {
+      return mock().itemsAt(p, group, sub, offset, limit);
+    }
+    if (this && typeof this.items === 'function' && this.items !== photosApi.items) {
+      const res = await this.items(p, group, sub, offset > 0 ? encodeFeedOffsetCursor(offset) : null, limit);
+      return { items: res.items };
+    }
+    return hubPhotosApi.itemsAt(p, group, sub, offset, limit);
   },
   details(fileId) {
     return isPhotosMock() ? mock().details(fileId) : hubPhotosApi.details(fileId);

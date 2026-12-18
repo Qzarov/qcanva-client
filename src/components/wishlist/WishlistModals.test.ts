@@ -4,6 +4,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, KeepAlive, ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runBackHandlers } from '../../composables/useBackHandler';
+import { useWinterTheme } from '../../composables/useWinterTheme';
 import { useI18n } from '../../composables/useI18n';
 import { useWishlistClaims } from '../../composables/useWishlistClaims';
 import { tokenizeWishlistText } from '../../utils/wishlistText';
@@ -325,12 +326,39 @@ describe('WishlistHeaderModal', () => {
 });
 
 describe('WishlistSpoilModal', () => {
+  it('keeps focus on the safe choice and only decorates the winter dialog', async () => {
+    const { winterEnabled } = useWinterTheme();
+    const initial = winterEnabled.value;
+    const itemTitle = 'Подарок'.repeat(50);
+    try {
+      winterEnabled.value = true;
+      const wrapper = mount(WishlistSpoilModal, { attachTo: document.body, props: { itemTitle } });
+      const cancel = wrapper.get('[data-spoil="cancel"]').element;
+      expect(document.activeElement).toBe(cancel);
+      expect(wrapper.get('.wl-spoil-item').text()).toBe(itemTitle);
+      expect(wrapper.get('.wl-spoil-garland').attributes('aria-hidden')).toBe('true');
+      winterEnabled.value = false;
+      useI18n().setLocale('en');
+      await flushPromises();
+      expect(wrapper.find('.wl-spoil-garland').exists()).toBe(false);
+      expect(wrapper.get('h2').text()).toBe('Reveal the surprise?');
+      expect(document.activeElement).toBe(cancel);
+      await wrapper.get('[data-testid="modal-close"]').trigger('click');
+      expect(wrapper.emitted('cancel')).toHaveLength(1);
+    } finally {
+      winterEnabled.value = initial;
+      useI18n().setLocale('ru');
+    }
+  });
+
   it('asks the question and emits cancel / status / who', async () => {
     const wrapper = mount(WishlistSpoilModal, { props: { itemTitle: 'Лампа' } });
-    expect(wrapper.text()).toContain('Вы хотите обойтись без сюрприза? 😢');
+    expect(wrapper.get('h2').text()).toBe('Раскрыть сюрприз?');
+    expect(wrapper.get('.wl-spoil-hint').text()).toBe('Проверьте бронь без имён или узнайте, кто выбрал подарок и что написал.');
+    expect(wrapper.get('[role="dialog"]').attributes('aria-describedby')).toBe(wrapper.get('.wl-spoil-description').attributes('id'));
     expect(wrapper.text()).toContain('Лампа');
     const buttons = wrapper.findAll('button[data-spoil]');
-    expect(buttons.map((b) => b.text())).toEqual(['Нет!!!', 'Дарить будут?!!!', 'Кто дарит?!!!']);
+    expect(buttons.map((b) => b.text())).toEqual(['Оставить сюрприз', 'Проверить бронь', 'Показать дарителей']);
     await buttons[0]!.trigger('click');
     await buttons[1]!.trigger('click');
     await buttons[2]!.trigger('click');
@@ -342,20 +370,44 @@ describe('WishlistSpoilModal', () => {
 
 describe('WishlistShareModal', () => {
   const owner = { publicEnabled: true, publicToken: 'tok123' };
+  let writeTextMock: ReturnType<typeof vi.fn>;
+
   beforeEach(() => {
     api.get.mockResolvedValue(owner);
     api.permissions.mockResolvedValue([]);
+    writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    });
   });
 
-  it('shows the public link and lets the owner switch it off', async () => {
+  it('renders two horizontal sections with a single centered Copy-Link hub switching between /w/:token and /templates/:id', async () => {
     api.setPublicLink.mockResolvedValue({ publicEnabled: false, publicToken: 'tok123' });
     const wrapper = mount(WishlistShareModal, { props: { templateId: 't1', title: 'ДР', role: 'owner' } });
     await flushPromises();
-    expect((wrapper.get('[data-testid="share-link"]').element as HTMLInputElement).value).toBe('https://q.test/w/tok123');
+
+    expect(wrapper.findAll('[data-testid="share-copy"]')).toHaveLength(1);
+    expect(wrapper.find('[data-testid="wl-share-public-section"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="wl-share-grants-section"]').exists()).toBe(true);
+    expect(wrapper.get('[data-testid="wl-share-public-section"] .wl-share-section-title').text()).toBe('Публичный доступ');
+    expect(wrapper.get('[data-testid="wl-share-grants-section"] .wl-share-section-title').text()).toBe('Доступ для аккаунтов');
+    expect(wrapper.get('[data-testid="wl-share-copy-status-pill"]').text()).toContain('Публичная ссылка');
+    expect(wrapper.get('[data-testid="share-copy"]').attributes('title')).toBe('https://q.test/w/tok123');
+
+    await wrapper.get('[data-testid="share-copy"]').trigger('click');
+    expect(writeTextMock).toHaveBeenCalledWith('https://q.test/w/tok123');
+
+    // Toggle public link OFF -> copy hub stays single and switches to direct private URL /templates/t1
     await wrapper.get('[data-testid="share-public-switch"]').setValue(false);
     await flushPromises();
     expect(api.setPublicLink).toHaveBeenCalledWith('t1', { enabled: false });
-    expect(wrapper.find('[data-testid="share-link"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="share-regenerate"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="wl-share-copy-status-pill"]').text()).toContain('Для приглашённых');
+    expect(wrapper.get('[data-testid="share-copy"]').attributes('title')).toBe('https://q.test/templates/t1');
+
+    await wrapper.get('[data-testid="share-copy"]').trigger('click');
+    expect(writeTextMock).toHaveBeenLastCalledWith('https://q.test/templates/t1');
   });
 
   it('uses UiModal backdropClass, semantic role="switch" with aria-checked, and no inline hint style', async () => {
@@ -372,7 +424,7 @@ describe('WishlistShareModal', () => {
     expect(sw.attributes('aria-checked')).toBe('false');
   });
 
-  it('regenerates only after confirmation', async () => {
+  it('regenerates only after confirmation and updates the centered Copy-Link URL', async () => {
     api.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     api.setPublicLink.mockResolvedValue({ publicEnabled: true, publicToken: 'new456' });
     const wrapper = mount(WishlistShareModal, { props: { templateId: 't1', title: 'ДР', role: 'owner' } });
@@ -383,31 +435,36 @@ describe('WishlistShareModal', () => {
     await wrapper.get('[data-testid="share-regenerate"]').trigger('click');
     await flushPromises();
     expect(api.setPublicLink).toHaveBeenCalledWith('t1', { enabled: true, regenerate: true });
-    expect((wrapper.get('[data-testid="share-link"]').element as HTMLInputElement).value).toBe('https://q.test/w/new456');
+    expect(wrapper.get('[data-testid="share-copy"]').attributes('title')).toBe('https://q.test/w/new456');
   });
 
-  it('gives editors a read-only link without the switch', async () => {
+  it('gives editors a read-only copy hub without owner controls when public token is exposed', async () => {
     const wrapper = mount(WishlistShareModal, { props: { templateId: 't1', title: 'ДР', role: 'edit' } });
     await flushPromises();
     expect(wrapper.find('[data-testid="share-public-switch"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="share-regenerate"]').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="share-link"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="share-invite-form"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="share-copy"]').attributes('title')).toBe('https://q.test/w/tok123');
+    expect(wrapper.get('[data-testid="wl-share-copy-status-pill"]').text()).toContain('Публичная ссылка');
   });
 
-  it('tells an editor the owner manages the link when it is on but the token is not exposed', async () => {
+  it('tells an editor the owner manages the link when token is hidden and copies only direct /templates/:id without leaking /w/', async () => {
     api.get.mockResolvedValue({ publicEnabled: true, publicToken: null });
     const wrapper = mount(WishlistShareModal, { props: { templateId: 't1', title: 'ДР', role: 'edit' } });
     await flushPromises();
-    expect(wrapper.find('[data-testid="share-link"]').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="share-copy"]').exists()).toBe(false);
     expect(wrapper.get('[data-testid="share-link-note"]').text()).toBe('Публичная ссылка включена — ею управляет владелец');
+    expect(wrapper.get('[data-testid="wl-share-copy-status-pill"]').text()).toContain('Для приглашённых');
+    await wrapper.get('[data-testid="share-copy"]').trigger('click');
+    expect(writeTextMock).toHaveBeenCalledWith('https://q.test/templates/t1');
   });
 
-  it('tells an editor the link is off when it is off', async () => {
+  it('tells an editor the link is off and lets them copy the direct link /templates/:id', async () => {
     api.get.mockResolvedValue({ publicEnabled: false, publicToken: null });
     const wrapper = mount(WishlistShareModal, { props: { templateId: 't1', title: 'ДР', role: 'edit' } });
     await flushPromises();
     expect(wrapper.get('[data-testid="share-link-note"]').text()).toBe('Публичная ссылка выключена');
+    await wrapper.get('[data-testid="share-copy"]').trigger('click');
+    expect(writeTextMock).toHaveBeenCalledWith('https://q.test/templates/t1');
   });
 
   it('invites by email through the template API', async () => {
@@ -439,6 +496,42 @@ describe('WishlistShareModal', () => {
     expect(api.permissions).toHaveBeenCalledWith('t1');
     expect(wrapper.find('[data-testid="share-public-switch"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="share-invite-form"]').exists()).toBe(true);
+  });
+
+  it('switches mobile tabs cleanly on < 760px while keeping a single Copy-Link button and desktop panes unaffected', async () => {
+    api.permissions.mockResolvedValueOnce([{ userId: 'u2', email: 'anna@example.com', name: 'Анна', role: 'edit' }]);
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query.includes('759px'),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })));
+    try {
+      const wrapper = mount(WishlistShareModal, { props: { templateId: 't1', title: 'ДР', role: 'owner' } });
+      await flushPromises();
+
+      const linkTab = wrapper.get('[data-testid="wl-share-tab-link"]');
+      const emailTab = wrapper.get('[data-testid="wl-share-tab-email"]');
+      expect(wrapper.get('[data-testid="wl-share-tabs-label"]').text()).toBe('Доступ');
+      expect(wrapper.get('[role="tablist"]').attributes('aria-labelledby')).toBe('wl-share-tabs-label');
+      expect(linkTab.text()).toContain('Публичный');
+      expect(emailTab.text()).toContain('Аккаунты');
+      expect(linkTab.attributes('aria-selected')).toBe('true');
+      expect(emailTab.attributes('aria-selected')).toBe('false');
+      expect(wrapper.find('[data-testid="wl-share-tab-link-dot"]').exists()).toBe(true);
+      expect(wrapper.get('[data-testid="wl-share-tab-email-badge"]').text()).toBe('1');
+      expect(wrapper.get('[data-testid="wl-share-grants-section"]').attributes('aria-hidden')).toBe('true');
+      expect(wrapper.get('[data-testid="wl-share-copy-status-pill"]').text()).toContain('Публичная');
+      expect(wrapper.findAll('[data-testid="share-copy"]')).toHaveLength(1);
+
+      await emailTab.trigger('click');
+      expect(emailTab.attributes('aria-selected')).toBe('true');
+      expect(wrapper.get('[data-testid="wl-share-public-section"]').attributes('aria-hidden')).toBe('true');
+      expect(wrapper.get('[data-testid="wl-share-grants-section"]').attributes('aria-hidden')).toBeUndefined();
+      expect(wrapper.findAll('[data-testid="share-copy"]')).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

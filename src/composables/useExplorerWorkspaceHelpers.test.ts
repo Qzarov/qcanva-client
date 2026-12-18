@@ -126,6 +126,8 @@ describe('useExplorerWorkspaceHelpers (#16 album memberships)', () => {
     expect(wlRow?.albumNames).toEqual([
       { id: 'alb-trip', name: 'Поездка 2026', inherited: false },
     ]);
+    expect(rows.find((r) => r.key === 'drive-file:file-direct')?.typeLabel).toBe('PDF');
+    expect(rows.find((r) => r.key === 'drive-file:file-none')?.typeLabel).toBe('TXT');
     expect(rows.find((r) => r.key === 'drive-file:file-direct')?.albumNames).toEqual([
       { id: 'alb-trip', name: 'Поездка 2026', inherited: false },
     ]);

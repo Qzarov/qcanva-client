@@ -47,4 +47,16 @@ describe('resolveBackTarget', () => {
     const values = [resolveBackTarget('c').labelKey, resolveBackTarget(undefined).labelKey];
     for (const value of values) expect(value).not.toMatch(/[Ѐ-ӿ]/);
   });
+
+  it('returns to the Drive page given in `from`, only for internal /drive paths', () => {
+    expect(resolveBackTarget(undefined, '/drive/folder-1?x=1')).toEqual({ to: '/drive/folder-1?x=1', labelKey: 'back' });
+    expect(resolveBackTarget(undefined, '/drive')).toEqual({ to: '/drive', labelKey: 'back' });
+    for (const bad of ['//evil.tld', 'https://evil.tld/drive', '/driveway', '/dashboard', '/drive//x', '/drive\\x', '', undefined, 5]) {
+      expect(resolveBackTarget(undefined, bad).to).toEqual({ name: 'dashboard' });
+    }
+  });
+
+  it('prefers the canvas origin over the Drive origin', () => {
+    expect(resolveBackTarget('c1', '/drive').labelKey).toBe('backToCanvas');
+  });
 });

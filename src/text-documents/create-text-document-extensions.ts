@@ -12,7 +12,7 @@ import { HeadingId } from './heading-id';
 import { BlockId } from './block-id';
 import { HeadingLink } from './heading-link-node';
 import { SlashMenu, type SlashMenuController, type SlashMenuItem } from './slash-menu';
-import { MentionMenu, type MentionMenuController } from './mention-menu';
+import { MentionMenu, type MentionMenuController, type MentionMenuDocumentItem } from './mention-menu';
 import { Mention } from './mention-node';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
@@ -51,10 +51,10 @@ export type TextDocumentExtensionOptions = {
   onMentionInaccessible: (payload: { id: string; label: string }) => void;
   mentionNodeLabels: { inaccessible: string; deleted: string };
   mentionController: MentionMenuController;
-  searchMentionCandidates: (query: string) => Promise<Array<{ id: string; title: string }>>;
+  searchMentionCandidates: (query: string) => Promise<Array<{ id: string; title: string; driveFileId?: string }>>;
   searchHeadings: (query: string) => Array<{ headingId: string; label: string }>;
   onCreateMentionPage: (query: string, context: { editor: Editor; range: any }) => void;
-  insertMention: (editor: Editor, range: any, item: { id: string; title: string }) => void;
+  insertMention: (editor: Editor, range: any, item: MentionMenuDocumentItem) => void;
   mentionResolutions: Map<string, MentionResolution>;
   renderDragHandle: () => HTMLElement;
   onDragNodeChange: (params: unknown) => void;
@@ -168,6 +168,10 @@ export function createTextDocumentExtensions(options: TextDocumentExtensionOptio
           // so it is accessible to them. Then dispatch a no-op to repaint the
           // just-inserted node view from the updated map.
           insertMention: (ed, range, item) => {
+            if (item.driveFileId) {
+              void insertMention(ed, range, item);
+              return;
+            }
             insertMention(ed, range, item);
             mentionResolutions.set(item.id, { id: item.id, title: item.title, accessible: true, deleted: false });
             const view = ed.view;

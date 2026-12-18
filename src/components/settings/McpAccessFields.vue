@@ -16,11 +16,11 @@
 
   <fieldset class="mcp-field">
     <legend class="mcp-label">{{ t('mcpScope') }}</legend>
-    <label class="mcp-check">
+    <label class="mcp-check mcp-scope-option">
       <input v-model="form.scopeKind" type="radio" value="all" data-mcp-scope="all" />
       <span>{{ t('mcpScopeAll') }}</span>
     </label>
-    <label class="mcp-check">
+    <label class="mcp-check mcp-scope-option">
       <input v-model="form.scopeKind" type="radio" value="limited" data-mcp-scope="limited" />
       <span>{{ t('mcpScopeLimited') }}</span>
     </label>
@@ -48,11 +48,11 @@
     </div>
   </fieldset>
 
-  <fieldset class="mcp-field">
-    <legend class="mcp-label">{{ t('mcpLifetime') }}</legend>
-    <div class="mcp-segments" role="radiogroup">
+  <fieldset v-if="!editing || editing.canExtend === true" class="mcp-field">
+    <legend class="mcp-label">{{ t(editing ? 'mcpExtend' : 'mcpLifetime') }}</legend>
+    <div class="mcp-segments" :class="{ 'is-extension': editing }" role="radiogroup">
       <button
-        v-for="days in LIFETIMES"
+        v-for="days in editing ? [0, ...LIFETIMES] : LIFETIMES"
         :key="days"
         type="button"
         role="radio"
@@ -60,7 +60,7 @@
         :class="{ active: form.days === days }"
         :data-mcp-days="days"
         @click="form.days = days"
-      >{{ days }} {{ t('mcpDays') }}</button>
+      >{{ days ? (editing ? '+' : '') + days + ' ' + t('mcpDays') : t('mcpNoExtension') }}</button>
     </div>
   </fieldset>
   <small v-if="loadFailed && form.scopeKind === 'limited'" role="alert">{{ t('mcpPickerFailed') }}</small>
@@ -71,12 +71,12 @@ import { computed, onMounted, ref, toRef } from 'vue';
 import { Folder as FolderIcon } from '@lucide/vue';
 import {
   canvas, htmlDocuments, interactiveTemplates, resourceFolders, textDocuments,
-  type McpTokenAction, type McpTokenResourceType, type ResourceFolderSummary,
+  type McpTokenRecord, type McpTokenAction, type McpTokenResourceType, type ResourceFolderSummary,
 } from '../../api/client';
 import { useI18n } from '../../composables/useI18n';
 import { ACTIONS, type McpAccess } from './mcpAccess';
 
-const props = defineProps<{ form: McpAccess }>();
+const props = defineProps<{ form: McpAccess; editing?: McpTokenRecord | null }>();
 const form = toRef(props, 'form');
 const { t } = useI18n();
 const loadFailed = ref(false);
@@ -102,14 +102,27 @@ const folderRows = computed(() => {
     }
   };
   walk(null, 0);
+  if (props.editing?.scope.kind === 'limited') {
+    for (const folder of props.editing.scope.folders) {
+      if (!ids.has(folder.id)) rows.push({ id: folder.id, name: folder.name || folder.id, depth: 0 });
+    }
+  }
   return rows;
 });
 
 const shownResources = computed(() => {
   const query = resourceQuery.value.trim().toLowerCase();
-  const picked = resources.value.filter((resource) => isPicked(resource));
+  const choices = [...resources.value];
+  if (props.editing?.scope.kind === 'limited') {
+    const known = new Set(choices.map(entry => entry.key));
+    for (const { type, id, title } of props.editing.scope.resources) {
+      const key = `${type}:${id}`;
+      if (!known.has(key)) choices.push({ key, type, id, title: title || id });
+    }
+  }
+  const picked = choices.filter((resource) => isPicked(resource));
   const matches = query
-    ? resources.value.filter((resource) => !isPicked(resource) && resource.title.toLowerCase().includes(query)).slice(0, 30)
+    ? choices.filter((resource) => !isPicked(resource) && resource.title.toLowerCase().includes(query)).slice(0, 30)
     : [];
   return [...picked, ...matches];
 });
@@ -173,6 +186,9 @@ onMounted(() => loadPickers().catch(() => { loadFailed.value = true; }));
 .mcp-label { font-size: 11px; font-weight: 600; color: var(--ui-text-secondary); text-transform: uppercase; letter-spacing: 0.05em; }
 .mcp-field { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .mcp-check { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 4px 0; cursor: pointer; color: var(--ui-text); }
+.mcp-scope-option { flex-wrap: nowrap; }
+.mcp-scope-option input { flex: none; }
+.mcp-check span { overflow-wrap: anywhere; min-width: 0; }
 .mcp-check input { accent-color: var(--color-brands); }
 .mcp-check small, .mcp-hint { color: var(--ui-text-secondary); font-size: 12px; }
 .mcp-scope-picker { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 14px; margin-top: 6px; }
@@ -186,6 +202,8 @@ onMounted(() => loadPickers().catch(() => { loadFailed.value = true; }));
 @media (max-width: 640px) {
   .mcp-segments { width: 100%; border-radius: 16px; }
   .mcp-segments button { flex: 1 0 40%; min-height: 40px; }
+  .mcp-segments.is-extension { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mcp-segments.is-extension button:first-child { grid-column: 1 / -1; }
   .mcp-check { min-height: 40px; }
 }
 </style>

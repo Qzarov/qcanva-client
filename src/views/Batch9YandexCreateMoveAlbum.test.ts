@@ -438,7 +438,7 @@ describe('Batch 9: B-040 Create submenu, B-041 Yandex->QSpace transfer, B-042 Fi
   it('B-040: ExplorerContextMenu renders Создать ▸ hover flyout, enforces mutual exclusion with В альбом ▸, supports emptyArea, and emits create-item', async () => {
     const createOptions: ExplorerContextMenuCreateOption[] = [
       { id: 'folder', label: 'Папка', icon: 'folder' },
-      { id: 'markdown', label: 'Markdown (.md)', icon: 'markdown' },
+      { id: 'markdown', label: 'Документ', icon: 'markdown' },
       { id: 'canvas', label: 'Канвас', icon: 'canvas' },
     ];
     const items = [{ key: 'folder:f-1', id: 'f-1', kind: 'folder', name: 'Work' }];

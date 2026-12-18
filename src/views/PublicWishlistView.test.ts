@@ -213,9 +213,10 @@ describe('PublicWishlistView', () => {
     await flushPromises();
     slow1.resolve(guestSnapshot([], { id: 't1', title: 'Старый' }));
     await flushPromises();
-    expect(wrapper.find('.wl-spinner').exists()).toBe(true);
+    expect(wrapper.find('.resource-loader').exists()).toBe(true);
     fast2.resolve(guestSnapshot([], { id: 't2', title: 'Новый' }));
     await flushPromises();
+    expect(wrapper.find('.resource-loader').exists()).toBe(false);
     expect(wrapper.get('[data-testid="wl-topbar-title"]').text()).toBe('Новый');
     expect(localStorage.getItem('qspace:wishlist-link:tok1')).toBeNull();
     expect(localStorage.getItem('qspace:wishlist-link:tok2')).toBe('t2');

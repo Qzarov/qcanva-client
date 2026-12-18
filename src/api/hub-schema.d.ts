@@ -506,6 +506,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/telegram/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TelegramController_config"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/telegram/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["TelegramController_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/telegram/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["TelegramController_login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/telegram/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TelegramController_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/canvas": {
         parameters: {
             query?: never;
@@ -2563,7 +2627,7 @@ export interface paths {
         delete: operations["McpTokensController_revoke"];
         options?: never;
         head?: never;
-        patch: operations["McpTokensController_rename"];
+        patch: operations["McpTokensController_update"];
         trace?: never;
     };
     "/api/me/plan": {
@@ -3830,6 +3894,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/text-documents/{id}/export/{format}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TextDocumentsController_exportFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/text-documents/{id}/history": {
         parameters: {
             query?: never;
@@ -4102,6 +4182,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/yandex-disk-markdown/bind": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["YandexMarkdownController_bind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/yandex-disk/content": {
         parameters: {
             query?: never;
@@ -4270,6 +4366,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/yandex-disk/media/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Look up indexed Yandex Disk media items by path */
+        post: operations["YandexDiskController_mediaLookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/yandex-disk/media/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search indexed Yandex Disk media items by name or path */
+        get: operations["YandexDiskController_mediaSearch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/yandex-disk/meta": {
         parameters: {
             query?: never;
@@ -4417,6 +4547,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/yandex-disk/thumb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cached Yandex Disk thumbnail image */
+        get: operations["YandexDiskController_thumb"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/yandex-disk/trash": {
         parameters: {
             query?: never;
@@ -4548,6 +4695,17 @@ export interface components {
         };
         ApplyTextDocumentUpdateDto: Record<string, never>;
         ArchiveDto: Record<string, never>;
+        BindYandexMarkdownDto: {
+            /** @example /Notes/Plan.md */
+            path: string;
+        };
+        BindYandexMarkdownResponseDto: {
+            alreadyBound: boolean;
+            /** Format: uuid */
+            id: string;
+            slug: string | null;
+            title: string;
+        };
         Canvas: {
             allowPublicEdit: boolean;
             checkpoints: components["schemas"]["CanvasCheckpoint"][];
@@ -4799,6 +4957,9 @@ export interface components {
         };
         IssueMcpTokenDto: Record<string, never>;
         LoginDto: Record<string, never>;
+        MediaLookupDto: {
+            paths: string[];
+        };
         MemberDto: Record<string, never>;
         MoveDocumentDto: Record<string, never>;
         MoveFolderDto: Record<string, never>;
@@ -4855,7 +5016,6 @@ export interface components {
         PathDto: Record<string, never>;
         RegisterDto: Record<string, never>;
         RenameDto: Record<string, never>;
-        RenameMcpTokenDto: Record<string, never>;
         ReorderFoldersDto: Record<string, never>;
         ReplaceTextDocumentContentDto: Record<string, never>;
         ReserveWishlistDto: Record<string, never>;
@@ -4985,6 +5145,18 @@ export interface components {
             id: string;
             kind: string;
         };
+        TelegramCodeDto: {
+            code: string;
+            codeVerifier: string;
+        };
+        TelegramConfigDto: {
+            clientId: string;
+            enabled: boolean;
+            redirectUri: string;
+        };
+        TelegramStatusDto: {
+            linked: boolean;
+        };
         TextDocument: {
             allowPublicEdit: boolean;
             /** Format: date-time */
@@ -5068,6 +5240,15 @@ export interface components {
         UpdateCanvasDto: Record<string, never>;
         UpdateDocumentDto: Record<string, never>;
         UpdateHistoryAccessDto: Record<string, never>;
+        UpdateMcpTokenDto: {
+            actions: string[];
+            /** Format: date-time */
+            expectedExpiresAt: string;
+            /** @enum {number} */
+            extendByDays: 7 | 30 | 90 | 365;
+            name: string;
+            scope: Record<string, never>;
+        };
         UpdatePlanDto: Record<string, never>;
         UpdateRulerSettingsDto: Record<string, never>;
         UpdateShareGrantDto: {
@@ -5159,6 +5340,45 @@ export interface components {
         WishlistPublicLinkDto: Record<string, never>;
         WishlistRevealDto: Record<string, never>;
         WishlistSettingsDto: Record<string, never>;
+        YandexFeedItemDto: {
+            albumIds: string[];
+            bytes: number;
+            /** @enum {string|null} */
+            dateSource: "exif" | "file" | null;
+            durationSec: number | null;
+            favorite: boolean;
+            fileId: string;
+            folderId: string | null;
+            hash: string;
+            height: number | null;
+            /** @enum {string} */
+            kind: "photo" | "video";
+            /** Format: date-time */
+            localTakenAt: string | null;
+            mime: string;
+            /** Format: date-time */
+            modifiedAt: string;
+            name: string;
+            previewSrc?: string;
+            processed: boolean;
+            share: components["schemas"]["YandexFeedItemShareDto"] | null;
+            /** @enum {string} */
+            source?: "qspace" | "yandex";
+            /** Format: date-time */
+            takenAt: string | null;
+            thumbUrl?: string;
+            thumbhash: string | null;
+            /** Format: date-time */
+            uploadedAt: string;
+            videoRendition: boolean;
+            width: number | null;
+        };
+        YandexFeedItemShareDto: {
+            ownerId: string;
+            ownerName: string;
+            rootFolderId: string;
+            rootName: string;
+        };
         YandexItemDto: {
             createdAt: string | null;
             deletedAt?: string | null;
@@ -5185,6 +5405,9 @@ export interface components {
             limit: number;
             offset: number;
             total: number;
+        };
+        YandexMediaFeedItemsResponseDto: {
+            items: components["schemas"]["YandexFeedItemDto"][];
         };
         YandexMediaListingResponseDto: {
             cached?: boolean;
@@ -6121,6 +6344,98 @@ export interface operations {
                             role: string;
                         };
                     };
+                };
+            };
+        };
+    };
+    TelegramController_config: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramConfigDto"];
+                };
+            };
+        };
+    };
+    TelegramController_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelegramCodeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramStatusDto"];
+                };
+            };
+        };
+    };
+    TelegramController_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelegramCodeDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        token: string;
+                        user: {
+                            email: string;
+                            id: string;
+                            name: string;
+                            role: string;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    TelegramController_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramStatusDto"];
                 };
             };
         };
@@ -10839,6 +11154,8 @@ export interface operations {
                     "application/json": {
                         tokens: {
                             actions: string[];
+                            canEdit: boolean;
+                            canExtend: boolean;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -10879,6 +11196,8 @@ export interface operations {
                     "application/json": {
                         record: {
                             actions: string[];
+                            canEdit: boolean;
+                            canExtend: boolean;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -10917,6 +11236,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         actions: string[];
+                        canEdit: boolean;
+                        canExtend: boolean;
                         /** Format: date-time */
                         createdAt: string;
                         /** Format: date-time */
@@ -10935,7 +11256,7 @@ export interface operations {
             };
         };
     };
-    McpTokensController_rename: {
+    McpTokensController_update: {
         parameters: {
             query?: never;
             header?: never;
@@ -10946,7 +11267,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RenameMcpTokenDto"];
+                "application/json": components["schemas"]["UpdateMcpTokenDto"];
             };
         };
         responses: {
@@ -10957,6 +11278,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         actions: string[];
+                        canEdit: boolean;
+                        canExtend: boolean;
                         /** Format: date-time */
                         createdAt: string;
                         /** Format: date-time */
@@ -11721,7 +12044,10 @@ export interface operations {
     };
     FeedController_items: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Comma-separated feed sources: qspace, yandex (default: qspace) */
+                sources?: unknown;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -11740,7 +12066,10 @@ export interface operations {
     };
     FeedController_summary: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Comma-separated feed sources: qspace, yandex (default: qspace) */
+                sources?: unknown;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -13232,7 +13561,16 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        documents: components["schemas"]["TextDocument"][];
+                        documents: (components["schemas"]["TextDocument"] & {
+                            externalSource?: {
+                                /** @enum {string} */
+                                kind: "yandex";
+                                lastError: string | null;
+                                path: string;
+                                /** @enum {string} */
+                                status: "ok" | "pending" | "error" | "disconnected" | "missing";
+                            };
+                        })[];
                     };
                 };
             };
@@ -13357,7 +13695,16 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        document: components["schemas"]["TextDocument"];
+                        document: components["schemas"]["TextDocument"] & {
+                            externalSource?: {
+                                /** @enum {string} */
+                                kind: "yandex";
+                                lastError: string | null;
+                                path: string;
+                                /** @enum {string} */
+                                status: "ok" | "pending" | "error" | "disconnected" | "missing";
+                            };
+                        };
                         imageToken: string;
                         /** Format: date-time */
                         imageTokenExpiresAt: string;
@@ -13488,6 +13835,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TextDocument"];
+                };
+            };
+        };
+    };
+    TextDocumentsController_exportFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                format: "html" | "pdf";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    "X-Document-Revision"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                    "text/html": string;
                 };
             };
         };
@@ -14079,6 +14450,29 @@ export interface operations {
             };
         };
     };
+    YandexMarkdownController_bind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindYandexMarkdownDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BindYandexMarkdownResponseDto"];
+                };
+            };
+        };
+    };
     YandexDiskController_content: {
         parameters: {
             query: {
@@ -14325,6 +14719,53 @@ export interface operations {
             };
         };
     };
+    YandexDiskController_mediaLookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MediaLookupDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YandexMediaFeedItemsResponseDto"];
+                };
+            };
+        };
+    };
+    YandexDiskController_mediaSearch: {
+        parameters: {
+            query: {
+                /** @description Maximum items to return (1..200, default 100) */
+                limit?: number;
+                /** @description Search query (at least 2 characters) */
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YandexMediaFeedItemsResponseDto"];
+                };
+            };
+        };
+    };
     YandexDiskController_meta: {
         parameters: {
             query: {
@@ -14522,6 +14963,35 @@ export interface operations {
                         url: string;
                     };
                 };
+            };
+        };
+    };
+    YandexDiskController_thumb: {
+        parameters: {
+            query: {
+                path: string;
+                t: string;
+                size?: "S" | "M" | "L" | "XL";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Thumbnail image bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

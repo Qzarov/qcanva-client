@@ -167,13 +167,14 @@ describe('Share sheet', () => {
     wrapper.unmount();
   });
 
-  it('puts copying the link in the primary link section of the panel', async () => {
+  it('puts copying the link in the centered copy hub between sections of the panel', async () => {
     const wrapper = await mountEditableDoc();
     await wrapper.get('.text-doc-access-btn').trigger('click');
     await flushPromises();
 
-    const firstSection = document.querySelector('[data-testid="usp-link-section"]');
-    expect(firstSection?.querySelector('[data-testid="usp-copy-link-btn"]')).toBeTruthy();
+    const copyHub = document.querySelector('[data-testid="usp-copy-hub"]');
+    expect(copyHub?.querySelector('[data-testid="usp-copy-link-btn"]')).toBeTruthy();
+    expect(document.querySelectorAll('[data-testid="usp-copy-link-btn"]')).toHaveLength(1);
 
     wrapper.unmount();
   });

@@ -391,6 +391,7 @@
 </template>
 
 <script lang="ts">
+import { shortcutKey, layoutShortcutsEnabled } from '../../utils/shortcutKey';
 import type { FeedItem } from '../../api/photos';
 
 export type ViewerMediaItem = FeedItem & {
@@ -779,7 +780,9 @@ function onImgLoad(event: Event): void {
     }
     const hasPropDims = Boolean(props.item.width && props.item.height && props.item.width > 0 && props.item.height > 0);
     const isOriginalStep = imgStep === 'originalSrc' || imgStep === 'resolveOriginal' || imgStep === 'downloadLink';
-    if (!hasPropDims && (isOriginalStep || !resolvedDimensions.value || nw > resolvedDimensions.value.width)) {
+    // A preview's pixels are not the photo's size (a Yandex preview is 320 × 240),
+    // so without dimensions from the hub only the original may name them.
+    if (!hasPropDims && isOriginalStep) {
       resolvedDimensions.value = { width: nw, height: nh };
     }
   }
@@ -2045,6 +2048,14 @@ function focusables(): HTMLElement[] {
 }
 
 function onKeydown(event: KeyboardEvent): void {
+  const physical = layoutShortcutsEnabled();
+  const key = shortcutKey(event);
+  const resetKey = key === '0' || (event.code === 'Numpad0' && event.key === '0');
+  const zoomInKey = event.key === '+' || event.key === '=' || (physical && (event.code === 'Equal' || event.code === 'NumpadAdd'));
+  const zoomOutKey = event.key === '-' || event.key === '_' || (physical && (event.code === 'Minus' || event.code === 'NumpadSubtract'));
+  const allowShortcut = !physical || (!event.defaultPrevented && !event.altKey && !event.isComposing &&
+    event.keyCode !== 229 && !event.getModifierState?.('AltGraph') &&
+    !(event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches('input, textarea, select'))));
   if (event.key === 'Enter' || event.key === ' ') {
     suppressFilmstripClick = false;
     return;
@@ -2063,20 +2074,20 @@ function onKeydown(event: KeyboardEvent): void {
     emit('close');
     return;
   } else if (
-    (event.ctrlKey || event.metaKey) &&
-    (event.key === '+' || event.key === '=' || event.key === '-' || event.key === '_' || event.key === '0')
+    allowShortcut && (event.ctrlKey || event.metaKey) &&
+    (zoomInKey || zoomOutKey || resetKey)
   ) {
     if (props.item.kind !== 'video' && imgSrc.value) {
       const center = stageCenter();
-      if (event.key === '0') {
+      if (resetKey) {
         resetZoom();
-      } else if (event.key === '+' || event.key === '=') {
+      } else if (zoomInKey) {
         zoomAt(zoom.scale * 1.25, center.x, center.y);
       } else {
         zoomAt(zoom.scale / 1.25, center.x, center.y);
       }
     }
-  } else if (props.canInfo && event.key.toLowerCase() === 'i' && !['INPUT', 'TEXTAREA'].includes((event.target as HTMLElement | null)?.tagName ?? '')) {
+  } else if (props.canInfo && allowShortcut && (!physical || (!event.ctrlKey && !event.metaKey)) && key === 'i' && !['INPUT', 'TEXTAREA'].includes((event.target as HTMLElement | null)?.tagName ?? '')) {
     toggleSideInfo();
   } else if (event.key === 'Tab') {
     const list = focusables();

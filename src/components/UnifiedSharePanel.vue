@@ -4,100 +4,102 @@
       v-if="open"
       class="usp-backdrop"
       @click="handleClose"
-    ></div>
-    <section
-      v-if="open"
-      ref="panelEl"
-      class="usp-panel"
-      role="dialog"
-      aria-modal="true"
-      :aria-label="dialogAriaLabel"
-      data-testid="unified-share-panel"
-      tabindex="-1"
-      @keydown.esc.stop.prevent="handleEscape"
-      @click.stop
     >
-      <div class="usp-grabber" aria-hidden="true"></div>
+      <section
+        ref="panelEl"
+        class="usp-panel"
+        :class="{ 'usp-panel--has-footer': Boolean(state && state.capabilities.canSaveAsAlbum) }"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="dialogAriaLabel"
+        data-testid="unified-share-panel"
+        tabindex="-1"
+        @keydown.esc.stop.prevent="handleEscape"
+        @click.stop
+      >
+        <div class="usp-grabber" aria-hidden="true"></div>
 
-      <header class="usp-header">
-        <div class="usp-header-title">
-          <span class="usp-target-icon" aria-hidden="true">
-            <component :is="targetIcon" :size="18" />
-          </span>
-          <div class="usp-header-text">
-            <h2 class="usp-title">{{ resolvedTitle }}</h2>
-            <span v-if="showAutoSyncBadge" class="usp-sync-badge" data-testid="usp-auto-sync-badge">
-              <RefreshCw :size="12" aria-hidden="true" />
-              {{ t('shareAutoSyncBadge') }}
+        <header class="usp-header">
+          <div class="usp-header-title">
+            <span class="usp-target-icon" aria-hidden="true">
+              <component :is="targetIcon" :size="18" />
             </span>
-          </div>
-        </div>
-        <button
-          type="button"
-          class="usp-close-btn"
-          :aria-label="t('close')"
-          data-testid="usp-close-btn"
-          @click="handleClose"
-        >
-          <X :size="18" aria-hidden="true" />
-        </button>
-      </header>
-
-      <div class="usp-body">
-        <div v-if="loading" class="usp-loading" data-testid="usp-loading" aria-busy="true">
-          <div class="usp-skeleton usp-skeleton-lg"></div>
-          <div class="usp-skeleton usp-skeleton-md"></div>
-          <div class="usp-skeleton usp-skeleton-lg"></div>
-        </div>
-
-        <div v-else-if="loadError" class="usp-error-box" role="alert" data-testid="usp-load-error">
-          <p>{{ loadError }}</p>
-          <button type="button" class="usp-btn-secondary" @click="loadState">{{ t('retry') }}</button>
-        </div>
-
-        <template v-else-if="state">
-          <p v-if="actionError" class="usp-inline-error" role="alert" data-testid="usp-action-error">
-            {{ actionError }}
-          </p>
-
-          <!-- Native Yandex Disk section -->
-          <div v-if="state.capabilities.canNativeYandex" class="usp-card usp-yandex-card" data-testid="usp-yandex-native-card">
-            <div class="usp-card-head">
-              <div class="usp-section-title">
-                <Cloud :size="15" aria-hidden="true" />
-                <span>{{ t('shareYandexNativeTitle') }}</span>
-              </div>
-              <span
-                class="usp-status-pill"
-                :class="state.nativePubUrl ? 'usp-status-pill--active' : 'usp-status-pill--muted'"
-                data-testid="usp-yandex-native-status"
-              >
-                {{ state.nativePubUrl ? t('shareYandexNativeOpenStatus') : t('shareYandexNativeClosedStatus') }}
+            <div class="usp-header-text">
+              <h2 class="usp-title">{{ resolvedTitle }}</h2>
+              <span v-if="showAutoSyncBadge" class="usp-sync-badge" data-testid="usp-auto-sync-badge">
+                <RefreshCw :size="12" aria-hidden="true" />
+                {{ t('shareAutoSyncBadge') }}
               </span>
             </div>
+          </div>
+          <button
+            type="button"
+            class="usp-close-btn"
+            :aria-label="t('close')"
+            data-testid="usp-close-btn"
+            @click="handleClose"
+          >
+            <X :size="18" aria-hidden="true" />
+          </button>
+        </header>
 
-            <template v-if="state.nativePubUrl">
-              <button
-                type="button"
-                class="usp-link-copy-row"
-                :class="{ 'usp-link-copy-row--copied': copiedTarget === 'yandex' }"
-                :aria-label="t('copyLink')"
-                data-testid="usp-yandex-copy-btn"
-                @click="copyUrl(state.nativePubUrl, 'yandex')"
-              >
-                <Link2 :size="15" class="usp-link-icon" aria-hidden="true" />
-                <span class="usp-link-url" :title="state.nativePubUrl">{{ state.nativePubUrl }}</span>
-                <span v-if="copiedTarget === 'yandex'" class="usp-copied-tag">
-                  <Check :size="14" aria-hidden="true" />
-                  {{ t('copied') }}
+        <div class="usp-body">
+          <div v-if="loading" class="usp-loading" data-testid="usp-loading" aria-busy="true">
+            <div class="usp-loading-grid">
+              <div class="usp-skeleton usp-skeleton-pane"></div>
+              <div class="usp-skeleton usp-skeleton-hub"></div>
+              <div class="usp-skeleton usp-skeleton-pane"></div>
+            </div>
+          </div>
+
+          <div v-else-if="loadError" class="usp-error-box" role="alert" data-testid="usp-load-error">
+            <p>{{ loadError }}</p>
+            <button type="button" class="usp-btn-secondary" @click="loadState">{{ t('retry') }}</button>
+          </div>
+
+          <template v-else-if="state">
+            <p v-if="actionError" class="usp-inline-error" role="alert" data-testid="usp-action-error">
+              {{ actionError }}
+            </p>
+
+            <!-- Native Yandex Disk external link bar (clearly separated above Q Space split) -->
+            <div v-if="state.capabilities.canNativeYandex" class="usp-yandex-bar" data-testid="usp-yandex-native-card">
+              <div class="usp-yandex-head">
+                <div class="usp-section-title">
+                  <Cloud :size="15" aria-hidden="true" />
+                  <span>{{ t('shareYandexNativeTitle') }}</span>
+                </div>
+                <span
+                  class="usp-status-pill"
+                  :class="state.nativePubUrl ? 'usp-status-pill--active' : 'usp-status-pill--muted'"
+                  data-testid="usp-yandex-native-status"
+                >
+                  {{ state.nativePubUrl ? t('shareYandexNativeOpenStatus') : t('shareYandexNativeClosedStatus') }}
                 </span>
-                <Copy v-else :size="15" class="usp-copy-icon" aria-hidden="true" />
-              </button>
+              </div>
 
-              <div class="usp-row-actions">
+              <div v-if="state.nativePubUrl" class="usp-yandex-controls">
                 <button
                   type="button"
-                  class="usp-btn-danger-ghost"
+                  class="usp-yandex-copy-btn"
+                  :class="{ 'usp-yandex-copy-btn--copied': copiedTarget === 'yandex' }"
+                  :aria-label="t('copyLink')"
+                  :title="state.nativePubUrl"
+                  data-testid="usp-yandex-copy-btn"
+                  @click="copyUrl(state.nativePubUrl, 'yandex')"
+                >
+                  <Link2 :size="14" class="usp-link-icon" aria-hidden="true" />
+                  <span class="usp-link-url">{{ state.nativePubUrl }}</span>
+                  <span v-if="copiedTarget === 'yandex'" class="usp-yandex-copied-tag">
+                    <Check :size="14" aria-hidden="true" />
+                    {{ t('copied') }}
+                  </span>
+                  <Copy v-else :size="14" class="usp-copy-icon" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  class="usp-btn-danger-ghost usp-yandex-action-btn"
                   :disabled="busy"
                   data-testid="usp-yandex-unpublish-btn"
                   @click="unpublishYandex"
@@ -106,446 +108,597 @@
                   <span>{{ t('shareYandexNativeUnpublish') }}</span>
                 </button>
               </div>
-            </template>
 
-            <div v-else class="usp-row-actions">
-              <button
-                type="button"
-                class="usp-btn-primary"
-                :disabled="busy"
-                data-testid="usp-yandex-publish-btn"
-                @click="publishYandex"
-              >
-                <Globe :size="15" aria-hidden="true" />
-                <span>{{ t('shareYandexNativePublish') }}</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Q Space Link Access -->
-          <div class="usp-card" data-testid="usp-link-section">
-            <div class="usp-section-title">
-              <Link2 :size="15" aria-hidden="true" />
-              <span>{{ state.capabilities.canNativeYandex ? t('shareYandexQspaceTitle') : t('shareLinkAccessTitle') }}</span>
-            </div>
-
-            <div
-              v-if="state.capabilities.canNativeYandex"
-              class="usp-notice"
-              data-testid="usp-yandex-qspace-notice"
-            >
-              <AlertCircle :size="15" aria-hidden="true" />
-              <span>{{ t('shareYandexQspaceNotice') }}</span>
-            </div>
-
-            <div class="usp-field-group" role="radiogroup" :aria-label="t('shareLinkModeLabel')">
-              <label
-                class="usp-radio-option"
-                :class="{ 'usp-radio-option--active': linkMode === 'public' }"
-                data-testid="usp-mode-public"
-              >
-                <input
-                  type="radio"
-                  name="usp-link-mode"
-                  value="public"
-                  :checked="linkMode === 'public'"
+              <div v-else class="usp-row-actions">
+                <button
+                  type="button"
+                  class="usp-btn-primary"
                   :disabled="busy"
-                  @change="setLinkMode('public')"
-                />
-                <Globe :size="15" aria-hidden="true" />
-                <span>{{ t('shareLinkModePublic') }}</span>
-              </label>
-
-              <label
-                class="usp-radio-option"
-                :class="{ 'usp-radio-option--active': linkMode === 'auth' }"
-                data-testid="usp-mode-auth"
-              >
-                <input
-                  type="radio"
-                  name="usp-link-mode"
-                  value="auth"
-                  :checked="linkMode === 'auth'"
-                  :disabled="busy"
-                  @change="setLinkMode('auth')"
-                />
-                <UserCheck :size="15" aria-hidden="true" />
-                <span>{{ t('shareLinkModeAuth') }}</span>
-              </label>
-
-              <label
-                class="usp-radio-option"
-                :class="{ 'usp-radio-option--active': linkMode === 'off' }"
-                data-testid="usp-mode-off"
-              >
-                <input
-                  type="radio"
-                  name="usp-link-mode"
-                  value="off"
-                  :checked="linkMode === 'off'"
-                  :disabled="busy"
-                  @change="setLinkMode('off')"
-                />
-                <Lock :size="15" aria-hidden="true" />
-                <span>{{ t('shareLinkModeInvitedOnly') }}</span>
-              </label>
-            </div>
-
-            <template v-if="state.link">
-              <button
-                type="button"
-                class="usp-link-copy-row"
-                :class="{ 'usp-link-copy-row--copied': copiedTarget === 'qspace' }"
-                :aria-label="t('copyLink')"
-                data-testid="usp-copy-link-btn"
-                @click="copyUrl(primaryShareUrl, 'qspace')"
-              >
-                <Link2 :size="15" class="usp-link-icon" aria-hidden="true" />
-                <span class="usp-link-url" :title="primaryShareUrl">{{ primaryShareUrl }}</span>
-                <span v-if="copiedTarget === 'qspace'" class="usp-copied-tag">
-                  <Check :size="14" aria-hidden="true" />
-                  {{ t('copied') }}
-                </span>
-                <Copy v-else :size="15" class="usp-copy-icon" aria-hidden="true" />
-              </button>
-
-              <div class="usp-controls-grid">
-                <div v-if="state.capabilities.canEditLink" class="usp-field" data-testid="usp-link-role-field">
-                  <label for="usp-link-role" class="usp-label">{{ t('shareLinkRoleLabel') }}</label>
-                  <select
-                    id="usp-link-role"
-                    class="usp-select"
-                    :value="state.link.role"
-                    :disabled="busy"
-                    data-testid="usp-link-role-select"
-                    @change="onChangeLinkRole(($event.target as HTMLSelectElement).value as ShareLinkRole)"
-                  >
-                    <option value="viewer">{{ t('shareRoleViewer') }}</option>
-                    <option value="editor">{{ t('shareRoleEditor') }}</option>
-                  </select>
-                </div>
-
-                <div class="usp-field" data-testid="usp-expiry-field">
-                  <label for="usp-expiry-select" class="usp-label">{{ t('shareExpiryLabel') }}</label>
-                  <select
-                    id="usp-expiry-select"
-                    class="usp-select"
-                    :value="expiryPreset"
-                    :disabled="busy"
-                    data-testid="usp-expiry-select"
-                    @change="onChangeExpiry(($event.target as HTMLSelectElement).value)"
-                  >
-                    <option value="never">{{ t('shareExpiryNever') }}</option>
-                    <option value="24h">{{ t('shareExpiry24h') }}</option>
-                    <option value="7d">{{ t('shareExpiry7d') }}</option>
-                    <option value="30d">{{ t('shareExpiry30d') }}</option>
-                    <option v-if="expiryPreset === 'custom' && formattedExpiry" value="custom">
-                      {{ t('shareExpiryUntil').replace('{date}', formattedExpiry) }}
-                    </option>
-                  </select>
-                </div>
+                  data-testid="usp-yandex-publish-btn"
+                  @click="publishYandex"
+                >
+                  <Globe :size="15" aria-hidden="true" />
+                  <span>{{ t('shareYandexNativePublish') }}</span>
+                </button>
               </div>
+            </div>
 
-              <!-- Password protection -->
-              <div class="usp-subblock" data-testid="usp-password-section">
-                <label class="usp-checkbox" for="usp-password-toggle">
-                  <input
-                    id="usp-password-toggle"
-                    type="checkbox"
-                    :checked="passwordEditorOpen"
-                    :disabled="busy"
-                    data-testid="usp-password-toggle"
-                    @change="onTogglePassword(($event.target as HTMLInputElement).checked)"
-                  />
-                  <span>{{ t('sharePasswordToggle') }}</span>
-                  <span v-if="state.link.passwordEnabled" class="usp-pill-mini" data-testid="usp-password-set-badge">
-                    {{ t('sharePasswordSetHint') }}
+            <!-- Mobile (< 760px) tactile segmented control (hidden on desktop) -->
+            <div class="usp-tabs-wrap" data-testid="usp-mobile-tabs">
+              <span id="usp-tabs-label" class="usp-tabs-label" data-testid="usp-tabs-label">{{ t('shareTabsLabel') }}</span>
+              <div class="usp-tabs" role="tablist" aria-labelledby="usp-tabs-label">
+                <span ref="tabThumbEl" class="usp-tabs-thumb" aria-hidden="true"></span>
+                <button
+                  id="usp-tab-link"
+                  type="button"
+                  role="tab"
+                  class="usp-tab"
+                  :class="{ 'usp-tab--active': activeTab === 0 }"
+                  :aria-selected="activeTab === 0"
+                  :tabindex="activeTab === 0 ? 0 : -1"
+                  aria-controls="usp-panel-link"
+                  data-testid="usp-tab-link"
+                  @click="selectMobileTab(0)"
+                  @keydown.left.prevent="selectMobileTab(0)"
+                  @keydown.right.prevent="selectMobileTab(1)"
+                >
+                  <span class="usp-tab-label">{{ t('shareTabLink') }}</span>
+                  <span
+                    v-if="publicLinkEnabled"
+                    class="usp-tab-dot"
+                    data-testid="usp-tab-link-dot"
+                    aria-hidden="true"
+                  ></span>
+                </button>
+                <button
+                  id="usp-tab-email"
+                  type="button"
+                  role="tab"
+                  class="usp-tab"
+                  :class="{ 'usp-tab--active': activeTab === 1 }"
+                  :aria-selected="activeTab === 1"
+                  :tabindex="activeTab === 1 ? 0 : -1"
+                  aria-controls="usp-panel-email"
+                  data-testid="usp-tab-email"
+                  @click="selectMobileTab(1)"
+                  @keydown.left.prevent="selectMobileTab(0)"
+                  @keydown.right.prevent="selectMobileTab(1)"
+                >
+                  <span class="usp-tab-label">{{ t('shareTabEmail') }}</span>
+                  <span
+                    v-if="state.grants.length"
+                    class="usp-tab-badge"
+                    :class="{ 'usp-tab-badge--active': activeTab === 1 }"
+                    data-testid="usp-tab-email-badge"
+                  >
+                    {{ state.grants.length }}
                   </span>
-                </label>
-
-                <div v-if="passwordEditorOpen" class="usp-password-form">
-                  <label for="usp-password-input" class="usp-label">{{ t('sharePasswordLabel') }}</label>
-                  <div class="usp-inline-row">
-                    <input
-                      id="usp-password-input"
-                      v-model="passwordDraft"
-                      type="password"
-                      class="usp-input"
-                      :placeholder="t('sharePasswordPlaceholder')"
-                      autocomplete="new-password"
-                      data-testid="usp-password-input"
-                      @keydown.enter.prevent="savePassword"
-                    />
-                    <button
-                      type="button"
-                      class="usp-btn-primary"
-                      :disabled="busy || !passwordDraft.trim()"
-                      data-testid="usp-password-save-btn"
-                      @click="savePassword"
-                    >
-                      {{ t('save') }}
-                    </button>
-                  </div>
-                  <button
-                    v-if="state.link.passwordEnabled"
-                    type="button"
-                    class="usp-btn-text-danger"
-                    :disabled="busy"
-                    data-testid="usp-password-clear-btn"
-                    @click="clearPassword"
-                  >
-                    {{ t('sharePasswordClear') }}
-                  </button>
-                </div>
-              </div>
-
-              <!-- Show in Public (strictly capabilities.canListInPublic) -->
-              <div v-if="state.capabilities.canListInPublic" class="usp-subblock" data-testid="usp-public-listing">
-                <label
-                  class="usp-checkbox"
-                  :class="{ 'usp-checkbox--locked': state.link.publicHidden }"
-                  for="usp-list-public-checkbox"
-                  @click="state.link.publicHidden && (hiddenNoteVisible = true)"
-                >
-                  <input
-                    id="usp-list-public-checkbox"
-                    type="checkbox"
-                    :checked="state.link.listedInPublic && !state.link.publicHidden"
-                    :disabled="busy || state.link.authRequired || state.link.passwordEnabled || state.link.publicHidden"
-                    data-testid="usp-list-public-checkbox"
-                    @change="onToggleListedInPublic(($event.target as HTMLInputElement).checked)"
-                  />
-                  <span>{{ t('showInPublic') }}</span>
-                </label>
-                <p v-if="state.link.publicHidden && hiddenNoteVisible" class="usp-helper-warn" role="status">
-                  {{ t('hiddenByAdmin') }}
-                </p>
-              </div>
-
-              <!-- Collapsible Custom Slug (strictly capabilities.canCustomSlug, collapsed by default) -->
-              <div v-if="state.capabilities.canCustomSlug" class="usp-subblock" data-testid="usp-custom-slug-section">
-                <button
-                  type="button"
-                  class="usp-collapse-trigger"
-                  :aria-expanded="slugExpanded"
-                  data-testid="usp-slug-toggle"
-                  @click="slugExpanded = !slugExpanded"
-                >
-                  <ChevronRight :size="15" class="usp-chevron" :class="{ 'usp-chevron--open': slugExpanded }" aria-hidden="true" />
-                  <span>{{ t('shareCustomSlugToggle') }}</span>
-                  <span v-if="state.link.slug" class="usp-slug-preview">{{ effectiveSlugPrefix }}{{ state.link.slug }}</span>
                 </button>
-
-                <div v-if="slugExpanded" class="usp-slug-body" data-testid="usp-slug-body">
-                  <label for="usp-slug-input" class="usp-label">{{ t('shareCustomSlugLabel') }}</label>
-                  <div class="usp-slug-row">
-                    <span class="usp-slug-prefix">{{ effectiveSlugPrefix }}</span>
-                    <input
-                      id="usp-slug-input"
-                      v-model="slugDraft"
-                      type="text"
-                      class="usp-input usp-slug-input"
-                      spellcheck="false"
-                      autocapitalize="off"
-                      autocomplete="off"
-                      data-testid="usp-slug-input"
-                      @keydown.enter.prevent="saveSlug"
-                    />
-                    <button
-                      type="button"
-                      class="usp-btn-primary"
-                      :disabled="busy || Boolean(slugFormatError)"
-                      data-testid="usp-slug-save-btn"
-                      @click="saveSlug"
-                    >
-                      {{ t('save') }}
-                    </button>
-                  </div>
-                  <p v-if="slugFormatError || slugServerError" class="usp-field-error" role="alert">
-                    {{ slugServerError || slugFormatError }}
-                  </p>
-                  <p v-else class="usp-helper">{{ t('slugHint') }}</p>
-                </div>
               </div>
-
-              <!-- Reissue link with inline confirmation -->
-              <div class="usp-reissue-area">
-                <button
-                  v-if="!confirmReissue"
-                  type="button"
-                  class="usp-btn-secondary usp-reissue-btn"
-                  :disabled="busy"
-                  data-testid="usp-reissue-btn"
-                  @click="confirmReissue = true"
-                >
-                  <RefreshCw :size="14" aria-hidden="true" />
-                  <span>{{ t('shareReissueBtn') }}</span>
-                </button>
-
-                <div v-else class="usp-confirm-box" role="alertdialog" :aria-label="t('shareReissueConfirmTitle')" data-testid="usp-reissue-confirm">
-                  <p class="usp-confirm-title">{{ t('shareReissueConfirmTitle') }}</p>
-                  <p class="usp-confirm-text">{{ t('shareReissueConfirmMessage') }}</p>
-                  <div class="usp-confirm-actions">
-                    <button
-                      type="button"
-                      class="usp-btn-danger"
-                      :disabled="busy"
-                      data-testid="usp-reissue-confirm-btn"
-                      @click="reissueCurrentLink"
-                    >
-                      {{ t('shareReissueBtn') }}
-                    </button>
-                    <button
-                      type="button"
-                      class="usp-btn-secondary"
-                      :disabled="busy"
-                      @click="confirmReissue = false"
-                    >
-                      {{ t('cancel') }}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </template>
-          </div>
-
-          <!-- Email Grants (independent from link) -->
-          <div class="usp-card" data-testid="usp-grants-section">
-            <div class="usp-section-title">
-              <Users :size="15" aria-hidden="true" />
-              <span>{{ t('shareEmailAccessTitle') }}</span>
             </div>
 
-            <form class="usp-grant-form" novalidate @submit.prevent="inviteGrant">
-              <div class="usp-field usp-grant-email-field">
-                <label for="usp-grant-email" class="usp-label">{{ t('shareEmailInputLabel') }}</label>
-                <ContactEmailInput
-                  id="usp-grant-email"
-                  v-model.trim="grantEmail"
-                  :placeholder="t('email')"
-                  :exclude="excludedEmails"
-                  data-testid="usp-grant-email"
-                />
-              </div>
-
-              <div class="usp-grant-row">
-                <div class="usp-field usp-grant-role-field">
-                  <label for="usp-grant-role" class="usp-label">{{ t('shareEmailRoleLabel') }}</label>
-                  <select
-                    id="usp-grant-role"
-                    v-model="grantRole"
-                    class="usp-select"
-                    :disabled="busy || state.capabilities.grantRoles.length <= 1"
-                    data-testid="usp-grant-role"
+            <!-- Horizontal two-section layout + single centered Copy-Link hub (desktop) / 2-pane swipe pager + sticky thumb bar (mobile) -->
+            <div class="usp-split">
+              <div
+                ref="pagerViewportEl"
+                class="usp-pager-viewport"
+                :class="{ 'usp-pager-viewport--dragging': swipe.isDragging.value }"
+                data-testid="usp-pager-viewport"
+              >
+                <div ref="pagerTrackEl" class="usp-pager-track" data-testid="usp-pager-track">
+                  <!-- Left section / Tab 0: Public link access -->
+                  <section
+                    id="usp-panel-link"
+                    class="usp-pane usp-pane--public"
+                    :role="isMobileLayout ? 'tabpanel' : undefined"
+                    :aria-labelledby="isMobileLayout ? 'usp-tab-link' : undefined"
+                    :inert="isMobileLayout && activeTab !== 0 ? true : undefined"
+                    :aria-hidden="isMobileLayout && activeTab !== 0 ? 'true' : undefined"
+                    data-testid="usp-link-section"
                   >
-                    <option v-for="r in state.capabilities.grantRoles" :key="r" :value="r">
-                      {{ roleLabel(r) }}
-                    </option>
-                  </select>
-                </div>
+                    <div class="usp-pane-head">
+                      <div class="usp-section-title">
+                        <span
+                          class="usp-section-icon"
+                          :class="publicLinkEnabled ? 'usp-section-icon--active' : 'usp-section-icon--muted'"
+                          aria-hidden="true"
+                        >
+                          <Globe v-if="publicLinkEnabled" :size="15" />
+                          <Lock v-else :size="15" />
+                        </span>
+                        <span>{{ t('sharePublicLinkTitle') }}</span>
+                      </div>
 
-                <button
-                  type="submit"
-                  class="usp-btn-primary usp-grant-submit"
-                  :disabled="busy || !grantEmail.trim()"
-                  data-testid="usp-grant-submit"
-                >
-                  {{ t('inviteBtn') }}
-                </button>
+                      <label
+                        class="usp-switch"
+                        :class="{ 'usp-switch--checked': publicLinkEnabled, 'usp-switch--disabled': busy }"
+                        data-swipe-ignore
+                      >
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          class="usp-switch-input"
+                          :checked="publicLinkEnabled"
+                          :aria-checked="publicLinkEnabled"
+                          :aria-label="t('sharePublicLinkToggleAria')"
+                          :disabled="busy"
+                          data-testid="usp-public-switch"
+                          @change="onTogglePublicLink($event)"
+                        />
+                        <span class="usp-switch-track" aria-hidden="true">
+                          <span class="usp-switch-thumb"></span>
+                        </span>
+                      </label>
+                    </div>
+
+                    <div
+                      v-if="state.capabilities.canNativeYandex"
+                      class="usp-notice"
+                      data-testid="usp-yandex-qspace-notice"
+                    >
+                      <AlertCircle :size="15" aria-hidden="true" />
+                      <span>{{ t('shareYandexQspaceNotice') }}</span>
+                    </div>
+
+                    <!-- Calm private-access state when public link is OFF -->
+                    <div v-if="!state.link" class="usp-private-state" data-testid="usp-public-off-state">
+                      <div class="usp-private-icon" aria-hidden="true">
+                        <Lock :size="18" />
+                      </div>
+                      <p class="usp-private-text">{{ t('sharePublicLinkOffHint') }}</p>
+                    </div>
+
+                    <!-- Link controls when public link is ON -->
+                    <div v-else class="usp-link-settings" data-testid="usp-link-settings">
+                      <div class="usp-controls-grid">
+                        <div v-if="state.capabilities.canEditLink" class="usp-field" data-testid="usp-link-role-field">
+                          <label for="usp-link-role" class="usp-label">{{ t('shareLinkRoleLabel') }}</label>
+                          <select
+                            id="usp-link-role"
+                            class="usp-select"
+                            :value="state.link.role"
+                            :disabled="busy"
+                            data-testid="usp-link-role-select"
+                            @change="onChangeLinkRole(($event.target as HTMLSelectElement).value as ShareLinkRole)"
+                          >
+                            <option value="viewer">{{ t('shareRoleViewer') }}</option>
+                            <option value="editor">{{ t('shareRoleEditor') }}</option>
+                          </select>
+                        </div>
+
+                        <div class="usp-field" data-testid="usp-expiry-field">
+                          <label for="usp-expiry-select" class="usp-label">{{ t('shareExpiryLabel') }}</label>
+                          <select
+                            id="usp-expiry-select"
+                            class="usp-select"
+                            :value="expiryPreset"
+                            :disabled="busy"
+                            data-testid="usp-expiry-select"
+                            @change="onChangeExpiry(($event.target as HTMLSelectElement).value)"
+                          >
+                            <option value="never">{{ t('shareExpiryNever') }}</option>
+                            <option value="24h">{{ t('shareExpiry24h') }}</option>
+                            <option value="7d">{{ t('shareExpiry7d') }}</option>
+                            <option value="30d">{{ t('shareExpiry30d') }}</option>
+                            <option v-if="expiryPreset === 'custom' && formattedExpiry" value="custom">
+                              {{ t('shareExpiryUntil').replace('{date}', formattedExpiry) }}
+                            </option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <!-- Mobile-only collapsible summary row for secondary link controls -->
+                      <button
+                        type="button"
+                        class="usp-more-trigger"
+                        :aria-expanded="mobileAdvancedOpen"
+                        data-testid="usp-more-settings-toggle"
+                        @click="mobileAdvancedOpen = !mobileAdvancedOpen"
+                      >
+                        <SlidersHorizontal :size="15" class="usp-more-icon" aria-hidden="true" />
+                        <span class="usp-more-title">{{ t('shareMoreSettings') }}</span>
+                        <span class="usp-more-badges">
+                          <span
+                            v-if="state.link.passwordEnabled"
+                            class="usp-pill-mini"
+                            data-testid="usp-more-password-badge"
+                          >
+                            {{ t('sharePasswordActiveShort') }}
+                          </span>
+                          <span
+                            v-if="state.capabilities.canListInPublic && state.link.listedInPublic && !state.link.publicHidden"
+                            class="usp-pill-mini usp-pill-mini--neutral"
+                          >
+                            {{ t('sharePublicListedShort') }}
+                          </span>
+                        </span>
+                        <ChevronRight
+                          :size="16"
+                          class="usp-chevron"
+                          :class="{ 'usp-chevron--open': mobileAdvancedOpen }"
+                          aria-hidden="true"
+                        />
+                      </button>
+
+                      <div
+                        v-show="!isMobileLayout || mobileAdvancedOpen"
+                        class="usp-more-content"
+                        data-testid="usp-more-settings-body"
+                      >
+                        <!-- Password protection -->
+                        <div class="usp-subblock" data-testid="usp-password-section">
+                          <label class="usp-checkbox" for="usp-password-toggle">
+                            <input
+                              id="usp-password-toggle"
+                              type="checkbox"
+                              :checked="passwordEditorOpen"
+                              :disabled="busy"
+                              data-testid="usp-password-toggle"
+                              @change="onTogglePassword(($event.target as HTMLInputElement).checked)"
+                            />
+                            <span>{{ t('sharePasswordToggle') }}</span>
+                            <span v-if="state.link.passwordEnabled" class="usp-pill-mini" data-testid="usp-password-set-badge">
+                              {{ t('sharePasswordSetHint') }}
+                            </span>
+                          </label>
+
+                          <div v-if="passwordEditorOpen" class="usp-password-form">
+                            <label for="usp-password-input" class="usp-label">{{ t('sharePasswordLabel') }}</label>
+                            <div class="usp-inline-row">
+                              <input
+                                id="usp-password-input"
+                                v-model="passwordDraft"
+                                type="password"
+                                class="usp-input"
+                                :placeholder="t('sharePasswordPlaceholder')"
+                                autocomplete="new-password"
+                                data-testid="usp-password-input"
+                                @keydown.enter.prevent="savePassword"
+                              />
+                              <button
+                                type="button"
+                                class="usp-btn-primary"
+                                :disabled="busy || !passwordDraft.trim()"
+                                data-testid="usp-password-save-btn"
+                                @click="savePassword"
+                              >
+                                {{ t('save') }}
+                              </button>
+                            </div>
+                            <button
+                              v-if="state.link.passwordEnabled"
+                              type="button"
+                              class="usp-btn-text-danger"
+                              :disabled="busy"
+                              data-testid="usp-password-clear-btn"
+                              @click="clearPassword"
+                            >
+                              {{ t('sharePasswordClear') }}
+                            </button>
+                          </div>
+                        </div>
+
+                        <!-- Show in Public directory (strictly capabilities.canListInPublic) -->
+                        <div v-if="state.capabilities.canListInPublic" class="usp-subblock" data-testid="usp-public-listing">
+                          <label
+                            class="usp-checkbox"
+                            :class="{ 'usp-checkbox--locked': state.link.publicHidden }"
+                            for="usp-list-public-checkbox"
+                            @click="state.link.publicHidden && (hiddenNoteVisible = true)"
+                          >
+                            <input
+                              id="usp-list-public-checkbox"
+                              type="checkbox"
+                              :checked="state.link.listedInPublic && !state.link.publicHidden"
+                              :disabled="busy || state.link.passwordEnabled || state.link.publicHidden"
+                              data-testid="usp-list-public-checkbox"
+                              @change="onToggleListedInPublic(($event.target as HTMLInputElement).checked)"
+                            />
+                            <span>{{ t('showInPublic') }}</span>
+                          </label>
+                          <p v-if="state.link.publicHidden && hiddenNoteVisible" class="usp-helper-warn" role="status">
+                            {{ t('hiddenByAdmin') }}
+                          </p>
+                        </div>
+
+                        <!-- Collapsible Custom Slug (strictly capabilities.canCustomSlug, collapsed by default) -->
+                        <div v-if="state.capabilities.canCustomSlug" class="usp-subblock" data-testid="usp-custom-slug-section">
+                          <button
+                            type="button"
+                            class="usp-collapse-trigger"
+                            :aria-expanded="slugExpanded"
+                            data-testid="usp-slug-toggle"
+                            @click="slugExpanded = !slugExpanded"
+                          >
+                            <ChevronRight :size="15" class="usp-chevron" :class="{ 'usp-chevron--open': slugExpanded }" aria-hidden="true" />
+                            <span>{{ t('shareCustomSlugToggle') }}</span>
+                            <span v-if="state.link.slug" class="usp-slug-preview">{{ effectiveSlugPrefix }}{{ state.link.slug }}</span>
+                          </button>
+
+                          <div v-if="slugExpanded" class="usp-slug-body" data-testid="usp-slug-body">
+                            <label for="usp-slug-input" class="usp-label">{{ t('shareCustomSlugLabel') }}</label>
+                            <div class="usp-slug-row">
+                              <span class="usp-slug-prefix">{{ effectiveSlugPrefix }}</span>
+                              <input
+                                id="usp-slug-input"
+                                v-model="slugDraft"
+                                type="text"
+                                class="usp-input usp-slug-input"
+                                spellcheck="false"
+                                autocapitalize="off"
+                                autocomplete="off"
+                                data-testid="usp-slug-input"
+                                @keydown.enter.prevent="saveSlug"
+                              />
+                              <button
+                                type="button"
+                                class="usp-btn-primary"
+                                :disabled="busy || Boolean(slugFormatError)"
+                                data-testid="usp-slug-save-btn"
+                                @click="saveSlug"
+                              >
+                                {{ t('save') }}
+                              </button>
+                            </div>
+                            <p v-if="slugFormatError || slugServerError" class="usp-field-error" role="alert">
+                              {{ slugServerError || slugFormatError }}
+                            </p>
+                            <p v-else class="usp-helper">{{ t('slugHint') }}</p>
+                          </div>
+                        </div>
+
+                        <!-- Reissue link with inline confirmation -->
+                        <div class="usp-reissue-area">
+                          <button
+                            v-if="!confirmReissue"
+                            type="button"
+                            class="usp-btn-secondary usp-reissue-btn"
+                            :disabled="busy"
+                            data-testid="usp-reissue-btn"
+                            @click="confirmReissue = true"
+                          >
+                            <RefreshCw :size="14" aria-hidden="true" />
+                            <span>{{ t('shareReissueBtn') }}</span>
+                          </button>
+
+                          <div v-else class="usp-confirm-box" role="alertdialog" :aria-label="t('shareReissueConfirmTitle')" data-testid="usp-reissue-confirm">
+                            <p class="usp-confirm-title">{{ t('shareReissueConfirmTitle') }}</p>
+                            <p class="usp-confirm-text">{{ t('shareReissueConfirmMessage') }}</p>
+                            <div class="usp-confirm-actions">
+                              <button
+                                type="button"
+                                class="usp-btn-danger"
+                                :disabled="busy"
+                                data-testid="usp-reissue-confirm-btn"
+                                @click="reissueCurrentLink"
+                              >
+                                {{ t('shareReissueBtn') }}
+                              </button>
+                              <button
+                                type="button"
+                                class="usp-btn-secondary"
+                                :disabled="busy"
+                                @click="confirmReissue = false"
+                              >
+                                {{ t('cancel') }}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <!-- Right section / Tab 1: Email access (always active & independent) -->
+                  <section
+                    id="usp-panel-email"
+                    class="usp-pane usp-pane--grants"
+                    :role="isMobileLayout ? 'tabpanel' : undefined"
+                    :aria-labelledby="isMobileLayout ? 'usp-tab-email' : undefined"
+                    :inert="isMobileLayout && activeTab !== 1 ? true : undefined"
+                    :aria-hidden="isMobileLayout && activeTab !== 1 ? 'true' : undefined"
+                    data-testid="usp-grants-section"
+                  >
+                    <div class="usp-pane-head">
+                      <div class="usp-section-title">
+                        <span class="usp-section-icon usp-section-icon--muted" aria-hidden="true">
+                          <Users :size="15" />
+                        </span>
+                        <span>{{ t('shareEmailAccessTitle') }}</span>
+                      </div>
+                      <span v-if="state.grants.length" class="usp-count-badge" data-testid="usp-grants-count">
+                        {{ state.grants.length }}
+                      </span>
+                    </div>
+
+                    <form class="usp-grant-form" novalidate @submit.prevent="inviteGrant">
+                      <div class="usp-field usp-grant-email-field">
+                        <label for="usp-grant-email" class="usp-label">{{ t('shareEmailInputLabel') }}</label>
+                        <ContactEmailInput
+                          id="usp-grant-email"
+                          v-model.trim="grantEmail"
+                          :placeholder="t('email')"
+                          :exclude="excludedEmails"
+                          data-testid="usp-grant-email"
+                        />
+                      </div>
+
+                      <div class="usp-grant-row">
+                        <div class="usp-field usp-grant-role-field">
+                          <label for="usp-grant-role" class="usp-label">{{ t('shareEmailRoleLabel') }}</label>
+                          <select
+                            id="usp-grant-role"
+                            v-model="grantRole"
+                            class="usp-select"
+                            :disabled="busy || state.capabilities.grantRoles.length <= 1"
+                            data-testid="usp-grant-role"
+                          >
+                            <option v-for="r in state.capabilities.grantRoles" :key="r" :value="r">
+                              {{ roleLabel(r) }}
+                            </option>
+                          </select>
+                        </div>
+
+                        <button
+                          type="submit"
+                          class="usp-btn-primary usp-grant-submit"
+                          :disabled="busy || !grantEmail.trim()"
+                          data-testid="usp-grant-submit"
+                        >
+                          {{ t('inviteBtn') }}
+                        </button>
+                      </div>
+                    </form>
+
+                    <p v-if="!state.grants.length" class="usp-empty-note" data-testid="usp-grants-empty">
+                      {{ t('shareEmailEmpty') }}
+                    </p>
+
+                    <ul v-else class="usp-grants-list" data-testid="usp-grants-list">
+                      <li v-for="grant in state.grants" :key="grant.userId" class="usp-grant-item" :data-grant-user="grant.userId">
+                        <div class="usp-grant-who">
+                          <span class="usp-grant-name">{{ grant.name || grant.email }}</span>
+                          <span v-if="grant.name" class="usp-grant-email">{{ grant.email }}</span>
+                        </div>
+                        <select
+                          v-if="state.capabilities.grantRoles.length > 1"
+                          class="usp-select usp-grant-item-role"
+                          :aria-label="t('shareEmailRoleLabel')"
+                          :value="grant.role"
+                          :disabled="busy"
+                          data-testid="usp-grant-item-role"
+                          @change="changeGrantRole(grant.userId, ($event.target as HTMLSelectElement).value as ShareGrantRole)"
+                        >
+                          <option v-for="r in state.capabilities.grantRoles" :key="r" :value="r">
+                            {{ roleLabel(r) }}
+                          </option>
+                        </select>
+                        <span v-else class="usp-grant-role-pill">{{ roleLabel(grant.role) }}</span>
+                        <button
+                          type="button"
+                          class="usp-icon-danger-btn"
+                          :aria-label="t('delete')"
+                          :disabled="busy"
+                          data-testid="usp-grant-remove"
+                          @click="removeGrant(grant.userId)"
+                        >
+                          <Trash2 :size="15" aria-hidden="true" />
+                        </button>
+                      </li>
+                    </ul>
+                  </section>
+                </div>
               </div>
-            </form>
 
-            <p v-if="!state.grants.length" class="usp-empty-note" data-testid="usp-grants-empty">
-              {{ t('shareEmailEmpty') }}
-            </p>
-
-            <ul v-else class="usp-grants-list" data-testid="usp-grants-list">
-              <li v-for="grant in state.grants" :key="grant.userId" class="usp-grant-item" :data-grant-user="grant.userId">
-                <div class="usp-grant-who">
-                  <span class="usp-grant-name">{{ grant.name || grant.email }}</span>
-                  <span v-if="grant.name" class="usp-grant-email">{{ grant.email }}</span>
-                </div>
-                <select
-                  v-if="state.capabilities.grantRoles.length > 1"
-                  class="usp-select usp-grant-item-role"
-                  :aria-label="t('shareEmailRoleLabel')"
-                  :value="grant.role"
-                  :disabled="busy"
-                  data-testid="usp-grant-item-role"
-                  @change="changeGrantRole(grant.userId, ($event.target as HTMLSelectElement).value as ShareGrantRole)"
-                >
-                  <option v-for="r in state.capabilities.grantRoles" :key="r" :value="r">
-                    {{ roleLabel(r) }}
-                  </option>
-                </select>
-                <span v-else class="usp-grant-role-pill">{{ roleLabel(grant.role) }}</span>
+              <!-- Single Copy-Link Hub: centered column on desktop (>= 760px), sticky thumb-zone bar on mobile (< 760px) -->
+              <div class="usp-copy-axis" data-testid="usp-copy-hub">
+                <span class="usp-axis-line" aria-hidden="true"></span>
                 <button
                   type="button"
-                  class="usp-icon-danger-btn"
-                  :aria-label="t('delete')"
-                  :disabled="busy"
-                  data-testid="usp-grant-remove"
-                  @click="removeGrant(grant.userId)"
+                  class="usp-copy-hub-btn"
+                  :class="{
+                    'usp-copy-hub-btn--public': publicLinkEnabled,
+                    'usp-copy-hub-btn--private': !publicLinkEnabled,
+                    'usp-copy-hub-btn--copied': copiedTarget === 'qspace',
+                  }"
+                  :disabled="!activeCopyUrl"
+                  :title="activeCopyUrl"
+                  :aria-label="copyButtonAriaLabel"
+                  data-testid="usp-copy-link-btn"
+                  @click="copyUrl(activeCopyUrl, 'qspace')"
                 >
-                  <Trash2 :size="15" aria-hidden="true" />
+                  <span class="usp-copy-medallion" aria-hidden="true">
+                    <Transition name="usp-icon-morph" mode="out-in">
+                      <Check v-if="copiedTarget === 'qspace'" key="check" :size="18" />
+                      <Copy v-else key="copy" :size="18" />
+                    </Transition>
+                  </span>
+                  <span class="usp-copy-hub-text">
+                    <span
+                      class="usp-copy-hub-label"
+                      :class="{ 'usp-copied-tag': copiedTarget === 'qspace' }"
+                      aria-live="polite"
+                    >
+                      {{ copiedTarget === 'qspace' ? t('copied') : t('shareCopyLinkAction') }}
+                    </span>
+                    <span
+                      class="usp-copy-hub-pill"
+                      :class="publicLinkEnabled ? 'usp-copy-hub-pill--public' : 'usp-copy-hub-pill--private'"
+                      data-testid="usp-copy-status-pill"
+                    >
+                      <Globe v-if="publicLinkEnabled" :size="12" class="usp-pill-icon" aria-hidden="true" />
+                      <Lock v-else :size="12" class="usp-pill-icon" aria-hidden="true" />
+                      <span>
+                        {{
+                          publicLinkEnabled
+                            ? (isMobileLayout ? t('shareCopyBadgePublicShort') : t('shareCopyBadgePublic'))
+                            : (isMobileLayout ? t('shareCopyBadgeInvitedShort') : t('shareCopyBadgeInvited'))
+                        }}
+                      </span>
+                    </span>
+                    <span v-if="compactCopyUrl" class="usp-copy-hub-url">{{ compactCopyUrl }}</span>
+                  </span>
                 </button>
-              </li>
-            </ul>
-          </div>
-        </template>
-      </div>
+                <span class="usp-axis-line" aria-hidden="true"></span>
+              </div>
+            </div>
+          </template>
+        </div>
 
-      <!-- Footer: Save as Album (share_bundle only) -->
-      <footer v-if="state && state.capabilities.canSaveAsAlbum" class="usp-footer" data-testid="usp-save-album-footer">
-        <button
-          v-if="!albumSaveOpen"
-          type="button"
-          class="usp-btn-secondary usp-save-album-btn"
-          :disabled="busy"
-          data-testid="usp-save-as-album-btn"
-          @click="openSaveAlbum"
-        >
-          <FolderPlus :size="16" aria-hidden="true" />
-          <span>{{ t('shareSaveAsAlbum') }}</span>
-        </button>
+        <!-- Footer: Save as Album (share_bundle only) -->
+        <footer v-if="state && state.capabilities.canSaveAsAlbum" class="usp-footer" data-testid="usp-save-album-footer">
+          <button
+            v-if="!albumSaveOpen"
+            type="button"
+            class="usp-btn-secondary usp-save-album-btn"
+            :disabled="busy"
+            data-testid="usp-save-as-album-btn"
+            @click="openSaveAlbum"
+          >
+            <FolderPlus :size="16" aria-hidden="true" />
+            <span>{{ t('shareSaveAsAlbum') }}</span>
+          </button>
 
-        <form v-else class="usp-album-form" data-testid="usp-save-album-form" @submit.prevent="confirmSaveAsAlbum">
-          <label for="usp-album-name-input" class="usp-label">{{ t('shareSaveAsAlbumTitle') }}</label>
-          <div class="usp-inline-row">
-            <input
-              id="usp-album-name-input"
-              v-model.trim="albumNameDraft"
-              type="text"
-              class="usp-input"
-              :placeholder="t('shareSaveAsAlbumPlaceholder')"
-              data-testid="usp-album-name-input"
-            />
-            <button
-              type="submit"
-              class="usp-btn-primary"
-              :disabled="busy || !albumNameDraft.trim()"
-              data-testid="usp-album-save-confirm-btn"
-            >
-              {{ t('save') }}
-            </button>
-            <button
-              type="button"
-              class="usp-btn-secondary"
-              :disabled="busy"
-              @click="albumSaveOpen = false"
-            >
-              {{ t('cancel') }}
-            </button>
-          </div>
-        </form>
-      </footer>
-    </section>
+          <form v-else class="usp-album-form" data-testid="usp-save-album-form" @submit.prevent="confirmSaveAsAlbum">
+            <label for="usp-album-name-input" class="usp-label">{{ t('shareSaveAsAlbumTitle') }}</label>
+            <div class="usp-inline-row">
+              <input
+                id="usp-album-name-input"
+                v-model.trim="albumNameDraft"
+                type="text"
+                class="usp-input"
+                :placeholder="t('shareSaveAsAlbumPlaceholder')"
+                data-testid="usp-album-name-input"
+              />
+              <button
+                type="submit"
+                class="usp-btn-primary"
+                :disabled="busy || !albumNameDraft.trim()"
+                data-testid="usp-album-save-confirm-btn"
+              >
+                {{ t('save') }}
+              </button>
+              <button
+                type="button"
+                class="usp-btn-secondary"
+                :disabled="busy"
+                @click="albumSaveOpen = false"
+              >
+                {{ t('cancel') }}
+              </button>
+            </div>
+          </form>
+        </footer>
+      </section>
+    </div>
   </Teleport>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { LAYOUT, useMediaQuery } from '../composables/layoutMedia';
 import { registerBackHandler } from '../composables/useBackHandler';
+import { useHorizontalSwipeTabs } from '../composables/useHorizontalSwipeTabs';
 import {
   AlertCircle,
   Check,
@@ -563,9 +716,9 @@ import {
   Link2,
   Lock,
   RefreshCw,
+  SlidersHorizontal,
   Trash2,
   Unlink,
-  UserCheck,
   Users,
   X,
 } from '@lucide/vue';
@@ -579,6 +732,7 @@ import {
 } from '../api/shares';
 import { spacesApi, type SpaceDetails } from '../api/spaces';
 import { useI18n } from '../composables/useI18n';
+import { buildDirectResourceUrl, formatCompactShareUrl } from '../sharing/directUrl';
 import { slugFormatIsValid } from '../sharing/slug';
 import ContactEmailInput from './ContactEmailInput.vue';
 
@@ -617,11 +771,44 @@ const emit = defineEmits<{
 const { t, locale } = useI18n();
 
 const panelEl = ref<HTMLElement | null>(null);
+const pagerViewportEl = ref<HTMLElement | null>(null);
+const pagerTrackEl = ref<HTMLElement | null>(null);
+const tabThumbEl = ref<HTMLElement | null>(null);
+const isMobileLayout = useMediaQuery(LAYOUT.shareCompact);
+const activeTab = ref(0);
+const mobileAdvancedOpen = ref(false);
+
 const state = ref<ShareStateDto | null>(null);
 const loading = ref(false);
 const loadError = ref('');
 const actionError = ref('');
 const busy = ref(false);
+
+function blurActiveInsideHiddenPane(nextTab: number) {
+  if (!isMobileLayout.value || typeof document === 'undefined') return;
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement)) return;
+  const hiddenId = nextTab === 0 ? 'usp-panel-email' : 'usp-panel-link';
+  if (active.closest(`#${hiddenId}`)) {
+    active.blur();
+  }
+}
+
+const swipe = useHorizontalSwipeTabs({
+  viewportEl: pagerViewportEl,
+  trackEl: pagerTrackEl,
+  thumbEl: tabThumbEl,
+  activeIndex: activeTab,
+  tabCount: 2,
+  enabled: isMobileLayout,
+  onChange: (next) => {
+    blurActiveInsideHiddenPane(next);
+  },
+});
+
+function selectMobileTab(index: number) {
+  swipe.selectTab(index);
+}
 
 const copiedTarget = ref<'qspace' | 'yandex' | null>(null);
 let copiedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -660,16 +847,25 @@ const resolvedTitle = computed(() => state.value?.title || props.title || t('sha
 const dialogAriaLabel = computed(() => `${t('sharePanelHeading')}: ${resolvedTitle.value}`);
 const showAutoSyncBadge = computed(() => Boolean(state.value?.autoSyncBadge || props.autoSyncBadge));
 
-const linkMode = computed<'public' | 'auth' | 'off'>(() => {
-  const link = state.value?.link;
-  if (!link) return 'off';
-  return link.authRequired ? 'auth' : 'public';
-});
+const publicLinkEnabled = computed(() => Boolean(state.value?.link));
 
 const primaryShareUrl = computed(() => {
   const link = state.value?.link;
   if (!link) return '';
   return buildFullShareUrl(link.url || `/s/${link.token}`);
+});
+
+const directResourceUrl = computed(() => {
+  const targetType = state.value?.targetType ?? props.targetType;
+  const targetId = state.value?.targetId || props.targetId;
+  return buildDirectResourceUrl(targetType, targetId);
+});
+
+const activeCopyUrl = computed(() => (publicLinkEnabled.value ? primaryShareUrl.value : directResourceUrl.value));
+const compactCopyUrl = computed(() => formatCompactShareUrl(activeCopyUrl.value));
+const copyButtonAriaLabel = computed(() => {
+  const modeLabel = publicLinkEnabled.value ? t('shareCopyBadgePublic') : t('shareCopyBadgeInvited');
+  return `${t('shareCopyLinkAction')} (${modeLabel})`;
 });
 
 const effectiveSlugPrefix = computed(() => {
@@ -772,14 +968,16 @@ function currentTargetPayload() {
   };
 }
 
-async function runMutation(task: () => Promise<void>) {
+async function runMutation(task: () => Promise<void>): Promise<boolean> {
   busy.value = true;
   actionError.value = '';
   try {
     await task();
     if (state.value) emit('changed', state.value);
+    return true;
   } catch (err) {
     actionError.value = errorMessage(err, t('shareActionFailed'));
+    return false;
   } finally {
     busy.value = false;
   }
@@ -828,10 +1026,13 @@ async function unpublishYandex() {
   });
 }
 
-async function setLinkMode(mode: 'public' | 'auth' | 'off') {
-  if (!state.value || mode === linkMode.value) return;
-  await runMutation(async () => {
-    if (mode === 'off') {
+async function onTogglePublicLink(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const enabled = input.checked;
+  if (!state.value || enabled === publicLinkEnabled.value) return;
+
+  const ok = await runMutation(async () => {
+    if (!enabled) {
       if (state.value?.link) {
         await sharesApi.revokeLink(state.value.link.id);
         state.value = { ...state.value, link: null };
@@ -842,14 +1043,16 @@ async function setLinkMode(mode: 'public' | 'auth' | 'off') {
     }
     const nextLink = await sharesApi.upsertLink({
       ...currentTargetPayload(),
-      authRequired: mode === 'auth',
-      ...(mode === 'auth' ? { listedInPublic: false } : {}),
+      authRequired: false,
     });
     if (state.value) {
       state.value = { ...state.value, link: nextLink };
       syncLocalFormFromState(state.value);
     }
   });
+  if (!ok) {
+    input.checked = publicLinkEnabled.value;
+  }
 }
 
 async function onChangeLinkRole(role: ShareLinkRole) {
@@ -857,6 +1060,7 @@ async function onChangeLinkRole(role: ShareLinkRole) {
   await runMutation(async () => {
     const nextLink = await sharesApi.upsertLink({
       ...currentTargetPayload(),
+      authRequired: false,
       role,
     });
     if (state.value) state.value = { ...state.value, link: nextLink };
@@ -873,6 +1077,7 @@ async function onChangeExpiry(preset: string) {
   await runMutation(async () => {
     const nextLink = await sharesApi.upsertLink({
       ...currentTargetPayload(),
+      authRequired: false,
       expiresAt,
     });
     if (state.value) state.value = { ...state.value, link: nextLink };
@@ -892,6 +1097,7 @@ async function savePassword() {
   await runMutation(async () => {
     const nextLink = await sharesApi.upsertLink({
       ...currentTargetPayload(),
+      authRequired: false,
       password: pw,
     });
     if (state.value) state.value = { ...state.value, link: nextLink };
@@ -906,6 +1112,7 @@ async function clearPassword() {
   await runMutation(async () => {
     const nextLink = await sharesApi.upsertLink({
       ...currentTargetPayload(),
+      authRequired: false,
       clearPassword: true,
     });
     if (state.value) state.value = { ...state.value, link: nextLink };
@@ -919,6 +1126,7 @@ async function onToggleListedInPublic(checked: boolean) {
   await runMutation(async () => {
     const nextLink = await sharesApi.upsertLink({
       ...currentTargetPayload(),
+      authRequired: false,
       listedInPublic: checked,
     });
     if (state.value) state.value = { ...state.value, link: nextLink };
@@ -933,6 +1141,7 @@ async function saveSlug() {
   try {
     const nextLink = await sharesApi.upsertLink({
       ...currentTargetPayload(),
+      authRequired: false,
       slug: slugDraft.value.trim() || null,
     });
     if (state.value) {
@@ -1081,6 +1290,9 @@ watch(
       albumSaveOpen.value = false;
       slugExpanded.value = false;
       confirmReissue.value = false;
+      activeTab.value = 0;
+      mobileAdvancedOpen.value = false;
+      swipe.reset();
       window.addEventListener('keydown', onWindowKeydown);
       if (!unregisterBack) {
         unregisterBack = registerBackHandler(() => {
@@ -1111,31 +1323,71 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .usp-backdrop {
+  --usp-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   position: fixed;
   inset: 0;
-  z-index: 119;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
   background: var(--ui-modal-scrim, rgba(6, 10, 8, 0.62));
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  animation: usp-backdrop-in 180ms var(--usp-ease-out);
+}
+
+@keyframes usp-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes usp-dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes usp-sheet-in {
+  from {
+    opacity: 0.4;
+    transform: translate3d(0, 28px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes usp-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .usp-panel {
-  position: fixed;
-  top: 12px;
-  right: 12px;
-  bottom: 12px;
-  z-index: 120;
-  width: min(440px, calc(100vw - 24px));
+  width: min(920px, calc(100vw - 32px));
+  max-height: min(86dvh, 720px);
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
+  border-radius: 18px;
   border: 1px solid var(--ui-modal-border, rgba(255, 255, 255, 0.16));
   background: var(--ui-glass-tint), var(--ui-modal-surface, var(--ui-surface-solid));
   box-shadow: var(--ui-shadow);
   color: var(--ui-text);
   outline: none;
   overflow: hidden;
-  transition: transform 0.2s ease, opacity 0.2s ease;
+  animation: usp-dialog-in 210ms var(--usp-ease-out);
 }
 
 .usp-grabber {
@@ -1147,7 +1399,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 16px 12px 18px;
+  padding: 15px 18px 13px 20px;
   border-bottom: 1px solid var(--ui-modal-divider, var(--ui-border));
   flex-shrink: 0;
 }
@@ -1155,7 +1407,7 @@ onBeforeUnmount(() => {
 .usp-header-title {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
   min-width: 0;
 }
 
@@ -1163,8 +1415,8 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: 10px;
   background: var(--ui-glass-accent-bg, var(--ui-brand-soft));
   color: var(--ui-glass-accent-text, var(--ui-brand-soft-on));
@@ -1174,7 +1426,7 @@ onBeforeUnmount(() => {
 .usp-header-text {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   min-width: 0;
 }
 
@@ -1183,6 +1435,7 @@ onBeforeUnmount(() => {
   font-size: 16px;
   font-weight: 700;
   line-height: 1.3;
+  letter-spacing: -0.01em;
   color: var(--ui-text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1210,19 +1463,25 @@ onBeforeUnmount(() => {
   color: var(--ui-text-secondary);
   cursor: pointer;
   flex-shrink: 0;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background-color 150ms ease, color 150ms ease, transform 120ms var(--usp-ease-out);
 }
 
-.usp-close-btn:hover {
-  background: var(--ui-glass-btn-hover, var(--ui-surface-subtle));
-  color: var(--ui-text);
+@media (hover: hover) and (pointer: fine) {
+  .usp-close-btn:hover {
+    background: var(--ui-glass-btn-hover, var(--ui-surface-subtle));
+    color: var(--ui-text);
+  }
+}
+
+.usp-close-btn:active {
+  transform: scale(0.95);
 }
 
 .usp-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 14px 16px 18px;
+  padding: 18px 20px 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -1247,24 +1506,27 @@ onBeforeUnmount(() => {
   background: var(--ui-modal-scrollbar-thumb-hover, rgba(68, 207, 110, 0.62));
 }
 
-.usp-loading {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+/* Loading skeletons matching the two-column + hub geometry */
+.usp-loading-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 156px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
 }
 
 .usp-skeleton {
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--ui-surface-subtle);
   animation: usp-pulse 1.4s ease-in-out infinite;
 }
 
-.usp-skeleton-lg {
-  height: 92px;
+.usp-skeleton-pane {
+  height: 220px;
 }
 
-.usp-skeleton-md {
-  height: 52px;
+.usp-skeleton-hub {
+  height: 112px;
+  border-radius: 16px;
 }
 
 @keyframes usp-pulse {
@@ -1299,17 +1561,18 @@ onBeforeUnmount(() => {
   line-height: 1.4;
 }
 
-.usp-card {
+/* External Native Yandex Disk bar */
+.usp-yandex-bar {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px;
-  border-radius: 14px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-glass-card-bg, var(--ui-surface));
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
+  background: var(--ui-glass-card-bg, var(--ui-surface-subtle));
 }
 
-.usp-card-head {
+.usp-yandex-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1317,13 +1580,441 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 
+.usp-yandex-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.usp-yandex-copy-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 240px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 6px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
+  background: var(--ui-surface-subtle);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 150ms ease, background-color 150ms ease, transform 120ms var(--usp-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .usp-yandex-copy-btn:hover {
+    border-color: var(--ui-glass-accent-border, var(--ui-brand));
+  }
+}
+
+.usp-yandex-copy-btn:active {
+  transform: scale(0.985);
+}
+
+.usp-yandex-copy-btn--copied {
+  border-color: var(--ui-success, var(--ui-brand));
+  background: var(--ui-success-soft, var(--ui-brand-soft));
+}
+
+.usp-yandex-copied-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ui-success-foreground, var(--ui-brand));
+  flex-shrink: 0;
+}
+
+.usp-yandex-action-btn {
+  flex-shrink: 0;
+}
+
+/* Mobile-only segmented control & secondary-settings accordion (hidden on desktop >= 760px) */
+.usp-tabs-wrap,
+.usp-more-trigger {
+  display: none;
+}
+
+.usp-more-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Main two-column split + centered Copy-Link axis (Desktop >= 760px) */
+.usp-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 176px minmax(0, 1fr);
+  align-items: stretch;
+  gap: 0;
+}
+
+.usp-pager-viewport,
+.usp-pager-track {
+  display: contents;
+}
+
+.usp-pane--public {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.usp-pane--grants {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.usp-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
+  background: var(--ui-glass-card-bg, var(--ui-surface-subtle));
+  min-width: 0;
+}
+
+.usp-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 28px;
+}
+
 .usp-section-title {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   font-size: 14px;
   font-weight: 650;
   color: var(--ui-text);
+  min-width: 0;
+}
+
+.usp-section-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.usp-section-icon--active {
+  background: var(--ui-glass-accent-bg, var(--ui-brand-soft));
+  color: var(--ui-glass-accent-text, var(--ui-success-foreground));
+}
+
+.usp-section-icon--muted {
+  background: var(--ui-surface-subtle);
+  color: var(--ui-text-secondary);
+}
+
+.usp-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-secondary);
+}
+
+/* Tactile iOS/macOS pill switch */
+.usp-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.usp-switch--disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.usp-switch-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+
+.usp-switch-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 26px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
+  background: var(--ui-surface-subtle);
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.usp-switch--checked .usp-switch-track {
+  background: var(--ui-modal-cta-bg, var(--ui-brand));
+  border-color: transparent;
+}
+
+.usp-switch-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  transform: translateX(0);
+  transition: transform 200ms var(--usp-ease-out);
+}
+
+.usp-switch--checked .usp-switch-thumb {
+  transform: translateX(18px);
+}
+
+.usp-switch:active:not(.usp-switch--disabled) .usp-switch-thumb {
+  transform: scale(0.94);
+}
+
+.usp-switch--checked:active:not(.usp-switch--disabled) .usp-switch-thumb {
+  transform: translateX(18px) scale(0.94);
+}
+
+.usp-switch-input:focus-visible + .usp-switch-track {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+/* Private-only calm empty state (Public Link OFF) */
+.usp-private-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  padding: 20px 16px;
+  margin-top: 2px;
+  border-radius: 12px;
+  border: 1px dashed var(--ui-modal-border, var(--ui-border));
+  background: var(--ui-surface-subtle);
+  animation: usp-reveal 180ms var(--usp-ease-out);
+}
+
+.usp-private-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--ui-modal-surface, var(--ui-surface-solid));
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
+  color: var(--ui-text-secondary);
+}
+
+.usp-private-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--ui-text-secondary);
+}
+
+.usp-link-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: usp-reveal 200ms var(--usp-ease-out);
+}
+
+/* Centered Copy-Link Axis & Elevated Tactile Hub */
+.usp-copy-axis {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  gap: 10px;
+}
+
+.usp-axis-line {
+  width: 1px;
+  flex: 1 1 24px;
+  min-height: 18px;
+  background: var(--ui-modal-divider, var(--ui-border));
+}
+
+.usp-copy-hub-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 100%;
+  padding: 15px 10px 13px;
+  border-radius: 16px;
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
+  background: var(--ui-modal-surface, var(--ui-surface-solid));
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
+  color: var(--ui-text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    transform 140ms var(--usp-ease-out),
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.usp-copy-hub-btn--public {
+  border-color: var(--ui-glass-accent-border, var(--ui-brand));
+  background: linear-gradient(180deg, var(--ui-glass-accent-bg, var(--ui-brand-soft)), transparent 78%), var(--ui-modal-surface, var(--ui-surface-solid));
+}
+
+.usp-copy-hub-btn--copied {
+  border-color: var(--ui-success, var(--ui-brand));
+  background: linear-gradient(180deg, var(--ui-success-soft, var(--ui-brand-soft)), transparent 84%), var(--ui-modal-surface, var(--ui-surface-solid));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .usp-copy-hub-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+    border-color: var(--ui-glass-accent-border, var(--ui-brand));
+  }
+}
+
+.usp-copy-hub-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.usp-copy-hub-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.usp-copy-medallion {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
+  color: var(--ui-text);
+  flex-shrink: 0;
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+
+.usp-copy-hub-btn--public .usp-copy-medallion {
+  background: var(--ui-modal-cta-bg, var(--ui-brand));
+  border-color: transparent;
+  color: var(--ui-modal-cta-on, #06180a);
+}
+
+.usp-copy-hub-btn--copied .usp-copy-medallion {
+  background: var(--ui-success, var(--ui-brand));
+  border-color: transparent;
+  color: var(--ui-modal-cta-on, #06180a);
+}
+
+.usp-copy-hub-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+
+.usp-copy-hub-label {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.25;
+  color: var(--ui-text);
+}
+
+.usp-copied-tag {
+  color: var(--ui-success-foreground, var(--ui-brand));
+}
+
+.usp-copy-hub-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.usp-pill-icon {
+  flex-shrink: 0;
+}
+
+.usp-copy-hub-pill--public {
+  background: var(--ui-glass-accent-bg, var(--ui-brand-soft));
+  color: var(--ui-glass-accent-text, var(--ui-success-foreground));
+}
+
+.usp-copy-hub-pill--private {
+  background: var(--ui-surface-subtle);
+  color: var(--ui-text-secondary);
+}
+
+.usp-copy-hub-url {
+  max-width: 100%;
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--ui-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Copy -> Check icon morph */
+.usp-icon-morph-enter-active,
+.usp-icon-morph-leave-active {
+  transition: opacity 120ms var(--usp-ease-out), transform 140ms var(--usp-ease-out);
+}
+
+.usp-icon-morph-enter-from {
+  opacity: 0;
+  transform: scale(0.82);
+}
+
+.usp-icon-morph-leave-to {
+  opacity: 0;
+  transform: scale(0.82);
 }
 
 .usp-status-pill {
@@ -1347,78 +2038,17 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 9px 11px;
   border-radius: 10px;
   background: var(--ui-info-soft, var(--ui-surface-subtle));
   color: var(--ui-info-foreground, var(--ui-text));
-  font-size: 12.5px;
-  line-height: 1.45;
+  font-size: 12px;
+  line-height: 1.42;
 }
 
 .usp-notice svg {
   flex-shrink: 0;
   margin-top: 2px;
-}
-
-.usp-field-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.usp-radio-option {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 40px;
-  padding: 8px 11px;
-  border-radius: 10px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-glass-btn-bg, var(--ui-surface-subtle));
-  color: var(--ui-text);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.usp-radio-option input {
-  accent-color: var(--ui-brand);
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  flex-shrink: 0;
-}
-
-.usp-radio-option--active {
-  border-color: var(--ui-glass-accent-border, var(--ui-brand));
-  background: var(--ui-glass-accent-bg, var(--ui-brand-soft));
-}
-
-.usp-link-copy-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 42px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-surface-subtle);
-  color: var(--ui-text);
-  font-size: 13px;
-  cursor: pointer;
-  text-align: left;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.usp-link-copy-row:hover {
-  border-color: var(--ui-brand);
-}
-
-.usp-link-copy-row--copied {
-  border-color: var(--ui-success, var(--ui-brand));
-  background: var(--ui-success-soft, var(--ui-brand-soft));
 }
 
 .usp-link-icon,
@@ -1435,19 +2065,9 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.usp-copied-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ui-success-foreground, var(--ui-brand));
-  flex-shrink: 0;
-}
-
 .usp-controls-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
   gap: 10px;
 }
 
@@ -1459,13 +2079,14 @@ onBeforeUnmount(() => {
 }
 
 .usp-label {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--ui-text-secondary);
 }
 
 .usp-input,
-.usp-select {
+.usp-select,
+:deep(.contact-email-field > input) {
   box-sizing: border-box;
   width: 100%;
   min-height: 38px;
@@ -1476,45 +2097,47 @@ onBeforeUnmount(() => {
   color: var(--ui-text);
   font: inherit;
   font-size: 13px;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.usp-input::placeholder,
+:deep(.contact-email-field > input)::placeholder {
+  color: var(--ui-text-muted);
+}
+
+.usp-input:focus,
+.usp-select:focus,
+:deep(.contact-email-field > input:focus) {
+  outline: none;
+  border-color: var(--ui-glass-accent-border, var(--ui-focus));
+  box-shadow: 0 0 0 3px var(--ui-glass-accent-bg, rgba(32, 207, 69, 0.14));
 }
 
 .usp-select {
   color-scheme: dark;
-  background-color: var(--ui-surface-solid, #1e2024);
-  color: var(--ui-text, #f1f5f9);
-}
-
-:global(:root[data-theme='light']) .usp-select {
-  color-scheme: light;
-  background-color: var(--ui-surface-solid, #ffffff);
-  color: var(--ui-text, #172019);
+  background-color: var(--ui-modal-surface, var(--ui-surface-solid, #1e2022));
+  color: var(--ui-text, #f8fff8);
 }
 
 .usp-select option,
 .usp-select optgroup {
-  background-color: var(--ui-surface-solid, #1e2024);
-  color: var(--ui-text, #f1f5f9);
-}
-
-:global(:root[data-theme='light']) .usp-select option,
-:global(:root[data-theme='light']) .usp-select optgroup {
-  background-color: var(--ui-surface-solid, #ffffff);
-  color: var(--ui-text, #172019);
+  background-color: var(--ui-modal-surface, var(--ui-surface-solid, #1e2022));
+  color: var(--ui-text, #f8fff8);
 }
 
 .usp-subblock {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-top: 4px;
-  border-top: 1px solid var(--ui-border);
+  padding-top: 8px;
+  border-top: 1px solid var(--ui-modal-divider, var(--ui-border));
 }
 
 .usp-checkbox {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 34px;
+  min-height: 32px;
   font-size: 13px;
   color: var(--ui-text);
   cursor: pointer;
@@ -1525,6 +2148,7 @@ onBeforeUnmount(() => {
   width: 16px;
   height: 16px;
   margin: 0;
+  flex-shrink: 0;
 }
 
 .usp-checkbox--locked {
@@ -1533,12 +2157,17 @@ onBeforeUnmount(() => {
 
 .usp-pill-mini {
   margin-left: auto;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--ui-success-soft, var(--ui-brand-soft));
   color: var(--ui-success-foreground, var(--ui-brand-soft-on));
+}
+
+.usp-pill-mini--neutral {
+  background: var(--ui-surface-subtle);
+  color: var(--ui-text-secondary);
 }
 
 .usp-password-form,
@@ -1564,8 +2193,8 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   width: 100%;
-  min-height: 36px;
-  padding: 4px 2px;
+  min-height: 34px;
+  padding: 3px 2px;
   border: 0;
   background: transparent;
   color: var(--ui-text);
@@ -1577,8 +2206,9 @@ onBeforeUnmount(() => {
 }
 
 .usp-chevron {
-  transition: transform 0.15s ease;
+  transition: transform 160ms var(--usp-ease-out);
   color: var(--ui-text-secondary);
+  flex-shrink: 0;
 }
 
 .usp-chevron--open {
@@ -1592,7 +2222,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 180px;
+  max-width: 140px;
 }
 
 .usp-slug-row {
@@ -1602,7 +2232,7 @@ onBeforeUnmount(() => {
 }
 
 .usp-slug-prefix {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--ui-text-secondary);
   white-space: nowrap;
 }
@@ -1623,12 +2253,12 @@ onBeforeUnmount(() => {
 }
 
 .usp-reissue-area {
-  padding-top: 4px;
-  border-top: 1px solid var(--ui-border);
+  padding-top: 8px;
+  border-top: 1px solid var(--ui-modal-divider, var(--ui-border));
 }
 
 .usp-confirm-box {
-  padding: 12px;
+  padding: 11px 12px;
   border-radius: 10px;
   border: 1px solid var(--ui-warning, var(--ui-border));
   background: var(--ui-warning-soft, var(--ui-surface-subtle));
@@ -1646,7 +2276,7 @@ onBeforeUnmount(() => {
 
 .usp-confirm-text {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 12px;
   line-height: 1.4;
   color: var(--ui-text-secondary);
 }
@@ -1682,7 +2312,19 @@ onBeforeUnmount(() => {
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.15s ease, opacity 0.15s ease, border-color 0.15s ease;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    opacity 150ms ease,
+    transform 120ms var(--usp-ease-out);
+}
+
+.usp-btn-primary:active:not(:disabled),
+.usp-btn-secondary:active:not(:disabled),
+.usp-btn-danger:active:not(:disabled),
+.usp-btn-danger-ghost:active:not(:disabled),
+.usp-btn-text-danger:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .usp-btn-primary {
@@ -1691,18 +2333,19 @@ onBeforeUnmount(() => {
   color: var(--ui-modal-cta-on, #06180a);
 }
 
-.usp-btn-primary:hover:not(:disabled) {
-  filter: brightness(1.06);
+@media (hover: hover) and (pointer: fine) {
+  .usp-btn-primary:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+  .usp-btn-secondary:hover:not(:disabled) {
+    background: var(--ui-glass-btn-hover, var(--ui-surface));
+  }
 }
 
 .usp-btn-secondary {
   border: 1px solid var(--ui-modal-border, var(--ui-border));
   background: var(--ui-glass-btn-bg, var(--ui-surface-subtle));
   color: var(--ui-text);
-}
-
-.usp-btn-secondary:hover:not(:disabled) {
-  background: var(--ui-glass-btn-hover, var(--ui-surface));
 }
 
 .usp-btn-danger {
@@ -1727,13 +2370,19 @@ onBeforeUnmount(() => {
   font-size: 12.5px;
 }
 
-.usp-btn-primary:disabled,
+.usp-btn-primary:disabled {
+  background: var(--ui-surface-subtle);
+  border-color: var(--ui-modal-border, var(--ui-border));
+  color: var(--ui-text-muted);
+  cursor: not-allowed;
+}
+
 .usp-btn-secondary:disabled,
 .usp-btn-danger:disabled,
 .usp-btn-danger-ghost:disabled,
 .usp-btn-text-danger:disabled,
 .usp-icon-danger-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.48;
   cursor: not-allowed;
 }
 
@@ -1755,7 +2404,11 @@ onBeforeUnmount(() => {
 
 .usp-empty-note {
   margin: 0;
-  font-size: 13px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--ui-surface-subtle);
+  font-size: 12.5px;
+  line-height: 1.45;
   color: var(--ui-text-secondary);
 }
 
@@ -1769,25 +2422,27 @@ onBeforeUnmount(() => {
 }
 
 .usp-grant-item {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 10px 11px;
   border-radius: 10px;
   background: var(--ui-surface-subtle);
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
 }
 
 .usp-grant-who {
-  flex: 1;
+  grid-column: 1 / -1;
   min-width: 0;
   display: flex;
   flex-direction: column;
+  gap: 1px;
 }
 
 .usp-grant-name {
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 550;
   color: var(--ui-text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1803,20 +2458,21 @@ onBeforeUnmount(() => {
 }
 
 .usp-grant-item-role {
-  width: auto;
-  min-width: 112px;
+  width: 100%;
+  min-width: 0;
   min-height: 34px;
   padding: 4px 8px;
   font-size: 12.5px;
 }
 
 .usp-grant-role-pill {
+  justify-self: start;
   font-size: 12px;
   font-weight: 500;
   color: var(--ui-text-secondary);
-  padding: 4px 8px;
+  padding: 4px 9px;
   border-radius: 999px;
-  background: var(--ui-surface);
+  background: var(--ui-modal-surface, var(--ui-surface));
 }
 
 .usp-icon-danger-btn {
@@ -1831,14 +2487,21 @@ onBeforeUnmount(() => {
   color: var(--ui-danger-foreground);
   cursor: pointer;
   flex-shrink: 0;
+  transition: background-color 150ms ease, transform 120ms var(--usp-ease-out);
 }
 
-.usp-icon-danger-btn:hover:not(:disabled) {
-  background: var(--ui-danger-soft);
+@media (hover: hover) and (pointer: fine) {
+  .usp-icon-danger-btn:hover:not(:disabled) {
+    background: var(--ui-danger-soft);
+  }
+}
+
+.usp-icon-danger-btn:active:not(:disabled) {
+  transform: scale(0.94);
 }
 
 .usp-footer {
-  padding: 12px 16px;
+  padding: 12px 20px;
   border-top: 1px solid var(--ui-modal-divider, var(--ui-border));
   background: transparent;
   flex-shrink: 0;
@@ -1859,17 +2522,23 @@ onBeforeUnmount(() => {
   outline-offset: 2px;
 }
 
-@media (max-width: 640px) {
+/* Mobile / narrow viewport (< 760px): segmented control + swipeable 2-pane pager + sticky thumb-zone Copy bar */
+@media (max-width: 759px) {
+  .usp-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
   .usp-panel {
-    top: auto;
-    right: 0;
-    left: 0;
-    bottom: 0;
     width: 100%;
-    max-height: 88dvh;
-    border-radius: 18px 18px 0 0;
+    max-width: 100vw;
+    max-height: 90dvh;
+    border-radius: 20px 20px 0 0;
     border-bottom: 0;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+    border-left: 0;
+    border-right: 0;
+    padding-bottom: 0;
+    animation: usp-sheet-in 240ms var(--usp-ease-out);
   }
 
   .usp-grabber {
@@ -1877,14 +2546,374 @@ onBeforeUnmount(() => {
     width: 38px;
     height: 4px;
     border-radius: 999px;
-    background: var(--ui-border);
-    margin: 8px auto 0;
+    background: var(--ui-modal-border, var(--ui-border));
+    margin: 9px auto 0;
     flex-shrink: 0;
   }
 
+  .usp-header {
+    padding: 11px 12px 10px 16px;
+  }
+
+  .usp-body {
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+  }
+
+  .usp-loading {
+    padding: 16px;
+  }
+
+  .usp-loading-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .usp-skeleton-pane {
+    height: 120px;
+  }
+
+  .usp-skeleton-hub {
+    height: 52px;
+  }
+
+  .usp-error-box {
+    margin: 14px 16px;
+  }
+
+  .usp-inline-error {
+    margin: 10px 16px 0;
+    flex-shrink: 0;
+  }
+
+  .usp-yandex-bar {
+    border-radius: 0;
+    border-top: 0;
+    border-left: 0;
+    border-right: 0;
+    padding: 10px 16px;
+    flex-shrink: 0;
+  }
+
+  /* Tactile iOS/macOS pill segmented control */
+  .usp-tabs-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 16px 10px;
+    border-bottom: 1px solid var(--ui-modal-divider, var(--ui-border));
+    flex-shrink: 0;
+  }
+
+  .usp-tabs-label {
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--ui-text-secondary);
+    padding-left: 2px;
+  }
+
+  .usp-tabs {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 3px;
+    border-radius: 12px;
+    background: var(--ui-surface-subtle);
+    border: 1px solid var(--ui-modal-border, var(--ui-border));
+  }
+
+  .usp-tabs-thumb {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 3px;
+    width: calc(50% - 3px);
+    border-radius: 9px;
+    background: var(--ui-modal-surface, var(--ui-surface-solid));
+    border: 1px solid var(--ui-modal-border, var(--ui-border));
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+    pointer-events: none;
+  }
+
+  .usp-tab {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--ui-text-secondary);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 160ms var(--usp-ease-out), transform 110ms var(--usp-ease-out);
+  }
+
+  .usp-tab--active {
+    color: var(--ui-text);
+  }
+
+  .usp-tab:active {
+    transform: scale(0.97);
+  }
+
+  .usp-tab-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--ui-modal-cta-bg, var(--ui-brand));
+    flex-shrink: 0;
+  }
+
+  .usp-tab-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 19px;
+    height: 19px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--ui-modal-surface, var(--ui-surface-solid));
+    border: 1px solid var(--ui-modal-border, var(--ui-border));
+    color: var(--ui-text-secondary);
+    font-size: 11px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+  }
+
+  .usp-tab-badge--active {
+    background: var(--ui-glass-accent-bg, var(--ui-brand-soft));
+    border-color: transparent;
+    color: var(--ui-glass-accent-text, var(--ui-success-foreground));
+  }
+
+  /* 2-pane horizontal swipeable pager + sticky thumb-zone copy bar */
+  .usp-split {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .usp-pager-viewport {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    touch-action: pan-y;
+  }
+
+  .usp-pager-viewport--dragging {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .usp-pager-track {
+    display: flex;
+    width: 200%;
+    min-width: 200%;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .usp-pane {
+    flex: 0 0 50%;
+    width: 50%;
+    max-width: 50%;
+    box-sizing: border-box;
+    padding: 14px 16px 18px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    gap: 12px;
+  }
+
+  /* Email tab title + count already live in the top segmented control */
+  .usp-pane--grants .usp-pane-head {
+    display: none;
+  }
+
+  .usp-private-state {
+    padding: 18px 14px;
+    border-radius: 12px;
+  }
+
+  .usp-controls-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  /* Laconic collapsible secondary controls on mobile */
+  .usp-more-trigger {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 0 4px;
+    border: 0;
+    border-top: 1px solid var(--ui-modal-divider, var(--ui-border));
+    background: transparent;
+    color: var(--ui-text);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    -webkit-tap-highlight-color: transparent;
+    transition: color 140ms ease, transform 120ms var(--usp-ease-out);
+  }
+
+  .usp-more-trigger:active {
+    transform: scale(0.985);
+  }
+
+  .usp-more-icon {
+    color: var(--ui-text-secondary);
+    flex-shrink: 0;
+  }
+
+  .usp-more-title {
+    min-width: 0;
+  }
+
+  .usp-more-badges {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .usp-more-badges .usp-pill-mini {
+    margin-left: 0;
+  }
+
+  .usp-more-content {
+    gap: 10px;
+  }
+
+  .usp-subblock {
+    padding-top: 10px;
+  }
+
+  .usp-reissue-area {
+    padding-top: 10px;
+  }
+
+  .usp-reissue-btn {
+    width: 100%;
+  }
+
+  /* Flat hairline grant rows on mobile (zero card-inside-card clutter) */
+  .usp-grants-list {
+    gap: 0;
+    border-top: 1px solid var(--ui-modal-divider, var(--ui-border));
+  }
+
+  .usp-grant-item {
+    padding: 10px 0;
+    border: 0;
+    border-bottom: 1px solid var(--ui-modal-divider, var(--ui-border));
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .usp-grant-item:last-child {
+    border-bottom: 0;
+  }
+
+  /* Matte sticky thumb-zone Copy-Link footer bar */
+  .usp-copy-axis {
+    flex-direction: row;
+    width: 100%;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    padding: 10px 16px max(12px, env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--ui-modal-divider, var(--ui-border));
+    background: var(--ui-modal-surface, var(--ui-surface-solid));
+    gap: 0;
+  }
+
+  .usp-panel--has-footer .usp-copy-axis {
+    padding-bottom: 10px;
+  }
+
+  .usp-axis-line {
+    display: none;
+  }
+
+  .usp-copy-hub-btn {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    width: 100%;
+    max-width: 100%;
+    min-height: 48px;
+    padding: 7px 10px 7px 8px;
+    border-radius: 999px;
+    text-align: left;
+    gap: 10px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+  }
+
+  .usp-copy-medallion {
+    width: 34px;
+    height: 34px;
+  }
+
+  .usp-copy-hub-text {
+    flex: 1;
+    min-width: 0;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: auto;
+  }
+
+  .usp-copy-hub-label {
+    font-size: 13.5px;
+    font-weight: 650;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .usp-copy-hub-pill {
+    flex-shrink: 0;
+    padding: 4px 9px;
+    font-size: 11px;
+  }
+
+  .usp-copy-hub-url {
+    display: none;
+  }
+
+  .usp-footer {
+    padding: 10px 16px max(12px, env(safe-area-inset-bottom, 0px));
+    background: var(--ui-modal-surface, var(--ui-surface-solid));
+  }
+
+  .usp-switch {
+    min-height: 44px;
+    min-width: 44px;
+    justify-content: flex-end;
+  }
+
   .usp-close-btn,
-  .usp-radio-option,
-  .usp-link-copy-row,
+  .usp-yandex-copy-btn,
   .usp-btn-primary,
   .usp-btn-secondary,
   .usp-btn-danger,
@@ -1894,8 +2923,15 @@ onBeforeUnmount(() => {
   .usp-checkbox,
   .usp-input,
   .usp-select,
+  :deep(.contact-email-field > input),
   .usp-icon-danger-btn {
     min-height: 44px;
+  }
+
+  .usp-input,
+  .usp-select,
+  :deep(.contact-email-field > input) {
+    font-size: 16px;
   }
 
   .usp-close-btn,
@@ -1905,16 +2941,70 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .usp-backdrop,
   .usp-panel,
   .usp-skeleton,
+  .usp-private-state,
+  .usp-link-settings {
+    animation: none !important;
+  }
+
   .usp-chevron,
   .usp-close-btn,
-  .usp-radio-option,
-  .usp-link-copy-row,
+  .usp-switch-track,
+  .usp-switch-thumb,
+  .usp-tab,
+  .usp-tab-badge,
+  .usp-more-trigger,
+  .usp-copy-hub-btn,
+  .usp-copy-medallion,
+  .usp-yandex-copy-btn,
   .usp-btn-primary,
-  .usp-btn-secondary {
-    animation: none !important;
-    transition: none !important;
+  .usp-btn-secondary,
+  .usp-btn-danger,
+  .usp-btn-danger-ghost,
+  .usp-icon-danger-btn {
+    transition: opacity 120ms ease, background-color 120ms ease, border-color 120ms ease !important;
+    transform: none !important;
+  }
+
+  .usp-switch--checked .usp-switch-thumb {
+    transform: translateX(18px) !important;
+  }
+
+  .usp-icon-morph-enter-from,
+  .usp-icon-morph-leave-to {
+    transform: none;
+  }
+}
+</style>
+
+<style>
+/* Non-scoped theme overrides for native <select>/<option> contrast in Light theme
+   (avoiding Vue 3 scoped-CSS bug with :global(.parent) .child). */
+:root[data-theme='light'] .usp-panel .usp-select {
+  color-scheme: light;
+  background-color: var(--ui-modal-surface, #ffffff);
+  color: var(--ui-text, #172019);
+}
+
+:root[data-theme='light'] .usp-panel .usp-select option,
+:root[data-theme='light'] .usp-panel .usp-select optgroup {
+  background-color: var(--ui-modal-surface, #ffffff);
+  color: var(--ui-text, #172019);
+}
+
+:root[data-theme='light'] .usp-panel .usp-copy-hub-btn {
+  box-shadow: 0 6px 20px rgba(26, 48, 31, 0.11);
+}
+
+:root[data-theme='light'] .usp-panel .usp-tabs-thumb {
+  box-shadow: 0 1px 4px rgba(26, 48, 31, 0.11);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme='light'] .usp-panel .usp-copy-hub-btn:hover:not(:disabled) {
+    box-shadow: 0 10px 26px rgba(26, 48, 31, 0.16);
   }
 }
 </style>

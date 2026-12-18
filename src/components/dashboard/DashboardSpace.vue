@@ -178,7 +178,7 @@
             </div>
           </div>
 
-          <div v-if="shown.length" class="dash-grid" data-space-feed>
+          <div v-if="shown.length" v-align-row-previews class="dash-grid" data-space-feed>
           <template v-for="item in shown" :key="item.key">
             <!-- A QCanva document: its own card, picture and icon. -->
             <article
@@ -209,6 +209,7 @@
                 <span class="card-title-text">{{ item.name || t('untitled') }}</span>
               </div>
               <div class="card-meta">
+                <span v-if="item.kind === 'text-document'" class="folder-file-ext">MD</span>
                 <span class="card-folder space-added-by">{{ item.addedBy.name || '' }}</span>
                 <span class="card-date">{{ formatDate(item.updatedAt) }}</span>
               </div>
@@ -226,7 +227,7 @@
             <article
               v-else
               class="canvas-card folder-file-card"
-              :class="{ 'has-preview': withPicture(item), 'is-markdown-doc': isMarkdown(item) }"
+              :class="{ 'has-preview': formatPreviews || withPicture(item), 'is-markdown-doc': isMarkdown(item) }"
               role="button"
               tabindex="0"
               :draggable="!isCoarse"
@@ -254,15 +255,16 @@
                   <ResourceIcon v-else-if="isMarkdown(item)" kind="text-document" :size="16" />
                   <FileIcon v-else :size="16" />
                 </span>
-                <span class="card-title-text folder-file-name">{{ nameParts(item.name).base }}<wbr />{{ nameParts(item.name).ext }}</span>
+                <span class="card-title-text folder-file-name" :title="item.name">{{ displayFileName(item.name) }}</span>
               </div>
               <div class="card-meta folder-file-meta">
                 <!-- The type and when, on one line; the size is in the hover panel. -->
                 <span class="folder-file-ext">{{ getFileExtension(item.name) }}</span>
                 <span class="card-date">{{ formatDate(item.updatedAt) }}</span>
               </div>
-              <span v-if="withPicture(item)" class="folder-file-thumb" :class="{ 'is-empty': !previewOf(item), 'is-pictureless': !previewOf(item) && pictureless(item) }" aria-hidden="true">
+              <span v-if="formatPreviews || withPicture(item)" class="folder-file-thumb" :class="{ 'is-empty': !previewOf(item), 'is-pictureless': !previewOf(item) && pictureless(item) }" aria-hidden="true">
                 <img v-if="previewOf(item)" :src="previewOf(item)!" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-space-preview @error="onPreviewError(item)" />
+                <FormatPreview v-else-if="formatPreviews && !withPicture(item)" :name="item.name" />
                 <FilePlaceholder v-else :name="item.name" :kind="isVideo(item) ? 'video' : isPicture(item) ? 'picture' : 'file'" />
                 <span v-if="isVideo(item) && previewOf(item)" class="folder-file-play"><Play :size="14" aria-hidden="true" /></span>
               </span>
@@ -382,8 +384,10 @@
 </template>
 
 <script setup lang="ts">
+import { vAlignRowPreviews } from '../../directives/alignRowPreviews';
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { ChevronRight, File as FileIcon, Folder, Image as ImageIcon, Play, Plus, Users, Video } from '@lucide/vue';
+import { textDocuments } from '../../api/client';
 import { spacesApi, type SpaceDetails, type SpaceFeedItem, type SpaceFeedType, type SpaceSource } from '../../api/spaces';
 import SpaceFilterDialog from './SpaceFilterDialog.vue';
 
@@ -400,12 +404,13 @@ import { useSpaces } from '../../composables/useSpaces';
 import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import { vFileInfo } from '../../directives/fileInfo';
-import { fileInfo, formatFileDateTime, nameParts } from '../../dashboard/file-info';
+import { safeFileName } from '../../dashboard/archive';
+import { fileInfo, formatFileDateTime } from '../../dashboard/file-info';
 import { partitionDeletableSpaceItems, partitionMovableSpaceItems } from '../../dashboard/space-selection';
 import { selectRange, toggleSelection } from '../../dashboard/selection';
-import { hasCardPicture, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
-import { fetchMarkdownTextFromUrl } from '../../documents/markdown-viewer';
-import type { MarkdownViewerItem } from '../MarkdownDocumentViewer.vue';
+import { displayFileName, hasCardPicture, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
+import { downloadMarkdownBlob, fetchMarkdownTextFromUrl } from '../../documents/markdown-viewer';
+import type { MarkdownViewerItem } from '../../composables/useMarkdownFileSource';
 import ResourceIcon from '../ResourceIcon.vue';
 
 const DriveFileProperties = defineAsyncComponent(() => import('../DriveFileProperties.vue'));
@@ -414,6 +419,7 @@ import DashboardViewToggle from './DashboardViewToggle.vue';
 import ExplorerContextMenu, { type ExplorerContextMenuItem } from './ExplorerContextMenu.vue';
 import ExplorerTableView, { type ExplorerExternalSortMode, type ExplorerSortCol, type ExplorerSortDir, type ExplorerTableRow } from './ExplorerTableView.vue';
 import FilePlaceholder from './FilePlaceholder.vue';
+import FormatPreview from './FormatPreview.vue';
 import ResourceThumb from './ResourceThumb.vue';
 import SpaceAddDialog from './SpaceAddDialog.vue';
 import SpaceFolderDialog from './SpaceFolderDialog.vue';
@@ -515,6 +521,8 @@ const emit = defineEmits<{
   'open-media': [items: SpaceMediaViewerItem[], start: number];
   /** A Markdown file of the space: opened as a document in the viewer. */
   'open-markdown': [item: MarkdownViewerItem];
+  /** An owned Q Space drive Markdown file: routed through DashboardView.openDriveMarkdown. */
+  'open-drive-markdown': [file: { id: string; name: string; updatedAt?: string | null; folderId?: string | null; ownerId?: string | null; hash?: string | null }];
   'toggle-select': [key: string];
   /** The feed items on screen, for the dashboard's selection actions. */
   items: [items: SpaceFeedItem[]];
@@ -804,6 +812,7 @@ function itemTypeLabel(item: SpaceFeedItem): string {
   if (item.kind === 'board') return t('driveBoard');
   if (item.kind === 'sheet') return t('driveSheet');
   if (item.kind === 'wishlist') return t('driveWishlist');
+  if (isMarkdown(item)) return t('driveDocument');
   return getFileExtension(item.name);
 }
 
@@ -930,7 +939,8 @@ const fileLike = (item: SpaceFeedItem) => ({ name: item.name, mime: item.mime, k
 const isVideo = (item: SpaceFeedItem) => isVideoFile(fileLike(item));
 const isPicture = (item: SpaceFeedItem) => isPictureFile(fileLike(item));
 const isMarkdown = (item: SpaceFeedItem) => item.kind === 'file' && isMarkdownFile(fileLike(item));
-const withPicture = (item: SpaceFeedItem) => item.kind === 'file' && (hasCardPicture(fileLike(item)) || Boolean(item.origin === 'yandex' && item.previewUrl));
+const formatPreviews = import.meta.env.VITE_QSPACE_FORMAT_PREVIEWS_ENABLED === '1';
+const withPicture = (item: SpaceFeedItem) => item.kind === 'file' && (hasCardPicture(fileLike(item), item.origin === 'qspace') || Boolean(item.origin === 'yandex' && item.previewUrl));
 const thumbKind = (item: SpaceFeedItem) => (item.kind === 'board' || item.kind === 'sheet' || item.kind === 'wishlist' ? 'interactive-template' : item.kind);
 const templateType = (item: SpaceFeedItem) => (item.kind === 'board' ? 'trello-board' : item.kind === 'sheet' ? 'dnd-character' : item.kind === 'wishlist' ? 'wishlist' : null);
 
@@ -2108,6 +2118,18 @@ async function open(item: SpaceFeedItem) {
     return;
   }
   if (isMarkdown(item)) {
+    const ownerId = item.owner?.id ?? item.addedBy?.id ?? null;
+    if (item.origin === 'qspace' && item.id && props.meId && ownerId === props.meId) {
+      emit('open-drive-markdown', {
+        id: item.id,
+        name: item.name,
+        updatedAt: item.updatedAt ?? null,
+        folderId: item.folderId ?? null,
+        ownerId,
+        hash: item.hash ?? null,
+      });
+      return;
+    }
     emit('open-markdown', markdownViewerItem(item));
     return;
   }
@@ -2167,6 +2189,9 @@ async function download(item: SpaceFeedItem) {
     if (item.origin === 'yandex') {
       const { href } = await spacesApi.yandexDownload(props.spaceId, item.sourceId!, item.path!);
       downloadYandexLink(href, item.name);
+    } else if (item.origin === 'qspace' && item.kind === 'text-document' && item.id) {
+      const res = await textDocuments.getMarkdown(item.id);
+      downloadMarkdownBlob(res?.markdown ?? '', safeFileName(item.name || res?.title, t('untitled')));
     } else if (item.id) {
       await downloadDriveFile(item.id, item.name);
     }

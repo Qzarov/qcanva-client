@@ -1,17 +1,41 @@
-import { createApp } from 'vue'
+import { createApp, nextTick } from 'vue'
 import { App as CapacitorApp } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import App from './App.vue'
 import router from './router'
+import { nativeStartRedirect } from './router/nativeStart'
+import { isAuthenticated } from './api/client'
 import './style.css'
 import { applyInitialLocale, useI18n } from './composables/useI18n'
 import { confirmDialog } from './composables/appDialog'
 import { runBackHandlers } from './composables/useBackHandler'
 
+// Preload the font CSS without putting an external host on the first-paint path.
+const fonts = document.querySelector<HTMLLinkElement>('#app-fonts')
+if (fonts) fonts.rel = 'stylesheet'
+
 applyInitialLocale()
 const app = createApp(App)
+// Before app.use(router): the guard must see the app's first navigation to '/'.
+if (Capacitor.isNativePlatform()) {
+  router.beforeEach((to) => nativeStartRedirect(to, isAuthenticated()))
+}
 app.use(router)
 app.mount('#app')
+
+// The first route can be lazy. Let it render while the logo animates, and
+// finish only the remaining frames of its entrance on a warm cache.
+const startup = document.getElementById('q-startup')
+if (startup) {
+  void router.isReady().then(async () => {
+    await nextTick()
+    if (!startup.isConnected) return // ResourceLoader took over the same animation.
+    const entrance = startup.querySelector('.startup-word')?.getAnimations?.()[0]
+    await entrance?.finished?.catch(() => {}) // Motion preference changed mid-animation.
+    startup.classList.add('is-ready')
+    window.setTimeout(() => startup.remove(), 200)
+  }, () => startup.remove())
+}
 
 // Android's system back button otherwise closes the WebView as soon as the
 // browser history is exhausted. Keep navigation inside QCanva predictable:

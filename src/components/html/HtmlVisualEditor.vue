@@ -135,6 +135,7 @@
 </template>
 
 <script setup lang="ts">
+import { shortcutKey, layoutShortcutsEnabled } from '../../utils/shortcutKey';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import InlineRichText from './InlineRichText.vue';
 import {
@@ -373,10 +374,12 @@ function undo() { applyHistoryValue(history.undo()); }
 function redo() { applyHistoryValue(history.redo()); }
 
 function onHistoryShortcut(event: KeyboardEvent) {
+  if (layoutShortcutsEnabled() && (event.altKey || event.defaultPrevented ||
+    (event.target instanceof HTMLElement && event.target.matches('input, textarea, select')))) return;
   if (!(event.ctrlKey || event.metaKey)) return;
   const target = event.target as HTMLElement | null;
   if (target?.isContentEditable) return;
-  const key = event.key.toLowerCase();
+  const key = shortcutKey(event);
   if (key === 'z' && !event.shiftKey) { event.preventDefault(); undo(); }
   else if ((key === 'z' && event.shiftKey) || key === 'y') { event.preventDefault(); redo(); }
 }

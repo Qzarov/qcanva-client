@@ -7,7 +7,7 @@
     :key="file.id"
     :ref="(el) => watchVisible(el as Element | null, file)"
     class="canvas-card folder-file-card"
-    :class="{ 'has-preview': withPicture(file), 'is-markdown-doc': isMarkdown(file), 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes('drive-file:' + file.id)) }"
+    :class="{ 'has-preview': formatPreviews || withPicture(file), 'is-markdown-doc': isMarkdown(file), 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes('drive-file:' + file.id)) }"
     role="button"
     tabindex="0"
     :draggable="(selectable && !isCoarse) || undefined"
@@ -32,8 +32,7 @@
         <ResourceIcon v-else-if="isMarkdown(file)" kind="text-document" :size="16" />
         <FileIcon v-else :size="16" />
       </span>
-      <!-- A long name breaks before its extension, not inside a word. -->
-      <span class="card-title-text folder-file-name">{{ nameParts(file.name).base }}<wbr />{{ nameParts(file.name).ext }}</span>
+      <span class="card-title-text folder-file-name" :title="file.name">{{ displayFileName(file.name) }}</span>
     </div>
     <div class="card-meta folder-file-meta">
       <!-- The type and when, on one line; the size is in the hover panel. -->
@@ -42,7 +41,7 @@
     </div>
     <!-- A picture's or a video's place is kept from the start, so the card does
          not grow when its picture arrives; until then the kind's icon. -->
-    <span v-if="withPicture(file)" class="folder-file-thumb" :class="{ 'is-empty': !previews[file.id], 'is-pictureless': !previews[file.id] && pictureless.has(file.id) }" aria-hidden="true">
+    <span v-if="formatPreviews || withPicture(file)" class="folder-file-thumb" :class="{ 'is-empty': !previews[file.id], 'is-pictureless': !previews[file.id] && pictureless.has(file.id) }" aria-hidden="true">
       <img
         v-if="previews[file.id]"
         :src="previews[file.id]"
@@ -51,6 +50,7 @@
         data-folder-file-preview
         @error="dropPreview(file)"
       />
+      <FormatPreview v-else-if="formatPreviews && !withPicture(file)" :name="file.name" />
       <FilePlaceholder v-else :name="file.name" :kind="isVideo(file) ? 'video' : isImage(file) ? 'picture' : 'file'" />
       <span v-if="isVideo(file) && previews[file.id]" class="folder-file-play" data-folder-file-play><Play :size="14" aria-hidden="true" /></span>
     </span>
@@ -68,10 +68,6 @@
         <button v-if="isMarkdown(file)" type="button" class="card-menu-item folder-file-menu-item" data-action="open" @click.stop="openFromMenu(file)">
           <Eye :size="15" aria-hidden="true" />
           <span>{{ t('openDocument') }}</span>
-        </button>
-        <button v-if="isQdoc(file)" type="button" class="card-menu-item folder-file-menu-item" data-action="import-qdoc" @click.stop="importQdocFromMenu(file)">
-          <FileText :size="15" aria-hidden="true" />
-          <span>{{ t('qdocImportAsMarkdown') }}</span>
         </button>
         <button type="button" class="card-menu-item folder-file-menu-item" data-action="download" @click.stop="downloadFromMenu(file)">
           <Download :size="15" aria-hidden="true" />
@@ -91,7 +87,7 @@
 
 <script setup lang="ts">
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { Download, Eye, File as FileIcon, FileText, Image as ImageIcon, Play, Video } from '@lucide/vue';
+import { Download, Eye, File as FileIcon, Image as ImageIcon, Play, Video } from '@lucide/vue';
 import {
   driveApi,
   downloadDriveFile,
@@ -101,12 +97,13 @@ import {
   type DriveThumbLink,
 } from '../../api/drive';
 import { invalidateRenditionToken, renditionUrl } from '../../api/photos';
-import { isMarkdownFile, isPictureFile, isQdocFile, isVideoFile, hasCardPicture } from '../../dashboard/thumb-kinds';
+import { displayFileName, isMarkdownFile, isPictureFile, isVideoFile, hasCardPicture } from '../../dashboard/thumb-kinds';
 import { alertDialog } from '../../composables/appDialog';
 import { vFileInfo } from '../../directives/fileInfo';
 import ResourceIcon from '../ResourceIcon.vue';
 import FilePlaceholder from './FilePlaceholder.vue';
-import { fileInfo, formatFileDateTime, nameParts } from '../../dashboard/file-info';
+import FormatPreview from './FormatPreview.vue';
+import { fileInfo, formatFileDateTime } from '../../dashboard/file-info';
 import { useActivityJournal } from '../../composables/useActivityJournal';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
 import { useI18n } from '../../composables/useI18n';
@@ -144,8 +141,6 @@ const emit = defineEmits<{
   'open-image': [file: DriveItem];
   /** A Markdown file was opened: the dashboard opens it as a document. */
   'open-markdown': [file: DriveItem];
-  /** A legacy .qdoc file was chosen for manual import to Markdown document. */
-  'import-qdoc': [file: DriveItem];
   'contextmenu': [event: MouseEvent, file: DriveItem];
   'open-context-menu': [payload: { event: MouseEvent; item: DriveItem }];
 }>();
@@ -176,8 +171,8 @@ const isImage = (file: DriveItem) => isPictureFile(file);
 const isVideo = (file: DriveItem) => isVideoFile(file);
 const isMedia = (file: DriveItem) => isImage(file) || isVideo(file);
 const isMarkdown = (file: DriveItem) => isMarkdownFile(file);
-const isQdoc = (file: DriveItem) => isQdocFile(file);
 /** A picture square: pictures, videos, PDFs, EPUBs and text files (the hub draws those too). */
+const formatPreviews = import.meta.env.VITE_QSPACE_FORMAT_PREVIEWS_ENABLED === '1';
 const withPicture = (file: DriveItem) => hasCardPicture(file);
 const infoOf = (file: DriveItem) => fileInfo({
   name: file.name,
@@ -467,7 +462,7 @@ function onManageClick(event: MouseEvent, file: DriveItem) {
     menuId.value = null;
     return;
   }
-  if (!isTouchInteraction(event) && (isMarkdown(file) || isQdoc(file))) {
+  if (!isTouchInteraction(event) && isMarkdown(file)) {
     menuId.value = menuId.value === file.id ? null : file.id;
   } else {
     menuId.value = null;
@@ -535,11 +530,6 @@ function onCardEnter(event: KeyboardEvent, file: DriveItem) {
 function openFromMenu(file: DriveItem) {
   menuId.value = null;
   open(file);
-}
-
-function importQdocFromMenu(file: DriveItem) {
-  menuId.value = null;
-  emit('import-qdoc', file);
 }
 
 function downloadFromMenu(file: DriveItem) {

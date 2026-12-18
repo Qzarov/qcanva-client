@@ -27,7 +27,7 @@ import type { RouteLocationNormalizedLoaded } from 'vue-router';
  * get a correct navigation between two documents, and it is bounded to this
  * one view.
  */
-export const REMOUNT_ON_PATH_CHANGE: ReadonlySet<string> = new Set(['text-document']);
+export const REMOUNT_ON_PATH_CHANGE: ReadonlySet<string> = new Set(['text-document', 'markdown-file']);
 
 /**
  * The `key` for the routed component, or `undefined` to leave Vue's default

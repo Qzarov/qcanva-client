@@ -217,6 +217,7 @@ test("owner form saves canonical scale, readers cannot configure, unknown/guest 
   request,
 }) => {
   const owner = await open(browser, request, "owner");
+  await owner.locator(".topbar-menu-btn").click();
   await owner.getByRole("button", { name: "Plugins", exact: true }).click();
   await owner.getByTestId("ruler-scale").fill("200");
   await owner

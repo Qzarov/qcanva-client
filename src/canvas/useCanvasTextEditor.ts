@@ -1,3 +1,4 @@
+import { layoutShortcutsEnabled, shortcutKey } from '../utils/shortcutKey';
 import { computed, nextTick, ref, watch, type Ref } from 'vue';
 
 export interface CanvasTextNode {
@@ -123,7 +124,8 @@ export function useCanvasTextEditor<T extends CanvasTextNode>(options: CanvasTex
   const redoText = () => stepTextHistory(true);
   const onTextEditorKeydown = (event: KeyboardEvent) => {
     if (event.isComposing || !(event.ctrlKey || event.metaKey)) return;
-    const key = event.key.toLowerCase();
+    if (layoutShortcutsEnabled() && event.altKey) return;
+    const key = shortcutKey(event);
     if (key !== 'z' && key !== 'y') return;
     event.preventDefault();
     if (event.shiftKey || key === 'y') redoText(); else undoText();

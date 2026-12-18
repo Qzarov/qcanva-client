@@ -26,6 +26,7 @@ export const DASHBOARD_RETURN_ORIGIN_STORAGE_KEY = 'qspace:dashboardReturnOrigin
 const RESOURCE_ROUTE_NAMES = new Set([
   'canvas',
   'text-document',
+  'markdown-file',
   'html-document',
   'interactive-template',
   'board-template',

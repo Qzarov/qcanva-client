@@ -208,7 +208,7 @@
               v-for="file in shownFiles"
               :key="file.path"
               class="canvas-card folder-file-card"
-              :class="{ 'has-preview': withPicture(file) || Boolean(previewOf(file)), 'is-markdown-doc': isMarkdown(file) }"
+              :class="{ 'has-preview': formatPreviews || withPicture(file) || Boolean(previewOf(file)), 'is-markdown-doc': isMarkdown(file) }"
               role="button"
               tabindex="0"
               :draggable="!isCoarse"
@@ -237,8 +237,7 @@
                   <ResourceIcon v-else-if="isMarkdown(file)" kind="text-document" :size="16" />
                   <FileIcon v-else :size="16" />
                 </span>
-                <!-- A long name breaks before its extension, not inside a word. -->
-                <span class="card-title-text folder-file-name">{{ nameParts(file.name).base }}<wbr />{{ nameParts(file.name).ext }}</span>
+                <span class="card-title-text folder-file-name" :title="file.name">{{ displayFileName(file.name) }}</span>
               </div>
               <div class="card-meta folder-file-meta">
                 <!-- The type and when, on one line; the size is in the hover panel. -->
@@ -248,8 +247,9 @@
               <!-- The square at the top right for every picture and video, as on QCanva's own files;
                    the kind's icon until (or unless) Yandex has a preview. -->
               <!-- Yandex's list says whether it has a preview: without one the drawn picture is short. -->
-              <span v-if="withPicture(file) || previewOf(file)" class="folder-file-thumb" :class="{ 'is-empty': !previewOf(file), 'is-pictureless': !previewOf(file) }" aria-hidden="true">
+              <span v-if="formatPreviews || withPicture(file) || previewOf(file)" class="folder-file-thumb" :class="{ 'is-empty': !previewOf(file), 'is-pictureless': !previewOf(file) }" aria-hidden="true">
                 <img v-if="previewOf(file)" :src="previewOf(file)!" alt="" loading="lazy" decoding="async" data-yandex-preview @error="brokenPreviews.add(file.path)" />
+                <FormatPreview v-else-if="formatPreviews && !withPicture(file)" :name="file.name" />
                 <FilePlaceholder v-else :name="file.name" :kind="isVideo(file) ? 'video' : isImage(file) ? 'picture' : 'file'" />
                 <span v-if="isVideo(file) && previewOf(file)" class="folder-file-play"><Play :size="14" aria-hidden="true" /></span>
               </span>
@@ -345,7 +345,7 @@ import {
 } from '../../api/yandexDisk';
 import { getFileExtension } from '../../api/drive';
 import { spacesApi, type SpaceMembershipsResponse } from '../../api/spaces';
-import { isDocumentWithPicture, isMarkdownFile } from '../../dashboard/thumb-kinds';
+import { displayFileName, editableFileName, isDocumentWithPicture, isMarkdownFile, resolveRenamedFileName } from '../../dashboard/thumb-kinds';
 import { alertDialog, confirmDialog, promptDialog } from '../../composables/appDialog';
 import { useExplorerGroupDnd, type GroupDragPayload } from '../../composables/useExplorerGroupDnd';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
@@ -358,7 +358,8 @@ import { invalidateYandexMediaLibrary } from '../../composables/useYandexMediaLi
 import { vFileInfo } from '../../directives/fileInfo';
 import ResourceIcon from '../ResourceIcon.vue';
 import FilePlaceholder from './FilePlaceholder.vue';
-import { fileInfo, formatFileDateTime, nameParts } from '../../dashboard/file-info';
+import FormatPreview from './FormatPreview.vue';
+import { fileInfo, formatFileDateTime } from '../../dashboard/file-info';
 import { selectRange, toggleSelection } from '../../dashboard/selection';
 import DashboardViewToggle from './DashboardViewToggle.vue';
 import ExplorerTableView, { type ExplorerTableRow } from './ExplorerTableView.vue';
@@ -398,7 +399,7 @@ const emit = defineEmits<{
   'open-image': [file: YandexItem];
   /** A Markdown file was clicked: the dashboard opens it as a document. */
   'open-markdown': [file: YandexItem];
-  'import-to-qspace': [paths: string[]];
+  'import-to-qspace': [paths: string[], items?: YandexItem[]];
   move: [paths: string[]];
   'unified-move': [payload: { items: YandexItem[]; paths: string[] }];
   'show-multiselect-bar': [payload: { x: number; y: number; items: YandexItem[]; keys: string[] }];
@@ -536,6 +537,7 @@ const isImage = (item: YandexItem) => item.type === 'file' && !isVideo(item) && 
 const isMedia = (item: YandexItem) => isYandexMediaItem(item);
 const isMarkdown = (item: YandexItem) => !isMedia(item) && isMarkdownFile({ name: item.name, mime: item.mime });
 /** A picture square: pictures, videos, PDFs, EPUBs and text files (Yandex's preview, or the drawn one). */
+const formatPreviews = import.meta.env.VITE_QSPACE_FORMAT_PREVIEWS_ENABLED === '1';
 const withPicture = (item: YandexItem) => isMedia(item) || isDocumentWithPicture({ name: item.name, mime: item.mime });
 const infoOf = (item: YandexItem) => fileInfo({
   name: item.name,
@@ -607,7 +609,7 @@ const tableRows = computed<ExplorerTableRow<YandexItem>[]>(() => {
       kind: 'yandex-file',
       name: file.name,
       updatedAt: file.modifiedAt || file.createdAt || null,
-      typeLabel: file.mime || getFileExtension(file.name) || t('driveFile'),
+      typeLabel: isMarkdown(file) ? t('driveDocument') : (file.mime || getFileExtension(file.name) || t('driveFile')),
       sizeBytes: file.size ?? null,
       sourceLabel,
       albumNames: resolveAlbumsForItem(
@@ -805,7 +807,7 @@ const ctxMenu = reactive<{
 const ctxCanCreate = computed(() => ctxMenu.raw.length === 1 && ctxMenu.raw[0]?.type === 'dir');
 const yandexCreateOptions = computed<ExplorerContextMenuCreateOption[]>(() => [
   { id: 'folder', label: t('createOptionFolder'), icon: 'folder' },
-  { id: 'markdown', label: t('createOptionMarkdown'), icon: 'markdown' },
+  { id: 'markdown', label: t('document'), icon: 'markdown' },
   { id: 'upload', label: t('driveUploadFiles'), icon: 'upload' },
 ]);
 const ctxCanShare = computed(() => ctxMenu.raw.length >= 1);
@@ -982,8 +984,9 @@ function onCtxToggleFavorite(entries: ReadonlyArray<ExplorerContextMenuItem>): v
 }
 
 function onCtxImportToQspace(entries: ReadonlyArray<ExplorerContextMenuItem>): void {
-  const paths = entries.map((entry) => findCtxRaw(entry)?.path).filter((p): p is string => Boolean(p));
-  if (paths.length) emit('import-to-qspace', paths);
+  const resolved = entries.map((entry) => findCtxRaw(entry)).filter((item): item is YandexItem => Boolean(item));
+  const paths = resolved.map((item) => item.path);
+  if (paths.length) emit('import-to-qspace', paths, resolved);
 }
 
 function onCtxMove(entries: ReadonlyArray<ExplorerContextMenuItem>): void {
@@ -1031,12 +1034,15 @@ async function download(file: YandexItem) {
 
 async function rename(item: YandexItem) {
   menu.value = '';
-  const name = (await promptDialog({
+  const isFile = item.type === 'file';
+  const rawName = await promptDialog({
     title: t('rename'),
-    value: item.name,
+    value: editableFileName(item.name, isFile),
     confirmLabel: t('driveSave'),
     cancelLabel: t('cancel'),
-  }))?.trim();
+  });
+  if (!rawName) return;
+  const name = resolveRenamedFileName(rawName, item.name, isFile);
   if (!name || name === item.name) return;
   if (name.includes('/')) {
     await alertDialog({ title: t('rename'), message: t('yandexBadName') });

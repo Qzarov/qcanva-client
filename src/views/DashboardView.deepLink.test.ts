@@ -1,0 +1,323 @@
+// @vitest-environment jsdom
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { ref } from 'vue';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { driveApi } from '../api/drive';
+import { photosApi } from '../api/photos';
+import { resetDashboardReturnOriginForTests } from '../composables/useDashboardReturnOrigin';
+import { resetExplorerGroupDnd } from '../composables/useExplorerGroupDnd';
+import { resetExplorerLayoutPrefs } from '../composables/useExplorerLayoutPrefs';
+import { useI18n } from '../composables/useI18n';
+import { resetSpaces } from '../composables/useSpaces';
+import { resetYandexDiskStatus } from '../composables/useYandexDisk';
+import DashboardView from './DashboardView.vue';
+
+vi.mock('@capacitor/core', () => ({
+  Capacitor: { isNativePlatform: () => false, getPlatform: () => 'web' },
+  registerPlugin: vi.fn(() => ({})),
+}));
+vi.mock('@capacitor/app', () => ({
+  App: {
+    addListener: vi.fn(() => Promise.resolve({ remove: vi.fn() })),
+  },
+}));
+
+const push = vi.fn();
+const replace = vi.fn();
+const dashboardRoute = ref<{ query: Record<string, unknown>; fullPath: string }>({
+  query: {},
+  fullPath: '/dashboard',
+});
+
+vi.mock('vue-router', () => ({
+  useRouter: () => ({ push, replace, currentRoute: dashboardRoute }),
+  useRoute: () => dashboardRoute.value,
+  onBeforeRouteLeave: vi.fn(),
+}));
+
+vi.mock('../api/client', () => ({
+  API_BASE: '',
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(status: number, message = 'API error') {
+      super(message);
+      this.status = status;
+    }
+  },
+  onAuthCleared: vi.fn(),
+  accessRequests: { incoming: vi.fn().mockResolvedValue([]) },
+  canvas: {
+    list: vi.fn().mockResolvedValue({ own: [], shared: [], public: [], welcome: null }),
+    get: vi.fn(),
+    permissions: vi.fn().mockResolvedValue([]),
+  },
+  clearToken: vi.fn(),
+  getCurrentUser: vi.fn(() => ({ id: 'grantee-1', email: 'guest@example.com', name: 'Guest' })),
+  htmlDocuments: {
+    list: vi.fn().mockResolvedValue({ documents: [] }),
+    publicList: vi.fn().mockResolvedValue({ documents: [] }),
+  },
+  interactiveTemplates: {
+    list: vi.fn().mockResolvedValue({ templates: [], own: [], shared: [] }),
+  },
+  recentResources: {
+    list: vi.fn().mockResolvedValue([]),
+    markOpened: vi.fn().mockResolvedValue({}),
+  },
+  textDocuments: {
+    list: vi.fn().mockResolvedValue({ documents: [] }),
+    publicList: vi.fn().mockResolvedValue({ documents: [] }),
+  },
+  isAdmin: vi.fn(() => false),
+  refreshCurrentUserRole: vi.fn().mockResolvedValue(false),
+  isAuthenticated: vi.fn(() => true),
+  MAX_DESCRIPTION_LENGTH: 2000,
+  resourceFolders: {
+    list: vi.fn().mockResolvedValue({
+      own: [
+        {
+          id: 'own-folder-1',
+          name: 'Моё',
+          role: 'owner',
+          parentId: null,
+          canvases: [],
+          htmlDocuments: [],
+          textDocuments: [],
+        },
+      ],
+      shared: [
+        {
+          id: 'shared-folder-1',
+          name: 'От Анны',
+          role: 'read',
+          parentId: null,
+          ownerId: 'owner-9',
+          canvases: [],
+          htmlDocuments: [],
+          textDocuments: [],
+        },
+      ],
+    }),
+  },
+  tags: { list: vi.fn().mockResolvedValue({ tags: [] }) },
+}));
+
+const downloadDriveFileMock = vi.hoisted(() => vi.fn().mockResolvedValue('https://q.test/api/drive/files/f-1'));
+
+vi.mock('../api/drive', async () => {
+  const actual = await vi.importActual<typeof import('../api/drive')>('../api/drive');
+  return {
+    ...actual,
+    downloadDriveFile: downloadDriveFileMock,
+    driveApi: {
+      ...actual.driveApi,
+      getFolderFileCounts: vi.fn().mockResolvedValue({ counts: {} }),
+      getFolder: vi.fn().mockResolvedValue(null),
+      getFolderItems: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
+      getFileMeta: vi.fn(),
+      getThumbLinks: vi.fn().mockResolvedValue({ links: {} }),
+      getDownloadLink: vi.fn().mockResolvedValue({ url: '/api/drive/files/f-1' }),
+      listDevices: vi.fn().mockResolvedValue([]),
+    },
+  };
+});
+
+vi.mock('../api/spaces', () => ({
+  spacesApi: {
+    list: vi.fn().mockResolvedValue({
+      spaces: [
+        {
+          id: 'shared-album-1',
+          name: 'Общий альбом',
+          role: 'viewer',
+          ownerId: 'owner-9',
+          memberCount: 2,
+          sourceCount: 1,
+          itemCount: 3,
+          updatedAt: '2026-12-10T10:00:00Z',
+        },
+      ],
+    }),
+    memberships: vi.fn().mockResolvedValue({ albums: [] }),
+    get: vi.fn().mockResolvedValue({
+      id: 'shared-album-1',
+      name: 'Общий альбом',
+      kind: 'album',
+      role: 'viewer',
+      owner: { id: 'owner-9', name: 'Анна', email: 'anna@example.com' },
+      members: [{ id: 'grantee-1', name: 'Guest', email: 'guest@example.com', role: 'viewer' }],
+      sources: [],
+      createdAt: '2026-12-10T10:00:00Z',
+      updatedAt: '2026-12-10T10:00:00Z',
+    }),
+    feed: vi.fn().mockResolvedValue({ items: [], offset: 0, limit: 50, nextOffset: null }),
+    feedTypes: vi.fn().mockResolvedValue({ types: [] }),
+  },
+}));
+
+vi.mock('../api/photos', () => ({
+  photosApi: {
+    albums: vi.fn(async () => []),
+    details: vi.fn(async () => null),
+    summary: vi.fn(async () => ({ groups: [] })),
+    items: vi.fn(async () => ({ items: [], nextCursor: null })),
+    search: vi.fn(async () => ({ items: [], nextCursor: null })),
+  },
+  isPhotosEnabled: () => false,
+  isPhotosMock: () => false,
+  photosMockDrive: () => null,
+}));
+
+enableAutoUnmount(afterEach);
+
+function mountDashboard(query: Record<string, string>) {
+  dashboardRoute.value = { query, fullPath: '/dashboard' };
+  return mount(DashboardView, {
+    global: {
+      stubs: {
+        PhotoViewer: {
+          name: 'PhotoViewer',
+          props: ['item', 'items', 'index'],
+          template: '<div data-testid="photo-viewer-stub">{{ item?.name }}</div>',
+        },
+        DashboardSpace: {
+          name: 'DashboardSpace',
+          props: ['spaceId'],
+          template: '<div data-testid="dashboard-space-stub">{{ spaceId }}</div>',
+        },
+        DashboardDriveFiles: true,
+        DashboardYandexDisk: true,
+        DashboardTrash: true,
+        DashboardMyLinks: true,
+        DrivePhotos: true,
+        UnifiedSharePanel: true,
+        WishlistShareModal: true,
+        RouterLink: { template: '<a><slot /></a>' },
+      },
+    },
+  });
+}
+
+describe('DashboardView private direct-link deep-linking', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    sessionStorage.clear();
+    useI18n().setLocale('ru');
+    resetDashboardReturnOriginForTests();
+    resetExplorerGroupDnd();
+    resetExplorerLayoutPrefs();
+    resetSpaces();
+    resetYandexDiskStatus();
+  });
+
+  it('downloads non-media file (?file=<pdf-id>) for invited grantee via getFileMeta and NEVER opens PhotoViewer', async () => {
+    vi.mocked(driveApi.getFileMeta).mockResolvedValue({
+      id: 'pdf-shared-1',
+      ownerId: 'owner-9',
+      folderId: 'owner-private-folder',
+      name: 'Contract.pdf',
+      hash: 'h1',
+      mime: 'application/pdf',
+      sizeBytes: 102400,
+      createdAt: '2026-12-10T10:00:00Z',
+      updatedAt: '2026-12-10T10:00:00Z',
+      deletedAt: null,
+      hubCopy: true,
+      availableFrom: ['hub'],
+      replicas: [],
+    });
+
+    const wrapper = mountDashboard({ file: 'pdf-shared-1' });
+    await flushPromises();
+
+    expect(driveApi.getFileMeta).toHaveBeenCalledWith('pdf-shared-1');
+    expect(downloadDriveFileMock).toHaveBeenCalledWith('pdf-shared-1', 'Contract.pdf');
+    expect(wrapper.find('[data-testid="photo-viewer-stub"]').exists()).toBe(false);
+  });
+
+  it('opens shared markdown file (?file=<md-id>) in TextDocumentView instead of PhotoViewer', async () => {
+    vi.mocked(driveApi.getFileMeta).mockResolvedValue({
+      id: 'md-shared-1',
+      ownerId: 'owner-9',
+      folderId: 'owner-private-folder',
+      name: 'Spec.md',
+      hash: 'h2',
+      mime: 'text/markdown',
+      sizeBytes: 2048,
+      createdAt: '2026-12-10T10:00:00Z',
+      updatedAt: '2026-12-10T10:00:00Z',
+      deletedAt: null,
+      hubCopy: true,
+      availableFrom: ['hub'],
+      replicas: [],
+    });
+
+    const wrapper = mountDashboard({ file: 'md-shared-1' });
+    await flushPromises();
+
+    expect(driveApi.getFileMeta).toHaveBeenCalledWith('md-shared-1');
+    expect(push).toHaveBeenCalledWith(expect.objectContaining({ name: 'markdown-file' }));
+    expect(wrapper.find('[data-testid="photo-viewer-stub"]').exists()).toBe(false);
+    expect(downloadDriveFileMock).not.toHaveBeenCalled();
+  });
+
+  it('opens shared media file (?file=<photo-id>) in PhotoViewer with real filename', async () => {
+    vi.mocked(driveApi.getFileMeta).mockResolvedValue({
+      id: 'photo-shared-1',
+      ownerId: 'owner-9',
+      folderId: 'owner-private-folder',
+      name: 'Sunset.jpg',
+      hash: 'h3',
+      mime: 'image/jpeg',
+      sizeBytes: 512000,
+      createdAt: '2026-12-10T10:00:00Z',
+      updatedAt: '2026-12-10T10:00:00Z',
+      deletedAt: null,
+      hubCopy: true,
+      availableFrom: ['hub'],
+      replicas: [],
+    });
+
+    const wrapper = mountDashboard({ file: 'photo-shared-1' });
+    await flushPromises();
+
+    expect(driveApi.getFileMeta).toHaveBeenCalledWith('photo-shared-1');
+    expect(wrapper.get('[data-testid="photo-viewer-stub"]').text()).toBe('Sunset.jpg');
+    expect(downloadDriveFileMock).not.toHaveBeenCalled();
+  });
+
+  it('does NOT fall back to PhotoViewer when getFileMeta rejects with 403', async () => {
+    vi.mocked(driveApi.getFileMeta).mockRejectedValue(Object.assign(new Error('No access to file'), { status: 403 }));
+
+    const wrapper = mountDashboard({ file: 'secret-1' });
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="photo-viewer-stub"]').exists()).toBe(false);
+    expect(photosApi.details).not.toHaveBeenCalled();
+    expect(downloadDriveFileMock).not.toHaveBeenCalled();
+  });
+
+  it('opens a shared folder via ?folder=<shared-folder-id>', async () => {
+    const wrapper = mountDashboard({ folder: 'shared-folder-1' });
+    await flushPromises();
+
+    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'folder', folderId: 'shared-folder-1' });
+    expect((wrapper.vm as any).activeFolder?.id).toBe('shared-folder-1');
+  });
+
+  it('opens a shared album/space via ?album=<shared-space-id>', async () => {
+    const wrapper = mountDashboard({ album: 'shared-album-1' });
+    await flushPromises();
+
+    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'space', spaceId: 'shared-album-1' });
+    expect(wrapper.get('[data-testid="dashboard-space-stub"]').text()).toBe('shared-album-1');
+  });
+
+  it('opens Shared section via ?section=shared (yandex_ref direct link)', async () => {
+    const wrapper = mountDashboard({ section: 'shared' });
+    await flushPromises();
+
+    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'shared' });
+  });
+});
