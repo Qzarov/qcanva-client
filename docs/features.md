@@ -17,6 +17,7 @@
 | Выход из учётной записи с очисткой реестра вкладок | в интерфейсе | `src/components/AccountMenu.vue` | `—` |
 | Отображение профиля текущего пользователя | в интерфейсе | `src/components/AccountMenu.vue` | `—` |
 | Переключение темы оформления (светлая / тёмная / системная) | в интерфейсе | `src/components/ThemeSelector.vue` | `—` |
+| Цвет окна под системными строками Android по теме (светлая — `#F5F7F4`, тёмная и полноэкранный просмотр — `#1F2128`), чтобы значки строк были видны и при WebView < 140, где страница не заходит под строки | только Android | `android/app/src/main/java/pro/qzarov/qcanva/shell/QSpaceShellPlugin.kt`, `src/native/qspaceShell.ts` | `—` |
 | Быстрое переключение языка интерфейса (RU / EN) | в интерфейсе | `src/components/LanguageToggle.vue` | `—` |
 | Вход по временному паролю к защищённому ресурсу | в интерфейсе | `src/components/AccessGate.vue` | `POST /api/auth/resource-password-login` |
 | Отладочное переопределение адреса хаба | за флагом `VITE_ALLOW_HUB_OVERRIDE` | `src/components/HubOverrideField.vue` | `—` |

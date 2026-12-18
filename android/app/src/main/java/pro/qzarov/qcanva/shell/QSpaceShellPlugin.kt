@@ -533,6 +533,23 @@ class QSpaceShellPlugin : Plugin() {
             "application/zip" to "zip",
         )
 
+        /** `--ui-page` of the light theme (`src/styles/01-global.css`). */
+        const val LIGHT_BARS_BACKGROUND: Int = 0xFFF5F7F4.toInt()
+
+        /** `--ui-page` of the dark theme; also behind the dark fullscreen media viewer. */
+        const val DARK_BARS_BACKGROUND: Int = 0xFF1F2128.toInt()
+
+        /**
+         * Colour of the window behind the system bars. With WebView < 140 Capacitor's
+         * SystemBars pads the decor view instead of letting the page draw under the
+         * bars, so this colour, not the page, is what the bar icons sit on. The
+         * AppCompat light theme leaves it near-white, which hid the light icons of
+         * the dark theme and of the media viewer.
+         */
+        @JvmStatic
+        fun systemBarsBackground(lightBars: Boolean): Int =
+            if (lightBars) LIGHT_BARS_BACKGROUND else DARK_BARS_BACKGROUND
+
         /**
          * Enables edge-to-edge rendering with transparent system bars, disables the
          * API 29+ gesture-bar contrast scrim, and updates status/nav bar icon contrast.
@@ -563,6 +580,7 @@ class QSpaceShellPlugin : Plugin() {
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                 }
             }
+            window.decorView.setBackgroundColor(systemBarsBackground(lightBars))
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 isAppearanceLightStatusBars = lightBars
                 isAppearanceLightNavigationBars = lightBars
