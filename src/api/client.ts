@@ -646,6 +646,11 @@ export type TextDocumentMarkdown = HubResponse<'/api/text-documents/{id}/markdow
 export type TextDocumentPutMarkdownBody = HubBody<'/api/text-documents/{id}/markdown', 'put'>;
 export type TextDocumentPutMarkdownResult = HubResponse<'/api/text-documents/{id}/markdown', 'put'>;
 
+/** The Yandex Disk file a document is bound to; the hub sends it to the owner only. */
+export type TextDocumentExternalSource = NonNullable<
+  HubResponse<'/api/text-documents/{id}', 'get'>['document']['externalSource']
+>;
+
 export const textDocuments = {
   list: () => request<{ documents: any[] }>('/text-documents'),
   publicList: () => request<{ documents: any[] }>('/text-documents/public', { skipAuthRedirect: true }),

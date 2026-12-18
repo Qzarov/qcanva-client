@@ -214,6 +214,7 @@ describe('LoginView and SettingsView hub override guard', () => {
     vi.stubEnv('VITE_ALLOW_HUB_OVERRIDE', '');
     const wrapper = mount(LoginView, {
       global: {
+        mocks: { $route: { query: {} } },
         stubs: {
           RouterLink: { template: '<a><slot /></a>' },
           ThemeMenu: { template: '<div />' },
@@ -227,6 +228,7 @@ describe('LoginView and SettingsView hub override guard', () => {
     vi.stubEnv('VITE_ALLOW_HUB_OVERRIDE', '1');
     const wrapper = mount(LoginView, {
       global: {
+        mocks: { $route: { query: {} } },
         stubs: {
           RouterLink: { template: '<a><slot /></a>' },
           ThemeMenu: { template: '<div />' },

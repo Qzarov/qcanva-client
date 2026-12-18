@@ -46,7 +46,7 @@ export type UnitData = {
   count: number;
   /** `chunks.get(i)` = items at offsets `[i*FEED_CHUNK_SIZE, ...)` in hub order. */
   chunks: ReadonlyMap<number, FeedItem[]>;
-  /** Filled only by the hub-segments mode (not used yet). */
+  /** Hub-provided segment counts (own + shared roots) in hub item order. */
   segments?: FeedSegmentLayout[];
 };
 
@@ -257,13 +257,17 @@ export function computeLayout(input: LayoutInput): Layout {
     return Math.min(FEED_CHUNK_SIZE, count - c * FEED_CHUNK_SIZE);
   }
 
-  /** Index-deterministic square grid: tile `i` sits at row floor(i / cols), col i % cols. */
-  function layoutSquareSequence(
+  /** Index-deterministic square grid over `[rangeStart, rangeEnd)`: tile `i` sits at row floor((i-rangeStart) / cols). */
+  function layoutSquareRange(
     groupKey: string,
     subKey: string | undefined,
-    unit: UnitData
+    unit: UnitData,
+    rangeStart: number,
+    rangeEnd: number
   ) {
-    const totalRows = Math.ceil(unit.count / cols);
+    const rangeCount = rangeEnd - rangeStart;
+    if (rangeCount <= 0) return;
+    const totalRows = Math.ceil(rangeCount / cols);
     let runStart = -1;
     let runChunks = new Set<number>();
     const flush = (endRow: number) => {
@@ -273,14 +277,16 @@ export function computeLayout(input: LayoutInput): Layout {
         subKey,
         (endRow - runStart) * (tileSize + gap) - gap,
         [...runChunks].sort((x, y) => x - y),
-        Math.max(1, Math.min(unit.count, endRow * cols) - runStart * cols)
+        Math.max(1, Math.min(rangeCount, endRow * cols) - runStart * cols)
       );
       runStart = -1;
       runChunks = new Set();
     };
     for (let r = 0; r < totalRows; r++) {
-      const start = r * cols;
-      const end = Math.min(unit.count, start + cols);
+      const localStart = r * cols;
+      const localEnd = Math.min(rangeCount, localStart + cols);
+      const start = rangeStart + localStart;
+      const end = rangeStart + localEnd;
       const tiles: Array<{ item: FeedItem; left: number; width: number }> = [];
       const missing = new Set<number>();
       for (let idx = start; idx < end; idx++) {
@@ -299,6 +305,7 @@ export function computeLayout(input: LayoutInput): Layout {
         continue;
       }
       flush(r);
+      if (tiles.length === 0 && missing.size === 0) continue;
       addRow({
         kind: 'tiles',
         top: nextTop(),
@@ -312,9 +319,17 @@ export function computeLayout(input: LayoutInput): Layout {
     flush(totalRows);
   }
 
-  /** Justified layout per loaded chunk (a chunk boundary breaks the row); missing chunks become placeholders. */
-  function layoutRatioChunks(groupKey: string, subKey: string | undefined, unit: UnitData) {
-    const nChunks = Math.ceil(unit.count / FEED_CHUNK_SIZE);
+  /** Justified layout per loaded chunk slice over `[rangeStart, rangeEnd)`; missing chunks become placeholders. */
+  function layoutRatioRange(
+    groupKey: string,
+    subKey: string | undefined,
+    unit: UnitData,
+    rangeStart: number,
+    rangeEnd: number
+  ) {
+    if (rangeEnd <= rangeStart) return;
+    const firstChunk = Math.floor(rangeStart / FEED_CHUNK_SIZE);
+    const lastChunk = Math.floor((rangeEnd - 1) / FEED_CHUNK_SIZE);
     let runItems = 0;
     let runChunks: number[] = [];
     const flush = () => {
@@ -323,17 +338,68 @@ export function computeLayout(input: LayoutInput): Layout {
       runItems = 0;
       runChunks = [];
     };
-    for (let c = 0; c < nChunks; c++) {
+    for (let c = firstChunk; c <= lastChunk; c++) {
+      const sliceStart = Math.max(rangeStart, c * FEED_CHUNK_SIZE) - c * FEED_CHUNK_SIZE;
+      const sliceEnd = Math.min(rangeEnd, (c + 1) * FEED_CHUNK_SIZE) - c * FEED_CHUNK_SIZE;
+      const sliceLen = sliceEnd - sliceStart;
+      if (sliceLen <= 0) continue;
       const list = unit.chunks.get(c);
       if (!list) {
-        runItems += chunkLen(unit.count, c);
+        runItems += sliceLen;
         runChunks.push(c);
         continue;
       }
       flush();
-      layoutTileRun(list, groupKey, subKey);
+      const slice =
+        sliceStart === 0 && sliceEnd >= list.length ? list : list.slice(sliceStart, sliceEnd);
+      if (slice.length > 0) layoutTileRun(slice, groupKey, subKey);
     }
     flush();
+  }
+
+  /** Places own + share segment bars and ranges from hub summary segments before chunks arrive. */
+  function layoutSegmentedUnit(
+    groupKey: string,
+    subKey: string | undefined,
+    u: UnitData
+  ) {
+    let offset = 0;
+    for (const seg of u.segments ?? []) {
+      if (seg.count <= 0) continue;
+      const segStart = offset;
+      const segEnd = offset + seg.count;
+      offset = segEnd;
+
+      if (seg.share || seg.key !== 'own') {
+        const rootFolderId = seg.share?.rootFolderId ?? seg.key;
+        const rootName = seg.share?.rootName ?? '';
+        const ownerName = seg.share?.ownerName ?? '';
+        const key = shareKey(groupKey, subKey, rootFolderId);
+        const collapsed = collapsedShares.has(key);
+
+        addRow({
+          kind: 'share',
+          top: nextTop(),
+          height: SHARE_HEIGHT,
+          groupKey,
+          ...(subKey !== undefined ? { subKey } : {}),
+          count: seg.count,
+          share: {
+            rootFolderId,
+            rootName,
+            ownerName,
+            count: seg.count,
+            collapsed,
+            key,
+          },
+        });
+
+        if (collapsed) continue;
+      }
+
+      if (aspectMode === 'square') layoutSquareRange(groupKey, subKey, u, segStart, segEnd);
+      else layoutRatioRange(groupKey, subKey, u, segStart, segEnd);
+    }
   }
 
   function layoutUnitContent(
@@ -345,6 +411,11 @@ export function computeLayout(input: LayoutInput): Layout {
     const u: UnitData = unit ?? { count: groupCount, chunks: new Map() };
     if (u.count <= 0) return;
 
+    if (u.segments && u.segments.length > 0) {
+      layoutSegmentedUnit(groupKey, subKey, u);
+      return;
+    }
+
     let hasShared = false;
     for (const list of u.chunks.values()) {
       if (list.some((it) => it.share !== null && it.share !== undefined)) {
@@ -354,8 +425,8 @@ export function computeLayout(input: LayoutInput): Layout {
     }
 
     if (!hasShared) {
-      if (aspectMode === 'square') layoutSquareSequence(groupKey, subKey, u);
-      else layoutRatioChunks(groupKey, subKey, u);
+      if (aspectMode === 'square') layoutSquareRange(groupKey, subKey, u, 0, u.count);
+      else layoutRatioRange(groupKey, subKey, u, 0, u.count);
       return;
     }
 

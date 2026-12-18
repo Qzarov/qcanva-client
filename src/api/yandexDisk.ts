@@ -2,6 +2,8 @@ import { API_BASE, ApiError, getAccessToken, request } from './client';
 import { createUploadXhr } from './upload-xhr';
 import { uploadNativelyOr } from './native-upload';
 import { formatUpload413Error, resolveDownloadUrl } from './drive';
+import type { HubBody, HubResponse } from './hub-types';
+import type { FeedItem } from './photos';
 import { useI18n } from '../composables/useI18n';
 
 /**
@@ -87,6 +89,11 @@ export type YandexExportFromQspaceResult = {
   paths: string[];
   truncated: boolean;
 };
+
+export type YandexMarkdownBindResponse = HubResponse<'/api/yandex-disk-markdown/bind', 'post'>;
+type YandexMediaLookupBody = HubBody<'/api/yandex-disk/media/lookup', 'post'>;
+type YandexMediaLookupResponse = HubResponse<'/api/yandex-disk/media/lookup', 'post'>;
+type YandexMediaSearchResponse = HubResponse<'/api/yandex-disk/media/search', 'get'>;
 
 export const YANDEX_PAGE = 200;
 const YANDEX_MEDIA_MAX_ITEMS = 1000;
@@ -440,6 +447,24 @@ export const yandexDisk = {
   streamLink: (path: string) => request<{ url: string }>('/yandex-disk/stream-link', json({ path })),
   publish: (path: string) => request<YandexItem>('/yandex-disk/publish', json({ path })),
   operation: (id: string) => request<{ status: 'success' | 'failed' | 'in-progress' }>(`/yandex-disk/operations/${encodeURIComponent(id)}`),
+  lookupMedia: async (paths: readonly string[], signal?: AbortSignal): Promise<FeedItem[]> => {
+    if (paths.length === 0) return [];
+    const body: YandexMediaLookupBody = { paths: [...paths] };
+    const init = signal ? { ...json(body), signal } : json(body);
+    const res = await request<YandexMediaLookupResponse>('/yandex-disk/media/lookup', init);
+    return res.items ?? [];
+  },
+  /** Bind an own .md/.markdown file to a text document; its edits are written back to the file. */
+  bindMarkdown: (path: string) => request<YandexMarkdownBindResponse>('/yandex-disk-markdown/bind', json({ path })),
+  searchMedia: async (query: string, limit?: number, signal?: AbortSignal): Promise<FeedItem[]> => {
+    const trimmed = query.trim();
+    if (trimmed.length < 2) return [];
+    const res = await request<YandexMediaSearchResponse>(
+      `/yandex-disk/media/search${q({ q: trimmed, limit })}`,
+      signal ? { signal } : undefined,
+    );
+    return res.items ?? [];
+  },
 };
 
 /** True when the error means the account has to be connected (again). */

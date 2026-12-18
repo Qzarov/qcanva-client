@@ -325,4 +325,108 @@ describe('Yandex Disk calls', () => {
       'https://downloader.disk.yandex.ru/disk/video.mp4?foo=1',
     );
   });
+
+  it('bindMarkdown posts the path', async () => {
+    const bound = { id: 'doc-1', slug: 'plan', title: 'Plan', alreadyBound: false };
+    mockedRequest.mockResolvedValueOnce(bound);
+    await expect(yandexDisk.bindMarkdown('/Notes/Plan.md')).resolves.toEqual(bound);
+    expect(mockedRequest).toHaveBeenCalledWith('/yandex-disk-markdown/bind', {
+      method: 'POST',
+      body: JSON.stringify({ path: '/Notes/Plan.md' }),
+    });
+  });
+
+  it('lookupMedia posts paths', async () => {
+    const mockItem = {
+      fileId: 'yandex:/Фото/a.jpg',
+      hash: 'md5-a',
+      name: 'a.jpg',
+      mime: 'image/jpeg',
+      kind: 'photo',
+      processed: false,
+      videoRendition: false,
+      takenAt: '2026-10-01T10:00:00.000Z',
+      localTakenAt: '2026-10-01T10:00:00.000Z',
+      uploadedAt: '2026-10-01T10:00:00.000Z',
+      modifiedAt: '2026-10-01T10:00:00.000Z',
+      dateSource: 'exif',
+      width: 1200,
+      height: 900,
+      durationSec: null,
+      bytes: 2048,
+      folderId: '/Фото',
+      favorite: false,
+      albumIds: [],
+      thumbhash: null,
+      share: null,
+      source: 'yandex',
+      previewSrc: '/api/yandex-disk/thumb?path=%2F%D0%A4%D0%BE%D1%82%D0%BE%2Fa.jpg&size=M&t=tok',
+    };
+    mockedRequest.mockResolvedValueOnce({ items: [mockItem] });
+
+    const items = await yandexDisk.lookupMedia(['/Фото/a.jpg', '/Фото/b.mp4']);
+    expect(mockedRequest).toHaveBeenCalledWith(
+      '/yandex-disk/media/lookup',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ paths: ['/Фото/a.jpg', '/Фото/b.mp4'] }),
+      }),
+    );
+    expect(items).toEqual([mockItem]);
+
+    mockedRequest.mockClear();
+    expect(await yandexDisk.lookupMedia([])).toEqual([]);
+    expect(mockedRequest).not.toHaveBeenCalled();
+  });
+
+  it('searchMedia encodes query', async () => {
+    const mockItem = {
+      fileId: 'yandex:/Отпуск/море.jpg',
+      hash: 'md5-m',
+      name: 'море.jpg',
+      mime: 'image/jpeg',
+      kind: 'photo',
+      processed: false,
+      videoRendition: false,
+      takenAt: null,
+      localTakenAt: null,
+      uploadedAt: '2026-10-01T10:00:00.000Z',
+      modifiedAt: '2026-10-01T10:00:00.000Z',
+      dateSource: null,
+      width: null,
+      height: null,
+      durationSec: null,
+      bytes: 1024,
+      folderId: '/Отпуск',
+      favorite: false,
+      albumIds: [],
+      thumbhash: null,
+      share: null,
+      source: 'yandex',
+      previewSrc: '/api/yandex-disk/thumb?path=%2F%D0%9E%D1%82%D0%BF%D1%83%D1%81%D0%BA%2F%D0%BC%D0%BE%D1%80%D0%B5.jpg&size=M&t=tok',
+    };
+    mockedRequest.mockResolvedValueOnce({ items: [mockItem] });
+
+    const items = await yandexDisk.searchMedia('отпуск & море', 25);
+    const url = new URL(mockedRequest.mock.calls[0]![0] as string, 'http://x');
+    expect(url.pathname).toBe('/yandex-disk/media/search');
+    expect(url.searchParams.get('q')).toBe('отпуск & море');
+    expect(url.searchParams.get('limit')).toBe('25');
+    expect(items).toEqual([mockItem]);
+
+    mockedRequest.mockResolvedValueOnce({ items: [] });
+    await yandexDisk.searchMedia('sunset');
+    const url2 = new URL(mockedRequest.mock.calls[1]![0] as string, 'http://x');
+    expect(url2.pathname).toBe('/yandex-disk/media/search');
+    expect(url2.searchParams.get('q')).toBe('sunset');
+    expect(url2.searchParams.get('limit')).toBeNull();
+  });
+
+  it('searchMedia skips hub request for queries shorter than 2 characters', async () => {
+    expect(await yandexDisk.searchMedia('')).toEqual([]);
+    expect(await yandexDisk.searchMedia(' ')).toEqual([]);
+    expect(await yandexDisk.searchMedia('a')).toEqual([]);
+    expect(await yandexDisk.searchMedia(' a ')).toEqual([]);
+    expect(mockedRequest).not.toHaveBeenCalled();
+  });
 });

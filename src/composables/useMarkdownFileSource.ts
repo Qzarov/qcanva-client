@@ -3,18 +3,12 @@ import { downloadDriveFile, driveApi, resolveDownloadUrl } from '../api/drive';
 import { downloadYandexLink, yandexDisk } from '../api/yandexDisk';
 import { fetchMarkdownTextFromUrl } from '../documents/markdown-viewer';
 
-export type MarkdownViewerSaveOptions = {
-  force?: boolean;
-  currentHash?: string;
-};
-
 export type MarkdownViewerItem = {
   key: string;
   name: string;
   date?: string | null;
   loadText: () => Promise<string>;
   download: () => void | Promise<void>;
-  save?: (content: string, options?: MarkdownViewerSaveOptions) => Promise<void>;
   bindAsDocument?: () => Promise<void>;
   openAsDocument?: (content: string, title: string) => Promise<void>;
   openAsDocumentMode?: 'bind' | 'import';
