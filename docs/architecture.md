@@ -266,9 +266,8 @@
 
 - **Конфигурация ([`capacitor.config.ts`](../capacitor.config.ts))**:
   - `appId`: `pro.qzarov.qcanva`, `webDir`: `dist`.
-  - `androidScheme`: `https`. Внутренний WebView загружает веб-ресурсы с локального адреса `https://localhost`.
+  - `androidScheme`: `https` — WebView загружает веб-ресурсы с `https://localhost`. Стендовая сборка (`VITE_ALLOW_HUB_OVERRIDE=1` при `cap sync`) берёт `http` (`http://localhost`, тоже защищённый контекст): со страницы `https` Chromium блокирует http-картинки и вебсокеты к адресам локальной сети (`10.x`, `192.168.x`) даже при разрешённом смешанном содержимом, поэтому `allowMixedContent` не используется.
   - `CapacitorHttp`: встроенный HTTP-плагин активирован, поэтому все стандартные вызовы `fetch()` выполняются через нативный сетевой стек Android, минуя ограничения CORS WebView.
-  - `allowMixedContent`: динамически включается, если сборка производилась с `VITE_ALLOW_HUB_OVERRIDE=1` (для локальных стендов без SSL).
   - `loggingBehavior: 'none'`: отключает вывод аргументов нативных плагинов Capacitor в `logcat` (исключает утечку JWT / заголовков авторизации в debug-сборках); debug-сборка использует `applicationIdSuffix ".debug"` (`pro.qzarov.qcanva.debug`) для совместной установки рядом с релизным APK.
 - **Спящий режим и вкладки ([`src/tabs/`](../src/tabs/))**:
   - На мобильных устройствах открытые документы и канвасы преобразуются во вкладки, управляемые динамическими хостами (`TabHost.ts`) внутри `<KeepAlive :include="liveHostNames">`.

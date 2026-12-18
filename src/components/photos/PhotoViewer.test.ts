@@ -757,6 +757,40 @@ describe('PhotoViewer', () => {
     expect(imgStyle).toContain('object-fit: contain');
   });
 
+  it('T-044: labels a Yandex photo without hub dimensions by its original, never by the preview', async () => {
+    const setNatural = (el: Element, width: number, height: number) => {
+      Object.defineProperty(el, 'naturalWidth', { configurable: true, value: width });
+      Object.defineProperty(el, 'naturalHeight', { configurable: true, value: height });
+    };
+    const w = await setup(
+      mkItem({
+        fileId: 'yandex:/Фото/sea.jpg',
+        hash: 'md5-sea',
+        processed: false,
+        width: null,
+        height: null,
+        previewSrc: 'https://hub.test/api/yandex-disk/thumb?path=%2Fsea.jpg&size=M',
+        resolveOriginalUrl: async () => 'https://downloader.disk.yandex.ru/disk/sea.jpg',
+      } as never),
+    );
+    await flushPromises();
+
+    // The 320 × 240 preview arrives first: it is not the photo's size.
+    const img = w.get('[data-viewer-image]');
+    setNatural(img.element, 320, 240);
+    await img.trigger('load');
+    expect(w.find('[data-viewer-dimensions]').exists()).toBe(false);
+
+    // The original preloads and replaces the preview: now the size is real.
+    const preload = w.get('.pv-full-preload');
+    await preload.trigger('load');
+    await flushPromises();
+    expect(w.get('[data-viewer-image]').attributes('src')).toContain('downloader.disk.yandex.ru');
+    setNatural(w.get('[data-viewer-image]').element, 1440, 1080);
+    await w.get('[data-viewer-image]').trigger('load');
+    expect(w.get('[data-viewer-dimensions]').text()).toBe('1440 × 1080');
+  });
+
   it('B-056 1.5: enables Share for Yandex items and provides working Add-to-Album glass popover with toggle, create, and Esc priority', async () => {
     const spacesListMock = vi.fn().mockResolvedValue({
       spaces: [
