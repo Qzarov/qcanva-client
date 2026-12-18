@@ -13,6 +13,12 @@
     />
 
     <template v-else>
+      <WinterSnowfall
+        v-if="winterVisible"
+        editor
+        document-edges
+        :style="{ left: outlineIsDesktop && outlinePanelOpen && !(isFileMode && fileLoadError) ? outlineWidth + 'px' : undefined }"
+      />
       <!--
         Title used to live here as an input/span; it's now the page's own
         first element (see .text-doc-title-block inside .text-doc-paper
@@ -79,16 +85,25 @@
             <FileText :size="15" aria-hidden="true" />
             <span class="text-doc-file-action-label">{{ t('markdownImportToQspace') }}</span>
           </button>
+          <TextDocumentExportMenu
+            v-if="showDocumentExport"
+            :busy="exportingMarkdown || exportingDocument"
+            @markdown="onFileDownload"
+            @export="exportDocument"
+          />
           <button
-            v-if="!isFileMode || Boolean(fileSource)"
+            v-else-if="!isFileMode || Boolean(fileSource)"
             type="button"
             class="btn-ghost text-doc-download-btn"
-            :title="t('download')"
-            :aria-label="t('download')"
+            :title="!showMarkdownExport ? t('download') : t('exportMarkdown')"
+            :aria-label="!showMarkdownExport ? t('download') : t('exportMarkdown')"
+            :disabled="exportingMarkdown"
+            :class="{ 'text-doc-export-md': showMarkdownExport }"
             data-text-doc-file-download
             @click="onFileDownload"
           >
             <Download :size="17" aria-hidden="true" />
+            <span v-if="showMarkdownExport" aria-hidden="true">.md</span>
           </button>
           <!-- Fullscreen width (web only): drops the 920px reading cap so the
                document fills the space beside the outline panel - or the whole
@@ -124,6 +139,9 @@
             :file-mode="isFileMode"
             :can-download="!isFileMode || Boolean(fileSource)"
             :can-import="canImportFile"
+            :downloading="exportingMarkdown || exportingDocument"
+            :show-document-export="showDocumentExport"
+            @export="exportDocument"
             @toggle="toggleDocMenu"
             @close="closeDocMenu"
             @share="openAccessFromDocMenu"
@@ -582,6 +600,8 @@ import { useReadOnlyNotice } from '../composables/useReadOnlyNotice';
 import { readNativeResourceCache, writeNativeResourceCache } from '../composables/useNativeResourceCache';
 import { base64ToUint8Array, uint8ArrayToBase64 } from '../text-documents/projection';
 import { hasPendingUpdates, mergeServerState } from '../text-documents/resync';
+import WinterSnowfall from '../components/dashboard/WinterSnowfall.vue';
+import { useWinterTheme } from '../composables/useWinterTheme';
 import { useI18n } from '../composables/useI18n';
 import { useTextDocumentOutline } from '../composables/useTextDocumentOutline';
 import { useTextDocumentSlashMenu } from '../composables/useTextDocumentSlashMenu';
@@ -596,14 +616,17 @@ import AccessRequestDialog from '../components/AccessRequestDialog.vue';
 import AccessGate from '../components/AccessGate.vue';
 import TextDocumentOutline from '../components/TextDocumentOutline.vue';
 import TextDocumentHistoryPanel, { type TextDocumentHistoryLabels } from '../components/TextDocumentHistoryPanel.vue';
+import TextDocumentExportMenu from '../components/TextDocumentExportMenu.vue';
 import TextDocumentMobileMenu from '../components/TextDocumentMobileMenu.vue';
 import TextDocumentBacklinks from '../components/TextDocumentBacklinks.vue';
 import TextDocumentSlashMenu from '../components/TextDocumentSlashMenu.vue';
 import TextDocumentMentionMenu from '../components/TextDocumentMentionMenu.vue';
 import TextDocumentBubbleMenu from '../components/TextDocumentBubbleMenu.vue';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, Download, ExternalLink, FileText, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, Rows3, Trash2, Undo2, Unlink } from '@lucide/vue';
+import { handleLayoutShortcut } from '../text-documents/layout-shortcuts';
 import { safeFileName } from '../dashboard/archive';
 import { displayFileName, isMarkdownFile } from '../dashboard/thumb-kinds';
+import { markdownMetaEnabled } from '../documents/markdown-meta-enabled';
 import { downloadMarkdownBlob, renderMarkdownForEditor } from '../documents/markdown-viewer';
 import {
   decodeFileSourceKey,
@@ -616,8 +639,9 @@ import UiInput from '../components/ui/UiInput.vue';
 import UiTextarea from '../components/ui/UiTextarea.vue';
 
 export default defineComponent({
-  components: { ResourceLoader, AccountMenu, AccessRequestDialog, AccessGate, BackButton, BubbleMenu, UnifiedSharePanel, TextDocumentOutline, TextDocumentHistoryPanel, TextDocumentMobileMenu, TextDocumentBacklinks, TextDocumentSlashMenu, TextDocumentMentionMenu, TextDocumentBubbleMenu, EditorContent, UiInput, UiTextarea, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, Download, ExternalLink, FileText, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, Rows3, Trash2, Undo2, Unlink },
+  components: { WinterSnowfall, ResourceLoader, AccountMenu, AccessRequestDialog, AccessGate, BackButton, BubbleMenu, UnifiedSharePanel, TextDocumentOutline, TextDocumentHistoryPanel, TextDocumentMobileMenu, TextDocumentExportMenu, TextDocumentBacklinks, TextDocumentSlashMenu, TextDocumentMentionMenu, TextDocumentBubbleMenu, EditorContent, UiInput, UiTextarea, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, Download, ExternalLink, FileText, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, Rows3, Trash2, Undo2, Unlink },
   setup() {
+    const { winterVisible } = useWinterTheme();
     const route = useRoute();
     const router = useRouter();
     const folderId = ref<string | null>(null);
@@ -1910,9 +1934,9 @@ export default defineComponent({
             closeLinkEditorOnDocumentInput();
             return false;
           },
-          keydown: () => {
+          keydown: (view, event) => {
             closeLinkEditorOnDocumentInput();
-            return false;
+            return handleLayoutShortcut(view, event);
           },
           /**
            * Refuses the browser's own "drag this selection" behaviour:
@@ -2035,6 +2059,63 @@ export default defineComponent({
       }
     });
 
+    const exportingMarkdown = ref(false);
+    const showDocumentExport = !isFileMode && import.meta.env.VITE_QSPACE_DOCUMENT_EXPORT_ENABLED === '1';
+    const showMarkdownExport = !isFileMode && (showDocumentExport || markdownMetaEnabled());
+    const exportingDocument = ref(false);
+    let exportController: AbortController | undefined;
+    onBeforeUnmount(() => exportController?.abort());
+
+    function hasPendingExportChanges() {
+      return exportNeedsSync() || title.value !== savedTitle.value;
+    }
+
+    async function exportDocument(format: 'pdf' | 'html') {
+      closeDocMenu();
+      if (!showDocumentExport || loading.value || exportingDocument.value || exportingMarkdown.value) return;
+      if (hasPendingExportChanges()) {
+        showToast(t('documentExportPending'), 'info');
+        return;
+      }
+      const documentId = resolvedId.value;
+      const originalTitle = title.value;
+      const controller = new AbortController();
+      exportController = controller;
+      exportingDocument.value = true;
+      try {
+        const result = await textDocuments.exportDocument(documentId, format, controller.signal);
+        if (controller.signal.aborted || documentId !== resolvedId.value) return;
+        if (hasPendingExportChanges() || result.revision < currentRevision.value || originalTitle !== title.value) {
+          showToast(t('documentExportPending'), 'info');
+          return;
+        }
+        const base = safeFileName(originalTitle.replace(/\.(md|markdown|qdoc|pdf|html?)$/i, ''), t('untitledDocument'));
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(result.blob);
+        link.download = `${base}.${format}`;
+        link.href = url;
+        document.body.appendChild(link);
+        try {
+          link.click();
+        } finally {
+          link.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+        }
+      } catch {
+        if (!controller.signal.aborted && documentId === resolvedId.value) showToast(t('documentExportFailed'), 'error');
+      } finally {
+        exportingDocument.value = false;
+        exportController = undefined;
+      }
+    }
+    function exportName(name: string) {
+      const filename = safeFileName(name, t('untitledDocument'));
+      return showMarkdownExport ? filename.replace(/\.(markdown|md|qdoc)$/i, '.md') : filename;
+    }
+    function exportNeedsSync() {
+      return pendingUpdatesCount.value > 0 || Boolean(syncIssue.value);
+    }
+
     async function onFileDownload() {
       if (isFileMode) {
         if (!fileSource.value) return;
@@ -2045,12 +2126,23 @@ export default defineComponent({
         }
         return;
       }
+      if (exportingMarkdown.value) return;
+      if (showMarkdownExport && exportNeedsSync()) {
+        showToast(t('exportMarkdownPending'), 'info');
+        return;
+      }
+      exportingMarkdown.value = showMarkdownExport;
       try {
         const res = await textDocuments.getMarkdown(resolvedId.value);
-        const filename = safeFileName(title.value || res?.title, t('untitledDocument'));
-        downloadMarkdownBlob(res?.markdown ?? '', filename);
+        if (showMarkdownExport && (exportNeedsSync() || res.revision < currentRevision.value)) {
+          showToast(t('exportMarkdownPending'), 'info');
+          return;
+        }
+        downloadMarkdownBlob(res?.markdown ?? '', exportName(title.value || res?.title));
       } catch (err) {
         showToast(err instanceof Error && err.message ? err.message : t('driveDownloadLinkFailed'), 'error');
+      } finally {
+        exportingMarkdown.value = false;
       }
     }
 
@@ -2831,6 +2923,7 @@ export default defineComponent({
     });
 
     return {
+      winterVisible,
       t,
       externalSourceNotice,
       slashOpen,
@@ -2932,6 +3025,11 @@ export default defineComponent({
       fileSource,
       fileLoadError,
       fileConverting,
+      showMarkdownExport,
+      exportingMarkdown,
+      exportingDocument,
+      showDocumentExport,
+      exportDocument,
       onFileDownload,
       onImportFileAsDocument,
       downloadFileFromDocMenu,

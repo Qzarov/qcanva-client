@@ -1,5 +1,7 @@
+import { markdownMetaEnabled } from './markdown-meta-enabled';
 import DOMPurify from 'dompurify';
-import { marked } from 'marked';
+import { marked, type TokensList } from 'marked';
+import { DOCUMENT_NODES } from './document-nodes';
 import { downloadFileFromUrl } from '../api/drive';
 
 export type MarkdownHeading = {
@@ -244,6 +246,47 @@ function convertCalloutsForEditor(root: Element): void {
   }
 }
 
+const blockTypes = new Set<string>(DOCUMENT_NODES.filter(node => node.attrs?.includes('blockId')).map(node => node.name));
+const safeId = /^[A-Za-z0-9_-]{1,64}$/;
+
+// Recognise the v1 wire format only. No metadata enters the editor directly:
+// the hub checks fingerprints, duplicate IDs and the actual document structure.
+function isBlockEntry(entry: unknown): boolean {
+  if (!entry || typeof entry !== 'object' || !('type' in entry) || !('key' in entry)) return false;
+  if (typeof entry.type !== 'string' || !blockTypes.has(entry.type) ||
+      typeof entry.key !== 'string' || !/^[a-f0-9]{64}$/.test(entry.key)) return false;
+  return Object.entries(entry).every(([name, value]) => {
+    if (name === 'key' || name === 'type') return true;
+    if (name === 'blockId' || (entry.type === 'heading' && name === 'headingId')) {
+      return typeof value === 'string' && safeId.test(value);
+    }
+    return entry.type === 'heading' && name === 'collapsed' && typeof value === 'boolean';
+  });
+}
+
+export function markdownFooterOffset(source: string, tokens?: TokensList): number {
+  if (!markdownMetaEnabled()) return -1;
+  const start = source.lastIndexOf('<!-- QSPACE-META');
+  if (start < 0 || source.length - start > 256 * 1024 || source.length > 2 * 1024 * 1024) return -1;
+  if (start && !/\r?\n\r?\n$/.test(source.slice(0, start))) return -1;
+  const footer = source.slice(start);
+  const payload = /^<!-- QSPACE-META\r?\n([^\r\n]+)\r?\n-->[ \t\r\n]*$/.exec(footer)?.[1];
+  if (!payload || /--|[<>]/.test(payload)) return -1;
+  const encoder = new TextEncoder();
+  if (encoder.encode(footer).length > 256 * 1024 || encoder.encode(source).length > 2 * 1024 * 1024) return -1;
+  try {
+    const meta = JSON.parse(payload);
+    if (meta?.version !== 1 || Object.keys(meta).length !== 2 || !Array.isArray(meta.blocks) ||
+        meta.blocks.length > 3200 || !meta.blocks.every(isBlockEntry)) return -1;
+    // A footer-shaped suffix inside an unterminated code fence is still code.
+    const blocks = tokens ?? marked.lexer(source);
+    const last = blocks[blocks.length - 1];
+    return last?.type === 'html' && last.raw.trimEnd() === footer.replace(/\r\n/g, '\n').trimEnd() ? start : -1;
+  } catch {
+    return -1;
+  }
+}
+
 /**
  * Renders Markdown text into sanitized document HTML and extracts an outline
  * of headings (h1..h6) with deterministic anchor IDs.
@@ -252,12 +295,17 @@ export function renderMarkdownDocument(
   markdown: string,
   options?: RenderMarkdownOptions,
 ): RenderedMarkdownDocument {
-  const source = (markdown ?? '').replace(/^\uFEFF/, '');
+  const raw = (markdown ?? '').replace(/^\uFEFF/, '');
+  const parseOptions = { gfm: true, breaks: true };
+  const tokens = marked.lexer(raw, parseOptions);
+  const footer = markdownFooterOffset(raw, tokens);
+  if (footer >= 0) tokens.pop();
+  const source = footer < 0 ? raw : raw.slice(0, footer);
   if (!source.trim()) {
     return { html: '', headings: [] };
   }
 
-  const parsed = marked.parse(source, { async: false, gfm: true, breaks: true }) as string;
+  const parsed = marked.parser(tokens, parseOptions);
   const withCallouts = transformCallouts(parsed);
 
   if (!DOMPurify.isSupported || typeof document === 'undefined') {

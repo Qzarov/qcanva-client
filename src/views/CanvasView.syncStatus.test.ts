@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   pendingOpsCount: null as any,
   realtimeOpsUnavailable: null as any,
   rejectHandler: null as null | ((reject: unknown) => void),
+  receiveChat: null as null | ((message: { id: string; userId: string }) => void),
   applyRemoteData: null as any,
   resync: null as any,
 }));
@@ -31,7 +32,7 @@ vi.mock('vue-router', () => ({
 vi.mock('../components/CanvasLoader.vue', () => ({
   default: defineComponent({
     name: 'CanvasLoaderStub',
-    setup(_props, { expose }) {
+    setup(_props, { expose, slots }) {
       expose({
         applyRemoteData: (...args: unknown[]) => state.applyRemoteData?.(...args),
         addDocumentEmbed: vi.fn(),
@@ -42,13 +43,13 @@ vi.mock('../components/CanvasLoader.vue', () => ({
         borderStyles: [{ value: 'solid', label: 'Solid', svg: '' }],
         drawTool: 'select',
       });
-      return () => null;
+      return () => slots.background?.() ?? null;
     },
   }),
 }));
 
 vi.mock('../components/ChatPanel.vue', () => ({
-  default: defineComponent({ name: 'ChatPanelStub', setup: () => () => null }),
+  default: defineComponent({ name: 'ChatPanelStub', props: ['canPost', 'messages'], setup: () => () => null }),
 }));
 
 vi.mock('../api/client', () => ({
@@ -107,7 +108,7 @@ vi.mock('../composables/useCanvasSocket', async () => {
       clearPendingOps: vi.fn(),
       sendChat: vi.fn(),
       sendRoll: vi.fn(),
-      onChatMessage: vi.fn(),
+      onChatMessage: (cb: typeof state.receiveChat) => { state.receiveChat = cb; },
       onChatError: vi.fn(),
       sendRulerUpdate:vi.fn(),sendRulerClear:vi.fn(),getRulerActor:()=>({socketId:'self',userId:'u1',userName:'U',color:'#a882ff'}),
       onRulerState:vi.fn(),onRulerUpdate:vi.fn(),onRulerClear:vi.fn(),onRulerSettings:vi.fn(),onRulerError:vi.fn(),
@@ -145,7 +146,10 @@ vi.mock('../composables/useNativeResourceCache', () => ({
 }));
 
 import CanvasView from './CanvasView.vue';
+import { canvas } from '../api/client';
 import { useI18n } from '../composables/useI18n';
+import { useWinterTheme } from '../composables/useWinterTheme';
+import WinterSnowfall from '../components/dashboard/WinterSnowfall.vue';
 
 async function mountCanvas(): Promise<any> {
   const wrapper = mount(CanvasView, {
@@ -160,6 +164,7 @@ beforeEach(() => {
   useI18n().setLocale('en');
   vi.clearAllMocks();
   state.applyRemoteData = vi.fn();
+  state.receiveChat = null;
   // Default: the resync request fails, leaving the conflict showing.
   state.resync = vi.fn().mockRejectedValue(new Error('resync unavailable'));
   state.connected.value = true;
@@ -169,6 +174,111 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+it('shows editor snowfall only on a loaded canvas while the winter theme is enabled', async () => {
+  const { winterEnabled } = useWinterTheme();
+  const previous = winterEnabled.value;
+  winterEnabled.value = true;
+  const wrapper = mount(CanvasView, {
+    global: { stubs: { ToastContainer: true, LanguageToggle: true, RouterLink: true } },
+  });
+  try {
+    expect(wrapper.find('.resource-loader').exists()).toBe(true);
+    expect(wrapper.findComponent(WinterSnowfall).exists()).toBe(false);
+    await flushPromises();
+    expect(wrapper.getComponent(WinterSnowfall).props('editor')).toBe(true);
+    expect(wrapper.find('.winter-snowfall.is-editor').exists()).toBe(true);
+
+    winterEnabled.value = false;
+    await wrapper.vm.$nextTick();
+    expect(wrapper.findComponent(WinterSnowfall).exists()).toBe(false);
+    winterEnabled.value = true;
+    await wrapper.vm.$nextTick();
+    expect(wrapper.findComponent(WinterSnowfall).exists()).toBe(true);
+
+    wrapper.vm.error = 'Canvas unavailable';
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.canvas-error').exists()).toBe(true);
+    expect(wrapper.findComponent(WinterSnowfall).exists()).toBe(false);
+  } finally {
+    wrapper.unmount();
+    winterEnabled.value = previous;
+  }
+});
+
+describe('canvas header and side tools', () => {
+  it('keeps search and secondary actions collapsed and shows sync details on request', async () => {
+    const wrapper = await mountCanvas();
+    try {
+      const bar = wrapper.get('.canvas-topbar');
+      expect(bar.get('.topbar-title').element.value).toBe('My Canvas');
+      expect(bar.find('.canvas-side-chat').exists()).toBe(false);
+      expect(bar.find('.header-access').exists()).toBe(true);
+      expect(bar.find('.canvas-search-input').exists()).toBe(false);
+      await bar.get('.find-trigger').trigger('click');
+      expect(bar.get('.canvas-search-input').attributes('type')).toBe('search');
+      await bar.get('.find-trigger').trigger('click');
+      expect(bar.find('.canvas-search-input').exists()).toBe(false);
+      expect(bar.get('.topbar-sync').attributes('aria-expanded')).toBe('false');
+      await bar.get('.topbar-sync').trigger('click');
+      expect(bar.get('.sync-events-popover').text()).toContain('r7');
+      await bar.get('.topbar-sync').trigger('click');
+      expect(bar.get('.topbar-menu-btn').attributes('aria-expanded')).toBe('false');
+      await bar.get('.topbar-menu-btn').trigger('click');
+      const menu = bar.get('#canvas-action-menu.open');
+      const { t } = useI18n();
+      for (const key of ['owner', 'history', 'plugins', 'exportCanvas', 'resetView', 'copyLink'] as const) {
+        expect(menu.text()).toContain(t(key));
+      }
+      await menu.get('.canvas-shortcuts-button').trigger('click');
+      expect(wrapper.vm.showShortcuts).toBe(true);
+      expect(wrapper.vm.menuOpen).toBe(false);
+    } finally { wrapper.unmount(); }
+  });
+
+  it('opens the live participant stack from the header and hides access for readers', async () => {
+    const wrapper = await mountCanvas();
+    try {
+      wrapper.vm.role = 'read';
+      wrapper.vm.onlineUsers = ['Alex', 'Sam'].map(name => ({ name, socketId: name, userId: name, color: '#345678' }));
+      await wrapper.vm.$nextTick();
+      expect(wrapper.find('.header-access').exists()).toBe(false);
+      const people = wrapper.get('.canvas-topbar .people-trigger');
+      await people.trigger('click');
+      expect(people.attributes('aria-expanded')).toBe('true');
+      expect(wrapper.get('.people-popover').text()).toContain('Sam');
+      await people.trigger('keydown', { key: 'Escape' });
+      expect(people.attributes('aria-expanded')).toBe('false');
+    } finally { wrapper.unmount(); }
+  });
+
+  it('counts distinct incoming messages while closed and keeps live arrivals during history loading', async () => {
+    const wrapper = await mountCanvas();
+    try {
+      wrapper.vm.role = 'read';
+      const receive = state.receiveChat!;
+      receive({ id: 'own', userId: 'u1' });
+      receive({ id: 'other', userId: 'u2' });
+      receive({ id: 'other', userId: 'u2' });
+      await wrapper.vm.$nextTick();
+      expect(wrapper.get('.canvas-side-chat .canvas-chat-count').text()).toBe('1');
+      let resolveHistory!: () => void;
+      vi.mocked(canvas.getMessages).mockImplementationOnce(() => new Promise(resolve => {
+        resolveHistory = () => resolve([]);
+      }));
+      await wrapper.get('.canvas-side-chat').trigger('click');
+      expect(wrapper.find('.canvas-side-chat').exists()).toBe(false);
+      expect(wrapper.getComponent({ name: 'ChatPanelStub' }).props('canPost')).toBe(false);
+      receive({ id: 'during', userId: 'u2' });
+      resolveHistory();
+      await flushPromises();
+      expect(wrapper.vm.chatMessages.map((m: { id: string }) => m.id)).toEqual(['own', 'other', 'during']);
+      await wrapper.get('.chat-drawer-close').trigger('click');
+      expect(wrapper.find('.canvas-side-chat').exists()).toBe(true);
+      expect(wrapper.find('.canvas-chat-count').exists()).toBe(false);
+    } finally { wrapper.unmount(); }
+  });
 });
 
 describe('canvas sync badge', () => {

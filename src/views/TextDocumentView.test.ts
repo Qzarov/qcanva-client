@@ -543,6 +543,9 @@ describe("TextDocumentView", () => {
 
       const dlBtn = wrapper.get("[data-text-doc-file-download]");
       await dlBtn.trigger("click");
+      if (import.meta.env.VITE_QSPACE_DOCUMENT_EXPORT_ENABLED === '1') {
+        await wrapper.get('.text-doc-export-list button').trigger('click');
+      }
       await flushPromises();
 
       expect(textDocuments.getMarkdown).toHaveBeenCalledWith("doc-1");

@@ -8,6 +8,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { useWinterTheme } from '../composables/useWinterTheme';
 import { useI18n } from '../composables/useI18n';
 
 const push = vi.fn();
@@ -81,6 +82,28 @@ beforeEach(() => {
 });
 
 describe('HtmlDocumentView top bar', () => {
+  it('keeps winter decoration outside document content and follows the shared setting', async () => {
+    const { winterEnabled } = useWinterTheme();
+    const initial = winterEnabled.value;
+    const wrapper = await mountView();
+    try {
+      winterEnabled.value = true;
+      await flushPromises();
+      const background = wrapper.get('.html-editor-page > .document-winter-background');
+      expect(background.attributes('aria-hidden')).toBe('true');
+      expect(background.classes()).toContain('winter-snowfall');
+      expect(wrapper.get('iframe').attributes('srcdoc')).not.toContain('winter-snowfall');
+      await wrapper.get('.html-mode-tabs button[aria-label="Source"]').trigger('click');
+      expect((wrapper.get('textarea').element as HTMLTextAreaElement).value).toBe('<p>hi</p>');
+      winterEnabled.value = false;
+      await flushPromises();
+      expect(wrapper.find('.document-winter-background').exists()).toBe(false);
+    } finally {
+      wrapper.unmount();
+      winterEnabled.value = initial;
+    }
+  });
+
   it('shows Preview and Source as icon buttons with their names, the current one pressed', async () => {
     const wrapper = await mountView();
     const preview = wrapper.get('.html-mode-tabs button[aria-label="Preview"]');

@@ -38,6 +38,7 @@
                 <span v-if="user?.email && user.email !== user?.name">{{ user.email }}</span>
               </div>
             </div>
+            <TelegramAuth mode="link" />
           </UiCard>
           <UiCard as="section" class="settings-card">
             <h2>{{ t('settingsAppearance') }}</h2>
@@ -141,6 +142,7 @@ import { computed, ref, watch, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ArrowLeft, Contact, CreditCard, FileCode2, KeyRound, MonitorSmartphone, SlidersHorizontal, Tags } from '@lucide/vue';
 import DriveDevicesView from './DriveDevicesView.vue';
+import TelegramAuth from '../components/TelegramAuth.vue';
 import AccountMenu from '../components/AccountMenu.vue';
 import ThemeSelector from '../components/ThemeSelector.vue';
 import HubOverrideField from '../components/HubOverrideField.vue';

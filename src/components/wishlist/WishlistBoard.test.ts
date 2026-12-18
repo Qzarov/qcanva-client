@@ -2,6 +2,7 @@
 
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useWinterTheme } from '../../composables/useWinterTheme';
 import { useToast } from '../../composables/useToast';
 import type { BoardItem } from '../../utils/wishlistBoard';
 
@@ -28,6 +29,41 @@ const mountBoard = (props: Record<string, unknown>) => mount(WishlistBoard, { pr
 beforeEach(() => {
   document.body.innerHTML = '';
   useToast().toasts.value = [];
+});
+
+describe('WishlistBoard winter theme', () => {
+  it.each(['owner', 'guest'] as const)('shares the winter setting with the %s and preserves gift cards', async (mode) => {
+    const { winterEnabled } = useWinterTheme();
+    const initial = winterEnabled.value;
+    const saved = localStorage.getItem('qcanva.winterTheme');
+    winterEnabled.value = true;
+    try {
+      const props = mode === 'owner' ? ownerProps : guestProps;
+      const wrapper = mountBoard(props([item()]));
+      const toggle = wrapper.get('.wl-topbar [data-testid="wl-winter-toggle"]');
+      const card = wrapper.get('.wl-card').element;
+      expect(toggle.attributes('aria-label')).toBeTruthy();
+      expect(toggle.attributes('aria-pressed')).toBe('true');
+      expect(wrapper.classes()).toContain('wl-winter');
+      expect(wrapper.find('.wl-snow').exists()).toBe(true);
+      expect(wrapper.find('.wl-garland').exists()).toBe(true);
+
+      await toggle.trigger('click');
+      expect(winterEnabled.value).toBe(false);
+      expect(toggle.attributes('aria-pressed')).toBe('false');
+      expect(wrapper.classes()).not.toContain('wl-winter');
+      expect(wrapper.find('.wl-snow, .wl-garland').exists()).toBe(false);
+      expect(wrapper.get('.wl-card').element).toBe(card);
+
+      await toggle.trigger('click');
+      expect(wrapper.classes()).toContain('wl-winter');
+      expect(wrapper.get('.wl-card').element).toBe(card);
+    } finally {
+      winterEnabled.value = initial;
+      if (saved === null) localStorage.removeItem('qcanva.winterTheme');
+      else localStorage.setItem('qcanva.winterTheme', saved);
+    }
+  });
 });
 
 describe('WishlistBoard owner topbar', () => {
@@ -130,7 +166,8 @@ describe('WishlistBoard owner cards', () => {
     const revealItem = vi.fn().mockResolvedValue({ reserved: true, count: 2 });
     const wrapper = mountBoard(ownerProps([item()], { revealItem }));
     const eye = wrapper.get('[data-testid="wl-spoil-eye"]');
-    expect(eye.attributes('aria-label')).toBe('Спалить сюрприз');
+    expect(eye.attributes('aria-label')).toBe('Узнать о бронировании');
+    expect(eye.attributes('title')).toBe('Узнать о бронировании');
     expect(eye.text()).toBe('');
     await eye.trigger('click');
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
@@ -138,7 +175,9 @@ describe('WishlistBoard owner cards', () => {
     await flushPromises();
     expect(revealItem).toHaveBeenCalledWith('i1', 'status');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(wrapper.get('[data-testid="wl-reveal-box"]').text()).toContain('Дарить будут: да (2)');
+    const status = wrapper.get('[data-testid="wl-reveal-box"]');
+    expect(status.get('strong').text()).toBe('Статус брони');
+    expect(status.text()).toContain('Забронировано (2)');
     await wrapper.get('[data-testid="wl-reveal-hide"]').trigger('click');
     expect(wrapper.find('[data-testid="wl-reveal-box"]').exists()).toBe(false);
   });
@@ -151,6 +190,7 @@ describe('WishlistBoard owner cards', () => {
     await wrapper.findAll('[data-testid="wl-spoil-eye"]')[0]!.trigger('click');
     (document.querySelector('[data-spoil="who"]') as HTMLElement).click();
     await flushPromises();
+    expect(wrapper.get('[data-testid="wl-reveal-box"] strong').text()).toBe('Дарители');
     expect(wrapper.get('[data-testid="wl-reveal-box"]').text()).toContain('Маша');
     expect(wrapper.get('[data-testid="wl-reveal-box"]').text()).toContain('я куплю');
     await wrapper.findAll('[data-testid="wl-spoil-eye"]')[1]!.trigger('click');

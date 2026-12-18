@@ -7,7 +7,7 @@
     :key="file.id"
     :ref="(el) => watchVisible(el as Element | null, file)"
     class="canvas-card folder-file-card"
-    :class="{ 'has-preview': withPicture(file), 'is-markdown-doc': isMarkdown(file), 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes('drive-file:' + file.id)) }"
+    :class="{ 'has-preview': formatPreviews || withPicture(file), 'is-markdown-doc': isMarkdown(file), 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes('drive-file:' + file.id)) }"
     role="button"
     tabindex="0"
     :draggable="(selectable && !isCoarse) || undefined"
@@ -41,7 +41,7 @@
     </div>
     <!-- A picture's or a video's place is kept from the start, so the card does
          not grow when its picture arrives; until then the kind's icon. -->
-    <span v-if="withPicture(file)" class="folder-file-thumb" :class="{ 'is-empty': !previews[file.id], 'is-pictureless': !previews[file.id] && pictureless.has(file.id) }" aria-hidden="true">
+    <span v-if="formatPreviews || withPicture(file)" class="folder-file-thumb" :class="{ 'is-empty': !previews[file.id], 'is-pictureless': !previews[file.id] && pictureless.has(file.id) }" aria-hidden="true">
       <img
         v-if="previews[file.id]"
         :src="previews[file.id]"
@@ -50,6 +50,7 @@
         data-folder-file-preview
         @error="dropPreview(file)"
       />
+      <FormatPreview v-else-if="formatPreviews && !withPicture(file)" :name="file.name" />
       <FilePlaceholder v-else :name="file.name" :kind="isVideo(file) ? 'video' : isImage(file) ? 'picture' : 'file'" />
       <span v-if="isVideo(file) && previews[file.id]" class="folder-file-play" data-folder-file-play><Play :size="14" aria-hidden="true" /></span>
     </span>
@@ -101,6 +102,7 @@ import { alertDialog } from '../../composables/appDialog';
 import { vFileInfo } from '../../directives/fileInfo';
 import ResourceIcon from '../ResourceIcon.vue';
 import FilePlaceholder from './FilePlaceholder.vue';
+import FormatPreview from './FormatPreview.vue';
 import { fileInfo, formatFileDateTime } from '../../dashboard/file-info';
 import { useActivityJournal } from '../../composables/useActivityJournal';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
@@ -170,6 +172,7 @@ const isVideo = (file: DriveItem) => isVideoFile(file);
 const isMedia = (file: DriveItem) => isImage(file) || isVideo(file);
 const isMarkdown = (file: DriveItem) => isMarkdownFile(file);
 /** A picture square: pictures, videos, PDFs, EPUBs and text files (the hub draws those too). */
+const formatPreviews = import.meta.env.VITE_QSPACE_FORMAT_PREVIEWS_ENABLED === '1';
 const withPicture = (file: DriveItem) => hasCardPicture(file);
 const infoOf = (file: DriveItem) => fileInfo({
   name: file.name,

@@ -93,9 +93,9 @@ describe('CanvasLoader mobile connection (touch)', () => {
     await flushPromises();
 
     const viewport = wrapper.find('.canvas-viewport');
-    const groupElement = wrapper.find('[data-node-id="group"]');
+    const groupBorder = wrapper.get('[data-node-id="group"] .group-border-hit rect');
 
-    await groupElement.trigger('mousedown', { button: 0, clientX: 350, clientY: 450 });
+    await groupBorder.trigger('mousedown', { button: 0, clientX: 350, clientY: 450 });
     await viewport.trigger('mousemove', { clientX: 398, clientY: 498 });
     await viewport.trigger('mouseup', { clientX: 398, clientY: 498 });
 

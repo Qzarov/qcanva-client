@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearToken } from '../api/client';
 import AccountMenu from './AccountMenu.vue';
+import { useWinterTheme } from '../composables/useWinterTheme';
 import { useI18n } from '../composables/useI18n';
 
 const push = vi.fn();
@@ -32,6 +33,41 @@ describe('AccountMenu', () => {
     expect(wrapper.get('[data-account-menu-trigger]').attributes('aria-label')).toContain('Ada');
     await wrapper.get('[data-account-menu-trigger]').trigger('click');
     expect(wrapper.findAll('[role="radio"]')).toHaveLength(3);
+  });
+
+  it.each([
+    ['ru', 'Новогодняя тема', 'Системная'],
+    ['en', 'New Year theme', 'System'],
+  ] as const)('keeps the %s winter switch separate from the three theme choices', async (locale, label, system) => {
+    useI18n().setLocale(locale);
+    const { winterEnabled } = useWinterTheme();
+    const initial = winterEnabled.value;
+    const wrapper = mount(AccountMenu, {
+      props: { glass: true },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    try {
+      await wrapper.get('[data-account-menu-trigger]').trigger('click');
+      const toggle = wrapper.get('.account-theme-heading button');
+      expect(toggle.text()).toBe('');
+      expect(toggle.get('svg').attributes('aria-hidden')).toBe('true');
+      expect(toggle.attributes('aria-label')).toBe(label);
+      expect(toggle.attributes('title')).toBe(label);
+      expect(toggle.attributes('aria-pressed')).toBe(String(initial));
+      const choices = wrapper.get('[role="radiogroup"]');
+      expect(choices.findAll('button')).toHaveLength(3);
+      expect(choices.get('[data-theme-choice="system"]').text()).toContain(system);
+      const active = choices.get('[aria-checked="true"]').element;
+      await toggle.trigger('click');
+      expect(winterEnabled.value).toBe(!initial);
+      expect(toggle.attributes('aria-pressed')).toBe(String(!initial));
+      expect(choices.get('[aria-checked="true"]').element).toBe(active);
+      await toggle.trigger('click');
+      expect(winterEnabled.value).toBe(initial);
+    } finally {
+      wrapper.unmount();
+      winterEnabled.value = initial;
+    }
   });
 
   it('clears plugin and authentication state before returning to the landing page', async () => {

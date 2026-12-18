@@ -90,6 +90,7 @@ vi.mock('../api/client', async (importOriginal) => {
     textDocuments: {
       create: vi.fn(),
       replaceContent: vi.fn(),
+      putMarkdown: vi.fn(),
       getMarkdown: vi.fn().mockResolvedValue({ markdown: '---\nqspace_id: doc-1\n---\n\n# Doc\n', revision: 1, title: 'Plan' }),
     },
   };
@@ -294,6 +295,7 @@ describe('DriveView', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 
@@ -1438,6 +1440,11 @@ describe('in English', () => {
     const source = getMarkdownFileSource('drive-file:file-ro-md');
     expect(source?.openAsDocument).toBeTypeOf('function');
     await source!.openAsDocument!('# Readme', 'Readme');
+    expect(textDocuments.replaceContent).toHaveBeenCalledWith('doc-imported-1', { html: expect.stringContaining('Readme') });
+    vi.stubEnv('VITE_QSPACE_MARKDOWN_META_ENABLED', '1');
+    const withFooter = '# Readme\n\n<!-- QSPACE-META\n{"version":1,"blocks":[]}\n-->';
+    await source!.openAsDocument!(withFooter, 'Readme');
+    expect(textDocuments.putMarkdown).toHaveBeenCalledWith('doc-imported-1', { markdown: withFooter });
     await flushPromises();
 
     expect(push).toHaveBeenLastCalledWith({

@@ -11,14 +11,15 @@
         <button type="submit" :disabled="loading">{{ loading ? 'Creating...' : 'Create Account' }}</button>
       </form>
       <p class="auth-link"><router-link to="/">Go to Home</router-link></p>
-      <p class="auth-link">Have an account? <router-link to="/login">Sign in</router-link></p>
+      <p class="auth-link">Have an account? <router-link :to="switchAuthLink($route.query, 'login')">Sign in</router-link></p>
     </div>
   </div>
 </template>
 
 <script lang="ts">
+import { switchAuthLink, registrationTarget } from '../landing/intent';
 import { defineComponent, ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { auth, setToken } from '../api/client';
 import ThemeMenu from '../components/ThemeMenu.vue';
 
@@ -26,6 +27,7 @@ export default defineComponent({
   components: { ThemeMenu },
   setup() {
     const router = useRouter();
+    const route = useRoute();
     const name = ref('');
     const email = ref('');
     const password = ref('');
@@ -38,7 +40,7 @@ export default defineComponent({
       try {
         const res = await auth.register(email.value, name.value, password.value);
         setToken(res.token, res.user?.role, res.user?.accessMode || 'user', res.user);
-        router.push('/dashboard');
+        router.push(registrationTarget(route.query));
       } catch (e: any) {
         error.value = e.message;
       } finally {
@@ -46,7 +48,7 @@ export default defineComponent({
       }
     };
 
-    return { name, email, password, error, loading, onSubmit };
+    return { switchAuthLink, name, email, password, error, loading, onSubmit };
   },
 });
 </script>

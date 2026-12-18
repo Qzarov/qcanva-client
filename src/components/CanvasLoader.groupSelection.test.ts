@@ -34,6 +34,20 @@ function touch(target: Element, type: string, x?: number, y?: number) {
 }
 describe('group selection', () => {
   for (const mobile of [false, true]) {
+    it(`selects a group only on its stroke with a ${mobile ? 'coarse' : 'fine'} pointer`, async () => {
+      const w = await setup(mobile);
+      const group = w.get('[data-node-id="group"]');
+      expect(group.classes()).toContain('border-select-only');
+      await group.trigger('mousedown', { button: 0, clientX: 140, clientY: 140 });
+      await w.get('.canvas-viewport').trigger('mouseup');
+      expect(w.vm.selectedNodeIds).toEqual([]);
+      const stroke = group.get('.group-border-hit rect');
+      expect(stroke.attributes('stroke-width')).toBe(mobile ? '24' : '12');
+      await stroke.trigger('mousedown', { button: 0, clientX: 100, clientY: 250 });
+      expect(w.vm.selectedNodeIds).toEqual(['group']);
+      expect(group.find('.resize-handle').exists()).toBe(true);
+    });
+
     for (const scenario of [
       { name: 'enclosing and nested groups', start: [50, 50], end: [600, 600], nodes: ['text', 'image'], drawings: ['drawing'] },
       { name: 'reverse partial overlap', start: [350, 350], end: [190, 190], nodes: ['text'], drawings: ['drawing'] },
