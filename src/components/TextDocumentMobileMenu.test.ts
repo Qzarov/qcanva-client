@@ -47,6 +47,20 @@ describe('TextDocumentMobileMenu', () => {
     hubMenu.unmount();
   });
 
+  it('offers PDF and HTML next to Markdown for hub documents only', async () => {
+    const menu = mount(TextDocumentMobileMenu, {
+      props: { open: true, isOwner: false, canDownload: true, showDocumentExport: true },
+    });
+    const buttons = document.querySelectorAll<HTMLElement>('.text-doc-menu-item');
+    expect(buttons).toHaveLength(5);
+    buttons[3]?.click();
+    buttons[4]?.click();
+    expect(menu.emitted('export')).toEqual([['pdf'], ['html']]);
+    await menu.setProps({ fileMode: true });
+    expect(document.querySelectorAll('.text-doc-menu-item')).toHaveLength(1);
+    menu.unmount();
+  });
+
   it('shows download action in file mode without hub-only actions', async () => {
     const fileMenu = mount(TextDocumentMobileMenu, {
       props: { open: true, isOwner: true, fileMode: true, canDownload: true },

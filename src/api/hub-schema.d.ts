@@ -3894,6 +3894,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/text-documents/{id}/export/{format}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TextDocumentsController_exportFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/text-documents/{id}/history": {
         parameters: {
             query?: never;
@@ -13672,6 +13688,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TextDocument"];
+                };
+            };
+        };
+    };
+    TextDocumentsController_exportFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                format: "html" | "pdf";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    "X-Document-Revision"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                    "text/html": string;
                 };
             };
         };

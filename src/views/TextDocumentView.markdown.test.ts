@@ -93,6 +93,7 @@ vi.mock('../api/client', () => ({
     mentions: vi.fn().mockResolvedValue({ items: [] }),
     backlinks: vi.fn().mockResolvedValue({ items: [] }),
     getMarkdown: vi.fn(),
+    exportDocument: vi.fn(),
     putMarkdown: vi.fn(),
   },
 }));
@@ -725,6 +726,7 @@ describe('TextDocumentView Markdown source mode', () => {
 
   afterEach(() => { vi.unstubAllEnvs(); });
   it('keeps the existing download label by default', async () => {
+    vi.stubEnv('VITE_QSPACE_DOCUMENT_EXPORT_ENABLED', undefined);
     vi.stubEnv('VITE_QSPACE_MARKDOWN_META_ENABLED', undefined);
     const wrapper = await mountView();
     const button = wrapper.get('[data-text-doc-file-download]');
@@ -733,17 +735,64 @@ describe('TextDocumentView Markdown source mode', () => {
     wrapper.unmount();
   });
 
-  it('warns instead of exporting pending edits', async () => {
-    vi.stubEnv('VITE_QSPACE_MARKDOWN_META_ENABLED', '1');
+  it.each(['pdf', 'html'] as const)('exports %s for a reader using the selected format', async format => {
+    vi.stubEnv('VITE_QSPACE_DOCUMENT_EXPORT_ENABLED', '1');
+    const wrapper = await mountView('read');
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const create = vi.fn(() => 'blob:example');
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = create;
+      static revokeObjectURL = vi.fn();
+    });
+    try {
+      const blob = new Blob(['document']);
+      vi.mocked(textDocuments.exportDocument).mockResolvedValueOnce({ blob, revision: 3 });
+      await wrapper.get('[data-text-doc-file-download]').trigger('click');
+      const options = wrapper.findAll('.text-doc-export-list button');
+      expect(options).toHaveLength(3);
+      await options[format === 'pdf' ? 1 : 2]!.trigger('click');
+      await flushPromises();
+      expect(textDocuments.exportDocument).toHaveBeenCalledWith('doc-1', format, expect.anything());
+      expect(create).toHaveBeenCalledWith(blob);
+      expect((download.mock.contexts[0] as HTMLAnchorElement)?.download).toBe('Project notes.' + format);
+      expect(wrapper.find('.text-doc-export-list').exists()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      download.mockRestore();
+      wrapper.unmount();
+    }
+  });
+
+  it('blocks PDF when edits are pending and discards stale HTML responses', async () => {
+    vi.stubEnv('VITE_QSPACE_DOCUMENT_EXPORT_ENABLED', '1');
+    const wrapper = await mountView();
+    wrapper.vm.pendingUpdatesCount = 1;
+    await wrapper.vm.exportDocument('pdf');
+    expect(textDocuments.exportDocument).not.toHaveBeenCalled();
+    wrapper.vm.pendingUpdatesCount = 0;
+    wrapper.vm.currentRevision = 5;
+    vi.mocked(textDocuments.exportDocument).mockResolvedValueOnce({ blob: new Blob(['stale']), revision: 4 });
+    await wrapper.vm.exportDocument('html');
+    expect(textDocuments.exportDocument).toHaveBeenCalledTimes(1);
+    expect(showToastMock).toHaveBeenCalledWith(expect.stringContaining('синхронизации'), 'info');
+    expect(wrapper.vm.exportingDocument).toBe(false);
+    wrapper.unmount();
+  });
+
+  it.each([[undefined, '1'], ['1', undefined], ['1', '1']])('warns for pending edits with export %s and metadata %s', async (menu, meta) => {
+    vi.stubEnv('VITE_QSPACE_DOCUMENT_EXPORT_ENABLED', menu);
+    vi.stubEnv('VITE_QSPACE_MARKDOWN_META_ENABLED', meta);
     const wrapper = await mountView();
     wrapper.vm.pendingUpdatesCount = 1;
     await wrapper.get('[data-text-doc-file-download]').trigger('click');
+    if (menu) await wrapper.get('.text-doc-export-list button').trigger('click');
     expect(textDocuments.getMarkdown).not.toHaveBeenCalled();
     expect(showToastMock).toHaveBeenCalledWith(expect.stringContaining('синхронизации'), 'info');
     wrapper.unmount();
   });
 
   it('downloads markdown with frontmatter via getMarkdown', async () => {
+    vi.stubEnv('VITE_QSPACE_DOCUMENT_EXPORT_ENABLED', undefined);
     vi.stubEnv('VITE_QSPACE_MARKDOWN_META_ENABLED', '1');
     const downloadSpy = vi.spyOn(markdownViewer, 'downloadMarkdownBlob').mockImplementation(() => {});
     const wrapper = await mountView('owner');

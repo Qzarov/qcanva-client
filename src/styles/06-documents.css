@@ -2634,11 +2634,13 @@ button.text-doc-callout-icon:focus-visible {
   }
 
   .text-doc-menu-popover {
+    max-height: calc(100dvh - 84px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    overflow-y: auto;
     position: fixed;
     top: 56px;
     right: 12px;
     z-index: 56;
-    width: 180px;
+    width: min(248px, calc(100vw - 40px));
     padding: 6px;
     border: 1px solid var(--ui-border);
     border-radius: var(--radius-md);
