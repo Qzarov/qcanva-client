@@ -1,4 +1,4 @@
-> Сверено с `q-space` @ 2e25114 + `dev` @ 854e719 (OAuth MCP, анимация загрузки), 2026-12-15; `dev` @ d7dade0 + `deploy/telegram-stand`, 2026-12-17.
+> Сверено с `q-space` @ 2e25114 + `dev` @ 854e719 (OAuth MCP, анимация загрузки), 2026-12-15; `dev` @ d7dade0 + ветка «deploy/telegram-stand», 2026-12-17.
 
 # Архитектура веб-клиента QCanva (qcanva-client)
 
