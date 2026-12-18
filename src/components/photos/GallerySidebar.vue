@@ -9,6 +9,7 @@ export function invalidateGalleryFolderFilesCache(): void {
 </script>
 
 <script setup lang="ts">
+import { useSidebarMotion } from '../../composables/useSidebarMotion';
 import {
   Camera,
   ChevronDown,
@@ -215,7 +216,8 @@ const folderMap = computed(() => {
   return map;
 });
 
-const openGroups = ref<Set<string>>(new Set(['qspace', 'home', 'clouds']));
+const { sidebarMotion, rowMotion } = useSidebarMotion();
+const openGroups = ref<Set<string>>(new Set(sidebarMotion ? [] : ['qspace', 'home', 'clouds']));
 
 function toggleGroup(key: string): void {
   const next = new Set(openGroups.value);
@@ -1949,11 +1951,13 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="gs-caret-btn"
+          :class="{ 'sidebar-motion-arrow': sidebarMotion }"
+          :aria-expanded="openGroups.has('qspace')"
           :aria-label="openGroups.has('qspace') ? t('collapseSubfolders') : t('expandSubfolders')"
           @mousedown.prevent
           @click.stop="toggleGroup('qspace')"
         >
-          <ChevronDown v-if="openGroups.has('qspace')" :size="13" aria-hidden="true" />
+          <ChevronDown v-if="!sidebarMotion && openGroups.has('qspace')" :size="13" aria-hidden="true" />
           <ChevronRight v-else :size="13" aria-hidden="true" />
         </button>
         <button
@@ -1966,6 +1970,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
+      <TransitionGroup v-bind="rowMotion">
       <template v-for="row in qspaceVisibleRows" :key="row.key">
         <!-- Q Space / shared -->
         <div
@@ -1980,11 +1985,13 @@ onBeforeUnmount(() => {
             v-if="sharedTreeRows.length > 0 || sharedFolders.length > 0"
             type="button"
             class="gs-caret-btn"
+            :class="{ 'sidebar-motion-arrow': sidebarMotion }"
+            :aria-expanded="openGroups.has('shared')"
             :aria-label="openGroups.has('shared') ? t('collapseSubfolders') : t('expandSubfolders')"
             @mousedown.prevent
             @click.stop="toggleGroup('shared')"
           >
-            <ChevronDown v-if="openGroups.has('shared')" :size="13" aria-hidden="true" />
+            <ChevronDown v-if="!sidebarMotion && openGroups.has('shared')" :size="13" aria-hidden="true" />
             <ChevronRight v-else :size="13" aria-hidden="true" />
           </button>
           <span v-else class="gs-caret-spacer" aria-hidden="true"></span>
@@ -2042,11 +2049,13 @@ onBeforeUnmount(() => {
             v-if="homeHasChildren"
             type="button"
             class="gs-caret-btn"
+            :class="{ 'sidebar-motion-arrow': sidebarMotion }"
+            :aria-expanded="openGroups.has('home')"
             :aria-label="openGroups.has('home') ? t('collapseSubfolders') : t('expandSubfolders')"
             @mousedown.prevent
             @click.stop="toggleGroup('home')"
           >
-            <ChevronDown v-if="openGroups.has('home')" :size="13" aria-hidden="true" />
+            <ChevronDown v-if="!sidebarMotion && openGroups.has('home')" :size="13" aria-hidden="true" />
             <ChevronRight v-else :size="13" aria-hidden="true" />
           </button>
           <span v-else class="gs-caret-spacer" aria-hidden="true"></span>
@@ -2088,11 +2097,13 @@ onBeforeUnmount(() => {
             v-if="row.hasChildren"
             type="button"
             class="gs-caret-btn"
+            :class="{ 'sidebar-motion-arrow': sidebarMotion }"
+            :aria-expanded="row.expanded"
             :aria-label="row.expanded ? t('collapseSubfolders') : t('expandSubfolders')"
             @mousedown.prevent
             @click.stop="toggleFolderExpand(row.folder.id)"
           >
-            <ChevronDown v-if="row.expanded" :size="13" aria-hidden="true" />
+            <ChevronDown v-if="!sidebarMotion && row.expanded" :size="13" aria-hidden="true" />
             <ChevronRight v-else :size="13" aria-hidden="true" />
           </button>
           <span v-else class="gs-caret-spacer" aria-hidden="true"></span>
@@ -2158,6 +2169,7 @@ onBeforeUnmount(() => {
         </button>
       </template>
 
+      </TransitionGroup>
       <!-- Group: Clouds (Yandex Disk, Telegram soon) -->
       <div
         role="treeitem"
@@ -2169,11 +2181,13 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="gs-caret-btn"
+          :class="{ 'sidebar-motion-arrow': sidebarMotion }"
+          :aria-expanded="openGroups.has('clouds')"
           :aria-label="openGroups.has('clouds') ? t('collapseSubfolders') : t('expandSubfolders')"
           @mousedown.prevent
           @click.stop="toggleGroup('clouds')"
         >
-          <ChevronDown v-if="openGroups.has('clouds')" :size="13" aria-hidden="true" />
+          <ChevronDown v-if="!sidebarMotion && openGroups.has('clouds')" :size="13" aria-hidden="true" />
           <ChevronRight v-else :size="13" aria-hidden="true" />
         </button>
         <button
@@ -2186,6 +2200,7 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
+      <TransitionGroup v-bind="rowMotion">
       <template v-if="openGroups.has('clouds')">
         <template v-if="yandexStatus?.enabled">
           <div
@@ -2199,6 +2214,7 @@ onBeforeUnmount(() => {
               'drop-over': isDropActive('yandex', '/'),
             }"
             :style="rowIndent(1)"
+            key="yandex-root"
             data-gallery-yandex-root
             data-gallery-yandex="/"
             draggable="true"
@@ -2214,12 +2230,14 @@ onBeforeUnmount(() => {
               v-if="yandexRootExpandable"
               type="button"
               class="gs-caret-btn"
+              :class="{ 'sidebar-motion-arrow': sidebarMotion }"
+              :aria-expanded="yandexRootExpanded"
               data-gallery-yandex-toggle="/"
               :aria-label="yandexRootExpanded ? t('collapseSubfolders') : t('expandSubfolders')"
               @mousedown.prevent
               @click.stop="toggleYandexPath('/')"
             >
-              <ChevronDown v-if="yandexRootExpanded" :size="13" aria-hidden="true" />
+              <ChevronDown v-if="!sidebarMotion && yandexRootExpanded" :size="13" aria-hidden="true" />
               <ChevronRight v-else :size="13" aria-hidden="true" />
             </button>
             <span v-else class="gs-caret-spacer" aria-hidden="true"></span>
@@ -2271,12 +2289,14 @@ onBeforeUnmount(() => {
                 v-if="yrow.hasChildren"
                 type="button"
                 class="gs-caret-btn"
+                :class="{ 'sidebar-motion-arrow': sidebarMotion }"
+                :aria-expanded="yrow.expanded"
                 :data-gallery-yandex-toggle="yrow.path"
                 :aria-label="yrow.expanded ? t('collapseSubfolders') : t('expandSubfolders')"
                 @mousedown.prevent
                 @click.stop="toggleYandexPath(yrow.path)"
               >
-                <ChevronDown v-if="yrow.expanded" :size="13" aria-hidden="true" />
+                <ChevronDown v-if="!sidebarMotion && yrow.expanded" :size="13" aria-hidden="true" />
                 <ChevronRight v-else :size="13" aria-hidden="true" />
               </button>
               <span v-else class="gs-caret-spacer" aria-hidden="true"></span>
@@ -2347,6 +2367,7 @@ onBeforeUnmount(() => {
           aria-disabled="true"
           class="gs-row-wrap gs-tree-row gs-row-disabled"
           :style="rowIndent(1)"
+          key="telegram"
           data-gallery-cloud="telegram"
         >
           <span class="gs-caret-spacer" aria-hidden="true"></span>
@@ -2357,6 +2378,7 @@ onBeforeUnmount(() => {
           </span>
         </div>
       </template>
+      </TransitionGroup>
     </div>
 
     <Teleport to="body">

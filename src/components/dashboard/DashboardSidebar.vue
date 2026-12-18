@@ -146,6 +146,7 @@
             :aria-label="t('dashboard')"
             data-unified-tree
           >
+            <TransitionGroup v-bind="rowMotion">
             <template v-for="row in visibleRows" :key="row.key">
             <div v-if="sidebarNav && row.key === 'qspace:public'" class="tree-sep-line" role="separator"></div>
             <div
@@ -203,6 +204,7 @@
                 v-if="row.expandable"
                 type="button"
                 class="tree-twisty"
+                :class="{ 'sidebar-motion-arrow': sidebarMotion }"
                 :aria-label="row.expanded ? t('collapseSubfolders') : t('expandSubfolders')"
                 :aria-expanded="row.expanded"
                 :data-tree-toggle="row.key"
@@ -216,7 +218,7 @@
                 @mousedown.prevent
                 @click.stop="toggleNodeExpanded(row)"
               >
-                <ChevronDown v-if="row.expanded" :size="14" aria-hidden="true" />
+                <ChevronDown v-if="!sidebarMotion && row.expanded" :size="14" aria-hidden="true" />
                 <ChevronRight v-else :size="14" aria-hidden="true" />
               </button>
               <span v-else class="tree-spacer" aria-hidden="true"></span>
@@ -298,6 +300,7 @@
             </div>
 
             </template>
+            </TransitionGroup>
             <div class="tree-sep-line" role="separator"></div>
             <div
               role="treeitem"
@@ -456,6 +459,7 @@ import {
   useExplorerLayoutPrefs,
 } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
+import { useSidebarMotion } from '../../composables/useSidebarMotion';
 import { useSpaces } from '../../composables/useSpaces';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import {
@@ -661,12 +665,20 @@ const collapseSidebarLabel = computed(() => (
   locale.value === 'ru' ? 'Свернуть сайдбар' : 'Collapse sidebar'
 ));
 
+const { sidebarMotion, rowMotion } = useSidebarMotion();
 const sidebarNav = import.meta.env.VITE_QSPACE_SIDEBAR_NAV_ENABLED === '1';
 const firstRoot = sidebarNav ? 'root:recent' : 'root:qspace';
-const openRoots = ref<Set<string>>(new Set([firstRoot, 'qspace:home', 'root:clouds', 'root:albums']));
+const openRoots = ref<Set<string>>(new Set(sidebarMotion ? [] : [firstRoot, 'qspace:home', 'root:clouds', 'root:albums']));
 
 // Local overrides for folder expansion (keeps parent props authoritative when parent updates)
 const localFolderOverrides = reactive<Record<string, boolean>>({});
+if (sidebarMotion) {
+  for (const item of props.folders) {
+    if (item.kind !== 'file' && item.kind !== 'more' && item.expanded) {
+      localFolderOverrides[item.id] = false;
+    }
+  }
+}
 watch(() => props.folders, (items) => {
   for (const item of items) {
     if (item.kind !== 'file' && item.kind !== 'more') {
