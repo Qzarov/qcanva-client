@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import TextDocumentMobileMenu from './TextDocumentMobileMenu.vue';
 
 describe('TextDocumentMobileMenu', () => {
@@ -32,16 +32,33 @@ describe('TextDocumentMobileMenu', () => {
     wrapper.unmount();
   });
 
-  it('shows download action when canDownload is true in normal mode', async () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+  it.each([undefined, '1'])('shows download action in normal mode with flag %s', async flag => {
+    vi.stubEnv('VITE_QSPACE_MARKDOWN_META_ENABLED', flag);
     const hubMenu = mount(TextDocumentMobileMenu, {
       props: { open: true, isOwner: false, fileMode: false, canDownload: true },
     });
     const buttons = Array.from(document.querySelectorAll<HTMLElement>('.text-doc-menu-item'));
     expect(buttons).toHaveLength(3);
+    expect(buttons[2]?.textContent?.includes('Markdown (.md)')).toBe(flag === '1');
     buttons[2]?.click();
     await nextTick();
     expect(hubMenu.emitted('download-file')).toHaveLength(1);
     hubMenu.unmount();
+  });
+
+  it('offers PDF and HTML next to Markdown for hub documents only', async () => {
+    const menu = mount(TextDocumentMobileMenu, {
+      props: { open: true, isOwner: false, canDownload: true, showDocumentExport: true },
+    });
+    const buttons = document.querySelectorAll<HTMLElement>('.text-doc-menu-item');
+    expect(buttons).toHaveLength(5);
+    buttons[3]?.click();
+    buttons[4]?.click();
+    expect(menu.emitted('export')).toEqual([['pdf'], ['html']]);
+    await menu.setProps({ fileMode: true });
+    expect(document.querySelectorAll('.text-doc-menu-item')).toHaveLength(1);
+    menu.unmount();
   });
 
   it('shows download action in file mode without hub-only actions', async () => {

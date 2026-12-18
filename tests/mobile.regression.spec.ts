@@ -107,7 +107,7 @@ test('canvas topbar: ws-status hidden at 320px', async ({ page }) => {
   expect(hidden).toBe(true);
 });
 
-test('canvas topbar: back and undo/redo visible and within 320px viewport', async ({ page }) => {
+test('canvas at 320px: back and settings fit in the header, undo/redo fit on the right', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await setupMocks(page);
   await page.goto('/canvas/reg-canvas');
@@ -118,10 +118,18 @@ test('canvas topbar: back and undo/redo visible and within 320px viewport', asyn
   const backBox = await backBtn.boundingBox();
   expect(backBox!.x + backBox!.width).toBeLessThanOrEqual(320);
 
+  const settings = page.locator('.canvas-topbar').getByTestId('mobile-plugin-settings');
+  await expect(settings).toBeVisible();
+  const settingsBox = await settings.boundingBox();
+  const moreBox = await page.locator('.topbar-menu-btn').boundingBox();
+  expect(settingsBox!.x + settingsBox!.width).toBeLessThanOrEqual(moreBox!.x + 1);
+  expect(moreBox!.x + moreBox!.width).toBeLessThanOrEqual(320);
   const undoBtn = page.locator('.canvas-topbar-undo');
   await expect(undoBtn).toBeVisible();
   const undoBox = await undoBtn.boundingBox();
+  expect(undoBox!.x).toBeGreaterThanOrEqual(240);
   expect(undoBox!.x + undoBox!.width).toBeLessThanOrEqual(320);
+  await expect(page.locator('.canvas-topbar-redo')).toBeInViewport({ ratio: 1 });
 });
 
 // ─────────────────────────────────────────────────────────────

@@ -208,7 +208,7 @@
               v-for="file in shownFiles"
               :key="file.path"
               class="canvas-card folder-file-card"
-              :class="{ 'has-preview': withPicture(file) || Boolean(previewOf(file)), 'is-markdown-doc': isMarkdown(file) }"
+              :class="{ 'has-preview': formatPreviews || withPicture(file) || Boolean(previewOf(file)), 'is-markdown-doc': isMarkdown(file) }"
               role="button"
               tabindex="0"
               :draggable="!isCoarse"
@@ -247,8 +247,9 @@
               <!-- The square at the top right for every picture and video, as on QCanva's own files;
                    the kind's icon until (or unless) Yandex has a preview. -->
               <!-- Yandex's list says whether it has a preview: without one the drawn picture is short. -->
-              <span v-if="withPicture(file) || previewOf(file)" class="folder-file-thumb" :class="{ 'is-empty': !previewOf(file), 'is-pictureless': !previewOf(file) }" aria-hidden="true">
+              <span v-if="formatPreviews || withPicture(file) || previewOf(file)" class="folder-file-thumb" :class="{ 'is-empty': !previewOf(file), 'is-pictureless': !previewOf(file) }" aria-hidden="true">
                 <img v-if="previewOf(file)" :src="previewOf(file)!" alt="" loading="lazy" decoding="async" data-yandex-preview @error="brokenPreviews.add(file.path)" />
+                <FormatPreview v-else-if="formatPreviews && !withPicture(file)" :name="file.name" />
                 <FilePlaceholder v-else :name="file.name" :kind="isVideo(file) ? 'video' : isImage(file) ? 'picture' : 'file'" />
                 <span v-if="isVideo(file) && previewOf(file)" class="folder-file-play"><Play :size="14" aria-hidden="true" /></span>
               </span>
@@ -357,6 +358,7 @@ import { invalidateYandexMediaLibrary } from '../../composables/useYandexMediaLi
 import { vFileInfo } from '../../directives/fileInfo';
 import ResourceIcon from '../ResourceIcon.vue';
 import FilePlaceholder from './FilePlaceholder.vue';
+import FormatPreview from './FormatPreview.vue';
 import { fileInfo, formatFileDateTime } from '../../dashboard/file-info';
 import { selectRange, toggleSelection } from '../../dashboard/selection';
 import DashboardViewToggle from './DashboardViewToggle.vue';
@@ -535,6 +537,7 @@ const isImage = (item: YandexItem) => item.type === 'file' && !isVideo(item) && 
 const isMedia = (item: YandexItem) => isYandexMediaItem(item);
 const isMarkdown = (item: YandexItem) => !isMedia(item) && isMarkdownFile({ name: item.name, mime: item.mime });
 /** A picture square: pictures, videos, PDFs, EPUBs and text files (Yandex's preview, or the drawn one). */
+const formatPreviews = import.meta.env.VITE_QSPACE_FORMAT_PREVIEWS_ENABLED === '1';
 const withPicture = (item: YandexItem) => isMedia(item) || isDocumentWithPicture({ name: item.name, mime: item.mime });
 const infoOf = (item: YandexItem) => fileInfo({
   name: item.name,

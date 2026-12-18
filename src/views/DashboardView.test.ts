@@ -3,6 +3,7 @@
 import { nextTick } from 'vue';
 import { enableAutoUnmount, mount, flushPromises, type MountingOptions } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import WinterSnowfall from '../components/dashboard/WinterSnowfall.vue';
 import DashboardView from './DashboardView.vue';
 import { canvas, htmlDocuments, interactiveTemplates, recentResources, resourceFolders, textDocuments } from '../api/client';
 import { runBackHandlers } from '../composables/useBackHandler';
@@ -231,6 +232,35 @@ describe('dashboard sidebar navigation', () => {
 
     expect(wrapper.find('.app-header .dashboard-brand').exists()).toBe(false);
     expect(wrapper.get('[data-sidebar-brand-home]').text()).toBe('Q');
+  });
+
+  it('shares winter settings with Add and limits background snow to the home feed', async () => {
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const hasHomeSnow = () => wrapper.findAllComponents(WinterSnowfall).some((snow) => snow.props('home'));
+    const openAdd = () => wrapper.get('[data-feed-empty="shared"]').trigger('click');
+    const closeAdd = () => wrapper.get('[data-add-dialog]').trigger('keydown.esc');
+
+    expect(hasHomeSnow()).toBe(true);
+    await openAdd();
+    expect(hasHomeSnow()).toBe(false);
+    expect(wrapper.findAllComponents(WinterSnowfall)).toHaveLength(1);
+    await wrapper.get('.winter-toggle').trigger('click');
+    expect(wrapper.get('.dashboard-view').classes()).not.toContain('winter-dashboard');
+    expect(wrapper.findComponent(WinterSnowfall).exists()).toBe(false);
+    await closeAdd();
+    expect(hasHomeSnow()).toBe(false);
+
+    await openAdd();
+    await wrapper.get('.winter-toggle').trigger('click');
+    expect(wrapper.get('.dashboard-view').classes()).toContain('winter-dashboard');
+    await closeAdd();
+    expect(hasHomeSnow()).toBe(true);
+    await wrapper.get('[data-dashboard-section="shared"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('.dashboard-view').classes()).toContain('winter-dashboard');
+    expect(hasHomeSnow()).toBe(false);
+    localStorage.removeItem('qcanva.winterTheme');
   });
 
   it('starts on the feed with Q Space home expanded, and clicking shared opens the dedicated Q Space/shared view', async () => {

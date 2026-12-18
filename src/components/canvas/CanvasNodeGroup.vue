@@ -1,14 +1,13 @@
 <template>
   <div
-    class="canvas-group"
+    class="canvas-group border-select-only"
     :data-node-id="node.id"
     :class="[groupColorClass(node), nodePresentationClass(node), stateClass]"
     :style="[nodePosition(node), { '--group-content-surface': 'var(--content-canvas-group-surface)', '--group-content-border': 'var(--content-canvas-group-border)' }]"
-    @mousedown.stop="onNodeDragStart($event, node)"
     @contextmenu.prevent.stop="onNodeContextMenu($event, node)"
   >
-    <svg v-if="!isTouchDevice" class="group-border-hit" aria-hidden="true" :style="{ left: `${-(node.borderWidth || 1.5)}px`, top: `${-(node.borderWidth || 1.5)}px`, width: `${node.width}px`, height: `${node.height}px` }">
-      <rect v-bind="groupBorderRect(node)" fill="none" stroke="transparent" stroke-linejoin="round" :stroke-width="Math.max(12 / cameraScale, node.borderWidth || 1.5)" />
+    <svg @mousedown.stop="onNodeDragStart($event, node)" class="group-border-hit" aria-hidden="true" :style="{ left: `${-(node.borderWidth || 1.5)}px`, top: `${-(node.borderWidth || 1.5)}px`, width: `${node.width}px`, height: `${node.height}px` }">
+      <rect v-bind="groupBorderRect(node)" fill="none" stroke="transparent" stroke-linejoin="round" :stroke-width="Math.max((isTouchDevice ? 24 : 12) / cameraScale, node.borderWidth || 1.5)" />
     </svg>
     <span v-if="node.label" class="group-label">{{ node.label }}</span>
     <template v-if="isNodeSelected(node.id) && !readonly && !isNodePositionLocked(node.id)"><div v-for="handle in ['br', 'bl', 'tr', 'tl', 'r', 'l', 't', 'b']" :key="handle" class="resize-handle" :class="`resize-handle-${handle}`" :data-handle="handle" @mousedown.stop="onResizeStart($event, node, handle)" /></template>

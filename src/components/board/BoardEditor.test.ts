@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { mount } from '@vue/test-utils';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BoardChecklistItem, BoardData, BoardOperation } from '../../boards/types';
 import BoardCardDialog from './BoardCardDialog.vue';
 import BoardColumn from './BoardColumn.vue';
@@ -46,6 +46,7 @@ const participants = [
 const editableBoardProps = { data: board, role: 'edit' as const, participants };
 
 describe('BoardEditor', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
   it('emits card-move on a cross-column drop', async () => {
     const wrapper = mount(BoardEditor, { props: editableBoardProps });
 
@@ -171,12 +172,17 @@ describe('BoardEditor', () => {
     });
   });
 
-  it('restores a deleted column and its cards with Ctrl+Z', async () => {
+  it.each(['z', 'я', 'w'])('restores a deleted column with physical Ctrl+Z (%s)', async (key) => {
+    vi.stubEnv('VITE_QSPACE_LAYOUT_SHORTCUTS_ENABLED', '1');
     const wrapper = mount(BoardEditor, { props: editableBoardProps });
 
     await wrapper.get('[data-column-id="todo"] [data-testid="delete-column"]').trigger('click');
     await wrapper.get('[data-testid="delete-column-cards"]').trigger('click');
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true }));
+    const shortcut = { key, code: 'KeyZ', ctrlKey: true };
+    window.dispatchEvent(new KeyboardEvent('keydown', { ...shortcut, altKey: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { ...shortcut, isComposing: true }));
+    expect(wrapper.emitted('operation')).toHaveLength(1);
+    window.dispatchEvent(new KeyboardEvent('keydown', shortcut));
     await wrapper.vm.$nextTick();
 
     expect(wrapper.emitted('operation')?.map(([operation]) => operation)).toEqual([

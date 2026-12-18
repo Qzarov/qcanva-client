@@ -145,13 +145,26 @@ describe('CanvasView mobile header, undo/redo, and Add sheet (Task 3, 4, 5)', ()
     expect(backBtn.exists()).toBe(true);
   });
 
-  it('renders mobile undo and redo buttons with disabled state when history is empty', async () => {
+  it('keeps mobile settings in the header for readers without edit controls', async () => {
+    const wrapper = mountCanvas();
+    await flushPromises();
+    wrapper.vm.role = 'read';
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.canvas-topbar-undo, .canvas-topbar-redo').exists()).toBe(false);
+    const settings = wrapper.get('.canvas-topbar [data-testid="mobile-plugin-settings"]');
+    expect(settings.element.nextElementSibling?.matches('.topbar-menu-btn')).toBe(true);
+    await settings.trigger('click');
+    expect(wrapper.find('.canvas-plugin-panel').exists()).toBe(true);
+  });
+
+  it('renders mobile undo and redo outside the header with disabled state when history is empty', async () => {
     const wrapper = mountCanvas();
     await flushPromises();
 
     const undoBtn = wrapper.find('.canvas-topbar-undo');
     const redoBtn = wrapper.find('.canvas-topbar-redo');
 
+    expect(wrapper.find('.canvas-topbar .canvas-topbar-undo, .canvas-topbar .canvas-topbar-redo').exists()).toBe(false);
     expect(undoBtn.exists()).toBe(true);
     expect(redoBtn.exists()).toBe(true);
 
