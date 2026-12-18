@@ -54,6 +54,10 @@ vi.mock('../api/spaces', () => ({
   },
 }));
 
+vi.mock('../api/public-origin', () => ({
+  getPublicOrigin: () => 'https://q.test',
+}));
+
 vi.mock('../composables/useContacts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../composables/useContacts')>();
   return {
@@ -113,12 +117,15 @@ function mountPanel(props: Record<string, unknown>) {
 }
 
 describe('UnifiedSharePanel', () => {
+  let writeTextMock: ReturnType<typeof vi.fn>;
+
   beforeEach(() => {
     vi.clearAllMocks();
     useI18n().setLocale('ru');
+    writeTextMock = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
-      value: { writeText: vi.fn().mockResolvedValue(undefined) },
+      value: { writeText: writeTextMock },
     });
   });
 
@@ -127,7 +134,7 @@ describe('UnifiedSharePanel', () => {
     wrapper = null;
   });
 
-  it('shows full resource controls for canvas (role, public listing, collapsed custom slug, expiry, password, reissue, independent grants)', async () => {
+  it('renders two independent sections with a single centered Copy-Link hub and NO authRequired radio group', async () => {
     const state: ShareStateDto = {
       targetType: 'canvas',
       targetId: 'cv-1',
@@ -154,10 +161,33 @@ describe('UnifiedSharePanel', () => {
     await flushPromises();
 
     expect(w.find('[data-testid="unified-share-panel"]').exists()).toBe(true);
+    // Removed legacy radio group and authRequired option
+    expect(w.find('[role="radiogroup"]').exists()).toBe(false);
+    expect(w.find('[data-testid="usp-mode-auth"]').exists()).toBe(false);
+    expect(w.find('[data-testid="usp-mode-off"]').exists()).toBe(false);
+    expect(w.text()).not.toContain('Только для вошедших');
+
+    // Tactile switch in left section & aligned section titles
+    const sw = w.get('[data-testid="usp-public-switch"]');
+    expect(sw.attributes('role')).toBe('switch');
+    expect(sw.attributes('aria-checked')).toBe('true');
+    expect(w.get('[data-testid="usp-link-section"] .usp-section-title').text()).toBe('Публичный доступ');
+    expect(w.get('[data-testid="usp-grants-section"] .usp-section-title').text()).toBe('Доступ для аккаунтов');
+
+    // Exactly ONE Q Space copy-link button, inside the centered hub
+    expect(w.findAll('[data-testid="usp-copy-link-btn"]')).toHaveLength(1);
+    expect(w.find('[data-testid="usp-link-section"] [data-testid="usp-copy-link-btn"]').exists()).toBe(false);
+    expect(w.find('[data-testid="usp-copy-hub"] [data-testid="usp-copy-link-btn"]').exists()).toBe(true);
+    expect(w.get('[data-testid="usp-copy-status-pill"]').text()).toContain('Публичная ссылка');
+
+    // Clicking copy hub copies public link
+    await w.get('[data-testid="usp-copy-link-btn"]').trigger('click');
+    expect(writeTextMock).toHaveBeenCalledWith(expect.stringContaining('/s/tok-abc123'));
+
+    // Resource controls present & custom slug collapsed by default
     expect(w.find('[data-testid="usp-link-role-select"]').exists()).toBe(true);
     expect(w.find('[data-testid="usp-public-listing"]').exists()).toBe(true);
     expect(w.find('[data-testid="usp-custom-slug-section"]').exists()).toBe(true);
-    // Custom slug collapsed by default
     expect(w.find('[data-testid="usp-slug-body"]').exists()).toBe(false);
     expect(w.find('[data-testid="usp-yandex-native-card"]').exists()).toBe(false);
     expect(w.find('[data-testid="usp-save-album-footer"]').exists()).toBe(false);
@@ -168,19 +198,23 @@ describe('UnifiedSharePanel', () => {
     await w.find('[data-testid="usp-slug-input"]').setValue('q-arch');
     await w.find('[data-testid="usp-slug-save-btn"]').trigger('click');
     await flushPromises();
-    expect(upsertLinkMock).toHaveBeenCalledWith(expect.objectContaining({ targetType: 'canvas', targetId: 'cv-1', slug: 'q-arch' }));
+    expect(upsertLinkMock).toHaveBeenCalledWith(
+      expect.objectContaining({ targetType: 'canvas', targetId: 'cv-1', slug: 'q-arch', authRequired: false }),
+    );
 
     // Expiry selector
     await w.find('[data-testid="usp-expiry-select"]').setValue('7d');
     await flushPromises();
-    expect(upsertLinkMock).toHaveBeenCalledWith(expect.objectContaining({ expiresAt: expect.any(String) }));
+    expect(upsertLinkMock).toHaveBeenCalledWith(
+      expect.objectContaining({ expiresAt: expect.any(String), authRequired: false }),
+    );
 
     // Password toggle + save
     await w.find('[data-testid="usp-password-toggle"]').setValue(true);
     await w.find('[data-testid="usp-password-input"]').setValue('secret123');
     await w.find('[data-testid="usp-password-save-btn"]').trigger('click');
     await flushPromises();
-    expect(upsertLinkMock).toHaveBeenCalledWith(expect.objectContaining({ password: 'secret123' }));
+    expect(upsertLinkMock).toHaveBeenCalledWith(expect.objectContaining({ password: 'secret123', authRequired: false }));
 
     // Reissue with inline confirmation
     await w.find('[data-testid="usp-reissue-btn"]').trigger('click');
@@ -188,7 +222,8 @@ describe('UnifiedSharePanel', () => {
     await w.find('[data-testid="usp-reissue-confirm-btn"]').trigger('click');
     await flushPromises();
     expect(reissueLinkMock).toHaveBeenCalledWith('link-1');
-    expect(w.find('[data-testid="usp-copy-link-btn"]').text()).toContain('/s/tok-reissued');
+    expect(w.get('[data-testid="usp-copy-link-btn"]').attributes('title')).toContain('/s/tok-reissued');
+    expect(w.get('[data-testid="usp-copy-link-btn"]').text()).toContain('/s/tok-reissued');
 
     // Invite by email
     await w.find('#usp-grant-email').setValue('ivan@example.com');
@@ -203,13 +238,92 @@ describe('UnifiedSharePanel', () => {
     }));
   });
 
-  it('hides public listing, edit link role, and custom slug for file and folder', async () => {
+  it('copies private direct resource URL when public link is OFF and toggles public link ON with authRequired: false', async () => {
+    getStateMock.mockResolvedValue({
+      targetType: 'text-document',
+      targetId: 'doc-42',
+      title: 'План Q3',
+      link: null,
+      grants: [{ id: 'g-1', userId: 'u-2', email: 'colleague@example.com', name: 'Олег', role: 'editor' }],
+      capabilities: {
+        canEditLink: true,
+        canListInPublic: true,
+        canCustomSlug: true,
+        canNativeYandex: false,
+        canSaveAsAlbum: false,
+        grantRoles: ['viewer', 'editor'],
+      },
+    } satisfies ShareStateDto);
+    upsertLinkMock.mockResolvedValue(
+      makeLink({ id: 'link-new', token: 'tok-pub', url: '/s/tok-pub', targetType: 'text-document', targetId: 'doc-42' }),
+    );
+
+    const w = mountPanel({ targetType: 'text-document', targetId: 'doc-42', title: 'План Q3' });
+    await flushPromises();
+
+    // Switch is OFF, calm private state shown, copy hub copies direct private URL
+    const sw = w.get('[data-testid="usp-public-switch"]');
+    expect(sw.attributes('aria-checked')).toBe('false');
+    expect(w.find('[data-testid="usp-public-off-state"]').exists()).toBe(true);
+    expect(w.get('[data-testid="usp-copy-status-pill"]').text()).toContain('Для приглашённых');
+
+    await w.get('[data-testid="usp-copy-link-btn"]').trigger('click');
+    expect(writeTextMock).toHaveBeenCalledWith('https://q.test/docs/doc-42');
+
+    // Toggle switch ON -> calls upsertLink with authRequired: false, hub switches to Public link
+    await sw.setValue(true);
+    await flushPromises();
+    expect(upsertLinkMock).toHaveBeenCalledWith({
+      targetType: 'text-document',
+      targetId: 'doc-42',
+      authRequired: false,
+    });
+    expect(w.get('[data-testid="usp-copy-status-pill"]').text()).toContain('Публичная ссылка');
+
+    await w.get('[data-testid="usp-copy-link-btn"]').trigger('click');
+    expect(writeTextMock).toHaveBeenLastCalledWith(expect.stringContaining('/s/tok-pub'));
+  });
+
+  it('treats legacy authRequired: true link as ON and clears authRequired on updates without showing checkbox', async () => {
+    const legacyLink = makeLink({ targetType: 'canvas', targetId: 'cv-legacy', authRequired: true, role: 'viewer' });
+    getStateMock.mockResolvedValue({
+      targetType: 'canvas',
+      targetId: 'cv-legacy',
+      title: 'Legacy',
+      link: legacyLink,
+      grants: [],
+      capabilities: {
+        canEditLink: true,
+        canListInPublic: true,
+        canCustomSlug: false,
+        canNativeYandex: false,
+        canSaveAsAlbum: false,
+        grantRoles: ['viewer', 'editor'],
+      },
+    } satisfies ShareStateDto);
+    upsertLinkMock.mockResolvedValue({ ...legacyLink, authRequired: false, role: 'editor' });
+
+    const w = mountPanel({ targetType: 'canvas', targetId: 'cv-legacy', title: 'Legacy' });
+    await flushPromises();
+
+    expect(w.get('[data-testid="usp-public-switch"]').attributes('aria-checked')).toBe('true');
+    await w.get('[data-testid="usp-link-role-select"]').setValue('editor');
+    await flushPromises();
+    expect(upsertLinkMock).toHaveBeenCalledWith(expect.objectContaining({
+      targetType: 'canvas',
+      targetId: 'cv-legacy',
+      authRequired: false,
+      role: 'editor',
+    }));
+  });
+
+  it('hides public listing, edit link role, and custom slug for file and folder and copies direct URL when link is off', async () => {
     for (const targetType of ['file', 'folder'] as const) {
       getStateMock.mockResolvedValue({
         targetType,
         targetId: `${targetType}-1`,
         title: `My ${targetType}`,
-        link: makeLink({ targetType, targetId: `${targetType}-1`, slugPrefix: null }),
+        link: null,
         grants: [],
         capabilities: {
           canEditLink: false,
@@ -227,8 +341,10 @@ describe('UnifiedSharePanel', () => {
       expect(w.find('[data-testid="usp-public-listing"]').exists()).toBe(false);
       expect(w.find('[data-testid="usp-link-role-select"]').exists()).toBe(false);
       expect(w.find('[data-testid="usp-custom-slug-section"]').exists()).toBe(false);
-      expect(w.find('[data-testid="usp-expiry-select"]').exists()).toBe(true);
       expect(w.find('[data-testid="usp-grants-section"]').exists()).toBe(true);
+
+      await w.get('[data-testid="usp-copy-link-btn"]').trigger('click');
+      expect(writeTextMock).toHaveBeenLastCalledWith(`https://q.test/dashboard?${targetType}=${targetType}-1`);
 
       w.unmount();
       wrapper = null;
@@ -346,7 +462,7 @@ describe('UnifiedSharePanel', () => {
     expect(w.find('[data-testid="usp-save-album-footer"]').exists()).toBe(false);
   });
 
-  it('keeps email grants independent when link is revoked and reports close summary on Escape', async () => {
+  it('keeps email grants independent when link is revoked via switch and reports close summary on Escape', async () => {
     getStateMock.mockResolvedValue({
       targetType: 'space',
       targetId: 'sp-alb-1',
@@ -369,11 +485,15 @@ describe('UnifiedSharePanel', () => {
     await flushPromises();
 
     expect(w.find('[data-testid="usp-auto-sync-badge"]').exists()).toBe(true);
-    // Switch link mode to "Invited by email only" -> revokes link, grants remain intact
-    await w.find('[data-testid="usp-mode-off"] input').trigger('change');
+    // Turn off public link via tactile switch -> revokes link, grants remain intact, copy hub falls back to album direct link
+    await w.get('[data-testid="usp-public-switch"]').setValue(false);
     await flushPromises();
     expect(revokeLinkMock).toHaveBeenCalledWith('link-9');
     expect(w.find('[data-testid="usp-grants-list"]').text()).toContain('Мама');
+    expect(w.get('[data-testid="usp-copy-status-pill"]').text()).toContain('Для приглашённых');
+
+    await w.get('[data-testid="usp-copy-link-btn"]').trigger('click');
+    expect(writeTextMock).toHaveBeenCalledWith('https://q.test/dashboard?album=sp-alb-1');
 
     // Escape closes and reports { hasLink: false, grantCount: 1 }
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
@@ -410,6 +530,78 @@ describe('UnifiedSharePanel', () => {
     expect(selects.length).toBeGreaterThanOrEqual(3);
     for (const sel of selects) {
       expect(sel.findAll('option').length).toBeGreaterThanOrEqual(2);
+    }
+    // Desktop (>= 760px): both panes remain visible & interactive (no inert / aria-hidden)
+    expect(w.get('[data-testid="usp-link-section"]').attributes('aria-hidden')).toBeUndefined();
+    expect(w.get('[data-testid="usp-grants-section"]').attributes('aria-hidden')).toBeUndefined();
+  });
+
+  it('renders mobile segmented control, switches tabs with inert isolation, collapses secondary settings, and keeps one Copy-Link button', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query.includes('759px'),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })));
+    try {
+      getStateMock.mockResolvedValue({
+        targetType: 'canvas',
+        targetId: 'cv-mob',
+        title: 'Мобильный шеринг',
+        link: makeLink({ targetType: 'canvas', targetId: 'cv-mob', passwordEnabled: true }),
+        grants: [
+          { id: 'g-1', userId: 'u-2', email: 'anna@example.com', name: 'Анна', role: 'viewer' },
+          { id: 'g-2', userId: 'u-3', email: 'oleg@example.com', name: 'Олег', role: 'editor' },
+        ],
+        capabilities: {
+          canEditLink: true,
+          canListInPublic: true,
+          canCustomSlug: true,
+          canNativeYandex: false,
+          canSaveAsAlbum: false,
+          grantRoles: ['viewer', 'editor'],
+        },
+      } satisfies ShareStateDto);
+
+      const w = mountPanel({ targetType: 'canvas', targetId: 'cv-mob', title: 'Мобильный шеринг' });
+      await flushPromises();
+
+      // Segmented control label, tabs + indicators (green dot for Public ON, count badge "2" for Accounts)
+      expect(w.get('[data-testid="usp-tabs-label"]').text()).toBe('Доступ');
+      expect(w.get('[role="tablist"]').attributes('aria-labelledby')).toBe('usp-tabs-label');
+      expect(w.get('[data-testid="usp-tab-link"]').attributes('role')).toBe('tab');
+      expect(w.get('[data-testid="usp-tab-link"]').text()).toContain('Публичный');
+      expect(w.get('[data-testid="usp-tab-link"]').attributes('aria-selected')).toBe('true');
+      expect(w.get('[data-testid="usp-tab-email"]').text()).toContain('Аккаунты');
+      expect(w.get('[data-testid="usp-tab-email"]').attributes('aria-selected')).toBe('false');
+      expect(w.find('[data-testid="usp-tab-link-dot"]').exists()).toBe(true);
+      expect(w.get('[data-testid="usp-tab-email-badge"]').text()).toBe('2');
+
+      // Inactive Email pane is aria-hidden + inert on mobile; active Link pane is interactive
+      expect(w.get('[data-testid="usp-link-section"]').attributes('aria-hidden')).toBeUndefined();
+      expect(w.get('[data-testid="usp-grants-section"]').attributes('aria-hidden')).toBe('true');
+
+      // Secondary settings collapsed by default on mobile, password badge still visible on trigger
+      expect(w.get('[data-testid="usp-more-settings-toggle"]').attributes('aria-expanded')).toBe('false');
+      expect(w.find('[data-testid="usp-more-password-badge"]').exists()).toBe(true);
+      expect((w.get('[data-testid="usp-more-settings-body"]').element as HTMLElement).style.display).toBe('none');
+      await w.get('[data-testid="usp-more-settings-toggle"]').trigger('click');
+      expect(w.get('[data-testid="usp-more-settings-toggle"]').attributes('aria-expanded')).toBe('true');
+      expect((w.get('[data-testid="usp-more-settings-body"]').element as HTMLElement).style.display).not.toBe('none');
+
+      // Exactly ONE Copy-Link button with compact mobile status chip
+      expect(w.findAll('[data-testid="usp-copy-link-btn"]')).toHaveLength(1);
+      expect(w.get('[data-testid="usp-copy-status-pill"]').text()).toContain('Публичная');
+
+      // Switch to Email tab -> Link pane becomes aria-hidden, Email pane becomes active, Copy-Link stays single
+      await w.get('[data-testid="usp-tab-email"]').trigger('click');
+      expect(w.get('[data-testid="usp-tab-email"]').attributes('aria-selected')).toBe('true');
+      expect(w.get('[data-testid="usp-tab-link"]').attributes('aria-selected')).toBe('false');
+      expect(w.get('[data-testid="usp-link-section"]').attributes('aria-hidden')).toBe('true');
+      expect(w.get('[data-testid="usp-grants-section"]').attributes('aria-hidden')).toBeUndefined();
+      expect(w.findAll('[data-testid="usp-copy-link-btn"]')).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

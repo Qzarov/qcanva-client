@@ -30,6 +30,8 @@ export const LAYOUT = {
   /** Exactly the complement of `canvasCompact`. */
   canvasWide: `(min-width: ${BREAKPOINTS.canvasCompact + 1}px) and (min-height: ${CANVAS_LANDSCAPE_MAX_HEIGHT + 1}px), (min-width: ${BREAKPOINTS.canvasCompact + 1}px) and (orientation: portrait)`,
   phone: `(max-width: ${BREAKPOINTS.phone}px)`,
+  /** Share modals switch between desktop 3-column split (>= 760px) and mobile tabbed sheet (< 760px). */
+  shareCompact: `(max-width: ${BREAKPOINTS.phone - 1}px)`,
   dashboardPhone: `(max-width: ${BREAKPOINTS.dashboardPhone}px)`,
   dashboardDrawer: `(max-width: ${BREAKPOINTS.dashboardDrawer}px)`,
   /** Exactly the complement of `dashboardDrawer`. */

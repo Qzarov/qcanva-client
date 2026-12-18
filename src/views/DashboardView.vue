@@ -5040,12 +5040,23 @@ export default defineComponent({
         return false;
       }
 
-      const openDeepLinkedPhoto = (fileId: string) => {
-        const placeholder = driveViewerItem({ id: fileId, name: t('photosLoading'), kind: 'photo' });
+      const openDeepLinkedPhoto = (fileId: string, initialItem?: Partial<DriveItem>) => {
+        const placeholder = driveViewerItem({
+          id: fileId,
+          name: initialItem?.name || t('photosLoading'),
+          kind: initialItem?.kind === 'video' ? 'video' : 'photo',
+          mime: initialItem?.mime ?? null,
+          sizeBytes: initialItem?.sizeBytes ?? null,
+          updatedAt: initialItem?.updatedAt ?? '',
+          sortDate: initialItem?.sortDate ?? '',
+          ownerId: initialItem?.ownerId ?? '',
+          folderId: initialItem?.folderId ?? null,
+          hash: initialItem?.hash ?? null,
+        });
         mediaViewer.value = { items: [placeholder], start: 0, source: 'drive' };
         void photosApi.details(fileId).then((details) => {
           const it = details?.item;
-          if (!it || !mediaViewer.value) return;
+          if (!it || (it.fileId && it.fileId !== fileId) || !mediaViewer.value) return;
           const enriched: ViewerMediaItem = {
             ...it,
             sizeBytes: it.bytes,
@@ -5138,6 +5149,10 @@ export default defineComponent({
         } else {
           selectDashboardSection({ kind: 'space', spaceId: album });
         }
+      } else if (section === 'shared') {
+        selectDashboardSection({ kind: 'shared' });
+      } else if (section === 'my-links') {
+        selectDashboardSection({ kind: 'my-links' });
       } else if (section === 'trash') {
         selectDashboardSection({ kind: 'trash' });
       } else if (section === 'gallery' || activity === 'gallery') {
@@ -5155,21 +5170,86 @@ export default defineComponent({
       }
 
       if (file && !photo) {
+        const dispatchDeepLinkedFile = (item: DriveItem, fromFolderList = false) => {
+          if (isDriveMedia(item)) {
+            if (fromFolderList) openDriveImage(item);
+            else openDeepLinkedPhoto(item.id, item);
+          } else if (isMarkdownFile(item)) {
+            void openDriveMarkdown(item);
+          } else {
+            void downloadDriveFile(item.id, item.name).catch((err) => {
+              setFeedback('error', err instanceof Error && err.message ? err.message : t('driveDownloadFailedTitle'));
+            });
+          }
+        };
+
         void (async () => {
+          if (typeof driveApi.getFileMeta === 'function') {
+            try {
+              const meta = await driveApi.getFileMeta(file);
+              if (meta?.id && meta?.name) {
+                const metaItem: DriveItem = {
+                  kind: isPictureFile({ name: meta.name, mime: meta.mime })
+                    ? 'photo'
+                    : isVideoFile({ name: meta.name, mime: meta.mime })
+                      ? 'video'
+                      : 'file',
+                  id: meta.id,
+                  name: meta.name,
+                  mime: meta.mime ?? null,
+                  sizeBytes: meta.sizeBytes ?? null,
+                  sortDate: meta.updatedAt || meta.createdAt || '',
+                  updatedAt: meta.updatedAt || meta.createdAt || '',
+                  ownerId: meta.ownerId,
+                  folderId: meta.folderId ?? null,
+                  placed: false,
+                  hash: meta.hash ?? null,
+                };
+                if (!folder && meta.folderId && allResourceFolders.value.some((f) => f.id === meta.folderId)) {
+                  selectFolder(meta.folderId);
+                }
+                dispatchDeepLinkedFile(metaItem);
+                return;
+              }
+            } catch (err) {
+              const status = (err as { status?: number } | null)?.status;
+              if (status === 403 || status === 404) {
+                setFeedback('error', err instanceof Error && err.message ? err.message : t('sharedPageErrorTitle'));
+                return;
+              }
+            }
+          }
+
           try {
             const folderKey = folder && folder !== 'root' ? folder : 'root';
             const res = await driveApi.getFolderItems(folderKey, { slice: 'all', limit: 200 });
             const found = res.items.find((it) => it.kind !== 'folder' && it.id === file);
             if (found) {
-              if (isDriveMedia(found)) openDriveImage(found);
-              else if (isMarkdownFile(found)) openDriveMarkdown(found);
-              else void downloadDriveFile(found.id, found.name);
+              dispatchDeepLinkedFile(found, true);
               return;
             }
           } catch {
-            // Fall through to direct preview/download
+            // Fall through to media details check
           }
-          openDeepLinkedPhoto(file);
+
+          try {
+            const details = await photosApi.details(file);
+            if (details?.item) {
+              openDeepLinkedPhoto(file, {
+                id: details.item.fileId,
+                name: details.item.name,
+                mime: details.item.mime,
+                kind: details.item.kind,
+                sizeBytes: details.item.bytes,
+                hash: details.item.hash,
+                folderId: details.item.folderId,
+              });
+              return;
+            }
+          } catch {
+            // Not accessible as media either
+          }
+          setFeedback('error', t('sharedPageErrorTitle'));
         })();
       }
 
@@ -10652,6 +10732,15 @@ export default defineComponent({
       window.addEventListener('resize', refreshOverflowIndicators);
       refreshOverflowIndicators();
     });
+
+    watch(
+      () => router.currentRoute?.value?.query,
+      () => {
+        if (takeAddressSection()) {
+          clearDashboardReturnOrigin();
+        }
+      },
+    );
     onBeforeUnmount(() => {
       dashboardUnmounted = true;
       document.removeEventListener('visibilitychange', onDashboardVisible);
