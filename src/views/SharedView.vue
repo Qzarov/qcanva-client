@@ -67,8 +67,9 @@
     </header>
 
     <main class="sv-main">
-      <!-- Loading skeleton -->
-      <section v-if="loading" class="sv-skeleton-wrap" data-testid="shared-loading" aria-busy="true">
+      <ResourceLoader v-if="loading && !unlocked" data-testid="shared-loading" />
+      <!-- Keep the top bar visible while navigating within an opened share. -->
+      <section v-else-if="loading" class="sv-skeleton-wrap" data-testid="shared-loading" aria-busy="true">
         <div class="sv-skeleton sv-skeleton-bar"></div>
         <div class="sv-skeleton-grid">
           <div v-for="n in 8" :key="n" class="sv-skeleton sv-skeleton-tile"></div>
@@ -491,6 +492,7 @@
 </template>
 
 <script setup lang="ts">
+import ResourceLoader from '../components/ResourceLoader.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -980,6 +982,7 @@ watch(singleFileItem, (item) => {
 }, { immediate: true });
 
 watch(token, () => {
+  unlocked.value = null;
   userViewOverride.value = null;
   currentSubFolderId.value = undefined;
   currentSubPath.value = undefined;

@@ -324,7 +324,9 @@ describe('BoardTemplateView', () => {
     const wrapper = mount(BoardTemplateView, {
       global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
     });
+    expect(wrapper.find('.resource-loader').exists()).toBe(true);
     await flushPromises();
+    expect(wrapper.find('.resource-loader').exists()).toBe(false);
 
     expect(wrapper.text()).toContain('Нет доступа к доске');
     expect(wrapper.find('[data-testid="board-editor"]').exists()).toBe(false);

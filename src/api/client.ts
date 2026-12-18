@@ -1,7 +1,7 @@
 import { clearTabs } from '../tabs/registry';
 import { resolveApiBase } from './hubOverride';
 import { planErrorText } from './plan-errors';
-import type { HubResponse, ItemOf } from './hub-types';
+import type { HubBody, HubResponse, ItemOf } from './hub-types';
 export const API_BASE = resolveApiBase();
 
 export const MAX_IMAGE_UPLOAD_BYTES = 50 * 1024 * 1024;
@@ -738,6 +738,18 @@ export const contacts = {
     request<{ contacts: ContactView[] }>('/contacts/suggestions/accept', { method: 'POST', body: JSON.stringify({ email }) }),
   dismiss: (email: string) =>
     request<{ suggestions: ContactSuggestion[] }>('/contacts/suggestions/dismiss', { method: 'POST', body: JSON.stringify({ email }) }),
+};
+
+export const oauthConsent = {
+  account: () => request<HubResponse<'/api/auth/me', 'get'>>('/auth/me', { skipAuthRedirect: true }),
+  get: (requestId: string) =>
+    request<HubResponse<'/api/oauth/consent', 'get'>>(`/oauth/consent?requestId=${encodeURIComponent(requestId)}`, {
+      skipAuthRedirect: true,
+    }),
+  decide: (input: HubBody<'/api/oauth/consent', 'post'>) =>
+    request<HubResponse<'/api/oauth/consent', 'post'>>('/oauth/consent', {
+      method: 'POST', body: JSON.stringify(input), skipAuthRedirect: true,
+    }),
 };
 
 export type McpTokenAction = 'read' | 'edit' | 'create' | 'delete' | 'share';
