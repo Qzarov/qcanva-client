@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { yandexDisk } from '../../api/yandexDisk';
 import { resetExplorerGroupDnd, useExplorerGroupDnd } from '../../composables/useExplorerGroupDnd';
 import { resetExplorerLayoutPrefs, useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
+import { resetSpaces, useSpaces } from '../../composables/useSpaces';
 import { useI18n } from '../../composables/useI18n';
 import type { DashboardFolderNavItem } from '../../dashboard/navigation';
 import DashboardSidebar from './DashboardSidebar.vue';
@@ -117,6 +118,57 @@ describe('DashboardSidebar', () => {
     expect(link.attributes('rel')).toContain('noopener');
     expect(link.text()).toBe('Source code');
     expect(wrapper.get('.dashboard-sidebar-version').text()).toContain('QCanva v2.2');
+  });
+
+  describe('collapsible sidebar branches', () => {
+    beforeEach(() => {
+      vi.stubEnv('VITE_QSPACE_SIDEBAR_NAV_ENABLED', '1');
+      vi.stubEnv('VITE_QSPACE_SIDEBAR_MOTION_ENABLED', '1');
+      useSpaces().spaces.value = [
+        { id: 'family', name: 'Family', role: 'owner', ownerId: 'user-1', memberCount: 2, sourceCount: 1, itemCount: 7, updatedAt: '2026-11-07T10:00:00Z' },
+      ];
+      useSpaces().loaded.value = true;
+    });
+
+    afterEach(() => {
+      resetSpaces();
+      vi.unstubAllEnvs();
+    });
+
+    it('starts with every group closed and toggles each independently without navigation', async () => {
+      const wrapper = mountSidebar({ activeSection: { kind: 'recent' } });
+      const branches = [
+        ['root:recent', '[data-dashboard-section="shared"]'],
+        ['qspace:home', '[data-dashboard-folder="project"]'],
+        ['root:clouds', '[data-cloud="telegram"]'],
+        ['root:albums', '[data-album-id="family"]'],
+      ] as const;
+      for (const [key, child] of branches) {
+        const arrow = wrapper.get(`[data-tree-toggle="${key}"]`);
+        expect(arrow.attributes('aria-expanded')).toBe('false');
+        expect(wrapper.find(child).exists()).toBe(false);
+        await arrow.trigger('click');
+        expect(arrow.attributes('aria-expanded')).toBe('true');
+        expect(wrapper.find(child).exists(), key).toBe(true);
+        expect(wrapper.find('[data-dashboard-folder="project-child"]').exists()).toBe(false);
+        await arrow.trigger('click');
+        expect(wrapper.find(child).exists()).toBe(false);
+      }
+      expect(wrapper.find('[data-dashboard-section="public"]').exists()).toBe(true);
+      expect(wrapper.emitted('select')).toBeUndefined();
+      wrapper.unmount();
+    });
+
+    it('opens the selected folder path without expanding other branches', async () => {
+      const wrapper = mountSidebar({ activeSection: { kind: 'recent' } });
+      await wrapper.setProps({ activeSection: { kind: 'folder', folderId: 'project-child' } });
+      await flushPromises();
+      expect(wrapper.get('[data-dashboard-folder="project-child"]').attributes('aria-current')).toBe('page');
+      for (const key of ['root:recent', 'root:clouds', 'root:albums']) {
+        expect(wrapper.get(`[data-tree-toggle="${key}"]`).attributes('aria-expanded')).toBe('false');
+      }
+      wrapper.unmount();
+    });
   });
 
   describe('sidebar navigation flag', () => {
