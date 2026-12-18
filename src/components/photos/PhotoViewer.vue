@@ -779,7 +779,9 @@ function onImgLoad(event: Event): void {
     }
     const hasPropDims = Boolean(props.item.width && props.item.height && props.item.width > 0 && props.item.height > 0);
     const isOriginalStep = imgStep === 'originalSrc' || imgStep === 'resolveOriginal' || imgStep === 'downloadLink';
-    if (!hasPropDims && (isOriginalStep || !resolvedDimensions.value || nw > resolvedDimensions.value.width)) {
+    // A preview's pixels are not the photo's size (a Yandex preview is 320 × 240),
+    // so without dimensions from the hub only the original may name them.
+    if (!hasPropDims && isOriginalStep) {
       resolvedDimensions.value = { width: nw, height: nh };
     }
   }

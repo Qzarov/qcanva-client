@@ -11,6 +11,13 @@ import org.junit.Test
 class QSpaceShellPluginTest {
 
     @Test
+    fun paintsTheWindowBehindTheBarsInThePageColourOfTheTheme() {
+        // Dark icons sit on the light page colour, light icons on the dark one.
+        assertEquals(0xFFF5F7F4.toInt(), QSpaceShellPlugin.systemBarsBackground(lightBars = true))
+        assertEquals(0xFF1F2128.toInt(), QSpaceShellPlugin.systemBarsBackground(lightBars = false))
+    }
+
+    @Test
     fun resolvesHapticConstantsAcrossApiLevels() {
         // API 34+ (Android 14 / 15 / 16 - Galaxy S24)
         assertEquals(
