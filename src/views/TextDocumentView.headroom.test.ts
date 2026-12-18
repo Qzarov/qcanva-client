@@ -2,6 +2,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TextDocumentView from './TextDocumentView.vue';
+import { useWinterTheme } from '../composables/useWinterTheme';
 import { useI18n } from '../composables/useI18n';
 
 vi.mock('vue-router', () => ({
@@ -75,6 +76,30 @@ describe('TextDocumentView headroom topbar (#5)', () => {
   afterEach(() => {
     wrapper?.unmount();
     wrapper = null;
+  });
+
+  it('keeps winter decoration outside document content and follows the shared setting', async () => {
+    const { winterEnabled } = useWinterTheme();
+    const initial = winterEnabled.value;
+    wrapper = mount(TextDocumentView, {
+      global: { stubs: { RouterLink: true, UnifiedSharePanel: true } },
+    });
+    await flushPromises();
+    try {
+      winterEnabled.value = true;
+      await flushPromises();
+      const background = wrapper.get('.text-doc-page > .document-winter-background');
+      expect(background.attributes('aria-hidden')).toBe('true');
+      expect(background.classes()).toContain('winter-snowfall');
+      expect(wrapper.find('.text-doc-paper .winter-snowfall').exists()).toBe(false);
+      await scrollPage(wrapper.get('.text-doc-page').element as HTMLElement, 120);
+      expect(wrapper.get('.document-winter-background').element).toBe(background.element);
+      winterEnabled.value = false;
+      await flushPromises();
+      expect(wrapper.find('.document-winter-background').exists()).toBe(false);
+    } finally {
+      winterEnabled.value = initial;
+    }
   });
 
   it('hides topbar on scroll down (>64, delta >12), reveals on scroll up (delta <-8 or <=24) and top-edge hover', async () => {

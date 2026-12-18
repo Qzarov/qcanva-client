@@ -1,4 +1,4 @@
-> Сверено с `q-space` @ 99e15c4 + `feat/gallery-feed-stable-client`, 2026-12-09.
+> Сверено с `q-space` @ 2e25114 + `dev` @ 854e719 (OAuth MCP, анимация загрузки), 2026-12-15; `dev` @ d7dade0 + ветка «deploy/telegram-stand», 2026-12-17.
 
 # Архитектура веб-клиента QCanva (qcanva-client)
 
@@ -17,6 +17,7 @@
 | Путь маршрута | Имя маршрута | Компонент представления | Ограничения и Guards |
 |---|---|---|---|
 | `/login` | `login` | `src/views/LoginView.vue` | Публичный |
+| `/auth/telegram/callback` | `telegramCallback` | `src/views/TelegramCallback.vue` | Публичный, Telegram OIDC |
 | `/register` | `register` | `src/views/RegisterView.vue` | Публичный |
 | `/` | `landing` | `src/views/LandingView.vue` | Публичный |
 | `/dashboard` | `dashboard` | `src/views/DashboardView.vue` | Доступен гостям (публичный режим) и пользователям |
@@ -32,6 +33,7 @@
 | `/docs/:id` | `text-document` | `src/views/TextDocumentView.vue` | Публичный (проверка прав и AccessGate внутри) |
 | `/templates/:id` | `interactive-template` | `src/views/BoardTemplateView.vue` | `meta: { requiresAuth: true }` (внутри делегирует к `WishlistTemplateView.vue` для вишлиста и `InteractiveTemplateView.vue` для листа персонажа) |
 | `/w/:token` | `public-wishlist` | `src/views/PublicWishlistView.vue` | Публичный (анонимное бронирование подарков по `X-Wishlist-Claims` / `X-Wishlist-Claim-Token`) |
+| `/mcp/authorize?requestId=…` | `mcp-authorize` | `src/views/McpAuthorizeView.vue` | Требуется вход в аккаунт. При входе сохраняется исходный путь с запросом. Во фрейме форма недоступна. |
 | `/mcp` | — | *Redirect* на `/settings?section=mcp` | Публичный редирект для MCP-клиентов |
 | `/admin` | `admin` | `src/views/AdminView.vue` | `meta: { requiresAuth: true }` — клиент пускает любого вошедшего; роль admin/superadmin проверяет хаб (`AdminGuard`), иначе запросы страницы получают 403 |
 | `/plugins` | `plugins` | `src/views/PluginsView.vue` | `meta: { requiresAuth: true }` |
@@ -39,6 +41,7 @@
 | `/canvas/:id` | `canvas` | `src/views/CanvasView.vue` | Публичный (проверка прав и AccessGate внутри) |
 
 ### Хуки маршрутизатора и ремонтирование
+- **Telegram OIDC**. `src/utils/telegramAuth.ts` хранит одноразовые state, PKCE verifier (S256), режим, идентификатор текущего пользователя и локальный путь в sessionStorage на 10 минут. До создания роутера captureCallback убирает параметры из адреса. После проверки состояния и пользователя `src/api/telegram.ts` передаёт код и verifier хабу для входа или привязки. На Android кнопки скрыты.
 
 - **`router.beforeEach`**: Проверяет флаг `to.meta.requiresAuth`. Если токен отсутствует (`isAuthenticated() === false`), перенаправляет на `/login` с сохранением `redirect`-параметра.
 - **`router.afterEach`**: Сбрасывает базовый заголовок вкладки окна в `QCanva`. Если активна система вкладок (`tabsEnabled()`), регистрирует вкладку за текущим пользователем через `ensureTabsFor()` и активирует её через `showTab(to)`.
@@ -59,7 +62,7 @@
 - `src/views/DriveDevicesView.vue`: центр управления безопасностью Q Control (ЦУП), мониторинг устройств синхронизации и утерянных файлов.
 - `src/views/HtmlDocumentView.vue`: редактор и изолированный предпросмотр HTML-документов с поддержкой PDF-экспорта и чекбоксов.
 - `src/views/SettingsView.vue`: экран настроек аккаунта, тем оформления, языка, MCP-токенов и параметров ИИ-генерации.
-- `src/views/TextDocumentView.vue`: совместный rich-text редактор TipTap + Yjs с поддержкой slash-команд, оглавления, упоминаний, обратных ссылок, переключателя режимов `Редактор | Исходник MD` (чтение/правка сырого `.md` с YAML frontmatter через `GET/PUT /api/text-documents/:id/markdown`, явное сохранение с `expectedRevision`, обработка конфликта `409 revision_mismatch` и подтверждение сброса несохранённых правок) и файлового режима `/docs/file/:key` (`useMarkdownFileSource.ts`) для read-only Q Disk `.md`, Яндекс Диска (с сохранением исходника и обработкой `409 hash_mismatch`), чужих `.md` в Spaces, скачивания и импорта копией в Q Space без подключения Yjs/WebSocket.
+- `src/views/TextDocumentView.vue`: совместный rich-text редактор TipTap + Yjs с поддержкой slash-команд, оглавления, упоминаний, обратных ссылок, скачивания `.md` с YAML frontmatter (`GET /api/text-documents/:id/markdown`) и файлового режима `/docs/file/:key` (`useMarkdownFileSource.ts`) для read-only просмотра Q Disk `.md`, чужих `.md` в Spaces и `.md` Яндекс Диска, которые не удалось привязать к документу, скачивания и импорта копией в Q Space без подключения Yjs/WebSocket; у документа, привязанного к `.md` на Яндекс Диске, владельцу показывает плашку о проблеме с файлом (`document.externalSource`).
 - `src/views/BoardTemplateView.vue`: контейнер интерактивных шаблонов, направляющий к канбан-доске, листу персонажа или вишлисту.
 - `src/views/InteractiveTemplateView.vue`: интерактивный лист персонажа D&D 5e с режимами Setup и Play, дайсроллером и привязкой к канвасу.
 - `src/views/WishlistTemplateView.vue`: экран вишлиста для владельца, редактора и читателя (`/templates/:id`) с оптимистичным редактированием, «Спалить сюрприз» и управлением доступом.
@@ -110,15 +113,17 @@
 - `src/components/dashboard/DashboardYandexDisk.vue`: просмотр и управление файлами и папками подключённого Яндекс Диска внутри дашборда.
 - `src/components/dashboard/DashboardViewToggle.vue`: строго иконочный переключатель режима отображения (`explorer`: плитка/таблица; `album`: лента/таблица).
 - `src/components/dashboard/InteractiveTemplatePicker.vue`: диалог выбора типа интерактивного шаблона или импорта персонажа из JSON.
-- `src/components/photos/DrivePhotos.vue`: контейнер Галереи в стиле macOS Photos (верхняя панель без стрелок навигации: «Квадраты/Пропорции», ползунок масштаба `72..280 px`, сегменты `Годы | Месяцы | Дни`, бейдж `(N ✕)`, `ⓘ`, `↑ Поделиться`, `♡ Избранное`, поиск по смыслу, контекстное меню группы и изменяемая по ширине панель свойств). Стартовые вторичные запросы (`refreshSidebarCounts` со сводками и корзиной, `loadSpaces`) отложены до события `first-screen-ready` от `PhotosFeed` или таймаута `1500 мс`.
+- `src/components/photos/DrivePhotos.vue`: контейнер Галереи в стиле macOS Photos (верхняя панель без стрелок навигации: «Квадраты/Пропорции», ползунок масштаба `72..280 px`, сегменты `Годы | Месяцы | Дни`, бейдж `(N ✕)`, `ⓘ`, `↑ Поделиться`, `♡ Избранное`, поиск по смыслу и по индексу Яндекс Диска через `yandexDisk.searchMedia`, контекстное меню группы и изменяемая по ширине панель свойств). В разделах общей ленты явно передаёт `sources: ['qspace', 'yandex']` при подключённом Яндекс Диске (иначе `['qspace']`); для раздела «Избранное» догружает метаданные путей Яндекса батчами через `yandexDisk.lookupMedia` (`POST /api/yandex-disk/media/lookup`), оставляя клиентскую подмешку `supplementaryItems` только в «Избранном» и альбомах с источниками Яндекса. Стартовые вторичные запросы (`refreshSidebarCounts` со сводками и корзиной, `loadSpaces`) отложены до события `first-screen-ready` от `PhotosFeed` или таймаута `1500 мс`.
 - `src/components/photos/GallerySidebar.vue`, `src/components/photos/GalleryPeopleGrid.vue`: боковая панель Галереи (`Фото`, `Альбомы`, `Папки хранилища` с авто-подсветкой выбранного файла) и сетка портретов людей.
 - `src/components/photos/PhotosViewBar.vue`, `src/components/photos/usePhotosView.ts`: плавающая кнопка многоключевой сортировки и выбора подписей плиток, синхронизированная с Headroom.
-- `src/components/photos/PhotosFeed.vue`, `src/components/photos/photoGridLayout.ts`, `src/components/photos/thumbScheduler.ts`, `src/components/photos/thumbhashPlaceholder.ts`, `src/components/photos/groupTitle.ts`, `src/components/photos/PhotosGroupHead.vue`: виртуализированная стена фото (`gap: 2px`, режимы `square`/`ratio`, `Ctrl+wheel`/pinch zoom, спокойный одиночный клик без зелёной галочки, групповые галочки при `2+` выделенных, marquee и Group DnD). `photoGridLayout.ts` строит каркас раскладки по кускам `FEED_CHUNK_SIZE` (200) через `UnitData` (`count` + `chunks`) с рядами-плейсхолдерами и привязкой прокрутки `anchorAt`/`restoreAnchor` в том же кадре; `thumbScheduler.ts` (`createThumbScheduler`) управляет очередью превью (видимые → запас по направлению → запас против направления, лимит `THUMB_MAX_CONCURRENT = 6`, пауза при броске `THUMB_FLING_VELOCITY`, отмена вне окна и повтор с `THUMB_RETRY_DELAY_MS`); `thumbhashPlaceholder.ts` (`thumbhashDataUrl`) декодирует `thumbhash` в кэшируемые data-URL заглушки; `PhotosFeed.vue` эмитит `first-screen-ready` один раз за обновление ленты, когда все видимые плитки загружены или помечены недоступными.
+- `src/components/photos/PhotosFeed.vue`, `src/components/photos/photoGridLayout.ts`, `src/components/photos/thumbScheduler.ts`, `src/components/photos/thumbhashPlaceholder.ts`, `src/components/photos/groupTitle.ts`, `src/components/photos/PhotosGroupHead.vue`: виртуализированная единая стена фото (`gap: 2px`, режимы `square`/`ratio`, `Ctrl+wheel`/pinch zoom, спокойный одиночный клик без зелёной галочки, групповые галочки при `2+` выделенных, marquee и Group DnD). `photoGridLayout.ts` строит каркас раскладки по кускам `FEED_CHUNK_SIZE` (200) через `UnitData` (`count`, `chunks`, `segments` — включая сегменты общих папок из сводки до загрузки кусков) с рядами-плейсхолдерами точной высоты в `square` и привязкой прокрутки `anchorAt`/`restoreAnchor` в том же кадре; `PhotosFeed.vue` запрашивает единую ленту хаба (`photosApi.summary` + `photosApi.itemsAt` со смещением куска и явным `sources`), использует прямые URL миниатюр (`thumbSrcFor`: `previewSrc` Яндекса / `thumbUrl` Q Space с фоллбэком на `renditionUrl`), дозагружает куски после удалений, показывает плашку индексации Яндекса и нижний чип «Найдено ещё» (`yandex.state === 'indexing'`, перестроение по клику с сохранением якоря) и эмитит `first-screen-ready` один раз за обновление ленты, когда все видимые плитки загружены или помечены недоступными; `thumbScheduler.ts` (`createThumbScheduler`) управляет очередью превью (видимые → запас по направлению → запас против направления, лимит `THUMB_MAX_CONCURRENT = 6`, пауза при броске `THUMB_FLING_VELOCITY`, отмена вне окна и повтор с `THUMB_RETRY_DELAY_MS`); `thumbhashPlaceholder.ts` (`thumbhashDataUrl`) декодирует `thumbhash` в кэшируемые data-URL заглушки.
 - `src/components/photos/PhotosScrubber.vue`: слайдер по датам/группам внутри ленты.
 - `src/components/photos/PhotosSearchGrid.vue`: плоская сетка результатов поиска (`photosApi.search`) без групп и слайдера.
 - `src/components/photos/PhotoPanel.vue`: панель свойств фото в стиле Liquid Glass (`photosApi.details/edit/albums`).
 - `src/components/photos/PhotoViewer.vue`: полупрозрачный просмотр фото и видео (`backdrop-filter: blur(22px)`, закрытие кликом по фону, независимая боковая панель `ⓘ` и нижняя лента миниатюр Filmstrip).
 - `src/components/photos/usePhotoSelectionActions.ts`: действия переноса, добавления в альбом и удаления для выделенных фото.
+- `src/views/McpAuthorizeView.vue` запрашивает аккаунт и сведения о клиенте через `oauthConsent`. Страница отправляет решение только по нажатию кнопки и проверяет, что сессия не сменилась. Перед переходом сверяет origin и путь ответа с адресом возврата из запроса согласия.
+- `src/components/settings/McpAccessFields.vue` и `src/components/settings/mcpAccess.ts` отвечают за общие для OAuth и ручной выдачи токенов поля доступа и подготовку прав для хаба.
 - `src/components/settings/McpTokensPanel.vue`: панель выпуска и управления личными токенами доступа по протоколу MCP.
 - `src/components/tabs/TabsButton.vue`: кнопка со счётчиком вкладок для вызова панели переключения активных ресурсов на Android.
 
@@ -175,10 +180,11 @@
 
 | Файл модуля | Домен хаба / Назначение | Экспортируемые клиенты и функции |
 |---|---|---|
-| [`src/api/client.ts`](../src/api/client.ts) | Базовый транспорт, авторизация, канвасы, документы, теги, папки, вишлисты, MCP | `request()`, `auth`, `resourceFolders`, `canvas`, `htmlDocuments`, `textDocuments`, `interactiveTemplates`, `wishlists`, `plugins`, `accessRequests`, `tags`, `mcpTokens`, `recentResources`, `uploadImage()` |
+| [`src/api/client.ts`](../src/api/client.ts) | Базовый транспорт, авторизация, канвасы, документы, теги, папки, вишлисты, MCP | `request()`, `auth`, `resourceFolders`, `canvas`, `htmlDocuments`, `textDocuments`, `interactiveTemplates`, `wishlists`, `plugins`, `accessRequests`, `tags`, `mcpTokens`, `oauthConsent`, `recentResources`, `uploadImage()` |
 | [`src/api/drive.ts`](../src/api/drive.ts) | Диск Q Disk, файлы, папки, корзина, безопасность Q Control, устройства | `driveApi`, `uploadFile()`, `checkUploadConflicts()`, `downloadDriveFile()`, `resolveDownloadUrl()`, утилиты размеров и реплик |
 | [`src/api/downloads.ts`](../src/api/downloads.ts) | Публичная раздача сборок `qspace-agent` и ссылка на Android APK | `fetchAgentManifest()`, `parseAgentManifest()`, `agentInstallCommand()`, `agentBinaryUrl()`, `getAndroidApkUrl()` |
-| [`src/api/photos.ts`](../src/api/photos.ts) | Фото: лента, поиск, альбомы, сведения о фото, предпочтения вида, токены миниатюр | `photosApi`, `hubPhotosApi`, `renditionUrl()`, `isSearchUnavailable()`, `isPhotosEnabled()` |
+| [`src/api/photos.ts`](../src/api/photos.ts) | Фото: единая лента (`sources`, куски по смещению), поиск, альбомы, сведения о фото, предпочтения вида, прямые ссылки и токены миниатюр | `photosApi`, `hubPhotosApi`, `thumbSrcFor()`, `encodeFeedOffsetCursor()`, `renditionUrl()`, `isSearchUnavailable()`, `isPhotosEnabled()` |
+| [`src/api/yandexDisk.ts`](../src/api/yandexDisk.ts) | Интеграция Яндекс Диска: файлы, папки, стриминг, индекс медиа на хабе (`lookupMedia`, `searchMedia`), привязка `.md` к документу (`bindMarkdown`) | `yandexDisk`, `yandexPreviewUrl()`, `downloadYandexLink()`, `uploadYandexFile()`, `isYandexMediaItem()`, `isYandexReconnectError()` |
 | [`src/api/clientMediaUpload.ts`](../src/api/clientMediaUpload.ts) | Фоновая загрузка клиентских миниатюр и базовых метаданных после `uploadFile()` | `uploadClientThumbnail()`, `uploadClientMediaMeta()`, `uploadClientPreviewForFile()`, `uploadClientPreviewForItems()` |
 | [`src/utils/clientMediaPreview.ts`](../src/utils/clientMediaPreview.ts) | Чистый TS-генератор ~250px миниатюр (Canvas) и парсер базового JPEG EXIF / длительности видео | `generateClientMediaPreview()`, `parseJpegExif()`, `isSupportedClientMedia()` |
 | [`src/api/photos.mock.ts`](../src/api/photos.mock.ts) | Генератор мок-данных фото для разработки и тестов без хаба | `createPhotosMock()`, `renditionUrlMock()` |
@@ -260,9 +266,8 @@
 
 - **Конфигурация ([`capacitor.config.ts`](../capacitor.config.ts))**:
   - `appId`: `pro.qzarov.qcanva`, `webDir`: `dist`.
-  - `androidScheme`: `https`. Внутренний WebView загружает веб-ресурсы с локального адреса `https://localhost`.
+  - `androidScheme`: `https` — WebView загружает веб-ресурсы с `https://localhost`. Стендовая сборка (`VITE_ALLOW_HUB_OVERRIDE=1` при `cap sync`) берёт `http` (`http://localhost`, тоже защищённый контекст): со страницы `https` Chromium блокирует http-картинки и вебсокеты к адресам локальной сети (`10.x`, `192.168.x`) даже при разрешённом смешанном содержимом, поэтому `allowMixedContent` не используется.
   - `CapacitorHttp`: встроенный HTTP-плагин активирован, поэтому все стандартные вызовы `fetch()` выполняются через нативный сетевой стек Android, минуя ограничения CORS WebView.
-  - `allowMixedContent`: динамически включается, если сборка производилась с `VITE_ALLOW_HUB_OVERRIDE=1` (для локальных стендов без SSL).
   - `loggingBehavior: 'none'`: отключает вывод аргументов нативных плагинов Capacitor в `logcat` (исключает утечку JWT / заголовков авторизации в debug-сборках); debug-сборка использует `applicationIdSuffix ".debug"` (`pro.qzarov.qcanva.debug`) для совместной установки рядом с релизным APK.
 - **Спящий режим и вкладки ([`src/tabs/`](../src/tabs/))**:
   - На мобильных устройствах открытые документы и канвасы преобразуются во вкладки, управляемые динамическими хостами (`TabHost.ts`) внутри `<KeepAlive :include="liveHostNames">`.

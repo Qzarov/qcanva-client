@@ -1,4 +1,6 @@
-import { API_BASE, request } from './client';
+import { API_BASE, getAccessToken, request } from './client';
+
+export const MAX_PUBLIC_TEXT_BYTES = 2 * 1024 * 1024;
 
 export type ShareTargetType =
   | 'file'
@@ -224,6 +226,38 @@ export function resolveShareAssetUrl(url: string | null | undefined): string {
   return `${base}/${url}`;
 }
 
+function isHubUrl(url: string): boolean {
+  if (!url) return false;
+  if (url.startsWith('/') && !url.startsWith('//')) return true;
+  try {
+    const baseOrigin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'http://localhost';
+    const target = new URL(url, baseOrigin);
+    const api = new URL(API_BASE, baseOrigin);
+    if (target.origin === api.origin) return true;
+    if (typeof window !== 'undefined' && window.location?.origin && target.origin === window.location.origin) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedPublicTextContentType(rawHeader: string | null): boolean {
+  if (!rawHeader) return true;
+  const mime = rawHeader.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (!mime) return true;
+  if (mime === 'text/html') return false;
+  if (mime.startsWith('text/')) return true;
+  if (mime === 'application/markdown' || mime === 'application/x-markdown' || mime === 'application/octet-stream') {
+    return true;
+  }
+  return false;
+}
+
 export const sharesApi = {
   ensureYandexRef: (path: string, isDir?: boolean) =>
     request<{ id: string; yandexPath: string; isDir: boolean; nativePubUrl: string | null }>('/shares/yandex-ref', {
@@ -321,5 +355,99 @@ export const sharesApi = {
     const query = search.toString();
     const base = API_BASE.replace(/\/$/, '');
     return `${base}/s/${encodeURIComponent(token)}/download${query ? `?${query}` : ''}`;
+  },
+
+  fetchPublicFileText: async (
+    url: string,
+    opts?: { signal?: AbortSignal; maxBytes?: number },
+  ): Promise<string> => {
+    const maxBytes = opts?.maxBytes ?? MAX_PUBLIC_TEXT_BYTES;
+    const internalController = new AbortController();
+    const externalSignal = opts?.signal;
+    const onExternalAbort = () => internalController.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        internalController.abort();
+      } else {
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+
+    const hub = isHubUrl(url);
+    const token = hub ? getAccessToken() : null;
+    const init: RequestInit = hub
+      ? {
+          credentials: 'include',
+          ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
+          signal: internalController.signal,
+        }
+      : {
+          credentials: 'omit',
+          referrerPolicy: 'no-referrer',
+          signal: internalController.signal,
+        };
+
+    try {
+      const response = await fetch(url, init);
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+
+      if (!isAllowedPublicTextContentType(response.headers.get('content-type'))) {
+        internalController.abort();
+        void response.body?.cancel().catch(() => {});
+        throw new Error('Unsupported content type');
+      }
+
+      const rawLength = response.headers.get('content-length');
+      if (rawLength) {
+        const parsedLength = Number(rawLength);
+        if (Number.isFinite(parsedLength) && parsedLength > maxBytes) {
+          internalController.abort();
+          void response.body?.cancel().catch(() => {});
+          throw new Error('File too large');
+        }
+      }
+
+      let text: string;
+      if (response.body && typeof response.body.getReader === 'function') {
+        const reader = response.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let totalBytes = 0;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (!value) continue;
+            totalBytes += value.byteLength;
+            if (totalBytes > maxBytes) {
+              internalController.abort();
+              void reader.cancel().catch(() => {});
+              throw new Error('File too large');
+            }
+            chunks.push(value);
+          }
+        } finally {
+          reader.releaseLock();
+        }
+        const merged = new Uint8Array(totalBytes);
+        let offset = 0;
+        for (const chunk of chunks) {
+          merged.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        text = new TextDecoder('utf-8').decode(merged);
+      } else {
+        text = await response.text();
+        if (new TextEncoder().encode(text).byteLength > maxBytes) {
+          throw new Error('File too large');
+        }
+      }
+      return text.replace(/^\uFEFF/, '');
+    } finally {
+      if (externalSignal) {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+      }
+    }
   },
 };

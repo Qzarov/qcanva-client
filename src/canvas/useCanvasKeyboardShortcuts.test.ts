@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useCanvasKeyboardShortcuts } from './useCanvasKeyboardShortcuts';
 
 const key = (value: string, extra: Partial<KeyboardEventInit> = {}) => new KeyboardEvent('keydown', { key: value, ...extra });
 
 describe('useCanvasKeyboardShortcuts', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
   it('routes editing shortcuts and keeps text fields native', () => {
     const calls = {
       undo: vi.fn(), redo: vi.fn(), copy: vi.fn(), paste: vi.fn(), duplicate: vi.fn(),
@@ -48,7 +50,18 @@ describe('useCanvasKeyboardShortcuts', () => {
     expect(calls.selectAll).toHaveBeenCalledOnce();
     expect(calls.delete).toHaveBeenCalledOnce();
 
-    const inputEvent = key('c', { ctrlKey: true });
+    vi.stubEnv('VITE_QSPACE_LAYOUT_SHORTCUTS_ENABLED', '1');
+    controller.onKeyDown(key('Я', { code: 'KeyZ', ctrlKey: true }));
+    controller.onKeyDown(key('Я', { code: 'KeyZ', metaKey: true, shiftKey: true }));
+    expect(calls.undo).toHaveBeenCalledTimes(2);
+    expect(calls.redo).toHaveBeenCalledTimes(2);
+    controller.onKeyDown(key('м', { ctrlKey: true, shiftKey: true, code: 'KeyV' }));
+    controller.onKeyDown(key('м', { ctrlKey: true, altKey: true, code: 'KeyV' }));
+    expect(calls.paste).toHaveBeenCalledOnce();
+    controller.onKeyDown(key('м', { ctrlKey: true, code: 'KeyV' }));
+    expect(calls.paste).toHaveBeenCalledTimes(2);
+
+    const inputEvent = key('с', { ctrlKey: true, code: 'KeyC' });
     Object.defineProperty(inputEvent, 'target', { value: inputTarget });
     controller.onKeyDown(inputEvent);
     expect(calls.copy).toHaveBeenCalledOnce();

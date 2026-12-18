@@ -799,6 +799,67 @@ describe('photoGridLayout', () => {
       expect(Math.abs(restored9 - scrollInChunk9)).toBeLessThanOrEqual(100);
     });
 
+    it('segments (ratio): boundary inside chunk 1 never mixes own and share tiles in a row', () => {
+      const shareObj = { rootFolderId: 'root', rootName: 'Shared Root', ownerId: 'u-alice', ownerName: 'Alice' };
+      const segments = [
+        { key: 'own', count: 250 },
+        { key: 'root', count: 3, share: { rootFolderId: 'root', rootName: 'Shared Root', ownerName: 'Alice' } },
+      ];
+      const chunk0 = Array.from({ length: FEED_CHUNK_SIZE }, (_, i) => mkItem(i));
+      const chunk1 = [
+        ...Array.from({ length: 50 }, (_, i) => mkItem(FEED_CHUNK_SIZE + i)),
+        ...Array.from({ length: 3 }, (_, i) => mkItem(250 + i, { share: shareObj })),
+      ];
+      const res = computeChunkedLayout({
+        groups: [{ key: '2026-10', title: '2026-10', count: 253 }],
+        units: new Map([
+          ['2026-10', { count: 253, chunks: new Map([[0, chunk0], [1, chunk1]]), segments }],
+        ]),
+        width: 800,
+        rowHeight: 160,
+        gap: 4,
+        collapsedShares: new Set(),
+        aspectMode: 'ratio',
+      });
+      const shareIdx = res.rows.findIndex((r) => r.kind === 'share');
+      expect(shareIdx).toBeGreaterThan(0);
+      for (let i = 0; i < res.rows.length; i++) {
+        const r = res.rows[i]!;
+        if (r.kind !== 'tiles') continue;
+        const shared = (r.tiles ?? []).map((t) => Boolean(t.item.share));
+        expect(new Set(shared).size).toBeLessThanOrEqual(1);
+        if (i < shareIdx) expect(shared.every((x) => !x)).toBe(true);
+        if (i > shareIdx) expect(shared.every((x) => x)).toBe(true);
+      }
+      const ownTiles = res.rows.slice(0, shareIdx).flatMap((r) => r.tiles ?? []);
+      const shareTiles = res.rows.slice(shareIdx + 1).flatMap((r) => r.tiles ?? []);
+      expect(ownTiles).toHaveLength(250);
+      expect(shareTiles).toHaveLength(3);
+    });
+
+    it('segments: unit with no chunk loaded still places the share bar and requests chunk 0', () => {
+      const segments = [
+        { key: 'own', count: 250 },
+        { key: 'root', count: 3, share: { rootFolderId: 'root', rootName: 'Shared Root', ownerName: 'Alice' } },
+      ];
+      const res = computeChunkedLayout({
+        groups: [{ key: '2026-10', title: '2026-10', count: 253 }],
+        units: new Map([['2026-10', { count: 253, chunks: new Map(), segments }]]),
+        width: 800,
+        rowHeight: 160,
+        gap: 4,
+        collapsedShares: new Set(),
+        aspectMode: 'square',
+      });
+      const share = res.rows.find((r) => r.kind === 'share');
+      expect(share).toBeDefined();
+      expect(share!.count).toBe(3);
+      const requested = new Set(
+        res.rows.flatMap((r) => (r.kind === 'placeholder' || r.kind === 'tiles' ? (r.chunkIndexes ?? []) : [])),
+      );
+      expect(requested.has(0)).toBe(true);
+    });
+
     it('anchor on a loaded tile stays unchanged when a later chunk loads', () => {
       const stickyOffset = H1_HEIGHT;
       const before = sq(3000, [0, 1, 2]);
@@ -810,6 +871,73 @@ describe('photoGridLayout', () => {
       const after = sq(3000, [0, 1, 2, 3, 4]);
       const restored = restoreAnchor(after.rows, anchor!, [], stickyOffset);
       expect(restored).toBe(scrollTop);
+    });
+
+    it('segments: share bar is placed before its items arrive', () => {
+      const segments = [
+        { key: 'own', count: 250 },
+        {
+          key: 'root',
+          count: 3,
+          share: { rootFolderId: 'root', rootName: 'Shared Root', ownerName: 'Alice' },
+        },
+      ];
+      const shareObj = {
+        rootFolderId: 'root',
+        rootName: 'Shared Root',
+        ownerId: 'u-alice',
+        ownerName: 'Alice',
+      };
+
+      const chunk0 = Array.from({ length: FEED_CHUNK_SIZE }, (_, i) => mkItem(i));
+      const chunk1 = [
+        ...Array.from({ length: 50 }, (_, i) => mkItem(FEED_CHUNK_SIZE + i)),
+        ...Array.from({ length: 3 }, (_, i) => mkItem(250 + i, { share: shareObj })),
+      ];
+
+      const before = computeChunkedLayout({
+        groups: [{ key: '2026-10', title: '2026-10', count: 253 }],
+        units: new Map([
+          ['2026-10', { count: 253, chunks: new Map([[0, chunk0]]), segments }],
+        ]),
+        width: 800,
+        rowHeight: 160,
+        gap: 4,
+        collapsedShares: new Set(),
+        aspectMode: 'square',
+      });
+
+      const shareBefore = before.rows.find((r) => r.kind === 'share');
+      expect(shareBefore).toBeDefined();
+      expect(shareBefore!.share?.rootFolderId).toBe('root');
+      expect(shareBefore!.count).toBe(3);
+
+      const after = computeChunkedLayout({
+        groups: [{ key: '2026-10', title: '2026-10', count: 253 }],
+        units: new Map([
+          [
+            '2026-10',
+            {
+              count: 253,
+              chunks: new Map([
+                [0, chunk0],
+                [1, chunk1],
+              ]),
+              segments,
+            },
+          ],
+        ]),
+        width: 800,
+        rowHeight: 160,
+        gap: 4,
+        collapsedShares: new Set(),
+        aspectMode: 'square',
+      });
+
+      const shareAfter = after.rows.find((r) => r.kind === 'share');
+      expect(shareAfter).toBeDefined();
+      expect(shareAfter!.top).toBe(shareBefore!.top);
+      expect(after.totalHeight).toBe(before.totalHeight);
     });
   });
 });

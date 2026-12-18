@@ -1916,11 +1916,13 @@ body.resizing * {
     overflow: hidden;
   }
 
-  .dashboard-view .dashboard-shell:not(.dashboard-list-view)[data-mobile-tile-cols='3'] .folder-file-card.has-preview {
+  .dashboard-view .dashboard-shell:not(.dashboard-list-view)[data-mobile-tile-cols='3'] .folder-file-card.has-preview,
+  .dashboard-view .dashboard-shell:not(.dashboard-list-view)[data-mobile-tile-cols='3'] .canvas-card[data-align-row-preview] {
     padding: 5px 5px 7px;
   }
 
-  .dashboard-view .dashboard-shell:not(.dashboard-list-view)[data-mobile-tile-cols='3'] .folder-file-card.has-preview .folder-file-thumb {
+  .dashboard-view .dashboard-shell:not(.dashboard-list-view)[data-mobile-tile-cols='3'] .folder-file-card.has-preview .folder-file-thumb,
+  .dashboard-view .dashboard-shell:not(.dashboard-list-view)[data-mobile-tile-cols='3'] .canvas-card[data-align-row-preview] > .resource-thumb {
     width: 100%;
     height: auto;
     margin-bottom: 6px;
@@ -2016,11 +2018,13 @@ body.resizing * {
     overflow: hidden;
   }
 
-  .dashboard-view .dashboard-shell:not(.dashboard-list-view)[data-mobile-tile-cols='4'] .folder-file-card.has-preview {
+  .dashboard-view .dashboard-shell:not(.dashboard-list-view)[data-mobile-tile-cols='4'] .folder-file-card.has-preview,
+  .dashboard-view .dashboard-shell:not(.dashboard-list-view)[data-mobile-tile-cols='4'] .canvas-card[data-align-row-preview] {
     padding: 4px 4px 6px;
   }
 
-  .dashboard-view .dashboard-shell:not(.dashboard-list-view)[data-mobile-tile-cols='4'] .folder-file-card.has-preview .folder-file-thumb {
+  .dashboard-view .dashboard-shell:not(.dashboard-list-view)[data-mobile-tile-cols='4'] .folder-file-card.has-preview .folder-file-thumb,
+  .dashboard-view .dashboard-shell:not(.dashboard-list-view)[data-mobile-tile-cols='4'] .canvas-card[data-align-row-preview] > .resource-thumb {
     width: 100%;
     height: auto;
     margin-bottom: 4px;

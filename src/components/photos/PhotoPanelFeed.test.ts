@@ -179,18 +179,23 @@ describe('PhotosFeed + PhotoPanel + PhotoViewer', () => {
     });
     itemsMock.mockReset().mockImplementation(async (_p, g) => ({ items: g === '2026-10' ? oct : sep, nextCursor: null }));
     detailsMock.mockReset().mockImplementation(async (id) => mkDetails(all.find((x) => x.fileId === id)!));
-    vi.doMock('../../api/photos', () => ({
-      photosApi: {
-        summary: summaryMock,
-        items: itemsMock,
-        details: detailsMock,
-        albums: vi.fn().mockResolvedValue([]),
-        getPreference: vi.fn().mockResolvedValue(null),
-        putPreference: vi.fn().mockResolvedValue(undefined),
-      },
-      renditionUrl: vi.fn(async (hash: string, size: string) => `blob:${hash}:${size}`),
-      isPhotosMock: () => false,
-    }));
+    vi.doMock('../../api/photos', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('../../api/photos')>();
+      return {
+        ...actual,
+        photosApi: {
+          ...actual.photosApi,
+          summary: summaryMock,
+          items: itemsMock,
+          details: detailsMock,
+          albums: vi.fn().mockResolvedValue([]),
+          getPreference: vi.fn().mockResolvedValue(null),
+          putPreference: vi.fn().mockResolvedValue(undefined),
+        },
+        renditionUrl: vi.fn(async (hash: string, size: string) => `blob:${hash}:${size}`),
+        isPhotosMock: () => false,
+      };
+    });
     vi.doMock('../../api/drive', async (importOriginal) => {
       const actual = await importOriginal<typeof import('../../api/drive')>();
       return { ...actual, driveApi: { getFolder: vi.fn().mockResolvedValue({ folder: { name: 'x' }, path: [] }) } };

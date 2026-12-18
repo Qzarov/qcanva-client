@@ -1175,6 +1175,27 @@ describe('DriveItemsView + DriveItemCard real thumbnails', () => {
     vi.clearAllMocks();
   });
 
+  it.each([undefined, '1'])('uses a local format preview for unsupported files with flag %s', async flag => {
+    vi.stubEnv('VITE_QSPACE_FORMAT_PREVIEWS_ENABLED', flag);
+    try {
+      const item: DriveItem = {
+        kind: 'file', id: 'zip-1', name: 'Archive.zip', mime: 'application/zip', sizeBytes: 100,
+        sortDate: '2026-11-10T10:00:00Z', updatedAt: '2026-11-10T10:00:00Z', ownerId: 'u-1', folderId: 'f-1',
+      };
+      const wrapper = mount(DriveItemsView, {
+        props: { items: [item], viewMode: 'grid', activeFileMenuId: null, phoneActive: false, itemDrivePath: () => undefined },
+      });
+      await flushPromises();
+      expect(driveApi.getThumbLinks).not.toHaveBeenCalled();
+      const preview = wrapper.find('[data-format-preview]');
+      expect(preview.exists()).toBe(flag === '1');
+      if (flag) expect(preview.text()).toContain('ZIP');
+      wrapper.unmount();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('batch-fetches /api/drive/thumbs/links and renders <img> thumbnails with fallback on error', async () => {
     const items: DriveItem[] = [
       {

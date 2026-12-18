@@ -179,17 +179,18 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }
     await expect(page.locator('[data-testid="ruler-tool"]')).not.toBeVisible();
     const dice = page.getByTestId('mobile-plugin-dice');
     const ruler = page.getByTestId('mobile-plugin-ruler');
-    const settings = page.getByTestId('mobile-plugin-settings');
+    const settings = page.locator('.canvas-topbar').getByTestId('mobile-plugin-settings');
     await expect(dice).toBeVisible();
     await expect(ruler).toBeVisible();
     await expect(settings).toBeVisible();
+    await expect(bar.locator("button")).toHaveCount(2);
     await dice.click();
     await expect(page.locator('.dice-panel')).toBeVisible();
     await dice.click();
     await expect(page.locator('.dice-panel')).not.toBeVisible();
     await settings.click();
     await expect(page.locator('.canvas-plugin-panel')).toBeVisible();
-    await settings.click();
+    await page.locator('.canvas-plugin-panel-head button').click();
     await expect(page.locator('.canvas-plugin-panel')).not.toBeVisible();
     await ruler.click();
     await expect(ruler).toHaveAttribute('aria-pressed', 'true');
@@ -201,8 +202,10 @@ test('reader sees the Ruler and view settings but no Dice control', async ({ pag
   await setupMocks(page, { readonly: true, ruler: true, dice: true });
   await page.goto('/canvas/smoke-canvas');
   await expect(page.getByTestId('mobile-plugin-ruler')).toBeVisible();
-  await expect(page.getByTestId('mobile-plugin-settings')).toBeVisible();
   await expect(page.getByTestId('mobile-plugin-dice')).toHaveCount(0);
+  await expect(page.locator('.canvas-topbar-undo, .canvas-topbar-redo')).toHaveCount(0);
+  await page.getByTestId('mobile-plugin-settings').click();
+  await expect(page.locator('.canvas-plugin-panel')).toBeVisible();
 });
 
 for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
@@ -217,6 +220,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }
     await trigger.click();
     await expect(page.locator('.mobile-add-sheet')).not.toBeVisible();
     await expect(menu).toBeVisible();
+    await expect(menu.getByTestId('canvas-plugin-settings')).toBeHidden();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await expect(page.locator('.mobile-plugin-bar')).not.toBeVisible();
     const menuBox = await menu.boundingBox();
@@ -361,6 +365,7 @@ const VIEWPORTS = [
   { width: 390, height: 844, name: '390px portrait' },
   { width: 430, height: 932, name: '430px portrait' },
   { width: 844, height: 390, name: '390px landscape' },
+  { width: 568, height: 320, name: '320px landscape' },
 ];
 
 for (const vp of VIEWPORTS) {
@@ -377,11 +382,26 @@ for (const vp of VIEWPORTS) {
     expect(backBox?.width).toBeGreaterThanOrEqual(36);
     expect(backBox?.height).toBeGreaterThanOrEqual(36);
 
-    // 2. Undo/Redo are present in header
+    // 2. The right-side history controls must leave chat and the bottom bar usable.
     const undoBtn = page.locator('.canvas-topbar-undo');
     const redoBtn = page.locator('.canvas-topbar-redo');
     await expect(undoBtn).toBeVisible();
     await expect(redoBtn).toBeVisible();
+    const chatBtn = page.locator('.canvas-side-chat');
+    await expect(chatBtn).toBeVisible();
+    const [undo, redo, chat] = await Promise.all([undoBtn.boundingBox(), redoBtn.boundingBox(), chatBtn.boundingBox()]);
+    for (const box of [undo!, redo!]) {
+      expect(box.x).toBeGreaterThanOrEqual(vp.width * 0.75);
+      expect(box.x + box.width).toBeLessThanOrEqual(vp.width);
+      expect(box.y).toBeGreaterThanOrEqual(chat!.y + chat!.height);
+    }
+    if (vp.width < vp.height) {
+      expect(Math.abs(undo!.x - redo!.x)).toBeLessThan(1);
+      expect(undo!.y + undo!.height).toBeLessThanOrEqual(redo!.y);
+    } else {
+      expect(undo!.y + undo!.height <= redo!.y || undo!.x + undo!.width <= redo!.x).toBe(true);
+    }
+    await expect(page.locator('.canvas-topbar').getByTestId('mobile-plugin-settings')).toBeVisible();
 
     // 3. Bottom modebar has 4 buttons and fits without horizontal overflow
     const modebar = page.locator('.mobile-modebar');
@@ -393,6 +413,7 @@ for (const vp of VIEWPORTS) {
     expect(modebarBox).toBeTruthy();
     if (modebarBox) {
       expect(modebarBox.width).toBeLessThanOrEqual(vp.width + 1);
+      expect(Math.max(undo!.y + undo!.height, redo!.y + redo!.height)).toBeLessThanOrEqual(modebarBox.y);
     }
 
     // 4. Tap '+' Add button to open the bottom sheet

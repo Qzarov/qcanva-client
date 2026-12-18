@@ -177,8 +177,34 @@
 }
 
 /* Spoiler dialog body. */
-.wl-spoil-item { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--ui-glass-card-bg); text-align: center; font-weight: 700; overflow-wrap: anywhere; }
-.wl-spoil-actions { display: flex; flex-direction: column; gap: 8px; }
+.wl-spoil-modal { position: relative; }
+.ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal.wl-spoil-winter { padding-top: 40px; }
+.wl-spoil-garland { position: absolute; inset: 0 0 auto; }
+.wl-spoil-modal .wl-modal-head { flex-shrink: 0; }
+.wl-spoil-description { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.wl-spoil-hint { margin: 0; color: var(--ui-text-secondary); font-size: 14px; line-height: 1.5; }
+.wl-spoil-item { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.wl-spoil-item svg { flex: none; margin-top: 2px; color: var(--ui-text-secondary); }
+.wl-spoil-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.wl-spoil-actions .ui-button.ui-button--md {
+  border: 1px solid var(--ui-glass-border);
+  border-radius: 12px;
+  background: var(--ui-glass-btn-bg);
+  color: var(--ui-text);
+  padding-inline: 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.wl-spoil-actions .ui-button svg { flex: none; opacity: .8; }
+.wl-spoil-actions .ui-button.ui-button--md:hover { background: var(--ui-glass-btn-hover); }
+.wl-spoil-actions .ui-button.ui-button--md[data-spoil="cancel"] {
+  color: var(--ui-glass-accent-text);
+  background: var(--ui-glass-accent-bg);
+  border-color: var(--ui-glass-accent-border);
+}
+.wl-spoil-actions .ui-button.ui-button--md[data-spoil="cancel"]:hover {
+  background: color-mix(in srgb, var(--ui-glass-accent-bg), var(--color-brands) 12%);
+}
 
 /* Share modal — aligned with UnifiedSharePanel two-section + centered Copy-Link hub. */
 .wl-modal-share {
@@ -878,4 +904,17 @@
   .wl-hot-btn:active,
   .wl-share-tab:active,
   .wl-share-copy-hub:active { transform: none; }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  .wl-spoil-winter .wl-spoil-actions .ui-button {
+    transition: scale 150ms ease-out, translate 150ms ease-out, background-color 180ms ease, border-color 180ms ease;
+  }
+  .wl-spoil-winter .wl-spoil-actions .ui-button:active {
+    scale: .985;
+    transition-duration: 75ms;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .wl-spoil-winter .wl-spoil-actions .ui-button:hover:not(:active) { translate: 0 -1px; }
+  }
 }

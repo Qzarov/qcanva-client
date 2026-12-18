@@ -756,12 +756,14 @@
 /* A picture's or a video's card (QCanva's and Yandex Disk's): the picture
    square across the card's top, the kind's icon and the name under it. Size,
    type and dates are in the hover panel. The list view keeps its one row. */
-.dashboard .dash-grid .folder-file-card.has-preview {
+.dashboard .dash-grid .folder-file-card.has-preview,
+.dashboard .dash-grid .canvas-card[data-align-row-preview] {
   display: flex;
   flex-direction: column;
   padding: 8px 8px 12px;
 }
-.dashboard .dash-grid .folder-file-card.has-preview .folder-file-thumb {
+.dashboard .dash-grid .folder-file-card.has-preview .folder-file-thumb,
+.dashboard .dash-grid .canvas-card[data-align-row-preview] > .resource-thumb {
   position: relative;
   top: auto;
   right: auto;
@@ -772,8 +774,28 @@
   margin-bottom: 10px;
   border-radius: 10px;
 }
-.dashboard .dash-grid .folder-file-card.has-preview .card-title {
+.dashboard .dash-grid .folder-file-card.has-preview .card-title,
+.dashboard .dash-grid .canvas-card[data-align-row-preview] > .card-title {
   margin: 0 4px;
+}
+/* Match the file tile inset instead of extending under the menu button. */
+.dashboard .dash-grid .canvas-card[data-align-row-preview] > :is(.resource-thumb, .card-meta) {
+  margin-right: 0;
+}
+/* Extend the thumbnail renderer's page color into the square margins. */
+.canvas-card[data-align-row-preview] > .resource-thumb-loaded {
+  background-color: #1b1d22;
+}
+:root[data-theme='light'] .canvas-card[data-align-row-preview] > .resource-thumb-loaded {
+  background-color: #f4f4f1;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) .canvas-card[data-align-row-preview] > .resource-thumb-loaded {
+    background-color: #f4f4f1;
+  }
+}
+.dashboard .dash-grid .canvas-card[data-align-row-preview] > .resource-thumb img {
+  object-fit: contain;
 }
 .dashboard .dash-grid .folder-file-card.has-preview .folder-file-meta {
   display: none;

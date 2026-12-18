@@ -190,7 +190,7 @@ function activeShareTokenFromLocation(): string | null {
   }
 }
 
-export async function request<T>(path: string, options: ApiRequestInit = {}): Promise<T> {
+async function requestResponse(path: string, options: ApiRequestInit): Promise<Response> {
   const token = getToken();
   const shareToken = activeShareTokenFromLocation();
   const headers: Record<string, string> = {
@@ -218,6 +218,11 @@ export async function request<T>(path: string, options: ApiRequestInit = {}): Pr
     throw new ApiError(res.status, planErrorText(body) || body?.message || `HTTP ${res.status}`, body ?? {});
   }
 
+  return res;
+}
+
+export async function request<T>(path: string, options: ApiRequestInit = {}): Promise<T> {
+  const res = await requestResponse(path, options);
   // 204/205 and empty bodies (e.g. DELETE /photos/albums/:id) carry no JSON.
   // Drain the empty body stream so Chromium does not report net::ERR_ABORTED on GC.
   if (res.status === 204 || res.status === 205 || res.headers?.get('content-length') === '0') {
@@ -641,6 +646,11 @@ export type TextDocumentMarkdown = HubResponse<'/api/text-documents/{id}/markdow
 export type TextDocumentPutMarkdownBody = HubBody<'/api/text-documents/{id}/markdown', 'put'>;
 export type TextDocumentPutMarkdownResult = HubResponse<'/api/text-documents/{id}/markdown', 'put'>;
 
+/** The Yandex Disk file a document is bound to; the hub sends it to the owner only. */
+export type TextDocumentExternalSource = NonNullable<
+  HubResponse<'/api/text-documents/{id}', 'get'>['document']['externalSource']
+>;
+
 export const textDocuments = {
   list: () => request<{ documents: any[] }>('/text-documents'),
   publicList: () => request<{ documents: any[] }>('/text-documents/public', { skipAuthRedirect: true }),
@@ -690,6 +700,20 @@ export const textDocuments = {
    */
   backlinks: (id: string) =>
     request<{ items: BacklinkItem[] }>(`/text-documents/${id}/backlinks`, { skipAuthRedirect: true }),
+  exportDocument: async (id: string, format: 'pdf' | 'html', signal?: AbortSignal) => {
+    const response = await requestResponse(
+      `/text-documents/${encodeURIComponent(id)}/export/${format}`,
+      { skipAuthRedirect: true, cache: 'no-store', signal },
+    );
+    const header = response.headers.get('X-Document-Revision');
+    const mime = format === 'pdf' ? 'application/pdf' : 'text/html';
+    if (!header || !/^\d+$/.test(header) || response.headers.get('Content-Type')?.split(';')[0] !== mime) {
+      throw new Error('Invalid document export');
+    }
+    const blob = await response.blob();
+    if (!blob.size) throw new Error('Empty document export');
+    return { blob, revision: Number(header) };
+  },
   getMarkdown: (id: string) =>
     request<TextDocumentMarkdown>(`/text-documents/${encodeURIComponent(id)}/markdown`, { skipAuthRedirect: true }),
   putMarkdown: (id: string, payload: TextDocumentPutMarkdownBody) =>
@@ -742,12 +766,33 @@ export const contacts = {
     request<{ suggestions: ContactSuggestion[] }>('/contacts/suggestions/dismiss', { method: 'POST', body: JSON.stringify({ email }) }),
 };
 
+export const oauthConsent = {
+  account: () => request<HubResponse<'/api/auth/me', 'get'>>('/auth/me', { skipAuthRedirect: true }),
+  get: (requestId: string) =>
+    request<HubResponse<'/api/oauth/consent', 'get'>>(`/oauth/consent?requestId=${encodeURIComponent(requestId)}`, {
+      skipAuthRedirect: true,
+    }),
+  decide: (input: HubBody<'/api/oauth/consent', 'post'>) =>
+    request<HubResponse<'/api/oauth/consent', 'post'>>('/oauth/consent', {
+      method: 'POST', body: JSON.stringify(input), skipAuthRedirect: true,
+    }),
+};
+
 export type McpTokenAction = 'read' | 'edit' | 'create' | 'delete' | 'share';
 export type McpTokenResourceType = 'canvas' | 'html-document' | 'text-document' | 'interactive-template';
 export type McpTokenScopeInput =
   | { kind: 'all' }
   | { kind: 'limited'; folders: string[]; resources: { type: McpTokenResourceType; id: string }[] };
+export type McpTokenPatch = {
+  name?: string;
+  actions?: McpTokenAction[];
+  scope?: McpTokenScopeInput;
+  extendByDays?: number;
+  expectedExpiresAt?: string;
+};
 export type McpTokenRecord = {
+  canEdit?: boolean;
+  canExtend?: boolean;
   id: string;
   name: string;
   tokenPrefix: string;
@@ -773,6 +818,8 @@ export const mcpTokens = {
     request<{ token: string; record: McpTokenRecord }>('/mcp-tokens', { method: 'POST', body: JSON.stringify(input) }),
   rename: (id: string, name: string) =>
     request<McpTokenRecord>(`/mcp-tokens/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
+  update: (id: string, patch: McpTokenPatch) =>
+    request<McpTokenRecord>(`/mcp-tokens/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   revoke: (id: string) => request<McpTokenRecord>(`/mcp-tokens/${id}`, { method: 'DELETE' }),
 };
 

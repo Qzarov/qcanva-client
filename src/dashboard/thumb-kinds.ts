@@ -18,12 +18,20 @@ const extension = (name: string) => {
 
 type FileLike = { name: string; mime?: string | null; kind?: string };
 
+/** Untrusted SVG and layered PSD use a raster thumbnail, never the original image. */
+function rasterOnly(file: FileLike) {
+  const ext = extension(file.name);
+  const mime = (file.mime ?? '').toLowerCase();
+  return ext === 'svg' || mime === 'image/svg+xml' ||
+    (import.meta.env.VITE_QSPACE_EXTENDED_THUMBS_ENABLED === '1' && (ext === 'psd' || mime === 'image/vnd.adobe.photoshop'));
+}
+
 export function isVideoFile(file: FileLike): boolean {
   return file.kind === 'video' || Boolean(file.mime?.startsWith('video/')) || VIDEO_EXT.has(extension(file.name));
 }
 
 export function isPictureFile(file: FileLike): boolean {
-  if (isVideoFile(file)) return false;
+  if (rasterOnly(file) || isVideoFile(file)) return false;
   const ext = extension(file.name);
   if (HEIF_EXT.has(ext) || RAW_EXT.has(ext) || IMAGE_EXT.has(ext)) return true;
   return file.kind === 'photo' || (Boolean(file.mime?.startsWith('image/')) && file.mime !== 'image/svg+xml');
@@ -104,13 +112,24 @@ export function isDocumentWithPicture(file: FileLike): boolean {
   return file.mime === 'application/pdf' || file.mime === 'application/epub+zip';
 }
 
+const EXTENDED_PICTURE_EXT = new Set([
+  'svg',
+  'js mjs cjs jsx ts tsx vue svelte py css scss sass less html htm json jsonl xml yaml yml toml sql sh bash zsh php rb go java kt kts rs c h cpp cc cxx hpp cs swift scala lua pl r dart graphql',
+  'mp3 wav flac ogg m4a aac opus oga',
+  'psd',
+].flatMap(group => group.split(' ')));
+
 /** A card with a picture square: pictures, videos, and the documents above. */
-export function hasCardPicture(file: FileLike): boolean {
+export function hasCardPicture(file: FileLike, qDisk = true): boolean {
+  if (qDisk && import.meta.env.VITE_QSPACE_EXTENDED_THUMBS_ENABLED === '1') {
+    if (EXTENDED_PICTURE_EXT.has(extension(file.name)) || rasterOnly(file)) return true;
+  }
   return isPictureFile(file) || isVideoFile(file) || isDocumentWithPicture(file);
 }
 
 /** A picture the browser can show as it is (the fallback when the hub has no card picture). */
 export function isBrowserImage(file: FileLike): boolean {
+  if (rasterOnly(file)) return false;
   const ext = extension(file.name);
   if (BROWSER_IMAGE_EXT.has(ext)) return true;
   return ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/bmp', 'image/avif'].includes(file.mime ?? '');

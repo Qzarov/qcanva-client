@@ -1,5 +1,5 @@
 <template>
-  <div v-if="loading" class="wl-page"><div class="wl-state"><span class="wl-spinner" aria-hidden="true"></span><p>{{ t('wlLoading') }}</p></div></div>
+  <ResourceLoader v-if="loading" />
   <div v-else-if="error || !snapshot" class="wl-page"><div class="wl-state" role="alert"><h1>{{ error || t('wlLoadFailed') }}</h1><UiButton variant="subtle" @click="router.push(backTarget.to)">{{ backTarget.label }}</UiButton></div></div>
   <template v-else>
     <WishlistBoard
@@ -33,6 +33,7 @@
 </template>
 
 <script setup lang="ts">
+import ResourceLoader from '../components/ResourceLoader.vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { wishlists, type WishlistRevealScope, type WishlistSnapshot } from '../api/client';

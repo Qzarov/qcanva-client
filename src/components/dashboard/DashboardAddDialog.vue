@@ -1,10 +1,8 @@
 <template>
-  <!-- "+ Add": 6 square green-glass tiles in a 3x2 grid on top (unfolding their
-       inline step right underneath) + a large Liquid Glass upload dropzone
-       directly below. Always targets props.initialFolderId. -->
   <UiModal
     ref="dialog"
     class="dashboard-modal dashboard-add-dialog"
+    :class="{ 'winter-enabled': winterVisible }"
     backdrop-class="dashboard-add-backdrop"
     :label="t('add')"
     data-add-dialog
@@ -14,8 +12,19 @@
     @dragleave="onModalDragLeave"
     @drop="onModalDrop"
   >
+    <WinterDialogDecor v-if="winterVisible" />
     <header class="dashboard-modal-head dashboard-add-head">
       <h3>{{ t('add') }}</h3>
+      <button
+        type="button"
+        class="dashboard-modal-close winter-toggle"
+        :aria-label="t('winterTheme')"
+        :title="t('winterTheme')"
+        :aria-pressed="winterEnabled"
+        @click="toggleWinter"
+      >
+        <Snowflake :size="19" aria-hidden="true" />
+      </button>
       <button type="button" class="dashboard-modal-close" :aria-label="t('close')" @click="emit('close')">
         <X :size="18" aria-hidden="true" />
       </button>
@@ -44,7 +53,7 @@
     <!-- Inline creation step unfolding cleanly under the 6 tiles. -->
     <Transition :css="false" mode="out-in" @enter="heightTransitionHooks.onEnter" @leave="heightTransitionHooks.onLeave">
       <div v-if="expanded === 'interactive-template'" key="template" class="dashboard-add-expand" data-add-expand="template">
-        <div class="dashboard-add-grid dashboard-add-grid-3">
+        <div class="dashboard-add-grid dashboard-add-grid-4">
           <button type="button" class="dashboard-add-option" data-template-type="dnd-character" :disabled="busy" @click="emit('create-template', 'dnd-character', folderId)">
             <span class="dashboard-add-option-icon" aria-hidden="true"><Swords :size="20" /></span>
             <strong>{{ t('templateDnd') }}</strong>
@@ -142,17 +151,22 @@ import {
   Gift,
   Images,
   LayoutTemplate,
+  Snowflake,
   SquareKanban,
   Swords,
   UploadCloud,
   Workflow,
   X,
 } from '@lucide/vue';
+import { useFrostShake } from '../../composables/useFrostShake';
+import { useWinterTheme } from '../../composables/useWinterTheme';
 import { useI18n, type MessageKey } from '../../composables/useI18n';
 import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
 import { heightTransitionHooks } from '../../dashboard/motion';
 import { checkImportFile, importAccept, type ImportCheck, type ImportKind, type ImportProblem } from '../../dashboard/import-files';
 import UiButton from '../ui/UiButton.vue';
+import WinterDialogDecor from './WinterDialogDecor.vue';
+import './winter-frost.css';
 import UiModal from '../ui/UiModal.vue';
 
 export type AddCreateKind = 'canvas' | 'html-document' | 'text-document';
@@ -182,6 +196,8 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+useFrostShake();
+const { winterEnabled, winterVisible, toggleWinter } = useWinterTheme();
 
 const folderId = computed(() => props.initialFolderId || '');
 
@@ -366,16 +382,73 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.dashboard-add-grid-6 {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+:global(.ui-modal.dashboard-add-dialog[data-add-dialog]) {
+  width: min(800px, 100%);
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
 }
-.dashboard-add-grid-3 {
-  display: grid;
-  /* Four template tiles: a 2x2 block, not 3 + 1. */
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+:global(.ui-modal.dashboard-add-dialog[data-add-dialog].winter-enabled) {
+  padding-top: 40px;
+}
+.dashboard-add-head {
+  margin-bottom: 0;
+  gap: 6px;
+}
+.winter-toggle {
+  margin-inline-start: auto;
+}
+.winter-toggle[aria-pressed="true"] {
+  color: var(--ui-glass-accent-text, var(--color-brands));
+  background: var(--ui-glass-accent-bg, color-mix(in srgb, var(--color-brands) 14%, transparent));
+}
+.dashboard-add-grid-6 {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.dashboard-add-grid-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.dashboard-add-option {
+  aspect-ratio: auto;
+  min-height: 108px;
+}
+@media (max-width: 740px) {
+  .dashboard-add-grid {
+    gap: 8px;
+  }
+  .dashboard-add-option {
+    padding-inline: 4px;
+  }
+  .dashboard-add-option strong {
+    max-width: 100%;
+    font-size: 12px;
+  }
+}
+@media (max-width: 679px) {
+  :global(.ui-modal.dashboard-add-dialog[data-add-dialog]) {
+    gap: 10px;
+  }
+  :global(.ui-modal.dashboard-add-dialog[data-add-dialog].winter-enabled) {
+    padding-top: 28px;
+  }
+  .dashboard-add-head {
+    padding-bottom: 8px;
+  }
+  .dashboard-add-grid-6 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .dashboard-add-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dashboard-add-option {
+    padding-block: 6px;
+    gap: 6px;
+    min-height: 88px;
+  }
+}
+@media (max-width: 349px) {
+  .dashboard-add-grid-6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .dashboard-add-form-actions {
   display: inline-flex;

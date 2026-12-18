@@ -1,6 +1,6 @@
 <template>
   <div ref="pageRef" class="text-doc-page" :class="{ 'is-topbar-hidden': isTopbarHidden }" @scroll.passive="onPageScroll">
-    <div v-if="loading" class="canvas-loading">Loading document...</div>
+    <ResourceLoader v-if="loading" />
     <AccessGate
       v-else-if="accessDenied"
       resource-type="text-document"
@@ -13,6 +13,12 @@
     />
 
     <template v-else>
+      <WinterSnowfall
+        v-if="winterVisible"
+        editor
+        document-edges
+        :style="{ left: outlineIsDesktop && outlinePanelOpen && !(isFileMode && fileLoadError) ? outlineWidth + 'px' : undefined }"
+      />
       <!--
         Title used to live here as an input/span; it's now the page's own
         first element (see .text-doc-title-block inside .text-doc-paper
@@ -39,7 +45,7 @@
         <div class="text-doc-topbar-actions">
           <!-- Outline: first action after Back, visible on mobile/tablet where there is no sidebar -->
           <button
-            v-if="!outlineIsDesktop && viewMode === 'editor' && !(isFileMode && fileLoadError)"
+            v-if="!outlineIsDesktop && !(isFileMode && fileLoadError)"
             type="button"
             class="btn-ghost text-doc-outline-btn"
             :class="{ active: outlinePanelOpen }"
@@ -49,7 +55,7 @@
             @click="toggleOutlinePanel"
           ><ListTree :size="17" aria-hidden="true" /></button>
           <button
-            v-if="canEditContent && viewMode === 'editor'"
+            v-if="canEditContent"
             type="button"
             class="btn-ghost text-doc-undo-btn"
             :disabled="!canUndo"
@@ -58,7 +64,7 @@
             @click="undoEdit"
           ><Undo2 :size="17" aria-hidden="true" /></button>
           <button
-            v-if="canEditContent && viewMode === 'editor'"
+            v-if="canEditContent"
             type="button"
             class="btn-ghost text-doc-redo-btn"
             :disabled="!canRedo"
@@ -66,54 +72,11 @@
             :aria-label="t('redo')"
             @click="redoEdit"
           ><Redo2 :size="17" aria-hidden="true" /></button>
-          <div v-if="!(isFileMode && !fileSource)" class="text-doc-mode-toggle" role="group" :aria-label="t('textDocModeGroupAria')">
-            <button
-              type="button"
-              class="text-doc-mode-btn"
-              :class="{ active: viewMode === 'editor' }"
-              :disabled="sourceSaving"
-              :title="t('textDocModeEditor')"
-              :aria-label="t('textDocModeEditor')"
-              :aria-pressed="viewMode === 'editor'"
-              data-text-doc-mode="editor"
-              @click="setViewMode('editor')"
-            >
-              <FileText :size="15" aria-hidden="true" />
-              <span class="text-doc-mode-label">{{ t('textDocModeEditor') }}</span>
-            </button>
-            <button
-              type="button"
-              class="text-doc-mode-btn"
-              :class="{ active: viewMode === 'source' }"
-              :disabled="sourceSaving"
-              :title="t('textDocModeSource')"
-              :aria-label="t('textDocModeSource')"
-              :aria-pressed="viewMode === 'source'"
-              data-text-doc-mode="source"
-              @click="setViewMode('source')"
-            >
-              <Code2 :size="15" aria-hidden="true" />
-              <span class="text-doc-mode-label">{{ t('textDocModeSource') }}</span>
-            </button>
-          </div>
-          <button
-            v-if="canEditSource && viewMode === 'source'"
-            type="button"
-            class="btn-primary btn-sm text-doc-source-save-btn"
-            :disabled="sourceLoading || Boolean(sourceLoadError) || sourceSaving || !isSourceDirty"
-            :title="t('save')"
-            :aria-label="t('save')"
-            data-text-doc-source-save
-            @click="() => saveMarkdownSource()"
-          >
-            <Save :size="15" aria-hidden="true" />
-            <span class="text-doc-source-save-label">{{ t('save') }}</span>
-          </button>
           <button
             v-if="canImportFile && !fileLoadError"
             type="button"
             class="btn-ghost btn-sm text-doc-file-action-btn"
-            :disabled="loading || Boolean(fileLoadError) || fileConverting || sourceSaving"
+            :disabled="loading || Boolean(fileLoadError) || fileConverting"
             :title="t('markdownImportToQspaceHint')"
             :aria-label="t('markdownImportToQspace')"
             data-text-doc-file-import
@@ -122,16 +85,25 @@
             <FileText :size="15" aria-hidden="true" />
             <span class="text-doc-file-action-label">{{ t('markdownImportToQspace') }}</span>
           </button>
+          <TextDocumentExportMenu
+            v-if="showDocumentExport"
+            :busy="exportingMarkdown || exportingDocument"
+            @markdown="onFileDownload"
+            @export="exportDocument"
+          />
           <button
-            v-if="!isFileMode || Boolean(fileSource)"
+            v-else-if="!isFileMode || Boolean(fileSource)"
             type="button"
             class="btn-ghost text-doc-download-btn"
-            :title="t('download')"
-            :aria-label="t('download')"
+            :title="!showMarkdownExport ? t('download') : t('exportMarkdown')"
+            :aria-label="!showMarkdownExport ? t('download') : t('exportMarkdown')"
+            :disabled="exportingMarkdown"
+            :class="{ 'text-doc-export-md': showMarkdownExport }"
             data-text-doc-file-download
             @click="onFileDownload"
           >
             <Download :size="17" aria-hidden="true" />
+            <span v-if="showMarkdownExport" aria-hidden="true">.md</span>
           </button>
           <!-- Fullscreen width (web only): drops the 920px reading cap so the
                document fills the space beside the outline panel - or the whole
@@ -149,7 +121,7 @@
           <button v-if="!isFileMode && role === 'owner'" class="btn-ghost btn-sm text-doc-access-btn" @click="showShare = !showShare">{{ t('share') }}</button>
           <button v-if="!isFileMode" class="btn-ghost btn-sm text-doc-history-btn" @click="toggleHistory">{{ t('history') }}</button>
           <button
-            v-if="!isFileMode && canEditContent && viewMode === 'editor'"
+            v-if="!isFileMode && canEditContent"
             type="button"
             class="text-doc-sync"
             :class="`text-doc-sync-${syncStatus.kind}`"
@@ -167,6 +139,9 @@
             :file-mode="isFileMode"
             :can-download="!isFileMode || Boolean(fileSource)"
             :can-import="canImportFile"
+            :downloading="exportingMarkdown || exportingDocument"
+            :show-document-export="showDocumentExport"
+            @export="exportDocument"
             @toggle="toggleDocMenu"
             @close="closeDocMenu"
             @share="openAccessFromDocMenu"
@@ -211,7 +186,7 @@
            document that arrived over it, where the honest thing to offer is
            both a new page and the fact that deleting blocks works. -->
       <div
-        v-if="!isFileMode && viewMode === 'editor' && canEditContent && capacityNotice"
+        v-if="!isFileMode && canEditContent && capacityNotice"
         class="text-doc-capacity"
         :class="`text-doc-capacity-${capacityNotice.level}`"
         data-capacity-notice
@@ -255,9 +230,9 @@
       <div ref="docBodyRef" class="text-doc-body">
         <TextDocumentOutline
           v-if="!(isFileMode && fileLoadError)"
-          :is-desktop="outlineIsDesktop && viewMode === 'editor'"
+          :is-desktop="outlineIsDesktop"
           :panel-open="outlinePanelOpen"
-          :mobile-open="outlineMobileOpen && viewMode === 'editor'"
+          :mobile-open="outlineMobileOpen"
           :resizing="outlineResizing"
           :width="outlineWidth"
           :labels="outlineLabels"
@@ -278,10 +253,14 @@
         />
 
       <main ref="docShellRef" class="text-doc-editor-shell" :class="{ 'text-doc-editor-shell--full': fullscreenDoc }">
+        <p v-if="externalSourceNotice" class="text-doc-external-notice" role="status" data-external-source-notice>
+          <span class="text-doc-capacity-icon" v-html="capacityIcon" aria-hidden="true"></span>
+          <span>{{ externalSourceNotice }}</span>
+        </p>
         <article
           ref="docPaperRef"
           class="text-doc-paper"
-          :class="{ readonly: !canEditContent, 'text-doc-paper--source': viewMode === 'source' }"
+          :class="{ readonly: !canEditContent }"
           @click="focusEditor($event)"
           @paste="onEditorPaste"
           @drop="onEditorDrop"
@@ -312,9 +291,9 @@
           />
           <h1 v-else-if="!(isFileMode && !fileSource)" class="text-doc-title-page-readonly" @click.stop>{{ title || t('untitledDocument') }}</h1>
 
-          <div v-if="isFileMode && fileLoadError" class="text-doc-source-error" role="alert" data-text-doc-file-error @click.stop>
-            <p class="text-doc-source-error-text">{{ fileLoadError }}</p>
-            <div class="text-doc-source-error-actions">
+          <div v-if="isFileMode && fileLoadError" class="text-doc-file-error" role="alert" data-text-doc-file-error @click.stop>
+            <p class="text-doc-file-error-text">{{ fileLoadError }}</p>
+            <div class="text-doc-file-error-actions">
               <button v-if="fileSource" type="button" class="btn-ghost btn-sm" data-text-doc-file-retry @click="() => load()">
                 {{ t('retry') }}
               </button>
@@ -327,72 +306,7 @@
             </div>
           </div>
 
-          <template v-else>
-          <div v-if="viewMode === 'source'" class="text-doc-source-pane" data-text-doc-source-pane @click.stop>
-            <div v-if="sourceSaveConflict" class="text-doc-source-conflict" role="alert" data-text-doc-source-conflict>
-              <div class="text-doc-source-conflict-head">
-                <AlertTriangle :size="16" aria-hidden="true" />
-                <strong>{{ t('textDocSourceConflictTitle') }}</strong>
-              </div>
-              <p class="text-doc-source-conflict-body">{{ t('textDocSourceConflictBody') }}</p>
-              <div class="text-doc-source-conflict-actions">
-                <button
-                  type="button"
-                  class="btn-ghost btn-sm text-doc-source-conflict-btn"
-                  :disabled="sourceLoading || sourceSaving"
-                  data-text-doc-source-conflict-reload
-                  @click="onSourceConflictReload"
-                >
-                  <RotateCcw :size="14" aria-hidden="true" />
-                  <span>{{ t('textDocSourceConflictReload') }}</span>
-                </button>
-                <button
-                  type="button"
-                  class="btn-primary btn-sm text-doc-source-conflict-btn"
-                  :disabled="sourceLoading || sourceSaving"
-                  data-text-doc-source-conflict-overwrite
-                  @click="onSourceConflictOverwrite"
-                >
-                  <Save :size="14" aria-hidden="true" />
-                  <span>{{ t('textDocSourceConflictOverwrite') }}</span>
-                </button>
-              </div>
-            </div>
-
-            <p v-if="sourceActionError" class="text-doc-source-alert" role="alert" data-text-doc-source-action-error>
-              {{ sourceActionError }}
-            </p>
-
-            <div v-if="sourceLoading && !sourceHasLoaded" class="text-doc-source-status" data-text-doc-source-loading>
-              {{ t('loadingDots') }}
-            </div>
-
-            <div v-else-if="sourceLoadError && !sourceHasLoaded" class="text-doc-source-error" role="alert" data-text-doc-source-error>
-              <p class="text-doc-source-error-text">{{ sourceLoadError }}</p>
-              <div class="text-doc-source-error-actions">
-                <button type="button" class="btn-ghost btn-sm" data-text-doc-source-retry @click="() => loadMarkdownSource()">
-                  {{ t('retry') }}
-                </button>
-              </div>
-            </div>
-
-            <template v-else>
-              <div v-if="!canEditSource" class="text-doc-source-readonly-hint" data-text-doc-source-readonly>
-                {{ t('textDocSourceReadOnlyHint') }}
-              </div>
-              <textarea
-                ref="sourceTextareaRef"
-                v-model="sourceDraftContent"
-                class="text-doc-source-editor"
-                :readonly="!canEditSource"
-                :aria-label="t('textDocSourceAria')"
-                spellcheck="false"
-                data-text-doc-source-input
-              ></textarea>
-            </template>
-          </div>
-
-          <div v-show="viewMode === 'editor'" class="text-doc-editor-pane">
+          <div v-else class="text-doc-editor-pane">
             <EditorContent v-if="editor" :editor="editor" />
             <!-- LIST NESTING on a phone (list-indent.ts): no Tab on an on-screen
                  keyboard, so the left gutter beside the caret's list item holds
@@ -431,7 +345,6 @@
               </div>
             </Transition>
           </div>
-          </template>
         </article>
 
         <!--
@@ -455,7 +368,6 @@
         -->
         <TextDocumentBacklinks
           v-if="!isFileMode"
-          v-show="viewMode === 'editor'"
           :loaded="backlinksLoaded"
           :expanded="backlinksExpanded"
           :items="backlinks"
@@ -637,9 +549,9 @@
 </template>
 
 <script lang="ts">
+import ResourceLoader from '../components/ResourceLoader.vue';
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { confirmDialog, confirmRestoreRevision, currentAppDialog } from '../composables/appDialog';
-import { currentUploadConflictDialog } from '../composables/uploadConflictDialog';
+import { confirmRestoreRevision } from '../composables/appDialog';
 import { useViewActivity } from '../composables/useViewActivity';
 import { useTab } from '../tabs/tabContext';
 import { useLivenessChecks } from '../tabs/useLivenessChecks';
@@ -676,7 +588,7 @@ import { canMoveCurrentTableLine, moveCurrentTableLine, type TableAxis } from '.
 import { yUndoPluginKey } from 'y-prosemirror';
 import { TextSelection } from '@tiptap/pm/state';
 import * as Y from 'yjs';
-import { accessRequests, ApiError, auth, getCurrentUser, isAuthenticated, setToken, textDocuments, uploadImage, type BacklinkItem, type MentionResolution, type TextDocumentPutMarkdownBody } from '../api/client';
+import { accessRequests, ApiError, auth, getCurrentUser, isAuthenticated, setToken, textDocuments, uploadImage, type BacklinkItem, type MentionResolution, type TextDocumentExternalSource } from '../api/client';
 import { driveApi } from '../api/drive';
 import { getPublicOrigin } from '../api/public-origin';
 import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
@@ -688,6 +600,8 @@ import { useReadOnlyNotice } from '../composables/useReadOnlyNotice';
 import { readNativeResourceCache, writeNativeResourceCache } from '../composables/useNativeResourceCache';
 import { base64ToUint8Array, uint8ArrayToBase64 } from '../text-documents/projection';
 import { hasPendingUpdates, mergeServerState } from '../text-documents/resync';
+import WinterSnowfall from '../components/dashboard/WinterSnowfall.vue';
+import { useWinterTheme } from '../composables/useWinterTheme';
 import { useI18n } from '../composables/useI18n';
 import { useTextDocumentOutline } from '../composables/useTextDocumentOutline';
 import { useTextDocumentSlashMenu } from '../composables/useTextDocumentSlashMenu';
@@ -702,29 +616,32 @@ import AccessRequestDialog from '../components/AccessRequestDialog.vue';
 import AccessGate from '../components/AccessGate.vue';
 import TextDocumentOutline from '../components/TextDocumentOutline.vue';
 import TextDocumentHistoryPanel, { type TextDocumentHistoryLabels } from '../components/TextDocumentHistoryPanel.vue';
+import TextDocumentExportMenu from '../components/TextDocumentExportMenu.vue';
 import TextDocumentMobileMenu from '../components/TextDocumentMobileMenu.vue';
 import TextDocumentBacklinks from '../components/TextDocumentBacklinks.vue';
 import TextDocumentSlashMenu from '../components/TextDocumentSlashMenu.vue';
 import TextDocumentMentionMenu from '../components/TextDocumentMentionMenu.vue';
 import TextDocumentBubbleMenu from '../components/TextDocumentBubbleMenu.vue';
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Code2, Columns3, Copy, Download, ExternalLink, FileText, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, RotateCcw, Rows3, Save, Trash2, Undo2, Unlink } from '@lucide/vue';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, Download, ExternalLink, FileText, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, Rows3, Trash2, Undo2, Unlink } from '@lucide/vue';
+import { handleLayoutShortcut } from '../text-documents/layout-shortcuts';
 import { safeFileName } from '../dashboard/archive';
 import { displayFileName, isMarkdownFile } from '../dashboard/thumb-kinds';
-import { downloadMarkdownBlob, extractMarkdownErrorInfo, renderMarkdownForEditor } from '../documents/markdown-viewer';
+import { markdownMetaEnabled } from '../documents/markdown-meta-enabled';
+import { downloadMarkdownBlob, renderMarkdownForEditor } from '../documents/markdown-viewer';
 import {
   decodeFileSourceKey,
   getMarkdownFileSource,
   restoreMarkdownFileSource,
   type MarkdownViewerItem,
-  type MarkdownViewerSaveOptions,
 } from '../composables/useMarkdownFileSource';
 import BackButton from '../components/BackButton.vue';
 import UiInput from '../components/ui/UiInput.vue';
 import UiTextarea from '../components/ui/UiTextarea.vue';
 
 export default defineComponent({
-  components: { AccountMenu, AccessRequestDialog, AccessGate, BackButton, BubbleMenu, UnifiedSharePanel, TextDocumentOutline, TextDocumentHistoryPanel, TextDocumentMobileMenu, TextDocumentBacklinks, TextDocumentSlashMenu, TextDocumentMentionMenu, TextDocumentBubbleMenu, EditorContent, UiInput, UiTextarea, AlertTriangle, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Code2, Columns3, Copy, Download, ExternalLink, FileText, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, RotateCcw, Rows3, Save, Trash2, Undo2, Unlink },
+  components: { WinterSnowfall, ResourceLoader, AccountMenu, AccessRequestDialog, AccessGate, BackButton, BubbleMenu, UnifiedSharePanel, TextDocumentOutline, TextDocumentHistoryPanel, TextDocumentMobileMenu, TextDocumentExportMenu, TextDocumentBacklinks, TextDocumentSlashMenu, TextDocumentMentionMenu, TextDocumentBubbleMenu, EditorContent, UiInput, UiTextarea, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, Download, ExternalLink, FileText, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, Rows3, Trash2, Undo2, Unlink },
   setup() {
+    const { winterVisible } = useWinterTheme();
     const route = useRoute();
     const router = useRouter();
     const folderId = ref<string | null>(null);
@@ -789,6 +706,35 @@ export default defineComponent({
     const cacheStatus = ref<{ kind: 'refreshing' | 'success' | 'error'; text: string } | null>(null);
     const hydratedFromCache = ref(false);
     let cacheStatusTimeout: ReturnType<typeof setTimeout> | null = null;
+    /** The Yandex Disk .md this document is bound to; only its owner gets it. */
+    const externalSource = ref<TextDocumentExternalSource | null>(null);
+    const externalSourceNotice = computed(() => {
+      switch (externalSource.value?.status) {
+        case 'missing': return t('yandexDocMissing');
+        case 'disconnected': return t('yandexDocDisconnected');
+        case 'error': return t('yandexDocWriteFailed');
+        default: return '';
+      }
+    });
+    // Opening a document makes the hub check the file in the background, after
+    // it has answered: a problem it reports may already be gone. Ask once more.
+    const EXTERNAL_SOURCE_RECHECK_MS = 8000;
+    let externalSourceTimer: ReturnType<typeof setTimeout> | null = null;
+    const stopExternalSourceRecheck = () => {
+      if (externalSourceTimer) clearTimeout(externalSourceTimer);
+      externalSourceTimer = null;
+    };
+    const setExternalSource = (source: TextDocumentExternalSource | null | undefined) => {
+      stopExternalSourceRecheck();
+      externalSource.value = source ?? null;
+      if (!externalSourceNotice.value) return;
+      externalSourceTimer = setTimeout(() => {
+        externalSourceTimer = null;
+        void textDocuments.get(resolvedId.value)
+          .then((res) => { externalSource.value = res.document.externalSource ?? null; })
+          .catch(() => {});
+      }, EXTERNAL_SOURCE_RECHECK_MS);
+    };
     const accessDenied = ref(false);
     const gatePasswordAccessEnabled = ref<boolean | undefined>(undefined);
     const requestingAccess = ref(false);
@@ -873,7 +819,6 @@ export default defineComponent({
     let applyingInitialState = false;
 
     const canEditContent = computed(() => !isFileMode && (role.value === 'owner' || role.value === 'edit'));
-    const canEditSource = computed(() => (isFileMode ? Boolean(fileSource.value?.save) : canEditContent.value));
     const canImportFile = computed(
       () => isFileMode && Boolean(fileSource.value?.openAsDocument) && fileSource.value?.openAsDocumentMode !== 'bind',
     );
@@ -961,7 +906,6 @@ export default defineComponent({
       Array.from(list || []).filter((file) => file.type.startsWith('image/'));
 
     const onEditorPaste = (event: ClipboardEvent) => {
-      if (viewMode.value !== 'editor') return;
       const files = imageFilesFrom(event.clipboardData?.files);
       if (!files.length || !canEditContent.value) return;
       // Let the default paste run for anything that is not an image.
@@ -970,7 +914,6 @@ export default defineComponent({
     };
 
     const onEditorDrop = (event: DragEvent) => {
-      if (viewMode.value !== 'editor') return;
       const files = imageFilesFrom(event.dataTransfer?.files);
       if (!files.length || !canEditContent.value) return;
       event.preventDefault();
@@ -1233,10 +1176,8 @@ export default defineComponent({
     // mobile the link editor is the Teleported bottom sheet, and the in-bubble
     // form is display:none there, so forcing the bubble open would only leave an
     // empty tippy box floating behind the sheet.
-    const bubbleShouldShow = ({ state, from, to }: { state: any; from: number; to: number }) => {
-      if (viewMode.value !== 'editor') return false;
-      return (linkEditorOpen.value && !isMobileEditorLayout()) || shouldShowBubbleMenu(state, from, to);
-    };
+    const bubbleShouldShow = ({ state, from, to }: { state: any; from: number; to: number }) =>
+      (linkEditorOpen.value && !isMobileEditorLayout()) || shouldShowBubbleMenu(state, from, to);
 
     // A native selection menu appears ON SELECTION on both touch (iOS edit menu,
     // Android action bar) AND some desktop browsers (e.g. Yandex on Linux), and
@@ -1269,10 +1210,8 @@ export default defineComponent({
      * shouldShowBubbleMenu is - so the toolbar tracks the cursor moving
      * between cells rather than needing a drag-select first.
      */
-    const tableMenuShouldShow = ({ editor: bubbleEditor }: { editor: Editor }) => {
-      if (viewMode.value !== 'editor') return false;
-      return bubbleEditor.isActive('table');
-    };
+    const tableMenuShouldShow = ({ editor: bubbleEditor }: { editor: Editor }) =>
+      bubbleEditor.isActive('table');
 
     /**
      * TABLE MENU POSITION (front task: anchor to the table, not the cell).
@@ -1995,9 +1934,9 @@ export default defineComponent({
             closeLinkEditorOnDocumentInput();
             return false;
           },
-          keydown: () => {
+          keydown: (view, event) => {
             closeLinkEditorOnDocumentInput();
-            return false;
+            return handleLayoutShortcut(view, event);
           },
           /**
            * Refuses the browser's own "drag this selection" behaviour:
@@ -2075,28 +2014,9 @@ export default defineComponent({
       watch(() => connected.value, (on) => tab.setStatus(on ? 'online' : 'reconnecting'), { immediate: true });
     }
 
-    const viewMode = ref<'editor' | 'source'>('editor');
-    const sourceTextareaRef = ref<HTMLTextAreaElement | null>(null);
-    const sourceLoading = ref(false);
-    const sourceLoadError = ref('');
-    const sourceActionError = ref('');
-    const sourceSaving = ref(false);
-    const sourceSaveConflict = ref(false);
-    const sourceConflictRevision = ref<number | null>(null);
-    const sourceConflictMarkdown = ref<string | null>(null);
-    const sourceConflictCurrentHash = ref('');
-    const sourceSavedContent = ref('');
-    const sourceDraftContent = ref('');
-    const sourceRevision = ref(0);
-    const sourceHasLoaded = ref(false);
-    const sourceLastSavedRevision = ref<number | null>(null);
-    const isSourceDirty = computed(
-      () => canEditSource.value && sourceHasLoaded.value && sourceDraftContent.value !== sourceSavedContent.value,
-    );
-
     watch(
-      [() => pendingUpdatesCount.value, () => viewMode.value === 'source' && isSourceDirty.value],
-      ([count, sourceDirty]) => tab.setUnsent(count > 0 || sourceDirty),
+      () => pendingUpdatesCount.value,
+      (count) => tab.setUnsent(count > 0),
       { immediate: true },
     );
 
@@ -2139,13 +2059,66 @@ export default defineComponent({
       }
     });
 
+    const exportingMarkdown = ref(false);
+    const showDocumentExport = !isFileMode && import.meta.env.VITE_QSPACE_DOCUMENT_EXPORT_ENABLED === '1';
+    const showMarkdownExport = !isFileMode && (showDocumentExport || markdownMetaEnabled());
+    const exportingDocument = ref(false);
+    let exportController: AbortController | undefined;
+    onBeforeUnmount(() => exportController?.abort());
+
+    function hasPendingExportChanges() {
+      return exportNeedsSync() || title.value !== savedTitle.value;
+    }
+
+    async function exportDocument(format: 'pdf' | 'html') {
+      closeDocMenu();
+      if (!showDocumentExport || loading.value || exportingDocument.value || exportingMarkdown.value) return;
+      if (hasPendingExportChanges()) {
+        showToast(t('documentExportPending'), 'info');
+        return;
+      }
+      const documentId = resolvedId.value;
+      const originalTitle = title.value;
+      const controller = new AbortController();
+      exportController = controller;
+      exportingDocument.value = true;
+      try {
+        const result = await textDocuments.exportDocument(documentId, format, controller.signal);
+        if (controller.signal.aborted || documentId !== resolvedId.value) return;
+        if (hasPendingExportChanges() || result.revision < currentRevision.value || originalTitle !== title.value) {
+          showToast(t('documentExportPending'), 'info');
+          return;
+        }
+        const base = safeFileName(originalTitle.replace(/\.(md|markdown|qdoc|pdf|html?)$/i, ''), t('untitledDocument'));
+        const link = document.createElement('a');
+        const url = URL.createObjectURL(result.blob);
+        link.download = `${base}.${format}`;
+        link.href = url;
+        document.body.appendChild(link);
+        try {
+          link.click();
+        } finally {
+          link.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+        }
+      } catch {
+        if (!controller.signal.aborted && documentId === resolvedId.value) showToast(t('documentExportFailed'), 'error');
+      } finally {
+        exportingDocument.value = false;
+        exportController = undefined;
+      }
+    }
+    function exportName(name: string) {
+      const filename = safeFileName(name, t('untitledDocument'));
+      return showMarkdownExport ? filename.replace(/\.(markdown|md|qdoc)$/i, '.md') : filename;
+    }
+    function exportNeedsSync() {
+      return pendingUpdatesCount.value > 0 || Boolean(syncIssue.value);
+    }
+
     async function onFileDownload() {
       if (isFileMode) {
         if (!fileSource.value) return;
-        if (sourceHasLoaded.value && isSourceDirty.value) {
-          downloadMarkdownBlob(sourceDraftContent.value, fileSource.value.name);
-          return;
-        }
         try {
           await fileSource.value.download();
         } catch (err) {
@@ -2153,25 +2126,31 @@ export default defineComponent({
         }
         return;
       }
-      if (sourceHasLoaded.value && isSourceDirty.value) {
-        downloadMarkdownBlob(sourceDraftContent.value, safeFileName(title.value, t('untitledDocument')));
+      if (exportingMarkdown.value) return;
+      if (showMarkdownExport && exportNeedsSync()) {
+        showToast(t('exportMarkdownPending'), 'info');
         return;
       }
+      exportingMarkdown.value = showMarkdownExport;
       try {
         const res = await textDocuments.getMarkdown(resolvedId.value);
-        const filename = safeFileName(title.value || res?.title, t('untitledDocument'));
-        downloadMarkdownBlob(res?.markdown ?? '', filename);
+        if (showMarkdownExport && (exportNeedsSync() || res.revision < currentRevision.value)) {
+          showToast(t('exportMarkdownPending'), 'info');
+          return;
+        }
+        downloadMarkdownBlob(res?.markdown ?? '', exportName(title.value || res?.title));
       } catch (err) {
         showToast(err instanceof Error && err.message ? err.message : t('driveDownloadLinkFailed'), 'error');
+      } finally {
+        exportingMarkdown.value = false;
       }
     }
 
     async function onImportFileAsDocument() {
-      if (!canImportFile.value || !fileSource.value?.openAsDocument || fileConverting.value || sourceSaving.value) return;
+      if (!canImportFile.value || !fileSource.value?.openAsDocument || fileConverting.value) return;
       fileConverting.value = true;
       try {
-        const text = sourceHasLoaded.value ? sourceDraftContent.value : fileLoadedText.value;
-        await fileSource.value.openAsDocument(text, displayFileName(fileSource.value.name) || t('untitledDocument'));
+        await fileSource.value.openAsDocument(fileLoadedText.value, displayFileName(fileSource.value.name) || t('untitledDocument'));
       } catch (err) {
         showToast(err instanceof Error && err.message ? err.message : t('markdownOpenAsDocFailed'), 'error');
       } finally {
@@ -2187,330 +2166,6 @@ export default defineComponent({
       closeDocMenu();
       void onImportFileAsDocument();
     };
-
-    function extractMarkdownErrorPayload(err: unknown): {
-      status?: number;
-      code?: string;
-      currentRevision?: number;
-      currentMarkdown?: string;
-    } {
-      if (!err || typeof err !== 'object') return {};
-      const status = typeof (err as { status?: unknown }).status === 'number'
-        ? (err as { status: number }).status
-        : undefined;
-      const rawBody = (err as { body?: unknown; data?: unknown }).body ?? (err as { data?: unknown }).data;
-      const payload = rawBody && typeof rawBody === 'object' ? (rawBody as Record<string, unknown>) : {};
-      return {
-        status,
-        code: typeof payload.code === 'string' ? payload.code : undefined,
-        currentRevision: typeof payload.currentRevision === 'number' ? payload.currentRevision : undefined,
-        currentMarkdown: typeof payload.currentMarkdown === 'string' ? payload.currentMarkdown : undefined,
-      };
-    }
-
-    let sourceLoadSeq = 0;
-    async function loadMarkdownSource(options?: { preserveDraftOnError?: boolean }) {
-      const seq = ++sourceLoadSeq;
-      sourceLoading.value = true;
-      sourceActionError.value = '';
-      if (!options?.preserveDraftOnError) {
-        sourceLoadError.value = '';
-        sourceHasLoaded.value = false;
-        sourceSaveConflict.value = false;
-        sourceConflictRevision.value = null;
-        sourceConflictMarkdown.value = null;
-        sourceConflictCurrentHash.value = '';
-      }
-      try {
-        if (isFileMode) {
-          if (!fileSource.value) {
-            sourceLoadError.value = t('markdownFileUnavailable');
-            return;
-          }
-          const needsFetch = Boolean(options?.preserveDraftOnError) || !fileLoadedText.value && !sourceHasLoaded.value;
-          const text = needsFetch ? await fileSource.value.loadText() : fileLoadedText.value;
-          if (seq !== sourceLoadSeq) return;
-          fileLoadedText.value = text;
-          sourceSavedContent.value = text;
-          sourceDraftContent.value = text;
-          sourceHasLoaded.value = true;
-          sourceLoadError.value = '';
-          sourceSaveConflict.value = false;
-          sourceConflictRevision.value = null;
-          sourceConflictMarkdown.value = null;
-          sourceConflictCurrentHash.value = '';
-          if (needsFetch) {
-            applyMarkdownHtmlToEditor(text);
-          }
-          if (canEditSource.value) {
-            void nextTick(() => sourceTextareaRef.value?.focus());
-          }
-          return;
-        }
-        const res = await textDocuments.getMarkdown(resolvedId.value);
-        if (seq !== sourceLoadSeq) return;
-        sourceSavedContent.value = res.markdown;
-        sourceDraftContent.value = res.markdown;
-        sourceRevision.value = res.revision;
-        sourceHasLoaded.value = true;
-        sourceLoadError.value = '';
-        sourceSaveConflict.value = false;
-        sourceConflictRevision.value = null;
-        sourceConflictMarkdown.value = null;
-        if (typeof res.title === 'string' && res.title && title.value === savedTitle.value) {
-          title.value = res.title;
-          savedTitle.value = res.title;
-        }
-        if (canEditContent.value) {
-          void nextTick(() => sourceTextareaRef.value?.focus());
-        }
-      } catch (err) {
-        if (seq !== sourceLoadSeq) return;
-        const message = err instanceof Error && err.message ? err.message : t('markdownLoadFailed');
-        if (options?.preserveDraftOnError && sourceHasLoaded.value) {
-          sourceActionError.value = message;
-        } else {
-          sourceLoadError.value = message;
-        }
-      } finally {
-        if (seq === sourceLoadSeq) {
-          sourceLoading.value = false;
-        }
-      }
-    }
-
-    async function saveMarkdownSource(options?: { force?: boolean }): Promise<boolean> {
-      if (!canEditSource.value || sourceSaving.value || sourceLoading.value || Boolean(sourceLoadError.value)) {
-        return false;
-      }
-      if (!options?.force && !isSourceDirty.value) return true;
-      const submittedMarkdown = sourceDraftContent.value;
-      sourceSaving.value = true;
-      sourceActionError.value = '';
-      if (isFileMode) {
-        if (!fileSource.value?.save) {
-          sourceSaving.value = false;
-          return false;
-        }
-        try {
-          if (options?.force) {
-            const saveOpts: MarkdownViewerSaveOptions = {
-              force: true,
-              ...(sourceConflictCurrentHash.value ? { currentHash: sourceConflictCurrentHash.value } : {}),
-            };
-            await fileSource.value.save(submittedMarkdown, saveOpts);
-          } else {
-            await fileSource.value.save(submittedMarkdown);
-          }
-          fileLoadedText.value = submittedMarkdown;
-          sourceSavedContent.value = submittedMarkdown;
-          sourceSaveConflict.value = false;
-          sourceConflictCurrentHash.value = '';
-          sourceActionError.value = '';
-          applyMarkdownHtmlToEditor(submittedMarkdown);
-          showToast(t('markdownSaved'), 'success');
-          return true;
-        } catch (err) {
-          const info = extractMarkdownErrorInfo(err);
-          if (info.status === 409 && info.code === 'hash_mismatch') {
-            sourceSaveConflict.value = true;
-            sourceConflictCurrentHash.value = info.currentHash ?? '';
-            sourceActionError.value = '';
-          } else {
-            sourceActionError.value = err instanceof Error && err.message ? err.message : t('markdownSaveFailed');
-          }
-          return false;
-        } finally {
-          sourceSaving.value = false;
-        }
-      }
-      const applySavedResult = (result: { revision: number; changed?: boolean }) => {
-        sourceSavedContent.value = submittedMarkdown;
-        sourceRevision.value = result.revision;
-        sourceSaveConflict.value = false;
-        sourceConflictRevision.value = null;
-        sourceConflictMarkdown.value = null;
-        sourceActionError.value = '';
-        if (result.changed) {
-          sourceLastSavedRevision.value = result.revision;
-        }
-        showToast(t('markdownSaved'), 'success');
-      };
-      const applySaveError = (err: unknown) => {
-        const info = extractMarkdownErrorPayload(err);
-        if (info.status === 409 && info.code === 'revision_mismatch') {
-          sourceSaveConflict.value = true;
-          sourceConflictRevision.value = info.currentRevision ?? null;
-          sourceConflictMarkdown.value = info.currentMarkdown ?? null;
-          sourceActionError.value = '';
-        } else {
-          sourceActionError.value = err instanceof Error && err.message ? err.message : t('markdownSaveFailed');
-        }
-      };
-      try {
-        const payload: TextDocumentPutMarkdownBody = options?.force
-          ? { markdown: submittedMarkdown }
-          : { markdown: submittedMarkdown, expectedRevision: sourceRevision.value };
-        const result = await textDocuments.putMarkdown(resolvedId.value, payload);
-        applySavedResult(result);
-        return true;
-      } catch (err) {
-        const info = extractMarkdownErrorPayload(err);
-        if (
-          !options?.force
-          && info.status === 409
-          && info.code === 'revision_mismatch'
-          && typeof info.currentRevision === 'number'
-          && typeof info.currentMarkdown === 'string'
-          && info.currentMarkdown === sourceSavedContent.value
-        ) {
-          sourceRevision.value = info.currentRevision;
-          try {
-            const retryResult = await textDocuments.putMarkdown(resolvedId.value, {
-              markdown: submittedMarkdown,
-              expectedRevision: info.currentRevision,
-            });
-            applySavedResult(retryResult);
-            return true;
-          } catch (retryErr) {
-            applySaveError(retryErr);
-            return false;
-          }
-        }
-        applySaveError(err);
-        return false;
-      } finally {
-        sourceSaving.value = false;
-      }
-    }
-
-    function onSourceConflictReload() {
-      if (sourceLoading.value || sourceSaving.value) return;
-      void loadMarkdownSource({ preserveDraftOnError: true });
-    }
-
-    function onSourceConflictOverwrite() {
-      if (sourceLoading.value || sourceSaving.value) return;
-      void saveMarkdownSource({ force: true });
-    }
-
-    let switchingViewMode = false;
-    async function setViewMode(next: 'editor' | 'source') {
-      if (sourceSaving.value) return;
-      if (next === viewMode.value || switchingViewMode) return;
-      if (next === 'source') {
-        closeSlashMenu();
-        cancelMentionMenu();
-        closeLinkEditor();
-        closeLinkActionMenu();
-        outlineMobileOpen.value = false;
-        viewMode.value = 'source';
-        hasCaret.value = false;
-        editor.value?.commands?.blur?.();
-        void loadMarkdownSource();
-        return;
-      }
-      if (isSourceDirty.value) {
-        switchingViewMode = true;
-        try {
-          const confirmed = await confirmDialog({
-            title: t('textDocSourceDiscardTitle'),
-            message: t('textDocSourceDiscardBody'),
-            confirmLabel: t('textDocSourceDiscardConfirm'),
-            cancelLabel: t('cancel'),
-            danger: true,
-          });
-          if (!confirmed) return;
-        } finally {
-          switchingViewMode = false;
-        }
-        sourceDraftContent.value = sourceSavedContent.value;
-        sourceSaveConflict.value = false;
-        sourceConflictRevision.value = null;
-        sourceConflictMarkdown.value = null;
-        sourceConflictCurrentHash.value = '';
-        sourceActionError.value = '';
-      }
-      sourceLoadSeq += 1;
-      viewMode.value = 'editor';
-      if (isFileMode) return;
-      const hadSavedSourceEdit = sourceLastSavedRevision.value !== null;
-      const latestSourceRevision = Math.max(sourceRevision.value, sourceLastSavedRevision.value ?? 0);
-      sourceLastSavedRevision.value = null;
-      if ((sourceHasLoaded.value || hadSavedSourceEdit) && latestSourceRevision > revision.value) {
-        if (connected.value) {
-          resync();
-          void loadMentionResolutions();
-        } else {
-          void load();
-        }
-      } else if (hadSavedSourceEdit) {
-        void loadMentionResolutions();
-      }
-    }
-
-    function onPageKeydown(event: KeyboardEvent) {
-      if (
-        !tab.active.value
-        || viewMode.value !== 'source'
-        || showShare.value
-        || showHistory.value
-        || switchingViewMode
-        || confirmingRouteLeave
-        || Boolean(currentAppDialog?.value)
-        || Boolean(currentUploadConflictDialog?.value)
-      ) return;
-      if (event.altKey || event.shiftKey) return;
-      if ((event.ctrlKey || event.metaKey) && ((event.key || '').toLowerCase() === 's' || event.code === 'KeyS')) {
-        if (canEditSource.value) {
-          event.preventDefault();
-          if (isSourceDirty.value && !sourceSaving.value && !sourceLoading.value && !sourceLoadError.value) {
-            void saveMarkdownSource();
-          }
-        }
-      }
-    }
-
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (viewMode.value === 'source' && isSourceDirty.value) {
-        event.preventDefault();
-        event.returnValue = '';
-      }
-    };
-
-    let confirmingRouteLeave = false;
-    const unregisterLeave = typeof router.beforeEach === 'function'
-      ? router.beforeEach(async (to) => {
-          if (Boolean(tab.key) || !tab.active.value) return true;
-          if (viewMode.value !== 'source') return true;
-          if (
-            (to?.name === 'text-document' &&
-              (to.params?.id === resolvedId.value || (slug.value && to.params?.id === slug.value))) ||
-            (isFileMode && to?.name === 'markdown-file' && to.params?.key === encodedFileKey)
-          ) {
-            return true;
-          }
-          if (sourceSaving.value || confirmingRouteLeave) return false;
-          if (!isSourceDirty.value) return true;
-          confirmingRouteLeave = true;
-          try {
-            const confirmed = await confirmDialog({
-              title: t('textDocSourceDiscardTitle'),
-              message: t('textDocSourceDiscardBody'),
-              confirmLabel: t('textDocSourceDiscardConfirm'),
-              cancelLabel: t('cancel'),
-              danger: true,
-            });
-            if (confirmed) {
-              sourceDraftContent.value = sourceSavedContent.value;
-              return true;
-            }
-            return false;
-          } finally {
-            confirmingRouteLeave = false;
-          }
-        })
-      : null;
 
     const savingVisible = useCalmSaving(() => pendingUpdatesCount.value > 0);
     if (!isFileMode) {
@@ -2553,10 +2208,6 @@ export default defineComponent({
           role.value = 'read';
           const text = await source.loadText();
           fileLoadedText.value = text;
-          sourceSavedContent.value = text;
-          sourceDraftContent.value = text;
-          sourceHasLoaded.value = true;
-          sourceLoadError.value = '';
           applyMarkdownHtmlToEditor(text);
         } catch (err) {
           fileLoadError.value = err instanceof Error && err.message ? err.message : t('markdownLoadFailed');
@@ -2566,7 +2217,6 @@ export default defineComponent({
         return;
       }
       try {
-        if (!hydratedFromCache.value) loading.value = true;
         accessDenied.value = false;
         const res = await textDocuments.get(resolvedId.value);
         writeNativeResourceCache('text-document', [id, res.document.id, res.document.slug || ''], res);
@@ -2577,6 +2227,7 @@ export default defineComponent({
           setImageToken(token, expiresAt);
         }
         markResourceOpened('text-document', res.document.id);
+        setExternalSource(res.document.externalSource);
         slug.value = res.document.slug || null;
         slugInput.value = slug.value || '';
         title.value = res.document.title || 'Untitled document';
@@ -2799,7 +2450,6 @@ export default defineComponent({
     // Keeps a stretched table clear of the window's own right edge.
     const TABLE_BLEED_RIGHT_GUTTER = 32;
     function updateTableBleed(): void {
-      if (viewMode.value !== 'editor') return;
       const body = docBodyRef.value;
       const paper = docPaperRef.value;
       const column = paper?.querySelector('.ProseMirror');
@@ -2823,7 +2473,7 @@ export default defineComponent({
     // The outline panel can move the (fixed-width) column sideways without
     // resizing the body or the shell, which is all the observer watches; and
     // the editor's own `.ProseMirror` element can mount after the paper does.
-    watch([outlineWidth, outlinePanelOpen, outlineIsDesktop, fullscreenDoc, editor, viewMode], () => {
+    watch([outlineWidth, outlinePanelOpen, outlineIsDesktop, fullscreenDoc, editor], () => {
       void nextTick(updateTableBleed);
     });
     onBeforeUnmount(() => tableBleedObserver?.disconnect());
@@ -2919,6 +2569,7 @@ export default defineComponent({
           password,
         });
         setToken(result.token, result.user?.role || 'user', result.user?.accessMode || 'resource-password', result.user);
+        loading.value = true;
         await load();
       } catch (e: any) {
         showToast(e.message || t('accessGateInvalidPassword'), 'error');
@@ -2987,7 +2638,6 @@ export default defineComponent({
         await textDocuments.restoreHistorySnapshot(resolvedId.value, selectedHistory.value.revision);
         selectedHistory.value = null;
         await load();
-        if (viewMode.value === 'source') await loadMarkdownSource();
         await loadHistory();
         showToast('Document restored', 'success');
       } catch (e: any) {
@@ -2999,7 +2649,6 @@ export default defineComponent({
 
     const FOCUS_EDITOR_IGNORE = '[data-tippy-root], .text-doc-table-menu, button, input, textarea, select, label, a';
     function focusEditor(event?: MouseEvent) {
-      if (viewMode.value !== 'editor') return;
       if (!canEditContent.value) {
         if (!isFileMode) notifyReadOnlyEditAttempt();
         return;
@@ -3020,10 +2669,6 @@ export default defineComponent({
     /** Enter from the title field: continues into the body, not below existing content. */
     function focusEditorStart() {
       if (!canEditContent.value) return;
-      if (viewMode.value === 'source') {
-        sourceTextareaRef.value?.focus();
-        return;
-      }
       editor.value?.chain().focus('start').run();
     }
 
@@ -3151,19 +2796,11 @@ export default defineComponent({
           if (cached.stale) cacheStatus.value = { kind: 'refreshing', text: t('refreshingSaved') };
         }
       }
-      if (typeof window !== 'undefined') {
-        window.addEventListener('beforeunload', onBeforeUnload);
-        window.addEventListener('keydown', onPageKeydown);
-      }
       void load();
     });
     onBeforeUnmount(() => {
-      unregisterLeave?.();
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('beforeunload', onBeforeUnload);
-        window.removeEventListener('keydown', onPageKeydown);
-      }
       if (cacheStatusTimeout) clearTimeout(cacheStatusTimeout);
+      stopExternalSourceRecheck();
       disconnect();
       editor.value?.destroy();
       ydoc.destroy();
@@ -3182,7 +2819,6 @@ export default defineComponent({
       if (outlineMobileOpen.value) { closeOutlineMobile(); return true; }
       if (showShare.value) { closeShare(); return true; }
       if (showHistory.value) { closeHistory(); return true; }
-      if (viewMode.value === 'source') { void setViewMode('editor'); return true; }
       if (editor.value?.isFocused || hasCaret.value) {
         editor.value?.commands.blur();
         hasCaret.value = false;
@@ -3208,7 +2844,6 @@ export default defineComponent({
       || mentionOpen.value
       || topbarHovering.value
       || topbarFocusWithin.value
-      || (viewMode.value === 'source' && (isSourceDirty.value || sourceSaving.value || Boolean(sourceSaveConflict.value)))
     ));
     const isTopbarHidden = computed(() => topbarHidden.value && !topbarPinned.value);
 
@@ -3288,7 +2923,9 @@ export default defineComponent({
     });
 
     return {
+      winterVisible,
       t,
+      externalSourceNotice,
       slashOpen,
       pageRef,
       onPageScroll,
@@ -3383,12 +3020,16 @@ export default defineComponent({
       revision,
       currentRevision,
       canEditContent,
-      canEditSource,
       canImportFile,
       isFileMode,
       fileSource,
       fileLoadError,
       fileConverting,
+      showMarkdownExport,
+      exportingMarkdown,
+      exportingDocument,
+      showDocumentExport,
+      exportDocument,
       onFileDownload,
       onImportFileAsDocument,
       downloadFileFromDocMenu,
@@ -3478,22 +3119,6 @@ export default defineComponent({
       restoreSelectedHistory,
       focusEditor,
       focusEditorStart,
-      viewMode,
-      sourceTextareaRef,
-      sourceLoading,
-      sourceLoadError,
-      sourceActionError,
-      sourceSaving,
-      sourceSaveConflict,
-      sourceDraftContent,
-      sourceHasLoaded,
-      isSourceDirty,
-      setViewMode,
-      loadMarkdownSource,
-      saveMarkdownSource,
-      onSourceConflictReload,
-      onSourceConflictOverwrite,
-      onPageKeydown,
       resolvedId,
       slug,
       showToast,

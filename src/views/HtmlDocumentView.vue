@@ -1,6 +1,6 @@
 <template>
   <div class="html-editor-page">
-    <div v-if="loading" class="canvas-loading">Loading document...</div>
+    <ResourceLoader v-if="loading" />
     <AccessGate
       v-else-if="accessDenied"
       resource-type="html-document"
@@ -12,6 +12,7 @@
       @request-access="requestHtmlAccess"
     />
     <template v-else>
+    <WinterSnowfall v-if="winterVisible" editor document-edges />
     <!-- The editors' common top bar (as on text documents and character sheets):
          no strip of its own - Back on the left, the controls float as glass on
          the right. Only the title stays here: an HTML page has no first line
@@ -211,6 +212,8 @@
 </template>
 
 <script lang="ts">
+import { shortcutKey, layoutShortcutsEnabled } from '../utils/shortcutKey';
+import ResourceLoader from '../components/ResourceLoader.vue';
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { confirmRestoreRevision } from '../composables/appDialog';
 import { useRoute, useRouter } from 'vue-router';
@@ -238,6 +241,8 @@ import {
 } from '../html/previewBridge';
 import type { FrameScrollPosition } from '../html/scrollRestoration';
 import type { HtmlVisualOp } from '../html/visualHtmlOps';
+import WinterSnowfall from '../components/dashboard/WinterSnowfall.vue';
+import { useWinterTheme } from '../composables/useWinterTheme';
 import { useI18n } from '../composables/useI18n';
 import { markResourceOpened } from '../composables/useRecentResource';
 import { resolveSyncStatus, useCalmSaving } from '../composables/useCalmSyncStatus';
@@ -250,8 +255,9 @@ import { Code2, Download, Eye, MoreVertical, Save } from '@lucide/vue';
 
 import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 export default defineComponent({
-  components: { AccountMenu, BackButton, HtmlVisualEditor, AccessGate, UnifiedSharePanel, Code2, Download, Eye, MoreVertical, Save },
+  components: { WinterSnowfall, ResourceLoader, AccountMenu, BackButton, HtmlVisualEditor, AccessGate, UnifiedSharePanel, Code2, Download, Eye, MoreVertical, Save },
   setup() {
+    const { winterVisible } = useWinterTheme();
     const route = useRoute();
     const router = useRouter();
     const folderId = ref<string | null>(null);
@@ -410,7 +416,6 @@ export default defineComponent({
 
     async function load() {
       try {
-        if (!hydratedFromCache.value) loading.value = true;
         accessDenied.value = false;
         const res = await htmlDocuments.get(resolvedId.value);
         writeNativeResourceCache('html', [id, res.document.id, res.document.slug || ''], res);
@@ -739,7 +744,8 @@ export default defineComponent({
     }
 
     function onEditorKeydown(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's' && role.value !== 'read') {
+      if (layoutShortcutsEnabled() && (event.altKey || event.shiftKey || event.defaultPrevented)) return;
+      if ((event.ctrlKey || event.metaKey) && shortcutKey(event) === 's' && role.value !== 'read') {
         event.preventDefault();
         void save();
       }
@@ -922,6 +928,7 @@ export default defineComponent({
         });
         setToken(res.token, res.user?.role, res.user?.accessMode || 'resource-password');
         accessDenied.value = false;
+        loading.value = true;
         await load();
       } catch (e: any) {
         showToast(e.message || t('accessGateInvalidPassword'), 'error');
@@ -980,6 +987,7 @@ export default defineComponent({
     });
     return {
       toggleBarMenu, closeBarMenus, tabMode: tabsEnabled(),
+      winterVisible,
       t,
       backTarget,
       title, html, role, viewMode, visibility, allowPublicEdit, listedInPublic, publicHidden, hiddenNote, canEditContent, currentUser, route, loading, accessDenied, gatePasswordAccessEnabled, cacheStatus, isDirty,

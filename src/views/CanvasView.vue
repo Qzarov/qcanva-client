@@ -1,6 +1,6 @@
 <template>
   <div ref="canvasViewRef" class="canvas-view">
-    <div v-if="loading" class="canvas-loading">Loading canvas...</div>
+    <ResourceLoader v-if="loading" />
     <div v-else-if="error" class="canvas-error">
       <div class="error-modal">
         <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="var(--ui-danger)" stroke-width="1.5">
@@ -25,7 +25,7 @@
     />
     <template v-else>
       <!-- Top bar -->
-      <div ref="topbarRef" class="canvas-topbar">
+      <div ref="topbarRef" class="canvas-topbar canvas-header">
         <BackButton :to="backTarget.to" :label="backTarget.label" />
         <input
           v-if="canManageSettings"
@@ -33,38 +33,34 @@
           v-model="title"
           @blur="saveTitle"
           @keydown.enter="($event.target as HTMLInputElement).blur()"
-          placeholder="Untitled"
+          :placeholder="t('untitled')"
         />
-        <span v-else class="topbar-title-ro">{{ title || 'Untitled' }}</span>
+        <span v-else class="topbar-title-ro">{{ title || t('untitled') }}</span>
         <div class="topbar-right">
-          <button v-if="rulerSettings.enabled" data-testid="ruler-tool" class="btn-ghost btn-sm canvas-ruler-button" :class="{active:rulerActive}" :aria-label="t('ruler')" :title="t('ruler')" :aria-pressed="rulerActive" @click="toggleRuler">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 16 13-13 5 5L8 21zM6 13l2 2m1-5 3 3m0-6 2 2m1-5 3 3"/></svg>
-          </button>
-          <!-- Compact status, always visible -->
-          <div v-if="onlineUsers.length > 1" class="online-users">
-            <div
-              v-for="u in otherUsers"
-              :key="u.socketId"
-              class="online-avatar"
-              :style="{ background: u.color }"
-              :title="u.name"
-            >{{ u.name.charAt(0).toUpperCase() }}</div>
+          <div class="canvas-find">
+            <button type="button" class="header-tool find-trigger" :aria-label="t('canvasSearchPlaceholder')" :title="t('canvasSearchPlaceholder')" :aria-expanded="searchOpen" @click="toggleFind">
+              <Search :size="18" />
+            </button>
+            <div v-if="searchOpen" class="canvas-find-panel">
+              <input ref="searchField" v-model.trim="searchQuery" type="search" class="canvas-search-input"
+                :placeholder="t('canvasSearchPlaceholder')" :aria-label="t('canvasSearchPlaceholder')"
+                @input="runCanvasSearch" @keydown.enter.prevent="focusNextSearchResult" />
+              <span v-if="searchQuery" aria-live="polite">{{ searchMatches.length ? searchIndex + 1 : 0 }}/{{ searchMatches.length }}</span>
+              <button type="button" class="header-tool" :aria-label="t('close')" @click="toggleFind"><X :size="16" /></button>
+            </div>
           </div>
-          <span v-if="wsConnected" class="topbar-ws-status" title="Realtime connected">
-            <svg width="8" height="8" viewBox="0 0 8 8"><circle cx="4" cy="4" r="4" fill="var(--ui-success)"/></svg>
-          </span>
           <div class="sync-menu-wrap">
-            <button
-              class="topbar-sync"
-              :class="'topbar-sync-' + syncStatus.kind"
-              :title="syncBadgeTitle"
-              @click="showSyncEvents = !showSyncEvents"
-            >
-              {{ syncStatus.label }}
+            <button class="topbar-sync header-tool" :class="'topbar-sync-' + syncStatus.kind"
+              :aria-label="syncBadgeTitle" :title="syncBadgeTitle" :aria-expanded="showSyncEvents"
+              @click="showSyncEvents = !showSyncEvents">
+              <CloudCheck v-if="syncStatus.kind === 'synced'" :size="18" />
+              <CloudUpload v-else-if="syncStatus.kind === 'saving'" :size="18" />
+              <CloudOff v-else :size="18" />
+              <span>{{ syncStatus.label }}</span>
             </button>
             <div v-if="showSyncEvents" class="sync-events-popover">
               <div class="sync-events-head">
-                <strong>{{ t('syncPopoverTitle') }}</strong>
+                <strong>{{ t('syncPopoverTitle') }} · {{ syncStatus.label }}</strong>
                 <span>r{{ revision }}</span>
               </div>
               <div v-if="syncEvents.length === 0" class="sync-event-empty">{{ t('noLocalSyncEventsYet') }}</div>
@@ -78,95 +74,74 @@
             </div>
           </div>
 
-          <!-- Secondary actions: inline on desktop, dropdown menu on mobile -->
-          <div id="canvas-action-menu" class="topbar-actions" :class="{ open: menuOpen }">
-            <input
-              v-model.trim="searchQuery"
-              class="canvas-search-input"
-              placeholder="Search in canvas"
-              @input="runCanvasSearch"
-              @keydown.enter.prevent="focusNextSearchResult"
-            />
-            <span v-if="searchMatches.length" class="topbar-role">{{ searchIndex + 1 }}/{{ searchMatches.length }}</span>
-            <span v-if="role" class="topbar-role">{{ role }}</span>
-            <button v-if="role === 'owner'" class="btn-ghost btn-sm" @click="toggleShare(); menuOpen = false">
-              {{ t('access') }}
+          <CanvasParticipants :users="otherUsers" :suppress-hover="searchOpen || menuOpen || showSyncEvents" />
+          <button v-if="role === 'owner'" class="header-tool header-access" :aria-label="t('access')" :title="t('access')" @click="toggleShare">
+            <UserPlus :size="16" /><span>{{ t('access') }}</span>
+          </button>
+          <button
+            type="button" class="header-tool mobile-only" data-testid="mobile-plugin-settings"
+            :title="role === 'owner' ? t('plugins') : t('viewSettings')"
+            :aria-label="role === 'owner' ? t('plugins') : t('viewSettings')"
+            :aria-expanded="showPlugins" @click="togglePluginSettings"
+          ><Settings :size="18" /></button>
+          <button class="topbar-menu-btn header-tool" @click="toggleCanvasMenu" :title="t('moreActions')" :aria-label="t('moreActions')" :aria-expanded="menuOpen" aria-controls="canvas-action-menu">
+            <Ellipsis :size="20" />
+          </button>
+          <div v-show="menuOpen" id="canvas-action-menu" class="topbar-actions" :class="{ open: menuOpen }" @click="menuOpen = false">
+            <span v-if="role" class="canvas-role">{{ t(role === 'owner' ? 'owner' : role === 'edit' ? 'canEdit' : 'canView') }}</span>
+            <button v-if="canViewHistory" @click="toggleHistory"><History />{{ t('history') }}</button>
+            <button data-testid="canvas-plugin-settings" @click="togglePluginSettings"><Puzzle />{{ role === 'owner' ? t('plugins') : t('viewSettings') }}</button>
+            <button v-if="fullscreenSupported" class="canvas-fullscreen-button" :aria-pressed="isFullscreen" :disabled="fullscreenBusy" @click="toggleFullscreen">
+              <Minimize v-if="isFullscreen" /><Maximize v-else />{{ isFullscreen ? t('exitFullscreen') : t('fullscreen') }}
             </button>
-            <button class="btn-ghost btn-sm canvas-plugin-settings-action" @click="togglePluginSettings">{{ role === 'owner' ? t('plugins') : t('viewSettings') }}</button>
-            <button v-if="fullscreenSupported" class="btn-ghost btn-sm canvas-fullscreen-button" :aria-label="isFullscreen ? t('exitFullscreen') : t('fullscreen')" :title="isFullscreen ? t('exitFullscreen') : t('fullscreen')" :aria-pressed="isFullscreen" :disabled="fullscreenBusy" @click="toggleFullscreen">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path v-if="isFullscreen" d="M9 3v6H3m12-6v6h6M9 21v-6H3m12 6v-6h6"/><path v-else d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/></svg>
-            </button>
-            <button v-if="canViewHistory" class="btn-ghost btn-sm" @click="toggleHistory(); menuOpen = false">
-              {{ t('history') }}
-            </button>
-            <button class="btn-ghost btn-sm" @click="toggleChat(); menuOpen = false" :title="t('chat')">
-              {{ t('chat') }}
-            </button>
-            <button class="btn-ghost btn-sm canvas-shortcuts-button" @click="showShortcuts = !showShortcuts; menuOpen = false" :title="t('keyboardShortcuts')">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><line x1="6" y1="10" x2="6" y2="10.01"/><line x1="10" y1="10" x2="10" y2="10.01"/><line x1="14" y1="10" x2="14" y2="10.01"/><line x1="18" y1="10" x2="18" y2="10.01"/><line x1="8" y1="14" x2="16" y2="14"/></svg>
-              <span class="topbar-action-label">{{ t('shortcuts') }}</span>
-            </button>
-
-            <!-- Canvas actions (mobile dropdown only — create actions moved to + sheet) -->
+            <button class="canvas-shortcuts-button" @click="showShortcuts = true"><Keyboard />{{ t('keyboardShortcuts') }}</button>
             <div class="topbar-canvas-actions">
-              <span class="topbar-actions-sep"></span>
-              <button class="btn-ghost btn-sm" @click="canvasRef?.resetView(); menuOpen = false">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-                <span>{{ t('resetView') }}</span>
-              </button>
-              <button class="btn-ghost btn-sm" @click="canvasRef?.onExportCanvas(); menuOpen = false">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                <span>{{ t('exportCanvas') }}</span>
-              </button>
-              <button class="btn-ghost btn-sm" @click="copyPublicLink(); menuOpen = false">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                <span>{{ t('copyLink') }}</span>
-              </button>
+              <button @click="canvasRef?.resetView()"><Scan />{{ t('resetView') }}</button>
+              <button @click="canvasRef?.onExportCanvas()"><Download />{{ t('exportCanvas') }}</button>
+              <button @click="copyPublicLink()"><Link2 />{{ t('copyLink') }}</button>
             </div>
           </div>
-
-          <!-- Undo / Redo (mobile header only — desktop uses keyboard / controls panel) -->
-          <button
-            v-if="role !== 'read'"
-            class="canvas-topbar-undo mobile-only"
-            :disabled="!canvasRef?.canUndo"
-            :title="t('undo')"
-            :aria-label="t('undo')"
-            @click="canvasRef?.undo()"
-          >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-2"/></svg>
-          </button>
-          <button
-            v-if="role !== 'read'"
-            class="canvas-topbar-redo mobile-only"
-            :disabled="!canvasRef?.canRedo"
-            :title="t('redo')"
-            :aria-label="t('redo')"
-            @click="canvasRef?.redo()"
-          >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h2"/></svg>
-          </button>
-
-          <AccountMenu v-if="currentUser" />
+          <AccountMenu v-if="currentUser" compact />
           <router-link v-else :to="{ path: '/login', query: { redirect: route.fullPath } }" class="btn-ghost btn-sm topbar-login">{{ t('login') }}</router-link>
 
-          <!-- Overflow menu toggle (mobile only) -->
-          <button class="topbar-menu-btn" @click="toggleCanvasMenu" :title="menuOpen ? 'Close menu' : 'Menu'" :aria-expanded="menuOpen" aria-controls="canvas-action-menu">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>
-          </button>
         </div>
       </div>
 
+      <div
+        v-if="role !== 'read' && !menuOpen && !showPlugins && !addSheetOpen && !showSyncEvents && !searchOpen
+          && !showHistory && !showShare && !chatOpen && !pickingNodeForChat && !diceOpen && !drawMobilePopup"
+        class="canvas-side-history"
+        @pointerdown.stop
+      >
+        <button
+          type="button"
+          class="canvas-topbar-undo"
+          :disabled="!canvasRef?.canUndo"
+          :title="t('undo')"
+          :aria-label="t('undo')"
+          @click="canvasRef?.undo()"
+        >
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-2"/></svg>
+        </button>
+        <button
+          type="button"
+          class="canvas-topbar-redo"
+          :disabled="!canvasRef?.canRedo"
+          :title="t('redo')"
+          :aria-label="t('redo')"
+          @click="canvasRef?.redo()"
+        >
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h2"/></svg>
+        </button>
+      </div>
+
       <!-- Compact plugin actions on phones; canvas tools stay out of the crowded header. -->
-      <div v-if="!menuOpen" class="mobile-plugin-bar mobile-only" role="toolbar" :aria-label="t('plugins')">
+      <div v-if="!menuOpen && !searchOpen && !showSyncEvents && (rulerSettings.enabled || (role !== 'read' && diceEnabled))" class="mobile-plugin-bar mobile-only" role="toolbar" :aria-label="t('plugins')">
         <button v-if="rulerSettings.enabled" data-testid="mobile-plugin-ruler" class="mobile-plugin-btn" :class="{ active: rulerActive }" :title="t('ruler')" :aria-label="t('ruler')" :aria-pressed="rulerActive" @click="toggleRuler">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 16 13-13 5 5L8 21zM6 13l2 2m1-5 3 3m0-6 2 2m1-5 3 3"/></svg>
         </button>
         <button v-if="role !== 'read' && diceEnabled" ref="diceTopbarRef" data-testid="mobile-plugin-dice" class="mobile-plugin-btn" :class="{ active: diceOpen }" :title="t('dice')" :aria-label="t('dice')" :aria-expanded="diceOpen" @click="toggleDice" @pointerdown.stop>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 21 7.2v9.6L12 22 3 16.8V7.2z"/><path d="M12 2 6.4 10.5 12 13.5 17.6 10.5z"/><path d="M6.4 10.5 12 22 17.6 10.5"/></svg>
-        </button>
-        <button data-testid="mobile-plugin-settings" class="mobile-plugin-btn" :class="{ active: showPlugins }" :title="role === 'owner' ? t('plugins') : t('viewSettings')" :aria-label="role === 'owner' ? t('plugins') : t('viewSettings')" :aria-expanded="showPlugins" @click="togglePluginSettings">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.87 2.87-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1.2 1.6V21H10.2v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06-2.87-2.87.06-.06A1.7 1.7 0 0 0 4.6 15 1.7 1.7 0 0 0 3 13.8H3v-3.6h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87L4.2 7.07 7.07 4.2l.06.06A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10.2 3H13.8A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.87 2.87-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.6 1.2h.1v3.6H21A1.7 1.7 0 0 0 19.4 15z"/></svg>
         </button>
       </div>
 
@@ -281,6 +256,15 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/><line v-if="canvasRef?.isSelectedDrawingHidden()" x1="2" y1="2" x2="22" y2="22"/></svg>
         </button>
       </div>
+
+      <button
+        v-if="rulerSettings.enabled" type="button" data-testid="ruler-tool"
+        class="draw-toolbar-toggle canvas-side-ruler" :class="{ active: rulerActive }"
+        :aria-label="t('ruler')" :title="t('ruler')" :aria-pressed="rulerActive"
+        @click.stop="toggleRuler"
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 16 13-13 5 5L8 21zM6 13l2 2m1-5 3 3m0-6 2 2m1-5 3 3"/></svg>
+      </button>
 
       <!-- Drawing toolbar — always available, independent of node selection -->
       <div v-if="role !== 'read'" ref="drawToolbarRef" class="draw-toolbar" @pointerdown.stop @click.stop>
@@ -646,8 +630,19 @@
       </div>
 
       <!-- Chat drawer -->
+      <button
+        v-if="!chatOpen && !pickingNodeForChat && !showHistory && !showShare && !showPlugins && !menuOpen && !addSheetOpen"
+        type="button" class="draw-toolbar-toggle canvas-side-chat"
+        :title="t('chat')" :aria-label="unreadChat ? t('chat') + ' (' + unreadChat + ')' : t('chat')"
+        @click.stop="toggleChat"
+      >
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+          <path d="M7.8 20a9 9 0 1 0-3.9-3.9L2.5 21.5Z"/>
+        </svg>
+        <span v-if="unreadChat" class="canvas-chat-count" aria-hidden="true">{{ unreadChat > 99 ? '99+' : unreadChat }}</span>
+      </button>
       <div v-if="chatOpen" class="chat-drawer">
-        <div class="chat-drawer-head"><span>{{ t('chat') }}</span><button class="chat-drawer-close" @click="chatOpen = false">×</button></div>
+        <div class="chat-drawer-head"><span>{{ t('chat') }}</span><button class="chat-drawer-close" :aria-label="t('close')" @click="chatOpen = false">×</button></div>
         <ChatPanel :messages="chatMessages" :can-post="role !== 'read'" :attached-node="attachedNode" :can-attach="!!canvasRef?.selectedNodeId" @send="onChatSend" @attach-node="onAttachNode" @clear-node="onClearNode" @jump-node="onJumpNode" />
       </div>
 
@@ -712,12 +707,20 @@
         @template-roll="onTemplateRoll"
         @readonly-action="notifyReadOnlyEditAttempt"
         @image-error="onCanvasImageError"
-      />
+      >
+        <template #background>
+          <WinterSnowfall v-if="winterVisible" editor />
+        </template>
+      </CanvasLoader>
     </template>
   </div>
 </template>
 
 <script lang="ts">
+import ResourceLoader from '../components/ResourceLoader.vue';
+import { Search, X, CloudCheck, CloudUpload, CloudOff, UserPlus, Ellipsis, Settings, History, Puzzle, Minimize, Maximize, Keyboard, Scan, Download, Link2 } from '@lucide/vue';
+import CanvasParticipants from '../components/canvas/CanvasParticipants.vue';
+import '../styles/canvas-header.css';
 import { defineComponent, ref, shallowRef, computed, onMounted, onUnmounted, nextTick, watchPostEffect, watch } from 'vue';
 import { confirmRestoreRevision } from '../composables/appDialog';
 import { useRoute, useRouter } from 'vue-router';
@@ -752,6 +755,8 @@ import { useBackHandler } from '../composables/useBackHandler';
 import { useViewActivity } from '../composables/useViewActivity';
 import { useTab } from '../tabs/tabContext';
 import { useLivenessChecks } from '../tabs/useLivenessChecks';
+import WinterSnowfall from '../components/dashboard/WinterSnowfall.vue';
+import { useWinterTheme } from '../composables/useWinterTheme';
 import CanvasLoader from '../components/CanvasLoader.vue';
 import type { CanvasLoaderApi, CanvasTextAlignment } from '../canvas/loaderApi';
 import MobileModebar from '../canvas/MobileModebar.vue';
@@ -773,7 +778,7 @@ interface CanvasChangePayload {
 }
 
 export default defineComponent({
-  components: { CanvasDrawingPanel, CanvasColorMenu, CanvasRulerSettings,AccountMenu, AccessGate, BackButton, UnifiedSharePanel, UiCard, CanvasLoader, ChatPanel, MobileModebar, MobileNodeToolbar, CanvasNodeToolbar },
+  components: { CanvasParticipants, Search, X, CloudCheck, CloudUpload, CloudOff, UserPlus, Ellipsis, Settings, History, Puzzle, Minimize, Maximize, Keyboard, Scan, Download, Link2, WinterSnowfall, ResourceLoader, CanvasDrawingPanel, CanvasColorMenu, CanvasRulerSettings,AccountMenu, AccessGate, BackButton, UnifiedSharePanel, UiCard, CanvasLoader, ChatPanel, MobileModebar, MobileNodeToolbar, CanvasNodeToolbar },
   setup() {
     const route = useRoute();
     const router = useRouter();
@@ -795,6 +800,7 @@ export default defineComponent({
     const { show: showToast } = useToast();
     const { notifyReadOnlyEditAttempt } = useReadOnlyNotice();
     const { t } = useI18n();
+    const { winterVisible } = useWinterTheme();
 
     const copyPublicLink = async () => {
       try {
@@ -924,6 +930,44 @@ export default defineComponent({
     const syncEventStore = createSyncEventStore(5);
     const syncEvents = syncEventStore.events;
     const latestSyncReason = syncEventStore.latestReason;
+    const searchOpen = ref(false);
+    const searchField = ref<HTMLInputElement | null>(null);
+    function toggleFind() {
+      searchOpen.value = !searchOpen.value;
+      if (searchOpen.value) {
+        menuOpen.value = showSyncEvents.value = false;
+        nextTick(() => searchField.value?.select());
+      } else topbarRef.value?.querySelector<HTMLElement>('.find-trigger')?.focus();
+    }
+    function dismissHeader(event: Event) {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (!target.closest('.canvas-find')) searchOpen.value = false;
+      if (!target.closest('.sync-menu-wrap')) showSyncEvents.value = false;
+      if (!target.closest('#canvas-action-menu, .topbar-menu-btn')) menuOpen.value = false;
+    }
+    function onHeaderEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      const trigger = searchOpen.value ? '.find-trigger' : menuOpen.value ? '.topbar-menu-btn' : showSyncEvents.value ? '.topbar-sync' : '';
+      if (!trigger) return;
+      event.stopPropagation();
+      event.preventDefault();
+      searchOpen.value = menuOpen.value = showSyncEvents.value = false;
+      topbarRef.value?.querySelector<HTMLElement>(trigger)?.focus();
+    }
+    watch(menuOpen, open => {
+      if (open) nextTick(() => topbarRef.value?.querySelector<HTMLElement>('#canvas-action-menu button:not(:disabled)')?.focus());
+    });
+    onMounted(() => {
+      document.addEventListener('pointerdown', dismissHeader, true);
+      document.addEventListener('focusin', dismissHeader, true);
+      window.addEventListener('keydown', onHeaderEscape, true);
+    });
+    onUnmounted(() => {
+      document.removeEventListener('pointerdown', dismissHeader, true);
+      document.removeEventListener('focusin', dismissHeader, true);
+      window.removeEventListener('keydown', onHeaderEscape, true);
+    });
     const searchQuery = ref('');
     const searchMatches = ref<string[]>([]);
     const searchIndex = ref(0);
@@ -1117,9 +1161,8 @@ export default defineComponent({
     });
 
     const otherUsers = computed(() => {
-      return onlineUsers.value.filter((_u) => {
-        return true;
-      });
+      const ownSocket = getRulerActor?.()?.socketId;
+      return onlineUsers.value.filter(user => !ownSocket || user.socketId !== ownSocket);
     });
 
     const remoteCursorsArray = computed(() => {
@@ -1137,6 +1180,8 @@ export default defineComponent({
     // Chat
     const chatOpen = ref(false);
     const chatMessages = ref<any[]>([]);
+    const unreadChat = ref(0);
+    watch(chatOpen, open => { if (open) unreadChat.value = 0; });
 
     const openChat = async () => {
       // close other right-side panels to avoid overlap, then open + load history
@@ -1144,10 +1189,9 @@ export default defineComponent({
       showHistory.value = false;
       chatOpen.value = true;
       try {
-        const liveBuffer = [...chatMessages.value];
         const history = await canvasApi.getMessages(resolvedId.value);
         const ids = new Set(history.map((m: any) => m.id));
-        chatMessages.value = [...history, ...liveBuffer.filter((m: any) => !ids.has(m.id))];
+        chatMessages.value = [...history, ...chatMessages.value.filter(m => !ids.has(m.id))];
       } catch { /* ignore */ }
     };
     const toggleChat = () => {
@@ -1156,7 +1200,9 @@ export default defineComponent({
     };
 
     onChatMessage((m) => {
-      if (!chatMessages.value.some((x) => x.id === m.id)) chatMessages.value = [...chatMessages.value, m];
+      if (chatMessages.value.some(x => x.id === m.id)) return;
+      chatMessages.value = [...chatMessages.value, m];
+      if (!chatOpen.value && m.userId !== currentUser.value?.id) unreadChat.value++;
     });
     onChatError((_e) => { /* no-op: errors are server-enforced, no toast needed */ });
 
@@ -1325,6 +1371,7 @@ export default defineComponent({
           return;
         }
         if (canvasData.value) {
+          loading.value = false;
           cacheStatus.value = { kind: 'error', text: t('failedRefreshCached') };
           return;
         }
@@ -1373,6 +1420,7 @@ export default defineComponent({
         });
         setToken(res.token, res.user?.role, res.user?.accessMode || 'resource-password');
         accessDenied.value = false;
+        loading.value = !canvasData.value;
         await load();
       } catch (e: any) {
         showToast(e.message || t('accessGateInvalidPassword'), 'error');
@@ -2027,7 +2075,7 @@ export default defineComponent({
       }
       const openPanel = [
         showEmbedPicker, showDocPicker, templateImportOpen, showShortcuts, showPlugins,
-        addSheetOpen, menuOpen, diceOpen, showSyncEvents, showShare, showHistory, chatOpen,
+        searchOpen, addSheetOpen, menuOpen, diceOpen, showSyncEvents, showShare, showHistory, chatOpen,
       ].find((panel) => panel.value);
       if (openPanel) {
         openPanel.value = false;
@@ -2160,6 +2208,7 @@ export default defineComponent({
     return {
       ruler,rulerActive,rulerSettings,rulerMeasurements,rulerSettingsBusy,toggleRuler,closeRuler,saveRulerSettings,
       t,
+      winterVisible,
       route, backTarget, canvasViewRef, topbarRef, nodeToolbarRef, drawToolbarRef, canvasRef, modebarRef, aligns,
       drawColorPickerOpen, drawMobilePopup, drawDesktopPopup, colorAnchor,
       loading, error, accessDenied, gatePasswordAccessEnabled, cacheStatus, requestingAccess, accessRequestSent,
@@ -2172,7 +2221,7 @@ export default defineComponent({
       slug, slugInput, savingSlug, saveSlug,
       allowPublicEdit, listedInPublic, publicHidden, canManageSettings, setAllowPublicEdit, setListedInPublic, slugError,
       passwordAccessEnabled, passwordAccessPassword, passwordAccessRole, savePasswordAccess,
-      searchQuery, searchMatches, searchIndex, runCanvasSearch, focusNextSearchResult,
+      searchOpen, searchField, toggleFind, searchQuery, searchMatches, searchIndex, runCanvasSearch, focusNextSearchResult,
       isAuthenticated, isAdmin, currentUser, canViewHistory,
       wsConnected, onlineUsers, otherUsers, remoteCursorsArray, revision, isResyncing, pendingOpsCount,
       showHistory, historyItems, historyLoading, historyError, historyAccess, hasMoreHistory,
@@ -2195,10 +2244,41 @@ export default defineComponent({
       toggleDrawPanel,
       diceToolbarRef, diceTopbarRef, diceOpen, diceSides, diceCount, diceModifier, toggleDice, rollDice, diceEnabled,
       openMobileAddSheet, closeMobileSheets, onMobileModeChange,
-      chatOpen, chatMessages, toggleChat, onChatSend, onTemplateRoll,
+      chatOpen, chatMessages, unreadChat, toggleChat, onChatSend, onTemplateRoll,
       attachedNode, onAttachNode, onClearNode, onJumpNode, pickingNodeForChat, onCancelPickNode,
       imageToken, onCanvasImageError, resolvedId,
     };
   },
 });
 </script>
+
+<style scoped>
+.canvas-side-ruler,
+.canvas-side-chat {
+  position: absolute;
+  z-index: 119;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.canvas-side-ruler { left: 12px; top: calc(50% - 48px); }
+.canvas-side-chat { right: calc(12px + env(safe-area-inset-right, 0px)); }
+.draw-toolbar { align-items: center; }
+.canvas-chat-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 12px;
+  background: var(--ui-text);
+  color: var(--ui-page);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+}
+@media (max-width: 640px), (max-height: 500px) and (orientation: landscape) {
+  .canvas-side-ruler { display: none; }
+  .canvas-side-chat { top: var(--side-chat-center, 50%); width: 44px; height: 44px; }
+  .chat-drawer { z-index: 203; }
+}
+</style>

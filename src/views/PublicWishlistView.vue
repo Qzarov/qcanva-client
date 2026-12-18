@@ -1,5 +1,5 @@
 <template>
-  <div v-if="loading" class="wl-page"><div class="wl-state"><span class="wl-spinner" aria-hidden="true"></span><p>{{ t('wlLoading') }}</p></div></div>
+  <ResourceLoader v-if="loading" />
   <div v-else-if="notFound" class="wl-page"><div class="wl-state" role="alert" data-testid="wl-not-found"><h1>{{ t('wlPublicNotFound') }}</h1></div></div>
   <div v-else-if="error || !snapshot" class="wl-page"><div class="wl-state" role="alert"><h1>{{ error || t('wlLoadFailed') }}</h1><UiButton variant="subtle" @click="load()">{{ t('wlRetry') }}</UiButton></div></div>
   <WishlistBoard
@@ -29,6 +29,7 @@
 </template>
 
 <script setup lang="ts">
+import ResourceLoader from '../components/ResourceLoader.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { ApiError, wishlists, type WishlistPublicSnapshot } from '../api/client';

@@ -190,6 +190,7 @@
 - Consumes (хаб): `sources`, `FeedSummaryResponse.yandex`, `FeedGroupSub.segments`, `FeedItem.source/previewSrc/thumbUrl`, `POST /yandex-disk/media/lookup`, `GET /yandex-disk/media/search`.
 - Produces:
   - `FeedParams.sources?: Array<'qspace' | 'yandex'>` — сериализуется как `sources=qspace,yandex`.
+  - Решение исполнителя 2026-12-10 (хаб, спека 5.2): сегменты в сводке и порядок «сначала свои» в `/items` хаб включает **только при явном `sources`**; без параметра — прежний ответ. Поэтому клиент C2 передаёт `sources` **всегда**: `['qspace','yandex']` там, где подмешивается Яндекс, иначе `['qspace']`.
   - `photosApi.summary(p)` → `{ groups; yandex?: { state: 'disconnected'|'idle'|'indexing'|'ready'|'error'; indexed: number; lastFullAt: string | null } }`.
   - `thumbSrcFor(item: FeedItem): string | null` в `photos.ts`: `previewSrc` (Яндекс) → абсолютный URL через `resolveDownloadUrl`; `thumbUrl` (свои) → то же, без запроса токенов; иначе — `null` (лента берёт `renditionUrl`).
   - `yandexDisk.lookupMedia(paths: string[]): Promise<FeedItem[]>`, `yandexDisk.searchMedia(q: string, limit?: number): Promise<FeedItem[]>`.
@@ -208,7 +209,7 @@
 - Consumes: Task 7; Task 1 `UnitData.segments`.
 - Produces:
   - Когда `isPhotoSectionWithYandex` и Яндекс подключён — `params.sources = ['qspace','yandex']`; `supplementaryItems` для этого раздела больше не передаётся; `useYandexMediaLibrary` при открытии галереи не грузится. Альбомы с Яндексом (`albumYandexFeedItems`) и «Избранное» — как раньше (через `supplementaryItems`).
-  - `UnitData.segments` заполняется из сводки; раскладка — по правилу Task 1 для сегментов.
+  - `UnitData.segments` заполняется из сводки; раскладка — по правилу Task 1 для сегментов. Во всех разделах ленты запросы `summary`/`items` идут с явным `sources` (см. Task 7), иначе хаб не отдаёт сегменты.
   - Яндекс-элементы ленты идут через тот же планировщик и `thumbSrcFor` (без `noReferrer`: адрес хаба).
   - Удалить ставшие мёртвыми `mergeFeedGroups`, слияние в `filteredItemsMap`, `isGatedExternalPreviewUrl`-ветки, если они больше нигде не нужны (проверить поиском).
 
