@@ -119,6 +119,61 @@ describe('DashboardSidebar', () => {
     expect(wrapper.get('.dashboard-sidebar-version').text()).toContain('QCanva v2.2');
   });
 
+  describe('sidebar navigation flag', () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('keeps the original Q Space tree when disabled', () => {
+      vi.stubEnv('VITE_QSPACE_SIDEBAR_NAV_ENABLED', '0');
+      const wrapper = mountSidebar();
+      expect(wrapper.find('[data-sidebar-home-disclosure]').exists()).toBe(false);
+      expect(wrapper.get('[data-tree-key="root:qspace"]').text()).toContain('Q Space');
+      expect(wrapper.get('[data-home-link]').text()).toContain('Home');
+      expect(wrapper.get('[data-dashboard-section="public"]').attributes('aria-label')).toBe('Public');
+    });
+
+    it('puts the public section after albums and moves folders one level up', async () => {
+      vi.stubEnv('VITE_QSPACE_SIDEBAR_NAV_ENABLED', '1');
+      useI18n().setLocale('ru');
+      const wrapper = mountSidebar();
+      expect(wrapper.find('[data-tree-key="root:qspace"]').exists()).toBe(false);
+      const keys = wrapper.findAll('[data-tree-key]').map(el => el.attributes('data-tree-key'));
+      expect(keys.filter(key => key?.startsWith('qspace:') || key === 'root:clouds' || key === 'root:albums' || key === 'trash'))
+        .toEqual([
+          'qspace:shared', 'qspace:my-links', 'qspace:home', 'root:clouds', 'root:albums', 'qspace:public', 'trash',
+        ]);
+      expect(wrapper.get('[data-home-link]').text()).toContain('Q Storage');
+      const depth = (selector: string) => (wrapper.get(selector).element as HTMLElement).style.getPropertyValue('--depth');
+      expect(depth('[data-home-link]')).toBe('0');
+      expect(depth('[data-dashboard-folder="project"]')).toBe('1');
+      expect(depth('[data-dashboard-folder="project-child"]')).toBe('2');
+      const publicRow = wrapper.get('[data-dashboard-section="public"]');
+      expect(publicRow.text()).toContain('Публичные материалы');
+      expect(depth('[data-dashboard-section="public"]')).toBe('0');
+      await publicRow.trigger('click');
+      expect(wrapper.emitted('select')?.[0]).toEqual([{ kind: 'public' }]);
+    });
+
+    it('separates navigation clicks from independent Home and Q Storage disclosures', async () => {
+      vi.stubEnv('VITE_QSPACE_SIDEBAR_NAV_ENABLED', '1');
+      const wrapper = mountSidebar({ mobileOpen: true });
+      await wrapper.get('[data-sidebar-home-disclosure]').trigger('click');
+      expect(wrapper.find('[data-dashboard-section="shared"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="sidebar-my-links"]').exists()).toBe(false);
+      expect(wrapper.find('[data-dashboard-folder="project"]').exists()).toBe(true);
+      await wrapper.get('[data-home-disclosure]').trigger('click');
+      expect(wrapper.find('[data-dashboard-folder="project"]').exists()).toBe(false);
+      expect(wrapper.find('[data-dashboard-section="public"]').exists()).toBe(true);
+      await wrapper.get('[data-sidebar-home-disclosure]').trigger('click');
+      expect(wrapper.find('[data-dashboard-section="shared"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="sidebar-my-links"]').exists()).toBe(true);
+      expect(wrapper.find('[data-dashboard-folder="project"]').exists()).toBe(false);
+      expect(wrapper.emitted('select')).toBeUndefined();
+      await wrapper.get('[data-sidebar-home-btn]').trigger('click');
+      await wrapper.get('[data-home-link]').trigger('click');
+      expect(wrapper.emitted('select')).toEqual([[{ kind: 'recent' }], [{ kind: 'home' }]]);
+    });
+  });
+
   it('renders unified tree without Storage wrapper or RU button in header', async () => {
     const wrapper = mountSidebar({ activeSection: { kind: 'home' } });
 
