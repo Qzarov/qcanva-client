@@ -3925,6 +3925,12 @@ onBeforeUnmount(() => {
   min-height: 0;
   height: 100%;
   color: var(--ui-text);
+  --pf-placeholder: var(--ui-surface-subtle, rgba(255, 255, 255, 0.05));
+}
+/* In the light theme --ui-surface-subtle is almost the page colour, so tiles
+   waiting for a preview were invisible and a slow feed looked empty. */
+:root[data-theme='light'] .pf {
+  --pf-placeholder: color-mix(in srgb, var(--ui-text) 8%, var(--ui-page));
 }
 .pf-yandex-stack {
   position: absolute;
@@ -4308,7 +4314,7 @@ onBeforeUnmount(() => {
   z-index: 0;
   width: 100%;
   height: 100%;
-  background-color: var(--ui-surface-subtle, rgba(255, 255, 255, 0.05));
+  background-color: var(--pf-placeholder);
   background-position: center;
   background-repeat: no-repeat;
 }
@@ -4332,9 +4338,9 @@ onBeforeUnmount(() => {
   border-radius: 2px;
   background: linear-gradient(
     110deg,
-    var(--ui-surface-subtle, rgba(255, 255, 255, 0.04)) 25%,
-    color-mix(in srgb, var(--ui-surface-subtle, rgba(255, 255, 255, 0.04)) 72%, rgba(255, 255, 255, 0.12)) 50%,
-    var(--ui-surface-subtle, rgba(255, 255, 255, 0.04)) 75%
+    var(--pf-placeholder) 25%,
+    color-mix(in srgb, var(--pf-placeholder) 72%, rgba(255, 255, 255, 0.12)) 50%,
+    var(--pf-placeholder) 75%
   );
   background-size: 200% 100%;
   animation: pf-shimmer 1.6s ease-in-out infinite;
