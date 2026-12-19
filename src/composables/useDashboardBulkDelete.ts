@@ -1,7 +1,9 @@
 import { useActivityJournal } from './useActivityJournal';
+import { prepareDeleteFeedback } from './deleteFeedback';
 import { useI18n } from './useI18n';
 
 export function useDashboardBulkDelete<TItem, TDrive, TYandex>(options: {
+  getFeedbackKeys?: (items: readonly TItem[], files: readonly TDrive[], yandex: readonly TYandex[]) => string[];
   getItems: () => readonly TItem[];
   getDriveFiles: () => readonly TDrive[];
   getYandexFiles: () => readonly TYandex[];
@@ -21,10 +23,13 @@ export function useDashboardBulkDelete<TItem, TDrive, TYandex>(options: {
     const driveFiles = options.getDriveFiles();
     const yandex = options.getYandexFiles();
     const skipped = options.getSkippedCount();
+    const total = items.length + driveFiles.length + yandex.length;
+    if (!total) return;
+    const keys = options.getFeedbackKeys?.(items, driveFiles, yandex);
     const confirmed = await options.confirm({ items: items.length, driveFiles: driveFiles.length, yandex: yandex.length, skipped });
     if (!confirmed) return;
 
-    const total = items.length + driveFiles.length + yandex.length;
+    const feedback = prepareDeleteFeedback(keys);
     const deletedItems: TItem[] = [];
     const deletedDriveFiles: TDrive[] = [];
     const deletedYandex: TYandex[] = [];
@@ -60,6 +65,12 @@ export function useDashboardBulkDelete<TItem, TDrive, TYandex>(options: {
       }
     };
 
+    const finish = async () => {
+      // Requests run sequentially and stop at the first failure or cancellation.
+      if (done) feedback(keys?.slice(0, done));
+      await options.afterSuccess({ items: deletedItems, driveFiles: deletedDriveFiles, yandex: deletedYandex });
+    };
+
     try {
       await options.runAction(async () => {
         for (const item of items) {
@@ -86,6 +97,7 @@ export function useDashboardBulkDelete<TItem, TDrive, TYandex>(options: {
         const msg = error instanceof Error && error.message ? error.message : undefined;
         journal.failTask(taskId, msg);
       }
+      if (done) await finish();
       throw error;
     }
 
@@ -93,11 +105,7 @@ export function useDashboardBulkDelete<TItem, TDrive, TYandex>(options: {
       journal.completeTask(taskId, progressDetail());
     }
 
-    await options.afterSuccess({
-      items: deletedItems,
-      driveFiles: deletedDriveFiles,
-      yandex: deletedYandex,
-    });
+    await finish();
   };
 
   return { bulkDelete };

@@ -1,0 +1,26 @@
+[
+  {
+    "kind": "news",
+    "art": "orbit",
+    "ru": { "title": "Публичные материалы теперь отдельно", "body": "Откройте «Публичные материалы» под альбомами в боковом меню. Здесь можно посмотреть свои публикации или найти работы других пользователей." },
+    "en": { "title": "Public resources have a new home", "body": "Open Public resources below Albums in the sidebar. Browse your own publications or explore other people’s work." }
+  },
+  {
+    "kind": "update",
+    "art": "pages",
+    "ru": { "title": "Сохраните документ в PDF или HTML", "body": "Откройте меню экспорта в текстовом документе. Выберите PDF для печати или HTML, чтобы открыть копию в браузере." },
+    "en": { "title": "Save a document as PDF or HTML", "body": "Open the export menu in a text document. Choose PDF for printing or HTML to open a copy in your browser." }
+  },
+  {
+    "kind": "message",
+    "art": "keys",
+    "ru": { "title": "Горячие клавиши на любой раскладке", "body": "Нажмите Ctrl+K или ⌘K на главной, чтобы начать поиск. Переключаться на английскую раскладку больше не нужно." },
+    "en": { "title": "Shortcuts across keyboard layouts", "body": "Press Ctrl+K or ⌘K on Home to start a search. No need to switch to an English keyboard layout." }
+  },
+  {
+    "kind": "update",
+    "art": "folder",
+    "ru": { "title": "Ваши папки в Q Storage", "body": "Раскройте Q Storage в боковом меню, чтобы перейти к нужной папке. Нажмите на название раздела, чтобы увидеть корень хранилища." },
+    "en": { "title": "Your folders in Q Storage", "body": "Expand Q Storage in the sidebar to jump to a folder. Select the section name to open the storage root." }
+  }
+]

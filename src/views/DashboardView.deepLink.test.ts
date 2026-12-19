@@ -320,4 +320,29 @@ describe('DashboardView private direct-link deep-linking', () => {
 
     expect((wrapper.vm as any).activeSection).toEqual({ kind: 'shared' });
   });
+
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('keeps public materials on Home without the public page flag', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_PAGE_ENABLED', undefined);
+    const wrapper = mountDashboard({});
+    await flushPromises();
+    expect(wrapper.find('#feed-public').exists()).toBe(true);
+  });
+
+  it('opens a persistent public page and returns to Home on browser back', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_PAGE_ENABLED', '1');
+    const wrapper = mountDashboard({ section: 'public' });
+    await flushPromises();
+    expect(wrapper.find('[data-dashboard-view="public"]').exists()).toBe(true);
+    expect(replace).not.toHaveBeenCalled();
+    dashboardRoute.value = { query: {}, fullPath: '/dashboard' };
+    await flushPromises();
+    expect((wrapper.vm as any).activeSection.kind).toBe('recent');
+    expect(wrapper.find('[data-section="public"]').exists()).toBe(false);
+    await (wrapper.vm as any).onSidebarSelect({ kind: 'public' });
+    await flushPromises();
+    expect(push).toHaveBeenCalledWith({ query: { section: 'public' } });
+    expect(wrapper.find('[data-dashboard-view="public"]').exists()).toBe(true);
+  });
 });

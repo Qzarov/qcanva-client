@@ -350,6 +350,7 @@ import { alertDialog, confirmDialog, promptDialog } from '../../composables/appD
 import { useExplorerGroupDnd, type GroupDragPayload } from '../../composables/useExplorerGroupDnd';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { resolveAlbumsForItem } from '../../composables/useExplorerWorkspaceHelpers';
+import { prepareDeleteFeedback } from '../../composables/deleteFeedback';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
 import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
@@ -1076,15 +1077,22 @@ async function remove(list: YandexItem[]) {
     danger: true,
   });
   if (!confirmed) return;
+  const feedback = prepareDeleteFeedback(list.map(keyOf));
+  const removed: YandexItem[] = [];
   try {
-    for (const item of list) await settleYandexOutcome(await yandexDisk.remove(item.path));
-    invalidateYandexMediaLibrary();
-    if (list.some((item) => item.path === props.path)) emit('navigate', yandexParentPath(props.path));
-    else await load();
-    emit('changed');
+    for (const item of list) {
+      await settleYandexOutcome(await yandexDisk.remove(item.path));
+      removed.push(item);
+    }
   } catch (err) {
     failed(err, t('driveMoveToTrashFailedMessage'));
   }
+  if (!removed.length) return;
+  feedback(removed.map(keyOf));
+  invalidateYandexMediaLibrary();
+  if (removed.some((item) => item.path === props.path)) emit('navigate', yandexParentPath(props.path));
+  else await load();
+  emit('changed');
 }
 
 async function createFolderAt(targetPath: string) {

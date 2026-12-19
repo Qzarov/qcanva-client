@@ -1,11 +1,11 @@
 <template>
-  <Teleport to="body" :disabled="teleportDisabled">
+  <Teleport to="body" :disabled="teleportDisabled || inline">
     <Transition name="fmb-pop">
       <div
         v-if="visible"
         ref="barEl"
         class="fmb-bar"
-        :class="{ 'is-anchored': isAnchored, 'is-docked': !isAnchored }"
+        :class="{ 'is-anchored': isAnchored, 'is-docked': !isAnchored && !inline, 'is-inline': inline }"
         role="toolbar"
         :aria-label="toolbarAriaLabel"
         :style="barStyle"
@@ -130,6 +130,8 @@
       </div>
     </Transition>
 
+  </Teleport>
+  <Teleport to="body" :disabled="teleportDisabled">
     <Transition name="fmb-pop">
       <div
         v-if="visible && canAlbum && albumMenuOpen"
@@ -223,6 +225,7 @@ const props = withDefaults(defineProps<{
   deleteLabel?: string;
   albums?: readonly FloatingMultiselectAlbum[];
   closeOnOutsideClick?: boolean;
+  inline?: boolean;
   teleportDisabled?: boolean;
 }>(), {
   open: true,
@@ -268,7 +271,7 @@ const albumBtnEl = ref<HTMLButtonElement | null>(null);
 const albumMenuEl = ref<HTMLElement | null>(null);
 const albumMenuOpen = ref(false);
 const measuredBar = ref({ w: 620, h: 48 });
-const albumMenuPos = ref({ left: 12, top: 12, above: true });
+const albumMenuPos = ref({ left: 12, top: 12, above: !props.inline });
 
 const countLabel = computed(() =>
   locale.value === 'ru' ? `${props.count} выбрано` : `${props.count} selected`,
@@ -333,7 +336,7 @@ function positionAlbumMenu(): void {
   const anchorBottom = triggerRect ? triggerRect.bottom : vh - 28;
   const gap = 8;
 
-  const preferAbove = !isAnchored.value || anchorTop - menuH - gap >= 12;
+  const preferAbove = !props.inline && (!isAnchored.value || anchorTop - menuH - gap >= 12);
   const above = preferAbove && anchorTop - menuH - gap >= 12
     ? true
     : anchorBottom + menuH + gap > vh;
@@ -469,6 +472,19 @@ onBeforeUnmount(() => {
   backdrop-filter: blur(16px) saturate(1.2);
   -webkit-backdrop-filter: blur(16px) saturate(1.2);
   color: var(--ui-text);
+}
+
+.fmb-bar.is-inline {
+  position: relative;
+  z-index: auto;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.fmb-bar.is-inline .fmb-actions {
+  flex-wrap: wrap;
+  justify-content: center;
+  overflow: visible;
 }
 
 .fmb-bar.is-docked {
