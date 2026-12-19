@@ -1,71 +1,185 @@
 <template>
-  <div class="wl-page" :class="{ 'has-fab': canEdit, 'wl-winter': winterVisible }">
+  <div
+    ref="pageEl"
+    class="wl-page"
+    :class="{ 'wl-winter': winterVisible }"
+    @scroll.passive="onPageScroll"
+  >
+    <!-- Shared SVG gradient for the hanging glass bauble's scalloped brass cap -->
+    <svg width="0" height="0" class="wl-svg-defs" aria-hidden="true">
+      <defs>
+        <linearGradient id="bauble-gold-cap" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#b98e3b" />
+          <stop offset="38%" stop-color="#fae5a5" />
+          <stop offset="72%" stop-color="#d8ac53" />
+          <stop offset="100%" stop-color="#9e7428" />
+        </linearGradient>
+      </defs>
+    </svg>
+
     <WinterSnowfall v-if="winterVisible" class="wl-snow" editor />
-    <header class="wl-topbar">
-      <button v-if="showBack" type="button" class="wl-tool-btn" data-testid="wl-back" :aria-label="t('wlBack')" :title="t('wlBack')" @click="emit('back')">
-        <ArrowLeft :size="18" aria-hidden="true" />
-      </button>
-      <span class="wl-topbar-title" data-testid="wl-topbar-title" :title="title">{{ title }}</span>
-      <button
-        type="button" class="wl-tool-btn wl-winter-toggle" data-testid="wl-winter-toggle"
-        :aria-label="t('winterTheme')" :title="t('winterTheme')" :aria-pressed="winterEnabled"
-        @click="toggleWinter"
-      >
-        <Snowflake :size="18" aria-hidden="true" />
-      </button>
-      <button v-if="showShare" type="button" class="wl-tool-btn" data-testid="wl-share" :aria-label="t('wlShareBtn')" :title="t('wlShareBtn')" @click="emit('share')">
-        <Share2 :size="18" aria-hidden="true" />
-      </button>
-      <WinterGarland v-if="winterVisible" class="wl-garland" header />
-    </header>
+
+    <!-- Sticky collapsible frosted topbar + persistent hanging garland -->
+    <div
+      class="wl-chrome-anchor"
+      :class="{ 'at-top': isAtTop, 'is-collapsed': isTopbarCollapsed }"
+      data-testid="wl-chrome-anchor"
+    >
+      <header class="wl-topbar">
+        <button
+          v-if="showBack"
+          type="button"
+          class="wl-tool-btn"
+          data-testid="wl-back"
+          :aria-label="t('wlBack')"
+          :title="t('wlBack')"
+          @click="emit('back')"
+        >
+          <ArrowLeft :size="18" aria-hidden="true" />
+        </button>
+
+        <span class="wl-topbar-title" data-testid="wl-topbar-title" :title="title">{{ title }}</span>
+
+        <div class="wl-topbar-actions">
+          <button
+            v-if="canEdit"
+            type="button"
+            class="wl-tool-btn is-accent wl-topbar-add-btn"
+            data-testid="wl-topbar-add"
+            :aria-label="t('wlAddWish')"
+            :title="t('wlAddWish')"
+            @click="openCreateModal"
+          >
+            <Plus :size="18" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            class="wl-tool-btn wl-winter-toggle"
+            data-testid="wl-winter-toggle"
+            :aria-label="t('winterTheme')"
+            :title="t('winterTheme')"
+            :aria-pressed="winterEnabled"
+            @click="toggleWinter"
+          >
+            <Snowflake :size="18" aria-hidden="true" />
+          </button>
+          <button
+            v-if="showShare"
+            type="button"
+            class="wl-tool-btn"
+            data-testid="wl-share"
+            :aria-label="t('wlShareBtn')"
+            :title="t('wlShareBtn')"
+            @click="emit('share')"
+          >
+            <Share2 :size="18" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div v-if="winterVisible" class="wl-garland-host">
+          <WinterGarland class="wl-garland" header />
+        </div>
+      </header>
+    </div>
 
     <main class="wl-shell">
       <slot name="banner" />
-      <WishlistHero
-        :title="title" :event-date="eventDate" :description="description" :item-count="active.length"
-        :mode="mode" :owner-name="ownerName" :can-edit="canEdit" @edit="modal = { kind: 'header' }"
-      />
 
-      <div class="wl-chips" role="group" :aria-label="t('wlFilterAria')">
-        <button
-          v-for="chip in chips" :key="chip.id" type="button" class="wl-chip" :class="{ 'is-active': filter === chip.id }"
-          :data-filter="chip.id" :aria-pressed="filter === chip.id" @click="filter = chip.id"
-        >{{ chip.label }} <span class="wl-chip-count">{{ chip.count }}</span></button>
-      </div>
-
-      <div v-if="visible.length" class="wl-grid">
-        <WishlistCard
-          v-for="(entry, index) in visible"
-          :key="entry.id"
-          :item="entry"
+      <div ref="heroWrapRef">
+        <WishlistHero
+          :title="title"
+          :event-date="eventDate"
+          :description="description"
+          :item-count="active.length"
           :mode="mode"
+          :owner-name="ownerName"
           :can-edit="canEdit"
-          :can-reveal="canReveal"
-          :image-src="imageOf(entry)"
-          :reveal="reveals[entry.id] ?? null"
-          :reorderable="reorderable"
-          :first="index === 0"
-          :last="index === visible.length - 1"
-          :dragging="dragId === entry.id"
-          @toggle-hot="emit('toggle-hot', entry.id)"
-          @spoil="modal = { kind: 'spoil', itemId: entry.id }"
-          @edit="modal = { kind: 'item', itemId: entry.id }"
-          @fulfill="emit('fulfill', entry.id)"
-          @remove="emit('remove', entry.id)"
-          @move="emit('reorder', stepId(activeIds, entry.id, $event))"
-          @book="modal = { kind: 'reserve', itemId: entry.id }"
-          @unbook="emit('unbook', entry.id, $event)"
-          @hide-reveal="hideReveal(entry.id)"
-          @image-error="emit('image-error', entry.id, entry.imageUrl)"
-          @drag-start="dragId = entry.id"
-          @drop="dropOn(entry.id)"
-          @drag-end="dragId = ''"
+          @edit="modal = { kind: 'header' }"
         />
       </div>
-      <p v-else class="wl-empty" data-testid="wl-empty">{{ emptyText }}</p>
+
+      <div class="wl-toolbar">
+        <div class="wl-chips" role="group" :aria-label="t('wlFilterAria')">
+          <button
+            v-for="chip in chips"
+            :key="chip.id"
+            type="button"
+            class="wl-chip"
+            :class="{ 'is-active': filter === chip.id }"
+            :data-filter="chip.id"
+            :aria-pressed="filter === chip.id"
+            @click="filter = chip.id"
+          >
+            {{ chip.label }} <span class="wl-chip-count">{{ chip.count }}</span>
+          </button>
+        </div>
+
+        <button
+          v-if="canEdit"
+          type="button"
+          class="wl-top-add-btn"
+          data-testid="wl-top-add"
+          @click="openCreateModal"
+        >
+          <Plus :size="16" aria-hidden="true" />
+          <span>{{ t('wlAddShort') }}<span class="wl-add-long">{{ t('wlAddLongSuffix') }}</span></span>
+        </button>
+      </div>
+
+      <!-- Variant A: Left-to-Right Masonry Grid -->
+      <div v-if="orderedVisible.length || canEdit" ref="gridEl" class="wl-grid">
+        <div
+          v-for="(entry, index) in orderedVisible"
+          :key="entry.id"
+          class="wl-slot"
+          :class="{ 'is-drag-placeholder': dragId === entry.id }"
+          :data-slot-id="entry.id"
+        >
+          <WishlistCard
+            :item="entry"
+            :index="index"
+            :mode="mode"
+            :can-edit="canEdit"
+            :can-reveal="canReveal"
+            :image-src="imageOf(entry)"
+            :reveal="reveals[entry.id] ?? null"
+            :reorderable="reorderable"
+            :dragging="dragId === entry.id"
+            :suppress-click="shouldSuppressClick"
+            @toggle-hot="onToggleHot(entry)"
+            @spoil="modal = { kind: 'spoil', itemId: entry.id }"
+            @edit="modal = { kind: 'item', itemId: entry.id, initialPriority: entry.priority }"
+            @fulfill="emit('fulfill', entry.id)"
+            @remove="emit('remove', entry.id)"
+            @move="onCardMove(entry.id, $event)"
+            @book="modal = { kind: 'reserve', itemId: entry.id }"
+            @unbook="emit('unbook', entry.id, $event)"
+            @hide-reveal="hideReveal(entry.id)"
+            @image-error="emit('image-error', entry.id, entry.imageUrl)"
+            @pointer-drag-start="(ev, el) => onCardPointerDown(ev, el, entry.id)"
+          />
+        </div>
+
+        <div v-if="canEdit" class="wl-slot" data-slot-id="__add_tile__">
+          <UiAddTile
+            data-testid="wl-add-tile"
+            :title="t('wlAddWish')"
+            :subtitle="filter === 'hot' ? t('wlAddTileHotSub') : t('wlAddTileSub')"
+            @click="openCreateModal"
+          />
+        </div>
+      </div>
+
+      <p v-if="!orderedVisible.length" class="wl-empty" data-testid="wl-empty">{{ emptyText }}</p>
 
       <section class="wl-section">
-        <button type="button" class="wl-section-toggle" data-testid="wl-fulfilled-toggle" :aria-expanded="fulfilledOpen" @click="fulfilledOpen = !fulfilledOpen">
+        <button
+          type="button"
+          class="wl-section-toggle"
+          data-testid="wl-fulfilled-toggle"
+          :aria-expanded="fulfilledOpen"
+          @click="fulfilledOpen = !fulfilledOpen"
+        >
           <span>{{ t('wlFulfilledSection') }} ({{ done.length }})</span>
           <ChevronDown :size="16" aria-hidden="true" :class="{ 'is-flipped': fulfilledOpen }" />
         </button>
@@ -88,22 +202,20 @@
             <span class="wl-removed-hint">{{ entry.reservations.map((r) => r.guestName).join(', ') }} · {{ t('wlRemovedHint') }}</span>
           </div>
           <template v-for="r in entry.reservations" :key="r.id">
-            <button v-if="r.isMine" type="button" class="wl-mini-btn is-danger" data-testid="wl-removed-unbook" @click="emit('unbook', entry.id, r.id)">{{ t('wlUnbook') }}</button>
+            <button v-if="r.isMine" type="button" class="wl-mini-btn is-danger" data-testid="wl-removed-unbook" @click="emit('unbook', entry.id, r.id)">
+              {{ t('wlUnbook') }}
+            </button>
           </template>
         </article>
       </section>
     </main>
-
-    <!-- Stays mounted under an open modal (UiModal sits above it) so focus can return to it on close. -->
-    <button v-if="canEdit" type="button" class="fab-create" data-testid="wl-fab" :aria-label="t('wlAddWish')" :title="t('wlAddWish')" @click="modal = { kind: 'item', itemId: null }">
-      <Plus :size="24" aria-hidden="true" />
-    </button>
 
     <WishlistItemModal
       v-if="modal?.kind === 'item'"
       ref="itemModal"
       :mode="modal.itemId ? 'edit' : 'create'"
       :item="editing ?? undefined"
+      :default-priority="modal.initialPriority"
       :busy="busy"
       :resolve-image="resolveImage"
       @save="saveItem"
@@ -111,8 +223,12 @@
     />
     <WishlistHeaderModal
       v-if="modal?.kind === 'header'"
-      :title="title" :event-date="eventDate" :description="description" :busy="busy"
-      @save="saveHeader" @close="modal = null"
+      :title="title"
+      :event-date="eventDate"
+      :description="description"
+      :busy="busy"
+      @save="saveHeader"
+      @close="modal = null"
     />
     <WishlistSpoilModal
       v-if="modal?.kind === 'spoil'"
@@ -123,23 +239,27 @@
     />
     <WishlistReserveModal
       v-if="modal?.kind === 'reserve'"
-      :item-title="titleOf(modal.itemId)" :busy="busy" @confirm="reserve(modal.itemId, $event)" @close="modal = null"
+      :item-title="titleOf(modal.itemId)"
+      :busy="busy"
+      @confirm="reserve(modal.itemId, $event)"
+      @close="modal = null"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
 import { ArrowLeft, Check, ChevronDown, Plus, Share2, Snowflake, Undo2 } from '@lucide/vue';
 import type { WishlistRevealResult, WishlistRevealScope } from '../../api/client';
-import { useFrostShake } from '../../composables/useFrostShake';
-import { useWinterTheme } from '../../composables/useWinterTheme';
-import WinterGarland from '../dashboard/WinterGarland.vue';
-import WinterSnowfall from '../dashboard/WinterSnowfall.vue';
-import '../dashboard/winter-frost.css';
+import { LAYOUT, matchesMedia } from '../../composables/layoutMedia';
 import { useI18n } from '../../composables/useI18n';
 import { useToast } from '../../composables/useToast';
+import { useWinterTheme } from '../../composables/useWinterTheme';
+import { useWishlistFireShader, WISHLIST_FIRE_KEY } from '../../composables/useWishlistFireShader';
 import { moveId, stepId, type BoardItem, type WishlistRevealView } from '../../utils/wishlistBoard';
+import WinterGarland from '../dashboard/WinterGarland.vue';
+import WinterSnowfall from '../dashboard/WinterSnowfall.vue';
+import UiAddTile from '../ui/UiAddTile.vue';
 import WishlistCard from './WishlistCard.vue';
 import WishlistHeaderModal from './WishlistHeaderModal.vue';
 import WishlistHero from './WishlistHero.vue';
@@ -149,22 +269,21 @@ import WishlistSpoilModal from './WishlistSpoilModal.vue';
 
 type Filter = 'all' | 'free' | 'hot' | 'mine';
 type Modal =
-  | { kind: 'item'; itemId: string | null }
+  | { kind: 'item'; itemId: string | null; initialPriority: 'normal' | 'high' }
   | { kind: 'header' }
   | { kind: 'spoil'; itemId: string }
   | { kind: 'reserve'; itemId: string };
 
 /**
- * The wishlist screen both views draw: topbar, hero, filters, cards, sections and
- * the modals. It holds only UI state (filter, open modal, reveal boxes, drag);
- * the data and every API call stay with the view, which passes async handlers
- * for the flows that must keep a modal open on failure and listens to the rest.
+ * The wishlist screen both views draw: collapsible topbar + garland, glass hero,
+ * filter toolbar, Variant A Masonry grid with hanging bauble WebGL fire, live
+ * Pointer-Events + FLIP drag-and-drop, and modals.
  */
 const props = defineProps<{
   mode: 'owner' | 'guest';
-  /** Owner or editor: edit controls, FAB, reorder. */
+  /** Owner or editor: edit controls, add tile/buttons, reorder. */
   canEdit: boolean;
-  /** Owner only: the «Спалить сюрприз» eye. */
+  /** Owner only: the spoil-surprise eye. */
   canReveal: boolean;
   title: string;
   eventDate: string | null;
@@ -179,27 +298,49 @@ const props = defineProps<{
   revealItem?: (itemId: string, scope: WishlistRevealScope) => Promise<WishlistRevealResult>;
   reserveItem?: (itemId: string, payload: { guestName: string; guestNote: string | null }) => Promise<void>;
 }>();
+
 const emit = defineEmits<{
-  back: []; share: [];
-  'toggle-hot': [id: string]; fulfill: [id: string]; unfulfill: [id: string]; remove: [id: string];
-  reorder: [ids: string[]]; unbook: [itemId: string, reservationId: string];
+  back: [];
+  share: [];
+  'toggle-hot': [id: string];
+  fulfill: [id: string];
+  unfulfill: [id: string];
+  remove: [id: string];
+  reorder: [ids: string[]];
+  unbook: [itemId: string, reservationId: string];
   'image-error': [id: string, url: string | null];
 }>();
+
 const { t } = useI18n();
 const { winterEnabled, winterVisible, toggleWinter } = useWinterTheme();
-useFrostShake();
 const toast = useToast();
 
+const pageEl = ref<HTMLElement | null>(null);
+const heroWrapRef = ref<HTMLElement | null>(null);
+const gridEl = ref<HTMLElement | null>(null);
+
 const filter = ref<Filter>('all');
-watch(() => props.mode, (mode) => {
-  if (mode === 'owner' && (filter.value === 'free' || filter.value === 'mine')) filter.value = 'all';
-});
+watch(
+  () => props.mode,
+  (mode) => {
+    if (mode === 'owner' && (filter.value === 'free' || filter.value === 'mine')) filter.value = 'all';
+  },
+);
+
 const fulfilledOpen = ref(false);
 const modal = ref<Modal | null>(null);
 const busy = ref(false);
 const reveals = ref<Record<string, WishlistRevealView>>({});
 const dragId = ref('');
+const dragOrder = ref<string[] | null>(null);
 const itemModal = ref<{ reset: () => void } | null>(null);
+
+// Keep items briefly visible in the "hot" filter while their 440ms pop burst plays out.
+const poppingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const poppingIds = ref<Record<string, true>>({});
+
+const fire = useWishlistFireShader({ isDragging: () => Boolean(dragId.value) });
+provide(WISHLIST_FIRE_KEY, fire);
 
 const sorted = computed(() => [...props.items].sort((a, b) => a.order - b.order));
 const removed = computed(() => (props.mode === 'guest' ? sorted.value.filter((i) => i.removedByOwner) : []));
@@ -210,35 +351,437 @@ const activeIds = computed(() => active.value.map((i) => i.id));
 
 const isFree = (i: BoardItem) => i.allowMultiple || i.reservations.length === 0;
 const isMine = (i: BoardItem) => i.reservations.some((r) => r.isMine);
+
 const chips = computed(() => {
-  const list: Array<{ id: Filter; label: string; count: number }> = [{ id: 'all', label: t('wlFilterAll'), count: active.value.length }];
-  if (props.mode === 'guest') list.push({ id: 'free', label: t('wlFilterFree'), count: active.value.filter(isFree).length });
-  list.push({ id: 'hot', label: t('wlFilterHot'), count: active.value.filter((i) => i.priority === 'high').length });
-  if (props.mode === 'guest') list.push({ id: 'mine', label: t('wlFilterMine'), count: active.value.filter(isMine).length });
+  const list: Array<{ id: Filter; label: string; count: number }> = [
+    { id: 'all', label: t('wlFilterAll'), count: active.value.length },
+  ];
+  if (props.mode === 'guest') {
+    list.push({ id: 'free', label: t('wlFilterFree'), count: active.value.filter(isFree).length });
+  }
+  list.push({
+    id: 'hot',
+    label: t('wlFilterHot'),
+    count: active.value.filter((i) => i.priority === 'high').length,
+  });
+  if (props.mode === 'guest') {
+    list.push({ id: 'mine', label: t('wlFilterMine'), count: active.value.filter(isMine).length });
+  }
   return list;
 });
+
 const visible = computed(() => {
   if (filter.value === 'free') return active.value.filter(isFree);
-  if (filter.value === 'hot') return active.value.filter((i) => i.priority === 'high');
+  if (filter.value === 'hot') {
+    return active.value.filter((i) => i.priority === 'high' || Boolean(poppingIds.value[i.id]));
+  }
   if (filter.value === 'mine') return active.value.filter(isMine);
   return active.value;
 });
+
+// An order only makes sense over the whole list, not over a filtered slice.
+const reorderable = computed(() => props.canEdit && filter.value === 'all' && active.value.length > 1);
+
+const orderedVisible = computed(() => {
+  const list = visible.value;
+  const liveOrder = dragOrder.value;
+  if (!liveOrder || !reorderable.value) return list;
+  const byId = new Map(list.map((i) => [i.id, i]));
+  const result: BoardItem[] = [];
+  for (const id of liveOrder) {
+    const found = byId.get(id);
+    if (found) {
+      result.push(found);
+      byId.delete(id);
+    }
+  }
+  for (const leftover of byId.values()) result.push(leftover);
+  return result;
+});
+
 const emptyText = computed(() => {
   if (filter.value !== 'all') return t('wlFilterEmpty');
   return props.canEdit ? t('wlEmptyOwner') : t('wlEmptyGuest');
 });
-// An order only makes sense over the whole list, not over a filtered slice.
-const reorderable = computed(() => props.canEdit && filter.value === 'all' && active.value.length > 1);
 
-const imageOf = (i: BoardItem) => (i.imageUrl ? (props.resolveImage ? props.resolveImage(i.imageUrl) : i.imageUrl) : '');
+const imageOf = (i: BoardItem) =>
+  i.imageUrl ? (props.resolveImage ? props.resolveImage(i.imageUrl) : i.imageUrl) : '';
 const titleOf = (id: string) => props.items.find((i) => i.id === id)?.title ?? '';
 const editing = computed(() => {
   const open = modal.value;
   const target = open?.kind === 'item' && open.itemId ? props.items.find((i) => i.id === open.itemId) : null;
-  return target ? { title: target.title, description: target.description, url: target.url, imageUrl: target.imageUrl, priority: target.priority, allowMultiple: target.allowMultiple } : null;
+  return target
+    ? {
+        title: target.title,
+        description: target.description,
+        url: target.url,
+        imageUrl: target.imageUrl,
+        priority: target.priority,
+        allowMultiple: target.allowMultiple,
+      }
+    : null;
 });
 
-const fail = (cause: unknown, fallback: string) => toast.show(cause instanceof Error && cause.message ? cause.message : fallback, 'error');
+function openCreateModal() {
+  modal.value = {
+    kind: 'item',
+    itemId: null,
+    initialPriority: filter.value === 'hot' ? 'high' : 'normal',
+  };
+}
+
+function onToggleHot(entry: BoardItem) {
+  const nextHot = entry.priority !== 'high';
+  fire.setCardHot(entry.id, nextHot, { animate: true });
+
+  const prevTimer = poppingTimers.get(entry.id);
+  if (prevTimer) {
+    clearTimeout(prevTimer);
+    poppingTimers.delete(entry.id);
+  }
+
+  if (!nextHot && filter.value === 'hot') {
+    poppingIds.value = { ...poppingIds.value, [entry.id]: true };
+    const timer = setTimeout(() => {
+      poppingTimers.delete(entry.id);
+      const { [entry.id]: _gone, ...rest } = poppingIds.value;
+      poppingIds.value = rest;
+    }, 470);
+    poppingTimers.set(entry.id, timer);
+  } else if (poppingIds.value[entry.id]) {
+    const { [entry.id]: _gone, ...rest } = poppingIds.value;
+    poppingIds.value = rest;
+  }
+
+  emit('toggle-hot', entry.id);
+}
+
+// ===== Headroom Collapsible Topbar (Garland stays pinned at top: 0) =====
+const isAtTop = ref(true);
+const isTopbarCollapsed = ref(false);
+let lastScrollY = 0;
+let scrollTurnY = 0;
+let scrollDir = 0;
+
+function onPageScroll() {
+  const scroller = pageEl.value;
+  if (!scroller) return;
+  const y = Math.max(0, scroller.scrollTop);
+  const dy = y - lastScrollY;
+  if (dy > 0.5 && scrollDir !== 1) {
+    scrollDir = 1;
+    scrollTurnY = lastScrollY;
+  } else if (dy < -0.5 && scrollDir !== -1) {
+    scrollDir = -1;
+    scrollTurnY = lastScrollY;
+  }
+
+  const heroEl = heroWrapRef.value;
+  const heroBottom = heroEl ? heroEl.offsetTop + heroEl.offsetHeight - 56 : 160;
+  isAtTop.value = y < heroBottom;
+
+  if (y <= 14) {
+    isTopbarCollapsed.value = false;
+  } else if (scrollDir === 1 && y > 18 && y - scrollTurnY > 6) {
+    isTopbarCollapsed.value = true;
+  } else if (scrollDir === -1 && scrollTurnY - y > 16) {
+    isTopbarCollapsed.value = false;
+  }
+  lastScrollY = y;
+}
+
+// ===== Variant A Masonry (ResizeObserver row spans) =====
+let slotResizeObserver: ResizeObserver | null = null;
+let masonryRaf: number | null = null;
+
+function recomputeMasonrySpans() {
+  const grid = gridEl.value;
+  if (!grid) return;
+  const isMobile = matchesMedia(LAYOUT.canvasCompact);
+  const slots = Array.from(grid.querySelectorAll<HTMLElement>('.wl-slot'));
+  if (isMobile) {
+    for (const slot of slots) {
+      slot.style.gridRowEnd = '';
+      slot.style.minHeight = '';
+    }
+    return;
+  }
+  const rowUnit = 8;
+  const bottomGap = 28;
+  for (const slot of slots) {
+    const inner = slot.firstElementChild as HTMLElement | null;
+    if (!inner) continue;
+    const h = inner.getBoundingClientRect().height;
+    if (h <= 0) continue;
+    slot.style.minHeight = `${h + bottomGap}px`;
+    const span = Math.max(12, Math.ceil((h + bottomGap) / rowUnit));
+    slot.style.gridRowEnd = `span ${span}`;
+  }
+}
+
+function scheduleMasonryRecompute() {
+  if (typeof requestAnimationFrame !== 'function') {
+    recomputeMasonrySpans();
+    return;
+  }
+  if (masonryRaf !== null) cancelAnimationFrame(masonryRaf);
+  masonryRaf = requestAnimationFrame(() => {
+    masonryRaf = null;
+    recomputeMasonrySpans();
+  });
+}
+
+function syncObservedSlots() {
+  if (typeof ResizeObserver === 'undefined') return;
+  if (!slotResizeObserver) {
+    slotResizeObserver = new ResizeObserver(() => {
+      recomputeMasonrySpans();
+    });
+  }
+  slotResizeObserver.disconnect();
+  const grid = gridEl.value;
+  if (!grid) return;
+  const slots = grid.querySelectorAll<HTMLElement>('.wl-slot');
+  slots.forEach((slot) => {
+    const inner = slot.firstElementChild;
+    if (inner) slotResizeObserver!.observe(inner);
+  });
+  scheduleMasonryRecompute();
+}
+
+function captureSlotRects(): Map<string, DOMRect> {
+  const map = new Map<string, DOMRect>();
+  const grid = gridEl.value;
+  if (!grid) return map;
+  grid.querySelectorAll<HTMLElement>('.wl-slot[data-slot-id]').forEach((el) => {
+    const id = el.dataset.slotId;
+    if (id) map.set(id, el.getBoundingClientRect());
+  });
+  return map;
+}
+
+function playFlip(prevRects: Map<string, DOMRect>, skipId: string | null = null) {
+  const grid = gridEl.value;
+  if (!grid) return;
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  grid.querySelectorAll<HTMLElement>('.wl-slot[data-slot-id]').forEach((el) => {
+    const id = el.dataset.slotId;
+    if (!id || id === skipId) return;
+    const before = prevRects.get(id);
+    if (!before) return;
+    const after = el.getBoundingClientRect();
+    const dx = before.left - after.left;
+    const dy = before.top - after.top;
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+    if (typeof el.animate === 'function') {
+      el.animate(
+        [{ transform: `translate3d(${dx}px, ${dy}px, 0)` }, { transform: 'translate3d(0, 0, 0)' }],
+        { duration: 240, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
+      );
+    }
+  });
+}
+
+// ===== Keyboard Alt+Arrow Reorder with FLIP =====
+async function onCardMove(itemId: string, dir: -1 | 1) {
+  const next = stepId(activeIds.value, itemId, dir);
+  if (next.join() === activeIds.value.join()) return;
+  const prevRects = captureSlotRects();
+  emit('reorder', next);
+  await nextTick();
+  recomputeMasonrySpans();
+  playFlip(prevRects);
+  const focusEl = gridEl.value?.querySelector<HTMLElement>(`.wl-card[data-item-id="${itemId}"]`);
+  focusEl?.focus();
+}
+
+// ===== Live Pointer-Events + FLIP Drag-and-Drop =====
+let suppressClickUntil = 0;
+const shouldSuppressClick = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) < suppressClickUntil;
+
+let activeDragCleanup: (() => void) | null = null;
+
+function onCardPointerDown(e: PointerEvent, card: HTMLElement, itemId: string) {
+  if (!reorderable.value) return;
+  const isTouch = e.pointerType === 'touch';
+  const startX = e.clientX;
+  const startY = e.clientY;
+  const pointerId = e.pointerId;
+  let started = false;
+  let holdTimer: ReturnType<typeof setTimeout> | null = null;
+  let proxy: HTMLElement | null = null;
+  let offsetX = 0;
+  let offsetY = 0;
+  let lastSwapAt = 0;
+
+  const beginDrag = () => {
+    if (started) return;
+    started = true;
+    if (isTouch && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(12);
+    }
+
+    const rect = card.getBoundingClientRect();
+    offsetX = startX - rect.left;
+    offsetY = startY - rect.top;
+
+    proxy = document.createElement('div');
+    proxy.className = 'wl-drag-proxy';
+    proxy.style.width = `${rect.width}px`;
+    const clone = card.cloneNode(true) as HTMLElement;
+    clone.removeAttribute('data-winter-snowdrift');
+    clone.querySelectorAll('[data-winter-snowdrift]').forEach((el) => el.removeAttribute('data-winter-snowdrift'));
+    const srcCanvases = card.querySelectorAll('canvas');
+    const dstCanvases = clone.querySelectorAll('canvas');
+    srcCanvases.forEach((sc, idx) => {
+      const dc = dstCanvases[idx];
+      if (dc && sc.width > 0 && sc.height > 0) {
+        dc.width = sc.width;
+        dc.height = sc.height;
+        const dctx = dc.getContext('2d');
+        dctx?.drawImage(sc, 0, 0);
+      }
+    });
+    proxy.appendChild(clone);
+    document.body.appendChild(proxy);
+    proxy.style.transform = `translate3d(${rect.left}px, ${rect.top}px, 0)`;
+
+    dragId.value = itemId;
+    dragOrder.value = activeIds.value.slice();
+    document.body.style.userSelect = 'none';
+  };
+
+  if (isTouch) {
+    holdTimer = setTimeout(beginDrag, 320);
+  }
+
+  const onMove = (ev: PointerEvent) => {
+    if (ev.pointerId !== pointerId) return;
+    const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY);
+    if (!started) {
+      if (isTouch && dist > 9) {
+        cleanup();
+        return;
+      }
+      if (!isTouch && dist > 5) {
+        beginDrag();
+      } else {
+        return;
+      }
+    }
+
+    ev.preventDefault();
+    if (!proxy) return;
+    const x = ev.clientX - offsetX;
+    const y = ev.clientY - offsetY;
+    proxy.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+
+    const scroller = pageEl.value;
+    if (scroller) {
+      if (ev.clientY < 76) scroller.scrollBy(0, -10);
+      else if (ev.clientY > window.innerHeight - 64) scroller.scrollBy(0, 10);
+    }
+
+    const now = performance.now();
+    if (now - lastSwapAt < 110) return;
+
+    const overEl = typeof document.elementFromPoint === 'function'
+      ? document.elementFromPoint(ev.clientX, ev.clientY)
+      : null;
+    const targetSlot = overEl?.closest<HTMLElement>('.wl-slot[data-slot-id]');
+    if (!targetSlot) return;
+    const targetId = targetSlot.dataset.slotId;
+    if (!targetId || targetId === '__add_tile__' || targetId === itemId) return;
+
+    const tb = targetSlot.getBoundingClientRect();
+    const relX = (ev.clientX - tb.left) / Math.max(1, tb.width);
+    const relY = (ev.clientY - tb.top) / Math.max(1, tb.height);
+    if (relX < 0.18 || relX > 0.82 || relY < 0.18 || relY > 0.82) return;
+
+    const currentOrder = dragOrder.value ?? activeIds.value;
+    const next = moveId(currentOrder, itemId, targetId);
+    if (next.join() === currentOrder.join()) return;
+
+    const prevRects = captureSlotRects();
+    lastSwapAt = now;
+    dragOrder.value = next;
+
+    void nextTick().then(() => {
+      recomputeMasonrySpans();
+      playFlip(prevRects);
+    });
+  };
+
+  const finishDrag = () => {
+    if (started) {
+      suppressClickUntil = (typeof performance !== 'undefined' ? performance.now() : Date.now()) + 260;
+      const finalOrder = dragOrder.value;
+      const currentProxy = proxy;
+      proxy = null;
+      const destSlot = gridEl.value?.querySelector<HTMLElement>(`.wl-slot[data-slot-id="${itemId}"]`) ?? null;
+
+      if (finalOrder && finalOrder.join() !== activeIds.value.join()) {
+        emit('reorder', finalOrder);
+      }
+
+      const reduced = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+      if (currentProxy && destSlot && !reduced && typeof currentProxy.animate === 'function') {
+        const destRect = destSlot.getBoundingClientRect();
+        const anim = currentProxy.animate(
+          [
+            { transform: currentProxy.style.transform },
+            { transform: `translate3d(${destRect.left}px, ${destRect.top}px, 0) scale(0.985)` },
+          ],
+          { duration: 190, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'forwards' },
+        );
+        anim.onfinish = () => {
+          currentProxy.remove();
+          dragId.value = '';
+          dragOrder.value = null;
+        };
+      } else {
+        currentProxy?.remove();
+        dragId.value = '';
+        dragOrder.value = null;
+      }
+      document.body.style.userSelect = '';
+    }
+    cleanup();
+  };
+
+  const cleanup = () => {
+    if (holdTimer) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+    }
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', finishDrag);
+    window.removeEventListener('pointercancel', finishDrag);
+    if (activeDragCleanup === abortDrag) activeDragCleanup = null;
+  };
+
+  const abortDrag = () => {
+    cleanup();
+    if (proxy) {
+      proxy.remove();
+      proxy = null;
+    }
+    dragId.value = '';
+    dragOrder.value = null;
+    document.body.style.userSelect = '';
+  };
+
+  activeDragCleanup?.();
+  activeDragCleanup = abortDrag;
+
+  window.addEventListener('pointermove', onMove, { passive: false });
+  window.addEventListener('pointerup', finishDrag);
+  window.addEventListener('pointercancel', finishDrag);
+}
+
+// ===== Modal Async Handlers =====
+const fail = (cause: unknown, fallback: string) =>
+  toast.show(cause instanceof Error && cause.message ? cause.message : fallback, 'error');
 
 async function saveItem(payload: WishlistItemFormPayload, more: boolean) {
   const current = modal.value;
@@ -249,7 +792,6 @@ async function saveItem(payload: WishlistItemFormPayload, more: boolean) {
     if (more) itemModal.value?.reset();
     else modal.value = null;
   } catch (cause) {
-    // The modal stays open with everything the user typed.
     fail(cause, t('wlSaveFailed'));
   } finally {
     busy.value = false;
@@ -277,14 +819,20 @@ async function reveal(itemId: string, scope: WishlistRevealScope) {
     reveals.value = {
       ...reveals.value,
       [itemId]: {
-        scope, reserved: result.reserved, count: result.count,
-        reservations: (result.reservations ?? []).map((r) => ({ guestName: r.guestName, guestNote: r.guestNote })),
+        scope,
+        reserved: result.reserved,
+        count: result.count,
+        reservations: (result.reservations ?? []).map((r) => ({
+          guestName: r.guestName,
+          guestNote: r.guestNote,
+        })),
       },
     };
   } catch (cause) {
     fail(cause, t('wlRevealFailed'));
   }
 }
+
 function hideReveal(itemId: string) {
   const { [itemId]: _gone, ...rest } = reveals.value;
   reveals.value = rest;
@@ -303,16 +851,49 @@ async function reserve(itemId: string, payload: { guestName: string; guestNote: 
   }
 }
 
-function dropOn(targetId: string) {
-  const id = dragId.value;
-  dragId.value = '';
-  if (!id || id === targetId) return;
-  const next = moveId(activeIds.value, id, targetId);
-  if (next.join() !== activeIds.value.join()) emit('reorder', next);
+function onWindowResize() {
+  scheduleMasonryRecompute();
 }
+
+watch(
+  [() => orderedVisible.value.map((i) => i.id).join(','), () => props.canEdit, () => Object.keys(reveals.value).join(',')],
+  () => {
+    syncObservedSlots();
+  },
+  { flush: 'post' },
+);
+
+onMounted(() => {
+  syncObservedSlots();
+  if (typeof window !== 'undefined') {
+    window.addEventListener('resize', onWindowResize, { passive: true });
+  }
+});
+
+onBeforeUnmount(() => {
+  activeDragCleanup?.();
+  if (masonryRaf !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(masonryRaf);
+    masonryRaf = null;
+  }
+  slotResizeObserver?.disconnect();
+  slotResizeObserver = null;
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('resize', onWindowResize);
+  }
+  for (const timer of poppingTimers.values()) clearTimeout(timer);
+  poppingTimers.clear();
+});
 </script>
 
 <style scoped>
+.wl-svg-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
 .wl-winter .wl-snow {
   position: fixed;
 }
@@ -323,22 +904,14 @@ function dropOn(targetId: string) {
 }
 
 .wl-winter-toggle[aria-pressed='true'] {
-  color: var(--ui-brand);
-  border-color: color-mix(in srgb, var(--ui-brand) 45%, var(--ui-border));
-}
-
-.wl-garland {
-  position: absolute;
-  inset: 100% 0 auto;
-  transform: scaleY(.72);
-  transform-origin: top;
-}
-
-@media (max-width: 640px), (max-height: 500px) and (orientation: landscape) {
-  .wl-garland { transform: scaleY(.54); }
+  color: var(--ui-glass-accent-text);
+  border-color: var(--ui-glass-accent-border);
 }
 
 @media print {
-  .wl-garland, .wl-winter-toggle { display: none; }
+  .wl-garland-host,
+  .wl-winter-toggle {
+    display: none;
+  }
 }
 </style>
