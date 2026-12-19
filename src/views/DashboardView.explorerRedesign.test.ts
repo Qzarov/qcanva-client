@@ -238,6 +238,48 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     document.body.innerHTML = '';
   });
 
+  describe('selection toolbar placement', () => {
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    it.each([undefined, '0'])('keeps the floating desktop toolbar for flag %s', async flag => {
+      vi.stubEnv('VITE_QSPACE_TOP_SELECTION_ENABLED', flag);
+      const wrapper = mountDashboard();
+      await flushPromises();
+      (wrapper.vm as any).selectedKeys = ['folder:folder-home', 'folder:folder-child'];
+      await nextTick();
+      const bar = document.body.querySelector('[data-floating-multiselect-bar]');
+      expect(wrapper.find('[data-floating-multiselect-bar]').exists()).toBe(false);
+      expect(bar?.classList.contains('is-docked')).toBe(true);
+    });
+
+    it.each([false, true])('reserves a toolbar before main and clears selection (mobile %s)', async mobile => {
+      vi.stubEnv('VITE_QSPACE_TOP_SELECTION_ENABLED', '1');
+      if (mobile) isNativePlatform.mockReturnValue(true);
+      const wrapper = mountDashboard();
+      await flushPromises();
+      const vm = wrapper.vm as any;
+      vm.selectedKeys = ['folder:folder-home'];
+      await nextTick();
+      if (!mobile) {
+        expect(document.body.querySelector('[data-floating-multiselect-bar]')).toBeNull();
+        vm.selectedKeys = [...vm.selectedKeys, 'folder:folder-child'];
+        await nextTick();
+      }
+
+      const selector = mobile ? '[data-selection-bar]' : '[data-floating-multiselect-bar]';
+      const bar = wrapper.get(selector);
+      const main = wrapper.get('main.dashboard').element;
+      const header = wrapper.get('[data-headroom-bar]').element;
+      expect(header.compareDocumentPosition(bar.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(bar.element.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(main.contains(bar.element)).toBe(false);
+      expect(document.body.querySelectorAll('[data-selection-bar], [data-floating-multiselect-bar]')).toHaveLength(1);
+      await bar.get(mobile ? '[data-selection-clear]' : '[data-multiselect-clear]').trigger('click');
+      expect(vm.selectedKeys).toEqual([]);
+      expect(wrapper.find(selector).exists()).toBe(false);
+    });
+  });
+
   it('persists unified qspace:viewMode across Home and Explorer folders and survives remount', async () => {
     vi.mocked(recentResources.list).mockResolvedValue([
       { resourceId: 'c1', resourceType: 'canvas', updatedAt: '2026-11-20T10:00:00Z' },

@@ -1019,6 +1019,7 @@ import {
   GALLERY_TILE_MAX_H,
   useExplorerLayoutPrefs,
 } from '../../composables/useExplorerLayoutPrefs';
+import { prepareDeleteFeedback } from '../../composables/deleteFeedback';
 import { useI18n, type MessageKey } from '../../composables/useI18n';
 import { emitQSpaceHaptic } from '../../composables/usePinchGridZoom';
 import { registerBackHandler } from '../../composables/useBackHandler';
@@ -3841,6 +3842,7 @@ async function deleteYandexIds(ids: string[]): Promise<boolean> {
   });
   if (!confirmed) return false;
 
+  const feedback = prepareDeleteFeedback(ids.map((id) => 'drive-file:' + id));
   const removedPaths = new Set<string>();
   let failed = false;
   for (const path of yandexPaths) {
@@ -3855,6 +3857,7 @@ async function deleteYandexIds(ids: string[]): Promise<boolean> {
     }
   }
   if (removedPaths.size > 0) {
+    feedback([...removedPaths].map((path) => 'drive-file:' + YANDEX_ID_PREFIX + path));
     yandexRawItems.value = yandexRawItems.value.filter((it) => !removedPaths.has(it.path));
     albumYandexRawItems.value = albumYandexRawItems.value.filter((it) => !removedPaths.has(it.path));
     favoriteYandexItems.value = favoriteYandexItems.value.filter((it) => !removedPaths.has(it.yandexPath));
@@ -3904,16 +3907,21 @@ async function deleteFileIds(ids: string[]): Promise<void> {
     await deleteYandexIds(ids);
     return;
   }
-  await Promise.allSettled(ids.map((id) => driveApi.trashFile(id)));
+  const feedback = prepareDeleteFeedback(ids.map((id) => 'drive-file:' + id));
+  const results = await Promise.allSettled(ids.map((id) => driveApi.trashFile(id)));
+  const deleted = ids.filter((_, index) => results[index]?.status === 'fulfilled');
+  if (deleted.length !== ids.length) toast.show(t('driveMoveToTrashFailedMessage'), 'error');
+  if (!deleted.length) return;
+  feedback(deleted.map((id) => 'drive-file:' + id));
   clearSelection();
-  if (focusedId.value && ids.includes(focusedId.value)) {
+  if (focusedId.value && deleted.includes(focusedId.value)) {
     focusedId.value = null;
     focusedItemCache.value = null;
   }
-  if (panelId.value && ids.includes(panelId.value)) panelId.value = null;
-  feedRef.value?.removeItems?.(ids);
-  if (searchItems.value.some((i) => ids.includes(i.fileId))) {
-    const idSet = new Set(ids);
+  if (panelId.value && deleted.includes(panelId.value)) panelId.value = null;
+  feedRef.value?.removeItems?.(deleted);
+  if (searchItems.value.some((i) => deleted.includes(i.fileId))) {
+    const idSet = new Set(deleted);
     searchItems.value = searchItems.value.filter((i) => !idSet.has(i.fileId));
   }
   void refreshSidebarCounts();
@@ -3936,6 +3944,7 @@ async function onViewerDelete(item: ViewerMediaItem): Promise<void> {
       return;
     }
   }
+  const feedback = prepareDeleteFeedback();
   try {
     if (isYandex) {
       const path = yandexPathFromFileId(item.fileId);
@@ -3970,6 +3979,7 @@ async function onViewerDelete(item: ViewerMediaItem): Promise<void> {
     toast.show(err instanceof Error && err.message ? err.message : t('photosPanelSaveError'), 'error');
     return;
   }
+  feedback();
   deletingViewerIds.delete(item.fileId);
 
   if (!(isYandex && props.externalYandexPath)) {
