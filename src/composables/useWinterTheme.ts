@@ -1,4 +1,5 @@
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
+import '../styles/winter.css';
 import './winter-motion.css';
 
 const winterKey = 'qcanva.winterTheme';
@@ -12,6 +13,13 @@ try {
 } catch {
   // Storage may be disabled in embedded browsers.
 }
+
+function syncWinterDataset(visible: boolean) {
+  if (typeof document === 'undefined' || !document.documentElement) return;
+  document.documentElement.dataset.winter = visible ? 'on' : 'off';
+}
+
+watch(winterVisible, syncWinterDataset, { immediate: true, flush: 'sync' });
 
 function finishMotion() {
   phase.value = null;

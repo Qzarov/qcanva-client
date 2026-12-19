@@ -1,0 +1,1111 @@
+import { getCurrentInstance, onBeforeUnmount, onMounted, watch } from 'vue';
+import { useWinterTheme } from './useWinterTheme';
+
+export interface SnowdriftThermalState {
+  hot: boolean;
+  waveActive?: boolean;
+  wavePhase?: number;
+}
+
+const SNOW_NODES = 42;
+const SNOW_CANVAS_HEIGHT = 36;
+const SNOW_BASELINE_Y = 22;
+const SNOW_MAX_PILE_PX = 16.5;
+const COOLDOWN_SECONDS = 4.5;
+const REGROW_RATE = 0.15;
+const MELT_RATE = 0.62;
+const DRIP_THRESHOLD = 0.44;
+
+interface SnowdriftController {
+  el: HTMLElement;
+  canvas: HTMLCanvasElement;
+  ownedCanvas: boolean;
+  edge: 'top' | 'bottom';
+  seed: number;
+  base: Float32Array;
+  h: Float32Array;
+  cooldown: Float32Array;
+  hot: boolean;
+  waveActive: boolean;
+  wavePhase: number;
+  dripAccum: number;
+  dirtySnow: boolean;
+}
+
+type WorldParticle =
+  | {
+      kind: 'snow';
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      r: number;
+      isCrystal: boolean;
+      rot: number;
+      vrot: number;
+      phase: number;
+      wobbleAmp: number;
+      alpha: number;
+    }
+  | {
+      kind: 'drop';
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      r: number;
+      cardBottom: number;
+      boilY: number;
+      onSurface: boolean;
+      alpha: number;
+    }
+  | {
+      kind: 'steam';
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      r: number;
+      age: number;
+      maxAge: number;
+    }
+  | {
+      kind: 'pop_ring';
+      x: number;
+      y: number;
+      r0: number;
+      r1: number;
+      age: number;
+      maxAge: number;
+    }
+  | {
+      kind: 'pop_spark';
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      r: number;
+      hue: number;
+      age: number;
+      maxAge: number;
+    };
+
+const controllersByEl = new WeakMap<HTMLElement, SnowdriftController>();
+const pendingThermalByEl = new WeakMap<HTMLElement, SnowdriftThermalState>();
+const activeControllers = new Set<SnowdriftController>();
+const worldParticles: WorldParticle[] = [];
+
+let mountCount = 0;
+let nextSeed = 0;
+let rafId: number | null = null;
+let lastTick = 0;
+let worldCanvas: HTMLCanvasElement | null = null;
+let worldHadParticles = false;
+let domObserver: MutationObserver | null = null;
+let themeObserver: MutationObserver | null = null;
+let resizeObserver: ResizeObserver | null = null;
+let stopWinterWatch: (() => void) | null = null;
+let listenersAttached = false;
+
+let prevPtr: { x: number; y: number; t: number } | null = null;
+let smoothVx = 0;
+let smoothVy = 0;
+
+function isBrowser(): boolean {
+  return typeof window !== 'undefined' && typeof document !== 'undefined';
+}
+
+function isReducedMotion(): boolean {
+  if (!isBrowser() || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function isLightTheme(): boolean {
+  if (!isBrowser()) return false;
+  return document.documentElement.dataset.theme === 'light';
+}
+
+function isWinterActive(): boolean {
+  return useWinterTheme().winterVisible.value;
+}
+
+function createBaseSnowProfile(seed: number): Float32Array {
+  const base = new Float32Array(SNOW_NODES);
+  for (let i = 0; i < SNOW_NODES; i++) {
+    const u = i / (SNOW_NODES - 1);
+    const edgeEnv = Math.sin(Math.pow(u, 0.85) * Math.PI);
+    const shoulder = Math.min(1, Math.min(u * 13, (1 - u) * 13));
+    const hills =
+      0.62 +
+      0.22 * Math.sin(u * Math.PI * 3.0 + seed * 1.7) +
+      0.13 * Math.cos(u * Math.PI * 5.4 - seed * 2.3) +
+      0.07 * Math.sin(u * Math.PI * 9.0 + seed * 0.9);
+    base[i] = Math.max(0.08, Math.min(1.0, hills * (0.32 + 0.68 * shoulder) * (0.65 + 0.35 * edgeEnv)));
+  }
+  return base;
+}
+
+function ensureWorldCanvas(): HTMLCanvasElement | null {
+  if (!isBrowser() || !document.body) return null;
+  if (worldCanvas && worldCanvas.isConnected) return worldCanvas;
+
+  const existing = document.body.querySelector<HTMLCanvasElement>(':scope > canvas.winter-world-canvas');
+  if (existing) {
+    worldCanvas = existing;
+  } else {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'winter-world-canvas';
+    canvas.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(canvas);
+    worldCanvas = canvas;
+  }
+  resizeWorldCanvas();
+  return worldCanvas;
+}
+
+function resizeWorldCanvas(): void {
+  if (!worldCanvas || !isBrowser()) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = Math.max(1, Math.floor(window.innerWidth * dpr));
+  const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+  if (worldCanvas.width !== w || worldCanvas.height !== h) {
+    worldCanvas.width = w;
+    worldCanvas.height = h;
+  }
+  const ctx = worldCanvas.getContext('2d');
+  if (ctx) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+}
+
+function clearWorldCanvas(): void {
+  if (!worldCanvas || !isBrowser()) return;
+  const ctx = worldCanvas.getContext('2d');
+  if (!ctx) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+}
+
+function spawnSnowBurstAt(wx: number, wy: number, mvx: number, mvy: number, amount: number): void {
+  if (isReducedMotion()) return;
+  const speed = Math.hypot(mvx, mvy);
+  const linE = Math.max(0, Math.min(1, (speed - 130) / 770));
+  const e2 = linE * linE;
+
+  const minCount = linE < 0.12 ? 1 : 4;
+  const maxCount = linE < 0.12 ? 4 : 18;
+  const count = Math.min(maxCount, Math.max(minCount, Math.round(amount * (5 + 17 * linE))));
+
+  const lateralSpread = 7 + 108 * e2;
+  const carryScale = 0.05 + 0.38 * linE;
+  const upwardKick = 72 * e2;
+
+  for (let k = 0; k < count; k++) {
+    const isCrystal = linE > 0.15 ? k % 5 === 0 : k === 1;
+    const jitterScale = 0.75 + Math.random() * 0.5;
+    worldParticles.push({
+      kind: 'snow',
+      x: wx + (Math.random() - 0.5) * (4 + 12 * linE),
+      y: wy + (Math.random() - 0.5) * 3,
+      vx: mvx * carryScale * jitterScale + (Math.random() - 0.5) * lateralSpread,
+      vy: 14 + Math.random() * 18 + Math.max(-36, Math.min(90, mvy * 0.18 * linE)) - Math.random() * upwardKick,
+      r: isCrystal ? 3.8 + Math.random() * 2.0 : 1.6 + Math.random() * 2.1,
+      isCrystal,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * (1.1 + 4.8 * linE),
+      phase: Math.random() * Math.PI * 2,
+      wobbleAmp: 3.5 + 20 * linE + Math.random() * (4 + 6 * linE),
+      alpha: 0.86 + Math.random() * 0.14,
+    });
+  }
+}
+
+function spawnMeltingDrop(cardRect: DOMRect, normX: number): void {
+  if (isReducedMotion()) return;
+  const x = cardRect.left + 8 + normX * Math.max(0, cardRect.width - 16);
+  const y = cardRect.top + 2;
+  const willBoilOnCard = Math.random() < 0.48;
+  worldParticles.push({
+    kind: 'drop',
+    x,
+    y,
+    vx: (Math.random() - 0.5) * 12,
+    vy: 18 + Math.random() * 28,
+    r: 2.1 + Math.random() * 1.6,
+    cardBottom: cardRect.bottom,
+    boilY: willBoilOnCard
+      ? cardRect.top + cardRect.height * (0.32 + Math.random() * 0.58)
+      : Infinity,
+    onSurface: true,
+    alpha: 0.92,
+  });
+}
+
+function spawnSteamPuffs(x: number, y: number): void {
+  if (isReducedMotion()) return;
+  const puffs = 2 + Math.floor(Math.random() * 2);
+  for (let i = 0; i < puffs; i++) {
+    worldParticles.push({
+      kind: 'steam',
+      x: x + (Math.random() - 0.5) * 8,
+      y: y + (Math.random() - 0.5) * 4,
+      vx: (Math.random() - 0.5) * 26,
+      vy: -(32 + Math.random() * 42),
+      r: 3.5 + Math.random() * 3,
+      age: 0,
+      maxAge: 0.75 + Math.random() * 0.55,
+    });
+  }
+}
+
+function drawSnowdriftCanvas(ctrl: SnowdriftController): void {
+  const { canvas, el, h: heights } = ctrl;
+  if (!el.isConnected || !canvas.isConnected) return;
+
+  const rect = el.getBoundingClientRect();
+  const cssW = canvas.offsetWidth;
+  const w = Math.round(cssW > 12 ? cssW : rect.width + (ctrl.edge === 'bottom' ? 0 : 12));
+  const h = SNOW_CANVAS_HEIGHT;
+  if (w <= 12) return;
+
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const targetW = Math.floor(w * dpr);
+  const targetH = Math.floor(h * dpr);
+  if (canvas.width !== targetW || canvas.height !== targetH) {
+    canvas.width = targetW;
+    canvas.height = targetH;
+  }
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  if (!isWinterActive()) return;
+
+  let maxNode = 0;
+  for (let i = 0; i < SNOW_NODES; i++) {
+    const hi = heights[i] ?? 0;
+    if (hi > maxNode) maxNode = hi;
+  }
+  if (maxNode < 0.015) return;
+
+  const leftPad = 8;
+  const spanW = Math.max(1, w - 16);
+  const pts: Array<{ x: number; y: number; h: number }> = [];
+  for (let i = 0; i < SNOW_NODES; i++) {
+    const u = i / (SNOW_NODES - 1);
+    const hi = heights[i] ?? 0;
+    pts.push({
+      x: leftPad + u * spanW,
+      y: SNOW_BASELINE_Y - hi * SNOW_MAX_PILE_PX,
+      h: hi,
+    });
+  }
+
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  if (!first || !last) return;
+
+  const isLight = isLightTheme();
+  ctx.save();
+  ctx.shadowColor = isLight ? 'rgba(34, 82, 122, 0.28)' : 'rgba(6, 20, 36, 0.48)';
+  ctx.shadowBlur = 5;
+  ctx.shadowOffsetY = 2;
+
+  ctx.beginPath();
+  const firstBotY = SNOW_BASELINE_Y + Math.min(1.8, first.h * 7.0);
+  const lastBotY = SNOW_BASELINE_Y + Math.min(1.8, last.h * 7.0);
+  ctx.moveTo(first.x, firstBotY);
+  ctx.lineTo(first.x, first.y);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const curr = pts[i];
+    const next = pts[i + 1];
+    if (!curr || !next) continue;
+    const mx = (curr.x + next.x) * 0.5;
+    const my = (curr.y + next.y) * 0.5;
+    ctx.quadraticCurveTo(curr.x, curr.y, mx, my);
+  }
+  ctx.lineTo(last.x, last.y);
+  ctx.lineTo(last.x, lastBotY);
+
+  // Bottom lip hugs the element border and collapses cleanly to 0px where snow melted.
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const pt = pts[i];
+    if (!pt) continue;
+    const u = i / (SNOW_NODES - 1);
+    const lip = Math.min(1.5, pt.h * 6.5);
+    const cornerHang =
+      (Math.exp(-Math.pow((u - 0.06) / 0.045, 2)) + Math.exp(-Math.pow((u - 0.94) / 0.045, 2))) *
+      4.5 *
+      pt.h;
+    ctx.lineTo(pt.x, SNOW_BASELINE_Y + lip + cornerHang);
+  }
+  ctx.closePath();
+
+  const grad = ctx.createLinearGradient(0, SNOW_BASELINE_Y - SNOW_MAX_PILE_PX, 0, SNOW_BASELINE_Y + 6);
+  if (isLight) {
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.55, '#eef8ff');
+    grad.addColorStop(1, '#a7cde8');
+  } else {
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.58, '#e6f6ff');
+    grad.addColorStop(1, '#8fbde0');
+  }
+  ctx.fillStyle = grad;
+  ctx.fill();
+  ctx.restore();
+
+  // Specular snow ridge highlight along top crest.
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(first.x, first.y + 1);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const curr = pts[i];
+    const next = pts[i + 1];
+    if (!curr || !next) continue;
+    const mx = (curr.x + next.x) * 0.5;
+    const my = (curr.y + next.y) * 0.5;
+    ctx.quadraticCurveTo(curr.x, curr.y, mx, my);
+  }
+  ctx.strokeStyle = isLight ? 'rgba(255, 255, 255, 0.95)' : 'rgba(255, 255, 255, 0.92)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function updateAndDrawWorldParticles(dt: number, nowSec: number): void {
+  if (!worldCanvas) return;
+  const ctx = worldCanvas.getContext('2d');
+  const reduced = isReducedMotion();
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  const light = isLightTheme();
+
+  if (ctx) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+  }
+
+  if (reduced) {
+    worldParticles.length = 0;
+    worldHadParticles = false;
+    return;
+  }
+
+  if (worldParticles.length === 0) {
+    worldHadParticles = false;
+    return;
+  }
+
+  worldHadParticles = true;
+
+  for (let i = worldParticles.length - 1; i >= 0; i--) {
+    const p = worldParticles[i];
+    if (!p) continue;
+
+    if (p.kind === 'snow') {
+      p.vy += 430 * dt;
+      p.vx *= Math.pow(0.55, dt);
+      const wind = Math.sin(nowSec * 3.2 + p.phase) * p.wobbleAmp;
+      p.x += (p.vx + wind) * dt;
+      p.y += p.vy * dt;
+      p.rot += p.vrot * dt;
+
+      if (p.y > H + 20 || p.x < -30 || p.x > W + 30) {
+        worldParticles.splice(i, 1);
+        continue;
+      }
+
+      if (ctx) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        if (p.isCrystal) {
+          ctx.fillStyle = light ? 'rgba(92, 160, 214, 0.92)' : 'rgba(240, 250, 255, 0.95)';
+          ctx.font = `${Math.round(p.r * 2.2)}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('❄', 0, 0);
+        } else {
+          const g = ctx.createRadialGradient(-p.r * 0.25, -p.r * 0.25, 0.2, 0, 0, p.r);
+          if (light) {
+            g.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+            g.addColorStop(0.65, 'rgba(196, 228, 248, 0.94)');
+            g.addColorStop(1, 'rgba(128, 178, 216, 0.85)');
+          } else {
+            g.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+            g.addColorStop(0.7, 'rgba(218, 242, 255, 0.92)');
+            g.addColorStop(1, 'rgba(155, 205, 240, 0.72)');
+          }
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    } else if (p.kind === 'drop') {
+      if (p.onSurface && p.y < p.cardBottom) {
+        p.vy = Math.min(185, p.vy + 240 * dt);
+        p.vx *= Math.pow(0.2, dt);
+      } else {
+        p.onSurface = false;
+        p.vy += 740 * dt;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+
+      if (p.y >= p.boilY) {
+        spawnSteamPuffs(p.x, p.y);
+        worldParticles.splice(i, 1);
+        continue;
+      }
+      if (p.y > H + 20) {
+        worldParticles.splice(i, 1);
+        continue;
+      }
+
+      if (ctx) {
+        const stretch = Math.min(2.6, 1.15 + p.vy / 220);
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.fillStyle = light ? 'rgba(72, 158, 224, 0.82)' : 'rgba(150, 218, 255, 0.86)';
+        ctx.beginPath();
+        ctx.moveTo(0, -p.r * stretch * 1.35);
+        ctx.quadraticCurveTo(p.r, 0, 0, p.r * 1.05);
+        ctx.quadraticCurveTo(-p.r, 0, 0, -p.r * stretch * 1.35);
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.beginPath();
+        ctx.arc(-p.r * 0.28, p.r * 0.15, p.r * 0.28, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    } else if (p.kind === 'steam') {
+      p.age += dt;
+      if (p.age >= p.maxAge) {
+        worldParticles.splice(i, 1);
+        continue;
+      }
+      const prog = p.age / p.maxAge;
+      p.x += (p.vx + Math.sin(nowSec * 6 + i) * 14) * dt;
+      p.y += p.vy * dt;
+
+      if (ctx) {
+        const rad = p.r * (1 + prog * 2.1);
+        const alpha = (1 - prog) * (light ? 0.34 : 0.42);
+        const g = ctx.createRadialGradient(p.x, p.y, 0.5, p.x, p.y, rad);
+        g.addColorStop(0, `rgba(235, 246, 255, ${alpha})`);
+        g.addColorStop(1, 'rgba(235, 246, 255, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (p.kind === 'pop_ring') {
+      p.age += dt;
+      if (p.age >= p.maxAge) {
+        worldParticles.splice(i, 1);
+        continue;
+      }
+      if (ctx) {
+        const prog = p.age / p.maxAge;
+        const ease = 1 - Math.pow(1 - prog, 2.4);
+        const rad = p.r0 + (p.r1 - p.r0) * ease;
+        const alpha = (1 - prog) * 0.85;
+        ctx.save();
+        ctx.strokeStyle = light ? `rgba(245, 128, 22, ${alpha})` : `rgba(255, 214, 92, ${alpha})`;
+        ctx.lineWidth = Math.max(0.4, 2.6 * (1 - prog));
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (p.kind === 'pop_spark') {
+      p.age += dt;
+      if (p.age >= p.maxAge) {
+        worldParticles.splice(i, 1);
+        continue;
+      }
+      const prog = p.age / p.maxAge;
+      const drag = Math.pow(0.035, dt);
+      p.vx *= drag;
+      p.vy = p.vy * drag + 165 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+
+      if (ctx) {
+        const scale = Math.sin((1 - prog) * Math.PI * 0.5);
+        ctx.save();
+        ctx.fillStyle =
+          prog < 0.35
+            ? `rgba(255, 248, 196, ${scale})`
+            : `hsla(${Math.round(p.hue * (1 - prog * 0.45))}, 98%, 56%, ${scale * 0.94})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.max(0.4, p.r * scale), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+}
+
+function tick(now: number): void {
+  rafId = null;
+  if (!isBrowser()) return;
+
+  const dt = Math.min(0.05, Math.max(0.001, (now - lastTick) / 1000));
+  const nowSec = now / 1000;
+  lastTick = now;
+
+  const winterOn = isWinterActive();
+  const reduced = isReducedMotion();
+  let needsAnotherFrame = false;
+
+  for (const ctrl of activeControllers) {
+    const { el } = ctrl;
+    if (!el.isConnected) {
+      detachElement(el);
+      continue;
+    }
+
+    if (winterOn && ctrl.hot) {
+      if (!ctrl.waveActive || ctrl.wavePhase > 0.16) {
+        let meltedSum = 0;
+        let remaining = false;
+        const rect = el.getBoundingClientRect();
+        for (let i = 0; i < SNOW_NODES; i++) {
+          const hi = ctrl.h[i] ?? 0;
+          if (hi > 0.005) {
+            if (reduced) {
+              ctrl.h[i] = 0;
+              ctrl.dirtySnow = true;
+            } else {
+              const u = i / (SNOW_NODES - 1);
+              const cornerProx = 1 + 0.85 * (1 - Math.sin(u * Math.PI));
+              const melt = Math.min(hi, dt * MELT_RATE * cornerProx);
+              const nextH = hi - melt;
+              if (nextH <= 0.005) {
+                ctrl.h[i] = 0;
+              } else {
+                ctrl.h[i] = nextH;
+                remaining = true;
+              }
+              meltedSum += melt;
+              ctrl.dirtySnow = true;
+            }
+          } else if (hi > 0) {
+            ctrl.h[i] = 0;
+            ctrl.dirtySnow = true;
+          }
+        }
+        if (remaining) needsAnotherFrame = true;
+        if (meltedSum > 0 && !reduced && rect.bottom > 0 && rect.top < window.innerHeight) {
+          ctrl.dripAccum += meltedSum;
+          while (ctrl.dripAccum >= DRIP_THRESHOLD) {
+            ctrl.dripAccum -= DRIP_THRESHOLD;
+            const nodeIdx = Math.floor(Math.random() * SNOW_NODES);
+            spawnMeltingDrop(rect, nodeIdx / (SNOW_NODES - 1));
+          }
+        }
+      }
+    } else if (winterOn && !ctrl.hot && !ctrl.waveActive) {
+      let regrowing = false;
+      for (let i = 0; i < SNOW_NODES; i++) {
+        const cd = ctrl.cooldown[i] ?? 0;
+        const hi = ctrl.h[i] ?? 0;
+        const bi = ctrl.base[i] ?? 0;
+        if (cd > 0) {
+          ctrl.cooldown[i] = Math.max(0, cd - dt);
+          regrowing = true;
+        } else if (hi < bi - 0.004) {
+          if (reduced) {
+            ctrl.h[i] = bi;
+          } else {
+            const nextH = Math.min(bi, hi + dt * REGROW_RATE);
+            ctrl.h[i] = nextH;
+            if (nextH < bi - 0.004) regrowing = true;
+          }
+          ctrl.dirtySnow = true;
+        }
+      }
+      if (regrowing) needsAnotherFrame = true;
+    }
+
+    if (ctrl.dirtySnow) {
+      drawSnowdriftCanvas(ctrl);
+      ctrl.dirtySnow = false;
+    }
+  }
+
+  if (worldParticles.length > 0 || worldHadParticles) {
+    ensureWorldCanvas();
+    updateAndDrawWorldParticles(dt, nowSec);
+    if (worldParticles.length > 0) {
+      needsAnotherFrame = true;
+    } else if (worldHadParticles) {
+      // One more frame cleared it; ensure clean state.
+      clearWorldCanvas();
+      worldHadParticles = false;
+    }
+  }
+
+  if (needsAnotherFrame) {
+    rafId = window.requestAnimationFrame(tick);
+  }
+}
+
+function wakeLoop(): void {
+  if (!isBrowser() || rafId !== null) return;
+  lastTick = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  rafId = window.requestAnimationFrame(tick);
+}
+
+function attachElement(el: HTMLElement): SnowdriftController | null {
+  if (el.closest('.wl-drag-proxy')) return null;
+  const existing = controllersByEl.get(el);
+  const edge: 'top' | 'bottom' = el.getAttribute('data-winter-snowdrift') === 'bottom' ? 'bottom' : 'top';
+  if (existing) {
+    if (existing.edge !== edge) {
+      existing.edge = edge;
+      if (edge === 'bottom') existing.canvas.dataset.snowdriftEdge = 'bottom';
+      else delete existing.canvas.dataset.snowdriftEdge;
+    }
+    existing.dirtySnow = true;
+    activeControllers.add(existing);
+    wakeLoop();
+    return existing;
+  }
+
+  let canvas = el.querySelector<HTMLCanvasElement>(':scope > canvas.wl-snow-canvas');
+  let ownedCanvas = false;
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.className = 'wl-snow-canvas';
+    canvas.setAttribute('aria-hidden', 'true');
+    canvas.dataset.managedSnowdrift = '1';
+    el.appendChild(canvas);
+    ownedCanvas = true;
+  }
+  if (edge === 'bottom') {
+    canvas.dataset.snowdriftEdge = 'bottom';
+  } else {
+    delete canvas.dataset.snowdriftEdge;
+  }
+
+  const seed = ++nextSeed;
+  const base = createBaseSnowProfile(seed);
+  const h = new Float32Array(SNOW_NODES);
+  const pending = pendingThermalByEl.get(el);
+  const initiallySettledHot = Boolean(
+    pending && pending.hot && !pending.waveActive && (pending.wavePhase === undefined || pending.wavePhase >= 1),
+  );
+  for (let i = 0; i < SNOW_NODES; i++) {
+    h[i] = initiallySettledHot ? 0 : (base[i] ?? 0);
+  }
+
+  const ctrl: SnowdriftController = {
+    el,
+    canvas,
+    ownedCanvas,
+    edge,
+    seed,
+    base,
+    h,
+    cooldown: new Float32Array(SNOW_NODES),
+    hot: Boolean(pending?.hot),
+    waveActive: Boolean(pending?.waveActive),
+    wavePhase: pending?.wavePhase ?? (pending?.hot ? 1 : 0),
+    dripAccum: 0,
+    dirtySnow: true,
+  };
+
+  controllersByEl.set(el, ctrl);
+  activeControllers.add(ctrl);
+  resizeObserver?.observe(el);
+  drawSnowdriftCanvas(ctrl);
+  ctrl.dirtySnow = false;
+
+  if (ctrl.hot && !initiallySettledHot) {
+    wakeLoop();
+  }
+  return ctrl;
+}
+
+function detachElement(el: HTMLElement): void {
+  const ctrl = controllersByEl.get(el);
+  if (!ctrl) return;
+  activeControllers.delete(ctrl);
+  controllersByEl.delete(el);
+  resizeObserver?.unobserve(el);
+  if (ctrl.ownedCanvas && ctrl.canvas.isConnected) {
+    ctrl.canvas.remove();
+  }
+}
+
+function scanTreeForAttach(root: ParentNode): void {
+  if (root instanceof HTMLElement) {
+    if (root.closest('.wl-drag-proxy')) return;
+    if (root.hasAttribute('data-winter-snowdrift')) {
+      attachElement(root);
+    }
+  }
+  root.querySelectorAll?.<HTMLElement>('[data-winter-snowdrift]').forEach((el) => {
+    attachElement(el);
+  });
+}
+
+function scanTreeForDetach(root: Node): void {
+  if (!(root instanceof HTMLElement)) return;
+  if (controllersByEl.has(root)) {
+    detachElement(root);
+  }
+  root.querySelectorAll?.<HTMLElement>('[data-winter-snowdrift]').forEach((el) => {
+    detachElement(el);
+  });
+}
+
+function onPointerMove(e: PointerEvent): void {
+  if (e.pointerType !== 'mouse') {
+    prevPtr = { x: e.clientX, y: e.clientY, t: performance.now() };
+    smoothVx = 0;
+    smoothVy = 0;
+    return;
+  }
+
+  // Do not brush snow while actively dragging a floating card proxy.
+  if (document.querySelector('.wl-drag-proxy')) {
+    prevPtr = { x: e.clientX, y: e.clientY, t: performance.now() };
+    smoothVx = 0;
+    smoothVy = 0;
+    return;
+  }
+
+  const now = performance.now();
+  if (prevPtr) {
+    const dt = Math.max(5, now - prevPtr.t) / 1000;
+    const rawVx = Math.max(-1100, Math.min(1100, (e.clientX - prevPtr.x) / dt));
+    const rawVy = Math.max(-1100, Math.min(1100, (e.clientY - prevPtr.y) / dt));
+    smoothVx = smoothVx * 0.52 + rawVx * 0.48;
+    smoothVy = smoothVy * 0.52 + rawVy * 0.48;
+  }
+
+  const mvx = smoothVx;
+  const mvy = smoothVy;
+  const speed = Math.hypot(mvx, mvy);
+  const x1 = prevPtr ? prevPtr.x : e.clientX;
+  const y1 = prevPtr ? prevPtr.y : e.clientY;
+  const x2 = e.clientX;
+  const y2 = e.clientY;
+  const stepDist = Math.hypot(x2 - x1, y2 - y1);
+  prevPtr = { x: x2, y: y2, t: now };
+
+  if (stepDist < 0.35 || !isWinterActive() || isReducedMotion()) return;
+  const stepNorm = Math.min(1, Math.max(0.14, stepDist / 14));
+
+  let anyHit = false;
+
+  for (const ctrl of activeControllers) {
+    const { el, canvas } = ctrl;
+    if (!el.isConnected || !canvas.isConnected) continue;
+
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 12 || rect.height <= 0) continue;
+    if (rect.bottom < 0 || rect.top > window.innerHeight + 30) continue;
+    if (typeof window.getComputedStyle === 'function' && window.getComputedStyle(canvas).display === 'none') {
+      continue;
+    }
+
+    const anchorY = ctrl.edge === 'bottom' ? rect.bottom : rect.top;
+    let knockedVolume = 0;
+    let hitX = x2;
+    let hitY = anchorY;
+
+    for (let s = 1; s <= 3; s++) {
+      const f = s / 3;
+      const px = x1 + (x2 - x1) * f;
+      const py = y1 + (y2 - y1) * f;
+
+      if (px < rect.left - 10 || px > rect.right + 10) continue;
+      if (py < anchorY - 20 || py > anchorY + 12) continue;
+
+      const uCenter = (px - rect.left) / Math.max(1, rect.width);
+      const brushHalfWidth = 20 / Math.max(120, rect.width);
+
+      for (let i = 0; i < SNOW_NODES; i++) {
+        const u = i / (SNOW_NODES - 1);
+        const du = Math.abs(u - uCenter);
+        const hi = ctrl.h[i] ?? 0;
+        if (du > brushHalfWidth || hi <= 0.03) continue;
+
+        const snowTopY = anchorY - hi * SNOW_MAX_PILE_PX;
+        if (py >= snowTopY - 4 && py <= anchorY + 11) {
+          const falloff = Math.cos((du / brushHalfWidth) * (Math.PI * 0.5));
+          const speedFactor = Math.min(1, 0.22 + speed / 820);
+          const cut = Math.min(hi, (0.24 + 0.62 * speedFactor) * stepNorm * falloff);
+          if (cut > 0.006) {
+            ctrl.h[i] = Math.max(0.02, hi - cut);
+            ctrl.cooldown[i] = COOLDOWN_SECONDS;
+            ctrl.dirtySnow = true;
+            knockedVolume += cut;
+            hitX = px;
+            hitY = Math.min(anchorY, Math.max(snowTopY, py));
+            anyHit = true;
+          }
+        }
+      }
+    }
+
+    if (knockedVolume > 0.045) {
+      spawnSnowBurstAt(hitX, hitY, mvx, mvy, Math.min(1.2, knockedVolume * 0.32));
+    }
+  }
+
+  if (anyHit) {
+    wakeLoop();
+  }
+}
+
+function markAllDirtyAndWake(): void {
+  for (const ctrl of activeControllers) {
+    ctrl.dirtySnow = true;
+  }
+  if (activeControllers.size > 0) {
+    wakeLoop();
+  }
+}
+
+function startGlobalSnowdrifts(): void {
+  if (!isBrowser()) return;
+  mountCount++;
+  if (mountCount > 1) return;
+
+  ensureWorldCanvas();
+
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver((entries) => {
+      let dirty = false;
+      for (const entry of entries) {
+        const ctrl = controllersByEl.get(entry.target as HTMLElement);
+        if (ctrl) {
+          ctrl.dirtySnow = true;
+          dirty = true;
+        }
+      }
+      if (dirty) wakeLoop();
+    });
+  }
+
+  scanTreeForAttach(document);
+
+  if (typeof MutationObserver !== 'undefined' && document.body) {
+    domObserver = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        if (m.type === 'attributes') {
+          const target = m.target;
+          if (target instanceof HTMLElement) {
+            if (target.hasAttribute('data-winter-snowdrift')) {
+              attachElement(target);
+            } else {
+              detachElement(target);
+            }
+          }
+          continue;
+        }
+
+        for (const node of m.addedNodes) {
+          if (node instanceof HTMLCanvasElement && (node.dataset.managedSnowdrift === '1' || node.classList.contains('winter-world-canvas'))) {
+            continue;
+          }
+          if (node instanceof HTMLElement) {
+            scanTreeForAttach(node);
+          }
+        }
+        for (const node of m.removedNodes) {
+          if (node instanceof HTMLCanvasElement && (node.dataset.managedSnowdrift === '1' || node.classList.contains('winter-world-canvas'))) {
+            continue;
+          }
+          if (node instanceof HTMLElement) {
+            scanTreeForDetach(node);
+          }
+        }
+      }
+    });
+
+    domObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['data-winter-snowdrift'],
+    });
+  }
+
+  if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+    themeObserver = new MutationObserver(() => {
+      markAllDirtyAndWake();
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+  }
+
+  const { winterVisible } = useWinterTheme();
+  stopWinterWatch = watch(winterVisible, () => {
+    markAllDirtyAndWake();
+  });
+
+  if (!listenersAttached) {
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('resize', resizeWorldCanvas, { passive: true });
+    listenersAttached = true;
+  }
+}
+
+function stopGlobalSnowdrifts(): void {
+  if (mountCount <= 0) return;
+  mountCount--;
+  if (mountCount > 0) return;
+
+  if (rafId !== null && isBrowser()) {
+    window.cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+
+  domObserver?.disconnect();
+  domObserver = null;
+  themeObserver?.disconnect();
+  themeObserver = null;
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+  stopWinterWatch?.();
+  stopWinterWatch = null;
+
+  if (listenersAttached && isBrowser()) {
+    window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('resize', resizeWorldCanvas);
+    listenersAttached = false;
+  }
+
+  for (const ctrl of Array.from(activeControllers)) {
+    detachElement(ctrl.el);
+  }
+  activeControllers.clear();
+  worldParticles.length = 0;
+  worldHadParticles = false;
+  prevPtr = null;
+  smoothVx = 0;
+  smoothVy = 0;
+
+  if (worldCanvas?.isConnected) {
+    worldCanvas.remove();
+  }
+  worldCanvas = null;
+}
+
+/**
+ * Mounts the global deformable snowdrift & world particle engine.
+ * Auto-binds to Vue component lifecycle when called inside `setup()`,
+ * or runs immediately and returns a manual cleanup callback when called standalone.
+ */
+export function useGlobalWinterSnowdrifts(): () => void {
+  if (!isBrowser()) return () => {};
+  let started = false;
+  let stopped = false;
+  const start = () => {
+    if (started || stopped) return;
+    started = true;
+    startGlobalSnowdrifts();
+  };
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    if (started) {
+      started = false;
+      stopGlobalSnowdrifts();
+    }
+  };
+
+  if (getCurrentInstance()) {
+    onMounted(start);
+    onBeforeUnmount(stop);
+  } else {
+    start();
+  }
+
+  return stop;
+}
+
+/**
+ * Synchronizes an element's thermal state with its snowdrift:
+ * melts into water droplets & rising steam when `hot` is true (once `wavePhase > 0.16`
+ * if `waveActive`), and allows smooth snow regrowth when `hot` turns false.
+ */
+export function setSnowdriftThermalState(el: HTMLElement | null, state: SnowdriftThermalState): void {
+  if (!el) return;
+  pendingThermalByEl.set(el, {
+    hot: state.hot,
+    waveActive: state.waveActive,
+    wavePhase: state.wavePhase,
+  });
+
+  const ctrl = controllersByEl.get(el);
+  if (!ctrl) return;
+
+  ctrl.hot = state.hot;
+  ctrl.waveActive = Boolean(state.waveActive);
+  ctrl.wavePhase = state.wavePhase ?? (state.hot ? 1 : 0);
+
+  if (ctrl.hot) {
+    if (!ctrl.waveActive || ctrl.wavePhase > 0.16) {
+      wakeLoop();
+    }
+  } else if (!ctrl.waveActive) {
+    wakeLoop();
+  }
+}
+
+/**
+ * Spawns the golden shockwave ring, 17 radial 360-degree flame sparks, and rising
+ * extinguished smoke/steam puffs at viewport coordinates `(clientX, clientY)`.
+ * Works even when winter snow is disabled.
+ */
+export function triggerWinterFlamePopBurst(clientX: number, clientY: number): void {
+  if (!isBrowser() || isReducedMotion()) return;
+  ensureWorldCanvas();
+
+  worldParticles.push({
+    kind: 'pop_ring',
+    x: clientX,
+    y: clientY,
+    r0: 5,
+    r1: 29,
+    age: 0,
+    maxAge: 0.30,
+  });
+
+  const count = 17;
+  for (let i = 0; i < count; i++) {
+    const ang = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.28;
+    const spd = 82 + Math.random() * 105;
+    worldParticles.push({
+      kind: 'pop_spark',
+      x: clientX + Math.cos(ang) * 4,
+      y: clientY + Math.sin(ang) * 4,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd - 14,
+      r: 1.8 + Math.random() * 1.9,
+      hue: 16 + Math.random() * 34,
+      age: 0,
+      maxAge: 0.28 + Math.random() * 0.20,
+    });
+  }
+
+  spawnSteamPuffs(clientX, clientY - 3);
+  wakeLoop();
+}

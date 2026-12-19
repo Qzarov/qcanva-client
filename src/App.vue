@@ -40,6 +40,7 @@ import { usePhoneNode } from './composables/usePhoneNode';
 import { useActivityJournal } from './composables/useActivityJournal';
 import { useToast } from './composables/useToast';
 import { useI18n } from './composables/useI18n';
+import { useGlobalWinterSnowdrifts } from './composables/useWinterSnowdrift';
 import { isAuthenticated } from './api/client';
 import { driveApi } from './api/drive';
 import { uploadClientPreviewForItems } from './api/clientMediaUpload';
@@ -66,6 +67,7 @@ const Passthrough: Component = {
 export default defineComponent({
   components: { ActivityJournal, ToastContainer, AppDialogHost, UploadConflictDialogHost },
   setup() {
+    useGlobalWinterSnowdrifts();
     const tabMode = tabsEnabled();
     if (tabMode) installScrollMemory();
 

@@ -162,6 +162,7 @@
               role="button"
               tabindex="0"
               class="subfolder-card"
+              data-winter-snowdrift
               :draggable="!isCoarse"
               :data-yandex-subfolder="folder.path"
               :data-select-key="keyOf(folder)"
@@ -199,6 +200,7 @@
               v-if="!items.length && !query"
               type="button"
               class="dashboard-add-tile"
+              data-winter-snowdrift
               data-yandex-empty
               @click.stop="pickFiles"
             >
@@ -208,6 +210,7 @@
               v-for="file in shownFiles"
               :key="file.path"
               class="canvas-card folder-file-card"
+              data-winter-snowdrift
               :class="{ 'has-preview': formatPreviews || withPicture(file) || Boolean(previewOf(file)), 'is-markdown-doc': isMarkdown(file) }"
               role="button"
               tabindex="0"

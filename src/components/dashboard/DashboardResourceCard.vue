@@ -2,6 +2,7 @@
   <component
     :is="cardTag"
     v-file-info="cardHoverInfo"
+    data-winter-snowdrift
     :data-select-key="selectable ? selectKey : undefined"
     :data-selected="selectable ? selected || undefined : undefined"
     :class="cardClasses"
