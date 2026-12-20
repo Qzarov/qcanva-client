@@ -90,7 +90,9 @@ const VS_SRC = `
   }
 `;
 
-const FS_SRC = `
+export const WISHLIST_FIRE_WAVE_DURATION_MS = 9200;
+
+export const WISHLIST_FIRE_FRAGMENT_SHADER = `
   precision highp float;
 
   uniform vec2  u_canvasSize;
@@ -170,12 +172,12 @@ const FS_SRC = `
     sEnter = mix(sEnter, 0.96 + cornerDist * 0.18, topMaskE);
 
     float invU = 1.0 - uHoriz;
-    float sLeave = 0.10 * invU + (0.90 + 0.52 * invU) * vFrac;
+    float sLeave = 0.10 * invU + (0.72 + 0.90 * invU) * vFrac;
 
     float lead  = u_head * 1.36;
-    float trail = u_tail * 1.66;
+    float trail = u_tail * 1.86;
     float enter = clamp((lead - sEnter) / 0.22, 0.0, 1.0);
-    float leave = clamp((sLeave - trail + 0.14) / 0.24, 0.0, 1.0);
+    float leave = clamp((sLeave - trail + 0.14) / 0.26, 0.0, 1.0);
     return sin(enter * 1.5707963) * sin(leave * 1.5707963);
   }
 
@@ -207,11 +209,11 @@ const FS_SRC = `
     rimGuard = clamp(rimGuard, 0.0, 1.0);
 
     float swirlAng = ang + (r / 30.0) * 0.34 * sin(ang - 2.12);
-    vec2 fUv = vec2(swirlAng * 2.30 + u_seed * 3.1, r / 13.0 + t * 3.3);
+    vec2 fUv = vec2(swirlAng * 2.30 + u_seed * 3.1, r / 13.0 + t * 1.40);
     float curlIn = laminarFbm(fUv);
-    float detailIn = snoise(fUv * 1.85 + vec2(curlIn * 0.65, t * 2.4));
+    float detailIn = snoise(fUv * 1.85 + vec2(curlIn * 0.65, t * 1.25));
 
-    float fanWave = 0.5 + 0.5 * sin(swirlAng * 6.4 + curlIn * 1.65 + r * 0.08 + t * 2.6 + u_seed * 2.1);
+    float fanWave = 0.5 + 0.5 * sin(swirlAng * 6.4 + curlIn * 1.65 + r * 0.08 + t * 1.30 + u_seed * 2.1);
     float tongueCrest = pow(clamp(fanWave * 1.20 - 0.14, 0.0, 1.0), 1.65);
 
     float diveFront = 1.0 - smoothstep(0.0, 0.40, u_inflow);
@@ -401,9 +403,9 @@ const FS_SRC = `
         float wallEnv   = 0.5 + 0.5 * sin(wallPhase) * (0.72 + 0.28 * snoise(vec2(p.y / 28.0 - t, sign(p.x))));
         float wallTongue = pow(clamp(wallEnv * 1.16 - 0.10, 0.0, 1.0), 1.55);
 
-        float topLeanShift = u_converge * max(0.0, p.y - (halfS.y - 4.0)) * 0.68;
-        float topPhase = (p.x + topLeanShift) / 8.2 + curl * 1.55 - p.y / 19.0 + u_seed * 4.1 + t * (1.5 + 2.6 * u_converge);
-        float topEnv   = 0.5 + 0.5 * sin(topPhase) * (0.74 + 0.26 * snoise(vec2(p.x / 22.0, -t * 1.5)));
+        float topLeanShift = u_converge * max(0.0, p.y - (halfS.y - 4.0)) * 0.36;
+        float topPhase = (p.x + topLeanShift) / 8.2 + curl * 1.55 - p.y / 19.0 + u_seed * 4.1 + t * 1.05;
+        float topEnv   = 0.5 + 0.5 * sin(topPhase) * (0.74 + 0.26 * snoise(vec2(p.x / 22.0, -t * 1.05)));
         float topTongue = pow(clamp(topEnv * 1.18 - 0.12, 0.0, 1.0), 1.65);
 
         float tongueCrest = mix(topTongue, wallTongue, sideMask);
@@ -477,7 +479,7 @@ function createFireShaderEngine(): FireShaderEngineInstance {
   };
 
   const vs = compile(gl.VERTEX_SHADER, VS_SRC);
-  const fs = compile(gl.FRAGMENT_SHADER, FS_SRC);
+  const fs = compile(gl.FRAGMENT_SHADER, WISHLIST_FIRE_FRAGMENT_SHADER);
   if (!vs || !fs) {
     if (vs) gl.deleteShader(vs);
     if (fs) gl.deleteShader(fs);
@@ -597,6 +599,27 @@ export function resetSharedFireShaderEngineForTest(): void {
 function easeSine(t: number): number {
   const c = Math.max(0, Math.min(1, t));
   return 0.5 - 0.5 * Math.cos(Math.PI * c);
+}
+
+function easeGentle(t: number): number {
+  const c = Math.max(0, Math.min(1, t));
+  return 0.78 * c + 0.22 * easeSine(c);
+}
+
+export function computeWishlistWaveTimeline(
+  wavePhase: number,
+  waveActive: boolean,
+  targetHot: boolean,
+): { headPos: number; tailPos: number; converge: number; inflow: number } {
+  return {
+    headPos: easeSine(wavePhase / 0.44),
+    tailPos: easeGentle((wavePhase - 0.20) / 0.77),
+    converge: waveActive ? easeGentle((wavePhase - 0.46) / 0.48) : 0.0,
+    inflow:
+      waveActive && targetHot
+        ? Math.max(0, Math.min(1, (wavePhase - 0.58) / 0.40))
+        : 0.0,
+  };
 }
 
 function prefersReducedMotion(): boolean {
@@ -744,13 +767,11 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
     const h = rect.height;
     const light = isLightTheme();
 
-    const headPos = easeSine(prof.wavePhase / 0.44);
-    const tailPos = easeSine((prof.wavePhase - 0.22) / 0.65);
-    const converge = prof.waveActive ? easeSine((prof.wavePhase - 0.44) / 0.42) : 0.0;
-    const inflow =
-      prof.waveActive && prof.targetHot
-        ? Math.max(0, Math.min(1, (prof.wavePhase - 0.61) / 0.36))
-        : 0.0;
+    const { headPos, tailPos, converge, inflow } = computeWishlistWaveTimeline(
+      prof.wavePhase,
+      prof.waveActive,
+      prof.targetHot,
+    );
 
     const pAng = prof.pendAngle || 0;
     const baubleX = 21.0 + 25.0 * Math.sin(pAng);
@@ -869,7 +890,7 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
         prof.wavePhase = prof.frozenPhase;
         el.dataset.wavePhase = prof.wavePhase.toFixed(3);
       } else if (prof.waveActive) {
-        const durMs = prof.targetHot ? 6800 : 1200;
+        const durMs = prof.targetHot ? WISHLIST_FIRE_WAVE_DURATION_MS : 1200;
         const startAt = prof.waveStartedAt ?? now;
         prof.wavePhase = Math.min(1, Math.max(0, (now - startAt) / durMs));
         el.dataset.wavePhase = prof.wavePhase.toFixed(3);
@@ -934,14 +955,14 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
       if (prof.targetHot) {
         targetEnclose = 1;
         if (prof.waveActive) {
-          const kindleProg = Math.max(0, Math.min(1, (prof.wavePhase - 0.67) / 0.28));
+          const kindleProg = Math.max(0, Math.min(1, (prof.wavePhase - 0.64) / 0.32));
           targetCorner = 0.5 - 0.5 * Math.cos(Math.PI * kindleProg);
-          if (prof.wavePhase > 0.66 && prof.wavePhase < 0.97) {
+          if (prof.wavePhase > 0.63 && prof.wavePhase < 0.98) {
             const arrivalBell = Math.sin(
-              Math.max(0, Math.min(1, (prof.wavePhase - 0.66) / 0.31)) * Math.PI,
+              Math.max(0, Math.min(1, (prof.wavePhase - 0.63) / 0.35)) * Math.PI,
             );
             prof.flareEnergy = Math.max(prof.flareEnergy || 0, 0.72 * arrivalBell);
-            if (!prof.inflowNudged && prof.wavePhase > 0.70) {
+            if (!prof.inflowNudged && prof.wavePhase > 0.68) {
               prof.inflowNudged = true;
               prof.pendVel = (prof.pendVel || 0) - 0.45;
             }
@@ -969,7 +990,10 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
       const litFactor = prof.popActive
         ? Math.max(0, 1 - (prof.popPhase || 0) * 1.15)
         : prof.cornerPower || 0;
-      if (Math.abs((prof.lastLitCss ?? -1) - litFactor) > 0.004) {
+      if (
+        Math.abs((prof.lastLitCss ?? -1) - litFactor) > 0.004
+        || ((litFactor === 0 || litFactor === 1) && prof.lastLitCss !== litFactor)
+      ) {
         prof.lastLitCss = litFactor;
         el.style.setProperty('--bauble-lit', litFactor.toFixed(3));
       }

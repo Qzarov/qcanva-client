@@ -3,9 +3,7 @@
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9M2.5 2.5v2.6h2.6M8 5v3l2 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" /></svg>
     <span class="dnd-history-text">История</span>
   </button>
-  <Teleport to="body">
-    <div v-if="open" class="dnd-history-backdrop" @click.self="close">
-      <section class="dnd-history" role="dialog" aria-modal="true" aria-label="История изменений" @keydown.esc.prevent.stop="close">
+  <UiModal v-if="open" class="dnd-history" backdrop-class="dnd-history-backdrop" label="История изменений" teleport @close="close">
         <header>
           <h2>История</h2>
           <button ref="closeButton" type="button" class="dnd-history-close" aria-label="Закрыть историю" @click="close">×</button>
@@ -40,9 +38,7 @@
             </div>
           </li>
         </ol>
-      </section>
-    </div>
-  </Teleport>
+  </UiModal>
 </template>
 
 <script setup lang="ts">
@@ -50,9 +46,9 @@ import { useViewActivity } from '../composables/useViewActivity';
 import { computed, nextTick, ref } from 'vue';
 import { interactiveTemplates, type SheetHistoryEntry } from '../api/client';
 import { describeHistoryEntry, HISTORY_NOTE_LABEL } from '../dnd/sheetHistoryText';
-import { useBackHandler } from '../composables/useBackHandler';
 import type { SheetRoll } from '../dnd/useSheetRolls';
 import DndRollList from './DndRollList.vue';
+import UiModal from './ui/UiModal.vue';
 
 /**
  * The sheet's history (docs/character-sheet-edit-modes.md, part 3): setup
@@ -136,7 +132,6 @@ const restore = async (entry: SheetHistoryEntry) => {
     restoring.value = false;
   }
 };
-useBackHandler(() => { if (!open.value) return false; close(); return true; });
 defineExpose({ openPanel });
 </script>
 
@@ -148,17 +143,15 @@ defineExpose({ openPanel });
 .dnd-history-button svg { width: 14px; height: 14px; flex: none; }
 @media (max-width: 760px) { .dnd-history-button { width: 36px; padding: 0; justify-content: center; } .dnd-history-text { display: none; } }
 
-.dnd-history-backdrop { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, .45); }
-.dnd-history { width: min(520px, 100%); max-height: 85dvh; overflow-y: auto; padding: 18px; box-sizing: border-box; border-radius: 16px; border: 1px solid var(--ui-border); background: var(--ui-surface-solid); color: var(--ui-text); box-shadow: var(--ui-glass-shadow); }
-.dnd-history header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.dnd-history h2 { margin: 0; font-size: 18px; }
+header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+h2 { margin: 0; font-size: 18px; }
 .dnd-history-close { width: 36px; height: 36px; border: 0; border-radius: 999px; background: var(--ui-surface-subtle); color: var(--ui-text); font-size: 18px; cursor: pointer; }
 .dnd-history-filter { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .dnd-history-filter button { min-height: 32px; padding: 4px 12px; border: 1px solid var(--ui-border); border-radius: 999px; background: transparent; color: var(--ui-text-secondary); font: inherit; font-size: 13px; cursor: pointer; }
 .dnd-history-filter button.on { border-color: var(--ui-glass-accent-border); background: var(--ui-glass-accent-bg); color: var(--ui-glass-accent-text); }
-.dnd-history ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.dnd-history ol > li { padding: 10px 12px; border: 1px solid var(--ui-border); border-left-width: 3px; border-radius: 10px; background: var(--ui-surface-subtle); }
-.dnd-history ol > li.is-setup { border-left-color: var(--ui-glass-accent-border); }
+ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+ol > li { padding: 10px 12px; border: 1px solid var(--ui-border); border-left-width: 3px; border-radius: 10px; background: var(--ui-surface-subtle); }
+ol > li.is-setup { border-left-color: var(--ui-glass-accent-border); }
 .dnd-history-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; font-size: 12px; color: var(--ui-text-secondary); }
 .dnd-history-kind { font-weight: 600; }
 .dnd-history-lines { margin: 4px 0 0; padding: 0 0 0 16px; font-size: 14px; overflow-wrap: anywhere; }
@@ -166,4 +159,20 @@ defineExpose({ openPanel });
 .dnd-history-note { font-size: 13px; color: var(--ui-text-secondary); }
 .dnd-history-rolls-note { margin: 12px 0 0; }
 .dnd-history-note.is-error { color: var(--ui-danger-foreground); }
+</style>
+
+<style>
+.ui-modal-backdrop.dnd-history-backdrop {
+  z-index: 10000;
+}
+.ui-modal.dnd-history {
+  width: min(520px, 100%);
+  max-height: 85dvh;
+}
+@media (max-width: 640px) {
+  .ui-modal.dnd-history {
+    width: 100%;
+    max-height: 88dvh;
+  }
+}
 </style>

@@ -75,6 +75,7 @@
 - `src/views/DashboardView.vue` — ~4,4 тыс. строк: целиком не читать, искать внутри и читать фрагменты.
 - **URL ресурсов и папок (`T-049`)** — строить ссылки на ресурсы, папки, облака и общие ссылки **только** через `src/navigation/resourceUrls.ts` (`buildResourcePath`, `buildResourceUrl`, `buildResourceRoute`, `buildExplorerPath`, `buildDirectShareResourceUrl`). Сырые строковые интерполяции `/canvas/${...}`, `/edit/html/${...}`, `/templates/${...}` в коде запрещены и проверяются тестом `src/navigation/resourceUrls.lint.test.ts`.
 - **Действия Проводника (`T-049`)** — создание, переименование, перенос, удаление и загрузка файлов/папок в Проводнике выполняются **только** через `src/storage/explorerActions.ts` и реестр `StorageAdapter` (`src/storage/`), без дублирования прямых вызовов API в компонентах.
+- **Всплывающие модальные окна (`UiModal`)** — все всплывающие модальные окна с `aria-modal="true"` обязаны использовать общий примитив `src/components/ui/UiModal.vue` (чтобы наследовать тему, зимнее оформление с фоновым снегом, скроллбар, свайп-шторку и кнопку «Назад»). Исключения — только полноэкранные просмотрщики (`PhotoViewer.vue`, `DashboardMediaViewer.vue`, `CanvasFullscreenTextEditor.vue`, лайтбокс `SharedView.vue`) и мобильный сайдбар (`SharedSidebarShell.vue`). Правило проверяется тестом `src/components/ui/modalPrimitives.lint.test.ts`.
 - `postinstall` применяет `patch-package` (`patches/`): после `npm install` патчи должны примениться без ошибок.
 
 ### Окружение и стенд

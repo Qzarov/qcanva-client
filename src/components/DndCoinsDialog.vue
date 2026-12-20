@@ -1,7 +1,5 @@
 <template>
-  <Teleport to="body">
-    <div class="dnd-coins-backdrop" @click.self="emit('close')">
-      <section class="dnd-coins-dialog" role="dialog" aria-modal="true" aria-label="Монеты" @keydown.esc.prevent.stop="emit('close')" @keydown.tab="trapTab">
+  <UiModal class="dnd-coins-dialog" backdrop-class="dnd-coins-backdrop" label="Монеты" teleport @close="emit('close')" @keydown.tab="trapTab">
         <!-- Two actions, no default one: Enter must not decide between gaining and spending. -->
         <form @submit.prevent>
           <header>
@@ -41,15 +39,13 @@
             <button type="button" class="btn-primary dnd-coins-gain" :disabled="!wellFormed" @click="apply(gained)">Получить</button>
           </div>
         </form>
-      </section>
-    </div>
-  </Teleport>
+  </UiModal>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { COINS, COIN_KEYS, addCoins, coinsValue, emptyCoins, formatCoins, formatGold, needsChange, spendCoins, type CoinKey, type DndCoins } from '../dnd/coins';
-import { useBackHandler } from '../composables/useBackHandler';
+import UiModal from './ui/UiModal.vue';
 
 /**
  * The wallet's one dialog: amounts by kind of coin, then "gain" or "spend".
@@ -79,7 +75,6 @@ const previousFocus = document.activeElement as HTMLElement | null;
 // The coin that was pressed is the one about to be typed.
 onMounted(() => firstInput.value?.focus());
 onBeforeUnmount(() => previousFocus?.isConnected && previousFocus.focus());
-useBackHandler(() => { emit('close'); return true; });
 const trapTab = (event: KeyboardEvent) => {
   const elements = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('input, button:not(:disabled)'));
   const first = elements[0], last = elements[elements.length - 1];
@@ -89,10 +84,8 @@ const trapTab = (event: KeyboardEvent) => {
 </script>
 
 <style scoped>
-.dnd-coins-backdrop { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.45); }
-.dnd-coins-dialog { width: min(380px, 100%); max-height: 90dvh; overflow-y: auto; box-sizing: border-box; padding: 20px; border-radius: 16px; border: 1px solid var(--ui-border); background: var(--ui-surface-solid); color: var(--ui-text); box-shadow: var(--ui-glass-shadow); }
-.dnd-coins-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
-.dnd-coins-dialog h2 { margin: 0; font-size: 18px; }
+form header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
+form h2 { margin: 0; font-size: 18px; }
 .dnd-coins-close { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border-radius: 8px; border: 1px solid var(--ui-glass-border); background: var(--ui-glass-btn-bg); color: var(--ui-text-secondary); cursor: pointer; }
 .dnd-coins-close:hover { background: var(--ui-glass-btn-hover); color: var(--ui-text); }
 .dnd-coins-close:focus-visible { outline: 2px solid var(--ui-glass-accent-border); outline-offset: 2px; }
@@ -110,4 +103,20 @@ const trapTab = (event: KeyboardEvent) => {
 /* width:auto - the app's phone rule stretches .btn-primary / .btn-ghost to 100%. */
 .dnd-coins-actions button { display: inline-flex; align-items: center; justify-content: center; text-align: center; width: auto; min-height: 44px; }
 .dnd-coins-actions button:disabled { opacity: .45; cursor: default; }
+</style>
+
+<style>
+.ui-modal-backdrop.dnd-coins-backdrop {
+  z-index: 10000;
+}
+.ui-modal.dnd-coins-dialog {
+  width: min(380px, 100%);
+  max-height: 90dvh;
+}
+@media (max-width: 640px) {
+  .ui-modal.dnd-coins-dialog {
+    width: 100%;
+    max-height: 88dvh;
+  }
+}
 </style>

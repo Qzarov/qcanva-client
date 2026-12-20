@@ -1,7 +1,5 @@
 <template>
-  <Teleport to="body">
-    <div class="dnd-spellbook-backdrop" @click.self="emit('close')">
-      <section class="dnd-spellbook" role="dialog" aria-modal="true" aria-label="Заклинания из списка">
+  <UiModal class="dnd-spellbook" backdrop-class="dnd-spellbook-backdrop" label="Заклинания из списка" teleport @close="emit('close')">
         <header>
           <h2>Заклинания из списка</h2>
           <button ref="closeButton" type="button" class="dnd-spellbook-close" aria-label="Закрыть список заклинаний" @click="emit('close')">×</button>
@@ -26,9 +24,7 @@
           </button>
         </section>
         <p class="dnd-spellbook-note">Заклинания SRD 5.1 (Wizards of the Coast, лицензия CC BY 4.0): механика и короткая суть, без полных описаний. Добавленное можно поправить в листе.</p>
-      </section>
-    </div>
-  </Teleport>
+  </UiModal>
 </template>
 
 <script setup lang="ts">
@@ -39,8 +35,8 @@ import {
   catalogSpellFacts, loadSpellCatalog, maxSpellLevel, searchSpellCatalog, spellcasterClass,
   type CatalogSpell,
 } from '../dnd/spellCatalog';
-import { useBackHandler } from '../composables/useBackHandler';
 import { isCoarsePointer } from '../composables/pointer';
+import UiModal from './ui/UiModal.vue';
 
 /**
  * Picks spells from the SRD catalog. With a spellcasting class chosen it
@@ -102,14 +98,11 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown, true);
   if (previousFocus?.isConnected) previousFocus.focus();
 });
-useBackHandler(() => { emit('close'); return true; });
 </script>
 
 <style scoped>
-.dnd-spellbook-backdrop { position:fixed; inset:0; z-index:10000; display:grid; place-items:center; padding:16px; background:rgba(0,0,0,.45); }
-.dnd-spellbook { width:min(560px,100%); height:min(720px,90dvh); overflow-y:auto; padding:18px; border-radius:16px; border:1px solid var(--ui-border); background:var(--ui-surface-solid); color:var(--ui-text); box-shadow:var(--ui-glass-shadow); box-sizing:border-box; }
-.dnd-spellbook header { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
-.dnd-spellbook h2 { margin:0; font-size:18px; }
+header { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
+h2 { margin:0; font-size:18px; }
 .dnd-spellbook-close { width:36px; height:36px; border:0; border-radius:999px; background:var(--ui-surface-subtle); color:var(--ui-text); font-size:18px; cursor:pointer; }
 .dnd-spellbook-search { width:100%; box-sizing:border-box; padding:10px 12px; border:1px solid var(--ui-border); border-radius:10px; background:var(--ui-surface-subtle); color:var(--ui-text); font:inherit; }
 .dnd-spellbook-levels { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
@@ -130,5 +123,23 @@ useBackHandler(() => { emit('close'); return true; });
 .dnd-spellbook-note { margin:14px 0 0; }
 @media (max-width:760px) {
   .dnd-spellbook-levels button { min-height:40px; min-width:40px; }
+}
+</style>
+
+<style>
+.ui-modal-backdrop.dnd-spellbook-backdrop {
+  z-index: 10000;
+}
+.ui-modal.dnd-spellbook {
+  width: min(560px, 100%);
+  height: min(720px, 90dvh);
+  max-height: min(720px, 90dvh);
+}
+@media (max-width: 640px) {
+  .ui-modal.dnd-spellbook {
+    width: 100%;
+    height: auto;
+    max-height: 88dvh;
+  }
 }
 </style>
