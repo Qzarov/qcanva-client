@@ -16,12 +16,12 @@ it('keeps visit counts per account and restores them after remount', async () =>
   const folder = ref<string | null>('f');
   const scope = effectScope();
   const accent = scope.run(() => useFolderFrequency(() => user.value, () => folder.value))!;
-  const first = accent('f').style!['--folder-heat'];
+  const first = accent('f').style!['--tile-fill'];
   folder.value = null;
   await nextTick();
   folder.value = 'f';
   await nextTick();
-  expect(parseInt(accent('f').style!['--folder-heat'])).toBeGreaterThan(parseInt(first));
+  expect(parseInt(accent('f').style!['--tile-fill'])).toBeGreaterThan(parseInt(first));
   folder.value = null;
   user.value = 'b';
   await nextTick();

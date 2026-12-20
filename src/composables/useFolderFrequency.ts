@@ -14,7 +14,7 @@ export function useFolderFrequency(userId: () => string | undefined, currentFold
     if (!visit) return {};
     return {
       'data-folder-opens': visit.count,
-      style: { '--folder-heat': visit.heat },
+      style: { '--folder-heat': visit.heat, '--tile-fill': visit.fill },
     };
   };
 }

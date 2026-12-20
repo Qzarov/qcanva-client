@@ -15,7 +15,7 @@ export function useFileFrequency(userId: () => string | undefined) {
     if (!visit) return {};
     return {
       'data-file-opens': visit.count,
-      style: { '--file-heat': visit.heat },
+      style: { '--file-heat': visit.heat, '--tile-fill': visit.fill },
     };
   }
   return { recordFileOpen, fileAccent };

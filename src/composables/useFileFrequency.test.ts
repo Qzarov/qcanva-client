@@ -17,10 +17,10 @@ it('stores typed opens per account, independent of rendering and folder history'
   const { recordFileOpen, fileAccent } = scope.run(() => useFileFrequency(() => user.value))!;
   recordFileOpen('canvas', 'id');
   expect(fileAccent('text-document', 'id')).toEqual({});
-  const first = fileAccent('canvas', 'id').style!['--file-heat'];
+  const first = fileAccent('canvas', 'id').style!['--tile-fill'];
   expect(fileAccent('canvas', 'id')['data-file-opens']).toBe(1);
   recordFileOpen('canvas', 'id');
-  expect(parseInt(fileAccent('canvas', 'id').style!['--file-heat'])).toBeGreaterThan(parseInt(first));
+  expect(parseInt(fileAccent('canvas', 'id').style!['--tile-fill'])).toBeGreaterThan(parseInt(first));
   user.value = undefined;
   recordFileOpen('canvas', 'id');
   expect(fileAccent('canvas', 'id')).toEqual({});
@@ -81,4 +81,36 @@ it('expires each opening at exactly 14 days, cancels timers and ignores v1 count
   expect(vi.getTimerCount()).toBe(1);
   scope.stop();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('fills the tile before increasing intensity and reverses both as opens expire', () => {
+  vi.useFakeTimers();
+  vi.stubEnv('VITE_QSPACE_FILE_FREQUENCY_ENABLED', '1');
+  const scope = effectScope();
+  const { recordFileOpen, fileAccent } = scope.run(() => useFileFrequency(() => 'a'))!;
+  const check = (fill: number, heat: number) => {
+    expect(fileAccent('canvas', 'id').style).toEqual({ '--tile-fill': fill + '%', '--file-heat': heat + '%' });
+  };
+  const steps: [number, number, number][] = [
+    [1, 0, 0], [2, 20, 20], [3, 20, 20], [4, 40, 20], [5, 40, 20],
+    [6, 60, 20], [7, 60, 20], [8, 80, 20], [9, 80, 20], [10, 100, 20],
+    [11, 100, 20], [12, 100, 20], [13, 100, 25], [16, 100, 30],
+    [45, 100, 75], [46, 100, 80], [49, 100, 80],
+  ];
+  let opened = 0;
+  for (const [count, fill, heat] of steps) {
+    while (opened < count) {
+      recordFileOpen('canvas', 'id');
+      opened++;
+      vi.advanceTimersByTime(100);
+    }
+    check(fill, heat);
+  }
+  vi.advanceTimersByTime(14 * 86_400_000 - 1300);
+  check(100, 20);
+  vi.advanceTimersByTime(300);
+  check(80, 20);
+  vi.advanceTimersByTime(800);
+  check(0, 0);
+  scope.stop();
 });

@@ -2339,7 +2339,6 @@ export default defineComponent({
     });
 
     const allResourceFolders = computed(() => [...ownResourceFolders.value, ...sharedResourceFolders.value]);
-    const { navDirection } = useDashboardSectionTransition({ activeSection, folders: allResourceFolders });
     // Where a resource lives, for the Recent tiles ("Work / Plans").
     const folderPathById = computed(() => folderPaths(allResourceFolders.value));
     const folderIdByKey = computed(() => folderIdByResourceKey(allResourceFolders.value));
@@ -10721,6 +10720,12 @@ export default defineComponent({
     const galleryHighlightFolderId = ref<string | null>(null);
     const galleryHighlightFileId = ref<string | null>(null);
     const galleryYandexPath = ref<string | null>(null);
+    const { navDirection } = useDashboardSectionTransition({
+      activeSection,
+      folders: allResourceFolders,
+      dashboardShell,
+      galleryLocation: () => [gallerySection.value, galleryAlbumId.value, galleryFolderId.value, galleryYandexPath.value],
+    });
     const gallerySidebarCounts = ref<GallerySidebarCounts>({});
     // #14: Highlight only the specifically selected folder in the sidebar tree (never highlight/expand folders when an Album is selected)
     const highlightedWorkspaceFolderId = computed<string | null>(() => {

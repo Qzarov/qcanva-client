@@ -92,7 +92,11 @@ export function useOpenFrequency(userId: () => string | undefined, kind: 'folder
 
   function frequency(id: string) {
     const count = visits.value.get(id)?.length;
-    return count ? { count, heat: Math.round(82 * count / (count + 3)) + '%' } : null;
+    if (!count) return null;
+    const fill = Math.min(Math.floor(count / 2), 5) * 20;
+    const steps = Math.floor(Math.max(0, count - 10) / 3);
+    const heat = fill === 0 ? 0 : Math.min(80, 20 + steps * 5);
+    return { count, fill: fill + '%', heat: heat + '%' };
   }
 
   return { record, frequency };
