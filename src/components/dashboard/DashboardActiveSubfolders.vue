@@ -6,6 +6,8 @@
       role="button"
       tabindex="0"
       class="subfolder-card"
+      v-bind="folderAccent?.(child.id)"
+      data-winter-snowdrift
       :data-select-key="'folder:' + child.id"
       :data-selected="selectedKeys?.includes('folder:' + child.id) || undefined"
       :class="{
@@ -43,7 +45,7 @@
     <button v-if="hasActiveFilter" type="button" class="dash-empty-reset" data-reset-filters @click.stop="emit('reset')">{{ t('resetFilters') }}</button>
   </div>
   <div class="dash-grid">
-    <button v-if="activeFolderEmpty && !hasActiveFilter && isOwner" type="button" class="dashboard-add-tile" data-feed-add="folder" data-folder-empty @click.stop="emit('add')">
+    <button v-if="activeFolderEmpty && !hasActiveFilter && isOwner" type="button" class="dashboard-add-tile" data-winter-snowdrift data-feed-add="folder" data-folder-empty @click.stop="emit('add')">
       <span class="dashboard-add-tile-label"><Plus :size="18" aria-hidden="true" />{{ t('add') }}</span>
     </button>
   </div>
@@ -62,6 +64,7 @@ type SubfolderItem = { id: string; name: string; role?: string | null; count?: n
 
 const props = withDefaults(defineProps<{
   subfolders: SubfolderItem[];
+  folderAccent?: (id: string) => Record<string, unknown>;
   activeFolderEmpty: boolean;
   hasActiveFilter: boolean;
   isOwner: boolean;

@@ -222,6 +222,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     document.body.style.overflow = '';
     document.body.innerHTML = '';
   });
@@ -234,7 +235,7 @@ describe('dashboard sidebar navigation', () => {
     expect(wrapper.get('[data-sidebar-brand-home]').text()).toBe('Q');
   });
 
-  it('shares winter settings with Add and limits background snow to the home feed', async () => {
+  it('keeps background snow active across all sections and open dialogs while winter is enabled', async () => {
     const wrapper = mountDashboard();
     await flushPromises();
     const hasHomeSnow = () => wrapper.findAllComponents(WinterSnowfall).some((snow) => snow.props('home'));
@@ -243,8 +244,8 @@ describe('dashboard sidebar navigation', () => {
 
     expect(hasHomeSnow()).toBe(true);
     await openAdd();
-    expect(hasHomeSnow()).toBe(false);
-    expect(wrapper.findAllComponents(WinterSnowfall)).toHaveLength(1);
+    expect(hasHomeSnow()).toBe(true);
+    expect(wrapper.findAllComponents(WinterSnowfall).length).toBeGreaterThanOrEqual(2);
     await wrapper.get('.winter-toggle').trigger('click');
     expect(wrapper.get('.dashboard-view').classes()).not.toContain('winter-dashboard');
     expect(wrapper.findComponent(WinterSnowfall).exists()).toBe(false);
@@ -254,12 +255,17 @@ describe('dashboard sidebar navigation', () => {
     await openAdd();
     await wrapper.get('.winter-toggle').trigger('click');
     expect(wrapper.get('.dashboard-view').classes()).toContain('winter-dashboard');
+    expect(hasHomeSnow()).toBe(true);
     await closeAdd();
     expect(hasHomeSnow()).toBe(true);
     await wrapper.get('[data-dashboard-section="shared"]').trigger('click');
     await flushPromises();
     expect(wrapper.get('.dashboard-view').classes()).toContain('winter-dashboard');
-    expect(hasHomeSnow()).toBe(false);
+    expect(hasHomeSnow()).toBe(true);
+    await wrapper.get('[data-dashboard-section="trash"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('.dashboard-view').classes()).toContain('winter-dashboard');
+    expect(hasHomeSnow()).toBe(true);
     localStorage.removeItem('qcanva.winterTheme');
   });
 
@@ -351,6 +357,128 @@ describe('dashboard sidebar navigation', () => {
 
     expect(wrapper.get('[data-headroom-bar] [data-view-toggle="table"]').attributes('aria-pressed')).toBe('true');
     expect((wrapper.vm as any).recentViewMode).toBe('list');
+  });
+
+  it('orders folder tiles naturally, respects explicit sorting and counts each visit once', async () => {
+    vi.stubEnv('VITE_QSPACE_FOLDER_FREQUENCY_ENABLED', '1');
+    vi.mocked(resourceFolders.list).mockResolvedValue({
+      own: ['Folder 10', 'Folder 2', 'Child 10', 'Child 2'].map((name, i) => ({
+        id: 'f' + i, name, role: 'owner', parentId: i < 2 ? null : 'f1', canvases: [], htmlDocuments: [],
+      })),
+      shared: [],
+    } as never);
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+    const names = (rows: { name: string }[]) => rows.map(row => row.name);
+    expect(names(vm.recentFolderTiles)).toEqual(['Folder 2', 'Folder 10']);
+    expect(names(vm.homeRootSubfolders)).toEqual(['Folder 2', 'Folder 10']);
+    expect(vm.sortMode).toBe('updated-desc');
+    vm.selectFolder('f1');
+    await nextTick();
+    expect(names(vm.activeSubfolders)).toEqual(['Child 2', 'Child 10']);
+    vm.selectFolder('f1');
+    await nextTick();
+    expect(vm.folderAccent('f1')['data-folder-opens']).toBe(1);
+    vm.selectFolder('f2');
+    await nextTick();
+    vm.selectFolder('f1');
+    await nextTick();
+    expect(vm.folderAccent('f1')['data-folder-opens']).toBe(2);
+    expect(wrapper.get('[data-select-key="folder:f2"]').attributes('data-folder-opens')).toBe('1');
+    vm.selectSortMode('title-desc');
+    expect(names(vm.activeSubfolders)).toEqual(['Child 10', 'Child 2']);
+    expect(names(vm.recentFolderTiles)).toEqual(['Folder 10', 'Folder 2']);
+  });
+
+  it('expires folder and file opens individually after 14 days when returning to the dashboard', async () => {
+    vi.stubEnv('VITE_QSPACE_FOLDER_FREQUENCY_ENABLED', '1');
+    vi.stubEnv('VITE_QSPACE_FILE_FREQUENCY_ENABLED', '1');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const now = Date.now();
+      vi.setSystemTime(now);
+      const cutoff = now - 14 * 86_400_000;
+      const visits = [cutoff, cutoff + 60_000, now];
+      localStorage.setItem('qspace:folder-opens:v2:user-1', JSON.stringify([['folder-a', visits]]));
+      localStorage.setItem('qspace:file-opens:v2:user-1', JSON.stringify([['canvas:canvas-1', visits]]));
+      vi.mocked(recentResources.list).mockResolvedValueOnce([
+        { resourceId: 'canvas-1', resourceType: 'canvas', updatedAt: new Date(now).toISOString() },
+      ] as never);
+      const wrapper = mountDashboard();
+      await flushPromises();
+      const expectCounts = (count: string) => {
+        expect(wrapper.get('[data-select-key="folder:folder-a"]').attributes('data-folder-opens')).toBe(count);
+        expect(wrapper.get('.dashboard-recent-card[data-select-key="canvas:canvas-1"]').attributes('data-file-opens')).toBe(count);
+      };
+      expectCounts('2');
+      vi.setSystemTime(now + 60_000);
+      window.dispatchEvent(new Event('pageshow'));
+      await nextTick();
+      expectCounts('1');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('counts slug-based Recent opens against the document ID and ignores selection', async () => {
+    vi.stubEnv('VITE_QSPACE_FILE_FREQUENCY_ENABLED', '1');
+    const doc = { id: 'doc-freq', slug: 'trip-notes', title: 'Trip notes', folderId: 'folder-a', role: 'owner' };
+    vi.mocked(resourceFolders.list).mockResolvedValue({
+      own: [{ id: 'folder-a', name: 'Work', role: 'owner', parentId: null, canvases: [], htmlDocuments: [], textDocuments: [doc] }],
+      shared: [],
+    } as never);
+    vi.mocked(textDocuments.list).mockResolvedValueOnce({ documents: [doc] } as never);
+    vi.mocked(recentResources.list).mockResolvedValueOnce([
+      { resourceId: doc.id, resourceType: 'text-document', updatedAt: '2026-09-04T08:00:00.000Z' },
+    ] as never);
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+    const key = 'text-document:' + doc.id;
+    const selector = `[data-select-key="${key}"]`;
+    const recent = () => wrapper.get('.dashboard-recent-card' + selector);
+    vm.toggleSelected(key);
+    await nextTick();
+    expect(recent().attributes('data-selected')).toBe('true');
+    expect(Number(recent().attributes('data-file-opens') ?? 0)).toBe(0);
+    vm.toggleSelected(key);
+    await nextTick();
+    await recent().trigger('dblclick');
+    expect(push).toHaveBeenCalledWith({ name: 'text-document', params: { id: doc.slug } });
+    expect(recent().attributes('data-file-opens')).toBe('1');
+    await recent().trigger('keydown.enter');
+    expect(recent().attributes('data-file-opens')).toBe('2');
+    vm.selectFolder(doc.folderId);
+    await flushPromises();
+    expect(wrapper.get('.canvas-card' + selector).attributes('data-file-opens')).toBe('2');
+  });
+
+  it('counts only the opened drive image among media viewer siblings', async () => {
+    vi.stubEnv('VITE_QSPACE_FILE_FREQUENCY_ENABLED', '1');
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+    const { driveApi } = await import('../api/drive');
+    const images = ['first', 'second'].map(id => ({
+      id, name: id + '.png', kind: 'file', mime: 'image/png', folderId: 'folder-a', sizeBytes: 100,
+    }));
+    const list = vi.spyOn(driveApi, 'getFolderItems').mockImplementation(async (_, options) => (
+      { items: options?.slice === 'media' ? images : [] } as never
+    ));
+    const thumbs = vi.spyOn(driveApi, 'getThumbLinks').mockResolvedValue({ links: {} });
+    try {
+      vm.selectFolder('folder-a');
+      await flushPromises();
+    } finally {
+      list.mockRestore();
+      thumbs.mockRestore();
+    }
+    const card = (id: string) => wrapper.get(`[data-select-key="drive-file:${id}"]`);
+    await card('second').trigger('dblclick');
+    expect(vm.mediaViewer.start).toBe(1);
+    expect(card('second').attributes('data-file-opens')).toBe('1');
+    expect(Number(card('first').attributes('data-file-opens') ?? 0)).toBe(0);
   });
 
   it('shows every top-level folder as a tile below Recent, including Unsorted', async () => {
@@ -462,7 +590,7 @@ describe('dashboard sidebar navigation', () => {
     expect(wrapper.get('[data-headroom-bar]').text()).toContain('Archive');
   });
 
-  it('home is one feed: Recent, Folders, Shared, Interactive, Public in order, each capped with "Show all"', async () => {
+  it('home is one feed: Recent, Folders, Shared, Interactive (with Public hidden by default), each capped with "Show all"', async () => {
     withDefaultFolders();
     const doc = (i: number, owner = 'user-9', extra: Record<string, unknown> = {}) => ({
       id: `s-${owner}-${i}`, title: `Doc ${owner} ${i}`, ownerId: owner, visibility: 'private', ...extra,
@@ -476,14 +604,13 @@ describe('dashboard sidebar navigation', () => {
     await flushPromises();
 
     const order = wrapper.findAll('[data-feed-section]').map((el) => el.attributes('data-feed-section'));
-    // Interactive is empty, yet stays in the feed with its "+ Add" tile.
-    expect(order).toEqual(['recent', 'shared', 'interactive', 'public']);
+    // Interactive is empty, yet stays in the feed with its "+ Add" tile; Public is hidden by default (T-050).
+    expect(order).toEqual(['recent', 'shared', 'interactive']);
+    expect(wrapper.find('[data-feed-section="public"]').exists()).toBe(false);
     expect(wrapper.get('[data-feed-empty="interactive"]').text()).toBe('Add');
     const shared = wrapper.get('[data-feed-section="shared"]');
     const cards = (el: any) => el.findAll('.dash-grid > *').length;
     expect(cards(shared)).toBe(4);
-    expect(cards(wrapper.get('[data-feed-section="public"]'))).toBe(2);
-    expect(wrapper.find('[data-feed-section="public"] [data-feed-show-all]').exists()).toBe(false);
 
     const showAll = shared.get('[data-feed-show-all]');
     expect(showAll.text()).toContain('6');
@@ -497,6 +624,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   it('a Public card shows "edit", its folder with an icon in the date row, and no author', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     withDefaultFolders();
     vi.mocked(canvas.list).mockResolvedValueOnce({
       own: [],
@@ -557,6 +685,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   it('shows one row of cards per feed section and four rows of Public, sized to the grid', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     withDefaultFolders();
     const doc = (i: number, owner: string, extra: Record<string, unknown> = {}) => ({
       id: `r-${owner}-${i}`, title: `Doc ${owner} ${i}`, ownerId: owner, visibility: 'private', ...extra,
@@ -859,6 +988,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   it('lists my public doc in Public even though it sits in one of my folders, and filters Mine/Others', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     vi.mocked(resourceFolders.list).mockResolvedValue({
       own: [
         { id: 'folder-a', name: 'Work', role: 'owner', parentId: null, canvases: [], htmlDocuments: [], textDocuments: [{ id: 'doc-mine', title: 'My public doc', folderId: 'folder-a' }] },
@@ -895,6 +1025,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   it('never leaves the feed for a section page, whatever the filters, from the sidebar or "Show all"', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     const doc = (i: number, owner: string, extra: Record<string, unknown> = {}) => ({
       id: `d-${owner}-${i}`, title: `Doc ${owner} ${i}`, ownerId: owner, visibility: 'private', tags: [{ name: 'work', color: '#888' }], ...extra,
     });
@@ -1016,6 +1147,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   it('keeps Public and its Mine/Others switch in the feed when "Mine" has nothing', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     vi.mocked(textDocuments.publicList).mockResolvedValueOnce({
       documents: [{ id: 'doc-theirs', title: 'Their public doc', ownerId: 'user-9', visibility: 'public' }],
     } as never);
@@ -1069,6 +1201,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   it('adds my own public resources to Public even when the server list (latest 100) left them out', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     vi.mocked(textDocuments.list).mockResolvedValue({
       documents: [
         { id: 'doc-old-public', title: 'Old public doc', ownerId: 'user-1', visibility: 'public' },
@@ -1110,6 +1243,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   it('does not list a resource twice when the server list already has my public doc', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     const mine = { id: 'doc-both', title: 'Listed twice?', ownerId: 'user-1', visibility: 'public' };
     vi.mocked(textDocuments.list).mockResolvedValue({ documents: [mine] } as never);
     vi.mocked(textDocuments.publicList).mockResolvedValue({ documents: [mine] } as never);
@@ -1125,6 +1259,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   it('keeps the Public heading to its title and switch without inline sort controls', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     const wrapper = mountDashboard();
     await flushPromises();
     await wrapper.get('[data-dashboard-section="public"]').trigger('click');
@@ -1276,6 +1411,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   it('keeps the remembered desktop collapsed state while opening and selecting in the mobile drawer', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     stubSidebarDesktopMedia(false);
     localStorage.setItem('qspace:sidebarCollapsed', '1');
     resetExplorerLayoutPrefs(false);
@@ -1368,6 +1504,10 @@ describe('DashboardView groups', () => {
     resetExplorerGroupDnd();
     useI18n().setLocale('en');
     withDefaultFolders();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it('opens the Add dialog from folder FAB/button, closes account menu, and renders 6 create tiles plus dropzone', async () => {
@@ -1524,6 +1664,7 @@ describe('DashboardView groups', () => {
   });
 
   it('moves public resources from their three-dot menu', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     vi.mocked(canvas.list).mockResolvedValueOnce({
       own: [],
       shared: [],
@@ -1708,6 +1849,7 @@ describe('DashboardView groups', () => {
   });
 
   it('shows resource type icons before card titles instead of type badges', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     vi.mocked(canvas.list).mockResolvedValueOnce({
       own: [],
       shared: [],
@@ -1750,6 +1892,7 @@ describe('DashboardView groups', () => {
   });
 
   it('filters public and shared resources by the selected file type', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     vi.mocked(canvas.list).mockResolvedValueOnce({
       own: [],
       shared: [{ id: 'shared-canvas', title: 'Shared canvas', tags: [] }],
@@ -2556,6 +2699,7 @@ describe('mobile Dashboard filters: Recent, folder counters, tag sheet', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     document.body.style.overflow = '';
     document.body.innerHTML = '';
   });

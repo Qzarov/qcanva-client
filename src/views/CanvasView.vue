@@ -769,6 +769,7 @@ import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 import UiCard from '../components/ui/UiCard.vue';
 import { slugFormatIsValid } from '../sharing/slug';
 import { getPublicOrigin } from '../api/public-origin';
+import { buildResourcePath, buildResourceUrl } from '../navigation/resourceUrls';
 
 interface CanvasChangePayload {
   nodes: any[];
@@ -794,7 +795,7 @@ export default defineComponent({
 
     const publicUrl = computed(() => {
       const publicId = slug.value || resolvedId.value;
-      return `${getPublicOrigin()}/canvas/${encodeURIComponent(publicId)}`;
+      return buildResourceUrl('canvas', publicId, { origin: getPublicOrigin() });
     });
 
     const { show: showToast } = useToast();
@@ -912,7 +913,7 @@ export default defineComponent({
       tab.registerAlias(id);
       tab.registerAlias(preferred);
       if (tab.active.value && route.params.id !== preferred) {
-        router.replace({ path: `/canvas/${preferred}`, query: route.query }).catch(() => {});
+        router.replace({ path: buildResourcePath('canvas', preferred), query: route.query }).catch(() => {});
       }
     };
     const canvasData = ref<any>(null);
@@ -1973,7 +1974,7 @@ export default defineComponent({
 
     /** Documents opened from a canvas carry it along so their back button returns here. */
     const documentRoute = (kind: 'html' | 'text', id: string) => ({
-      path: kind === 'text' ? `/docs/${id}` : `/edit/html/${id}`,
+      path: buildResourcePath(kind === 'text' ? 'text-document' : 'html-document', id),
       query: { [CANVAS_ORIGIN_QUERY]: resolvedId.value },
     });
 
@@ -1982,7 +1983,7 @@ export default defineComponent({
     };
 
     const onOpenCanvas = (targetCanvasId: string) => {
-      router.push('/canvas/' + targetCanvasId);
+      router.push(buildResourcePath('canvas', targetCanvasId));
     };
     const onOpenBoard = (boardId: string) => {
       router.push({

@@ -1,53 +1,54 @@
 <template>
-  <div v-if="entry" :key="entry.id" class="app-dialog-backdrop" @click.self="dismissAppDialog">
-    <section
-      ref="dialog"
-      class="app-dialog"
-      :role="entry.kind === 'prompt' ? 'dialog' : 'alertdialog'"
-      aria-modal="true"
-      aria-labelledby="app-dialog-title"
-      :aria-describedby="entry.message ? 'app-dialog-message' : undefined"
-      :data-app-dialog="entry.kind"
-      @keydown.esc.prevent.stop="dismissAppDialog"
-      @keydown.tab="trapTab"
-    >
-      <form @submit.prevent="confirm">
-        <h2 id="app-dialog-title">{{ entry.title }}</h2>
-        <p v-if="entry.message" id="app-dialog-message">{{ entry.message }}</p>
-        <input
-          v-if="entry.kind === 'prompt'"
-          ref="field"
-          v-model="text"
-          class="app-dialog-field"
-          type="text"
-          :placeholder="entry.placeholder"
-          :maxlength="entry.maxLength"
-          :aria-label="entry.title"
-          autocomplete="off"
-        />
-        <div class="app-dialog-actions">
-          <button v-if="entry.kind !== 'alert'" ref="cancelButton" type="button" class="btn-ghost" data-app-dialog-cancel @click="dismissAppDialog">
-            {{ entry.cancelLabel || t('cancel') }}
-          </button>
-          <button
-            ref="confirmButton"
-            type="submit"
-            class="btn-primary"
-            :class="{ 'app-dialog-danger': entry.danger }"
-            data-app-dialog-confirm
-            :disabled="entry.kind === 'prompt' && !text.trim()"
-          >{{ entry.confirmLabel || t('dialogOk') }}</button>
-        </div>
-      </form>
-    </section>
-  </div>
+  <UiModal
+    v-if="entry"
+    :key="entry.id"
+    ref="modalRef"
+    class="app-dialog"
+    backdrop-class="app-dialog-backdrop"
+    :role="entry.kind === 'prompt' ? 'dialog' : 'alertdialog'"
+    aria-labelledby="app-dialog-title"
+    :aria-describedby="entry.message ? 'app-dialog-message' : undefined"
+    :data-app-dialog="entry.kind"
+    :body-scroll="false"
+    @close="dismissAppDialog"
+    @keydown.tab="trapTab"
+  >
+    <form class="app-dialog-form ui-modal-scroll" @submit.prevent="confirm">
+      <h2 id="app-dialog-title">{{ entry.title }}</h2>
+      <p v-if="entry.message" id="app-dialog-message">{{ entry.message }}</p>
+      <input
+        v-if="entry.kind === 'prompt'"
+        ref="field"
+        v-model="text"
+        class="app-dialog-field"
+        type="text"
+        :placeholder="entry.placeholder"
+        :maxlength="entry.maxLength"
+        :aria-label="entry.title"
+        autocomplete="off"
+      />
+      <div class="app-dialog-actions">
+        <button v-if="entry.kind !== 'alert'" ref="cancelButton" type="button" class="btn-ghost" data-app-dialog-cancel @click="dismissAppDialog">
+          {{ entry.cancelLabel || t('cancel') }}
+        </button>
+        <button
+          ref="confirmButton"
+          type="submit"
+          class="btn-primary"
+          :class="{ 'app-dialog-danger': entry.danger }"
+          data-app-dialog-confirm
+          :disabled="entry.kind === 'prompt' && !text.trim()"
+        >{{ entry.confirmLabel || t('dialogOk') }}</button>
+      </div>
+    </form>
+  </UiModal>
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { nextTick, ref, watch } from 'vue';
 import { currentAppDialog as entry, dismissAppDialog } from '../composables/appDialog';
-import { registerBackHandler } from '../composables/useBackHandler';
 import { useI18n } from '../composables/useI18n';
+import UiModal from './ui/UiModal.vue';
 
 /**
  * Draws the app's confirm / alert / prompt (see composables/appDialog.ts).
@@ -56,7 +57,7 @@ import { useI18n } from '../composables/useI18n';
  */
 const { t } = useI18n();
 const text = ref('');
-const dialog = ref<HTMLElement | null>(null);
+const modalRef = ref<InstanceType<typeof UiModal> | null>(null);
 const field = ref<HTMLInputElement | null>(null);
 const cancelButton = ref<HTMLButtonElement | null>(null);
 const confirmButton = ref<HTMLButtonElement | null>(null);
@@ -69,16 +70,11 @@ const confirm = () => {
 };
 
 let previousFocus: HTMLElement | null = null;
-let releaseBack: (() => void) | null = null;
 watch(entry, async (open, previous) => {
   if (open && !previous) {
     previousFocus = document.activeElement as HTMLElement | null;
-    // The dialog answers the system Back before the page under it does.
-    releaseBack = registerBackHandler(dismissAppDialog);
   }
   if (!open) {
-    releaseBack?.();
-    releaseBack = null;
     if (previousFocus?.isConnected) previousFocus.focus();
     previousFocus = null;
     return;
@@ -90,10 +86,9 @@ watch(entry, async (open, previous) => {
   else if (open.danger) cancelButton.value?.focus();
   else confirmButton.value?.focus();
 }, { immediate: true, flush: 'post' });
-onBeforeUnmount(() => releaseBack?.());
 
 const trapTab = (event: KeyboardEvent) => {
-  const elements = Array.from(dialog.value?.querySelectorAll<HTMLElement>('input, button:not(:disabled)') ?? []);
+  const elements = Array.from(modalRef.value?.dialogEl?.querySelectorAll<HTMLElement>('input, button:not(:disabled)') ?? []);
   const first = elements[0], last = elements[elements.length - 1];
   if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
@@ -101,40 +96,14 @@ const trapTab = (event: KeyboardEvent) => {
 </script>
 
 <style scoped>
-/* Above every other window of the app: a question may be asked from inside a dialog. */
-.app-dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 12000;
+.app-dialog-form {
   display: grid;
-  place-items: center;
-  padding: 16px;
-  background: var(--ui-modal-scrim, rgba(6, 10, 8, 0.62));
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-.app-dialog {
-  width: min(400px, 100%);
-  max-height: 85dvh;
+  gap: 0;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  box-sizing: border-box;
-  padding: 0;
-  border-radius: 16px;
-  border: 1px solid var(--ui-modal-border, rgba(255, 255, 255, 0.16));
-  background: var(--ui-glass-tint), var(--ui-modal-surface, var(--ui-surface-solid));
-  color: var(--ui-text);
-  box-shadow: var(--ui-shadow);
-  scrollbar-width: thin;
-  scrollbar-color: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36)) transparent;
 }
-.app-dialog::-webkit-scrollbar { width: 6px; }
-.app-dialog::-webkit-scrollbar-track { background: transparent; }
-.app-dialog::-webkit-scrollbar-thumb {
-  background: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36));
-  border-radius: 999px;
-}
-.app-dialog form { display: grid; gap: 0; }
-.app-dialog h2 {
+.app-dialog-form h2 {
   margin: 0;
   padding: 14px 18px 12px;
   font-size: 16px;
@@ -143,7 +112,7 @@ const trapTab = (event: KeyboardEvent) => {
   overflow-wrap: anywhere;
   border-bottom: 1px solid var(--ui-modal-divider, var(--ui-border));
 }
-.app-dialog p {
+.app-dialog-form p {
   margin: 0;
   padding: 14px 18px 0;
   font-size: 14px;
@@ -213,4 +182,23 @@ const trapTab = (event: KeyboardEvent) => {
 .app-dialog-actions .app-dialog-danger { background: var(--ui-danger); color: var(--ui-danger-on); border-color: transparent; }
 .app-dialog-actions .app-dialog-danger:hover { border-color: var(--ui-danger-foreground); }
 .app-dialog-actions .app-dialog-danger:focus-visible { outline-color: var(--ui-danger-foreground); }
+</style>
+
+<style>
+/* Above every other window of the app: a question may be asked from inside a dialog. */
+.ui-modal-backdrop.app-dialog-backdrop {
+  z-index: 12000;
+  padding: 16px;
+}
+.ui-modal.app-dialog {
+  width: min(400px, 100%);
+}
+@media (max-width: 640px) {
+  .ui-modal-backdrop.app-dialog-backdrop {
+    padding: 0;
+  }
+  .ui-modal.app-dialog {
+    width: 100%;
+  }
+}
 </style>

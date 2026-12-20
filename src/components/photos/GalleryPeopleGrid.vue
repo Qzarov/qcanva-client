@@ -111,6 +111,8 @@ function onPersonClick(e: MouseEvent, person: GalleryPerson): void {
         :class="{ active: selectedSet.has(person.id) }"
         :aria-pressed="selectedSet.has(person.id)"
         :data-person-id="person.id"
+        data-winter-frost
+        data-winter-snowdrift
         @click="onPersonClick($event, person)"
       >
         <span class="gpg-circle">

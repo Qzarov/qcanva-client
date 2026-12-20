@@ -201,3 +201,37 @@ test('the dashboard has the tabs button too (Back lands there)', async ({ page }
   await expect(page.getByRole('textbox', { name: 'Имя персонажа', exact: true })).toHaveValue('Герой a');
 });
 
+
+test('the tabs sheet fits the viewport with long titles and after rotation', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 480 });
+  await serveSheets(page, ['a']);
+  await page.addInitScript(() => {
+    const tabs = Array.from({ length: 7 }, (_, i) => ({
+      key: 'canvas:' + i, type: 'canvas', title: 'ДлинноеНазвание'.repeat(30),
+      path: '/canvas/' + i, lastShownAt: i + 1,
+    }));
+    localStorage.setItem('qcanva:tabs:u', JSON.stringify({ tabs }));
+  });
+  await page.goto('/templates/a');
+  await page.getByRole('button', { name: 'Открытые вкладки: 8' }).click();
+  const panel = page.locator('.tabs-panel');
+  await expect(panel).toBeVisible();
+  await panel.evaluate(async el => {
+    await Promise.all(el.parentElement!.getAnimations({ subtree: true })
+      .filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {})));
+  });
+  for (const [width, height] of [[320, 480], [844, 390], [390, 844], [430, 932], [1280, 800]] as const) {
+    await page.setViewportSize({ width, height });
+    const body = panel.locator('.ui-modal-body');
+    await expect.poll(() => body.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    const close = panel.locator('.tabs-panel-close').last();
+    await close.scrollIntoViewIfNeeded();
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => panel.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
+    })).toBe(true);
+  }
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+});

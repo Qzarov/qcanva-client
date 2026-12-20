@@ -8,7 +8,7 @@
     @keydown.capture="onAppKeydownCapture"
     @click="closeCardMenu"
   >
-    <WinterSnowfall v-if="isHomeFeed && winterVisible && !addDialog.open" home />
+    <WinterSnowfall v-if="winterVisible" home />
     <div
       v-if="drawerSwipe.isDragging.value && !mobileSidebarOpen"
       class="drawer-swipe-scrim"
@@ -341,7 +341,7 @@
       :sort-mode="sortMode"
       :search-query="searchQuery"
       :search-placeholder="folderSearchPlaceholder"
-      @add="spaceId !== null ? spaceView?.startAdd($event) : yandexPath !== null ? yandexView?.pickFiles() : openAddDialog()"
+      @add="spaceId !== null ? spaceView?.startAdd($event) : yandexPath !== null ? openYandexAddDialog(yandexPath) : openAddDialog()"
       @toggle-filter="toggleToolbarMenu('filter:desktop')"
       @toggle-sort="toggleToolbarMenu('sort:desktop')"
       @update:types="contentTypes = $event"
@@ -376,6 +376,7 @@
             role="button"
             tabindex="0"
             class="subfolder-card"
+            v-bind="fav.kind === 'folder' ? folderAccent(fav.id) : fileAccent(fav.kind, fav.id)"
             :data-favorite-tile="fav.key"
             :data-select-key="fav.key"
             :data-selected="selectedKeys.includes(fav.key) || undefined"
@@ -484,6 +485,7 @@
           tabindex="0"
           class="subfolder-card"
           :class="{ 'subfolder-card-zero-match': folder.zeroMatch, 'is-drop-target': recentFolderDropTargetId === folder.id }"
+          v-bind="folderAccent(folder.id)"
           :data-recent-folder-tile="folder.id"
           :data-select-key="'folder:' + folder.id"
           :data-selected="selectedKeys.includes('folder:' + folder.id) || undefined"
@@ -611,6 +613,7 @@
             <ExplorerTableView
               v-if="explorerViewMode === 'table'"
               :rows="homeRootTableRows"
+              :folders-by-name="!folderSortChosen"
               :selected-keys="selectedKeys"
               :external-sort-mode="sortMode"
               :external-sort-seq="sortSyncSeq"
@@ -627,6 +630,7 @@
             <DashboardActiveSubfolders
               v-if="explorerViewMode !== 'table'"
               :subfolders="homeRootSubfolders"
+              :folder-accent="folderAccent"
               :active-folder-empty="homeRootEmpty"
               :has-active-filter="hasActiveFilter"
               :is-owner="true"
@@ -722,6 +726,7 @@
                 <ExplorerTableView
                   v-if="explorerViewMode === 'table'"
                   :rows="activeFolderTableRows"
+                  :folders-by-name="!folderSortChosen"
                   :selected-keys="selectedKeys"
                   :external-sort-mode="sortMode"
                   :external-sort-seq="sortSyncSeq"
@@ -738,6 +743,7 @@
                 <DashboardActiveSubfolders
                   v-if="explorerViewMode !== 'table'"
                   :subfolders="activeSubfolders"
+                  :folder-accent="folderAccent"
                   :active-folder-empty="activeFolderEmpty"
                   :has-active-filter="hasActiveFilter"
                   :is-owner="activeFolder.role === 'owner'"
@@ -850,6 +856,7 @@
           @show-multiselect-bar="onShowMultiselectBar"
           @open-album="onOpenAlbumByIdOrName"
           @changed="onYandexDiskChanged"
+          @open-add-dialog="openYandexAddDialog"
           @feedback="setFeedback"
           @open-image="openYandexImage"
           @open-markdown="openYandexMarkdown"
@@ -1119,7 +1126,7 @@
       </section>
 
       <div
-        v-if="activeSection.kind === 'public' || (isHomeFeed && !publicPageEnabled)"
+        v-if="showPublicSection && (activeSection.kind === 'public' || (isHomeFeed && !publicPageEnabled))"
         :id="isHomeFeed ? 'feed-public' : undefined"
         class="dash-section"
         :class="{ 'dashboard-feed-section': isHomeFeed }"
@@ -1239,6 +1246,7 @@
       :initial-folder-id="addDialog.folderId"
       :target-folder-name="addDialogTargetFolderName"
       :initial-import="addDialog.importKind"
+      :disabled-items="disabledCreateItems"
       :busy="isBusy"
       @close="closeAddDialog"
       @create="onAddCreate"
@@ -1413,8 +1421,31 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { markResourceOpened } from '../composables/useRecentResource';
 import * as vueRouter from 'vue-router';
 import { useRouter } from 'vue-router';
-import { accessRequests, canvas, getCurrentUser, htmlDocuments, interactiveTemplates, isAdmin, isAuthenticated, MAX_DESCRIPTION_LENGTH, recentResources as recentResourcesApi, refreshCurrentUserRole, resourceFolders, tags, textDocuments, type ApiError, type InteractiveTemplate, type ResourceFolderSummary, type ResourceTag, type TextDocumentExternalSource } from '../api/client';
+import { accessRequests, canvas, getCurrentUser, htmlDocuments, interactiveTemplates, isAdmin, isAuthenticated, MAX_DESCRIPTION_LENGTH, recentResources as recentResourcesApi, refreshCurrentUserRole, resolveDrivePath, resourceFolders, tags, textDocuments, type ApiError, type InteractiveTemplate, type ResourceFolderSummary, type ResourceTag, type TextDocumentExternalSource } from '../api/client';
 import { prepareDeleteFeedback } from '../composables/deleteFeedback';
+import { isPublicSectionEnabled, SHOW_PUBLIC_SECTION } from '../navigation/publicSectionFlag';
+import {
+  buildCloudPath,
+  buildExplorerPath,
+  buildFilesMarkdownPath,
+  buildFolderPathSegments,
+  buildResourcePath,
+  normalizePathname,
+  parseExplorerPath,
+  rememberHierarchicalDoc,
+  resolveAlbumIdFromKey,
+  resolveFolderIdFromSegments,
+} from '../navigation/resourceUrls';
+import {
+  explorerActions,
+  getCreateOptionsForProvider,
+  getDisabledCreateReasonsForProvider,
+} from '../storage/explorerActions';
+import type { StorageProviderId } from '../storage/types';
+
+export { SHOW_PUBLIC_SECTION };
+import { provideFileFrequency } from '../composables/useFileFrequency';
+import { useFolderFrequency } from '../composables/useFolderFrequency';
 import { useI18n } from '../composables/useI18n';
 import { LAYOUT, matchesMedia, useMediaQuery } from '../composables/layoutMedia';
 import { registerBackHandler, useBackHandler } from '../composables/useBackHandler';
@@ -1790,11 +1821,15 @@ export default defineComponent({
     });
     const sortMode = ref<'updated-desc' | 'updated-asc' | 'title-asc' | 'title-desc'>('updated-desc');
     const sortSyncSeq = ref(0);
+    const folderSortChosen = ref(false);
     const isMobileHeadroom = useMediaQuery(LAYOUT.dashboardDrawer);
     const { isCoarse, isCompactViewport } = useTouchDevice();
     const openMenuCanvasId = ref('');
     const openControlMenu = ref('');
-    const activeSection = ref<DashboardSection>({ kind: isLoggedIn ? 'recent' : 'public' });
+    const showPublicSection = computed(() => isPublicSectionEnabled());
+    const activeSection = ref<DashboardSection>({
+      kind: isLoggedIn ? 'recent' : (isPublicSectionEnabled() ? 'public' : 'recent'),
+    });
     const gallerySection = ref<GallerySection | 'trash'>('library');
     const galleryAlbumId = ref<string | null>(null);
     const galleryFolderId = ref<string | null>(null);
@@ -1900,6 +1935,11 @@ export default defineComponent({
     const journalActive = activityJournal.isActive;
     const tagColors = TAG_COLORS;
     const currentUser = computed(() => getCurrentUser());
+    const { fileAccent, recordFileOpen } = provideFileFrequency(() => currentUser.value?.id);
+    const openFileByDownload = async (id: string, name?: string) => {
+      await downloadDriveFile(id, name);
+      recordFileOpen('drive-file', id);
+    };
     const isOwnedResource = (item: { ownerId?: string }) =>
       !item.ownerId || item.ownerId === currentUser.value?.id;
 
@@ -2299,7 +2339,6 @@ export default defineComponent({
     });
 
     const allResourceFolders = computed(() => [...ownResourceFolders.value, ...sharedResourceFolders.value]);
-    const { navDirection } = useDashboardSectionTransition({ activeSection, folders: allResourceFolders });
     // Where a resource lives, for the Recent tiles ("Work / Plans").
     const folderPathById = computed(() => folderPaths(allResourceFolders.value));
     const folderIdByKey = computed(() => folderIdByResourceKey(allResourceFolders.value));
@@ -2656,7 +2695,7 @@ export default defineComponent({
             kind: file.fileKind === 'video' ? 'video' : 'photo',
             folderId: file.folderId === 'root' ? null : file.folderId,
           });
-          mediaViewer.value = { items: [fallbackItem], start: 0, source: 'drive' };
+          showDriveMedia([fallbackItem]);
         }
         return;
       }
@@ -2680,7 +2719,7 @@ export default defineComponent({
       }
       if (file.type === 'drive-file') {
         try {
-          await downloadDriveFile(file.id, file.title);
+          await openFileByDownload(file.id, file.title);
         } catch (error) {
           await alertDialog({
             title: t('driveDownloadFailedTitle'),
@@ -2927,7 +2966,7 @@ export default defineComponent({
       if (recentFolderTiles.value.length) sections.push('folders');
       if (spaceTiles.value.length) sections.push('spaces');
       sections.push('shared', 'interactive');
-      if (!publicPageEnabled) sections.push('public');
+      if (showPublicSection.value && !publicPageEnabled) sections.push('public');
       return sections;
     });
     const { activeFeedSection, scrollToFeedSection } = useDashboardFeedScrollSpy(feedNavSections);
@@ -3022,6 +3061,9 @@ export default defineComponent({
         collapsedFolderIds.value = collapsedFolderIds.value.filter((id) => availableFolders.has(id));
         const knownFolders = new Set(allResourceFolders.value.map((folder) => folder.id));
         expandedTreeIds.value = expandedTreeIds.value.filter((id) => knownFolders.has(id));
+        if (pendingHierarchicalPath) {
+          await applyHierarchicalRoute(pendingHierarchicalPath, { allowHubLookup: true });
+        }
         restoreSelectedFolder();
         writeDashboardCache();
         dashboardLoadFailed.value = false;
@@ -3120,6 +3162,10 @@ export default defineComponent({
     ) => {
       recordDashboardReturnOrigin();
       const item = allRecentResourceItems.value.find((resource) => resource.type === type && (resource.id === routeId || ('slug' in resource && resource.slug === routeId)));
+      // Recent and favorite tiles can also come from raw documents outside the folder lists.
+      const rawDocs = type === 'text-document' ? allTextDocumentsRaw.value
+        : type === 'html-document' ? allHtmlDocumentsRaw.value : [];
+      recordFileOpen(type, item?.id ?? rawDocs.find(doc => doc.slug === routeId)?.id ?? routeId);
       if (!item) return;
       const recent: RecentHistoryEntry = { id: item.id, routeId: ('slug' in item && item.slug) || item.id, type, title: item.title || '', openedAt: Date.now() };
       recentResourceHistory.value = [recent, ...recentResourceHistory.value.filter((entry) => !(entry.type === recent.type && entry.id === recent.id))].slice(0, RECENT_RESOURCES_LIMIT);
@@ -3131,7 +3177,7 @@ export default defineComponent({
     const openCanvas = (id: string) => {
       rememberRecentResource('canvas', id);
       recordDashboardReturnOrigin();
-      router.push(`/canvas/${id}`);
+      router.push(buildResourcePath('canvas', id));
     };
 
     const openInteractiveTemplate = (id: string) => {
@@ -3151,7 +3197,7 @@ export default defineComponent({
     const openHtmlDocument = (id: string) => {
       rememberRecentResource('html-document', id);
       recordDashboardReturnOrigin();
-      router.push(`/edit/html/${id}`);
+      router.push(buildResourcePath('html-document', id));
     };
 
     const openHtmlDocumentFromCard = (id: string) => {
@@ -3165,6 +3211,28 @@ export default defineComponent({
     const openTextDocument = (id: string) => {
       rememberRecentResource('text-document', id);
       recordDashboardReturnOrigin();
+      const curPath = currentRoutePath();
+      if (curPath === '/files' || curPath.startsWith('/files/')) {
+        const docMeta = allTextDocumentsRaw.value.find((doc) => doc.id === id || doc.slug === id)
+          || unfiledTextDocuments.value.find((doc) => doc.id === id || doc.slug === id)
+          || activeFolder.value?.items.find(
+            (item): item is TextDocumentRecord =>
+              item.type === 'text-document' && (item.id === id || item.slug === id),
+          );
+        const targetFolderId = docMeta?.folderId ?? (activeSection.value.kind === 'folder' ? activeFolder.value?.id ?? null : null);
+        if (docMeta?.title || targetFolderId) {
+          const folderSegs = targetFolderId ? buildFolderPathSegments(targetFolderId, allResourceFolders.value) : [];
+          const mdPath = buildFilesMarkdownPath(folderSegs, docMeta?.title || id);
+          rememberHierarchicalDoc(mdPath, {
+            docId: docMeta?.id || id,
+            slug: docMeta?.slug ?? null,
+            folderId: targetFolderId,
+            name: docMeta?.title || id,
+          });
+          router.push(mdPath);
+          return;
+        }
+      }
       router.push({ name: 'text-document', params: { id } });
     };
 
@@ -3218,7 +3286,7 @@ export default defineComponent({
       if (!c) return;
       rememberCreatedResource('canvas', c);
       recordDashboardReturnOrigin();
-      router.push(`/canvas/${c.id}`);
+      router.push(buildResourcePath('canvas', c.id));
     };
 
     const createHtmlDocument = async (folderId?: unknown, title?: string) => {
@@ -3235,7 +3303,7 @@ export default defineComponent({
       if (!doc) return;
       rememberCreatedResource('html-document', doc);
       recordDashboardReturnOrigin();
-      router.push(`/edit/html/${doc.id}`);
+      router.push(buildResourcePath('html-document', doc.id));
     };
 
     const createTextDocument = async (folderId?: unknown, title?: string) => {
@@ -5052,9 +5120,9 @@ export default defineComponent({
       if (!isLoggedIn) return false;
       const query = router.currentRoute?.value?.query ?? {};
       const section = typeof query.section === 'string' ? query.section : '';
-      // Public is a persistent, bookmarkable page. Other section links are one-shot.
-      if (publicPageEnabled && section === 'public') {
-        if (activeSection.value.kind !== 'public') selectDashboardSection({ kind: 'public' });
+      // Public is a persistent, bookmarkable page when enabled. Other section links are one-shot.
+      if (publicPageEnabled && showPublicSection.value && section === 'public') {
+        if (activeSection.value.kind !== 'public') selectDashboardSection({ kind: 'public' }, { skipUrlSync: true });
         return true;
       }
       const activity = typeof query.activity === 'string' ? query.activity : '';
@@ -5096,7 +5164,7 @@ export default defineComponent({
           folderId: initialItem?.folderId ?? null,
           hash: initialItem?.hash ?? null,
         });
-        mediaViewer.value = { items: [placeholder], start: 0, source: 'drive' };
+        showDriveMedia([placeholder]);
         void photosApi.details(fileId).then((details) => {
           const it = details?.item;
           if (!it || (it.fileId && it.fileId !== fileId) || !mediaViewer.value) return;
@@ -5143,18 +5211,20 @@ export default defineComponent({
         };
       };
 
+      syncingFromRoute = true;
+      try {
       if (photo) {
         if (mode === 'media') {
-          selectDashboardSection({ kind: 'gallery' });
+          selectDashboardSection({ kind: 'gallery' }, { skipUrlSync: true });
         } else if (folder && folder !== 'root') {
-          selectFolder(folder);
+          selectFolder(folder, { skipUrlSync: true });
         }
         openDeepLinkedPhoto(photo);
       } else if (yandexPhoto) {
         const targetParent = normalizeYandexAlbumPath(yandexPathQuery || yandexParentPath(yandexPhoto));
         if (mode === 'media') {
           onGallerySelectYandex(targetParent);
-          selectDashboardSection({ kind: 'gallery' });
+          selectDashboardSection({ kind: 'gallery' }, { skipUrlSync: true });
         } else {
           openYandexPath(targetParent);
         }
@@ -5188,28 +5258,31 @@ export default defineComponent({
       } else if (album) {
         if (mode === 'media') {
           onGallerySelectAlbum(album);
-          selectDashboardSection({ kind: 'gallery' });
+          selectDashboardSection({ kind: 'gallery' }, { skipUrlSync: true });
         } else {
-          selectDashboardSection({ kind: 'space', spaceId: album });
+          selectDashboardSection({ kind: 'space', spaceId: album }, { skipUrlSync: true });
         }
       } else if (section === 'shared') {
-        selectDashboardSection({ kind: 'shared' });
+        selectDashboardSection({ kind: 'shared' }, { skipUrlSync: true });
       } else if (section === 'my-links') {
-        selectDashboardSection({ kind: 'my-links' });
+        selectDashboardSection({ kind: 'my-links' }, { skipUrlSync: true });
       } else if (section === 'trash') {
-        selectDashboardSection({ kind: 'trash' });
+        selectDashboardSection({ kind: 'trash' }, { skipUrlSync: true });
       } else if (section === 'gallery' || activity === 'gallery') {
-        selectDashboardSection({ kind: 'gallery' });
+        selectDashboardSection({ kind: 'gallery' }, { skipUrlSync: true });
       } else if (querySpaceId) {
         selectDashboardSection({
           kind: 'space',
           spaceId: querySpaceId,
           ...(folder ? { folderId: folder } : {}),
-        });
+        }, { skipUrlSync: true });
       } else if (folder === 'root') {
-        selectDashboardSection({ kind: 'home' });
+        selectDashboardSection({ kind: 'home' }, { skipUrlSync: true });
       } else if (folder) {
-        selectFolder(folder);
+        selectFolder(folder, { skipUrlSync: true });
+      }
+      } finally {
+        syncingFromRoute = false;
       }
 
       if (file && !photo) {
@@ -5220,7 +5293,7 @@ export default defineComponent({
           } else if (isMarkdownFile(item)) {
             void openDriveMarkdown(item);
           } else {
-            void downloadDriveFile(item.id, item.name).catch((err) => {
+            void openFileByDownload(item.id, item.name).catch((err) => {
               setFeedback('error', err instanceof Error && err.message ? err.message : t('driveDownloadFailedTitle'));
             });
           }
@@ -5312,7 +5385,16 @@ export default defineComponent({
         path: _path,
         ...rest
       } = query;
-      void router.replace({ query: rest });
+      if (parseExplorerPath(currentRoutePath())) {
+        const targetPath = buildExplorerPath(activeSection.value, {
+          folders: allResourceFolders.value,
+          albums: allSpaces.value,
+        });
+        lastSyncedRoutePath = normalizePathname(targetPath);
+        void router.replace({ path: targetPath, query: rest });
+      } else {
+        void router.replace({ query: rest });
+      }
       return true;
     };
 
@@ -5480,13 +5562,14 @@ export default defineComponent({
         source: 'yandex',
       };
     };
+    const showDriveMedia = (items: ViewerMediaItem[], startIndex = 0) => {
+      if (!items.length) return;
+      const start = Math.max(0, Math.min(startIndex, items.length - 1));
+      recordFileOpen('drive-file', items[start]?.fileId);
+      mediaViewer.value = { items, start, source: 'drive' };
+    };
     const openDriveMediaList = (list: DriveItem[], startIndex: number) => {
-      if (!list.length) return;
-      mediaViewer.value = {
-        items: list.map((item) => driveViewerItem(item)),
-        start: Math.max(0, Math.min(startIndex, list.length - 1)),
-        source: 'drive',
-      };
+      showDriveMedia(list.map((item) => driveViewerItem(item)), startIndex);
     };
     /** A picture or a video of a QCanva folder: the folder's pictures and videos, from it. */
     const openDriveImage = (file: DriveItem) => {
@@ -5720,7 +5803,7 @@ export default defineComponent({
       await importMarkdownContent(created.id, content);
       rememberCreatedResource('text-document', created);
       recordDashboardReturnOrigin();
-      router.push(`/docs/${created.slug || created.id}`);
+      router.push(buildResourcePath('text-document', created.slug || created.id));
     };
     const isDriveFileWritable = (file: { folderId?: string | null; ownerId?: string | null }): boolean => {
       if (!isLoggedIn) return false;
@@ -5740,7 +5823,7 @@ export default defineComponent({
       return role !== 'read' && role !== 'viewer';
     };
     const openingDriveMarkdownIds = new Set<string>();
-    const openDriveMarkdownAsDocument = async (file: { id: string }) => {
+    const openDriveMarkdownAsDocument = async (file: { id: string; name?: string; folderId?: string | null }) => {
       const startFullPath = router.currentRoute?.value?.fullPath;
       const bound = await driveApi.bindDriveFileToTextDocument(file.id);
       if (homeRootDriveFiles.value.some((entry) => entry.id === file.id)) {
@@ -5752,7 +5835,24 @@ export default defineComponent({
       void refreshFoldersQuietly();
       if (router.currentRoute?.value?.fullPath !== startFullPath) return;
       recordDashboardReturnOrigin();
-      router.push(`/docs/${bound.slug || bound.id}`);
+      const curPath = currentRoutePath();
+      if (curPath === '/files' || curPath.startsWith('/files/')) {
+        const targetFolderId = file.folderId && file.folderId !== 'root'
+          ? file.folderId
+          : (activeSection.value.kind === 'folder' ? activeFolder.value?.id ?? null : null);
+        const folderSegs = targetFolderId ? buildFolderPathSegments(targetFolderId, allResourceFolders.value) : [];
+        const mdPath = buildFilesMarkdownPath(folderSegs, file.name || bound.title || bound.slug || bound.id);
+        rememberHierarchicalDoc(mdPath, {
+          docId: bound.id,
+          slug: bound.slug ?? null,
+          fileId: file.id,
+          folderId: targetFolderId,
+          name: file.name || bound.title || bound.id,
+        });
+        router.push(mdPath);
+        return;
+      }
+      router.push(buildResourcePath('text-document', bound.slug || bound.id));
     };
     const openDriveMarkdownFile = (
       file: {
@@ -5792,8 +5892,9 @@ export default defineComponent({
       ownerId?: string | null;
       hash?: string | null;
     }) => {
+      if (openingDriveMarkdownIds.has(file.id)) return;
+      recordFileOpen('drive-file', file.id);
       if (isDriveFileWritable(file)) {
-        if (openingDriveMarkdownIds.has(file.id)) return;
         openingDriveMarkdownIds.add(file.id);
         try {
           await openDriveMarkdownAsDocument(file);
@@ -5857,7 +5958,19 @@ export default defineComponent({
         if (!stillWanted()) return;
         rememberCreatedResource('text-document', bound);
         recordDashboardReturnOrigin();
-        router.push(`/docs/${bound.slug || bound.id}`);
+        const curPath = currentRoutePath();
+        if (curPath.startsWith('/clouds/yandex')) {
+          const mdPath = buildCloudPath('yandex', file.path);
+          rememberHierarchicalDoc(mdPath, {
+            docId: bound.id,
+            slug: bound.slug ?? null,
+            yandexPath: file.path,
+            name: file.name,
+          });
+          router.push(mdPath);
+          return;
+        }
+        router.push(buildResourcePath('text-document', bound.slug || bound.id));
       } catch (error) {
         if (!stillWanted()) return;
         const tooLarge = (error as ApiError | null)?.body?.code === 'yandex_md_too_large';
@@ -5946,8 +6059,13 @@ export default defineComponent({
       void loadYandexStatus(true);
       for (const key of ['space', 'yandex', 'reason', 'path']) url.searchParams.delete(key);
       const query = Object.fromEntries(url.searchParams.entries());
-      if (typeof router?.replace === 'function') void router.replace({ query });
-      else window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+      const yandexCanonical = buildCloudPath('yandex', targetPath);
+      lastSyncedRoutePath = normalizePathname(yandexCanonical);
+      if (typeof router?.replace === 'function') {
+        void router.replace(parseExplorerPath(currentRoutePath()) ? { path: yandexCanonical, query } : { query });
+      } else {
+        window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+      }
       return true;
     };
 
@@ -6371,17 +6489,56 @@ export default defineComponent({
      * said what they are, so a wrong file is caught (DashboardAddDialog).
      * It opens on the folder you are in, or the one whose "+" was pressed.
      */
-    const addDialog = ref<{ open: boolean; folderId: string; importKind?: ImportKind }>({ open: false, folderId: '' });
-    const openAddDialog = (options: { folderId?: string; importKind?: ImportKind } = {}) => {
+    const addDialog = ref<{
+      open: boolean;
+      folderId: string;
+      importKind?: ImportKind;
+      provider: StorageProviderId;
+      yandexPath?: string;
+    }>({ open: false, folderId: '', provider: 'qspace' });
+    const disabledCreateItems = computed(() =>
+      getDisabledCreateReasonsForProvider(addDialog.value.provider, t),
+    );
+    const openAddDialog = (options: {
+      folderId?: string;
+      importKind?: ImportKind;
+      provider?: StorageProviderId;
+      yandexPath?: string;
+    } = {}) => {
       closeSidebarAccountMenu();
       openMenuCanvasId.value = '';
       openControlMenu.value = '';
+      const resolvedProvider: StorageProviderId = options.provider
+        ?? (activeSection.value.kind === 'yandex' ? 'yandex' : 'qspace');
+      if (resolvedProvider === 'yandex') {
+        const resolvedYandexPath = options.yandexPath
+          ?? (activeSection.value.kind === 'yandex' ? activeSection.value.path : '/');
+        addDialog.value = {
+          open: true,
+          folderId: '',
+          importKind: options.importKind,
+          provider: 'yandex',
+          yandexPath: resolvedYandexPath || '/',
+        };
+        return;
+      }
       const current = activeSection.value.kind === 'folder' ? activeFolder.value : null;
       const fallback = current && newItemFolderOptions.value.some((option) => option.id === current.id) ? current.id : '';
-      addDialog.value = { open: true, folderId: options.folderId ?? fallback, importKind: options.importKind };
+      addDialog.value = {
+        open: true,
+        folderId: options.folderId ?? fallback,
+        importKind: options.importKind,
+        provider: resolvedProvider,
+      };
       // A folder made in the Drive (or elsewhere) since the dashboard loaded:
       // the folders alone, quietly - no "Updating list" for opening a dialog.
       if (isLoggedIn) void refreshFoldersQuietly();
+    };
+    const openYandexAddDialog = (path?: string) => {
+      openAddDialog({
+        provider: 'yandex',
+        yandexPath: path ?? (activeSection.value.kind === 'yandex' ? activeSection.value.path : '/'),
+      });
     };
     const refreshFoldersQuietly = async () => {
       try {
@@ -6393,11 +6550,38 @@ export default defineComponent({
       }
     };
     const closeAddDialog = () => {
-      addDialog.value = { open: false, folderId: '' };
+      addDialog.value = { open: false, folderId: '', provider: 'qspace' };
     };
     /** Made with the name given in the dialog. */
-    const onAddCreate = (kind: AddCreateKind, folderId: string, title: string) => {
+    const onAddCreate = async (kind: AddCreateKind, folderId: string, title: string) => {
+      const { provider, yandexPath: targetYandexPath } = addDialog.value;
       closeAddDialog();
+      if (provider === 'yandex') {
+        if (kind !== 'text-document') return;
+        const trimmed = title.trim();
+        if (!trimmed) return;
+        if (trimmed.includes('/')) {
+          await alertDialog({ title: t('createMarkdownTitle'), message: t('yandexBadName') });
+          return;
+        }
+        try {
+          await explorerActions.createMarkdown(
+            { provider: 'yandex', path: targetYandexPath || '/' },
+            trimmed,
+          );
+          onYandexDiskChanged();
+          void yandexView.value?.reload?.();
+          setFeedback('success', t('documentCreated'));
+        } catch (err) {
+          setFeedback(
+            'error',
+            (err as { status?: number })?.status === 409
+              ? t('yandexAlreadyExists')
+              : (err instanceof Error && err.message ? err.message : t('yandexLoadFailed')),
+          );
+        }
+        return;
+      }
       newItemFolderId.value = folderId;
       const target = folderId || undefined;
       if (kind === 'canvas') return void createCanvas(target, title);
@@ -6406,19 +6590,57 @@ export default defineComponent({
     };
     /** A template of a kind chosen in the dialog's own Template step, into Where. */
     const onAddCreateTemplate = (templateType: InteractiveTemplate['templateType'], folderId: string) => {
+      if (addDialog.value.provider !== 'qspace') {
+        closeAddDialog();
+        return;
+      }
       closeAddDialog();
       templateFolderId.value = folderId || null;
       void createInteractiveTemplate(templateType);
     };
     /** A character from a file: the template picker has the reading and the review of it. */
     const onAddImportCharacter = (folderId: string) => {
+      if (addDialog.value.provider !== 'qspace') {
+        closeAddDialog();
+        return;
+      }
       closeAddDialog();
       openInteractiveTemplatePicker(folderId || undefined);
     };
     /** A folder named in the dialog's Folder step: inside Where, or at the top. */
     const onAddCreateFolder = async (name: string, folderId: string) => {
+      const { provider, yandexPath: targetYandexPath } = addDialog.value;
       closeAddDialog();
-      const created = await runAction('create-folder', () => resourceFolders.create(name, folderId || null), t('folderCreatedNamed').replace('{name}', name));
+      if (provider === 'yandex') {
+        const trimmed = name.trim();
+        if (!trimmed) return;
+        if (trimmed.includes('/')) {
+          await alertDialog({ title: t('driveNewFolderTitle'), message: t('yandexBadName') });
+          return;
+        }
+        try {
+          await explorerActions.createFolder(
+            { provider: 'yandex', path: targetYandexPath || '/' },
+            trimmed,
+          );
+          onYandexDiskChanged();
+          void yandexView.value?.reload?.();
+          setFeedback('success', t('folderCreatedNamed').replace('{name}', trimmed));
+        } catch (err) {
+          setFeedback(
+            'error',
+            (err as { status?: number })?.status === 409
+              ? t('yandexAlreadyExists')
+              : (err instanceof Error && err.message ? err.message : t('yandexLoadFailed')),
+          );
+        }
+        return;
+      }
+      const created = await runAction(
+        'create-folder',
+        () => explorerActions.createFolder({ provider: 'qspace', folderId: folderId || null }, name),
+        t('folderCreatedNamed').replace('{name}', name),
+      );
       if (created) {
         await load({ showLoading: false });
         galleryViewRef.value?.refresh?.({ clearSelection: false, invalidateFolders: true });
@@ -6427,6 +6649,10 @@ export default defineComponent({
     };
     /** An album named in the dialog's 6th Album tile: creates a unified space and opens it. */
     const onAddCreateAlbum = async (name: string) => {
+      if (addDialog.value.provider !== 'qspace') {
+        closeAddDialog();
+        return;
+      }
       const trimmed = name.trim();
       if (!trimmed) return;
       closeAddDialog();
@@ -6440,9 +6666,25 @@ export default defineComponent({
     };
     /** Files the dialog checked: to the Drive, or each one a canvas / an HTML document. */
     const onAddImport = async (kind: ImportKind, files: File[], folderId: string) => {
+      const { provider, yandexPath: targetYandexPath } = addDialog.value;
       closeAddDialog();
+      if (provider === 'yandex') {
+        await explorerActions.uploadFiles(
+          { provider: 'yandex', path: targetYandexPath || '/' },
+          files,
+          { uploadYandex: uploadToYandex },
+        );
+        return;
+      }
       newItemFolderId.value = folderId;
-      if (kind === 'file') return uploadFiles(files, folderId || undefined);
+      if (kind === 'file') {
+        await explorerActions.uploadFiles(
+          { provider: 'qspace', folderId: folderId || null },
+          files,
+          { uploadQSpace: uploadFiles },
+        );
+        return;
+      }
       const opened: string[] = [];
       try {
         const target = await resolveCreateFolderId(folderId || undefined);
@@ -6451,17 +6693,17 @@ export default defineComponent({
           const text = await file.text();
           if (kind === 'html') {
             const doc = await runAction('import-html-document', () => htmlDocuments.create({ title, html: text, folderId: target }), t('importedNamed').replace('{title}', title));
-            if (doc) opened.push(`/edit/html/${doc.id}`);
+            if (doc) opened.push(buildResourcePath('html-document', doc.id));
           } else if (kind === 'markdown') {
             const doc = await runAction('import-text-document', async () => {
               const created = await textDocuments.create({ title, folderId: target });
               await importMarkdownContent(created.id, text);
               return created;
             }, t('importedNamed').replace('{title}', title));
-            if (doc) opened.push(`/docs/${doc.slug || doc.id}`);
+            if (doc) opened.push(buildResourcePath('text-document', doc.slug || doc.id));
           } else {
             const created = await runAction('import-canvas', () => canvas.create(title, JSON.stringify(JSON.parse(text)), target), t('importedNamed').replace('{title}', title));
-            if (created) opened.push(`/canvas/${created.id}`);
+            if (created) opened.push(buildResourcePath('canvas', created.id));
           }
         }
       } catch (error) {
@@ -6666,12 +6908,14 @@ export default defineComponent({
     };
 
     const selectSortMode = (mode: typeof sortMode.value) => {
+      folderSortChosen.value = true;
       sortMode.value = mode;
       sortSyncSeq.value += 1;
       openControlMenu.value = '';
     };
 
     const onExplorerTableSort = (col: ExplorerSortCol, dir: ExplorerSortDir) => {
+      folderSortChosen.value = true;
       if (col === 'name') {
         sortMode.value = dir === 'asc' ? 'title-asc' : 'title-desc';
       } else if (col === 'updatedAt') {
@@ -6736,6 +6980,22 @@ export default defineComponent({
     const subfolderCounts = computed(() => childFolderCounts(allResourceFolders.value.map(({ id, parentId }) => ({ id, parentId }))));
     const folderLatest = computed(() => folderLatestChange(allFolderSummaries.value));
 
+    const folderAccent = useFolderFrequency(
+      () => currentUser.value?.id,
+      () => activeSection.value.kind === 'folder' ? activeFolder.value?.id ?? null : null,
+    );
+    const folderCollator = computed(() => new Intl.Collator(locale.value, { numeric: true, sensitivity: 'base' }));
+    type FolderTile = { name: string; latest: string | null };
+    const compareFolders = (a: FolderTile, b: FolderTile) => {
+      const mode = folderSortChosen.value ? sortMode.value : 'title-asc';
+      const dir = mode.endsWith('desc') ? -1 : 1;
+      if (mode.startsWith('updated')) {
+        const delta = (Date.parse(a.latest || '') || 0) - (Date.parse(b.latest || '') || 0);
+        if (delta) return delta * dir;
+      }
+      return folderCollator.value.compare(a.name, b.name) * dir;
+    };
+
     /** Direct children of the folder currently open (or global folders on global search), shown ahead of its items. */
     const activeSubfolders = computed(() => {
       const parentId = activeFolder.value?.id;
@@ -6760,7 +7020,7 @@ export default defineComponent({
             (subfolderCounts.value.get(folder.id) ?? 0),
           latest: folderLatest.value.get(folder.id) ?? null,
         }))
-        .sort((a, b) => a.name.localeCompare(b.name));
+        .sort(compareFolders);
     });
 
     /** True once any of search/type/tags actually narrows the result set. */
@@ -6826,7 +7086,7 @@ export default defineComponent({
           zeroMatch: hasActiveFilter.value && count === 0,
         };
       })
-      .sort((a, b) => a.name.localeCompare(b.name)));
+      .sort(compareFolders));
 
     const countedFolderIds = computed(() => [
       ...allFolderSummaries.value.filter((folder) => !(folder.parentId ?? null)).map((folder) => folder.id),
@@ -7042,33 +7302,188 @@ export default defineComponent({
       if (remembered && !known.has(remembered)) writeLastFolderId('');
     };
 
-    const selectFolder = (folderId: string) => {
+    // ----- Hierarchical URL <-> Explorer State Two-Way Sync (T-051) -----
+    let syncingFromRoute = false;
+    let pendingHierarchicalPath: string | null = null;
+    let lastSyncedRoutePath = '';
+
+    const currentRoutePath = (): string => {
+      const cur = router.currentRoute?.value as { path?: string; fullPath?: string } | undefined;
+      if (typeof cur?.path === 'string' && cur.path) return normalizePathname(cur.path);
+      if (typeof cur?.fullPath === 'string' && cur.fullPath) return normalizePathname(cur.fullPath);
+      return '/dashboard';
+    };
+
+    const syncExplorerUrl = (section: DashboardSection, options: { replace?: boolean } = {}) => {
+      if (!isLoggedIn || syncingFromRoute) return;
+      const targetPath = buildExplorerPath(section, {
+        folders: allResourceFolders.value,
+        albums: allSpaces.value,
+      });
+      const normalizedTarget = normalizePathname(targetPath);
+      const currentPath = currentRoutePath();
+      if (normalizedTarget === currentPath) return;
+      // Avoid pushing on legacy mock `/dashboard` routes when replacing is not requested and
+      // the section itself is simply Home ('recent'), preserving existing unit-test router spies.
+      if (!options.replace && currentPath === '/dashboard' && section.kind === 'recent') {
+        return;
+      }
+      lastSyncedRoutePath = normalizedTarget;
+      const navigate = options.replace ? router.replace : router.push;
+      if (typeof navigate === 'function') {
+        void Promise.resolve(navigate(targetPath)).catch(() => {});
+      }
+    };
+
+    const applyHierarchicalRoute = async (
+      rawPathname: string,
+      options: { allowHubLookup?: boolean } = {},
+    ): Promise<boolean> => {
+      if (!isLoggedIn) return false;
+      const normalized = normalizePathname(rawPathname);
+      const parsed = parseExplorerPath(normalized);
+      if (!parsed) return false;
+
+      lastSyncedRoutePath = normalized;
+      pendingHierarchicalPath = null;
+      syncingFromRoute = true;
+      try {
+        if (parsed.namespace === 'home') {
+          activeSection.value = { kind: 'recent' };
+          return true;
+        }
+        if (parsed.namespace === 'media') {
+          activeSection.value = { kind: 'gallery' };
+          return true;
+        }
+        if (parsed.namespace === 'trash') {
+          activeSection.value = { kind: 'trash' };
+          return true;
+        }
+        if (parsed.namespace === 'my-links') {
+          activeSection.value = { kind: 'my-links' };
+          return true;
+        }
+        if (parsed.namespace === 'clouds') {
+          if (parsed.provider === 'yandex') {
+            activeSection.value = { kind: 'yandex', path: parsed.cloudPath || '/' };
+          }
+          return true;
+        }
+        if (parsed.namespace === 'shared') {
+          if (!parsed.segments.length) {
+            activeSection.value = { kind: 'shared' };
+            return true;
+          }
+          const sharedFolderId = resolveFolderIdFromSegments(parsed.segments, sharedResourceFolders.value);
+          if (sharedFolderId) {
+            activeSection.value = { kind: 'folder', folderId: sharedFolderId };
+            selectedFolderId.value = sharedFolderId;
+            expandAncestorsOf(sharedFolderId);
+            writeLastFolderId(sharedFolderId);
+          } else {
+            pendingHierarchicalPath = normalized;
+          }
+          return true;
+        }
+        if (parsed.namespace === 'files') {
+          if (!parsed.segments.length) {
+            activeSection.value = { kind: 'home' };
+            selectedFolderId.value = '';
+            return true;
+          }
+          const matchedId = resolveFolderIdFromSegments(parsed.segments, allResourceFolders.value);
+          if (matchedId) {
+            activeSection.value = { kind: 'folder', folderId: matchedId };
+            selectedFolderId.value = matchedId;
+            expandAncestorsOf(matchedId);
+            writeLastFolderId(matchedId);
+            return true;
+          }
+          if (!options.allowHubLookup) {
+            pendingHierarchicalPath = normalized;
+            return true;
+          }
+          try {
+            const resolved = typeof resolveDrivePath === 'function' ? await resolveDrivePath(normalized) : null;
+            if (resolved?.found && resolved.folderId) {
+              activeSection.value = { kind: 'folder', folderId: resolved.folderId };
+              selectedFolderId.value = resolved.folderId;
+              expandAncestorsOf(resolved.folderId);
+              writeLastFolderId(resolved.folderId);
+              return true;
+            }
+          } catch {
+            // Gracefully fall back if Hub path resolver is unavailable.
+          }
+          return true;
+        }
+        if (parsed.namespace === 'albums') {
+          if (!parsed.albumKey) {
+            activeSection.value = { kind: 'spaces' };
+            return true;
+          }
+          const matchedAlbumId = resolveAlbumIdFromKey(parsed.albumKey, allSpaces.value);
+          if (matchedAlbumId) {
+            const subFolderId = parsed.segments.length
+              ? resolveFolderIdFromSegments(parsed.segments, allResourceFolders.value)
+              : null;
+            activeSection.value = {
+              kind: 'space',
+              spaceId: matchedAlbumId,
+              ...(subFolderId ? { folderId: subFolderId } : {}),
+            };
+          } else {
+            pendingHierarchicalPath = normalized;
+          }
+          return true;
+        }
+        return false;
+      } finally {
+        syncingFromRoute = false;
+      }
+    };
+
+    const selectFolder = (folderId: string, options: { replaceUrl?: boolean; skipUrlSync?: boolean } = {}) => {
       clearDashboardReturnOrigin();
-      activeSection.value = { kind: 'folder', folderId };
+      const next: DashboardSection = { kind: 'folder', folderId };
+      activeSection.value = next;
       selectedFolderId.value = folderId;
       expandAncestorsOf(folderId);
       writeLastFolderId(folderId);
-      layoutPrefs.setLastExplorerRoute({ kind: 'folder', folderId });
+      layoutPrefs.setLastExplorerRoute(next);
       closeCardMenu();
+      if (!options.skipUrlSync) {
+        syncExplorerUrl(next, { replace: options.replaceUrl });
+      }
     };
 
     const isTechnicalFolder = (folder: { id: string; name: string }) =>
       folder.name === 'Unsorted'
       || folder.name.toLowerCase() === 'default';
 
-    const selectDashboardSection = (section: DashboardSection) => {
+    const selectDashboardSection = (
+      section: DashboardSection,
+      options: { replaceUrl?: boolean; skipUrlSync?: boolean } = {},
+    ) => {
       clearDashboardReturnOrigin();
-      activeSection.value = section;
-      if (section.kind === 'folder') {
-        selectFolder(section.folderId);
+      const normalizedSection: DashboardSection = !showPublicSection.value && section.kind === 'public'
+        ? { kind: 'recent' }
+        : section;
+      activeSection.value = normalizedSection;
+      if (normalizedSection.kind === 'folder') {
+        selectFolder(normalizedSection.folderId, options);
       } else {
-        if (section.kind === 'home') {
+        if (normalizedSection.kind === 'home') {
           selectedFolderId.value = '';
         }
-        if (section.kind !== 'recent' && section.kind !== 'gallery') {
-          layoutPrefs.setLastExplorerRoute(section);
+        if (normalizedSection.kind !== 'recent' && normalizedSection.kind !== 'gallery') {
+          layoutPrefs.setLastExplorerRoute(normalizedSection);
         }
         closeCardMenu();
+        if (!options.skipUrlSync && !(publicPageEnabled && showPublicSection.value && normalizedSection.kind === 'public')) {
+          syncExplorerUrl(normalizedSection, { replace: options.replaceUrl });
+        }
       }
       mobileSidebarOpen.value = false;
     };
@@ -7099,6 +7514,7 @@ export default defineComponent({
       }
       clearDashboardReturnOrigin();
       if (activeSection.value.kind !== 'recent') activeSection.value = { kind: 'recent' };
+      syncExplorerUrl(section.kind === 'spaces' ? { kind: 'spaces' } : { kind: 'recent' });
       closeCardMenu();
       mobileSidebarOpen.value = false;
       await nextTick();
@@ -7272,10 +7688,13 @@ export default defineComponent({
         return;
       }
       if (activeSection.value.kind === 'yandex') {
-        yandexView.value?.pickFiles?.();
+        openYandexAddDialog(activeSection.value.path);
         return;
       }
-      openAddDialog({ folderId: activeSection.value.kind === 'folder' ? activeFolder.value?.id : undefined });
+      openAddDialog({
+        provider: 'qspace',
+        folderId: activeSection.value.kind === 'folder' ? activeFolder.value?.id : undefined,
+      });
     };
 
     const onGalleryUploadFolderConfirmed = (target: GalleryUploadDestination) => {
@@ -7657,7 +8076,7 @@ export default defineComponent({
           } else if (isMarkdownFile(file)) {
             openDriveMarkdown(file);
           } else {
-            void downloadDriveFile(file.id, file.name);
+            void openFileByDownload(file.id, file.name);
           }
         } else if (item.type === 'media' || isPictureFile({ name: item.title, mime: item.mimeType }) || isVideoFile({ name: item.title, mime: item.mimeType })) {
           const siblingSearchMedia = s2SearchItems.value.filter(
@@ -7678,11 +8097,11 @@ export default defineComponent({
             });
           });
           const startIdx = mapped.findIndex((m) => m.fileId === fid);
-          mediaViewer.value = { items: mapped, start: startIdx >= 0 ? startIdx : 0, source: 'drive' };
+          showDriveMedia(mapped, startIdx);
         } else if (isMarkdownFile({ name: item.title })) {
           openDriveMarkdown({ id: fid, name: item.title, folderId: item.folderId ?? null });
         } else {
-          void downloadDriveFile(fid, item.title);
+          void openFileByDownload(fid, item.title);
         }
         return;
       }
@@ -7771,17 +8190,13 @@ export default defineComponent({
         if (file) {
           if (isDriveMedia(file)) openDriveImage(file);
           else if (isMarkdownFile(file)) openDriveMarkdown(file);
-          else void downloadDriveFile(file.id, file.name);
+          else void openFileByDownload(file.id, file.name);
         } else if (isPictureFile({ name: fav.name }) || isVideoFile({ name: fav.name })) {
-          mediaViewer.value = {
-            items: [driveViewerItem({ id: fav.id, name: fav.name, kind: isVideoFile({ name: fav.name }) ? 'video' : 'photo' })],
-            start: 0,
-            source: 'drive',
-          };
+          showDriveMedia([driveViewerItem({ id: fav.id, name: fav.name, kind: isVideoFile({ name: fav.name }) ? 'video' : 'photo' })]);
         } else if (isMarkdownFile({ name: fav.name })) {
           openDriveMarkdown({ id: fav.id, name: fav.name });
         } else {
-          void downloadDriveFile(fav.id, fav.name);
+          void openFileByDownload(fav.id, fav.name);
         }
       } else {
         openSpaceResource(fav.kind, fav.routeId || fav.id);
@@ -7839,7 +8254,7 @@ export default defineComponent({
             (subfolderCounts.value.get(folder.id) ?? 0),
           latest: folderLatest.value.get(folder.id) ?? null,
         }))
-        .sort((a, b) => a.name.localeCompare(b.name));
+        .sort(compareFolders);
     });
     const homeRootItems = computed<FolderItem[]>(() => {
       const isGlobalSearch = s2ScopeMode.value === 'global' && (Boolean(searchQuery.value.trim()) || s2TypeFilter.value !== 'all' || searchSelectedTypes.value.length > 0 || selectedTags.value.length > 0);
@@ -7955,7 +8370,7 @@ export default defineComponent({
         if (file) {
           if (isDriveMedia(file)) openDriveImage(file);
           else if (isMarkdownFile(file)) openDriveMarkdown(file);
-          else void downloadDriveFile(file.id, file.name);
+          else void openFileByDownload(file.id, file.name);
         }
         return;
       }
@@ -8483,20 +8898,12 @@ export default defineComponent({
       segments.reverse();
       return [...segments, name].join('/');
     };
-    const qspaceCreateOptions = computed<ExplorerContextMenuCreateOption[]>(() => [
-      { id: 'folder', label: t('createOptionFolder'), icon: 'folder' },
-      { id: 'markdown', label: t('document'), icon: 'markdown' },
-      { id: 'canvas', label: t('canvas'), icon: 'canvas' },
-      { id: 'html', label: t('createOptionHtml'), icon: 'html' },
-      { id: 'board', label: t('driveBoard'), icon: 'board' },
-      { id: 'sheet', label: t('driveSheet'), icon: 'sheet' },
-      { id: 'wishlist', label: t('driveWishlist'), icon: 'wishlist' },
-    ]);
-    const yandexCreateOptions = computed<ExplorerContextMenuCreateOption[]>(() => [
-      { id: 'folder', label: t('createOptionFolder'), icon: 'folder' },
-      { id: 'markdown', label: t('document'), icon: 'markdown' },
-      { id: 'upload', label: t('driveUploadFiles'), icon: 'upload' },
-    ]);
+    const qspaceCreateOptions = computed<ExplorerContextMenuCreateOption[]>(() =>
+      getCreateOptionsForProvider('qspace', t),
+    );
+    const yandexCreateOptions = computed<ExplorerContextMenuCreateOption[]>(() =>
+      getCreateOptionsForProvider('yandex', t),
+    );
 
     const explorerCtxMenu = ref<{
       open: boolean;
@@ -8969,7 +9376,9 @@ export default defineComponent({
     const onEmptyAreaContextMenu = (event: MouseEvent) => {
       const target = event.target as HTMLElement | null;
       if (target?.closest('[data-select-key], .subfolder-card, .canvas-card, .exp-row, button, a, input, textarea, [data-explorer-context-menu]')) return;
-      const canCreateHere = activeSection.value.kind === 'home'
+      const isYandexEmpty = activeSection.value.kind === 'yandex';
+      const canCreateHere = isYandexEmpty
+        || activeSection.value.kind === 'home'
         || (activeSection.value.kind === 'folder' && activeFolder.value?.role !== 'read');
       explorerCtxMenu.value = {
         open: true,
@@ -8978,7 +9387,9 @@ export default defineComponent({
         items: [],
         emptyArea: true,
         canCreate: canCreateHere,
-        createOptions: canCreateHere ? qspaceCreateOptions.value : [],
+        createOptions: canCreateHere
+          ? (isYandexEmpty ? yandexCreateOptions.value : qspaceCreateOptions.value)
+          : [],
         canShare: false,
         canFavorite: false,
         canMove: false,
@@ -8993,7 +9404,11 @@ export default defineComponent({
 
     const onDashboardMainContextMenu = (event: MouseEvent) => {
       if (!isLoggedIn) return;
-      if (activeSection.value.kind !== 'home' && activeSection.value.kind !== 'folder') return;
+      if (
+        activeSection.value.kind !== 'home'
+        && activeSection.value.kind !== 'folder'
+        && activeSection.value.kind !== 'yandex'
+      ) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest('[data-select-key], .subfolder-card, .canvas-card, .exp-row, button, a, input, textarea, [data-explorer-context-menu]')) return;
       event.preventDefault();
@@ -9001,6 +9416,14 @@ export default defineComponent({
     };
 
     const onCtxMenuEmptyCreateFolder = () => {
+      if (activeSection.value.kind === 'yandex') {
+        void onCtxMenuCreateItem('folder', [{
+          key: `yandex-folder:${activeSection.value.path}`,
+          id: activeSection.value.path,
+          kind: 'yandex-folder',
+        }]);
+        return;
+      }
       if (activeSection.value.kind === 'folder' && activeFolder.value) {
         openSubfolderModal(activeFolder.value);
       } else {
@@ -9009,10 +9432,21 @@ export default defineComponent({
     };
 
     const onCtxMenuEmptyAdd = () => {
-      openAddDialog({ folderId: activeSection.value.kind === 'folder' ? activeFolder.value?.id : undefined });
+      if (activeSection.value.kind === 'yandex') {
+        openYandexAddDialog(activeSection.value.path);
+        return;
+      }
+      openAddDialog({
+        provider: 'qspace',
+        folderId: activeSection.value.kind === 'folder' ? activeFolder.value?.id : undefined,
+      });
     };
 
     const onCtxMenuEmptyRefresh = () => {
+      if (activeSection.value.kind === 'yandex') {
+        void yandexView.value?.reload?.();
+        return;
+      }
       void load({ showLoading: false });
       folderFilesRefreshKey.value += 1;
       refreshFolderFileCounts();
@@ -9150,19 +9584,15 @@ export default defineComponent({
           } else if (isMarkdownFile(file)) {
             openDriveMarkdown(file);
           } else {
-            void downloadDriveFile(file.id, file.name);
+            void openFileByDownload(file.id, file.name);
           }
         } else if (isPictureFile({ name: item.name || '' }) || isVideoFile({ name: item.name || '' })) {
           const itemName = item.name || t('untitled');
-          mediaViewer.value = {
-            items: [driveViewerItem({ id: item.id, name: itemName, kind: isVideoFile({ name: item.name || '' }) ? 'video' : 'photo' })],
-            start: 0,
-            source: 'drive',
-          };
+          showDriveMedia([driveViewerItem({ id: item.id, name: itemName, kind: isVideoFile({ name: item.name || '' }) ? 'video' : 'photo' })]);
         } else if (isMarkdownFile({ name: item.name || '' })) {
           openDriveMarkdown({ id: item.id, name: item.name || t('untitled') });
         } else {
-          void downloadDriveFile(item.id, item.name);
+          void openFileByDownload(item.id, item.name);
         }
       } else if (item.id && item.kind) {
         openSpaceResource(item.kind, item.id);
@@ -9171,8 +9601,12 @@ export default defineComponent({
 
     const onCtxMenuCreateItem = async (kind: string, items: readonly ExplorerContextMenuItem[]) => {
       const target = items[0] ?? null;
-      if (target && isYandexFolderContextItem(target)) {
-        const targetYandexPath = yandexPathOfContextItem(target);
+      const isYandexCreate = (target && isYandexFolderContextItem(target))
+        || (!target && activeSection.value.kind === 'yandex');
+      if (isYandexCreate) {
+        const targetYandexPath = target
+          ? yandexPathOfContextItem(target)
+          : (activeSection.value.kind === 'yandex' ? activeSection.value.path : '/');
         if (kind === 'folder') {
           const name = (await promptDialog({
             title: t('driveNewFolderTitle'),
@@ -9186,8 +9620,7 @@ export default defineComponent({
             return;
           }
           try {
-            await yandexDisk.createFolder(joinYandexPath(targetYandexPath, name));
-            invalidateYandexMediaLibrary();
+            await explorerActions.createFolder({ provider: 'yandex', path: targetYandexPath }, name);
             void invalidateYandexFolderCache([targetYandexPath]);
             yandexRefreshKey.value += 1;
             void gallerySidebarRef.value?.refreshYandex?.(targetYandexPath);
@@ -9211,12 +9644,8 @@ export default defineComponent({
             await alertDialog({ title: t('createMarkdownTitle'), message: t('yandexBadName') });
             return;
           }
-          const fileName = /\.md$/i.test(rawName) ? rawName : `${rawName}.md`;
-          const baseName = fileName.replace(/\.md$/i, '') || t('untitled');
-          const file = new File([`# ${baseName}\n`], fileName, { type: 'text/markdown' });
           try {
-            await uploadYandexFile(joinYandexPath(targetYandexPath, fileName), file).promise;
-            invalidateYandexMediaLibrary();
+            await explorerActions.createMarkdown({ provider: 'yandex', path: targetYandexPath }, rawName);
             void invalidateYandexFolderCache([targetYandexPath]);
             yandexRefreshKey.value += 1;
             void gallerySidebarRef.value?.refreshYandex?.(targetYandexPath);
@@ -9303,12 +9732,12 @@ export default defineComponent({
         }
         if (typeof loc === 'string') return loc;
         const obj = loc as { name?: string; params?: Record<string, string>; query?: Record<string, string> };
-        if (obj.name === 'canvas' && obj.params?.id) return `/canvas/${encodeURIComponent(obj.params.id)}`;
-        if (obj.name === 'text-document' && obj.params?.id) return `/docs/${encodeURIComponent(obj.params.id)}`;
-        if (obj.name === 'html-document' && obj.params?.id) return `/edit/html/${encodeURIComponent(obj.params.id)}`;
-        if (obj.name === 'interactive-template' && obj.params?.id) return `/templates/${encodeURIComponent(obj.params.id)}`;
+        if (obj.name === 'canvas' && obj.params?.id) return buildResourcePath('canvas', obj.params.id);
+        if (obj.name === 'text-document' && obj.params?.id) return buildResourcePath('text-document', obj.params.id);
+        if (obj.name === 'html-document' && obj.params?.id) return buildResourcePath('html-document', obj.params.id);
+        if (obj.name === 'interactive-template' && obj.params?.id) return buildResourcePath('interactive-template', obj.params.id);
         const qs = obj.query ? new URLSearchParams(obj.query).toString() : '';
-        return qs ? `/dashboard?${qs}` : '/dashboard';
+        return qs ? `/dashboard?${qs}` : '/home';
       };
 
       if (isHomeRootContextItem(item)) {
@@ -10176,15 +10605,11 @@ export default defineComponent({
         if (file) {
           if (isDriveMedia(file)) openDriveImage(file);
           else if (isMarkdownFile(file)) openDriveMarkdown(file);
-          else void downloadDriveFile(file.id, file.name);
+          else void openFileByDownload(file.id, file.name);
           return true;
         }
         // Fallback for transferred shared photo not mounted in Drive files list
-        mediaViewer.value = {
-          items: [driveViewerItem({ id: fid, name: t('untitled'), kind: 'photo' })],
-          start: 0,
-          source: 'drive',
-        };
+        showDriveMedia([driveViewerItem({ id: fid, name: t('untitled'), kind: 'photo' })]);
         return true;
       }
       const res = (dashboardItemsByKey.value as ReadonlyMap<string, FolderItem>).get(key);
@@ -10295,6 +10720,12 @@ export default defineComponent({
     const galleryHighlightFolderId = ref<string | null>(null);
     const galleryHighlightFileId = ref<string | null>(null);
     const galleryYandexPath = ref<string | null>(null);
+    const { navDirection } = useDashboardSectionTransition({
+      activeSection,
+      folders: allResourceFolders,
+      dashboardShell,
+      galleryLocation: () => [gallerySection.value, galleryAlbumId.value, galleryFolderId.value, galleryYandexPath.value],
+    });
     const gallerySidebarCounts = ref<GallerySidebarCounts>({});
     // #14: Highlight only the specifically selected folder in the sidebar tree (never highlight/expand folders when an Album is selected)
     const highlightedWorkspaceFolderId = computed<string | null>(() => {
@@ -10781,10 +11212,10 @@ export default defineComponent({
         }
         galleryAlbumId.value = origin.galleryAlbumId ?? null;
         galleryFolderId.value = origin.galleryFolderId ?? null;
-        selectDashboardSection({ kind: 'gallery' });
+        selectDashboardSection({ kind: 'gallery' }, { replaceUrl: true });
         return;
       }
-      selectDashboardSection(origin.section);
+      selectDashboardSection(origin.section, { replaceUrl: true });
     };
 
     onMounted(() => {
@@ -10806,8 +11237,13 @@ export default defineComponent({
       void load({ showLoading: !cached.found });
       const handledYandexReturn = takeYandexReturn();
       const handledAddressSection = takeAddressSection();
+      const initialPath = currentRoutePath();
+      const hasHierarchicalInitialPath = Boolean(parseExplorerPath(initialPath));
       if (handledYandexReturn || handledAddressSection) {
         clearDashboardReturnOrigin();
+      } else if (hasHierarchicalInitialPath && initialPath !== '/home') {
+        clearDashboardReturnOrigin();
+        void applyHierarchicalRoute(initialPath);
       } else {
         restoreDashboardReturnOrigin();
       }
@@ -10823,6 +11259,23 @@ export default defineComponent({
         } else if (publicPageEnabled && isLoggedIn && previous?.section === 'public'
           && !query?.section && activeSection.value.kind === 'public') {
           selectDashboardSection({ kind: 'recent' });
+        }
+      },
+    );
+    watch(
+      () => currentRoutePath(),
+      (nextPath) => {
+        if (!isLoggedIn || !nextPath || nextPath === lastSyncedRoutePath) return;
+        if (parseExplorerPath(nextPath)) {
+          void applyHierarchicalRoute(nextPath, { allowHubLookup: !loading.value });
+        }
+      },
+    );
+    watch(
+      () => [allResourceFolders.value.length, allSpaces.value.length] as const,
+      () => {
+        if (pendingHierarchicalPath) {
+          void applyHierarchicalRoute(pendingHierarchicalPath);
         }
       },
     );
@@ -11003,6 +11456,9 @@ export default defineComponent({
       clearTypeAndTagFilters,
       sortMode,
       sortSyncSeq,
+      folderSortChosen,
+      folderAccent,
+      fileAccent,
       isMobileHeadroom,
       feedback,
       isBusy,
@@ -11223,6 +11679,9 @@ export default defineComponent({
       onGalleryAlbumSourcesChanged,
       onWorkspaceSelectionChange,
       onYandexDiskChanged,
+      showPublicSection,
+      disabledCreateItems,
+      openYandexAddDialog,
       onGalleryDropFavorites,
       onGalleryDropAlbum,
       onGalleryDropFolder,

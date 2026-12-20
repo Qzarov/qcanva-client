@@ -3,9 +3,11 @@
     v-for="item in items"
     :key="item.id"
     v-file-info="hoverInfoOf(item)"
+    v-bind="fileAccent('interactive-template', item.id)"
     :data-select-key="isLoggedIn ? selectionKey(item) : undefined"
     :data-selected="isSelected(item) || undefined"
     class="canvas-card html-doc-card interactive-template-card"
+    data-winter-snowdrift
     :data-template-resource="item.id"
     tabindex="0"
     @click="onCardClick($event, item.id)"
@@ -48,6 +50,7 @@ import { isTouchInteraction } from '../../composables/useTouchDevice';
 import ResourceIcon from '../ResourceIcon.vue';
 import DashboardResourceMenu from './DashboardResourceMenu.vue';
 import ResourceThumb from './ResourceThumb.vue';
+import { useFileAccent } from '../../composables/useFileFrequency';
 import { useI18n } from '../../composables/useI18n';
 import { formatFileDateTime } from '../../dashboard/file-info';
 import { vFileInfo, type FileInfo } from '../../directives/fileInfo';
@@ -81,6 +84,8 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+const fileAccent = useFileAccent();
+
 
 const isMultiSelected = computed(() => {
   const count = props.selectedCount ?? props.selectedKeys?.length ?? 0;

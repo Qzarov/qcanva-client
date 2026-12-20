@@ -1,7 +1,5 @@
 <template>
-  <Teleport to="body">
-    <div class="dnd-rest-backdrop" @click.self="emit('close')">
-      <section class="dnd-rest-dialog" role="dialog" aria-modal="true" :aria-label="title" @keydown.esc.prevent.stop="emit('close')" @keydown.tab="trapTab">
+  <UiModal class="dnd-rest-dialog" backdrop-class="dnd-rest-backdrop" :label="title" teleport @close="emit('close')" @keydown.tab="trapTab">
         <form @submit.prevent="emit('apply')">
           <h2>Отдых</h2>
           <div class="dnd-rest-kinds" role="radiogroup" aria-label="Вид отдыха" @keydown.left.prevent="pick('short')" @keydown.right.prevent="pick('long')">
@@ -41,9 +39,7 @@
             <button type="submit" class="btn-primary dnd-rest-apply">{{ title }}</button>
           </div>
         </form>
-      </section>
-    </div>
-  </Teleport>
+  </UiModal>
 </template>
 
 <script setup lang="ts">
@@ -53,8 +49,8 @@ import {
   type DndCharacterSheetData, type RestKind,
 } from '../dnd/characterSheet';
 import { formatFormula } from '../dnd/dice';
-import { useBackHandler } from '../composables/useBackHandler';
 import DndSelect from './DndSelect.vue';
+import UiModal from './ui/UiModal.vue';
 
 const hitDieOptions = HIT_DICE.map((sides) => ({ value: String(sides), label: `к${sides}` }));
 
@@ -111,7 +107,6 @@ const previousFocus = document.activeElement as HTMLElement | null;
 // On the choice itself: the arrows switch the rest, Tab goes on to its buttons.
 onMounted(() => checkedKind.value?.focus());
 onBeforeUnmount(() => previousFocus?.isConnected && previousFocus.focus());
-useBackHandler(() => { emit('close'); return true; });
 const trapTab = (event: KeyboardEvent) => {
   const elements = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('select, button:not(:disabled)'));
   const first = elements[0], last = elements[elements.length - 1];
@@ -121,9 +116,7 @@ const trapTab = (event: KeyboardEvent) => {
 </script>
 
 <style scoped>
-.dnd-rest-backdrop { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.45); }
-.dnd-rest-dialog { width: min(360px, 100%); max-height: 90dvh; overflow-y: auto; box-sizing: border-box; padding: 20px; border-radius: 16px; border: 1px solid var(--ui-border); background: var(--ui-surface-solid); color: var(--ui-text); box-shadow: var(--ui-glass-shadow); }
-.dnd-rest-dialog h2 { margin: 0 0 12px; font-size: 18px; }
+form h2 { margin: 0 0 12px; font-size: 18px; }
 /* Segments in one pill; the chosen one carries the accent. */
 .dnd-rest-kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; padding: 2px; border: 1px solid var(--ui-glass-border); border-radius: 999px; background: var(--ui-glass-btn-bg); }
 .dnd-rest-kinds button { min-height: 40px; padding: 6px 10px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--ui-text-secondary); font: inherit; font-size: 14px; cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; }
@@ -142,4 +135,20 @@ const trapTab = (event: KeyboardEvent) => {
 .dnd-rest-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 /* width:auto - the app's phone rule stretches .btn-primary / .btn-ghost to 100%. */
 .dnd-rest-actions button { display: inline-flex; align-items: center; justify-content: center; text-align: center; flex: 0 1 auto; width: auto; min-width: 96px; }
+</style>
+
+<style>
+.ui-modal-backdrop.dnd-rest-backdrop {
+  z-index: 10000;
+}
+.ui-modal.dnd-rest-dialog {
+  width: min(360px, 100%);
+  max-height: 90dvh;
+}
+@media (max-width: 640px) {
+  .ui-modal.dnd-rest-dialog {
+    width: 100%;
+    max-height: 88dvh;
+  }
+}
 </style>

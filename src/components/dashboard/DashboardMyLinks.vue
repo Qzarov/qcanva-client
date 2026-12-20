@@ -135,7 +135,7 @@
             data-testid="my-link-revoke-btn"
             @click="revokeItem(item)"
           >
-            <Trash2 :size="14" aria-hidden="true" />
+            <Link2Off :size="14" aria-hidden="true" />
             <span>{{ revokeLabel(item) }}</span>
           </button>
         </div>
@@ -148,58 +148,129 @@
         v-for="item in filteredItems"
         :key="item.id"
         class="ml-card"
+        data-winter-frost
+        data-winter-snowdrift
         :data-testid="`my-link-row-${item.id}`"
       >
-        <div class="ml-card-main">
-          <span class="ml-item-icon" aria-hidden="true">
-            <component :is="iconFor(item)" :size="18" />
+        <div class="ml-card-head">
+          <span
+            class="ml-item-icon"
+            :class="`ml-item-icon--${iconToneFor(item)}`"
+            aria-hidden="true"
+          >
+            <component :is="iconFor(item)" :size="20" />
           </span>
 
-          <div class="ml-item-info">
-            <div class="ml-item-title-line">
+          <div class="ml-card-heading">
+            <div class="ml-card-top-row">
               <strong class="ml-item-title" :title="item.title">{{ item.title }}</strong>
+
+              <div class="ml-status-cluster">
+                <span
+                  v-if="item.linkId || item.token"
+                  class="ml-status-pill"
+                  :class="item.authRequired ? 'ml-status-pill--auth' : 'ml-status-pill--public'"
+                >
+                  <span class="ml-status-dot" aria-hidden="true"></span>
+                  <span>{{ item.authRequired ? t('shareLinkModeAuth') : t('shareLinkModePublic') }}</span>
+                </span>
+                <span
+                  v-else-if="isYandexNative(item)"
+                  class="ml-status-pill ml-status-pill--yandex"
+                >
+                  <Cloud :size="11" aria-hidden="true" />
+                  <span>yadi.sk</span>
+                </span>
+                <span v-else class="ml-status-pill ml-status-pill--invite">
+                  <span>{{ inviteBadgeLabel }}</span>
+                </span>
+
+                <span
+                  v-if="isYandexNative(item) && (item.linkId || item.token)"
+                  class="ml-status-pill ml-status-pill--yandex"
+                >
+                  <Cloud :size="11" aria-hidden="true" />
+                  <span>yadi.sk</span>
+                </span>
+
+                <span
+                  v-if="item.passwordEnabled"
+                  class="ml-guard-chip"
+                  :title="t('sharePasswordLabel')"
+                  :aria-label="t('sharePasswordLabel')"
+                >
+                  <Lock :size="12" aria-hidden="true" />
+                </span>
+                <span
+                  v-if="item.expiresAt"
+                  class="ml-guard-chip"
+                  :title="t('shareExpiryUntil').replace('{date}', formatDate(item.expiresAt))"
+                  :aria-label="t('shareExpiryUntil').replace('{date}', formatDate(item.expiresAt))"
+                >
+                  <Clock :size="12" aria-hidden="true" />
+                </span>
+              </div>
             </div>
 
-            <div class="ml-item-subline">
-              <span class="ml-meta-chip">{{ targetTypeLabel(item) }}</span>
-              <span v-if="item.itemCount !== null && item.itemCount !== undefined" class="ml-meta-chip">
-                {{ t('myLinksItemCount').replace('{n}', String(item.itemCount)) }}
-              </span>
-              <span v-if="item.grantCount && item.grantCount > 0" class="ml-meta-chip">
-                {{ t('myLinksGrantCount').replace('{n}', String(item.grantCount)) }}
-              </span>
-            </div>
-
-            <div class="ml-badges">
-              <span v-if="isYandexNative(item)" class="ml-badge ml-badge--yandex">
-                <Cloud :size="12" aria-hidden="true" />
-                yadi.sk
-              </span>
-              <span v-if="item.linkId || item.token" class="ml-badge" :class="item.authRequired ? 'ml-badge--auth' : 'ml-badge--public'">
-                <UserCheck v-if="item.authRequired" :size="12" aria-hidden="true" />
-                <Globe v-else :size="12" aria-hidden="true" />
-                {{ item.authRequired ? t('shareLinkModeAuth') : t('shareLinkModePublic') }}
-              </span>
-              <span v-if="item.passwordEnabled" class="ml-badge ml-badge--warn">
-                <Lock :size="12" aria-hidden="true" />
-                {{ t('sharePasswordLabel') }}
-              </span>
-              <span v-if="item.expiresAt" class="ml-badge ml-badge--neutral">
-                <Clock :size="12" aria-hidden="true" />
-                {{ t('shareExpiryUntil').replace('{date}', formatDate(item.expiresAt)) }}
-              </span>
-              <span v-if="item.yandexPath" class="ml-path-hint" :title="item.yandexPath">
-                {{ item.yandexPath }}
+            <div class="ml-meta-line" :title="metaLineTitle(item)">
+              <span
+                v-for="(part, idx) in metaLineParts(item)"
+                :key="idx"
+                class="ml-meta-part"
+              >
+                <span v-if="idx > 0" class="ml-meta-sep" aria-hidden="true">·</span>
+                <span>{{ part }}</span>
               </span>
             </div>
           </div>
         </div>
 
+        <div
+          v-if="copyTargetUrl(item)"
+          class="ml-url-bar"
+          :class="{ 'ml-url-bar--copied': copiedId === item.id }"
+        >
+          <button
+            type="button"
+            class="ml-url-trigger"
+            :disabled="busyId === item.id"
+            :title="copyTargetUrl(item)"
+            @click="copyLink(item)"
+          >
+            <Check v-if="copiedId === item.id" :size="13" class="ml-url-icon" aria-hidden="true" />
+            <Link2 v-else :size="13" class="ml-url-icon" aria-hidden="true" />
+            <span class="ml-url-text">
+              {{ copiedId === item.id ? `${t('copied')} ✓` : formatDisplayUrl(item) }}
+            </span>
+          </button>
+          <a
+            :href="copyTargetUrl(item)"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="ml-url-open"
+            :title="openLinkLabel"
+            :aria-label="openLinkLabel"
+          >
+            <ExternalLink :size="13" aria-hidden="true" />
+          </a>
+        </div>
+
+        <button
+          v-else
+          type="button"
+          class="ml-url-bar ml-url-bar--invite"
+          @click="openProperties(item)"
+        >
+          <UserCheck :size="13" class="ml-url-icon" aria-hidden="true" />
+          <span class="ml-url-text">{{ inviteOnlyText(item) }}</span>
+        </button>
+
         <div class="ml-actions">
           <button
             v-if="copyTargetUrl(item)"
             type="button"
-            class="ml-btn-secondary"
+            class="ml-btn-secondary ml-btn-card"
+            :class="{ 'ml-btn-copied': copiedId === item.id }"
             :disabled="busyId === item.id"
             :title="copiedId === item.id ? t('copied') : t('copyBtn')"
             data-testid="my-link-copy-btn"
@@ -212,7 +283,7 @@
 
           <button
             type="button"
-            class="ml-btn-secondary"
+            class="ml-btn-ghost ml-btn-card"
             :disabled="busyId === item.id"
             :title="t('fileProperties')"
             data-testid="my-link-properties-btn"
@@ -225,39 +296,39 @@
           <button
             v-if="item.linkId || isYandexNative(item)"
             type="button"
-            class="ml-btn-danger-ghost"
+            class="ml-btn-danger-ghost ml-btn-card ml-btn-revoke"
             :disabled="busyId === item.id"
             :title="revokeLabel(item)"
             data-testid="my-link-revoke-btn"
             @click="revokeItem(item)"
           >
-            <Trash2 :size="14" aria-hidden="true" />
+            <Link2Off :size="14" aria-hidden="true" />
             <span>{{ revokeLabel(item) }}</span>
           </button>
         </div>
       </li>
     </ul>
 
-    <!-- Read-only Link Properties Modal (GalleryUploadFolderPicker aesthetic) -->
+    <!-- Read-only Link Properties Modal (unified UiModal with WinterDialogDecor) -->
     <Teleport to="body">
-      <div
+      <UiModal
         v-if="propertiesItem"
-        class="ml-prop-backdrop"
+        ref="propertiesModalRef"
+        :label="propertiesModalTitle"
+        backdrop-class="ml-prop-backdrop"
+        class="ml-prop-dialog"
+        tabindex="-1"
         data-testid="my-link-properties-modal"
-        @click.self="closeProperties"
-        @keydown.esc.stop.prevent="closeProperties"
+        @close="closeProperties"
       >
-        <div
-          ref="propertiesDialogEl"
-          class="ml-prop-dialog"
-          role="dialog"
-          aria-modal="true"
-          tabindex="-1"
-          :aria-label="propertiesModalTitle"
-        >
+        <div class="ml-prop-content">
           <header class="ml-prop-head">
             <div class="ml-prop-head-title">
-              <span class="ml-prop-head-icon" aria-hidden="true">
+              <span
+                class="ml-prop-head-icon"
+                :class="`ml-item-icon--${iconToneFor(propertiesItem)}`"
+                aria-hidden="true"
+              >
                 <component :is="iconFor(propertiesItem)" :size="18" />
               </span>
               <div class="ml-prop-head-text">
@@ -317,7 +388,7 @@
 
             <div class="ml-prop-section-label ml-prop-section-divider">
               <span>{{ sharedObjectsLabel }}</span>
-              <span v-if="propertiesItemsRes" class="ml-prop-count-pill">{{ propertiesItemsRes.totalCount }}</span>
+              <span v-if="propertiesItemsRes?.totalCount != null" class="ml-prop-count-pill">{{ propertiesItemsRes.totalCount }}</span>
             </div>
 
             <div v-if="propertiesLoading" class="ml-prop-state" data-testid="my-link-properties-items-loading" aria-busy="true">
@@ -368,7 +439,7 @@
             </button>
           </footer>
         </div>
-      </div>
+      </UiModal>
     </Teleport>
   </section>
 </template>
@@ -381,6 +452,7 @@ import {
   Cloud,
   Code,
   Copy,
+  ExternalLink,
   File,
   FileText,
   Folder,
@@ -391,13 +463,14 @@ import {
   Info,
   LayoutGrid,
   Link2,
+  Link2Off,
   Lock,
   Table2,
-  Trash2,
   UserCheck,
   Video,
   X,
 } from '@lucide/vue';
+import UiModal from '../ui/UiModal.vue';
 import { formatFileSize } from '../../api/drive';
 import {
   buildFullShareUrl,
@@ -446,6 +519,8 @@ const urlLabel = computed(() => (isRu.value ? 'Ссылка' : 'Link URL'));
 const sharedObjectsLabel = computed(() => (isRu.value ? 'Объекты по ссылке' : 'Shared items'));
 const noSharedObjectsLabel = computed(() => (isRu.value ? 'Объекты не найдены.' : 'No shared items found.'));
 const loadItemsFailedLabel = computed(() => (isRu.value ? 'Не удалось загрузить список объектов' : 'Failed to load shared items'));
+const inviteBadgeLabel = computed(() => (isRu.value ? 'По приглашению' : 'Invite only'));
+const openLinkLabel = computed(() => (isRu.value ? 'Открыть ссылку в новой вкладке' : 'Open link in new tab'));
 
 const items = ref<OutgoingShareItemDto[]>([]);
 const loading = ref(false);
@@ -460,7 +535,7 @@ const propertiesItem = ref<OutgoingShareItemDto | null>(null);
 const propertiesItemsRes = ref<OutgoingShareItemsResponseDto | null>(null);
 const propertiesLoading = ref(false);
 const propertiesError = ref('');
-const propertiesDialogEl = ref<HTMLElement | null>(null);
+const propertiesModalRef = ref<{ root: HTMLElement | null } | null>(null);
 let propertiesRequestSeq = 0;
 let previouslyFocused: HTMLElement | null = null;
 
@@ -508,6 +583,57 @@ function iconFor(item: OutgoingShareItemDto) {
     case 'yandex_ref': return Cloud;
     default: return File;
   }
+}
+
+function iconToneFor(item: OutgoingShareItemDto): string {
+  switch (item.targetType) {
+    case 'folder': return 'folder';
+    case 'text-document': return 'text';
+    case 'html-document': return 'html';
+    case 'canvas': return 'canvas';
+    case 'interactive-template': return 'template';
+    case 'space': return 'space';
+    case 'yandex_ref': return 'yandex';
+    default: return 'file';
+  }
+}
+
+function metaLineParts(item: OutgoingShareItemDto): string[] {
+  const parts: string[] = [targetTypeLabel(item)];
+  if (item.itemCount !== null && item.itemCount !== undefined) {
+    parts.push(t('myLinksItemCount').replace('{n}', String(item.itemCount)));
+  }
+  if (item.grantCount && item.grantCount > 0) {
+    parts.push(t('myLinksGrantCount').replace('{n}', String(item.grantCount)));
+  }
+  if (item.createdAt) {
+    parts.push(formatDate(item.createdAt));
+  } else if (item.yandexPath) {
+    parts.push(item.yandexPath);
+  }
+  return parts;
+}
+
+function metaLineTitle(item: OutgoingShareItemDto): string {
+  const parts = metaLineParts(item);
+  if (item.yandexPath && !parts.includes(item.yandexPath)) {
+    parts.push(item.yandexPath);
+  }
+  return parts.join(' · ');
+}
+
+function formatDisplayUrl(item: OutgoingShareItemDto): string {
+  const raw = copyTargetUrl(item);
+  if (!raw) return '';
+  return raw.replace(/^https?:\/\//i, '').replace(/\/$/, '');
+}
+
+function inviteOnlyText(item: OutgoingShareItemDto): string {
+  const count = item.grantCount ?? 0;
+  if (count > 0) {
+    return `${inviteBadgeLabel.value} · ${count}`;
+  }
+  return inviteBadgeLabel.value;
 }
 
 function containedItemIcon(obj: OutgoingShareContainedItemDto) {
@@ -655,7 +781,8 @@ function openProperties(item: OutgoingShareItemDto) {
   }
   void fetchPropertiesItems(item);
   void nextTick(() => {
-    propertiesDialogEl.value?.focus?.();
+    const dialog = propertiesModalRef.value?.root?.querySelector<HTMLElement>('[role="dialog"]');
+    dialog?.focus?.();
   });
 }
 
@@ -827,26 +954,36 @@ onBeforeUnmount(() => {
 .ml-grid {
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 8px 0 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  row-gap: 20px;
+  column-gap: 14px;
 }
 
 .ml-card {
+  position: relative;
+  overflow: visible;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 14px;
-  padding: 14px 16px;
-  border-radius: 14px;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 16px;
   border: 1px solid var(--ui-glass-border, var(--ui-border));
   background: var(--ui-glass-tint), var(--ui-glass-card-bg, var(--ui-surface));
   box-shadow: var(--ui-glass-card-shadow, none);
   min-width: 0;
+  transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
 }
 
-.ml-card-main {
+.ml-card:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--ui-glass-border, var(--ui-border)) 72%, var(--ui-text) 28%);
+  background: var(--ui-glass-tint), var(--ui-glass-card-hover, var(--ui-surface));
+}
+
+.ml-card-head {
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -857,34 +994,77 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
   background: var(--ui-surface-subtle);
+  border: 1px solid color-mix(in srgb, var(--ui-border) 70%, transparent);
   color: var(--ui-glass-accent-text, var(--ui-brand));
   flex-shrink: 0;
 }
 
-.ml-item-info {
+.ml-item-icon--canvas {
+  color: var(--resource-icon-canvas, var(--ui-success));
+  background: color-mix(in srgb, var(--resource-icon-canvas, var(--ui-success)) 13%, var(--ui-surface-subtle));
+  border-color: color-mix(in srgb, var(--resource-icon-canvas, var(--ui-success)) 24%, transparent);
+}
+
+.ml-item-icon--text {
+  color: var(--resource-icon-text, var(--ui-info));
+  background: color-mix(in srgb, var(--resource-icon-text, var(--ui-info)) 13%, var(--ui-surface-subtle));
+  border-color: color-mix(in srgb, var(--resource-icon-text, var(--ui-info)) 24%, transparent);
+}
+
+.ml-item-icon--html {
+  color: var(--resource-icon-html, var(--ui-warning));
+  background: color-mix(in srgb, var(--resource-icon-html, var(--ui-warning)) 13%, var(--ui-surface-subtle));
+  border-color: color-mix(in srgb, var(--resource-icon-html, var(--ui-warning)) 24%, transparent);
+}
+
+.ml-item-icon--template {
+  color: var(--resource-icon-template, var(--ui-success));
+  background: color-mix(in srgb, var(--resource-icon-template, var(--ui-success)) 13%, var(--ui-surface-subtle));
+  border-color: color-mix(in srgb, var(--resource-icon-template, var(--ui-success)) 24%, transparent);
+}
+
+.ml-item-icon--folder {
+  color: var(--resource-icon-html, var(--ui-warning));
+  background: color-mix(in srgb, var(--resource-icon-html, var(--ui-warning)) 12%, var(--ui-surface-subtle));
+  border-color: color-mix(in srgb, var(--resource-icon-html, var(--ui-warning)) 22%, transparent);
+}
+
+.ml-item-icon--space {
+  color: var(--resource-icon-board, var(--ui-info));
+  background: color-mix(in srgb, var(--resource-icon-board, var(--ui-info)) 13%, var(--ui-surface-subtle));
+  border-color: color-mix(in srgb, var(--resource-icon-board, var(--ui-info)) 24%, transparent);
+}
+
+.ml-item-icon--yandex {
+  color: var(--resource-icon-html, var(--ui-warning));
+  background: color-mix(in srgb, var(--resource-icon-html, var(--ui-warning)) 14%, var(--ui-surface-subtle));
+  border-color: color-mix(in srgb, var(--resource-icon-html, var(--ui-warning)) 26%, transparent);
+}
+
+.ml-item-icon--file {
+  color: var(--resource-icon-file, var(--ui-text-secondary));
+  background: color-mix(in srgb, var(--resource-icon-file, var(--ui-text-secondary)) 12%, var(--ui-surface-subtle));
+  border-color: color-mix(in srgb, var(--resource-icon-file, var(--ui-text-secondary)) 22%, transparent);
+}
+
+.ml-card-heading {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
   flex: 1;
 }
 
-.ml-item-title-line {
+.ml-card-top-row {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.ml-item-subline {
-  display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 6px;
-  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .ml-item-title {
@@ -897,12 +1077,216 @@ onBeforeUnmount(() => {
   max-width: 100%;
 }
 
-.ml-meta-chip {
-  font-size: 12px;
+.ml-card .ml-item-title {
+  font-size: 15.5px;
+  line-height: 1.32;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: break-word;
+  width: 100%;
+  min-width: 0;
+}
+
+.ml-status-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.ml-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.ml-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.ml-status-pill--public {
+  background: var(--ui-success-soft, var(--ui-brand-soft));
+  color: var(--ui-success-foreground, var(--ui-brand-soft-on));
+}
+
+.ml-status-pill--auth {
+  background: var(--ui-info-soft, var(--ui-surface-subtle));
+  color: var(--ui-info-foreground, var(--ui-text));
+}
+
+.ml-status-pill--yandex {
+  background: color-mix(in srgb, var(--resource-icon-html, var(--ui-warning)) 14%, transparent);
+  color: var(--resource-icon-html, var(--ui-warning-foreground, var(--ui-text)));
+}
+
+.ml-status-pill--invite {
+  background: var(--ui-surface-subtle);
   color: var(--ui-text-secondary);
-  padding: 2px 7px;
+}
+
+.ml-guard-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
   border-radius: 999px;
   background: var(--ui-surface-subtle);
+  border: 1px solid color-mix(in srgb, var(--ui-border) 75%, transparent);
+  color: var(--ui-text-secondary);
+  flex-shrink: 0;
+}
+
+.ml-meta-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--ui-text-secondary);
+  min-width: 0;
+}
+
+.ml-meta-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ml-meta-sep {
+  opacity: 0.48;
+  user-select: none;
+}
+
+/* Interactive URL capsule */
+.ml-url-bar {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ui-border) 82%, transparent);
+  background: color-mix(in srgb, var(--ui-surface-subtle) 92%, transparent);
+  min-width: 0;
+  overflow: hidden;
+  transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease;
+}
+
+.ml-url-bar:hover {
+  border-color: color-mix(in srgb, var(--ui-glass-accent-border, var(--ui-border)) 58%, var(--ui-border));
+  background: var(--ui-glass-btn-hover, var(--ui-surface-subtle));
+}
+
+.ml-url-bar--copied {
+  border-color: color-mix(in srgb, var(--ui-success, #44cf6e) 55%, transparent);
+  background: var(--ui-success-soft, var(--ui-brand-soft));
+  color: var(--ui-success-foreground, var(--ui-brand-soft-on));
+}
+
+.ml-url-bar--copied:hover {
+  border-color: color-mix(in srgb, var(--ui-success, #44cf6e) 68%, transparent);
+  background: var(--ui-success-soft, var(--ui-brand-soft));
+}
+
+.ml-url-trigger {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.ml-url-trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ml-url-bar--invite {
+  width: 100%;
+  gap: 7px;
+  padding: 0 11px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--ui-text-secondary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.ml-url-icon {
+  flex-shrink: 0;
+  opacity: 0.78;
+}
+
+.ml-url-bar--copied .ml-url-icon {
+  opacity: 1;
+}
+
+.ml-url-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  color: var(--ui-text-secondary);
+}
+
+.ml-url-bar--copied .ml-url-text {
+  font-family: inherit;
+  font-weight: 600;
+  color: var(--ui-success-foreground, var(--ui-brand-soft-on));
+}
+
+.ml-url-bar--invite .ml-url-text {
+  font-family: inherit;
+}
+
+.ml-url-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  min-height: 34px;
+  flex-shrink: 0;
+  color: var(--ui-text-secondary);
+  border-left: 1px solid color-mix(in srgb, var(--ui-border) 65%, transparent);
+  text-decoration: none;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.ml-url-open:hover {
+  background: var(--ui-glass-btn-hover, var(--ui-surface-subtle));
+  color: var(--ui-text);
 }
 
 .ml-badges {
@@ -962,7 +1346,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   flex-wrap: wrap;
   padding-top: 10px;
-  border-top: 1px solid var(--ui-border);
+  border-top: 1px solid color-mix(in srgb, var(--ui-border) 55%, transparent);
 }
 
 /* Table view (aligned with ExplorerTableView design tokens) */
@@ -1063,9 +1447,11 @@ onBeforeUnmount(() => {
 }
 
 .ml-btn-secondary,
+.ml-btn-ghost,
 .ml-btn-danger-ghost {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   min-height: 34px;
   padding: 0 11px;
@@ -1075,6 +1461,13 @@ onBeforeUnmount(() => {
   font-weight: 550;
   cursor: pointer;
   white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.ml-btn-card {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12.5px;
 }
 
 .ml-btn-compact {
@@ -1084,59 +1477,69 @@ onBeforeUnmount(() => {
 }
 
 .ml-btn-secondary {
-  border: 1px solid var(--ui-border);
+  border: 1px solid color-mix(in srgb, var(--ui-border) 88%, transparent);
   background: var(--ui-glass-btn-bg, var(--ui-surface-subtle));
   color: var(--ui-text);
 }
 
 .ml-btn-secondary:hover:not(:disabled) {
   background: var(--ui-glass-btn-hover, var(--ui-surface));
+  border-color: color-mix(in srgb, var(--ui-glass-border, var(--ui-border)) 70%, var(--ui-text) 30%);
 }
 
+.ml-btn-copied,
+.ml-btn-copied:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--ui-success, #44cf6e) 50%, transparent);
+  background: var(--ui-success-soft, var(--ui-brand-soft));
+  color: var(--ui-success-foreground, var(--ui-brand-soft-on));
+}
+
+.ml-btn-ghost {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ui-text-secondary);
+}
+
+.ml-btn-ghost:hover:not(:disabled) {
+  background: var(--ui-glass-btn-hover, var(--ui-surface-subtle));
+  color: var(--ui-text);
+}
+
+/* Calm at rest per 60-30-10; danger hue surfaces strictly on hover / focus-visible */
 .ml-btn-danger-ghost {
-  border: 1px solid var(--ui-danger);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ui-text-secondary);
+}
+
+.ml-btn-danger-ghost:hover:not(:disabled),
+.ml-btn-danger-ghost:focus-visible:not(:disabled) {
+  border-color: color-mix(in srgb, var(--ui-danger) 44%, transparent);
   background: var(--ui-danger-soft);
   color: var(--ui-danger-foreground);
 }
 
+.ml-btn-revoke {
+  margin-left: auto;
+}
+
 .ml-btn-secondary:disabled,
+.ml-btn-ghost:disabled,
 .ml-btn-danger-ghost:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-.ml-section :is(button, input):focus-visible {
+.ml-section :is(button, a, input):focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
 }
 
-/* Read-only Properties Modal (GalleryUploadFolderPicker aesthetic) */
-.ml-prop-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(6, 10, 8, 0.62);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-
-.ml-prop-dialog {
-  width: 100%;
-  max-width: 520px;
-  max-height: 82vh;
+/* Read-only Properties Modal (mounted inside UiModal with WinterDialogDecor) */
+.ml-prop-content {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  border-radius: 16px;
-  background: var(--ui-glass-tint), var(--ui-surface-solid);
-  border: 1px solid var(--ui-glass-border, var(--ui-border));
-  box-shadow: var(--ui-shadow);
-  color: var(--ui-text);
-  outline: none;
+  min-width: 0;
 }
 
 .ml-prop-head {
@@ -1144,8 +1547,8 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 16px 12px 18px;
-  border-bottom: 1px solid var(--ui-border);
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--ui-modal-divider, var(--ui-border));
 }
 
 .ml-prop-head-title {
@@ -1159,9 +1562,10 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--ui-border) 70%, transparent);
   background: var(--ui-surface-subtle);
   color: var(--ui-glass-accent-text, var(--ui-brand));
   flex: none;
@@ -1209,10 +1613,8 @@ onBeforeUnmount(() => {
 }
 
 .ml-prop-body {
-  flex: 1;
-  min-height: 180px;
-  overflow-y: auto;
-  padding: 12px 16px 16px;
+  padding: 12px 0 16px;
+  min-width: 0;
 }
 
 .ml-prop-section-label {
@@ -1406,8 +1808,8 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--ui-border);
+  padding: 12px 0 0;
+  border-top: 1px solid var(--ui-modal-divider, var(--ui-border));
 }
 
 .ml-prop-btn {
@@ -1431,28 +1833,116 @@ onBeforeUnmount(() => {
   outline-offset: 2px;
 }
 
+@media (pointer: coarse) {
+  .ml-btn-card,
+  .ml-btn-secondary,
+  .ml-btn-ghost,
+  .ml-btn-danger-ghost,
+  .ml-filter-pill,
+  .ml-url-trigger,
+  .ml-url-open,
+  .ml-url-bar--invite {
+    min-height: 40px;
+  }
+
+  .ml-url-open {
+    width: 40px;
+  }
+}
+
 @media (max-width: 640px) {
   .ml-grid {
     grid-template-columns: minmax(0, 1fr);
+    row-gap: 18px;
+  }
+
+  .ml-card {
+    padding: 14px;
+  }
+
+  .ml-card-top-row {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .ml-status-cluster {
+    justify-content: flex-start;
   }
 
   .ml-btn-secondary,
+  .ml-btn-ghost,
   .ml-btn-danger-ghost,
   .ml-filter-pill {
-    min-height: 44px;
+    min-height: 42px;
   }
 
-  .ml-prop-foot {
-    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  .ml-btn-revoke {
+    margin-left: 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .ml-card,
+  .ml-url-bar,
+  .ml-url-open,
+  .ml-btn-secondary,
+  .ml-btn-ghost,
+  .ml-btn-danger-ghost,
   .ml-table-row,
   .ml-prop-item,
   .ml-prop-btn,
   .ml-prop-close {
     transition: none;
   }
+
+  .ml-card:hover {
+    transform: none;
+  }
+}
+</style>
+
+<style>
+.ui-modal-backdrop.ml-prop-backdrop {
+  --ui-modal-z-index: 1100;
+  z-index: 1100;
+}
+
+.ui-modal-backdrop.ml-prop-backdrop .ui-modal.ml-prop-dialog {
+  width: min(520px, 100%);
+  outline: none;
+}
+
+@media (max-width: 640px) {
+  .ui-modal-backdrop.ml-prop-backdrop .ui-modal.ml-prop-dialog {
+    width: 100%;
+    max-width: 100vw;
+  }
+}
+
+:root[data-theme='light'] .ml-section .ml-card {
+  background: var(--ui-glass-card-bg, #ffffff);
+  border-color: var(--ui-border);
+  box-shadow: 0 2px 10px rgba(23, 32, 25, 0.05);
+}
+
+:root[data-theme='light'] .ml-section .ml-card:hover {
+  background: #ffffff;
+  border-color: color-mix(in srgb, var(--ui-border) 62%, var(--ui-text) 38%);
+  box-shadow: 0 6px 18px rgba(23, 32, 25, 0.08);
+}
+
+:root[data-theme='light'] .ml-section .ml-url-bar {
+  background: var(--ui-surface-subtle);
+  border-color: var(--ui-border);
+}
+
+:root[data-theme='light'] .ml-section .ml-url-bar:hover {
+  background: #eef2ee;
+}
+
+:root[data-theme='light'] .ml-section .ml-url-bar--copied,
+:root[data-theme='light'] .ml-section .ml-url-bar--copied:hover {
+  background: var(--ui-success-soft, rgba(22, 163, 74, 0.12));
+  border-color: color-mix(in srgb, var(--ui-success, #16a34a) 44%, transparent);
 }
 </style>

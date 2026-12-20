@@ -2273,3 +2273,17 @@ body.resizing * {
   }
   .dashboard-selection-row .dashboard-selection-count { padding: 0 2px; }
 }
+
+/* Keep the glass surface (including its winter backing) below the heat tint. */
+.dashboard-view :is(.canvas-card, .dashboard-recent-card, .subfolder-card):is([data-folder-opens], [data-file-opens]):not([data-folder-opens="1"], [data-file-opens="1"], [data-selected], .is-drop-target, .is-dragging-group, :focus-visible, :hover) {
+  --tile-heat: var(--folder-heat, var(--file-heat));
+  background-image:
+    linear-gradient(135deg,
+      color-mix(in srgb, var(--color-brands) calc(var(--tile-heat) * 0.28), transparent),
+      color-mix(in srgb, var(--color-brands) calc(var(--tile-heat) * 0.16), transparent) calc(var(--tile-fill) * 0.7),
+      transparent var(--tile-fill)),
+    var(--ui-glass-tint);
+  box-shadow:
+    0 0 18px -3px color-mix(in srgb, var(--color-brands) calc(var(--tile-heat) * 0.23), transparent),
+    var(--ui-glass-card-shadow);
+}

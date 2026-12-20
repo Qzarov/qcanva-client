@@ -457,15 +457,13 @@ html, body {
   width: 100%;
   height: 100%;
   overflow-y: auto;
-  /* QCanva-styled main scrollbar: narrow, muted (never the bright
-     --ui-brand green as a resting state - that stays reserved for actual
-     brand accents), a little brighter on hover so it still reads as
-     interactive without shouting. Firefox first (scrollbar-width/-color
-     apply to any element, including html/body); WebKit reads the
-     ::-webkit-scrollbar* pseudo-elements below instead and ignores these
-     two properties. */
-  scrollbar-width: thin;
-  scrollbar-color: var(--ui-text-muted) var(--ui-surface-subtle);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  html, body {
+    scrollbar-width: thin;
+    scrollbar-color: var(--ui-text-muted) var(--ui-surface-subtle);
+  }
 }
 
 html::-webkit-scrollbar,

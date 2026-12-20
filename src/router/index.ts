@@ -3,6 +3,8 @@ import { landingsEnabled } from '../landing/intent';
 import { callbackPath, captureCallback } from '../utils/telegramAuth';
 import { createRouter, createWebHistory } from 'vue-router';
 import { getCurrentUser, isAuthenticated, isPasswordAccess } from '../api/client';
+import { isPublicSectionEnabled } from '../navigation/publicSectionFlag';
+import { translateLegacyDashboardQuery } from '../navigation/resourceUrls';
 import { tabsEnabled } from '../tabs/flag';
 import { ensureTabsFor, showTab } from '../tabs/registry';
 
@@ -10,6 +12,8 @@ captureCallback();
 
 const productLanding = () => import('../views/ProductLanding.vue');
 const driveView = () => import('../views/DriveView.vue');
+const dashboardView = () => import('../views/DashboardView.vue');
+const textDocumentView = () => import('../views/TextDocumentView.vue');
 
 // Vue Router caches resolved lazy routes. Pick the view on each mount so
 // signing in from the landing can open the explorer in the same session.
@@ -50,10 +54,108 @@ const router = createRouter({
       { path: '/workspace', name: 'landing-workspace', component: productLanding, props: { intent: 'workspace' } },
       { path: '/for/drive', name: 'landing-drive', component: productLanding, props: { intent: 'drive' } },
     ] : []),
+    // ----- Canonical hierarchical Explorer namespaces (T-051) -----
+    {
+      path: '/home',
+      name: 'home',
+      component: dashboardView,
+      meta: { explorerAuth: true },
+    },
     {
       path: '/dashboard',
       name: 'dashboard',
-      component: () => import('../views/DashboardView.vue'),
+      meta: { explorerAuth: true },
+      redirect: (to) => translateLegacyDashboardQuery(to.query as Record<string, unknown>),
+    },
+    {
+      path: '/files/:pathMatch(.+\\.[mM][dD])',
+      name: 'files-markdown',
+      component: textDocumentView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/files/:pathMatch(.+\\.[mM][aA][rR][kK][dD][oO][wW][nN])',
+      name: 'files-markdown-long',
+      component: textDocumentView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/files',
+      name: 'files',
+      component: dashboardView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/files/:pathMatch(.*)*',
+      name: 'files-path',
+      component: dashboardView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/clouds/:provider/:pathMatch(.+\\.[mM][dD])',
+      name: 'cloud-markdown',
+      component: textDocumentView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/clouds/:provider/:pathMatch(.+\\.[mM][aA][rR][kK][dD][oO][wW][nN])',
+      name: 'cloud-markdown-long',
+      component: textDocumentView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/clouds/:provider',
+      name: 'clouds',
+      component: dashboardView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/clouds/:provider/:pathMatch(.*)*',
+      name: 'clouds-path',
+      component: dashboardView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/albums',
+      name: 'albums',
+      component: dashboardView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/albums/:albumKey/:pathMatch(.*)*',
+      name: 'albums-path',
+      component: dashboardView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/shared',
+      name: 'shared',
+      component: dashboardView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/shared/:pathMatch(.*)*',
+      name: 'shared-path',
+      component: dashboardView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/my-links',
+      name: 'my-links',
+      component: dashboardView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/media',
+      name: 'media',
+      component: dashboardView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/trash',
+      name: 'trash',
+      component: dashboardView,
+      meta: { requiresAuth: true },
     },
     {
       path: '/drive',
@@ -62,7 +164,7 @@ const router = createRouter({
       meta: { requiresAuth: true },
       beforeEnter: (to) => {
         if (to.query.view === 'photos') {
-          return { name: 'dashboard', query: { activity: 'gallery' } };
+          return { name: 'media' };
         }
       },
     },
@@ -70,7 +172,7 @@ const router = createRouter({
       // The trash is in the dashboard now.
       path: '/drive/trash',
       name: 'drive-trash',
-      redirect: { name: 'dashboard', query: { section: 'trash' } },
+      redirect: { name: 'trash' },
       meta: { requiresAuth: true },
     },
     {
@@ -89,7 +191,7 @@ const router = createRouter({
     {
       path: '/html-docs',
       name: 'html-docs',
-      redirect: { name: 'dashboard', query: { type: 'html' } },
+      redirect: { name: 'home', query: { type: 'html' } },
       meta: { requiresAuth: true },
     },
     {
@@ -109,12 +211,12 @@ const router = createRouter({
     {
       path: '/docs/file/:key',
       name: 'markdown-file',
-      component: () => import('../views/TextDocumentView.vue'),
+      component: textDocumentView,
     },
     {
       path: '/docs/:id',
       name: 'text-document',
-      component: () => import('../views/TextDocumentView.vue'),
+      component: textDocumentView,
     },
     {
       path: '/templates/:id',
@@ -166,7 +268,9 @@ const router = createRouter({
 });
 
 router.beforeEach((to) => {
-  if (to.meta.requiresAuth && (!isAuthenticated() || (to.name === 'mcp-authorize' && isPasswordAccess()))) {
+  const needsExplorerAuth = Boolean(to.meta.explorerAuth) && !isPublicSectionEnabled();
+  const needsAuth = Boolean(to.meta.requiresAuth) || needsExplorerAuth;
+  if (needsAuth && (!isAuthenticated() || (to.name === 'mcp-authorize' && isPasswordAccess()))) {
     if (landingsEnabled && to.name === 'drive' && Object.keys(to.query).every(key => key.startsWith('utm_'))) {
       return;
     }

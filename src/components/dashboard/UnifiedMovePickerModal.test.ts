@@ -150,6 +150,36 @@ describe('UnifiedMovePickerModal', () => {
     expect(wrapper.emitted('select-qspace')).toEqual([['f-shared-nested']]);
   });
 
+  it('keeps the source branch collapsed on every open and requires a visible destination', async () => {
+    wrapper = mount(UnifiedMovePickerModal, {
+      props: { open: true, sourceOrigin: 'qspace', folders: sampleFolders, initialQspaceFolderId: 'f-sub', teleportDisabled: true },
+    });
+    const parent = '[data-move-folder-option="qspace:f-work"]';
+    const child = '[data-move-folder-option="qspace:f-sub"]';
+    expect(wrapper.get(parent).attributes('aria-expanded')).toBe('false');
+    expect(wrapper.find(child).exists()).toBe(false);
+    expect(wrapper.get('[data-ump-confirm]').attributes('disabled')).toBeDefined();
+    await wrapper.get(parent).trigger('keydown', { key: 'ArrowRight' });
+    await wrapper.get(child).trigger('click');
+    await wrapper.get('[data-ump-confirm]').trigger('click');
+    expect(wrapper.emitted('select-qspace')).toEqual([['f-sub']]);
+    await wrapper.setProps({ open: false });
+    await wrapper.setProps({ open: true, initialQspaceFolderId: 'f-work' });
+    expect(wrapper.find(child).exists()).toBe(false);
+    expect(wrapper.get(parent).attributes('aria-selected')).toBe('true');
+  });
+
+  it('does not preselect an invisible nested Yandex destination', async () => {
+    wrapper = mount(UnifiedMovePickerModal, {
+      props: { open: true, sourceOrigin: 'yandex', folders: sampleFolders, yandexConnected: true,
+        initialYandexPath: '/Фото/2026', teleportDisabled: true },
+    });
+    await flushPromises();
+    expect(wrapper.get('[data-move-folder-option="yandex:/Фото"]').attributes('aria-expanded')).toBe('false');
+    expect(wrapper.get('[data-ump-confirm]').attributes('disabled')).toBeDefined();
+    expect(yandexListMock).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps own nested folders under their parent with proper depth and guards cyclic parentId in initSelectionOnOpen', async () => {
     wrapper = mount(UnifiedMovePickerModal, {
       props: {

@@ -1,22 +1,44 @@
 <template>
   <section class="wl-hero" :aria-label="title">
-    <div class="wl-hero-top">
-      <div class="wl-hero-title">
-        <span class="wl-gift-badge" aria-hidden="true"><Gift :size="20" /></span>
+    <div class="wl-hero-head">
+      <div class="wl-hero-title-group">
+        <span class="wl-gift-badge" aria-hidden="true"><Gift :size="21" /></span>
         <h1>{{ title }}</h1>
       </div>
-      <button v-if="canEdit" type="button" class="wl-tool-btn" data-testid="wl-edit-header" :aria-label="t('wlEditHeaderAria')" :title="t('wlEditHeaderAria')" @click="emit('edit')">
+      <button
+        v-if="canEdit"
+        type="button"
+        class="wl-tool-btn"
+        data-testid="wl-edit-header"
+        :aria-label="t('wlEditHeaderAria')"
+        :title="t('wlEditHeaderAria')"
+        @click="emit('edit')"
+      >
         <Pencil :size="16" aria-hidden="true" />
       </button>
     </div>
-    <div class="wl-meta">
-      <span v-if="dateLabel" class="wl-pill"><CalendarDays :size="14" aria-hidden="true" />{{ dateLabel }}</span>
-      <span class="wl-pill" data-testid="wl-count">{{ t('wlWishCount') }}: {{ itemCount }}</span>
-      <span v-if="mode === 'owner'" class="wl-pill is-success"><EyeOff :size="14" aria-hidden="true" />{{ t('wlSurprise') }}</span>
-      <span v-else-if="ownerName" class="wl-pill">{{ t('wlFrom') }}: {{ ownerName }}</span>
+
+    <div v-if="hasMeta" class="wl-hero-meta">
+      <span v-if="dateLabel" class="wl-meta-pill">
+        <CalendarDays :size="14" aria-hidden="true" />
+        <span>{{ dateLabel }}</span>
+      </span>
+      <span v-if="countdownLabel" class="wl-meta-pill wl-meta-countdown" data-testid="wl-countdown">
+        {{ countdownLabel }}
+      </span>
+      <span v-if="mode === 'guest' && ownerName" class="wl-meta-pill" data-testid="wl-owner-pill">
+        {{ t('wlFrom') }}: {{ ownerName }}
+      </span>
     </div>
+
     <div v-if="description" class="wl-note">
-      <div ref="bodyEl" class="wl-note-body" :class="{ 'is-collapsed': long && !expanded }" data-testid="wl-note-body" :id="bodyId">
+      <div
+        ref="bodyEl"
+        class="wl-note-body"
+        :class="{ 'is-collapsed': long && !expanded }"
+        data-testid="wl-note-body"
+        :id="bodyId"
+      >
         <WishlistRichText :text="description" />
       </div>
       <button
@@ -37,15 +59,20 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import { CalendarDays, ChevronDown, EyeOff, Gift, Pencil } from '@lucide/vue';
+import { CalendarDays, ChevronDown, Gift, Pencil } from '@lucide/vue';
 import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { useI18n } from '../../composables/useI18n';
 import WishlistRichText from './WishlistRichText.vue';
 
-/** Title, date, counter and the owner's note; a long note folds to 152 px (108 px on phones). */
+/** Translucent glass hero header: title, date/countdown, guest author pill, and collapsible owner note. */
 const props = defineProps<{
-  title: string; eventDate: string | null; description: string; itemCount: number;
-  mode: 'owner' | 'guest'; ownerName: string; canEdit: boolean;
+  title: string;
+  eventDate: string | null;
+  description: string;
+  itemCount?: number;
+  mode: 'owner' | 'guest';
+  ownerName: string;
+  canEdit: boolean;
 }>();
 const emit = defineEmits<{ edit: [] }>();
 const { t, locale } = useI18n();
@@ -70,7 +97,6 @@ const long = computed(() => {
 function measure() {
   const el = bodyEl.value;
   if (!el) return;
-  // Measured without the clamp: scrollHeight is the full height even while max-height cuts the box.
   measured.value = el.scrollHeight;
 }
 
@@ -80,185 +106,62 @@ function detachObserver() {
   observer = null;
 }
 
-watch(bodyEl, (el) => {
-  detachObserver();
-  if (!el) {
-    measured.value = 0;
-    return;
-  }
-  measure();
-  if (typeof ResizeObserver !== 'undefined') {
-    observer = new ResizeObserver(measure);
-    observer.observe(el);
-  }
-}, { immediate: true, flush: 'post' });
+watch(
+  bodyEl,
+  (el) => {
+    detachObserver();
+    if (!el) {
+      measured.value = 0;
+      return;
+    }
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(measure);
+      observer.observe(el);
+    }
+  },
+  { immediate: true, flush: 'post' },
+);
 
 onBeforeUnmount(detachObserver);
 watch(() => props.description, () => nextTick(measure));
 
-const dateLabel = computed(() => {
-  if (!props.eventDate) return '';
+const parsedDate = computed(() => {
+  if (!props.eventDate) return null;
   const date = new Date(props.eventDate);
-  if (Number.isNaN(date.getTime())) return '';
-  // Calendar dates are stored as midnight UTC: format in UTC so the day does not slip.
-  return new Intl.DateTimeFormat(locale.value, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date);
+  return Number.isNaN(date.getTime()) ? null : date;
 });
-</script>
 
-<style scoped>
-.wl-page .wl-hero { min-height: 0; }
+const dateLabel = computed(() => {
+  if (!parsedDate.value) return '';
+  // Calendar dates are stored as midnight UTC: format in UTC so the day does not slip.
+  return new Intl.DateTimeFormat(locale.value, {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(parsedDate.value);
+});
 
-.wl-page.wl-winter .wl-hero {
-  --cover-height: clamp(110px, 33vw, 175px);
-  --cover-paper: #f4f6ef;
-  --cover-ink: #183c30;
-  --cover-muted: #354f44;
-  --cover-art: url('../../assets/winter/light-forest.webp');
-  position: relative;
-  isolation: isolate;
-}
-
-html:not([data-winter-motion='leaving']) .wl-page.wl-winter .wl-hero {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  box-sizing: border-box;
-  min-height: clamp(190px, 21vw, 248px);
-  padding: clamp(22px, 3vw, 36px) 39% clamp(22px, 3vw, 36px) clamp(22px, 3vw, 36px);
-  color: var(--cover-ink);
-}
-
-[data-theme='dark'] .wl-page.wl-winter .wl-hero {
-  --cover-paper: #041810;
-  --cover-ink: #f3fbef;
-  --cover-muted: #d1e4da;
-  --cover-art: url('../../assets/winter/dark-forest.webp');
-}
-
-/* Cross-fade the paper over the normal glass surface. */
-.wl-page.wl-winter .wl-hero::after {
-  content: '';
-  position: absolute;
-  z-index: -2;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--cover-paper);
-  pointer-events: none;
-}
-
-/* Keep the presents anchored to the lower right as the note unfolds. */
-.wl-page.wl-winter .wl-hero::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  inset: auto 0 0 auto;
-  width: 100%;
-  aspect-ratio: 3.22;
-  max-height: 100%;
-  border-radius: inherit;
-  pointer-events: none;
-  background:
-    linear-gradient(90deg, var(--cover-paper), color-mix(in srgb, var(--cover-paper) 94%, transparent) 54%, transparent 74%),
-    var(--cover-art) right bottom / contain no-repeat;
-  mask-image: linear-gradient(transparent, black 20%);
-}
-
-html:not([data-winter-motion='leaving']) .wl-page.wl-winter .wl-hero-title {
-  align-items: center;
-}
-
-html:not([data-winter-motion='leaving']) .wl-page.wl-winter .wl-hero-title h1 {
-  color: inherit;
-  font-size: clamp(1.45rem, 3vw, 2.1rem);
-  text-wrap: balance;
-}
-
-html:not([data-winter-motion='leaving']) .wl-page.wl-winter .wl-tool-btn {
-  position: absolute;
-  top: 14px;
-  right: 14px;
-  background: color-mix(in srgb, var(--cover-paper) 92%, transparent);
-  color: var(--cover-ink);
-}
-
-html:not([data-winter-motion='leaving']) .wl-page.wl-winter .wl-tool-btn:hover {
-  background: var(--cover-paper);
-}
-
-html:not([data-winter-motion='leaving']) .wl-page.wl-winter .wl-pill {
-  max-width: 100%;
-  box-sizing: border-box;
-  overflow-wrap: anywhere;
-}
-
-html:not([data-winter-motion='leaving']) .wl-page.wl-winter .wl-meta:last-child {
-  margin-bottom: 0;
-}
-
-.wl-page.wl-winter :is(.wl-note-body, .wl-pill:not(.is-success)) {
-  color: var(--cover-muted);
-}
-
-@media (max-width: 640px) {
-  html:not([data-winter-motion='leaving']) .wl-page.wl-winter .wl-hero {
-    min-height: 0;
-    padding: 18px 15px var(--cover-height);
-  }
-
-  .wl-page.wl-winter .wl-hero::before {
-    aspect-ratio: auto;
-    height: var(--cover-height);
-    max-height: none;
-    border-radius: 0 0 15px 15px;
-    background: var(--cover-art) right bottom / cover no-repeat;
-    mask-image: linear-gradient(transparent, black 35%);
-  }
-
-  html:not([data-winter-motion='leaving']) .wl-page.wl-winter .wl-hero-top {
-    align-items: center;
-  }
-
-  html:not([data-winter-motion='leaving']) .wl-page.wl-winter .wl-hero-title {
-    gap: 8px;
-  }
-
-  html:not([data-winter-motion='leaving']) .wl-page.wl-winter .wl-hero-title h1 {
-    font-size: 1.3rem;
-  }
-
-  html:not([data-winter-motion='leaving']) .wl-page.wl-winter .wl-tool-btn {
-    position: static;
-  }
-}
-/* Revert to the normal layout while the outgoing artwork is still mounted. */
-@media (prefers-reduced-motion: no-preference) {
-  html[data-winter-motion] .wl-page .wl-hero {
-    transition: min-height 460ms ease, padding 460ms ease, color 360ms ease;
-  }
-
-  html[data-winter-motion] .wl-page .wl-hero-title h1 {
-    transition: font-size 460ms ease;
-  }
-
-  html[data-winter-motion] .wl-page .wl-meta {
-    transition: margin-bottom 460ms ease;
-  }
-
-  html[data-winter-motion] .wl-page.wl-winter .wl-hero::after,
-  html[data-winter-motion] .wl-page.wl-winter .wl-hero::before {
-    transition: opacity 400ms ease;
-  }
-
-  html[data-winter-motion='leaving'] .wl-page.wl-winter .wl-hero::after,
-  html[data-winter-motion='leaving'] .wl-page.wl-winter .wl-hero::before {
-    opacity: 0;
-  }
-
-  @starting-style {
-    html[data-winter-motion='entering'] .wl-page.wl-winter .wl-hero::after,
-    html[data-winter-motion='entering'] .wl-page.wl-winter .wl-hero::before {
-      opacity: 0;
+const countdownLabel = computed(() => {
+  const target = parsedDate.value;
+  if (!target) return '';
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const targetUtc = Date.UTC(target.getUTCFullYear(), target.getUTCMonth(), target.getUTCDate());
+  const diffDays = Math.round((targetUtc - todayUtc) / 86_400_000);
+  if (diffDays < 0) return '';
+  if (diffDays === 0) return t('wlCountdownToday');
+  if (diffDays === 1) return t('wlCountdownTomorrow');
+  try {
+    if (typeof Intl !== 'undefined' && typeof Intl.RelativeTimeFormat === 'function') {
+      return new Intl.RelativeTimeFormat(locale.value, { numeric: 'auto' }).format(diffDays, 'day');
     }
+  } catch {
+    // Fallback below if locale is unavailable.
   }
-}
-</style>
+  return t('wlCountdownDays').replace('{n}', String(diffDays));
+});
+
+const hasMeta = computed(() => Boolean(dateLabel.value || countdownLabel.value || (props.mode === 'guest' && props.ownerName)));
+</script>

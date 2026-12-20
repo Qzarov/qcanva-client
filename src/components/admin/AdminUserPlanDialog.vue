@@ -2,8 +2,16 @@
   <!-- One user's plan: what is in force and how much of it is used, giving
        another, and everything that happened to their plans. -->
   <Transition name="yandex-picker" appear @after-leave="emit('close')">
-    <div v-if="visible" class="dashboard-modal-backdrop" @click.self="visible = false">
-      <section class="dashboard-modal admin-user-plan" role="dialog" aria-modal="true" :aria-label="user.name" data-user-plan-dialog tabindex="-1">
+    <UiModal
+      v-if="visible"
+      class="dashboard-modal admin-user-plan"
+      backdrop-class="dashboard-modal-backdrop"
+      :label="user.name"
+      data-user-plan-dialog
+      tabindex="-1"
+      @close="visible = false"
+    >
+      <div class="admin-user-plan-body">
         <div class="dashboard-modal-head">
           <h3>{{ user.name || user.email }}</h3>
           <button type="button" class="dashboard-modal-close" :aria-label="t('close')" @click="visible = false"><X :size="16" aria-hidden="true" /></button>
@@ -47,8 +55,8 @@
             </li>
           </ul>
         </template>
-      </section>
-    </div>
+      </div>
+    </UiModal>
   </Transition>
 </template>
 
@@ -59,6 +67,7 @@ import { formatFileSize } from '../../api/drive';
 import { formatPrice, plansApi, type GrantAction, type GrantStatus, type Plan, type UserPlanInfo } from '../../api/plans';
 import { useI18n } from '../../composables/useI18n';
 import { useToast } from '../../composables/useToast';
+import UiModal from '../ui/UiModal.vue';
 
 const props = defineProps<{ user: { id: string; name: string; email: string } }>();
 const emit = defineEmits<{ close: []; changed: [] }>();
@@ -131,8 +140,7 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.admin-user-plan { display: grid; gap: 14px; width: min(620px, 100%); max-height: calc(100dvh - 48px); overflow-y: auto; }
-.admin-user-plan .dashboard-modal-head { margin-bottom: 0; }
+.admin-user-plan-body { display: grid; gap: 14px; }
 .admin-user-plan-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; font-size: 15px; }
 .admin-user-plan-muted { color: var(--ui-text-secondary); font-size: 13px; }
 .admin-user-plan-grant { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 8px; }
@@ -144,4 +152,21 @@ onMounted(() => {
 .admin-user-plan-actions { display: inline-flex; gap: 6px; margin-left: auto; }
 .admin-user-plan-actions .btn-ghost { width: auto; }
 .admin-user-plan-events { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; color: var(--ui-text-secondary); font-size: 12px; }
+</style>
+
+<style>
+.ui-modal.admin-user-plan[data-user-plan-dialog] {
+  width: min(620px, 100%);
+  max-height: calc(100dvh - 48px);
+  padding: 0;
+}
+.ui-modal.admin-user-plan[data-user-plan-dialog] .dashboard-modal-head {
+  margin-bottom: 0;
+}
+@media (max-width: 640px) {
+  .ui-modal.admin-user-plan[data-user-plan-dialog] {
+    width: 100%;
+    max-height: 88dvh;
+  }
+}
 </style>

@@ -1,20 +1,18 @@
 /* Snow sits above each page's own background and below its content.
    Keep the cards free of new stacking contexts for their fixed menus. */
 .dashboard-view.winter-dashboard,
-.dashboard-add-dialog.winter-enabled,
-.wl-page.wl-winter {
+.dashboard-add-dialog.winter-enabled {
   isolation: isolate;
 }
 
 /* Back the existing glass highlights with a solid surface so moving flakes
    disappear under cards, even on the translucent dark theme. */
 .dashboard-view.winter-dashboard .dashboard-feed-section :is(.dashboard-recent-card, .canvas-card, .subfolder-card, .dashboard-add-tile),
-.dashboard-add-dialog.winter-enabled .dashboard-add-option,
-.wl-page.wl-winter .wl-card {
+.dashboard-add-dialog.winter-enabled .dashboard-add-option {
   --ui-glass-card-bg: color-mix(in srgb, var(--ui-page), white var(--winter-card-light, 5%));
   --ui-glass-card-hover: color-mix(in srgb, var(--ui-page), white var(--winter-hover-light, 10%));
 }
-[data-theme='light'] :is(.winter-dashboard .dashboard-feed-section, .dashboard-add-dialog.winter-enabled, .wl-page.wl-winter) {
+[data-theme='light'] :is(.winter-dashboard .dashboard-feed-section, .dashboard-add-dialog.winter-enabled) {
   --winter-card-light: 62%;
   --winter-hover-light: 85%;
 }
@@ -27,12 +25,6 @@
 .dashboard-add-dialog.winter-enabled .dashboard-add-option.active {
   background-color: color-mix(in srgb, var(--ui-page), var(--color-brands) 16%);
 }
-.wl-page.wl-winter .wl-card.is-taken:not(.is-dragging) {
-  opacity: 1;
-}
-.wl-page.wl-winter .wl-card.is-taken:not(:hover, .is-dragging) > * {
-  opacity: .74;
-}
 
 /* A transparent, irregular ice mask. Only anchor the tiles that do not
    already position their own actions or menus. */
@@ -42,8 +34,7 @@
 }
 
 .dashboard-add-dialog.winter-enabled,
-.dashboard-view.winter-dashboard,
-.wl-page.wl-winter {
+.dashboard-view.winter-dashboard {
   /* Fade the feathery tips before they reach the icon and date. */
   --ice-edge: min(3%, 4px), transparent min(10%, 15px);
   --ice-shadow: #4986ba;
@@ -51,8 +42,7 @@
 }
 
 [data-theme='dark'] .dashboard-add-dialog.winter-enabled,
-[data-theme='dark'] .dashboard-view.winter-dashboard,
-[data-theme='dark'] .wl-page.wl-winter {
+[data-theme='dark'] .dashboard-view.winter-dashboard {
   --ice-shadow: #a8daf4;
   --ice-glint: #f3fcff;
 }
@@ -72,17 +62,6 @@
   --ice-size: 105% 106%;
 }
 
-/* Keep the gift photo and its corner actions in front of the frost. */
-.wl-page.wl-winter .wl-card {
-  --ice-opacity: .24;
-  --ice-size: 105% 105%;
-  --ice-edge: 1px, transparent 10px;
-}
-.wl-page.wl-winter .wl-card-media {
-  position: relative;
-  background-color: var(--ui-page);
-}
-.wl-page.wl-winter .wl-card::before,
 .dashboard-add-dialog.winter-enabled .dashboard-add-option::before,
 .dashboard-view.winter-dashboard .dashboard-shell:not(.dashboard-list-view) :where(
   .dashboard-recents-grid > .dashboard-recent-card,
@@ -108,7 +87,6 @@
   transition: opacity var(--ice-recovery, 1.45s) ease-out;
 }
 
-.wl-page.wl-winter .wl-card[data-frost-shaken]::before,
 .dashboard-add-dialog.winter-enabled .dashboard-add-option[data-frost-shaken]::before,
 .dashboard-view.winter-dashboard .dashboard-shell:not(.dashboard-list-view) [data-frost-shaken]::before {
   opacity: 0;
@@ -116,7 +94,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  html[data-winter-motion] :is(.dashboard-add-dialog.winter-enabled, .dashboard-view.winter-dashboard, .wl-page.wl-winter) {
+  html[data-winter-motion] :is(.dashboard-add-dialog.winter-enabled, .dashboard-view.winter-dashboard) {
     --ice-recovery: 460ms;
   }
 
@@ -125,7 +103,7 @@
   }
 
   @starting-style {
-    html[data-winter-motion='entering'] :is(.dashboard-add-option, .dashboard-recent-card, .subfolder-card, .canvas-card, .dashboard-add-tile, .ml-card, .wl-card)::before {
+    html[data-winter-motion='entering'] :is(.dashboard-add-option, .dashboard-recent-card, .subfolder-card, .canvas-card, .dashboard-add-tile, .ml-card)::before {
       --ice-visibility: 0;
     }
   }
@@ -133,8 +111,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .dashboard-add-dialog.winter-enabled,
-  .dashboard-view.winter-dashboard,
-  .wl-page.wl-winter {
+  .dashboard-view.winter-dashboard {
     --ice-recovery: 0s;
   }
 }

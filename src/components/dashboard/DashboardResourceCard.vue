@@ -2,6 +2,8 @@
   <component
     :is="cardTag"
     v-file-info="cardHoverInfo"
+    data-winter-snowdrift
+    v-bind="fileAccent(kind, resource.id)"
     :data-select-key="selectable ? selectKey : undefined"
     :data-selected="selectable ? selected || undefined : undefined"
     :class="cardClasses"
@@ -76,6 +78,7 @@ import ResourceThumb from './ResourceThumb.vue';
 import DashboardResourceMenu from './DashboardResourceMenu.vue';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
 import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
+import { useFileAccent } from '../../composables/useFileFrequency';
 import { useI18n } from '../../composables/useI18n';
 import { vFileInfo, type FileInfo } from '../../directives/fileInfo';
 import { formatFileDateTime } from '../../dashboard/file-info';
@@ -167,6 +170,8 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+const fileAccent = useFileAccent();
+
 
 const isMultiSelected = computed(() => {
   const count = props.selectedCount ?? props.selectedKeys?.length ?? 0;

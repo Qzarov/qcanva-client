@@ -67,8 +67,8 @@ describe('WishlistReserveModal', () => {
 });
 
 describe('WishlistItemModal', () => {
-  it('toggles Одын / Несколько and the hot button, emits a payload without price', async () => {
-    const wrapper = mount(WishlistItemModal, { props: { mode: 'create' } });
+  it('toggles Одын / Несколько, omits hot-toggle, respects defaultPriority, and emits a payload without price', async () => {
+    const wrapper = mount(WishlistItemModal, { props: { mode: 'create', defaultPriority: 'high' } });
     const [one, many] = wrapper.findAll('[data-testid="qty-option"]');
     expect(one!.text()).toBe('Одын');
     expect(many!.text()).toBe('Несколько');
@@ -77,11 +77,7 @@ describe('WishlistItemModal', () => {
     expect(many!.attributes('aria-pressed')).toBe('true');
     expect(one!.attributes('aria-pressed')).toBe('false');
 
-    const hot = wrapper.get('[data-testid="hot-toggle"]');
-    expect(hot.text()).toBe('🔥 Оч хочу');
-    expect(hot.attributes('aria-pressed')).toBe('false');
-    await hot.trigger('click');
-    expect(hot.attributes('aria-pressed')).toBe('true');
+    expect(wrapper.find('[data-testid="hot-toggle"]').exists()).toBe(false);
 
     await wrapper.get('[data-testid="item-title"]').setValue('Лампа');
     await wrapper.get('[data-testid="item-save"]').trigger('click');
@@ -310,8 +306,12 @@ describe('WishlistItemModal', () => {
     expect((wrapper.get('[data-testid="item-title"]').element as HTMLInputElement).value).toBe('');
     const edit = mount(WishlistItemModal, { props: { mode: 'edit', item: { title: 'A', description: 'd', url: null, imageUrl: null, priority: 'high', allowMultiple: true } } });
     expect(edit.find('[data-testid="item-save-more"]').exists()).toBe(false);
+    expect(edit.find('[data-testid="hot-toggle"]').exists()).toBe(false);
     expect((edit.get('[data-testid="item-title"]').element as HTMLInputElement).value).toBe('A');
-    expect(edit.get('[data-testid="hot-toggle"]').attributes('aria-pressed')).toBe('true');
+    await edit.get('[data-testid="item-save"]').trigger('click');
+    expect(edit.emitted('save')).toEqual([[{
+      title: 'A', description: 'd', url: null, imageUrl: null, priority: 'high', allowMultiple: true,
+    }, false]]);
   });
 });
 
@@ -326,7 +326,7 @@ describe('WishlistHeaderModal', () => {
 });
 
 describe('WishlistSpoilModal', () => {
-  it('keeps focus on the safe choice and only decorates the winter dialog', async () => {
+  it('keeps focus on the safe choice and inherits winter decor from UiModal', async () => {
     const { winterEnabled } = useWinterTheme();
     const initial = winterEnabled.value;
     const itemTitle = 'Подарок'.repeat(50);
@@ -336,11 +336,13 @@ describe('WishlistSpoilModal', () => {
       const cancel = wrapper.get('[data-spoil="cancel"]').element;
       expect(document.activeElement).toBe(cancel);
       expect(wrapper.get('.wl-spoil-item').text()).toBe(itemTitle);
-      expect(wrapper.get('.wl-spoil-garland').attributes('aria-hidden')).toBe('true');
+      expect(wrapper.get('.ui-modal').classes()).toContain('has-winter-decor');
+      expect(wrapper.find('.winter-dialog-decor').exists()).toBe(true);
       winterEnabled.value = false;
       useI18n().setLocale('en');
       await flushPromises();
-      expect(wrapper.find('.wl-spoil-garland').exists()).toBe(false);
+      expect(wrapper.get('.ui-modal').classes()).not.toContain('has-winter-decor');
+      expect(wrapper.find('.winter-dialog-decor').exists()).toBe(false);
       expect(wrapper.get('h2').text()).toBe('Reveal the surprise?');
       expect(document.activeElement).toBe(cancel);
       await wrapper.get('[data-testid="modal-close"]').trigger('click');

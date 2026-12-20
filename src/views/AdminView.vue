@@ -364,6 +364,7 @@ import { plansApi, type PlanAssignment } from '../api/plans';
 import AdminPlansPanel from '../components/admin/AdminPlansPanel.vue';
 import AdminAnalyticsPanel from '../components/admin/AdminAnalyticsPanel.vue';
 import AdminUserPlanDialog from '../components/admin/AdminUserPlanDialog.vue';
+import { buildResourcePath } from '../navigation/resourceUrls';
 
 function getToken() { return localStorage.getItem('token'); }
 
@@ -774,12 +775,7 @@ export default defineComponent({
     const hiddenPublic = ref<HiddenPublicResource[]>([]);
     const hiddenSupported = ref(true);
     const restoring = ref('');
-    const resourceLink = (item: HiddenPublicResource) => {
-      const id = encodeURIComponent(item.slug || item.id);
-      if (item.type === 'canvas') return `/canvas/${id}`;
-      if (item.type === 'html-document') return `/edit/html/${id}`;
-      return `/docs/${id}`;
-    };
+    const resourceLink = (item: HiddenPublicResource) => buildResourcePath(item.type, item.slug || item.id);
     const typeLabel = (type: HiddenPublicResource['type']) => (
       type === 'canvas' ? t('canvas') : type === 'html-document' ? t('htmlDocument') : t('document')
     );

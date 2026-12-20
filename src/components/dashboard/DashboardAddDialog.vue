@@ -12,7 +12,7 @@
     @dragleave="onModalDragLeave"
     @drop="onModalDrop"
   >
-    <WinterDialogDecor v-if="winterVisible" />
+    <div class="dashboard-add-body">
     <header class="dashboard-modal-head dashboard-add-head">
       <h3>{{ t('add') }}</h3>
       <button
@@ -36,17 +36,20 @@
         :key="tile.kind"
         type="button"
         class="dashboard-add-option"
-        :class="{ active: expanded === tile.kind }"
+        :class="{ active: expanded === tile.kind, 'is-disabled': Boolean(tileDisabledReason(tile.kind)) }"
         :aria-expanded="expanded === tile.kind"
+        :aria-disabled="busy || Boolean(tileDisabledReason(tile.kind)) ? 'true' : undefined"
+        :title="tileDisabledReason(tile.kind) || undefined"
         :data-add-create="tile.kind"
         :data-add-album-tile="tile.kind === 'album' ? '' : undefined"
-        :disabled="busy"
+        :disabled="busy || Boolean(tileDisabledReason(tile.kind))"
         @click="onCreateTile(tile.kind)"
       >
         <span class="dashboard-add-option-icon" aria-hidden="true">
           <component :is="tile.icon" :size="20" />
         </span>
         <strong>{{ tile.label }}</strong>
+        <small v-if="tileDisabledReason(tile.kind)" class="dashboard-add-option-reason" data-add-disabled-reason>{{ tileDisabledReason(tile.kind) }}</small>
       </button>
     </div>
 
@@ -92,13 +95,15 @@
     <div class="dashboard-add-dropzone-section">
       <div
         class="dashboard-add-drop dashboard-add-dropzone"
-        :class="{ over: dragOver }"
+        :class="{ over: dragOver && !uploadDisabledReason, 'is-disabled': Boolean(uploadDisabledReason) }"
         role="button"
-        tabindex="0"
+        :tabindex="uploadDisabledReason ? -1 : 0"
+        :aria-disabled="uploadDisabledReason ? 'true' : undefined"
+        :title="uploadDisabledReason || undefined"
         data-add-drop
-        @click="input?.click()"
-        @keydown.enter.prevent="input?.click()"
-        @keydown.space.prevent="input?.click()"
+        @click="onDropzoneClick"
+        @keydown.enter.prevent="onDropzoneClick"
+        @keydown.space.prevent="onDropzoneClick"
         @dragenter.prevent.stop="onDragEnter"
         @dragover.prevent.stop="onDragOver"
         @dragleave.stop="onDragLeave"
@@ -108,7 +113,8 @@
           <UploadCloud :size="20" />
         </span>
         <span class="dashboard-add-drop-hint">{{ t('explorerDropZoneHint') }}</span>
-        <input ref="input" type="file" multiple :accept="importAccept(importKind)" hidden data-add-input @change="onPicked" />
+        <small v-if="uploadDisabledReason" class="dashboard-add-option-reason" data-add-disabled-reason>{{ uploadDisabledReason }}</small>
+        <input ref="input" type="file" multiple :accept="importAccept(importKind)" :disabled="busy || Boolean(uploadDisabledReason)" hidden data-add-input @change="onPicked" />
       </div>
 
       <ul v-if="entries.length" class="dashboard-add-files" data-add-files>
@@ -135,6 +141,7 @@
           {{ t('importRun').replace('{n}', String(readyCount)) }}
         </UiButton>
       </div>
+    </div>
     </div>
   </UiModal>
 </template>
@@ -165,15 +172,25 @@ import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
 import { heightTransitionHooks } from '../../dashboard/motion';
 import { checkImportFile, importAccept, type ImportCheck, type ImportKind, type ImportProblem } from '../../dashboard/import-files';
 import UiButton from '../ui/UiButton.vue';
-import WinterDialogDecor from './WinterDialogDecor.vue';
 import './winter-frost.css';
 import UiModal from '../ui/UiModal.vue';
 
 export type AddCreateKind = 'canvas' | 'html-document' | 'text-document';
+export type AddDialogDisabledKey = 'folder' | 'doc' | 'canvas' | 'html' | 'board' | 'album' | 'upload';
+export type AddDialogDisabledItems = Partial<Record<AddDialogDisabledKey, string>>;
 type CreateTile = AddCreateKind | 'interactive-template' | 'folder' | 'album';
 type TemplateType = 'dnd-character' | 'trello-board' | 'wishlist';
 
-const props = defineProps<{
+const TILE_DISABLED_KEY: Record<CreateTile, AddDialogDisabledKey> = {
+  canvas: 'canvas',
+  'text-document': 'doc',
+  'html-document': 'html',
+  'interactive-template': 'board',
+  folder: 'folder',
+  album: 'album',
+};
+
+const props = withDefaults(defineProps<{
   /** Own folders (kept for prop compatibility). */
   folders: ReadonlyArray<{ id: string; name: string; depth: number }>;
   /** Current destination folder ID, or Unsorted (''). */
@@ -182,8 +199,12 @@ const props = defineProps<{
   targetFolderName?: string;
   /** Optional initial import kind when opened from a specific import action. */
   initialImport?: ImportKind;
+  /** Optional map of disabled creation/upload keys to human-readable reasons. */
+  disabledItems?: AddDialogDisabledItems;
   busy?: boolean;
-}>();
+}>(), {
+  disabledItems: () => ({}),
+});
 
 const emit = defineEmits<{
   close: [];
@@ -246,7 +267,30 @@ const isBad = (entry: Entry) => !entry.asFile && entry.check !== null && !entry.
 const checking = computed(() => entries.value.some((entry) => !entry.asFile && entry.check === null));
 const readyCount = computed(() => entries.value.filter((entry) => entry.asFile || entry.check?.ok).length);
 
+function disabledReasonFor(key: AddDialogDisabledKey): string {
+  const raw = props.disabledItems?.[key];
+  return typeof raw === 'string' ? raw.trim() : '';
+}
+
+function tileDisabledReason(kind: CreateTile): string {
+  return disabledReasonFor(TILE_DISABLED_KEY[kind]);
+}
+
+const uploadDisabledReason = computed(() => disabledReasonFor('upload'));
+
+watch(
+  () => props.disabledItems,
+  () => {
+    if (expanded.value && tileDisabledReason(expanded.value)) {
+      expanded.value = '';
+      name.value = '';
+    }
+  },
+  { deep: true },
+);
+
 const onCreateTile = (next: CreateTile) => {
+  if (props.busy || tileDisabledReason(next)) return;
   if (expanded.value === next) {
     expanded.value = '';
     name.value = '';
@@ -263,10 +307,15 @@ const cancelNamedStep = () => {
 
 const submitName = () => {
   const kind = expanded.value;
-  if (!name.value || !namedStep.value) return;
+  if (props.busy || !name.value || !namedStep.value || tileDisabledReason(kind as CreateTile)) return;
   if (kind === 'folder') emit('create-folder', name.value, folderId.value);
   else if (kind === 'album') emit('create-album', name.value);
   else emit('create', kind as AddCreateKind, folderId.value, name.value);
+};
+
+const onDropzoneClick = () => {
+  if (props.busy || uploadDisabledReason.value) return;
+  input.value?.click();
 };
 
 const check = async (entry: Entry) => {
@@ -291,12 +340,14 @@ const isUntypedSyntheticDrag = (event: DragEvent) => {
 };
 
 const onDragEnter = (event: DragEvent) => {
+  if (props.busy || uploadDisabledReason.value) return;
   if (!isUntypedSyntheticDrag(event) && !hasDataTransferFiles(event)) return;
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
   dragOver.value = true;
 };
 
 const onDragOver = (event: DragEvent) => {
+  if (props.busy || uploadDisabledReason.value) return;
   if (!isUntypedSyntheticDrag(event) && !hasDataTransferFiles(event)) return;
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
   dragOver.value = true;
@@ -311,6 +362,7 @@ const onDragLeave = (event: DragEvent) => {
 };
 
 const onModalDragEnter = (event: DragEvent) => {
+  if (props.busy || uploadDisabledReason.value) return;
   if (importKind.value !== 'file' || !hasDataTransferFiles(event)) return;
   event.preventDefault();
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
@@ -318,6 +370,7 @@ const onModalDragEnter = (event: DragEvent) => {
 };
 
 const onModalDragOver = (event: DragEvent) => {
+  if (props.busy || uploadDisabledReason.value) return;
   if (importKind.value !== 'file' || !hasDataTransferFiles(event)) return;
   event.preventDefault();
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
@@ -334,6 +387,10 @@ const onModalDragLeave = (event: DragEvent) => {
 };
 
 const onModalDrop = (event: DragEvent) => {
+  if (props.busy || uploadDisabledReason.value) {
+    dragOver.value = false;
+    return;
+  }
   if (importKind.value !== 'file' || !hasDataTransferFiles(event)) {
     dragOver.value = false;
     return;
@@ -346,7 +403,7 @@ const onPicked = (event: Event) => {
   const target = event.target as HTMLInputElement;
   const files = Array.from(target.files || []);
   target.value = '';
-  if (!files.length) return;
+  if (props.busy || uploadDisabledReason.value || !files.length) return;
   if (importKind.value === 'file') {
     emit('import', 'file', files, folderId.value);
     return;
@@ -356,6 +413,7 @@ const onPicked = (event: Event) => {
 
 const onDrop = (event: DragEvent) => {
   dragOver.value = false;
+  if (props.busy || uploadDisabledReason.value) return;
   const files = Array.from(event.dataTransfer?.files || []);
   if (!files.length) return;
   if (importKind.value === 'file') {
@@ -370,6 +428,7 @@ const removeEntry = (id: number) => {
 };
 
 const submit = () => {
+  if (props.busy || uploadDisabledReason.value) return;
   const asKind = entries.value.filter((entry) => !entry.asFile && entry.check?.ok).map((entry) => entry.file);
   const asFiles = entries.value.filter((entry) => entry.asFile).map((entry) => entry.file);
   if (asKind.length) emit('import', importKind.value, asKind, folderId.value);
@@ -382,13 +441,10 @@ onMounted(() => {
 </script>
 
 <style scoped>
-:global(.ui-modal.dashboard-add-dialog[data-add-dialog]) {
-  width: min(800px, 100%);
-  position: relative;
+.dashboard-add-body {
+  display: grid;
   grid-template-columns: minmax(0, 1fr);
-}
-:global(.ui-modal.dashboard-add-dialog[data-add-dialog].winter-enabled) {
-  padding-top: 40px;
+  gap: 14px;
 }
 .dashboard-add-head {
   margin-bottom: 0;
@@ -411,6 +467,21 @@ onMounted(() => {
   aspect-ratio: auto;
   min-height: 108px;
 }
+.dashboard-add-option.is-disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.dashboard-add-option-reason {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: var(--ui-text-secondary);
+}
 @media (max-width: 740px) {
   .dashboard-add-grid {
     gap: 8px;
@@ -424,11 +495,8 @@ onMounted(() => {
   }
 }
 @media (max-width: 679px) {
-  :global(.ui-modal.dashboard-add-dialog[data-add-dialog]) {
+  .dashboard-add-body {
     gap: 10px;
-  }
-  :global(.ui-modal.dashboard-add-dialog[data-add-dialog].winter-enabled) {
-    padding-top: 28px;
   }
   .dashboard-add-head {
     padding-bottom: 8px;
@@ -486,11 +554,15 @@ onMounted(() => {
   cursor: pointer;
   transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
 }
-.dashboard-add-dropzone:hover,
-.dashboard-add-dropzone.over {
+.dashboard-add-dropzone:hover:not(.is-disabled),
+.dashboard-add-dropzone.over:not(.is-disabled) {
   border-color: var(--ui-glass-accent-border, var(--color-brands));
   background: var(--ui-glass-accent-tint, transparent), var(--ui-glass-accent-bg, color-mix(in srgb, var(--color-brands) 12%, transparent));
   box-shadow: var(--ui-glass-accent-shadow, none);
+}
+.dashboard-add-dropzone.is-disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
 }
 .dashboard-add-drop-hint {
   font-size: 13px;
@@ -503,6 +575,31 @@ onMounted(() => {
   }
   .dashboard-add-form-actions {
     justify-content: flex-end;
+  }
+}
+</style>
+
+<style>
+.ui-modal.dashboard-add-dialog[data-add-dialog] {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+  padding: 0;
+  width: min(800px, 100%);
+  position: relative;
+}
+.ui-modal.dashboard-add-dialog[data-add-dialog].winter-enabled > .ui-modal-body {
+  padding-top: 40px;
+}
+@media (max-width: 679px) {
+  .ui-modal.dashboard-add-dialog[data-add-dialog].winter-enabled > .ui-modal-body {
+    padding-top: 28px;
+  }
+}
+@media (max-width: 640px) {
+  .ui-modal.dashboard-add-dialog[data-add-dialog] {
+    width: 100%;
   }
 }
 </style>

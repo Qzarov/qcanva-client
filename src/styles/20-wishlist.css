@@ -5,23 +5,24 @@
  */
 
 .wl-modal {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
   box-sizing: border-box;
   max-height: 90dvh;
-  overflow-x: hidden;
-  overflow-y: auto;
   color: var(--ui-text);
   font-family: 'Noto Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
+.wl-modal > .ui-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
 .ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal {
-  width: min(460px, 100%);
-  padding: 20px;
+  width: min(464px, 100%);
+  --ui-modal-body-padding: 18px 20px 20px;
+  --ui-modal-winter-padding-top: 32px;
   border-color: var(--ui-modal-border, var(--ui-border));
   background: var(--ui-glass-tint), var(--ui-modal-surface, var(--ui-surface-solid));
-  scrollbar-color: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36)) transparent;
 }
 .ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal.wl-modal-wide { width: min(560px, 100%); }
 .ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal.wl-modal-share-wide { width: min(920px, calc(100vw - 32px)); }
@@ -148,38 +149,8 @@
 .wl-photo img { width: 72px; height: 72px; border-radius: 8px; object-fit: cover; }
 .wl-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* Big tactile «🔥 Оч хочу» toggle: no subtitle, no on/off label. */
-.wl-hot-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 54px;
-  padding: 10px 18px;
-  border: 1.5px solid var(--ui-border);
-  border-radius: 14px;
-  background: var(--ui-glass-card-bg);
-  color: var(--ui-text-secondary);
-  font: inherit;
-  font-size: 16px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: transform .12s, box-shadow .12s, border-color .15s;
-}
-.wl-hot-btn:active { transform: translateY(1px) scale(.99); }
-.wl-hot-btn[aria-pressed='true'] {
-  border-color: var(--fire-border);
-  background: linear-gradient(135deg, var(--fire-soft), var(--fire-soft)), var(--ui-glass-card-bg);
-  color: var(--fire-accent);
-  box-shadow: 0 6px 18px var(--fire-soft), inset 0 0 0 1px var(--fire-border);
-}
-
-/* Spoiler dialog body. */
+/* Spoiler dialog body (WinterDialogDecor is rendered automatically by UiModal). */
 .wl-spoil-modal { position: relative; }
-.ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal.wl-spoil-winter { padding-top: 40px; }
-.wl-spoil-garland { position: absolute; inset: 0 0 auto; }
 .wl-spoil-modal .wl-modal-head { flex-shrink: 0; }
 .wl-spoil-description { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .wl-spoil-hint { margin: 0; color: var(--ui-text-secondary); font-size: 14px; line-height: 1.5; }
@@ -650,6 +621,11 @@
     gap: 0;
     overflow: hidden;
   }
+  .ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal.wl-modal-share > .ui-modal-body {
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+  }
   .ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal.wl-modal-share > .ui-modal-grabber {
     display: block;
     width: 38px;
@@ -893,28 +869,27 @@
 
 @media (max-width: 480px) {
   .ui-modal-backdrop.wl-modal-backdrop { --ui-modal-padding: 8px; }
-  .ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal { padding: 16px; }
-  .ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal.wl-modal-share { padding: 0; }
+  .ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal { --ui-modal-body-padding: 16px; }
+  .ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-modal.wl-modal-share { --ui-modal-body-padding: 0; }
   .wl-invite-row { grid-template-columns: 1fr; }
   .wl-modal-share .wl-invite-row { grid-template-columns: minmax(0, 1fr) auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wl-modal, .wl-modal *, .wl-hot-btn { transition: none !important; animation: none !important; }
-  .wl-hot-btn:active,
+  .wl-modal, .wl-modal * { transition: none !important; animation: none !important; }
   .wl-share-tab:active,
   .wl-share-copy-hub:active { transform: none; }
 }
 
 @media screen and (prefers-reduced-motion: no-preference) {
-  .wl-spoil-winter .wl-spoil-actions .ui-button {
+  .wl-spoil-modal.has-winter-decor .wl-spoil-actions .ui-button {
     transition: scale 150ms ease-out, translate 150ms ease-out, background-color 180ms ease, border-color 180ms ease;
   }
-  .wl-spoil-winter .wl-spoil-actions .ui-button:active {
+  .wl-spoil-modal.has-winter-decor .wl-spoil-actions .ui-button:active {
     scale: .985;
     transition-duration: 75ms;
   }
   @media (hover: hover) and (pointer: fine) {
-    .wl-spoil-winter .wl-spoil-actions .ui-button:hover:not(:active) { translate: 0 -1px; }
+    .wl-spoil-modal.has-winter-decor .wl-spoil-actions .ui-button:hover:not(:active) { translate: 0 -1px; }
   }
 }

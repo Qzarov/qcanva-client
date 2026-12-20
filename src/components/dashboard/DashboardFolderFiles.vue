@@ -7,12 +7,14 @@
     :key="file.id"
     :ref="(el) => watchVisible(el as Element | null, file)"
     class="canvas-card folder-file-card"
+    data-winter-snowdrift
     :class="{ 'has-preview': formatPreviews || withPicture(file), 'is-markdown-doc': isMarkdown(file), 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes('drive-file:' + file.id)) }"
     role="button"
     tabindex="0"
     :draggable="(selectable && !isCoarse) || undefined"
     :data-folder-file="file.id"
     :data-file-kind="isMarkdown(file) ? 'markdown' : undefined"
+    v-bind="fileAccent('drive-file', file.id)"
     :data-select-key="selectable ? 'drive-file:' + file.id : undefined"
     :data-selected="selectedKeys?.includes('drive-file:' + file.id) || undefined"
     v-file-info="infoOf(file)"
@@ -106,6 +108,7 @@ import FormatPreview from './FormatPreview.vue';
 import { fileInfo, formatFileDateTime } from '../../dashboard/file-info';
 import { useActivityJournal } from '../../composables/useActivityJournal';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
+import { useFileAccent, useRecordFileOpen } from '../../composables/useFileFrequency';
 import { useI18n } from '../../composables/useI18n';
 import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
 
@@ -150,6 +153,9 @@ const isMultiSelected = computed(() => {
   return count > 1;
 });
 const { t, locale } = useI18n();
+const fileAccent = useFileAccent();
+const recordFileOpen = useRecordFileOpen();
+
 const { isCoarse } = useTouchDevice();
 const journal = useActivityJournal();
 const dnd = useExplorerGroupDnd();
@@ -501,7 +507,7 @@ function open(file: DriveItem) {
   menuId.value = null;
   if (isImage(file) || isVideo(file)) emit('open-image', file);
   else if (isMarkdown(file)) emit('open-markdown', file);
-  else void download(file);
+  else void download(file, true);
 }
 
 function onCardClick(event: MouseEvent, file: DriveItem) {
@@ -537,9 +543,10 @@ function downloadFromMenu(file: DriveItem) {
   void download(file);
 }
 
-async function download(file: DriveItem) {
+async function download(file: DriveItem, asOpen = false) {
   try {
     await downloadDriveFile(file.id, file.name);
+    if (asOpen) recordFileOpen('drive-file', file.id);
   } catch (error) {
     await alertDialog({
       title: t('driveDownloadFailedTitle'),

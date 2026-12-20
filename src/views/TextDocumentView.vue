@@ -588,9 +588,18 @@ import { canMoveCurrentTableLine, moveCurrentTableLine, type TableAxis } from '.
 import { yUndoPluginKey } from 'y-prosemirror';
 import { TextSelection } from '@tiptap/pm/state';
 import * as Y from 'yjs';
-import { accessRequests, ApiError, auth, getCurrentUser, isAuthenticated, setToken, textDocuments, uploadImage, type BacklinkItem, type MentionResolution, type TextDocumentExternalSource } from '../api/client';
+import { accessRequests, ApiError, auth, getCurrentUser, isAuthenticated, resolveDrivePath, resourceFolders, setToken, textDocuments, uploadImage, type BacklinkItem, type MentionResolution, type TextDocumentExternalSource } from '../api/client';
 import { driveApi } from '../api/drive';
+import { yandexDisk } from '../api/yandexDisk';
 import { getPublicOrigin } from '../api/public-origin';
+import {
+  buildResourcePath,
+  buildResourceUrl,
+  lookupHierarchicalDoc,
+  parseExplorerPath,
+  rememberHierarchicalDoc,
+  resolveFolderIdFromSegments,
+} from '../navigation/resourceUrls';
 import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 import { slugFormatIsValid } from '../sharing/slug';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
@@ -645,15 +654,27 @@ export default defineComponent({
     const route = useRoute();
     const router = useRouter();
     const folderId = ref<string | null>(null);
-    const { backTarget } = useResourceBackTarget();
+    const { backTarget: baseBackTarget } = useResourceBackTarget();
+    const HIERARCHICAL_MD_ROUTE_NAMES = new Set([
+      'files-markdown',
+      'files-markdown-long',
+      'cloud-markdown',
+      'cloud-markdown-long',
+    ]);
+    const isHierarchicalMarkdownRoute = HIERARCHICAL_MD_ROUTE_NAMES.has(String(route.name || ''));
+    const parsedHierarchicalLocation = isHierarchicalMarkdownRoute
+      ? parseExplorerPath(route.path)
+      : null;
     const rawFileKey = route.name === 'markdown-file' ? route.params.key : null;
     const encodedFileKey = rawFileKey !== null && rawFileKey !== undefined
       ? (Array.isArray(rawFileKey) ? String(rawFileKey[0] ?? '') : String(rawFileKey))
       : null;
     const fileKey = encodedFileKey !== null ? decodeFileSourceKey(encodedFileKey) : null;
     const isFileMode = fileKey !== null;
-    const id = isFileMode ? '' : ((route.params.id as string) || '');
+    const id = isFileMode || isHierarchicalMarkdownRoute ? '' : ((route.params.id as string) || '');
     const resolvedId = ref(id);
+    const hierarchicalFallbackFileMode = ref(false);
+    const effectiveFileMode = computed(() => isFileMode || hierarchicalFallbackFileMode.value);
     const fileSource = ref<MarkdownViewerItem | null>(null);
     const fileLoadError = ref('');
     const fileLoadedText = ref('');
@@ -674,6 +695,12 @@ export default defineComponent({
     const { show: showToast } = useToast();
     const { notifyReadOnlyEditAttempt } = useReadOnlyNotice();
     const { t, locale } = useI18n();
+    const backTarget = computed(() => {
+      if (parsedHierarchicalLocation?.parentPath) {
+        return { to: parsedHierarchicalLocation.parentPath, label: t('back') };
+      }
+      return baseBackTarget.value;
+    });
 
     const ydoc = new Y.Doc();
     const awarenessStates = new Map<number, Record<string, unknown>>();
@@ -765,7 +792,7 @@ export default defineComponent({
      * link shows localhost", reported from the mobile app).
      */
     const documentUrl = computed(() =>
-      `${getPublicOrigin()}/docs/${encodeURIComponent(slug.value || resolvedId.value)}`,
+      buildResourceUrl('text-document', slug.value || resolvedId.value, { origin: getPublicOrigin() }),
     );
     async function copyDocumentLink() {
       try {
@@ -818,7 +845,7 @@ export default defineComponent({
     let socketInitialized = false;
     let applyingInitialState = false;
 
-    const canEditContent = computed(() => !isFileMode && (role.value === 'owner' || role.value === 'edit'));
+    const canEditContent = computed(() => !effectiveFileMode.value && (role.value === 'owner' || role.value === 'edit'));
     const canImportFile = computed(
       () => isFileMode && Boolean(fileSource.value?.openAsDocument) && fileSource.value?.openAsDocumentMode !== 'bind',
     );
@@ -2189,32 +2216,223 @@ export default defineComponent({
       sendUpdate(uint8ArrayToBase64(update));
     });
 
+    async function resolveHierarchicalDocumentTarget(): Promise<{ docId?: string; fallbackFileKey?: string } | null> {
+      if (!isHierarchicalMarkdownRoute || !parsedHierarchicalLocation) return null;
+
+      // 1. Fast path: same-tab cache populated before navigation or after earlier resolution
+      const cached = lookupHierarchicalDoc(route.path);
+      if (cached?.docId) {
+        return { docId: cached.slug || cached.docId };
+      }
+
+      // 2. Cloud markdown path (`/clouds/yandex/Заметки/plan.md`)
+      if (parsedHierarchicalLocation.namespace === 'clouds' && parsedHierarchicalLocation.provider === 'yandex' && parsedHierarchicalLocation.cloudPath) {
+        const yPath = parsedHierarchicalLocation.cloudPath;
+        try {
+          const bound = await yandexDisk.bindMarkdown(yPath);
+          rememberHierarchicalDoc(route.path, {
+            docId: bound.id,
+            slug: bound.slug ?? null,
+            yandexPath: yPath,
+            name: parsedHierarchicalLocation.fileName || bound.title || 'document.md',
+          });
+          return { docId: bound.slug || bound.id };
+        } catch {
+          return { fallbackFileKey: `yandex:${yPath}` };
+        }
+      }
+
+      // 3. Q Space hierarchical path (`/files/folder1/folder2/file1.md`)
+      if (parsedHierarchicalLocation.namespace === 'files') {
+        if (cached?.fileId) {
+          try {
+            const bound = await driveApi.bindDriveFileToTextDocument(cached.fileId);
+            rememberHierarchicalDoc(route.path, {
+              docId: bound.id,
+              slug: bound.slug ?? null,
+              fileId: cached.fileId,
+              folderId: cached.folderId ?? null,
+              name: cached.name,
+            });
+            return { docId: bound.slug || bound.id };
+          } catch {
+            return { fallbackFileKey: `drive-file:${cached.fileId}` };
+          }
+        }
+
+        // Try Hub path resolver first (returns null cleanly when feature flag is off)
+        try {
+          const resolved = await resolveDrivePath(route.path);
+          if (resolved?.found) {
+            if (resolved.resourceId) {
+              rememberHierarchicalDoc(route.path, {
+                docId: resolved.resourceId,
+                slug: resolved.slug ?? null,
+                fileId: resolved.fileId ?? null,
+                folderId: resolved.folderId ?? null,
+                name: parsedHierarchicalLocation.fileName || 'document.md',
+              });
+              return { docId: resolved.slug || resolved.resourceId };
+            }
+            if (resolved.fileId) {
+              try {
+                const bound = await driveApi.bindDriveFileToTextDocument(resolved.fileId);
+                rememberHierarchicalDoc(route.path, {
+                  docId: bound.id,
+                  slug: bound.slug ?? null,
+                  fileId: resolved.fileId,
+                  folderId: resolved.folderId ?? null,
+                  name: parsedHierarchicalLocation.fileName || 'document.md',
+                });
+                return { docId: bound.slug || bound.id };
+              } catch {
+                return { fallbackFileKey: `drive-file:${resolved.fileId}` };
+              }
+            }
+          }
+        } catch {
+          // Fall through to client-side folder & document resolution
+        }
+
+        // Client-side resolution fallback (works even when Hub flag is disabled)
+        const fileName = parsedHierarchicalLocation.fileName || '';
+        const folderSegments = parsedHierarchicalLocation.segments.slice(0, -1);
+        const baseName = fileName.replace(/\.(md|markdown)$/i, '').trim().toLocaleLowerCase();
+        const fileNameLower = fileName.trim().toLocaleLowerCase();
+
+        let targetFolderId: string | null = null;
+        let allFolders: Array<{ id: string; name: string; parentId?: string | null; textDocuments?: Array<{ id: string; title?: string | null; slug?: string | null }> }> = [];
+        try {
+          const foldersRes = await resourceFolders.list();
+          allFolders = [...(foldersRes.own ?? []), ...(foldersRes.shared ?? [])];
+          if (folderSegments.length) {
+            targetFolderId = resolveFolderIdFromSegments(folderSegments, allFolders);
+            if (!targetFolderId) return null;
+          }
+        } catch {
+          if (folderSegments.length) return null;
+        }
+
+        // Check folder's embedded textDocuments first
+        if (targetFolderId) {
+          const matchedFolder = allFolders.find((f) => f.id === targetFolderId);
+          const embeddedDocs = (matchedFolder as { items?: { textDocuments?: Array<{ id: string; title?: string | null; slug?: string | null }> }; textDocuments?: Array<{ id: string; title?: string | null; slug?: string | null }> } | undefined);
+          const folderDocs = embeddedDocs?.textDocuments ?? embeddedDocs?.items?.textDocuments ?? [];
+          const foundEmbedded = folderDocs.find((doc) => {
+            const titleLower = (doc.title || '').trim().toLocaleLowerCase();
+            const slugLower = (doc.slug || '').trim().toLocaleLowerCase();
+            return titleLower === baseName || titleLower === fileNameLower || (slugLower && slugLower === baseName);
+          });
+          if (foundEmbedded) {
+            rememberHierarchicalDoc(route.path, {
+              docId: foundEmbedded.id,
+              slug: foundEmbedded.slug ?? null,
+              folderId: targetFolderId,
+              name: fileName,
+            });
+            return { docId: foundEmbedded.slug || foundEmbedded.id };
+          }
+        }
+
+        // Check full textDocuments list
+        try {
+          const docsRes = await textDocuments.list();
+          const docs = docsRes?.documents ?? [];
+          const foundDoc = docs.find((doc) => {
+            const docFolder = doc.folderId ?? null;
+            if (docFolder !== targetFolderId) return false;
+            const titleLower = (doc.title || '').trim().toLocaleLowerCase();
+            const slugLower = (doc.slug || '').trim().toLocaleLowerCase();
+            return titleLower === baseName || titleLower === fileNameLower || (slugLower && slugLower === baseName);
+          });
+          if (foundDoc) {
+            rememberHierarchicalDoc(route.path, {
+              docId: foundDoc.id,
+              slug: foundDoc.slug ?? null,
+              folderId: targetFolderId,
+              name: fileName,
+            });
+            return { docId: foundDoc.slug || foundDoc.id };
+          }
+        } catch {
+          // Continue to Drive file lookup
+        }
+
+        // Check Drive files inside the resolved folder
+        try {
+          const listing = await driveApi.getFolderItems(targetFolderId || 'root', { slice: 'files', limit: 200 });
+          const matchedFile = (listing?.items ?? []).find(
+            (item) => item.kind !== 'folder' && item.name.trim().toLocaleLowerCase() === fileNameLower,
+          );
+          if (matchedFile) {
+            try {
+              const bound = await driveApi.bindDriveFileToTextDocument(matchedFile.id);
+              rememberHierarchicalDoc(route.path, {
+                docId: bound.id,
+                slug: bound.slug ?? null,
+                fileId: matchedFile.id,
+                folderId: targetFolderId,
+                name: matchedFile.name,
+              });
+              return { docId: bound.slug || bound.id };
+            } catch {
+              return { fallbackFileKey: `drive-file:${matchedFile.id}` };
+            }
+          }
+        } catch {
+          // Not found in Drive files
+        }
+      }
+
+      return null;
+    }
+
+    async function loadFileModeSource(targetFileKey: string) {
+      try {
+        loading.value = true;
+        accessDenied.value = false;
+        fileLoadError.value = '';
+        const source = getMarkdownFileSource(targetFileKey) ?? (await restoreMarkdownFileSource(targetFileKey));
+        if (!source) {
+          fileSource.value = null;
+          title.value = t('untitledDocument');
+          fileLoadError.value = t('markdownFileUnavailable');
+          return;
+        }
+        fileSource.value = source;
+        title.value = displayFileName(source.name) || t('untitledDocument');
+        savedTitle.value = title.value;
+        role.value = 'read';
+        const text = await source.loadText();
+        fileLoadedText.value = text;
+        applyMarkdownHtmlToEditor(text);
+      } catch (err) {
+        fileLoadError.value = err instanceof Error && err.message ? err.message : t('markdownLoadFailed');
+      } finally {
+        loading.value = false;
+      }
+    }
+
     async function load() {
       if (isFileMode) {
-        try {
-          loading.value = true;
-          accessDenied.value = false;
-          fileLoadError.value = '';
-          const source = getMarkdownFileSource(fileKey!) ?? (await restoreMarkdownFileSource(fileKey!));
-          if (!source) {
-            fileSource.value = null;
-            title.value = t('untitledDocument');
-            fileLoadError.value = t('markdownFileUnavailable');
-            return;
-          }
-          fileSource.value = source;
-          title.value = displayFileName(source.name) || t('untitledDocument');
-          savedTitle.value = title.value;
-          role.value = 'read';
-          const text = await source.loadText();
-          fileLoadedText.value = text;
-          applyMarkdownHtmlToEditor(text);
-        } catch (err) {
-          fileLoadError.value = err instanceof Error && err.message ? err.message : t('markdownLoadFailed');
-        } finally {
-          loading.value = false;
-        }
+        await loadFileModeSource(fileKey!);
         return;
+      }
+      if (isHierarchicalMarkdownRoute && !resolvedId.value) {
+        const target = await resolveHierarchicalDocumentTarget();
+        if (target?.fallbackFileKey) {
+          hierarchicalFallbackFileMode.value = true;
+          await loadFileModeSource(target.fallbackFileKey);
+          return;
+        }
+        if (!target?.docId) {
+          loading.value = false;
+          if (tab.active.value) {
+            await router.replace(parsedHierarchicalLocation?.parentPath || '/home');
+          }
+          return;
+        }
+        resolvedId.value = target.docId;
       }
       try {
         accessDenied.value = false;
@@ -2252,7 +2470,9 @@ export default defineComponent({
         const preferred = slug.value || res.document.id;
         tab.registerAlias(res.document.id);
         tab.registerAlias(preferred);
-        if (route.params.id !== preferred) replaceAddress({ name: 'text-document', params: { id: preferred }, query: route.query });
+        if (!isHierarchicalMarkdownRoute && route.params.id !== preferred) {
+          replaceAddress({ name: 'text-document', params: { id: preferred }, query: route.query });
+        }
         editor.value?.setEditable(canEditContent.value && !replacedOnServer.value);
         refreshBlockCount();
         focusAfterMentionCreateIfPending(preferred);
@@ -2738,13 +2958,15 @@ export default defineComponent({
         }
         const target = created.slug || created.id;
         const here = slug.value || resolvedId.value;
+        const herePath = buildResourcePath('text-document', here);
+        const targetPath = buildResourcePath('text-document', target);
         // The back link is the new page's ENTIRE content: nothing is moved.
         await textDocuments.replaceContent(created.id, {
           html:
-            `<p><a href="/docs/${encodeURIComponent(here)}">` +
+            `<p><a href="${herePath}">` +
             `${escapeHtmlText(`${t('capacityContinuedFrom')} ${currentTitle}`)}</a></p>`,
         });
-        insertContinuationLink(`/docs/${target}`, `${t('capacityContinuesIn')} ${newTitle}`);
+        insertContinuationLink(targetPath, `${t('capacityContinuesIn')} ${newTitle}`);
         showToast(t('capacityContinueCreated'), 'success');
         // Safe to leave now: `insertContinuationLink` above dispatched
         // synchronously, so the ydoc 'update' handler has already handed the
@@ -2759,7 +2981,7 @@ export default defineComponent({
     }
 
     onMounted(() => {
-      if (!isFileMode) {
+      if (!isFileMode && id) {
         const cached = readNativeResourceCache<any>('text-document', id);
         if (cached?.value?.document) {
         const res = cached.value;

@@ -1,26 +1,22 @@
 <template>
-  <div
+  <UiModal
     v-if="entry"
     :key="entry.id"
-    class="upload-conflict-backdrop"
-    data-upload-conflict-backdrop
-    @click.self="dismiss(entry)"
-    @dragover.prevent
-    @drop.prevent
+    ref="modalRef"
+    class="upload-conflict-dialog"
+    backdrop-class="upload-conflict-backdrop"
+    :backdrop-attrs="backdropAttrs"
+    role="alertdialog"
+    aria-labelledby="upload-conflict-title"
+    aria-describedby="upload-conflict-body"
+    :body-scroll="false"
+    tabindex="-1"
+    data-upload-conflict-dialog
+    @close="dismiss(entry)"
   >
-    <section
-      ref="dialog"
-      class="upload-conflict-dialog"
-      role="alertdialog"
-      aria-modal="true"
-      aria-labelledby="upload-conflict-title"
-      aria-describedby="upload-conflict-body"
-      tabindex="-1"
-      data-upload-conflict-dialog
-    >
-      <h2 id="upload-conflict-title" class="upload-conflict-title">{{ dialogTitle }}</h2>
+    <h2 id="upload-conflict-title" class="upload-conflict-title">{{ dialogTitle }}</h2>
 
-      <div id="upload-conflict-body" class="upload-conflict-body">
+    <div id="upload-conflict-body" class="upload-conflict-body ui-modal-scroll">
         <p v-if="isSingle" class="upload-conflict-text">
           {{ singleBodyText }}
         </p>
@@ -102,9 +98,8 @@
         >
           {{ t('uploadConflictReplace') }}
         </button>
-      </div>
-    </section>
-  </div>
+    </div>
+  </UiModal>
 </template>
 
 <script setup lang="ts">
@@ -112,20 +107,25 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { File as FileIcon, FileText, History, Info, Lock } from '@lucide/vue';
 import {
   currentUploadConflictDialog as entry,
-  dismissUploadConflictDialog,
   type UploadConflictChoice,
   type UploadConflictDialogEntry,
 } from '../composables/uploadConflictDialog';
-import { registerBackHandler } from '../composables/useBackHandler';
 import { useI18n } from '../composables/useI18n';
+import UiModal from './ui/UiModal.vue';
 
 const MAX_VISIBLE_CONFLICTS = 5;
 
 const { t } = useI18n();
-const dialog = ref<HTMLElement | null>(null);
+const modalRef = ref<InstanceType<typeof UiModal> | null>(null);
 const cancelButton = ref<HTMLButtonElement | null>(null);
 const keepBothButton = ref<HTMLButtonElement | null>(null);
 const replaceButton = ref<HTMLButtonElement | null>(null);
+
+const backdropAttrs = {
+  'data-upload-conflict-backdrop': '',
+  onDragover: (event: DragEvent) => event.preventDefault(),
+  onDrop: (event: DragEvent) => event.preventDefault(),
+};
 
 const conflicts = computed(() => entry.value?.conflicts ?? []);
 const isSingle = computed(() => conflicts.value.length === 1);
@@ -174,7 +174,7 @@ const onWindowKeydown = (event: KeyboardEvent) => {
     return;
   }
   if (event.key !== 'Tab') return;
-  const root = dialog.value;
+  const root = modalRef.value?.dialogEl;
   if (!root) return;
   const focusables = Array.from(root.querySelectorAll<HTMLElement>('button:not(:disabled)'));
   if (focusables.length === 0) {
@@ -201,7 +201,6 @@ const onWindowKeydown = (event: KeyboardEvent) => {
 };
 
 let previousFocus: HTMLElement | null = null;
-let releaseBack: (() => void) | null = null;
 let keydownBound = false;
 
 const attachKeydown = () => {
@@ -221,13 +220,10 @@ watch(
   async (open, previous) => {
     if (open && !previous) {
       previousFocus = document.activeElement as HTMLElement | null;
-      releaseBack = registerBackHandler(dismissUploadConflictDialog);
       attachKeydown();
     }
     if (!open) {
       detachKeydown();
-      releaseBack?.();
-      releaseBack = null;
       if (previousFocus?.isConnected) previousFocus.focus();
       previousFocus = null;
       return;
@@ -241,38 +237,12 @@ watch(
 
 onBeforeUnmount(() => {
   detachKeydown();
-  releaseBack?.();
 });
 </script>
 
 <style scoped>
-.upload-conflict-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 12000;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: var(--ui-modal-scrim, rgba(6, 10, 8, 0.62));
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-
-.upload-conflict-dialog {
-  width: min(440px, 100%);
-  max-height: 85dvh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  box-sizing: border-box;
-  border-radius: 16px;
-  border: 1px solid var(--ui-modal-border, rgba(255, 255, 255, 0.16));
-  background: var(--ui-glass-tint), var(--ui-modal-surface, var(--ui-surface-solid));
-  color: var(--ui-text);
-  box-shadow: var(--ui-shadow);
-}
-
 .upload-conflict-title {
+  flex: none;
   margin: 0;
   padding: 14px 18px 12px;
   font-size: 16px;
@@ -283,19 +253,12 @@ onBeforeUnmount(() => {
 }
 
 .upload-conflict-body {
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
   gap: 12px;
   padding: 14px 18px 0;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36)) transparent;
-}
-
-.upload-conflict-body::-webkit-scrollbar { width: 6px; }
-.upload-conflict-body::-webkit-scrollbar-track { background: transparent; }
-.upload-conflict-body::-webkit-scrollbar-thumb {
-  background: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36));
-  border-radius: 999px;
 }
 
 .upload-conflict-text {
@@ -420,5 +383,23 @@ onBeforeUnmount(() => {
 .upload-conflict-actions button:focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
+}
+</style>
+
+<style>
+.ui-modal-backdrop.upload-conflict-backdrop {
+  z-index: 12000;
+  padding: 16px;
+}
+.ui-modal.upload-conflict-dialog[data-upload-conflict-dialog] {
+  width: min(440px, 100%);
+}
+@media (max-width: 640px) {
+  .ui-modal-backdrop.upload-conflict-backdrop {
+    padding: 0;
+  }
+  .ui-modal.upload-conflict-dialog[data-upload-conflict-dialog] {
+    width: 100%;
+  }
 }
 </style>
