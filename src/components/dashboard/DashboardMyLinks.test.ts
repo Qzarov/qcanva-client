@@ -35,8 +35,11 @@ vi.mock('../../composables/appDialog', () => ({
 }));
 
 import DashboardMyLinks from './DashboardMyLinks.vue';
+import UiModal from '../ui/UiModal.vue';
+import WinterDialogDecor from './WinterDialogDecor.vue';
 import type { OutgoingShareItemDto } from '../../api/shares';
 import { useI18n } from '../../composables/useI18n';
+import { useWinterTheme } from '../../composables/useWinterTheme';
 
 let wrapper: VueWrapper | null = null;
 
@@ -248,5 +251,85 @@ describe('DashboardMyLinks', () => {
     // Close modal via footer button
     await modal.get('[data-testid="my-link-properties-close-btn"]').trigger('click');
     expect(wrapper.find('[data-testid="my-link-properties-modal"]').exists()).toBe(false);
+  });
+
+  it('renders Properties modal via UiModal and inherits WinterDialogDecor when winter theme is enabled', async () => {
+    const { winterEnabled } = useWinterTheme();
+    const prevWinter = winterEnabled.value;
+    winterEnabled.value = true;
+    try {
+      wrapper = mount(DashboardMyLinks, {
+        attachTo: document.body,
+        global: { stubs: { Teleport: true } },
+      });
+      await flushPromises();
+
+      await wrapper.get('[data-testid="my-link-row-out-1"] [data-testid="my-link-properties-btn"]').trigger('click');
+      await flushPromises();
+
+      const uiModal = wrapper.findComponent(UiModal);
+      expect(uiModal.exists()).toBe(true);
+      const dialogSection = uiModal.get('[data-testid="my-link-properties-modal"]');
+      expect(dialogSection.classes()).toContain('ui-modal');
+      expect(dialogSection.classes()).toContain('ml-prop-dialog');
+      expect(dialogSection.classes()).toContain('has-winter-decor');
+      expect(uiModal.findComponent(WinterDialogDecor).exists()).toBe(true);
+
+      // Turning winter off removes WinterDialogDecor from UiModal
+      winterEnabled.value = false;
+      await flushPromises();
+      expect(uiModal.findComponent(WinterDialogDecor).exists()).toBe(false);
+    } finally {
+      winterEnabled.value = prevWinter;
+    }
+  });
+
+  it('renders winter frost/snowdrift primitives, interactive URL capsule with copy feedback, and invite-only fallback', async () => {
+    const inviteOnlyItem: OutgoingShareItemDto = {
+      id: 'out-invite-1',
+      targetType: 'text-document',
+      targetId: 'doc-99',
+      title: 'Закрытая заметка',
+      url: null,
+      grantCount: 3,
+      createdAt: '2026-12-10T09:00:00Z',
+    };
+    outgoingMock.mockResolvedValue({ items: [...sampleItems, inviteOnlyItem] });
+
+    wrapper = mount(DashboardMyLinks, {
+      attachTo: document.body,
+      global: { stubs: { Teleport: true } },
+    });
+    await flushPromises();
+
+    // Every grid card carries unified winter primitives
+    const cards = wrapper.findAll('.ml-card');
+    expect(cards).toHaveLength(4);
+    for (const card of cards) {
+      expect(card.attributes('data-winter-frost')).toBeDefined();
+      expect(card.attributes('data-winter-snowdrift')).toBeDefined();
+    }
+
+    // Public card exposes interactive URL capsule (without https://) and external open link
+    const publicCard = wrapper.get('[data-testid="my-link-row-out-1"]');
+    expect(publicCard.findAll('[data-testid="my-link-copy-btn"]')).toHaveLength(1);
+    const urlTrigger = publicCard.get('.ml-url-trigger');
+    expect(urlTrigger.text()).toContain('/s/tok-1');
+    expect(urlTrigger.text()).not.toContain('https://');
+    expect(publicCard.get('a.ml-url-open').attributes('href')).toContain('/s/tok-1');
+
+    await urlTrigger.trigger('click');
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(expect.stringContaining('/s/tok-1'));
+    expect(publicCard.get('.ml-url-bar').classes()).toContain('ml-url-bar--copied');
+    expect(publicCard.get('.ml-url-bar').text()).toContain('Скопировано');
+
+    // Invite-only card renders calm invite capsule that opens Properties modal
+    const inviteCard = wrapper.get('[data-testid="my-link-row-out-invite-1"]');
+    expect(inviteCard.find('[data-testid="my-link-copy-btn"]').exists()).toBe(false);
+    const inviteBar = inviteCard.get('.ml-url-bar--invite');
+    expect(inviteBar.text()).toContain('По приглашению · 3');
+    await inviteBar.trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="my-link-properties-modal"]').exists()).toBe(true);
   });
 });

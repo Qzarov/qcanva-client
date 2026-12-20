@@ -1,23 +1,22 @@
 <template>
-  <Teleport to="body" :disabled="teleportDisabled">
-    <div
-      v-if="open"
-      class="usp-backdrop"
-      @click="handleClose"
-    >
-      <section
-        ref="panelEl"
-        class="usp-panel"
-        :class="{ 'usp-panel--has-footer': Boolean(state && state.capabilities.canSaveAsAlbum) }"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="dialogAriaLabel"
-        data-testid="unified-share-panel"
-        tabindex="-1"
-        @keydown.esc.stop.prevent="handleEscape"
-        @click.stop
-      >
-        <div class="usp-grabber" aria-hidden="true"></div>
+  <UiModal
+    v-if="open"
+    ref="modalRef"
+    teleport
+    :teleport-disabled="teleportDisabled"
+    backdrop-class="usp-backdrop"
+    :label="dialogAriaLabel"
+    :body-scroll="false"
+    :show-grabber="false"
+    :close-on-escape="false"
+    class="usp-panel"
+    :class="{ 'usp-panel--has-footer': Boolean(state && state.capabilities.canSaveAsAlbum) }"
+    data-testid="unified-share-panel"
+    tabindex="-1"
+    @close="handleClose"
+    @keydown.esc.stop.prevent="handleEscape"
+  >
+    <div class="usp-grabber" data-sheet-handle aria-hidden="true"></div>
 
         <header class="usp-header">
           <div class="usp-header-title">
@@ -43,7 +42,7 @@
           </button>
         </header>
 
-        <div class="usp-body">
+        <div class="usp-body ui-modal-scroll">
           <div v-if="loading" class="usp-loading" data-testid="usp-loading" aria-busy="true">
             <div class="usp-loading-grid">
               <div class="usp-skeleton usp-skeleton-pane"></div>
@@ -689,9 +688,7 @@
             </div>
           </form>
         </footer>
-      </section>
-    </div>
-  </Teleport>
+  </UiModal>
 </template>
 
 <script setup lang="ts">
@@ -699,6 +696,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { LAYOUT, useMediaQuery } from '../composables/layoutMedia';
 import { registerBackHandler } from '../composables/useBackHandler';
 import { useHorizontalSwipeTabs } from '../composables/useHorizontalSwipeTabs';
+import UiModal from './ui/UiModal.vue';
 import {
   AlertCircle,
   Check,
@@ -770,7 +768,7 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n();
 
-const panelEl = ref<HTMLElement | null>(null);
+const modalRef = ref<InstanceType<typeof UiModal> | null>(null);
 const pagerViewportEl = ref<HTMLElement | null>(null);
 const pagerTrackEl = ref<HTMLElement | null>(null);
 const tabThumbEl = ref<HTMLElement | null>(null);
@@ -1294,15 +1292,15 @@ watch(
       mobileAdvancedOpen.value = false;
       swipe.reset();
       window.addEventListener('keydown', onWindowKeydown);
-      if (!unregisterBack) {
-        unregisterBack = registerBackHandler(() => {
-          handleEscape();
-          return true;
-        });
-      }
       void loadState();
       void nextTick(() => {
-        panelEl.value?.focus({ preventScroll: true });
+        if (!unregisterBack) {
+          unregisterBack = registerBackHandler(() => {
+            handleEscape();
+            return true;
+          });
+        }
+        modalRef.value?.dialogEl?.focus({ preventScroll: true });
       });
     } else {
       window.removeEventListener('keydown', onWindowKeydown);
@@ -1322,48 +1320,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.usp-backdrop {
-  --usp-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  position: fixed;
-  inset: 0;
-  z-index: 300;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: var(--ui-modal-scrim, rgba(6, 10, 8, 0.62));
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  animation: usp-backdrop-in 180ms var(--usp-ease-out);
-}
-
-@keyframes usp-backdrop-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes usp-dialog-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes usp-sheet-in {
-  from {
-    opacity: 0.4;
-    transform: translate3d(0, 28px, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
 @keyframes usp-reveal {
   from {
     opacity: 0;
@@ -1373,21 +1329,6 @@ onBeforeUnmount(() => {
     opacity: 1;
     transform: translateY(0);
   }
-}
-
-.usp-panel {
-  width: min(920px, calc(100vw - 32px));
-  max-height: min(86dvh, 720px);
-  display: flex;
-  flex-direction: column;
-  border-radius: 18px;
-  border: 1px solid var(--ui-modal-border, rgba(255, 255, 255, 0.16));
-  background: var(--ui-glass-tint), var(--ui-modal-surface, var(--ui-surface-solid));
-  box-shadow: var(--ui-shadow);
-  color: var(--ui-text);
-  outline: none;
-  overflow: hidden;
-  animation: usp-dialog-in 210ms var(--usp-ease-out);
 }
 
 .usp-grabber {
@@ -1485,25 +1426,6 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36)) transparent;
-}
-
-.usp-body::-webkit-scrollbar {
-  width: 6px;
-}
-
-.usp-body::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.usp-body::-webkit-scrollbar-thumb {
-  background: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36));
-  border-radius: 999px;
-}
-
-.usp-body::-webkit-scrollbar-thumb:hover {
-  background: var(--ui-modal-scrollbar-thumb-hover, rgba(68, 207, 110, 0.62));
 }
 
 /* Loading skeletons matching the two-column + hub geometry */
@@ -2517,30 +2439,8 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 
-.usp-panel :is(button, input, select, a):focus-visible {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: 2px;
-}
-
 /* Mobile / narrow viewport (< 760px): segmented control + swipeable 2-pane pager + sticky thumb-zone Copy bar */
 @media (max-width: 759px) {
-  .usp-backdrop {
-    align-items: flex-end;
-    padding: 0;
-  }
-
-  .usp-panel {
-    width: 100%;
-    max-width: 100vw;
-    max-height: 90dvh;
-    border-radius: 20px 20px 0 0;
-    border-bottom: 0;
-    border-left: 0;
-    border-right: 0;
-    padding-bottom: 0;
-    animation: usp-sheet-in 240ms var(--usp-ease-out);
-  }
-
   .usp-grabber {
     display: block;
     width: 38px;
@@ -2941,8 +2841,6 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .usp-backdrop,
-  .usp-panel,
   .usp-skeleton,
   .usp-private-state,
   .usp-link-settings {
@@ -2980,6 +2878,46 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
+.ui-modal-backdrop.usp-backdrop {
+  --usp-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ui-modal-padding: 16px;
+  --ui-modal-z-index: 300;
+}
+
+.ui-modal-backdrop.usp-backdrop .ui-modal.usp-panel {
+  width: min(920px, calc(100vw - 32px));
+  max-height: min(86dvh, 720px);
+  border-radius: 18px;
+  outline: none;
+}
+
+.ui-modal.usp-panel :is(button, input, select, a):focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 759px) {
+  .ui-modal-backdrop.usp-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .ui-modal-backdrop.usp-backdrop .ui-modal.usp-panel {
+    width: 100%;
+    max-width: 100vw;
+    max-height: 90dvh;
+    border-radius: 20px 20px 0 0;
+    border-bottom: 0;
+    border-left: 0;
+    border-right: 0;
+    padding-bottom: 0;
+  }
+
+  .ui-modal.usp-panel--has-footer .usp-copy-axis {
+    padding-bottom: 10px;
+  }
+}
+
 /* Non-scoped theme overrides for native <select>/<option> contrast in Light theme
    (avoiding Vue 3 scoped-CSS bug with :global(.parent) .child). */
 :root[data-theme='light'] .usp-panel .usp-select {

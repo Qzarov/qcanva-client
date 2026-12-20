@@ -13,8 +13,11 @@ vi.mock('./useWinterSnowdrift', () => ({
 }));
 
 import {
+  computeWishlistWaveTimeline,
   resetSharedFireShaderEngineForTest,
   useWishlistFireShader,
+  WISHLIST_FIRE_FRAGMENT_SHADER,
+  WISHLIST_FIRE_WAVE_DURATION_MS,
   type WishlistFireController,
 } from './useWishlistFireShader';
 
@@ -216,5 +219,60 @@ describe('useWishlistFireShader', () => {
     dispatchMouseMove(130, 125);
     document.dispatchEvent(new Event('visibilitychange'));
     expect(fire.isLoopRunning()).toBe(false);
+  });
+
+  it('keeps top-edge flame frequency decoupled from u_converge and calms inflow rates in fragment shader', () => {
+    expect(WISHLIST_FIRE_FRAGMENT_SHADER).not.toMatch(/t\s*\*\s*\([^)]*u_converge/);
+    expect(WISHLIST_FIRE_FRAGMENT_SHADER).toContain('topLeanShift = u_converge * max(0.0, p.y - (halfS.y - 4.0)) * 0.36;');
+    expect(WISHLIST_FIRE_FRAGMENT_SHADER).toContain('+ t * 1.05;');
+    expect(WISHLIST_FIRE_FRAGMENT_SHADER).toContain('r / 13.0 + t * 1.40');
+    expect(WISHLIST_FIRE_FRAGMENT_SHADER).toContain('curlIn * 0.65, t * 1.25');
+    expect(WISHLIST_FIRE_FRAGMENT_SHADER).toContain('r * 0.08 + t * 1.30');
+  });
+
+  it('uses 9200ms wave duration, calm 0.20..0.97 tailPos, 0.58..0.98 inflow, and 0.64..0.96 bauble kindling', () => {
+    expect(WISHLIST_FIRE_WAVE_DURATION_MS).toBe(9200);
+
+    const early = computeWishlistWaveTimeline(0.20, true, true);
+    expect(early.tailPos).toBe(0);
+    expect(early.inflow).toBe(0);
+
+    const mid = computeWishlistWaveTimeline(0.58, true, true);
+    expect(mid.inflow).toBe(0);
+    expect(mid.tailPos).toBeGreaterThan(0.45);
+    expect(mid.tailPos).toBeLessThan(0.55);
+
+    const end = computeWishlistWaveTimeline(0.98, true, true);
+    expect(end.tailPos).toBe(1);
+    expect(end.inflow).toBe(1);
+
+    // Check smooth tailPos pacing across top edge without steep mid-curve spike
+    const stepA = computeWishlistWaveTimeline(0.60, true, true).tailPos - computeWishlistWaveTimeline(0.50, true, true).tailPos;
+    const stepB = computeWishlistWaveTimeline(0.85, true, true).tailPos - computeWishlistWaveTimeline(0.75, true, true).tailPos;
+    expect(stepA / stepB).toBeLessThan(1.4);
+
+    const fire = useWishlistFireShader();
+    controllers.push(fire);
+    const { el, canvas } = createCardElement('wish-calm');
+    fire.registerCard('wish-calm', el, canvas, false, 0);
+    fire.setCardHot('wish-calm', true, { animate: true });
+
+    // Before 0.64 (~5888ms), wave is still active and bauble remains unlit
+    vi.advanceTimersByTime(5600);
+    expect(Number(el.dataset.wavePhase)).toBeGreaterThan(0.55);
+    expect(Number(el.dataset.wavePhase)).toBeLessThan(0.64);
+    expect(el.style.getPropertyValue('--bauble-lit')).toBe('0.000');
+
+    // Past old 6800ms duration, 9200ms wave is still smoothly running and kindling
+    vi.advanceTimersByTime(1400);
+    expect(Number(el.dataset.wavePhase)).toBeGreaterThan(0.70);
+    expect(Number(el.dataset.wavePhase)).toBeLessThan(0.85);
+    expect(Number(el.style.getPropertyValue('--bauble-lit'))).toBeGreaterThan(0.05);
+    expect(Number(el.style.getPropertyValue('--bauble-lit'))).toBeLessThan(0.95);
+
+    // By 9200ms wave finishes and bauble reaches full brightness
+    vi.advanceTimersByTime(2400);
+    expect(el.dataset.wavePhase).toBe('1.000');
+    expect(el.style.getPropertyValue('--bauble-lit')).toBe('1.000');
   });
 });

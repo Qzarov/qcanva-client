@@ -3,9 +3,7 @@
     <span class="dnd-link-dot" aria-hidden="true"></span>
     <span class="dnd-link-text">{{ buttonText }}</span>
   </button>
-  <Teleport to="body">
-    <div v-if="open" class="dnd-link-backdrop" @click.self="close">
-      <section class="dnd-link-dialog" role="dialog" aria-modal="true" aria-label="Доска для бросков">
+  <UiModal v-if="open" class="dnd-link-dialog" backdrop-class="dnd-link-backdrop" label="Доска для бросков" teleport @close="close">
         <header>
           <h2>Доска для бросков</h2>
           <button ref="closeButton" type="button" class="dnd-link-close" aria-label="Закрыть" @click="close">×</button>
@@ -32,9 +30,7 @@
           </ul>
         </template>
         <p class="dnd-link-note">Пока персонаж подключён, кости бросает сервер, а бросок появляется в чате канваса от вашего имени. Для этого нужен доступ на редактирование канваса и включённый на нём плагин «Кубики» или «Интерактивные шаблоны».</p>
-      </section>
-    </div>
-  </Teleport>
+  </UiModal>
 </template>
 
 <script setup lang="ts">
@@ -43,9 +39,9 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { RouterLink } from 'vue-router';
 import { canvas as canvasApi } from '../api/client';
 import type { RollTarget } from '../composables/useCharacterSheetSocket';
-import { registerBackHandler } from '../composables/useBackHandler';
 import { isCoarsePointer } from '../composables/pointer';
 import { canvasLinkHint, canvasLinkLabel, canvasLinkState, canvasLinkTitle, canvasLinkWarning } from '../dnd/canvasLink';
+import UiModal from './ui/UiModal.vue';
 
 /**
  * Connects a character to a canvas, so its rolls go to that canvas's chat.
@@ -133,11 +129,8 @@ const onKeydown = (event: KeyboardEvent) => {
   event.stopPropagation();
   close();
 };
-let unregisterBack: (() => void) | null = null;
 const release = () => {
   document.removeEventListener('keydown', onKeydown, true);
-  unregisterBack?.();
-  unregisterBack = null;
 };
 watch(open, async (value) => {
   if (!value) {
@@ -148,7 +141,6 @@ watch(open, async (value) => {
     return;
   }
   document.addEventListener('keydown', onKeydown, true);
-  unregisterBack = registerBackHandler(() => { close(); return true; });
   query.value = '';
   if (!props.readonly) void load();
   await nextTick();
@@ -173,10 +165,8 @@ defineExpose({ show: () => { open.value = true; } });
 .dnd-link-button.is-warning .dnd-link-dot { background: currentColor; }
 .dnd-link-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.dnd-link-backdrop { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; padding: 16px; background: rgba(0,0,0,.45); }
-.dnd-link-dialog { width: min(480px, 100%); max-height: 85dvh; overflow-y: auto; box-sizing: border-box; padding: 18px; border-radius: 16px; border: 1px solid var(--ui-border); background: var(--ui-surface-solid); color: var(--ui-text); box-shadow: var(--ui-glass-shadow); }
-.dnd-link-dialog header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.dnd-link-dialog h2 { margin: 0; font-size: 18px; }
+header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+h2 { margin: 0; font-size: 18px; }
 .dnd-link-close { width: 36px; height: 36px; border: 0; border-radius: 999px; background: var(--ui-surface-subtle); color: var(--ui-text); font-size: 18px; cursor: pointer; }
 .dnd-link-status { margin: 0 0 10px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
 .dnd-link-status.is-warning { color: var(--ui-danger-foreground); }
@@ -195,5 +185,21 @@ defineExpose({ show: () => { open.value = true; } });
 .dnd-link-note { margin: 14px 0 0; line-height: 1.4; }
 @media (max-width: 760px) {
   .dnd-link-button { max-width: 38vw; padding: 0 10px; font-size: 12px; }
+}
+</style>
+
+<style>
+.ui-modal-backdrop.dnd-link-backdrop {
+  z-index: 10000;
+}
+.ui-modal.dnd-link-dialog {
+  width: min(480px, 100%);
+  max-height: 85dvh;
+}
+@media (max-width: 640px) {
+  .ui-modal.dnd-link-dialog {
+    width: 100%;
+    max-height: 88dvh;
+  }
 }
 </style>

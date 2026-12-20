@@ -9,6 +9,7 @@ import { ChevronDown, ChevronRight, Folder, X } from '@lucide/vue';
 import { driveApi } from '../api/drive';
 import { photosMockDrive } from '../api/photos';
 import { useI18n } from '../composables/useI18n';
+import UiModal from './ui/UiModal.vue';
 
 export interface PickedFolder {
   /** `null` is the disk root. */
@@ -66,7 +67,7 @@ const failed = ref<Set<string>>(new Set());
 const selectedKey = ref<string | null>(null);
 const focusedKey = ref<string>(ROOT_KEY);
 
-const dialogRef = ref<HTMLElement | null>(null);
+const modalRef = ref<InstanceType<typeof UiModal> | null>(null);
 const treeRef = ref<HTMLElement | null>(null);
 const titleId = `fpd-title-${Math.random().toString(36).slice(2, 8)}`;
 let alive = true;
@@ -250,17 +251,18 @@ function onDialogKeydown(e: KeyboardEvent): void {
     emit('close');
     return;
   }
-  if (e.key !== 'Tab' || !dialogRef.value) return;
-  const items = [...dialogRef.value.querySelectorAll<HTMLElement>(FOCUSABLE)];
+  const dialogEl = modalRef.value?.dialogEl ?? null;
+  if (e.key !== 'Tab' || !dialogEl) return;
+  const items = [...dialogEl.querySelectorAll<HTMLElement>(FOCUSABLE)];
   if (items.length === 0) return;
   const first = items[0];
   const last = items[items.length - 1];
   if (!first || !last) return;
   const active = document.activeElement;
-  if (e.shiftKey && (active === first || !dialogRef.value.contains(active))) {
+  if (e.shiftKey && (active === first || !dialogEl.contains(active))) {
     e.preventDefault();
     last.focus();
-  } else if (!e.shiftKey && (active === last || !dialogRef.value.contains(active))) {
+  } else if (!e.shiftKey && (active === last || !dialogEl.contains(active))) {
     e.preventDefault();
     first.focus();
   }
@@ -279,16 +281,24 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="fpd-backdrop" data-testid="folder-picker" @click.self="emit('close')" @keydown="onDialogKeydown">
-    <div ref="dialogRef" class="fpd-dialog" role="dialog" aria-modal="true" :aria-labelledby="titleId">
-      <header class="fpd-head">
+  <UiModal
+    ref="modalRef"
+    backdrop-class="fpd-backdrop"
+    :backdrop-attrs="{ 'data-testid': 'folder-picker', onKeydown: onDialogKeydown }"
+    :aria-labelledby="titleId"
+    :body-scroll="false"
+    :close-on-escape="false"
+    class="fpd-dialog"
+    @close="emit('close')"
+  >
+    <header class="fpd-head">
         <h2 :id="titleId" class="fpd-title">{{ title ?? t('cupPickFolder') }}</h2>
         <button type="button" class="fpd-x" data-fpd-close :aria-label="t('close')" @click="emit('close')">
           <X :size="20" aria-hidden="true" />
         </button>
       </header>
 
-      <div class="fpd-body">
+      <div class="fpd-body ui-modal-scroll">
         <ul ref="treeRef" class="fpd-tree" role="tree" :aria-label="t('photosPickerTree')" @keydown="onTreeKeydown">
           <li
             v-for="node in visible"
@@ -349,35 +359,10 @@ onBeforeUnmount(() => {
           {{ confirmLabel ?? t('cupPickFolderAction') }}
         </button>
       </footer>
-    </div>
-  </div>
+  </UiModal>
 </template>
 
 <style scoped>
-.fpd-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  background: rgba(0, 0, 0, 0.6);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  box-sizing: border-box;
-}
-.fpd-dialog {
-  width: 100%;
-  max-width: 480px;
-  max-height: 80vh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--ui-surface-elevated);
-  border: 1px solid var(--ui-border);
-  border-radius: 12px;
-  box-shadow: var(--ui-shadow);
-  color: var(--ui-text);
-}
 .fpd-head {
   display: flex;
   align-items: center;
@@ -545,5 +530,25 @@ onBeforeUnmount(() => {
 .fpd-btn-yandex {
   margin-right: auto;
   background: transparent;
+}
+</style>
+
+<style>
+.ui-modal-backdrop.fpd-backdrop {
+  --ui-modal-z-index: 1000;
+  --ui-modal-padding: 16px;
+}
+.ui-modal-backdrop.fpd-backdrop .ui-modal.fpd-dialog {
+  width: min(480px, 100%);
+  max-height: 80dvh;
+}
+@media (max-width: 640px) {
+  .ui-modal-backdrop.fpd-backdrop {
+    padding: 0;
+  }
+  .ui-modal-backdrop.fpd-backdrop .ui-modal.fpd-dialog {
+    width: 100%;
+    max-width: 100%;
+  }
 }
 </style>

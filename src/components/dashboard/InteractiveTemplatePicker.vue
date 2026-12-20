@@ -1,7 +1,13 @@
 <template>
-  <div class="dashboard-modal-backdrop template-picker-backdrop" @click.self="emit('close')">
-    <section ref="dialog" class="template-picker" role="dialog" aria-modal="true" :aria-label="title" @keydown.esc.prevent.stop="emit('close')" @keydown.tab="trapTab">
-      <header class="template-picker-head">
+  <UiModal
+    ref="modalRef"
+    class="template-picker"
+    backdrop-class="dashboard-modal-backdrop template-picker-backdrop"
+    :label="title"
+    @close="emit('close')"
+    @keydown.tab="trapTab"
+  >
+    <header class="template-picker-head">
         <h3>{{ title }}</h3>
         <button type="button" class="template-picker-close" aria-label="Закрыть" @click="emit('close')">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
@@ -71,9 +77,8 @@
         </div>
       </div>
 
-      <input ref="fileInput" class="template-picker-file" type="file" accept=".json,application/json" tabindex="-1" aria-hidden="true" @change="onFile" />
-    </section>
-  </div>
+    <input ref="fileInput" class="template-picker-file" type="file" accept=".json,application/json" tabindex="-1" aria-hidden="true" @change="onFile" />
+  </UiModal>
 </template>
 
 <script setup lang="ts">
@@ -82,6 +87,7 @@ import { Gift } from '@lucide/vue';
 import { useI18n } from '../../composables/useI18n';
 import { useBackHandler } from '../../composables/useBackHandler';
 import { CharacterImportError, MAX_IMPORT_FILE_BYTES, importHeadline, importLongStoryShort, type CharacterImport } from '../../dnd/importLongStoryShort';
+import UiModal from '../ui/UiModal.vue';
 
 /**
  * "New interactive template": an empty character sheet, a kanban board, or a
@@ -99,7 +105,7 @@ const reading = ref(false);
 const title = computed(() => (review.value ? 'Импорт персонажа' : 'Новый интерактивный шаблон'));
 const headline = computed(() => (review.value ? importHeadline(review.value.data) : ''));
 
-const dialog = ref<HTMLElement | null>(null);
+const modalRef = ref<InstanceType<typeof UiModal> | null>(null);
 const firstTile = ref<HTMLButtonElement | null>(null);
 const confirmButton = ref<HTMLButtonElement | null>(null);
 const fileInput = ref<HTMLInputElement | null>(null);
@@ -148,7 +154,7 @@ useBackHandler(() => {
   return true;
 });
 const trapTab = (event: KeyboardEvent) => {
-  const elements = Array.from(dialog.value?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []);
+  const elements = Array.from(modalRef.value?.dialogEl?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []);
   const first = elements[0], last = elements[elements.length - 1];
   if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
@@ -156,10 +162,6 @@ const trapTab = (event: KeyboardEvent) => {
 </script>
 
 <style scoped>
-/* A dialog: a solid surface (people read and choose here); the blocks inside
-   are cards on the app's glass tokens, without a blur of their own. */
-.template-picker-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, .45); }
-.template-picker { width: min(720px, 100%); max-height: 90dvh; overflow-y: auto; box-sizing: border-box; padding: 20px; border-radius: 16px; border: 1px solid var(--ui-border); background: var(--ui-surface-solid); color: var(--ui-text); box-shadow: var(--ui-glass-shadow); }
 .template-picker-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .template-picker-head h3 { margin: 0; font-size: 18px; }
 .template-picker-close { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border-radius: 8px; border: 1px solid var(--ui-glass-border); background: var(--ui-glass-btn-bg); color: var(--ui-text-secondary); cursor: pointer; transition: background-color .15s, color .15s; }
@@ -199,10 +201,28 @@ const trapTab = (event: KeyboardEvent) => {
 .template-import-actions button { display: inline-flex; align-items: center; justify-content: center; text-align: center; flex: 0 1 auto; width: auto; min-width: 96px; }
 
 @media (max-width: 620px) {
-  .template-picker { padding: 16px; }
   .template-picker-grid { grid-template-columns: 1fr; gap: 10px; }
   /* One row per block: the icon on the left, the name and what it is on the right. */
   .template-picker-tile { grid-template-columns: 40px minmax(0, 1fr); align-items: center; column-gap: 12px; row-gap: 2px; min-height: 68px; padding: 12px 14px; }
   .template-picker-icon { grid-row: 1 / span 2; margin-bottom: 0; }
+}
+</style>
+
+<style>
+.ui-modal-backdrop.template-picker-backdrop {
+  z-index: 1000;
+  padding: 16px;
+}
+.ui-modal.template-picker {
+  width: min(720px, 100%);
+  max-height: 90dvh;
+}
+@media (max-width: 640px) {
+  .ui-modal-backdrop.template-picker-backdrop {
+    padding: 0;
+  }
+  .ui-modal.template-picker {
+    width: 100%;
+  }
 }
 </style>

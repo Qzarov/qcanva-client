@@ -44,7 +44,7 @@ const flakes = computed(() => Array.from({ length: props.editor ? 64 : props.hom
 }
 .winter-snowfall.is-home {
   position: fixed;
-  z-index: -1;
+  z-index: 0;
   color: color-mix(in srgb, #d6efff 70%, var(--ui-text));
 }
 .winter-snowfall.is-editor {
@@ -94,5 +94,11 @@ const flakes = computed(() => Array.from({ length: props.editor ? 64 : props.hom
 }
 @media (prefers-reduced-motion: reduce) {
   .snow-track, .snow-track svg { animation-play-state: paused; }
+}
+</style>
+
+<style>
+:root[data-theme='light'] .winter-snowfall.is-home {
+  color: color-mix(in srgb, #6fbce8 62%, var(--ui-text));
 }
 </style>

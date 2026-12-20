@@ -19,17 +19,18 @@
   </button>
 
   <Transition name="yandex-picker">
-    <div v-if="open" class="dashboard-modal-backdrop dashboard-add-backdrop" data-space-filter-backdrop @click.self="emit('toggle')">
-      <section
-        class="dashboard-modal dashboard-add-dialog space-filter-dialog"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="t('filters')"
-        tabindex="-1"
-        data-space-filter-menu
-        @keydown.esc.prevent.stop="emit('toggle')"
-      >
-        <header class="dashboard-modal-head dashboard-add-head">
+    <UiModal
+      v-if="open"
+      ref="modalRef"
+      class="dashboard-modal dashboard-add-dialog space-filter-dialog"
+      backdrop-class="dashboard-modal-backdrop dashboard-add-backdrop"
+      :backdrop-attrs="{ 'data-space-filter-backdrop': '' }"
+      :label="t('filters')"
+      tabindex="-1"
+      data-space-filter-menu
+      @close="emit('toggle')"
+    >
+      <header class="dashboard-modal-head dashboard-add-head">
           <h3>{{ t('filters') }}</h3>
           <button v-if="activeCount" type="button" class="space-filter-reset" data-space-filter-reset @click="emit('reset')">{{ t('resetFilters') }}</button>
           <button type="button" class="dashboard-modal-close" :aria-label="t('close')" @click="emit('toggle')"><X :size="18" aria-hidden="true" /></button>
@@ -132,8 +133,7 @@
             </div>
           </Transition>
         </div>
-      </section>
-    </div>
+    </UiModal>
   </Transition>
 </template>
 
@@ -145,6 +145,7 @@ import { heightTransitionHooks } from '../../dashboard/motion';
 import { vHint } from '../../directives/hint';
 import type { SpaceFeedType } from '../../api/spaces';
 import { SPACE_FEED_TYPES, useSpaceFeedTypes } from '../../dashboard/space-feed-types';
+import UiModal from '../ui/UiModal.vue';
 
 type MessageKey = Parameters<ReturnType<typeof useI18n>['t']>[0];
 type Person = { id: string; name: string | null };
@@ -175,12 +176,13 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const { extensionsOf } = useSpaceFeedTypes();
+const modalRef = ref<InstanceType<typeof UiModal> | null>(null);
 
 // Esc closes it: the window takes the focus when it opens.
 watch(() => props.open, async (open) => {
   if (!open) return;
   await nextTick();
-  (document.querySelector('[data-space-filter-menu]') as HTMLElement | null)?.focus();
+  modalRef.value?.dialogEl?.focus();
 });
 
 const advancedOpen = ref(props.exts.length > 0);
@@ -206,9 +208,6 @@ const activeCount = computed(() => props.types.length + props.addedBy.length + p
 </script>
 
 <style scoped>
-.space-filter-dialog { width: min(560px, 100%); }
-.space-filter-dialog .dashboard-add-head { display: flex; align-items: center; gap: 12px; }
-.space-filter-dialog .dashboard-add-head h3 { flex: 1; }
 .space-filter-reset {
   padding: 0;
   border: none;
@@ -305,5 +304,25 @@ const activeCount = computed(() => props.types.length + props.addedBy.length + p
   color: var(--ui-text);
   font: inherit;
   font-size: 13px;
+}
+</style>
+
+<style>
+.ui-modal.space-filter-dialog[data-space-filter-menu] {
+  width: min(560px, 100%);
+  padding: 0;
+}
+.ui-modal.space-filter-dialog[data-space-filter-menu] .dashboard-add-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.ui-modal.space-filter-dialog[data-space-filter-menu] .dashboard-add-head h3 {
+  flex: 1;
+}
+@media (max-width: 640px) {
+  .ui-modal.space-filter-dialog[data-space-filter-menu] {
+    width: 100%;
+  }
 }
 </style>
