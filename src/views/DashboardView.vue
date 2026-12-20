@@ -376,6 +376,7 @@
             role="button"
             tabindex="0"
             class="subfolder-card"
+            v-bind="fav.kind === 'folder' ? folderAccent(fav.id) : fileAccent(fav.kind, fav.id)"
             :data-favorite-tile="fav.key"
             :data-select-key="fav.key"
             :data-selected="selectedKeys.includes(fav.key) || undefined"
@@ -484,6 +485,7 @@
           tabindex="0"
           class="subfolder-card"
           :class="{ 'subfolder-card-zero-match': folder.zeroMatch, 'is-drop-target': recentFolderDropTargetId === folder.id }"
+          v-bind="folderAccent(folder.id)"
           :data-recent-folder-tile="folder.id"
           :data-select-key="'folder:' + folder.id"
           :data-selected="selectedKeys.includes('folder:' + folder.id) || undefined"
@@ -611,6 +613,7 @@
             <ExplorerTableView
               v-if="explorerViewMode === 'table'"
               :rows="homeRootTableRows"
+              :folders-by-name="!folderSortChosen"
               :selected-keys="selectedKeys"
               :external-sort-mode="sortMode"
               :external-sort-seq="sortSyncSeq"
@@ -627,6 +630,7 @@
             <DashboardActiveSubfolders
               v-if="explorerViewMode !== 'table'"
               :subfolders="homeRootSubfolders"
+              :folder-accent="folderAccent"
               :active-folder-empty="homeRootEmpty"
               :has-active-filter="hasActiveFilter"
               :is-owner="true"
@@ -722,6 +726,7 @@
                 <ExplorerTableView
                   v-if="explorerViewMode === 'table'"
                   :rows="activeFolderTableRows"
+                  :folders-by-name="!folderSortChosen"
                   :selected-keys="selectedKeys"
                   :external-sort-mode="sortMode"
                   :external-sort-seq="sortSyncSeq"
@@ -738,6 +743,7 @@
                 <DashboardActiveSubfolders
                   v-if="explorerViewMode !== 'table'"
                   :subfolders="activeSubfolders"
+                  :folder-accent="folderAccent"
                   :active-folder-empty="activeFolderEmpty"
                   :has-active-filter="hasActiveFilter"
                   :is-owner="activeFolder.role === 'owner'"
@@ -1438,6 +1444,8 @@ import {
 import type { StorageProviderId } from '../storage/types';
 
 export { SHOW_PUBLIC_SECTION };
+import { provideFileFrequency } from '../composables/useFileFrequency';
+import { useFolderFrequency } from '../composables/useFolderFrequency';
 import { useI18n } from '../composables/useI18n';
 import { LAYOUT, matchesMedia, useMediaQuery } from '../composables/layoutMedia';
 import { registerBackHandler, useBackHandler } from '../composables/useBackHandler';
@@ -1813,6 +1821,7 @@ export default defineComponent({
     });
     const sortMode = ref<'updated-desc' | 'updated-asc' | 'title-asc' | 'title-desc'>('updated-desc');
     const sortSyncSeq = ref(0);
+    const folderSortChosen = ref(false);
     const isMobileHeadroom = useMediaQuery(LAYOUT.dashboardDrawer);
     const { isCoarse, isCompactViewport } = useTouchDevice();
     const openMenuCanvasId = ref('');
@@ -1926,6 +1935,11 @@ export default defineComponent({
     const journalActive = activityJournal.isActive;
     const tagColors = TAG_COLORS;
     const currentUser = computed(() => getCurrentUser());
+    const { fileAccent, recordFileOpen } = provideFileFrequency(() => currentUser.value?.id);
+    const openFileByDownload = async (id: string, name?: string) => {
+      await downloadDriveFile(id, name);
+      recordFileOpen('drive-file', id);
+    };
     const isOwnedResource = (item: { ownerId?: string }) =>
       !item.ownerId || item.ownerId === currentUser.value?.id;
 
@@ -2682,7 +2696,7 @@ export default defineComponent({
             kind: file.fileKind === 'video' ? 'video' : 'photo',
             folderId: file.folderId === 'root' ? null : file.folderId,
           });
-          mediaViewer.value = { items: [fallbackItem], start: 0, source: 'drive' };
+          showDriveMedia([fallbackItem]);
         }
         return;
       }
@@ -2706,7 +2720,7 @@ export default defineComponent({
       }
       if (file.type === 'drive-file') {
         try {
-          await downloadDriveFile(file.id, file.title);
+          await openFileByDownload(file.id, file.title);
         } catch (error) {
           await alertDialog({
             title: t('driveDownloadFailedTitle'),
@@ -3149,6 +3163,10 @@ export default defineComponent({
     ) => {
       recordDashboardReturnOrigin();
       const item = allRecentResourceItems.value.find((resource) => resource.type === type && (resource.id === routeId || ('slug' in resource && resource.slug === routeId)));
+      // Recent and favorite tiles can also come from raw documents outside the folder lists.
+      const rawDocs = type === 'text-document' ? allTextDocumentsRaw.value
+        : type === 'html-document' ? allHtmlDocumentsRaw.value : [];
+      recordFileOpen(type, item?.id ?? rawDocs.find(doc => doc.slug === routeId)?.id ?? routeId);
       if (!item) return;
       const recent: RecentHistoryEntry = { id: item.id, routeId: ('slug' in item && item.slug) || item.id, type, title: item.title || '', openedAt: Date.now() };
       recentResourceHistory.value = [recent, ...recentResourceHistory.value.filter((entry) => !(entry.type === recent.type && entry.id === recent.id))].slice(0, RECENT_RESOURCES_LIMIT);
@@ -5147,7 +5165,7 @@ export default defineComponent({
           folderId: initialItem?.folderId ?? null,
           hash: initialItem?.hash ?? null,
         });
-        mediaViewer.value = { items: [placeholder], start: 0, source: 'drive' };
+        showDriveMedia([placeholder]);
         void photosApi.details(fileId).then((details) => {
           const it = details?.item;
           if (!it || (it.fileId && it.fileId !== fileId) || !mediaViewer.value) return;
@@ -5276,7 +5294,7 @@ export default defineComponent({
           } else if (isMarkdownFile(item)) {
             void openDriveMarkdown(item);
           } else {
-            void downloadDriveFile(item.id, item.name).catch((err) => {
+            void openFileByDownload(item.id, item.name).catch((err) => {
               setFeedback('error', err instanceof Error && err.message ? err.message : t('driveDownloadFailedTitle'));
             });
           }
@@ -5545,13 +5563,14 @@ export default defineComponent({
         source: 'yandex',
       };
     };
+    const showDriveMedia = (items: ViewerMediaItem[], startIndex = 0) => {
+      if (!items.length) return;
+      const start = Math.max(0, Math.min(startIndex, items.length - 1));
+      recordFileOpen('drive-file', items[start]?.fileId);
+      mediaViewer.value = { items, start, source: 'drive' };
+    };
     const openDriveMediaList = (list: DriveItem[], startIndex: number) => {
-      if (!list.length) return;
-      mediaViewer.value = {
-        items: list.map((item) => driveViewerItem(item)),
-        start: Math.max(0, Math.min(startIndex, list.length - 1)),
-        source: 'drive',
-      };
+      showDriveMedia(list.map((item) => driveViewerItem(item)), startIndex);
     };
     /** A picture or a video of a QCanva folder: the folder's pictures and videos, from it. */
     const openDriveImage = (file: DriveItem) => {
@@ -5874,8 +5893,9 @@ export default defineComponent({
       ownerId?: string | null;
       hash?: string | null;
     }) => {
+      if (openingDriveMarkdownIds.has(file.id)) return;
+      recordFileOpen('drive-file', file.id);
       if (isDriveFileWritable(file)) {
-        if (openingDriveMarkdownIds.has(file.id)) return;
         openingDriveMarkdownIds.add(file.id);
         try {
           await openDriveMarkdownAsDocument(file);
@@ -6889,12 +6909,14 @@ export default defineComponent({
     };
 
     const selectSortMode = (mode: typeof sortMode.value) => {
+      folderSortChosen.value = true;
       sortMode.value = mode;
       sortSyncSeq.value += 1;
       openControlMenu.value = '';
     };
 
     const onExplorerTableSort = (col: ExplorerSortCol, dir: ExplorerSortDir) => {
+      folderSortChosen.value = true;
       if (col === 'name') {
         sortMode.value = dir === 'asc' ? 'title-asc' : 'title-desc';
       } else if (col === 'updatedAt') {
@@ -6959,6 +6981,22 @@ export default defineComponent({
     const subfolderCounts = computed(() => childFolderCounts(allResourceFolders.value.map(({ id, parentId }) => ({ id, parentId }))));
     const folderLatest = computed(() => folderLatestChange(allFolderSummaries.value));
 
+    const folderAccent = useFolderFrequency(
+      () => currentUser.value?.id,
+      () => activeSection.value.kind === 'folder' ? activeFolder.value?.id ?? null : null,
+    );
+    const folderCollator = computed(() => new Intl.Collator(locale.value, { numeric: true, sensitivity: 'base' }));
+    type FolderTile = { name: string; latest: string | null };
+    const compareFolders = (a: FolderTile, b: FolderTile) => {
+      const mode = folderSortChosen.value ? sortMode.value : 'title-asc';
+      const dir = mode.endsWith('desc') ? -1 : 1;
+      if (mode.startsWith('updated')) {
+        const delta = (Date.parse(a.latest || '') || 0) - (Date.parse(b.latest || '') || 0);
+        if (delta) return delta * dir;
+      }
+      return folderCollator.value.compare(a.name, b.name) * dir;
+    };
+
     /** Direct children of the folder currently open (or global folders on global search), shown ahead of its items. */
     const activeSubfolders = computed(() => {
       const parentId = activeFolder.value?.id;
@@ -6983,7 +7021,7 @@ export default defineComponent({
             (subfolderCounts.value.get(folder.id) ?? 0),
           latest: folderLatest.value.get(folder.id) ?? null,
         }))
-        .sort((a, b) => a.name.localeCompare(b.name));
+        .sort(compareFolders);
     });
 
     /** True once any of search/type/tags actually narrows the result set. */
@@ -7049,7 +7087,7 @@ export default defineComponent({
           zeroMatch: hasActiveFilter.value && count === 0,
         };
       })
-      .sort((a, b) => a.name.localeCompare(b.name)));
+      .sort(compareFolders));
 
     const countedFolderIds = computed(() => [
       ...allFolderSummaries.value.filter((folder) => !(folder.parentId ?? null)).map((folder) => folder.id),
@@ -8039,7 +8077,7 @@ export default defineComponent({
           } else if (isMarkdownFile(file)) {
             openDriveMarkdown(file);
           } else {
-            void downloadDriveFile(file.id, file.name);
+            void openFileByDownload(file.id, file.name);
           }
         } else if (item.type === 'media' || isPictureFile({ name: item.title, mime: item.mimeType }) || isVideoFile({ name: item.title, mime: item.mimeType })) {
           const siblingSearchMedia = s2SearchItems.value.filter(
@@ -8060,11 +8098,11 @@ export default defineComponent({
             });
           });
           const startIdx = mapped.findIndex((m) => m.fileId === fid);
-          mediaViewer.value = { items: mapped, start: startIdx >= 0 ? startIdx : 0, source: 'drive' };
+          showDriveMedia(mapped, startIdx);
         } else if (isMarkdownFile({ name: item.title })) {
           openDriveMarkdown({ id: fid, name: item.title, folderId: item.folderId ?? null });
         } else {
-          void downloadDriveFile(fid, item.title);
+          void openFileByDownload(fid, item.title);
         }
         return;
       }
@@ -8153,17 +8191,13 @@ export default defineComponent({
         if (file) {
           if (isDriveMedia(file)) openDriveImage(file);
           else if (isMarkdownFile(file)) openDriveMarkdown(file);
-          else void downloadDriveFile(file.id, file.name);
+          else void openFileByDownload(file.id, file.name);
         } else if (isPictureFile({ name: fav.name }) || isVideoFile({ name: fav.name })) {
-          mediaViewer.value = {
-            items: [driveViewerItem({ id: fav.id, name: fav.name, kind: isVideoFile({ name: fav.name }) ? 'video' : 'photo' })],
-            start: 0,
-            source: 'drive',
-          };
+          showDriveMedia([driveViewerItem({ id: fav.id, name: fav.name, kind: isVideoFile({ name: fav.name }) ? 'video' : 'photo' })]);
         } else if (isMarkdownFile({ name: fav.name })) {
           openDriveMarkdown({ id: fav.id, name: fav.name });
         } else {
-          void downloadDriveFile(fav.id, fav.name);
+          void openFileByDownload(fav.id, fav.name);
         }
       } else {
         openSpaceResource(fav.kind, fav.routeId || fav.id);
@@ -8221,7 +8255,7 @@ export default defineComponent({
             (subfolderCounts.value.get(folder.id) ?? 0),
           latest: folderLatest.value.get(folder.id) ?? null,
         }))
-        .sort((a, b) => a.name.localeCompare(b.name));
+        .sort(compareFolders);
     });
     const homeRootItems = computed<FolderItem[]>(() => {
       const isGlobalSearch = s2ScopeMode.value === 'global' && (Boolean(searchQuery.value.trim()) || s2TypeFilter.value !== 'all' || searchSelectedTypes.value.length > 0 || selectedTags.value.length > 0);
@@ -8337,7 +8371,7 @@ export default defineComponent({
         if (file) {
           if (isDriveMedia(file)) openDriveImage(file);
           else if (isMarkdownFile(file)) openDriveMarkdown(file);
-          else void downloadDriveFile(file.id, file.name);
+          else void openFileByDownload(file.id, file.name);
         }
         return;
       }
@@ -9551,19 +9585,15 @@ export default defineComponent({
           } else if (isMarkdownFile(file)) {
             openDriveMarkdown(file);
           } else {
-            void downloadDriveFile(file.id, file.name);
+            void openFileByDownload(file.id, file.name);
           }
         } else if (isPictureFile({ name: item.name || '' }) || isVideoFile({ name: item.name || '' })) {
           const itemName = item.name || t('untitled');
-          mediaViewer.value = {
-            items: [driveViewerItem({ id: item.id, name: itemName, kind: isVideoFile({ name: item.name || '' }) ? 'video' : 'photo' })],
-            start: 0,
-            source: 'drive',
-          };
+          showDriveMedia([driveViewerItem({ id: item.id, name: itemName, kind: isVideoFile({ name: item.name || '' }) ? 'video' : 'photo' })]);
         } else if (isMarkdownFile({ name: item.name || '' })) {
           openDriveMarkdown({ id: item.id, name: item.name || t('untitled') });
         } else {
-          void downloadDriveFile(item.id, item.name);
+          void openFileByDownload(item.id, item.name);
         }
       } else if (item.id && item.kind) {
         openSpaceResource(item.kind, item.id);
@@ -10576,15 +10606,11 @@ export default defineComponent({
         if (file) {
           if (isDriveMedia(file)) openDriveImage(file);
           else if (isMarkdownFile(file)) openDriveMarkdown(file);
-          else void downloadDriveFile(file.id, file.name);
+          else void openFileByDownload(file.id, file.name);
           return true;
         }
         // Fallback for transferred shared photo not mounted in Drive files list
-        mediaViewer.value = {
-          items: [driveViewerItem({ id: fid, name: t('untitled'), kind: 'photo' })],
-          start: 0,
-          source: 'drive',
-        };
+        showDriveMedia([driveViewerItem({ id: fid, name: t('untitled'), kind: 'photo' })]);
         return true;
       }
       const res = (dashboardItemsByKey.value as ReadonlyMap<string, FolderItem>).get(key);
@@ -11425,6 +11451,9 @@ export default defineComponent({
       clearTypeAndTagFilters,
       sortMode,
       sortSyncSeq,
+      folderSortChosen,
+      folderAccent,
+      fileAccent,
       isMobileHeadroom,
       feedback,
       isBusy,

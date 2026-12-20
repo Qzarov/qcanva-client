@@ -2273,3 +2273,11 @@ body.resizing * {
   }
   .dashboard-selection-row .dashboard-selection-count { padding: 0 2px; }
 }
+
+.dashboard-view .subfolder-card[data-folder-opens]:not([data-selected], .is-drop-target, :focus-visible, :hover) {
+  border-color: color-mix(in srgb, var(--color-brands) var(--folder-heat), var(--ui-glass-border));
+}
+
+.dashboard-view :is(.canvas-card, .dashboard-recent-card, .subfolder-card)[data-file-opens]:not([data-selected], .is-drop-target, .is-dragging-group, :focus-visible, :hover) {
+  border-color: color-mix(in srgb, var(--color-brands) var(--file-heat), var(--ui-glass-border));
+}
