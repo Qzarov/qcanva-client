@@ -6,6 +6,7 @@
       :data-selected="isSelected(item) || undefined"
       :draggable="(isLoggedIn && !isCoarse) || undefined"
       class="canvas-card"
+      data-winter-snowdrift
       :class="{ 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes(selectionKey(item))) }"
       tabindex="0"
       @click="onCardClick($event, () => emit('open-canvas', item.slug || item.id))"
@@ -46,6 +47,7 @@
       :data-selected="isSelected(item) || undefined"
       :draggable="(isLoggedIn && !isCoarse) || undefined"
       class="canvas-card html-doc-card"
+      data-winter-snowdrift
       :class="{ 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes(selectionKey(item))) }"
       tabindex="0"
       @click="onCardClick($event, () => emit('open-html', item.slug || item.id))"
@@ -86,6 +88,7 @@
       :data-selected="isSelected(item) || undefined"
       :draggable="(isLoggedIn && !isCoarse) || undefined"
       class="canvas-card html-doc-card"
+      data-winter-snowdrift
       :class="{ 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes(selectionKey(item))) }"
       tabindex="0"
       @click="onCardClick($event, () => emit('open-text', item.slug || item.id))"

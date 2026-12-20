@@ -22,7 +22,7 @@
     <template v-if="snapshot.viewerMode === 'owner'" #banner>
       <div class="wl-banner" role="status" data-testid="wl-owner-banner">
         <span>{{ t('wlPublicOwnerBanner') }}</span>
-        <router-link :to="`/templates/${snapshot.id}`" data-testid="wl-open-edit">{{ t('wlOpenForEdit') }}</router-link>
+        <router-link :to="buildResourcePath('interactive-template', snapshot.id)" data-testid="wl-open-edit">{{ t('wlOpenForEdit') }}</router-link>
       </div>
     </template>
   </WishlistBoard>
@@ -42,6 +42,7 @@ import { useResourceImageTokens } from '../composables/useResourceImageTokens';
 import { useWishlistClaims } from '../composables/useWishlistClaims';
 import { useWishlistGuestActions } from '../composables/useWishlistGuestActions';
 import { toBoardItems, type BoardItem } from '../utils/wishlistBoard';
+import { buildResourcePath } from '../navigation/resourceUrls';
 
 /**
  * `/w/:token`: the public wishlist, open to anonymous visitors. A guest books and

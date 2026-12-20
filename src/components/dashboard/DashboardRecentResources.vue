@@ -10,6 +10,7 @@
       :data-selected="isSelected(item) || undefined"
       :draggable="(isLoggedIn && !isCoarse) || undefined"
       class="dashboard-recent-card"
+      :data-winter-snowdrift="recentViewMode === 'grid' ? '' : undefined"
       :class="{ 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes(selectionKey(item))) }"
       @click="onCardClick($event, item)"
       @dblclick.stop="emit('open', item)"

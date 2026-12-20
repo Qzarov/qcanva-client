@@ -1,14 +1,17 @@
 <template>
-  <div
-    class="gufp-backdrop"
+  <UiModal
+    ref="modalRef"
+    class="dashboard-modal gufp-dialog"
+    backdrop-class="gufp-backdrop"
+    :label="t('galleryUploadFolderPickerTitle')"
+    tabindex="-1"
     data-gallery-upload-folder-picker
-    @click.self="emit('close')"
-    @keydown.esc.stop.prevent="emit('close')"
+    @close="emit('close')"
   >
-    <div ref="dialogEl" class="gufp-dialog" role="dialog" aria-modal="true" tabindex="-1" :aria-label="t('galleryUploadFolderPickerTitle')">
-      <header class="gufp-head">
+    <div class="gufp-content">
+      <header class="dashboard-modal-head gufp-head">
         <h2 class="gufp-title">{{ t('galleryUploadFolderPickerTitle') }}</h2>
-        <button type="button" class="gufp-close" :aria-label="t('close')" data-gufp-close @click="emit('close')">
+        <button type="button" class="dashboard-modal-close gufp-close" :aria-label="t('close')" data-gufp-close @click="emit('close')">
           <X :size="18" aria-hidden="true" />
         </button>
       </header>
@@ -84,13 +87,13 @@
         </template>
       </div>
 
-      <footer class="gufp-foot">
-        <button type="button" class="gufp-btn" data-gufp-cancel @click="emit('close')">
+      <footer class="dashboard-modal-actions gufp-foot">
+        <button type="button" class="btn-ghost gufp-btn" data-gufp-cancel @click="emit('close')">
           {{ t('cancel') }}
         </button>
         <button
           type="button"
-          class="gufp-btn gufp-btn-primary"
+          class="btn-primary gufp-btn gufp-btn-primary"
           data-confirm-upload-folder
           :disabled="!selectedTarget"
           @click="confirmSelection"
@@ -99,15 +102,15 @@
         </button>
       </footer>
     </div>
-  </div>
+  </UiModal>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ChevronDown, ChevronRight, Cloud, Folder, X } from '@lucide/vue';
 import { yandexDisk, type YandexItem } from '../../api/yandexDisk';
-import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
+import UiModal from '../ui/UiModal.vue';
 import type { GalleryStorageFolder } from './GallerySidebar.vue';
 
 export type GalleryUploadDestination =
@@ -302,7 +305,7 @@ function confirmSelection(): void {
   emit('confirm', selectedTarget.value);
 }
 
-const dialogEl = ref<HTMLElement | null>(null);
+const modalRef = ref<{ root: HTMLElement | null } | null>(null);
 let previouslyFocused: HTMLElement | null = null;
 
 function onWindowKeydown(event: KeyboardEvent): void {
@@ -313,15 +316,9 @@ function onWindowKeydown(event: KeyboardEvent): void {
   }
 }
 
-let unregisterBack: (() => void) | null = null;
-
 onMounted(() => {
   previouslyFocused = document.activeElement as HTMLElement | null;
   window.addEventListener('keydown', onWindowKeydown, true);
-  unregisterBack = registerBackHandler(() => {
-    emit('close');
-    return true;
-  });
   if (props.yandexConnected && props.initialYandexPath !== null && props.initialYandexPath !== undefined) {
     const p = props.initialYandexPath || '/';
     selectedKey.value = `yandex:${p}`;
@@ -355,15 +352,15 @@ onMounted(() => {
     }
   }
   void nextTick(() => {
-    const selectedEl = dialogEl.value?.querySelector<HTMLElement>('.gufp-row.is-selected');
-    (selectedEl ?? dialogEl.value)?.focus?.();
+    const rootEl = modalRef.value?.root;
+    const selectedEl = rootEl?.querySelector<HTMLElement>('.gufp-row.is-selected');
+    const dialogEl = rootEl?.querySelector<HTMLElement>('.ui-modal');
+    (selectedEl ?? dialogEl)?.focus?.();
   });
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeydown, true);
-  unregisterBack?.();
-  unregisterBack = null;
   if (previouslyFocused && typeof previouslyFocused.focus === 'function' && document.contains(previouslyFocused)) {
     previouslyFocused.focus();
   }
@@ -372,44 +369,33 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.gufp-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(6, 10, 8, 0.62);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-.gufp-dialog {
-  width: 100%;
-  max-width: 440px;
-  max-height: 78vh;
+.gufp-content {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  border-radius: 16px;
-  background: var(--ui-glass-tint), var(--ui-surface-solid);
-  border: 1px solid var(--ui-glass-border);
-  box-shadow: var(--ui-shadow);
-  color: var(--ui-text);
+  min-width: 0;
+  min-height: 0;
 }
 .gufp-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px 12px 18px;
-  border-bottom: 1px solid var(--ui-border);
+  gap: 12px;
+  padding-bottom: 12px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--ui-modal-divider, var(--ui-border));
 }
 .gufp-title {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
+  color: var(--ui-text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .gufp-close {
+  flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -426,10 +412,42 @@ onBeforeUnmount(() => {
   color: var(--ui-text);
 }
 .gufp-body {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
   min-height: 160px;
+  max-height: min(52dvh, 420px);
+  overflow-x: hidden;
   overflow-y: auto;
-  padding: 10px 12px 14px;
+  padding: 2px 0 8px;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .gufp-body {
+    scrollbar-width: thin;
+    scrollbar-color: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36)) transparent;
+  }
+}
+.gufp-body::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.gufp-body::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.gufp-body::-webkit-scrollbar-track {
+  background: transparent;
+  margin-block: 6px;
+}
+.gufp-body::-webkit-scrollbar-corner {
+  background: transparent;
+}
+.gufp-body::-webkit-scrollbar-thumb {
+  background: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36));
+  border-radius: 999px;
+}
+.gufp-body::-webkit-scrollbar-thumb:hover {
+  background: var(--ui-modal-scrollbar-thumb-hover, rgba(68, 207, 110, 0.62));
 }
 .gufp-section-label {
   padding: 4px 8px 6px;
@@ -440,22 +458,29 @@ onBeforeUnmount(() => {
 .gufp-section-yandex {
   margin-top: 10px;
   padding-top: 10px;
-  border-top: 1px solid var(--ui-border);
+  border-top: 1px solid var(--ui-modal-divider, var(--ui-border));
 }
 .gufp-tree {
   list-style: none;
   margin: 0;
   padding: 0;
+  min-width: 0;
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 .gufp-row {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 6px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   min-height: 36px;
   padding-right: 10px;
+  overflow: hidden;
   border-radius: 9px;
   cursor: pointer;
   font-size: 13.5px;
@@ -492,13 +517,14 @@ onBeforeUnmount(() => {
   color: var(--ui-brand);
 }
 .gufp-name {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .gufp-loading {
+  flex: none;
   font-size: 11.5px;
   color: var(--ui-text-muted);
 }
@@ -506,13 +532,14 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--ui-border);
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ui-modal-divider, var(--ui-border));
 }
 .gufp-btn {
   padding: 8px 14px;
   border-radius: 9px;
-  border: 1px solid var(--ui-border);
+  border: 1px solid var(--ui-modal-border, var(--ui-border));
   background: var(--ui-glass-btn-bg);
   color: var(--ui-text);
   font: inherit;
@@ -524,8 +551,8 @@ onBeforeUnmount(() => {
 }
 .gufp-btn-primary {
   border-color: transparent;
-  background: var(--ui-brand);
-  color: var(--ui-brand-on);
+  background: var(--ui-modal-cta-bg, var(--ui-brand));
+  color: var(--ui-modal-cta-on, var(--ui-brand-on));
   font-weight: 600;
 }
 .gufp-btn:disabled {
@@ -539,16 +566,25 @@ onBeforeUnmount(() => {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
 }
-@media (max-width: 640px) {
-  .gufp-foot {
-    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .gufp-row,
   .gufp-btn,
   .gufp-close {
     transition: none;
+  }
+}
+</style>
+
+<style>
+.ui-modal-backdrop.gufp-backdrop {
+  z-index: 1100;
+}
+.ui-modal.gufp-dialog[data-gallery-upload-folder-picker] {
+  width: min(440px, 100%);
+}
+@media (max-width: 640px) {
+  .ui-modal.gufp-dialog[data-gallery-upload-folder-picker] {
+    width: 100%;
   }
 }
 </style>

@@ -222,6 +222,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     document.body.style.overflow = '';
     document.body.innerHTML = '';
   });
@@ -462,7 +463,7 @@ describe('dashboard sidebar navigation', () => {
     expect(wrapper.get('[data-headroom-bar]').text()).toContain('Archive');
   });
 
-  it('home is one feed: Recent, Folders, Shared, Interactive, Public in order, each capped with "Show all"', async () => {
+  it('home is one feed: Recent, Folders, Shared, Interactive (with Public hidden by default), each capped with "Show all"', async () => {
     withDefaultFolders();
     const doc = (i: number, owner = 'user-9', extra: Record<string, unknown> = {}) => ({
       id: `s-${owner}-${i}`, title: `Doc ${owner} ${i}`, ownerId: owner, visibility: 'private', ...extra,
@@ -476,14 +477,13 @@ describe('dashboard sidebar navigation', () => {
     await flushPromises();
 
     const order = wrapper.findAll('[data-feed-section]').map((el) => el.attributes('data-feed-section'));
-    // Interactive is empty, yet stays in the feed with its "+ Add" tile.
-    expect(order).toEqual(['recent', 'shared', 'interactive', 'public']);
+    // Interactive is empty, yet stays in the feed with its "+ Add" tile; Public is hidden by default (T-050).
+    expect(order).toEqual(['recent', 'shared', 'interactive']);
+    expect(wrapper.find('[data-feed-section="public"]').exists()).toBe(false);
     expect(wrapper.get('[data-feed-empty="interactive"]').text()).toBe('Add');
     const shared = wrapper.get('[data-feed-section="shared"]');
     const cards = (el: any) => el.findAll('.dash-grid > *').length;
     expect(cards(shared)).toBe(4);
-    expect(cards(wrapper.get('[data-feed-section="public"]'))).toBe(2);
-    expect(wrapper.find('[data-feed-section="public"] [data-feed-show-all]').exists()).toBe(false);
 
     const showAll = shared.get('[data-feed-show-all]');
     expect(showAll.text()).toContain('6');
@@ -497,6 +497,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   it('a Public card shows "edit", its folder with an icon in the date row, and no author', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     withDefaultFolders();
     vi.mocked(canvas.list).mockResolvedValueOnce({
       own: [],
@@ -557,6 +558,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   it('shows one row of cards per feed section and four rows of Public, sized to the grid', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     withDefaultFolders();
     const doc = (i: number, owner: string, extra: Record<string, unknown> = {}) => ({
       id: `r-${owner}-${i}`, title: `Doc ${owner} ${i}`, ownerId: owner, visibility: 'private', ...extra,
@@ -859,6 +861,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   it('lists my public doc in Public even though it sits in one of my folders, and filters Mine/Others', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     vi.mocked(resourceFolders.list).mockResolvedValue({
       own: [
         { id: 'folder-a', name: 'Work', role: 'owner', parentId: null, canvases: [], htmlDocuments: [], textDocuments: [{ id: 'doc-mine', title: 'My public doc', folderId: 'folder-a' }] },
@@ -895,6 +898,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   it('never leaves the feed for a section page, whatever the filters, from the sidebar or "Show all"', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     const doc = (i: number, owner: string, extra: Record<string, unknown> = {}) => ({
       id: `d-${owner}-${i}`, title: `Doc ${owner} ${i}`, ownerId: owner, visibility: 'private', tags: [{ name: 'work', color: '#888' }], ...extra,
     });
@@ -1016,6 +1020,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   it('keeps Public and its Mine/Others switch in the feed when "Mine" has nothing', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     vi.mocked(textDocuments.publicList).mockResolvedValueOnce({
       documents: [{ id: 'doc-theirs', title: 'Their public doc', ownerId: 'user-9', visibility: 'public' }],
     } as never);
@@ -1069,6 +1074,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   it('adds my own public resources to Public even when the server list (latest 100) left them out', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     vi.mocked(textDocuments.list).mockResolvedValue({
       documents: [
         { id: 'doc-old-public', title: 'Old public doc', ownerId: 'user-1', visibility: 'public' },
@@ -1110,6 +1116,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   it('does not list a resource twice when the server list already has my public doc', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     const mine = { id: 'doc-both', title: 'Listed twice?', ownerId: 'user-1', visibility: 'public' };
     vi.mocked(textDocuments.list).mockResolvedValue({ documents: [mine] } as never);
     vi.mocked(textDocuments.publicList).mockResolvedValue({ documents: [mine] } as never);
@@ -1125,6 +1132,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   it('keeps the Public heading to its title and switch without inline sort controls', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     const wrapper = mountDashboard();
     await flushPromises();
     await wrapper.get('[data-dashboard-section="public"]').trigger('click');
@@ -1276,6 +1284,7 @@ describe('dashboard sidebar navigation', () => {
   });
 
   it('keeps the remembered desktop collapsed state while opening and selecting in the mobile drawer', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     stubSidebarDesktopMedia(false);
     localStorage.setItem('qspace:sidebarCollapsed', '1');
     resetExplorerLayoutPrefs(false);
@@ -1368,6 +1377,10 @@ describe('DashboardView groups', () => {
     resetExplorerGroupDnd();
     useI18n().setLocale('en');
     withDefaultFolders();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it('opens the Add dialog from folder FAB/button, closes account menu, and renders 6 create tiles plus dropzone', async () => {
@@ -1524,6 +1537,7 @@ describe('DashboardView groups', () => {
   });
 
   it('moves public resources from their three-dot menu', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     vi.mocked(canvas.list).mockResolvedValueOnce({
       own: [],
       shared: [],
@@ -1708,6 +1722,7 @@ describe('DashboardView groups', () => {
   });
 
   it('shows resource type icons before card titles instead of type badges', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     vi.mocked(canvas.list).mockResolvedValueOnce({
       own: [],
       shared: [],
@@ -1750,6 +1765,7 @@ describe('DashboardView groups', () => {
   });
 
   it('filters public and shared resources by the selected file type', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     vi.mocked(canvas.list).mockResolvedValueOnce({
       own: [],
       shared: [{ id: 'shared-canvas', title: 'Shared canvas', tags: [] }],
@@ -2556,6 +2572,7 @@ describe('mobile Dashboard filters: Recent, folder counters, tag sheet', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     document.body.style.overflow = '';
     document.body.innerHTML = '';
   });

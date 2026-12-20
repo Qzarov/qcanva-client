@@ -857,3 +857,58 @@ export async function uploadImage(file: File): Promise<{ key: string; url: strin
   }
   return res.json();
 }
+
+export type DriveResolvePathTargetKind =
+  | 'root'
+  | 'folder'
+  | 'text_document'
+  | 'canvas'
+  | 'html'
+  | 'template'
+  | 'file'
+  | null;
+
+export interface DriveResolvePathBreadcrumb {
+  id: string;
+  name: string;
+}
+
+export interface DriveResolvePathCandidate {
+  id: string;
+  kind: string;
+  name: string;
+}
+
+export interface DriveResolvePathResponse {
+  found: boolean;
+  namespace: string;
+  targetKind: DriveResolvePathTargetKind;
+  folderId: string | null;
+  fileId: string | null;
+  resourceId: string | null;
+  slug: string | null;
+  canonicalPath: string | null;
+  breadcrumbs: DriveResolvePathBreadcrumb[];
+  ambiguousCandidates?: DriveResolvePathCandidate[];
+}
+
+/**
+ * Resolves a hierarchical Q Space URL path (`/home`, `/files/folder1/folder2`,
+ * `/files/folder1/file.md`) via the Hub's path resolver endpoint.
+ * Returns `null` cleanly when the Hub feature flag is disabled (HTTP 404).
+ */
+export async function resolveDrivePath(path: string): Promise<DriveResolvePathResponse | null> {
+  const normalized = path.trim();
+  if (!normalized) return null;
+  try {
+    return await request<DriveResolvePathResponse>(
+      `/drive/resolve-path?path=${encodeURIComponent(normalized)}`,
+      { skipAuthRedirect: true },
+    );
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 404 || error.status === 400)) {
+      return null;
+    }
+    throw error;
+  }
+}

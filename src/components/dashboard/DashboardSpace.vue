@@ -110,7 +110,7 @@
           <button type="button" class="dash-empty-reset" @click="resetFilters">{{ t('resetFilters') }}</button>
         </div>
         <div v-else-if="!visibleFolders.length && !shown.length && effectiveLoaded" class="dash-grid">
-          <button v-if="atAlbumRoot && canAdd && !space.sources.length" type="button" class="dashboard-add-tile" data-space-empty @click.stop="startAdd($event)">
+          <button v-if="atAlbumRoot && canAdd && !space.sources.length" type="button" class="dashboard-add-tile" data-winter-snowdrift data-space-empty @click.stop="startAdd($event)">
             <span class="dashboard-add-tile-label"><Plus :size="18" aria-hidden="true" />{{ t('add') }}</span>
           </button>
           <p v-else class="dash-empty" data-space-empty>{{ t('noFolderItems') }}</p>
@@ -141,6 +141,7 @@
               role="button"
               tabindex="0"
               class="subfolder-card"
+              data-winter-snowdrift
               :class="{ 'is-drop-target': dropTargetFolderKey === folder.key }"
               :data-space-folder="folder.id"
               :data-select-key="folder.key"
@@ -184,6 +185,7 @@
             <article
               v-if="isDocument(item)"
               class="canvas-card html-doc-card"
+              data-winter-snowdrift
               role="button"
               tabindex="0"
               :draggable="!isCoarse"
@@ -227,6 +229,7 @@
             <article
               v-else
               class="canvas-card folder-file-card"
+              data-winter-snowdrift
               :class="{ 'has-preview': formatPreviews || withPicture(item), 'is-markdown-doc': isMarkdown(item) }"
               role="button"
               tabindex="0"

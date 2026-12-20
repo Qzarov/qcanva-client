@@ -112,6 +112,9 @@ describe('PublicWishlistView', () => {
     expect(wrapper.get('[data-testid="wl-open-edit"]').attributes('href')).toBe('/templates/t1');
     expect(wrapper.find('[data-testid="wl-book"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="wl-fab"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="wl-add-tile"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="wl-top-add"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="wl-topbar-add"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="wl-spoil-eye"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="wl-back"]').exists()).toBe(false);
   });

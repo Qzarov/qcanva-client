@@ -327,24 +327,7 @@
       </div>
 
       <template #footer>
-        <div class="sb-mode-switch-wrap">
-          <svg class="sidebar-snowbank" viewBox="0 0 264 22" preserveAspectRatio="none" aria-hidden="true">
-            <g fill="#aed3ed">
-              <path d="M0 9Q7 4 16 7C20 1 37 1 43 9Q53 6 59 13Q70 10 79 16Q87 15 96 20C88 22 70 20 59 21Q50 22 41 20C27 19 15 23 0 21Z"/>
-              <path d="M114 20Q119 15 127 17Q133 11 142 17Q149 16 154 20Q141 22 129 20Z"/>
-              <path d="M185 20Q194 16 202 17Q209 11 220 14Q226 6 237 10Q246 3 256 7Q260 5 264 6V21Q249 19 237 21Q224 22 214 20Q196 22 185 20Z"/>
-            </g>
-            <g fill="#f5fbff">
-              <path d="M0 8Q8 3 16 6C21 0 36 0 43 8Q54 5 59 12Q69 9 79 15Q88 14 96 20Q88 18 78 19Q69 16 59 18Q51 20 40 17C26 15 13 21 0 17Z"/>
-              <path d="M114 20Q119 14 127 16Q133 10 142 16Q149 15 154 20C138 17 133 19 114 20Z"/>
-              <path d="M185 20Q194 15 202 16Q209 10 220 13Q226 5 237 9Q246 2 256 6Q260 4 264 5V16Q252 15 241 18Q230 19 218 17Q206 19 199 18Z"/>
-              <circle cx="102" cy="17" r="1.4" />
-              <circle cx="109" cy="19" r=".8" />
-              <circle cx="177" cy="15" r="1.3" />
-              <circle cx="171" cy="19" r="1.7" />
-              <circle cx="65" cy="7" r="1" />
-            </g>
-          </svg>
+        <div class="sb-mode-switch-wrap" data-winter-snowdrift>
           <div
             class="sb-mode-switch"
             role="tablist"
@@ -413,6 +396,7 @@
 <script lang="ts">
 export const SIDEBAR_FILES_PER_FOLDER_LIMIT = 8;
 export const SIDEBAR_FILES_EXPAND_STEP = 20;
+export const SHOW_PUBLIC_SECTION = import.meta.env.VITE_QSPACE_PUBLIC_SECTION_ENABLED === '1';
 </script>
 
 <script setup lang="ts">
@@ -474,6 +458,7 @@ import {
 } from '../../dashboard/navigation';
 import { displayFileName, isMarkdownFile } from '../../dashboard/thumb-kinds';
 import { isFolderWritable } from '../../dashboard/folder-paths';
+import { isPublicSectionEnabled } from '../../navigation/publicSectionFlag';
 import AccountMenu from '../AccountMenu.vue';
 import ResourceIcon from '../ResourceIcon.vue';
 import SharedSidebarShell from '../SharedSidebarShell.vue';
@@ -1247,6 +1232,7 @@ const visibleRows = computed<TreeRow[]>(() => {
     });
   }
 
+  const showPublicSection = isPublicSectionEnabled();
   const publicLabel = sidebarNav
     ? (locale.value === 'ru' ? 'Публичные материалы' : 'Public resources')
     : t('public');
@@ -1264,7 +1250,7 @@ const visibleRows = computed<TreeRow[]>(() => {
     draggable: false,
     sectionKind: 'public',
   };
-  if (!sidebarNav && firstOpen) rows.push(publicRow);
+  if (showPublicSection && !sidebarNav && firstOpen) rows.push(publicRow);
 
   if (sidebarNav || firstOpen) {
     const storageLabel = sidebarNav ? 'Q Storage' : t('explorerHomeFolder');
@@ -1490,7 +1476,7 @@ const visibleRows = computed<TreeRow[]>(() => {
     }
   }
 
-  if (sidebarNav) rows.push(publicRow);
+  if (showPublicSection && sidebarNav) rows.push(publicRow);
   return rows;
 });
 
@@ -2869,7 +2855,6 @@ defineExpose({
   box-shadow: none !important;
 }
 
-.sidebar-snowbank,
 .sidebar-ice,
 .sidebar-sprig {
   display: none;
@@ -2920,33 +2905,20 @@ defineExpose({
   margin-top: 21px;
 }
 
-.winter-dashboard .sidebar-snowbank {
-  display: block;
-  position: absolute;
-  inset: auto 0 100%;
-  width: 100%;
-  height: 22px;
-  pointer-events: none;
-  filter: drop-shadow(0 1px 1px #548ab64d);
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .winter-dashboard .sidebar-sprig,
-  .winter-dashboard .sidebar-ice,
-  .winter-dashboard .sidebar-snowbank {
+  .winter-dashboard .sidebar-ice {
     transition: opacity 420ms ease;
   }
 
   html[data-winter-motion='leaving'] .winter-dashboard .sidebar-sprig,
-  html[data-winter-motion='leaving'] .winter-dashboard .sidebar-ice,
-  html[data-winter-motion='leaving'] .winter-dashboard .sidebar-snowbank {
+  html[data-winter-motion='leaving'] .winter-dashboard .sidebar-ice {
     opacity: 0;
   }
 
   @starting-style {
     .winter-dashboard .sidebar-sprig,
-    .winter-dashboard .sidebar-ice,
-    .winter-dashboard .sidebar-snowbank {
+    .winter-dashboard .sidebar-ice {
       opacity: 0;
     }
   }

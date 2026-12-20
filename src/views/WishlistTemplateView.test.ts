@@ -94,7 +94,7 @@ describe('WishlistTemplateView', () => {
     api.reorder.mockRejectedValue(new Error('x'));
     const wrapper = mountView();
     await flushPromises();
-    await wrapper.findAll('[data-testid="wl-move-down"]')[0]!.trigger('click');
+    await wrapper.findAll('[data-testid="wl-card"]')[0]!.trigger('keydown', { key: 'ArrowDown', altKey: true });
     expect(api.reorder).toHaveBeenCalledWith('t1', ['b', 'a']);
     await flushPromises();
     expect(wrapper.findAll('[data-testid="wl-card"]').map((c) => c.attributes('data-item-id'))).toEqual(['a', 'b']);
@@ -104,7 +104,9 @@ describe('WishlistTemplateView', () => {
     api.get.mockResolvedValue(snapshot('edit'));
     const wrapper = mountView();
     await flushPromises();
-    expect(wrapper.find('[data-testid="wl-fab"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="wl-fab"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="wl-add-tile"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="wl-top-add"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="wl-spoil-eye"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="wl-share"]').exists()).toBe(true);
   });
@@ -130,6 +132,8 @@ describe('WishlistTemplateView', () => {
     const wrapper = mountView();
     await flushPromises();
     expect(wrapper.find('[data-testid="wl-fab"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="wl-add-tile"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="wl-top-add"]').exists()).toBe(false);
     await wrapper.get('[data-testid="wl-book"]').trigger('click');
     const name = document.querySelector('[data-testid="reserve-name"]') as HTMLInputElement;
     name.value = 'Катя';
@@ -235,9 +239,9 @@ describe('WishlistTemplateView', () => {
     await flushPromises();
 
     // First reorder: ['b', 'a']
-    await wrapper.findAll('[data-testid="wl-move-down"]')[0]!.trigger('click');
+    await wrapper.findAll('[data-testid="wl-card"]')[0]!.trigger('keydown', { key: 'ArrowDown', altKey: true });
     // Second reorder before first settles: ['a', 'b']
-    await wrapper.findAll('[data-testid="wl-move-down"]')[0]!.trigger('click');
+    await wrapper.findAll('[data-testid="wl-card"]')[0]!.trigger('keydown', { key: 'ArrowDown', altKey: true });
     reject1(new Error('old reorder'));
     await flushPromises();
     expect(wrapper.findAll('[data-testid="wl-card"]').map((c) => c.attributes('data-item-id'))).toEqual(['a', 'b']);

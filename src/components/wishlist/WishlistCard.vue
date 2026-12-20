@@ -1,133 +1,445 @@
 <template>
   <article
+    ref="cardRef"
     class="wl-card"
-    :class="{ 'is-hot': item.priority === 'high', 'is-taken': taken, 'is-dragging': dragging }"
+    :class="{
+      'has-media': Boolean(imageSrc),
+      'is-hot': isHot,
+      'is-taken': taken,
+      'is-reorderable': reorderable,
+      'is-dragging': dragging,
+    }"
+    data-winter-frost
+    data-winter-snowdrift
     data-testid="wl-card"
     :data-item-id="item.id"
-    :draggable="reorderable"
-    @dragstart="reorderable && emit('drag-start')"
-    @dragover="reorderable && $event.preventDefault()"
-    @drop.prevent="reorderable && emit('drop')"
-    @dragend="emit('drag-end')"
+    :tabindex="canEdit ? 0 : undefined"
+    @pointerdown="onPointerDown"
+    @click="onCardClick"
+    @dblclick="onCardDblClick"
+    @keydown="onCardKeydown"
   >
+    <!-- Hanging Christmas glass bauble layers: back glass (z:5) -> WebGL flame (z:6) -> front glass + hanger (z:7) -->
+    <div class="wl-bauble-back" aria-hidden="true" />
+    <canvas ref="flameCanvasRef" class="wl-flame-canvas" aria-hidden="true" />
+    <div class="wl-bauble-front" aria-hidden="true">
+      <svg class="wl-bauble-hanger" viewBox="0 0 18 14" aria-hidden="true">
+        <circle cx="9" cy="1.8" r="1.6" fill="#f3dd9e" stroke="#8b6724" stroke-width="0.6" />
+        <line x1="9" y1="3.2" x2="9" y2="6.1" stroke="#e5c882" stroke-width="1.2" stroke-linecap="round" />
+        <circle cx="9" cy="7.3" r="1.7" fill="none" stroke="#f5dfa2" stroke-width="1.1" />
+        <path
+          d="M4.3 12.1 L4.9 8.9 C5.0 8.4, 5.5 8.2, 6.1 8.2 L11.9 8.2 C12.5 8.2, 13.0 8.4, 13.1 8.9 L13.7 12.1 C12.1 11.3, 10.6 11.0, 9.0 11.0 C7.4 11.0, 5.9 11.3, 4.3 12.1 Z"
+          fill="url(#bauble-gold-cap)"
+          stroke="#8b6724"
+          stroke-width="0.55"
+        />
+        <path
+          class="wl-bauble-snow"
+          d="M1.2 13.3 C2.5 10.9, 4.8 10.3, 6.8 10.8 C7.6 9.7, 10.4 9.7, 11.2 10.8 C13.2 10.3, 15.5 10.9, 16.8 13.3 C14.5 12.1, 11.8 11.6, 9.0 11.6 C6.2 11.6, 3.5 12.1, 1.2 13.3 Z"
+          fill="#ffffff"
+        />
+      </svg>
+      <span class="wl-lantern-frost-base" />
+    </div>
+
     <div v-if="imageSrc" class="wl-card-media">
       <img :src="imageSrc" :alt="item.title" loading="lazy" draggable="false" @error="emit('image-error')" />
     </div>
-    <div class="wl-card-corners" :class="{ 'is-over-photo': imageSrc }">
-      <div>
+
+    <!-- Top-left bauble flame trigger (owner/editor only) -->
+    <button
+      v-if="canEdit"
+      type="button"
+      class="wl-corner-flame-btn"
+      :class="isHot ? 'is-hot-on' : 'wl-hover-action'"
+      data-testid="wl-hot-toggle"
+      :aria-pressed="isHot"
+      :aria-label="t('wlHotToggle')"
+      :title="isHot ? t('wlFlamePopTitle') : t('wlFlameIgniteTitle')"
+      @click="onToggleHot"
+    >
+      <span class="wl-corner-cold-hint" aria-hidden="true">
+        <svg class="wl-bauble-hanger" viewBox="0 0 18 14" aria-hidden="true">
+          <circle cx="9" cy="1.8" r="1.6" fill="#f3dd9e" stroke="#8b6724" stroke-width="0.6" />
+          <line x1="9" y1="3.2" x2="9" y2="6.1" stroke="#e5c882" stroke-width="1.2" stroke-linecap="round" />
+          <circle cx="9" cy="7.3" r="1.7" fill="none" stroke="#f5dfa2" stroke-width="1.1" />
+          <path
+            d="M4.3 12.1 L4.9 8.9 C5.0 8.4, 5.5 8.2, 6.1 8.2 L11.9 8.2 C12.5 8.2, 13.0 8.4, 13.1 8.9 L13.7 12.1 C12.1 11.3, 10.6 11.0, 9.0 11.0 C7.4 11.0, 5.9 11.3, 4.3 12.1 Z"
+            fill="url(#bauble-gold-cap)"
+            stroke="#8b6724"
+            stroke-width="0.55"
+          />
+          <path
+            class="wl-bauble-snow"
+            d="M1.2 13.3 C2.5 10.9, 4.8 10.3, 6.8 10.8 C7.6 9.7, 10.4 9.7, 11.2 10.8 C13.2 10.3, 15.5 10.9, 16.8 13.3 C14.5 12.1, 11.8 11.6, 9.0 11.6 C6.2 11.6, 3.5 12.1, 1.2 13.3 Z"
+            fill="#ffffff"
+          />
+        </svg>
+        <svg class="wl-corner-cold-glyph" viewBox="0 0 24 24">
+          <path
+            class="fg-outer"
+            d="M12 2.2C9.2 6.0 5.6 9.0 5.6 13.7C5.6 17.8 8.5 20.8 12 20.8C15.5 20.8 18.4 17.8 18.4 13.7C18.4 10.2 16.4 7.5 14.5 5.5C14.3 7.3 13.3 8.4 12.4 8.8C12.9 6.5 12.8 4.2 12 2.2Z"
+          />
+          <path
+            class="fg-mid"
+            d="M12 7.6C10.1 10.0 8.1 11.9 8.1 14.7C8.1 17.2 9.8 19.1 12 19.1C14.2 19.1 15.9 17.2 15.9 14.7C15.9 12.3 14.0 10.1 12 7.6Z"
+          />
+          <ellipse class="fg-core" cx="12" cy="15.9" rx="2.2" ry="2.7" />
+        </svg>
+      </span>
+    </button>
+
+    <!-- Top-right corner controls (owner spoil eye or guest reservation badge) -->
+    <div v-if="canReveal || (!canEdit && mine)" class="wl-card-corners">
+      <div class="wl-corner-group">
         <button
-          v-if="canEdit"
+          v-if="canReveal"
           type="button"
-          class="wl-hot-toggle"
-          :class="{ 'is-on': item.priority === 'high' }"
-          data-testid="wl-hot-toggle"
-          :aria-pressed="item.priority === 'high'"
-          :aria-label="t('wlHotToggle')"
-          @click="emit('toggle-hot')"
-        ><span aria-hidden="true">🔥</span><span v-if="item.priority === 'high'">{{ t('wlHotToggle') }}</span></button>
-        <span v-else-if="item.priority === 'high'" class="wl-badge is-hot">🔥 {{ t('wlHotToggle') }}</span>
-        <span v-else-if="!imageSrc" class="wl-badge"><Gift :size="13" aria-hidden="true" />{{ t('wlGiftPill') }}</span>
-      </div>
-      <div>
-        <button v-if="canReveal" type="button" class="wl-spoil-eye" data-testid="wl-spoil-eye" :aria-label="t('wlSpoilEye')" :title="t('wlSpoilEye')" @click="emit('spoil')">
+          class="wl-icon-pill is-circle wl-hover-action"
+          data-testid="wl-spoil-eye"
+          :aria-label="t('wlSpoilEye')"
+          :title="t('wlSpoilEye')"
+          @click="onSpoil"
+        >
           <Eye :size="16" aria-hidden="true" />
         </button>
-        <span v-else-if="mine" class="wl-badge is-mine"><Check :size="13" aria-hidden="true" />{{ t('wlYourBooking') }}</span>
+        <span v-else-if="mine" class="wl-tag-pill is-mine">
+          <Check :size="13" aria-hidden="true" />
+          <span>{{ t('wlYourBooking') }}</span>
+        </span>
       </div>
     </div>
 
-    <div class="wl-card-body" :class="{ 'has-corners-above': !imageSrc }">
-      <div class="wl-card-titlerow">
-        <h2 class="wl-card-title">{{ item.title }}</h2>
-        <span v-if="reorderable" class="wl-card-order">
-          <button type="button" class="wl-order-btn" data-testid="wl-move-up" :disabled="first" :aria-label="`${t('wlMoveUp')}: ${item.title}`" @click="emit('move', -1)">
-            <ChevronUp :size="16" aria-hidden="true" />
+    <div class="wl-card-body">
+      <h2 class="wl-card-title">
+        <span v-if="!imageSrc" class="wl-corner-wedge" aria-hidden="true" />{{ item.title }}
+      </h2>
+
+      <a
+        v-if="itemHref"
+        class="wl-store-chip wl-store-link"
+        :href="itemHref"
+        target="_blank"
+        rel="noopener noreferrer nofollow"
+        @click.stop
+      >
+        <span>{{ hostOf(itemHref) }}</span>
+        <ExternalLink :size="12" aria-hidden="true" />
+      </a>
+
+      <template v-if="item.description">
+        <template v-if="isLongDesc">
+          <div
+            ref="descBoxRef"
+            class="wl-desc-collapse"
+            :class="{ 'is-expanded': descExpanded }"
+            :style="descCollapseStyle"
+            @transitionend="onDescTransitionEnd"
+          >
+            <p class="wl-card-desc"><WishlistRichText :text="item.description" /></p>
+          </div>
+          <button
+            type="button"
+            class="wl-desc-more-btn"
+            :class="{ 'is-expanded': descExpanded }"
+            data-testid="wl-desc-more"
+            :aria-expanded="descExpanded"
+            @click="toggleDescExpand"
+          >
+            <span>{{ descExpanded ? t('wlShowLess') : t('wlShowMore') }}</span>
+            <ChevronDown :size="13" aria-hidden="true" />
           </button>
-          <button type="button" class="wl-order-btn" data-testid="wl-move-down" :disabled="last" :aria-label="`${t('wlMoveDown')}: ${item.title}`" @click="emit('move', 1)">
-            <ChevronDown :size="16" aria-hidden="true" />
-          </button>
+        </template>
+        <p v-else class="wl-card-desc"><WishlistRichText :text="item.description" /></p>
+      </template>
+
+      <div v-if="item.allowMultiple || (mode === 'guest' && item.reservations.length)" class="wl-meta-row">
+        <span v-if="item.allowMultiple" class="wl-tag-pill">{{ t('wlMultiPill') }}</span>
+        <span v-if="item.allowMultiple && mode === 'guest' && item.reservations.length" class="wl-tag-pill">
+          {{ t('wlTakingCount') }}: {{ item.reservations.length }}
         </span>
+        <template v-if="mode === 'guest' && item.reservations.length">
+          <span
+            v-for="r in item.reservations"
+            :key="r.id"
+            class="wl-tag-pill wl-booker"
+            :class="{ 'is-mine': r.isMine }"
+          >
+            {{ r.isMine ? `${t('wlYou')} (${r.guestName})` : r.guestName }}<template v-if="r.guestNote"> · {{ r.guestNote }}</template>
+          </span>
+        </template>
       </div>
 
-      <div v-if="itemHref" class="wl-card-meta">
-        <a class="wl-store-link" :href="itemHref" target="_blank" rel="noopener noreferrer nofollow">
-          <span>{{ hostOf(itemHref) }}</span>
-          <ExternalLink :size="12" aria-hidden="true" />
-        </a>
-      </div>
-      <p v-if="item.description" class="wl-card-desc"><WishlistRichText :text="item.description" /></p>
-
-      <div v-if="item.allowMultiple" class="wl-card-meta">
-        <span class="wl-pill">{{ t('wlMultiPill') }}</span>
-        <span v-if="mode === 'guest' && item.reservations.length" class="wl-pill">{{ t('wlTakingCount') }}: {{ item.reservations.length }}</span>
-      </div>
-      <div v-if="mode === 'guest' && item.reservations.length" class="wl-bookers">
-        <span v-for="r in item.reservations" :key="r.id" class="wl-booker" :class="{ 'is-mine': r.isMine }">
-          {{ r.isMine ? `${t('wlYou')} (${r.guestName})` : r.guestName }}<template v-if="r.guestNote"> · {{ r.guestNote }}</template>
-        </span>
-      </div>
-
-      <div v-if="reveal" class="wl-reveal" data-testid="wl-reveal-box" role="status">
+      <div v-if="reveal" class="wl-reveal-box" data-testid="wl-reveal-box" role="status">
         <div class="wl-reveal-head">
           <strong>{{ reveal.scope === 'status' ? t('wlRevealStatusHead') : t('wlRevealWhoHead') }}</strong>
-          <button type="button" class="wl-reveal-hide" data-testid="wl-reveal-hide" @click="emit('hide-reveal')">{{ t('wlHide') }}</button>
+          <button
+            type="button"
+            class="wl-reveal-hide"
+            data-testid="wl-reveal-hide"
+            @click.stop="emit('hide-reveal')"
+          >
+            {{ t('wlHide') }}
+          </button>
         </div>
         <template v-if="reveal.scope === 'status'">
           <span>{{ reveal.reserved ? `${t('wlRevealYes')} (${reveal.count})` : t('wlRevealNone') }}</span>
         </template>
         <template v-else-if="reveal.reservations.length">
-          <span v-for="(r, index) in reveal.reservations" :key="index"><strong>{{ r.guestName }}</strong><template v-if="r.guestNote"> — «{{ r.guestNote }}»</template></span>
+          <span v-for="(r, idx) in reveal.reservations" :key="idx">
+            <strong>{{ r.guestName }}</strong><template v-if="r.guestNote"> — «{{ r.guestNote }}»</template>
+          </span>
         </template>
         <span v-else>{{ t('wlRevealNone') }}</span>
       </div>
 
-      <div v-if="canEdit || mode === 'guest'" class="wl-card-foot">
-        <div v-if="canEdit" class="wl-foot-row" data-testid="wl-owner-foot">
-          <button type="button" class="wl-mini-btn" data-testid="wl-edit" @click="emit('edit')"><Pencil :size="14" aria-hidden="true" /><span>{{ t('wlEdit') }}</span></button>
-          <button type="button" class="wl-mini-btn" data-testid="wl-fulfil" @click="emit('fulfill')"><Check :size="14" aria-hidden="true" /><span>{{ t('wlFulfil') }}</span></button>
-          <button type="button" class="wl-mini-btn is-danger" data-testid="wl-delete" @click="emit('remove')"><Trash2 :size="14" aria-hidden="true" /><span>{{ t('wlDelete') }}</span></button>
+      <div v-if="canEdit" class="wl-owner-bar wl-hover-action" data-testid="wl-owner-foot">
+        <span class="wl-dblclick-hint">{{ t('wlDblClickHint') }}</span>
+        <div class="wl-owner-btns">
+          <button
+            type="button"
+            class="wl-ghost-btn"
+            data-testid="wl-fulfil"
+            :title="t('wlFulfil')"
+            @click="onFulfill"
+          >
+            <Check :size="13" aria-hidden="true" />
+            <span>{{ t('wlFulfil') }}</span>
+          </button>
+          <button
+            type="button"
+            class="wl-ghost-btn is-danger"
+            data-testid="wl-delete"
+            :aria-label="t('wlDelete')"
+            :title="t('wlDelete')"
+            @click="onRemove"
+          >
+            <Trash2 :size="13" aria-hidden="true" />
+          </button>
         </div>
-        <div v-else class="wl-foot-row">
-          <button v-if="mine" type="button" class="wl-cta is-danger" data-testid="wl-unbook" @click="emit('unbook', mine.id)">{{ t('wlUnbook') }}</button>
-          <button v-else-if="taken" type="button" class="wl-cta is-muted" data-testid="wl-taken" disabled>{{ t('wlTaken') }}</button>
-          <button v-else type="button" class="wl-cta" data-testid="wl-book" @click="emit('book')"><Gift :size="16" aria-hidden="true" /><span>{{ t('wlBook') }}</span></button>
-        </div>
+      </div>
+
+      <div v-else-if="mode === 'guest'" class="wl-guest-foot">
+        <button
+          v-if="mine"
+          type="button"
+          class="wl-cta is-danger"
+          data-testid="wl-unbook"
+          @click.stop="emit('unbook', mine.id)"
+        >
+          {{ t('wlUnbook') }}
+        </button>
+        <button
+          v-else-if="taken"
+          type="button"
+          class="wl-cta is-muted"
+          data-testid="wl-taken"
+          disabled
+        >
+          {{ t('wlTaken') }}
+        </button>
+        <button
+          v-else
+          type="button"
+          class="wl-cta"
+          data-testid="wl-book"
+          @click.stop="emit('book')"
+        >
+          <Gift :size="16" aria-hidden="true" />
+          <span>{{ t('wlBook') }}</span>
+        </button>
       </div>
     </div>
   </article>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
-import { Check, ChevronDown, ChevronUp, ExternalLink, Eye, Gift, Pencil, Trash2 } from '@lucide/vue';
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { Check, ChevronDown, ExternalLink, Eye, Gift, Trash2 } from '@lucide/vue';
+import { COARSE_POINTER, matchesMedia } from '../../composables/layoutMedia';
 import { useI18n } from '../../composables/useI18n';
+import { WISHLIST_FIRE_KEY } from '../../composables/useWishlistFireShader';
 import { hostOf, safeHttpUrl, type BoardItem, type WishlistRevealView } from '../../utils/wishlistBoard';
 import WishlistRichText from './WishlistRichText.vue';
 
 /**
- * One wish. Emits only; the board owns the state (reveal box, drag order, modals).
+ * One wish card with hanging glass bauble, WebGL fire canvas, smooth description unroll,
+ * strict hover-only owner controls, and keyboard/pointer interaction hooks.
  */
-const props = defineProps<{
-  item: BoardItem;
-  mode: 'owner' | 'guest';
-  canEdit: boolean;
-  canReveal: boolean;
-  imageSrc: string;
-  reveal: WishlistRevealView | null;
-  reorderable: boolean;
-  first: boolean;
-  last: boolean;
-  dragging: boolean;
-}>();
-const emit = defineEmits<{
-  'toggle-hot': []; spoil: []; edit: []; fulfill: []; remove: []; move: [dir: -1 | 1];
-  book: []; unbook: [reservationId: string]; 'hide-reveal': []; 'image-error': [];
-  'drag-start': []; drop: []; 'drag-end': [];
-}>();
-const { t } = useI18n();
+const props = withDefaults(
+  defineProps<{
+    item: BoardItem;
+    index?: number;
+    mode: 'owner' | 'guest';
+    canEdit: boolean;
+    canReveal: boolean;
+    imageSrc: string;
+    reveal: WishlistRevealView | null;
+    reorderable: boolean;
+    dragging: boolean;
+    suppressClick?: () => boolean;
+  }>(),
+  {
+    index: 0,
+    suppressClick: undefined,
+  },
+);
 
+const emit = defineEmits<{
+  'toggle-hot': [];
+  spoil: [];
+  edit: [];
+  fulfill: [];
+  remove: [];
+  move: [dir: -1 | 1];
+  book: [];
+  unbook: [reservationId: string];
+  'hide-reveal': [];
+  'image-error': [];
+  'pointer-drag-start': [event: PointerEvent, cardEl: HTMLElement];
+}>();
+
+const { t } = useI18n();
+const fire = inject(WISHLIST_FIRE_KEY, null);
+
+const cardRef = ref<HTMLElement | null>(null);
+const flameCanvasRef = ref<HTMLCanvasElement | null>(null);
+const descBoxRef = ref<HTMLElement | null>(null);
+
+const isHot = computed(() => props.item.priority === 'high');
 const itemHref = computed(() => safeHttpUrl(props.item.url));
 const mine = computed(() => props.item.reservations.find((r) => r.isMine) ?? null);
-/** A single-gift wish somebody else has reserved. */
-const taken = computed(() => props.mode === 'guest' && !props.item.allowMultiple && props.item.reservations.length > 0 && !mine.value);
+const taken = computed(
+  () => props.mode === 'guest' && !props.item.allowMultiple && props.item.reservations.length > 0 && !mine.value,
+);
+
+const isLongDesc = computed(() => {
+  const desc = props.item.description || '';
+  return desc.length > 140 || desc.split('\n').length > 3;
+});
+const descExpanded = ref(false);
+const descMaxHeight = ref<string | undefined>(undefined);
+const descCollapseStyle = computed(() => (descMaxHeight.value ? { maxHeight: descMaxHeight.value } : undefined));
+
+watch(
+  () => [props.item.id, isLongDesc.value],
+  () => {
+    descExpanded.value = false;
+    descMaxHeight.value = undefined;
+  },
+);
+
+function blurOnMouse(e: MouseEvent) {
+  if (e.detail > 0) {
+    (e.currentTarget as HTMLButtonElement | null)?.blur();
+  }
+}
+
+function toggleDescExpand(e: MouseEvent) {
+  e.stopPropagation();
+  blurOnMouse(e);
+  const box = descBoxRef.value;
+  const willExpand = !descExpanded.value;
+  if (!box) {
+    descExpanded.value = willExpand;
+    descMaxHeight.value = willExpand ? '900px' : '70px';
+    return;
+  }
+
+  const fullH = box.scrollHeight > 0 ? box.scrollHeight : 900;
+  if (willExpand) {
+    box.style.maxHeight = '70px';
+    void box.offsetHeight;
+    descExpanded.value = true;
+    descMaxHeight.value = `${Math.max(fullH, 70)}px`;
+  } else {
+    box.style.maxHeight = `${Math.max(fullH, 70)}px`;
+    void box.offsetHeight;
+    descExpanded.value = false;
+    descMaxHeight.value = '70px';
+  }
+}
+
+function onDescTransitionEnd(e: TransitionEvent) {
+  if (e.propertyName === 'max-height' && descExpanded.value) {
+    descMaxHeight.value = 'none';
+  }
+}
+
+function onToggleHot(e: MouseEvent) {
+  e.stopPropagation();
+  blurOnMouse(e);
+  emit('toggle-hot');
+}
+
+function onSpoil(e: MouseEvent) {
+  e.stopPropagation();
+  blurOnMouse(e);
+  emit('spoil');
+}
+
+function onFulfill(e: MouseEvent) {
+  e.stopPropagation();
+  blurOnMouse(e);
+  emit('fulfill');
+}
+
+function onRemove(e: MouseEvent) {
+  e.stopPropagation();
+  blurOnMouse(e);
+  emit('remove');
+}
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  return Boolean((target as HTMLElement | null)?.closest('button, a, input, textarea'));
+}
+
+function onPointerDown(e: PointerEvent) {
+  if (!props.reorderable || e.button !== 0 || isInteractiveTarget(e.target)) return;
+  if (!cardRef.value) return;
+  emit('pointer-drag-start', e, cardRef.value);
+}
+
+function onCardClick(e: MouseEvent) {
+  if (!props.canEdit || isInteractiveTarget(e.target)) return;
+  if (props.suppressClick?.()) return;
+  if (matchesMedia(COARSE_POINTER)) {
+    emit('edit');
+  }
+}
+
+function onCardDblClick(e: MouseEvent) {
+  if (!props.canEdit || isInteractiveTarget(e.target)) return;
+  emit('edit');
+}
+
+function onCardKeydown(e: KeyboardEvent) {
+  if (!props.canEdit || e.target !== e.currentTarget) return;
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    emit('edit');
+  } else if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowUp')) {
+    e.preventDefault();
+    emit('move', -1);
+  } else if (e.altKey && (e.key === 'ArrowRight' || e.key === 'ArrowDown')) {
+    e.preventDefault();
+    emit('move', 1);
+  }
+}
+
+onMounted(() => {
+  if (fire && cardRef.value) {
+    fire.registerCard(props.item.id, cardRef.value, flameCanvasRef.value, isHot.value, props.index);
+  }
+});
+
+watch(isHot, (nextHot) => {
+  fire?.syncCardHot(props.item.id, nextHot);
+});
+
+onBeforeUnmount(() => {
+  if (fire && cardRef.value) {
+    fire.unregisterCard(props.item.id, cardRef.value);
+  }
+});
 </script>

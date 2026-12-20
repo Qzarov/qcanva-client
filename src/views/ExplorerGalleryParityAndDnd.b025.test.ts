@@ -463,7 +463,7 @@ describe('B-025..B-028 Explorer/Gallery parity, PhotoViewer unification, focus t
     expect(resourceFolders.move).toHaveBeenCalledWith('folder-qdisk', 'interactive-template', 'board-1');
   });
 
-  it('5) renders Russian sidebar labels Домашняя, Поделились со мной, Публичные, Облака without English remnants', async () => {
+  it('5) renders Russian sidebar labels Домашняя, Поделились со мной, Облака (and Публичные when enabled) without English remnants', async () => {
     const wrapper = mountDashboard();
     await flushPromises();
     await nextTick();
@@ -471,12 +471,22 @@ describe('B-025..B-028 Explorer/Gallery parity, PhotoViewer unification, focus t
     const sidebarText = wrapper.get('[data-unified-tree]').text();
     expect(sidebarText).toContain('Домашняя');
     expect(sidebarText).toContain('Поделились со мной');
-    expect(sidebarText).toContain('Публичные');
+    expect(sidebarText).not.toContain('Публичные');
     expect(sidebarText).toContain('Облака');
     expect(sidebarText).not.toMatch(/\bhome\b/);
     expect(sidebarText).not.toMatch(/\bshared\b/);
     expect(sidebarText).not.toMatch(/\bpublic\b/);
     expect(sidebarText).not.toContain('Clouds');
     expect(sidebarText).not.toContain('Доступные мне');
+
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
+    try {
+      const publicWrapper = mountDashboard();
+      await flushPromises();
+      await nextTick();
+      expect(publicWrapper.get('[data-unified-tree]').text()).toContain('Публичные');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

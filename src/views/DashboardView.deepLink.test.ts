@@ -323,14 +323,16 @@ describe('DashboardView private direct-link deep-linking', () => {
 
   afterEach(() => { vi.unstubAllEnvs(); });
 
-  it('keeps public materials on Home without the public page flag', async () => {
+  it('keeps public materials on Home without the public page flag when public section is enabled', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     vi.stubEnv('VITE_QSPACE_PUBLIC_PAGE_ENABLED', undefined);
     const wrapper = mountDashboard({});
     await flushPromises();
     expect(wrapper.find('#feed-public').exists()).toBe(true);
   });
 
-  it('opens a persistent public page and returns to Home on browser back', async () => {
+  it('opens a persistent public page and returns to Home on browser back when public section is enabled', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     vi.stubEnv('VITE_QSPACE_PUBLIC_PAGE_ENABLED', '1');
     const wrapper = mountDashboard({ section: 'public' });
     await flushPromises();
