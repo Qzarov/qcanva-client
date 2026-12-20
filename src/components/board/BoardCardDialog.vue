@@ -1,12 +1,18 @@
 <template>
-  <div class="board-dialog-backdrop" role="presentation" @mousedown.self="emit('close')">
-    <section class="board-card-dialog" role="dialog" aria-modal="true" aria-label="Карточка доски">
+  <UiModal
+    class="board-card-dialog"
+    backdrop-class="board-dialog-backdrop"
+    :backdrop-attrs="{ role: 'presentation' }"
+    label="Карточка доски"
+    :body-scroll="false"
+    @close="emit('close')"
+  >
       <header class="board-card-dialog__header">
         <h2>{{ readOnly ? 'Карточка' : 'Редактирование карточки' }}</h2>
         <button type="button" class="board-dialog-close" aria-label="Закрыть" @click="emit('close')">×</button>
       </header>
 
-      <div class="board-card-dialog__body">
+      <div class="board-card-dialog__body ui-modal-scroll">
         <!-- A card that stands for a text document: named after it, opens it, can be unlinked. -->
         <div v-if="card.documentId" class="board-field board-field--wide board-card-document" data-testid="card-document">
           <span>Документ</span>
@@ -124,14 +130,14 @@
           Сохранить
         </button>
       </footer>
-    </section>
-  </div>
+  </UiModal>
 </template>
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import { FileText } from '@lucide/vue';
 import type { BoardCard, BoardChecklistItem, BoardLabel, BoardOperation, BoardParticipant } from '../../boards/types';
+import UiModal from '../ui/UiModal.vue';
 
 type Participant = BoardParticipant;
 type DirtyCardField = 'title' | 'description' | 'dueAt' | 'labelIds' | 'assignee';
@@ -429,15 +435,13 @@ function createId(prefix: string): string {
 .board-card-document__row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .board-card-document__row > svg { flex:none; color:var(--ui-text-secondary); }
 .board-card-document__row > strong { flex:1 1 140px; min-width:0; overflow-wrap:anywhere; font-size:14px; }
-.board-dialog-backdrop { position:fixed; z-index:90; inset:0; display:grid; place-items:center; padding:20px; background:var(--ui-overlay); backdrop-filter:blur(3px); }
-.board-card-dialog { display:flex; flex-direction:column; width:min(680px, 100%); max-height:min(820px, calc(100vh - 40px)); overflow:hidden; border:1px solid var(--ui-border); border-radius:15px; background:var(--ui-surface-elevated); color:var(--ui-text); box-shadow:var(--ui-shadow); }
 .board-card-dialog__header,.board-card-dialog__footer { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:16px 20px; border-color:var(--ui-border); }
 .board-card-dialog__header { border-bottom:1px solid var(--ui-border); }
 .board-card-dialog__footer { justify-content:flex-end; border-top:1px solid var(--ui-border); }
 .board-card-dialog__header h2 { margin:0; font-size:18px; }
 .board-dialog-close { width:30px; height:30px; border:0; border-radius:7px; background:transparent; color:var(--ui-text-secondary); font-size:22px; cursor:pointer; }
 .board-dialog-close:hover { background:var(--ui-surface-subtle); color:var(--ui-text); }
-.board-card-dialog__body { display:grid; grid-template-columns:1fr 1fr; gap:17px; overflow-y:auto; padding:20px; }
+.board-card-dialog__body { flex:1 1 auto; min-height:0; display:grid; grid-template-columns:1fr 1fr; gap:17px; overflow-y:auto; padding:20px; }
 .board-field { display:grid; gap:6px; min-width:0; color:var(--ui-text-secondary); font-size:12px; }
 .board-field--wide,.board-label-picker,.board-card-dialog__assignee,.board-checklist { grid-column:1 / -1; }
 .board-field input,.board-field textarea,.board-field select,.board-checklist input { box-sizing:border-box; width:100%; padding:9px 10px; border:1px solid var(--ui-border); border-radius:7px; background:var(--ui-surface-subtle); color:var(--ui-text); font:inherit; }
@@ -467,4 +471,17 @@ function createId(prefix: string): string {
 .board-button--danger { border-color:var(--ui-danger); background:var(--ui-danger); color:var(--ui-danger-on); }
 .board-card-dialog__delete { margin-right:auto; }
 @media (max-width:600px) { .board-card-dialog__body,.board-card-dialog__assignee { grid-template-columns:1fr; } .board-card-dialog__assignee>* { grid-column:1; } }
+</style>
+
+<style>
+.ui-modal.board-card-dialog {
+  width: min(680px, 100%);
+  max-height: min(820px, calc(100vh - 40px));
+}
+@media (max-width: 640px) {
+  .ui-modal.board-card-dialog {
+    width: 100%;
+    max-height: 88dvh;
+  }
+}
 </style>

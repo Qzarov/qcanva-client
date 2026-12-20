@@ -8,7 +8,7 @@
     @keydown.capture="onAppKeydownCapture"
     @click="closeCardMenu"
   >
-    <WinterSnowfall v-if="isHomeFeed && winterVisible && !addDialog.open" home />
+    <WinterSnowfall v-if="winterVisible" home />
     <div
       v-if="drawerSwipe.isDragging.value && !mobileSidebarOpen"
       class="drawer-swipe-scrim"

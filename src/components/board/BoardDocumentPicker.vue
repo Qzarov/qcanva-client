@@ -1,6 +1,12 @@
 <template>
-  <div class="board-doc-backdrop" role="presentation" @mousedown.self="emit('close')">
-    <section class="board-doc-picker" role="dialog" aria-modal="true" aria-label="Документ на доску" @keydown.esc.prevent.stop="emit('close')">
+  <UiModal
+    class="board-doc-picker"
+    backdrop-class="board-doc-backdrop"
+    :backdrop-attrs="{ role: 'presentation' }"
+    label="Документ на доску"
+    @close="emit('close')"
+  >
+    <div class="board-doc-picker__inner">
       <header>
         <h2>Документ на доску</h2>
         <button type="button" class="board-doc-close" aria-label="Закрыть" @click="emit('close')">×</button>
@@ -18,7 +24,7 @@
 
       <p v-if="loading" class="board-doc-note">Загружаем документы…</p>
       <p v-else-if="loadError" class="board-doc-note board-doc-note--error" role="alert">Не удалось загрузить список документов.</p>
-      <ul v-else class="board-doc-list" aria-label="Документы">
+      <ul v-else class="board-doc-list ui-modal-scroll" aria-label="Документы">
         <li v-for="doc in shown" :key="doc.id">
           <button type="button" :data-doc-id="doc.id" :disabled="busy" @click="emit('pick', doc)">
             <FileText :size="16" aria-hidden="true" />
@@ -35,16 +41,16 @@
         <button type="submit" class="board-doc-create" data-testid="board-doc-create" :disabled="busy || !newTitle.trim()">Создать и добавить</button>
       </form>
       <p v-if="createError" class="board-doc-note board-doc-note--error" role="alert">{{ createError }}</p>
-    </section>
-  </div>
+    </div>
+  </UiModal>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { FileText } from '@lucide/vue';
 import { textDocuments } from '../../api/client';
-import { useBackHandler } from '../../composables/useBackHandler';
 import { isCoarsePointer } from '../../composables/pointer';
+import UiModal from '../ui/UiModal.vue';
 
 /**
  * Picks the text document a new board card stands for: one of the user's
@@ -101,15 +107,13 @@ onMounted(async () => {
   }
 });
 onBeforeUnmount(() => previousFocus?.isConnected && previousFocus.focus());
-useBackHandler(() => { emit('close'); return true; });
 </script>
 
 <style scoped>
-.board-doc-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, .45); }
 /* minmax(0, 1fr): a long document name must be cut, not widen the dialog. */
-.board-doc-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; width: min(460px, 100%); max-height: 86dvh; box-sizing: border-box; padding: 20px; border-radius: 16px; border: 1px solid var(--ui-border); background: var(--ui-surface-solid); color: var(--ui-text); box-shadow: var(--ui-glass-shadow); }
-.board-doc-picker header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.board-doc-picker h2 { margin: 0; font-size: 18px; }
+.board-doc-picker__inner { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+h2 { margin: 0; font-size: 18px; }
 .board-doc-close { width: 32px; height: 32px; border: 1px solid var(--ui-glass-border); border-radius: 8px; background: var(--ui-glass-btn-bg); color: var(--ui-text-secondary); font-size: 18px; line-height: 1; cursor: pointer; }
 .board-doc-close:hover { background: var(--ui-glass-btn-hover); color: var(--ui-text); }
 .board-doc-search, .board-doc-new input { width: 100%; min-width: 0; box-sizing: border-box; min-height: 40px; padding: 8px 10px; font: inherit; font-size: 16px; color: var(--ui-text); border: 1px solid var(--ui-border); border-radius: 8px; background: var(--ui-surface-subtle); outline: none; }
@@ -128,5 +132,21 @@ useBackHandler(() => { emit('close'); return true; });
 @media (max-width: 520px) {
   .board-doc-new { grid-template-columns: minmax(0, 1fr); }
   .board-doc-list button { min-height: 44px; }
+}
+</style>
+
+<style>
+.ui-modal-backdrop.board-doc-backdrop {
+  z-index: 1000;
+}
+.ui-modal.board-doc-picker {
+  width: min(460px, 100%);
+  max-height: 86dvh;
+}
+@media (max-width: 640px) {
+  .ui-modal.board-doc-picker {
+    width: 100%;
+    max-height: 88dvh;
+  }
 }
 </style>

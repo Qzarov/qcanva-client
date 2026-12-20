@@ -235,7 +235,7 @@ describe('dashboard sidebar navigation', () => {
     expect(wrapper.get('[data-sidebar-brand-home]').text()).toBe('Q');
   });
 
-  it('shares winter settings with Add and limits background snow to the home feed', async () => {
+  it('keeps background snow active across all sections and open dialogs while winter is enabled', async () => {
     const wrapper = mountDashboard();
     await flushPromises();
     const hasHomeSnow = () => wrapper.findAllComponents(WinterSnowfall).some((snow) => snow.props('home'));
@@ -244,8 +244,8 @@ describe('dashboard sidebar navigation', () => {
 
     expect(hasHomeSnow()).toBe(true);
     await openAdd();
-    expect(hasHomeSnow()).toBe(false);
-    expect(wrapper.findAllComponents(WinterSnowfall)).toHaveLength(1);
+    expect(hasHomeSnow()).toBe(true);
+    expect(wrapper.findAllComponents(WinterSnowfall).length).toBeGreaterThanOrEqual(2);
     await wrapper.get('.winter-toggle').trigger('click');
     expect(wrapper.get('.dashboard-view').classes()).not.toContain('winter-dashboard');
     expect(wrapper.findComponent(WinterSnowfall).exists()).toBe(false);
@@ -255,12 +255,17 @@ describe('dashboard sidebar navigation', () => {
     await openAdd();
     await wrapper.get('.winter-toggle').trigger('click');
     expect(wrapper.get('.dashboard-view').classes()).toContain('winter-dashboard');
+    expect(hasHomeSnow()).toBe(true);
     await closeAdd();
     expect(hasHomeSnow()).toBe(true);
     await wrapper.get('[data-dashboard-section="shared"]').trigger('click');
     await flushPromises();
     expect(wrapper.get('.dashboard-view').classes()).toContain('winter-dashboard');
-    expect(hasHomeSnow()).toBe(false);
+    expect(hasHomeSnow()).toBe(true);
+    await wrapper.get('[data-dashboard-section="trash"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('.dashboard-view').classes()).toContain('winter-dashboard');
+    expect(hasHomeSnow()).toBe(true);
     localStorage.removeItem('qcanva.winterTheme');
   });
 

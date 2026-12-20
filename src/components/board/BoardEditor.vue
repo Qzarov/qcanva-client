@@ -117,13 +117,16 @@
       @close="documentColumnId = null"
     />
 
-    <div
+    <UiModal
       v-if="columnPendingRemoval"
-      class="board-delete-backdrop"
-      role="presentation"
-      @mousedown.self="columnPendingRemoval = null"
+      class="board-delete-dialog"
+      backdrop-class="board-delete-backdrop"
+      :backdrop-attrs="{ role: 'presentation' }"
+      :label="`Удалить колонку «${columnPendingRemoval.title}»?`"
+      data-testid="column-delete-dialog"
+      @close="columnPendingRemoval = null"
     >
-      <section class="board-delete-dialog" role="dialog" aria-modal="true" data-testid="column-delete-dialog">
+      <div class="board-delete-dialog__content">
         <h2>Удалить колонку «{{ columnPendingRemoval.title }}»?</h2>
         <p>В колонке {{ cardsInColumn(columnPendingRemoval.id).length }} карточек. Выберите, что с ними сделать.</p>
         <label v-if="otherColumns.length">
@@ -145,8 +148,8 @@
             Удалить вместе с карточками
           </button>
         </div>
-      </section>
-    </div>
+      </div>
+    </UiModal>
   </section>
 </template>
 
@@ -158,6 +161,7 @@ import type { BoardCard, BoardColumn as BoardColumnData, BoardData, BoardOperati
 import BoardCardDialog from './BoardCardDialog.vue';
 import BoardColumn from './BoardColumn.vue';
 import BoardDocumentPicker, { type PickedDocument } from './BoardDocumentPicker.vue';
+import UiModal from '../ui/UiModal.vue';
 
 type Participant = BoardParticipant;
 type DragPayload = { kind: 'card'; id: string } | { kind: 'column'; id: string };
@@ -564,14 +568,23 @@ function createId(prefix: string): string {
 .board-editor__new-column { display:grid; flex:0 0 260px; gap:8px; padding:10px; border:1px dashed var(--ui-border); border-radius:12px; background:var(--ui-surface); }
 .board-editor__new-column input { padding:9px; border:1px solid var(--ui-border); border-radius:7px; background:var(--ui-surface-subtle); color:var(--ui-text); }
 .board-editor__new-column button { padding:9px; border:0; border-radius:7px; background:var(--ui-brand); color:var(--ui-brand-on); font-weight:650; cursor:pointer; }
-.board-delete-backdrop { position:fixed; z-index:95; inset:0; display:grid; place-items:center; padding:20px; background:var(--ui-overlay); }
-.board-delete-dialog { width:min(510px, 100%); padding:22px; border:1px solid var(--ui-border); border-radius:14px; background:var(--ui-surface-elevated); color:var(--ui-text); box-shadow:var(--ui-shadow); }
-.board-delete-dialog h2 { margin:0 0 8px; font-size:18px; }
-.board-delete-dialog p { margin:0 0 18px; color:var(--ui-text-secondary); font-size:13px; }
-.board-delete-dialog label { display:grid; gap:6px; color:var(--ui-text-secondary); font-size:12px; }
-.board-delete-dialog select { padding:9px; border:1px solid var(--ui-border); border-radius:7px; background:var(--ui-surface-subtle); color:var(--ui-text); }
+.board-delete-dialog__content h2 { margin:0 0 8px; font-size:18px; }
+.board-delete-dialog__content p { margin:0 0 18px; color:var(--ui-text-secondary); font-size:13px; }
+.board-delete-dialog__content label { display:grid; gap:6px; color:var(--ui-text-secondary); font-size:12px; }
+.board-delete-dialog__content select { padding:9px; border:1px solid var(--ui-border); border-radius:7px; background:var(--ui-surface-subtle); color:var(--ui-text); }
 .board-delete-dialog__actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:20px; }
 .board-button { padding:9px 12px; border:1px solid var(--ui-border); border-radius:8px; background:var(--ui-surface-subtle); color:var(--ui-text); cursor:pointer; }
 .board-button--ghost { background:transparent; }
 .board-button--danger { border-color:var(--ui-danger); background:var(--ui-danger); color:var(--ui-danger-on); }
+</style>
+
+<style>
+.ui-modal.board-delete-dialog {
+  width: min(510px, 100%);
+}
+@media (max-width: 640px) {
+  .ui-modal.board-delete-dialog {
+    width: 100%;
+  }
+}
 </style>
