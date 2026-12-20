@@ -386,6 +386,34 @@ describe('DashboardView Spaces multi-selection and bulk move', () => {
     expect((viewerWrapper.vm as any).bulkDeleteCount).toBe(0);
   });
 
+  it.each(['0', '1'])('only bulk deletes owned folders outside Spaces with feedback flag %s', async flag => {
+    vi.stubEnv('VITE_QSPACE_DELETE_FEEDBACK_ENABLED', flag);
+    try {
+      const wrapper = await openSpace('owner');
+      const vm = wrapper.vm as any;
+      vm.selectedKeys = ['folder:folder-a', 'folder:folder-b'];
+      expect(vm.bulkDeleteCount).toBe(0);
+      vm.selectDashboardSection({ kind: 'home' });
+      await flushPromises();
+      vm.selectedKeys = ['folder:folder-a', 'folder:folder-b', 'folder:unknown'];
+      expect(vm.bulkDeleteCount).toBe(flag === '1' ? 2 : 0);
+      expect(vm.multiselectCanDelete).toBe(flag === '1');
+      const pending = vm.bulkDelete();
+      await nextTick();
+      if (flag === '1') {
+        expect(currentAppDialog.value?.message).toMatch(/2.*(содержимое|contents)/);
+        currentAppDialog.value!.settle(true);
+      }
+      await pending;
+      expect(resourceFolders.delete).toHaveBeenCalledTimes(flag === '1' ? 2 : 0);
+      expect(resourceFolders.delete).not.toHaveBeenCalledWith('unknown');
+      expect(textDocuments.delete).not.toHaveBeenCalled();
+      expect(interactiveTemplates.delete).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('bulk deletes only own QCanva items in a Space and reloads the Space', async () => {
     const wrapper = await openSpace('owner');
     await wrapper.get('[data-space-item="q:text-document:doc-1"]').trigger('click', { ctrlKey: true });

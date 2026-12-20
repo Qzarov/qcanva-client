@@ -1,0 +1,51 @@
+/* Keep native focus and dismissal timing. Individual transform properties
+   leave positioning transforms intact and expire after the entrance. */
+@keyframes qs-scrim-in {
+  from { opacity: 0; }
+}
+@keyframes qs-dialog-in {
+  from { opacity: 0; translate: 0 12px; scale: .975; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Picker transitions and touch sheets have their own motion and drag logic. */
+  :root[data-popup-motion="on"] :is(
+    .dashboard-modal-backdrop:not(.ui-modal-backdrop, [data-yandex-picker], [data-space-folder-dialog], [data-space-filter-backdrop]),
+    .app-dialog-backdrop, .ump-backdrop,
+    .access-request-backdrop, .upload-conflict-backdrop, .shortcuts-backdrop,
+    .fd-backdrop, .fpd-backdrop, .rd-backdrop, .gufp-backdrop, .ml-prop-backdrop,
+    .board-dialog-backdrop, .board-delete-backdrop, .board-doc-backdrop,
+    .dnd-coins-backdrop, .dnd-rest-backdrop, .dnd-hp-backdrop, .dnd-link-backdrop
+  ) {
+    animation: qs-scrim-in 210ms ease-out;
+  }
+
+  :root[data-popup-motion="on"] dialog[open]::backdrop {
+    animation: qs-scrim-in 210ms ease-out;
+  }
+  :root[data-popup-motion="on"] :is(
+    dialog[open], .app-dialog, .ump-dialog, .access-request-dialog,
+    .upload-conflict-dialog, .shortcuts-panel, .template-picker,
+    .fd-dialog, .fpd-dialog, .rd-dialog, .gufp-dialog, .ml-prop-dialog,
+    .board-card-dialog, .board-delete-dialog, .board-doc-picker,
+    .dnd-coins-dialog, .dnd-rest-dialog, .dnd-hp-dialog, .dnd-link-dialog
+  ),
+  :root[data-popup-motion="on"] .dashboard-modal-backdrop:not(.ui-modal-backdrop, [data-yandex-picker], [data-space-folder-dialog], [data-space-filter-backdrop]) > .dashboard-modal {
+    animation: qs-dialog-in 300ms cubic-bezier(.2, .72, .22, 1);
+  }
+
+  /* Keep the share panel's distinct desktop and mobile keyframes. */
+  :root[data-popup-motion="on"] .usp-panel {
+    animation-duration: 300ms;
+  }
+
+  @media (min-width: 641px) {
+    :root[data-popup-motion="on"] :is(.ui-modal-backdrop, .drive-properties-backdrop) {
+      animation: qs-scrim-in 210ms ease-out;
+    }
+    :root[data-popup-motion="on"] :is(.ui-modal, .drive-properties-dialog) {
+      animation: qs-dialog-in 300ms cubic-bezier(.2, .72, .22, 1);
+    }
+  }
+}

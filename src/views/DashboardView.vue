@@ -156,7 +156,7 @@
     <ExplorerHeadroomBar
       v-else-if="activeSection.kind !== 'gallery'"
       ref="headroomBarRef"
-      :headroom-hidden="headroomHidden"
+      :headroom-hidden="headroomHidden && !topSelectionOpen"
       :elevated="headroomElevated"
       :view-mode="explorerViewMode"
       :album-view-mode="albumViewMode"
@@ -237,10 +237,71 @@
       </template>
     </ExplorerHeadroomBar>
 
+    <Transition name="selection-slot" :css="topSelectionEnabled">
+      <div
+        v-if="!topSelectionEnabled || topSelectionOpen"
+        :class="topSelectionEnabled ? 'dashboard-selection-slot' : 'selection-pass-through'"
+      >
+        <div :class="topSelectionEnabled ? 'dashboard-selection-clip' : 'selection-pass-through'">
+          <div :class="topSelectionEnabled ? 'dashboard-selection-row' : 'selection-pass-through'">
+            <Transition name="dashboard-selection-bar">
+              <DashboardSelectionBar
+                v-if="showMobileSelectionBar"
+                :selected-count="selectedKeys.length"
+                :selected-size="selectedSize"
+                :all-on-screen-selected="allOnScreenSelected"
+                :can-move="selectionBarCanMove"
+                :can-share="true"
+                :can-add-to-album="selectionBarCanAddToAlbum"
+                :bulk-delete-count="bulkDeleteCount"
+                :is-busy="isBusy"
+                :download-busy="Boolean(downloadStatus)"
+                @clear="clearSelection"
+                @select-all="selectAllOnScreen"
+                @share="onSelectionBarShare"
+                @add-to-album="openAddSelectionToAlbum"
+                @move="openBulkMoveModal"
+                @download="bulkDownload"
+                @delete="bulkDelete"
+              />
+            </Transition>
+            <FloatingMultiselectBar
+              v-if="isLoggedIn && activeSection.kind !== 'gallery'"
+              :open="selectedKeys.length > 1 && !showMobileSelectionBar"
+              :count="selectedKeys.length"
+              :inline="topSelectionEnabled"
+              :x="!topSelectionEnabled && multiselectBar.anchored ? multiselectBar.x : null"
+              :y="!topSelectionEnabled && multiselectBar.anchored ? multiselectBar.y : null"
+              :busy="isBusy"
+              :can-move="multiselectCanMove"
+              :can-album="multiselectCanAlbum"
+              :can-remove-from-album="multiselectCanRemoveFromAlbum"
+              :can-share="multiselectCanShare"
+              :can-favorite="multiselectCanFavorite"
+              :is-favorite="multiselectAllFavorite"
+              :can-download="multiselectCanDownload"
+              :can-delete="multiselectCanDelete"
+              :albums="multiselectAlbums"
+              @move="onMultiselectMove"
+              @add-to-album="onMultiselectAddToAlbum"
+              @remove-from-album="onMultiselectRemoveFromAlbum"
+              @share="onMultiselectShare"
+              @toggle-favorite="onMultiselectToggleFavorite"
+              @download="onMultiselectDownload"
+              @delete="onMultiselectDelete"
+              @clear="clearSelection"
+              @close="onCloseMultiselectBar"
+            />
+          </div>
+        </div>
+      </div>
+    </Transition>
+
     <main
       ref="dashboardMain"
       class="app-main dashboard"
       :class="{
+        'with-selection-slot': topSelectionEnabled && isLoggedIn && activeSection.kind !== 'gallery',
         'app-main-gallery': isLoggedIn && activeSection.kind === 'gallery',
         'is-pinch-zoom-surface': explorerGridPinchEnabled,
       }"
@@ -303,6 +364,7 @@
       data-dashboard-view="recent"
       data-feed-section="recent"
     >
+      <TeamBanners v-if="teamBannersEnabled" :locale="locale" />
       <template v-if="favoriteTiles.length">
         <div id="feed-favorites" class="dash-section-head dashboard-recent-folders-head" data-feed-section="favorites">
           <h2>{{ t('explorerFavorites') }}</h2>
@@ -1058,7 +1120,7 @@
       </section>
 
       <div
-        v-if="showPublicSection && (activeSection.kind === 'public' || isHomeFeed)"
+        v-if="showPublicSection && (activeSection.kind === 'public' || (isHomeFeed && !publicPageEnabled))"
         :id="isHomeFeed ? 'feed-public' : undefined"
         class="dash-section"
         :class="{ 'dashboard-feed-section': isHomeFeed }"
@@ -1162,27 +1224,6 @@
         data-gallery-fab-upload-input
         @change="onGalleryFabUploadInputChange"
       />
-      <Transition name="dashboard-selection-bar">
-        <DashboardSelectionBar
-          v-if="showMobileSelectionBar"
-          :selected-count="selectedKeys.length"
-          :selected-size="selectedSize"
-          :all-on-screen-selected="allOnScreenSelected"
-          :can-move="selectionBarCanMove"
-          :can-share="true"
-          :can-add-to-album="selectionBarCanAddToAlbum"
-          :bulk-delete-count="bulkDeleteCount"
-          :is-busy="isBusy"
-          :download-busy="Boolean(downloadStatus)"
-          @clear="clearSelection"
-          @select-all="selectAllOnScreen"
-          @share="onSelectionBarShare"
-          @add-to-album="openAddSelectionToAlbum"
-          @move="openBulkMoveModal"
-          @download="bulkDownload"
-          @delete="bulkDelete"
-        />
-      </Transition>
       <ExplorerMobileTabBar
         v-if="isLoggedIn && isAndroidApp"
         :active-activity="mobileTabActivity"
@@ -1273,33 +1314,6 @@
       @create-folder="onCtxMenuEmptyCreateFolder"
       @add="onCtxMenuEmptyAdd"
       @refresh="onCtxMenuEmptyRefresh"
-    />
-
-    <FloatingMultiselectBar
-      v-if="isLoggedIn && activeSection.kind !== 'gallery'"
-      :open="selectedKeys.length > 1 && !showMobileSelectionBar"
-      :count="selectedKeys.length"
-      :x="multiselectBar.anchored ? multiselectBar.x : null"
-      :y="multiselectBar.anchored ? multiselectBar.y : null"
-      :busy="isBusy"
-      :can-move="multiselectCanMove"
-      :can-album="multiselectCanAlbum"
-      :can-remove-from-album="multiselectCanRemoveFromAlbum"
-      :can-share="multiselectCanShare"
-      :can-favorite="multiselectCanFavorite"
-      :is-favorite="multiselectAllFavorite"
-      :can-download="multiselectCanDownload"
-      :can-delete="multiselectCanDelete"
-      :albums="multiselectAlbums"
-      @move="onMultiselectMove"
-      @add-to-album="onMultiselectAddToAlbum"
-      @remove-from-album="onMultiselectRemoveFromAlbum"
-      @share="onMultiselectShare"
-      @toggle-favorite="onMultiselectToggleFavorite"
-      @download="onMultiselectDownload"
-      @delete="onMultiselectDelete"
-      @clear="clearSelection"
-      @close="onCloseMultiselectBar"
     />
 
     <DriveFileProperties
@@ -1402,6 +1416,7 @@ import { markResourceOpened } from '../composables/useRecentResource';
 import * as vueRouter from 'vue-router';
 import { useRouter } from 'vue-router';
 import { accessRequests, canvas, getCurrentUser, htmlDocuments, interactiveTemplates, isAdmin, isAuthenticated, MAX_DESCRIPTION_LENGTH, recentResources as recentResourcesApi, refreshCurrentUserRole, resolveDrivePath, resourceFolders, tags, textDocuments, type ApiError, type InteractiveTemplate, type ResourceFolderSummary, type ResourceTag, type TextDocumentExternalSource } from '../api/client';
+import { prepareDeleteFeedback } from '../composables/deleteFeedback';
 import { isPublicSectionEnabled, SHOW_PUBLIC_SECTION } from '../navigation/publicSectionFlag';
 import {
   buildCloudPath,
@@ -1478,6 +1493,7 @@ import UnifiedSharePanel, { type UnifiedShareCloseSummary } from '../components/
 import DashboardToolbarControls from '../components/dashboard/DashboardToolbarControls.vue';
 import DashboardStatusOverlays from '../components/dashboard/DashboardStatusOverlays.vue';
 import DashboardSelectionBar from '../components/dashboard/DashboardSelectionBar.vue';
+import TeamBanners from '../components/dashboard/TeamBanners.vue';
 import DashboardRecentResources from '../components/dashboard/DashboardRecentResources.vue';
 import DashboardActiveSubfolders from '../components/dashboard/DashboardActiveSubfolders.vue';
 import DashboardFolderResourceGrid from '../components/dashboard/DashboardFolderResourceGrid.vue';
@@ -1706,6 +1722,7 @@ export default defineComponent({
     DashboardStatusOverlays,
     DashboardSelectionBar,
     DashboardRecentResources,
+    TeamBanners,
     DashboardActiveSubfolders,
     DashboardFolderResourceGrid,
     DashboardFeedResourceGrid,
@@ -2885,6 +2902,7 @@ export default defineComponent({
      * sections stay on it even when empty (or emptied by the filters, with a
      * note saying so), so the sidebar always has somewhere to scroll to.
      */
+    const publicPageEnabled = import.meta.env.VITE_QSPACE_PUBLIC_PAGE_ENABLED === '1';
     const isHomeFeed = computed(() => isLoggedIn && activeSection.value.kind === 'recent');
     type ExpandableFeedSection = 'shared' | 'interactive' | 'public';
     const expandedFeedSections = ref<ExpandableFeedSection[]>([]);
@@ -2934,7 +2952,8 @@ export default defineComponent({
       const sections: FeedSection[] = ['recent'];
       if (recentFolderTiles.value.length) sections.push('folders');
       if (spaceTiles.value.length) sections.push('spaces');
-      sections.push('shared', 'interactive', 'public');
+      sections.push('shared', 'interactive');
+      if (showPublicSection.value && !publicPageEnabled) sections.push('public');
       return sections;
     });
     const { activeFeedSection, scrollToFeedSection } = useDashboardFeedScrollSpy(feedNavSections);
@@ -3326,7 +3345,9 @@ export default defineComponent({
 
     const deleteInteractiveTemplate = async (template: InteractiveTemplate) => {
       if (!(await confirmDelete('deleteTemplateTitle', template.title))) return;
+      const feedback = prepareDeleteFeedback('interactive-template:' + template.id);
       await runAction('delete-interactive-template', () => interactiveTemplates.delete(template.id), 'Шаблон удалён');
+      feedback();
       forgetResourceTab('template', template.id);
       interactiveTemplateItems.value = interactiveTemplateItems.value.filter((item) => item.id !== template.id);
       await load({ showLoading: false });
@@ -3777,11 +3798,13 @@ export default defineComponent({
       closeCardMenu();
       const confirmed = await confirmDelete('deleteGroupTitle', folder.name, 'deleteGroupNote');
       if (!confirmed) return;
+      const feedback = prepareDeleteFeedback('folder:' + folder.id);
       await runAction(
         'delete-folder',
         () => resourceFolders.delete(folder.id),
         t('folderRemovedNamed').replace('{name}', folder.name),
       );
+      feedback();
       await load();
       galleryViewRef.value?.refresh?.({ clearSelection: false, invalidateFolders: true });
       gallerySidebarRef.value?.invalidateFolderFilesCache?.();
@@ -3885,7 +3908,9 @@ export default defineComponent({
       const title = canvasRecord.title?.trim() || t('untitled');
       const confirmed = await confirmDelete('deleteCanvasTitle', title);
       if (!confirmed) return;
+      const feedback = prepareDeleteFeedback('canvas:' + canvasRecord.id);
       await runAction('delete-canvas', () => canvas.delete(canvasRecord.id), t('deletedNamed').replace('{title}', title));
+      feedback();
       forgetResourceTab('canvas', canvasRecord.id);
       own.value = own.value.filter((c) => c.id !== canvasRecord.id);
       await load();
@@ -3895,7 +3920,9 @@ export default defineComponent({
       const title = doc.title?.trim() || t('untitledHtml');
       const confirmed = await confirmDelete('deleteHtmlDocumentTitle', title);
       if (!confirmed) return;
+      const feedback = prepareDeleteFeedback('html-document:' + doc.id);
       await runAction('delete-html-document', () => htmlDocuments.delete(doc.id), t('deletedNamed').replace('{title}', title));
+      feedback();
       forgetResourceTab('html', doc.id);
       await load();
     };
@@ -3904,7 +3931,9 @@ export default defineComponent({
       const title = doc.title?.trim() || t('untitledDocument');
       const confirmed = await confirmDelete('deleteDocumentTitle', title);
       if (!confirmed) return;
+      const feedback = prepareDeleteFeedback('text-document:' + doc.id);
       await runAction('delete-text-document', () => textDocuments.delete(doc.id), t('deletedNamed').replace('{title}', title));
+      feedback();
       forgetResourceTab('doc', doc.id);
       await load();
     };
@@ -4008,7 +4037,16 @@ export default defineComponent({
         ? spaceMovable.value.movable.length > 0 && folderOptions.value.length > 0
         : true
     ));
-    const bulkDeleteCount = computed(() => bulkDeletable.value.length + bulkDeletableDriveFiles.value.length + selectedYandexFiles.value.length);
+    const deletableFoldersOf = (keys: readonly string[]) => {
+      if (import.meta.env.VITE_QSPACE_DELETE_FEEDBACK_ENABLED !== '1' || activeSection.value.kind === 'space') return [];
+      const selected = new Set(keys);
+      return ownResourceFolders.value.filter((folder) =>
+        selected.has('folder:' + folder.id) && folder.role === 'owner' && !isTechnicalFolder(folder)
+        && (!folder.ownerId || folder.ownerId === currentUser.value?.id)
+      ).map(({ id }) => ({ type: 'folder' as const, id }));
+    };
+    const bulkFolders = computed(() => deletableFoldersOf(selectedKeys.value));
+    const bulkDeleteCount = computed(() => bulkFolders.value.length + bulkDeletable.value.length + bulkDeletableDriveFiles.value.length + selectedYandexFiles.value.length);
     /** The ticked files' total size, QCanva folders, Spaces and Yandex Disk alike. */
     const selectedSize = computed(() => (
       selectedDriveFiles.value.reduce((sum, file) => sum + (file.sizeBytes ?? 0), 0)
@@ -5065,6 +5103,11 @@ export default defineComponent({
       if (!isLoggedIn) return false;
       const query = router.currentRoute?.value?.query ?? {};
       const section = typeof query.section === 'string' ? query.section : '';
+      // Public is a persistent, bookmarkable page when enabled. Other section links are one-shot.
+      if (publicPageEnabled && showPublicSection.value && section === 'public') {
+        if (activeSection.value.kind !== 'public') selectDashboardSection({ kind: 'public' }, { skipUrlSync: true });
+        return true;
+      }
       const activity = typeof query.activity === 'string' ? query.activity : '';
       const mode = typeof query.mode === 'string' ? query.mode : '';
       const folder = typeof query.folder === 'string' ? query.folder : '';
@@ -5682,7 +5725,9 @@ export default defineComponent({
       });
       if (!confirmed) return;
       try {
+        const feedback = prepareDeleteFeedback();
         await driveApi.trashFile(cur.fileId);
+        feedback();
         const nextItems = state.items.filter((_, idx) => idx !== state.start);
         if (!nextItems.length) {
           mediaViewer.value = null;
@@ -6173,20 +6218,33 @@ export default defineComponent({
       return status.phase === 'pack' ? 95 : Math.round(status.done / Math.max(1, status.total) * 90);
     });
 
-    const { bulkDelete } = useDashboardBulkDelete<FolderItem, DriveItem, YandexItem>({
-      getItems: () => bulkDeletable.value,
+    const { bulkDelete } = useDashboardBulkDelete<FolderItem | { type: 'folder'; id: string }, DriveItem, YandexItem>({
+      getItems: () => [...bulkDeletable.value, ...bulkFolders.value],
+      getFeedbackKeys: (items, files, yandex) => {
+        const inSpace = activeSection.value.kind === 'space';
+        return [
+          ...items.map((item) => (inSpace ? 'q:' : '') + selectionKey(item)),
+          ...files.map((file) => (inSpace ? 'q:file:' : 'drive-file:') + file.id),
+          ...yandex.map((file) => 'yandex:' + file.path),
+        ];
+      },
       getDriveFiles: () => bulkDeletableDriveFiles.value,
       getYandexFiles: () => selectedYandexFiles.value,
-      getSkippedCount: () => selectedItems.value.length + selectedDriveFiles.value.length + selectedSpaceItems.value.length - bulkDeletable.value.length - bulkDeletableDriveFiles.value.length,
+      getSkippedCount: () => Math.max(0, selectedKeys.value.length - bulkDeleteCount.value),
       confirm: async ({ items, driveFiles, yandex, skipped }) => confirmDialog({
         title: t('bulkDeleteTitle').replace('{n}', String(items + driveFiles + yandex)),
-        message: skipped ? t('bulkDeleteSkipped').replace('{n}', String(skipped)) : undefined,
+        message: [
+          bulkFolders.value.length ? t('bulkDeleteFoldersNote').replace('{n}', String(bulkFolders.value.length)) : '',
+          skipped ? t('bulkDeleteSkipped').replace('{n}', String(skipped)) : '',
+        ].filter(Boolean).join(' ') || undefined,
         confirmLabel: t('delete'),
         danger: true,
       }),
       runAction: (task) => runAction('bulk-delete', task, t('bulkDeleted').replace('{n}', String(bulkDeleteCount.value))).then(() => undefined),
       deleteItem: async (item) => {
-        if (item.type === 'canvas') {
+        if (item.type === 'folder') {
+          await resourceFolders.delete(item.id);
+        } else if (item.type === 'canvas') {
           await canvas.delete(item.id);
           forgetResourceTab('canvas', item.id);
         } else if (item.type === 'html-document') {
@@ -6210,6 +6268,10 @@ export default defineComponent({
         if (driveFiles.length) {
           folderFilesRefreshKey.value += 1;
           refreshFolderFileCounts();
+        }
+        if (items.some((item) => item.type === 'folder')) {
+          galleryViewRef.value?.refresh?.({ clearSelection: false, invalidateFolders: true });
+          gallerySidebarRef.value?.invalidateFolderFilesCache?.();
         }
         const deleted = new Set(items.map(selectionKey));
         own.value = own.value.filter((item) => !deleted.has(selectionKey(item)));
@@ -7382,19 +7444,25 @@ export default defineComponent({
           layoutPrefs.setLastExplorerRoute(normalizedSection);
         }
         closeCardMenu();
-        if (!options.skipUrlSync) {
+        if (!options.skipUrlSync && !(publicPageEnabled && showPublicSection.value && normalizedSection.kind === 'public')) {
           syncExplorerUrl(normalizedSection, { replace: options.replaceUrl });
         }
       }
       mobileSidebarOpen.value = false;
     };
 
-    /**
-     * The sidebar's Home / Shared / Templates / Public scroll the home feed
-     * to that section rather than swapping the dashboard for a page of its
-     * own - the feed always shows them all, one under the other, empty or
-     * not. A guest has no feed: their dashboard is Public itself.
-     */
+    if (publicPageEnabled && isLoggedIn) {
+      watch(() => activeSection.value.kind, (kind, previous) => {
+        const query = router.currentRoute?.value?.query ?? {};
+        if (kind === 'public' && query.section !== 'public') {
+          void router.push({ query: { ...query, section: 'public' } });
+        } else if (previous === 'public' && query.section === 'public') {
+          const { section: _, ...rest } = query;
+          void router.push({ query: rest });
+        }
+      });
+    }
+
     const FEED_SIDEBAR_SECTIONS = ['recent', 'spaces', 'interactive'] as const;
     const onSidebarSelect = async (section: DashboardSection) => {
       if (section.kind === 'drive') {
@@ -9085,17 +9153,18 @@ export default defineComponent({
       const deleteLabel = singleIsSpace && singleSpace && singleSpace.role !== 'owner'
         ? t('spaceLeave')
         : '';
-      const canDelete = items.length === 1 && (
+      let canDelete = true;
+      if (items.length > 1 && items.every((item) => item.kind === 'folder')) {
+        canDelete = deletableFoldersOf(items.map((item) => item.key)).length > 0;
+      } else if (items.length === 1 && (
         first.kind === 'interactive-template'
         || first.kind === 'board'
         || first.kind === 'sheet'
         || first.kind === 'wishlist'
-      )
-        ? (() => {
-            const tpl = interactiveTemplateItems.value.find((item) => item.id === first.id);
-            return tpl ? tpl.role === 'owner' : true;
-          })()
-        : true;
+      )) {
+        const tpl = interactiveTemplateItems.value.find((item) => item.id === first.id);
+        if (tpl) canDelete = tpl.role === 'owner';
+      }
       explorerCtxMenu.value = {
         open: true,
         x,
@@ -10170,6 +10239,7 @@ export default defineComponent({
           danger: true,
         });
         if (!confirmed) return;
+        const feedback = prepareDeleteFeedback(deletable.map((item) => item.key));
         const deletedPaths: string[] = [];
         try {
           for (const item of deletable) {
@@ -10197,6 +10267,12 @@ export default defineComponent({
           setFeedback('success', t('bulkDeleted').replace('{n}', String(deletedPaths.length)));
         } catch (err) {
           setFeedback('error', err instanceof Error && err.message ? err.message : t('driveMoveToTrashFailedMessage'));
+          if (deletedPaths.length) {
+            void invalidateYandexFolderCache(deletedPaths);
+            yandexRefreshKey.value += 1;
+          }
+        } finally {
+          feedback(deletable.slice(0, deletedPaths.length).map((item) => item.key));
         }
         return;
       }
@@ -10256,6 +10332,10 @@ export default defineComponent({
       && selectedKeys.value.length >= 1
       && (isCoarse.value || isCompactViewport.value || isAndroidApp.value)
     ));
+
+    const topSelectionEnabled = import.meta.env.VITE_QSPACE_TOP_SELECTION_ENABLED === '1';
+    const topSelectionOpen = computed(() => topSelectionEnabled && isLoggedIn
+      && activeSection.value.kind !== 'gallery' && (showMobileSelectionBar.value || selectedKeys.value.length > 1));
 
     const selectionBarCanMove = computed(() => (
       activeSection.value.kind !== 'trash' && selectedKeys.value.length > 0
@@ -10361,7 +10441,9 @@ export default defineComponent({
     const multiselectCanDelete = computed(() =>
       activeSection.value.kind === 'space'
         ? (spaceDeletable.value.docs.length + spaceDeletable.value.files.length > 0)
-        : multiselectItems.value.length > 0,
+        : multiselectItems.value.length > 1 && multiselectItems.value.every((item) => item.kind === 'folder')
+          ? bulkFolders.value.length > 0
+          : multiselectItems.value.length > 0,
     );
     const multiselectAlbums = computed(() =>
       allSpaces.value
@@ -11140,9 +11222,12 @@ export default defineComponent({
 
     watch(
       () => router.currentRoute?.value?.query,
-      () => {
+      (query, previous) => {
         if (takeAddressSection()) {
           clearDashboardReturnOrigin();
+        } else if (publicPageEnabled && isLoggedIn && previous?.section === 'public'
+          && !query?.section && activeSection.value.kind === 'public') {
+          selectDashboardSection({ kind: 'recent' });
         }
       },
     );
@@ -11627,6 +11712,10 @@ export default defineComponent({
       load,
       openCreateGroupModal,
       openMoveFolderModal,
+      publicPageEnabled,
+      topSelectionEnabled,
+      topSelectionOpen,
+      teamBannersEnabled: import.meta.env.VITE_QSPACE_TEAM_BANNERS_ENABLED === '1',
       isHomeFeed,
       winterVisible,
       feedItems,
