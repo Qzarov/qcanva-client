@@ -67,8 +67,8 @@ const checklist = ref([
       <div class="files">
         <button v-for="item in files" :key="item.name" :aria-pressed="selection.has(item.name)" @click="select(item.name)">
           <span class="preview">
-            <Folder v-if="item.type === 'folder'" fill="#d4fa63" stroke-width="1.2" />
-            <FileText v-else-if="item.type === 'pdf'" color="#bb5744" stroke-width="1.4" />
+            <Folder v-if="item.type === 'folder'" class="folder-icon" fill="#d4fa63" stroke-width="1.2" />
+            <FileText v-else-if="item.type === 'pdf'" class="pdf-icon" color="#bb5744" stroke-width="1.4" />
             <img v-else :src="'/landing/' + item.type + '.webp'" alt="">
           </span>
           {{ item.name }}
@@ -196,6 +196,35 @@ const checklist = ref([
 .snapshot { right: 6%; width: 43%; top: 32%; height: 55%; padding: 1.5cqw; transform: rotate(6deg); }
 .pointer { right: 11%; top: 15%; padding: .7cqw 2cqw; background: #fa977a; color: #372317; border-radius: 2cqw; font-size: 2.6cqw; }
 .pointer svg { width: 5cqw; height: auto; color: #fa977a; position: absolute; top: -3.6cqw; left: -4.3cqw; }
+.scene.landing-dark .print, .scene.landing-dark .snapshot {
+  background: #f6f5ed;
+  box-shadow: 0 2px 6px #0003, 0 2cqw 5cqw #0004;
+}
+.scene.landing-dark .panel {
+  border-color: #476158;
+  background-color: #1b312b;
+  box-shadow: 0 2cqw 6cqw #0003;
+}
+.scene.landing-dark .arrows button {
+  border-color: #72958a;
+  background: #253f37;
+  color: #f3f8ef;
+}
+.scene.landing-dark .arrows button:hover { background: #d4fa63; color: #103f35; }
+.scene.landing-dark .drive { color: #f3f8ef; }
+.scene.landing-dark .files button { background: #29433a; }
+.scene.landing-dark .files button:hover { background: #38574d; }
+.scene.landing-dark .files button[aria-pressed=true] { background: #335546; border-color: #d4fa63; }
+.scene.landing-dark .tick, .scene.landing-dark .folder-icon { color: #103f35; }
+.scene.landing-dark .pdf-icon { stroke: #ff9e88; }
+.scene.landing-dark .files button:focus-visible, .scene.landing-dark .arrows button:focus-visible {
+  outline-color: #d4fa63;
+}
+.scene.landing-dark .board { background-image: radial-gradient(#a4cbbd55 1px, transparent 1.2px); }
+.scene.landing-dark .links { stroke: #95b8ac; }
+.scene.landing-dark .node { background: #325e50; }
+.scene.landing-dark .note { color-scheme: light; }
+
 @media (prefers-reduced-motion: reduce) {
   .scene *, .scene button { animation: none; transition: none; }
 }
