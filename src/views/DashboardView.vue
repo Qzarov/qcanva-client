@@ -1217,6 +1217,7 @@
         type="button"
         class="dashboard-fab fab-create"
         data-explorer-fab
+        data-winter-snowdrift="round"
         :aria-label="t('add')"
         :title="t('add')"
         @click.stop="onExplorerFabClick"

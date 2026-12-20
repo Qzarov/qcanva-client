@@ -1520,6 +1520,7 @@ describe('DashboardView groups', () => {
     await wrapper.get('[data-account-menu-trigger]').trigger('click');
     expect(wrapper.find('[data-account-menu]').exists()).toBe(true);
 
+    expect(wrapper.get('[data-explorer-fab]').attributes('data-winter-snowdrift')).toBe('round');
     await wrapper.get('[data-explorer-fab]').trigger('click');
     expect(wrapper.find('[data-add-dialog]').exists()).toBe(true);
     expect(wrapper.find('[data-account-menu]').exists()).toBe(false);
