@@ -6,6 +6,8 @@ import router from './router'
 import { nativeStartRedirect } from './router/nativeStart'
 import { isAuthenticated } from './api/client'
 import './style.css'
+import './styles/popup-dialogs.css'
+import './styles/popup-menus.css'
 import { applyInitialLocale, useI18n } from './composables/useI18n'
 import { confirmDialog } from './composables/appDialog'
 import { runBackHandlers } from './composables/useBackHandler'
@@ -13,6 +15,10 @@ import { runBackHandlers } from './composables/useBackHandler'
 // Preload the font CSS without putting an external host on the first-paint path.
 const fonts = document.querySelector<HTMLLinkElement>('#app-fonts')
 if (fonts) fonts.rel = 'stylesheet'
+
+if (import.meta.env.VITE_QSPACE_POPUP_MOTION_ENABLED === '1') {
+  document.documentElement.dataset.popupMotion = 'on'
+}
 
 applyInitialLocale()
 const app = createApp(App)

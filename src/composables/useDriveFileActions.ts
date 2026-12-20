@@ -5,6 +5,7 @@ import { driveApi, resolveDownloadUrl, type DriveItem } from '../api/drive';
 import { safeFileName } from '../dashboard/archive';
 import { editableFileName, resolveRenamedFileName } from '../dashboard/thumb-kinds';
 import { downloadMarkdownBlob } from '../documents/markdown-viewer';
+import { prepareDeleteFeedback } from './deleteFeedback';
 import { useI18n } from './useI18n';
 
 export function useDriveFileActions(options: { loadCurrentFolder: () => Promise<void> }) {
@@ -73,7 +74,9 @@ export function useDriveFileActions(options: { loadCurrentFolder: () => Promise<
     });
     if (!confirmed) return;
     try {
+      const feedback = prepareDeleteFeedback('drive-file:' + item.id);
       await driveApi.trashFile(item.id);
+      feedback();
       await options.loadCurrentFolder();
     } catch (error: any) {
       await alertDialog({

@@ -1,0 +1,38 @@
+@media (prefers-reduced-motion: no-preference) {
+  /* Keep Vue's positioning, enter/leave states and teardown timing intact. */
+  :root[data-popup-motion="on"] :is(
+    .card-menu-pop-enter-active,
+    .ctx-flyout-pop-enter-active,
+    .s2-pop-fade-enter-active,
+    .fmb-album-menu.fmb-pop-enter-active,
+    .mv-album-menu.mv-pop-enter-active,
+    .pv-album-menu.pv-pop-enter-active
+  ) {
+    transition-duration: 220ms;
+    transition-timing-function: cubic-bezier(.22, .58, .22, 1);
+  }
+
+  /* Only panels mounted on demand. Independent translate preserves transforms
+     used to anchor menus to the button or pointer. */
+  :root[data-popup-motion="on"] :is(
+    .ui-menu__panel,
+    .account-menu-popover,
+    .theme-menu-popover,
+    .drive-create-menu,
+    .gs-ctx-menu,
+    .pp-menu,
+    .context-menu,
+    .people-popover,
+    .sync-events-popover,
+    .text-doc-menu-popover,
+    .text-doc-table-menu,
+    .text-doc-link-action-menu
+  ) {
+    animation: qspace-menu-in 220ms cubic-bezier(.22, .58, .22, 1);
+  }
+
+  @keyframes qspace-menu-in {
+    from { opacity: 0; translate: 0 5px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+}
