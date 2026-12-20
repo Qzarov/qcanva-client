@@ -396,6 +396,7 @@
 <script lang="ts">
 export const SIDEBAR_FILES_PER_FOLDER_LIMIT = 8;
 export const SIDEBAR_FILES_EXPAND_STEP = 20;
+export const SHOW_PUBLIC_SECTION = import.meta.env.VITE_QSPACE_PUBLIC_SECTION_ENABLED === '1';
 </script>
 
 <script setup lang="ts">
@@ -457,6 +458,7 @@ import {
 } from '../../dashboard/navigation';
 import { displayFileName, isMarkdownFile } from '../../dashboard/thumb-kinds';
 import { isFolderWritable } from '../../dashboard/folder-paths';
+import { isPublicSectionEnabled } from '../../navigation/publicSectionFlag';
 import AccountMenu from '../AccountMenu.vue';
 import ResourceIcon from '../ResourceIcon.vue';
 import SharedSidebarShell from '../SharedSidebarShell.vue';
@@ -1230,6 +1232,7 @@ const visibleRows = computed<TreeRow[]>(() => {
     });
   }
 
+  const showPublicSection = isPublicSectionEnabled();
   const publicLabel = sidebarNav
     ? (locale.value === 'ru' ? 'Публичные материалы' : 'Public resources')
     : t('public');
@@ -1247,7 +1250,7 @@ const visibleRows = computed<TreeRow[]>(() => {
     draggable: false,
     sectionKind: 'public',
   };
-  if (!sidebarNav && firstOpen) rows.push(publicRow);
+  if (showPublicSection && !sidebarNav && firstOpen) rows.push(publicRow);
 
   if (sidebarNav || firstOpen) {
     const storageLabel = sidebarNav ? 'Q Storage' : t('explorerHomeFolder');
@@ -1473,7 +1476,7 @@ const visibleRows = computed<TreeRow[]>(() => {
     }
   }
 
-  if (sidebarNav) rows.push(publicRow);
+  if (showPublicSection && sidebarNav) rows.push(publicRow);
   return rows;
 });
 

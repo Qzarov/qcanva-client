@@ -1384,6 +1384,10 @@ export const messages = {
     panelTagsHeading: 'Теги',
     panelTagsPending: 'Ожидает индексации тегов',
     panelTagsEmpty: 'Теги не заданы',
+    storageActionQSpaceOnly: 'Доступно в папках Q Space',
+    storageActionAppendOnlyReason: 'Недоступно в режиме только добавления',
+    storageActionUnavailableInCloud: 'Недоступно в этом облаке',
+    storageActionUnsupported: 'Действие не поддерживается для этого хранилища',
   },
   en: {
     markdownOpenAsDocFailed: 'Could not create document', markdownLoadFailed: 'Could not load document', openDocument: 'Open document',
@@ -2742,6 +2746,10 @@ export const messages = {
     panelTagsHeading: 'Tags',
     panelTagsPending: 'Pending tag indexing',
     panelTagsEmpty: 'No tags yet',
+    storageActionQSpaceOnly: 'Available in Q Space folders',
+    storageActionAppendOnlyReason: 'Unavailable in append-only storage',
+    storageActionUnavailableInCloud: 'Unavailable in this cloud',
+    storageActionUnsupported: 'Action is not supported for this storage',
   },
 } as const;
 

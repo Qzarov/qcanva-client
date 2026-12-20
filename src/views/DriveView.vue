@@ -174,6 +174,7 @@ import { useDriveDropzone } from '../composables/useDriveDropzone';
 import { useDrivePresentation } from '../composables/useDrivePresentation';
 import { useDriveLifecycle } from '../composables/useDriveLifecycle';
 import { useDrivePageState } from '../composables/useDrivePageState';
+import { buildResourcePath } from '../navigation/resourceUrls';
 import '../styles/drive-view.css';
 
 const { t } = useI18n();
@@ -257,7 +258,7 @@ function openDriveMarkdownFile(item: DriveItem, options: { allowImport: boolean 
           openAsDocument: async (content: string, title: string) => {
             const created = await textDocuments.create({ title, folderId: null });
             await importMarkdownContent(created.id, content);
-            router.push({ path: `/docs/${created.slug || created.id}`, query: { from: origin } });
+            router.push({ path: buildResourcePath('text-document', created.slug || created.id), query: { from: origin } });
           },
         }
       : {}),
@@ -271,7 +272,7 @@ async function openDriveMarkdownAsDocument(item: DriveItem): Promise<void> {
   const bound = await driveApi.bindDriveFileToTextDocument(item.id);
   void loadCurrentFolder();
   if ((router.currentRoute?.value?.fullPath ?? route.fullPath) !== startFullPath) return;
-  router.push({ path: `/docs/${bound.slug || bound.id}`, query: { from: origin } });
+  router.push({ path: buildResourcePath('text-document', bound.slug || bound.id), query: { from: origin } });
 }
 
 async function openDriveMarkdown(item: DriveItem): Promise<void> {

@@ -534,6 +534,7 @@ import { renderMarkdownDocument } from '../documents/markdown-viewer';
 import ThemeMenu from '../components/ThemeMenu.vue';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useI18n } from '../composables/useI18n';
+import { buildResourceRoute as buildCanonicalResourceRoute } from '../navigation/resourceUrls';
 
 const route = useRoute();
 const router = useRouter();
@@ -694,14 +695,7 @@ const primaryDownloadUrl = computed(() => {
 });
 
 function buildResourceRoute(type: string, id: string) {
-  const query = { st: token.value };
-  if (type === 'canvas') return { path: `/canvas/${encodeURIComponent(id)}`, query };
-  if (type === 'text-document') return { path: `/docs/${encodeURIComponent(id)}`, query };
-  if (type === 'html-document') return { path: `/edit/html/${encodeURIComponent(id)}`, query };
-  if (type === 'interactive-template' || type === 'board' || type === 'sheet' || type === 'wishlist') {
-    return { path: `/templates/${encodeURIComponent(id)}`, query };
-  }
-  return null;
+  return buildCanonicalResourceRoute(type, id, { st: token.value });
 }
 
 const resourceOpenRoute = computed(() => {

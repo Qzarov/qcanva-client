@@ -1210,6 +1210,10 @@
   border-bottom: 1px solid var(--ui-modal-divider, var(--ui-border));
 }
 
+.dashboard-modal-head.dashboard-add-head {
+  margin-bottom: 0;
+}
+
 .dashboard-modal-head h3 {
   margin: 0;
   font-size: 16px;

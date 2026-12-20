@@ -1,6 +1,6 @@
 # Правила для агентов и разработчиков — веб-клиент (qcanva-client)
 
-> Сверено с `q-space` @ 7f83f24, 2026-11-26.
+> Сверено с `feat/wave2-storage-actions-and-hierarchical-urls`, 2026-12-19 (правила `T-049` для URL ресурсов и `explorerActions`); остальное — `q-space` @ 7f83f24, 2026-11-26.
 
 Читать до начала работы. Здесь — как принято работать с этим репо. Что уже умеет клиент — [features.md](features.md), как он устроен — [architecture.md](architecture.md).
 
@@ -73,6 +73,8 @@
   - `npm run api:types -- <путь к openapi.json>` или `HUB_OPENAPI=<путь> npm run api:types` — из другого файла. Из worktree схему нужной ветки хаба бери так: `git -C ../canvas-server-back show origin/q-space:docs/api/openapi.json > .agy/openapi.json` и `npm run api:types -- .agy/openapi.json`.
   - Поменялся эндпоинт хаба → перегенерируй схему в хабе (`npm run openapi:export`), затем типы здесь, затем `npm run build`. Ошибка сборки после перегенерации — это расхождение клиента и хаба: разберись, а не глуши `as any`.
 - `src/views/DashboardView.vue` — ~4,4 тыс. строк: целиком не читать, искать внутри и читать фрагменты.
+- **URL ресурсов и папок (`T-049`)** — строить ссылки на ресурсы, папки, облака и общие ссылки **только** через `src/navigation/resourceUrls.ts` (`buildResourcePath`, `buildResourceUrl`, `buildResourceRoute`, `buildExplorerPath`, `buildDirectShareResourceUrl`). Сырые строковые интерполяции `/canvas/${...}`, `/edit/html/${...}`, `/templates/${...}` в коде запрещены и проверяются тестом `src/navigation/resourceUrls.lint.test.ts`.
+- **Действия Проводника (`T-049`)** — создание, переименование, перенос, удаление и загрузка файлов/папок в Проводнике выполняются **только** через `src/storage/explorerActions.ts` и реестр `StorageAdapter` (`src/storage/`), без дублирования прямых вызовов API в компонентах.
 - `postinstall` применяет `patch-package` (`patches/`): после `npm install` патчи должны примениться без ошибок.
 
 ### Окружение и стенд

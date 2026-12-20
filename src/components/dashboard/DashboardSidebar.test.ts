@@ -107,6 +107,7 @@ describe('DashboardSidebar', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     document.body.innerHTML = '';
   });
 
@@ -154,7 +155,7 @@ describe('DashboardSidebar', () => {
         await arrow.trigger('click');
         expect(wrapper.find(child).exists()).toBe(false);
       }
-      expect(wrapper.find('[data-dashboard-section="public"]').exists()).toBe(true);
+      expect(wrapper.find('[data-dashboard-section="public"]').exists()).toBe(false);
       expect(wrapper.emitted('select')).toBeUndefined();
       wrapper.unmount();
     });
@@ -176,6 +177,7 @@ describe('DashboardSidebar', () => {
 
     it('keeps the original Q Space tree when disabled', () => {
       vi.stubEnv('VITE_QSPACE_SIDEBAR_NAV_ENABLED', '0');
+      vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
       const wrapper = mountSidebar();
       expect(wrapper.find('[data-sidebar-home-disclosure]').exists()).toBe(false);
       expect(wrapper.get('[data-tree-key="root:qspace"]').text()).toContain('Q Space');
@@ -185,6 +187,7 @@ describe('DashboardSidebar', () => {
 
     it('puts the public section after albums and moves folders one level up', async () => {
       vi.stubEnv('VITE_QSPACE_SIDEBAR_NAV_ENABLED', '1');
+      vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
       useI18n().setLocale('ru');
       const wrapper = mountSidebar();
       expect(wrapper.find('[data-tree-key="root:qspace"]').exists()).toBe(false);
@@ -207,6 +210,7 @@ describe('DashboardSidebar', () => {
 
     it('separates navigation clicks from independent Home and Q Storage disclosures', async () => {
       vi.stubEnv('VITE_QSPACE_SIDEBAR_NAV_ENABLED', '1');
+      vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
       const wrapper = mountSidebar({ mobileOpen: true });
       await wrapper.get('[data-sidebar-home-disclosure]').trigger('click');
       expect(wrapper.find('[data-dashboard-section="shared"]').exists()).toBe(false);
@@ -238,8 +242,7 @@ describe('DashboardSidebar', () => {
     expect(wrapper.get('[data-home-link]').attributes('aria-current')).toBe('page');
     expect(wrapper.get('[data-dashboard-section="shared"]').text()).toContain('Shared with me');
     expect(wrapper.get('[data-dashboard-section="shared"]').attributes('aria-label')).toBe('Shared with me');
-    expect(wrapper.get('[data-dashboard-section="public"]').text()).toContain('Public');
-    expect(wrapper.get('[data-dashboard-section="public"]').attributes('aria-label')).toBe('Public');
+    expect(wrapper.find('[data-dashboard-section="public"]').exists()).toBe(false);
     expect(wrapper.findAll('[data-dashboard-folder]')).toHaveLength(3);
     expect(wrapper.get('[data-dashboard-folder="default"]').text()).toContain('default');
 
@@ -275,6 +278,7 @@ describe('DashboardSidebar', () => {
   });
 
   it('emits typed destination selection and exposes the active destination', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     const wrapper = mountSidebar({ activeSection: { kind: 'shared' } });
 
     expect(wrapper.get('[data-dashboard-section="shared"]').attributes('aria-current')).toBe('page');
@@ -294,6 +298,7 @@ describe('DashboardSidebar', () => {
   });
 
   it('keeps controls keyboard reachable and named in collapsed mode', () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     const wrapper = mountSidebar({ widthState: 'collapsed' });
 
     expect(wrapper.get('.dashboard-sidebar').classes()).toContain('collapsed');

@@ -1,4 +1,4 @@
-> Сверено с `q-space` @ 2e25114 + `dev` @ 854e719 (OAuth MCP, анимация загрузки), 2026-12-15; `dev` @ d7dade0 + ветка «deploy/telegram-stand», 2026-12-17; ветка `feat/wishlist-redesign-winter-primitives`, 2026-12-19.
+> Сверено с `feat/wave2-storage-actions-and-hierarchical-urls`, 2026-12-19 (`src/navigation/resourceUrls.ts`, иерархические маршруты `/home`/`/files/...`/`/clouds/:provider/...`/`/albums/...`/`/shared/...`/`/media`/`/trash`, `src/storage/`, `GalleryUploadFolderPicker` на `UiModal`, `VITE_QSPACE_PUBLIC_SECTION_ENABLED`); `q-space` @ 2e25114 + `dev` @ 854e719 (OAuth MCP, анимация загрузки), 2026-12-15; `dev` @ d7dade0 + ветка «deploy/telegram-stand», 2026-12-17; ветка `feat/wishlist-redesign-winter-primitives`, 2026-12-19.
 
 # Архитектура веб-клиента QCanva (qcanva-client)
 
@@ -20,7 +20,17 @@
 | `/auth/telegram/callback` | `telegramCallback` | `src/views/TelegramCallback.vue` | Публичный, Telegram OIDC |
 | `/register` | `register` | `src/views/RegisterView.vue` | Публичный |
 | `/` | `landing` | `src/views/LandingView.vue` | Публичный |
-| `/dashboard` | `dashboard` | `src/views/DashboardView.vue` | Доступен гостям (публичный режим) и пользователям |
+| `/home` | `home` | `src/views/DashboardView.vue` | Главная страница Проводника (`meta: { explorerAuth: true }`: при выключенном `VITE_QSPACE_PUBLIC_SECTION_ENABLED` неавторизованных переводит на `/login`) |
+| `/dashboard` | `dashboard` | *Redirect* через `translateLegacyDashboardQuery` | Перенаправление старых ссылок `?folder=`, `?section=`, `?album=`, `?space=` на `/home`, `/files/...`, `/clouds/...`, `/albums/...`, `/shared`, `/media`, `/trash` |
+| `/files`, `/files/:pathMatch(.*)*` | `files`, `files-path` | `src/views/DashboardView.vue` | `meta: { requiresAuth: true }`; иерархические папки Q Space (`/files/folder1/folder2`) с дисамбигуацией `~<shortId>` |
+| `/files/:pathMatch(.+\\.[mM][dD]\|markdown)` | `files-markdown`, `files-markdown-long` | `src/views/TextDocumentView.vue` | `meta: { requiresAuth: true }`; прямое открытие `.md`/`.markdown` файла по иерархическому пути (с резолвом через кэш или `GET /api/drive/resolve-path`) и возвратом по `Back` |
+| `/clouds/:provider`, `/clouds/:provider/:pathMatch(.*)*` | `clouds`, `clouds-path` | `src/views/DashboardView.vue` | `meta: { requiresAuth: true }`; внешние облака (`/clouds/yandex/...`) |
+| `/clouds/:provider/:pathMatch(.+\\.[mM][dD]\|markdown)` | `cloud-markdown`, `cloud-markdown-long` | `src/views/TextDocumentView.vue` | `meta: { requiresAuth: true }`; открытие `.md` внутри внешнего облака по каноническому пути |
+| `/albums`, `/albums/:albumKey/:pathMatch(.*)*` | `albums`, `albums-path` | `src/views/DashboardView.vue` | `meta: { requiresAuth: true }`; список и вложенные папки альбомов |
+| `/shared`, `/shared/:pathMatch(.*)*` | `shared`, `shared-path` | `src/views/DashboardView.vue` | `meta: { requiresAuth: true }`; раздел «Поделились со мной» |
+| `/my-links` | `my-links` | `src/views/DashboardView.vue` | `meta: { requiresAuth: true }`; раздел «Мои ссылки» |
+| `/media` | `media` | `src/views/DashboardView.vue` | `meta: { requiresAuth: true }`; единая лента медиа |
+| `/trash` | `trash` | `src/views/DashboardView.vue` | `meta: { requiresAuth: true }`; корзина |
 | `/drive` | `drive` | `src/views/DriveView.vue` | `meta: { requiresAuth: true }` |
 | `/drive/trash` | `drive-trash` | *Redirect* на `/dashboard?section=trash` (`src/components/dashboard/DashboardTrash.vue`) | `meta: { requiresAuth: true }` |
 | `/drive/devices` | `drive-devices` | `src/views/DriveDevicesView.vue` | `meta: { requiresAuth: true }` |
@@ -109,7 +119,8 @@
 - `src/components/dashboard/ExplorerMobileTabBar.vue`: нижняя капсульная панель переключения режимов на мобильных экранах Capacitor Android (`Главная | Файлы | Медиа | Меню`).
 - `src/components/dashboard/ExplorerTableView.vue`: сортируемая таблица Windows Explorer без колонки чекбоксов с поддержкой `Click` / `Ctrl` / `Shift` / `Shift+↑↓` и группового Drag & Drop.
 - `src/components/dashboard/ExplorerContextMenu.vue`, `src/components/dashboard/ExplorerDragBadge.vue`: плавающее контекстное меню одиночных/групповых действий и пилюля счётчика перетаскиваемой группы объектов.
-- `src/components/dashboard/DashboardAddDialog.vue`: диалог создания и загрузки (6 плиток `3×2`: Канвас, Документ, HTML, Шаблон, Папка, Альбом и большая drag-and-drop зона загрузки).
+- `src/components/dashboard/DashboardAddDialog.vue`: диалог создания и загрузки (6 плиток `3×2`: Канвас, Документ, HTML, Шаблон, Папка, Альбом и большая drag-and-drop зона загрузки) на базе `UiModal`; принимает проп `disabledItems` (`Partial<Record<AddDialogDisabledKey, string>>`) для показа недоступных в текущем облаке плиток с пояснением вместо скрытия.
+- `src/components/photos/GalleryUploadFolderPicker.vue`: выбор папки назначения при загрузке в Галерею на базе `UiModal` (`WinterDialogDecor`, мобильный bottom-sheet и `overflow-x: hidden` для глубоких деревьев).
 - `src/components/dashboard/DashboardSpace.vue`: представление альбома с двойным видом («Лента / Таблица»), фильтрацией по дереву и настройкой доступа через `src/components/UnifiedSharePanel.vue`.
 - `src/components/dashboard/DashboardYandexDisk.vue`: просмотр и управление файлами и папками подключённого Яндекс Диска внутри дашборда.
 - `src/components/dashboard/DashboardViewToggle.vue`: строго иконочный переключатель режима отображения (`explorer`: плитка/таблица; `album`: лента/таблица).
@@ -170,7 +181,10 @@
    - Модульный синглтон `useExplorerLayoutPrefs` персистит `qspace:viewMode`, `qspace:albumView`, `qspace:sidebarCollapsed`, `qspace:sidebarWidth`, `qspace:lastExplorerRoute`, `qspace:showFilesInTree`, `qspace:galleryAspectMode`, `qspace:photoTileH`, `qspace:activityJournalPos` и `qspace:favorites` в `localStorage` и держит состояние `headroomHidden`.
    - `useExplorerGroupDnd` хранит `activeDrag`, `dragCursor`, `dropTarget`, `springHoverId` и таймер авто-раскрытия папок `SPRING_EXPAND_DELAY_MS = 450`.
    - [`src/composables/useExplorerWorkspaceHelpers.ts`](../src/composables/useExplorerWorkspaceHelpers.ts) предоставляет чистые функции построения/разрешения путей (`buildExplorerPath`, `resolveExplorerPath`) и нормализации строк таблицы (`buildFolderExplorerTableRows`).
-12. **Единая зимняя тема, физика сугробов и WebGL-огонь вишлиста** — [`src/composables/useWinterTheme.ts`](../src/composables/useWinterTheme.ts), [`src/composables/useWinterSnowdrift.ts`](../src/composables/useWinterSnowdrift.ts), [`src/composables/useWishlistFireShader.ts`](../src/composables/useWishlistFireShader.ts), [`src/styles/winter.css`](../src/styles/winter.css):
+12. **Единый слой хранилищ и канонических URL (`src/storage/`, `src/navigation/`)**:
+    - [`src/storage/types.ts`](../src/storage/types.ts), [`src/storage/storageRegistry.ts`](../src/storage/storageRegistry.ts), [`src/storage/explorerActions.ts`](../src/storage/explorerActions.ts), [`src/storage/adapters/qspaceStorageAdapter.ts`](../src/storage/adapters/qspaceStorageAdapter.ts), [`src/storage/adapters/yandexStorageAdapter.ts`](../src/storage/adapters/yandexStorageAdapter.ts): единый контракт `StorageAdapter` (`ExternalRef` + `StorageCapabilities` с профилями `qspace`, `yandex`, `gdrive`, `telegram`, `icloud`), вычисление причин отключения плиток `getDisabledCreateReasons` и централизованный диспетчер действий Проводника (`createFolder`, `createMarkdown`, `uploadFiles`, `rename`, `move`, `remove`).
+    - [`src/navigation/resourceUrls.ts`](../src/navigation/resourceUrls.ts) и [`src/navigation/publicSectionFlag.ts`](../src/navigation/publicSectionFlag.ts): единый построитель/парсер постоянных ссылок ресурсов (`/canvas/:id`, `/docs/:id`, `/edit/html/:id`, `/templates/:id`, `/docs/file/:key`) и иерархических путей Проводника с двухсторонней синхронизацией `router <-> DashboardView` (`F5` + `Back`/`Forward`), проверяемый статическим тестом `src/navigation/resourceUrls.lint.test.ts`.
+13. **Единая зимняя тема, физика сугробов и WebGL-огонь вишлиста** — [`src/composables/useWinterTheme.ts`](../src/composables/useWinterTheme.ts), [`src/composables/useWinterSnowdrift.ts`](../src/composables/useWinterSnowdrift.ts), [`src/composables/useWishlistFireShader.ts`](../src/composables/useWishlistFireShader.ts), [`src/styles/winter.css`](../src/styles/winter.css):
    - `useWinterTheme` синхронизирует `document.documentElement.dataset.winter = 'on' | 'off'` с состоянием `winterVisible` (с учётом 540 мс анимации выхода и `prefers-reduced-motion`).
    - `useGlobalWinterSnowdrifts()` (инициализируется в `src/App.vue`) отслеживает элементы `[data-winter-snowdrift]` через `MutationObserver` и `ResizeObserver`, отрисовывает 42-узловые сугробы на `.wl-snow-canvas` и мировой слой частиц `.winter-world-canvas` (`z-index: 9998`, rAF-цикл засыпает в простое) с инерционным сбросом снега мышью, восстановлением, термическим таянием (`setSnowdriftThermalState`) и вспышкой хлопка (`triggerWinterFlamePopBurst`).
    - `useWishlistFireShader` использует единый общий offscreen WebGL-контекст с переносом кадров на `.wl-flame-canvas` активных карточек (и безопасным фоллбеком при отсутствии WebGL), управляя волной розжига, сходимостью в верхний левый шар, реакцией на курсор (`148 px`) и 440 мс хлопком при тушении.
@@ -262,6 +276,7 @@
 | `VITE_PHOTOS_ENABLED` | [`src/api/photos.ts`](../src/api/photos.ts) | Фича-флаг: при значении `1` включает раздел «Фото» и переключатель «Файлы/Фото» на Диске |
 | `VITE_PHOTOS_MOCK` | [`src/api/photos.ts`](../src/api/photos.ts) | Мок-флаг: при значении `1` подставляет локальные сгенерированные фото, папки и альбомы вместо API фото хаба |
 | `VITE_ANDROID_APK_URL` | [`src/api/downloads.ts`](../src/api/downloads.ts) | Необязательный прямой URL APK-файла Android для кнопки скачивания на `/downloads` (иначе показывается ссылка на GitHub Releases) |
+| `VITE_QSPACE_PUBLIC_SECTION_ENABLED` | [`src/navigation/publicSectionFlag.ts`](../src/navigation/publicSectionFlag.ts) | При значении `1` возвращает раздел «Публичные» в сайдбар и на Главную; по умолчанию выключен (`SHOW_PUBLIC_SECTION = false`), не затрагивая `/s/:token` и `/w/:token` |
 
 ---
 

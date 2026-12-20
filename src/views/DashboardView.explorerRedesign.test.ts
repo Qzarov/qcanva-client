@@ -234,6 +234,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     document.body.innerHTML = '';
   });
@@ -410,6 +411,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
   });
 
   it('preserves all Home sections (Access Requests, Favorites, Recent, Interactive, Shared, Public Mine/Others)', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     useExplorerLayoutPrefs().toggleFavorite('folder:folder-home');
     vi.mocked(accessRequests.incoming).mockResolvedValueOnce([
       { id: 'req-1', resourceType: 'canvas', resourceId: 'c1', resourceTitle: 'Маршрут', requesterEmail: 'friend@example.com', requestedRole: 'read' },
@@ -483,6 +485,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
   });
 
   it('opens Q Space/shared and Q Space/public directly from the tree, updates path and lastExplorerRoute, and keeps zero duplicate view toggles', async () => {
+    vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     const wrapper = mountDashboard();
     await flushPromises();
 

@@ -61,7 +61,7 @@ describe('product landings', () => {
     }
     session.signedIn = true;
     await router.push('/drive?view=photos');
-    expect(router.currentRoute.value.fullPath).toBe('/dashboard?activity=gallery');
+    expect(router.currentRoute.value.fullPath).toBe('/media');
     await router.push('/drive');
     expect(router.currentRoute.value.name).toBe('drive');
   });
