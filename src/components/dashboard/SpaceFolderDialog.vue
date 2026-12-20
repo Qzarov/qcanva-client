@@ -62,3 +62,20 @@ function close() {
 }
 defineExpose({ close });
 </script>
+
+<style scoped>
+.space-folder-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(440px, 100%);
+  max-height: 82dvh;
+  overflow: hidden;
+  border-color: var(--ui-modal-border, var(--ui-border));
+  background: var(--ui-glass-tint), var(--ui-modal-surface, var(--ui-surface-solid));
+}
+.space-folder-modal .folder-parent-list {
+  min-width: 0;
+  overflow-x: hidden;
+  margin-bottom: 0;
+}
+</style>

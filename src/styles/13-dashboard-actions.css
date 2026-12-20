@@ -295,13 +295,10 @@
    their next step under the tiles (motion.ts); on a phone the dialog is a
    sheet from the bottom. */
 .dashboard-add-dialog {
-  display: grid;
-  gap: 14px;
-  width: min(620px, 100%);
-  max-height: min(88vh, 780px);
-  overflow-y: auto;
-  border-radius: var(--radius-xl);
+  width: min(800px, 100%);
+  max-height: min(88dvh, 780px);
 }
+.dashboard-modal-head.dashboard-add-head,
 .dashboard-add-head {
   margin-bottom: 0;
 }
@@ -406,6 +403,10 @@
 .dashboard-add-option:disabled {
   opacity: 0.5;
   cursor: default;
+}
+.dashboard-add-option.is-disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
 }
 .dashboard-add-option-icon {
   display: inline-grid;
@@ -553,9 +554,8 @@
   }
   .dashboard-add-dialog {
     width: 100%;
-    max-height: 92vh;
-    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-    padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    max-height: 92dvh;
+    padding: 0;
   }
   .dashboard-add-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));

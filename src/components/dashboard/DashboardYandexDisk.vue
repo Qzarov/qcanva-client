@@ -62,6 +62,10 @@
                 <FolderPlus :size="15" aria-hidden="true" />
                 <span>{{ t('addFolder') }}</span>
               </button>
+              <button type="button" class="card-menu-item yandex-menu-row" data-yandex-new-markdown @click="createMarkdown">
+                <FileText :size="15" aria-hidden="true" />
+                <span>{{ t('document') }}</span>
+              </button>
             </div>
           </Transition>
         </div>
@@ -202,7 +206,7 @@
               class="dashboard-add-tile"
               data-winter-snowdrift
               data-yandex-empty
-              @click.stop="pickFiles"
+              @click.stop="emit('open-add-dialog', path)"
             >
               <span class="dashboard-add-tile-label"><Plus :size="18" aria-hidden="true" />{{ t('add') }}</span>
             </button>
@@ -323,6 +327,7 @@ import {
   Cloud,
   ExternalLink,
   File as FileIcon,
+  FileText,
   FolderPlus,
   Image as ImageIcon,
   MoreHorizontal,
@@ -337,15 +342,14 @@ import {
   isYandexMediaItem,
   isYandexReconnectError,
   isYandexVideoItem,
-  joinYandexPath,
-  settleYandexOutcome,
-  uploadYandexFile,
   yandexDisk,
   yandexParentPath,
   yandexPreviewUrl,
   type YandexItem,
   type YandexSort,
 } from '../../api/yandexDisk';
+import { explorerActions, getCreateOptionsForProvider } from '../../storage/explorerActions';
+import { buildCloudPath } from '../../navigation/resourceUrls';
 import { getFileExtension } from '../../api/drive';
 import { spacesApi, type SpaceMembershipsResponse } from '../../api/spaces';
 import { displayFileName, editableFileName, isDocumentWithPicture, isMarkdownFile, resolveRenamedFileName } from '../../dashboard/thumb-kinds';
@@ -412,6 +416,7 @@ const emit = defineEmits<{
   'open-new-tab': [item: YandexItem];
   /** Something changed on the Disk: the sidebar tree reads again. */
   changed: [];
+  'open-add-dialog': [path: string];
   feedback: [type: 'success' | 'error', message: string];
 }>();
 
@@ -808,11 +813,9 @@ const ctxMenu = reactive<{
 });
 
 const ctxCanCreate = computed(() => ctxMenu.raw.length === 1 && ctxMenu.raw[0]?.type === 'dir');
-const yandexCreateOptions = computed<ExplorerContextMenuCreateOption[]>(() => [
-  { id: 'folder', label: t('createOptionFolder'), icon: 'folder' },
-  { id: 'markdown', label: t('document'), icon: 'markdown' },
-  { id: 'upload', label: t('driveUploadFiles'), icon: 'upload' },
-]);
+const yandexCreateOptions = computed<ExplorerContextMenuCreateOption[]>(() =>
+  getCreateOptionsForProvider('yandex', t),
+);
 const ctxCanShare = computed(() => ctxMenu.raw.length >= 1);
 const ctxCanDownload = computed(() => ctxMenu.raw.length > 0);
 const ctxCanAddToAlbum = computed(() => ctxMenu.raw.length > 0);
@@ -892,13 +895,15 @@ function onCtxOpen(entry: ExplorerContextMenuItem): void {
 
 function buildYandexNewTabHref(item: YandexItem): string {
   if (item.type === 'dir') {
-    const params = new URLSearchParams({ space: 'yandex', path: item.path });
-    return `/dashboard?${params.toString()}`;
+    return buildCloudPath('yandex', item.path);
   }
   const parent = yandexParentPath(item.path);
   if (isMedia(item)) {
     const params = new URLSearchParams({ yandexPhoto: item.path, yandexPath: parent });
     return `/dashboard?${params.toString()}`;
+  }
+  if (isMarkdown(item)) {
+    return buildCloudPath('yandex', item.path);
   }
   const params = new URLSearchParams({ space: 'yandex', path: parent, yandexFile: item.path });
   return `/dashboard?${params.toString()}`;
@@ -1052,10 +1057,8 @@ async function rename(item: YandexItem) {
     return;
   }
   try {
-    const outcome = await yandexDisk.rename(item.path, name);
-    await settleYandexOutcome(outcome);
-    invalidateYandexMediaLibrary();
-    if (item.path === props.path) emit('navigate', outcome.path);
+    const outcome = await explorerActions.rename({ provider: 'yandex', path: item.path }, name);
+    if (item.path === props.path && outcome.path) emit('navigate', outcome.path);
     else await load();
     emit('changed');
   } catch (err) {
@@ -1080,8 +1083,7 @@ async function remove(list: YandexItem[]) {
   });
   if (!confirmed) return;
   try {
-    for (const item of list) await settleYandexOutcome(await yandexDisk.remove(item.path));
-    invalidateYandexMediaLibrary();
+    await explorerActions.remove(list.map((item) => ({ provider: 'yandex' as const, path: item.path })));
     if (list.some((item) => item.path === props.path)) emit('navigate', yandexParentPath(props.path));
     else await load();
     emit('changed');
@@ -1104,8 +1106,7 @@ async function createFolderAt(targetPath: string) {
     return;
   }
   try {
-    await yandexDisk.createFolder(joinYandexPath(targetPath, name));
-    invalidateYandexMediaLibrary();
+    await explorerActions.createFolder({ provider: 'yandex', path: targetPath }, name);
     await load();
     emit('changed');
   } catch (err) {
@@ -1126,12 +1127,8 @@ async function createMarkdownAt(targetPath: string) {
     await alertDialog({ title: t('createMarkdownTitle'), message: t('yandexBadName') });
     return;
   }
-  const fileName = /\.md$/i.test(rawName) ? rawName : `${rawName}.md`;
-  const baseName = fileName.replace(/\.md$/i, '') || t('untitled');
-  const file = new File([`# ${baseName}\n`], fileName, { type: 'text/markdown' });
   try {
-    await uploadYandexFile(joinYandexPath(targetPath, fileName), file).promise;
-    invalidateYandexMediaLibrary();
+    await explorerActions.createMarkdown({ provider: 'yandex', path: targetPath }, rawName);
     await load();
     emit('changed');
     emit('feedback', 'success', t('documentCreated'));
@@ -1142,6 +1139,10 @@ async function createMarkdownAt(targetPath: string) {
 
 async function createFolder() {
   await createFolderAt(props.path);
+}
+
+async function createMarkdown() {
+  await createMarkdownAt(props.path);
 }
 
 // ----- uploading: the dashboard's upload panel shows the progress

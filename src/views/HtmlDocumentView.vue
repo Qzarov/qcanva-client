@@ -254,6 +254,7 @@ import { tabsEnabled } from '../tabs/flag';
 import { Code2, Download, Eye, MoreVertical, Save } from '@lucide/vue';
 
 import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
+import { buildResourcePath } from '../navigation/resourceUrls';
 export default defineComponent({
   components: { WinterSnowfall, ResourceLoader, AccountMenu, BackButton, HtmlVisualEditor, AccessGate, UnifiedSharePanel, Code2, Download, Eye, MoreVertical, Save },
   setup() {
@@ -449,7 +450,7 @@ export default defineComponent({
         // Prettify the address bar: prefer the slug when present.
         const preferred = slug.value || res.document.id;
         if (route.params.id !== preferred) {
-          router.replace({ path: `/edit/html/${preferred}`, query: route.query }).catch(() => {});
+          router.replace({ path: buildResourcePath('html-document', preferred), query: route.query }).catch(() => {});
         }
         if (!canEditContent.value) {
           viewMode.value = 'preview';
@@ -775,7 +776,7 @@ export default defineComponent({
         slugInput.value = slug.value || '';
         showToast(slug.value ? 'Link updated' : 'Link removed', 'success');
         const preferred = slug.value || resolvedId.value;
-        if (route.params.id !== preferred) router.replace({ path: `/edit/html/${preferred}`, query: route.query }).catch(() => {});
+        if (route.params.id !== preferred) router.replace({ path: buildResourcePath('html-document', preferred), query: route.query }).catch(() => {});
       } catch (err: any) {
         showToast(err?.message || 'Failed to update link', 'error');
         slugInput.value = slug.value || '';

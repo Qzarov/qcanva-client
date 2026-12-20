@@ -1631,6 +1631,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/drive/resolve-path": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resolve a hierarchical Q Space path to a folder, file, or bound resource */
+        get: operations["DrivePathResolverController_resolvePath"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/drive/safety": {
         parameters: {
             query?: never;
@@ -4712,8 +4729,11 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             data: string;
+            /** Format: date-time */
+            deletedAt: string | null;
             /** @description Free-form note about this resource, shown and edited from the dashboard. */
             description: string | null;
+            fileRevision: number;
             folder: string;
             folderId: string | null;
             folderRef: components["schemas"]["ResourceFolder"] | null;
@@ -4722,6 +4742,7 @@ export interface components {
             id: string;
             isPublic: boolean;
             listedInPublic: boolean;
+            metaRevision: number;
             operations: components["schemas"]["CanvasOperation"][];
             owner: components["schemas"]["User"];
             ownerId: string;
@@ -4817,6 +4838,20 @@ export interface components {
             /** Format: uuid */
             userId: string;
         };
+        DrivePathAmbiguousCandidateDto: {
+            /** @description Candidate UUID (folder, resource, or file) */
+            id: string;
+            /** @enum {string} */
+            kind: "folder" | "text_document" | "canvas" | "html" | "template" | "file";
+            /** @description Candidate display or file name */
+            name: string;
+        };
+        DrivePathBreadcrumbDto: {
+            /** @description Folder UUID */
+            id: string;
+            /** @description Folder display name */
+            name: string;
+        };
         EnsureYandexRefDto: {
             isDir?: boolean;
             /** @example /Photos/Vacation */
@@ -4850,8 +4885,11 @@ export interface components {
             checklistState: string;
             /** Format: date-time */
             createdAt: string;
+            /** Format: date-time */
+            deletedAt: string | null;
             /** @description Free-form note about this resource, shown and edited from the dashboard. */
             description: string | null;
+            fileRevision: number;
             folderId: string | null;
             folderRef: components["schemas"]["ResourceFolder"] | null;
             group: components["schemas"]["HtmlDocumentGroup"];
@@ -4860,6 +4898,7 @@ export interface components {
             html: string;
             id: string;
             listedInPublic: boolean;
+            metaRevision: number;
             owner: components["schemas"]["User"];
             ownerId: string;
             passwordAccessEnabled: boolean;
@@ -4933,9 +4972,13 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             data: string;
+            /** Format: date-time */
+            deletedAt: string | null;
+            fileRevision: number;
             /** @description The owner's folder, as `folderId` on the other resource types. */
             folderId: string | null;
             id: string;
+            metaRevision: number;
             ownerId: string;
             publicEnabled: boolean;
             /** @description Unguessable token of the public read-only link; unique when set. */
@@ -5020,6 +5063,20 @@ export interface components {
         ReplaceTextDocumentContentDto: Record<string, never>;
         ReserveWishlistDto: Record<string, never>;
         ResolveAccessRequestDto: Record<string, never>;
+        ResolveDrivePathResponseDto: {
+            ambiguousCandidates?: components["schemas"]["DrivePathAmbiguousCandidateDto"][];
+            breadcrumbs: components["schemas"]["DrivePathBreadcrumbDto"][];
+            canonicalPath: string | null;
+            fileId: string | null;
+            folderId: string | null;
+            found: boolean;
+            /** @enum {string} */
+            namespace: "home" | "files";
+            resourceId: string | null;
+            slug: string | null;
+            /** @enum {string|null} */
+            targetKind: "root" | "folder" | "text_document" | "canvas" | "html" | "template" | "file" | null;
+        };
         ResourceFolder: {
             canvases: components["schemas"]["Canvas"][];
             children: components["schemas"]["ResourceFolder"][];
@@ -8966,6 +9023,28 @@ export interface operations {
             };
         };
     };
+    DrivePathResolverController_resolvePath: {
+        parameters: {
+            query: {
+                /** @description Normalized hierarchical path such as /home, /files/folder1/folder2, or /files/folder1/note.md */
+                path: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolveDrivePathResponseDto"];
+                };
+            };
+        };
+    };
     DriveController_safety: {
         parameters: {
             query?: never;
@@ -9569,10 +9648,18 @@ export interface operations {
                     "application/json": {
                         providers: {
                             capabilities: {
+                                allowsDuplicateNames: boolean;
                                 appendOnly: boolean;
+                                canCreateFolder: boolean;
+                                canCreateMarkdown: boolean;
+                                canMove: boolean;
+                                canRename: boolean;
+                                canShareNative: boolean;
+                                canTrash: boolean;
                                 chatBacked: boolean;
                                 hierarchical: boolean;
                                 readable: boolean;
+                                supportsDirectHeaders: boolean;
                                 supportsDirectUrl: boolean;
                                 writable: boolean;
                             };
