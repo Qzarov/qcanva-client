@@ -1282,19 +1282,35 @@
   filter: brightness(1.06);
 }
 
-.dashboard-modal,
-.dashboard-modal .folder-parent-list {
-  scrollbar-width: thin;
-  scrollbar-color: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36)) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  .dashboard-modal,
+  .dashboard-modal .folder-parent-list {
+    scrollbar-width: thin;
+    scrollbar-color: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36)) transparent;
+  }
 }
 
 .dashboard-modal::-webkit-scrollbar,
 .dashboard-modal .folder-parent-list::-webkit-scrollbar {
   width: 6px;
+  height: 6px;
+}
+
+.dashboard-modal::-webkit-scrollbar-button,
+.dashboard-modal .folder-parent-list::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .dashboard-modal::-webkit-scrollbar-track,
 .dashboard-modal .folder-parent-list::-webkit-scrollbar-track {
+  background: transparent;
+  margin-block: 10px;
+}
+
+.dashboard-modal::-webkit-scrollbar-corner,
+.dashboard-modal .folder-parent-list::-webkit-scrollbar-corner {
   background: transparent;
 }
 

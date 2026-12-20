@@ -1,8 +1,14 @@
 <template>
-  <UiModal ref="modal" class="wl-modal wl-spoil-modal" :class="{ 'wl-spoil-winter': winterVisible }"
-    :aria-describedby="descriptionId" backdrop-class="wl-modal-backdrop" :label="t('wlSpoilQuestion')" @close="emit('cancel')" @keydown.tab="trapTab">
+  <UiModal
+    ref="modal"
+    class="wl-modal wl-spoil-modal"
+    :aria-describedby="descriptionId"
+    backdrop-class="wl-modal-backdrop"
+    :label="t('wlSpoilQuestion')"
+    @close="emit('cancel')"
+    @keydown.tab="trapTab"
+  >
     <header class="wl-modal-head">
-      <WinterGarland v-if="winterVisible" header class="wl-spoil-garland" />
       <h2>{{ t('wlSpoilQuestion') }}</h2>
       <UiIconButton :label="t('wlClose')" variant="clear" class="wl-close-btn" data-testid="modal-close" @click="emit('cancel')">
         <X :size="20" aria-hidden="true" />
@@ -32,8 +38,6 @@
 <script setup lang="ts">
 import { ref, useId } from 'vue';
 import { BookmarkCheck, Gift, Lock, Users, X } from '@lucide/vue';
-import WinterGarland from '../dashboard/WinterGarland.vue';
-import { useWinterTheme } from '../../composables/useWinterTheme';
 import { useI18n } from '../../composables/useI18n';
 import UiButton from '../ui/UiButton.vue';
 import UiIconButton from '../ui/UiIconButton.vue';
@@ -44,7 +48,6 @@ import { useWishlistDialog } from './useWishlistDialog';
 defineProps<{ itemTitle: string }>();
 const emit = defineEmits<{ cancel: []; status: []; who: [] }>();
 const { t } = useI18n();
-const { winterVisible } = useWinterTheme();
 const descriptionId = useId();
 
 const modal = ref<{ root: HTMLElement | null } | null>(null);

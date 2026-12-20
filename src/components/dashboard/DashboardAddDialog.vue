@@ -12,7 +12,7 @@
     @dragleave="onModalDragLeave"
     @drop="onModalDrop"
   >
-    <WinterDialogDecor v-if="winterVisible" />
+    <div class="dashboard-add-body">
     <header class="dashboard-modal-head dashboard-add-head">
       <h3>{{ t('add') }}</h3>
       <button
@@ -136,6 +136,7 @@
         </UiButton>
       </div>
     </div>
+    </div>
   </UiModal>
 </template>
 
@@ -165,7 +166,6 @@ import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
 import { heightTransitionHooks } from '../../dashboard/motion';
 import { checkImportFile, importAccept, type ImportCheck, type ImportKind, type ImportProblem } from '../../dashboard/import-files';
 import UiButton from '../ui/UiButton.vue';
-import WinterDialogDecor from './WinterDialogDecor.vue';
 import './winter-frost.css';
 import UiModal from '../ui/UiModal.vue';
 
@@ -382,13 +382,10 @@ onMounted(() => {
 </script>
 
 <style scoped>
-:global(.ui-modal.dashboard-add-dialog[data-add-dialog]) {
-  width: min(800px, 100%);
-  position: relative;
+.dashboard-add-body {
+  display: grid;
   grid-template-columns: minmax(0, 1fr);
-}
-:global(.ui-modal.dashboard-add-dialog[data-add-dialog].winter-enabled) {
-  padding-top: 40px;
+  gap: 14px;
 }
 .dashboard-add-head {
   margin-bottom: 0;
@@ -424,11 +421,8 @@ onMounted(() => {
   }
 }
 @media (max-width: 679px) {
-  :global(.ui-modal.dashboard-add-dialog[data-add-dialog]) {
+  .dashboard-add-body {
     gap: 10px;
-  }
-  :global(.ui-modal.dashboard-add-dialog[data-add-dialog].winter-enabled) {
-    padding-top: 28px;
   }
   .dashboard-add-head {
     padding-bottom: 8px;
@@ -503,6 +497,25 @@ onMounted(() => {
   }
   .dashboard-add-form-actions {
     justify-content: flex-end;
+  }
+}
+</style>
+
+<style>
+.ui-modal.dashboard-add-dialog[data-add-dialog] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  width: min(800px, 100%);
+  position: relative;
+}
+.ui-modal.dashboard-add-dialog[data-add-dialog].winter-enabled > .ui-modal-body {
+  padding-top: 40px;
+}
+@media (max-width: 679px) {
+  .ui-modal.dashboard-add-dialog[data-add-dialog].winter-enabled > .ui-modal-body {
+    padding-top: 28px;
   }
 }
 </style>

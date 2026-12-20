@@ -1,0 +1,163 @@
+/* Unified Winter Theme Primitives:
+   - [data-winter-frost] + authentic glass-rime.webp ice (never disappears on :hover)
+   - [data-winter-snowdrift] + deformable 42-node .wl-snow-canvas
+   - Global .winter-world-canvas particle overlay
+   - Winter ornament styling for UiAddTile */
+
+:root,
+:root[data-theme='dark'] {
+  --ice-edge: min(4%, 6px), transparent min(13%, 20px);
+  --ice-shadow: #a8daf4;
+  --ice-glint: #f3fcff;
+  --ice-opacity: 0.46;
+}
+
+:root[data-theme='light'] {
+  --ice-edge: min(4%, 6px), transparent min(14%, 22px);
+  --ice-shadow: #4986ba;
+  --ice-glint: #76b2dc;
+  --ice-opacity: 0.56;
+}
+
+/* ===== Unified Frost Primitive: [data-winter-frost] ===== */
+[data-winter-frost] {
+  position: relative;
+}
+
+html[data-winter='on'] [data-winter-frost] {
+  --ui-glass-card-bg: color-mix(in srgb, var(--ui-page), white 5%);
+  --ui-glass-card-hover: color-mix(in srgb, var(--ui-page), white 9%);
+}
+
+:root[data-theme='light'][data-winter='on'] [data-winter-frost] {
+  --ui-glass-card-bg: color-mix(in srgb, var(--ui-page), white 66%);
+  --ui-glass-card-hover: color-mix(in srgb, var(--ui-page), white 88%);
+}
+
+/* Authentic glass-rime.webp frost layer. Scales by --frost-factor (default 1)
+   and intentionally persists on :hover so ice only melts from thermal heat. */
+[data-winter-frost] > .wl-ice-rime,
+[data-winter-frost]:not(:has(> .wl-ice-rime))::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  background:
+    linear-gradient(to right, var(--ice-glint) var(--ice-edge)),
+    linear-gradient(to left, var(--ice-shadow) var(--ice-edge)),
+    linear-gradient(to bottom, var(--ice-shadow) var(--ice-edge)),
+    linear-gradient(to top, var(--ice-glint) var(--ice-edge));
+  -webkit-mask: url('../assets/winter/glass-rime.webp') center / 105% 106% no-repeat;
+  mask: url('../assets/winter/glass-rime.webp') center / 105% 106% no-repeat;
+  transform: scale(var(--ice-x, 1), var(--ice-y, 1));
+  transition: opacity 420ms ease;
+}
+
+html[data-winter='on'] [data-winter-frost] > .wl-ice-rime,
+html[data-winter='on'] [data-winter-frost]:not(:has(> .wl-ice-rime))::before {
+  opacity: calc(var(--ice-opacity, 0.46) * var(--frost-factor, 1));
+}
+
+:is(.wl-grid, .dash-grid, .dashboard-recents-grid, .ml-grid) > :nth-child(even) [data-winter-frost],
+:is(.wl-grid, .dash-grid, .dashboard-recents-grid, .ml-grid) > [data-winter-frost]:nth-child(even) {
+  --ice-x: -1;
+}
+
+:is(.wl-grid, .dash-grid, .dashboard-recents-grid, .ml-grid) > :nth-child(4n + 3) [data-winter-frost],
+:is(.wl-grid, .dash-grid, .dashboard-recents-grid, .ml-grid) > :nth-child(4n) [data-winter-frost],
+:is(.wl-grid, .dash-grid, .dashboard-recents-grid, .ml-grid) > [data-winter-frost]:nth-child(4n + 3),
+:is(.wl-grid, .dash-grid, .dashboard-recents-grid, .ml-grid) > [data-winter-frost]:nth-child(4n) {
+  --ice-y: -1;
+}
+
+/* ===== Deformable Snowdrift Primitive: [data-winter-snowdrift] ===== */
+[data-winter-snowdrift] {
+  position: relative;
+}
+
+.wl-snow-canvas {
+  position: absolute;
+  top: -20px;
+  left: -6px;
+  width: calc(100% + 12px);
+  height: 36px;
+  z-index: 7;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+
+.wl-snow-canvas[data-snowdrift-edge='bottom'] {
+  top: auto;
+  bottom: -14px;
+  left: 0;
+  width: 100%;
+}
+
+html[data-winter='on'] .wl-snow-canvas {
+  opacity: 1;
+}
+
+/* Flush snowdrifts for sidebar mode switcher & headroom bar */
+.sb-mode-switch-wrap > .wl-snow-canvas {
+  left: 0;
+  width: 100%;
+}
+
+.headroom-snow > .wl-snow-canvas {
+  top: auto;
+  bottom: -10px;
+  left: 0;
+  width: 100%;
+}
+
+/* Hide tile snowdrifts in dense list or 3/4-col clipped mobile modes */
+.dashboard-list-view .wl-snow-canvas,
+[data-mobile-tile-cols='3'] .wl-snow-canvas,
+[data-mobile-tile-cols='4'] .wl-snow-canvas {
+  display: none;
+}
+
+/* Fixed viewport overlay for falling snowflakes, melting drops, steam & flame-pop bursts */
+.winter-world-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  z-index: 9998;
+  pointer-events: none;
+}
+
+/* ===== UiAddTile Winter Ornament Orb ===== */
+html[data-winter='on'] .ui-add-tile-orb {
+  color: #ffffff;
+  border-color: transparent;
+  background:
+    radial-gradient(ellipse 14% 18% at 24% 34%, rgba(255, 255, 255, 0.65), transparent),
+    radial-gradient(circle at 40% 28%, #37a883, #0a795d 48%, #044637 84%, #208360);
+  box-shadow:
+    inset 0 0 0 1px rgba(198, 255, 224, 0.65),
+    inset 0 -2px 6px rgba(141, 252, 179, 0.32),
+    0 0 10px rgba(106, 233, 165, 0.42),
+    0 0 22px rgba(47, 212, 137, 0.28);
+}
+
+/* ===== Smooth Motion Transitions ===== */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-winter-motion='leaving'] [data-winter-frost] > .wl-ice-rime,
+  html[data-winter-motion='leaving'] [data-winter-frost]:not(:has(> .wl-ice-rime))::before,
+  html[data-winter-motion='leaving'] .wl-snow-canvas {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-winter-frost] > .wl-ice-rime,
+  [data-winter-frost]:not(:has(> .wl-ice-rime))::before,
+  .wl-snow-canvas {
+    transition: none;
+  }
+}

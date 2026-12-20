@@ -7,6 +7,7 @@
     :key="file.id"
     :ref="(el) => watchVisible(el as Element | null, file)"
     class="canvas-card folder-file-card"
+    data-winter-snowdrift
     :class="{ 'has-preview': formatPreviews || withPicture(file), 'is-markdown-doc': isMarkdown(file), 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes('drive-file:' + file.id)) }"
     role="button"
     tabindex="0"

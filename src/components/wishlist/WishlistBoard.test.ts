@@ -2,6 +2,7 @@
 
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useI18n } from '../../composables/useI18n';
 import { useWinterTheme } from '../../composables/useWinterTheme';
 import { useToast } from '../../composables/useToast';
 import type { BoardItem } from '../../utils/wishlistBoard';
@@ -26,9 +27,23 @@ const guestProps = (items: BoardItem[], extra: Record<string, unknown> = {}) =>
   ({ ...base, mode: 'guest' as const, canEdit: false, canReveal: false, showShare: false, items, ...extra });
 const mountBoard = (props: Record<string, unknown>) => mount(WishlistBoard, { props: props as any, attachTo: document.body });
 
+function makePointerEvent(type: string, init: MouseEventInit & { pointerType?: string; pointerId?: number } = {}) {
+  const { pointerType = 'mouse', pointerId = 1, ...mouseInit } = init;
+  return Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, ...mouseInit }), {
+    pointerType,
+    pointerId,
+  });
+}
+
 beforeEach(() => {
   document.body.innerHTML = '';
+  useI18n().setLocale('ru');
   useToast().toasts.value = [];
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe('WishlistBoard winter theme', () => {
@@ -66,8 +81,8 @@ describe('WishlistBoard winter theme', () => {
   });
 });
 
-describe('WishlistBoard owner topbar', () => {
-  it('has icon-only back and share, a floating + and no download or sort controls', async () => {
+describe('WishlistBoard owner topbar & headroom', () => {
+  it('has icon-only back and share, add controls instead of FAB, and omits removed pills/counts', async () => {
     const wrapper = mountBoard(ownerProps([item()]));
     const back = wrapper.get('[data-testid="wl-back"]');
     const share = wrapper.get('[data-testid="wl-share"]');
@@ -80,7 +95,19 @@ describe('WishlistBoard owner topbar', () => {
     expect(wrapper.findAll('h1')).toHaveLength(1);
     expect(wrapper.find('[data-testid="wl-download"]').exists()).toBe(false);
     expect(wrapper.find('select').exists()).toBe(false);
-    expect(wrapper.find('[data-testid="wl-fab"]').exists()).toBe(true);
+
+    expect(wrapper.find('[data-testid="wl-fab"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="wl-edit"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="wl-move-up"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="wl-move-down"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="wl-count"]').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('Сюрприз');
+    expect(wrapper.get('[data-testid="wl-card"]').text()).not.toContain('Подарок');
+
+    expect(wrapper.find('[data-testid="wl-add-tile"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="wl-top-add"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="wl-topbar-add"]').exists()).toBe(true);
+
     await back.trigger('click');
     await share.trigger('click');
     expect(wrapper.emitted('back')).toHaveLength(1);
@@ -93,11 +120,28 @@ describe('WishlistBoard owner topbar', () => {
     expect(filters).toEqual(['all', 'hot']);
   });
 
-  it('hides FAB and every edit control when the board is read-only', () => {
+  it('hides add controls and every edit control when the board is read-only', () => {
     const wrapper = mountBoard(ownerProps([item()], { canEdit: false, canReveal: false, showShare: false }));
-    for (const id of ['wl-fab', 'wl-share', 'wl-edit', 'wl-fulfil', 'wl-delete', 'wl-hot-toggle', 'wl-spoil-eye']) {
+    for (const id of ['wl-fab', 'wl-add-tile', 'wl-top-add', 'wl-topbar-add', 'wl-share', 'wl-edit', 'wl-fulfil', 'wl-delete', 'wl-hot-toggle', 'wl-spoil-eye']) {
       expect(wrapper.find(`[data-testid="${id}"]`).exists()).toBe(false);
     }
+  });
+
+  it('toggles .is-collapsed on wl-chrome-anchor on downward scroll and expands on upward scroll', async () => {
+    const wrapper = mountBoard(ownerProps([item()]));
+    const page = wrapper.element as HTMLElement;
+    const anchor = wrapper.get('[data-testid="wl-chrome-anchor"]');
+    expect(anchor.classes()).not.toContain('is-collapsed');
+
+    page.scrollTop = 10;
+    await wrapper.trigger('scroll');
+    page.scrollTop = 60;
+    await wrapper.trigger('scroll');
+    expect(anchor.classes()).toContain('is-collapsed');
+
+    page.scrollTop = 20;
+    await wrapper.trigger('scroll');
+    expect(anchor.classes()).not.toContain('is-collapsed');
   });
 });
 
@@ -120,11 +164,11 @@ describe('WishlistBoard hero note', () => {
   });
 
   it('measures note height via ResizeObserver and ignores the 360-char heuristic when layout size is known', async () => {
-    const ro: { cb: (() => void) | null } = { cb: null };
+    const callbacks: Array<() => void> = [];
     const disconnect = vi.fn();
     const origRO = (globalThis as any).ResizeObserver;
     (globalThis as any).ResizeObserver = class {
-      constructor(cb: () => void) { ro.cb = cb; }
+      constructor(cb: () => void) { callbacks.push(cb); }
       observe() {}
       disconnect = disconnect;
     };
@@ -134,12 +178,10 @@ describe('WishlistBoard hero note', () => {
     try {
       const wrapper = mountBoard(ownerProps([item()], { description: 'а'.repeat(400) }));
       await flushPromises();
-      // Even with 400 chars, measured height 120 <= 152 so no collapse toggle
       expect(wrapper.find('[data-testid="wl-note-toggle"]').exists()).toBe(false);
 
-      // Viewport narrows -> ResizeObserver fires with taller content -> toggle appears
       scrollH = 220;
-      ro.cb?.();
+      callbacks.forEach((cb) => cb());
       await flushPromises();
       expect(wrapper.find('[data-testid="wl-note-toggle"]').exists()).toBe(true);
       wrapper.unmount();
@@ -153,7 +195,7 @@ describe('WishlistBoard hero note', () => {
 });
 
 describe('WishlistBoard owner cards', () => {
-  it('toggles 🔥 in one click without opening a modal', async () => {
+  it('toggles hot priority in one click without opening a modal', async () => {
     const wrapper = mountBoard(ownerProps([item()]));
     const hot = wrapper.get('[data-testid="wl-hot-toggle"]');
     expect(hot.attributes('aria-pressed')).toBe('false');
@@ -209,30 +251,152 @@ describe('WishlistBoard owner cards', () => {
     expect(wrapper.find('[data-testid="wl-reveal-box"]').exists()).toBe(false);
   });
 
-  it('has one footer row: edit, fulfilled, delete; delete and fulfil emit', async () => {
+  it('has fulfill and icon-only delete in the owner footer; fulfill and delete emit', async () => {
     const wrapper = mountBoard(ownerProps([item()]));
     const row = wrapper.get('[data-testid="wl-owner-foot"]');
-    expect(row.findAll('button').map((b) => b.text())).toEqual(['Править', 'Исполнено', 'Удалить']);
+    const btns = row.findAll('button');
+    expect(btns).toHaveLength(2);
+    expect(btns[0]!.attributes('data-testid')).toBe('wl-fulfil');
+    expect(btns[0]!.text()).toBe('Исполнено');
+    expect(btns[1]!.attributes('data-testid')).toBe('wl-delete');
+    expect(btns[1]!.text()).toBe('');
+    expect(btns[1]!.attributes('aria-label')).toBe('Удалить');
+
     await wrapper.get('[data-testid="wl-fulfil"]').trigger('click');
     await wrapper.get('[data-testid="wl-delete"]').trigger('click');
     expect(wrapper.emitted('fulfill')).toEqual([['i1']]);
     expect(wrapper.emitted('remove')).toEqual([['i1']]);
   });
 
-  it('renders a photo card with a 4:3 box only when there is an image, a text card otherwise', () => {
+  it('opens edit modal on dblclick and Enter on desktop, and on single tap for coarse pointer ignoring buttons/links', async () => {
+    const origMatchMedia = window.matchMedia;
+    let coarseMatches = false;
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn((query: string) => ({
+        matches: query.includes('pointer: coarse') ? coarseMatches : false,
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+
+    try {
+      const wrapper = mountBoard(ownerProps([item({ url: 'https://ozon.ru/p/1' })]));
+      const card = wrapper.get('[data-testid="wl-card"]');
+
+      // Single click on desktop does not open edit
+      await card.trigger('click');
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+      // Double-click opens edit
+      await card.trigger('dblclick');
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+      (document.querySelector('[data-testid="modal-close"]') as HTMLElement).click();
+      await flushPromises();
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+      // Enter key on card opens edit
+      await card.trigger('keydown', { key: 'Enter' });
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+      (document.querySelector('[data-testid="modal-close"]') as HTMLElement).click();
+      await flushPromises();
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+      // Coarse pointer: clicking buttons/links does NOT open edit, clicking card body DOES
+      coarseMatches = true;
+      await wrapper.get('[data-testid="wl-hot-toggle"]').trigger('click');
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      await wrapper.get('a.wl-store-link').trigger('click');
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+      await card.trigger('click');
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    } finally {
+      Object.defineProperty(window, 'matchMedia', {
+        configurable: true,
+        writable: true,
+        value: origMatchMedia,
+      });
+    }
+  });
+
+  it('renders a photo card with a 4:3 box when there is an image, and a text card with .wl-corner-wedge otherwise', () => {
     const wrapper = mountBoard(ownerProps([
       item({ imageUrl: '/api/canvas/files/images/a.png' }),
       item({ id: 'i2', title: 'Без фото', order: 1 }),
     ], { resolveImage: (u: string) => `${u}?t=x` }));
     const cards = wrapper.findAll('[data-testid="wl-card"]');
     expect(cards[0]!.find('.wl-card-media img').attributes('src')).toBe('/api/canvas/files/images/a.png?t=x');
+    expect(cards[0]!.find('.wl-corner-wedge').exists()).toBe(false);
     expect(cards[1]!.find('.wl-card-media').exists()).toBe(false);
+    expect(cards[1]!.find('.wl-corner-wedge').exists()).toBe(true);
+    expect(cards[1]!.text()).not.toContain('Подарок');
   });
 
-  it('reorders with the keyboard-accessible buttons', async () => {
+  it('toggles long card description (>140 chars) with wl-desc-more and aria-expanded', async () => {
+    const longDesc = 'Очень подробное описание подарка '.repeat(6);
+    const wrapper = mountBoard(ownerProps([item({ description: longDesc })]));
+    const moreBtn = wrapper.get('[data-testid="wl-desc-more"]');
+    expect(moreBtn.attributes('aria-expanded')).toBe('false');
+    expect(moreBtn.text()).toContain('Показать полностью');
+
+    await moreBtn.trigger('click');
+    expect(moreBtn.attributes('aria-expanded')).toBe('true');
+    expect(moreBtn.text()).toContain('Свернуть');
+
+    await moreBtn.trigger('click');
+    expect(moreBtn.attributes('aria-expanded')).toBe('false');
+    expect(moreBtn.text()).toContain('Показать полностью');
+  });
+
+  it('reorders with keyboard Alt+ArrowDown and Alt+ArrowUp', async () => {
     const wrapper = mountBoard(ownerProps([item(), item({ id: 'i2', title: 'Книга', order: 1 })]));
-    await wrapper.findAll('[data-testid="wl-move-down"]')[0]!.trigger('click');
-    expect(wrapper.emitted('reorder')).toEqual([[['i2', 'i1']]]);
+    const cards = wrapper.findAll('[data-testid="wl-card"]');
+    await cards[0]!.trigger('keydown', { key: 'ArrowDown', altKey: true });
+    await cards[1]!.trigger('keydown', { key: 'ArrowUp', altKey: true });
+    expect(wrapper.emitted('reorder')).toEqual([[['i2', 'i1']], [['i2', 'i1']]]);
+  });
+
+  it('reorders via live Pointer-Events drag, creates .wl-drag-proxy, cleans it up, and emits reorder', async () => {
+    vi.useFakeTimers();
+    const origElementFromPoint = (document as { elementFromPoint?: unknown }).elementFromPoint;
+    try {
+      const wrapper = mountBoard(ownerProps([item(), item({ id: 'i2', title: 'Книга', order: 1 })]));
+      const slots = wrapper.findAll('.wl-slot[data-slot-id]');
+      const firstCard = slots[0]!.get('[data-testid="wl-card"]').element as HTMLElement;
+      const secondSlotEl = slots[1]!.element as HTMLElement;
+
+      vi.spyOn(firstCard, 'getBoundingClientRect').mockReturnValue({
+        left: 20, top: 180, right: 220, bottom: 380, width: 200, height: 200, x: 20, y: 180, toJSON: () => ({}),
+      } as DOMRect);
+      vi.spyOn(secondSlotEl, 'getBoundingClientRect').mockReturnValue({
+        left: 260, top: 180, right: 460, bottom: 380, width: 200, height: 200, x: 260, y: 180, toJSON: () => ({}),
+      } as DOMRect);
+      (document as any).elementFromPoint = vi.fn(() => secondSlotEl);
+
+      firstCard.dispatchEvent(makePointerEvent('pointerdown', { button: 0, clientX: 60, clientY: 240, pointerType: 'mouse', pointerId: 1 }));
+      vi.advanceTimersByTime(150);
+      window.dispatchEvent(makePointerEvent('pointermove', { clientX: 360, clientY: 280, pointerType: 'mouse', pointerId: 1 }));
+      await flushPromises();
+
+      expect(document.querySelector('.wl-drag-proxy')).not.toBeNull();
+      expect(document.querySelector('.wl-drag-proxy [data-winter-snowdrift]')).toBeNull();
+
+      window.dispatchEvent(makePointerEvent('pointerup', { clientX: 360, clientY: 280, pointerType: 'mouse', pointerId: 1 }));
+      await flushPromises();
+
+      expect(document.querySelector('.wl-drag-proxy')).toBeNull();
+      expect(wrapper.emitted('reorder')).toEqual([[['i2', 'i1']]]);
+    } finally {
+      if (origElementFromPoint) (document as any).elementFromPoint = origElementFromPoint;
+      else delete (document as any).elementFromPoint;
+    }
   });
 
   it('renders an external link only for http(s) URLs', () => {
@@ -340,21 +504,34 @@ describe('WishlistBoard guest mode', () => {
 
   it('never shows owner controls or the eye to a guest', () => {
     const wrapper = mountBoard(guestProps(guestItems()));
-    for (const id of ['wl-fab', 'wl-spoil-eye', 'wl-edit', 'wl-hot-toggle', 'wl-move-down']) {
+    for (const id of ['wl-fab', 'wl-add-tile', 'wl-top-add', 'wl-topbar-add', 'wl-spoil-eye', 'wl-hot-toggle', 'wl-fulfil', 'wl-delete']) {
       expect(wrapper.find(`[data-testid="${id}"]`).exists()).toBe(false);
     }
   });
 });
 
 describe('WishlistBoard add flow (failure keeps the input)', () => {
-  const openAdd = async (saveItem: ReturnType<typeof vi.fn>) => {
+  const openAdd = async (saveItem: ReturnType<typeof vi.fn>, triggerTestId: 'wl-add-tile' | 'wl-top-add' = 'wl-add-tile') => {
     const wrapper = mountBoard(ownerProps([], { saveItem }));
-    await wrapper.get('[data-testid="wl-fab"]').trigger('click');
+    await wrapper.get(`[data-testid="${triggerTestId}"]`).trigger('click');
     const title = document.querySelector('[data-testid="item-title"]') as HTMLInputElement;
     title.value = 'Лампа';
     title.dispatchEvent(new Event('input'));
     return { wrapper, title };
   };
+
+  it('submits priority: "high" when adding a wish while filter === "hot"', async () => {
+    const saveItem = vi.fn().mockResolvedValue(undefined);
+    const wrapper = mountBoard(ownerProps([], { saveItem }));
+    await wrapper.get('[data-filter="hot"]').trigger('click');
+    await wrapper.get('[data-testid="wl-top-add"]').trigger('click');
+    const title = document.querySelector('[data-testid="item-title"]') as HTMLInputElement;
+    title.value = 'Срочный подарок';
+    title.dispatchEvent(new Event('input'));
+    (document.querySelector('[data-testid="item-save"]') as HTMLElement).click();
+    await flushPromises();
+    expect(saveItem).toHaveBeenCalledWith(null, expect.objectContaining({ title: 'Срочный подарок', priority: 'high' }));
+  });
 
   it('keeps the typed wish and shows the error when «Сохранить и добавить ещё» fails', async () => {
     const saveItem = vi.fn().mockRejectedValue(new Error('сервер недоступен'));
@@ -376,15 +553,15 @@ describe('WishlistBoard add flow (failure keeps the input)', () => {
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
-  it('closes the modal after a plain successful save and keeps the FAB mounted for focus return', async () => {
+  it('closes the modal after a plain successful save and keeps wl-add-tile mounted', async () => {
     const saveItem = vi.fn().mockResolvedValue(undefined);
-    const { wrapper } = await openAdd(saveItem);
-    expect(wrapper.find('[data-testid="wl-fab"]').exists()).toBe(true);
+    const { wrapper } = await openAdd(saveItem, 'wl-top-add');
+    expect(wrapper.find('[data-testid="wl-add-tile"]').exists()).toBe(true);
     expect(document.querySelector('.ui-modal-backdrop.wl-modal-backdrop')).not.toBeNull();
     expect(document.querySelector('.ui-modal-backdrop')).not.toBeNull();
     (document.querySelector('[data-testid="item-save"]') as HTMLElement).click();
     await flushPromises();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(wrapper.find('[data-testid="wl-fab"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="wl-add-tile"]').exists()).toBe(true);
   });
 });

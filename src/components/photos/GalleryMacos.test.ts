@@ -184,6 +184,35 @@ describe('macOS Photos Gallery (T-021)', () => {
     document.body.innerHTML = '';
   });
 
+  it('starts the media tree closed, expands branches independently and reveals a targeted folder', async () => {
+    vi.stubEnv('VITE_QSPACE_SIDEBAR_MOTION_ENABLED', '1');
+    try {
+      const { default: GallerySidebar } = await import('./GallerySidebar.vue');
+      wrapper = mount(GallerySidebar, { props: { activeSection: 'library' } });
+      await flushPromises();
+      const qspace = wrapper.get('[data-gallery-tree-group="qspace"] .gs-caret-btn');
+      const clouds = wrapper.get('[data-gallery-tree-group="clouds"] .gs-caret-btn');
+      expect(qspace.attributes('aria-expanded')).toBe('false');
+      expect(clouds.attributes('aria-expanded')).toBe('false');
+      expect(wrapper.find('[data-gallery-tree-root="home"]').exists()).toBe(false);
+      await qspace.trigger('click');
+      const home = wrapper.get('[data-gallery-tree-root="home"] .gs-caret-btn');
+      expect(home.attributes('aria-expanded')).toBe('false');
+      await home.trigger('click');
+      expect(wrapper.find('[data-gallery-folder="fold-root"]').exists()).toBe(true);
+      expect(wrapper.find('[data-gallery-folder="fold-a"]').exists()).toBe(false);
+      await clouds.trigger('click');
+      await qspace.trigger('click');
+      expect(wrapper.find('[data-gallery-yandex-root]').exists()).toBe(true);
+      expect(wrapper.find('[data-gallery-folder="fold-root"]').exists()).toBe(false);
+      await wrapper.setProps({ highlightedFolderId: 'fold-a' });
+      await flushPromises();
+      expect(wrapper.get('[data-gallery-folder="fold-a"]').classes()).toContain('is-highlighted');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('GallerySidebar renders Фото with counts, ONE unified Альбомы (spaces with mini covers + share), Q Space/Clouds hierarchy with auto-collapse & Group DnD', async () => {
     const { default: GallerySidebar } = await import('./GallerySidebar.vue');
     wrapper = mount(GallerySidebar, {

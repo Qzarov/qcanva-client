@@ -79,8 +79,6 @@
         />
       </div>
 
-      <button type="button" class="wl-hot-btn" data-testid="hot-toggle" :aria-pressed="hot" @click="hot = !hot">🔥 {{ t('wlHot') }}</button>
-
       <div class="wl-actions">
         <UiButton variant="primary" data-testid="item-save" :disabled="busy || uploading" @click="submit(false)">
           {{ mode === 'create' ? t('wlItemAdd') : t('wlSave') }}
@@ -120,6 +118,7 @@ export type WishlistItemFormPayload = {
 const props = defineProps<{
   mode: 'create' | 'edit';
   item?: Partial<WishlistItemFormPayload>;
+  defaultPriority?: 'normal' | 'high';
   busy?: boolean;
   /** Turns a stored image URL into one the browser can load (tokenized route). */
   resolveImage?: (url: string) => string;
@@ -167,7 +166,6 @@ const qtyOptions = computed(() => [
   { value: 'many' as const, label: t('wlMany'), attrs: { 'data-testid': 'qty-option' } },
 ]);
 
-const hot = ref(props.item?.priority === 'high');
 const titleError = ref(false);
 const urlError = ref(false);
 const photoError = ref('');
@@ -181,7 +179,6 @@ function reset() {
   description.value = '';
   removePhoto();
   allowMultiple.value = false;
-  hot.value = false;
   titleError.value = false;
   urlError.value = false;
 }
@@ -193,12 +190,16 @@ function submit(more: boolean) {
   titleError.value = !cleanTitle || cleanTitle.length > 160;
   urlError.value = Boolean(cleanUrl) && !safeHttpUrl(cleanUrl);
   if (titleError.value || urlError.value) return;
+  const priority: 'normal' | 'high' =
+    props.mode === 'edit'
+      ? (props.item?.priority ?? 'normal')
+      : (props.defaultPriority ?? 'normal');
   emit('save', {
     title: cleanTitle,
     description: description.value.trim(),
     url: cleanUrl || null,
     imageUrl: imageUrl.value,
-    priority: hot.value ? 'high' : 'normal',
+    priority,
     allowMultiple: allowMultiple.value,
   }, more);
 }

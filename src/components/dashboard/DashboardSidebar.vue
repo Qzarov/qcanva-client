@@ -123,6 +123,7 @@
         <template v-else>
           <button
             type="button"
+            v-if="!sidebarNav"
             class="sb-home-btn"
             :class="{ active: activeSection.kind === 'recent' }"
             :aria-current="activeSection.kind === 'recent' ? 'page' : undefined"
@@ -145,9 +146,11 @@
             :aria-label="t('dashboard')"
             data-unified-tree
           >
+            <TransitionGroup v-bind="rowMotion">
+            <template v-for="row in visibleRows" :key="row.key">
+            <div v-if="sidebarNav && row.key === 'qspace:public'" class="tree-sep-line" role="separator"></div>
             <div
-              v-for="row in visibleRows"
-              :key="row.key"
+              :data-sidebar-home-btn="row.key === 'root:recent' ? '' : undefined"
               role="treeitem"
               class="tree-row"
               :class="{
@@ -162,7 +165,7 @@
                 'dashboard-sidebar-file': row.kind === 'file' || row.kind === 'yandex-file',
               }"
               :style="{ '--depth': row.depth }"
-              :tabindex="row.active ? 0 : undefined"
+              :tabindex="row.active || row.key === 'root:recent' ? 0 : undefined"
               :aria-expanded="row.expandable ? row.expanded : undefined"
               :data-tree-key="row.key"
               :data-tree-kind="row.kind"
@@ -186,6 +189,8 @@
               :aria-disabled="row.disabled ? 'true' : undefined"
               :aria-label="row.ariaLabel ?? row.label"
               :title="row.title"
+              @focus="sidebarNav && (treeFocusKey = row.key)"
+              @keydown.space.self="row.key === 'root:recent' && onHomeSpace($event)"
               @click="onRowClick($event, row)"
               @contextmenu.prevent.stop="onRowContextMenu($event, row)"
               @dragstart="onRowDragStart($event, row)"
@@ -199,9 +204,12 @@
                 v-if="row.expandable"
                 type="button"
                 class="tree-twisty"
+                :class="{ 'sidebar-motion-arrow': sidebarMotion }"
                 :aria-label="row.expanded ? t('collapseSubfolders') : t('expandSubfolders')"
                 :aria-expanded="row.expanded"
                 :data-tree-toggle="row.key"
+                :data-sidebar-home-disclosure="row.key === 'root:recent' ? '' : undefined"
+                @keydown.enter.stop
                 :data-home-disclosure="row.key === 'qspace:home' ? '' : undefined"
                 :data-folder-toggle="row.kind === 'folder' ? row.folderId : undefined"
                 :data-yandex-toggle="row.kind === 'yandex-root' || row.kind === 'yandex-dir' ? row.yandexPath : undefined"
@@ -210,19 +218,19 @@
                 @mousedown.prevent
                 @click.stop="toggleNodeExpanded(row)"
               >
-                <ChevronDown v-if="row.expanded" :size="14" aria-hidden="true" />
+                <ChevronDown v-if="!sidebarMotion && row.expanded" :size="14" aria-hidden="true" />
                 <ChevronRight v-else :size="14" aria-hidden="true" />
               </button>
               <span v-else class="tree-spacer" aria-hidden="true"></span>
 
               <span class="dashboard-sidebar-icon" aria-hidden="true">
-                <HardDrive v-if="row.key === 'root:qspace'" :size="15" />
+                <HardDrive v-if="row.key === 'root:qspace' || (sidebarNav && row.key === 'qspace:home')" :size="15" />
                 <Cloud v-else-if="row.key === 'root:clouds' || row.kind === 'yandex-root'" :size="15" />
                 <Images v-else-if="row.key === 'root:albums'" :size="15" />
                 <Users v-else-if="row.key === 'qspace:shared'" :size="15" />
                 <Link2 v-else-if="row.key === 'qspace:my-links'" :size="15" />
                 <Globe2 v-else-if="row.key === 'qspace:public'" :size="15" />
-                <House v-else-if="row.key === 'qspace:home'" :size="15" />
+                <House v-else-if="row.key === 'qspace:home' || row.key === 'root:recent'" :size="15" />
                 <Send v-else-if="row.key === 'clouds:telegram'" :size="15" />
                 <FolderCog v-else-if="row.kind === 'folder' && row.folderItem?.technical" :size="15" />
                 <Folder v-else-if="row.kind === 'folder' || row.kind === 'yandex-dir' || row.kind === 'album-source' || row.kind === 'album-folder'" :size="15" />
@@ -248,6 +256,11 @@
 
               <span class="tree-name dashboard-sidebar-label">{{ row.label }}</span>
 
+              <span
+                v-if="row.key === 'root:recent' && incomingAccessRequestsCount > 0"
+                class="sb-home-badge"
+                :title="locale === 'ru' ? 'Входящие запросы доступа' : 'Incoming access requests'"
+              >{{ incomingAccessRequestsCount }}</span>
               <span v-if="row.soon" class="tree-pill">{{ t('explorerSoon') }}</span>
               <button
                 v-if="row.kind === 'album' && row.albumId"
@@ -286,6 +299,8 @@
               </button>
             </div>
 
+            </template>
+            </TransitionGroup>
             <div class="tree-sep-line" role="separator"></div>
             <div
               role="treeitem"
@@ -312,24 +327,7 @@
       </div>
 
       <template #footer>
-        <div class="sb-mode-switch-wrap">
-          <svg class="sidebar-snowbank" viewBox="0 0 264 22" preserveAspectRatio="none" aria-hidden="true">
-            <g fill="#aed3ed">
-              <path d="M0 9Q7 4 16 7C20 1 37 1 43 9Q53 6 59 13Q70 10 79 16Q87 15 96 20C88 22 70 20 59 21Q50 22 41 20C27 19 15 23 0 21Z"/>
-              <path d="M114 20Q119 15 127 17Q133 11 142 17Q149 16 154 20Q141 22 129 20Z"/>
-              <path d="M185 20Q194 16 202 17Q209 11 220 14Q226 6 237 10Q246 3 256 7Q260 5 264 6V21Q249 19 237 21Q224 22 214 20Q196 22 185 20Z"/>
-            </g>
-            <g fill="#f5fbff">
-              <path d="M0 8Q8 3 16 6C21 0 36 0 43 8Q54 5 59 12Q69 9 79 15Q88 14 96 20Q88 18 78 19Q69 16 59 18Q51 20 40 17C26 15 13 21 0 17Z"/>
-              <path d="M114 20Q119 14 127 16Q133 10 142 16Q149 15 154 20C138 17 133 19 114 20Z"/>
-              <path d="M185 20Q194 15 202 16Q209 10 220 13Q226 5 237 9Q246 2 256 6Q260 4 264 5V16Q252 15 241 18Q230 19 218 17Q206 19 199 18Z"/>
-              <circle cx="102" cy="17" r="1.4" />
-              <circle cx="109" cy="19" r=".8" />
-              <circle cx="177" cy="15" r="1.3" />
-              <circle cx="171" cy="19" r="1.7" />
-              <circle cx="65" cy="7" r="1" />
-            </g>
-          </svg>
+        <div class="sb-mode-switch-wrap" data-winter-snowdrift>
           <div
             class="sb-mode-switch"
             role="tablist"
@@ -444,6 +442,7 @@ import {
   useExplorerLayoutPrefs,
 } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
+import { useSidebarMotion } from '../../composables/useSidebarMotion';
 import { useSpaces } from '../../composables/useSpaces';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import {
@@ -649,11 +648,20 @@ const collapseSidebarLabel = computed(() => (
   locale.value === 'ru' ? 'Свернуть сайдбар' : 'Collapse sidebar'
 ));
 
-// Root sections state (Q Space, home, Clouds, Альбомы)
-const openRoots = ref<Set<string>>(new Set(['root:qspace', 'qspace:home', 'root:clouds', 'root:albums']));
+const { sidebarMotion, rowMotion } = useSidebarMotion();
+const sidebarNav = import.meta.env.VITE_QSPACE_SIDEBAR_NAV_ENABLED === '1';
+const firstRoot = sidebarNav ? 'root:recent' : 'root:qspace';
+const openRoots = ref<Set<string>>(new Set(sidebarMotion ? [] : [firstRoot, 'qspace:home', 'root:clouds', 'root:albums']));
 
 // Local overrides for folder expansion (keeps parent props authoritative when parent updates)
 const localFolderOverrides = reactive<Record<string, boolean>>({});
+if (sidebarMotion) {
+  for (const item of props.folders) {
+    if (item.kind !== 'file' && item.kind !== 'more' && item.expanded) {
+      localFolderOverrides[item.id] = false;
+    }
+  }
+}
 watch(() => props.folders, (items) => {
   for (const item of items) {
     if (item.kind !== 'file' && item.kind !== 'more') {
@@ -1036,7 +1044,7 @@ function collapseToActiveSectionMinimalPath() {
     const mustExpand = strictFolderAncestors(section.folderId);
     applyQspaceFolderBranch(keep, mustExpand);
     const roots = new Set(openRoots.value);
-    roots.add('root:qspace');
+    if (!sidebarNav) roots.add('root:qspace');
     roots.add('qspace:home');
     openRoots.value = roots;
     yandexOpen.value = [];
@@ -1056,7 +1064,7 @@ function collapseToActiveSectionMinimalPath() {
   } else {
     applyQspaceFolderBranch(new Set(), new Set());
     yandexOpen.value = [];
-    if (section.kind === 'home') {
+    if (!sidebarNav && section.kind === 'home') {
       const roots = new Set(openRoots.value);
       roots.add('root:qspace');
       roots.add('qspace:home');
@@ -1093,6 +1101,9 @@ watch(() => props.activeSection, async (next, prev) => {
     return;
   }
 
+  if (sidebarNav && (next.kind === 'shared' || next.kind === 'my-links')) {
+    openRoots.value = new Set(openRoots.value).add(firstRoot);
+  }
   let nextActiveKey: string | null = null;
   // Clear stale selection/focus highlight whenever navigating away (especially trash/recent/gallery)
   if (next.kind === 'trash' || next.kind === 'recent' || next.kind === 'gallery') {
@@ -1166,25 +1177,31 @@ function isSectionActive(section: DashboardSection): boolean {
 const visibleRows = computed<TreeRow[]>(() => {
   const rows: TreeRow[] = [];
 
-  // 1. Q Space -> shared, public, home
-  const qspaceOpen = openRoots.value.has('root:qspace');
+  const firstOpen = openRoots.value.has(firstRoot);
+  const sharedActive = isSectionActive({ kind: 'shared' });
+  const linksActive = isSectionActive({ kind: 'my-links' });
+  const publicActive = isSectionActive({ kind: 'public' });
   rows.push({
-    key: 'root:qspace',
+    key: firstRoot,
+    sectionKind: sidebarNav ? 'recent' : undefined,
     parentKey: null,
     kind: 'root',
-    label: t('qSpace'),
+    label: sidebarNav ? t('home') : t('qSpace'),
     depth: 0,
     isGroup: true,
     expandable: true,
-    expanded: qspaceOpen,
-    active: false,
+    expanded: firstOpen,
+    active: sidebarNav && (
+      (props.activeSection.kind === 'recent' && !feedTopLevelInView.value)
+      || (!firstOpen && (sharedActive || linksActive))
+    ),
     draggable: false,
   });
 
-  if (qspaceOpen) {
+  if (firstOpen) {
     rows.push({
       key: 'qspace:shared',
-      parentKey: 'root:qspace',
+      parentKey: firstRoot,
       kind: 'section',
       label: t('sharedWithMe'),
       ariaLabel: t('sharedWithMe'),
@@ -1192,14 +1209,14 @@ const visibleRows = computed<TreeRow[]>(() => {
       depth: 1,
       expandable: false,
       expanded: false,
-      active: isSectionActive({ kind: 'shared' }),
+      active: sharedActive,
       draggable: false,
       sectionKind: 'shared',
     });
 
     rows.push({
       key: 'qspace:my-links',
-      parentKey: 'root:qspace',
+      parentKey: firstRoot,
       kind: 'section',
       label: t('myLinks'),
       ariaLabel: t('myLinks'),
@@ -1207,26 +1224,33 @@ const visibleRows = computed<TreeRow[]>(() => {
       depth: 1,
       expandable: false,
       expanded: false,
-      active: isSectionActive({ kind: 'my-links' }),
+      active: linksActive,
       draggable: false,
       sectionKind: 'my-links',
     });
+  }
 
-    rows.push({
-      key: 'qspace:public',
-      parentKey: 'root:qspace',
-      kind: 'section',
-      label: t('public'),
-      ariaLabel: t('public'),
-      title: t('public'),
-      depth: 1,
-      expandable: false,
-      expanded: false,
-      active: isSectionActive({ kind: 'public' }),
-      draggable: false,
-      sectionKind: 'public',
-    });
+  const publicLabel = sidebarNav
+    ? (locale.value === 'ru' ? 'Публичные материалы' : 'Public resources')
+    : t('public');
+  const publicRow: TreeRow = {
+    key: 'qspace:public',
+    parentKey: sidebarNav ? null : firstRoot,
+    kind: 'section',
+    label: publicLabel,
+    title: publicLabel,
+    depth: sidebarNav ? 0 : 1,
+    isGroup: sidebarNav,
+    expandable: false,
+    expanded: false,
+    active: publicActive,
+    draggable: false,
+    sectionKind: 'public',
+  };
+  if (!sidebarNav && firstOpen) rows.push(publicRow);
 
+  if (sidebarNav || firstOpen) {
+    const storageLabel = sidebarNav ? 'Q Storage' : t('explorerHomeFolder');
     const hasTopSubfolders = [...folderLookup.value.values()].some(
       (f) => !f.parentId || !folderLookup.value.has(f.parentId),
     );
@@ -1239,12 +1263,12 @@ const visibleRows = computed<TreeRow[]>(() => {
     const homeOpen = homeExpandable && openRoots.value.has('qspace:home');
     rows.push({
       key: 'qspace:home',
-      parentKey: 'root:qspace',
+      parentKey: sidebarNav ? null : firstRoot,
       kind: 'section',
-      label: t('explorerHomeFolder'),
-      ariaLabel: t('explorerHomeFolder'),
-      title: t('explorerHomeFolder'),
-      depth: 1,
+      label: storageLabel,
+      title: storageLabel,
+      depth: sidebarNav ? 0 : 1,
+      isGroup: sidebarNav,
       expandable: homeExpandable,
       expanded: homeOpen,
       active: homeGroupActive.value,
@@ -1253,7 +1277,7 @@ const visibleRows = computed<TreeRow[]>(() => {
     });
 
     if (homeOpen) {
-      appendQspaceFolderRows(rows, 'qspace:home', 2);
+      appendQspaceFolderRows(rows, 'qspace:home', sidebarNav ? 1 : 2);
     }
   }
 
@@ -1449,6 +1473,7 @@ const visibleRows = computed<TreeRow[]>(() => {
     }
   }
 
+  if (sidebarNav) rows.push(publicRow);
   return rows;
 });
 
@@ -1703,6 +1728,9 @@ async function toggleNodeExpanded(row: TreeRow, forceExpand?: boolean) {
     if (shouldOpen) next.add(row.key);
     else next.delete(row.key);
     openRoots.value = next;
+    if (sidebarNav && !shouldOpen && treeFocusKey.value && !visibleRows.value.some(r => r.key === treeFocusKey.value)) {
+      treeFocusKey.value = row.key;
+    }
     return;
   }
   if (row.kind === 'folder' && row.folderId) {
@@ -1750,7 +1778,7 @@ async function toggleNodeExpanded(row: TreeRow, forceExpand?: boolean) {
 // Collapse to focus
 function collapseToFocus() {
   const focusKey = treeFocusKey.value || findActiveRowKey();
-  const keepRows = new Set<string>(['root:qspace', 'qspace:home']);
+  const keepRows = new Set<string>(sidebarNav ? [] : ['root:qspace', 'qspace:home']);
   const keepFolders = new Set<string>();
   const keepYandex = new Set<string>();
   const keepAlbums = new Set<string>();
@@ -1877,7 +1905,7 @@ watch(
 
     if (nextFolderId) {
       const roots = new Set(openRoots.value);
-      roots.add('root:qspace');
+      if (!sidebarNav) roots.add('root:qspace');
       roots.add('qspace:home');
       openRoots.value = roots;
       const ancestors = strictFolderAncestors(nextFolderId);
@@ -1942,7 +1970,9 @@ function onRowMoreClick(event: MouseEvent, row: TreeRow) {
 function activateRow(row: TreeRow) {
   if (row.disabled) return;
   if (row.kind === 'root') {
-    if (row.key === 'root:albums') {
+    if (row.key === 'root:recent') {
+      onHomeBtnClick();
+    } else if (row.key === 'root:albums') {
       emit('select', { kind: 'spaces' });
     } else {
       void toggleNodeExpanded(row);
@@ -2602,6 +2632,11 @@ function onRowDrop(event: DragEvent, row: TreeRow) {
   dnd.endGroupDrag();
 }
 
+function onHomeSpace(event: KeyboardEvent) {
+  event.preventDefault();
+  onHomeBtnClick();
+}
+
 function onHomeBtnClick() {
   treeSelectedKeys.value = new Set();
   treeFocusKey.value = null;
@@ -2624,7 +2659,7 @@ async function revealCurrentInTree() {
   let targetKey: string | null = null;
   if (props.activeSection.kind === 'folder') {
     const roots = new Set(openRoots.value);
-    roots.add('root:qspace');
+    if (!sidebarNav) roots.add('root:qspace');
     roots.add('qspace:home');
     openRoots.value = roots;
     const chain = folderAncestors(props.activeSection.folderId);
@@ -2817,7 +2852,6 @@ defineExpose({
   box-shadow: none !important;
 }
 
-.sidebar-snowbank,
 .sidebar-ice,
 .sidebar-sprig {
   display: none;
@@ -2868,33 +2902,20 @@ defineExpose({
   margin-top: 21px;
 }
 
-.winter-dashboard .sidebar-snowbank {
-  display: block;
-  position: absolute;
-  inset: auto 0 100%;
-  width: 100%;
-  height: 22px;
-  pointer-events: none;
-  filter: drop-shadow(0 1px 1px #548ab64d);
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .winter-dashboard .sidebar-sprig,
-  .winter-dashboard .sidebar-ice,
-  .winter-dashboard .sidebar-snowbank {
+  .winter-dashboard .sidebar-ice {
     transition: opacity 420ms ease;
   }
 
   html[data-winter-motion='leaving'] .winter-dashboard .sidebar-sprig,
-  html[data-winter-motion='leaving'] .winter-dashboard .sidebar-ice,
-  html[data-winter-motion='leaving'] .winter-dashboard .sidebar-snowbank {
+  html[data-winter-motion='leaving'] .winter-dashboard .sidebar-ice {
     opacity: 0;
   }
 
   @starting-style {
     .winter-dashboard .sidebar-sprig,
-    .winter-dashboard .sidebar-ice,
-    .winter-dashboard .sidebar-snowbank {
+    .winter-dashboard .sidebar-ice {
       opacity: 0;
     }
   }

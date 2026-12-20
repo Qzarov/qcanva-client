@@ -6,6 +6,7 @@
     :data-select-key="isLoggedIn ? selectionKey(item) : undefined"
     :data-selected="isSelected(item) || undefined"
     class="canvas-card html-doc-card interactive-template-card"
+    data-winter-snowdrift
     :data-template-resource="item.id"
     tabindex="0"
     @click="onCardClick($event, item.id)"
