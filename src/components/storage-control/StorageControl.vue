@@ -12,7 +12,11 @@ import { StorageControlError, useStorageControl } from '../../storage-control/us
 import CleanupMode from './CleanupMode.vue';
 import DevicePopover from './DevicePopover.vue';
 import StoragePlacePopover from './StoragePlacePopover.vue';
+import StorageHive from './StorageHive.vue';
 import StorageTable from './StorageTable.vue';
+import { dropRejectionText } from './labels';
+import { hiveMode } from '../../storage-control/hiveLayout';
+import type { DropVerdict } from '../../storage-control/dropRules';
 import ThisComputerPanel from './ThisComputerPanel.vue';
 
 const props = defineProps<{
@@ -59,6 +63,9 @@ const pop = ref<Pop | null>(null);
 const popStyle = ref<Record<string, string>>({});
 const popEl = ref<HTMLElement | null>(null);
 const table = ref<InstanceType<typeof StorageTable> | null>(null);
+const hive = ref<InstanceType<typeof StorageHive> | null>(null);
+/** Whichever view is on screen: both give the same buttons to anchor popovers and return focus to. */
+const view = computed(() => (hive.value ?? table.value) as { cellButton: (r: string, p: string) => HTMLElement | null; deviceButton: (p: string) => HTMLElement | null } | null);
 
 const popRow = computed<StorageRow | null>(() =>
   pop.value?.kind === 'cell' ? sc.rows.value.find((r) => r.id === (pop.value as { rowId: string }).rowId) ?? null : null);
@@ -66,7 +73,7 @@ const popPlace = computed(() => (pop.value ? sc.places.value.find((p) => p.id ==
 const popLabel = computed(() => (popPlace.value?.name ?? ''));
 
 function triggerFor(p: Pop): HTMLElement | null {
-  return p.kind === 'cell' ? table.value?.cellButton(p.rowId, p.placeId) ?? null : table.value?.deviceButton(p.placeId) ?? null;
+  return p.kind === 'cell' ? view.value?.cellButton(p.rowId, p.placeId) ?? null : view.value?.deviceButton(p.placeId) ?? null;
 }
 function place(trigger: HTMLElement | null) {
   const r = trigger?.getBoundingClientRect();
@@ -213,7 +220,7 @@ function onChoose(payload: { mode: DriveStorageMode; check: CanReleaseResult | n
 function closeConfirm() {
   const c = confirm.value;
   confirm.value = null;
-  if (c) void nextTick(() => table.value?.cellButton(c.rowId, c.placeId)?.focus());
+  if (c) void nextTick(() => view.value?.cellButton(c.rowId, c.placeId)?.focus());
 }
 function confirmGo() {
   const c = confirm.value;
@@ -221,7 +228,7 @@ function confirmGo() {
   confirm.value = null;
   // `warn` is asked here and sent plain; `unknown` is the confirmed path of the hook.
   void apply(c.rowId, c.placeId, c.mode, c.kind === 'unknown');
-  void nextTick(() => table.value?.cellButton(c.rowId, c.placeId)?.focus());
+  void nextTick(() => view.value?.cellButton(c.rowId, c.placeId)?.focus());
 }
 watch(confirm, (c) => {
   if (c) void nextTick().then(() => nextTick()).then(() => cancelBtn.value?.focus());
@@ -239,9 +246,37 @@ const confirmRowPlace = computed(() => {
 });
 
 const narrowHint = ref(false);
+const winWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1280);
 function updateNarrow() {
   narrowHint.value = typeof window !== 'undefined' && window.innerWidth <= 640;
+  winWidth.value = typeof window !== 'undefined' ? window.innerWidth : winWidth.value;
 }
+
+/* ---------- «Соты» / «Таблица» ---------- */
+const VIEW_KEY = 'qspace.storageControl.view';
+function readViewPref(): 'hive' | 'table' {
+  try { return localStorage.getItem(VIEW_KEY) === 'hive' ? 'hive' : 'table'; } catch { return 'table'; }
+}
+const viewPref = ref<'hive' | 'table'>(readViewPref());
+/** 2–7 places on a wide screen can show the hive; one place gets a card; the rest is the table only. */
+const hiveKind = computed(() => hiveMode(sc.places.value.length, winWidth.value));
+const activeView = computed<'hive' | 'table'>(() => (hiveKind.value === 'hive' && viewPref.value === 'hive' ? 'hive' : 'table'));
+function setView(v: 'hive' | 'table') {
+  viewPref.value = v;
+  closePop(false);
+  try { localStorage.setItem(VIEW_KEY, v); } catch { /* private mode: the choice lives until reload */ }
+}
+
+/** A drop or a menu choice on the hive: «Хранится» there, by the same path as the table. */
+function onStore(p: { rowId: string; placeId: string; from: string | null }) {
+  closePop(false);
+  void apply(p.rowId, p.placeId, 'full', false);
+}
+function onReject(p: { rowId: string; placeId: string; verdict: Extract<DropVerdict, { ok: false }> }) {
+  const row = sc.rows.value.find((r) => r.id === p.rowId);
+  say(dropRejectionText(p.verdict, row ? rowTitle(row) : '', t));
+}
+const freeBytes = computed(() => node.disk.value?.free ?? null);
 onMounted(() => { updateNarrow(); window.addEventListener('resize', updateNarrow); });
 onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
 </script>
@@ -254,7 +289,11 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
 
     <section class="map" aria-labelledby="sc-map-title">
       <h2 id="sc-map-title" class="map-h">{{ t('qcMapTitle') }}</h2>
-      <p class="hint" data-map-hint>{{ narrowHint ? t('qcMapHintNarrow') : t('qcMapHint') }}</p>
+      <div v-if="hiveKind === 'hive'" class="seg" role="group" :aria-label="t('qcViewLabel')" data-view-switch>
+        <button type="button" data-view="hive" :aria-pressed="activeView === 'hive'" @click="setView('hive')">{{ t('qcViewHive') }}</button>
+        <button type="button" data-view="table" :aria-pressed="activeView === 'table'" @click="setView('table')">{{ t('qcViewTable') }}</button>
+      </div>
+      <p class="hint" data-map-hint>{{ activeView === 'hive' ? t('qcHiveHint') : narrowHint ? t('qcMapHintNarrow') : t('qcMapHint') }}</p>
 
       <p v-if="message" class="msg" role="status" data-sc-message>{{ message }}</p>
 
@@ -264,8 +303,31 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
         <button type="button" class="btn" @click="sc.refresh()">{{ t('tryAgainNote') }}</button>
       </div>
       <div v-else-if="!visibleRows.length" class="state" data-sc-empty>{{ t('qcMapEmpty') }}</div>
+      <StorageHive
+        v-else-if="activeView === 'hive'"
+        ref="hive"
+        :rows="visibleRows"
+        :places="sc.places.value"
+        :quota="sc.quota.value"
+        :this-id="thisComputerId"
+        :ownership="node.ownership.value"
+        :free-bytes="freeBytes"
+        @store="onStore"
+        @reject="onReject"
+        @cell="openPop({ kind: 'cell', rowId: $event.rowId, placeId: $event.placeId })"
+        @device="openPop({ kind: 'device', placeId: $event.placeId })"
+      />
+      <template v-else>
+      <StorageHive
+        v-if="hiveKind === 'single'"
+        :rows="visibleRows"
+        :places="sc.places.value"
+        :quota="sc.quota.value"
+        :this-id="thisComputerId"
+        :ownership="node.ownership.value"
+        :free-bytes="freeBytes"
+      />
       <StorageTable
-        v-else
         ref="table"
         :rows="visibleRows"
         :this-id="thisComputerId"
@@ -275,6 +337,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
         @cell="openPop({ kind: 'cell', rowId: $event.rowId, placeId: $event.placeId })"
         @device="openPop({ kind: 'device', placeId: $event.placeId })"
       />
+      </template>
 
       <p class="keep" data-map-keep>{{ t('qcMapKeep') }}</p>
     </section>
@@ -321,6 +384,10 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
 .map { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .map-h { margin: 0; font-size: 16px; font-weight: 600; }
 .hint, .keep { margin: 0; font-size: 13px; color: var(--ui-text-muted); line-height: 1.45; }
+.seg { display: inline-flex; align-self: flex-start; padding: 3px; border-radius: 11px; background: var(--ui-glass-btn-bg); box-shadow: inset 0 0 0 1px var(--ui-border); }
+.seg button { min-height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--ui-text-secondary, var(--ui-text-muted)); cursor: pointer; }
+.seg button[aria-pressed='true'] { background: var(--ui-glass-accent-bg); color: var(--ui-text); }
+.seg button:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
 .msg { margin: 0; font-size: 13.5px; color: var(--ui-danger-foreground); }
 .state { padding: 20px; text-align: center; color: var(--ui-text-muted); font-size: 14px; }
 .state.err { color: var(--ui-danger-foreground); }

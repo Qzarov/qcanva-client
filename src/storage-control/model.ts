@@ -57,6 +57,8 @@ export interface BuildMatrixInput {
   /** Device ids whose latest policy read failed (excluded from counting backup copies). */
   failedPolicyIds?: ReadonlySet<string>;
   releasingKeys?: ReadonlySet<string>;
+  /** Online state taken from elsewhere than the hub's `lastSeen` (this computer: its own service). */
+  onlineOverrides?: Readonly<Record<string, boolean>>;
   now?: number;
   prevRows?: readonly StorageRow[];
 }
@@ -308,6 +310,8 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
   for (let i = 0; i < input.devices.length; i += 1) {
     const d = input.devices[i]!;
     deviceIndices[i] = indexDevice(d, input.policies?.[d.id], Boolean(input.failedPolicyIds?.has(d.id)), now);
+    const override = input.onlineOverrides?.[d.id];
+    if (typeof override === 'boolean') deviceIndices[i]!.online = override;
     knownDeviceIds.add(d.id);
   }
 

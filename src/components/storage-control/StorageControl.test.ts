@@ -114,7 +114,8 @@ describe('StorageControl', () => {
     expect(w.find('[data-quota]').text()).toBe('Занято 5 GB из 50 GB');
     expect(w.find('[data-this-device-tag]').text()).toBe('Это устройство');
     const text = w.text();
-    for (const struck of ['Соты', 'Перенести', 'Освободить место', 'Не хранить на Q Hub', 'Доступно мне', 'Переименовать']) {
+    // «Соты» is the name of the view switch since the hive view; the rest stays out until P5b.
+    for (const struck of ['Перенести', 'Освободить место', 'Не хранить на Q Hub', 'Доступно мне', 'Переименовать']) {
       expect(text).not.toContain(struck);
     }
     expect(w.find('[data-only-one]').exists()).toBe(true);

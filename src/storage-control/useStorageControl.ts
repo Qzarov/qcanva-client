@@ -228,6 +228,15 @@ function createStorageControlRuntime() {
     return at !== null && nowRef.value - at <= STORAGE_MAP_STALE_MS;
   });
 
+  /** This computer is online when its own service talks to the hub, whatever the hub's `lastSeen` says. */
+  const localOnlineOverride = computed<Record<string, boolean>>(() => {
+    if (!isDesktop() || localNode.ownership.value !== 'own') return {};
+    const id = localNode.nodeId.value;
+    if (!id) return {};
+    const st = localNode.state.value as string;
+    return { [id]: st === 'running' || st === 'synced' || st === 'syncing' };
+  });
+
   const places = computed<StoragePlace[]>(() => {
     const now = nowRef.value;
     const isOwnLocal = isDesktop() && localNode.ownership.value === 'own';
@@ -259,7 +268,7 @@ function createStorageControlRuntime() {
         id: d.id,
         kind: d.kind,
         name: d.name,
-        online: syncStateKey(d) !== 'logged_out' && isDeviceOnline(d.lastSeenAt, now),
+        online: isThis ? (localOnlineOverride.value[d.id] ?? false) : syncStateKey(d) !== 'logged_out' && isDeviceOnline(d.lastSeenAt, now),
         isThisDevice: isThis,
         policyKnown: policy !== null,
         supportsSubscriptions: isThis ? hasSubs && localFeatures.includes('subscriptions') : hasSubs,
@@ -280,6 +289,7 @@ function createStorageControlRuntime() {
       policies: policiesRef.value,
       failedPolicyIds: failedPolicyIdsRef.value,
       releasingKeys: releasingKeysRef.value,
+      onlineOverrides: localOnlineOverride.value,
       now: nowRef.value,
       prevRows,
     });

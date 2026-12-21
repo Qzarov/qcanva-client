@@ -1,0 +1,158 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { Cloud, Folder, House, Images, Laptop, Server, Smartphone } from '@lucide/vue';
+import { useI18n } from '../../composables/useI18n';
+import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
+import { HUB_PLACE_ID, type StorageRow } from '../../storage-control/model';
+import type { StoragePlace } from '../../storage-control/useStorageControl';
+import { HIVE_VISIBLE_ROWS } from '../../storage-control/hiveModel';
+import { placeStateLabel } from './labels';
+
+const props = defineProps<{
+  place: StoragePlace;
+  /** Rows kept here, already ordered. */
+  held: StorageRow[];
+  /** 0..1, the share of confirmed bytes. */
+  share: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  isThis: boolean;
+  /** Row highlighted across every cell. */
+  highlight: string | null;
+  hot: boolean;
+  rejecting: boolean;
+  /** Short line under the name. */
+  sub: string;
+}>();
+
+const emit = defineEmits<{
+  device: [];
+  chipDown: [event: PointerEvent, rowId: string];
+  chip: [rowId: string];
+  chipEnter: [event: KeyboardEvent, rowId: string];
+  more: [];
+  hover: [rowId: string | null];
+}>();
+
+const { t } = useI18n();
+
+const isHub = computed(() => props.place.id === HUB_PLACE_ID);
+const shown = computed(() => props.held.slice(0, HIVE_VISIBLE_ROWS));
+const rest = computed(() => Math.max(0, props.held.length - HIVE_VISIBLE_ROWS));
+const hasHighlight = computed(() => props.highlight !== null && props.held.some((r) => r.id === props.highlight));
+const pct = computed(() => Math.round(props.share * 100));
+const online = computed(() => props.place.online);
+
+/* Flat-top hexagon in a 300 x 260 box, inset for the stroke. */
+const HX = '77,4 223,4 296,130 223,256 77,256 4,130';
+
+function icon(p: StoragePlace) {
+  if (p.kind === 'hub') return Server;
+  if (p.kind === 'pc') return Laptop;
+  if (p.kind === 'phone') return Smartphone;
+  if (p.kind === 'home') return House;
+  return Cloud;
+}
+function name(r: StorageRow): string {
+  return r.kind === 'root_files' ? t('cupRootFiles') : r.name;
+}
+function stateText(r: StorageRow): string {
+  const c = r.places[props.place.id];
+  if (!c || isHub.value) return '';
+  return c.state === 'loading' || c.state === 'queued' || c.state === 'partial' ? placeStateLabel(c, false, t) : '';
+}
+function aria(r: StorageRow): string {
+  return t('qcCellLabel').replace('{row}', name(r)).replace('{place}', props.place.name).replace('{state}', placeStateLabel(r.places[props.place.id], isHub.value, t));
+}
+function enter(e: PointerEvent, rowId: string) {
+  if (e.currentTarget instanceof Element && !isPointerAllowedForElement(e.currentTarget, e)) return;
+  emit('hover', rowId);
+}
+</script>
+
+<template>
+  <div
+    class="cell"
+    :class="{ off: !online, hot, no: rejecting, hub: isHub, dim: highlight !== null && !hasHighlight }"
+    :style="{ width: `${w}px`, height: `${h}px`, transform: `translate(${x - w / 2}px, ${y - h / 2}px)` }"
+    :data-hive-cell="place.id"
+    :data-fill="pct"
+    role="group"
+    :aria-label="t('qcHiveFill').replace('{place}', place.name).replace('{n}', String(pct))"
+  >
+    <svg class="hexbg" viewBox="0 0 300 260" preserveAspectRatio="none" aria-hidden="true">
+      <polygon class="b" :points="HX" />
+      <polygon class="p" :points="HX" pathLength="1" stroke-dasharray="1" :stroke-dashoffset="1 - share" />
+    </svg>
+    <div class="hexin">
+      <button type="button" class="nh" :data-device-btn="place.id" aria-haspopup="dialog" @click="emit('device')">
+        <component :is="icon(place)" :size="16" aria-hidden="true" />
+        <span class="nhn">{{ place.name }}</span>
+      </button>
+      <small class="sub" :class="{ off: !online && !isThis }" data-cell-sub>{{ sub }}</small>
+      <div class="held">
+        <template v-for="r in shown" :key="r.id">
+          <button
+            type="button"
+            class="chip"
+            :class="{ on: highlight === r.id, one: r.unsafe === true }"
+            :aria-label="aria(r)"
+            :aria-haspopup="isHub ? undefined : 'dialog'"
+            :data-cell-btn="isHub ? undefined : `${r.id}|${place.id}`"
+            :data-hub-chip="isHub ? r.id : undefined"
+            :data-drag-token="r.id"
+            @pointerdown="emit('chipDown', $event, r.id)"
+            @click="emit('chip', r.id)"
+            @keydown.enter="emit('chipEnter', $event, r.id)"
+            @pointerenter="enter($event, r.id)"
+            @pointerleave="emit('hover', null)"
+            @focus="emit('hover', r.id)"
+            @blur="emit('hover', null)"
+          >
+            <component :is="r.kind === 'album' ? Images : Folder" :size="13" aria-hidden="true" />
+            <span class="nm">{{ name(r) }}</span>
+            <span v-if="stateText(r)" class="pc">{{ stateText(r) }}</span>
+            <span v-if="r.unsafe === true" class="o" data-only-one>{{ t('qcOnlyOne') }}</span>
+          </button>
+        </template>
+        <button v-if="rest > 0" type="button" class="chip more" :data-more="place.id" aria-haspopup="dialog" @click="emit('more')">
+          {{ t('qcHiveMore').replace('{n}', String(rest)) }}
+        </button>
+        <span v-if="!held.length" class="empty">{{ isHub ? t('qcHiveHubEmpty') : t('qcHiveEmptyCell') }}</span>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.cell { position: absolute; left: 0; top: 0; transition: opacity 160ms ease; will-change: transform; }
+.cell.dim { opacity: 0.5; }
+.hexbg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.b { fill: var(--ui-surface-solid, var(--ui-surface-subtle)); stroke: color-mix(in srgb, var(--ui-text-muted) 62%, transparent); stroke-width: 2; stroke-linejoin: round; transition: stroke 160ms ease, fill 160ms ease; }
+.p { fill: none; stroke: var(--ui-success); stroke-width: 4; stroke-linejoin: round; stroke-linecap: round; transition: stroke-dashoffset 260ms linear; }
+.cell.off .b { stroke-dasharray: 7 7; }
+.cell.off .p { stroke: var(--ui-text-muted); opacity: 0.55; }
+.cell.hot .b { fill: color-mix(in srgb, var(--ui-success) 22%, var(--ui-surface-solid, var(--ui-surface-subtle))); stroke: var(--ui-success); }
+.cell.no .b { stroke: var(--ui-danger); stroke-dasharray: 3 6; }
+.hexin { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 0 44px; min-width: 0; }
+.nh { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; max-width: 100%; padding: 0 10px; border: 0; border-radius: 9px; background: none; color: var(--ui-text); font: inherit; font-weight: 650; font-size: 14px; cursor: pointer; }
+.nhn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nh:hover { background: var(--ui-glass-btn-bg); }
+.sub { font-size: 12px; color: var(--ui-text-muted); margin-top: -6px; font-variant-numeric: tabular-nums; }
+.sub.off { color: var(--ui-warning-foreground, var(--ui-warning)); }
+.held { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; max-width: 212px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; max-width: 100%; padding: 0 9px 0 7px; border: 0; border-radius: 9px; background: var(--ui-glass-btn-bg); color: var(--ui-text); font: inherit; font-size: 12px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.chip svg { flex: none; color: var(--ui-text-secondary, var(--ui-text-muted)); }
+.chip.on { background: var(--ui-glass-accent-bg); box-shadow: inset 0 0 0 1px var(--ui-glass-accent-border); }
+.chip.more { cursor: pointer; }
+.nm { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc { color: var(--ui-info-foreground, var(--ui-info)); font-weight: 600; }
+.o { font-size: 11px; color: var(--ui-warning-foreground, var(--ui-warning)); }
+.empty { font-size: 12.5px; color: var(--ui-text-muted); }
+.nh:focus-visible, .chip:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .cell, .b, .p { transition: none; }
+}
+</style>

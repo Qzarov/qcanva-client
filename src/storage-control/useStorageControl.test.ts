@@ -548,6 +548,51 @@ describe('useStorageControl', () => {
     expect(ctrl.places.value.some((p) => p.isThisDevice)).toBe(false);
   });
 
+  it('takes the online state of this computer from its own service, not from the hub lastSeen', async () => {
+    mocks.isDesktop.mockReturnValue(true);
+    mocks.localNode.ownership = ref<LocalNodeOwnership>('own');
+    mocks.localNode.nodeId = ref<string | null>('d1');
+    mocks.localNode.state = ref<LocalNodeState>('syncing');
+    // The hub last heard from this computer an hour ago; the service says it is syncing right now.
+    mocks.listDevices.mockResolvedValue([makeDevice({ id: 'd1', name: 'Laptop', lastSeenAt: new Date(Date.now() - 3_600_000).toISOString() })]);
+    mocks.getStorageMap.mockResolvedValue(makeStorageMap({
+      folders: [
+        { folderId: 'work', name: 'Work', files: 4, bytes: 400, onHubFiles: 4, onHubBytes: 400, singleCopyFiles: 0, unsafeFiles: 0, devices: [{ nodeId: 'd1', files: 1, bytes: 100, onlyHereFiles: 0 }] },
+      ],
+    }));
+
+    const { ctrl } = mountControl();
+    await flushMicrotasks();
+    expect(ctrl.places.value.find((p) => p.id === 'd1')?.online).toBe(true);
+    const work = () => ctrl.rows.value.find((r) => r.name === 'Work')!;
+    expect(work().places.d1?.online).toBe(true);
+    expect(work().places.d1?.state).toBe('loading');
+
+    for (const state of ['synced', 'running'] as const) {
+      mocks.localNode.state.value = state as LocalNodeState;
+      expect(work().places.d1?.state).toBe('loading');
+    }
+    // The service is stopped: queued, whatever the hub's lastSeen says.
+    mocks.localNode.state.value = 'service_stopped';
+    expect(ctrl.places.value.find((p) => p.id === 'd1')?.online).toBe(false);
+    expect(work().places.d1?.state).toBe('queued');
+  });
+
+  it('other devices keep the hub lastSeen as their online state', async () => {
+    mocks.isDesktop.mockReturnValue(true);
+    mocks.localNode.ownership = ref<LocalNodeOwnership>('own');
+    mocks.localNode.nodeId = ref<string | null>('other-id');
+    mocks.localNode.state = ref<LocalNodeState>('synced');
+    mocks.listDevices.mockResolvedValue([
+      makeDevice({ id: 'd1', name: 'Home', lastSeenAt: new Date(Date.now() - 3_600_000).toISOString() }),
+      makeDevice({ id: 'd2', name: 'Phone' }),
+    ]);
+    const { ctrl } = mountControl();
+    await flushMicrotasks();
+    expect(ctrl.places.value.find((p) => p.id === 'd1')?.online).toBe(false);
+    expect(ctrl.places.value.find((p) => p.id === 'd2')?.online).toBe(true);
+  });
+
   it('falls back to safetyFolders on storage-map 404: setMode requires confirmed: true for release', async () => {
     mocks.getStorageMap.mockRejectedValue(new ApiError(404, 'Not found'));
     const fallbackFolders: DriveSafetyFolderItem[] = [
