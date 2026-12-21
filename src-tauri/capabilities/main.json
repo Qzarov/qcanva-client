@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Capabilities for the main Q Space desktop window",
+  "windows": ["main"],
+  "local": true,
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-desktop-info",
+    "allow-desktop-setup",
+    "allow-desktop-service",
+    "allow-desktop-request",
+    "allow-desktop-pick-folder",
+    "allow-desktop-open-folder",
+    "allow-desktop-autostart-get",
+    "allow-desktop-autostart-set"
+  ]
+}

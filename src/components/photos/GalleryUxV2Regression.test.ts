@@ -432,13 +432,14 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect(feed.classes()).not.toContain('headroom-hidden');
   });
 
-  it('B-011: filter button in DrivePhotos opens teleported [data-s2-popover], shows scope pill and unified tags without #, and clicking tag runs photosApi.search', async () => {
+  it('B-011 (Variant A): filter button in DrivePhotos opens teleported [data-s2-popover] with real type counts, hides «Теги» at 0 real tags, uses contextual placeholders, and exposes inline scope switcher in album', async () => {
     const w = mountDrivePhotos();
     await settle();
 
-    const pill = w.get('[data-s2-scope-pill]');
-    expect(pill.text()).toContain('Медиатека');
-    expect(w.find('[data-s2-scope-clear]').exists()).toBe(true);
+    // Root Медиатека: no scope pill, calm placeholder, no popover open
+    expect(w.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(w.find('[data-s2-scope-clear]').exists()).toBe(false);
+    expect(w.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск по фото, тексту и смыслу…');
     expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
 
     await w.get('[data-testid="s2-filter-toggle"]').trigger('click');
@@ -447,29 +448,33 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     const pop = document.body.querySelector('[data-s2-popover]') as HTMLElement | null;
     expect(pop).not.toBeNull();
     expect(w.element.contains(pop!)).toBe(false);
+    // 0 real tags -> «Теги» section is hidden completely (no fake tags)
+    expect(pop!.querySelector('[data-testid="s2-tags-heading"]')).toBeNull();
+    expect(pop!.querySelector('[data-s2-type-chip="photo"] [data-s2-type-count]')?.textContent?.trim()).toBe('2');
 
-    const mlChips = Array.from(pop!.querySelectorAll<HTMLButtonElement>('[data-s2-ml-chip]'));
-    expect(mlChips.length).toBeGreaterThan(0);
-    for (const chip of mlChips) {
-      const text = chip.textContent?.trim() ?? '';
-      expect(text.length).toBeGreaterThan(0);
-      expect(text.includes('#')).toBe(false);
-    }
+    // Close popover
+    await w.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await nextTick();
 
-    mlChips[0]!.click();
-    await settle();
-    expect(searchMock).toHaveBeenCalledWith(mlChips[0]!.getAttribute('data-s2-ml-chip'), expect.any(Object));
-    expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
-
-    // Active album scope pill
+    // Active album contextual placeholder & inline scope switcher during search
     await w.setProps({ externalAlbumId: 'alb-1' });
     await settle();
-    expect(w.get('[data-s2-scope-pill]').text()).toContain('Отпуск');
+    expect(w.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск в «Отпуск»…');
 
-    // Active folder scope pill
+    await w.get('[data-s2-input]').setValue('море');
+    await w.get('[data-s2-input]').trigger('keydown', { key: 'Enter' });
+    await settle();
+    const stripToggle = w.get('[data-testid="afs-scope-toggle"]');
+    expect(stripToggle.get('[data-s2-inline-scope="current"]').text()).toContain('В «Отпуск»');
+    expect(stripToggle.get('[data-s2-inline-scope="global"]').text()).toContain('Медиатека');
+    await stripToggle.get('[data-s2-inline-scope="global"]').trigger('click');
+    await settle();
+    expect(w.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск по фото, тексту и смыслу…');
+
+    // Active folder contextual placeholder resets scope back to current
     await w.setProps({ externalAlbumId: null, externalFolderId: 'fold-1' });
     await settle();
-    expect(w.get('[data-s2-scope-pill]').text()).toContain('Алтай');
+    expect(w.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск в «Алтай»…');
   });
 
   it('Items #1 & #3a: DrivePhotos sidebar expand button and GallerySidebar + album button', async () => {
@@ -1944,7 +1949,8 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
 
     expect(yandexListMediaMock).toHaveBeenCalledWith('/Фотокамера', expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(dp.get('[data-testid="gallery-yandex-crumb"]').text()).toContain('Фотокамера');
-    expect(dp.get('[data-s2-scope-pill]').text()).toContain('Фотокамера');
+    expect(dp.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(dp.get('[data-s2-input]').attributes('placeholder')).toContain('Фотокамера');
 
     // Both Yandex photo and video render inside PhotosFeed without leaving Медиа
     const photoTile = dp.get('[data-file-id="yandex:/Фотокамера/sunset.jpg"]');

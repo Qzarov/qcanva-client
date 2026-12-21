@@ -5,7 +5,7 @@
     :class="{ 'is-hidden': headroomHidden, 'is-elevated': elevated, 'is-android-app': androidApp }"
     data-headroom-bar
   >
-    <header class="ws-header">
+    <header class="ws-header" :class="{ 'is-mobile-search-expanded': mobileSearchExpanded }">
       <button
         v-if="showExpandButton"
         type="button"
@@ -66,9 +66,14 @@
         :type-filter="searchTypeFilter"
         :selected-types="searchSelectedTypes"
         :type-options="searchTypeOptions"
+        :tag-options="searchTagOptions"
         :tags="searchTags"
         :ml-tags="searchMlTags"
         :selected-tags="searchSelectedTags"
+        :current-scope-count="searchCurrentScopeCount"
+        :global-scope-count="searchGlobalScopeCount"
+        :total-matched-count="searchResultsCount"
+        :mobile-expanded="mobileSearchExpanded"
         :show-filters="searchShowFilters"
         :extra-filter-count="computedExtraFilterCount"
         :folders="searchFolders"
@@ -81,6 +86,7 @@
         @update:type-filter="emit('update:searchTypeFilter', $event)"
         @update:selected-types="emit('update:searchSelectedTypes', $event)"
         @update:selected-tags="emit('update:searchSelectedTags', $event)"
+        @update:mobile-expanded="mobileSearchExpanded = $event"
         @toggle-tag="emit('toggle-search-tag', $event)"
         @reset-filters="onResetAllFilters"
         @select-folder="emit('select-search-folder', $event)"
@@ -171,13 +177,17 @@
         v-if="showActiveFiltersStrip"
         :types="stripTypes"
         :tags="searchSelectedTags ?? []"
-        :scope-label="shouldShowScopeInStrip ? searchScopeLabel : null"
+        :scope-label="searchScopeLabel"
         :scope-mode="searchScopeMode ?? 'current'"
+        :can-scope-current="canScopeCurrentInStrip"
+        :search-active="isSearchActiveInStrip"
+        :results-count="searchResultsCount"
         :date-label="activeDateFilter"
         :favorites="activeFavoritesFilter"
         :chips="activeFilterChips"
         @remove-type="onStripRemoveType"
         @remove-tag="onStripRemoveTag"
+        @update:scope-mode="emit('update:searchScopeMode', $event)"
         @remove-scope="emit('update:searchScopeMode', 'global')"
         @remove-date="emit('clear-date-filter')"
         @remove-favorites="emit('clear-favorites-filter')"
@@ -222,12 +232,13 @@ import {
 import WinterGarland from './WinterGarland.vue';
 import { useWinterTheme } from '../../composables/useWinterTheme';
 import { useI18n } from '../../composables/useI18n';
-import ActiveFiltersStrip, { type ActiveFilterChip } from './ActiveFiltersStrip.vue';
+import ActiveFiltersStrip, { formatScopeDisplayLabel, type ActiveFilterChip } from './ActiveFiltersStrip.vue';
 import ExplorerInlineSearch, {
   type InlineSearchAlbum,
   type InlineSearchFolder,
   type InlineSearchItem,
   type InlineSearchScopeMode,
+  type InlineSearchTagOption,
   type InlineSearchTypeFilter,
   type InlineSearchTypeOption,
 } from './ExplorerInlineSearch.vue';
@@ -255,9 +266,13 @@ const props = withDefaults(defineProps<{
   searchTypeFilter?: InlineSearchTypeFilter;
   searchSelectedTypes?: readonly string[];
   searchTypeOptions?: readonly InlineSearchTypeOption[];
+  searchTagOptions?: readonly InlineSearchTagOption[];
   searchTags?: readonly string[];
   searchMlTags?: readonly string[];
   searchSelectedTags?: readonly string[];
+  searchCurrentScopeCount?: number | null;
+  searchGlobalScopeCount?: number | null;
+  searchResultsCount?: number | null;
   searchShowFilters?: boolean;
   searchExtraFilterCount?: number;
   searchFolders?: InlineSearchFolder[];
@@ -294,9 +309,13 @@ const props = withDefaults(defineProps<{
   searchTypeFilter: undefined,
   searchSelectedTypes: undefined,
   searchTypeOptions: undefined,
+  searchTagOptions: undefined,
   searchTags: () => [],
   searchMlTags: () => [],
   searchSelectedTags: undefined,
+  searchCurrentScopeCount: null,
+  searchGlobalScopeCount: null,
+  searchResultsCount: null,
   searchShowFilters: true,
   searchExtraFilterCount: 0,
   searchFolders: () => [],
@@ -340,6 +359,7 @@ const prefs = useExplorerLayoutPrefs();
 
 const rootRef = ref<HTMLElement | null>(null);
 const inlineSearchRef = ref<InstanceType<typeof ExplorerInlineSearch> | null>(null);
+const mobileSearchExpanded = ref(false);
 
 const resolvedViewMode = computed<ExplorerViewMode>(() => props.viewMode ?? prefs.viewMode.value);
 const resolvedAlbumViewMode = computed<AlbumViewMode>(() => props.albumViewMode ?? prefs.albumView.value);
@@ -354,18 +374,11 @@ const stripTypes = computed<string[]>(() => {
   return [];
 });
 
-const hasNonScopeFilters = computed(() => (
-  stripTypes.value.length > 0
-  || (props.searchSelectedTags?.length ?? 0) > 0
-  || Boolean(props.activeDateFilter)
-  || Boolean(props.activeFavoritesFilter)
-  || (props.activeFilterChips?.length ?? 0) > 0
-));
+const canScopeCurrentInStrip = computed(() => Boolean(formatScopeDisplayLabel(props.searchScopeLabel)));
 
-const shouldShowScopeInStrip = computed(() => (
-  Boolean(props.searchScopeLabel)
-  && props.searchScopeMode !== 'global'
-  && (props.showScopeInStrip || hasNonScopeFilters.value)
+const isSearchActiveInStrip = computed(() => (
+  Boolean(props.searchQuery?.trim())
+  || Boolean(props.showScopeInStrip)
 ));
 
 const computedExtraFilterCount = computed(() => (

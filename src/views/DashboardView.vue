@@ -174,13 +174,17 @@
       v-model:search-type-filter="s2TypeFilter"
       :search-selected-types="searchSelectedTypes"
       :search-type-options="explorerTypeOptions"
-      :search-tags="allTagNames"
+      :search-tag-options="facetTagOptions"
       :search-selected-tags="selectedTags"
+      :search-current-scope-count="facetCurrentScopeCount"
+      :search-global-scope-count="facetGlobalScopeCount"
+      :search-results-count="facetResultsCount"
+      :search-loading="facetRemoteLoading"
       :search-folders="s2SearchFolders"
       :search-albums="s2SearchAlbums"
       :search-items="s2SearchItems"
-      :search-ml-tags="allTagNames"
       :show-active-filters-strip="true"
+      @click.capture="onHeadroomClickCapture"
       @expand-sidebar="onExpandSidebar"
       @open-mobile-sidebar="openMobileSidebar"
       @go-back="goToParentFolder"
@@ -594,7 +598,7 @@
                 data-search-everywhere-btn
                 @click="s2ScopeMode = 'global'"
               >
-                {{ locale === 'ru' ? 'Искать везде' : 'Search everywhere' }}
+                {{ searchEverywhereCtaLabel }}
               </button>
             </div>
             <div v-align-row-previews class="dash-grid" v-show="explorerViewMode !== 'table'">
@@ -614,6 +618,8 @@
                 :format-card-date-mobile="formatCardDateMobile"
                 :interactive-template-type-label="interactiveTemplateTypeLabel"
                 :resource-actions="resourceActions"
+                :current-folder-id="null"
+                :folder-path="facetGetFolderPath"
                 @open-canvas="openCanvasFromCard"
                 @open-html="openHtmlDocumentFromCard"
                 @open-text="openTextDocumentFromCard"
@@ -627,25 +633,31 @@
                 @open-context-menu="(ev, item) => onGridItemContextMenu(ev, item)"
                 @select-action="handleResourceAction"
                 @contextmenu="(ev, item) => onGridItemContextMenu(ev, item)"
+                @jump-folder="selectFolder"
               />
               <DashboardFolderFiles
                 folder-id="root"
                 :query="searchQuery"
-                :filtered-out="(!typePasses(contentTypes, 'file') && !typePasses(contentTypes, 'text-document')) || selectedTags.length > 0 || (searchSelectedTypes.length > 0 && !searchSelectedTypes.includes('file') && !searchSelectedTypes.includes('text-document') && !searchSelectedTypes.includes('doc'))"
-                :markdown-only="!typePasses(contentTypes, 'file') && typePasses(contentTypes, 'text-document')"
+                :override-files="homeRootFilteredDriveFiles"
+                :filtered-out="homeRootFilteredDriveFiles === null && ((!typePasses(contentTypes, 'file') && !typePasses(contentTypes, 'text-document')) || selectedTags.length > 0)"
+                :markdown-only="homeRootFilteredDriveFiles === null && !typePasses(contentTypes, 'file') && typePasses(contentTypes, 'text-document')"
                 :sort-mode="sortMode"
                 :refresh-key="folderFilesRefreshKey"
                 :selectable="isLoggedIn"
                 :selected-keys="selectedKeys"
                 :selected-count="selectedKeys.length"
+                :current-folder-id="null"
+                :folder-path="facetGetFolderPath"
                 @count="homeRootFileCount = $event"
                 @files="homeRootDriveFiles = $event"
+                @loaded-files="rawHomeRootDriveFiles = $event"
                 @toggle-select="toggleSelected"
                 @open-image="openDriveImage"
                 @open-markdown="openDriveMarkdown"
                 @previews="folderDrivePreviews = $event"
                 @open-context-menu="({ event, item }) => onGridDriveFileContextMenu(event, item)"
                 @contextmenu="(ev, file) => onGridDriveFileContextMenu(ev, file)"
+                @jump-folder="selectFolder"
               />
             </div>
           </div>
@@ -708,7 +720,7 @@
                     data-search-everywhere-btn
                     @click="s2ScopeMode = 'global'"
                   >
-                    {{ locale === 'ru' ? 'Искать везде' : 'Search everywhere' }}
+                    {{ searchEverywhereCtaLabel }}
                   </button>
                 </div>
                 <div v-align-row-previews class="dash-grid" v-show="explorerViewMode !== 'table'">
@@ -728,6 +740,8 @@
                     :format-card-date-mobile="formatCardDateMobile"
                     :interactive-template-type-label="interactiveTemplateTypeLabel"
                     :resource-actions="resourceActions"
+                    :current-folder-id="activeFolder.id"
+                    :folder-path="facetGetFolderPath"
                     @open-canvas="openCanvasFromCard"
                     @open-html="openHtmlDocumentFromCard"
                     @open-text="openTextDocumentFromCard"
@@ -741,25 +755,31 @@
                     @open-context-menu="(ev, item) => onGridItemContextMenu(ev, item)"
                     @select-action="handleResourceAction"
                     @contextmenu="(ev, item) => onGridItemContextMenu(ev, item)"
+                    @jump-folder="selectFolder"
                   />
                   <DashboardFolderFiles
                     :folder-id="activeFolder.id"
                     :query="searchQuery"
-                    :filtered-out="(!typePasses(contentTypes, 'file') && !typePasses(contentTypes, 'text-document')) || selectedTags.length > 0 || (searchSelectedTypes.length > 0 && !searchSelectedTypes.includes('file') && !searchSelectedTypes.includes('text-document') && !searchSelectedTypes.includes('doc'))"
-                    :markdown-only="!typePasses(contentTypes, 'file') && typePasses(contentTypes, 'text-document')"
+                    :override-files="activeFolderFilteredDriveFiles"
+                    :filtered-out="activeFolderFilteredDriveFiles === null && ((!typePasses(contentTypes, 'file') && !typePasses(contentTypes, 'text-document')) || selectedTags.length > 0)"
+                    :markdown-only="activeFolderFilteredDriveFiles === null && !typePasses(contentTypes, 'file') && typePasses(contentTypes, 'text-document')"
                     :sort-mode="sortMode"
                     :refresh-key="folderFilesRefreshKey"
                     :selectable="isLoggedIn"
                     :selected-keys="selectedKeys"
                     :selected-count="selectedKeys.length"
+                    :current-folder-id="activeFolder.id"
+                    :folder-path="facetGetFolderPath"
                     @count="activeFolderFileCount = $event"
                     @files="folderDriveFiles = $event"
+                    @loaded-files="rawFolderDriveFiles = $event"
                     @toggle-select="toggleSelected"
                     @open-image="openDriveImage"
                     @open-markdown="openDriveMarkdown"
                     @previews="folderDrivePreviews = $event"
                     @open-context-menu="({ event, item }) => onGridDriveFileContextMenu(event, item)"
                     @contextmenu="(ev, file) => onGridDriveFileContextMenu(ev, file)"
+                    @jump-folder="selectFolder"
                   />
                 </div>
               </div>
@@ -921,9 +941,14 @@
               :tags="strip.tags"
               :scope-label="strip.scopeLabel"
               :scope-mode="strip.scopeMode"
+              :can-scope-current="strip.canScopeCurrent"
+              :search-active="strip.searchActive"
+              :global-scope-label="strip.globalScopeLabel"
+              :results-count="strip.resultsCount"
               :favorites="strip.favorites"
               @remove-type="strip.removeType"
               @remove-tag="strip.removeTag"
+              @update:scope-mode="strip.setScopeMode"
               @remove-scope="strip.removeScope"
               @remove-favorites="strip.removeFavorites"
               @reset-all="strip.resetAll"
@@ -1493,7 +1518,9 @@ import type { DashboardResourceAction, DashboardResourceActionItem } from '../co
 import { vHint } from '../directives/hint';
 import DashboardFolderFiles from '../components/dashboard/DashboardFolderFiles.vue';
 import { singleType, typePasses, type DashboardContentType } from '../dashboard/content-filter';
-import { matchesCanvas as matchesCanvasResource, matchesFolderItem as matchesFolderResource, matchesPublicItem as matchesPublicResource, sortResources } from '../dashboard/resource-filters';
+import { matchesCanvas as matchesCanvasResource, matchesFolderItem as matchesFolderResource, matchesPublicItem as matchesPublicResource, matchesSelectedTags, sortResources } from '../dashboard/resource-filters';
+import { matchesSearchQuery, type SearchFacetTypeId } from '../dashboard/search-facets';
+import { useExplorerFacetSearch } from '../composables/useExplorerFacetSearch';
 import { useFolderFileCounts } from '../composables/useFolderFileCounts';
 import { TAG_COLORS } from '../dashboard/tag-colors';
 import { FEED_FALLBACK_COLUMNS, FEED_PHONE_QUERY, feedColumnCount, feedSectionLimit, type FeedRowSection } from '../dashboard/feed-rows';
@@ -2175,23 +2202,7 @@ export default defineComponent({
       'file',
     ]);
     const searchSelectedTypes = ref<string[]>([]);
-    const explorerTypeOptions = computed<InlineSearchTypeOption[]>(() => {
-      const withFiles = activeSection.value.kind === 'folder'
-        || activeSection.value.kind === 'home'
-        || activeSection.value.kind === 'space'
-        || activeSection.value.kind === 'yandex';
-      const opts: InlineSearchTypeOption[] = [
-        { id: 'folder', label: t('filterTypeFolders'), icon: 'folder' },
-        { id: 'text-document', label: t('filterTypeDocuments'), icon: 'doc' },
-        { id: 'canvas', label: t('filterTypeCanvases'), icon: 'canvas' },
-        { id: 'interactive-template', label: t('filterTypeBoards'), icon: 'board' },
-        { id: 'html-document', label: 'HTML', icon: 'html' },
-      ];
-      if (withFiles) {
-        opts.push({ id: 'file', label: t('driveFiles'), icon: 'file' });
-      }
-      return opts;
-    });
+    let syncingFromSearchTypes = false;
     const onUpdateSearchSelectedTypes = (next: string[]) => {
       const cleaned = [...new Set(next.filter((v) => v && v !== 'all'))];
       searchSelectedTypes.value = cleaned;
@@ -2209,12 +2220,17 @@ export default defineComponent({
           mappedContent.push('file');
         }
       }
+      syncingFromSearchTypes = true;
       contentTypes.value = [...new Set(mappedContent)];
       s2TypeFilter.value = cleaned.length === 1 && cleaned[0] === 'folder' ? 'folder' : 'all';
+      void nextTick(() => {
+        syncingFromSearchTypes = false;
+      });
     };
     watch(
       contentTypes,
       (next) => {
+        if (syncingFromSearchTypes) return;
         const hasFolder = searchSelectedTypes.value.includes('folder');
         const nextCombined = [...(hasFolder ? ['folder'] : []), ...next];
         if (
@@ -2284,6 +2300,7 @@ export default defineComponent({
     }
 
     watch(contentTypes, () => {
+      if (syncingFromSearchTypes) return;
       selectedTags.value = selectedTags.value.filter((tag) => allTagNames.value.includes(tag));
     });
 
@@ -2510,27 +2527,66 @@ export default defineComponent({
       if (f === 'doc') return itemType === 'canvas' || itemType === 'html-document' || itemType === 'text-document' || itemType === 'interactive-template';
       return false;
     };
+    const matchesFacetResourceItem = (item: FolderItem, folderName: string, folderId: string | null): boolean => {
+      if (!matchesS2ItemType(item.type)) return false;
+      if (!facetSearch.matchesActiveTypes({ rawType: item.type, title: item.title })) return false;
+      const folderPath = facetSearch.getFolderPath(folderId) ?? folderName;
+      if (!matchesSearchQuery({ title: item.title || '', folderPath, tags: (item.tags || []).map((tag) => tag.name) }, searchQuery.value)) {
+        return false;
+      }
+      return matchesSelectedTags(item.tags || [], selectedTags.value, 'and');
+    };
+    const collectAllFacetResources = (folderFilter?: (folderId: string | null) => boolean): FolderItem[] => {
+      const seen = new Set<string>();
+      const collected: FolderItem[] = [];
+      for (const summary of allFolderSummaries.value) {
+        if (folderFilter && !folderFilter(summary.id)) continue;
+        for (const item of summary.items) {
+          const k = `${item.type}:${item.id}` as const;
+          if (seen.has(k)) continue;
+          const enriched = dashboardItemsByKey.value.get(k) || item;
+          const itemWithFolder: FolderItem = { ...enriched, folderId: enriched.folderId ?? summary.id };
+          if (matchesFacetResourceItem(itemWithFolder, summary.name, summary.id)) {
+            seen.add(k);
+            collected.push(itemWithFolder);
+          }
+        }
+      }
+      if (!folderFilter || folderFilter(null)) {
+        const unfiled: FolderItem[] = [
+          ...unfiledCanvases.value,
+          ...unfiledHtmlDocuments.value,
+          ...unfiledTextDocuments.value,
+          ...unfiledInteractiveTemplateItems.value,
+        ];
+        for (const item of unfiled) {
+          const k = `${item.type}:${item.id}` as const;
+          if (seen.has(k)) continue;
+          const enriched = dashboardItemsByKey.value.get(k) || item;
+          if (matchesFacetResourceItem(enriched, t('explorerHomeFolder'), null)) {
+            seen.add(k);
+            collected.push(enriched);
+          }
+        }
+      }
+      return sortFolderItems(collected);
+    };
     const activeFolder = computed(() => {
       const folder = allFolderSummaries.value.find((item) => item.id === selectedFolderId.value);
       if (!folder) return null;
-      const isGlobalSearch = s2ScopeMode.value === 'global' && (Boolean(searchQuery.value.trim()) || s2TypeFilter.value !== 'all' || searchSelectedTypes.value.length > 0 || selectedTags.value.length > 0);
+      const filterActive = Boolean(searchQuery.value.trim() || s2TypeFilter.value !== 'all' || searchSelectedTypes.value.length > 0 || selectedTags.value.length > 0);
+      const isGlobalSearch = s2ScopeMode.value === 'global' && filterActive;
       if (isGlobalSearch) {
-        const seen = new Set<string>();
-        const globalItems: FolderItem[] = [];
-        for (const summary of allFolderSummaries.value) {
-          for (const item of summary.items) {
-            const k = `${item.type}:${item.id}` as const;
-            if (seen.has(k)) continue;
-            const enriched = dashboardItemsByKey.value.get(k) || item;
-            if (matchesFolderItem(enriched, summary.name) && matchesS2ItemType(enriched.type)) {
-              seen.add(k);
-              globalItems.push(enriched);
-            }
-          }
-        }
         return {
           ...folder,
-          items: sortFolderItems(globalItems),
+          items: collectAllFacetResources(),
+        };
+      }
+      if (filterActive) {
+        const subtree = facetSearch.subtreeFolderIds.value;
+        return {
+          ...folder,
+          items: collectAllFacetResources((fId) => Boolean(fId && subtree.has(fId))),
         };
       }
       return {
@@ -3995,10 +4051,163 @@ export default defineComponent({
      */
     const folderDriveFiles = ref<DriveItem[]>([]);
     const homeRootDriveFiles = ref<DriveItem[]>([]);
+    const rawFolderDriveFiles = ref<DriveItem[]>([]);
+    const rawHomeRootDriveFiles = ref<DriveItem[]>([]);
     const homeRootFileCount = ref(0);
     const activeDriveFiles = computed(() => (
       activeSection.value.kind === 'home' ? homeRootDriveFiles.value : folderDriveFiles.value
     ));
+
+    const facetResourcesPool = computed(() => {
+      const seen = new Set<string>();
+      const pool: {
+        id: string;
+        type: string;
+        title?: string | null;
+        folderId?: string | null;
+        folderName?: string | null;
+        tags?: readonly { name: string }[];
+      }[] = [];
+      for (const summary of allFolderSummaries.value) {
+        for (const item of summary.items) {
+          const k = `${item.type}:${item.id}` as const;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          const enriched = dashboardItemsByKey.value.get(k) || item;
+          pool.push({
+            id: enriched.id,
+            type: enriched.type,
+            title: enriched.title,
+            folderId: enriched.folderId ?? summary.id,
+            folderName: summary.name,
+            tags: enriched.tags || [],
+          });
+        }
+      }
+      const unfiled: FolderItem[] = [
+        ...unfiledCanvases.value,
+        ...unfiledHtmlDocuments.value,
+        ...unfiledTextDocuments.value,
+        ...unfiledInteractiveTemplateItems.value,
+      ];
+      for (const item of unfiled) {
+        const k = `${item.type}:${item.id}` as const;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        const enriched = dashboardItemsByKey.value.get(k) || item;
+        pool.push({
+          id: enriched.id,
+          type: enriched.type,
+          title: enriched.title,
+          folderId: null,
+          folderName: t('explorerHomeFolder'),
+          tags: enriched.tags || [],
+        });
+      }
+      return pool;
+    });
+
+    const facetSearch = useExplorerFacetSearch({
+      searchQuery,
+      scopeMode: s2ScopeMode,
+      activeFolderId: computed(() => (activeSection.value.kind === 'folder' ? selectedFolderId.value : null)),
+      isScopedFolder: computed(() => activeSection.value.kind === 'folder' && Boolean(selectedFolderId.value)),
+      selectedTypes: searchSelectedTypes,
+      selectedTags,
+      folders: computed(() => allResourceFolders.value.map((f) => ({
+        id: f.id,
+        name: f.name,
+        parentId: f.parentId ?? null,
+      }))),
+      resources: facetResourcesPool,
+      driveFiles: computed(() => [...rawHomeRootDriveFiles.value, ...rawFolderDriveFiles.value]),
+      folderCounts: computed(() => folderFiles.counts),
+    });
+
+    const facetTypeLabelMap = computed<Record<SearchFacetTypeId, string>>(() => ({
+      folder: t('filterTypeFolders'),
+      doc: t('filterTypeDocuments'),
+      pdf: 'PDF',
+      canvas: t('filterTypeCanvases'),
+      board: t('filterTypeBoards'),
+      photo: t('filterTypePhotos'),
+      video: t('filterTypeVideos'),
+      html: 'HTML',
+      file: t('driveFiles'),
+    }));
+
+    const explorerTypeOptions = computed<InlineSearchTypeOption[]>(() =>
+      facetSearch.facetTypeOptions.value.map((opt) => ({
+        id: opt.id,
+        label: facetTypeLabelMap.value[opt.id] || opt.id,
+        icon: opt.id,
+        count: opt.count,
+      })),
+    );
+    const facetTagOptions = computed(() => facetSearch.facetTagOptions.value);
+    const facetCurrentScopeCount = computed(() => facetSearch.currentScopeCount.value);
+    const facetGlobalScopeCount = computed(() => facetSearch.globalScopeCount.value);
+    const facetResultsCount = computed(() => facetSearch.totalResultsCount.value);
+    const facetRemoteLoading = computed(() => facetSearch.remoteLoading.value);
+    const facetGetFolderPath = (folderId: string | null | undefined) => facetSearch.getFolderPath(folderId);
+
+    const onHeadroomClickCapture = (event: MouseEvent) => {
+      if ((event.target as HTMLElement | null)?.closest('[data-testid="s2-filter-toggle"]')) {
+        if (activeSection.value.kind === 'folder' && selectedFolderId.value) {
+          void facetSearch.prefetchSubtreeFiles();
+        }
+      }
+    };
+
+    const buildFilteredDriveFiles = (globalMode: boolean): DriveItem[] | null => {
+      const filterActive = Boolean(
+        searchQuery.value.trim()
+        || s2TypeFilter.value !== 'all'
+        || searchSelectedTypes.value.length > 0
+        || selectedTags.value.length > 0,
+      );
+      if (!filterActive) return null;
+      if (selectedTags.value.length > 0) return [];
+      if (s2TypeFilter.value === 'folder') return [];
+      const subtree = facetSearch.subtreeFolderIds.value;
+      const byId = new Map<string, DriveItem>();
+      const addIfEligible = (file: DriveItem, fromRemote: boolean) => {
+        if (file.kind === 'folder' || byId.has(file.id)) return;
+        const fId = file.folderId ?? file.parentId ?? null;
+        if (!globalMode) {
+          if (fId && !subtree.has(fId)) return;
+          if (!fId && !fromRemote) return;
+        }
+        if (!facetSearch.matchesActiveTypes({ rawType: file.kind || 'file', name: file.name, mime: file.mime ?? null })) {
+          return;
+        }
+        if (!matchesSearchQuery({ title: file.name, folderPath: facetSearch.getFolderPath(fId) }, searchQuery.value)) {
+          return;
+        }
+        byId.set(file.id, file);
+      };
+      for (const file of facetSearch.allLocalDriveFiles.value) addIfEligible(file, false);
+      for (const file of facetSearch.remoteDriveItems.value) addIfEligible(file, true);
+      return Array.from(byId.values());
+    };
+
+    const activeFolderFilteredDriveFiles = computed<DriveItem[] | null>(() => {
+      if (activeSection.value.kind !== 'folder' || !selectedFolderId.value) return null;
+      return buildFilteredDriveFiles(s2ScopeMode.value === 'global');
+    });
+
+    const homeRootFilteredDriveFiles = computed<DriveItem[] | null>(() => {
+      if (activeSection.value.kind !== 'home') return null;
+      return buildFilteredDriveFiles(true);
+    });
+
+    const searchEverywhereCtaLabel = computed(() => {
+      if (activeSection.value.kind === 'folder' && facetSearch.globalScopeCount.value > 0) {
+        const base = locale.value === 'ru' ? 'Искать по всему Q Space' : 'Search all Q Space';
+        return `${base} (${facetSearch.globalScopeCount.value})`;
+      }
+      return locale.value === 'ru' ? 'Искать везде' : 'Search everywhere';
+    });
     const driveFilesByKey = computed<ReadonlyMap<string, DriveItem>>(() => new Map(activeDriveFiles.value.map((file) => [`drive-file:${file.id}`, file])));
     const selectedDriveFilesOf = (keys: readonly string[]) => keys
       .map((key) => driveFilesByKey.value.get(key))
@@ -6976,17 +7185,24 @@ export default defineComponent({
       return folderCollator.value.compare(a.name, b.name) * dir;
     };
 
-    /** Direct children of the folder currently open (or global folders on global search), shown ahead of its items. */
+    /** Direct children of the folder currently open (or recursive/global folders on active search), shown ahead of its items. */
     const activeSubfolders = computed(() => {
       const parentId = activeFolder.value?.id;
       if (!parentId) return [];
+      if (selectedTags.value.length > 0) return [];
       if (s2TypeFilter.value !== 'all' && s2TypeFilter.value !== 'folder') return [];
       if (searchSelectedTypes.value.length > 0 && !searchSelectedTypes.value.includes('folder')) return [];
-      const needle = searchQuery.value.trim().toLocaleLowerCase();
-      const isGlobalSearch = s2ScopeMode.value === 'global' && (Boolean(needle) || s2TypeFilter.value !== 'all' || searchSelectedTypes.value.length > 0);
+      const needle = searchQuery.value.trim();
+      const filterActive = Boolean(needle || s2TypeFilter.value !== 'all' || searchSelectedTypes.value.length > 0);
+      const isGlobalSearch = s2ScopeMode.value === 'global' && filterActive;
+      const subtree = facetSearch.subtreeFolderIds.value;
       return allResourceFolders.value
-        .filter((folder) => (isGlobalSearch ? true : (folder.parentId ?? null) === parentId))
-        .filter((folder) => !needle || folder.name.toLocaleLowerCase().includes(needle))
+        .filter((folder) => {
+          if (isGlobalSearch) return true;
+          if (filterActive) return folder.id !== parentId && subtree.has(folder.id);
+          return (folder.parentId ?? null) === parentId;
+        })
+        .filter((folder) => !needle || matchesSearchQuery({ title: folder.name, folderPath: facetSearch.getFolderPath(folder.parentId) }, needle))
         .map((folder) => ({
           id: folder.id,
           name: folder.name,
@@ -7008,6 +7224,7 @@ export default defineComponent({
     const resetFilters = () => {
       searchQuery.value = '';
       s2TypeFilter.value = 'all';
+      s2ScopeMode.value = 'current';
       selectedTags.value = [];
       contentTypes.value = [];
       searchSelectedTypes.value = [];
@@ -7829,7 +8046,7 @@ export default defineComponent({
     // Unified S2 Inline Search scope & data (real folders, albums, resources & drive files)
     const s2ScopeLabel = computed<string | null>(() => {
       if (activeSection.value.kind === 'folder' && activeFolder.value) return activeFolder.value.name;
-      if (activeSection.value.kind === 'home') return 'Q disk';
+      if (activeSection.value.kind === 'home') return null;
       if (activeSection.value.kind === 'yandex') {
         const p = activeSection.value.path || '/';
         return p !== '/' ? (p.split('/').filter(Boolean).pop() || t('yandexDisk')) : t('yandexDisk');
@@ -7847,13 +8064,9 @@ export default defineComponent({
     });
 
     watch(
-      () => activeSection.value,
-      (next) => {
-        if (next.kind === 'folder' || next.kind === 'space' || next.kind === 'home' || next.kind === 'yandex') {
-          s2ScopeMode.value = 'current';
-        } else if (!searchQuery.value.trim()) {
-          s2ScopeMode.value = 'current';
-        }
+      [() => activeSection.value.kind, selectedFolderId, spaceId, yandexPath],
+      () => {
+        s2ScopeMode.value = 'current';
       },
     );
 
@@ -8209,13 +8422,14 @@ export default defineComponent({
       }
     };
 
-    // Real Q Space/home root folder contents (with global search expansion when s2ScopeMode === 'global')
+    // Real Q Space/home root folder contents (global search expansion when any filter is active)
     const homeRootSubfolders = computed(() => {
+      if (selectedTags.value.length > 0) return [];
       if (s2TypeFilter.value !== 'all' && s2TypeFilter.value !== 'folder') return [];
       if (searchSelectedTypes.value.length > 0 && !searchSelectedTypes.value.includes('folder')) return [];
       const ownIds = new Set(ownResourceFolders.value.map((f) => f.id));
-      const needle = searchQuery.value.trim().toLocaleLowerCase();
-      const isGlobalSearch = s2ScopeMode.value === 'global' && (Boolean(needle) || s2TypeFilter.value !== 'all' || searchSelectedTypes.value.length > 0);
+      const needle = searchQuery.value.trim();
+      const isGlobalSearch = Boolean(needle || s2TypeFilter.value !== 'all' || searchSelectedTypes.value.length > 0);
       return allFolderSummaries.value
         .filter((folder) => (
           isGlobalSearch
@@ -8223,7 +8437,7 @@ export default defineComponent({
             : folder.role === 'owner' && (folder.parentId ?? null) === null && ownIds.has(folder.id)
         ))
         .filter((folder) => isGlobalSearch || !isTechnicalFolder(folder) || folder.items.length > 0 || (folderFiles.counts[folder.id] ?? 0) > 0)
-        .filter((folder) => !needle || folder.name.toLocaleLowerCase().includes(needle))
+        .filter((folder) => !needle || matchesSearchQuery({ title: folder.name, folderPath: facetSearch.getFolderPath(folder.parentId) }, needle))
         .map((folder) => ({
           id: folder.id,
           name: folder.name,
@@ -8237,22 +8451,9 @@ export default defineComponent({
         .sort(compareFolders);
     });
     const homeRootItems = computed<FolderItem[]>(() => {
-      const isGlobalSearch = s2ScopeMode.value === 'global' && (Boolean(searchQuery.value.trim()) || s2TypeFilter.value !== 'all' || searchSelectedTypes.value.length > 0 || selectedTags.value.length > 0);
-      if (isGlobalSearch) {
-        const seen = new Set<string>();
-        const globalItems: FolderItem[] = [];
-        for (const summary of allFolderSummaries.value) {
-          for (const item of summary.items) {
-            const k = `${item.type}:${item.id}` as const;
-            if (seen.has(k)) continue;
-            const enriched = dashboardItemsByKey.value.get(k) || item;
-            if (matchesFolderItem(enriched, summary.name) && matchesS2ItemType(enriched.type)) {
-              seen.add(k);
-              globalItems.push(enriched);
-            }
-          }
-        }
-        return sortFolderItems(globalItems);
+      const filterActive = Boolean(searchQuery.value.trim() || s2TypeFilter.value !== 'all' || searchSelectedTypes.value.length > 0 || selectedTags.value.length > 0);
+      if (filterActive) {
+        return collectAllFacetResources();
       }
       return sortFolderItems(
         [
@@ -8285,7 +8486,7 @@ export default defineComponent({
       buildFolderExplorerTableRows(
         homeRootSubfolders.value,
         homeRootItems.value,
-        homeRootDriveFiles.value,
+        homeRootFilteredDriveFiles.value ?? homeRootDriveFiles.value,
         { sourceLabel: `${t('qSpace')}/${t('explorerHomeFolder')}`, t, selectionKey, albumMemberships: albumMemberships.value },
       ),
     );
@@ -8296,7 +8497,7 @@ export default defineComponent({
       return buildFolderExplorerTableRows(
         activeSubfolders.value,
         activeFolder.value.items,
-        folderDriveFiles.value,
+        activeFolderFilteredDriveFiles.value ?? folderDriveFiles.value,
         { sourceLabel: t('qSpace'), t, selectionKey, albumMemberships: albumMemberships.value },
       );
     });
@@ -11531,6 +11732,18 @@ export default defineComponent({
       onOpenAlbumByIdOrName,
       searchSelectedTypes,
       explorerTypeOptions,
+      facetTagOptions,
+      facetCurrentScopeCount,
+      facetGlobalScopeCount,
+      facetResultsCount,
+      facetRemoteLoading,
+      facetGetFolderPath,
+      onHeadroomClickCapture,
+      rawFolderDriveFiles,
+      rawHomeRootDriveFiles,
+      activeFolderFilteredDriveFiles,
+      homeRootFilteredDriveFiles,
+      searchEverywhereCtaLabel,
       onUpdateSearchSelectedTypes,
       onUpdateSearchSelectedTags,
       unifiedMoveModal,

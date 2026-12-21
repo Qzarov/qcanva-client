@@ -10,7 +10,7 @@
     <!-- macOS Photos Topbar (NO < ↑ arrows) -->
     <header
       class="dp-top"
-      :class="{ 'is-hidden': isTopChromeHidden }"
+      :class="{ 'is-hidden': isTopChromeHidden, 'is-mobile-search-expanded': mobileSearchExpanded }"
       data-testid="gallery-topbar"
       @pointerdown="revealTopChrome"
       @click="revealTopChrome"
@@ -33,13 +33,16 @@
           v-model="query"
           v-model:scope-mode="searchScopeMode"
           v-model:type-filter="searchTypeFilter"
+          v-model:mobile-expanded="mobileSearchExpanded"
+          :type-options="galleryTypeOptions"
+          :tag-options="galleryTagOptions"
           :selected-tags="searchSelectedTags"
+          :total-matched-count="searchActive ? scopedSearchItems.length : scopedCandidateMediaItems.length"
           in-gallery
           :scope-label="scopeLabel"
           :albums="inlineSearchAlbums"
           :folders="inlineSearchFolders"
           :items="inlineSearchItems"
-          :ml-tags="suggestedTags"
           :loading="searchLoading"
           @update:selected-tags="onUpdateSearchSelectedTags"
           @select-album="onOpenAlbum"
@@ -190,7 +193,6 @@
     </header>
 
     <div
-      v-if="$slots['filters-strip']"
       ref="filtersStripSlotEl"
       class="dp-filters-strip-slot"
       :class="{ 'is-hidden': isTopChromeHidden, 'is-empty': !hasActiveFiltersStrip }"
@@ -200,15 +202,38 @@
         name="filters-strip"
         :types="galleryStripTypes"
         :tags="searchSelectedTags"
-        :scope-label="galleryStripScopeLabel"
+        :scope-label="scopeLabel"
         :scope-mode="searchScopeMode"
+        :can-scope-current="Boolean(scopeLabel)"
+        :search-active="searchActive"
+        :global-scope-label="t('galleryLibrary')"
+        :results-count="searchActive ? scopedSearchItems.length : null"
         :favorites="galleryStripFavorites"
         :remove-type="onGalleryStripRemoveType"
         :remove-tag="onGalleryStripRemoveTag"
         :remove-scope="onGalleryStripRemoveScope"
+        :set-scope-mode="onGalleryStripSetScopeMode"
         :remove-favorites="onGalleryStripRemoveFavorites"
         :reset-all="onGalleryStripResetAll"
-      />
+      >
+        <ActiveFiltersStrip
+          :types="galleryStripTypes"
+          :tags="searchSelectedTags"
+          :scope-label="scopeLabel"
+          :scope-mode="searchScopeMode"
+          :can-scope-current="Boolean(scopeLabel)"
+          :search-active="searchActive"
+          :global-scope-label="t('galleryLibrary')"
+          :results-count="searchActive ? scopedSearchItems.length : null"
+          :favorites="galleryStripFavorites"
+          @remove-type="onGalleryStripRemoveType"
+          @remove-tag="onGalleryStripRemoveTag"
+          @update:scope-mode="onGalleryStripSetScopeMode"
+          @remove-scope="onGalleryStripRemoveScope"
+          @remove-favorites="onGalleryStripRemoveFavorites"
+          @reset-all="onGalleryStripResetAll"
+        />
+      </slot>
     </div>
 
     <p v-if="mockMode" class="dp-mock" role="status" data-photos-mock-banner>{{ t('photosMockBanner') }}</p>
@@ -866,7 +891,7 @@ import {
   Users,
   X,
 } from '@lucide/vue';
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useSlots, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { getCurrentUser, resourceFolders, type ResourceFolderSummary } from '../../api/client';
 import { downloadDriveFile, driveApi, resolveDownloadUrl } from '../../api/drive';
 import {
@@ -919,6 +944,7 @@ import {
   type CachedYandexFolderEntry,
 } from '../../composables/useYandexMediaCache';
 import { useYandexMediaLibrary } from '../../composables/useYandexMediaLibrary';
+import ActiveFiltersStrip from '../dashboard/ActiveFiltersStrip.vue';
 import DashboardTrash from '../dashboard/DashboardTrash.vue';
 import FloatingMultiselectBar, { type FloatingMultiselectAlbum } from '../dashboard/FloatingMultiselectBar.vue';
 import WinterGarland from '../dashboard/WinterGarland.vue';
@@ -927,8 +953,11 @@ import ExplorerInlineSearch, {
   type InlineSearchFolder,
   type InlineSearchItem,
   type InlineSearchScopeMode,
+  type InlineSearchTagOption,
   type InlineSearchTypeFilter,
+  type InlineSearchTypeOption,
 } from '../dashboard/ExplorerInlineSearch.vue';
+import { cleanTagLabel, normalizeTagKey } from '../../dashboard/search-facets';
 import FolderPickerDialog, { type PickedFolder } from '../FolderPickerDialog.vue';
 import GalleryPeopleGrid, { type GalleryPerson } from './GalleryPeopleGrid.vue';
 import PhotoPanel from './PhotoPanel.vue';
@@ -1988,12 +2017,9 @@ const searchCursor = ref<string | null>(null);
 const searchLoading = ref(false);
 const searchError = ref<SearchError>('');
 const searchActive = computed(() => searchQuery.value !== '');
+const mobileSearchExpanded = ref(false);
 
-const SUGGESTED_TAGS_RU = ['природа', 'горы', 'море', 'портрет', 'архитектура', 'закат', 'еда', 'документы'] as const;
-const SUGGESTED_TAGS_EN = ['nature', 'mountains', 'sea', 'portrait', 'architecture', 'sunset', 'food', 'documents'] as const;
-const suggestedTags = computed<string[]>(() => [...(locale.value === 'ru' ? SUGGESTED_TAGS_RU : SUGGESTED_TAGS_EN)]);
-
-const scopeLabel = computed<string>(() => {
+const scopeLabel = computed<string | null>(() => {
   if (isYandexMode.value) return yandexScopeName.value;
   if (effectiveAlbumId.value) return albumName.value || effectiveAlbumId.value;
   if (props.externalFolderId) return folderName.value || homeFolderLabel.value;
@@ -2002,10 +2028,9 @@ const scopeLabel = computed<string>(() => {
   if (props.activeSection === 'favorites') return t('galleryFavorites');
   if (props.activeSection === 'recent') return t('galleryRecent');
   if (props.activeSection === 'people') return t('galleryPeople');
-  return t('galleryLibrary');
+  return null;
 });
 
-const slots = useSlots();
 const filtersStripSlotEl = ref<HTMLElement | null>(null);
 const filtersStripMeasuredHeight = ref(0);
 let filtersStripResizeObserver: ResizeObserver | null = null;
@@ -2016,19 +2041,12 @@ const galleryStripTypes = computed<string[]>(() =>
 const galleryStripFavorites = computed<boolean>(() =>
   props.activeSection === 'favorites' && (searchActive.value || galleryStripTypes.value.length > 0 || searchSelectedTags.value.length > 0),
 );
-const galleryStripScopeLabel = computed<string | null>(() => {
-  if (searchScopeMode.value !== 'current') return null;
-  if (!searchActive.value && galleryStripTypes.value.length === 0 && searchSelectedTags.value.length === 0) return null;
-  return scopeLabel.value || null;
-});
 const hasActiveFiltersStrip = computed<boolean>(() => (
-  Boolean(slots['filters-strip'])
-  && (
-    galleryStripTypes.value.length > 0
-    || searchSelectedTags.value.length > 0
-    || galleryStripFavorites.value
-    || Boolean(galleryStripScopeLabel.value)
-  )
+  galleryStripTypes.value.length > 0
+  || searchSelectedTags.value.length > 0
+  || galleryStripFavorites.value
+  || (Boolean(scopeLabel.value) && (searchActive.value || searchScopeMode.value === 'global'))
+  || searchActive.value
 ));
 const filtersStripHeightCss = computed<string>(() => {
   if (!hasActiveFiltersStrip.value) return '0px';
@@ -2083,6 +2101,9 @@ function onGalleryStripRemoveTag(tag: string): void {
   const remaining = searchSelectedTags.value.filter((item) => item.toLowerCase() !== lower);
   onUpdateSearchSelectedTags(remaining);
 }
+function onGalleryStripSetScopeMode(mode: InlineSearchScopeMode): void {
+  searchScopeMode.value = mode;
+}
 function onGalleryStripRemoveScope(): void {
   searchScopeMode.value = 'global';
 }
@@ -2092,7 +2113,7 @@ function onGalleryStripRemoveFavorites(): void {
 function onGalleryStripResetAll(): void {
   searchTypeFilter.value = 'all';
   searchSelectedTags.value = [];
-  searchScopeMode.value = 'global';
+  searchScopeMode.value = 'current';
   clearSearch();
 }
 
@@ -2197,6 +2218,91 @@ const inlineSearchAlbums = computed<InlineSearchAlbum[]>(() => {
 });
 
 const inlineSearchFolders = computed<InlineSearchFolder[]>(() => []);
+
+const scopedCandidateMediaItems = computed<ViewerMediaItem[]>(() => {
+  if (searchActive.value) {
+    const qLower = searchQuery.value.trim().toLowerCase();
+    if (isYandexScopedSearch.value) {
+      return qLower
+        ? yandexFeedItems.value.filter((it) => matchesYandexSearchQuery(it, qLower))
+        : [...yandexFeedItems.value];
+    }
+    const qspaceMatched = searchItems.value.filter(itemMatchesScope);
+    let yMatches: readonly ViewerMediaItem[] = [];
+    if (shouldSearchYandexHub.value) {
+      yMatches = yandexSearchItems.value.filter(matchesActiveSectionScope);
+    } else if (effectiveAlbumId.value && albumYandexFeedItems.value.length > 0 && qLower) {
+      yMatches = albumYandexFeedItems.value.filter((it) => matchesYandexSearchQuery(it, qLower));
+    }
+    if (yMatches.length === 0) return qspaceMatched;
+    const seen = new Set(qspaceMatched.map((i) => i.fileId));
+    return [...qspaceMatched, ...yMatches.filter((it) => !seen.has(it.fileId))];
+  }
+  if (isYandexScopedSearch.value) {
+    return [...yandexFeedItems.value];
+  }
+  const feedOrdered = (feedRef.value?.orderedItems() ?? []).filter(itemMatchesScope);
+  const extraYandex = effectiveAlbumId.value && albumYandexFeedItems.value.length > 0
+    ? albumYandexFeedItems.value
+    : [];
+  if (extraYandex.length === 0) return feedOrdered;
+  const seen = new Set(feedOrdered.map((i) => i.fileId));
+  return [...feedOrdered, ...extraYandex.filter((it) => !seen.has(it.fileId))];
+});
+
+const galleryTypeOptions = computed<InlineSearchTypeOption[]>(() => {
+  let photoCount = 0;
+  let videoCount = 0;
+  for (const item of scopedCandidateMediaItems.value) {
+    if (item.kind === 'video' || item.mime?.startsWith('video/')) videoCount++;
+    else photoCount++;
+  }
+  const ru = locale.value === 'ru';
+  const out: InlineSearchTypeOption[] = [];
+  if (photoCount > 0 || searchTypeFilter.value === 'photo') {
+    out.push({ id: 'photo', label: ru ? 'Фото' : 'Photos', icon: 'photo', count: photoCount });
+  }
+  if (videoCount > 0 || searchTypeFilter.value === 'video') {
+    out.push({ id: 'video', label: ru ? 'Видео' : 'Videos', icon: 'video', count: videoCount });
+  }
+  return out;
+});
+
+const galleryTagOptions = computed<InlineSearchTagOption[]>(() => {
+  const counts = new Map<string, { label: string; count: number }>();
+  const selectedKeys = new Set(searchSelectedTags.value.map(normalizeTagKey).filter(Boolean));
+
+  for (const item of scopedCandidateMediaItems.value) {
+    const rawTags = (item as ViewerMediaItem & { tags?: readonly string[] }).tags;
+    if (!Array.isArray(rawTags) || rawTags.length === 0) continue;
+    const seenInItem = new Set<string>();
+    for (const raw of rawTags) {
+      const label = cleanTagLabel(raw);
+      const key = normalizeTagKey(label);
+      if (!key || seenInItem.has(key)) continue;
+      seenInItem.add(key);
+      const existing = counts.get(key);
+      if (existing) existing.count++;
+      else counts.set(key, { label, count: 1 });
+    }
+  }
+
+  for (const raw of searchSelectedTags.value) {
+    const label = cleanTagLabel(raw);
+    const key = normalizeTagKey(label);
+    if (key && !counts.has(key)) {
+      counts.set(key, { label, count: 0 });
+    }
+  }
+
+  return Array.from(counts.entries())
+    .map(([key, entry]) => ({
+      name: entry.label,
+      count: entry.count,
+      selected: selectedKeys.has(key),
+    }))
+    .sort((a, b) => (b.count - a.count) || a.name.localeCompare(b.name));
+});
 
 const inlineSearchItems = computed<InlineSearchItem[]>(() => {
   let src: ViewerMediaItem[];
@@ -5571,6 +5677,19 @@ onBeforeUnmount(() => {
     border-radius: 11px;
     color: var(--ui-text);
     flex: none;
+  }
+
+  .dp-top.is-mobile-search-expanded .dp-top-left {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .dp-top.is-mobile-search-expanded .sb-expand-btn,
+  .dp-top.is-mobile-search-expanded .dp-crumb-pill,
+  .dp-top.is-mobile-search-expanded .dp-album-members-pill,
+  .dp-top.is-mobile-search-expanded .dp-top-center,
+  .dp-top.is-mobile-search-expanded .dp-top-right {
+    display: none;
   }
 }
 
