@@ -829,6 +829,16 @@ describe('useWinterSnowdrift', () => {
     expect(rafSpy).not.toHaveBeenCalled();
     modal.remove();
 
+    // 4b. Popup-dismissal tap (popup open on pointerdown, closes before pointerup) must NOT trigger poof.
+    const popup = document.createElement('div');
+    popup.setAttribute('role', 'menu');
+    document.body.appendChild(popup);
+    dispatchPointerEvent('pointerdown', 220, 98, 'mouse', 26);
+    popup.remove();
+    vi.advanceTimersByTime(40);
+    dispatchPointerEvent('pointerup', 220, 98, 'mouse', 26);
+    expect(rafSpy).not.toHaveBeenCalled();
+
     // 5. Reduced motion blocks tap poof.
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: query.includes('prefers-reduced-motion'),

@@ -122,7 +122,9 @@ function scheduleTouchLeave() {
 function isInteractiveHeaderTarget(target: EventTarget | null | undefined): boolean {
   if (!(target instanceof Element)) return false;
   const interactive = target.closest(INTERACTIVE_HEADER_SELECTOR);
-  return Boolean(interactive && layer.value?.parentElement?.contains(interactive));
+  const headerContainer =
+    layer.value?.closest('header, .explorer-headroom, .wl-topbar, .dp-top') ?? layer.value?.parentElement;
+  return Boolean(interactive && headerContainer?.contains(interactive));
 }
 
 function findTapLampIndex(clientX: number, clientY: number, guardEvent: PointerLikeEvent): number {
@@ -204,6 +206,14 @@ function trackPoint(clientX: number, clientY: number, isTouch: boolean, guardEve
 
 function onPointerDown(event: PointerEvent) {
   if (event.pointerType === 'mouse' && event.button !== 0) return;
+  if (event.pointerType === 'touch' && tapStart && tapStart.pointerId !== event.pointerId) {
+    tapStart = null;
+    return;
+  }
+  if (!layer.value || !isPointerAllowedForElement(layer.value, event)) {
+    tapStart = null;
+    return;
+  }
   tapStart = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
 }
 

@@ -85,8 +85,9 @@ onBeforeUnmount(() => {
 <style>
 /* Theme- and accent-adaptive styling for the rotating Q Space brand loader.
    Kept non-scoped so :root[data-theme][data-palette][data-accent] selectors
-   stay clean and pass topLayerGuard's scoped-selector lint. */
-.resource-loader {
+   stay clean, beat public/startup.css (up to 0,3,0), and pass topLayerGuard lint. */
+.q-loading-screen.resource-loader,
+:root[data-theme='dark'] .q-loading-screen.resource-loader {
   --loader-accent: var(--ui-brand, #00ff00);
   --loader-accent-hi: var(--ui-accent-strong, var(--ui-glass-accent-text, #8cff8c));
   --loader-blade-deep: color-mix(in srgb, var(--loader-accent) 36%, #050a0c);
@@ -109,7 +110,9 @@ onBeforeUnmount(() => {
   transition: background-color 240ms ease, color 240ms ease;
 }
 
-:root[data-theme='light'] .resource-loader {
+:root[data-theme='light'] .q-loading-screen.resource-loader {
+  --loader-accent: var(--ui-brand, #20cf45);
+  --loader-accent-hi: var(--ui-accent-strong, var(--ui-glass-accent-text, #145b25));
   --loader-blade-deep: color-mix(in srgb, var(--loader-accent) 58%, #0c1418);
   --loader-blade-mid: color-mix(in srgb, var(--loader-accent) 86%, #0f1a20);
   --loader-blade-peak: color-mix(in srgb, var(--loader-accent) 72%, #ffffff);
@@ -124,46 +127,48 @@ onBeforeUnmount(() => {
   --glow: color-mix(in srgb, var(--loader-accent) 24%, transparent);
   --dot: color-mix(in srgb, var(--loader-accent) 20%, transparent);
   --ring: color-mix(in srgb, var(--loader-accent) 32%, transparent);
+  background-color: var(--ui-page, #e4eae5);
+  color: var(--ui-text, #172019);
 }
 
 /* Match the seam/fallback PNG mark and letter glow to each palette & accent. */
-:root[data-palette='twilight'] .resource-loader {
+:root[data-palette='twilight'] .q-loading-screen.resource-loader {
   --loader-img-filter: hue-rotate(92deg) saturate(1.06);
   --letter-glow-rgb: 127 140 255;
 }
 
-:root[data-palette='graphite'] .resource-loader,
-:root[data-palette='graphite'][data-accent='sapphire'] .resource-loader {
+:root[data-palette='graphite'] .q-loading-screen.resource-loader,
+:root[data-palette='graphite'][data-accent='sapphire'] .q-loading-screen.resource-loader {
   --loader-img-filter: hue-rotate(74deg) saturate(1.05);
   --letter-glow-rgb: 79 139 255;
 }
 
-:root[data-palette='graphite'][data-accent='emerald'] .resource-loader {
+:root[data-palette='graphite'][data-accent='emerald'] .q-loading-screen.resource-loader {
   --loader-img-filter: none;
   --letter-glow-rgb: 34 212 88;
 }
 
-:root[data-palette='graphite'][data-accent='lavender'] .resource-loader {
+:root[data-palette='graphite'][data-accent='lavender'] .q-loading-screen.resource-loader {
   --loader-img-filter: hue-rotate(112deg) saturate(1.04);
   --letter-glow-rgb: 143 122 255;
 }
 
-:root[data-palette='graphite'][data-accent='amber'] .resource-loader {
+:root[data-palette='graphite'][data-accent='amber'] .q-loading-screen.resource-loader {
   --loader-img-filter: hue-rotate(-108deg) saturate(1.08) brightness(1.04);
   --letter-glow-rgb: 232 158 46;
 }
 
-:root[data-palette='graphite'][data-accent='coral'] .resource-loader {
+:root[data-palette='graphite'][data-accent='coral'] .q-loading-screen.resource-loader {
   --loader-img-filter: hue-rotate(-150deg) saturate(1.05);
   --letter-glow-rgb: 240 90 101;
 }
 
-:root[data-palette='graphite'][data-accent='teal'] .resource-loader {
+:root[data-palette='graphite'][data-accent='teal'] .q-loading-screen.resource-loader {
   --loader-img-filter: hue-rotate(30deg) saturate(0.95);
   --letter-glow-rgb: 30 196 184;
 }
 
-:root[data-palette='hearth'] .resource-loader {
+:root[data-palette='hearth'] .q-loading-screen.resource-loader {
   --loader-img-filter: hue-rotate(-112deg) saturate(0.96) brightness(1.02);
   --letter-glow-rgb: 227 152 54;
 }

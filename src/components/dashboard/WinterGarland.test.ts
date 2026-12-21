@@ -199,4 +199,55 @@ describe('WinterGarland', () => {
 
     wrapper.unmount();
   });
+
+  it('ignores popup-dismissal taps, 2-finger touches, and nested header wrapper buttons above garland edge', async () => {
+    const Host = defineComponent({
+      components: { WinterGarland },
+      template: `
+        <div class="shell-host">
+          <header class="wl-topbar">
+            <button type="button" class="wl-tool-btn">Tool</button>
+            <div class="wl-garland-host">
+              <WinterGarland header />
+            </div>
+          </header>
+          <div class="below-area">Content</div>
+        </div>
+      `,
+    });
+    const wrapper = mount(Host, { attachTo: document.body });
+    const garlandEl = wrapper.find('.garland').element;
+    mockGarlandRect(garlandEl);
+    const toolBtn = wrapper.find('.wl-tool-btn').element as HTMLElement;
+    const lamps = wrapper.findAll('.lamp');
+
+    // 1. Nested .wl-garland-host inside <header class="wl-topbar"> still ignores .wl-tool-btn at y < 0.
+    toolBtn.dispatchEvent(createPointerEvent('pointerdown', 150, 56, 'mouse', 10));
+    toolBtn.dispatchEvent(createPointerEvent('pointerup', 150, 56, 'mouse', 10));
+    await nextTick();
+    expect(lamps[4]?.classes()).not.toContain('tap-lit');
+    wrapper.unmount();
+
+    // 2. Popup-dismissal tap & 2-finger touch on standard header host (where a normal tap lights lamp 4).
+    const standard = mountHeaderGarland();
+    const stdLamps = standard.wrapper.findAll('.lamp');
+
+    const popup = document.createElement('div');
+    popup.setAttribute('role', 'menu');
+    document.body.appendChild(popup);
+    standard.belowArea.dispatchEvent(createPointerEvent('pointerdown', 150, 72, 'mouse', 11));
+    popup.remove();
+    standard.belowArea.dispatchEvent(createPointerEvent('pointerup', 150, 72, 'mouse', 11));
+    await nextTick();
+    expect(stdLamps[4]?.classes()).not.toContain('tap-lit');
+
+    // 3. Second touch finger cancels tap.
+    standard.belowArea.dispatchEvent(createPointerEvent('pointerdown', 150, 72, 'touch', 12));
+    standard.belowArea.dispatchEvent(createPointerEvent('pointerdown', 250, 72, 'touch', 13));
+    standard.belowArea.dispatchEvent(createPointerEvent('pointerup', 150, 72, 'touch', 12));
+    await nextTick();
+    expect(stdLamps[4]?.classes()).not.toContain('tap-lit');
+
+    standard.wrapper.unmount();
+  });
 });

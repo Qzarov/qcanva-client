@@ -1219,12 +1219,26 @@ function processSnowdriftTap(x: number, y: number, guardEvent: PointerLikeEvent)
   }
 }
 
+function isTapAllowedAtPointerDown(e: PointerEvent): boolean {
+  if (!hasActiveTopOverlay()) return true;
+  for (const ctrl of activeControllers) {
+    if (ctrl.el.isConnected && isPointerAllowedForElement(ctrl.el, e)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function onPointerDown(e: PointerEvent): void {
   if (e.pointerType === 'touch') {
     lastPointerTouchDownTs = e.timeStamp;
     pointerTouchSuppressed = false;
     seedTouchBrush(e.clientX, e.clientY, e.timeStamp, e.pointerId);
     if (activeTap && activeTap.pointerType === 'touch' && activeTap.pointerId !== e.pointerId) {
+      activeTap = null;
+      return;
+    }
+    if (!isTapAllowedAtPointerDown(e)) {
       activeTap = null;
       return;
     }
@@ -1241,6 +1255,10 @@ function onPointerDown(e: PointerEvent): void {
   }
 
   if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (!isTapAllowedAtPointerDown(e)) {
+    activeTap = null;
+    return;
+  }
   activeTap = {
     pointerId: e.pointerId,
     pointerType: e.pointerType,
@@ -1430,7 +1448,7 @@ function startGlobalSnowdrifts(): void {
   });
 
   if (!listenersAttached) {
-    window.addEventListener('pointerdown', onPointerDown, { passive: true });
+    window.addEventListener('pointerdown', onPointerDown, { capture: true, passive: true });
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerup', onPointerUp, { passive: true });
     window.addEventListener('pointercancel', onPointerCancel, { passive: true });
@@ -1464,7 +1482,7 @@ function stopGlobalSnowdrifts(): void {
   stopWinterWatch = null;
 
   if (listenersAttached && isBrowser()) {
-    window.removeEventListener('pointerdown', onPointerDown);
+    window.removeEventListener('pointerdown', onPointerDown, true);
     window.removeEventListener('pointermove', onPointerMove);
     window.removeEventListener('pointerup', onPointerUp);
     window.removeEventListener('pointercancel', onPointerCancel);

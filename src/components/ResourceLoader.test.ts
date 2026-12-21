@@ -35,11 +35,17 @@ describe('ResourceLoader', () => {
   it('defines adaptive theme, palette, graphite accent, and reduced-motion styles', () => {
     const source = fs.readFileSync(COMPONENT_PATH, 'utf8');
 
-    // Uses core theme tokens.
+    // Uses core theme tokens and beats public/startup.css specificity (0,3,0) in both dark & light themes.
     expect(source).toContain('var(--ui-brand');
     expect(source).toContain('var(--ui-accent-strong');
     expect(source).toContain('var(--ui-glass-accent-text');
-    expect(source).toContain(":root[data-theme='light'] .resource-loader");
+    expect(source).toContain(":root[data-theme='dark'] .q-loading-screen.resource-loader");
+    expect(source).toContain(":root[data-theme='light'] .q-loading-screen.resource-loader");
+
+    // Standalone light-theme fallbacks when --ui-* tokens are unset.
+    expect(source).toContain('var(--ui-brand, #20cf45)');
+    expect(source).toContain('var(--ui-page, #e4eae5)');
+    expect(source).toContain('var(--ui-text, #172019)');
 
     // Covers every non-default palette and every Graphite accent.
     for (const palette of THEME_PALETTES) {
