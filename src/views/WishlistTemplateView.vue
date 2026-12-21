@@ -27,7 +27,11 @@
       @reorder="reorder"
       @unbook="guest.unbook"
       @image-error="(id, url) => handleImageError(id, url)"
-    />
+    >
+      <template v-if="showSave" #topbar-actions>
+        <SaveSharedControl :target="saveTarget" variant="wishlist" />
+      </template>
+    </WishlistBoard>
     <WishlistShareModal v-if="shareOpen" :template-id="templateId" :title="title" :role="snapshot.role" @close="shareOpen = false" />
   </template>
 </template>
@@ -53,6 +57,9 @@ import { useWishlistClaims } from '../composables/useWishlistClaims';
 import { useWishlistGuestActions } from '../composables/useWishlistGuestActions';
 import { useTab } from '../tabs/tabContext';
 import { toBoardItems, type BoardItem } from '../utils/wishlistBoard';
+import SaveSharedControl from '../components/sharing/SaveSharedControl.vue';
+import { isSharedMountsEnabled } from '../sharing/sharedMountsFlag';
+import type { SaveSharedTarget } from '../sharing/useSaveShared';
 
 /**
  * `/templates/:id` for a wishlist. Owner and editor get the blind owner board (the
@@ -99,6 +106,12 @@ watch(title, (value) => { if (value) tab.setTitle(value); }, { immediate: true }
 
 const isOwner = computed(() => snapshot.value?.role === 'owner');
 const canEdit = computed(() => snapshot.value?.viewerMode === 'owner');
+const showSave = computed(() => isSharedMountsEnabled() && Boolean(snapshot.value) && !isOwner.value);
+const saveTarget = computed<SaveSharedTarget | null>(() => {
+  const shareToken = typeof route.query.st === 'string' ? route.query.st.trim() : '';
+  if (shareToken) return { kind: 'share-token', token: shareToken };
+  return templateId.value ? { kind: 'grant', targetType: 'interactive-template', targetId: templateId.value } : null;
+});
 const resolveImage = (url: string) => resolveResourceImageUrl(url, 'interactive-template', templateId.value, imageToken.value);
 
 async function load(silent = false) {

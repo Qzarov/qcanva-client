@@ -25,7 +25,7 @@ const ACTIVE_DRAG_SESSION_ALLOWLIST = new Set([
   'src/components/photos/DrivePhotos.vue',
   'src/components/photos/PhotoViewer.vue',
   'src/components/photos/PhotosFeed.vue',
-  'src/components/photos/PhotosViewBar.vue',
+  'src/components/explorer/PrioritySortBar.vue',
   'src/components/wishlist/WishlistBoard.vue',
   'src/composables/useDashboardMarquee.ts',
   'src/composables/useDashboardResourceDrag.ts',

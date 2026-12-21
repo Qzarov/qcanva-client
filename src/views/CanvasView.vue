@@ -78,6 +78,7 @@
           <button v-if="role === 'owner'" class="header-tool header-access" :aria-label="t('access')" :title="t('access')" @click="toggleShare">
             <UserPlus :size="16" /><span>{{ t('access') }}</span>
           </button>
+          <SaveSharedControl v-if="showSave" :target="saveTarget" variant="resource" />
           <button
             type="button" class="header-tool mobile-only" data-testid="mobile-plugin-settings"
             :title="role === 'owner' ? t('plugins') : t('viewSettings')"
@@ -766,6 +767,9 @@ import CanvasColorMenu from '../canvas/CanvasColorMenu.vue';
 import CanvasDrawingPanel from '../canvas/CanvasDrawingPanel.vue';
 import BackButton from '../components/BackButton.vue';
 import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
+import SaveSharedControl from '../components/sharing/SaveSharedControl.vue';
+import { isSharedMountsEnabled } from '../sharing/sharedMountsFlag';
+import type { SaveSharedTarget } from '../sharing/useSaveShared';
 import UiCard from '../components/ui/UiCard.vue';
 import { slugFormatIsValid } from '../sharing/slug';
 import { getPublicOrigin } from '../api/public-origin';
@@ -779,7 +783,7 @@ interface CanvasChangePayload {
 }
 
 export default defineComponent({
-  components: { CanvasParticipants, Search, X, CloudCheck, CloudUpload, CloudOff, UserPlus, Ellipsis, Settings, History, Puzzle, Minimize, Maximize, Keyboard, Scan, Download, Link2, WinterSnowfall, ResourceLoader, CanvasDrawingPanel, CanvasColorMenu, CanvasRulerSettings,AccountMenu, AccessGate, BackButton, UnifiedSharePanel, UiCard, CanvasLoader, ChatPanel, MobileModebar, MobileNodeToolbar, CanvasNodeToolbar },
+  components: { CanvasParticipants, Search, X, CloudCheck, CloudUpload, CloudOff, UserPlus, Ellipsis, Settings, History, Puzzle, Minimize, Maximize, Keyboard, Scan, Download, Link2, WinterSnowfall, ResourceLoader, CanvasDrawingPanel, CanvasColorMenu, CanvasRulerSettings,AccountMenu, AccessGate, BackButton, UnifiedSharePanel, SaveSharedControl, UiCard, CanvasLoader, ChatPanel, MobileModebar, MobileNodeToolbar, CanvasNodeToolbar },
   setup() {
     const route = useRoute();
     const router = useRouter();
@@ -918,6 +922,12 @@ export default defineComponent({
     };
     const canvasData = ref<any>(null);
     const role = ref('');
+    const showSave = computed(() => isSharedMountsEnabled() && !loading.value && !accessDenied.value && !error.value && Boolean(role.value) && role.value !== 'owner' && Boolean(resolvedId.value));
+    const saveTarget = computed<SaveSharedTarget | null>(() => {
+      const shareToken = typeof route.query.st === 'string' ? route.query.st.trim() : '';
+      if (shareToken) return { kind: 'share-token', token: shareToken };
+      return resolvedId.value ? { kind: 'grant', targetType: 'canvas', targetId: resolvedId.value } : null;
+    });
     const isPublic = ref(false);
     const visibility = ref<'private' | 'authenticated' | 'public'>('private');
     const allowPublicEdit = ref(false);
@@ -2207,6 +2217,8 @@ export default defineComponent({
     };
 
     return {
+      showSave,
+      saveTarget,
       ruler,rulerActive,rulerSettings,rulerMeasurements,rulerSettingsBusy,toggleRuler,closeRuler,saveRulerSettings,
       t,
       winterVisible,

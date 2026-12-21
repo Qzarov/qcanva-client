@@ -9,6 +9,7 @@
         <DndQuickRoll v-if="template && (readonly || mode === 'play')" @roll="rollByFormula" />
         <DndSheetHistory v-if="template" :sheet-id="template.id" :can-restore="!readonly" :rolls="rollHistory" @restored="onRestored" @damage="rollDamageFromLog" />
         <DndModeToggle v-if="template && !readonly" :mode="mode" @change="setMode" />
+        <SaveSharedControl v-if="showSave" :target="saveTarget" variant="resource" />
         <AccountMenu :show-plugins="false" glass>
           <template v-if="template" #page="{ close }">
             <DndCanvasLinkMenuItem :canvas-id="data.campaign.canvasId" :target="rollTarget" :readonly="readonly" @open="close(false); linkDialog?.show()" />
@@ -72,13 +73,16 @@ import DndCharacterSheet from '../components/DndCharacterSheet.vue';
 import BackButton from '../components/BackButton.vue';
 import { useResourceBackTarget } from '../composables/useResourceBackTarget';
 import { useResourceImageTokens } from '../composables/useResourceImageTokens';
+import SaveSharedControl from '../components/sharing/SaveSharedControl.vue';
+import { isSharedMountsEnabled } from '../sharing/sharedMountsFlag';
+import type { SaveSharedTarget } from '../sharing/useSaveShared';
 
 type ViewPrefs = Pick<DndCharacterSheetData, 'activeTab' | 'displayMode'>;
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 export default defineComponent({
-  components: { ResourceLoader, AccountMenu, DndCharacterSheet, DndCanvasLink, DndCanvasLinkMenuItem, DndSyncStatus, DndQuickRoll, DndModeToast, DndModeToggle, DndUndoButtons, DndSheetHistory, BackButton },
+  components: { ResourceLoader, AccountMenu, DndCharacterSheet, DndCanvasLink, DndCanvasLinkMenuItem, DndSyncStatus, DndQuickRoll, DndModeToast, DndModeToggle, DndUndoButtons, DndSheetHistory, BackButton, SaveSharedControl },
   setup() {
     const route = useRoute();
     const sheetId = String(route.params.id);
@@ -300,6 +304,13 @@ export default defineComponent({
     onBeforeUnmount(() => { if (modeToastTimer) clearTimeout(modeToastTimer); });
 
     const readonly = computed(() => sync.role.value === 'read' || sync.status.value === 'forbidden');
+    const showSave = computed(() => isSharedMountsEnabled() && Boolean(template.value) && Boolean(sync.role.value) && sync.role.value !== 'owner');
+    const saveTarget = computed<SaveSharedTarget | null>(() => {
+      const shareToken = typeof route.query.st === 'string' ? route.query.st.trim() : '';
+      if (shareToken) return { kind: 'share-token', token: shareToken };
+      const id = template.value?.id || sheetId;
+      return id ? { kind: 'grant', targetType: 'interactive-template', targetId: id } : null;
+    });
     const syncWarning = computed(() => sync.status.value === 'offline' || sync.status.value === 'error');
     const syncText = computed(() => {
       if (notice.value) return notice.value;
@@ -381,7 +392,7 @@ export default defineComponent({
       rollTarget: sync.rollTarget, linkCanvas, linkDialog, focusAccountMenu,
       rolls, rollHistory: rolls.history, rollByFormula, rollDamageFromLog, setMode, modeToast,
       portraitInput, uploadPortrait, removePortrait, backTarget,
-      sheetId, imageToken, handleImageError,
+      sheetId, imageToken, handleImageError, showSave, saveTarget,
     };
   },
 });

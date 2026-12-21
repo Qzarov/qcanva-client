@@ -119,6 +119,7 @@
             @click="fullscreenDoc = !fullscreenDoc"
           ><Minimize2 v-if="fullscreenDoc" :size="17" aria-hidden="true" /><Maximize2 v-else :size="17" aria-hidden="true" /></button>
           <button v-if="!isFileMode && role === 'owner'" class="btn-ghost btn-sm text-doc-access-btn" @click="showShare = !showShare">{{ t('share') }}</button>
+          <SaveSharedControl v-if="showSave" :target="saveTarget" variant="resource" />
           <button v-if="!isFileMode" class="btn-ghost btn-sm text-doc-history-btn" @click="toggleHistory">{{ t('history') }}</button>
           <button
             v-if="!isFileMode && canEditContent"
@@ -602,6 +603,9 @@ import {
   resolveFolderIdFromSegments,
 } from '../navigation/resourceUrls';
 import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
+import SaveSharedControl from '../components/sharing/SaveSharedControl.vue';
+import { isSharedMountsEnabled } from '../sharing/sharedMountsFlag';
+import type { SaveSharedTarget } from '../sharing/useSaveShared';
 import { slugFormatIsValid } from '../sharing/slug';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useTextDocumentSocket, type TextDocumentReject } from '../composables/useTextDocumentSocket';
@@ -649,7 +653,7 @@ import UiInput from '../components/ui/UiInput.vue';
 import UiTextarea from '../components/ui/UiTextarea.vue';
 
 export default defineComponent({
-  components: { WinterSnowfall, ResourceLoader, AccountMenu, AccessRequestDialog, AccessGate, BackButton, BubbleMenu, UnifiedSharePanel, TextDocumentOutline, TextDocumentHistoryPanel, TextDocumentMobileMenu, TextDocumentExportMenu, TextDocumentBacklinks, TextDocumentSlashMenu, TextDocumentMentionMenu, TextDocumentBubbleMenu, EditorContent, UiInput, UiTextarea, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, Download, ExternalLink, FileText, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, Rows3, Trash2, Undo2, Unlink },
+  components: { WinterSnowfall, ResourceLoader, AccountMenu, AccessRequestDialog, AccessGate, BackButton, BubbleMenu, UnifiedSharePanel, SaveSharedControl, TextDocumentOutline, TextDocumentHistoryPanel, TextDocumentMobileMenu, TextDocumentExportMenu, TextDocumentBacklinks, TextDocumentSlashMenu, TextDocumentMentionMenu, TextDocumentBubbleMenu, EditorContent, UiInput, UiTextarea, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronLeft, ChevronsDownUp, ChevronsUpDown, Columns3, Copy, Download, ExternalLink, FileText, Link2, ListTree, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Pencil, Redo2, Rows3, Trash2, Undo2, Unlink },
   setup() {
     const { winterVisible } = useWinterTheme();
     const route = useRoute();
@@ -777,6 +781,12 @@ export default defineComponent({
       if (tab.active.value) router.replace(to).catch(() => {});
     };
     const closeShare = () => { showShare.value = false; };
+    const showSave = computed(() => isSharedMountsEnabled() && !isFileMode && !loading.value && !accessDenied.value && role.value !== 'owner' && Boolean(resolvedId.value));
+    const saveTarget = computed<SaveSharedTarget | null>(() => {
+      const shareToken = typeof route.query.st === 'string' ? route.query.st.trim() : '';
+      if (shareToken) return { kind: 'share-token', token: shareToken };
+      return resolvedId.value ? { kind: 'grant', targetType: 'text-document', targetId: resolvedId.value } : null;
+    });
     /**
      * COPY LINK (front task 8/11). The custom slug if one is set, the
      * canonical id otherwise - the same precedence `load()` already uses to
@@ -3241,6 +3251,8 @@ export default defineComponent({
       route,
       currentUser,
       role,
+      showSave,
+      saveTarget,
       revision,
       currentRevision,
       canEditContent,
