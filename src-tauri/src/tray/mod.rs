@@ -1,6 +1,6 @@
 pub mod model;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -15,13 +15,19 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::agent::cli::{self, ServiceAction};
 use crate::agent::client::{self, WatchEvent, WatchHandle};
-use model::{PauseItem, THROTTLE_INTERVAL, TrayIcon, TrayState, TrayThrottler, TrayView};
+use model::{
+    PauseItem, StatusRefreshCoordinator, THROTTLE_INTERVAL, TrayIcon, TrayState, TrayThrottler,
+    TrayView,
+};
 
 const TRAY_ID: &str = "qspace-tray";
 const ID_STATUS: &str = "tray_status";
 const ID_OPEN_APP: &str = "tray_open_app";
 const ID_OPEN_FOLDER: &str = "tray_open_folder";
 const ID_PAUSE: &str = "tray_pause";
+const ID_RESUME: &str = "tray_resume";
+const ID_START_SERVICE: &str = "tray_start_service";
+const ID_PAUSE_DISABLED: &str = "tray_pause_disabled";
 const ID_QUIT: &str = "tray_quit";
 
 const INFO_POLL_INTERVAL: Duration = Duration::from_secs(5);
@@ -44,12 +50,12 @@ fn load_icon(icon: TrayIcon) -> tauri::Result<Image<'static>> {
     Image::from_bytes(icon_bytes(icon)).map(|img| img.to_owned())
 }
 
-fn pause_item_spec(pause: PauseItem) -> (&'static str, bool) {
+fn pause_item_spec(pause: PauseItem) -> (&'static str, &'static str, bool) {
     match pause {
-        PauseItem::Pause => ("Пауза", true),
-        PauseItem::Resume => ("Продолжить", true),
-        PauseItem::StartService => ("Запустить службу", true),
-        PauseItem::Disabled => ("Пауза", false),
+        PauseItem::Pause => (ID_PAUSE, "Пауза", true),
+        PauseItem::Resume => (ID_RESUME, "Продолжить", true),
+        PauseItem::StartService => (ID_START_SERVICE, "Запустить службу", true),
+        PauseItem::Disabled => (ID_PAUSE_DISABLED, "Пауза", false),
     }
 }
 
@@ -64,8 +70,8 @@ fn build_menu(app: &AppHandle<Wry>, view: &TrayView) -> tauri::Result<Menu<Wry>>
         view.open_folder,
         None::<&str>,
     )?;
-    let (pause_label, pause_enabled) = pause_item_spec(view.pause);
-    let pause_item = MenuItem::with_id(app, ID_PAUSE, pause_label, pause_enabled, None::<&str>)?;
+    let (pause_id, pause_label, pause_enabled) = pause_item_spec(view.pause);
+    let pause_item = MenuItem::with_id(app, pause_id, pause_label, pause_enabled, None::<&str>)?;
     let sep_bottom = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, ID_QUIT, "Выйти", true, None::<&str>)?;
 
@@ -84,62 +90,209 @@ fn build_menu(app: &AppHandle<Wry>, view: &TrayView) -> tauri::Result<Menu<Wry>>
 }
 
 #[derive(Default)]
-struct SharedActionState {
-    pause: Option<PauseItem>,
+struct SharedPaths {
     root: Option<String>,
     socket: Option<PathBuf>,
 }
 
+enum WorkerAction {
+    OpenFolder(String),
+    Pause(PathBuf),
+    Resume(PathBuf),
+    StartService,
+}
+
 enum CoordMsg {
     Watch(WatchEvent),
-    StatusSnapshot(Value),
-    ActionError(String),
-    ActionOk,
+    StatusReply {
+        started_gen: u64,
+        result: Result<Value, ()>,
+    },
+    FreshStatus(Value),
+    RpcOk,
+    RpcError(String),
+    StartServiceClicked,
+    StartServiceOk,
+    StartServiceError(String),
+}
+
+struct BusyGuard(Arc<AtomicBool>);
+
+impl Drop for BusyGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum ResumeOutcome {
+    Resumed,
+    BlockedByGuard(Value),
+    Error(String),
+}
+
+/// Checks a fresh `status` before sending `resume` so a stale click on «Продолжить»
+/// can never accept a guard stop without the user inspecting it.
+fn safe_resume(sock: &Path) -> ResumeOutcome {
+    let status = match client::request(sock, &json!({ "cmd": "status" })) {
+        Ok(val) => val,
+        Err(err) => return ResumeOutcome::Error(err.message),
+    };
+
+    if !model::is_safe_to_resume(&status) {
+        return ResumeOutcome::BlockedByGuard(status);
+    }
+
+    match client::request(sock, &json!({ "cmd": "resume" })) {
+        Ok(_) => ResumeOutcome::Resumed,
+        Err(err) => ResumeOutcome::Error(err.message),
+    }
 }
 
 pub fn setup(app: &AppHandle<Wry>) -> tauri::Result<()> {
     let initial_state = TrayState::default();
     let initial_view = model::derive(&initial_state.as_input(Instant::now()));
 
-    let shared = Arc::new(Mutex::new(SharedActionState {
-        pause: Some(initial_view.pause),
-        root: None,
-        socket: None,
-    }));
+    let shared = Arc::new(Mutex::new(SharedPaths::default()));
+    let action_busy = Arc::new(AtomicBool::new(false));
 
-    let (tx, rx) = mpsc::channel::<CoordMsg>();
+    let (coord_tx, coord_rx) = mpsc::channel::<CoordMsg>();
+    let (action_tx, action_rx) = mpsc::channel::<WorkerAction>();
+    let (refresh_tx, refresh_rx) = mpsc::channel::<(PathBuf, u64)>();
 
     let menu = build_menu(app, &initial_view)?;
     let icon = load_icon(initial_view.icon)?;
 
     let shared_for_menu = Arc::clone(&shared);
-    let tx_for_menu = tx.clone();
+    let busy_for_menu = Arc::clone(&action_busy);
+    let action_tx_for_menu = action_tx.clone();
+    let coord_tx_for_menu = coord_tx.clone();
 
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon)
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(move |app, event| {
-            handle_menu_event(app, event.id().as_ref(), &shared_for_menu, &tx_for_menu);
+            handle_menu_event(
+                app,
+                event.id().as_ref(),
+                &shared_for_menu,
+                &busy_for_menu,
+                &action_tx_for_menu,
+                &coord_tx_for_menu,
+            );
         })
         .build(app)?;
+
+    // Single worker thread for menu actions (one action at a time; clicks while busy are ignored).
+    let app_for_worker = app.clone();
+    let busy_for_worker = Arc::clone(&action_busy);
+    let coord_tx_for_worker = coord_tx.clone();
+    thread::Builder::new()
+        .name("qspace-tray-action-worker".into())
+        .spawn(move || {
+            for action in action_rx {
+                let _guard = BusyGuard(Arc::clone(&busy_for_worker));
+                match action {
+                    WorkerAction::OpenFolder(path) => {
+                        if let Err(err) = app_for_worker.opener().open_path(path, None::<&str>) {
+                            eprintln!("qspace-desktop: failed to open folder: {err}");
+                        }
+                    }
+                    WorkerAction::Pause(sock) => {
+                        match client::request(&sock, &json!({ "cmd": "pause" })) {
+                            Ok(_) => {
+                                let _ = coord_tx_for_worker.send(CoordMsg::RpcOk);
+                            }
+                            Err(err) => {
+                                let _ = coord_tx_for_worker.send(CoordMsg::RpcError(err.message));
+                            }
+                        }
+                    }
+                    WorkerAction::Resume(sock) => match safe_resume(&sock) {
+                        ResumeOutcome::Resumed => {
+                            let _ = coord_tx_for_worker.send(CoordMsg::RpcOk);
+                        }
+                        ResumeOutcome::BlockedByGuard(status) => {
+                            let _ = coord_tx_for_worker.send(CoordMsg::FreshStatus(status));
+                        }
+                        ResumeOutcome::Error(msg) => {
+                            let _ = coord_tx_for_worker.send(CoordMsg::RpcError(msg));
+                        }
+                    },
+                    WorkerAction::StartService => match cli::service(ServiceAction::Start) {
+                        Ok(_) => {
+                            let _ = coord_tx_for_worker.send(CoordMsg::StartServiceOk);
+                        }
+                        Err(err) => {
+                            let _ =
+                                coord_tx_for_worker.send(CoordMsg::StartServiceError(err.message));
+                        }
+                    },
+                }
+            }
+        })
+        .map_err(tauri::Error::Io)?;
+
+    // Single worker thread for `status` refreshes (at most one in flight).
+    let coord_tx_for_refresh = coord_tx.clone();
+    thread::Builder::new()
+        .name("qspace-tray-status-worker".into())
+        .spawn(move || {
+            for (sock, started_gen) in refresh_rx {
+                let result = client::request(&sock, &json!({ "cmd": "status" })).map_err(|_| ());
+                let _ = coord_tx_for_refresh.send(CoordMsg::StatusReply {
+                    started_gen,
+                    result,
+                });
+            }
+        })
+        .map_err(tauri::Error::Io)?;
 
     let app_handle = app.clone();
     thread::Builder::new()
         .name("qspace-tray-coordinator".into())
         .spawn(move || {
-            run_coordinator(app_handle, initial_state, initial_view, shared, tx, rx);
+            run_coordinator(
+                app_handle,
+                initial_state,
+                initial_view,
+                shared,
+                coord_tx,
+                coord_rx,
+                refresh_tx,
+            );
         })
         .map_err(tauri::Error::Io)?;
 
     Ok(())
 }
 
+fn enqueue_worker_action(
+    busy: &Arc<AtomicBool>,
+    action_tx: &mpsc::Sender<WorkerAction>,
+    action: WorkerAction,
+) -> bool {
+    if busy
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return false;
+    }
+    if action_tx.send(action).is_err() {
+        busy.store(false, Ordering::Release);
+        return false;
+    }
+    true
+}
+
 fn handle_menu_event(
     app: &AppHandle<Wry>,
     id: &str,
-    shared: &Arc<Mutex<SharedActionState>>,
-    tx: &mpsc::Sender<CoordMsg>,
+    shared: &Arc<Mutex<SharedPaths>>,
+    busy: &Arc<AtomicBool>,
+    action_tx: &mpsc::Sender<WorkerAction>,
+    coord_tx: &mpsc::Sender<CoordMsg>,
 ) {
     match id {
         ID_OPEN_APP => {
@@ -148,61 +301,24 @@ fn handle_menu_event(
         ID_OPEN_FOLDER => {
             let root = shared.lock().ok().and_then(|s| s.root.clone());
             if let Some(path) = root {
-                let app_handle = app.clone();
-                thread::spawn(move || {
-                    if let Err(err) = app_handle.opener().open_path(path, None::<&str>) {
-                        eprintln!("qspace-desktop: failed to open folder: {err}");
-                    }
-                });
+                let _ = enqueue_worker_action(busy, action_tx, WorkerAction::OpenFolder(path));
             }
         }
         ID_PAUSE => {
-            let (pause, socket) = shared
-                .lock()
-                .map(|s| (s.pause.unwrap_or(PauseItem::Disabled), s.socket.clone()))
-                .unwrap_or((PauseItem::Disabled, None));
-
-            let tx = tx.clone();
-            match pause {
-                PauseItem::Pause => {
-                    if let Some(sock) = socket {
-                        thread::spawn(move || {
-                            match client::request(&sock, &json!({ "cmd": "pause" })) {
-                                Ok(_) => {
-                                    let _ = tx.send(CoordMsg::ActionOk);
-                                }
-                                Err(err) => {
-                                    let _ = tx.send(CoordMsg::ActionError(err.message));
-                                }
-                            }
-                        });
-                    }
-                }
-                PauseItem::Resume => {
-                    if let Some(sock) = socket {
-                        thread::spawn(move || {
-                            match client::request(&sock, &json!({ "cmd": "resume" })) {
-                                Ok(_) => {
-                                    let _ = tx.send(CoordMsg::ActionOk);
-                                }
-                                Err(err) => {
-                                    let _ = tx.send(CoordMsg::ActionError(err.message));
-                                }
-                            }
-                        });
-                    }
-                }
-                PauseItem::StartService => {
-                    thread::spawn(move || match cli::service(ServiceAction::Start) {
-                        Ok(_) => {
-                            let _ = tx.send(CoordMsg::ActionOk);
-                        }
-                        Err(err) => {
-                            let _ = tx.send(CoordMsg::ActionError(err.message));
-                        }
-                    });
-                }
-                PauseItem::Disabled => {}
+            let socket = shared.lock().ok().and_then(|s| s.socket.clone());
+            if let Some(sock) = socket {
+                let _ = enqueue_worker_action(busy, action_tx, WorkerAction::Pause(sock));
+            }
+        }
+        ID_RESUME => {
+            let socket = shared.lock().ok().and_then(|s| s.socket.clone());
+            if let Some(sock) = socket {
+                let _ = enqueue_worker_action(busy, action_tx, WorkerAction::Resume(sock));
+            }
+        }
+        ID_START_SERVICE => {
+            if enqueue_worker_action(busy, action_tx, WorkerAction::StartService) {
+                let _ = coord_tx.send(CoordMsg::StartServiceClicked);
             }
         }
         ID_QUIT => {
@@ -212,19 +328,14 @@ fn handle_menu_event(
     }
 }
 
-fn spawn_status_refresh(sock: PathBuf, in_flight: Arc<AtomicBool>, tx: mpsc::Sender<CoordMsg>) {
-    if in_flight
-        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-        .is_err()
-    {
-        return;
+fn dispatch_refresh(
+    refresh_tx: &mpsc::Sender<(PathBuf, u64)>,
+    socket: &Option<PathBuf>,
+    generation: Option<u64>,
+) {
+    if let (Some(sock), Some(generation)) = (socket.as_ref(), generation) {
+        let _ = refresh_tx.send((sock.clone(), generation));
     }
-    thread::spawn(move || {
-        if let Ok(reply) = client::request(&sock, &json!({ "cmd": "status" })) {
-            let _ = tx.send(CoordMsg::StatusSnapshot(reply));
-        }
-        in_flight.store(false, Ordering::Release);
-    });
 }
 
 fn apply_view_on_main_thread(app: &AppHandle<Wry>, view: TrayView, prev_icon: Option<TrayIcon>) {
@@ -249,58 +360,74 @@ fn run_coordinator(
     app: AppHandle<Wry>,
     mut state: TrayState,
     initial_view: TrayView,
-    shared: Arc<Mutex<SharedActionState>>,
+    shared: Arc<Mutex<SharedPaths>>,
     tx: mpsc::Sender<CoordMsg>,
     rx: mpsc::Receiver<CoordMsg>,
+    refresh_tx: mpsc::Sender<(PathBuf, u64)>,
 ) {
     let start = Instant::now();
     let mut throttler = TrayThrottler::new(THROTTLE_INTERVAL);
     let _ = throttler.push(initial_view.clone(), start);
     let mut last_applied_icon = Some(initial_view.icon);
+    let mut refresh = StatusRefreshCoordinator::new();
 
     let mut socket: Option<PathBuf> = None;
-    let mut _watch_handle: Option<WatchHandle> = None;
+    let mut watch_handle: Option<WatchHandle> = None;
     let mut next_info_poll: Option<Instant> = Some(start);
-    let status_refresh_in_flight = Arc::new(AtomicBool::new(false));
+    let mut restart_watch_on_same_socket = false;
 
     loop {
         let now = Instant::now();
 
-        if _watch_handle.is_none() && next_info_poll.is_some_and(|due| now >= due) {
+        if !state.service_running && next_info_poll.is_some_and(|due| now >= due) {
             match cli::info() {
+                Ok(info) if !info.configured => {
+                    watch_handle = None;
+                    socket = None;
+                    state.on_unconfigured();
+                    refresh.on_disconnected();
+                    if let Ok(mut guard) = shared.lock() {
+                        guard.socket = None;
+                        guard.root = None;
+                    }
+                    next_info_poll = Some(Instant::now() + INFO_POLL_INTERVAL);
+                }
                 Ok(info) => {
-                    state.configured = info.configured;
-                    if let Some(root) = info.root.filter(|r| !r.is_empty()) {
-                        state.root = Some(root);
-                    }
-                    if info.configured
-                        && let Some(sock_str) = info.socket.filter(|s| !s.is_empty())
-                    {
-                        let sock_path = PathBuf::from(sock_str);
-                        socket = Some(sock_path.clone());
+                    state.configured = true;
+                    state.root = info.root.filter(|r| !r.is_empty());
+                    let new_sock = info.socket.filter(|s| !s.is_empty()).map(PathBuf::from);
+                    let socket_changed = new_sock != socket;
+                    if socket_changed || watch_handle.is_none() || restart_watch_on_same_socket {
+                        watch_handle = None;
+                        socket = new_sock.clone();
                         if let Ok(mut guard) = shared.lock() {
-                            guard.socket = Some(sock_path.clone());
+                            guard.socket = new_sock.clone();
                         }
-                        let tx_watch = tx.clone();
-                        _watch_handle = Some(client::watch(sock_path, move |ev| {
-                            let _ = tx_watch.send(CoordMsg::Watch(ev));
-                        }));
-                        next_info_poll = None;
-                    } else {
-                        next_info_poll = Some(Instant::now() + INFO_POLL_INTERVAL);
+                        if let Some(sock_path) = new_sock {
+                            let tx_watch = tx.clone();
+                            watch_handle = Some(client::watch(sock_path, move |ev| {
+                                let _ = tx_watch.send(CoordMsg::Watch(ev));
+                            }));
+                        }
                     }
+                    next_info_poll = Some(Instant::now() + INFO_POLL_INTERVAL);
                 }
                 Err(_) => {
-                    state.configured = false;
+                    if !state.configured {
+                        watch_handle = None;
+                        socket = None;
+                    }
                     next_info_poll = Some(Instant::now() + INFO_POLL_INTERVAL);
                 }
             }
+            restart_watch_on_same_socket = false;
         }
 
         let now = Instant::now();
+        state.expire_rpc_error(now);
+
         let view = model::derive(&state.as_input(now));
         if let Ok(mut guard) = shared.lock() {
-            guard.pause = Some(view.pause);
             guard.root = state.effective_root().map(ToOwned::to_owned);
         }
         if let Some(emitted) = throttler.push(view, now) {
@@ -312,12 +439,14 @@ fn run_coordinator(
         let deadline = [
             throttler.next_flush_at(),
             state.next_running_cycle_deadline(now),
+            state.next_rpc_error_deadline(now),
             next_info_poll,
         ]
         .into_iter()
         .flatten()
         .min();
 
+        // Coordinator holds `tx` for spawning watchers, so `rx` closes only on process exit.
         let msg = match deadline {
             Some(at) => {
                 let wait = at.saturating_duration_since(Instant::now());
@@ -341,50 +470,66 @@ fn run_coordinator(
         match msg {
             CoordMsg::Watch(WatchEvent::Connected(snapshot)) => {
                 state.service_running = true;
-                state.action_error = None;
+                state.start_service_error = None;
                 state.apply_snapshot(&snapshot, now);
+                refresh.on_connected(now);
+                next_info_poll = None;
             }
             CoordMsg::Watch(WatchEvent::Event(val)) => {
-                let needs_refresh = state.apply_event(&val, now);
-                if needs_refresh && let Some(ref sock) = socket {
-                    spawn_status_refresh(
-                        sock.clone(),
-                        Arc::clone(&status_refresh_in_flight),
-                        tx.clone(),
-                    );
-                }
+                let kind = state.apply_event(&val, now);
+                let next_gen = refresh.on_event(kind, now);
+                dispatch_refresh(&refresh_tx, &socket, next_gen);
             }
             CoordMsg::Watch(WatchEvent::Disconnected) => {
-                state.service_running = false;
-                state.status.running_cycle = false;
-                state.running_cycle_since = None;
+                state.on_disconnected();
+                refresh.on_disconnected();
+                next_info_poll = Some(Instant::now() + INFO_POLL_INTERVAL);
             }
-            CoordMsg::StatusSnapshot(val) => {
+            CoordMsg::StatusReply {
+                started_gen,
+                result,
+            } => match result {
+                Ok(val) => {
+                    let dec = refresh.finish_ok(started_gen, now);
+                    if dec.accept && state.service_running {
+                        state.apply_snapshot(&val, now);
+                    }
+                    dispatch_refresh(&refresh_tx, &socket, dec.next_gen);
+                }
+                Err(()) => {
+                    refresh.finish_err(started_gen);
+                }
+            },
+            CoordMsg::FreshStatus(val) => {
                 if state.service_running {
                     state.apply_snapshot(&val, now);
                 }
             }
-            CoordMsg::ActionError(err) => {
-                state.action_error = Some(err);
-            }
-            CoordMsg::ActionOk => {
-                state.action_error = None;
+            CoordMsg::RpcOk => {
+                state.rpc_error = None;
                 if state.service_running {
-                    if let Some(ref sock) = socket {
-                        spawn_status_refresh(
-                            sock.clone(),
-                            Arc::clone(&status_refresh_in_flight),
-                            tx.clone(),
-                        );
-                    }
-                } else if let Some(ref sock) = socket {
-                    // Restart watch immediately so backoff sleep does not delay reconnecting
-                    // right after "Запустить службу" succeeds.
-                    _watch_handle = None;
-                    let tx_watch = tx.clone();
-                    _watch_handle = Some(client::watch(sock.clone(), move |ev| {
-                        let _ = tx_watch.send(CoordMsg::Watch(ev));
-                    }));
+                    let next_gen = refresh.request_refresh();
+                    dispatch_refresh(&refresh_tx, &socket, next_gen);
+                }
+            }
+            CoordMsg::RpcError(err) => {
+                if state.service_running {
+                    state.set_rpc_error(err, now);
+                }
+            }
+            CoordMsg::StartServiceClicked => {
+                state.start_service_error = None;
+            }
+            CoordMsg::StartServiceOk => {
+                state.start_service_error = None;
+                if !state.service_running {
+                    restart_watch_on_same_socket = true;
+                    next_info_poll = Some(Instant::now());
+                }
+            }
+            CoordMsg::StartServiceError(err) => {
+                if !state.service_running {
+                    state.start_service_error = Some(err);
                 }
             }
         }
@@ -410,13 +555,95 @@ mod tests {
     }
 
     #[test]
-    fn pause_item_spec_matches_brief_labels() {
-        assert_eq!(pause_item_spec(PauseItem::Pause), ("Пауза", true));
-        assert_eq!(pause_item_spec(PauseItem::Resume), ("Продолжить", true));
-        assert_eq!(
+    fn pause_item_spec_has_distinct_ids_and_brief_labels() {
+        let specs = [
+            pause_item_spec(PauseItem::Pause),
+            pause_item_spec(PauseItem::Resume),
             pause_item_spec(PauseItem::StartService),
-            ("Запустить службу", true)
-        );
-        assert_eq!(pause_item_spec(PauseItem::Disabled), ("Пауза", false));
+            pause_item_spec(PauseItem::Disabled),
+        ];
+        assert_eq!(specs[0], (ID_PAUSE, "Пауза", true));
+        assert_eq!(specs[1], (ID_RESUME, "Продолжить", true));
+        assert_eq!(specs[2], (ID_START_SERVICE, "Запустить службу", true));
+        assert_eq!(specs[3], (ID_PAUSE_DISABLED, "Пауза", false));
+
+        // All 4 menu IDs must be strictly distinct.
+        let ids: std::collections::HashSet<&str> = specs.iter().map(|s| s.0).collect();
+        assert_eq!(ids.len(), 4);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn safe_resume_blocks_guard_stop_and_allows_user_pause() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
+        use tempfile::tempdir;
+
+        let dir = tempdir().unwrap();
+
+        // Case 1: guard stop -> must NOT send `resume`.
+        let sock_guard = dir.path().join("guard.sock");
+        let listener = UnixListener::bind(&sock_guard).unwrap();
+        let srv = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            let req: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(req["cmd"], "status");
+            writeln!(
+                stream,
+                r#"{{"ok":true,"paused":true,"reason":"mass deletion guard: 50 files"}}"#
+            )
+            .unwrap();
+            // No second connection (resume) should be made.
+            listener.set_nonblocking(true).unwrap();
+            thread::sleep(Duration::from_millis(50));
+            assert!(listener.accept().is_err());
+        });
+
+        let outcome = safe_resume(&sock_guard);
+        match outcome {
+            ResumeOutcome::BlockedByGuard(val) => {
+                assert_eq!(val["reason"], "mass deletion guard: 50 files");
+            }
+            other => panic!("expected BlockedByGuard, got {other:?}"),
+        }
+        srv.join().unwrap();
+
+        // Case 2: paused by user -> sends `status` then `resume`.
+        let sock_user = dir.path().join("user.sock");
+        let listener = UnixListener::bind(&sock_user).unwrap();
+        let srv = thread::spawn(move || {
+            let (mut s1, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(s1.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(&line).unwrap()["cmd"],
+                "status"
+            );
+            writeln!(
+                s1,
+                r#"{{"ok":true,"paused":true,"reason":"paused by user"}}"#
+            )
+            .unwrap();
+
+            let (mut s2, _) = listener.accept().unwrap();
+            line.clear();
+            BufReader::new(s2.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(&line).unwrap()["cmd"],
+                "resume"
+            );
+            writeln!(s2, r#"{{"ok":true}}"#).unwrap();
+        });
+
+        assert_eq!(safe_resume(&sock_user), ResumeOutcome::Resumed);
+        srv.join().unwrap();
     }
 }

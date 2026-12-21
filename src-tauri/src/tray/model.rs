@@ -5,6 +5,9 @@ use serde_json::Value;
 pub const SYNC_RUNNING_GRACE: Duration = Duration::from_secs(2);
 pub const THROTTLE_INTERVAL: Duration = Duration::from_millis(500);
 pub const MAX_ERROR_CHARS: usize = 60;
+pub const PROGRESS_REFRESH_INTERVAL: Duration = Duration::from_secs(2);
+pub const STARVATION_ACCEPT_INTERVAL: Duration = Duration::from_secs(2);
+pub const RPC_ERROR_MIN_DURATION: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayIcon {
@@ -103,13 +106,156 @@ fn parse_last_cycle(val: &Value) -> Option<LastCycle> {
     Some(LastCycle { failed, offline })
 }
 
+/// Returns `true` only when sending `resume` cannot silently accept a guard stop:
+/// either the service is not paused, or `reason` is literally `"paused by user"`.
+pub fn is_safe_to_resume(status_json: &Value) -> bool {
+    let status = AgentStatus::from_status_json(status_json);
+    if !status.paused {
+        return true;
+    }
+    status.reason.as_deref().map(str::trim) == Some("paused by user")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventRefresh {
+    None,
+    Immediate,
+    ProgressThrottled,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RpcError {
+    pub message: String,
+    pub set_at: Instant,
+    pub status_seen_after: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefreshDecision {
+    pub accept: bool,
+    pub next_gen: Option<u64>,
+}
+
+/// Pure coordinator for single-in-flight `status` refreshes with generation-based
+/// stale reply rejection, dirty coalescing, 2 s progress throttling, and 2 s anti-starvation.
+#[derive(Debug, Clone, Default)]
+pub struct StatusRefreshCoordinator {
+    connected: bool,
+    generation: u64,
+    in_flight: Option<u64>,
+    dirty: bool,
+    last_progress_request: Option<Instant>,
+    last_accepted: Option<Instant>,
+}
+
+impl StatusRefreshCoordinator {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn on_connected(&mut self, now: Instant) {
+        self.connected = true;
+        self.generation += 1;
+        self.dirty = false;
+        self.last_accepted = Some(now);
+        self.last_progress_request = None;
+    }
+
+    pub fn on_disconnected(&mut self) {
+        self.connected = false;
+        self.generation += 1;
+        self.dirty = false;
+        self.last_accepted = None;
+        self.last_progress_request = None;
+    }
+
+    pub fn on_event(&mut self, kind: EventRefresh, now: Instant) -> Option<u64> {
+        self.generation += 1;
+        if !self.connected {
+            return None;
+        }
+        match kind {
+            EventRefresh::None => {
+                self.last_accepted = Some(now);
+                None
+            }
+            EventRefresh::Immediate => self.request_refresh(),
+            EventRefresh::ProgressThrottled => {
+                let due = self
+                    .last_progress_request
+                    .is_none_or(|t| now.saturating_duration_since(t) >= PROGRESS_REFRESH_INTERVAL);
+                if due {
+                    self.last_progress_request = Some(now);
+                    self.request_refresh()
+                } else {
+                    None
+                }
+            }
+        }
+    }
+
+    pub fn request_refresh(&mut self) -> Option<u64> {
+        if !self.connected {
+            return None;
+        }
+        if self.in_flight.is_some() {
+            self.dirty = true;
+            return None;
+        }
+        let generation = self.generation;
+        self.in_flight = Some(generation);
+        self.dirty = false;
+        Some(generation)
+    }
+
+    pub fn finish_ok(&mut self, started_gen: u64, now: Instant) -> RefreshDecision {
+        if self.in_flight == Some(started_gen) {
+            self.in_flight = None;
+        }
+        if !self.connected {
+            return RefreshDecision {
+                accept: false,
+                next_gen: None,
+            };
+        }
+
+        let is_stale = started_gen < self.generation;
+        let starved = self
+            .last_accepted
+            .is_none_or(|t| now.saturating_duration_since(t) >= STARVATION_ACCEPT_INTERVAL);
+        let accept = !is_stale || starved;
+        if accept {
+            self.last_accepted = Some(now);
+        }
+
+        let next_gen = if self.dirty || !accept {
+            let generation = self.generation;
+            self.in_flight = Some(generation);
+            self.dirty = false;
+            Some(generation)
+        } else {
+            None
+        };
+
+        RefreshDecision { accept, next_gen }
+    }
+
+    pub fn finish_err(&mut self, started_gen: u64) {
+        if self.in_flight == Some(started_gen) {
+            self.in_flight = None;
+        }
+        self.dirty = false;
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrayInput {
     pub configured: bool,
     pub service_running: bool,
     pub status: AgentStatus,
     pub root: Option<String>,
-    pub action_error: Option<String>,
+    pub start_service_error: Option<String>,
+    pub rpc_error: Option<RpcError>,
     pub running_cycle_since: Option<Instant>,
     pub now: Instant,
 }
@@ -121,7 +267,8 @@ impl TrayInput {
             service_running: true,
             status: AgentStatus::default(),
             root: Some("/home/user/Q Space".to_string()),
-            action_error: None,
+            start_service_error: None,
+            rpc_error: None,
             running_cycle_since: None,
             now,
         }
@@ -135,11 +282,45 @@ pub struct TrayState {
     pub service_running: bool,
     pub status: AgentStatus,
     pub root: Option<String>,
-    pub action_error: Option<String>,
+    pub start_service_error: Option<String>,
+    pub rpc_error: Option<RpcError>,
     pub running_cycle_since: Option<Instant>,
 }
 
 impl TrayState {
+    pub fn on_disconnected(&mut self) {
+        self.service_running = false;
+        self.status = AgentStatus::default();
+        self.running_cycle_since = None;
+        self.rpc_error = None;
+    }
+
+    pub fn on_unconfigured(&mut self) {
+        self.configured = false;
+        self.service_running = false;
+        self.status = AgentStatus::default();
+        self.root = None;
+        self.start_service_error = None;
+        self.rpc_error = None;
+        self.running_cycle_since = None;
+    }
+
+    pub fn set_rpc_error(&mut self, message: String, now: Instant) {
+        self.rpc_error = Some(RpcError {
+            message,
+            set_at: now,
+            status_seen_after: false,
+        });
+    }
+
+    pub fn expire_rpc_error(&mut self, now: Instant) {
+        if self.rpc_error.as_ref().is_some_and(|e| {
+            e.status_seen_after && now.saturating_duration_since(e.set_at) >= RPC_ERROR_MIN_DURATION
+        }) {
+            self.rpc_error = None;
+        }
+    }
+
     pub fn apply_snapshot(&mut self, val: &Value, now: Instant) {
         let next = AgentStatus::from_status_json(val);
         if next.running_cycle {
@@ -153,88 +334,90 @@ impl TrayState {
             self.root = Some(r.clone());
         }
         self.status = next;
+        if let Some(ref mut err) = self.rpc_error {
+            err.status_seen_after = true;
+        }
+        self.expire_rpc_error(now);
     }
 
-    /// Applies an incremental watch event. Returns `true` when the caller should
-    /// fetch a fresh `status` snapshot to fill fields not present in the event.
-    pub fn apply_event(&mut self, val: &Value, now: Instant) -> bool {
+    /// Applies an incremental watch event from `qspace-agent` and returns how
+    /// the caller should refresh `status`.
+    pub fn apply_event(&mut self, val: &Value, now: Instant) -> EventRefresh {
         let event = val.get("event").and_then(Value::as_str).unwrap_or("");
         match event {
             "status" => {
                 self.apply_snapshot(val, now);
-                false
+                EventRefresh::None
             }
             "cycle_started" => {
                 self.status.running_cycle = true;
                 if self.running_cycle_since.is_none() {
                     self.running_cycle_since = Some(now);
                 }
-                false
+                EventRefresh::Immediate
             }
             "cycle_finished" => {
                 self.status.running_cycle = false;
                 self.running_cycle_since = None;
+                self.status.pending_download_files = 0;
+                self.status.pending_upload_files = 0;
                 if let Some(lc) = val.get("last_cycle").and_then(parse_last_cycle) {
                     self.status.last_cycle = Some(lc);
                 } else if val.get("offline").is_some() || val.get("failed").is_some() {
                     self.status.last_cycle = parse_last_cycle(val);
                 }
-                if let Some(err) = val.get("error").and_then(Value::as_str) {
-                    self.status.last_error = if err.trim().is_empty() {
-                        None
-                    } else {
-                        Some(err.to_string())
-                    };
+                let failed = self.status.last_cycle.as_ref().is_some_and(|c| c.failed);
+                if let Some(err) = val
+                    .get("error")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    self.status.last_error = Some(err.to_string());
+                } else if !failed {
+                    self.status.last_error = None;
                 }
-                true
+                EventRefresh::Immediate
+            }
+            "error" => {
+                // Hard cycle failure sends `error` and no `cycle_finished`.
+                self.status.running_cycle = false;
+                self.running_cycle_since = None;
+                self.status.pending_download_files = 0;
+                self.status.pending_upload_files = 0;
+                if let Some(msg) = val
+                    .get("message")
+                    .or_else(|| val.get("error"))
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    self.status.last_error = Some(msg.to_string());
+                }
+                EventRefresh::Immediate
             }
             "paused" => {
                 self.status.paused = true;
-                if let Some(reason) = val.get("reason").and_then(Value::as_str) {
-                    self.status.reason = Some(reason.to_string());
-                }
-                false
+                self.status.reason = val
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .map(ToOwned::to_owned);
+                EventRefresh::Immediate
             }
             "resumed" => {
                 self.status.paused = false;
                 self.status.reason = None;
-                false
+                EventRefresh::Immediate
             }
-            "download_progress" => {
-                if let Some(n) = extract_pending_count(val, "pending_download_files") {
-                    self.status.pending_download_files = n;
-                }
-                self.status.running_cycle = true;
-                if self.running_cycle_since.is_none() {
-                    self.running_cycle_since = Some(now);
-                }
-                false
-            }
-            "upload_progress" => {
-                if let Some(n) = extract_pending_count(val, "pending_upload_files") {
-                    self.status.pending_upload_files = n;
-                }
-                self.status.running_cycle = true;
-                if self.running_cycle_since.is_none() {
-                    self.running_cycle_since = Some(now);
-                }
-                false
-            }
-            "error" => {
-                if let Some(msg) = val
-                    .get("error")
-                    .or_else(|| val.get("message"))
-                    .and_then(Value::as_str)
-                {
-                    self.status.last_error = Some(msg.to_string());
-                }
-                false
-            }
+            "download_progress" | "upload_progress" => EventRefresh::ProgressThrottled,
+            "download_finished" | "upload_finished" | "policy_changed" => EventRefresh::Immediate,
             _ => {
                 if val.get("status").is_some_and(Value::is_object) {
                     self.apply_snapshot(val, now);
+                    EventRefresh::None
+                } else {
+                    EventRefresh::Immediate
                 }
-                false
             }
         }
     }
@@ -257,35 +440,28 @@ impl TrayState {
         (now < threshold).then_some(threshold)
     }
 
+    /// Returns the timestamp when an `rpc_error` that already saw a status snapshot expires.
+    pub fn next_rpc_error_deadline(&self, now: Instant) -> Option<Instant> {
+        let err = self.rpc_error.as_ref()?;
+        if !err.status_seen_after {
+            return None;
+        }
+        let expires_at = err.set_at + RPC_ERROR_MIN_DURATION;
+        (now < expires_at).then_some(expires_at)
+    }
+
     pub fn as_input(&self, now: Instant) -> TrayInput {
         TrayInput {
             configured: self.configured,
             service_running: self.service_running,
             status: self.status.clone(),
             root: self.root.clone(),
-            action_error: self.action_error.clone(),
+            start_service_error: self.start_service_error.clone(),
+            rpc_error: self.rpc_error.clone(),
             running_cycle_since: self.running_cycle_since,
             now,
         }
     }
-}
-
-fn extract_pending_count(val: &Value, primary_key: &str) -> Option<u64> {
-    if let Some(n) = val
-        .get(primary_key)
-        .or_else(|| val.get("remaining_files"))
-        .or_else(|| val.get("pending"))
-        .and_then(Value::as_u64)
-    {
-        return Some(n);
-    }
-    if let (Some(done), Some(total)) = (
-        val.get("done").and_then(Value::as_u64),
-        val.get("total").and_then(Value::as_u64),
-    ) {
-        return Some(total.saturating_sub(done));
-    }
-    None
 }
 
 fn non_empty(s: Option<&str>) -> Option<&str> {
@@ -343,7 +519,7 @@ pub fn derive(input: &TrayInput) -> TrayView {
 
     // 2. Service not running
     if !input.service_running {
-        if let Some(err) = non_empty(input.action_error.as_deref()) {
+        if let Some(err) = non_empty(input.start_service_error.as_deref()) {
             return TrayView {
                 icon: TrayIcon::Error,
                 line: format_error_line(err),
@@ -359,30 +535,48 @@ pub fn derive(input: &TrayInput) -> TrayView {
         };
     }
 
+    let active_rpc_error = input.rpc_error.as_ref().and_then(|e| {
+        let expired = e.status_seen_after
+            && input.now.saturating_duration_since(e.set_at) >= RPC_ERROR_MIN_DURATION;
+        if expired {
+            None
+        } else {
+            non_empty(Some(e.message.as_str()))
+        }
+    });
+
     // 3. Paused (user pause vs guard stop)
     if input.status.paused {
         let reason = non_empty(input.status.reason.as_deref());
         let is_user_pause = reason.is_none() || reason == Some("paused by user");
-        if is_user_pause {
+        if !is_user_pause {
             return TrayView {
-                icon: TrayIcon::Paused,
-                line: "Пауза".to_string(),
+                icon: TrayIcon::Error,
+                line: "Остановлено: нужна проверка".to_string(),
+                pause: PauseItem::Disabled,
+                open_folder,
+            };
+        }
+        if let Some(err) = active_rpc_error {
+            return TrayView {
+                icon: TrayIcon::Error,
+                line: format_error_line(err),
                 pause: PauseItem::Resume,
                 open_folder,
             };
         }
         return TrayView {
-            icon: TrayIcon::Error,
-            line: "Остановлено: нужна проверка".to_string(),
-            pause: PauseItem::Disabled,
+            icon: TrayIcon::Paused,
+            line: "Пауза".to_string(),
+            pause: PauseItem::Resume,
             open_folder,
         };
     }
 
-    let effective_error = non_empty(input.status.last_error.as_deref())
-        .or_else(|| non_empty(input.action_error.as_deref()));
+    let effective_error =
+        active_rpc_error.or_else(|| non_empty(input.status.last_error.as_deref()));
 
-    // 4. Hub offline (after pause, before error; only when no last_error)
+    // 4. Hub offline (after pause, before error; only when no error)
     if input.status.last_cycle.as_ref().is_some_and(|c| c.offline) && effective_error.is_none() {
         return TrayView {
             icon: TrayIcon::Paused,
@@ -493,24 +687,6 @@ impl TrayThrottler {
             .as_ref()
             .map(|(_, last_at)| *last_at + self.min_interval)
     }
-
-    pub fn flush(&mut self, now: Instant) -> Option<TrayView> {
-        self.pending.as_ref()?;
-        let (_, last_at) = self.last_emitted.as_ref()?;
-        if now.saturating_duration_since(*last_at) < self.min_interval {
-            return None;
-        }
-        let view = self.pending.take()?;
-        if self
-            .last_emitted
-            .as_ref()
-            .is_some_and(|(last_view, _)| *last_view == view)
-        {
-            return None;
-        }
-        self.last_emitted = Some((view.clone(), now));
-        Some(view)
-    }
 }
 
 #[cfg(test)]
@@ -577,7 +753,8 @@ mod tests {
                         ..Default::default()
                     },
                     root: None,
-                    action_error: None,
+                    start_service_error: None,
+                    rpc_error: None,
                     running_cycle_since: None,
                     now: t0,
                 },
@@ -595,7 +772,8 @@ mod tests {
                     service_running: false,
                     status: AgentStatus::default(),
                     root: Some("/home/user/Q Space".into()),
-                    action_error: None,
+                    start_service_error: None,
+                    rpc_error: None,
                     running_cycle_since: None,
                     now: t0,
                 },
@@ -613,7 +791,8 @@ mod tests {
                     service_running: false,
                     status: AgentStatus::default(),
                     root: None,
-                    action_error: None,
+                    start_service_error: None,
+                    rpc_error: None,
                     running_cycle_since: None,
                     now: t0,
                 },
@@ -631,7 +810,8 @@ mod tests {
                     service_running: false,
                     status: AgentStatus::default(),
                     root: Some("/home/user/Q Space".into()),
-                    action_error: Some("systemd unit failed\ndetails".into()),
+                    start_service_error: Some("systemd unit failed\ndetails".into()),
+                    rpc_error: None,
                     running_cycle_since: None,
                     now: t0,
                 },
@@ -896,6 +1076,7 @@ mod tests {
         let t0 = Instant::now();
         let mut throttler = TrayThrottler::new(THROTTLE_INTERVAL);
         let mut emitted: Vec<(Duration, TrayView)> = Vec::new();
+        let mut last_view = derive(&TrayInput::synced(t0));
 
         // Stream of 20 download_progress updates, 50ms apart (0ms .. 950ms).
         for step in 0..20u64 {
@@ -909,8 +1090,8 @@ mod tests {
                 },
                 ..TrayInput::synced(now)
             };
-            let view = derive(&input);
-            if let Some(v) = throttler.push(view, now) {
+            last_view = derive(&input);
+            if let Some(v) = throttler.push(last_view.clone(), now) {
                 emitted.push((elapsed, v));
             }
         }
@@ -922,15 +1103,15 @@ mod tests {
         assert_eq!(emitted[1].0, Duration::from_millis(500));
         assert_eq!(emitted[1].1.line, "Загрузка 10 файлов");
 
-        // Next flush scheduled at 1000ms.
+        // Next flush scheduled at 1000ms (same push-after-timeout path used by mod.rs).
+        let flush_at = throttler.next_flush_at().unwrap();
+        assert_eq!(flush_at, t0 + Duration::from_millis(1000));
         assert_eq!(
-            throttler.next_flush_at(),
-            Some(t0 + Duration::from_millis(1000))
+            throttler.push(last_view.clone(), t0 + Duration::from_millis(999)),
+            None
         );
-        assert_eq!(throttler.flush(t0 + Duration::from_millis(999)), None);
 
-        // Trailing update at 1000ms delivers the last pending state (1 file).
-        let trailing = throttler.flush(t0 + Duration::from_millis(1000)).unwrap();
+        let trailing = throttler.push(last_view, flush_at).unwrap();
         assert_eq!(trailing.line, "Загрузка 1 файл");
         assert_eq!(throttler.next_flush_at(), None);
 
@@ -963,9 +1144,12 @@ mod tests {
         assert!(throttler.next_flush_at().is_some());
 
         // Reverts back to already-displayed state before 500ms expires.
-        assert_eq!(throttler.push(v_ok, t0 + Duration::from_millis(200)), None);
+        assert_eq!(
+            throttler.push(v_ok.clone(), t0 + Duration::from_millis(200)),
+            None
+        );
         assert_eq!(throttler.next_flush_at(), None);
-        assert_eq!(throttler.flush(t0 + Duration::from_millis(600)), None);
+        assert_eq!(throttler.push(v_ok, t0 + Duration::from_millis(600)), None);
     }
 
     #[test]
@@ -1000,7 +1184,7 @@ mod tests {
     }
 
     #[test]
-    fn tray_state_tracks_running_cycle_grace_and_events() {
+    fn real_service_events_update_state_and_refresh_policy() {
         let t0 = Instant::now();
         let mut state = TrayState {
             configured: true,
@@ -1009,7 +1193,10 @@ mod tests {
             ..Default::default()
         };
 
-        state.apply_event(&json!({"event": "cycle_started"}), t0);
+        assert_eq!(
+            state.apply_event(&json!({"event": "cycle_started"}), t0),
+            EventRefresh::Immediate
+        );
         assert_eq!(
             state.next_running_cycle_deadline(t0),
             Some(t0 + Duration::from_millis(2001))
@@ -1023,20 +1210,220 @@ mod tests {
             "Синхронизация…"
         );
 
-        state.apply_event(
-            &json!({"event": "download_progress", "pending_download_files": 3}),
-            t0 + Duration::from_millis(500),
+        // Progress events carry bytes only, never overwrite file counts.
+        assert_eq!(
+            state.apply_event(
+                &json!({"event": "download_progress", "hash": "abc", "done_bytes": 100, "total_bytes": 9_961_472}),
+                t0 + Duration::from_millis(500),
+            ),
+            EventRefresh::ProgressThrottled
+        );
+        assert_eq!(state.status.pending_download_files, 0);
+
+        // Hard cycle failure ends running_cycle without cycle_finished.
+        assert_eq!(
+            state.apply_event(
+                &json!({"event": "error", "message": "disk full"}),
+                t0 + Duration::from_secs(3),
+            ),
+            EventRefresh::Immediate
+        );
+        assert!(!state.status.running_cycle);
+        assert_eq!(state.running_cycle_since, None);
+        assert_eq!(state.status.last_error.as_deref(), Some("disk full"));
+
+        // Healthy cycle_finished clears error and pending counters.
+        state.status.pending_download_files = 4;
+        state.status.pending_upload_files = 2;
+        assert_eq!(
+            state.apply_event(
+                &json!({"event": "cycle_finished", "failed": false, "offline": false}),
+                t0 + Duration::from_secs(4),
+            ),
+            EventRefresh::Immediate
+        );
+        assert_eq!(state.status.pending_download_files, 0);
+        assert_eq!(state.status.pending_upload_files, 0);
+        assert_eq!(state.status.last_error, None);
+
+        // Paused with explicit null overwrites stale guard reason.
+        state.status.reason = Some("mass deletion guard".into());
+        assert_eq!(
+            state.apply_event(
+                &json!({"event": "paused", "reason": null}),
+                t0 + Duration::from_secs(5),
+            ),
+            EventRefresh::Immediate
+        );
+        assert!(state.status.paused);
+        assert_eq!(state.status.reason, None);
+    }
+
+    #[test]
+    fn rpc_error_persists_until_later_of_status_or_10s_and_clears_on_disconnect() {
+        let t0 = Instant::now();
+        let mut state = TrayState {
+            configured: true,
+            service_running: true,
+            root: Some("/home/user/Q Space".into()),
+            ..Default::default()
+        };
+
+        // Case 1: status arrives early (at 1s) -> error stays until 10s.
+        state.set_rpc_error("rpc timeout".into(), t0);
+        state.apply_snapshot(&json!({}), t0 + Duration::from_secs(1));
+        assert_eq!(
+            derive(&state.as_input(t0 + Duration::from_secs(9))).line,
+            "Ошибка: rpc timeout"
         );
         assert_eq!(
-            derive(&state.as_input(t0 + Duration::from_millis(500))).line,
-            "Загрузка 3 файла"
+            state.next_rpc_error_deadline(t0 + Duration::from_secs(9)),
+            Some(t0 + Duration::from_secs(10))
+        );
+        assert_eq!(
+            derive(&state.as_input(t0 + Duration::from_secs(10))).line,
+            "Синхронизировано"
         );
 
-        let needs_refresh = state.apply_event(
-            &json!({"event": "cycle_finished", "offline": false}),
-            t0 + Duration::from_secs(3),
+        // Case 2: no status for 15s -> error stays until status arrives at 15s, then clears at once.
+        let t1 = t0 + Duration::from_secs(20);
+        state.set_rpc_error("busy".into(), t1);
+        assert_eq!(
+            derive(&state.as_input(t1 + Duration::from_secs(15))).line,
+            "Ошибка: busy"
         );
-        assert!(needs_refresh);
-        assert_eq!(state.running_cycle_since, None);
+        state.apply_snapshot(&json!({}), t1 + Duration::from_secs(15));
+        assert_eq!(
+            derive(&state.as_input(t1 + Duration::from_secs(15))).line,
+            "Синхронизировано"
+        );
+
+        // Case 3: disconnect clears rpc_error immediately.
+        let t2 = t0 + Duration::from_secs(40);
+        state.set_rpc_error("rpc failed".into(), t2);
+        state.on_disconnected();
+        assert_eq!(
+            derive(&state.as_input(t2 + Duration::from_secs(1))).line,
+            "Служба не запущена"
+        );
+    }
+
+    #[test]
+    fn is_safe_to_resume_only_allows_exact_user_pause_or_not_paused() {
+        assert!(is_safe_to_resume(&json!({"paused": false})));
+        assert!(is_safe_to_resume(
+            &json!({"paused": true, "reason": "paused by user"})
+        ));
+        assert!(!is_safe_to_resume(
+            &json!({"paused": true, "reason": "mass deletion guard: 50 files"})
+        ));
+        assert!(!is_safe_to_resume(&json!({"paused": true, "reason": null})));
+        assert!(!is_safe_to_resume(&json!({"paused": true, "reason": ""})));
+        assert!(!is_safe_to_resume(&json!({"paused": true})));
+    }
+
+    #[test]
+    fn status_refresh_coordinator_single_in_flight_dirty_and_stale_discard() {
+        let t0 = Instant::now();
+        let mut coord = StatusRefreshCoordinator::new();
+        coord.on_connected(t0);
+
+        let g1 = coord
+            .on_event(EventRefresh::Immediate, t0 + Duration::from_millis(10))
+            .unwrap();
+
+        // Event 2 while g1 is in flight marks dirty, does NOT start a second request.
+        assert_eq!(
+            coord.on_event(EventRefresh::Immediate, t0 + Duration::from_millis(20)),
+            None
+        );
+
+        // g1 finishes at t0+30ms: stale (< current gen) and not starved (< 2s) -> discarded, starts g2.
+        let dec1 = coord.finish_ok(g1, t0 + Duration::from_millis(30));
+        assert!(!dec1.accept);
+        let g2 = dec1.next_gen.expect("must start follow-up refresh");
+        assert!(g2 > g1);
+
+        // g2 finishes with no newer events -> accepted, no follow-up.
+        let dec2 = coord.finish_ok(g2, t0 + Duration::from_millis(40));
+        assert!(dec2.accept);
+        assert_eq!(dec2.next_gen, None);
+
+        // Failed request clears in-flight and dirty; retried by next event.
+        let g3 = coord
+            .on_event(EventRefresh::Immediate, t0 + Duration::from_millis(50))
+            .unwrap();
+        assert_eq!(
+            coord.on_event(EventRefresh::Immediate, t0 + Duration::from_millis(60)),
+            None
+        );
+        coord.finish_err(g3);
+        let g4 = coord.on_event(EventRefresh::Immediate, t0 + Duration::from_millis(70));
+        assert!(g4.is_some());
+    }
+
+    #[test]
+    fn status_refresh_coordinator_anti_starvation_accepts_every_2s() {
+        let t0 = Instant::now();
+        let mut coord = StatusRefreshCoordinator::new();
+        coord.on_connected(t0);
+
+        let mut in_flight = coord
+            .on_event(EventRefresh::Immediate, t0 + Duration::from_millis(100))
+            .unwrap();
+
+        // Faster event arrives before reply at 500ms -> discarded.
+        assert_eq!(
+            coord.on_event(EventRefresh::Immediate, t0 + Duration::from_millis(400)),
+            None
+        );
+        let d1 = coord.finish_ok(in_flight, t0 + Duration::from_millis(500));
+        assert!(!d1.accept);
+        in_flight = d1.next_gen.unwrap();
+
+        // Another faster event arrives before reply at 2000ms -> starved (>= 2s), MUST accept!
+        assert_eq!(
+            coord.on_event(EventRefresh::Immediate, t0 + Duration::from_millis(1900)),
+            None
+        );
+        let d2 = coord.finish_ok(in_flight, t0 + Duration::from_millis(2000));
+        assert!(d2.accept);
+        assert!(d2.next_gen.is_some());
+    }
+
+    #[test]
+    fn status_refresh_coordinator_throttles_progress_events_to_2s() {
+        let t0 = Instant::now();
+        let mut coord = StatusRefreshCoordinator::new();
+        coord.on_connected(t0);
+
+        let g1 = coord
+            .on_event(
+                EventRefresh::ProgressThrottled,
+                t0 + Duration::from_millis(100),
+            )
+            .unwrap();
+        let dec = coord.finish_ok(g1, t0 + Duration::from_millis(150));
+        assert!(dec.accept);
+        assert_eq!(dec.next_gen, None);
+
+        // Within 2s -> throttled.
+        assert_eq!(
+            coord.on_event(
+                EventRefresh::ProgressThrottled,
+                t0 + Duration::from_millis(2099)
+            ),
+            None
+        );
+
+        // At >= 2s -> allowed.
+        assert!(
+            coord
+                .on_event(
+                    EventRefresh::ProgressThrottled,
+                    t0 + Duration::from_millis(2100)
+                )
+                .is_some()
+        );
     }
 }

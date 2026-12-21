@@ -15,7 +15,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            tray::setup(app.handle())?;
+            if let Err(err) = tray::setup(app.handle()) {
+                eprintln!("qspace-desktop: tray unavailable: {err}");
+            }
             Ok(())
         })
         .build(tauri::generate_context!())
