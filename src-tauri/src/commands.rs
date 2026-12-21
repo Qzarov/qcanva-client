@@ -309,14 +309,6 @@ fn query_disk_statvfs(path: &Path) -> Result<DiskInfo, AgentError> {
     Ok(DiskInfo { total, free })
 }
 
-#[cfg(not(unix))]
-fn query_disk_statvfs(_path: &Path) -> Result<DiskInfo, AgentError> {
-    Err(AgentError::new(
-        "unsupported",
-        "disk space query is not supported on this platform",
-    ))
-}
-
 pub fn execute_disk_with<F>(
     coordinator: &AgentCoordinator,
     path: Option<&str>,
@@ -367,8 +359,7 @@ where
     F: FnOnce() -> Result<cli::LogoutResult, AgentError>,
 {
     let result = logout_fn()?;
-    coord.update_paths(None, None);
-    coord.refresh_info(false);
+    coord.on_logged_out();
     serde_json::to_value(result).map_err(|err| {
         AgentError::new(
             "invalid_response",
@@ -1321,7 +1312,7 @@ mod tests {
                 )
                 .unwrap();
             }
-            // 3. restore_missing -> ok
+            // 3. restore_missing -> ok with extra fields (e.g. to_download)
             {
                 let (stream, _) = l_new.accept().unwrap();
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
@@ -1339,7 +1330,31 @@ mod tests {
                     serde_json::from_str::<Value>(&line).unwrap(),
                     json!({ "cmd": "restore_missing", "pause_id": "id-ok" })
                 );
-                writeln!(writer, r#"{{"ok":true,"files":12}}"#).unwrap();
+                writeln!(writer, r#"{{"ok":true,"files":12,"to_download":7}}"#).unwrap();
+            }
+            // 4. unknown service error code (e.g. unreadable) passes through unchanged
+            {
+                let (stream, _) = l_new.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut writer = stream;
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                writeln!(
+                    writer,
+                    r#"{{"ok":true,"protocol":1,"features":["pause"]}}"#
+                )
+                .unwrap();
+                line.clear();
+                reader.read_line(&mut line).unwrap();
+                assert_eq!(
+                    serde_json::from_str::<Value>(&line).unwrap(),
+                    json!({ "cmd": "resume", "confirm": "id-unreadable" })
+                );
+                writeln!(
+                    writer,
+                    r#"{{"ok":false,"code":"unreadable","error":"cannot read root"}}"#
+                )
+                .unwrap();
             }
         });
 
@@ -1353,6 +1368,11 @@ mod tests {
 
         let ok = execute_restore_missing_on_socket(&sock_new, "id-ok").unwrap();
         assert_eq!(ok["files"], 12);
+        assert_eq!(ok["to_download"], 7);
+
+        let err3 = execute_resume_confirmed_on_socket(&sock_new, "id-unreadable").unwrap_err();
+        assert_eq!(err3.code, "unreadable");
+        assert_eq!(err3.message, "cannot read root");
 
         srv_new.join().unwrap();
     }
@@ -1367,14 +1387,16 @@ mod tests {
 
         let (coord, _probe) = AgentCoordinator::for_test();
 
-        // Relative path rejected
-        let rel_err = execute_disk_with(&coord, Some("relative/dir"), || {
-            unreachable!("info must not be called for relative path")
-        })
-        .unwrap_err();
-        assert_eq!(rel_err.code, "invalid_request");
+        // Relative paths (including `../foo`) are rejected.
+        for rel in ["relative/dir", "../foo", "."] {
+            let rel_err = execute_disk_with(&coord, Some(rel), || {
+                unreachable!("info must not be called for relative path")
+            })
+            .unwrap_err();
+            assert_eq!(rel_err.code, "invalid_request", "expected invalid_request for {rel}");
+        }
 
-        // Missing nested folder reports same filesystem total/free as its existing parent
+        // Missing nested folder resolves to its existing parent and reports the same filesystem.
         let parent_disk = execute_disk_with(&coord, Some(parent.to_str().unwrap()), || {
             unreachable!("info must not be called when explicit path is given")
         })
@@ -1386,14 +1408,22 @@ mod tests {
             .unwrap();
         assert!(parent_disk.total > 0);
         assert!(parent_disk.total >= parent_disk.free);
+        assert!(nested_disk.free <= nested_disk.total);
         assert_eq!(nested_disk.total, parent_disk.total);
-        // Same filesystem: free space is identical (or within small tolerance if tmpfs fluctuates,
-        // wait: same mount, compare exact or close? On tempdir in /tmp, allow exact equality on total
-        // and verify query_disk_path_resolution directly too).
         assert_eq!(
             resolve_disk_existing_path(&missing_nested).unwrap(),
             parent
         );
+
+        // Absolute path with `..` after a missing segment climbs to an existing ancestor.
+        let dotdot_missing = parent.join("nonexistent/..");
+        let dotdot_disk =
+            execute_disk_with(&coord, Some(dotdot_missing.to_str().unwrap()), || {
+                unreachable!("info must not be called when explicit path is given")
+            })
+            .unwrap();
+        assert_eq!(dotdot_disk.total, parent_disk.total);
+        assert!(dotdot_disk.free <= dotdot_disk.total);
 
         // Without path: signed out -> uses default_root from info
         let default_root_str = missing_nested.to_string_lossy().into_owned();
@@ -1457,6 +1487,6 @@ mod tests {
         assert_eq!(val["hub_notified"], true);
         assert_eq!(coord.socket(), None);
         assert_eq!(coord.root(), None);
-        assert_eq!(probe.drain_refresh_flags(), vec![false]);
+        assert_eq!(probe.drain_logged_out_count(), 1);
     }
 }

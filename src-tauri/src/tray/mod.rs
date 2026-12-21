@@ -2,7 +2,7 @@ pub mod host;
 pub mod model;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Instant;
@@ -113,6 +113,7 @@ struct SharedPaths {
 pub struct AgentCoordinator {
     coord_tx: mpsc::Sender<CoordMsg>,
     shared: Arc<Mutex<SharedPaths>>,
+    epoch: Arc<AtomicU64>,
 }
 
 impl AgentCoordinator {
@@ -140,6 +141,18 @@ impl AgentCoordinator {
             .send(CoordMsg::RefreshInfo { restart_watcher });
     }
 
+    /// Immediately clears cached paths, advances the epoch to fence any in-flight
+    /// `info` poll, and tells the coordinator to drop its watcher and switch to
+    /// «Компьютер не подключён».
+    pub fn on_logged_out(&self) {
+        self.epoch.fetch_add(1, Ordering::AcqRel);
+        if let Ok(mut guard) = self.shared.lock() {
+            guard.socket = None;
+            guard.root = None;
+        }
+        let _ = self.coord_tx.send(CoordMsg::LoggedOut);
+    }
+
     /// Resets the periodic `info` poll backoff when the window or tray menu asks
     /// for something so recovery feels responsive without busy-polling while idle.
     pub fn note_activity(&self) {
@@ -156,7 +169,15 @@ impl AgentCoordinator {
     pub(crate) fn for_test() -> (Self, CoordTestProbe) {
         let (coord_tx, coord_rx) = mpsc::channel();
         let shared = Arc::new(Mutex::new(SharedPaths::default()));
-        (Self { coord_tx, shared }, CoordTestProbe { rx: coord_rx })
+        let epoch = Arc::new(AtomicU64::new(0));
+        (
+            Self {
+                coord_tx,
+                shared,
+                epoch,
+            },
+            CoordTestProbe { rx: coord_rx },
+        )
     }
 }
 
@@ -175,6 +196,16 @@ impl CoordTestProbe {
             }
         }
         out
+    }
+
+    pub(crate) fn drain_logged_out_count(&self) -> usize {
+        let mut count = 0;
+        while let Ok(msg) = self.rx.try_recv() {
+            if matches!(msg, CoordMsg::LoggedOut) {
+                count += 1;
+            }
+        }
+        count
     }
 }
 
@@ -211,6 +242,7 @@ enum CoordMsg {
     RefreshInfo {
         restart_watcher: bool,
     },
+    LoggedOut,
     Activity,
     FinishingSetup,
     #[cfg(test)]
@@ -386,6 +418,8 @@ pub fn setup(app: &AppHandle<Wry>, command_state: CommandState) -> tauri::Result
     let app_for_emit = app.clone();
     let app_for_tray = app.clone();
     let shared_for_coord = Arc::clone(&shared);
+    let epoch = Arc::new(AtomicU64::new(0));
+    let epoch_for_coord = Arc::clone(&epoch);
     let coord_tx_for_coord = coord_tx.clone();
     thread::Builder::new()
         .name("qspace-tray-coordinator".into())
@@ -394,6 +428,7 @@ pub fn setup(app: &AppHandle<Wry>, command_state: CommandState) -> tauri::Result
                 initial_state,
                 initial_view,
                 shared_for_coord,
+                epoch_for_coord,
                 coord_tx_for_coord,
                 coord_rx,
                 refresh_tx,
@@ -417,7 +452,11 @@ pub fn setup(app: &AppHandle<Wry>, command_state: CommandState) -> tauri::Result
         .map_err(tauri::Error::Io)?;
 
     Ok(TraySetup {
-        coordinator: AgentCoordinator { coord_tx, shared },
+        coordinator: AgentCoordinator {
+            coord_tx,
+            shared,
+            epoch,
+        },
         host_state,
     })
 }
@@ -557,6 +596,7 @@ fn run_coordinator_loop<FInfo, FEmit, FApply>(
     mut state: TrayState,
     initial_view: TrayView,
     shared: Arc<Mutex<SharedPaths>>,
+    epoch: Arc<AtomicU64>,
     tx: mpsc::Sender<CoordMsg>,
     rx: mpsc::Receiver<CoordMsg>,
     refresh_tx: mpsc::Sender<(PathBuf, RefreshToken)>,
@@ -597,81 +637,89 @@ fn run_coordinator_loop<FInfo, FEmit, FApply>(
         if poll_due {
             force_info_poll = false;
             let force_restart = restart_watch_on_same_socket || pending_forced_restart;
+            let epoch_before = epoch.load(Ordering::Acquire);
+            let info_res = info_fn();
 
-            match info_fn() {
-                Ok(info) if !info.is_configured_and_signed_in() => {
-                    pending_forced_refresh = false;
-                    pending_forced_restart = false;
-                    restart_watch_on_same_socket = false;
-                    let was_running = state.service_running;
-                    watch_gate.drop_watcher();
-                    watch_handle = None;
-                    socket = None;
-                    state.on_unconfigured();
-                    refresh.on_watcher_reset();
-                    if let Ok(mut guard) = shared.lock() {
-                        guard.socket = None;
-                        guard.root = None;
-                    }
-                    last_synced_root = None;
-                    if was_running {
-                        emit_event(watch_event_payload(&WatchEvent::Disconnected));
-                    }
-                    next_info_poll = Some(Instant::now() + info_backoff.next_delay());
-                }
-                Ok(info) => {
-                    pending_forced_refresh = false;
-                    pending_forced_restart = false;
-                    restart_watch_on_same_socket = false;
-                    state.configured = true;
-                    state.root = info.root.filter(|r| !r.is_empty());
-                    let new_sock = info.socket.filter(|s| !s.is_empty()).map(PathBuf::from);
-                    let socket_changed = new_sock != socket;
-                    if socket_changed || watch_handle.is_none() || force_restart {
+            if epoch.load(Ordering::Acquire) != epoch_before {
+                // A logout raced with this `info` call; discard the stale result
+                // and let the queued `CoordMsg::LoggedOut` reset state and repoll.
+                next_info_poll = None;
+            } else {
+                match info_res {
+                    Ok(info) if !info.is_configured_and_signed_in() => {
+                        pending_forced_refresh = false;
+                        pending_forced_restart = false;
+                        restart_watch_on_same_socket = false;
                         let was_running = state.service_running;
                         watch_gate.drop_watcher();
                         watch_handle = None;
+                        socket = None;
+                        state.on_unconfigured();
                         refresh.on_watcher_reset();
+                        if let Ok(mut guard) = shared.lock() {
+                            guard.socket = None;
+                            guard.root = None;
+                        }
+                        last_synced_root = None;
                         if was_running {
-                            state.on_disconnected();
                             emit_event(watch_event_payload(&WatchEvent::Disconnected));
                         }
-                        socket = new_sock.clone();
-                        if let Ok(mut guard) = shared.lock() {
-                            guard.socket = new_sock.clone();
-                        }
-                        if let Some(sock_path) = new_sock {
-                            let watch_id = watch_gate.start_watcher();
-                            let tx_watch = tx.clone();
-                            watch_handle = Some(client::watch_with_config(
-                                sock_path,
-                                watch_config.clone(),
-                                move |event| {
-                                    let _ = tx_watch.send(CoordMsg::Watch { watch_id, event });
-                                },
-                            ));
-                        }
+                        next_info_poll = Some(Instant::now() + info_backoff.next_delay());
                     }
-                    next_info_poll = if state.service_running {
-                        None
-                    } else {
-                        Some(Instant::now() + info_backoff.next_delay())
-                    };
-                }
-                Err(_) => {
-                    if !state.configured {
-                        watch_gate.drop_watcher();
-                        watch_handle = None;
-                        refresh.on_watcher_reset();
-                        socket = None;
+                    Ok(info) => {
+                        pending_forced_refresh = false;
+                        pending_forced_restart = false;
+                        restart_watch_on_same_socket = false;
+                        state.configured = true;
+                        state.root = info.root.filter(|r| !r.is_empty());
+                        let new_sock = info.socket.filter(|s| !s.is_empty()).map(PathBuf::from);
+                        let socket_changed = new_sock != socket;
+                        if socket_changed || watch_handle.is_none() || force_restart {
+                            let was_running = state.service_running;
+                            watch_gate.drop_watcher();
+                            watch_handle = None;
+                            refresh.on_watcher_reset();
+                            if was_running {
+                                state.on_disconnected();
+                                emit_event(watch_event_payload(&WatchEvent::Disconnected));
+                            }
+                            socket = new_sock.clone();
+                            if let Ok(mut guard) = shared.lock() {
+                                guard.socket = new_sock.clone();
+                            }
+                            if let Some(sock_path) = new_sock {
+                                let watch_id = watch_gate.start_watcher();
+                                let tx_watch = tx.clone();
+                                watch_handle = Some(client::watch_with_config(
+                                    sock_path,
+                                    watch_config.clone(),
+                                    move |event| {
+                                        let _ = tx_watch.send(CoordMsg::Watch { watch_id, event });
+                                    },
+                                ));
+                            }
+                        }
+                        next_info_poll = if state.service_running {
+                            None
+                        } else {
+                            Some(Instant::now() + info_backoff.next_delay())
+                        };
                     }
-                    // Keep any working connection intact and retry with backoff
-                    // if disconnected or a forced refresh is pending.
-                    next_info_poll = if !state.service_running || pending_forced_refresh {
-                        Some(Instant::now() + info_backoff.next_delay())
-                    } else {
-                        None
-                    };
+                    Err(_) => {
+                        if !state.configured {
+                            watch_gate.drop_watcher();
+                            watch_handle = None;
+                            refresh.on_watcher_reset();
+                            socket = None;
+                        }
+                        // Keep any working connection intact and retry with backoff
+                        // if disconnected or a forced refresh is pending.
+                        next_info_poll = if !state.service_running || pending_forced_refresh {
+                            Some(Instant::now() + info_backoff.next_delay())
+                        } else {
+                            None
+                        };
+                    }
                 }
             }
         }
@@ -825,6 +873,30 @@ fn run_coordinator_loop<FInfo, FEmit, FApply>(
                         pending_forced_restart = true;
                         restart_watch_on_same_socket = true;
                     }
+                }
+            }
+            CoordMsg::LoggedOut => {
+                let was_running = state.service_running;
+                pending_forced_refresh = false;
+                pending_forced_restart = false;
+                restart_watch_on_same_socket = false;
+                watch_gate.drop_watcher();
+                watch_handle = None;
+                socket = None;
+                state.on_unconfigured();
+                refresh.on_watcher_reset();
+                if let Ok(mut guard) = shared.lock() {
+                    guard.socket = None;
+                    guard.root = None;
+                }
+                last_synced_root = None;
+                if was_running {
+                    emit_event(watch_event_payload(&WatchEvent::Disconnected));
+                }
+                force_immediate_tray_apply = true;
+                info_backoff.reset();
+                if !state.finishing_setup {
+                    force_info_poll = true;
                 }
             }
             CoordMsg::Activity => {
@@ -1081,6 +1153,7 @@ mod tests {
                 initial_state,
                 initial_view,
                 shared_bg,
+                Arc::new(AtomicU64::new(0)),
                 coord_tx_bg,
                 coord_rx,
                 refresh_tx,
@@ -1245,6 +1318,7 @@ mod tests {
                 initial_state,
                 initial_view,
                 shared_bg,
+                Arc::new(AtomicU64::new(0)),
                 coord_tx_bg,
                 coord_rx,
                 refresh_tx,
@@ -1382,6 +1456,7 @@ mod tests {
                 initial_state,
                 initial_view,
                 shared_bg,
+                Arc::new(AtomicU64::new(0)),
                 coord_tx_bg,
                 coord_rx,
                 refresh_tx,
@@ -1509,6 +1584,7 @@ mod tests {
                 initial_state,
                 initial_view,
                 shared_bg,
+                Arc::new(AtomicU64::new(0)),
                 coord_tx_bg,
                 coord_rx,
                 refresh_tx,
@@ -1583,6 +1659,7 @@ mod tests {
                 initial_state,
                 initial_view,
                 shared_bg,
+                Arc::new(AtomicU64::new(0)),
                 coord_tx_bg,
                 coord_rx,
                 refresh_tx,
@@ -1597,6 +1674,7 @@ mod tests {
         let coord = AgentCoordinator {
             coord_tx: coord_tx.clone(),
             shared: Arc::clone(&shared),
+            epoch: Arc::new(AtomicU64::new(0)),
         };
         // Wait for initial failing poll, then simulate desktop_setup updating paths.
         thread::sleep(Duration::from_millis(50));
@@ -1639,6 +1717,7 @@ mod tests {
                 initial_state,
                 initial_view,
                 shared_bg,
+                Arc::new(AtomicU64::new(0)),
                 coord_tx_bg,
                 coord_rx,
                 refresh_tx,
@@ -1718,6 +1797,7 @@ mod tests {
                 initial_state,
                 initial_view,
                 shared_bg,
+                Arc::new(AtomicU64::new(0)),
                 coord_tx_bg,
                 coord_rx,
                 refresh_tx,
@@ -1770,6 +1850,7 @@ mod tests {
                 initial_state,
                 initial_view,
                 shared_bg,
+                Arc::new(AtomicU64::new(0)),
                 coord_tx_bg,
                 coord_rx,
                 refresh_tx,
@@ -1858,5 +1939,464 @@ mod tests {
 
         let _ = coord_tx.send(CoordMsg::Shutdown);
         handle.join().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn coordinator_logout_closes_active_watcher_even_when_followup_info_fails() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tempfile::tempdir;
+
+        let dir = tempdir().unwrap();
+        let sock = dir.path().join("active.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+
+        let (eof_tx, eof_rx) = mpsc::channel::<()>();
+        let srv = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            writeln!(stream, r#"{{"ok":true,"subscribed":true,"protocol":1}}"#).unwrap();
+            writeln!(
+                stream,
+                r#"{{"event":"status","status":{{"paused":false,"root":"/home/u/QSpace"}}}}"#
+            )
+            .unwrap();
+            // Block until client closes the watcher socket.
+            line.clear();
+            let n = reader.read_line(&mut line).unwrap_or(0);
+            assert_eq!(n, 0, "expected watcher socket EOF on logout");
+            let _ = eof_tx.send(());
+        });
+
+        let (events_tx, events_rx) = mpsc::channel::<Value>();
+        let (views_tx, views_rx) = mpsc::channel::<TrayView>();
+        let (fail_info_tx, fail_info_rx) = mpsc::channel::<()>();
+
+        let shared = Arc::new(Mutex::new(SharedPaths::default()));
+        let epoch = Arc::new(AtomicU64::new(0));
+        let (coord_tx, coord_rx) = mpsc::channel::<CoordMsg>();
+        let (refresh_tx, _refresh_rx) = mpsc::channel::<(PathBuf, RefreshToken)>();
+
+        let coord = AgentCoordinator {
+            coord_tx: coord_tx.clone(),
+            shared: Arc::clone(&shared),
+            epoch: Arc::clone(&epoch),
+        };
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let sock_str = sock.to_string_lossy().into_owned();
+        let initial_state = TrayState::default();
+        let initial_view = model::derive(&initial_state.as_input(Instant::now()));
+
+        let handle = thread::spawn(move || {
+            run_coordinator_loop(
+                initial_state,
+                initial_view,
+                shared,
+                epoch,
+                coord_tx,
+                coord_rx,
+                refresh_tx,
+                WatchConfig {
+                    reconnect_delays: vec![Duration::from_millis(20)],
+                    read_timeout: Duration::from_millis(50),
+                    snapshot_fallback_timeout: Duration::from_millis(120),
+                },
+                InfoPollBackoff::new(vec![Duration::from_secs(60)]),
+                move || {
+                    if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                        Ok(AgentInfo {
+                            version: "0.6.0".into(),
+                            configured: true,
+                            signed_in: true,
+                            autostart: false,
+                            running: true,
+                            socket: Some(sock_str.clone()),
+                            root: Some("/home/u/QSpace".into()),
+                            node_id: Some("n1".into()),
+                            name: Some("PC".into()),
+                            hub_url: Some("https://hub.example".into()),
+                            email: Some("u@example.com".into()),
+                            default_root: Some("/home/u/QSpace".into()),
+                        })
+                    } else {
+                        let _ = fail_info_tx.send(());
+                        Err(AgentError::new("io_error", "transient info failure"))
+                    }
+                },
+                move |payload| {
+                    let _ = events_tx.send(payload);
+                },
+                move |view, _prev| {
+                    let _ = views_tx.send(view);
+                },
+            );
+        });
+
+        // Wait for watcher to connect.
+        let ev = events_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(ev["type"], "connected");
+
+        // Trigger logout while watcher is active and follow-up info will fail.
+        coord.on_logged_out();
+
+        // Active watcher socket must be closed promptly.
+        eof_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("watcher socket must be closed on logout");
+
+        // Disconnected event must be emitted.
+        let ev2 = events_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(ev2["type"], "disconnected");
+
+        // Follow-up info_fn ran and failed, yet paths stay cleared and tray is unconfigured.
+        fail_info_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("follow-up info poll must run");
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut saw_not_connected = false;
+        while Instant::now() < deadline {
+            if let Ok(v) = views_rx.recv_timeout(Duration::from_millis(200))
+                && v.line == "Компьютер не подключён"
+            {
+                assert_eq!(v.pause, PauseItem::Disabled);
+                assert!(!v.open_folder);
+                saw_not_connected = true;
+                break;
+            }
+        }
+        assert!(
+            saw_not_connected,
+            "tray must show 'Компьютер не подключён' even when follow-up info fails"
+        );
+        assert_eq!(coord.socket(), None);
+        assert_eq!(coord.root(), None);
+
+        let _ = coord.coord_tx.send(CoordMsg::Shutdown);
+        handle.join().unwrap();
+        srv.join().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn coordinator_logout_while_info_in_flight_discards_stale_signed_in_result() {
+        use std::os::unix::net::UnixListener;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tempfile::tempdir;
+
+        let dir = tempdir().unwrap();
+        let old_sock = dir.path().join("old.sock");
+        let l_old = UnixListener::bind(&old_sock).unwrap();
+        l_old.set_nonblocking(true).unwrap();
+
+        let (in_info_tx, in_info_rx) = mpsc::channel::<()>();
+        let (unblock_info_tx, unblock_info_rx) = mpsc::channel::<()>();
+        let (post_logout_info_tx, post_logout_info_rx) = mpsc::channel::<()>();
+        let (views_tx, views_rx) = mpsc::channel::<TrayView>();
+
+        let shared = Arc::new(Mutex::new(SharedPaths::default()));
+        let epoch = Arc::new(AtomicU64::new(0));
+        let (coord_tx, coord_rx) = mpsc::channel::<CoordMsg>();
+        let (refresh_tx, _refresh_rx) = mpsc::channel::<(PathBuf, RefreshToken)>();
+
+        let coord = AgentCoordinator {
+            coord_tx: coord_tx.clone(),
+            shared: Arc::clone(&shared),
+            epoch: Arc::clone(&epoch),
+        };
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let old_sock_str = old_sock.to_string_lossy().into_owned();
+        let initial_state = TrayState::default();
+        let initial_view = model::derive(&initial_state.as_input(Instant::now()));
+
+        let handle = thread::spawn(move || {
+            run_coordinator_loop(
+                initial_state,
+                initial_view,
+                shared,
+                epoch,
+                coord_tx,
+                coord_rx,
+                refresh_tx,
+                WatchConfig::default(),
+                InfoPollBackoff::new(vec![Duration::from_secs(60)]),
+                move || {
+                    if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                        let _ = in_info_tx.send(());
+                        let _ = unblock_info_rx.recv();
+                        // Stale pre-logout info returning after logout already completed.
+                        Ok(AgentInfo {
+                            version: "0.6.0".into(),
+                            configured: true,
+                            signed_in: true,
+                            autostart: false,
+                            running: false,
+                            socket: Some(old_sock_str.clone()),
+                            root: Some("/old/root".into()),
+                            node_id: Some("n-old".into()),
+                            name: Some("OldPC".into()),
+                            hub_url: Some("https://hub.example".into()),
+                            email: Some("u@example.com".into()),
+                            default_root: Some("/home/u/QSpace".into()),
+                        })
+                    } else {
+                        let _ = post_logout_info_tx.send(());
+                        Ok(AgentInfo {
+                            version: "0.6.0".into(),
+                            configured: true,
+                            signed_in: false,
+                            autostart: false,
+                            running: false,
+                            socket: None,
+                            root: Some("/old/root".into()),
+                            node_id: Some("n-old".into()),
+                            name: Some("OldPC".into()),
+                            hub_url: Some("https://hub.example".into()),
+                            email: None,
+                            default_root: Some("/home/u/QSpace".into()),
+                        })
+                    }
+                },
+                |_payload| {},
+                move |view, _prev| {
+                    let _ = views_tx.send(view);
+                },
+            );
+        });
+
+        // Wait deterministically until info_fn call 0 is mid-flight.
+        in_info_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("info_fn call 0 must start");
+
+        // Logout races with the in-flight info_fn call.
+        coord.on_logged_out();
+
+        // Release stale signed_in: true result from call 0.
+        unblock_info_tx.send(()).unwrap();
+
+        // Wait until the post-logout info_fn call 1 finishes.
+        post_logout_info_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("post-logout info_fn call 1 must run");
+
+        // Stale paths must never have been restored, and old_sock must never have been connected.
+        assert_eq!(coord.socket(), None);
+        assert_eq!(coord.root(), None);
+        assert!(
+            l_old.accept().is_err(),
+            "old_sock must never receive a watcher connection from stale info"
+        );
+
+        // Shut down and verify no tray view ever regressed to "Служба не запущена".
+        let _ = coord.coord_tx.send(CoordMsg::Shutdown);
+        handle.join().unwrap();
+
+        let mut last_view = None;
+        while let Ok(v) = views_rx.try_recv() {
+            assert_ne!(
+                v.line, "Служба не запущена",
+                "stale info must never switch tray to 'Служба не запущена'"
+            );
+            last_view = Some(v);
+        }
+        let final_view = last_view.expect("expected at least one tray view");
+        assert_eq!(final_view.line, "Компьютер не подключён");
+        assert_eq!(final_view.pause, PauseItem::Disabled);
+        assert!(!final_view.open_folder);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn coordinator_new_setup_right_after_logout_is_not_dropped_by_epoch() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use tempfile::tempdir;
+
+        let dir = tempdir().unwrap();
+        let old_sock = dir.path().join("old.sock");
+        let new_sock = dir.path().join("new.sock");
+        let l_old = UnixListener::bind(&old_sock).unwrap();
+        l_old.set_nonblocking(true).unwrap();
+        let l_new = UnixListener::bind(&new_sock).unwrap();
+
+        let (stop_srv_tx, stop_srv_rx) = mpsc::channel::<()>();
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let stop_flag_srv = Arc::clone(&stop_flag);
+        let new_sock_for_poke = new_sock.clone();
+
+        let srv = thread::spawn(move || {
+            while !stop_flag_srv.load(Ordering::Acquire) {
+                let Ok((mut stream, _)) = l_new.accept() else {
+                    break;
+                };
+                if stop_flag_srv.load(Ordering::Acquire) {
+                    break;
+                }
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    continue;
+                }
+                let _ = writeln!(stream, r#"{{"ok":true,"subscribed":true,"protocol":1}}"#);
+                let _ = writeln!(
+                    stream,
+                    r#"{{"event":"status","status":{{"paused":false,"root":"/new/root"}}}}"#
+                );
+                // Keep connection open until watcher drops or test ends.
+                line.clear();
+                let _ = reader.read_line(&mut line);
+            }
+            let _ = stop_srv_rx.try_recv();
+        });
+
+        let (in_info_tx, in_info_rx) = mpsc::channel::<()>();
+        let (unblock_info_tx, unblock_info_rx) = mpsc::channel::<()>();
+        let (events_tx, events_rx) = mpsc::channel::<Value>();
+        let (views_tx, views_rx) = mpsc::channel::<TrayView>();
+
+        let shared = Arc::new(Mutex::new(SharedPaths::default()));
+        let epoch = Arc::new(AtomicU64::new(0));
+        let (coord_tx, coord_rx) = mpsc::channel::<CoordMsg>();
+        let (refresh_tx, _refresh_rx) = mpsc::channel::<(PathBuf, RefreshToken)>();
+
+        let coord = AgentCoordinator {
+            coord_tx: coord_tx.clone(),
+            shared: Arc::clone(&shared),
+            epoch: Arc::clone(&epoch),
+        };
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let old_sock_str = old_sock.to_string_lossy().into_owned();
+        let new_sock_str = new_sock.to_string_lossy().into_owned();
+        let initial_state = TrayState::default();
+        let initial_view = model::derive(&initial_state.as_input(Instant::now()));
+
+        let handle = thread::spawn(move || {
+            run_coordinator_loop(
+                initial_state,
+                initial_view,
+                shared,
+                epoch,
+                coord_tx,
+                coord_rx,
+                refresh_tx,
+                WatchConfig {
+                    reconnect_delays: vec![Duration::from_millis(20)],
+                    read_timeout: Duration::from_millis(50),
+                    snapshot_fallback_timeout: Duration::from_millis(120),
+                },
+                InfoPollBackoff::new(vec![Duration::from_secs(60)]),
+                move || {
+                    if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                        let _ = in_info_tx.send(());
+                        let _ = unblock_info_rx.recv();
+                        // Stale pre-logout info (must be discarded by epoch).
+                        Ok(AgentInfo {
+                            version: "0.6.0".into(),
+                            configured: true,
+                            signed_in: true,
+                            autostart: false,
+                            running: true,
+                            socket: Some(old_sock_str.clone()),
+                            root: Some("/old/root".into()),
+                            node_id: Some("n-old".into()),
+                            name: Some("OldPC".into()),
+                            hub_url: Some("https://hub.example".into()),
+                            email: Some("old@example.com".into()),
+                            default_root: Some("/home/u/QSpace".into()),
+                        })
+                    } else {
+                        // Fresh post-setup info (must NOT be dropped by epoch).
+                        Ok(AgentInfo {
+                            version: "0.6.0".into(),
+                            configured: true,
+                            signed_in: true,
+                            autostart: false,
+                            running: true,
+                            socket: Some(new_sock_str.clone()),
+                            root: Some("/new/root".into()),
+                            node_id: Some("n-new".into()),
+                            name: Some("NewPC".into()),
+                            hub_url: Some("https://hub.example".into()),
+                            email: Some("new@example.com".into()),
+                            default_root: Some("/home/u/QSpace".into()),
+                        })
+                    }
+                },
+                move |payload| {
+                    let _ = events_tx.send(payload);
+                },
+                move |view, _prev| {
+                    let _ = views_tx.send(view);
+                },
+            );
+        });
+
+        // Wait until stale pre-logout info_fn call 0 is mid-flight.
+        in_info_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("info_fn call 0 must start");
+
+        // Logout followed immediately by a new login (`desktop_setup` sequence).
+        coord.on_logged_out();
+        coord.update_paths(Some(new_sock.clone()), Some("/new/root".into()));
+        coord.refresh_info(true);
+
+        // Release stale call 0.
+        unblock_info_tx.send(()).unwrap();
+
+        // Coordinator must connect to new_sock and emit connected with /new/root.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut connected_new = false;
+        while Instant::now() < deadline {
+            if let Ok(ev) = events_rx.recv_timeout(Duration::from_millis(200))
+                && ev["type"] == "connected"
+                && ev["status"]["root"] == "/new/root"
+            {
+                connected_new = true;
+                break;
+            }
+        }
+        assert!(
+            connected_new,
+            "new setup right after logout must connect to new_sock"
+        );
+        assert_eq!(coord.socket(), Some(new_sock));
+        assert_eq!(coord.root().as_deref(), Some("/new/root"));
+        assert!(
+            l_old.accept().is_err(),
+            "old_sock must never receive a connection"
+        );
+
+        // Tray must reach "Синхронизировано".
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut saw_synced = false;
+        while Instant::now() < deadline {
+            if let Ok(v) = views_rx.recv_timeout(Duration::from_millis(200))
+                && v.line == "Синхронизировано"
+                && v.open_folder
+            {
+                saw_synced = true;
+                break;
+            }
+        }
+        assert!(saw_synced, "tray must reach 'Синхронизировано' after new setup");
+
+        let _ = coord.coord_tx.send(CoordMsg::Shutdown);
+        handle.join().unwrap();
+
+        // Wake the accept loop cleanly so srv joins without timeout.
+        stop_flag.store(true, Ordering::Release);
+        let _ = stop_srv_tx.send(());
+        let _ = std::os::unix::net::UnixStream::connect(&new_sock_for_poke);
+        srv.join().unwrap();
     }
 }
