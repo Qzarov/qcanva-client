@@ -7,6 +7,13 @@
   >
     <span class="ui-toast__message toast-message">{{ message }}</span>
     <button
+      v-if="action"
+      type="button"
+      class="ui-toast__action"
+      data-toast-action
+      @click="onAction"
+    >{{ action.label }}</button>
+    <button
       type="button"
       class="ui-toast__close toast-close"
       aria-label="Close notification"
@@ -16,18 +23,25 @@
 </template>
 
 <script setup lang="ts">
-import type { Toast } from '../../composables/useToast';
+import type { Toast, ToastAction } from '../../composables/useToast';
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   message: string;
   type?: Toast['type'];
+  action?: ToastAction;
 }>(), {
   type: 'info',
+  action: undefined,
 });
 
 const emit = defineEmits<{
   close: [];
 }>();
+
+function onAction() {
+  props.action?.onClick();
+  emit('close');
+}
 </script>
 <style scoped>
 .ui-toast {
@@ -51,6 +65,20 @@ const emit = defineEmits<{
 .ui-toast--error .ui-toast__message { color: var(--ui-danger-foreground); }
 .ui-toast--info .ui-toast__message { color: var(--ui-info-foreground); }
 .ui-toast__message { flex: 1; line-height: 1.4; }
+.ui-toast__action {
+  flex-shrink: 0;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--ui-glass-accent-border, var(--ui-border));
+  border-radius: 8px;
+  background: var(--ui-glass-accent-bg, var(--ui-surface-subtle));
+  color: var(--ui-glass-accent-text, var(--ui-text));
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.ui-toast__action:active { transform: scale(0.97); }
 .ui-toast__close {
   flex-shrink: 0;
   width: 22px;

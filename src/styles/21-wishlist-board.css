@@ -1163,6 +1163,11 @@ html[data-winter='on'] .wl-lantern-frost-base,
 .wl-state p { margin: 0; font-size: 13px; }
 
 /* ===== Mobile & Narrow Responsive Rules (Zero Horizontal Overflow at 610px & 390px) ===== */
+/* Touch: the topbar tools reach the 44px tap floor. */
+@media (max-width: 720px), (pointer: coarse) {
+  .wl-tool-btn { width: 44px; height: 44px; }
+}
+
 @media (max-width: 640px), (max-height: 500px) and (orientation: landscape) {
   .wl-topbar { padding-inline: 12px; }
   .wl-garland-host .wl-garland { transform: scaleY(0.58); }

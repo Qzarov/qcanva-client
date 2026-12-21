@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import type { IncomingShareItem } from '../api/sharedMounts';
+import { defaultSharedView, filterIncoming, groupIncoming, parseSharedView, suppressedBadges, type SharedViewState } from './useSharedView';
+
+const NOW = Date.parse('2026-12-21T12:00:00Z');
+function item(over: Partial<IncomingShareItem> & { key: string }): IncomingShareItem {
+  return {
+    mountId: `m-${over.key}`,
+    targetType: 'canvas',
+    targetId: over.key,
+    kind: 'canvas',
+    title: over.key,
+    owner: { id: 'o1', name: 'Анна' },
+    role: 'viewer',
+    via: 'link',
+    status: 'active',
+    openUrl: `/x/${over.key}`,
+    albums: [],
+    addedAt: '2026-12-20T10:00:00Z',
+    updatedAt: '2026-12-20T10:00:00Z',
+    canRemoveMount: true,
+    canLeaveGrant: false,
+    ...over,
+  } as IncomingShareItem;
+}
+const state = (patch: Partial<SharedViewState>): SharedViewState => ({ ...defaultSharedView(), ...patch });
+
+describe('groupIncoming', () => {
+  const items = [
+    item({ key: 'a', albums: [{ id: 'z', name: 'Зима' }, { id: 'b', name: 'Берег' }] }),
+    item({ key: 'b' }),
+    item({ key: 'c', albums: [{ id: 'z', name: 'Зима' }] }),
+  ];
+
+  it('fans an item out into each album and pins «Без альбома» last', () => {
+    const groups = groupIncoming(items, state({ sort: ['album'] }), undefined, undefined, NOW);
+    expect(groups.map((g) => g.title)).toEqual(['Берег', 'Зима', 'Без альбома']);
+    expect(groups[1]!.items.map((i) => i.key).sort()).toEqual(['a', 'c']);
+    expect(groups[2]!.items.map((i) => i.key)).toEqual(['b']);
+  });
+
+  it('keeps «Без альбома» last when the album direction flips', () => {
+    const groups = groupIncoming(items, state({ sort: ['album'], dirs: { album: 'desc' } }), undefined, undefined, NOW);
+    expect(groups.map((g) => g.title)).toEqual(['Зима', 'Берег', 'Без альбома']);
+  });
+
+  it('groups by role, strongest first, closed doors last', () => {
+    const list = [
+      item({ key: 'v', role: 'viewer' }),
+      item({ key: 'e', role: 'editor' }),
+      item({ key: 'x', role: 'editor', status: 'revoked' }),
+    ];
+    const groups = groupIncoming(list, state({ sort: ['role'] }), undefined, undefined, NOW);
+    expect(groups.map((g) => g.title)).toEqual(['Редактор', 'Просмотр', 'Доступ закрыт']);
+  });
+
+  it('orders inside a group by the secondary keys with their own directions', () => {
+    const list = [
+      item({ key: 'a', owner: { id: '1', name: 'Борис' } }),
+      item({ key: 'b', owner: { id: '2', name: 'Алла' } }),
+    ];
+    const asc = groupIncoming(list, state({ sort: ['type', 'owner'] }), undefined, undefined, NOW);
+    expect(asc[0]!.items.map((i) => i.key)).toEqual(['b', 'a']);
+    const desc = groupIncoming(list, state({ sort: ['type', 'owner'], dirs: { owner: 'desc' } }), undefined, undefined, NOW);
+    expect(desc[0]!.items.map((i) => i.key)).toEqual(['a', 'b']);
+  });
+
+  it('buckets by date, newest first', () => {
+    const list = [item({ key: 'old', updatedAt: '2026-01-01T00:00:00Z' }), item({ key: 'new', updatedAt: '2026-12-20T00:00:00Z' })];
+    const groups = groupIncoming(list, state({ sort: ['date'] }), undefined, undefined, NOW);
+    expect(groups.map((g) => g.title)).toEqual(['На этой неделе', 'Раньше']);
+  });
+
+  it('returns one untitled group with no sort key', () => {
+    expect(groupIncoming(items, state({ sort: [] }), undefined, undefined, NOW)).toHaveLength(1);
+  });
+});
+
+describe('filterIncoming', () => {
+  const items = [
+    item({ key: 'a', albums: [{ id: 'z', name: 'Зима' }] }),
+    item({ key: 'b', owner: { id: 'o2', name: 'Борис' }, targetType: 'text-document' }),
+  ];
+  it('filters by album and «Без альбома»', () => {
+    expect(filterIncoming(items, state({ filters: { types: [], albums: ['z'], owners: [] } })).map((i) => i.key)).toEqual(['a']);
+    expect(filterIncoming(items, state({ filters: { types: [], albums: ['__none__'], owners: [] } })).map((i) => i.key)).toEqual(['b']);
+  });
+  it('filters by type, owner and search', () => {
+    expect(filterIncoming(items, state({ filters: { types: ['document'], albums: [], owners: [] } })).map((i) => i.key)).toEqual(['b']);
+    expect(filterIncoming(items, state({ filters: { types: [], albums: [], owners: ['o2'] } })).map((i) => i.key)).toEqual(['b']);
+    expect(filterIncoming(items, state({}), 'борис').map((i) => i.key)).toEqual(['b']);
+  });
+});
+
+describe('suppressedBadges / parseSharedView', () => {
+  it('hides the badge of the first key', () => {
+    expect(suppressedBadges(state({ sort: ['owner', 'date'] }))).toEqual(['owner']);
+    expect(suppressedBadges(state({ sort: [] }))).toEqual([]);
+  });
+  it('falls back to defaults on bad storage', () => {
+    expect(parseSharedView('{oops')).toEqual(defaultSharedView());
+    expect(parseSharedView(JSON.stringify({ sort: ['owner', 'nope'] })).sort).toEqual(['owner']);
+  });
+});

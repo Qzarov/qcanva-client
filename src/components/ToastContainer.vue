@@ -6,6 +6,7 @@
         :key="t.id"
         :message="t.message"
         :type="t.type"
+        :action="t.action"
         @close="dismiss(t.id)"
       />
     </transition-group>
@@ -20,11 +21,7 @@ import UiToast from './ui/UiToast.vue';
 export default defineComponent({
   components: { UiToast },
   setup() {
-    const { toasts } = useToast();
-
-    function dismiss(id: number) {
-      toasts.value = toasts.value.filter(t => t.id !== id);
-    }
+    const { toasts, dismiss } = useToast();
 
     return { toasts, dismiss };
   },
