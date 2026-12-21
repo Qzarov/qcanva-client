@@ -1,4 +1,9 @@
 pub mod agent;
+pub mod tray;
+
+pub fn open_main_window(_app: &tauri::AppHandle) {
+    eprintln!("qspace-desktop: open_main_window (stub)");
+}
 
 pub fn run() {
     let app = tauri::Builder::default()
@@ -9,6 +14,10 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            tray::setup(app.handle())?;
+            Ok(())
+        })
         .build(tauri::generate_context!())
         .expect("error while building Q Space desktop application");
 
