@@ -385,7 +385,6 @@
 }
 .dashboard-sidebar-footer .account-menu {
   position: relative;
-  z-index: 3;
 }
 .dashboard-sidebar .dashboard-sidebar-width-toggle {
   width: 40px;
@@ -670,7 +669,7 @@
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  z-index: 310;
+  z-index: var(--z-popover, 600);
   width: min(228px, calc(100vw - 32px));
   padding: 6px;
   border: 1px solid var(--ui-border);
@@ -1398,7 +1397,7 @@
   background: var(--ui-surface-elevated);
   box-shadow: var(--ui-shadow);
   backdrop-filter: blur(10px);
-  z-index: 120;
+  z-index: var(--z-popover, 600);
 }
 .card-menu-item {
   display: block;

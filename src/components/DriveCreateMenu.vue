@@ -59,7 +59,7 @@ const { t } = useI18n();
   display: flex;
   flex-direction: column;
   gap: 2px;
-  z-index: 100;
+  z-index: var(--z-popover, 600);
 }
 
 .drive-create-menu-item {

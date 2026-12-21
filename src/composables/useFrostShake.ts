@@ -12,7 +12,7 @@ function shake(tile: HTMLElement) {
   const layer = document.createElement('div');
   layer.className = 'winter-frost-burst';
   layer.setAttribute('aria-hidden', 'true');
-  layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:1500;user-select:none';
+  layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:var(--z-ambient-fx, 250);user-select:none';
   document.body.append(layer);
   bursts.add(layer);
   tile.dataset.frostShaken = 'true';

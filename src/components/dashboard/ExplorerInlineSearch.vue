@@ -1606,7 +1606,7 @@ defineExpose({
 .s2-sheet-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 255;
+  z-index: calc(var(--z-popover, 600) - 2);
   background: var(--ui-overlay);
 }
 
@@ -1623,7 +1623,7 @@ defineExpose({
 /* Popover base (Desktop 368px frosted) */
 .s2-pop {
   position: fixed;
-  z-index: 260;
+  z-index: var(--z-popover, 600);
   width: min(368px, calc(100vw - 24px));
   max-height: min(520px, calc(100dvh - 76px));
   display: flex;

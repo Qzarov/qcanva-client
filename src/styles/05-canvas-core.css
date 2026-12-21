@@ -554,7 +554,7 @@
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  z-index: 180;
+  z-index: var(--z-popover, 600);
   width: min(340px, calc(100vw - 24px));
   padding: 10px;
   border: 1px solid var(--ui-border);

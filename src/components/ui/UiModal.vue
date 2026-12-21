@@ -168,7 +168,7 @@ defineExpose({ root, dialogEl, bodyEl });
 .ui-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: var(--ui-modal-z-index, 300);
+  z-index: var(--ui-modal-z-index, var(--z-modal, 1000));
   display: flex;
   align-items: var(--ui-modal-align-items, center);
   justify-content: center;

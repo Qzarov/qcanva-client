@@ -608,7 +608,7 @@ onBeforeUnmount(() => {
   top: calc(100% + 6px);
   right: 0;
   left: auto;
-  z-index: 30;
+  z-index: var(--z-popover, 600);
   box-sizing: border-box;
   max-width: calc(100vw - 16px);
   max-height: calc(100vh - 16px);

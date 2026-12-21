@@ -3284,7 +3284,7 @@ g:hover > .edge-midpoint-conn {
 /* ===== Context menu ===== */
 .context-menu {
   position: absolute;
-  z-index: 200;
+  z-index: var(--z-context-menu, 1900);
   background: var(--ui-surface-elevated);
   backdrop-filter: blur(12px);
   border: 1px solid var(--ui-border);
@@ -3955,7 +3955,7 @@ g:hover > .edge-midpoint-conn {
   background: var(--ui-surface-elevated);
   backdrop-filter: blur(12px);
   box-shadow: var(--ui-shadow);
-  z-index: 40;
+  z-index: var(--z-popover, 600);
 }
 .canvas-controls .ctrl-add-menu-item {
   display: flex;

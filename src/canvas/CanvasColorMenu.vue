@@ -93,7 +93,7 @@ onUnmounted(() => {
 <style scoped>
 .canvas-color-menu {
   position: fixed;
-  z-index: 330;
+  z-index: var(--z-popover, 600);
   display: flex;
   flex-direction: column;
   flex-wrap: nowrap;

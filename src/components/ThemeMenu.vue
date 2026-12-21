@@ -117,7 +117,6 @@ const openFromKeyboard = () => {
 }
 .theme-menu-trigger {
   position: relative;
-  z-index: 402;
   display: grid;
   place-items: center;
   width: 36px;
@@ -137,14 +136,17 @@ const openFromKeyboard = () => {
   color: var(--ui-text);
   background: var(--ui-brand-soft);
 }
+.theme-menu-trigger[aria-expanded="true"] {
+  z-index: calc(var(--z-popover, 600) - 1);
+}
 .theme-menu-backdrop {
   position: fixed;
-  z-index: 400;
+  z-index: calc(var(--z-popover, 600) - 2);
   inset: 0;
 }
 .theme-menu-popover {
   position: absolute;
-  z-index: 403;
+  z-index: var(--z-popover, 600);
   top: calc(100% + 8px);
   right: 0;
   display: grid;

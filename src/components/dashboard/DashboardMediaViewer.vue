@@ -740,7 +740,7 @@ onMounted(async () => {
 .media-viewer {
   position: fixed;
   inset: 0;
-  z-index: 1200;
+  z-index: var(--z-viewer, 900);
   box-sizing: border-box;
   overflow: hidden;
   height: 100vh;

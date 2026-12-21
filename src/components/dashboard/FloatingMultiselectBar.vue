@@ -1350,7 +1350,7 @@ onBeforeUnmount(() => {
   bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   transform: translate3d(-50%, 0, 0);
   transform-origin: center bottom;
-  z-index: 410;
+  z-index: var(--z-floating-dock, 340);
   display: inline-flex;
   flex-direction: column;
   align-items: center;
@@ -1376,7 +1376,7 @@ onBeforeUnmount(() => {
 
 .fmb-bar.is-fixed {
   position: fixed;
-  z-index: 1920;
+  z-index: var(--z-floating-dock, 340);
   max-width: calc(100vw - 24px);
 }
 
@@ -1747,7 +1747,7 @@ onBeforeUnmount(() => {
 /* ----- Origin-Aware Album Popover with Invisible Hover Corridor ----- */
 .fmb-album-menu {
   position: fixed;
-  z-index: 1930;
+  z-index: var(--z-popover, 600);
   min-width: 216px;
   max-width: min(280px, calc(100vw - 24px));
   max-height: min(300px, calc(100dvh - 24px));
