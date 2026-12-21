@@ -122,14 +122,23 @@ fn query_status_notifier_host_with_conn(conn: &zbus::blocking::Connection) -> bo
     }
 }
 
+enum RefreshRequest {
+    Async,
+    Sync(mpsc::Sender<bool>),
+}
+
 #[cfg(target_os = "linux")]
-fn spawn_dbus_host_listener(host_registered: Arc<AtomicBool>) {
+fn spawn_dbus_host_listener(refresh_tx: mpsc::Sender<RefreshRequest>) {
     let _ = thread::Builder::new()
         .name("qspace-tray-host-dbus".into())
         .spawn(move || {
             let Ok(conn) = zbus::blocking::Connection::session() else {
                 return;
             };
+
+            // Subscribe to the connection's message stream BEFORE calling AddMatch
+            // so no signal delivered between AddMatch and iterating can be dropped.
+            let messages = zbus::blocking::MessageIterator::from(&conn);
 
             let rules = [
                 "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.kde.StatusNotifierWatcher'",
@@ -151,13 +160,13 @@ fn spawn_dbus_host_listener(host_registered: Arc<AtomicBool>) {
                 }
             }
 
-            // Re-probe right after subscribing to signals so no transition is missed.
-            host_registered.store(
-                query_status_notifier_host_with_conn(&conn),
-                Ordering::Release,
-            );
+            // Request one serialized refresh after AddMatch is active to close any
+            // transition window before the match rules took effect.
+            if refresh_tx.send(RefreshRequest::Async).is_err() {
+                return;
+            }
 
-            for msg in zbus::blocking::MessageIterator::from(&conn) {
+            for msg in messages {
                 let Ok(msg) = msg else {
                     break;
                 };
@@ -176,11 +185,8 @@ fn spawn_dbus_host_listener(host_registered: Arc<AtomicBool>) {
                             Some("StatusNotifierHostRegistered" | "StatusNotifierHostUnregistered"),
                         )
                 );
-                if is_relevant {
-                    host_registered.store(
-                        query_status_notifier_host_with_conn(&conn),
-                        Ordering::Release,
-                    );
+                if is_relevant && refresh_tx.send(RefreshRequest::Async).is_err() {
+                    break;
                 }
             }
         });
@@ -189,13 +195,15 @@ fn spawn_dbus_host_listener(host_registered: Arc<AtomicBool>) {
 /// Cached, non-blocking view of whether a StatusNotifier host is currently present.
 ///
 /// Main-thread reads (`is_tray_available`, `host_registered`) are lock-free atomic loads.
-/// Updates run off the main thread: once at startup (bounded), on demand when a window
-/// opens, and reactively on D-Bus `NameOwnerChanged` / host registration signals.
+/// A single background worker (`qspace-tray-host-refresh`) owns every probe and every
+/// write to `host_registered`; startup, window opens, the `--hidden` wait loop, and
+/// D-Bus signal listeners all funnel refresh requests through it so concurrent or stale
+/// probes can never overwrite a newer transition.
 #[derive(Clone)]
 pub struct TrayHostState {
     icon_built: bool,
     host_registered: Arc<AtomicBool>,
-    refresh_tx: Option<mpsc::Sender<()>>,
+    refresh_tx: Option<mpsc::Sender<RefreshRequest>>,
 }
 
 impl TrayHostState {
@@ -206,8 +214,8 @@ impl TrayHostState {
             INITIAL_HOST_PROBE_BUDGET,
         );
         #[cfg(target_os = "linux")]
-        if icon_built {
-            spawn_dbus_host_listener(Arc::clone(&state.host_registered));
+        if let Some(ref tx) = state.refresh_tx {
+            spawn_dbus_host_listener(tx.clone());
         }
         state
     }
@@ -225,7 +233,7 @@ impl TrayHostState {
             };
         }
 
-        let (refresh_tx, refresh_rx) = mpsc::channel::<()>();
+        let (refresh_tx, refresh_rx) = mpsc::channel::<RefreshRequest>();
         let (init_tx, init_rx) = mpsc::channel::<()>();
         let flag = Arc::clone(&host_registered);
 
@@ -235,9 +243,25 @@ impl TrayHostState {
                 flag.store(probe(), Ordering::Release);
                 let _ = init_tx.send(());
 
-                while refresh_rx.recv().is_ok() {
-                    while refresh_rx.try_recv().is_ok() {}
-                    flag.store(probe(), Ordering::Release);
+                while let Ok(first) = refresh_rx.recv() {
+                    let mut waiters = Vec::new();
+                    if let RefreshRequest::Sync(tx) = first {
+                        waiters.push(tx);
+                    }
+                    // Coalesce requests queued before this probe starts. Requests
+                    // arriving while `probe()` runs remain queued and trigger
+                    // exactly one follow-up probe on the next iteration.
+                    while let Ok(req) = refresh_rx.try_recv() {
+                        if let RefreshRequest::Sync(tx) = req {
+                            waiters.push(tx);
+                        }
+                    }
+
+                    let present = probe();
+                    flag.store(present, Ordering::Release);
+                    for tx in waiters {
+                        let _ = tx.send(present);
+                    }
                 }
             });
 
@@ -264,16 +288,26 @@ impl TrayHostState {
         is_tray_available(self.icon_built, self.host_registered())
     }
 
-    pub fn set_host_registered(&self, present: bool) {
-        self.host_registered.store(present, Ordering::Release);
-    }
-
-    /// Triggers an asynchronous probe on the background refresh worker without
+    /// Triggers an asynchronous probe on the serialized refresh worker without
     /// blocking the caller.
     pub fn refresh_async(&self) {
         if let Some(ref tx) = self.refresh_tx {
-            let _ = tx.send(());
+            let _ = tx.send(RefreshRequest::Async);
         }
+    }
+
+    /// Requests a serialized probe on the refresh worker and blocks until a probe
+    /// started after this call completes, returning the freshly stored answer.
+    /// Must only be called from a background thread (never the main UI thread).
+    pub fn refresh_blocking(&self) -> bool {
+        let Some(ref tx) = self.refresh_tx else {
+            return false;
+        };
+        let (reply_tx, reply_rx) = mpsc::channel();
+        if tx.send(RefreshRequest::Sync(reply_tx)).is_err() {
+            return self.host_registered();
+        }
+        reply_rx.recv().unwrap_or_else(|_| self.host_registered())
     }
 }
 
@@ -440,6 +474,91 @@ mod tests {
         assert!(!state.icon_built());
         assert!(!state.is_tray_available());
         state.refresh_async();
+        assert!(!state.refresh_blocking());
         assert_eq!(calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn refresh_during_in_flight_probe_runs_exactly_one_followup_and_never_overwrites_stale() {
+        let (entered_tx, entered_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        let release_rx = Arc::new(std::sync::Mutex::new(release_rx));
+        let present = Arc::new(AtomicBool::new(false));
+        let present_probe = Arc::clone(&present);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls_probe = Arc::clone(&calls);
+        let active_probes = Arc::new(AtomicUsize::new(0));
+        let active_probes_bg = Arc::clone(&active_probes);
+        let max_concurrent = Arc::new(AtomicUsize::new(0));
+        let max_concurrent_bg = Arc::clone(&max_concurrent);
+
+        let state = TrayHostState::new_with_probe(
+            true,
+            move || {
+                let concurrent = active_probes_bg.fetch_add(1, Ordering::SeqCst) + 1;
+                max_concurrent_bg.fetch_max(concurrent, Ordering::SeqCst);
+                let n = calls_probe.fetch_add(1, Ordering::SeqCst);
+                let answer = if n == 0 {
+                    let _ = entered_tx.send(());
+                    let _ = release_rx
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(2));
+                    // Stale pre-transition snapshot captured before panel started.
+                    false
+                } else {
+                    present_probe.load(Ordering::Acquire)
+                };
+                active_probes_bg.fetch_sub(1, Ordering::SeqCst);
+                answer
+            },
+            Duration::from_millis(20),
+        );
+
+        // Wait until probe #1 is blocked in-flight.
+        entered_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+
+        // Panel starts while probe #1 is still running; multiple async refreshes
+        // (signal + window open) and a blocking wait-loop refresh all arrive in flight.
+        present.store(true, Ordering::Release);
+        state.refresh_async();
+        state.refresh_async();
+        let state_waiter = state.clone();
+        let waiter = thread::spawn(move || state_waiter.refresh_blocking());
+
+        // Give the waiter thread a brief moment to enqueue its request before releasing probe #1.
+        thread::sleep(Duration::from_millis(20));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // Release stale probe #1 -> worker must run exactly one follow-up probe (#2)
+        // that observes `true`, updates `host_registered`, and wakes the waiter with `true`.
+        let _ = release_tx.send(());
+
+        assert!(
+            waiter.join().unwrap(),
+            "blocking refresh must return the fresh post-transition answer"
+        );
+        assert!(
+            state.is_tray_available(),
+            "stale in-flight probe must not overwrite host_registered with false"
+        );
+        // Give worker a moment to make sure no extra probe runs.
+        thread::sleep(Duration::from_millis(30));
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            2,
+            "all refreshes queued during probe #1 must coalesce into exactly one follow-up probe"
+        );
+        assert_eq!(
+            max_concurrent.load(Ordering::SeqCst),
+            1,
+            "probes must be strictly serialized"
+        );
+
+        // Verify reverse transition (panel stops -> blocking refresh observes false).
+        present.store(false, Ordering::Release);
+        assert!(!state.refresh_blocking());
+        assert!(!state.is_tray_available());
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
     }
 }

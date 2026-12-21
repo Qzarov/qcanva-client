@@ -69,12 +69,7 @@ pub fn run() {
                                     {
                                         return true;
                                     }
-                                    let present =
-                                        tray::host::query_status_notifier_host_on_session_bus();
-                                    if present {
-                                        host_state.set_host_registered(true);
-                                    }
-                                    present
+                                    host_state.refresh_blocking()
                                 },
                                 std::thread::sleep,
                             );
