@@ -8,13 +8,41 @@
       'is-focused': isFocused,
       'is-mobile-expanded': effectiveMobileExpanded,
       'is-mobile-compact': isMobileCompactTrigger,
+      'is-mobile-query-pill': isMobileQueryPill,
       'has-query': Boolean(modelValue),
       'has-filters': activeFilterCount > 0,
     }"
     data-s2-search
   >
+    <div
+      v-if="isMobileQueryPill"
+      class="s2-mobile-query-pill"
+      data-testid="s2-mobile-query-pill"
+    >
+      <button
+        type="button"
+        class="s2-mobile-query-pill-main"
+        data-testid="s2-mobile-trigger"
+        :aria-label="resolvedPlaceholder"
+        @click.stop="expandMobileSearch"
+      >
+        <Search :size="15" class="s2-mobile-query-pill-icon" aria-hidden="true" />
+        <span class="s2-mobile-query-pill-text">{{ modelValue }}</span>
+      </button>
+      <button
+        type="button"
+        class="s2-mobile-query-pill-clear"
+        data-s2-clear
+        :aria-label="clearSearchLabel"
+        :title="clearSearchLabel"
+        @click.stop="clearQueryFromPill"
+      >
+        <X :size="14" aria-hidden="true" />
+      </button>
+    </div>
+
     <button
-      v-if="isMobileCompactTrigger"
+      v-else-if="isMobileCompactTrigger"
       type="button"
       class="s2-mobile-trigger"
       :class="{ 'has-filters': activeFilterCount > 0 }"
@@ -802,6 +830,15 @@ const filterButtonAriaLabel = computed(() => (
 ));
 
 const normalizedQuery = computed(() => props.modelValue.trim().toLowerCase());
+const collapsedToQueryPill = ref(false);
+
+watch(normalizedQuery, (q) => {
+  if (!q) collapsedToQueryPill.value = false;
+});
+
+const isMobileQueryPill = computed(() => (
+  isMobileViewport.value && !effectiveMobileExpanded.value && Boolean(normalizedQuery.value) && collapsedToQueryPill.value
+));
 
 const isMobileCompactTrigger = computed(() => (
   isMobileViewport.value && !effectiveMobileExpanded.value && !normalizedQuery.value
@@ -1061,10 +1098,17 @@ function blurActiveSearchInput() {
 }
 
 function expandMobileSearch() {
+  collapsedToQueryPill.value = false;
   setMobileExpanded(true);
   void nextTick(() => {
     inputRef.value?.focus();
   });
+}
+
+function clearQueryFromPill() {
+  collapsedToQueryPill.value = false;
+  emit('update:modelValue', '');
+  resultsPopupActive.value = false;
 }
 
 function openFilters() {
@@ -1097,6 +1141,7 @@ function close() {
 
 function exitMobileSearch() {
   suppressFocusReopen = true;
+  collapsedToQueryPill.value = false;
   close();
   if (props.modelValue) {
     emit('update:modelValue', '');
@@ -1265,6 +1310,10 @@ function onKeydown(event: KeyboardEvent) {
     emit('submit', props.modelValue);
     if (isSheetMode.value) {
       blurActiveSearchInput();
+      if (isMobileViewport.value && normalizedQuery.value) {
+        collapsedToQueryPill.value = true;
+        setMobileExpanded(false);
+      }
     }
     return;
   }
@@ -1772,6 +1821,60 @@ defineExpose({
   pointer-events: none;
 }
 
+.s2-mobile-query-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: min(176px, 44vw);
+  height: 40px;
+  min-width: 0;
+  border-radius: 11px;
+  border: 1px solid var(--ui-glass-accent-border);
+  background: var(--ui-glass-accent-bg);
+  color: var(--ui-glass-accent-text);
+  overflow: hidden;
+  flex: 0 1 auto;
+}
+
+.s2-mobile-query-pill-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 6px 0 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.s2-mobile-query-pill-icon {
+  flex: none;
+}
+
+.s2-mobile-query-pill-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.s2-mobile-query-pill-clear {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  flex: none;
+}
+
 .s2-sheet-handle {
   width: 36px;
   height: 4px;
@@ -2259,8 +2362,10 @@ defineExpose({
   }
 
   .s2-wrap.is-mobile-compact,
-  .s2-wrap.in-gallery.is-mobile-compact {
-    flex: 0 0 auto;
+  .s2-wrap.in-gallery.is-mobile-compact,
+  .s2-wrap.is-mobile-query-pill,
+  .s2-wrap.in-gallery.is-mobile-query-pill {
+    flex: 0 1 auto;
     width: auto;
     min-width: 0;
     max-width: none;

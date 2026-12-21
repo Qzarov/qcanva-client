@@ -409,6 +409,40 @@ describe('ExplorerInlineSearch (Variant A redesign)', () => {
     expect(sheet!.querySelector('[data-sheet-handle]')).not.toBeNull();
   });
 
+  it('mobile Enter submit collapses active search into a compact tappable query pill so topbar controls return', async () => {
+    restoreMatchMedia?.();
+    restoreMatchMedia = mockMatchMedia((q) => q.includes('768px') || q.includes('coarse'));
+
+    const wrapper = mount(ExplorerInlineSearch, {
+      attachTo: document.body,
+      props: {
+        modelValue: '',
+        scopeMode: 'current',
+        scopeLabel: 'Поездки',
+      },
+    });
+
+    await wrapper.get('[data-testid="s2-mobile-trigger"]').trigger('click');
+    await nextTick();
+    await wrapper.setProps({ modelValue: 'Билеты' });
+    await nextTick();
+
+    await wrapper.get('[data-s2-input]').trigger('keydown', { key: 'Enter' });
+    await nextTick();
+
+    expect(wrapper.emitted('submit')?.[0]).toEqual(['Билеты']);
+    expect(wrapper.emitted('update:mobileExpanded')?.slice(-1)[0]).toEqual([false]);
+    const pill = wrapper.get('[data-testid="s2-mobile-query-pill"]');
+    expect(pill.text()).toContain('Билеты');
+
+    // Tapping × on the pill clears the query and returns to compact icon trigger
+    await pill.get('[data-s2-clear]').trigger('click');
+    await wrapper.setProps({ modelValue: '' });
+    await nextTick();
+    expect(wrapper.find('[data-testid="s2-mobile-query-pill"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="s2-mobile-trigger"]').exists()).toBe(true);
+  });
+
   it('ExplorerHeadroomBar shows compact mobile search trigger, hides scope/count in ActiveFiltersStrip on mobile, and toggles view mode with single button', async () => {
     restoreMatchMedia?.();
     restoreMatchMedia = mockMatchMedia((q) => q.includes('768px'));
