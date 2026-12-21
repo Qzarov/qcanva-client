@@ -1824,8 +1824,8 @@ defineExpose({
 .s2-mobile-query-pill {
   display: inline-flex;
   align-items: center;
-  max-width: min(176px, 44vw);
-  height: 40px;
+  max-width: min(192px, 48vw);
+  height: 44px;
   min-width: 0;
   border-radius: 11px;
   border: 1px solid var(--ui-glass-accent-border);
@@ -1865,8 +1865,9 @@ defineExpose({
 .s2-mobile-query-pill-clear {
   display: inline-grid;
   place-items: center;
-  width: 34px;
-  height: 100%;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
   padding: 0;
   border: 0;
   background: transparent;

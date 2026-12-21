@@ -13,7 +13,7 @@
       :class="{
         'is-hidden': isTopChromeHidden,
         'is-mobile-search-expanded': mobileSearchExpanded,
-        'has-scope-crumb': Boolean(effectiveAlbumId || isYandexMode || selectedPeople.length),
+        'has-scope-crumb': Boolean(effectiveAlbumId || isYandexMode || selectedPeople.length || searchActive),
       }"
       data-testid="gallery-topbar"
       @pointerdown="revealTopChrome"
@@ -5623,6 +5623,10 @@ onBeforeUnmount(() => {
     transform: none;
     margin: 0 auto;
     flex: 0 0 auto;
+  }
+  .dp-top.has-scope-crumb .dp-top-left {
+    flex: 1 1 auto;
+    min-width: 0;
   }
   .dp-top.has-scope-crumb .dp-top-center {
     display: none;
