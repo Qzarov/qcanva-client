@@ -1874,18 +1874,62 @@ const foundMoreCount = ref(0);
 const yandexRetrying = ref(false);
 const foundMoreRefreshing = ref(false);
 const YANDEX_POLL_MAX_ERRORS = 5;
+const YANDEX_NOTICE_DISMISS_STORAGE_KEY = 'qspace.photos.yandexNoticeDismissed';
 let appliedSummaryTotal = 0;
 let yandexPollTimer: ReturnType<typeof setTimeout> | null = null;
 let yandexPollEpoch = 0;
 let yandexPollInFlight = false;
 let yandexPollConsecutiveErrors = 0;
 
+function yandexNoticeSignature(status: FeedYandexStatus | null): string | null {
+  if (!status) return null;
+  if (status.state === 'error') return `error:${status.indexed}:${status.lastFullAt ?? ''}`;
+  if (status.state === 'indexing') return 'indexing';
+  return null;
+}
+
+function readDismissedYandexNotice(): string | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(YANDEX_NOTICE_DISMISS_STORAGE_KEY) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDismissedYandexNotice(sig: string | null): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (sig) localStorage.setItem(YANDEX_NOTICE_DISMISS_STORAGE_KEY, sig);
+    else localStorage.removeItem(YANDEX_NOTICE_DISMISS_STORAGE_KEY);
+  } catch {
+    /* ignore storage failures */
+  }
+}
+
+const dismissedYandexNotice = ref<string | null>(readDismissedYandexNotice());
+const currentYandexNoticeSig = computed(() => yandexNoticeSignature(yandexStatus.value));
+
 const showYandexNotice = computed(
   () =>
     isUnifiedYandexFeed.value &&
     !showCheckmarks.value &&
-    (yandexStatus.value?.state === 'indexing' || yandexStatus.value?.state === 'error'),
+    currentYandexNoticeSig.value !== null &&
+    dismissedYandexNotice.value !== currentYandexNoticeSig.value,
 );
+
+function dismissYandexNotice(): void {
+  const sig = currentYandexNoticeSig.value;
+  if (!sig) return;
+  dismissedYandexNotice.value = sig;
+  if (yandexStatus.value?.state === 'error') {
+    writeDismissedYandexNotice(sig);
+  }
+}
+
+function clearDismissedYandexNotice(): void {
+  dismissedYandexNotice.value = null;
+  writeDismissedYandexNotice(null);
+}
 const showFoundMoreChip = computed(
   () => isUnifiedYandexFeed.value && foundMoreCount.value > 0 && !showCheckmarks.value,
 );
@@ -1945,6 +1989,9 @@ function applyPolledSummary(res: { groups: FeedGroup[]; yandex?: FeedYandexStatu
   const delta = nextTotal - appliedSummaryTotal;
   foundMoreCount.value = delta > 0 ? delta : 0;
   yandexStatus.value = res.yandex ?? null;
+  if (res.yandex?.state === 'ready' || res.yandex?.state === 'disconnected') {
+    clearDismissedYandexNotice();
+  }
   if (res.yandex?.state === 'indexing') {
     scheduleYandexPoll();
   } else {
@@ -1988,12 +2035,13 @@ async function retryYandexSummary(): Promise<void> {
   if (!isUnifiedYandexFeed.value || yandexRetrying.value) return;
   const params = appliedParams.value ?? props.params;
   if (!params.sources?.includes('yandex')) return;
+  clearDismissedYandexNotice();
   stopYandexPoll();
   const myPollEpoch = yandexPollEpoch;
   const myFeedEpoch = epoch;
   yandexRetrying.value = true;
   try {
-    const res = await photosApi.summary(params);
+    const res = await photosApi.summary(params, { retryYandex: true });
     if (myPollEpoch !== yandexPollEpoch || myFeedEpoch !== epoch || !isUnifiedYandexFeed.value) return;
     applyPolledSummary(res);
   } catch {
@@ -2071,6 +2119,9 @@ async function refresh(): Promise<void> {
     yandexRetrying.value = false;
     if (params.sources?.includes('yandex') && res.yandex) {
       yandexStatus.value = res.yandex;
+      if (res.yandex.state === 'ready' || res.yandex.state === 'disconnected') {
+        clearDismissedYandexNotice();
+      }
       if (res.yandex.state === 'indexing') {
         scheduleYandexPoll();
       }
@@ -3881,6 +3932,21 @@ onBeforeUnmount(() => {
       >
         <span class="pf-loading-more-dot" aria-hidden="true"></span>
         <span class="pf-yandex-text">{{ yandexIndexingLabel }}</span>
+        <button
+          type="button"
+          class="pf-yandex-dismiss"
+          :aria-label="t('photosDismissNotice')"
+          :title="t('photosDismissNotice')"
+          data-testid="yandex-dismiss-btn"
+          @click="dismissYandexNotice"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path
+              d="M4.22 4.22a.75.75 0 0 1 1.06 0L8 6.94l2.72-2.72a.75.75 0 1 1 1.06 1.06L9.06 8l2.72 2.72a.75.75 0 1 1-1.06 1.06L8 9.06l-2.72 2.72a.75.75 0 0 1-1.06-1.06L6.94 8 4.22 5.28a.75.75 0 0 1 0-1.06Z"
+              fill="currentColor"
+            />
+          </svg>
+        </button>
       </div>
       <div
         v-else-if="showYandexNotice && yandexStatus?.state === 'error'"
@@ -3888,6 +3954,12 @@ onBeforeUnmount(() => {
         role="alert"
         data-testid="yandex-error-banner"
       >
+        <svg class="pf-yandex-alert-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+          <path
+            d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM8 4.5a.75.75 0 0 1 .75.75v3.25a.75.75 0 0 1-1.5 0V5.25A.75.75 0 0 1 8 4.5Zm0 6.75a.85.85 0 1 1 0-1.7.85.85 0 0 1 0 1.7Z"
+            fill="currentColor"
+          />
+        </svg>
         <span class="pf-yandex-text">{{ t('photosYandexIndexError') }}</span>
         <button
           type="button"
@@ -3897,6 +3969,21 @@ onBeforeUnmount(() => {
           @click="retryYandexSummary"
         >
           {{ t('photosRetry') }}
+        </button>
+        <button
+          type="button"
+          class="pf-yandex-dismiss"
+          :aria-label="t('photosDismissNotice')"
+          :title="t('photosDismissNotice')"
+          data-testid="yandex-dismiss-btn"
+          @click="dismissYandexNotice"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path
+              d="M4.22 4.22a.75.75 0 0 1 1.06 0L8 6.94l2.72-2.72a.75.75 0 1 1 1.06 1.06L9.06 8l2.72 2.72a.75.75 0 1 1-1.06 1.06L8 9.06l-2.72 2.72a.75.75 0 0 1-1.06-1.06L6.94 8 4.22 5.28a.75.75 0 0 1 0-1.06Z"
+              fill="currentColor"
+            />
+          </svg>
         </button>
       </div>
       <button
@@ -3947,29 +4034,39 @@ onBeforeUnmount(() => {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-  max-width: 100%;
-  padding: 6px 12px;
+  flex-wrap: nowrap;
+  gap: 8px;
+  max-width: min(100%, 440px);
+  min-height: 36px;
+  padding: 4px 4px 4px 12px;
   box-sizing: border-box;
   border-radius: 999px;
   border: 1px solid var(--ui-glass-border, var(--ui-border));
-  background: var(--ui-glass-tint, transparent), var(--ui-surface-solid);
-  backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.2);
-  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.2);
-  box-shadow: var(--ui-glass-surface-shadow, 0 8px 24px rgba(0, 0, 0, 0.24));
-  color: var(--ui-text-secondary);
-  font-size: 12.5px;
-  line-height: 1.3;
+  background: var(--ui-glass-tint, transparent), var(--ui-glass-bg, var(--ui-surface-solid));
+  backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.25);
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.25);
+  box-shadow:
+    inset 0 1px 0 var(--ui-glass-highlight, rgba(255, 255, 255, 0.12)),
+    var(--ui-glass-surface-shadow, 0 8px 24px rgba(0, 0, 0, 0.24));
+  color: var(--ui-text);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.25;
 }
 .pf-yandex-banner.is-error {
-  border-color: color-mix(in srgb, var(--ui-danger, var(--ui-border)) 48%, var(--ui-glass-border, var(--ui-border)));
-  color: var(--ui-danger, var(--ui-text));
+  border-color: color-mix(in srgb, var(--ui-danger, var(--ui-border)) 38%, var(--ui-glass-border, var(--ui-border)));
+  color: var(--ui-text);
+}
+.pf-yandex-alert-icon {
+  flex: none;
+  color: var(--ui-danger, #e5534b);
 }
 .pf-yandex-text {
+  flex: 1 1 auto;
   min-width: 0;
-  word-break: break-word;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .pf-yandex-btn,
 .pf-yandex-chip {
@@ -3980,9 +4077,9 @@ onBeforeUnmount(() => {
   flex: none;
   max-width: 100%;
   min-height: 28px;
-  padding: 4px 12px;
+  padding: 4px 11px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   line-height: 1.2;
   cursor: pointer;
@@ -3993,6 +4090,30 @@ onBeforeUnmount(() => {
   background: var(--ui-glass-btn-bg, var(--ui-surface-solid));
   color: var(--ui-text);
 }
+.pf-yandex-dismiss {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-text-secondary);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.pf-yandex-dismiss:hover {
+  background: var(--ui-surface-subtle, rgba(255, 255, 255, 0.08));
+  color: var(--ui-text);
+}
+.pf-yandex-dismiss:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
 .pf-yandex-btn:disabled,
 .pf-yandex-chip:disabled {
   opacity: 0.6;
@@ -4000,9 +4121,9 @@ onBeforeUnmount(() => {
 }
 .pf-yandex-chip {
   border: 1px solid color-mix(in srgb, var(--ui-brand) 48%, var(--ui-glass-border, var(--ui-border)));
-  background: var(--ui-glass-tint, transparent), var(--ui-surface-solid);
-  backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.2);
-  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.2);
+  background: var(--ui-glass-tint, transparent), var(--ui-glass-bg, var(--ui-surface-solid));
+  backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.25);
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.25);
   box-shadow: var(--ui-glass-surface-shadow, 0 8px 24px rgba(0, 0, 0, 0.24));
   color: var(--ui-text);
   white-space: nowrap;
@@ -4018,8 +4139,36 @@ onBeforeUnmount(() => {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
 }
+@media (max-width: 768px) {
+  /* Keep clear above .dashboard-fab (bottom: 20px, height: 52px) on mobile web. */
+  .pf-yandex-stack {
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  }
+}
 @media (pointer: coarse) {
-  .pf-yandex-btn,
+  .pf-yandex-banner {
+    min-height: 44px;
+    padding: 0 2px 0 12px;
+    gap: 6px;
+  }
+  .pf-yandex-btn {
+    position: relative;
+    min-height: 34px;
+    padding: 6px 12px;
+    font-size: 13px;
+  }
+  /* Expand touch hit target to >= 44px height while keeping the pill compact. */
+  .pf-yandex-btn::after {
+    content: '';
+    position: absolute;
+    inset: -5px 0;
+  }
+  .pf-yandex-dismiss {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+  }
   .pf-yandex-chip {
     min-height: 44px;
     padding: 8px 16px;
@@ -4536,8 +4685,10 @@ onBeforeUnmount(() => {
 .is-android-app .pf.headroom-hidden .pf-stick {
   top: env(safe-area-inset-top, 0px);
 }
-.is-android-app .pf-yandex-stack {
-  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+.dashboard-view.is-android-app .pf-yandex-stack,
+.is-android-app .pf .pf-yandex-stack {
+  /* Keep clear above .explorer-mobile-tabbar + .dashboard-fab (bottom: 74px, height: 52px). */
+  bottom: calc(136px + env(safe-area-inset-bottom, 0px));
 }
 .is-android-app .pf-scroller {
   padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
