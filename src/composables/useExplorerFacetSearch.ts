@@ -77,6 +77,7 @@ export interface UseExplorerFacetSearchReturn {
   globalScopeCount: ComputedRef<number>;
   totalResultsCount: ComputedRef<number>;
   subtreeFolderIds: ComputedRef<ReadonlySet<string>>;
+  allLocalDriveFiles: ComputedRef<DriveItem[]>;
   getFolderPath: (folderId: string | null | undefined) => string | null;
   matchesActiveTypes: (item: {
     rawType?: string;
@@ -471,6 +472,7 @@ export function useExplorerFacetSearch(
     globalScopeCount,
     totalResultsCount,
     subtreeFolderIds,
+    allLocalDriveFiles,
     getFolderPath,
     matchesActiveTypes,
     prefetchSubtreeFiles,

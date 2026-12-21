@@ -610,11 +610,13 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(resolveExplorerPath('Q Space', { folders: [], spaces: [], t })).toEqual({ kind: 'home' });
     expect(resolveExplorerPath('Q Space/home', { folders: [], spaces: [], t })).toEqual({ kind: 'home' });
 
-    // Clicking qspace:home opens real { kind: 'home' }
+    // Clicking qspace:home opens real { kind: 'home' } with global search (no 'Q disk' scope pill)
     await wrapper.get('[data-home-link]').trigger('click');
     await flushPromises();
     expect((wrapper.vm as any).activeSection).toEqual({ kind: 'home' });
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Q disk');
+    expect((wrapper.vm as any).s2ScopeLabel).toBeNull();
+    expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(wrapper.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск в Q Space…');
     const homeView = wrapper.get('[data-dashboard-view="home"]');
     expect(homeView.text()).toContain('Поездки');
     expect(homeView.text()).toContain('Корневой канвас');
@@ -1120,12 +1122,14 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
 
     const searchInput = wrapper.get('[data-s2-input]');
     expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
-    expect(searchInput.attributes('placeholder')).toBe('Поиск по всему Q Space…');
+    expect(searchInput.attributes('placeholder')).toBe('Поиск в Q Space…');
 
-    // Q Space/home scope pill ('Q disk') and filtering in both Grid and Table
+    // Q Space/home has global placeholder (never 'Q disk') and filters in both Grid and Table
     await wrapper.get('[data-home-link]').trigger('click');
     await nextTick();
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Q disk');
+    expect((wrapper.vm as any).s2ScopeLabel).toBeNull();
+    expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(searchInput.attributes('placeholder')).toBe('Поиск в Q Space…');
 
     await searchInput.setValue('бюджет');
     await nextTick();
@@ -1147,15 +1151,21 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(wrapper.find('[data-dashboard-view="home"] [data-row-key="canvas:c-unfiled-2"]').exists()).toBe(true);
     expect(wrapper.find('[data-dashboard-view="home"] [data-row-key="folder:folder-home"]').exists()).toBe(true);
 
-    // Folder scope pill and filtering (subfolders + items in both Table and Grid)
+    // Folder contextual placeholder and recursive filtering (subfolders + items in both Table and Grid)
     await wrapper.get('[data-dashboard-folder="folder-home"]').trigger('click');
     await nextTick();
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Поездки');
+    expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(searchInput.attributes('placeholder')).toBe('Поиск в «Поездки»…');
 
     await searchInput.setValue('Грузия');
     await nextTick();
     expect(wrapper.find('[data-dashboard-view="folder"] [data-row-key="folder:folder-child"]').exists()).toBe(true);
     expect(wrapper.find('[data-dashboard-view="folder"] [data-row-key="canvas:c1"]').exists()).toBe(false);
+    // Inline 2-segment scope toggle appears in ActiveFiltersStrip while searching inside folder
+    expect(wrapper.find('[data-testid="afs-scope-toggle"]').exists()).toBe(true);
+    await wrapper.get('[data-s2-inline-scope="global"]').trigger('click');
+    await nextTick();
+    expect((wrapper.vm as any).s2ScopeMode).toBe('global');
 
     await wrapper.get('[data-view-toggle="grid"]').trigger('click');
     await nextTick();
@@ -1164,21 +1174,27 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(folderGrid.text()).not.toContain('Маршрут');
     expect(folderGrid.find('[data-folder-empty]').exists()).toBe(false);
 
+    // Navigating to another folder resets s2ScopeMode back to 'current'
+    (wrapper.vm as any).selectFolder('folder-child');
+    await nextTick();
+    expect((wrapper.vm as any).s2ScopeMode).toBe('current');
+    expect(searchInput.attributes('placeholder')).toBe('Поиск в «Грузия»…');
+
     await wrapper.get('[data-s2-clear]').trigger('click');
     await nextTick();
 
-    // Album & Yandex Disk scope pills
+    // Album & Yandex Disk contextual placeholders
     (wrapper.vm as any).selectDashboardSection({ kind: 'space', spaceId: 'alb-1' });
     await flushPromises();
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Семья');
+    expect(searchInput.attributes('placeholder')).toBe('Поиск в «Семья»…');
 
     (wrapper.vm as any).openYandexPath('/');
     await nextTick();
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Яндекс Диск');
+    expect(searchInput.attributes('placeholder')).toBe('Поиск в «Яндекс Диск»…');
 
     (wrapper.vm as any).openYandexPath('/Фото/Отпуск');
     await nextTick();
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Отпуск');
+    expect(searchInput.attributes('placeholder')).toBe('Поиск в «Отпуск»…');
   });
 
   it('B-008: never enables Android mode in a narrow web browser (<= 768px), keeps desktop popovers + expand-sidebar drawer trigger, and enables Android mode only when Capacitor.isNativePlatform() === true', async () => {

@@ -245,8 +245,9 @@ describe('ExplorerInlineSearch', () => {
     await input.trigger('focus');
     await flushPromises();
 
-    // Clean scope pill without "в: " prefix; empty focus does NOT open results popup
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Поездки');
+    // Variant A: contextual placeholder without inline scope pill; empty focus does NOT open results popup
+    expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(input.attributes('placeholder')).toBe('Поиск в «Поездки»…');
     expect(wrapper.find('[data-s2-clear]').exists()).toBe(false);
     expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
 
@@ -342,7 +343,7 @@ describe('ExplorerHeadroomBar & ExplorerMobileTabBar', () => {
 
       const input = wrapper.get('[data-s2-input]');
       expect(input.attributes('placeholder')).toBe('Поиск в Поездки…');
-      expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Поездки');
+      expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
       expect(wrapper.find('[data-s2-clear]').exists()).toBe(false);
 
       // Single-key typing does not bubble to window shortcuts

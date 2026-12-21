@@ -39,6 +39,15 @@
     <div class="card-meta folder-file-meta">
       <!-- The type and when, on one line; the size is in the hover panel. -->
       <span class="folder-file-ext">{{ getFileExtension(file.name) }}</span>
+      <button
+        v-if="resolveFileFolderJump(file).path && resolveFileFolderJump(file).id"
+        type="button"
+        class="card-folder card-folder-jump"
+        data-card-folder
+        data-card-folder-jump
+        :title="resolveFileFolderJump(file).path!"
+        @click.stop="emit('jump-folder', resolveFileFolderJump(file).id!)"
+      >{{ resolveFileFolderJump(file).path }}</button>
       <span class="card-date" data-file-date>{{ isMedia(file) ? formatFileDateTime(file.updatedAt, locale) : formatDate(file.updatedAt) }}</span>
     </div>
     <!-- A picture's or a video's place is kept from the start, so the card does
@@ -131,11 +140,19 @@ const props = defineProps<{
   selectedKeys?: readonly string[];
   /** Explicit selection count (hides per-card ⋯ trigger when > 1). */
   selectedCount?: number;
+  /** Optional pre-filtered files for recursive/global search mode. */
+  overrideFiles?: readonly DriveItem[] | null;
+  /** Currently open folder id (used to show folder jump pill when file belongs to another folder). */
+  currentFolderId?: string | null;
+  /** Folder path resolver for cross-folder search results. */
+  folderPath?: (folderId: string | null | undefined) => string | null;
 }>();
 const emit = defineEmits<{
   count: [count: number];
   /** The files shown, for the dashboard's actions on what is ticked. */
   files: [files: DriveItem[]];
+  /** Raw unloaded/unfiltered files loaded for this folderId. */
+  'loaded-files': [files: DriveItem[]];
   'toggle-select': [key: string];
   'select-item': [file: DriveItem, event: MouseEvent];
   /** The card pictures found so far, for the full-screen viewer. */
@@ -146,6 +163,7 @@ const emit = defineEmits<{
   'open-markdown': [file: DriveItem];
   'contextmenu': [event: MouseEvent, file: DriveItem];
   'open-context-menu': [payload: { event: MouseEvent; item: DriveItem }];
+  'jump-folder': [folderId: string];
 }>();
 const instance = getCurrentInstance();
 const isMultiSelected = computed(() => {
@@ -189,23 +207,39 @@ const infoOf = (file: DriveItem) => fileInfo({
   modified: file.updatedAt,
 }, t, locale.value);
 
+const resolveFileFolderJump = (file: DriveItem): { path: string | null; id: string | null } => {
+  const fId = file.folderId ?? file.parentId ?? null;
+  if (!fId || !props.folderPath) return { path: null, id: null };
+  if (props.currentFolderId !== undefined && fId === props.currentFolderId) {
+    return { path: null, id: null };
+  }
+  const path = props.folderPath(fId);
+  return path ? { path, id: fId } : { path: null, id: null };
+};
+
 const shown = computed(() => {
   if (props.filteredOut) return [];
+  const sort = props.sortMode || 'updated-desc';
+  const sortList = (list: readonly DriveItem[]) =>
+    [...list].sort((a, b) => {
+      if (sort === 'title-asc' || sort === 'title-desc') {
+        const byName = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+        return sort === 'title-asc' ? byName : -byName;
+      }
+      const byDate = new Date(a.updatedAt || a.sortDate || 0).getTime() - new Date(b.updatedAt || b.sortDate || 0).getTime();
+      return sort === 'updated-asc' ? byDate : -byDate;
+    });
+  if (props.overrideFiles) {
+    return sortList(props.overrideFiles);
+  }
   const baseList = props.markdownOnly ? files.value.filter(isMarkdown) : files.value;
   const needle = (props.query || '').trim().toLocaleLowerCase();
   const matching = needle ? baseList.filter((file) => file.name.toLocaleLowerCase().includes(needle)) : baseList;
-  const sort = props.sortMode || 'updated-desc';
-  return [...matching].sort((a, b) => {
-    if (sort === 'title-asc' || sort === 'title-desc') {
-      const byName = a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
-      return sort === 'title-asc' ? byName : -byName;
-    }
-    const byDate = new Date(a.updatedAt || a.sortDate || 0).getTime() - new Date(b.updatedAt || b.sortDate || 0).getTime();
-    return sort === 'updated-asc' ? byDate : -byDate;
-  });
+  return sortList(matching);
 });
 watch(() => shown.value.length, (count) => emit('count', count), { immediate: true });
 watch(shown, (list) => emit('files', list), { immediate: true });
+watch(files, (list) => emit('loaded-files', list), { immediate: true });
 
 const formatDate = (value?: string | null) => {
   if (!value) return '';
@@ -511,7 +545,7 @@ function open(file: DriveItem) {
 }
 
 function onCardClick(event: MouseEvent, file: DriveItem) {
-  if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu')) return;
+  if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu, .card-folder-jump')) return;
   if (isTouchInteraction(event)) {
     if (!(props.selectedKeys?.length)) {
       open(file);
@@ -524,7 +558,7 @@ function onCardClick(event: MouseEvent, file: DriveItem) {
 }
 
 function onCardDblClick(event: MouseEvent, file: DriveItem) {
-  if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu')) return;
+  if ((event.target as HTMLElement | null)?.closest('.card-manage, .card-menu, .card-folder-jump')) return;
   open(file);
 }
 
@@ -612,5 +646,30 @@ function onFileDragEnd(): void {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.card-folder-jump {
+  appearance: none;
+  border: 1px solid color-mix(in srgb, var(--ui-border, rgba(255, 255, 255, 0.14)) 90%, transparent);
+  background: color-mix(in srgb, var(--ui-surface-2, rgba(255, 255, 255, 0.06)) 82%, transparent);
+  color: var(--ui-text-muted, inherit);
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.card-folder-jump:hover,
+.card-folder-jump:focus-visible {
+  color: var(--ui-text, inherit);
+  border-color: color-mix(in srgb, var(--ui-accent, #38b2ac) 52%, var(--ui-border, rgba(255, 255, 255, 0.14)));
+  background: color-mix(in srgb, var(--ui-accent, #38b2ac) 12%, transparent);
+  outline: none;
 }
 </style>

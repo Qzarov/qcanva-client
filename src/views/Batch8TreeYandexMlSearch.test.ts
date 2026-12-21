@@ -587,28 +587,29 @@ describe('Batch 8 Explorer: Tree Exclusive Highlight, Yandex Search Scope, Yande
     });
     await flushPromises();
 
-    // Navigate to Yandex Disk root -> scope pill "в: Яндекс Диск"
+    // Navigate to Yandex Disk root -> contextual placeholder without inline scope pill
     (wrapper.vm as any).openYandexPath('/');
     await flushPromises();
     await nextTick();
 
     expect((wrapper.vm as any).s2ScopeLabel).toBe('Яндекс Диск');
     expect((wrapper.vm as any).s2ScopeMode).toBe('current');
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Яндекс Диск');
+    expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(wrapper.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск в «Яндекс Диск»…');
 
     // Scoped Yandex suggestions come from exposed DashboardYandexDisk.items (folders + files, no Q Space albums)
     expect((wrapper.vm as any).s2SearchFolders.map((f: any) => f.name)).toContain('Фото');
     expect((wrapper.vm as any).s2SearchItems.map((i: any) => i.title)).toContain('cat.jpg');
     expect((wrapper.vm as any).s2SearchAlbums).toEqual([]);
 
-    // Non-matching query shows "Искать везде" CTA in Yandex section
+    // Non-matching query shows "Искать везде" CTA in Yandex section and inline scope toggle in ActiveFiltersStrip
     (wrapper.vm as any).searchQuery = 'nonexistent-xyz';
     await nextTick();
     expect((wrapper.vm as any).showScopedSearchEverywhereCta).toBe(true);
     expect(wrapper.find('[data-dashboard-view="yandex"] [data-search-everywhere-btn]').exists()).toBe(true);
 
-    // Dismissing scope pill × switches to global search -> DashboardYandexDisk receives empty query (not trapped!)
-    await wrapper.get('[data-s2-scope-clear]').trigger('click');
+    // Switching inline scope toggle to 'global' -> DashboardYandexDisk receives empty query (not trapped!)
+    await wrapper.get('[data-s2-inline-scope="global"]').trigger('click');
     await nextTick();
     expect((wrapper.vm as any).s2ScopeMode).toBe('global');
     const ydComp = wrapper.findComponent(DashboardYandexDisk);

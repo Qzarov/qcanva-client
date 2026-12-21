@@ -729,34 +729,48 @@ describe('DrivePhotos', () => {
     expect(w.find('[data-testid="feed-stub"]').exists()).toBe(false);
   });
 
-  it('#8.6 & #7: search sits on left (.dp-top-left), opens unified filter popover via toggle button with tags (no #) and clean scope pill', async () => {
+  it('#8.6 & #7 (Variant A): search sits on left (.dp-top-left), uses calm placeholder without scope pill, hides «Теги» when 0 real tags exist, and shows real candidate tags with counts', async () => {
     const w = mountIt();
     await flushPromises();
     expect(w.find('.dp-top-left [data-s2-search]').exists()).toBe(true);
     expect(w.find('.dp-top-right [data-s2-search]').exists()).toBe(false);
     expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
-    expect(w.get('[data-s2-scope-pill]').text()).toContain('Медиатека');
+    expect(w.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(w.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск по фото, тексту и смыслу…');
 
+    // With 0 real tags on candidates, «Теги» heading is completely hidden (no fake природа/закат)
     await w.get('[data-testid="s2-filter-toggle"]').trigger('click');
     await flushPromises();
-    const pop = document.body.querySelector('[data-s2-popover]');
-    expect(pop).toBeTruthy();
-    expect(pop?.textContent).toContain('Теги');
-    expect(pop?.textContent).not.toContain('Смысловые ML-метки');
-    expect(pop?.textContent).not.toContain('#');
+    const emptyTagsPop = document.body.querySelector('[data-s2-popover]');
+    expect(emptyTagsPop).toBeTruthy();
+    expect(emptyTagsPop?.querySelector('[data-testid="s2-tags-heading"]')).toBeNull();
+    expect(emptyTagsPop?.textContent).not.toContain('природа');
+    expect(emptyTagsPop?.querySelector('[data-s2-type-chip="photo"] [data-s2-type-count]')?.textContent?.trim()).toBe('2');
 
     await w.get('[data-s2-input]').trigger('keydown', { key: 'Escape' });
     await flushPromises();
     expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
+    w.unmount();
 
-    await w.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    // With real candidate tags on feed items, «Теги» renders deduplicated tags without '#' and clicking runs search
+    extraFeedItems = [
+      mkItem(9, { tags: ['#горы', 'отпуск'] } as Partial<FeedItem>),
+    ];
+    const w2 = mountIt();
     await flushPromises();
-    const tagChip = document.body.querySelector<HTMLButtonElement>('[data-s2-ml-chip="природа"]');
+    await w2.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await flushPromises();
+    const pop = document.body.querySelector('[data-s2-popover]');
+    expect(pop).toBeTruthy();
+    expect(pop?.querySelector('[data-testid="s2-tags-heading"]')?.textContent?.trim()).toBe('Теги');
+    expect(pop?.textContent).not.toContain('#');
+
+    const tagChip = document.body.querySelector<HTMLButtonElement>('[data-s2-tag-chip="горы"]');
     expect(tagChip).toBeTruthy();
     tagChip!.click();
     await flushPromises();
     expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
-    expect(searchMock).toHaveBeenCalledWith('природа', expect.any(Object));
+    expect(searchMock).toHaveBeenCalledWith('горы', expect.any(Object));
   });
 
   it('passes selectedItems to PhotoPanel for 2+ group inspector and wires group actions', async () => {
@@ -929,7 +943,8 @@ describe('DrivePhotos', () => {
 
     expect(yandexListMediaMock).toHaveBeenCalledWith('/', expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(w.get('[data-testid="gallery-yandex-crumb"]').text()).toContain('Яндекс Диск');
-    expect(w.get('[data-s2-scope-pill]').text()).toContain('Яндекс Диск');
+    expect(w.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(w.get('[data-s2-input]').attributes('placeholder')).toContain('Яндекс Диск');
     expect(w.get('[data-testid="feed-stub"]').attributes('data-external-count')).toBe('2');
 
     // Local Yandex search filters without hitting photosApi.search
@@ -1342,7 +1357,8 @@ describe('DrivePhotos', () => {
     expect(feed.attributes('data-filter')).toBe('photo');
     expect(feed.attributes('data-supplementary-count')).toBe('none');
     expect((w.findComponent(FeedStub).props('params') as { sources?: string[] }).sources).toEqual(['qspace', 'yandex']);
-    expect(w.get('[data-s2-scope-pill]').text()).toContain('Фото');
+    expect(w.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(w.get('[data-s2-input]').attributes('placeholder')).toContain('Фото');
 
     const countsEmits = w.emitted('update:counts') ?? [];
     const lastCounts = countsEmits[countsEmits.length - 1]?.[0] as {
@@ -1939,8 +1955,9 @@ describe('DrivePhotos', () => {
   });
 
   it('Batch 15 (#8.3, #8.5): applies searchTypeFilter to feed & search results, resets tag badge on clear/reset, and offsets strip height', async () => {
-    const imgItem = mkItem(1, { fileId: 'f-img-1', kind: 'photo', name: 'sunset.jpg' });
-    const vidItem = mkItem(2, { fileId: 'f-vid-1', kind: 'video', name: 'sunset.mp4', mime: 'video/mp4' });
+    const imgItem = mkItem(1, { fileId: 'f-img-1', kind: 'photo', name: 'sunset.jpg', tags: ['#закат'] } as Partial<FeedItem>);
+    const vidItem = mkItem(2, { fileId: 'f-vid-1', kind: 'video', name: 'sunset.mp4', mime: 'video/mp4', tags: ['#закат'] } as Partial<FeedItem>);
+    extraFeedItems = [vidItem];
     searchMock.mockResolvedValue({ items: [imgItem, vidItem], nextCursor: null });
 
     const w = mount(DrivePhotos, {
