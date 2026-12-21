@@ -651,6 +651,108 @@ describe('useLocalNode', () => {
     expect(mocks.request).not.toHaveBeenCalled();
   });
 
+  it('skips stale fetchInfo when a flush:sync watcher calls refresh() mid-dispatch', async () => {
+    mocks.info.mockResolvedValueOnce(makeInfo({ running: false, name: 'Old' }));
+    const { wrapper, api } = mountConsumer();
+    await flushPromises();
+    expect(api.state.value).toBe('service_stopped');
+
+    // Keep an initial refresh's bridge.info() in flight so runner uses `pending`
+    const inFlightInfo = deferred<DesktopInfo>();
+    const newestInfo = deferred<DesktopInfo>();
+    mocks.info
+      .mockImplementationOnce(() => inFlightInfo.promise)
+      .mockImplementationOnce(() => newestInfo.promise);
+
+    const firstRefresh = api.refresh();
+    await flushPromises();
+    expect(mocks.info).toHaveBeenCalledTimes(2);
+
+    // When `connected` synchronously flips state to 'synced', watcher calls refresh()
+    let triggered = false;
+    const stopWatch = watch(
+      api.state,
+      (next) => {
+        if (next === 'synced' && !triggered) {
+          triggered = true;
+          void api.refresh();
+        }
+      },
+      { flush: 'sync' },
+    );
+
+    eventHandler!({
+      type: 'connected',
+      status: makeStatus({ node_id: 'node-1', paused: false, running_cycle: false }),
+    });
+    stopWatch();
+
+    // Resolving inFlightInfo must run ONLY the newest refresh()'s info request (not connected's stale gen)
+    inFlightInfo.resolve(makeInfo({ running: false, name: 'Stale' }));
+    await flushPromises();
+    expect(mocks.info).toHaveBeenCalledTimes(3);
+
+    newestInfo.resolve(makeInfo({ running: true, name: 'Newest' }));
+    await firstRefresh;
+    await flushPromises();
+    expect(api.info.value?.name).toBe('Newest');
+    expect(mocks.info).toHaveBeenCalledTimes(3);
+
+    wrapper.unmount();
+  });
+
+  it('skips stale fetchDevices when a flush:sync watcher calls setToken() mid-dispatch', async () => {
+    const devA = deferred<Array<{ id: string }>>();
+    const devB = deferred<Array<{ id: string }>>();
+    mocks.info.mockResolvedValueOnce(makeInfo({ running: false }));
+    mocks.listDevices
+      .mockImplementationOnce(() => devA.promise)
+      .mockImplementationOnce(() => devB.promise);
+
+    const { wrapper, api } = mountConsumer();
+    await flushPromises();
+    expect(api.state.value).toBe('service_stopped');
+    expect(mocks.listDevices).toHaveBeenCalledTimes(1);
+
+    // When next infoOk flips state to 'syncing', sync watcher switches account via setToken()
+    const nextInfo = deferred<DesktopInfo>();
+    const nextStatus = deferred<AgentStatusPayload>();
+    mocks.info.mockImplementationOnce(() => nextInfo.promise);
+    mocks.request.mockImplementationOnce(() => nextStatus.promise);
+
+    let switched = false;
+    const stopWatch = watch(
+      api.state,
+      (next) => {
+        if (next === 'syncing' && !switched) {
+          switched = true;
+          setToken('token-account-b');
+        }
+      },
+      { flush: 'sync' },
+    );
+
+    const refreshP = api.refresh();
+    nextInfo.resolve(makeInfo({ running: true }));
+    await flushPromises();
+    stopWatch();
+
+    // Account B's listDevices ran; infoOk's older fetchDevices was skipped (no 3rd call queued)
+    expect(mocks.listDevices).toHaveBeenCalledTimes(2);
+
+    devA.resolve([{ id: 'node-1' }]);
+    devB.resolve([]);
+    nextStatus.resolve(makeStatus({ running_cycle: false }));
+    await refreshP;
+    await flushPromises();
+
+    expect(mocks.listDevices).toHaveBeenCalledTimes(2);
+    expect(api.ownership.value).toBe('other');
+    expect(api.state.value).toBe('wrong_account');
+
+    wrapper.unmount();
+  });
+
   it('deduplicates overlapping refresh calls and drops stale same-account listDevices reply', async () => {
     const dev1 = deferred<Array<{ id: string }>>();
     const dev2 = deferred<Array<{ id: string }>>();

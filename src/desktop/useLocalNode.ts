@@ -189,9 +189,11 @@ function runEffects(effects: readonly LocalNodeEffect[]): void {
 
     switch (effect.type) {
       case 'fetchInfo':
+        if (effect.gen !== modelRef.value.infoGen) continue;
         void infoRunner.run({ gen: effect.gen });
         break;
       case 'fetchStatus':
+        if (effect.gen !== modelRef.value.statusGen) continue;
         void statusRunner.run({ gen: effect.gen });
         break;
       case 'scheduleStatusRefresh':
@@ -209,6 +211,7 @@ function runEffects(effects: readonly LocalNodeEffect[]): void {
         clearStatusDebounce();
         break;
       case 'fetchDevices':
+        if (effect.gen !== modelRef.value.devicesGen) continue;
         void devicesRunner.run({ gen: effect.gen });
         break;
       case 'fetchDisk':

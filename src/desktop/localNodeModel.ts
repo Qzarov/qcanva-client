@@ -425,6 +425,8 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
           infoGen: model.infoGen + 1,
           statusGen: model.statusGen + 1,
           devicesGen: model.devicesGen + 1,
+          info: null,
+          infoErrorCode: null,
           devicesLoaded: false,
           accountDeviceIds: new Set<string>(),
           ...CLEARED_STATUS_FIELDS,
@@ -447,6 +449,10 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
       const authFlipped = input.signedIn !== model.signedIn;
       const nextInfoGen = model.infoGen + 1;
       const nextDevicesGen = authFlipped ? model.devicesGen + 1 : model.devicesGen;
+      const effects: LocalNodeEffect[] = [{ type: 'fetchInfo', session: model.session, gen: nextInfoGen }];
+      if (authFlipped && input.signedIn && model.info?.configured && model.info?.signed_in) {
+        effects.push({ type: 'fetchDevices', session: model.session, gen: nextDevicesGen });
+      }
 
       return {
         model: {
@@ -459,7 +465,7 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
           infoGen: nextInfoGen,
           devicesGen: nextDevicesGen,
         },
-        effects: [{ type: 'fetchInfo', session: model.session, gen: nextInfoGen }],
+        effects,
       };
     }
 

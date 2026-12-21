@@ -486,6 +486,7 @@ describe('localNodeModel', () => {
             model = res.model;
             recordEffects(res.effects);
             if (accepted) {
+              inFlightInfoGen = null;
               answeredInfoGen = reply.gen;
               if (reply.failCode === 'agent_missing' || reply.failCode === 'agent_too_old') {
                 lastAcceptedInfo = null;
@@ -515,6 +516,7 @@ describe('localNodeModel', () => {
             model = res.model;
             recordEffects(res.effects);
             if (accepted) {
+              inFlightStatusGen = null;
               answeredStatusGen = reply.gen;
               if (reply.failCode) {
                 lastKnownGuardStop = false;
@@ -546,6 +548,7 @@ describe('localNodeModel', () => {
             model = res.model;
             recordEffects(res.effects);
             if (accepted) {
+              inFlightDevicesGen = null;
               answeredDevicesGen = reply.gen;
               if (reply.failCode) {
                 lastAcceptedDevicesLoaded = false;
@@ -640,6 +643,7 @@ describe('localNodeModel', () => {
               });
               res = reduce(model, { type: 'agentEvent', session: model.session, message: { type: 'connected', status: snap } });
               if (model.active) {
+                inFlightStatusGen = null;
                 answeredStatusGen = res.model.statusGen;
                 lastKnownGuardStop = isGuard;
                 lastKnownDisconnected = false;
@@ -744,6 +748,10 @@ describe('localNodeModel', () => {
           const stopRes = reduce(model, { type: 'stop' });
           model = stopRes.model;
           recordEffects(stopRes.effects);
+          inFlightInfoGen = null;
+          inFlightStatusGen = null;
+          inFlightDevicesGen = null;
+          lastAcceptedInfo = null;
           lastAcceptedDevicesLoaded = false;
           lastAcceptedDeviceIds = new Set();
           lastKnownGuardStop = false;
