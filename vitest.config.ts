@@ -27,6 +27,7 @@ export default mergeConfig(
       exclude: [
         '**/node_modules/**',
         '**/dist/**',
+        '**/src-tauri/**',
         '**/.worktrees/**',
         '**/.claude/worktrees/**',
         '**/tests/**',
