@@ -17,6 +17,11 @@ const COOLDOWN_MS = COOLDOWN_SECONDS * 1000;
 const REGROW_RATE = 0.15;
 const MELT_RATE = 0.62;
 const DRIP_THRESHOLD = 0.44;
+/** Above this pointer speed (px/s) a stroke stops being a brush and becomes a flick. */
+const FLICK_SPEED = 900;
+const MAX_POINTER_SPEED = 9000;
+/** Snow moving faster than this (px/s) is slowed by extra air drag. */
+const FREE_FLIGHT_SPEED = 420;
 
 interface SnowdriftController {
   el: HTMLElement;
@@ -286,6 +291,14 @@ function spawnSnowBurstAt(wx: number, wy: number, mvx: number, mvy: number, amou
   const carryScale = 0.05 + 0.38 * linE;
   const upwardKick = 72 * e2;
 
+  // Momentum of a hard flick: 0 up to FLICK_SPEED, then 0.35 at 2000 px/s,
+  // 0.7 at 4000, 0.93 at 8000. It keeps growing but never throws snow off the page.
+  const flick = 1 - Math.exp(-Math.max(0, speed - FLICK_SPEED) / 2600);
+  const sweep = speed > 1100 ? (1100 + (speed - 1100) * 0.3) / speed : 1;
+  const downShare = Math.max(0, mvy) / Math.max(1, speed);
+  const lift = 520 * flick * (1 - 0.6 * downShare);
+  const verticalCarry = Math.max(-36 - 200 * flick, Math.min(90 + 200 * flick, mvy * 0.18 * linE));
+
   for (let k = 0; k < count; k++) {
     const isCrystal = linE > 0.15 ? k % 5 === 0 : k === 1;
     const jitterScale = 0.75 + Math.random() * 0.5;
@@ -293,8 +306,8 @@ function spawnSnowBurstAt(wx: number, wy: number, mvx: number, mvy: number, amou
       kind: 'snow',
       x: wx + (Math.random() - 0.5) * (4 + 12 * linE),
       y: wy + (Math.random() - 0.5) * 3,
-      vx: mvx * carryScale * jitterScale + (Math.random() - 0.5) * lateralSpread,
-      vy: 14 + Math.random() * 18 + Math.max(-36, Math.min(90, mvy * 0.18 * linE)) - Math.random() * upwardKick,
+      vx: mvx * sweep * carryScale * jitterScale + (Math.random() - 0.5) * (lateralSpread + 160 * flick),
+      vy: 14 + Math.random() * 18 + verticalCarry - Math.random() * upwardKick - lift * (0.35 + 0.65 * Math.random()),
       r: isCrystal ? 3.8 + Math.random() * 2.0 : 1.6 + Math.random() * 2.1,
       isCrystal,
       rot: Math.random() * Math.PI * 2,
@@ -511,6 +524,11 @@ function updateAndDrawWorldParticles(dt: number, nowSec: number): void {
     if (p.kind === 'snow') {
       p.vy += 430 * dt;
       p.vx *= Math.pow(0.55, dt);
+      // Per axis, so a long sideways throw does not cut the rise short.
+      const fastX = Math.abs(p.vx) - FREE_FLIGHT_SPEED;
+      if (fastX > 0) p.vx *= Math.exp(-fastX * 0.004 * dt);
+      const fastUp = -p.vy - FREE_FLIGHT_SPEED;
+      if (fastUp > 0) p.vy *= Math.exp(-fastUp * 0.004 * dt);
       const wind = Math.sin(nowSec * 3.2 + p.phase) * p.wobbleAmp;
       p.x += (p.vx + wind) * dt;
       p.y += p.vy * dt;
@@ -893,8 +911,10 @@ function scanTreeForDetach(root: Node): void {
 }
 
 function onPointerMove(e: PointerEvent): void {
+  // Event time, not handler time: a late handler would fake a huge speed.
+  const eventTime = e.timeStamp;
   if (e.pointerType !== 'mouse') {
-    prevPtr = { x: e.clientX, y: e.clientY, t: performance.now() };
+    prevPtr = { x: e.clientX, y: e.clientY, t: eventTime };
     smoothVx = 0;
     smoothVy = 0;
     return;
@@ -902,7 +922,7 @@ function onPointerMove(e: PointerEvent): void {
 
   // Do not brush snow while actively dragging a floating card proxy.
   if (document.querySelector('.wl-drag-proxy')) {
-    prevPtr = { x: e.clientX, y: e.clientY, t: performance.now() };
+    prevPtr = { x: e.clientX, y: e.clientY, t: eventTime };
     smoothVx = 0;
     smoothVy = 0;
     return;
@@ -910,9 +930,9 @@ function onPointerMove(e: PointerEvent): void {
 
   const now = performance.now();
   if (prevPtr) {
-    const dt = Math.max(5, now - prevPtr.t) / 1000;
-    const rawVx = Math.max(-1100, Math.min(1100, (e.clientX - prevPtr.x) / dt));
-    const rawVy = Math.max(-1100, Math.min(1100, (e.clientY - prevPtr.y) / dt));
+    const dt = Math.max(5, eventTime - prevPtr.t) / 1000;
+    const rawVx = Math.max(-MAX_POINTER_SPEED, Math.min(MAX_POINTER_SPEED, (e.clientX - prevPtr.x) / dt));
+    const rawVy = Math.max(-MAX_POINTER_SPEED, Math.min(MAX_POINTER_SPEED, (e.clientY - prevPtr.y) / dt));
     smoothVx = smoothVx * 0.52 + rawVx * 0.48;
     smoothVy = smoothVy * 0.52 + rawVy * 0.48;
   }
@@ -925,7 +945,7 @@ function onPointerMove(e: PointerEvent): void {
   const x2 = e.clientX;
   const y2 = e.clientY;
   const stepDist = Math.hypot(x2 - x1, y2 - y1);
-  prevPtr = { x: x2, y: y2, t: now };
+  prevPtr = { x: x2, y: y2, t: eventTime };
 
   if (stepDist < 0.35 || !isWinterActive() || isReducedMotion()) {
     if (hasActiveTopOverlay()) {
@@ -934,6 +954,8 @@ function onPointerMove(e: PointerEvent): void {
     }
     return;
   }
+  // The drift band is about 30 px tall: sample often enough not to jump over it.
+  const samples = Math.max(3, Math.min(24, Math.ceil(stepDist / 14)));
   const stepNorm = Math.min(1, Math.max(0.14, stepDist / 14));
 
   let anyHit = false;
@@ -958,8 +980,8 @@ function onPointerMove(e: PointerEvent): void {
     let hitX = x2;
     let hitY = anchorY;
 
-    for (let s = 1; s <= 3; s++) {
-      const f = s / 3;
+    for (let s = 1; s <= samples; s++) {
+      const f = s / samples;
       const px = x1 + (x2 - x1) * f;
       const py = y1 + (y2 - y1) * f;
 

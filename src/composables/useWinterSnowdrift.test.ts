@@ -94,6 +94,8 @@ function mockBox(el: HTMLElement, rect: Partial<DOMRect> = {}): DOMRect {
 
 function dispatchPointerMove(clientX: number, clientY: number, pointerType = 'mouse'): void {
   const evt = Object.assign(new MouseEvent('pointermove', { clientX, clientY }), { pointerType });
+  // Velocity is measured by event time; tie it to the fake clock.
+  Object.defineProperty(evt, 'timeStamp', { value: performance.now() });
   window.dispatchEvent(evt);
 }
 
@@ -522,5 +524,65 @@ describe('useWinterSnowdrift', () => {
     const settledCalls = rafSpy.mock.calls.length;
     vi.advanceTimersByTime(1000);
     expect(rafSpy.mock.calls.length).toBe(settledCalls);
+  });
+
+  /** Sweeps the mouse over a fresh card and returns how far the flakes flew, in px. */
+  function flick(speed: number, dir: 'right' | 'up' | 'down' = 'right'): { up: number; side: number } {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const el = document.createElement('div');
+    el.setAttribute('data-winter-snowdrift', '');
+    mockBox(el);
+    document.body.appendChild(el);
+    stopSnowdrifts = useGlobalWinterSnowdrifts();
+    const world = document.body.querySelector<HTMLCanvasElement>('canvas.winter-world-canvas')!;
+    const translate = ctxByCanvas.get(world)!.translate;
+    const step = speed * 0.016;
+    // Eight steps get the pointer up to speed, the ninth crosses the drift at (220, 96).
+    for (let k = -8.5; k <= 0.5; k++) {
+      if (dir === 'right') dispatchPointerMove(220 + k * step, 96);
+      else dispatchPointerMove(220, 96 + (dir === 'up' ? -k : k) * step);
+      if (k < 0.5) vi.advanceTimersByTime(16);
+    }
+    vi.advanceTimersByTime(1200);
+    const pts = translate.mock.calls as [number, number][];
+    expect(pts.length).toBeGreaterThan(0);
+    const result = {
+      up: 100 - Math.min(...pts.map(([, y]) => y)),
+      side: Math.max(...pts.map(([x]) => x)) - 220,
+    };
+    stopSnowdrifts();
+    stopSnowdrifts = null;
+    el.remove();
+    return result;
+  }
+
+  it('throws snow higher and farther the harder the mouse is flicked', () => {
+    const [slow, mid, fast, max] = [900, 2000, 4000, 8000].map((v) => flick(v));
+    expect(slow!.up).toBeLessThan(25);
+    expect(mid!.up).toBeGreaterThan(slow!.up + 8);
+    expect(fast!.up).toBeGreaterThan(mid!.up * 1.5);
+    expect(max!.up).toBeGreaterThan(fast!.up * 1.2);
+    expect(fast!.up).toBeGreaterThan(70);
+    expect(max!.up).toBeLessThan(400);
+    expect(fast!.side).toBeGreaterThan(mid!.side);
+  });
+
+  it('follows the flick direction: up throws higher than down', () => {
+    expect(flick(4000, 'up').up).toBeGreaterThan(flick(4000, 'down').up * 1.5);
+  });
+
+  it('does not skip a thin drift when one pointer step jumps far across it', () => {
+    const el = document.createElement('div');
+    el.setAttribute('data-winter-snowdrift', '');
+    mockBox(el);
+    document.body.appendChild(el);
+    stopSnowdrifts = useGlobalWinterSnowdrifts();
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame');
+    vi.advanceTimersByTime(100);
+    rafSpy.mockClear();
+    dispatchPointerMove(220, 10);
+    vi.advanceTimersByTime(16);
+    dispatchPointerMove(220, 190);
+    expect(rafSpy).toHaveBeenCalled();
   });
 });
