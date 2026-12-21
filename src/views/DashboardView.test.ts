@@ -232,7 +232,8 @@ describe('dashboard sidebar navigation', () => {
     await flushPromises();
 
     expect(wrapper.find('.app-header .dashboard-brand').exists()).toBe(false);
-    expect(wrapper.get('[data-sidebar-brand-home]').text()).toBe('Q');
+    expect(wrapper.find('[data-sidebar-brand-home] svg.sb-brand-logo').exists()).toBe(true);
+    expect(wrapper.get('[data-sidebar-brand-home]').text().trim()).toBe('');
   });
 
   it('keeps background snow active across all sections and open dialogs while winter is enabled', async () => {

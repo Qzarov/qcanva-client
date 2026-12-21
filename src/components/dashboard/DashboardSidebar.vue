@@ -29,7 +29,17 @@
             data-sidebar-brand-home
             @click="onHomeBtnClick"
           >
-            Q
+            <svg class="sb-brand-logo" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 2.4 2.4 19.6 7.8 16.5 12 9.1Z" fill="currentColor" opacity="0.96" />
+              <path d="M12 2.4 12 9.1 16.2 16.5 21.6 19.6Z" fill="currentColor" opacity="0.68" />
+              <path d="M2.4 19.6 21.6 19.6 16.2 16.5 7.8 16.5Z" fill="currentColor" opacity="0.82" />
+              <path
+                d="M12 2.4 21.6 19.6 2.4 19.6ZM12 9.1 16.2 16.5 7.8 16.5ZM12 2.4v6.7M2.4 19.6l5.4-3.1M21.6 19.6l-5.4-3.1"
+                stroke="currentColor"
+                stroke-width="1.15"
+                stroke-linejoin="round"
+              />
+            </svg>
             <svg class="sidebar-sprig" viewBox="0 0 34 17" aria-hidden="true">
               <path d="M2 13Q12 4 30 8" fill="none" stroke="#387568" stroke-width="1.6" />
               <path d="M4 12 2 7l6 3-1-7 6 5 2-7 3 6 6-5-1 5 8-2-4 4 6 3-10-2-5 3 1-4-8 5 2-5Z" fill="#45967a" />
@@ -44,16 +54,6 @@
             <button
               type="button"
               class="icon-btn"
-              :aria-label="t('explorerNewFolder')"
-              :title="t('explorerNewFolder')"
-              data-sidebar-new-folder
-              @click="emit('create-folder', activeOwnedFolderId)"
-            >
-              <FolderPlus :size="15" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              class="icon-btn"
               :class="{ active: showFilesInTree }"
               :aria-pressed="showFilesInTree"
               :aria-label="showFilesInTree ? t('explorerHideFilesInTree') : t('explorerShowFilesInTree')"
@@ -63,26 +63,6 @@
             >
               <Eye v-if="showFilesInTree" :size="15" aria-hidden="true" />
               <EyeOff v-else :size="15" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              class="icon-btn"
-              :aria-label="revealLabel"
-              :title="revealLabel"
-              data-sidebar-reveal-current
-              @click="revealCurrentInTree()"
-            >
-              <Crosshair :size="15" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              class="icon-btn"
-              :aria-label="t('explorerCollapseToFocus')"
-              :title="t('explorerCollapseToFocus')"
-              data-sidebar-collapse-focus
-              @click="collapseToFocus()"
-            >
-              <ChevronsDownUp :size="15" aria-hidden="true" />
             </button>
             <button
               type="button"
@@ -403,15 +383,12 @@ export const SHOW_PUBLIC_SECTION = import.meta.env.VITE_QSPACE_PUBLIC_SECTION_EN
 import {
   ChevronDown,
   ChevronRight,
-  ChevronsDownUp,
   Cloud,
-  Crosshair,
   Eye,
   EyeOff,
   File as FileIcon,
   Folder,
   FolderCog,
-  FolderPlus,
   FolderTree,
   Globe2,
   HardDrive,
@@ -640,10 +617,6 @@ const sidebarInlineStyle = computed<CSSProperties | undefined>(() => {
 
 const sidebarTitle = computed(() => (
   props.mode === 'media' ? (locale.value === 'ru' ? 'Медиа' : 'Media') : 'Q Space'
-));
-
-const revealLabel = computed(() => (
-  locale.value === 'ru' ? 'Показать текущую папку в дереве' : 'Reveal current folder in tree'
 ));
 
 const collapseSidebarLabel = computed(() => (
@@ -1074,13 +1047,6 @@ function collapseToActiveSectionMinimalPath() {
     }
   }
 }
-
-const activeOwnedFolderId = computed<string | null>(() => {
-  if (props.activeSection.kind !== 'folder') return null;
-  const f = folderLookup.value.get(props.activeSection.folderId);
-  if (!f || f.role === 'read') return null;
-  return f.id;
-});
 
 // Auto-collapse accordion on Q Space / Clouds folders when navigating to another folder or exiting (#13 & #14)
 watch(() => props.activeSection, async (next, prev) => {
@@ -1776,46 +1742,6 @@ async function toggleNodeExpanded(row: TreeRow, forceExpand?: boolean) {
       openAlbumFolders.value = next;
     }
   }
-}
-
-// Collapse to focus
-function collapseToFocus() {
-  const focusKey = treeFocusKey.value || findActiveRowKey();
-  const keepRows = new Set<string>(sidebarNav ? [] : ['root:qspace', 'qspace:home']);
-  const keepFolders = new Set<string>();
-  const keepYandex = new Set<string>();
-  const keepAlbums = new Set<string>();
-  const keepAlbumFolders = new Set<string>();
-
-  if (focusKey) {
-    const rowMap = new Map(visibleRows.value.map((r) => [r.key, r]));
-    let cur = rowMap.get(focusKey);
-    while (cur) {
-      if (cur.kind === 'root' || cur.key === 'qspace:home') keepRows.add(cur.key);
-      if (cur.kind === 'folder' && cur.folderId) keepFolders.add(cur.folderId);
-      if ((cur.kind === 'yandex-root' || cur.kind === 'yandex-dir') && cur.yandexPath) keepYandex.add(cur.yandexPath);
-      if (cur.kind === 'album' && cur.albumId) keepAlbums.add(cur.albumId);
-      if ((cur.kind === 'album-source' || cur.kind === 'album-folder') && cur.albumFolderKey) {
-        keepAlbumFolders.add(cur.albumFolderKey);
-      }
-      cur = cur.parentKey ? rowMap.get(cur.parentKey) : undefined;
-    }
-  } else if (props.activeSection.kind === 'folder') {
-    for (const id of folderAncestors(props.activeSection.folderId)) keepFolders.add(id);
-  }
-
-  for (const folder of folderLookup.value.values()) {
-    const exp = isFolderExpanded(folder);
-    const shouldKeep = keepFolders.has(folder.id);
-    if (exp && !shouldKeep) {
-      localFolderOverrides[folder.id] = false;
-      if (folder.expanded) emit('toggle-folder', folder.id);
-    }
-  }
-  yandexOpen.value = yandexOpen.value.filter((p) => keepYandex.has(p));
-  openAlbums.value = new Set([...openAlbums.value].filter((id) => keepAlbums.has(id)));
-  openAlbumFolders.value = new Set([...openAlbumFolders.value].filter((key) => keepAlbumFolders.has(key)));
-  openRoots.value = keepRows;
 }
 
 function findActiveRowKey(): string | null {
@@ -2652,52 +2578,6 @@ function onTrashClick() {
   treeFocusKey.value = null;
   lastSelectedIdx.value = -1;
   emit('select', { kind: 'trash' });
-}
-
-async function revealCurrentInTree() {
-  if (isCollapsed.value) {
-    setSidebarCollapsed(false);
-    emit('update:collapsed', false);
-  }
-  let targetKey: string | null = null;
-  if (props.activeSection.kind === 'folder') {
-    const roots = new Set(openRoots.value);
-    if (!sidebarNav) roots.add('root:qspace');
-    roots.add('qspace:home');
-    openRoots.value = roots;
-    const chain = folderAncestors(props.activeSection.folderId);
-    for (const id of chain) {
-      if (id === props.activeSection.folderId) continue;
-      const folder = folderLookup.value.get(id);
-      if (folder && !isFolderExpanded(folder)) {
-        localFolderOverrides[id] = true;
-        if (!folder.expanded) emit('toggle-folder', id);
-      }
-    }
-    targetKey = `folder:${props.activeSection.folderId}`;
-  } else if (props.activeSection.kind === 'space') {
-    const roots = new Set(openRoots.value);
-    roots.add('root:albums');
-    openRoots.value = roots;
-    if (props.activeSection.folderId || props.activeSection.yandexSourceId) {
-      await syncAlbumTreeToActiveSection(props.activeSection);
-      await nextTick();
-      targetKey = findActiveRowKey() ?? `album:${props.activeSection.spaceId}`;
-    } else {
-      targetKey = `album:${props.activeSection.spaceId}`;
-    }
-  } else if (props.activeSection.kind === 'yandex') {
-    const roots = new Set(openRoots.value);
-    roots.add('root:clouds');
-    openRoots.value = roots;
-    targetKey = props.activeSection.path === '/' ? 'clouds:yandex' : `yandex:${props.activeSection.path}`;
-  } else {
-    targetKey = findActiveRowKey();
-  }
-  if (!targetKey) return;
-  treeFocusKey.value = targetKey;
-  await nextTick();
-  scrollRowIntoView(targetKey);
 }
 
 function collapseSidebar() {

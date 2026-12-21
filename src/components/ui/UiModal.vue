@@ -4,7 +4,7 @@
       ref="root"
       v-bind="backdropAttrs"
       class="ui-modal-backdrop"
-      :class="[backdropClass, { 'is-sheet-active': isMobileSheet }]"
+      :class="[backdropClass, { 'is-sheet-active': isMobileSheet, 'is-sheet-entering': sheetEnterActive }]"
       :style="sheetDrag.backdropStyle.value"
       @click.self="onBackdropClick"
     >
@@ -14,16 +14,19 @@
         v-bind="$attrs"
         class="ui-modal"
         :class="{
+          'is-sheet-entering': sheetEnterActive,
           'is-sheet-dragging': sheetDrag.isActive.value,
           'has-winter-decor': showWinterDecor,
           'ui-modal--no-body-scroll': !bodyScroll,
         }"
+        :data-sheet-dragged="sheetDrag.hasDragged.value ? '' : undefined"
         :style="sheetDrag.sheetStyle.value"
         :role="role"
         aria-modal="true"
         :aria-label="label || undefined"
         :aria-labelledby="ariaLabelledby || undefined"
         :aria-describedby="ariaDescribedby || undefined"
+        @animationend="onSheetAnimationEnd"
         @keydown.esc="onEscapeKeydown"
       >
         <WinterDialogDecor v-if="showWinterDecor" />
@@ -45,7 +48,7 @@
     ref="root"
     v-bind="backdropAttrs"
     class="ui-modal-backdrop"
-    :class="[backdropClass, { 'is-sheet-active': isMobileSheet }]"
+    :class="[backdropClass, { 'is-sheet-active': isMobileSheet, 'is-sheet-entering': sheetEnterActive }]"
     :style="sheetDrag.backdropStyle.value"
     @click.self="onBackdropClick"
   >
@@ -55,16 +58,19 @@
       v-bind="$attrs"
       class="ui-modal"
       :class="{
+        'is-sheet-entering': sheetEnterActive,
         'is-sheet-dragging': sheetDrag.isActive.value,
         'has-winter-decor': showWinterDecor,
         'ui-modal--no-body-scroll': !bodyScroll,
       }"
+      :data-sheet-dragged="sheetDrag.hasDragged.value ? '' : undefined"
       :style="sheetDrag.sheetStyle.value"
       :role="role"
       aria-modal="true"
       :aria-label="label || undefined"
       :aria-labelledby="ariaLabelledby || undefined"
       :aria-describedby="ariaDescribedby || undefined"
+      @animationend="onSheetAnimationEnd"
       @keydown.esc="onEscapeKeydown"
     >
       <WinterDialogDecor v-if="showWinterDecor" />
@@ -83,7 +89,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { useBackHandler } from '../../composables/useBackHandler';
 import { useSheetDragPhysics } from '../../composables/useSheetDragPhysics';
@@ -141,6 +147,23 @@ const sheetDrag = useSheetDragPhysics({
   enabled: dragEnabled,
   onClose: () => emit('close'),
 });
+
+const sheetEnterActive = ref(true);
+
+function onSheetAnimationEnd(event: AnimationEvent): void {
+  if (event.target === dialogEl.value) {
+    sheetEnterActive.value = false;
+  }
+}
+
+watch(
+  () => sheetDrag.isActive.value || sheetDrag.hasDragged.value,
+  (interacted) => {
+    if (interacted) {
+      sheetEnterActive.value = false;
+    }
+  },
+);
 
 function onBackdropClick(): void {
   if (!props.dismissible) return;
@@ -278,6 +301,8 @@ defineExpose({ root, dialogEl, bodyEl });
   .ui-modal-backdrop {
     align-items: flex-end;
     padding: 0;
+  }
+  .ui-modal-backdrop.is-sheet-entering {
     animation: ui-modal-backdrop-fade 200ms cubic-bezier(0.32, 0.72, 0, 1);
   }
   .ui-modal {
@@ -290,6 +315,8 @@ defineExpose({ root, dialogEl, bodyEl });
     border-right: 0;
     padding: 0;
     overscroll-behavior: contain;
+  }
+  .ui-modal.is-sheet-entering {
     animation: ui-modal-sheet-enter 280ms cubic-bezier(0.32, 0.72, 0, 1);
   }
   .ui-modal-body {
@@ -316,6 +343,12 @@ defineExpose({ root, dialogEl, bodyEl });
     flex: none;
     position: relative;
     z-index: 1;
+    touch-action: none;
+  }
+  .ui-modal-grabber::after {
+    content: '';
+    position: absolute;
+    inset: -12px -48px;
   }
 }
 

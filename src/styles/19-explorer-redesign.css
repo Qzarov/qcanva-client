@@ -308,24 +308,30 @@ body.resizing * {
 }
 
 .sb-brand-mini {
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
   flex: none;
   background: var(--ui-glass-accent-tint), var(--ui-glass-accent-bg);
   border: 1px solid var(--ui-glass-accent-border);
   box-shadow: var(--ui-glass-accent-shadow);
-  color: var(--ui-glass-accent-text);
-  font-weight: 800;
-  font-size: 12.5px;
+  color: var(--ui-brand, var(--ui-glass-accent-text));
+  padding: 0;
   display: grid;
   place-items: center;
   cursor: pointer;
 }
 
+.sb-brand-logo {
+  width: 17px;
+  height: 17px;
+  display: block;
+  flex: none;
+}
+
 .explorer-sidebar .sb-title {
   font-weight: 700;
-  font-size: 13.5px;
+  font-size: 14.5px;
   letter-spacing: -0.01em;
   color: var(--ui-text);
   white-space: nowrap;
@@ -395,19 +401,21 @@ body.resizing * {
 
 .sb-home-btn {
   width: 100%;
-  height: 32px;
+  min-height: 38px;
+  height: auto;
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 9px;
-  margin-bottom: 6px;
+  gap: 8px;
+  padding: 7px 10px;
+  margin-bottom: 8px;
   border-radius: 9px;
   border: 1px solid var(--ui-glass-border);
   background: var(--ui-glass-btn-bg);
   box-shadow: var(--ui-glass-inset-highlight);
   color: var(--ui-text);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 14.5px;
+  line-height: 1.35;
   font-weight: 600;
   text-align: left;
   cursor: pointer;
@@ -441,19 +449,23 @@ body.resizing * {
 .explorer-unified-tree {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 3px;
 }
 
 .tree-row {
   display: flex;
   align-items: center;
-  height: 29px;
-  padding-right: 7px;
-  padding-left: calc(6px + var(--depth, 0) * 14px);
-  border-radius: 8px;
+  min-height: 36px;
+  height: auto;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  padding-right: 8px;
+  padding-left: calc(8px + var(--depth, 0) * 14px);
+  border-radius: 9px;
   color: var(--explorer-text-2);
-  font-size: 12.5px;
-  gap: 5px;
+  font-size: 14.5px;
+  line-height: 1.35;
+  gap: 7px;
   cursor: pointer;
   user-select: none;
   position: relative;
@@ -517,11 +529,11 @@ body.resizing * {
   align-items: center;
   grid-template-columns: none;
   justify-content: flex-start;
-  gap: 5px;
-  min-height: 30px;
-  height: 30px;
-  padding: 5px 8px 5px calc(10px + var(--depth, 0) * 14px);
-  border-radius: 8px;
+  gap: 7px;
+  min-height: 36px;
+  height: auto;
+  padding: 6px 8px 6px calc(10px + var(--depth, 0) * 14px);
+  border-radius: 9px;
 }
 
 .dashboard-sidebar.explorer-sidebar .tree-row.dashboard-sidebar-folder:hover:not(.is-disabled),
@@ -537,8 +549,9 @@ body.resizing * {
   display: flex;
   align-items: center;
   grid-template-columns: none;
-  min-height: 30px;
-  padding: 5px 8px 5px calc(10px + var(--depth, 0) * 14px);
+  min-height: 36px;
+  height: auto;
+  padding: 6px 8px 6px calc(10px + var(--depth, 0) * 14px);
   background: var(--ui-glass-accent-tint), var(--ui-glass-accent-bg);
   border-color: var(--ui-glass-accent-border);
   box-shadow: var(--ui-glass-accent-shadow);
@@ -597,7 +610,7 @@ body.resizing * {
 }
 
 .tree-meta {
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--explorer-muted);
   font-variant-numeric: tabular-nums;
   flex: none;
@@ -660,9 +673,10 @@ body.resizing * {
 
 .tree-row.is-more-row {
   color: var(--explorer-muted);
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 500;
-  height: 26px;
+  min-height: 32px;
+  height: auto;
 }
 
 .tree-row.is-more-row:hover {
@@ -1902,6 +1916,40 @@ body.resizing * {
     content: '';
     position: absolute;
     inset: -5px;
+  }
+
+  .explorer-unified-tree {
+    gap: 4px;
+  }
+
+  .sb-home-btn {
+    min-height: 44px;
+    padding: 9px 12px;
+    font-size: 15.5px;
+  }
+
+  .tree-row,
+  .dashboard-sidebar.explorer-sidebar .tree-row.dashboard-sidebar-folder,
+  .dashboard-sidebar.explorer-sidebar .tree-row.dashboard-sidebar-file,
+  .dashboard-sidebar.explorer-sidebar .tree-row.dashboard-sidebar-folder.active,
+  .dashboard-sidebar.explorer-sidebar .tree-row.dashboard-sidebar-file.active {
+    min-height: 44px;
+    padding-top: 9px;
+    padding-bottom: 9px;
+    font-size: 15.5px;
+    gap: 8px;
+  }
+
+  .tree-twisty,
+  .tree-spacer {
+    width: 24px;
+    height: 24px;
+  }
+
+  .tree-alb-share-btn,
+  .tree-row-more-btn {
+    width: 30px;
+    height: 30px;
   }
 }
 
