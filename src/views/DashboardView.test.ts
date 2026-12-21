@@ -537,7 +537,7 @@ describe('dashboard sidebar navigation', () => {
     await wrapper.get('[data-dashboard-folder="folder-b"]').trigger('click');
 
     expect((wrapper.vm as any).activeSection).toEqual({ kind: 'folder', folderId: 'folder-b' });
-    expect(wrapper.get('[data-headroom-bar]').text()).toContain('Target');
+    expect(wrapper.get('[data-headroom-bar] [data-s2-input]').attributes('placeholder')).toContain('Target');
     expect(wrapper.get('[data-dashboard-view="folder"]').text()).toContain('Doc 1');
   });
 
@@ -587,7 +587,7 @@ describe('dashboard sidebar navigation', () => {
     expect(wrapper.find('[data-dashboard-folder="folder-c"]').exists()).toBe(false);
     expect(vm.activeSection).toEqual({ kind: 'folder', folderId: 'folder-c' });
     expect(vm.selectedFolderId).toBe('folder-c');
-    expect(wrapper.get('[data-headroom-bar]').text()).toContain('Archive');
+    expect(wrapper.get('[data-headroom-bar] [data-s2-input]').attributes('placeholder')).toContain('Archive');
   });
 
   it('home is one feed: Recent, Folders, Shared, Interactive (with Public hidden by default), each capped with "Show all"', async () => {
@@ -888,7 +888,7 @@ describe('dashboard sidebar navigation', () => {
 
     expect(vm.selectedFolderId).toBe('folder-c');
     expect(vm.activeSection).toEqual({ kind: 'folder', folderId: 'folder-c' });
-    expect(wrapper.get('[data-headroom-bar]').text()).toContain('Archive');
+    expect(wrapper.get('[data-headroom-bar] [data-s2-input]').attributes('placeholder')).toContain('Archive');
   });
 
   it('does not render the old in-content folder navigation', async () => {
@@ -2210,7 +2210,7 @@ describe('DashboardView groups', () => {
       expect(wrapper.find('.folder-manager-top').exists()).toBe(false);
       expect(wrapper.find('.folder-back-button').exists()).toBe(false);
       expect(wrapper.find('[data-headroom-bar] [data-nav-back]').exists()).toBe(true);
-      expect(wrapper.get('[data-headroom-bar]').text()).toContain('Archive');
+      expect(wrapper.get('[data-headroom-bar] [data-s2-input]').attributes('placeholder')).toContain('Archive');
       expect(wrapper.find('[data-headroom-folder-menu]').exists()).toBe(false);
     });
 
@@ -2806,7 +2806,7 @@ describe('mobile Dashboard filters: Recent, folder counters, tag sheet', () => {
     expect(wrapper.findAll('.dashboard-recent-title').map((el) => el.text())).toEqual(['Tagged Item']);
   });
 
-  it('applies OR semantics across multiple selected tags in Recent', async () => {
+  it('applies AND semantics across multiple selected tags in Recent', async () => {
     vi.mocked(canvas.list).mockResolvedValueOnce({
       own: [
         { id: 'r-canvas-both', title: 'Both Tags', tags: [tagFixture('architecture'), tagFixture('dev')] },
@@ -2828,12 +2828,11 @@ describe('mobile Dashboard filters: Recent, folder counters, tag sheet', () => {
     vm.selectedTags = ['architecture', 'dev'];
     await nextTick();
 
-    // Matches on ANY selected tag, not all of them - "One Tag" (architecture
-    // only) shows up alongside "Both Tags"; "Neither Tag" still doesn't.
-    expect(wrapper.findAll('.dashboard-recent-title').map((el) => el.text())).toEqual(['Both Tags', 'One Tag']);
+    // Matches on ALL selected tags (AND narrowing) - only "Both Tags" matches.
+    expect(wrapper.findAll('.dashboard-recent-title').map((el) => el.text())).toEqual(['Both Tags']);
   });
 
-  it('lists every tag in the filter menu, selected or not, and toggles them there', async () => {
+  it('lists candidate tags with live counts in the filter menu and narrows them on selection', async () => {
     vi.mocked(canvas.list).mockResolvedValueOnce({
       own: [
         { id: 'r-canvas-a', title: 'A', tags: [tagFixture('architecture')] },
@@ -2852,18 +2851,28 @@ describe('mobile Dashboard filters: Recent, folder counters, tag sheet', () => {
     await wrapper.get('[data-headroom-bar] [data-testid="s2-filter-toggle"]').trigger('click');
     await nextTick();
     const chips = () => Array.from(document.body.querySelectorAll<HTMLButtonElement>('[data-testid="s2-filter-popover"] [data-s2-tag-chip]'));
-    expect(chips().map((el) => el.textContent?.trim())).toEqual(['architecture', 'dev']);
+    expect(chips().map((el) => el.getAttribute('data-s2-tag-chip'))).toEqual(['architecture', 'dev']);
+    expect(chips().map((el) => el.querySelector('[data-s2-tag-count]')?.textContent?.trim())).toEqual(['1', '1']);
     document.body.querySelector<HTMLButtonElement>('[data-s2-tag-chip="dev"]')?.click();
     await nextTick();
     expect(vm.selectedTags).toEqual(['dev']);
     expect(document.body.querySelector('[data-s2-tag-chip="dev"]')?.getAttribute('aria-pressed')).toBe('true');
-    // Both still listed: a selected tag does not hide the others.
-    expect(chips()).toHaveLength(2);
+    // Strict candidate-scoped AND narrowing keeps the selected tag (plus any co-occurring tags).
+    expect(chips().map((el) => el.getAttribute('data-s2-tag-chip'))).toEqual(['dev']);
     expect(wrapper.get('[data-headroom-bar] [data-testid="s2-filter-count"]').text()).toBe('1');
     await wrapper.get('[data-headroom-bar] [data-testid="s2-filter-toggle"]').trigger('click');
   });
 
-  it('filters by several types at once from the filter menu, with Files only in a folder, and resets', async () => {
+  it('filters by several candidate types at once from the filter menu, with Files only in a folder, and resets', async () => {
+    const { driveApi } = await import('../api/drive');
+    const itemsSpy = vi.spyOn(driveApi, 'getFolderItems').mockResolvedValue({
+      items: [
+        { id: 'df-zip', name: 'bundle.zip', kind: 'file', mime: 'application/zip', folderId: 'folder-a', sizeBytes: 100 } as any,
+      ],
+      nextCursor: null,
+    });
+    const thumbsSpy = vi.spyOn(driveApi, 'getThumbLinks').mockResolvedValue({ links: {} });
+
     const wrapper = mountDashboard();
     await flushPromises();
     const vm = wrapper.vm as any;
@@ -2873,13 +2882,13 @@ describe('mobile Dashboard filters: Recent, folder counters, tag sheet', () => {
     await trigger().trigger('click');
     await nextTick();
     const types = () => Array.from(document.body.querySelectorAll('[data-testid="s2-filter-popover"] [data-s2-type-chip]')).map((el) => el.getAttribute('data-s2-type-chip'));
-    expect(types()).toEqual(expect.arrayContaining(['canvas', 'html-document', 'text-document', 'interactive-template']));
+    expect(types()).toEqual(expect.arrayContaining(['folder', 'canvas', 'html']));
 
     document.body.querySelector<HTMLButtonElement>('[data-s2-type-chip="canvas"]')?.click();
     await nextTick();
-    document.body.querySelector<HTMLButtonElement>('[data-s2-type-chip="text-document"]')?.click();
+    document.body.querySelector<HTMLButtonElement>('[data-s2-type-chip="html"]')?.click();
     await nextTick();
-    expect(vm.contentTypes).toEqual(['canvas', 'text-document']);
+    expect(vm.contentTypes).toEqual(['canvas', 'html-document']);
     expect(vm.contentFilter).toBe('mixed');
     expect(vm.hasActiveFilter).toBe(true);
 
@@ -2892,8 +2901,8 @@ describe('mobile Dashboard filters: Recent, folder counters, tag sheet', () => {
     vm.contentFilter = 'html-document';
     expect(vm.contentTypes).toEqual(['html-document']);
 
-    // In a folder the menu offers its files too.
-    vm.selectFolder(vm.sidebarFolders[0].id);
+    // In a folder the menu offers its candidate Drive files too.
+    vm.selectFolder('folder-a');
     await flushPromises();
     if (!document.body.querySelector('[data-testid="s2-filter-popover"]')) {
       await trigger().trigger('click');
@@ -2901,6 +2910,8 @@ describe('mobile Dashboard filters: Recent, folder counters, tag sheet', () => {
     }
     expect(types()).toContain('file');
     await trigger().trigger('click');
+    itemsSpy.mockRestore();
+    thumbsSpy.mockRestore();
   });
 
   it('sorts Recent by the shared sortMode - title and updated, both directions', async () => {
@@ -3266,7 +3277,7 @@ describe('mobile Dashboard filters: Recent, folder counters, tag sheet', () => {
     await nextTick();
     expect(
       Array.from(document.body.querySelectorAll('[data-testid="s2-filter-popover"] [data-s2-tag-chip]'))
-        .some((el) => el.textContent?.trim() === 'nicheTag'),
+        .some((el) => el.getAttribute('data-s2-tag-chip') === 'nicheTag'),
     ).toBe(true);
     await wrapper.get('[data-headroom-bar] [data-testid="s2-filter-toggle"]').trigger('click');
 
