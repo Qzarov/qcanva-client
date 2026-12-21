@@ -1,0 +1,323 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
+import UiModal from '../ui/UiModal.vue';
+import type { DriveStorageMode } from '../../api/drive';
+import { useI18n, type MessageKey } from '../../composables/useI18n';
+import { useToast } from '../../composables/useToast';
+import { isDesktop } from '../../desktop/bridge';
+import { useLocalNode } from '../../desktop/useLocalNode';
+import { HUB_PLACE_ID, type CanReleaseResult, type StorageRow } from '../../storage-control/model';
+import { StorageControlError, useStorageControl } from '../../storage-control/useStorageControl';
+import CleanupMode from './CleanupMode.vue';
+import DevicePopover from './DevicePopover.vue';
+import StoragePlacePopover from './StoragePlacePopover.vue';
+import StorageTable from './StorageTable.vue';
+import ThisComputerPanel from './ThisComputerPanel.vue';
+
+const props = defineProps<{
+  /** `<kind>:<id>` of the row to scroll to; falls back to `?focus=` of the route. */
+  focus?: string | null;
+}>();
+
+const { t } = useI18n();
+const toast = useToast();
+const sc = useStorageControl();
+const node = useLocalNode();
+const route = (() => { try { return useRoute(); } catch { return null; } })();
+
+const desktop = isDesktop();
+const focusTarget = computed(() => {
+  if (props.focus) return props.focus;
+  const q = route?.query?.focus;
+  return typeof q === 'string' && q ? q : null;
+});
+
+const thisPlace = computed(() => sc.places.value.find((p) => p.isThisDevice) ?? null);
+/** Rules of «this computer» (ownership, free space, preview) apply only inside the desktop app. */
+const thisComputerId = computed(() => (desktop ? thisPlace.value?.id ?? null : null));
+
+const wantBytes = computed(() => {
+  const id = thisComputerId.value;
+  if (!id) return 0;
+  return sc.rows.value.reduce((sum, r) => sum + (r.places[id]?.mode === 'full' ? r.bytes : 0), 0);
+});
+const previewBytes = ref(0);
+
+/* ---------- popovers ---------- */
+type Pop = { kind: 'cell'; rowId: string; placeId: string } | { kind: 'device'; placeId: string };
+const pop = ref<Pop | null>(null);
+const popStyle = ref<Record<string, string>>({});
+const popEl = ref<HTMLElement | null>(null);
+const table = ref<InstanceType<typeof StorageTable> | null>(null);
+
+const popRow = computed<StorageRow | null>(() =>
+  pop.value?.kind === 'cell' ? sc.rows.value.find((r) => r.id === (pop.value as { rowId: string }).rowId) ?? null : null);
+const popPlace = computed(() => (pop.value ? sc.places.value.find((p) => p.id === pop.value!.placeId) ?? null : null));
+const popLabel = computed(() => (popPlace.value?.name ?? ''));
+
+function triggerFor(p: Pop): HTMLElement | null {
+  return p.kind === 'cell' ? table.value?.cellButton(p.rowId, p.placeId) ?? null : table.value?.deviceButton(p.placeId) ?? null;
+}
+function place(trigger: HTMLElement | null) {
+  const r = trigger?.getBoundingClientRect();
+  if (!r) { popStyle.value = {}; return; }
+  const w = 360;
+  const left = Math.min(Math.max(12, r.left), Math.max(12, window.innerWidth - w - 12));
+  const below = r.bottom + 6 + 320 < window.innerHeight;
+  popStyle.value = below ? { left: `${left}px`, top: `${r.bottom + 6}px` } : { left: `${left}px`, bottom: `${window.innerHeight - r.top + 6}px` };
+}
+async function openPop(next: Pop) {
+  if (pop.value && JSON.stringify(pop.value) === JSON.stringify(next)) { closePop(true); return; }
+  previewBytes.value = 0;
+  pop.value = next;
+  await nextTick();
+  place(triggerFor(next));
+}
+function closePop(restoreFocus: boolean) {
+  const prev = pop.value;
+  pop.value = null;
+  previewBytes.value = 0;
+  if (restoreFocus && prev) void nextTick(() => triggerFor(prev)?.focus());
+}
+function onPreview(bytes: number | null) {
+  previewBytes.value = bytes ?? 0;
+}
+function onDocClick(e: MouseEvent) {
+  if (!pop.value) return;
+  const target = e.target as Element | null;
+  if (target?.closest?.('[data-floating-popup], [data-cell-btn], [data-device-btn]')) return;
+  closePop(false);
+}
+function onDocKey(e: KeyboardEvent) {
+  if (e.key === 'Escape' && pop.value && !confirm.value) {
+    e.stopPropagation();
+    closePop(true);
+  }
+}
+function onViewportChange() {
+  if (pop.value) closePop(false);
+}
+onMounted(() => {
+  document.addEventListener('click', onDocClick);
+  document.addEventListener('keydown', onDocKey);
+  window.addEventListener('resize', onViewportChange);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener('click', onDocClick);
+  document.removeEventListener('keydown', onDocKey);
+  window.removeEventListener('resize', onViewportChange);
+});
+// A row or place that disappeared on refresh closes its popover; a normal refresh leaves it (and focus) alone.
+watch([popRow, popPlace], () => {
+  if (pop.value?.kind === 'cell' && (!popRow.value || !popPlace.value)) closePop(false);
+  if (pop.value?.kind === 'device' && !popPlace.value) closePop(false);
+});
+
+/* ---------- changing a mode ---------- */
+const message = ref<string | null>(null);
+interface Confirm {
+  rowId: string;
+  placeId: string;
+  mode: DriveStorageMode;
+  kind: 'warn' | 'unknown';
+  offline: string[];
+}
+const confirm = ref<Confirm | null>(null);
+const busy = ref(false);
+
+function rowTitle(row: StorageRow): string {
+  return row.kind === 'root_files' ? t('cupRootFiles') : row.name;
+}
+function say(text: string) {
+  message.value = text;
+  toast.show(text, 'error', 6500, { key: 'storage-control' });
+}
+
+async function apply(rowId: string, placeId: string, mode: DriveStorageMode, confirmed: boolean) {
+  if (busy.value) return;
+  const p = sc.places.value.find((x) => x.id === placeId);
+  // A release is never offered or executed on this computer unless the service is confirmed as own.
+  if (p?.isThisDevice && desktop && mode !== 'full' && node.ownership.value !== 'own') {
+    say(t('qcOptNotOwn'));
+    return;
+  }
+  busy.value = true;
+  message.value = null;
+  try {
+    const res = await sc.setMode(rowId, placeId, mode, confirmed ? { confirmed: true } : undefined);
+    const row = sc.rows.value.find((r) => r.id === rowId);
+    const state = mode === 'full' ? t('qcModeStored') : mode === 'on_demand' ? t('qcModeOnDemand') : t('qcModeHidden');
+    toast.show(
+      t('qcSaved').replace('{row}', row ? rowTitle(row) : '').replace('{place}', p?.name ?? '').replace('{state}', state),
+      'success',
+      6500,
+      { key: 'storage-control', action: { label: t('qcUndo'), onClick: () => { void res.undo().catch((e: unknown) => handleError(e, rowId, placeId, mode)); } } },
+    );
+  } catch (err) {
+    handleError(err, rowId, placeId, mode, confirmed);
+  } finally {
+    busy.value = false;
+  }
+}
+
+function handleError(err: unknown, rowId: string, placeId: string, mode: DriveStorageMode, confirmed = true) {
+  if (err instanceof StorageControlError) {
+    const keys: Partial<Record<StorageControlError['code'], MessageKey>> = {
+      last_copy: 'qcErrLast',
+      changed_elsewhere: 'qcErrChanged',
+      policy_unknown: 'qcErrPolicy',
+      account_changed: 'qcErrAccount',
+    };
+    if (err.code === 'unknown_copies' && !confirmed) {
+      confirm.value = { rowId, placeId, mode, kind: 'unknown', offline: [] };
+      return;
+    }
+    if (err.code === 'changed_elsewhere') void sc.refresh();
+    const key = keys[err.code];
+    say(key ? t(key) : t('qcErrOther').replace('{msg}', err.message));
+    return;
+  }
+  say(t('qcErrOther').replace('{msg}', err instanceof Error ? err.message : String(err)));
+}
+
+function onChoose(payload: { mode: DriveStorageMode; check: CanReleaseResult | null }) {
+  const p = pop.value;
+  if (!p || p.kind !== 'cell') return;
+  const { rowId, placeId } = p;
+  const { mode, check } = payload;
+  closePop(true);
+  if (check && check.ok === 'warn') {
+    confirm.value = { rowId, placeId, mode, kind: 'warn', offline: check.offline };
+    return;
+  }
+  if (check && check.ok === false && check.why === 'unknown') {
+    confirm.value = { rowId, placeId, mode, kind: 'unknown', offline: [] };
+    return;
+  }
+  void apply(rowId, placeId, mode, false);
+}
+
+function closeConfirm() {
+  const c = confirm.value;
+  confirm.value = null;
+  if (c) void nextTick(() => table.value?.cellButton(c.rowId, c.placeId)?.focus());
+}
+function confirmGo() {
+  const c = confirm.value;
+  if (!c) return;
+  confirm.value = null;
+  // `warn` is asked here and sent plain; `unknown` is the confirmed path of the hook.
+  void apply(c.rowId, c.placeId, c.mode, c.kind === 'unknown');
+  void nextTick(() => table.value?.cellButton(c.rowId, c.placeId)?.focus());
+}
+const confirmText = computed(() => {
+  const c = confirm.value;
+  if (!c) return '';
+  return c.kind === 'unknown' ? t('qcUnknownConfirm') : t('qcWarnOffline').replace('{names}', c.offline.join(', '));
+});
+const confirmRowPlace = computed(() => {
+  const c = confirm.value;
+  const row = c ? sc.rows.value.find((r) => r.id === c.rowId) : null;
+  const p = c ? sc.places.value.find((x) => x.id === c.placeId) : null;
+  return row && p ? t('qcPopTitle').replace('{row}', rowTitle(row)).replace('{place}', p.name) : '';
+});
+
+const narrowHint = ref(false);
+function updateNarrow() {
+  narrowHint.value = typeof window !== 'undefined' && window.innerWidth <= 640;
+}
+onMounted(() => { updateNarrow(); window.addEventListener('resize', updateNarrow); });
+onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
+</script>
+
+<template>
+  <div class="sc" data-storage-control>
+    <CleanupMode v-if="desktop" part="bar" />
+
+    <ThisComputerPanel v-if="desktop" :want-bytes="wantBytes" :preview-bytes="previewBytes" />
+
+    <section class="map" aria-labelledby="sc-map-title">
+      <h2 id="sc-map-title" class="map-h">{{ t('qcMapTitle') }}</h2>
+      <p class="hint" data-map-hint>{{ narrowHint ? t('qcMapHintNarrow') : t('qcMapHint') }}</p>
+
+      <p v-if="message" class="msg" role="status" data-sc-message>{{ message }}</p>
+
+      <div v-if="sc.loading.value && !sc.rows.value.length" class="state" data-sc-loading>{{ t('qcMapLoading') }}</div>
+      <div v-else-if="sc.error.value && !sc.rows.value.length" class="state err" data-sc-error>
+        {{ t('qcMapError') }}: {{ sc.error.value }}
+        <button type="button" class="btn" @click="sc.refresh()">{{ t('tryAgainNote') }}</button>
+      </div>
+      <div v-else-if="!sc.rows.value.length" class="state" data-sc-empty>{{ t('qcMapEmpty') }}</div>
+      <StorageTable
+        v-else
+        ref="table"
+        :rows="sc.rows.value"
+        :places="sc.places.value"
+        :quota="sc.quota.value"
+        :focus-target="focusTarget"
+        @cell="openPop({ kind: 'cell', rowId: $event.rowId, placeId: $event.placeId })"
+        @device="openPop({ kind: 'device', placeId: $event.placeId })"
+      />
+
+      <p class="keep" data-map-keep>{{ t('qcMapKeep') }}</p>
+    </section>
+
+    <div
+      v-if="pop && popPlace && (pop.kind === 'device' || popRow)"
+      ref="popEl"
+      class="fp"
+      role="dialog"
+      :aria-label="popLabel"
+      data-floating-popup
+      data-sc-popover
+      :style="popStyle"
+    >
+      <DevicePopover v-if="pop.kind === 'device'" :place="popPlace" :quota="sc.quota.value" />
+      <StoragePlacePopover
+        v-else-if="popRow && popPlace.id !== HUB_PLACE_ID"
+        :row="popRow"
+        :place="popPlace"
+        :free-bytes="thisComputerId === popPlace.id ? (node.disk.value?.free ?? null) : null"
+        :ownership="node.ownership.value"
+        :is-this-computer="thisComputerId === popPlace.id"
+        @choose="onChoose"
+        @preview="onPreview"
+      />
+    </div>
+
+    <UiModal v-if="confirm" :label="t('qcWarnTitle')" @close="closeConfirm">
+      <div class="dlg" data-sc-confirm :data-confirm-kind="confirm.kind">
+        <h2 class="dlg-h">{{ t('qcWarnTitle') }}</h2>
+        <p class="dlg-s">{{ confirmRowPlace }}</p>
+        <p class="dlg-t" data-sc-confirm-text>{{ confirmText }}</p>
+        <div class="dlg-a">
+          <button type="button" class="btn" data-sc-confirm-cancel autofocus @click="closeConfirm">{{ t('qcConfirmCancel') }}</button>
+          <button type="button" class="btn danger" data-sc-confirm-go @click="confirmGo">{{ t('qcConfirmGo') }}</button>
+        </div>
+      </div>
+    </UiModal>
+  </div>
+</template>
+
+<style scoped>
+.sc { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.map { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.map-h { margin: 0; font-size: 16px; font-weight: 600; }
+.hint, .keep { margin: 0; font-size: 13px; color: var(--ui-text-muted); line-height: 1.45; }
+.msg { margin: 0; font-size: 13.5px; color: var(--ui-danger-foreground); }
+.state { padding: 20px; text-align: center; color: var(--ui-text-muted); font-size: 14px; }
+.state.err { color: var(--ui-danger-foreground); }
+.btn { min-height: 40px; padding: 8px 14px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--ui-border); background: var(--ui-surface-subtle); color: var(--ui-text); font: inherit; font-size: 14px; cursor: pointer; }
+.btn.danger { border-color: var(--ui-danger); color: var(--ui-danger-foreground); }
+.btn:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
+.fp { position: fixed; z-index: var(--z-popover, 600); border-radius: var(--radius-md, 12px); border: 1px solid var(--ui-border); background: var(--ui-surface-elevated, var(--ui-surface-subtle)); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.3); color: var(--ui-text); max-height: 80vh; overflow: auto; }
+.dlg { display: flex; flex-direction: column; gap: 10px; padding: 20px; max-width: 440px; }
+.dlg-h { margin: 0; font-size: 18px; }
+.dlg-s { margin: 0; font-size: 13px; color: var(--ui-text-muted); }
+.dlg-t { margin: 0; font-size: 14.5px; line-height: 1.5; }
+.dlg-a { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+@media (max-width: 760px) {
+  .fp { left: 0 !important; right: 0; top: auto !important; bottom: 0 !important; border-radius: 16px 16px 0 0; }
+}
+</style>

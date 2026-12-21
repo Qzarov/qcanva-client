@@ -1,0 +1,225 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { Cloud, Folder, House, Images, Laptop, Server, Smartphone } from '@lucide/vue';
+import { useI18n } from '../../composables/useI18n';
+import { HUB_PLACE_ID, type StorageRow } from '../../storage-control/model';
+import type { StoragePlace, StorageQuota } from '../../storage-control/useStorageControl';
+import { formatBytes } from '../../utils/deviceStatus';
+import { placeStateLabel } from './labels';
+
+const props = defineProps<{
+  rows: StorageRow[];
+  places: StoragePlace[];
+  quota: StorageQuota | null;
+  /** `?focus=<kind>:<id>`: scrolls to this row and focuses it. */
+  focusTarget?: string | null;
+}>();
+
+const emit = defineEmits<{
+  cell: [payload: { rowId: string; placeId: string }];
+  device: [payload: { placeId: string }];
+}>();
+
+const { t } = useI18n();
+
+const esc = (s: string): string => (typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(s) : s.replace(/["\\]/g, '\\$&'));
+
+const selectedPlaceId = ref<string | null>(null);
+const effectiveSelected = computed(() => {
+  const ids = props.places.filter((p) => p.id !== HUB_PLACE_ID).map((p) => p.id);
+  if (selectedPlaceId.value && ids.includes(selectedPlaceId.value)) return selectedPlaceId.value;
+  return props.places.find((p) => p.isThisDevice)?.id ?? ids[0] ?? null;
+});
+
+const gridStyle = computed(() => ({ '--cols': String(props.places.length) }));
+
+function rowName(row: StorageRow): string {
+  return row.kind === 'root_files' ? t('cupRootFiles') : row.name;
+}
+function placeIcon(p: StoragePlace) {
+  if (p.kind === 'hub') return Server;
+  if (p.kind === 'pc') return Laptop;
+  if (p.kind === 'phone') return Smartphone;
+  if (p.kind === 'home') return House;
+  return Cloud;
+}
+function cellLabel(row: StorageRow, p: StoragePlace): string {
+  return placeStateLabel(row.places[p.id], p.id === HUB_PLACE_ID, t);
+}
+function cellAria(row: StorageRow, p: StoragePlace): string {
+  return t('qcCellLabel')
+    .replace('{row}', rowName(row))
+    .replace('{place}', p.name)
+    .replace('{state}', cellLabel(row, p));
+}
+function cellClass(row: StorageRow, p: StoragePlace): string {
+  const place = row.places[p.id];
+  return place && (p.id === HUB_PLACE_ID || place.known) ? `s-${place.state}` : 's-unknown';
+}
+function selectPlace(id: string) {
+  selectedPlaceId.value = id;
+}
+
+/* ---- keyboard: arrows move between cells ---- */
+const gridEl = ref<HTMLElement | null>(null);
+function onGridKey(e: KeyboardEvent) {
+  if (!e.key.startsWith('Arrow')) return;
+  const cur = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-cell-btn]');
+  if (!cur || !gridEl.value) return;
+  const rows = Array.from(gridEl.value.querySelectorAll<HTMLElement>('[data-row]'))
+    .map((r) => Array.from(r.querySelectorAll<HTMLElement>('[data-cell-btn]'))
+      .filter((b) => { const c = b.closest('.c'); return !c || getComputedStyle(c).display !== 'none'; }));
+  const y = rows.findIndex((r) => r.includes(cur));
+  if (y < 0) return;
+  const x = rows[y]!.indexOf(cur);
+  const next = e.key === 'ArrowRight' ? rows[y]![x + 1]
+    : e.key === 'ArrowLeft' ? rows[y]![x - 1]
+      : e.key === 'ArrowDown' ? rows[y + 1]?.[x]
+        : rows[y - 1]?.[x];
+  if (next) {
+    e.preventDefault();
+    next.focus();
+  }
+}
+
+/* ---- ?focus= ---- */
+let focusedFor: string | null = null;
+async function applyFocus() {
+  const target = props.focusTarget;
+  if (!target || focusedFor === target || !props.rows.length) return;
+  const row = props.rows.find((r) => r.id === target);
+  if (!row) return;
+  focusedFor = target;
+  await nextTick();
+  const el = gridEl.value?.querySelector<HTMLElement>(`[data-row-name="${esc(row.id)}"]`);
+  if (!el) return;
+  if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center' });
+  el.focus({ preventScroll: true });
+}
+onMounted(applyFocus);
+watch(() => [props.focusTarget, props.rows.length], applyFocus);
+watch(() => props.focusTarget, () => { focusedFor = null; });
+
+defineExpose({ cellButton: (rowId: string, placeId: string) =>
+  gridEl.value?.querySelector<HTMLElement>(`[data-cell-btn="${esc(rowId)}|${esc(placeId)}"]`) ?? null,
+deviceButton: (placeId: string) =>
+  gridEl.value?.querySelector<HTMLElement>(`[data-device-btn="${esc(placeId)}"]`) ?? null });
+</script>
+
+<template>
+  <div class="tbl-wrap">
+    <div class="chips" role="group" :aria-label="t('qcDevicePicker')" data-device-chips>
+      <button
+        v-for="p in places.filter((x) => x.id !== HUB_PLACE_ID)"
+        :key="p.id"
+        type="button"
+        class="chip"
+        :aria-pressed="p.id === effectiveSelected"
+        :data-chip="p.id"
+        @click="selectPlace(p.id)"
+      >
+        <component :is="placeIcon(p)" :size="16" aria-hidden="true" />{{ p.name }}
+      </button>
+    </div>
+
+    <div ref="gridEl" class="grid" role="table" :aria-label="t('qcMapTitle')" :style="gridStyle" data-storage-table @keydown="onGridKey">
+      <div class="r hd" role="row">
+        <div class="c name" role="columnheader">{{ t('qcColName') }}</div>
+        <div
+          v-for="p in places"
+          :key="p.id"
+          class="c"
+          :class="{ sel: p.id === effectiveSelected, hub: p.id === HUB_PLACE_ID }"
+          role="columnheader"
+          :data-col="p.id"
+        >
+          <button type="button" class="dev" :data-device-btn="p.id" aria-haspopup="dialog" @click="emit('device', { placeId: p.id })">
+            <component :is="placeIcon(p)" :size="18" aria-hidden="true" />
+            <b>{{ p.name }}</b>
+            <small v-if="p.isThisDevice" data-this-device-tag>{{ t('qcThisDevice') }}</small>
+            <small v-else-if="p.id === HUB_PLACE_ID && quota" data-quota>{{ t('qcQuotaUsed').replace('{used}', formatBytes(quota.usedBytes)).replace('{limit}', formatBytes(quota.limitBytes)) }}</small>
+            <small v-else :class="p.online ? 'on' : 'off'">{{ p.online ? t('qcOnlineShort') : t('qcOfflineShort') }}</small>
+          </button>
+        </div>
+      </div>
+
+      <div v-for="row in rows" :key="row.id" class="r" role="row" :data-row="row.id">
+        <div class="c name" role="rowheader">
+          <component :is="row.kind === 'album' ? Images : Folder" :size="18" aria-hidden="true" class="ico" />
+          <span class="nm" tabindex="-1" :data-row-name="row.id">
+            <b>{{ rowName(row) }}</b>
+            <small>
+              {{ formatBytes(row.bytes) }}
+              <template v-if="row.kind === 'album'"> · {{ t('qcAlbumTag') }}</template>
+              <span v-if="row.unsafe === true" class="one" data-only-one> · {{ t('qcOnlyOne') }}</span>
+            </small>
+          </span>
+        </div>
+        <div
+          v-for="p in places"
+          :key="p.id"
+          class="c"
+          :class="{ sel: p.id === effectiveSelected, hub: p.id === HUB_PLACE_ID }"
+          role="cell"
+        >
+          <span v-if="p.id === HUB_PLACE_ID" class="tok ro" :class="cellClass(row, p)" :aria-label="cellAria(row, p)" data-hub-cell>
+            <span class="l">{{ cellLabel(row, p) }}</span>
+          </span>
+          <button
+            v-else
+            type="button"
+            class="tok"
+            :class="cellClass(row, p)"
+            :aria-label="cellAria(row, p)"
+            aria-haspopup="dialog"
+            :data-cell-btn="`${row.id}|${p.id}`"
+            @click="emit('cell', { rowId: row.id, placeId: p.id })"
+          >
+            <span class="v" aria-hidden="true"><i :style="{ transform: `scaleY(${row.places[p.id]?.state === 'stored' ? 1 : row.places[p.id]?.state === 'partial' ? 0.5 : (row.places[p.id]?.percent ?? 0) / 100})` }" /></span>
+            <span class="l">{{ cellLabel(row, p) }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.tbl-wrap { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.chips { display: none; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 12px; border-radius: 20px; border: 1px solid var(--ui-border); background: transparent; color: var(--ui-text); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.chip[aria-pressed='true'] { background: var(--ui-glass-accent-bg, var(--ui-surface-subtle)); border-color: var(--ui-glass-accent-border, var(--ui-text)); }
+.chip:focus-visible, .dev:focus-visible, .tok:focus-visible, .nm:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
+.grid { overflow-x: auto; border: 1px solid var(--ui-border); border-radius: var(--radius-md, 12px); background: var(--ui-surface-subtle); }
+.r { display: grid; grid-template-columns: minmax(190px, 1.5fr) repeat(var(--cols), minmax(128px, 1fr)); min-width: min-content; border-bottom: 1px solid var(--ui-border); }
+.r:last-child { border-bottom: 0; }
+.c { padding: 8px 10px; display: flex; align-items: center; min-width: 0; }
+.c.name { position: sticky; left: 0; z-index: var(--z-surface-decor, 7); gap: 10px; background: var(--ui-surface-subtle); border-right: 1px solid var(--ui-border); }
+.hd .c { padding-top: 10px; padding-bottom: 10px; }
+.ico { flex: none; color: var(--ui-text-muted); }
+.nm { display: flex; flex-direction: column; min-width: 0; border-radius: 4px; }
+.nm b { font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nm small { font-size: 12px; color: var(--ui-text-muted); font-variant-numeric: tabular-nums; }
+.one { color: var(--ui-warning-foreground, var(--ui-warning)); }
+.dev { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-height: 40px; padding: 4px 6px; border: 0; border-radius: var(--radius-sm, 8px); background: none; color: var(--ui-text); font: inherit; text-align: left; cursor: pointer; max-width: 100%; }
+.dev b { font-size: 13.5px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev small { font-size: 12px; color: var(--ui-text-muted); }
+.dev small.off { color: var(--ui-warning-foreground, var(--ui-warning)); }
+.tok { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 8px; border: 1px solid transparent; border-radius: var(--radius-sm, 8px); background: none; color: var(--ui-text); font: inherit; font-size: 13.5px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.tok.ro { cursor: default; color: var(--ui-text-secondary, var(--ui-text-muted)); }
+.tok:hover:not(.ro) { border-color: var(--ui-border); background: var(--ui-surface-elevated, transparent); }
+.v { width: 6px; height: 20px; border-radius: 3px; border: 1px solid var(--ui-text-muted); display: inline-flex; align-items: flex-end; overflow: hidden; flex: none; }
+.v i { display: block; width: 100%; height: 100%; background: var(--ui-success); transform-origin: bottom; }
+.s-loading .v i, .s-queued .v i { background: var(--ui-info); }
+.s-unknown { color: var(--ui-text-muted); }
+.s-on_demand, .s-hidden { color: var(--ui-text-muted); }
+@media (max-width: 640px) {
+  .chips { display: flex; }
+  .r { grid-template-columns: minmax(150px, 1fr) minmax(120px, 0.8fr); }
+  .c:not(.name):not(.sel) { display: none; }
+  .hd .c.hub, .c.hub { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v i { transition: none; }
+}
+</style>

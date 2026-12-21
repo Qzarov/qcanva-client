@@ -1,0 +1,152 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue';
+import type { DriveStorageMode } from '../../api/drive';
+import { useI18n, type MessageKey } from '../../composables/useI18n';
+import { canRelease, type CanReleaseResult, type StorageRow } from '../../storage-control/model';
+import type { StoragePlace } from '../../storage-control/useStorageControl';
+import { formatBytes } from '../../utils/deviceStatus';
+import type { LocalNodeOwnership } from '../../desktop/types';
+
+const props = defineProps<{
+  row: StorageRow;
+  place: StoragePlace;
+  /** Free bytes on this computer's disk; null when unknown or when this is another device. */
+  freeBytes: number | null;
+  ownership: LocalNodeOwnership;
+  /** Whether the app controls this place as «this computer» (ownership rules apply). */
+  isThisComputer: boolean;
+}>();
+
+const emit = defineEmits<{
+  choose: [payload: { mode: DriveStorageMode; check: CanReleaseResult | null }];
+  /** Bytes the option would add (negative: free) on this computer, null when no longer previewing. */
+  preview: [bytes: number | null];
+}>();
+
+const { t } = useI18n();
+const root = ref<HTMLElement | null>(null);
+
+const cell = computed(() => props.row.places[props.place.id]);
+const haveBytes = computed(() => cell.value?.haveBytes ?? 0);
+const haveFiles = computed(() => cell.value?.haveFiles ?? 0);
+const current = computed<DriveStorageMode | null>(() => (cell.value?.known ? cell.value.mode : null));
+const rowTitle = computed(() => (props.row.kind === 'root_files' ? t('cupRootFiles') : props.row.name));
+
+interface Option {
+  mode: DriveStorageMode;
+  title: string;
+  hint: string;
+  disabled: boolean;
+  check: CanReleaseResult | null;
+}
+
+const options = computed<Option[]>(() => {
+  const own = !props.isThisComputer || props.ownership === 'own';
+  const modes: Array<[DriveStorageMode, MessageKey]> = [
+    ['full', 'qcOptFull'],
+    ['on_demand', 'qcOptOnDemand'],
+    ['none', 'qcOptHidden'],
+  ];
+  return modes.map(([mode, titleKey]) => {
+    if (mode === 'full') {
+      const need = Math.max(0, props.row.bytes - haveBytes.value);
+      const noSpace = props.freeBytes !== null && need > props.freeBytes;
+      return {
+        mode,
+        title: t(titleKey),
+        hint: noSpace
+          ? t('qcOptFullNoSpace').replace('{need}', formatBytes(need)).replace('{free}', formatBytes(Math.max(0, props.freeBytes ?? 0)))
+          : t('qcOptFullHint').replace('{size}', formatBytes(props.row.bytes)),
+        disabled: noSpace,
+        check: null,
+      };
+    }
+    // Anything below «Хранится» drops copied files from this place: that is a release.
+    const releases = haveFiles.value > 0 || cell.value?.haveFiles === null;
+    const check = releases ? canRelease(props.row, props.place.id) : null;
+    let disabled = false;
+    let hint: string;
+    if (check && check.ok === false && check.why === 'last_copy') {
+      disabled = true;
+      hint = t('qcOptLast');
+    } else if (releases && !own) {
+      disabled = true;
+      hint = t('qcOptNotOwn');
+    } else if (releases && haveBytes.value > 0) {
+      hint = t(mode === 'on_demand' ? 'qcOptOnDemandFrees' : 'qcOptHiddenFrees').replace('{size}', formatBytes(haveBytes.value));
+    } else {
+      hint = t(mode === 'on_demand' ? 'qcOptOnDemandHint' : 'qcOptHiddenHint');
+    }
+    return { mode, title: t(titleKey), hint, disabled, check };
+  });
+});
+
+function previewFor(o: Option): number | null {
+  if (!props.isThisComputer) return null;
+  if (o.mode === 'full') return Math.max(0, props.row.bytes - haveBytes.value);
+  return -haveBytes.value;
+}
+function onPreview(o: Option | null) {
+  emit('preview', o && !o.disabled ? previewFor(o) : null);
+}
+function pick(o: Option) {
+  if (o.disabled || o.mode === current.value) return;
+  emit('choose', { mode: o.mode, check: o.check });
+}
+
+function onKey(e: KeyboardEvent) {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const items = Array.from(root.value?.querySelectorAll<HTMLElement>('[role="radio"]:not([disabled])') ?? []);
+  if (!items.length) return;
+  e.preventDefault();
+  const i = items.indexOf(document.activeElement as HTMLElement);
+  items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+}
+
+onMounted(() => {
+  const el = root.value?.querySelector<HTMLElement>('[aria-checked="true"]:not([disabled])')
+    ?? root.value?.querySelector<HTMLElement>('[role="radio"]:not([disabled])');
+  el?.focus({ preventScroll: true });
+});
+</script>
+
+<template>
+  <div ref="root" class="pp" data-place-popover @keydown="onKey" @pointerleave="onPreview(null)">
+    <h3 class="pp-h" data-pp-title>{{ t('qcPopTitle').replace('{row}', rowTitle).replace('{place}', place.name) }}</h3>
+    <div role="radiogroup" :aria-label="rowTitle" class="opts">
+      <button
+        v-for="o in options"
+        :key="o.mode"
+        type="button"
+        class="opt"
+        role="radio"
+        :aria-checked="o.mode === current"
+        :disabled="o.disabled"
+        :data-opt="o.mode"
+        @click="pick(o)"
+        @pointerenter="onPreview(o)"
+        @focus="onPreview(o)"
+        @blur="onPreview(null)"
+      >
+        <b>{{ o.title }}</b>
+        <small :data-opt-hint="o.mode">{{ o.hint }}</small>
+      </button>
+    </div>
+    <p v-if="cell?.mode && row.places[place.id]?.state === 'partial'" class="foot" data-pp-partial>{{ t('qcPopPartial') }}</p>
+    <p v-if="!place.online" class="foot" data-pp-offline>{{ t('qcPopOffline') }}</p>
+  </div>
+</template>
+
+<style scoped>
+.pp { display: flex; flex-direction: column; gap: 8px; padding: 12px; min-width: 280px; max-width: 360px; }
+.pp-h { margin: 0; font-size: 14px; font-weight: 600; }
+.opts { display: flex; flex-direction: column; gap: 4px; }
+.opt { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; min-height: 52px; padding: 8px 12px; border-radius: var(--radius-sm, 8px); border: 1px solid transparent; background: none; color: var(--ui-text); font: inherit; text-align: left; cursor: pointer; }
+.opt b { font-size: 14px; font-weight: 600; }
+.opt small { font-size: 12.5px; color: var(--ui-text-muted); line-height: 1.35; }
+.opt:hover:not(:disabled) { background: var(--ui-surface-subtle); }
+.opt[aria-checked='true'] { border-color: var(--ui-glass-accent-border, var(--ui-text-muted)); background: var(--ui-glass-accent-bg, var(--ui-surface-subtle)); }
+.opt:disabled { opacity: 0.55; cursor: not-allowed; }
+.opt:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 1px; }
+.foot { margin: 0; padding: 0 4px; font-size: 12.5px; color: var(--ui-text-muted); }
+</style>
