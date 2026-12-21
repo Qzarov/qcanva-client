@@ -121,12 +121,26 @@ mod unix_impl {
 
     const ACK_TIMEOUT: Duration = Duration::from_secs(5);
     const FALLBACK_STATUS_TIMEOUT: Duration = Duration::from_secs(5);
+    const MAX_LINE_BYTES: usize = 8 * 1024 * 1024;
 
     pub(super) fn request_with_timeout(
         sock: &Path,
         req: &Value,
         timeout: Duration,
     ) -> Result<Value, AgentError> {
+        let io_slice = timeout.min(DEFAULT_READ_TIMEOUT);
+        request_inner(sock, req, timeout, None, io_slice)
+    }
+
+    fn request_inner(
+        sock: &Path,
+        req: &Value,
+        timeout: Duration,
+        stop: Option<&(Mutex<bool>, Condvar)>,
+        io_slice: Duration,
+    ) -> Result<Value, AgentError> {
+        let deadline = Instant::now() + timeout;
+
         let mut stream = UnixStream::connect(sock).map_err(|err| match err.kind() {
             ErrorKind::NotFound | ErrorKind::ConnectionRefused => {
                 AgentError::new("not_running", "qspace-agent service is not running")
@@ -134,10 +148,11 @@ mod unix_impl {
             _ => AgentError::new("io_error", format!("failed to connect to service: {err}")),
         })?;
 
-        stream.set_read_timeout(Some(timeout)).map_err(|err| {
+        let slice = io_slice.max(Duration::from_millis(1));
+        stream.set_read_timeout(Some(slice)).map_err(|err| {
             AgentError::new("io_error", format!("set_read_timeout failed: {err}"))
         })?;
-        stream.set_write_timeout(Some(timeout)).map_err(|err| {
+        stream.set_write_timeout(Some(slice)).map_err(|err| {
             AgentError::new("io_error", format!("set_write_timeout failed: {err}"))
         })?;
 
@@ -145,19 +160,45 @@ mod unix_impl {
             .map_err(|err| AgentError::new("invalid_request", format!("serialize error: {err}")))?;
         line.push('\n');
 
-        stream.write_all(line.as_bytes()).map_err(map_io_err)?;
-        stream.flush().map_err(map_io_err)?;
+        write_all_interruptible(&mut stream, line.as_bytes(), stop, deadline).map_err(|err| {
+            match err {
+                WriteErr::Stopped => AgentError::new("stopped", "request cancelled"),
+                WriteErr::TimedOut => {
+                    AgentError::new("timeout", "request to qspace-agent service timed out")
+                }
+                WriteErr::Io(e) => map_io_err(e),
+            }
+        })?;
 
         let mut reader = BufReader::new(stream);
-        let mut reply = String::new();
-        let n = reader.read_line(&mut reply).map_err(map_io_err)?;
-        if n == 0 {
-            return Err(AgentError::new("io_error", "unexpected EOF from service"));
-        }
+        let bytes = match read_line_bytes(&mut reader, stop, Some(deadline)) {
+            LineRead::Line(b) => b,
+            LineRead::TooLong => {
+                return Err(AgentError::new(
+                    "bad_reply",
+                    "service reply exceeded 8 MiB line limit",
+                ));
+            }
+            LineRead::TimedOut => {
+                return Err(AgentError::new(
+                    "timeout",
+                    "request to qspace-agent service timed out",
+                ));
+            }
+            LineRead::Stopped => {
+                return Err(AgentError::new("stopped", "request cancelled"));
+            }
+            LineRead::Eof => {
+                return Err(AgentError::new("io_error", "unexpected EOF from service"));
+            }
+            LineRead::Error(err) => return Err(map_io_err(err)),
+        };
 
-        let val: Value = serde_json::from_str(reply.trim()).map_err(|err| {
-            AgentError::new("invalid_response", format!("invalid JSON reply: {err}"))
-        })?;
+        let text = String::from_utf8(bytes)
+            .map_err(|_| AgentError::new("bad_reply", "service reply is not valid UTF-8"))?;
+
+        let val: Value = serde_json::from_str(text.trim())
+            .map_err(|err| AgentError::new("bad_reply", format!("invalid JSON reply: {err}")))?;
 
         if val.get("ok").and_then(Value::as_bool) == Some(false) {
             let msg = val
@@ -241,27 +282,37 @@ mod unix_impl {
             return false;
         };
 
-        if stream.set_read_timeout(Some(config.read_timeout)).is_err()
-            || stream.set_write_timeout(Some(ACK_TIMEOUT)).is_err()
+        let slice = config.read_timeout.max(Duration::from_millis(1));
+        if stream.set_read_timeout(Some(slice)).is_err()
+            || stream.set_write_timeout(Some(slice)).is_err()
         {
             return false;
         }
 
         let sub_req = "{\"cmd\":\"subscribe\",\"snapshot\":true}\n";
-        if stream.write_all(sub_req.as_bytes()).is_err() || stream.flush().is_err() {
+        let handshake_deadline = Instant::now() + ACK_TIMEOUT;
+        if write_all_interruptible(
+            &mut stream,
+            sub_req.as_bytes(),
+            Some(stop),
+            handshake_deadline,
+        )
+        .is_err()
+        {
             return false;
         }
 
         let mut reader = BufReader::new(stream);
 
         // Line 1: acknowledgement
-        let ack_line =
-            match read_line_interruptible(&mut reader, stop, Some(Instant::now() + ACK_TIMEOUT)) {
-                ReadOutcome::Line(l) => l,
-                _ => return false,
-            };
-
-        let Ok(ack_val) = serde_json::from_str::<Value>(ack_line.trim()) else {
+        let ack_bytes = match read_line_bytes(&mut reader, Some(stop), Some(handshake_deadline)) {
+            LineRead::Line(b) => b,
+            _ => return false,
+        };
+        let Ok(ack_text) = String::from_utf8(ack_bytes) else {
+            return false;
+        };
+        let Ok(ack_val) = serde_json::from_str::<Value>(ack_text.trim()) else {
             return false;
         };
         if ack_val.get("ok").and_then(Value::as_bool) != Some(true)
@@ -275,9 +326,12 @@ mod unix_impl {
         let mut pending_event: Option<Value> = None;
 
         let snapshot = loop {
-            match read_line_interruptible(&mut reader, stop, Some(snapshot_deadline)) {
-                ReadOutcome::Line(line) => {
-                    let trimmed = line.trim();
+            match read_line_bytes(&mut reader, Some(stop), Some(snapshot_deadline)) {
+                LineRead::Line(bytes) => {
+                    let Ok(text) = String::from_utf8(bytes) else {
+                        continue;
+                    };
+                    let trimmed = text.trim();
                     if trimmed.is_empty() {
                         continue;
                     }
@@ -291,16 +345,17 @@ mod unix_impl {
                     }
                     // Older service sent a regular event without a snapshot
                     pending_event = Some(val);
-                    match fetch_fallback_status(sock) {
+                    match fetch_fallback_status(sock, stop, slice) {
                         Ok(status) => break status,
                         Err(_) => return false,
                     }
                 }
-                ReadOutcome::DeadlineExpired => match fetch_fallback_status(sock) {
+                LineRead::TooLong => continue,
+                LineRead::TimedOut => match fetch_fallback_status(sock, stop, slice) {
                     Ok(status) => break status,
                     Err(_) => return false,
                 },
-                ReadOutcome::Stopped | ReadOutcome::Eof | ReadOutcome::Error => return false,
+                LineRead::Stopped | LineRead::Eof | LineRead::Error(_) => return false,
             }
         };
 
@@ -314,21 +369,42 @@ mod unix_impl {
         }
 
         // Steady-state event loop
-        while let ReadOutcome::Line(line) = read_line_interruptible(&mut reader, stop, None) {
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
-                on(WatchEvent::Event(val));
+        loop {
+            match read_line_bytes(&mut reader, Some(stop), None) {
+                LineRead::Line(bytes) => {
+                    let Ok(text) = String::from_utf8(bytes) else {
+                        continue;
+                    };
+                    let trimmed = text.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+                        on(WatchEvent::Event(val));
+                    }
+                }
+                LineRead::TooLong => continue,
+                LineRead::Stopped | LineRead::Eof | LineRead::Error(_) | LineRead::TimedOut => {
+                    break;
+                }
             }
         }
 
         true
     }
 
-    fn fetch_fallback_status(sock: &Path) -> Result<Value, AgentError> {
-        let reply = request_with_timeout(sock, &json!({"cmd": "status"}), FALLBACK_STATUS_TIMEOUT)?;
+    fn fetch_fallback_status(
+        sock: &Path,
+        stop: &(Mutex<bool>, Condvar),
+        io_slice: Duration,
+    ) -> Result<Value, AgentError> {
+        let reply = request_inner(
+            sock,
+            &json!({"cmd": "status"}),
+            FALLBACK_STATUS_TIMEOUT,
+            Some(stop),
+            io_slice,
+        )?;
         if let Some(status) = reply.get("status")
             && status.is_object()
         {
@@ -337,41 +413,154 @@ mod unix_impl {
         Ok(reply)
     }
 
-    enum ReadOutcome {
-        Line(String),
-        Eof,
+    enum WriteErr {
         Stopped,
-        DeadlineExpired,
-        Error,
+        TimedOut,
+        Io(io::Error),
     }
 
-    fn read_line_interruptible(
-        reader: &mut BufReader<UnixStream>,
-        stop: &(Mutex<bool>, Condvar),
-        deadline: Option<Instant>,
-    ) -> ReadOutcome {
-        let mut line = String::new();
+    fn write_all_interruptible(
+        stream: &mut UnixStream,
+        mut data: &[u8],
+        stop: Option<&(Mutex<bool>, Condvar)>,
+        deadline: Instant,
+    ) -> Result<(), WriteErr> {
+        while !data.is_empty() {
+            if stop.is_some_and(is_stopped) {
+                return Err(WriteErr::Stopped);
+            }
+            if Instant::now() >= deadline {
+                return Err(WriteErr::TimedOut);
+            }
+            match stream.write(data) {
+                Ok(0) => {
+                    return Err(WriteErr::Io(io::Error::new(
+                        ErrorKind::WriteZero,
+                        "failed to write to service socket",
+                    )));
+                }
+                Ok(n) => data = &data[n..],
+                Err(err)
+                    if matches!(
+                        err.kind(),
+                        ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+                    ) =>
+                {
+                    continue;
+                }
+                Err(err) => return Err(WriteErr::Io(err)),
+            }
+        }
         loop {
-            if is_stopped(stop) {
-                return ReadOutcome::Stopped;
+            if stop.is_some_and(is_stopped) {
+                return Err(WriteErr::Stopped);
+            }
+            if Instant::now() >= deadline {
+                return Err(WriteErr::TimedOut);
+            }
+            match stream.flush() {
+                Ok(()) => return Ok(()),
+                Err(err)
+                    if matches!(
+                        err.kind(),
+                        ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+                    ) =>
+                {
+                    continue;
+                }
+                Err(err) => return Err(WriteErr::Io(err)),
+            }
+        }
+    }
+
+    enum LineRead {
+        Line(Vec<u8>),
+        TooLong,
+        Eof,
+        Stopped,
+        TimedOut,
+        Error(io::Error),
+    }
+
+    /// Reads one raw byte line (up to `\n` or EOF), bounded at `MAX_LINE_BYTES`.
+    /// UTF-8 decoding is deferred to the caller so read timeouts mid-character lose nothing.
+    fn read_line_bytes(
+        reader: &mut BufReader<UnixStream>,
+        stop: Option<&(Mutex<bool>, Condvar)>,
+        deadline: Option<Instant>,
+    ) -> LineRead {
+        let mut buf = Vec::new();
+        let mut discarding = false;
+
+        loop {
+            if stop.is_some_and(is_stopped) {
+                return LineRead::Stopped;
             }
             if let Some(d) = deadline
                 && Instant::now() >= d
             {
-                return ReadOutcome::DeadlineExpired;
+                return LineRead::TimedOut;
             }
-            match reader.read_line(&mut line) {
-                Ok(0) => {
-                    if line.is_empty() {
-                        return ReadOutcome::Eof;
+
+            match reader.fill_buf() {
+                Ok([]) => {
+                    if discarding {
+                        return LineRead::TooLong;
                     }
-                    return ReadOutcome::Line(line);
+                    if buf.is_empty() {
+                        return LineRead::Eof;
+                    }
+                    if buf.last() == Some(&b'\r') {
+                        buf.pop();
+                    }
+                    return LineRead::Line(buf);
                 }
-                Ok(_) => return ReadOutcome::Line(line),
-                Err(err) if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                Ok(chunk) => {
+                    if discarding {
+                        if let Some(pos) = chunk.iter().position(|&b| b == b'\n') {
+                            reader.consume(pos + 1);
+                            return LineRead::TooLong;
+                        }
+                        let len = chunk.len();
+                        reader.consume(len);
+                        continue;
+                    }
+
+                    if let Some(pos) = chunk.iter().position(|&b| b == b'\n') {
+                        if buf.len() + pos > MAX_LINE_BYTES {
+                            reader.consume(pos + 1);
+                            return LineRead::TooLong;
+                        }
+                        buf.extend_from_slice(&chunk[..pos]);
+                        reader.consume(pos + 1);
+                        if buf.last() == Some(&b'\r') {
+                            buf.pop();
+                        }
+                        return LineRead::Line(buf);
+                    }
+
+                    if buf.len() + chunk.len() > MAX_LINE_BYTES {
+                        buf.clear();
+                        buf.shrink_to_fit();
+                        discarding = true;
+                        let len = chunk.len();
+                        reader.consume(len);
+                        continue;
+                    }
+
+                    buf.extend_from_slice(chunk);
+                    let len = chunk.len();
+                    reader.consume(len);
+                }
+                Err(err)
+                    if matches!(
+                        err.kind(),
+                        ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
+                    ) =>
+                {
                     continue;
                 }
-                Err(_) => return ReadOutcome::Error,
+                Err(err) => return LineRead::Error(err),
             }
         }
     }
@@ -739,6 +928,356 @@ mod tests {
         );
 
         let _ = srv_done_tx.send(());
+        srv.join().unwrap();
+    }
+
+    #[test]
+    fn request_invalid_utf8_returns_bad_reply() {
+        let dir = tempdir().unwrap();
+        let sock = dir.path().join("bad_utf8.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+
+        let srv = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            stream.write_all(b"\xff\xfe\x80not-utf8\n").unwrap();
+        });
+
+        let err = request(&sock, &json!({"cmd": "status"})).unwrap_err();
+        assert_eq!(err.code, "bad_reply");
+        srv.join().unwrap();
+    }
+
+    #[test]
+    fn request_overlong_line_returns_bad_reply() {
+        let dir = tempdir().unwrap();
+        let sock = dir.path().join("overlong_req.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+
+        let srv = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            let chunk = vec![b'a'; 64 * 1024];
+            for _ in 0..130 {
+                if stream.write_all(&chunk).is_err() {
+                    return;
+                }
+            }
+            let _ = stream.write_all(b"\n");
+        });
+
+        let err = request(&sock, &json!({"cmd": "status"})).unwrap_err();
+        assert_eq!(err.code, "bad_reply");
+        srv.join().unwrap();
+    }
+
+    #[test]
+    fn watch_cyrillic_event_split_across_read_timeout() {
+        let dir = tempdir().unwrap();
+        let sock = dir.path().join("cyrillic.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+
+        let srv = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            writeln!(stream, r#"{{"ok":true,"subscribed":true,"protocol":1}}"#).unwrap();
+            writeln!(
+                stream,
+                r#"{{"event":"status","status":{{"state":"idle"}}}}"#
+            )
+            .unwrap();
+
+            let full = r#"{"event":"progress","name":"Привет мир"}"#.to_string() + "\n";
+            let bytes = full.as_bytes();
+            // Split right in the middle of Cyrillic 'П' (0xD0 0x9F)
+            let split_at = bytes.iter().position(|&b| b == 0xD0).unwrap() + 1;
+            stream.write_all(&bytes[..split_at]).unwrap();
+            stream.flush().unwrap();
+            thread::sleep(Duration::from_millis(110));
+            stream.write_all(&bytes[split_at..]).unwrap();
+            stream.flush().unwrap();
+            thread::sleep(Duration::from_millis(200));
+        });
+
+        let mut cfg = fast_config();
+        cfg.read_timeout = Duration::from_millis(40);
+        let (tx, rx) = mpsc::channel();
+        let handle = watch_with_config(sock, cfg, move |ev| {
+            let _ = tx.send(ev);
+        });
+
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            WatchEvent::Connected(json!({"state": "idle"}))
+        );
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            WatchEvent::Event(json!({"event": "progress", "name": "Привет мир"}))
+        );
+
+        drop(handle);
+        srv.join().unwrap();
+    }
+
+    #[test]
+    fn watch_skips_invalid_utf8_line_and_receives_next_event() {
+        let dir = tempdir().unwrap();
+        let sock = dir.path().join("bad_utf8_watch.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+
+        let srv = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            writeln!(stream, r#"{{"ok":true,"subscribed":true,"protocol":1}}"#).unwrap();
+            writeln!(
+                stream,
+                r#"{{"event":"status","status":{{"state":"idle"}}}}"#
+            )
+            .unwrap();
+            stream.write_all(b"\xff\xfe\x80broken-utf8\n").unwrap();
+            writeln!(stream, r#"{{"event":"resumed"}}"#).unwrap();
+            stream.flush().unwrap();
+            thread::sleep(Duration::from_millis(250));
+        });
+
+        let (tx, rx) = mpsc::channel();
+        let handle = watch_with_config(sock, fast_config(), move |ev| {
+            let _ = tx.send(ev);
+        });
+
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            WatchEvent::Connected(json!({"state": "idle"}))
+        );
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            WatchEvent::Event(json!({"event": "resumed"}))
+        );
+
+        drop(handle);
+        srv.join().unwrap();
+    }
+
+    #[test]
+    fn watch_drop_stops_within_500ms_with_silent_fallback_peer() {
+        let dir = tempdir().unwrap();
+        let sock = dir.path().join("silent_fallback.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+
+        let (fallback_accepted_tx, fallback_accepted_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+
+        let srv = thread::spawn(move || {
+            // Conn 1: ack only, no snapshot
+            let (mut s1, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(s1.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            writeln!(s1, r#"{{"ok":true,"subscribed":true,"protocol":1}}"#).unwrap();
+
+            // Conn 2: fallback status request — accept and stay silent!
+            let (_s2, _) = listener.accept().unwrap();
+            let _ = fallback_accepted_tx.send(());
+            let _ = done_rx.recv_timeout(Duration::from_secs(5));
+        });
+
+        let handle = watch_with_config(sock, fast_config(), |_| {});
+
+        fallback_accepted_rx
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap();
+
+        let start = Instant::now();
+        drop(handle);
+        let elapsed = start.elapsed();
+        assert!(
+            elapsed < Duration::from_millis(500),
+            "WatchHandle::drop took {elapsed:?} while fallback peer was silent, expected < 500ms"
+        );
+
+        let _ = done_tx.send(());
+        srv.join().unwrap();
+    }
+
+    #[test]
+    fn watch_reconnects_after_socket_unlinked_and_rebound() {
+        let dir = tempdir().unwrap();
+        let sock = dir.path().join("rebind.sock");
+        let sock_srv = sock.clone();
+        let listener1 = UnixListener::bind(&sock).unwrap();
+
+        let srv = thread::spawn(move || {
+            let (mut s1, _) = listener1.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(s1.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            writeln!(s1, r#"{{"ok":true,"subscribed":true,"protocol":1}}"#).unwrap();
+            writeln!(s1, r#"{{"event":"status","status":{{"gen":1}}}}"#).unwrap();
+            drop(s1);
+            drop(listener1);
+
+            std::fs::remove_file(&sock_srv).unwrap();
+            thread::sleep(Duration::from_millis(60));
+
+            let listener2 = UnixListener::bind(&sock_srv).unwrap();
+            let (mut s2, _) = listener2.accept().unwrap();
+            line.clear();
+            BufReader::new(s2.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            writeln!(s2, r#"{{"ok":true,"subscribed":true,"protocol":1}}"#).unwrap();
+            writeln!(s2, r#"{{"event":"status","status":{{"gen":2}}}}"#).unwrap();
+            thread::sleep(Duration::from_millis(200));
+        });
+
+        let (tx, rx) = mpsc::channel();
+        let handle = watch_with_config(sock, fast_config(), move |ev| {
+            let _ = tx.send(ev);
+        });
+
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            WatchEvent::Connected(json!({"gen": 1}))
+        );
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            WatchEvent::Disconnected
+        );
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            WatchEvent::Connected(json!({"gen": 2}))
+        );
+
+        drop(handle);
+        srv.join().unwrap();
+    }
+
+    #[test]
+    fn watch_resets_backoff_after_successful_snapshot() {
+        let dir = tempdir().unwrap();
+        let sock = dir.path().join("backoff_reset.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+
+        let (reconnect_elapsed_tx, reconnect_elapsed_rx) = mpsc::channel();
+
+        let srv = thread::spawn(move || {
+            // Conn 1: close immediately without snapshot -> advances delay_idx from 0 (20ms) to 1 (400ms)
+            let (s1, _) = listener.accept().unwrap();
+            drop(s1);
+
+            // Conn 2: send snapshot -> should reset delay_idx back to 0 (20ms), then close
+            let (mut s2, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(s2.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            writeln!(s2, r#"{{"ok":true,"subscribed":true,"protocol":1}}"#).unwrap();
+            writeln!(s2, r#"{{"event":"status","status":{{"ok":1}}}}"#).unwrap();
+            thread::sleep(Duration::from_millis(30));
+            let closed_at = Instant::now();
+            drop(s2);
+
+            // Conn 3: should arrive after ~20ms (reset), NOT ~400ms
+            let (mut s3, _) = listener.accept().unwrap();
+            let elapsed = closed_at.elapsed();
+            let _ = reconnect_elapsed_tx.send(elapsed);
+            line.clear();
+            BufReader::new(s3.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            writeln!(s3, r#"{{"ok":true,"subscribed":true,"protocol":1}}"#).unwrap();
+            writeln!(s3, r#"{{"event":"status","status":{{"ok":2}}}}"#).unwrap();
+            thread::sleep(Duration::from_millis(150));
+        });
+
+        let cfg = WatchConfig {
+            reconnect_delays: vec![Duration::from_millis(20), Duration::from_millis(400)],
+            read_timeout: Duration::from_millis(40),
+            snapshot_fallback_timeout: Duration::from_millis(120),
+        };
+        let (tx, rx) = mpsc::channel();
+        let handle = watch_with_config(sock, cfg, move |ev| {
+            let _ = tx.send(ev);
+        });
+
+        let elapsed = reconnect_elapsed_rx
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap();
+        assert!(
+            elapsed < Duration::from_millis(200),
+            "expected backoff reset to ~20ms, but reconnect took {elapsed:?}"
+        );
+        let mut connected = 0;
+        while let Ok(ev) = rx.recv_timeout(Duration::from_millis(100)) {
+            if matches!(ev, WatchEvent::Connected(_)) {
+                connected += 1;
+            }
+        }
+        assert_eq!(connected, 2);
+
+        drop(handle);
+        srv.join().unwrap();
+    }
+
+    #[test]
+    fn watch_skips_overlong_line_and_receives_next_event() {
+        let dir = tempdir().unwrap();
+        let sock = dir.path().join("overlong.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+
+        let srv = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            writeln!(stream, r#"{{"ok":true,"subscribed":true,"protocol":1}}"#).unwrap();
+            writeln!(
+                stream,
+                r#"{{"event":"status","status":{{"state":"idle"}}}}"#
+            )
+            .unwrap();
+
+            // Write > 8 MiB line in chunks, terminated by '\n'
+            let chunk = vec![b'x'; 64 * 1024];
+            for _ in 0..130 {
+                stream.write_all(&chunk).unwrap();
+            }
+            stream.write_all(b"\n").unwrap();
+            writeln!(stream, r#"{{"event":"after_big"}}"#).unwrap();
+            stream.flush().unwrap();
+            thread::sleep(Duration::from_millis(250));
+        });
+
+        let (tx, rx) = mpsc::channel();
+        let handle = watch_with_config(sock, fast_config(), move |ev| {
+            let _ = tx.send(ev);
+        });
+
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            WatchEvent::Connected(json!({"state": "idle"}))
+        );
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+            WatchEvent::Event(json!({"event": "after_big"}))
+        );
+
+        drop(handle);
         srv.join().unwrap();
     }
 }
