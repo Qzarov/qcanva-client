@@ -169,4 +169,62 @@ describe('FloatingMultiselectBar', () => {
     await nextTick();
     expect(wrapper.emitted('clear')).toHaveLength(1);
   });
+
+  it('opens album popover immediately on mouse hover, survives hover bridge, pins on click, and closes on sibling hover or leave delay', async () => {
+    vi.useFakeTimers();
+    try {
+      wrapper = mount(FloatingMultiselectBar, {
+        props: {
+          count: 3,
+          open: true,
+          teleportDisabled: true,
+          albums: [{ id: 'alb-1', name: 'Отпуск' }],
+        },
+        attachTo: document.body,
+      });
+
+      const makeMousePointer = (type: string) => {
+        const ev = new Event(type, { bubbles: false });
+        Object.defineProperty(ev, 'pointerType', { value: 'mouse' });
+        return ev;
+      };
+
+      const albumBtn = wrapper.get('[data-multiselect-action="album"]');
+      const shareBtn = wrapper.get('[data-multiselect-action="share"]');
+
+      // 1. Hovering "В альбом" opens popover immediately without clicking
+      albumBtn.element.dispatchEvent(makeMousePointer('pointerenter'));
+      await nextTick();
+      expect(wrapper.find('[data-multiselect-album-menu]').exists()).toBe(true);
+      expect(wrapper.emitted('open-album-menu')).toHaveLength(1);
+
+      // 2. Moving into popover cancels close timer
+      albumBtn.element.dispatchEvent(makeMousePointer('pointerleave'));
+      wrapper.get('[data-multiselect-album-menu]').element.dispatchEvent(makeMousePointer('pointerenter'));
+      vi.advanceTimersByTime(300);
+      await nextTick();
+      expect(wrapper.find('[data-multiselect-album-menu]').exists()).toBe(true);
+
+      // 3. Moving to a sibling button ("Доступ") closes hover-opened popover immediately
+      shareBtn.element.dispatchEvent(makeMousePointer('pointerenter'));
+      await nextTick();
+      expect(wrapper.find('[data-multiselect-album-menu]').exists()).toBe(false);
+
+      // 4. Hover-then-click pins the popover open instead of immediately slamming it shut
+      albumBtn.element.dispatchEvent(makeMousePointer('pointerenter'));
+      await nextTick();
+      await albumBtn.trigger('click');
+      albumBtn.element.dispatchEvent(makeMousePointer('pointerleave'));
+      vi.advanceTimersByTime(300);
+      await nextTick();
+      expect(wrapper.find('[data-multiselect-album-menu]').exists()).toBe(true);
+
+      // Second click closes pinned popover
+      await albumBtn.trigger('click');
+      await nextTick();
+      expect(wrapper.find('[data-multiselect-album-menu]').exists()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

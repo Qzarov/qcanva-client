@@ -1,6 +1,29 @@
 <template>
   <Teleport to="body" :disabled="teleportDisabled || contained">
-    <Transition name="fmb-dock">
+    <!-- Hidden SVG metaball goo filter for liquid enter/exit morph (per-instance unique id) -->
+    <svg class="fmb-goo-svg" aria-hidden="true" focusable="false">
+      <defs>
+        <filter :id="gooFilterId" x="-20%" y="-80%" width="140%" height="260%" color-interpolation-filters="sRGB">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="8" result="blur" />
+          <feColorMatrix
+            in="blur"
+            mode="matrix"
+            values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9"
+            result="goo"
+          />
+          <feComposite in="SourceGraphic" in2="goo" operator="atop" />
+        </filter>
+      </defs>
+    </svg>
+
+    <Transition
+      name="fmb-dock"
+      @before-enter="onDockBeforeEnter"
+      @enter="onDockEnter"
+      @after-enter="onDockAfterEnter"
+      @leave="onDockLeave"
+      @after-leave="onDockAfterLeave"
+    >
       <div
         v-if="visible"
         ref="barEl"
@@ -14,6 +37,9 @@
           'is-android-offset': androidTabbarOffset,
           'is-pulsing': pulsing,
           'is-swiping': isSwiping,
+          'is-liquid-active': liquidPhase !== 'idle',
+          'is-liquid-entering': liquidPhase === 'entering',
+          'is-liquid-leaving': liquidPhase === 'leaving',
         }"
         role="toolbar"
         tabindex="-1"
@@ -21,6 +47,7 @@
         :data-testid="surfaceTestId || undefined"
         :data-selection-bar="compact && compactAttr === 'dashboard' ? '' : undefined"
         :data-gallery-selection-bar="compact && compactAttr === 'gallery' ? '' : undefined"
+        :data-liquid-phase="liquidPhase"
         data-floating-multiselect-bar
         @click.stop
         @click.capture="onBarClickCapture"
@@ -31,6 +58,20 @@
         @pointerup="onSwipePointerUp"
         @pointercancel="onSwipePointerCancel"
       >
+        <!-- Viscous liquid metaball underlay active ONLY during enter/exit transitions -->
+        <div
+          v-if="liquidPhase !== 'idle'"
+          ref="liquidStageEl"
+          class="fmb-liquid-stage"
+          :style="liquidStageStyle"
+          aria-hidden="true"
+        >
+          <span ref="liquidCoreEl" class="fmb-liquid-blob fmb-liquid-core"></span>
+          <span ref="liquidDropLeftEl" class="fmb-liquid-blob fmb-liquid-drop-left"></span>
+          <span ref="liquidDropRightEl" class="fmb-liquid-blob fmb-liquid-drop-right"></span>
+        </div>
+        <span v-if="liquidPhase === 'entering'" class="fmb-liquid-sheen" aria-hidden="true"></span>
+
         <span v-if="compact" class="fmb-grab-handle" aria-hidden="true"></span>
 
         <div class="fmb-row">
@@ -82,7 +123,7 @@
               data-multiselect-action="select-all"
               data-testid="multiselect-select-all"
               :data-selection-select-all="compact && compactAttr === 'dashboard' ? '' : undefined"
-              @pointerenter="onBtnPointerEnter($event, 'default')"
+              @pointerenter="onSiblingActionPointerEnter($event, 'default')"
               @click="onAction('select-all')"
             >
               <CheckCheck :size="iconSize" class="fmb-btn-icon" aria-hidden="true" />
@@ -100,7 +141,7 @@
               data-multiselect-action="move"
               data-testid="multiselect-move"
               :data-selection-move="compact && compactAttr === 'dashboard' ? '' : undefined"
-              @pointerenter="onBtnPointerEnter($event, 'default')"
+              @pointerenter="onSiblingActionPointerEnter($event, 'default')"
               @click="onAction('move')"
             >
               <FolderInput :size="iconSize" class="fmb-btn-icon" aria-hidden="true" />
@@ -123,8 +164,9 @@
               data-testid="multiselect-album"
               :data-selection-album="compact && compactAttr === 'dashboard' ? '' : undefined"
               :data-gallery-sel-album="compact && compactAttr === 'gallery' ? '' : undefined"
-              @pointerenter="onBtnPointerEnter($event, 'default')"
-              @click="toggleAlbumMenu"
+              @pointerenter="onAlbumBtnPointerEnter"
+              @pointerleave="onAlbumBtnPointerLeave"
+              @click="onAlbumBtnClick"
             >
               <FolderHeart :size="iconSize" class="fmb-btn-icon" aria-hidden="true" />
               <span v-if="!isIconOnly" class="fmb-label">{{ albumLabel }}</span>
@@ -147,7 +189,7 @@
               v-hint="isIconOnly ? removeFromAlbumLabel : ''"
               data-multiselect-action="remove-from-album"
               data-testid="multiselect-remove-from-album"
-              @pointerenter="onBtnPointerEnter($event, 'danger')"
+              @pointerenter="onSiblingActionPointerEnter($event, 'danger')"
               @click="onAction('remove-from-album')"
             >
               <FolderMinus :size="iconSize" class="fmb-btn-icon" aria-hidden="true" />
@@ -166,7 +208,7 @@
               data-testid="multiselect-share"
               :data-selection-share="compact && compactAttr === 'dashboard' ? '' : undefined"
               :data-gallery-sel-share="compact && compactAttr === 'gallery' ? '' : undefined"
-              @pointerenter="onBtnPointerEnter($event, 'default')"
+              @pointerenter="onSiblingActionPointerEnter($event, 'default')"
               @click="onAction('share')"
             >
               <Share2 :size="iconSize" class="fmb-btn-icon" aria-hidden="true" />
@@ -185,7 +227,7 @@
               v-hint="isIconOnly ? favoriteLabel : ''"
               data-multiselect-action="favorite"
               data-testid="multiselect-favorite"
-              @pointerenter="onBtnPointerEnter($event, isFavorite ? 'accent' : 'default')"
+              @pointerenter="onSiblingActionPointerEnter($event, isFavorite ? 'accent' : 'default')"
               @click="onAction('toggle-favorite')"
             >
               <Heart
@@ -209,7 +251,7 @@
               data-testid="multiselect-download"
               :data-selection-download="compact && compactAttr === 'dashboard' ? '' : undefined"
               :data-gallery-sel-download="compact && compactAttr === 'gallery' ? '' : undefined"
-              @pointerenter="onBtnPointerEnter($event, 'default')"
+              @pointerenter="onSiblingActionPointerEnter($event, 'default')"
               @click="onAction('download')"
             >
               <Download :size="iconSize" class="fmb-btn-icon" aria-hidden="true" />
@@ -228,7 +270,7 @@
               data-testid="multiselect-delete"
               :data-selection-delete="compact && compactAttr === 'dashboard' ? '' : undefined"
               :data-gallery-sel-delete="compact && compactAttr === 'gallery' ? '' : undefined"
-              @pointerenter="onBtnPointerEnter($event, 'danger')"
+              @pointerenter="onSiblingActionPointerEnter($event, 'danger')"
               @click="onAction('delete')"
             >
               <Trash2 :size="iconSize" class="fmb-btn-icon" aria-hidden="true" />
@@ -249,6 +291,7 @@
             data-testid="multiselect-clear"
             :data-selection-clear="compact && compactAttr === 'dashboard' ? '' : undefined"
             :data-gallery-sel-clear="compact && compactAttr === 'gallery' ? '' : undefined"
+            @pointerenter="onClearPointerEnter"
             @click="onClear"
           >
             <X :size="compact ? 18 : 16" aria-hidden="true" />
@@ -271,6 +314,8 @@
         data-multiselect-album-menu
         @click.stop
         @contextmenu.prevent
+        @pointerenter="onAlbumMenuPointerEnter"
+        @pointerleave="onAlbumMenuPointerLeave"
       >
         <p v-if="albumsFailed" class="fmb-album-note">{{ t('photosAlbumsLoadFailed') }}</p>
         <p v-else-if="albumsLoading && !albums.length" class="fmb-album-note">{{ t('photosLoading') }}</p>
@@ -317,6 +362,8 @@ export interface FloatingMultiselectAlbum {
   color?: string;
   active?: boolean;
 }
+
+let nextGooFilterSeq = 0;
 </script>
 
 <script setup lang="ts">
@@ -411,6 +458,8 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n();
 
+const gooFilterId = `fmb-liquid-goo-${++nextGooFilterSeq}`;
+
 const resolvedMinCount = computed(() => props.minCount ?? (props.compact ? 1 : 2));
 const visible = computed(() => Boolean(props.open && props.count >= resolvedMinCount.value));
 
@@ -418,8 +467,14 @@ const barEl = ref<HTMLElement | null>(null);
 const actionsEl = ref<HTMLElement | null>(null);
 const albumBtnEl = ref<HTMLButtonElement | null>(null);
 const albumMenuEl = ref<HTMLElement | null>(null);
+const liquidStageEl = ref<HTMLElement | null>(null);
+const liquidCoreEl = ref<HTMLElement | null>(null);
+const liquidDropLeftEl = ref<HTMLElement | null>(null);
+const liquidDropRightEl = ref<HTMLElement | null>(null);
+
 const albumMenuOpen = ref(false);
 const albumMenuPos = ref({ left: 12, top: 12, above: true, alignRight: false });
+const liquidPhase = ref<'idle' | 'entering' | 'leaving'>('idle');
 
 const countDirection = ref<'up' | 'down'>('up');
 const pulsing = ref(false);
@@ -429,6 +484,10 @@ const narrowIconOnly = ref(false);
 
 const isIconOnly = computed(() => props.compact || narrowIconOnly.value);
 const iconSize = computed(() => (props.compact ? 18 : 15));
+
+const liquidStageStyle = computed<Record<string, string>>(() => ({
+  filter: `url(#${gooFilterId})`,
+}));
 
 const countLabel = computed(() =>
   locale.value === 'ru' ? `${props.count} выбрано` : `${props.count} selected`,
@@ -466,6 +525,153 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
+// ----- Liquid-Type Viscous Metaball Enter / Exit Choreography -----
+let liquidCleanupTimer: ReturnType<typeof setTimeout> | null = null;
+const liquidAnimations: Animation[] = [];
+
+function cancelLiquidAnimations(): void {
+  if (liquidCleanupTimer !== null) {
+    clearTimeout(liquidCleanupTimer);
+    liquidCleanupTimer = null;
+  }
+  while (liquidAnimations.length > 0) {
+    liquidAnimations.pop()?.cancel();
+  }
+}
+
+function trackLiquidAnim(anim: Animation | undefined): void {
+  if (!anim) return;
+  liquidAnimations.push(anim);
+}
+
+function runLiquidBlobPour(mode: 'enter' | 'leave'): void {
+  if (prefersReducedMotion()) return;
+  const stage = liquidStageEl.value;
+  const core = liquidCoreEl.value;
+  const left = liquidDropLeftEl.value;
+  const right = liquidDropRightEl.value;
+  if (!stage || !core || !left || !right || typeof core.animate !== 'function') return;
+
+  if (mode === 'enter') {
+    trackLiquidAnim(
+      stage.animate(
+        [
+          { opacity: 0.96, offset: 0 },
+          { opacity: 0.92, offset: 0.52 },
+          { opacity: 0, offset: 1 },
+        ],
+        { duration: 360, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' },
+      ),
+    );
+    trackLiquidAnim(
+      core.animate(
+        [
+          { transform: 'translate3d(0, 14px, 0) scaleX(0.22) scaleY(1.38)' },
+          { transform: 'translate3d(0, -1px, 0) scaleX(1.03) scaleY(0.94)', offset: 0.58 },
+          { transform: 'translate3d(0, 0, 0) scaleX(1) scaleY(1)' },
+        ],
+        { duration: 340, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' },
+      ),
+    );
+    trackLiquidAnim(
+      left.animate(
+        [
+          { transform: 'translate3d(28%, 18px, 0) scale(0.55, 1.35)', opacity: 0.95 },
+          { transform: 'translate3d(-34%, -2px, 0) scale(1.06, 0.9)', opacity: 0.95, offset: 0.56 },
+          { transform: 'translate3d(-38%, 0, 0) scale(0.96, 1)', opacity: 0 },
+        ],
+        { duration: 330, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' },
+      ),
+    );
+    trackLiquidAnim(
+      right.animate(
+        [
+          { transform: 'translate3d(-28%, 18px, 0) scale(0.55, 1.35)', opacity: 0.95 },
+          { transform: 'translate3d(34%, -2px, 0) scale(1.06, 0.9)', opacity: 0.95, offset: 0.62 },
+          { transform: 'translate3d(38%, 0, 0) scale(0.96, 1)', opacity: 0 },
+        ],
+        { duration: 350, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' },
+      ),
+    );
+  } else {
+    trackLiquidAnim(
+      stage.animate(
+        [
+          { opacity: 0.88, offset: 0 },
+          { opacity: 0.92, offset: 0.55 },
+          { opacity: 0, offset: 1 },
+        ],
+        { duration: 220, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'forwards' },
+      ),
+    );
+    trackLiquidAnim(
+      core.animate(
+        [
+          { transform: 'translate3d(0, 0, 0) scaleX(1) scaleY(1)' },
+          { transform: 'translate3d(0, 14px, 0) scaleX(0.3) scaleY(1.32)' },
+        ],
+        { duration: 210, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'forwards' },
+      ),
+    );
+    trackLiquidAnim(
+      left.animate(
+        [
+          { transform: 'translate3d(-34%, 0, 0) scale(0.9, 1)', opacity: 0.9 },
+          { transform: 'translate3d(18%, 18px, 0) scale(0.42, 1.35)', opacity: 0 },
+        ],
+        { duration: 205, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'forwards' },
+      ),
+    );
+    trackLiquidAnim(
+      right.animate(
+        [
+          { transform: 'translate3d(34%, 0, 0) scale(0.9, 1)', opacity: 0.9 },
+          { transform: 'translate3d(-18%, 18px, 0) scale(0.42, 1.35)', opacity: 0 },
+        ],
+        { duration: 215, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'forwards' },
+      ),
+    );
+  }
+}
+
+function onDockBeforeEnter(): void {
+  cancelLiquidAnimations();
+  if (prefersReducedMotion()) return;
+  liquidPhase.value = 'entering';
+}
+
+function onDockEnter(): void {
+  if (prefersReducedMotion()) return;
+  void nextTick(() => {
+    runLiquidBlobPour('enter');
+    liquidCleanupTimer = setTimeout(() => {
+      liquidCleanupTimer = null;
+      if (liquidPhase.value === 'entering') {
+        liquidPhase.value = 'idle';
+      }
+    }, 390);
+  });
+}
+
+function onDockAfterEnter(): void {
+  cancelLiquidAnimations();
+  liquidPhase.value = 'idle';
+}
+
+function onDockLeave(): void {
+  cancelLiquidAnimations();
+  if (prefersReducedMotion()) return;
+  liquidPhase.value = 'leaving';
+  void nextTick(() => {
+    runLiquidBlobPour('leave');
+  });
+}
+
+function onDockAfterLeave(): void {
+  cancelLiquidAnimations();
+  liquidPhase.value = 'idle';
+}
+
 // ----- Adaptive icon-only collapse when workspace column gets tight -----
 let parentResizeObserver: ResizeObserver | null = null;
 let observedContainer: HTMLElement | null = null;
@@ -479,7 +685,6 @@ function updateNarrowMode(): void {
   const containerW = container ? container.clientWidth : 0;
   const fallbackW = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280;
   const availableW = containerW > 0 ? containerW : fallbackW;
-  // Estimate comfortable full-label width: count chip + clear + gaps (~104px) + ~102px per labeled button
   const neededW = 112 + activeActionCount.value * 102;
   narrowIconOnly.value = availableW < Math.max(460, neededW);
 }
@@ -520,7 +725,7 @@ const hoverPillStyle = computed<Record<string, string>>(() => ({
   width: `${Math.round(hoverPill.w)}px`,
 }));
 
-function onBtnPointerEnter(event: PointerEvent, tone: 'default' | 'danger' | 'accent'): void {
+function moveHoverPillToBtn(event: PointerEvent, tone: 'default' | 'danger' | 'accent'): void {
   if (event.pointerType !== 'mouse' || prefersReducedMotion()) return;
   const btn = event.currentTarget as HTMLElement | null;
   const strip = actionsEl.value;
@@ -528,7 +733,6 @@ function onBtnPointerEnter(event: PointerEvent, tone: 'default' | 'danger' | 'ac
   const x = btn.offsetLeft - strip.scrollLeft;
   const w = btn.offsetWidth;
   if (w <= 0) return;
-  // Snap position on first hover from idle so the pill never flies in from x=0
   hoverPill.moving = hoverPill.visible;
   hoverPill.x = x;
   hoverPill.w = w;
@@ -541,7 +745,38 @@ function clearHoverPill(): void {
   hoverPill.moving = false;
 }
 
-// ----- Origin-aware Album Popover -----
+// ----- Instant Hover-Open + Origin-Aware Album Popover -----
+const ALBUM_HOVER_CLOSE_MS = 180;
+let albumHoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
+let albumOpenedByHover = false;
+let albumPinnedByClick = false;
+
+function cancelAlbumHoverClose(): void {
+  if (albumHoverCloseTimer !== null) {
+    clearTimeout(albumHoverCloseTimer);
+    albumHoverCloseTimer = null;
+  }
+}
+
+function closeAlbumMenuNow(): void {
+  cancelAlbumHoverClose();
+  albumMenuOpen.value = false;
+  albumOpenedByHover = false;
+  albumPinnedByClick = false;
+}
+
+function scheduleAlbumHoverClose(): void {
+  if (albumPinnedByClick) return;
+  cancelAlbumHoverClose();
+  albumHoverCloseTimer = setTimeout(() => {
+    albumHoverCloseTimer = null;
+    if (!albumPinnedByClick) {
+      albumMenuOpen.value = false;
+      albumOpenedByHover = false;
+    }
+  }, ALBUM_HOVER_CLOSE_MS);
+}
+
 const albumMenuStyle = computed<Record<string, string>>(() => ({
   left: `${Math.round(albumMenuPos.value.left)}px`,
   top: `${Math.round(albumMenuPos.value.top)}px`,
@@ -554,7 +789,7 @@ function positionAlbumMenu(): void {
   const menuEl = albumMenuEl.value;
   const vw = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 800;
-  // Use offsetWidth/offsetHeight so in-flight scale(0.96) enter transforms never skew placement
+  // Use offsetWidth/offsetHeight so in-flight scale transforms never skew placement
   const menuW = menuEl && menuEl.offsetWidth > 0 ? menuEl.offsetWidth : 224;
   const estH = Math.min(300, Math.max(1, props.albums.length + 1) * 36 + 22);
   const menuH = menuEl && menuEl.offsetHeight > 0 ? menuEl.offsetHeight : estH;
@@ -578,26 +813,79 @@ function positionAlbumMenu(): void {
   albumMenuPos.value = { left, top, above, alignRight: overflowRight };
 }
 
-function toggleAlbumMenu(): void {
-  if (albumMenuOpen.value) {
-    albumMenuOpen.value = false;
+function openAlbumMenu(viaHover: boolean): void {
+  cancelAlbumHoverClose();
+  if (!albumMenuOpen.value) {
+    albumMenuOpen.value = true;
+    albumOpenedByHover = viaHover;
+    albumPinnedByClick = !viaHover;
+    emit('open-album-menu');
+    positionAlbumMenu();
+    void nextTick(positionAlbumMenu);
+  } else if (!viaHover) {
+    albumPinnedByClick = true;
+  }
+}
+
+function onAlbumBtnPointerEnter(event: PointerEvent): void {
+  moveHoverPillToBtn(event, 'default');
+  if (event.pointerType !== 'mouse' || props.busy || props.compact) return;
+  openAlbumMenu(true);
+}
+
+function onAlbumBtnPointerLeave(event: PointerEvent): void {
+  if (event.pointerType !== 'mouse') return;
+  scheduleAlbumHoverClose();
+}
+
+function onAlbumBtnClick(): void {
+  if (props.busy) return;
+  if (albumMenuOpen.value && albumOpenedByHover && !albumPinnedByClick) {
+    // User hovered to open and clicked right away: pin it open instead of closing in their face
+    albumPinnedByClick = true;
+    cancelAlbumHoverClose();
     return;
   }
-  albumMenuOpen.value = true;
-  emit('open-album-menu');
-  positionAlbumMenu();
-  void nextTick(positionAlbumMenu);
+  if (albumMenuOpen.value) {
+    closeAlbumMenuNow();
+    return;
+  }
+  openAlbumMenu(false);
+}
+
+function onAlbumMenuPointerEnter(event: PointerEvent): void {
+  if (event.pointerType !== 'mouse') return;
+  cancelAlbumHoverClose();
+}
+
+function onAlbumMenuPointerLeave(event: PointerEvent): void {
+  if (event.pointerType !== 'mouse') return;
+  scheduleAlbumHoverClose();
+}
+
+function onSiblingActionPointerEnter(event: PointerEvent, tone: 'default' | 'danger' | 'accent'): void {
+  moveHoverPillToBtn(event, tone);
+  if (event.pointerType === 'mouse' && albumMenuOpen.value && !albumPinnedByClick) {
+    // Immediate crisp handoff when moving cursor to a neighboring dock action
+    closeAlbumMenuNow();
+  }
+}
+
+function onClearPointerEnter(event: PointerEvent): void {
+  if (event.pointerType === 'mouse' && albumMenuOpen.value && !albumPinnedByClick) {
+    closeAlbumMenuNow();
+  }
 }
 
 function onPickAlbum(albumId: string | undefined): void {
-  albumMenuOpen.value = false;
+  closeAlbumMenuNow();
   emit('add-to-album', albumId);
 }
 
 function onAction(
   action: 'select-all' | 'move' | 'remove-from-album' | 'share' | 'toggle-favorite' | 'download' | 'delete',
 ): void {
-  albumMenuOpen.value = false;
+  closeAlbumMenuNow();
   if (action === 'select-all') emit('select-all');
   else if (action === 'move') emit('move');
   else if (action === 'remove-from-album') emit('remove-from-album');
@@ -608,7 +896,7 @@ function onAction(
 }
 
 function onClear(): void {
-  albumMenuOpen.value = false;
+  closeAlbumMenuNow();
   emit('clear');
   emit('close');
 }
@@ -923,7 +1211,7 @@ function onOutsidePointerDown(event: Event): void {
   if (!albumMenuOpen.value) return;
   const target = event.target as Node | null;
   if (isInsideBarOrFlyout(target)) return;
-  albumMenuOpen.value = false;
+  closeAlbumMenuNow();
 }
 
 function onWindowKeydown(event: KeyboardEvent): void {
@@ -931,7 +1219,7 @@ function onWindowKeydown(event: KeyboardEvent): void {
   if (albumMenuOpen.value) {
     event.preventDefault();
     event.stopPropagation();
-    albumMenuOpen.value = false;
+    closeAlbumMenuNow();
     albumBtnEl.value?.focus({ preventScroll: true });
   }
 }
@@ -1017,7 +1305,7 @@ watch(
 watch(
   visible,
   (isVisible) => {
-    albumMenuOpen.value = false;
+    closeAlbumMenuNow();
     clearHoverPill();
     cancelSnapBack();
     clearSwipeInlineStyle();
@@ -1039,6 +1327,8 @@ onBeforeUnmount(() => {
   detachListeners();
   detachContainerObserver();
   cancelSnapBack();
+  cancelLiquidAnimations();
+  cancelAlbumHoverClose();
   if (pulseTimer !== null) clearTimeout(pulseTimer);
   if (heartTimer !== null) clearTimeout(heartTimer);
   pulseAnim?.cancel();
@@ -1046,11 +1336,20 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.fmb-goo-svg {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 .fmb-bar {
   position: absolute;
   left: 50%;
   bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   transform: translate3d(-50%, 0, 0);
+  transform-origin: center bottom;
   z-index: 410;
   display: inline-flex;
   flex-direction: column;
@@ -1093,6 +1392,73 @@ onBeforeUnmount(() => {
     var(--ui-glass-surface-shadow, var(--ui-shadow, 0 18px 44px rgba(0, 0, 0, 0.36)));
 }
 
+/* ----- Liquid Metaball Underlay Stage (active ONLY during enter/exit) ----- */
+.fmb-liquid-stage {
+  position: absolute;
+  inset: -10px -16px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: -1;
+  overflow: visible;
+}
+
+.fmb-liquid-blob {
+  grid-area: 1 / 1;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--color-brands, #44cf6e) 22%, rgba(18, 28, 21, 0.94));
+  will-change: transform, opacity;
+}
+
+.fmb-liquid-core {
+  width: calc(100% - 32px);
+  height: calc(100% - 20px);
+}
+
+.fmb-liquid-drop-left,
+.fmb-liquid-drop-right {
+  width: 34%;
+  height: calc(100% - 24px);
+}
+
+.fmb-liquid-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.fmb-liquid-sheen::after {
+  content: '';
+  position: absolute;
+  inset: -40% auto -40% -35%;
+  width: 38%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.22) 50%,
+    transparent 100%
+  );
+  transform: skewX(-18deg) translateX(0);
+  animation: fmb-sheen-sweep 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes fmb-sheen-sweep {
+  0% {
+    opacity: 0;
+    transform: skewX(-18deg) translateX(-40%);
+  }
+  28% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: skewX(-18deg) translateX(360%);
+  }
+}
+
 :global(:root[data-theme='light']) .fmb-bar {
   background:
     var(--ui-glass-tint, transparent),
@@ -1103,6 +1469,10 @@ onBeforeUnmount(() => {
     0 14px 36px rgba(15, 23, 42, 0.14),
     0 2px 8px rgba(15, 23, 42, 0.08);
   color: var(--ui-text, #172019);
+}
+
+:global(:root[data-theme='light']) .fmb-liquid-blob {
+  background: color-mix(in srgb, var(--color-brands, #20cf45) 14%, rgba(255, 255, 255, 0.96));
 }
 
 :global(:root[data-theme='light']) .fmb-hover-pill,
@@ -1151,11 +1521,14 @@ onBeforeUnmount(() => {
 }
 
 .fmb-row {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   max-width: 100%;
   min-width: 0;
+  clip-path: inset(0 0 0 0 round 9999px);
 }
 
 /* ----- Odometer Count Pill ----- */
@@ -1228,7 +1601,7 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--ui-glass-border, var(--ui-border)) 88%, transparent);
 }
 
-/* ----- Actions Strip & Sliding Hover Pill ----- */
+/* ----- Actions Strip & Sliding Liquid Hover Pill ----- */
 .fmb-actions {
   position: relative;
   display: inline-flex;
@@ -1251,6 +1624,7 @@ onBeforeUnmount(() => {
   left: 0;
   border-radius: var(--radius-full, 9999px);
   background: var(--ui-glass-btn-hover, rgba(255, 255, 255, 0.1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
   pointer-events: none;
   opacity: 0;
   z-index: 0;
@@ -1263,8 +1637,8 @@ onBeforeUnmount(() => {
 
 .fmb-hover-pill.is-moving {
   transition:
-    transform 165ms var(--motion-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1)),
-    width 165ms var(--motion-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1)),
+    transform 180ms cubic-bezier(0.22, 1.08, 0.36, 1),
+    width 180ms cubic-bezier(0.22, 1.08, 0.36, 1),
     opacity 130ms ease-out,
     background-color 140ms ease;
 }
@@ -1334,7 +1708,6 @@ onBeforeUnmount(() => {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  /* Fallback tint when reduced-motion disables the sliding pill */
   @media (prefers-reduced-motion: reduce) {
     .fmb-btn:hover:not(:disabled) {
       background: var(--ui-glass-btn-hover, rgba(255, 255, 255, 0.1));
@@ -1412,7 +1785,7 @@ onBeforeUnmount(() => {
   transform: scale(0.94);
 }
 
-/* ----- Origin-Aware Album Popover ----- */
+/* ----- Origin-Aware Album Popover with Invisible Hover Corridor ----- */
 .fmb-album-menu {
   position: fixed;
   z-index: 1930;
@@ -1432,6 +1805,21 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+/* Invisible hover bridge spanning the 10px gap between dock and popover so moving the pointer up never drops hover */
+.fmb-album-menu::after {
+  content: '';
+  position: absolute;
+  left: -8px;
+  right: -8px;
+  bottom: -16px;
+  height: 16px;
+}
+
+.fmb-album-menu.is-below::after {
+  bottom: auto;
+  top: -16px;
 }
 
 :global(:root[data-theme='light']) .fmb-album-menu {
@@ -1495,6 +1883,9 @@ onBeforeUnmount(() => {
   .fmb-album-item:hover {
     background: var(--ui-glass-btn-hover);
   }
+  :global(:root[data-theme='light']) .fmb-album-item:hover {
+    background: rgba(20, 42, 26, 0.07);
+  }
 }
 
 .fmb-album-item:active {
@@ -1540,49 +1931,89 @@ onBeforeUnmount(() => {
   outline-offset: 2px;
 }
 
-/* ----- Dock Enter / Exit (asymmetric, ease-out on BOTH enter and exit, never ease-in or scale(0)) ----- */
+/* ----- Liquid-Type Dock Enter / Exit (viscous pour, blur-to-sharp, elastic settle; faster exit on ease-out) ----- */
 .fmb-dock-enter-active {
   transition:
-    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 230ms cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 340ms cubic-bezier(0.22, 1.12, 0.34, 1),
+    filter 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fmb-dock-enter-active .fmb-row {
+  transition:
+    clip-path 320ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .fmb-dock-leave-active {
   transition:
-    opacity 140ms cubic-bezier(0.23, 1, 0.32, 1),
-    transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+    opacity 170ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 215ms cubic-bezier(0.23, 1, 0.32, 1),
+    filter 190ms cubic-bezier(0.23, 1, 0.32, 1);
   pointer-events: none;
 }
 
-.fmb-dock-enter-from,
-.fmb-dock-leave-to {
-  opacity: 0;
-  transform: translate3d(-50%, 14px, 0) scale(0.95);
+.fmb-dock-leave-active .fmb-row {
+  transition:
+    clip-path 195ms cubic-bezier(0.23, 1, 0.32, 1),
+    filter 170ms cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 150ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-/* ----- Album Popover Enter / Exit ----- */
+.fmb-dock-enter-from {
+  opacity: 0;
+  transform: translate3d(-50%, 16px, 0) scale(0.84, 1.14);
+  filter: blur(5px);
+}
+
+.fmb-dock-enter-from .fmb-row {
+  opacity: 0.25;
+  filter: blur(4px);
+  /* Left-to-right liquid pour reveal (inspired by Liquid type) */
+  clip-path: inset(0 36% 0 0 round 9999px);
+}
+
+.fmb-dock-leave-to {
+  opacity: 0;
+  transform: translate3d(-50%, 14px, 0) scale(0.82, 1.16);
+  filter: blur(5px);
+}
+
+.fmb-dock-leave-to .fmb-row {
+  opacity: 0.15;
+  filter: blur(4px);
+  /* Left-to-right liquid melt exit */
+  clip-path: inset(0 0 0 32% round 9999px);
+}
+
+/* ----- Liquid Pull-Out Album Popover Enter / Exit (origin-aware viscous drop detach) ----- */
 .fmb-popover-enter-active {
   transition:
-    opacity 170ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 185ms cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 250ms cubic-bezier(0.22, 1.14, 0.34, 1),
+    filter 210ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .fmb-popover-leave-active {
   transition:
-    opacity 120ms cubic-bezier(0.23, 1, 0.32, 1),
-    transform 130ms cubic-bezier(0.23, 1, 0.32, 1);
+    opacity 130ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 155ms cubic-bezier(0.23, 1, 0.32, 1),
+    filter 140ms cubic-bezier(0.23, 1, 0.32, 1);
   pointer-events: none;
 }
 
 .fmb-popover-enter-from,
 .fmb-popover-leave-to {
   opacity: 0;
-  transform: translate3d(0, 6px, 0) scale(0.96);
+  transform: translate3d(0, 12px, 0) scale(0.88, 0.82);
+  filter: blur(4px);
 }
 
 .fmb-album-menu.is-below.fmb-popover-enter-from,
 .fmb-album-menu.is-below.fmb-popover-leave-to {
-  transform: translate3d(0, -6px, 0) scale(0.96);
+  transform: translate3d(0, -12px, 0) scale(0.88, 0.82);
+  filter: blur(4px);
 }
 
 /* ----- Accessibility: Reduced Transparency & High Contrast ----- */
@@ -1605,8 +2036,13 @@ onBeforeUnmount(() => {
   }
 }
 
-/* ----- Accessibility: Reduced Motion (gentler opacity cross-fade, no movement/bounce) ----- */
+/* ----- Accessibility: Reduced Motion (gentler opacity cross-fade, no liquid blur/stretch) ----- */
 @media (prefers-reduced-motion: reduce) {
+  .fmb-liquid-stage,
+  .fmb-liquid-sheen {
+    display: none;
+  }
+
   .fmb-dock-enter-active,
   .fmb-dock-leave-active,
   .fmb-popover-enter-active,
@@ -1614,9 +2050,22 @@ onBeforeUnmount(() => {
     transition: opacity 150ms ease;
   }
 
+  .fmb-dock-enter-active .fmb-row,
+  .fmb-dock-leave-active .fmb-row {
+    transition: opacity 150ms ease;
+  }
+
   .fmb-dock-enter-from,
   .fmb-dock-leave-to {
     transform: translate3d(-50%, 0, 0);
+    filter: none;
+  }
+
+  .fmb-dock-enter-from .fmb-row,
+  .fmb-dock-leave-to .fmb-row {
+    clip-path: none;
+    filter: none;
+    opacity: 0;
   }
 
   .fmb-popover-enter-from,
@@ -1624,6 +2073,7 @@ onBeforeUnmount(() => {
   .fmb-album-menu.is-below.fmb-popover-enter-from,
   .fmb-album-menu.is-below.fmb-popover-leave-to {
     transform: none;
+    filter: none;
   }
 
   .fmb-digit-up-enter-active,

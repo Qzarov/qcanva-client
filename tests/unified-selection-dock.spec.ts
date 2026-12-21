@@ -201,15 +201,21 @@ test('Desktop Dark & Light: Files and Gallery share identical workspace-centered
   expect(Math.abs(filesBarAfterRmb!.x - filesBarBox!.x)).toBeLessThanOrEqual(2);
   expect(Math.abs(filesBarAfterRmb!.y - filesBarBox!.y)).toBeLessThanOrEqual(2);
 
-  // 5. Album popover opens cleanly ABOVE the bottom dock
-  await filesBar.locator('[data-multiselect-action="album"]').click();
+  // 5. Hovering "В альбом" opens album popover immediately ABOVE the dock (no click needed),
+  //    and moving onto a sibling action closes it cleanly
+  await filesBar.locator('[data-multiselect-action="album"]').hover();
   const filesAlbumMenu = page.locator('[data-multiselect-album-menu]');
   await expect(filesAlbumMenu).toBeVisible();
-  await page.waitForTimeout(220);
+  await page.waitForTimeout(280);
   const albumMenuBox = await filesAlbumMenu.boundingBox();
   expect(albumMenuBox!.y + albumMenuBox!.height).toBeLessThanOrEqual(filesBarBox!.y);
   await maybeShot(page, '02-files-dark-album-popover.png');
-  await page.keyboard.press('Escape');
+  // Move into popover -> stays open
+  await filesAlbumMenu.locator('[data-multiselect-album="alb-1"]').hover();
+  await page.waitForTimeout(220);
+  await expect(filesAlbumMenu).toBeVisible();
+  // Move onto sibling button -> closes immediately
+  await filesBar.locator('[data-multiselect-action="share"]').hover();
   await expect(filesAlbumMenu).toHaveCount(0);
 
   // 6. Switch to Gallery mode
@@ -241,14 +247,15 @@ test('Desktop Dark & Light: Files and Gallery share identical workspace-centered
 
   await maybeShot(page, '03-gallery-dark-desktop.png');
 
-  // 8. Gallery album button opens the EXACT SAME inline popover with albums (NOT modal backdrop!)
-  await galleryBar.locator('[data-multiselect-action="album"]').click();
+  // 8. Gallery "В альбом" also opens the EXACT SAME inline popover immediately on hover (NOT modal backdrop!)
+  await galleryBar.locator('[data-multiselect-action="album"]').hover();
   await expect(page.locator('[data-multiselect-album-menu]')).toBeVisible();
   await expect(page.locator('[data-multiselect-album="alb-1"]')).toBeVisible();
   await expect(page.locator('.dp-album-picker-backdrop')).toHaveCount(0);
-  await page.waitForTimeout(220);
+  await page.waitForTimeout(280);
   await maybeShot(page, '04-gallery-dark-album-popover.png');
-  await page.keyboard.press('Escape');
+  await galleryBar.locator('[data-multiselect-action="share"]').hover();
+  await expect(page.locator('[data-multiselect-album-menu]')).toHaveCount(0);
   await page.waitForTimeout(180);
 
   // 9. Switch to Light theme over photos & verify dark crisp button text
