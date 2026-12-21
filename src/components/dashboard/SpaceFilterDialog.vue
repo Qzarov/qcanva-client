@@ -76,7 +76,32 @@
           </div>
         </div>
 
-        <div v-if="people.length" class="dashboard-filter-group" role="group" :aria-label="t('spaceFilterAddedBy')">
+        <!-- Albums (the shared feed): «Без альбома» first, then the user's own. -->
+        <div v-if="albums" class="dashboard-filter-group" role="group" :aria-label="t('sharedAlbumsHeading')" data-space-filter-albums>
+          <span class="dashboard-filter-label">{{ t('sharedAlbumsHeading') }}</span>
+          <div class="space-filter-people">
+            <button
+              type="button"
+              class="tag-filter space-filter-person"
+              :class="{ active: selectedAlbums.includes('__none__') }"
+              :aria-pressed="selectedAlbums.includes('__none__')"
+              data-space-filter-album="__none__"
+              @click="emit('toggle-album', '__none__')"
+            >{{ t('sharedAlbumNone') }}</button>
+            <button
+              v-for="album in albums"
+              :key="album.id"
+              type="button"
+              class="tag-filter space-filter-person"
+              :class="{ active: selectedAlbums.includes(album.id) }"
+              :aria-pressed="selectedAlbums.includes(album.id)"
+              :data-space-filter-album="album.id"
+              @click="emit('toggle-album', album.id)"
+            >{{ album.name || t('untitled') }}</button>
+          </div>
+        </div>
+
+        <div v-if="!hideAddedBy && people.length" class="dashboard-filter-group" role="group" :aria-label="t('spaceFilterAddedBy')">
           <span class="dashboard-filter-label">{{ t('spaceFilterAddedBy') }}</span>
           <div class="space-filter-people">
             <button
@@ -95,7 +120,7 @@
         </div>
 
         <!-- More: any extension, typed in. -->
-        <div class="dashboard-filter-group space-filter-advanced">
+        <div v-if="!hideAdvanced" class="dashboard-filter-group space-filter-advanced">
           <button
             type="button"
             class="space-filter-advanced-toggle"
@@ -150,7 +175,7 @@ import UiModal from '../ui/UiModal.vue';
 type MessageKey = Parameters<ReturnType<typeof useI18n>['t']>[0];
 type Person = { id: string; name: string | null };
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   open: boolean;
   /** Selected kinds; none selected means every kind. */
   types: readonly SpaceFeedType[];
@@ -164,13 +189,25 @@ const props = defineProps<{
   ownerPeople: readonly Person[];
   /** Extensions typed in under "More", lower case, no dot. */
   exts: readonly string[];
-}>();
+  /** The user's albums as a filter group (the shared feed); leave out for none. */
+  albums?: readonly { id: string; name: string }[];
+  selectedAlbums?: readonly string[];
+  /** The shared feed has no «added by» and no extensions. */
+  hideAddedBy?: boolean;
+  hideAdvanced?: boolean;
+}>(), {
+  albums: undefined,
+  selectedAlbums: () => [],
+  hideAddedBy: false,
+  hideAdvanced: false,
+});
 const emit = defineEmits<{
   toggle: [];
   reset: [];
   'toggle-type': [type: SpaceFeedType];
   'toggle-person': [id: string];
   'toggle-owner': [id: string];
+  'toggle-album': [id: string];
   'update:exts': [exts: string[]];
 }>();
 
@@ -204,7 +241,7 @@ function onBackspace() {
 }
 
 const initial = (name: string | null) => (name || '?').trim().charAt(0).toUpperCase();
-const activeCount = computed(() => props.types.length + props.addedBy.length + props.owners.length + props.exts.length);
+const activeCount = computed(() => props.types.length + props.addedBy.length + props.owners.length + props.exts.length + props.selectedAlbums.length);
 </script>
 
 <style scoped>

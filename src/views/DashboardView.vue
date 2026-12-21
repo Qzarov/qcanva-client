@@ -932,8 +932,10 @@
         </DrivePhotos>
       </section>
 
+      <DashboardShared v-if="isLoggedIn && showSharedMountsFeed" />
+
       <div
-        v-if="isLoggedIn && (activeSection.kind === 'shared' || isHomeFeed)"
+        v-if="isLoggedIn && !showSharedMountsFeed && (activeSection.kind === 'shared' || isHomeFeed)"
         :id="isHomeFeed ? 'feed-shared' : undefined"
         class="dash-section"
         :class="{ 'dashboard-feed-section': isHomeFeed }"
@@ -1450,6 +1452,8 @@ import type {
   InlineSearchTypeOption,
 } from '../components/dashboard/ExplorerInlineSearch.vue';
 import DashboardMyLinks from '../components/dashboard/DashboardMyLinks.vue';
+import DashboardShared from '../components/dashboard/DashboardShared.vue';
+import { isSharedMountsEnabled } from '../sharing/sharedMountsFlag';
 import type { ShareStateDto, ShareTargetType } from '../api/shares';
 import WishlistShareModal from '../components/wishlist/WishlistShareModal.vue';
 const DriveFileProperties = defineAsyncComponent(() => import('../components/DriveFileProperties.vue'));
@@ -1689,6 +1693,7 @@ export default defineComponent({
     ExplorerDragBadge,
     ExplorerMobileTabBar,
     DashboardMyLinks,
+    DashboardShared,
     WishlistShareModal,
     DriveFileProperties,
     DashboardSortMenu,
@@ -2890,6 +2895,8 @@ export default defineComponent({
      */
     const publicPageEnabled = import.meta.env.VITE_QSPACE_PUBLIC_PAGE_ENABLED === '1';
     const isHomeFeed = computed(() => isLoggedIn && activeSection.value.kind === 'recent');
+    /** «Поделились со мной» as the unified feed (flag on); the Home feed keeps its own block. */
+    const showSharedMountsFeed = computed(() => isSharedMountsEnabled() && activeSection.value.kind === 'shared');
     type ExpandableFeedSection = 'shared' | 'interactive' | 'public';
     const expandedFeedSections = ref<ExpandableFeedSection[]>([]);
     const isFeedSectionExpanded = (section: ExpandableFeedSection) => expandedFeedSections.value.includes(section);
@@ -11722,6 +11729,7 @@ export default defineComponent({
       publicPageEnabled,
       teamBannersEnabled: import.meta.env.VITE_QSPACE_TEAM_BANNERS_ENABLED === '1',
       isHomeFeed,
+      showSharedMountsFeed,
       winterVisible,
       feedItems,
       feedLimit,

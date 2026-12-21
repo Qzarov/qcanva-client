@@ -67,6 +67,7 @@
           </div>
         </div>
         <button v-if="role === 'owner'" type="button" class="btn-ghost btn-sm html-desktop-action html-share-btn" @click="showShare = !showShare">{{ t('share') }}</button>
+        <SaveSharedControl v-if="showSave" :target="saveTarget" variant="resource" />
         <button type="button" class="btn-ghost btn-sm html-desktop-action html-history-btn" @click="toggleHistory">{{ t('history') }}</button>
         <!-- On a phone the state shrinks to its dot (as on text documents); the dot still opens the log. -->
         <div v-if="canEditContent" class="html-sync-wrap">
@@ -254,9 +255,12 @@ import { tabsEnabled } from '../tabs/flag';
 import { Code2, Download, Eye, MoreVertical, Save } from '@lucide/vue';
 
 import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
+import SaveSharedControl from '../components/sharing/SaveSharedControl.vue';
+import { isSharedMountsEnabled } from '../sharing/sharedMountsFlag';
+import type { SaveSharedTarget } from '../sharing/useSaveShared';
 import { buildResourcePath } from '../navigation/resourceUrls';
 export default defineComponent({
-  components: { WinterSnowfall, ResourceLoader, AccountMenu, BackButton, HtmlVisualEditor, AccessGate, UnifiedSharePanel, Code2, Download, Eye, MoreVertical, Save },
+  components: { WinterSnowfall, ResourceLoader, AccountMenu, BackButton, HtmlVisualEditor, AccessGate, UnifiedSharePanel, SaveSharedControl, Code2, Download, Eye, MoreVertical, Save },
   setup() {
     const { winterVisible } = useWinterTheme();
     const route = useRoute();
@@ -361,6 +365,12 @@ export default defineComponent({
     let captureSeq = 0;
     let htmlSocketInitialized = false;
     const canEditContent = computed(() => role.value === 'owner' || role.value === 'edit');
+    const showSave = computed(() => isSharedMountsEnabled() && !loading.value && !accessDenied.value && role.value !== 'owner' && Boolean(resolvedId.value));
+    const saveTarget = computed<SaveSharedTarget | null>(() => {
+      const shareToken = typeof route.query.st === 'string' ? route.query.st.trim() : '';
+      if (shareToken) return { kind: 'share-token', token: shareToken, targetType: 'html-document', targetId: resolvedId.value || undefined };
+      return resolvedId.value ? { kind: 'grant', targetType: 'html-document', targetId: resolvedId.value } : null;
+    });
     const currentUser = computed(() => getCurrentUser());
     // getPublicOrigin(), not window.location.origin: see its own comment -
     // inside the packaged Android app that would be Capacitor's internal
@@ -987,6 +997,8 @@ export default defineComponent({
       window.removeEventListener('message', onPreviewBridgeMessage);
     });
     return {
+      showSave,
+      saveTarget,
       toggleBarMenu, closeBarMenus, tabMode: tabsEnabled(),
       winterVisible,
       t,

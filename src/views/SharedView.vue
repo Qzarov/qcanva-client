@@ -51,11 +51,19 @@
           </button>
         </div>
 
+        <SaveSharedControl
+          v-if="showSave"
+          :target="saveTarget"
+          :viewer-state="unlocked?.viewerState ?? null"
+          variant="share"
+        />
+
         <a
           v-if="unlocked && primaryDownloadUrl && activeView !== 'resource'"
           :href="primaryDownloadUrl"
           download
           class="sv-download-btn"
+          :aria-label="t('sharedPageDownload')"
           data-testid="shared-download-btn"
         >
           <Download :size="16" aria-hidden="true" />
@@ -535,6 +543,9 @@ import ThemeMenu from '../components/ThemeMenu.vue';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useI18n } from '../composables/useI18n';
 import { buildResourceRoute as buildCanonicalResourceRoute } from '../navigation/resourceUrls';
+import SaveSharedControl from '../components/sharing/SaveSharedControl.vue';
+import { isSharedMountsEnabled } from '../sharing/sharedMountsFlag';
+import type { SaveSharedTarget } from '../sharing/useSaveShared';
 
 const route = useRoute();
 const router = useRouter();
@@ -581,6 +592,10 @@ const loginRedirectTo = computed(() => ({
   path: '/login',
   query: { next: `/s/${token.value}` },
 }));
+
+// «Добавить к себе»: once the share is open, for everyone but its owner.
+const showSave = computed(() => isSharedMountsEnabled() && Boolean(unlocked.value) && !unlocked.value?.viewerState?.isOwner);
+const saveTarget = computed<SaveSharedTarget | null>(() => (token.value ? { kind: 'share-token', token: token.value } : null));
 
 const targetIcon = computed(() => {
   switch (unlocked.value?.targetType) {
@@ -1015,6 +1030,7 @@ onBeforeUnmount(() => {
   gap: 12px;
   min-height: 60px;
   padding: 10px 20px;
+  padding-top: max(10px, env(safe-area-inset-top, 0px));
   border-bottom: 1px solid var(--ui-glass-border, var(--ui-border));
   background: var(--ui-glass-tint), var(--ui-glass-bg, var(--ui-surface));
   backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.2);
@@ -1860,8 +1876,21 @@ onBeforeUnmount(() => {
 
 @media (max-width: 640px) {
   .sv-topbar {
-    flex-wrap: wrap;
-    padding: 10px 12px;
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding-inline: 12px;
+    padding-bottom: 10px;
+  }
+
+  .sv-switch-btn span,
+  .sv-download-btn span {
+    display: none;
+  }
+
+  .sv-download-btn {
+    min-width: 44px;
+    justify-content: center;
+    padding-inline: 0;
   }
 
   .sv-brand-name,
