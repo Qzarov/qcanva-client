@@ -182,18 +182,13 @@ pub fn prepare_download_destination(
     download_dir: Option<PathBuf>,
     destination: &mut PathBuf,
 ) -> bool {
+    let Some(dir) = download_dir.filter(|d| d.is_absolute()) else {
+        return false;
+    };
     let suggested_name = destination
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let Some(dir) = download_dir.or_else(|| {
-        destination
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .map(Path::to_path_buf)
-    }) else {
-        return false;
-    };
     if std::fs::create_dir_all(&dir).is_err() {
         return false;
     }
@@ -319,9 +314,19 @@ fn build_main_window<M: Manager<Wry>>(
     builder.build()
 }
 
+fn notify_window_opened(app: &AppHandle<Wry>) {
+    if let Some(host) = app.try_state::<crate::tray::host::TrayHostState>() {
+        host.refresh_async();
+    }
+    if let Some(coord) = app.try_state::<crate::tray::AgentCoordinator>() {
+        coord.note_activity();
+    }
+}
+
 /// Opens the main window synchronously during `tauri::Builder::setup` where `&tauri::App`
 /// owns the event loop directly (avoiding `WryHandle::create_window`'s blocking dispatch).
 pub fn open_main_window_in_setup(app: &tauri::App<Wry>) -> tauri::Result<()> {
+    notify_window_opened(app.handle());
     let _guard = WINDOW_OPEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(win) = app.get_webview_window(MAIN_WINDOW_LABEL) {
         focus_window(&win);
@@ -336,6 +341,7 @@ pub fn open_main_window_in_setup(app: &tauri::App<Wry>) -> tauri::Result<()> {
 /// blocks on the event loop, so creation is dispatched off the caller's thread and
 /// serialized via `WINDOW_OPEN_LOCK`.
 pub fn open_main_window(app: &AppHandle<Wry>) {
+    notify_window_opened(app);
     if let Some(win) = app.get_webview_window(MAIN_WINDOW_LABEL) {
         focus_window(&win);
         return;
@@ -751,13 +757,32 @@ mod tests {
 
     #[test]
     fn prepare_download_destination_denies_when_no_dir_or_uncreatable() {
-        let mut dest = PathBuf::from("report.pdf");
-        assert!(!prepare_download_destination(None, &mut dest));
-
         let dir = tempdir().unwrap();
+
+        // Even when wry pre-populated `destination` inside an existing writable CWD,
+        // a missing `download_dir` MUST deny the download instead of falling back.
+        let mut dest_existing_parent = dir.path().join("report.pdf");
+        let orig = dest_existing_parent.clone();
+        assert!(!prepare_download_destination(
+            None,
+            &mut dest_existing_parent
+        ));
+        assert_eq!(dest_existing_parent, orig);
+
+        let mut dest = PathBuf::from("/some/cwd/report.pdf");
+        assert!(!prepare_download_destination(None, &mut dest));
+        assert_eq!(dest, PathBuf::from("/some/cwd/report.pdf"));
+
+        let mut dest_rel = PathBuf::from("/some/cwd/report.pdf");
+        assert!(!prepare_download_destination(
+            Some(PathBuf::from("relative/downloads")),
+            &mut dest_rel
+        ));
+        assert_eq!(dest_rel, PathBuf::from("/some/cwd/report.pdf"));
+
         let file_not_dir = dir.path().join("blocker");
         fs::write(&file_not_dir, b"file").unwrap();
-        let mut dest2 = PathBuf::from("report.pdf");
+        let mut dest2 = PathBuf::from("/some/cwd/report.pdf");
         assert!(!prepare_download_destination(
             Some(file_not_dir),
             &mut dest2

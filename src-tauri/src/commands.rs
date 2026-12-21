@@ -1,7 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Map, Value, json};
 use tauri::{AppHandle, Manager, State};
@@ -29,33 +28,115 @@ pub const ALLOWED_COMMANDS: &[&str] = &[
     "set_subscription",
 ];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuitDecision {
+    /// No setup is running; kill killable CLI children and exit immediately.
+    ExitNow,
+    /// A setup is in progress; close window, show «Завершаю подключение…»,
+    /// kill killable CLI children, and exit once setup finishes.
+    WaitForSetup,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowCloseDecision {
+    /// A tray host is available: keep running in background.
+    KeepInTray,
+    /// No tray host (or quit requested), while setup is running: wait for setup, then exit.
+    WaitForSetupThenExit,
+    /// No tray host and no setup running: kill killable CLI children and exit.
+    ExitNow,
+}
+
 #[derive(Default)]
+struct LifecycleInner {
+    setup_in_progress: bool,
+    quit_requested: bool,
+}
+
+#[derive(Clone, Default)]
 pub struct CommandState {
-    setup_in_progress: Arc<AtomicBool>,
+    lifecycle: Arc<Mutex<LifecycleInner>>,
 }
 
 pub struct SetupBusyGuard {
-    flag: Arc<AtomicBool>,
+    lifecycle: Arc<Mutex<LifecycleInner>>,
+    on_deferred_exit: Option<Box<dyn FnOnce() + Send + 'static>>,
 }
 
 impl Drop for SetupBusyGuard {
     fn drop(&mut self) {
-        self.flag.store(false, Ordering::Release);
+        let should_exit = {
+            let mut guard = self.lifecycle.lock().unwrap_or_else(|e| e.into_inner());
+            guard.setup_in_progress = false;
+            guard.quit_requested
+        };
+        if should_exit && let Some(cb) = self.on_deferred_exit.take() {
+            cb();
+        }
     }
 }
 
 impl CommandState {
     pub fn try_acquire_setup_guard(&self) -> Result<SetupBusyGuard, AgentError> {
-        if self
-            .setup_in_progress
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
+        self.try_acquire_setup_guard_with_exit(|| {})
+    }
+
+    pub fn try_acquire_setup_guard_with_exit<F>(
+        &self,
+        on_deferred_exit: F,
+    ) -> Result<SetupBusyGuard, AgentError>
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        let mut guard = self.lifecycle.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.setup_in_progress {
             return Err(AgentError::new("busy", "setup is already in progress"));
         }
+        if guard.quit_requested {
+            return Err(AgentError::new("shutting_down", "application is exiting"));
+        }
+        guard.setup_in_progress = true;
         Ok(SetupBusyGuard {
-            flag: Arc::clone(&self.setup_in_progress),
+            lifecycle: Arc::clone(&self.lifecycle),
+            on_deferred_exit: Some(Box::new(on_deferred_exit)),
         })
+    }
+
+    pub fn request_quit(&self) -> QuitDecision {
+        let mut guard = self.lifecycle.lock().unwrap_or_else(|e| e.into_inner());
+        guard.quit_requested = true;
+        if guard.setup_in_progress {
+            QuitDecision::WaitForSetup
+        } else {
+            QuitDecision::ExitNow
+        }
+    }
+
+    pub fn on_last_window_closed(&self, tray_available: bool) -> WindowCloseDecision {
+        let mut guard = self.lifecycle.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.quit_requested {
+            return if guard.setup_in_progress {
+                WindowCloseDecision::WaitForSetupThenExit
+            } else {
+                WindowCloseDecision::ExitNow
+            };
+        }
+        if tray_available {
+            return WindowCloseDecision::KeepInTray;
+        }
+        guard.quit_requested = true;
+        if guard.setup_in_progress {
+            WindowCloseDecision::WaitForSetupThenExit
+        } else {
+            WindowCloseDecision::ExitNow
+        }
+    }
+
+    pub fn is_quit_requested(&self) -> bool {
+        self.lifecycle
+            .lock()
+            .map(|g| g.quit_requested)
+            .unwrap_or(false)
     }
 }
 
@@ -186,11 +267,21 @@ pub fn resolve_dialog_start_dir(default: Option<&str>) -> Option<PathBuf> {
 }
 
 fn resolve_socket(coordinator: &AgentCoordinator) -> Result<PathBuf, AgentError> {
+    resolve_socket_with(coordinator, cli::info)
+}
+
+pub fn resolve_socket_with<F>(
+    coordinator: &AgentCoordinator,
+    info_fn: F,
+) -> Result<PathBuf, AgentError>
+where
+    F: FnOnce() -> Result<AgentInfo, AgentError>,
+{
     if let Some(sock) = coordinator.socket() {
         return Ok(sock);
     }
-    let info = cli::info()?;
-    if !info.configured {
+    let info = info_fn()?;
+    if !info.is_configured_and_signed_in() {
         return Err(AgentError::new(
             "not_configured",
             "qspace-agent is not configured",
@@ -206,11 +297,21 @@ fn resolve_socket(coordinator: &AgentCoordinator) -> Result<PathBuf, AgentError>
 }
 
 fn resolve_sync_root(coordinator: &AgentCoordinator) -> Result<PathBuf, AgentError> {
+    resolve_sync_root_with(coordinator, cli::info)
+}
+
+pub fn resolve_sync_root_with<F>(
+    coordinator: &AgentCoordinator,
+    info_fn: F,
+) -> Result<PathBuf, AgentError>
+where
+    F: FnOnce() -> Result<AgentInfo, AgentError>,
+{
     if let Some(root) = coordinator.root().filter(|r| !r.is_empty()) {
         return Ok(PathBuf::from(root));
     }
-    let info = cli::info()?;
-    if !info.configured {
+    let info = info_fn()?;
+    if !info.is_configured_and_signed_in() {
         return Err(AgentError::new(
             "not_configured",
             "qspace-agent is not configured",
@@ -227,6 +328,49 @@ fn resolve_sync_root(coordinator: &AgentCoordinator) -> Result<PathBuf, AgentErr
     Ok(PathBuf::from(root))
 }
 
+pub fn execute_setup_with<F>(coord: &AgentCoordinator, setup_fn: F) -> Result<Value, AgentError>
+where
+    F: FnOnce() -> Result<cli::SetupResult, AgentError>,
+{
+    let result = match setup_fn() {
+        Ok(res) => res,
+        Err(err) => {
+            if err.code == "start_failed" {
+                coord.refresh_info(false);
+            }
+            return Err(err);
+        }
+    };
+    let sock = (!result.socket.is_empty()).then(|| PathBuf::from(&result.socket));
+    let root = (!result.root.is_empty()).then(|| result.root.clone());
+    coord.update_paths(sock, root);
+    coord.refresh_info(true);
+    serde_json::to_value(result).map_err(|err| {
+        AgentError::new(
+            "invalid_response",
+            format!("failed to serialize setup result: {err}"),
+        )
+    })
+}
+
+pub fn execute_service_with<F>(
+    coord: &AgentCoordinator,
+    action: ServiceAction,
+    service_fn: F,
+) -> Result<Value, AgentError>
+where
+    F: FnOnce(ServiceAction) -> Result<cli::ServiceResult, AgentError>,
+{
+    let result = service_fn(action)?;
+    coord.refresh_info(action == ServiceAction::Start);
+    serde_json::to_value(result).map_err(|err| {
+        AgentError::new(
+            "invalid_response",
+            format!("failed to serialize service result: {err}"),
+        )
+    })
+}
+
 async fn run_blocking<T, F>(f: F) -> Result<T, AgentError>
 where
     T: Send + 'static,
@@ -238,7 +382,11 @@ where
 }
 
 #[tauri::command]
-pub async fn desktop_info(app: AppHandle) -> Result<Value, AgentError> {
+pub async fn desktop_info(
+    app: AppHandle,
+    coordinator: State<'_, AgentCoordinator>,
+) -> Result<Value, AgentError> {
+    coordinator.note_activity();
     let shell_version = app.package_info().version.to_string();
     run_blocking(move || {
         let info = cli::info()?;
@@ -249,25 +397,20 @@ pub async fn desktop_info(app: AppHandle) -> Result<Value, AgentError> {
 
 #[tauri::command]
 pub async fn desktop_setup(
+    app: AppHandle,
     request: SetupRequest,
     state: State<'_, CommandState>,
     coordinator: State<'_, AgentCoordinator>,
 ) -> Result<Value, AgentError> {
-    let guard = state.try_acquire_setup_guard()?;
+    let app_for_exit = app.clone();
+    let guard = state.try_acquire_setup_guard_with_exit(move || {
+        cli::kill_and_wait_killable_children();
+        app_for_exit.exit(0);
+    })?;
     let coord = coordinator.inner().clone();
     run_blocking(move || {
         let _busy = guard;
-        let result = cli::setup(request)?;
-        let sock = (!result.socket.is_empty()).then(|| PathBuf::from(&result.socket));
-        let root = (!result.root.is_empty()).then(|| result.root.clone());
-        coord.update_paths(sock, root);
-        coord.refresh_info(true);
-        serde_json::to_value(result).map_err(|err| {
-            AgentError::new(
-                "invalid_response",
-                format!("failed to serialize setup result: {err}"),
-            )
-        })
+        execute_setup_with(&coord, || cli::setup(request))
     })
     .await
 }
@@ -279,17 +422,7 @@ pub async fn desktop_service(
 ) -> Result<Value, AgentError> {
     let parsed = parse_service_action(&action)?;
     let coord = coordinator.inner().clone();
-    run_blocking(move || {
-        let result = cli::service(parsed)?;
-        coord.refresh_info(false);
-        serde_json::to_value(result).map_err(|err| {
-            AgentError::new(
-                "invalid_response",
-                format!("failed to serialize service result: {err}"),
-            )
-        })
-    })
-    .await
+    run_blocking(move || execute_service_with(&coord, parsed, cli::service)).await
 }
 
 #[tauri::command]
@@ -300,6 +433,7 @@ pub async fn desktop_request(
 ) -> Result<Value, AgentError> {
     // Reject disallowed commands before touching the agent CLI or socket.
     let _ = build_request_payload(&cmd, None)?;
+    coordinator.note_activity();
     let coord = coordinator.inner().clone();
     run_blocking(move || {
         let sock = resolve_socket(&coord)?;
@@ -335,6 +469,7 @@ pub async fn desktop_open_folder(
     path: Option<String>,
     coordinator: State<'_, AgentCoordinator>,
 ) -> Result<(), AgentError> {
+    coordinator.note_activity();
     let coord = coordinator.inner().clone();
     run_blocking(move || {
         let root = resolve_sync_root(&coord)?;
@@ -645,5 +780,171 @@ mod tests {
         );
         assert_eq!(resolve_dialog_start_dir(None), None);
         assert_eq!(resolve_dialog_start_dir(Some("   ")), None);
+    }
+
+    #[test]
+    fn resolve_socket_and_sync_root_treat_signed_out_as_not_configured() {
+        let signed_out_info = || {
+            Ok(AgentInfo {
+                version: "0.5.0".into(),
+                configured: true,
+                signed_in: false,
+                autostart: false,
+                running: false,
+                socket: Some("/tmp/agent.sock".into()),
+                root: Some("/home/u/Q Space".into()),
+                node_id: Some("n1".into()),
+                name: Some("PC".into()),
+                hub_url: Some("https://hub.example".into()),
+                email: None,
+                default_root: None,
+            })
+        };
+
+        let (coord, _probe) = AgentCoordinator::for_test();
+        let sock_err = resolve_socket_with(&coord, signed_out_info).unwrap_err();
+        assert_eq!(sock_err.code, "not_configured");
+        assert_eq!(coord.socket(), None);
+        assert_eq!(coord.root(), None);
+
+        let root_err = resolve_sync_root_with(&coord, signed_out_info).unwrap_err();
+        assert_eq!(root_err.code, "not_configured");
+        assert_eq!(coord.socket(), None);
+        assert_eq!(coord.root(), None);
+    }
+
+    #[test]
+    fn execute_setup_triggers_refresh_on_start_failed_and_restart_on_success() {
+        let (coord, probe) = AgentCoordinator::for_test();
+
+        let err = execute_setup_with(&coord, || {
+            Err(AgentError::new("start_failed", "systemd failed"))
+        })
+        .unwrap_err();
+        assert_eq!(err.code, "start_failed");
+        assert_eq!(probe.drain_refresh_flags(), vec![false]);
+
+        let err_other =
+            execute_setup_with(&coord, || Err(AgentError::new("auth_failed", "bad token")))
+                .unwrap_err();
+        assert_eq!(err_other.code, "auth_failed");
+        assert_eq!(probe.drain_refresh_flags(), Vec::<bool>::new());
+
+        let val = execute_setup_with(&coord, || {
+            Ok(cli::SetupResult {
+                node_id: "n1".into(),
+                name: "PC".into(),
+                root: "/home/u/Q Space".into(),
+                socket: "/tmp/s.sock".into(),
+                started: "systemd".into(),
+                autostart: true,
+            })
+        })
+        .unwrap();
+        assert_eq!(val["node_id"], "n1");
+        assert_eq!(coord.socket(), Some(PathBuf::from("/tmp/s.sock")));
+        assert_eq!(coord.root().as_deref(), Some("/home/u/Q Space"));
+        assert_eq!(probe.drain_refresh_flags(), vec![true]);
+    }
+
+    #[test]
+    fn execute_service_requests_watcher_restart_only_on_start() {
+        let (coord, probe) = AgentCoordinator::for_test();
+
+        let stop_val = execute_service_with(&coord, ServiceAction::Stop, |_| {
+            Ok(cli::ServiceResult { running: false })
+        })
+        .unwrap();
+        assert_eq!(stop_val["running"], false);
+        assert_eq!(probe.drain_refresh_flags(), vec![false]);
+
+        let start_val = execute_service_with(&coord, ServiceAction::Start, |_| {
+            Ok(cli::ServiceResult { running: true })
+        })
+        .unwrap();
+        assert_eq!(start_val["running"], true);
+        assert_eq!(probe.drain_refresh_flags(), vec![true]);
+    }
+
+    #[test]
+    fn quit_lifecycle_waits_for_setup_rejects_new_setup_and_handles_repeat_quit() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        // Case 1: Quit when idle exits immediately and blocks future setups.
+        let idle = CommandState::default();
+        assert_eq!(idle.request_quit(), QuitDecision::ExitNow);
+        assert!(idle.is_quit_requested());
+        assert_eq!(
+            idle.try_acquire_setup_guard().err().unwrap().code,
+            "shutting_down"
+        );
+
+        // Case 2: Quit while setup is running -> WaitForSetup; second quit -> still WaitForSetup;
+        // dropping the setup guard fires the deferred exit callback exactly once.
+        let busy = CommandState::default();
+        let exit_calls = Arc::new(AtomicUsize::new(0));
+        let exit_calls_cb = Arc::clone(&exit_calls);
+        let guard = busy
+            .try_acquire_setup_guard_with_exit(move || {
+                exit_calls_cb.fetch_add(1, Ordering::SeqCst);
+            })
+            .unwrap();
+
+        assert_eq!(busy.request_quit(), QuitDecision::WaitForSetup);
+        // Second click on «Выйти» does the same — no forced exit.
+        assert_eq!(busy.request_quit(), QuitDecision::WaitForSetup);
+        assert_eq!(exit_calls.load(Ordering::SeqCst), 0);
+
+        // Closing the window while waiting for setup must still wait.
+        assert_eq!(
+            busy.on_last_window_closed(true),
+            WindowCloseDecision::WaitForSetupThenExit
+        );
+        assert_eq!(
+            busy.on_last_window_closed(false),
+            WindowCloseDecision::WaitForSetupThenExit
+        );
+
+        drop(guard);
+        assert_eq!(exit_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(busy.request_quit(), QuitDecision::ExitNow);
+    }
+
+    #[test]
+    fn window_close_lifecycle_depends_on_tray_availability_and_setup() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        // Tray available & idle -> keep in tray
+        let with_tray = CommandState::default();
+        assert_eq!(
+            with_tray.on_last_window_closed(true),
+            WindowCloseDecision::KeepInTray
+        );
+        assert!(!with_tray.is_quit_requested());
+
+        // No tray & idle -> exit immediately
+        let no_tray_idle = CommandState::default();
+        assert_eq!(
+            no_tray_idle.on_last_window_closed(false),
+            WindowCloseDecision::ExitNow
+        );
+        assert!(no_tray_idle.is_quit_requested());
+
+        // No tray & setup in progress -> wait for setup, then fire deferred exit
+        let no_tray_setup = CommandState::default();
+        let exited = Arc::new(AtomicBool::new(false));
+        let exited_cb = Arc::clone(&exited);
+        let guard = no_tray_setup
+            .try_acquire_setup_guard_with_exit(move || {
+                exited_cb.store(true, Ordering::Release);
+            })
+            .unwrap();
+        assert_eq!(
+            no_tray_setup.on_last_window_closed(false),
+            WindowCloseDecision::WaitForSetupThenExit
+        );
+        assert!(!exited.load(Ordering::Acquire));
+        drop(guard);
+        assert!(exited.load(Ordering::Acquire));
     }
 }

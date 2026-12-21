@@ -8,6 +8,50 @@ pub const MAX_ERROR_CHARS: usize = 60;
 pub const PROGRESS_REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 pub const STARVATION_ACCEPT_INTERVAL: Duration = Duration::from_secs(2);
 pub const RPC_ERROR_MIN_DURATION: Duration = Duration::from_secs(10);
+pub const INFO_POLL_DELAYS: &[Duration] = &[
+    Duration::from_secs(5),
+    Duration::from_secs(15),
+    Duration::from_secs(30),
+    Duration::from_secs(60),
+];
+
+/// Backoff schedule for periodic `qspace-agent info --json` polls while idle,
+/// disconnected, unconfigured, or failing.
+#[derive(Debug, Clone)]
+pub struct InfoPollBackoff {
+    delays: Vec<Duration>,
+    index: usize,
+}
+
+impl InfoPollBackoff {
+    pub fn new(delays: Vec<Duration>) -> Self {
+        Self { delays, index: 0 }
+    }
+
+    pub fn default_schedule() -> Self {
+        Self::new(INFO_POLL_DELAYS.to_vec())
+    }
+
+    pub fn peek_delay(&self) -> Duration {
+        self.delays
+            .get(self.index)
+            .or_else(|| self.delays.last())
+            .copied()
+            .unwrap_or_else(|| Duration::from_secs(5))
+    }
+
+    pub fn next_delay(&mut self) -> Duration {
+        let delay = self.peek_delay();
+        if self.index + 1 < self.delays.len() {
+            self.index += 1;
+        }
+        delay
+    }
+
+    pub fn reset(&mut self) {
+        self.index = 0;
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayIcon {
@@ -330,6 +374,7 @@ impl StatusRefreshCoordinator {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrayInput {
+    pub finishing_setup: bool,
     pub configured: bool,
     pub service_running: bool,
     pub status: AgentStatus,
@@ -343,6 +388,7 @@ pub struct TrayInput {
 impl TrayInput {
     pub fn synced(now: Instant) -> Self {
         Self {
+            finishing_setup: false,
             configured: true,
             service_running: true,
             status: AgentStatus::default(),
@@ -358,6 +404,7 @@ impl TrayInput {
 /// Pure mutable state held by the tray coordinator, reduced from `info` and `WatchEvent`s.
 #[derive(Debug, Clone, Default)]
 pub struct TrayState {
+    pub finishing_setup: bool,
     pub configured: bool,
     pub service_running: bool,
     pub status: AgentStatus,
@@ -532,6 +579,7 @@ impl TrayState {
 
     pub fn as_input(&self, now: Instant) -> TrayInput {
         TrayInput {
+            finishing_setup: self.finishing_setup,
             configured: self.configured,
             service_running: self.service_running,
             status: self.status.clone(),
@@ -579,6 +627,16 @@ pub fn plural_files(n: u64) -> String {
 }
 
 pub fn derive(input: &TrayInput) -> TrayView {
+    // 0. Quit requested while setup is running
+    if input.finishing_setup {
+        return TrayView {
+            icon: TrayIcon::Sync,
+            line: "Завершаю подключение…".to_string(),
+            pause: PauseItem::Disabled,
+            open_folder: false,
+        };
+    }
+
     let open_folder = input.configured
         && input
             .status
@@ -628,7 +686,7 @@ pub fn derive(input: &TrayInput) -> TrayView {
     // 3. Paused (user pause vs guard stop)
     if input.status.paused {
         let reason = non_empty(input.status.reason.as_deref());
-        let is_user_pause = reason.is_none() || reason == Some("paused by user");
+        let is_user_pause = reason == Some("paused by user");
         if !is_user_pause {
             return TrayView {
                 icon: TrayIcon::Error,
@@ -824,8 +882,22 @@ mod tests {
 
         let cases = vec![
             Case {
+                name: "finishing setup while quitting overrides all other state",
+                input: TrayInput {
+                    finishing_setup: true,
+                    ..TrayInput::synced(t0)
+                },
+                expected: TrayView {
+                    icon: TrayIcon::Sync,
+                    line: "Завершаю подключение…".into(),
+                    pause: PauseItem::Disabled,
+                    open_folder: false,
+                },
+            },
+            Case {
                 name: "not configured",
                 input: TrayInput {
+                    finishing_setup: false,
                     configured: false,
                     service_running: false,
                     status: AgentStatus {
@@ -848,6 +920,7 @@ mod tests {
             Case {
                 name: "service not running with known root",
                 input: TrayInput {
+                    finishing_setup: false,
                     configured: true,
                     service_running: false,
                     status: AgentStatus::default(),
@@ -867,6 +940,7 @@ mod tests {
             Case {
                 name: "service not running with unknown root",
                 input: TrayInput {
+                    finishing_setup: false,
                     configured: true,
                     service_running: false,
                     status: AgentStatus::default(),
@@ -886,6 +960,7 @@ mod tests {
             Case {
                 name: "service start failure shows error line and keeps StartService",
                 input: TrayInput {
+                    finishing_setup: false,
                     configured: true,
                     service_running: false,
                     status: AgentStatus::default(),
@@ -926,7 +1001,7 @@ mod tests {
                 },
             },
             Case {
-                name: "paused with empty reason treated as user pause",
+                name: "paused with missing reason treated as guard stop",
                 input: TrayInput {
                     status: AgentStatus {
                         paused: true,
@@ -936,9 +1011,26 @@ mod tests {
                     ..TrayInput::synced(t0)
                 },
                 expected: TrayView {
-                    icon: TrayIcon::Paused,
-                    line: "Пауза".into(),
-                    pause: PauseItem::Resume,
+                    icon: TrayIcon::Error,
+                    line: "Остановлено: нужна проверка".into(),
+                    pause: PauseItem::Disabled,
+                    open_folder: true,
+                },
+            },
+            Case {
+                name: "paused with whitespace reason treated as guard stop",
+                input: TrayInput {
+                    status: AgentStatus {
+                        paused: true,
+                        reason: Some("   ".into()),
+                        ..Default::default()
+                    },
+                    ..TrayInput::synced(t0)
+                },
+                expected: TrayView {
+                    icon: TrayIcon::Error,
+                    line: "Остановлено: нужна проверка".into(),
+                    pause: PauseItem::Disabled,
                     open_folder: true,
                 },
             },
@@ -1597,6 +1689,19 @@ mod tests {
         assert_ne!(old_id, new_id);
         assert!(!gate.is_current(old_id));
         assert!(gate.is_current(new_id));
+    }
+
+    #[test]
+    fn info_poll_backoff_advances_and_resets() {
+        let mut backoff = InfoPollBackoff::default_schedule();
+        assert_eq!(backoff.peek_delay(), Duration::from_secs(5));
+        assert_eq!(backoff.next_delay(), Duration::from_secs(5));
+        assert_eq!(backoff.next_delay(), Duration::from_secs(15));
+        assert_eq!(backoff.next_delay(), Duration::from_secs(30));
+        assert_eq!(backoff.next_delay(), Duration::from_secs(60));
+        assert_eq!(backoff.next_delay(), Duration::from_secs(60));
+        backoff.reset();
+        assert_eq!(backoff.next_delay(), Duration::from_secs(5));
     }
 
     #[test]

@@ -2569,6 +2569,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tempfile",
+ "zbus",
 ]
 
 [[package]]
