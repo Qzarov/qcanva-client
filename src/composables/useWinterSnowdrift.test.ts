@@ -730,4 +730,112 @@ describe('useWinterSnowdrift', () => {
     dispatchPointerMove(220, 190);
     expect(rafSpy).toHaveBeenCalled();
   });
+
+  it('spawns a light upward snow poof and dimple on quick touch or mouse tap on a snowdrift', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame');
+
+    const el = document.createElement('div');
+    el.setAttribute('data-winter-snowdrift', '');
+    mockBox(el, { left: 100, top: 100, right: 340, bottom: 220 });
+    document.body.appendChild(el);
+
+    stopSnowdrifts = useGlobalWinterSnowdrifts();
+    const cardCanvas = el.querySelector<HTMLCanvasElement>('canvas.wl-snow-canvas')!;
+    const worldCanvas = document.body.querySelector<HTMLCanvasElement>('canvas.winter-world-canvas')!;
+    const cardCtx = ctxByCanvas.get(cardCanvas)!;
+    const worldCtx = ctxByCanvas.get(worldCanvas)!;
+
+    vi.advanceTimersByTime(50);
+    rafSpy.mockClear();
+    cardCtx.fill.mockClear();
+    worldCtx.translate.mockClear();
+
+    // Quick touch tap right on the top snowdrift band (anchorY = 100).
+    dispatchPointerEvent('pointerdown', 220, 96, 'touch', 11);
+    vi.advanceTimersByTime(90);
+    dispatchPointerEvent('pointerup', 223, 97, 'touch', 11);
+
+    expect(rafSpy).toHaveBeenCalled();
+    // Advance one frame to draw the spawned poof particles.
+    vi.advanceTimersByTime(16);
+    const firstFrameCount = worldCtx.translate.mock.calls.length;
+    expect(firstFrameCount).toBeGreaterThanOrEqual(8);
+    expect(firstFrameCount).toBeLessThanOrEqual(14);
+    expect(cardCtx.fill).toHaveBeenCalled();
+
+    // Verify flakes rise above the tap point before falling.
+    vi.advanceTimersByTime(220);
+    const pts = worldCtx.translate.mock.calls as [number, number][];
+    const minY = Math.min(...pts.map(([, y]) => y));
+    expect(minY).toBeLessThan(92);
+
+    // Wait for cooldown and regrowth, then test quick mouse tap too.
+    vi.advanceTimersByTime(14000);
+    rafSpy.mockClear();
+    worldCtx.translate.mockClear();
+
+    dispatchPointerEvent('pointerdown', 180, 102, 'mouse', 1);
+    vi.advanceTimersByTime(60);
+    dispatchPointerEvent('pointerup', 182, 102, 'mouse', 1);
+
+    expect(rafSpy).toHaveBeenCalled();
+    vi.advanceTimersByTime(16);
+    expect(worldCtx.translate.mock.calls.length).toBeGreaterThanOrEqual(8);
+    expect(worldCtx.translate.mock.calls.length).toBeLessThanOrEqual(14);
+  });
+
+  it('ignores slow press, tap outside drift band, reduced motion, drag proxy, and occluded modal taps', () => {
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame');
+
+    const el = document.createElement('div');
+    el.setAttribute('data-winter-snowdrift', '');
+    mockBox(el, { left: 100, top: 100, right: 340, bottom: 220 });
+    document.body.appendChild(el);
+
+    stopSnowdrifts = useGlobalWinterSnowdrifts();
+    vi.advanceTimersByTime(50);
+    rafSpy.mockClear();
+
+    // 1. Slow press (>= 280ms) does not trigger tap poof.
+    dispatchPointerEvent('pointerdown', 220, 98, 'touch', 21);
+    vi.advanceTimersByTime(320);
+    dispatchPointerEvent('pointerup', 220, 98, 'touch', 21);
+    expect(rafSpy).not.toHaveBeenCalled();
+
+    // 2. Tap below the snowdrift band (> anchorY + 18) does not trigger tap poof.
+    dispatchPointerEvent('pointerdown', 220, 145, 'touch', 22);
+    vi.advanceTimersByTime(60);
+    dispatchPointerEvent('pointerup', 220, 145, 'touch', 22);
+    expect(rafSpy).not.toHaveBeenCalled();
+
+    // 3. Active .wl-drag-proxy suppresses tap poof.
+    const proxy = document.createElement('div');
+    proxy.className = 'wl-drag-proxy';
+    document.body.appendChild(proxy);
+    dispatchPointerEvent('pointerdown', 220, 98, 'touch', 23);
+    vi.advanceTimersByTime(60);
+    dispatchPointerEvent('pointerup', 220, 98, 'touch', 23);
+    expect(rafSpy).not.toHaveBeenCalled();
+    proxy.remove();
+
+    // 4. Open modal blocks tap poof on underlying card via topLayerGuard.
+    const modal = document.createElement('div');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+    dispatchPointerEvent('pointerdown', 220, 98, 'touch', 24);
+    vi.advanceTimersByTime(60);
+    dispatchPointerEvent('pointerup', 220, 98, 'touch', 24);
+    expect(rafSpy).not.toHaveBeenCalled();
+    modal.remove();
+
+    // 5. Reduced motion blocks tap poof.
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('prefers-reduced-motion'),
+    }));
+    dispatchPointerEvent('pointerdown', 220, 98, 'touch', 25);
+    vi.advanceTimersByTime(60);
+    dispatchPointerEvent('pointerup', 220, 98, 'touch', 25);
+    expect(rafSpy).not.toHaveBeenCalled();
+  });
 });

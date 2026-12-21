@@ -26,6 +26,8 @@ const FLICK_SPEED = 900;
 const MAX_POINTER_SPEED = 9000;
 /** Snow moving faster than this (px/s) is slowed by extra air drag. */
 const FREE_FLIGHT_SPEED = 420;
+const TAP_MAX_DURATION_MS = 280;
+const TAP_MAX_MOVE_PX = 10;
 
 interface SnowdriftController {
   el: HTMLElement;
@@ -133,12 +135,23 @@ interface TouchRectSnapshot {
   svy: number;
 }
 
+interface TapCandidate {
+  pointerId: number;
+  pointerType: string;
+  startX: number;
+  startY: number;
+  downTime: number;
+  maxDist: number;
+  cancelled: boolean;
+}
+
 const mouseBrush: PointerBrushState = { prev: null, smoothVx: 0, smoothVy: 0, activeId: null };
 const touchBrush: PointerBrushState = { prev: null, smoothVx: 0, smoothVy: 0, activeId: null };
 let touchRectSnapshots = new WeakMap<SnowdriftController, TouchRectSnapshot>();
 let lastPointerTouchDownTs = -Infinity;
 let lastPointerTouchMoveTs = -Infinity;
 let pointerTouchSuppressed = false;
+let activeTap: TapCandidate | null = null;
 
 function isBrowser(): boolean {
   return typeof window !== 'undefined' && typeof document !== 'undefined';
@@ -336,6 +349,32 @@ function spawnSnowBurstAt(wx: number, wy: number, mvx: number, mvy: number, amou
       phase: Math.random() * Math.PI * 2,
       wobbleAmp: 3.5 + 20 * linE + Math.random() * (4 + 6 * linE),
       alpha: 0.86 + Math.random() * 0.14,
+    });
+  }
+}
+
+function spawnSnowTapPoofAt(wx: number, wy: number): void {
+  if (isReducedMotion()) return;
+  const count = 8 + Math.floor(Math.random() * 7);
+  for (let k = 0; k < count; k++) {
+    const isCrystal = k % 4 === 0;
+    const spreadNorm = count > 1 ? (k / (count - 1)) * 2 - 1 : 0;
+    const jitter = (Math.random() - 0.5) * 0.45;
+    const lateral = (spreadNorm + jitter) * (48 + Math.random() * 44);
+    const upward = 90 + Math.random() * 70;
+    worldParticles.push({
+      kind: 'snow',
+      x: wx + (Math.random() - 0.5) * 14,
+      y: wy + (Math.random() - 0.5) * 4,
+      vx: lateral,
+      vy: -upward,
+      r: isCrystal ? 3.4 + Math.random() * 1.8 : 1.5 + Math.random() * 1.9,
+      isCrystal,
+      rot: Math.random() * Math.PI * 2,
+      vrot: (Math.random() - 0.5) * 3.2,
+      phase: Math.random() * Math.PI * 2,
+      wobbleAmp: 7 + Math.random() * 9,
+      alpha: 0.88 + Math.random() * 0.12,
     });
   }
 }
@@ -1116,14 +1155,110 @@ function processBrushMove(
   }
 }
 
+function processSnowdriftTap(x: number, y: number, guardEvent: PointerLikeEvent): void {
+  if (!isWinterActive() || isReducedMotion()) return;
+  if (document.querySelector('.wl-drag-proxy')) return;
+
+  const now = performance.now();
+  let anyHit = false;
+
+  for (const ctrl of activeControllers) {
+    const { el, canvas } = ctrl;
+    if (!el.isConnected || !canvas.isConnected) continue;
+    if (!isPointerAllowedForElement(el, guardEvent)) continue;
+
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 12 || rect.height <= 0) continue;
+    if (rect.bottom < 0 || rect.top > window.innerHeight + 30) continue;
+    if (typeof window.getComputedStyle === 'function' && window.getComputedStyle(canvas).display === 'none') {
+      continue;
+    }
+
+    if (x < rect.left - 14 || x > rect.right + 14) continue;
+    const anchorY = ctrl.edge === 'bottom' ? rect.bottom : rect.top;
+    const round = ctrl.edge === 'round';
+    const yBelow = round ? 28 : 18;
+    if (y < anchorY - 26 || y > anchorY + yBelow) continue;
+
+    const uCenter = (x - rect.left) / Math.max(1, rect.width);
+    const tapHalfWidth = 26 / Math.max(120, rect.width);
+    let knockedVolume = 0;
+    let bestDu = Infinity;
+    let hitY = anchorY;
+
+    for (let i = 0; i < SNOW_NODES; i++) {
+      const u = i / (SNOW_NODES - 1);
+      const du = Math.abs(u - uCenter);
+      const hi = ctrl.h[i] ?? 0;
+      if (du > tapHalfWidth || hi <= 0.03) continue;
+
+      const falloff = Math.cos((du / tapHalfWidth) * (Math.PI * 0.5));
+      const cut = Math.min(hi, (0.28 + 0.14 * falloff) * falloff);
+      if (cut > 0.006) {
+        ctrl.h[i] = Math.max(0.02, hi - cut);
+        ctrl.regrowAt[i] = now + COOLDOWN_MS;
+        ctrl.dirtySnow = true;
+        knockedVolume += cut;
+        if (du < bestDu) {
+          bestDu = du;
+          const rimY = round ? anchorY + rimOffset(u, rect.width) : anchorY;
+          const snowTopY = rimY - hi * SNOW_MAX_PILE_PX;
+          hitY = Math.min(rimY, Math.max(snowTopY, y));
+        }
+      }
+    }
+
+    if (knockedVolume > 0.02) {
+      spawnSnowTapPoofAt(x, hitY);
+      anyHit = true;
+    }
+  }
+
+  if (anyHit) {
+    wakeLoop();
+  }
+}
+
 function onPointerDown(e: PointerEvent): void {
-  if (e.pointerType !== 'touch') return;
-  lastPointerTouchDownTs = e.timeStamp;
-  pointerTouchSuppressed = false;
-  seedTouchBrush(e.clientX, e.clientY, e.timeStamp, e.pointerId);
+  if (e.pointerType === 'touch') {
+    lastPointerTouchDownTs = e.timeStamp;
+    pointerTouchSuppressed = false;
+    seedTouchBrush(e.clientX, e.clientY, e.timeStamp, e.pointerId);
+    if (activeTap && activeTap.pointerType === 'touch' && activeTap.pointerId !== e.pointerId) {
+      activeTap = null;
+      return;
+    }
+    activeTap = {
+      pointerId: e.pointerId,
+      pointerType: e.pointerType,
+      startX: e.clientX,
+      startY: e.clientY,
+      downTime: e.timeStamp,
+      maxDist: 0,
+      cancelled: false,
+    };
+    return;
+  }
+
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  activeTap = {
+    pointerId: e.pointerId,
+    pointerType: e.pointerType,
+    startX: e.clientX,
+    startY: e.clientY,
+    downTime: e.timeStamp,
+    maxDist: 0,
+    cancelled: false,
+  };
 }
 
 function onPointerMove(e: PointerEvent): void {
+  if (activeTap && activeTap.pointerId === e.pointerId) {
+    const dist = Math.hypot(e.clientX - activeTap.startX, e.clientY - activeTap.startY);
+    if (dist > activeTap.maxDist) activeTap.maxDist = dist;
+    if (activeTap.maxDist >= TAP_MAX_MOVE_PX) activeTap.cancelled = true;
+  }
+
   // Event time, not handler time: a late handler would fake a huge speed.
   const eventTime = e.timeStamp;
   if (e.pointerType === 'touch') {
@@ -1137,6 +1272,16 @@ function onPointerMove(e: PointerEvent): void {
 }
 
 function onPointerUp(e: PointerEvent): void {
+  const tap = activeTap && activeTap.pointerId === e.pointerId ? activeTap : null;
+  if (tap) {
+    activeTap = null;
+    const elapsed = e.timeStamp - tap.downTime;
+    const dist = Math.max(tap.maxDist, Math.hypot(e.clientX - tap.startX, e.clientY - tap.startY));
+    if (!tap.cancelled && elapsed >= 0 && elapsed < TAP_MAX_DURATION_MS && dist < TAP_MAX_MOVE_PX) {
+      processSnowdriftTap(e.clientX, e.clientY, e);
+    }
+  }
+
   if (e.pointerType !== 'touch') return;
   if (touchBrush.activeId === null || touchBrush.activeId === e.pointerId) {
     resetBrushState(touchBrush);
@@ -1145,6 +1290,9 @@ function onPointerUp(e: PointerEvent): void {
 }
 
 function onPointerCancel(e: PointerEvent): void {
+  if (activeTap && activeTap.pointerId === e.pointerId) {
+    activeTap = null;
+  }
   if (e.pointerType !== 'touch') return;
   // Mobile browsers fire pointercancel when native scrolling takes over, while
   // passive touchmove keeps streaming. Let touchmove continue seamlessly.
@@ -1153,6 +1301,7 @@ function onPointerCancel(e: PointerEvent): void {
 
 function onTouchStart(e: TouchEvent): void {
   if (e.touches.length !== 1) {
+    activeTap = null;
     resetBrushState(touchBrush);
     return;
   }
@@ -1165,6 +1314,7 @@ function onTouchStart(e: TouchEvent): void {
 
 function onTouchMove(e: TouchEvent): void {
   if (e.touches.length !== 1) {
+    activeTap = null;
     resetBrushState(touchBrush);
     return;
   }
@@ -1338,6 +1488,7 @@ function stopGlobalSnowdrifts(): void {
   lastPointerTouchDownTs = -Infinity;
   lastPointerTouchMoveTs = -Infinity;
   pointerTouchSuppressed = false;
+  activeTap = null;
 
   if (worldCanvas?.isConnected) {
     worldCanvas.remove();
