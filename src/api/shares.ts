@@ -37,8 +37,10 @@ export type ShareLinkDto = {
 export type ShareGrantItemDto = {
   id: string;
   userId: string;
-  email: string;
-  name: string | null;
+  email?: string | null;
+  name?: string | null;
+  handle?: string | null;
+  telegramUsername?: string | null;
   role: ShareGrantRole;
   createdAt?: string;
 };
@@ -84,7 +86,8 @@ export type AddShareGrantBody = {
   targetType: ShareTargetType;
   targetId?: string;
   path?: string;
-  email: string;
+  email?: string;
+  identifier?: string;
   role: ShareGrantRole;
 };
 

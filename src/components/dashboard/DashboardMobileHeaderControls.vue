@@ -37,11 +37,13 @@
   />
 
   <!-- Tab mode: Back lands here, so the open tabs must be reachable from here too. -->
+  <NotificationBell />
   <TabsButton class="dashboard-tabs-button" />
 </template>
 
 <script setup lang="ts">
 import { Menu } from '@lucide/vue';
+import NotificationBell from '../notifications/NotificationBell.vue';
 import TabsButton from '../tabs/TabsButton.vue';
 import DashboardFilterMenu from './DashboardFilterMenu.vue';
 import DashboardSortMenu, { type DashboardSortMode } from './DashboardSortMenu.vue';

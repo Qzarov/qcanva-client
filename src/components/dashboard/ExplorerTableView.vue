@@ -2,7 +2,8 @@
   <div
     ref="tableRef"
     class="exp-table-shell"
-    :class="{ 'hide-source': hideSource, 'hide-albums': hideAlbums, 'is-grouped': isGrouped }"
+    :class="{ 'hide-source': hideSource, 'hide-albums': hideAlbums, 'is-grouped': isGrouped, 'has-custom-cols': hasCustomColumns }"
+    :style="customGridStyle"
     role="grid"
     aria-multiselectable="true"
     tabindex="0"
@@ -24,6 +25,7 @@
       </button>
 
       <button
+        v-if="!hideModified"
         type="button"
         class="col-sort-btn col-hide-sm"
         :class="{ active: activeSortCol === 'updatedAt' }"
@@ -36,6 +38,7 @@
       </button>
 
       <button
+        v-if="!hideType"
         type="button"
         class="col-sort-btn col-hide-sm"
         :class="{ active: activeSortCol === 'type' }"
@@ -48,6 +51,7 @@
       </button>
 
       <button
+        v-if="!hideSize"
         type="button"
         class="col-sort-btn"
         :class="{ active: activeSortCol === 'size' }"
@@ -60,6 +64,19 @@
       </button>
 
       <button
+        v-if="showRole"
+        type="button"
+        class="col-sort-btn col-hide-sm"
+        :class="{ active: activeSortCol === 'role' }"
+        :data-sort-active="activeSortCol === 'role' ? activeSortDir : undefined"
+        data-sort-col="role"
+        @click="toggleSort('role')"
+      >
+        <span>{{ t('explorerColRole') }}</span>
+        <span v-if="activeSortCol === 'role'" class="exp-sort-arrow" aria-hidden="true">{{ sortArrow }}</span>
+      </button>
+
+      <button
         v-if="!hideSource"
         type="button"
         class="col-sort-btn col-hide-sm"
@@ -68,7 +85,7 @@
         data-sort-col="source"
         @click="toggleSort('source')"
       >
-        <span>{{ t('explorerColSource') }}</span>
+        <span>{{ sourceHeading || t('explorerColSource') }}</span>
         <span v-if="activeSortCol === 'source'" class="exp-sort-arrow" aria-hidden="true">{{ sortArrow }}</span>
       </button>
 
@@ -86,6 +103,8 @@
         <span>{{ t('explorerColAlbums') }}</span>
         <span v-if="!disableAlbumSort && activeSortCol === 'albums'" class="exp-sort-arrow" aria-hidden="true">{{ sortArrow }}</span>
       </button>
+
+      <span v-if="hasRowActionsSlot" class="exp-col-actions-head" aria-hidden="true"></span>
     </div>
 
     <div v-if="!sortedRows.length" class="exp-table-empty" data-explorer-table-empty>
@@ -113,7 +132,9 @@
       :data-select-key="row.key"
       :draggable="!isCoarse"
       @pointerdown="lp.onPointerDown($event, row)"
-      @pointermove="lp.onPointerMove"
+      @pointermove="onRowPointerMove($event, row)"
+      @pointerenter="onRowPointerEnter($event, row)"
+      @pointerleave="emit('row-pointerleave', row)"
       @pointerup="lp.cancel"
       @pointercancel="lp.cancel"
       @click="onRowClick($event, row, index)"
@@ -143,13 +164,16 @@
         <span class="exp-name-text" :title="row.name">{{ isMarkdownRow(row) ? displayFileName(row.name) : row.name }}</span>
       </span>
 
-      <span class="exp-cell muted col-hide-sm" role="gridcell">{{ formatDate(row.updatedAt) }}</span>
-      <span class="exp-cell muted col-hide-sm" role="gridcell">{{ rowTypeLabel(row) }}</span>
-      <span class="exp-cell muted" role="gridcell">{{ rowSizeLabel(row) }}</span>
+      <span v-if="!hideModified" class="exp-cell muted col-hide-sm" role="gridcell" data-col="updatedAt">{{ formatDate(row.updatedAt) }}</span>
+      <span v-if="!hideType" class="exp-cell muted col-hide-sm" role="gridcell" data-col="type">{{ rowTypeLabel(row) }}</span>
+      <span v-if="!hideSize" class="exp-cell muted" role="gridcell" data-col="size">{{ rowSizeLabel(row) }}</span>
+      <span v-if="showRole" class="exp-cell muted col-hide-sm" role="gridcell" data-col="role">{{ row.roleLabel || '—' }}</span>
 
-      <span v-if="!hideSource" class="exp-cell muted col-hide-sm" role="gridcell">{{ row.sourceLabel || '—' }}</span>
+      <span v-if="!hideSource" class="exp-cell muted col-hide-sm" role="gridcell" data-col="source">
+        <slot name="source" :row="row">{{ row.sourceLabel || '—' }}</slot>
+      </span>
 
-      <span v-if="!hideAlbums" class="exp-tags-cell col-hide-sm" role="gridcell">
+      <span v-if="!hideAlbums" class="exp-tags-cell col-hide-sm" role="gridcell" data-col="albums">
         <template v-if="normalizedAlbums(row).length">
           <button
             v-for="album in normalizedAlbums(row)"
@@ -165,6 +189,10 @@
           </button>
         </template>
         <span v-else class="exp-cell muted">—</span>
+      </span>
+
+      <span v-if="hasRowActionsSlot" class="exp-row-actions-cell" role="gridcell" data-row-actions @click.stop>
+        <slot name="row-actions" :row="row" />
       </span>
 
       <button
@@ -185,7 +213,7 @@
 </template>
 
 <script lang="ts">
-export type ExplorerSortCol = 'name' | 'updatedAt' | 'type' | 'size' | 'source' | 'albums';
+export type ExplorerSortCol = 'name' | 'updatedAt' | 'type' | 'size' | 'role' | 'source' | 'albums';
 export type ExplorerSortDir = 'asc' | 'desc';
 export type ExplorerExternalSortMode = 'updated-desc' | 'updated-asc' | 'title-asc' | 'title-desc';
 
@@ -212,6 +240,7 @@ export interface ExplorerTableRow<T = unknown> {
   updatedAt?: string | null;
   typeLabel?: string;
   sizeBytes?: number | null;
+  roleLabel?: string;
   sourceLabel?: string;
   albumNames?: ReadonlyArray<ExplorerAlbumRef | string>;
   folderId?: string | null;
@@ -222,7 +251,7 @@ export interface ExplorerTableRow<T = unknown> {
 </script>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref, useSlots, watch } from 'vue';
 import { File as FileIcon, Folder, Image as ImageIcon, MoreHorizontal, Video } from '@lucide/vue';
 import { formatFileSize, getFileExtension } from '../../api/drive';
 import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
@@ -231,13 +260,20 @@ import { useI18n } from '../../composables/useI18n';
 import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
 import { formatFileDateTime } from '../../dashboard/file-info';
 import { displayFileName, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
+import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
 import ResourceIcon from '../ResourceIcon.vue';
 
 const props = withDefaults(defineProps<{
   rows: ReadonlyArray<ExplorerTableRow>;
   selectedKeys?: ReadonlyArray<string>;
+  hideModified?: boolean;
+  hideType?: boolean;
+  hideSize?: boolean;
+  showRole?: boolean;
   hideSource?: boolean;
   hideAlbums?: boolean;
+  singleClickOpen?: boolean;
+  sourceHeading?: string;
   disableAlbumSort?: boolean;
   foldersByName?: boolean;
   sortCol?: ExplorerSortCol;
@@ -251,8 +287,14 @@ const props = withDefaults(defineProps<{
   /** Grouped rows (the shared feed): one sticky header, a divider before each group. The order given is kept. */
   groups?: ReadonlyArray<ExplorerTableGroup>;
 }>(), {
+  hideModified: false,
+  hideType: false,
+  hideSize: false,
+  showRole: false,
   hideSource: false,
   hideAlbums: false,
+  singleClickOpen: false,
+  sourceHeading: '',
   disableAlbumSort: false,
   dragSource: 'explorer',
   allowEmptyContextMenu: false,
@@ -268,7 +310,32 @@ const emit = defineEmits<{
   'album-click': [albumIdOrName: string, row: ExplorerTableRow];
   'drop-on-folder': [targetRow: ExplorerTableRow, payload: GroupDragPayload];
   'drop-external-files': [payload: { folderId: string; files: File[] }];
+  'row-pointerenter': [row: ExplorerTableRow, el: Element | null, event: PointerEvent];
+  'row-pointermove': [row: ExplorerTableRow, el: Element | null, event: PointerEvent];
+  'row-pointerleave': [row: ExplorerTableRow];
 }>();
+
+const slots = useSlots();
+const hasRowActionsSlot = computed(() => Boolean(slots['row-actions']));
+const hasCustomColumns = computed(
+  () => props.hideModified || props.hideType || props.hideSize || props.showRole || hasRowActionsSlot.value,
+);
+const customGridStyle = computed(() => {
+  if (!hasCustomColumns.value) return undefined;
+  const cols: string[] = ['minmax(150px, 2.4fr)'];
+  let minWidth = 176;
+  if (!props.hideModified) { cols.push('minmax(84px, 1fr)'); minWidth += 92; }
+  if (!props.hideType) { cols.push('minmax(64px, 0.78fr)'); minWidth += 72; }
+  if (!props.hideSize) { cols.push('minmax(60px, 0.65fr)'); minWidth += 68; }
+  if (props.showRole) { cols.push('minmax(76px, 0.85fr)'); minWidth += 84; }
+  if (!props.hideSource) { cols.push('minmax(84px, 0.95fr)'); minWidth += 92; }
+  if (!props.hideAlbums) { cols.push('minmax(88px, 1.1fr)'); minWidth += 96; }
+  if (hasRowActionsSlot.value) { cols.push('minmax(144px, auto)'); minWidth += 156; }
+  return {
+    '--exp-custom-cols': cols.join(' '),
+    '--exp-custom-min-w': `${Math.max(260, minWidth)}px`,
+  };
+});
 
 const { t, locale } = useI18n();
 const { isCoarse } = useTouchDevice();
@@ -404,6 +471,9 @@ function compareRows(a: ExplorerTableRow, b: ExplorerTableRow): number {
   } else if (col === 'type') {
     const cmp = rowTypeLabel(a).localeCompare(rowTypeLabel(b), loc);
     if (cmp !== 0) return cmp * dir;
+  } else if (col === 'role') {
+    const cmp = (a.roleLabel || '').localeCompare(b.roleLabel || '', loc);
+    if (cmp !== 0) return cmp * dir;
   } else if (col === 'source') {
     const cmp = (a.sourceLabel || '').localeCompare(b.sourceLabel || '', loc);
     if (cmp !== 0) return cmp * dir;
@@ -475,9 +545,22 @@ function selectRange(fromIdx: number, toIdx: number): void {
   commitSelection(keys);
 }
 
+function onRowPointerEnter(event: PointerEvent, row: ExplorerTableRow): void {
+  const el = event.currentTarget as Element | null;
+  if (!isPointerAllowedForElement(el, event)) return;
+  emit('row-pointerenter', row, el, event);
+}
+
+function onRowPointerMove(event: PointerEvent, row: ExplorerTableRow): void {
+  lp.onPointerMove(event);
+  const el = event.currentTarget as Element | null;
+  if (!isPointerAllowedForElement(el, event)) return;
+  emit('row-pointermove', row, el, event);
+}
+
 function onRowClick(event: MouseEvent, row: ExplorerTableRow, index: number): void {
   if (lp.consumeSwallowNextClick()) return;
-  if ((event.target as HTMLElement | null)?.closest('.exp-row-more-btn, .exp-row-menu-btn, .album-pill')) return;
+  if ((event.target as HTMLElement | null)?.closest('.exp-row-more-btn, .exp-row-menu-btn, .album-pill, [data-author-contact-trigger], [data-row-actions]')) return;
   if (isTouchInteraction(event)) {
     if (effectiveSelected.value.length === 0) {
       emit('open', row);
@@ -513,6 +596,10 @@ function onRowClick(event: MouseEvent, row: ExplorerTableRow, index: number): vo
   }
   anchorIdx.value = index;
   focusIdx.value = index;
+  if (props.singleClickOpen) {
+    emit('open', row);
+    return;
+  }
   commitSelection([row.key]);
 }
 
@@ -712,6 +799,21 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
 .exp-table-shell.hide-source.hide-albums .exp-row {
   grid-template-columns: minmax(136px, 2.7fr) minmax(84px, 1.05fr) minmax(58px, 0.72fr) minmax(58px, 0.65fr);
   min-width: 372px;
+}
+.exp-table-shell.has-custom-cols .exp-table-head,
+.exp-table-shell.has-custom-cols .exp-row {
+  grid-template-columns: var(--exp-custom-cols);
+  min-width: var(--exp-custom-min-w);
+}
+.exp-col-actions-head {
+  display: block;
+}
+.exp-row-actions-cell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 0;
 }
 
 .exp-table-head {
@@ -956,11 +1058,18 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
     grid-template-columns: minmax(0, 1fr) 74px !important;
     min-width: 0 !important;
   }
+  .is-android-app .exp-table-shell.has-custom-cols .exp-table-head,
+  .is-android-app .exp-table-shell.has-custom-cols .exp-row {
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    min-width: 0 !important;
+  }
   .is-android-app .exp-table-shell .col-hide-sm {
     display: none !important;
   }
   .is-android-app .exp-table-shell .exp-row {
-    height: 38px;
+    height: auto;
+    min-height: 38px;
+    padding-block: 4px;
   }
 }
 </style>
