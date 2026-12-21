@@ -38,7 +38,16 @@
           :style="{ '--tag-color': tag.color }"
         >{{ stripTagPrefix(tag.name) }}</span>
       </div>
-      <span v-if="folderPath" class="card-folder" data-card-folder :title="folderPath">{{ folderPath }}</span>
+      <button
+        v-if="folderPath && folderJumpId"
+        type="button"
+        class="card-folder card-folder-jump"
+        data-card-folder
+        data-card-folder-jump
+        :title="folderPath"
+        @click.stop="emit('jump-folder', folderJumpId)"
+      >{{ folderPath }}</button>
+      <span v-else-if="folderPath" class="card-folder" data-card-folder :title="folderPath">{{ folderPath }}</span>
       <span class="card-date">{{ dateLabel }}</span>
     </div>
     <div class="card-meta-mobile">
@@ -117,6 +126,7 @@ const props = withDefaults(defineProps<{
   cardTag?: 'article' | 'div';
   folderResource?: string;
   folderPath?: string | null;
+  folderJumpId?: string | null;
   openHref?: string;
   openLabel?: string;
   badgeText?: string | null;
@@ -143,6 +153,7 @@ const props = withDefaults(defineProps<{
   cardTag: 'article',
   folderResource: undefined,
   folderPath: null,
+  folderJumpId: null,
   openHref: undefined,
   openLabel: undefined,
   badgeText: null,
@@ -167,6 +178,7 @@ const emit = defineEmits<{
   'open-context-menu': [payload: { event: MouseEvent; item: CardResource }];
   'select-action': [action: DashboardResourceAction];
   'contextmenu': [event: MouseEvent];
+  'jump-folder': [folderId: string];
 }>();
 
 const { t, locale } = useI18n();
@@ -199,7 +211,7 @@ function onManageClick(event: MouseEvent): void {
 }
 
 function isInteractiveCardControl(target: EventTarget | null): boolean {
-  return Boolean((target as HTMLElement | null)?.closest('.card-manage, .card-menu, .card-pin, .card-title-input'));
+  return Boolean((target as HTMLElement | null)?.closest('.card-manage, .card-menu, .card-pin, .card-title-input, .card-folder-jump'));
 }
 
 function onCardClick(event: MouseEvent): void {
@@ -279,3 +291,30 @@ const cardClasses = computed(() => [
   },
 ]);
 </script>
+
+<style scoped>
+.card-folder-jump {
+  appearance: none;
+  border: 1px solid color-mix(in srgb, var(--ui-border, rgba(255, 255, 255, 0.14)) 90%, transparent);
+  background: color-mix(in srgb, var(--ui-surface-2, rgba(255, 255, 255, 0.06)) 82%, transparent);
+  color: var(--ui-text-muted, inherit);
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.card-folder-jump:hover,
+.card-folder-jump:focus-visible {
+  color: var(--ui-text, inherit);
+  border-color: color-mix(in srgb, var(--ui-accent, #38b2ac) 52%, var(--ui-border, rgba(255, 255, 255, 0.14)));
+  background: color-mix(in srgb, var(--ui-accent, #38b2ac) 12%, transparent);
+  outline: none;
+}
+</style>

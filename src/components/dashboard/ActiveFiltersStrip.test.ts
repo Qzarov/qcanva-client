@@ -6,24 +6,27 @@ import ActiveFiltersStrip, { formatScopeDisplayLabel, stripTagHash } from './Act
 
 enableAutoUnmount(afterEach);
 
-describe('ActiveFiltersStrip (#8.4, #8.5, #7)', () => {
+describe('ActiveFiltersStrip (Variant A contextual scope & active filters)', () => {
   beforeEach(() => {
     useI18n().setLocale('ru');
   });
 
-  it('normalizes scope display labels and strips # from tags cleanly', () => {
-    expect(formatScopeDisplayLabel('Область: «Q Disk»')).toBe('Q disk');
-    expect(formatScopeDisplayLabel('Q Disk')).toBe('Q disk');
+  it('normalizes scope display labels, strips legacy Q Disk, and strips # from tags', () => {
+    expect(formatScopeDisplayLabel('Область: «Q Disk»')).toBe('');
+    expect(formatScopeDisplayLabel('Q Disk')).toBe('');
+    expect(formatScopeDisplayLabel('Q disk')).toBe('');
     expect(formatScopeDisplayLabel('Scope: “Поездки”')).toBe('Поездки');
     expect(stripTagHash('##закат')).toBe('закат');
   });
 
-  it('does not render when no filters are active', () => {
+  it('stays hidden at rest when search is inactive and no filters are selected (even inside a folder)', () => {
     const wrapper = mount(ActiveFiltersStrip, {
       props: {
         types: [],
         tags: [],
-        scopeLabel: null,
+        scopeLabel: 'Поездки',
+        scopeMode: 'current',
+        searchActive: false,
         dateLabel: null,
         favorites: false,
       },
@@ -31,10 +34,50 @@ describe('ActiveFiltersStrip (#8.4, #8.5, #7)', () => {
     expect(wrapper.find('[data-testid="active-filters-strip"]').exists()).toBe(false);
   });
 
-  it('renders removable chips for scope, types, tags (WITHOUT #), date, favorites, and emits removal & reset-all', async () => {
+  it('shows inline 2-segment scope toggle and results count when searchActive inside a folder, without duplicating scope chip', async () => {
     const wrapper = mount(ActiveFiltersStrip, {
       props: {
-        scopeLabel: 'Q Disk',
+        scopeLabel: 'Поездки',
+        scopeMode: 'current',
+        searchActive: true,
+        resultsCount: 7,
+        types: [],
+        tags: [],
+      },
+    });
+
+    const strip = wrapper.get('[data-testid="active-filters-strip"]');
+    const toggle = strip.get('[data-testid="afs-scope-toggle"]');
+    expect(toggle.get('[data-s2-inline-scope="current"]').text()).toContain('В «Поездки»');
+    expect(toggle.get('[data-s2-inline-scope="global"]').text()).toContain('Весь Q Space');
+    expect(strip.get('[data-testid="afs-results-count"]').text()).toBe('Найдено: 7');
+    expect(strip.find('[data-filter-chip-kind="scope"]').exists()).toBe(false);
+
+    await toggle.get('[data-s2-inline-scope="global"]').trigger('click');
+    expect(wrapper.emitted('update:scopeMode')?.[0]).toEqual(['global']);
+    expect(wrapper.emitted('remove-scope')).toHaveLength(1);
+  });
+
+  it('omits scope toggle on Home (scopeLabel = null)', () => {
+    const wrapper = mount(ActiveFiltersStrip, {
+      props: {
+        scopeLabel: null,
+        searchActive: true,
+        resultsCount: 12,
+        types: ['pdf'],
+        tags: [],
+      },
+    });
+
+    expect(wrapper.find('[data-testid="afs-scope-toggle"]').exists()).toBe(false);
+    expect(wrapper.get('[data-testid="afs-results-count"]').text()).toBe('Найдено: 12');
+    expect(wrapper.text()).toContain('PDF');
+  });
+
+  it('renders removable chips for types, tags (WITHOUT #), date, favorites, and emits removal & reset-all', async () => {
+    const wrapper = mount(ActiveFiltersStrip, {
+      props: {
+        scopeLabel: 'Поездки',
         scopeMode: 'current',
         types: ['photo', 'canvas'],
         tags: ['#природа', 'семья'],
@@ -44,7 +87,7 @@ describe('ActiveFiltersStrip (#8.4, #8.5, #7)', () => {
     });
 
     const strip = wrapper.get('[data-testid="active-filters-strip"]');
-    expect(strip.text()).toContain('Q disk');
+    expect(strip.get('[data-testid="afs-scope-toggle"]').text()).toContain('В «Поездки»');
     expect(strip.text()).toContain('Фото');
     expect(strip.text()).toContain('Канвасы');
     expect(strip.text()).toContain('природа');
@@ -53,9 +96,6 @@ describe('ActiveFiltersStrip (#8.4, #8.5, #7)', () => {
     expect(strip.text()).toContain('Избранное');
     expect(strip.text()).not.toContain('#');
     expect(strip.text()).not.toContain('Область:');
-
-    await wrapper.get('[data-testid="active-filter-remove-scope-scope"]').trigger('click');
-    expect(wrapper.emitted('remove-scope')).toHaveLength(1);
 
     await wrapper.get('[data-testid="active-filter-remove-type-photo"]').trigger('click');
     expect(wrapper.emitted('remove-type')?.[0]).toEqual(['photo']);
@@ -79,11 +119,18 @@ describe('ActiveFiltersStrip (#8.4, #8.5, #7)', () => {
     useI18n().setLocale('en');
     const wrapper = mount(ActiveFiltersStrip, {
       props: {
+        scopeLabel: 'Trips',
+        scopeMode: 'current',
+        searchActive: true,
+        resultsCount: 4,
         types: ['video', 'board'],
         favorites: true,
       },
     });
 
+    expect(wrapper.text()).toContain('In "Trips"');
+    expect(wrapper.text()).toContain('All Q Space');
+    expect(wrapper.text()).toContain('Found: 4');
     expect(wrapper.text()).toContain('Videos');
     expect(wrapper.text()).toContain('Boards');
     expect(wrapper.text()).toContain('Favorites');
