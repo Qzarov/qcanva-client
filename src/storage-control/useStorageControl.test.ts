@@ -72,6 +72,7 @@ vi.mock('../desktop/useLocalNode', () => ({
 }));
 
 import { ApiError, clearToken, setToken } from '../api/client';
+import { canRelease } from './model';
 import {
   StorageControlError,
   __resetStorageControlForTests,
@@ -154,7 +155,7 @@ function makeStorageMap(overrides: Partial<DriveStorageMap> = {}): DriveStorageM
 }
 
 describe('useStorageControl', () => {
-  let scope: EffectScope | null = null;
+  const scopes: EffectScope[] = [];
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -216,19 +217,19 @@ describe('useStorageControl', () => {
   });
 
   afterEach(() => {
-    scope?.stop();
-    scope = null;
+    while (scopes.length > 0) scopes.pop()!.stop();
     __resetStorageControlForTests();
     vi.useRealTimers();
   });
 
   function mountControl() {
-    scope = effectScope();
-    return scope.run(() => useStorageControl())!;
+    const s = effectScope();
+    scopes.push(s);
+    return { scope: s, ctrl: s.run(() => useStorageControl())! };
   }
 
   it('loads devices, policies, storage-map and quota; hides quota when plan has no limit', async () => {
-    const ctrl = mountControl();
+    const { ctrl } = mountControl();
     await flushMicrotasks();
 
     expect(ctrl.loading.value).toBe(false);
@@ -237,7 +238,6 @@ describe('useStorageControl', () => {
     expect(ctrl.places.value.map((p) => p.id)).toEqual(['hub', 'd1']);
     expect(ctrl.rows.value.map((r) => r.kind)).toEqual(['root_files', 'folder']);
 
-    // Unlimited plan -> quota is null.
     mocks.plansMine.mockResolvedValueOnce({
       plan: {
         id: 'p2',
@@ -260,42 +260,47 @@ describe('useStorageControl', () => {
     expect(ctrl.quota.value).toBeNull();
   });
 
-  it('setMode refuses last_copy by itself without calling PUT', async () => {
-    mocks.getStorageMap.mockResolvedValueOnce(
-      makeStorageMap({
-        folders: [
-          {
-            folderId: 'work',
-            name: 'Work',
-            files: 4,
-            bytes: 400,
-            onHubFiles: 0,
-            onHubBytes: 0,
-            singleCopyFiles: 4,
-            unsafeFiles: 4,
-            devices: [{ nodeId: 'd1', files: 4, bytes: 400, onlyHereFiles: 4 }],
-          },
-        ],
-      }),
-    );
+  it('setMode refuses last_copy always (even if confirmed) and allows raising transitions (none -> on_demand) without copy checks', async () => {
+    const onlyHereMap = makeStorageMap({
+      folders: [
+        {
+          folderId: 'work',
+          name: 'Work',
+          files: 4,
+          bytes: 400,
+          onHubFiles: 0,
+          onHubBytes: 0,
+          singleCopyFiles: 4,
+          unsafeFiles: 4,
+          devices: [{ nodeId: 'd1', files: 4, bytes: 400, onlyHereFiles: 4 }],
+        },
+      ],
+    });
+    mocks.getStorageMap.mockResolvedValue(onlyHereMap);
 
-    const ctrl = mountControl();
+    const { ctrl } = mountControl();
     await flushMicrotasks();
     const workRow = ctrl.rows.value.find((r) => r.name === 'Work')!;
 
-    await expect(ctrl.setMode(workRow.id, 'd1', 'none')).rejects.toMatchObject({
+    await expect(ctrl.setMode(workRow.id, 'd1', 'none', { confirmed: true })).rejects.toMatchObject({
       code: 'last_copy',
     });
     expect(mocks.setDevicePolicy).not.toHaveBeenCalled();
+
+    // Raising transition: none -> on_demand must NEVER be refused even when onlyHereFiles > 0.
+    mocks.getDevicePolicy.mockResolvedValue(makePolicy({ rules: [{ folderId: 'work', mode: 'none' }] }));
+    await ctrl.refresh();
+    const updatedRow = ctrl.rows.value.find((r) => r.name === 'Work')!;
+    expect(updatedRow.places.d1?.mode).toBe('none');
+    await expect(ctrl.setMode(updatedRow.id, 'd1', 'on_demand')).resolves.toHaveProperty('undo');
   });
 
-  it('setMode detects conflict (changed elsewhere): does NOT call PUT, refreshes table, throws changed_elsewhere', async () => {
-    const ctrl = mountControl();
+  it('setMode detects conflict (changed elsewhere): does NOT call PUT, refreshes table, throws English changed_elsewhere', async () => {
+    const { ctrl } = mountControl();
     await flushMicrotasks();
     const workRow = ctrl.rows.value.find((r) => r.name === 'Work')!;
     expect(workRow.places.d1?.mode).toBe('full');
 
-    // Another device already changed 'work' to 'on_demand'.
     mocks.getDevicePolicy.mockResolvedValueOnce(
       makePolicy({ rules: [{ folderId: 'work', mode: 'on_demand' }], rootFiles: 'full' }),
     );
@@ -304,55 +309,60 @@ describe('useStorageControl', () => {
       (err: unknown) => err instanceof StorageControlError && err.code === 'changed_elsewhere',
     );
     expect(mocks.setDevicePolicy).not.toHaveBeenCalled();
-    // Table is updated to reflect the remote value.
     expect(ctrl.rows.value.find((r) => r.id === workRow.id)?.places.d1?.mode).toBe('on_demand');
   });
 
-  it('setMode performs optimistic update and rolls back on PUT failure', async () => {
-    const ctrl = mountControl();
+  it('optimistic update rolls back to freshPolicy on PUT failure, preserving remote changes on other folders', async () => {
+    const { ctrl } = mountControl();
     await flushMicrotasks();
     const workRow = ctrl.rows.value.find((r) => r.name === 'Work')!;
 
     const putDeferred = deferred<DriveDevicePolicy>();
+    // Another device changed rootFiles to 'none' while 'work' is still 'full'.
     mocks.getDevicePolicy.mockResolvedValueOnce(
-      makePolicy({ rules: [{ folderId: 'work', mode: 'full' }], rootFiles: 'full' }),
+      makePolicy({ rules: [{ folderId: 'work', mode: 'full' }], rootFiles: 'none' }),
     );
     mocks.setDevicePolicy.mockReturnValueOnce(putDeferred.promise);
 
     const pending = ctrl.setMode(workRow.id, 'd1', 'on_demand');
-    // Optimistically updated right away.
+    await flushMicrotasks();
+    // Optimistically updated while PUT is in flight.
     expect(ctrl.rows.value.find((r) => r.id === workRow.id)?.places.d1?.mode).toBe('on_demand');
 
     putDeferred.reject(new ApiError(500, 'Hub failure'));
     await expect(pending).rejects.toThrow('Hub failure');
 
-    // Rolled back to previous mode.
+    // Rolled back to freshPolicy: work is 'full' AND remote rootFiles: 'none' is preserved!
     expect(ctrl.rows.value.find((r) => r.id === workRow.id)?.places.d1?.mode).toBe('full');
+    expect(ctrl.rows.value.find((r) => r.kind === 'root_files')?.places.d1?.mode).toBe('none');
   });
 
-  it('undo re-checks policy and fails with changed_elsewhere if modified remotely', async () => {
-    const ctrl = mountControl();
+  it('undo checks remote changes, refuses unknown_copies when map fails, and allows warn without extra confirmation', async () => {
+    mocks.getDevicePolicy.mockResolvedValue(
+      makePolicy({ rules: [{ folderId: 'work', mode: 'none' }], rootFiles: 'full' }),
+    );
+    const { ctrl } = mountControl();
     await flushMicrotasks();
     const workRow = ctrl.rows.value.find((r) => r.name === 'Work')!;
 
-    mocks.getDevicePolicy.mockResolvedValueOnce(
-      makePolicy({ rules: [{ folderId: 'work', mode: 'full' }], rootFiles: 'full' }),
-    );
-    const { undo } = await ctrl.setMode(workRow.id, 'd1', 'on_demand');
-    expect(ctrl.rows.value.find((r) => r.id === workRow.id)?.places.d1?.mode).toBe('on_demand');
+    // Raise none -> full.
+    const { undo } = await ctrl.setMode(workRow.id, 'd1', 'full');
+    expect(ctrl.rows.value.find((r) => r.id === workRow.id)?.places.d1?.mode).toBe('full');
 
-    // Someone else changed it to 'none' before undo.
+    // Undo fails with unknown_copies when fresh storage-map fails.
+    mocks.getStorageMap.mockRejectedValueOnce(new ApiError(503, 'Down'));
+    await expect(undo()).rejects.toMatchObject({ code: 'unknown_copies' });
+
+    // Undo fails with changed_elsewhere if modified remotely.
     mocks.getDevicePolicy.mockResolvedValueOnce(
-      makePolicy({ rules: [{ folderId: 'work', mode: 'none' }], rootFiles: 'full' }),
+      makePolicy({ rules: [{ folderId: 'work', mode: 'on_demand' }], rootFiles: 'full' }),
     );
     mocks.setDevicePolicy.mockClear();
-
     await expect(undo()).rejects.toMatchObject({ code: 'changed_elsewhere' });
     expect(mocks.setDevicePolicy).not.toHaveBeenCalled();
-    expect(ctrl.rows.value.find((r) => r.id === workRow.id)?.places.d1?.mode).toBe('none');
   });
 
-  it('serializes two quick setMode calls for the same device so the second builds on the first', async () => {
+  it('serializes two quick setMode calls on the same device and recovers cleanly if the first fails', async () => {
     let hubPolicy: DriveDevicePolicy = makePolicy({
       rules: [{ folderId: 'work', mode: 'full' }],
       rootFiles: 'full',
@@ -382,7 +392,7 @@ describe('useStorageControl', () => {
       return saved;
     });
 
-    const ctrl = mountControl();
+    const { ctrl } = mountControl();
     await flushMicrotasks();
 
     const workRow = ctrl.rows.value.find((r) => r.name === 'Work')!;
@@ -392,19 +402,117 @@ describe('useStorageControl', () => {
     const p2 = ctrl.setMode(rootRow.id, 'd1', 'none');
 
     await flushMicrotasks();
-    // Second PUT must not have started while first PUT is still in flight.
     expect(putCount).toBe(1);
 
     firstPut.resolve(hubPolicy);
     await Promise.all([p1, p2]);
 
     expect(putCount).toBe(2);
-    // Both changes survived on hub!
     expect(hubPolicy.rules.find((r) => r.folderId === 'work')?.mode).toBe('on_demand');
     expect(hubPolicy.rootFiles).toBe('none');
+
+    // Now test two quick calls on the SAME row where the FIRST fails with 500:
+    // the second must NOT fail with false changed_elsewhere!
+    const failFirst = deferred<DriveDevicePolicy>();
+    mocks.setDevicePolicy.mockReturnValueOnce(failFirst.promise);
+    const q1 = ctrl.setMode(workRow.id, 'd1', 'full');
+    const q2 = ctrl.setMode(workRow.id, 'd1', 'none');
+    await flushMicrotasks();
+    failFirst.reject(new ApiError(500, 'Transient error'));
+
+    await expect(q1).rejects.toThrow('Transient error');
+    await expect(q2).resolves.toHaveProperty('undo');
+    expect(hubPolicy.rules.find((r) => r.folderId === 'work')?.mode).toBe('none');
   });
 
-  it('calls sync_now for this computer when ownership is own and ignores sync_now failure; excludes foreign computer', async () => {
+  it('keeps shared runtime reactive after the first of two consumers unmounts', async () => {
+    const first = mountControl();
+    const second = mountControl();
+    await flushMicrotasks();
+
+    expect(second.ctrl.rows.value).toHaveLength(2);
+    // Unmount first consumer; detached runtime scope must stay alive for second!
+    first.scope.stop();
+
+    mocks.getDevicePolicy.mockResolvedValue(
+      makePolicy({ rules: [{ folderId: 'work', mode: 'none' }], rootFiles: 'full' }),
+    );
+    await second.ctrl.refresh();
+    expect(second.ctrl.rows.value.find((r) => r.name === 'Work')?.places.d1?.mode).toBe('none');
+  });
+
+  it('drops late fetchDevicePolicy response that resolves after a newer setMode write', async () => {
+    const { ctrl } = mountControl();
+    await flushMicrotasks();
+    const workRow = ctrl.rows.value.find((r) => r.name === 'Work')!;
+
+    // Trigger slow 30s refresh where getDevicePolicy hangs.
+    const slowPolicy = deferred<DriveDevicePolicy>();
+    mocks.getDevicePolicy.mockReturnValueOnce(slowPolicy.promise);
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    // While slowPolicy is still in flight, setMode succeeds with 'on_demand'.
+    mocks.getDevicePolicy.mockResolvedValueOnce(
+      makePolicy({ rules: [{ folderId: 'work', mode: 'full' }], rootFiles: 'full' }),
+    );
+    await ctrl.setMode(workRow.id, 'd1', 'on_demand');
+    expect(ctrl.rows.value.find((r) => r.id === workRow.id)?.places.d1?.mode).toBe('on_demand');
+
+    // Now the stale slowPolicy resolves with old 'full' — MUST NOT overwrite 'on_demand'!
+    slowPolicy.resolve(makePolicy({ rules: [{ folderId: 'work', mode: 'full' }], rootFiles: 'full' }));
+    await flushMicrotasks();
+    expect(ctrl.rows.value.find((r) => r.id === workRow.id)?.places.d1?.mode).toBe('on_demand');
+  });
+
+  it('marks storage-map outdated after 60 s, after own release, or on failed refresh', async () => {
+    const { ctrl } = mountControl();
+    await flushMicrotasks();
+    const workRow = ctrl.rows.value.find((r) => r.name === 'Work')!;
+    expect(canRelease(workRow, 'd1')).toEqual({ ok: true });
+
+    // 1. After own release -> map is outdated immediately until a newer map is read.
+    await ctrl.setMode(workRow.id, 'd1', 'on_demand');
+    expect(canRelease(ctrl.rows.value.find((r) => r.id === workRow.id)!, 'd1')).toEqual({
+      ok: false,
+      why: 'unknown',
+    });
+
+    // After +2s and +10s post-change refreshes -> fresh again.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(canRelease(ctrl.rows.value.find((r) => r.id === workRow.id)!, 'd1')).toEqual({ ok: true });
+
+    // 2. Failed refresh at t=30s -> outdated (unknown).
+    mocks.getStorageMap.mockRejectedValueOnce(new ApiError(502, 'Bad gateway'));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(canRelease(ctrl.rows.value.find((r) => r.id === workRow.id)!, 'd1')).toEqual({
+      ok: false,
+      why: 'unknown',
+    });
+
+    // Recover on manual refresh -> fresh again.
+    await ctrl.refresh();
+    expect(canRelease(ctrl.rows.value.find((r) => r.id === workRow.id)!, 'd1')).toEqual({ ok: true });
+
+    // 3. Older than 60 s with NO error (tab hidden 65 s, then reopened while slow map is still pending) -> outdated (unknown).
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.advanceTimersByTimeAsync(65_000);
+    const slowMap = deferred<DriveStorageMap>();
+    mocks.getStorageMap.mockReturnValueOnce(slowMap.promise);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await flushMicrotasks();
+    expect(ctrl.error.value).toBeNull();
+    expect(canRelease(ctrl.rows.value.find((r) => r.id === workRow.id)!, 'd1')).toEqual({
+      ok: false,
+      why: 'unknown',
+    });
+    slowMap.resolve(makeStorageMap());
+    await flushMicrotasks();
+    expect(canRelease(ctrl.rows.value.find((r) => r.id === workRow.id)!, 'd1')).toEqual({ ok: true });
+  });
+
+  it('calls sync_now for own local computer, hides materializedBytes when 0, and filters out foreign local computer by ID', async () => {
     mocks.isDesktop.mockReturnValue(true);
     mocks.localNode.ownership = ref<LocalNodeOwnership>('own');
     mocks.localNode.nodeId = ref<string | null>('d1');
@@ -417,7 +525,7 @@ describe('useStorageControl', () => {
     });
     mocks.bridgeRequest.mockRejectedValueOnce(new Error('agent busy'));
 
-    const ctrl = mountControl();
+    const { ctrl } = mountControl();
     await flushMicrotasks();
 
     const d1Place = ctrl.places.value.find((p) => p.id === 'd1')!;
@@ -426,18 +534,21 @@ describe('useStorageControl', () => {
     expect(d1Place.progress?.doneBytes).toBe(100);
 
     const workRow = ctrl.rows.value.find((r) => r.name === 'Work')!;
-    // sync_now fails, yet setMode MUST succeed.
     await expect(ctrl.setMode(workRow.id, 'd1', 'on_demand')).resolves.toHaveProperty('undo');
     expect(mocks.bridgeRequest).toHaveBeenCalledWith('sync_now');
 
-    // Foreign account (sameAccount === false => ownership === 'other') must not appear as this device or in places.
-    mocks.localNode.ownership!.value = 'other';
-    mocks.localNode.nodeId!.value = 'foreign-node';
-    expect(ctrl.places.value.some((p) => p.id === 'foreign-node')).toBe(false);
+    // materializedBytes 0 -> null.
+    mocks.localNode.progress.value = { doneBytes: 0, totalBytes: 0, materializedBytes: 0, activePaths: [] };
+    expect(ctrl.places.value.find((p) => p.id === 'd1')?.materializedBytes).toBeNull();
+
+    // Foreign account matching an ID present in devicesRef ('d1') MUST be filtered out!
+    mocks.localNode.ownership.value = 'other';
+    mocks.localNode.nodeId.value = 'd1';
+    expect(ctrl.places.value.some((p) => p.id === 'd1')).toBe(false);
     expect(ctrl.places.value.some((p) => p.isThisDevice)).toBe(false);
   });
 
-  it('falls back to safetyFolders on storage-map 404 without setting error', async () => {
+  it('falls back to safetyFolders on storage-map 404: setMode requires confirmed: true for release', async () => {
     mocks.getStorageMap.mockRejectedValue(new ApiError(404, 'Not found'));
     const fallbackFolders: DriveSafetyFolderItem[] = [
       { folderId: null, name: null, files: 1, bytes: 100, onHubFiles: 1, onHubBytes: 100 },
@@ -445,7 +556,7 @@ describe('useStorageControl', () => {
     ];
     mocks.getSafetyFolders.mockResolvedValue({ folders: fallbackFolders });
 
-    const ctrl = mountControl();
+    const { ctrl } = mountControl();
     await flushMicrotasks();
 
     expect(ctrl.error.value).toBeNull();
@@ -454,52 +565,58 @@ describe('useStorageControl', () => {
     expect(work.unsafe).toBeNull();
     expect(work.places.d1?.onlyHereFiles).toBeNull();
     expect(work.places.d1?.mode).toBe('full');
-    // Confirmed setMode still succeeds on a 404 hub (where onlyHereFiles is null / unknown).
-    await expect(ctrl.setMode(work.id, 'd1', 'none')).resolves.toHaveProperty('undo');
+
+    // Unconfirmed release on 404 hub -> unknown_copies.
+    await expect(ctrl.setMode(work.id, 'd1', 'none')).rejects.toMatchObject({
+      code: 'unknown_copies',
+    });
+    // Confirmed release on 404 hub -> succeeds.
+    await expect(ctrl.setMode(work.id, 'd1', 'none', { confirmed: true })).resolves.toHaveProperty('undo');
   });
 
-  it('chains two quick setMode calls on the same row and hides materializedBytes when 0', async () => {
-    let hubPolicy: DriveDevicePolicy = makePolicy({
-      rules: [{ folderId: 'work', mode: 'full' }],
-      rootFiles: 'full',
-    });
-    mocks.getDevicePolicy.mockImplementation(async () => ({
-      ...hubPolicy,
-      rules: hubPolicy.rules.map((r) => ({ ...r })),
-      subscriptions: [],
-    }));
-    mocks.setDevicePolicy.mockImplementation(async (_id: string, body: PutDevicePolicyBody) => {
-      hubPolicy = {
-        defaultMode: hubPolicy.defaultMode,
-        rootFiles: body.rootFiles ?? null,
-        rules: body.rules.map((r) => ({ ...r })),
-        subscriptions: [],
-      };
-      return hubPolicy;
-    });
-
-    mocks.isDesktop.mockReturnValue(true);
-    mocks.localNode.ownership = ref<LocalNodeOwnership>('own');
-    mocks.localNode.nodeId = ref<string | null>('d1');
-    mocks.localNode.progress = ref<LocalNodeProgress>({
-      doneBytes: 0,
-      totalBytes: 0,
-      materializedBytes: 0,
-      activePaths: [],
-    });
-
-    const ctrl = mountControl();
+  it('defers startup and auth-transition loads while page is hidden and loads on visibilitychange', async () => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    mountControl();
     await flushMicrotasks();
 
-    expect(ctrl.places.value.find((p) => p.id === 'd1')?.materializedBytes).toBeNull();
+    // Nothing called while hidden!
+    expect(mocks.listDevices).not.toHaveBeenCalled();
+    expect(mocks.getStorageMap).not.toHaveBeenCalled();
+    expect(mocks.plansMine).not.toHaveBeenCalled();
 
-    const workRow = ctrl.rows.value.find((r) => r.name === 'Work')!;
-    const p1 = ctrl.setMode(workRow.id, 'd1', 'on_demand');
-    const p2 = ctrl.setMode(workRow.id, 'd1', 'none');
-    await Promise.all([p1, p2]);
+    // Auth transition while hidden also stays silent.
+    clearToken();
+    setToken('tok-user-2', 'user', 'user', { id: 'u2', email: 'u2@example.com', name: 'U2' });
+    await flushMicrotasks();
+    expect(mocks.listDevices).not.toHaveBeenCalled();
 
-    expect(hubPolicy.rules.find((r) => r.folderId === 'work')?.mode).toBe('none');
-    expect(ctrl.rows.value.find((r) => r.id === workRow.id)?.places.d1?.mode).toBe('none');
+    // Becoming visible triggers full refresh including quota.
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await flushMicrotasks();
+    expect(mocks.listDevices).toHaveBeenCalledTimes(1);
+    expect(mocks.getStorageMap).toHaveBeenCalledTimes(1);
+    expect(mocks.plansMine).toHaveBeenCalledTimes(1);
+  });
+
+  it('prunes policy errors when a failing device is revoked and disappears from listDevices', async () => {
+    mocks.listDevices.mockResolvedValue([
+      makeDevice({ id: 'd1', name: 'Laptop' }),
+      makeDevice({ id: 'd2', name: 'Old Phone' }),
+    ]);
+    mocks.getDevicePolicy.mockImplementation(async (id: string) => {
+      if (id === 'd2') throw new ApiError(503, 'Device gone');
+      return makePolicy({ rules: [{ folderId: 'work', mode: 'full' }] });
+    });
+
+    const { ctrl } = mountControl();
+    await flushMicrotasks();
+    expect(ctrl.error.value).toBe('Device gone');
+
+    // d2 is revoked and disappears from listDevices -> error clears!
+    mocks.listDevices.mockResolvedValue([makeDevice({ id: 'd1', name: 'Laptop' })]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(ctrl.error.value).toBeNull();
   });
 
   it('drops late responses when account changes mid-request', async () => {
@@ -508,9 +625,8 @@ describe('useStorageControl', () => {
     mocks.listDevices.mockReturnValueOnce(firstDevices.promise);
     mocks.getStorageMap.mockReturnValueOnce(firstMap.promise);
 
-    const ctrl = mountControl();
+    const { ctrl } = mountControl();
 
-    // Switch account while first requests are still in flight.
     const secondDevices = [makeDevice({ id: 'd2', name: 'Account2 PC' })];
     const secondMap = makeStorageMap({
       folders: [
@@ -538,7 +654,6 @@ describe('useStorageControl', () => {
     expect(ctrl.places.value.map((p) => p.id)).toEqual(['hub', 'd2']);
     expect(ctrl.rows.value.map((r) => r.name)).toEqual(['User2Folder']);
 
-    // Now late responses from account 1 arrive — they MUST be ignored!
     firstDevices.resolve([makeDevice({ id: 'd1', name: 'Stale PC' })]);
     firstMap.resolve(makeStorageMap());
     await flushMicrotasks();
@@ -548,56 +663,51 @@ describe('useStorageControl', () => {
   });
 
   it('polls devices every 10s, storage-map & policies at most once per 30s, pauses when hidden, and refreshes storage-map at +2s and +10s after setMode', async () => {
-    const ctrl = mountControl();
+    const { ctrl } = mountControl();
     await flushMicrotasks();
 
     expect(mocks.listDevices).toHaveBeenCalledTimes(1);
     expect(mocks.getStorageMap).toHaveBeenCalledTimes(1);
     expect(mocks.getDevicePolicy).toHaveBeenCalledTimes(1);
 
-    // After 10s: only devices polled, NOT storage-map and NOT policies!
     await vi.advanceTimersByTimeAsync(10_000);
     expect(mocks.listDevices).toHaveBeenCalledTimes(2);
     expect(mocks.getStorageMap).toHaveBeenCalledTimes(1);
     expect(mocks.getDevicePolicy).toHaveBeenCalledTimes(1);
 
-    // After 20s total: still only devices.
     await vi.advanceTimersByTimeAsync(10_000);
     expect(mocks.listDevices).toHaveBeenCalledTimes(3);
     expect(mocks.getStorageMap).toHaveBeenCalledTimes(1);
     expect(mocks.getDevicePolicy).toHaveBeenCalledTimes(1);
 
-    // After 30s total: devices + slow refresh (storage-map + policies).
     await vi.advanceTimersByTimeAsync(10_000);
     expect(mocks.listDevices).toHaveBeenCalledTimes(4);
     expect(mocks.getStorageMap).toHaveBeenCalledTimes(2);
     expect(mocks.getDevicePolicy).toHaveBeenCalledTimes(2);
 
-    // Hide page -> nothing polled while hidden.
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));
     await vi.advanceTimersByTimeAsync(40_000);
     expect(mocks.listDevices).toHaveBeenCalledTimes(4);
     expect(mocks.getStorageMap).toHaveBeenCalledTimes(2);
 
-    // Become visible again -> resumes.
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     document.dispatchEvent(new Event('visibilitychange'));
     await flushMicrotasks();
     expect(mocks.listDevices).toHaveBeenCalledTimes(5);
     expect(mocks.getStorageMap).toHaveBeenCalledTimes(3);
 
-    // Own change via setMode triggers storage-map refresh at +2s and +10s.
+    // Own change triggers fresh storage-map before release (+1), then +2s (+1) and +10s (+1).
     const mapCallsBefore = mocks.getStorageMap.mock.calls.length;
     const workRow = ctrl.rows.value.find((r) => r.name === 'Work')!;
     await ctrl.setMode(workRow.id, 'd1', 'on_demand');
-    expect(mocks.getStorageMap.mock.calls.length).toBe(mapCallsBefore);
-
-    await vi.advanceTimersByTimeAsync(2_000);
     expect(mocks.getStorageMap.mock.calls.length).toBe(mapCallsBefore + 1);
 
-    await vi.advanceTimersByTimeAsync(8_000);
+    await vi.advanceTimersByTimeAsync(2_000);
     expect(mocks.getStorageMap.mock.calls.length).toBe(mapCallsBefore + 2);
+
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(mocks.getStorageMap.mock.calls.length).toBe(mapCallsBefore + 3);
   });
 
   it('marks album place as known: false when device policy fails to load, and keeps last data on refresh errors', async () => {
@@ -621,7 +731,7 @@ describe('useStorageControl', () => {
     );
     mocks.getDevicePolicy.mockRejectedValueOnce(new ApiError(503, 'Policy unavailable'));
 
-    const ctrl = mountControl();
+    const { ctrl } = mountControl();
     await flushMicrotasks();
 
     const albRow = ctrl.rows.value.find((r) => r.kind === 'album')!;
@@ -629,7 +739,6 @@ describe('useStorageControl', () => {
     expect(albRow.places.d1?.mode).toBeNull();
     expect(ctrl.error.value).toBeTruthy();
 
-    // Now a subsequent refresh fails on devices — previous rows stay intact!
     mocks.listDevices.mockRejectedValueOnce(new ApiError(502, 'Gateway error'));
     await ctrl.refresh();
     expect(ctrl.rows.value.length).toBeGreaterThan(0);

@@ -15,14 +15,7 @@ export const HUB_PLACE_ID = 'hub';
 const HUB_PLACE_NAME = 'Q Hub';
 
 export type StorageRowKind = 'folder' | 'root_files' | 'album';
-
-export type PlaceState =
-  | 'stored'
-  | 'partial'
-  | 'loading'
-  | 'queued'
-  | 'on_demand'
-  | 'hidden';
+export type PlaceState = 'stored' | 'partial' | 'loading' | 'queued' | 'on_demand' | 'hidden';
 
 export interface Place {
   mode: DriveStorageMode | null;
@@ -34,6 +27,8 @@ export interface Place {
   online: boolean;
   known: boolean;
   name?: string;
+  releasing?: boolean;
+  hasExcludedNested?: boolean;
 }
 
 export interface StorageRow {
@@ -45,6 +40,7 @@ export interface StorageRow {
   bytes: number;
   unsafe: boolean | null;
   places: Record<string, Place>;
+  hasUnlistedDevice?: boolean;
 }
 
 export type CanReleaseResult =
@@ -53,59 +49,35 @@ export type CanReleaseResult =
   | { ok: 'warn'; offline: string[] };
 
 export interface BuildMatrixInput {
-  /** Null when the hub does not implement GET /api/drive/storage-map (404 fallback). */
   storageMap: DriveStorageMap | null;
-  /** Fallback folder counts from GET /api/drive/safety/folders when `storageMap` is null. */
+  storageMapFresh?: boolean;
   safetyFolders?: readonly DriveSafetyFolderItem[] | null;
   devices: readonly DriveDevice[];
-  /**
-   * Loaded policy per device id. `null` or missing entry means the policy is not loaded
-   * (or failed to load): album rows mark that place `known: false`, not `'none'`.
-   */
   policies?: Readonly<Record<string, DriveDevicePolicy | null | undefined>>;
+  releasingKeys?: ReadonlySet<string>;
   now?: number;
-  /** Previous rows so unchanged rows preserve exact object identity. */
   prevRows?: readonly StorageRow[];
 }
 
 const NAME_COLLATOR = new Intl.Collator(undefined, { sensitivity: 'base' });
-
-export function rowIdForTarget(target: StorageTarget): string {
-  if (target.kind === 'root_files') return 'root_files';
-  if (target.kind === 'folder') return `folder:${target.folderId}`;
-  return `album:${target.targetId}`;
-}
+const MODE_RANK: Record<DriveStorageMode, number> = { none: 0, on_demand: 1, full: 2 };
 
 export function rowTarget(row: Pick<StorageRow, 'id' | 'kind'>): StorageTarget {
   if (row.kind === 'root_files') return { kind: 'root_files' };
-  if (row.kind === 'folder') {
-    return {
-      kind: 'folder',
-      folderId: row.id.startsWith('folder:') ? row.id.slice('folder:'.length) : row.id,
-    };
-  }
-  return {
-    kind: 'album',
-    targetId: row.id.startsWith('album:') ? row.id.slice('album:'.length) : row.id,
-  };
+  const prefix = row.kind === 'folder' ? 'folder:' : 'album:';
+  const raw = row.id.startsWith(prefix) ? row.id.slice(prefix.length) : row.id;
+  return row.kind === 'folder' ? { kind: 'folder', folderId: raw } : { kind: 'album', targetId: raw };
 }
 
-/**
- * Percentage of confirmed bytes: `floor(100 * haveBytes / bytes)`, never 100 while at least
- * one file is missing, and `null` when total bytes is 0 or confirmed counts are unknown.
- */
 function computePercent(
   haveFiles: number | null,
   haveBytes: number | null,
   totalFiles: number,
   totalBytes: number,
 ): number | null {
-  if (haveFiles === null || haveBytes === null) return null;
-  if (totalBytes <= 0) return null;
+  if (haveFiles === null || haveBytes === null || totalBytes <= 0) return null;
   if (haveBytes <= 0) return 0;
-  let pct = Math.floor((100 * haveBytes) / totalBytes);
-  if (pct > 100) pct = 100;
-  if (pct < 0) pct = 0;
+  let pct = Math.min(100, Math.max(0, Math.floor((100 * haveBytes) / totalBytes)));
   if (haveFiles < totalFiles && pct >= 100) pct = 99;
   return pct;
 }
@@ -113,8 +85,7 @@ function computePercent(
 function computeHubState(haveFiles: number | null, totalFiles: number): PlaceState {
   if (totalFiles === 0) return 'stored';
   if (haveFiles === null || haveFiles <= 0) return 'hidden';
-  if (haveFiles >= totalFiles) return 'stored';
-  return 'partial';
+  return haveFiles >= totalFiles ? 'stored' : 'partial';
 }
 
 function computeDeviceState(
@@ -122,29 +93,18 @@ function computeDeviceState(
   haveFiles: number | null,
   totalFiles: number,
   online: boolean,
-  hasPartialNested: boolean,
+  hasHigherNested: boolean,
+  hasExcludedNested: boolean,
 ): PlaceState {
   if (totalFiles === 0) {
     if (mode === 'full') return 'stored';
-    if (hasPartialNested) return 'partial';
-    if (mode === 'on_demand') return 'on_demand';
-    return 'hidden';
+    if (hasHigherNested) return 'partial';
+    return mode === 'on_demand' ? 'on_demand' : 'hidden';
   }
-
-  if (haveFiles !== null && haveFiles >= totalFiles) {
-    return 'stored';
-  }
-
-  if (mode === 'full') {
-    return online ? 'loading' : 'queued';
-  }
-
-  if ((haveFiles !== null && haveFiles > 0) || hasPartialNested) {
-    return 'partial';
-  }
-
-  if (mode === 'on_demand') return 'on_demand';
-  return 'hidden';
+  if (haveFiles !== null && haveFiles >= totalFiles) return 'stored';
+  if (mode === 'full') return hasExcludedNested ? 'partial' : online ? 'loading' : 'queued';
+  if ((haveFiles !== null && haveFiles > 0) || hasHigherNested) return 'partial';
+  return mode === 'on_demand' ? 'on_demand' : 'hidden';
 }
 
 interface DeviceIndex {
@@ -156,7 +116,8 @@ interface DeviceIndex {
   rootRuleMode: DriveStorageMode | null;
   ownRuleByFolderId: Map<string, DriveStorageMode>;
   rootFilesMode: DriveStorageMode | null;
-  partialTopFolders: Set<string>;
+  higherNestedTopFolders: Set<string>;
+  excludedNestedTopFolders: Set<string>;
   albumPolicyKnown: boolean;
   albumModeById: Map<string, DriveStorageMode>;
 }
@@ -169,36 +130,24 @@ function indexDevice(
   const online = syncStateKey(device) !== 'logged_out' && isDeviceOnline(device.lastSeenAt, now);
   const defaultMode: 'full' | 'on_demand' = policy?.defaultMode ?? device.defaultMode ?? 'on_demand';
   const hasPolicy = policy !== null && policy !== undefined;
-  const folderPolicyKnown = hasPolicy || Array.isArray(device.folders);
-
   const ownRuleByFolderId = new Map<string, DriveStorageMode>();
+  const higherNestedTopFolders = new Set<string>();
+  const excludedNestedTopFolders = new Set<string>();
   let rootRuleMode: DriveStorageMode | null = null;
-  const partialTopFolders = new Set<string>();
 
-  // Collect nested topFolderId metadata from listDevices() so fresh policy rules
-  // preserve "partial" visibility for nested rules via topFolderStatus.
-  const deviceFolderMeta = new Map<string, DriveDeviceFolder>();
-  if (Array.isArray(device.folders)) {
-    for (const f of device.folders) {
-      if (f.folderId !== null) deviceFolderMeta.set(f.folderId, f);
-    }
+  const metaByFolder = new Map<string, DriveDeviceFolder>();
+  for (const f of device.folders ?? []) {
+    if (f.folderId !== null) metaByFolder.set(f.folderId, f);
   }
 
-  let effectiveFolders: DriveDeviceFolder[] | undefined;
-  if (hasPolicy) {
-    effectiveFolders = policy.rules.map((r) => {
-      const meta = r.folderId !== null ? deviceFolderMeta.get(r.folderId) : undefined;
-      return {
-        folderId: r.folderId,
-        name: meta?.name ?? null,
-        mode: r.mode,
-        topFolderId: meta?.topFolderId,
-        path: meta?.path,
-      };
-    });
-  } else if (Array.isArray(device.folders)) {
-    effectiveFolders = device.folders;
-  }
+  const effectiveFolders: DriveDeviceFolder[] | undefined = hasPolicy
+    ? policy.rules.map((r) => {
+        const meta = r.folderId !== null ? metaByFolder.get(r.folderId) : undefined;
+        return { folderId: r.folderId, name: meta?.name ?? null, mode: r.mode, topFolderId: meta?.topFolderId, path: meta?.path };
+      })
+    : Array.isArray(device.folders)
+      ? device.folders
+      : undefined;
 
   let rootFilesMode: DriveStorageMode | null = null;
   if (effectiveFolders) {
@@ -208,24 +157,16 @@ function indexDevice(
         if (rootRuleMode === null) rootRuleMode = r.mode;
       } else {
         if (!ownRuleByFolderId.has(r.folderId)) ownRuleByFolderId.set(r.folderId, r.mode);
-        if (r.topFolderId && r.topFolderId !== r.folderId) {
-          candidateTopIds.add(r.topFolderId);
-        }
+        if (r.topFolderId && r.topFolderId !== r.folderId) candidateTopIds.add(r.topFolderId);
       }
     }
-
-    const adapted = {
-      defaultMode,
-      rootFiles: hasPolicy ? (policy.rootFiles ?? null) : device.rootFiles,
-      folders: effectiveFolders,
-    };
+    const adapted = { defaultMode, rootFiles: hasPolicy ? (policy.rootFiles ?? null) : device.rootFiles, folders: effectiveFolders };
     rootFilesMode = rootFilesStatus(adapted).mode;
-
-    // Only invoke topFolderStatus for top-level folders that actually have nested rules.
     for (const topId of candidateTopIds) {
-      if (topFolderStatus(adapted, topId)?.status === 'partial') {
-        partialTopFolders.add(topId);
-      }
+      const st = topFolderStatus(adapted, topId);
+      if (!st) continue;
+      if (st.status === 'partial') higherNestedTopFolders.add(topId);
+      if (st.nested.some((n) => MODE_RANK[n.mode] < MODE_RANK[st.mode])) excludedNestedTopFolders.add(topId);
     }
   }
 
@@ -233,9 +174,7 @@ function indexDevice(
   const albumModeById = new Map<string, DriveStorageMode>();
   if (albumPolicyKnown && policy.subscriptions) {
     for (const s of policy.subscriptions) {
-      if (s.kind === 'album') {
-        albumModeById.set(s.targetId, s.mode);
-      }
+      if (s.kind === 'album') albumModeById.set(s.targetId, s.mode);
     }
   }
 
@@ -244,11 +183,12 @@ function indexDevice(
     name: device.name,
     online,
     defaultMode,
-    folderPolicyKnown,
+    folderPolicyKnown: hasPolicy || Array.isArray(device.folders),
     rootRuleMode,
     ownRuleByFolderId,
     rootFilesMode,
-    partialTopFolders,
+    higherNestedTopFolders,
+    excludedNestedTopFolders,
     albumPolicyKnown,
     albumModeById,
   };
@@ -264,20 +204,23 @@ function placesEqual(a: Place, b: Place): boolean {
     a.percent === b.percent &&
     a.online === b.online &&
     a.known === b.known &&
-    a.name === b.name
+    a.name === b.name &&
+    a.releasing === b.releasing &&
+    a.hasExcludedNested === b.hasExcludedNested
   );
 }
 
 function reuseIfUnchanged(prev: StorageRow | undefined, next: StorageRow): StorageRow {
-  if (!prev) return next;
   if (
+    !prev ||
     prev.id !== next.id ||
     prev.kind !== next.kind ||
     prev.name !== next.name ||
     prev.ownerName !== next.ownerName ||
     prev.files !== next.files ||
     prev.bytes !== next.bytes ||
-    prev.unsafe !== next.unsafe
+    prev.unsafe !== next.unsafe ||
+    prev.hasUnlistedDevice !== next.hasUnlistedDevice
   ) {
     return next;
   }
@@ -294,358 +237,267 @@ function reuseIfUnchanged(prev: StorageRow | undefined, next: StorageRow): Stora
 }
 
 function shouldShowAlbums(
-  storageMap: DriveStorageMap | null,
+  storageMap: DriveStorageMap,
   devices: readonly DriveDevice[],
   policies: Readonly<Record<string, DriveDevicePolicy | null | undefined>> | undefined,
 ): boolean {
-  if (!storageMap || !Array.isArray(storageMap.albums) || storageMap.albums.length === 0) {
-    return false;
-  }
+  if (!Array.isArray(storageMap.albums) || storageMap.albums.length === 0) return false;
   if (devices.length === 0) return true;
-  let sawAnyLoadedPolicy = false;
+  let sawAnyLoaded = false;
   for (const d of devices) {
     const p = policies?.[d.id];
     if (p) {
-      sawAnyLoadedPolicy = true;
+      sawAnyLoaded = true;
       if (Array.isArray(p.subscriptions)) return true;
     }
   }
-  // If at least one policy loaded and none had `subscriptions`, the hub does not support
-  // subscriptions yet -> hide album rows. If no policy loaded at all (failed/pending),
-  // still expose album rows so failed device places show `known: false` rather than disappearing.
-  return !sawAnyLoadedPolicy;
+  return !sawAnyLoaded;
 }
 
-function computeHubOnlyHereFiles(
-  onHubFiles: number,
-  singleCopyFiles: number,
-  deviceEntries: readonly DriveStorageMapDevice[],
-): number {
+function computeHubOnlyHere(onHubFiles: number, singleCopyFiles: number, devices: readonly DriveStorageMapDevice[]): number {
   if (onHubFiles <= 0) return 0;
-  let sumDeviceFiles = 0;
-  let sumDeviceOnlyHere = 0;
-  for (let i = 0; i < deviceEntries.length; i += 1) {
-    const d = deviceEntries[i]!;
-    sumDeviceFiles += d.files;
-    sumDeviceOnlyHere += d.onlyHereFiles;
+  let sumFiles = 0;
+  let sumOnlyHere = 0;
+  for (let i = 0; i < devices.length; i += 1) {
+    sumFiles += devices[i]!.files;
+    sumOnlyHere += devices[i]!.onlyHereFiles;
   }
-  const bySingleCopy = Math.min(onHubFiles, Math.max(0, singleCopyFiles - sumDeviceOnlyHere));
-  const byPigeonhole = Math.max(0, onHubFiles - sumDeviceFiles);
-  return Math.max(bySingleCopy, byPigeonhole);
+  return Math.max(Math.min(onHubFiles, Math.max(0, singleCopyFiles - sumOnlyHere)), Math.max(0, onHubFiles - sumFiles));
 }
 
-/**
- * Pure projection of hub storage-map (or 404 safetyFolders fallback), devices and
- * per-device policies into the "folder × place" matrix.
- */
+function sortFolders<T extends { folderId: string | null; name: string | null }>(items: readonly T[]): T[] {
+  let root: T | null = null;
+  const rest: T[] = [];
+  for (let i = 0; i < items.length; i += 1) {
+    const f = items[i]!;
+    if (f.folderId === null) root = f;
+    else rest.push(f);
+  }
+  rest.sort((a, b) => NAME_COLLATOR.compare(a.name ?? '', b.name ?? ''));
+  return root ? [root, ...rest] : rest;
+}
+
+interface RowSpec {
+  id: string;
+  kind: StorageRowKind;
+  rawId: string | null;
+  name: string;
+  ownerName: string | null;
+  files: number;
+  bytes: number;
+  onHubFiles: number;
+  onHubBytes: number;
+  hubOnlyHere: number | null;
+  unsafe: boolean | null;
+  mapDevices: readonly DriveStorageMapDevice[] | null;
+  mapFresh: boolean;
+}
+
 export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
   const now = input.now ?? Date.now();
   const prevById = new Map<string, StorageRow>();
-  if (input.prevRows) {
-    for (let i = 0; i < input.prevRows.length; i += 1) {
-      const r = input.prevRows[i]!;
-      prevById.set(r.id, r);
-    }
-  }
+  for (const r of input.prevRows ?? []) prevById.set(r.id, r);
 
   const deviceIndices: DeviceIndex[] = new Array(input.devices.length);
+  const knownDeviceIds = new Set<string>();
   for (let i = 0; i < input.devices.length; i += 1) {
     const d = input.devices[i]!;
     deviceIndices[i] = indexDevice(d, input.policies?.[d.id], now);
+    knownDeviceIds.add(d.id);
   }
 
   const rows: StorageRow[] = [];
 
-  if (input.storageMap) {
-    const map = input.storageMap;
-    let rootEntry: DriveStorageMap['folders'][number] | null = null;
-    const folderEntries: DriveStorageMap['folders'] = [];
-
-    for (let i = 0; i < map.folders.length; i += 1) {
-      const f = map.folders[i]!;
-      if (f.folderId === null) rootEntry = f;
-      else folderEntries.push(f);
-    }
-    folderEntries.sort((a, b) => NAME_COLLATOR.compare(a.name ?? '', b.name ?? ''));
-
-    const orderedFolders = rootEntry ? [rootEntry, ...folderEntries] : folderEntries;
-    for (let i = 0; i < orderedFolders.length; i += 1) {
-      const entry = orderedFolders[i]!;
-      const kind: StorageRowKind = entry.folderId === null ? 'root_files' : 'folder';
-      const id =
-        entry.folderId === null
-          ? rowIdForTarget({ kind: 'root_files' })
-          : rowIdForTarget({ kind: 'folder', folderId: entry.folderId });
-      const places: Record<string, Place> = {};
-
-      places[HUB_PLACE_ID] = {
+  const pushRow = (spec: RowSpec) => {
+    const places: Record<string, Place> = {
+      [HUB_PLACE_ID]: {
         mode: null,
-        haveFiles: entry.onHubFiles,
-        haveBytes: entry.onHubBytes,
-        onlyHereFiles: computeHubOnlyHereFiles(
-          entry.onHubFiles,
-          entry.singleCopyFiles,
-          entry.devices,
-        ),
-        state: computeHubState(entry.onHubFiles, entry.files),
-        percent: computePercent(entry.onHubFiles, entry.onHubBytes, entry.files, entry.bytes),
+        haveFiles: spec.onHubFiles,
+        haveBytes: spec.onHubBytes,
+        onlyHereFiles: spec.hubOnlyHere,
+        state: computeHubState(spec.onHubFiles, spec.files),
+        percent: computePercent(spec.onHubFiles, spec.onHubBytes, spec.files, spec.bytes),
         online: true,
         known: true,
         name: HUB_PLACE_NAME,
-      };
-
-      const devCount = entry.devices.length;
-      for (let j = 0; j < deviceIndices.length; j += 1) {
-        const di = deviceIndices[j]!;
-        let stats: DriveStorageMapDevice | undefined;
-        for (let k = 0; k < devCount; k += 1) {
-          if (entry.devices[k]!.nodeId === di.id) {
-            stats = entry.devices[k];
-            break;
-          }
-        }
-        const haveFiles = stats ? stats.files : 0;
-        const haveBytes = stats ? stats.bytes : 0;
-        const onlyHereFiles = stats ? stats.onlyHereFiles : 0;
-
-        let mode: DriveStorageMode | null = null;
-        let hasPartialNested = false;
-        if (di.folderPolicyKnown) {
-          if (kind === 'root_files') {
-            mode = di.rootFilesMode;
-          } else {
-            const fid = entry.folderId as string;
-            mode = di.ownRuleByFolderId.get(fid) ?? di.rootRuleMode ?? di.defaultMode;
-            hasPartialNested = di.partialTopFolders.has(fid);
-          }
-        }
-
-        places[di.id] = {
-          mode,
-          haveFiles,
-          haveBytes,
-          onlyHereFiles,
-          state: computeDeviceState(mode, haveFiles, entry.files, di.online, hasPartialNested),
-          percent: computePercent(haveFiles, haveBytes, entry.files, entry.bytes),
-          online: di.online,
-          known: di.folderPolicyKnown,
-          name: di.name,
-        };
-      }
-
-      const candidate: StorageRow = {
-        id,
-        kind,
-        name: entry.name ?? '',
-        ownerName: null,
-        files: entry.files,
-        bytes: entry.bytes,
-        unsafe: entry.unsafeFiles > 0,
-        places,
-      };
-      rows.push(reuseIfUnchanged(prevById.get(id), candidate));
-    }
-
-    if (shouldShowAlbums(map, input.devices, input.policies)) {
-      const albums = (map.albums ?? []).slice();
-      albums.sort((a, b) => NAME_COLLATOR.compare(a.name, b.name));
-
-      for (let i = 0; i < albums.length; i += 1) {
-        const alb = albums[i]!;
-        const id = rowIdForTarget({ kind: 'album', targetId: alb.albumId });
-        const places: Record<string, Place> = {};
-
-        places[HUB_PLACE_ID] = {
-          mode: null,
-          haveFiles: alb.onHubFiles,
-          haveBytes: alb.onHubBytes,
-          onlyHereFiles: computeHubOnlyHereFiles(
-            alb.onHubFiles,
-            alb.singleCopyFiles,
-            alb.devices,
-          ),
-          state: computeHubState(alb.onHubFiles, alb.files),
-          percent: computePercent(alb.onHubFiles, alb.onHubBytes, alb.files, alb.bytes),
-          online: true,
-          known: true,
-          name: HUB_PLACE_NAME,
-        };
-
-        const devCount = alb.devices.length;
-        for (let j = 0; j < deviceIndices.length; j += 1) {
-          const di = deviceIndices[j]!;
-          let stats: DriveStorageMapDevice | undefined;
-          for (let k = 0; k < devCount; k += 1) {
-            if (alb.devices[k]!.nodeId === di.id) {
-              stats = alb.devices[k];
-              break;
-            }
-          }
-          const haveFiles = stats ? stats.files : 0;
-          const haveBytes = stats ? stats.bytes : 0;
-          const onlyHereFiles = stats ? stats.onlyHereFiles : 0;
-
-          const mode: DriveStorageMode | null = di.albumPolicyKnown
-            ? (di.albumModeById.get(alb.albumId) ?? 'none')
-            : null;
-
-          places[di.id] = {
-            mode,
-            haveFiles,
-            haveBytes,
-            onlyHereFiles,
-            state: computeDeviceState(mode, haveFiles, alb.files, di.online, false),
-            percent: computePercent(haveFiles, haveBytes, alb.files, alb.bytes),
-            online: di.online,
-            known: di.albumPolicyKnown,
-            name: di.name,
-          };
-        }
-
-        const candidate: StorageRow = {
-          id,
-          kind: 'album',
-          name: alb.name,
-          ownerName: alb.ownerName ?? null,
-          files: alb.files,
-          bytes: alb.bytes,
-          unsafe: alb.unsafeFiles > 0,
-          places,
-        };
-        rows.push(reuseIfUnchanged(prevById.get(id), candidate));
-      }
-    }
-
-    return rows;
-  }
-
-  // Fallback when the hub has no GET /api/drive/storage-map (404):
-  // modes and folder sizes stay visible via safetyFolders, while unsafe and
-  // onlyHereFiles are null so canRelease replies 'unknown'.
-  const fallback = input.safetyFolders ?? [];
-  let rootFallback: DriveSafetyFolderItem | null = null;
-  const otherFallback: DriveSafetyFolderItem[] = [];
-  for (let i = 0; i < fallback.length; i += 1) {
-    const f = fallback[i]!;
-    if (f.folderId === null) rootFallback = f;
-    else otherFallback.push(f);
-  }
-  otherFallback.sort((a, b) => NAME_COLLATOR.compare(a.name ?? '', b.name ?? ''));
-  const orderedFallback = rootFallback ? [rootFallback, ...otherFallback] : otherFallback;
-
-  for (let i = 0; i < orderedFallback.length; i += 1) {
-    const entry = orderedFallback[i]!;
-    const kind: StorageRowKind = entry.folderId === null ? 'root_files' : 'folder';
-    const id =
-      entry.folderId === null
-        ? rowIdForTarget({ kind: 'root_files' })
-        : rowIdForTarget({ kind: 'folder', folderId: entry.folderId });
-    const places: Record<string, Place> = {};
-
-    places[HUB_PLACE_ID] = {
-      mode: null,
-      haveFiles: entry.onHubFiles,
-      haveBytes: entry.onHubBytes,
-      onlyHereFiles: null,
-      state: computeHubState(entry.onHubFiles, entry.files),
-      percent: computePercent(entry.onHubFiles, entry.onHubBytes, entry.files, entry.bytes),
-      online: true,
-      known: true,
-      name: HUB_PLACE_NAME,
+      },
     };
+
+    let hasUnlistedDevice = false;
+    if (spec.mapDevices) {
+      for (let i = 0; i < spec.mapDevices.length; i += 1) {
+        if (spec.mapDevices[i]!.files > 0 && !knownDeviceIds.has(spec.mapDevices[i]!.nodeId)) {
+          hasUnlistedDevice = true;
+          break;
+        }
+      }
+    }
 
     for (let j = 0; j < deviceIndices.length; j += 1) {
       const di = deviceIndices[j]!;
+      let stats: DriveStorageMapDevice | undefined;
+      if (spec.mapDevices) {
+        for (let k = 0; k < spec.mapDevices.length; k += 1) {
+          if (spec.mapDevices[k]!.nodeId === di.id) {
+            stats = spec.mapDevices[k];
+            break;
+          }
+        }
+      }
+      const haveFiles = spec.mapDevices ? (stats ? stats.files : 0) : null;
+      const haveBytes = spec.mapDevices ? (stats ? stats.bytes : 0) : null;
+      const onlyHereFiles = spec.mapDevices && spec.mapFresh ? (stats ? stats.onlyHereFiles : 0) : null;
+
+      let known = false;
       let mode: DriveStorageMode | null = null;
-      let hasPartialNested = false;
-      if (di.folderPolicyKnown) {
-        if (kind === 'root_files') {
-          mode = di.rootFilesMode;
-        } else {
-          const fid = entry.folderId as string;
-          mode = di.ownRuleByFolderId.get(fid) ?? di.rootRuleMode ?? di.defaultMode;
-          hasPartialNested = di.partialTopFolders.has(fid);
+      let hasHigherNested = false;
+      let hasExcludedNested = false;
+      if (spec.kind === 'album') {
+        known = di.albumPolicyKnown;
+        mode = known ? (di.albumModeById.get(spec.rawId as string) ?? 'none') : null;
+      } else {
+        known = di.folderPolicyKnown;
+        if (known) {
+          if (spec.kind === 'root_files') {
+            mode = di.rootFilesMode;
+          } else {
+            const fid = spec.rawId as string;
+            mode = di.ownRuleByFolderId.get(fid) ?? di.rootRuleMode ?? di.defaultMode;
+            hasHigherNested = di.higherNestedTopFolders.has(fid);
+            hasExcludedNested = di.excludedNestedTopFolders.has(fid);
+          }
         }
       }
 
-      places[di.id] = {
+      const place: Place = {
         mode,
-        haveFiles: null,
-        haveBytes: null,
-        onlyHereFiles: null,
-        state: computeDeviceState(mode, null, entry.files, di.online, hasPartialNested),
-        percent: null,
+        haveFiles,
+        haveBytes,
+        onlyHereFiles,
+        state: computeDeviceState(mode, haveFiles, spec.files, di.online, hasHigherNested, hasExcludedNested),
+        percent: computePercent(haveFiles, haveBytes, spec.files, spec.bytes),
         online: di.online,
-        known: di.folderPolicyKnown,
+        known,
         name: di.name,
       };
+      if (input.releasingKeys?.has(`${di.id}:${spec.id}`)) place.releasing = true;
+      if (hasExcludedNested) place.hasExcludedNested = true;
+      places[di.id] = place;
     }
 
     const candidate: StorageRow = {
-      id,
-      kind,
-      name: entry.name ?? '',
-      ownerName: null,
-      files: entry.files,
-      bytes: entry.bytes,
-      unsafe: null,
+      id: spec.id,
+      kind: spec.kind,
+      name: spec.name,
+      ownerName: spec.ownerName,
+      files: spec.files,
+      bytes: spec.bytes,
+      unsafe: spec.unsafe,
       places,
     };
-    rows.push(reuseIfUnchanged(prevById.get(id), candidate));
+    if (hasUnlistedDevice) candidate.hasUnlistedDevice = true;
+    rows.push(reuseIfUnchanged(prevById.get(spec.id), candidate));
+  };
+
+  if (input.storageMap) {
+    const map = input.storageMap;
+    const mapFresh = input.storageMapFresh !== false;
+    for (const f of sortFolders(map.folders)) {
+      pushRow({
+        id: f.folderId === null ? 'root_files' : `folder:${f.folderId}`,
+        kind: f.folderId === null ? 'root_files' : 'folder',
+        rawId: f.folderId,
+        name: f.name ?? '',
+        ownerName: null,
+        files: f.files,
+        bytes: f.bytes,
+        onHubFiles: f.onHubFiles,
+        onHubBytes: f.onHubBytes,
+        hubOnlyHere: mapFresh ? computeHubOnlyHere(f.onHubFiles, f.singleCopyFiles, f.devices) : null,
+        unsafe: mapFresh ? f.unsafeFiles > 0 : null,
+        mapDevices: f.devices,
+        mapFresh,
+      });
+    }
+    if (shouldShowAlbums(map, input.devices, input.policies)) {
+      const albums = (map.albums ?? []).slice().sort((a, b) => NAME_COLLATOR.compare(a.name, b.name));
+      for (const a of albums) {
+        pushRow({
+          id: `album:${a.albumId}`,
+          kind: 'album',
+          rawId: a.albumId,
+          name: a.name,
+          ownerName: a.ownerName ?? null,
+          files: a.files,
+          bytes: a.bytes,
+          onHubFiles: a.onHubFiles,
+          onHubBytes: a.onHubBytes,
+          hubOnlyHere: mapFresh ? computeHubOnlyHere(a.onHubFiles, a.singleCopyFiles, a.devices) : null,
+          unsafe: mapFresh ? a.unsafeFiles > 0 : null,
+          mapDevices: a.devices,
+          mapFresh,
+        });
+      }
+    }
+    return rows;
   }
 
+  for (const f of sortFolders(input.safetyFolders ?? [])) {
+    pushRow({
+      id: f.folderId === null ? 'root_files' : `folder:${f.folderId}`,
+      kind: f.folderId === null ? 'root_files' : 'folder',
+      rawId: f.folderId,
+      name: f.name ?? '',
+      ownerName: null,
+      files: f.files,
+      bytes: f.bytes,
+      onHubFiles: f.onHubFiles,
+      onHubBytes: f.onHubBytes,
+      hubOnlyHere: null,
+      unsafe: null,
+      mapDevices: null,
+      mapFresh: false,
+    });
+  }
   return rows;
 }
 
 /**
- * Decides whether `placeId` may be freed for `row` without losing a confirmed copy.
- *
- * Decision rules:
- * 1. Unknown place or `onlyHereFiles === null` (e.g. hub without storage-map) -> `unknown`.
- * 2. `onlyHereFiles > 0` -> `last_copy` (cannot release).
- * 3. `haveFiles === 0` -> `ok: true` (nothing confirmed on this place is being removed).
- * 4. Otherwise (`onlyHereFiles === 0` and `haveFiles > 0`), every file on `placeId` has at
- *    least one other confirmed copy. From per-place aggregate counters alone, we can PROVE
- *    that every file on `placeId` has an online other copy if and only if either:
- *      (a) no offline other place holds any confirmed file of this row (and at least one
- *          online other place does), OR
- *      (b) some single online other place (e.g. `'hub'`) holds all `row.files` files.
- *    Otherwise, files could be split across places such that some files on `placeId` have
- *    their only other confirmed copy on offline place(s) (for example, 5/10 on hub and 5/10
- *    on an offline NAS, or two online devices each holding the same 6/10 while 4/10 are
- *    only on an offline device). In that case we answer conservatively with `warn` and list
- *    all offline places holding confirmed files of the row.
+ * Another place counts as a reliable remaining copy only if it is the hub, or a device
+ * whose mode for this row is known to be `full` (without excluded nested rules) and
+ * which is not itself waiting for a release. Places in `on_demand`/`none` may drop
+ * cached files at any time and therefore never count.
  */
-export function canRelease(
-  row: StorageRow,
-  placeId: string,
-  placeNames?: Readonly<Record<string, string>>,
-): CanReleaseResult {
+function isCountingPlace(id: string, place: Place): boolean {
+  if (id === HUB_PLACE_ID) return true;
+  return place.known && place.mode === 'full' && !place.releasing && !place.hasExcludedNested;
+}
+
+export function canRelease(row: StorageRow, placeId: string): CanReleaseResult {
   const target = row.places[placeId];
-  if (!target) return { ok: false, why: 'unknown' };
-  if (target.onlyHereFiles === null) return { ok: false, why: 'unknown' };
+  if (!target || target.onlyHereFiles === null || target.haveFiles === null) {
+    return { ok: false, why: 'unknown' };
+  }
   if (target.onlyHereFiles > 0) return { ok: false, why: 'last_copy' };
-  if (target.haveFiles === null) return { ok: false, why: 'unknown' };
   if (target.haveFiles <= 0) return { ok: true };
 
-  let hasFullOnlineOther = false;
-  let hasAnyOnlineOther = false;
-  const offlineNames: string[] = [];
+  let anyCountingHasFiles = false;
+  let hasFullOnline = false;
+  const fullOfflineNames: string[] = [];
 
   for (const [id, place] of Object.entries(row.places)) {
-    if (id === placeId) continue;
+    if (id === placeId || !isCountingPlace(id, place)) continue;
     const files = place.haveFiles ?? 0;
     if (files <= 0) continue;
-    if (place.online) {
-      hasAnyOnlineOther = true;
-      if (files >= row.files) hasFullOnlineOther = true;
-    } else {
-      offlineNames.push(placeNames?.[id] ?? place.name ?? id);
+    anyCountingHasFiles = true;
+    if (files >= row.files) {
+      if (place.online) hasFullOnline = true;
+      else fullOfflineNames.push(place.name ?? id);
     }
   }
 
-  if (hasFullOnlineOther) return { ok: true };
-  if (offlineNames.length > 0) return { ok: 'warn', offline: offlineNames };
-  if (!hasAnyOnlineOther) return { ok: false, why: 'unknown' };
-  return { ok: true };
+  if (hasFullOnline) return { ok: true };
+  if (fullOfflineNames.length > 0) return { ok: 'warn', offline: fullOfflineNames };
+  if (!anyCountingHasFiles && !row.hasUnlistedDevice) return { ok: false, why: 'last_copy' };
+  return { ok: false, why: 'unknown' };
 }

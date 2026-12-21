@@ -5,12 +5,7 @@ import type {
   DriveSafetyFolderItem,
   DriveStorageMap,
 } from '../api/drive';
-import {
-  HUB_PLACE_ID,
-  buildMatrix,
-  canRelease,
-  type StorageRow,
-} from './model';
+import { HUB_PLACE_ID, buildMatrix, canRelease, type StorageRow } from './model';
 
 const NOW = Date.parse('2026-12-22T05:00:00Z');
 const ONLINE_AT = '2026-12-22T04:59:30Z';
@@ -118,7 +113,6 @@ describe('buildMatrix & canRelease', () => {
     const rootRow = rows.find((r) => r.kind === 'root_files')!;
     expect(rootRow.files).toBe(0);
     expect(rootRow.bytes).toBe(0);
-    // 0 files with mode full => stored; 0 bytes => percent null.
     expect(rootRow.places.d1?.state).toBe('stored');
     expect(rootRow.places.d1?.percent).toBeNull();
     expect(rootRow.places.d2?.state).toBe('hidden');
@@ -128,7 +122,6 @@ describe('buildMatrix & canRelease', () => {
 
     const workRow = rows.find((r) => r.name === 'Work')!;
     expect(workRow.unsafe).toBe(false);
-    // Hub has all 10 files => stored, 100%.
     expect(workRow.places[HUB_PLACE_ID]).toMatchObject({
       mode: null,
       haveFiles: 10,
@@ -139,7 +132,6 @@ describe('buildMatrix & canRelease', () => {
       online: true,
       known: true,
     });
-    // d1 has mode full, online, 9/10 files (1000/1000 bytes) => loading, percent NEVER 100 while a file is missing (99).
     expect(workRow.places.d1).toMatchObject({
       mode: 'full',
       haveFiles: 9,
@@ -150,7 +142,6 @@ describe('buildMatrix & canRelease', () => {
       online: true,
       known: true,
     });
-    // d2 has mode full, offline, 4/10 files (450/1000 bytes) => queued, 45%.
     expect(workRow.places.d2).toMatchObject({
       mode: 'full',
       haveFiles: 4,
@@ -192,15 +183,13 @@ describe('buildMatrix & canRelease', () => {
       albums: [],
     };
 
-    const policies: Record<string, DriveDevicePolicy> = {
-      pc: makePolicy({ rules: [{ folderId: 'f1', mode: 'full' }] }),
-      backup: makePolicy({ rules: [{ folderId: 'f1', mode: 'full' }] }),
-    };
-
     const [row] = buildMatrix({
       storageMap,
       devices: [pc, backup],
-      policies,
+      policies: {
+        pc: makePolicy({ rules: [{ folderId: 'f1', mode: 'full' }] }),
+        backup: makePolicy({ rules: [{ folderId: 'f1', mode: 'full' }] }),
+      },
       now: NOW,
     });
 
@@ -251,11 +240,15 @@ describe('buildMatrix & canRelease', () => {
     expect(canRelease(row!, 'phone')).toEqual({ ok: false, why: 'last_copy' });
   });
 
-  it('warns with offline place names when other confirmed copies are offline or split cannot be proven online', () => {
+  it('counting-copy rules: only hub or known full non-releasing places count; warn on full offline, unknown on splits / unlisted / stale', () => {
     const pc = makeDevice({ id: 'pc', name: 'Work PC', lastSeenAt: ONLINE_AT });
     const nas = makeDevice({ id: 'nas', name: 'Home NAS', lastSeenAt: OFFLINE_AT, kind: 'home' });
+    const fullPolicies = {
+      pc: makePolicy({ rules: [{ folderId: 'f1', mode: 'full' }, { folderId: 'f2', mode: 'full' }, { folderId: 'f3', mode: 'full' }] }),
+      nas: makePolicy({ rules: [{ folderId: 'f1', mode: 'full' }, { folderId: 'f2', mode: 'full' }, { folderId: 'f3', mode: 'full' }] }),
+    };
 
-    // Case 1: every other confirmed copy is on offline NAS (hub has 0).
+    // Case 1: counting offline NAS has ALL 10/10 files -> warn with NAS name.
     const map1: DriveStorageMap = {
       folders: [
         {
@@ -275,10 +268,33 @@ describe('buildMatrix & canRelease', () => {
       ],
       albums: [],
     };
-    const [row1] = buildMatrix({ storageMap: map1, devices: [pc, nas], policies: {}, now: NOW });
+    const [row1] = buildMatrix({ storageMap: map1, devices: [pc, nas], policies: fullPolicies, now: NOW });
     expect(canRelease(row1!, 'pc')).toEqual({ ok: 'warn', offline: ['Home NAS'] });
 
-    // Case 2: split between online hub (5/10) and offline NAS (5/10) — cannot prove every file on PC is on hub!
+    // Case 1b: NAS is on_demand (not full) -> NAS does NOT count -> last_copy!
+    const [row1OnDemand] = buildMatrix({
+      storageMap: map1,
+      devices: [pc, nas],
+      policies: {
+        pc: makePolicy({ rules: [{ folderId: 'f1', mode: 'full' }] }),
+        nas: makePolicy({ rules: [{ folderId: 'f1', mode: 'on_demand' }] }),
+      },
+      now: NOW,
+    });
+    expect(canRelease(row1OnDemand!, 'pc')).toEqual({ ok: false, why: 'last_copy' });
+
+    // Case 1c: NAS is full, online, but itself waiting for a release -> does NOT count -> last_copy!
+    const nasOnline = makeDevice({ id: 'nas', name: 'Home NAS', lastSeenAt: ONLINE_AT, kind: 'home' });
+    const [row1Releasing] = buildMatrix({
+      storageMap: map1,
+      devices: [pc, nasOnline],
+      policies: fullPolicies,
+      releasingKeys: new Set(['nas:folder:f1']),
+      now: NOW,
+    });
+    expect(canRelease(row1Releasing!, 'pc')).toEqual({ ok: false, why: 'last_copy' });
+
+    // Case 2: split between online hub (5/10) and counting NAS (5/10) -> counters cannot prove -> unknown!
     const map2: DriveStorageMap = {
       folders: [
         {
@@ -298,10 +314,10 @@ describe('buildMatrix & canRelease', () => {
       ],
       albums: [],
     };
-    const [row2] = buildMatrix({ storageMap: map2, devices: [pc, nas], policies: {}, now: NOW });
-    expect(canRelease(row2!, 'pc')).toEqual({ ok: 'warn', offline: ['Home NAS'] });
+    const [row2] = buildMatrix({ storageMap: map2, devices: [pc, nas], policies: fullPolicies, now: NOW });
+    expect(canRelease(row2!, 'pc')).toEqual({ ok: false, why: 'unknown' });
 
-    // Case 3: hub (online) has ALL 10/10 files — provably safe even though NAS is offline!
+    // Case 3: hub (online) has ALL 10/10 files -> ok even if NAS is offline!
     const map3: DriveStorageMap = {
       folders: [
         {
@@ -321,28 +337,76 @@ describe('buildMatrix & canRelease', () => {
       ],
       albums: [],
     };
-    const [row3] = buildMatrix({ storageMap: map3, devices: [pc, nas], policies: {}, now: NOW });
+    const [row3] = buildMatrix({ storageMap: map3, devices: [pc, nas], policies: fullPolicies, now: NOW });
     expect(canRelease(row3!, 'pc')).toEqual({ ok: true });
 
-    // Case 4: logged_out device counts as offline even with a fresh lastSeenAt.
+    // Case 4: logged_out counting device counts as offline -> warn with its name.
     const loggedOut = makeDevice({
       id: 'nas',
       name: 'Signed-out NAS',
       lastSeenAt: ONLINE_AT,
       syncStatus: { state: 'logged_out' },
     });
-    const [row4] = buildMatrix({ storageMap: map1, devices: [pc, loggedOut], policies: {}, now: NOW });
+    const [row4] = buildMatrix({ storageMap: map1, devices: [pc, loggedOut], policies: fullPolicies, now: NOW });
     expect(row4!.places.nas?.online).toBe(false);
     expect(canRelease(row4!, 'pc')).toEqual({ ok: 'warn', offline: ['Signed-out NAS'] });
+
+    // Case 5: map names a device not in listDevices -> unknown when no counting place has all files.
+    const mapUnlisted: DriveStorageMap = {
+      folders: [
+        {
+          folderId: 'f1',
+          name: 'Archive',
+          files: 10,
+          bytes: 1000,
+          onHubFiles: 0,
+          onHubBytes: 0,
+          singleCopyFiles: 0,
+          unsafeFiles: 0,
+          devices: [
+            { nodeId: 'pc', files: 10, bytes: 1000, onlyHereFiles: 0 },
+            { nodeId: 'unlisted-dev', files: 10, bytes: 1000, onlyHereFiles: 0 },
+          ],
+        },
+      ],
+      albums: [],
+    };
+    const [rowUnlisted] = buildMatrix({
+      storageMap: mapUnlisted,
+      devices: [pc],
+      policies: { pc: makePolicy({ rules: [{ folderId: 'f1', mode: 'full' }] }) },
+      now: NOW,
+    });
+    expect(canRelease(rowUnlisted!, 'pc')).toEqual({ ok: false, why: 'unknown' });
+
+    // Case 6: outdated map (storageMapFresh: false) -> onlyHereFiles is null, canRelease is unknown.
+    const [rowStale] = buildMatrix({
+      storageMap: map3,
+      storageMapFresh: false,
+      devices: [pc, nas],
+      policies: fullPolicies,
+      now: NOW,
+    });
+    expect(rowStale!.unsafe).toBeNull();
+    expect(rowStale!.places.pc?.onlyHereFiles).toBeNull();
+    expect(canRelease(rowStale!, 'pc')).toEqual({ ok: false, why: 'unknown' });
   });
 
-  it('shows nested rules as partial', () => {
+  it('shows nested rules (both higher and lower than parent) as partial and excludes lower-nested folders from counting copies', () => {
     const pc = makeDevice({
       id: 'pc',
       name: 'PC',
       folders: [
         { folderId: null, name: null, mode: 'none' },
         { folderId: 'sub', name: 'Sub', mode: 'full', topFolderId: 'work', path: ['Work', 'Sub'] },
+      ],
+    });
+    const home = makeDevice({
+      id: 'home',
+      name: 'Home',
+      folders: [
+        { folderId: 'work', name: 'Work', mode: 'full' },
+        { folderId: 'sub', name: 'Sub', mode: 'none', topFolderId: 'work', path: ['Work', 'Sub'] },
       ],
     });
     const storageMap: DriveStorageMap = {
@@ -352,11 +416,14 @@ describe('buildMatrix & canRelease', () => {
           name: 'Work',
           files: 10,
           bytes: 1000,
-          onHubFiles: 10,
-          onHubBytes: 1000,
+          onHubFiles: 0,
+          onHubBytes: 0,
           singleCopyFiles: 0,
           unsafeFiles: 0,
-          devices: [{ nodeId: 'pc', files: 0, bytes: 0, onlyHereFiles: 0 }],
+          devices: [
+            { nodeId: 'pc', files: 10, bytes: 1000, onlyHereFiles: 0 },
+            { nodeId: 'home', files: 6, bytes: 600, onlyHereFiles: 0 },
+          ],
         },
       ],
       albums: [],
@@ -368,11 +435,22 @@ describe('buildMatrix & canRelease', () => {
           { folderId: 'sub', mode: 'full' },
         ],
       }),
+      home: makePolicy({
+        rules: [
+          { folderId: 'work', mode: 'full' },
+          { folderId: 'sub', mode: 'none' },
+        ],
+      }),
     };
 
-    const [row] = buildMatrix({ storageMap, devices: [pc], policies, now: NOW });
+    const [row] = buildMatrix({ storageMap, devices: [pc, home], policies, now: NOW });
     expect(row!.places.pc?.mode).toBe('none');
-    expect(row!.places.pc?.state).toBe('partial');
+    expect(row!.places.pc?.state).toBe('stored');
+    // Parent full + nested none with 6/10 files must be 'partial', NOT 'loading' forever!
+    expect(row!.places.home?.mode).toBe('full');
+    expect(row!.places.home?.state).toBe('partial');
+    // home has an excluded nested subfolder, so it cannot count as a full backup copy for pc!
+    expect(canRelease(row!, 'pc')).toEqual({ ok: false, why: 'last_copy' });
   });
 
   it('handles hub without storage-map (404 fallback): modes & sizes visible, unsafe & onlyHereFiles null, canRelease unknown', () => {
@@ -437,7 +515,7 @@ describe('buildMatrix & canRelease', () => {
       devices: [pc, phone],
       policies: {
         pc: makePolicy({ subscriptions: [] }),
-        phone: null, // failed to load!
+        phone: null,
       },
       now: NOW,
     });
@@ -524,12 +602,10 @@ describe('buildMatrix & canRelease', () => {
     }));
     const storageMap: DriveStorageMap = { folders, albums: [] };
 
-    // Warm up JIT once.
     const initial: StorageRow[] = buildMatrix({ storageMap, devices, policies, now: NOW });
     expect(initial).toHaveLength(500);
-    expect(Object.keys(initial[0]!.places)).toHaveLength(7); // hub + 6 devices
+    expect(Object.keys(initial[0]!.places)).toHaveLength(7);
 
-    // Mutate one folder out of 500.
     const updatedFolders = folders.slice();
     updatedFolders[250] = {
       ...updatedFolders[250]!,

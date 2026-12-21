@@ -1,4 +1,14 @@
-import { computed, getCurrentScope, onScopeDispose, ref, shallowRef, type ComputedRef, type Ref } from 'vue';
+import {
+  computed,
+  effectScope,
+  getCurrentScope,
+  onScopeDispose,
+  ref,
+  shallowRef,
+  type ComputedRef,
+  type EffectScope,
+  type Ref,
+} from 'vue';
 import { ApiError, isAuthenticated, onAuthChanged } from '../api/client';
 import {
   driveApi,
@@ -15,21 +25,18 @@ import { bridge, isDesktop } from '../desktop/bridge';
 import type { LocalNodeProgress } from '../desktop/types';
 import { useLocalNode } from '../desktop/useLocalNode';
 import { syncStateKey } from '../utils/deviceStatus';
-import {
-  HUB_PLACE_ID,
-  buildMatrix,
-  canRelease,
-  rowTarget,
-  type StorageRow,
-} from './model';
+import { HUB_PLACE_ID, buildMatrix, canRelease, rowTarget, type StorageRow } from './model';
 import { applyBodyToPolicy, applyTargetMode, effectiveTargetMode } from './policy';
 
-const DEVICES_POLL_INTERVAL_MS = 10_000;
-const STORAGE_MAP_INTERVAL_MS = 30_000;
+const DEVICES_POLL_MS = 10_000;
+const STORAGE_MAP_POLL_MS = 30_000;
+const STORAGE_MAP_STALE_MS = 60_000;
 const POST_CHANGE_DELAYS_MS = [2_000, 10_000] as const;
+const MODE_RANK: Record<DriveStorageMode, number> = { none: 0, on_demand: 1, full: 2 };
 
 export type StorageControlErrorCode =
   | 'last_copy'
+  | 'unknown_copies'
   | 'changed_elsewhere'
   | 'unknown_target'
   | 'read_only_place'
@@ -38,7 +45,6 @@ export type StorageControlErrorCode =
 
 export class StorageControlError extends Error {
   readonly code: StorageControlErrorCode;
-
   constructor(code: StorageControlErrorCode, message: string) {
     super(message);
     this.name = 'StorageControlError';
@@ -54,9 +60,7 @@ export interface StoragePlace {
   isThisDevice: boolean;
   policyKnown: boolean;
   supportsSubscriptions: boolean;
-  /** Present only for this computer when reported (> 0); null hides "Q Space занимает". */
   materializedBytes: number | null;
-  /** Overall live transfer progress of this computer (never guessed per folder). */
   progress: LocalNodeProgress | null;
   device: DriveDevice | null;
 }
@@ -65,6 +69,10 @@ export interface StorageQuota {
   usedBytes: number;
   limitBytes: number;
   planName: string;
+}
+
+export interface SetModeOptions {
+  confirmed?: boolean;
 }
 
 export interface SetModeResult {
@@ -77,39 +85,34 @@ export interface UseStorageControlReturn {
   quota: Ref<StorageQuota | null>;
   loading: Ref<boolean>;
   error: Ref<string | null>;
-  setMode: (rowId: string, placeId: string, mode: DriveStorageMode) => Promise<SetModeResult>;
+  setMode: (
+    rowId: string,
+    placeId: string,
+    mode: DriveStorageMode,
+    options?: SetModeOptions,
+  ) => Promise<SetModeResult>;
   refresh: () => Promise<void>;
 }
 
-function isPageVisible(): boolean {
-  return typeof document === 'undefined' || document.visibilityState !== 'hidden';
+interface PendingModeEntry {
+  token: symbol;
+  baseMode: DriveStorageMode;
+  targetMode: DriveStorageMode;
+  predecessor: PendingModeEntry | null;
+  outcome: 'pending' | 'ok' | 'failed';
+  resolvedExpected: DriveStorageMode;
 }
 
-function errorMessage(err: unknown): string {
-  if (err instanceof Error && err.message) return err.message;
-  return String(err ?? 'Unknown error');
-}
+const isPageVisible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
+const errorMessage = (err: unknown) => (err instanceof Error && err.message ? err.message : String(err ?? 'Unknown error'));
 
 function extractQuota(info: UserPlanInfo | null): StorageQuota | null {
   const limit = info?.plan?.maxStorageBytes;
-  if (typeof limit !== 'number' || !Number.isFinite(limit) || limit <= 0) {
-    return null;
-  }
-  return {
-    usedBytes: info?.usage?.storageBytes ?? 0,
-    limitBytes: limit,
-    planName: info!.plan!.name,
-  };
+  if (typeof limit !== 'number' || !Number.isFinite(limit) || limit <= 0) return null;
+  return { usedBytes: info?.usage?.storageBytes ?? 0, limitBytes: limit, planName: info!.plan!.name };
 }
 
-interface StorageControlRuntime {
-  api: UseStorageControlReturn;
-  start: () => void;
-  stop: () => void;
-  reset: () => void;
-}
-
-function createStorageControlRuntime(): StorageControlRuntime {
+function createStorageControlRuntime() {
   const localNode = useLocalNode();
 
   const devicesRef = shallowRef<DriveDevice[]>([]);
@@ -117,20 +120,26 @@ function createStorageControlRuntime(): StorageControlRuntime {
   const safetyFoldersRef = shallowRef<DriveSafetyFolderItem[] | null>(null);
   const policiesRef = shallowRef<Record<string, DriveDevicePolicy | null>>({});
   const quotaRef = ref<StorageQuota | null>(null);
-  const loadingRef = ref<boolean>(true);
+  const loadingRef = ref(true);
   const errorRef = ref<string | null>(null);
-  const nowRef = ref<number>(Date.now());
+  const nowRef = ref(Date.now());
+
+  const storageMapErrorRef = ref<string | null>(null);
+  const storageMapSuccessAtRef = ref<number | null>(null);
+  const dirtyAfterReleaseRef = ref(false);
+  const releasingKeysRef = shallowRef<ReadonlySet<string>>(new Set());
 
   let active = false;
   let accountEpoch = 0;
   let storageMapMissing = false;
   let lastSlowRefreshAt = 0;
+  let deferredFullRefresh = false;
   let deferredStorageMap = false;
 
   let devicesGen = 0;
   let storageMapGen = 0;
   let quotaGen = 0;
-  const policyGenByDevice = new Map<string, number>();
+  const policyGen = new Map<string, number>();
 
   let devicesInFlight: Promise<void> | null = null;
   let storageMapInFlight: Promise<void> | null = null;
@@ -139,46 +148,50 @@ function createStorageControlRuntime(): StorageControlRuntime {
   const policyInFlight = new Map<string, Promise<void>>();
 
   let devicesError: string | null = null;
-  let storageMapError: string | null = null;
   const policyErrors = new Map<string, string>();
-
-  function syncErrorRef() {
-    if (devicesError) {
-      errorRef.value = devicesError;
-      return;
-    }
-    if (storageMapError) {
-      errorRef.value = storageMapError;
-      return;
-    }
-    const firstPolicyErr = policyErrors.values().next().value;
-    errorRef.value = firstPolicyErr ?? null;
-  }
 
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   const postChangeTimers = new Set<ReturnType<typeof setTimeout>>();
   let stopAuthHook: (() => void) | null = null;
-  let visibilityBound = false;
-  let storageBound = false;
 
-  // Per-device serial queue and synchronous pending target-mode tracker.
+  // Common release queue across all places + per-device queues.
+  let globalReleaseQueue: Promise<unknown> | null = null;
   const deviceQueues = new Map<string, Promise<unknown>>();
-  const pendingModeByKey = new Map<string, { token: symbol; mode: DriveStorageMode }>();
+  const pendingModeByKey = new Map<string, PendingModeEntry>();
+  const releasingCounts = new Map<string, number>();
 
   let prevRows: StorageRow[] = [];
 
+  function syncErrorRef() {
+    errorRef.value = devicesError ?? storageMapErrorRef.value ?? policyErrors.values().next().value ?? null;
+  }
+
+  function setLocalPolicy(deviceId: string, policy: DriveDevicePolicy | null) {
+    policyGen.set(deviceId, (policyGen.get(deviceId) ?? 0) + 1);
+    policiesRef.value = { ...policiesRef.value, [deviceId]: policy };
+  }
+
+  function adjustReleasing(key: string, delta: 1 | -1) {
+    const next = (releasingCounts.get(key) ?? 0) + delta;
+    if (next <= 0) releasingCounts.delete(key);
+    else releasingCounts.set(key, next);
+    releasingKeysRef.value = new Set(releasingCounts.keys());
+  }
+
   const ownDevices = computed<DriveDevice[]>(() => {
-    // Foreign account (sameAccount === false => ownership === 'other'): never include that computer.
-    const foreignNodeId =
-      localNode.ownership.value === 'other' ? localNode.nodeId.value : null;
-    if (!foreignNodeId) return devicesRef.value;
-    return devicesRef.value.filter((d) => d.id !== foreignNodeId);
+    const foreignId = localNode.ownership.value === 'other' ? localNode.nodeId.value : null;
+    return foreignId ? devicesRef.value.filter((d) => d.id !== foreignId) : devicesRef.value;
+  });
+
+  const storageMapFresh = computed<boolean>(() => {
+    if (storageMapMissing || !storageMapRef.value || storageMapErrorRef.value || dirtyAfterReleaseRef.value) return false;
+    const at = storageMapSuccessAtRef.value;
+    return at !== null && nowRef.value - at <= STORAGE_MAP_STALE_MS;
   });
 
   const places = computed<StoragePlace[]>(() => {
     const now = nowRef.value;
-    const desktop = isDesktop();
-    const isOwnLocal = desktop && localNode.ownership.value === 'own';
+    const isOwnLocal = isDesktop() && localNode.ownership.value === 'own';
     const localId = isOwnLocal ? localNode.nodeId.value : null;
     const localProgress = isOwnLocal ? localNode.progress.value : null;
     const localFeatures = isOwnLocal ? localNode.features.value : [];
@@ -200,41 +213,33 @@ function createStorageControlRuntime(): StorageControlRuntime {
     ];
 
     for (const d of ownDevices.value) {
-      const online = syncStateKey(d) !== 'logged_out' && isDeviceOnline(d.lastSeenAt, now);
       const isThis = localId !== null && d.id === localId;
       const policy = policies[d.id] ?? null;
-      const hasPolicySubs = Array.isArray(policy?.subscriptions);
-      const supportsSubscriptions = isThis
-        ? hasPolicySubs && localFeatures.includes('subscriptions')
-        : hasPolicySubs;
-      const matBytes =
-        isThis && localProgress && localProgress.materializedBytes > 0
-          ? localProgress.materializedBytes
-          : null;
-
+      const hasSubs = Array.isArray(policy?.subscriptions);
       list.push({
         id: d.id,
         kind: d.kind,
         name: d.name,
-        online,
+        online: syncStateKey(d) !== 'logged_out' && isDeviceOnline(d.lastSeenAt, now),
         isThisDevice: isThis,
         policyKnown: policy !== null,
-        supportsSubscriptions,
-        materializedBytes: matBytes,
+        supportsSubscriptions: isThis ? hasSubs && localFeatures.includes('subscriptions') : hasSubs,
+        materializedBytes: isThis && localProgress && localProgress.materializedBytes > 0 ? localProgress.materializedBytes : null,
         progress: isThis ? localProgress : null,
         device: d,
       });
     }
-
     return list;
   });
 
   const rows = computed<StorageRow[]>(() => {
     const next = buildMatrix({
       storageMap: storageMapRef.value,
+      storageMapFresh: storageMapFresh.value,
       safetyFolders: safetyFoldersRef.value,
       devices: ownDevices.value,
       policies: policiesRef.value,
+      releasingKeys: releasingKeysRef.value,
       now: nowRef.value,
       prevRows,
     });
@@ -242,31 +247,30 @@ function createStorageControlRuntime(): StorageControlRuntime {
     return next;
   });
 
-  function clearPostChangeTimers() {
-    for (const t of postChangeTimers) clearTimeout(t);
-    postChangeTimers.clear();
-  }
-
   function resetAccountData() {
     accountEpoch += 1;
     devicesGen += 1;
     storageMapGen += 1;
     quotaGen += 1;
-    policyGenByDevice.clear();
+    policyGen.clear();
     devicesInFlight = null;
     storageMapInFlight = null;
     pendingStorageMap = false;
     quotaInFlight = null;
     policyInFlight.clear();
     devicesError = null;
-    storageMapError = null;
     policyErrors.clear();
+    globalReleaseQueue = null;
     deviceQueues.clear();
     pendingModeByKey.clear();
-    clearPostChangeTimers();
+    releasingCounts.clear();
+    releasingKeysRef.value = new Set();
+    for (const t of postChangeTimers) clearTimeout(t);
+    postChangeTimers.clear();
 
     storageMapMissing = false;
     lastSlowRefreshAt = 0;
+    deferredFullRefresh = false;
     deferredStorageMap = false;
     prevRows = [];
 
@@ -275,76 +279,85 @@ function createStorageControlRuntime(): StorageControlRuntime {
     safetyFoldersRef.value = null;
     policiesRef.value = {};
     quotaRef.value = null;
+    storageMapErrorRef.value = null;
+    storageMapSuccessAtRef.value = null;
+    dirtyAfterReleaseRef.value = false;
     errorRef.value = null;
   }
 
   function fetchDevicePolicy(deviceId: string, myEpoch: number): Promise<void> {
     const existing = policyInFlight.get(deviceId);
     if (existing) return existing;
+    const gen = (policyGen.get(deviceId) ?? 0) + 1;
+    policyGen.set(deviceId, gen);
 
-    const gen = (policyGenByDevice.get(deviceId) ?? 0) + 1;
-    policyGenByDevice.set(deviceId, gen);
-
-    const p = (async () => {
-      try {
-        const policy = await driveApi.getDevicePolicy(deviceId);
-        if (myEpoch !== accountEpoch || policyGenByDevice.get(deviceId) !== gen) return;
+    const p = driveApi
+      .getDevicePolicy(deviceId)
+      .then((policy) => {
+        if (myEpoch !== accountEpoch || policyGen.get(deviceId) !== gen) return;
         policiesRef.value = { ...policiesRef.value, [deviceId]: policy };
         policyErrors.delete(deviceId);
         syncErrorRef();
-      } catch (err) {
-        if (myEpoch !== accountEpoch || policyGenByDevice.get(deviceId) !== gen) return;
-        // Keep last loaded policy if we had one; otherwise record explicit null (known: false).
-        if (!(deviceId in policiesRef.value)) {
-          policiesRef.value = { ...policiesRef.value, [deviceId]: null };
-        }
+      })
+      .catch((err) => {
+        if (myEpoch !== accountEpoch || policyGen.get(deviceId) !== gen) return;
+        if (!(deviceId in policiesRef.value)) policiesRef.value = { ...policiesRef.value, [deviceId]: null };
         policyErrors.set(deviceId, errorMessage(err));
         syncErrorRef();
-      }
-    })().finally(() => {
-      if (policyInFlight.get(deviceId) === p) {
-        policyInFlight.delete(deviceId);
-      }
-    });
+      })
+      .finally(() => {
+        if (policyInFlight.get(deviceId) === p) policyInFlight.delete(deviceId);
+      });
 
     policyInFlight.set(deviceId, p);
     return p;
   }
 
-  function fetchDevices(loadMissingPolicies: boolean, myEpoch: number): Promise<void> {
+  function fetchDevices(myEpoch: number): Promise<void> {
     if (!isAuthenticated()) return Promise.resolve();
     if (devicesInFlight) return devicesInFlight;
-
     const gen = ++devicesGen;
-    const p = (async () => {
-      try {
-        const list = await driveApi.listDevices();
+
+    const p = driveApi
+      .listDevices()
+      .then((list) => {
         if (myEpoch !== accountEpoch || gen !== devicesGen) return;
         nowRef.value = Date.now();
         devicesRef.value = list;
         devicesError = null;
-        syncErrorRef();
-
-        if (loadMissingPolicies) {
-          const toLoad: Promise<void>[] = [];
-          for (const d of list) {
-            if (!(d.id in policiesRef.value)) {
-              toLoad.push(fetchDevicePolicy(d.id, myEpoch));
-            }
-          }
-          if (toLoad.length > 0) await Promise.all(toLoad);
+        // Prune stale policies and errors for removed/revoked devices.
+        const activeIds = new Set(list.map((d) => d.id));
+        const nextPolicies: Record<string, DriveDevicePolicy | null> = {};
+        let pruned = false;
+        for (const [id, val] of Object.entries(policiesRef.value)) {
+          if (activeIds.has(id)) nextPolicies[id] = val;
+          else pruned = true;
         }
-      } catch (err) {
+        if (pruned) policiesRef.value = nextPolicies;
+        for (const id of [...policyErrors.keys()]) if (!activeIds.has(id)) policyErrors.delete(id);
+        for (const id of [...policyGen.keys()]) if (!activeIds.has(id)) policyGen.delete(id);
+        syncErrorRef();
+      })
+      .catch((err) => {
         if (myEpoch !== accountEpoch || gen !== devicesGen) return;
         devicesError = errorMessage(err);
         syncErrorRef();
-      }
-    })().finally(() => {
-      if (devicesInFlight === p) devicesInFlight = null;
-    });
+      })
+      .finally(() => {
+        if (devicesInFlight === p) devicesInFlight = null;
+      });
 
     devicesInFlight = p;
     return p;
+  }
+
+  async function refreshDevicesAndPolicies(loadAllPolicies: boolean, myEpoch: number): Promise<void> {
+    await fetchDevices(myEpoch);
+    if (myEpoch !== accountEpoch) return;
+    const targets = loadAllPolicies
+      ? ownDevices.value
+      : ownDevices.value.filter((d) => !(d.id in policiesRef.value));
+    if (targets.length > 0) await Promise.all(targets.map((d) => fetchDevicePolicy(d.id, myEpoch)));
   }
 
   function fetchStorageMap(myEpoch: number): Promise<void> {
@@ -353,18 +366,21 @@ function createStorageControlRuntime(): StorageControlRuntime {
       pendingStorageMap = true;
       return storageMapInFlight;
     }
-
     const gen = ++storageMapGen;
+
     const p = (async () => {
       try {
         if (!storageMapMissing) {
           try {
             const map = await driveApi.getStorageMap();
             if (myEpoch !== accountEpoch || gen !== storageMapGen) return;
+            const now = Date.now();
+            nowRef.value = now;
             storageMapRef.value = map;
-            storageMapError = null;
+            storageMapErrorRef.value = null;
+            storageMapSuccessAtRef.value = now;
+            dirtyAfterReleaseRef.value = false;
             syncErrorRef();
-            lastSlowRefreshAt = Date.now();
             return;
           } catch (err) {
             if (myEpoch !== accountEpoch || gen !== storageMapGen) return;
@@ -372,36 +388,30 @@ function createStorageControlRuntime(): StorageControlRuntime {
               storageMapMissing = true;
               storageMapRef.value = null;
             } else {
-              storageMapError = errorMessage(err);
+              storageMapErrorRef.value = errorMessage(err);
               syncErrorRef();
               return;
             }
           }
         }
-
-        // Hub without GET /api/drive/storage-map (404): fall back to safety/folders.
         const fallback = await driveApi.getSafetyFolders();
         if (myEpoch !== accountEpoch || gen !== storageMapGen) return;
         safetyFoldersRef.value = fallback.folders;
-        storageMapError = null;
+        storageMapErrorRef.value = null;
         syncErrorRef();
-        lastSlowRefreshAt = Date.now();
       } catch (err) {
         if (myEpoch !== accountEpoch || gen !== storageMapGen) return;
         if (!(err instanceof ApiError && err.status === 404)) {
-          storageMapError = errorMessage(err);
+          storageMapErrorRef.value = errorMessage(err);
           syncErrorRef();
         }
       }
     })().finally(() => {
       if (storageMapInFlight === p) {
         storageMapInFlight = null;
-        if (pendingStorageMap && active && myEpoch === accountEpoch && isPageVisible()) {
-          pendingStorageMap = false;
-          void fetchStorageMap(myEpoch);
-        } else {
-          pendingStorageMap = false;
-        }
+        const rerun = pendingStorageMap && active && myEpoch === accountEpoch && isPageVisible();
+        pendingStorageMap = false;
+        if (rerun) void fetchStorageMap(myEpoch);
       }
     });
 
@@ -409,23 +419,30 @@ function createStorageControlRuntime(): StorageControlRuntime {
     return p;
   }
 
+  async function fetchFreshStorageMap(myEpoch: number): Promise<void> {
+    if (storageMapMissing) return;
+    while (storageMapInFlight) {
+      const current = storageMapInFlight;
+      pendingStorageMap = false;
+      await current;
+      if (myEpoch !== accountEpoch || storageMapMissing) return;
+    }
+    await fetchStorageMap(myEpoch);
+  }
+
   function fetchQuota(myEpoch: number): Promise<void> {
     if (!isAuthenticated()) return Promise.resolve();
     if (quotaInFlight) return quotaInFlight;
-
     const gen = ++quotaGen;
-    const p = (async () => {
-      try {
-        const info = await plansApi.mine();
-        if (myEpoch !== accountEpoch || gen !== quotaGen) return;
-        quotaRef.value = extractQuota(info);
-      } catch {
-        // Quota is auxiliary; keep previous value on error.
-      }
-    })().finally(() => {
-      if (quotaInFlight === p) quotaInFlight = null;
-    });
-
+    const p = plansApi
+      .mine()
+      .then((info) => {
+        if (myEpoch === accountEpoch && gen === quotaGen) quotaRef.value = extractQuota(info);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (quotaInFlight === p) quotaInFlight = null;
+      });
     quotaInFlight = p;
     return p;
   }
@@ -436,22 +453,16 @@ function createStorageControlRuntime(): StorageControlRuntime {
       return;
     }
     const myEpoch = accountEpoch;
+    lastSlowRefreshAt = Date.now();
     if (isInitial) loadingRef.value = true;
     try {
       await Promise.all([
-        fetchDevices(false, myEpoch).then(() => {
-          if (myEpoch !== accountEpoch) return;
-          return Promise.all(ownDevices.value.map((d) => fetchDevicePolicy(d.id, myEpoch)));
-        }),
+        refreshDevicesAndPolicies(true, myEpoch),
         fetchStorageMap(myEpoch),
         fetchQuota(myEpoch),
       ]);
-      if (myEpoch !== accountEpoch) return;
-      lastSlowRefreshAt = Date.now();
     } finally {
-      if (myEpoch === accountEpoch) {
-        loadingRef.value = false;
-      }
+      if (myEpoch === accountEpoch) loadingRef.value = false;
     }
   }
 
@@ -460,232 +471,216 @@ function createStorageControlRuntime(): StorageControlRuntime {
       const timer = setTimeout(() => {
         postChangeTimers.delete(timer);
         if (!active || myEpoch !== accountEpoch) return;
-        if (!isPageVisible()) {
-          deferredStorageMap = true;
-          return;
-        }
-        void fetchStorageMap(myEpoch);
+        if (!isPageVisible()) deferredStorageMap = true;
+        else void fetchStorageMap(myEpoch);
       }, delay);
       postChangeTimers.add(timer);
     }
   }
 
-  function pollTick() {
-    if (!active || !isAuthenticated() || !isPageVisible()) return;
+  function runRefreshTick(forceSlow: boolean) {
     const now = Date.now();
     nowRef.value = now;
     const myEpoch = accountEpoch;
-    const slowDue = now - lastSlowRefreshAt >= STORAGE_MAP_INTERVAL_MS;
-
-    if (slowDue) {
+    if (forceSlow || now - lastSlowRefreshAt >= STORAGE_MAP_POLL_MS) {
       lastSlowRefreshAt = now;
-      void fetchDevices(false, myEpoch).then(() => {
-        if (myEpoch !== accountEpoch) return;
-        return Promise.all(ownDevices.value.map((d) => fetchDevicePolicy(d.id, myEpoch)));
-      });
+      void refreshDevicesAndPolicies(true, myEpoch);
       void fetchStorageMap(myEpoch);
       void fetchQuota(myEpoch);
     } else {
-      // Fast 10s poll: devices only (plus policy once for any newly discovered device).
-      void fetchDevices(true, myEpoch);
+      void refreshDevicesAndPolicies(false, myEpoch);
     }
   }
 
+  const pollTick = () => {
+    if (active && isAuthenticated() && isPageVisible()) runRefreshTick(false);
+  };
+
   function onVisibilityChange() {
     if (!active || !isPageVisible() || !isAuthenticated()) return;
-    const now = Date.now();
-    nowRef.value = now;
-    const myEpoch = accountEpoch;
-    const slowDue = deferredStorageMap || now - lastSlowRefreshAt >= STORAGE_MAP_INTERVAL_MS;
-    deferredStorageMap = false;
-
-    if (slowDue) {
-      lastSlowRefreshAt = now;
-      void fetchDevices(false, myEpoch).then(() => {
-        if (myEpoch !== accountEpoch) return;
-        return Promise.all(ownDevices.value.map((d) => fetchDevicePolicy(d.id, myEpoch)));
-      });
-      void fetchStorageMap(myEpoch);
-    } else {
-      void fetchDevices(true, myEpoch);
+    if (deferredFullRefresh) {
+      deferredFullRefresh = false;
+      deferredStorageMap = false;
+      void runFullRefresh(loadingRef.value);
+      return;
     }
+    const needSlow = deferredStorageMap;
+    deferredStorageMap = false;
+    runRefreshTick(needSlow);
   }
 
   function handleAuthTransition() {
     resetAccountData();
-    if (active && isAuthenticated()) {
-      void runFullRefresh(true);
-    } else {
+    if (!active || !isAuthenticated()) {
       loadingRef.value = false;
+    } else if (!isPageVisible()) {
+      deferredFullRefresh = true;
+    } else {
+      void runFullRefresh(true);
     }
   }
 
-  function onStorageEvent(ev: StorageEvent) {
-    if (ev.key !== null && ev.key !== 'token') return;
-    handleAuthTransition();
-  }
+  const onStorageEvent = (ev: StorageEvent) => {
+    if (ev.key === null || ev.key === 'token') handleAuthTransition();
+  };
 
-  function enqueueForDevice<T>(deviceId: string, task: () => Promise<T>): Promise<T> {
-    const prev = deviceQueues.get(deviceId);
+  function enqueueOperation<T>(deviceId: string, useReleaseQueue: boolean, task: () => Promise<T>): Promise<T> {
+    const prevDev = deviceQueues.get(deviceId) ?? null;
+    const prevRelease = useReleaseQueue ? globalReleaseQueue : null;
     let run: Promise<T>;
-    if (!prev) {
+    if (!prevDev && !prevRelease) {
       try {
         run = task();
       } catch (err) {
         run = Promise.reject(err);
       }
     } else {
-      run = prev.then(task, task);
+      const wait = prevDev && prevRelease ? Promise.allSettled([prevRelease, prevDev]) : (prevRelease ?? prevDev)!;
+      run = wait.then(task, task);
     }
     const cleanup = run.finally(() => {
-      if (deviceQueues.get(deviceId) === cleanup) {
-        deviceQueues.delete(deviceId);
-      }
+      if (deviceQueues.get(deviceId) === cleanup) deviceQueues.delete(deviceId);
+      if (useReleaseQueue && globalReleaseQueue === cleanup) globalReleaseQueue = null;
     });
-    // Avoid unhandled rejection warnings on the internal queue tail while returning `run` to caller.
     cleanup.catch(() => {});
     deviceQueues.set(deviceId, cleanup);
+    if (useReleaseQueue) globalReleaseQueue = cleanup;
     return run;
   }
 
-  function runModeChange(
+  function executeModeChange(
     rowId: string,
     placeId: string,
-    expectedMode: DriveStorageMode,
     nextMode: DriveStorageMode,
+    confirmed: boolean,
     myEpoch: number,
+    pendingEntry: PendingModeEntry | null,
+    fixedExpectedMode: DriveStorageMode | undefined,
+    mightRelease: boolean,
   ): Promise<void> {
     const key = `${placeId}:${rowId}`;
-    const token = Symbol('pendingMode');
-    pendingModeByKey.set(key, { token, mode: nextMode });
+    let markedReleasing = false;
 
-    return enqueueForDevice(placeId, async () => {
-      if (myEpoch !== accountEpoch) {
-        throw new StorageControlError('account_changed', 'Account changed');
+    return enqueueOperation(placeId, mightRelease, async () => {
+      if (myEpoch !== accountEpoch) throw new StorageControlError('account_changed', 'Account changed');
+
+      const expectedMode: DriveStorageMode = pendingEntry
+        ? pendingEntry.predecessor
+          ? pendingEntry.predecessor.outcome === 'ok'
+            ? pendingEntry.predecessor.targetMode
+            : pendingEntry.predecessor.resolvedExpected
+          : pendingEntry.baseMode
+        : fixedExpectedMode!;
+      if (pendingEntry) pendingEntry.resolvedExpected = expectedMode;
+
+      const isRelease = MODE_RANK[nextMode] < MODE_RANK[expectedMode];
+      if (isRelease) {
+        await fetchFreshStorageMap(myEpoch);
+        if (myEpoch !== accountEpoch) throw new StorageControlError('account_changed', 'Account changed');
       }
 
       const latestRow = rows.value.find((r) => r.id === rowId);
-      if (!latestRow) {
-        throw new StorageControlError('unknown_target', 'Unknown storage row');
-      }
+      if (!latestRow) throw new StorageControlError('unknown_target', 'Unknown storage row');
       const target = rowTarget(latestRow);
 
-      // Refuse last_copy by itself even if the caller did not check canRelease.
-      if (nextMode !== 'full') {
-        const releaseCheck = canRelease(latestRow, placeId);
-        if (releaseCheck.ok === false && releaseCheck.why === 'last_copy') {
-          throw new StorageControlError(
-            'last_copy',
-            'Cannot release: this device holds the only verified copy',
-          );
+      if (isRelease) {
+        const check = canRelease(latestRow, placeId);
+        if (check.ok === false && check.why === 'last_copy') {
+          throw new StorageControlError('last_copy', 'Cannot release: no other reliable copy exists');
+        }
+        if (check.ok === false && check.why === 'unknown' && !confirmed) {
+          throw new StorageControlError('unknown_copies', 'Cannot verify remaining copies without a fresh storage map');
         }
       }
 
-      const prevPolicy = policiesRef.value[placeId] ?? null;
-      const rollback = () => {
-        if (myEpoch !== accountEpoch) return;
-        if (prevPolicy !== null) {
-          policiesRef.value = { ...policiesRef.value, [placeId]: prevPolicy };
-        }
-      };
+      const freshPolicy = await driveApi.getDevicePolicy(placeId);
+      if (myEpoch !== accountEpoch) throw new StorageControlError('account_changed', 'Account changed');
 
-      // Optimistic update so UI responds immediately.
-      if (prevPolicy !== null) {
-        const optimisticBody = applyTargetMode(prevPolicy, target, nextMode);
-        policiesRef.value = {
-          ...policiesRef.value,
-          [placeId]: applyBodyToPolicy(prevPolicy, optimisticBody),
-        };
-      }
-
-      // Re-read current policy from hub before writing.
-      let freshPolicy: DriveDevicePolicy;
-      try {
-        freshPolicy = await driveApi.getDevicePolicy(placeId);
-      } catch (err) {
-        rollback();
-        throw err;
-      }
-
-      if (myEpoch !== accountEpoch) {
-        throw new StorageControlError('account_changed', 'Account changed');
-      }
-
-      const remoteMode = effectiveTargetMode(freshPolicy, target);
-      if (remoteMode !== expectedMode) {
-        // Conflict: do NOT write, refresh table with hub's current policy.
-        policiesRef.value = { ...policiesRef.value, [placeId]: freshPolicy };
-        throw new StorageControlError(
-          'changed_elsewhere',
-          'Уже изменено на другом устройстве',
-        );
+      if (effectiveTargetMode(freshPolicy, target) !== expectedMode) {
+        setLocalPolicy(placeId, freshPolicy);
+        throw new StorageControlError('changed_elsewhere', 'Changed on another device');
       }
 
       const putBody = applyTargetMode(freshPolicy, target, nextMode);
+      if (isRelease) {
+        adjustReleasing(key, 1);
+        markedReleasing = true;
+      }
+      setLocalPolicy(placeId, applyBodyToPolicy(freshPolicy, putBody));
+
       let savedPolicy: DriveDevicePolicy;
       try {
         savedPolicy = await driveApi.setDevicePolicy(placeId, putBody);
       } catch (err) {
-        rollback();
+        if (myEpoch === accountEpoch) setLocalPolicy(placeId, freshPolicy);
         throw err;
       }
+      if (myEpoch !== accountEpoch) throw new StorageControlError('account_changed', 'Account changed');
 
-      if (myEpoch !== accountEpoch) {
-        throw new StorageControlError('account_changed', 'Account changed');
-      }
+      setLocalPolicy(placeId, savedPolicy);
+      if (isRelease) dirtyAfterReleaseRef.value = true;
 
-      policiesRef.value = { ...policiesRef.value, [placeId]: savedPolicy };
-
-      // For this computer (own account), trigger sync_now; its failure is not an error of setMode.
-      if (
-        isDesktop() &&
-        localNode.ownership.value === 'own' &&
-        localNode.nodeId.value === placeId
-      ) {
+      if (isDesktop() && localNode.ownership.value === 'own' && localNode.nodeId.value === placeId) {
         try {
           await bridge.request('sync_now');
         } catch {
-          // Intentionally ignored per spec.
+          // Failure of sync_now is not an error of setMode.
         }
       }
-
       schedulePostChangeStorageMap(myEpoch);
-    }).finally(() => {
-      if (pendingModeByKey.get(key)?.token === token) {
-        pendingModeByKey.delete(key);
-      }
-    });
+    })
+      .then(() => {
+        if (pendingEntry) pendingEntry.outcome = 'ok';
+      })
+      .catch((err) => {
+        if (pendingEntry) pendingEntry.outcome = 'failed';
+        throw err;
+      })
+      .finally(() => {
+        if (markedReleasing) adjustReleasing(key, -1);
+        if (pendingEntry && pendingModeByKey.get(key)?.token === pendingEntry.token) {
+          pendingModeByKey.delete(key);
+        }
+      });
   }
 
   async function setMode(
     rowId: string,
     placeId: string,
     mode: DriveStorageMode,
+    options?: SetModeOptions,
   ): Promise<SetModeResult> {
-    if (placeId === HUB_PLACE_ID) {
-      throw new StorageControlError('read_only_place', 'Hub storage mode cannot be changed');
-    }
-
+    if (placeId === HUB_PLACE_ID) throw new StorageControlError('read_only_place', 'Hub storage mode cannot be changed');
     const row = rows.value.find((r) => r.id === rowId);
-    if (!row) {
-      throw new StorageControlError('unknown_target', 'Unknown storage row');
-    }
+    if (!row) throw new StorageControlError('unknown_target', 'Unknown storage row');
     const place = row.places[placeId];
-    if (!place) {
-      throw new StorageControlError('unknown_target', 'Unknown place');
-    }
-    if (!place.known || place.mode === null) {
-      throw new StorageControlError('policy_unknown', 'Device policy is unknown');
-    }
+    if (!place) throw new StorageControlError('unknown_target', 'Unknown place');
+    if (!place.known || place.mode === null) throw new StorageControlError('policy_unknown', 'Device policy is unknown');
 
     const myEpoch = accountEpoch;
     const key = `${placeId}:${rowId}`;
-    const shownMode = pendingModeByKey.get(key)?.mode ?? place.mode;
+    const predecessor = pendingModeByKey.get(key) ?? null;
+    const baseMode = predecessor ? predecessor.baseMode : place.mode;
+    const optimisticExpected = predecessor ? predecessor.targetMode : place.mode;
+    const mightRelease = MODE_RANK[mode] < MODE_RANK[optimisticExpected] || MODE_RANK[mode] < MODE_RANK[baseMode];
 
-    await runModeChange(rowId, placeId, shownMode, mode, myEpoch);
+    const entry: PendingModeEntry = {
+      token: Symbol('pendingMode'),
+      baseMode,
+      targetMode: mode,
+      predecessor,
+      outcome: 'pending',
+      resolvedExpected: optimisticExpected,
+    };
+    pendingModeByKey.set(key, entry);
 
+    await executeModeChange(rowId, placeId, mode, Boolean(options?.confirmed), myEpoch, entry, undefined, mightRelease);
+
+    const revertedMode = entry.resolvedExpected;
+    const undoIsRelease = MODE_RANK[revertedMode] < MODE_RANK[mode];
     return {
-      undo: () => runModeChange(rowId, placeId, mode, shownMode, myEpoch),
+      // Undo passes confirmation of its own click only for `warn` (never bypasses `unknown_copies`).
+      undo: () => executeModeChange(rowId, placeId, revertedMode, false, myEpoch, null, mode, undoIsRelease),
     };
   }
 
@@ -693,22 +688,19 @@ function createStorageControlRuntime(): StorageControlRuntime {
     if (active) return;
     active = true;
     stopAuthHook = onAuthChanged(handleAuthTransition);
-
-    if (typeof document !== 'undefined' && !visibilityBound) {
-      document.addEventListener('visibilitychange', onVisibilityChange);
-      visibilityBound = true;
-    }
-    if (typeof window !== 'undefined' && !storageBound) {
-      window.addEventListener('storage', onStorageEvent);
-      storageBound = true;
-    }
-
-    pollTimer = setInterval(pollTick, DEVICES_POLL_INTERVAL_MS);
-    void runFullRefresh(true);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibilityChange);
+    if (typeof window !== 'undefined') window.addEventListener('storage', onStorageEvent);
+    pollTimer = setInterval(pollTick, DEVICES_POLL_MS);
+    if (isPageVisible()) void runFullRefresh(true);
+    else deferredFullRefresh = true;
   }
 
   function stop() {
-    active = false;
+    if (active) {
+      active = false;
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (typeof window !== 'undefined') window.removeEventListener('storage', onStorageEvent);
+    }
     if (pollTimer !== null) {
       clearInterval(pollTimer);
       pollTimer = null;
@@ -717,20 +709,8 @@ function createStorageControlRuntime(): StorageControlRuntime {
       stopAuthHook();
       stopAuthHook = null;
     }
-    if (typeof document !== 'undefined' && visibilityBound) {
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      visibilityBound = false;
-    }
-    if (typeof window !== 'undefined' && storageBound) {
-      window.removeEventListener('storage', onStorageEvent);
-      storageBound = false;
-    }
     resetAccountData();
     loadingRef.value = true;
-  }
-
-  function reset() {
-    stop();
   }
 
   return {
@@ -742,44 +722,42 @@ function createStorageControlRuntime(): StorageControlRuntime {
       error: errorRef,
       setMode,
       refresh: () => runFullRefresh(false),
-    },
+    } satisfies UseStorageControlReturn,
     start,
     stop,
-    reset,
   };
 }
 
-let sharedRuntime: StorageControlRuntime | null = null;
+let sharedScope: EffectScope | null = null;
+let sharedRuntime: ReturnType<typeof createStorageControlRuntime> | null = null;
 let activeConsumers = 0;
 
 export function useStorageControl(): UseStorageControlReturn {
+  if (!sharedRuntime) {
+    sharedScope = effectScope(true);
+    sharedRuntime = sharedScope.run(() => createStorageControlRuntime())!;
+  }
   if (getCurrentScope()) {
-    if (!sharedRuntime) {
-      sharedRuntime = createStorageControlRuntime();
-    }
     activeConsumers += 1;
-    if (activeConsumers === 1) {
-      sharedRuntime.start();
-    }
+    if (activeConsumers === 1) sharedRuntime.start();
     onScopeDispose(() => {
       activeConsumers = Math.max(0, activeConsumers - 1);
-      if (activeConsumers === 0 && sharedRuntime) {
-        sharedRuntime.stop();
+      if (activeConsumers === 0) {
+        sharedRuntime?.stop();
+        sharedScope?.stop();
         sharedRuntime = null;
+        sharedScope = null;
       }
     });
-    return sharedRuntime.api;
   }
-
-  // Standalone call outside a Vue effect scope gets an isolated instance.
-  return createStorageControlRuntime().api;
+  return sharedRuntime.api;
 }
 
-/** Test-only reset to isolate module-level shared state between test cases. */
+/** Test-only reset to isolate shared runtime state between test cases. */
 export function __resetStorageControlForTests(): void {
   activeConsumers = 0;
-  if (sharedRuntime) {
-    sharedRuntime.reset();
-    sharedRuntime = null;
-  }
+  sharedRuntime?.stop();
+  sharedScope?.stop();
+  sharedRuntime = null;
+  sharedScope = null;
 }
