@@ -2186,6 +2186,15 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .pv {
+  --pv-text: #f4f6fa;
+  --pv-text-muted: rgba(244, 246, 250, 0.78);
+  --pv-text-soft: rgba(244, 246, 250, 0.88);
+  --pv-glass: rgba(20, 22, 28, 0.68);
+  --pv-glass-hover: rgba(34, 38, 48, 0.84);
+  --pv-menu-bg: rgba(16, 18, 24, 0.94);
+  --pv-accent-tint: color-mix(in srgb, var(--ui-brand) 18%, transparent);
+  --pv-accent-border: color-mix(in srgb, var(--ui-brand) 50%, rgba(255, 255, 255, 0.25));
+  --pv-accent-text: color-mix(in srgb, var(--ui-brand) 58%, #f4f6fa);
   position: fixed;
   inset: 0;
   z-index: 1200;
@@ -2193,14 +2202,14 @@ onBeforeUnmount(() => {
   overflow: hidden;
   height: 100vh;
   height: 100dvh;
-  background: rgba(6, 10, 8, calc(0.72 * var(--pv-scrim-alpha, 1)));
+  background: rgba(8, 10, 14, calc(0.74 * var(--pv-scrim-alpha, 1)));
   backdrop-filter: blur(22px) saturate(1.18);
   -webkit-backdrop-filter: blur(22px) saturate(1.18);
-  color: #f0fff0;
+  color: var(--pv-text);
   outline: none;
 }
 :root[data-theme='light'] .pv {
-  background: rgba(18, 28, 21, calc(0.56 * var(--pv-scrim-alpha, 1)));
+  background: rgba(14, 16, 22, calc(0.58 * var(--pv-scrim-alpha, 1)));
 }
 .pv-main {
   flex: 1;
@@ -2219,7 +2228,7 @@ onBeforeUnmount(() => {
   gap: 12px;
   padding: 12px 18px;
   padding-top: max(12px, env(safe-area-inset-top, 0px));
-  background: linear-gradient(rgba(6, 10, 8, 0.55), transparent);
+  background: linear-gradient(rgba(8, 10, 14, 0.56), transparent);
   flex: none;
 }
 .pv-back {
@@ -2230,8 +2239,8 @@ onBeforeUnmount(() => {
   padding: 0 11px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(20, 30, 23, 0.62);
-  color: #f0fff0;
+  background: var(--pv-glass);
+  color: var(--pv-text);
   font: inherit;
   font-size: 13px;
   font-weight: 500;
@@ -2239,8 +2248,8 @@ onBeforeUnmount(() => {
   flex: none;
 }
 .pv-back:hover {
-  background: rgba(34, 52, 39, 0.82);
-  border-color: rgba(140, 255, 140, 0.45);
+  background: var(--pv-glass-hover);
+  border-color: var(--pv-accent-border);
 }
 .pv-title-center {
   flex: 1;
@@ -2251,7 +2260,7 @@ onBeforeUnmount(() => {
 .pv-meta-line {
   font-size: 13.5px;
   font-weight: 700;
-  color: #f4fff4;
+  color: var(--pv-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2265,7 +2274,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   white-space: nowrap;
   font-size: 11.5px;
-  color: rgba(220, 245, 220, 0.78);
+  color: var(--pv-text-muted);
 }
 .pv-name {
   min-width: 0;
@@ -2282,7 +2291,7 @@ onBeforeUnmount(() => {
 .pv-size {
   flex: none;
   white-space: nowrap;
-  color: rgba(210, 245, 215, 0.88);
+  color: var(--pv-text-soft);
   font-variant-numeric: tabular-nums;
 }
 .pv-album-wrap {
@@ -2298,23 +2307,23 @@ onBeforeUnmount(() => {
   max-width: min(290px, calc(100vw - 24px));
   padding: 6px;
   border-radius: 14px;
-  background: rgba(14, 24, 17, 0.92);
-  border: 1px solid rgba(140, 255, 140, 0.24);
+  background: var(--pv-menu-bg);
+  border: 1px solid color-mix(in srgb, var(--ui-brand) 28%, rgba(255, 255, 255, 0.16));
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52);
   backdrop-filter: blur(20px) saturate(1.25);
   -webkit-backdrop-filter: blur(20px) saturate(1.25);
-  color: #f0fff0;
+  color: var(--pv-text);
 }
 .pv-album-menu-head {
   padding: 5px 8px 6px;
   font-size: 11.5px;
   font-weight: 600;
-  color: rgba(210, 245, 215, 0.72);
+  color: rgba(244, 246, 250, 0.72);
 }
 .pv-album-menu-note {
   padding: 8px;
   font-size: 12.5px;
-  color: rgba(210, 245, 215, 0.65);
+  color: rgba(244, 246, 250, 0.65);
 }
 .pv-album-menu-list {
   max-height: 220px;
@@ -2340,10 +2349,10 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 .pv-album-item:hover:not(:disabled) {
-  background: rgba(140, 255, 140, 0.14);
+  background: color-mix(in srgb, var(--ui-brand) 16%, transparent);
 }
 .pv-album-item.is-member {
-  color: #9eff9e;
+  color: var(--pv-accent-text);
   font-weight: 600;
 }
 .pv-album-item-name {
@@ -2364,7 +2373,7 @@ onBeforeUnmount(() => {
 }
 .pv-album-new-trigger {
   justify-content: flex-start;
-  color: #9eff9e;
+  color: var(--pv-accent-text);
 }
 .pv-album-new-form {
   display: flex;
@@ -2378,9 +2387,9 @@ onBeforeUnmount(() => {
   height: 30px;
   padding: 0 8px;
   border-radius: 7px;
-  border: 1px solid rgba(140, 255, 140, 0.35);
+  border: 1px solid color-mix(in srgb, var(--ui-brand) 38%, rgba(255, 255, 255, 0.2));
   background: rgba(255, 255, 255, 0.08);
-  color: #f0fff0;
+  color: var(--pv-text);
   font: inherit;
   font-size: 12.5px;
 }
@@ -2397,9 +2406,9 @@ onBeforeUnmount(() => {
   width: 30px;
   height: 30px;
   border-radius: 7px;
-  border: 1px solid rgba(140, 255, 140, 0.45);
-  background: rgba(0, 255, 0, 0.2);
-  color: #b8ffb8;
+  border: 1px solid var(--pv-accent-border);
+  background: var(--pv-accent-tint);
+  color: var(--pv-accent-text);
   cursor: pointer;
   flex: none;
 }
@@ -2425,8 +2434,8 @@ onBeforeUnmount(() => {
 .pv-icon-btn,
 .pv-nav {
   border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(20, 30, 23, 0.62);
-  color: #f0fff0;
+  background: var(--pv-glass);
+  color: var(--pv-text);
   cursor: pointer;
 }
 .pv-icon-btn {
@@ -2438,9 +2447,9 @@ onBeforeUnmount(() => {
   border-radius: 999px;
 }
 .pv-icon-btn.active {
-  border-color: rgba(140, 255, 140, 0.55);
-  background: rgba(0, 255, 0, 0.18);
-  color: #8cff8c;
+  border-color: var(--pv-accent-border);
+  background: var(--pv-accent-tint);
+  color: var(--pv-accent-text);
 }
 .pv-icon-btn[data-viewer-fav].active {
   color: #ff5d73;
@@ -2449,8 +2458,8 @@ onBeforeUnmount(() => {
 }
 .pv-icon-btn:hover,
 .pv-nav:hover {
-  background: rgba(34, 52, 39, 0.82);
-  border-color: rgba(140, 255, 140, 0.45);
+  background: var(--pv-glass-hover);
+  border-color: var(--pv-accent-border);
 }
 .pv-icon-btn-danger:hover {
   background: rgba(255, 93, 115, 0.22);
@@ -2544,7 +2553,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   min-height: 0;
   text-align: center;
-  color: rgba(220, 245, 220, 0.78);
+  color: var(--pv-text-muted);
 }
 .pv-ph-actions {
   display: flex;
@@ -2561,26 +2570,26 @@ onBeforeUnmount(() => {
   padding: 0 16px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(20, 30, 23, 0.76);
-  color: #f0fff0;
+  background: rgba(20, 22, 28, 0.76);
+  color: var(--pv-text);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
 .pv-ph-btn:hover {
-  background: rgba(34, 52, 39, 0.9);
-  border-color: rgba(140, 255, 140, 0.5);
+  background: var(--pv-glass-hover);
+  border-color: var(--pv-accent-border);
 }
 .pv-ph-btn-primary {
-  border-color: rgba(140, 255, 140, 0.65);
-  background: rgba(0, 255, 0, 0.2);
-  color: #b8ffb8;
+  border-color: var(--pv-accent-border);
+  background: var(--pv-accent-tint);
+  color: var(--pv-accent-text);
 }
 .pv-ph-btn-primary:hover {
-  background: rgba(0, 255, 0, 0.3);
-  border-color: rgba(140, 255, 140, 0.9);
-  color: #f0fff0;
+  background: color-mix(in srgb, var(--ui-brand) 30%, transparent);
+  border-color: color-mix(in srgb, var(--ui-brand) 75%, #ffffff);
+  color: var(--pv-text);
 }
 .pv-ph-btn:focus-visible {
   outline: 2px solid var(--ui-focus);
@@ -2600,7 +2609,7 @@ onBeforeUnmount(() => {
   overflow-y: hidden;
   scrollbar-width: none;
   flex: 0 0 auto;
-  background: linear-gradient(transparent, rgba(6, 10, 8, 0.64));
+  background: linear-gradient(transparent, rgba(8, 10, 14, 0.64));
   -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
   mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
   cursor: grab;
@@ -2608,7 +2617,7 @@ onBeforeUnmount(() => {
   -webkit-user-select: none;
 }
 :root[data-theme='light'] .pv-filmstrip {
-  background: linear-gradient(transparent, rgba(16, 24, 18, 0.62));
+  background: linear-gradient(transparent, rgba(14, 16, 22, 0.62));
 }
 .pv-filmstrip-track {
   display: flex;
@@ -2682,7 +2691,7 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   background: rgba(255, 255, 255, 0.1);
-  color: rgba(220, 245, 220, 0.65);
+  color: rgba(244, 246, 250, 0.65);
 }
 .pv-side {
   width: 310px;

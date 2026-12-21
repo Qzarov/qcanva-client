@@ -781,7 +781,7 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
 
     // 3. PhotosGroupHead light-theme curtain count contrast
     const pghSrc = fs.readFileSync(path.resolve(__dirname, '../photos/PhotosGroupHead.vue'), 'utf8');
-    expect(pghSrc).toMatch(/:root\[data-theme='light'\]\s+\.pgh-curtain\s+\.pgh-count\s*\{[^}]*color:\s*rgba\(15,\s*36,\s*20,\s*0\.78\);[^}]*font-weight:\s*600;/);
+    expect(pghSrc).toMatch(/:root\[data-theme='light'\]\s+\.pgh-curtain\s+\.pgh-count\s*\{[^}]*color:\s*color-mix\(in srgb,\s*var\(--ui-text\)\s*78%,\s*transparent\);[^}]*font-weight:\s*600;/);
   });
 
   it('B-020: DashboardSidebar expands recursive 2nd & 3rd-level subfolders under Альбомы (local & remote) and keeps clicks inside { kind: "space" }', async () => {

@@ -3,21 +3,21 @@
 
 :root,
 :root[data-theme='dark'] {
-  --explorer-text: #e8fae8;
-  --explorer-text-2: #d6f2d6;
-  --explorer-muted: #a8c6a8;
-  --explorer-glass-bg-deep: rgba(10, 14, 11, 0.85);
-  --explorer-section-line: rgba(168, 198, 168, 0.22);
-  --explorer-section-text: rgba(214, 242, 214, 0.64);
+  --explorer-text: var(--ui-text);
+  --explorer-text-2: var(--ui-text-secondary);
+  --explorer-muted: var(--ui-text-muted);
+  --explorer-glass-bg-deep: color-mix(in srgb, var(--ui-page) 85%, transparent);
+  --explorer-section-line: color-mix(in srgb, var(--ui-text-muted) 22%, transparent);
+  --explorer-section-text: color-mix(in srgb, var(--ui-text-secondary) 64%, transparent);
 }
 
 :root[data-theme='light'] {
-  --explorer-text: #172019;
-  --explorer-text-2: #4b5d50;
-  --explorer-muted: #5f6f63;
-  --explorer-glass-bg-deep: rgba(247, 250, 247, 0.92);
-  --explorer-section-line: rgba(20, 91, 37, 0.14);
-  --explorer-section-text: rgba(23, 32, 25, 0.56);
+  --explorer-text: var(--ui-text);
+  --explorer-text-2: var(--ui-text-secondary);
+  --explorer-muted: var(--ui-text-muted);
+  --explorer-glass-bg-deep: color-mix(in srgb, var(--ui-surface-solid) 92%, transparent);
+  --explorer-section-line: var(--ui-glass-border);
+  --explorer-section-text: color-mix(in srgb, var(--ui-text) 56%, transparent);
 }
 
 body.resizing,
@@ -1335,7 +1335,7 @@ body.resizing * {
 
 :root[data-theme='light'] .space-overview-share-btn {
   background: rgba(255, 255, 255, 0.88);
-  border-color: rgba(20, 91, 37, 0.2);
+  border-color: var(--ui-glass-border);
   color: var(--ui-text);
 }
 
@@ -1442,6 +1442,30 @@ body.resizing * {
   -webkit-backdrop-filter: blur(var(--ui-glass-blur)) saturate(1.25);
   color: var(--ui-glass-accent-text);
   cursor: pointer;
+  transition:
+    opacity 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 170ms var(--motion-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1)),
+    filter 140ms ease;
+}
+
+.fab-create.is-tucked,
+.dashboard-view .dashboard-fab.is-tucked,
+.dashboard-central-shell:has([data-floating-multiselect-bar]) .dashboard-fab {
+  opacity: 0;
+  transform: translateY(8px) scale(0.88);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fab-create,
+  .dashboard-view .dashboard-fab {
+    transition: opacity 120ms ease;
+  }
+  .fab-create.is-tucked,
+  .dashboard-view .dashboard-fab.is-tucked,
+  .dashboard-central-shell:has([data-floating-multiselect-bar]) .dashboard-fab {
+    transform: none;
+  }
 }
 
 .fab-create:hover,
@@ -2196,80 +2220,16 @@ body.resizing * {
   }
 }
 
-/* In selection mode the first grid row holds the header inset and actions.
-   Transfer the inset from the scroller while the row expands. */
-.selection-pass-through { display: contents; }
-.dashboard-central-shell > .top-chrome.explorer-headroom ~ .app-main.dashboard.with-selection-slot {
-  grid-row: 2;
-}
-/* Match Vue's first/last transition frame, including the frame before leave. */
-.dashboard-central-shell > .top-chrome.explorer-headroom ~ .dashboard-selection-slot + .app-main.dashboard.with-selection-slot {
-  padding-top: 0;
-}
-.dashboard-selection-slot {
-  display: grid;
-  grid-row: 1;
-  grid-template-rows: 1fr;
-  min-width: 0;
-}
-.dashboard-selection-clip {
-  container-type: inline-size;
-  min-height: 0;
-  min-width: 0;
-  overflow: hidden;
-}
-.dashboard-selection-row {
-  display: flex;
-  justify-content: center;
-  padding: calc(var(--explorer-headroom-h, 52px) + 17px) 10px 12px;
-}
-.dashboard-selection-row .dashboard-selection-bar {
-  position: static;
-  transform: none;
-  max-width: 100%;
-  box-sizing: border-box;
-  overflow-x: auto;
-  scrollbar-width: none;
-  z-index: auto;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .dashboard-central-shell > .top-chrome.explorer-headroom ~ .dashboard-selection-slot:is(.selection-slot-enter-from,.selection-slot-leave-to) + .app-main.dashboard.with-selection-slot {
-    padding-top: calc(var(--explorer-headroom-h, 52px) + var(--selection-inset, 16px));
-  }
-  .dashboard-selection-clip {
-    /* Reveal from behind the header, keeping the lower edge with the content. */
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: max-content;
-    align-content: end;
-  }
-  .app-main.dashboard.with-selection-slot {
-    transition: padding-top .38s cubic-bezier(.38,0,.22,1);
-  }
-  .selection-slot-enter-active, .selection-slot-leave-active {
-    transition: grid-template-rows .38s cubic-bezier(.38,0,.22,1), opacity .38s ease-in-out;
-    pointer-events: none;
-  }
-  .selection-slot-enter-from, .selection-slot-leave-to {
-    grid-template-rows: 0fr;
-    opacity: 0;
-  }
-}
-@container (max-width: 510px) {
-  .dashboard-selection-row .dashboard-selection-bar {
-    padding: 4px;
-    gap: 2px;
-  }
-  .dashboard-selection-row .dashboard-selection-size,
-  .dashboard-selection-row .dashboard-selection-sep {
-    display: none;
-  }
-  .dashboard-selection-row .dashboard-selection-icon {
-    flex: 0 1 auto;
-    width: clamp(34px, 10.8cqw, 44px);
-    min-width: 28px;
-    height: auto;
-    aspect-ratio: 1;
-  }
-  .dashboard-selection-row .dashboard-selection-count { padding: 0 2px; }
+/* Keep the glass surface (including its winter backing) below the heat tint. */
+.dashboard-view :is(.canvas-card, .dashboard-recent-card, .subfolder-card):is([data-folder-opens], [data-file-opens]):not([data-folder-opens="1"], [data-file-opens="1"], [data-selected], .is-drop-target, .is-dragging-group, :focus-visible, :hover) {
+  --tile-heat: var(--folder-heat, var(--file-heat));
+  background-image:
+    linear-gradient(135deg,
+      color-mix(in srgb, var(--color-brands) calc(var(--tile-heat) * 0.28), transparent),
+      color-mix(in srgb, var(--color-brands) calc(var(--tile-heat) * 0.16), transparent) calc(var(--tile-fill) * 0.7),
+      transparent var(--tile-fill)),
+    var(--ui-glass-tint);
+  box-shadow:
+    0 0 18px -3px color-mix(in srgb, var(--color-brands) calc(var(--tile-heat) * 0.23), transparent),
+    var(--ui-glass-card-shadow);
 }

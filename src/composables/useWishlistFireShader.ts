@@ -1,4 +1,5 @@
 import { onScopeDispose, type InjectionKey } from 'vue';
+import { isPointerAllowedForElement } from '../ui/topLayerGuard';
 import { setSnowdriftThermalState, triggerWinterFlamePopBurst } from './useWinterSnowdrift';
 
 export type WishlistFireController = ReturnType<typeof useWishlistFireShader>;
@@ -1085,10 +1086,13 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
     if (stepDist < 0.35) return;
 
     let woke = false;
+    let anyAllowed = false;
     controllers.forEach((ctrl) => {
       const { el, prof } = ctrl;
       if (!el.isConnected) return;
       if (!prof.targetHot && !prof.popActive) return;
+      if (!isPointerAllowedForElement(el, e)) return;
+      anyAllowed = true;
       const rect = el.getBoundingClientRect();
       if (rect.bottom < -20 || rect.top > window.innerHeight + 30) return;
 
@@ -1113,6 +1117,10 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
       }
     });
 
+    if (!anyAllowed) {
+      smoothVx = 0;
+      smoothVy = 0;
+    }
     if (woke) ensureLoopRunning();
   }
 

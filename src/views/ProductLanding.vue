@@ -4,6 +4,8 @@ import { useRoute } from 'vue-router'
 import { ArrowDown, ArrowRight, Camera, FolderOpen, PanelsTopLeft } from '@lucide/vue'
 import { isAuthenticated } from '../api/client'
 import { type Intent, authLink, destination } from '../landing/intent'
+import ThemeMenu from '../components/ThemeMenu.vue'
+import { useTheme } from '../composables/useTheme'
 import LandingScene from '../landing/LandingScene.vue'
 
 const props = defineProps<{ intent: Intent }>()
@@ -45,6 +47,9 @@ const pages = {
     closing: 'Какую идею обсудим первой?',
   },
 }
+const themeEnabled = import.meta.env.VITE_QSPACE_LANDING_THEME_ENABLED === '1'
+const { effectiveTheme } = useTheme()
+const dark = computed(() => themeEnabled && effectiveTheme.value === 'dark')
 const route = useRoute()
 const product = ref<HTMLElement>()
 const story = ref<HTMLElement>()
@@ -72,7 +77,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="product" class="product">
+  <div ref="product" class="product" :class="{ themed: themeEnabled, dark }">
     <header class="wrap mast">
       <RouterLink class="brand" to="/">
         <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
@@ -88,6 +93,7 @@ onUnmounted(() => {
       <div class="account">
         <RouterLink v-if="!signedIn" :to="authLink(intent, 'login')">Войти</RouterLink>
         <RouterLink class="pill" :to="target">{{ signedIn ? 'Открыть QSpace' : 'Регистрация' }}</RouterLink>
+        <ThemeMenu v-if="themeEnabled" />
       </div>
     </header>
     <main>
@@ -101,7 +107,7 @@ onUnmounted(() => {
             <button type="button" class="learn" @click="story?.scrollIntoView()">Как это работает <ArrowDown :size="16" /></button>
           </div>
         </div>
-        <div class="scene"><LandingScene :intent="intent" /></div>
+        <div class="scene"><LandingScene :class="{ 'landing-dark': dark }" :intent="intent" /></div>
       </section>
       <section ref="story" id="story" class="wrap story">
         <img :src="'/landing/' + page.photo + '.webp'" alt="" loading="lazy">
@@ -136,6 +142,41 @@ onUnmounted(() => {
   overflow-x: hidden;
   overflow-y: auto;
 }
+.product.dark {
+  --forest: #eff8ef;
+  color-scheme: dark;
+  background: #091e19;
+}
+.dark .brand path { fill: #73d59f; }
+.dark .mast, .dark .story, .dark li { border-color: #d3f9df30; }
+.dark p { color: #bdd1c8; }
+.dark em, .dark li span, .dark a:not(.pill):hover, .dark .learn:hover { color: var(--lime); }
+.dark .selected::after { background: var(--lime); }
+.dark .eyebrow { background: #203d2f; color: var(--lime); }
+.dark .closing { background: #133a2e; }
+.dark .pill { background: var(--lime); color: #103f35; }
+.dark .pill:hover { background: #e2ff96; }
+.themed :deep(.theme-menu-trigger) { border-radius: 50%; color: inherit; }
+.themed :deep(.theme-menu-popover) {
+  min-width: 178px;
+  padding: 6px;
+  border-radius: 18px;
+  color: var(--forest);
+  background: #fff;
+}
+.dark :deep(.theme-menu-popover) { background: #14352c; }
+.themed :deep(.theme-selector) { grid-template-columns: 1fr; }
+.themed :deep(.theme-selector-option) {
+  justify-content: flex-start;
+  min-height: 40px;
+  font-size: 14px;
+  gap: 10px;
+  color: inherit;
+  border-radius: 12px;
+}
+.themed :deep(.theme-selector-option span:first-child) { width: 20px; font-size: 17px; }
+.themed :deep(.theme-selector-option:hover) { background: color-mix(in srgb, var(--forest) 8%, transparent); }
+.themed :deep(.theme-selector-option.active) { background: var(--lime); color: #103f35; border-color: transparent; }
 .wrap { width: min(90%, 1400px); margin-inline: auto; }
 .mast, nav, .account, .actions, footer, a, .eyebrow { display: flex; align-items: center; }
 .mast, footer { justify-content: space-between; padding-block: 26px; }
@@ -183,7 +224,7 @@ li { display: flex; gap: 24px; border-top: 1px solid #103f3521; padding: 21px 0;
 li span { font: italic 24px Georgia, serif; }
 h3 { font-size: 21px; letter-spacing: -.03em; margin-bottom: 5px; }
 .closing { background: var(--forest); color: #f7f7f2; text-align: center; padding: 80px 5%; }
-.closing .pill { display: inline-flex; background: var(--lime); color: var(--forest); }
+.closing .pill { display: inline-flex; background: var(--lime); color: #103f35; }
 .closing .pill:hover { background: #e2ff96; }
 footer { padding-block: 38px; }
 footer strong { font-size: 23px; letter-spacing: -.06em; }
@@ -213,5 +254,14 @@ footer strong { font-size: 23px; letter-spacing: -.06em; }
   .actions { gap: 14px; }
   .actions .pill { padding: 14px 16px; }
   .closing { padding-block: 52px; }
+}
+@media (max-width: 400px) {
+  .themed .account { gap: 8px; }
+  .themed .account .pill { padding-inline: 10px; }
+}
+@media (max-width: 350px) {
+  .themed .brand { font-size: 18px; gap: 3px; }
+  .themed .brand svg { width: 21px; }
+  .themed .account { font-size: 12px; gap: 6px; }
 }
 </style>

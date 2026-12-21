@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from '../../composables/useI18n';
 import { emitQSpaceHaptic } from '../../composables/usePinchGridZoom';
+import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
 
 export type ScrubGroup = {
   key: string;
@@ -281,6 +282,10 @@ function onDown(e: PointerEvent): void {
 
 function onMove(e: PointerEvent): void {
   if (isOtherPointer(e)) return;
+  if (!dragging.value && !isPointerAllowedForElement(root.value, e)) {
+    hover.value = null;
+    return;
+  }
   move(e, dragging.value);
 }
 
@@ -461,7 +466,7 @@ onBeforeUnmount(() => {
 }
 :root[data-theme='light'] .scrub-hover {
   background: rgba(255, 255, 255, 0.92);
-  border-color: rgba(20, 91, 37, 0.22);
+  border-color: var(--ui-glass-border);
   color: var(--ui-text);
 }
 
@@ -506,13 +511,13 @@ onBeforeUnmount(() => {
   /* Fade top and bottom so the scrim never draws a hard horizontal edge. */
   -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 56px, #000 calc(100% - 56px), transparent 100%);
   mask-image: linear-gradient(180deg, transparent 0, #000 56px, #000 calc(100% - 56px), transparent 100%);
-  background: linear-gradient(90deg, rgba(8, 14, 10, 0) 0%, rgba(8, 14, 10, 0.5) 55%, rgba(8, 14, 10, 0.72) 100%);
+  background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--ui-page) 50%, transparent) 55%, color-mix(in srgb, var(--ui-page) 72%, transparent) 100%);
   opacity: 0;
   transition: opacity 180ms ease;
   pointer-events: none;
 }
 :root[data-theme='light'] .scrub-scrim {
-  background: linear-gradient(90deg, rgba(244, 248, 245, 0) 0%, rgba(244, 248, 245, 0.7) 55%, rgba(244, 248, 245, 0.9) 100%);
+  background: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--ui-page) 70%, transparent) 55%, color-mix(in srgb, var(--ui-page) 90%, transparent) 100%);
 }
 .scrub.is-overlay.drag .scrub-scrim {
   opacity: 1;
@@ -581,7 +586,7 @@ onBeforeUnmount(() => {
 }
 :root[data-theme='light'] .scrub-thumb {
   background: rgba(255, 255, 255, 0.92);
-  border-color: rgba(20, 91, 37, 0.22);
+  border-color: var(--ui-glass-border);
 }
 :root[data-theme='light'] .scrub.is-overlay.drag .scrub-thumb {
   background: var(--ui-glass-accent-tint, transparent), var(--ui-glass-accent-bg, var(--ui-brand));

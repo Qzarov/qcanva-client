@@ -15,6 +15,7 @@
  */
 
 import type { Directive } from 'vue';
+import { isPointerAllowedForElement } from '../ui/topLayerGuard';
 
 export const HINT_HOVER_DELAY_MS = 350;
 export const HINT_HOLD_MS = 450;
@@ -95,8 +96,11 @@ export const vHint: Directive<HTMLElement, string> = {
 
     const onEnter = (event: PointerEvent) => {
       if (event.pointerType !== 'mouse') return;
+      if (!isPointerAllowedForElement(el, event)) return;
       clearTimers(state);
-      state.hoverTimer = setTimeout(() => showHint(el), HINT_HOVER_DELAY_MS);
+      state.hoverTimer = setTimeout(() => {
+        if (isPointerAllowedForElement(el)) showHint(el);
+      }, HINT_HOVER_DELAY_MS);
     };
     const onLeave = (event: PointerEvent) => {
       if (event.pointerType !== 'mouse') return;

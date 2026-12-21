@@ -144,6 +144,7 @@ export interface PhotoSelectionActions {
   moveExclusion(): { ids: string[]; root: boolean };
   openMove(): void;
   closeMove(): void;
+  loadAlbums(): Promise<void>;
   toggleAlbumMenu(): Promise<void>;
   closeAlbumMenu(): void;
   moveTo(folder: PickedFolder): Promise<void>;
@@ -353,6 +354,7 @@ export function usePhotoSelectionActions(opts: PhotoSelectionActionsOptions): Ph
     moveExclusion,
     openMove,
     closeMove,
+    loadAlbums,
     toggleAlbumMenu,
     closeAlbumMenu,
     moveTo,

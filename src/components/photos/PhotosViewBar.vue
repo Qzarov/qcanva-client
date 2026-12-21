@@ -564,7 +564,7 @@ onBeforeUnmount(() => {
 :root[data-theme='light'] .pvb-pill,
 :root[data-theme='light'] .pvb-pop {
   background: rgba(255, 255, 255, 0.92);
-  border-color: rgba(20, 91, 37, 0.22);
+  border-color: var(--ui-glass-border);
   color: var(--ui-text);
 }
 .pvb-st {

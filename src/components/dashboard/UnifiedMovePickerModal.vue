@@ -386,7 +386,7 @@ function initSelectionOnOpen(): void {
 
   if (props.yandexConnected && props.initialYandexPath != null) {
     const p = props.initialYandexPath || '/';
-    if (!disabledYandexSet.value.has(p)) {
+    if (!p.slice(1).includes('/') && !disabledYandexSet.value.has(p)) {
       selectedKey.value = `yandex:${p}`;
       selectedTarget.value = { kind: 'yandex', path: p };
     } else {
@@ -400,22 +400,16 @@ function initSelectionOnOpen(): void {
   }
 
   if (props.initialQspaceFolderId) {
-    const found = writableFolders.value.find((f) => f.id === props.initialQspaceFolderId);
-    if (found && !disabledQspaceSet.value.has(found.id)) {
-      const byId = new Map(writableFolders.value.map((f) => [f.id, f]));
-      const nextExp = new Set(expandedQspace.value);
-      const visited = new Set<string>();
-      let cur: UnifiedMoveFolderNode | undefined = found;
-      while (cur?.parentId && !visited.has(cur.id)) {
-        visited.add(cur.id);
-        nextExp.add(`qspace:${cur.parentId}`);
-        cur = byId.get(cur.parentId);
-      }
-      expandedQspace.value = nextExp;
-      selectedKey.value = `qspace:${found.id}`;
-      selectedTarget.value = { kind: 'qspace', folderId: found.id };
-      return;
+    // Never reveal ancestors just to preselect the source folder. Do not
+    // silently substitute another target if the initial one is hidden.
+    const visible = qspaceNodes.value.find(node => node.id === props.initialQspaceFolderId);
+    if (visible && !visible.disabled) {
+      selectQspace(visible);
+    } else {
+      selectedKey.value = null;
+      selectedTarget.value = null;
     }
+    return;
   }
 
   if (props.sourceOrigin === 'yandex' && props.yandexConnected && !disabledYandexSet.value.has('/')) {

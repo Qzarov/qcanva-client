@@ -42,8 +42,10 @@ import { usePhoneNode } from './composables/usePhoneNode';
 import { useActivityJournal } from './composables/useActivityJournal';
 import { useToast } from './composables/useToast';
 import { useI18n } from './composables/useI18n';
+import { useTheme } from './composables/useTheme';
 import { useWinterTheme } from './composables/useWinterTheme';
 import { useGlobalWinterSnowdrifts } from './composables/useWinterSnowdrift';
+import { installTopLayerObserver } from './ui/topLayerGuard';
 import { isAuthenticated } from './api/client';
 import { driveApi } from './api/drive';
 import { uploadClientPreviewForItems } from './api/clientMediaUpload';
@@ -99,6 +101,7 @@ export default defineComponent({
   components: { ActivityJournal, ToastContainer, AppDialogHost, UploadConflictDialogHost, WinterSnowfall },
   setup() {
     useGlobalWinterSnowdrifts();
+    const disposeTopLayerObserver = installTopLayerObserver();
     const { winterVisible } = useWinterTheme();
     const tabMode = tabsEnabled();
     if (tabMode) installScrollMemory();
@@ -129,6 +132,7 @@ export default defineComponent({
     const journal = useActivityJournal();
     const toast = useToast();
     const { locale } = useI18n();
+    const { syncAppearanceFromServer } = useTheme();
 
     const sharedUploadCoordinator = createSharedFilesUploadCoordinator({
       isAuthenticated,
@@ -154,10 +158,12 @@ export default defineComponent({
       () => currentRoute.fullPath,
       () => {
         sharedUploadCoordinator.flushPending();
+        if (isAuthenticated()) void syncAppearanceFromServer();
       },
     );
 
     onMounted(() => {
+      if (isAuthenticated()) void syncAppearanceFromServer();
       if (Capacitor.getPlatform() !== 'android') return;
       disposeNativeShell = initNativeShell({
         onSharedFiles: (payload) => sharedUploadCoordinator.enqueue(payload),
@@ -185,6 +191,7 @@ export default defineComponent({
 
     onBeforeUnmount(() => {
       appUnmounted = true;
+      disposeTopLayerObserver();
       disposeNativeShell?.();
       disposeNativeShell = null;
       unsubscribePhone?.();

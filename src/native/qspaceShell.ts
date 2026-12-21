@@ -1,5 +1,6 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { formatFileSize, type UploadHandle } from '../api/drive';
+import { getPageBackgroundHex, parseThemePalette } from '../theme/palettes';
 
 /**
  * Native Android shell bridge (`QSpaceShellPlugin.kt`):
@@ -31,7 +32,7 @@ export interface SharedFilesPayload {
 
 interface QSpaceShellPlugin {
   haptic(options: { kind: HapticKind }): Promise<{ triggered?: boolean }>;
-  setSystemBars(options: { lightBars: boolean }): Promise<void>;
+  setSystemBars(options: { lightBars: boolean; backgroundColor?: string }): Promise<void>;
   getPendingSharedFiles(): Promise<SharedFilesPayload>;
   clearSharedFiles(options?: { ids?: string[] }): Promise<{ cleared?: number }>;
   addListener(
@@ -45,7 +46,7 @@ const plugin = registerPlugin<QSpaceShellPlugin>('QSpaceShell');
 const onAndroid = (): boolean => Capacitor.getPlatform() === 'android';
 
 let lastHapticAt = -Infinity;
-let lastLightBars: boolean | null = null;
+let lastSystemBarsKey: string | null = null;
 
 export function isHapticKind(value: unknown): value is HapticKind {
   return typeof value === 'string' && VALID_HAPTIC_KINDS.has(value);
@@ -82,12 +83,22 @@ export function computeLightSystemBars(root?: HTMLElement | null): boolean {
   return el.dataset.theme === 'light' && el.dataset.viewerFullscreen !== '1';
 }
 
+export function computeSystemBarsBackgroundColor(root?: HTMLElement | null): string {
+  const el = root ?? (typeof document !== 'undefined' ? document.documentElement : null);
+  if (!el || el.dataset.viewerFullscreen === '1') return '#1f2128';
+  const theme = el.dataset.theme === 'light' ? 'light' : 'dark';
+  const palette = parseThemePalette(el.dataset.palette);
+  return getPageBackgroundHex(theme, palette);
+}
+
 export function syncSystemBars(root?: HTMLElement | null, force = false): void {
   if (!onAndroid()) return;
   const lightBars = computeLightSystemBars(root);
-  if (!force && lastLightBars === lightBars) return;
-  lastLightBars = lightBars;
-  void plugin.setSystemBars({ lightBars }).catch(() => {});
+  const backgroundColor = computeSystemBarsBackgroundColor(root);
+  const key = `${lightBars ? '1' : '0'}:${backgroundColor}`;
+  if (!force && lastSystemBarsKey === key) return;
+  lastSystemBarsKey = key;
+  void plugin.setSystemBars({ lightBars, backgroundColor }).catch(() => {});
 }
 
 /**
@@ -158,7 +169,7 @@ export function initNativeShell(options: InitNativeShellOptions = {}): () => voi
     });
     observer.observe(root, {
       attributes: true,
-      attributeFilter: ['data-theme', 'data-viewer-fullscreen'],
+      attributeFilter: ['data-theme', 'data-palette', 'data-viewer-fullscreen'],
     });
   }
 
@@ -407,5 +418,5 @@ export function createSharedFilesUploadCoordinator(deps: SharedUploadCoordinator
 /** Internal test helper to reset module-level rate-limiter & system-bar cache. */
 export function _resetNativeShellStateForTests(): void {
   lastHapticAt = -Infinity;
-  lastLightBars = null;
+  lastSystemBarsKey = null;
 }

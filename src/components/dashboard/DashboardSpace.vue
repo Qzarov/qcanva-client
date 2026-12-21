@@ -190,6 +190,7 @@
               tabindex="0"
               :draggable="!isCoarse"
               :data-space-item="item.key"
+              v-bind="item.origin === 'qspace' ? fileAccent(item.kind, item.id) : {}"
               :data-select-key="selectKeyOf(item)"
               :data-selected="isSelected(item) || undefined"
               v-file-info="resourceInfoOf(item)"
@@ -236,6 +237,7 @@
               :draggable="!isCoarse"
               :data-space-item="item.key"
               :data-file-kind="isMarkdown(item) ? 'markdown' : undefined"
+              v-bind="item.origin === 'qspace' ? fileAccent(item.kind, item.id) : {}"
               :data-select-key="selectKeyOf(item)"
               :data-selected="isSelected(item) || undefined"
               v-file-info="infoOf(item)"
@@ -402,6 +404,7 @@ import { confirmDialog, promptDialog } from '../../composables/appDialog';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload } from '../../composables/useExplorerGroupDnd';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
+import { useFileAccent, useRecordFileOpen } from '../../composables/useFileFrequency';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
 import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
@@ -542,6 +545,9 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+const fileAccent = useFileAccent();
+const recordFileOpen = useRecordFileOpen();
+
 const { spaces: allSpaces, load: loadSpaces } = useSpaces();
 const { status: yandexStatus, load: loadYandexStatus } = useYandexDisk();
 const { albumView, setAlbumView, isFavorite, toggleFavorite } = useExplorerLayoutPrefs();
@@ -2117,6 +2123,7 @@ async function open(item: SpaceFeedItem) {
   }
   if (isPicture(item) || isVideo(item)) {
     const media = shown.value.filter((other) => other.kind === 'file' && (isPicture(other) || isVideo(other)));
+    if (item.origin === 'qspace' && item.id) recordFileOpen('drive-file', item.id);
     emit('open-media', media.map(viewerItem), Math.max(0, media.findIndex((other) => other.key === item.key)));
     return;
   }
@@ -2133,10 +2140,11 @@ async function open(item: SpaceFeedItem) {
       });
       return;
     }
+    if (item.origin === 'qspace' && item.id) recordFileOpen('drive-file', item.id);
     emit('open-markdown', markdownViewerItem(item));
     return;
   }
-  await download(item);
+  await download(item, true);
 }
 
 const markdownViewerItem = (item: SpaceFeedItem): MarkdownViewerItem => ({
@@ -2187,7 +2195,7 @@ const viewerItem = (item: SpaceFeedItem): SpaceMediaViewerItem => {
   };
 };
 
-async function download(item: SpaceFeedItem) {
+async function download(item: SpaceFeedItem, asOpen = false) {
   try {
     if (item.origin === 'yandex') {
       const { href } = await spacesApi.yandexDownload(props.spaceId, item.sourceId!, item.path!);
@@ -2197,6 +2205,7 @@ async function download(item: SpaceFeedItem) {
       downloadMarkdownBlob(res?.markdown ?? '', safeFileName(item.name || res?.title, t('untitled')));
     } else if (item.id) {
       await downloadDriveFile(item.id, item.name);
+      if (asOpen) recordFileOpen('drive-file', item.id);
     }
   } catch (err) {
     emit('feedback', 'error', errorText(err, t('driveDownloadLinkFailed')));

@@ -226,7 +226,7 @@ function onTileDragStart(e: DragEvent, item: FeedItem): void {
     pill.className = 'sg-drag-ghost';
     pill.textContent = formatDragCountLabel(entries.length, locale.value);
     pill.style.cssText =
-      'position:fixed;top:-1000px;left:-1000px;padding:6px 12px;border-radius:999px;background:rgba(14,24,17,0.94);border:1.5px solid #44cf6e;color:#ebffeb;font:600 12px/1.2 sans-serif;pointer-events:none;z-index:9999;';
+      'position:fixed;top:-1000px;left:-1000px;padding:6px 12px;border-radius:999px;background:var(--ui-glass-bg,rgba(16,18,24,0.94));border:1.5px solid var(--ui-glass-accent-border,var(--ui-brand));color:var(--ui-text,#f4f6fa);font:600 12px/1.2 sans-serif;pointer-events:none;z-index:9999;';
     document.body.appendChild(pill);
     dragGhostEl = pill;
     try {

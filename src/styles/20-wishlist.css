@@ -431,7 +431,7 @@
     box-shadow 180ms ease;
 }
 :root[data-theme='light'] .wl-share-copy-hub {
-  box-shadow: 0 6px 20px rgba(26, 48, 31, 0.11);
+  box-shadow: var(--ui-glass-card-shadow, 0 6px 20px rgba(15, 23, 42, 0.08));
 }
 .wl-share-copy-hub--public {
   border-color: var(--ui-glass-accent-border, var(--ui-brand));
@@ -455,7 +455,7 @@
     border-color: var(--ui-glass-accent-border, var(--ui-brand));
   }
   :root[data-theme='light'] .wl-share-copy-hub:hover:not(:disabled) {
-    box-shadow: 0 10px 26px rgba(26, 48, 31, 0.16);
+    box-shadow: var(--ui-glass-shadow, 0 10px 26px rgba(15, 23, 42, 0.12));
   }
 }
 .wl-share-copy-hub:active:not(:disabled) {
@@ -686,7 +686,7 @@
     pointer-events: none;
   }
   :root[data-theme='light'] .wl-share-tabs-thumb {
-    box-shadow: 0 1px 4px rgba(26, 48, 31, 0.11);
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.11);
   }
   .wl-share-tab {
     position: relative;
