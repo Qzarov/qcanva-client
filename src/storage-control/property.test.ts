@@ -136,7 +136,8 @@ class HonestFakeHub {
   private seed = 0x20261222;
   private nextFileSeq = 0;
 
-  constructor() {
+  constructor(seed: number) {
+    this.seed = seed;
     this.devices = [
       {
         id: 'pc',
@@ -377,6 +378,15 @@ class HonestFakeHub {
     this.updateLastFullProvenance(hadFullBefore, 'external');
   }
 
+  /** An external client releases exactly this target on this device (the policy of it is stale locally). */
+  externalRelease(deviceId: string, target: StorageTarget): void {
+    const dev = this.devices.find((d) => d.id === deviceId)!;
+    if (effectiveTargetMode(dev.policy, target) === 'none') return;
+    const hadFullBefore = this.snapshotFullHolders();
+    dev.policy = applyBodyToPolicy(dev.policy, applyTargetMode(dev.policy, target, 'none'));
+    this.updateLastFullProvenance(hadFullBefore, 'external');
+  }
+
   toggleRandomDevice(): void {
     const dev = this.devices[Math.floor(this.rand() * this.devices.length)]!;
     dev.online = !dev.online;
@@ -484,8 +494,8 @@ describe('2,000 random actions property test (honest async fake hub)', () => {
     vi.useRealTimers();
   });
 
-  it('2,000 random actions without forced refreshes never leave any file without a confirmed copy', async () => {
-    const hub = new HonestFakeHub();
+  it.each([0x20261222, 0x1badf00d, 0x2c0ffee1, 0x7e57ab1e])('2,000 random actions without forced refreshes never leave any file without a confirmed copy (seed %i)', async (seed) => {
+    const hub = new HonestFakeHub(seed);
     let mapCallSeq = 0;
     let policyCallSeq = 0;
 
@@ -586,6 +596,23 @@ describe('2,000 random actions property test (honest async fake hub)', () => {
             assertExpectedRejection(r.reason);
             refusalCount += 1;
           }
+        }
+      } else if (roll < 0.50 && ctrl.rows.value.length > 0) {
+        // Another client releases a backup place right before we release this one (our policy view is stale).
+        const row = ctrl.rows.value[Math.floor(hub.rand() * ctrl.rows.value.length)]!;
+        const [dA, dB] = pickTwoDevices();
+        const target: StorageTarget = row.id === 'root_files'
+          ? { kind: 'root_files' }
+          : row.id.startsWith('album:')
+            ? { kind: 'album', targetId: row.id.slice(6) }
+            : { kind: 'folder', folderId: row.id.slice(7) };
+        hub.externalRelease(dB.id, target);
+        try {
+          await ctrl.setMode(row.id, dA.id, 'none');
+          successCount += 1;
+        } catch (err: unknown) {
+          assertExpectedRejection(err);
+          refusalCount += 1;
         }
       } else if (roll < 0.56 && ctrl.rows.value.length > 0) {
         // Same row released in ONE tick on two random devices (covers all devices)!

@@ -733,7 +733,13 @@ function createStorageControlRuntime() {
           if (!confirmed) {
             throw new StorageControlError('unknown_copies', 'Cannot verify remaining copies without a fresh storage map');
           }
-          latestRow = rows.value.find((r) => r.id === rowId);
+          // Last-resort view for a confirmed person: the last received map is NOT a fresh confirmation.
+          // It is read as if fresh only so that `last_copy` (onlyHereFiles > 0) is still refused;
+          // `unknown` is bypassed by the confirmation.
+          const lastMap = storageMapRef.value;
+          latestRow = lastMap
+            ? buildRowsWith(lastMap, policiesRef.value, failedPolicyIdsRef.value).find((r) => r.id === rowId)
+            : rows.value.find((r) => r.id === rowId);
         }
       } else {
         latestRow = rows.value.find((r) => r.id === rowId);
@@ -760,15 +766,13 @@ function createStorageControlRuntime() {
           'Timed out reading device policy',
         );
       } catch (err) {
-        // A raise never loses files: build it on the last known policy when the read fails.
-        const lastKnown = policiesRef.value[placeId];
-        if (!isRelease && lastKnown) {
-          freshPolicy = lastKnown;
-        } else if (err instanceof QueueTimeoutError) {
-          throw new StorageControlError('unknown_copies', err.message);
-        } else {
-          throw err;
+        // The PUT replaces rules as a whole, so it is built only on the policy read in this task:
+        // an older (last known) policy would write other folders back to older, lower modes.
+        if (err instanceof QueueTimeoutError) {
+          throw new StorageControlError(isRelease ? 'unknown_copies' : 'policy_unknown', err.message);
         }
+        if (!isRelease) throw new StorageControlError('policy_unknown', errorMessage(err));
+        throw err;
       }
       if (myEpoch !== accountEpoch) throw new StorageControlError('account_changed', 'Account changed');
 
@@ -793,7 +797,9 @@ function createStorageControlRuntime() {
         );
       } catch (err) {
         if (myEpoch === accountEpoch) {
-          const rejected = err instanceof ApiError && err.status >= 400 && err.status < 500;
+          // 408 and 429 are as ambiguous as a timeout: the outcome is unknown.
+          const rejected =
+            err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 408 && err.status !== 429;
           if (rejected) {
             setLocalPolicy(placeId, freshPolicy);
           } else if (isRelease) {

@@ -980,6 +980,8 @@ describe('useStorageControl', () => {
     it.each([
       ['timeout', undefined],
       ['5xx', 503],
+      ['408', 408],
+      ['429', 429],
     ])('after a PUT %s the released place stays non-counting, so the next release of another place is refused', async (_n, status) => {
       setupTwoDevices();
       const { ctrl } = mountControl();
@@ -993,6 +995,7 @@ describe('useStorageControl', () => {
       await vi.advanceTimersByTimeAsync(15_000);
       await firstExpect;
 
+      // The common queue is free (this settles without advancing any timer).
       // The PUT may still land, the hub still reports d1 as `full`: d1 must not count for d2's release.
       const second = ctrl.setMode(workRow.id, 'd2', 'none');
       await expect(second).rejects.toMatchObject({ code: 'unknown_copies' });
@@ -1021,6 +1024,50 @@ describe('useStorageControl', () => {
       expect(workRow.places.d1?.known).toBe(false);
       await expect(ctrl.setMode(workRow.id, 'd1', 'full')).resolves.toHaveProperty('undo');
       expect(ctrl.rows.value.find((r) => r.id === workRow.id)?.places.d1?.mode).toBe('full');
+    });
+
+    it('a raise is built only on the policy read in its own task: a failed or hung read refuses it with policy_unknown', async () => {
+      mocks.getDevicePolicy.mockResolvedValue(
+        makePolicy({ rules: [{ folderId: 'work', mode: 'on_demand' }], rootFiles: 'full' }),
+      );
+      const { ctrl } = mountControl();
+      await flushMicrotasks();
+      const workRow = ctrl.rows.value.find((r) => r.name === 'Work')!;
+
+      mocks.getDevicePolicy.mockRejectedValueOnce(new ApiError(503, 'policy down'));
+      await expect(ctrl.setMode(workRow.id, 'd1', 'full')).rejects.toMatchObject({ code: 'policy_unknown' });
+
+      mocks.getDevicePolicy.mockReturnValueOnce(new Promise(() => {}));
+      const hung = ctrl.setMode(workRow.id, 'd1', 'full');
+      const hungExpect = expect(hung).rejects.toMatchObject({ code: 'policy_unknown' });
+      await vi.advanceTimersByTimeAsync(15_000);
+      await hungExpect;
+      expect(mocks.setDevicePolicy).not.toHaveBeenCalled();
+    });
+
+    it('with `confirmed` and no fresh map a release still refuses last_copy from onlyHereFiles', async () => {
+      const lone = makeStorageMap({
+        folders: [
+          {
+            folderId: 'work',
+            name: 'Work',
+            files: 4,
+            bytes: 400,
+            onHubFiles: 0,
+            onHubBytes: 0,
+            singleCopyFiles: 1,
+            unsafeFiles: 1,
+            devices: [{ nodeId: 'd1', files: 4, bytes: 400, onlyHereFiles: 1 }],
+          },
+        ],
+      });
+      mocks.getStorageMap.mockResolvedValue(lone);
+      const { ctrl } = mountControl();
+      await flushMicrotasks();
+      const workRow = ctrl.rows.value.find((r) => r.name === 'Work')!;
+      mocks.getStorageMap.mockRejectedValue(new ApiError(503, 'map down'));
+      await expect(ctrl.setMode(workRow.id, 'd1', 'none', { confirmed: true })).rejects.toMatchObject({ code: 'last_copy' });
+      expect(mocks.setDevicePolicy).not.toHaveBeenCalled();
     });
   });
 });
