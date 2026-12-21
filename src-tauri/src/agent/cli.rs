@@ -17,6 +17,8 @@ pub const SETUP_TIMEOUT: Duration = Duration::from_secs(120);
 
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
 const MAX_CLI_LINE_BYTES: usize = 8 * 1024 * 1024;
+const DRAIN_BYTE_BUDGET: usize = 1024 * 1024;
+const STDIN_BYTE_BUDGET: usize = 1024 * 1024;
 const POST_EXIT_STDOUT_GRACE: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -251,24 +253,77 @@ fn parse_cli_output<T: DeserializeOwned>(
 }
 
 #[cfg(unix)]
+enum StdoutState {
+    Reading(Vec<u8>),
+    Captured(Vec<u8>),
+    TooLong,
+}
+
+#[cfg(unix)]
+fn drain_stdout_bounded<R: std::io::Read>(
+    stream: &mut R,
+    state: &mut StdoutState,
+    eof: &mut bool,
+    scratch: &mut [u8],
+    limit: Instant,
+    byte_budget: usize,
+) -> bool {
+    let mut drained: usize = 0;
+    while !*eof && drained < byte_budget && Instant::now() < limit {
+        let to_read = scratch.len().min(byte_budget - drained);
+        match stream.read(&mut scratch[..to_read]) {
+            Ok(0) => {
+                *eof = true;
+                break;
+            }
+            Ok(n) => {
+                drained += n;
+                let chunk = &scratch[..n];
+                if let StdoutState::Reading(buf) = state {
+                    if let Some(pos) = chunk.iter().position(|&b| b == b'\n') {
+                        if buf.len() + pos > MAX_CLI_LINE_BYTES {
+                            *state = StdoutState::TooLong;
+                        } else {
+                            buf.extend_from_slice(&chunk[..pos]);
+                            if buf.last() == Some(&b'\r') {
+                                buf.pop();
+                            }
+                            let line = std::mem::take(buf);
+                            *state = StdoutState::Captured(line);
+                        }
+                    } else if buf.len() + chunk.len() > MAX_CLI_LINE_BYTES {
+                        *state = StdoutState::TooLong;
+                    } else {
+                        buf.extend_from_slice(chunk);
+                    }
+                }
+                // When already Captured or TooLong, keep draining & discarding
+                // until the child exits so it never receives SIGPIPE from us.
+            }
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(err) if err.kind() == ErrorKind::WouldBlock => break,
+            Err(_) => {
+                *eof = true;
+                break;
+            }
+        }
+    }
+    drained > 0
+}
+
+#[cfg(unix)]
 fn run_cli_json<T: DeserializeOwned>(
     bin: &Path,
     args: &[&str],
     stdin_payload: Option<Vec<u8>>,
     timeout: Duration,
 ) -> Result<T, AgentError> {
-    use std::io::{Read, Write};
+    use std::io::Write;
     use std::net::Shutdown;
     use std::os::fd::OwnedFd;
     use std::os::unix::net::UnixStream;
     use std::os::unix::process::ExitStatusExt;
     use std::process::Stdio;
-
-    enum StdoutState {
-        Reading(Vec<u8>),
-        Captured(Vec<u8>),
-        TooLong,
-    }
 
     let (mut parent_stdout, child_stdout) = UnixStream::pair().map_err(|err| {
         AgentError::new("io_error", format!("failed to create stdout socket: {err}"))
@@ -311,71 +366,29 @@ fn run_cli_json<T: DeserializeOwned>(
     let mut stdout_eof = false;
     let mut scratch = [0u8; 8192];
 
-    let drain_stdout = |stream: &mut UnixStream,
-                        state: &mut StdoutState,
-                        eof: &mut bool,
-                        scratch: &mut [u8]|
-     -> bool {
-        let mut progress = false;
-        while !*eof {
-            match stream.read(scratch) {
-                Ok(0) => {
-                    *eof = true;
-                    break;
-                }
-                Ok(n) => {
-                    progress = true;
-                    let chunk = &scratch[..n];
-                    if let StdoutState::Reading(buf) = state {
-                        if let Some(pos) = chunk.iter().position(|&b| b == b'\n') {
-                            if buf.len() + pos > MAX_CLI_LINE_BYTES {
-                                *state = StdoutState::TooLong;
-                            } else {
-                                buf.extend_from_slice(&chunk[..pos]);
-                                if buf.last() == Some(&b'\r') {
-                                    buf.pop();
-                                }
-                                let line = std::mem::take(buf);
-                                *state = StdoutState::Captured(line);
-                            }
-                        } else if buf.len() + chunk.len() > MAX_CLI_LINE_BYTES {
-                            *state = StdoutState::TooLong;
-                        } else {
-                            buf.extend_from_slice(chunk);
-                        }
-                    }
-                    // When already Captured or TooLong, keep draining & discarding
-                    // until the child exits so it never receives SIGPIPE from us.
-                }
-                Err(err) if err.kind() == ErrorKind::Interrupted => continue,
-                Err(err) if err.kind() == ErrorKind::WouldBlock => break,
-                Err(_) => {
-                    *eof = true;
-                    break;
-                }
-            }
-        }
-        progress
-    };
-
     let exit_status = loop {
         let mut made_progress = false;
 
         if let Some((stream, payload, offset)) = stdin_state.as_mut() {
             let mut close_stdin = false;
-            loop {
+            let mut written_this_tick: usize = 0;
+            while written_this_tick < STDIN_BYTE_BUDGET && Instant::now() < deadline {
                 if *offset >= payload.len() {
                     let _ = stream.shutdown(Shutdown::Write);
                     close_stdin = true;
                     break;
                 }
-                match stream.write(&payload[*offset..]) {
+                let end = payload
+                    .len()
+                    .min(*offset + (STDIN_BYTE_BUDGET - written_this_tick));
+                match stream.write(&payload[*offset..end]) {
                     Ok(0) => {
                         close_stdin = true;
                         break;
                     }
                     Ok(n) => {
                         *offset += n;
+                        written_this_tick += n;
                         made_progress = true;
                     }
                     Err(err) if err.kind() == ErrorKind::Interrupted => continue,
@@ -392,11 +405,13 @@ fn run_cli_json<T: DeserializeOwned>(
             }
         }
 
-        if drain_stdout(
+        if drain_stdout_bounded(
             &mut parent_stdout,
             &mut stdout_state,
             &mut stdout_eof,
             &mut scratch,
+            deadline,
+            DRAIN_BYTE_BUDGET,
         ) {
             made_progress = true;
         }
@@ -431,28 +446,28 @@ fn run_cli_json<T: DeserializeOwned>(
     // Child has exited: drop stdin immediately so no grandchild can keep reading our payload.
     drop(stdin_state);
 
-    // Drain any bytes already buffered by the kernel before the child exited.
-    drain_stdout(
-        &mut parent_stdout,
-        &mut stdout_state,
-        &mut stdout_eof,
-        &mut scratch,
-    );
-
-    // If no complete line has arrived yet and EOF was not seen, wait up to min(remaining, 1s).
+    // Compute grace deadline right after exit; skip draining altogether if a line
+    // was already captured or the cap was already exceeded.
     let grace_deadline = deadline.min(Instant::now() + POST_EXIT_STDOUT_GRACE);
     while matches!(stdout_state, StdoutState::Reading(_)) && !stdout_eof {
-        let now = Instant::now();
-        if now >= grace_deadline {
-            break;
-        }
-        thread::sleep(POLL_INTERVAL.min(grace_deadline - now));
-        drain_stdout(
+        let made_progress = drain_stdout_bounded(
             &mut parent_stdout,
             &mut stdout_state,
             &mut stdout_eof,
             &mut scratch,
+            grace_deadline,
+            DRAIN_BYTE_BUDGET,
         );
+        if !matches!(stdout_state, StdoutState::Reading(_)) || stdout_eof {
+            break;
+        }
+        let now = Instant::now();
+        if now >= grace_deadline {
+            break;
+        }
+        if !made_progress {
+            thread::sleep(POLL_INTERVAL.min(grace_deadline - now));
+        }
     }
 
     drop(parent_stdout);
@@ -1067,5 +1082,183 @@ exit 2
         );
         let err = info_with_bin(&bin, Duration::from_secs(5)).unwrap_err();
         assert_eq!(err.code, "agent_too_old");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn drain_stdout_bounded_stops_at_byte_budget_and_deadline() {
+        let mut endless = std::io::repeat(b'x');
+        let mut state = StdoutState::Reading(Vec::new());
+        let mut eof = false;
+        let mut scratch = [0u8; 8192];
+
+        // Budget of 64 KiB stops immediately even with an infinite reader
+        let limit = Instant::now() + Duration::from_secs(5);
+        let progress = drain_stdout_bounded(
+            &mut endless,
+            &mut state,
+            &mut eof,
+            &mut scratch,
+            limit,
+            64 * 1024,
+        );
+        assert!(progress);
+        assert!(!eof);
+        match &state {
+            StdoutState::Reading(buf) => assert_eq!(buf.len(), 64 * 1024),
+            _ => panic!("expected Reading state with 64 KiB"),
+        }
+
+        // Already-expired deadline returns without reading
+        let expired = Instant::now();
+        let progress2 = drain_stdout_bounded(
+            &mut endless,
+            &mut state,
+            &mut eof,
+            &mut scratch,
+            expired,
+            64 * 1024,
+        );
+        assert!(!progress2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn endless_stdout_writer_without_newline_times_out_promptly() {
+        let dir = tempdir().unwrap();
+        let pid_file = dir.path().join("child.pid");
+        let bin = write_script(
+            dir.path(),
+            "qspace-agent",
+            &format!(
+                r#"#!/bin/sh
+echo $$ > "{}"
+exec cat /dev/zero
+"#,
+                pid_file.display()
+            ),
+        );
+        let start = Instant::now();
+        let err = info_with_bin(&bin, Duration::from_millis(200)).unwrap_err();
+        let elapsed = start.elapsed();
+        assert!(
+            err.code == "timeout" || err.code == "bad_reply",
+            "expected timeout or bad_reply, got {err:?}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "endless stdout writer hung for {elapsed:?}"
+        );
+        if let Ok(pid_str) = fs::read_to_string(&pid_file) {
+            let pid = pid_str.trim();
+            if !pid.is_empty() {
+                assert!(
+                    !Path::new(&format!("/proc/{pid}")).exists(),
+                    "child process {pid} is still alive after timeout"
+                );
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn grandchild_endless_stdout_after_json_line_returns_promptly() {
+        let dir = tempdir().unwrap();
+        let pid_file = dir.path().join("gc.pid");
+        let bin = write_script(
+            dir.path(),
+            "qspace-agent",
+            &format!(
+                r#"#!/bin/sh
+printf '{{"ok":true,"node_id":"n1","name":"PC","root":"/x","socket":"/y","started":"detached"}}\n'
+(
+  sh -c 'echo $$ > "{0}"; exec yes'
+) &
+sleep 0.03
+exit 0
+"#,
+                pid_file.display()
+            ),
+        );
+        let req = SetupRequest {
+            hub_url: "https://hub.example".into(),
+            user_token: "tok".into(),
+            root: "/x".into(),
+            name: None,
+            mode: None,
+            allow_existing: None,
+            autostart: None,
+        };
+        let start = Instant::now();
+        let res = setup_with_bin(&bin, req, Duration::from_secs(5)).unwrap();
+        let elapsed = start.elapsed();
+        assert_eq!(res.started, "detached");
+        assert!(
+            elapsed < Duration::from_secs(1),
+            "endless grandchild writer stalled return for {elapsed:?}"
+        );
+
+        // Grandchild must terminate on its own via SIGPIPE/EPIPE once parent_stdout is dropped
+        let wait_deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < wait_deadline {
+            if let Ok(pid_str) = fs::read_to_string(&pid_file) {
+                let pid = pid_str.trim();
+                if !pid.is_empty() && !Path::new(&format!("/proc/{pid}")).exists() {
+                    return;
+                }
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        if let Ok(pid_str) = fs::read_to_string(&pid_file) {
+            let pid = pid_str.trim();
+            assert!(
+                pid.is_empty() || !Path::new(&format!("/proc/{pid}")).exists(),
+                "grandchild {pid} did not terminate via SIGPIPE"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn endless_stdout_writer_does_not_starve_stdin_delivery() {
+        let dir = tempdir().unwrap();
+        let captured_stdin = dir.path().join("stdin.json");
+        let bin = write_script(
+            dir.path(),
+            "qspace-agent",
+            &format!(
+                r#"#!/bin/sh
+printf '{{"ok":true,"node_id":"n1","name":"PC","root":"/x","socket":"/y","started":"systemd","autostart":true}}\n'
+(exec yes) &
+writer_pid=$!
+cat > "{}"
+kill "$writer_pid" 2>/dev/null || true
+exit 0
+"#,
+                captured_stdin.display()
+            ),
+        );
+        let payload_root = "r".repeat(1024 * 1024);
+        let req = SetupRequest {
+            hub_url: "https://hub.example".into(),
+            user_token: "tok_secret".into(),
+            root: payload_root.clone(),
+            name: None,
+            mode: None,
+            allow_existing: None,
+            autostart: None,
+        };
+        let start = Instant::now();
+        let res = setup_with_bin(&bin, req, Duration::from_secs(5)).unwrap();
+        let elapsed = start.elapsed();
+        assert_eq!(res.started, "systemd");
+        assert!(res.autostart);
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "endless stdout writer starved stdin for {elapsed:?}"
+        );
+        let stdin_val: Value =
+            serde_json::from_str(&fs::read_to_string(&captured_stdin).unwrap()).unwrap();
+        assert_eq!(stdin_val["root"].as_str(), Some(payload_root.as_str()));
     }
 }
