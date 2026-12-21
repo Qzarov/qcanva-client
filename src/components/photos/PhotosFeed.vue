@@ -35,13 +35,19 @@ import {
   GALLERY_TILE_MAX_H,
   useExplorerLayoutPrefs,
 } from '../../composables/useExplorerLayoutPrefs';
-import { emitQSpaceHaptic, usePinchGridZoom } from '../../composables/usePinchGridZoom';
+import {
+  emitQSpaceHaptic,
+  estimateColumnsForTileHeight,
+  tileHeightForColumns,
+  usePinchGridZoom,
+} from '../../composables/usePinchGridZoom';
+import { useTouchDragSelect } from '../../composables/useTouchDragSelect';
 import {
   formatDragCountLabel,
   useExplorerGroupDnd,
 } from '../../composables/useExplorerGroupDnd';
 import { useSpaces } from '../../composables/useSpaces';
-import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
+import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
 import { COARSE_POINTER, LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { usePhotosView, type CaptionKey } from './usePhotosView';
 import {
@@ -315,19 +321,18 @@ const effectiveHeadroomHidden = computed(
 );
 
 const selectionAnchorId = ref<string | null>(null);
-const tileLongPress = useTileLongPress<FeedItem>({
-  delayMs: 420,
-  moveThresholdPx: 8,
-  onLongPress: (item) => {
-    const next = new Set(props.selected);
-    if (next.has(item.fileId)) {
-      next.delete(item.fileId);
-    } else {
-      next.add(item.fileId);
-    }
-    selectionAnchorId.value = item.fileId;
-    emit('set-selection', [...next]);
-    emitQSpaceHaptic('longPress');
+const touchDragSelect = useTouchDragSelect(scroller, {
+  itemSelector: '[data-file-id]',
+  getKey: (el) => el.dataset.fileId ?? null,
+  getOrderedKeys: () => orderedItems().map((item) => item.fileId),
+  getSelectedKeys: () => props.selected,
+  setSelectedKeys: (ids) => emit('set-selection', ids),
+  ignoreSelector: '[data-chk], .dp-tile-check, input, textarea, select, [contenteditable="true"]',
+  isBlocked: () => pinchZoom.isPinching.value || pinchZoom.isRecentlyPinched(),
+  topInsetPx: () => (effectiveHeadroomHidden.value ? 0 : TOP_BAR_H),
+  bottomInsetPx: () => (hasMultiSelect.value ? 84 : 24),
+  onAnchorSelect: (fileId) => {
+    selectionAnchorId.value = fileId;
   },
 });
 const isMarqueeActive = ref(false);
@@ -2276,18 +2281,13 @@ function onWheel(e: WheelEvent): void {
 }
 
 function estimateColumnsForTileH(tileH: number): number {
-  const effectiveW = width.value > 0 ? width.value : 360;
-  return Math.min(
-    MAX_TILES_PER_ROW,
-    Math.max(1, Math.floor((effectiveW + GALLERY_WALL_GAP) / (Math.max(1, tileH) + GALLERY_WALL_GAP) + 1e-6)),
-  );
+  return estimateColumnsForTileHeight(tileH, width.value, GALLERY_WALL_GAP, MAX_TILES_PER_ROW);
 }
 
 const pinchHudVisible = ref(false);
 const pinchHudCols = ref(2);
 let pinchHudTimer: ReturnType<typeof setTimeout> | null = null;
-let pinchStartTileH = GALLERY_TILE_DEFAULT_H;
-let pinchLastCols = 2;
+let pinchCurrentCols = 2;
 
 const pinchHudLabel = computed(() => (
   locale.value === 'ru' ? `${pinchHudCols.value} в ряд` : `${pinchHudCols.value} per row`
@@ -2302,27 +2302,27 @@ function clearPinchHudTimer(): void {
 
 const pinchZoom = usePinchGridZoom(scroller, {
   onPinchStart: () => {
-    tileLongPress.cancel();
+    touchDragSelect.cancel();
     cancelPending();
     stopMarquee?.();
     clearPinchHudTimer();
-    pinchStartTileH = Math.max(effectiveMinRowHeight.value, rowHeight.value);
-    pinchLastCols = estimateColumnsForTileH(pinchStartTileH);
-    pinchHudCols.value = pinchLastCols;
+    const startH = Math.max(effectiveMinRowHeight.value, rowHeight.value);
+    pinchCurrentCols = estimateColumnsForTileH(startH);
+    pinchHudCols.value = pinchCurrentCols;
     pinchHudVisible.value = true;
   },
-  onScale: ({ ratio }) => {
+  onStep: (direction) => {
     const minH = effectiveMinRowHeight.value;
-    const nextH = Math.max(minH, Math.min(GALLERY_TILE_MAX_H, Math.round(pinchStartTileH * ratio)));
+    const minCols = Math.max(1, estimateColumnsForTileH(GALLERY_TILE_MAX_H));
+    const maxCols = Math.max(minCols, estimateColumnsForTileH(minH));
+    const nextCols = Math.max(minCols, Math.min(maxCols, pinchCurrentCols - direction));
+    if (nextCols === pinchCurrentCols) return;
+    pinchCurrentCols = nextCols;
+    pinchHudCols.value = nextCols;
+    const nextH = tileHeightForColumns(nextCols, width.value, GALLERY_WALL_GAP, minH, GALLERY_TILE_MAX_H);
     if (nextH !== prefs.photoTileH.value) {
       prefs.setPhotoTileH(nextH);
       emit('zoom', prefs.photoTileH.value);
-    }
-    const nextCols = estimateColumnsForTileH(nextH);
-    pinchHudCols.value = nextCols;
-    if (nextCols !== pinchLastCols) {
-      pinchLastCols = nextCols;
-      emitQSpaceHaptic('tick');
     }
   },
   onPinchEnd: () => {
@@ -2767,7 +2767,7 @@ function rangeIdsBetween(fromId: string, toId: string): string[] {
 }
 
 function onTileClick(e: MouseEvent, item: FeedItem): void {
-  if (tileLongPress.consumeSwallowNextClick()) return;
+  if (touchDragSelect.consumeSwallowNextClick()) return;
   if (Date.now() - lastMarqueeTs < 180) return;
   if (pinchZoom.isRecentlyPinched()) return;
 
@@ -2836,7 +2836,6 @@ function onTileDblClick(e: MouseEvent, item: FeedItem): void {
 }
 
 function onTileContextMenu(e: MouseEvent, item: FeedItem): void {
-  tileLongPress.onContextMenu(e);
   if (e.defaultPrevented) return;
   e.preventDefault();
   if (!props.selected.has(item.fileId) && props.selected.size < 2) {
@@ -3739,10 +3738,6 @@ onBeforeUnmount(() => {
                 :aria-label="tileLabel(tl.item)"
                 :aria-pressed="current === tl.item.fileId || (showCheckmarks && selected.has(tl.item.fileId))"
                 :style="{ left: `${tl.left}px`, width: `${tl.width}px`, height: `${row.height}px` }"
-                @pointerdown="tileLongPress.onPointerDown($event, tl.item)"
-                @pointermove="tileLongPress.onPointerMove"
-                @pointerup="tileLongPress.cancel"
-                @pointercancel="tileLongPress.cancel"
                 @click="onTileClick($event, tl.item)"
                 @dblclick="onTileDblClick($event, tl.item)"
                 @contextmenu="onTileContextMenu($event, tl.item)"

@@ -92,6 +92,7 @@
           :title="group.title"
           :count="group.items.length"
           :pressed="false"
+          :selectable="false"
         />
         <div class="dash-grid" data-feed-grid="shared">
           <article

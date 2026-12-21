@@ -216,6 +216,7 @@ import { Check, ChevronLeft, ChevronRight, Download, FolderPlus, Plus, Share2, X
 import { formatFileSize } from '../../api/drive';
 import { isPhotosMock, type Album } from '../../api/photos';
 import { spacesApi } from '../../api/spaces';
+import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
 import {
@@ -712,7 +713,16 @@ function onTouchEnd(event: TouchEvent) {
  * The hub needs no Referer (its links carry their token). Put back on close.
  */
 let referrerMeta: HTMLMetaElement | null = null;
+let unregisterBack: (() => void) | null = null;
 onMounted(() => {
+  unregisterBack = registerBackHandler(() => {
+    if (albumMenuOpen.value) {
+      closeAlbumMenu(true);
+      return true;
+    }
+    close();
+    return true;
+  });
   if (typeof document === 'undefined') return;
   document.addEventListener('pointerdown', onDocAlbumPointerDown, true);
   referrerMeta = document.createElement('meta');
@@ -722,6 +732,8 @@ onMounted(() => {
   document.head.appendChild(referrerMeta);
 });
 onBeforeUnmount(() => {
+  unregisterBack?.();
+  unregisterBack = null;
   if (typeof document !== 'undefined') {
     document.removeEventListener('pointerdown', onDocAlbumPointerDown, true);
   }
@@ -937,6 +949,30 @@ onMounted(async () => {
   background: transparent;
   color: #fff;
   cursor: pointer;
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .media-viewer-icon {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .mv-album-item {
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 14px;
+  }
+  .mv-album-new-input {
+    min-height: 44px;
+    height: 44px;
+    font-size: 16px;
+  }
+  .mv-album-new-submit {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 .media-viewer-icon:hover,
 .media-viewer-icon:focus-visible { background: rgba(255, 255, 255, 0.12); }

@@ -34,6 +34,7 @@
         class="card-manage"
         :title="t('groupActions')"
         :aria-label="t('groupActions')"
+        @pointerdown.stop
         @click.stop="emit('contextmenu', $event, item)"
       >⋯</button>
     </div>
@@ -151,11 +152,13 @@ function onDragEnd(): void {
     opacity: 0;
   }
 }
-@media (max-width: 720px), (pointer: coarse) {
+@media (max-width: 768px), (pointer: coarse) {
   .dashboard-recent-card {
-    padding-right: 44px;
     -webkit-touch-callout: none;
     user-select: none;
+  }
+  .dashboard-recents-list .dashboard-recent-card {
+    padding-right: 44px;
   }
   .dashboard-recent-card .card-manage {
     opacity: 1;

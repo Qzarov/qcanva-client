@@ -36,6 +36,7 @@
         :title="t('groupActions')"
         :aria-label="t('groupActions')"
         :data-subfolder-menu="child.id"
+        @pointerdown.stop
         @click.stop="emit('contextmenu', $event, child)"
       >⋯</button>
     </div>
@@ -233,7 +234,7 @@ function onSubfolderDrop(event: DragEvent, child: SubfolderItem): void {
     opacity: 0;
   }
 }
-@media (max-width: 720px), (pointer: coarse) {
+@media (max-width: 768px), (pointer: coarse) {
   .subfolder-card {
     padding-right: 44px;
     -webkit-touch-callout: none;
