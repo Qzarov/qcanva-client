@@ -1649,7 +1649,7 @@ body.resizing * {
   }
 
   /* ===== Narrow Web & Native Android (<= 768px): Full-Width 1-Col Shell + Slide-Out Drawer (NO 50px left rail) ===== */
-  .is-android-app .explorer-sidebar [data-sidebar-collapse-btn] {
+  .explorer-sidebar [data-sidebar-collapse-btn] {
     display: none;
   }
 
