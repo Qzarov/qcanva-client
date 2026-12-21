@@ -1,8 +1,7 @@
 use std::fmt;
-use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::io::ErrorKind;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -16,7 +15,7 @@ pub const INFO_TIMEOUT: Duration = Duration::from_secs(10);
 pub const SERVICE_TIMEOUT: Duration = Duration::from_secs(60);
 pub const SETUP_TIMEOUT: Duration = Duration::from_secs(120);
 
-const POLL_INTERVAL: Duration = Duration::from_millis(10);
+const POLL_INTERVAL: Duration = Duration::from_millis(5);
 const MAX_CLI_LINE_BYTES: usize = 8 * 1024 * 1024;
 const POST_EXIT_STDOUT_GRACE: Duration = Duration::from_secs(1);
 
@@ -145,11 +144,10 @@ pub fn service_with_bin(
     run_cli_json(bin, &["service", action.as_arg(), "--json"], None, timeout)
 }
 
-enum StdoutMsg {
+enum CapturedOutput {
     Line(Vec<u8>),
-    Empty,
     TooLong,
-    IoError(String),
+    Empty,
 }
 
 fn spawn_with_retry(cmd: &mut Command) -> Result<std::process::Child, AgentError> {
@@ -176,161 +174,25 @@ fn spawn_with_retry(cmd: &mut Command) -> Result<std::process::Child, AgentError
     unreachable!()
 }
 
-fn read_first_line_bounded(pipe: std::process::ChildStdout) -> StdoutMsg {
-    let mut reader = BufReader::new(pipe);
-    let mut buf = Vec::new();
-    loop {
-        match reader.fill_buf() {
-            Ok([]) => {
-                return if buf.is_empty() {
-                    StdoutMsg::Empty
-                } else {
-                    if buf.last() == Some(&b'\r') {
-                        buf.pop();
-                    }
-                    StdoutMsg::Line(buf)
-                };
-            }
-            Ok(chunk) => {
-                if let Some(pos) = chunk.iter().position(|&b| b == b'\n') {
-                    if buf.len() + pos > MAX_CLI_LINE_BYTES {
-                        return StdoutMsg::TooLong;
-                    }
-                    buf.extend_from_slice(&chunk[..pos]);
-                    reader.consume(pos + 1);
-                    if buf.last() == Some(&b'\r') {
-                        buf.pop();
-                    }
-                    return StdoutMsg::Line(buf);
-                }
-                if buf.len() + chunk.len() > MAX_CLI_LINE_BYTES {
-                    return StdoutMsg::TooLong;
-                }
-                buf.extend_from_slice(chunk);
-                let len = chunk.len();
-                reader.consume(len);
-            }
-            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
-            Err(err) => return StdoutMsg::IoError(err.to_string()),
-        }
-    }
-}
-
-fn run_cli_json<T: DeserializeOwned>(
-    bin: &Path,
-    args: &[&str],
-    stdin_payload: Option<Vec<u8>>,
-    timeout: Duration,
+fn parse_cli_output<T: DeserializeOwned>(
+    output: CapturedOutput,
+    signal: Option<i32>,
 ) -> Result<T, AgentError> {
-    let mut cmd = Command::new(bin);
-    cmd.args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .stdin(if stdin_payload.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        });
-
-    let mut child = spawn_with_retry(&mut cmd)?;
-
-    let (stdout_tx, stdout_rx) = mpsc::channel();
-    if let Some(stdout_pipe) = child.stdout.take() {
-        thread::spawn(move || {
-            let msg = read_first_line_bounded(stdout_pipe);
-            let _ = stdout_tx.send(msg);
-        });
-    } else {
-        let _ = stdout_tx.send(StdoutMsg::Empty);
-    }
-
-    if let Some(payload) = stdin_payload
-        && let Some(mut stdin) = child.stdin.take()
-    {
-        thread::spawn(move || {
-            let _ = stdin.write_all(&payload);
-            let _ = stdin.flush();
-        });
-    }
-
-    let deadline = Instant::now() + timeout;
-    let mut stdout_msg: Option<StdoutMsg> = None;
-
-    let exit_status = loop {
-        if stdout_msg.is_none()
-            && let Ok(msg) = stdout_rx.try_recv()
-        {
-            stdout_msg = Some(msg);
-        }
-
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => {
-                let now = Instant::now();
-                if now >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(AgentError::new(
-                        "timeout",
-                        format!("qspace-agent timed out after {}ms", timeout.as_millis()),
-                    ));
-                }
-                let wait = POLL_INTERVAL.min(deadline - now);
-                if stdout_msg.is_none() {
-                    if let Ok(msg) = stdout_rx.recv_timeout(wait) {
-                        stdout_msg = Some(msg);
-                    }
-                } else {
-                    thread::sleep(wait);
-                }
-            }
-            Err(err) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(AgentError::new(
-                    "io_error",
-                    format!("failed waiting for qspace-agent: {err}"),
-                ));
-            }
-        }
-    };
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        if let Some(sig) = exit_status.signal() {
-            return Err(AgentError::new(
-                "agent_crashed",
-                format!("qspace-agent terminated by signal {sig}"),
-            ));
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = exit_status;
-
-    if stdout_msg.is_none() {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        let grace = remaining.min(POST_EXIT_STDOUT_GRACE);
-        if let Ok(msg) = stdout_rx.recv_timeout(grace) {
-            stdout_msg = Some(msg);
-        }
-    }
-
-    let stdout_bytes = match stdout_msg {
-        Some(StdoutMsg::Line(bytes)) => bytes,
-        Some(StdoutMsg::TooLong) => {
+    let bytes = match output {
+        CapturedOutput::Line(b) => b,
+        CapturedOutput::TooLong => {
             return Err(AgentError::new(
                 "bad_reply",
                 "qspace-agent output exceeded 8 MiB limit",
             ));
         }
-        Some(StdoutMsg::IoError(msg)) => {
-            return Err(AgentError::new(
-                "io_error",
-                format!("failed reading qspace-agent output: {msg}"),
-            ));
-        }
-        Some(StdoutMsg::Empty) | None => {
+        CapturedOutput::Empty => {
+            if let Some(sig) = signal {
+                return Err(AgentError::new(
+                    "agent_crashed",
+                    format!("qspace-agent terminated by signal {sig}"),
+                ));
+            }
             return Err(AgentError::new(
                 "agent_too_old",
                 "qspace-agent produced no JSON output",
@@ -338,7 +200,7 @@ fn run_cli_json<T: DeserializeOwned>(
         }
     };
 
-    let Ok(stdout_text) = String::from_utf8(stdout_bytes) else {
+    let Ok(stdout_text) = String::from_utf8(bytes) else {
         return Err(AgentError::new(
             "agent_too_old",
             "qspace-agent did not return valid UTF-8 JSON",
@@ -347,6 +209,12 @@ fn run_cli_json<T: DeserializeOwned>(
 
     let trimmed = stdout_text.trim();
     if trimmed.is_empty() {
+        if let Some(sig) = signal {
+            return Err(AgentError::new(
+                "agent_crashed",
+                format!("qspace-agent terminated by signal {sig}"),
+            ));
+        }
         return Err(AgentError::new(
             "agent_too_old",
             "qspace-agent produced no JSON output",
@@ -380,6 +248,383 @@ fn run_cli_json<T: DeserializeOwned>(
             "qspace-agent JSON response missing ok status",
         )),
     }
+}
+
+#[cfg(unix)]
+fn run_cli_json<T: DeserializeOwned>(
+    bin: &Path,
+    args: &[&str],
+    stdin_payload: Option<Vec<u8>>,
+    timeout: Duration,
+) -> Result<T, AgentError> {
+    use std::io::{Read, Write};
+    use std::net::Shutdown;
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::Stdio;
+
+    enum StdoutState {
+        Reading(Vec<u8>),
+        Captured(Vec<u8>),
+        TooLong,
+    }
+
+    let (mut parent_stdout, child_stdout) = UnixStream::pair().map_err(|err| {
+        AgentError::new("io_error", format!("failed to create stdout socket: {err}"))
+    })?;
+    parent_stdout.set_nonblocking(true).map_err(|err| {
+        AgentError::new(
+            "io_error",
+            format!("failed to set stdout nonblocking: {err}"),
+        )
+    })?;
+
+    let mut cmd = Command::new(bin);
+    cmd.args(args)
+        .stdout(Stdio::from(OwnedFd::from(child_stdout)))
+        .stderr(Stdio::null());
+
+    let mut stdin_state = if let Some(payload) = stdin_payload {
+        let (parent_stdin, child_stdin) = UnixStream::pair().map_err(|err| {
+            AgentError::new("io_error", format!("failed to create stdin socket: {err}"))
+        })?;
+        parent_stdin.set_nonblocking(true).map_err(|err| {
+            AgentError::new(
+                "io_error",
+                format!("failed to set stdin nonblocking: {err}"),
+            )
+        })?;
+        cmd.stdin(Stdio::from(OwnedFd::from(child_stdin)));
+        Some((parent_stdin, payload, 0usize))
+    } else {
+        cmd.stdin(Stdio::null());
+        None
+    };
+
+    let mut child = spawn_with_retry(&mut cmd)?;
+    // Drop Command immediately so our copies of child_stdin / child_stdout are closed.
+    drop(cmd);
+
+    let deadline = Instant::now() + timeout;
+    let mut stdout_state = StdoutState::Reading(Vec::new());
+    let mut stdout_eof = false;
+    let mut scratch = [0u8; 8192];
+
+    let drain_stdout = |stream: &mut UnixStream,
+                        state: &mut StdoutState,
+                        eof: &mut bool,
+                        scratch: &mut [u8]|
+     -> bool {
+        let mut progress = false;
+        while !*eof {
+            match stream.read(scratch) {
+                Ok(0) => {
+                    *eof = true;
+                    break;
+                }
+                Ok(n) => {
+                    progress = true;
+                    let chunk = &scratch[..n];
+                    if let StdoutState::Reading(buf) = state {
+                        if let Some(pos) = chunk.iter().position(|&b| b == b'\n') {
+                            if buf.len() + pos > MAX_CLI_LINE_BYTES {
+                                *state = StdoutState::TooLong;
+                            } else {
+                                buf.extend_from_slice(&chunk[..pos]);
+                                if buf.last() == Some(&b'\r') {
+                                    buf.pop();
+                                }
+                                let line = std::mem::take(buf);
+                                *state = StdoutState::Captured(line);
+                            }
+                        } else if buf.len() + chunk.len() > MAX_CLI_LINE_BYTES {
+                            *state = StdoutState::TooLong;
+                        } else {
+                            buf.extend_from_slice(chunk);
+                        }
+                    }
+                    // When already Captured or TooLong, keep draining & discarding
+                    // until the child exits so it never receives SIGPIPE from us.
+                }
+                Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+                Err(err) if err.kind() == ErrorKind::WouldBlock => break,
+                Err(_) => {
+                    *eof = true;
+                    break;
+                }
+            }
+        }
+        progress
+    };
+
+    let exit_status = loop {
+        let mut made_progress = false;
+
+        if let Some((stream, payload, offset)) = stdin_state.as_mut() {
+            let mut close_stdin = false;
+            loop {
+                if *offset >= payload.len() {
+                    let _ = stream.shutdown(Shutdown::Write);
+                    close_stdin = true;
+                    break;
+                }
+                match stream.write(&payload[*offset..]) {
+                    Ok(0) => {
+                        close_stdin = true;
+                        break;
+                    }
+                    Ok(n) => {
+                        *offset += n;
+                        made_progress = true;
+                    }
+                    Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+                    Err(err) if err.kind() == ErrorKind::WouldBlock => break,
+                    Err(_) => {
+                        // Early EPIPE/reset from child is not an error by itself; the reply decides.
+                        close_stdin = true;
+                        break;
+                    }
+                }
+            }
+            if close_stdin {
+                stdin_state = None;
+            }
+        }
+
+        if drain_stdout(
+            &mut parent_stdout,
+            &mut stdout_state,
+            &mut stdout_eof,
+            &mut scratch,
+        ) {
+            made_progress = true;
+        }
+
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                let now = Instant::now();
+                if now >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(AgentError::new(
+                        "timeout",
+                        format!("qspace-agent timed out after {}ms", timeout.as_millis()),
+                    ));
+                }
+                if !made_progress {
+                    thread::sleep(POLL_INTERVAL.min(deadline - now));
+                }
+            }
+            Err(err) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(AgentError::new(
+                    "io_error",
+                    format!("failed waiting for qspace-agent: {err}"),
+                ));
+            }
+        }
+    };
+
+    // Child has exited: drop stdin immediately so no grandchild can keep reading our payload.
+    drop(stdin_state);
+
+    // Drain any bytes already buffered by the kernel before the child exited.
+    drain_stdout(
+        &mut parent_stdout,
+        &mut stdout_state,
+        &mut stdout_eof,
+        &mut scratch,
+    );
+
+    // If no complete line has arrived yet and EOF was not seen, wait up to min(remaining, 1s).
+    let grace_deadline = deadline.min(Instant::now() + POST_EXIT_STDOUT_GRACE);
+    while matches!(stdout_state, StdoutState::Reading(_)) && !stdout_eof {
+        let now = Instant::now();
+        if now >= grace_deadline {
+            break;
+        }
+        thread::sleep(POLL_INTERVAL.min(grace_deadline - now));
+        drain_stdout(
+            &mut parent_stdout,
+            &mut stdout_state,
+            &mut stdout_eof,
+            &mut scratch,
+        );
+    }
+
+    drop(parent_stdout);
+
+    let captured = match stdout_state {
+        StdoutState::Captured(line) => CapturedOutput::Line(line),
+        StdoutState::TooLong => CapturedOutput::TooLong,
+        StdoutState::Reading(mut buf) => {
+            if buf.last() == Some(&b'\r') {
+                buf.pop();
+            }
+            if buf.is_empty() {
+                CapturedOutput::Empty
+            } else {
+                CapturedOutput::Line(buf)
+            }
+        }
+    };
+
+    parse_cli_output(captured, exit_status.signal())
+}
+
+// Windows support is a later phase; keep a compiling thread-based fallback.
+#[cfg(not(unix))]
+fn run_cli_json<T: DeserializeOwned>(
+    bin: &Path,
+    args: &[&str],
+    stdin_payload: Option<Vec<u8>>,
+    timeout: Duration,
+) -> Result<T, AgentError> {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+    use std::sync::mpsc::{self, RecvTimeoutError};
+
+    let mut cmd = Command::new(bin);
+    cmd.args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .stdin(if stdin_payload.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        });
+
+    let mut child = spawn_with_retry(&mut cmd)?;
+
+    let (stdout_tx, stdout_rx) = mpsc::channel();
+    if let Some(stdout_pipe) = child.stdout.take() {
+        thread::spawn(move || {
+            let mut reader = BufReader::new(stdout_pipe);
+            let mut buf = Vec::new();
+            let mut sent = false;
+            loop {
+                match reader.fill_buf() {
+                    Ok([]) => {
+                        if !sent {
+                            if buf.last() == Some(&b'\r') {
+                                buf.pop();
+                            }
+                            let msg = if buf.is_empty() {
+                                CapturedOutput::Empty
+                            } else {
+                                CapturedOutput::Line(buf)
+                            };
+                            let _ = stdout_tx.send(msg);
+                        }
+                        break;
+                    }
+                    Ok(chunk) => {
+                        let len = chunk.len();
+                        if !sent {
+                            if let Some(pos) = chunk.iter().position(|&b| b == b'\n') {
+                                if buf.len() + pos > MAX_CLI_LINE_BYTES {
+                                    let _ = stdout_tx.send(CapturedOutput::TooLong);
+                                } else {
+                                    buf.extend_from_slice(&chunk[..pos]);
+                                    if buf.last() == Some(&b'\r') {
+                                        buf.pop();
+                                    }
+                                    let _ = stdout_tx
+                                        .send(CapturedOutput::Line(std::mem::take(&mut buf)));
+                                }
+                                sent = true;
+                            } else if buf.len() + len > MAX_CLI_LINE_BYTES {
+                                buf.clear();
+                                let _ = stdout_tx.send(CapturedOutput::TooLong);
+                                sent = true;
+                            } else {
+                                buf.extend_from_slice(chunk);
+                            }
+                        }
+                        reader.consume(len);
+                    }
+                    Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+                    Err(_) => {
+                        if !sent {
+                            let _ = stdout_tx.send(CapturedOutput::Empty);
+                        }
+                        break;
+                    }
+                }
+            }
+        });
+    } else {
+        let _ = stdout_tx.send(CapturedOutput::Empty);
+    }
+
+    if let Some(payload) = stdin_payload
+        && let Some(mut stdin) = child.stdin.take()
+    {
+        thread::spawn(move || {
+            let _ = stdin.write_all(&payload);
+            let _ = stdin.flush();
+        });
+    }
+
+    let deadline = Instant::now() + timeout;
+    let mut stdout_msg: Option<CapturedOutput> = None;
+    let mut stdout_disconnected = false;
+
+    loop {
+        if stdout_msg.is_none() && !stdout_disconnected {
+            match stdout_rx.try_recv() {
+                Ok(msg) => stdout_msg = Some(msg),
+                Err(mpsc::TryRecvError::Disconnected) => stdout_disconnected = true,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+
+        match child.try_wait() {
+            Ok(Some(_status)) => break,
+            Ok(None) => {
+                let now = Instant::now();
+                if now >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(AgentError::new(
+                        "timeout",
+                        format!("qspace-agent timed out after {}ms", timeout.as_millis()),
+                    ));
+                }
+                let wait = POLL_INTERVAL.min(deadline - now);
+                if stdout_msg.is_none() && !stdout_disconnected {
+                    match stdout_rx.recv_timeout(wait) {
+                        Ok(msg) => stdout_msg = Some(msg),
+                        Err(RecvTimeoutError::Disconnected) => stdout_disconnected = true,
+                        Err(RecvTimeoutError::Timeout) => {}
+                    }
+                } else {
+                    thread::sleep(wait);
+                }
+            }
+            Err(err) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(AgentError::new(
+                    "io_error",
+                    format!("failed waiting for qspace-agent: {err}"),
+                ));
+            }
+        }
+    }
+
+    if stdout_msg.is_none() && !stdout_disconnected {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let grace = remaining.min(POST_EXIT_STDOUT_GRACE);
+        if let Ok(msg) = stdout_rx.recv_timeout(grace) {
+            stdout_msg = Some(msg);
+        }
+    }
+
+    parse_cli_output(stdout_msg.unwrap_or(CapturedOutput::Empty), None)
 }
 
 #[cfg(test)]
@@ -653,5 +898,174 @@ kill -9 $$
         );
         let err = info_with_bin(&bin, Duration::from_secs(5)).unwrap_err();
         assert_eq!(err.code, "agent_crashed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn grandchild_inherits_stdin_and_stdout_on_timeout_sees_closed_ends() {
+        let dir = tempdir().unwrap();
+        let marker = dir.path().join("gc_timeout.txt");
+        let bin = write_script(
+            dir.path(),
+            "qspace-agent",
+            &format!(
+                r#"#!/bin/sh
+(
+  trap '' PIPE
+  sleep 0.35
+  if ! printf 'probe\n' 2>/dev/null; then
+    printf 'stdout_closed\n' >> "{0}"
+  fi
+  bytes=$(dd bs=65536 count=20 2>/dev/null | wc -c)
+  printf 'stdin_eof:%s\n' "$bytes" >> "{0}"
+) &
+exec sleep 5
+"#,
+                marker.display()
+            ),
+        );
+        let req = SetupRequest {
+            hub_url: "https://hub.example".into(),
+            user_token: "tok_secret".into(),
+            root: "a".repeat(1024 * 1024),
+            name: None,
+            mode: None,
+            allow_existing: None,
+            autostart: None,
+        };
+        let start = Instant::now();
+        let err = setup_with_bin(&bin, req, Duration::from_millis(150)).unwrap_err();
+        assert_eq!(err.code, "timeout");
+        assert!(start.elapsed() < Duration::from_secs(1));
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let content = loop {
+            if let Ok(s) = fs::read_to_string(&marker)
+                && s.contains("stdin_eof:")
+            {
+                break s;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "grandchild never observed closed descriptors; marker={:?}",
+                fs::read_to_string(&marker)
+            );
+            thread::sleep(Duration::from_millis(20));
+        };
+        assert!(
+            content.contains("stdout_closed"),
+            "parent kept stdout open after timeout: {content}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn grandchild_inherits_stdin_and_stdout_on_early_exit_sees_closed_ends() {
+        let dir = tempdir().unwrap();
+        let marker = dir.path().join("gc_early.txt");
+        let bin = write_script(
+            dir.path(),
+            "qspace-agent",
+            &format!(
+                r#"#!/bin/sh
+(
+  trap '' PIPE
+  sleep 0.25
+  if ! printf 'probe\n' 2>/dev/null; then
+    printf 'stdout_closed\n' >> "{0}"
+  fi
+  bytes=$(dd bs=65536 count=20 2>/dev/null | wc -c)
+  printf 'stdin_eof:%s\n' "$bytes" >> "{0}"
+) &
+printf '{{"ok":true,"node_id":"n1","name":"PC","root":"/x","socket":"/y","started":"detached"}}\n'
+exit 0
+"#,
+                marker.display()
+            ),
+        );
+        let req = SetupRequest {
+            hub_url: "https://hub.example".into(),
+            user_token: "tok_secret".into(),
+            root: "a".repeat(1024 * 1024),
+            name: None,
+            mode: None,
+            allow_existing: None,
+            autostart: None,
+        };
+        let start = Instant::now();
+        let res = setup_with_bin(&bin, req, Duration::from_secs(5)).unwrap();
+        assert_eq!(res.started, "detached");
+        assert!(start.elapsed() < Duration::from_secs(1));
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let content = loop {
+            if let Ok(s) = fs::read_to_string(&marker)
+                && s.contains("stdin_eof:")
+            {
+                break s;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "grandchild never observed closed descriptors; marker={:?}",
+                fs::read_to_string(&marker)
+            );
+            thread::sleep(Duration::from_millis(20));
+        };
+        assert!(
+            content.contains("stdout_closed"),
+            "parent kept stdout open after early exit: {content}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn json_line_followed_by_more_output_and_nonzero_exit_is_parsed() {
+        let dir = tempdir().unwrap();
+        let bin = write_script(
+            dir.path(),
+            "qspace-agent",
+            r#"#!/bin/sh
+printf '{"ok":true,"version":"0.4.0","configured":false,"signed_in":false,"autostart":false,"running":false}\n'
+dd if=/dev/zero bs=4096 count=64 2>/dev/null | tr '\0' 'x'
+printf '\n'
+exit 1
+"#,
+        );
+        let res = info_with_bin(&bin, Duration::from_secs(5)).unwrap();
+        assert_eq!(res.version, "0.4.0");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn overlong_stdout_without_newline_returns_bad_reply() {
+        let dir = tempdir().unwrap();
+        let bin = write_script(
+            dir.path(),
+            "qspace-agent",
+            r#"#!/bin/sh
+dd if=/dev/zero bs=65536 count=132 2>/dev/null | tr '\0' 'a'
+exit 0
+"#,
+        );
+        let err = info_with_bin(&bin, Duration::from_secs(5)).unwrap_err();
+        assert_eq!(err.code, "bad_reply");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn multiline_non_json_stdout_returns_agent_too_old() {
+        let dir = tempdir().unwrap();
+        let bin = write_script(
+            dir.path(),
+            "qspace-agent",
+            r#"#!/bin/sh
+printf 'usage: qspace-agent <cmd>\n'
+dd if=/dev/zero bs=4096 count=64 2>/dev/null | tr '\0' 'u'
+printf '\n'
+exit 2
+"#,
+        );
+        let err = info_with_bin(&bin, Duration::from_secs(5)).unwrap_err();
+        assert_eq!(err.code, "agent_too_old");
     }
 }
