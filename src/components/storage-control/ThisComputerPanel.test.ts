@@ -187,6 +187,27 @@ describe('ThisComputerPanel', () => {
     expect(h.logout).toHaveBeenCalledTimes(1);
   });
 
+  it('the disconnect dialog focuses «Отмена», and closing returns the focus to the menu button', async () => {
+    const w = mountPanel();
+    await w.find('[data-pc-menu-btn]').trigger('click');
+    await w.find('[data-pc-disconnect]').trigger('click');
+    await flushPromises();
+    expect(document.activeElement).toBe(w.find('[data-pc-disconnect-cancel]').element);
+    await w.find('[data-pc-disconnect-cancel]').trigger('click');
+    await flushPromises();
+    expect(document.activeElement).toBe(w.find('[data-pc-menu-btn]').element);
+  });
+
+  it('a guard stop that is replaced by another one remounts the notice', async () => {
+    const pause = ref({ id: 'A', code: 'local_files_missing', restorable: true, files: 1, of: 2 });
+    node.current = makeNode({ state: ref('guard_stop'), pause });
+    const w = mountPanel();
+    const first = w.find('[data-guard-stop]').element;
+    pause.value = { id: 'B', code: 'local_files_missing', restorable: true, files: 1, of: 2 };
+    await flushPromises();
+    expect(w.find('[data-guard-stop]').element).not.toBe(first);
+  });
+
   it('failure of an action is shown', async () => {
     h.request.mockRejectedValueOnce(new Error('boom'));
     const w = mountPanel();

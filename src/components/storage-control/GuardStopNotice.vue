@@ -80,13 +80,14 @@ const body = computed(() => {
 
 const showRestore = computed(() =>
   canAct.value && props.pause.restorable && (kind.value === 'missing' || kind.value === 'root_empty'));
-const showReconcile = computed(() => canAct.value && kind.value === 'root_older');
+const showReconcile = computed(() => canAct.value && props.pause.restorable && kind.value === 'root_older');
 const showHoldDelete = computed(() =>
   canAct.value && (kind.value === 'missing' || kind.value === 'changed' || (kind.value === 'root_empty' && props.pause.restorable)));
 const showHoldRemoveLocal = computed(() => canAct.value && kind.value === 'hub_deletes_many');
 const showCheckSite = computed(() => kind.value === 'hub_deletes_many');
 const showCheckFolder = computed(() => own.value && kind.value !== 'hub_deletes_many' && kind.value !== 'root_older');
-const showRecheck = computed(() => kind.value === 'root_empty' || kind.value === 'root_changed' || kind.value === 'other');
+const showRecheck = computed(() => kind.value === 'root_empty' || kind.value === 'root_changed' || kind.value === 'other'
+  || (kind.value === 'root_older' && !props.pause.restorable));
 const holdLabel = computed(() => (kind.value === 'changed' ? t('qcHoldApply') : t('qcHoldDelete')));
 
 async function run(action: () => Promise<unknown>, after: 'refresh' | 'none' = 'refresh') {
@@ -109,19 +110,28 @@ async function run(action: () => Promise<unknown>, after: 'refresh' | 'none' = '
   }
 }
 
+/** «Вернуть файлы» and «Сверить с сервером» are the same service command; the service picks the mode by the stop code. */
 function restore() {
   const pid = id.value;
   if (!canAct.value || !pid) return;
   void run(() => bridge.restoreMissing(pid));
 }
-function reconcile() {
-  const pid = id.value;
-  if (!canAct.value || !pid) return;
-  void run(() => bridge.restoreMissing(pid));
+/** The id of the stop the person was looking at when the hold began. */
+const heldId = ref<string | null>(null);
+function holdStarted() {
+  heldId.value = id.value;
 }
-function confirmed() {
+async function confirmed() {
   const pid = id.value;
+  const seen = heldId.value;
+  heldId.value = null;
   if (!canAct.value || !pid) return;
+  if (seen !== pid) {
+    // The stop changed while the button was held: the confirmation was for another one.
+    message.value = t('qcStale');
+    await node.refresh();
+    return;
+  }
   void run(() => bridge.resumeConfirmed(pid));
 }
 function openFolder() {
@@ -149,7 +159,7 @@ function recheck() {
         <button v-if="showRestore" type="button" class="btn primary" data-act="restore" :disabled="busy" @click="restore">
           {{ t('qcActRestore') }}
         </button>
-        <button v-if="showReconcile" type="button" class="btn primary" data-act="reconcile" :disabled="busy" @click="reconcile">
+        <button v-if="showReconcile" type="button" class="btn primary" data-act="reconcile" :disabled="busy" @click="restore">
           {{ t('qcActReconcile') }}
         </button>
         <router-link v-if="showCheckSite" to="/drive" class="btn" data-act="check-site">
@@ -166,6 +176,7 @@ function recheck() {
           :label="holdLabel"
           :disabled="busy"
           data-act="hold-delete"
+          @start="holdStarted"
           @confirm="confirmed"
         />
         <HoldToConfirm
@@ -173,6 +184,7 @@ function recheck() {
           :label="t('qcHoldRemoveLocal')"
           :disabled="busy"
           data-act="hold-remove-local"
+          @start="holdStarted"
           @confirm="confirmed"
         />
       </div>

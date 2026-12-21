@@ -70,6 +70,17 @@ describe('CleanupMode', () => {
     expect((w.find('[data-cleanup-minutes="15"]').element as HTMLInputElement).checked).toBe(true);
   });
 
+  it('the switch has no aria-expanded, says the current stop is not lifted, and is neutral while off', async () => {
+    const w = mount(CleanupMode);
+    const sw = w.find('[data-cleanup-switch]');
+    expect(sw.attributes('aria-expanded')).toBeUndefined();
+    await sw.trigger('click');
+    expect(w.find('[data-cleanup-note]').text()).toBe('Текущую остановку режим не снимает.');
+    const src = (await import('./CleanupMode.vue?raw')).default as string;
+    const off = /\.sw-track \{[^}]*\}/.exec(src)![0] + /\.sw-knob \{[^}]*\}/.exec(src)![0];
+    expect(off).not.toContain('--ui-danger');
+  });
+
   it('does not turn on without the hold, and a click does nothing', async () => {
     const w = mount(CleanupMode);
     await w.find('[data-cleanup-switch]').trigger('click');

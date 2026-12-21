@@ -115,4 +115,40 @@ describe('HoldToConfirm', () => {
     vi.advanceTimersByTime(3000);
     expect(w.emitted('confirm')).toBeUndefined();
   });
+
+  it('does not confirm when the button became disabled during the hold', async () => {
+    const w = mountHold();
+    await w.trigger('pointerdown');
+    vi.advanceTimersByTime(800);
+    await w.setProps({ disabled: true });
+    vi.advanceTimersByTime(1000);
+    expect(w.emitted('confirm')).toBeUndefined();
+    w.unmount();
+  });
+
+  it('emits start when a hold begins', async () => {
+    const w = mountHold();
+    await w.trigger('pointerdown');
+    expect(w.emitted('start')).toHaveLength(1);
+    w.unmount();
+  });
+
+  it('takes the pointer and cancels when a touch moves off the button', async () => {
+    const w = mountHold();
+    const el = w.element as HTMLElement;
+    const capture = vi.fn();
+    (el as unknown as { setPointerCapture: unknown }).setPointerCapture = capture;
+    el.getBoundingClientRect = () => ({ left: 10, right: 110, top: 10, bottom: 50, width: 100, height: 40, x: 10, y: 10, toJSON() {} }) as DOMRect;
+    await w.trigger('pointerdown', { pointerId: 7 });
+    expect(capture).toHaveBeenCalled();
+    el.dispatchEvent(new MouseEvent('pointermove', { clientX: 50, clientY: 30 }));
+    await w.vm.$nextTick();
+    expect(w.attributes('data-holding')).toBe('true');
+    el.dispatchEvent(new MouseEvent('pointermove', { clientX: 300, clientY: 30 }));
+    await w.vm.$nextTick();
+    expect(w.attributes('data-holding')).toBe('false');
+    vi.advanceTimersByTime(3000);
+    expect(w.emitted('confirm')).toBeUndefined();
+    w.unmount();
+  });
 });

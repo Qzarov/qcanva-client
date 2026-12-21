@@ -13,6 +13,8 @@ const props = defineProps<{
   quota: StorageQuota | null;
   /** `?focus=<kind>:<id>`: scrolls to this row and focuses it. */
   focusTarget?: string | null;
+  /** Place of this computer (by the local node id), even when it is not confirmed as own. */
+  thisId?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -26,9 +28,11 @@ const esc = (s: string): string => (typeof CSS !== 'undefined' && CSS.escape ? C
 
 const selectedPlaceId = ref<string | null>(null);
 const effectiveSelected = computed(() => {
-  const ids = props.places.filter((p) => p.id !== HUB_PLACE_ID).map((p) => p.id);
+  // Q Hub is a choice too: on a narrow screen it is the only way to see its state.
+  const ids = props.places.map((p) => p.id);
   if (selectedPlaceId.value && ids.includes(selectedPlaceId.value)) return selectedPlaceId.value;
-  return props.places.find((p) => p.isThisDevice)?.id ?? ids[0] ?? null;
+  return props.places.find((p) => p.isThisDevice || p.id === props.thisId)?.id
+    ?? props.places.find((p) => p.id !== HUB_PLACE_ID)?.id ?? ids[0] ?? null;
 });
 
 const gridStyle = computed(() => ({ '--cols': String(props.places.length) }));
@@ -110,7 +114,7 @@ deviceButton: (placeId: string) =>
   <div class="tbl-wrap">
     <div class="chips" role="group" :aria-label="t('qcDevicePicker')" data-device-chips>
       <button
-        v-for="p in places.filter((x) => x.id !== HUB_PLACE_ID)"
+        v-for="p in places"
         :key="p.id"
         type="button"
         class="chip"
@@ -136,14 +140,14 @@ deviceButton: (placeId: string) =>
           <button type="button" class="dev" :data-device-btn="p.id" aria-haspopup="dialog" @click="emit('device', { placeId: p.id })">
             <component :is="placeIcon(p)" :size="18" aria-hidden="true" />
             <b>{{ p.name }}</b>
-            <small v-if="p.isThisDevice" data-this-device-tag>{{ t('qcThisDevice') }}</small>
+            <small v-if="p.isThisDevice || p.id === thisId" data-this-device-tag>{{ t('qcThisDevice') }}</small>
             <small v-else-if="p.id === HUB_PLACE_ID && quota" data-quota>{{ t('qcQuotaUsed').replace('{used}', formatBytes(quota.usedBytes)).replace('{limit}', formatBytes(quota.limitBytes)) }}</small>
             <small v-else :class="p.online ? 'on' : 'off'">{{ p.online ? t('qcOnlineShort') : t('qcOfflineShort') }}</small>
           </button>
         </div>
       </div>
 
-      <div v-for="row in rows" :key="row.id" class="r" role="row" :data-row="row.id">
+      <div v-for="row in rows" :key="row.id" class="r" :class="{ empty: row.files === 0 }" role="row" :data-row="row.id" :data-empty="row.files === 0 ? 'true' : undefined">
         <div class="c name" role="rowheader">
           <component :is="row.kind === 'album' ? Images : Folder" :size="18" aria-hidden="true" class="ico" />
           <span class="nm" tabindex="-1" :data-row-name="row.id">
@@ -162,7 +166,7 @@ deviceButton: (placeId: string) =>
           :class="{ sel: p.id === effectiveSelected, hub: p.id === HUB_PLACE_ID }"
           role="cell"
         >
-          <span v-if="p.id === HUB_PLACE_ID" class="tok ro" :class="cellClass(row, p)" :aria-label="cellAria(row, p)" data-hub-cell>
+          <span v-if="p.id === HUB_PLACE_ID" class="tok ro" :class="cellClass(row, p)" data-hub-cell>
             <span class="l">{{ cellLabel(row, p) }}</span>
           </span>
           <button
@@ -185,7 +189,7 @@ deviceButton: (placeId: string) =>
 </template>
 
 <style scoped>
-.tbl-wrap { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.tbl-wrap { display: flex; flex-direction: column; gap: 10px; /* zero intrinsic width, full available width: a wide table scrolls in its own box and never widens the page grid */ width: 0; min-width: 100%; }
 .chips { display: none; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 12px; border-radius: 20px; border: 1px solid var(--ui-border); background: transparent; color: var(--ui-text); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
 .chip[aria-pressed='true'] { background: var(--ui-glass-accent-bg, var(--ui-surface-subtle)); border-color: var(--ui-glass-accent-border, var(--ui-text)); }
@@ -200,9 +204,10 @@ deviceButton: (placeId: string) =>
 .nm { display: flex; flex-direction: column; min-width: 0; border-radius: 4px; }
 .nm b { font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nm small { font-size: 12px; color: var(--ui-text-muted); font-variant-numeric: tabular-nums; }
+.r.empty .nm b, .r.empty .nm small, .r.empty .tok { color: var(--ui-text-muted); opacity: 0.7; }
 .one { color: var(--ui-warning-foreground, var(--ui-warning)); }
 .dev { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-height: 40px; padding: 4px 6px; border: 0; border-radius: var(--radius-sm, 8px); background: none; color: var(--ui-text); font: inherit; text-align: left; cursor: pointer; max-width: 100%; }
-.dev b { font-size: 13.5px; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev b { font-size: 13.5px; font-weight: 600; max-width: 100%; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; line-height: 1.25; }
 .dev small { font-size: 12px; color: var(--ui-text-muted); }
 .dev small.off { color: var(--ui-warning-foreground, var(--ui-warning)); }
 .tok { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 8px; border: 1px solid transparent; border-radius: var(--radius-sm, 8px); background: none; color: var(--ui-text); font: inherit; font-size: 13.5px; cursor: pointer; font-variant-numeric: tabular-nums; }
@@ -217,7 +222,6 @@ deviceButton: (placeId: string) =>
   .chips { display: flex; }
   .r { grid-template-columns: minmax(150px, 1fr) minmax(120px, 0.8fr); }
   .c:not(.name):not(.sel) { display: none; }
-  .hd .c.hub, .c.hub { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .v i { transition: none; }

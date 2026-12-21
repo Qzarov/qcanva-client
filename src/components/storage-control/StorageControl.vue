@@ -33,9 +33,18 @@ const focusTarget = computed(() => {
   return typeof q === 'string' && q ? q : null;
 });
 
-const thisPlace = computed(() => sc.places.value.find((p) => p.isThisDevice) ?? null);
-/** Rules of «this computer» (ownership, free space, preview) apply only inside the desktop app. */
-const thisComputerId = computed(() => (desktop ? thisPlace.value?.id ?? null : null));
+/**
+ * «This computer» comes from the local node id, not from the hook's `isThisDevice`: the hook sets that only
+ * for a service confirmed as own, but the ownership rules must hold exactly when it is not.
+ */
+const thisComputerId = computed(() => {
+  if (!desktop) return null;
+  const nodeId = node.nodeId.value ?? node.info.value?.node_id ?? null;
+  if (nodeId && sc.places.value.some((p) => p.id === nodeId)) return nodeId;
+  return sc.places.value.find((p) => p.isThisDevice)?.id ?? null;
+});
+/** Rows with nothing in them are not worth a line (the files in the disk root, when there are none). */
+const visibleRows = computed(() => sc.rows.value.filter((r) => !(r.kind === 'root_files' && r.files === 0)));
 
 const wantBytes = computed(() => {
   const id = thisComputerId.value;
@@ -125,6 +134,7 @@ interface Confirm {
 }
 const confirm = ref<Confirm | null>(null);
 const busy = ref(false);
+const cancelBtn = ref<HTMLButtonElement | null>(null);
 
 function rowTitle(row: StorageRow): string {
   return row.kind === 'root_files' ? t('cupRootFiles') : row.name;
@@ -137,8 +147,8 @@ function say(text: string) {
 async function apply(rowId: string, placeId: string, mode: DriveStorageMode, confirmed: boolean) {
   if (busy.value) return;
   const p = sc.places.value.find((x) => x.id === placeId);
-  // A release is never offered or executed on this computer unless the service is confirmed as own.
-  if (p?.isThisDevice && desktop && mode !== 'full' && node.ownership.value !== 'own') {
+  // Nothing below «Хранится» is applied on this computer unless the service is confirmed as own.
+  if (placeId === thisComputerId.value && mode !== 'full' && node.ownership.value !== 'own') {
     say(t('qcOptNotOwn'));
     return;
   }
@@ -186,7 +196,9 @@ function onChoose(payload: { mode: DriveStorageMode; check: CanReleaseResult | n
   if (!p || p.kind !== 'cell') return;
   const { rowId, placeId } = p;
   const { mode, check } = payload;
-  closePop(true);
+  const asks = Boolean(check && (check.ok === 'warn' || (check.ok === false && check.why === 'unknown')));
+  // When a question follows, the focus must not go back to the cell under the dialog.
+  closePop(!asks);
   if (check && check.ok === 'warn') {
     confirm.value = { rowId, placeId, mode, kind: 'warn', offline: check.offline };
     return;
@@ -211,6 +223,9 @@ function confirmGo() {
   void apply(c.rowId, c.placeId, c.mode, c.kind === 'unknown');
   void nextTick(() => table.value?.cellButton(c.rowId, c.placeId)?.focus());
 }
+watch(confirm, (c) => {
+  if (c) void nextTick().then(() => nextTick()).then(() => cancelBtn.value?.focus());
+});
 const confirmText = computed(() => {
   const c = confirm.value;
   if (!c) return '';
@@ -248,11 +263,12 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
         {{ t('qcMapError') }}: {{ sc.error.value }}
         <button type="button" class="btn" @click="sc.refresh()">{{ t('tryAgainNote') }}</button>
       </div>
-      <div v-else-if="!sc.rows.value.length" class="state" data-sc-empty>{{ t('qcMapEmpty') }}</div>
+      <div v-else-if="!visibleRows.length" class="state" data-sc-empty>{{ t('qcMapEmpty') }}</div>
       <StorageTable
         v-else
         ref="table"
-        :rows="sc.rows.value"
+        :rows="visibleRows"
+        :this-id="thisComputerId"
         :places="sc.places.value"
         :quota="sc.quota.value"
         :focus-target="focusTarget"
@@ -292,7 +308,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
         <p class="dlg-s">{{ confirmRowPlace }}</p>
         <p class="dlg-t" data-sc-confirm-text>{{ confirmText }}</p>
         <div class="dlg-a">
-          <button type="button" class="btn" data-sc-confirm-cancel autofocus @click="closeConfirm">{{ t('qcConfirmCancel') }}</button>
+          <button ref="cancelBtn" type="button" class="btn" data-sc-confirm-cancel @click="closeConfirm">{{ t('qcConfirmCancel') }}</button>
           <button type="button" class="btn danger" data-sc-confirm-go @click="confirmGo">{{ t('qcConfirmGo') }}</button>
         </div>
       </div>
@@ -301,7 +317,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
 </template>
 
 <style scoped>
-.sc { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.sc { display: flex; flex-direction: column; gap: 20px; min-width: 0; max-width: 100%; }
 .map { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .map-h { margin: 0; font-size: 16px; font-weight: 600; }
 .hint, .keep { margin: 0; font-size: 13px; color: var(--ui-text-muted); line-height: 1.45; }

@@ -61,6 +61,10 @@ const options = computed<Option[]>(() => {
         check: null,
       };
     }
+    // Nothing below «Хранится» on this computer unless its service is confirmed as own.
+    if (!own) {
+      return { mode, title: t(titleKey), hint: t('qcOptNotOwn'), disabled: true, check: null };
+    }
     // Anything below «Хранится» drops copied files from this place: that is a release.
     const releases = haveFiles.value > 0 || cell.value?.haveFiles === null;
     const check = releases ? canRelease(props.row, props.place.id) : null;
@@ -69,9 +73,6 @@ const options = computed<Option[]>(() => {
     if (check && check.ok === false && check.why === 'last_copy') {
       disabled = true;
       hint = t('qcOptLast');
-    } else if (releases && !own) {
-      disabled = true;
-      hint = t('qcOptNotOwn');
     } else if (releases && haveBytes.value > 0) {
       hint = t(mode === 'on_demand' ? 'qcOptOnDemandFrees' : 'qcOptHiddenFrees').replace('{size}', formatBytes(haveBytes.value));
     } else {

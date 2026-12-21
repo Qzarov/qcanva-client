@@ -111,7 +111,6 @@ function confirmOn() {
       class="sw"
       role="switch"
       :aria-checked="active"
-      :aria-expanded="open"
       :disabled="busy"
       data-cleanup-switch
       @click="onSwitch"
@@ -122,6 +121,7 @@ function confirmOn() {
 
     <div v-if="open && !active" class="panel" data-cleanup-panel>
       <p class="warn" data-cleanup-text>{{ t('qcClText') }}</p>
+      <p class="hint" data-cleanup-note>{{ t('qcClNote') }}</p>
       <fieldset class="durs">
         <legend>{{ t('qcClDuration') }}</legend>
         <label v-for="d in DURATIONS" :key="d.minutes" class="dur">
@@ -156,11 +156,11 @@ function confirmOn() {
   display: inline-flex; align-items: center; gap: 12px; align-self: flex-start;
   min-height: 40px; padding: 4px 0; background: none; border: 0; color: var(--ui-text); font: inherit; cursor: pointer;
 }
-.sw-track { width: 40px; height: 22px; border-radius: 11px; border: 1px solid var(--ui-danger); background: transparent; position: relative; flex: none; }
-.sw-knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--ui-danger); transition: transform 140ms ease; }
-.sw[aria-checked='true'] .sw-track { background: var(--ui-danger); }
-.sw[aria-checked='true'] .sw-knob { transform: translateX(18px); background: #fff; }
-.panel { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: var(--radius-md, 12px); border: 1px solid var(--ui-danger); background: var(--ui-danger-soft); }
+.sw-track { width: 40px; height: 22px; border-radius: 11px; border: 1px solid var(--ui-border); background: transparent; position: relative; flex: none; }
+.sw-knob { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--ui-text-muted); transition: transform 140ms ease, background-color 140ms ease; }
+.sw[aria-checked='true'] .sw-track { background: var(--ui-danger); border-color: var(--ui-danger); }
+.sw[aria-checked='true'] .sw-knob { transform: translateX(18px); background: var(--ui-danger-on, #fff); }
+.panel { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: var(--radius-md, 12px); border: 1px solid var(--ui-border); background: var(--ui-surface-subtle); }
 .warn { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--ui-text); }
 .durs { display: flex; gap: 16px; flex-wrap: wrap; border: 0; margin: 0; padding: 0; }
 .durs legend { font-size: 13px; color: var(--ui-text-muted); margin-bottom: 6px; padding: 0; }

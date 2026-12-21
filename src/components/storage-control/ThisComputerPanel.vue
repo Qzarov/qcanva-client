@@ -26,6 +26,7 @@ const disconnectOpen = ref(false);
 const autostart = ref<boolean | null>(null);
 const menuBtn = ref<HTMLButtonElement | null>(null);
 const menuEl = ref<HTMLElement | null>(null);
+const cancelBtn = ref<HTMLButtonElement | null>(null);
 
 const state = node.state;
 const own = computed(() => node.ownership.value === 'own');
@@ -130,6 +131,8 @@ async function toggleAutostart() {
 function askDisconnect() {
   closeMenu(false);
   disconnectOpen.value = true;
+  // The safe choice gets the focus; the modal itself does not manage it.
+  void nextTick().then(() => nextTick()).then(() => cancelBtn.value?.focus());
 }
 function closeDisconnect() {
   disconnectOpen.value = false;
@@ -138,6 +141,7 @@ function closeDisconnect() {
 async function disconnect() {
   disconnectOpen.value = false;
   await act(() => bridge.logout());
+  void nextTick(() => menuBtn.value?.focus());
 }
 
 function closeMenu(restoreFocus: boolean) {
@@ -243,6 +247,7 @@ watch(() => node.info.value?.autostart, (v) => { if (autostart.value === null &&
 
     <GuardStopNotice
       v-if="state === 'guard_stop' && node.pause.value"
+      :key="`${node.pause.value.id ?? ''}|${node.pause.value.code}`"
       :pause="node.pause.value"
       :ownership="node.ownership.value"
       :root="root"
@@ -269,7 +274,7 @@ watch(() => node.info.value?.autostart, (v) => { if (autostart.value === null &&
         <h2 class="dlg-h">{{ t('qcPcDisconnectTitle') }}</h2>
         <p class="dlg-t">{{ t('qcPcDisconnectText').replace('{root}', root ?? '') }}</p>
         <div class="dlg-a">
-          <button type="button" class="btn" data-pc-disconnect-cancel @click="closeDisconnect">{{ t('qcConfirmCancel') }}</button>
+          <button ref="cancelBtn" type="button" class="btn" data-pc-disconnect-cancel @click="closeDisconnect">{{ t('qcConfirmCancel') }}</button>
           <button type="button" class="btn primary" data-pc-disconnect-go @click="disconnect">{{ t('qcPcDisconnectGo') }}</button>
         </div>
       </div>
@@ -278,7 +283,7 @@ watch(() => node.info.value?.autostart, (v) => { if (autostart.value === null &&
 </template>
 
 <style scoped>
-.pc { display: flex; flex-direction: column; gap: 14px; padding: 16px; border-radius: var(--radius-md, 12px); border: 1px solid var(--ui-border); background: var(--ui-surface-subtle); }
+.pc { min-width: 0; max-width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 16px; border-radius: var(--radius-md, 12px); border: 1px solid var(--ui-border); background: var(--ui-surface-subtle); }
 .pc-top { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
 .pc-icon { flex: none; margin-top: 2px; color: var(--ui-text-muted); }
 .pc-title { flex: 1 1 240px; min-width: 0; }

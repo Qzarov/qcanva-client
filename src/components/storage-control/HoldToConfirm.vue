@@ -10,7 +10,7 @@ const props = withDefaults(defineProps<{
   danger?: boolean;
 }>(), { duration: 1600, disabled: false, danger: true });
 
-const emit = defineEmits<{ confirm: [] }>();
+const emit = defineEmits<{ confirm: []; start: [] }>();
 
 const holding = ref(false);
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -27,10 +27,13 @@ function clearTimer() {
 function start() {
   if (props.disabled || holding.value) return;
   holding.value = true;
+  emit('start');
   timer = setTimeout(() => {
     timer = null;
     holding.value = false;
     heldKey = null;
+    // The button may have been disabled during the hold (a request started meanwhile): then nothing is confirmed.
+    if (props.disabled) return;
     emit('confirm');
   }, props.duration);
 }
@@ -43,7 +46,21 @@ function cancel() {
 
 function onPointerDown(e: PointerEvent) {
   if (e.button !== undefined && e.button !== 0) return;
+  // Touch has no pointerleave while the finger is down; keep the stream on the button and check the bounds by hand.
+  try {
+    (e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId);
+  } catch {
+    // Capture is an extra; the hold works without it.
+  }
   start();
+}
+
+function onPointerMove(e: PointerEvent) {
+  if (!holding.value || heldKey !== null) return;
+  const el = e.currentTarget as HTMLElement | null;
+  const r = el?.getBoundingClientRect();
+  if (!r || (r.width === 0 && r.height === 0)) return;
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) cancel();
 }
 
 function onKeyDown(e: KeyboardEvent) {
@@ -89,6 +106,7 @@ onBeforeUnmount(() => {
     @pointerup="cancel"
     @pointercancel="cancel"
     @pointerleave="cancel"
+    @pointermove="onPointerMove"
     @contextmenu.prevent
     @keydown="onKeyDown"
     @keyup="onKeyUp"

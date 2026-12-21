@@ -74,7 +74,7 @@ function setData() {
 
 function makeNode(over: Record<string, unknown> = {}) {
   return {
-    state: ref('synced'), ownership: ref('own'), info: ref({ root: '/r', autostart: true }),
+    state: ref('synced'), ownership: ref('own'), nodeId: ref('pc'), info: ref({ root: '/r', autostart: true }),
     disk: ref({ total: 500 * GB, free: 400 * GB }), pause: ref(null), features: ref(['pause']),
     progress: ref({ doneBytes: 0, totalBytes: 0, materializedBytes: 0, activePaths: [] }),
     cleanupUntil: ref(null), refresh: vi.fn(async () => undefined), ...over,
@@ -128,7 +128,7 @@ describe('StorageControl', () => {
 
   it('has a device chip row for narrow screens', () => {
     const w = mountSc();
-    expect(w.findAll('[data-chip]').map((c) => c.attributes('data-chip'))).toEqual(['pc', 'home']);
+    expect(w.findAll('[data-chip]').map((c) => c.attributes('data-chip'))).toEqual(['hub', 'pc', 'home']);
     expect(w.find('[data-chip="pc"]').attributes('aria-pressed')).toBe('true');
   });
 
@@ -291,20 +291,68 @@ describe('StorageControl', () => {
       expect(w.find('[data-sc-message]').text()).toContain('Это единственная копия, убрать её нельзя');
     });
 
-    it('never offers a release on this computer while ownership is not own', async () => {
-      node.current = makeNode({ ownership: ref('unknown') });
+    for (const own of ['unknown', 'other'] as const) {
+      it(`ownership ${own}: this computer (by node id, not isThisDevice) shows its state but offers no lower mode`, async () => {
+        // The hook marks isThisDevice only for an own service, so here the computer looks like any device.
+        sc.places.value = sc.places.value.map((p: StoragePlace) => ({ ...p, isThisDevice: false }));
+        node.current = makeNode({ ownership: ref(own), nodeId: ref('pc') });
+        const w = mountSc();
+        expect(w.find('[data-this-device-tag]').exists()).toBe(true);
+        expect(cell(w, 'folder:docs', 'pc').text()).toContain('Хранится');
+        await cell(w, 'folder:docs', 'pc').trigger('click');
+        await flushPromises();
+        for (const mode of ['on_demand', 'none']) {
+          expect(w.find(`[data-opt="${mode}"]`).attributes('disabled')).toBeDefined();
+          expect(w.find(`[data-opt-hint="${mode}"]`).text()).toContain('Недоступно');
+        }
+        await w.find('[data-opt="none"]').trigger('click');
+        expect(h.setMode).not.toHaveBeenCalled();
+        // another device is not affected
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        await flushPromises();
+        await cell(w, 'folder:docs', 'home').trigger('click');
+        await flushPromises();
+        expect(w.find('[data-opt="on_demand"]').attributes('disabled')).toBeUndefined();
+      });
+    }
+
+    it('own: this computer found by node id offers the lower modes', async () => {
+      sc.places.value = sc.places.value.map((p: StoragePlace) => ({ ...p, isThisDevice: false }));
       const w = mountSc();
       await cell(w, 'folder:docs', 'pc').trigger('click');
       await flushPromises();
-      expect(w.find('[data-opt="on_demand"]').attributes('disabled')).toBeDefined();
-      expect(w.find('[data-opt-hint="none"]').text()).toContain('Недоступно');
-      // other devices are not affected
-      await w.find('[data-sc-popover]').trigger('keydown', { key: 'Escape' });
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-      await flushPromises();
-      await cell(w, 'folder:docs', 'home').trigger('click');
-      await flushPromises();
       expect(w.find('[data-opt="on_demand"]').attributes('disabled')).toBeUndefined();
+    });
+
+    it('the confirm dialog puts the focus on «Отмена», and closing returns it to the cell', async () => {
+      sc.rows.value = [row('folder:docs', 'Documents', {
+        hub: place({ mode: null, haveFiles: 0, haveBytes: 0, state: 'hidden' }),
+        pc: place(),
+        home: place({ online: false, name: 'Home PC' }),
+      })];
+      const w = mountSc();
+      const btn = cell(w, 'folder:docs', 'pc');
+      await btn.trigger('click');
+      await flushPromises();
+      await w.find('[data-opt="none"]').trigger('click');
+      await flushPromises();
+      expect(document.activeElement).toBe(w.find('[data-sc-confirm-cancel]').element);
+      await w.find('[data-sc-confirm-cancel]').trigger('click');
+      await flushPromises();
+      expect(document.activeElement).toBe(cell(w, 'folder:docs', 'pc').element);
+    });
+
+    it('the unknown dialog is focused on «Отмена» too', async () => {
+      sc.rows.value = [row('folder:docs', 'Documents', {
+        hub: place({ mode: null, haveFiles: null, haveBytes: null, state: 'hidden' }),
+        pc: place({ haveFiles: null, haveBytes: null, onlyHereFiles: null }),
+      })];
+      const w = mountSc();
+      await cell(w, 'folder:docs', 'pc').trigger('click');
+      await flushPromises();
+      await w.find('[data-opt="on_demand"]').trigger('click');
+      await flushPromises();
+      expect(document.activeElement).toBe(w.find('[data-sc-confirm-cancel]').element);
     });
   });
 
@@ -346,6 +394,23 @@ describe('StorageControl', () => {
       expect(w.find('[data-this-computer]').exists()).toBe(false);
       expect(w.find('[data-cleanup-bar]').exists()).toBe(false);
       expect(w.find('[data-storage-table]').exists()).toBe(true);
+    });
+  });
+
+  describe('empty rows', () => {
+    it('hides «Файлы в корне диска» when it has no files, mutes other empty rows', () => {
+      sc.rows.value = [
+        row('root_files', 'x', { hub: place(), pc: place(), home: place() }, { kind: 'root_files', files: 0, bytes: 0 }),
+        row('folder:empty', 'Empty', { hub: place(), pc: place(), home: place() }, { files: 0, bytes: 0 }),
+        row('folder:docs', 'Documents', { hub: place(), pc: place(), home: place() }),
+      ];
+      const w = mountSc();
+      expect(w.find('[data-row="root_files"]').exists()).toBe(false);
+      expect(w.find('[data-row="folder:empty"]').attributes('data-empty')).toBe('true');
+      expect(w.find('[data-row="folder:docs"]').attributes('data-empty')).toBeUndefined();
+    });
+    it('keeps the root files row when it has files', () => {
+      expect(mountSc().find('[data-row="root_files"]').exists()).toBe(true);
     });
   });
 

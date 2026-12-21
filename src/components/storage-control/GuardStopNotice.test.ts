@@ -158,4 +158,24 @@ describe('GuardStopNotice', () => {
     expect(has(w, 'restore')).toBe(false);
     expect(has(w, 'hold-delete')).toBe(false);
   });
+
+  it('refuses a hold that began on one stop and ended on another', async () => {
+    const w = mountNotice({ id: 'A', code: 'local_files_missing', restorable: true, files: 1, of: 2 });
+    vi.useFakeTimers();
+    await w.find('[data-act="hold-delete"]').trigger('pointerdown');
+    vi.advanceTimersByTime(800);
+    await w.setProps({ pause: { id: 'B', code: 'local_files_missing', restorable: true, files: 9, of: 9 } });
+    vi.advanceTimersByTime(900);
+    vi.useRealTimers();
+    await flushPromises();
+    expect(mocks.resumeConfirmed).not.toHaveBeenCalled();
+    expect(w.find('[data-stop-message]').text()).toBe('Состояние изменилось, проверьте ещё раз');
+  });
+
+  it('root_older: reconcile only when restorable, otherwise only "check again"', () => {
+    const w = mountNotice({ id: 'p', code: 'root_older', restorable: false });
+    expect(acts(w)).toEqual(['recheck']);
+    expect(mountNotice({ id: 'p', code: 'root_older', restorable: true }).text())
+      .toContain('удалили на сервере уже после этой копии, могут вернуться');
+  });
 });
