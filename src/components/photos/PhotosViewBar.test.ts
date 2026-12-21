@@ -294,8 +294,8 @@ describe('PhotosViewBar', () => {
     const media = css.match(/@media \(max-width: 480px\) \{([\s\S]*)\n\}/);
     expect(media).not.toBeNull();
     const phone = media![1];
-    expect(phone).toMatch(/\.pvb-pop \{[^}]*position: fixed;[^}]*left: 8px;[^}]*right: 8px;/);
-    expect(phone).toMatch(/\.pvb-pop \{[^}]*top: var\(--pvb-pop-top/);
+    expect(phone).toMatch(/\.pvb-pop(?::not\(\.is-sheet\))? \{[^}]*position: fixed;[^}]*left: 8px;[^}]*right: 8px;/);
+    expect(phone).toMatch(/\.pvb-pop(?::not\(\.is-sheet\))? \{[^}]*top: var\(--pvb-pop-top/);
     expect(phone).toMatch(/\.pvb-st \{[^}]*min-width: 0;[^}]*width: 100%/);
     const desktop = css.slice(0, css.indexOf('@media'));
     expect(desktop).toMatch(/\.pvb-pop \{[^}]*max-width: calc\(100vw - 16px\)/);

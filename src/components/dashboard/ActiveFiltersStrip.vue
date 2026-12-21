@@ -7,7 +7,7 @@
     data-testid="active-filters-strip"
   >
     <div
-      v-if="effectiveCanScopeCurrent"
+      v-if="showScopeSwitcher"
       class="afs-scope-seg"
       role="group"
       :aria-label="scopeSectionLabel"
@@ -21,7 +21,7 @@
         data-s2-inline-scope="current"
         @click="selectScope('current')"
       >
-        <Folder :size="12" aria-hidden="true" />
+        <Folder :size="15" aria-hidden="true" />
         <span>{{ currentScopeButtonLabel }}</span>
       </button>
       <button
@@ -32,13 +32,13 @@
         data-s2-inline-scope="global"
         @click="selectScope('global')"
       >
-        <Globe2 :size="12" aria-hidden="true" />
+        <Globe2 :size="15" aria-hidden="true" />
         <span>{{ resolvedGlobalScopeLabel }}</span>
       </button>
     </div>
 
     <span
-      v-if="hasResultsCount"
+      v-if="showResultsCount"
       class="afs-results-count"
       data-testid="afs-results-count"
     >
@@ -57,18 +57,18 @@
         :data-filter-chip-id="chip.id"
       >
         <span class="afs-chip-icon" aria-hidden="true">
-          <Folder v-if="chip.icon === 'folder'" :size="12" />
-          <ImageIcon v-else-if="chip.icon === 'photo' || chip.icon === 'media'" :size="12" />
-          <Video v-else-if="chip.icon === 'video'" :size="12" />
-          <FileText v-else-if="chip.icon === 'doc' || chip.icon === 'pdf'" :size="12" />
-          <PenTool v-else-if="chip.icon === 'canvas'" :size="12" />
-          <Kanban v-else-if="chip.icon === 'board'" :size="12" />
-          <Code2 v-else-if="chip.icon === 'html'" :size="12" />
-          <TagIcon v-else-if="chip.kind === 'tag'" :size="12" />
-          <Calendar v-else-if="chip.kind === 'date'" :size="12" />
-          <Heart v-else-if="chip.kind === 'favorites'" :size="12" />
-          <MapPin v-else-if="chip.kind === 'scope'" :size="12" />
-          <FileIcon v-else :size="12" />
+          <Folder v-if="chip.icon === 'folder'" :size="15" />
+          <ImageIcon v-else-if="chip.icon === 'photo' || chip.icon === 'media'" :size="15" />
+          <Video v-else-if="chip.icon === 'video'" :size="15" />
+          <FileText v-else-if="chip.icon === 'doc' || chip.icon === 'pdf'" :size="15" />
+          <PenTool v-else-if="chip.icon === 'canvas'" :size="15" />
+          <Kanban v-else-if="chip.icon === 'board'" :size="15" />
+          <Code2 v-else-if="chip.icon === 'html'" :size="15" />
+          <TagIcon v-else-if="chip.kind === 'tag'" :size="15" />
+          <Calendar v-else-if="chip.kind === 'date'" :size="15" />
+          <Heart v-else-if="chip.kind === 'favorites'" :size="15" />
+          <MapPin v-else-if="chip.kind === 'scope'" :size="15" />
+          <FileIcon v-else :size="15" />
         </span>
         <span class="afs-chip-label">{{ chip.label }}</span>
         <button
@@ -80,7 +80,7 @@
           :data-testid="`active-filter-remove-${chip.kind}-${chip.id}`"
           @click="onRemoveChip(chip)"
         >
-          <X :size="11" aria-hidden="true" />
+          <X :size="15" aria-hidden="true" />
         </button>
       </span>
     </div>
@@ -92,7 +92,7 @@
       data-testid="active-filters-reset"
       @click="emit('reset-all')"
     >
-      <RotateCcw :size="12" aria-hidden="true" />
+      <RotateCcw :size="15" aria-hidden="true" />
       <span>{{ resetAllLabel }}</span>
     </button>
   </div>
@@ -144,6 +144,7 @@ import {
   Video,
   X,
 } from '@lucide/vue';
+import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { useI18n } from '../../composables/useI18n';
 
 const props = withDefaults(defineProps<{
@@ -186,6 +187,7 @@ const emit = defineEmits<{
 }>();
 
 const { locale, t } = useI18n();
+const isMobileViewport = useMediaQuery(LAYOUT.dashboardDrawer);
 const isRu = computed(() => locale.value === 'ru');
 
 const stripAriaLabel = computed(() => (isRu.value ? 'Активные фильтры' : 'Active filters'));
@@ -209,6 +211,10 @@ const currentScopeButtonLabel = computed(() => (
 const hasResultsCount = computed(() => (
   props.resultsCount !== null && props.resultsCount !== undefined
 ));
+
+// On mobile (<= 768px), scope switcher lives inside the Filters sheet and count label is omitted (#9)
+const showScopeSwitcher = computed(() => effectiveCanScopeCurrent.value && !isMobileViewport.value);
+const showResultsCount = computed(() => hasResultsCount.value && !isMobileViewport.value);
 
 const resultsCountText = computed(() => (
   `${t('searchFoundCount')}: ${props.resultsCount ?? 0}`
@@ -359,13 +365,13 @@ const hasNonScopeFilters = computed(() => resolvedChips.value.length > 0);
 
 const isStripVisible = computed(() => (
   hasNonScopeFilters.value
-  || (effectiveCanScopeCurrent.value && (Boolean(props.searchActive) || props.scopeMode === 'global'))
-  || (Boolean(props.searchActive) && hasResultsCount.value)
+  || (showScopeSwitcher.value && (Boolean(props.searchActive) || props.scopeMode === 'global'))
+  || (Boolean(props.searchActive) && showResultsCount.value)
 ));
 
 const showResetButton = computed(() => (
   hasNonScopeFilters.value
-  || (effectiveCanScopeCurrent.value && props.scopeMode === 'global')
+  || (showScopeSwitcher.value && props.scopeMode === 'global')
 ));
 
 function onRemoveChip(chip: ActiveFilterChip) {
@@ -390,8 +396,8 @@ function onRemoveChip(chip: ActiveFilterChip) {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 38px;
-  padding: 5px 14px;
+  min-height: 44px;
+  padding: 6px 14px;
   border-top: 1px solid var(--ui-glass-border);
   background: color-mix(in srgb, var(--ui-surface-solid) 64%, transparent);
   color: var(--ui-text);
@@ -404,7 +410,7 @@ function onRemoveChip(chip: ActiveFilterChip) {
   display: inline-flex;
   align-items: center;
   padding: 2px;
-  border-radius: 8px;
+  border-radius: 9px;
   border: 1px solid var(--ui-border);
   background: var(--ui-glass-btn-bg);
   flex: none;
@@ -412,20 +418,20 @@ function onRemoveChip(chip: ActiveFilterChip) {
 }
 
 .afs-scope-btn {
-  height: 24px;
-  padding: 0 9px;
-  border-radius: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 7px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--ui-text-secondary);
   font: inherit;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   cursor: pointer;
-  max-width: 190px;
+  max-width: 210px;
   transition: background 0.13s ease, color 0.13s ease, border-color 0.13s ease;
 }
 
@@ -453,7 +459,7 @@ function onRemoveChip(chip: ActiveFilterChip) {
 }
 
 .afs-results-count {
-  font-size: 12px;
+  font-size: 14px;
   color: var(--ui-text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -463,7 +469,7 @@ function onRemoveChip(chip: ActiveFilterChip) {
 .afs-chips {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   flex: 1 1 auto;
   min-width: 0;
   flex-wrap: wrap;
@@ -472,17 +478,17 @@ function onRemoveChip(chip: ActiveFilterChip) {
 .afs-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 24px;
-  max-width: 220px;
-  padding: 0 5px 0 8px;
+  gap: 6px;
+  height: 32px;
+  max-width: 240px;
+  padding: 0 6px 0 11px;
   border-radius: 999px;
   border: 1px solid var(--ui-glass-accent-border);
   background: var(--ui-glass-accent-tint), var(--ui-glass-accent-bg);
   color: var(--ui-glass-accent-text);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 500;
-  line-height: 1;
+  line-height: 1.2;
   white-space: nowrap;
   flex: 0 0 auto;
 }
@@ -509,8 +515,8 @@ function onRemoveChip(chip: ActiveFilterChip) {
 }
 
 .afs-chip-remove {
-  width: 17px;
-  height: 17px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   border-radius: 999px;
@@ -520,7 +526,7 @@ function onRemoveChip(chip: ActiveFilterChip) {
   place-items: center;
   flex: none;
   cursor: pointer;
-  opacity: 0.78;
+  opacity: 0.84;
   transition: background 0.12s ease, opacity 0.12s ease;
 }
 
@@ -539,15 +545,15 @@ function onRemoveChip(chip: ActiveFilterChip) {
   margin-left: auto;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 9px;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
   border: 1px solid var(--ui-glass-border);
   border-radius: 999px;
   background: var(--ui-glass-btn-bg);
   color: var(--ui-text-secondary);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
   flex: none;
@@ -568,8 +574,9 @@ function onRemoveChip(chip: ActiveFilterChip) {
 
 @media (max-width: 768px) {
   .active-filters-strip {
-    padding: 6px 8px;
-    gap: 7px;
+    min-height: 48px;
+    padding: 6px 10px;
+    gap: 8px;
     overflow-x: auto;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
@@ -582,6 +589,25 @@ function onRemoveChip(chip: ActiveFilterChip) {
   .afs-chips {
     flex-wrap: nowrap;
     flex: 0 0 auto;
+    gap: 8px;
+  }
+
+  .afs-chip {
+    height: 36px;
+    padding: 0 6px 0 12px;
+    font-size: 15px;
+    gap: 7px;
+  }
+
+  .afs-chip-remove {
+    width: 30px;
+    height: 30px;
+  }
+
+  .afs-reset-btn {
+    height: 36px;
+    padding: 0 13px;
+    font-size: 15px;
   }
 }
 

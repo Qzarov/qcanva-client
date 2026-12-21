@@ -203,25 +203,12 @@
           v-if="activeSection.kind !== 'trash'"
           :open="openControlMenu === 'sort:desktop'"
           :mode="sortMode"
-          :sheet="isAndroidApp && isMobileHeadroom"
+          :sheet="isMobileHeadroom"
           @toggle="toggleToolbarMenu('sort:desktop')"
           @select="selectSortMode"
         />
       </template>
       <template #actions>
-        <button
-          v-if="selectedKeys.length >= 1"
-          type="button"
-          class="dp-sel-badge explorer-sel-badge"
-          data-explorer-sel-badge
-          :title="t('clearSelection')"
-          :aria-label="t('clearSelection')"
-          @click="clearSelection"
-        >
-          <span>{{ selectedKeys.length }}</span>
-          <span aria-hidden="true">✕</span>
-        </button>
-
         <template v-if="spaceId !== null && activeSpace">
           <button
             type="button"
