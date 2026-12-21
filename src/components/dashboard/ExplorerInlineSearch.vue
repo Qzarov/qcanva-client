@@ -2158,6 +2158,7 @@ defineExpose({
     padding-left: 8px;
   }
 
+  .s2-box input.s2-input[type='text'],
   .s2-input {
     /* 16px prevents mobile WebKit auto-zoom on focus */
     font-size: 16px;
