@@ -172,11 +172,28 @@ fn parse_cleanup_until(obj: &Value) -> Option<SystemTime> {
 /// Parses `YYYY-MM-DDTHH:MM:SS[.fff]Z` (or `+00:00`) into a wall-clock time. Anything else is `None`.
 pub fn parse_iso_utc(text: &str) -> Option<SystemTime> {
     let t = text.trim();
-    let t = t
-        .strip_suffix('Z')
-        .or_else(|| t.strip_suffix("+00:00"))
-        .or_else(|| t.strip_suffix("+0000"))?;
-    let (date, time) = t.split_once('T')?;
+    let (date, rest) = t.split_once('T')?;
+    // Time zone: `Z`, or `+HH:MM` / `+HHMM` / `+HH` / `-HH:MM`...; the offset is subtracted to get UTC.
+    let (time, offset_secs): (&str, i64) = if let Some(time) = rest.strip_suffix('Z') {
+        (time, 0)
+    } else {
+        let pos = rest.rfind(['+', '-'])?;
+        let (time, off) = rest.split_at(pos);
+        let sign = if off.starts_with('-') { -1 } else { 1 };
+        let digits: String = off[1..].chars().filter(|c| *c != ':').collect();
+        if !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let (h, m) = match digits.len() {
+            2 => (digits.parse::<i64>().ok()?, 0),
+            4 => (digits[..2].parse::<i64>().ok()?, digits[2..].parse::<i64>().ok()?),
+            _ => return None,
+        };
+        if h > 23 || m > 59 {
+            return None;
+        }
+        (time, sign * (h * 3_600 + m * 60))
+    };
     let mut d = date.split('-');
     let year: i64 = d.next()?.parse().ok()?;
     let month: i64 = d.next()?.parse().ok()?;
@@ -212,7 +229,7 @@ pub fn parse_iso_utc(text: &str) -> Option<SystemTime> {
     let doy = (153 * mp + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
-    let secs = days * 86_400 + hour * 3_600 + minute * 60 + second;
+    let secs = days * 86_400 + hour * 3_600 + minute * 60 + second - offset_secs;
     let secs = u64::try_from(secs).ok()?;
     Some(UNIX_EPOCH + Duration::new(secs, nanos))
 }
@@ -795,20 +812,6 @@ pub fn derive(input: &TrayInput) -> TrayView {
         }
     });
 
-    // 2b. Cleanup mode is on: a red state, unless a guard stop is already shown as an error.
-    if input.status.cleanup_active && !(input.status.paused && !input.status.is_user_pause()) {
-        return TrayView {
-            icon: TrayIcon::Cleanup,
-            line: "Режим уборки: массовые удаления не останавливаются".to_string(),
-            pause: if input.status.paused {
-                PauseItem::Resume
-            } else {
-                PauseItem::Pause
-            },
-            open_folder,
-        };
-    }
-
     // 3. Paused (user pause vs guard stop)
     if input.status.paused {
         if !input.status.is_user_pause() {
@@ -827,9 +830,14 @@ pub fn derive(input: &TrayInput) -> TrayView {
                 open_folder,
             };
         }
+        // A pause by the person stays visible even while cleanup mode is on.
         return TrayView {
             icon: TrayIcon::Paused,
-            line: "Пауза".to_string(),
+            line: if input.status.cleanup_active {
+                "Пауза. Режим уборки включён".to_string()
+            } else {
+                "Пауза".to_string()
+            },
             pause: PauseItem::Resume,
             open_folder,
         };
@@ -837,6 +845,16 @@ pub fn derive(input: &TrayInput) -> TrayView {
 
     let effective_error =
         active_rpc_error.or_else(|| non_empty(input.status.last_error.as_deref()));
+
+    // 3b. Cleanup mode is on: a red state, unless an error or a stop is being shown (handled above/below).
+    if input.status.cleanup_active && effective_error.is_none() {
+        return TrayView {
+            icon: TrayIcon::Cleanup,
+            line: "Режим уборки: массовые удаления не останавливаются".to_string(),
+            pause: PauseItem::Pause,
+            open_folder,
+        };
+    }
 
     // 4. Hub offline (after pause, before error; only when no error)
     if input.status.last_cycle.as_ref().is_some_and(|c| c.offline) && effective_error.is_none() {
@@ -2045,7 +2063,14 @@ mod tests {
         assert_eq!(at("2026-12-22T10:00:00+00:00"), Some(1_797_933_600));
         // leap day
         assert_eq!(at("2028-02-29T00:00:00Z"), Some(1_835_395_200));
-        for bad in ["", "tomorrow", "2026-12-22", "2026-13-01T00:00:00Z", "2026-12-22T25:00:00Z", "2026-12-22T10:00:00", "2026-12-22T10:00:00+03:00"] {
+        // any offset is honoured
+        assert_eq!(at("2026-12-22T13:00:00+03:00"), Some(1_797_933_600));
+        assert_eq!(at("2026-12-22T13:00:00+0300"), Some(1_797_933_600));
+        assert_eq!(at("2026-12-22T13:00:00+03"), Some(1_797_933_600));
+        assert_eq!(at("2026-12-22T05:00:00-05:00"), Some(1_797_933_600));
+        assert_eq!(at("2026-12-22T15:30:00+05:30"), Some(1_797_933_600));
+        assert_eq!(at("2026-12-22T10:00:00.5+00:00"), Some(1_797_933_600));
+        for bad in ["", "tomorrow", "2026-12-22", "2026-13-01T00:00:00Z", "2026-12-22T25:00:00Z", "2026-12-22T10:00:00", "2026-12-22T10:00:00+25:00", "2026-12-22T10:00:00+3"] {
             assert_eq!(parse_iso_utc(bad), None, "{bad}");
         }
     }
@@ -2091,7 +2116,7 @@ mod tests {
     }
 
     #[test]
-    fn cleanup_does_not_hide_a_guard_stop_but_shows_over_a_user_pause() {
+    fn cleanup_does_not_hide_a_guard_stop_or_a_user_pause_or_an_error() {
         let now = Instant::now();
         let mut state = TrayState {
             configured: true,
@@ -2106,8 +2131,14 @@ mod tests {
 
         state.status.pause_code = Some("user".into());
         let paused = derive(&state.as_input(now));
-        assert_eq!(paused.icon, TrayIcon::Cleanup);
+        assert_eq!(paused.icon, TrayIcon::Paused);
+        assert_eq!(paused.line, "Пауза. Режим уборки включён");
         assert_eq!(paused.pause, PauseItem::Resume);
+
+        state.status.paused = false;
+        state.status.pause_code = None;
+        state.status.last_error = Some("disk full".into());
+        assert_eq!(derive(&state.as_input(now)).icon, TrayIcon::Error);
     }
 
     #[test]
