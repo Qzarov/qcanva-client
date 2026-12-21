@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { computed, ref } from 'vue';
+import { ref } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -193,7 +193,8 @@ describe('StorageControl', () => {
       const w = mountSc();
       await choose(w, 'folder:docs', 'pc', 'on_demand');
       expect(h.setMode).toHaveBeenCalledWith('folder:docs', 'pc', 'on_demand', undefined);
-      const [, , , opts] = h.toast.mock.calls.at(-1)!;
+      const calls = h.toast.mock.calls;
+      const [, , , opts] = calls[calls.length - 1]!;
       expect(opts.action.label).toBe('Отменить');
     });
 
