@@ -415,7 +415,7 @@ defineExpose({
 </template>
 
 <style scoped>
-.hv { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.hv { display: flex; flex-direction: column; gap: 10px; /* zero intrinsic width, full available width: a wide board scrolls in its own box and never widens the Settings grid */ width: 0; min-width: 100%; }
 .tray-wrap { display: flex; flex-direction: column; gap: 8px; }
 .search { min-height: 40px; padding: 0 12px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--ui-border); background: var(--ui-surface-subtle); color: var(--ui-text); font: inherit; font-size: 14px; max-width: 320px; }
 .search:focus-visible, .ob:focus-visible, .add:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }

@@ -52,7 +52,10 @@ export function hiveLayout(count: number, width: number): HiveLayout {
   const n = Math.max(0, Math.min(HIVE_MAX_PLACES, Math.floor(count)));
   const columns = n >= 3 ? 2.5 : 1.75;
   const sides = n >= 3 ? 2 : 1;
-  const w = Math.floor(Math.min(CELL_MAX_W, Math.max(CELL_MIN_W, (width - 2 * PAD - sides * GAP * COS30) / columns)));
+  let w = Math.floor(Math.min(CELL_MAX_W, Math.max(CELL_MIN_W, (width - 2 * PAD - sides * GAP * COS30) / columns)));
+  // Rounding must not push the grid one pixel past the container: shrink until it fits (or the minimum is reached).
+  const needFor = (cw: number) => 2 * PAD + (n >= 3 ? 2 : n === 2 ? 1 : 0) * Math.round(Math.round(cw * HEX_RATIO) + GAP) * COS30 + cw;
+  while (w > CELL_MIN_W && Math.ceil(needFor(w)) + 1 > width) w -= 1;
   const h = Math.round(w * HEX_RATIO);
   const gap = GAP;
   const d = h + gap;
