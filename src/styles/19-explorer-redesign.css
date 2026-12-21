@@ -1531,6 +1531,18 @@ body.resizing * {
     gap: 5px;
   }
 
+  .explorer-headroom .ws-header.is-mobile-search-expanded .mobile-menu-btn,
+  .explorer-headroom .ws-header.is-mobile-search-expanded .sb-expand-btn,
+  .explorer-headroom .ws-header.is-mobile-search-expanded .nav-arrows,
+  .explorer-headroom .ws-header.is-mobile-search-expanded .explorer-headroom-controls {
+    display: none;
+  }
+
+  .explorer-headroom .ws-header.is-mobile-search-expanded .s2-wrap {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+
   .explorer-headroom-controls {
     gap: 4px;
   }
