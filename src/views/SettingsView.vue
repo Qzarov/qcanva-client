@@ -46,6 +46,10 @@
               <span class="settings-row-label">{{ t('theme') }}</span>
               <ThemeSelector class="settings-theme" />
             </div>
+            <div class="settings-palette-block">
+              <span class="settings-row-label">{{ t('themePalette') }}</span>
+              <ThemePalettePicker variant="cards" />
+            </div>
             <div class="settings-row">
               <span class="settings-row-label">{{ t('settingsLanguage') }}</span>
               <div class="settings-segments" role="radiogroup" :aria-label="t('settingsLanguage')">
@@ -144,6 +148,7 @@ import { ArrowLeft, Contact, CreditCard, FileCode2, KeyRound, MonitorSmartphone,
 import DriveDevicesView from './DriveDevicesView.vue';
 import TelegramAuth from '../components/TelegramAuth.vue';
 import AccountMenu from '../components/AccountMenu.vue';
+import ThemePalettePicker from '../components/ThemePalettePicker.vue';
 import ThemeSelector from '../components/ThemeSelector.vue';
 import HubOverrideField from '../components/HubOverrideField.vue';
 import McpTokensPanel from '../components/settings/McpTokensPanel.vue';

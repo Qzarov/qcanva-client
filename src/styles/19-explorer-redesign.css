@@ -3,21 +3,21 @@
 
 :root,
 :root[data-theme='dark'] {
-  --explorer-text: #e8fae8;
-  --explorer-text-2: #d6f2d6;
-  --explorer-muted: #a8c6a8;
-  --explorer-glass-bg-deep: rgba(10, 14, 11, 0.85);
-  --explorer-section-line: rgba(168, 198, 168, 0.22);
-  --explorer-section-text: rgba(214, 242, 214, 0.64);
+  --explorer-text: var(--ui-text);
+  --explorer-text-2: var(--ui-text-secondary);
+  --explorer-muted: var(--ui-text-muted);
+  --explorer-glass-bg-deep: color-mix(in srgb, var(--ui-page) 85%, transparent);
+  --explorer-section-line: color-mix(in srgb, var(--ui-text-muted) 22%, transparent);
+  --explorer-section-text: color-mix(in srgb, var(--ui-text-secondary) 64%, transparent);
 }
 
 :root[data-theme='light'] {
-  --explorer-text: #172019;
-  --explorer-text-2: #4b5d50;
-  --explorer-muted: #5f6f63;
-  --explorer-glass-bg-deep: rgba(247, 250, 247, 0.92);
-  --explorer-section-line: rgba(20, 91, 37, 0.14);
-  --explorer-section-text: rgba(23, 32, 25, 0.56);
+  --explorer-text: var(--ui-text);
+  --explorer-text-2: var(--ui-text-secondary);
+  --explorer-muted: var(--ui-text-muted);
+  --explorer-glass-bg-deep: color-mix(in srgb, var(--ui-surface-solid) 92%, transparent);
+  --explorer-section-line: var(--ui-glass-border);
+  --explorer-section-text: color-mix(in srgb, var(--ui-text) 56%, transparent);
 }
 
 body.resizing,
@@ -1335,7 +1335,7 @@ body.resizing * {
 
 :root[data-theme='light'] .space-overview-share-btn {
   background: rgba(255, 255, 255, 0.88);
-  border-color: rgba(20, 91, 37, 0.2);
+  border-color: var(--ui-glass-border);
   color: var(--ui-text);
 }
 

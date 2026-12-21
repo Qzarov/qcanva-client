@@ -3026,7 +3026,7 @@ function onTileDragStart(e: DragEvent, item: FeedItem): void {
     pill.className = 'pf-drag-ghost';
     pill.textContent = formatDragCountLabel(entries.length, locale.value);
     pill.style.cssText =
-      'position:fixed;top:-1000px;left:-1000px;padding:6px 12px;border-radius:999px;background:rgba(14,24,17,0.94);border:1.5px solid #44cf6e;color:#ebffeb;font:600 12px/1.2 sans-serif;pointer-events:none;z-index:9999;';
+      'position:fixed;top:-1000px;left:-1000px;padding:6px 12px;border-radius:999px;background:var(--ui-glass-bg,rgba(16,18,24,0.94));border:1.5px solid var(--ui-glass-accent-border,var(--ui-brand));color:var(--ui-text,#f4f6fa);font:600 12px/1.2 sans-serif;pointer-events:none;z-index:9999;';
     document.body.appendChild(pill);
     dragGhostEl = pill;
     try {
@@ -4070,14 +4070,14 @@ onBeforeUnmount(() => {
 .pf-h2 {
   padding: 8px 12px 6px;
   border-radius: 0;
-  background: linear-gradient(180deg, rgba(14, 24, 18, 0.52) 0%, rgba(14, 24, 18, 0) 100%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ui-page) 52%, transparent) 0%, transparent 100%);
 }
 .pf-h1:not(.is-overlay) {
   padding-right: 210px;
 }
 :root[data-theme='light'] .pf-h1:not(.is-overlay),
 :root[data-theme='light'] .pf-h2 {
-  background: linear-gradient(180deg, rgba(232, 241, 235, 0.75) 0%, rgba(232, 241, 235, 0) 100%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ui-page) 75%, transparent) 0%, transparent 100%);
 }
 .pf-h1.is-overlay {
   align-items: flex-start;
@@ -4088,9 +4088,9 @@ onBeforeUnmount(() => {
   border-radius: 0;
   background: linear-gradient(
     180deg,
-    rgba(8, 14, 10, 0.78) 0%,
-    rgba(8, 14, 10, 0.38) 56%,
-    rgba(8, 14, 10, 0) 100%
+    color-mix(in srgb, var(--ui-page) 78%, transparent) 0%,
+    color-mix(in srgb, var(--ui-page) 38%, transparent) 56%,
+    transparent 100%
   );
   z-index: 6;
   pointer-events: none;
@@ -4098,9 +4098,9 @@ onBeforeUnmount(() => {
 :root[data-theme='light'] .pf-h1.is-overlay {
   background: linear-gradient(
     180deg,
-    rgba(244, 248, 245, 0.90) 0%,
-    rgba(244, 248, 245, 0.50) 56%,
-    rgba(244, 248, 245, 0) 100%
+    color-mix(in srgb, var(--ui-page) 90%, transparent) 0%,
+    color-mix(in srgb, var(--ui-page) 50%, transparent) 56%,
+    transparent 100%
   );
 }
 .pf-h1 > :deep(.pgh),
@@ -4141,9 +4141,9 @@ onBeforeUnmount(() => {
   border-radius: 0;
   background: linear-gradient(
     180deg,
-    rgba(8, 14, 10, 0.86) 0%,
-    rgba(8, 14, 10, 0.52) 55%,
-    rgba(8, 14, 10, 0) 100%
+    color-mix(in srgb, var(--ui-page) 86%, transparent) 0%,
+    color-mix(in srgb, var(--ui-page) 52%, transparent) 55%,
+    transparent 100%
   );
   pointer-events: none;
 }
@@ -4153,9 +4153,9 @@ onBeforeUnmount(() => {
 :root[data-theme='light'] .pf-stick-inner {
   background: linear-gradient(
     180deg,
-    rgba(244, 248, 245, 0.94) 0%,
-    rgba(244, 248, 245, 0.60) 55%,
-    rgba(244, 248, 245, 0) 100%
+    color-mix(in srgb, var(--ui-page) 94%, transparent) 0%,
+    color-mix(in srgb, var(--ui-page) 60%, transparent) 55%,
+    transparent 100%
   );
 }
 @media (max-width: 640px) {
@@ -4281,9 +4281,9 @@ onBeforeUnmount(() => {
   z-index: 5;
   padding: 3px 8px;
   border-radius: 7px;
-  background: rgba(10, 22, 14, 0.84);
-  border: 1px solid color-mix(in srgb, var(--ui-brand, #44cf6e) 65%, transparent);
-  color: #dcffdc;
+  background: color-mix(in srgb, var(--ui-glass-bg) 92%, var(--ui-surface-solid));
+  border: 1px solid var(--ui-glass-accent-border, color-mix(in srgb, var(--ui-brand, #44cf6e) 65%, transparent));
+  color: var(--ui-glass-accent-text);
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
@@ -4423,7 +4423,7 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   display: grid;
   place-items: center;
-  background: rgba(10, 14, 11, 0.46);
+  background: rgba(12, 14, 18, 0.46);
   backdrop-filter: blur(6px);
   color: #fff;
   opacity: 0;
@@ -4436,7 +4436,7 @@ onBeforeUnmount(() => {
 }
 .pf-fav-btn.is-fav {
   color: #ff5d73;
-  background: rgba(10, 14, 11, 0.58);
+  background: rgba(12, 14, 18, 0.58);
 }
 .pf-fav-btn:hover {
   transform: scale(1.1);

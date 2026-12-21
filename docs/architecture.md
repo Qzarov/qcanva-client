@@ -1,4 +1,4 @@
-> Сверено с `feat/wave2-storage-actions-and-hierarchical-urls`, 2026-12-19 (`src/navigation/resourceUrls.ts`, иерархические маршруты `/home`/`/files/...`/`/clouds/:provider/...`/`/albums/...`/`/shared/...`/`/media`/`/trash`, `src/storage/`, `GalleryUploadFolderPicker` на `UiModal`, `VITE_QSPACE_PUBLIC_SECTION_ENABLED`); `q-space` @ 2e25114 + `dev` @ 854e719 (OAuth MCP, анимация загрузки), 2026-12-15; `dev` @ d7dade0 + ветка «deploy/telegram-stand», 2026-12-17; ветка `feat/wishlist-redesign-winter-primitives`, 2026-12-19.
+> Сверено с `feat/t030-multi-layer-themes`, 2026-12-20 (`src/theme/palettes.ts`, `src/theme/theme.ts`, `src/composables/useTheme.ts`, `src/api/preferences.ts`, `src/components/ThemePalettePicker.vue`, `public/theme-bootstrap.js`, многослойная модель `data-theme`/`data-palette`/`data-accent` и синхронизация `ui.theme`); `feat/wave2-storage-actions-and-hierarchical-urls`, 2026-12-19 (`src/navigation/resourceUrls.ts`, иерархические маршруты `/home`/`/files/...`/`/clouds/:provider/...`/`/albums/...`/`/shared/...`/`/media`/`/trash`, `src/storage/`, `GalleryUploadFolderPicker` на `UiModal`, `VITE_QSPACE_PUBLIC_SECTION_ENABLED`); `q-space` @ 2e25114 + `dev` @ 854e719 (OAuth MCP, анимация загрузки), 2026-12-15; `dev` @ d7dade0 + ветка «deploy/telegram-stand», 2026-12-17; ветка `feat/wishlist-redesign-winter-primitives`, 2026-12-19.
 
 # Архитектура веб-клиента QCanva (qcanva-client)
 
@@ -106,8 +106,9 @@
 - `src/views/SharedView.vue`: публичная / гостевая страница `/s/:token` без обязательной авторизации с поддержкой `locked: 'auth' | 'password'`, автовыбором представления (`media` / `files` / `resource`) и скачиванием.
 - `src/components/dashboard/DashboardMyLinks.vue`: раздел сайдбара «Мои ссылки» (`qspace:my-links`) для управления исходящими ссылками, подборками (`share_bundle`) и опубликованными объектами Яндекс.Диска.
 - `src/api/shares.ts`: клиент единого API шаринга (`/api/shares/*`, `/api/s/:token/*`).
-- `src/components/ThemeMenu.vue`: плавающее меню быстрого выбора темы оформления для публичных экранов.
-- `src/components/ThemeSelector.vue`: селектор темы оформления (Светлая, Тёмная, Системная).
+- `src/components/ThemeMenu.vue`: плавающее меню быстрого выбора полярности, палитры и акцента для публичных экранов.
+- `src/components/ThemeSelector.vue`: селектор полярности темы оформления (Светлая, Тёмная, Системная).
+- `src/components/ThemePalettePicker.vue`: выбор одной из 4 цветовых палитр (`emerald`, `twilight`, `graphite`, `hearth`) и 6 акцентов (`sapphire`, `emerald`, `lavender`, `amber`, `coral`, `teal`) для `graphite` в компактном и расширенном карточечном режимах.
 - `src/components/ToastContainer.vue`: всплывающие уведомления (тосты) об успехе, ошибках или системных событиях.
 - `src/components/board/BoardEditor.vue`: рабочая область канбан-доски с перетаскиванием колонок, карточек и привязкой документов (доступ настраивается через `src/components/UnifiedSharePanel.vue`).
 - `src/components/ui/` (`UiModal.vue`, `UiAddTile.vue` и базовые элементы управления): общие UI-примитивы; `UiModal.vue` автоматически рендерит `WinterDialogDecor` при активной зимней теме (проп `winterDecor`, по умолчанию `true`), обрезает скруглённые углы внешней оболочкой с прокруткой внутри `.ui-modal-body` и изолирует `scrollbar-width`/`scrollbar-color` в `@supports not selector(::-webkit-scrollbar)` для корректной отрисовки в Chromium 121+; `UiAddTile.vue` — переиспользуемая плитка создания с инеем (`data-winter-frost`), сугробом (`data-winter-snowdrift`) и круглой иконкой «+».
@@ -160,9 +161,9 @@
 4. **Система всплывающих тостов** — [`src/composables/useToast.ts`](../src/composables/useToast.ts):
    - Список уведомлений: `const toasts = ref<Toast[]>([])`.
    - Управляет временем отображения и авто-закрытием всплывающих сообщений.
-5. **Тема оформления** — [`src/composables/useTheme.ts`](../src/composables/useTheme.ts):
-   - Предпочтение темы: `const preference = ref<ThemePreference>(...)`.
-   - Синхронизирует выбор пользователя (`light`, `dark`, `system`) с системным медиа-запросом и классами корневого элемента `document.documentElement`.
+5. **Многослойная тема оформления** — [`src/composables/useTheme.ts`](../src/composables/useTheme.ts), [`src/theme/theme.ts`](../src/theme/theme.ts), [`src/theme/palettes.ts`](../src/theme/palettes.ts), [`public/theme-bootstrap.js`](../public/theme-bootstrap.js):
+   - Разделяет три независимых атрибута на `document.documentElement`: `data-theme="dark | light"` (полярность, локально на устройство в `qcanva:theme:v1` с поддержкой `system`), `data-palette="emerald | twilight | graphite | hearth"` (`qcanva:palette:v1`, по умолчанию `emerald`) и `data-accent="sapphire | emerald | lavender | amber | coral | teal"` (`qcanva:accent:v1`, по умолчанию `sapphire`, активен в палитре `graphite`).
+   - `public/theme-bootstrap.js` читает все три ключа синхронно до монтирования Vue, выставляет атрибуты на `<html>`, `colorScheme` и `<meta name="theme-color">`, а `useTheme()` синхронизирует `palette` и `accent` авторизованного пользователя между устройствами через `GET/PUT /api/me/preferences/ui.theme` ([`src/api/preferences.ts`](../src/api/preferences.ts)), не затирая свежий локальный выбор.
 6. **Языковая локаль** — [`src/composables/useI18n.ts`](../src/composables/useI18n.ts):
    - Текущий язык: `const locale = ref<UiLocale>(initialLocale())`.
    - Синхронизирует значение с атрибутом `<html lang="...">` и хранилищем `localStorage['qcanva:locale']`.
@@ -207,6 +208,7 @@
 | [`src/api/clientMediaUpload.ts`](../src/api/clientMediaUpload.ts) | Фоновая загрузка клиентских миниатюр и базовых метаданных после `uploadFile()` | `uploadClientThumbnail()`, `uploadClientMediaMeta()`, `uploadClientPreviewForFile()`, `uploadClientPreviewForItems()` |
 | [`src/utils/clientMediaPreview.ts`](../src/utils/clientMediaPreview.ts) | Чистый TS-генератор ~250px миниатюр (Canvas) и парсер базового JPEG EXIF / длительности видео | `generateClientMediaPreview()`, `parseJpegExif()`, `isSupportedClientMedia()` |
 | [`src/api/photos.mock.ts`](../src/api/photos.mock.ts) | Генератор мок-данных фото для разработки и тестов без хаба | `createPhotosMock()`, `renditionUrlMock()` |
+| [`src/api/preferences.ts`](../src/api/preferences.ts) | Синхронизация пользовательских предпочтений (`/api/me/preferences/:key`, включая `ui.theme`) | `getPreference()`, `putPreference()` |
 | [`src/api/admin.ts`](../src/api/admin.ts) | Консоль администратора: лимиты файлов, квоты хранилища | `adminRequest()`, `adminApi` |
 | [`src/api/hubOverride.ts`](../src/api/hubOverride.ts) | Отладочный резолв адреса хаба и WebSocket-ориджина | `resolveApiBase()`, `resolveWsOrigin()`, `isHubOverrideAllowed()`, `normalizeHubOverride()` |
 | [`src/api/hubSwitch.ts`](../src/api/hubSwitch.ts) | Безопасная смена сервера с обязательным сбросом JWT токена | `applyHubOverride()` |

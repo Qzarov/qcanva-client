@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearToken } from '../api/client';
 import AccountMenu from './AccountMenu.vue';
 import { useWinterTheme } from '../composables/useWinterTheme';
+import { useTheme } from '../composables/useTheme';
 import { useI18n } from '../composables/useI18n';
 
 const push = vi.fn();
@@ -22,6 +23,10 @@ describe('AccountMenu', () => {
     useI18n().setLocale('en');
     localStorage.clear();
     document.documentElement.removeAttribute('data-theme');
+    document.documentElement.removeAttribute('data-palette');
+    document.documentElement.removeAttribute('data-accent');
+    useTheme().setPalette('emerald');
+    useTheme().setAccent('sapphire');
     document.body.innerHTML = '';
     push.mockClear();
     resetPlugins.mockClear();
@@ -154,5 +159,30 @@ describe('AccountMenu', () => {
     await toggleBtn.trigger('click');
     expect(useI18n().locale.value).toBe('ru');
     useI18n().setLocale('en');
+  });
+
+  it('switches palette and reveals 6 graphite accents while keeping 3 polarity radios', async () => {
+    const wrapper = mount(AccountMenu, {
+      props: { glass: true },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    await wrapper.get('[data-account-menu-trigger]').trigger('click');
+
+    expect(wrapper.findAll('[role="radio"]')).toHaveLength(3);
+    expect(wrapper.findAll('[data-palette-choice]')).toHaveLength(4);
+    expect(wrapper.find('[data-graphite-accents]').exists()).toBe(false);
+
+    await wrapper.get('[data-palette-choice="twilight"]').trigger('click');
+    expect(useTheme().palette.value).toBe('twilight');
+    expect(document.documentElement.dataset.palette).toBe('twilight');
+
+    await wrapper.get('[data-palette-choice="graphite"]').trigger('click');
+    expect(wrapper.find('[data-graphite-accents]').exists()).toBe(true);
+    expect(wrapper.findAll('[data-accent-choice]')).toHaveLength(6);
+
+    await wrapper.get('[data-accent-choice="teal"]').trigger('click');
+    expect(useTheme().accent.value).toBe('teal');
+    expect(document.documentElement.dataset.accent).toBe('teal');
+    expect(wrapper.findAll('[role="radio"]')).toHaveLength(3);
   });
 });

@@ -10,8 +10,12 @@ describe('ThemeMenu', () => {
     useI18n().setLocale('en');
     localStorage.clear();
     document.documentElement.removeAttribute('data-theme');
+    document.documentElement.removeAttribute('data-palette');
+    document.documentElement.removeAttribute('data-accent');
     document.body.innerHTML = '';
     useTheme().setPreference('system');
+    useTheme().setPalette('emerald');
+    useTheme().setAccent('sapphire');
   });
 
   it('opens from a labelled button and closes on Escape', async () => {
@@ -60,5 +64,20 @@ describe('ThemeMenu', () => {
     expect(wrapper.find('[data-theme-menu]').attributes('role')).toBe('dialog');
     expect(wrapper.get('[data-theme-menu-trigger]').attributes('aria-expanded')).toBe('true');
     expect(document.activeElement).toBe(firstChoice.element);
+  });
+
+  it('renders compact palette picker inside the popover and switches palette and accent', async () => {
+    const wrapper = mount(ThemeMenu, { attachTo: document.body });
+    await wrapper.get('[data-theme-menu-trigger]').trigger('click');
+
+    expect(wrapper.findAll('[role="radio"]')).toHaveLength(3);
+    expect(wrapper.findAll('[data-palette-choice]')).toHaveLength(4);
+
+    await wrapper.get('[data-palette-choice="graphite"]').trigger('click');
+    expect(useTheme().palette.value).toBe('graphite');
+    expect(wrapper.findAll('[data-accent-choice]')).toHaveLength(6);
+
+    await wrapper.get('[data-accent-choice="coral"]').trigger('click');
+    expect(useTheme().accent.value).toBe('coral');
   });
 });

@@ -33,6 +33,7 @@
       @click.stop
     >
       <ThemeSelector ref="selectorRef" />
+      <ThemePalettePicker variant="compact" />
     </div>
   </div>
 </template>
@@ -41,6 +42,7 @@
 import { computed, nextTick, ref } from 'vue';
 import { useI18n } from '../composables/useI18n';
 import { useTheme } from '../composables/useTheme';
+import ThemePalettePicker from './ThemePalettePicker.vue';
 import ThemeSelector from './ThemeSelector.vue';
 
 const { t } = useI18n();
@@ -124,7 +126,10 @@ const openFromKeyboard = () => {
   z-index: 403;
   top: calc(100% + 8px);
   right: 0;
-  min-width: 210px;
+  display: grid;
+  gap: 8px;
+  min-width: 300px;
+  max-width: calc(100vw - 24px);
   padding: 10px;
   border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);

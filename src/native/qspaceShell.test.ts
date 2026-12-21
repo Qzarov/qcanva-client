@@ -68,6 +68,7 @@ beforeEach(() => {
   getPlatform.mockReturnValue('web');
   mockReducedMotion(false);
   delete document.documentElement.dataset.theme;
+  delete document.documentElement.dataset.palette;
   delete document.documentElement.dataset.viewerFullscreen;
 });
 
@@ -153,30 +154,36 @@ describe('qspaceShell system bars', () => {
     getPlatform.mockReturnValue('android');
     const root = document.documentElement;
     root.dataset.theme = 'light';
+    root.dataset.palette = 'emerald';
 
     const dispose = initNativeShell();
-    expect(plugin.setSystemBars).toHaveBeenCalledWith({ lightBars: true });
+    expect(plugin.setSystemBars).toHaveBeenCalledWith({ lightBars: true, backgroundColor: '#e4eae5' });
 
     // Opening fullscreen PhotoViewer switches icons to light-on-dark
     root.dataset.viewerFullscreen = '1';
     await flushMicrotasks();
-    expect(plugin.setSystemBars).toHaveBeenLastCalledWith({ lightBars: false });
+    expect(plugin.setSystemBars).toHaveBeenLastCalledWith({ lightBars: false, backgroundColor: '#1f2128' });
 
     // Closing fullscreen restores dark-on-light icons
     delete root.dataset.viewerFullscreen;
     await flushMicrotasks();
-    expect(plugin.setSystemBars).toHaveBeenLastCalledWith({ lightBars: true });
+    expect(plugin.setSystemBars).toHaveBeenLastCalledWith({ lightBars: true, backgroundColor: '#e4eae5' });
 
-    // Switching app theme to dark
+    // Switching palette updates background color even without polarity change
+    root.dataset.palette = 'twilight';
+    await flushMicrotasks();
+    expect(plugin.setSystemBars).toHaveBeenLastCalledWith({ lightBars: true, backgroundColor: '#e4e6ee' });
+
+    // Switching app theme to dark uses dark twilight page color
     root.dataset.theme = 'dark';
     await flushMicrotasks();
-    expect(plugin.setSystemBars).toHaveBeenLastCalledWith({ lightBars: false });
-    expect(plugin.setSystemBars).toHaveBeenCalledTimes(4);
+    expect(plugin.setSystemBars).toHaveBeenLastCalledWith({ lightBars: false, backgroundColor: '#0e1326' });
+    expect(plugin.setSystemBars).toHaveBeenCalledTimes(5);
 
     dispose();
     root.dataset.theme = 'light';
     await flushMicrotasks();
-    expect(plugin.setSystemBars).toHaveBeenCalledTimes(4);
+    expect(plugin.setSystemBars).toHaveBeenCalledTimes(5);
   });
 });
 

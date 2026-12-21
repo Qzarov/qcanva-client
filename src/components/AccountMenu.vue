@@ -56,6 +56,7 @@
           </button>
         </div>
         <ThemeSelector ref="selectorRef" />
+        <ThemePalettePicker variant="compact" class="account-menu-palettes" />
       </div>
       <div class="account-menu-language" data-account-menu-language>
         <span>{{ t('language') }}</span>
@@ -102,6 +103,7 @@ import { useI18n } from '../composables/useI18n';
 import { useWinterTheme } from '../composables/useWinterTheme';
 import { usePlugins } from '../composables/usePlugins';
 import LanguageToggle from './LanguageToggle.vue';
+import ThemePalettePicker from './ThemePalettePicker.vue';
 import ThemeSelector from './ThemeSelector.vue';
 
 const emit = defineEmits<{ opened: [] }>();
@@ -321,6 +323,9 @@ defineExpose({ close });
   gap: 5px;
   padding: 6px 4px 10px;
   border-bottom: 1px solid var(--ui-border);
+}
+.account-menu-palettes {
+  padding-top: 4px;
 }
 .account-menu-language {
   display: flex;

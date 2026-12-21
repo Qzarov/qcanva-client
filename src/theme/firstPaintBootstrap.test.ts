@@ -11,6 +11,8 @@ const indexPath = resolve(process.cwd(), 'index.html');
 function executeBootstrap(browser: Record<string, unknown>) {
   const source = readFileSync(bootstrapPath, 'utf8');
   document.documentElement.removeAttribute('data-theme');
+  document.documentElement.removeAttribute('data-palette');
+  document.documentElement.removeAttribute('data-accent');
   document.documentElement.style.colorScheme = '';
   document.head.innerHTML = '<meta name="theme-color" content="#071307">';
   Function('window', 'document', source)(browser, document);
@@ -18,19 +20,69 @@ function executeBootstrap(browser: Record<string, unknown>) {
 
 describe('synchronous first-paint theme bootstrap', () => {
   it.each([
-    ['light', true, 'light', '#f5f7f4'],
+    ['light', true, 'light', '#e4eae5'],
     ['dark', false, 'dark', '#071307'],
     ['system', true, 'dark', '#071307'],
-    ['invalid', false, 'light', '#f5f7f4'],
+    ['invalid', false, 'light', '#e4eae5'],
   ])('applies %s with system-dark=%s before the app starts', (stored, matches, effective, themeColor) => {
     executeBootstrap({
-      localStorage: { getItem: () => stored },
+      localStorage: {
+        getItem: (key: string) => (key === 'qcanva:theme:v1' ? stored : null),
+      },
       matchMedia: vi.fn(() => ({ matches })),
     });
 
     expect(document.documentElement.dataset.theme).toBe(effective);
+    expect(document.documentElement.dataset.palette).toBe('emerald');
+    expect(document.documentElement.dataset.accent).toBe('sapphire');
     expect(document.documentElement.style.colorScheme).toBe(effective);
     expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe(themeColor);
+  });
+
+  it.each([
+    ['twilight', 'sapphire', 'dark', '#0c1021'],
+    ['twilight', 'sapphire', 'light', '#e4e6ee'],
+    ['graphite', 'coral', 'dark', '#111216'],
+    ['graphite', 'teal', 'light', '#e4e5e9'],
+    ['hearth', 'amber', 'dark', '#141210'],
+    ['hearth', 'amber', 'light', '#e8e4dd'],
+  ])('applies palette=%s accent=%s theme=%s synchronously', (palette, accent, theme, themeColor) => {
+    const store: Record<string, string> = {
+      'qcanva:theme:v1': theme,
+      'qcanva:palette:v1': palette,
+      'qcanva:accent:v1': accent,
+    };
+    executeBootstrap({
+      localStorage: { getItem: (key: string) => store[key] ?? null },
+      matchMedia: vi.fn(() => ({ matches: false })),
+    });
+
+    expect(document.documentElement.dataset.theme).toBe(theme);
+    expect(document.documentElement.dataset.palette).toBe(palette);
+    expect(document.documentElement.dataset.accent).toBe(accent);
+    expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe(themeColor);
+  });
+
+  it('falls back to default palette and accent for invalid or prototype-key stored values', () => {
+    for (const [badPalette, badAccent] of [
+      ['neon', 'ultraviolet'],
+      ['toString', 'constructor'],
+      ['__proto__', 'valueOf'],
+    ]) {
+      const store: Record<string, string> = {
+        'qcanva:theme:v1': 'dark',
+        'qcanva:palette:v1': badPalette,
+        'qcanva:accent:v1': badAccent,
+      };
+      executeBootstrap({
+        localStorage: { getItem: (key: string) => store[key] ?? null },
+        matchMedia: vi.fn(() => ({ matches: false })),
+      });
+
+      expect(document.documentElement.dataset.palette).toBe('emerald');
+      expect(document.documentElement.dataset.accent).toBe('sapphire');
+      expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe('#071307');
+    }
   });
 
   it('survives throwing browser APIs with a deterministic light fallback', () => {

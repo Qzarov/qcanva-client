@@ -1,6 +1,15 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { THEME_STORAGE_KEY } from '../theme/theme';
+import { ACCENT_STORAGE_KEY, PALETTE_STORAGE_KEY } from '../theme/palettes';
+
+const getPreferenceMock = vi.hoisted(() => vi.fn(async () => null as any));
+const putPreferenceMock = vi.hoisted(() => vi.fn(async () => undefined));
+
+vi.mock('../api/preferences', () => ({
+  getPreference: getPreferenceMock,
+  putPreference: putPreferenceMock,
+}));
 
 const listeners = new Set<(event: MediaQueryListEvent) => void>();
 const media = {
@@ -14,6 +23,9 @@ vi.stubGlobal('matchMedia', vi.fn(() => media));
 describe('useTheme', () => {
   beforeEach(() => {
     vi.resetModules();
+    vi.clearAllMocks();
+    getPreferenceMock.mockResolvedValue(null);
+    putPreferenceMock.mockResolvedValue(undefined);
     localStorage.clear();
     document.head.innerHTML = '<meta name="theme-color" content="#071307">';
     media.matches = false;
@@ -31,10 +43,10 @@ describe('useTheme', () => {
     const { useTheme } = await import('./useTheme');
     const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
 
-    expect(themeColor?.content).toBe('#f5f7f4');
+    expect(themeColor?.content).toBe('#e4eae5');
 
     useTheme().setPreference('light');
-    expect(themeColor?.content).toBe('#f5f7f4');
+    expect(themeColor?.content).toBe('#e4eae5');
 
     useTheme().setPreference('dark');
     expect(themeColor?.content).toBe('#071307');
@@ -43,6 +55,13 @@ describe('useTheme', () => {
     media.matches = true;
     listeners.forEach((listener) => listener({ matches: true } as MediaQueryListEvent));
     expect(themeColor?.content).toBe('#071307');
+
+    useTheme().setPalette('twilight');
+    expect(themeColor?.content).toBe('#0c1021');
+    expect(document.documentElement.dataset.palette).toBe('twilight');
+
+    useTheme().setPreference('light');
+    expect(themeColor?.content).toBe('#e4e6ee');
   });
 
   it('reacts to OS changes only in system mode', async () => {
@@ -144,5 +163,58 @@ describe('useTheme', () => {
     expect(useTheme().effectiveTheme.value).toBe('dark');
     expect(staleMedia.removeEventListener).toHaveBeenCalledOnce();
     expect(freshMedia.addEventListener).toHaveBeenCalledOnce();
+  });
+
+  it('persists palette and accent locally and syncs to server when authenticated', async () => {
+    localStorage.setItem('token', 'jwt-123');
+    const { useTheme } = await import('./useTheme');
+    const theme = useTheme();
+
+    theme.setPalette('graphite');
+    theme.setAccent('lavender');
+
+    expect(localStorage.getItem(PALETTE_STORAGE_KEY)).toBe('graphite');
+    expect(localStorage.getItem(ACCENT_STORAGE_KEY)).toBe('lavender');
+    expect(document.documentElement.dataset.palette).toBe('graphite');
+    expect(document.documentElement.dataset.accent).toBe('lavender');
+    expect(putPreferenceMock).toHaveBeenLastCalledWith('ui.theme', {
+      palette: 'graphite',
+      accent: 'lavender',
+    });
+  });
+
+  it('hydrates palette and accent from server when authenticated and not yet modified locally', async () => {
+    localStorage.setItem('token', 'jwt-hydrate');
+    getPreferenceMock.mockResolvedValueOnce({ palette: 'hearth', accent: 'amber' });
+
+    const { useTheme } = await import('./useTheme');
+    const theme = useTheme();
+    await theme.syncAppearanceFromServer();
+
+    expect(theme.palette.value).toBe('hearth');
+    expect(theme.accent.value).toBe('amber');
+    expect(localStorage.getItem(PALETTE_STORAGE_KEY)).toBe('hearth');
+    expect(localStorage.getItem(ACCENT_STORAGE_KEY)).toBe('amber');
+    expect(document.documentElement.dataset.palette).toBe('hearth');
+    expect(document.documentElement.dataset.accent).toBe('amber');
+  });
+
+  it('does not overwrite local palette choice if user changed it while server sync was in flight', async () => {
+    localStorage.setItem('token', 'jwt-race');
+    let resolveRemote!: (value: { palette: string; accent: string }) => void;
+    getPreferenceMock.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveRemote = resolve; }),
+    );
+
+    const { useTheme } = await import('./useTheme');
+    const theme = useTheme();
+    theme.setPalette('twilight');
+
+    resolveRemote({ palette: 'hearth', accent: 'coral' });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(theme.palette.value).toBe('twilight');
+    expect(document.documentElement.dataset.palette).toBe('twilight');
   });
 });

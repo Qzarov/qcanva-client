@@ -40,6 +40,7 @@ import { usePhoneNode } from './composables/usePhoneNode';
 import { useActivityJournal } from './composables/useActivityJournal';
 import { useToast } from './composables/useToast';
 import { useI18n } from './composables/useI18n';
+import { useTheme } from './composables/useTheme';
 import { useGlobalWinterSnowdrifts } from './composables/useWinterSnowdrift';
 import { isAuthenticated } from './api/client';
 import { driveApi } from './api/drive';
@@ -90,6 +91,7 @@ export default defineComponent({
     const journal = useActivityJournal();
     const toast = useToast();
     const { locale } = useI18n();
+    const { syncAppearanceFromServer } = useTheme();
 
     const sharedUploadCoordinator = createSharedFilesUploadCoordinator({
       isAuthenticated,
@@ -115,10 +117,12 @@ export default defineComponent({
       () => currentRoute.fullPath,
       () => {
         sharedUploadCoordinator.flushPending();
+        if (isAuthenticated()) void syncAppearanceFromServer();
       },
     );
 
     onMounted(() => {
+      if (isAuthenticated()) void syncAppearanceFromServer();
       if (Capacitor.getPlatform() !== 'android') return;
       disposeNativeShell = initNativeShell({
         onSharedFiles: (payload) => sharedUploadCoordinator.enqueue(payload),

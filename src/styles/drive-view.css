@@ -36,7 +36,7 @@
   transition: background 0.15s, border-color 0.15s, opacity 0.15s;
 }
 
-.drive-btn-primary { border: 0; background: var(--ui-brand, #00ff00); color: var(--color-brand-contrast, #06220c); }
+.drive-btn-primary { border: 0; background: var(--ui-brand, #00ff00); color: var(--ui-brand-on, #06220c); }
 .drive-btn-primary:hover { opacity: 0.9; }
 .drive-btn-secondary { border: 1px solid var(--ui-border, #2a3a2e); background: var(--ui-surface-subtle, rgba(255, 255, 255, 0.05)); color: var(--ui-text, #f8fff8); }
 .drive-btn-secondary:hover { background: rgba(255, 255, 255, 0.1); }

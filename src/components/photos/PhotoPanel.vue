@@ -1338,7 +1338,7 @@ const storageRows = computed<StorageRow[]>(() => {
   margin-bottom: 10px;
   overflow: hidden;
   border-radius: 8px;
-  background: #0e100f;
+  background: var(--ui-surface-solid);
 }
 
 .pp-prev img {
@@ -1515,19 +1515,19 @@ const storageRows = computed<StorageRow[]>(() => {
 }
 
 :root[data-theme='light'] .pp {
-  background: rgba(248, 252, 249, 0.96);
-  border-left-color: rgba(20, 48, 28, 0.14);
-  color: #132117;
+  background: var(--ui-surface-elevated);
+  border-left-color: var(--ui-glass-border);
+  color: var(--ui-text);
 }
 
 :root[data-theme='light'] .pp-sec {
-  border-top-color: rgba(20, 48, 28, 0.12);
+  border-top-color: var(--ui-border);
 }
 
 :root[data-theme='light'] .pp-sec-h,
 :root[data-theme='light'] .pp-kv dt,
 :root[data-theme='light'] .pp-ml-sublabel {
-  color: #425448;
+  color: var(--ui-text-secondary);
 }
 
 :root[data-theme='light'] .pp-sec-h {
@@ -1535,22 +1535,25 @@ const storageRows = computed<StorageRow[]>(() => {
 }
 
 :root[data-theme='light'] .pp-exif-summary {
-  background: rgba(20, 48, 28, 0.06);
-  color: #1f3326;
+  background: color-mix(in srgb, var(--ui-text) 6%, transparent);
+  color: var(--ui-text-secondary);
 }
 
 :root[data-theme='light'] .pp-act {
-  background: rgba(20, 48, 28, 0.07);
-  color: #16261b;
+  background: color-mix(in srgb, var(--ui-text) 7%, transparent);
+}
+
+:root[data-theme='light'] .pp-act:not([aria-pressed='true']) {
+  color: var(--ui-text);
 }
 
 :root[data-theme='light'] .pp-act:hover {
-  background: rgba(20, 48, 28, 0.12);
+  background: color-mix(in srgb, var(--ui-text) 12%, transparent);
 }
 
 :root[data-theme='light'] .pp-meta-badge {
-  background: rgba(16, 136, 56, 0.14);
-  color: #0c5e28;
+  background: var(--ui-glass-accent-bg);
+  color: var(--ui-glass-accent-text);
 }
 
 :root[data-theme='light'] .pp-ml-tag-person {

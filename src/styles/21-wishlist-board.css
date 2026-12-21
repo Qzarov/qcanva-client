@@ -7,13 +7,13 @@
 
 .wl-page {
   --wl-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --wl-pill-over-media-bg: rgba(18, 23, 22, 0.84);
+  --wl-pill-over-media-bg: rgba(18, 20, 24, 0.84);
   --wl-pill-over-media-border: rgba(255, 255, 255, 0.18);
-  --wl-pill-over-media-text: #f3fff3;
+  --wl-pill-over-media-text: var(--ui-text);
   --wl-hero-grad:
-    radial-gradient(120% 140% at 92% 10%, rgba(56, 189, 148, 0.18), transparent 58%),
+    radial-gradient(120% 140% at 92% 10%, color-mix(in srgb, var(--ui-brand) 18%, transparent), transparent 58%),
     radial-gradient(90% 120% at 8% 100%, rgba(88, 166, 255, 0.12), transparent 56%),
-    linear-gradient(145deg, rgba(16, 34, 28, 0.66), rgba(20, 25, 32, 0.52));
+    linear-gradient(145deg, color-mix(in srgb, var(--ui-surface-solid) 66%, transparent), color-mix(in srgb, var(--ui-page) 52%, transparent));
 
   position: relative;
   box-sizing: border-box;
@@ -29,12 +29,12 @@
 
 :root[data-theme='light'] .wl-page {
   --wl-pill-over-media-bg: rgba(255, 255, 255, 0.92);
-  --wl-pill-over-media-border: rgba(23, 32, 25, 0.14);
-  --wl-pill-over-media-text: #172019;
+  --wl-pill-over-media-border: var(--ui-border);
+  --wl-pill-over-media-text: var(--ui-text);
   --wl-hero-grad:
-    radial-gradient(120% 140% at 92% 10%, rgba(32, 207, 120, 0.16), transparent 58%),
+    radial-gradient(120% 140% at 92% 10%, color-mix(in srgb, var(--ui-brand) 16%, transparent), transparent 58%),
     radial-gradient(90% 120% at 8% 100%, rgba(96, 175, 245, 0.16), transparent 56%),
-    linear-gradient(145deg, rgba(255, 255, 255, 0.76), rgba(236, 245, 241, 0.64));
+    linear-gradient(145deg, rgba(255, 255, 255, 0.76), color-mix(in srgb, var(--ui-surface-subtle) 64%, transparent));
 }
 
 .wl-page :is(button, a, input, textarea, [tabindex='0']):focus-visible {
@@ -240,7 +240,7 @@
   opacity: 0;
   background:
     radial-gradient(380px 210px at 94% 18%, rgba(255, 214, 138, 0.16), transparent 72%),
-    radial-gradient(340px 200px at 78% 95%, rgba(72, 219, 168, 0.14), transparent 74%);
+    radial-gradient(340px 200px at 78% 95%, color-mix(in srgb, var(--ui-brand) 14%, transparent), transparent 74%);
   transition: opacity 320ms ease;
 }
 
