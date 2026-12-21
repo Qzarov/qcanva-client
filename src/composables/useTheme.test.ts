@@ -217,4 +217,102 @@ describe('useTheme', () => {
     expect(theme.palette.value).toBe('twilight');
     expect(document.documentElement.dataset.palette).toBe('twilight');
   });
+
+  it('persists pre-login palette choice on first login when server has no saved theme yet', async () => {
+    const { useTheme } = await import('./useTheme');
+    const { setToken } = await import('../api/client');
+    const theme = useTheme();
+
+    theme.setPalette('twilight');
+    expect(putPreferenceMock).not.toHaveBeenCalled();
+
+    setToken('jwt-new-user');
+    getPreferenceMock.mockResolvedValueOnce(null);
+    await theme.syncAppearanceFromServer();
+
+    expect(theme.palette.value).toBe('twilight');
+    expect(putPreferenceMock).toHaveBeenCalledWith('ui.theme', {
+      palette: 'twilight',
+      accent: 'sapphire',
+    });
+  });
+
+  it('hydrates existing account theme on login even after a pre-login selection', async () => {
+    const { useTheme } = await import('./useTheme');
+    const { setToken } = await import('../api/client');
+    const theme = useTheme();
+
+    theme.setPalette('twilight');
+    setToken('jwt-returning-user');
+    getPreferenceMock.mockResolvedValueOnce({ palette: 'hearth', accent: 'amber' });
+    await theme.syncAppearanceFromServer();
+
+    expect(theme.palette.value).toBe('hearth');
+    expect(theme.accent.value).toBe('amber');
+    expect(putPreferenceMock).not.toHaveBeenCalled();
+  });
+
+  it('hydrates the next user theme after SPA logout and login without page reload', async () => {
+    const { useTheme } = await import('./useTheme');
+    const { clearToken, setToken } = await import('../api/client');
+    const theme = useTheme();
+
+    setToken('jwt-user-a');
+    theme.setPalette('twilight');
+    expect(putPreferenceMock).toHaveBeenCalledTimes(1);
+
+    clearToken();
+    setToken('jwt-user-b');
+    getPreferenceMock.mockResolvedValueOnce({ palette: 'graphite', accent: 'coral' });
+    await theme.syncAppearanceFromServer();
+
+    expect(theme.palette.value).toBe('graphite');
+    expect(theme.accent.value).toBe('coral');
+    expect(document.documentElement.dataset.palette).toBe('graphite');
+    expect(document.documentElement.dataset.accent).toBe('coral');
+  });
+
+  it('ignores stale in-flight sync from a previous token after account switch', async () => {
+    const { setToken, clearToken } = await import('../api/client');
+    setToken('jwt-user-a');
+
+    let resolveUserA!: (value: { palette: string; accent: string }) => void;
+    getPreferenceMock
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveUserA = resolve; }))
+      .mockResolvedValueOnce({ palette: 'hearth', accent: 'amber' });
+
+    const { useTheme } = await import('./useTheme');
+    const theme = useTheme();
+
+    clearToken();
+    setToken('jwt-user-b');
+    await theme.syncAppearanceFromServer();
+
+    resolveUserA({ palette: 'twilight', accent: 'teal' });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(theme.palette.value).toBe('hearth');
+    expect(theme.accent.value).toBe('amber');
+  });
+
+  it('syncs theme, palette, and accent across tabs via storage events without PUT', async () => {
+    const { setToken } = await import('../api/client');
+    setToken('jwt-tab');
+    const { useTheme } = await import('./useTheme');
+    const theme = useTheme();
+    putPreferenceMock.mockClear();
+
+    window.dispatchEvent(new StorageEvent('storage', { key: THEME_STORAGE_KEY, newValue: 'dark' }));
+    window.dispatchEvent(new StorageEvent('storage', { key: PALETTE_STORAGE_KEY, newValue: 'graphite' }));
+    window.dispatchEvent(new StorageEvent('storage', { key: ACCENT_STORAGE_KEY, newValue: 'teal' }));
+
+    expect(theme.effectiveTheme.value).toBe('dark');
+    expect(theme.palette.value).toBe('graphite');
+    expect(theme.accent.value).toBe('teal');
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(document.documentElement.dataset.palette).toBe('graphite');
+    expect(document.documentElement.dataset.accent).toBe('teal');
+    expect(putPreferenceMock).not.toHaveBeenCalled();
+  });
 });

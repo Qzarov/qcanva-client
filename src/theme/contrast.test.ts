@@ -195,7 +195,7 @@ function parseBlockTokens(selector: string): Record<string, string> {
   return map;
 }
 
-function resolveColorToken(
+function resolveRawColorToken(
   theme: 'dark' | 'light',
   palette: ThemePalette,
   name: string,
@@ -215,7 +215,20 @@ function resolveColorToken(
     if (!varMatch) break;
     value = merged[varMatch[1]!] ?? varMatch[2]?.trim();
   }
-  if (!value || !/^#[0-9a-fA-F]{6}$/.test(value)) {
+  if (!value) {
+    throw new Error(`Missing color --${name} for ${palette}/${theme}/${accent ?? 'default'}`);
+  }
+  return value;
+}
+
+function resolveColorToken(
+  theme: 'dark' | 'light',
+  palette: ThemePalette,
+  name: string,
+  accent?: GraphiteAccent,
+): string {
+  const value = resolveRawColorToken(theme, palette, name, accent);
+  if (!/^#[0-9a-fA-F]{6}$/.test(value)) {
     throw new Error(`Missing solid hex --${name} for ${palette}/${theme}/${accent ?? 'default'} (got ${String(value)})`);
   }
   return value;
@@ -246,6 +259,15 @@ describe('multi-layer palette and accent WCAG AA contrast', () => {
     const brandOn = resolveColorToken(theme, palette, 'ui-brand-on');
     expect(contrast(brandOn, brand)).toBeGreaterThanOrEqual(4.5);
 
+    const modalCtaBg = resolveColorToken(theme, palette, 'ui-modal-cta-bg');
+    const modalCtaOn = resolveColorToken(theme, palette, 'ui-modal-cta-on');
+    expect(contrast(modalCtaOn, modalCtaBg)).toBeGreaterThanOrEqual(4.5);
+
+    const glassAccentText = resolveColorToken(theme, palette, 'ui-glass-accent-text');
+    const glassAccentBg = resolveRawColorToken(theme, palette, 'ui-glass-accent-bg');
+    expect(contrast(glassAccentText, composite(glassAccentBg, page))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(glassAccentText, composite(glassAccentBg, surface))).toBeGreaterThanOrEqual(4.5);
+
     const docPaper = resolveColorToken(theme, palette, 'content-document-surface');
     for (const fg of ['content-document-text', 'content-document-text-muted', 'content-document-link']) {
       expect(contrast(resolveColorToken(theme, palette, fg), docPaper)).toBeGreaterThanOrEqual(4.5);
@@ -268,10 +290,15 @@ describe('multi-layer palette and accent WCAG AA contrast', () => {
     const brand = resolveColorToken(theme, 'graphite', 'ui-brand', accent);
     const brandOn = resolveColorToken(theme, 'graphite', 'ui-brand-on', accent);
 
+    const glassAccentBg = resolveRawColorToken(theme, 'graphite', 'ui-glass-accent-bg', accent);
+    const modalCtaBg = resolveColorToken(theme, 'graphite', 'ui-modal-cta-bg', accent);
+    const modalCtaOn = resolveColorToken(theme, 'graphite', 'ui-modal-cta-on', accent);
+
     expect(contrast(accentStrong, page)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(accentStrong, surface)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(glassAccentText, page)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(glassAccentText, surface)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(glassAccentText, composite(glassAccentBg, page))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(glassAccentText, composite(glassAccentBg, surface))).toBeGreaterThanOrEqual(4.5);
     expect(contrast(brandOn, brand)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(modalCtaOn, modalCtaBg)).toBeGreaterThanOrEqual(4.5);
   });
 });

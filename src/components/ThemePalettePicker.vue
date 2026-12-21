@@ -223,7 +223,7 @@ const activeAccentLabel = computed(() => t(ACCENT_KEYS[accent.value]));
 }
 
 .palette-option:hover:not(.active) {
-  border-color: var(--ui-border-hover, var(--ui-border));
+  border-color: var(--ui-glass-border, var(--ui-border));
   background: var(--ui-glass-btn-hover, var(--ui-surface-subtle));
 }
 
@@ -517,14 +517,14 @@ const activeAccentLabel = computed(() => t(ACCENT_KEYS[accent.value]));
   transform: translateY(-4px);
 }
 
-@media (max-width: 760px) {
+@media (max-width: 720px), (pointer: coarse) {
   .palette-option {
-    min-height: 40px;
+    min-height: 44px;
   }
 
   .palette-accent-btn {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
   }
 
   .palette-accent-dot {

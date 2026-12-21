@@ -80,4 +80,26 @@ describe('ThemeMenu', () => {
     await wrapper.get('[data-accent-choice="coral"]').trigger('click');
     expect(useTheme().accent.value).toBe('coral');
   });
+
+  it('closes on outside pointerdown even when backdrop is clipped by a backdrop-filter topbar', async () => {
+    const outside = document.createElement('div');
+    document.body.appendChild(outside);
+
+    const wrapper = mount(ThemeMenu, { attachTo: document.body });
+    await wrapper.get('[data-theme-menu-trigger]').trigger('click');
+    expect(wrapper.find('[data-theme-menu]').exists()).toBe(true);
+
+    // Pointerdown inside popover keeps it open.
+    const popoverEl = wrapper.get('[data-theme-menu]').element;
+    popoverEl.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('[data-theme-menu]').exists()).toBe(true);
+
+    // Pointerdown outside closes it via document capture listener.
+    outside.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('[data-theme-menu]').exists()).toBe(false);
+
+    wrapper.unmount();
+  });
 });

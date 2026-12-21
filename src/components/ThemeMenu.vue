@@ -39,9 +39,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from '../composables/useI18n';
 import { useTheme } from '../composables/useTheme';
+import { useViewActivity } from '../composables/useViewActivity';
 import ThemePalettePicker from './ThemePalettePicker.vue';
 import ThemeSelector from './ThemeSelector.vue';
 
@@ -75,6 +76,23 @@ const close = (restoreFocus = false) => {
     void nextTick(() => focusTrigger());
   }
 };
+
+// Outside-click close for headers with backdrop-filter (e.g. SharedView, DownloadsView),
+// where `position: fixed` on .theme-menu-backdrop is contained by the topbar strip.
+const onDocumentPointerDown = (event: PointerEvent) => {
+  if (!open.value) return;
+  const target = event.target as Node | null;
+  if (!target) return;
+  if (triggerRef.value?.contains(target) || popoverRef.value?.contains(target)) return;
+  close(false);
+};
+
+watch(open, (isOpen) => {
+  if (isOpen) document.addEventListener('pointerdown', onDocumentPointerDown, true);
+  else document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+});
+onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPointerDown, true));
+useViewActivity({ onHide: () => { open.value = false; } });
 
 const toggleFromClick = () => {
   if (open.value) {

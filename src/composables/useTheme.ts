@@ -1,5 +1,5 @@
 import { computed, readonly, ref } from 'vue';
-import { getAccessToken, isPasswordAccess } from '../api/client';
+import { getAccessToken, isPasswordAccess, onAuthCleared } from '../api/client';
 import { getPreference, putPreference } from '../api/preferences';
 import {
   ACCENT_STORAGE_KEY,
@@ -16,6 +16,7 @@ import {
   applyEffectiveTheme,
   applyGraphiteAccent,
   applyThemePalette,
+  parseThemePreference,
   readGraphiteAccent,
   readPrefersDark,
   readThemePalette,
@@ -62,18 +63,28 @@ const prefersDark = ref(readPrefersDark(media));
 const palette = ref<ThemePalette>(readThemePalette(storage));
 const accent = ref<GraphiteAccent>(readGraphiteAccent(storage));
 const mediaListenerKey = '__qcanvaThemeMediaListener__';
+const storageListenerKey = '__qcanvaThemeStorageListener__';
+const authClearUnsubKey = '__qcanvaThemeAuthClearUnsub__';
 
-let userModifiedAppearance = false;
+let mutationSeq = 0;
+let preAuthModified = false;
 let syncedForToken: string | null = null;
-let inFlightSync: Promise<void> | null = null;
+let inFlightSync: { token: string; promise: Promise<void> } | null = null;
 
 type MediaListenerState = {
   media: MediaQueryList;
   listener: (event: MediaQueryListEvent) => void;
 };
 
+type StorageListenerState = {
+  target: Window;
+  listener: (event: StorageEvent) => void;
+};
+
 type ThemeGlobal = typeof globalThis & {
   __qcanvaThemeMediaListener__?: MediaListenerState;
+  __qcanvaThemeStorageListener__?: StorageListenerState;
+  __qcanvaThemeAuthClearUnsub__?: () => void;
 };
 
 const applyAppearance = () => {
@@ -110,7 +121,8 @@ const setPreference = (value: ThemePreference) => {
 
 const setPalette = (value: ThemePalette) => {
   const next = parseThemePalette(value);
-  userModifiedAppearance = true;
+  mutationSeq += 1;
+  preAuthModified = !getSyncToken();
   palette.value = next;
   applyAppearance();
 
@@ -125,7 +137,8 @@ const setPalette = (value: ThemePalette) => {
 
 const setAccent = (value: GraphiteAccent) => {
   const next = parseGraphiteAccent(value);
-  userModifiedAppearance = true;
+  mutationSeq += 1;
+  preAuthModified = !getSyncToken();
   accent.value = next;
   applyAppearance();
 
@@ -145,17 +158,35 @@ const syncAppearanceFromServer = async (): Promise<void> => {
     return;
   }
   if (syncedForToken === token) return;
-  if (inFlightSync) return inFlightSync;
+  if (inFlightSync && inFlightSync.token === token) return inFlightSync.promise;
 
+  const seqAtStart = mutationSeq;
   const syncTask = (async () => {
     try {
       const remote = await getPreference<{ palette?: unknown; accent?: unknown }>(APPEARANCE_PREF_KEY);
+      if (getSyncToken() !== token) return;
       syncedForToken = token;
-      if (userModifiedAppearance || !remote || typeof remote !== 'object') return;
+      if (mutationSeq !== seqAtStart) return;
 
+      const hasValidPalette = Boolean(
+        remote && typeof remote === 'object' && typeof remote.palette === 'string' && VALID_PALETTES.has(remote.palette),
+      );
+      const hasValidAccent = Boolean(
+        remote && typeof remote === 'object' && typeof remote.accent === 'string' && VALID_ACCENTS.has(remote.accent),
+      );
+
+      if (!hasValidPalette && !hasValidAccent) {
+        if (preAuthModified) {
+          preAuthModified = false;
+          persistAppearanceToServer();
+        }
+        return;
+      }
+
+      preAuthModified = false;
       let changed = false;
-      if (typeof remote.palette === 'string' && VALID_PALETTES.has(remote.palette)) {
-        const nextPalette = remote.palette as ThemePalette;
+      if (hasValidPalette) {
+        const nextPalette = remote!.palette as ThemePalette;
         if (palette.value !== nextPalette) {
           palette.value = nextPalette;
           changed = true;
@@ -167,8 +198,8 @@ const syncAppearanceFromServer = async (): Promise<void> => {
         }
       }
 
-      if (typeof remote.accent === 'string' && VALID_ACCENTS.has(remote.accent)) {
-        const nextAccent = remote.accent as GraphiteAccent;
+      if (hasValidAccent) {
+        const nextAccent = remote!.accent as GraphiteAccent;
         if (accent.value !== nextAccent) {
           accent.value = nextAccent;
           changed = true;
@@ -184,11 +215,13 @@ const syncAppearanceFromServer = async (): Promise<void> => {
     } catch {
       // Unauthenticated, guest, or offline errors fail silently.
     } finally {
-      inFlightSync = null;
+      if (inFlightSync?.token === token) {
+        inFlightSync = null;
+      }
     }
   })();
 
-  inFlightSync = syncTask;
+  inFlightSync = { token, promise: syncTask };
   return syncTask;
 };
 
@@ -197,8 +230,9 @@ const mediaListener = (event: MediaQueryListEvent) => {
   applyAppearance();
 };
 
+const themeGlobal = globalThis as ThemeGlobal;
+
 if (media) {
-  const themeGlobal = globalThis as ThemeGlobal;
   const previousListener = themeGlobal[mediaListenerKey];
   try {
     previousListener?.media.removeEventListener('change', previousListener.listener);
@@ -210,6 +244,70 @@ if (media) {
     themeGlobal[mediaListenerKey] = { media, listener: mediaListener };
   } catch {
     Reflect.deleteProperty(themeGlobal, mediaListenerKey);
+  }
+}
+
+try {
+  themeGlobal[authClearUnsubKey]?.();
+} catch {
+  // Ignore cleanup errors during module reload.
+}
+try {
+  if (typeof onAuthCleared === 'function') {
+    themeGlobal[authClearUnsubKey] = onAuthCleared(() => {
+      syncedForToken = null;
+      inFlightSync = null;
+      preAuthModified = false;
+      mutationSeq += 1;
+    });
+  }
+} catch {
+  // Partial unit-test mocks of ../api/client may omit onAuthCleared.
+  Reflect.deleteProperty(themeGlobal, authClearUnsubKey);
+}
+
+const storageListener = (event: StorageEvent) => {
+  if (event.storageArea && storage && event.storageArea !== storage) return;
+  if (event.key === null) {
+    preference.value = readThemePreference(storage);
+    palette.value = readThemePalette(storage);
+    accent.value = readGraphiteAccent(storage);
+    applyAppearance();
+    return;
+  }
+  if (event.key === THEME_STORAGE_KEY) {
+    const next = parseThemePreference(event.newValue);
+    if (preference.value !== next) {
+      preference.value = next;
+      applyAppearance();
+    }
+  } else if (event.key === PALETTE_STORAGE_KEY) {
+    const next = parseThemePalette(event.newValue);
+    if (palette.value !== next) {
+      palette.value = next;
+      applyAppearance();
+    }
+  } else if (event.key === ACCENT_STORAGE_KEY) {
+    const next = parseGraphiteAccent(event.newValue);
+    if (accent.value !== next) {
+      accent.value = next;
+      applyAppearance();
+    }
+  }
+};
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  const previousStorageListener = themeGlobal[storageListenerKey];
+  try {
+    previousStorageListener?.target.removeEventListener('storage', previousStorageListener.listener);
+  } catch {
+    // Ignore cleanup errors in partial environments.
+  }
+  try {
+    window.addEventListener('storage', storageListener);
+    themeGlobal[storageListenerKey] = { target: window, listener: storageListener };
+  } catch {
+    Reflect.deleteProperty(themeGlobal, storageListenerKey);
   }
 }
 
