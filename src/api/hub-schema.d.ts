@@ -1732,6 +1732,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/drive/storage-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Per-folder and per-album byte distribution across hub and caller's devices. User JWT auth. */
+        get: operations["DriveController_storageMap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/drive/subscriptions/album/{id}/snapshot": {
         parameters: {
             query?: never;
@@ -9498,6 +9515,59 @@ export interface operations {
                             videoRendition: boolean;
                         }[];
                         nextCursor: string | null;
+                    };
+                };
+            };
+        };
+    };
+    DriveController_storageMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        albums: {
+                            albumId: string;
+                            bytes: number;
+                            devices: {
+                                bytes: number;
+                                files: number;
+                                nodeId: string;
+                                onlyHereFiles: number;
+                            }[];
+                            files: number;
+                            name: string;
+                            onHubBytes: number;
+                            onHubFiles: number;
+                            ownerName: string | null;
+                            singleCopyFiles: number;
+                            unsafeFiles: number;
+                        }[];
+                        folders: {
+                            bytes: number;
+                            devices: {
+                                bytes: number;
+                                files: number;
+                                nodeId: string;
+                                onlyHereFiles: number;
+                            }[];
+                            files: number;
+                            folderId: string | null;
+                            name: string | null;
+                            onHubBytes: number;
+                            onHubFiles: number;
+                            singleCopyFiles: number;
+                            unsafeFiles: number;
+                        }[];
                     };
                 };
             };
