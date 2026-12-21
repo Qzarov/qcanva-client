@@ -368,7 +368,7 @@ export default defineComponent({
     const showSave = computed(() => isSharedMountsEnabled() && !loading.value && !accessDenied.value && role.value !== 'owner' && Boolean(resolvedId.value));
     const saveTarget = computed<SaveSharedTarget | null>(() => {
       const shareToken = typeof route.query.st === 'string' ? route.query.st.trim() : '';
-      if (shareToken) return { kind: 'share-token', token: shareToken };
+      if (shareToken) return { kind: 'share-token', token: shareToken, targetType: 'html-document', targetId: resolvedId.value || undefined };
       return resolvedId.value ? { kind: 'grant', targetType: 'html-document', targetId: resolvedId.value } : null;
     });
     const currentUser = computed(() => getCurrentUser());

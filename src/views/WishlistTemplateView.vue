@@ -109,7 +109,7 @@ const canEdit = computed(() => snapshot.value?.viewerMode === 'owner');
 const showSave = computed(() => isSharedMountsEnabled() && Boolean(snapshot.value) && !isOwner.value);
 const saveTarget = computed<SaveSharedTarget | null>(() => {
   const shareToken = typeof route.query.st === 'string' ? route.query.st.trim() : '';
-  if (shareToken) return { kind: 'share-token', token: shareToken };
+  if (shareToken) return { kind: 'share-token', token: shareToken, targetType: 'interactive-template', targetId: templateId.value || undefined };
   return templateId.value ? { kind: 'grant', targetType: 'interactive-template', targetId: templateId.value } : null;
 });
 const resolveImage = (url: string) => resolveResourceImageUrl(url, 'interactive-template', templateId.value, imageToken.value);

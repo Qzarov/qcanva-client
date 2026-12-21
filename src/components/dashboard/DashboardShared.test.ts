@@ -91,4 +91,28 @@ describe('DashboardShared', () => {
     expect(wrapper.find('[data-shared-empty]').exists()).toBe(true);
     expect(wrapper.find('.dashboard-add-tile').exists()).toBe(false);
   });
+
+  it('shows resolved A->Z sort direction pill and removable active filter chips', async () => {
+    incomingMock.mockResolvedValue({
+      items: [
+        item('a', { albums: [{ id: 'z', name: 'Зима' }, { id: 'b', name: 'Берег' }] }),
+        item('n'),
+      ],
+      total: 2, truncated: false,
+    });
+    const wrapper = mount(DashboardShared);
+    await flushPromises();
+
+    // Open sort popover and verify album direction defaults to asc (А → Я), matching A-Z group order
+    await wrapper.get('[data-testid="sort-pill"]').trigger('click');
+    const dirBtn = wrapper.get('[data-testid="sort-dir-album"]');
+    expect(dirBtn.classes()).toContain('is-asc');
+
+    // Quick-filtering by album chip shows removable active filter strip
+    await wrapper.get('[data-shared-album-chip]').trigger('click');
+    expect(wrapper.find('[data-shared-active-filters]').exists()).toBe(true);
+    expect(wrapper.findAll('[data-shared-filter-chip]').length).toBe(1);
+    await wrapper.get('[data-shared-filter-chip]').trigger('click');
+    expect(wrapper.find('[data-shared-active-filters]').exists()).toBe(false);
+  });
 });

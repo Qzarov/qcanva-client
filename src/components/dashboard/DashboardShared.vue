@@ -6,7 +6,7 @@
         <PrioritySortBar
           :keys="sortKeys"
           :sort="state.sort"
-          :dirs="state.dirs"
+          :dirs="resolvedDirs"
           :badges="badgeOptions"
           :active-badges="state.badges"
           :suppressed-badges="suppressed"
@@ -38,6 +38,23 @@
           @toggle-album="toggleAlbum"
         />
       </div>
+    </div>
+
+    <div v-if="activeFilterChips.length" class="shared-active-filters" role="group" :aria-label="t('filters')" data-shared-active-filters>
+      <button
+        v-for="chip in activeFilterChips"
+        :key="chip.key"
+        type="button"
+        class="shared-filter-chip"
+        :data-shared-filter-chip="chip.key"
+        @click="chip.remove()"
+      >
+        <span>{{ chip.label }}</span>
+        <X :size="12" aria-hidden="true" />
+      </button>
+      <button type="button" class="shared-filter-reset" data-shared-filter-reset @click="resetFilters">
+        {{ t('resetFilters') }}
+      </button>
     </div>
 
     <div v-if="loading" class="dash-loading" aria-busy="true">{{ t('loading') }}</div>
@@ -134,18 +151,22 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { CalendarDays, FolderOpen, Inbox, KeyRound, Shapes, User } from '@lucide/vue';
+import { CalendarDays, FolderOpen, Inbox, KeyRound, Shapes, User, X } from '@lucide/vue';
 import { sharedMountsApi, type IncomingShareItem } from '../../api/sharedMounts';
 import type { SpaceFeedType } from '../../api/spaces';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
 import {
+  defaultDir,
   feedTypeOf,
   filterIncoming,
   groupIncoming,
   isClosed,
+  SHARED_NO_ALBUM,
+  SHARED_SORT_KEYS,
   suppressedBadges,
   useSharedView,
+  type SharedDir,
   type SharedGroup,
   type SharedLabels,
 } from '../../composables/useSharedView';
@@ -211,6 +232,27 @@ const albumOptions = computed(() => spaces.value.map((space) => ({ id: space.id,
 const visible = computed(() => filterIncoming(items.value, state));
 const groups = computed(() => groupIncoming(visible.value, state, albumsById.value, labels.value));
 const suppressed = computed(() => suppressedBadges(state));
+const resolvedDirs = computed<Record<string, SharedDir>>(() => {
+  const dirs: Record<string, SharedDir> = {};
+  for (const key of SHARED_SORT_KEYS) dirs[key] = state.dirs[key] ?? defaultDir(key);
+  return dirs;
+});
+
+const ownerNames = computed(() => new Map(ownerPeople.value.map((p) => [p.id, p.name ?? t('untitled')])));
+const activeFilterChips = computed(() => {
+  const chips: Array<{ key: string; label: string; remove: () => void }> = [];
+  for (const type of state.filters.types) {
+    chips.push({ key: `type:${type}`, label: labels.value.types[type], remove: () => toggleType(type) });
+  }
+  for (const albumId of state.filters.albums) {
+    const label = albumId === SHARED_NO_ALBUM ? t('sharedAlbumNone') : (albumsById.value.get(albumId)?.name ?? albumId);
+    chips.push({ key: `album:${albumId}`, label, remove: () => toggleAlbum(albumId) });
+  }
+  for (const ownerId of state.filters.owners) {
+    chips.push({ key: `owner:${ownerId}`, label: ownerNames.value.get(ownerId) ?? ownerId, remove: () => toggleOwner(ownerId) });
+  }
+  return chips;
+});
 
 const ownerPeople = computed(() => {
   const seen = new Map<string, { id: string; name: string | null }>();
@@ -307,6 +349,38 @@ defineExpose({ load });
 }
 .shared-title { margin: 0; font-size: 18px; }
 .shared-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.shared-active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.shared-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 26px;
+  padding: 2px 10px;
+  border: 1px solid var(--ui-glass-accent-border, var(--ui-border));
+  border-radius: 999px;
+  background: var(--ui-glass-accent-bg, var(--ui-surface-subtle));
+  color: var(--ui-glass-accent-text, var(--ui-text));
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.shared-filter-reset {
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+.shared-filter-reset:hover { color: var(--ui-text); text-decoration: underline; }
 .shared-groups { display: grid; gap: 18px; }
 .shared-group-head { margin-bottom: 8px; }
 .shared-card { display: flex; flex-direction: column; gap: 6px; cursor: pointer; }

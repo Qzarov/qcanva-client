@@ -905,6 +905,8 @@ onBeforeUnmount(() => {
 }
 .pvb-cap-hint {
   margin-left: auto;
+  flex: none;
+  white-space: nowrap;
   padding: 1px 5px;
   border-radius: 999px;
   border: 1px solid var(--ui-border);

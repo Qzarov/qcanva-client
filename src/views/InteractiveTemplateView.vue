@@ -307,8 +307,8 @@ export default defineComponent({
     const showSave = computed(() => isSharedMountsEnabled() && Boolean(template.value) && Boolean(sync.role.value) && sync.role.value !== 'owner');
     const saveTarget = computed<SaveSharedTarget | null>(() => {
       const shareToken = typeof route.query.st === 'string' ? route.query.st.trim() : '';
-      if (shareToken) return { kind: 'share-token', token: shareToken };
       const id = template.value?.id || sheetId;
+      if (shareToken) return { kind: 'share-token', token: shareToken, targetType: 'interactive-template', targetId: id || undefined };
       return id ? { kind: 'grant', targetType: 'interactive-template', targetId: id } : null;
     });
     const syncWarning = computed(() => sync.status.value === 'offline' || sync.status.value === 'error');

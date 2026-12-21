@@ -57,7 +57,7 @@
     >
       <div class="ssc-sheet-head">
         <span class="ssc-sheet-badge" aria-hidden="true"><Check :size="16" /></span>
-        <strong class="ssc-sheet-title">{{ saved ? t('saveSharedAddedShared') : t('saveSharedRemoved') }}</strong>
+        <strong class="ssc-sheet-title">{{ sheetTitle }}</strong>
         <button
           v-if="saved"
           type="button"
@@ -84,6 +84,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Check, ChevronDown, Plus } from '@lucide/vue';
+import { isAuthenticated } from '../../api/client';
 import type { ShareViewerState } from '../../api/sharedMounts';
 import { useI18n } from '../../composables/useI18n';
 import { COARSE_POINTER, LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
@@ -133,13 +134,22 @@ let openTimer: ReturnType<typeof setTimeout> | undefined;
 let closeTimer: ReturnType<typeof setTimeout> | undefined;
 
 const albumCount = computed(() => state.value.albumIds.length);
+const singleAlbumName = computed(() => (albumCount.value === 1 ? save.albumNames.value.get(state.value.albumIds[0]!) ?? '' : ''));
 const fullLabel = computed(() => {
   if (!saved.value) return t('saveSharedAdd');
   if (albumCount.value === 0) return t('saveSharedSaved');
-  if (albumCount.value === 1 && state.value.inSharedWithMe) {
-    return t('saveSharedInAlbum').replace('{name}', save.albumNames.value.get(state.value.albumIds[0]!) ?? '');
+  if (albumCount.value === 1 && state.value.inSharedWithMe && singleAlbumName.value) {
+    return t('saveSharedInAlbum').replace('{name}', singleAlbumName.value);
   }
   return t('saveSharedInAlbums').replace('{n}', String(albumCount.value));
+});
+const sheetTitle = computed(() => {
+  if (!saved.value) return t('saveSharedRemoved');
+  if (state.value.inSharedWithMe) return t('saveSharedAddedShared');
+  if (albumCount.value === 1 && singleAlbumName.value) {
+    return t('saveSharedOnlyInAlbum').replace('{name}', singleAlbumName.value);
+  }
+  return t('saveSharedOnlyInAlbums').replace('{n}', String(albumCount.value));
 });
 const shortLabel = computed(() => {
   if (!saved.value) return t('saveSharedAddShort');
@@ -212,6 +222,10 @@ function onPopoverPointerLeave(event: PointerEvent) {
 }
 
 function onTriggerClick() {
+  if (!isAuthenticated()) {
+    void save.saveDefault();
+    return;
+  }
   if (isSheetMode.value) {
     // M2: the tap itself saves, then the sheet shows «Добавлено в «Поделились со мной»» + «Отменить» (no redundant toast over the sheet).
     void save.saveDefault({ silent: true });
@@ -241,7 +255,14 @@ function onViewportChange() {
   if (popoverOpen.value) measure();
 }
 
-watch(() => props.viewerState, (viewer) => { if (viewer) save.setFromViewer(viewer); }, { immediate: true });
+watch(() => props.viewerState, (viewer) => {
+  if (!viewer) return;
+  save.setFromViewer(viewer);
+  if (viewer.albumIds?.length) save.ensureAlbums();
+}, { immediate: true });
+watch(() => state.value.albumIds.length, (len) => {
+  if (len > 0) save.ensureAlbums();
+}, { immediate: true });
 watch(() => props.target, (target, previous) => {
   if (!target) return;
   if (previous && JSON.stringify(previous) === JSON.stringify(target)) return;

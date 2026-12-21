@@ -147,13 +147,13 @@ describe('SaveSharedControl', () => {
     undoBtn?.click();
     await flushPromises();
 
-    expect(removeMountMock).toHaveBeenCalledWith('m-1');
+    expect(updateAlbumsMock).toHaveBeenCalledWith('m-1', { albumIds: [], inSharedWithMe: false });
     expect(document.body.querySelector('[aria-modal="true"]')).toBeNull();
 
     wrapper.unmount();
   });
 
-  it('unauthenticated guest stores pending intent and redirects to /login?next=...', async () => {
+  it('unauthenticated guest stores pending intent and redirects without opening popover or sheet', async () => {
     authState.loggedIn = false;
     const wrapper = mount(SaveSharedControl, {
       attachTo: document.body,
@@ -166,7 +166,43 @@ describe('SaveSharedControl', () => {
     expect(pushMock).toHaveBeenCalledWith({ path: '/login', query: { next: '/w/tok-1' } });
     expect(sessionStorage.getItem('qspace:pending-save')).toContain('wishlist-token:tok-1');
     expect(createMountMock).not.toHaveBeenCalled();
+    expect(document.body.querySelector('[data-save-shared-menu]')).toBeNull();
+    expect(document.body.querySelector('[aria-modal="true"]')).toBeNull();
 
     wrapper.unmount();
+  });
+
+  it('direct grant without mountId persists inSharedWithMe=false via create() when unchecked, and ?st= loads saveState', async () => {
+    // 1. Direct grant initially visible in «Поделились со мной» (mountId=null, inSharedWithMe=true)
+    saveStateMock.mockResolvedValueOnce({ isOwner: false, saved: true, inSharedWithMe: true, mountId: null, albumIds: [] });
+    createMountMock.mockResolvedValueOnce({ mountId: 'm-hidden', saved: false, inSharedWithMe: false, albumIds: [] });
+    const grantWrapper = mount(SaveSharedControl, {
+      attachTo: document.body,
+      props: { target: { kind: 'grant', targetType: 'text-document', targetId: 'doc-9' }, variant: 'resource' },
+    });
+    await flushPromises();
+    await grantWrapper.get('[data-save-shared-trigger]').trigger('click');
+    await flushPromises();
+    (document.body.querySelector('[data-save-shared-row="shared"]') as HTMLButtonElement).click();
+    await flushPromises();
+    expect(createMountMock).toHaveBeenCalledWith({
+      targetType: 'text-document',
+      targetId: 'doc-9',
+      albumIds: [],
+      inSharedWithMe: false,
+    });
+    grantWrapper.unmount();
+
+    // 2. Direct view opened via ?st=token loads saveState when targetType/targetId are provided
+    saveStateMock.mockResolvedValueOnce({ isOwner: false, saved: true, inSharedWithMe: true, mountId: 'm-st', albumIds: ['alb-unknown'] });
+    const stWrapper = mount(SaveSharedControl, {
+      attachTo: document.body,
+      props: { target: { kind: 'share-token', token: 'st-1', targetType: 'canvas', targetId: 'cv-1' }, variant: 'resource' },
+    });
+    await flushPromises();
+    expect(saveStateMock).toHaveBeenCalledWith({ targetType: 'canvas', targetId: 'cv-1' });
+    // Fallback label when album name is not yet loaded: never renders empty quotes «»!
+    expect(stWrapper.get('[data-save-shared-trigger]').text()).not.toContain('«»');
+    stWrapper.unmount();
   });
 });

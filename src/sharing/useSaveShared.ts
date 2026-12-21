@@ -17,7 +17,7 @@ import { useToast } from '../composables/useToast';
  * an object the viewer reached through an account grant (direct route).
  */
 export type SaveSharedTarget =
-  | { kind: 'share-token'; token: string }
+  | { kind: 'share-token'; token: string; targetType?: IncomingShareItem['targetType']; targetId?: string }
   | { kind: 'wishlist-token'; token: string }
   | { kind: 'grant'; targetType: IncomingShareItem['targetType']; targetId: string };
 
@@ -93,9 +93,12 @@ export function useSaveShared(target: Ref<SaveSharedTarget | null>, options: { c
 
   async function loadFromServer() {
     const current = target.value;
-    if (!current || current.kind !== 'grant' || !isAuthenticated()) return;
+    if (!current || !isAuthenticated()) return;
+    const targetType = current.kind === 'grant' ? current.targetType : current.kind === 'share-token' ? current.targetType : undefined;
+    const targetId = current.kind === 'grant' ? current.targetId : current.kind === 'share-token' ? current.targetId : undefined;
+    if (!targetType || !targetId) return;
     try {
-      setFromViewer(await sharedMountsApi.saveState({ targetType: current.targetType, targetId: current.targetId }));
+      setFromViewer(await sharedMountsApi.saveState({ targetType, targetId }));
     } catch {
       // Older hub or no access: leave the button in its unsaved state.
     }
@@ -124,7 +127,23 @@ export function useSaveShared(target: Ref<SaveSharedTarget | null>, options: { c
         const mountId = state.value.mountId ?? before.mountId;
         const wantsAnything = desired.inSharedWithMe || desired.albumIds.length > 0;
         if (!wantsAnything) {
-          if (mountId) await sharedMountsApi.remove(mountId);
+          if (mountId) {
+            // PUT lets the hub auto-delete link-only mounts while keeping direct push grants hidden (inSharedWithMe: false).
+            applyResult(await sharedMountsApi.updateAlbums(mountId, {
+              albumIds: [],
+              inSharedWithMe: false,
+            }), { ...EMPTY, mountId: null });
+            return;
+          }
+          if (current.kind === 'grant') {
+            applyResult(await sharedMountsApi.create({
+              targetType: current.targetType,
+              targetId: current.targetId,
+              albumIds: [],
+              inSharedWithMe: false,
+            }), { ...EMPTY, mountId: null });
+            return;
+          }
           state.value = { ...EMPTY };
           return;
         }
