@@ -3,11 +3,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_autostart::ManagerExt as AutostartExt;
 use tauri_plugin_dialog::DialogExt;
-use tauri_plugin_opener::OpenerExt;
 
 use crate::agent::AgentError;
 use crate::agent::cli::{self, AgentInfo, ServiceAction, SetupRequest};
@@ -97,8 +96,14 @@ pub fn build_request_payload(
             format!("command '{cmd}' is not allowed"),
         ));
     }
+    // `resume` always sends strictly {"cmd":"resume"} so caller-supplied args cannot
+    // bypass a mass-deletion guard stop that trips between `status` and `resume`.
+    if cmd == "resume" {
+        return Ok(json!({ "cmd": "resume" }));
+    }
     let mut obj = args.unwrap_or_default();
-    // Insert `cmd` last so an `args.cmd` entry can never override the allow-listed command.
+    // Strip any case-variant `cmd` keys before inserting the allow-listed command.
+    obj.retain(|k, _| !k.eq_ignore_ascii_case("cmd"));
     obj.insert("cmd".to_string(), Value::String(cmd.to_string()));
     Ok(Value::Object(obj))
 }
@@ -327,7 +332,6 @@ pub async fn desktop_pick_folder(
 
 #[tauri::command]
 pub async fn desktop_open_folder(
-    app: AppHandle,
     path: Option<String>,
     coordinator: State<'_, AgentCoordinator>,
 ) -> Result<(), AgentError> {
@@ -335,8 +339,7 @@ pub async fn desktop_open_folder(
     run_blocking(move || {
         let root = resolve_sync_root(&coord)?;
         let target = resolve_open_folder_target(&root, path.as_deref())?;
-        app.opener()
-            .open_path(target.to_string_lossy().into_owned(), None::<&str>)
+        tauri_plugin_opener::open_path(&target, None::<&str>)
             .map_err(|err| AgentError::new("open_failed", format!("failed to open folder: {err}")))
     })
     .await
@@ -387,13 +390,22 @@ mod tests {
             assert_eq!(err.code, "forbidden", "expected forbidden for {forbidden}");
         }
 
-        // args.cmd MUST NOT override cmd
+        // args.cmd and case-variant cmd keys MUST NOT override or remain alongside cmd
         let mut args = Map::new();
         args.insert("cmd".into(), json!("shutdown"));
+        args.insert("CMD".into(), json!("shutdown"));
+        args.insert("Cmd".into(), json!("set_policy"));
         args.insert("path".into(), json!("notes/a.md"));
         let val = build_request_payload("fetch", Some(args)).unwrap();
-        assert_eq!(val["cmd"], "fetch");
-        assert_eq!(val["path"], "notes/a.md");
+        assert_eq!(val, json!({ "cmd": "fetch", "path": "notes/a.md" }));
+
+        // resume always sends strictly {"cmd":"resume"} with no extra args
+        let mut resume_args = Map::new();
+        resume_args.insert("force".into(), json!(true));
+        resume_args.insert("confirm".into(), json!(true));
+        resume_args.insert("CMD".into(), json!("shutdown"));
+        let resume_val = build_request_payload("resume", Some(resume_args)).unwrap();
+        assert_eq!(resume_val, json!({ "cmd": "resume" }));
     }
 
     #[test]
@@ -539,12 +551,15 @@ mod tests {
                 .read_line(&mut line)
                 .unwrap();
             assert_eq!(
-                serde_json::from_str::<Value>(&line).unwrap()["cmd"],
-                "resume"
+                serde_json::from_str::<Value>(&line).unwrap(),
+                json!({ "cmd": "resume" })
             );
             writeln!(s2, r#"{{"ok":true,"paused":false}}"#).unwrap();
         });
-        let resumed = execute_request_on_socket(&sock_user, "resume", None).unwrap();
+        let mut extra_resume_args = Map::new();
+        extra_resume_args.insert("force".into(), json!(true));
+        let resumed =
+            execute_request_on_socket(&sock_user, "resume", Some(extra_resume_args)).unwrap();
         assert_eq!(resumed["paused"], false);
         srv_user.join().unwrap();
     }

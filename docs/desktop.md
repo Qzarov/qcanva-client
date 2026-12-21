@@ -21,7 +21,7 @@
 - **Единый координатор и трей (`src-tauri/src/tray/mod.rs`)**:
   - Один фоновый поток-координатор владеет единственным `WatchHandle` к сокету `qspace-agent`, обновляет иконку и меню трея (когда трей доступен) и отправляет событие `qspace://agent` окну `main`.
   - Координатор и воркер обновления статуса запускаются независимо от наличия иконки трея, поэтому событие `qspace://agent` работает и без системного трея.
-  - После успешного `desktop_setup` и после `desktop_service` координатор получает сообщение на немедленное перечитывание `qspace-agent info --json` (в том числе при активном подключении), чтобы сразу переключиться на новый сокет.
+  - После успешного `desktop_setup` и после `desktop_service` координатор получает сообщение на немедленное перечитывание `qspace-agent info --json` (в том числе при активном подключении), чтобы сразу переключиться на новый сокет; при временной ошибке чтения `info` рабочее подключение не разрывается, а опрос повторяется через обычный интервал до первого успешного ответа.
 - **Автозапуск**:
   - Автозапуск самой оболочки (с аргументом `--hidden`) управляется через `tauri-plugin-autostart` (`desktop_autostart_get` / `desktop_autostart_set`) и независим от автозапуска службы `qspace-agent`.
 
@@ -36,7 +36,7 @@
 | `desktop_info` | `—` | JSON ответа `qspace-agent info --json` + `"shell_version"` | При отсутствии бинарника возвращает ошибку с `code: "agent_missing"` (без паники) |
 | `desktop_setup` | `request: SetupRequest` (`hubUrl`, `userToken`, `root`, опц. `name`, `mode`, `allowExisting`, `autostart`) | JSON `SetupResult` | `userToken` передаётся только через stdin и маскируется в `Debug` (`[REDACTED]`), никогда не логируется; тайм-аут 120 с не блокирует другие команды; параллельный второй вызов получает `code: "busy"`; при успехе обновляет пути и переключает координатор на новый сокет |
 | `desktop_service` | `action: "start" \| "stop"` | JSON `{"running": bool}` | Запускает/останавливает службу через `qspace-agent service <action> --json`; при успехе просит координатор сразу перечитать `info` |
-| `desktop_request` | `cmd: string`, `args?: Record<string, unknown>` | JSON-ответ службы по Unix-сокету | Разрешён только белый список из 12 команд: `status`, `pause`, `resume`, `sync_now`, `fetch`, `evict`, `can_evict`, `policy`, `set_mode`, `folders`, `subscriptions`, `set_subscription`. Остальные отклоняются с `code: "forbidden"`. Поле `args.cmd` не может переопределить `cmd`. Для `resume` выполняется проверка `safe_resume`: при сработавшей защите от массового удаления команда `resume` не отправляется и возвращается `code: "guard_stop"` с текстом причины |
+| `desktop_request` | `cmd: string`, `args?: Record<string, unknown>` | JSON-ответ службы по Unix-сокету | Разрешён только белый список из 12 команд: `status`, `pause`, `resume`, `sync_now`, `fetch`, `evict`, `can_evict`, `policy`, `set_mode`, `folders`, `subscriptions`, `set_subscription`. Остальные отклоняются с `code: "forbidden"`. Ключи `args`, совпадающие с `"cmd"` без учёта регистра, удаляются до подстановки `cmd`. Для `resume` выполняется проверка `safe_resume` и отправляется строго `{"cmd":"resume"}` без дополнительных аргументов: при сработавшей защите от массового удаления команда не отправляется и возвращается `code: "guard_stop"` с текстом причины |
 | `desktop_pick_folder` | `default?: string` | `string \| null` | Нативный диалог выбора папки через `tauri-plugin-dialog` (вызывается из Rust); при несуществующем `default` поднимается к ближайшему существующему родителю |
 | `desktop_open_folder` | `path?: string` | `null` | Открывает корень синхронизации или папку строго **внутри** него через `tauri-plugin-opener`. Все пути и симлинки канонизируются (`fs::canonicalize`): выход за пределы корня, симлинк наружу и любые файлы отклоняются с `code: "forbidden"` |
 | `desktop_autostart_get` | `—` | `boolean` | Текущее состояние автозапуска самой оболочки (`tauri-plugin-autostart`) |
@@ -68,12 +68,12 @@
 ### Изоляция чужих HTML-документов в `iframe`
 Веб-клиент отображает пользовательские HTML-документы в песочнице `<iframe sandbox="allow-scripts allow-forms allow-popups" srcdoc="...">`.
 
-Проверка исходников `tauri 2.13.1` и `wry 0.58.2` для Linux (WebKitGTK):
-- Все инициализационные скрипты Tauri (включая скрипт, внедряющий `invoke_key`) регистрируются с `for_main_frame_only = true` (`tauri-2.13.1/src/manager/webview.rs:168,201`, `src/webview/mod.rs:1049`).
-- На Linux `wry` передаёт `for_main_frame_only = true` в `UserScript::new(..., UserContentInjectedFrames::TopFrame, ...)` (`wry-0.58.2/src/webkitgtk/mod.rs:820-827`).
-- Сырой канал `ipc` регистрируется для всех фреймов (`wry-0.58.2/src/webkitgtk/mod.rs:749`), но `Webview::on_message` отклоняет любой запрос, не содержащий актуальный `invoke_key` (`tauri-2.13.1/src/webview/mod.rs:2162`).
+Проверка исходников крейтов `tauri` 2.13.1 и `wry` 0.58.2 для Linux (WebKitGTK):
+- Все инициализационные скрипты Tauri (включая скрипт, внедряющий `invoke_key`) регистрируются с `for_main_frame_only = true` (`manager/webview.rs` крейта `tauri` 2.13.1, `main_frame_script`, и `webview/mod.rs` крейта `tauri` 2.13.1, `WebviewBuilder::initialization_script`).
+- На Linux `wry` передаёт `for_main_frame_only = true` в `UserScript::new(..., UserContentInjectedFrames::TopFrame, ...)` (`webkitgtk/mod.rs` крейта `wry` 0.58.2, `WebView::init`).
+- Сырой канал `ipc` регистрируется для всех фреймов (`webkitgtk/mod.rs` крейта `wry` 0.58.2, `register_script_message_handler`), но `Webview::on_message` отклоняет любой запрос, не содержащий актуальный `invoke_key` (`webview/mod.rs` крейта `tauri` 2.13.1, `Webview::on_message`).
 - Итог для Linux: подфреймы не получают `invoke_key` и не могут вызывать команды оболочки.
-- **Блокер для фазы Windows**: в `wry` на Windows (WebView2) скрипты инициализации добавляются во все подфреймы независимо от `for_main_frame_only` (`wry-0.58.2/src/lib.rs:1030`). Перед выходом сборки под Windows потребуется отдельное архитектурное решение по изоляции IPC.
+- **Блокер для фазы Windows**: в `wry` на Windows (WebView2) скрипты инициализации добавляются во все подфреймы независимо от `for_main_frame_only` (`lib.rs` крейта `wry` 0.58.2, `with_initialization_script_for_main_only`). Перед выходом сборки под Windows потребуется отдельное архитектурное решение по изоляции IPC.
 - **Обязательные инварианты**:
   - Никогда не использовать `initialization_script_for_all_frames`.
   - Никогда не добавлять `allow-same-origin` к `iframe` с пользовательским HTML.
@@ -83,12 +83,12 @@
   - origin приложения: `tauri://localhost`, на Windows `http(s)://tauri.localhost`, в dev-сборках (`cfg!(dev)`) — `http://localhost:5173`;
   - `about:blank` и `about:srcdoc`;
   - `blob:` от origin приложения.
-- **`on_navigation`**: на Linux `wry` (`wry-0.58.2/src/webkitgtk/mod.rs:567-595`) и Tauri (`tauri-2.13.1/src/webview/mod.rs:630`) передают только `&Url` без признака фрейма, поэтому `on_navigation` срабатывает и для внешних `iframe` (карты, embed). Внутренние адреса разрешаются, а любые внешние отклоняются молча **без** открытия системного браузера, чтобы встроенные фреймы не могли всплывать браузером.
+- **`on_navigation`**: на Linux `wry` (`webkitgtk/mod.rs` крейта `wry` 0.58.2, `connect_decide_policy`) и Tauri (`webview/mod.rs` крейта `tauri` 2.13.1, `WebviewBuilder::on_navigation`) передают только `&Url` без признака фрейма, поэтому `on_navigation` срабатывает и для внешних `iframe` (карты, embed). Внутренние адреса разрешаются, а любые внешние отклоняются молча **без** открытия системного браузера, чтобы встроенные фреймы не могли всплывать браузером.
 - **`on_new_window`** (`target="_blank"`, `window.open`):
   - внутренний URL origin приложения переводит главное окно `main` на этот адрес без создания второго окна;
   - внешние `http`, `https`, `mailto`, `tel` открываются в системном браузере через `tauri-plugin-opener`;
   - остальные схемы (`file:`, `javascript:`, `data:`, кастомные, а также `about:*` и `blob:`) отклоняются молча.
-- **`on_download`**: файлы, скачиваемые страницей через `<a download>`, сохраняются в каталог загрузок пользователя (`app.path().download_dir()`) с подбором уникального имени `имя (2).ext` при совпадении имени, без перезаписи существующих файлов.
+- **`on_download`**: файлы, скачиваемые страницей через `<a download>`, сохраняются в каталог загрузок пользователя (`app.path().download_dir()`) с очисткой имени (`sanitize_download_name`: отделение пути по `/` и `\`, удаление управляющих символов и ведущих точек, ограничение 200 байт по границе UTF-8 с сохранением расширения), подбором уникального имени `имя (2).ext` с учётом битых симлинков (`symlink_metadata`) и отказом от загрузки (`false`), если каталог загрузок недоступен.
 
 ---
 

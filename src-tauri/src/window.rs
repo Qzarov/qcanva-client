@@ -119,15 +119,93 @@ pub fn decide_new_window_with_flags(url: &Url, dev_build: bool, windows: bool) -
     NewWindowAction::DenySilently
 }
 
-pub fn unique_download_path(dir: &Path, suggested_name: &str) -> PathBuf {
-    let raw_name = Path::new(suggested_name)
+const MAX_DOWNLOAD_NAME_BYTES: usize = 200;
+
+fn truncate_utf8_bytes(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
+pub fn sanitize_download_name(suggested_name: &str) -> String {
+    let last_segment = suggested_name.rsplit(['/', '\\']).next().unwrap_or("");
+    let cleaned: String = last_segment.chars().filter(|c| !c.is_control()).collect();
+    let trimmed = cleaned
+        .trim()
+        .trim_start_matches(|c: char| c == '.' || c.is_whitespace())
+        .trim_end();
+
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        return "download".to_string();
+    }
+
+    if trimmed.len() <= MAX_DOWNLOAD_NAME_BYTES {
+        return trimmed.to_string();
+    }
+
+    let truncated = if let Some((stem, ext)) = trimmed.rsplit_once('.')
+        && !stem.is_empty()
+        && !ext.is_empty()
+        && ext.len() + 1 < MAX_DOWNLOAD_NAME_BYTES
+    {
+        let max_stem = MAX_DOWNLOAD_NAME_BYTES - (ext.len() + 1);
+        let cut_stem = truncate_utf8_bytes(stem, max_stem).trim_end();
+        if cut_stem.is_empty() {
+            truncate_utf8_bytes(trimmed, MAX_DOWNLOAD_NAME_BYTES)
+                .trim_end()
+                .to_string()
+        } else {
+            format!("{cut_stem}.{ext}")
+        }
+    } else {
+        truncate_utf8_bytes(trimmed, MAX_DOWNLOAD_NAME_BYTES)
+            .trim_end()
+            .to_string()
+    };
+
+    let final_name = truncated
+        .trim_start_matches(|c: char| c == '.' || c.is_whitespace())
+        .trim_end();
+    if final_name.is_empty() || final_name == "." || final_name == ".." {
+        "download".to_string()
+    } else {
+        final_name.to_string()
+    }
+}
+
+pub fn prepare_download_destination(
+    download_dir: Option<PathBuf>,
+    destination: &mut PathBuf,
+) -> bool {
+    let suggested_name = destination
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
-        .filter(|n| !n.is_empty() && n != "." && n != "..")
-        .unwrap_or_else(|| "download".to_string());
+        .unwrap_or_default();
+    let Some(dir) = download_dir.or_else(|| {
+        destination
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(Path::to_path_buf)
+    }) else {
+        return false;
+    };
+    if std::fs::create_dir_all(&dir).is_err() {
+        return false;
+    }
+    *destination = unique_download_path(&dir, &suggested_name);
+    true
+}
+
+pub fn unique_download_path(dir: &Path, suggested_name: &str) -> PathBuf {
+    let raw_name = sanitize_download_name(suggested_name);
 
     let candidate = dir.join(&raw_name);
-    if !candidate.exists() {
+    if candidate.symlink_metadata().is_err() {
         return candidate;
     }
 
@@ -145,7 +223,7 @@ pub fn unique_download_path(dir: &Path, suggested_name: &str) -> PathBuf {
     let mut counter: u64 = 2;
     loop {
         let next = dir.join(format!("{stem} ({counter}){ext}"));
-        if !next.exists() {
+        if next.symlink_metadata().is_err() {
             return next;
         }
         counter += 1;
@@ -226,19 +304,10 @@ fn build_main_window<M: Manager<Wry>>(
     })
     .on_download(move |_webview, event| {
         if let DownloadEvent::Requested { destination, .. } = event {
-            let suggested_name = destination
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let dir = app_for_download
-                .path()
-                .download_dir()
-                .ok()
-                .or_else(|| destination.parent().map(Path::to_path_buf));
-            if let Some(dir) = dir {
-                let _ = std::fs::create_dir_all(&dir);
-                *destination = unique_download_path(&dir, &suggested_name);
-            }
+            return prepare_download_destination(
+                app_for_download.path().download_dir().ok(),
+                destination,
+            );
         }
         true
     });
@@ -578,12 +647,12 @@ mod tests {
             dir.path().join("README (2)")
         );
 
-        // Dotfile
-        let env_file = dir.path().join(".env");
+        // Hidden dotfile stripped of leading dots
+        let env_file = dir.path().join("env");
         fs::write(&env_file, b"x").unwrap();
         assert_eq!(
             unique_download_path(dir.path(), ".env"),
-            dir.path().join(".env (2)")
+            dir.path().join("env (2)")
         );
 
         // Multi-dot filename
@@ -594,15 +663,112 @@ mod tests {
             dir.path().join("backup.2026.tar (2).gz")
         );
 
-        // Traversal and empty fallback
+        // Traversal, backslashes, control chars, whitespace, and empty fallback
         assert_eq!(
             unique_download_path(dir.path(), "../../etc/passwd"),
             dir.path().join("passwd")
         );
         assert_eq!(
+            unique_download_path(dir.path(), "..\\..\\evil.exe"),
+            dir.path().join("evil.exe")
+        );
+        assert_eq!(
+            unique_download_path(dir.path(), "   "),
+            dir.path().join("download")
+        );
+        assert_eq!(
             unique_download_path(dir.path(), ""),
             dir.path().join("download")
         );
+
+        // Broken / dangling symlinks must be treated as collisions
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let missing_target = dir.path().join("nonexistent_target");
+            symlink(&missing_target, dir.path().join("broken.pdf")).unwrap();
+            assert_eq!(
+                unique_download_path(dir.path(), "broken.pdf"),
+                dir.path().join("broken (2).pdf")
+            );
+            symlink(&missing_target, dir.path().join("broken (2).pdf")).unwrap();
+            assert_eq!(
+                unique_download_path(dir.path(), "broken.pdf"),
+                dir.path().join("broken (3).pdf")
+            );
+        }
+    }
+
+    #[test]
+    fn sanitize_download_name_table() {
+        let cases = [
+            ("report.pdf", "report.pdf"),
+            ("Отчёт за 2026 год.pdf", "Отчёт за 2026 год.pdf"),
+            (".bashrc", "bashrc"),
+            (".env", "env"),
+            ("..hidden.txt", "hidden.txt"),
+            ("...", "download"),
+            (". .bashrc", "bashrc"),
+            ("..\\..\\evil.exe", "evil.exe"),
+            ("../../etc/passwd", "passwd"),
+            ("C:\\Users\\vlad\\file.txt", "file.txt"),
+            ("a/b\\c/doc.md", "doc.md"),
+            ("   ", "download"),
+            ("", "download"),
+            (".", "download"),
+            ("..", "download"),
+            ("bad\0\r\n\tname.txt", "badname.txt"),
+            ("\0\r\n", "download"),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(sanitize_download_name(input), expected, "input={input:?}");
+        }
+
+        // Long ASCII name cut to <= 200 bytes keeping extension
+        let long_ascii = format!("{}.pdf", "a".repeat(250));
+        let cut_ascii = sanitize_download_name(&long_ascii);
+        assert!(cut_ascii.len() <= 200, "len={}", cut_ascii.len());
+        assert!(cut_ascii.ends_with(".pdf"), "cut={cut_ascii}");
+
+        // Long Cyrillic name cut on UTF-8 char boundary keeping extension
+        let long_cyr = format!("{}.docx", "я".repeat(120));
+        let cut_cyr = sanitize_download_name(&long_cyr);
+        assert!(cut_cyr.len() <= 200, "len={}", cut_cyr.len());
+        assert!(cut_cyr.ends_with(".docx"), "cut={cut_cyr}");
+        assert_eq!(cut_cyr, format!("{}.docx", "я".repeat(97)));
+
+        // Long Cyrillic name without extension
+        let long_no_ext = "я".repeat(120);
+        let cut_no_ext = sanitize_download_name(&long_no_ext);
+        assert!(cut_no_ext.len() <= 200, "len={}", cut_no_ext.len());
+        assert_eq!(cut_no_ext, "я".repeat(100));
+
+        // Pathologically long extension still <= 200 bytes
+        let long_ext = format!("a.{}", "x".repeat(220));
+        let cut_ext = sanitize_download_name(&long_ext);
+        assert!(cut_ext.len() <= 200, "len={}", cut_ext.len());
+    }
+
+    #[test]
+    fn prepare_download_destination_denies_when_no_dir_or_uncreatable() {
+        let mut dest = PathBuf::from("report.pdf");
+        assert!(!prepare_download_destination(None, &mut dest));
+
+        let dir = tempdir().unwrap();
+        let file_not_dir = dir.path().join("blocker");
+        fs::write(&file_not_dir, b"file").unwrap();
+        let mut dest2 = PathBuf::from("report.pdf");
+        assert!(!prepare_download_destination(
+            Some(file_not_dir),
+            &mut dest2
+        ));
+
+        let mut dest3 = PathBuf::from("/some/raw/..\\.bashrc");
+        assert!(prepare_download_destination(
+            Some(dir.path().to_path_buf()),
+            &mut dest3
+        ));
+        assert_eq!(dest3, dir.path().join("bashrc"));
     }
 
     #[test]

@@ -346,6 +346,7 @@ pub fn setup(app: &AppHandle<Wry>) -> tauri::Result<TraySetup> {
                 coord_rx,
                 refresh_tx,
                 WatchConfig::default(),
+                INFO_POLL_INTERVAL,
                 cli::info,
                 move |payload| {
                     let _ = app_for_emit.emit_to(
@@ -466,6 +467,7 @@ fn run_coordinator_loop<FInfo, FEmit, FApply>(
     rx: mpsc::Receiver<CoordMsg>,
     refresh_tx: mpsc::Sender<(PathBuf, RefreshToken)>,
     watch_config: WatchConfig,
+    info_poll_interval: Duration,
     mut info_fn: FInfo,
     mut emit_event: FEmit,
     mut apply_tray: FApply,
@@ -485,20 +487,25 @@ fn run_coordinator_loop<FInfo, FEmit, FApply>(
     let mut watch_handle: Option<WatchHandle> = None;
     let mut next_info_poll: Option<Instant> = Some(start);
     let mut force_info_poll = false;
+    let mut pending_forced_refresh = false;
+    let mut pending_forced_restart = false;
     let mut restart_watch_on_same_socket = false;
 
     loop {
         let now = Instant::now();
 
         let poll_due = force_info_poll
-            || (!state.service_running && next_info_poll.is_some_and(|due| now >= due));
+            || ((!state.service_running || pending_forced_refresh)
+                && next_info_poll.is_some_and(|due| now >= due));
         if poll_due {
             force_info_poll = false;
-            let force_restart = restart_watch_on_same_socket;
-            restart_watch_on_same_socket = false;
+            let force_restart = restart_watch_on_same_socket || pending_forced_restart;
 
             match info_fn() {
                 Ok(info) if !info.configured => {
+                    pending_forced_refresh = false;
+                    pending_forced_restart = false;
+                    restart_watch_on_same_socket = false;
                     let was_running = state.service_running;
                     watch_gate.drop_watcher();
                     watch_handle = None;
@@ -512,9 +519,12 @@ fn run_coordinator_loop<FInfo, FEmit, FApply>(
                     if was_running {
                         emit_event(watch_event_payload(&WatchEvent::Disconnected));
                     }
-                    next_info_poll = Some(Instant::now() + INFO_POLL_INTERVAL);
+                    next_info_poll = Some(Instant::now() + info_poll_interval);
                 }
                 Ok(info) => {
+                    pending_forced_refresh = false;
+                    pending_forced_restart = false;
+                    restart_watch_on_same_socket = false;
                     state.configured = true;
                     state.root = info.root.filter(|r| !r.is_empty());
                     let new_sock = info.socket.filter(|s| !s.is_empty()).map(PathBuf::from);
@@ -547,7 +557,7 @@ fn run_coordinator_loop<FInfo, FEmit, FApply>(
                     next_info_poll = if state.service_running {
                         None
                     } else {
-                        Some(Instant::now() + INFO_POLL_INTERVAL)
+                        Some(Instant::now() + info_poll_interval)
                     };
                 }
                 Err(_) => {
@@ -557,10 +567,12 @@ fn run_coordinator_loop<FInfo, FEmit, FApply>(
                         refresh.on_watcher_reset();
                         socket = None;
                     }
-                    next_info_poll = if state.service_running {
-                        None
+                    // Keep any working connection intact and retry after the normal
+                    // poll interval if disconnected or a forced refresh is pending.
+                    next_info_poll = if !state.service_running || pending_forced_refresh {
+                        Some(Instant::now() + info_poll_interval)
                     } else {
-                        Some(Instant::now() + INFO_POLL_INTERVAL)
+                        None
                     };
                 }
             }
@@ -622,7 +634,9 @@ fn run_coordinator_loop<FInfo, FEmit, FApply>(
                         state.start_service_error = None;
                         state.apply_snapshot(&snapshot, now);
                         refresh.on_connected(now);
-                        next_info_poll = None;
+                        if !pending_forced_refresh {
+                            next_info_poll = None;
+                        }
                     }
                     WatchEvent::Event(val) => {
                         let kind = state.apply_event(&val, now);
@@ -632,7 +646,7 @@ fn run_coordinator_loop<FInfo, FEmit, FApply>(
                     WatchEvent::Disconnected => {
                         state.on_disconnected();
                         refresh.on_disconnected();
-                        next_info_poll = Some(Instant::now() + INFO_POLL_INTERVAL);
+                        next_info_poll = Some(Instant::now() + info_poll_interval);
                     }
                 }
             }
@@ -683,6 +697,10 @@ fn run_coordinator_loop<FInfo, FEmit, FApply>(
             }
             CoordMsg::RefreshInfo { restart_watcher } => {
                 force_info_poll = true;
+                pending_forced_refresh = true;
+                if restart_watcher {
+                    pending_forced_restart = true;
+                }
                 if restart_watcher || !state.service_running {
                     restart_watch_on_same_socket = true;
                 }
@@ -898,6 +916,7 @@ mod tests {
                 coord_rx,
                 refresh_tx,
                 fast_watch,
+                Duration::from_millis(40),
                 move || {
                     let s = info_socket.lock().unwrap().to_string_lossy().into_owned();
                     Ok(AgentInfo {
@@ -964,6 +983,177 @@ mod tests {
         assert_eq!(
             shared.lock().unwrap().socket.as_deref(),
             Some(sock2.as_path())
+        );
+
+        let _ = coord_tx.send(CoordMsg::Shutdown);
+        let _ = s1_stop_tx.send(());
+        let _ = s2_stop_tx.send(());
+        handle.join().unwrap();
+        srv1.join().unwrap();
+        srv2.join().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn coordinator_retries_failed_forced_refresh_while_connected_without_dropping() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
+        use std::sync::atomic::AtomicUsize;
+        use tempfile::tempdir;
+
+        let dir = tempdir().unwrap();
+        let sock1 = dir.path().join("s1.sock");
+        let sock2 = dir.path().join("s2.sock");
+        let l1 = UnixListener::bind(&sock1).unwrap();
+        let l2 = UnixListener::bind(&sock2).unwrap();
+
+        let (s1_ping_tx, s1_ping_rx) = mpsc::channel::<()>();
+        let (s1_stop_tx, s1_stop_rx) = mpsc::channel::<()>();
+        let srv1 = thread::spawn(move || {
+            let (mut stream, _) = l1.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            writeln!(stream, r#"{{"ok":true,"subscribed":true,"protocol":1}}"#).unwrap();
+            writeln!(
+                stream,
+                r#"{{"event":"status","status":{{"node":"first","root":"/r1"}}}}"#
+            )
+            .unwrap();
+            if s1_ping_rx.recv_timeout(Duration::from_secs(3)).is_ok() {
+                let _ = writeln!(stream, r#"{{"event":"still_alive"}}"#);
+            }
+            let _ = s1_stop_rx.recv_timeout(Duration::from_secs(3));
+        });
+
+        let (s2_stop_tx, s2_stop_rx) = mpsc::channel::<()>();
+        let srv2 = thread::spawn(move || {
+            let (mut stream, _) = l2.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            writeln!(stream, r#"{{"ok":true,"subscribed":true,"protocol":1}}"#).unwrap();
+            writeln!(
+                stream,
+                r#"{{"event":"status","status":{{"node":"second","root":"/r2"}}}}"#
+            )
+            .unwrap();
+            let _ = s2_stop_rx.recv_timeout(Duration::from_secs(3));
+        });
+
+        // info_fn sequence:
+        // call 0 -> sock1 (initial connect)
+        // call 1 -> Err (first forced refresh fails transiently)
+        // call 2 -> Err (retry 1 fails transiently; connection to sock1 must stay alive!)
+        // call 3+ -> sock2 (retry 2 succeeds and switches socket)
+        let call_count = Arc::new(AtomicUsize::new(0));
+        let call_count_fn = Arc::clone(&call_count);
+        let sock1_fn = sock1.clone();
+        let sock2_fn = sock2.clone();
+        let allow_success = Arc::new(AtomicBool::new(false));
+        let allow_success_fn = Arc::clone(&allow_success);
+
+        let (emitted_tx, emitted_rx) = mpsc::channel::<Value>();
+        let shared = Arc::new(Mutex::new(SharedPaths::default()));
+        let (coord_tx, coord_rx) = mpsc::channel::<CoordMsg>();
+        let (refresh_tx, _refresh_rx) = mpsc::channel::<(PathBuf, RefreshToken)>();
+
+        let fast_watch = WatchConfig {
+            reconnect_delays: vec![Duration::from_millis(20)],
+            read_timeout: Duration::from_millis(50),
+            snapshot_fallback_timeout: Duration::from_millis(120),
+        };
+
+        let initial_state = TrayState::default();
+        let initial_view = model::derive(&initial_state.as_input(Instant::now()));
+        let coord_tx_bg = coord_tx.clone();
+        let shared_bg = Arc::clone(&shared);
+
+        let handle = thread::spawn(move || {
+            run_coordinator_loop(
+                initial_state,
+                initial_view,
+                shared_bg,
+                coord_tx_bg,
+                coord_rx,
+                refresh_tx,
+                fast_watch,
+                Duration::from_millis(40),
+                move || {
+                    let n = call_count_fn.fetch_add(1, Ordering::SeqCst);
+                    if n == 0 {
+                        return Ok(AgentInfo {
+                            version: "0.5.0".into(),
+                            configured: true,
+                            signed_in: true,
+                            autostart: false,
+                            running: true,
+                            socket: Some(sock1_fn.to_string_lossy().into_owned()),
+                            root: Some("/r1".into()),
+                            node_id: Some("n1".into()),
+                            name: Some("PC".into()),
+                            hub_url: None,
+                            email: None,
+                            default_root: None,
+                        });
+                    }
+                    if !allow_success_fn.load(Ordering::Acquire) {
+                        return Err(AgentError::new("io_error", "transient info failure"));
+                    }
+                    Ok(AgentInfo {
+                        version: "0.5.0".into(),
+                        configured: true,
+                        signed_in: true,
+                        autostart: false,
+                        running: true,
+                        socket: Some(sock2_fn.to_string_lossy().into_owned()),
+                        root: Some("/r2".into()),
+                        node_id: Some("n2".into()),
+                        name: Some("PC".into()),
+                        hub_url: None,
+                        email: None,
+                        default_root: None,
+                    })
+                },
+                move |payload| {
+                    let _ = emitted_tx.send(payload);
+                },
+                |_view, _prev| {},
+            );
+        });
+
+        assert_eq!(
+            emitted_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            json!({"type": "connected", "status": {"node": "first", "root": "/r1"}})
+        );
+
+        // Trigger forced refresh while info_fn is failing.
+        coord_tx
+            .send(CoordMsg::RefreshInfo {
+                restart_watcher: true,
+            })
+            .unwrap();
+
+        // Give it time to fail; working connection must NOT be dropped.
+        thread::sleep(Duration::from_millis(90));
+        let _ = s1_ping_tx.send(());
+        let alive_ev = emitted_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert_eq!(
+            alive_ev,
+            json!({"type": "event", "event": {"event": "still_alive"}})
+        );
+
+        // Now let the retried info_fn succeed -> must switch to sock2 automatically.
+        allow_success.store(true, Ordering::Release);
+        assert_eq!(
+            emitted_rx.recv_timeout(Duration::from_secs(1)).unwrap(),
+            json!({"type": "disconnected"})
+        );
+        assert_eq!(
+            emitted_rx.recv_timeout(Duration::from_secs(1)).unwrap(),
+            json!({"type": "connected", "status": {"node": "second", "root": "/r2"}})
         );
 
         let _ = coord_tx.send(CoordMsg::Shutdown);
