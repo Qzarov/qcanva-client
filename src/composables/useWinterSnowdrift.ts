@@ -13,6 +13,7 @@ const SNOW_CANVAS_HEIGHT = 36;
 const SNOW_BASELINE_Y = 22;
 const SNOW_MAX_PILE_PX = 16.5;
 const COOLDOWN_SECONDS = 4.5;
+const COOLDOWN_MS = COOLDOWN_SECONDS * 1000;
 const REGROW_RATE = 0.15;
 const MELT_RATE = 0.62;
 const DRIP_THRESHOLD = 0.44;
@@ -25,7 +26,7 @@ interface SnowdriftController {
   seed: number;
   base: Float32Array;
   h: Float32Array;
-  cooldown: Float32Array;
+  regrowAt: Float64Array;
   hot: boolean;
   waveActive: boolean;
   wavePhase: number;
@@ -99,6 +100,7 @@ const worldParticles: WorldParticle[] = [];
 let mountCount = 0;
 let nextSeed = 0;
 let rafId: number | null = null;
+let cooldownTimerId: number | null = null;
 let lastTick = 0;
 let worldCanvas: HTMLCanvasElement | null = null;
 let worldHadParticles = false;
@@ -114,6 +116,26 @@ let smoothVy = 0;
 
 function isBrowser(): boolean {
   return typeof window !== 'undefined' && typeof document !== 'undefined';
+}
+
+function nowMs(): number {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
+
+function clearCooldownTimer(): void {
+  if (cooldownTimerId !== null && isBrowser()) {
+    window.clearTimeout(cooldownTimerId);
+    cooldownTimerId = null;
+  }
+}
+
+function armCooldownTimer(delayMs: number): void {
+  clearCooldownTimer();
+  if (!isBrowser()) return;
+  cooldownTimerId = window.setTimeout(() => {
+    cooldownTimerId = null;
+    wakeLoop();
+  }, Math.max(0, Math.ceil(delayMs)));
 }
 
 function isReducedMotion(): boolean {
@@ -194,6 +216,14 @@ function createBaseSnowProfile(seed: number): Float32Array {
   return base;
 }
 
+function setWorldCanvasVisible(visible: boolean): void {
+  if (!worldCanvas) return;
+  const next = visible ? '' : 'none';
+  if (worldCanvas.style.display !== next) {
+    worldCanvas.style.display = next;
+  }
+}
+
 function ensureWorldCanvas(): HTMLCanvasElement | null {
   if (!isBrowser() || !document.body) return null;
   if (worldCanvas && worldCanvas.isConnected) return worldCanvas;
@@ -205,8 +235,12 @@ function ensureWorldCanvas(): HTMLCanvasElement | null {
     const canvas = document.createElement('canvas');
     canvas.className = 'winter-world-canvas';
     canvas.setAttribute('aria-hidden', 'true');
+    canvas.style.display = 'none';
     document.body.appendChild(canvas);
     worldCanvas = canvas;
+  }
+  if (worldParticles.length === 0) {
+    setWorldCanvasVisible(false);
   }
   resizeWorldCanvas();
   return worldCanvas;
@@ -230,10 +264,12 @@ function resizeWorldCanvas(): void {
 function clearWorldCanvas(): void {
   if (!worldCanvas || !isBrowser()) return;
   const ctx = worldCanvas.getContext('2d');
-  if (!ctx) return;
-  const dpr = Math.min(2, window.devicePixelRatio || 1);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+  if (ctx) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+  }
+  setWorldCanvasVisible(false);
 }
 
 function spawnSnowBurstAt(wx: number, wy: number, mvx: number, mvy: number, amount: number): void {
@@ -455,14 +491,17 @@ function updateAndDrawWorldParticles(dt: number, nowSec: number): void {
   if (reduced) {
     worldParticles.length = 0;
     worldHadParticles = false;
+    setWorldCanvasVisible(false);
     return;
   }
 
   if (worldParticles.length === 0) {
     worldHadParticles = false;
+    setWorldCanvasVisible(false);
     return;
   }
 
+  setWorldCanvasVisible(true);
   worldHadParticles = true;
 
   for (let i = worldParticles.length - 1; i >= 0; i--) {
@@ -628,6 +667,7 @@ function tick(now: number): void {
   const winterOn = isWinterActive();
   const reduced = isReducedMotion();
   let needsAnotherFrame = false;
+  let earliestRegrowAt = Infinity;
 
   for (const ctrl of activeControllers) {
     const { el } = ctrl;
@@ -679,21 +719,27 @@ function tick(now: number): void {
     } else if (winterOn && !ctrl.hot && !ctrl.waveActive) {
       let regrowing = false;
       for (let i = 0; i < SNOW_NODES; i++) {
-        const cd = ctrl.cooldown[i] ?? 0;
+        const regrowAt = ctrl.regrowAt[i] ?? 0;
         const hi = ctrl.h[i] ?? 0;
         const bi = ctrl.base[i] ?? 0;
-        if (cd > 0) {
-          ctrl.cooldown[i] = Math.max(0, cd - dt);
-          regrowing = true;
-        } else if (hi < bi - 0.004) {
-          if (reduced) {
-            ctrl.h[i] = bi;
-          } else {
-            const nextH = Math.min(bi, hi + dt * REGROW_RATE);
-            ctrl.h[i] = nextH;
-            if (nextH < bi - 0.004) regrowing = true;
+        if (regrowAt > now) {
+          if (hi < bi - 0.004 && regrowAt < earliestRegrowAt) {
+            earliestRegrowAt = regrowAt;
           }
-          ctrl.dirtySnow = true;
+        } else {
+          if (regrowAt !== 0) {
+            ctrl.regrowAt[i] = 0;
+          }
+          if (hi < bi - 0.004) {
+            if (reduced) {
+              ctrl.h[i] = bi;
+            } else {
+              const nextH = Math.min(bi, hi + dt * REGROW_RATE);
+              ctrl.h[i] = nextH;
+              if (nextH < bi - 0.004) regrowing = true;
+            }
+            ctrl.dirtySnow = true;
+          }
         }
       }
       if (regrowing) needsAnotherFrame = true;
@@ -718,13 +764,20 @@ function tick(now: number): void {
   }
 
   if (needsAnotherFrame) {
+    clearCooldownTimer();
     rafId = window.requestAnimationFrame(tick);
+  } else if (earliestRegrowAt < Infinity) {
+    armCooldownTimer(earliestRegrowAt - now);
+  } else {
+    clearCooldownTimer();
   }
 }
 
 function wakeLoop(): void {
-  if (!isBrowser() || rafId !== null) return;
-  lastTick = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  if (!isBrowser()) return;
+  clearCooldownTimer();
+  if (rafId !== null) return;
+  lastTick = nowMs();
   rafId = window.requestAnimationFrame(tick);
 }
 
@@ -783,7 +836,7 @@ function attachElement(el: HTMLElement): SnowdriftController | null {
     seed,
     base,
     h,
-    cooldown: new Float32Array(SNOW_NODES),
+    regrowAt: new Float64Array(SNOW_NODES),
     hot: Boolean(pending?.hot),
     waveActive: Boolean(pending?.waveActive),
     wavePhase: pending?.wavePhase ?? (pending?.hot ? 1 : 0),
@@ -811,6 +864,9 @@ function detachElement(el: HTMLElement): void {
   resizeObserver?.unobserve(el);
   if (ctrl.ownedCanvas && ctrl.canvas.isConnected) {
     ctrl.canvas.remove();
+  }
+  if (activeControllers.size === 0 && worldParticles.length === 0) {
+    clearCooldownTimer();
   }
 }
 
@@ -927,7 +983,7 @@ function onPointerMove(e: PointerEvent): void {
           const cut = Math.min(hi, (0.24 + 0.62 * speedFactor) * stepNorm * falloff);
           if (cut > 0.006) {
             ctrl.h[i] = Math.max(0.02, hi - cut);
-            ctrl.cooldown[i] = COOLDOWN_SECONDS;
+            ctrl.regrowAt[i] = now + COOLDOWN_MS;
             ctrl.dirtySnow = true;
             knockedVolume += cut;
             hitX = px;
@@ -1058,6 +1114,7 @@ function stopGlobalSnowdrifts(): void {
     window.cancelAnimationFrame(rafId);
     rafId = null;
   }
+  clearCooldownTimer();
 
   domObserver?.disconnect();
   domObserver = null;
