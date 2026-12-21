@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ThemePalettePicker from './ThemePalettePicker.vue';
 import { useTheme } from '../composables/useTheme';
 import { useI18n } from '../composables/useI18n';
@@ -8,6 +8,8 @@ import { GRAPHITE_ACCENTS, THEME_PALETTES } from '../theme/palettes';
 
 describe('ThemePalettePicker', () => {
   beforeEach(() => {
+    vi.unstubAllEnvs();
+    vi.stubEnv('VITE_QSPACE_MULTI_THEMES_ENABLED', '1');
     useI18n().setLocale('en');
     localStorage.clear();
     document.documentElement.removeAttribute('data-theme');
@@ -17,6 +19,10 @@ describe('ThemePalettePicker', () => {
     theme.setPreference('dark');
     theme.setPalette('emerald');
     theme.setAccent('sapphire');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it('renders 4 palette buttons inside role="group" without adding role="radio"', () => {

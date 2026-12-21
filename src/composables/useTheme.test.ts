@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { THEME_STORAGE_KEY } from '../theme/theme';
 import { ACCENT_STORAGE_KEY, PALETTE_STORAGE_KEY } from '../theme/palettes';
 
@@ -22,6 +22,8 @@ vi.stubGlobal('matchMedia', vi.fn(() => media));
 
 describe('useTheme', () => {
   beforeEach(() => {
+    vi.unstubAllEnvs();
+    vi.stubEnv('VITE_QSPACE_MULTI_THEMES_ENABLED', '1');
     vi.resetModules();
     vi.clearAllMocks();
     getPreferenceMock.mockResolvedValue(null);
@@ -30,6 +32,10 @@ describe('useTheme', () => {
     document.head.innerHTML = '<meta name="theme-color" content="#071307">';
     media.matches = false;
     listeners.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it('persists an explicit choice and updates the root', async () => {
@@ -313,6 +319,26 @@ describe('useTheme', () => {
     expect(document.documentElement.dataset.theme).toBe('dark');
     expect(document.documentElement.dataset.palette).toBe('graphite');
     expect(document.documentElement.dataset.accent).toBe('teal');
+    expect(putPreferenceMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps emerald/sapphire defaults and skips server ui.theme sync when experimental flag is off', async () => {
+    vi.stubEnv('VITE_QSPACE_MULTI_THEMES_ENABLED', '');
+    localStorage.setItem('token', 'jwt-flag-off');
+    localStorage.setItem(PALETTE_STORAGE_KEY, 'twilight');
+    localStorage.setItem(ACCENT_STORAGE_KEY, 'coral');
+
+    const { useTheme } = await import('./useTheme');
+    const theme = useTheme();
+    theme.setPalette('hearth');
+    theme.setAccent('amber');
+    await theme.syncAppearanceFromServer();
+
+    expect(theme.palette.value).toBe('emerald');
+    expect(theme.accent.value).toBe('sapphire');
+    expect(document.documentElement.dataset.palette).toBe('emerald');
+    expect(document.documentElement.dataset.accent).toBe('sapphire');
+    expect(getPreferenceMock).not.toHaveBeenCalled();
     expect(putPreferenceMock).not.toHaveBeenCalled();
   });
 });

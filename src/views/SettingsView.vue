@@ -46,7 +46,7 @@
               <span class="settings-row-label">{{ t('theme') }}</span>
               <ThemeSelector class="settings-theme" />
             </div>
-            <div class="settings-palette-block">
+            <div v-if="multiThemesEnabled" class="settings-palette-block" data-settings-palettes>
               <span class="settings-row-label">{{ t('themePalette') }}</span>
               <ThemePalettePicker variant="cards" />
             </div>
@@ -159,6 +159,7 @@ import UiCard from '../components/ui/UiCard.vue';
 import { getCurrentUser, htmlDocuments } from '../api/client';
 import { isHubOverrideAllowed } from '../api/hubOverride';
 import { useI18n, type UiLocale } from '../composables/useI18n';
+import { isMultiThemesEnabled } from '../theme/flag';
 
 type SectionKey = 'general' | 'plan' | 'tags' | 'contacts' | 'devices' | 'mcp' | 'html';
 type MessageKey = Parameters<ReturnType<typeof useI18n>['t']>[0];
@@ -179,6 +180,7 @@ const LANGUAGES: { value: UiLocale; label: string }[] = [
 ];
 
 const { t, locale, setLocale } = useI18n();
+const multiThemesEnabled = computed(() => isMultiThemesEnabled());
 const route = useRoute();
 const router = useRouter();
 

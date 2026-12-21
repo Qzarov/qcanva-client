@@ -4,14 +4,10 @@
   color: white;
 }
 
-.winter-dashboard .dashboard-fab::before,
-.winter-dashboard .dashboard-fab::after {
+.winter-dashboard .dashboard-fab::before {
   content: "";
   position: absolute;
   pointer-events: none;
-}
-
-.winter-dashboard .dashboard-fab::before {
   z-index: -1;
   inset: -1px;
   border-radius: inherit;
@@ -25,19 +21,9 @@
     0 0 22px var(--ui-orb-glow-lg, #2fd48954);
 }
 
-.winter-dashboard .dashboard-fab::after {
-  width: 100%;
-  aspect-ratio: 48 / 20;
-  top: -12%;
-  left: 0;
-  background: url('../../assets/winter/snow-cap.svg') center / contain no-repeat;
-  filter: drop-shadow(0 1px 1px #103c5166);
-  transform: rotate(-8deg);
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .winter-dashboard .dashboard-fab::before,
-  .winter-dashboard .dashboard-fab::after {
+  .winter-dashboard .dashboard-fab > .wl-snow-canvas {
     transition: opacity 360ms ease, translate 400ms ease;
   }
 
@@ -51,15 +37,15 @@
 
   @starting-style {
     .winter-dashboard .dashboard-fab::before,
-    .winter-dashboard .dashboard-fab::after { opacity: 0; }
+    .winter-dashboard .dashboard-fab > .wl-snow-canvas { opacity: 0; }
   }
 
   :root[data-winter-motion='leaving'] .winter-dashboard .dashboard-fab::before,
-  :root[data-winter-motion='leaving'] .winter-dashboard .dashboard-fab::after {
+  :root[data-winter-motion='leaving'] .winter-dashboard .dashboard-fab > .wl-snow-canvas {
     opacity: 0;
   }
 
-  :root[data-winter-motion='leaving'] .winter-dashboard .dashboard-fab::after {
+  :root[data-winter-motion='leaving'] .winter-dashboard .dashboard-fab > .wl-snow-canvas {
     translate: 6px -4px;
   }
 }

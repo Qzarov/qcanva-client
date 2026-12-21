@@ -28,6 +28,7 @@ import { ref, watch } from 'vue';
 import { Users } from '@lucide/vue';
 import type { OnlineUser } from '../../composables/useCanvasSocket';
 import { useI18n } from '../../composables/useI18n';
+import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
 
 const props = defineProps<{ users: OnlineUser[]; suppressHover?: boolean }>();
 const { t } = useI18n();
@@ -53,7 +54,7 @@ function close() {
   if (root.value?.querySelector('ul') === document.activeElement) root.value?.querySelector('button')?.focus();
 }
 function onEnter(event: PointerEvent) {
-  if (!props.suppressHover && event.pointerType === 'mouse') open();
+  if (!props.suppressHover && event.pointerType === 'mouse' && isPointerAllowedForElement(root.value, event)) open();
 }
 function onLeave(event: PointerEvent) {
   if (!pinned && event.pointerType === 'mouse' && !root.value?.querySelector(':focus-visible')) close();

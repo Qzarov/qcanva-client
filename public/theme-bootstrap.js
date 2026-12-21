@@ -11,13 +11,22 @@
     hearth: { dark: '#141210', light: '#e8e4dd' },
   };
 
+  var root = document.documentElement;
+  var scriptEl = document.currentScript;
+  var multiThemes = Boolean(
+    (scriptEl && scriptEl.getAttribute('data-multi-themes') === '1') ||
+    root.getAttribute('data-multi-themes') === '1'
+  );
+
   try {
     var stored = window.localStorage.getItem('qcanva:theme:v1');
     if (stored === 'light' || stored === 'dark' || stored === 'system') preference = stored;
-    var storedPalette = window.localStorage.getItem('qcanva:palette:v1');
-    if (storedPalette && palettes[storedPalette] === 1) palette = storedPalette;
-    var storedAccent = window.localStorage.getItem('qcanva:accent:v1');
-    if (storedAccent && accents[storedAccent] === 1) accent = storedAccent;
+    if (multiThemes) {
+      var storedPalette = window.localStorage.getItem('qcanva:palette:v1');
+      if (storedPalette && palettes[storedPalette] === 1) palette = storedPalette;
+      var storedAccent = window.localStorage.getItem('qcanva:accent:v1');
+      if (storedAccent && accents[storedAccent] === 1) accent = storedAccent;
+    }
   } catch (_) {
     // Storage is optional; System with a light fallback remains deterministic.
   }
@@ -32,7 +41,6 @@
   }
 
   var effectiveTheme = preference === 'system' ? (prefersDark ? 'dark' : 'light') : preference;
-  var root = document.documentElement;
   root.setAttribute('data-theme', effectiveTheme);
   root.setAttribute('data-palette', palette);
   root.setAttribute('data-accent', accent);

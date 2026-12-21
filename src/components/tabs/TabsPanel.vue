@@ -88,7 +88,7 @@ onBeforeUnmount(() => { if (closeTimer) clearTimeout(closeTimer); });
 
 <style scoped>
 .tabs-panel-empty { margin: 8px 4px 12px; color: var(--ui-text-secondary); font-size: 14px; text-align: center; }
-.tabs-panel-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.tabs-panel-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 .tabs-panel-list > li { display: flex; align-items: center; gap: 4px; border-radius: 12px; }
 .tabs-panel-list > li.is-current { background: var(--ui-glass-accent-bg); }
 .tabs-panel-item { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 48px; padding: 6px 10px; border: 0; border-radius: 12px; background: transparent; color: var(--ui-text); font: inherit; text-align: left; cursor: pointer; }
@@ -116,11 +116,13 @@ onBeforeUnmount(() => { if (closeTimer) clearTimeout(closeTimer); });
   opacity: 1;
 }
 .ui-modal.tabs-panel {
+  box-sizing: border-box;
+  min-width: 0;
   width: min(520px, 100%);
   max-height: 75dvh;
   border-radius: 18px 18px 0 0;
   border-bottom: 0;
-  --ui-modal-body-padding: 8px 12px calc(12px + env(safe-area-inset-bottom));
+  --ui-modal-body-padding: 8px 12px;
   transform: translateY(100%);
   transition: transform 260ms cubic-bezier(.2, .8, .2, 1);
   will-change: transform;
@@ -131,6 +133,11 @@ onBeforeUnmount(() => { if (closeTimer) clearTimeout(closeTimer); });
 }
 .ui-modal.tabs-panel.is-sheet-dragging {
   transition: none;
+}
+.ui-modal.tabs-panel > .ui-modal-body {
+  padding-left: max(12px, env(safe-area-inset-left, 0px));
+  padding-right: max(12px, env(safe-area-inset-right, 0px));
+  padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
 }
 @media (max-width: 640px) {
   .ui-modal.tabs-panel {

@@ -443,7 +443,8 @@ describe('Mobile Photos touch interactions, safe-area CSS, and LIFO Android back
       await activeWrapper.get('[data-stub-select-one]').trigger('click');
       await nextTick();
       expect(activeWrapper.find('[data-gallery-selection-bar]').exists()).toBe(true);
-      expect(activeWrapper.get('[data-gallery-sel-clear]').text()).toContain('1');
+      expect(activeWrapper.get('[data-multiselect-count]').text()).toBe('1');
+      expect(activeWrapper.find('[data-gallery-sel-clear]').exists()).toBe(true);
     });
 
     it('renders dp-ctx-menu as a bottom sheet with inline album drill-down and dismisses in LIFO order on runBackHandlers()', async () => {

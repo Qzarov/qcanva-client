@@ -27,13 +27,14 @@
       :id="popoverId"
       ref="popoverRef"
       class="theme-menu-popover"
+      :class="{ 'theme-menu-popover--multi': multiThemesEnabled }"
       role="dialog"
       :aria-label="t('theme')"
       data-theme-menu
       @click.stop
     >
       <ThemeSelector ref="selectorRef" />
-      <ThemePalettePicker variant="compact" />
+      <ThemePalettePicker v-if="multiThemesEnabled" variant="compact" />
     </div>
   </div>
 </template>
@@ -43,11 +44,13 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from '../composables/useI18n';
 import { useTheme } from '../composables/useTheme';
 import { useViewActivity } from '../composables/useViewActivity';
+import { isMultiThemesEnabled } from '../theme/flag';
 import ThemePalettePicker from './ThemePalettePicker.vue';
 import ThemeSelector from './ThemeSelector.vue';
 
 const { t } = useI18n();
 const { effectiveTheme } = useTheme();
+const multiThemesEnabled = computed(() => isMultiThemesEnabled());
 const triggerIcon = computed(() => effectiveTheme.value === 'light' ? '☀' : '☾');
 const open = ref(false);
 const triggerRef = ref<HTMLButtonElement | null>(null);
@@ -146,7 +149,7 @@ const openFromKeyboard = () => {
   right: 0;
   display: grid;
   gap: 8px;
-  min-width: 320px;
+  min-width: 220px;
   max-width: calc(100vw - 24px);
   padding: 10px;
   border: 1px solid var(--ui-border);
@@ -156,6 +159,9 @@ const openFromKeyboard = () => {
   box-shadow: var(--ui-shadow);
   backdrop-filter: blur(12px);
   transition: opacity var(--transition-fast), transform var(--transition-fast);
+}
+.theme-menu-popover--multi {
+  min-width: 320px;
 }
 
 @media (prefers-reduced-motion: reduce) {

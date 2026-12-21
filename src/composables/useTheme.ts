@@ -3,6 +3,8 @@ import { getAccessToken, isPasswordAccess, onAuthCleared } from '../api/client';
 import { getPreference, putPreference } from '../api/preferences';
 import {
   ACCENT_STORAGE_KEY,
+  DEFAULT_ACCENT,
+  DEFAULT_PALETTE,
   getThemeColorMeta,
   PALETTE_STORAGE_KEY,
   parseGraphiteAccent,
@@ -12,6 +14,7 @@ import {
   type GraphiteAccent,
   type ThemePalette,
 } from '../theme/palettes';
+import { isMultiThemesEnabled } from '../theme/flag';
 import {
   applyEffectiveTheme,
   applyGraphiteAccent,
@@ -87,19 +90,24 @@ type ThemeGlobal = typeof globalThis & {
   __qcanvaThemeAuthClearUnsub__?: () => void;
 };
 
+const resolveActivePalette = (): ThemePalette => (isMultiThemesEnabled() ? palette.value : DEFAULT_PALETTE);
+const resolveActiveAccent = (): GraphiteAccent => (isMultiThemesEnabled() ? accent.value : DEFAULT_ACCENT);
+
 const applyAppearance = () => {
   if (typeof document === 'undefined') return;
   const theme = resolveEffectiveTheme(preference.value, prefersDark.value);
+  const activePalette = resolveActivePalette();
+  const activeAccent = resolveActiveAccent();
   const root = document.documentElement;
   applyEffectiveTheme(root, theme);
-  applyThemePalette(root, palette.value);
-  applyGraphiteAccent(root, accent.value);
+  applyThemePalette(root, activePalette);
+  applyGraphiteAccent(root, activeAccent);
   const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (themeColor) themeColor.content = getThemeColorMeta(theme, palette.value);
+  if (themeColor) themeColor.content = getThemeColorMeta(theme, activePalette);
 };
 
 const persistAppearanceToServer = () => {
-  if (!getSyncToken()) return;
+  if (!isMultiThemesEnabled() || !getSyncToken()) return;
   void putPreference(APPEARANCE_PREF_KEY, {
     palette: palette.value,
     accent: accent.value,
@@ -120,6 +128,7 @@ const setPreference = (value: ThemePreference) => {
 };
 
 const setPalette = (value: ThemePalette) => {
+  if (!isMultiThemesEnabled()) return;
   const next = parseThemePalette(value);
   mutationSeq += 1;
   preAuthModified = !getSyncToken();
@@ -136,6 +145,7 @@ const setPalette = (value: ThemePalette) => {
 };
 
 const setAccent = (value: GraphiteAccent) => {
+  if (!isMultiThemesEnabled()) return;
   const next = parseGraphiteAccent(value);
   mutationSeq += 1;
   preAuthModified = !getSyncToken();
@@ -152,6 +162,7 @@ const setAccent = (value: GraphiteAccent) => {
 };
 
 const syncAppearanceFromServer = async (): Promise<void> => {
+  if (!isMultiThemesEnabled()) return;
   const token = getSyncToken();
   if (!token) {
     syncedForToken = null;
@@ -282,12 +293,14 @@ const storageListener = (event: StorageEvent) => {
       applyAppearance();
     }
   } else if (event.key === PALETTE_STORAGE_KEY) {
+    if (!isMultiThemesEnabled()) return;
     const next = parseThemePalette(event.newValue);
     if (palette.value !== next) {
       palette.value = next;
       applyAppearance();
     }
   } else if (event.key === ACCENT_STORAGE_KEY) {
+    if (!isMultiThemesEnabled()) return;
     const next = parseGraphiteAccent(event.newValue);
     if (accent.value !== next) {
       accent.value = next;
@@ -312,7 +325,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
 }
 
 applyAppearance();
-if (getSyncToken()) {
+if (isMultiThemesEnabled() && getSyncToken()) {
   void syncAppearanceFromServer();
 }
 
@@ -320,8 +333,8 @@ export function useTheme() {
   return {
     preference: readonly(preference),
     effectiveTheme: computed(() => resolveEffectiveTheme(preference.value, prefersDark.value)),
-    palette: readonly(palette),
-    accent: readonly(accent),
+    palette: computed(() => resolveActivePalette()),
+    accent: computed(() => resolveActiveAccent()),
     setPreference,
     setPalette,
     setAccent,

@@ -56,7 +56,7 @@
           </button>
         </div>
         <ThemeSelector ref="selectorRef" />
-        <ThemePalettePicker variant="compact" class="account-menu-palettes" />
+        <ThemePalettePicker v-if="multiThemesEnabled" variant="compact" class="account-menu-palettes" />
       </div>
       <div class="account-menu-language" data-account-menu-language>
         <span>{{ t('language') }}</span>
@@ -102,6 +102,7 @@ import * as clientApi from '../api/client';
 import { useI18n } from '../composables/useI18n';
 import { useWinterTheme } from '../composables/useWinterTheme';
 import { usePlugins } from '../composables/usePlugins';
+import { isMultiThemesEnabled } from '../theme/flag';
 import LanguageToggle from './LanguageToggle.vue';
 import ThemePalettePicker from './ThemePalettePicker.vue';
 import ThemeSelector from './ThemeSelector.vue';
@@ -131,6 +132,7 @@ const props = withDefaults(defineProps<{
 const router = useRouter();
 const { t, locale } = useI18n();
 const { winterEnabled, toggleWinter } = useWinterTheme();
+const multiThemesEnabled = computed(() => isMultiThemesEnabled());
 const { reset: resetPlugins } = usePlugins();
 const open = ref(false);
 const currentUser = clientApi.getCurrentUser();

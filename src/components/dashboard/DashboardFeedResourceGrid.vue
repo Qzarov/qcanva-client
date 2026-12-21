@@ -2,6 +2,7 @@
   <template v-for="item in items" :key="`${scope}-${item.type}-${item.id}`">
     <div
       v-if="item.type === 'canvas'"
+      v-bind="fileAccent(item.type, item.id)"
       :data-select-key="isLoggedIn ? selectionKey(item) : undefined"
       :data-selected="isSelected(item) || undefined"
       :draggable="(isLoggedIn && !isCoarse) || undefined"
@@ -43,6 +44,7 @@
 
     <article
       v-else-if="item.type === 'html-document'"
+      v-bind="fileAccent(item.type, item.id)"
       :data-select-key="isLoggedIn ? selectionKey(item) : undefined"
       :data-selected="isSelected(item) || undefined"
       :draggable="(isLoggedIn && !isCoarse) || undefined"
@@ -84,6 +86,7 @@
 
     <article
       v-else
+      v-bind="fileAccent(item.type, item.id)"
       :data-select-key="isLoggedIn ? selectionKey(item) : undefined"
       :data-selected="isSelected(item) || undefined"
       :draggable="(isLoggedIn && !isCoarse) || undefined"
@@ -130,6 +133,7 @@
 import { computed } from 'vue';
 import { Folder } from '@lucide/vue';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
+import { useFileAccent } from '../../composables/useFileFrequency';
 import { useI18n } from '../../composables/useI18n';
 import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
 import DashboardResourceMenu from './DashboardResourceMenu.vue';
@@ -167,6 +171,8 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const fileAccent = useFileAccent();
+
 const { isCoarse } = useTouchDevice();
 const dnd = useExplorerGroupDnd();
 const menuId = (item: any) => `${props.scope}:${item.type}:${item.id}`;
