@@ -2,7 +2,7 @@
   <div
     ref="tableRef"
     class="exp-table-shell"
-    :class="{ 'hide-source': hideSource, 'hide-albums': hideAlbums }"
+    :class="{ 'hide-source': hideSource, 'hide-albums': hideAlbums, 'is-grouped': isGrouped }"
     role="grid"
     aria-multiselectable="true"
     tabindex="0"
@@ -92,9 +92,12 @@
       {{ emptyText || t('noFolderItems') }}
     </div>
 
+    <template v-for="(row, index) in sortedRows" :key="row.key">
+    <div v-if="groupHeads.get(row.key)" class="exp-group-row" role="row" :data-group-key="groupHeads.get(row.key)!.key">
+      <span class="exp-group-title">{{ groupHeads.get(row.key)!.title }}</span>
+      <span class="exp-group-count">{{ groupHeads.get(row.key)!.count }}</span>
+    </div>
     <div
-      v-for="(row, index) in sortedRows"
-      :key="row.key"
       class="exp-row"
       :class="{
         selected: selectedSet.has(row.key),
@@ -177,6 +180,7 @@
         <MoreHorizontal :size="15" aria-hidden="true" />
       </button>
     </div>
+    </template>
   </div>
 </template>
 
@@ -190,6 +194,13 @@ export interface ExplorerAlbumRef {
   name: string;
   color?: string;
   inherited?: boolean;
+}
+
+export interface ExplorerTableGroup<T = unknown> {
+  key: string;
+  title: string;
+  count: number;
+  rows: ReadonlyArray<ExplorerTableRow<T>>;
 }
 
 export interface ExplorerTableRow<T = unknown> {
@@ -237,6 +248,8 @@ const props = withDefaults(defineProps<{
   emptyText?: string;
   allowEmptyContextMenu?: boolean;
   showRowMenuButton?: boolean;
+  /** Grouped rows (the shared feed): one sticky header, a divider before each group. The order given is kept. */
+  groups?: ReadonlyArray<ExplorerTableGroup>;
 }>(), {
   hideSource: false,
   hideAlbums: false,
@@ -403,7 +416,18 @@ function compareRows(a: ExplorerTableRow, b: ExplorerTableRow): number {
   return a.name.localeCompare(b.name, loc, isFolderRow(a) ? { numeric: true, sensitivity: 'base' } : undefined) * dir;
 }
 
+const isGrouped = computed(() => Boolean(props.groups));
+/** The first row of each group carries the divider before it. */
+const groupHeads = computed(() => {
+  const heads = new Map<string, ExplorerTableGroup>();
+  for (const group of props.groups ?? []) {
+    if (group.rows.length) heads.set(group.rows[0]!.key, group);
+  }
+  return heads;
+});
+
 const sortedRows = computed(() => {
+  if (props.groups) return props.groups.flatMap((group) => group.rows);
   const folders: ExplorerTableRow[] = [];
   const files: ExplorerTableRow[] = [];
   for (const row of props.rows) {
@@ -878,6 +902,27 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
 .album-pill.inherited {
   opacity: 0.68;
   border-style: dashed;
+}
+.exp-table-shell.is-grouped .exp-table-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--ui-glass-card-bg, var(--ui-surface));
+}
+.exp-group-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 8px 4px;
+  color: var(--ui-text);
+  font-size: 13px;
+  font-weight: 700;
+}
+.exp-group-count {
+  color: var(--ui-text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
 }
 .exp-table-empty {
   padding: 28px 16px;

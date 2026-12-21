@@ -1732,6 +1732,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/drive/subscriptions/album/{id}/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whole snapshot of a subscribed album (its qspace source folder subtrees and
+         *     direct space_item files), paged with the same cursor format as folder snapshots.
+         *     Device tokens only.
+         */
+        get: operations["DriveController_albumSnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/drive/thumbs/links": {
         parameters: {
             query?: never;
@@ -3329,6 +3350,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/s/{token}/mount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["PublicSharesController_mountToken"];
+        delete: operations["PublicSharesController_unmountToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/s/{token}/unlock": {
         parameters: {
             query?: never;
@@ -3409,6 +3446,22 @@ export interface paths {
         patch: operations["SharesController_updateGrant"];
         trace?: never;
     };
+    "/api/shares/incoming": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SharesController_incoming"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shares/link": {
         parameters: {
             query?: never;
@@ -3457,6 +3510,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shares/mounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SharesController_createMount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/mounts/{mountId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["SharesController_deleteMount"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/mounts/{mountId}/albums": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["SharesController_updateMountAlbums"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/shares/outgoing": {
         parameters: {
             query?: never;
@@ -3481,6 +3582,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["SharesController_outgoingItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/save-state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["SharesController_saveState"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4822,6 +4939,26 @@ export interface components {
         CreateFolderDto: Record<string, never>;
         CreateGroupDto: Record<string, never>;
         CreatePlanDto: Record<string, never>;
+        CreateSharedMountDto: {
+            albumIds: string[];
+            /** @enum {string} */
+            channel: "standard" | "wishlist_public";
+            /** @description Keep the item listed in «Поделились со мной» (default true). Set false to hide it from the incoming feed while keeping album placements. */
+            inSharedWithMe: boolean;
+            password: string;
+            /**
+             * Format: uuid
+             * @description Required when mounting a direct account grant without a share token
+             */
+            targetId: string;
+            /**
+             * @description Required when mounting a direct account grant without a share token
+             * @enum {string}
+             */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+            /** @description Share link token (/s/:token or /w/:token) */
+            token: string;
+        };
         CreateSpaceDto: {
             /** @enum {string} */
             kind?: "album" | "share_bundle";
@@ -4961,6 +5098,49 @@ export interface components {
             paths: string[];
             targetFolderId?: string | null;
         };
+        IncomingShareAlbumDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        IncomingShareItemDto: {
+            addedAt: string;
+            albums: components["schemas"]["IncomingShareAlbumDto"][];
+            canLeaveGrant: boolean;
+            canRemoveMount: boolean;
+            key: string;
+            kind: string;
+            mime?: string | null;
+            /** Format: uuid */
+            mountId: string | null;
+            openUrl?: string | null;
+            owner: components["schemas"]["IncomingShareOwnerDto"];
+            previewUrl?: string | null;
+            /** @enum {string} */
+            role: "viewer" | "contributor" | "editor";
+            shareToken?: string | null;
+            sizeBytes?: number | null;
+            /** @enum {string} */
+            status: "active" | "revoked" | "expired" | "locked" | "deleted";
+            /** Format: uuid */
+            targetId: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+            title: string;
+            updatedAt?: string | null;
+            /** @enum {string} */
+            via: "link" | "grant";
+        };
+        IncomingShareOwnerDto: {
+            /** Format: uuid */
+            id: string | null;
+            name: string | null;
+        };
+        IncomingSharesResponseDto: {
+            items: components["schemas"]["IncomingShareItemDto"][];
+            total: number;
+            truncated: boolean;
+        };
         IndexPhotosDto: {
             fileIds: string[];
             limit: number;
@@ -5004,6 +5184,28 @@ export interface components {
             paths: string[];
         };
         MemberDto: Record<string, never>;
+        MountAlbumsResponseDto: {
+            albumIds: string[];
+            inSharedWithMe: boolean;
+            /** Format: uuid */
+            mountId: string | null;
+            /** @description inSharedWithMe || albumIds.length > 0 */
+            saved: boolean;
+        };
+        MountSaveResponseDto: {
+            albumIds: string[];
+            inSharedWithMe: boolean;
+            /** Format: uuid */
+            mountId: string | null;
+            /** @description inSharedWithMe || albumIds.length > 0 */
+            saved: boolean;
+        };
+        MountTokenBodyDto: {
+            albumIds: string[];
+            /** @description Keep the item listed in «Поделились со мной» (default true). Set false to hide it from the incoming feed while keeping album placements. */
+            inSharedWithMe: boolean;
+            password: string;
+        };
         MoveDocumentDto: Record<string, never>;
         MoveFolderDto: Record<string, never>;
         MoveResourceDto: Record<string, never>;
@@ -5171,6 +5373,15 @@ export interface components {
             yandexPath?: string;
         };
         ShareTextDocumentDto: Record<string, never>;
+        ShareViewerStateDto: {
+            albumIds: string[];
+            inSharedWithMe: boolean;
+            isOwner: boolean;
+            /** Format: uuid */
+            mountId: string | null;
+            /** @description inSharedWithMe || albumIds.length > 0 */
+            saved: boolean;
+        };
         SourceDto: Record<string, never>;
         SpaceItemsDto: {
             fileIds: string[];
@@ -5305,6 +5516,16 @@ export interface components {
             extendByDays: 7 | 30 | 90 | 365;
             name: string;
             scope: Record<string, never>;
+        };
+        UpdateMountAlbumsDto: {
+            /** @description Albums to add the mount into */
+            add: string[];
+            /** @description Replace the mount's album memberships for the caller */
+            albumIds: string[];
+            /** @description Keep the item listed in «Поделились со мной» (default true). Set false to hide it from the incoming feed while keeping album placements. */
+            inSharedWithMe: boolean;
+            /** @description Albums to remove the mount from */
+            remove: string[];
         };
         UpdatePlanDto: Record<string, never>;
         UpdateRulerSettingsDto: Record<string, never>;
@@ -7637,6 +7858,17 @@ export interface operations {
                             folderId: string | null;
                             mode: string;
                         }[];
+                        subscriptions: {
+                            available: boolean;
+                            /** @enum {string} */
+                            kind: "folder" | "album";
+                            /** @enum {string} */
+                            mode: "full" | "on_demand";
+                            name: string;
+                            ownerName: string | null;
+                            readOnly: boolean;
+                            targetId: string;
+                        }[];
                     };
                 };
             };
@@ -7657,6 +7889,13 @@ export interface operations {
                         folderId: string | null;
                         mode: string;
                     }[];
+                    subscriptions: {
+                        /** @enum {string} */
+                        kind: "folder" | "album";
+                        /** @enum {string} */
+                        mode: "full" | "on_demand" | "none";
+                        targetId: string;
+                    }[];
                 };
             };
         };
@@ -7672,6 +7911,17 @@ export interface operations {
                         rules: {
                             folderId: string | null;
                             mode: string;
+                        }[];
+                        subscriptions: {
+                            available: boolean;
+                            /** @enum {string} */
+                            kind: "folder" | "album";
+                            /** @enum {string} */
+                            mode: "full" | "on_demand";
+                            name: string;
+                            ownerName: string | null;
+                            readOnly: boolean;
+                            targetId: string;
                         }[];
                     };
                 };
@@ -7810,6 +8060,17 @@ export interface operations {
                             folderId: string | null;
                             mode: string;
                         }[];
+                        subscriptions: {
+                            available: boolean;
+                            /** @enum {string} */
+                            kind: "folder" | "album";
+                            /** @enum {string} */
+                            mode: "full" | "on_demand";
+                            name: string;
+                            ownerName: string | null;
+                            readOnly: boolean;
+                            targetId: string;
+                        }[];
                     };
                 };
             };
@@ -7832,6 +8093,13 @@ export interface operations {
                         folderId: string | null;
                         mode: string;
                     }[];
+                    subscriptions: {
+                        /** @enum {string} */
+                        kind: "folder" | "album";
+                        /** @enum {string} */
+                        mode: "full" | "on_demand" | "none";
+                        targetId: string;
+                    }[];
                 };
             };
         };
@@ -7847,6 +8115,17 @@ export interface operations {
                         rules: {
                             folderId: string | null;
                             mode: string;
+                        }[];
+                        subscriptions: {
+                            available: boolean;
+                            /** @enum {string} */
+                            kind: "folder" | "album";
+                            /** @enum {string} */
+                            mode: "full" | "on_demand";
+                            name: string;
+                            ownerName: string | null;
+                            readOnly: boolean;
+                            targetId: string;
                         }[];
                     };
                 };
@@ -8849,6 +9128,7 @@ export interface operations {
                         hasMore: boolean;
                         ops: {
                             createdAt: string;
+                            ownTree: boolean;
                             payload: Record<string, never>;
                             revision: number;
                             type: string;
@@ -9218,6 +9498,46 @@ export interface operations {
                             videoRendition: boolean;
                         }[];
                         nextCursor: string | null;
+                    };
+                };
+            };
+        };
+    };
+    DriveController_albumSnapshot: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            createdAt: string;
+                            folderId: string | null;
+                            hash: string;
+                            id: string;
+                            kind: string;
+                            mime: string;
+                            name: string;
+                            parentId: string | null;
+                            sha1: string | null;
+                            sizeBytes: number;
+                            updatedAt: string;
+                        }[];
+                        nextCursor: string | null;
+                        revision: number;
                     };
                 };
             };
@@ -12700,6 +13020,7 @@ export interface operations {
                         /** @enum {string|null} */
                         locked: "auth" | "password" | null;
                         targetType: string;
+                        viewerState: components["schemas"]["ShareViewerStateDto"];
                     };
                 };
             };
@@ -12753,6 +13074,54 @@ export interface operations {
                     "application/octet-stream": string;
                     "image/*": string;
                     "video/*": string;
+                };
+            };
+        };
+    };
+    PublicSharesController_mountToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MountTokenBodyDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MountSaveResponseDto"];
+                };
+            };
+        };
+    };
+    PublicSharesController_unmountToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
                 };
             };
         };
@@ -12935,6 +13304,25 @@ export interface operations {
             };
         };
     };
+    SharesController_incoming: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IncomingSharesResponseDto"];
+                };
+            };
+        };
+    };
     SharesController_upsertLink: {
         parameters: {
             query?: never;
@@ -13002,6 +13390,77 @@ export interface operations {
             };
         };
     };
+    SharesController_createMount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSharedMountDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MountSaveResponseDto"];
+                };
+            };
+        };
+    };
+    SharesController_deleteMount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+        };
+    };
+    SharesController_updateMountAlbums: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                mountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateMountAlbumsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MountAlbumsResponseDto"];
+                };
+            };
+        };
+    };
     SharesController_outgoing: {
         parameters: {
             query?: never;
@@ -13039,6 +13498,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OutgoingShareItemsResponseDto"];
+                };
+            };
+        };
+    };
+    SharesController_saveState: {
+        parameters: {
+            query: {
+                targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+                targetId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareViewerStateDto"];
                 };
             };
         };
@@ -14406,6 +14887,7 @@ export interface operations {
                         version: 1;
                         /** @enum {string} */
                         viewerMode: "owner";
+                        viewerState?: components["schemas"]["ShareViewerStateDto"];
                     } | {
                         description: string;
                         eventDate: string | null;
@@ -14442,6 +14924,7 @@ export interface operations {
                         title: string;
                         /** @enum {string} */
                         viewerMode: "guest";
+                        viewerState?: components["schemas"]["ShareViewerStateDto"];
                     };
                 };
             };

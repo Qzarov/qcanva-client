@@ -41,6 +41,7 @@
         <span class="wl-topbar-title" data-testid="wl-topbar-title" :title="title">{{ title }}</span>
 
         <div class="wl-topbar-actions">
+          <slot name="topbar-actions" />
           <button
             v-if="canEdit"
             type="button"
