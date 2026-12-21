@@ -88,6 +88,7 @@
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref } from 'vue';
 import { isAuthenticated } from '../api/client';
 import ThemeMenu from '../components/ThemeMenu.vue';
+import { isPointerAllowedForElement } from '../ui/topLayerGuard';
 
 const cases = {
   product: { label: 'Product planning', title: 'Product planning · launch / Q4', copy: 'Roadmap, исследования, решения и задачи живут в одном пространстве — от первой идеи до релиза.', tiles: [['Запуск v2', 'MVP → beta → public', 'roadmap'], ['Research notes', 'Проблемы, инсайты, конкуренты', 'document'], ['One context', 'Проект без переключения вкладок', 'decision'], ['После созвона', '3 решения добавлены в roadmap', 'ai summary'], ['Prototype', 'owner · Ярослав', 'task']] },
@@ -106,7 +107,7 @@ export default defineComponent({
     const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     const onPointerMove = (event: PointerEvent) => {
       const board = parallaxBoard.value;
-      if (!board || reducedMotion()) return;
+      if (!board || reducedMotion() || !isPointerAllowedForElement(board, event)) return;
       const rect = board.getBoundingClientRect();
       const x = (event.clientX - rect.left) / Math.max(rect.width, 1) - 0.5;
       const y = (event.clientY - rect.top) / Math.max(rect.height, 1) - 0.5;

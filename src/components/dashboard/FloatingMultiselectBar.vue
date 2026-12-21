@@ -1459,54 +1459,13 @@ onBeforeUnmount(() => {
   }
 }
 
-:global(:root[data-theme='light']) .fmb-bar {
-  background:
-    var(--ui-glass-tint, transparent),
-    rgba(255, 255, 255, 0.92);
-  border-color: rgba(15, 23, 42, 0.14);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    0 14px 36px rgba(15, 23, 42, 0.14),
-    0 2px 8px rgba(15, 23, 42, 0.08);
-  color: var(--ui-text, #172019);
-}
-
-:global(:root[data-theme='light']) .fmb-liquid-blob {
-  background: color-mix(in srgb, var(--color-brands, #20cf45) 14%, rgba(255, 255, 255, 0.96));
-}
-
-:global(:root[data-theme='light']) .fmb-hover-pill,
-:global(:root[data-theme='light']) .fmb-btn.is-open {
-  background: rgba(20, 42, 26, 0.08);
-}
-
-:global(:root[data-theme='light']) .fmb-hover-pill.is-danger {
-  background: rgba(220, 38, 38, 0.11);
-}
-
-:global(:root[data-theme='light']) .fmb-hover-pill.is-accent {
-  background: rgba(32, 207, 69, 0.16);
-}
-
-:global(:root[data-theme='light']) .fmb-clear {
-  color: var(--ui-text-secondary, #4b5d50);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  :global(:root[data-theme='light']) .fmb-clear:hover:not(:disabled) {
-    background: rgba(20, 42, 26, 0.08);
-    color: var(--ui-text, #172019);
-  }
-}
-
 .fmb-bar.is-compact {
   bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   max-width: calc(100% - 16px);
   padding: 5px 6px 6px 8px;
 }
 
-.fmb-bar.is-android-offset,
-:global(.is-android-app) .fmb-bar.is-compact {
+.fmb-bar.is-android-offset {
   bottom: calc(74px + env(safe-area-inset-bottom, 0px));
 }
 
@@ -1822,11 +1781,6 @@ onBeforeUnmount(() => {
   top: -16px;
 }
 
-:global(:root[data-theme='light']) .fmb-album-menu {
-  background: var(--ui-glass-tint, transparent), rgba(255, 255, 255, 0.94);
-  border-color: rgba(15, 23, 42, 0.12);
-}
-
 .fmb-album-note {
   margin: 0;
   padding: 8px 10px;
@@ -1882,9 +1836,6 @@ onBeforeUnmount(() => {
 @media (hover: hover) and (pointer: fine) {
   .fmb-album-item:hover {
     background: var(--ui-glass-btn-hover);
-  }
-  :global(:root[data-theme='light']) .fmb-album-item:hover {
-    background: rgba(20, 42, 26, 0.07);
   }
 }
 
@@ -2108,6 +2059,61 @@ onBeforeUnmount(() => {
 
   .fmb-hover-pill {
     display: none;
+  }
+}
+</style>
+
+<style>
+:root[data-theme='light'] .fmb-bar {
+  background:
+    var(--ui-glass-tint, transparent),
+    rgba(255, 255, 255, 0.92);
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 14px 36px rgba(15, 23, 42, 0.14),
+    0 2px 8px rgba(15, 23, 42, 0.08);
+  color: var(--ui-text, #172019);
+}
+
+:root[data-theme='light'] .fmb-liquid-blob {
+  background: color-mix(in srgb, var(--color-brands, #20cf45) 14%, rgba(255, 255, 255, 0.96));
+}
+
+:root[data-theme='light'] .fmb-hover-pill,
+:root[data-theme='light'] .fmb-btn.is-open {
+  background: rgba(20, 42, 26, 0.08);
+}
+
+:root[data-theme='light'] .fmb-hover-pill.is-danger {
+  background: rgba(220, 38, 38, 0.11);
+}
+
+:root[data-theme='light'] .fmb-hover-pill.is-accent {
+  background: rgba(32, 207, 69, 0.16);
+}
+
+:root[data-theme='light'] .fmb-clear {
+  color: var(--ui-text-secondary, #4b5d50);
+}
+
+:root[data-theme='light'] .fmb-album-menu {
+  background: var(--ui-glass-tint, transparent), rgba(255, 255, 255, 0.94);
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+.is-android-app .fmb-bar.is-compact {
+  bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :root[data-theme='light'] .fmb-clear:hover:not(:disabled) {
+    background: rgba(20, 42, 26, 0.08);
+    color: var(--ui-text, #172019);
+  }
+
+  :root[data-theme='light'] .fmb-album-item:hover {
+    background: rgba(20, 42, 26, 0.07);
   }
 }
 </style>

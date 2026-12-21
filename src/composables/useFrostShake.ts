@@ -1,4 +1,5 @@
 import { inject, onBeforeUnmount, onMounted, provide } from 'vue';
+import { isPointerAllowedForElement } from '../ui/topLayerGuard';
 import { useWinterTheme } from './useWinterTheme';
 
 const shakeInstalled = Symbol('frost-shake');
@@ -69,6 +70,7 @@ export function useFrostShake() {
     if (!(target instanceof Element)) return;
     const tile = target.closest<HTMLElement>(cards);
     if (!tile || typeof tile.animate !== 'function' || tile.matches(':disabled, .is-dragging-group, .wl-card.is-dragging, [data-frost-shaken]')) return;
+    if (event instanceof MouseEvent && !isPointerAllowedForElement(tile, event)) return;
     if (event instanceof KeyboardEvent && (target !== tile || tile.matches('button'))) return;
     const control = target.closest(controls);
     if (control && tile !== control && tile.contains(control)) return;

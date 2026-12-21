@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from '../../composables/useI18n';
 import { emitQSpaceHaptic } from '../../composables/usePinchGridZoom';
+import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
 
 export type ScrubGroup = {
   key: string;
@@ -281,6 +282,10 @@ function onDown(e: PointerEvent): void {
 
 function onMove(e: PointerEvent): void {
   if (isOtherPointer(e)) return;
+  if (!dragging.value && !isPointerAllowedForElement(root.value, e)) {
+    hover.value = null;
+    return;
+  }
   move(e, dragging.value);
 }
 

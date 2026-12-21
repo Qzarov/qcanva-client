@@ -44,6 +44,7 @@ import { useToast } from './composables/useToast';
 import { useI18n } from './composables/useI18n';
 import { useWinterTheme } from './composables/useWinterTheme';
 import { useGlobalWinterSnowdrifts } from './composables/useWinterSnowdrift';
+import { installTopLayerObserver } from './ui/topLayerGuard';
 import { isAuthenticated } from './api/client';
 import { driveApi } from './api/drive';
 import { uploadClientPreviewForItems } from './api/clientMediaUpload';
@@ -99,6 +100,7 @@ export default defineComponent({
   components: { ActivityJournal, ToastContainer, AppDialogHost, UploadConflictDialogHost, WinterSnowfall },
   setup() {
     useGlobalWinterSnowdrifts();
+    const disposeTopLayerObserver = installTopLayerObserver();
     const { winterVisible } = useWinterTheme();
     const tabMode = tabsEnabled();
     if (tabMode) installScrollMemory();
@@ -185,6 +187,7 @@ export default defineComponent({
 
     onBeforeUnmount(() => {
       appUnmounted = true;
+      disposeTopLayerObserver();
       disposeNativeShell?.();
       disposeNativeShell = null;
       unsubscribePhone?.();

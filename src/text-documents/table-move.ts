@@ -34,6 +34,7 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import { closeHistory } from '@tiptap/pm/history';
 import { yUndoPluginKey } from 'y-prosemirror';
 import { EDITOR_GLYPHS, lucideIcon } from './editor-icons';
+import { isPointerAllowedForElement } from '../ui/topLayerGuard';
 
 export type TableAxis = 'row' | 'column';
 
@@ -229,6 +230,10 @@ class TableMoveHandlesView {
 
   private onMouseMove = (event: MouseEvent) => {
     if (this.drag) return;
+    if (!isPointerAllowedForElement(this.view.dom, event)) {
+      this.scheduleHide();
+      return;
+    }
     const cell = (event.target as HTMLElement | null)?.closest?.('td, th');
     if (!(cell instanceof HTMLElement) || !this.view.dom.contains(cell) || !this.enabled()) return;
     this.cancelHide();

@@ -1,4 +1,5 @@
 import { getCurrentInstance, onBeforeUnmount, onMounted, watch } from 'vue';
+import { hasActiveTopOverlay, isPointerAllowedForElement } from '../ui/topLayerGuard';
 import { useWinterTheme } from './useWinterTheme';
 
 export interface SnowdriftThermalState {
@@ -805,14 +806,23 @@ function onPointerMove(e: PointerEvent): void {
   const stepDist = Math.hypot(x2 - x1, y2 - y1);
   prevPtr = { x: x2, y: y2, t: now };
 
-  if (stepDist < 0.35 || !isWinterActive() || isReducedMotion()) return;
+  if (stepDist < 0.35 || !isWinterActive() || isReducedMotion()) {
+    if (hasActiveTopOverlay()) {
+      smoothVx = 0;
+      smoothVy = 0;
+    }
+    return;
+  }
   const stepNorm = Math.min(1, Math.max(0.14, stepDist / 14));
 
   let anyHit = false;
+  let allowedControllers = 0;
 
   for (const ctrl of activeControllers) {
     const { el, canvas } = ctrl;
     if (!el.isConnected || !canvas.isConnected) continue;
+    if (!isPointerAllowedForElement(el, e)) continue;
+    allowedControllers++;
 
     const rect = el.getBoundingClientRect();
     if (rect.width <= 12 || rect.height <= 0) continue;
@@ -864,6 +874,11 @@ function onPointerMove(e: PointerEvent): void {
     if (knockedVolume > 0.045) {
       spawnSnowBurstAt(hitX, hitY, mvx, mvy, Math.min(1.2, knockedVolume * 0.32));
     }
+  }
+
+  if (allowedControllers === 0) {
+    smoothVx = 0;
+    smoothVy = 0;
   }
 
   if (anyHit) {
