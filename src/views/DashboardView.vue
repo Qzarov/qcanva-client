@@ -156,7 +156,7 @@
     <ExplorerHeadroomBar
       v-else-if="activeSection.kind !== 'gallery'"
       ref="headroomBarRef"
-      :headroom-hidden="headroomHidden && !topSelectionOpen"
+      :headroom-hidden="headroomHidden"
       :elevated="headroomElevated"
       :view-mode="explorerViewMode"
       :album-view-mode="albumViewMode"
@@ -237,71 +237,10 @@
       </template>
     </ExplorerHeadroomBar>
 
-    <Transition name="selection-slot" :css="topSelectionEnabled">
-      <div
-        v-if="!topSelectionEnabled || topSelectionOpen"
-        :class="topSelectionEnabled ? 'dashboard-selection-slot' : 'selection-pass-through'"
-      >
-        <div :class="topSelectionEnabled ? 'dashboard-selection-clip' : 'selection-pass-through'">
-          <div :class="topSelectionEnabled ? 'dashboard-selection-row' : 'selection-pass-through'">
-            <Transition name="dashboard-selection-bar">
-              <DashboardSelectionBar
-                v-if="showMobileSelectionBar"
-                :selected-count="selectedKeys.length"
-                :selected-size="selectedSize"
-                :all-on-screen-selected="allOnScreenSelected"
-                :can-move="selectionBarCanMove"
-                :can-share="true"
-                :can-add-to-album="selectionBarCanAddToAlbum"
-                :bulk-delete-count="bulkDeleteCount"
-                :is-busy="isBusy"
-                :download-busy="Boolean(downloadStatus)"
-                @clear="clearSelection"
-                @select-all="selectAllOnScreen"
-                @share="onSelectionBarShare"
-                @add-to-album="openAddSelectionToAlbum"
-                @move="openBulkMoveModal"
-                @download="bulkDownload"
-                @delete="bulkDelete"
-              />
-            </Transition>
-            <FloatingMultiselectBar
-              v-if="isLoggedIn && activeSection.kind !== 'gallery'"
-              :open="selectedKeys.length > 1 && !showMobileSelectionBar"
-              :count="selectedKeys.length"
-              :inline="topSelectionEnabled"
-              :x="!topSelectionEnabled && multiselectBar.anchored ? multiselectBar.x : null"
-              :y="!topSelectionEnabled && multiselectBar.anchored ? multiselectBar.y : null"
-              :busy="isBusy"
-              :can-move="multiselectCanMove"
-              :can-album="multiselectCanAlbum"
-              :can-remove-from-album="multiselectCanRemoveFromAlbum"
-              :can-share="multiselectCanShare"
-              :can-favorite="multiselectCanFavorite"
-              :is-favorite="multiselectAllFavorite"
-              :can-download="multiselectCanDownload"
-              :can-delete="multiselectCanDelete"
-              :albums="multiselectAlbums"
-              @move="onMultiselectMove"
-              @add-to-album="onMultiselectAddToAlbum"
-              @remove-from-album="onMultiselectRemoveFromAlbum"
-              @share="onMultiselectShare"
-              @toggle-favorite="onMultiselectToggleFavorite"
-              @download="onMultiselectDownload"
-              @delete="onMultiselectDelete"
-              @clear="clearSelection"
-              @close="onCloseMultiselectBar"
-            />
-          </div>
-        </div>
-      </div>
-    </Transition>
-
     <main
       ref="dashboardMain"
       class="app-main dashboard"
       :class="{
-        'with-selection-slot': topSelectionEnabled && isLoggedIn && activeSection.kind !== 'gallery',
         'app-main-gallery': isLoggedIn && activeSection.kind === 'gallery',
         'is-pinch-zoom-surface': explorerGridPinchEnabled,
       }"
@@ -1212,10 +1151,45 @@
     </template>
     </div>
     </main>
+      <FloatingMultiselectBar
+        v-if="isLoggedIn && activeSection.kind !== 'gallery'"
+        :open="selectionDockOpen"
+        :count="selectedKeys.length"
+        :min-count="showMobileSelectionBar ? 1 : 2"
+        :compact="showMobileSelectionBar"
+        :contained="true"
+        :android-tabbar-offset="isAndroidApp"
+        :pulse-token="multiselectPulseToken"
+        compact-attr="dashboard"
+        :busy="isBusy"
+        :download-busy="Boolean(downloadStatus)"
+        :can-select-all="showMobileSelectionBar"
+        :all-on-screen-selected="allOnScreenSelected"
+        :can-move="showMobileSelectionBar ? selectionBarCanMove : multiselectCanMove"
+        :can-album="showMobileSelectionBar ? selectionBarCanAddToAlbum : multiselectCanAlbum"
+        :can-remove-from-album="multiselectCanRemoveFromAlbum"
+        :can-share="showMobileSelectionBar ? true : multiselectCanShare"
+        :can-favorite="multiselectCanFavorite"
+        :is-favorite="multiselectAllFavorite"
+        :can-download="showMobileSelectionBar ? true : multiselectCanDownload"
+        :can-delete="showMobileSelectionBar ? bulkDeleteCount > 0 : multiselectCanDelete"
+        :albums="multiselectAlbums"
+        @select-all="selectAllOnScreen"
+        @move="showMobileSelectionBar ? openBulkMoveModal() : onMultiselectMove()"
+        @add-to-album="onMultiselectAddToAlbum"
+        @remove-from-album="onMultiselectRemoveFromAlbum"
+        @share="showMobileSelectionBar ? onSelectionBarShare() : onMultiselectShare()"
+        @toggle-favorite="onMultiselectToggleFavorite"
+        @download="showMobileSelectionBar ? bulkDownload() : onMultiselectDownload()"
+        @delete="showMobileSelectionBar ? bulkDelete() : onMultiselectDelete()"
+        @clear="clearSelection"
+        @close="onCloseMultiselectBar"
+      />
       <button
         v-if="isLoggedIn && showFolderFab && !showMobileSelectionBar"
         type="button"
         class="dashboard-fab fab-create"
+        :class="{ 'is-tucked': selectionDockOpen }"
         data-explorer-fab
         data-winter-snowdrift="round"
         :aria-label="t('add')"
@@ -1501,7 +1475,6 @@ import ResourceIcon from '../components/ResourceIcon.vue';
 import UnifiedSharePanel, { type UnifiedShareCloseSummary } from '../components/UnifiedSharePanel.vue';
 import DashboardToolbarControls from '../components/dashboard/DashboardToolbarControls.vue';
 import DashboardStatusOverlays from '../components/dashboard/DashboardStatusOverlays.vue';
-import DashboardSelectionBar from '../components/dashboard/DashboardSelectionBar.vue';
 import TeamBanners from '../components/dashboard/TeamBanners.vue';
 import DashboardRecentResources from '../components/dashboard/DashboardRecentResources.vue';
 import DashboardActiveSubfolders from '../components/dashboard/DashboardActiveSubfolders.vue';
@@ -1729,7 +1702,6 @@ export default defineComponent({
     UnifiedSharePanel,
     DashboardToolbarControls,
     DashboardStatusOverlays,
-    DashboardSelectionBar,
     DashboardRecentResources,
     TeamBanners,
     DashboardActiveSubfolders,
@@ -9080,26 +9052,22 @@ export default defineComponent({
       return folder.role !== 'read';
     };
 
-    // Floating horizontal multiselect bar (#1)
+    // Unified bottom horizontal multiselect dock (ПКМ keeps dock in place and triggers spring pulse)
     const multiselectBar = ref<{ anchored: boolean; x: number | null; y: number | null }>({
       anchored: false,
       x: null,
       y: null,
     });
-    watch(
-      () => selectedKeys.value.length,
-      (len) => {
-        if (len <= 1 && multiselectBar.value.anchored) {
-          multiselectBar.value = { anchored: false, x: null, y: null };
-        }
-      },
-    );
+    const multiselectPulseToken = ref(0);
+    const pulseMultiselectBar = () => {
+      multiselectPulseToken.value += 1;
+    };
     const onShowMultiselectBar = (payload: { x: number; y: number; keys?: string[] }) => {
       explorerCtxMenu.value.open = false;
       if (payload.keys && payload.keys.length > 1) {
         selectedKeys.value = [...payload.keys];
       }
-      multiselectBar.value = { anchored: true, x: payload.x, y: payload.y };
+      pulseMultiselectBar();
     };
     const onCloseMultiselectBar = () => {
       multiselectBar.value = { anchored: false, x: null, y: null };
@@ -9107,10 +9075,10 @@ export default defineComponent({
 
     const openContextMenuForItems = (x: number, y: number, items: ExplorerContextMenuItem[]) => {
       if (!items.length) return;
-      // #1: when > 1 object is selected, NEVER open vertical ПКМ — open/anchor horizontal multiselect bar
+      // #1: when > 1 object is selected, NEVER open vertical ПКМ — pulse the docked horizontal bar instead
       if (items.length > 1) {
         explorerCtxMenu.value.open = false;
-        multiselectBar.value = { anchored: true, x, y };
+        pulseMultiselectBar();
         return;
       }
       const first = items[0]!;
@@ -10363,9 +10331,11 @@ export default defineComponent({
       && (isCoarse.value || isCompactViewport.value || isAndroidApp.value)
     ));
 
-    const topSelectionEnabled = import.meta.env.VITE_QSPACE_TOP_SELECTION_ENABLED === '1';
-    const topSelectionOpen = computed(() => topSelectionEnabled && isLoggedIn
-      && activeSection.value.kind !== 'gallery' && (showMobileSelectionBar.value || selectedKeys.value.length > 1));
+    const selectionDockOpen = computed(() => (
+      isLoggedIn
+      && activeSection.value.kind !== 'gallery'
+      && (showMobileSelectionBar.value || selectedKeys.value.length > 1)
+    ));
 
     const selectionBarCanMove = computed(() => (
       activeSection.value.kind !== 'trash' && selectedKeys.value.length > 0
@@ -11571,6 +11541,8 @@ export default defineComponent({
       confirmUnifiedMoveToQspace,
       confirmUnifiedMoveToYandex,
       multiselectBar,
+      multiselectPulseToken,
+      selectionDockOpen,
       onShowMultiselectBar,
       onCloseMultiselectBar,
       multiselectItems,
@@ -11748,8 +11720,6 @@ export default defineComponent({
       openCreateGroupModal,
       openMoveFolderModal,
       publicPageEnabled,
-      topSelectionEnabled,
-      topSelectionOpen,
       teamBannersEnabled: import.meta.env.VITE_QSPACE_TEAM_BANNERS_ENABLED === '1',
       isHomeFeed,
       winterVisible,

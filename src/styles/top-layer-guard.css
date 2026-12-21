@@ -1,0 +1,115 @@
+/*
+ * Global CSS hover-inertness guard (`html[data-top-overlay="modal" | "popup"]`).
+ *
+ * When a modal window, right-click context menu (ПКМ), dropdown menu, or popover
+ * is open above the page (`installTopLayerObserver()` in `src/ui/topLayerGuard.ts`),
+ * underlying main-page tiles, rows, media cells, and wishlist cards must remain
+ * visually calm and must not trigger hover lifts, hover borders, checkbox swaps,
+ * or hover-revealed action icons, while preserving `pointer-events` for 1-click
+ * outside dismissal and right-click retargeting.
+ *
+ * Selectors intentionally target main-page containers (`.app-main`, `.dashboard-view`,
+ * `.wl-page`, `.drive-photos`, `.ml-section`) so interactive cards/items inside an
+ * active `.ui-modal` or open popup retain normal hover feedback.
+ */
+
+@media (hover: hover) and (pointer: fine) {
+  /* Explorer resource & folder cards */
+  :root[data-top-overlay] :is(.app-main, .dashboard-view) :is(.canvas-card, .dashboard-recent-card):not([data-selected]):not(:has(.card-menu)):hover {
+    background: var(--ui-glass-tint), var(--ui-glass-card-bg);
+    border-color: var(--ui-glass-border, var(--ui-border));
+    box-shadow: var(--ui-glass-card-shadow, none);
+    transform: none;
+  }
+
+  :root[data-top-overlay] :is(.app-main, .dashboard-view) .subfolder-card:not([data-selected]):hover {
+    background: var(--ui-glass-tint), var(--ui-glass-card-bg, var(--ui-surface-subtle));
+    border-color: var(--ui-glass-border, var(--ui-border));
+    box-shadow: var(--ui-glass-card-shadow, none);
+    transform: none;
+  }
+
+  /* Suppress hover-only `⋯` / pin buttons and hover checkbox-for-icon swap on non-selected cards */
+  :root[data-top-overlay] :is(.app-main, .dashboard-view) .subfolder-card:hover:not(:focus-within) .subfolder-card-menu,
+  :root[data-top-overlay] :is(.app-main, .dashboard-view) :is(.canvas-card, .dashboard-recent-card):not(:has(.card-menu)):hover:not(:focus-within) :is(.card-manage, .card-pin:not(.active)) {
+    opacity: 0 !important;
+  }
+
+  :root[data-top-overlay] .dashboard-shell:not(.dashboard-selecting) :is(.canvas-card, .dashboard-recent-card):not([data-selected]):hover .card-select {
+    display: none !important;
+  }
+
+  :root[data-top-overlay] .dashboard-shell:not(.dashboard-selecting) :is(.canvas-card, .dashboard-recent-card):not([data-selected]):hover .card-select + :is(.resource-title-icon, .folder-file-kind) {
+    display: inline-flex !important;
+  }
+
+  /* Add tiles & people cards on main pages */
+  :root[data-top-overlay] :is(.app-main, .wl-page, .drive-photos) .ui-add-tile:hover:not(:disabled) {
+    border-color: var(--ui-glass-border);
+    background: var(--ui-glass-tint), var(--ui-glass-card-bg);
+    transform: none;
+  }
+
+  :root[data-top-overlay] :is(.app-main, .wl-page, .drive-photos) .ui-add-tile:hover:not(:disabled) .ui-add-tile-orb,
+  :root[data-top-overlay] :is(.app-main, .wl-page, .drive-photos) :is(.dashboard-add-tile, .gpg-card):hover {
+    transform: none;
+  }
+
+  /* «Мои ссылки» cards & rows (dark + light theme) */
+  :root[data-top-overlay] .ml-section .ml-card:hover {
+    transform: none;
+    border-color: var(--ui-glass-border, var(--ui-border));
+    background: var(--ui-glass-tint), var(--ui-glass-card-bg, var(--ui-surface));
+    box-shadow: var(--ui-glass-card-shadow, none);
+  }
+
+  :root[data-top-overlay][data-theme='light'] .ml-section .ml-card:hover {
+    background: var(--ui-glass-card-bg, #ffffff);
+    border-color: var(--ui-border);
+    box-shadow: 0 2px 10px rgba(23, 32, 25, 0.05);
+  }
+
+  :root[data-top-overlay] .ml-section .ml-table-row:hover {
+    background: transparent;
+  }
+
+  /* Explorer table rows */
+  :root[data-top-overlay] :is(.app-main, .dashboard-view) .exp-row:not(.selected):not(.kbd-focus):not(.drag-over):hover {
+    background: transparent;
+    box-shadow: none;
+  }
+
+  :root[data-top-overlay] :is(.app-main, .dashboard-view) .exp-row:not(.selected):hover:not(:focus-within) .exp-row-more-btn {
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+
+  /* Media Photos feed tiles */
+  :root[data-top-overlay] .drive-photos .pf-tile:hover:not(.is-checked) .pf-img {
+    filter: none;
+  }
+
+  :root[data-top-overlay] .drive-photos .pf-tile:hover:not(:focus-within) .pf-fav-btn:not(.is-fav) {
+    opacity: 0 !important;
+  }
+
+  /* Wishlist cards & hover-only controls (`.wl-hover-action`, `.wl-desc-more-btn`) */
+  :root[data-top-overlay] .wl-page .wl-card:not(.is-dragging):hover {
+    border-color: var(--ui-border);
+    background: var(--ui-glass-tint), var(--ui-glass-card-bg);
+    transform: none;
+  }
+
+  :root[data-top-overlay] .wl-page .wl-card.is-hot:not(.is-dragging):hover {
+    border-color: color-mix(in srgb, var(--fire-border) 56%, var(--ui-border));
+  }
+
+  :root[data-top-overlay] .wl-page .wl-card.is-taken:not(.is-dragging):hover {
+    opacity: 0.78;
+  }
+
+  :root[data-top-overlay] .wl-page .wl-card:hover:not(:has(:focus-visible)) :is(.wl-hover-action, .wl-desc-more-btn:not(.is-expanded)) {
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+}

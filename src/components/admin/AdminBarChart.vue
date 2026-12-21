@@ -6,13 +6,13 @@
       <span class="admin-chart-title">{{ title }}</span>
       <span class="admin-chart-readout" data-admin-chart-readout>{{ readout }}</span>
     </figcaption>
-    <div class="admin-chart-plot" role="img" :aria-label="`${title}: ${total}`">
+    <div ref="plotEl" class="admin-chart-plot" role="img" :aria-label="`${title}: ${total}`">
       <span
         v-for="(point, index) in points"
         :key="point.day"
         class="admin-chart-slot"
         :class="{ 'is-hover': hover === index }"
-        @mouseenter="hover = index"
+        @mouseenter="onBarEnter(index, $event)"
         @click="hover = index"
       >
         <span class="admin-chart-bar" :style="{ height: barHeight(point.value) }"></span>
@@ -28,6 +28,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useI18n } from '../../composables/useI18n';
+import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
 
 const props = defineProps<{
   title: string;
@@ -39,7 +40,12 @@ const props = defineProps<{
 }>();
 
 const { locale } = useI18n();
+const plotEl = ref<HTMLElement | null>(null);
 const hover = ref<number | null>(null);
+const onBarEnter = (index: number, event: MouseEvent) => {
+  if (!isPointerAllowedForElement(plotEl.value, event)) return;
+  hover.value = index;
+};
 const show = (value: number) => (props.format ? props.format(value) : value.toLocaleString(locale.value === 'ru' ? 'ru-RU' : 'en-US'));
 const max = computed(() => Math.max(1, ...props.points.map((point) => point.value)));
 const total = computed(() => {
