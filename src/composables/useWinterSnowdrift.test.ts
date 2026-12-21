@@ -199,6 +199,28 @@ describe('useWinterSnowdrift', () => {
     }).not.toThrow();
   });
 
+  it('brushes the lower shoulders of a curved snow cap on a round button', () => {
+    const button = document.createElement('button');
+    button.dataset.winterSnowdrift = 'round';
+    mockBox(button, { width: 48, height: 48, right: 148, bottom: 148 });
+    document.body.appendChild(button);
+    stopSnowdrifts = useGlobalWinterSnowdrifts();
+    const canvas = button.querySelector<HTMLCanvasElement>('canvas.wl-snow-canvas')!;
+    const ctx = ctxByCanvas.get(canvas)!;
+    expect(ctx.moveTo.mock.calls[0]?.[1]).toBeGreaterThan(32);
+    vi.advanceTimersByTime(100);
+    ctx.fill.mockClear();
+    // This point is below the hit area of a straight horizontal snowdrift.
+    dispatchPointerMove(89, 115);
+    dispatchPointerMove(106, 115);
+    vi.advanceTimersByTime(100);
+    expect(ctx.fill).toHaveBeenCalled();
+    ctx.fill.mockClear();
+    vi.advanceTimersByTime(8000);
+    expect(ctx.fill).toHaveBeenCalled();
+    expect(button.querySelectorAll('.wl-snow-canvas')).toHaveLength(1);
+  });
+
   it('sheds snow on mouse pointermove and puts rAF to sleep when idle', () => {
     const rafSpy = vi.spyOn(window, 'requestAnimationFrame');
 

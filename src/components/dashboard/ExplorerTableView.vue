@@ -228,6 +228,7 @@ const props = withDefaults(defineProps<{
   hideSource?: boolean;
   hideAlbums?: boolean;
   disableAlbumSort?: boolean;
+  foldersByName?: boolean;
   sortCol?: ExplorerSortCol;
   sortDir?: ExplorerSortDir;
   externalSortMode?: ExplorerExternalSortMode;
@@ -399,7 +400,7 @@ function compareRows(a: ExplorerTableRow, b: ExplorerTableRow): number {
     if (ca !== cb) return (ca - cb) * dir;
   }
 
-  return a.name.localeCompare(b.name, loc) * dir;
+  return a.name.localeCompare(b.name, loc, isFolderRow(a) ? { numeric: true, sensitivity: 'base' } : undefined) * dir;
 }
 
 const sortedRows = computed(() => {
@@ -409,7 +410,8 @@ const sortedRows = computed(() => {
     if (isFolderRow(row)) folders.push(row);
     else files.push(row);
   }
-  folders.sort(compareRows);
+  // The dashboard supplies naturally sorted folders until the user chooses a column.
+  if (!props.foldersByName) folders.sort(compareRows);
   files.sort(compareRows);
   return [...folders, ...files];
 });

@@ -6,6 +6,7 @@
       role="button"
       tabindex="0"
       class="subfolder-card"
+      v-bind="folderAccent?.(child.id)"
       data-winter-snowdrift
       :data-select-key="'folder:' + child.id"
       :data-selected="selectedKeys?.includes('folder:' + child.id) || undefined"
@@ -63,6 +64,7 @@ type SubfolderItem = { id: string; name: string; role?: string | null; count?: n
 
 const props = withDefaults(defineProps<{
   subfolders: SubfolderItem[];
+  folderAccent?: (id: string) => Record<string, unknown>;
   activeFolderEmpty: boolean;
   hasActiveFilter: boolean;
   isOwner: boolean;
