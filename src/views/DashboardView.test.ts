@@ -359,6 +359,128 @@ describe('dashboard sidebar navigation', () => {
     expect((wrapper.vm as any).recentViewMode).toBe('list');
   });
 
+  it('orders folder tiles naturally, respects explicit sorting and counts each visit once', async () => {
+    vi.stubEnv('VITE_QSPACE_FOLDER_FREQUENCY_ENABLED', '1');
+    vi.mocked(resourceFolders.list).mockResolvedValue({
+      own: ['Folder 10', 'Folder 2', 'Child 10', 'Child 2'].map((name, i) => ({
+        id: 'f' + i, name, role: 'owner', parentId: i < 2 ? null : 'f1', canvases: [], htmlDocuments: [],
+      })),
+      shared: [],
+    } as never);
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+    const names = (rows: { name: string }[]) => rows.map(row => row.name);
+    expect(names(vm.recentFolderTiles)).toEqual(['Folder 2', 'Folder 10']);
+    expect(names(vm.homeRootSubfolders)).toEqual(['Folder 2', 'Folder 10']);
+    expect(vm.sortMode).toBe('updated-desc');
+    vm.selectFolder('f1');
+    await nextTick();
+    expect(names(vm.activeSubfolders)).toEqual(['Child 2', 'Child 10']);
+    vm.selectFolder('f1');
+    await nextTick();
+    expect(vm.folderAccent('f1')['data-folder-opens']).toBe(1);
+    vm.selectFolder('f2');
+    await nextTick();
+    vm.selectFolder('f1');
+    await nextTick();
+    expect(vm.folderAccent('f1')['data-folder-opens']).toBe(2);
+    expect(wrapper.get('[data-select-key="folder:f2"]').attributes('data-folder-opens')).toBe('1');
+    vm.selectSortMode('title-desc');
+    expect(names(vm.activeSubfolders)).toEqual(['Child 10', 'Child 2']);
+    expect(names(vm.recentFolderTiles)).toEqual(['Folder 10', 'Folder 2']);
+  });
+
+  it('expires folder and file opens individually after 14 days when returning to the dashboard', async () => {
+    vi.stubEnv('VITE_QSPACE_FOLDER_FREQUENCY_ENABLED', '1');
+    vi.stubEnv('VITE_QSPACE_FILE_FREQUENCY_ENABLED', '1');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const now = Date.now();
+      vi.setSystemTime(now);
+      const cutoff = now - 14 * 86_400_000;
+      const visits = [cutoff, cutoff + 60_000, now];
+      localStorage.setItem('qspace:folder-opens:v2:user-1', JSON.stringify([['folder-a', visits]]));
+      localStorage.setItem('qspace:file-opens:v2:user-1', JSON.stringify([['canvas:canvas-1', visits]]));
+      vi.mocked(recentResources.list).mockResolvedValueOnce([
+        { resourceId: 'canvas-1', resourceType: 'canvas', updatedAt: new Date(now).toISOString() },
+      ] as never);
+      const wrapper = mountDashboard();
+      await flushPromises();
+      const expectCounts = (count: string) => {
+        expect(wrapper.get('[data-select-key="folder:folder-a"]').attributes('data-folder-opens')).toBe(count);
+        expect(wrapper.get('.dashboard-recent-card[data-select-key="canvas:canvas-1"]').attributes('data-file-opens')).toBe(count);
+      };
+      expectCounts('2');
+      vi.setSystemTime(now + 60_000);
+      window.dispatchEvent(new Event('pageshow'));
+      await nextTick();
+      expectCounts('1');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('counts slug-based Recent opens against the document ID and ignores selection', async () => {
+    vi.stubEnv('VITE_QSPACE_FILE_FREQUENCY_ENABLED', '1');
+    const doc = { id: 'doc-freq', slug: 'trip-notes', title: 'Trip notes', folderId: 'folder-a', role: 'owner' };
+    vi.mocked(resourceFolders.list).mockResolvedValue({
+      own: [{ id: 'folder-a', name: 'Work', role: 'owner', parentId: null, canvases: [], htmlDocuments: [], textDocuments: [doc] }],
+      shared: [],
+    } as never);
+    vi.mocked(textDocuments.list).mockResolvedValueOnce({ documents: [doc] } as never);
+    vi.mocked(recentResources.list).mockResolvedValueOnce([
+      { resourceId: doc.id, resourceType: 'text-document', updatedAt: '2026-09-04T08:00:00.000Z' },
+    ] as never);
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+    const key = 'text-document:' + doc.id;
+    const selector = `[data-select-key="${key}"]`;
+    const recent = () => wrapper.get('.dashboard-recent-card' + selector);
+    vm.toggleSelected(key);
+    await nextTick();
+    expect(recent().attributes('data-selected')).toBe('true');
+    expect(Number(recent().attributes('data-file-opens') ?? 0)).toBe(0);
+    vm.toggleSelected(key);
+    await nextTick();
+    await recent().trigger('dblclick');
+    expect(push).toHaveBeenCalledWith({ name: 'text-document', params: { id: doc.slug } });
+    expect(recent().attributes('data-file-opens')).toBe('1');
+    await recent().trigger('keydown.enter');
+    expect(recent().attributes('data-file-opens')).toBe('2');
+    vm.selectFolder(doc.folderId);
+    await flushPromises();
+    expect(wrapper.get('.canvas-card' + selector).attributes('data-file-opens')).toBe('2');
+  });
+
+  it('counts only the opened drive image among media viewer siblings', async () => {
+    vi.stubEnv('VITE_QSPACE_FILE_FREQUENCY_ENABLED', '1');
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+    const { driveApi } = await import('../api/drive');
+    const images = ['first', 'second'].map(id => ({
+      id, name: id + '.png', kind: 'file', mime: 'image/png', folderId: 'folder-a', sizeBytes: 100,
+    }));
+    const list = vi.spyOn(driveApi, 'getFolderItems').mockImplementation(async (_, options) => (
+      { items: options?.slice === 'media' ? images : [] } as never
+    ));
+    const thumbs = vi.spyOn(driveApi, 'getThumbLinks').mockResolvedValue({ links: {} });
+    try {
+      vm.selectFolder('folder-a');
+      await flushPromises();
+    } finally {
+      list.mockRestore();
+      thumbs.mockRestore();
+    }
+    const card = (id: string) => wrapper.get(`[data-select-key="drive-file:${id}"]`);
+    await card('second').trigger('dblclick');
+    expect(vm.mediaViewer.start).toBe(1);
+    expect(card('second').attributes('data-file-opens')).toBe('1');
+    expect(Number(card('first').attributes('data-file-opens') ?? 0)).toBe(0);
+  });
+
   it('shows every top-level folder as a tile below Recent, including Unsorted', async () => {
     const wrapper = mountDashboard();
     await flushPromises();
@@ -1398,6 +1520,7 @@ describe('DashboardView groups', () => {
     await wrapper.get('[data-account-menu-trigger]').trigger('click');
     expect(wrapper.find('[data-account-menu]').exists()).toBe(true);
 
+    expect(wrapper.get('[data-explorer-fab]').attributes('data-winter-snowdrift')).toBe('round');
     await wrapper.get('[data-explorer-fab]').trigger('click');
     expect(wrapper.find('[data-add-dialog]').exists()).toBe(true);
     expect(wrapper.find('[data-account-menu]').exists()).toBe(false);

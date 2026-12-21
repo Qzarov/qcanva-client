@@ -21,7 +21,7 @@ interface SnowdriftController {
   el: HTMLElement;
   canvas: HTMLCanvasElement;
   ownedCanvas: boolean;
-  edge: 'top' | 'bottom';
+  edge: 'top' | 'bottom' | 'round';
   seed: number;
   base: Float32Array;
   h: Float32Array;
@@ -260,6 +260,12 @@ function spawnSteamPuffs(x: number, y: number): void {
   }
 }
 
+// Follow the circular rim on small round controls, including during brushing.
+function rimOffset(u: number, width: number): number {
+  const x = (2 * u - 1) * 0.86;
+  return width * 0.5 * (1 - Math.sqrt(1 - x * x));
+}
+
 function drawSnowdriftCanvas(ctrl: SnowdriftController): void {
   const { canvas, el, h: heights } = ctrl;
   if (!el.isConnected || !canvas.isConnected) return;
@@ -294,13 +300,16 @@ function drawSnowdriftCanvas(ctrl: SnowdriftController): void {
 
   const leftPad = 8;
   const spanW = Math.max(1, w - 16);
-  const pts: Array<{ x: number; y: number; h: number }> = [];
+  const round = ctrl.edge === 'round';
+  const pts: Array<{ x: number; y: number; h: number; baseline: number }> = [];
   for (let i = 0; i < SNOW_NODES; i++) {
     const u = i / (SNOW_NODES - 1);
     const hi = heights[i] ?? 0;
+    const baseline = SNOW_BASELINE_Y + (round ? rimOffset(u, rect.width) : 0);
     pts.push({
+      baseline,
       x: leftPad + u * spanW,
-      y: SNOW_BASELINE_Y - hi * SNOW_MAX_PILE_PX,
+      y: baseline - hi * SNOW_MAX_PILE_PX,
       h: hi,
     });
   }
@@ -316,8 +325,8 @@ function drawSnowdriftCanvas(ctrl: SnowdriftController): void {
   ctx.shadowOffsetY = 2;
 
   ctx.beginPath();
-  const firstBotY = SNOW_BASELINE_Y + Math.min(1.8, first.h * 7.0);
-  const lastBotY = SNOW_BASELINE_Y + Math.min(1.8, last.h * 7.0);
+  const firstBotY = first.baseline + Math.min(1.8, first.h * 7.0);
+  const lastBotY = last.baseline + Math.min(1.8, last.h * 7.0);
   ctx.moveTo(first.x, firstBotY);
   ctx.lineTo(first.x, first.y);
   for (let i = 0; i < pts.length - 1; i++) {
@@ -341,7 +350,7 @@ function drawSnowdriftCanvas(ctrl: SnowdriftController): void {
       (Math.exp(-Math.pow((u - 0.06) / 0.045, 2)) + Math.exp(-Math.pow((u - 0.94) / 0.045, 2))) *
       4.5 *
       pt.h;
-    ctx.lineTo(pt.x, SNOW_BASELINE_Y + lip + cornerHang);
+    ctx.lineTo(pt.x, pt.baseline + lip + cornerHang);
   }
   ctx.closePath();
 
@@ -670,7 +679,8 @@ function wakeLoop(): void {
 function attachElement(el: HTMLElement): SnowdriftController | null {
   if (el.closest('.wl-drag-proxy')) return null;
   const existing = controllersByEl.get(el);
-  const edge: 'top' | 'bottom' = el.getAttribute('data-winter-snowdrift') === 'bottom' ? 'bottom' : 'top';
+  const shape = el.dataset.winterSnowdrift;
+  const edge = shape === 'bottom' || shape === 'round' ? shape : 'top';
   if (existing) {
     if (existing.edge !== edge) {
       existing.edge = edge;
@@ -701,6 +711,9 @@ function attachElement(el: HTMLElement): SnowdriftController | null {
 
   const seed = ++nextSeed;
   const base = createBaseSnowProfile(seed);
+  if (edge === 'round') {
+    for (let i = 0; i < base.length; i++) base[i] = (base[i] ?? 0) * 0.68;
+  }
   const h = new Float32Array(SNOW_NODES);
   const pending = pendingThermalByEl.get(el);
   const initiallySettledHot = Boolean(
@@ -832,6 +845,7 @@ function onPointerMove(e: PointerEvent): void {
     }
 
     const anchorY = ctrl.edge === 'bottom' ? rect.bottom : rect.top;
+    const round = ctrl.edge === 'round';
     let knockedVolume = 0;
     let hitX = x2;
     let hitY = anchorY;
@@ -842,7 +856,7 @@ function onPointerMove(e: PointerEvent): void {
       const py = y1 + (y2 - y1) * f;
 
       if (px < rect.left - 10 || px > rect.right + 10) continue;
-      if (py < anchorY - 20 || py > anchorY + 12) continue;
+      if (py < anchorY - 20 || py > anchorY + (round ? 24 : 12)) continue;
 
       const uCenter = (px - rect.left) / Math.max(1, rect.width);
       const brushHalfWidth = 20 / Math.max(120, rect.width);
@@ -853,8 +867,9 @@ function onPointerMove(e: PointerEvent): void {
         const hi = ctrl.h[i] ?? 0;
         if (du > brushHalfWidth || hi <= 0.03) continue;
 
-        const snowTopY = anchorY - hi * SNOW_MAX_PILE_PX;
-        if (py >= snowTopY - 4 && py <= anchorY + 11) {
+        const rimY = round ? anchorY + rimOffset(u, rect.width) : anchorY;
+        const snowTopY = rimY - hi * SNOW_MAX_PILE_PX;
+        if (py >= snowTopY - 4 && py <= rimY + 11) {
           const falloff = Math.cos((du / brushHalfWidth) * (Math.PI * 0.5));
           const speedFactor = Math.min(1, 0.22 + speed / 820);
           const cut = Math.min(hi, (0.24 + 0.62 * speedFactor) * stepNorm * falloff);
@@ -864,7 +879,7 @@ function onPointerMove(e: PointerEvent): void {
             ctrl.dirtySnow = true;
             knockedVolume += cut;
             hitX = px;
-            hitY = Math.min(anchorY, Math.max(snowTopY, py));
+            hitY = Math.min(rimY, Math.max(snowTopY, py));
             anyHit = true;
           }
         }

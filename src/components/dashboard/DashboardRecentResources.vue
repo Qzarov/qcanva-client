@@ -6,6 +6,7 @@
       v-file-info="hoverInfoOf(item)"
       role="button"
       tabindex="0"
+      v-bind="fileAccent(item.type, item.id)"
       :data-select-key="isLoggedIn ? selectionKey(item) : undefined"
       :data-selected="isSelected(item) || undefined"
       :draggable="(isLoggedIn && !isCoarse) || undefined"
@@ -45,6 +46,7 @@ import ResourceIcon from '../ResourceIcon.vue';
 import ResourceThumb from './ResourceThumb.vue';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
 import { resourceTypeLabel } from '../../composables/useExplorerWorkspaceHelpers';
+import { useFileAccent } from '../../composables/useFileFrequency';
 import { useI18n } from '../../composables/useI18n';
 import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
 import { formatFileDateTime } from '../../dashboard/file-info';
@@ -69,6 +71,8 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{ open: [item: RecentResourceItem]; toggle: [item: RecentResourceItem]; contextmenu: [event: MouseEvent, item: RecentResourceItem] }>();
 const { t, locale } = useI18n();
+const fileAccent = useFileAccent();
+
 const dnd = useExplorerGroupDnd();
 const { isCoarse } = useTouchDevice();
 
