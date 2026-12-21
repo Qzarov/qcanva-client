@@ -4157,9 +4157,16 @@ onBeforeUnmount(() => {
     gap: 6px;
   }
   .pf-yandex-btn {
+    position: relative;
     min-height: 34px;
     padding: 6px 12px;
     font-size: 13px;
+  }
+  /* Expand touch hit target to >= 44px height while keeping the pill compact. */
+  .pf-yandex-btn::after {
+    content: '';
+    position: absolute;
+    inset: -5px 0;
   }
   .pf-yandex-dismiss {
     min-width: 44px;
@@ -4683,7 +4690,8 @@ onBeforeUnmount(() => {
 .is-android-app .pf.headroom-hidden .pf-stick {
   top: env(safe-area-inset-top, 0px);
 }
-.is-android-app .pf-yandex-stack {
+.dashboard-view.is-android-app .pf-yandex-stack,
+.is-android-app .pf .pf-yandex-stack {
   /* Keep clear above .explorer-mobile-tabbar + .dashboard-fab (bottom: 74px, height: 52px). */
   bottom: calc(136px + env(safe-area-inset-bottom, 0px));
 }

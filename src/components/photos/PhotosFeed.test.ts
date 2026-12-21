@@ -3851,8 +3851,9 @@ describe('PhotosFeed', () => {
       const sfc = readFileSync(resolve(__dirname, 'PhotosFeed.vue'), 'utf8');
       expect(sfc).toMatch(/\.pf-yandex-banner\s*\{[^}]*flex-wrap:\s*nowrap;/s);
       expect(sfc).toMatch(/\.pf-yandex-dismiss\s*\{[^}]*min-width:\s*44px;\s*min-height:\s*44px;/s);
+      expect(sfc).toMatch(/\.pf-yandex-btn::after\s*\{[^}]*inset:\s*-5px\s+0;/s);
       expect(sfc).toMatch(/@media\s*\(max-width:\s*768px\)\s*\{[^}]*\.pf-yandex-stack\s*\{[^}]*bottom:\s*calc\(82px\s*\+\s*env\(safe-area-inset-bottom,\s*0px\)\);/s);
-      expect(sfc).toMatch(/\.is-android-app\s+\.pf-yandex-stack\s*\{[^}]*bottom:\s*calc\(136px\s*\+\s*env\(safe-area-inset-bottom,\s*0px\)\);/s);
+      expect(sfc).toMatch(/\.dashboard-view\.is-android-app\s+\.pf-yandex-stack,\s*\.is-android-app\s+\.pf\s+\.pf-yandex-stack\s*\{[^}]*bottom:\s*calc\(136px\s*\+\s*env\(safe-area-inset-bottom,\s*0px\)\);/s);
     });
   });
 });
