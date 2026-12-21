@@ -65,18 +65,18 @@ const { t } = useI18n();
   font-size: 14px;
   font-weight: 700;
   letter-spacing: -0.01em;
-  color: #f4fff6;
+  color: #f4f6fa;
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
   pointer-events: none;
 }
 .pgh-curtain .pgh-count {
-  color: rgba(240, 255, 240, 0.78);
+  color: rgba(244, 246, 250, 0.78);
   font-size: 12.5px;
   font-weight: 500;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 .pgh-curtain .pgh-path {
-  color: rgba(240, 255, 240, 0.72);
+  color: rgba(244, 246, 250, 0.72);
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 .pgh-curtain .pgh-pick,
@@ -88,7 +88,7 @@ const { t } = useI18n();
   text-shadow: none;
 }
 :root[data-theme='light'] .pgh-curtain .pgh-count {
-  color: rgba(15, 36, 20, 0.78);
+  color: color-mix(in srgb, var(--ui-text) 78%, transparent);
   font-weight: 600;
   text-shadow: none;
 }

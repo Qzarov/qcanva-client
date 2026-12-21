@@ -45,4 +45,8 @@
 .settings-page .btn-primary:hover:not(:disabled) {
   filter: brightness(1.12);
 }
+.settings-page .settings-palette-block {
+  display: grid;
+  gap: 8px;
+}
 

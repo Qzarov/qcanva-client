@@ -845,7 +845,7 @@ onUnmounted(() => {
 .phone-btn-primary {
   border-color: var(--ui-glass-accent-border, var(--ui-brand, #44cf6e));
   background: var(--ui-glass-accent-bg, var(--ui-brand, #44cf6e));
-  color: var(--ui-glass-accent-text, var(--color-brand-contrast, #041307));
+  color: var(--ui-glass-accent-text, var(--ui-brand-on, #041307));
 }
 
 .phone-btn-accent {
