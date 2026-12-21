@@ -21,7 +21,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
+import { isPointerAllowedForElement, type PointerLikeEvent } from '../../ui/topLayerGuard';
 
 const props = defineProps<{ header?: boolean }>();
 
@@ -30,23 +30,76 @@ const sockets = [0.16, 0.5, 0.84];
 const colors = ['#ffba56', '#ffdfa1', '#98d9ff', '#ffc573', '#92daff', '#ffd18d', '#ffe5b0'];
 const layer = ref<HTMLElement>();
 const active = ref(-1);
+let releaseTimer: number | null = null;
+
+function clearReleaseTimer() {
+  if (releaseTimer !== null) {
+    window.clearTimeout(releaseTimer);
+    releaseTimer = null;
+  }
+}
 
 function leave() {
+  clearReleaseTimer();
   active.value = -1;
 }
 
-function track(event: PointerEvent) {
-  if (event.pointerType !== 'mouse' || !layer.value) return;
-  if (!isPointerAllowedForElement(layer.value, event)) return leave();
+function scheduleTouchLeave() {
+  clearReleaseTimer();
+  releaseTimer = window.setTimeout(() => {
+    releaseTimer = null;
+    active.value = -1;
+  }, 320);
+}
+
+function trackPoint(clientX: number, clientY: number, isTouch: boolean, guardEvent: PointerLikeEvent) {
+  if (!layer.value) return;
+  if (!isPointerAllowedForElement(layer.value, guardEvent)) return leave();
   const bounds = layer.value.getBoundingClientRect();
-  const y = event.clientY - bounds.top;
-  if (y < 0 || y > 32 || !bounds.width) return leave();
+  const y = clientY - bounds.top;
+  const maxY = isTouch ? 42 : 32;
+  if (y < (isTouch ? -8 : 0) || y > maxY || !bounds.width) {
+    if (!isTouch) leave();
+    return;
+  }
   const width = bounds.width / arcs.length;
-  const x = event.clientX - bounds.left;
-  if (x < 0 || x >= bounds.width) return leave();
+  const x = clientX - bounds.left;
+  if (x < 0 || x >= bounds.width) {
+    if (!isTouch) leave();
+    return;
+  }
   const span = Math.floor(x / width);
-  const socket = sockets.findIndex(offset => Math.abs((span + offset) * width - x) < Math.min(18, width / 6));
-  active.value = socket < 0 ? -1 : span * sockets.length + socket;
+  const hitHalf = isTouch ? Math.min(26, width / 4) : Math.min(18, width / 6);
+  const socket = sockets.findIndex(offset => Math.abs((span + offset) * width - x) < hitHalf);
+  if (socket >= 0) {
+    clearReleaseTimer();
+    active.value = span * sockets.length + socket;
+  } else if (!isTouch) {
+    active.value = -1;
+  }
+}
+
+function track(event: PointerEvent) {
+  trackPoint(event.clientX, event.clientY, event.pointerType === 'touch', event);
+}
+
+function trackTouch(event: TouchEvent) {
+  if (event.touches.length !== 1) return;
+  const touch = event.touches[0];
+  if (!touch) return;
+  trackPoint(touch.clientX, touch.clientY, true, {
+    clientX: touch.clientX,
+    clientY: touch.clientY,
+    target: event.target,
+  });
+}
+
+function onPointerEnd(event: PointerEvent) {
+  if (event.pointerType === 'touch') scheduleTouchLeave();
+}
+
+function onTouchEnd(event: TouchEvent) {
+  if (event.touches.length === 0) scheduleTouchLeave();
 }
 
 // The lights hang outside the header. Track pointer movement through the
@@ -57,10 +110,19 @@ onMounted(() => {
     ? layer.value?.parentElement?.parentElement
     : layer.value?.closest<HTMLElement>('.ui-modal, [role="dialog"], [role="alertdialog"], .dashboard-add-dialog');
   host?.addEventListener('pointermove', track, { capture: true, passive: true });
+  host?.addEventListener('pointerup', onPointerEnd, { capture: true, passive: true });
+  host?.addEventListener('touchmove', trackTouch, { capture: true, passive: true });
+  host?.addEventListener('touchend', onTouchEnd, { capture: true, passive: true });
+  host?.addEventListener('touchcancel', onTouchEnd, { capture: true, passive: true });
   host?.addEventListener('pointerleave', leave);
 });
 onBeforeUnmount(() => {
+  clearReleaseTimer();
   host?.removeEventListener('pointermove', track, true);
+  host?.removeEventListener('pointerup', onPointerEnd, true);
+  host?.removeEventListener('touchmove', trackTouch, true);
+  host?.removeEventListener('touchend', onTouchEnd, true);
+  host?.removeEventListener('touchcancel', onTouchEnd, true);
   host?.removeEventListener('pointerleave', leave);
 });
 </script>

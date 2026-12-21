@@ -92,10 +92,39 @@ function mockBox(el: HTMLElement, rect: Partial<DOMRect> = {}): DOMRect {
   return full;
 }
 
-function dispatchPointerMove(clientX: number, clientY: number, pointerType = 'mouse'): void {
-  const evt = Object.assign(new MouseEvent('pointermove', { clientX, clientY }), { pointerType });
+function dispatchPointerEvent(
+  type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
+  clientX: number,
+  clientY: number,
+  pointerType = 'mouse',
+  pointerId = 1,
+): void {
+  const evt = Object.assign(new MouseEvent(type, { clientX, clientY }), { pointerType, pointerId });
   // Velocity is measured by event time; tie it to the fake clock.
   Object.defineProperty(evt, 'timeStamp', { value: performance.now() });
+  window.dispatchEvent(evt);
+}
+
+function dispatchPointerMove(clientX: number, clientY: number, pointerType = 'mouse', pointerId = 1): void {
+  dispatchPointerEvent('pointermove', clientX, clientY, pointerType, pointerId);
+}
+
+function dispatchTouchEvent(
+  type: 'touchstart' | 'touchmove' | 'touchend' | 'touchcancel',
+  points: Array<{ clientX: number; clientY: number; identifier?: number }>,
+  target?: EventTarget,
+): void {
+  const touches = points.map((p, idx) => ({
+    clientX: p.clientX,
+    clientY: p.clientY,
+    identifier: p.identifier ?? idx,
+  }));
+  const evt = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(evt, 'touches', { value: touches });
+  Object.defineProperty(evt, 'timeStamp', { value: performance.now() });
+  if (target) {
+    Object.defineProperty(evt, 'target', { value: target });
+  }
   window.dispatchEvent(evt);
 }
 
@@ -240,12 +269,6 @@ describe('useWinterSnowdrift', () => {
     cardCtx.fill.mockClear();
     rafSpy.mockClear();
 
-    // Non-mouse pointer movement never sheds snow.
-    dispatchPointerMove(160, 96, 'touch');
-    vi.advanceTimersByTime(16);
-    dispatchPointerMove(220, 96, 'touch');
-    expect(rafSpy).not.toHaveBeenCalled();
-
     // First mouse pointermove seeds previous position; second sweeps across the top snowdrift.
     dispatchPointerMove(160, 96, 'mouse');
     vi.advanceTimersByTime(16);
@@ -261,6 +284,128 @@ describe('useWinterSnowdrift', () => {
     const settledCalls = rafSpy.mock.calls.length;
     vi.advanceTimersByTime(1000);
     expect(rafSpy.mock.calls.length).toBe(settledCalls);
+  });
+
+  it('sheds snow on mobile touch swipe, resets cleanly on pointerup (no teleport), and ignores 2-finger pinch', () => {
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame');
+
+    const topCard = document.createElement('div');
+    topCard.setAttribute('data-winter-snowdrift', '');
+    mockBox(topCard, { left: 100, top: 100, right: 340, bottom: 220 });
+    document.body.appendChild(topCard);
+
+    const lowerCard = document.createElement('div');
+    lowerCard.setAttribute('data-winter-snowdrift', '');
+    mockBox(lowerCard, { left: 100, top: 320, right: 340, bottom: 440 });
+    document.body.appendChild(lowerCard);
+
+    stopSnowdrifts = useGlobalWinterSnowdrifts();
+    const lowerCtx = ctxByCanvas.get(lowerCard.querySelector<HTMLCanvasElement>('canvas.wl-snow-canvas')!)!;
+    const worldCtx = ctxByCanvas.get(document.body.querySelector<HTMLCanvasElement>('canvas.winter-world-canvas')!)!;
+
+    rafSpy.mockClear();
+    lowerCtx.fill.mockClear();
+
+    // Touch swipe horizontally across topCard sheds snow into the world canvas.
+    dispatchPointerEvent('pointerdown', 150, 98, 'touch', 7);
+    vi.advanceTimersByTime(16);
+    dispatchPointerMove(240, 98, 'touch', 7);
+    dispatchPointerEvent('pointerup', 240, 98, 'touch', 7);
+
+    expect(rafSpy).toHaveBeenCalled();
+    vi.advanceTimersByTime(120);
+    expect(worldCtx.arc.mock.calls.length + worldCtx.fillText.mock.calls.length).toBeGreaterThan(0);
+
+    // Next tap far below lowerCard must NOT teleport-slash across lowerCard.
+    vi.advanceTimersByTime(15000);
+    rafSpy.mockClear();
+    lowerCtx.fill.mockClear();
+    dispatchPointerEvent('pointerdown', 220, 520, 'touch', 8);
+    vi.advanceTimersByTime(16);
+    dispatchPointerMove(220, 524, 'touch', 8);
+    dispatchPointerEvent('pointerup', 220, 524, 'touch', 8);
+    expect(rafSpy).not.toHaveBeenCalled();
+    expect(lowerCtx.fill).not.toHaveBeenCalled();
+
+    // Two-finger pinch gesture across the snowdrift must not scatter snow.
+    dispatchTouchEvent('touchstart', [
+      { clientX: 160, clientY: 98, identifier: 1 },
+      { clientX: 260, clientY: 98, identifier: 2 },
+    ]);
+    vi.advanceTimersByTime(16);
+    dispatchTouchEvent('touchmove', [
+      { clientX: 130, clientY: 98, identifier: 1 },
+      { clientX: 290, clientY: 98, identifier: 2 },
+    ]);
+    dispatchTouchEvent('touchend', []);
+    expect(rafSpy).not.toHaveBeenCalled();
+  });
+
+  it('continues touch snow brushing via passive touchmove after browser pointercancel', () => {
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame');
+
+    const el = document.createElement('div');
+    el.setAttribute('data-winter-snowdrift', '');
+    mockBox(el);
+    document.body.appendChild(el);
+
+    stopSnowdrifts = useGlobalWinterSnowdrifts();
+    const worldCtx = ctxByCanvas.get(document.body.querySelector<HTMLCanvasElement>('canvas.winter-world-canvas')!)!;
+    rafSpy.mockClear();
+
+    dispatchPointerEvent('pointerdown', 140, 98, 'touch', 3);
+    dispatchTouchEvent('touchstart', [{ clientX: 140, clientY: 98, identifier: 3 }]);
+    dispatchPointerEvent('pointercancel', 140, 98, 'touch', 3);
+    vi.advanceTimersByTime(16);
+    dispatchTouchEvent('touchmove', [{ clientX: 240, clientY: 98, identifier: 3 }]);
+    dispatchTouchEvent('touchend', []);
+
+    expect(rafSpy).toHaveBeenCalled();
+    vi.advanceTimersByTime(120);
+    expect(worldCtx.arc.mock.calls.length + worldCtx.fillText.mock.calls.length).toBeGreaterThan(0);
+  });
+
+  it('does not falsely scatter snow during pure vertical page scroll when the card moves with the finger', () => {
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame');
+
+    const el = document.createElement('div');
+    el.setAttribute('data-winter-snowdrift', '');
+    let cardTop = 300;
+    vi.spyOn(el, 'getBoundingClientRect').mockImplementation(
+      () =>
+        ({
+          left: 100,
+          top: cardTop,
+          right: 340,
+          bottom: cardTop + 120,
+          width: 240,
+          height: 120,
+          x: 100,
+          y: cardTop,
+          toJSON() {
+            return this;
+          },
+        }) as DOMRect,
+    );
+    document.body.appendChild(el);
+
+    stopSnowdrifts = useGlobalWinterSnowdrifts();
+    rafSpy.mockClear();
+
+    // Finger rests on the card top edge and scrolls the page up 120px in lockstep with the card.
+    dispatchPointerEvent('pointerdown', 200, 296, 'touch', 9);
+    for (let step = 1; step <= 4; step++) {
+      vi.advanceTimersByTime(16);
+      cardTop -= 30;
+      dispatchPointerMove(200, 296 - step * 30, 'touch', 9);
+    }
+    expect(rafSpy).not.toHaveBeenCalled();
+
+    // Now swipe horizontally across the same card while stationary: snow scatters!
+    vi.advanceTimersByTime(16);
+    dispatchPointerMove(280, 296 - 120, 'touch', 9);
+    dispatchPointerEvent('pointerup', 280, 296 - 120, 'touch', 9);
+    expect(rafSpy).toHaveBeenCalled();
   });
 
   it('melts snow via setSnowdriftThermalState only after wavePhase > 0.16 and regrows when hot becomes false', () => {
