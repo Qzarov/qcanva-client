@@ -27,6 +27,7 @@ pub const ALLOWED_COMMANDS: &[&str] = &[
     "folders",
     "subscriptions",
     "set_subscription",
+    "set_cleanup",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -755,6 +756,30 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
+    fn set_cleanup_is_in_the_allow_list_and_not_clamped_by_the_shell() {
+        assert!(ALLOWED_COMMANDS.contains(&"set_cleanup"));
+        let mut args = Map::new();
+        args.insert("minutes".into(), json!(60));
+        assert_eq!(
+            build_request_payload("set_cleanup", Some(args)).unwrap(),
+            json!({ "cmd": "set_cleanup", "minutes": 60 })
+        );
+        // Out-of-range minutes are passed through: refusing them (`invalid_minutes`) is the service's job.
+        let mut too_much = Map::new();
+        too_much.insert("minutes".into(), json!(121));
+        assert_eq!(
+            build_request_payload("set_cleanup", Some(too_much)).unwrap(),
+            json!({ "cmd": "set_cleanup", "minutes": 121 })
+        );
+        let mut negative = Map::new();
+        negative.insert("minutes".into(), json!(-5));
+        assert_eq!(
+            build_request_payload("set_cleanup", Some(negative)).unwrap(),
+            json!({ "cmd": "set_cleanup", "minutes": -5 })
+        );
+    }
+
+    #[test]
     fn build_request_payload_enforces_allowlist_and_prevents_cmd_override() {
         for &cmd in ALLOWED_COMMANDS {
             let val = build_request_payload(cmd, None).unwrap();
@@ -781,6 +806,15 @@ mod tests {
         resume_args.insert("CMD".into(), json!("shutdown"));
         let resume_val = build_request_payload("resume", Some(resume_args)).unwrap();
         assert_eq!(resume_val, json!({ "cmd": "resume" }));
+
+        // set_cleanup is allowed and carries `minutes` through untouched; the service refuses values outside 0..=120.
+        for minutes in [json!(0), json!(15), json!(120), json!(121), json!(-1), json!(100000)] {
+            let mut args = Map::new();
+            args.insert("minutes".into(), minutes.clone());
+            args.insert("CMD".into(), json!("shutdown"));
+            let val = build_request_payload("set_cleanup", Some(args)).unwrap();
+            assert_eq!(val, json!({ "cmd": "set_cleanup", "minutes": minutes }));
+        }
 
         // restore_missing and resume with confirm MUST be refused by desktop_request allow-list
         assert_eq!(

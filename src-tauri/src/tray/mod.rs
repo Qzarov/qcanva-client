@@ -40,6 +40,7 @@ const ICON_OK_BYTES: &[u8] = include_bytes!("../../icons/tray/ok.png");
 const ICON_SYNC_BYTES: &[u8] = include_bytes!("../../icons/tray/sync.png");
 const ICON_PAUSED_BYTES: &[u8] = include_bytes!("../../icons/tray/paused.png");
 const ICON_ERROR_BYTES: &[u8] = include_bytes!("../../icons/tray/error.png");
+const ICON_CLEANUP_BYTES: &[u8] = include_bytes!("../../icons/tray/cleanup.png");
 
 pub fn watch_event_payload(event: &WatchEvent) -> Value {
     match event {
@@ -55,6 +56,7 @@ fn icon_bytes(icon: TrayIcon) -> &'static [u8] {
         TrayIcon::Sync => ICON_SYNC_BYTES,
         TrayIcon::Paused => ICON_PAUSED_BYTES,
         TrayIcon::Error => ICON_ERROR_BYTES,
+        TrayIcon::Cleanup => ICON_CLEANUP_BYTES,
     }
 }
 
@@ -847,6 +849,7 @@ fn run_coordinator_loop_with_hook<FInfo, FAfterInfo, FEmit, FApply>(
             throttler.next_flush_at(),
             state.next_running_cycle_deadline(now),
             state.next_rpc_error_deadline(now),
+            state.next_cleanup_deadline(now),
             next_info_poll,
         ]
         .into_iter()
@@ -1038,6 +1041,7 @@ mod tests {
             TrayIcon::Sync,
             TrayIcon::Paused,
             TrayIcon::Error,
+            TrayIcon::Cleanup,
         ] {
             let img = load_icon(icon).expect("icon PNG must decode");
             assert_eq!(img.width(), 64, "icon {icon:?} width");

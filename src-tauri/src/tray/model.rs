@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
@@ -59,6 +59,8 @@ pub enum TrayIcon {
     Sync,
     Paused,
     Error,
+    /// Cleanup mode is on: mass-change protection is off for a while.
+    Cleanup,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,6 +96,10 @@ pub struct AgentStatus {
     pub pending_download_files: u64,
     pub pending_upload_files: u64,
     pub root: Option<String>,
+    /// `cleanup_until` of the service status (end of cleanup mode), if any.
+    pub cleanup_until: Option<SystemTime>,
+    /// Whether cleanup mode is on right now; refreshed from the wall clock by `TrayState::as_input`.
+    pub cleanup_active: bool,
 }
 
 impl AgentStatus {
@@ -128,6 +134,7 @@ impl AgentStatus {
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned);
+        let cleanup_until = parse_cleanup_until(obj);
 
         Self {
             paused,
@@ -139,6 +146,8 @@ impl AgentStatus {
             pending_download_files,
             pending_upload_files,
             root,
+            cleanup_until,
+            cleanup_active: false,
         }
     }
 
@@ -154,6 +163,58 @@ impl AgentStatus {
             None => non_empty(self.reason.as_deref()) == Some("paused by user"),
         }
     }
+}
+
+fn parse_cleanup_until(obj: &Value) -> Option<SystemTime> {
+    parse_iso_utc(obj.get("cleanup_until")?.as_str()?)
+}
+
+/// Parses `YYYY-MM-DDTHH:MM:SS[.fff]Z` (or `+00:00`) into a wall-clock time. Anything else is `None`.
+pub fn parse_iso_utc(text: &str) -> Option<SystemTime> {
+    let t = text.trim();
+    let t = t
+        .strip_suffix('Z')
+        .or_else(|| t.strip_suffix("+00:00"))
+        .or_else(|| t.strip_suffix("+0000"))?;
+    let (date, time) = t.split_once('T')?;
+    let mut d = date.split('-');
+    let year: i64 = d.next()?.parse().ok()?;
+    let month: i64 = d.next()?.parse().ok()?;
+    let day: i64 = d.next()?.parse().ok()?;
+    if d.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let (hms, frac) = match time.split_once('.') {
+        Some((a, b)) => (a, Some(b)),
+        None => (time, None),
+    };
+    let mut p = hms.split(':');
+    let hour: i64 = p.next()?.parse().ok()?;
+    let minute: i64 = p.next()?.parse().ok()?;
+    let second: i64 = p.next()?.parse().ok()?;
+    if p.next().is_some() || hour > 23 || minute > 59 || second > 60 {
+        return None;
+    }
+    let nanos: u32 = match frac {
+        Some(f) if !f.is_empty() && f.bytes().all(|b| b.is_ascii_digit()) => {
+            let digits: String = f.chars().take(9).collect();
+            let padded = format!("{digits:0<9}");
+            padded.parse().ok()?
+        }
+        Some(_) => return None,
+        None => 0,
+    };
+    // Days from civil (Howard Hinnant's algorithm).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = (if y >= 0 { y } else { y - 399 }) / 400;
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let secs = days * 86_400 + hour * 3_600 + minute * 60 + second;
+    let secs = u64::try_from(secs).ok()?;
+    Some(UNIX_EPOCH + Duration::new(secs, nanos))
 }
 
 fn parse_pause_code(obj: &Value) -> Option<String> {
@@ -563,6 +624,10 @@ impl TrayState {
                 self.status.pause_code = parse_pause_code(val);
                 EventRefresh::Immediate
             }
+            "cleanup_changed" => {
+                self.status.cleanup_until = parse_cleanup_until(val);
+                EventRefresh::Immediate
+            }
             "resumed" => {
                 self.status.paused = false;
                 self.status.reason = None;
@@ -610,12 +675,26 @@ impl TrayState {
         (now < expires_at).then_some(expires_at)
     }
 
+    /// When cleanup mode ends, so the tray can leave the red state without waiting for another event.
+    pub fn next_cleanup_deadline(&self, now: Instant) -> Option<Instant> {
+        let left = self
+            .status
+            .cleanup_until?
+            .duration_since(SystemTime::now())
+            .ok()?;
+        (!left.is_zero()).then(|| now + left)
+    }
+
     pub fn as_input(&self, now: Instant) -> TrayInput {
+        let mut status = self.status.clone();
+        status.cleanup_active = status
+            .cleanup_until
+            .is_some_and(|until| until > SystemTime::now());
         TrayInput {
             finishing_setup: self.finishing_setup,
             configured: self.configured,
             service_running: self.service_running,
-            status: self.status.clone(),
+            status,
             root: self.root.clone(),
             start_service_error: self.start_service_error.clone(),
             rpc_error: self.rpc_error.clone(),
@@ -715,6 +794,20 @@ pub fn derive(input: &TrayInput) -> TrayView {
             non_empty(Some(e.message.as_str()))
         }
     });
+
+    // 2b. Cleanup mode is on: a red state, unless a guard stop is already shown as an error.
+    if input.status.cleanup_active && !(input.status.paused && !input.status.is_user_pause()) {
+        return TrayView {
+            icon: TrayIcon::Cleanup,
+            line: "Режим уборки: массовые удаления не останавливаются".to_string(),
+            pause: if input.status.paused {
+                PauseItem::Resume
+            } else {
+                PauseItem::Pause
+            },
+            open_folder,
+        };
+    }
 
     // 3. Paused (user pause vs guard stop)
     if input.status.paused {
@@ -1933,5 +2026,113 @@ mod tests {
 
         st.apply_event(&json!({ "event": "resumed" }), t0);
         assert_eq!(derive(&st.as_input(t0)).line, "Синхронизировано");
+    }
+
+    fn in_secs(secs: i64) -> SystemTime {
+        if secs >= 0 {
+            SystemTime::now() + Duration::from_secs(secs as u64)
+        } else {
+            SystemTime::now() - Duration::from_secs((-secs) as u64)
+        }
+    }
+
+    #[test]
+    fn parse_iso_utc_reads_service_timestamps() {
+        let at = |s: &str| parse_iso_utc(s).map(|t| t.duration_since(UNIX_EPOCH).unwrap().as_secs());
+        assert_eq!(at("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(at("2026-12-22T10:00:00Z"), Some(1_797_933_600));
+        assert_eq!(at("2026-12-22T10:00:00.250Z"), Some(1_797_933_600));
+        assert_eq!(at("2026-12-22T10:00:00+00:00"), Some(1_797_933_600));
+        // leap day
+        assert_eq!(at("2028-02-29T00:00:00Z"), Some(1_835_395_200));
+        for bad in ["", "tomorrow", "2026-12-22", "2026-13-01T00:00:00Z", "2026-12-22T25:00:00Z", "2026-12-22T10:00:00", "2026-12-22T10:00:00+03:00"] {
+            assert_eq!(parse_iso_utc(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn status_json_reads_cleanup_until() {
+        let on = AgentStatus::from_status_json(&serde_json::json!({ "cleanup_until": "2026-12-22T10:00:00Z" }));
+        assert_eq!(
+            on.cleanup_until.map(|t| t.duration_since(UNIX_EPOCH).unwrap().as_secs()),
+            Some(1_797_933_600)
+        );
+        let off = AgentStatus::from_status_json(&serde_json::json!({ "cleanup_until": null }));
+        assert_eq!(off.cleanup_until, None);
+        let missing = AgentStatus::from_status_json(&serde_json::json!({ "paused": false }));
+        assert_eq!(missing.cleanup_until, None);
+        let junk = AgentStatus::from_status_json(&serde_json::json!({ "cleanup_until": 5 }));
+        assert_eq!(junk.cleanup_until, None);
+    }
+
+    #[test]
+    fn tray_is_red_while_cleanup_until_is_in_the_future() {
+        let now = Instant::now();
+        let mut state = TrayState {
+            configured: true,
+            service_running: true,
+            ..TrayState::default()
+        };
+        state.status.cleanup_until = Some(in_secs(600));
+        let view = derive(&state.as_input(now));
+        assert_eq!(view.icon, TrayIcon::Cleanup);
+        assert_eq!(view.pause, PauseItem::Pause);
+        assert!(state.next_cleanup_deadline(now).is_some());
+
+        // Expired: back to the normal state.
+        state.status.cleanup_until = Some(in_secs(-5));
+        let view = derive(&state.as_input(now));
+        assert_eq!(view.icon, TrayIcon::Ok);
+        assert!(state.next_cleanup_deadline(now).is_none());
+
+        // Off.
+        state.status.cleanup_until = None;
+        assert_eq!(derive(&state.as_input(now)).icon, TrayIcon::Ok);
+    }
+
+    #[test]
+    fn cleanup_does_not_hide_a_guard_stop_but_shows_over_a_user_pause() {
+        let now = Instant::now();
+        let mut state = TrayState {
+            configured: true,
+            service_running: true,
+            ..TrayState::default()
+        };
+        state.status.cleanup_until = Some(in_secs(600));
+        state.status.paused = true;
+        state.status.pause_code = Some("local_files_missing".into());
+        let guard = derive(&state.as_input(now));
+        assert_eq!(guard.icon, TrayIcon::Error);
+
+        state.status.pause_code = Some("user".into());
+        let paused = derive(&state.as_input(now));
+        assert_eq!(paused.icon, TrayIcon::Cleanup);
+        assert_eq!(paused.pause, PauseItem::Resume);
+    }
+
+    #[test]
+    fn cleanup_is_not_shown_for_an_unconfigured_computer_or_stopped_service() {
+        let now = Instant::now();
+        let mut state = TrayState::default();
+        state.status.cleanup_until = Some(in_secs(600));
+        assert_eq!(derive(&state.as_input(now)).icon, TrayIcon::Paused);
+        state.configured = true;
+        assert_eq!(derive(&state.as_input(now)).line, "Служба не запущена");
+    }
+
+    #[test]
+    fn cleanup_changed_event_turns_the_state_on_and_off() {
+        let now = Instant::now();
+        let mut state = TrayState {
+            configured: true,
+            service_running: true,
+            ..TrayState::default()
+        };
+        let until = "2999-01-01T00:00:00Z";
+        let r = state.apply_event(&serde_json::json!({ "event": "cleanup_changed", "cleanup_until": until }), now);
+        assert_eq!(r, EventRefresh::Immediate);
+        assert_eq!(derive(&state.as_input(now)).icon, TrayIcon::Cleanup);
+        state.apply_event(&serde_json::json!({ "event": "cleanup_changed", "cleanup_until": null }), now);
+        assert_eq!(derive(&state.as_input(now)).icon, TrayIcon::Ok);
     }
 }
