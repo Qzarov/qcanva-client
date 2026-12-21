@@ -28,6 +28,7 @@
       v-if="!isMultiSelected"
       class="card-manage"
       :data-menu-trigger="menuId(item)"
+      @pointerdown.stop
       @click.stop="onManageClick($event, item)"
       title="Действия с шаблоном"
       :disabled="isBusy"
@@ -125,3 +126,23 @@ function onCardEnter(event: KeyboardEvent, id: string): void {
   emit('open', id);
 }
 </script>
+
+<style scoped>
+@media (max-width: 768px), (pointer: coarse) {
+  .canvas-card {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+
+  .card-manage {
+    opacity: 1;
+    min-width: 44px;
+    min-height: 44px;
+    top: 2px;
+    right: 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+</style>

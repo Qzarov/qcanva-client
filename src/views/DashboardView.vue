@@ -266,11 +266,6 @@
       :data-desktop-tile-cols="explorerViewMode === 'grid' && desktopTileCols !== null ? desktopTileCols : undefined"
       :style="explorerGridDensityStyle"
       @click.capture="onSelectionClickCapture"
-      @pointerdown.capture="onSelectionPointerDown"
-      @pointermove.capture="onSelectionPointerMove"
-      @pointerup.capture="cancelLongPress"
-      @pointercancel.capture="cancelLongPress"
-      @contextmenu.capture="onSelectionContextMenu"
     >
     <DashboardToolbarControls
       v-if="!isLoggedIn"
@@ -343,6 +338,7 @@
               :title="t('groupActions')"
               :aria-label="t('groupActions')"
               :data-favorite-menu="fav.key"
+              @pointerdown.stop
               @click.stop="onFavoriteTileContextMenu($event, fav)"
             >⋯</button>
           </div>
@@ -450,6 +446,7 @@
             :title="t('groupActions')"
             :aria-label="t('groupActions')"
             :data-recent-folder-menu="folder.id"
+            @pointerdown.stop
             @click.stop="onGridFolderContextMenu($event, folder)"
           >⋯</button>
         </div>
@@ -492,6 +489,7 @@
               :title="t('groupActions')"
               :aria-label="t('groupActions')"
               :data-recent-space-menu="space.id"
+              @pointerdown.stop
               @click.stop="onSpaceTileContextMenu($event, space)"
             >⋯</button>
           </div>
@@ -1598,8 +1596,8 @@ import { useDashboardSectionTransition } from '../composables/useDashboardSectio
 import { useDashboardResourceDrag } from '../composables/useDashboardResourceDrag';
 import { useDashboardFolderDrag } from '../composables/useDashboardFolderDrag';
 import { useDashboardMarquee } from '../composables/useDashboardMarquee';
-import { useDashboardLongPress } from '../composables/useDashboardLongPress';
 import { emitQSpaceHaptic, usePinchGridZoom } from '../composables/usePinchGridZoom';
+import { useTouchDragSelect } from '../composables/useTouchDragSelect';
 import { useDrawerSwipePhysics } from '../composables/useDrawerSwipePhysics';
 import { useDashboardBulkDownload } from '../composables/useDashboardBulkDownload';
 import { useDashboardBulkDelete } from '../composables/useDashboardBulkDelete';
@@ -4377,10 +4375,26 @@ export default defineComponent({
       if (filesPinch.isPinching.value || filesPinch.isRecentlyPinched()) return;
       startMarquee(event);
     };
-    const { cancelLongPress, onSelectionPointerDown, onSelectionPointerMove, onSelectionContextMenu, consumeSwallowNextClick } = useDashboardLongPress({
-      enabled: isLoggedIn,
-      toggleSelected,
+    const filesDragSelect = useTouchDragSelect(dashboardShell, {
+      scrollContainerRef: dashboardMain,
+      enabled: () => isLoggedIn && activeSection.value.kind !== 'gallery',
+      itemSelector: '[data-select-key]',
+      getKey: (el) => el.dataset.selectKey ?? null,
+      getOrderedKeys: () => selectableOnScreen(),
+      getSelectedKeys: () => selectedKeys.value,
+      setSelectedKeys: (keys) => {
+        selectedKeys.value = keys;
+      },
+      excludeContainerSelector: '[data-explorer-table], [data-space-view], [data-yandex-view]',
+      isBlocked: () => filesPinch.isPinching.value || filesPinch.isRecentlyPinched(),
+      topInsetPx: 54,
+      bottomInsetPx: () => (selectedKeys.value.length > 0 ? 124 : 72),
+      onAnchorSelect: (key) => {
+        selectionAnchor = key;
+      },
     });
+    const cancelLongPress = () => filesDragSelect.cancel();
+    const consumeSwallowNextClick = () => filesDragSelect.consumeSwallowNextClick();
     const mobileTileCols = layoutPrefs.mobileTileCols;
     const desktopTileCols = layoutPrefs.desktopTileCols;
     const filesPinchHudVisible = ref(false);
@@ -11989,11 +12003,8 @@ export default defineComponent({
       clearSelection,
       toggleSelected,
       selectAllOnScreen,
-      onSelectionPointerDown,
-      onSelectionPointerMove,
       cancelLongPress,
       onSelectionClickCapture,
-      onSelectionContextMenu,
       openBulkMoveModal,
       bulkDownload,
       downloadStatus,

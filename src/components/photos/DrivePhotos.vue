@@ -316,6 +316,7 @@
             :has-more="searchCursor !== null && !searchLoading"
             @open="onOpen"
             @activate="onActivate"
+            @set-selection="onSetSelection"
             @contextmenu="onFeedContextMenu"
             @more="loadMoreSearch"
           />

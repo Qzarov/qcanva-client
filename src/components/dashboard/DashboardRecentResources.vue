@@ -34,6 +34,7 @@
         class="card-manage"
         :title="t('groupActions')"
         :aria-label="t('groupActions')"
+        @pointerdown.stop
         @click.stop="emit('contextmenu', $event, item)"
       >⋯</button>
     </div>
@@ -151,7 +152,7 @@ function onDragEnd(): void {
     opacity: 0;
   }
 }
-@media (max-width: 720px), (pointer: coarse) {
+@media (max-width: 768px), (pointer: coarse) {
   .dashboard-recent-card {
     padding-right: 44px;
     -webkit-touch-callout: none;

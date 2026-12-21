@@ -306,6 +306,97 @@ describe('Mobile Photos touch interactions, safe-area CSS, and LIFO Android back
       await nextTick();
       expect(activeWrapper.emitted('activate')).toBeUndefined();
     });
+
+    it('steps across multiple columns in a single 2-finger pinch gesture and persists photoTileH in localStorage', async () => {
+      const { default: PhotosFeed } = await import('./PhotosFeed.vue');
+      const { PREF_KEYS } = await import('../../composables/useExplorerLayoutPrefs');
+      const params: FeedParams = {
+        sort: [{ key: 'date', desc: true }],
+        levels: ['date'],
+        period: 'month',
+        filter: 'all',
+        shared: true,
+      };
+
+      stubMediaMatches({ coarse: true });
+      activeWrapper = mount(PhotosFeed, {
+        props: { params, captionOnTile: [], selected: new Set<string>(), current: null },
+        attachTo: document.body,
+      });
+      await flushPromises();
+
+      const scroller = activeWrapper.get('.pf-scroller').element;
+      const sendTouch = (type: string, pts: Array<{ x: number; y: number }>) => {
+        const ev = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(ev, 'touches', {
+          value: pts.map((p, i) => ({ identifier: i, clientX: p.x, clientY: p.y, target: scroller })),
+          configurable: true,
+        });
+        scroller.dispatchEvent(ev);
+      };
+
+      // Pinch inward in one continuous gesture: distance 200 -> 150 -> 110 -> 80
+      sendTouch('touchstart', [{ x: 100, y: 100 }, { x: 300, y: 100 }]);
+      sendTouch('touchmove', [{ x: 100, y: 100 }, { x: 250, y: 100 }]);
+      sendTouch('touchmove', [{ x: 100, y: 100 }, { x: 210, y: 100 }]);
+      sendTouch('touchmove', [{ x: 100, y: 100 }, { x: 180, y: 100 }]);
+      await nextTick();
+
+      const zoomEvents = activeWrapper.emitted('zoom') ?? [];
+      expect(zoomEvents.length).toBeGreaterThanOrEqual(2);
+      const heights = zoomEvents.map((e) => Number(e[0]));
+      expect(heights[heights.length - 1]!).toBeLessThan(heights[0]!);
+      expect(localStorage.getItem(PREF_KEYS.photoTileH)).toBe(String(heights[heights.length - 1]!));
+
+      sendTouch('touchend', []);
+    });
+
+    it('supports hold-and-slide contiguous range selection across PhotosFeed tiles', async () => {
+      vi.useFakeTimers();
+      const { default: PhotosFeed } = await import('./PhotosFeed.vue');
+      const params: FeedParams = {
+        sort: [{ key: 'date', desc: true }],
+        levels: ['date'],
+        period: 'month',
+        filter: 'all',
+        shared: true,
+      };
+
+      stubMediaMatches({ coarse: true });
+      activeWrapper = mount(PhotosFeed, {
+        props: { params, captionOnTile: [], tile: 'm', selected: new Set<string>(), current: null },
+        attachTo: document.body,
+      });
+      await flushPromises();
+
+      const tile0 = activeWrapper.get('[data-file-id="f0"]').element as HTMLElement;
+      const tile1 = activeWrapper.get('[data-file-id="f1"]').element as HTMLElement;
+      const tile2 = activeWrapper.get('[data-file-id="f2"]').element as HTMLElement;
+      const rect = (left: number) => ({
+        x: left, y: 0, left, top: 0, width: 100, height: 100, right: left + 100, bottom: 100, toJSON: () => ({}),
+      } as DOMRect);
+      vi.spyOn(tile0, 'getBoundingClientRect').mockReturnValue(rect(0));
+      vi.spyOn(tile1, 'getBoundingClientRect').mockReturnValue(rect(104));
+      vi.spyOn(tile2, 'getBoundingClientRect').mockReturnValue(rect(208));
+
+      tile0.dispatchEvent(makePointerEvent('pointerdown', { pointerType: 'touch', clientX: 50, clientY: 50 }));
+      vi.advanceTimersByTime(420);
+      await nextTick();
+      expect(activeWrapper.emitted('set-selection')?.at(-1)).toEqual([['f0']]);
+
+      // Slide finger across to tile2 -> selects contiguous f0, f1, f2
+      const slideEv = new Event('touchmove', { bubbles: true, cancelable: true });
+      Object.defineProperty(slideEv, 'touches', {
+        value: [{ identifier: 0, clientX: 250, clientY: 50 }],
+        configurable: true,
+      });
+      activeWrapper.get('.pf-scroller').element.dispatchEvent(slideEv);
+      await nextTick();
+      expect(slideEv.defaultPrevented).toBe(true);
+      expect(activeWrapper.emitted('set-selection')?.at(-1)).toEqual([['f0', 'f1', 'f2']]);
+
+      tile2.dispatchEvent(makePointerEvent('pointerup', { pointerType: 'touch' }));
+    });
   });
 
   describe('PhotosSearchGrid touch & desktop', () => {

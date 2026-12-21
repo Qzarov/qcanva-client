@@ -2,7 +2,7 @@
   <!-- A shared album (Space): clean header (Title, clickable Members pill,
        Filter, icon-only [Feed | Table] toggle), NO ⋯ menu,
        NO top subfolder filter pills, NO Split/Guests/Upload-destination clutter. -->
-  <div class="folder-manager-row space-view" data-space-view>
+  <div ref="spaceViewRoot" class="folder-manager-row space-view" data-space-view>
     <div v-if="!hideHeader" class="folder-manager-top">
       <div class="folder-manager-main">
         <span class="folder-manager-title">
@@ -147,10 +147,6 @@
               :data-select-key="folder.key"
               :data-selected="effectiveSelectedKeys.includes(folder.key) || undefined"
               :draggable="(Boolean(folder.folderId) && !isCoarse) || undefined"
-              @pointerdown="tileLp.onPointerDown($event, folder.key)"
-              @pointermove="tileLp.onPointerMove"
-              @pointerup="tileLp.cancel"
-              @pointercancel="tileLp.cancel"
               @click="onFolderTileClick($event, folder)"
               @dblclick.stop="enterSpaceFolder(folder)"
               @keydown.enter.self.prevent="enterSpaceFolder(folder)"
@@ -174,6 +170,7 @@
                 :title="t('groupActions')"
                 :aria-label="t('groupActions')"
                 :data-space-folder-menu="folder.id"
+                @pointerdown.stop
                 @click.stop="openFolderContextMenu($event, folder)"
               >⋯</button>
             </div>
@@ -194,10 +191,6 @@
               :data-select-key="selectKeyOf(item)"
               :data-selected="isSelected(item) || undefined"
               v-file-info="resourceInfoOf(item)"
-              @pointerdown="tileLp.onPointerDown($event, selectKeyOf(item))"
-              @pointermove="tileLp.onPointerMove"
-              @pointerup="tileLp.cancel"
-              @pointercancel="tileLp.cancel"
               @click="onTileClick($event, item)"
               @dblclick.stop="onTileDblClick($event, item)"
               @keydown.enter="onTileEnter($event, item)"
@@ -223,6 +216,7 @@
                 :title="t('groupActions')"
                 :aria-label="t('groupActions')"
                 :data-space-file-menu="item.key"
+                @pointerdown.stop
                 @click.stop="openItemContextMenuFromButton($event, item)"
               >⋯</button>
             </article>
@@ -241,10 +235,6 @@
               :data-select-key="selectKeyOf(item)"
               :data-selected="isSelected(item) || undefined"
               v-file-info="infoOf(item)"
-              @pointerdown="tileLp.onPointerDown($event, selectKeyOf(item))"
-              @pointermove="tileLp.onPointerMove"
-              @pointerup="tileLp.cancel"
-              @pointercancel="tileLp.cancel"
               @click="onTileClick($event, item)"
               @dblclick.stop="onTileDblClick($event, item)"
               @keydown.enter="onTileEnter($event, item)"
@@ -280,6 +270,7 @@
                 :title="t('groupActions')"
                 :aria-label="t('groupActions')"
                 :data-space-file-menu="item.key"
+                @pointerdown.stop
                 @click.stop="openItemContextMenuFromButton($event, item)"
               >⋯</button>
             </article>
@@ -407,7 +398,8 @@ import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs
 import { useFileAccent, useRecordFileOpen } from '../../composables/useFileFrequency';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
-import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
+import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
+import { useTouchDragSelect } from '../../composables/useTouchDragSelect';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import { vFileInfo } from '../../directives/fileInfo';
 import { safeFileName } from '../../dashboard/archive';
@@ -1666,10 +1658,20 @@ const ctxCanRemoveFromAlbum = computed(() => {
   ));
 });
 
-const tileLp = useTileLongPress<string>({
-  onLongPress: (key) => {
+const spaceViewRoot = ref<HTMLElement | null>(null);
+const tileLp = useTouchDragSelect(spaceViewRoot, {
+  itemSelector: '[data-select-key]',
+  getKey: (el) => el.dataset.selectKey ?? null,
+  getOrderedKeys: () => [
+    ...visibleFolders.value.map((f) => f.key),
+    ...shown.value.map((item) => selectKeyOf(item)),
+  ],
+  getSelectedKeys: () => effectiveSelectedKeys.value,
+  setSelectedKeys: (keys) => onTableSelection(keys),
+  excludeContainerSelector: '[data-explorer-table]',
+  bottomInsetPx: () => (effectiveSelectedKeys.value.length > 0 ? 124 : 72),
+  onAnchorSelect: (key) => {
     selectionAnchorKey.value = key;
-    onTableSelection(toggleSelection(effectiveSelectedKeys.value, key));
   },
 });
 
@@ -2676,7 +2678,7 @@ defineExpose({
     opacity: 0;
   }
 }
-@media (max-width: 720px), (pointer: coarse) {
+@media (max-width: 768px), (pointer: coarse) {
   .subfolder-card {
     padding-right: 44px;
     -webkit-touch-callout: none;

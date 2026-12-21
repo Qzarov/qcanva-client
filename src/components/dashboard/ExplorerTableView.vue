@@ -112,10 +112,6 @@
       :data-selected="selectedSet.has(row.key) ? 'true' : undefined"
       :data-select-key="row.key"
       :draggable="!isCoarse"
-      @pointerdown="lp.onPointerDown($event, row)"
-      @pointermove="lp.onPointerMove"
-      @pointerup="lp.cancel"
-      @pointercancel="lp.cancel"
       @click="onRowClick($event, row, index)"
       @dblclick="emit('open', row)"
       @contextmenu.prevent.stop="onRowContextMenu($event, row, index)"
@@ -175,6 +171,7 @@
         :aria-label="t('groupActions')"
         :data-row-menu-btn="row.key"
         :data-row-menu="row.key"
+        @pointerdown.stop
         @click.stop="onRowMoreClick($event, row, index)"
       >
         <MoreHorizontal :size="15" aria-hidden="true" />
@@ -228,7 +225,8 @@ import { formatFileSize, getFileExtension } from '../../api/drive';
 import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
 import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload, type GroupDragSource } from '../../composables/useExplorerGroupDnd';
 import { useI18n } from '../../composables/useI18n';
-import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
+import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
+import { useTouchDragSelect } from '../../composables/useTouchDragSelect';
 import { formatFileDateTime } from '../../dashboard/file-info';
 import { displayFileName, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
 import ResourceIcon from '../ResourceIcon.vue';
@@ -457,12 +455,19 @@ function commitSelection(next: string[]): void {
   emit('update:selectedKeys', unique);
 }
 
-const lp = useTileLongPress<ExplorerTableRow>({
-  onLongPress: (row) => {
-    const next = new Set(effectiveSelected.value);
-    if (next.has(row.key)) next.delete(row.key);
-    else next.add(row.key);
-    commitSelection([...next]);
+const lp = useTouchDragSelect(tableRef, {
+  itemSelector: '[data-select-key]',
+  getKey: (el) => el.dataset.selectKey ?? null,
+  getOrderedKeys: () => sortedRows.value.map((r) => r.key),
+  getSelectedKeys: () => effectiveSelected.value,
+  setSelectedKeys: (keys) => commitSelection(keys),
+  bottomInsetPx: () => (effectiveSelected.value.length > 0 ? 124 : 72),
+  onAnchorSelect: (key) => {
+    const idx = sortedRows.value.findIndex((r) => r.key === key);
+    if (idx >= 0) {
+      anchorIdx.value = idx;
+      focusIdx.value = idx;
+    }
   },
 });
 

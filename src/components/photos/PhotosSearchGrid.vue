@@ -8,7 +8,12 @@ import {
   useExplorerLayoutPrefs,
 } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
-import { emitQSpaceHaptic, usePinchGridZoom } from '../../composables/usePinchGridZoom';
+import {
+  estimateColumnsForTileHeight,
+  tileHeightForColumns,
+  usePinchGridZoom,
+} from '../../composables/usePinchGridZoom';
+import { useTouchDragSelect } from '../../composables/useTouchDragSelect';
 import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
 import { formatDuration } from './groupTitle';
 
@@ -31,6 +36,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'open', item: FeedItem): void;
   (e: 'activate', item: FeedItem): void;
+  (e: 'set-selection', fileIds: string[]): void;
   (e: 'contextmenu', event: MouseEvent, item: FeedItem): void;
   (e: 'more'): void;
 }>();
@@ -53,16 +59,18 @@ const resolvedTileMin = computed(() => {
   return TILE_MIN[props.tile];
 });
 
+function searchContainerWidth(): number {
+  return root.value?.clientWidth ? Math.max(120, root.value.clientWidth - 32) : 328;
+}
+
 function estimateSearchCols(tileMinPx: number): number {
-  const containerW = root.value?.clientWidth ? Math.max(120, root.value.clientWidth - 32) : 328;
-  return Math.max(1, Math.floor((containerW + 4) / (Math.max(1, tileMinPx) + 4)));
+  return estimateColumnsForTileHeight(tileMinPx, searchContainerWidth(), 4, 14);
 }
 
 const pinchHudVisible = ref(false);
 const pinchHudCols = ref(2);
 let pinchHudTimer: ReturnType<typeof setTimeout> | null = null;
-let pinchStartTileH: number = TILE_MIN.m;
-let pinchLastCols = 2;
+let pinchCurrentCols = 2;
 
 const pinchHudLabel = computed(() => (
   locale.value === 'ru' ? `${pinchHudCols.value} в ряд` : `${pinchHudCols.value} per row`
@@ -77,22 +85,22 @@ function clearPinchHudTimer(): void {
 
 const pinchZoom = usePinchGridZoom(root, {
   onPinchStart: () => {
+    touchDragSelect.cancel();
     clearPinchHudTimer();
-    pinchStartTileH = resolvedTileMin.value;
-    pinchLastCols = estimateSearchCols(pinchStartTileH);
-    pinchHudCols.value = pinchLastCols;
+    pinchCurrentCols = estimateSearchCols(resolvedTileMin.value);
+    pinchHudCols.value = pinchCurrentCols;
     pinchHudVisible.value = true;
   },
-  onScale: ({ ratio }) => {
-    const nextH = Math.max(GALLERY_TILE_MIN_H, Math.min(GALLERY_TILE_MAX_H, Math.round(pinchStartTileH * ratio)));
+  onStep: (direction) => {
+    const containerW = searchContainerWidth();
+    const maxCols = Math.max(2, estimateColumnsForTileHeight(GALLERY_TILE_MIN_H, containerW, 4, 14));
+    const nextCols = Math.max(1, Math.min(maxCols, pinchCurrentCols - direction));
+    if (nextCols === pinchCurrentCols) return;
+    pinchCurrentCols = nextCols;
+    pinchHudCols.value = nextCols;
+    const nextH = tileHeightForColumns(nextCols, containerW, 4, GALLERY_TILE_MIN_H, GALLERY_TILE_MAX_H);
     if (nextH !== prefs.photoTileH.value) {
       prefs.setPhotoTileH(nextH);
-    }
-    const nextCols = estimateSearchCols(nextH);
-    pinchHudCols.value = nextCols;
-    if (nextCols !== pinchLastCols) {
-      pinchLastCols = nextCols;
-      emitQSpaceHaptic('tick');
     }
   },
   onPinchEnd: () => {
@@ -102,6 +110,16 @@ const pinchZoom = usePinchGridZoom(root, {
       pinchHudVisible.value = false;
     }, 550);
   },
+});
+
+const touchDragSelect = useTouchDragSelect(root, {
+  itemSelector: '[data-file-id]',
+  getKey: (el) => el.dataset.fileId ?? null,
+  getOrderedKeys: () => props.items.map((item) => item.fileId),
+  getSelectedKeys: () => props.selected ?? [],
+  setSelectedKeys: (ids) => emit('set-selection', ids),
+  isBlocked: () => pinchZoom.isPinching.value || pinchZoom.isRecentlyPinched(),
+  bottomInsetPx: () => ((props.selected?.size ?? 0) > 0 ? 84 : 24),
 });
 
 const thumbs = shallowReactive(new Map<string, string | null>());
@@ -190,7 +208,15 @@ function label(item: FeedItem): string {
 }
 
 function onTileClick(event: MouseEvent, item: FeedItem): void {
+  if (touchDragSelect.consumeSwallowNextClick()) return;
   if (pinchZoom.isRecentlyPinched()) return;
+  if (isTouchInteraction(event) && (props.selected?.size ?? 0) > 0) {
+    const next = new Set(props.selected);
+    if (next.has(item.fileId)) next.delete(item.fileId);
+    else next.add(item.fileId);
+    emit('set-selection', [...next]);
+    return;
+  }
   emit('open', item);
   if (isTouchInteraction(event)) {
     emit('activate', item);
@@ -279,8 +305,9 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="sg-tile"
-          :class="{ cur: current === item.fileId }"
+          :class="{ cur: current === item.fileId, sel: selected?.has(item.fileId) }"
           :data-file-id="item.fileId"
+          :data-selected="selected?.has(item.fileId) ? 'true' : undefined"
           :aria-label="label(item)"
           :draggable="!isCoarse"
           @click="onTileClick($event, item)"
@@ -374,6 +401,10 @@ onBeforeUnmount(() => {
 }
 .sg-tile.cur {
   outline: 2px solid var(--ui-accent-strong);
+  outline-offset: -2px;
+}
+.sg-tile.sel {
+  outline: 2.5px solid var(--ui-brand, var(--ui-accent-strong));
   outline-offset: -2px;
 }
 .sg-img {

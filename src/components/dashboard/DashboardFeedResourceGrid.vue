@@ -31,7 +31,7 @@
       <div v-if="item.tags?.length" class="card-tags">
         <span v-for="tag in item.tags" :key="tag.name" class="card-tag color-tag" :style="{ '--tag-color': tag.color }">{{ stripTagPrefix(tag.name) }}</span>
       </div>
-      <button v-if="!isMultiSelected" class="card-manage" :data-menu-trigger="menuId(item)" @click.stop="onManageClick($event, item)" :title="t('groupActions')" :disabled="isBusy">⋯</button>
+      <button v-if="!isMultiSelected" class="card-manage" :data-menu-trigger="menuId(item)" @pointerdown.stop @click.stop="onManageClick($event, item)" :title="t('groupActions')" :disabled="isBusy">⋯</button>
       <DashboardResourceMenu
         v-if="openMenuCanvasId === menuId(item) && !isMultiSelected"
         :actions="resourceActions(item, scope)"
@@ -73,7 +73,7 @@
       <div v-if="item.tags?.length" class="card-tags">
         <span v-for="tag in item.tags" :key="tag.name" class="card-tag color-tag" :style="{ '--tag-color': tag.color }">{{ stripTagPrefix(tag.name) }}</span>
       </div>
-      <button v-if="!isMultiSelected" class="card-manage" :data-menu-trigger="menuId(item)" @click.stop="onManageClick($event, item)" :title="t('groupActions')" :disabled="isBusy">⋯</button>
+      <button v-if="!isMultiSelected" class="card-manage" :data-menu-trigger="menuId(item)" @pointerdown.stop @click.stop="onManageClick($event, item)" :title="t('groupActions')" :disabled="isBusy">⋯</button>
       <DashboardResourceMenu
         v-if="openMenuCanvasId === menuId(item) && !isMultiSelected"
         :actions="resourceActions(item, scope)"
@@ -116,7 +116,7 @@
       <div v-if="item.tags?.length" class="card-tags">
         <span v-for="tag in item.tags" :key="tag.name" class="card-tag color-tag" :style="{ '--tag-color': tag.color }">{{ stripTagPrefix(tag.name) }}</span>
       </div>
-      <button v-if="!isMultiSelected" class="card-manage" :data-menu-trigger="menuId(item)" @click.stop="onManageClick($event, item)" :title="t('groupActions')" :disabled="isBusy">⋯</button>
+      <button v-if="!isMultiSelected" class="card-manage" :data-menu-trigger="menuId(item)" @pointerdown.stop @click.stop="onManageClick($event, item)" :title="t('groupActions')" :disabled="isBusy">⋯</button>
       <DashboardResourceMenu
         v-if="openMenuCanvasId === menuId(item) && !isMultiSelected"
         :actions="resourceActions(item, scope)"
@@ -236,3 +236,23 @@ function onDragEnd(): void {
   dnd.endGroupDrag();
 }
 </script>
+
+<style scoped>
+@media (max-width: 768px), (pointer: coarse) {
+  .canvas-card {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+
+  .card-manage {
+    opacity: 1;
+    min-width: 44px;
+    min-height: 44px;
+    top: 2px;
+    right: 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+</style>
