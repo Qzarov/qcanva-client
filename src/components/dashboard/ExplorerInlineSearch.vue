@@ -1471,14 +1471,18 @@ defineExpose({
   outline-offset: -2px;
 }
 
+.s2-box input.s2-input[type='text'],
 .s2-input {
   flex: 1 1 auto;
   width: 100%;
   min-width: 0;
   height: 100%;
-  background: none;
-  border: 0;
-  outline: none;
+  padding: 0;
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
   font-family: inherit;
   font-size: 14px;
   font-weight: 400;
@@ -1590,8 +1594,8 @@ defineExpose({
   height: 16px;
   padding: 0 4.5px;
   border-radius: 999px;
-  background: var(--ui-brand);
-  color: var(--ui-brand-on);
+  background: var(--ui-success, #44cf6e);
+  color: #071307;
   font-size: 10.5px;
   font-weight: 700;
   line-height: 16px;
@@ -1935,12 +1939,16 @@ defineExpose({
   pointer-events: none;
 }
 
+.s2-tag-mini-search input[type='text'],
 .s2-tag-mini-search input {
   flex: 1;
   min-width: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+  background: transparent !important;
   color: var(--ui-text);
   font: inherit;
   font-size: 12.5px;
@@ -1998,9 +2006,9 @@ defineExpose({
   flex: 1;
   height: 44px;
   border-radius: 12px;
-  border: 0;
-  background: var(--ui-brand);
-  color: var(--ui-brand-on);
+  border: 1px solid var(--ui-glass-accent-border);
+  background: var(--ui-glass-accent-tint), var(--ui-glass-accent-bg);
+  color: var(--ui-glass-accent-text);
   font: inherit;
   font-size: 14px;
   font-weight: 600;
