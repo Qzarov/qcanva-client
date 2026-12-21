@@ -13,10 +13,12 @@ import {
 import DriveDeviceFolderDialog from '../components/DriveDeviceFolderDialog.vue';
 import DriveDeviceRemoveDialog from '../components/DriveDeviceRemoveDialog.vue';
 import DrivePhoneStorage from '../components/DrivePhoneStorage.vue';
+import StorageControl from '../components/storage-control/StorageControl.vue';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useI18n } from '../composables/useI18n';
 import { usePhoneNode } from '../composables/usePhoneNode';
 import { useToast } from '../composables/useToast';
+import { isStorageControlEnabled } from '../desktop/bridge';
 import {
   countKeptFolders,
   filesPluralKey,
@@ -42,6 +44,8 @@ const props = defineProps<{
 
 const { t, locale } = useI18n();
 const toast = useToast();
+/** Build flag of the app: when on, the device cards give way to «Where is what stored» (table + this computer). */
+const storageControlOn = isStorageControlEnabled();
 const { nodeId: thisNodeId } = usePhoneNode();
 
 if (!props.embedded) useDocumentTitle(computed(() => `${t('cupTitle')} — ${t('drive')}`));
@@ -788,6 +792,9 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
+      <!-- 2a. Q Control: where folders and albums are stored, this computer, cleanup mode (app build only) -->
+      <StorageControl v-if="storageControlOn" />
+
       <!-- 2. Which device keeps what -->
       <section class="devices-section">
         <h2 class="devices-section-title">{{ t('cupDevices') }}</h2>
@@ -807,7 +814,7 @@ onBeforeUnmount(() => {
         <template v-else>
           <!-- Q Hub card: BEFORE the device list -->
           <div
-            v-if="safety"
+            v-if="safety && !storageControlOn"
             class="device-row hub-card"
             data-hub-card
           >
@@ -915,6 +922,7 @@ onBeforeUnmount(() => {
                     {{ connectionText(device) }}
                   </p>
                   <p
+                    v-if="!storageControlOn"
                     class="device-state"
                     :class="`sync-${syncStateKey(device)}`"
                     :data-sync="syncStateKey(device)"
@@ -932,7 +940,7 @@ onBeforeUnmount(() => {
                   </p>
 
                   <!-- Top-level drive folders and what this device does with them -->
-                  <div class="folders-block" data-folders>
+                  <div v-if="!storageControlOn" class="folders-block" data-folders>
                     <button
                       v-if="keepsText(device)"
                       type="button"
