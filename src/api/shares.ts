@@ -1,4 +1,5 @@
 import { API_BASE, getAccessToken, request } from './client';
+import type { ShareViewerState } from './sharedMounts';
 
 export const MAX_PUBLIC_TEXT_BYTES = 2 * 1024 * 1024;
 
@@ -200,6 +201,8 @@ export type PublicShareUnlockedResponse = {
   breadcrumbs?: PublicShareBreadcrumb[];
   folders?: PublicShareItemDto[];
   items?: PublicShareItemDto[];
+  /** Signed-in viewer's own saved state (`T-041`, only with shared mounts on the hub). */
+  viewerState?: ShareViewerState;
 };
 
 export type PublicShareResponseDto = PublicShareLockedResponse | PublicShareUnlockedResponse;

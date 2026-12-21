@@ -1,0 +1,276 @@
+import { reactive, watch } from 'vue';
+import type { IncomingShareItem } from '../api/sharedMounts';
+import type { SpaceFeedType } from '../api/spaces';
+
+/**
+ * The view of «Поделились со мной» (`/shared`): how the feed is grouped, sorted,
+ * filtered and which badges sit on the cards. The first sort key drives the groups,
+ * the rest order the cards inside each group. Kept in `localStorage`.
+ */
+export type SharedSortKey = 'album' | 'owner' | 'role' | 'type' | 'date';
+export type SharedBadgeKey = SharedSortKey;
+export type SharedDir = 'asc' | 'desc';
+
+export const SHARED_NO_ALBUM = '__none__';
+const CLOSED_GROUP = '__closed__';
+
+export const SHARED_SORT_KEYS: readonly SharedSortKey[] = ['album', 'owner', 'role', 'type', 'date'];
+
+export interface SharedViewState {
+  sort: SharedSortKey[];
+  dirs: Partial<Record<SharedSortKey, SharedDir>>;
+  badges: SharedBadgeKey[];
+  filters: { types: SpaceFeedType[]; albums: string[]; owners: string[] };
+}
+
+export interface SharedLabels {
+  noAlbum: string;
+  closed: string;
+  albumFallback: string;
+  roles: Record<IncomingShareItem['role'], string>;
+  types: Record<SpaceFeedType, string>;
+  dates: { week: string; month: string; earlier: string };
+}
+
+export const DEFAULT_SHARED_LABELS: SharedLabels = {
+  noAlbum: 'Без альбома',
+  closed: 'Доступ закрыт',
+  albumFallback: 'Альбом',
+  roles: { editor: 'Редактор', contributor: 'Соавтор', viewer: 'Просмотр' },
+  types: { canva: 'Холсты', document: 'Документы', book: 'Книги', image: 'Картинки', video: 'Видео', audio: 'Аудио', other: 'Другое' },
+  dates: { week: 'На этой неделе', month: 'В этом месяце', earlier: 'Раньше' },
+};
+
+export interface SharedGroup {
+  key: string;
+  title: string;
+  items: IncomingShareItem[];
+  pinLast: boolean;
+}
+
+export interface AlbumRef { id: string; name: string }
+
+const STORAGE_KEY = 'qspace:sharedView';
+const ROLE_RANK: Record<IncomingShareItem['role'], number> = { editor: 3, contributor: 2, viewer: 1 };
+const DAY = 86_400_000;
+
+export function defaultSharedView(): SharedViewState {
+  return {
+    sort: ['album'],
+    dirs: {},
+    badges: ['owner', 'album'],
+    filters: { types: [], albums: [], owners: [] },
+  };
+}
+
+/** Roles and dates read best newest/strongest first; names read A to Z. */
+export function defaultDir(key: SharedSortKey): SharedDir {
+  return key === 'role' || key === 'date' ? 'desc' : 'asc';
+}
+const dirOf = (state: SharedViewState, key: SharedSortKey): SharedDir => state.dirs[key] ?? defaultDir(key);
+const sign = (state: SharedViewState, key: SharedSortKey) => (dirOf(state, key) === 'desc' ? -1 : 1);
+
+export function isClosed(item: IncomingShareItem): boolean {
+  return item.status !== 'active';
+}
+
+/** The kind the Filters window knows an item by. */
+export function feedTypeOf(item: IncomingShareItem): SpaceFeedType {
+  switch (item.targetType) {
+    case 'canvas':
+    case 'html-document':
+    case 'interactive-template':
+      return 'canva';
+    case 'text-document':
+      return 'document';
+    case 'file': {
+      const mime = (item.mime ?? '').toLowerCase();
+      if (mime.startsWith('image/')) return 'image';
+      if (mime.startsWith('video/')) return 'video';
+      if (mime.startsWith('audio/')) return 'audio';
+      if (mime === 'application/pdf' || mime === 'application/epub+zip') return 'book';
+      if (mime.startsWith('text/')) return 'document';
+      return 'other';
+    }
+    default:
+      return 'other';
+  }
+}
+
+const stamp = (item: IncomingShareItem): number => {
+  const parsed = Date.parse(item.updatedAt ?? item.addedAt);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+const ownerName = (item: IncomingShareItem) => item.owner.name ?? '';
+const collator = (a: string, b: string) => a.localeCompare(b, 'ru', { numeric: true, sensitivity: 'base' });
+
+function albumNamesOf(item: IncomingShareItem, albumsById?: ReadonlyMap<string, AlbumRef> | Record<string, AlbumRef>): AlbumRef[] {
+  const lookup = (id: string) => (albumsById instanceof Map ? albumsById.get(id) : (albumsById as Record<string, AlbumRef> | undefined)?.[id]);
+  return item.albums.map((album) => ({ id: album.id, name: lookup(album.id)?.name ?? album.name }));
+}
+
+function compareBy(a: IncomingShareItem, b: IncomingShareItem, key: SharedSortKey, state: SharedViewState): number {
+  const dir = sign(state, key);
+  switch (key) {
+    case 'owner': return collator(ownerName(a), ownerName(b)) * dir;
+    case 'role': return (ROLE_RANK[a.role] - ROLE_RANK[b.role]) * dir;
+    case 'type': return collator(feedTypeOf(a), feedTypeOf(b)) * dir;
+    case 'date': return (stamp(a) - stamp(b)) * dir;
+    case 'album': return collator(a.albums[0]?.name ?? '', b.albums[0]?.name ?? '') * dir;
+  }
+}
+
+/** Items with a closed door sink to the end of a group; the keys after the first order the rest. */
+function sortInside(list: IncomingShareItem[], state: SharedViewState): IncomingShareItem[] {
+  const secondary = state.sort.slice(1);
+  return [...list].sort((a, b) => {
+    if (isClosed(a) !== isClosed(b)) return isClosed(a) ? 1 : -1;
+    for (const key of secondary) {
+      const diff = compareBy(a, b, key, state);
+      if (diff !== 0) return diff;
+    }
+    return (stamp(b) - stamp(a)) || collator(a.title, b.title);
+  });
+}
+
+function dateBucket(item: IncomingShareItem, now: number): { key: string; rank: number } {
+  const age = now - stamp(item);
+  if (age <= 7 * DAY) return { key: 'week', rank: 3 };
+  if (age <= 31 * DAY) return { key: 'month', rank: 2 };
+  return { key: 'earlier', rank: 1 };
+}
+
+/**
+ * Groups the feed by the first sort key. `album` fans one item out into every album it is in
+ * («Без альбома» last); `role` puts closed doors under «Доступ закрыт», last.
+ */
+export function groupIncoming(
+  items: readonly IncomingShareItem[],
+  state: SharedViewState,
+  albumsById?: ReadonlyMap<string, AlbumRef> | Record<string, AlbumRef>,
+  labels: SharedLabels = DEFAULT_SHARED_LABELS,
+  now: number = Date.now(),
+): SharedGroup[] {
+  const primary = state.sort[0];
+  if (!primary) return [{ key: 'all', title: '', items: sortInside([...items], state), pinLast: false }];
+
+  const map = new Map<string, SharedGroup & { rank: number }>();
+  const push = (key: string, title: string, item: IncomingShareItem, pinLast = false, rank = 0) => {
+    let group = map.get(key);
+    if (!group) map.set(key, (group = { key, title, items: [], pinLast, rank }));
+    group.items.push(item);
+  };
+
+  for (const item of items) {
+    if (primary === 'album') {
+      const albums = albumNamesOf(item, albumsById);
+      if (!albums.length) push(SHARED_NO_ALBUM, labels.noAlbum, item, true);
+      else for (const album of albums) push(album.id, album.name || labels.albumFallback, item);
+    } else if (primary === 'owner') {
+      push(item.owner.id ?? `name:${ownerName(item)}`, ownerName(item), item);
+    } else if (primary === 'role') {
+      if (isClosed(item)) push(CLOSED_GROUP, labels.closed, item, true);
+      else push(item.role, labels.roles[item.role], item, false, ROLE_RANK[item.role]);
+    } else if (primary === 'type') {
+      const type = feedTypeOf(item);
+      push(type, labels.types[type], item);
+    } else {
+      const bucket = dateBucket(item, now);
+      push(bucket.key, labels.dates[bucket.key as keyof SharedLabels['dates']], item, false, bucket.rank);
+    }
+  }
+
+  const sg = sign(state, primary);
+  return [...map.values()]
+    .sort((a, b) => {
+      if (a.pinLast !== b.pinLast) return a.pinLast ? 1 : -1;
+      if (primary === 'role' || primary === 'date') return (a.rank - b.rank) * sg;
+      return collator(a.title, b.title) * sg;
+    })
+    .map(({ rank: _rank, ...group }) => ({ ...group, items: sortInside(group.items, state) }));
+}
+
+/** Narrow the feed by kind, album («Без альбома» included) and owner; `query` matches title or owner. */
+export function filterIncoming(items: readonly IncomingShareItem[], state: SharedViewState, query = ''): IncomingShareItem[] {
+  const q = query.trim().toLowerCase();
+  const { types, albums, owners } = state.filters;
+  return items.filter((item) => {
+    if (q && !item.title.toLowerCase().includes(q) && !ownerName(item).toLowerCase().includes(q)) return false;
+    if (types.length && !types.includes(feedTypeOf(item))) return false;
+    if (owners.length && !(item.owner.id && owners.includes(item.owner.id))) return false;
+    if (albums.length) {
+      const none = albums.includes(SHARED_NO_ALBUM) && item.albums.length === 0;
+      if (!none && !item.albums.some((album) => albums.includes(album.id))) return false;
+    }
+    return true;
+  });
+}
+
+/** The first key already says it in the group title, so its badge would repeat it. */
+export function suppressedBadges(state: SharedViewState): SharedBadgeKey[] {
+  const primary = state.sort[0];
+  return primary && primary !== 'date' ? [primary] : [];
+}
+
+const isKey = (value: unknown): value is SharedSortKey => typeof value === 'string' && (SHARED_SORT_KEYS as readonly string[]).includes(value);
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
+
+export function parseSharedView(raw: string | null): SharedViewState {
+  const base = defaultSharedView();
+  if (!raw) return base;
+  try {
+    const data = JSON.parse(raw) as Partial<Record<string, unknown>>;
+    if (Array.isArray(data.sort)) base.sort = [...new Set(data.sort.filter(isKey))];
+    if (data.dirs && typeof data.dirs === 'object') {
+      for (const [key, dir] of Object.entries(data.dirs as Record<string, unknown>)) {
+        if (isKey(key) && (dir === 'asc' || dir === 'desc')) base.dirs[key] = dir;
+      }
+    }
+    if (Array.isArray(data.badges)) base.badges = [...new Set(data.badges.filter(isKey))];
+    const filters = (data.filters ?? {}) as Partial<Record<string, unknown>>;
+    base.filters = { types: strings(filters.types) as SpaceFeedType[], albums: strings(filters.albums), owners: strings(filters.owners) };
+  } catch {
+    return defaultSharedView();
+  }
+  return base;
+}
+
+function readStored(): SharedViewState {
+  try {
+    return parseSharedView(typeof localStorage === 'undefined' ? null : localStorage.getItem(STORAGE_KEY));
+  } catch {
+    return defaultSharedView();
+  }
+}
+
+let shared: SharedViewState | null = null;
+
+/** Tests only. */
+export function resetSharedViewState(): void {
+  shared = null;
+}
+
+const toggled = <T>(list: T[], value: T): T[] => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
+
+export function useSharedView() {
+  if (!shared) {
+    shared = reactive(readStored()) as SharedViewState;
+    watch(shared, (value) => {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(value)); } catch { /* private mode: not kept */ }
+    }, { deep: true, flush: 'sync' });
+  }
+  const state = shared;
+  return {
+    state,
+    setSort: (keys: string[]) => { state.sort = [...new Set(keys.filter(isKey))]; },
+    toggleDir: (key: string) => { if (isKey(key)) state.dirs[key] = dirOf(state, key) === 'asc' ? 'desc' : 'asc'; },
+    toggleBadge: (key: string) => { if (isKey(key)) state.badges = toggled(state.badges, key); },
+    toggleType: (type: SpaceFeedType) => { state.filters.types = toggled(state.filters.types, type); },
+    toggleAlbum: (id: string) => { state.filters.albums = toggled(state.filters.albums, id); },
+    toggleOwner: (id: string) => { state.filters.owners = toggled(state.filters.owners, id); },
+    /** One album as the only filter (a chip on a card). */
+    quickFilterAlbum: (id: string) => { state.filters.albums = state.filters.albums.length === 1 && state.filters.albums[0] === id ? [] : [id]; },
+    resetFilters: () => { state.filters = { types: [], albums: [], owners: [] }; },
+    resetSort: () => { state.sort = defaultSharedView().sort; state.dirs = {}; },
+  };
+}
