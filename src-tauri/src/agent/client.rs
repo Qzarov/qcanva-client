@@ -83,6 +83,14 @@ pub fn request(sock: &Path, req: &Value) -> Result<Value, AgentError> {
     request_with_timeout(sock, req, REQUEST_TIMEOUT)
 }
 
+pub fn request_with_feature_check(
+    sock: &Path,
+    required_feature: &str,
+    req: &Value,
+) -> Result<Value, AgentError> {
+    request_with_feature_check_timeout(sock, required_feature, req, REQUEST_TIMEOUT)
+}
+
 pub fn watch<F>(sock: PathBuf, on: F) -> WatchHandle
 where
     F: Fn(WatchEvent) + Send + 'static,
@@ -93,6 +101,19 @@ where
 #[cfg(not(unix))]
 pub fn request_with_timeout(
     _sock: &Path,
+    _req: &Value,
+    _timeout: Duration,
+) -> Result<Value, AgentError> {
+    Err(AgentError::new(
+        "unsupported",
+        "Unix control sockets are not supported on this platform",
+    ))
+}
+
+#[cfg(not(unix))]
+pub fn request_with_feature_check_timeout(
+    _sock: &Path,
+    _required_feature: &str,
     _req: &Value,
     _timeout: Duration,
 ) -> Result<Value, AgentError> {
@@ -121,6 +142,16 @@ pub fn request_with_timeout(
     timeout: Duration,
 ) -> Result<Value, AgentError> {
     unix_impl::request_with_timeout(sock, req, timeout)
+}
+
+#[cfg(unix)]
+pub fn request_with_feature_check_timeout(
+    sock: &Path,
+    required_feature: &str,
+    req: &Value,
+    timeout: Duration,
+) -> Result<Value, AgentError> {
+    unix_impl::request_with_feature_check_timeout(sock, required_feature, req, timeout)
 }
 
 #[cfg(unix)]
@@ -153,16 +184,37 @@ mod unix_impl {
         request_inner(sock, req, timeout, None, io_slice)
     }
 
-    fn request_inner(
+    pub(super) fn request_with_feature_check_timeout(
         sock: &Path,
+        required_feature: &str,
         req: &Value,
         timeout: Duration,
-        stop: Option<&(Mutex<bool>, Condvar)>,
-        io_slice: Duration,
     ) -> Result<Value, AgentError> {
+        let io_slice = timeout.min(DEFAULT_READ_TIMEOUT);
         let deadline = Instant::now() + timeout;
+        let mut reader = connect_socket(sock, io_slice)?;
+        let status = send_and_recv(&mut reader, &json!({ "cmd": "status" }), None, deadline)?;
+        if !status_has_feature(&status, required_feature) {
+            return Err(AgentError::new(
+                "agent_too_old",
+                format!("qspace-agent does not support '{required_feature}' feature"),
+            ));
+        }
+        send_and_recv(&mut reader, req, None, deadline)
+    }
 
-        let mut stream = UnixStream::connect(sock).map_err(|err| match err.kind() {
+    fn status_has_feature(status: &Value, feature: &str) -> bool {
+        let obj = status
+            .get("status")
+            .filter(|v| v.is_object())
+            .unwrap_or(status);
+        obj.get("features")
+            .and_then(Value::as_array)
+            .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some(feature)))
+    }
+
+    fn connect_socket(sock: &Path, io_slice: Duration) -> Result<BufReader<UnixStream>, AgentError> {
+        let stream = UnixStream::connect(sock).map_err(|err| match err.kind() {
             ErrorKind::NotFound | ErrorKind::ConnectionRefused => {
                 AgentError::new("not_running", "qspace-agent service is not running")
             }
@@ -177,22 +229,30 @@ mod unix_impl {
             AgentError::new("io_error", format!("set_write_timeout failed: {err}"))
         })?;
 
+        Ok(BufReader::new(stream))
+    }
+
+    fn send_and_recv(
+        reader: &mut BufReader<UnixStream>,
+        req: &Value,
+        stop: Option<&(Mutex<bool>, Condvar)>,
+        deadline: Instant,
+    ) -> Result<Value, AgentError> {
         let mut line = serde_json::to_string(req)
             .map_err(|err| AgentError::new("invalid_request", format!("serialize error: {err}")))?;
         line.push('\n');
 
-        write_all_interruptible(&mut stream, line.as_bytes(), stop, deadline).map_err(|err| {
-            match err {
+        write_all_interruptible(reader.get_mut(), line.as_bytes(), stop, deadline).map_err(
+            |err| match err {
                 WriteErr::Stopped => AgentError::new("stopped", "request cancelled"),
                 WriteErr::TimedOut => {
                     AgentError::new("timeout", "request to qspace-agent service timed out")
                 }
                 WriteErr::Io(e) => map_io_err(e),
-            }
-        })?;
+            },
+        )?;
 
-        let mut reader = BufReader::new(stream);
-        let bytes = match read_line_bytes(&mut reader, stop, Some(deadline)) {
+        let bytes = match read_line_bytes(reader, stop, Some(deadline)) {
             LineRead::Line(b) => b,
             LineRead::TooLong => {
                 return Err(AgentError::new(
@@ -222,14 +282,33 @@ mod unix_impl {
             .map_err(|err| AgentError::new("bad_reply", format!("invalid JSON reply: {err}")))?;
 
         if val.get("ok").and_then(Value::as_bool) == Some(false) {
+            let code = val
+                .get("code")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .unwrap_or("service_error");
             let msg = val
                 .get("error")
                 .and_then(Value::as_str)
                 .unwrap_or("service returned an error");
-            return Err(AgentError::new("service_error", msg));
+            let files = val.get("files").and_then(Value::as_u64);
+            return Err(AgentError::with_files(code, msg, files));
         }
 
         Ok(val)
+    }
+
+    fn request_inner(
+        sock: &Path,
+        req: &Value,
+        timeout: Duration,
+        stop: Option<&(Mutex<bool>, Condvar)>,
+        io_slice: Duration,
+    ) -> Result<Value, AgentError> {
+        let deadline = Instant::now() + timeout;
+        let mut reader = connect_socket(sock, io_slice)?;
+        send_and_recv(&mut reader, req, stop, deadline)
     }
 
     pub(super) fn watch_with_config<F>(sock: PathBuf, config: WatchConfig, on: F) -> WatchHandle
@@ -717,6 +796,110 @@ mod tests {
         assert_eq!(err.code, "service_error");
         assert_eq!(err.message, "unknown command");
         srv.join().unwrap();
+    }
+
+    #[test]
+    fn request_preserves_service_error_code() {
+        let dir = tempdir().unwrap();
+        let sock = dir.path().join("agent-code.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+
+        let srv = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            writeln!(
+                stream,
+                r#"{{"ok":false,"code":"stale_pause","error":"pause id does not match"}}"#
+            )
+            .unwrap();
+        });
+
+        let err = request(&sock, &json!({"cmd": "resume", "confirm": "old"})).unwrap_err();
+        assert_eq!(err.code, "stale_pause");
+        assert_eq!(err.message, "pause id does not match");
+        srv.join().unwrap();
+    }
+
+    #[test]
+    fn request_with_feature_check_uses_same_connection_and_gates_missing_feature() {
+        let dir = tempdir().unwrap();
+
+        // 1. Service with "pause" feature receives status and follow-up command on ONE connection.
+        let sock_ok = dir.path().join("feat-ok.sock");
+        let l_ok = UnixListener::bind(&sock_ok).unwrap();
+        let srv_ok = thread::spawn(move || {
+            let (stream, _) = l_ok.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut writer = stream;
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(&line).unwrap()["cmd"],
+                "status"
+            );
+            writeln!(
+                writer,
+                r#"{{"ok":true,"protocol":1,"features":["subscriptions","snapshot","pause"]}}"#
+            )
+            .unwrap();
+
+            line.clear();
+            reader.read_line(&mut line).unwrap();
+            let req: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(req, json!({ "cmd": "restore_missing", "pause_id": "id-1" }));
+            writeln!(writer, r#"{{"ok":true,"files":5}}"#).unwrap();
+
+            // Must not open a second connection.
+            l_ok.set_nonblocking(true).unwrap();
+            thread::sleep(Duration::from_millis(30));
+            assert!(l_ok.accept().is_err());
+        });
+
+        let res = request_with_feature_check(
+            &sock_ok,
+            "pause",
+            &json!({ "cmd": "restore_missing", "pause_id": "id-1" }),
+        )
+        .unwrap();
+        assert_eq!(res["files"], 5);
+        srv_ok.join().unwrap();
+
+        // 2. Service without "pause" receives ONLY status and nothing else; returns agent_too_old.
+        let sock_old = dir.path().join("feat-old.sock");
+        let l_old = UnixListener::bind(&sock_old).unwrap();
+        let srv_old = thread::spawn(move || {
+            let (stream, _) = l_old.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut writer = stream;
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(&line).unwrap()["cmd"],
+                "status"
+            );
+            writeln!(
+                writer,
+                r#"{{"ok":true,"protocol":1,"features":["subscriptions","snapshot"]}}"#
+            )
+            .unwrap();
+
+            // Client must close without writing a second line.
+            line.clear();
+            let n = reader.read_line(&mut line).unwrap();
+            assert_eq!(n, 0, "expected EOF without second request, got: {line}");
+        });
+
+        let err = request_with_feature_check(
+            &sock_old,
+            "pause",
+            &json!({ "cmd": "resume", "confirm": "id-1" }),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "agent_too_old");
+        srv_old.join().unwrap();
     }
 
     #[test]

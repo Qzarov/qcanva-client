@@ -87,6 +87,7 @@ pub struct LastCycle {
 pub struct AgentStatus {
     pub paused: bool,
     pub reason: Option<String>,
+    pub pause_code: Option<String>,
     pub running_cycle: bool,
     pub last_error: Option<String>,
     pub last_cycle: Option<LastCycle>,
@@ -104,6 +105,7 @@ impl AgentStatus {
             .get("reason")
             .and_then(Value::as_str)
             .map(ToOwned::to_owned);
+        let pause_code = parse_pause_code(obj);
         let running_cycle = obj
             .get("running_cycle")
             .and_then(Value::as_bool)
@@ -130,6 +132,7 @@ impl AgentStatus {
         Self {
             paused,
             reason,
+            pause_code,
             running_cycle,
             last_error,
             last_cycle,
@@ -138,6 +141,33 @@ impl AgentStatus {
             root,
         }
     }
+
+    /// Returns `true` when paused by the user (not a guard stop):
+    /// prefers structured `pause.code == "user"` when `pause` is present,
+    /// otherwise falls back to the legacy `"paused by user"` reason string.
+    pub fn is_user_pause(&self) -> bool {
+        if !self.paused {
+            return false;
+        }
+        match self.pause_code.as_deref() {
+            Some(code) => code == "user",
+            None => non_empty(self.reason.as_deref()) == Some("paused by user"),
+        }
+    }
+}
+
+fn parse_pause_code(obj: &Value) -> Option<String> {
+    let pause = obj.get("pause")?;
+    if pause.is_null() {
+        return None;
+    }
+    Some(
+        pause
+            .get("code")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+    )
 }
 
 fn parse_last_cycle(val: &Value) -> Option<LastCycle> {
@@ -151,13 +181,14 @@ fn parse_last_cycle(val: &Value) -> Option<LastCycle> {
 }
 
 /// Returns `true` only when sending `resume` cannot silently accept a guard stop:
-/// either the service is not paused, or `reason` is literally `"paused by user"`.
+/// either the service is not paused, or it is a user pause (`pause.code == "user"`
+/// when `pause` is present, else `reason == "paused by user"`).
 pub fn is_safe_to_resume(status_json: &Value) -> bool {
     let status = AgentStatus::from_status_json(status_json);
     if !status.paused {
         return true;
     }
-    status.reason.as_deref().map(str::trim) == Some("paused by user")
+    status.is_user_pause()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -529,11 +560,13 @@ impl TrayState {
                     .get("reason")
                     .and_then(Value::as_str)
                     .map(ToOwned::to_owned);
+                self.status.pause_code = parse_pause_code(val);
                 EventRefresh::Immediate
             }
             "resumed" => {
                 self.status.paused = false;
                 self.status.reason = None;
+                self.status.pause_code = None;
                 EventRefresh::Immediate
             }
             "download_progress" | "upload_progress" => EventRefresh::ProgressThrottled,
@@ -685,9 +718,7 @@ pub fn derive(input: &TrayInput) -> TrayView {
 
     // 3. Paused (user pause vs guard stop)
     if input.status.paused {
-        let reason = non_empty(input.status.reason.as_deref());
-        let is_user_pause = reason == Some("paused by user");
-        if !is_user_pause {
+        if !input.status.is_user_pause() {
             return TrayView {
                 icon: TrayIcon::Error,
                 line: "Остановлено: нужна проверка".to_string(),
@@ -1719,5 +1750,188 @@ mod tests {
 
         let dec = coord.finish_ok(old_tok, t0 + Duration::from_millis(100));
         assert!(!dec.accept);
+    }
+
+    #[test]
+    fn pause_code_table_for_is_safe_to_resume_and_tray_derive() {
+        let t0 = Instant::now();
+
+        struct Case {
+            name: &'static str,
+            status_json: Value,
+            expected_safe: bool,
+            expected_icon: TrayIcon,
+            expected_line: &'static str,
+            expected_pause: PauseItem,
+        }
+
+        let cases = vec![
+            Case {
+                name: "pause.code == user (with non-matching reason)",
+                status_json: json!({
+                    "paused": true,
+                    "reason": "localized pause text",
+                    "pause": { "id": "p-1", "code": "user", "restorable": false }
+                }),
+                expected_safe: true,
+                expected_icon: TrayIcon::Paused,
+                expected_line: "Пауза",
+                expected_pause: PauseItem::Resume,
+            },
+            Case {
+                name: "pause.code == root_empty",
+                status_json: json!({
+                    "paused": true,
+                    "reason": "root empty",
+                    "pause": { "id": "p-2", "code": "root_empty", "restorable": true }
+                }),
+                expected_safe: false,
+                expected_icon: TrayIcon::Error,
+                expected_line: "Остановлено: нужна проверка",
+                expected_pause: PauseItem::Disabled,
+            },
+            Case {
+                name: "pause.code == local_files_missing",
+                status_json: json!({
+                    "paused": true,
+                    "reason": "missing 40 of 50",
+                    "pause": { "id": "p-3", "code": "local_files_missing", "restorable": true, "files": 40, "of": 50 }
+                }),
+                expected_safe: false,
+                expected_icon: TrayIcon::Error,
+                expected_line: "Остановлено: нужна проверка",
+                expected_pause: PauseItem::Disabled,
+            },
+            Case {
+                name: "pause.code == hub_deletes_many",
+                status_json: json!({
+                    "paused": true,
+                    "reason": "hub deletes 40 of 50",
+                    "pause": { "id": "p-4", "code": "hub_deletes_many", "restorable": false, "files": 40, "of": 50 }
+                }),
+                expected_safe: false,
+                expected_icon: TrayIcon::Error,
+                expected_line: "Остановлено: нужна проверка",
+                expected_pause: PauseItem::Disabled,
+            },
+            Case {
+                name: "pause.code == root_changed",
+                status_json: json!({
+                    "paused": true,
+                    "reason": "root changed",
+                    "pause": { "id": "p-5", "code": "root_changed", "restorable": false }
+                }),
+                expected_safe: false,
+                expected_icon: TrayIcon::Error,
+                expected_line: "Остановлено: нужна проверка",
+                expected_pause: PauseItem::Disabled,
+            },
+            Case {
+                name: "pause.code == other (even if reason is paused by user)",
+                status_json: json!({
+                    "paused": true,
+                    "reason": "paused by user",
+                    "pause": { "id": "p-6", "code": "other", "restorable": false }
+                }),
+                expected_safe: false,
+                expected_icon: TrayIcon::Error,
+                expected_line: "Остановлено: нужна проверка",
+                expected_pause: PauseItem::Disabled,
+            },
+            Case {
+                name: "no pause field, reason == paused by user (legacy agent)",
+                status_json: json!({
+                    "paused": true,
+                    "reason": "paused by user"
+                }),
+                expected_safe: true,
+                expected_icon: TrayIcon::Paused,
+                expected_line: "Пауза",
+                expected_pause: PauseItem::Resume,
+            },
+            Case {
+                name: "pause is null, reason == paused by user (legacy fallback)",
+                status_json: json!({
+                    "paused": true,
+                    "reason": "paused by user",
+                    "pause": null
+                }),
+                expected_safe: true,
+                expected_icon: TrayIcon::Paused,
+                expected_line: "Пауза",
+                expected_pause: PauseItem::Resume,
+            },
+            Case {
+                name: "no pause field, guard reason (legacy agent)",
+                status_json: json!({
+                    "paused": true,
+                    "reason": "mass deletion guard: 12 files"
+                }),
+                expected_safe: false,
+                expected_icon: TrayIcon::Error,
+                expected_line: "Остановлено: нужна проверка",
+                expected_pause: PauseItem::Disabled,
+            },
+            Case {
+                name: "no pause field, null reason (legacy fail-closed)",
+                status_json: json!({
+                    "paused": true,
+                    "reason": null
+                }),
+                expected_safe: false,
+                expected_icon: TrayIcon::Error,
+                expected_line: "Остановлено: нужна проверка",
+                expected_pause: PauseItem::Disabled,
+            },
+        ];
+
+        for c in cases {
+            assert_eq!(
+                is_safe_to_resume(&c.status_json),
+                c.expected_safe,
+                "is_safe_to_resume failed for {}",
+                c.name
+            );
+            let parsed = AgentStatus::from_status_json(&c.status_json);
+            let view = derive(&TrayInput {
+                status: parsed,
+                ..TrayInput::synced(t0)
+            });
+            assert_eq!(view.icon, c.expected_icon, "icon for {}", c.name);
+            assert_eq!(view.line, c.expected_line, "line for {}", c.name);
+            assert_eq!(view.pause, c.expected_pause, "pause item for {}", c.name);
+        }
+
+        // Stream events `paused` / `resumed` carry and clear `pause.code`
+        let mut st = TrayState {
+            configured: true,
+            service_running: true,
+            root: Some("/home/u/QSpace".into()),
+            ..Default::default()
+        };
+        st.apply_event(
+            &json!({
+                "event": "paused",
+                "reason": "custom user pause",
+                "pause": { "id": "p-ev", "code": "user", "restorable": false }
+            }),
+            t0,
+        );
+        assert_eq!(derive(&st.as_input(t0)).line, "Пауза");
+        assert_eq!(derive(&st.as_input(t0)).pause, PauseItem::Resume);
+
+        st.apply_event(
+            &json!({
+                "event": "paused",
+                "reason": "paused by user",
+                "pause": { "id": "p-ev2", "code": "local_files_missing", "restorable": true }
+            }),
+            t0,
+        );
+        assert_eq!(derive(&st.as_input(t0)).line, "Остановлено: нужна проверка");
+        assert_eq!(derive(&st.as_input(t0)).pause, PauseItem::Disabled);
+
+        st.apply_event(&json!({ "event": "resumed" }), t0);
+        assert_eq!(derive(&st.as_input(t0)).line, "Синхронизировано");
     }
 }

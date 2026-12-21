@@ -15,6 +15,7 @@ use super::{AgentError, locate};
 
 pub const INFO_TIMEOUT: Duration = Duration::from_secs(10);
 pub const SERVICE_TIMEOUT: Duration = Duration::from_secs(60);
+pub const LOGOUT_TIMEOUT: Duration = Duration::from_secs(60);
 pub const SETUP_TIMEOUT: Duration = Duration::from_secs(120);
 
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
@@ -116,6 +117,13 @@ pub struct ServiceResult {
     pub running: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogoutResult {
+    pub signed_in: bool,
+    #[serde(default)]
+    pub hub_notified: bool,
+}
+
 pub fn info() -> Result<AgentInfo, AgentError> {
     let bin = locate::find_agent()
         .ok_or_else(|| AgentError::new("agent_missing", "qspace-agent binary not found"))?;
@@ -134,16 +142,23 @@ pub fn service(action: ServiceAction) -> Result<ServiceResult, AgentError> {
     service_with_bin(&bin, action, SERVICE_TIMEOUT)
 }
 
+pub fn logout() -> Result<LogoutResult, AgentError> {
+    let bin = locate::find_agent()
+        .ok_or_else(|| AgentError::new("agent_missing", "qspace-agent binary not found"))?;
+    logout_with_bin(&bin, LOGOUT_TIMEOUT)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CliKind {
     Info,
     Service,
+    Logout,
     Setup,
 }
 
 impl CliKind {
     fn killable_on_quit(self) -> bool {
-        matches!(self, Self::Info | Self::Service)
+        matches!(self, Self::Info | Self::Service | Self::Logout)
     }
 }
 
@@ -391,6 +406,25 @@ pub fn service_with_bin_in_registry(
         None,
         timeout,
         CliKind::Service,
+        registry,
+    )
+}
+
+pub fn logout_with_bin(bin: &Path, timeout: Duration) -> Result<LogoutResult, AgentError> {
+    logout_with_bin_in_registry(bin, timeout, global_children())
+}
+
+pub fn logout_with_bin_in_registry(
+    bin: &Path,
+    timeout: Duration,
+    registry: &ChildRegistry,
+) -> Result<LogoutResult, AgentError> {
+    run_cli_json(
+        bin,
+        &["logout", "--yes", "--json"],
+        None,
+        timeout,
+        CliKind::Logout,
         registry,
     )
 }
@@ -1769,5 +1803,57 @@ printf '{{"ok":true,"node_id":"n1","name":"PC","root":"/x","socket":"/y","starte
                 .code,
             "shutting_down"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn logout_passes_yes_json_and_handles_old_binary_without_json() {
+        let dir = tempdir().unwrap();
+        let args_file = dir.path().join("logout_args.txt");
+
+        let bin = write_script(
+            dir.path(),
+            "qspace-agent-logout",
+            &format!(
+                r#"#!/bin/sh
+printf '%s\n' "$@" > "{}"
+printf '{{"ok":true,"signed_in":false,"hub_notified":true}}\n'
+"#,
+                args_file.display()
+            ),
+        );
+
+        let reg = ChildRegistry::new();
+        let res = logout_with_bin_in_registry(&bin, Duration::from_secs(5), &reg).unwrap();
+        assert!(!res.signed_in);
+        assert!(res.hub_notified);
+        assert_eq!(
+            fs::read_to_string(&args_file).unwrap(),
+            "logout\n--yes\n--json\n"
+        );
+
+        // Old binary that does not know `--json` writes an error to stderr and exits 2 with empty stdout.
+        let old_bin = write_script(
+            dir.path(),
+            "qspace-agent-old",
+            r#"#!/bin/sh
+echo "error: unexpected argument '--json' found" >&2
+exit 2
+"#,
+        );
+        let err = logout_with_bin_in_registry(&old_bin, Duration::from_secs(5), &reg).unwrap_err();
+        assert_eq!(err.code, "agent_too_old");
+
+        // Old binary that prints plain text to stdout also maps to agent_too_old, never panics.
+        let plain_bin = write_script(
+            dir.path(),
+            "qspace-agent-plain",
+            r#"#!/bin/sh
+echo "Logged out."
+"#,
+        );
+        let err_plain =
+            logout_with_bin_in_registry(&plain_bin, Duration::from_secs(5), &reg).unwrap_err();
+        assert_eq!(err_plain.code, "agent_too_old");
     }
 }

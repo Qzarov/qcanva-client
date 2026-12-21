@@ -1746,4 +1746,117 @@ mod tests {
         let _ = coord_tx.send(CoordMsg::Shutdown);
         handle.join().unwrap();
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn coordinator_shows_not_connected_after_logout_even_when_service_already_stopped() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let (views_tx, views_rx) = mpsc::channel::<TrayView>();
+        let shared = Arc::new(Mutex::new(SharedPaths::default()));
+        let (coord_tx, coord_rx) = mpsc::channel::<CoordMsg>();
+        let (refresh_tx, _refresh_rx) = mpsc::channel::<(PathBuf, RefreshToken)>();
+
+        let step = Arc::new(AtomicUsize::new(0));
+        let step_cb = Arc::clone(&step);
+
+        let initial_state = TrayState::default();
+        let initial_view = model::derive(&initial_state.as_input(Instant::now()));
+        let coord_tx_bg = coord_tx.clone();
+        let shared_bg = Arc::clone(&shared);
+
+        let handle = thread::spawn(move || {
+            run_coordinator_loop(
+                initial_state,
+                initial_view,
+                shared_bg,
+                coord_tx_bg,
+                coord_rx,
+                refresh_tx,
+                WatchConfig::default(),
+                InfoPollBackoff::new(vec![Duration::from_secs(60)]),
+                move || {
+                    let s = step_cb.load(Ordering::SeqCst);
+                    if s == 0 {
+                        // Service is configured & signed in, but stopped (no socket).
+                        Ok(AgentInfo {
+                            version: "0.6.0".into(),
+                            configured: true,
+                            signed_in: true,
+                            autostart: false,
+                            running: false,
+                            socket: None,
+                            root: Some("/home/u/QSpace".into()),
+                            node_id: Some("n1".into()),
+                            name: Some("PC".into()),
+                            hub_url: Some("https://hub.example".into()),
+                            email: Some("u@example.com".into()),
+                            default_root: Some("/home/u/QSpace".into()),
+                        })
+                    } else {
+                        // After desktop_logout: configured: true, signed_in: false.
+                        Ok(AgentInfo {
+                            version: "0.6.0".into(),
+                            configured: true,
+                            signed_in: false,
+                            autostart: false,
+                            running: false,
+                            socket: None,
+                            root: Some("/home/u/QSpace".into()),
+                            node_id: Some("n1".into()),
+                            name: Some("PC".into()),
+                            hub_url: Some("https://hub.example".into()),
+                            email: None,
+                            default_root: Some("/home/u/QSpace".into()),
+                        })
+                    }
+                },
+                |_payload| {},
+                move |view, _prev| {
+                    let _ = views_tx.send(view);
+                },
+            );
+        });
+
+        // Wait for initial "Служба не запущена" view.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut saw_stopped = false;
+        while Instant::now() < deadline {
+            if let Ok(v) = views_rx.recv_timeout(Duration::from_millis(200))
+                && v.line == "Служба не запущена"
+            {
+                saw_stopped = true;
+                break;
+            }
+        }
+        assert!(saw_stopped, "expected initial 'Служба не запущена' view");
+
+        // Simulate desktop_logout -> refresh_info(false)
+        step.store(1, Ordering::SeqCst);
+        coord_tx
+            .send(CoordMsg::RefreshInfo {
+                restart_watcher: false,
+            })
+            .unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut saw_not_connected = false;
+        while Instant::now() < deadline {
+            if let Ok(v) = views_rx.recv_timeout(Duration::from_millis(200))
+                && v.line == "Компьютер не подключён"
+            {
+                assert_eq!(v.pause, PauseItem::Disabled);
+                assert!(!v.open_folder);
+                saw_not_connected = true;
+                break;
+            }
+        }
+        assert!(
+            saw_not_connected,
+            "expected 'Компьютер не подключён' after logout"
+        );
+
+        let _ = coord_tx.send(CoordMsg::Shutdown);
+        handle.join().unwrap();
+    }
 }

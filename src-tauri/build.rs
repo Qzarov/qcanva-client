@@ -9,6 +9,10 @@ fn main() {
             "desktop_open_folder",
             "desktop_autostart_get",
             "desktop_autostart_set",
+            "desktop_disk",
+            "desktop_resume_confirmed",
+            "desktop_restore_missing",
+            "desktop_logout",
         ]));
     tauri_build::try_build(attributes).expect("failed to run tauri-build");
 }
