@@ -348,4 +348,18 @@ describe('WinterSnowfall component', () => {
       vi.stubGlobal('window', realWindow);
     }
   });
+
+  it('resizes the backing store when the window moves to a screen with another pixel ratio', () => {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      disconnect() {}
+    });
+    vi.stubGlobal('devicePixelRatio', 1);
+    wrapper = mount(WinterSnowfall, { props: { home: true } });
+    const canvas = wrapper.get('canvas').element as HTMLCanvasElement;
+    expect(canvas.width).toBe(1200);
+    vi.stubGlobal('devicePixelRatio', 2);
+    vi.advanceTimersByTime(200);
+    expect(canvas.width).toBe(2400);
+  });
 });

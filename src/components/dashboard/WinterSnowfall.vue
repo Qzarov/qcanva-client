@@ -35,6 +35,7 @@ let crystalPaths: Path2D[] | null | undefined;
 let flakes: SnowFlake[] = [];
 let cssWidth = 0;
 let cssHeight = 0;
+let backingRatio = 0;
 let lastViewportWidth = 0;
 let flakeColor = FALLBACK_COLOR;
 let lastColorReadAt = -Infinity;
@@ -97,6 +98,10 @@ function refreshColor(now: number): void {
   if (computed) flakeColor = computed;
 }
 
+function pixelRatio(): number {
+  return Math.min(2, (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1);
+}
+
 function syncSize(): boolean {
   const el = rootRef.value;
   const canvas = canvasRef.value;
@@ -117,7 +122,8 @@ function syncSize(): boolean {
 
   if (w <= 0 || h <= 0) return false;
 
-  const dpr = Math.min(2, (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1);
+  const dpr = pixelRatio();
+  backingRatio = dpr;
   const targetW = Math.floor(w * dpr);
   const targetH = Math.floor(h * dpr);
   if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -129,15 +135,16 @@ function syncSize(): boolean {
 
 function drawFrame(nowMs: number): void {
   if (isDocumentHidden()) return;
-  // ResizeObserver keeps the size fresh; measure per draw only without it.
-  if (!resizeObserver || cssWidth <= 0 || cssHeight <= 0) syncSize();
+  // ResizeObserver keeps the size fresh, but it does not report a move to a
+  // screen with another pixel ratio. Without it, measure on every draw.
+  if (!resizeObserver || cssWidth <= 0 || cssHeight <= 0 || backingRatio !== pixelRatio()) syncSize();
   if (cssWidth <= 0 || cssHeight <= 0) return;
   const ctx = getCtx();
   if (!ctx) return;
 
   refreshColor(nowMs);
 
-  const dpr = Math.min(2, (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1);
+  const dpr = pixelRatio();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, cssWidth, cssHeight);
 
@@ -194,7 +201,7 @@ function drawFrame(nowMs: number): void {
 
 function onFrame(now: number): void {
   rafId = null;
-  if (!active || isDocumentHidden()) return;
+  if (!active || typeof window === 'undefined' || isDocumentHidden()) return;
   if (now - lastDrawAt < MIN_FRAME_MS) {
     rafId = window.requestAnimationFrame(onFrame);
     return;
