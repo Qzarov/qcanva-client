@@ -1,4 +1,4 @@
-> Сверено с `fix/winter-theme-unification-my-links-and-fire`, 2026-12-20 (сквозное зимнее оформление во всех вкладках Проводника, «Медиа» и модалках `UiModal`, редизайн плиток «Мои ссылки» и перевод «Свойств ссылки» на `UiModal`; ранее: `q-space` + `dev` (`#102`, `#103`, `c346862`), 2026-12-20 — иерархические URL `T-051`, единый слой `StorageAdapter`/`explorerActions` + `DashboardAddDialog` `:disabled-items` `T-049`/`B-074`, `GalleryUploadFolderPicker` на `UiModal` `B-069`, скрытие «Публичных» за `VITE_QSPACE_PUBLIC_SECTION_ENABLED` `T-050`, редизайн вишлистов и зимние UI-примитивы `T-052`, эффект удаления, раздел публичных материалов и настройки Markdown в `.env.dev`).
+> Сверено с `feat/t017-desktop-shell` @ ba9cab9 (+ Task 6), 2026-12-21 (десктопная оболочка Tauri 2 в `src-tauri/` и `docs/desktop.md`); ранее: `fix/winter-theme-unification-my-links-and-fire`, 2026-12-20 (сквозное зимнее оформление во всех вкладках Проводника, «Медиа» и модалках `UiModal`, редизайн плиток «Мои ссылки» и перевод «Свойств ссылки» на `UiModal`; `q-space` + `dev` (`#102`, `#103`, `c346862`), 2026-12-20 — иерархические URL `T-051`, единый слой `StorageAdapter`/`explorerActions` + `DashboardAddDialog` `:disabled-items` `T-049`/`B-074`, `GalleryUploadFolderPicker` на `UiModal` `B-069`, скрытие «Публичных» за `VITE_QSPACE_PUBLIC_SECTION_ENABLED` `T-050`, редизайн вишлистов и зимние UI-примитивы `T-052`, эффект удаления, раздел публичных материалов и настройки Markdown в `.env.dev`).
 
 # Функциональная карта веб-клиента QCanva (qcanva-client)
 
@@ -344,6 +344,19 @@
 | Действие «Скачать на телефон» (phone fetch) для файла на Диске и в Проводнике | только Android | `src/components/DriveFileProperties.vue`, `src/views/DashboardView.vue`, `src/views/DriveView.vue` | `—` |
 | Действие «Освободить место на телефоне» (phone evict) | только Android | `src/components/DriveFileProperties.vue`, `src/views/DashboardView.vue`, `src/views/DriveView.vue` | `—` |
 | Запрос системных разрешений Android (All files, батарея) | только Android | `src/native/qspaceAgent.ts` | `—` |
+
+---
+
+## 14.1. Десктопная оболочка (Linux, Tauri 2)
+
+Подробная спецификация команд, безопасности и запуска приведена в [docs/desktop.md](desktop.md).
+
+| Функция | Статус | Где в коде | Эндпоинт хаба |
+|---|---|---|---|
+| Системный трей со статусом синхронизации `qspace-agent`, быстрым открытием приложения/папки, паузой/продолжением (с защитой от обхода guard stop) и запуском службы | только Desktop (Linux) | `src-tauri/src/tray/mod.rs`, `src-tauri/src/tray/model.rs` | `—` (локальный сокет и CLI `qspace-agent`) |
+| Жизненный цикл окна `main` (1200×800, минимум 720×480, закрытие уничтожает окно при сохранении процесса, один экземпляр, флаг `--hidden` и фоллбек при отсутствии трея) | только Desktop (Linux) | `src-tauri/src/window.rs`, `src-tauri/src/lib.rs` | `—` |
+| Фильтрация навигации и новых окон (`is_internal`, открытие внешних `http`/`https`/`mailto`/`tel` из `target=_blank`/`window.open` в системном браузере, защита от всплытия браузера из внешних `iframe`) и скачивание файлов в `Downloads` без перезаписи (`имя (2).ext`) | только Desktop (Linux) | `src-tauri/src/window.rs` | `—` |
+| Команды Tauri для страницы (`desktop_info`, `desktop_setup`, `desktop_service`, `desktop_request` по белому списку с `safe_resume`, `desktop_pick_folder`, `desktop_open_folder` с проверкой корня/симлинков, `desktop_autostart_get`/`set`) и поток событий `qspace://agent` окну `main` | только Desktop (Linux) | `src-tauri/src/commands.rs`, `src-tauri/src/tray/mod.rs`, `src-tauri/capabilities/main.json` | `—` (локальный сокет и CLI `qspace-agent`) |
 
 ---
 

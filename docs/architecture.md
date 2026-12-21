@@ -1,4 +1,4 @@
-> Сверено с `fix/winter-theme-unification-my-links-and-fire`, 2026-12-20 (сквозное зимнее оформление во всех вкладках Проводника, «Медиа» и модалках `UiModal`, обновлённые карточки и модалка свойств `DashboardMyLinks.vue`); ранее: `feat/wave2-storage-actions-and-hierarchical-urls`, 2026-12-19 (`src/navigation/resourceUrls.ts`, иерархические маршруты `/home`/`/files/...`/`/clouds/:provider/...`/`/albums/...`/`/shared/...`/`/media`/`/trash`, `src/storage/`, `GalleryUploadFolderPicker` на `UiModal`, `VITE_QSPACE_PUBLIC_SECTION_ENABLED`); `q-space` @ 2e25114 + `dev` @ 854e719 (OAuth MCP, анимация загрузки), 2026-12-15; `dev` @ d7dade0 + ветка «deploy/telegram-stand», 2026-12-17; ветка `feat/wishlist-redesign-winter-primitives`, 2026-12-19.
+> Сверено с `feat/t017-desktop-shell` @ ba9cab9 (+ Task 6), 2026-12-21 (десктопная оболочка Tauri 2 в `src-tauri/` и `docs/desktop.md`); ранее: `fix/winter-theme-unification-my-links-and-fire`, 2026-12-20 (сквозное зимнее оформление во всех вкладках Проводника, «Медиа» и модалках `UiModal`, обновлённые карточки и модалка свойств `DashboardMyLinks.vue`); `feat/wave2-storage-actions-and-hierarchical-urls`, 2026-12-19 (`src/navigation/resourceUrls.ts`, иерархические маршруты `/home`/`/files/...`/`/clouds/:provider/...`/`/albums/...`/`/shared/...`/`/media`/`/trash`, `src/storage/`, `GalleryUploadFolderPicker` на `UiModal`, `VITE_QSPACE_PUBLIC_SECTION_ENABLED`); `q-space` @ 2e25114 + `dev` @ 854e719 (OAuth MCP, анимация загрузки), 2026-12-15; `dev` @ d7dade0 + ветка «deploy/telegram-stand», 2026-12-17; ветка `feat/wishlist-redesign-winter-primitives`, 2026-12-19.
 
 # Архитектура веб-клиента QCanva (qcanva-client)
 
@@ -295,6 +295,16 @@
 - **Встроенная нода хранения (`qspace-agent`)**:
   - Пакет Android включает нативный плагин `QSpaceAgent` ([`src/native/qspaceAgent.ts`](../src/native/qspaceAgent.ts)), связывающийся через UniFFI с ядром синхронизации на Rust (`libqspace_ffi.so`, `retrySync`, `setAppForeground`, расширенные метрики очередей и ошибок).
   - Демон работает в Android Foreground Service (`QSpaceAgentService`, тип `connectedDevice` с фильтрацией сетевых переключений `NetworkChangeFilter` и ограниченными wake/Wi-Fi локами на время передач), а управление и диагностика ноды отображаются в `DrivePhoneStorage.vue` внутри раздела «Устройства» (`DriveDevicesView.vue`).
+
+---
+
+## 8.1. Десктопная оболочка (Tauri 2, Linux)
+
+Для Linux приложение собирается в десктопную оболочку на **Tauri 2** ([`src-tauri/`](../src-tauri/), подробно — в [desktop.md](desktop.md)).
+
+- **Разделение процессов**: оболочка `qspace-desktop` не встраивает движок синхронизации и общается с отдельной системной службой `qspace-agent` через Unix control socket (`src-tauri/src/agent/client.rs`) и CLI (`src-tauri/src/agent/cli.rs`).
+- **Окно, трей и один экземпляр**: окно `main` (`src-tauri/src/window.rs`, 1200×800, минимум 720×480) уничтожается при закрытии, а процесс остаётся в фоне; единый координатор (`src-tauri/src/tray/mod.rs`) обслуживает системный трей и рассылает окну `main` событие `qspace://agent` (в том числе при недоступном трее).
+- **Команды и безопасность**: страница получает доступ только к 8 явным командам (`src-tauri/src/commands.rs`, объявленным через `AppManifest::commands` в `src-tauri/build.rs` и ограниченным окном `main` и локальным источником в `src-tauri/capabilities/main.json`), а также к подписке на события; плагины `dialog`, `opener` и `autostart` вызываются только из Rust.
 
 ---
 

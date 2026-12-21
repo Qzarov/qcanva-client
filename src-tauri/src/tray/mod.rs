@@ -10,15 +10,18 @@ use serde_json::{Value, json};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Wry};
+use tauri::{AppHandle, Emitter, Wry};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::agent::cli::{self, ServiceAction};
-use crate::agent::client::{self, WatchEvent, WatchHandle};
+use crate::agent::AgentError;
+use crate::agent::cli::{self, AgentInfo, ServiceAction};
+use crate::agent::client::{self, WatchConfig, WatchEvent, WatchHandle};
 use model::{
-    PauseItem, RefreshToken, StatusRefreshCoordinator, THROTTLE_INTERVAL, TrayIcon, TrayState,
-    TrayThrottler, TrayView, WatchGate,
+    AgentStatus, PauseItem, RefreshToken, StatusRefreshCoordinator, THROTTLE_INTERVAL, TrayIcon,
+    TrayState, TrayThrottler, TrayView, WatchGate,
 };
+
+pub const AGENT_EVENT_NAME: &str = "qspace://agent";
 
 const TRAY_ID: &str = "qspace-tray";
 const ID_STATUS: &str = "tray_status";
@@ -36,6 +39,14 @@ const ICON_OK_BYTES: &[u8] = include_bytes!("../../icons/tray/ok.png");
 const ICON_SYNC_BYTES: &[u8] = include_bytes!("../../icons/tray/sync.png");
 const ICON_PAUSED_BYTES: &[u8] = include_bytes!("../../icons/tray/paused.png");
 const ICON_ERROR_BYTES: &[u8] = include_bytes!("../../icons/tray/error.png");
+
+pub fn watch_event_payload(event: &WatchEvent) -> Value {
+    match event {
+        WatchEvent::Connected(status) => json!({ "type": "connected", "status": status }),
+        WatchEvent::Disconnected => json!({ "type": "disconnected" }),
+        WatchEvent::Event(ev) => json!({ "type": "event", "event": ev }),
+    }
+}
 
 fn icon_bytes(icon: TrayIcon) -> &'static [u8] {
     match icon {
@@ -95,6 +106,44 @@ struct SharedPaths {
     socket: Option<PathBuf>,
 }
 
+/// Handle to the single background coordinator thread that owns the `qspace-agent`
+/// watcher, updates the tray (when present), and emits `qspace://agent` to `main`.
+#[derive(Clone)]
+pub struct AgentCoordinator {
+    coord_tx: mpsc::Sender<CoordMsg>,
+    shared: Arc<Mutex<SharedPaths>>,
+}
+
+impl AgentCoordinator {
+    pub fn socket(&self) -> Option<PathBuf> {
+        self.shared.lock().ok().and_then(|s| s.socket.clone())
+    }
+
+    pub fn root(&self) -> Option<String> {
+        self.shared.lock().ok().and_then(|s| s.root.clone())
+    }
+
+    pub fn update_paths(&self, socket: Option<PathBuf>, root: Option<String>) {
+        if let Ok(mut guard) = self.shared.lock() {
+            guard.socket = socket;
+            guard.root = root;
+        }
+    }
+
+    /// Triggers an immediate `cli::info()` re-read in the coordinator, even while
+    /// connected, so the watcher switches to a new socket right away.
+    pub fn refresh_info(&self, restart_watcher: bool) {
+        let _ = self
+            .coord_tx
+            .send(CoordMsg::RefreshInfo { restart_watcher });
+    }
+}
+
+pub struct TraySetup {
+    pub coordinator: AgentCoordinator,
+    pub tray_available: bool,
+}
+
 enum WorkerAction {
     OpenFolder(String),
     Pause(PathBuf),
@@ -117,6 +166,11 @@ enum CoordMsg {
     StartServiceClicked,
     StartServiceOk,
     StartServiceError(String),
+    RefreshInfo {
+        restart_watcher: bool,
+    },
+    #[cfg(test)]
+    Shutdown,
 }
 
 struct BusyGuard(Arc<AtomicBool>);
@@ -128,47 +182,51 @@ impl Drop for BusyGuard {
 }
 
 #[derive(Debug, PartialEq)]
-enum ResumeOutcome {
-    Resumed,
-    BlockedByGuard(Value),
-    Error(String),
+pub enum SafeResumeOutcome {
+    Resumed(Value),
+    BlockedByGuard { status: Value, reason: String },
+    Error(AgentError),
 }
 
-/// Checks a fresh `status` before sending `resume` so a stale click on «Продолжить»
-/// can never accept a guard stop without the user inspecting it.
-fn safe_resume(sock: &Path) -> ResumeOutcome {
+/// Checks a fresh `status` before sending `resume` so neither a stale click on
+/// «Продолжить» nor a page `desktop_request("resume")` can silently accept a
+/// mass-deletion guard stop without inspection.
+pub fn safe_resume_with_payload(sock: &Path, resume_payload: &Value) -> SafeResumeOutcome {
     let status = match client::request(sock, &json!({ "cmd": "status" })) {
         Ok(val) => val,
-        Err(err) => return ResumeOutcome::Error(err.message),
+        Err(err) => return SafeResumeOutcome::Error(err),
     };
 
     if !model::is_safe_to_resume(&status) {
-        return ResumeOutcome::BlockedByGuard(status);
+        let parsed = AgentStatus::from_status_json(&status);
+        let reason = parsed
+            .reason
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("sync paused by protection guard")
+            .to_string();
+        return SafeResumeOutcome::BlockedByGuard { status, reason };
     }
 
-    match client::request(sock, &json!({ "cmd": "resume" })) {
-        Ok(_) => ResumeOutcome::Resumed,
-        Err(err) => ResumeOutcome::Error(err.message),
+    match client::request(sock, resume_payload) {
+        Ok(reply) => SafeResumeOutcome::Resumed(reply),
+        Err(err) => SafeResumeOutcome::Error(err),
     }
 }
 
-pub fn setup(app: &AppHandle<Wry>) -> tauri::Result<()> {
-    let initial_state = TrayState::default();
-    let initial_view = model::derive(&initial_state.as_input(Instant::now()));
-
-    let menu = build_menu(app, &initial_view)?;
+fn try_build_tray(
+    app: &AppHandle<Wry>,
+    initial_view: &TrayView,
+    shared: &Arc<Mutex<SharedPaths>>,
+    coord_tx: &mpsc::Sender<CoordMsg>,
+) -> tauri::Result<()> {
+    let menu = build_menu(app, initial_view)?;
     let icon = load_icon(initial_view.icon)?;
 
-    let shared = Arc::new(Mutex::new(SharedPaths::default()));
     let action_busy = Arc::new(AtomicBool::new(false));
-
-    let (coord_tx, coord_rx) = mpsc::channel::<CoordMsg>();
     let (action_tx, action_rx) = mpsc::channel::<WorkerAction>();
-    let (refresh_tx, refresh_rx) = mpsc::channel::<(PathBuf, RefreshToken)>();
-    let (start_tx, start_rx) = mpsc::channel::<()>();
 
-    // Spawn all three worker threads before building the tray icon so a failure
-    // leaves no visible tray icon behind and dropping the senders stops all threads.
     let app_for_worker = app.clone();
     let busy_for_worker = Arc::clone(&action_busy);
     let coord_tx_for_worker = coord_tx.clone();
@@ -193,17 +251,19 @@ pub fn setup(app: &AppHandle<Wry>) -> tauri::Result<()> {
                             }
                         }
                     }
-                    WorkerAction::Resume(sock) => match safe_resume(&sock) {
-                        ResumeOutcome::Resumed => {
-                            let _ = coord_tx_for_worker.send(CoordMsg::RpcOk);
+                    WorkerAction::Resume(sock) => {
+                        match safe_resume_with_payload(&sock, &json!({ "cmd": "resume" })) {
+                            SafeResumeOutcome::Resumed(_) => {
+                                let _ = coord_tx_for_worker.send(CoordMsg::RpcOk);
+                            }
+                            SafeResumeOutcome::BlockedByGuard { status, .. } => {
+                                let _ = coord_tx_for_worker.send(CoordMsg::FreshStatus(status));
+                            }
+                            SafeResumeOutcome::Error(err) => {
+                                let _ = coord_tx_for_worker.send(CoordMsg::RpcError(err.message));
+                            }
                         }
-                        ResumeOutcome::BlockedByGuard(status) => {
-                            let _ = coord_tx_for_worker.send(CoordMsg::FreshStatus(status));
-                        }
-                        ResumeOutcome::Error(msg) => {
-                            let _ = coord_tx_for_worker.send(CoordMsg::RpcError(msg));
-                        }
-                    },
+                    }
                     WorkerAction::StartService => match cli::service(ServiceAction::Start) {
                         Ok(_) => {
                             let _ = coord_tx_for_worker.send(CoordMsg::StartServiceOk);
@@ -218,40 +278,10 @@ pub fn setup(app: &AppHandle<Wry>) -> tauri::Result<()> {
         })
         .map_err(tauri::Error::Io)?;
 
-    let coord_tx_for_refresh = coord_tx.clone();
-    thread::Builder::new()
-        .name("qspace-tray-status-worker".into())
-        .spawn(move || {
-            for (sock, token) in refresh_rx {
-                let result = client::request(&sock, &json!({ "cmd": "status" })).map_err(|_| ());
-                let _ = coord_tx_for_refresh.send(CoordMsg::StatusReply { token, result });
-            }
-        })
-        .map_err(tauri::Error::Io)?;
-
-    let app_handle = app.clone();
-    let shared_for_coord = Arc::clone(&shared);
-    let coord_tx_for_coord = coord_tx.clone();
-    thread::Builder::new()
-        .name("qspace-tray-coordinator".into())
-        .spawn(move || {
-            if start_rx.recv().is_err() {
-                return;
-            }
-            run_coordinator(
-                app_handle,
-                initial_state,
-                initial_view,
-                shared_for_coord,
-                coord_tx_for_coord,
-                coord_rx,
-                refresh_tx,
-            );
-        })
-        .map_err(tauri::Error::Io)?;
-
-    let shared_for_menu = Arc::clone(&shared);
+    let shared_for_menu = Arc::clone(shared);
     let busy_for_menu = Arc::clone(&action_busy);
+    let coord_tx_for_menu = coord_tx.clone();
+    // If `build(app)` fails, `action_tx` is dropped and the action worker exits cleanly.
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon)
         .menu(&menu)
@@ -263,13 +293,80 @@ pub fn setup(app: &AppHandle<Wry>) -> tauri::Result<()> {
                 &shared_for_menu,
                 &busy_for_menu,
                 &action_tx,
-                &coord_tx,
+                &coord_tx_for_menu,
             );
         })
         .build(app)?;
 
-    let _ = start_tx.send(());
     Ok(())
+}
+
+/// Starts the single background coordinator + status worker (which always run so
+/// `qspace://agent` events work even without a tray host) and attempts to create
+/// the system tray icon. Reports whether the tray icon was created.
+pub fn setup(app: &AppHandle<Wry>) -> tauri::Result<TraySetup> {
+    let initial_state = TrayState::default();
+    let initial_view = model::derive(&initial_state.as_input(Instant::now()));
+
+    let shared = Arc::new(Mutex::new(SharedPaths::default()));
+    let (coord_tx, coord_rx) = mpsc::channel::<CoordMsg>();
+    let (refresh_tx, refresh_rx) = mpsc::channel::<(PathBuf, RefreshToken)>();
+
+    let tray_available = match try_build_tray(app, &initial_view, &shared, &coord_tx) {
+        Ok(()) => true,
+        Err(err) => {
+            eprintln!("qspace-desktop: tray unavailable: {err}");
+            false
+        }
+    };
+
+    let coord_tx_for_refresh = coord_tx.clone();
+    thread::Builder::new()
+        .name("qspace-tray-status-worker".into())
+        .spawn(move || {
+            for (sock, token) in refresh_rx {
+                let result = client::request(&sock, &json!({ "cmd": "status" })).map_err(|_| ());
+                let _ = coord_tx_for_refresh.send(CoordMsg::StatusReply { token, result });
+            }
+        })
+        .map_err(tauri::Error::Io)?;
+
+    let app_for_emit = app.clone();
+    let app_for_tray = app.clone();
+    let shared_for_coord = Arc::clone(&shared);
+    let coord_tx_for_coord = coord_tx.clone();
+    thread::Builder::new()
+        .name("qspace-tray-coordinator".into())
+        .spawn(move || {
+            run_coordinator_loop(
+                initial_state,
+                initial_view,
+                shared_for_coord,
+                coord_tx_for_coord,
+                coord_rx,
+                refresh_tx,
+                WatchConfig::default(),
+                cli::info,
+                move |payload| {
+                    let _ = app_for_emit.emit_to(
+                        crate::window::MAIN_WINDOW_LABEL,
+                        AGENT_EVENT_NAME,
+                        payload,
+                    );
+                },
+                move |view, prev_icon| {
+                    if tray_available {
+                        apply_view_on_main_thread(&app_for_tray, view, prev_icon);
+                    }
+                },
+            );
+        })
+        .map_err(tauri::Error::Io)?;
+
+    Ok(TraySetup {
+        coordinator: AgentCoordinator { coord_tx, shared },
+        tray_available,
+    })
 }
 
 fn enqueue_worker_action(
@@ -360,15 +457,23 @@ fn apply_view_on_main_thread(app: &AppHandle<Wry>, view: TrayView, prev_icon: Op
     });
 }
 
-fn run_coordinator(
-    app: AppHandle<Wry>,
+#[allow(clippy::too_many_arguments)]
+fn run_coordinator_loop<FInfo, FEmit, FApply>(
     mut state: TrayState,
     initial_view: TrayView,
     shared: Arc<Mutex<SharedPaths>>,
     tx: mpsc::Sender<CoordMsg>,
     rx: mpsc::Receiver<CoordMsg>,
     refresh_tx: mpsc::Sender<(PathBuf, RefreshToken)>,
-) {
+    watch_config: WatchConfig,
+    mut info_fn: FInfo,
+    mut emit_event: FEmit,
+    mut apply_tray: FApply,
+) where
+    FInfo: FnMut() -> Result<AgentInfo, AgentError>,
+    FEmit: FnMut(Value),
+    FApply: FnMut(TrayView, Option<TrayIcon>),
+{
     let start = Instant::now();
     let mut throttler = TrayThrottler::new(THROTTLE_INTERVAL);
     let _ = throttler.push(initial_view.clone(), start);
@@ -379,14 +484,22 @@ fn run_coordinator(
     let mut socket: Option<PathBuf> = None;
     let mut watch_handle: Option<WatchHandle> = None;
     let mut next_info_poll: Option<Instant> = Some(start);
+    let mut force_info_poll = false;
     let mut restart_watch_on_same_socket = false;
 
     loop {
         let now = Instant::now();
 
-        if !state.service_running && next_info_poll.is_some_and(|due| now >= due) {
-            match cli::info() {
+        let poll_due = force_info_poll
+            || (!state.service_running && next_info_poll.is_some_and(|due| now >= due));
+        if poll_due {
+            force_info_poll = false;
+            let force_restart = restart_watch_on_same_socket;
+            restart_watch_on_same_socket = false;
+
+            match info_fn() {
                 Ok(info) if !info.configured => {
+                    let was_running = state.service_running;
                     watch_gate.drop_watcher();
                     watch_handle = None;
                     socket = None;
@@ -396,6 +509,9 @@ fn run_coordinator(
                         guard.socket = None;
                         guard.root = None;
                     }
+                    if was_running {
+                        emit_event(watch_event_payload(&WatchEvent::Disconnected));
+                    }
                     next_info_poll = Some(Instant::now() + INFO_POLL_INTERVAL);
                 }
                 Ok(info) => {
@@ -403,10 +519,15 @@ fn run_coordinator(
                     state.root = info.root.filter(|r| !r.is_empty());
                     let new_sock = info.socket.filter(|s| !s.is_empty()).map(PathBuf::from);
                     let socket_changed = new_sock != socket;
-                    if socket_changed || watch_handle.is_none() || restart_watch_on_same_socket {
+                    if socket_changed || watch_handle.is_none() || force_restart {
+                        let was_running = state.service_running;
                         watch_gate.drop_watcher();
                         watch_handle = None;
                         refresh.on_watcher_reset();
+                        if was_running {
+                            state.on_disconnected();
+                            emit_event(watch_event_payload(&WatchEvent::Disconnected));
+                        }
                         socket = new_sock.clone();
                         if let Ok(mut guard) = shared.lock() {
                             guard.socket = new_sock.clone();
@@ -414,12 +535,20 @@ fn run_coordinator(
                         if let Some(sock_path) = new_sock {
                             let watch_id = watch_gate.start_watcher();
                             let tx_watch = tx.clone();
-                            watch_handle = Some(client::watch(sock_path, move |event| {
-                                let _ = tx_watch.send(CoordMsg::Watch { watch_id, event });
-                            }));
+                            watch_handle = Some(client::watch_with_config(
+                                sock_path,
+                                watch_config.clone(),
+                                move |event| {
+                                    let _ = tx_watch.send(CoordMsg::Watch { watch_id, event });
+                                },
+                            ));
                         }
                     }
-                    next_info_poll = Some(Instant::now() + INFO_POLL_INTERVAL);
+                    next_info_poll = if state.service_running {
+                        None
+                    } else {
+                        Some(Instant::now() + INFO_POLL_INTERVAL)
+                    };
                 }
                 Err(_) => {
                     if !state.configured {
@@ -428,10 +557,13 @@ fn run_coordinator(
                         refresh.on_watcher_reset();
                         socket = None;
                     }
-                    next_info_poll = Some(Instant::now() + INFO_POLL_INTERVAL);
+                    next_info_poll = if state.service_running {
+                        None
+                    } else {
+                        Some(Instant::now() + INFO_POLL_INTERVAL)
+                    };
                 }
             }
-            restart_watch_on_same_socket = false;
         }
 
         let now = Instant::now();
@@ -444,7 +576,7 @@ fn run_coordinator(
         if let Some(emitted) = throttler.push(view, now) {
             let prev_icon = last_applied_icon;
             last_applied_icon = Some(emitted.icon);
-            apply_view_on_main_thread(&app, emitted, prev_icon);
+            apply_tray(emitted, prev_icon);
         }
 
         let deadline = [
@@ -483,6 +615,7 @@ fn run_coordinator(
                 if !watch_gate.is_current(watch_id) {
                     continue;
                 }
+                emit_event(watch_event_payload(&event));
                 match event {
                     WatchEvent::Connected(snapshot) => {
                         state.service_running = true;
@@ -539,8 +672,8 @@ fn run_coordinator(
             CoordMsg::StartServiceOk => {
                 state.start_service_error = None;
                 if !state.service_running {
+                    force_info_poll = true;
                     restart_watch_on_same_socket = true;
-                    next_info_poll = Some(Instant::now());
                 }
             }
             CoordMsg::StartServiceError(err) => {
@@ -548,6 +681,14 @@ fn run_coordinator(
                     state.start_service_error = Some(err);
                 }
             }
+            CoordMsg::RefreshInfo { restart_watcher } => {
+                force_info_poll = true;
+                if restart_watcher || !state.service_running {
+                    restart_watch_on_same_socket = true;
+                }
+            }
+            #[cfg(test)]
+            CoordMsg::Shutdown => break,
         }
     }
 }
@@ -619,10 +760,11 @@ mod tests {
             assert!(listener.accept().is_err());
         });
 
-        let outcome = safe_resume(&sock_guard);
+        let outcome = safe_resume_with_payload(&sock_guard, &json!({ "cmd": "resume" }));
         match outcome {
-            ResumeOutcome::BlockedByGuard(val) => {
-                assert_eq!(val["reason"], "mass deletion guard: 50 files");
+            SafeResumeOutcome::BlockedByGuard { status, reason } => {
+                assert_eq!(status["reason"], "mass deletion guard: 50 files");
+                assert_eq!(reason, "mass deletion guard: 50 files");
             }
             other => panic!("expected BlockedByGuard, got {other:?}"),
         }
@@ -659,7 +801,176 @@ mod tests {
             writeln!(s2, r#"{{"ok":true}}"#).unwrap();
         });
 
-        assert_eq!(safe_resume(&sock_user), ResumeOutcome::Resumed);
+        assert_eq!(
+            safe_resume_with_payload(&sock_user, &json!({ "cmd": "resume" })),
+            SafeResumeOutcome::Resumed(json!({ "ok": true }))
+        );
         srv.join().unwrap();
+    }
+
+    #[test]
+    fn watch_event_payload_matches_protocol_contract() {
+        assert_eq!(
+            watch_event_payload(&WatchEvent::Connected(json!({"paused": false}))),
+            json!({"type": "connected", "status": {"paused": false}})
+        );
+        assert_eq!(
+            watch_event_payload(&WatchEvent::Disconnected),
+            json!({"type": "disconnected"})
+        );
+        assert_eq!(
+            watch_event_payload(&WatchEvent::Event(json!({"event": "cycle_started"}))),
+            json!({"type": "event", "event": {"event": "cycle_started"}})
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn coordinator_emits_events_and_switches_socket_on_refresh_while_connected() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
+        use tempfile::tempdir;
+
+        let dir = tempdir().unwrap();
+        let sock1 = dir.path().join("s1.sock");
+        let sock2 = dir.path().join("s2.sock");
+        let l1 = UnixListener::bind(&sock1).unwrap();
+        let l2 = UnixListener::bind(&sock2).unwrap();
+
+        let (s1_stop_tx, s1_stop_rx) = mpsc::channel::<()>();
+        let srv1 = thread::spawn(move || {
+            let (mut stream, _) = l1.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            writeln!(stream, r#"{{"ok":true,"subscribed":true,"protocol":1}}"#).unwrap();
+            writeln!(
+                stream,
+                r#"{{"event":"status","status":{{"node":"first","root":"/r1"}}}}"#
+            )
+            .unwrap();
+            writeln!(stream, r#"{{"event":"cycle_started"}}"#).unwrap();
+            let _ = s1_stop_rx.recv_timeout(Duration::from_secs(3));
+        });
+
+        let (s2_stop_tx, s2_stop_rx) = mpsc::channel::<()>();
+        let srv2 = thread::spawn(move || {
+            let (mut stream, _) = l2.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            writeln!(stream, r#"{{"ok":true,"subscribed":true,"protocol":1}}"#).unwrap();
+            writeln!(
+                stream,
+                r#"{{"event":"status","status":{{"node":"second","root":"/r2"}}}}"#
+            )
+            .unwrap();
+            let _ = s2_stop_rx.recv_timeout(Duration::from_secs(3));
+        });
+
+        let current_socket = Arc::new(Mutex::new(sock1.clone()));
+        let info_socket = Arc::clone(&current_socket);
+
+        let (emitted_tx, emitted_rx) = mpsc::channel::<Value>();
+        let shared = Arc::new(Mutex::new(SharedPaths::default()));
+        let (coord_tx, coord_rx) = mpsc::channel::<CoordMsg>();
+        let (refresh_tx, _refresh_rx) = mpsc::channel::<(PathBuf, RefreshToken)>();
+
+        let fast_watch = WatchConfig {
+            reconnect_delays: vec![Duration::from_millis(20)],
+            read_timeout: Duration::from_millis(50),
+            snapshot_fallback_timeout: Duration::from_millis(120),
+        };
+
+        let initial_state = TrayState::default();
+        let initial_view = model::derive(&initial_state.as_input(Instant::now()));
+        let coord_tx_bg = coord_tx.clone();
+        let shared_bg = Arc::clone(&shared);
+
+        let handle = thread::spawn(move || {
+            run_coordinator_loop(
+                initial_state,
+                initial_view,
+                shared_bg,
+                coord_tx_bg,
+                coord_rx,
+                refresh_tx,
+                fast_watch,
+                move || {
+                    let s = info_socket.lock().unwrap().to_string_lossy().into_owned();
+                    Ok(AgentInfo {
+                        version: "0.5.0".into(),
+                        configured: true,
+                        signed_in: true,
+                        autostart: false,
+                        running: true,
+                        socket: Some(s),
+                        root: Some("/r".into()),
+                        node_id: Some("n".into()),
+                        name: Some("PC".into()),
+                        hub_url: None,
+                        email: None,
+                        default_root: None,
+                    })
+                },
+                move |payload| {
+                    let _ = emitted_tx.send(payload);
+                },
+                |_view, _prev| {
+                    // Simulates tray unavailable (no-op).
+                },
+            );
+        });
+
+        let ev1 = emitted_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(
+            ev1,
+            json!({"type": "connected", "status": {"node": "first", "root": "/r1"}})
+        );
+        let ev2 = emitted_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(
+            ev2,
+            json!({"type": "event", "event": {"event": "cycle_started"}})
+        );
+
+        // Switch socket while STILL CONNECTED and notify coordinator.
+        *current_socket.lock().unwrap() = sock2.clone();
+        coord_tx
+            .send(CoordMsg::RefreshInfo {
+                restart_watcher: true,
+            })
+            .unwrap();
+
+        let ev3 = emitted_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(ev3, json!({"type": "disconnected"}));
+
+        let ev4 = emitted_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(
+            ev4,
+            json!({"type": "connected", "status": {"node": "second", "root": "/r2"}})
+        );
+
+        // Inject a stale watch event with watch_id=1 -> must be ignored by WatchGate.
+        coord_tx
+            .send(CoordMsg::Watch {
+                watch_id: 1,
+                event: WatchEvent::Event(json!({"event": "stale_from_old_watcher"})),
+            })
+            .unwrap();
+        assert!(emitted_rx.recv_timeout(Duration::from_millis(120)).is_err());
+
+        assert_eq!(
+            shared.lock().unwrap().socket.as_deref(),
+            Some(sock2.as_path())
+        );
+
+        let _ = coord_tx.send(CoordMsg::Shutdown);
+        let _ = s1_stop_tx.send(());
+        let _ = s2_stop_tx.send(());
+        handle.join().unwrap();
+        srv1.join().unwrap();
+        srv2.join().unwrap();
     }
 }
