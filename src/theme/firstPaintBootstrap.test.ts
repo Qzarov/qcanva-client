@@ -68,7 +68,7 @@ describe('synchronous first-paint theme bootstrap', () => {
       ['neon', 'ultraviolet'],
       ['toString', 'constructor'],
       ['__proto__', 'valueOf'],
-    ]) {
+    ] as const) {
       const store: Record<string, string> = {
         'qcanva:theme:v1': 'dark',
         'qcanva:palette:v1': badPalette,

@@ -128,7 +128,7 @@ const openFromKeyboard = () => {
   right: 0;
   display: grid;
   gap: 8px;
-  min-width: 300px;
+  min-width: 320px;
   max-width: calc(100vw - 24px);
   padding: 10px;
   border: 1px solid var(--ui-border);
