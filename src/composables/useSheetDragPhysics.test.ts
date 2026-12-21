@@ -187,11 +187,101 @@ describe('useSheetDragPhysics', () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(haptics).toEqual([]);
     expect(drag.phase.value).toBe('snapping');
-    expect(drag.sheetStyle.value.transition).toContain('270ms cubic-bezier(0.22, 1.2, 0.36, 1)');
+    expect(drag.sheetStyle.value.transition).toContain('280ms cubic-bezier(0.32, 0.72, 0, 1)');
 
-    vi.advanceTimersByTime(270);
+    vi.advanceTimersByTime(280);
     expect(drag.phase.value).toBe('idle');
     expect(drag.sheetStyle.value).toEqual({});
+    scope.stop();
+  });
+
+  it('settles partial drag snap-back on UiModal without re-triggering entrance animation (Item 17)', async () => {
+    stubMatchMedia(new Set([LAYOUT.canvasCompact]));
+    const wrapper = mount(UiModal, {
+      attachTo: document.body,
+      props: { label: 'Добавить' },
+      slots: { default: '<header data-sheet-handle>Добавить</header><p>Content</p>' },
+    });
+    await nextTick();
+
+    const backdropEl = wrapper.get('.ui-modal-backdrop');
+    const dialogWrap = wrapper.get('[role="dialog"]');
+    const dialogEl = dialogWrap.element as HTMLElement;
+    const handleEl = wrapper.get('[data-sheet-handle]').element as HTMLElement;
+    Object.defineProperty(dialogEl, 'offsetHeight', { value: 420, configurable: true });
+
+    // Initially entering on mount
+    expect(dialogWrap.classes()).toContain('is-sheet-entering');
+    expect(backdropEl.classes()).toContain('is-sheet-entering');
+
+    // Partial drag down (45px, below dismiss threshold of 105px)
+    dispatchTouch(handleEl, 'touchstart', [createTouch(handleEl, 180, 300)]);
+    clock += 16;
+    dispatchTouch(handleEl, 'touchmove', [createTouch(handleEl, 180, 345)]);
+    await nextTick();
+
+    expect(dialogWrap.classes()).toContain('is-sheet-dragging');
+    expect(dialogWrap.classes()).not.toContain('is-sheet-entering');
+    expect(backdropEl.classes()).not.toContain('is-sheet-entering');
+    expect(dialogEl.style.transform).toBe('translate3d(0, 45px, 0)');
+    expect(dialogEl.style.transition).toBe('none');
+
+    // Slow release -> smooth snap-back with iOS sheet curve
+    clock += 120;
+    dispatchTouch(handleEl, 'touchend', [], [createTouch(handleEl, 180, 345)]);
+    await nextTick();
+
+    expect(wrapper.emitted('close')).toBeUndefined();
+    expect(dialogEl.style.transform).toBe('translate3d(0, 0px, 0)');
+    expect(dialogEl.style.transition).toContain('280ms cubic-bezier(0.32, 0.72, 0, 1)');
+
+    // After snap-back settles, is-sheet-dragging is removed, transform clears,
+    // and is-sheet-entering stays permanently absent (zero secondary enter jump).
+    vi.advanceTimersByTime(280);
+    await nextTick();
+    expect(dialogWrap.classes()).not.toContain('is-sheet-dragging');
+    expect(dialogWrap.classes()).not.toContain('is-sheet-entering');
+    expect(dialogWrap.attributes('data-sheet-dragged')).toBe('');
+    expect(dialogEl.style.transform).toBe('');
+    wrapper.unmount();
+  });
+
+  it('settles snapping immediately on transform transitionend and handles mid-snap touch interruption cleanly', () => {
+    const el = document.createElement('div');
+    Object.defineProperty(el, 'offsetHeight', { value: 400, configurable: true });
+    document.body.appendChild(el);
+
+    const onClose = vi.fn();
+    const scope = effectScope();
+    const drag = scope.run(() =>
+      useSheetDragPhysics({ sheetEl: ref(el), enabled: ref(true), onClose }),
+    )!;
+
+    dispatchTouch(el, 'touchstart', [createTouch(el, 150, 200)]);
+    clock += 16;
+    dispatchTouch(el, 'touchmove', [createTouch(el, 150, 240)]);
+    clock += 120;
+    dispatchTouch(el, 'touchend', [], [createTouch(el, 150, 240)]);
+    expect(drag.phase.value).toBe('snapping');
+
+    // transitionend on transform settles immediately without waiting for timer
+    const te = new Event('transitionend', { bubbles: true });
+    Object.defineProperty(te, 'propertyName', { value: 'transform' });
+    el.dispatchEvent(te);
+    expect(drag.phase.value).toBe('idle');
+
+    // Start another partial drag, release into snapping, then interrupt with a quick tap
+    dispatchTouch(el, 'touchstart', [createTouch(el, 150, 200)]);
+    clock += 16;
+    dispatchTouch(el, 'touchmove', [createTouch(el, 150, 235)]);
+    clock += 120;
+    dispatchTouch(el, 'touchend', [], [createTouch(el, 150, 235)]);
+    expect(drag.phase.value).toBe('snapping');
+
+    dispatchTouch(el, 'touchstart', [createTouch(el, 150, 200)]);
+    dispatchTouch(el, 'touchend', [], [createTouch(el, 150, 200)]);
+    expect(drag.phase.value).toBe('idle');
+    expect(onClose).not.toHaveBeenCalled();
     scope.stop();
   });
 

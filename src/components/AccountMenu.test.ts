@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { mount } from '@vue/test-utils';
+import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearToken } from '../api/client';
 import AccountMenu from './AccountMenu.vue';
 import { useWinterTheme } from '../composables/useWinterTheme';
 import { useTheme } from '../composables/useTheme';
 import { useI18n } from '../composables/useI18n';
+import { runBackHandlers } from '../composables/useBackHandler';
 
 const push = vi.fn();
 const resetPlugins = vi.hoisted(() => vi.fn());
@@ -17,6 +18,8 @@ vi.mock('../api/client', () => ({
 vi.mock('../composables/usePlugins', () => ({
   usePlugins: () => ({ reset: resetPlugins }),
 }));
+
+enableAutoUnmount(afterEach);
 
 describe('AccountMenu', () => {
   beforeEach(() => {
@@ -203,5 +206,24 @@ describe('AccountMenu', () => {
     expect(useTheme().accent.value).toBe('teal');
     expect(document.documentElement.dataset.accent).toBe('teal');
     expect(wrapper.findAll('[role="radio"]')).toHaveLength(3);
+  });
+
+  it('closes on Android Back via LIFO back handler when open and ignores Back when closed', async () => {
+    const wrapper = mount(AccountMenu, {
+      props: { placement: 'sidebar', glass: true },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+
+    expect(runBackHandlers()).toBe(false);
+
+    await wrapper.get('[data-account-menu-trigger]').trigger('click');
+    expect(wrapper.find('[data-account-menu]').exists()).toBe(true);
+
+    expect(runBackHandlers()).toBe(true);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('[data-account-menu]').exists()).toBe(false);
+    expect(runBackHandlers()).toBe(false);
+
+    wrapper.unmount();
   });
 });

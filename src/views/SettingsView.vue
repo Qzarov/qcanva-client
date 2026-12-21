@@ -248,6 +248,9 @@ watch(section, (value) => {
   gap: 12px;
   padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px));
   padding-top: max(12px, env(safe-area-inset-top, 0px));
+  background: var(--ui-glass-tint), color-mix(in srgb, var(--ui-page) 88%, transparent);
+  backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.2);
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.2);
   border-bottom: 1px solid var(--ui-glass-border);
 }
 .settings-topbar h1 { flex: 1; margin: 0; font-size: 18px; }
@@ -353,6 +356,8 @@ watch(section, (value) => {
 
 @media (max-width: 760px) {
   .settings-back { min-width: 44px; min-height: 44px; }
+  .settings-segments button,
+  .settings-theme :deep(.theme-selector-option) { min-height: 44px; }
   .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 14px; }
   /* The sections become a horizontally scrollable glass pill bar across the top. */
   .settings-nav {
@@ -374,5 +379,9 @@ watch(section, (value) => {
   .settings-nav-short { display: inline; white-space: nowrap; }
   .settings-card { padding: 16px; }
   .settings-intro h2 { font-size: 20px; }
+}
+@media (pointer: coarse) {
+  .settings-segments button,
+  .settings-theme :deep(.theme-selector-option) { min-height: 44px; }
 }
 </style>

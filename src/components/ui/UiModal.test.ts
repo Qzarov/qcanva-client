@@ -161,4 +161,19 @@ describe('UiModal', () => {
     expect(warnSpy).not.toHaveBeenCalled();
     warnSpy.mockRestore();
   });
+
+  it('clears one-shot is-sheet-entering class after animationend so entrance animation cannot replay', async () => {
+    const wrapper = mountModal();
+    const dialog = wrapper.get('.ui-modal');
+    const backdrop = wrapper.get('.ui-modal-backdrop');
+
+    expect(dialog.classes()).toContain('is-sheet-entering');
+    expect(backdrop.classes()).toContain('is-sheet-entering');
+
+    dialog.element.dispatchEvent(new Event('animationend', { bubbles: true }));
+    await nextTick();
+
+    expect(dialog.classes()).not.toContain('is-sheet-entering');
+    expect(backdrop.classes()).not.toContain('is-sheet-entering');
+  });
 });

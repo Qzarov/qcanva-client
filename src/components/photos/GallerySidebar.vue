@@ -2451,14 +2451,14 @@ onBeforeUnmount(() => {
 .gs {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 6px 8px 16px;
+  gap: 3px;
+  padding: 8px 8px 18px;
   color: var(--ui-text);
-  font-size: 13px;
+  font-size: 14.5px;
 }
 .gs-section-label {
-  padding: 10px 8px 4px;
-  font-size: 11px;
+  padding: 12px 8px 5px;
+  font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2491,19 +2491,20 @@ onBeforeUnmount(() => {
 .gs-list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 3px;
 }
 .gs-row,
 .gs-row-wrap {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
   width: 100%;
-  min-height: 29px;
-  height: 30px;
+  min-height: 36px;
+  height: auto;
   box-sizing: border-box;
-  border-radius: 7px;
-  font-size: 12.5px;
+  border-radius: 9px;
+  font-size: 14.5px;
+  line-height: 1.35;
   transition: background 0.1s ease, border-color 0.1s ease, color 0.1s ease, box-shadow 0.1s ease;
 }
 .gs-row {
@@ -2511,13 +2512,13 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--ui-text-secondary);
   font: inherit;
-  padding: 4px 8px;
+  padding: 6px 8px;
   text-align: left;
   cursor: pointer;
   min-width: 0;
 }
 .gs-row-wrap {
-  padding: 0 6px;
+  padding: 4px 6px;
   border: 1px solid transparent;
   color: var(--ui-text-secondary);
   cursor: pointer;
@@ -2678,7 +2679,7 @@ onBeforeUnmount(() => {
   box-shadow: none !important;
 }
 .gs-file-row {
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--ui-text-muted);
 }
 .gs-group-btn {
@@ -2771,5 +2772,35 @@ onBeforeUnmount(() => {
   height: 1px;
   background: var(--ui-glass-border);
   margin: 3px 4px;
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .gs-list {
+    gap: 4px;
+  }
+  .gs-row,
+  .gs-row-wrap {
+    min-height: 44px;
+    font-size: 15.5px;
+    gap: 8px;
+  }
+  .gs-row {
+    padding: 9px 10px;
+  }
+  .gs-row-wrap {
+    padding: 6px 8px;
+  }
+  .gs-file-row {
+    font-size: 14.5px;
+  }
+  .gs-caret-btn,
+  .gs-caret-spacer {
+    width: 24px;
+    height: 24px;
+  }
+  .gs-share-btn,
+  .gs-more-btn {
+    width: 30px;
+    height: 30px;
+  }
 }
 </style>
