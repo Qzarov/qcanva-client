@@ -32,6 +32,8 @@ const DEVICES_POLL_MS = 10_000;
 const STORAGE_MAP_POLL_MS = 30_000;
 const STORAGE_MAP_STALE_MS = 60_000;
 const QUEUE_REQUEST_TIMEOUT_MS = 15_000;
+/** A place whose PUT outcome is unknown does not count as a copy for this long. */
+const PLACE_UNSETTLED_MS = 60_000;
 const POST_CHANGE_DELAYS_MS = [2_000, 10_000] as const;
 const MODE_RANK: Record<DriveStorageMode, number> = { none: 0, on_demand: 1, full: 2 };
 
@@ -174,6 +176,7 @@ function createStorageControlRuntime() {
 
   let devicesError: string | null = null;
   const policyErrors = new Map<string, string>();
+  const unsettledUntil = new Map<string, number>();
 
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   const postChangeTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -297,6 +300,7 @@ function createStorageControlRuntime() {
     policyInFlight.clear();
     devicesError = null;
     policyErrors.clear();
+    unsettledUntil.clear();
     globalReleaseQueue = null;
     deviceQueues.clear();
     pendingModeByKey.clear();
@@ -457,10 +461,12 @@ function createStorageControlRuntime() {
     return p;
   }
 
-  async function fetchFreshStorageMap(myEpoch: number): Promise<void> {
-    if (storageMapMissing) return;
-    // Start our own request directly without awaiting a possibly hung background poll;
-    // bumping storageMapGen ensures any hung older background answer is ignored later.
+  /**
+   * Requests a map for this release and returns exactly what this request received, or null
+   * when it failed, timed out, was answered 404 or the account changed. Never the previous map.
+   */
+  async function fetchFreshStorageMap(myEpoch: number): Promise<DriveStorageMap | null> {
+    if (storageMapMissing) return null;
     const gen = ++storageMapGen;
     try {
       const map = await withTimeout(
@@ -468,7 +474,7 @@ function createStorageControlRuntime() {
         QUEUE_REQUEST_TIMEOUT_MS,
         'Timed out fetching storage map',
       );
-      if (myEpoch !== accountEpoch) return;
+      if (myEpoch !== accountEpoch) return null;
       if (gen === storageMapGen) {
         const now = Date.now();
         nowRef.value = now;
@@ -478,8 +484,9 @@ function createStorageControlRuntime() {
         dirtyAfterReleaseRef.value = false;
         syncErrorRef();
       }
+      return map;
     } catch (err) {
-      if (myEpoch !== accountEpoch) return;
+      if (myEpoch !== accountEpoch) return null;
       if (err instanceof ApiError && err.status === 404) {
         storageMapMissing = true;
         storageMapRef.value = null;
@@ -493,45 +500,80 @@ function createStorageControlRuntime() {
         storageMapErrorRef.value = errorMessage(err);
         syncErrorRef();
       }
+      return null;
     }
   }
 
-  async function refreshCountingBackupPolicies(
-    row: StorageRow,
-    placeId: string,
-    myEpoch: number,
-  ): Promise<void> {
-    const targetPlace = row.places[placeId];
-    if (!targetPlace || (targetPlace.haveFiles ?? 0) <= 0 || (targetPlace.onlyHereFiles ?? 0) > 0) return;
-    if ((row.places[HUB_PLACE_ID]?.haveFiles ?? 0) >= row.files) return;
-    const backupIds: string[] = [];
-    for (const [id, place] of Object.entries(row.places)) {
-      if (id === placeId || id === HUB_PLACE_ID) continue;
-      if ((place.haveFiles ?? 0) > 0 && isCountingPlace(id, place)) backupIds.push(id);
-    }
-    if (backupIds.length === 0) return;
+  function buildRowsWith(
+    map: DriveStorageMap,
+    policies: Readonly<Record<string, DriveDevicePolicy | null>>,
+    failed: ReadonlySet<string>,
+  ): StorageRow[] {
+    return buildMatrix({
+      storageMap: map,
+      storageMapFresh: true,
+      safetyFolders: safetyFoldersRef.value,
+      devices: ownDevices.value,
+      policies,
+      failedPolicyIds: failed,
+      releasingKeys: releasingKeysRef.value,
+      now: Date.now(),
+    });
+  }
 
+  /**
+   * The view of one release: its own map and its own policy reads. Only places whose policy
+   * was read inside this release (and applied here) can count as copies; nothing else overrides it.
+   */
+  async function buildReleaseRow(
+    rowId: string,
+    placeId: string,
+    map: DriveStorageMap,
+    myEpoch: number,
+  ): Promise<StorageRow | null> {
+    const failed = new Set<string>(policyErrors.keys());
+    const nowMs = Date.now();
+    const unsettled = new Set<string>();
+    for (const [id, until] of unsettledUntil) if (until > nowMs) unsettled.add(id);
+    for (const id of unsettled) failed.add(id);
+    const policies: Record<string, DriveDevicePolicy | null> = { ...policiesRef.value };
+
+    const first = buildRowsWith(map, policies, failed).find((r) => r.id === rowId) ?? null;
+    if (!first) return null;
+    const target = first.places[placeId];
+    const needReread =
+      target !== undefined &&
+      (target.haveFiles ?? 0) > 0 &&
+      (target.onlyHereFiles ?? 0) === 0 &&
+      (first.places[HUB_PLACE_ID]?.haveFiles ?? 0) < first.files;
+    if (!needReread) return first;
+
+    const backupIds = Object.entries(first.places)
+      .filter(([id, place]) => id !== placeId && id !== HUB_PLACE_ID && (place.haveFiles ?? 0) > 0 && isCountingPlace(id, place))
+      .map(([id]) => id);
     await Promise.all(
       backupIds.map(async (devId) => {
-        const gen = (policyGen.get(devId) ?? 0) + 1;
-        policyGen.set(devId, gen);
         try {
           const policy = await withTimeout(
             driveApi.getDevicePolicy(devId),
             QUEUE_REQUEST_TIMEOUT_MS,
             'Timed out reading backup device policy',
           );
-          if (myEpoch !== accountEpoch || policyGen.get(devId) !== gen) return;
-          policiesRef.value = { ...policiesRef.value, [devId]: policy };
+          if (myEpoch !== accountEpoch) return;
+          policies[devId] = policy;
+          if (!unsettled.has(devId)) failed.delete(devId);
+          // Shared state gets the answer too; this release keeps its own view regardless.
+          setLocalPolicy(devId, policy);
           policyErrors.delete(devId);
-          syncErrorRef();
         } catch (err) {
-          if (myEpoch !== accountEpoch || policyGen.get(devId) !== gen) return;
-          policyErrors.set(devId, errorMessage(err));
-          syncErrorRef();
+          failed.add(devId);
+          if (myEpoch === accountEpoch) policyErrors.set(devId, errorMessage(err));
         }
       }),
     );
+    if (myEpoch !== accountEpoch) return null;
+    syncErrorRef();
+    return buildRowsWith(map, policies, failed).find((r) => r.id === rowId) ?? null;
   }
 
   function fetchQuota(myEpoch: number): Promise<void> {
@@ -678,21 +720,29 @@ function createStorageControlRuntime() {
       if (pendingEntry) pendingEntry.resolvedExpected = expectedMode;
 
       const isRelease = MODE_RANK[nextMode] < MODE_RANK[expectedMode];
-      if (isRelease) {
-        await fetchFreshStorageMap(myEpoch);
-        if (myEpoch !== accountEpoch) throw new StorageControlError('account_changed', 'Account changed');
-        const preRow = rows.value.find((r) => r.id === rowId);
-        if (preRow && storageMapFresh.value) {
-          await refreshCountingBackupPolicies(preRow, placeId, myEpoch);
-          if (myEpoch !== accountEpoch) throw new StorageControlError('account_changed', 'Account changed');
-        }
-      }
 
-      const latestRow = rows.value.find((r) => r.id === rowId);
+      let latestRow: StorageRow | null | undefined;
+      if (isRelease) {
+        // The release judges only on data it confirmed itself: its own map and its own policy reads.
+        const map = await fetchFreshStorageMap(myEpoch);
+        if (myEpoch !== accountEpoch) throw new StorageControlError('account_changed', 'Account changed');
+        if (map) {
+          latestRow = await buildReleaseRow(rowId, placeId, map, myEpoch);
+          if (myEpoch !== accountEpoch) throw new StorageControlError('account_changed', 'Account changed');
+        } else {
+          if (!confirmed) {
+            throw new StorageControlError('unknown_copies', 'Cannot verify remaining copies without a fresh storage map');
+          }
+          latestRow = rows.value.find((r) => r.id === rowId);
+        }
+      } else {
+        latestRow = rows.value.find((r) => r.id === rowId);
+      }
       if (!latestRow) throw new StorageControlError('unknown_target', 'Unknown storage row');
       const target = rowTarget(latestRow);
 
       if (isRelease) {
+        // `warn` (copies only on offline devices) is a matter of the screen: it asks before the call.
         const check = canRelease(latestRow, placeId);
         if (check.ok === false && check.why === 'last_copy') {
           throw new StorageControlError('last_copy', 'Cannot release: no other reliable copy exists');
@@ -710,10 +760,15 @@ function createStorageControlRuntime() {
           'Timed out reading device policy',
         );
       } catch (err) {
-        if (err instanceof QueueTimeoutError) {
+        // A raise never loses files: build it on the last known policy when the read fails.
+        const lastKnown = policiesRef.value[placeId];
+        if (!isRelease && lastKnown) {
+          freshPolicy = lastKnown;
+        } else if (err instanceof QueueTimeoutError) {
           throw new StorageControlError('unknown_copies', err.message);
+        } else {
+          throw err;
         }
-        throw err;
       }
       if (myEpoch !== accountEpoch) throw new StorageControlError('account_changed', 'Account changed');
 
@@ -737,13 +792,28 @@ function createStorageControlRuntime() {
           'Timed out saving device policy',
         );
       } catch (err) {
-        if (myEpoch === accountEpoch) setLocalPolicy(placeId, freshPolicy);
+        if (myEpoch === accountEpoch) {
+          const rejected = err instanceof ApiError && err.status >= 400 && err.status < 500;
+          if (rejected) {
+            setLocalPolicy(placeId, freshPolicy);
+          } else if (isRelease) {
+            // Timeout, network error or 5xx: the PUT may still land. Keep the place non-counting
+            // until a later successful policy read shows its real mode.
+            unsettledUntil.set(placeId, Date.now() + PLACE_UNSETTLED_MS);
+            policyErrors.set(placeId, errorMessage(err));
+            syncErrorRef();
+            dirtyAfterReleaseRef.value = true;
+          } else {
+            setLocalPolicy(placeId, freshPolicy);
+          }
+        }
         throw err;
       }
       if (myEpoch !== accountEpoch) throw new StorageControlError('account_changed', 'Account changed');
 
       setLocalPolicy(placeId, savedPolicy);
       policyErrors.delete(placeId);
+      unsettledUntil.delete(placeId);
       syncErrorRef();
       if (isRelease) dirtyAfterReleaseRef.value = true;
       schedulePostChangeStorageMap(myEpoch);
@@ -783,13 +853,17 @@ function createStorageControlRuntime() {
     if (!row) throw new StorageControlError('unknown_target', 'Unknown storage row');
     const place = row.places[placeId];
     if (!place) throw new StorageControlError('unknown_target', 'Unknown place');
-    if (!place.known || place.mode === null) throw new StorageControlError('policy_unknown', 'Device policy is unknown');
+    // Policy failed to load: a raise is still allowed (it never loses files); a release is not.
+    const shownMode: DriveStorageMode = place.mode ?? 'none';
+    if ((!place.known || place.mode === null) && MODE_RANK[mode] <= MODE_RANK[shownMode]) {
+      throw new StorageControlError('policy_unknown', 'Device policy is unknown');
+    }
 
     const myEpoch = accountEpoch;
     const key = `${placeId}:${rowId}`;
     const predecessor = pendingModeByKey.get(key) ?? null;
-    const baseMode = predecessor ? predecessor.baseMode : place.mode;
-    const optimisticExpected = predecessor ? predecessor.targetMode : place.mode;
+    const baseMode = predecessor ? predecessor.baseMode : shownMode;
+    const optimisticExpected = predecessor ? predecessor.targetMode : shownMode;
     const mightRelease = MODE_RANK[mode] < MODE_RANK[optimisticExpected] || MODE_RANK[mode] < MODE_RANK[baseMode];
 
     const entry: PendingModeEntry = {
