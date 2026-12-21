@@ -173,7 +173,7 @@ describe('PrioritySortBar', () => {
       })),
     });
     try {
-      const w = setup({ iconOnly: true });
+      const w = setup({ iconOnly: true, sort: ['name', 'date'] });
       const pill = w.get('[data-testid="sort-pill"]');
       expect(pill.classes()).toContain('is-icon-only');
 
@@ -183,6 +183,12 @@ describe('PrioritySortBar', () => {
       expect(sheet!.classList.contains('is-sheet')).toBe(true);
       expect(sheet!.querySelector('[data-sheet-handle]')).not.toBeNull();
       expect(document.body.querySelector('[data-testid="sort-sheet-backdrop"]')).not.toBeNull();
+      // Active reorderable rows disable sheet drag-to-dismiss so downward reorder never fights sheet close
+      expect(sheet!.querySelector('[data-testid="sort-row-name"]')?.hasAttribute('data-no-sheet-drag')).toBe(true);
+      expect(sheet!.querySelector('[data-testid="sort-row-size"]')?.hasAttribute('data-no-sheet-drag')).toBe(false);
+      // Touch-friendly hint (no desktop LMB wording)
+      expect(sheet!.textContent).toContain('Drag rows to reorder');
+      expect(sheet!.textContent).not.toContain('ЛКМ');
 
       expect(runBackHandlers()).toBe(true);
       await nextTick();

@@ -2299,6 +2299,7 @@ defineExpose({
   .s2-icon,
   .s2-clear-btn,
   .s2-filter-btn,
+  .s2-mobile-trigger,
   .s2-soft-btn,
   .s2-scope-opt,
   .s2-pop-fade-enter-active,

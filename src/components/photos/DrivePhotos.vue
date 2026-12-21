@@ -10,7 +10,11 @@
     <!-- macOS Photos Topbar (NO < ↑ arrows) -->
     <header
       class="dp-top"
-      :class="{ 'is-hidden': isTopChromeHidden, 'is-mobile-search-expanded': mobileSearchExpanded }"
+      :class="{
+        'is-hidden': isTopChromeHidden,
+        'is-mobile-search-expanded': mobileSearchExpanded,
+        'has-scope-crumb': Boolean(effectiveAlbumId || isYandexMode || selectedPeople.length),
+      }"
       data-testid="gallery-topbar"
       @pointerdown="revealTopChrome"
       @click="revealTopChrome"
@@ -5619,6 +5623,9 @@ onBeforeUnmount(() => {
     transform: none;
     margin: 0 auto;
     flex: 0 0 auto;
+  }
+  .dp-top.has-scope-crumb .dp-top-center {
+    display: none;
   }
   .dp-crumb-pill {
     max-width: 82px;

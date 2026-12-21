@@ -137,14 +137,23 @@ const sheetDrag = useSheetDragPhysics({
   },
 });
 
+function onDocumentKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || !props.open || !isSheetMode.value) return;
+  event.preventDefault();
+  event.stopPropagation();
+  emit('toggle');
+}
+
 let unregisterBack: (() => void) | null = null;
 watch(() => props.open && isSheetMode.value, (active, _, onCleanup) => {
   unregisterBack?.();
   unregisterBack = null;
+  document.removeEventListener('keydown', onDocumentKeydown, true);
   if (!active) {
     sheetDrag.reset();
     return;
   }
+  document.addEventListener('keydown', onDocumentKeydown, true);
   const unregister = registerBackHandler(() => {
     if (props.open) {
       emit('toggle');
@@ -154,12 +163,14 @@ watch(() => props.open && isSheetMode.value, (active, _, onCleanup) => {
   });
   unregisterBack = unregister;
   onCleanup(() => {
+    document.removeEventListener('keydown', onDocumentKeydown, true);
     unregister();
     if (unregisterBack === unregister) unregisterBack = null;
   });
 }, { immediate: true });
 
 onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onDocumentKeydown, true);
   sheetDrag.reset();
   unregisterBack?.();
   unregisterBack = null;

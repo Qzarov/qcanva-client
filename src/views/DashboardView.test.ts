@@ -335,13 +335,14 @@ describe('dashboard sidebar navigation', () => {
     await flushPromises();
 
     expect(wrapper.get('[data-recent-layout]').classes()).toContain('dashboard-recents-grid');
-    expect(wrapper.get('[data-headroom-bar] [data-view-toggle="grid"]').attributes('aria-pressed')).toBe('true');
+    expect(wrapper.get('[data-headroom-bar] [data-explorer-view-toggle]').attributes('data-current-view-mode')).toBe('grid');
     expect(wrapper.get('.dashboard-recent-card').text()).toContain('MVP board');
 
     await wrapper.get('[data-headroom-bar] [data-view-toggle="table"]').trigger('click');
 
     expect(wrapper.find('[data-explorer-table]').exists()).toBe(true);
-    expect(wrapper.get('[data-headroom-bar] [data-view-toggle="table"]').attributes('aria-pressed')).toBe('true');
+    expect(wrapper.get('[data-headroom-bar] [data-explorer-view-toggle]').attributes('data-current-view-mode')).toBe('table');
+    expect(wrapper.get('[data-headroom-bar] [data-explorer-view-toggle]').attributes('aria-pressed')).toBe('true');
     expect(localStorage.getItem('qcanva:dashboard-recents-view:v1')).toBe('list');
     expect(localStorage.getItem('qspace:viewMode')).toBe('table');
 
@@ -355,7 +356,8 @@ describe('dashboard sidebar navigation', () => {
     const wrapper = mountDashboard();
     await flushPromises();
 
-    expect(wrapper.get('[data-headroom-bar] [data-view-toggle="table"]').attributes('aria-pressed')).toBe('true');
+    expect(wrapper.get('[data-headroom-bar] [data-explorer-view-toggle]').attributes('data-current-view-mode')).toBe('table');
+    expect(wrapper.get('[data-headroom-bar] [data-explorer-view-toggle]').attributes('aria-pressed')).toBe('true');
     expect((wrapper.vm as any).recentViewMode).toBe('list');
   });
 
@@ -1193,7 +1195,8 @@ describe('dashboard sidebar navigation', () => {
     expect(shell().classes()).not.toContain('dashboard-list-view');
     expect(wrapper.find('[data-dashboard-view="folder"] [data-explorer-table]').exists()).toBe(true);
     expect(wrapper.find('[data-dashboard-view="folder"] .folder-view-toggle').exists()).toBe(false);
-    expect(wrapper.get('[data-headroom-bar] [data-view-toggle="table"]').attributes('aria-pressed')).toBe('true');
+    expect(wrapper.get('[data-headroom-bar] [data-explorer-view-toggle]').attributes('data-current-view-mode')).toBe('table');
+    expect(wrapper.get('[data-headroom-bar] [data-explorer-view-toggle]').attributes('aria-pressed')).toBe('true');
     await wrapper.get('[data-headroom-bar] [data-view-toggle="grid"]').trigger('click');
     expect(shell().classes()).not.toContain('dashboard-list-view');
     expect(localStorage.getItem('qcanva:dashboard-recents-view:v1')).toBe('grid');

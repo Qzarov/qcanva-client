@@ -88,9 +88,13 @@ const { isCoarse } = useTouchDevice();
 const isSheetMode = computed(() => isMobileViewport.value || isCoarse.value);
 
 const isRu = computed(() => locale.value === 'ru');
-const hintText = computed(
-  () => props.hint ?? (isRu.value ? 'Приоритет — перетащите строки ЛКМ' : 'Drag rows to reorder priority'),
-);
+const hintText = computed(() => {
+  if (props.hint) return props.hint;
+  if (isSheetMode.value) {
+    return isRu.value ? 'Удерживайте и перетащите строки' : 'Drag rows to reorder';
+  }
+  return isRu.value ? 'Приоритет — перетащите строки ЛКМ' : 'Drag rows to reorder priority';
+});
 const inGroupText = computed(() => (isRu.value ? 'в группе' : 'in group'));
 
 type Row = {
@@ -506,6 +510,7 @@ onBeforeUnmount(() => {
                   :style="rowStyle(row)"
                   :data-testid="`sort-row-${row.key}`"
                   :data-sort-row="row.key"
+                  :data-no-sheet-drag="isSheetMode && row.on && activeKeys.length >= 2 ? '' : undefined"
                   :aria-disabled="row.disabled ? 'true' : undefined"
                   :title="row.disabled ? row.def.disabledTitle : undefined"
                   @pointerdown="onRowPointerDown($event, row)"
@@ -1089,7 +1094,11 @@ onBeforeUnmount(() => {
   .pvb-row-dir svg,
   .pvb-seg button,
   .pvb-pop-enter-active,
-  .pvb-pop-leave-active {
+  .pvb-pop-leave-active,
+  .pvb-sheet-enter-active,
+  .pvb-sheet-leave-active,
+  .pvb-scrim-enter-active,
+  .pvb-scrim-leave-active {
     transition-duration: 0.01ms;
   }
   .pvb-ord-badge {
