@@ -1,4 +1,4 @@
-> Сверено с `feat/t017-desktop-shell` @ dc49ee6, 2026-12-21.
+> Сверено с `feat/t017-desktop-ui`, 2026-12-22.
 
 # Десктопная оболочка Q Space (Tauri 2, Linux)
 
@@ -100,7 +100,17 @@
 
 ---
 
-## 5. Разработка и сборка на Linux
+## 5. Клиентский мост и состояние компьютера (`src/desktop/`)
+
+Веб-клиент общается с оболочкой исключительно через `src/desktop/`:
+
+- **`src/desktop/bridge.ts`** — единый мост (`bridge.{info, setup, service, request, pickFolder, openFolder, autostartGet, autostartSet, disk, resumeConfirmed, restoreMissing, logout, onAgentEvent}`), проверка `isDesktop()` (`'__TAURI_INTERNALS__' in window`, `false` в браузере и на Android/Capacitor) и флаг `isStorageControlEnabled()` (`VITE_QSPACE_STORAGE_CONTROL_ENABLED === '1'`). Зависимость `@tauri-apps/api` импортируется динамически только после `isDesktop()` и не попадает в стартовый веб-бандл. Ошибки всех команд приводятся к `DesktopError { code, message, files? }` без потери `code` и без утечки `userToken`.
+- **`src/desktop/useLocalNode.ts`** — модульный синглтон состояния этого компьютера (`state`, `info`, `disk`, `pause`, `nodeId`, `features`, `progress`, `refresh()`). Приоритет состояний: `unavailable` > `agent_missing` > `agent_too_old` > `not_connected` > `wrong_account` > `service_stopped` > `guard_stop` > `paused` > `offline` > `syncing` > `synced`. Все компоненты на странице делят одну подписку на `qspace://agent` и один таймер опроса диска (запускаются первым потребителем и останавливаются при размонтировании последнего); серии событий схлопываются в не более чем один последующий запрос `status`, а при `disconnected` устаревший статус сбрасывается и перечитывается заново. Проверка `wrong_account` требует совпадения нормализованного `hub_url` с `hubUrlFromApiBase(API_BASE)` и наличия `node_id` в списке устройств текущего аккаунта (ошибка загрузки списка устройств считается неизвестным состоянием, а не чужим аккаунтом).
+- **`src/desktop/startRedirect.ts`** — `desktopStartRedirect`, подключаемый в `src/main.ts` при `isDesktop()`: перенаправляет только `landing` на `dashboard` (если пользователь вошёл) или `login` (если не вошёл), не затрагивая `/s/:token`, `/register`, `/login` и прочие маршруты.
+
+---
+
+## 6. Разработка и сборка на Linux
 
 ### Системные зависимости (Debian / Ubuntu)
 ```bash
@@ -108,7 +118,10 @@ sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appi
 ```
 
 ### Команды
-- Запуск в режиме разработки (поднимает `npm run dev` на `http://localhost:5173` и десктопную оболочку):
+- Скрипты фронтенда для оболочки (в `src-tauri/tauri.conf.json` прописаны в `beforeDevCommand` / `beforeBuildCommand`; флаг `VITE_QSPACE_STORAGE_CONTROL_ENABLED=1` включён только в них и не попадает в обычный `npm run build`):
+  - `npm run dev:desktop` — `VITE_QSPACE_STORAGE_CONTROL_ENABLED=1 vite`
+  - `npm run build:desktop` — `vue-tsc -b && VITE_QSPACE_STORAGE_CONTROL_ENABLED=1 vite build`
+- Запуск в режиме разработки (поднимает `npm run dev:desktop` на `http://localhost:5173` и десктопную оболочку):
   ```bash
   npm run desktop:dev
   ```
