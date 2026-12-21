@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
     nodeId: null as Ref<string | null> | null,
     features: null as Ref<string[]> | null,
     progress: null as Ref<LocalNodeProgress> | null,
+    statusKnown: undefined as Ref<boolean> | undefined,
   },
 }));
 
@@ -67,6 +68,7 @@ vi.mock('../desktop/useLocalNode', () => ({
     nodeId: mocks.localNode.nodeId,
     features: mocks.localNode.features,
     progress: mocks.localNode.progress,
+    statusKnown: mocks.localNode.statusKnown,
     refresh: vi.fn(),
   }),
 }));
@@ -568,14 +570,62 @@ describe('useStorageControl', () => {
     expect(work().places.d1?.online).toBe(true);
     expect(work().places.d1?.state).toBe('loading');
 
-    for (const state of ['synced', 'running'] as const) {
-      mocks.localNode.state.value = state as LocalNodeState;
-      expect(work().places.d1?.state).toBe('loading');
-    }
+    mocks.localNode.state.value = 'synced';
+    expect(work().places.d1?.state).toBe('loading');
     // The service is stopped: queued, whatever the hub's lastSeen says.
     mocks.localNode.state.value = 'service_stopped';
     expect(ctrl.places.value.find((p) => p.id === 'd1')?.online).toBe(false);
     expect(work().places.d1?.state).toBe('queued');
+  });
+
+  it('«syncing» before the first status does not count as online; a paused service is paused, not online', async () => {
+    mocks.isDesktop.mockReturnValue(true);
+    mocks.localNode.ownership = ref<LocalNodeOwnership>('own');
+    mocks.localNode.nodeId = ref<string | null>('d1');
+    mocks.localNode.state = ref<LocalNodeState>('syncing');
+    mocks.localNode.statusKnown = ref(false);
+    mocks.listDevices.mockResolvedValue([makeDevice({ id: 'd1', name: 'Laptop' })]);
+    const { ctrl } = mountControl();
+    await flushMicrotasks();
+    const me = () => ctrl.places.value.find((p) => p.id === 'd1')!;
+    expect(me().online).toBe(false);
+    mocks.localNode.statusKnown.value = true;
+    expect(me().online).toBe(true);
+    expect(me().paused).toBeUndefined();
+    mocks.localNode.state.value = 'paused';
+    expect(me().online).toBe(false);
+    expect(me().paused).toBe(true);
+    mocks.localNode.statusKnown = undefined;
+  });
+
+  it('the local state decides whether this computer is a copy that can be counted on in canRelease', async () => {
+    mocks.isDesktop.mockReturnValue(true);
+    mocks.localNode.ownership = ref<LocalNodeOwnership>('own');
+    mocks.localNode.nodeId = ref<string | null>('d1');
+    mocks.localNode.state = ref<LocalNodeState>('synced');
+    const old = new Date(Date.now() - 3_600_000).toISOString();
+    mocks.listDevices.mockResolvedValue([
+      makeDevice({ id: 'd1', name: 'Laptop', lastSeenAt: old }),
+      makeDevice({ id: 'd2', name: 'Phone', kind: 'phone' }),
+    ]);
+    // The hub holds nothing of «Work»: the only other copy is on this computer.
+    mocks.getStorageMap.mockResolvedValue(makeStorageMap({
+      folders: [
+        { folderId: 'work', name: 'Work', files: 4, bytes: 400, onHubFiles: 0, onHubBytes: 0, singleCopyFiles: 0, unsafeFiles: 0,
+          devices: [{ nodeId: 'd1', files: 4, bytes: 400, onlyHereFiles: 0 }, { nodeId: 'd2', files: 4, bytes: 400, onlyHereFiles: 0 }] },
+      ],
+    }));
+    const { ctrl } = mountControl();
+    await flushMicrotasks();
+    const work = () => ctrl.rows.value.find((r) => r.name === 'Work')!;
+    // The service runs: this computer is a live full copy, releasing the phone is fine.
+    expect(canRelease(work(), 'd2')).toEqual({ ok: true });
+    // It stops: the same copy is now on a switched-off device, so the screen asks first.
+    mocks.localNode.state.value = 'service_stopped';
+    expect(canRelease(work(), 'd2')).toEqual({ ok: 'warn', offline: ['Laptop'] });
+    // Paused counts as not online as well.
+    mocks.localNode.state.value = 'paused';
+    expect(canRelease(work(), 'd2')).toEqual({ ok: 'warn', offline: ['Laptop'] });
   });
 
   it('other devices keep the hub lastSeen as their online state', async () => {

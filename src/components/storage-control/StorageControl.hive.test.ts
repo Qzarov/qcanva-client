@@ -254,14 +254,15 @@ describe('StorageControl: «Соты» and «Таблица»', () => {
         await flushPromises();
       }
     }
-    // Chips dragged from device to device only add a copy at the target.
     expect(h.setMode.mock.calls.length).toBeGreaterThan(0);
     for (const call of h.setMode.mock.calls) {
       expect(call[2]).toBe('full');
       expect(call[1]).not.toBe('hub');
     }
-    // The sources of those rows were never the target of a call for a mode change.
-    expect(h.setMode.mock.calls.some((c) => c[2] !== 'full')).toBe(false);
+    // Exactly the places that did not already hold the row were asked, and each once.
+    const asked = h.setMode.mock.calls.map((c) => `${c[0]}|${c[1]}`).sort();
+    expect(new Set(asked).size).toBe(asked.length);
+    expect(asked).not.toContain('folder:docs|pc'); // already stored there
   });
 
   it('dragging a folder from this computer to the phone changes only the phone', async () => {
@@ -284,6 +285,22 @@ describe('StorageControl: «Соты» and «Таблица»', () => {
     await flushPromises();
     expect(h.setMode).toHaveBeenCalledTimes(1);
     expect(h.setMode).toHaveBeenCalledWith('folder:docs', 'phone', 'full', undefined);
+  });
+
+  it('a drop that arrives while a change is in flight waits its turn; a newer one replaces it and says so', async () => {
+    let finish!: (v: { undo: () => Promise<void> }) => void;
+    h.setMode.mockImplementationOnce(() => new Promise((res) => { finish = res; }));
+    const w = mountSc();
+    await showHive(w);
+    await storeVia(w, 'folder:docs', 'phone'); // goes out, waits
+    await storeVia(w, 'folder:docs', 'home'); // queued
+    await storeVia(w, 'folder:photo', 'home'); // replaces the queued one
+    expect(h.setMode).toHaveBeenCalledTimes(1);
+    expect(w.find('[data-sc-message]').text()).toContain('Не применено: «Documents» на «Home PC»');
+    finish({ undo: async () => undefined });
+    await flushPromises();
+    expect(h.setMode).toHaveBeenCalledTimes(2);
+    expect(h.setMode).toHaveBeenLastCalledWith('folder:photo', 'home', 'full', undefined);
   });
 
   it('a click on a folder in a cell opens the same mode popover as in the table', async () => {

@@ -9,6 +9,10 @@ const DRAG_THRESHOLD_PX = 7;
 const IDLE_MS = 80;
 const FADE_MS = 130;
 const GHOST_END_SCALE = 0.45;
+/** Above this release speed (px/s) the target is picked from the projected point. */
+export const THROW_SPEED = 250;
+/** The scale is not pixels: it rests at a much finer threshold. */
+const SCALE_REST = { restDelta: 0.002, restVelocity: 0.05 } as const;
 
 /** How far a release velocity (px/s) carries a token: a 0.99 deceleration rate, clamped. */
 export function projectThrow(velocity: number): number {
@@ -67,7 +71,7 @@ export function useStorageDrag(opts: UseStorageDragOptions) {
   let ghostEl: HTMLElement | null = null;
   let session: Session | null = null;
   let pos = { x: 0, y: 0, k: 1 };
-  let flight: { token: number; springs: Spring[] } | null = null;
+  let flight: { token: number; springs: Spring[]; commit: () => void } | null = null;
   let flightSeq = 0;
   let fadeTimer: ReturnType<typeof setTimeout> | null = null;
   let listening = false;
@@ -131,6 +135,8 @@ export function useStorageDrag(opts: UseStorageDragOptions) {
     if (session) return;
     if (e.pointerType !== 'touch' && e.button !== 0) return;
     if (hasActiveTopOverlay()) return;
+    // A token that is still flying (or fading) finishes its drop first, so two drags never share the ghost.
+    finishPrevious();
     const el = e.currentTarget instanceof Element ? e.currentTarget : (e.target instanceof Element ? e.target : null);
     const r = el?.getBoundingClientRect();
     session = {
@@ -197,10 +203,21 @@ export function useStorageDrag(opts: UseStorageDragOptions) {
     return !session || session.pid === null || typeof e.pointerId !== 'number' || e.pointerId === session.pid;
   }
 
-  function hover(x: number, y: number) {
+  /** The place a release now would aim at: the projected point when fast, else the point under the finger. */
+  function aimTarget(): string | null {
+    const vel = velocity();
+    if (!vel) return null;
+    const { vx, vy, last } = vel;
+    if (Math.hypot(vx, vy) > THROW_SPEED) {
+      return opts.targetAt(last.x + projectThrow(vx), last.y + projectThrow(vy)) ?? opts.targetAt(last.x, last.y);
+    }
+    return opts.targetAt(last.x, last.y);
+  }
+
+  function hover() {
     const s = session;
     if (!s) return;
-    const id = opts.targetAt(x, y);
+    const id = aimTarget();
     if (!id) { overOk.value = null; overNo.value = null; return; }
     const v = opts.verdict(s.rowId, id);
     overOk.value = v.ok ? id : null;
@@ -222,7 +239,7 @@ export function useStorageDrag(opts: UseStorageDragOptions) {
     }
     pos = { x: e.clientX - s.ox, y: e.clientY - s.oy, k: 1 };
     paint();
-    hover(e.clientX, e.clientY);
+    hover();
   }
 
   function velocity(): { vx: number; vy: number; last: Sample } | null {
@@ -242,11 +259,10 @@ export function useStorageDrag(opts: UseStorageDragOptions) {
     justDragged = true;
     setTimeout(() => { justDragged = false; }, 0);
     const vel = velocity();
+    const hit = vel ? aimTarget() : null;
     endSession();
     if (!vel) { settle(s, null, 0, 0); return; }
-    const { vx, vy, last } = vel;
-    const hit = opts.targetAt(last.x, last.y) ?? opts.targetAt(last.x + projectThrow(vx), last.y + projectThrow(vy));
-    settle(s, hit, vx, vy);
+    settle(s, hit, vel.vx, vel.vy);
   }
   function onCancel() {
     const s = session;
@@ -268,7 +284,30 @@ export function useStorageDrag(opts: UseStorageDragOptions) {
     if (s) release(s);
   }
 
-  /** Fly the token to a cell (accepted) or back home (rejected, cancelled, no cell). */
+  /** Spring the ghost to a goal; `arrive` runs once all three springs rest (not when they are stopped). */
+  function fly(goal: { x: number; y: number; k: number }, o: { response: number; damping: number }, vx: number, vy: number, commit: () => void, arrive: () => void) {
+    const token = (flightSeq += 1);
+    let left = 3;
+    const fin = () => {
+      left -= 1;
+      if (left > 0 || token !== flightSeq) return;
+      flight = null;
+      arrive();
+    };
+    const sx = new Spring(pos.x, (x) => { pos.x = x; paint(); }, springCfg());
+    const sy = new Spring(pos.y, (y) => { pos.y = y; paint(); }, springCfg());
+    const sk = new Spring(pos.k, (k) => { pos.k = k; paint(); }, { ...springCfg(), ...SCALE_REST });
+    sx.onDone = sy.onDone = sk.onDone = fin;
+    flight = { token, springs: [sx, sy, sk], commit };
+    sx.to(goal.x, { ...o, velocity: vx });
+    sy.to(goal.y, { ...o, velocity: vy });
+    sk.to(goal.k, { response: 0.34 });
+  }
+
+  /**
+   * Fly the token to a cell (accepted) or back home (rejected, cancelled, no cell). The rules are asked
+   * again when it lands: the data may have changed during the flight.
+   */
   function settle(s: Session, placeId: string | null, vx: number, vy: number) {
     dragging.value = false;
     overOk.value = null;
@@ -281,28 +320,38 @@ export function useStorageDrag(opts: UseStorageDragOptions) {
       else opts.onReject(s.rowId, placeId, v);
     }
     const c = target ? opts.centerOf(target) : null;
-    const goal = c
-      ? { x: c.x - (s.ox < 24 ? s.ox : 24), y: c.y - s.oy, k: rm() ? 1 : GHOST_END_SCALE }
-      : { x: s.home.x, y: s.home.y, k: 1 };
-    const token = (flightSeq += 1);
-    const fast = Math.hypot(vx, vy) > 250 && Boolean(c);
+    const home = { x: s.home.x, y: s.home.y, k: 1 };
+    const goal = c ? { x: c.x - (s.ox < 24 ? s.ox : 24), y: c.y - s.oy, k: rm() ? 1 : GHOST_END_SCALE } : home;
+    const fast = Math.hypot(vx, vy) > THROW_SPEED && Boolean(c);
     const o = { response: 0.34, damping: fast ? 0.82 : 1 };
-    let left = 3;
-    const fin = () => {
-      left -= 1;
-      if (left > 0 || token !== flightSeq) return;
-      flight = null;
-      fadeOut();
-      if (target) opts.onDrop(s.rowId, target, s.from);
+    /** Lands: drops if the place still takes it, else springs back with the reason. Returns true when dropped. */
+    let committed = false;
+    const land = (animateBack: boolean): void => {
+      if (committed) return;
+      committed = true;
+      if (!target) { if (animateBack) fadeOut(); return; }
+      const v = opts.verdict(s.rowId, target);
+      if (v.ok) {
+        if (animateBack) fadeOut();
+        opts.onDrop(s.rowId, target, s.from);
+        return;
+      }
+      opts.onReject(s.rowId, target, v);
+      if (animateBack) fly(home, { response: 0.34, damping: 1 }, 0, 0, () => undefined, () => fadeOut());
     };
-    const sx = new Spring(pos.x, (x) => { pos.x = x; paint(); }, springCfg());
-    const sy = new Spring(pos.y, (y) => { pos.y = y; paint(); }, springCfg());
-    const sk = new Spring(pos.k, (k) => { pos.k = k; paint(); }, springCfg());
-    sx.onDone = sy.onDone = sk.onDone = fin;
-    flight = { token, springs: [sx, sy, sk] };
-    sx.to(goal.x, { ...o, velocity: vx });
-    sy.to(goal.y, { ...o, velocity: vy });
-    sk.to(goal.k, { response: 0.34 });
+    fly(goal, o, vx, vy, () => land(false), () => land(true));
+  }
+
+  /** A new pointerdown while the previous token is flying or fading: let it finish at once. */
+  function finishPrevious() {
+    const f = flight;
+    if (f) {
+      for (const sp of f.springs) sp.stop();
+      flight = null;
+      flightSeq += 1;
+      f.commit();
+    }
+    if (ghost.value) removeGhost();
   }
 
   /** Keyboard (and menu) path: the same rules and the same callbacks, without a token flying. */

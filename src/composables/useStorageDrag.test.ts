@@ -26,8 +26,9 @@ function clock() {
 
 // Cells are 100 px squares: pc at x 0..100, phone at 300..400, hub at 600..700, all at y 0..100.
 const CELLS: Record<string, { x: number; y: number }> = { pc: { x: 50, y: 50 }, phone: { x: 350, y: 50 }, hub: { x: 650, y: 50 } };
+let cells = CELLS;
 function targetAt(x: number, y: number): string | null {
-  for (const [id, c] of Object.entries(CELLS)) {
+  for (const [id, c] of Object.entries(cells)) {
     if (Math.abs(x - c.x) <= 64 && Math.abs(y - c.y) <= 64) return id;
   }
   return null;
@@ -53,7 +54,7 @@ function setup(): Setup {
   const scope = effectScope();
   const drag = scope.run(() => useStorageDrag({
     targetAt,
-    centerOf: (id) => CELLS[id] ?? null,
+    centerOf: (id) => cells[id] ?? null,
     verdict: (_row, id) => verdicts[id] ?? { ok: false, why: 'policy_unknown' },
     label: (id) => id,
     onDrop,
@@ -105,6 +106,7 @@ function settle(s: Setup, max = 400) {
 
 beforeEach(() => {
   pid += 1;
+  cells = CELLS;
   document.body.innerHTML = '';
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 });
@@ -312,6 +314,209 @@ describe('useStorageDrag', () => {
     expect(s.pos().x).toBe(100);
   });
 
+  it('the ghost shrinks smoothly on landing, not in a jump', () => {
+    const s = setup();
+    dragTo(s, [120, 215], [350, 50]);
+    s.c.advance(300);
+    fire('pointerup', 350, 50);
+    const ks: number[] = [s.pos().k];
+    while (s.c.pending && ks.length < 300) { s.c.frame(); ks.push(s.pos().k); }
+    // Never a step bigger than a few percent per frame, and still large a few frames in.
+    for (let i = 1; i < ks.length; i += 1) expect(Math.abs(ks[i]! - ks[i - 1]!)).toBeLessThan(0.12);
+    expect(ks[4]).toBeGreaterThan(0.6);
+    expect(ks[ks.length - 1]).toBeCloseTo(0.45, 3);
+  });
+
+  it('a new pointerdown during the flight finishes the old drop first, and the new ghost survives', () => {
+    const s = setup();
+    dragTo(s, [120, 215], [350, 50]);
+    s.c.advance(300);
+    fire('pointerup', 350, 50);
+    s.c.frame(); s.c.frame();
+    expect(s.onDrop).not.toHaveBeenCalled();
+    // Another token is taken while the first is still in the air.
+    down(s, 130, 260, 'other');
+    expect(s.onDrop).toHaveBeenCalledTimes(1);
+    expect(s.onDrop).toHaveBeenCalledWith('docs', 'phone', null);
+    expect(s.drag.ghost.value).toBeNull();
+    fire('pointermove', 150, 240);
+    s.drag.setGhostEl(s.ghostEl);
+    expect(s.drag.ghost.value?.rowId).toBe('other');
+    // The old springs are gone: frames pass, nothing removes or moves the new ghost.
+    for (let i = 0; i < 80; i += 1) s.c.frame();
+    expect(s.drag.ghost.value?.rowId).toBe('other');
+    expect(s.drag.dragging.value).toBe(true);
+    expect(s.onDrop).toHaveBeenCalledTimes(1);
+    expect(s.pos().x).toBeCloseTo(150 - 30, 0);
+    fire('pointermove', 60, 55);
+    s.c.advance(300);
+    fire('pointerup', 60, 55);
+    settle(s);
+    expect(s.onDrop).toHaveBeenCalledTimes(2);
+    expect(s.onDrop).toHaveBeenLastCalledWith('other', 'pc', null);
+  });
+
+  it('a new pointerdown during the fade also clears the old ghost', () => {
+    const s = setup();
+    dragTo(s, [120, 215], [350, 50]);
+    s.c.advance(300);
+    fire('pointerup', 350, 50);
+    settle(s);
+    expect(s.drag.fading.value).toBe(true);
+    down(s, 130, 260, 'other');
+    expect(s.drag.ghost.value).toBeNull();
+    expect(s.drag.fading.value).toBe(false);
+    vi.advanceTimersByTime(300);
+    fire('pointermove', 150, 240);
+    expect(s.drag.ghost.value?.rowId).toBe('other');
+    expect(s.onDrop).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the rules again when the token lands: a place that now refuses springs it back with the reason', () => {
+    const s = setup();
+    dragTo(s, [120, 215], [350, 50]);
+    s.c.advance(300);
+    fire('pointerup', 350, 50);
+    expect(s.onReject).not.toHaveBeenCalled();
+    s.c.frame();
+    s.verdicts.phone = { ok: false, why: 'no_space', need: 10, free: 1 };
+    settle(s);
+    expect(s.onDrop).not.toHaveBeenCalled();
+    expect(s.onReject).toHaveBeenCalledTimes(1);
+    expect(s.onReject).toHaveBeenCalledWith('docs', 'phone', { ok: false, why: 'no_space', need: 10, free: 1 });
+    expect(s.pos().x).toBeCloseTo(100, 0);
+    expect(s.pos().k).toBeCloseTo(1, 2);
+    vi.advanceTimersByTime(300);
+    expect(s.drag.ghost.value).toBeNull();
+  });
+
+  it('asks again also when a new pointerdown cuts the flight short', () => {
+    const s = setup();
+    dragTo(s, [120, 215], [350, 50]);
+    s.c.advance(300);
+    fire('pointerup', 350, 50);
+    s.c.frame();
+    s.verdicts.phone = { ok: false, why: 'policy_unknown' };
+    down(s, 130, 260, 'other');
+    expect(s.onDrop).not.toHaveBeenCalled();
+    expect(s.onReject).toHaveBeenCalledTimes(1);
+  });
+
+  it('a fast release over a cell, thrown toward another, drops on the other', () => {
+    cells = { pc: { x: 50, y: 50 }, tab: { x: 200, y: 50 } };
+    const s = setup();
+    s.verdicts.tab = { ok: true };
+    down(s, 20, 60);
+    fire('pointermove', 30, 60);
+    s.drag.setGhostEl(s.ghostEl);
+    // ~2400 px/s to the right, lifted at x=60 (inside pc): the throw (+140) lands at 200, inside tab.
+    for (let i = 0; i < 4; i += 1) { s.c.advance(10); fire('pointermove', 30 + i * 10, 60); }
+    expect(s.drag.overOk.value).toBe('tab');
+    fire('pointerup', 60, 60);
+    settle(s);
+    expect(s.onDrop).toHaveBeenCalledTimes(1);
+    expect(s.onDrop).toHaveBeenCalledWith('docs', 'tab', null);
+  });
+
+  it('a slow release over a cell drops on that cell, whatever lies ahead', () => {
+    cells = { pc: { x: 50, y: 50 }, tab: { x: 200, y: 50 } };
+    const s = setup();
+    s.verdicts.tab = { ok: true };
+    down(s, 20, 60);
+    fire('pointermove', 30, 60);
+    s.drag.setGhostEl(s.ghostEl);
+    // 200 px/s: below the 250 px/s limit, so the point under the finger decides.
+    for (let i = 0; i < 4; i += 1) { s.c.advance(50); fire('pointermove', 40 + i * 10, 60); }
+    expect(s.drag.overOk.value).toBe('pc');
+    fire('pointerup', 70, 60);
+    settle(s);
+    expect(s.onDrop).toHaveBeenCalledWith('docs', 'pc', null);
+  });
+
+  it('while dragging fast, the highlight follows the projected target; at rest, the point under the finger', () => {
+    cells = { pc: { x: 50, y: 50 }, tab: { x: 200, y: 50 } };
+    const s = setup();
+    s.verdicts.tab = { ok: true };
+    down(s, 20, 60);
+    fire('pointermove', 30, 60);
+    s.drag.setGhostEl(s.ghostEl);
+    for (let i = 0; i < 4; i += 1) { s.c.advance(10); fire('pointermove', 30 + i * 10, 60); }
+    expect(s.drag.overOk.value).toBe('tab');
+    // The finger rests over pc: speed falls to zero and the highlight comes back to pc.
+    s.c.advance(40);
+    for (let i = 0; i < 6; i += 1) { s.c.advance(40); fire('pointermove', 60, 60); }
+    expect(s.drag.overOk.value).toBe('pc');
+  });
+
+  it('a release after the finger rested has no speed: the point under the finger decides', () => {
+    const s = setup();
+    down(s, 120, 60);
+    fire('pointermove', 130, 60);
+    s.drag.setGhostEl(s.ghostEl);
+    for (let i = 0; i < 5; i += 1) { s.c.advance(10); fire('pointermove', 130 + i * 24, 60); }
+    s.c.advance(200);
+    fire('pointerup', 226, 60);
+    settle(s);
+    expect(s.onDrop).not.toHaveBeenCalled();
+  });
+
+  it('a second finger or another pointer does not move or end the drag', () => {
+    const s = setup();
+    dragTo(s, [120, 215], [350, 50]);
+    const before = s.pos();
+    const stray = (type: 'pointermove' | 'pointerup', x: number, y: number) => {
+      const e = new MouseEvent(type, { clientX: x, clientY: y, bubbles: true });
+      Object.defineProperty(e, 'pointerId', { value: pid + 100 });
+      window.dispatchEvent(e);
+    };
+    stray('pointermove', 600, 600);
+    expect(s.pos()).toEqual(before);
+    stray('pointerup', 600, 600);
+    expect(s.drag.dragging.value).toBe(true);
+    expect(s.onDrop).not.toHaveBeenCalled();
+    // A second pointerdown while one session lives is ignored too.
+    s.drag.onPointerDown({ button: 0, pointerType: 'touch', pointerId: pid + 100, clientX: 1, clientY: 1, currentTarget: tokenEl() } as unknown as PointerEvent, 'other', null);
+    s.c.advance(300);
+    fire('pointerup', 350, 50);
+    settle(s);
+    expect(s.onDrop).toHaveBeenCalledTimes(1);
+    expect(s.onDrop).toHaveBeenCalledWith('docs', 'phone', null);
+  });
+
+  it('a window blur cancels the drag and springs back', () => {
+    const s = setup();
+    dragTo(s, [120, 215], [350, 50]);
+    window.dispatchEvent(new Event('blur'));
+    settle(s);
+    expect(s.onDrop).not.toHaveBeenCalled();
+    expect(s.pos().x).toBeCloseTo(100, 0);
+  });
+
+  it('only the primary mouse button starts a drag', () => {
+    const s = setup();
+    s.drag.onPointerDown({ button: 2, pointerType: 'mouse', pointerId: pid, clientX: 100, clientY: 215, currentTarget: tokenEl() } as unknown as PointerEvent, 'docs', null);
+    fire('pointermove', 200, 215);
+    expect(s.drag.ghost.value).toBeNull();
+    // Touch has no button: it starts.
+    s.drag.onPointerDown({ button: 0, pointerType: 'touch', pointerId: pid, clientX: 100, clientY: 215, currentTarget: tokenEl() } as unknown as PointerEvent, 'docs', null);
+    fire('pointermove', 200, 215);
+    expect(s.drag.ghost.value).not.toBeNull();
+  });
+
+  it('nothing is picked up while a menu or modal is open on top', () => {
+    const s = setup();
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    document.body.append(menu);
+    down(s, 100, 215);
+    fire('pointermove', 200, 215);
+    expect(s.drag.ghost.value).toBeNull();
+    menu.remove();
+    down(s, 100, 215);
+    fire('pointermove', 200, 215);
+    expect(s.drag.ghost.value).not.toBeNull();
+  });
+
   it('the keyboard path applies the same rules', () => {
     const s = setup();
     expect(s.drag.dropOn('docs', 'phone', null)).toBe(true);
@@ -335,7 +540,7 @@ describe('useStorageDrag', () => {
     dragTo(s, [120, 215], [480, 300]);
     fire('pointerup', 480, 300);
     const removed = spy.mock.calls.map((c) => c[0]);
-    expect(removed).toEqual(expect.arrayContaining(['pointermove', 'pointerup', 'pointercancel']));
+    expect(removed).toEqual(expect.arrayContaining(['pointermove', 'pointerup', 'pointercancel', 'keydown', 'blur']));
     spy.mockRestore();
   });
 });

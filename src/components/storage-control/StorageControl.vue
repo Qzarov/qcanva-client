@@ -175,6 +175,10 @@ async function apply(rowId: string, placeId: string, mode: DriveStorageMode, con
     handleError(err, rowId, placeId, mode, confirmed);
   } finally {
     busy.value = false;
+    // A drop that arrived while this change was in flight goes next.
+    const next = queuedStore;
+    queuedStore = null;
+    if (next) void apply(next.rowId, next.placeId, 'full', false);
   }
 }
 
@@ -270,7 +274,19 @@ function setView(v: 'hive' | 'table') {
 /** A drop or a menu choice on the hive: «Хранится» there, by the same path as the table. */
 function onStore(p: { rowId: string; placeId: string; from: string | null }) {
   closePop(false);
+  if (busy.value) {
+    // One change is already on its way: this one waits (one at most; a newer drop replaces an older one, and says so).
+    if (queuedStore) say(droppedText(queuedStore));
+    queuedStore = { rowId: p.rowId, placeId: p.placeId };
+    return;
+  }
   void apply(p.rowId, p.placeId, 'full', false);
+}
+let queuedStore: { rowId: string; placeId: string } | null = null;
+function droppedText(q: { rowId: string; placeId: string }): string {
+  const row = sc.rows.value.find((r) => r.id === q.rowId);
+  const pl = sc.places.value.find((x) => x.id === q.placeId);
+  return t('qcDropReplaced').replace('{row}', row ? rowTitle(row) : '').replace('{place}', pl?.name ?? '');
 }
 function onReject(p: { rowId: string; placeId: string; verdict: Extract<DropVerdict, { ok: false }> }) {
   const row = sc.rows.value.find((r) => r.id === p.rowId);

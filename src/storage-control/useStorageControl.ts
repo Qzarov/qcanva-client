@@ -23,6 +23,7 @@ import {
 import { plansApi, type UserPlanInfo } from '../api/plans';
 import { bridge, isDesktop } from '../desktop/bridge';
 import type { LocalNodeProgress } from '../desktop/types';
+import { localLink, type LocalLink } from '../desktop/localLink';
 import { useLocalNode } from '../desktop/useLocalNode';
 import { syncStateKey } from '../utils/deviceStatus';
 import { HUB_PLACE_ID, buildMatrix, canRelease, isCountingPlace, rowTarget, type StorageRow } from './model';
@@ -84,6 +85,8 @@ export interface StoragePlace {
   name: string;
   online: boolean;
   isThisDevice: boolean;
+  /** This computer's service is paused by the user (it counts as not online, but is shown as paused). */
+  paused?: boolean;
   policyKnown: boolean;
   supportsSubscriptions: boolean;
   materializedBytes: number | null;
@@ -229,12 +232,13 @@ function createStorageControlRuntime() {
   });
 
   /** This computer is online when its own service talks to the hub, whatever the hub's `lastSeen` says. */
+  const localLinkRef = computed<LocalLink | null>(() => {
+    if (!isDesktop() || localNode.ownership.value !== 'own' || !localNode.nodeId.value) return null;
+    return localLink(localNode.state.value, localNode.statusKnown?.value ?? true);
+  });
   const localOnlineOverride = computed<Record<string, boolean>>(() => {
-    if (!isDesktop() || localNode.ownership.value !== 'own') return {};
     const id = localNode.nodeId.value;
-    if (!id) return {};
-    const st = localNode.state.value as string;
-    return { [id]: st === 'running' || st === 'synced' || st === 'syncing' };
+    return localLinkRef.value && id ? { [id]: localLinkRef.value === 'online' } : {};
   });
 
   const places = computed<StoragePlace[]>(() => {
@@ -270,6 +274,7 @@ function createStorageControlRuntime() {
         name: d.name,
         online: isThis ? (localOnlineOverride.value[d.id] ?? false) : syncStateKey(d) !== 'logged_out' && isDeviceOnline(d.lastSeenAt, now),
         isThisDevice: isThis,
+        paused: isThis && localLinkRef.value === 'paused' ? true : undefined,
         policyKnown: policy !== null,
         supportsSubscriptions: isThis ? hasSubs && localFeatures.includes('subscriptions') : hasSubs,
         materializedBytes: isThis && localProgress && localProgress.materializedBytes > 0 ? localProgress.materializedBytes : null,

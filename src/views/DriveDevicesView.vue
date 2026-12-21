@@ -18,7 +18,9 @@ import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useI18n } from '../composables/useI18n';
 import { usePhoneNode } from '../composables/usePhoneNode';
 import { useToast } from '../composables/useToast';
-import { isStorageControlEnabled } from '../desktop/bridge';
+import { isDesktop, isStorageControlEnabled } from '../desktop/bridge';
+import { localLink } from '../desktop/localLink';
+import { useLocalNode } from '../desktop/useLocalNode';
 import {
   countKeptFolders,
   filesPluralKey,
@@ -47,6 +49,12 @@ const toast = useToast();
 /** Build flag of the app: when on, the device cards give way to «Where is what stored» (table + this computer). */
 const storageControlOn = isStorageControlEnabled();
 const { nodeId: thisNodeId } = usePhoneNode();
+/** In the app, this computer's own service tells whether it is on the network, not the hub's last-seen time. */
+const localNode = storageControlOn && isDesktop() ? useLocalNode() : null;
+function localLinkOf(device: DriveDevice) {
+  if (!localNode || localNode.ownership.value !== 'own' || localNode.nodeId.value !== device.id) return null;
+  return localLink(localNode.state.value, localNode.statusKnown?.value ?? true);
+}
 
 if (!props.embedded) useDocumentTitle(computed(() => `${t('cupTitle')} — ${t('drive')}`));
 
@@ -247,6 +255,8 @@ const notices = computed(() => {
 
 function online(device: DriveDevice): boolean {
   if (syncStateKey(device) === 'logged_out') return false;
+  const link = localLinkOf(device);
+  if (link) return link === 'online';
   return isDeviceOnline(device.lastSeenAt, now.value);
 }
 
@@ -256,6 +266,8 @@ function connectionText(device: DriveDevice): string {
     return when ? t('cupLoggedOutTimestamp').replace('{when}', when) : t('cupLoggedOut');
   }
   if (online(device)) return t('cupOnline');
+  if (localLinkOf(device) === 'paused') return t('qcHivePaused');
+  if (localLinkOf(device)) return t('qcHiveOffline');
   if (!device.lastSeenAt) return t('cupNeverSeen');
   return t('cupOffline').replace('{when}', formatRelativeTime(device.lastSeenAt, locale.value, now.value));
 }

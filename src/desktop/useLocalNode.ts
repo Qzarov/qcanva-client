@@ -341,6 +341,7 @@ const nodeIdComputed = computed<string | null>(() => deriveNodeId(modelRef.value
 const featuresComputed = computed<string[]>(() => deriveFeatures(modelRef.value));
 const cleanupUntilComputed = computed<number | null>(() => deriveCleanupUntil(modelRef.value));
 const progressComputed = computed<LocalNodeProgress>(() => deriveProgress(modelRef.value));
+const statusKnownComputed = computed<boolean>(() => modelRef.value.status !== null && modelRef.value.status !== undefined);
 
 export interface UseLocalNodeReturn {
   state: Ref<LocalNodeState>;
@@ -353,6 +354,8 @@ export interface UseLocalNodeReturn {
   progress: Ref<LocalNodeProgress>;
   /** Epoch ms until which the service's cleanup mode is on (null: off). */
   cleanupUntil: Ref<number | null>;
+  /** True once the service has sent a real status snapshot (before it, `syncing` is only a guess). */
+  statusKnown: Ref<boolean>;
   refresh: () => Promise<void>;
 }
 
@@ -380,6 +383,7 @@ export function useLocalNode(): UseLocalNodeReturn {
     features: featuresComputed,
     progress: progressComputed,
     cleanupUntil: cleanupUntilComputed,
+    statusKnown: statusKnownComputed,
     refresh,
   };
 }
