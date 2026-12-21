@@ -447,6 +447,7 @@ where
     if let Some(sock) = coordinator.socket() {
         return Ok(sock);
     }
+    let gen_before = coordinator.paths_gen();
     let info = info_fn()?;
     if !info.is_configured_and_signed_in() {
         return Err(AgentError::new(
@@ -459,7 +460,15 @@ where
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| AgentError::new("not_running", "qspace-agent service is not running"))?;
-    coordinator.update_paths(Some(sock.clone()), info.root.filter(|r| !r.is_empty()));
+    if !coordinator.update_paths_if_gen(
+        gen_before,
+        Some(sock.clone()),
+        info.root.filter(|r| !r.is_empty()),
+    ) {
+        return coordinator
+            .socket()
+            .ok_or_else(|| AgentError::new("not_configured", "qspace-agent is not configured"));
+    }
     Ok(sock)
 }
 
@@ -477,6 +486,7 @@ where
     if let Some(root) = coordinator.root().filter(|r| !r.is_empty()) {
         return Ok(PathBuf::from(root));
     }
+    let gen_before = coordinator.paths_gen();
     let info = info_fn()?;
     if !info.is_configured_and_signed_in() {
         return Err(AgentError::new(
@@ -488,10 +498,17 @@ where
         .root
         .filter(|r| !r.is_empty())
         .ok_or_else(|| AgentError::new("not_configured", "sync folder is not configured"))?;
-    coordinator.update_paths(
+    if !coordinator.update_paths_if_gen(
+        gen_before,
         info.socket.filter(|s| !s.is_empty()).map(PathBuf::from),
         Some(root.clone()),
-    );
+    ) {
+        return coordinator
+            .root()
+            .filter(|r| !r.is_empty())
+            .map(PathBuf::from)
+            .ok_or_else(|| AgentError::new("not_configured", "qspace-agent is not configured"));
+    }
     Ok(PathBuf::from(root))
 }
 
@@ -1504,5 +1521,43 @@ mod tests {
         assert_eq!(coord.socket(), None);
         assert_eq!(coord.root(), None);
         assert_eq!(probe.drain_logged_out_count(), 1);
+    }
+
+    #[test]
+    fn resolve_socket_and_sync_root_reject_stale_info_when_logout_races_in_between() {
+        let signed_in_info = || AgentInfo {
+            version: "0.6.0".into(),
+            configured: true,
+            signed_in: true,
+            autostart: false,
+            running: true,
+            socket: Some("/tmp/stale.sock".into()),
+            root: Some("/home/u/StaleRoot".into()),
+            node_id: Some("n1".into()),
+            name: Some("PC".into()),
+            hub_url: Some("https://hub.example".into()),
+            email: Some("u@example.com".into()),
+            default_root: Some("/home/u/QSpace".into()),
+        };
+
+        let (coord, _probe) = AgentCoordinator::for_test();
+        let sock_err = resolve_socket_with(&coord, || {
+            // Logout completes between `paths_gen` capture and writing the resolved paths.
+            coord.on_logged_out();
+            Ok(signed_in_info())
+        })
+        .unwrap_err();
+        assert_eq!(sock_err.code, "not_configured");
+        assert_eq!(coord.socket(), None);
+        assert_eq!(coord.root(), None);
+
+        let root_err = resolve_sync_root_with(&coord, || {
+            coord.on_logged_out();
+            Ok(signed_in_info())
+        })
+        .unwrap_err();
+        assert_eq!(root_err.code, "not_configured");
+        assert_eq!(coord.socket(), None);
+        assert_eq!(coord.root(), None);
     }
 }

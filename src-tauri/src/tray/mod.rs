@@ -125,6 +125,10 @@ impl AgentCoordinator {
         self.shared.lock().ok().and_then(|s| s.root.clone())
     }
 
+    pub fn paths_gen(&self) -> u64 {
+        self.shared.lock().map(|s| s.paths_gen).unwrap_or(0)
+    }
+
     pub fn update_paths(&self, socket: Option<PathBuf>, root: Option<String>) {
         if let Ok(mut guard) = self.shared.lock() {
             guard.paths_gen = guard.paths_gen.wrapping_add(1);
@@ -132,6 +136,34 @@ impl AgentCoordinator {
             guard.root = root.clone();
         }
         let _ = self.coord_tx.send(CoordMsg::UpdatePaths { root });
+    }
+
+    /// Writes `socket` and `root` only if `paths_gen` still equals `expected_gen`.
+    /// Returns `true` when the write succeeded, `false` when a concurrent update
+    /// or logout already advanced `paths_gen`.
+    pub fn update_paths_if_gen(
+        &self,
+        expected_gen: u64,
+        socket: Option<PathBuf>,
+        root: Option<String>,
+    ) -> bool {
+        let written = match self.shared.lock() {
+            Ok(mut guard) => {
+                if guard.paths_gen == expected_gen {
+                    guard.paths_gen = guard.paths_gen.wrapping_add(1);
+                    guard.socket = socket;
+                    guard.root = root.clone();
+                    true
+                } else {
+                    false
+                }
+            }
+            Err(_) => false,
+        };
+        if written {
+            let _ = self.coord_tx.send(CoordMsg::UpdatePaths { root });
+        }
+        written
     }
 
     /// Triggers an immediate `cli::info()` re-read in the coordinator, even while
@@ -683,7 +715,8 @@ fn run_coordinator_loop_with_hook<FInfo, FAfterInfo, FEmit, FApply>(
                         })
                         .unwrap_or(false);
                     if !is_current {
-                        next_info_poll = None;
+                        next_info_poll =
+                            (!state.finishing_setup).then(|| Instant::now() + info_backoff.next_delay());
                     } else {
                         pending_forced_refresh = false;
                         pending_forced_restart = false;
@@ -717,7 +750,8 @@ fn run_coordinator_loop_with_hook<FInfo, FAfterInfo, FEmit, FApply>(
                         })
                         .unwrap_or(false);
                     if !is_current {
-                        next_info_poll = None;
+                        next_info_poll =
+                            (!state.finishing_setup).then(|| Instant::now() + info_backoff.next_delay());
                     } else {
                         pending_forced_refresh = false;
                         pending_forced_restart = false;
@@ -763,7 +797,8 @@ fn run_coordinator_loop_with_hook<FInfo, FAfterInfo, FEmit, FApply>(
                         .lock()
                         .is_ok_and(|guard| guard.paths_gen == gen_before);
                     if !still_current {
-                        next_info_poll = None;
+                        next_info_poll =
+                            (!state.finishing_setup).then(|| Instant::now() + info_backoff.next_delay());
                     } else {
                         if !state.configured {
                             watch_gate.drop_watcher();
@@ -2751,6 +2786,125 @@ mod tests {
 
         stop_flag.store(true, Ordering::Release);
         let _ = std::os::unix::net::UnixStream::connect(&new_sock_for_poke);
+        srv.join().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn coordinator_update_paths_without_refresh_during_info_retries_and_starts_watcher() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tempfile::tempdir;
+
+        let dir = tempdir().unwrap();
+        let sock = dir.path().join("retry-watch.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+
+        let srv = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            writeln!(stream, r#"{{"ok":true,"subscribed":true,"protocol":1}}"#).unwrap();
+            writeln!(
+                stream,
+                r#"{{"event":"status","status":{{"paused":false,"root":"/home/u/QSpace"}}}}"#
+            )
+            .unwrap();
+            line.clear();
+            let _ = reader.read_line(&mut line);
+        });
+
+        let (in_call0_tx, in_call0_rx) = mpsc::channel::<()>();
+        let (unblock_call0_tx, unblock_call0_rx) = mpsc::channel::<()>();
+        let (events_tx, events_rx) = mpsc::channel::<Value>();
+        let (views_tx, views_rx) = mpsc::channel::<TrayView>();
+
+        let shared = Arc::new(Mutex::new(SharedPaths::default()));
+        let (coord_tx, coord_rx) = mpsc::channel::<CoordMsg>();
+        let (refresh_tx, _refresh_rx) = mpsc::channel::<(PathBuf, RefreshToken)>();
+
+        let coord = AgentCoordinator {
+            coord_tx: coord_tx.clone(),
+            shared: Arc::clone(&shared),
+        };
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let sock_str = sock.to_string_lossy().into_owned();
+        let initial_state = TrayState::default();
+        let initial_view = model::derive(&initial_state.as_input(Instant::now()));
+
+        let handle = thread::spawn(move || {
+            run_coordinator_loop(
+                initial_state,
+                initial_view,
+                shared,
+                coord_tx,
+                coord_rx,
+                refresh_tx,
+                WatchConfig {
+                    reconnect_delays: vec![Duration::from_millis(20)],
+                    read_timeout: Duration::from_millis(50),
+                    snapshot_fallback_timeout: Duration::from_millis(120),
+                },
+                InfoPollBackoff::new(vec![Duration::from_millis(20)]),
+                move || {
+                    if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                        let _ = in_call0_tx.send(());
+                        let _ = unblock_call0_rx.recv();
+                    }
+                    Ok(AgentInfo {
+                        version: "0.6.0".into(),
+                        configured: true,
+                        signed_in: true,
+                        autostart: false,
+                        running: true,
+                        socket: Some(sock_str.clone()),
+                        root: Some("/home/u/QSpace".into()),
+                        node_id: Some("n1".into()),
+                        name: Some("PC".into()),
+                        hub_url: Some("https://hub.example".into()),
+                        email: Some("u@example.com".into()),
+                        default_root: Some("/home/u/QSpace".into()),
+                    })
+                },
+                move |payload| {
+                    let _ = events_tx.send(payload);
+                },
+                move |view, _prev| {
+                    let _ = views_tx.send(view);
+                },
+            );
+        });
+
+        // Wait until call 0 is mid-flight, then call update_paths WITHOUT refresh_info.
+        in_call0_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("call 0 must start");
+        coord.update_paths(Some(sock.clone()), Some("/home/u/QSpace".into()));
+        unblock_call0_tx.send(()).unwrap();
+
+        // Call 0 is dropped as stale, but the scheduled retry poll must start the watcher.
+        let ev = events_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("watcher must connect after retry poll");
+        assert_eq!(ev["type"], "connected");
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut saw_synced = false;
+        while Instant::now() < deadline {
+            if let Ok(v) = views_rx.recv_timeout(Duration::from_millis(200))
+                && v.line == "Синхронизировано"
+            {
+                saw_synced = true;
+                break;
+            }
+        }
+        assert!(saw_synced, "tray must reach 'Синхронизировано'");
+
+        let _ = coord.coord_tx.send(CoordMsg::Shutdown);
+        handle.join().unwrap();
         srv.join().unwrap();
     }
 }
