@@ -1,4 +1,4 @@
-> Сверено с `feat/t017-desktop-shell` @ ba9cab9 (+ Task 6), 2026-12-21; ранее: `q-space` @ c78a013, 2026-10-27.
+> Сверено с `feat/t017-desktop-shell` @ dc49ee6, 2026-12-21; ранее: `q-space` @ c78a013, 2026-10-27.
 
 # Документация веб-клиента QCanva (qcanva-client)
 
