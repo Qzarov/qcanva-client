@@ -11,6 +11,7 @@
  */
 
 import type { Directive } from 'vue';
+import { isPointerAllowedForElement, type PointerLikeEvent } from '../ui/topLayerGuard';
 
 export type FileInfo = {
   title: string;
@@ -117,7 +118,7 @@ function detachGlobalListeners() {
 }
 
 function show(el: HTMLElement) {
-  if (!el.isConnected) return;
+  if (!el.isConnected || !isPointerAllowedForElement(el)) return;
   const state = infos.get(el);
   if (!state?.info) return;
   pendingOwner = null;
@@ -185,8 +186,9 @@ export const vFileInfo: Directive<HTMLElement, FileInfo | null> = {
       if (pendingOwner === el) pendingOwner = null;
     };
 
-    const scheduleShow = () => {
+    const scheduleShow = (event?: PointerLikeEvent) => {
       if (!state.info || isCoarseOnlyDevice()) return;
+      if (!isPointerAllowedForElement(el, event)) return;
       if (owner === el && panel?.classList.contains('visible')) return;
       if (state.timer) return;
       if (pendingOwner && pendingOwner !== el) {
@@ -209,11 +211,11 @@ export const vFileInfo: Directive<HTMLElement, FileInfo | null> = {
 
     const onPointerEnter = (event: PointerEvent) => {
       if (event.pointerType === 'touch') return;
-      scheduleShow();
+      scheduleShow(event);
     };
 
-    const onMouseEnter = () => {
-      scheduleShow();
+    const onMouseEnter = (event: MouseEvent) => {
+      scheduleShow(event);
     };
 
     const onDismiss = () => {

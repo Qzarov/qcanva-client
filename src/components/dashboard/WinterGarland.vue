@@ -21,6 +21,7 @@
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
 
 const props = defineProps<{ header?: boolean }>();
 
@@ -36,6 +37,7 @@ function leave() {
 
 function track(event: PointerEvent) {
   if (event.pointerType !== 'mouse' || !layer.value) return;
+  if (!isPointerAllowedForElement(layer.value, event)) return leave();
   const bounds = layer.value.getBoundingClientRect();
   const y = event.clientY - bounds.top;
   if (y < 0 || y > 32 || !bounds.width) return leave();
@@ -53,7 +55,7 @@ let host: HTMLElement | null | undefined;
 onMounted(() => {
   host = props.header
     ? layer.value?.parentElement?.parentElement
-    : layer.value?.closest<HTMLElement>('.dashboard-add-dialog');
+    : layer.value?.closest<HTMLElement>('.ui-modal, [role="dialog"], [role="alertdialog"], .dashboard-add-dialog');
   host?.addEventListener('pointermove', track, { capture: true, passive: true });
   host?.addEventListener('pointerleave', leave);
 });

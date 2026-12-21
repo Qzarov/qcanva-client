@@ -551,6 +551,7 @@
 <script lang="ts">
 import ResourceLoader from '../components/ResourceLoader.vue';
 import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { hasActiveTopOverlay } from '../ui/topLayerGuard';
 import { confirmRestoreRevision } from '../composables/appDialog';
 import { useViewActivity } from '../composables/useViewActivity';
 import { useTab } from '../tabs/tabContext';
@@ -3074,6 +3075,7 @@ export default defineComponent({
     });
 
     const revealTopbarOnEdgeHover = () => {
+      if (hasActiveTopOverlay()) return;
       topbarHovering.value = true;
       topbarHidden.value = false;
     };
