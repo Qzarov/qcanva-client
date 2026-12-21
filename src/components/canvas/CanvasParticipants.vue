@@ -90,7 +90,7 @@ watch(expanded, (active, _, cleanup) => {
 
 <style scoped>
 .canvas-people { position: relative; flex: none; }
-.canvas-people.expanded { z-index: 3; }
+.canvas-people.expanded { z-index: var(--z-popover, 600); }
 .people-trigger, .people-stack, .face, li { display: flex; align-items: center; }
 .people-trigger { background: transparent; color: var(--ui-text); border: 0; padding: 0; height: 34px; cursor: pointer; border-radius: 18px; }
 .face {
@@ -116,7 +116,7 @@ watch(expanded, (active, _, cleanup) => {
 .expanded .people-stack .face:first-child:not(:only-child) { transform: translateX(var(--spread)) rotate(-5deg); }
 .expanded .people-stack .face:last-child:not(:only-child) { transform: translateX(var(--spread)) rotate(5deg); }
 .compact { display: none; }
-.people-popover { position: absolute; top: 100%; padding-top: 7px; width: min(224px, 100vw - 16px); }
+.people-popover { position: absolute; z-index: var(--z-popover, 600); top: 100%; padding-top: 7px; width: min(224px, 100vw - 16px); }
 ul { margin: 0; padding: 6px; max-height: min(320px, 100dvh - 80px); overflow-y: auto; overscroll-behavior: contain;
   border: 1px solid var(--ui-border); background: var(--ui-surface-solid); color: var(--ui-text);
   border-radius: 14px; box-shadow: 0 8px 24px #0003; }

@@ -1526,7 +1526,7 @@ onBeforeUnmount(() => {
   position: absolute;
   top: 38px;
   right: 0;
-  z-index: 5;
+  z-index: var(--z-popover, 600);
   min-width: 200px;
   padding: 4px;
   border-radius: 8px;

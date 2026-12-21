@@ -364,7 +364,7 @@ onBeforeUnmount(() => {
 /* Teleported to <body>: not scoped. Above the wishlist chrome (z 40) and its garland. */
 .ssc-pop {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-popover, 600);
   width: min(288px, calc(100vw - 24px));
   padding: 10px;
   border: 1px solid var(--ui-glass-border);

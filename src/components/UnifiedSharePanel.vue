@@ -2881,7 +2881,7 @@ onBeforeUnmount(() => {
 .ui-modal-backdrop.usp-backdrop {
   --usp-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ui-modal-padding: 16px;
-  --ui-modal-z-index: 300;
+  --ui-modal-z-index: var(--z-modal, 1000);
 }
 
 .ui-modal-backdrop.usp-backdrop .ui-modal.usp-panel {

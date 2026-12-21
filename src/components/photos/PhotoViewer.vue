@@ -2197,7 +2197,7 @@ onBeforeUnmount(() => {
   --pv-accent-text: color-mix(in srgb, var(--ui-brand) 58%, #f4f6fa);
   position: fixed;
   inset: 0;
-  z-index: 1200;
+  z-index: var(--z-viewer, 900);
   display: flex;
   overflow: hidden;
   height: 100vh;
