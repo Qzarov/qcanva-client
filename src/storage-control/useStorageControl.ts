@@ -25,14 +25,38 @@ import { bridge, isDesktop } from '../desktop/bridge';
 import type { LocalNodeProgress } from '../desktop/types';
 import { useLocalNode } from '../desktop/useLocalNode';
 import { syncStateKey } from '../utils/deviceStatus';
-import { HUB_PLACE_ID, buildMatrix, canRelease, rowTarget, type StorageRow } from './model';
+import { HUB_PLACE_ID, buildMatrix, canRelease, isCountingPlace, rowTarget, type StorageRow } from './model';
 import { applyBodyToPolicy, applyTargetMode, effectiveTargetMode } from './policy';
 
 const DEVICES_POLL_MS = 10_000;
 const STORAGE_MAP_POLL_MS = 30_000;
 const STORAGE_MAP_STALE_MS = 60_000;
+const QUEUE_REQUEST_TIMEOUT_MS = 15_000;
 const POST_CHANGE_DELAYS_MS = [2_000, 10_000] as const;
 const MODE_RANK: Record<DriveStorageMode, number> = { none: 0, on_demand: 1, full: 2 };
+
+class QueueTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'QueueTimeoutError';
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new QueueTimeoutError(message)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
 
 export type StorageControlErrorCode =
   | 'last_copy'
@@ -128,6 +152,7 @@ function createStorageControlRuntime() {
   const storageMapSuccessAtRef = ref<number | null>(null);
   const dirtyAfterReleaseRef = ref(false);
   const releasingKeysRef = shallowRef<ReadonlySet<string>>(new Set());
+  const failedPolicyIdsRef = shallowRef<ReadonlySet<string>>(new Set());
 
   let active = false;
   let accountEpoch = 0;
@@ -164,6 +189,17 @@ function createStorageControlRuntime() {
 
   function syncErrorRef() {
     errorRef.value = devicesError ?? storageMapErrorRef.value ?? policyErrors.values().next().value ?? null;
+    const prev = failedPolicyIdsRef.value;
+    let changed = prev.size !== policyErrors.size;
+    if (!changed) {
+      for (const id of policyErrors.keys()) {
+        if (!prev.has(id)) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (changed) failedPolicyIdsRef.value = new Set(policyErrors.keys());
   }
 
   function setLocalPolicy(deviceId: string, policy: DriveDevicePolicy | null) {
@@ -239,6 +275,7 @@ function createStorageControlRuntime() {
       safetyFolders: safetyFoldersRef.value,
       devices: ownDevices.value,
       policies: policiesRef.value,
+      failedPolicyIds: failedPolicyIdsRef.value,
       releasingKeys: releasingKeysRef.value,
       now: nowRef.value,
       prevRows,
@@ -265,6 +302,7 @@ function createStorageControlRuntime() {
     pendingModeByKey.clear();
     releasingCounts.clear();
     releasingKeysRef.value = new Set();
+    failedPolicyIdsRef.value = new Set();
     for (const t of postChangeTimers) clearTimeout(t);
     postChangeTimers.clear();
 
@@ -421,13 +459,79 @@ function createStorageControlRuntime() {
 
   async function fetchFreshStorageMap(myEpoch: number): Promise<void> {
     if (storageMapMissing) return;
-    while (storageMapInFlight) {
-      const current = storageMapInFlight;
-      pendingStorageMap = false;
-      await current;
-      if (myEpoch !== accountEpoch || storageMapMissing) return;
+    // Start our own request directly without awaiting a possibly hung background poll;
+    // bumping storageMapGen ensures any hung older background answer is ignored later.
+    const gen = ++storageMapGen;
+    try {
+      const map = await withTimeout(
+        driveApi.getStorageMap(),
+        QUEUE_REQUEST_TIMEOUT_MS,
+        'Timed out fetching storage map',
+      );
+      if (myEpoch !== accountEpoch) return;
+      if (gen === storageMapGen) {
+        const now = Date.now();
+        nowRef.value = now;
+        storageMapRef.value = map;
+        storageMapErrorRef.value = null;
+        storageMapSuccessAtRef.value = now;
+        dirtyAfterReleaseRef.value = false;
+        syncErrorRef();
+      }
+    } catch (err) {
+      if (myEpoch !== accountEpoch) return;
+      if (err instanceof ApiError && err.status === 404) {
+        storageMapMissing = true;
+        storageMapRef.value = null;
+        void driveApi
+          .getSafetyFolders()
+          .then((fb) => {
+            if (myEpoch === accountEpoch && gen === storageMapGen) safetyFoldersRef.value = fb.folders;
+          })
+          .catch(() => {});
+      } else if (gen === storageMapGen) {
+        storageMapErrorRef.value = errorMessage(err);
+        syncErrorRef();
+      }
     }
-    await fetchStorageMap(myEpoch);
+  }
+
+  async function refreshCountingBackupPolicies(
+    row: StorageRow,
+    placeId: string,
+    myEpoch: number,
+  ): Promise<void> {
+    const targetPlace = row.places[placeId];
+    if (!targetPlace || (targetPlace.haveFiles ?? 0) <= 0 || (targetPlace.onlyHereFiles ?? 0) > 0) return;
+    if ((row.places[HUB_PLACE_ID]?.haveFiles ?? 0) >= row.files) return;
+    const backupIds: string[] = [];
+    for (const [id, place] of Object.entries(row.places)) {
+      if (id === placeId || id === HUB_PLACE_ID) continue;
+      if ((place.haveFiles ?? 0) > 0 && isCountingPlace(id, place)) backupIds.push(id);
+    }
+    if (backupIds.length === 0) return;
+
+    await Promise.all(
+      backupIds.map(async (devId) => {
+        const gen = (policyGen.get(devId) ?? 0) + 1;
+        policyGen.set(devId, gen);
+        try {
+          const policy = await withTimeout(
+            driveApi.getDevicePolicy(devId),
+            QUEUE_REQUEST_TIMEOUT_MS,
+            'Timed out reading backup device policy',
+          );
+          if (myEpoch !== accountEpoch || policyGen.get(devId) !== gen) return;
+          policiesRef.value = { ...policiesRef.value, [devId]: policy };
+          policyErrors.delete(devId);
+          syncErrorRef();
+        } catch (err) {
+          if (myEpoch !== accountEpoch || policyGen.get(devId) !== gen) return;
+          policyErrors.set(devId, errorMessage(err));
+          syncErrorRef();
+        }
+      }),
+    );
   }
 
   function fetchQuota(myEpoch: number): Promise<void> {
@@ -577,6 +681,11 @@ function createStorageControlRuntime() {
       if (isRelease) {
         await fetchFreshStorageMap(myEpoch);
         if (myEpoch !== accountEpoch) throw new StorageControlError('account_changed', 'Account changed');
+        const preRow = rows.value.find((r) => r.id === rowId);
+        if (preRow && storageMapFresh.value) {
+          await refreshCountingBackupPolicies(preRow, placeId, myEpoch);
+          if (myEpoch !== accountEpoch) throw new StorageControlError('account_changed', 'Account changed');
+        }
       }
 
       const latestRow = rows.value.find((r) => r.id === rowId);
@@ -593,7 +702,19 @@ function createStorageControlRuntime() {
         }
       }
 
-      const freshPolicy = await driveApi.getDevicePolicy(placeId);
+      let freshPolicy: DriveDevicePolicy;
+      try {
+        freshPolicy = await withTimeout(
+          driveApi.getDevicePolicy(placeId),
+          QUEUE_REQUEST_TIMEOUT_MS,
+          'Timed out reading device policy',
+        );
+      } catch (err) {
+        if (err instanceof QueueTimeoutError) {
+          throw new StorageControlError('unknown_copies', err.message);
+        }
+        throw err;
+      }
       if (myEpoch !== accountEpoch) throw new StorageControlError('account_changed', 'Account changed');
 
       if (effectiveTargetMode(freshPolicy, target) !== expectedMode) {
@@ -610,7 +731,11 @@ function createStorageControlRuntime() {
 
       let savedPolicy: DriveDevicePolicy;
       try {
-        savedPolicy = await driveApi.setDevicePolicy(placeId, putBody);
+        savedPolicy = await withTimeout(
+          driveApi.setDevicePolicy(placeId, putBody),
+          QUEUE_REQUEST_TIMEOUT_MS,
+          'Timed out saving device policy',
+        );
       } catch (err) {
         if (myEpoch === accountEpoch) setLocalPolicy(placeId, freshPolicy);
         throw err;
@@ -618,19 +743,22 @@ function createStorageControlRuntime() {
       if (myEpoch !== accountEpoch) throw new StorageControlError('account_changed', 'Account changed');
 
       setLocalPolicy(placeId, savedPolicy);
+      policyErrors.delete(placeId);
+      syncErrorRef();
       if (isRelease) dirtyAfterReleaseRef.value = true;
-
-      if (isDesktop() && localNode.ownership.value === 'own' && localNode.nodeId.value === placeId) {
-        try {
-          await bridge.request('sync_now');
-        } catch {
-          // Failure of sync_now is not an error of setMode.
-        }
-      }
       schedulePostChangeStorageMap(myEpoch);
     })
       .then(() => {
         if (pendingEntry) pendingEntry.outcome = 'ok';
+        // Fire-and-forget outside the queue so a hung agent socket never wedges operations.
+        if (
+          myEpoch === accountEpoch &&
+          isDesktop() &&
+          localNode.ownership.value === 'own' &&
+          localNode.nodeId.value === placeId
+        ) {
+          void bridge.request('sync_now').catch(() => {});
+        }
       })
       .catch((err) => {
         if (pendingEntry) pendingEntry.outcome = 'failed';

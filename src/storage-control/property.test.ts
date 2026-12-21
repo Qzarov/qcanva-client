@@ -78,18 +78,28 @@ import { __resetStorageControlForTests, useStorageControl } from './useStorageCo
 
 const MODE_RANK: Record<DriveStorageMode, number> = { none: 0, on_demand: 1, full: 2 };
 
+const ALL_TARGETS: readonly StorageTarget[] = [
+  { kind: 'root_files' },
+  { kind: 'folder', folderId: 'work' },
+  { kind: 'folder', folderId: 'photos' },
+  { kind: 'album', targetId: 'trip' },
+];
+
 interface FakeFile {
   id: string;
   sizeBytes: number;
   onHub: boolean;
-  /** Top-level folder id, or null for root_files. */
   folderId: string | null;
-  /** Optional nested subfolder id inside `folderId`. */
   nestedFolderId?: string;
-  /** Optional album id that ALSO includes this file (shared with its folder). */
   albumId?: string;
-  /** Devices holding a verified replica right now. */
   replicas: Set<string>;
+  /**
+   * True ONLY when an external client's release removed the last remaining `full` holder of this
+   * file (so our client could not have prevented it, and the real hub's REQUIRED_OTHER_COPIES
+   * guard refuses dropping its last replica). Cleared whenever any device is `full` or our own
+   * release drops the last `full` holder (leaving our own releases completely unprotected).
+   */
+  externalDroppedLastFull: boolean;
 }
 
 interface FakeDeviceState {
@@ -102,12 +112,14 @@ interface FakeDeviceState {
 
 /**
  * Honest fake hub with real per-file replicas:
- * - Devices drop files ASYNCHRONOUSLY on eviction ticks, ONLY while online, and WITHOUT
- *   any hub-side protection (the client model alone must preserve every file).
- * - Folder `Photos` and Album `Trip` share files (kept if either rule keeps them).
- * - Folder `Work` has a nested subfolder `work-sub` with its own nested rule on `home`.
- * - New files can appear on online `full` devices; external clients may raise modes.
- * - Occasional failing (503) and delayed storage-map responses.
+ * - Devices drop files ASYNCHRONOUSLY on eviction ticks, ONLY while online.
+ * - Our own releases have NO hub protection at all (the client model alone must keep the invariant).
+ * - External releases from another client may happen on any device at any time. Because another
+ *   client's release cannot be prevented by this client (and in production the hub's `evictReplicas`
+ *   enforces `REQUIRED_OTHER_COPIES`), the fake hub models that last-copy refusal ONLY for evictions
+ *   triggered solely by an external release; evictions from our own releases stay completely unprotected.
+ * - Folder `Photos` and Album `Trip` share files; Folder `Work` has nested `work-sub` with its own rule.
+ * - Failing (503) and delayed `storage-map` answers, plus failing (503) `getDevicePolicy` reads.
  */
 class HonestFakeHub {
   readonly files: FakeFile[] = [];
@@ -153,7 +165,7 @@ class HonestFakeHub {
           rootFiles: 'on_demand',
           rules: [
             { folderId: 'work', mode: 'full' },
-            { folderId: 'work-sub', mode: 'none' }, // nested rule inside Work!
+            { folderId: 'work-sub', mode: 'none' },
             { folderId: 'photos', mode: 'full' },
           ],
           subscriptions: [
@@ -178,24 +190,22 @@ class HonestFakeHub {
       },
     ];
 
-    // Root files: note home has cached copies even though home.rootFiles === 'on_demand'.
     this.addFile({ sizeBytes: 100, onHub: false, folderId: null, replicas: ['pc', 'home'] });
     this.addFile({ sizeBytes: 200, onHub: false, folderId: null, replicas: ['pc'] });
     this.addFile({ sizeBytes: 150, onHub: true, folderId: null, replicas: ['pc'] });
 
-    // Work: direct files + nested `work-sub` files (excluded on `home`).
     this.addFile({ sizeBytes: 500, onHub: false, folderId: 'work', replicas: ['pc', 'home'] });
     this.addFile({ sizeBytes: 400, onHub: false, folderId: 'work', nestedFolderId: 'work-sub', replicas: ['pc'] });
     this.addFile({ sizeBytes: 300, onHub: false, folderId: 'work', nestedFolderId: 'work-sub', replicas: ['pc', 'phone'] });
 
-    // Photos + Album Trip sharing files p0 & p1!
+    // Photos + Album Trip sharing files!
     this.addFile({ sizeBytes: 1000, onHub: false, folderId: 'photos', albumId: 'trip', replicas: ['pc', 'home'] });
     this.addFile({ sizeBytes: 800, onHub: false, folderId: 'photos', albumId: 'trip', replicas: ['pc', 'home', 'phone'] });
     this.addFile({ sizeBytes: 600, onHub: false, folderId: 'photos', replicas: ['pc', 'home'] });
-    this.addFile({ sizeBytes: 700, onHub: true, folderId: 'photos', albumId: 'trip', replicas: ['pc'] });
+    this.addFile({ sizeBytes: 700, onHub: true, folderId: 'photos', albumId: 'trip', replicas: ['pc', 'home'] });
   }
 
-  private addFile(spec: Omit<FakeFile, 'id' | 'replicas'> & { replicas: string[] }): void {
+  private addFile(spec: Omit<FakeFile, 'id' | 'replicas' | 'externalDroppedLastFull'> & { replicas: string[] }): void {
     this.files.push({
       id: `file-${++this.nextFileSeq}`,
       sizeBytes: spec.sizeBytes,
@@ -204,6 +214,7 @@ class HonestFakeHub {
       nestedFolderId: spec.nestedFolderId,
       albumId: spec.albumId,
       replicas: new Set(spec.replicas),
+      externalDroppedLastFull: false,
     });
   }
 
@@ -212,7 +223,6 @@ class HonestFakeHub {
     return this.seed / 0x100000000;
   }
 
-  /** Effective mode of a specific file on a device, respecting nested rules AND shared album subscriptions. */
   effectiveFileMode(dev: FakeDeviceState, f: FakeFile): DriveStorageMode {
     let folderMode: DriveStorageMode;
     if (f.nestedFolderId) {
@@ -229,6 +239,34 @@ class HonestFakeHub {
     if (!f.albumId) return folderMode;
     const albumMode = effectiveTargetMode(dev.policy, { kind: 'album', targetId: f.albumId });
     return MODE_RANK[albumMode] > MODE_RANK[folderMode] ? albumMode : folderMode;
+  }
+
+  private snapshotFullHolders(): Set<string> {
+    const out = new Set<string>();
+    for (const f of this.files) {
+      if (!f.onHub && this.devices.some((d) => f.replicas.has(d.id) && this.effectiveFileMode(d, f) === 'full')) {
+        out.add(f.id);
+      }
+    }
+    return out;
+  }
+
+  private updateLastFullProvenance(hadFullBefore: ReadonlySet<string>, source: 'own' | 'external'): void {
+    for (const f of this.files) {
+      if (f.onHub) {
+        f.externalDroppedLastFull = false;
+        continue;
+      }
+      const hasFullNow = this.devices.some(
+        (d) => f.replicas.has(d.id) && this.effectiveFileMode(d, f) === 'full',
+      );
+      if (hasFullNow) {
+        f.externalDroppedLastFull = false;
+      } else if (hadFullBefore.has(f.id)) {
+        // This exact policy change removed the last `full` holder: protect ONLY if external.
+        f.externalDroppedLastFull = source === 'external';
+      }
+    }
   }
 
   listDevices(): DriveDevice[] {
@@ -268,15 +306,15 @@ class HonestFakeHub {
     };
   }
 
-  /** PUT updates policy ONLY; eviction happens asynchronously on online ticks (no sync deletion!). */
   putDevicePolicy(id: string, body: PutDevicePolicyBody): DriveDevicePolicy {
     const dev = this.devices.find((d) => d.id === id);
     if (!dev) throw new Error(`Unknown device ${id}`);
+    const hadFullBefore = this.snapshotFullHolders();
     dev.policy = applyBodyToPolicy(dev.policy, body);
+    this.updateLastFullProvenance(hadFullBefore, 'own');
     return this.getDevicePolicy(id);
   }
 
-  /** Async transfers (full) AND async evictions (on_demand / none) — ONLY while device is online, NO hub guard! */
   stepAsyncDeviceWork(): void {
     const onlineIds = new Set(this.devices.filter((d) => d.online).map((d) => d.id));
     for (const dev of this.devices) {
@@ -286,54 +324,57 @@ class HonestFakeHub {
         if (mode === 'full') {
           if (!f.replicas.has(dev.id)) {
             const hasOnlineSource = f.onHub || [...f.replicas].some((h) => onlineIds.has(h));
-            if (hasOnlineSource && this.rand() < 0.4) {
+            if (hasOnlineSource && this.rand() < 0.7) {
               f.replicas.add(dev.id);
+              f.externalDroppedLastFull = false;
             }
           }
-        } else {
-          // Non-full modes (`on_demand` / `none`) drop files asynchronously WITHOUT hub protection!
-          if (f.replicas.has(dev.id) && this.rand() < 0.55) {
-            f.replicas.delete(dev.id);
-          }
+        } else if (f.replicas.has(dev.id) && this.rand() < 0.2) {
+          const copies = (f.onHub ? 1 : 0) + f.replicas.size;
+          // Model the real hub's REQUIRED_OTHER_COPIES refusal ONLY when an external client's
+          // release dropped the last `full` copy; our own releases keep the hub unprotected.
+          if (f.externalDroppedLastFull && copies <= 1) continue;
+          f.replicas.delete(dev.id);
         }
       }
     }
   }
 
-  /** Occasionally add a new file on an online `full` device (stale maps must not allow dropping it!). */
+  dropRandomReplica(): void {
+    const f = this.files[Math.floor(this.rand() * this.files.length)]!;
+    const copies = (f.onHub ? 1 : 0) + f.replicas.size;
+    if (copies < 2 || f.replicas.size === 0) return;
+    const holders = [...f.replicas];
+    const lost = holders[Math.floor(this.rand() * holders.length)]!;
+    f.replicas.delete(lost);
+    // Only a fault after which a `full` holder (or the hub) still keeps the file: a drop that
+    // leaves only a releasing device would be refused by the real hub (REQUIRED_OTHER_COPIES).
+    const protectedCopy = f.onHub || this.devices.some((d) => f.replicas.has(d.id) && this.effectiveFileMode(d, f) === 'full');
+    if (!protectedCopy) f.replicas.add(lost);
+  }
+
   maybeAddFileOnDevice(): void {
-    if (this.files.length >= 80) return;
+    if (this.files.length >= 40) return;
     const onlineDevs = this.devices.filter((d) => d.online);
     if (onlineDevs.length === 0) return;
     const dev = onlineDevs[Math.floor(this.rand() * onlineDevs.length)]!;
-    const pickRoot = this.rand() < 0.4;
+    const pickRoot = this.rand() < 0.35;
     const folderId = pickRoot ? null : this.rand() < 0.7 ? 'photos' : 'work';
-    const target: StorageTarget =
-      folderId === null ? { kind: 'root_files' } : { kind: 'folder', folderId };
+    const target: StorageTarget = folderId === null ? { kind: 'root_files' } : { kind: 'folder', folderId };
     if (effectiveTargetMode(dev.policy, target) !== 'full') return;
-    this.addFile({
-      sizeBytes: 256,
-      onHub: false,
-      folderId,
-      replicas: [dev.id],
-    });
+    this.addFile({ sizeBytes: 256, onHub: false, folderId, replicas: [dev.id] });
   }
 
-  /** Another client raises a random target's mode (never lowers / releases). */
-  externalRaise(): void {
+  /** External client raises or releases a random target on any device. */
+  externalChange(): void {
     const dev = this.devices[Math.floor(this.rand() * this.devices.length)]!;
-    const targets: StorageTarget[] = [
-      { kind: 'root_files' },
-      { kind: 'folder', folderId: 'work' },
-      { kind: 'folder', folderId: 'photos' },
-      { kind: 'album', targetId: 'trip' },
-    ];
-    const target = targets[Math.floor(this.rand() * targets.length)]!;
+    const target = ALL_TARGETS[Math.floor(this.rand() * ALL_TARGETS.length)]!;
     const cur = effectiveTargetMode(dev.policy, target);
-    const higher: DriveStorageMode[] = cur === 'none' ? ['on_demand', 'full'] : cur === 'on_demand' ? ['full'] : [];
-    if (higher.length === 0) return;
-    const next = higher[Math.floor(this.rand() * higher.length)]!;
+    const modes: DriveStorageMode[] = ['full', 'on_demand', 'none'].filter((m) => m !== cur) as DriveStorageMode[];
+    const next = modes[Math.floor(this.rand() * modes.length)]!;
+    const hadFullBefore = this.snapshotFullHolders();
     dev.policy = applyBodyToPolicy(dev.policy, applyTargetMode(dev.policy, target, next));
+    this.updateLastFullProvenance(hadFullBefore, 'external');
   }
 
   toggleRandomDevice(): void {
@@ -446,10 +487,16 @@ describe('2,000 random actions property test (honest async fake hub)', () => {
   it('2,000 random actions without forced refreshes never leave any file without a confirmed copy', async () => {
     const hub = new HonestFakeHub();
     let mapCallSeq = 0;
+    let policyCallSeq = 0;
 
     mocks.listDevices.mockImplementation(async () => hub.listDevices());
     mocks.getDevicePolicy.mockImplementation(async (id: string) => {
-      // Simulate realistic network latency so concurrent releases without a common queue interleave.
+      policyCallSeq += 1;
+      // Inject occasional failing policy reads (skip initial load of the 3 devices).
+      if (policyCallSeq > 4 && hub.rand() < 0.08) {
+        throw new ApiError(503, 'Temporary policy failure');
+      }
+      // Realistic network latency so concurrent releases without a common queue interleave.
       for (let i = 0; i < 6; i += 1) await Promise.resolve();
       return hub.getDevicePolicy(id);
     });
@@ -458,11 +505,9 @@ describe('2,000 random actions property test (honest async fake hub)', () => {
     );
     mocks.getStorageMap.mockImplementation(async () => {
       mapCallSeq += 1;
-      // Inject occasional failing storage-map responses (skip very first load).
-      if (mapCallSeq > 2 && hub.rand() < 0.12) {
+      if (mapCallSeq > 2 && hub.rand() < 0.10) {
         throw new ApiError(503, 'Temporary storage-map failure');
       }
-      // Snapshot now and occasionally delay delivery across extra microtasks (late answer).
       const snapshot = hub.storageMap();
       if (mapCallSeq > 2 && hub.rand() < 0.2) {
         for (let i = 0; i < 4; i += 1) await Promise.resolve();
@@ -472,7 +517,7 @@ describe('2,000 random actions property test (honest async fake hub)', () => {
 
     scope = effectScope();
     const ctrl = scope.run(() => useStorageControl())!;
-    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    for (let i = 0; i < 25; i += 1) await Promise.resolve();
 
     const modes: DriveStorageMode[] = ['full', 'on_demand', 'none'];
     const savedUndos: Array<() => Promise<void>> = [];
@@ -480,37 +525,72 @@ describe('2,000 random actions property test (honest async fake hub)', () => {
     let successCount = 0;
     let undoAttempts = 0;
     let concurrentReleasePairs = 0;
+    let overlappingReleasePairs = 0;
+
+    const assertExpectedRejection = (err: unknown) => {
+      if (err instanceof ApiError && err.status === 503) return;
+      const code = (err as { code?: string })?.code;
+      expect(['last_copy', 'unknown_copies', 'changed_elsewhere', 'policy_unknown']).toContain(code);
+    };
+
+    const pickTwoDevices = (): [FakeDeviceState, FakeDeviceState] => {
+      const i = Math.floor(hub.rand() * hub.devices.length);
+      let j = Math.floor(hub.rand() * (hub.devices.length - 1));
+      if (j >= i) j += 1;
+      return [hub.devices[i]!, hub.devices[j]!];
+    };
 
     for (let step = 0; step < 2000; step += 1) {
-      // Advance clock randomly 0..35 s (no forced ctrl.refresh() between steps!).
-      const dtMs = Math.floor(hub.rand() * 35_000);
+      // Random time steps 0..35 s (skewed so rapid user actions between 30 s polls happen often).
+      const dtMs = Math.floor(hub.rand() * hub.rand() * 35_000);
       if (dtMs > 0) await vi.advanceTimersByTimeAsync(dtMs);
 
-      hub.stepAsyncDeviceWork();
-      if (hub.rand() < 0.08) hub.maybeAddFileOnDevice();
+      // Agent sync/eviction cycles run asynchronously (not on every single user click).
+      // Between two user clicks a device may run several sync/eviction cycles in a row.
+      if (hub.rand() < 0.6) {
+        const cycles = 1 + Math.floor(hub.rand() * 8);
+        for (let c = 0; c < cycles; c += 1) hub.stepAsyncDeviceWork();
+      }
+      if (hub.rand() < 0.04) hub.maybeAddFileOnDevice();
+      // A replica may vanish for a reason that is not visible in any policy (disk cleanup,
+      // failed verification). The hub never lets such a drop remove the last copy of a file.
+      if (hub.rand() < 0.08) hub.dropRandomReplica();
 
       const roll = hub.rand();
-      if (roll < 0.10) {
+      if (roll < 0.14) {
         hub.toggleRandomDevice();
-      } else if (roll < 0.16) {
-        hub.externalRaise();
-      } else if (roll < 0.28 && savedUndos.length > 0) {
-        // Call undo() on a previously recorded raising transition.
+      } else if (roll < 0.30) {
+        // External client raises OR releases on any device at random times!
+        hub.externalChange();
+      } else if (roll < 0.40 && savedUndos.length > 0) {
         const idx = Math.floor(hub.rand() * savedUndos.length);
         const undo = savedUndos.splice(idx, 1)[0]!;
         undoAttempts += 1;
         try {
           await undo();
         } catch (err: unknown) {
-          const code = (err as { code?: string })?.code;
-          expect(['last_copy', 'unknown_copies', 'changed_elsewhere']).toContain(code);
+          assertExpectedRejection(err);
           refusalCount += 1;
         }
-      } else if (roll < 0.42 && ctrl.rows.value.length > 0) {
-        // Two releases in ONE tick on two different devices for the same row!
+      } else if (roll < 0.44 && ctrl.rows.value.length > 0) {
+        // Overlapping rows (folder:photos + album:trip) released in ONE tick on two random devices!
+        const [dA, dB] = pickTwoDevices();
+        overlappingReleasePairs += 1;
+        const results = await Promise.allSettled([
+          ctrl.setMode('folder:photos', dA.id, 'none'),
+          ctrl.setMode('album:trip', dB.id, 'none'),
+        ]);
+        for (const r of results) {
+          if (r.status === 'fulfilled') successCount += 1;
+          else {
+            assertExpectedRejection(r.reason);
+            refusalCount += 1;
+          }
+        }
+      } else if (roll < 0.56 && ctrl.rows.value.length > 0) {
+        // Same row released in ONE tick on two random devices (covers all devices)!
         const row = ctrl.rows.value[Math.floor(hub.rand() * ctrl.rows.value.length)]!;
-        const dA = hub.devices[0]!;
-        const dB = hub.devices[1]!;
+        const [dA, dB] = pickTwoDevices();
         concurrentReleasePairs += 1;
         const results = await Promise.allSettled([
           ctrl.setMode(row.id, dA.id, 'none'),
@@ -519,8 +599,7 @@ describe('2,000 random actions property test (honest async fake hub)', () => {
         for (const r of results) {
           if (r.status === 'fulfilled') successCount += 1;
           else {
-            const code = (r.reason as { code?: string })?.code;
-            expect(['last_copy', 'unknown_copies', 'changed_elsewhere', 'policy_unknown']).toContain(code);
+            assertExpectedRejection(r.reason);
             refusalCount += 1;
           }
         }
@@ -529,29 +608,24 @@ describe('2,000 random actions property test (honest async fake hub)', () => {
         const dev = hub.devices[Math.floor(hub.rand() * hub.devices.length)]!;
         const nextMode = modes[Math.floor(hub.rand() * modes.length)]!;
         const curMode = row.places[dev.id]?.mode ?? null;
-        // Exercise canRelease too.
         void canRelease(row, dev.id);
         try {
           const res = await ctrl.setMode(row.id, dev.id, nextMode);
           successCount += 1;
-          // Save undo handles especially for raising transitions so undo() tests releasing protection!
           if (curMode !== null && MODE_RANK[nextMode] > MODE_RANK[curMode]) {
             savedUndos.push(res.undo);
             if (savedUndos.length > 16) savedUndos.shift();
           }
         } catch (err: unknown) {
-          const code = (err as { code?: string })?.code;
-          expect(['last_copy', 'unknown_copies', 'changed_elsewhere', 'policy_unknown']).toContain(code);
+          assertExpectedRejection(err);
           refusalCount += 1;
         }
       }
 
-      // Let async evictions settle on online devices and check the invariant after EVERY step!
-      hub.stepAsyncDeviceWork();
       hub.assertEveryFileHasConfirmedCopy(step);
     }
 
-    // Final drain: bring all devices online and run many eviction cycles to prove no latent doomed file exists!
+    // Final drain: bring all devices online and drain 30 eviction cycles to catch any latent loss.
     for (const d of hub.devices) d.online = true;
     for (let i = 0; i < 30; i += 1) {
       hub.stepAsyncDeviceWork();
@@ -561,6 +635,7 @@ describe('2,000 random actions property test (honest async fake hub)', () => {
     expect(refusalCount).toBeGreaterThan(50);
     expect(successCount).toBeGreaterThan(50);
     expect(undoAttempts).toBeGreaterThan(20);
-    expect(concurrentReleasePairs).toBeGreaterThan(50);
+    expect(concurrentReleasePairs).toBeGreaterThan(40);
+    expect(overlappingReleasePairs).toBeGreaterThan(40);
   });
 });

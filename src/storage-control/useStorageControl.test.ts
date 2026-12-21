@@ -744,4 +744,142 @@ describe('useStorageControl', () => {
     expect(ctrl.rows.value.length).toBeGreaterThan(0);
     expect(ctrl.error.value).toBeTruthy();
   });
+
+  it('re-reads counting backup device policies before release (only when hub lacks all files); failed read makes backup not counting', async () => {
+    mocks.listDevices.mockResolvedValue([
+      makeDevice({ id: 'd1', name: 'PC' }),
+      makeDevice({ id: 'd2', name: 'Home' }),
+    ]);
+    // Hub has 0/4 files; d1 and d2 both hold 4/4 files.
+    mocks.getStorageMap.mockResolvedValue(
+      makeStorageMap({
+        folders: [
+          {
+            folderId: 'work',
+            name: 'Work',
+            files: 4,
+            bytes: 400,
+            onHubFiles: 0,
+            onHubBytes: 0,
+            singleCopyFiles: 0,
+            unsafeFiles: 0,
+            devices: [
+              { nodeId: 'd1', files: 4, bytes: 400, onlyHereFiles: 0 },
+              { nodeId: 'd2', files: 4, bytes: 400, onlyHereFiles: 0 },
+            ],
+          },
+        ],
+      }),
+    );
+    let d2RemoteMode: 'full' | 'none' = 'full';
+    mocks.getDevicePolicy.mockImplementation(async (id: string) =>
+      id === 'd2'
+        ? makePolicy({ rules: [{ folderId: 'work', mode: d2RemoteMode }] })
+        : makePolicy({ rules: [{ folderId: 'work', mode: 'full' }] }),
+    );
+
+    const { ctrl } = mountControl();
+    await flushMicrotasks();
+    const workRow = ctrl.rows.value.find((r) => r.name === 'Work')!;
+
+    // Another client externally released d2 to 'none' (not yet evicted).
+    d2RemoteMode = 'none';
+    await expect(ctrl.setMode(workRow.id, 'd1', 'none')).rejects.toMatchObject({
+      code: 'unknown_copies',
+    });
+    expect(mocks.setDevicePolicy).not.toHaveBeenCalled();
+
+    // Now d2 is back to 'full', but re-reading d2's policy fails -> d2 becomes not counting -> unknown_copies!
+    d2RemoteMode = 'full';
+    await ctrl.refresh();
+    mocks.getDevicePolicy.mockImplementation(async (id: string) => {
+      if (id === 'd2') throw new ApiError(503, 'Policy down');
+      return makePolicy({ rules: [{ folderId: 'work', mode: 'full' }] });
+    });
+    await expect(ctrl.setMode(workRow.id, 'd1', 'none')).rejects.toMatchObject({
+      code: 'unknown_copies',
+    });
+    expect(mocks.setDevicePolicy).not.toHaveBeenCalled();
+
+    // When hub holds all files, backup policy d2 is NOT re-read during release.
+    mocks.getStorageMap.mockResolvedValue(
+      makeStorageMap({
+        folders: [
+          {
+            folderId: 'work',
+            name: 'Work',
+            files: 4,
+            bytes: 400,
+            onHubFiles: 4,
+            onHubBytes: 400,
+            singleCopyFiles: 0,
+            unsafeFiles: 0,
+            devices: [
+              { nodeId: 'd1', files: 4, bytes: 400, onlyHereFiles: 0 },
+              { nodeId: 'd2', files: 4, bytes: 400, onlyHereFiles: 0 },
+            ],
+          },
+        ],
+      }),
+    );
+    mocks.getDevicePolicy.mockImplementation(async () =>
+      makePolicy({ rules: [{ folderId: 'work', mode: 'full' }] }),
+    );
+    await ctrl.refresh();
+    mocks.getDevicePolicy.mockClear();
+    await ctrl.setMode(workRow.id, 'd1', 'on_demand');
+    expect(mocks.getDevicePolicy).toHaveBeenCalledWith('d1');
+    expect(mocks.getDevicePolicy).not.toHaveBeenCalledWith('d2');
+  });
+
+  it('keeps sync_now outside the queue (fire-and-forget), bypasses hung background poll, and times out hung queue requests at 15 s', async () => {
+    mocks.isDesktop.mockReturnValue(true);
+    mocks.localNode.ownership = ref<LocalNodeOwnership>('own');
+    mocks.localNode.nodeId = ref<string | null>('d1');
+    // Hung sync_now that NEVER resolves must not block setMode or wedge the queue!
+    mocks.bridgeRequest.mockReturnValue(new Promise(() => {}));
+
+    const { ctrl } = mountControl();
+    await flushMicrotasks();
+    const workRow = ctrl.rows.value.find((r) => r.name === 'Work')!;
+
+    // Trigger a hung background 30s storage-map poll.
+    const hungBgMap = deferred<DriveStorageMap>();
+    mocks.getStorageMap.mockReturnValueOnce(hungBgMap.promise);
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    // setMode starts its own fresh storage-map (does NOT await hungBgMap) and resolves despite hung sync_now!
+    await expect(ctrl.setMode(workRow.id, 'd1', 'on_demand')).resolves.toHaveProperty('undo');
+    expect(mocks.bridgeRequest).toHaveBeenCalledWith('sync_now');
+
+    // Keep mock hub policy in sync with the 'on_demand' write above.
+    mocks.getDevicePolicy.mockResolvedValue(
+      makePolicy({ rules: [{ folderId: 'work', mode: 'on_demand' }], rootFiles: 'full' }),
+    );
+
+    // 15 s timeout on fresh storage-map inside queue fails closed with unknown_copies and frees the queue!
+    mocks.getStorageMap.mockReturnValueOnce(new Promise(() => {}));
+    const mapTimeoutPromise = ctrl.setMode(workRow.id, 'd1', 'none');
+    const mapTimeoutExpect = expect(mapTimeoutPromise).rejects.toMatchObject({ code: 'unknown_copies' });
+    await vi.advanceTimersByTimeAsync(15_000);
+    await mapTimeoutExpect;
+
+    // 15 s timeout on target getDevicePolicy before PUT fails closed with unknown_copies and frees the queue!
+    mocks.getDevicePolicy.mockReturnValueOnce(new Promise(() => {}));
+    const polTimeoutPromise = ctrl.setMode(workRow.id, 'd1', 'none');
+    const polTimeoutExpect = expect(polTimeoutPromise).rejects.toMatchObject({ code: 'unknown_copies' });
+    await vi.advanceTimersByTimeAsync(15_000);
+    await polTimeoutExpect;
+
+    // 15 s timeout on PUT fails with normal Error, rolls back to freshPolicy, and frees the queue!
+    mocks.setDevicePolicy.mockReturnValueOnce(new Promise(() => {}));
+    const putTimeoutPromise = ctrl.setMode(workRow.id, 'd1', 'none');
+    const putTimeoutExpect = expect(putTimeoutPromise).rejects.toThrow(/timed out/i);
+    await vi.advanceTimersByTimeAsync(15_000);
+    await putTimeoutExpect;
+    expect(ctrl.rows.value.find((r) => r.id === workRow.id)?.places.d1?.mode).toBe('on_demand');
+
+    // Queue is free: a subsequent call succeeds immediately!
+    await expect(ctrl.setMode(workRow.id, 'd1', 'none')).resolves.toHaveProperty('undo');
+  });
 });

@@ -271,7 +271,7 @@ describe('buildMatrix & canRelease', () => {
     const [row1] = buildMatrix({ storageMap: map1, devices: [pc, nas], policies: fullPolicies, now: NOW });
     expect(canRelease(row1!, 'pc')).toEqual({ ok: 'warn', offline: ['Home NAS'] });
 
-    // Case 1b: NAS is on_demand (not full) -> NAS does NOT count -> last_copy!
+    // Case 1b: NAS is on_demand (not full) -> NAS does NOT count, but holds files in map -> unknown (not un-bypassable last_copy)!
     const [row1OnDemand] = buildMatrix({
       storageMap: map1,
       devices: [pc, nas],
@@ -281,9 +281,9 @@ describe('buildMatrix & canRelease', () => {
       },
       now: NOW,
     });
-    expect(canRelease(row1OnDemand!, 'pc')).toEqual({ ok: false, why: 'last_copy' });
+    expect(canRelease(row1OnDemand!, 'pc')).toEqual({ ok: false, why: 'unknown' });
 
-    // Case 1c: NAS is full, online, but itself waiting for a release -> does NOT count -> last_copy!
+    // Case 1c: NAS is full, online, but itself waiting for a release -> does NOT count -> unknown!
     const nasOnline = makeDevice({ id: 'nas', name: 'Home NAS', lastSeenAt: ONLINE_AT, kind: 'home' });
     const [row1Releasing] = buildMatrix({
       storageMap: map1,
@@ -292,7 +292,46 @@ describe('buildMatrix & canRelease', () => {
       releasingKeys: new Set(['nas:folder:f1']),
       now: NOW,
     });
-    expect(canRelease(row1Releasing!, 'pc')).toEqual({ ok: false, why: 'last_copy' });
+    expect(canRelease(row1Releasing!, 'pc')).toEqual({ ok: false, why: 'unknown' });
+
+    // Case 1d: NAS policy read failed (failedPolicyIds) -> does NOT count -> unknown!
+    const [row1PolicyFailed] = buildMatrix({
+      storageMap: map1,
+      devices: [pc, nasOnline],
+      policies: fullPolicies,
+      failedPolicyIds: new Set(['nas']),
+      now: NOW,
+    });
+    expect(row1PolicyFailed!.places.nas?.known).toBe(false);
+    expect(canRelease(row1PolicyFailed!, 'pc')).toEqual({ ok: false, why: 'unknown' });
+
+    // Case 1e: no copy of ANY file outside target in fresh map (even if onlyHereFiles were 0) -> last_copy!
+    const mapNowhereElse: DriveStorageMap = {
+      folders: [
+        {
+          folderId: 'f1',
+          name: 'Solo',
+          files: 10,
+          bytes: 1000,
+          onHubFiles: 0,
+          onHubBytes: 0,
+          singleCopyFiles: 0,
+          unsafeFiles: 0,
+          devices: [
+            { nodeId: 'pc', files: 10, bytes: 1000, onlyHereFiles: 0 },
+            { nodeId: 'nas', files: 0, bytes: 0, onlyHereFiles: 0 },
+          ],
+        },
+      ],
+      albums: [],
+    };
+    const [rowNowhereElse] = buildMatrix({
+      storageMap: mapNowhereElse,
+      devices: [pc, nasOnline],
+      policies: fullPolicies,
+      now: NOW,
+    });
+    expect(canRelease(rowNowhereElse!, 'pc')).toEqual({ ok: false, why: 'last_copy' });
 
     // Case 2: split between online hub (5/10) and counting NAS (5/10) -> counters cannot prove -> unknown!
     const map2: DriveStorageMap = {
@@ -449,8 +488,8 @@ describe('buildMatrix & canRelease', () => {
     // Parent full + nested none with 6/10 files must be 'partial', NOT 'loading' forever!
     expect(row!.places.home?.mode).toBe('full');
     expect(row!.places.home?.state).toBe('partial');
-    // home has an excluded nested subfolder, so it cannot count as a full backup copy for pc!
-    expect(canRelease(row!, 'pc')).toEqual({ ok: false, why: 'last_copy' });
+    // home has an excluded nested subfolder (not counting), while it still holds files -> unknown!
+    expect(canRelease(row!, 'pc')).toEqual({ ok: false, why: 'unknown' });
   });
 
   it('handles hub without storage-map (404 fallback): modes & sizes visible, unsafe & onlyHereFiles null, canRelease unknown', () => {

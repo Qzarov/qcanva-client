@@ -54,6 +54,8 @@ export interface BuildMatrixInput {
   safetyFolders?: readonly DriveSafetyFolderItem[] | null;
   devices: readonly DriveDevice[];
   policies?: Readonly<Record<string, DriveDevicePolicy | null | undefined>>;
+  /** Device ids whose latest policy read failed (excluded from counting backup copies). */
+  failedPolicyIds?: ReadonlySet<string>;
   releasingKeys?: ReadonlySet<string>;
   now?: number;
   prevRows?: readonly StorageRow[];
@@ -120,11 +122,13 @@ interface DeviceIndex {
   excludedNestedTopFolders: Set<string>;
   albumPolicyKnown: boolean;
   albumModeById: Map<string, DriveStorageMode>;
+  policyFailed: boolean;
 }
 
 function indexDevice(
   device: DriveDevice,
   policy: DriveDevicePolicy | null | undefined,
+  policyFailed: boolean,
   now: number,
 ): DeviceIndex {
   const online = syncStateKey(device) !== 'logged_out' && isDeviceOnline(device.lastSeenAt, now);
@@ -191,6 +195,7 @@ function indexDevice(
     excludedNestedTopFolders,
     albumPolicyKnown,
     albumModeById,
+    policyFailed,
   };
 }
 
@@ -302,7 +307,7 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
   const knownDeviceIds = new Set<string>();
   for (let i = 0; i < input.devices.length; i += 1) {
     const d = input.devices[i]!;
-    deviceIndices[i] = indexDevice(d, input.policies?.[d.id], now);
+    deviceIndices[i] = indexDevice(d, input.policies?.[d.id], Boolean(input.failedPolicyIds?.has(d.id)), now);
     knownDeviceIds.add(d.id);
   }
 
@@ -353,11 +358,13 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
       let hasHigherNested = false;
       let hasExcludedNested = false;
       if (spec.kind === 'album') {
-        known = di.albumPolicyKnown;
-        mode = known ? (di.albumModeById.get(spec.rawId as string) ?? 'none') : null;
+        const hasAlbum = di.albumPolicyKnown;
+        known = hasAlbum && !di.policyFailed;
+        mode = hasAlbum ? (di.albumModeById.get(spec.rawId as string) ?? 'none') : null;
       } else {
-        known = di.folderPolicyKnown;
-        if (known) {
+        const hasFolder = di.folderPolicyKnown;
+        known = hasFolder && !di.policyFailed;
+        if (hasFolder) {
           if (spec.kind === 'root_files') {
             mode = di.rootFilesMode;
           } else {
@@ -468,7 +475,7 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
  * which is not itself waiting for a release. Places in `on_demand`/`none` may drop
  * cached files at any time and therefore never count.
  */
-function isCountingPlace(id: string, place: Place): boolean {
+export function isCountingPlace(id: string, place: Place): boolean {
   if (id === HUB_PLACE_ID) return true;
   return place.known && place.mode === 'full' && !place.releasing && !place.hasExcludedNested;
 }
@@ -481,15 +488,16 @@ export function canRelease(row: StorageRow, placeId: string): CanReleaseResult {
   if (target.onlyHereFiles > 0) return { ok: false, why: 'last_copy' };
   if (target.haveFiles <= 0) return { ok: true };
 
-  let anyCountingHasFiles = false;
+  let anyOtherHasFiles = Boolean(row.hasUnlistedDevice);
   let hasFullOnline = false;
   const fullOfflineNames: string[] = [];
 
   for (const [id, place] of Object.entries(row.places)) {
-    if (id === placeId || !isCountingPlace(id, place)) continue;
+    if (id === placeId) continue;
     const files = place.haveFiles ?? 0;
     if (files <= 0) continue;
-    anyCountingHasFiles = true;
+    anyOtherHasFiles = true;
+    if (!isCountingPlace(id, place)) continue;
     if (files >= row.files) {
       if (place.online) hasFullOnline = true;
       else fullOfflineNames.push(place.name ?? id);
@@ -498,6 +506,6 @@ export function canRelease(row: StorageRow, placeId: string): CanReleaseResult {
 
   if (hasFullOnline) return { ok: true };
   if (fullOfflineNames.length > 0) return { ok: 'warn', offline: fullOfflineNames };
-  if (!anyCountingHasFiles && !row.hasUnlistedDevice) return { ok: false, why: 'last_copy' };
+  if (!anyOtherHasFiles) return { ok: false, why: 'last_copy' };
   return { ok: false, why: 'unknown' };
 }
