@@ -119,6 +119,7 @@ class QSpaceShellPlugin : Plugin() {
     @PluginMethod
     fun setSystemBars(call: PluginCall) {
         val lightBars = call.getBoolean("lightBars") ?: false
+        val backgroundColor = call.getString("backgroundColor")
         val act = activity
         if (act == null || act.isFinishing || act.isDestroyed) {
             call.resolve()
@@ -126,7 +127,7 @@ class QSpaceShellPlugin : Plugin() {
         }
         act.runOnUiThread {
             try {
-                act.window?.let { applySystemBars(it, lightBars) }
+                act.window?.let { applySystemBars(it, lightBars, backgroundColor) }
             } catch (e: Exception) {
                 Log.w(TAG, "setSystemBars failed", e)
             }
@@ -534,10 +535,20 @@ class QSpaceShellPlugin : Plugin() {
         )
 
         /** `--ui-page` of the light theme (`src/styles/01-global.css`). */
-        const val LIGHT_BARS_BACKGROUND: Int = 0xFFF5F7F4.toInt()
+        const val LIGHT_BARS_BACKGROUND: Int = 0xFFE4EAE5.toInt()
 
         /** `--ui-page` of the dark theme; also behind the dark fullscreen media viewer. */
         const val DARK_BARS_BACKGROUND: Int = 0xFF1F2128.toInt()
+
+        private val HEX_COLOR_REGEX = Regex("^#([0-9a-fA-F]{6})$")
+
+        @JvmStatic
+        fun parseHexBackgroundColor(backgroundColor: String?): Int? {
+            if (backgroundColor == null) return null
+            val match = HEX_COLOR_REGEX.matchEntire(backgroundColor.trim()) ?: return null
+            val rgb = match.groupValues[1].toIntOrNull(16) ?: return null
+            return (0xFF000000L or rgb.toLong()).toInt()
+        }
 
         /**
          * Colour of the window behind the system bars. With WebView < 140 Capacitor's
@@ -547,8 +558,10 @@ class QSpaceShellPlugin : Plugin() {
          * the dark theme and of the media viewer.
          */
         @JvmStatic
-        fun systemBarsBackground(lightBars: Boolean): Int =
-            if (lightBars) LIGHT_BARS_BACKGROUND else DARK_BARS_BACKGROUND
+        @JvmOverloads
+        fun systemBarsBackground(lightBars: Boolean, backgroundColor: String? = null): Int =
+            parseHexBackgroundColor(backgroundColor)
+                ?: if (lightBars) LIGHT_BARS_BACKGROUND else DARK_BARS_BACKGROUND
 
         /**
          * Enables edge-to-edge rendering with transparent system bars, disables the
@@ -558,8 +571,9 @@ class QSpaceShellPlugin : Plugin() {
          * lightBars = false -> light icons (for Dark app theme or fullscreen media viewer)
          */
         @JvmStatic
+        @JvmOverloads
         @Suppress("DEPRECATION")
-        fun applySystemBars(window: Window, lightBars: Boolean) {
+        fun applySystemBars(window: Window, lightBars: Boolean, backgroundColor: String? = null) {
             WindowCompat.setDecorFitsSystemWindows(window, false)
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
                 window.statusBarColor = Color.TRANSPARENT
@@ -580,7 +594,7 @@ class QSpaceShellPlugin : Plugin() {
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                 }
             }
-            window.decorView.setBackgroundColor(systemBarsBackground(lightBars))
+            window.decorView.setBackgroundColor(systemBarsBackground(lightBars, backgroundColor))
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 isAppearanceLightStatusBars = lightBars
                 isAppearanceLightNavigationBars = lightBars

@@ -126,6 +126,54 @@ function isLightTheme(): boolean {
   return document.documentElement.dataset.theme === 'light';
 }
 
+interface SnowPaletteTokens {
+  top: string;
+  mid: string;
+  bot: string;
+  shadow: string;
+  crest: string;
+  outline: string;
+}
+
+function readSnowPaletteTokens(isLight: boolean): SnowPaletteTokens {
+  const defaults: SnowPaletteTokens = isLight
+    ? {
+        top: '#ffffff',
+        mid: '#eaf3fc',
+        bot: '#8cb2d4',
+        shadow: 'rgba(24, 52, 86, 0.32)',
+        crest: 'rgba(255, 255, 255, 0.98)',
+        outline: 'rgba(54, 88, 126, 0.26)',
+      }
+    : {
+        top: '#ffffff',
+        mid: '#e6f6ff',
+        bot: '#8fbde0',
+        shadow: 'rgba(6, 20, 36, 0.48)',
+        crest: 'rgba(255, 255, 255, 0.92)',
+        outline: 'transparent',
+      };
+
+  if (!isBrowser() || typeof window.getComputedStyle !== 'function') return defaults;
+  try {
+    const styles = window.getComputedStyle(document.documentElement);
+    const read = (name: string, fallback: string): string => {
+      const value = styles.getPropertyValue(name).trim();
+      return value || fallback;
+    };
+    return {
+      top: read('--winter-snow-top', defaults.top),
+      mid: read('--winter-snow-mid', defaults.mid),
+      bot: read('--winter-snow-bot', defaults.bot),
+      shadow: read('--winter-snow-shadow', defaults.shadow),
+      crest: read('--winter-snow-crest', defaults.crest),
+      outline: read('--winter-snow-outline', defaults.outline),
+    };
+  } catch {
+    return defaults;
+  }
+}
+
 function isWinterActive(): boolean {
   return useWinterTheme().winterVisible.value;
 }
@@ -319,8 +367,9 @@ function drawSnowdriftCanvas(ctrl: SnowdriftController): void {
   if (!first || !last) return;
 
   const isLight = isLightTheme();
+  const snowColors = readSnowPaletteTokens(isLight);
   ctx.save();
-  ctx.shadowColor = isLight ? 'rgba(34, 82, 122, 0.28)' : 'rgba(6, 20, 36, 0.48)';
+  ctx.shadowColor = snowColors.shadow;
   ctx.shadowBlur = 5;
   ctx.shadowOffsetY = 2;
 
@@ -355,17 +404,20 @@ function drawSnowdriftCanvas(ctrl: SnowdriftController): void {
   ctx.closePath();
 
   const grad = ctx.createLinearGradient(0, SNOW_BASELINE_Y - SNOW_MAX_PILE_PX, 0, SNOW_BASELINE_Y + 6);
-  if (isLight) {
-    grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(0.55, '#eef8ff');
-    grad.addColorStop(1, '#a7cde8');
-  } else {
-    grad.addColorStop(0, '#ffffff');
-    grad.addColorStop(0.58, '#e6f6ff');
-    grad.addColorStop(1, '#8fbde0');
-  }
+  grad.addColorStop(0, snowColors.top);
+  grad.addColorStop(isLight ? 0.55 : 0.58, snowColors.mid);
+  grad.addColorStop(1, snowColors.bot);
   ctx.fillStyle = grad;
   ctx.fill();
+
+  if (snowColors.outline && snowColors.outline !== 'transparent' && snowColors.outline !== 'none') {
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    ctx.strokeStyle = snowColors.outline;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
   ctx.restore();
 
   // Specular snow ridge highlight along top crest.
@@ -380,7 +432,7 @@ function drawSnowdriftCanvas(ctrl: SnowdriftController): void {
     const my = (curr.y + next.y) * 0.5;
     ctx.quadraticCurveTo(curr.x, curr.y, mx, my);
   }
-  ctx.strokeStyle = isLight ? 'rgba(255, 255, 255, 0.95)' : 'rgba(255, 255, 255, 0.92)';
+  ctx.strokeStyle = snowColors.crest;
   ctx.lineWidth = 1.6;
   ctx.stroke();
   ctx.restore();
@@ -981,7 +1033,7 @@ function startGlobalSnowdrifts(): void {
     });
     themeObserver.observe(document.documentElement, {
       attributes: true,
-      attributeFilter: ['data-theme'],
+      attributeFilter: ['data-theme', 'data-palette', 'data-accent'],
     });
   }
 

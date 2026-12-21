@@ -1406,7 +1406,7 @@ onBeforeUnmount(() => {
 .fmb-liquid-blob {
   grid-area: 1 / 1;
   border-radius: 9999px;
-  background: color-mix(in srgb, var(--color-brands, #44cf6e) 22%, rgba(18, 28, 21, 0.94));
+  background: color-mix(in srgb, var(--color-brands, #44cf6e) 22%, var(--ui-surface-elevated, rgba(18, 28, 21, 0.94)));
   will-change: transform, opacity;
 }
 
@@ -2090,7 +2090,7 @@ onBeforeUnmount(() => {
 }
 
 :root[data-theme='light'] .fmb-hover-pill.is-accent {
-  background: rgba(32, 207, 69, 0.16);
+  background: var(--ui-glass-accent-bg, rgba(32, 207, 69, 0.16));
 }
 
 :root[data-theme='light'] .fmb-clear {

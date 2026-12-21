@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { readGlobalCss } from '../../tests/helpers/read-global-css';
+import { GRAPHITE_ACCENTS, THEME_PALETTES, type GraphiteAccent, type ThemePalette } from './palettes';
 
 const css = readGlobalCss();
 
@@ -181,5 +182,123 @@ describe('canvas infrastructure and minimap contrast across themes', () => {
     const darkCanvas = token(":root, :root[data-theme='dark']", 'ui-canvas');
     const darkLabel = rawToken(":root, :root[data-theme='dark']", `content-canvas-group-${n}-label`);
     expect(alphaContrast(darkLabel, darkCanvas)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+function parseBlockTokens(selector: string): Record<string, string> {
+  const pattern = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  const block = css.match(new RegExp(`${pattern}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+  const map: Record<string, string> = {};
+  for (const match of block.matchAll(/--([a-z0-9-]+):\s*([^;]+);/gi)) {
+    map[match[1]!] = match[2]!.trim();
+  }
+  return map;
+}
+
+function resolveRawColorToken(
+  theme: 'dark' | 'light',
+  palette: ThemePalette,
+  name: string,
+  accent?: GraphiteAccent,
+): string {
+  const merged: Record<string, string> = {
+    ...parseBlockTokens(theme === 'dark' ? ":root, :root[data-theme='dark']" : ":root[data-theme='light']"),
+    ...(palette === 'emerald' ? {} : parseBlockTokens(`:root[data-palette='${palette}'][data-theme='${theme}']`)),
+    ...(palette === 'graphite' && accent
+      ? parseBlockTokens(`:root[data-palette='graphite'][data-theme='${theme}'][data-accent='${accent}']`)
+      : {}),
+  };
+
+  let value = merged[name];
+  for (let depth = 0; depth < 6 && value; depth++) {
+    const varMatch = value.match(/^var\(\s*--([a-z0-9-]+)(?:\s*,\s*([^)]+))?\s*\)$/i);
+    if (!varMatch) break;
+    value = merged[varMatch[1]!] ?? varMatch[2]?.trim();
+  }
+  if (!value) {
+    throw new Error(`Missing color --${name} for ${palette}/${theme}/${accent ?? 'default'}`);
+  }
+  return value;
+}
+
+function resolveColorToken(
+  theme: 'dark' | 'light',
+  palette: ThemePalette,
+  name: string,
+  accent?: GraphiteAccent,
+): string {
+  const value = resolveRawColorToken(theme, palette, name, accent);
+  if (!/^#[0-9a-fA-F]{6}$/.test(value)) {
+    throw new Error(`Missing solid hex --${name} for ${palette}/${theme}/${accent ?? 'default'} (got ${String(value)})`);
+  }
+  return value;
+}
+
+describe('multi-layer palette and accent WCAG AA contrast', () => {
+  it('preserves the dark emerald invariant tokens', () => {
+    expect(token(":root, :root[data-theme='dark']", 'ui-page')).toBe('#1f2128');
+    expect(token(":root, :root[data-theme='dark']", 'ui-text')).toBe('#f8fff8');
+    expect(token(":root, :root[data-theme='dark']", 'ui-brand')).toBe('#00ff00');
+  });
+
+  const combinations = THEME_PALETTES.flatMap((palette) =>
+    (['dark', 'light'] as const).map((theme) => [palette, theme] as const),
+  );
+
+  it.each(combinations)('%s (%s) keeps text, muted text, accents, and documents at WCAG AA', (palette, theme) => {
+    const page = resolveColorToken(theme, palette, 'ui-page');
+    const surface = resolveColorToken(theme, palette, 'ui-surface-solid');
+
+    for (const fg of ['ui-text', 'ui-text-secondary', 'ui-text-muted', 'ui-accent-strong']) {
+      const color = resolveColorToken(theme, palette, fg);
+      expect(contrast(color, page)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(color, surface)).toBeGreaterThanOrEqual(4.5);
+    }
+
+    const brand = resolveColorToken(theme, palette, 'ui-brand');
+    const brandOn = resolveColorToken(theme, palette, 'ui-brand-on');
+    expect(contrast(brandOn, brand)).toBeGreaterThanOrEqual(4.5);
+
+    const modalCtaBg = resolveColorToken(theme, palette, 'ui-modal-cta-bg');
+    const modalCtaOn = resolveColorToken(theme, palette, 'ui-modal-cta-on');
+    expect(contrast(modalCtaOn, modalCtaBg)).toBeGreaterThanOrEqual(4.5);
+
+    const glassAccentText = resolveColorToken(theme, palette, 'ui-glass-accent-text');
+    const glassAccentBg = resolveRawColorToken(theme, palette, 'ui-glass-accent-bg');
+    expect(contrast(glassAccentText, composite(glassAccentBg, page))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(glassAccentText, composite(glassAccentBg, surface))).toBeGreaterThanOrEqual(4.5);
+
+    const docPaper = resolveColorToken(theme, palette, 'content-document-surface');
+    for (const fg of ['content-document-text', 'content-document-text-muted', 'content-document-link']) {
+      expect(contrast(resolveColorToken(theme, palette, fg), docPaper)).toBeGreaterThanOrEqual(4.5);
+    }
+
+    const interactiveSurface = resolveColorToken(theme, palette, 'content-interactive-surface');
+    expect(contrast(resolveColorToken(theme, palette, 'content-interactive-text'), interactiveSurface)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(resolveColorToken(theme, palette, 'content-interactive-text-muted'), interactiveSurface)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  const graphiteAccents = GRAPHITE_ACCENTS.flatMap((accent) =>
+    (['dark', 'light'] as const).map((theme) => [accent, theme] as const),
+  );
+
+  it.each(graphiteAccents)('graphite accent %s (%s) meets WCAG AA on page, surface, and CTA', (accent, theme) => {
+    const page = resolveColorToken(theme, 'graphite', 'ui-page', accent);
+    const surface = resolveColorToken(theme, 'graphite', 'ui-surface-solid', accent);
+    const accentStrong = resolveColorToken(theme, 'graphite', 'ui-accent-strong', accent);
+    const glassAccentText = resolveColorToken(theme, 'graphite', 'ui-glass-accent-text', accent);
+    const brand = resolveColorToken(theme, 'graphite', 'ui-brand', accent);
+    const brandOn = resolveColorToken(theme, 'graphite', 'ui-brand-on', accent);
+
+    const glassAccentBg = resolveRawColorToken(theme, 'graphite', 'ui-glass-accent-bg', accent);
+    const modalCtaBg = resolveColorToken(theme, 'graphite', 'ui-modal-cta-bg', accent);
+    const modalCtaOn = resolveColorToken(theme, 'graphite', 'ui-modal-cta-on', accent);
+
+    expect(contrast(accentStrong, page)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(accentStrong, surface)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(glassAccentText, composite(glassAccentBg, page))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(glassAccentText, composite(glassAccentBg, surface))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(brandOn, brand)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(modalCtaOn, modalCtaBg)).toBeGreaterThanOrEqual(4.5);
   });
 });

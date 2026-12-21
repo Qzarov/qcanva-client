@@ -154,7 +154,7 @@ const allUploadsFinished = computed(() => props.uploads.length > 0 && props.uplo
   transition: background 0.15s;
 }
 
-.drive-upload-hide-btn:hover { background: rgba(0, 255, 0, 0.1); }
+.drive-upload-hide-btn:hover { background: var(--ui-brand-soft, rgba(0, 255, 0, 0.1)); }
 
 .drive-upload-list {
   display: flex;

@@ -46,6 +46,10 @@
               <span class="settings-row-label">{{ t('theme') }}</span>
               <ThemeSelector class="settings-theme" />
             </div>
+            <div v-if="multiThemesEnabled" class="settings-palette-block" data-settings-palettes>
+              <span class="settings-row-label">{{ t('themePalette') }}</span>
+              <ThemePalettePicker variant="cards" />
+            </div>
             <div class="settings-row">
               <span class="settings-row-label">{{ t('settingsLanguage') }}</span>
               <div class="settings-segments" role="radiogroup" :aria-label="t('settingsLanguage')">
@@ -144,6 +148,7 @@ import { ArrowLeft, Contact, CreditCard, FileCode2, KeyRound, MonitorSmartphone,
 import DriveDevicesView from './DriveDevicesView.vue';
 import TelegramAuth from '../components/TelegramAuth.vue';
 import AccountMenu from '../components/AccountMenu.vue';
+import ThemePalettePicker from '../components/ThemePalettePicker.vue';
 import ThemeSelector from '../components/ThemeSelector.vue';
 import HubOverrideField from '../components/HubOverrideField.vue';
 import McpTokensPanel from '../components/settings/McpTokensPanel.vue';
@@ -154,6 +159,7 @@ import UiCard from '../components/ui/UiCard.vue';
 import { getCurrentUser, htmlDocuments } from '../api/client';
 import { isHubOverrideAllowed } from '../api/hubOverride';
 import { useI18n, type UiLocale } from '../composables/useI18n';
+import { isMultiThemesEnabled } from '../theme/flag';
 
 type SectionKey = 'general' | 'plan' | 'tags' | 'contacts' | 'devices' | 'mcp' | 'html';
 type MessageKey = Parameters<ReturnType<typeof useI18n>['t']>[0];
@@ -174,6 +180,7 @@ const LANGUAGES: { value: UiLocale; label: string }[] = [
 ];
 
 const { t, locale, setLocale } = useI18n();
+const multiThemesEnabled = computed(() => isMultiThemesEnabled());
 const route = useRoute();
 const router = useRouter();
 

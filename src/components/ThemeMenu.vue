@@ -27,24 +27,30 @@
       :id="popoverId"
       ref="popoverRef"
       class="theme-menu-popover"
+      :class="{ 'theme-menu-popover--multi': multiThemesEnabled }"
       role="dialog"
       :aria-label="t('theme')"
       data-theme-menu
       @click.stop
     >
       <ThemeSelector ref="selectorRef" />
+      <ThemePalettePicker v-if="multiThemesEnabled" variant="compact" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from '../composables/useI18n';
 import { useTheme } from '../composables/useTheme';
+import { useViewActivity } from '../composables/useViewActivity';
+import { isMultiThemesEnabled } from '../theme/flag';
+import ThemePalettePicker from './ThemePalettePicker.vue';
 import ThemeSelector from './ThemeSelector.vue';
 
 const { t } = useI18n();
 const { effectiveTheme } = useTheme();
+const multiThemesEnabled = computed(() => isMultiThemesEnabled());
 const triggerIcon = computed(() => effectiveTheme.value === 'light' ? '☀' : '☾');
 const open = ref(false);
 const triggerRef = ref<HTMLButtonElement | null>(null);
@@ -73,6 +79,23 @@ const close = (restoreFocus = false) => {
     void nextTick(() => focusTrigger());
   }
 };
+
+// Outside-click close for headers with backdrop-filter (e.g. SharedView, DownloadsView),
+// where `position: fixed` on .theme-menu-backdrop is contained by the topbar strip.
+const onDocumentPointerDown = (event: PointerEvent) => {
+  if (!open.value) return;
+  const target = event.target as Node | null;
+  if (!target) return;
+  if (triggerRef.value?.contains(target) || popoverRef.value?.contains(target)) return;
+  close(false);
+};
+
+watch(open, (isOpen) => {
+  if (isOpen) document.addEventListener('pointerdown', onDocumentPointerDown, true);
+  else document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+});
+onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPointerDown, true));
+useViewActivity({ onHide: () => { open.value = false; } });
 
 const toggleFromClick = () => {
   if (open.value) {
@@ -124,7 +147,10 @@ const openFromKeyboard = () => {
   z-index: 403;
   top: calc(100% + 8px);
   right: 0;
-  min-width: 210px;
+  display: grid;
+  gap: 8px;
+  min-width: 220px;
+  max-width: calc(100vw - 24px);
   padding: 10px;
   border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
@@ -133,6 +159,9 @@ const openFromKeyboard = () => {
   box-shadow: var(--ui-shadow);
   backdrop-filter: blur(12px);
   transition: opacity var(--transition-fast), transform var(--transition-fast);
+}
+.theme-menu-popover--multi {
+  min-width: 320px;
 }
 
 @media (prefers-reduced-motion: reduce) {

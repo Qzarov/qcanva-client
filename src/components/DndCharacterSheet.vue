@@ -832,27 +832,27 @@ export default defineComponent({
 <style scoped>
 /* ===== Liquid Glass visual tokens (develop the style from here) ===== */
 .dnd-cs {
-  --dnd-glass-bg: rgba(13, 17, 14, 0.72);
-  --dnd-glass-tint: linear-gradient(160deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.006));
-  --dnd-glass-border: rgba(130, 210, 155, 0.28);
-  --dnd-glass-highlight: rgba(255, 255, 255, 0.10);
-  --dnd-glass-sheen: rgba(255, 255, 255, 0.08);
-  --dnd-glass-shadow: 0 10px 34px rgba(0, 0, 0, 0.38);
-  --dnd-glass-accent: #00ff00;
-  --dnd-glass-accent-soft: rgba(0, 255, 0, 0.16);
-  --dnd-glass-accent-glow: rgba(0, 255, 0, 0.36);
+  --dnd-glass-bg: var(--ui-glass-bg);
+  --dnd-glass-tint: var(--ui-glass-tint);
+  --dnd-glass-border: var(--ui-glass-border);
+  --dnd-glass-highlight: var(--ui-glass-highlight);
+  --dnd-glass-sheen: var(--ui-glass-sheen);
+  --dnd-glass-shadow: var(--ui-glass-shadow);
+  --dnd-glass-accent: var(--ui-brand);
+  --dnd-glass-accent-soft: var(--ui-glass-accent-bg);
+  --dnd-glass-accent-glow: color-mix(in srgb, var(--ui-brand) 36%, transparent);
   --dnd-glass-radius: 20px;
-  --dnd-text-dim: #a7c8b4;
+  --dnd-text-dim: var(--ui-text-secondary);
   /* Inner cards (abilities, proficiencies): no blur, so their own backing. */
-  --dnd-card-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02)), rgba(10, 14, 11, 0.5);
+  --dnd-card-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02)), color-mix(in srgb, var(--ui-page) 50%, transparent);
   /* Tint of rows, chips and buttons: rgba(var(--dnd-fill-rgb), <step>). */
   --dnd-fill-rgb: 255, 255, 255;
   /* Sunken surfaces: bar tracks, the focused field, the portrait's shade. */
   --dnd-well: rgba(0, 0, 0, 0.45);
   --dnd-field-focus-bg: rgba(0, 0, 0, 0.28);
   --dnd-portrait-shade: rgba(0, 0, 0, 0.25);
-  --dnd-solid: rgba(10, 14, 11, 0.85);
-  --dnd-danger: #ff6b6b;
+  --dnd-solid: color-mix(in srgb, var(--ui-page) 85%, transparent);
+  --dnd-danger: var(--ui-danger-foreground);
 
   display: flex;
   flex-direction: column;
@@ -870,13 +870,13 @@ export default defineComponent({
   --dnd-glass-shadow: var(--ui-glass-shadow);
   --dnd-glass-accent: var(--ui-accent-strong);
   --dnd-glass-accent-soft: var(--ui-glass-accent-bg);
-  --dnd-glass-accent-glow: rgba(32, 207, 69, 0.28);
+  --dnd-glass-accent-glow: color-mix(in srgb, var(--ui-brand) 28%, transparent);
   --dnd-text-dim: var(--ui-text-secondary);
   --dnd-card-bg: var(--ui-glass-card-bg);
-  --dnd-fill-rgb: 20, 91, 37;
-  --dnd-well: rgba(20, 91, 37, 0.12);
+  --dnd-fill-rgb: 15, 23, 42;
+  --dnd-well: color-mix(in srgb, var(--ui-text) 12%, transparent);
   --dnd-field-focus-bg: rgba(255, 255, 255, 0.9);
-  --dnd-portrait-shade: rgba(20, 91, 37, 0.08);
+  --dnd-portrait-shade: color-mix(in srgb, var(--ui-text) 8%, transparent);
   --dnd-solid: var(--ui-surface-solid);
   --dnd-danger: var(--ui-danger-foreground);
 }
@@ -962,7 +962,7 @@ export default defineComponent({
   background: radial-gradient(120% 120% at 30% 20%, var(--dnd-glass-accent-soft), var(--dnd-portrait-shade));
   border: 1px solid color-mix(in srgb, var(--dnd-glass-accent) 30%, transparent);
   color: var(--dnd-glass-accent); font-size: 30px; font-weight: 800;
-  box-shadow: 0 0 22px rgba(0, 255, 0, 0.10), inset 0 1px 0 var(--dnd-glass-highlight);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--dnd-glass-accent) 12%, transparent), inset 0 1px 0 var(--dnd-glass-highlight);
 }
 .dnd-cs-portrait img { width: 100%; height: 100%; border-radius: 21px; object-fit: cover; }
 .dnd-cs-portrait-actions { position: absolute; right: -6px; bottom: -6px; display: flex; gap: 2px; }
@@ -994,7 +994,7 @@ export default defineComponent({
 }
 .dnd-cs-hp-bar span {
   display: block; height: 100%; border-radius: 999px;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--dnd-glass-accent) 70%, #0a7a2e), var(--dnd-glass-accent));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--dnd-glass-accent) 72%, var(--ui-accent-strong)), var(--dnd-glass-accent));
   box-shadow: 0 0 10px var(--dnd-glass-accent-glow);
   transition: width 200ms ease;
 }

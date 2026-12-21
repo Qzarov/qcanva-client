@@ -792,6 +792,9 @@ onMounted(async () => {
   display: inline-flex;
 }
 .mv-album-menu {
+  --mv-accent-tint: color-mix(in srgb, var(--ui-brand) 18%, transparent);
+  --mv-accent-border: color-mix(in srgb, var(--ui-brand) 48%, rgba(255, 255, 255, 0.22));
+  --mv-accent-text: color-mix(in srgb, var(--ui-brand) 58%, #f4f6fa);
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
@@ -800,23 +803,23 @@ onMounted(async () => {
   max-width: min(280px, calc(100vw - 24px));
   padding: 6px;
   border-radius: 14px;
-  background: rgba(14, 24, 17, 0.94);
-  border: 1px solid rgba(140, 255, 140, 0.24);
+  background: rgba(16, 18, 24, 0.94);
+  border: 1px solid color-mix(in srgb, var(--ui-brand) 28%, rgba(255, 255, 255, 0.16));
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52);
   backdrop-filter: blur(20px) saturate(1.25);
   -webkit-backdrop-filter: blur(20px) saturate(1.25);
-  color: #f0fff0;
+  color: #f4f6fa;
 }
 .mv-album-menu-head {
   padding: 5px 8px 6px;
   font-size: 12px;
   font-weight: 600;
-  color: rgba(210, 245, 215, 0.78);
+  color: rgba(244, 246, 250, 0.78);
 }
 .mv-album-menu-note {
   padding: 8px;
   font-size: 12.5px;
-  color: rgba(210, 245, 215, 0.7);
+  color: rgba(244, 246, 250, 0.7);
 }
 .mv-album-menu-list {
   max-height: 220px;
@@ -842,10 +845,10 @@ onMounted(async () => {
   cursor: pointer;
 }
 .mv-album-item:hover:not(:disabled) {
-  background: rgba(140, 255, 140, 0.14);
+  background: color-mix(in srgb, var(--ui-brand) 16%, transparent);
 }
 .mv-album-item.is-member {
-  color: #9eff9e;
+  color: var(--mv-accent-text);
   font-weight: 600;
 }
 .mv-album-item-name {
@@ -866,7 +869,7 @@ onMounted(async () => {
 }
 .mv-album-new-trigger {
   justify-content: flex-start;
-  color: #9eff9e;
+  color: var(--mv-accent-text);
 }
 .mv-album-new-form {
   display: flex;
@@ -880,9 +883,9 @@ onMounted(async () => {
   height: 30px;
   padding: 0 8px;
   border-radius: 7px;
-  border: 1px solid rgba(140, 255, 140, 0.35);
+  border: 1px solid color-mix(in srgb, var(--ui-brand) 38%, rgba(255, 255, 255, 0.2));
   background: rgba(255, 255, 255, 0.08);
-  color: #f0fff0;
+  color: #f4f6fa;
   font: inherit;
   font-size: 12.5px;
 }
@@ -893,9 +896,9 @@ onMounted(async () => {
   width: 30px;
   height: 30px;
   border-radius: 7px;
-  border: 1px solid rgba(140, 255, 140, 0.45);
-  background: rgba(0, 255, 0, 0.2);
-  color: #b8ffb8;
+  border: 1px solid var(--mv-accent-border);
+  background: var(--mv-accent-tint);
+  color: var(--mv-accent-text);
   cursor: pointer;
   flex: none;
 }

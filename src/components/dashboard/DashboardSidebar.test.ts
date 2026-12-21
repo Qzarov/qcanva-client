@@ -473,6 +473,9 @@ describe('DashboardSidebar', () => {
     });
     const langWrap = wrapper.find('[data-account-menu-language] button');
     if (langWrap.exists()) (langWrap.element as HTMLElement).hidden = true;
+    wrapper.findAll('[data-theme-palette-picker] button').forEach((item) => {
+      (item.element as HTMLElement).hidden = true;
+    });
     const activeThemeChoice = wrapper.get('[data-theme-choice="system"]').element as HTMLButtonElement;
 
     expect(wrapper.get('[data-theme-choice="light"]').attributes('tabindex')).toBe('-1');

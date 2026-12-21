@@ -5586,12 +5586,12 @@ onBeforeUnmount(() => {
   max-width: min(520px, calc(100vw - 32px));
   padding: 9px 16px;
   border-radius: 999px;
-  border: 1.5px solid color-mix(in srgb, var(--ui-brand, #44cf6e) 72%, transparent);
-  background: rgba(12, 24, 15, 0.92);
+  border: 1.5px solid var(--ui-glass-accent-border, color-mix(in srgb, var(--ui-brand, #44cf6e) 72%, transparent));
+  background: color-mix(in srgb, var(--ui-glass-bg) 92%, var(--ui-surface-solid));
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(18px) saturate(1.25);
   -webkit-backdrop-filter: blur(18px) saturate(1.25);
-  color: #dcffdc;
+  color: var(--ui-glass-accent-text);
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;

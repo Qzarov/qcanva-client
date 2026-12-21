@@ -159,7 +159,7 @@ const formatDate = (iso?: string | null) => {
 .drive-card:hover,
 .drive-card:focus-visible {
   transform: translateY(-2px);
-  border-color: rgba(140, 255, 140, 0.4);
+  border-color: var(--ui-glass-accent-border, color-mix(in srgb, var(--ui-brand) 40%, transparent));
   outline: none;
 }
 
@@ -188,7 +188,7 @@ const formatDate = (iso?: string | null) => {
   border-radius: 999px;
   display: grid;
   place-items: center;
-  background: rgba(8, 12, 10, 0.72);
+  background: var(--ui-overlay, rgba(0, 0, 0, 0.64));
   color: #fff;
   border: 1px solid rgba(255, 255, 255, 0.2);
 }
@@ -198,7 +198,7 @@ const formatDate = (iso?: string | null) => {
 .drive-card-canvas-mock .canvas-node { position: absolute; border-radius: 4px; }
 .drive-card-canvas-mock .n1 { left: 20px; top: 24px; width: 48px; height: 28px; border: 1.5px solid #53dfdd; }
 .drive-card-canvas-mock .n2 { right: 24px; bottom: 24px; width: 54px; height: 32px; border: 1.5px solid #e0de71; }
-.drive-card-canvas-mock .canvas-line { position: absolute; left: 68px; top: 40px; width: 35px; height: 1.5px; background: #6b7f70; transform: rotate(25deg); }
+.drive-card-canvas-mock .canvas-line { position: absolute; left: 68px; top: 40px; width: 35px; height: 1.5px; background: var(--ui-text-muted); transform: rotate(25deg); }
 
 .drive-card-doc-mock {
   display: flex;
@@ -218,7 +218,7 @@ const formatDate = (iso?: string | null) => {
 
 .drive-card-board-mock { display: flex; gap: 6px; width: 80%; height: 60%; }
 .drive-card-board-mock .board-col { flex: 1; background: rgba(255, 255, 255, 0.05); border-radius: 4px; padding: 4px; display: flex; flex-direction: column; gap: 4px; }
-.drive-card-board-mock .board-card { height: 12px; border-radius: 3px; background: rgba(119, 238, 154, 0.4); }
+.drive-card-board-mock .board-card { height: 12px; border-radius: 3px; background: color-mix(in srgb, var(--ui-brand) 40%, transparent); }
 .drive-card-file-mock { color: var(--ui-text-muted, #a8c6a8); opacity: 0.9; display: flex; flex-direction: column; align-items: center; }
 
 .drive-card-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
