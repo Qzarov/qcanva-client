@@ -227,7 +227,9 @@ defineExpose({ close });
 }
 .account-menu-trigger {
   position: relative;
-  z-index: 402;
+}
+.account-menu-trigger[aria-expanded="true"] {
+  z-index: calc(var(--z-popover, 600) - 1);
 }
 .account-menu--compact .account-menu-trigger {
   width: 38px;
@@ -236,15 +238,18 @@ defineExpose({ close });
 }
 .account-menu-backdrop {
   position: fixed;
-  z-index: 400;
+  z-index: calc(var(--z-popover, 600) - 2);
   inset: 0;
 }
 .account-menu-popover {
   position: absolute;
-  z-index: 403;
+  z-index: var(--z-popover, 600);
   top: calc(100% + 8px);
   right: 0;
   width: min(332px, calc(100vw - 32px));
+  max-height: calc(100dvh - 112px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px;
   border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);

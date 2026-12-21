@@ -1339,7 +1339,7 @@ defineExpose({
 /* Popover base & GalleryUploadFolderPicker matte glass aesthetic */
 .s2-pop {
   position: fixed;
-  z-index: 260;
+  z-index: var(--z-popover, 600);
   width: min(440px, calc(100vw - 24px));
   max-height: min(76vh, 480px);
   overflow-y: auto;

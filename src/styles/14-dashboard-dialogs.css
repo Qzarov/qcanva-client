@@ -400,7 +400,7 @@
    and slides a little toward its button as it comes and goes. */
 .ui-hint {
   position: fixed;
-  z-index: 1000;
+  z-index: var(--z-tooltip, 12500);
   max-width: min(240px, calc(100vw - 16px));
   padding: 5px 9px;
   border: 1px solid var(--ui-glass-border, var(--ui-border));
@@ -643,7 +643,7 @@
    so contrast stays crisp (>= 4.5:1) over any thumbnail in both Dark & Light themes. */
 .ui-file-info {
   position: fixed;
-  z-index: 12000;
+  z-index: var(--z-tooltip, 12500);
   max-width: min(320px, calc(100vw - 16px));
   padding: 10px 12px;
   border: 1px solid var(--ui-modal-border, var(--ui-border));

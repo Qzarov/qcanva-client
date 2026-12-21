@@ -89,7 +89,7 @@ const isDownloadable = computed(() => isFileKind.value || props.item.kind === 't
   position: relative;
 }
 
-.drive-item-menu-container:has(.drive-item-dropdown-menu) { z-index: 5; }
+.drive-item-menu-container:has(.drive-item-dropdown-menu) { z-index: var(--z-popover, 600); }
 
 .drive-item-menu-btn {
   width: 28px;
@@ -123,7 +123,7 @@ const isDownloadable = computed(() => isFileKind.value || props.item.kind === 't
   display: flex;
   flex-direction: column;
   gap: 2px;
-  z-index: 120;
+  z-index: var(--z-popover, 600);
 }
 
 .drive-item-menu-action {

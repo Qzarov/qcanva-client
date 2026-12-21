@@ -33,7 +33,7 @@ export default defineComponent({
   position: fixed;
   bottom: 24px;
   right: 24px;
-  z-index: 9999;
+  z-index: var(--z-toast, 13000);
   display: flex;
   flex-direction: column-reverse;
   gap: 8px;

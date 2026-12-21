@@ -22,6 +22,7 @@
 /* ===== Unified Frost Primitive: [data-winter-frost] ===== */
 [data-winter-frost] {
   position: relative;
+  isolation: isolate;
 }
 
 html[data-winter='on'] [data-winter-frost] {
@@ -43,7 +44,7 @@ html[data-winter='on'] [data-winter-frost] {
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  z-index: 4;
+  z-index: var(--z-surface-frost, 4);
   opacity: 0;
   background:
     linear-gradient(to right, var(--ice-glint) var(--ice-edge)),
@@ -76,6 +77,7 @@ html[data-winter='on'] [data-winter-frost]:not(:has(> .wl-ice-rime))::before {
 /* ===== Deformable Snowdrift Primitive: [data-winter-snowdrift] ===== */
 [data-winter-snowdrift] {
   position: relative;
+  isolation: isolate;
 }
 
 .wl-snow-canvas {
@@ -84,7 +86,7 @@ html[data-winter='on'] [data-winter-frost]:not(:has(> .wl-ice-rime))::before {
   left: -6px;
   width: calc(100% + 12px);
   height: 36px;
-  z-index: 7;
+  z-index: var(--z-surface-decor, 7);
   pointer-events: none;
   opacity: 0;
   transition: opacity 300ms ease;
@@ -127,7 +129,7 @@ html[data-winter='on'] .wl-snow-canvas {
   inset: 0;
   width: 100vw;
   height: 100dvh;
-  z-index: 9998;
+  z-index: var(--z-ambient-fx, 250);
   pointer-events: none;
 }
 

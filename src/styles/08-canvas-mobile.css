@@ -321,7 +321,7 @@
 .mobile-add-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 99;
+  z-index: calc(var(--z-popover, 600) - 2);
   background: var(--ui-overlay-soft);
 }
 .mobile-add-sheet {
@@ -329,7 +329,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 201;
+  z-index: var(--z-popover, 600);
   background: var(--ui-surface-elevated);
   border-radius: 16px 16px 0 0;
   padding: 8px 16px calc(16px + env(safe-area-inset-bottom, 0px));
@@ -367,7 +367,7 @@
   transition: var(--transition-mobile-surface-transform);
 }
 .mobile-add-sheet-item:active { background: color-mix(in srgb, var(--ui-accent-strong) 10%, var(--ui-surface-subtle)); transform: scale(.94); }
-.mobile-modebar.is-add-open { z-index: 202; }
+.mobile-modebar.is-add-open { z-index: calc(var(--z-popover, 600) + 1); }
 .mobile-add-sheet-icon { display: flex; align-items: center; justify-content: center; }
 .mobile-add-sheet-icon svg { width: 18px; height: 18px; }
 .mobile-add-sheet-label { text-align: center; line-height: 1.2; overflow-wrap: anywhere; }
