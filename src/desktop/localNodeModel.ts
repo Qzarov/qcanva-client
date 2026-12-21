@@ -25,8 +25,11 @@ const VALID_PAUSE_CODES = new Set<DesktopPauseCode>([
   'user',
   'root_empty',
   'local_files_missing',
+  'folder_missing',
+  'local_files_changed',
   'hub_deletes_many',
   'root_changed',
+  'root_older',
   'other',
 ]);
 
@@ -271,6 +274,14 @@ export function derivePause(model: LocalNodeModel): DesktopPauseInfo | null {
 export function deriveNodeId(model: LocalNodeModel): string | null {
   if (!model.info?.configured || !model.info?.signed_in) return null;
   return nonEmptyString(model.info.node_id) ?? nonEmptyString(model.status?.node_id);
+}
+
+/** Epoch ms until which cleanup mode is on; null when off or unparsable. */
+export function deriveCleanupUntil(model: LocalNodeModel): number | null {
+  const raw = model.status?.cleanup_until;
+  if (typeof raw !== 'string' || raw.length === 0) return null;
+  const ms = Date.parse(raw);
+  return Number.isFinite(ms) ? ms : null;
 }
 
 export function deriveFeatures(model: LocalNodeModel): string[] {
@@ -730,6 +741,17 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
               status: nextStatus,
               statusGen: model.statusGen + 1,
               livePause: nextPause,
+            },
+            effects: scheduleEffect,
+          };
+        }
+
+        case 'cleanup_changed': {
+          const until = typeof ev.cleanup_until === 'string' && ev.cleanup_until ? ev.cleanup_until : null;
+          return {
+            model: {
+              ...model,
+              status: model.status ? { ...model.status, cleanup_until: until } : null,
             },
             effects: scheduleEffect,
           };

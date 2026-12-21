@@ -5,6 +5,7 @@ import { hubUrlFromApiBase } from '../composables/usePhoneNode';
 import { bridge, isDesktop } from './bridge';
 import {
   createInitialLocalNodeModel,
+  deriveCleanupUntil,
   deriveFeatures,
   deriveNodeId,
   deriveOwnership,
@@ -338,6 +339,7 @@ const infoComputed = computed<DesktopInfo | null>(() => modelRef.value.info);
 const pauseComputed = computed<DesktopPauseInfo | null>(() => derivePause(modelRef.value));
 const nodeIdComputed = computed<string | null>(() => deriveNodeId(modelRef.value));
 const featuresComputed = computed<string[]>(() => deriveFeatures(modelRef.value));
+const cleanupUntilComputed = computed<number | null>(() => deriveCleanupUntil(modelRef.value));
 const progressComputed = computed<LocalNodeProgress>(() => deriveProgress(modelRef.value));
 
 export interface UseLocalNodeReturn {
@@ -349,6 +351,8 @@ export interface UseLocalNodeReturn {
   nodeId: Ref<string | null>;
   features: Ref<string[]>;
   progress: Ref<LocalNodeProgress>;
+  /** Epoch ms until which the service's cleanup mode is on (null: off). */
+  cleanupUntil: Ref<number | null>;
   refresh: () => Promise<void>;
 }
 
@@ -375,6 +379,7 @@ export function useLocalNode(): UseLocalNodeReturn {
     nodeId: nodeIdComputed,
     features: featuresComputed,
     progress: progressComputed,
+    cleanupUntil: cleanupUntilComputed,
     refresh,
   };
 }

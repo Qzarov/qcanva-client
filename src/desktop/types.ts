@@ -62,8 +62,11 @@ export type DesktopPauseCode =
   | 'user'
   | 'root_empty'
   | 'local_files_missing'
+  | 'folder_missing'
+  | 'local_files_changed'
   | 'hub_deletes_many'
   | 'root_changed'
+  | 'root_older'
   | 'other';
 
 export interface DesktopPauseInfo {
@@ -109,6 +112,8 @@ export interface AgentStatusPayload {
   paused?: boolean;
   reason?: string | null;
   pause?: DesktopPauseInfo | null;
+  /** ISO-8601 UTC while cleanup mode is on, otherwise null. */
+  cleanup_until?: string | null;
   running_cycle?: boolean;
   last_error?: string | null;
   last_cycle?: AgentStatusLastCycle | null;
@@ -137,6 +142,7 @@ export type AgentStreamEvent =
   | { event: 'policy_changed' }
   | { event: 'paused'; reason?: string | null; pause?: DesktopPauseInfo | null }
   | { event: 'resumed' }
+  | { event: 'cleanup_changed'; cleanup_until?: string | null }
   | { event: 'error'; message?: string | null; error?: string | null }
   | {
       event: 'download_progress';

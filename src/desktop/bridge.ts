@@ -148,6 +148,14 @@ export const bridge = {
     return invokeDesktop<Record<string, unknown>>('desktop_logout');
   },
 
+  /** Cleanup mode ("red button"): `minutes` 1..=120 turns it on, 0 turns it off. The service validates the range. */
+  setCleanup(minutes: number): Promise<Record<string, unknown>> {
+    return invokeDesktop<Record<string, unknown>>('desktop_request', {
+      cmd: 'set_cleanup',
+      args: { minutes },
+    });
+  },
+
   async onAgentEvent(handler: (payload: AgentEventMessage) => void): Promise<() => void> {
     if (!isDesktop()) {
       return () => {};

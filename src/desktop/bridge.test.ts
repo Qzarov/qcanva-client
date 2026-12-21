@@ -101,6 +101,17 @@ describe('desktop bridge', () => {
       args: { path: 'docs', mode: 'on_demand' },
     });
 
+    await bridge.setCleanup(60);
+    expect(tauriMocks.invoke).toHaveBeenLastCalledWith('desktop_request', {
+      cmd: 'set_cleanup',
+      args: { minutes: 60 },
+    });
+    await bridge.setCleanup(0);
+    expect(tauriMocks.invoke).toHaveBeenLastCalledWith('desktop_request', {
+      cmd: 'set_cleanup',
+      args: { minutes: 0 },
+    });
+
     await bridge.pickFolder('/home/u');
     expect(tauriMocks.invoke).toHaveBeenLastCalledWith('desktop_pick_folder', { default: '/home/u' });
 
