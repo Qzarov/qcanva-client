@@ -1,29 +1,106 @@
 // @vitest-environment jsdom
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
+import { registerBackHandler, runBackHandlers } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 import ExplorerHeadroomBar from './ExplorerHeadroomBar.vue';
 import ExplorerInlineSearch from './ExplorerInlineSearch.vue';
 
 enableAutoUnmount(afterEach);
 
-describe('ExplorerInlineSearch (#7, #8.1–8.4)', () => {
+function mockMatchMedia(predicate: (query: string) => boolean) {
+  const original = window.matchMedia;
+  Object.defineProperty(window, 'matchMedia', {
+    writable: true,
+    configurable: true,
+    value: vi.fn((query: string) => ({
+      matches: predicate(query),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    })),
+  });
+  return () => {
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: original,
+    });
+  };
+}
+
+describe('ExplorerInlineSearch (Variant A redesign)', () => {
+  let restoreMatchMedia: (() => void) | null = null;
+
   beforeEach(() => {
     useI18n().setLocale('ru');
+    restoreMatchMedia = mockMatchMedia(() => false);
   });
 
   afterEach(() => {
+    restoreMatchMedia?.();
+    restoreMatchMedia = null;
     document.body.innerHTML = '';
   });
 
-  it('#8.1 & #8.2: in default inlineResultsMode, NEVER opens a floating search results dropdown on focus or typing', async () => {
+  it('never renders .s2-scope-pill or .s2-kbd inside .s2-box even when scoped', () => {
     const wrapper = mount(ExplorerInlineSearch, {
       attachTo: document.body,
       props: {
         modelValue: '',
         scopeMode: 'current',
-        scopeLabel: 'Q Disk',
+        scopeLabel: 'Поездки',
+      },
+    });
+
+    expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(wrapper.find('.s2-scope-pill').exists()).toBe(false);
+    expect(wrapper.find('.s2-kbd').exists()).toBe(false);
+    expect(wrapper.find('.s2-divider').exists()).toBe(false);
+    expect(wrapper.get('[data-s2-input]').attributes('title')).toContain('(Ctrl+K)');
+  });
+
+  it('renders contextual placeholders for folder, global, Home, legacy Q Disk, and Gallery', async () => {
+    const wrapper = mount(ExplorerInlineSearch, {
+      attachTo: document.body,
+      props: {
+        modelValue: '',
+        scopeMode: 'current',
+        scopeLabel: 'Поездки',
+      },
+    });
+
+    expect(wrapper.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск в «Поездки»…');
+
+    await wrapper.setProps({ scopeMode: 'global' });
+    expect(wrapper.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск по всему Q Space…');
+
+    await wrapper.setProps({ scopeMode: 'current', scopeLabel: null });
+    expect(wrapper.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск в Q Space…');
+
+    await wrapper.setProps({ scopeLabel: 'Область: «Q Disk»' });
+    expect(wrapper.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск в Q Space…');
+    expect(wrapper.get('[data-s2-input]').attributes('placeholder')).not.toContain('Q disk');
+
+    await wrapper.setProps({ inGallery: true, scopeLabel: null, scopeMode: 'current' });
+    expect(wrapper.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск по фото, тексту и смыслу…');
+
+    await wrapper.setProps({ inGallery: true, scopeLabel: 'Отпуск', scopeMode: 'current' });
+    expect(wrapper.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск в «Отпуск»…');
+  });
+
+  it('in default inlineResultsMode, NEVER opens a floating search results dropdown on focus or typing', async () => {
+    const wrapper = mount(ExplorerInlineSearch, {
+      attachTo: document.body,
+      props: {
+        modelValue: '',
+        scopeMode: 'current',
+        scopeLabel: 'Поездки',
         folders: [{ id: 'f1', name: 'Поездки' }],
         items: [{ id: 'i1', title: 'План.md', type: 'document' }],
       },
@@ -38,161 +115,306 @@ describe('ExplorerInlineSearch (#7, #8.1–8.4)', () => {
     await wrapper.setProps({ modelValue: 'План' });
     await nextTick();
     expect(wrapper.emitted('update:modelValue')?.[0]).toEqual(['План']);
-    // Still NO floating results overlay over the page — main page renders inline tiles/table!
+    expect(wrapper.find('.s2-divider').exists()).toBe(true);
     expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
   });
 
-  it('#8.1 legacy fallback: when inlineResultsMode=false, shows results ONLY after typing starts (never on empty focus)', async () => {
-    const wrapper = mount(ExplorerInlineSearch, {
-      attachTo: document.body,
-      props: {
-        modelValue: '',
-        inlineResultsMode: false,
-        scopeMode: 'current',
-        scopeLabel: 'Поездки',
-        folders: [{ id: 'f1', name: 'Поездки' }],
-        items: [
-          { id: 'i1', title: 'Билеты.pdf', type: 'pdf', mimeType: 'application/pdf', tags: ['#путешествие'] },
-        ],
-      },
-    });
-
-    const input = wrapper.get('[data-s2-input]');
-    await input.trigger('focus');
-    await nextTick();
-    // Empty query must NOT pop up results even in legacy mode
-    expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
-
-    await input.setValue('Билеты');
-    await wrapper.setProps({ modelValue: 'Билеты' });
-    await nextTick();
-    const pop = document.body.querySelector('[data-s2-popover]');
-    expect(pop).not.toBeNull();
-    expect(pop?.querySelector('[data-s2-item="i1"]')?.textContent).toContain('Билеты.pdf');
-    expect(pop?.querySelector('[data-s2-item="i1"]')?.textContent).not.toContain('#');
-  });
-
-  it('#8.4: formats Q Disk scope cleanly as "Q disk" and strips verbose "Область: «...»" prefix', async () => {
+  it('never synthesizes fake fallback tags and hides «Теги» section when 0 candidate tags exist', async () => {
     const wrapper = mount(ExplorerInlineSearch, {
       attachTo: document.body,
       props: {
         modelValue: '',
         scopeMode: 'current',
-        scopeLabel: 'Область: «Q Disk»',
+        scopeLabel: 'Скриншоты',
+        tagOptions: [],
       },
     });
 
-    const pillText = wrapper.get('[data-s2-scope-pill]').text().trim();
-    expect(pillText).toBe('Q disk');
-    expect(pillText).not.toContain('Область');
-
-    await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
-    await nextTick();
-    const scopeBtn = document.body.querySelector('[data-s2-scope-option="current"]');
-    expect(scopeBtn?.textContent?.trim()).toBe('Q disk');
-    expect(scopeBtn?.textContent).not.toContain('Область');
-  });
-
-  it('#8.3 & #7: unified Filters button inside search bar opens popover with Type filters, unified «Теги» WITHOUT #, and Scope toggle', async () => {
-    const wrapper = mount(ExplorerInlineSearch, {
-      attachTo: document.body,
-      props: {
-        modelValue: '',
-        scopeMode: 'current',
-        scopeLabel: 'Q Disk',
-        selectedTypes: [],
-        tags: ['#работа', 'отпуск'],
-        mlTags: ['закат', '#Отпуск'],
-        selectedTags: [],
-      },
-    });
-
-    // No badge initially
-    expect(wrapper.find('[data-testid="s2-filter-count"]').exists()).toBe(false);
-
-    // Open unified Filters popover
     await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
     await flushPromises();
 
     const pop = document.body.querySelector('[data-testid="s2-filter-popover"]') as HTMLElement | null;
     expect(pop).not.toBeNull();
+    expect(pop!.querySelector('[data-testid="s2-tags-heading"]')).toBeNull();
+    expect(pop!.querySelectorAll('[data-s2-tag-chip]')).toHaveLength(0);
+    expect(pop!.textContent).not.toContain('закат');
+    expect(pop!.textContent).not.toContain('природа');
+  });
 
-    // Must contain unified «Теги» heading, never «Смысловые ML-метки»
-    expect(pop!.querySelector('[data-testid="s2-tags-heading"]')?.textContent?.trim()).toBe('Теги');
-    expect(pop!.textContent).not.toContain('ML-метки');
-    expect(pop!.textContent).not.toContain('#');
+  it('shows facet counts on type/tag chips, collapses >= 10 tags with + ещё N, and filters tags via mini-search', async () => {
+    const twelveTags = Array.from({ length: 12 }, (_, idx) => ({
+      name: `тег-${idx + 1}`,
+      count: 12 - idx,
+    }));
 
-    // Deduplicated unified tags without '#'
-    const tagChips = Array.from(pop!.querySelectorAll<HTMLButtonElement>('[data-s2-tag-chip]')).map((b) => b.textContent?.trim());
-    expect(tagChips).toEqual(['работа', 'отпуск', 'закат']);
+    const wrapper = mount(ExplorerInlineSearch, {
+      attachTo: document.body,
+      props: {
+        modelValue: '',
+        scopeMode: 'current',
+        scopeLabel: 'Поездки',
+        selectedTypes: [],
+        selectedTags: [],
+        currentScopeCount: 9,
+        globalScopeCount: 42,
+        typeOptions: [
+          { id: 'pdf', label: 'PDF', icon: 'pdf', count: 3 },
+          { id: 'doc', label: 'Документы', icon: 'doc', count: 4 },
+          { id: 'file', label: 'Файлы', icon: 'file', count: 2 },
+        ],
+        tagOptions: twelveTags,
+      },
+    });
 
-    // Type filters present
-    expect(pop!.querySelector('[data-s2-type-chip="photo"]')).not.toBeNull();
-    expect(pop!.querySelector('[data-s2-type-chip="video"]')).not.toBeNull();
-    expect(pop!.querySelector('[data-s2-type-chip="doc"]')).not.toBeNull();
-    expect(pop!.querySelector('[data-s2-type-chip="canvas"]')).not.toBeNull();
-    expect(pop!.querySelector('[data-s2-type-chip="board"]')).not.toBeNull();
-    expect(pop!.querySelector('[data-s2-type-chip="folder"]')).not.toBeNull();
+    await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await flushPromises();
 
-    // Select a type & a tag -> emits updates & updates badge count
-    (pop!.querySelector('[data-s2-type-chip="photo"]') as HTMLButtonElement).click();
+    const pop = document.body.querySelector('[data-testid="s2-filter-popover"]') as HTMLElement;
+    expect(pop).not.toBeNull();
+    expect(pop.querySelector('[data-s2-scope-count="current"]')?.textContent?.trim()).toBe('9');
+    expect(pop.querySelector('[data-s2-scope-count="global"]')?.textContent?.trim()).toBe('42');
+
+    // Type facet counts
+    const pdfChip = pop.querySelector('[data-s2-type-chip="pdf"]') as HTMLButtonElement;
+    expect(pdfChip.querySelector('[data-s2-type-count]')?.textContent?.trim()).toBe('3');
+    expect(pop.querySelector('[data-s2-type-chip="file"]')).not.toBeNull();
+
+    // Top 10 tags initially + "+ ещё 2" button + mini-search input
+    expect(pop.querySelectorAll('[data-s2-tag-chip]')).toHaveLength(10);
+    expect(pop.querySelector('[data-s2-tag-chip="тег-1"] [data-s2-tag-count]')?.textContent?.trim()).toBe('12');
+    const expandBtn = pop.querySelector('[data-testid="s2-tags-expand"]') as HTMLButtonElement;
+    expect(expandBtn.textContent?.trim()).toBe('+ ещё 2');
+
+    // Mini-search filters tags live
+    const miniSearch = pop.querySelector('[data-testid="s2-tag-mini-search"]') as HTMLInputElement;
+    expect(miniSearch).not.toBeNull();
+    miniSearch.value = 'тег-12';
+    miniSearch.dispatchEvent(new Event('input'));
+    await nextTick();
+    expect(Array.from(pop.querySelectorAll('[data-s2-tag-chip]')).map((el) => el.getAttribute('data-s2-tag-chip'))).toEqual(['тег-12']);
+
+    // Clear mini-search & click "+ ещё 2" to expand all 12
+    miniSearch.value = '';
+    miniSearch.dispatchEvent(new Event('input'));
+    await nextTick();
+    (pop.querySelector('[data-testid="s2-tags-expand"]') as HTMLButtonElement).click();
+    await nextTick();
+    expect(pop.querySelectorAll('[data-s2-tag-chip]')).toHaveLength(12);
+    expect(pop.querySelector('[data-testid="s2-tags-expand"]')).toBeNull();
+  });
+
+  it('deduplicates legacy tags + mlTags without # and emits type/tag/scope/reset updates', async () => {
+    const wrapper = mount(ExplorerInlineSearch, {
+      attachTo: document.body,
+      props: {
+        modelValue: '',
+        scopeMode: 'current',
+        scopeLabel: 'Поездки',
+        selectedTypes: [],
+        tags: ['#работа', 'отпуск'],
+        mlTags: ['билеты', '#Отпуск'],
+        selectedTags: [],
+      },
+    });
+
+    expect(wrapper.find('[data-testid="s2-filter-count"]').exists()).toBe(false);
+
+    await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await flushPromises();
+
+    const pop = document.body.querySelector('[data-testid="s2-filter-popover"]') as HTMLElement;
+    expect(pop.querySelector('[data-testid="s2-tags-heading"]')?.textContent?.trim()).toBe('Теги');
+    expect(pop.textContent).not.toContain('#');
+
+    const tagChips = Array.from(pop.querySelectorAll<HTMLButtonElement>('[data-s2-tag-chip]')).map((b) => b.textContent?.trim());
+    expect(tagChips).toEqual(['работа', 'отпуск', 'билеты']);
+
+    (pop.querySelector('[data-s2-type-chip="photo"]') as HTMLButtonElement).click();
     await nextTick();
     expect(wrapper.emitted('update:selectedTypes')?.[0]).toEqual([['photo']]);
 
-    (pop!.querySelector('[data-s2-tag-chip="закат"]') as HTMLButtonElement).click();
+    (pop.querySelector('[data-s2-tag-chip="билеты"]') as HTMLButtonElement).click();
     await nextTick();
-    expect(wrapper.emitted('toggle-tag')?.[0]).toEqual(['закат']);
-    expect(wrapper.emitted('update:selectedTags')?.[0]).toEqual([['закат']]);
+    expect(wrapper.emitted('toggle-tag')?.[0]).toEqual(['билеты']);
+    expect(wrapper.emitted('update:selectedTags')?.[0]).toEqual([['билеты']]);
 
-    await wrapper.setProps({ selectedTypes: ['photo'], selectedTags: ['закат'] });
+    await wrapper.setProps({ selectedTypes: ['photo'], selectedTags: ['билеты'] });
     await nextTick();
     expect(wrapper.get('[data-testid="s2-filter-count"]').text()).toBe('2');
 
-    // Toggle scope to global
-    (pop!.querySelector('[data-s2-scope-option="global"]') as HTMLButtonElement).click();
+    (pop.querySelector('[data-s2-scope-option="global"]') as HTMLButtonElement).click();
     await nextTick();
     expect(wrapper.emitted('update:scopeMode')?.[0]).toEqual(['global']);
 
-    // Reset filters
-    (pop!.querySelector('[data-testid="s2-filter-reset"]') as HTMLButtonElement).click();
+    (pop.querySelector('[data-testid="s2-filter-reset"]') as HTMLButtonElement).click();
     await nextTick();
     expect(wrapper.emitted('reset-filters')).toHaveLength(1);
     expect(wrapper.emitted('update:selectedTypes')?.slice(-1)[0]).toEqual([[]]);
     expect(wrapper.emitted('update:selectedTags')?.slice(-1)[0]).toEqual([[]]);
 
-    // Escape closes filters popover
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await nextTick();
     expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).toBeNull();
   });
 
-  it('#8.5: ExplorerHeadroomBar renders ActiveFiltersStrip beneath header when filters are active', async () => {
+  it('mobile / touch mode: expands search with back button, opens Bottom Sheet filters, and dismisses LIFO on Escape and Android Back', async () => {
+    restoreMatchMedia?.();
+    restoreMatchMedia = mockMatchMedia((q) => q.includes('768px') || q.includes('coarse'));
+
+    const wrapper = mount(ExplorerInlineSearch, {
+      attachTo: document.body,
+      props: {
+        modelValue: 'Аэрофлот',
+        scopeMode: 'current',
+        scopeLabel: 'Поездки',
+        totalMatchedCount: 5,
+      },
+    });
+
+    // No desktop Ctrl+K tooltip on coarse pointers
+    expect(wrapper.get('[data-s2-input]').attributes('title')).toBeUndefined();
+
+    // Focusing input expands mobile search and shows back button
+    await wrapper.get('[data-s2-input]').trigger('focus');
+    await nextTick();
+    expect(wrapper.emitted('update:mobileExpanded')?.slice(-1)[0]).toEqual([true]);
+    expect(wrapper.find('[data-testid="s2-mobile-back"]').exists()).toBe(true);
+
+    // Opening filters renders Liquid Glass Bottom Sheet + scrim + sticky CTA
+    await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await flushPromises();
+
+    const sheet = document.body.querySelector('[data-testid="s2-filter-popover"]') as HTMLElement | null;
+    expect(sheet).not.toBeNull();
+    expect(sheet!.classList.contains('is-sheet')).toBe(true);
+    expect(document.body.querySelector('[data-testid="s2-sheet-backdrop"]')).not.toBeNull();
+    expect(sheet!.querySelector('[data-testid="s2-sheet-apply"]')?.textContent?.trim()).toBe('Показать результаты (5)');
+
+    // 1st Escape closes ONLY the filter sheet, keeping mobile search expanded and query intact
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await nextTick();
+    expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).toBeNull();
+    expect(wrapper.find('[data-testid="s2-mobile-back"]').exists()).toBe(true);
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined();
+
+    // 2nd Escape exits mobile search and clears query
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await nextTick();
+    expect(wrapper.emitted('update:mobileExpanded')?.slice(-1)[0]).toEqual([false]);
+    expect(wrapper.emitted('update:modelValue')?.slice(-1)[0]).toEqual(['']);
+
+    // Verify Android Back LIFO stack via useBackHandler
+    await wrapper.setProps({ modelValue: 'Билеты' });
+    await wrapper.get('[data-s2-input]').trigger('focus');
+    await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await flushPromises();
+    expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).not.toBeNull();
+
+    // 1st Back closes sheet only
+    expect(runBackHandlers()).toBe(true);
+    await nextTick();
+    expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).toBeNull();
+    expect(wrapper.find('[data-testid="s2-mobile-back"]').exists()).toBe(true);
+
+    // 2nd Back exits mobile search
+    expect(runBackHandlers()).toBe(true);
+    await nextTick();
+    expect(wrapper.find('[data-testid="s2-mobile-back"]').exists()).toBe(false);
+  });
+
+  it('Android Back LIFO stays above parent handlers registered after mount (DashboardView / DrivePhotos)', async () => {
+    restoreMatchMedia?.();
+    restoreMatchMedia = mockMatchMedia((q) => q.includes('768px') || q.includes('coarse'));
+
+    const wrapper = mount(ExplorerInlineSearch, {
+      attachTo: document.body,
+      props: {
+        modelValue: 'Отчёт',
+        scopeMode: 'current',
+        scopeLabel: 'Поездки',
+      },
+    });
+
+    // Simulate parent view (DashboardView / DrivePhotos) registering its back handler in parent onMounted
+    let parentCalled = 0;
+    const unregisterParent = registerBackHandler(() => {
+      parentCalled += 1;
+      return true;
+    });
+
+    try {
+      await wrapper.get('[data-s2-input]').trigger('focus');
+      await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
+      await flushPromises();
+      expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).not.toBeNull();
+      expect(wrapper.find('[data-testid="s2-mobile-back"]').exists()).toBe(true);
+
+      // 1st Back: closes Filter Bottom Sheet ONLY (parent untouched, mobile search stays expanded)
+      expect(runBackHandlers()).toBe(true);
+      await nextTick();
+      expect(parentCalled).toBe(0);
+      expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).toBeNull();
+      expect(wrapper.find('[data-testid="s2-mobile-back"]').exists()).toBe(true);
+
+      // 2nd Back: exits mobile search (parent still untouched)
+      expect(runBackHandlers()).toBe(true);
+      await nextTick();
+      expect(parentCalled).toBe(0);
+      expect(wrapper.find('[data-testid="s2-mobile-back"]').exists()).toBe(false);
+
+      // 3rd Back: reaches parent handler
+      expect(runBackHandlers()).toBe(true);
+      expect(parentCalled).toBe(1);
+    } finally {
+      unregisterParent();
+    }
+  });
+
+  it('ExplorerHeadroomBar shows ActiveFiltersStrip on active query/filters and toggles .is-mobile-search-expanded on .ws-header', async () => {
+    restoreMatchMedia?.();
+    restoreMatchMedia = mockMatchMedia((q) => q.includes('768px'));
+
     const wrapper = mount(ExplorerHeadroomBar, {
       attachTo: document.body,
       props: {
         searchQuery: '',
         searchScopeMode: 'current',
-        searchScopeLabel: 'Q Disk',
+        searchScopeLabel: 'Поездки',
         searchSelectedTypes: [],
         searchSelectedTags: [],
+        searchResultsCount: 3,
       },
     });
 
-    // Hidden when no filters active
+    // Hidden at rest
     expect(wrapper.find('[data-testid="active-filters-strip"]').exists()).toBe(false);
 
-    // Activate type & tag -> strip appears directly inside headroom bar beneath header
+    // Focusing search expands .ws-header on mobile
+    await wrapper.get('[data-s2-input]').trigger('focus');
+    await nextTick();
+    expect(wrapper.get('.ws-header').classes()).toContain('is-mobile-search-expanded');
+
+    // Typing a query reveals ActiveFiltersStrip with inline scope toggle & results count
+    await wrapper.setProps({ searchQuery: 'Аэрофлот' });
+    await nextTick();
+    const strip = wrapper.get('[data-testid="active-filters-strip"]');
+    expect(strip.find('[data-testid="afs-scope-toggle"]').exists()).toBe(true);
+    expect(strip.get('[data-s2-inline-scope="current"]').text()).toContain('В «Поездки»');
+    expect(strip.get('[data-s2-inline-scope="global"]').text()).toContain('Весь Q Space');
+    expect(strip.get('[data-testid="afs-results-count"]').text()).toBe('Найдено: 3');
+
+    await strip.get('[data-s2-inline-scope="global"]').trigger('click');
+    expect(wrapper.emitted('update:searchScopeMode')?.[0]).toEqual(['global']);
+
+    // Activate type & tag -> chips render without '#' and reset works
     await wrapper.setProps({
       searchSelectedTypes: ['photo'],
       searchSelectedTags: ['#природа'],
     });
     await nextTick();
-
-    const strip = wrapper.get('[data-testid="active-filters-strip"]');
-    expect(strip.text()).toContain('Q disk');
-    expect(strip.text()).toContain('Фото');
-    expect(strip.text()).toContain('природа');
-    expect(strip.text()).not.toContain('#');
+    expect(wrapper.get('[data-testid="active-filters-strip"]').text()).toContain('Фото');
+    expect(wrapper.get('[data-testid="active-filters-strip"]').text()).toContain('природа');
+    expect(wrapper.get('[data-testid="active-filters-strip"]').text()).not.toContain('#');
 
     await wrapper.get('[data-testid="active-filters-reset"]').trigger('click');
     expect(wrapper.emitted('reset-search-filters')).toHaveLength(1);
@@ -200,11 +422,11 @@ describe('ExplorerInlineSearch (#7, #8.1–8.4)', () => {
     expect(wrapper.emitted('update:searchSelectedTags')?.slice(-1)[0]).toEqual([[]]);
   });
 
-  it('hides .md/.markdown extension on drive and yandex markdown file search results in legacy dropdown', async () => {
+  it('legacy fallback: when inlineResultsMode=false, shows results ONLY after typing starts and hides .md/.markdown', async () => {
     const wrapper = mount(ExplorerInlineSearch, {
       attachTo: document.body,
       props: {
-        modelValue: 'note',
+        modelValue: '',
         inlineResultsMode: false,
         scopeMode: 'global',
         folders: [],
@@ -215,7 +437,14 @@ describe('ExplorerInlineSearch (#7, #8.1–8.4)', () => {
         ],
       },
     });
-    await wrapper.get('[data-s2-input]').trigger('focus');
+
+    const input = wrapper.get('[data-s2-input]');
+    await input.trigger('focus');
+    await nextTick();
+    expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
+
+    await wrapper.setProps({ modelValue: 'note' });
+    await input.trigger('focus');
     await nextTick();
     await flushPromises();
 
