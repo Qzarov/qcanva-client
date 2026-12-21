@@ -1,4 +1,4 @@
-import { computed, getCurrentScope, onScopeDispose, shallowRef, type Ref } from 'vue';
+import { computed, getCurrentScope, onScopeDispose, ref, shallowRef, type Ref } from 'vue';
 import { API_BASE, isAuthenticated, onAuthChanged } from '../api/client';
 import { driveApi } from '../api/drive';
 import { hubUrlFromApiBase } from '../composables/usePhoneNode';
@@ -42,15 +42,17 @@ interface SingleFlightRunner<Args> {
 function createSingleFlightRunner<Args>(
   execute: (args: Args) => Promise<void>,
 ): SingleFlightRunner<Args> {
+  let epoch = 0;
   let running: Promise<void> | null = null;
   let pending: Args | null = null;
 
-  const drain = async (first: Args): Promise<void> => {
+  const drain = async (first: Args, myEpoch: number): Promise<void> => {
     let current: Args | null = first;
-    while (current !== null) {
+    while (current !== null && myEpoch === epoch) {
       const batch = current;
       current = null;
       await execute(batch);
+      if (myEpoch !== epoch) return;
       if (pending !== null) {
         current = pending;
         pending = null;
@@ -64,8 +66,9 @@ function createSingleFlightRunner<Args>(
         pending = args;
         return running;
       }
-      const p = drain(args).finally(() => {
-        if (running === p) {
+      const myEpoch = epoch;
+      const p = drain(args, myEpoch).finally(() => {
+        if (myEpoch === epoch && running === p) {
           running = null;
         }
       });
@@ -73,6 +76,7 @@ function createSingleFlightRunner<Args>(
       return p;
     },
     detach(): void {
+      epoch += 1;
       running = null;
       pending = null;
     },
@@ -100,15 +104,16 @@ const modelRef = shallowRef<LocalNodeModel>(
     signedIn: isAuthenticated(),
   }),
 );
+const diskRef = ref<DesktopDiskInfo | null>(null);
 
 let activeConsumers = 0;
 let listenerGen = 0;
+let diskGen = 0;
 let unlistenAgent: (() => void) | null = null;
 let stopAuthHook: (() => void) | null = null;
 let storageListenerBound = false;
 let diskPollTimer: ReturnType<typeof setInterval> | null = null;
 let statusDebounceTimer: ReturnType<typeof setTimeout> | null = null;
-let lastDevicesAccountSeq = 0;
 
 function clearStatusDebounce() {
   if (statusDebounceTimer !== null) {
@@ -117,41 +122,41 @@ function clearStatusDebounce() {
   }
 }
 
-const infoRunner = createSingleFlightRunner<{ session: number; gen: number }>(
-  async ({ session, gen }) => {
+const infoRunner = createSingleFlightRunner<{ gen: number }>(
+  async ({ gen }) => {
     if (!isDesktop()) return;
     try {
       const info = await bridge.info();
-      dispatch({ type: 'infoOk', session, gen, info });
+      dispatch({ type: 'infoOk', gen, info });
     } catch (err) {
-      dispatch({ type: 'infoErr', session, gen, code: extractErrorCode(err) });
+      dispatch({ type: 'infoErr', gen, code: extractErrorCode(err) });
     }
   },
 );
 
-const statusRunner = createSingleFlightRunner<{ session: number; gen: number }>(
-  async ({ session, gen }) => {
+const statusRunner = createSingleFlightRunner<{ gen: number }>(
+  async ({ gen }) => {
     if (!isDesktop()) return;
     try {
       const payload = await bridge.request<AgentStatusPayload>('status');
-      dispatch({ type: 'statusOk', session, gen, payload });
+      dispatch({ type: 'statusOk', gen, payload });
     } catch (err) {
-      dispatch({ type: 'statusErr', session, gen, code: extractErrorCode(err) });
+      dispatch({ type: 'statusErr', gen, code: extractErrorCode(err) });
     }
   },
 );
 
-const devicesRunner = createSingleFlightRunner<{ session: number; gen: number; accountSeq: number }>(
-  async ({ session, gen, accountSeq }) => {
+const devicesRunner = createSingleFlightRunner<{ gen: number }>(
+  async ({ gen }) => {
     if (!isDesktop() || !isAuthenticated()) return;
     try {
       const devices = await driveApi.listDevices();
       const deviceIds = devices
         .map((d) => d?.id)
         .filter((id): id is string => typeof id === 'string' && id.length > 0);
-      dispatch({ type: 'devicesOk', session, gen, accountSeq, deviceIds });
+      dispatch({ type: 'devicesOk', gen, deviceIds });
     } catch {
-      dispatch({ type: 'devicesErr', session, gen, accountSeq });
+      dispatch({ type: 'devicesErr', gen });
     }
   },
 );
@@ -161,28 +166,40 @@ const diskRunner = createSingleFlightRunner<{ session: number; gen: number }>(
     if (!isDesktop()) return;
     try {
       const disk = await bridge.disk();
-      dispatch({ type: 'diskOk', session, gen, disk });
+      if (session === modelRef.value.session && gen === diskGen) {
+        diskRef.value = disk;
+      }
     } catch {
-      dispatch({ type: 'diskErr', session, gen });
+      // Keep previous disk reading on transient failure.
     }
   },
 );
 
+function requestDisk(session: number) {
+  if (!isDesktop()) return;
+  const code = modelRef.value.infoErrorCode;
+  if (code === 'agent_missing' || code === 'agent_too_old') return;
+  const gen = ++diskGen;
+  void diskRunner.run({ session, gen });
+}
+
 function runEffects(effects: readonly LocalNodeEffect[]): void {
   for (const effect of effects) {
+    if (effect.session !== modelRef.value.session) continue;
+
     switch (effect.type) {
       case 'fetchInfo':
-        void infoRunner.run({ session: effect.session, gen: effect.gen });
+        void infoRunner.run({ gen: effect.gen });
         break;
       case 'fetchStatus':
-        void statusRunner.run({ session: effect.session, gen: effect.gen });
+        void statusRunner.run({ gen: effect.gen });
         break;
       case 'scheduleStatusRefresh':
-        if (statusDebounceTimer === null) {
+        if (modelRef.value.active && statusDebounceTimer === null) {
           const targetSession = effect.session;
           statusDebounceTimer = setTimeout(() => {
             statusDebounceTimer = null;
-            if (modelRef.value.session === targetSession) {
+            if (modelRef.value.active && modelRef.value.session === targetSession) {
               dispatch({ type: 'debouncedStatusDue' });
             }
           }, EVENT_BURST_DEBOUNCE_MS);
@@ -192,35 +209,23 @@ function runEffects(effects: readonly LocalNodeEffect[]): void {
         clearStatusDebounce();
         break;
       case 'fetchDevices':
-        if (effect.accountSeq !== lastDevicesAccountSeq) {
-          lastDevicesAccountSeq = effect.accountSeq;
-          devicesRunner.detach();
-        }
-        void devicesRunner.run({
-          session: effect.session,
-          gen: effect.gen,
-          accountSeq: effect.accountSeq,
-        });
+        void devicesRunner.run({ gen: effect.gen });
         break;
       case 'fetchDisk':
-        void diskRunner.run({ session: effect.session, gen: effect.gen });
+        requestDisk(effect.session);
         break;
     }
   }
 }
 
 function dispatch(input: LocalNodeInput): void {
-  const prevAccountSeq = modelRef.value.accountSeq;
   const result = reduce(modelRef.value, input);
   modelRef.value = result.model;
-  if (result.model.accountSeq !== prevAccountSeq) {
-    lastDevicesAccountSeq = result.model.accountSeq;
-    devicesRunner.detach();
-  }
   runEffects(result.effects);
 }
 
 function handleAuthTransition() {
+  devicesRunner.detach();
   dispatch({ type: 'authChanged', signedIn: isAuthenticated() });
 }
 
@@ -232,17 +237,12 @@ function handleStorageEvent(ev: StorageEvent) {
 function startRuntime() {
   const desktop = isDesktop();
   dispatch({
-    type: 'setDesktopAvailable',
-    available: desktop,
-    currentHubUrl: currentPageHubUrl(),
-  });
-  if (!desktop) return;
-
-  dispatch({
     type: 'start',
+    desktopAvailable: desktop,
     signedIn: isAuthenticated(),
     currentHubUrl: currentPageHubUrl(),
   });
+  if (!desktop) return;
 
   const currentSession = modelRef.value.session;
   const currentListenerGen = ++listenerGen;
@@ -267,12 +267,15 @@ function startRuntime() {
   }).catch(() => {});
 
   diskPollTimer = setInterval(() => {
-    dispatch({ type: 'pollDisk' });
+    if (modelRef.value.active && modelRef.value.session === currentSession) {
+      requestDisk(currentSession);
+    }
   }, DISK_POLL_INTERVAL_MS);
 }
 
 function stopRuntime() {
   listenerGen += 1;
+  diskGen += 1;
   clearStatusDebounce();
 
   if (unlistenAgent) {
@@ -311,17 +314,12 @@ function stopRuntime() {
 async function refresh(): Promise<void> {
   const desktop = isDesktop();
   dispatch({
-    type: 'setDesktopAvailable',
-    available: desktop,
-    currentHubUrl: currentPageHubUrl(),
-  });
-  if (!desktop) return;
-
-  dispatch({
     type: 'refresh',
+    desktopAvailable: desktop,
     signedIn: isAuthenticated(),
     currentHubUrl: currentPageHubUrl(),
   });
+  if (!desktop) return;
 
   await infoRunner.waitIdle();
   await Promise.all([
@@ -334,7 +332,6 @@ async function refresh(): Promise<void> {
 const stateComputed = computed<LocalNodeState>(() => deriveState(modelRef.value));
 const ownershipComputed = computed<LocalNodeOwnership>(() => deriveOwnership(modelRef.value));
 const infoComputed = computed<DesktopInfo | null>(() => modelRef.value.info);
-const diskComputed = computed<DesktopDiskInfo | null>(() => modelRef.value.disk);
 const pauseComputed = computed<DesktopPauseInfo | null>(() => derivePause(modelRef.value));
 const nodeIdComputed = computed<string | null>(() => deriveNodeId(modelRef.value));
 const featuresComputed = computed<string[]>(() => deriveFeatures(modelRef.value));
@@ -353,15 +350,6 @@ export interface UseLocalNodeReturn {
 }
 
 export function useLocalNode(): UseLocalNodeReturn {
-  const desktop = isDesktop();
-  if (modelRef.value.desktopAvailable !== desktop) {
-    dispatch({
-      type: 'setDesktopAvailable',
-      available: desktop,
-      currentHubUrl: currentPageHubUrl(),
-    });
-  }
-
   if (getCurrentScope()) {
     activeConsumers += 1;
     if (activeConsumers === 1) {
@@ -379,7 +367,7 @@ export function useLocalNode(): UseLocalNodeReturn {
     state: stateComputed,
     ownership: ownershipComputed,
     info: infoComputed,
-    disk: diskComputed,
+    disk: diskRef,
     pause: pauseComputed,
     nodeId: nodeIdComputed,
     features: featuresComputed,
@@ -392,7 +380,8 @@ export function useLocalNode(): UseLocalNodeReturn {
 export function __resetLocalNodeForTests(): void {
   activeConsumers = 0;
   stopRuntime();
-  lastDevicesAccountSeq = 0;
+  diskRef.value = null;
+  diskGen = 0;
   modelRef.value = createInitialLocalNodeModel({
     desktopAvailable: isDesktop(),
     currentHubUrl: currentPageHubUrl(),

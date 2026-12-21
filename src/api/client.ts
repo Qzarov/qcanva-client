@@ -62,9 +62,11 @@ export function setToken(token: string, role = 'user', accessMode = 'user', user
 
 const authClearHooks = new Set<() => void>();
 const authChangeHooks = new Set<() => void>();
+let authNotifySeq = 0;
 
 function notifyAuthChanged() {
-  for (const hook of authChangeHooks) {
+  authNotifySeq += 1;
+  for (const hook of [...authChangeHooks]) {
     try {
       hook();
     } catch {
@@ -91,14 +93,17 @@ export function clearToken() {
   localStorage.removeItem('accessMode');
   localStorage.removeItem('currentUser');
   localStorage.removeItem('qcanva:photos:view:v1');
-  for (const hook of authClearHooks) {
+  const seqBefore = authNotifySeq;
+  for (const hook of [...authClearHooks]) {
     try {
       hook();
     } catch {
       // ignore cleanup errors during logout
     }
   }
-  notifyAuthChanged();
+  if (authNotifySeq === seqBefore) {
+    notifyAuthChanged();
+  }
 }
 
 export function getCurrentUser(): CurrentUser | null {

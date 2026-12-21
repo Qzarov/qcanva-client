@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { defineComponent, h } from 'vue';
+import { defineComponent, h, watch } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -528,6 +528,127 @@ describe('useLocalNode', () => {
     expect(api.state.value).toBe('wrong_account');
 
     wrapper.unmount();
+  });
+
+  it('connected during in-flight refresh always re-fetches info so ownership does not stay stuck at unknown', async () => {
+    mocks.info.mockResolvedValueOnce(makeInfo({ running: false }));
+    mocks.listDevices.mockRejectedValueOnce(new Error('temporary offline'));
+
+    const { wrapper, api } = mountConsumer();
+    await flushPromises();
+    expect(api.state.value).toBe('service_stopped');
+    expect(api.ownership.value).toBe('unknown');
+
+    // Start manual refresh: info #1 is in flight
+    const refreshInfo = deferred<DesktopInfo>();
+    const replacementInfo = deferred<DesktopInfo>();
+    mocks.info
+      .mockImplementationOnce(() => refreshInfo.promise)
+      .mockImplementationOnce(() => replacementInfo.promise);
+    mocks.listDevices.mockResolvedValueOnce([{ id: 'node-1' }]);
+
+    const refreshP = api.refresh();
+    await flushPromises();
+
+    // `connected` arrives for the SAME node while refreshInfo is in flight
+    eventHandler!({
+      type: 'connected',
+      status: makeStatus({ node_id: 'node-1', paused: false, running_cycle: false }),
+    });
+    expect(api.state.value).toBe('synced');
+    expect(api.ownership.value).toBe('unknown');
+
+    // Old refreshInfo resolves (dropped), replacementInfo runs immediately and triggers listDevices
+    refreshInfo.resolve(makeInfo({ running: false }));
+    await flushPromises();
+    expect(mocks.info).toHaveBeenCalledTimes(3);
+
+    replacementInfo.resolve(makeInfo({ running: true }));
+    await refreshP;
+    expect(api.ownership.value).toBe('own');
+    expect(api.state.value).toBe('synced');
+
+    wrapper.unmount();
+  });
+
+  it('detached devicesRunner does not steal pending request from the new account run', async () => {
+    const devA = deferred<Array<{ id: string }>>();
+    const devB1 = deferred<Array<{ id: string }>>();
+    const devB2 = deferred<Array<{ id: string }>>();
+    mocks.listDevices
+      .mockImplementationOnce(() => devA.promise)
+      .mockImplementationOnce(() => devB1.promise)
+      .mockImplementationOnce(() => devB2.promise);
+
+    const { wrapper, api } = mountConsumer();
+    await flushPromises();
+    expect(mocks.listDevices).toHaveBeenCalledTimes(1);
+
+    // Same-tab switch to Account B detaches devA and starts devB1
+    setToken('token-account-b');
+    await flushPromises();
+    expect(mocks.listDevices).toHaveBeenCalledTimes(2);
+
+    // Trigger refresh while devA and devB1 are both in flight -> queues devB2 as pending on B's runner
+    const refreshP = api.refresh();
+    await flushPromises();
+    expect(mocks.listDevices).toHaveBeenCalledTimes(2);
+
+    // Now detached devA finishes: MUST NOT steal devB2 while devB1 is still running!
+    devA.resolve([{ id: 'node-1' }]);
+    await flushPromises();
+    expect(mocks.listDevices).toHaveBeenCalledTimes(2);
+
+    // Only after devB1 finishes does devB2 start sequentially
+    devB1.resolve([]);
+    await flushPromises();
+    expect(mocks.listDevices).toHaveBeenCalledTimes(3);
+
+    devB2.resolve([]);
+    await refreshP;
+    expect(api.ownership.value).toBe('other');
+    expect(api.state.value).toBe('wrong_account');
+
+    wrapper.unmount();
+  });
+
+  it('skips stale effects when a sync watcher unmounts the consumer mid-transition', async () => {
+    let api!: ReturnType<typeof useLocalNode>;
+    const Comp = defineComponent({
+      setup() {
+        api = useLocalNode();
+        return () => h('div', api.state.value);
+      },
+    });
+    const wrapper = mount(Comp);
+    await flushPromises();
+    expect(api.state.value).toBe('synced');
+    mocks.request.mockClear();
+
+    const stopWatch = watch(
+      api.state,
+      (next) => {
+        if (next === 'paused') {
+          wrapper.unmount();
+        }
+      },
+      { flush: 'sync' },
+    );
+
+    eventHandler!({
+      type: 'event',
+      event: {
+        event: 'paused',
+        reason: 'paused by user',
+        pause: { id: 'p-sync', code: 'user', restorable: false },
+      },
+    });
+
+    stopWatch();
+    // scheduleStatusRefresh from the stopped session must NOT have armed a timer
+    await vi.advanceTimersByTimeAsync(1000);
+    await flushPromises();
+    expect(mocks.request).not.toHaveBeenCalled();
   });
 
   it('deduplicates overlapping refresh calls and drops stale same-account listDevices reply', async () => {

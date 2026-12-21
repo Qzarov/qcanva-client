@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { canvas, clearToken, getCurrentUser, htmlDocuments, interactiveTemplates, isAdmin, onAuthChanged, recentResources, refreshCurrentUserRole, request, resourceFolders, setToken, textDocuments, wishlistHeaders, wishlists } from './client';
+import { canvas, clearToken, getCurrentUser, htmlDocuments, interactiveTemplates, isAdmin, onAuthChanged, onAuthCleared, recentResources, refreshCurrentUserRole, request, resourceFolders, setToken, textDocuments, wishlistHeaders, wishlists } from './client';
 
 function jsonBody(call: [RequestInfo | URL, RequestInit?]) {
   return JSON.parse((call[1] as RequestInit).body as string);
@@ -602,5 +602,43 @@ describe('onAuthChanged', () => {
     setToken('tok-c');
     clearToken();
     expect(spy).toHaveBeenCalledTimes(3);
+  });
+
+  it('iterates over a snapshot of listeners so hooks added mid-notification do not run immediately', () => {
+    const lateSpy = vi.fn();
+    let registeredLate = false;
+    let stopLate: () => void = () => {};
+    const stopFirst = onAuthChanged(() => {
+      if (!registeredLate) {
+        registeredLate = true;
+        stopLate = onAuthChanged(lateSpy);
+      }
+    });
+
+    setToken('tok-a');
+    expect(lateSpy).not.toHaveBeenCalled();
+
+    setToken('tok-b');
+    expect(lateSpy).toHaveBeenCalledTimes(1);
+
+    stopFirst();
+    stopLate();
+  });
+
+  it('does not double-fire onAuthChanged when an onAuthCleared listener sets a new token', () => {
+    const changeSpy = vi.fn();
+    const stopChange = onAuthChanged(changeSpy);
+    const stopClear = onAuthCleared(() => {
+      setToken('tok-replacement');
+    });
+
+    setToken('tok-initial');
+    changeSpy.mockClear();
+
+    clearToken();
+    expect(changeSpy).toHaveBeenCalledTimes(1);
+
+    stopClear();
+    stopChange();
   });
 });

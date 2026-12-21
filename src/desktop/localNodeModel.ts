@@ -1,8 +1,6 @@
 import type {
   AgentEventMessage,
-  AgentStatusLastCycle,
   AgentStatusPayload,
-  DesktopDiskInfo,
   DesktopInfo,
   DesktopPauseCode,
   DesktopPauseInfo,
@@ -10,6 +8,18 @@ import type {
   LocalNodeProgress,
   LocalNodeState,
 } from './types';
+
+/**
+ * Pure state machine for the local desktop storage node (no Vue, timers, or I/O).
+ *
+ * Generation rule:
+ * Every transition that increments a request generation (`infoGen`, `statusGen`,
+ * `devicesGen`) while the session is active MUST emit (or schedule) the replacement
+ * request of that generation, answer it inline (`connected` / `event: 'status'`),
+ * or transition to a state where no request of that kind applies (e.g. `stop`,
+ * signed-out, service stopped, or agent missing/too old). In particular,
+ * `connected` always emits `fetchInfo` alongside its bumped `infoGen`.
+ */
 
 const VALID_PAUSE_CODES = new Set<DesktopPauseCode>([
   'user',
@@ -38,13 +48,11 @@ export interface LocalNodeModel {
   readonly infoGen: number;
   readonly statusGen: number;
   readonly devicesGen: number;
-  readonly diskGen: number;
-  readonly accountSeq: number;
 
   readonly info: DesktopInfo | null;
   readonly infoErrorCode: string | null;
   readonly status: AgentStatusPayload | null;
-  readonly statusErrorCode: string | null;
+  readonly statusFailed: boolean;
   readonly streamDisconnected: boolean;
   /**
    * Live pause override from `paused`/`resumed` events when fresher than `status`.
@@ -53,7 +61,6 @@ export interface LocalNodeModel {
    * - `null`: live `resumed` event
    */
   readonly livePause: DesktopPauseInfo | null | undefined;
-  readonly disk: DesktopDiskInfo | null;
 
   readonly signedIn: boolean;
   readonly devicesLoaded: boolean;
@@ -66,38 +73,36 @@ export type LocalNodeEffect =
   | { readonly type: 'fetchInfo'; readonly session: number; readonly gen: number }
   | { readonly type: 'fetchStatus'; readonly session: number; readonly gen: number }
   | { readonly type: 'scheduleStatusRefresh'; readonly session: number }
-  | { readonly type: 'cancelStatusDebounce' }
-  | { readonly type: 'fetchDevices'; readonly session: number; readonly gen: number; readonly accountSeq: number }
-  | { readonly type: 'fetchDisk'; readonly session: number; readonly gen: number };
+  | { readonly type: 'cancelStatusDebounce'; readonly session: number }
+  | { readonly type: 'fetchDevices'; readonly session: number; readonly gen: number }
+  | { readonly type: 'fetchDisk'; readonly session: number };
 
 export type LocalNodeInput =
-  | { readonly type: 'setDesktopAvailable'; readonly available: boolean; readonly currentHubUrl?: string }
-  | { readonly type: 'start'; readonly signedIn: boolean; readonly currentHubUrl?: string }
+  | { readonly type: 'start'; readonly desktopAvailable: boolean; readonly signedIn: boolean; readonly currentHubUrl?: string }
   | { readonly type: 'stop' }
-  | { readonly type: 'refresh'; readonly signedIn: boolean; readonly currentHubUrl?: string }
+  | { readonly type: 'refresh'; readonly desktopAvailable: boolean; readonly signedIn: boolean; readonly currentHubUrl?: string }
   | { readonly type: 'authChanged'; readonly signedIn: boolean }
-  | { readonly type: 'pollDisk' }
   | { readonly type: 'debouncedStatusDue' }
-  | { readonly type: 'infoOk'; readonly session: number; readonly gen: number; readonly info: DesktopInfo }
-  | { readonly type: 'infoErr'; readonly session: number; readonly gen: number; readonly code: string }
-  | { readonly type: 'statusOk'; readonly session: number; readonly gen: number; readonly payload: unknown }
-  | { readonly type: 'statusErr'; readonly session: number; readonly gen: number; readonly code: string }
-  | {
-      readonly type: 'devicesOk';
-      readonly session: number;
-      readonly gen: number;
-      readonly accountSeq: number;
-      readonly deviceIds: readonly string[];
-    }
-  | { readonly type: 'devicesErr'; readonly session: number; readonly gen: number; readonly accountSeq: number }
-  | { readonly type: 'diskOk'; readonly session: number; readonly gen: number; readonly disk: DesktopDiskInfo }
-  | { readonly type: 'diskErr'; readonly session: number; readonly gen: number }
+  | { readonly type: 'infoOk'; readonly gen: number; readonly info: DesktopInfo }
+  | { readonly type: 'infoErr'; readonly gen: number; readonly code: string }
+  | { readonly type: 'statusOk'; readonly gen: number; readonly payload: unknown }
+  | { readonly type: 'statusErr'; readonly gen: number; readonly code: string }
+  | { readonly type: 'devicesOk'; readonly gen: number; readonly deviceIds: readonly string[] }
+  | { readonly type: 'devicesErr'; readonly gen: number }
   | { readonly type: 'agentEvent'; readonly session: number; readonly message: AgentEventMessage };
 
 export interface ReduceResult {
   readonly model: LocalNodeModel;
   readonly effects: readonly LocalNodeEffect[];
 }
+
+const CLEARED_STATUS_FIELDS = {
+  status: null as AgentStatusPayload | null,
+  livePause: undefined as DesktopPauseInfo | null | undefined,
+  statusFailed: false,
+  streamDisconnected: false,
+  activeTransfers: [] as readonly ActiveTransfer[],
+};
 
 export function normalizeHubUrl(url: string): string {
   const trimmed = url.trim().replace(/\/+$/, '').replace(/\/api$/, '');
@@ -130,19 +135,19 @@ export function normalizePause(status: AgentStatusPayload | null): DesktopPauseI
   if (!status.paused) return null;
 
   const reason = typeof status.reason === 'string' ? status.reason.trim() : '';
-  if (reason === 'paused by user') {
-    return { id: null, code: 'user', restorable: false };
-  }
-  return { id: null, code: 'other', restorable: false };
+  return {
+    id: null,
+    code: reason === 'paused by user' ? 'user' : 'other',
+    restorable: false,
+  };
 }
 
 export function unwrapStatus(payload: unknown): AgentStatusPayload | null {
   if (!payload || typeof payload !== 'object') return null;
   const rec = payload as Record<string, unknown>;
-  if (rec.status && typeof rec.status === 'object') {
-    return rec.status as AgentStatusPayload;
-  }
-  return rec as AgentStatusPayload;
+  return rec.status && typeof rec.status === 'object'
+    ? (rec.status as AgentStatusPayload)
+    : (rec as AgentStatusPayload);
 }
 
 function isStatusIdle(status: AgentStatusPayload): boolean {
@@ -205,10 +210,8 @@ function removeTransfer(
 
   return transfers.filter((item) => {
     if (item.direction !== direction) return true;
-    if (hash !== null && item.hash === hash) return false;
-    if (path !== '' && item.path === path) return false;
-    if (hash !== null && item.key === hash) return false;
-    if (path !== '' && item.key === path) return false;
+    if (hash !== null && (item.hash === hash || item.key === hash)) return false;
+    if (path !== '' && (item.path === path || item.key === path)) return false;
     return true;
   });
 }
@@ -227,22 +230,14 @@ export function createInitialLocalNodeModel(options?: {
     infoGen: 0,
     statusGen: 0,
     devicesGen: 0,
-    diskGen: 0,
-    accountSeq: 0,
 
     info: null,
     infoErrorCode: null,
-    status: null,
-    statusErrorCode: null,
-    streamDisconnected: false,
-    livePause: undefined,
-    disk: null,
+    ...CLEARED_STATUS_FIELDS,
 
     signedIn: Boolean(options?.signedIn),
     devicesLoaded: false,
     accountDeviceIds: new Set<string>(),
-
-    activeTransfers: [],
   };
 }
 
@@ -255,44 +250,27 @@ export function deriveOwnership(model: LocalNodeModel): LocalNodeOwnership {
   if (!info || !info.configured || !info.signed_in) return 'unknown';
 
   const agentHub = nonEmptyString(info.hub_url);
-  if (agentHub !== null && model.currentHubUrl.length > 0) {
-    if (normalizeHubUrl(agentHub) !== model.currentHubUrl) {
-      return 'other';
-    }
-  }
-
-  if (!model.devicesLoaded) {
-    return 'unknown';
-  }
-
-  const agentNodeId = nonEmptyString(info.node_id);
-  if (agentNodeId === null) {
-    return 'unknown';
-  }
-
-  if (!model.accountDeviceIds.has(agentNodeId)) {
+  if (agentHub !== null && model.currentHubUrl.length > 0 && normalizeHubUrl(agentHub) !== model.currentHubUrl) {
     return 'other';
   }
 
-  if (agentHub === null) {
-    return 'unknown';
-  }
+  if (!model.devicesLoaded) return 'unknown';
+
+  const agentNodeId = nonEmptyString(info.node_id);
+  if (agentNodeId === null) return 'unknown';
+  if (!model.accountDeviceIds.has(agentNodeId)) return 'other';
+  if (agentHub === null) return 'unknown';
 
   return 'own';
 }
 
 export function derivePause(model: LocalNodeModel): DesktopPauseInfo | null {
-  if (model.livePause !== undefined) {
-    return model.livePause;
-  }
-  return normalizePause(model.status);
+  return model.livePause !== undefined ? model.livePause : normalizePause(model.status);
 }
 
 export function deriveNodeId(model: LocalNodeModel): string | null {
-  if (!model.info || !model.info.configured || !model.info.signed_in) return null;
-  const fromInfo = nonEmptyString(model.info.node_id);
-  if (fromInfo !== null) return fromInfo;
-  return nonEmptyString(model.status?.node_id);
+  if (!model.info?.configured || !model.info?.signed_in) return null;
+  return nonEmptyString(model.info.node_id) ?? nonEmptyString(model.status?.node_id);
 }
 
 export function deriveFeatures(model: LocalNodeModel): string[] {
@@ -313,13 +291,13 @@ export function deriveProgress(model: LocalNodeModel): LocalNodeProgress {
 
   const st = model.status;
   if (totalBytes === 0 && st) {
-    const pendingDown = typeof st.pending_download_bytes === 'number' && Number.isFinite(st.pending_download_bytes)
+    const down = typeof st.pending_download_bytes === 'number' && Number.isFinite(st.pending_download_bytes)
       ? st.pending_download_bytes
       : 0;
-    const pendingUp = typeof st.pending_upload_bytes === 'number' && Number.isFinite(st.pending_upload_bytes)
+    const up = typeof st.pending_upload_bytes === 'number' && Number.isFinite(st.pending_upload_bytes)
       ? st.pending_upload_bytes
       : 0;
-    totalBytes = pendingDown + pendingUp;
+    totalBytes = down + up;
   }
 
   if (Array.isArray(st?.download_current_files)) {
@@ -332,23 +310,16 @@ export function deriveProgress(model: LocalNodeModel): LocalNodeProgress {
     ? st.materialized_bytes
     : 0;
 
-  return {
-    doneBytes,
-    totalBytes,
-    materializedBytes,
-    activePaths: Array.from(pathSet),
-  };
+  return { doneBytes, totalBytes, materializedBytes, activePaths: Array.from(pathSet) };
 }
 
 export function deriveState(model: LocalNodeModel): LocalNodeState {
   if (!model.desktopAvailable) return 'unavailable';
   if (model.infoErrorCode === 'agent_missing') return 'agent_missing';
   if (model.infoErrorCode === 'agent_too_old') return 'agent_too_old';
-  if (!model.info || !model.info.configured || !model.info.signed_in) return 'not_connected';
+  if (!model.info?.configured || !model.info?.signed_in) return 'not_connected';
   if (deriveOwnership(model) === 'other') return 'wrong_account';
-  if (!model.info.running || model.streamDisconnected || model.statusErrorCode !== null) {
-    return 'service_stopped';
-  }
+  if (!model.info.running || model.streamDisconnected || model.statusFailed) return 'service_stopped';
 
   const currentPause = derivePause(model);
   if (currentPause) {
@@ -359,7 +330,6 @@ export function deriveState(model: LocalNodeModel): LocalNodeState {
   // never report `synced`; report `syncing` with zero progress instead.
   const st = model.status;
   if (!st) return 'syncing';
-
   if (st.last_cycle?.offline === true || st.offline === true) return 'offline';
 
   const hasPending =
@@ -367,9 +337,7 @@ export function deriveState(model: LocalNodeModel): LocalNodeState {
     || (typeof st.pending_download_files === 'number' && st.pending_download_files > 0)
     || (typeof st.pending_upload_files === 'number' && st.pending_upload_files > 0)
     || model.activeTransfers.length > 0;
-  if (hasPending) return 'syncing';
-
-  return 'synced';
+  return hasPending ? 'syncing' : 'synced';
 }
 
 function applySnapshotFromStream(
@@ -383,30 +351,22 @@ function applySnapshotFromStream(
   const infoNodeId = nonEmptyString(model.info?.node_id);
   const nodeChanged = Boolean(snapNodeId !== null && infoNodeId !== null && snapNodeId !== infoNodeId);
 
-  const needsInfo =
-    fromConnected
-      ? (!model.info
-          || !model.info.configured
-          || !model.info.signed_in
-          || model.infoErrorCode !== null
-          || nodeChanged)
-      : nodeChanged;
-
-  const nextInfoGen = fromConnected || needsInfo ? model.infoGen + 1 : model.infoGen;
+  // `connected` always emits `fetchInfo` alongside its bumped `infoGen` so an
+  // in-flight `refresh()` is never silently dropped without a replacement.
+  const shouldFetchInfo = fromConnected || nodeChanged;
+  const nextInfoGen = shouldFetchInfo ? model.infoGen + 1 : model.infoGen;
 
   let nextInfo = model.info;
   if (nextInfo) {
     if (nodeChanged && snapNodeId !== null) {
-      // Clear hub_url until fresh `info` confirms the rebound agent's hub so
-      // `ownership` can never report 'own' for the changed node.
       nextInfo = { ...nextInfo, running: true, node_id: snapNodeId, hub_url: null };
     } else if (fromConnected && !nextInfo.running) {
       nextInfo = { ...nextInfo, running: true };
     }
   }
 
-  const effects: LocalNodeEffect[] = [{ type: 'cancelStatusDebounce' }];
-  if (needsInfo) {
+  const effects: LocalNodeEffect[] = [{ type: 'cancelStatusDebounce', session: model.session }];
+  if (shouldFetchInfo) {
     effects.push({ type: 'fetchInfo', session: model.session, gen: nextInfoGen });
   }
 
@@ -417,7 +377,7 @@ function applySnapshotFromStream(
       infoGen: nextInfoGen,
       status: snapshot,
       statusGen: nextStatusGen,
-      statusErrorCode: null,
+      statusFailed: false,
       streamDisconnected: false,
       livePause: undefined,
       activeTransfers: nextTransfers,
@@ -428,70 +388,48 @@ function applySnapshotFromStream(
 
 export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResult {
   switch (input.type) {
-    case 'setDesktopAvailable': {
-      return {
-        model: {
-          ...model,
-          desktopAvailable: input.available,
-          currentHubUrl: input.currentHubUrl !== undefined
-            ? normalizeHubUrl(input.currentHubUrl)
-            : model.currentHubUrl,
-        },
-        effects: [],
-      };
-    }
-
     case 'start': {
       const nextSession = model.session + 1;
       const nextHub = input.currentHubUrl !== undefined
         ? normalizeHubUrl(input.currentHubUrl)
         : model.currentHubUrl;
-      const nextAccountSeq = model.accountSeq + 1;
-      const nextInfoGen = model.infoGen + 1;
-      const nextStatusGen = model.statusGen + 1;
-      const nextDevicesGen = model.devicesGen + 1;
-      const nextDiskGen = model.diskGen + 1;
+      const nextInfoGen = input.desktopAvailable ? model.infoGen + 1 : model.infoGen;
 
       const nextModel: LocalNodeModel = {
         ...model,
+        desktopAvailable: input.desktopAvailable,
         active: true,
         session: nextSession,
         currentHubUrl: nextHub,
         signedIn: input.signedIn,
-        accountSeq: nextAccountSeq,
         devicesLoaded: false,
         accountDeviceIds: new Set<string>(),
         infoGen: nextInfoGen,
-        statusGen: nextStatusGen,
-        devicesGen: nextDevicesGen,
-        diskGen: nextDiskGen,
       };
-
-      if (!nextModel.desktopAvailable) {
-        return { model: nextModel, effects: [] };
-      }
 
       return {
         model: nextModel,
-        effects: [{ type: 'fetchInfo', session: nextSession, gen: nextInfoGen }],
+        effects: input.desktopAvailable
+          ? [{ type: 'fetchInfo', session: nextSession, gen: nextInfoGen }]
+          : [],
       };
     }
 
     case 'stop': {
+      const nextSession = model.session + 1;
       return {
         model: {
           ...model,
           active: false,
-          session: model.session + 1,
+          session: nextSession,
           infoGen: model.infoGen + 1,
           statusGen: model.statusGen + 1,
           devicesGen: model.devicesGen + 1,
-          diskGen: model.diskGen + 1,
-          accountSeq: model.accountSeq + 1,
           devicesLoaded: false,
           accountDeviceIds: new Set<string>(),
+          ...CLEARED_STATUS_FIELDS,
         },
-        effects: [{ type: 'cancelStatusDebounce' }],
+        effects: [{ type: 'cancelStatusDebounce', session: nextSession }],
       };
     }
 
@@ -499,38 +437,37 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
       const nextHub = input.currentHubUrl !== undefined
         ? normalizeHubUrl(input.currentHubUrl)
         : model.currentHubUrl;
-      if (!model.desktopAvailable) {
+      if (!input.desktopAvailable) {
         return {
-          model: { ...model, currentHubUrl: nextHub, signedIn: input.signedIn },
+          model: { ...model, desktopAvailable: false, currentHubUrl: nextHub, signedIn: input.signedIn },
           effects: [],
         };
       }
 
       const authFlipped = input.signedIn !== model.signedIn;
-      const nextAccountSeq = authFlipped ? model.accountSeq + 1 : model.accountSeq;
       const nextInfoGen = model.infoGen + 1;
+      const nextDevicesGen = authFlipped ? model.devicesGen + 1 : model.devicesGen;
 
       return {
         model: {
           ...model,
+          desktopAvailable: true,
           currentHubUrl: nextHub,
           signedIn: input.signedIn,
-          accountSeq: nextAccountSeq,
           devicesLoaded: authFlipped ? false : model.devicesLoaded,
           accountDeviceIds: authFlipped ? new Set<string>() : model.accountDeviceIds,
           infoGen: nextInfoGen,
+          devicesGen: nextDevicesGen,
         },
         effects: [{ type: 'fetchInfo', session: model.session, gen: nextInfoGen }],
       };
     }
 
     case 'authChanged': {
-      const nextAccountSeq = model.accountSeq + 1;
       const nextDevicesGen = model.devicesGen + 1;
       const nextModel: LocalNodeModel = {
         ...model,
         signedIn: input.signedIn,
-        accountSeq: nextAccountSeq,
         devicesGen: nextDevicesGen,
         devicesLoaded: false,
         accountDeviceIds: new Set<string>(),
@@ -545,35 +482,14 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
       return {
         model: nextModel,
         effects: shouldFetchDevices
-          ? [{
-              type: 'fetchDevices',
-              session: nextModel.session,
-              gen: nextDevicesGen,
-              accountSeq: nextAccountSeq,
-            }]
+          ? [{ type: 'fetchDevices', session: nextModel.session, gen: nextDevicesGen }]
           : [],
       };
     }
 
-    case 'pollDisk': {
-      if (!model.desktopAvailable || !model.active) {
-        return { model, effects: [] };
-      }
-      if (model.infoErrorCode === 'agent_missing' || model.infoErrorCode === 'agent_too_old') {
-        return { model, effects: [] };
-      }
-      const nextDiskGen = model.diskGen + 1;
-      return {
-        model: { ...model, diskGen: nextDiskGen },
-        effects: [{ type: 'fetchDisk', session: model.session, gen: nextDiskGen }],
-      };
-    }
-
     case 'debouncedStatusDue': {
-      if (!model.desktopAvailable || !model.active) {
-        return { model, effects: [] };
-      }
-      if (!model.info || !model.info.configured || !model.info.signed_in || !model.info.running) {
+      if (!model.desktopAvailable || !model.active) return { model, effects: [] };
+      if (!model.info?.configured || !model.info?.signed_in || !model.info?.running) {
         return { model, effects: [] };
       }
       const nextStatusGen = model.statusGen + 1;
@@ -584,89 +500,54 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
     }
 
     case 'infoOk': {
-      if (input.session !== model.session || input.gen !== model.infoGen) {
-        return { model, effects: [] };
-      }
+      if (input.gen !== model.infoGen) return { model, effects: [] };
 
       const prevNodeId = nonEmptyString(model.info?.node_id) ?? nonEmptyString(model.status?.node_id);
       const nextNodeId = nonEmptyString(input.info.node_id);
       const nodeChanged = Boolean(prevNodeId !== null && nextNodeId !== null && prevNodeId !== nextNodeId);
 
-      const nextDiskGen = model.diskGen + 1;
-      const effects: LocalNodeEffect[] = [
-        { type: 'fetchDisk', session: model.session, gen: nextDiskGen },
-      ];
-
+      const effects: LocalNodeEffect[] = [{ type: 'fetchDisk', session: model.session }];
       let nextDevicesGen = model.devicesGen;
-      let nextStatusGen = model.statusGen;
-      let nextStatus = model.status;
-      let nextLivePause = model.livePause;
-      let nextStatusErrorCode = model.statusErrorCode;
-      let nextStreamDisconnected = model.streamDisconnected;
-      let nextTransfers = model.activeTransfers;
+      const nextStatusGen = model.statusGen + 1;
 
       if (input.info.configured && input.info.signed_in) {
         if (model.signedIn) {
           nextDevicesGen = model.devicesGen + 1;
-          effects.push({
-            type: 'fetchDevices',
-            session: model.session,
-            gen: nextDevicesGen,
-            accountSeq: model.accountSeq,
-          });
+          effects.push({ type: 'fetchDevices', session: model.session, gen: nextDevicesGen });
         }
 
         if (input.info.running) {
-          if (nodeChanged) {
-            nextStatus = null;
-            nextLivePause = undefined;
-            nextTransfers = [];
-          }
-          nextStatusErrorCode = null;
-          nextStreamDisconnected = false;
-          nextStatusGen = model.statusGen + 1;
           effects.push({ type: 'fetchStatus', session: model.session, gen: nextStatusGen });
-        } else {
-          nextStatus = null;
-          nextLivePause = undefined;
-          nextStatusErrorCode = null;
-          nextStreamDisconnected = false;
-          nextTransfers = [];
-          nextStatusGen = model.statusGen + 1;
-          effects.push({ type: 'cancelStatusDebounce' });
+          return {
+            model: {
+              ...model,
+              info: input.info,
+              infoErrorCode: null,
+              devicesGen: nextDevicesGen,
+              statusGen: nextStatusGen,
+              ...(nodeChanged ? CLEARED_STATUS_FIELDS : { statusFailed: false, streamDisconnected: false }),
+            },
+            effects,
+          };
         }
-      } else {
-        nextStatus = null;
-        nextLivePause = undefined;
-        nextStatusErrorCode = null;
-        nextStreamDisconnected = false;
-        nextTransfers = [];
-        nextStatusGen = model.statusGen + 1;
-        effects.push({ type: 'cancelStatusDebounce' });
       }
 
+      effects.push({ type: 'cancelStatusDebounce', session: model.session });
       return {
         model: {
           ...model,
           info: input.info,
           infoErrorCode: null,
-          diskGen: nextDiskGen,
           devicesGen: nextDevicesGen,
           statusGen: nextStatusGen,
-          status: nextStatus,
-          livePause: nextLivePause,
-          statusErrorCode: nextStatusErrorCode,
-          streamDisconnected: nextStreamDisconnected,
-          activeTransfers: nextTransfers,
+          ...CLEARED_STATUS_FIELDS,
         },
         effects,
       };
     }
 
     case 'infoErr': {
-      if (input.session !== model.session || input.gen !== model.infoGen) {
-        return { model, effects: [] };
-      }
+      if (input.gen !== model.infoGen) return { model, effects: [] };
 
       if (input.code === 'agent_missing' || input.code === 'agent_too_old') {
         return {
@@ -674,30 +555,21 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
             ...model,
             infoErrorCode: input.code,
             info: null,
-            status: null,
-            livePause: undefined,
-            statusErrorCode: null,
-            streamDisconnected: false,
-            activeTransfers: [],
             statusGen: model.statusGen + 1,
+            ...CLEARED_STATUS_FIELDS,
           },
-          effects: [{ type: 'cancelStatusDebounce' }],
+          effects: [{ type: 'cancelStatusDebounce', session: model.session }],
         };
       }
 
       return {
-        model: {
-          ...model,
-          infoErrorCode: input.code,
-        },
+        model: { ...model, infoErrorCode: input.code },
         effects: [],
       };
     }
 
     case 'statusOk': {
-      if (input.session !== model.session || input.gen !== model.statusGen) {
-        return { model, effects: [] };
-      }
+      if (input.gen !== model.statusGen) return { model, effects: [] };
 
       const snapshot = unwrapStatus(input.payload);
       if (!snapshot) return { model, effects: [] };
@@ -711,10 +583,6 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
         ? { ...model.info, running: true, node_id: snapNodeId, hub_url: null }
         : model.info;
 
-      const effects: LocalNodeEffect[] = nodeChanged
-        ? [{ type: 'fetchInfo', session: model.session, gen: nextInfoGen }]
-        : [];
-
       return {
         model: {
           ...model,
@@ -722,18 +590,18 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
           infoGen: nextInfoGen,
           status: snapshot,
           livePause: undefined,
-          statusErrorCode: null,
+          statusFailed: false,
           streamDisconnected: false,
           activeTransfers: isStatusIdle(snapshot) ? [] : model.activeTransfers,
         },
-        effects,
+        effects: nodeChanged
+          ? [{ type: 'fetchInfo', session: model.session, gen: nextInfoGen }]
+          : [],
       };
     }
 
     case 'statusErr': {
-      if (input.session !== model.session || input.gen !== model.statusGen) {
-        return { model, effects: [] };
-      }
+      if (input.gen !== model.statusGen) return { model, effects: [] };
 
       if (input.code === 'agent_missing' || input.code === 'agent_too_old') {
         return {
@@ -741,49 +609,29 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
             ...model,
             infoErrorCode: input.code,
             info: null,
-            status: null,
-            livePause: undefined,
-            statusErrorCode: null,
-            streamDisconnected: false,
-            activeTransfers: [],
+            ...CLEARED_STATUS_FIELDS,
           },
-          effects: [{ type: 'cancelStatusDebounce' }],
+          effects: [{ type: 'cancelStatusDebounce', session: model.session }],
         };
       }
 
-      if (input.code === 'not_configured') {
+      if (input.code === 'not_configured' || input.code === 'not_running') {
         const nextInfoGen = model.infoGen + 1;
+        const nextInfo = model.info
+          ? input.code === 'not_configured'
+            ? { ...model.info, signed_in: false, running: false }
+            : { ...model.info, running: false }
+          : null;
         return {
           model: {
             ...model,
-            info: model.info ? { ...model.info, signed_in: false, running: false } : null,
+            info: nextInfo,
             infoGen: nextInfoGen,
-            status: null,
-            livePause: undefined,
-            statusErrorCode: 'not_configured',
-            activeTransfers: [],
+            ...CLEARED_STATUS_FIELDS,
+            statusFailed: true,
           },
           effects: [
-            { type: 'cancelStatusDebounce' },
-            { type: 'fetchInfo', session: model.session, gen: nextInfoGen },
-          ],
-        };
-      }
-
-      if (input.code === 'not_running') {
-        const nextInfoGen = model.infoGen + 1;
-        return {
-          model: {
-            ...model,
-            info: model.info ? { ...model.info, running: false } : null,
-            infoGen: nextInfoGen,
-            status: null,
-            livePause: undefined,
-            statusErrorCode: 'not_running',
-            activeTransfers: [],
-          },
-          effects: [
-            { type: 'cancelStatusDebounce' },
+            { type: 'cancelStatusDebounce', session: model.session },
             { type: 'fetchInfo', session: model.session, gen: nextInfoGen },
           ],
         };
@@ -794,71 +642,32 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
       return {
         model: {
           ...model,
-          status: null,
-          livePause: undefined,
-          statusErrorCode: input.code,
-          activeTransfers: [],
+          ...CLEARED_STATUS_FIELDS,
+          statusFailed: true,
         },
-        effects: [{ type: 'cancelStatusDebounce' }],
+        effects: [{ type: 'cancelStatusDebounce', session: model.session }],
       };
     }
 
     case 'devicesOk': {
-      if (
-        input.session !== model.session
-        || input.gen !== model.devicesGen
-        || input.accountSeq !== model.accountSeq
-        || !model.signedIn
-      ) {
-        return { model, effects: [] };
-      }
+      if (input.gen !== model.devicesGen) return { model, effects: [] };
 
       const ids = new Set<string>();
       for (const id of input.deviceIds) {
         if (typeof id === 'string' && id.length > 0) ids.add(id);
       }
-
       return {
-        model: {
-          ...model,
-          devicesLoaded: true,
-          accountDeviceIds: ids,
-        },
+        model: { ...model, devicesLoaded: true, accountDeviceIds: ids },
         effects: [],
       };
     }
 
     case 'devicesErr': {
-      if (
-        input.session !== model.session
-        || input.gen !== model.devicesGen
-        || input.accountSeq !== model.accountSeq
-      ) {
-        return { model, effects: [] };
-      }
-
+      if (input.gen !== model.devicesGen) return { model, effects: [] };
       return {
-        model: {
-          ...model,
-          devicesLoaded: false,
-          accountDeviceIds: new Set<string>(),
-        },
+        model: { ...model, devicesLoaded: false, accountDeviceIds: new Set<string>() },
         effects: [],
       };
-    }
-
-    case 'diskOk': {
-      if (input.session !== model.session || input.gen !== model.diskGen) {
-        return { model, effects: [] };
-      }
-      return {
-        model: { ...model, disk: input.disk },
-        effects: [],
-      };
-    }
-
-    case 'diskErr': {
-      return { model, effects: [] };
     }
 
     case 'agentEvent': {
@@ -876,14 +685,12 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
         return {
           model: {
             ...model,
-            status: null,
+            ...CLEARED_STATUS_FIELDS,
             statusGen: nextStatusGen,
-            livePause: undefined,
             streamDisconnected: true,
-            activeTransfers: [],
           },
           effects: [
-            { type: 'cancelStatusDebounce' },
+            { type: 'cancelStatusDebounce', session: model.session },
             { type: 'fetchStatus', session: model.session, gen: nextStatusGen },
           ],
         };
@@ -895,6 +702,9 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
 
       const ev = msg.event;
       const kind = ev.event;
+      const scheduleEffect: readonly LocalNodeEffect[] = [
+        { type: 'scheduleStatusRefresh', session: model.session },
+      ];
 
       if (kind === 'status') {
         return applySnapshotFromStream(model, unwrapStatus(ev), false);
@@ -905,7 +715,6 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
           const reason = typeof ev.reason === 'string' ? ev.reason : null;
           const rawPause = ev.pause && typeof ev.pause === 'object' ? (ev.pause as DesktopPauseInfo) : null;
           const nextPause = normalizePause({ paused: true, reason, pause: rawPause });
-          const nextStatusGen = model.statusGen + 1;
           const nextStatus = model.status
             ? { ...model.status, paused: true, running_cycle: false, reason, pause: nextPause }
             : null;
@@ -913,15 +722,14 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
             model: {
               ...model,
               status: nextStatus,
-              statusGen: nextStatusGen,
+              statusGen: model.statusGen + 1,
               livePause: nextPause,
             },
-            effects: [{ type: 'scheduleStatusRefresh', session: model.session }],
+            effects: scheduleEffect,
           };
         }
 
         case 'resumed': {
-          const nextStatusGen = model.statusGen + 1;
           const nextStatus = model.status
             ? { ...model.status, paused: false, reason: null, pause: null }
             : null;
@@ -929,78 +737,54 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
             model: {
               ...model,
               status: nextStatus,
-              statusGen: nextStatusGen,
+              statusGen: model.statusGen + 1,
               livePause: null,
             },
-            effects: [{ type: 'scheduleStatusRefresh', session: model.session }],
+            effects: scheduleEffect,
           };
         }
 
         case 'cycle_started': {
-          const nextStatus = model.status
-            ? { ...model.status, running_cycle: true }
-            : null;
           return {
-            model: { ...model, status: nextStatus },
-            effects: [{ type: 'scheduleStatusRefresh', session: model.session }],
+            model: {
+              ...model,
+              status: model.status ? { ...model.status, running_cycle: true } : null,
+            },
+            effects: scheduleEffect,
           };
         }
 
         case 'cycle_finished': {
           let nextStatus = model.status;
           if (nextStatus) {
-            let nextLastCycle: AgentStatusLastCycle | null | undefined = nextStatus.last_cycle;
-            if (ev.last_cycle && typeof ev.last_cycle === 'object') {
-              nextLastCycle = ev.last_cycle as AgentStatusLastCycle;
-            } else if ('offline' in ev || 'failed' in ev) {
-              nextLastCycle = {
-                offline: Boolean(ev.offline),
-                failed: Boolean(ev.failed),
-              };
-            }
-
-            let nextLastError = nextStatus.last_error ?? null;
-            const errText = nonEmptyString(ev.error);
-            if (errText !== null) {
-              nextLastError = errText;
-            } else if (!nextLastCycle?.failed) {
-              nextLastError = null;
-            }
-
+            const offline = ev.last_cycle && typeof ev.last_cycle === 'object'
+              ? Boolean((ev.last_cycle as { offline?: unknown }).offline)
+              : 'offline' in ev
+                ? Boolean(ev.offline)
+                : Boolean(nextStatus.last_cycle?.offline);
             nextStatus = {
               ...nextStatus,
               running_cycle: false,
               pending_download_files: 0,
               pending_upload_files: 0,
-              last_cycle: nextLastCycle,
-              last_error: nextLastError,
+              last_cycle: { ...nextStatus.last_cycle, offline },
             };
           }
           return {
-            model: {
-              ...model,
-              status: nextStatus,
-              activeTransfers: [],
-            },
-            effects: [{ type: 'scheduleStatusRefresh', session: model.session }],
+            model: { ...model, status: nextStatus, activeTransfers: [] },
+            effects: scheduleEffect,
           };
         }
 
         case 'error': {
-          let nextStatus = model.status;
-          if (nextStatus) {
-            const errMsg = nonEmptyString(ev.message) ?? nonEmptyString(ev.error);
-            nextStatus = {
-              ...nextStatus,
-              running_cycle: false,
-              pending_download_files: 0,
-              pending_upload_files: 0,
-              ...(errMsg !== null ? { last_error: errMsg } : {}),
-            };
-          }
           return {
-            model: { ...model, status: nextStatus },
-            effects: [{ type: 'scheduleStatusRefresh', session: model.session }],
+            model: {
+              ...model,
+              status: model.status
+                ? { ...model.status, running_cycle: false, pending_download_files: 0, pending_upload_files: 0 }
+                : null,
+            },
+            effects: scheduleEffect,
           };
         }
 
@@ -1012,7 +796,7 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
               ...model,
               activeTransfers: upsertTransfer(model.activeTransfers, direction, ev as Record<string, unknown>),
             },
-            effects: [{ type: 'scheduleStatusRefresh', session: model.session }],
+            effects: scheduleEffect,
           };
         }
 
@@ -1024,16 +808,12 @@ export function reduce(model: LocalNodeModel, input: LocalNodeInput): ReduceResu
               ...model,
               activeTransfers: removeTransfer(model.activeTransfers, direction, ev as Record<string, unknown>),
             },
-            effects: [{ type: 'scheduleStatusRefresh', session: model.session }],
+            effects: scheduleEffect,
           };
         }
 
-        default: {
-          return {
-            model,
-            effects: [{ type: 'scheduleStatusRefresh', session: model.session }],
-          };
-        }
+        default:
+          return { model, effects: scheduleEffect };
       }
     }
   }
