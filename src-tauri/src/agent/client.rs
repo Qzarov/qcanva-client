@@ -42,7 +42,19 @@ impl Default for WatchConfig {
 
 pub struct WatchHandle {
     stop: Arc<(Mutex<bool>, Condvar)>,
+    #[cfg(unix)]
+    active_stream: Arc<Mutex<Option<std::os::unix::net::UnixStream>>>,
     thread: Option<JoinHandle<()>>,
+}
+
+#[cfg(all(test, unix))]
+impl WatchHandle {
+    fn active_stream_read_timeout(&self) -> Option<Option<Duration>> {
+        self.active_stream
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().and_then(|s| s.read_timeout().ok()))
+    }
 }
 
 impl Drop for WatchHandle {
@@ -51,6 +63,15 @@ impl Drop for WatchHandle {
         if let Ok(mut stopped) = lock.lock() {
             *stopped = true;
             cvar.notify_all();
+        }
+        #[cfg(unix)]
+        if let Some(stream) = self
+            .active_stream
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.take())
+        {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
         }
         if let Some(handle) = self.thread.take() {
             let _ = handle.join();
@@ -217,26 +238,44 @@ mod unix_impl {
     {
         let stop = Arc::new((Mutex::new(false), Condvar::new()));
         let stop_bg = Arc::clone(&stop);
+        let active_stream = Arc::new(Mutex::new(None));
+        let active_stream_bg = Arc::clone(&active_stream);
 
         let handle = thread::spawn(move || {
-            watch_loop(&sock, &config, &stop_bg, &on);
+            watch_loop(&sock, &config, &stop_bg, &active_stream_bg, &on);
         });
 
         WatchHandle {
             stop,
+            active_stream,
             thread: Some(handle),
         }
     }
 
-    fn watch_loop<F>(sock: &Path, config: &WatchConfig, stop: &(Mutex<bool>, Condvar), on: &F)
-    where
+    struct ActiveStreamGuard<'a>(&'a Mutex<Option<UnixStream>>);
+
+    impl Drop for ActiveStreamGuard<'_> {
+        fn drop(&mut self) {
+            if let Ok(mut guard) = self.0.lock() {
+                *guard = None;
+            }
+        }
+    }
+
+    fn watch_loop<F>(
+        sock: &Path,
+        config: &WatchConfig,
+        stop: &(Mutex<bool>, Condvar),
+        active_stream: &Mutex<Option<UnixStream>>,
+        on: &F,
+    ) where
         F: Fn(WatchEvent),
     {
         let mut disconnected_emitted = false;
         let mut delay_idx: usize = 0;
 
         while !is_stopped(stop) {
-            let connected_in_session = run_session(sock, config, stop, on);
+            let connected_in_session = run_session(sock, config, stop, active_stream, on);
             if is_stopped(stop) {
                 break;
             }
@@ -273,6 +312,7 @@ mod unix_impl {
         sock: &Path,
         config: &WatchConfig,
         stop: &(Mutex<bool>, Condvar),
+        active_stream: &Mutex<Option<UnixStream>>,
         on: &F,
     ) -> bool
     where
@@ -281,6 +321,19 @@ mod unix_impl {
         let Ok(mut stream) = UnixStream::connect(sock) else {
             return false;
         };
+
+        let Ok(cloned) = stream.try_clone() else {
+            return false;
+        };
+        if let Ok(mut guard) = active_stream.lock() {
+            *guard = Some(cloned);
+        } else {
+            return false;
+        }
+        let _active_guard = ActiveStreamGuard(active_stream);
+        if is_stopped(stop) {
+            return false;
+        }
 
         let slice = config.read_timeout.max(Duration::from_millis(1));
         if stream.set_read_timeout(Some(slice)).is_err()
@@ -366,6 +419,12 @@ mod unix_impl {
         on(WatchEvent::Connected(snapshot));
         if let Some(ev) = pending_event {
             on(WatchEvent::Event(ev));
+        }
+
+        // Switch to blocking read (0 Hz idle wake-ups); WatchHandle::drop unblocks
+        // us immediately via `shutdown(Shutdown::Both)` on the cloned stream.
+        if reader.get_ref().set_read_timeout(None).is_err() {
+            return true;
         }
 
         // Steady-state event loop
@@ -925,6 +984,58 @@ mod tests {
         assert!(
             elapsed < Duration::from_millis(500),
             "WatchHandle::drop took {elapsed:?}, expected < 500ms"
+        );
+
+        let _ = srv_done_tx.send(());
+        srv.join().unwrap();
+    }
+
+    #[test]
+    fn watch_steady_state_wakes_immediately_on_drop_even_with_long_read_timeout() {
+        let dir = tempdir().unwrap();
+        let sock = dir.path().join("long_timeout.sock");
+        let listener = UnixListener::bind(&sock).unwrap();
+
+        let (srv_done_tx, srv_done_rx) = mpsc::channel();
+        let srv = thread::spawn(move || {
+            let (mut s1, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(s1.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            writeln!(s1, r#"{{"ok":true,"subscribed":true,"protocol":1}}"#).unwrap();
+            writeln!(s1, r#"{{"event":"status","status":{{"state":"idle"}}}}"#).unwrap();
+            let _ = srv_done_rx.recv_timeout(Duration::from_secs(5));
+        });
+
+        let cfg = WatchConfig {
+            reconnect_delays: vec![Duration::from_millis(20)],
+            read_timeout: Duration::from_secs(10),
+            snapshot_fallback_timeout: Duration::from_millis(120),
+        };
+        let (tx, rx) = mpsc::channel();
+        let handle = watch_with_config(sock, cfg, move |ev| {
+            let _ = tx.send(ev);
+        });
+
+        assert_eq!(
+            rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            WatchEvent::Connected(json!({"state": "idle"}))
+        );
+        // Give the watcher thread a moment to enter steady-state blocking read.
+        thread::sleep(Duration::from_millis(30));
+        assert_eq!(
+            handle.active_stream_read_timeout(),
+            Some(None),
+            "steady-state watch stream must clear SO_RCVTIMEO to avoid idle wake-ups"
+        );
+
+        let start = Instant::now();
+        drop(handle);
+        let elapsed = start.elapsed();
+        assert!(
+            elapsed < Duration::from_millis(200),
+            "WatchHandle::drop took {elapsed:?} with 10s read_timeout; steady-state read must unblock via shutdown()"
         );
 
         let _ = srv_done_tx.send(());

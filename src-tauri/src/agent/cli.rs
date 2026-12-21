@@ -1,7 +1,9 @@
+use std::collections::HashMap;
 use std::fmt;
 use std::io::ErrorKind;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Child, Command};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -42,6 +44,14 @@ pub struct AgentInfo {
     pub email: Option<String>,
     #[serde(default)]
     pub default_root: Option<String>,
+}
+
+impl AgentInfo {
+    /// A logged-out PC keeps `config.json` (`configured: true, signed_in: false`)
+    /// and must be treated as unconfigured everywhere in the shell.
+    pub fn is_configured_and_signed_in(&self) -> bool {
+        self.configured && self.signed_in
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,8 +134,215 @@ pub fn service(action: ServiceAction) -> Result<ServiceResult, AgentError> {
     service_with_bin(&bin, action, SERVICE_TIMEOUT)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CliKind {
+    Info,
+    Service,
+    Setup,
+}
+
+impl CliKind {
+    fn killable_on_quit(self) -> bool {
+        matches!(self, Self::Info | Self::Service)
+    }
+}
+
+type ChildSlot = Arc<Mutex<Option<Child>>>;
+
+#[derive(Default)]
+struct ChildRegistryInner {
+    shutting_down: bool,
+    next_id: u64,
+    killable: HashMap<u64, ChildSlot>,
+}
+
+#[derive(Default)]
+pub struct ChildRegistry {
+    inner: Mutex<ChildRegistryInner>,
+}
+
+impl ChildRegistry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn is_shutting_down(&self) -> bool {
+        self.inner.lock().map(|g| g.shutting_down).unwrap_or(true)
+    }
+
+    fn register_killable(&self, child: Child) -> Result<(u64, ChildSlot), Child> {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.shutting_down {
+            return Err(child);
+        }
+        let id = guard.next_id;
+        guard.next_id += 1;
+        let slot = Arc::new(Mutex::new(Some(child)));
+        guard.killable.insert(id, Arc::clone(&slot));
+        Ok((id, slot))
+    }
+
+    fn unregister_killable(&self, id: u64) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.killable.remove(&id);
+        }
+    }
+
+    /// Marks the registry as shutting down and synchronously kills and reaps all
+    /// live `info` and `service` children. Never kills `setup` children.
+    pub fn kill_and_wait_killable(&self) {
+        let slots: Vec<ChildSlot> = {
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            guard.shutting_down = true;
+            guard.killable.drain().map(|(_, slot)| slot).collect()
+        };
+
+        for slot in slots {
+            let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(mut child) = guard.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+}
+
+static GLOBAL_CHILDREN: OnceLock<ChildRegistry> = OnceLock::new();
+
+fn global_children() -> &'static ChildRegistry {
+    GLOBAL_CHILDREN.get_or_init(ChildRegistry::new)
+}
+
+/// Kills and reaps all in-flight `info` and `service` CLI child processes and
+/// prevents new ones from spawning. Running `setup` processes are untouched.
+pub fn kill_and_wait_killable_children() {
+    global_children().kill_and_wait_killable();
+}
+
+enum TrackedChild<'a> {
+    Killable {
+        registry: &'a ChildRegistry,
+        id: u64,
+        slot: ChildSlot,
+    },
+    Protected(Option<Child>),
+}
+
+enum ChildWaitOutcome {
+    Exited(std::process::ExitStatus),
+    Running,
+    KilledByShutdown,
+    IoErr(std::io::Error),
+}
+
+impl TrackedChild<'_> {
+    fn try_wait(&mut self) -> ChildWaitOutcome {
+        match self {
+            Self::Killable { slot, .. } => {
+                let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+                match guard.as_mut() {
+                    Some(child) => match child.try_wait() {
+                        Ok(Some(status)) => {
+                            *guard = None;
+                            ChildWaitOutcome::Exited(status)
+                        }
+                        Ok(None) => ChildWaitOutcome::Running,
+                        Err(err) => {
+                            if let Some(mut c) = guard.take() {
+                                let _ = c.kill();
+                                let _ = c.wait();
+                            }
+                            ChildWaitOutcome::IoErr(err)
+                        }
+                    },
+                    None => ChildWaitOutcome::KilledByShutdown,
+                }
+            }
+            Self::Protected(slot) => match slot.as_mut() {
+                Some(child) => match child.try_wait() {
+                    Ok(Some(status)) => {
+                        *slot = None;
+                        ChildWaitOutcome::Exited(status)
+                    }
+                    Ok(None) => ChildWaitOutcome::Running,
+                    Err(err) => {
+                        if let Some(mut c) = slot.take() {
+                            let _ = c.kill();
+                            let _ = c.wait();
+                        }
+                        ChildWaitOutcome::IoErr(err)
+                    }
+                },
+                None => ChildWaitOutcome::KilledByShutdown,
+            },
+        }
+    }
+
+    /// Kills and waits the child if still owned here. Returns `true` if the child
+    /// had already been killed by shutdown.
+    fn kill_and_wait_for_timeout(&mut self) -> bool {
+        match self {
+            Self::Killable { slot, .. } => {
+                let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(mut child) = guard.take() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    false
+                } else {
+                    true
+                }
+            }
+            Self::Protected(slot) => {
+                if let Some(mut child) = slot.take() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                false
+            }
+        }
+    }
+}
+
+impl Drop for TrackedChild<'_> {
+    fn drop(&mut self) {
+        match self {
+            Self::Killable { registry, id, slot } => {
+                {
+                    let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(mut child) = guard.take() {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                    }
+                }
+                registry.unregister_killable(*id);
+            }
+            Self::Protected(slot) => {
+                if let Some(mut child) = slot.take() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+            }
+        }
+    }
+}
+
 pub fn info_with_bin(bin: &Path, timeout: Duration) -> Result<AgentInfo, AgentError> {
-    run_cli_json(bin, &["info", "--json"], None, timeout)
+    info_with_bin_in_registry(bin, timeout, global_children())
+}
+
+pub fn info_with_bin_in_registry(
+    bin: &Path,
+    timeout: Duration,
+    registry: &ChildRegistry,
+) -> Result<AgentInfo, AgentError> {
+    run_cli_json(
+        bin,
+        &["info", "--json"],
+        None,
+        timeout,
+        CliKind::Info,
+        registry,
+    )
 }
 
 pub fn setup_with_bin(
@@ -133,9 +350,25 @@ pub fn setup_with_bin(
     req: SetupRequest,
     timeout: Duration,
 ) -> Result<SetupResult, AgentError> {
+    setup_with_bin_in_registry(bin, req, timeout, global_children())
+}
+
+pub fn setup_with_bin_in_registry(
+    bin: &Path,
+    req: SetupRequest,
+    timeout: Duration,
+    registry: &ChildRegistry,
+) -> Result<SetupResult, AgentError> {
     let payload = serde_json::to_vec(&req)
         .map_err(|_| AgentError::new("invalid_request", "failed to serialize setup request"))?;
-    run_cli_json(bin, &["setup", "--json"], Some(payload), timeout)
+    run_cli_json(
+        bin,
+        &["setup", "--json"],
+        Some(payload),
+        timeout,
+        CliKind::Setup,
+        registry,
+    )
 }
 
 pub fn service_with_bin(
@@ -143,7 +376,23 @@ pub fn service_with_bin(
     action: ServiceAction,
     timeout: Duration,
 ) -> Result<ServiceResult, AgentError> {
-    run_cli_json(bin, &["service", action.as_arg(), "--json"], None, timeout)
+    service_with_bin_in_registry(bin, action, timeout, global_children())
+}
+
+pub fn service_with_bin_in_registry(
+    bin: &Path,
+    action: ServiceAction,
+    timeout: Duration,
+    registry: &ChildRegistry,
+) -> Result<ServiceResult, AgentError> {
+    run_cli_json(
+        bin,
+        &["service", action.as_arg(), "--json"],
+        None,
+        timeout,
+        CliKind::Service,
+        registry,
+    )
 }
 
 enum CapturedOutput {
@@ -312,11 +561,117 @@ fn drain_stdout_bounded<R: std::io::Read>(
 }
 
 #[cfg(unix)]
+fn drain_stdout_ready<R: std::io::Read>(
+    stream: &mut R,
+    state: &mut StdoutState,
+    eof: &mut bool,
+    scratch: &mut [u8],
+    byte_budget: usize,
+) {
+    let mut drained: usize = 0;
+    while matches!(state, StdoutState::Reading(_)) && !*eof && drained < byte_budget {
+        let to_read = scratch.len().min(byte_budget - drained);
+        match stream.read(&mut scratch[..to_read]) {
+            Ok(0) => {
+                *eof = true;
+                break;
+            }
+            Ok(n) => {
+                drained += n;
+                let chunk = &scratch[..n];
+                if let StdoutState::Reading(buf) = state {
+                    if let Some(pos) = chunk.iter().position(|&b| b == b'\n') {
+                        if buf.len() + pos > MAX_CLI_LINE_BYTES {
+                            *state = StdoutState::TooLong;
+                        } else {
+                            buf.extend_from_slice(&chunk[..pos]);
+                            if buf.last() == Some(&b'\r') {
+                                buf.pop();
+                            }
+                            let line = std::mem::take(buf);
+                            *state = StdoutState::Captured(line);
+                        }
+                    } else if buf.len() + chunk.len() > MAX_CLI_LINE_BYTES {
+                        *state = StdoutState::TooLong;
+                    } else {
+                        buf.extend_from_slice(chunk);
+                    }
+                }
+            }
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(err) if err.kind() == ErrorKind::WouldBlock => break,
+            Err(_) => {
+                *eof = true;
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+fn drain_post_exit_stdout<R: std::io::Read>(
+    stream: &mut R,
+    mut stdout_state: StdoutState,
+    mut stdout_eof: bool,
+    scratch: &mut [u8],
+    deadline: Instant,
+) -> CapturedOutput {
+    // Always perform one immediate non-blocking drain of bytes already buffered
+    // by the exited child, even if `deadline` elapsed during the last poll slice.
+    drain_stdout_ready(
+        stream,
+        &mut stdout_state,
+        &mut stdout_eof,
+        scratch,
+        MAX_CLI_LINE_BYTES + 1,
+    );
+
+    let grace_deadline = deadline.min(Instant::now() + POST_EXIT_STDOUT_GRACE);
+    while matches!(stdout_state, StdoutState::Reading(_)) && !stdout_eof {
+        let made_progress = drain_stdout_bounded(
+            stream,
+            &mut stdout_state,
+            &mut stdout_eof,
+            scratch,
+            grace_deadline,
+            DRAIN_BYTE_BUDGET,
+        );
+        if !matches!(stdout_state, StdoutState::Reading(_)) || stdout_eof {
+            break;
+        }
+        let now = Instant::now();
+        if now >= grace_deadline {
+            break;
+        }
+        if !made_progress {
+            thread::sleep(POLL_INTERVAL.min(grace_deadline - now));
+        }
+    }
+
+    match stdout_state {
+        StdoutState::Captured(line) => CapturedOutput::Line(line),
+        StdoutState::TooLong => CapturedOutput::TooLong,
+        StdoutState::Reading(mut buf) => {
+            if buf.last() == Some(&b'\r') {
+                buf.pop();
+            }
+            if buf.is_empty() {
+                CapturedOutput::Empty
+            } else {
+                CapturedOutput::Line(buf)
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
 fn run_cli_json<T: DeserializeOwned>(
     bin: &Path,
     args: &[&str],
     stdin_payload: Option<Vec<u8>>,
     timeout: Duration,
+    kind: CliKind,
+    registry: &ChildRegistry,
 ) -> Result<T, AgentError> {
     use std::io::Write;
     use std::net::Shutdown;
@@ -324,6 +679,10 @@ fn run_cli_json<T: DeserializeOwned>(
     use std::os::unix::net::UnixStream;
     use std::os::unix::process::ExitStatusExt;
     use std::process::Stdio;
+
+    if kind.killable_on_quit() && registry.is_shutting_down() {
+        return Err(AgentError::new("shutting_down", "application is exiting"));
+    }
 
     let (mut parent_stdout, child_stdout) = UnixStream::pair().map_err(|err| {
         AgentError::new("io_error", format!("failed to create stdout socket: {err}"))
@@ -357,9 +716,22 @@ fn run_cli_json<T: DeserializeOwned>(
         None
     };
 
-    let mut child = spawn_with_retry(&mut cmd)?;
+    let raw_child = spawn_with_retry(&mut cmd)?;
     // Drop Command immediately so our copies of child_stdin / child_stdout are closed.
     drop(cmd);
+
+    let mut child = if kind.killable_on_quit() {
+        match registry.register_killable(raw_child) {
+            Ok((id, slot)) => TrackedChild::Killable { registry, id, slot },
+            Err(mut c) => {
+                let _ = c.kill();
+                let _ = c.wait();
+                return Err(AgentError::new("shutting_down", "application is exiting"));
+            }
+        }
+    } else {
+        TrackedChild::Protected(Some(raw_child))
+    };
 
     let deadline = Instant::now() + timeout;
     let mut stdout_state = StdoutState::Reading(Vec::new());
@@ -417,12 +789,16 @@ fn run_cli_json<T: DeserializeOwned>(
         }
 
         match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => {
+            ChildWaitOutcome::Exited(status) => break status,
+            ChildWaitOutcome::KilledByShutdown => {
+                return Err(AgentError::new("shutting_down", "application is exiting"));
+            }
+            ChildWaitOutcome::Running => {
                 let now = Instant::now();
                 if now >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    if child.kill_and_wait_for_timeout() {
+                        return Err(AgentError::new("shutting_down", "application is exiting"));
+                    }
                     return Err(AgentError::new(
                         "timeout",
                         format!("qspace-agent timed out after {}ms", timeout.as_millis()),
@@ -432,9 +808,7 @@ fn run_cli_json<T: DeserializeOwned>(
                     thread::sleep(POLL_INTERVAL.min(deadline - now));
                 }
             }
-            Err(err) => {
-                let _ = child.kill();
-                let _ = child.wait();
+            ChildWaitOutcome::IoErr(err) => {
                 return Err(AgentError::new(
                     "io_error",
                     format!("failed waiting for qspace-agent: {err}"),
@@ -446,46 +820,15 @@ fn run_cli_json<T: DeserializeOwned>(
     // Child has exited: drop stdin immediately so no grandchild can keep reading our payload.
     drop(stdin_state);
 
-    // Compute grace deadline right after exit; skip draining altogether if a line
-    // was already captured or the cap was already exceeded.
-    let grace_deadline = deadline.min(Instant::now() + POST_EXIT_STDOUT_GRACE);
-    while matches!(stdout_state, StdoutState::Reading(_)) && !stdout_eof {
-        let made_progress = drain_stdout_bounded(
-            &mut parent_stdout,
-            &mut stdout_state,
-            &mut stdout_eof,
-            &mut scratch,
-            grace_deadline,
-            DRAIN_BYTE_BUDGET,
-        );
-        if !matches!(stdout_state, StdoutState::Reading(_)) || stdout_eof {
-            break;
-        }
-        let now = Instant::now();
-        if now >= grace_deadline {
-            break;
-        }
-        if !made_progress {
-            thread::sleep(POLL_INTERVAL.min(grace_deadline - now));
-        }
-    }
+    let captured = drain_post_exit_stdout(
+        &mut parent_stdout,
+        stdout_state,
+        stdout_eof,
+        &mut scratch,
+        deadline,
+    );
 
     drop(parent_stdout);
-
-    let captured = match stdout_state {
-        StdoutState::Captured(line) => CapturedOutput::Line(line),
-        StdoutState::TooLong => CapturedOutput::TooLong,
-        StdoutState::Reading(mut buf) => {
-            if buf.last() == Some(&b'\r') {
-                buf.pop();
-            }
-            if buf.is_empty() {
-                CapturedOutput::Empty
-            } else {
-                CapturedOutput::Line(buf)
-            }
-        }
-    };
 
     parse_cli_output(captured, exit_status.signal())
 }
@@ -497,10 +840,16 @@ fn run_cli_json<T: DeserializeOwned>(
     args: &[&str],
     stdin_payload: Option<Vec<u8>>,
     timeout: Duration,
+    kind: CliKind,
+    registry: &ChildRegistry,
 ) -> Result<T, AgentError> {
     use std::io::{BufRead, BufReader, Write};
     use std::process::Stdio;
     use std::sync::mpsc::{self, RecvTimeoutError};
+
+    if kind.killable_on_quit() && registry.is_shutting_down() {
+        return Err(AgentError::new("shutting_down", "application is exiting"));
+    }
 
     let mut cmd = Command::new(bin);
     cmd.args(args)
@@ -512,10 +861,10 @@ fn run_cli_json<T: DeserializeOwned>(
             Stdio::null()
         });
 
-    let mut child = spawn_with_retry(&mut cmd)?;
+    let mut raw_child = spawn_with_retry(&mut cmd)?;
 
     let (stdout_tx, stdout_rx) = mpsc::channel();
-    if let Some(stdout_pipe) = child.stdout.take() {
+    if let Some(stdout_pipe) = raw_child.stdout.take() {
         thread::spawn(move || {
             let mut reader = BufReader::new(stdout_pipe);
             let mut buf = Vec::new();
@@ -576,13 +925,26 @@ fn run_cli_json<T: DeserializeOwned>(
     }
 
     if let Some(payload) = stdin_payload
-        && let Some(mut stdin) = child.stdin.take()
+        && let Some(mut stdin) = raw_child.stdin.take()
     {
         thread::spawn(move || {
             let _ = stdin.write_all(&payload);
             let _ = stdin.flush();
         });
     }
+
+    let mut child = if kind.killable_on_quit() {
+        match registry.register_killable(raw_child) {
+            Ok((id, slot)) => TrackedChild::Killable { registry, id, slot },
+            Err(mut c) => {
+                let _ = c.kill();
+                let _ = c.wait();
+                return Err(AgentError::new("shutting_down", "application is exiting"));
+            }
+        }
+    } else {
+        TrackedChild::Protected(Some(raw_child))
+    };
 
     let deadline = Instant::now() + timeout;
     let mut stdout_msg: Option<CapturedOutput> = None;
@@ -598,12 +960,16 @@ fn run_cli_json<T: DeserializeOwned>(
         }
 
         match child.try_wait() {
-            Ok(Some(_status)) => break,
-            Ok(None) => {
+            ChildWaitOutcome::Exited(_status) => break,
+            ChildWaitOutcome::KilledByShutdown => {
+                return Err(AgentError::new("shutting_down", "application is exiting"));
+            }
+            ChildWaitOutcome::Running => {
                 let now = Instant::now();
                 if now >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    if child.kill_and_wait_for_timeout() {
+                        return Err(AgentError::new("shutting_down", "application is exiting"));
+                    }
                     return Err(AgentError::new(
                         "timeout",
                         format!("qspace-agent timed out after {}ms", timeout.as_millis()),
@@ -620,9 +986,7 @@ fn run_cli_json<T: DeserializeOwned>(
                     thread::sleep(wait);
                 }
             }
-            Err(err) => {
-                let _ = child.kill();
-                let _ = child.wait();
+            ChildWaitOutcome::IoErr(err) => {
                 return Err(AgentError::new(
                     "io_error",
                     format!("failed waiting for qspace-agent: {err}"),
@@ -1260,5 +1624,150 @@ exit 0
         let stdin_val: Value =
             serde_json::from_str(&fs::read_to_string(&captured_stdin).unwrap()).unwrap();
         assert_eq!(stdin_val["root"].as_str(), Some(payload_root.as_str()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn post_exit_drain_captures_buffered_reply_even_when_deadline_just_passed() {
+        use std::io::Write;
+        use std::os::unix::net::UnixStream;
+
+        let (mut parent, mut child) = UnixStream::pair().unwrap();
+        parent.set_nonblocking(true).unwrap();
+        writeln!(
+            child,
+            r#"{{"ok":true,"version":"0.5.0","configured":false,"signed_in":false,"autostart":false,"running":false}}"#
+        )
+        .unwrap();
+        drop(child);
+
+        let mut scratch = [0u8; 8192];
+        // Simulate child exiting in the final poll interval right as deadline expires.
+        let expired_deadline = Instant::now();
+        let captured = drain_post_exit_stdout(
+            &mut parent,
+            StdoutState::Reading(Vec::new()),
+            false,
+            &mut scratch,
+            expired_deadline,
+        );
+        let parsed: AgentInfo = parse_cli_output(captured, None).unwrap();
+        assert_eq!(parsed.version, "0.5.0");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn kill_and_wait_killable_terminates_info_and_service_but_spares_setup() {
+        let dir = tempdir().unwrap();
+        let info_pid = dir.path().join("info.pid");
+        let service_pid = dir.path().join("service.pid");
+        let setup_started = dir.path().join("setup.started");
+
+        let info_bin = write_script(
+            dir.path(),
+            "info-agent",
+            &format!(
+                r#"#!/bin/sh
+echo $$ > "{}"
+exec sleep 10
+"#,
+                info_pid.display()
+            ),
+        );
+        let service_bin = write_script(
+            dir.path(),
+            "service-agent",
+            &format!(
+                r#"#!/bin/sh
+echo $$ > "{}"
+exec sleep 10
+"#,
+                service_pid.display()
+            ),
+        );
+        let setup_bin = write_script(
+            dir.path(),
+            "setup-agent",
+            &format!(
+                r#"#!/bin/sh
+touch "{}"
+cat > /dev/null
+sleep 0.25
+printf '{{"ok":true,"node_id":"n1","name":"PC","root":"/x","socket":"/y","started":"systemd","autostart":true}}\n'
+"#,
+                setup_started.display()
+            ),
+        );
+
+        let registry = Arc::new(ChildRegistry::new());
+        let reg_info = Arc::clone(&registry);
+        let reg_service = Arc::clone(&registry);
+        let reg_setup = Arc::clone(&registry);
+
+        let info_bin_t = info_bin.clone();
+        let t_info = thread::spawn(move || {
+            info_with_bin_in_registry(&info_bin_t, Duration::from_secs(10), &reg_info)
+        });
+        let t_service = thread::spawn(move || {
+            service_with_bin_in_registry(
+                &service_bin,
+                ServiceAction::Start,
+                Duration::from_secs(10),
+                &reg_service,
+            )
+        });
+        let t_setup = thread::spawn(move || {
+            let req = SetupRequest {
+                hub_url: "https://hub.example".into(),
+                user_token: "tok".into(),
+                root: "/x".into(),
+                name: None,
+                mode: None,
+                allow_existing: None,
+                autostart: None,
+            };
+            setup_with_bin_in_registry(&setup_bin, req, Duration::from_secs(10), &reg_setup)
+        });
+
+        let wait_deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < wait_deadline {
+            if info_pid.exists() && service_pid.exists() && setup_started.exists() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(info_pid.exists(), "info child did not start");
+        assert!(service_pid.exists(), "service child did not start");
+        assert!(setup_started.exists(), "setup child did not start");
+
+        let info_pid_val = fs::read_to_string(&info_pid).unwrap().trim().to_string();
+        let service_pid_val = fs::read_to_string(&service_pid).unwrap().trim().to_string();
+
+        registry.kill_and_wait_killable();
+
+        // Both info and service children must already be dead and reaped.
+        assert!(
+            !Path::new(&format!("/proc/{info_pid_val}")).exists(),
+            "info child {info_pid_val} still alive after kill_and_wait_killable"
+        );
+        assert!(
+            !Path::new(&format!("/proc/{service_pid_val}")).exists(),
+            "service child {service_pid_val} still alive after kill_and_wait_killable"
+        );
+
+        assert_eq!(t_info.join().unwrap().unwrap_err().code, "shutting_down");
+        assert_eq!(t_service.join().unwrap().unwrap_err().code, "shutting_down");
+
+        // Setup must NOT be killed and must finish cleanly.
+        let setup_res = t_setup.join().unwrap().unwrap();
+        assert_eq!(setup_res.node_id, "n1");
+
+        // Subsequent info calls on the shutting-down registry fail immediately without spawning.
+        assert_eq!(
+            info_with_bin_in_registry(&info_bin, Duration::from_secs(10), &registry)
+                .unwrap_err()
+                .code,
+            "shutting_down"
+        );
     }
 }

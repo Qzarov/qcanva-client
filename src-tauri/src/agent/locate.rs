@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 const AGENT_BINARY_NAME: &str = "qspace-agent";
 
 pub fn find_agent() -> Option<PathBuf> {
-    let env_bin = std::env::var_os("QSPACE_AGENT_BIN").map(PathBuf::from);
+    let env_bin = std::env::var_os("QSPACE_AGENT_BIN")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
     let exe_dir = std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf));
@@ -26,7 +28,7 @@ pub fn find_agent_in(
     home: Option<&Path>,
     path_env: Option<&OsStr>,
 ) -> Option<PathBuf> {
-    if let Some(bin) = env_bin {
+    if let Some(bin) = env_bin.filter(|p| !p.as_os_str().is_empty()) {
         return is_executable_file(bin).then(|| bin.to_path_buf());
     }
 
@@ -135,6 +137,27 @@ mod tests {
             Some(path_dir.as_os_str()),
         );
         assert_eq!(found, None);
+    }
+
+    #[test]
+    fn empty_env_bin_falls_back_to_other_sources() {
+        let dir = tempdir().unwrap();
+        let exe_dir = dir.path().join("exe");
+        let home = dir.path().join("home");
+        let path_dir = dir.path().join("path_bin");
+
+        let exe_bin = exe_dir.join("qspace-agent");
+        create_file(&exe_bin, true);
+        create_file(&home.join(".local/bin/qspace-agent"), true);
+        create_file(&path_dir.join("qspace-agent"), true);
+
+        let found = find_agent_in(
+            Some(Path::new("")),
+            Some(&exe_dir),
+            Some(&home),
+            Some(path_dir.as_os_str()),
+        );
+        assert_eq!(found, Some(exe_bin));
     }
 
     #[test]
