@@ -73,7 +73,10 @@ function rowTitle(r: StorageRow): string {
   return r.kind === 'root_files' ? t('cupRootFiles') : r.name;
 }
 function subOf(p: StoragePlace): string {
-  if (p.id === props.thisId || p.isThisDevice) return p.online ? t('qcThisDevice') : `${t('qcThisDevice')}, ${t('qcHiveOffline').toLowerCase()}`;
+  if (p.id === props.thisId || p.isThisDevice) {
+    if (p.paused) return `${t('qcThisDevice')}, ${t('qcHivePaused').toLowerCase()}`;
+    return p.online ? t('qcThisDevice') : `${t('qcThisDevice')}, ${t('qcHiveOffline').toLowerCase()}`;
+  }
   if (p.id === HUB_PLACE_ID) {
     return props.quota
       ? t('qcQuotaUsed').replace('{used}', formatBytes(props.quota.usedBytes)).replace('{limit}', formatBytes(props.quota.limitBytes))
@@ -202,6 +205,11 @@ function chooseMore(rowId: string) {
   const l = layer.value;
   if (!l || l.kind !== 'more') return;
   const placeId = l.placeId;
+  // Q Hub only shows its state: its list is for reading, there is no mode to choose.
+  if (placeId === HUB_PLACE_ID) {
+    closeLayer(true);
+    return;
+  }
   closeLayer(false);
   emit('cell', { rowId, placeId });
 }
@@ -315,7 +323,8 @@ defineExpose({
       </div>
     </div>
 
-    <div class="board" :style="{ height: `${layout.height}px` }" data-hive-board>
+    <div class="board" data-hive-board>
+      <div class="canvas" :style="{ height: `${layout.height}px`, width: `${layout.width}px` }">
       <HiveCell
         v-for="(p, i) in places"
         :key="p.id"
@@ -338,6 +347,7 @@ defineExpose({
         @more="openMore(p.id)"
         @hover="hover"
       />
+      </div>
     </div>
 
     <Teleport to="body">
@@ -414,15 +424,16 @@ defineExpose({
 .ob svg { color: var(--ui-text-secondary, var(--ui-text-muted)); }
 .ob.on { background: var(--ui-glass-accent-bg); border-color: var(--ui-glass-accent-border); }
 .none { font-size: 13px; color: var(--ui-text-muted); }
-.board { position: relative; border: 1px solid var(--ui-glass-border); border-radius: var(--radius-md, 12px); background: var(--ui-glass-card-bg); overflow: hidden; }
+.board { position: relative; border: 1px solid var(--ui-glass-border); border-radius: var(--radius-md, 12px); background: var(--ui-glass-card-bg); overflow-x: auto; overflow-y: hidden; }
+.canvas { position: relative; min-width: 100%; }
 .single { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border: 1px solid var(--ui-glass-border); border-radius: var(--radius-md, 12px); background: var(--ui-glass-card-bg); color: var(--ui-text); flex-wrap: wrap; }
 .single-t { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 200px; font-size: 13.5px; }
 .single-t span { color: var(--ui-text-muted); }
 .add { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--ui-border); background: var(--ui-glass-btn-bg); color: var(--ui-text); text-decoration: none; font-size: 14px; }
-.ghost { position: fixed; left: 0; top: 0; z-index: var(--z-popover, 600); display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 12px 0 10px; border-radius: 17px; background: var(--ui-glass-accent-bg); border: 1px solid var(--ui-glass-accent-border); color: var(--ui-text); font-size: 13px; font-weight: 500; transform-origin: 0 0; will-change: transform; touch-action: none; cursor: grabbing; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28); opacity: 1; transition: opacity 120ms ease; }
+.ghost { position: fixed; left: 0; top: 0; z-index: var(--z-popover, 600); display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 12px 0 10px; border-radius: 17px; background: var(--ui-glass-accent-bg); border: 1px solid var(--ui-glass-accent-border); color: var(--ui-text); font-size: 13px; font-weight: 500; transform-origin: 0 0; will-change: transform; touch-action: none; cursor: grabbing; box-shadow: var(--ui-shadow); opacity: 1; transition: opacity 120ms ease; }
 .ghost.drag { pointer-events: none; }
 .ghost.fading { opacity: 0; pointer-events: none; }
-.layer { position: fixed; z-index: var(--z-popover, 600); display: flex; flex-direction: column; gap: 2px; min-width: 240px; max-width: 320px; max-height: 70vh; overflow: auto; padding: 8px; border-radius: var(--radius-md, 12px); border: 1px solid var(--ui-border); background: var(--ui-surface-elevated, var(--ui-surface-subtle)); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.3); color: var(--ui-text); }
+.layer { position: fixed; z-index: var(--z-popover, 600); display: flex; flex-direction: column; gap: 2px; min-width: 240px; max-width: 320px; max-height: 70vh; overflow: auto; padding: 8px; border-radius: var(--radius-md, 12px); border: 1px solid var(--ui-border); background: var(--ui-surface-elevated, var(--ui-surface-subtle)); box-shadow: var(--ui-shadow); color: var(--ui-text); }
 .layer-h { margin: 0; padding: 4px 8px 6px; font-size: 13px; font-weight: 600; color: var(--ui-text-muted); }
 .layer-n { margin: 0; padding: 8px; font-size: 13px; color: var(--ui-text-muted); }
 .mi { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 40px; padding: 6px 10px; border: 0; border-radius: var(--radius-sm, 8px); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }

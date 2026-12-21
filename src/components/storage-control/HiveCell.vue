@@ -58,10 +58,18 @@ function icon(p: StoragePlace) {
 function name(r: StorageRow): string {
   return r.kind === 'root_files' ? t('cupRootFiles') : r.name;
 }
-function stateText(r: StorageRow): string {
+/** A short status for the chip: a coloured dot instead of a word, so the chip stays on one line. */
+function dotOf(r: StorageRow): 'load' | 'wait' | 'part' | '' {
   const c = r.places[props.place.id];
   if (!c || isHub.value) return '';
-  return c.state === 'loading' || c.state === 'queued' || c.state === 'partial' ? placeStateLabel(c, false, t) : '';
+  if (c.state === 'loading') return 'load';
+  if (c.state === 'queued') return 'wait';
+  if (c.state === 'partial') return 'part';
+  return '';
+}
+function title(r: StorageRow): string {
+  const state = placeStateLabel(r.places[props.place.id], isHub.value, t);
+  return `${name(r)}: ${state}${r.unsafe === true ? `, ${t('qcOnlyOne')}` : ''}`;
 }
 function aria(r: StorageRow): string {
   return t('qcCellLabel').replace('{row}', name(r)).replace('{place}', props.place.name).replace('{state}', placeStateLabel(r.places[props.place.id], isHub.value, t));
@@ -99,6 +107,7 @@ function enter(e: PointerEvent, rowId: string) {
             class="chip"
             :class="{ on: highlight === r.id, one: r.unsafe === true }"
             :aria-label="aria(r)"
+            :title="title(r)"
             :aria-haspopup="isHub ? undefined : 'dialog'"
             :data-cell-btn="isHub ? undefined : `${r.id}|${place.id}`"
             :data-hub-chip="isHub ? r.id : undefined"
@@ -113,8 +122,9 @@ function enter(e: PointerEvent, rowId: string) {
           >
             <component :is="r.kind === 'album' ? Images : Folder" :size="13" aria-hidden="true" />
             <span class="nm">{{ name(r) }}</span>
-            <span v-if="stateText(r)" class="pc">{{ stateText(r) }}</span>
-            <span v-if="r.unsafe === true" class="o" data-only-one>{{ t('qcOnlyOne') }}</span>
+            <i v-if="r.unsafe === true" class="dot one" aria-hidden="true" />
+            <i v-else-if="dotOf(r)" class="dot" :class="dotOf(r)" aria-hidden="true" />
+            <span v-if="r.unsafe === true" class="sr" data-only-one>{{ t('qcOnlyOne') }}</span>
           </button>
         </template>
         <button v-if="rest > 0" type="button" class="chip more" :data-more="place.id" aria-haspopup="dialog" @click="emit('more')">
@@ -136,21 +146,26 @@ function enter(e: PointerEvent, rowId: string) {
 .cell.off .p { stroke: var(--ui-text-muted); opacity: 0.55; }
 .cell.hot .b { fill: color-mix(in srgb, var(--ui-success) 22%, var(--ui-surface-solid, var(--ui-surface-subtle))); stroke: var(--ui-success); }
 .cell.no .b { stroke: var(--ui-danger); stroke-dasharray: 3 6; }
-.hexin { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 0 44px; min-width: 0; }
-.nh { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; max-width: 100%; padding: 0 10px; border: 0; border-radius: 9px; background: none; color: var(--ui-text); font: inherit; font-weight: 650; font-size: 14px; cursor: pointer; }
+.hexin { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; text-align: center; min-width: 0; }
+.nh { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; max-width: 64%; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--ui-text); font: inherit; font-weight: 650; font-size: 14px; cursor: pointer; }
 .nhn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nh:hover { background: var(--ui-glass-btn-bg); }
-.sub { font-size: 12px; color: var(--ui-text-muted); margin-top: -6px; font-variant-numeric: tabular-nums; }
+.sub { max-width: 64%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--ui-text-muted); margin-top: -4px; font-variant-numeric: tabular-nums; }
 .sub.off { color: var(--ui-warning-foreground, var(--ui-warning)); }
-.held { display: flex; flex-wrap: wrap; justify-content: center; gap: 5px; max-width: 212px; }
-.chip { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; max-width: 100%; padding: 0 9px 0 7px; border: 0; border-radius: 9px; background: var(--ui-glass-btn-bg); color: var(--ui-text); font: inherit; font-size: 12px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* The chips live in the area a hexagon can hold: about 64 % of its width. */
+.held { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: 62%; }
+.chip { position: relative; display: inline-flex; align-items: center; gap: 4px; min-height: 24px; max-width: 100%; padding: 0 7px 0 6px; border: 0; border-radius: 8px; background: var(--ui-glass-btn-bg); color: var(--ui-text); font: inherit; font-size: 11.5px; line-height: 1; white-space: nowrap; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .chip svg { flex: none; color: var(--ui-text-secondary, var(--ui-text-muted)); }
 .chip.on { background: var(--ui-glass-accent-bg); box-shadow: inset 0 0 0 1px var(--ui-glass-accent-border); }
 .chip.more { cursor: pointer; }
-.nm { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pc { color: var(--ui-info-foreground, var(--ui-info)); font-weight: 600; }
-.o { font-size: 11px; color: var(--ui-warning-foreground, var(--ui-warning)); }
-.empty { font-size: 12.5px; color: var(--ui-text-muted); }
+.nm { min-width: 0; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ui-text-muted); }
+.dot.load { background: var(--ui-info); }
+.dot.wait { background: var(--ui-text-muted); opacity: 0.6; }
+.dot.part { background: var(--ui-success); opacity: 0.6; }
+.dot.one { background: var(--ui-warning); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.empty { font-size: 12px; color: var(--ui-text-muted); }
 .nh:focus-visible, .chip:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   .cell, .b, .p { transition: none; }

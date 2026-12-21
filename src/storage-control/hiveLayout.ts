@@ -11,17 +11,24 @@ export const HIVE_MIN_WIDTH = 640;
 export interface HiveLayout {
   /** Cell centres, in the order of the places (the first is Q Hub). */
   points: { x: number; y: number }[];
-  /** Height of the occupied rows plus the cell itself. */
+  /** Height of the board: the occupied rows, the cell itself and the padding. */
   height: number;
+  /** Width the board needs; wider than the container only when the container is very narrow. */
+  width: number;
   /** Size of a cell (hexagon bounding box). */
   cell: { w: number; h: number };
+  /** Space kept free around the grid, so no outline touches the border. */
+  pad: number;
+  /** Gap between the parallel edges of two neighbours. */
+  gap: number;
 }
 
 const CELL_MAX_W = 300;
 const CELL_MIN_W = 200;
-const GAP_X = 1.16;
-const GAP_Y = 1.08;
+const PAD = 18;
+const GAP = 8;
 const HEX_RATIO = Math.sqrt(3) / 2;
+const COS30 = Math.sqrt(3) / 2;
 
 /** Neighbour order around the hub: corners first, then the top and the bottom. */
 const SLOTS: ReadonlyArray<readonly [number, number]> = [
@@ -37,14 +44,20 @@ export function hiveMode(count: number, width: number): HiveMode {
   return 'hive';
 }
 
+/**
+ * A real hex grid of flat-top hexagons: every neighbour is the same distance away
+ * (the height of a cell plus a small gap) in all six directions, so neighbours share edges.
+ */
 export function hiveLayout(count: number, width: number): HiveLayout {
   const n = Math.max(0, Math.min(HIVE_MAX_PLACES, Math.floor(count)));
-  // Widths of the occupied columns, in cell widths: one neighbour column, or one on each side.
-  const span = n >= 3 ? 1 + 1.5 * GAP_X : 1 + 0.75 * GAP_X;
-  const w = Math.round(Math.min(CELL_MAX_W, Math.max(CELL_MIN_W, width / (span + 0.1))));
-  const hh = Math.round(w * HEX_RATIO);
-  const dx = 0.75 * w * GAP_X;
-  const dy = (hh / 2) * GAP_Y;
+  const columns = n >= 3 ? 2.5 : 1.75;
+  const sides = n >= 3 ? 2 : 1;
+  const w = Math.floor(Math.min(CELL_MAX_W, Math.max(CELL_MIN_W, (width - 2 * PAD - sides * GAP * COS30) / columns)));
+  const h = Math.round(w * HEX_RATIO);
+  const gap = GAP;
+  const d = h + gap;
+  const dx = d * COS30;
+  const dy = d / 2;
 
   const raw: { x: number; y: number }[] = [];
   for (let i = 0; i < n; i += 1) {
@@ -52,16 +65,21 @@ export function hiveLayout(count: number, width: number): HiveLayout {
     const s = SLOTS[i - 1]!;
     raw.push({ x: s[0] * dx, y: s[1] * dy });
   }
-  if (!raw.length) return { points: [], height: 0, cell: { w, h: hh } };
+  if (!raw.length) return { points: [], height: 0, width, cell: { w, h }, pad: PAD, gap };
   const minX = Math.min(...raw.map((p) => p.x));
   const maxX = Math.max(...raw.map((p) => p.x));
   const minY = Math.min(...raw.map((p) => p.y));
   const maxY = Math.max(...raw.map((p) => p.y));
-  const left = Math.round((width - (maxX - minX + w)) / 2 + w / 2 - minX);
-  const top = Math.round(hh / 2 - minY);
+  const need = Math.ceil(maxX - minX + w + 2 * PAD);
+  const boardW = Math.max(width, need);
+  const left = (boardW - (maxX - minX + w)) / 2 + w / 2 - minX;
+  const top = PAD + h / 2 - minY;
   return {
     points: raw.map((p) => ({ x: Math.round(p.x + left), y: Math.round(p.y + top) })),
-    height: Math.round(maxY - minY + hh),
-    cell: { w, h: hh },
+    height: Math.round(maxY - minY + h + 2 * PAD),
+    width: boardW,
+    cell: { w, h },
+    pad: PAD,
+    gap,
   };
 }

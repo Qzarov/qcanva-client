@@ -24,12 +24,12 @@ describe('heldRows', () => {
     expect(heldRows(rows, 'hub').map((r) => r.id)).toEqual(['big', 'small']);
   });
 
-  it('shows 5 and counts the rest', () => {
+  it('shows 4 and counts the rest', () => {
     const rows = Array.from({ length: 8 }, (_, i) => row(`r${i}`, GB, { hub: place({ mode: null, haveFiles: 1 }) }));
     const split = splitHeld(heldRows(rows, 'hub'));
-    expect(split.shown).toHaveLength(5);
-    expect(split.rest).toBe(3);
-    expect(splitHeld(heldRows(rows.slice(0, 5), 'hub')).rest).toBe(0);
+    expect(split.shown).toHaveLength(4);
+    expect(split.rest).toBe(4);
+    expect(splitHeld(heldRows(rows.slice(0, 4), 'hub')).rest).toBe(0);
   });
 });
 

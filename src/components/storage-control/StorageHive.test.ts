@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { flushPromises, mount } from '@vue/test-utils';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useI18n } from '../../composables/useI18n';
 import type { Place, StorageRow } from '../../storage-control/model';
 import type { StoragePlace } from '../../storage-control/useStorageControl';
@@ -91,13 +91,13 @@ describe('StorageHive', () => {
     }
   });
 
-  it('shows up to 5 folders in a cell, then «ещё N» that opens the full list', async () => {
+  it('shows up to 4 folders in a cell, then «ещё N» that opens the full list', async () => {
     const rows = Array.from({ length: 8 }, (_, i) => row(`folder:f${i}`, `F${i}`, { hub: place({ mode: null }), pc: place(), phone: away() }, { bytes: (10 - i) * GB }));
     const w = mountHive({ rows });
     const cell = w.find('[data-hive-cell="pc"]');
-    expect(cell.findAll('[data-cell-btn]')).toHaveLength(5);
+    expect(cell.findAll('[data-cell-btn]')).toHaveLength(4);
     const more = cell.find('[data-more]');
-    expect(more.text()).toBe('ещё 3');
+    expect(more.text()).toBe('ещё 4');
     await more.trigger('click');
     await flushPromises();
     const list = document.body.querySelector('[data-hive-more]')!;
@@ -239,13 +239,71 @@ describe('StorageHive', () => {
   });
 
   it('cleans up: no ghost and no listeners left after unmount mid-drag', async () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
     const w = mountHive();
     rects(w, { pc: [100, 100], phone: [350, 100] });
     down(w.find('[data-tray-token="folder:docs"]').element, 100, 400);
     pointer('pointermove', 120, 380);
     await flushPromises();
+    expect(document.body.querySelector('[data-hive-ghost]')).not.toBeNull();
     w.unmount();
     expect(document.body.querySelector('[data-hive-ghost]')).toBeNull();
+    // Every window listener the drag added is gone again.
+    for (const type of ['pointermove', 'pointerup', 'pointercancel', 'keydown', 'blur']) {
+      const added = add.mock.calls.filter((c) => c[0] === type).length;
+      const removed = remove.mock.calls.filter((c) => c[0] === type).length;
+      expect(removed, type).toBeGreaterThanOrEqual(added);
+    }
     pointer('pointerup', 340, 110);
+    expect(document.body.querySelector('[data-hive-ghost]')).toBeNull();
+    add.mockRestore();
+    remove.mockRestore();
+  });
+
+  it('a chip stays on one line: its status is a dot, and the only-one-copy label is for readers', () => {
+    const rows = [
+      row('folder:a', 'Alpha', { hub: place({ mode: null }), pc: place({ mode: 'full', haveFiles: 3, state: 'loading', percent: 30 }), phone: away() }),
+      row('folder:b', 'Beta', { hub: place({ mode: null }), pc: place(), phone: away() }, { unsafe: true }),
+    ];
+    const w = mountHive({ rows });
+    const a = w.find('[data-cell-btn="folder:a|pc"]');
+    expect(a.text()).toBe('Alpha');
+    expect(a.find('.dot.load').exists()).toBe(true);
+    expect(a.attributes('title')).toContain('30 %');
+    const b = w.find('[data-cell-btn="folder:b|pc"]');
+    expect(b.find('.dot.one').exists()).toBe(true);
+    expect(b.find('[data-only-one]').classes()).toContain('sr');
+    expect(b.attributes('title')).toContain('одна копия');
+    expect(b.attributes('aria-label')).toContain('Beta');
+  });
+
+  it('«ещё N» on Q Hub shows a list but never asks for a mode (the hub is read-only)', async () => {
+    const rows = Array.from({ length: 7 }, (_, i) => row(`folder:f${i}`, `F${i}`, { hub: place({ mode: null }), pc: away(), phone: away() }));
+    const w = mountHive({ rows });
+    const more = w.find('[data-hive-cell="hub"] [data-more]');
+    expect(more.text()).toBe('ещё 3');
+    await more.trigger('click');
+    await flushPromises();
+    const list = document.body.querySelector('[data-hive-more]')!;
+    expect(list.querySelectorAll('[data-more-item]')).toHaveLength(7);
+    (list.querySelector('[data-more-row="folder:f5"]') as HTMLElement).click();
+    await flushPromises();
+    expect(w.emitted('cell')).toBeUndefined();
+    expect(document.body.querySelector('[data-hive-more]')).toBeNull();
+  });
+
+  it('a paused computer is labelled as paused, not as offline', () => {
+    const paused = [places[0], sp('pc', 'Laptop', { isThisDevice: true, online: false, paused: true }), places[2]];
+    const w = mountHive({ places: paused });
+    expect(w.find('[data-hive-cell="pc"] [data-cell-sub]').text()).toBe('Это устройство, на паузе');
+  });
+
+  it('the board is laid out as a real grid: every cell gets a point and the board has a height', () => {
+    const w = mountHive();
+    const canvas = w.find('[data-hive-board] .canvas');
+    expect(parseInt((canvas.element as HTMLElement).style.height, 10)).toBeGreaterThan(200);
+    const t = (id: string) => (w.find(`[data-hive-cell="${id}"]`).element as HTMLElement).style.transform;
+    expect(new Set([t('hub'), t('pc'), t('phone')]).size).toBe(3);
   });
 });

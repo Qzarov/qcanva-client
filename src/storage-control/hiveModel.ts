@@ -1,6 +1,7 @@
 import { HUB_PLACE_ID, type StorageRow } from './model';
 
-export const HIVE_VISIBLE_ROWS = 5;
+/** What fits inside a hexagon: more go behind «ещё N». */
+export const HIVE_VISIBLE_ROWS = 4;
 export const TRAY_SEARCH_FROM = 12;
 
 /** Rows that live in a place, the ones at risk first, then the big ones. */
