@@ -936,8 +936,12 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
   font-size: 13px;
 }
 
-@media (max-width: 720px), (pointer: coarse) {
+@media (max-width: 768px), (pointer: coarse) {
+  .exp-table-head {
+    padding-right: 44px;
+  }
   .exp-row {
+    min-height: 44px;
     padding-right: 44px;
     -webkit-touch-callout: none;
     user-select: none;
@@ -950,6 +954,23 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
     right: 0;
     border-color: transparent;
     background: transparent;
+  }
+}
+
+@media (max-width: 720px) {
+  .exp-table-shell .exp-table-head,
+  .exp-table-shell .exp-row,
+  .exp-table-shell.hide-source .exp-table-head,
+  .exp-table-shell.hide-source .exp-row,
+  .exp-table-shell.hide-albums .exp-table-head,
+  .exp-table-shell.hide-albums .exp-row,
+  .exp-table-shell.hide-source.hide-albums .exp-table-head,
+  .exp-table-shell.hide-source.hide-albums .exp-row {
+    grid-template-columns: minmax(0, 1fr) 74px;
+    min-width: 0;
+  }
+  .exp-table-shell .col-hide-sm {
+    display: none;
   }
 }
 </style>

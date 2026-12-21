@@ -357,6 +357,10 @@ export function useTouchDragSelect(
       cancel();
       return;
     }
+    if (!isPointerAllowedForElement(containerRef.value, event)) {
+      cancel();
+      return;
+    }
     swallowNextClick = false;
     lastTouchDownAt = Date.now();
     startHold(event.target, event.clientX, event.clientY);
@@ -434,7 +438,6 @@ export function useTouchDragSelect(
 
   const isRecentTouchContextMenu = (): boolean => {
     if (lastPointerType === 'mouse') return false;
-    if (lastPointerType === 'touch') return true;
     return lastTouchDownAt > 0 && Date.now() - lastTouchDownAt < TOUCH_CONTEXTMENU_GUARD_MS;
   };
 

@@ -154,9 +154,11 @@ function onDragEnd(): void {
 }
 @media (max-width: 768px), (pointer: coarse) {
   .dashboard-recent-card {
-    padding-right: 44px;
     -webkit-touch-callout: none;
     user-select: none;
+  }
+  .dashboard-recents-list .dashboard-recent-card {
+    padding-right: 44px;
   }
   .dashboard-recent-card .card-manage {
     opacity: 1;

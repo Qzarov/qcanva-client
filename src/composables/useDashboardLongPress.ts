@@ -1,6 +1,7 @@
 import { onBeforeUnmount, ref } from 'vue';
 import { COARSE_POINTER, matchesMedia } from './layoutMedia';
 import { emitQSpaceHaptic } from './usePinchGridZoom';
+import { isPointerAllowedForElement } from '../ui/topLayerGuard';
 
 const IGNORED_CONTROLS = '.card-manage, .card-menu, .card-pin, .card-folder-jump, .exp-row-more-btn, .exp-row-menu-btn, .album-pill, .space-overview-share-btn, input, textarea, select, [contenteditable="true"]';
 const TOUCH_CONTEXTMENU_GUARD_MS = 1600;
@@ -44,6 +45,7 @@ export function useDashboardLongPress(options: {
     if (!target || target.closest(IGNORED_CONTROLS) || isExcluded(target)) return;
     const card = target.closest<HTMLElement>('[data-select-key]');
     if (!card || isExcluded(card)) return;
+    if (!isPointerAllowedForElement(card, event)) return;
     cancelLongPress();
     longPressStart.value = { x: event.clientX, y: event.clientY };
     longPressTimer = setTimeout(() => {
@@ -66,8 +68,9 @@ export function useDashboardLongPress(options: {
     const target = event.target as HTMLElement | null;
     if (!target || isExcluded(target)) return;
     if (!target.closest('[data-select-key]')) return;
-    const isTouchCtx = lastPointerType === 'touch'
-      || (lastPointerType !== 'mouse' && lastTouchDownAt > 0 && Date.now() - lastTouchDownAt < TOUCH_CONTEXTMENU_GUARD_MS);
+    const isTouchCtx = lastPointerType !== 'mouse'
+      && lastTouchDownAt > 0
+      && Date.now() - lastTouchDownAt < TOUCH_CONTEXTMENU_GUARD_MS;
     if (swallowNextClick || longPressTimer || isTouchCtx) {
       event.preventDefault();
       event.stopPropagation();

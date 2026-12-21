@@ -93,8 +93,9 @@ const pinchZoom = usePinchGridZoom(root, {
   },
   onStep: (direction) => {
     const containerW = searchContainerWidth();
-    const maxCols = Math.max(2, estimateColumnsForTileHeight(GALLERY_TILE_MIN_H, containerW, 4, 14));
-    const nextCols = Math.max(1, Math.min(maxCols, pinchCurrentCols - direction));
+    const minCols = Math.max(1, estimateColumnsForTileHeight(GALLERY_TILE_MAX_H, containerW, 4, 14));
+    const maxCols = Math.max(minCols, estimateColumnsForTileHeight(GALLERY_TILE_MIN_H, containerW, 4, 14));
+    const nextCols = Math.max(minCols, Math.min(maxCols, pinchCurrentCols - direction));
     if (nextCols === pinchCurrentCols) return;
     pinchCurrentCols = nextCols;
     pinchHudCols.value = nextCols;

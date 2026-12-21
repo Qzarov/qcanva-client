@@ -384,6 +384,7 @@ import {
   X,
 } from '@lucide/vue';
 import { useI18n } from '../../composables/useI18n';
+import { registerBackHandler } from '../../composables/useBackHandler';
 import { emitQSpaceHaptic } from '../../composables/usePinchGridZoom';
 import { vHint } from '../../directives/hint';
 
@@ -764,6 +765,23 @@ function closeAlbumMenuNow(): void {
   albumOpenedByHover = false;
   albumPinnedByClick = false;
 }
+
+let unregisterAlbumBack: (() => void) | null = null;
+watch(albumMenuOpen, (open) => {
+  unregisterAlbumBack?.();
+  unregisterAlbumBack = null;
+  if (open) {
+    unregisterAlbumBack = registerBackHandler(() => {
+      if (!albumMenuOpen.value) return false;
+      closeAlbumMenuNow();
+      return true;
+    });
+  }
+});
+onBeforeUnmount(() => {
+  unregisterAlbumBack?.();
+  unregisterAlbumBack = null;
+});
 
 function scheduleAlbumHoverClose(): void {
   if (albumPinnedByClick) return;
@@ -1461,8 +1479,20 @@ onBeforeUnmount(() => {
 
 .fmb-bar.is-compact {
   bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  max-width: calc(100% - 16px);
-  padding: 5px 6px 6px 8px;
+  max-width: calc(100% - 12px);
+  padding: 4px 5px 5px 6px;
+}
+
+.fmb-bar.is-compact .fmb-row {
+  gap: 2px;
+}
+
+.fmb-bar.is-compact .fmb-actions {
+  gap: 0;
+  padding-inline: 2px 12px;
+  scroll-snap-type: x proximity;
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 16px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 16px), transparent 100%);
 }
 
 .fmb-bar.is-android-offset {
@@ -1841,6 +1871,14 @@ onBeforeUnmount(() => {
 
 .fmb-album-item:active {
   transform: scale(0.98);
+}
+
+@media (max-width: 720px), (pointer: coarse) {
+  .fmb-album-item {
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 14px;
+  }
 }
 
 .fmb-album-icon {

@@ -2713,7 +2713,7 @@ onBeforeUnmount(() => {
     display: none;
   }
   .pv-actions {
-    gap: 3px;
+    gap: 8px;
   }
   .pv-title-center {
     text-align: left;
@@ -2762,7 +2762,23 @@ onBeforeUnmount(() => {
     height: 44px;
   }
   .pv-actions {
-    gap: 3px;
+    gap: 8px;
+  }
+  .pv-album-item {
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 14px;
+  }
+  .pv-album-new-input {
+    min-height: 44px;
+    height: 44px;
+    font-size: 16px;
+  }
+  .pv-album-new-submit {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 
