@@ -1739,4 +1739,65 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(spacesApi.addItems).toHaveBeenCalledWith('alb-1', ['df-99']);
     expect(vi.mocked(spacesApi.feed).mock.calls.length).toBeGreaterThan(feedCallsBefore);
   });
+
+  it('T-053: resetFilters restores s2ScopeMode to current in Explorer, and Gallery #filters-strip forwards Variant A scope/count props', async () => {
+    const setScopeMode = vi.fn();
+    const wrapper = mount(DashboardView, {
+      attachTo: document.body,
+      global: {
+        stubs: {
+          RouterLink: { props: ['to'], template: '<a :href="typeof to === \'string\' ? to : \'\'"><slot /></a>' },
+          DrivePhotos: {
+            setup(_, { slots }) {
+              return () =>
+                slots['filters-strip']?.({
+                  types: [],
+                  tags: [],
+                  scopeLabel: 'Семья',
+                  scopeMode: 'global',
+                  canScopeCurrent: true,
+                  searchActive: true,
+                  globalScopeLabel: 'Медиатека',
+                  resultsCount: 3,
+                  favorites: false,
+                  removeType: vi.fn(),
+                  removeTag: vi.fn(),
+                  setScopeMode,
+                  removeScope: vi.fn(),
+                  removeFavorites: vi.fn(),
+                  resetAll: vi.fn(),
+                });
+            },
+          },
+          DashboardTrash: { template: '<div data-dashboard-view="trash">Trash</div>' },
+          DashboardYandexDisk: { template: '<div data-dashboard-view="yandex">Yandex</div>' },
+        },
+      },
+    });
+    await flushPromises();
+
+    // 1. Inside folder -> search -> switch scope to global -> click Сбросить всё -> s2ScopeMode resets to 'current' and strip hides
+    await wrapper.get('[data-dashboard-folder="folder-home"]').trigger('click');
+    await nextTick();
+    await wrapper.get('[data-s2-input]').setValue('Грузия');
+    await nextTick();
+    await wrapper.get('[data-s2-inline-scope="global"]').trigger('click');
+    await nextTick();
+    expect((wrapper.vm as any).s2ScopeMode).toBe('global');
+
+    await wrapper.get('[data-testid="active-filters-reset"]').trigger('click');
+    await nextTick();
+    expect((wrapper.vm as any).searchQuery).toBe('');
+    expect((wrapper.vm as any).s2ScopeMode).toBe('current');
+    expect(wrapper.find('[data-testid="afs-scope-toggle"]').exists()).toBe(false);
+
+    // 2. In Gallery -> #filters-strip forwards canScopeCurrent, searchActive, globalScopeLabel, resultsCount, and setScopeMode
+    (wrapper.vm as any).selectDashboardSection({ kind: 'gallery' });
+    await nextTick();
+    const galleryToggle = wrapper.get('[data-testid="afs-scope-toggle"]');
+    expect(galleryToggle.get('[data-s2-inline-scope="global"]').text()).toContain('Медиатека');
+    expect(wrapper.get('[data-testid="afs-results-count"]').text()).toContain('3');
+    await galleryToggle.get('[data-s2-inline-scope="current"]').trigger('click');
+    expect(setScopeMode).toHaveBeenCalledWith('current');
+  });
 });

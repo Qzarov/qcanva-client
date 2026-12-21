@@ -941,9 +941,14 @@
               :tags="strip.tags"
               :scope-label="strip.scopeLabel"
               :scope-mode="strip.scopeMode"
+              :can-scope-current="strip.canScopeCurrent"
+              :search-active="strip.searchActive"
+              :global-scope-label="strip.globalScopeLabel"
+              :results-count="strip.resultsCount"
               :favorites="strip.favorites"
               @remove-type="strip.removeType"
               @remove-tag="strip.removeTag"
+              @update:scope-mode="strip.setScopeMode"
               @remove-scope="strip.removeScope"
               @remove-favorites="strip.removeFavorites"
               @reset-all="strip.resetAll"
@@ -7212,6 +7217,7 @@ export default defineComponent({
     const resetFilters = () => {
       searchQuery.value = '';
       s2TypeFilter.value = 'all';
+      s2ScopeMode.value = 'current';
       selectedTags.value = [];
       contentTypes.value = [];
       searchSelectedTypes.value = [];

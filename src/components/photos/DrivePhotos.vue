@@ -2046,7 +2046,7 @@ const hasActiveFiltersStrip = computed<boolean>(() => (
   || searchSelectedTags.value.length > 0
   || galleryStripFavorites.value
   || (Boolean(scopeLabel.value) && (searchActive.value || searchScopeMode.value === 'global'))
-  || (searchActive.value && scopedSearchItems.value.length > 0)
+  || searchActive.value
 ));
 const filtersStripHeightCss = computed<string>(() => {
   if (!hasActiveFiltersStrip.value) return '0px';

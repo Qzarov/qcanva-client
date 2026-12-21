@@ -474,7 +474,7 @@ import {
   X,
 } from '@lucide/vue';
 import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
-import { useBackHandler } from '../../composables/useBackHandler';
+import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 import { useTouchDevice } from '../../composables/useTouchDevice';
 import { displayFileName, isMarkdownFile } from '../../dashboard/thumb-kinds';
@@ -1171,17 +1171,37 @@ function handleEscape(): boolean {
   return false;
 }
 
-useBackHandler(() => {
-  if (filterOpen.value) {
-    closeFilters();
-    return true;
-  }
-  if (effectiveMobileExpanded.value) {
+let unregisterMobileBack: (() => void) | null = null;
+watch(effectiveMobileExpanded, (expanded, _, onCleanup) => {
+  unregisterMobileBack?.();
+  unregisterMobileBack = null;
+  if (!expanded) return;
+  const unregister = registerBackHandler(() => {
     exitMobileSearch();
     return true;
-  }
-  return false;
-});
+  });
+  unregisterMobileBack = unregister;
+  onCleanup(() => {
+    unregister();
+    if (unregisterMobileBack === unregister) unregisterMobileBack = null;
+  });
+}, { immediate: true });
+
+let unregisterFilterBack: (() => void) | null = null;
+watch(filterOpen, (open, _, onCleanup) => {
+  unregisterFilterBack?.();
+  unregisterFilterBack = null;
+  if (!open) return;
+  const unregister = registerBackHandler(() => {
+    closeFilters();
+    return true;
+  });
+  unregisterFilterBack = unregister;
+  onCleanup(() => {
+    unregister();
+    if (unregisterFilterBack === unregister) unregisterFilterBack = null;
+  });
+}, { immediate: true });
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
@@ -1307,6 +1327,10 @@ onBeforeUnmount(() => {
   stopPopoverTracking();
   detachListeners();
   detachEscapeListener();
+  unregisterFilterBack?.();
+  unregisterFilterBack = null;
+  unregisterMobileBack?.();
+  unregisterMobileBack = null;
 });
 
 defineExpose({

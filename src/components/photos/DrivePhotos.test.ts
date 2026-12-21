@@ -492,6 +492,17 @@ describe('DrivePhotos', () => {
     expect((w.get('[data-s2-input]').element as HTMLInputElement).value).toBe('');
   });
 
+  it('keeps has-filters-strip and non-zero --dp-strip-h on 0-hit root Gallery search', async () => {
+    searchMock.mockResolvedValueOnce({ items: [], nextCursor: null });
+    const w = mountIt();
+    await flushPromises();
+    await typeQuery(w, 'несуществующее');
+    expect(w.get('[data-drive-photos]').classes()).toContain('has-filters-strip');
+    expect((w.get('[data-drive-photos]').element as HTMLElement).style.getPropertyValue('--dp-strip-h')).not.toBe('0px');
+    expect(w.get('.dp-filters-strip-slot').classes()).not.toContain('is-empty');
+    expect(w.get('[data-testid="afs-results-count"]').text()).toBe('Найдено: 0');
+  });
+
   it('whitespace query returns to the feed without calling the hub', async () => {
     const w = mountIt();
     await flushPromises();

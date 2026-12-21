@@ -2,7 +2,7 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
-import { runBackHandlers } from '../../composables/useBackHandler';
+import { registerBackHandler, runBackHandlers } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 import ExplorerHeadroomBar from './ExplorerHeadroomBar.vue';
 import ExplorerInlineSearch from './ExplorerInlineSearch.vue';
@@ -320,6 +320,54 @@ describe('ExplorerInlineSearch (Variant A redesign)', () => {
     expect(runBackHandlers()).toBe(true);
     await nextTick();
     expect(wrapper.find('[data-testid="s2-mobile-back"]').exists()).toBe(false);
+  });
+
+  it('Android Back LIFO stays above parent handlers registered after mount (DashboardView / DrivePhotos)', async () => {
+    restoreMatchMedia?.();
+    restoreMatchMedia = mockMatchMedia((q) => q.includes('768px') || q.includes('coarse'));
+
+    const wrapper = mount(ExplorerInlineSearch, {
+      attachTo: document.body,
+      props: {
+        modelValue: 'Отчёт',
+        scopeMode: 'current',
+        scopeLabel: 'Поездки',
+      },
+    });
+
+    // Simulate parent view (DashboardView / DrivePhotos) registering its back handler in parent onMounted
+    let parentCalled = 0;
+    const unregisterParent = registerBackHandler(() => {
+      parentCalled += 1;
+      return true;
+    });
+
+    try {
+      await wrapper.get('[data-s2-input]').trigger('focus');
+      await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
+      await flushPromises();
+      expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).not.toBeNull();
+      expect(wrapper.find('[data-testid="s2-mobile-back"]').exists()).toBe(true);
+
+      // 1st Back: closes Filter Bottom Sheet ONLY (parent untouched, mobile search stays expanded)
+      expect(runBackHandlers()).toBe(true);
+      await nextTick();
+      expect(parentCalled).toBe(0);
+      expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).toBeNull();
+      expect(wrapper.find('[data-testid="s2-mobile-back"]').exists()).toBe(true);
+
+      // 2nd Back: exits mobile search (parent still untouched)
+      expect(runBackHandlers()).toBe(true);
+      await nextTick();
+      expect(parentCalled).toBe(0);
+      expect(wrapper.find('[data-testid="s2-mobile-back"]').exists()).toBe(false);
+
+      // 3rd Back: reaches parent handler
+      expect(runBackHandlers()).toBe(true);
+      expect(parentCalled).toBe(1);
+    } finally {
+      unregisterParent();
+    }
   });
 
   it('ExplorerHeadroomBar shows ActiveFiltersStrip on active query/filters and toggles .is-mobile-search-expanded on .ws-header', async () => {
