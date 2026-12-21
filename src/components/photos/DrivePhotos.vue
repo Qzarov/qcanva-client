@@ -10,7 +10,11 @@
     <!-- macOS Photos Topbar (NO < ↑ arrows) -->
     <header
       class="dp-top"
-      :class="{ 'is-hidden': isTopChromeHidden, 'is-mobile-search-expanded': mobileSearchExpanded }"
+      :class="{
+        'is-hidden': isTopChromeHidden,
+        'is-mobile-search-expanded': mobileSearchExpanded,
+        'has-scope-crumb': Boolean(effectiveAlbumId || isYandexMode || selectedPeople.length || searchActive),
+      }"
       data-testid="gallery-topbar"
       @pointerdown="revealTopChrome"
       @click="revealTopChrome"
@@ -130,6 +134,15 @@
 
       <div class="dp-top-right">
         <template v-if="!showPeopleGrid && activeSection !== 'trash'">
+          <PhotosViewBar
+            v-if="isMobileTopbar && !searchActive"
+            :hidden="false"
+            :force-visible="true"
+            :inside-album="Boolean(effectiveAlbumId)"
+            :icon-only="true"
+            @menu-open="onSortMenuOpenChange"
+          />
+
           <button
             type="button"
             class="dp-icon-pill"
@@ -140,8 +153,8 @@
             data-testid="aspect-toggle"
             @click="prefs.toggleGalleryAspectMode()"
           >
-            <LayoutGrid v-if="prefs.galleryAspectMode.value === 'square'" :size="15" aria-hidden="true" />
-            <RectangleHorizontal v-else :size="15" aria-hidden="true" />
+            <LayoutGrid v-if="prefs.galleryAspectMode.value === 'square'" :size="17" aria-hidden="true" />
+            <RectangleHorizontal v-else :size="17" aria-hidden="true" />
           </button>
 
           <div class="dp-zoom-wrap" :title="t('galleryZoomSlider')">
@@ -175,18 +188,6 @@
             </button>
           </div>
         </template>
-
-        <button
-          v-if="selected.size >= 2"
-          type="button"
-          class="dp-sel-badge"
-          data-testid="selection-badge"
-          :title="t('photosSelClear')"
-          @click="clearSelection"
-        >
-          <span>{{ selected.size }}</span>
-          <span aria-hidden="true">✕</span>
-        </button>
       </div>
       <div class="headroom-snow dp-top-snow" data-winter-snowdrift="bottom" aria-hidden="true"></div>
       <WinterGarland v-if="winterVisible && !isTopChromeHidden" class="headroom-garland dp-top-garland" header />
@@ -276,9 +277,9 @@
             <span>{{ fmt('galleryDropTargetBanner', { folder: galleryDropTarget.label }) }}</span>
           </div>
         </Transition>
-        <!-- Floating translucent Sort pill overlaid directly on top of the sticky curtain -->
+        <!-- Floating translucent Sort pill overlaid directly on top of the sticky curtain (desktop only; mobile folds Sort into .dp-top-right) -->
         <div
-          v-if="!searchActive && !showPeopleGrid && activeSection !== 'trash'"
+          v-if="!isMobileTopbar && !searchActive && !showPeopleGrid && activeSection !== 'trash'"
           class="dp-float-sort"
           :class="{ 'is-headroom-hidden': isTopChromeHidden }"
           @pointerdown="revealTopChrome"
@@ -892,6 +893,7 @@ import {
   X,
 } from '@lucide/vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { getCurrentUser, resourceFolders, type ResourceFolderSummary } from '../../api/client';
 import { downloadDriveFile, driveApi, resolveDownloadUrl } from '../../api/drive';
 import {
@@ -2018,6 +2020,7 @@ const searchLoading = ref(false);
 const searchError = ref<SearchError>('');
 const searchActive = computed(() => searchQuery.value !== '');
 const mobileSearchExpanded = ref(false);
+const isMobileTopbar = useMediaQuery(LAYOUT.dashboardDrawer);
 
 const scopeLabel = computed<string | null>(() => {
   if (isYandexMode.value) return yandexScopeName.value;
@@ -5621,6 +5624,13 @@ onBeforeUnmount(() => {
     margin: 0 auto;
     flex: 0 0 auto;
   }
+  .dp-top.has-scope-crumb .dp-top-left {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .dp-top.has-scope-crumb .dp-top-center {
+    display: none;
+  }
   .dp-crumb-pill {
     max-width: 82px;
     height: 26px;
@@ -5633,11 +5643,16 @@ onBeforeUnmount(() => {
     font-size: 11px;
   }
   .dp-icon-pill[data-testid='aspect-toggle'] {
-    height: 26px;
-    padding: 0 7px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 11px;
+    color: var(--ui-text);
   }
   .dp-seg-btn {
-    height: 26px;
+    height: 30px;
     padding: 0 7px;
     font-size: 11.5px;
   }

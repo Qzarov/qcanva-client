@@ -7,12 +7,60 @@
       'is-open': isPopoverVisible,
       'is-focused': isFocused,
       'is-mobile-expanded': effectiveMobileExpanded,
+      'is-mobile-compact': isMobileCompactTrigger,
+      'is-mobile-query-pill': isMobileQueryPill,
       'has-query': Boolean(modelValue),
       'has-filters': activeFilterCount > 0,
     }"
     data-s2-search
   >
     <div
+      v-if="isMobileQueryPill"
+      class="s2-mobile-query-pill"
+      data-testid="s2-mobile-query-pill"
+    >
+      <button
+        type="button"
+        class="s2-mobile-query-pill-main"
+        data-testid="s2-mobile-trigger"
+        :aria-label="resolvedPlaceholder"
+        @click.stop="expandMobileSearch"
+      >
+        <Search :size="15" class="s2-mobile-query-pill-icon" aria-hidden="true" />
+        <span class="s2-mobile-query-pill-text">{{ modelValue }}</span>
+      </button>
+      <button
+        type="button"
+        class="s2-mobile-query-pill-clear"
+        data-s2-clear
+        :aria-label="clearSearchLabel"
+        :title="clearSearchLabel"
+        @click.stop="clearQueryFromPill"
+      >
+        <X :size="14" aria-hidden="true" />
+      </button>
+    </div>
+
+    <button
+      v-else-if="isMobileCompactTrigger"
+      type="button"
+      class="s2-mobile-trigger"
+      :class="{ 'has-filters': activeFilterCount > 0 }"
+      data-testid="s2-mobile-trigger"
+      :aria-label="resolvedPlaceholder"
+      @click.stop="expandMobileSearch"
+    >
+      <Search :size="18" aria-hidden="true" />
+      <span
+        v-if="activeFilterCount > 0"
+        class="s2-trigger-badge"
+        data-testid="s2-filter-count"
+        aria-hidden="true"
+      >{{ activeFilterCount }}</span>
+    </button>
+
+    <div
+      v-else
       ref="boxRef"
       class="s2-box"
       :class="{ focused: isFocused || isPopoverVisible }"
@@ -105,6 +153,7 @@
           v-if="filterOpen && isSheetMode"
           class="s2-sheet-backdrop"
           data-testid="s2-sheet-backdrop"
+          :style="filterSheetDrag.backdropStyle.value"
           @click="closeFilters"
         />
       </Transition>
@@ -115,17 +164,17 @@
           v-if="filterOpen"
           ref="popoverRef"
           class="s2-pop s2-filter-pop open"
-          :class="{ 'is-sheet': isSheetMode }"
+          :class="{ 'is-sheet': isSheetMode, 'is-dragging': filterSheetDrag.isDragging.value }"
           role="dialog"
           :aria-label="filtersTitle"
           data-s2-popover
           data-testid="s2-filter-popover"
-          :style="isSheetMode ? undefined : popoverStyle"
+          :style="isSheetMode ? filterSheetDrag.sheetStyle.value : popoverStyle"
           @mousedown.stop
         >
-          <div v-if="isSheetMode" class="s2-sheet-handle" aria-hidden="true" />
+          <div v-if="isSheetMode" class="s2-sheet-handle" data-sheet-handle aria-hidden="true" />
 
-          <header class="s2-fpop-head">
+          <header class="s2-fpop-head" :data-sheet-handle="isSheetMode ? '' : undefined">
             <div class="s2-fpop-title-wrap">
               <h3 class="s2-fpop-title">{{ filtersTitle }}</h3>
               <span v-if="totalMatchedCount !== null && totalMatchedCount !== undefined" class="s2-fpop-subcount">
@@ -154,7 +203,7 @@
             </div>
           </header>
 
-          <div class="s2-fpop-body">
+          <div ref="filterBodyRef" class="s2-fpop-body">
             <!-- Scope Toggle -->
             <div v-if="canScopeCurrent" class="s2-fpop-section">
               <div class="s2-section-label">{{ scopeSectionLabel }}</div>
@@ -476,6 +525,7 @@ import {
 import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
+import { useSheetDragPhysics } from '../../composables/useSheetDragPhysics';
 import { useTouchDevice } from '../../composables/useTouchDevice';
 import { displayFileName, isMarkdownFile } from '../../dashboard/thumb-kinds';
 import ResourceIcon from '../ResourceIcon.vue';
@@ -569,6 +619,7 @@ const wrapRef = ref<HTMLElement | null>(null);
 const boxRef = ref<HTMLElement | null>(null);
 const inputRef = ref<HTMLInputElement | null>(null);
 const popoverRef = ref<HTMLElement | null>(null);
+const filterBodyRef = ref<HTMLElement | null>(null);
 
 const isFocused = ref(false);
 const filterOpen = ref(false);
@@ -779,6 +830,27 @@ const filterButtonAriaLabel = computed(() => (
 ));
 
 const normalizedQuery = computed(() => props.modelValue.trim().toLowerCase());
+const collapsedToQueryPill = ref(false);
+
+watch(normalizedQuery, (q) => {
+  if (!q) collapsedToQueryPill.value = false;
+});
+
+const isMobileQueryPill = computed(() => (
+  isMobileViewport.value && !effectiveMobileExpanded.value && Boolean(normalizedQuery.value) && collapsedToQueryPill.value
+));
+
+const isMobileCompactTrigger = computed(() => (
+  isMobileViewport.value && !effectiveMobileExpanded.value && !normalizedQuery.value
+));
+
+const filterSheetDrag = useSheetDragPhysics({
+  sheetEl: popoverRef,
+  scrollEl: filterBodyRef,
+  handleSelector: '[data-sheet-handle], .s2-sheet-handle, .s2-fpop-head',
+  enabled: () => filterOpen.value && isSheetMode.value,
+  onClose: closeFilters,
+});
 
 // Legacy floating results popover ONLY when inlineResultsMode === false AND user has typed non-empty query
 const legacyResultsOpen = computed(() => (
@@ -1017,10 +1089,31 @@ function startPopoverTracking(durationMs = POPOVER_TRACK_MS) {
   trackRafId = requestAnimationFrame(step);
 }
 
-function openFilters() {
-  if (isSheetMode.value && !effectiveMobileExpanded.value) {
-    setMobileExpanded(true);
+function blurActiveSearchInput() {
+  inputRef.value?.blur();
+  if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
   }
+  isFocused.value = false;
+}
+
+function expandMobileSearch() {
+  collapsedToQueryPill.value = false;
+  setMobileExpanded(true);
+  void nextTick(() => {
+    inputRef.value?.focus();
+  });
+}
+
+function clearQueryFromPill() {
+  collapsedToQueryPill.value = false;
+  emit('update:modelValue', '');
+  resultsPopupActive.value = false;
+}
+
+function openFilters() {
+  // Always dismiss virtual keyboard BEFORE opening the filters sheet (#4)
+  blurActiveSearchInput();
   filterOpen.value = true;
   resultsPopupActive.value = false;
   void nextTick(() => {
@@ -1031,6 +1124,7 @@ function openFilters() {
 
 function closeFilters() {
   filterOpen.value = false;
+  filterSheetDrag.reset();
   tagSearchQuery.value = '';
   tagsExpanded.value = false;
 }
@@ -1047,6 +1141,7 @@ function close() {
 
 function exitMobileSearch() {
   suppressFocusReopen = true;
+  collapsedToQueryPill.value = false;
   close();
   if (props.modelValue) {
     emit('update:modelValue', '');
@@ -1060,10 +1155,10 @@ function exitMobileSearch() {
 }
 
 async function focus() {
-  await nextTick();
   if (isSheetMode.value && !effectiveMobileExpanded.value) {
     setMobileExpanded(true);
   }
+  await nextTick();
   inputRef.value?.focus();
   if (!props.inlineResultsMode && normalizedQuery.value.length > 0) {
     resultsPopupActive.value = true;
@@ -1213,6 +1308,13 @@ function onKeydown(event: KeyboardEvent) {
   }
   if (event.key === 'Enter') {
     emit('submit', props.modelValue);
+    if (isSheetMode.value) {
+      blurActiveSearchInput();
+      if (isMobileViewport.value && normalizedQuery.value) {
+        collapsedToQueryPill.value = true;
+        setMobileExpanded(false);
+      }
+    }
     return;
   }
   if (!event.ctrlKey && !event.metaKey) {
@@ -1606,7 +1708,7 @@ defineExpose({
 .s2-sheet-backdrop {
   position: fixed;
   inset: 0;
-  z-index: calc(var(--z-popover, 600) - 2);
+  z-index: calc(var(--z-modal, 1000) - 1);
   background: var(--ui-overlay);
 }
 
@@ -1652,12 +1754,126 @@ defineExpose({
   right: 0;
   top: auto;
   bottom: 0;
+  z-index: var(--z-modal, 1000);
   width: 100%;
   max-width: 100%;
   max-height: 82dvh;
   border-radius: 22px 22px 0 0;
   border-bottom: 0;
   transform-origin: bottom center;
+}
+
+.s2-filter-pop.is-sheet.is-dragging {
+  transition: none !important;
+}
+
+.s2-mobile-trigger {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 11px;
+  border: 1px solid var(--ui-glass-border);
+  background: var(--ui-glass-btn-bg);
+  color: var(--ui-text);
+  cursor: pointer;
+  flex: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.s2-mobile-trigger:active {
+  transform: scale(0.94);
+}
+
+.s2-mobile-trigger.has-filters {
+  background: var(--ui-glass-accent-bg);
+  border-color: var(--ui-glass-accent-border);
+  color: var(--ui-glass-accent-text);
+}
+
+.s2-mobile-trigger:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+.s2-trigger-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--ui-success, #44cf6e);
+  color: #071307;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.s2-mobile-query-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: min(192px, 48vw);
+  height: 44px;
+  min-width: 0;
+  border-radius: 11px;
+  border: 1px solid var(--ui-glass-accent-border);
+  background: var(--ui-glass-accent-bg);
+  color: var(--ui-glass-accent-text);
+  overflow: hidden;
+  flex: 0 1 auto;
+}
+
+.s2-mobile-query-pill-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 6px 0 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.s2-mobile-query-pill-icon {
+  flex: none;
+}
+
+.s2-mobile-query-pill-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.s2-mobile-query-pill-clear {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  flex: none;
 }
 
 .s2-sheet-handle {
@@ -2146,6 +2362,16 @@ defineExpose({
     max-width: none;
   }
 
+  .s2-wrap.is-mobile-compact,
+  .s2-wrap.in-gallery.is-mobile-compact,
+  .s2-wrap.is-mobile-query-pill,
+  .s2-wrap.in-gallery.is-mobile-query-pill {
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+  }
+
   .s2-box {
     height: 40px;
     padding: 0 6px 0 10px;
@@ -2179,6 +2405,7 @@ defineExpose({
   .s2-icon,
   .s2-clear-btn,
   .s2-filter-btn,
+  .s2-mobile-trigger,
   .s2-soft-btn,
   .s2-scope-opt,
   .s2-pop-fade-enter-active,

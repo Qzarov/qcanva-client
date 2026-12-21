@@ -370,13 +370,87 @@ describe('ExplorerInlineSearch (Variant A redesign)', () => {
     }
   });
 
-  it('ExplorerHeadroomBar shows ActiveFiltersStrip on active query/filters and toggles .is-mobile-search-expanded on .ws-header', async () => {
+  it('mobile / touch mode: blurs search input BEFORE opening Filters sheet (#4) and supports swipe-down dismiss (#5)', async () => {
+    restoreMatchMedia?.();
+    restoreMatchMedia = mockMatchMedia((q) => q.includes('768px') || q.includes('coarse'));
+
+    const wrapper = mount(ExplorerInlineSearch, {
+      attachTo: document.body,
+      props: {
+        modelValue: '',
+        scopeMode: 'current',
+        scopeLabel: 'Поездки',
+      },
+    });
+
+    // At rest on mobile with empty query, renders compact 44x44 icon trigger instead of inline input (#2)
+    expect(wrapper.find('[data-testid="s2-mobile-trigger"]').exists()).toBe(true);
+    expect(wrapper.find('[data-s2-input]').exists()).toBe(false);
+
+    // Tapping trigger expands mobile search and focuses input
+    await wrapper.get('[data-testid="s2-mobile-trigger"]').trigger('click');
+    await nextTick();
+    expect(wrapper.emitted('update:mobileExpanded')?.slice(-1)[0]).toEqual([true]);
+    const inputEl = wrapper.get('[data-s2-input]').element as HTMLInputElement;
+    inputEl.focus();
+    expect(document.activeElement).toBe(inputEl);
+
+    const blurSpy = vi.spyOn(inputEl, 'blur');
+
+    // Tapping Filters blurs input BEFORE opening sheet (#4)
+    await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await flushPromises();
+
+    expect(blurSpy).toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(inputEl);
+    const sheet = document.body.querySelector('[data-testid="s2-filter-popover"]') as HTMLElement | null;
+    expect(sheet).not.toBeNull();
+    expect(sheet!.classList.contains('is-sheet')).toBe(true);
+    expect(sheet!.querySelector('[data-sheet-handle]')).not.toBeNull();
+  });
+
+  it('mobile Enter submit collapses active search into a compact tappable query pill so topbar controls return', async () => {
+    restoreMatchMedia?.();
+    restoreMatchMedia = mockMatchMedia((q) => q.includes('768px') || q.includes('coarse'));
+
+    const wrapper = mount(ExplorerInlineSearch, {
+      attachTo: document.body,
+      props: {
+        modelValue: '',
+        scopeMode: 'current',
+        scopeLabel: 'Поездки',
+      },
+    });
+
+    await wrapper.get('[data-testid="s2-mobile-trigger"]').trigger('click');
+    await nextTick();
+    await wrapper.setProps({ modelValue: 'Билеты' });
+    await nextTick();
+
+    await wrapper.get('[data-s2-input]').trigger('keydown', { key: 'Enter' });
+    await nextTick();
+
+    expect(wrapper.emitted('submit')?.[0]).toEqual(['Билеты']);
+    expect(wrapper.emitted('update:mobileExpanded')?.slice(-1)[0]).toEqual([false]);
+    const pill = wrapper.get('[data-testid="s2-mobile-query-pill"]');
+    expect(pill.text()).toContain('Билеты');
+
+    // Tapping × on the pill clears the query and returns to compact icon trigger
+    await pill.get('[data-s2-clear]').trigger('click');
+    await wrapper.setProps({ modelValue: '' });
+    await nextTick();
+    expect(wrapper.find('[data-testid="s2-mobile-query-pill"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="s2-mobile-trigger"]').exists()).toBe(true);
+  });
+
+  it('ExplorerHeadroomBar shows compact mobile search trigger, hides scope/count in ActiveFiltersStrip on mobile, and toggles view mode with single button', async () => {
     restoreMatchMedia?.();
     restoreMatchMedia = mockMatchMedia((q) => q.includes('768px'));
 
     const wrapper = mount(ExplorerHeadroomBar, {
       attachTo: document.body,
       props: {
+        viewMode: 'grid',
         searchQuery: '',
         searchScopeMode: 'current',
         searchScopeLabel: 'Поездки',
@@ -386,25 +460,25 @@ describe('ExplorerInlineSearch (Variant A redesign)', () => {
       },
     });
 
+    // Single view-mode toggle button switches directly between grid and table (#13)
+    const viewBtn = wrapper.get('[data-explorer-view-toggle]');
+    expect(viewBtn.element.tagName).toBe('BUTTON');
+    await viewBtn.trigger('click');
+    expect(wrapper.emitted('update:viewMode')?.[0]).toEqual(['table']);
+
     // Hidden at rest
     expect(wrapper.find('[data-testid="active-filters-strip"]').exists()).toBe(false);
 
-    // Focusing search expands .ws-header on mobile
-    await wrapper.get('[data-s2-input]').trigger('focus');
+    // Tapping compact mobile search trigger expands .ws-header on mobile (#2)
+    await wrapper.get('[data-testid="s2-mobile-trigger"]').trigger('click');
     await nextTick();
     expect(wrapper.get('.ws-header').classes()).toContain('is-mobile-search-expanded');
 
-    // Typing a query reveals ActiveFiltersStrip with inline scope toggle & results count
+    // Typing a query alone on mobile does NOT clutter ActiveFiltersStrip with scope toggle or count (#9)
     await wrapper.setProps({ searchQuery: 'Аэрофлот' });
     await nextTick();
-    const strip = wrapper.get('[data-testid="active-filters-strip"]');
-    expect(strip.find('[data-testid="afs-scope-toggle"]').exists()).toBe(true);
-    expect(strip.get('[data-s2-inline-scope="current"]').text()).toContain('В «Поездки»');
-    expect(strip.get('[data-s2-inline-scope="global"]').text()).toContain('Весь Q Space');
-    expect(strip.get('[data-testid="afs-results-count"]').text()).toBe('Найдено: 3');
-
-    await strip.get('[data-s2-inline-scope="global"]').trigger('click');
-    expect(wrapper.emitted('update:searchScopeMode')?.[0]).toEqual(['global']);
+    expect(wrapper.find('[data-testid="afs-scope-toggle"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="afs-results-count"]').exists()).toBe(false);
 
     // Activate type & tag -> chips render without '#' and reset works
     await wrapper.setProps({
@@ -412,9 +486,12 @@ describe('ExplorerInlineSearch (Variant A redesign)', () => {
       searchSelectedTags: ['#природа'],
     });
     await nextTick();
-    expect(wrapper.get('[data-testid="active-filters-strip"]').text()).toContain('Фото');
-    expect(wrapper.get('[data-testid="active-filters-strip"]').text()).toContain('природа');
-    expect(wrapper.get('[data-testid="active-filters-strip"]').text()).not.toContain('#');
+    const strip = wrapper.get('[data-testid="active-filters-strip"]');
+    expect(strip.find('[data-testid="afs-scope-toggle"]').exists()).toBe(false);
+    expect(strip.find('[data-testid="afs-results-count"]').exists()).toBe(false);
+    expect(strip.text()).toContain('Фото');
+    expect(strip.text()).toContain('природа');
+    expect(strip.text()).not.toContain('#');
 
     await wrapper.get('[data-testid="active-filters-reset"]').trigger('click');
     expect(wrapper.emitted('reset-search-filters')).toHaveLength(1);

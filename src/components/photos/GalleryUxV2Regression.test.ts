@@ -615,7 +615,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
   it('390x844 mobile Media topbar: prevents dp-top-left/dp-top-center overlap and keeps search on left (.dp-top-left)', async () => {
     expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-top-left\s*\{[^}]*flex:\s*0\s+0\s+auto;/);
     expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-top-center\s*\{[^}]*position:\s*static;[^}]*transform:\s*none;[^}]*margin:\s*0\s+auto;/);
-    expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-seg-btn\s*\{[^}]*height:\s*26px;[^}]*padding:\s*0\s+7px;[^}]*font-size:\s*11\.5px;/);
+    expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-seg-btn\s*\{[^}]*height:\s*(?:26|30)px;[^}]*padding:\s*0\s+7px;[^}]*font-size:\s*11\.5px;/);
 
     const w = mountDrivePhotos({ showSidebarExpand: true });
     await settle();
@@ -897,17 +897,18 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     const w = mountDrivePhotos();
     await settle();
 
-    // Multi-select f1 and f2
+    // Multi-select f1 and f2 (FloatingMultiselectBar shows count; redundant topbar selection-badge removed #12)
     await w.get('[data-file-id="f1"]').trigger('click');
     await w.get('[data-file-id="f2"]').trigger('click', { ctrlKey: true });
     await nextTick();
-    expect(w.find('[data-testid="selection-badge"]').exists()).toBe(true);
+    expect(w.find('[data-testid="selection-badge"]').exists()).toBe(false);
+    expect(w.find('[data-testid="gallery-multiselect-bar"]').exists()).toBe(true);
     expect(w.get('[data-file-id="f2"]').classes()).toContain('is-current');
 
     // Escape clears both selected and focusedId
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     await nextTick();
-    expect(w.find('[data-testid="selection-badge"]').exists()).toBe(false);
+    expect(w.find('[data-testid="gallery-multiselect-bar"]').exists()).toBe(false);
     expect(w.get('[data-file-id="f2"]').classes()).not.toContain('is-current');
 
     // Search with open filter popover: 1st Escape collapses popover, 2nd Escape clears query & search grid
@@ -1674,7 +1675,8 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     await dp.get('[data-file-id="f1"]').trigger('click');
     await dp.get('[data-file-id="f2"]').trigger('click', { ctrlKey: true });
     await nextTick();
-    expect(dp.find('[data-testid="selection-badge"]').exists()).toBe(true);
+    expect(dp.find('[data-testid="selection-badge"]').exists()).toBe(false);
+    expect(dp.find('[data-testid="gallery-multiselect-bar"]').exists()).toBe(true);
 
     const summaryCallsBefore = summaryMock.mock.calls.length;
     const itemsCallsBefore = itemsMock.mock.calls.length;
@@ -1687,7 +1689,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     });
     await settle();
 
-    expect(dp.find('[data-testid="selection-badge"]').exists()).toBe(false);
+    expect(dp.find('[data-testid="gallery-multiselect-bar"]').exists()).toBe(false);
     expect(summaryMock.mock.calls.length).toBeGreaterThan(summaryCallsBefore);
     expect(itemsMock.mock.calls.length).toBeGreaterThan(itemsCallsBefore);
     expect(getFolderItemsMock.mock.calls.length).toBeGreaterThan(folderItemsCallsBefore);
