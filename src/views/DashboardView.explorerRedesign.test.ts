@@ -240,21 +240,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
   });
 
   describe('selection toolbar placement', () => {
-    afterEach(() => { vi.unstubAllEnvs(); });
-
-    it.each([undefined, '0'])('keeps the floating desktop toolbar for flag %s', async flag => {
-      vi.stubEnv('VITE_QSPACE_TOP_SELECTION_ENABLED', flag);
-      const wrapper = mountDashboard();
-      await flushPromises();
-      (wrapper.vm as any).selectedKeys = ['folder:folder-home', 'folder:folder-child'];
-      await nextTick();
-      const bar = document.body.querySelector('[data-floating-multiselect-bar]');
-      expect(wrapper.find('[data-floating-multiselect-bar]').exists()).toBe(false);
-      expect(bar?.classList.contains('is-docked')).toBe(true);
-    });
-
-    it.each([false, true])('reserves a toolbar before main and clears selection (mobile %s)', async mobile => {
-      vi.stubEnv('VITE_QSPACE_TOP_SELECTION_ENABLED', '1');
+    it.each([false, true])('mounts unified workspace-contained bottom dock inside .dashboard-central-shell without shifting main (mobile %s)', async mobile => {
       if (mobile) isNativePlatform.mockReturnValue(true);
       const wrapper = mountDashboard();
       await flushPromises();
@@ -262,22 +248,26 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
       vm.selectedKeys = ['folder:folder-home'];
       await nextTick();
       if (!mobile) {
-        expect(document.body.querySelector('[data-floating-multiselect-bar]')).toBeNull();
+        expect(wrapper.find('[data-floating-multiselect-bar]').exists()).toBe(false);
         vm.selectedKeys = [...vm.selectedKeys, 'folder:folder-child'];
         await nextTick();
       }
 
-      const selector = mobile ? '[data-selection-bar]' : '[data-floating-multiselect-bar]';
-      const bar = wrapper.get(selector);
+      const bar = wrapper.get('[data-floating-multiselect-bar]');
       const main = wrapper.get('main.dashboard').element;
-      const header = wrapper.get('[data-headroom-bar]').element;
-      expect(header.compareDocumentPosition(bar.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(bar.element.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const shell = wrapper.get('.dashboard-central-shell').element;
+      expect(shell.contains(bar.element)).toBe(true);
       expect(main.contains(bar.element)).toBe(false);
-      expect(document.body.querySelectorAll('[data-selection-bar], [data-floating-multiselect-bar]')).toHaveLength(1);
-      await bar.get(mobile ? '[data-selection-clear]' : '[data-multiselect-clear]').trigger('click');
+      expect(bar.classes()).toContain('is-contained');
+      expect(bar.classes()).toContain('is-docked');
+      if (mobile) {
+        expect(bar.attributes('data-selection-bar')).toBeDefined();
+      }
+      expect(document.body.querySelectorAll('[data-floating-multiselect-bar]')).toHaveLength(1);
+
+      await bar.get('[data-multiselect-clear]').trigger('click');
       expect(vm.selectedKeys).toEqual([]);
-      expect(wrapper.find(selector).exists()).toBe(false);
+      expect(wrapper.find('[data-floating-multiselect-bar]').exists()).toBe(false);
     });
   });
 
