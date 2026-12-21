@@ -345,4 +345,182 @@ describe('useWinterSnowdrift', () => {
 
     expect(clonedCard.querySelector('canvas.wl-snow-canvas')).toBeNull();
   });
+
+  it('hides world canvas when empty and shows it only while particles are active', () => {
+    const el = document.createElement('div');
+    el.setAttribute('data-winter-snowdrift', '');
+    mockBox(el);
+    document.body.appendChild(el);
+
+    stopSnowdrifts = useGlobalWinterSnowdrifts();
+    const worldCanvas = document.body.querySelector<HTMLCanvasElement>(':scope > canvas.winter-world-canvas')!;
+    expect(worldCanvas.style.display).toBe('none');
+
+    // Brush snow to spawn flakes.
+    dispatchPointerMove(160, 96, 'mouse');
+    vi.advanceTimersByTime(16);
+    dispatchPointerMove(220, 96, 'mouse');
+
+    // Advance a frame so flakes are drawn on the world canvas.
+    vi.advanceTimersByTime(32);
+    expect(worldCanvas.style.display).toBe('');
+
+    // Advance until all flakes leave the viewport.
+    vi.advanceTimersByTime(3000);
+    expect(worldCanvas.style.display).toBe('none');
+
+    // Also works for triggerWinterFlamePopBurst when winter is off.
+    winterEnabled.value = false;
+    triggerWinterFlamePopBurst(180, 140);
+    vi.advanceTimersByTime(32);
+    expect(worldCanvas.style.display).toBe('');
+    vi.advanceTimersByTime(2000);
+    expect(worldCanvas.style.display).toBe('none');
+
+    // Respects prefers-reduced-motion if enabled while particles are active.
+    triggerWinterFlamePopBurst(180, 140);
+    vi.advanceTimersByTime(32);
+    expect(worldCanvas.style.display).toBe('');
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('prefers-reduced-motion'),
+    }));
+    vi.advanceTimersByTime(32);
+    expect(worldCanvas.style.display).toBe('none');
+  });
+
+  it('sleeps rAF during cooldown after flakes leave, then wakes to regrow and sleeps again', () => {
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame');
+
+    const el = document.createElement('div');
+    el.setAttribute('data-winter-snowdrift', '');
+    mockBox(el);
+    document.body.appendChild(el);
+
+    stopSnowdrifts = useGlobalWinterSnowdrifts();
+    const cardCanvas = el.querySelector<HTMLCanvasElement>('canvas.wl-snow-canvas')!;
+    const worldCanvas = document.body.querySelector<HTMLCanvasElement>('canvas.winter-world-canvas')!;
+    const cardCtx = ctxByCanvas.get(cardCanvas)!;
+
+    // Brush snow across the top drift.
+    dispatchPointerMove(160, 96, 'mouse');
+    vi.advanceTimersByTime(16);
+    dispatchPointerMove(220, 96, 'mouse');
+
+    // Wait for flakes to fall off-screen (still well inside 4.5 s cooldown).
+    vi.advanceTimersByTime(2500);
+    expect(worldCanvas.style.display).toBe('none');
+
+    const rafBeforeWait = rafSpy.mock.calls.length;
+    cardCtx.fill.mockClear();
+
+    // During at least 1 s of cooldown wait, no rAF should be requested.
+    vi.advanceTimersByTime(1200);
+    expect(rafSpy.mock.calls.length).toBe(rafBeforeWait);
+    expect(cardCtx.fill).not.toHaveBeenCalled();
+
+    // Once cooldown expires, the loop wakes and redraws the regrowing drift.
+    vi.advanceTimersByTime(1200);
+    expect(cardCtx.fill).toHaveBeenCalled();
+
+    // After full regrowth, the loop goes back to sleep.
+    vi.advanceTimersByTime(8000);
+    const settledCalls = rafSpy.mock.calls.length;
+    vi.advanceTimersByTime(1000);
+    expect(rafSpy.mock.calls.length).toBe(settledCalls);
+  });
+
+  it('does not postpone regrowth when the pointer passes over already bare snow', () => {
+    const el = document.createElement('div');
+    el.setAttribute('data-winter-snowdrift', '');
+    mockBox(el);
+    document.body.appendChild(el);
+
+    stopSnowdrifts = useGlobalWinterSnowdrifts();
+    const cardCtx = ctxByCanvas.get(el.querySelector<HTMLCanvasElement>('canvas.wl-snow-canvas')!)!;
+
+    // Sweep back and forth until this strip is bare; the last cut happens within ~200 ms.
+    for (let i = 0; i < 12; i++) {
+      dispatchPointerMove(i % 2 ? 220 : 160, 98, 'mouse');
+      vi.advanceTimersByTime(16);
+    }
+
+    // Keep crossing the bare strip at t = 3 s. The original 4.5 s wait must still apply.
+    vi.advanceTimersByTime(2800);
+    cardCtx.fill.mockClear();
+    dispatchPointerMove(185, 98, 'mouse');
+    vi.advanceTimersByTime(16);
+    dispatchPointerMove(195, 98, 'mouse');
+    vi.advanceTimersByTime(1000);
+    expect(cardCtx.fill).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1200);
+    expect(cardCtx.fill).toHaveBeenCalled();
+  });
+
+  it('clears pending cooldown timer and requests no rAF after stop() during cooldown', () => {
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame');
+
+    const el = document.createElement('div');
+    el.setAttribute('data-winter-snowdrift', '');
+    mockBox(el);
+    document.body.appendChild(el);
+
+    stopSnowdrifts = useGlobalWinterSnowdrifts();
+
+    // Brush snow and wait for flakes to leave so only the cooldown timer is armed.
+    dispatchPointerMove(160, 96, 'mouse');
+    vi.advanceTimersByTime(16);
+    dispatchPointerMove(220, 96, 'mouse');
+    vi.advanceTimersByTime(2500);
+    expect(vi.getTimerCount()).toBe(1);
+
+    stopSnowdrifts();
+    stopSnowdrifts = null;
+
+    expect(vi.getTimerCount()).toBe(0);
+    const rafAfterStop = rafSpy.mock.calls.length;
+    vi.advanceTimersByTime(6000);
+    expect(rafSpy.mock.calls.length).toBe(rafAfterStop);
+  });
+
+  it('does not spin when winter turns off during cooldown and regrows when turned back on', async () => {
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame');
+
+    const el = document.createElement('div');
+    el.setAttribute('data-winter-snowdrift', '');
+    mockBox(el);
+    document.body.appendChild(el);
+
+    stopSnowdrifts = useGlobalWinterSnowdrifts();
+    const cardCanvas = el.querySelector<HTMLCanvasElement>('canvas.wl-snow-canvas')!;
+    const cardCtx = ctxByCanvas.get(cardCanvas)!;
+
+    // Brush snow and wait for flakes to leave so cooldown timer is armed.
+    dispatchPointerMove(160, 96, 'mouse');
+    vi.advanceTimersByTime(16);
+    dispatchPointerMove(220, 96, 'mouse');
+    vi.advanceTimersByTime(2500);
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Turn winter off while cooldown is pending; let the single clear frame run.
+    winterEnabled.value = false;
+    await nextTick();
+    vi.advanceTimersByTime(32);
+
+    expect(vi.getTimerCount()).toBe(0);
+    const rafWhileOff = rafSpy.mock.calls.length;
+    vi.advanceTimersByTime(5000);
+    expect(rafSpy.mock.calls.length).toBe(rafWhileOff);
+
+    // Turn winter back on: drift regrows to full height, then sleeps.
+    cardCtx.fill.mockClear();
+    winterEnabled.value = true;
+    await nextTick();
+    vi.advanceTimersByTime(8000);
+    expect(cardCtx.fill).toHaveBeenCalled();
+
+    const settledCalls = rafSpy.mock.calls.length;
+    vi.advanceTimersByTime(1000);
+    expect(rafSpy.mock.calls.length).toBe(settledCalls);
+  });
 });

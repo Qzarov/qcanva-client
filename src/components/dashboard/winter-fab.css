@@ -27,14 +27,6 @@
     transition: opacity 360ms ease, translate 400ms ease;
   }
 
-  .winter-dashboard .dashboard-fab::before {
-    animation: winter-lamp 4.8s ease-in-out infinite alternate;
-  }
-
-  @keyframes winter-lamp {
-    to { filter: brightness(1.09) drop-shadow(0 0 4px var(--ui-orb-lamp-glow, #6ae9a54d)); }
-  }
-
   @starting-style {
     .winter-dashboard .dashboard-fab::before,
     .winter-dashboard .dashboard-fab > .wl-snow-canvas { opacity: 0; }
