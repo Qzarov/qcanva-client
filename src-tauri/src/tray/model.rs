@@ -130,19 +130,65 @@ pub struct RpcError {
     pub status_seen_after: bool,
 }
 
+/// Pure gate tracking which watcher instance owns incoming `WatchEvent`s.
+/// Any event from a dropped or replaced watcher is rejected before touching state.
+#[derive(Debug, Clone)]
+pub struct WatchGate {
+    next_id: u64,
+    active_id: Option<u64>,
+}
+
+impl Default for WatchGate {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl WatchGate {
+    pub fn new() -> Self {
+        Self {
+            next_id: 1,
+            active_id: None,
+        }
+    }
+
+    pub fn start_watcher(&mut self) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.active_id = Some(id);
+        id
+    }
+
+    pub fn drop_watcher(&mut self) {
+        self.active_id = None;
+    }
+
+    pub fn is_current(&self, watch_id: u64) -> bool {
+        self.active_id == Some(watch_id)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RefreshToken {
+    pub conn_id: u64,
+    pub gen_id: u64,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RefreshDecision {
     pub accept: bool,
-    pub next_gen: Option<u64>,
+    pub next: Option<RefreshToken>,
 }
 
-/// Pure coordinator for single-in-flight `status` refreshes with generation-based
-/// stale reply rejection, dirty coalescing, 2 s progress throttling, and 2 s anti-starvation.
+/// Pure coordinator for single-in-flight `status` refreshes with connection-scoped
+/// tokens, generation-based stale reply rejection, dirty coalescing, 2 s progress
+/// throttling, and same-connection 2 s anti-starvation.
 #[derive(Debug, Clone, Default)]
 pub struct StatusRefreshCoordinator {
     connected: bool,
+    conn_id: u64,
     generation: u64,
-    in_flight: Option<u64>,
+    in_flight: Option<RefreshToken>,
     dirty: bool,
     last_progress_request: Option<Instant>,
     last_accepted: Option<Instant>,
@@ -153,9 +199,21 @@ impl StatusRefreshCoordinator {
         Self::default()
     }
 
+    pub fn on_watcher_reset(&mut self) {
+        self.connected = false;
+        self.conn_id += 1;
+        self.generation += 1;
+        self.in_flight = None;
+        self.dirty = false;
+        self.last_accepted = None;
+        self.last_progress_request = None;
+    }
+
     pub fn on_connected(&mut self, now: Instant) {
         self.connected = true;
+        self.conn_id += 1;
         self.generation += 1;
+        self.in_flight = None;
         self.dirty = false;
         self.last_accepted = Some(now);
         self.last_progress_request = None;
@@ -163,30 +221,40 @@ impl StatusRefreshCoordinator {
 
     pub fn on_disconnected(&mut self) {
         self.connected = false;
+        self.conn_id += 1;
         self.generation += 1;
+        self.in_flight = None;
         self.dirty = false;
         self.last_accepted = None;
         self.last_progress_request = None;
     }
 
-    pub fn on_event(&mut self, kind: EventRefresh, now: Instant) -> Option<u64> {
+    pub fn on_fresh_status(&mut self, now: Instant) {
         self.generation += 1;
+        self.last_accepted = Some(now);
+    }
+
+    pub fn on_event(&mut self, kind: EventRefresh, now: Instant) -> Option<RefreshToken> {
         if !self.connected {
             return None;
         }
         match kind {
             EventRefresh::None => {
+                self.generation += 1;
                 self.last_accepted = Some(now);
                 None
             }
-            EventRefresh::Immediate => self.request_refresh(),
+            EventRefresh::Immediate => {
+                self.generation += 1;
+                self.request_refresh(now)
+            }
             EventRefresh::ProgressThrottled => {
                 let due = self
                     .last_progress_request
                     .is_none_or(|t| now.saturating_duration_since(t) >= PROGRESS_REFRESH_INTERVAL);
                 if due {
                     self.last_progress_request = Some(now);
-                    self.request_refresh()
+                    self.request_refresh(now)
                 } else {
                     None
                 }
@@ -194,7 +262,7 @@ impl StatusRefreshCoordinator {
         }
     }
 
-    pub fn request_refresh(&mut self) -> Option<u64> {
+    pub fn request_refresh(&mut self, now: Instant) -> Option<RefreshToken> {
         if !self.connected {
             return None;
         }
@@ -202,24 +270,29 @@ impl StatusRefreshCoordinator {
             self.dirty = true;
             return None;
         }
-        let generation = self.generation;
-        self.in_flight = Some(generation);
+        let token = RefreshToken {
+            conn_id: self.conn_id,
+            gen_id: self.generation,
+        };
+        self.in_flight = Some(token);
         self.dirty = false;
-        Some(generation)
+        self.last_progress_request = Some(now);
+        Some(token)
     }
 
-    pub fn finish_ok(&mut self, started_gen: u64, now: Instant) -> RefreshDecision {
-        if self.in_flight == Some(started_gen) {
-            self.in_flight = None;
-        }
-        if !self.connected {
+    pub fn finish_ok(&mut self, token: RefreshToken, now: Instant) -> RefreshDecision {
+        if !self.connected || token.conn_id != self.conn_id {
             return RefreshDecision {
                 accept: false,
-                next_gen: None,
+                next: None,
             };
         }
 
-        let is_stale = started_gen < self.generation;
+        if self.in_flight == Some(token) {
+            self.in_flight = None;
+        }
+
+        let is_stale = token.gen_id < self.generation;
         let starved = self
             .last_accepted
             .is_none_or(|t| now.saturating_duration_since(t) >= STARVATION_ACCEPT_INTERVAL);
@@ -228,20 +301,27 @@ impl StatusRefreshCoordinator {
             self.last_accepted = Some(now);
         }
 
-        let next_gen = if self.dirty || !accept {
-            let generation = self.generation;
-            self.in_flight = Some(generation);
+        let next = if self.dirty || !accept {
+            let next_token = RefreshToken {
+                conn_id: self.conn_id,
+                gen_id: self.generation,
+            };
+            self.in_flight = Some(next_token);
             self.dirty = false;
-            Some(generation)
+            self.last_progress_request = Some(now);
+            Some(next_token)
         } else {
             None
         };
 
-        RefreshDecision { accept, next_gen }
+        RefreshDecision { accept, next }
     }
 
-    pub fn finish_err(&mut self, started_gen: u64) {
-        if self.in_flight == Some(started_gen) {
+    pub fn finish_err(&mut self, token: RefreshToken) {
+        if !self.connected || token.conn_id != self.conn_id {
+            return;
+        }
+        if self.in_flight == Some(token) {
             self.in_flight = None;
         }
         self.dirty = false;
@@ -1341,13 +1421,14 @@ mod tests {
         // g1 finishes at t0+30ms: stale (< current gen) and not starved (< 2s) -> discarded, starts g2.
         let dec1 = coord.finish_ok(g1, t0 + Duration::from_millis(30));
         assert!(!dec1.accept);
-        let g2 = dec1.next_gen.expect("must start follow-up refresh");
-        assert!(g2 > g1);
+        let g2 = dec1.next.expect("must start follow-up refresh");
+        assert!(g2.gen_id > g1.gen_id);
+        assert_eq!(g2.conn_id, g1.conn_id);
 
         // g2 finishes with no newer events -> accepted, no follow-up.
         let dec2 = coord.finish_ok(g2, t0 + Duration::from_millis(40));
         assert!(dec2.accept);
-        assert_eq!(dec2.next_gen, None);
+        assert_eq!(dec2.next, None);
 
         // Failed request clears in-flight and dirty; retried by next event.
         let g3 = coord
@@ -1379,7 +1460,7 @@ mod tests {
         );
         let d1 = coord.finish_ok(in_flight, t0 + Duration::from_millis(500));
         assert!(!d1.accept);
-        in_flight = d1.next_gen.unwrap();
+        in_flight = d1.next.unwrap();
 
         // Another faster event arrives before reply at 2000ms -> starved (>= 2s), MUST accept!
         assert_eq!(
@@ -1388,7 +1469,7 @@ mod tests {
         );
         let d2 = coord.finish_ok(in_flight, t0 + Duration::from_millis(2000));
         assert!(d2.accept);
-        assert!(d2.next_gen.is_some());
+        assert!(d2.next.is_some());
     }
 
     #[test]
@@ -1405,7 +1486,7 @@ mod tests {
             .unwrap();
         let dec = coord.finish_ok(g1, t0 + Duration::from_millis(150));
         assert!(dec.accept);
-        assert_eq!(dec.next_gen, None);
+        assert_eq!(dec.next, None);
 
         // Within 2s -> throttled.
         assert_eq!(
@@ -1425,5 +1506,113 @@ mod tests {
                 )
                 .is_some()
         );
+    }
+
+    #[test]
+    fn progress_event_while_request_in_flight_accepts_reply_and_does_not_re_request_before_2s() {
+        let t0 = Instant::now();
+        let mut coord = StatusRefreshCoordinator::new();
+        coord.on_connected(t0);
+
+        let tok = coord
+            .on_event(
+                EventRefresh::ProgressThrottled,
+                t0 + Duration::from_millis(100),
+            )
+            .unwrap();
+
+        // Another progress event arrives while the status RPC is in flight.
+        assert_eq!(
+            coord.on_event(
+                EventRefresh::ProgressThrottled,
+                t0 + Duration::from_millis(150),
+            ),
+            None
+        );
+
+        // Reply MUST be accepted and MUST NOT fire a back-to-back request.
+        let dec = coord.finish_ok(tok, t0 + Duration::from_millis(200));
+        assert!(dec.accept);
+        assert_eq!(dec.next, None);
+
+        // Still throttled before 2s elapse from t0 + 100ms.
+        assert_eq!(
+            coord.on_event(
+                EventRefresh::ProgressThrottled,
+                t0 + Duration::from_millis(2099),
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn reply_ok_and_err_from_previous_connection_after_reconnect_ignored_and_keeps_dirty() {
+        let t0 = Instant::now();
+        let mut coord = StatusRefreshCoordinator::new();
+        coord.on_connected(t0);
+
+        // Slow request started on connection 1.
+        let old_tok = coord
+            .on_event(EventRefresh::Immediate, t0 + Duration::from_millis(50))
+            .unwrap();
+
+        // Disconnect and reconnect on connection 2.
+        coord.on_disconnected();
+        coord.on_connected(t0 + Duration::from_millis(100));
+
+        // Connection 2 starts a request and marks dirty with a second event.
+        let cur_tok = coord
+            .on_event(EventRefresh::Immediate, t0 + Duration::from_millis(150))
+            .unwrap();
+        assert_ne!(cur_tok.conn_id, old_tok.conn_id);
+        assert_eq!(
+            coord.on_event(EventRefresh::Immediate, t0 + Duration::from_millis(200)),
+            None
+        );
+
+        // Late Ok from connection 1 arrives >= 2s after reconnect (would look starved if same conn):
+        // MUST be ignored and MUST NOT disturb connection 2's in_flight or dirty flags.
+        let old_dec = coord.finish_ok(old_tok, t0 + Duration::from_secs(5));
+        assert!(!old_dec.accept);
+        assert_eq!(old_dec.next, None);
+
+        // Late Err from connection 1 MUST NOT clear connection 2's dirty flag or in_flight.
+        coord.finish_err(old_tok);
+
+        // When connection 2's own request finishes, its dirty flag is STILL set so it triggers next!
+        let cur_dec = coord.finish_ok(cur_tok, t0 + Duration::from_secs(5));
+        assert!(cur_dec.next.is_some());
+    }
+
+    #[test]
+    fn watch_gate_ignores_stale_connected_of_dropped_watcher() {
+        let mut gate = WatchGate::new();
+        let old_id = gate.start_watcher();
+        assert!(gate.is_current(old_id));
+
+        gate.drop_watcher();
+        assert!(!gate.is_current(old_id));
+
+        let new_id = gate.start_watcher();
+        assert_ne!(old_id, new_id);
+        assert!(!gate.is_current(old_id));
+        assert!(gate.is_current(new_id));
+    }
+
+    #[test]
+    fn older_status_reply_after_fresh_status_is_ignored() {
+        let t0 = Instant::now();
+        let mut coord = StatusRefreshCoordinator::new();
+        coord.on_connected(t0);
+
+        let old_tok = coord
+            .on_event(EventRefresh::Immediate, t0 + Duration::from_millis(50))
+            .unwrap();
+
+        // safe_resume delivers a FreshStatus before old_tok returns.
+        coord.on_fresh_status(t0 + Duration::from_millis(80));
+
+        let dec = coord.finish_ok(old_tok, t0 + Duration::from_millis(100));
+        assert!(!dec.accept);
     }
 }

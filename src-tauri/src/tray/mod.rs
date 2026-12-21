@@ -16,8 +16,8 @@ use tauri_plugin_opener::OpenerExt;
 use crate::agent::cli::{self, ServiceAction};
 use crate::agent::client::{self, WatchEvent, WatchHandle};
 use model::{
-    PauseItem, StatusRefreshCoordinator, THROTTLE_INTERVAL, TrayIcon, TrayState, TrayThrottler,
-    TrayView,
+    PauseItem, RefreshToken, StatusRefreshCoordinator, THROTTLE_INTERVAL, TrayIcon, TrayState,
+    TrayThrottler, TrayView, WatchGate,
 };
 
 const TRAY_ID: &str = "qspace-tray";
@@ -103,9 +103,12 @@ enum WorkerAction {
 }
 
 enum CoordMsg {
-    Watch(WatchEvent),
+    Watch {
+        watch_id: u64,
+        event: WatchEvent,
+    },
     StatusReply {
-        started_gen: u64,
+        token: RefreshToken,
         result: Result<Value, ()>,
     },
     FreshStatus(Value),
@@ -153,38 +156,19 @@ pub fn setup(app: &AppHandle<Wry>) -> tauri::Result<()> {
     let initial_state = TrayState::default();
     let initial_view = model::derive(&initial_state.as_input(Instant::now()));
 
+    let menu = build_menu(app, &initial_view)?;
+    let icon = load_icon(initial_view.icon)?;
+
     let shared = Arc::new(Mutex::new(SharedPaths::default()));
     let action_busy = Arc::new(AtomicBool::new(false));
 
     let (coord_tx, coord_rx) = mpsc::channel::<CoordMsg>();
     let (action_tx, action_rx) = mpsc::channel::<WorkerAction>();
-    let (refresh_tx, refresh_rx) = mpsc::channel::<(PathBuf, u64)>();
+    let (refresh_tx, refresh_rx) = mpsc::channel::<(PathBuf, RefreshToken)>();
+    let (start_tx, start_rx) = mpsc::channel::<()>();
 
-    let menu = build_menu(app, &initial_view)?;
-    let icon = load_icon(initial_view.icon)?;
-
-    let shared_for_menu = Arc::clone(&shared);
-    let busy_for_menu = Arc::clone(&action_busy);
-    let action_tx_for_menu = action_tx.clone();
-    let coord_tx_for_menu = coord_tx.clone();
-
-    TrayIconBuilder::with_id(TRAY_ID)
-        .icon(icon)
-        .menu(&menu)
-        .show_menu_on_left_click(true)
-        .on_menu_event(move |app, event| {
-            handle_menu_event(
-                app,
-                event.id().as_ref(),
-                &shared_for_menu,
-                &busy_for_menu,
-                &action_tx_for_menu,
-                &coord_tx_for_menu,
-            );
-        })
-        .build(app)?;
-
-    // Single worker thread for menu actions (one action at a time; clicks while busy are ignored).
+    // Spawn all three worker threads before building the tray icon so a failure
+    // leaves no visible tray icon behind and dropping the senders stops all threads.
     let app_for_worker = app.clone();
     let busy_for_worker = Arc::clone(&action_busy);
     let coord_tx_for_worker = coord_tx.clone();
@@ -234,37 +218,57 @@ pub fn setup(app: &AppHandle<Wry>) -> tauri::Result<()> {
         })
         .map_err(tauri::Error::Io)?;
 
-    // Single worker thread for `status` refreshes (at most one in flight).
     let coord_tx_for_refresh = coord_tx.clone();
     thread::Builder::new()
         .name("qspace-tray-status-worker".into())
         .spawn(move || {
-            for (sock, started_gen) in refresh_rx {
+            for (sock, token) in refresh_rx {
                 let result = client::request(&sock, &json!({ "cmd": "status" })).map_err(|_| ());
-                let _ = coord_tx_for_refresh.send(CoordMsg::StatusReply {
-                    started_gen,
-                    result,
-                });
+                let _ = coord_tx_for_refresh.send(CoordMsg::StatusReply { token, result });
             }
         })
         .map_err(tauri::Error::Io)?;
 
     let app_handle = app.clone();
+    let shared_for_coord = Arc::clone(&shared);
+    let coord_tx_for_coord = coord_tx.clone();
     thread::Builder::new()
         .name("qspace-tray-coordinator".into())
         .spawn(move || {
+            if start_rx.recv().is_err() {
+                return;
+            }
             run_coordinator(
                 app_handle,
                 initial_state,
                 initial_view,
-                shared,
-                coord_tx,
+                shared_for_coord,
+                coord_tx_for_coord,
                 coord_rx,
                 refresh_tx,
             );
         })
         .map_err(tauri::Error::Io)?;
 
+    let shared_for_menu = Arc::clone(&shared);
+    let busy_for_menu = Arc::clone(&action_busy);
+    TrayIconBuilder::with_id(TRAY_ID)
+        .icon(icon)
+        .menu(&menu)
+        .show_menu_on_left_click(true)
+        .on_menu_event(move |app, event| {
+            handle_menu_event(
+                app,
+                event.id().as_ref(),
+                &shared_for_menu,
+                &busy_for_menu,
+                &action_tx,
+                &coord_tx,
+            );
+        })
+        .build(app)?;
+
+    let _ = start_tx.send(());
     Ok(())
 }
 
@@ -329,12 +333,12 @@ fn handle_menu_event(
 }
 
 fn dispatch_refresh(
-    refresh_tx: &mpsc::Sender<(PathBuf, u64)>,
+    refresh_tx: &mpsc::Sender<(PathBuf, RefreshToken)>,
     socket: &Option<PathBuf>,
-    generation: Option<u64>,
+    token: Option<RefreshToken>,
 ) {
-    if let (Some(sock), Some(generation)) = (socket.as_ref(), generation) {
-        let _ = refresh_tx.send((sock.clone(), generation));
+    if let (Some(sock), Some(token)) = (socket.as_ref(), token) {
+        let _ = refresh_tx.send((sock.clone(), token));
     }
 }
 
@@ -363,13 +367,14 @@ fn run_coordinator(
     shared: Arc<Mutex<SharedPaths>>,
     tx: mpsc::Sender<CoordMsg>,
     rx: mpsc::Receiver<CoordMsg>,
-    refresh_tx: mpsc::Sender<(PathBuf, u64)>,
+    refresh_tx: mpsc::Sender<(PathBuf, RefreshToken)>,
 ) {
     let start = Instant::now();
     let mut throttler = TrayThrottler::new(THROTTLE_INTERVAL);
     let _ = throttler.push(initial_view.clone(), start);
     let mut last_applied_icon = Some(initial_view.icon);
     let mut refresh = StatusRefreshCoordinator::new();
+    let mut watch_gate = WatchGate::new();
 
     let mut socket: Option<PathBuf> = None;
     let mut watch_handle: Option<WatchHandle> = None;
@@ -382,10 +387,11 @@ fn run_coordinator(
         if !state.service_running && next_info_poll.is_some_and(|due| now >= due) {
             match cli::info() {
                 Ok(info) if !info.configured => {
+                    watch_gate.drop_watcher();
                     watch_handle = None;
                     socket = None;
                     state.on_unconfigured();
-                    refresh.on_disconnected();
+                    refresh.on_watcher_reset();
                     if let Ok(mut guard) = shared.lock() {
                         guard.socket = None;
                         guard.root = None;
@@ -398,15 +404,18 @@ fn run_coordinator(
                     let new_sock = info.socket.filter(|s| !s.is_empty()).map(PathBuf::from);
                     let socket_changed = new_sock != socket;
                     if socket_changed || watch_handle.is_none() || restart_watch_on_same_socket {
+                        watch_gate.drop_watcher();
                         watch_handle = None;
+                        refresh.on_watcher_reset();
                         socket = new_sock.clone();
                         if let Ok(mut guard) = shared.lock() {
                             guard.socket = new_sock.clone();
                         }
                         if let Some(sock_path) = new_sock {
+                            let watch_id = watch_gate.start_watcher();
                             let tx_watch = tx.clone();
-                            watch_handle = Some(client::watch(sock_path, move |ev| {
-                                let _ = tx_watch.send(CoordMsg::Watch(ev));
+                            watch_handle = Some(client::watch(sock_path, move |event| {
+                                let _ = tx_watch.send(CoordMsg::Watch { watch_id, event });
                             }));
                         }
                     }
@@ -414,7 +423,9 @@ fn run_coordinator(
                 }
                 Err(_) => {
                     if !state.configured {
+                        watch_gate.drop_watcher();
                         watch_handle = None;
+                        refresh.on_watcher_reset();
                         socket = None;
                     }
                     next_info_poll = Some(Instant::now() + INFO_POLL_INTERVAL);
@@ -468,48 +479,53 @@ fn run_coordinator(
 
         let now = Instant::now();
         match msg {
-            CoordMsg::Watch(WatchEvent::Connected(snapshot)) => {
-                state.service_running = true;
-                state.start_service_error = None;
-                state.apply_snapshot(&snapshot, now);
-                refresh.on_connected(now);
-                next_info_poll = None;
+            CoordMsg::Watch { watch_id, event } => {
+                if !watch_gate.is_current(watch_id) {
+                    continue;
+                }
+                match event {
+                    WatchEvent::Connected(snapshot) => {
+                        state.service_running = true;
+                        state.start_service_error = None;
+                        state.apply_snapshot(&snapshot, now);
+                        refresh.on_connected(now);
+                        next_info_poll = None;
+                    }
+                    WatchEvent::Event(val) => {
+                        let kind = state.apply_event(&val, now);
+                        let next_token = refresh.on_event(kind, now);
+                        dispatch_refresh(&refresh_tx, &socket, next_token);
+                    }
+                    WatchEvent::Disconnected => {
+                        state.on_disconnected();
+                        refresh.on_disconnected();
+                        next_info_poll = Some(Instant::now() + INFO_POLL_INTERVAL);
+                    }
+                }
             }
-            CoordMsg::Watch(WatchEvent::Event(val)) => {
-                let kind = state.apply_event(&val, now);
-                let next_gen = refresh.on_event(kind, now);
-                dispatch_refresh(&refresh_tx, &socket, next_gen);
-            }
-            CoordMsg::Watch(WatchEvent::Disconnected) => {
-                state.on_disconnected();
-                refresh.on_disconnected();
-                next_info_poll = Some(Instant::now() + INFO_POLL_INTERVAL);
-            }
-            CoordMsg::StatusReply {
-                started_gen,
-                result,
-            } => match result {
+            CoordMsg::StatusReply { token, result } => match result {
                 Ok(val) => {
-                    let dec = refresh.finish_ok(started_gen, now);
+                    let dec = refresh.finish_ok(token, now);
                     if dec.accept && state.service_running {
                         state.apply_snapshot(&val, now);
                     }
-                    dispatch_refresh(&refresh_tx, &socket, dec.next_gen);
+                    dispatch_refresh(&refresh_tx, &socket, dec.next);
                 }
                 Err(()) => {
-                    refresh.finish_err(started_gen);
+                    refresh.finish_err(token);
                 }
             },
             CoordMsg::FreshStatus(val) => {
                 if state.service_running {
                     state.apply_snapshot(&val, now);
+                    refresh.on_fresh_status(now);
                 }
             }
             CoordMsg::RpcOk => {
                 state.rpc_error = None;
                 if state.service_running {
-                    let next_gen = refresh.request_refresh();
-                    dispatch_refresh(&refresh_tx, &socket, next_gen);
+                    let next_token = refresh.request_refresh(now);
+                    dispatch_refresh(&refresh_tx, &socket, next_token);
                 }
             }
             CoordMsg::RpcError(err) => {
