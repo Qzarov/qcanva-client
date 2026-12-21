@@ -916,14 +916,14 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(wrapper.get('[data-testid="pinch-density-hud"]').text()).toBe('4 в ряд');
     expect(localStorage.getItem('qspace:mobileTileCols')).toBe('4');
 
-    // Spread apart (ratio >= 1.22): 4 -> 3 -> 2 -> 1 col
-    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 220, y: 200 }]); // 120/90 = 1.33
+    // Spread apart (one continuous gesture, cumulative log2 ratio vs the initial 160px distance): 4 -> 3 -> 2 -> 1 col
+    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 240, y: 200 }]); // 140/160 = 0.875
     await nextTick();
     expect(shellEl.attributes('data-mobile-tile-cols')).toBe('3');
-    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 260, y: 200 }]); // 160/120 = 1.33
+    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 265, y: 200 }]); // 165/160 = 1.03
     await nextTick();
     expect(shellEl.attributes('data-mobile-tile-cols')).toBe('2');
-    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 320, y: 200 }]); // 220/160 = 1.375
+    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 300, y: 200 }]); // 200/160 = 1.25
     await nextTick();
     expect(shellEl.attributes('data-mobile-tile-cols')).toBe('1');
     fireTouch('touchend', []);

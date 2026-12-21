@@ -80,6 +80,11 @@ vi.mock('../../api/drive', async (importOriginal) => {
   };
 });
 
+function lastSelection(w: VueWrapper): unknown[] | undefined {
+  const ev = w.emitted('set-selection');
+  return ev ? ev[ev.length - 1] : undefined;
+}
+
 function mkItem(i: number, over: Partial<FeedItem> = {}): FeedItem {
   const d = new Date(Date.UTC(2026, 9, 28, 12, 0, 0) - i * 3_600_000).toISOString();
   return {
@@ -382,7 +387,7 @@ describe('Mobile Photos touch interactions, safe-area CSS, and LIFO Android back
       tile0.dispatchEvent(makePointerEvent('pointerdown', { pointerType: 'touch', clientX: 50, clientY: 50 }));
       vi.advanceTimersByTime(420);
       await nextTick();
-      expect(activeWrapper.emitted('set-selection')?.at(-1)).toEqual([['f0']]);
+      expect(lastSelection(activeWrapper)).toEqual([['f0']]);
 
       // Slide finger across to tile2 -> selects contiguous f0, f1, f2
       const slideEv = new Event('touchmove', { bubbles: true, cancelable: true });
@@ -393,7 +398,7 @@ describe('Mobile Photos touch interactions, safe-area CSS, and LIFO Android back
       activeWrapper.get('.pf-scroller').element.dispatchEvent(slideEv);
       await nextTick();
       expect(slideEv.defaultPrevented).toBe(true);
-      expect(activeWrapper.emitted('set-selection')?.at(-1)).toEqual([['f0', 'f1', 'f2']]);
+      expect(lastSelection(activeWrapper)).toEqual([['f0', 'f1', 'f2']]);
 
       tile2.dispatchEvent(makePointerEvent('pointerup', { pointerType: 'touch' }));
     });

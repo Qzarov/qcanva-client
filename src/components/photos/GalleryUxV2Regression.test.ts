@@ -1473,7 +1473,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
   it('Item 8: GallerySidebar renders single-pill active/highlighted selection on .gs-row-wrap only (zero inner .active/.is-highlighted, zero .photo-linked::after dot)', async () => {
     expect(gallerySidebarSource).not.toContain('photo-linked');
     expect(gallerySidebarSource).toMatch(/\.gs-row-wrap\s+\.gs-row-main\s*\{[^}]*border:\s*0\s*!important;[^}]*background:\s*transparent\s*!important;[^}]*box-shadow:\s*none\s*!important;[^}]*outline:\s*none;/);
-    expect(gallerySidebarSource).toMatch(/border-radius:\s*7px;/);
+    expect(gallerySidebarSource).toMatch(/border-radius:\s*9px;/);
 
     resetYandexDiskStatus();
     useYandexDisk().status.value = {
