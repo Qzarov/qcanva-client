@@ -1,21 +1,17 @@
 <template>
-  <div
-    class="access-request-backdrop"
-    role="presentation"
-    @mousedown.self="close"
-    @keydown.esc="close"
+  <UiModal
+    class="access-request-dialog"
+    backdrop-class="access-request-backdrop"
+    :backdrop-attrs="backdropAttrs"
+    :label="title"
+    tabindex="-1"
+    @close="close"
   >
-    <section
-      class="access-request-dialog"
-      role="dialog"
-      aria-modal="true"
-      :aria-label="title"
-      tabindex="-1"
-    >
-      <button type="button" class="access-request-dialog-close" :aria-label="t('close')" @click="close">
-        <X :size="18" aria-hidden="true" />
-      </button>
+    <button type="button" class="access-request-dialog-close" :aria-label="t('close')" @click="close">
+      <X :size="18" aria-hidden="true" />
+    </button>
 
+    <div class="access-request-dialog-content">
       <div class="access-request-dialog-icon" aria-hidden="true">
         <Lock :size="28" :stroke-width="1.5" />
       </div>
@@ -48,8 +44,8 @@
       </div>
 
       <p v-if="status === 'error'" class="access-request-dialog-error" role="alert">{{ errorMessage }}</p>
-    </section>
-  </div>
+    </div>
+  </UiModal>
 </template>
 
 <script setup lang="ts">
@@ -57,6 +53,7 @@ import { computed, ref } from 'vue';
 import { Lock, X } from '@lucide/vue';
 import { accessRequests, type ResourceType } from '../api/client';
 import { useI18n } from '../composables/useI18n';
+import UiModal from './ui/UiModal.vue';
 
 /**
  * The access-request dialog (ruling R3): extracted so mentions and backlinks
@@ -111,6 +108,13 @@ function close() {
   emit('close');
 }
 
+const backdropAttrs = {
+  role: 'presentation',
+  onMousedown: (event: MouseEvent) => {
+    if (event.target === event.currentTarget) close();
+  },
+};
+
 async function submit() {
   // Re-entrancy guard: `busy` already disables the button, but a click
   // queued before Vue re-renders (e.g. a fast double mousedown) must not
@@ -144,21 +148,15 @@ async function submit() {
 </script>
 
 <style scoped>
-.access-request-backdrop {
-  background: var(--ui-modal-scrim, rgba(6, 10, 8, 0.62));
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-
-.access-request-dialog {
-  border-radius: 16px;
-  border: 1px solid var(--ui-modal-border, rgba(255, 255, 255, 0.16));
-  background: var(--ui-glass-tint), var(--ui-modal-surface, var(--ui-surface-solid));
-  box-shadow: var(--ui-shadow);
-  color: var(--ui-text);
+.access-request-dialog-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 18px 14px 12px;
 }
 
 .access-request-dialog-close {
+  z-index: 2;
   width: 32px;
   height: 32px;
   border-radius: 8px;
@@ -177,22 +175,10 @@ async function submit() {
   border: 1px solid var(--ui-modal-border, var(--ui-border));
 }
 
-:global(:root[data-theme='light']) .access-gate-select {
-  color-scheme: light;
-  background-color: var(--ui-surface-solid, #ffffff);
-  color: var(--ui-text, #172019);
-}
-
 .access-gate-select option,
 .access-gate-select optgroup {
   background-color: var(--ui-surface-solid, #1e2024);
   color: var(--ui-text, #f1f5f9);
-}
-
-:global(:root[data-theme='light']) .access-gate-select option,
-:global(:root[data-theme='light']) .access-gate-select optgroup {
-  background-color: var(--ui-surface-solid, #ffffff);
-  color: var(--ui-text, #172019);
 }
 
 .access-gate-btn-primary {
@@ -200,5 +186,37 @@ async function submit() {
   color: var(--ui-modal-cta-on, #06180a);
   border-color: transparent;
   font-weight: 600;
+}
+</style>
+
+<style>
+.ui-modal-backdrop.access-request-backdrop {
+  z-index: 200;
+  padding: 24px;
+}
+.ui-modal.access-request-dialog {
+  width: min(380px, 100%);
+  max-width: 380px;
+  align-items: stretch;
+  padding: 0;
+}
+@media (max-width: 640px) {
+  .ui-modal-backdrop.access-request-backdrop {
+    padding: 0;
+  }
+  .ui-modal.access-request-dialog {
+    width: 100%;
+    max-width: 100vw;
+  }
+}
+:root[data-theme='light'] .access-request-dialog .access-gate-select {
+  color-scheme: light;
+  background-color: var(--ui-surface-solid, #ffffff);
+  color: var(--ui-text, #172019);
+}
+:root[data-theme='light'] .access-request-dialog .access-gate-select option,
+:root[data-theme='light'] .access-request-dialog .access-gate-select optgroup {
+  background-color: var(--ui-surface-solid, #ffffff);
+  color: var(--ui-text, #172019);
 }
 </style>

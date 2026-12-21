@@ -4,6 +4,7 @@ import { X } from '@lucide/vue';
 import { driveApi, type DriveDevice, type DriveFolderCounts, type DriveFolderTotals } from '../api/drive';
 import { useI18n } from '../composables/useI18n';
 import { formatFilesAndSize, plainError, syncStateKey, type TopFolderStatus } from '../utils/deviceStatus';
+import UiModal from './ui/UiModal.vue';
 
 /** Read-only details of one top-level folder on one device (Q Control). */
 const props = defineProps<{
@@ -19,7 +20,7 @@ const emit = defineEmits<{ close: [] }>();
 
 const { t, locale } = useI18n();
 
-const dialogEl = ref<HTMLElement | null>(null);
+const modalRef = ref<InstanceType<typeof UiModal> | null>(null);
 const closeBtn = ref<HTMLButtonElement | null>(null);
 const counts = ref<DriveFolderCounts | null>(null);
 /** Whole-subtree totals; null with an older hub, which then only gives the direct counts. */
@@ -111,9 +112,10 @@ function onKeydown(e: KeyboardEvent) {
     close();
     return;
   }
-  if (e.key !== 'Tab' || !dialogEl.value) return;
+  const dialog = modalRef.value?.dialogEl;
+  if (e.key !== 'Tab' || !dialog) return;
   const focusable = Array.from(
-    dialogEl.value.querySelectorAll<HTMLElement>('a[href], button:not([disabled])'),
+    dialog.querySelectorAll<HTMLElement>('a[href], button:not([disabled])'),
   );
   if (!focusable.length) return;
   const first = focusable[0]!;
@@ -148,29 +150,31 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="fd-backdrop" data-folder-dialog @click.self="close">
-    <div
-      ref="dialogEl"
-      class="fd-dialog"
-      role="dialog"
-      aria-modal="true"
-      :aria-label="folder.name"
-    >
-      <header class="fd-header">
-        <h2 class="fd-title" data-folder-dialog-title>{{ folder.name }}</h2>
-        <button
-          ref="closeBtn"
-          type="button"
-          class="fd-close-btn"
-          :aria-label="t('close')"
-          data-folder-dialog-close
-          @click="close"
-        >
-          <X :size="20" aria-hidden="true" />
-        </button>
-      </header>
+  <UiModal
+    ref="modalRef"
+    class="fd-dialog"
+    backdrop-class="fd-backdrop"
+    :backdrop-attrs="{ 'data-folder-dialog': '' }"
+    :label="folder.name"
+    :body-scroll="false"
+    tabindex="-1"
+    @close="close"
+  >
+    <header class="fd-header">
+      <h2 class="fd-title" data-folder-dialog-title>{{ folder.name }}</h2>
+      <button
+        ref="closeBtn"
+        type="button"
+        class="fd-close-btn"
+        :aria-label="t('close')"
+        data-folder-dialog-close
+        @click="close"
+      >
+        <X :size="20" aria-hidden="true" />
+      </button>
+    </header>
 
-      <dl class="fd-body">
+    <dl class="fd-body ui-modal-scroll">
         <div class="fd-row">
           <dt>{{ t('cupFolderDevice') }}</dt>
           <dd data-fd-device>{{ device.name }}</dd>
@@ -234,47 +238,21 @@ onBeforeUnmount(() => {
         </div>
       </dl>
 
-      <footer v-if="!isRoot" class="fd-footer">
-        <router-link
-          :to="`/dashboard?folder=${encodeURIComponent(folder.id)}`"
-          class="fd-open-link"
-          data-fd-open
-        >
-          {{ t('cupFolderOpenInFiles') }}
-        </router-link>
-      </footer>
-    </div>
-  </div>
+    <footer v-if="!isRoot" class="fd-footer">
+      <router-link
+        :to="`/dashboard?folder=${encodeURIComponent(folder.id)}`"
+        class="fd-open-link"
+        data-fd-open
+      >
+        {{ t('cupFolderOpenInFiles') }}
+      </router-link>
+    </footer>
+  </UiModal>
 </template>
 
 <style scoped>
-.fd-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  background: rgba(0, 0, 0, 0.6);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  box-sizing: border-box;
-}
-
-.fd-dialog {
-  background: var(--ui-surface-elevated, #162419);
-  border: 1px solid var(--ui-border, rgba(255, 255, 255, 0.1));
-  border-radius: 12px;
-  width: 100%;
-  max-width: 520px;
-  max-height: 90vh;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
-  overflow: hidden;
-  color: var(--ui-text, #f8fff8);
-}
-
 .fd-header {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -317,6 +295,8 @@ onBeforeUnmount(() => {
 }
 
 .fd-body {
+  flex: 1 1 auto;
+  min-height: 0;
   margin: 0;
   padding: 8px 20px 12px;
   overflow-y: auto;
@@ -414,6 +394,7 @@ onBeforeUnmount(() => {
 }
 
 .fd-footer {
+  flex: none;
   padding: 12px 20px 16px;
 }
 
@@ -430,5 +411,27 @@ onBeforeUnmount(() => {
 
 .fd-open-link:hover {
   background: var(--ui-surface-sidebar, rgba(255, 255, 255, 0.12));
+}
+</style>
+
+<style>
+.ui-modal-backdrop.fd-backdrop {
+  z-index: 1000;
+  padding: 16px;
+}
+.ui-modal.fd-dialog {
+  width: 100%;
+  max-width: 520px;
+  max-height: 90vh;
+}
+@media (max-width: 640px) {
+  .ui-modal-backdrop.fd-backdrop {
+    padding: 0;
+  }
+  .ui-modal.fd-dialog {
+    width: 100%;
+    max-width: 100vw;
+    max-height: 88dvh;
+  }
 }
 </style>

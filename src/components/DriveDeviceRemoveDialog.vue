@@ -4,6 +4,7 @@ import { ApiError } from '../api/client';
 import { driveApi, type DriveDevice } from '../api/drive';
 import { useI18n } from '../composables/useI18n';
 import { formatFilesAndSize } from '../utils/deviceStatus';
+import UiModal from './ui/UiModal.vue';
 
 /** Confirmation for removing (revoking) one device from Q Control. */
 const props = defineProps<{
@@ -22,7 +23,7 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n();
 
-const dialogEl = ref<HTMLElement | null>(null);
+const modalRef = ref<InstanceType<typeof UiModal> | null>(null);
 const cancelBtn = ref<HTMLButtonElement | null>(null);
 const busy = ref(false);
 const error = ref('');
@@ -69,8 +70,9 @@ function onKeydown(e: KeyboardEvent) {
     close();
     return;
   }
-  if (e.key !== 'Tab' || !dialogEl.value) return;
-  const focusable = Array.from(dialogEl.value.querySelectorAll<HTMLElement>('button:not([disabled])'));
+  const dialog = modalRef.value?.dialogEl;
+  if (e.key !== 'Tab' || !dialog) return;
+  const focusable = Array.from(dialog.querySelectorAll<HTMLElement>('button:not([disabled])'));
   if (!focusable.length) return;
   const first = focusable[0]!;
   const last = focusable[focusable.length - 1]!;
@@ -94,15 +96,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="rd-backdrop" data-remove-dialog @click.self="close">
-    <div
-      ref="dialogEl"
-      class="rd-dialog"
-      role="alertdialog"
-      aria-modal="true"
-      aria-labelledby="rd-title"
-      aria-describedby="rd-consequences"
-    >
+  <UiModal
+    ref="modalRef"
+    class="rd-dialog"
+    backdrop-class="rd-backdrop"
+    :backdrop-attrs="{ 'data-remove-dialog': '' }"
+    role="alertdialog"
+    aria-labelledby="rd-title"
+    aria-describedby="rd-consequences"
+    :dismissible="!busy"
+    :close-on-escape="!busy"
+    tabindex="-1"
+    @close="close"
+  >
+    <div class="rd-content">
       <h2 id="rd-title" class="rd-title" data-remove-title>{{ title }}</h2>
       <div class="rd-body">
         <p id="rd-consequences" class="rd-text" data-remove-consequences>{{ t('cupRemoveConsequences') }}</p>
@@ -133,34 +140,11 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </div>
-  </div>
+  </UiModal>
 </template>
 
 <style scoped>
-.rd-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  background: rgba(0, 0, 0, 0.6);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  box-sizing: border-box;
-}
-
-.rd-dialog {
-  background: var(--ui-surface-elevated, #162419);
-  border: 1px solid var(--ui-border, rgba(255, 255, 255, 0.1));
-  border-radius: 12px;
-  width: 100%;
-  max-width: 460px;
-  max-height: 90vh;
-  overflow-y: auto;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
-  color: var(--ui-text, #f8fff8);
-  padding: 20px;
-  box-sizing: border-box;
+.rd-content {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -249,6 +233,28 @@ onBeforeUnmount(() => {
 
   .rd-btn {
     width: 100%;
+  }
+}
+</style>
+
+<style>
+.ui-modal-backdrop.rd-backdrop {
+  z-index: 1000;
+  padding: 16px;
+}
+.ui-modal.rd-dialog {
+  width: 100%;
+  max-width: 460px;
+  max-height: 90vh;
+}
+@media (max-width: 640px) {
+  .ui-modal-backdrop.rd-backdrop {
+    padding: 0;
+  }
+  .ui-modal.rd-dialog {
+    width: 100%;
+    max-width: 100vw;
+    max-height: 88dvh;
   }
 }
 </style>

@@ -185,6 +185,8 @@
           <span aria-hidden="true">✕</span>
         </button>
       </div>
+      <div class="headroom-snow dp-top-snow" data-winter-snowdrift="bottom" aria-hidden="true"></div>
+      <WinterGarland v-if="winterVisible && !isTopChromeHidden" class="headroom-garland dp-top-garland" header />
     </header>
 
     <div
@@ -1026,6 +1028,7 @@ import { registerBackHandler } from '../../composables/useBackHandler';
 import { useSpaces } from '../../composables/useSpaces';
 import { useToast } from '../../composables/useToast';
 import { useTouchDevice } from '../../composables/useTouchDevice';
+import { useWinterTheme } from '../../composables/useWinterTheme';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import {
   getCachedYandexFolder,
@@ -1037,6 +1040,7 @@ import {
 } from '../../composables/useYandexMediaCache';
 import { useYandexMediaLibrary } from '../../composables/useYandexMediaLibrary';
 import DashboardTrash from '../dashboard/DashboardTrash.vue';
+import WinterGarland from '../dashboard/WinterGarland.vue';
 import ExplorerInlineSearch, {
   type InlineSearchAlbum,
   type InlineSearchFolder,
@@ -1142,6 +1146,7 @@ const homeFolderLabel = computed(() => {
 });
 const toast = useToast();
 const { isCompactSheet } = useTouchDevice();
+const { winterVisible } = useWinterTheme();
 const view = usePhotosView();
 const prefs = useExplorerLayoutPrefs();
 const { spaces, load: loadSpaces } = useSpaces();
@@ -4940,8 +4945,35 @@ onBeforeUnmount(() => {
   background: var(--ui-glass-tint, transparent), var(--ui-glass-bg, transparent);
   backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.18);
   -webkit-backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.18);
+  overflow: visible;
   z-index: 25;
   transition: transform 0.22s ease, opacity 0.2s ease;
+}
+.dp-top-snow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 22px;
+  pointer-events: none;
+}
+.dp-top-garland {
+  position: absolute;
+  inset: 100% 0 auto;
+  transform-origin: top;
+  transform: scaleY(.74);
+  pointer-events: none;
+}
+@media (max-width: 640px) {
+  .dp-top-garland {
+    transform: scaleY(.62);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dp-top-snow {
+    transition: opacity 360ms ease, scale 400ms ease;
+    transform-origin: bottom;
+  }
 }
 .dp-top.is-hidden {
   transform: translateY(calc(-100% - 2px));
@@ -5913,5 +5945,11 @@ onBeforeUnmount(() => {
 }
 .is-android-app .dp-drop-target-banner {
   bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-winter-motion='leaving'] .drive-photos .dp-top-snow {
+    opacity: 0;
+    scale: 1 .2;
+  }
 }
 </style>

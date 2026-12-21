@@ -15,6 +15,7 @@
   <router-view v-else v-slot="{ Component, route }">
     <component :is="Component" :key="viewKeyFor(route)" />
   </router-view>
+  <WinterSnowfall v-if="showAppAmbientSnow" home />
   <ActivityJournal />
   <ToastContainer />
   <AppDialogHost />
@@ -31,6 +32,7 @@ import ActivityJournal from './components/ActivityJournal.vue';
 import ToastContainer from './components/ToastContainer.vue';
 import AppDialogHost from './components/AppDialogHost.vue';
 import UploadConflictDialogHost from './components/UploadConflictDialogHost.vue';
+import WinterSnowfall from './components/dashboard/WinterSnowfall.vue';
 import { viewKeyFor } from './router/view-remount';
 import { tabsEnabled } from './tabs/flag';
 import { hostFor, hostName } from './tabs/TabHost';
@@ -41,6 +43,7 @@ import { useActivityJournal } from './composables/useActivityJournal';
 import { useToast } from './composables/useToast';
 import { useI18n } from './composables/useI18n';
 import { useTheme } from './composables/useTheme';
+import { useWinterTheme } from './composables/useWinterTheme';
 import { useGlobalWinterSnowdrifts } from './composables/useWinterSnowdrift';
 import { isAuthenticated } from './api/client';
 import { driveApi } from './api/drive';
@@ -65,10 +68,39 @@ const Passthrough: Component = {
   },
 };
 
+const ROUTES_WITH_OWN_SNOW = new Set<string>([
+  'home',
+  'dashboard',
+  'files',
+  'files-path',
+  'clouds',
+  'clouds-path',
+  'albums',
+  'albums-path',
+  'shared',
+  'shared-path',
+  'my-links',
+  'media',
+  'trash',
+  'canvas',
+  'text-document',
+  'markdown-file',
+  'files-markdown',
+  'files-markdown-long',
+  'cloud-markdown',
+  'cloud-markdown-long',
+  'html-document',
+  'interactive-template',
+  'public-wishlist',
+]);
+
+const PATHS_WITH_OWN_SNOW = /^\/(home|dashboard|files|clouds|albums|shared|my-links|media|trash|canvas|docs|edit\/html|templates|w)(\/|$)/i;
+
 export default defineComponent({
-  components: { ActivityJournal, ToastContainer, AppDialogHost, UploadConflictDialogHost },
+  components: { ActivityJournal, ToastContainer, AppDialogHost, UploadConflictDialogHost, WinterSnowfall },
   setup() {
     useGlobalWinterSnowdrifts();
+    const { winterVisible } = useWinterTheme();
     const tabMode = tabsEnabled();
     if (tabMode) installScrollMemory();
 
@@ -88,6 +120,13 @@ export default defineComponent({
     );
 
     const currentRoute = useRoute();
+    const showAppAmbientSnow = computed(() => {
+      if (!winterVisible.value) return false;
+      const routeName = typeof currentRoute.name === 'string' ? currentRoute.name : '';
+      if (routeName && ROUTES_WITH_OWN_SNOW.has(routeName)) return false;
+      if (!routeName && PATHS_WITH_OWN_SNOW.test(currentRoute.path)) return false;
+      return true;
+    });
     const journal = useActivityJournal();
     const toast = useToast();
     const { locale } = useI18n();
@@ -160,7 +199,7 @@ export default defineComponent({
       }
     });
 
-    return { tabMode, viewKeyFor, hostOf, hostKey, liveHostNames };
+    return { tabMode, viewKeyFor, hostOf, hostKey, liveHostNames, showAppAmbientSnow };
   },
 });
 </script>

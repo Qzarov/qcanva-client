@@ -1,7 +1,5 @@
 <template>
-  <Teleport to="body">
-    <div class="dnd-catalog-backdrop" @click.self="emit('close')">
-      <section class="dnd-catalog" role="dialog" aria-modal="true" aria-label="Добавить в снаряжение">
+  <UiModal class="dnd-catalog" backdrop-class="dnd-catalog-backdrop" label="Добавить в снаряжение" teleport @close="emit('close')">
         <header>
           <h2>Добавить в снаряжение</h2>
           <button ref="closeButton" type="button" class="dnd-catalog-close" aria-label="Закрыть" @click="emit('close')">×</button>
@@ -24,16 +22,14 @@
           </button>
         </section>
         <p class="dnd-catalog-note">Вещи «Книги игрока» D&amp;D 5e. Повторное нажатие прибавляет количество, набор кладёт своё содержимое. Добавленное можно поправить в снаряжении; надетый доспех КД не меняет — КД задаётся в листе.</p>
-      </section>
-    </div>
-  </Teleport>
+  </UiModal>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ITEM_CATEGORIES, searchItemCatalog, type CatalogItem, type ItemCategory } from '../dnd/itemCatalog';
-import { useBackHandler } from '../composables/useBackHandler';
 import { isCoarsePointer } from '../composables/pointer';
+import UiModal from './ui/UiModal.vue';
 
 /**
  * The one way to add to the equipment: catalog items under filter chips,
@@ -66,14 +62,11 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown, true);
   if (previousFocus?.isConnected) previousFocus.focus();
 });
-useBackHandler(() => { emit('close'); return true; });
 </script>
 
 <style scoped>
-.dnd-catalog-backdrop { position:fixed; inset:0; z-index:10000; display:grid; place-items:center; padding:16px; background:rgba(0,0,0,.45); }
-.dnd-catalog { width:min(560px,100%); height:min(720px,90dvh); overflow-y:auto; padding:18px; border-radius:16px; border:1px solid var(--ui-border); background:var(--ui-surface-solid); color:var(--ui-text); box-shadow:var(--ui-glass-shadow); box-sizing:border-box; }
-.dnd-catalog header { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
-.dnd-catalog h2 { margin:0; font-size:18px; }
+header { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
+h2 { margin:0; font-size:18px; }
 .dnd-catalog-close { width:36px; height:36px; border:0; border-radius:999px; background:var(--ui-surface-subtle); color:var(--ui-text); font-size:18px; cursor:pointer; }
 .dnd-catalog-custom { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px; }
 .dnd-catalog-custom button { min-height:40px; padding:6px 10px; border:1px dashed var(--ui-border); border-radius:12px; background:transparent; color:var(--ui-text); font:inherit; font-size:13px; cursor:pointer; }
@@ -92,5 +85,23 @@ useBackHandler(() => { emit('close'); return true; });
 .dnd-catalog-note { margin:14px 0 0; }
 @media (max-width:760px) {
   .dnd-catalog-custom button, .dnd-catalog-filters button { min-height:44px; }
+}
+</style>
+
+<style>
+.ui-modal-backdrop.dnd-catalog-backdrop {
+  z-index: 10000;
+}
+.ui-modal.dnd-catalog {
+  width: min(560px, 100%);
+  height: min(720px, 90dvh);
+  max-height: min(720px, 90dvh);
+}
+@media (max-width: 640px) {
+  .ui-modal.dnd-catalog {
+    width: 100%;
+    height: auto;
+    max-height: 88dvh;
+  }
 }
 </style>

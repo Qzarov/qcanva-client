@@ -1,21 +1,19 @@
 <template>
-  <Teleport to="body" :disabled="teleportDisabled">
-    <div
-      v-if="open"
-      class="ump-backdrop"
-      data-unified-move-picker
-      @click.self="emit('close')"
-      @keydown.esc.stop.prevent="emit('close')"
-    >
-      <div
-        ref="dialogEl"
-        class="ump-dialog"
-        role="dialog"
-        aria-modal="true"
-        tabindex="-1"
-        :aria-label="resolvedTitle"
-      >
-        <header class="ump-head">
+  <UiModal
+    v-if="open"
+    ref="modalRef"
+    teleport
+    :teleport-disabled="teleportDisabled"
+    backdrop-class="ump-backdrop"
+    :backdrop-attrs="{ 'data-unified-move-picker': '' }"
+    :label="resolvedTitle"
+    :dismissible="!busy"
+    :body-scroll="false"
+    class="ump-dialog"
+    tabindex="-1"
+    @close="emit('close')"
+  >
+    <header class="ump-head">
           <h2 class="ump-title" data-ump-title>{{ resolvedTitle }}</h2>
           <button
             type="button"
@@ -29,7 +27,7 @@
           </button>
         </header>
 
-        <div class="ump-body">
+        <div class="ump-body ui-modal-scroll">
           <div class="ump-section-label">Q Space</div>
           <ul class="ump-tree" role="tree" aria-label="Q Space">
             <li
@@ -129,9 +127,7 @@
             {{ confirmLabel }}
           </button>
         </footer>
-      </div>
-    </div>
-  </Teleport>
+  </UiModal>
 </template>
 
 <script lang="ts">
@@ -149,9 +145,9 @@ export type UnifiedMoveSourceOrigin = 'qspace' | 'yandex' | 'mixed';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { ChevronDown, ChevronRight, Cloud, Folder, Home, X } from '@lucide/vue';
 import { yandexDisk, type YandexItem } from '../../api/yandexDisk';
-import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 import { isFolderWritable } from '../../dashboard/folder-paths';
+import UiModal from '../ui/UiModal.vue';
 
 type SelectedTarget =
   | { kind: 'qspace'; folderId: string | null }
@@ -440,7 +436,7 @@ function initSelectionOnOpen(): void {
   }
 }
 
-const dialogEl = ref<HTMLElement | null>(null);
+const modalRef = ref<InstanceType<typeof UiModal> | null>(null);
 let previouslyFocused: HTMLElement | null = null;
 let keyListenerAttached = false;
 
@@ -464,8 +460,6 @@ function detachKeyListener(): void {
   window.removeEventListener('keydown', onWindowKeydown, true);
 }
 
-let unregisterBack: (() => void) | null = null;
-
 watch(
   () => props.open,
   (isOpen) => {
@@ -473,20 +467,13 @@ watch(
       previouslyFocused = document.activeElement as HTMLElement | null;
       initSelectionOnOpen();
       attachKeyListener();
-      if (!unregisterBack) {
-        unregisterBack = registerBackHandler(() => {
-          if (!props.busy) emit('close');
-          return true;
-        });
-      }
       void nextTick(() => {
-        const selectedEl = dialogEl.value?.querySelector<HTMLElement>('.ump-row.is-selected');
-        (selectedEl ?? dialogEl.value)?.focus?.();
+        const dialogEl = modalRef.value?.dialogEl ?? null;
+        const selectedEl = dialogEl?.querySelector<HTMLElement>('.ump-row.is-selected');
+        (selectedEl ?? dialogEl)?.focus?.();
       });
     } else {
       detachKeyListener();
-      unregisterBack?.();
-      unregisterBack = null;
       if (previouslyFocused && typeof previouslyFocused.focus === 'function' && document.contains(previouslyFocused)) {
         previouslyFocused.focus();
       }
@@ -498,39 +485,10 @@ watch(
 
 onBeforeUnmount(() => {
   detachKeyListener();
-  unregisterBack?.();
-  unregisterBack = null;
 });
 </script>
 
 <style scoped>
-.ump-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1100;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: var(--ui-modal-scrim, rgba(6, 10, 8, 0.62));
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-.ump-dialog {
-  width: 100%;
-  max-width: 440px;
-  max-height: 78vh;
-  max-height: 78dvh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border-radius: 16px;
-  background: var(--ui-glass-tint), var(--ui-modal-surface, var(--ui-surface-solid));
-  border: 1px solid var(--ui-modal-border, rgba(255, 255, 255, 0.16));
-  box-shadow: var(--ui-shadow);
-  color: var(--ui-text);
-  outline: none;
-}
 .ump-head {
   display: flex;
   align-items: center;
@@ -568,21 +526,6 @@ onBeforeUnmount(() => {
   min-height: 160px;
   overflow-y: auto;
   padding: 10px 12px 14px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36)) transparent;
-}
-.ump-body::-webkit-scrollbar {
-  width: 6px;
-}
-.ump-body::-webkit-scrollbar-track {
-  background: transparent;
-}
-.ump-body::-webkit-scrollbar-thumb {
-  background: var(--ui-modal-scrollbar-thumb, rgba(68, 207, 110, 0.36));
-  border-radius: 999px;
-}
-.ump-body::-webkit-scrollbar-thumb:hover {
-  background: var(--ui-modal-scrollbar-thumb-hover, rgba(68, 207, 110, 0.62));
 }
 .ump-section-label {
   padding: 4px 8px 6px;
@@ -719,6 +662,27 @@ onBeforeUnmount(() => {
   .ump-btn,
   .ump-close {
     transition: none;
+  }
+}
+</style>
+
+<style>
+.ui-modal-backdrop.ump-backdrop {
+  --ui-modal-z-index: 1100;
+  --ui-modal-padding: 16px;
+}
+.ui-modal-backdrop.ump-backdrop .ui-modal.ump-dialog {
+  width: min(440px, 100%);
+  max-height: 78dvh;
+  outline: none;
+}
+@media (max-width: 640px) {
+  .ui-modal-backdrop.ump-backdrop {
+    padding: 0;
+  }
+  .ui-modal-backdrop.ump-backdrop .ui-modal.ump-dialog {
+    width: 100%;
+    max-width: 100%;
   }
 }
 </style>
