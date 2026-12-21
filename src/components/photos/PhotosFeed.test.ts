@@ -3784,8 +3784,75 @@ describe('PhotosFeed', () => {
       await w.get('[data-testid="yandex-retry-btn"]').trigger('click');
       await settle();
       expect(summaryMock).toHaveBeenCalledTimes(7);
+      expect(summaryMock).toHaveBeenLastCalledWith(expect.objectContaining({ sources: ['qspace', 'yandex'] }), { retryYandex: true });
       expect(w.find('[data-testid="yandex-error-banner"]').exists()).toBe(false);
       w.unmount();
+    });
+
+    it('dismissing the error banner hides it and remembers dismissal across remounts until state recovers', async () => {
+      localStorage.removeItem('qspace.photos.yandexNoticeDismissed');
+      const items = Array.from({ length: 4 }, (_, i) => mkItem(i));
+      const errResponse = {
+        groups: [{ key: '2026-10', count: 4 }],
+        yandex: { state: 'error' as const, indexed: 6865, lastFullAt: null },
+      };
+      summaryMock.mockResolvedValue(errResponse);
+      itemsAtMock.mockResolvedValue({ items });
+
+      const Feed = await load();
+      const w1 = mountFeed(Feed, { params: unifiedParams(), tileHeight: 160, aspectMode: 'square' });
+      await settle();
+
+      expect(w1.find('[data-testid="yandex-error-banner"]').exists()).toBe(true);
+      await w1.get('[data-testid="yandex-dismiss-btn"]').trigger('click');
+      await nextTick();
+      expect(w1.find('[data-testid="yandex-error-banner"]').exists()).toBe(false);
+      expect(localStorage.getItem('qspace.photos.yandexNoticeDismissed')).toBe('error:6865:');
+      w1.unmount();
+
+      // Remounting with the same error stays dismissed (no nagging on tab reopen).
+      const w2 = mountFeed(Feed, { params: unifiedParams(), tileHeight: 160, aspectMode: 'square' });
+      await settle();
+      expect(w2.find('[data-testid="yandex-error-banner"]').exists()).toBe(false);
+      w2.unmount();
+
+      // Once indexing recovers to ready, stored dismissal is cleared for future errors.
+      summaryMock.mockResolvedValueOnce({
+        groups: [{ key: '2026-10', count: 4 }],
+        yandex: { state: 'ready', indexed: 6865, lastFullAt: '2026-12-21T10:00:00.000Z' },
+      });
+      const w3 = mountFeed(Feed, { params: unifiedParams(), tileHeight: 160, aspectMode: 'square' });
+      await settle();
+      expect(localStorage.getItem('qspace.photos.yandexNoticeDismissed')).toBeNull();
+      w3.unmount();
+    });
+
+    it('dismissing the indexing banner hides the pill while keeping single-row FAB-clear CSS', async () => {
+      localStorage.removeItem('qspace.photos.yandexNoticeDismissed');
+      const items = Array.from({ length: 4 }, (_, i) => mkItem(i));
+      summaryMock.mockResolvedValue({
+        groups: [{ key: '2026-10', count: 4 }],
+        yandex: { state: 'indexing', indexed: 6865, lastFullAt: null },
+      });
+      itemsAtMock.mockResolvedValue({ items });
+
+      const Feed = await load();
+      const w = mountFeed(Feed, { params: unifiedParams(), tileHeight: 160, aspectMode: 'square' });
+      await settle();
+
+      expect(w.find('[data-testid="yandex-indexing-banner"]').exists()).toBe(true);
+      await w.get('[data-testid="yandex-dismiss-btn"]').trigger('click');
+      await nextTick();
+      expect(w.find('[data-testid="yandex-indexing-banner"]').exists()).toBe(false);
+      w.unmount();
+
+      const { readFileSync } = await import('node:fs');
+      const { resolve } = await import('node:path');
+      const sfc = readFileSync(resolve(__dirname, 'PhotosFeed.vue'), 'utf8');
+      expect(sfc).toMatch(/\.pf-yandex-banner\s*\{[^}]*flex-wrap:\s*nowrap;/s);
+      expect(sfc).toMatch(/\.pf-yandex-dismiss\s*\{[^}]*min-width:\s*44px;\s*min-height:\s*44px;/s);
+      expect(sfc).toMatch(/@media\s*\(max-width:\s*768px\)\s*\{[^}]*\.pf-yandex-stack\s*\{[^}]*bottom:\s*calc\(82px\s*\+\s*env\(safe-area-inset-bottom,\s*0px\)\);/s);
+      expect(sfc).toMatch(/\.is-android-app\s+\.pf-yandex-stack\s*\{[^}]*bottom:\s*calc\(136px\s*\+\s*env\(safe-area-inset-bottom,\s*0px\)\);/s);
     });
   });
 });
