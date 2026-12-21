@@ -358,7 +358,13 @@ pub fn execute_logout_with<F>(coord: &AgentCoordinator, logout_fn: F) -> Result<
 where
     F: FnOnce() -> Result<cli::LogoutResult, AgentError>,
 {
-    let result = logout_fn()?;
+    let result = match logout_fn() {
+        Ok(res) => res,
+        Err(err) => {
+            coord.refresh_info(false);
+            return Err(err);
+        }
+    };
     coord.on_logged_out();
     serde_json::to_value(result).map_err(|err| {
         AgentError::new(
@@ -1475,6 +1481,16 @@ mod tests {
             Some(PathBuf::from("/tmp/agent.sock")),
             Some("/home/u/QSpace".into()),
         );
+
+        // On half-way failure, request a fresh info without tearing down cached paths.
+        let err = execute_logout_with(&coord, || {
+            Err(AgentError::new("internal", "partial logout failure"))
+        })
+        .unwrap_err();
+        assert_eq!(err.code, "internal");
+        assert_eq!(coord.socket(), Some(PathBuf::from("/tmp/agent.sock")));
+        assert_eq!(coord.root().as_deref(), Some("/home/u/QSpace"));
+        assert_eq!(probe.drain_refresh_flags(), vec![false]);
 
         let val = execute_logout_with(&coord, || {
             Ok(cli::LogoutResult {
