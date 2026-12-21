@@ -34,6 +34,16 @@ import { hubUrlFromApiBase } from '../composables/usePhoneNode';
 import { DesktopError, type AgentEventMessage, type AgentStatusPayload, type DesktopInfo } from './types';
 import { __resetLocalNodeForTests, normalizeHubUrl, useLocalNode } from './useLocalNode';
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 function makeInfo(overrides: Partial<DesktopInfo> = {}): DesktopInfo {
   return {
     version: '0.6.0',
@@ -122,6 +132,7 @@ describe('useLocalNode', () => {
     await flushPromises();
 
     expect(api.state.value).toBe('unavailable');
+    expect(api.ownership.value).toBe('unknown');
     await api.refresh();
     expect(mocks.info).not.toHaveBeenCalled();
     expect(mocks.request).not.toHaveBeenCalled();
@@ -136,22 +147,25 @@ describe('useLocalNode', () => {
     expect(normalizeHubUrl('https://qcanva.qzarov.pro/')).toBe('https://qcanva.qzarov.pro');
   });
 
-  it('covers every state in priority order', async () => {
+  it('covers every state in priority order and exposes ownership', async () => {
     // 1. agent_missing
     mocks.info.mockRejectedValueOnce(new DesktopError('agent_missing', 'not found'));
     const { wrapper, api } = mountConsumer();
     await flushPromises();
     expect(api.state.value).toBe('agent_missing');
+    expect(api.ownership.value).toBe('unknown');
 
     // 2. agent_too_old
     mocks.info.mockRejectedValueOnce(new DesktopError('agent_too_old', 'too old'));
     await api.refresh();
     expect(api.state.value).toBe('agent_too_old');
+    expect(api.ownership.value).toBe('unknown');
 
     // 3. not_connected (unconfigured)
     mocks.info.mockResolvedValueOnce(makeInfo({ configured: false, signed_in: false, running: false, node_id: null }));
     await api.refresh();
     expect(api.state.value).toBe('not_connected');
+    expect(api.ownership.value).toBe('unknown');
     expect(api.nodeId.value).toBeNull();
 
     // 3b. not_connected (configured but signed out)
@@ -165,18 +179,21 @@ describe('useLocalNode', () => {
     mocks.listDevices.mockResolvedValueOnce([{ id: 'node-1', name: 'Laptop' }]);
     await api.refresh();
     expect(api.state.value).toBe('wrong_account');
+    expect(api.ownership.value).toBe('other');
 
     // 4b. wrong_account by hub_url mismatch
     mocks.info.mockResolvedValueOnce(makeInfo({ hub_url: 'https://other-hub.example', node_id: 'node-1' }));
     mocks.listDevices.mockResolvedValueOnce([{ id: 'node-1', name: 'Laptop' }]);
     await api.refresh();
     expect(api.state.value).toBe('wrong_account');
+    expect(api.ownership.value).toBe('other');
 
     // 5. service_stopped
     mocks.info.mockResolvedValueOnce(makeInfo({ running: false }));
     mocks.listDevices.mockResolvedValueOnce([{ id: 'node-1', name: 'Laptop' }]);
     await api.refresh();
     expect(api.state.value).toBe('service_stopped');
+    expect(api.ownership.value).toBe('own');
 
     // 6. guard_stop (higher priority than offline & syncing)
     mocks.info.mockResolvedValueOnce(makeInfo({ running: true }));
@@ -189,6 +206,7 @@ describe('useLocalNode', () => {
     }));
     await api.refresh();
     expect(api.state.value).toBe('guard_stop');
+    expect(api.ownership.value).toBe('own');
     expect(api.pause.value).toEqual({
       id: 'p-1',
       code: 'hub_deletes_many',
@@ -247,10 +265,46 @@ describe('useLocalNode', () => {
     }));
     await api.refresh();
     expect(api.state.value).toBe('synced');
+    expect(api.ownership.value).toBe('own');
     expect(api.features.value).toEqual(['subscriptions', 'snapshot', 'pause']);
     expect(api.nodeId.value).toBe('node-1');
     expect(api.disk.value).toEqual({ total: 100_000, free: 40_000 });
     expect(api.progress.value.materializedBytes).toBe(4096);
+
+    wrapper.unmount();
+  });
+
+  it('reports syncing with zero progress before first real status and never fabricates synced on incremental events', async () => {
+    const statusDef = deferred<AgentStatusPayload>();
+    mocks.request.mockImplementationOnce(() => statusDef.promise);
+
+    const { wrapper, api } = mountConsumer();
+    await flushPromises();
+
+    // info succeeded with running=true, status still pending -> syncing with zero progress
+    expect(api.state.value).toBe('syncing');
+    expect(api.progress.value).toEqual({
+      doneBytes: 0,
+      totalBytes: 0,
+      materializedBytes: 0,
+      activePaths: [],
+    });
+
+    // Incremental non-snapshot events before first status must not fabricate {} -> synced
+    eventHandler!({ type: 'event', event: { event: 'resumed' } });
+    eventHandler!({ type: 'event', event: { event: 'cycle_finished', offline: false, failed: false } });
+    eventHandler!({ type: 'event', event: { event: 'error', message: 'blip' } });
+    expect(api.state.value).toBe('syncing');
+
+    // Stale status requested before `resumed` is dropped; debounced fresh status transitions to synced
+    statusDef.resolve(makeStatus({ running_cycle: false }));
+    await flushPromises();
+    expect(api.state.value).toBe('syncing');
+
+    mocks.request.mockResolvedValueOnce(makeStatus({ running_cycle: false }));
+    await vi.advanceTimersByTimeAsync(250);
+    await flushPromises();
+    expect(api.state.value).toBe('synced');
 
     wrapper.unmount();
   });
@@ -293,48 +347,297 @@ describe('useLocalNode', () => {
     wrapper.unmount();
   });
 
-  it('treats failed device list as unknown, never wrong_account', async () => {
+  it('proves wrong_account on hub mismatch even when listDevices fails, is in flight, or page is signed out', async () => {
+    // 1. listDevices rejects
+    mocks.info.mockResolvedValueOnce(makeInfo({ hub_url: 'https://foreign-hub.example', node_id: 'node-1' }));
+    mocks.listDevices.mockRejectedValueOnce(new Error('network down'));
+    const { wrapper, api } = mountConsumer();
+    await flushPromises();
+    expect(api.ownership.value).toBe('other');
+    expect(api.state.value).toBe('wrong_account');
+
+    // 2. listDevices still in flight
+    const pendingDevices = deferred<Array<{ id: string }>>();
+    mocks.info.mockResolvedValueOnce(makeInfo({ hub_url: 'https://foreign-hub.example', node_id: 'node-1' }));
+    mocks.listDevices.mockImplementationOnce(() => pendingDevices.promise);
+    const refreshP = api.refresh();
+    await flushPromises();
+    expect(api.ownership.value).toBe('other');
+    expect(api.state.value).toBe('wrong_account');
+    pendingDevices.resolve([{ id: 'node-1' }]);
+    await refreshP;
+
+    // 3. page signed out
+    clearToken();
+    await flushPromises();
+    expect(api.ownership.value).toBe('other');
+    expect(api.state.value).toBe('wrong_account');
+
+    wrapper.unmount();
+  });
+
+  it('treats failed device list on matching hub as ownership unknown, never wrong_account or own', async () => {
     mocks.listDevices.mockRejectedValueOnce(new Error('network down'));
     mocks.info.mockResolvedValueOnce(makeInfo({ node_id: 'some-other-node' }));
 
     const { wrapper, api } = mountConsumer();
     await flushPromises();
 
+    expect(api.ownership.value).toBe('unknown');
     expect(api.state.value).toBe('synced');
     wrapper.unmount();
   });
 
-  it('recomputes account match on sign-out and ignores a late answer from a previous account', async () => {
-    let resolveAccountA!: (devices: Array<{ id: string }>) => void;
-    const accountAPromise = new Promise<Array<{ id: string }>>((resolve) => {
-      resolveAccountA = resolve;
-    });
-
-    mocks.listDevices.mockImplementationOnce(() => accountAPromise);
+  it('recomputes ownership on same-tab setToken without manual refresh and drops late answer from previous account', async () => {
+    const accountADevices = deferred<Array<{ id: string }>>();
+    mocks.listDevices.mockImplementationOnce(() => accountADevices.promise);
 
     const { wrapper, api } = mountConsumer();
     await flushPromises();
-    // Devices for account A still loading -> unknown, not wrong_account
+    // Devices for account A still loading -> ownership unknown (not own, not other)
+    expect(api.ownership.value).toBe('unknown');
     expect(api.state.value).toBe('synced');
 
-    // Switch to account B before account A's listDevices resolves
-    clearToken();
-    setToken('token-account-b');
+    // Same-tab account switch WITHOUT calling api.refresh() manually (and without clearToken)
     mocks.listDevices.mockResolvedValueOnce([]); // node-1 does NOT belong to account B
-    await api.refresh();
-    expect(api.state.value).toBe('wrong_account');
-
-    // Now the stale response for account A arrives containing node-1
-    resolveAccountA([{ id: 'node-1' }]);
+    setToken('token-account-b');
     await flushPromises();
 
-    // Must NOT overwrite account B's wrong_account state
+    expect(api.ownership.value).toBe('other');
     expect(api.state.value).toBe('wrong_account');
 
-    // Signing out clears account devices -> unknown, no longer wrong_account
+    // Now the stale response for account A arrives containing node-1 -> must be dropped
+    accountADevices.resolve([{ id: 'node-1' }]);
+    await flushPromises();
+
+    expect(api.ownership.value).toBe('other');
+    expect(api.state.value).toBe('wrong_account');
+
+    // Sign out -> ownership unknown (not wrong_account on same hub)
     clearToken();
     await flushPromises();
+    expect(api.ownership.value).toBe('unknown');
     expect(api.state.value).toBe('synced');
+
+    // Same-tab sign-in into account A (which owns node-1) without manual refresh
+    mocks.listDevices.mockResolvedValueOnce([{ id: 'node-1' }]);
+    setToken('token-account-a-2');
+    await flushPromises();
+    expect(api.ownership.value).toBe('own');
+    expect(api.state.value).toBe('synced');
+
+    wrapper.unmount();
+  });
+
+  it('drops pre-pause and pre-disconnect in-flight status replies', async () => {
+    const firstStatus = deferred<AgentStatusPayload>();
+    mocks.request.mockImplementationOnce(() => firstStatus.promise);
+
+    const { wrapper, api } = mountConsumer();
+    await flushPromises();
+    expect(api.state.value).toBe('syncing');
+
+    // Guard stop arrives BEFORE firstStatus resolves
+    eventHandler!({
+      type: 'event',
+      event: {
+        event: 'paused',
+        pause: { id: 'p-guard', code: 'hub_deletes_many', restorable: true },
+      },
+    });
+    expect(api.state.value).toBe('guard_stop');
+
+    // Pre-pause status reply arrives saying paused: false -> must be dropped!
+    firstStatus.resolve(makeStatus({ paused: false, running_cycle: false }));
+    await flushPromises();
+    expect(api.state.value).toBe('guard_stop');
+
+    // Now let debounce trigger a fresh status request, keep it in flight, and emit disconnected
+    const preDisconnectStatus = deferred<AgentStatusPayload>();
+    const postDisconnectStatus = deferred<AgentStatusPayload>();
+    mocks.request
+      .mockImplementationOnce(() => preDisconnectStatus.promise)
+      .mockImplementationOnce(() => postDisconnectStatus.promise);
+
+    await vi.advanceTimersByTimeAsync(250);
+    await flushPromises();
+    expect(mocks.request).toHaveBeenCalledTimes(2);
+
+    eventHandler!({ type: 'disconnected' });
+    expect(api.state.value).toBe('service_stopped');
+
+    // Resolve the pre-disconnect status -> must be dropped, and single-in-flight runner starts postDisconnectStatus
+    preDisconnectStatus.resolve(makeStatus({ paused: false, running_cycle: false }));
+    await flushPromises();
+    expect(api.state.value).toBe('service_stopped');
+    expect(mocks.request).toHaveBeenCalledTimes(3);
+
+    // Resolve post-disconnect status -> now applied
+    postDisconnectStatus.resolve(makeStatus({ paused: true, pause: { id: 'p-new', code: 'root_empty', restorable: true } }));
+    await flushPromises();
+    expect(api.state.value).toBe('guard_stop');
+    expect(api.pause.value?.code).toBe('root_empty');
+
+    wrapper.unmount();
+  });
+
+  it('drops pre-connected in-flight info reply and re-reads info on connected when unconfigured or node_id changed', async () => {
+    const staleInfo = deferred<DesktopInfo>();
+    const freshInfo = deferred<DesktopInfo>();
+    mocks.info
+      .mockImplementationOnce(() => staleInfo.promise)
+      .mockImplementationOnce(() => freshInfo.promise);
+
+    const { wrapper, api } = mountConsumer();
+    await flushPromises();
+    expect(mocks.info).toHaveBeenCalledTimes(1);
+
+    // `connected` arrives while initial info is still in flight
+    eventHandler!({
+      type: 'connected',
+      status: makeStatus({ node_id: 'node-1', paused: false, running_cycle: false }),
+    });
+
+    // Old info resolves with running: false -> MUST be dropped; fresh info starts immediately
+    staleInfo.resolve(makeInfo({ running: false }));
+    await flushPromises();
+    expect(mocks.info).toHaveBeenCalledTimes(2);
+
+    freshInfo.resolve(makeInfo({ running: true, node_id: 'node-1' }));
+    await flushPromises();
+    expect(api.state.value).toBe('synced');
+    expect(api.ownership.value).toBe('own');
+
+    // Now agent rebinds to a different node_id and emits `connected`
+    const reboundInfo = deferred<DesktopInfo>();
+    mocks.info.mockImplementationOnce(() => reboundInfo.promise);
+    mocks.request.mockResolvedValueOnce(makeStatus({ node_id: 'node-foreign', paused: false, running_cycle: false }));
+    eventHandler!({
+      type: 'connected',
+      status: makeStatus({ node_id: 'node-foreign', paused: false, running_cycle: false }),
+    });
+
+    // Immediately not 'own' and triggers fresh info read
+    expect(api.ownership.value).not.toBe('own');
+    expect(api.state.value).toBe('wrong_account');
+    expect(mocks.info).toHaveBeenCalledTimes(3);
+
+    reboundInfo.resolve(makeInfo({ node_id: 'node-foreign', running: true }));
+    await flushPromises();
+    expect(api.ownership.value).toBe('other');
+    expect(api.state.value).toBe('wrong_account');
+
+    wrapper.unmount();
+  });
+
+  it('deduplicates overlapping refresh calls and drops stale same-account listDevices reply', async () => {
+    const dev1 = deferred<Array<{ id: string }>>();
+    const dev2 = deferred<Array<{ id: string }>>();
+    mocks.listDevices
+      .mockImplementationOnce(() => dev1.promise)
+      .mockImplementationOnce(() => dev2.promise);
+
+    const { wrapper, api } = mountConsumer();
+    await flushPromises();
+    // Initial start kicked off dev1
+    expect(mocks.listDevices).toHaveBeenCalledTimes(1);
+
+    // Trigger two overlapping refreshes while dev1 is still pending
+    const info1 = deferred<DesktopInfo>();
+    const info2 = deferred<DesktopInfo>();
+    mocks.info
+      .mockImplementationOnce(() => info1.promise)
+      .mockImplementationOnce(() => info2.promise);
+
+    const r1 = api.refresh();
+    const r2 = api.refresh();
+    // Single-in-flight: only 1 new bridge.info call is in flight (call #2 total)
+    expect(mocks.info).toHaveBeenCalledTimes(2);
+
+    // Resolve info1 -> dropped because r2 bumped infoGen; info2 starts automatically
+    info1.resolve(makeInfo({ running: true }));
+    await flushPromises();
+    expect(mocks.info).toHaveBeenCalledTimes(3);
+
+    // Resolve info2 -> queues dev2 behind dev1 (still single-in-flight for same account)
+    info2.resolve(makeInfo({ running: true }));
+    await flushPromises();
+    expect(mocks.listDevices).toHaveBeenCalledTimes(1);
+
+    // Now dev1 resolves with stale [] -> MUST be dropped (does not flip to wrong_account!), and dev2 starts
+    dev1.resolve([]);
+    await flushPromises();
+    expect(api.state.value).not.toBe('wrong_account');
+    expect(mocks.listDevices).toHaveBeenCalledTimes(2);
+
+    dev2.resolve([{ id: 'node-1' }]);
+    await Promise.all([r1, r2]);
+    expect(api.ownership.value).toBe('own');
+    expect(api.state.value).toBe('synced');
+
+    wrapper.unmount();
+  });
+
+  it('cleans up without listener leak or post-unmount writes when unmounted before async onAgentEvent/info resolve', async () => {
+    const listenDef = deferred<() => void>();
+    const infoDef = deferred<DesktopInfo>();
+    mocks.onAgentEvent.mockImplementationOnce(() => listenDef.promise);
+    mocks.info.mockImplementationOnce(() => infoDef.promise);
+
+    const { wrapper, api } = mountConsumer();
+    expect(mocks.onAgentEvent).toHaveBeenCalledTimes(1);
+    expect(mocks.info).toHaveBeenCalledTimes(1);
+
+    // Unmount BEFORE either promise resolves
+    wrapper.unmount();
+
+    const lateUnlisten = vi.fn();
+    listenDef.resolve(lateUnlisten);
+    infoDef.resolve(makeInfo({ running: true }));
+    await flushPromises();
+
+    // Unlisten must be called immediately when listenDef resolves after unmount
+    expect(lateUnlisten).toHaveBeenCalledTimes(1);
+    // Late infoDef must be dropped: no follow-up disk, listDevices, or status calls, no state write
+    expect(api.info.value).toBeNull();
+    expect(mocks.disk).not.toHaveBeenCalled();
+    expect(mocks.listDevices).not.toHaveBeenCalled();
+    expect(mocks.request).not.toHaveBeenCalled();
+
+    // No disk poll timer left behind
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(mocks.disk).not.toHaveBeenCalled();
+  });
+
+  it('handles real Rust error codes from status (agent_missing, agent_too_old, not_running after logout, io_error)', async () => {
+    const { wrapper, api } = mountConsumer();
+    await flushPromises();
+    expect(api.state.value).toBe('synced');
+
+    // Disconnected followed by not_running due to `qspace-agent logout` -> re-reads info -> not_connected
+    mocks.request.mockRejectedValueOnce(new DesktopError('not_running', 'qspace-agent service is not running'));
+    mocks.info.mockResolvedValueOnce(makeInfo({ configured: true, signed_in: false, running: false }));
+    eventHandler!({ type: 'disconnected' });
+    await flushPromises();
+    expect(api.state.value).toBe('not_connected');
+
+    // Back to running, then status fails with agent_missing
+    mocks.info.mockResolvedValueOnce(makeInfo({ running: true }));
+    mocks.request.mockRejectedValueOnce(new DesktopError('agent_missing', 'binary not found'));
+    await api.refresh();
+    expect(api.state.value).toBe('agent_missing');
+
+    // Status fails with agent_too_old
+    mocks.info.mockResolvedValueOnce(makeInfo({ running: true }));
+    mocks.request.mockRejectedValueOnce(new DesktopError('agent_too_old', 'old version'));
+    await api.refresh();
+    expect(api.state.value).toBe('agent_too_old');
+
+    // Status fails with io_error -> service_stopped
+    mocks.info.mockResolvedValueOnce(makeInfo({ running: true }));
+    mocks.request.mockRejectedValueOnce(new DesktopError('io_error', 'broken pipe'));
+    await api.refresh();
+    expect(api.state.value).toBe('service_stopped');
 
     wrapper.unmount();
   });
@@ -419,17 +722,15 @@ describe('useLocalNode', () => {
 
     // Disconnected clears stale status and re-reads from status
     mocks.request.mockClear();
-    let resolveStatusAfterDisconnect!: (s: AgentStatusPayload) => void;
-    mocks.request.mockImplementationOnce(
-      () => new Promise<AgentStatusPayload>((resolve) => { resolveStatusAfterDisconnect = resolve; }),
-    );
+    const afterDisconnect = deferred<AgentStatusPayload>();
+    mocks.request.mockImplementationOnce(() => afterDisconnect.promise);
 
     eventHandler!({ type: 'disconnected' });
     // Immediately does NOT show stale synced state as live
     expect(api.state.value).toBe('service_stopped');
     expect(mocks.request).toHaveBeenCalledWith('status');
 
-    resolveStatusAfterDisconnect(makeStatus({
+    afterDisconnect.resolve(makeStatus({
       paused: true,
       pause: { id: 'p-after', code: 'root_empty', restorable: true },
     }));

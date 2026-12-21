@@ -57,13 +57,30 @@ export function setToken(token: string, role = 'user', accessMode = 'user', user
       accessMode,
     }));
   }
+  notifyAuthChanged();
 }
 
 const authClearHooks = new Set<() => void>();
+const authChangeHooks = new Set<() => void>();
+
+function notifyAuthChanged() {
+  for (const hook of authChangeHooks) {
+    try {
+      hook();
+    } catch {
+      // ignore listener errors during auth transitions
+    }
+  }
+}
 
 export function onAuthCleared(fn: () => void): () => void {
   authClearHooks.add(fn);
   return () => authClearHooks.delete(fn);
+}
+
+export function onAuthChanged(fn: () => void): () => void {
+  authChangeHooks.add(fn);
+  return () => authChangeHooks.delete(fn);
 }
 
 export function clearToken() {
@@ -81,6 +98,7 @@ export function clearToken() {
       // ignore cleanup errors during logout
     }
   }
+  notifyAuthChanged();
 }
 
 export function getCurrentUser(): CurrentUser | null {

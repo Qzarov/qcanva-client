@@ -15,7 +15,7 @@ vi.mock('@tauri-apps/api/event', () => ({
   listen: tauriMocks.listen,
 }));
 
-import { bridge, isDesktop, toDesktopError } from './bridge';
+import { bridge, isDesktop, isStorageControlEnabled, toDesktopError } from './bridge';
 import { DesktopError } from './types';
 
 function setTauriDesktop(enabled: boolean) {
@@ -35,14 +35,27 @@ describe('desktop bridge', () => {
 
   afterEach(() => {
     setTauriDesktop(false);
+    delete (window as unknown as Record<string, unknown>).Capacitor;
+    vi.unstubAllEnvs();
   });
 
-  it('detects desktop only when __TAURI_INTERNALS__ is present on window', () => {
+  it('detects desktop only when __TAURI_INTERNALS__ is present on window and stays false on Capacitor', () => {
+    expect(isDesktop()).toBe(false);
+    (window as unknown as Record<string, unknown>).Capacitor = { isNativePlatform: () => true };
     expect(isDesktop()).toBe(false);
     setTauriDesktop(true);
     expect(isDesktop()).toBe(true);
     setTauriDesktop(false);
     expect(isDesktop()).toBe(false);
+  });
+
+  it('reads VITE_QSPACE_STORAGE_CONTROL_ENABLED flag strictly as "1"', () => {
+    vi.stubEnv('VITE_QSPACE_STORAGE_CONTROL_ENABLED', '');
+    expect(isStorageControlEnabled()).toBe(false);
+    vi.stubEnv('VITE_QSPACE_STORAGE_CONTROL_ENABLED', '0');
+    expect(isStorageControlEnabled()).toBe(false);
+    vi.stubEnv('VITE_QSPACE_STORAGE_CONTROL_ENABLED', '1');
+    expect(isStorageControlEnabled()).toBe(true);
   });
 
   it('never invokes Tauri commands or event listeners outside desktop', async () => {

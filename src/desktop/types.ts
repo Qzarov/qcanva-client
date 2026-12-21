@@ -74,6 +74,8 @@ export interface DesktopPauseInfo {
   of?: number;
 }
 
+export type LocalNodeOwnership = 'own' | 'other' | 'unknown';
+
 export type LocalNodeState =
   | 'unavailable'
   | 'agent_missing'

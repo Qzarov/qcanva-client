@@ -11,7 +11,7 @@ describe('desktopStartRedirect', () => {
   });
 
   it('leaves /s/:token, /register, login and other routes alone', () => {
-    for (const name of ['shared', 'register', 'login', 'dashboard', 'home', 'files', 'drive']) {
+    for (const name of ['shared-link', 'shared', 'register', 'login', 'dashboard', 'home', 'files', 'drive']) {
       expect(desktopStartRedirect({ name }, false)).toBeUndefined();
       expect(desktopStartRedirect({ name }, true)).toBeUndefined();
     }
