@@ -922,7 +922,7 @@ onBeforeUnmount(() => {
                 <div class="device-body">
                   <div class="device-name-row">
                     <h3 class="device-name">{{ device.name }}</h3>
-                    <span v-if="isLoggedOutDevice(device)" class="device-gone-badge" data-device-disconnected>{{ t('cupDisconnected') }}</span>
+                    <span v-if="storageControlOn && isLoggedOutDevice(device)" class="device-gone-badge" data-device-disconnected>{{ t('cupDisconnected') }}</span>
                     <span v-if="thisNodeId && device.id === thisNodeId" class="device-this-badge" data-this-device>
                       {{ t('phoneThisDevice') }}
                     </span>
