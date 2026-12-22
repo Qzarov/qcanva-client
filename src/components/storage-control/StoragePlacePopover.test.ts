@@ -11,9 +11,9 @@ const row = (kind: 'folder' | 'album'): StorageRow => ({
   id: `${kind}:x`, kind, name: 'X', ownerName: null, files: 4, bytes: 208, unsafe: false,
   places: { hub: place({ mode: null }), pc: place(), nas: place() },
 });
-const sp = (id: string): StoragePlace => ({ id, kind: 'pc', name: id, online: true, isThisDevice: id === 'pc', policyKnown: true, supportsSubscriptions: true, materializedBytes: null, progress: null, device: null });
-function mountPop(kind: 'folder' | 'album', placeId: string, isThis: boolean) {
-  return mount(StoragePlacePopover, { props: { row: row(kind), place: sp(placeId), freeBytes: 1e9, ownership: 'own', isThisComputer: isThis } });
+const sp = (id: string, kind = 'pc'): StoragePlace => ({ id, kind: kind as StoragePlace['kind'], name: id, online: true, isThisDevice: id === 'pc', policyKnown: true, supportsSubscriptions: true, materializedBytes: null, progress: null, device: null });
+function mountPop(kind: 'folder' | 'album', placeId: string, isThis: boolean, devKind = 'pc') {
+  return mount(StoragePlacePopover, { props: { row: row(kind), place: sp(placeId, devKind), freeBytes: 1e9, ownership: 'own', isThisComputer: isThis } });
 }
 
 describe('StoragePlacePopover: honest words about the space (service moves files to its trash for 30 days)', () => {
@@ -26,6 +26,16 @@ describe('StoragePlacePopover: honest words about the space (service moves files
       expect(w.get(`[data-opt-note="${mode}"]`).text()).toContain('через 30 дней');
     }
     expect(w.text()).not.toContain('Освободит');
+  });
+
+  it('any other computer says «Уберёт … с компьютера» too, a phone «с устройства»; never «Освободит»', () => {
+    const nas = mountPop('folder', 'nas', false);
+    expect(nas.get('[data-opt-hint="on_demand"]').text()).toContain('Уберёт 208 B с компьютера');
+    expect(nas.get('[data-opt-note="none"]').text()).toContain('через 30 дней');
+    const phone = mountPop('folder', 'nas', false, 'phone');
+    expect(phone.get('[data-opt-hint="on_demand"]').text()).toContain('Уберёт 208 B с устройства');
+    expect(phone.find('[data-opt-note="on_demand"]').exists()).toBe(true);
+    expect(nas.text() + phone.text()).not.toContain('Освободит');
   });
 
   it('an album says nothing about freed space, on any device', () => {

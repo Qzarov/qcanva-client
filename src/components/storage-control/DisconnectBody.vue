@@ -17,11 +17,11 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.va
   <div class="dlg" data-pc-disconnect-dialog>
     <h2 class="dlg-h">{{ t('qcPcDisconnectTitle') }}</h2>
     <p class="dlg-t">{{ t('qcPcDisconnectText').replace('{root}', root ?? '') }}</p>
-    <p v-if="warn.onlyHere.value" class="dlg-w" role="alert" data-pc-disconnect-only-here>{{ warn.text() }}</p>
+    <p v-if="warn.risky()" class="dlg-w" role="alert" data-pc-disconnect-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
     <div class="dlg-a">
       <button ref="cancelBtn" type="button" class="btn" data-pc-disconnect-cancel @click="emit('cancel')">{{ t('qcConfirmCancel') }}</button>
       <button type="button" class="btn primary" data-pc-disconnect-go :disabled="warn.checking.value" @click="emit('go')">
-        {{ warn.onlyHere.value ? t('dskDisconnectAnyway') : t('qcPcDisconnectGo') }}
+        {{ warn.risky() ? t('dskDisconnectAnyway') : t('qcPcDisconnectGo') }}
       </button>
     </div>
   </div>

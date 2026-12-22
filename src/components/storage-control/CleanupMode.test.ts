@@ -119,11 +119,12 @@ describe('CleanupMode', () => {
     expect(h.setCleanup).toHaveBeenCalledWith(0);
   });
 
-  it('bar: not shown for a service of another account or of unknown owner', () => {
-    for (const o of ['other', 'unknown']) {
-      node.current = makeNode({ cleanupUntil: ref(Date.parse('2026-12-22T10:15:00Z')), ownership: ref(o) });
-      expect(mount(CleanupMode, { props: { part: 'bar' } }).find('[data-cleanup-bar]').exists()).toBe(false);
-    }
+  it('bar: not shown for a service of another account, shown while the owner is unknown', () => {
+    node.current = makeNode({ cleanupUntil: ref(Date.parse('2026-12-22T10:15:00Z')), ownership: ref('other') });
+    expect(mount(CleanupMode, { props: { part: 'bar' } }).find('[data-cleanup-bar]').exists()).toBe(false);
+    // owner not known yet: the warning is not hidden
+    node.current = makeNode({ cleanupUntil: ref(Date.parse('2026-12-22T10:15:00Z')), ownership: ref('unknown') });
+    expect(mount(CleanupMode, { props: { part: 'bar' } }).find('[data-cleanup-bar]').exists()).toBe(true);
   });
 
   it('bar: hours format, and it disappears when the time is up', async () => {

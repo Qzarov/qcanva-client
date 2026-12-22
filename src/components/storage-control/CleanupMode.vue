@@ -93,7 +93,7 @@ function confirmOn() {
 </script>
 
 <template>
-  <div v-if="props.part === 'bar' && active && node.ownership.value === 'own'" class="bar" role="status" data-cleanup-bar>
+  <div v-if="props.part === 'bar' && active && node.ownership.value !== 'other'" class="bar" role="status" data-cleanup-bar>
     <Siren :size="20" aria-hidden="true" class="bar-mark" />
     <div class="bar-text">
       <strong data-cleanup-countdown-line>{{ t('qcClBar').replace('{time}', countdown) }}</strong>

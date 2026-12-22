@@ -5,7 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
-  getSafety: vi.fn(),
+  getSafety: vi.fn(), getStorageMap: vi.fn(),
   service: vi.fn(), request: vi.fn(), openFolder: vi.fn(), autostartGet: vi.fn(), autostartSet: vi.fn(),
   logout: vi.fn(), refresh: vi.fn(), resumeConfirmed: vi.fn(), restoreMissing: vi.fn(), setCleanup: vi.fn(),
 }));
@@ -18,7 +18,7 @@ vi.mock('../../desktop/bridge', () => ({
     restoreMissing: h.restoreMissing, setCleanup: h.setCleanup,
   },
 }));
-vi.mock('../../api/drive', async (orig) => ({ ...(await orig<typeof import('../../api/drive')>()), driveApi: { getSafety: h.getSafety } }));
+vi.mock('../../api/drive', async (orig) => ({ ...(await orig<typeof import('../../api/drive')>()), driveApi: { getSafety: h.getSafety, getStorageMap: h.getStorageMap } }));
 vi.mock('../../desktop/useLocalNode', () => ({ useLocalNode: () => node.current }));
 vi.mock('../../desktop/ConnectComputerDialog.vue', () => ({ default: { emits: ['close'], template: '<div data-connect-dialog-stub />' } }));
 
@@ -54,6 +54,7 @@ describe('ThisComputerPanel: connecting this computer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     h.getSafety.mockResolvedValue({ notOnHub: { devices: [] } });
+    h.getStorageMap.mockRejectedValue(new Error('no map'));
     useI18n().setLocale('ru');
     document.body.innerHTML = '';
     h.autostartGet.mockResolvedValue(true);
@@ -240,8 +241,19 @@ describe('ThisComputerPanel', () => {
     expect(h.logout).toHaveBeenCalledTimes(1);
   });
 
-  it('disconnect: nothing only-here, or the summary unavailable: no warning, normal button', async () => {
-    h.getSafety.mockRejectedValue(new Error('404'));
+  it('disconnect: both sources failed: «Не удалось проверить…» and «Отключить всё равно»', async () => {
+    h.getSafety.mockRejectedValue(new Error('500'));
+    const w = mountPanel();
+    await w.find('[data-pc-menu-btn]').trigger('click');
+    await w.find('[data-pc-disconnect]').trigger('click');
+    await flushPromises();
+    expect(w.get('[data-pc-disconnect-only-here]').text()).toContain('Не удалось проверить, есть ли файлы только на этом компьютере');
+    expect(w.get('[data-pc-disconnect-go]').text()).toBe('Отключить всё равно');
+    expect(w.get('[data-pc-disconnect-go]').attributes('disabled')).toBeUndefined();
+  });
+
+  it('disconnect: nothing only-here (map says 0): no warning, normal button', async () => {
+    h.getStorageMap.mockResolvedValue({ folders: [{ folderId: 'a', devices: [{ nodeId: 'pc', files: 1, bytes: 1, onlyHereFiles: 0 }] }], albums: [] });
     const w = mountPanel();
     await w.find('[data-pc-menu-btn]').trigger('click');
     await w.find('[data-pc-disconnect]').trigger('click');

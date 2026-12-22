@@ -4,7 +4,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach } from 'vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ logout: vi.fn(), push: vi.fn(), desktop: true, getSafety: vi.fn() }));
+const h = vi.hoisted(() => ({ logout: vi.fn(), push: vi.fn(), desktop: true, getSafety: vi.fn(), getStorageMap: vi.fn() }));
 const node = vi.hoisted(() => ({ current: null as any }));
 const route = vi.hoisted(() => ({ current: null as any }));
 
@@ -13,7 +13,7 @@ vi.mock('./bridge', () => ({
   isStorageControlEnabled: () => true,
   bridge: { logout: h.logout },
 }));
-vi.mock('../api/drive', async (orig) => ({ ...(await orig<typeof import('../api/drive')>()), driveApi: { getSafety: h.getSafety } }));
+vi.mock('../api/drive', async (orig) => ({ ...(await orig<typeof import('../api/drive')>()), driveApi: { getSafety: h.getSafety, getStorageMap: h.getStorageMap } }));
 vi.mock('./useLocalNode', () => ({ useLocalNode: () => node.current }));
 vi.mock('vue-router', () => ({ useRoute: () => route.current, useRouter: () => ({ push: h.push }) }));
 
@@ -51,6 +51,7 @@ describe('DesktopShellHost', () => {
     h.desktop = true;
     signIn();
     h.getSafety.mockResolvedValue({ notOnHub: { devices: [] } });
+    h.getStorageMap.mockRejectedValue(new Error('no map'));
     node.current = { state: ref('not_connected'), infoLoaded: ref(true), ownership: ref('own'), nodeId: ref('n1') };
     route.current = reactive({ name: 'home', path: '/home' });
     __resetLogoutInterceptForTests();
@@ -338,6 +339,51 @@ describe('DesktopShellHost', () => {
       expect(dlg.get('[data-logout-only-here]').text()).toContain('3 файла (2 KB) есть только на этом компьютере');
       expect(dlg.get('[data-logout-only-here]').text()).toContain('дождаться');
       expect(dlg.get('[data-logout-stop]').text()).toBe('Отключить всё равно');
+    });
+
+    it('storage map first: onlyHereFiles of this node are counted (no size), the safety summary is not asked', async () => {
+      h.getStorageMap.mockResolvedValue({ folders: [
+        { folderId: 'a', devices: [{ nodeId: 'n1', files: 5, bytes: 1, onlyHereFiles: 2 }, { nodeId: 'x', files: 5, bytes: 1, onlyHereFiles: 9 }] },
+        { folderId: null, devices: [{ nodeId: 'n1', files: 1, bytes: 1, onlyHereFiles: 1 }] },
+      ], albums: [] });
+      h.getSafety.mockResolvedValue({ notOnHub: { devices: [{ nodeId: 'n1', files: 40, bytes: 1 }] } });
+      const w = mountHost();
+      interceptLogout(vi.fn());
+      await flushPromises();
+      expect(w.get('[data-logout-only-here]').text()).toContain('3 файла есть только на этом компьютере');
+      expect(h.getSafety).not.toHaveBeenCalled();
+      expect(w.get('[data-logout-stop]').text()).toBe('Отключить всё равно');
+    });
+
+    it('both sources fail: says it could not check and offers «Отключить всё равно» (never silent)', async () => {
+      h.getSafety.mockRejectedValue(new Error('500'));
+      const w = mountHost();
+      interceptLogout(vi.fn());
+      await flushPromises();
+      const warn = w.get('[data-logout-only-here]');
+      expect(warn.text()).toContain('Не удалось проверить, есть ли файлы только на этом компьютере');
+      expect(warn.attributes('data-unknown')).toBe('true');
+      expect(w.get('[data-logout-stop]').text()).toBe('Отключить всё равно');
+      expect(w.get('[data-logout-stop]').attributes('disabled')).toBeUndefined();
+    });
+
+    it('a summary that hangs is given up after 10 s; the button is never blocked for good', async () => {
+      vi.useFakeTimers();
+      try {
+        h.getSafety.mockReturnValue(new Promise(() => undefined));
+        h.getStorageMap.mockReturnValue(new Promise(() => undefined));
+        const w = mountHost();
+        interceptLogout(vi.fn());
+        await flushPromises();
+        expect(w.get('[data-logout-stop]').attributes('disabled')).toBeDefined();
+        await vi.advanceTimersByTimeAsync(10_000);
+        await flushPromises();
+        expect(w.get('[data-logout-only-here]').attributes('data-unknown')).toBe('true');
+        expect(w.get('[data-logout-stop]').attributes('disabled')).toBeUndefined();
+        expect(w.get('[data-logout-stop]').text()).toBe('Отключить всё равно');
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('stacks the three buttons with the main action first', async () => {

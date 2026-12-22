@@ -80,12 +80,15 @@ const options = computed<Option[]>(() => {
     } else if (isAlbum) {
       // The service does not remove album files at all: no word about freed space.
       hint = t(mode === 'on_demand' ? 'qcOptAlbumOnDemand' : 'qcOptHiddenHint');
-    } else if (releases && haveBytes.value > 0 && props.isThisComputer) {
-      // The service moves them to its own trash on the same disk for 30 days: not freed at once.
-      hint = t(mode === 'on_demand' ? 'qcOptOnDemandRemoves' : 'qcOptHiddenRemoves').replace('{size}', formatBytes(haveBytes.value));
-      note = t('qcOptTrashNote');
     } else if (releases && haveBytes.value > 0) {
-      hint = t(mode === 'on_demand' ? 'qcOptOnDemandFrees' : 'qcOptHiddenFrees').replace('{size}', formatBytes(haveBytes.value));
+      // Every device that runs the service moves evicted files to its own trash on the same disk for 30 days:
+      // not freed at once. A phone agent is not known to differ, so the cautious wording is used for it too.
+      const computer = props.isThisComputer || props.place.kind === 'pc' || props.place.kind === 'home';
+      const key = mode === 'on_demand'
+        ? (computer ? 'qcOptOnDemandRemoves' : 'qcOptOnDemandRemovesDev')
+        : (computer ? 'qcOptHiddenRemoves' : 'qcOptHiddenRemovesDev');
+      hint = t(key).replace('{size}', formatBytes(haveBytes.value));
+      note = t('qcOptTrashNote');
     } else {
       hint = t(mode === 'on_demand' ? 'qcOptOnDemandHint' : 'qcOptHiddenHint');
     }

@@ -44,11 +44,11 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => keepBtn.valu
     <div class="dlg" data-logout-sync>
       <h2 class="dlg-h">{{ t('dskLogoutTitle') }}</h2>
       <p class="dlg-t">{{ stopped ? t('dskLogoutTextStopped') : t('dskLogoutText') }}</p>
-      <p v-if="warn.onlyHere.value" class="warn" role="alert" data-logout-only-here>{{ warn.text() }}</p>
+      <p v-if="warn.risky()" class="warn" role="alert" data-logout-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
       <p v-if="error" class="err" role="alert" data-logout-error>{{ error }}</p>
       <div class="dlg-a">
         <button type="button" class="btn primary" data-logout-stop :disabled="busy || warn.checking.value" :aria-busy="busy" @click="stopAndSignOut">
-          {{ busy ? t('dskLogoutStopping') : warn.onlyHere.value ? t('dskDisconnectAnyway') : t('dskLogoutStop') }}
+          {{ busy ? t('dskLogoutStopping') : warn.risky() ? t('dskDisconnectAnyway') : t('dskLogoutStop') }}
         </button>
         <button ref="keepBtn" type="button" class="btn" data-logout-keep :disabled="busy" @click="emit('done')">{{ t('dskLogoutKeep') }}</button>
         <button type="button" class="btn" data-logout-cancel :disabled="busy" @click="emit('cancel')">{{ t('qcConfirmCancel') }}</button>
