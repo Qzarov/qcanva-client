@@ -25,8 +25,9 @@
         <router-link :to="buildResourcePath('interactive-template', snapshot.id)" data-testid="wl-open-edit">{{ t('wlOpenForEdit') }}</router-link>
       </div>
     </template>
-    <template v-if="showSave" #topbar-actions>
-      <SaveSharedControl :target="saveTarget" :viewer-state="viewerState" variant="wishlist" />
+    <template #topbar-actions>
+      <SaveSharedControl v-if="showSave" :target="saveTarget" :viewer-state="viewerState" variant="wishlist" />
+      <NotificationBell />
     </template>
   </WishlistBoard>
 </template>
@@ -47,6 +48,7 @@ import { useWishlistGuestActions } from '../composables/useWishlistGuestActions'
 import { toBoardItems, type BoardItem } from '../utils/wishlistBoard';
 import { buildResourcePath } from '../navigation/resourceUrls';
 import SaveSharedControl from '../components/sharing/SaveSharedControl.vue';
+import NotificationBell from '../components/notifications/NotificationBell.vue';
 import { isSharedMountsEnabled } from '../sharing/sharedMountsFlag';
 import type { SaveSharedTarget } from '../sharing/useSaveShared';
 
