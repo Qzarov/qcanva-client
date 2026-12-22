@@ -102,7 +102,7 @@ export interface StorageQuota {
   totalBytes: number | null;
   planName: string;
   /** The hub counts the quota by its own bytes (`features.bytesQuota`): the label says «на Q Hub». */
-  onHub?: boolean;
+  onHub: boolean;
 }
 
 export interface SetModeOptions {
@@ -152,6 +152,7 @@ export function extractQuota(info: UserPlanInfo | null): StorageQuota | null {
     limitBytes: limit,
     totalBytes: typeof total === 'number' && Number.isFinite(total) && total >= 0 ? total : null,
     planName: info!.plan!.name,
+    onHub: false, // set from features.bytesQuota by the hook's `quota`
   };
 }
 

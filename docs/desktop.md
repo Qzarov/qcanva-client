@@ -154,6 +154,7 @@ sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appi
   ```bash
   npm run desktop:build
   ```
+- Тариф на Q Hub (P5b, поля по спеке; сторона хаба — Task 11): ответы тарифов (`GET /plans/mine`, `GET /plans/users/:id`, отчёт аналитики `usage`) несут `usage.storageBasis: 'hub' | 'legacy'` рядом с `storageBytes`; нет поля — `legacy`, подписи прежние. При `hub` в панели настроек и админских панелях пишется «на Q Hub» (`planStorageOnHub`, `planOnHubSuffix`). `usage.totalBytes` (байты по различным хешам живых файлов) даёт вторую строку «всего у вас … на всех устройствах» (`qcTotalAllDevices`) только когда это число. Q Control берёт признак из `features.bytesQuota` карты хранения (`quota.onHub`), текст строки — `src/storage-control/quotaText.ts`.
 - Проверка Rust-части и тестов (на ноутбуке с ограниченной памятью использовать `-j 3` и не запускать параллельно с `npm run build`):
   ```bash
   cargo test --manifest-path src-tauri/Cargo.toml -j 3

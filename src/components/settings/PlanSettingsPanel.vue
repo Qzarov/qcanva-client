@@ -26,16 +26,15 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { formatFileSize } from '../../api/drive';
 import { plansApi, type UserPlanInfo } from '../../api/plans';
 import { useI18n } from '../../composables/useI18n';
-import { useBytesQuotaFeature } from '../../storage-control/useBytesQuotaFeature';
 
 const { t, locale } = useI18n();
 const STATUS_KEYS = { active: 'planStatusActive', suspended: 'planStatusSuspended', revoked: 'planStatusRevoked', replaced: 'planStatusReplaced', expired: 'planStatusExpired' } as const;
 const info = ref<UserPlanInfo | null>(null);
-const onHub = useBytesQuotaFeature();
+const onHub = computed(() => info.value?.usage.storageBasis === 'hub');
 const formatDay = (iso: string) => new Date(iso).toLocaleDateString(locale.value === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' });
 const percent = (used: number, limit: number) => `${limit > 0 ? Math.min(100, (used / limit) * 100) : 100}%`;
 onMounted(() => { plansApi.mine().then((data) => { info.value = data; }).catch(() => undefined); });

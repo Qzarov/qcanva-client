@@ -60,7 +60,7 @@ function setData(extraDevices = 0) {
     row('folder:photo', 'Photos', { hub: place({ mode: null, haveFiles: 0, haveBytes: 0, state: 'hidden' }), pc: place({ onlyHereFiles: 10 }), home: away(), phone: away(), ...others }, { unsafe: true }),
     row('album:trip', 'Trip', { hub: place({ mode: null }), pc: away(), home: away(), phone: away(), ...others }, { kind: 'album', bytes: 8 * GB }),
   ]);
-  sc.quota = ref({ hubBytes: 5 * GB, limitBytes: 50 * GB, totalBytes: null, planName: 'Free' });
+  sc.quota = ref({ hubBytes: 5 * GB, limitBytes: 50 * GB, totalBytes: null, planName: 'Free', onHub: false });
   sc.loading = ref(false);
   sc.error = ref(null);
 }

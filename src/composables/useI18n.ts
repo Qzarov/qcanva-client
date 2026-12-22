@@ -2207,7 +2207,7 @@ export const messages = {
     qcCellLabel: '{row}, {place}: {state}',
     qcQuotaUsed: 'Used {used} of {limit}',
     qcHubUsed: 'On Q Hub: {used} of {limit} used',
-    qcTotalAllDevices: 'you have {size} in total across all devices',
+    qcTotalAllDevices: '{size} in total across all your devices',
     planStorageOnHub: 'Storage on Q Hub',
     planOnHubSuffix: 'on Q Hub',
     qcPopTitle: '{row}, {place}',

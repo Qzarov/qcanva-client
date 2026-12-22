@@ -31,7 +31,7 @@ const RouterLinkStub = { props: ['to'], template: '<a :href="to"><slot /></a>' }
 const mounted: Array<ReturnType<typeof mount>> = [];
 function mountHive(over: Record<string, unknown> = {}) {
   const w = mount(StorageHive, {
-    props: { rows: baseRows(), places, quota: { hubBytes: 5 * GB, limitBytes: 50 * GB, totalBytes: null, planName: 'Free' }, thisId: 'pc', ownership: 'own', freeBytes: 400 * GB, ...over },
+    props: { rows: baseRows(), places, quota: { hubBytes: 5 * GB, limitBytes: 50 * GB, totalBytes: null, planName: 'Free', onHub: false }, thisId: 'pc', ownership: 'own', freeBytes: 400 * GB, ...over },
     attachTo: document.body,
     global: { stubs: { RouterLink: RouterLinkStub } },
   });
@@ -61,6 +61,14 @@ function asDesktop(on: boolean) {
   if (on) (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
   else delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 }
+
+describe('StorageHive hub label', () => {
+  it('hub_cell_says_na_q_hub_when_the_bytes_quota_is_on', () => {
+    useI18n().setLocale('ru');
+    const w = mountHive({ quota: { hubBytes: 5 * GB, limitBytes: 50 * GB, totalBytes: null, planName: 'Free', onHub: true } });
+    expect(w.find('[data-hive-cell="hub"] [data-cell-sub]').text()).toBe('На Q Hub занято 5 GB из 50 GB');
+  });
+});
 
 describe('StorageHive', () => {
   const { setLocale } = useI18n();

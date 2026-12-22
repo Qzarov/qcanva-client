@@ -10,7 +10,7 @@ import type { StoragePlace, StorageQuota } from '../../storage-control/useStorag
 const GB = 1024 ** 3;
 const hub = { id: 'hub', kind: 'hub', name: 'Q Hub', online: true, isThisDevice: false, policyKnown: true, supportsSubscriptions: true, materializedBytes: null, progress: null, device: null } as unknown as StoragePlace;
 const pc = { ...hub, id: 'pc', kind: 'pc', name: 'PC' } as unknown as StoragePlace;
-const quota = (over: Partial<StorageQuota> = {}): StorageQuota => ({ hubBytes: 5 * GB, limitBytes: 50 * GB, totalBytes: null, planName: 'Pro', ...over });
+const quota = (over: Partial<StorageQuota> = {}): StorageQuota => ({ hubBytes: 5 * GB, limitBytes: 50 * GB, totalBytes: null, planName: 'Pro', onHub: false, ...over });
 const table = (q: StorageQuota) => mount(StorageTable, { props: { rows: [], places: [hub, pc], quota: q, thisId: 'pc' }, attachTo: document.body });
 
 describe('quota lines in Q Control', () => {
@@ -20,7 +20,7 @@ describe('quota lines in Q Control', () => {
       const q = quota({ totalBytes: 12 * GB, onHub: true });
       const w = table(q);
       expect(w.get('[data-quota]').text()).toContain('Q Hub');
-      expect(w.get('[data-quota-total]').text()).toContain(lang === 'ru' ? 'на всех устройствах' : 'across all devices');
+      expect(w.get('[data-quota-total]').text()).toContain(lang === 'ru' ? 'на всех устройствах' : 'across all your devices');
       const p = mount(DevicePopover, { props: { place: hub, quota: q } });
       expect(p.get('[data-dp-quota]').text()).toContain('Q Hub');
       expect(p.get('[data-dp-quota-total]').text()).toContain('12');

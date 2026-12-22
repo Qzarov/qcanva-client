@@ -36,6 +36,9 @@ export interface PlanGrant {
   events: Array<{ action: GrantAction; actorName: string | null; note: string; at: string }>;
 }
 
+/** What `usage.storageBytes` counts. A missing field is read as 'legacy' (an old hub). */
+export type StorageBasis = 'hub' | 'legacy';
+
 export interface UserPlanInfo {
   plan: (Plan & { grantId: string | null; endsAt: string | null }) | null;
   usage: {
@@ -44,6 +47,8 @@ export interface UserPlanInfo {
     storageBytes: number;
     /** P5b: from spec 6.6; hub side pending (Task 11). All distinct-hash bytes of live files; absent on an old hub. */
     totalBytes?: number;
+    /** P5b: from spec; hub side pending (Task 11). 'hub': storageBytes counts bytes on Q Hub. Absent means 'legacy'. */
+    storageBasis?: StorageBasis;
   };
   history: PlanGrant[];
 }
@@ -72,7 +77,7 @@ export interface PlanAnalytics {
   users: { total: number; active7: number; active30: number; signups: Array<{ day: string; count: number }> };
   plans: Array<{ planId: string; name: string; users: number; payingUsers: number; monthlyCents: number; storageBytes: number; resources: number }>;
   revenue: { monthlyCents: number; series: Array<{ day: string; monthlyCents: number }> };
-  usage: { storageBytes: number; resources: number; topByStorage: AnalyticsPerson[]; topByResources: AnalyticsPerson[]; atLimit: AnalyticsPerson[]; atLimitCount: number };
+  usage: { storageBytes: number; /* P5b: from spec; hub side pending (Task 11) */ storageBasis?: StorageBasis; resources: number; topByStorage: AnalyticsPerson[]; topByResources: AnalyticsPerson[]; atLimit: AnalyticsPerson[]; atLimitCount: number };
   content: { series: Array<{ day: string; canvases: number; documents: number; html: number; templates: number; files: number; spaces: number }> };
 }
 

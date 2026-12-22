@@ -67,7 +67,7 @@ function setData() {
     }, { unsafe: true }),
     row('root_files', 'x', { hub: place({ mode: null }), pc: place({ mode: 'on_demand', state: 'on_demand', haveFiles: 0, haveBytes: 0 }), home: place() }, { kind: 'root_files' }),
   ]);
-  sc.quota = ref({ hubBytes: 5 * GB, limitBytes: 50 * GB, totalBytes: null, planName: 'Free' });
+  sc.quota = ref({ hubBytes: 5 * GB, limitBytes: 50 * GB, totalBytes: null, planName: 'Free', onHub: false });
   sc.loading = ref(false);
   sc.error = ref(null);
 }

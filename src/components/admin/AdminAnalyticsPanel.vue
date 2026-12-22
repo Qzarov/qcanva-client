@@ -74,8 +74,8 @@
               <tr>
                 <th>{{ t('adminColName') }}</th>
                 <th>{{ t('planName') }}</th>
+                <th>{{ t('planResources') }}</th>
                 <th>{{ t(onHub ? 'planStorageOnHub' : 'planStorage') }}</th>
-                <th>{{ t('planStorage') }}</th>
               </tr>
             </thead>
             <tbody>
@@ -98,7 +98,6 @@ import { computed, ref, watch } from 'vue';
 import { formatFileSize } from '../../api/drive';
 import { formatPrice, plansApi, type PlanAnalytics } from '../../api/plans';
 import { useI18n } from '../../composables/useI18n';
-import { useBytesQuotaFeature } from '../../storage-control/useBytesQuotaFeature';
 import AdminBarChart from './AdminBarChart.vue';
 
 const RANGES = [7, 30, 90] as const;
@@ -106,7 +105,7 @@ const { t } = useI18n();
 const days = ref<number>(30);
 const report = ref<PlanAnalytics | null>(null);
 const failed = ref(false);
-const onHub = useBytesQuotaFeature();
+const onHub = computed(() => report.value?.usage.storageBasis === 'hub');
 
 watch(days, async (value) => {
   try {
