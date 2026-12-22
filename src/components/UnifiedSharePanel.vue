@@ -10,7 +10,13 @@
     :show-grabber="false"
     :close-on-escape="false"
     class="usp-panel"
-    :class="{ 'usp-panel--has-footer': Boolean(state && state.capabilities.canSaveAsAlbum) }"
+    :class="{
+      'usp-panel--has-footer': Boolean(state && state.capabilities.canSaveAsAlbum),
+      'usp-panel--keyboard-open': isKeyboardOpen,
+      'usp-panel--accounts-tab': isMobileLayout && activeTab === 1,
+    }"
+    :style="mobileKeyboardStyle"
+    :data-keyboard-open="isKeyboardOpen ? 'true' : undefined"
     data-testid="unified-share-panel"
     tabindex="-1"
     @close="handleClose"
@@ -141,7 +147,7 @@
                   @keydown.left.prevent="selectMobileTab(0)"
                   @keydown.right.prevent="selectMobileTab(1)"
                 >
-                  <span class="usp-tab-label">{{ t('shareTabLink') }}</span>
+                  <span class="usp-tab-label">{{ isMobileLayout ? mobileLinkTabLabel : t('shareTabLink') }}</span>
                   <span
                     v-if="publicLinkEnabled"
                     class="usp-tab-dot"
@@ -249,8 +255,33 @@
 
                     <!-- Link controls when public link is ON -->
                     <div v-else class="usp-link-settings" data-testid="usp-link-settings">
+                      <div v-if="isMobileLayout && state.capabilities.canEditLink" class="usp-mobile-role-chips" role="group" :aria-label="t('shareLinkRoleLabel')" data-testid="usp-mobile-link-role-chips">
+                        <button
+                          type="button"
+                          class="usp-role-chip"
+                          :class="{ 'usp-role-chip--active': state.link.role === 'viewer' }"
+                          :aria-pressed="state.link.role === 'viewer'"
+                          :disabled="busy"
+                          data-testid="usp-link-role-chip-viewer"
+                          @click="onChangeLinkRole('viewer')"
+                        >
+                          {{ compactRoleLabel('viewer') }}
+                        </button>
+                        <button
+                          type="button"
+                          class="usp-role-chip"
+                          :class="{ 'usp-role-chip--active': state.link.role === 'editor' }"
+                          :aria-pressed="state.link.role === 'editor'"
+                          :disabled="busy"
+                          data-testid="usp-link-role-chip-editor"
+                          @click="onChangeLinkRole('editor')"
+                        >
+                          {{ compactRoleLabel('editor') }}
+                        </button>
+                      </div>
+
                       <div class="usp-controls-grid">
-                        <div v-if="state.capabilities.canEditLink" class="usp-field" data-testid="usp-link-role-field">
+                        <div v-if="!isMobileLayout && state.capabilities.canEditLink" class="usp-field" data-testid="usp-link-role-field">
                           <label for="usp-link-role" class="usp-label">{{ t('shareLinkRoleLabel') }}</label>
                           <select
                             id="usp-link-role"
@@ -485,6 +516,18 @@
                           </div>
                         </div>
                       </div>
+
+                      <button
+                        v-if="isMobileLayout"
+                        type="button"
+                        class="usp-mobile-revoke-pill"
+                        :disabled="busy"
+                        data-testid="usp-mobile-revoke-link-btn"
+                        @click="revokePublicLink"
+                      >
+                        <Unlink :size="14" aria-hidden="true" />
+                        <span>{{ mobileRevokeLinkLabel }}</span>
+                      </button>
                     </div>
                   </section>
 
@@ -510,42 +553,60 @@
                       </span>
                     </div>
 
-                    <form class="usp-grant-form" novalidate @submit.prevent="inviteGrant">
-                      <div class="usp-field usp-grant-email-field">
-                        <label for="usp-grant-email" class="usp-label">{{ t('shareEmailInputLabel') }}</label>
-                        <ContactEmailInput
-                          id="usp-grant-email"
-                          v-model.trim="grantEmail"
-                          :placeholder="handlesEnabled ? t('shareIdentifierPlaceholder') : t('email')"
-                          :exclude="excludedEmails"
-                          data-testid="usp-grant-email"
-                        />
-                      </div>
-
-                      <div class="usp-grant-row">
-                        <div class="usp-field usp-grant-role-field">
-                          <label for="usp-grant-role" class="usp-label">{{ t('shareEmailRoleLabel') }}</label>
-                          <select
-                            id="usp-grant-role"
-                            v-model="grantRole"
-                            class="usp-select"
-                            :disabled="busy || state.capabilities.grantRoles.length <= 1"
-                            data-testid="usp-grant-role"
-                          >
-                            <option v-for="r in state.capabilities.grantRoles" :key="r" :value="r">
-                              {{ roleLabel(r) }}
-                            </option>
-                          </select>
+                    <form
+                      class="usp-grant-form"
+                      :class="{ 'usp-grant-form--mobile-compose': isMobileLayout }"
+                      novalidate
+                      @submit.prevent="inviteGrant"
+                      @focusin="onInviteFocusIn"
+                    >
+                      <div class="usp-grant-compose" data-testid="usp-grant-compose">
+                        <div class="usp-field usp-grant-email-field">
+                          <label for="usp-grant-email" class="usp-label usp-grant-label">{{ t('shareEmailInputLabel') }}</label>
+                          <ContactEmailInput
+                            id="usp-grant-email"
+                            v-model.trim="grantEmail"
+                            :placeholder="inviteInputPlaceholder"
+                            :exclude="excludedEmails"
+                            data-testid="usp-grant-email"
+                          />
                         </div>
 
-                        <button
-                          type="submit"
-                          class="usp-btn-primary usp-grant-submit"
-                          :disabled="busy || !grantEmail.trim()"
-                          data-testid="usp-grant-submit"
-                        >
-                          {{ t('inviteBtn') }}
-                        </button>
+                        <div class="usp-grant-row">
+                          <div class="usp-field usp-grant-role-field">
+                            <label for="usp-grant-role" class="usp-label usp-grant-label">{{ t('shareEmailRoleLabel') }}</label>
+                            <div class="usp-grant-role-wrap">
+                              <select
+                                id="usp-grant-role"
+                                v-model="grantRole"
+                                class="usp-select usp-grant-role-select"
+                                :aria-label="t('shareEmailRoleLabel')"
+                                :disabled="busy || state.capabilities.grantRoles.length <= 1"
+                                data-testid="usp-grant-role"
+                              >
+                                <option v-for="r in state.capabilities.grantRoles" :key="r" :value="r">
+                                  {{ isMobileLayout ? compactRoleLabel(r) : roleLabel(r) }}
+                                </option>
+                              </select>
+                              <ChevronDown v-if="isMobileLayout" :size="13" class="usp-grant-role-caret" aria-hidden="true" />
+                            </div>
+                          </div>
+
+                          <button
+                            type="submit"
+                            class="usp-btn-primary usp-grant-submit"
+                            :class="{ 'usp-grant-submit--circle': isMobileLayout }"
+                            :aria-label="t('inviteBtn')"
+                            :disabled="busy || !grantEmail.trim()"
+                            data-testid="usp-grant-submit"
+                          >
+                            <template v-if="isMobileLayout">
+                              <Loader2 v-if="invitingGrant" :size="18" class="usp-spin" aria-hidden="true" />
+                              <ArrowRight v-else :size="18" aria-hidden="true" />
+                            </template>
+                            <template v-else>{{ t('inviteBtn') }}</template>
+                          </button>
+                        </div>
                       </div>
                     </form>
 
@@ -553,44 +614,80 @@
                       {{ t('shareEmailEmpty') }}
                     </p>
 
-                    <ul v-else class="usp-grants-list" data-testid="usp-grants-list">
-                      <li v-for="grant in state.grants" :key="grant.userId" class="usp-grant-item" :data-grant-user="grant.userId">
-                        <div class="usp-grant-who">
-                          <AuthorContactPopover
-                            v-if="handlesEnabled"
-                            :person="grantPerson(grant)"
-                            :in-modal="true"
-                            class="usp-grant-name"
-                          />
-                          <span v-else class="usp-grant-name">{{ grant.name || visibleEmail(grant.email) || grant.userId }}</span>
-                          <span v-if="grantSubtitle(grant)" class="usp-grant-email">{{ grantSubtitle(grant) }}</span>
-                        </div>
-                        <select
-                          v-if="state.capabilities.grantRoles.length > 1"
-                          class="usp-select usp-grant-item-role"
-                          :aria-label="t('shareEmailRoleLabel')"
-                          :value="grant.role"
-                          :disabled="busy"
-                          data-testid="usp-grant-item-role"
-                          @change="changeGrantRole(grant.userId, ($event.target as HTMLSelectElement).value as ShareGrantRole)"
-                        >
-                          <option v-for="r in state.capabilities.grantRoles" :key="r" :value="r">
-                            {{ roleLabel(r) }}
-                          </option>
-                        </select>
-                        <span v-else class="usp-grant-role-pill">{{ roleLabel(grant.role) }}</span>
-                        <button
-                          type="button"
-                          class="usp-icon-danger-btn"
-                          :aria-label="t('delete')"
-                          :disabled="busy"
-                          data-testid="usp-grant-remove"
-                          @click="removeGrant(grant.userId)"
-                        >
-                          <Trash2 :size="15" aria-hidden="true" />
-                        </button>
-                      </li>
-                    </ul>
+                    <div v-else class="usp-grants-section-body">
+                      <button
+                        v-if="isMobileLayout"
+                        type="button"
+                        class="usp-grants-disclosure"
+                        :class="{ 'usp-grants-disclosure--open': grantsExpanded }"
+                        :aria-expanded="grantsExpanded"
+                        aria-controls="usp-grants-list-el"
+                        data-testid="usp-grants-disclosure"
+                        @click="toggleGrantsDisclosure"
+                      >
+                        <span class="usp-mini-avatars" aria-hidden="true">
+                          <span
+                            v-for="grant in previewGrants"
+                            :key="grant.userId"
+                            class="usp-mini-avatar"
+                          >
+                            {{ grantInitial(grant) }}
+                          </span>
+                        </span>
+                        <span class="usp-grants-disclosure-label">{{ grantsDisclosureLabel }}</span>
+                        <ChevronRight
+                          :size="16"
+                          class="usp-chevron"
+                          :class="{ 'usp-chevron--open': grantsExpanded }"
+                          aria-hidden="true"
+                        />
+                      </button>
+
+                      <ul
+                        v-if="!isMobileLayout || grantsExpanded"
+                        id="usp-grants-list-el"
+                        class="usp-grants-list"
+                        data-testid="usp-grants-list"
+                      >
+                        <li v-for="grant in state.grants" :key="grant.userId" class="usp-grant-item" :data-grant-user="grant.userId">
+                          <span v-if="isMobileLayout" class="usp-grant-avatar" aria-hidden="true">{{ grantInitial(grant) }}</span>
+                          <div class="usp-grant-who">
+                            <AuthorContactPopover
+                              v-if="handlesEnabled"
+                              :person="grantPerson(grant)"
+                              :in-modal="true"
+                              class="usp-grant-name"
+                            />
+                            <span v-else class="usp-grant-name">{{ grant.name || visibleEmail(grant.email) || grant.userId }}</span>
+                            <span v-if="grantSubtitle(grant)" class="usp-grant-email">{{ grantSubtitle(grant) }}</span>
+                          </div>
+                          <select
+                            v-if="state.capabilities.grantRoles.length > 1"
+                            class="usp-select usp-grant-item-role"
+                            :aria-label="t('shareEmailRoleLabel')"
+                            :value="grant.role"
+                            :disabled="busy"
+                            data-testid="usp-grant-item-role"
+                            @change="changeGrantRole(grant.userId, ($event.target as HTMLSelectElement).value as ShareGrantRole)"
+                          >
+                            <option v-for="r in state.capabilities.grantRoles" :key="r" :value="r">
+                              {{ isMobileLayout ? compactRoleLabel(r) : roleLabel(r) }}
+                            </option>
+                          </select>
+                          <span v-else class="usp-grant-role-pill">{{ isMobileLayout ? compactRoleLabel(grant.role) : roleLabel(grant.role) }}</span>
+                          <button
+                            type="button"
+                            class="usp-icon-danger-btn"
+                            :aria-label="t('delete')"
+                            :disabled="busy"
+                            data-testid="usp-grant-remove"
+                            @click="removeGrant(grant.userId)"
+                          >
+                            <Trash2 :size="15" aria-hidden="true" />
+                          </button>
+                        </li>
+                      </ul>
+                    </div>
                   </section>
                 </div>
               </div>
@@ -705,7 +802,9 @@ import { useHorizontalSwipeTabs } from '../composables/useHorizontalSwipeTabs';
 import UiModal from './ui/UiModal.vue';
 import {
   AlertCircle,
+  ArrowRight,
   Check,
+  ChevronDown,
   ChevronRight,
   Cloud,
   Code,
@@ -718,6 +817,7 @@ import {
   Images,
   LayoutGrid,
   Link2,
+  Loader2,
   Lock,
   RefreshCw,
   SlidersHorizontal,
@@ -784,6 +884,82 @@ const tabThumbEl = ref<HTMLElement | null>(null);
 const isMobileLayout = useMediaQuery(LAYOUT.shareCompact);
 const activeTab = ref(0);
 const mobileAdvancedOpen = ref(false);
+const grantsExpanded = ref(false);
+const grantsUserExpanded = ref(false);
+const invitingGrant = ref(false);
+
+const keyboardInset = ref(0);
+const viewportHeight = ref<number | null>(null);
+const isKeyboardOpen = computed(() => isMobileLayout.value && keyboardInset.value > 80);
+
+const mobileKeyboardStyle = computed<Record<string, string> | undefined>(() => {
+  if (!isKeyboardOpen.value || viewportHeight.value === null) return undefined;
+  const maxH = Math.max(240, viewportHeight.value - 8);
+  return {
+    '--usp-kb-inset': `${keyboardInset.value}px`,
+    '--usp-vv-height': `${viewportHeight.value}px`,
+    maxHeight: `${maxH}px`,
+    marginBottom: `${keyboardInset.value}px`,
+  };
+});
+
+function syncDropdownViewportVar() {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  if (isKeyboardOpen.value && viewportHeight.value !== null) {
+    const avail = Math.max(96, viewportHeight.value - 196);
+    root.style.setProperty('--usp-vv-dropdown-max-h', `${avail}px`);
+    root.classList.add('usp-kb-active');
+  } else {
+    root.style.removeProperty('--usp-vv-dropdown-max-h');
+    root.classList.remove('usp-kb-active');
+  }
+}
+
+function updateVisualViewport() {
+  if (typeof window === 'undefined' || !window.visualViewport) {
+    keyboardInset.value = 0;
+    viewportHeight.value = null;
+    syncDropdownViewportVar();
+    return;
+  }
+  const vv = window.visualViewport;
+  const inset = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
+  const nextHeight = Math.round(vv.height);
+  const changed = inset !== keyboardInset.value || nextHeight !== viewportHeight.value;
+  keyboardInset.value = inset;
+  viewportHeight.value = nextHeight;
+  if (isMobileLayout.value && inset > 80 && !grantsUserExpanded.value) {
+    grantsExpanded.value = false;
+  }
+  syncDropdownViewportVar();
+  if (changed && isMobileLayout.value) {
+    void nextTick(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+  }
+}
+
+function attachVisualViewportListeners() {
+  if (typeof window === 'undefined' || !window.visualViewport) return;
+  window.visualViewport.addEventListener('resize', updateVisualViewport);
+  window.visualViewport.addEventListener('scroll', updateVisualViewport);
+  updateVisualViewport();
+}
+
+function detachVisualViewportListeners() {
+  if (typeof window !== 'undefined' && window.visualViewport) {
+    window.visualViewport.removeEventListener('resize', updateVisualViewport);
+    window.visualViewport.removeEventListener('scroll', updateVisualViewport);
+  }
+  keyboardInset.value = 0;
+  viewportHeight.value = null;
+  syncDropdownViewportVar();
+}
+
+watch(isMobileLayout, () => {
+  syncDropdownViewportVar();
+});
 
 const state = ref<ShareStateDto | null>(null);
 const loading = ref(false);
@@ -936,6 +1112,65 @@ function grantPerson(grant: ShareStateDto['grants'][number]): AuthorContactPerso
 function grantSubtitle(grant: ShareStateDto['grants'][number]): string | null {
   if (!handlesEnabled.value) return grant.name ? visibleEmail(grant.email) : null;
   return formatIdentitySubtitle(grant, formatDisplayName(grant, ''));
+}
+
+const mobileLinkTabLabel = computed(() => (locale.value === 'ru' ? 'Ссылка' : 'Link'));
+const mobileRevokeLinkLabel = computed(() => (locale.value === 'ru' ? 'Отключить ссылку' : 'Disable link'));
+const inviteInputPlaceholder = computed(() => {
+  if (isMobileLayout.value) {
+    return locale.value === 'ru' ? '@имя или email' : '@handle or email';
+  }
+  return handlesEnabled.value ? t('shareIdentifierPlaceholder') : t('email');
+});
+
+const previewGrants = computed(() => (state.value?.grants ?? []).slice(0, 3));
+
+const grantsDisclosureLabel = computed(() => {
+  const n = state.value?.grants.length ?? 0;
+  if (locale.value === 'ru') {
+    return n === 1 ? 'Доступ есть у 1 человека' : `Доступ есть у ${n} человек`;
+  }
+  return n === 1 ? '1 person has access' : `${n} people have access`;
+});
+
+function grantInitial(grant: ShareStateDto['grants'][number]): string {
+  const source = (grant.name || grant.handle || visibleEmail(grant.email) || grant.userId || '?').replace(/^@/, '').trim();
+  return (source.charAt(0) || '?').toUpperCase();
+}
+
+function compactRoleLabel(role: ShareGrantRole | ShareLinkRole): string {
+  if (locale.value === 'ru') {
+    if (role === 'editor') return 'Редактор';
+    if (role === 'contributor') return 'Участник';
+    return 'Чтение';
+  }
+  if (role === 'editor') return 'Editor';
+  if (role === 'contributor') return 'Contributor';
+  return 'Viewer';
+}
+
+function toggleGrantsDisclosure() {
+  grantsExpanded.value = !grantsExpanded.value;
+  grantsUserExpanded.value = grantsExpanded.value;
+}
+
+function onInviteFocusIn(event: FocusEvent) {
+  if (!isMobileLayout.value) return;
+  const target = event.target as HTMLElement | null;
+  if (target && target.tagName === 'INPUT' && !grantsUserExpanded.value) {
+    grantsExpanded.value = false;
+  }
+}
+
+async function revokePublicLink() {
+  if (!state.value?.link) return;
+  await runMutation(async () => {
+    if (!state.value?.link) return;
+    await sharesApi.revokeLink(state.value.link.id);
+    state.value = { ...state.value, link: null };
+    passwordEditorOpen.value = false;
+    confirmReissue.value = false;
+  });
 }
 
 function roleLabel(role: ShareGrantRole | ShareLinkRole): string {
@@ -1205,22 +1440,27 @@ async function reissueCurrentLink() {
 async function inviteGrant() {
   const raw = grantEmail.value.trim();
   if (!raw || !state.value) return;
-  await runMutation(async () => {
-    const isHandleInput = handlesEnabled.value && (raw.startsWith('@') || !raw.includes('@'));
-    const created = await sharesApi.addGrant({
-      ...currentTargetPayload(),
-      ...(isHandleInput ? { identifier: raw } : { email: raw }),
-      role: grantRole.value,
+  invitingGrant.value = true;
+  try {
+    await runMutation(async () => {
+      const isHandleInput = handlesEnabled.value && (raw.startsWith('@') || !raw.includes('@'));
+      const created = await sharesApi.addGrant({
+        ...currentTargetPayload(),
+        ...(isHandleInput ? { identifier: raw } : { email: raw }),
+        role: grantRole.value,
+      });
+      if (state.value) {
+        const existingIdx = state.value.grants.findIndex((g) => g.userId === created.userId);
+        const nextGrants = [...state.value.grants];
+        if (existingIdx >= 0) nextGrants[existingIdx] = created;
+        else nextGrants.push(created);
+        state.value = { ...state.value, grants: nextGrants };
+      }
+      grantEmail.value = '';
     });
-    if (state.value) {
-      const existingIdx = state.value.grants.findIndex((g) => g.userId === created.userId);
-      const nextGrants = [...state.value.grants];
-      if (existingIdx >= 0) nextGrants[existingIdx] = created;
-      else nextGrants.push(created);
-      state.value = { ...state.value, grants: nextGrants };
-    }
-    grantEmail.value = '';
-  });
+  } finally {
+    invitingGrant.value = false;
+  }
 }
 
 async function changeGrantRole(userId: string, role: ShareGrantRole) {
@@ -1327,8 +1567,11 @@ watch(
       confirmReissue.value = false;
       activeTab.value = 0;
       mobileAdvancedOpen.value = false;
+      grantsExpanded.value = false;
+      grantsUserExpanded.value = false;
       swipe.reset();
       window.addEventListener('keydown', onWindowKeydown);
+      attachVisualViewportListeners();
       void loadState();
       void nextTick(() => {
         if (!unregisterBack) {
@@ -1341,6 +1584,7 @@ watch(
       });
     } else {
       window.removeEventListener('keydown', onWindowKeydown);
+      detachVisualViewportListeners();
       unregisterBack?.();
       unregisterBack = null;
     }
@@ -1350,6 +1594,7 @@ watch(
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeydown);
+  detachVisualViewportListeners();
   unregisterBack?.();
   unregisterBack = null;
   if (copiedTimer) clearTimeout(copiedTimer);
@@ -2351,6 +2596,42 @@ onBeforeUnmount(() => {
   gap: 8px;
 }
 
+.usp-grant-compose {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.usp-grant-role-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.usp-grant-role-caret {
+  display: none;
+}
+
+.usp-grants-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@keyframes usp-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.usp-spin {
+  animation: usp-spin 0.8s linear infinite;
+}
+
 .usp-grant-row {
   display: flex;
   align-items: flex-end;
@@ -2480,16 +2761,40 @@ onBeforeUnmount(() => {
 @media (max-width: 759px) {
   .usp-grabber {
     display: block;
-    width: 38px;
+    width: 34px;
     height: 4px;
     border-radius: 999px;
     background: var(--ui-modal-border, var(--ui-border));
-    margin: 9px auto 0;
+    margin: 7px auto 0;
     flex-shrink: 0;
   }
 
   .usp-header {
-    padding: 11px 12px 10px 16px;
+    padding: 6px 10px 6px 14px;
+    gap: 8px;
+    border-bottom: 0;
+  }
+
+  .usp-header-title {
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .usp-target-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+  }
+
+  .usp-title {
+    font-size: 16px;
+    line-height: 1.25;
+  }
+
+  .usp-close-btn {
+    border-radius: 999px;
+    background: var(--ui-surface-subtle);
   }
 
   .usp-body {
@@ -2533,22 +2838,26 @@ onBeforeUnmount(() => {
     flex-shrink: 0;
   }
 
-  /* Tactile iOS/macOS pill segmented control */
+  /* Tactile Pill & Circle segmented control */
   .usp-tabs-wrap {
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 8px 16px 10px;
+    gap: 0;
+    padding: 2px 14px 8px;
     border-bottom: 1px solid var(--ui-modal-divider, var(--ui-border));
     flex-shrink: 0;
   }
 
   .usp-tabs-label {
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1.2;
-    color: var(--ui-text-secondary);
-    padding-left: 2px;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
   }
 
   .usp-tabs {
@@ -2556,7 +2865,7 @@ onBeforeUnmount(() => {
     display: grid;
     grid-template-columns: 1fr 1fr;
     padding: 3px;
-    border-radius: 12px;
+    border-radius: 999px;
     background: var(--ui-surface-subtle);
     border: 1px solid var(--ui-modal-border, var(--ui-border));
   }
@@ -2567,7 +2876,7 @@ onBeforeUnmount(() => {
     bottom: 3px;
     left: 3px;
     width: calc(50% - 3px);
-    border-radius: 9px;
+    border-radius: 999px;
     background: var(--ui-modal-surface, var(--ui-surface-solid));
     border: 1px solid var(--ui-modal-border, var(--ui-border));
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
@@ -2581,10 +2890,10 @@ onBeforeUnmount(() => {
     align-items: center;
     justify-content: center;
     gap: 6px;
-    min-height: 44px;
+    min-height: 40px;
     padding: 0 12px;
     border: 0;
-    border-radius: 9px;
+    border-radius: 999px;
     background: transparent;
     color: var(--ui-text-secondary);
     font: inherit;
@@ -2668,13 +2977,13 @@ onBeforeUnmount(() => {
     width: 50%;
     max-width: 50%;
     box-sizing: border-box;
-    padding: 14px 16px 18px;
+    padding: 12px 14px 14px;
     border: 0;
     border-radius: 0;
     background: transparent;
     overflow-y: auto;
     overscroll-behavior-y: contain;
-    gap: 12px;
+    gap: 10px;
   }
 
   /* Email tab title + count already live in the top segmented control */
@@ -2682,14 +2991,273 @@ onBeforeUnmount(() => {
     display: none;
   }
 
+  /* Compact private-only state on mobile (no sprawling dashed card) */
   .usp-private-state {
-    padding: 18px 14px;
-    border-radius: 12px;
+    flex: 0 0 auto;
+    flex-direction: row;
+    justify-content: flex-start;
+    text-align: left;
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: 999px;
+    border-style: solid;
+  }
+
+  .usp-private-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+
+  .usp-private-text {
+    font-size: 12.5px;
+    line-height: 1.3;
+  }
+
+  /* Oval permission chips on mobile Link tab */
+  .usp-mobile-role-chips {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .usp-role-chip {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid var(--ui-modal-border, var(--ui-border));
+    background: var(--ui-surface-subtle);
+    color: var(--ui-text-secondary);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 120ms var(--usp-ease-out);
+  }
+
+  .usp-role-chip--active {
+    background: var(--ui-glass-accent-bg, var(--ui-brand-soft));
+    border-color: var(--ui-glass-accent-border, var(--ui-brand));
+    color: var(--ui-glass-accent-text, var(--ui-brand-soft-on));
+  }
+
+  .usp-role-chip:active:not(:disabled) {
+    transform: scale(0.97);
   }
 
   .usp-controls-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .usp-mobile-revoke-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 999px;
+    border: 1px solid var(--ui-modal-border, var(--ui-border));
+    background: transparent;
+    color: var(--ui-danger-foreground);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 150ms ease, transform 120ms var(--usp-ease-out);
+  }
+
+  .usp-mobile-revoke-pill:active:not(:disabled) {
+    background: var(--ui-danger-soft);
+    transform: scale(0.98);
+  }
+
+  /* Keyboard-proof top single-row compose bar on mobile Accounts tab */
+  .usp-grant-form--mobile-compose .usp-grant-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .usp-grant-form--mobile-compose .usp-grant-compose {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 4px 4px 4px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--ui-modal-border, var(--ui-border));
+    background: var(--ui-surface-subtle);
+  }
+
+  .usp-grant-form--mobile-compose .usp-grant-compose:focus-within {
+    border-color: var(--ui-glass-accent-border, var(--ui-focus));
+    box-shadow: 0 0 0 3px var(--ui-glass-accent-bg, rgba(32, 207, 69, 0.14));
+  }
+
+  .usp-grant-form--mobile-compose .usp-grant-email-field {
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 0;
+  }
+
+  .usp-grant-form--mobile-compose :deep(.contact-email-field > input) {
+    min-height: 44px;
+    padding: 6px 4px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    box-shadow: none;
+    font-size: 16px;
+  }
+
+  .usp-grant-form--mobile-compose :deep(.contact-email-field > input:focus) {
+    border: 0;
+    box-shadow: none;
+  }
+
+  .usp-grant-form--mobile-compose .usp-grant-row {
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .usp-grant-form--mobile-compose .usp-grant-role-field {
+    flex: 0 0 auto;
+    gap: 0;
+  }
+
+  .usp-grant-form--mobile-compose .usp-grant-role-wrap {
+    width: auto;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .usp-grant-form--mobile-compose .usp-grant-role-select {
+    appearance: none;
+    -webkit-appearance: none;
+    width: auto;
+    max-width: 96px;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 24px 0 10px;
+    border-radius: 999px;
+    border: 1px solid var(--ui-modal-border, var(--ui-border));
+    background-color: var(--ui-modal-surface, var(--ui-surface-solid));
+    font-size: 13px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .usp-grant-form--mobile-compose .usp-grant-role-caret {
+    display: block;
+    position: absolute;
+    right: 8px;
+    pointer-events: none;
+    color: var(--ui-text-secondary);
+  }
+
+  .usp-grant-submit--circle {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 999px;
+    flex-shrink: 0;
+  }
+
+  /* Collapsible invited people disclosure pill */
+  .usp-grants-disclosure {
+    display: flex;
+    align-items: center;
     gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 6px 14px 6px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--ui-modal-border, var(--ui-border));
+    background: var(--ui-surface-subtle);
+    color: var(--ui-text);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 150ms ease, border-color 150ms ease, transform 120ms var(--usp-ease-out);
+  }
+
+  .usp-grants-disclosure:active {
+    transform: scale(0.985);
+  }
+
+  .usp-mini-avatars {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+  }
+
+  .usp-mini-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    background: var(--ui-glass-accent-bg, var(--ui-brand-soft));
+    color: var(--ui-glass-accent-text, var(--ui-brand-soft-on));
+    border: 2px solid var(--ui-modal-surface, var(--ui-surface-solid));
+    font-size: 11px;
+    font-weight: 700;
+    margin-left: -7px;
+  }
+
+  .usp-mini-avatar:first-child {
+    margin-left: 0;
+  }
+
+  .usp-grants-disclosure-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .usp-grant-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    background: var(--ui-surface-subtle);
+    border: 1px solid var(--ui-modal-border, var(--ui-border));
+    color: var(--ui-text);
+    font-size: 12.5px;
+    font-weight: 700;
+    flex-shrink: 0;
   }
 
   /* Laconic collapsible secondary controls on mobile */
@@ -2753,14 +3321,17 @@ onBeforeUnmount(() => {
     width: 100%;
   }
 
-  /* Flat hairline grant rows on mobile (zero card-inside-card clutter) */
+  /* Compact pill-styled member rows on mobile */
   .usp-grants-list {
-    gap: 0;
-    border-top: 1px solid var(--ui-modal-divider, var(--ui-border));
+    gap: 2px;
+    border-top: 0;
   }
 
   .usp-grant-item {
-    padding: 10px 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 2px;
     border: 0;
     border-bottom: 1px solid var(--ui-modal-divider, var(--ui-border));
     border-radius: 0;
@@ -2769,6 +3340,60 @@ onBeforeUnmount(() => {
 
   .usp-grant-item:last-child {
     border-bottom: 0;
+  }
+
+  .usp-grant-who {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .usp-grant-item-role {
+    width: auto;
+    max-width: 102px;
+    min-height: 44px;
+    height: 44px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    flex-shrink: 0;
+  }
+
+  .usp-icon-danger-btn {
+    border-radius: 999px;
+  }
+
+  .usp-btn-primary,
+  .usp-btn-secondary,
+  .usp-btn-danger,
+  .usp-btn-danger-ghost,
+  .usp-input,
+  .usp-select {
+    border-radius: 999px;
+  }
+
+  /* Keyboard-open ultra-compact mode */
+  .usp-panel--keyboard-open .usp-grabber,
+  .usp-panel--keyboard-open .usp-sync-badge {
+    display: none;
+  }
+
+  .usp-panel--keyboard-open .usp-header {
+    padding: 4px 10px 4px 14px;
+  }
+
+  .usp-panel--keyboard-open .usp-tabs-wrap {
+    padding: 2px 14px 6px;
+  }
+
+  .usp-panel--keyboard-open .usp-pane {
+    padding: 8px 14px 10px;
+    gap: 8px;
+  }
+
+  .usp-panel--keyboard-open.usp-panel--accounts-tab .usp-copy-axis,
+  .usp-panel--keyboard-open.usp-panel--accounts-tab .usp-footer,
+  .usp-panel--keyboard-open .usp-empty-note {
+    display: none;
   }
 
   /* Matte sticky thumb-zone Copy-Link footer bar */
@@ -2866,7 +3491,7 @@ onBeforeUnmount(() => {
   }
 
   .usp-input,
-  .usp-select,
+  .usp-select:not(.usp-grant-role-select):not(.usp-grant-item-role),
   :deep(.contact-email-field > input) {
     font-size: 16px;
   }
@@ -2952,6 +3577,11 @@ onBeforeUnmount(() => {
 
   .ui-modal.usp-panel--has-footer .usp-copy-axis {
     padding-bottom: 10px;
+  }
+
+  :root.usp-kb-active .contact-email-list {
+    max-height: var(--usp-vv-dropdown-max-h, 160px);
+    border-radius: 16px;
   }
 }
 
