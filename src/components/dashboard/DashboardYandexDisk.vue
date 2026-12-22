@@ -322,6 +322,8 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { isDesktop } from '../../desktop/bridge';
+import { watchOAuthWindow } from '../../desktop/oauthWindow';
 import {
   ArrowLeft,
   Cloud,
@@ -760,10 +762,29 @@ watch(() => [props.path, serverSort.value, connected.value] as const, () => { br
 watch(() => props.refreshKey, () => { void load(); });
 
 // ----- connecting
+let stopOAuthWatch: (() => void) | null = null;
+function onAppFocus(): void {
+  if (!isDesktop()) return;
+  // Back from the browser: the connection may have been made there, so read the status again.
+  void loadStatus(true);
+}
+
 async function connect() {
   connecting.value = true;
   try {
     const { url } = await yandexDisk.connectUrl('/dashboard?space=yandex');
+    if (isDesktop()) {
+      // In the app the page opens outside it, so the app must not navigate away; the button is freed
+      // when that window is closed or after two minutes; the status is re-read when the app gets the focus back.
+      stopOAuthWatch?.();
+      const win = window.open(url, '_blank');
+      stopOAuthWatch = watchOAuthWindow(win, () => {
+        stopOAuthWatch = null;
+        connecting.value = false;
+        void loadStatus(true);
+      });
+      return;
+    }
     window.location.assign(url);
   } catch (err) {
     connecting.value = false;
@@ -1239,6 +1260,7 @@ function onWindowKeydown(event: KeyboardEvent) {
 onMounted(async () => {
   document.addEventListener('click', closeMenu);
   window.addEventListener('keydown', onWindowKeydown);
+  window.addEventListener('focus', onAppFocus);
   void loadSpaces();
   await loadStatus();
   void load();
@@ -1247,6 +1269,9 @@ onBeforeUnmount(() => {
   loadId += 1;
   document.removeEventListener('click', closeMenu);
   window.removeEventListener('keydown', onWindowKeydown);
+  window.removeEventListener('focus', onAppFocus);
+  stopOAuthWatch?.();
+  stopOAuthWatch = null;
 });
 
 defineExpose({ reload, pickFiles, items });

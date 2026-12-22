@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import UiModal from '../ui/UiModal.vue';
+import ReleaseConfirm from './ReleaseConfirm.vue';
 import type { DriveStorageMode } from '../../api/drive';
-import { useI18n, type MessageKey } from '../../composables/useI18n';
+import { useI18n } from '../../composables/useI18n';
 import { useToast } from '../../composables/useToast';
 import { isDesktop } from '../../desktop/bridge';
 import { useLocalNode } from '../../desktop/useLocalNode';
 import { HUB_PLACE_ID, type CanReleaseResult, type StorageRow } from '../../storage-control/model';
 import { StorageControlError, useStorageControl } from '../../storage-control/useStorageControl';
+import { modeErrorText } from '../../storage-control/releaseDecision';
 import CleanupMode from './CleanupMode.vue';
 import DevicePopover from './DevicePopover.vue';
 import StoragePlacePopover from './StoragePlacePopover.vue';
@@ -141,7 +142,6 @@ interface Confirm {
 }
 const confirm = ref<Confirm | null>(null);
 const busy = ref(false);
-const cancelBtn = ref<HTMLButtonElement | null>(null);
 
 function rowTitle(row: StorageRow): string {
   return row.kind === 'root_files' ? t('cupRootFiles') : row.name;
@@ -184,22 +184,13 @@ async function apply(rowId: string, placeId: string, mode: DriveStorageMode, con
 
 function handleError(err: unknown, rowId: string, placeId: string, mode: DriveStorageMode, confirmed = true) {
   if (err instanceof StorageControlError) {
-    const keys: Partial<Record<StorageControlError['code'], MessageKey>> = {
-      last_copy: 'qcErrLast',
-      changed_elsewhere: 'qcErrChanged',
-      policy_unknown: 'qcErrPolicy',
-      account_changed: 'qcErrAccount',
-    };
     if (err.code === 'unknown_copies' && !confirmed) {
       confirm.value = { rowId, placeId, mode, kind: 'unknown', offline: [] };
       return;
     }
     if (err.code === 'changed_elsewhere') void sc.refresh();
-    const key = keys[err.code];
-    say(key ? t(key) : t('qcErrOther').replace('{msg}', err.message));
-    return;
   }
-  say(t('qcErrOther').replace('{msg}', err instanceof Error ? err.message : String(err)));
+  say(modeErrorText(err, t));
 }
 
 function onChoose(payload: { mode: DriveStorageMode; check: CanReleaseResult | null }) {
@@ -234,14 +225,6 @@ function confirmGo() {
   void apply(c.rowId, c.placeId, c.mode, c.kind === 'unknown');
   void nextTick(() => view.value?.cellButton(c.rowId, c.placeId)?.focus());
 }
-watch(confirm, (c) => {
-  if (c) void nextTick().then(() => nextTick()).then(() => cancelBtn.value?.focus());
-});
-const confirmText = computed(() => {
-  const c = confirm.value;
-  if (!c) return '';
-  return c.kind === 'unknown' ? t('qcUnknownConfirm') : t('qcWarnOffline').replace('{names}', c.offline.join(', '));
-});
 const confirmRowPlace = computed(() => {
   const c = confirm.value;
   const row = c ? sc.rows.value.find((r) => r.id === c.rowId) : null;
@@ -381,17 +364,14 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
       />
     </div>
 
-    <UiModal v-if="confirm" :label="t('qcWarnTitle')" @close="closeConfirm">
-      <div class="dlg" data-sc-confirm :data-confirm-kind="confirm.kind">
-        <h2 class="dlg-h">{{ t('qcWarnTitle') }}</h2>
-        <p class="dlg-s">{{ confirmRowPlace }}</p>
-        <p class="dlg-t" data-sc-confirm-text>{{ confirmText }}</p>
-        <div class="dlg-a">
-          <button ref="cancelBtn" type="button" class="btn" data-sc-confirm-cancel @click="closeConfirm">{{ t('qcConfirmCancel') }}</button>
-          <button type="button" class="btn danger" data-sc-confirm-go @click="confirmGo">{{ t('qcConfirmGo') }}</button>
-        </div>
-      </div>
-    </UiModal>
+    <ReleaseConfirm
+      v-if="confirm"
+      :kind="confirm.kind"
+      :offline="confirm.offline"
+      :subtitle="confirmRowPlace"
+      @cancel="closeConfirm"
+      @go="confirmGo"
+    />
   </div>
 </template>
 
@@ -411,11 +391,6 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
 .btn.danger { border-color: var(--ui-danger); color: var(--ui-danger-foreground); }
 .btn:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
 .fp { position: fixed; z-index: var(--z-popover, 600); border-radius: var(--radius-md, 12px); border: 1px solid var(--ui-border); background: var(--ui-surface-elevated, var(--ui-surface-subtle)); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.3); color: var(--ui-text); max-height: 80vh; overflow: auto; }
-.dlg { display: flex; flex-direction: column; gap: 10px; padding: 20px; max-width: 440px; }
-.dlg-h { margin: 0; font-size: 18px; }
-.dlg-s { margin: 0; font-size: 13px; color: var(--ui-text-muted); }
-.dlg-t { margin: 0; font-size: 14.5px; line-height: 1.5; }
-.dlg-a { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 @media (max-width: 760px) {
   .fp { left: 0 !important; right: 0; top: auto !important; bottom: 0 !important; border-radius: 16px 16px 0 0; }
 }

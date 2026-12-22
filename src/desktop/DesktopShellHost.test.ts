@@ -1,0 +1,237 @@
+// @vitest-environment jsdom
+import { reactive, ref } from 'vue';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { afterEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const h = vi.hoisted(() => ({ logout: vi.fn(), push: vi.fn(), desktop: true }));
+const node = vi.hoisted(() => ({ current: null as any }));
+const route = vi.hoisted(() => ({ current: null as any }));
+
+vi.mock('./bridge', () => ({
+  isDesktop: () => h.desktop,
+  isStorageControlEnabled: () => true,
+  bridge: { logout: h.logout },
+}));
+vi.mock('./useLocalNode', () => ({ useLocalNode: () => node.current }));
+vi.mock('vue-router', () => ({ useRoute: () => route.current, useRouter: () => ({ push: h.push }) }));
+
+import { useI18n } from '../composables/useI18n';
+import DesktopShellHost from './DesktopShellHost.vue';
+import { __resetLogoutInterceptForTests, interceptLogout } from './logoutIntercept';
+import { DesktopError } from './types';
+
+const UiModalStub = { template: '<div data-modal><slot /></div>' };
+const ConnectStub = { emits: ['close'], template: '<div data-connect-stub><button data-stub-close @click="$emit(\'close\')">x</button></div>' };
+
+function signIn(id = 'u1', mode = 'user') {
+  localStorage.setItem('token', 't');
+  localStorage.setItem('accessMode', mode);
+  localStorage.setItem('currentUser', JSON.stringify({ id, email: 'a@b.c', accessMode: mode }));
+}
+function mountHost() {
+  return mount(DesktopShellHost, {
+    attachTo: document.body,
+    global: { stubs: { UiModal: UiModalStub, ConnectComputerDialog: ConnectStub } },
+  });
+}
+
+enableAutoUnmount(afterEach);
+
+describe('DesktopShellHost', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useI18n().setLocale('ru');
+    localStorage.clear();
+    document.body.innerHTML = '';
+    h.desktop = true;
+    signIn();
+    node.current = { state: ref('not_connected'), ownership: ref('own') };
+    route.current = reactive({ name: 'home', path: '/home' });
+    __resetLogoutInterceptForTests();
+  });
+
+  it('draws nothing in a browser', () => {
+    h.desktop = false;
+    const w = mountHost();
+    expect(w.text()).toBe('');
+    expect(w.element.nodeType === 8 || w.element.children.length === 0).toBe(true);
+    expect(w.find('[data-connect-stub]').exists()).toBe(false);
+    expect(w.find('[data-desktop-guard-strip]').exists()).toBe(false);
+  });
+
+  it('offers to connect once per account: shown on the first start, not on the next', async () => {
+    const first = mountHost();
+    await flushPromises();
+    expect(first.find('[data-connect-stub]').exists()).toBe(true);
+    first.unmount();
+
+    const second = mountHost();
+    await flushPromises();
+    expect(second.find('[data-connect-stub]').exists()).toBe(false);
+    second.unmount();
+
+    // another account gets it
+    signIn('u2');
+    const third = mountHost();
+    await flushPromises();
+    expect(third.find('[data-connect-stub]').exists()).toBe(true);
+  });
+
+  it('closing the offer closes it for good', async () => {
+    const w = mountHost();
+    await flushPromises();
+    await w.get('[data-stub-close]').trigger('click');
+    expect(w.find('[data-connect-stub]').exists()).toBe(false);
+  });
+
+  it('does not offer on a sign-in page, and offers when the person gets to an ordinary one', async () => {
+    route.current.name = 'login';
+    route.current.path = '/login';
+    const w = mountHost();
+    await flushPromises();
+    expect(w.find('[data-connect-stub]').exists()).toBe(false);
+    route.current.name = 'home';
+    route.current.path = '/home';
+    await flushPromises();
+    expect(w.find('[data-connect-stub]').exists()).toBe(true);
+  });
+
+  it('does not offer when the computer is already connected', async () => {
+    node.current.state.value = 'synced';
+    const w = mountHost();
+    await flushPromises();
+    expect(w.find('[data-connect-stub]').exists()).toBe(false);
+  });
+
+  it('shows a thin strip with «Открыть Q Control» when the guard stopped the service', async () => {
+    localStorage.setItem('qspace.desktop.connectOfferShown.u1', '1');
+    node.current.state.value = 'guard_stop';
+    const w = mountHost();
+    const strip = w.get('[data-desktop-guard-strip]');
+    expect(strip.text()).toContain('остановлена, чтобы защитить файлы');
+    await strip.get('[data-desktop-open-qc]').trigger('click');
+    expect(h.push).toHaveBeenCalledWith({ path: '/settings', query: { section: 'devices' } });
+  });
+
+  it('shows no strip for other states, and none on a sign-in page', async () => {
+    node.current.state.value = 'synced';
+    expect(mountHost().find('[data-desktop-guard-strip]').exists()).toBe(false);
+    node.current.state.value = 'guard_stop';
+    route.current.name = 'login';
+    expect(mountHost().find('[data-desktop-guard-strip]').exists()).toBe(false);
+  });
+
+  it('asks about a service connected to another account, with a link to Q Control and nothing destructive', async () => {
+    node.current.state.value = 'wrong_account';
+    node.current.ownership.value = 'other';
+    const w = mountHost();
+    const q = w.get('[data-desktop-other-account]');
+    expect(q.text()).toContain('подключён к другой учётной записи');
+    expect(q.findAll('button').map((b) => b.text())).toEqual(['Открыть Q Control', 'Не сейчас']);
+    await q.get('[data-desktop-open-qc]').trigger('click');
+    expect(h.push).toHaveBeenCalledWith({ path: '/settings', query: { section: 'devices' } });
+    expect(h.logout).not.toHaveBeenCalled();
+    await q.get('[data-desktop-other-dismiss]').trigger('click');
+    expect(w.find('[data-desktop-other-account]').exists()).toBe(false);
+  });
+
+  it('does not ask when the service is the person\'s own', () => {
+    expect(mountHost().find('[data-desktop-other-account]').exists()).toBe(false);
+  });
+
+  describe('signing out', () => {
+    beforeEach(() => { node.current.state.value = 'synced'; });
+
+    it('outside the shell nothing is intercepted', () => {
+      h.desktop = false;
+      const proceed = vi.fn();
+      mountHost();
+      expect(interceptLogout(proceed)).toBe(false);
+      expect(proceed).not.toHaveBeenCalled();
+    });
+
+    it('without a host nothing is intercepted', () => {
+      expect(interceptLogout(vi.fn())).toBe(false);
+    });
+
+    it('does not ask when there is no service of this account', () => {
+      node.current.state.value = 'not_connected';
+      mountHost();
+      expect(interceptLogout(vi.fn())).toBe(false);
+    });
+
+    it('«Остановить и выйти» stops the service first, then signs out normally', async () => {
+      h.logout.mockResolvedValue({});
+      const w = mountHost();
+      const signOut = vi.fn(() => { expect(interceptLogout(signOut)).toBe(false); });
+      expect(interceptLogout(signOut)).toBe(true);
+      await flushPromises();
+      expect(signOut).not.toHaveBeenCalled();
+      await w.get('[data-logout-stop]').trigger('click');
+      await flushPromises();
+      expect(h.logout).toHaveBeenCalledTimes(1);
+      expect(signOut).toHaveBeenCalledTimes(1);
+      expect(w.find('[data-logout-sync]').exists()).toBe(false);
+    });
+
+    it('«Выйти, не останавливая» signs out without touching the service', async () => {
+      const w = mountHost();
+      const signOut = vi.fn();
+      interceptLogout(signOut);
+      await flushPromises();
+      await w.get('[data-logout-keep]').trigger('click');
+      expect(h.logout).not.toHaveBeenCalled();
+      expect(signOut).toHaveBeenCalledTimes(1);
+    });
+
+    it('service_still_running: says so and keeps the person signed in', async () => {
+      h.logout.mockRejectedValue(new DesktopError('service_still_running', 'still up'));
+      const w = mountHost();
+      const signOut = vi.fn();
+      interceptLogout(signOut);
+      await flushPromises();
+      await w.get('[data-logout-stop]').trigger('click');
+      await flushPromises();
+      expect(w.get('[data-logout-error]').text()).toContain('Служба ещё работает');
+      expect(signOut).not.toHaveBeenCalled();
+      expect(w.get('[data-logout-stop]').attributes('disabled')).toBeUndefined();
+    });
+
+    it('any other logout failure also keeps the person signed in', async () => {
+      h.logout.mockRejectedValue(new DesktopError('timeout', 'slow'));
+      const w = mountHost();
+      const signOut = vi.fn();
+      interceptLogout(signOut);
+      await flushPromises();
+      await w.get('[data-logout-stop]').trigger('click');
+      await flushPromises();
+      expect(w.get('[data-logout-error]').text()).toContain('slow');
+      expect(signOut).not.toHaveBeenCalled();
+    });
+
+    it('cancel leaves everything as it was', async () => {
+      const w = mountHost();
+      const signOut = vi.fn();
+      interceptLogout(signOut);
+      await flushPromises();
+      await w.get('[data-logout-cancel]').trigger('click');
+      expect(signOut).not.toHaveBeenCalled();
+      expect(h.logout).not.toHaveBeenCalled();
+      expect(w.find('[data-logout-sync]').exists()).toBe(false);
+    });
+
+    it('a second press of the stop button does not stop twice', async () => {
+      let finish!: (v: unknown) => void;
+      h.logout.mockReturnValue(new Promise((r) => { finish = r; }));
+      const w = mountHost();
+      interceptLogout(vi.fn());
+      await flushPromises();
+      await w.get('[data-logout-stop]').trigger('click');
+      await w.get('[data-logout-stop]').trigger('click');
+      expect(h.logout).toHaveBeenCalledTimes(1);
+      finish({});
+      await flushPromises();
+    });
+  });
+});

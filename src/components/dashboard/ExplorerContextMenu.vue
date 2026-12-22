@@ -280,6 +280,8 @@
         <span>{{ favoriteLabel }}</span>
       </button>
 
+      <DesktopStorageMenuItem :items="items" @done="emit('close')" />
+
       <div
         v-if="hasSecondaryActions"
         class="explorer-ctx-sep"
@@ -514,6 +516,7 @@ import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 import { useSheetDragPhysics } from '../../composables/useSheetDragPhysics';
 import { useTouchDevice } from '../../composables/useTouchDevice';
+import DesktopStorageMenuItem from '../../desktop/DesktopStorageMenuItem.vue';
 
 const props = withDefaults(defineProps<{
   open: boolean;
