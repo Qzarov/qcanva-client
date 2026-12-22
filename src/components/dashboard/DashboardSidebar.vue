@@ -344,6 +344,7 @@
         <footer class="dashboard-sidebar-footer sb-footer">
           <div class="sb-foot-row">
             <AccountMenu placement="sidebar" :compact="false" :show-plugins="true" :show-admin="admin" glass />
+            <NotificationBell placement="sidebar" />
           </div>
           <div class="dashboard-sidebar-version sb-version">
             QCanva v{{ appVersion }} ·
@@ -437,6 +438,7 @@ import { displayFileName, isMarkdownFile } from '../../dashboard/thumb-kinds';
 import { isFolderWritable } from '../../dashboard/folder-paths';
 import { isPublicSectionEnabled } from '../../navigation/publicSectionFlag';
 import AccountMenu from '../AccountMenu.vue';
+import NotificationBell from '../notifications/NotificationBell.vue';
 import ResourceIcon from '../ResourceIcon.vue';
 import SharedSidebarShell from '../SharedSidebarShell.vue';
 
@@ -2778,6 +2780,17 @@ defineExpose({
     url('../../assets/winter/glass-rime.webp') center / 100% 106% no-repeat;
   mask-composite: intersect;
   opacity: .21;
+}
+
+.sb-foot-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sb-foot-row > :first-child {
+  flex: 1;
+  min-width: 0;
 }
 
 .winter-dashboard .sb-mode-switch-wrap {
