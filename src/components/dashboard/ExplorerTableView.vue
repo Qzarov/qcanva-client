@@ -135,7 +135,7 @@
       @pointerenter="onRowPointerEnter($event, row)"
       @pointerleave="emit('row-pointerleave', row)"
       @click="onRowClick($event, row, index)"
-      @dblclick="emit('open', row)"
+      @dblclick="onRowDblClick($event, row)"
       @contextmenu.prevent.stop="onRowContextMenu($event, row, index)"
       @dragstart="onDragStart($event, row)"
       @drag="onDragMove"
@@ -590,7 +590,7 @@ function onRowClick(event: MouseEvent, row: ExplorerTableRow, index: number): vo
     selectRange(anchor, index);
     return;
   }
-  if (event.ctrlKey || event.metaKey) {
+  if (event.ctrlKey || event.metaKey || effectiveSelected.value.length > 1) {
     const next = new Set(effectiveSelected.value);
     if (next.has(row.key)) next.delete(row.key);
     else next.add(row.key);
@@ -602,10 +602,24 @@ function onRowClick(event: MouseEvent, row: ExplorerTableRow, index: number): vo
   anchorIdx.value = index;
   focusIdx.value = index;
   if (props.singleClickOpen) {
-    emit('open', row);
+    if (effectiveSelected.value.length === 0) {
+      emit('open', row);
+      return;
+    }
+    const next = new Set(effectiveSelected.value);
+    if (next.has(row.key)) next.delete(row.key);
+    else next.add(row.key);
+    commitSelection([...next]);
     return;
   }
   commitSelection([row.key]);
+}
+
+function onRowDblClick(event: MouseEvent, row: ExplorerTableRow): void {
+  if ((event.target as HTMLElement | null)?.closest('.exp-row-more-btn, .exp-row-menu-btn, .album-pill, [data-author-contact-trigger], [data-row-actions]')) return;
+  if (effectiveSelected.value.length > 1 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (isTouchInteraction(event) && effectiveSelected.value.length >= 1) return;
+  emit('open', row);
 }
 
 function onRowContextMenu(event: MouseEvent, row: ExplorerTableRow, index: number): void {
@@ -656,6 +670,7 @@ function onKeydown(event: KeyboardEvent): void {
   }
 
   if (event.key === 'Enter') {
+    if (effectiveSelected.value.length > 1) return;
     let idx = focusIdx.value;
     if ((idx < 0 || idx >= list.length) && effectiveSelected.value.length === 1) {
       idx = list.findIndex((r) => r.key === effectiveSelected.value[0]);
