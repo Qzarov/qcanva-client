@@ -7,8 +7,9 @@
       <div v-if="info.plan.maxResources !== null" class="plan-panel-track"><span :style="{ width: percent(info.usage.resources, info.plan.maxResources) }"></span></div>
     </div>
     <div class="plan-panel-meter">
-      <div class="plan-panel-meter-top"><span>{{ t('planStorage') }}</span><span data-settings-plan-storage>{{ formatFileSize(info.usage.storageBytes) }} / {{ info.plan.maxStorageBytes === null ? '∞' : formatFileSize(info.plan.maxStorageBytes) }}</span></div>
+      <div class="plan-panel-meter-top"><span>{{ t(onHub ? 'planStorageOnHub' : 'planStorage') }}</span><span data-settings-plan-storage>{{ formatFileSize(info.usage.storageBytes) }} / {{ info.plan.maxStorageBytes === null ? '∞' : formatFileSize(info.plan.maxStorageBytes) }}</span></div>
       <div v-if="info.plan.maxStorageBytes !== null" class="plan-panel-track"><span :style="{ width: percent(info.usage.storageBytes, info.plan.maxStorageBytes) }"></span></div>
+      <div v-if="typeof info.usage.totalBytes === 'number'" class="plan-panel-muted" data-settings-plan-total>{{ t('qcTotalAllDevices').replace('{size}', formatFileSize(info.usage.totalBytes)) }}</div>
     </div>
     <div class="plan-panel-meter-top"><span>{{ t('planSpaces') }}</span><span>{{ info.plan.canCreateSpaces ? t('planYes') : t('planNo') }}</span></div>
   </section>
@@ -29,10 +30,12 @@ import { onMounted, ref } from 'vue';
 import { formatFileSize } from '../../api/drive';
 import { plansApi, type UserPlanInfo } from '../../api/plans';
 import { useI18n } from '../../composables/useI18n';
+import { useBytesQuotaFeature } from '../../storage-control/useBytesQuotaFeature';
 
 const { t, locale } = useI18n();
 const STATUS_KEYS = { active: 'planStatusActive', suspended: 'planStatusSuspended', revoked: 'planStatusRevoked', replaced: 'planStatusReplaced', expired: 'planStatusExpired' } as const;
 const info = ref<UserPlanInfo | null>(null);
+const onHub = useBytesQuotaFeature();
 const formatDay = (iso: string) => new Date(iso).toLocaleDateString(locale.value === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' });
 const percent = (used: number, limit: number) => `${limit > 0 ? Math.min(100, (used / limit) * 100) : 100}%`;
 onMounted(() => { plansApi.mine().then((data) => { info.value = data; }).catch(() => undefined); });

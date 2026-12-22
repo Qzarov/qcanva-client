@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, Cloud, Folder, House, Images, Laptop, Server
 import { useI18n } from '../../composables/useI18n';
 import { HUB_PLACE_ID, hubRuleInherited, nestedDiffers, type StorageRow } from '../../storage-control/model';
 import type { StoragePlace, StorageQuota } from '../../storage-control/useStorageControl';
+import { quotaTotalText, quotaUsedText } from '../../storage-control/quotaText';
 import { formatBytes } from '../../utils/deviceStatus';
 import { placeStateLabel } from './labels';
 
@@ -285,7 +286,10 @@ deviceButton: (placeId: string) =>
               <small :class="thisStatusClass(p)" data-this-device-status>{{ thisStatus(p) }}</small>
               <small data-this-device-tag>{{ t('qcThisDevice') }}</small>
             </template>
-            <small v-else-if="p.id === HUB_PLACE_ID && quota" data-quota>{{ t('qcQuotaUsed').replace('{used}', formatBytes(quota.usedBytes)).replace('{limit}', formatBytes(quota.limitBytes)) }}</small>
+            <template v-else-if="p.id === HUB_PLACE_ID && quota">
+              <small data-quota>{{ quotaUsedText(quota, t, formatBytes) }}</small>
+              <small v-if="quotaTotalText(quota, t, formatBytes)" data-quota-total>{{ quotaTotalText(quota, t, formatBytes) }}</small>
+            </template>
             <small v-else :class="p.online ? 'on' : 'off'">{{ p.online ? t('qcOnlineShort') : t('qcOfflineShort') }}</small>
           </button>
         </div>

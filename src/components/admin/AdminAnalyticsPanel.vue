@@ -20,7 +20,7 @@
         <div class="admin-card stat-card"><div class="stat-value">{{ report.users.active7 }}</div><div class="stat-label">{{ t('analyticsActive7') }}</div></div>
         <div class="admin-card stat-card"><div class="stat-value">{{ report.users.active30 }}</div><div class="stat-label">{{ t('analyticsActive30') }}</div></div>
         <div class="admin-card stat-card"><div class="stat-value" data-analytics-revenue>{{ formatPrice(report.revenue.monthlyCents) }}</div><div class="stat-label">{{ t('analyticsMonthly') }}</div></div>
-        <div class="admin-card stat-card"><div class="stat-value">{{ formatFileSize(report.usage.storageBytes) }}</div><div class="stat-label">{{ t('planStorage') }}</div></div>
+        <div class="admin-card stat-card"><div class="stat-value">{{ formatFileSize(report.usage.storageBytes) }}</div><div class="stat-label">{{ t(onHub ? 'planStorageOnHub' : 'planStorage') }}</div></div>
         <div class="admin-card stat-card"><div class="stat-value">{{ report.usage.resources }}</div><div class="stat-label">{{ t('planResources') }}</div></div>
       </div>
 
@@ -74,7 +74,7 @@
               <tr>
                 <th>{{ t('adminColName') }}</th>
                 <th>{{ t('planName') }}</th>
-                <th>{{ t('planResources') }}</th>
+                <th>{{ t(onHub ? 'planStorageOnHub' : 'planStorage') }}</th>
                 <th>{{ t('planStorage') }}</th>
               </tr>
             </thead>
@@ -98,6 +98,7 @@ import { computed, ref, watch } from 'vue';
 import { formatFileSize } from '../../api/drive';
 import { formatPrice, plansApi, type PlanAnalytics } from '../../api/plans';
 import { useI18n } from '../../composables/useI18n';
+import { useBytesQuotaFeature } from '../../storage-control/useBytesQuotaFeature';
 import AdminBarChart from './AdminBarChart.vue';
 
 const RANGES = [7, 30, 90] as const;
@@ -105,6 +106,7 @@ const { t } = useI18n();
 const days = ref<number>(30);
 const report = ref<PlanAnalytics | null>(null);
 const failed = ref(false);
+const onHub = useBytesQuotaFeature();
 
 watch(days, async (value) => {
   try {

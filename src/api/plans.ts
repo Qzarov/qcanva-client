@@ -38,7 +38,13 @@ export interface PlanGrant {
 
 export interface UserPlanInfo {
   plan: (Plan & { grantId: string | null; endsAt: string | null }) | null;
-  usage: { resources: number; storageBytes: number };
+  usage: {
+    resources: number;
+    /** With the hub bytes quota on: bytes stored on Q Hub, deduplicated by hash. Otherwise as before. */
+    storageBytes: number;
+    /** P5b: from spec 6.6; hub side pending (Task 11). All distinct-hash bytes of live files; absent on an old hub. */
+    totalBytes?: number;
+  };
   history: PlanGrant[];
 }
 

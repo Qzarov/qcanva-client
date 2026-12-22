@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { useI18n } from '../../composables/useI18n';
 import { HUB_PLACE_ID } from '../../storage-control/model';
 import type { StoragePlace, StorageQuota } from '../../storage-control/useStorageControl';
+import { quotaTotalText, quotaUsedText } from '../../storage-control/quotaText';
 import { formatBytes } from '../../utils/deviceStatus';
 
 const props = defineProps<{ place: StoragePlace; quota: StorageQuota | null }>();
@@ -17,9 +18,10 @@ const syncing = computed(() => (props.place.progress?.totalBytes ?? 0) > (props.
     <h3 class="dp-h">{{ place.name }}</h3>
     <p class="dp-l" data-dp-online>{{ place.online ? t('qcOnlineShort') : t('qcOfflineShort') }}</p>
     <p v-if="isHub && quota" class="dp-l" data-dp-quota>
-      {{ t('qcQuotaUsed').replace('{used}', formatBytes(quota.usedBytes)).replace('{limit}', formatBytes(quota.limitBytes)) }}
+      {{ quotaUsedText(quota, t, formatBytes) }}
       <span class="muted">· {{ quota.planName }}</span>
     </p>
+    <p v-if="isHub && quota && quotaTotalText(quota, t, formatBytes)" class="dp-l" data-dp-quota-total>{{ quotaTotalText(quota, t, formatBytes) }}</p>
     <p v-else-if="place.materializedBytes !== null" class="dp-l" data-dp-holds>
       {{ t('qcDevHolds').replace('{size}', formatBytes(place.materializedBytes)) }}
     </p>

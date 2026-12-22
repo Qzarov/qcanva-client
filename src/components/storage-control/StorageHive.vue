@@ -18,6 +18,7 @@ import { confirmedShare, heldRows, isHiveRow, TRAY_SEARCH_FROM } from '../../sto
 import { hiveLayout } from '../../storage-control/hiveLayout';
 import { HUB_PLACE_ID, type StorageRow } from '../../storage-control/model';
 import type { StoragePlace, StorageQuota } from '../../storage-control/useStorageControl';
+import { quotaUsedText } from '../../storage-control/quotaText';
 import { formatBytes } from '../../utils/deviceStatus';
 import HiveCell from './HiveCell.vue';
 import { dropRejectionText } from './labels';
@@ -96,7 +97,7 @@ function subOf(p: StoragePlace): string {
   }
   if (p.id === HUB_PLACE_ID) {
     return props.quota
-      ? t('qcQuotaUsed').replace('{used}', formatBytes(props.quota.usedBytes)).replace('{limit}', formatBytes(props.quota.limitBytes))
+      ? quotaUsedText(props.quota, t, formatBytes)
       : '';
   }
   return p.online ? t('qcOnlineShort') : t('qcOfflineShort');

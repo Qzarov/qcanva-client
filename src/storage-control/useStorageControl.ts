@@ -95,9 +95,14 @@ export interface StoragePlace {
 }
 
 export interface StorageQuota {
-  usedBytes: number;
+  /** Bytes that count against the limit: on Q Hub with the bytes quota on, as before on an old hub. */
+  hubBytes: number;
   limitBytes: number;
+  /** P5b: from spec 6.6; hub side pending (Task 11). Bytes on all devices; null when the hub does not report it. */
+  totalBytes: number | null;
   planName: string;
+  /** The hub counts the quota by its own bytes (`features.bytesQuota`): the label says «на Q Hub». */
+  onHub?: boolean;
 }
 
 export interface SetModeOptions {
@@ -111,7 +116,7 @@ export interface SetModeResult {
 export interface UseStorageControlReturn {
   rows: ComputedRef<StorageRow[]>;
   places: ComputedRef<StoragePlace[]>;
-  quota: Ref<StorageQuota | null>;
+  quota: Readonly<Ref<StorageQuota | null>>;
   loading: Ref<boolean>;
   error: Ref<string | null>;
   setMode: (
@@ -137,10 +142,17 @@ interface PendingModeEntry {
 const isPageVisible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden';
 const errorMessage = (err: unknown) => (err instanceof Error && err.message ? err.message : String(err ?? 'Unknown error'));
 
-function extractQuota(info: UserPlanInfo | null): StorageQuota | null {
+export function extractQuota(info: UserPlanInfo | null): StorageQuota | null {
   const limit = info?.plan?.maxStorageBytes;
   if (typeof limit !== 'number' || !Number.isFinite(limit) || limit <= 0) return null;
-  return { usedBytes: info?.usage?.storageBytes ?? 0, limitBytes: limit, planName: info!.plan!.name };
+  // P5b: from spec 6.6; hub side pending (Task 11)
+  const total = info?.usage?.totalBytes;
+  return {
+    hubBytes: info?.usage?.storageBytes ?? 0,
+    limitBytes: limit,
+    totalBytes: typeof total === 'number' && Number.isFinite(total) && total >= 0 ? total : null,
+    planName: info!.plan!.name,
+  };
 }
 
 function createStorageControlRuntime() {
@@ -945,7 +957,7 @@ function createStorageControlRuntime() {
     api: {
       rows,
       places,
-      quota: quotaRef,
+      quota: computed(() => (quotaRef.value ? { ...quotaRef.value, onHub: hubFeatures(storageMapRef.value).bytesQuota } : null)),
       loading: loadingRef,
       error: errorRef,
       setMode,

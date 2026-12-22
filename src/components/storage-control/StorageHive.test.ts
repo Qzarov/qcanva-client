@@ -31,7 +31,7 @@ const RouterLinkStub = { props: ['to'], template: '<a :href="to"><slot /></a>' }
 const mounted: Array<ReturnType<typeof mount>> = [];
 function mountHive(over: Record<string, unknown> = {}) {
   const w = mount(StorageHive, {
-    props: { rows: baseRows(), places, quota: { usedBytes: 5 * GB, limitBytes: 50 * GB, planName: 'Free' }, thisId: 'pc', ownership: 'own', freeBytes: 400 * GB, ...over },
+    props: { rows: baseRows(), places, quota: { hubBytes: 5 * GB, limitBytes: 50 * GB, totalBytes: null, planName: 'Free' }, thisId: 'pc', ownership: 'own', freeBytes: 400 * GB, ...over },
     attachTo: document.body,
     global: { stubs: { RouterLink: RouterLinkStub } },
   });

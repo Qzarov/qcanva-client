@@ -67,12 +67,14 @@ import { formatFileSize } from '../../api/drive';
 import { formatPrice, plansApi, type GrantAction, type GrantStatus, type Plan, type UserPlanInfo } from '../../api/plans';
 import { useI18n } from '../../composables/useI18n';
 import { useToast } from '../../composables/useToast';
+import { useBytesQuotaFeature } from '../../storage-control/useBytesQuotaFeature';
 import UiModal from '../ui/UiModal.vue';
 
 const props = defineProps<{ user: { id: string; name: string; email: string } }>();
 const emit = defineEmits<{ close: []; changed: [] }>();
 const { t, locale } = useI18n();
 const { show: showToast } = useToast();
+const onHub = useBytesQuotaFeature();
 
 const visible = ref(true);
 const info = ref<UserPlanInfo | null>(null);
@@ -91,7 +93,7 @@ const usageText = computed(() => {
   const { usage, plan } = info.value;
   const resources = `${usage.resources}/${plan?.maxResources ?? '∞'}`;
   const storage = `${formatFileSize(usage.storageBytes)} / ${plan?.maxStorageBytes == null ? '∞' : formatFileSize(plan.maxStorageBytes)}`;
-  return `${resources} · ${storage}`;
+  return `${resources} · ${storage}${onHub.value ? ` ${t('planOnHubSuffix')}` : ''}`;
 });
 
 const STATUS_KEYS = { active: 'planStatusActive', suspended: 'planStatusSuspended', revoked: 'planStatusRevoked', replaced: 'planStatusReplaced', expired: 'planStatusExpired' } as const;
