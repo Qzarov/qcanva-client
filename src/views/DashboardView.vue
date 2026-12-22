@@ -1529,6 +1529,11 @@ import DriveUploadOverlay from '../components/DriveUploadOverlay.vue';
 import { useUploadSummary } from '../dashboard/upload-summary';
 import { plansApi } from '../api/plans';
 import { uploadClientPreviewForItems } from '../api/clientMediaUpload';
+import {
+  aliasUploadedFilePreview,
+  getLocalPreview,
+  registerUploadedFilePreview,
+} from '../composables/useLocalImagePreviewCache';
 import DashboardYandexDisk from '../components/dashboard/DashboardYandexDisk.vue';
 import PhotoViewer, { type ViewerMediaItem } from '../components/photos/PhotoViewer.vue';
 import { encodeFileSourceKey, registerMarkdownFileSource, type MarkdownViewerItem } from '../composables/useMarkdownFileSource';
@@ -6370,22 +6375,30 @@ export default defineComponent({
       if (folderId !== 'root' && !allResourceFolders.value.some((folder) => folder.id === folderId)) {
         await refreshFoldersQuietly();
       }
-      const batch = plan.map(({ file, onConflict, replacedDoc }) => ({
-        id: `up-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        file,
-        name: file.name,
-        size: file.size,
-        progress: 0,
-        status: 'uploading' as const,
-        onConflict,
-        replacedDoc,
-      }));
-      uploads.value = [...batch.map(({ file: _file, onConflict: _onConflict, replacedDoc: _replacedDoc, ...row }) => row), ...uploads.value];
+      const batch = plan.map(({ file, onConflict, replacedDoc }) => {
+        const id = `up-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const existingPreview = getLocalPreview({ name: file.name, size: file.size });
+        const preview = existingPreview
+          ? (aliasUploadedFilePreview({ name: file.name, size: file.size }, id), null)
+          : registerUploadedFilePreview(file, id);
+        return {
+          id,
+          file,
+          preview,
+          name: file.name,
+          size: file.size,
+          progress: 0,
+          status: 'uploading' as const,
+          onConflict,
+          replacedDoc,
+        };
+      });
+      uploads.value = [...batch.map(({ file: _file, preview: _preview, onConflict: _onConflict, replacedDoc: _replacedDoc, ...row }) => row), ...uploads.value];
       registerUploadBatch(batch);
       uploadPanelOpen.value = true;
       const uploadedIds: string[] = [];
       let replacedTextDoc = false;
-      await runDashboardUploads(batch.map(({ id, file, onConflict, replacedDoc }) => ({
+      await runDashboardUploads(batch.map(({ id, file, preview, onConflict, replacedDoc }) => ({
         id,
         start: () => {
           const onProgress = (percent: number) => setUploadProgress(id, percent);
@@ -6396,8 +6409,19 @@ export default defineComponent({
             abort: handle.abort,
             promise: handle.promise.then((res) => {
               if (replacedDoc) replacedTextDoc = true;
+              const itemIds: string[] = [];
               for (const item of res?.items ?? []) {
-                if (item?.id) uploadedIds.push(item.id);
+                if (item?.id) {
+                  uploadedIds.push(item.id);
+                  itemIds.push(item.id);
+                }
+              }
+              if (itemIds.length > 0) {
+                if (preview) {
+                  preview.bindIds(itemIds);
+                } else {
+                  aliasUploadedFilePreview({ tempId: id, name: file.name, size: file.size }, itemIds);
+                }
               }
               void uploadClientPreviewForItems(file, res?.items);
               return res;
