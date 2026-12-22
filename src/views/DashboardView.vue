@@ -4490,7 +4490,7 @@ export default defineComponent({
         const anchor = selectionAnchor && onScreen.includes(selectionAnchor) ? selectionAnchor : onScreen[0] || key;
         selectionAnchor = anchor;
         selectedKeys.value = selectRange(selectedKeys.value, onScreen, anchor, key);
-      } else if (onBox || event.metaKey || event.ctrlKey || selectedKeys.value.length > 1) {
+      } else if (onBox || event.metaKey || event.ctrlKey) {
         toggleSelected(key);
       } else {
         selectedKeys.value = [key];

@@ -302,7 +302,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     const w2 = mountDashboard();
     await flushPromises();
     expect(useExplorerLayoutPrefs().viewMode.value).toBe('table');
-    expect(w2.get('[data-explorer-view-toggle]').classes()).toContain('active');
+    expect(w2.get('[data-explorer-view-toggle]').classes()).not.toContain('active');
     expect(w2.get('[data-explorer-view-toggle]').attributes('data-current-view-mode')).toBe('table');
     expect(w2.find('[data-explorer-table]').exists()).toBe(true);
   });

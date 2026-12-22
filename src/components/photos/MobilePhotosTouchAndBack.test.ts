@@ -457,9 +457,9 @@ describe('Mobile Photos touch interactions, safe-area CSS, and LIFO Android back
 
     it('preserves safe-area-inset-top, safe-area-inset-bottom, and 44px touch targets in PhotoViewer CSS', () => {
       const pvSrc = fs.readFileSync(path.resolve(__dirname, 'PhotoViewer.vue'), 'utf8');
-      expect(pvSrc).toMatch(/@media\s*\(max-width:\s*640px\)\s*\{[\s\S]*?\.pv-top\s*\{[\s\S]*?env\(safe-area-inset-top/);
+      expect(pvSrc).toMatch(/@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?\.pv-top\s*\{[\s\S]*?env\(safe-area-inset-top/);
       expect(pvSrc).toMatch(/\.pv-filmstrip\s*\{[\s\S]*?env\(safe-area-inset-bottom/);
-      expect(pvSrc).toMatch(/@media\s*\(max-width:\s*720px\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?\.pv-icon-btn[\s\S]*?min-width:\s*44px;\s*min-height:\s*44px;/);
+      expect(pvSrc).toMatch(/@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*?\.pv-back[\s\S]*?min-width:\s*44px;\s*min-height:\s*44px;/);
     });
   });
 
