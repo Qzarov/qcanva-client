@@ -385,7 +385,7 @@
 
       <div
         class="pv-mobile-capsule-wrap"
-        :class="{ 'is-chrome-hidden': chromeHidden }"
+        :class="{ 'is-chrome-hidden': chromeHidden, 'is-no-filmstrip': filmstripItems.length === 0 }"
         :style="touchPhysics.chromeStyle.value"
         @click.stop
       >
@@ -2370,10 +2370,11 @@ watch(
   ([m, sx]) => {
     if (m === 'swipe-x') {
       lastActiveSwipeX = sx;
-    } else if (m === 'idle' && !carouselPendingDir) {
+    } else if (m === 'pending' && !carouselPendingDir) {
       lastActiveSwipeX = 0;
     }
   },
+  { flush: 'sync' },
 );
 
 function stageCenter(): { x: number; y: number } {
@@ -3026,6 +3027,10 @@ onBeforeUnmount(() => {
   position: relative;
   z-index: 4;
   transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1), transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pv-mobile-capsule-wrap.is-no-filmstrip,
+.pv-mobile-capsule-wrap:last-child {
+  padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
 }
 .pv-mobile-capsule-wrap.is-chrome-hidden {
   opacity: 0;

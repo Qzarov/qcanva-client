@@ -663,114 +663,6 @@ function getReplicaStateText(rep: ReplicaPlace): string {
 .drive-properties-grabber {
   display: none;
 }
-
-:global(.drive-properties-sheet) .drive-properties-grabber {
-  display: block;
-  width: 40px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--ui-modal-border, rgba(255, 255, 255, 0.28));
-  opacity: 0.85;
-  margin: 10px auto 4px;
-  flex-shrink: 0;
-  position: relative;
-  touch-action: none;
-}
-
-:global(.drive-properties-sheet) .drive-properties-grabber::after {
-  content: '';
-  position: absolute;
-  inset: -10px -48px;
-}
-
-:global(.drive-properties-sheet) .drive-properties-header {
-  padding: 6px 16px 12px 20px;
-  touch-action: none;
-}
-
-:global(.drive-properties-sheet) .drive-properties-title {
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 1.3;
-}
-
-:global(.drive-properties-sheet) .drive-properties-close-btn {
-  width: 44px;
-  height: 44px;
-  border-radius: 999px;
-  background: var(--ui-glass-btn-bg);
-  color: var(--ui-text);
-  -webkit-tap-highlight-color: transparent;
-}
-
-:global(.drive-properties-sheet) .drive-properties-content {
-  padding: 14px 16px max(22px, env(safe-area-inset-bottom, 0px));
-  overscroll-behavior: contain;
-}
-
-:global(.drive-properties-sheet) .drive-properties-meta-grid {
-  padding: 14px 16px;
-  border-radius: 18px;
-  background: var(--ui-surface-subtle);
-  border: 1px solid var(--ui-border);
-  gap: 12px;
-}
-
-:global(.drive-properties-sheet) .drive-properties-meta-row {
-  font-size: 15px;
-  line-height: 1.4;
-}
-
-:global(.drive-properties-sheet) .drive-properties-meta-label {
-  font-size: 13px;
-}
-
-:global(.drive-properties-sheet) .drive-properties-meta-value {
-  font-size: 15px;
-  font-weight: 500;
-}
-
-:global(.drive-properties-sheet) .drive-properties-copies-heading {
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--ui-text-muted);
-  margin-bottom: 10px;
-}
-
-:global(.drive-properties-sheet) .drive-properties-replica-item {
-  padding: 14px 16px;
-  border-radius: 18px;
-  gap: 6px;
-}
-
-:global(.drive-properties-sheet) .drive-properties-replica-top {
-  font-size: 15px;
-}
-
-:global(.drive-properties-sheet) .drive-properties-replica-bottom {
-  font-size: 13px;
-}
-
-:global(.drive-properties-sheet) .drive-properties-keeper-badge {
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 12px;
-}
-
-:global(.drive-properties-sheet) .drive-properties-phone-btn {
-  min-height: 44px;
-  padding: 10px 16px;
-  border-radius: 999px;
-  font-size: 15px;
-}
-
-:global(.drive-properties-sheet) .drive-properties-no-bytes {
-  padding: 14px 16px;
-  border-radius: 18px;
-  font-size: 15px;
-}
 </style>
 
 <style>
@@ -787,7 +679,7 @@ function getReplicaStateText(rep: ReplicaPlace): string {
 .ui-modal-backdrop.drive-properties-sheet-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 10000;
+  z-index: var(--ui-modal-z-index, var(--z-modal, 1000));
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -818,5 +710,113 @@ function getReplicaStateText(rep: ReplicaPlace): string {
   color: var(--ui-text);
   transform: translate3d(0, 0px, 0);
   overscroll-behavior: contain;
+}
+
+.drive-properties-sheet .drive-properties-grabber {
+  display: block;
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--ui-modal-border, rgba(255, 255, 255, 0.28));
+  opacity: 0.85;
+  margin: 10px auto 4px;
+  flex-shrink: 0;
+  position: relative;
+  touch-action: none;
+}
+
+.drive-properties-sheet .drive-properties-grabber::after {
+  content: '';
+  position: absolute;
+  inset: -10px -48px;
+}
+
+.drive-properties-sheet .drive-properties-header {
+  padding: 6px 16px 12px 20px;
+  touch-action: none;
+}
+
+.drive-properties-sheet .drive-properties-title {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.drive-properties-sheet .drive-properties-close-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--ui-glass-btn-bg);
+  color: var(--ui-text);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.drive-properties-sheet .drive-properties-content {
+  padding: 14px 16px max(22px, env(safe-area-inset-bottom, 0px));
+  overscroll-behavior: contain;
+}
+
+.drive-properties-sheet .drive-properties-meta-grid {
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-border);
+  gap: 12px;
+}
+
+.drive-properties-sheet .drive-properties-meta-row {
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.drive-properties-sheet .drive-properties-meta-label {
+  font-size: 13px;
+}
+
+.drive-properties-sheet .drive-properties-meta-value {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.drive-properties-sheet .drive-properties-copies-heading {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ui-text-muted);
+  margin-bottom: 10px;
+}
+
+.drive-properties-sheet .drive-properties-replica-item {
+  padding: 14px 16px;
+  border-radius: 18px;
+  gap: 6px;
+}
+
+.drive-properties-sheet .drive-properties-replica-top {
+  font-size: 15px;
+}
+
+.drive-properties-sheet .drive-properties-replica-bottom {
+  font-size: 13px;
+}
+
+.drive-properties-sheet .drive-properties-keeper-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.drive-properties-sheet .drive-properties-phone-btn {
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  font-size: 15px;
+}
+
+.drive-properties-sheet .drive-properties-no-bytes {
+  padding: 14px 16px;
+  border-radius: 18px;
+  font-size: 15px;
 }
 </style>

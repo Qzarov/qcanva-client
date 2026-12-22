@@ -2706,9 +2706,15 @@ function requestGrantedThumbs(): void {
           })
           .catch(() => {
             rawFallbackFetching.delete(fileId);
-            thumbFailed.add(fileId);
-            rawFallbackThumbs.set(fileId, null);
-            checkFirstScreenReady();
+            if (!thumbScheduler.isGranted(fileId)) return;
+            const outcome = thumbScheduler.onError(fileId);
+            if (outcome === 'retry') {
+              rawFallbackThumbs.delete(fileId);
+            } else {
+              thumbFailed.add(fileId);
+              rawFallbackThumbs.set(fileId, null);
+              checkFirstScreenReady();
+            }
           });
       }
       continue;

@@ -5531,7 +5531,7 @@ onBeforeUnmount(() => {
   border: 0;
   border-radius: 999px;
   background: var(--ui-brand, #44cf6e);
-  color: var(--ui-on-brand, #0b140d);
+  color: var(--ui-brand-on, #071307);
   font: inherit;
   font-size: 14px;
   font-weight: 600;
@@ -6107,8 +6107,9 @@ onBeforeUnmount(() => {
     color: var(--ui-text);
   }
 
-  .dp-top.is-mobile-album-top :deep(.pvb-btn),
-  .dp-top.is-mobile-album-top :deep([data-s2-mobile-trigger]) {
+  .dp-top.is-mobile-album-top :deep(.pvb-pill.is-icon-only),
+  .dp-top.is-mobile-album-top :deep(.s2-mobile-trigger),
+  .dp-top.is-mobile-album-top :deep([data-testid='s2-mobile-trigger']) {
     width: 44px;
     height: 44px;
     min-width: 44px;
