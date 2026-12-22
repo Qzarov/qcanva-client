@@ -275,4 +275,19 @@ describe('usePhotoSelectionActions', () => {
     await actions.removeFromAlbum();
     expect(removeMock).not.toHaveBeenCalled();
   });
+
+  it('createAlbumAndAdd passes "Создать и добавить" as confirmLabel to promptDialog', async () => {
+    promptMock.mockResolvedValue('Отпуск');
+    const { actions } = await setup(['f1', 'f2']);
+    await actions.createAlbumAndAdd();
+    expect(promptMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Новый Space',
+        confirmLabel: 'Создать и добавить',
+        cancelLabel: 'Отмена',
+      }),
+    );
+    expect(createMock).toHaveBeenCalledWith('Отпуск');
+    expect(addMock).toHaveBeenCalledWith('a9', ['f1', 'f2']);
+  });
 });

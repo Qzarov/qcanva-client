@@ -137,14 +137,11 @@
       :data-selected="selectedSet.has(entry.row.key) ? 'true' : undefined"
       :data-select-key="entry.row.key"
       :draggable="!isCoarse"
-      @pointerdown="lp.onPointerDown($event, entry.row)"
       @pointermove="onRowPointerMove($event, entry.row)"
       @pointerenter="onRowPointerEnter($event, entry.row)"
       @pointerleave="emit('row-pointerleave', entry.row)"
-      @pointerup="lp.cancel"
-      @pointercancel="lp.cancel"
       @click="onRowClick($event, entry.row, entry.index)"
-      @dblclick="emit('open', entry.row)"
+      @dblclick="onRowDblClick($event, entry.row)"
       @contextmenu.prevent.stop="onRowContextMenu($event, entry.row, entry.index)"
       @dragstart="onDragStart($event, entry.row)"
       @drag="onDragMove"
@@ -209,6 +206,7 @@
         :aria-label="t('groupActions')"
         :data-row-menu-btn="entry.row.key"
         :data-row-menu="entry.row.key"
+        @pointerdown.stop
         @click.stop="onRowMoreClick($event, entry.row, entry.index)"
       >
         <MoreHorizontal :size="15" aria-hidden="true" />
@@ -263,7 +261,8 @@ import { formatFileSize, getFileExtension } from '../../api/drive';
 import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
 import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload, type GroupDragSource } from '../../composables/useExplorerGroupDnd';
 import { useI18n } from '../../composables/useI18n';
-import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
+import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
+import { useTouchDragSelect } from '../../composables/useTouchDragSelect';
 import { formatFileDateTime } from '../../dashboard/file-info';
 import { displayFileName, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
 import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
@@ -553,12 +552,19 @@ function commitSelection(next: string[]): void {
   emit('update:selectedKeys', unique);
 }
 
-const lp = useTileLongPress<ExplorerTableRow>({
-  onLongPress: (row) => {
-    const next = new Set(effectiveSelected.value);
-    if (next.has(row.key)) next.delete(row.key);
-    else next.add(row.key);
-    commitSelection([...next]);
+const lp = useTouchDragSelect(tableRef, {
+  itemSelector: '[data-select-key]',
+  getKey: (el) => el.dataset.selectKey ?? null,
+  getOrderedKeys: () => sortedRows.value.map((r) => r.key),
+  getSelectedKeys: () => effectiveSelected.value,
+  setSelectedKeys: (keys) => commitSelection(keys),
+  bottomInsetPx: () => (effectiveSelected.value.length > 0 ? 124 : 72),
+  onAnchorSelect: (key) => {
+    const idx = sortedRows.value.findIndex((r) => r.key === key);
+    if (idx >= 0) {
+      anchorIdx.value = idx;
+      focusIdx.value = idx;
+    }
   },
 });
 
@@ -578,7 +584,6 @@ function onRowPointerEnter(event: PointerEvent, row: ExplorerTableRow): void {
 }
 
 function onRowPointerMove(event: PointerEvent, row: ExplorerTableRow): void {
-  lp.onPointerMove(event);
   const el = event.currentTarget as Element | null;
   if (!isPointerAllowedForElement(el, event)) return;
   emit('row-pointermove', row, el, event);
@@ -611,7 +616,7 @@ function onRowClick(event: MouseEvent, row: ExplorerTableRow, index: number): vo
     selectRange(anchor, index);
     return;
   }
-  if (event.ctrlKey || event.metaKey) {
+  if (event.ctrlKey || event.metaKey || effectiveSelected.value.length > 1) {
     const next = new Set(effectiveSelected.value);
     if (next.has(row.key)) next.delete(row.key);
     else next.add(row.key);
@@ -623,10 +628,24 @@ function onRowClick(event: MouseEvent, row: ExplorerTableRow, index: number): vo
   anchorIdx.value = index;
   focusIdx.value = index;
   if (props.singleClickOpen) {
-    emit('open', row);
+    if (effectiveSelected.value.length === 0) {
+      emit('open', row);
+      return;
+    }
+    const next = new Set(effectiveSelected.value);
+    if (next.has(row.key)) next.delete(row.key);
+    else next.add(row.key);
+    commitSelection([...next]);
     return;
   }
   commitSelection([row.key]);
+}
+
+function onRowDblClick(event: MouseEvent, row: ExplorerTableRow): void {
+  if ((event.target as HTMLElement | null)?.closest('.exp-row-more-btn, .exp-row-menu-btn, .album-pill, [data-author-contact-trigger], [data-row-actions]')) return;
+  if (effectiveSelected.value.length > 1 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (isTouchInteraction(event) && effectiveSelected.value.length >= 1) return;
+  emit('open', row);
 }
 
 function onRowContextMenu(event: MouseEvent, row: ExplorerTableRow, index: number): void {
@@ -677,6 +696,7 @@ function onKeydown(event: KeyboardEvent): void {
   }
 
   if (event.key === 'Enter') {
+    if (effectiveSelected.value.length > 1) return;
     let idx = focusIdx.value;
     if ((idx < 0 || idx >= list.length) && effectiveSelected.value.length === 1) {
       idx = list.findIndex((r) => r.key === effectiveSelected.value[0]);
@@ -1064,8 +1084,12 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
   font-size: 13px;
 }
 
-@media (max-width: 720px), (pointer: coarse) {
+@media (max-width: 768px), (pointer: coarse) {
+  .exp-table-head {
+    padding-right: 44px;
+  }
   .exp-row {
+    min-height: 44px;
     padding-right: 44px;
     -webkit-touch-callout: none;
     user-select: none;
@@ -1078,6 +1102,28 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
     right: 0;
     border-color: transparent;
     background: transparent;
+  }
+}
+
+@media (max-width: 720px) {
+  .exp-table-shell .exp-table-head,
+  .exp-table-shell .exp-row,
+  .exp-table-shell.hide-source .exp-table-head,
+  .exp-table-shell.hide-source .exp-row,
+  .exp-table-shell.hide-albums .exp-table-head,
+  .exp-table-shell.hide-albums .exp-row,
+  .exp-table-shell.hide-source.hide-albums .exp-table-head,
+  .exp-table-shell.hide-source.hide-albums .exp-row {
+    grid-template-columns: minmax(0, 1fr) 74px;
+    min-width: 0;
+  }
+  .exp-table-shell.has-custom-cols .exp-table-head,
+  .exp-table-shell.has-custom-cols .exp-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-width: 0;
+  }
+  .exp-table-shell .col-hide-sm {
+    display: none;
   }
 }
 </style>
@@ -1099,7 +1145,7 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
   }
   .is-android-app .exp-table-shell .exp-row {
     height: auto;
-    min-height: 38px;
+    min-height: 44px;
     padding-block: 4px;
   }
 }

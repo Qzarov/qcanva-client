@@ -308,4 +308,15 @@ watch(() => (templateType.value === 'trello-board' ? pendingCount.value : 0), (c
 .board-template-state--error h2 { margin:0 0 8px; color:var(--ui-danger-foreground); font-size:18px; }
 .board-template-state--error p { margin:0; color:var(--ui-text-secondary); font-size:12px; }
 @media (max-width:640px) { .board-template-header { grid-template-columns:auto minmax(0,1fr) auto; gap:8px; padding-inline:12px; } .board-template-title { justify-items:end; } .board-template-title input { width:100%; text-align:right; } .board-template-saving { display:none; } }
+@media (max-width:768px), (pointer:coarse) {
+  .board-template-back {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 999px;
+  }
+}
 </style>

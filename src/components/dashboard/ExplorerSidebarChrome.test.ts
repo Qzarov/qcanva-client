@@ -457,8 +457,21 @@ describe('DashboardSidebar unified tree, accordion, spring-loaded DnD, resize sa
     expect(fileKeys).toEqual(['f-alpha/text-document:d1', 'f-alpha/canvas:c2']);
   });
 
-  it('auto-collapses unrelated Q Space & Clouds branches on navigation and supports collapse-to-focus', async () => {
+  it('auto-collapses unrelated Q Space & Clouds branches on navigation and cleans up top-row chrome with SVG brand logo', async () => {
     const wrapper = mountUnified({ activeSection: { kind: 'folder', folderId: 'f-alpha' } });
+
+    // Removed cluttered header buttons (#10a,b,c)
+    expect(wrapper.find('[data-sidebar-new-folder]').exists()).toBe(false);
+    expect(wrapper.find('[data-sidebar-reveal-current]').exists()).toBe(false);
+    expect(wrapper.find('[data-sidebar-collapse-focus]').exists()).toBe(false);
+
+    // Single snow-capped Q Space SVG brand logo without plain text "Q" duplication (#10d)
+    const brandBtn = wrapper.get('[data-sidebar-brand-home]');
+    expect(brandBtn.text().trim()).toBe('');
+    expect(brandBtn.find('svg.sb-brand-logo').exists()).toBe(true);
+    expect(brandBtn.find('svg.sidebar-sprig').exists()).toBe(true);
+    expect(brandBtn.attributes('aria-label')).toBe('Q Space');
+    expect(wrapper.find('[data-sidebar-title]').exists()).toBe(false);
 
     // Expand Yandex root
     await wrapper.get('[data-yandex-toggle="/"]').trigger('click');
@@ -470,12 +483,6 @@ describe('DashboardSidebar unified tree, accordion, spring-loaded DnD, resize sa
     await nextTick();
     expect(wrapper.emitted('toggle-folder')?.some(([id]) => id === 'f-alpha')).toBe(true);
     expect(wrapper.find('[data-yandex-folder="/Photos"]').exists()).toBe(false);
-
-    // Collapse to focus keeps active ancestor chain expanded
-    await wrapper.setProps({ activeSection: { kind: 'folder', folderId: 'f-alpha-sub' } });
-    await wrapper.get('[data-sidebar-collapse-focus]').trigger('click');
-    expect(wrapper.find('[data-dashboard-folder="f-alpha"]').exists()).toBe(true);
-    expect(wrapper.find('[data-dashboard-folder="f-alpha-sub"]').exists()).toBe(true);
   });
 
   it('expands Albums lazily via spacesApi.get, emits share-space, and accepts Group DnD drop on Album', async () => {

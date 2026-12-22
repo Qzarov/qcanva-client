@@ -72,9 +72,13 @@ describe('PhotoViewer filmstrip LMB drag-to-scroll & ViewerMediaItem fallbacks',
         driveApi: { ...actual.driveApi, getDownloadLink: linkMock },
       };
     });
-    vi.doMock('../../composables/layoutMedia', () => ({
-      matchesMedia: matchesMediaMock,
-    }));
+    vi.doMock('../../composables/layoutMedia', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('../../composables/layoutMedia')>();
+      return {
+        ...actual,
+        matchesMedia: matchesMediaMock,
+      };
+    });
   });
 
   afterEach(() => {

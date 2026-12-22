@@ -172,8 +172,12 @@ export interface Album {
   coverFileIds: string[];
 }
 
+export interface PhotosSummaryOptions {
+  retryYandex?: boolean;
+}
+
 export interface PhotosApi {
-  summary(p: FeedParams): Promise<FeedSummaryResponse>;
+  summary(p: FeedParams, opts?: PhotosSummaryOptions): Promise<FeedSummaryResponse>;
   items(
     p: FeedParams,
     group: string,
@@ -320,8 +324,10 @@ export function encodeFeedOffsetCursor(offset: number): string {
 }
 
 export const hubPhotosApi: PhotosApi = {
-  summary(p: FeedParams): Promise<FeedSummaryResponse> {
-    return request<FeedSummaryResponse>(`/photos/feed/summary${buildFeedQuery(p)}`);
+  summary(p: FeedParams, opts?: PhotosSummaryOptions): Promise<FeedSummaryResponse> {
+    const query = buildFeedQuery(p);
+    const suffix = opts?.retryYandex ? (query ? `${query}&retryYandex=1` : '?retryYandex=1') : query;
+    return request<FeedSummaryResponse>(`/photos/feed/summary${suffix}`);
   },
 
   items(
@@ -602,8 +608,8 @@ export async function uploadClientPreviewForItems(
 }
 
 export const photosApi: PhotosApi = {
-  summary(p) {
-    return isPhotosMock() ? mock().summary(p) : hubPhotosApi.summary(p);
+  summary(p, opts) {
+    return isPhotosMock() ? mock().summary(p) : hubPhotosApi.summary(p, opts);
   },
   items(p, group, sub, cursor, limit) {
     return isPhotosMock()

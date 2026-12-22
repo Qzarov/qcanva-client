@@ -50,8 +50,18 @@ function createCardElement(id: string): { el: HTMLElement; canvas: HTMLCanvasEle
   return { el, canvas };
 }
 
-function dispatchMouseMove(clientX: number, clientY: number): void {
-  const evt = Object.assign(new MouseEvent('pointermove', { clientX, clientY }), { pointerType: 'mouse' });
+function dispatchMouseMove(clientX: number, clientY: number, pointerType = 'mouse'): void {
+  const evt = Object.assign(new MouseEvent('pointermove', { clientX, clientY }), { pointerType });
+  window.dispatchEvent(evt);
+}
+
+function dispatchPointerDown(clientX: number, clientY: number, pointerType = 'touch'): void {
+  const evt = Object.assign(new MouseEvent('pointerdown', { clientX, clientY }), { pointerType });
+  window.dispatchEvent(evt);
+}
+
+function dispatchPointerUp(clientX: number, clientY: number, pointerType = 'touch'): void {
+  const evt = Object.assign(new MouseEvent('pointerup', { clientX, clientY }), { pointerType });
   window.dispatchEvent(evt);
 }
 
@@ -195,6 +205,27 @@ describe('useWishlistFireShader', () => {
     expect(flare).toBeGreaterThan(0);
     expect(angle).toMatch(/rad$/);
     expect(angle).not.toBe('0.0000rad');
+  });
+
+  it('wakes a sleeping loop on touch swipe near a hot bauble and updates flare and angle', () => {
+    stubReducedMotion(true);
+    const fire = useWishlistFireShader();
+    controllers.push(fire);
+    const { el, canvas } = createCardElement('wish-touch');
+
+    fire.registerCard('wish-touch', el, canvas, true, 0);
+    vi.advanceTimersByTime(32);
+    expect(fire.isLoopRunning()).toBe(false);
+
+    dispatchPointerDown(105, 120, 'touch');
+    vi.advanceTimersByTime(16);
+    dispatchMouseMove(140, 125, 'touch');
+    dispatchPointerUp(140, 125, 'touch');
+
+    expect(fire.isLoopRunning()).toBe(true);
+    vi.advanceTimersByTime(32);
+    expect(Number(el.style.getPropertyValue('--bauble-flare'))).toBeGreaterThan(0);
+    expect(el.style.getPropertyValue('--bauble-angle')).not.toBe('0.0000rad');
   });
 
   it('dispose() cancels rAF and removes window pointermove and document visibilitychange listeners', () => {

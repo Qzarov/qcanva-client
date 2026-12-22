@@ -13261,6 +13261,8 @@ export interface operations {
     FeedController_summary: {
         parameters: {
             query?: {
+                /** @description Set to 1 or true to force a fresh Yandex Disk indexing pass, bypassing error cooldown */
+                retryYandex?: unknown;
                 /** @description Comma-separated feed sources: qspace, yandex (default: qspace) */
                 sources?: unknown;
             };

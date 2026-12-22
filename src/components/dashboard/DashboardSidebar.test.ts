@@ -240,7 +240,8 @@ describe('DashboardSidebar', () => {
   it('renders unified tree without Storage wrapper or RU button in header', async () => {
     const wrapper = mountSidebar({ activeSection: { kind: 'home' } });
 
-    expect(wrapper.get('[data-sidebar-title]').text()).toBe('Q Space');
+    expect(wrapper.find('[data-sidebar-title]').exists()).toBe(false);
+    expect(wrapper.get('[data-sidebar-brand-home]').attributes('aria-label')).toBe('Q Space');
     expect(wrapper.find('[data-sidebar-header] .language-toggle').exists()).toBe(false);
     expect(wrapper.find('[data-tree-key="root:qspace"]').exists()).toBe(true);
     expect(wrapper.find('[data-tree-key="root:clouds"]').exists()).toBe(true);
@@ -323,13 +324,16 @@ describe('DashboardSidebar', () => {
     expect(wrapper.get('[data-account-menu-trigger]').text()).toContain('Admin');
   });
 
-  it('shows tree action icons in header (new folder, toggle files, collapse to focus)', async () => {
+  it('keeps clean sidebar header actions (toggle files, collapse) and brand SVG logo without removed clutter buttons', () => {
     const wrapper = mountSidebar({ activeSection: { kind: 'folder', folderId: 'project' } });
 
-    await wrapper.get('[data-sidebar-new-folder]').trigger('click');
-    expect(wrapper.emitted('create-folder')?.[0]).toEqual(['project']);
+    expect(wrapper.find('[data-sidebar-new-folder]').exists()).toBe(false);
+    expect(wrapper.find('[data-sidebar-reveal-current]').exists()).toBe(false);
+    expect(wrapper.find('[data-sidebar-collapse-focus]').exists()).toBe(false);
     expect(wrapper.find('[data-sidebar-toggle-files]').exists()).toBe(true);
-    expect(wrapper.find('[data-sidebar-collapse-focus]').exists()).toBe(true);
+    expect(wrapper.find('[data-sidebar-collapse-btn]').exists()).toBe(true);
+    expect(wrapper.find('[data-sidebar-brand-home] svg.sb-brand-logo').exists()).toBe(true);
+    expect(wrapper.get('[data-sidebar-brand-home]').text().trim()).toBe('');
   });
 
   it('lists an opened folder\'s files when showFilesInTree is enabled and "… N more" opens the folder', async () => {

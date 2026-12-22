@@ -1,5 +1,11 @@
+// @vitest-environment jsdom
+import { nextTick } from 'vue';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerBackHandler, runBackHandlers } from './useBackHandler';
+
+vi.mock('@capacitor/core', () => ({
+  Capacitor: { isNativePlatform: () => false, getPlatform: () => 'web' },
+}));
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -38,5 +44,43 @@ describe('back handler registry', () => {
     off();
     expect(runBackHandlers()).toBe(false);
     expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('does not pop a newly opened modal when close-A + nextTick open-B share one sentinel', async () => {
+    Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true, writable: true });
+    let currentState: Record<string, unknown> | null = { current: '/files' };
+    const pushSpy = vi.spyOn(window.history, 'pushState').mockImplementation((state) => {
+      currentState = (state ?? null) as Record<string, unknown> | null;
+    });
+    const stateGetter = vi.spyOn(window.history, 'state', 'get').mockImplementation(() => currentState);
+    const backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {
+      currentState = { current: '/files' };
+    });
+
+    const extraOffs: Array<() => void> = [];
+    try {
+      const offA = registerBackHandler(() => true);
+      expect(pushSpy).toHaveBeenCalledTimes(1);
+
+      offA();
+      await nextTick(() => {
+        extraOffs.push(registerBackHandler(() => true));
+      });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(backSpy).not.toHaveBeenCalled();
+      expect(pushSpy).toHaveBeenCalledTimes(1);
+      expect(currentState?.__qspaceBackTop).toBeTypeOf('number');
+      expect(runBackHandlers()).toBe(true);
+
+      extraOffs.splice(0).forEach((off) => off());
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(backSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      extraOffs.splice(0).forEach((off) => off());
+      pushSpy.mockRestore();
+      stateGetter.mockRestore();
+      backSpy.mockRestore();
+    }
   });
 });

@@ -53,23 +53,33 @@ describe('UiModal', () => {
     winterEnabled.value = initialWinter;
   });
 
-  it('embeds ambient backdrop snow and WinterDialogDecor by default when winter is visible', async () => {
-    const wrapper = mountModal({ backdropClass: 'custom-backdrop' });
+  it('defers ambient backdrop snow by 260ms and renders WinterDialogDecor when winter is visible', async () => {
+    vi.useFakeTimers();
+    try {
+      const wrapper = mountModal({ backdropClass: 'custom-backdrop' });
 
-    const backdrop = wrapper.get('.ui-modal-backdrop');
-    expect(backdrop.classes()).toContain('custom-backdrop');
-    expect(wrapper.get('.ui-modal').classes()).toContain('has-winter-decor');
-    expect(wrapper.findComponent(WinterDialogDecor).exists()).toBe(true);
-    expect(wrapper.find('.ui-modal-backdrop > .ui-modal-ambient-snow').exists()).toBe(true);
-    expect(wrapper.findAllComponents(WinterSnowfall)).toHaveLength(2);
-    expect(wrapper.get('.ui-modal-body').text()).toBe('Modal body');
+      const backdrop = wrapper.get('.ui-modal-backdrop');
+      expect(backdrop.classes()).toContain('custom-backdrop');
+      expect(wrapper.get('.ui-modal').classes()).toContain('has-winter-decor');
+      expect(wrapper.findComponent(WinterDialogDecor).exists()).toBe(true);
+      // Frame 1: ambient snowfall is deferred so modal open animation stays at 120Hz
+      expect(wrapper.find('.ui-modal-backdrop > .ui-modal-ambient-snow').exists()).toBe(false);
+      expect(wrapper.get('.ui-modal-body').text()).toBe('Modal body');
 
-    winterEnabled.value = false;
-    await nextTick();
-    expect(wrapper.findComponent(WinterDialogDecor).exists()).toBe(false);
-    expect(wrapper.find('.ui-modal-ambient-snow').exists()).toBe(false);
-    expect(wrapper.findComponent(WinterSnowfall).exists()).toBe(false);
-    expect(wrapper.get('.ui-modal').classes()).not.toContain('has-winter-decor');
+      vi.advanceTimersByTime(260);
+      await nextTick();
+      expect(wrapper.find('.ui-modal-backdrop > .ui-modal-ambient-snow').exists()).toBe(true);
+      expect(wrapper.findAllComponents(WinterSnowfall)).toHaveLength(2);
+
+      winterEnabled.value = false;
+      await nextTick();
+      expect(wrapper.findComponent(WinterDialogDecor).exists()).toBe(false);
+      expect(wrapper.find('.ui-modal-ambient-snow').exists()).toBe(false);
+      expect(wrapper.findComponent(WinterSnowfall).exists()).toBe(false);
+      expect(wrapper.get('.ui-modal').classes()).not.toContain('has-winter-decor');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('omits WinterDialogDecor and ambient snow when winterDecor is false', () => {
@@ -160,5 +170,20 @@ describe('UiModal', () => {
     expect(onAfterLeave).toHaveBeenCalledTimes(1);
     expect(warnSpy).not.toHaveBeenCalled();
     warnSpy.mockRestore();
+  });
+
+  it('clears one-shot is-sheet-entering class after animationend so entrance animation cannot replay', async () => {
+    const wrapper = mountModal();
+    const dialog = wrapper.get('.ui-modal');
+    const backdrop = wrapper.get('.ui-modal-backdrop');
+
+    expect(dialog.classes()).toContain('is-sheet-entering');
+    expect(backdrop.classes()).toContain('is-sheet-entering');
+
+    dialog.element.dispatchEvent(new Event('animationend', { bubbles: true }));
+    await nextTick();
+
+    expect(dialog.classes()).not.toContain('is-sheet-entering');
+    expect(backdrop.classes()).not.toContain('is-sheet-entering');
   });
 });

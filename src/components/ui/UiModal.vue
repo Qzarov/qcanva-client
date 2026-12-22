@@ -4,26 +4,29 @@
       ref="root"
       v-bind="backdropAttrs"
       class="ui-modal-backdrop"
-      :class="[backdropClass, { 'is-sheet-active': isMobileSheet }]"
+      :class="[backdropClass, { 'is-sheet-active': isMobileSheet, 'is-sheet-entering': sheetEnterActive }]"
       :style="sheetDrag.backdropStyle.value"
       @click.self="onBackdropClick"
     >
-      <WinterSnowfall v-if="showWinterDecor" class="ui-modal-ambient-snow" />
+      <WinterSnowfall v-if="showWinterDecor && ambientReady" class="ui-modal-ambient-snow" />
       <section
         ref="dialogEl"
         v-bind="$attrs"
         class="ui-modal"
         :class="{
+          'is-sheet-entering': sheetEnterActive,
           'is-sheet-dragging': sheetDrag.isActive.value,
           'has-winter-decor': showWinterDecor,
           'ui-modal--no-body-scroll': !bodyScroll,
         }"
+        :data-sheet-dragged="sheetDrag.hasDragged.value ? '' : undefined"
         :style="sheetDrag.sheetStyle.value"
         :role="role"
         aria-modal="true"
         :aria-label="label || undefined"
         :aria-labelledby="ariaLabelledby || undefined"
         :aria-describedby="ariaDescribedby || undefined"
+        @animationend="onSheetAnimationEnd"
         @keydown.esc="onEscapeKeydown"
       >
         <WinterDialogDecor v-if="showWinterDecor" />
@@ -45,26 +48,29 @@
     ref="root"
     v-bind="backdropAttrs"
     class="ui-modal-backdrop"
-    :class="[backdropClass, { 'is-sheet-active': isMobileSheet }]"
+    :class="[backdropClass, { 'is-sheet-active': isMobileSheet, 'is-sheet-entering': sheetEnterActive }]"
     :style="sheetDrag.backdropStyle.value"
     @click.self="onBackdropClick"
   >
-    <WinterSnowfall v-if="showWinterDecor" class="ui-modal-ambient-snow" />
+    <WinterSnowfall v-if="showWinterDecor && ambientReady" class="ui-modal-ambient-snow" />
     <section
       ref="dialogEl"
       v-bind="$attrs"
       class="ui-modal"
       :class="{
+        'is-sheet-entering': sheetEnterActive,
         'is-sheet-dragging': sheetDrag.isActive.value,
         'has-winter-decor': showWinterDecor,
         'ui-modal--no-body-scroll': !bodyScroll,
       }"
+      :data-sheet-dragged="sheetDrag.hasDragged.value ? '' : undefined"
       :style="sheetDrag.sheetStyle.value"
       :role="role"
       aria-modal="true"
       :aria-label="label || undefined"
       :aria-labelledby="ariaLabelledby || undefined"
       :aria-describedby="ariaDescribedby || undefined"
+      @animationend="onSheetAnimationEnd"
       @keydown.esc="onEscapeKeydown"
     >
       <WinterDialogDecor v-if="showWinterDecor" />
@@ -83,10 +89,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { useBackHandler } from '../../composables/useBackHandler';
 import { useSheetDragPhysics } from '../../composables/useSheetDragPhysics';
+import { markUiTransition } from '../../composables/useUiTransitionLock';
 import { useWinterTheme } from '../../composables/useWinterTheme';
 import WinterDialogDecor from '../dashboard/WinterDialogDecor.vue';
 import WinterSnowfall from '../dashboard/WinterSnowfall.vue';
@@ -131,20 +138,66 @@ const bodyEl = ref<HTMLElement | null>(null);
 const { winterVisible } = useWinterTheme();
 const showWinterDecor = computed(() => props.winterDecor && winterVisible.value);
 
+const AMBIENT_SNOW_DEFER_MS = 260;
+const ambientReady = ref(false);
+let ambientSnowTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearAmbientSnowTimer(): void {
+  if (ambientSnowTimer !== null) {
+    clearTimeout(ambientSnowTimer);
+    ambientSnowTimer = null;
+  }
+}
+
+onMounted(() => {
+  markUiTransition(300);
+  ambientSnowTimer = setTimeout(() => {
+    ambientSnowTimer = null;
+    ambientReady.value = true;
+  }, AMBIENT_SNOW_DEFER_MS);
+});
+
+onBeforeUnmount(() => {
+  clearAmbientSnowTimer();
+  markUiTransition(300);
+});
+
 const isCompactViewport = useMediaQuery(LAYOUT.canvasCompact);
 const isMobileSheet = computed(() => isCompactViewport.value);
 const dragEnabled = computed(() => props.dismissible && isCompactViewport.value);
+
+function emitClose(): void {
+  markUiTransition(300);
+  emit('close');
+}
 
 const sheetDrag = useSheetDragPhysics({
   sheetEl: dialogEl,
   scrollEl: bodyEl,
   enabled: dragEnabled,
-  onClose: () => emit('close'),
+  onClose: emitClose,
 });
+
+const sheetEnterActive = ref(true);
+
+function onSheetAnimationEnd(event: AnimationEvent): void {
+  if (event.target === dialogEl.value) {
+    sheetEnterActive.value = false;
+  }
+}
+
+watch(
+  () => sheetDrag.isActive.value || sheetDrag.hasDragged.value,
+  (interacted) => {
+    if (interacted) {
+      sheetEnterActive.value = false;
+    }
+  },
+);
 
 function onBackdropClick(): void {
   if (!props.dismissible) return;
-  emit('close');
+  emitClose();
 }
 
 function onEscapeKeydown(event: KeyboardEvent): void {
@@ -152,12 +205,12 @@ function onEscapeKeydown(event: KeyboardEvent): void {
   event.preventDefault();
   event.stopPropagation();
   if (!props.dismissible) return;
-  emit('close');
+  emitClose();
 }
 
 useBackHandler(() => {
   if (!props.dismissible) return true;
-  emit('close');
+  emitClose();
   return true;
 });
 
@@ -278,18 +331,25 @@ defineExpose({ root, dialogEl, bodyEl });
   .ui-modal-backdrop {
     align-items: flex-end;
     padding: 0;
+  }
+  .ui-modal-backdrop.is-sheet-entering {
     animation: ui-modal-backdrop-fade 200ms cubic-bezier(0.32, 0.72, 0, 1);
   }
   .ui-modal {
     width: 100%;
     max-width: 100vw;
     max-height: 88dvh;
-    border-radius: 20px 20px 0 0;
+    border-radius: 24px 24px 0 0;
     border-bottom: 0;
     border-left: 0;
     border-right: 0;
     padding: 0;
     overscroll-behavior: contain;
+    transform: translate3d(0, 0px, 0);
+    will-change: transform;
+    backface-visibility: hidden;
+  }
+  .ui-modal.is-sheet-entering {
     animation: ui-modal-sheet-enter 280ms cubic-bezier(0.32, 0.72, 0, 1);
   }
   .ui-modal-body {
@@ -316,6 +376,12 @@ defineExpose({ root, dialogEl, bodyEl });
     flex: none;
     position: relative;
     z-index: 1;
+    touch-action: none;
+  }
+  .ui-modal-grabber::after {
+    content: '';
+    position: absolute;
+    inset: -12px -48px;
   }
 }
 

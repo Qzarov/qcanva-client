@@ -303,7 +303,8 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     const w2 = mountDashboard();
     await flushPromises();
     expect(useExplorerLayoutPrefs().viewMode.value).toBe('table');
-    expect(w2.get('[data-view-toggle="table"]').classes()).toContain('active');
+    expect(w2.get('[data-explorer-view-toggle]').classes()).not.toContain('active');
+    expect(w2.get('[data-explorer-view-toggle]').attributes('data-current-view-mode')).toBe('table');
     expect(w2.find('[data-explorer-table]').exists()).toBe(true);
   });
 
@@ -682,14 +683,15 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     // DashboardSelectionBar is NEVER rendered
     expect(wrapper.find('[data-selection-bar]').exists()).toBe(false);
 
-    // Multi-select in recentTableRows -> shows calm (2 ✕) chip in HeadroomBar
+    // Multi-select in recentTableRows -> FloatingMultiselectBar owns selection clear (no redundant topbar badge #12)
     const r1 = wrapper.get('[data-row-key="canvas:c1"]');
     const r2 = wrapper.get('[data-row-key="text-document:t1"]');
     await r1.trigger('click');
     await r2.trigger('click', { ctrlKey: true });
     await nextTick();
     expect(wrapper.find('[data-selection-bar]').exists()).toBe(false);
-    expect(wrapper.get('[data-explorer-sel-badge]').text()).toContain('2');
+    expect(wrapper.find('[data-explorer-sel-badge]').exists()).toBe(false);
+    expect((wrapper.vm as any).selectedKeys).toEqual(['canvas:c1', 'text-document:t1']);
 
     // Right-click already-selected row in multi-selection (> 1) suppresses vertical menu (#1) and anchors FloatingMultiselectBar
     await r2.trigger('contextmenu', { clientX: 160, clientY: 220 });
@@ -698,10 +700,10 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(document.body.querySelector('[data-floating-multiselect-bar]')).not.toBeNull();
     expect((wrapper.vm as any).selectedKeys).toEqual(['canvas:c1', 'text-document:t1']);
 
-    // Clicking (N ✕) chip clears selection
-    await wrapper.get('[data-explorer-sel-badge]').trigger('click');
+    // Clicking clear on FloatingMultiselectBar clears selection
+    (document.body.querySelector('[data-floating-multiselect-bar] [data-testid="multiselect-clear"]') as HTMLButtonElement).click();
     await nextTick();
-    expect(wrapper.find('[data-explorer-sel-badge]').exists()).toBe(false);
+    expect((wrapper.vm as any).selectedKeys).toEqual([]);
 
     // Real UnifiedSharePanel on canvas (NOT fake toast)
     await (wrapper.vm as any).onCtxMenuShare([{ key: 'canvas:c1', id: 'c1', kind: 'canvas', name: 'Маршрут' }]);
@@ -743,8 +745,10 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(wrapper.find('[data-ctx-action="refresh"]').exists()).toBe(true);
 
     // Table mode empty area right-click (on both [data-explorer-table] empty space and .folder-manager-body below rows)
-    await wrapper.get('[data-view-toggle="table"]').trigger('click');
-    await nextTick();
+    if (wrapper.find('[data-view-toggle="table"]').exists()) {
+      await wrapper.get('[data-view-toggle="table"]').trigger('click');
+      await nextTick();
+    }
     (wrapper.vm as any).explorerCtxMenu.open = false;
     await nextTick();
     await wrapper.get('[data-dashboard-view="folder"] [data-explorer-table]').trigger('contextmenu');
@@ -913,14 +917,14 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(wrapper.get('[data-testid="pinch-density-hud"]').text()).toBe('4 в ряд');
     expect(localStorage.getItem('qspace:mobileTileCols')).toBe('4');
 
-    // Spread apart (ratio >= 1.22): 4 -> 3 -> 2 -> 1 col
-    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 220, y: 200 }]); // 120/90 = 1.33
+    // Spread apart (one continuous gesture, cumulative log2 ratio vs the initial 160px distance): 4 -> 3 -> 2 -> 1 col
+    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 240, y: 200 }]); // 140/160 = 0.875
     await nextTick();
     expect(shellEl.attributes('data-mobile-tile-cols')).toBe('3');
-    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 260, y: 200 }]); // 160/120 = 1.33
+    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 265, y: 200 }]); // 165/160 = 1.03
     await nextTick();
     expect(shellEl.attributes('data-mobile-tile-cols')).toBe('2');
-    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 320, y: 200 }]); // 220/160 = 1.375
+    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 300, y: 200 }]); // 200/160 = 1.25
     await nextTick();
     expect(shellEl.attributes('data-mobile-tile-cols')).toBe('1');
     fireTouch('touchend', []);
@@ -1065,6 +1069,24 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     await flushPromises();
     expect(spacesApi.remove).toHaveBeenCalledWith('alb-shared-new');
     expect((wrapper.vm as any).unifiedShare).toBeNull();
+  });
+
+  it('keeps album creation in Media and opens the new gallery album', async () => {
+    dashboardRoute.query = { activity: 'gallery' };
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+
+    const creating = vm.createSpace();
+    await vi.waitFor(() => expect(currentAppDialog.value).not.toBeNull());
+    currentAppDialog.value!.settle('Новый альбом');
+    await creating;
+    await flushPromises();
+
+    expect(spacesApi.create).toHaveBeenCalledWith('Новый альбом');
+    expect(vm.activeSection).toEqual({ kind: 'gallery' });
+    expect(vm.galleryAlbumId).toBe('alb-shared-new');
+    expect(wrapper.get('[data-drive-photos-stub]').attributes('data-album')).toBe('alb-shared-new');
   });
 
   it('restores DashboardSortMenu in ExplorerHeadroomBar and syncs sort order across both Grid tiles and ExplorerTableView rows', async () => {
@@ -1257,17 +1279,22 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(webWrapper.find('[data-activity-bar]').exists()).toBe(false);
     expect(webWrapper.find('[data-sidebar-expand-btn]').exists()).toBe(true);
 
-    // Unified Filter popover & Sort menu stay crisp desktop dropdowns (NOT phone bottom sheets)
+    // Compact mobile search trigger expands search & opens Filter sheet + Sort bottom sheet on narrow web (#2, #14)
+    await webWrapper.get('[data-testid="s2-mobile-trigger"]').trigger('click');
+    await nextTick();
     await webWrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
     await nextTick();
     expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).not.toBeNull();
     await webWrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
     await nextTick();
+    await webWrapper.get('[data-testid="s2-mobile-back"]').trigger('click');
+    await nextTick();
 
     await webWrapper.get('[data-sort-menu-trigger]').trigger('click');
     await nextTick();
-    expect(webWrapper.find('[data-sort-menu]').exists()).toBe(true);
-    expect(webWrapper.get('[data-sort-menu]').classes()).not.toContain('dashboard-menu-sheet');
+    expect(document.body.querySelector('[data-sort-menu]')?.classList.contains('dashboard-menu-sheet')).toBe(true);
+    await webWrapper.get('[data-sort-menu-trigger]').trigger('click');
+    await nextTick();
 
     // Expand button in Headroom opens the slide-out overlay drawer, and close button closes it
     await webWrapper.get('[data-sidebar-expand-btn]').trigger('click');

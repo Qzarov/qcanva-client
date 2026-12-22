@@ -846,7 +846,7 @@
 
   .dashboard-auth-header {
     display: block;
-    padding: 8px 12px calc(8px + env(safe-area-inset-top));
+    padding: max(8px, env(safe-area-inset-top, 0px)) 12px 8px;
   }
   .dashboard-auth-header .app-header-inner {
     justify-content: flex-start;
@@ -915,9 +915,10 @@
 
   .dashboard-central-shell .dashboard-mobile-sidebar-open,
   .dashboard-sidebar .dashboard-sidebar-close {
-    width: 40px;
-    min-width: 40px;
-    min-height: 40px;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
     display: inline-flex;
     align-items: center;
     justify-content: center;

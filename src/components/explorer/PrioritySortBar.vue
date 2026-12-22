@@ -1,7 +1,13 @@
 <script setup lang="ts">
+import { ArrowUpDown } from '@lucide/vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue';
+import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
+import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
+import { useSheetDragPhysics } from '../../composables/useSheetDragPhysics';
+import { markUiTransition } from '../../composables/useUiTransitionLock';
+import { useTouchDevice } from '../../composables/useTouchDevice';
 import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
 
 export interface PrioritySortKey {
@@ -44,6 +50,8 @@ const props = withDefaults(defineProps<{
   hint?: string;
   hidden?: boolean;
   forceVisible?: boolean;
+  /** Compact 44x44 icon-only trigger (used inside mobile topbars). */
+  iconOnly?: boolean;
 }>(), {
   dirs: undefined,
   badges: () => [],
@@ -58,6 +66,7 @@ const props = withDefaults(defineProps<{
   hint: undefined,
   hidden: false,
   forceVisible: false,
+  iconOnly: false,
 });
 
 const emit = defineEmits<{
@@ -75,11 +84,18 @@ defineSlots<{
 
 const { t, locale } = useI18n();
 const prefs = useExplorerLayoutPrefs();
+const isMobileViewport = useMediaQuery(LAYOUT.dashboardDrawer);
+const { isCoarse } = useTouchDevice();
+const isSheetMode = computed(() => isMobileViewport.value || isCoarse.value);
 
 const isRu = computed(() => locale.value === 'ru');
-const hintText = computed(
-  () => props.hint ?? (isRu.value ? 'Приоритет — перетащите строки ЛКМ' : 'Drag rows to reorder priority'),
-);
+const hintText = computed(() => {
+  if (props.hint) return props.hint;
+  if (isSheetMode.value) {
+    return isRu.value ? 'Удерживайте и перетащите строки' : 'Drag rows to reorder';
+  }
+  return isRu.value ? 'Приоритет — перетащите строки ЛКМ' : 'Drag rows to reorder priority';
+});
 const inGroupText = computed(() => (isRu.value ? 'в группе' : 'in group'));
 
 type Row = {
@@ -135,8 +151,33 @@ const MENU_ID = `prio-sort-menu-${Math.random().toString(36).slice(2, 8)}`;
 const open = ref(false);
 const root = ref<HTMLElement | null>(null);
 const pill = ref<HTMLButtonElement | null>(null);
+const popRef = ref<HTMLElement | null>(null);
 const listEl = ref<HTMLElement | null>(null);
 const popTop = ref(0);
+
+const sortSheetDrag = useSheetDragPhysics({
+  sheetEl: popRef,
+  scrollEl: popRef,
+  handleSelector: '[data-sheet-handle], .pvb-sheet-handle, .pvb-st-head',
+  enabled: () => open.value && isSheetMode.value,
+  onClose: () => closeMenu(false),
+});
+
+let unregisterBack: (() => void) | null = null;
+watch(open, (val, _, onCleanup) => {
+  unregisterBack?.();
+  unregisterBack = null;
+  if (!val) return;
+  const unregister = registerBackHandler(() => {
+    closeMenu(false);
+    return true;
+  });
+  unregisterBack = unregister;
+  onCleanup(() => {
+    unregister();
+    if (unregisterBack === unregister) unregisterBack = null;
+  });
+});
 
 const isHeadroomHidden = computed(
   () => !open.value && !props.forceVisible && (props.hidden || prefs.headroomHidden.value),
@@ -147,6 +188,7 @@ function keepHeaderVisible(): void {
 }
 
 watch(open, (val) => {
+  if (isSheetMode.value) markUiTransition(280);
   keepHeaderVisible();
   emit('menu-open', val);
   if (!val) hlOn.value = false;
@@ -170,13 +212,16 @@ function closeMenu(returnFocus = false): void {
   if (!open.value) return;
   keepHeaderVisible();
   stopDrag?.();
+  sortSheetDrag.reset();
   open.value = false;
   if (returnFocus) void nextTick(() => pill.value?.focus());
 }
 
 function onDocClick(e: MouseEvent): void {
-  const el = root.value;
-  if (el && !e.composedPath().includes(el)) closeMenu();
+  const path = e.composedPath();
+  if (root.value && path.includes(root.value)) return;
+  if (popRef.value && path.includes(popRef.value)) return;
+  closeMenu();
 }
 
 function onMenuKeydown(e: KeyboardEvent): void {
@@ -187,8 +232,9 @@ function onMenuKeydown(e: KeyboardEvent): void {
 }
 
 function onFocusOut(e: FocusEvent): void {
+  if (isSheetMode.value) return;
   const next = e.relatedTarget as Node | null;
-  if (next && root.value && !root.value.contains(next)) closeMenu();
+  if (next && root.value && !root.value.contains(next) && !popRef.value?.contains(next)) closeMenu();
 }
 
 // ---- toggling ----
@@ -204,7 +250,7 @@ function onToggleKey(row: Row): void {
   emit('update:sort', next);
   // The toggled row moves; keep focus on it so Esc keeps working.
   void nextTick(() => {
-    root.value?.querySelector<HTMLElement>(`[data-key="${row.key}"]`)?.focus();
+    (popRef.value ?? root.value)?.querySelector<HTMLElement>(`[data-key="${row.key}"]`)?.focus();
   });
 }
 
@@ -379,6 +425,9 @@ function onRowPointerDown(e: PointerEvent, row: Row): void {
 onMounted(() => document.addEventListener('click', onDocClick));
 onBeforeUnmount(() => {
   stopDrag?.();
+  sortSheetDrag.reset();
+  unregisterBack?.();
+  unregisterBack = null;
   document.removeEventListener('click', onDocClick);
 });
 </script>
@@ -397,27 +446,50 @@ onBeforeUnmount(() => {
         ref="pill"
         type="button"
         class="pvb-pill"
-        :class="{ active: open || hasActive }"
+        :class="{ active: open || hasActive, 'is-icon-only': iconOnly }"
         data-testid="sort-pill"
+        :aria-label="iconOnly ? `${pillPrefix ? `${pillPrefix}: ` : ''}${pillText}` : undefined"
+        :title="iconOnly ? `${pillPrefix ? `${pillPrefix}: ` : ''}${pillText}` : undefined"
         aria-haspopup="dialog"
         :aria-expanded="open"
         :aria-controls="MENU_ID"
-        @click="toggleMenu"
+        @click.stop="toggleMenu"
       >
-        <template v-if="pillPrefix"><span class="pvb-pill-prefix">{{ pillPrefix }}:</span>&nbsp;</template><b>{{ pillText }}</b><span v-if="pillExtra" class="pvb-pill-extra">+{{ pillExtra }}</span>&nbsp;<span class="pvb-caret" aria-hidden="true">▾</span>
+        <template v-if="iconOnly">
+          <ArrowUpDown :size="18" aria-hidden="true" />
+          <span v-if="hasActive" class="pvb-icon-dot" aria-hidden="true" />
+        </template>
+        <template v-else>
+          <template v-if="pillPrefix"><span class="pvb-pill-prefix">{{ pillPrefix }}:</span>&nbsp;</template><b>{{ pillText }}</b><span v-if="pillExtra" class="pvb-pill-extra">+{{ pillExtra }}</span>&nbsp;<span class="pvb-caret" aria-hidden="true">▾</span>
+        </template>
       </button>
-      <Transition name="pvb-pop">
-        <div
-          v-if="open"
-          :id="MENU_ID"
-          class="pvb-pop"
-          :style="{ '--pvb-pop-top': `${popTop}px` }"
-          role="dialog"
-          :aria-label="menuLabel ?? t('photosSortMenuLabel')"
-          data-testid="sort-menu"
-        >
-          <div class="pvb-st" :class="{ 'is-reordering': draggingKey !== null }">
-            <div class="pvb-st-head">
+      <Teleport to="body" :disabled="!isSheetMode">
+        <Transition name="pvb-scrim">
+          <div
+            v-if="open && isSheetMode"
+            class="pvb-sheet-backdrop"
+            data-testid="sort-sheet-backdrop"
+            :style="sortSheetDrag.backdropStyle.value"
+            @click.stop="closeMenu(true)"
+          />
+        </Transition>
+        <Transition :name="isSheetMode ? 'pvb-sheet' : 'pvb-pop'">
+          <div
+            v-if="open"
+            :id="MENU_ID"
+            ref="popRef"
+            class="pvb-pop"
+            :class="{ 'is-sheet': isSheetMode, 'is-dragging': sortSheetDrag.isDragging.value }"
+            :style="isSheetMode ? sortSheetDrag.sheetStyle.value : { '--pvb-pop-top': `${popTop}px` }"
+            role="dialog"
+            :aria-label="menuLabel ?? t('photosSortMenuLabel')"
+            data-testid="sort-menu"
+            @keydown="onMenuKeydown"
+            @click.stop
+          >
+            <div v-if="isSheetMode" class="pvb-sheet-handle" data-sheet-handle aria-hidden="true" />
+            <div class="pvb-st" :class="{ 'is-reordering': draggingKey !== null }">
+              <div class="pvb-st-head" :data-sheet-handle="isSheetMode ? '' : undefined">
               <span class="pvb-st-h">{{ t('photosSortBy') }}</span>
               <slot name="head-extra" />
             </div>
@@ -440,6 +512,7 @@ onBeforeUnmount(() => {
                   :style="rowStyle(row)"
                   :data-testid="`sort-row-${row.key}`"
                   :data-sort-row="row.key"
+                  :data-no-sheet-drag="isSheetMode && row.on && activeKeys.length >= 2 ? '' : undefined"
                   :aria-disabled="row.disabled ? 'true' : undefined"
                   :title="row.disabled ? row.def.disabledTitle : undefined"
                   @pointerdown="onRowPointerDown($event, row)"
@@ -518,8 +591,9 @@ onBeforeUnmount(() => {
               </button>
             </div>
           </div>
-        </div>
-      </Transition>
+          </div>
+        </Transition>
+      </Teleport>
     </div>
   </div>
 </template>
@@ -536,14 +610,16 @@ onBeforeUnmount(() => {
   transform: translateY(calc(-1 * (var(--dp-top-h, 50px) + 18px)));
   pointer-events: none;
 }
-:where(.pvb button) {
+:where(.pvb button),
+:where(.pvb-pop button) {
   font: inherit;
   cursor: pointer;
   border: 0;
   background: none;
   color: inherit;
 }
-.pvb button:focus-visible {
+.pvb button:focus-visible,
+.pvb-pop button:focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 1px;
 }
@@ -580,6 +656,27 @@ onBeforeUnmount(() => {
 }
 .pvb-pill.active b {
   color: var(--ui-glass-accent-text);
+}
+.pvb-pill.is-icon-only {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 999px;
+  color: var(--ui-text);
+}
+.pvb-icon-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--ui-brand);
+  pointer-events: none;
 }
 .pvb-pill-extra {
   display: inline-grid;
@@ -634,6 +731,89 @@ onBeforeUnmount(() => {
 .pvb-pop-leave-to {
   opacity: 0;
   transform: translateY(-6px) scale(0.95);
+}
+.pvb-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-modal, 1000) - 1);
+  background: var(--ui-overlay);
+}
+.pvb-scrim-enter-active,
+.pvb-scrim-leave-active {
+  transition: opacity 0.18s ease;
+}
+.pvb-scrim-enter-from,
+.pvb-scrim-leave-to {
+  opacity: 0;
+}
+.pvb-pop.is-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: auto;
+  bottom: 0;
+  z-index: var(--z-modal, 1000);
+  width: 100%;
+  max-width: 100%;
+  max-height: 82dvh;
+  padding: 6px 16px max(16px, env(safe-area-inset-bottom, 0px));
+  border-radius: 24px 24px 0 0;
+  border-bottom: 0;
+  transform-origin: bottom center;
+  font-size: 14px;
+  transform: translate3d(0, 0px, 0);
+  will-change: transform;
+  backface-visibility: hidden;
+}
+.pvb-pop.is-sheet.is-dragging {
+  transition: none !important;
+}
+.pvb-sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--ui-border-strong, var(--ui-glass-border));
+  margin: 4px auto 10px;
+  flex: none;
+}
+.pvb-pop.is-sheet .pvb-st {
+  min-width: 0;
+  width: 100%;
+  gap: 4px;
+}
+.pvb-pop.is-sheet .pvb-st-h {
+  font-size: 13px;
+  font-weight: 600;
+}
+.pvb-pop.is-sheet .pvb-row {
+  min-height: 44px;
+}
+.pvb-pop.is-sheet .pvb-key {
+  padding: 9px 6px 9px 2px;
+  font-size: 15px;
+}
+.pvb-pop.is-sheet .pvb-seg button {
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 13.5px;
+}
+.pvb-pop.is-sheet .pvb-row-dir {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+}
+.pvb-sheet-enter-active {
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.pvb-sheet-leave-active {
+  transition: opacity 0.15s ease-in, transform 0.18s ease-in;
+  pointer-events: none;
+}
+.pvb-sheet-enter-from,
+.pvb-sheet-leave-to {
+  opacity: 0.4;
+  transform: translate3d(0, 48px, 0);
 }
 :root[data-theme='light'] .pvb-pill,
 :root[data-theme='light'] .pvb-pop {
@@ -926,7 +1106,11 @@ onBeforeUnmount(() => {
   .pvb-row-dir svg,
   .pvb-seg button,
   .pvb-pop-enter-active,
-  .pvb-pop-leave-active {
+  .pvb-pop-leave-active,
+  .pvb-sheet-enter-active,
+  .pvb-sheet-leave-active,
+  .pvb-scrim-enter-active,
+  .pvb-scrim-leave-active {
     transition-duration: 0.01ms;
   }
   .pvb-ord-badge {
@@ -939,7 +1123,7 @@ onBeforeUnmount(() => {
   .pvb-pill-prefix {
     display: none;
   }
-  .pvb-pop {
+  .pvb-pop:not(.is-sheet) {
     position: fixed;
     left: 8px;
     right: 8px;
