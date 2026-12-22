@@ -2112,6 +2112,25 @@ onBeforeUnmount(() => {
     display: none;
   }
 }
+
+@media (max-width: 420px) {
+  .fmb-bar.is-compact {
+    max-width: calc(100vw - 12px);
+    padding: 4px 6px;
+  }
+  .fmb-bar.is-compact .fmb-row {
+    gap: 2px;
+  }
+  .fmb-bar.is-compact .fmb-actions {
+    gap: 0;
+  }
+  .fmb-bar.is-compact .fmb-act,
+  .fmb-bar.is-compact .fmb-clear {
+    width: 42px;
+    min-width: 42px;
+    padding: 0;
+  }
+}
 </style>
 
 <style>
@@ -2165,6 +2184,25 @@ onBeforeUnmount(() => {
 
   :root[data-theme='light'] .fmb-album-item:hover {
     background: rgba(20, 42, 26, 0.07);
+  }
+}
+
+@media (max-width: 420px) {
+  .fmb-bar.is-compact {
+    max-width: calc(100vw - 12px);
+    padding: 4px 6px;
+  }
+  .fmb-bar.is-compact .fmb-row {
+    gap: 2px;
+  }
+  .fmb-bar.is-compact .fmb-actions {
+    gap: 0;
+  }
+  .fmb-bar.is-compact .fmb-act,
+  .fmb-bar.is-compact .fmb-clear {
+    width: 42px;
+    min-width: 42px;
+    padding: 0;
   }
 }
 </style>

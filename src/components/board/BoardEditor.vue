@@ -594,6 +594,19 @@ function createId(prefix: string): string {
     box-sizing: border-box;
   }
 }
+
+.board-label-manager:not([open]) .board-label-manager__popover {
+  display: none;
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .board-editor__viewport {
+    padding-inline: 12px;
+  }
+  .board-column {
+    flex: 0 0 calc(100vw - 24px);
+    min-width: 0;
+  }
+}
 </style>
 
 <style>
@@ -603,6 +616,19 @@ function createId(prefix: string): string {
 @media (max-width: 640px) {
   .ui-modal.board-delete-dialog {
     width: 100%;
+  }
+}
+
+.board-label-manager:not([open]) .board-label-manager__popover {
+  display: none;
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .board-editor__viewport {
+    padding-inline: 12px;
+  }
+  .board-column {
+    flex: 0 0 calc(100vw - 24px);
+    min-width: 0;
   }
 }
 </style>

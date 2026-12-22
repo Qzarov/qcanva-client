@@ -2363,3 +2363,15 @@ body.resizing * {
     0 0 18px -3px color-mix(in srgb, var(--color-brands) calc(var(--tile-heat) * 0.23), transparent),
     var(--ui-glass-card-shadow);
 }
+
+@media (max-width: 960px), (pointer: coarse) {
+  .sb-mode-btn {
+    min-height: 44px;
+    border-radius: 999px;
+  }
+  .dashboard-sidebar-source {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+}

@@ -65,7 +65,7 @@ async function tapFolderByName(page, name) {
 
 async function tapBackButton(page) {
   const backBtn = page
-    .locator('button[aria-label*="Назад"], button[title*="Назад"], .dp-back-btn, [data-testid="gallery-album-back"]')
+    .locator('button[aria-label*="Назад"]:not([disabled]), button[title*="Назад"]:not([disabled]), .dp-back-btn, [data-testid="gallery-album-back"]')
     .first();
   if (await backBtn.isVisible().catch(() => false)) {
     await backBtn.tap();

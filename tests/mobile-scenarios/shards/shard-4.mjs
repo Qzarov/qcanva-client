@@ -333,6 +333,7 @@ export const scenarios = [
     title: "Create Album from selected photos uses 'Создать и добавить' (0 'Понятно')",
     async run(ctx) {
       await navigateMobile(ctx, "/media");
+      await navigateMobile(ctx, "/media");
       const tile = ctx.page.locator(PHOTO_TILE_SEL).first();
       await tile.waitFor({ state: "visible", timeout: 6000 });
       await touchLongPressTile(ctx, tile, 480);

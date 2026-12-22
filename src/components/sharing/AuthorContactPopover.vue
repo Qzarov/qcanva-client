@@ -318,6 +318,15 @@ onBeforeUnmount(() => {
     text-underline-offset: 2px;
   }
 }
+
+@media (max-width: 768px), (pointer: coarse) {
+  .acp-trigger.acp-trigger--inline {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    border-radius: 999px;
+  }
+}
 </style>
 
 <style>
@@ -506,6 +515,15 @@ onBeforeUnmount(() => {
   .acp-morph-enter-active,
   .acp-morph-leave-active {
     transition: opacity 120ms ease;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .acp-trigger.acp-trigger--inline {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    border-radius: 999px;
   }
 }
 </style>
