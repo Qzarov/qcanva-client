@@ -30,6 +30,8 @@ export interface Place {
   name?: string;
   releasing?: boolean;
   hasExcludedNested?: boolean;
+  /** Folder id of the ancestor whose rule gives this mode (a nested folder without its own rule). */
+  inheritedFrom?: string;
 }
 
 export interface StorageRow {
@@ -41,6 +43,10 @@ export interface StorageRow {
   bytes: number;
   unsafe: boolean | null;
   places: Record<string, Place>;
+  /** Raw folder id of the parent when the map lists a nested folder; top-level folders have none. */
+  parentId?: string | null;
+  /** 0 for top-level rows, 1 for their subfolders, and so on. */
+  depth?: number;
   hasUnlistedDevice?: boolean;
   /** The hub rule in force for the folder; set only when the hub reports `features.rules`. */
   hubRule?: DriveHubRuleEffective | null;
@@ -238,7 +244,8 @@ function placesEqual(a: Place, b: Place): boolean {
     a.known === b.known &&
     a.name === b.name &&
     a.releasing === b.releasing &&
-    a.hasExcludedNested === b.hasExcludedNested
+    a.hasExcludedNested === b.hasExcludedNested &&
+    a.inheritedFrom === b.inheritedFrom
   );
 }
 
@@ -263,6 +270,12 @@ export function normalizeHubRule(raw: unknown): DriveHubRuleEffective | null {
   return out;
 }
 
+/** The folder's hub rule comes from an ancestor (not set on the folder itself). */
+export function hubRuleInherited(row: Pick<StorageRow, 'id' | 'kind' | 'hubRule'>): boolean {
+  const from = row.hubRule?.fromFolderId;
+  return row.kind === 'folder' && typeof from === 'string' && from !== '' && row.id !== `folder:${from}`;
+}
+
 function sameHubRule(a: DriveHubRuleEffective | null | undefined, b: DriveHubRuleEffective | null | undefined): boolean {
   if (!a || !b) return !a && !b;
   return a.mode === b.mode && a.allowSingleCopy === b.allowSingleCopy && a.fromFolderId === b.fromFolderId && a.requiredCopies === b.requiredCopies;
@@ -274,6 +287,8 @@ function reuseIfUnchanged(prev: StorageRow | undefined, next: StorageRow): Stora
     prev.id !== next.id ||
     prev.kind !== next.kind ||
     prev.name !== next.name ||
+    prev.parentId !== next.parentId ||
+    prev.depth !== next.depth ||
     prev.ownerName !== next.ownerName ||
     prev.files !== next.files ||
     prev.bytes !== next.bytes ||
@@ -338,10 +353,51 @@ function sortFolders<T extends { folderId: string | null; name: string | null }>
   return root ? [root, ...rest] : rest;
 }
 
+/**
+ * Folders in tree order: the disk-root files first, then each top-level folder followed by its
+ * subfolders (by name at every level). A folder whose parent is not in the list is shown as top-level;
+ * a parent loop is cut where it closes.
+ */
+export function treeOrder<T extends { folderId: string | null; name: string | null; parentId?: string | null }>(
+  items: readonly T[],
+): Array<{ item: T; depth: number }> {
+  const sorted = sortFolders(items);
+  const ids = new Set<string>();
+  for (const f of sorted) if (f.folderId !== null) ids.add(f.folderId);
+  const children = new Map<string, T[]>();
+  const tops: T[] = [];
+  for (const f of sorted) {
+    if (f.folderId === null) continue;
+    const pid = f.parentId ?? null;
+    if (pid !== null && pid !== f.folderId && ids.has(pid)) {
+      const list = children.get(pid);
+      if (list) list.push(f);
+      else children.set(pid, [f]);
+    } else {
+      tops.push(f);
+    }
+  }
+  const out: Array<{ item: T; depth: number }> = [];
+  const seen = new Set<string>();
+  const walk = (f: T, depth: number) => {
+    if (f.folderId === null || seen.has(f.folderId)) return;
+    seen.add(f.folderId);
+    out.push({ item: f, depth });
+    for (const c of children.get(f.folderId) ?? []) walk(c, depth + 1);
+  };
+  for (const f of sorted) if (f.folderId === null) out.push({ item: f, depth: 0 });
+  for (const f of tops) walk(f, 0);
+  // Only a loop of folders that name each other as parent is left over: show them flat rather than lose them.
+  for (const f of sorted) if (f.folderId !== null && !seen.has(f.folderId)) walk(f, 0);
+  return out;
+}
+
 interface RowSpec {
   id: string;
   kind: StorageRowKind;
   rawId: string | null;
+  parentId?: string | null;
+  depth?: number;
   name: string;
   ownerName: string | null;
   files: number;
@@ -381,6 +437,44 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
   }
 
   const rows: StorageRow[] = [];
+  const parentOf = new Map<string, string>();
+  for (const f of input.storageMap?.folders ?? []) {
+    if (f.folderId !== null && f.parentId) parentOf.set(f.folderId, f.parentId);
+  }
+  /** The nearest ancestor of a folder that has its own rule on the device, with its mode. */
+  const ancestorRule = (di: DeviceIndex, folderId: string): { id: string; mode: DriveStorageMode } | null => {
+    const seen = new Set<string>([folderId]);
+    let cur = parentOf.get(folderId);
+    while (cur !== undefined && !seen.has(cur)) {
+      const m = di.ownRuleByFolderId.get(cur);
+      if (m !== undefined) return { id: cur, mode: m };
+      seen.add(cur);
+      cur = parentOf.get(cur);
+    }
+    return null;
+  };
+
+  /** The hub rule in force for a folder: its own, else the nearest ancestor's (marked with `fromFolderId`). */
+  const ownHubRules = new Map<string, DriveHubRuleEffective>();
+  if (input.storageMap && hubFeatures(input.storageMap).rules) {
+    for (const f of input.storageMap.folders) {
+      const r = f.folderId === null ? null : normalizeHubRule(f.hubRule);
+      if (r && f.folderId !== null) ownHubRules.set(f.folderId, r);
+    }
+  }
+  const effectiveHubRule = (folderId: string): DriveHubRuleEffective | null => {
+    const own = ownHubRules.get(folderId);
+    if (own) return own;
+    const seen = new Set<string>([folderId]);
+    let cur = parentOf.get(folderId);
+    while (cur !== undefined && !seen.has(cur)) {
+      const r = ownHubRules.get(cur);
+      if (r) return { ...r, fromFolderId: cur };
+      seen.add(cur);
+      cur = parentOf.get(cur);
+    }
+    return null;
+  };
 
   /**
    * Drops signed-out holders from the map entry. Their copies do not count, so if what is left cannot
@@ -442,6 +536,7 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
       let mode: DriveStorageMode | null = null;
       let hasHigherNested = false;
       let hasExcludedNested = false;
+      let inheritedFrom: string | undefined;
       if (spec.kind === 'album') {
         const hasAlbum = di.albumPolicyKnown;
         known = hasAlbum && !di.policyFailed;
@@ -454,7 +549,10 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
             mode = di.rootFilesMode;
           } else {
             const fid = spec.rawId as string;
-            mode = di.ownRuleByFolderId.get(fid) ?? di.rootRuleMode ?? di.defaultMode;
+            const own = di.ownRuleByFolderId.get(fid);
+            const anc = own === undefined ? ancestorRule(di, fid) : null;
+            if (anc) inheritedFrom = anc.id;
+            mode = own ?? anc?.mode ?? di.rootRuleMode ?? di.defaultMode;
             hasHigherNested = di.higherNestedTopFolders.has(fid);
             hasExcludedNested = di.excludedNestedTopFolders.has(fid);
           }
@@ -474,6 +572,7 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
       };
       if (input.releasingKeys?.has(`${di.id}:${spec.id}`)) place.releasing = true;
       if (hasExcludedNested) place.hasExcludedNested = true;
+      if (inheritedFrom !== undefined) place.inheritedFrom = inheritedFrom;
       places[di.id] = place;
     }
 
@@ -488,6 +587,10 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
       places,
     };
     if (hasUnlistedDevice) candidate.hasUnlistedDevice = true;
+    if (spec.parentId) {
+      candidate.parentId = spec.parentId;
+      candidate.depth = spec.depth ?? 1;
+    }
     if (spec.hub) {
       candidate.hubRule = spec.hub.rule;
       candidate.belowRequiredFiles = spec.hub.belowRequiredFiles;
@@ -500,11 +603,13 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
     const map = input.storageMap;
     const mapFresh = input.storageMapFresh !== false;
     const rulesOn = hubFeatures(map).rules;
-    for (const f of sortFolders(map.folders)) {
+    for (const { item: f, depth } of treeOrder(map.folders)) {
       pushRow({
         id: f.folderId === null ? 'root_files' : `folder:${f.folderId}`,
         kind: f.folderId === null ? 'root_files' : 'folder',
         rawId: f.folderId,
+        parentId: depth > 0 ? f.parentId : null,
+        depth,
         name: f.name ?? '',
         ownerName: null,
         files: f.files,
@@ -517,7 +622,7 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
         mapDevices: f.devices,
         mapFresh,
         hub: rulesOn && f.folderId !== null
-          ? { rule: normalizeHubRule(f.hubRule), belowRequiredFiles: f.belowRequiredFiles ?? 0, noDeviceFiles: f.noDeviceFiles ?? 0 }
+          ? { rule: effectiveHubRule(f.folderId), belowRequiredFiles: f.belowRequiredFiles ?? 0, noDeviceFiles: f.noDeviceFiles ?? 0 }
           : undefined,
       });
     }

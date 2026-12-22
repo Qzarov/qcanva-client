@@ -4,9 +4,18 @@ import { HUB_PLACE_ID, type StorageRow } from './model';
 export const HIVE_VISIBLE_ROWS = 4;
 export const TRAY_SEARCH_FROM = 12;
 
+/**
+ * The hive shows top-level folders only: a subfolder is already inside its top folder's chip and bytes,
+ * and a hexagon per subfolder would crowd the cell.
+ */
+export function isHiveRow(r: StorageRow): boolean {
+  return !r.parentId;
+}
+
 /** Rows that live in a place, the ones at risk first, then the big ones. */
 export function heldRows(rows: readonly StorageRow[], placeId: string): StorageRow[] {
   const held = rows.filter((r) => {
+    if (!isHiveRow(r)) return false;
     const p = r.places[placeId];
     if (!p) return false;
     if (placeId === HUB_PLACE_ID) return (p.haveFiles ?? 0) > 0;
@@ -32,6 +41,7 @@ export function confirmedShare(rows: readonly StorageRow[], placeId: string): nu
   let want = 0;
   let have = 0;
   for (const r of rows) {
+    if (!isHiveRow(r)) continue;
     const p = r.places[placeId];
     if (!p) continue;
     const wanted = placeId === HUB_PLACE_ID || p.mode === 'full';

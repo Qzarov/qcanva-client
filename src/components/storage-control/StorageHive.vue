@@ -14,7 +14,7 @@ import { useI18n } from '../../composables/useI18n';
 import { useStorageDrag } from '../../composables/useStorageDrag';
 import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
 import { dropVerdict, type DropVerdict } from '../../storage-control/dropRules';
-import { confirmedShare, heldRows, TRAY_SEARCH_FROM } from '../../storage-control/hiveModel';
+import { confirmedShare, heldRows, isHiveRow, TRAY_SEARCH_FROM } from '../../storage-control/hiveModel';
 import { hiveLayout } from '../../storage-control/hiveLayout';
 import { HUB_PLACE_ID, type StorageRow } from '../../storage-control/model';
 import type { StoragePlace, StorageQuota } from '../../storage-control/useStorageControl';
@@ -75,7 +75,7 @@ const heldByPlace = computed(() => {
   if (props.hubRules && out[HUB_PLACE_ID]) {
     // A folder that is off Q Hub holds nothing there, but its chip is the way back to the switch.
     const have = new Set(out[HUB_PLACE_ID].map((r) => r.id));
-    out[HUB_PLACE_ID] = [...out[HUB_PLACE_ID], ...props.rows.filter((r) => r.kind === 'folder' && r.hubRule?.mode === 'device_only' && !have.has(r.id))];
+    out[HUB_PLACE_ID] = [...out[HUB_PLACE_ID], ...props.rows.filter((r) => isHiveRow(r) && r.kind === 'folder' && r.hubRule?.mode === 'device_only' && !have.has(r.id))];
   }
   return out;
 });
@@ -103,19 +103,21 @@ function subOf(p: StoragePlace): string {
 }
 
 /* ---------- the tray of folders ---------- */
+/** Top-level folders only: a subfolder lives inside its top folder here (the table shows the tree). */
+const trayAll = computed(() => props.rows.filter(isHiveRow));
 const query = ref('');
-const showSearch = computed(() => props.rows.length > TRAY_SEARCH_FROM);
+const showSearch = computed(() => trayAll.value.length > TRAY_SEARCH_FROM);
 const trayRows = computed(() => {
   const q = query.value.trim().toLowerCase();
-  return q ? props.rows.filter((r) => rowTitle(r).toLowerCase().includes(q)) : props.rows;
+  return q ? trayAll.value.filter((r) => rowTitle(r).toLowerCase().includes(q)) : trayAll.value;
 });
 /* At most two rows of tokens; the rest is behind «ещё N» (the full list has the search). */
 const TRAY_ROWS = 2;
 const trayEl = ref<HTMLElement | null>(null);
 /** How many tokens are drawn; null while measuring or when everything fits in two rows. */
 const trayLimit = ref<number | null>(null);
-const shownTray = computed(() => (trayLimit.value === null ? props.rows : props.rows.slice(0, trayLimit.value)));
-const trayHidden = computed(() => (trayLimit.value === null ? 0 : props.rows.length - trayLimit.value));
+const shownTray = computed(() => (trayLimit.value === null ? trayAll.value : trayAll.value.slice(0, trayLimit.value)));
+const trayHidden = computed(() => (trayLimit.value === null ? 0 : trayAll.value.length - trayLimit.value));
 let trayGen = 0;
 async function layoutTray() {
   const gen = ++trayGen;
@@ -148,7 +150,7 @@ async function layoutTray() {
   }
   trayLimit.value = 0;
 }
-watch(() => props.rows.map((r) => r.id).join('|'), () => { void layoutTray(); }, { flush: 'post' });
+watch(() => trayAll.value.map((r) => r.id).join('|'), () => { void layoutTray(); }, { flush: 'post' });
 
 const hl = ref<string | null>(null);
 function hover(rowId: string | null) {

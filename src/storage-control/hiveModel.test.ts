@@ -88,3 +88,17 @@ describe('dropVerdict', () => {
     expect(dropVerdict(stored, sp('phone'), ctx)).toMatchObject({ ok: false, why: 'already' });
   });
 });
+
+describe('nested rows in the hive', () => {
+  const rows = [
+    row('top', 8 * GB, { hub: place({ mode: null, haveFiles: 5 }), pc: place({ mode: 'full', haveFiles: 10, haveBytes: 8 * GB, state: 'stored' }) }),
+    row('sub', 3 * GB, { hub: place({ mode: null, haveFiles: 5 }), pc: place({ mode: 'full', haveFiles: 10, haveBytes: 3 * GB, state: 'stored' }) }, { parentId: 'top', depth: 1 }),
+  ];
+  it('heldRows_skips_nested_folders', () => {
+    expect(heldRows(rows, 'pc').map((r) => r.id)).toEqual(['top']);
+    expect(heldRows(rows, 'hub').map((r) => r.id)).toEqual(['top']);
+  });
+  it('confirmedShare_does_not_count_a_subfolder_twice', () => {
+    expect(confirmedShare(rows, 'pc')).toBe(1);
+  });
+});

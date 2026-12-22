@@ -58,7 +58,7 @@ const visibleRows = computed(() => sc.rows.value.filter((r) => !(r.kind === 'roo
 const wantBytes = computed(() => {
   const id = thisComputerId.value;
   if (!id) return 0;
-  return sc.rows.value.reduce((sum, r) => sum + (r.places[id]?.mode === 'full' ? r.bytes : 0), 0);
+  return sc.rows.value.reduce((sum, r) => sum + (!r.parentId && r.places[id]?.mode === 'full' ? r.bytes : 0), 0);
 });
 const previewBytes = ref(0);
 

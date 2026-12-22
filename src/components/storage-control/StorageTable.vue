@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
-import { Cloud, Folder, House, Images, Laptop, Server, Smartphone } from '@lucide/vue';
+import { ChevronDown, ChevronRight, Cloud, Folder, House, Images, Laptop, Server, Smartphone } from '@lucide/vue';
 import { useI18n } from '../../composables/useI18n';
-import { HUB_PLACE_ID, type StorageRow } from '../../storage-control/model';
+import { HUB_PLACE_ID, hubRuleInherited, type StorageRow } from '../../storage-control/model';
 import type { StoragePlace, StorageQuota } from '../../storage-control/useStorageControl';
 import { formatBytes } from '../../utils/deviceStatus';
 import { placeStateLabel } from './labels';
@@ -37,6 +37,55 @@ const effectiveSelected = computed(() => {
     ?? props.places.find((p) => p.id !== HUB_PLACE_ID)?.id ?? ids[0] ?? null;
 });
 
+/* ---- the folder tree: subfolders are indented rows under their parent; collapsed folders persist ---- */
+const COLLAPSED_KEY = 'qspace.storageControl.collapsed';
+function loadCollapsed(): Set<string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]') as unknown;
+    return new Set(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+const collapsed = ref<Set<string>>(loadCollapsed());
+function toggleFolder(id: string) {
+  const next = new Set(collapsed.value);
+  if (!next.delete(id)) next.add(id);
+  collapsed.value = next;
+  try { localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next])); } catch { /* private mode: lives until reload */ }
+}
+const rowById = computed(() => new Map(props.rows.map((r) => [r.id, r])));
+const hasChildren = computed(() => {
+  const out = new Set<string>();
+  for (const r of props.rows) if (r.parentId && rowById.value.has(`folder:${r.parentId}`)) out.add(`folder:${r.parentId}`);
+  return out;
+});
+function isHidden(row: StorageRow): boolean {
+  const seen = new Set<string>();
+  let cur = row.parentId ? rowById.value.get(`folder:${row.parentId}`) : undefined;
+  while (cur && !seen.has(cur.id)) {
+    if (collapsed.value.has(cur.id)) return true;
+    seen.add(cur.id);
+    cur = cur.parentId ? rowById.value.get(`folder:${cur.parentId}`) : undefined;
+  }
+  return false;
+}
+const shownRows = computed(() => props.rows.filter((r) => !isHidden(r)));
+function indent(row: StorageRow): Record<string, string> | undefined {
+  return row.depth ? { paddingLeft: `${row.depth * 18}px` } : undefined;
+}
+function parentName(row: StorageRow): string {
+  return (row.hubRule?.fromFolderId ? props.rows.find((r) => r.id === `folder:${row.hubRule!.fromFolderId}`)?.name : undefined) ?? '';
+}
+function inheritedName(row: StorageRow, placeId: string): string | null {
+  const from = row.places[placeId]?.inheritedFrom;
+  if (!from) return null;
+  return props.rows.find((r) => r.id === `folder:${from}`)?.name ?? '';
+}
+function folderLabel(key: 'qcExpandFolder' | 'qcCollapseFolder', row: StorageRow): string {
+  return t(key).replace('{folder}', rowName(row));
+}
+
 const gridStyle = computed(() => ({ '--cols': String(props.places.length) }));
 
 function rowName(row: StorageRow): string {
@@ -61,10 +110,12 @@ function cellLabel(row: StorageRow, p: StoragePlace): string {
   return placeStateLabel(row.places[p.id], p.id === HUB_PLACE_ID, t);
 }
 function cellAria(row: StorageRow, p: StoragePlace): string {
+  const inh = inheritedName(row, p.id);
   return t('qcCellLabel')
     .replace('{row}', rowName(row))
     .replace('{place}', p.name)
-    .replace('{state}', cellLabel(row, p));
+    .replace('{state}', cellLabel(row, p))
+    + (inh !== null ? `, ${t('qcInherited').replace('{folder}', inh)}` : '');
 }
 function cellClass(row: StorageRow, p: StoragePlace): string {
   const place = row.places[p.id];
@@ -114,6 +165,13 @@ async function applyFocus() {
   const row = props.rows.find((r) => r.id === target);
   if (!row) return;
   focusedFor = target;
+  // A row inside a collapsed folder: open the way to it.
+  if (isHidden(row)) {
+    const next = new Set(collapsed.value);
+    let cur = row.parentId ? rowById.value.get(`folder:${row.parentId}`) : undefined;
+    while (cur) { next.delete(cur.id); cur = cur.parentId ? rowById.value.get(`folder:${cur.parentId}`) : undefined; }
+    collapsed.value = next;
+  }
   await nextTick();
   const el = gridEl.value?.querySelector<HTMLElement>(`[data-row-name="${esc(row.id)}"]`);
   if (!el) return;
@@ -170,8 +228,20 @@ deviceButton: (placeId: string) =>
         </div>
       </div>
 
-      <div v-for="row in rows" :key="row.id" class="r" :class="{ empty: row.files === 0 }" role="row" :data-row="row.id" :data-empty="row.files === 0 ? 'true' : undefined">
-        <div class="c name" role="rowheader">
+      <div v-for="row in shownRows" :key="row.id" class="r" :class="{ empty: row.files === 0 }" role="row" :aria-level="(row.depth ?? 0) + 1" :data-row="row.id" :data-depth="row.depth ?? 0" :data-empty="row.files === 0 ? 'true' : undefined">
+        <div class="c name" role="rowheader" :style="indent(row)">
+          <button
+            v-if="hasChildren.has(row.id)"
+            type="button"
+            class="twist"
+            :aria-expanded="!collapsed.has(row.id)"
+            :aria-label="folderLabel(collapsed.has(row.id) ? 'qcExpandFolder' : 'qcCollapseFolder', row)"
+            :data-twist="row.id"
+            @click="toggleFolder(row.id)"
+          >
+            <component :is="collapsed.has(row.id) ? ChevronRight : ChevronDown" :size="16" aria-hidden="true" />
+          </button>
+          <span v-else-if="hasChildren.size > 0 && row.kind === 'folder'" class="twist-gap" aria-hidden="true" />
           <component :is="row.kind === 'album' ? Images : Folder" :size="18" aria-hidden="true" class="ico" />
           <span class="nm" tabindex="-1" :data-row-name="row.id">
             <b>{{ rowName(row) }}</b>
@@ -179,7 +249,7 @@ deviceButton: (placeId: string) =>
               {{ formatBytes(row.bytes) }}
               <template v-if="row.kind === 'album'"> · {{ t('qcAlbumTag') }}</template>
               <span v-if="row.unsafe === true" class="one" data-only-one> · {{ t('qcOnlyOne') }}</span>
-              <span v-if="hubOff(row)" :class="{ one: hubWarn(row) }" data-hub-off-tag> · {{ t('qcHubOffTag') }}</span>
+              <span v-if="hubOff(row)" :class="{ one: hubWarn(row) }" data-hub-off-tag :data-inherited="hubRuleInherited(row) ? 'true' : undefined"> · {{ hubRuleInherited(row) ? t('qcHubOffInherited').replace('{folder}', parentName(row)) : t('qcHubOffTag') }}</span>
             </small>
           </span>
         </div>
@@ -218,6 +288,7 @@ deviceButton: (placeId: string) =>
           >
             <span class="v" aria-hidden="true"><i :style="{ transform: `scaleY(${row.places[p.id]?.state === 'stored' ? 1 : row.places[p.id]?.state === 'partial' ? 0.5 : (row.places[p.id]?.percent ?? 0) / 100})` }" /></span>
             <span class="l">{{ cellLabel(row, p) }}</span>
+            <small v-if="inheritedName(row, p.id) !== null" class="inh" data-inherited :title="t('qcInherited').replace('{folder}', inheritedName(row, p.id) ?? '')">↑</small>
           </button>
         </div>
       </div>
@@ -239,6 +310,11 @@ deviceButton: (placeId: string) =>
 .r.hd { position: sticky; top: 0; z-index: calc(var(--z-surface-decor, 7) + 1); background: var(--ui-surface-subtle); }
 .hd .c.name { z-index: calc(var(--z-surface-decor, 7) + 2); }
 .hd .c { padding-top: 10px; padding-bottom: 10px; }
+.twist { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: -4px 0 -4px -6px; border: 0; border-radius: 6px; background: none; color: var(--ui-text-muted); cursor: pointer; }
+.twist-gap { flex: none; width: 22px; margin-left: -6px; }
+.twist:hover { background: var(--ui-surface-elevated, transparent); color: var(--ui-text); }
+.twist:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
+.inh { color: var(--ui-text-muted); font-size: 12px; }
 .ico { flex: none; color: var(--ui-text-muted); }
 .nm { display: flex; flex-direction: column; min-width: 0; border-radius: 4px; }
 .nm b { font-weight: 500; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

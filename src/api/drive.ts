@@ -281,6 +281,11 @@ export interface DriveHubFeatures {
 
 /** Extra per-folder fields of the storage map (all optional: older hubs, or the feature is off). */
 export interface DriveStorageMapFolderHubFields {
+  /**
+   * Id of the parent folder when the map lists a nested folder. The hub lists only top-level folders today
+   * (csb `STORAGE_MAP_FOLDERS_SQL`: `parentId IS NULL`), so this is never sent yet; the client shows nested rows when it is.
+   */
+  parentId?: string | null;
   /** The folder's own rule, or null. */
   hubRule?: DriveHubRuleOwn | null;
   /** Files without hub bytes that have fewer verified copies than the rule needs. */
