@@ -1071,6 +1071,11 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
     grid-template-columns: minmax(0, 1fr) 74px;
     min-width: 0;
   }
+  .exp-table-shell.has-custom-cols .exp-table-head,
+  .exp-table-shell.has-custom-cols .exp-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-width: 0;
+  }
   .exp-table-shell .col-hide-sm {
     display: none;
   }
@@ -1094,7 +1099,7 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
   }
   .is-android-app .exp-table-shell .exp-row {
     height: auto;
-    min-height: 38px;
+    min-height: 44px;
     padding-block: 4px;
   }
 }

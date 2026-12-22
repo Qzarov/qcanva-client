@@ -705,6 +705,8 @@ watch(section, (value) => {
   .settings-theme :deep(.theme-selector-option) { min-width: 0; padding: 0 8px; }
   .settings-segments { max-width: 100%; box-sizing: border-box; }
   .settings-intro h2 { font-size: 20px; }
+  .settings-tg-configure,
+  .settings-tg-toggle-label { min-height: 44px; }
   .settings-handle-input-wrap { height: 44px; }
   .settings-handle-input { font-size: 16px; }
   .settings-handle-row .btn-primary,
