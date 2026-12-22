@@ -17,6 +17,8 @@ import DevicePopover from './DevicePopover.vue';
 import StoragePlacePopover from './StoragePlacePopover.vue';
 import HubRuleSwitch from './HubRuleSwitch.vue';
 import MoveDialog from './MoveDialog.vue';
+import FreeUpDialog from './FreeUpDialog.vue';
+import { canOfferFreeUp, previewStale, previewStamp } from '../../storage-control/freeUpModel';
 import MoveProgress from './MoveProgress.vue';
 import { useMoves } from '../../storage-control/useMoves';
 import { moveCancelError, moveFlagOff, moveOutcomeUnknown, movePlace, movePlaceId, moveStartError, movingInTree } from '../../storage-control/moveUi';
@@ -119,7 +121,7 @@ function onDocClick(e: MouseEvent) {
   closePop(false);
 }
 function onDocKey(e: KeyboardEvent) {
-  if (e.key === 'Escape' && pop.value && !confirm.value && !moveDraft.value) {
+  if (e.key === 'Escape' && pop.value && !confirm.value && !moveDraft.value && !freeDraft.value) {
     e.stopPropagation();
     closePop(true);
   }
@@ -230,6 +232,9 @@ const moveTargets = computed(() => sc.places.value
 function openMove() {
   const p = pop.value;
   if (!p || p.kind !== 'cell') return;
+  openMoveFrom(p);
+}
+function openMoveFrom(p: { rowId: string; placeId: string }) {
   moveDraft.value = { rowId: p.rowId, fromId: p.placeId, busy: false, error: null };
 }
 /** Back to the menu item; when the popover is gone, to the cell that opened it. */
@@ -322,8 +327,10 @@ interface Confirm {
   mode: DriveStorageMode | null;
   kind: 'warn' | 'unknown';
   offline: string[];
-  /** Set for the undo of a change: the answer «yes» undoes it instead of applying `mode`. */
+  /** Set for the undo of a change and for freeing space: «yes» runs it instead of applying `mode`. */
   onYes?: () => void;
+  /** Runs when the question is answered «no». */
+  onNo?: () => void;
 }
 const confirm = ref<Confirm | null>(null);
 const busy = ref(false);
@@ -363,11 +370,132 @@ async function apply(rowId: string, placeId: string, mode: DriveStorageMode, con
   } catch (err) {
     say(modeErrorText(err, t));
   } finally {
-    busy.value = false;
-    // A drop that arrived while this change was in flight goes next.
-    const next = queuedStore;
-    queuedStore = null;
-    if (next) void apply(next.rowId, next.placeId, 'full', false);
+    endChange();
+  }
+}
+/** A drop that arrived while a change was in flight goes next. */
+function endChange() {
+  busy.value = false;
+  const next = queuedStore;
+  queuedStore = null;
+  if (next) void apply(next.rowId, next.placeId, 'full', false);
+}
+
+/* ---------- «Освободить место» ---------- */
+const CHANGE_TIMEOUT_MS = 15_000;
+/** One open dialog. A late answer changes only the draft it was sent from. */
+interface FreeDraft { rowId: string; placeId: string; busy: boolean; error: string | null; stale: boolean }
+const freeDraft = ref<FreeDraft | null>(null);
+const freeRow = computed(() => sc.rows.value.find((r) => r.id === freeDraft.value?.rowId) ?? null);
+const freeStamp = computed(() => (freeRow.value ? previewStamp(freeRow.value) : ''));
+const freeOnHub = computed(() => {
+  const row = freeRow.value;
+  const hub = row?.places[HUB_PLACE_ID];
+  return !!row && !!hub && hub.known && row.files > 0 && hub.haveFiles !== null && hub.haveFiles >= row.files && hub.state === 'stored';
+});
+
+function canFreeFrom(row: StorageRow | null, placeId: string): boolean {
+  if (!row || !hubRulesOn.value || !canOfferFreeUp(row, placeId)) return false;
+  // Nothing below «Хранится» on this computer unless its service is confirmed as own.
+  return placeId !== thisComputerId.value || node.ownership.value === 'own';
+}
+function openFree() {
+  const p = pop.value;
+  if (!p || p.kind !== 'cell') return;
+  freeDraft.value = { rowId: p.rowId, placeId: p.placeId, busy: false, error: null, stale: false };
+}
+function closeFree() {
+  const d = freeDraft.value;
+  freeDraft.value = null;
+  if (!d) return;
+  void nextTick(() => (popEl.value?.querySelector<HTMLElement>('[data-free]') ?? view.value?.cellButton(d.rowId, d.placeId))?.focus());
+}
+function leaveFree(d: FreeDraft) {
+  freeDraft.value = null;
+  closePop(false);
+  void nextTick(() => view.value?.cellButton(d.rowId, d.placeId)?.focus());
+}
+function moveFromFree() {
+  const d = freeDraft.value;
+  if (!d) return;
+  freeDraft.value = null;
+  openMoveFrom(d);
+}
+watch([freeRow, () => sc.places.value], () => {
+  const d = freeDraft.value;
+  if (d && (!freeRow.value || !sc.places.value.some((p) => p.id === d.placeId))) freeDraft.value = null;
+});
+
+/** Freeing is the usual change to «По запросу», with the same questions; the dialog stays until it is answered. */
+async function onFree(taken: { at: number; stamp: string }, confirmed = false): Promise<void> {
+  const d = freeDraft.value;
+  const row = freeRow.value;
+  if (!d || !row || d.busy) return;
+  if (busy.value || !canFreeFrom(row, d.placeId)) {
+    d.error = t('qcFreeErr');
+    return;
+  }
+  const folder = rowTitle(row);
+  const place = placeName(d.placeId);
+  d.busy = true;
+  d.error = null;
+  busy.value = true;
+  message.value = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
+  const sent = changeMode(sc, d.rowId, d.placeId, 'on_demand', { confirmed });
+  try {
+    const res = await Promise.race([
+      sent,
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), CHANGE_TIMEOUT_MS); }),
+    ]);
+    const mine = freeDraft.value === d;
+    if (res === null) {
+      timedOut = true;
+      say(t('qcFreeTimeout').replace('{row}', folder));
+      if (mine) leaveFree(d);
+      void sc.refresh();
+    } else if (res.ok) {
+      toast.show(
+        t('qcFreeStarted').replace('{row}', folder).replace('{place}', place),
+        'success',
+        6500,
+        { key: 'storage-control', action: { label: t('qcUndo'), onClick: () => { void undoChange(res, d.rowId, d.placeId); } } },
+      );
+      if (mine) leaveFree(d);
+    } else if ('ask' in res) {
+      if (!mine) return;
+      confirm.value = {
+        rowId: d.rowId,
+        placeId: d.placeId,
+        mode: null,
+        kind: res.ask,
+        offline: res.offline,
+        onNo: () => { if (freeDraft.value === d) freeDraft.value = null; },
+        onYes: () => {
+          const now = freeRow.value;
+          if (freeDraft.value !== d || !now) return;
+          // The question took its time: an outdated estimate is shown anew instead of being acted on.
+          if (previewStale(taken, previewStamp(now), Date.now())) d.stale = true;
+          else void onFree(taken, true);
+        },
+      };
+    } else {
+      if ('error' in res && res.error.code === 'changed_elsewhere') void sc.refresh();
+      const text = 'refuse' in res ? refusalText(res.refuse, t) : modeErrorText(res.error, t);
+      if (mine) d.error = text;
+      else say(`«${folder}»: ${text}`);
+    }
+  } catch {
+    // Not a storage-control error: its message may be a raw code.
+    if (freeDraft.value === d) d.error = t('qcFreeErr');
+    else say(t('qcFreeErr'));
+  } finally {
+    clearTimeout(timer);
+    d.busy = false;
+    // A late outcome after the timeout is read from the map.
+    if (timedOut) void sent.catch(() => {}).finally(() => { void sc.refresh(); });
+    endChange();
   }
 }
 
@@ -419,6 +547,7 @@ function onChoose(payload: { mode: DriveStorageMode; check: CanReleaseResult | n
 function closeConfirm() {
   const c = confirm.value;
   confirm.value = null;
+  c?.onNo?.();
   if (c) void nextTick(() => view.value?.cellButton(c.rowId, c.placeId)?.focus());
 }
 function confirmGo() {
@@ -597,6 +726,8 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
         :is-this-computer="thisComputerId === popPlace.id"
         :nested-differs="nestedDiffers(sc.rows.value, popRow)"
         :can-move="canMoveFrom(popRow, popPlace.id)"
+        :can-free="canFreeFrom(popRow, popPlace.id)"
+        @free="openFree"
         @choose="onChoose"
         @preview="onPreview"
         @move="openMove"
@@ -614,6 +745,26 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
       :error="moveDraft.error"
       @cancel="closeMove"
       @go="onMoveGo"
+    />
+
+    <!-- Gives way to a question about copies and comes back with the draft it had. -->
+    <FreeUpDialog
+      v-if="freeDraft && freeRow && !confirm"
+      :node-id="freeDraft.placeId"
+      :folder-id="folderIdOf(freeRow)"
+      :folder="rowTitle(freeRow)"
+      :place-name="placeName(freeDraft.placeId)"
+      :is-this-computer="thisComputerId === freeDraft.placeId"
+      :fully-on-hub="freeOnHub"
+      :nested-differs="nestedDiffers(sc.rows.value, freeRow)"
+      :stamp="freeStamp"
+      :can-move="canMoveFrom(freeRow, freeDraft.placeId)"
+      :busy="freeDraft.busy"
+      :error="freeDraft.error"
+      :stale="freeDraft.stale"
+      @cancel="closeFree"
+      @free="onFree"
+      @move="moveFromFree"
     />
 
     <ReleaseConfirm

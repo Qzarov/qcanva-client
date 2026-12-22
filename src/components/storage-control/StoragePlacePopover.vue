@@ -19,6 +19,8 @@ const props = defineProps<{
   nestedDiffers?: boolean;
   /** «Перенести…» is offered: the hub can move and this place holds the folder, with no move running for it. */
   canMove?: boolean;
+  /** «Освободить место…»: the hub has rules and this is a full copy of a folder on a device. */
+  canFree?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -26,6 +28,7 @@ const emit = defineEmits<{
   /** Bytes the option would add (negative: free) on this computer, null when no longer previewing. */
   preview: [bytes: number | null];
   move: [];
+  free: [];
 }>();
 
 const { t } = useI18n();
@@ -168,6 +171,7 @@ onMounted(() => {
         <small v-if="o.note" class="note" :data-opt-note="o.mode">{{ o.note }}</small>
       </button>
     </div>
+    <button v-if="canFree" type="button" class="mv" aria-haspopup="dialog" data-free @click="emit('free')">{{ t('qcFreeItem') }}</button>
     <button v-if="canMove" type="button" class="mv" aria-haspopup="dialog" data-move @click="emit('move')">{{ t('qcMoveItem') }}</button>
     <p v-if="cell?.mode && row.places[place.id]?.state === 'partial'" class="foot" data-pp-partial>{{ t('qcPopPartial') }}</p>
     <p v-if="nestedDiffers" class="foot" data-pp-nested>{{ t('qcNestedDiffer') }}</p>
