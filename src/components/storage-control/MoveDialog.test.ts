@@ -4,6 +4,7 @@ import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import { driveApi, type DriveMove } from '../../api/drive';
+import { runBackHandlers } from '../../composables/useBackHandler';
 
 const sc = vi.hoisted(() => ({ rows: null as any, places: null as any, quota: null as any, loading: null as any, error: null as any, features: null as any, refresh: vi.fn() }));
 const node = vi.hoisted(() => ({ current: null as any }));
@@ -53,7 +54,7 @@ async function mountSc(features: Record<string, boolean> = { move: true }) {
   sc.quota = ref(null);
   sc.loading = ref(false);
   sc.error = ref(null);
-  sc.features = ref({ rules: false, move: false, bytesQuota: false, downloadSource: false, ...features });
+  sc.features = ref({ rules: false, move: false, drop: false, bytesQuota: false, downloadSource: false, ...features });
   const w = mount(StorageControl, { attachTo: document.body, global: { stubs: { RouterLink: true } } });
   wrappers.push(w);
   await flushPromises();
@@ -76,9 +77,10 @@ async function chooseAndGo(target = 'home') {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   useI18n().setLocale('ru');
   node.current = { ownership: ref('own'), nodeId: ref(null), info: ref(null), disk: ref(null), features: ref([]) };
-  vi.spyOn(driveApi, 'listActiveMoves').mockResolvedValue([]);
+  vi.spyOn(driveApi, 'listRecentMoves').mockResolvedValue([]);
 });
 afterEach(() => {
   wrappers.forEach((w) => w.unmount());
@@ -92,7 +94,7 @@ describe('«Перенести…»: the menu item', () => {
     const w = await mountSc({ move: false });
     await openCell(w, 'folder:photo');
     expect(w.find('[data-move]').exists()).toBe(false);
-    expect(driveApi.listActiveMoves).not.toHaveBeenCalled();
+    expect(driveApi.listRecentMoves).not.toHaveBeenCalled();
   });
 
   it('is a native button for a folder on a place that holds it; not for an album or an empty place', async () => {
@@ -109,7 +111,7 @@ describe('«Перенести…»: the menu item', () => {
   });
 
   it('is not offered for a folder, its parent or its child with an active move; a nested row works', async () => {
-    vi.mocked(driveApi.listActiveMoves).mockResolvedValue([mv()]);
+    vi.mocked(driveApi.listRecentMoves).mockResolvedValue([mv()]);
     const w = await mountSc();
     for (const id of ['folder:docs', 'folder:sub']) {
       await openCell(w, id);
@@ -122,7 +124,7 @@ describe('«Перенести…»: the menu item', () => {
   });
 
   it('Q Hub as a source: under the hub rule switch', async () => {
-    const w = await mountSc({ move: true, rules: true });
+    const w = await mountSc({ move: true, rules: true, drop: true });
     await openCell(w, 'folder:photo', 'hub');
     await w.get('[data-move]').trigger('click');
     await flushPromises();
@@ -211,7 +213,7 @@ describe('«Перенести…»: the dialog', () => {
 
   it('need: ["drop"] hides the item only for Q Hub as a source', async () => {
     vi.spyOn(driveApi, 'createMove').mockRejectedValue(new ApiError(409, 'x', { code: 'prerequisite_flag_off', need: ['drop'] }));
-    const w = await mountSc({ move: true, rules: true });
+    const w = await mountSc({ move: true, rules: true, drop: true });
     await openCell(w, 'folder:photo', 'hub');
     await w.get('[data-move]').trigger('click');
     await flushPromises();
@@ -242,7 +244,7 @@ describe('«Перенести…»: the dialog', () => {
 
 describe('«Перенести…»: progress from the hub', () => {
   async function withMove(over: Partial<DriveMove>) {
-    vi.mocked(driveApi.listActiveMoves).mockResolvedValue([mv(over)]);
+    vi.mocked(driveApi.listRecentMoves).mockResolvedValue([mv(over)]);
     return mountSc();
   }
 
@@ -290,22 +292,124 @@ describe('«Перенести…»: progress from the hub', () => {
     expect(stuck.findAll('button')).toHaveLength(0);
   });
 
-  it('failed(target_lost): the source is not touched', async () => {
+  it('C1: «Источник не тронут» only when the hub says nothing was freed', async () => {
+    for (const state of ['failed', 'cancelled'] as const) {
+      for (const [releaseStarted, has, hasNot] of [
+        [false, 'Источник не тронут', 'могла освободиться'],
+        [true, 'могла освободиться', 'не тронут'],
+        [undefined, 'Проверьте папку', 'не тронут'],
+      ] as const) {
+        const w = await withMove({ state, releaseStarted, error: state === 'failed' ? { code: 'target_lost' } : null });
+        const text = w.get('[data-move-progress="m1"]').text();
+        expect(text).toContain(has);
+        expect(text).not.toContain(hasNot);
+        if (state === 'cancelled') expect(text).not.toContain(releaseStarted === undefined ? 'могла' : 'Проверьте папку на «Laptop» и');
+      }
+    }
+  });
+
+  it('I2: error.code picks the words; an unknown code is the generic text', async () => {
+    for (const [code, words] of [['target_lost', 'вышел из аккаунта'], ['target_unavailable', 'недоступен'], ['brand_new', 'Перенос не удался']] as const) {
+      const w = await withMove({ state: 'failed', releaseStarted: false, error: { code } });
+      const text = w.get('[data-move-progress="m1"]').text();
+      expect(text).toContain(words);
+      expect(text).not.toContain(code);
+    }
+  });
+
+  it('I1: a finished move from the hub is a card that can be hidden for good; the map refreshes once', async () => {
+    sc.refresh.mockClear();
+    const w = await withMove({ state: 'done' });
+    expect(sc.refresh).toHaveBeenCalledTimes(1);
+    await w.get('[data-move-dismiss]').trigger('click');
+    expect(w.find('[data-move-progress="m1"]').exists()).toBe(false);
+    const again = await mountSc();
+    expect(again.find('[data-move-progress="m1"]').exists()).toBe(false);
+  });
+});
+
+describe('«Перенести…»: I3, features.drop', () => {
+  it('Q Hub is not offered as a source when drop is false or absent', async () => {
+    for (const features of [{ move: true, rules: true, drop: false }, { move: true, rules: true }] as Record<string, boolean>[]) {
+      const w = await mountSc(features);
+      await openCell(w, 'folder:photo', 'hub');
+      expect(w.find('[data-move]').exists()).toBe(false);
+      w.unmount();
+      wrappers.pop();
+    }
+  });
+});
+
+describe('«Перенести…»: I5, the request in flight', () => {
+  function pending() {
+    let resolve: (m: DriveMove) => void = () => {};
+    let reject: (e: unknown) => void = () => {};
+    vi.spyOn(driveApi, 'createMove').mockImplementation(() => new Promise((a, b) => { resolve = a; reject = b; }));
+    return { resolve: (m: DriveMove) => resolve(m), reject: (e: unknown) => reject(e) };
+  }
+
+  it('cannot be closed by «Отмена», Escape or Back, and says it is sending', async () => {
+    const req = pending();
+    const w = await mountSc();
+    await openDialog(w);
+    await chooseAndGo();
+    expect(body().get('[data-move-sending]').text()).toContain('Отправляем');
+    await body().get('[data-move-cancel]').trigger('click');
+    await body().get('[role="dialog"][aria-modal="true"]').trigger('keydown', { key: 'Escape' });
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(runBackHandlers()).toBe(true);
+    await flushPromises();
+    expect(body().find('[data-move-dialog]').exists()).toBe(true);
+    expect(body().get('[data-move-cancel]').attributes('aria-disabled')).toBe('true');
+    req.resolve(mv({ folderId: 'photo' }));
+    await flushPromises();
+    expect(body().find('[data-move-dialog]').exists()).toBe(false);
+  });
+
+  it('after 15 s: the outcome is unknown, the moves are read again, nothing claims failure', async () => {
     vi.useFakeTimers();
     try {
-      const list = vi.mocked(driveApi.listActiveMoves);
-      const w = await withMove({});
-      list.mockResolvedValue([]);
-      vi.spyOn(driveApi, 'getMove').mockResolvedValue(mv({ state: 'failed', error: 'target_lost' }));
-      await vi.advanceTimersByTimeAsync(5000);
-      const text = w.get('[data-move-progress="m1"]').text();
-      expect(text).toContain('Источник не тронут');
-      expect(text).not.toContain('target_lost');
-      expect(sc.refresh).toHaveBeenCalled();
-      await w.get('[data-move-dismiss]').trigger('click');
-      expect(w.find('[data-move-progress="m1"]').exists()).toBe(false);
+      pending();
+      const w = await mountSc();
+      await openDialog(w);
+      await chooseAndGo();
+      vi.mocked(driveApi.listRecentMoves).mockClear();
+      await vi.advanceTimersByTimeAsync(15_000);
+      await flushPromises();
+      expect(body().find('[data-move-dialog]').exists()).toBe(false);
+      const text = w.get('[data-sc-message]').text();
+      expect(text).toContain('неизвестно');
+      expect(text).not.toContain('Не удалось начать');
+      expect(driveApi.listRecentMoves).toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('a lost answer (no HTTP status) is unknown too', async () => {
+    vi.spyOn(driveApi, 'createMove').mockRejectedValue(new TypeError('Failed to fetch'));
+    const w = await mountSc();
+    await openDialog(w);
+    await chooseAndGo();
+    expect(w.get('[data-sc-message]').text()).toContain('неизвестно');
+  });
+
+  it('a late answer does not touch another dialog', async () => {
+    const req = pending();
+    const w = await mountSc();
+    await openDialog(w);
+    await chooseAndGo();
+    const rows = sc.rows.value;
+    sc.rows.value = rows.filter((r: StorageRow) => r.id !== 'folder:photo');
+    await flushPromises();
+    expect(body().find('[data-move-dialog]').exists()).toBe(false);
+    sc.rows.value = rows;
+    await openDialog(w, 'folder:docs');
+    req.reject(new ApiError(409, 'folder_shared', { code: 'folder_shared' }));
+    await flushPromises();
+    expect(body().get('[data-move-dialog]').text()).toContain('Documents');
+    expect(body().find('[data-move-error]').exists()).toBe(false);
+    expect(body().find('[data-move-sending]').exists()).toBe(false);
+    expect(w.get('[data-sc-message]').text()).toContain('Photos');
   });
 });

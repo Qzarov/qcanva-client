@@ -207,7 +207,7 @@ describe('StorageControl with the hub rule switch', () => {
     sc.quota = ref(null);
     sc.loading = ref(false);
     sc.error = ref(null);
-    sc.features = rules === undefined ? undefined : ref({ rules, move: false, bytesQuota: false, downloadSource: false });
+    sc.features = rules === undefined ? undefined : ref({ rules, move: false, drop: false, bytesQuota: false, downloadSource: false });
   }
   const mountSc = () => mount(StorageControl, { attachTo: document.body, global: { stubs } });
 

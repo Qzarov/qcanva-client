@@ -33,6 +33,11 @@ const summary = computed(() => (target.value
     .replace('{to}', target.value.name).replace('{to}', target.value.name)
   : t('qcMovePick').replace('{row}', props.folder).replace('{size}', size.value).replace('{from}', props.from.name)));
 
+/** While the request is in flight nothing closes the dialog: «Отмена» could not take the request back. */
+function cancel() {
+  if (!props.busy) emit('cancel');
+}
+
 function go() {
   if (!target.value || props.busy) return;
   emit('go', { to: target.value.id, allowSingleCopy: fromHub.value && single.value });
@@ -42,11 +47,11 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.va
 </script>
 
 <template>
-  <UiModal teleport :label="title" @close="emit('cancel')">
+  <UiModal teleport :label="title" :dismissible="!busy" @close="cancel">
     <div class="dlg" data-move-dialog>
       <h2 class="dlg-h">{{ title }}</h2>
       <p class="dlg-t" data-move-summary>{{ summary }}</p>
-      <fieldset class="opts">
+      <fieldset class="opts" :disabled="busy">
         <legend>{{ t('qcMoveTo') }}</legend>
         <label v-for="x in targets" :key="x.id" class="opt">
           <input v-model="picked" type="radio" name="move-target" :value="x.id" :data-move-target="x.id">
@@ -65,9 +70,10 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.va
         <p v-if="single" class="dlg-w" role="alert">{{ t('qcHubSingleCopyWarn') }}</p>
       </template>
       <p v-if="error" class="dlg-w" role="alert" data-move-error>{{ error }}</p>
+      <p v-if="busy" class="dlg-t" role="status" data-move-sending>{{ t('qcMoveSending') }}</p>
       <div class="dlg-a">
-        <button ref="cancelBtn" type="button" class="btn" data-move-cancel @click="emit('cancel')">{{ t('qcConfirmCancel') }}</button>
-        <button type="button" class="btn" :disabled="!target || busy" data-move-go @click="go">{{ t('qcMoveGo') }}</button>
+        <button ref="cancelBtn" type="button" class="btn" :aria-disabled="busy" data-move-cancel @click="cancel">{{ t('qcConfirmCancel') }}</button>
+        <button type="button" class="btn" :disabled="!target" :aria-disabled="busy" data-move-go @click="go">{{ t('qcMoveGo') }}</button>
       </div>
     </div>
   </UiModal>
@@ -87,6 +93,6 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.va
 .opt small { font-size: 12.5px; color: var(--ui-text-muted); line-height: 1.35; }
 .dlg-a { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .btn { min-height: 40px; padding: 8px 14px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--ui-border); background: var(--ui-surface-subtle); color: var(--ui-text); font: inherit; font-size: 14px; cursor: pointer; }
-.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn:disabled, .btn[aria-disabled='true'] { opacity: 0.55; cursor: not-allowed; }
 .btn:focus-visible, .opt input:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
 </style>

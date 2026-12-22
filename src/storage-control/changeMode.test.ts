@@ -144,13 +144,13 @@ describe('normalizeHubRule', () => {
 
 describe('hubFeatures', () => {
   it('hubFeatures_old_hub_all_false', () => {
-    const off = { rules: false, move: false, bytesQuota: false, downloadSource: false };
+    const off = { rules: false, move: false, drop: false, bytesQuota: false, downloadSource: false };
     expect(hubFeatures(null)).toEqual(off);
     expect(hubFeatures({})).toEqual(off);
     expect(hubFeatures({ features: {} })).toEqual(off);
   });
   it('reads the flags the hub sends', () => {
-    expect(hubFeatures({ features: { rules: true, move: true, bytesQuota: false, downloadSource: true } }))
-      .toEqual({ rules: true, move: true, bytesQuota: false, downloadSource: true });
+    expect(hubFeatures({ features: { rules: true, move: true, drop: true, bytesQuota: false, downloadSource: true } }))
+      .toEqual({ rules: true, move: true, drop: true, bytesQuota: false, downloadSource: true });
   });
 });

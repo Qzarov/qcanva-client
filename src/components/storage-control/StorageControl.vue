@@ -19,7 +19,7 @@ import HubRuleSwitch from './HubRuleSwitch.vue';
 import MoveDialog from './MoveDialog.vue';
 import MoveProgress from './MoveProgress.vue';
 import { useMoves } from '../../storage-control/useMoves';
-import { moveCancelError, moveFlagOff, movePlace, movePlaceId, moveStartError, movingInTree } from '../../storage-control/moveUi';
+import { moveCancelError, moveFlagOff, moveOutcomeUnknown, movePlace, movePlaceId, moveStartError, movingInTree } from '../../storage-control/moveUi';
 import { devicesWithoutProof, hubRuleErrorKey } from '../../storage-control/hubRuleUi';
 import StorageHive from './StorageHive.vue';
 import StorageTable from './StorageTable.vue';
@@ -207,15 +207,15 @@ const movingRows = computed<ReadonlySet<string>>(() => new Set(moves.active.valu
 
 function canMoveFrom(row: StorageRow | null, placeId: string): boolean {
   if (!row || row.kind !== 'folder' || !moveOn.value || moveOff.value === 'all') return false;
-  if (placeId === HUB_PLACE_ID && (!hubRulesOn.value || moveOff.value === 'drop')) return false;
+  if (placeId === HUB_PLACE_ID && (!hubRulesOn.value || sc.features?.value.drop !== true || moveOff.value === 'drop')) return false;
   const cell = row.places[placeId];
   const holds = !!cell && (cell.haveFiles === null ? cell.mode === 'full' : cell.haveFiles > 0);
   return holds && !movingInTree(sc.rows.value, row, movingRows.value);
 }
 
-const moveDraft = ref<{ rowId: string; fromId: string } | null>(null);
-const moveBusy = ref(false);
-const moveError = ref<string | null>(null);
+/** One open dialog. An answer of the hub changes only the draft it was sent from. */
+interface MoveDraft { rowId: string; fromId: string; busy: boolean; error: string | null }
+const moveDraft = ref<MoveDraft | null>(null);
 const moveRow = computed(() => sc.rows.value.find((r) => r.id === moveDraft.value?.rowId) ?? null);
 const placeName = (id: string): string => sc.places.value.find((p) => p.id === id)?.name ?? t('qcMoveUnknownDevice');
 const moveTargets = computed(() => sc.places.value
@@ -230,8 +230,7 @@ const moveTargets = computed(() => sc.places.value
 function openMove() {
   const p = pop.value;
   if (!p || p.kind !== 'cell') return;
-  moveError.value = null;
-  moveDraft.value = { rowId: p.rowId, fromId: p.placeId };
+  moveDraft.value = { rowId: p.rowId, fromId: p.placeId, busy: false, error: null };
 }
 /** Back to the menu item; when the popover is gone, to the cell that opened it. */
 function closeMove() {
@@ -241,31 +240,43 @@ function closeMove() {
   void nextTick(() => (popEl.value?.querySelector<HTMLElement>('[data-move]') ?? view.value?.cellButton(d.rowId, d.fromId))?.focus());
 }
 watch(moveRow, (row) => { if (moveDraft.value && !row) moveDraft.value = null; });
+/** The dialog and its popover are done: the menu item is gone or stale, the focus goes to the cell. */
+function leaveMove(d: MoveDraft) {
+  moveDraft.value = null;
+  closePop(false);
+  void nextTick(() => view.value?.cellButton(d.rowId, d.fromId)?.focus());
+}
 async function onMoveGo(p: { to: string; allowSingleCopy: boolean }) {
   const d = moveDraft.value;
   const row = moveRow.value;
-  if (!d || !row || moveBusy.value) return;
-  moveBusy.value = true;
-  moveError.value = null;
+  if (!d || !row || d.busy) return;
+  const folder = rowTitle(row);
+  d.busy = true;
+  d.error = null;
   try {
     await moves.start({ folderId: folderIdOf(row), from: movePlace(d.fromId), to: movePlace(p.to), ...(p.allowSingleCopy ? { allowSingleCopy: true } : {}) });
-    moveDraft.value = null;
-    closePop(false);
-    void nextTick(() => view.value?.cellButton(d.rowId, d.fromId)?.focus());
+    if (moveDraft.value === d) leaveMove(d);
     void sc.refresh();
   } catch (err) {
+    const mine = moveDraft.value === d;
     const off = moveFlagOff(err);
     if (off) {
       moveOff.value = off;
       say(t('qcMoveOff'));
-      closeMove();
+      if (mine) closeMove();
       return;
     }
-    moveError.value = moveStartError(err, t);
-    if (!moveDraft.value) say(moveError.value);
-    void moves.refresh();
+    if (moveOutcomeUnknown(err)) {
+      say(t('qcMoveUnknown').replace('{row}', folder));
+      if (mine) leaveMove(d);
+    } else if (mine) {
+      d.error = moveStartError(err, t);
+    } else {
+      say(`«${folder}»: ${moveStartError(err, t)}`);
+    }
+    void moves.reread();
   } finally {
-    moveBusy.value = false;
+    d.busy = false;
   }
 }
 
@@ -281,11 +292,26 @@ async function onMoveCancel(id: string) {
   cancelling.value = id;
   try {
     await moves.cancel(id);
+    focusAfterCard(id);
   } catch (err) {
     say(moveCancelError(err, t));
   } finally {
     cancelling.value = null;
   }
+}
+
+/** The pressed button of a card is gone: focus the card's next button, another card's, or the map title. */
+function focusAfterCard(id: string) {
+  void nextTick(() => {
+    const root = document.querySelector('[data-storage-control]');
+    (root?.querySelector<HTMLElement>(`[data-move-progress="${id}"] button`)
+      ?? root?.querySelector<HTMLElement>('[data-move-progress] button')
+      ?? root?.querySelector<HTMLElement>('#sc-map-title'))?.focus();
+  });
+}
+function onMoveDismiss(id: string) {
+  moves.dismiss(id);
+  focusAfterCard(id);
 }
 
 /* ---------- changing a mode ---------- */
@@ -467,7 +493,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
     <ThisComputerPanel v-if="desktop" :want-bytes="wantBytes" :preview-bytes="previewBytes" />
 
     <section class="map" aria-labelledby="sc-map-title">
-      <h2 id="sc-map-title" class="map-h">{{ t('qcMapTitle') }}</h2>
+      <h2 id="sc-map-title" class="map-h" tabindex="-1">{{ t('qcMapTitle') }}</h2>
       <div v-if="hiveKind === 'hive'" class="seg" role="group" :aria-label="t('qcViewLabel')" data-view-switch>
         <button type="button" data-view="hive" :aria-pressed="activeView === 'hive'" @click="setView('hive')">{{ t('qcViewHive') }}</button>
         <button type="button" data-view="table" :aria-pressed="activeView === 'table'" @click="setView('table')">{{ t('qcViewTable') }}</button>
@@ -485,7 +511,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
         :to="c.to"
         :busy="cancelling === c.move.id"
         @cancel="onMoveCancel(c.move.id)"
-        @dismiss="moves.dismiss(c.move.id)"
+        @dismiss="onMoveDismiss(c.move.id)"
       />
 
       <div v-if="sc.loading.value && !sc.rows.value.length" class="state" data-sc-loading>{{ t('qcMapLoading') }}</div>
@@ -584,8 +610,8 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
       :bytes="moveRow.bytes"
       :from="{ id: moveDraft.fromId, name: placeName(moveDraft.fromId) }"
       :targets="moveTargets"
-      :busy="moveBusy"
-      :error="moveError"
+      :busy="moveDraft.busy"
+      :error="moveDraft.error"
       @cancel="closeMove"
       @go="onMoveGo"
     />

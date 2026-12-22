@@ -3,7 +3,7 @@ import type { DriveMovePlace } from '../api/drive';
 import type { MessageKey } from '../composables/useI18n';
 import { formatBytes } from '../utils/deviceStatus';
 import { HUB_PLACE_ID, type StorageRow } from './model';
-import type { FinishedMove, Move } from './useMoves';
+import type { Move } from './useMoves';
 
 type T = (key: MessageKey) => string;
 
@@ -52,21 +52,34 @@ const BLOCKED: Record<string, MessageKey> = {
 };
 export const moveBlockedKey = (blockedBy: string): MessageKey => BLOCKED[blockedBy] ?? 'qcMoveBlockedOther';
 
-export function moveStateKey(m: Move | FinishedMove): MessageKey {
+/** The outcome is not known: no answer, a lost one, or a server error that says nothing about the move. */
+export const moveOutcomeUnknown = (err: unknown): boolean => !(err instanceof ApiError) || err.status >= 500;
+
+/** What may be said about the source of a move that did not finish: only what the hub has stated. */
+function sourceKey(m: Move): MessageKey {
+  if (m.releaseStarted === false) return 'qcMoveSourceKept';
+  return m.releaseStarted === true ? 'qcMoveSourceFreed' : 'qcMoveSourceUnknown';
+}
+
+const FAILED: Record<string, MessageKey> = {
+  target_lost: 'qcMoveFailedLost',
+  target_unavailable: 'qcMoveFailedUnavailable',
+};
+
+function stateKeys(m: Move): MessageKey[] {
   switch (m.state) {
-    case 'copying': return 'qcMoveCopying';
-    case 'verified': return 'qcMoveVerified';
-    case 'releasing': return 'qcMoveReleasing';
-    case 'done': return 'qcMoveDone';
-    case 'cancelled': return 'qcMoveCancelled';
-    case 'failed':
-      // Seen releasing before it failed: part of the source may already be gone, so «not touched» would be a lie.
-      if ('wasReleasing' in m && m.wasReleasing) return 'qcMoveFailedReleasing';
-      if (m.error === 'target_lost') return 'qcMoveFailedLost';
-      if (m.error === 'target_unavailable') return 'qcMoveFailedUnavailable';
-      return 'qcMoveFailed';
-    default: return 'qcMoveRunning';
+    case 'copying': return ['qcMoveCopying'];
+    case 'verified': return ['qcMoveVerified'];
+    case 'releasing': return ['qcMoveReleasing'];
+    case 'done': return ['qcMoveDone'];
+    case 'cancelled': return ['qcMoveCancelled', sourceKey(m)];
+    case 'failed': return [FAILED[m.error?.code ?? ''] ?? 'qcMoveFailed', sourceKey(m)];
+    default: return ['qcMoveRunning'];
   }
+}
+
+export function moveStateText(m: Move, t: T, from: string, to: string): string {
+  return stateKeys(m).map((k) => t(k).split('{from}').join(from).split('{to}').join(to)).join('. ');
 }
 
 /** The row's folder, its ancestors or its subfolders are already moving (the hub answers `409 move_active`). */

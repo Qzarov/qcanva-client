@@ -61,6 +61,7 @@ export interface StorageRow {
 export interface HubFeatures {
   rules: boolean;
   move: boolean;
+  drop: boolean;
   bytesQuota: boolean;
   downloadSource: boolean;
 }
@@ -71,6 +72,7 @@ export function hubFeatures(map: Pick<DriveStorageMap, 'features'> | null | unde
   return {
     rules: f?.rules === true,
     move: f?.move === true,
+    drop: f?.drop === true,
     bytesQuota: f?.bytesQuota === true,
     downloadSource: f?.downloadSource === true,
   };

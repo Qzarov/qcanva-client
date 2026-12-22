@@ -273,6 +273,7 @@ export interface DriveHubRuleEffective extends DriveHubRuleOwn {
 export interface DriveHubFeatures {
   proof?: boolean;
   rules?: boolean;
+  // P5b: from spec; hub side pending (Tasks 14–15)
   drop?: boolean;
   bytesQuota?: boolean;
   move?: boolean;
@@ -392,11 +393,17 @@ export interface DriveMove {
   progress: { files: number; bytes: number; verifiedFiles: number; verifiedBytes: number };
   blockedBy?: string | null;
   stuckFiles?: number | null;
-  // P5b: in the `storage_move` entity (spec 6.5) but not in its GET answer; hub Task 14 must send both.
+  // P5b: from spec; hub side pending (Tasks 14–15)
   /** The folder being moved: names the card and keeps a second move off the same tree. */
   folderId?: string;
+  // P5b: from spec; hub side pending (Tasks 14–15)
+  /** True once any source file may have been freed; never reset. Absent: nothing is known about the source. */
+  releaseStarted?: boolean;
+  // P5b: from spec; hub side pending (Tasks 14–15)
   /** Why the move failed: `target_lost`, `target_unavailable`. */
-  error?: string | null;
+  error?: { code: string } | null;
+  // P5b: from spec; hub side pending (Tasks 14–15)
+  finishedAt?: string | null;
 }
 
 // P5b: from spec 6.8; regenerate from hub openapi in Task 24
@@ -1106,6 +1113,12 @@ export const driveApi = {
 
   listActiveMoves(): Promise<DriveMove[]> {
     return request<DriveMove[] | { moves: DriveMove[] }>('/drive/moves?active=1').then((r) => (Array.isArray(r) ? r : r.moves ?? []));
+  },
+
+  // P5b: from spec; hub side pending (Tasks 14–15)
+  /** Active moves and those finished, failed or cancelled within the last 24 h. */
+  listRecentMoves(): Promise<DriveMove[]> {
+    return request<DriveMove[] | { moves: DriveMove[] }>('/drive/moves?recent=1').then((r) => (Array.isArray(r) ? r : r.moves ?? []));
   },
 
   /** Rejects 409 `already_releasing` once the source is being emptied. */

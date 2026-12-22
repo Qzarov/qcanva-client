@@ -35,6 +35,12 @@ describe('hub rule, move and free-up API layer', () => {
     expect(req).toHaveBeenLastCalledWith('/drive/moves/m1/cancel', { method: 'POST' });
   });
 
+  it('listRecentMoves asks ?recent=1', async () => {
+    req.mockResolvedValue({ moves: [{ id: 'r' }] } as never);
+    expect(await driveApi.listRecentMoves()).toEqual([{ id: 'r' }]);
+    expect(req).toHaveBeenLastCalledWith('/drive/moves?recent=1');
+  });
+
   it('listActiveMoves accepts a bare array and a {moves} object', async () => {
     req.mockResolvedValueOnce([{ id: 'a' }] as never);
     expect(await driveApi.listActiveMoves()).toEqual([{ id: 'a' }]);
