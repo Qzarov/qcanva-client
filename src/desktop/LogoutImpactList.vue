@@ -2,10 +2,14 @@
 import { computed } from 'vue';
 import type { DriveLogoutImpact } from '../api/drive';
 import { useI18n } from '../composables/useI18n';
-import { formatFilesAndSize } from '../utils/deviceStatus';
+import { formatBytes, formatFilesAndSize } from '../utils/deviceStatus';
 
 /** Files that lose copies when this computer is disconnected (hub `logout-impact`): none left, or too few. */
-const props = defineProps<{ impact: DriveLogoutImpact }>();
+const props = defineProps<{
+  impact: DriveLogoutImpact;
+  /** Another device is being removed, not this computer disconnected. */
+  removing?: boolean;
+}>();
 const { t, locale } = useI18n();
 
 const groups = computed(() => [
@@ -21,14 +25,17 @@ const groups = computed(() => [
 
 <template>
   <div class="impact" data-logout-impact>
-    <p class="intro" role="alert">{{ t('qcLogoutLoses') }}</p>
+    <p class="intro" role="alert">{{ t(removing ? 'qcLogoutLosesRemove' : 'qcLogoutLoses') }}</p>
     <div class="scroll" tabindex="0">
       <section v-for="g in groups" :key="g.id" :data-impact-group="g.id">
         <h3 class="head">{{ g.head }}</h3>
         <ul class="list">
           <li v-for="f in g.data.sample" :key="f.fileId" class="item" data-impact-file>
             <span class="name" data-impact-name :title="f.path">{{ f.name }}</span>
-            <span v-if="g.id === 'below'" class="copies">{{ t('qcLogoutLosesCopies').replace('{have}', String(f.copiesAfter)).replace('{need}', String(f.required)) }}</span>
+            <span class="meta">
+              <span v-if="g.id === 'below'">{{ t('qcLogoutLosesCopies').replace('{have}', String(f.copiesAfter)).replace('{need}', String(f.required)) }}</span>
+              <span v-if="typeof f.sizeBytes === 'number'" data-impact-size>{{ formatBytes(f.sizeBytes) }}</span>
+            </span>
           </li>
         </ul>
         <p v-if="g.more > 0" class="more" data-impact-more>{{ t('qcLogoutLosesMore').replace('{n}', String(g.more)) }}</p>
@@ -46,6 +53,7 @@ const groups = computed(() => [
 .list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
 .item { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 13px; }
 .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.copies, .more { flex: none; color: var(--ui-text-secondary, var(--ui-text-muted)); font-size: 12.5px; }
+.meta { display: flex; gap: 8px; }
+.meta, .more { flex: none; color: var(--ui-text-secondary, var(--ui-text-muted)); font-size: 12.5px; }
 .more { margin: 6px 0 0; }
 </style>

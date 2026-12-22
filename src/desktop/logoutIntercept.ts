@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { onMounted, ref, shallowRef } from 'vue';
 import { driveApi, type DriveLogoutImpact } from '../api/drive';
 import { isDesktop } from './bridge';
 import type { LocalNodeState } from './types';
@@ -72,6 +72,17 @@ export async function readLogoutImpact(nodeId: string | null, timeoutMs = LOGOUT
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** For a confirmation dialog: asks once on mount; `checking` is true until the answer or the timeout. */
+export function useLogoutImpact(nodeId: () => string | null) {
+  const impact = shallowRef<DriveLogoutImpact | null>(null);
+  const checking = ref(true);
+  onMounted(async () => {
+    impact.value = await readLogoutImpact(nodeId());
+    checking.value = false;
+  });
+  return { impact, checking };
 }
 
 export function __resetLogoutInterceptForTests(): void {

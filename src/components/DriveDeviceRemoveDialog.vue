@@ -3,6 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ApiError } from '../api/client';
 import { driveApi, type DriveDevice } from '../api/drive';
 import { useI18n } from '../composables/useI18n';
+import LogoutImpactList from '../desktop/LogoutImpactList.vue';
+import { useLogoutImpact } from '../desktop/logoutIntercept';
 import { formatFilesAndSize } from '../utils/deviceStatus';
 import UiModal from './ui/UiModal.vue';
 
@@ -29,6 +31,10 @@ const busy = ref(false);
 const error = ref('');
 /** After "already removed" there is nothing left to confirm. */
 const gone = ref(false);
+/** Set once the hub has revoked the device: it is never asked twice. */
+let revoked = false;
+// Revoking takes this device's copies out of the count, the same as signing it out.
+const { impact, checking: impactChecking } = useLogoutImpact(() => props.device.id);
 
 const title = computed(() => t('cupRemoveTitle').replace('{name}', props.device.name));
 const onlyHereText = computed(() =>
@@ -43,11 +49,12 @@ function close() {
 }
 
 async function confirm() {
-  if (busy.value) return;
+  if (busy.value || revoked || impactChecking.value) return;
   busy.value = true;
   error.value = '';
   try {
     await driveApi.revokeDevice(props.device.id);
+    revoked = true;
     emit('removed');
   } catch (err) {
     if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
@@ -72,7 +79,7 @@ function onKeydown(e: KeyboardEvent) {
   }
   const dialog = modalRef.value?.dialogEl;
   if (e.key !== 'Tab' || !dialog) return;
-  const focusable = Array.from(dialog.querySelectorAll<HTMLElement>('button:not([disabled])'));
+  const focusable = Array.from(dialog.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex="0"]'));
   if (!focusable.length) return;
   const first = focusable[0]!;
   const last = focusable[focusable.length - 1]!;
@@ -113,7 +120,8 @@ onBeforeUnmount(() => {
       <h2 id="rd-title" class="rd-title" data-remove-title>{{ title }}</h2>
       <div class="rd-body">
         <p id="rd-consequences" class="rd-text" data-remove-consequences>{{ t('cupRemoveConsequences') }}</p>
-        <p v-if="onlyHere" class="rd-warning" data-remove-only-here>{{ onlyHereText }}</p>
+        <LogoutImpactList v-if="impact" :impact="impact" removing />
+        <p v-else-if="onlyHere" class="rd-warning" data-remove-only-here>{{ onlyHereText }}</p>
         <p v-if="online" class="rd-note" data-remove-online>{{ t('cupRemoveOnline') }}</p>
         <p v-if="error" class="rd-error" role="alert" data-remove-error>{{ error }}</p>
       </div>
@@ -133,10 +141,10 @@ onBeforeUnmount(() => {
           type="button"
           class="rd-btn rd-danger"
           data-remove-confirm
-          :disabled="busy"
+          :disabled="busy || impactChecking"
           @click="confirm"
         >
-          {{ busy ? t('cupRemoving') : onlyHere ? t('cupRemoveConfirmAnyway') : t('cupRemoveConfirm') }}
+          {{ busy ? t('cupRemoving') : impact || onlyHere ? t('cupRemoveConfirmAnyway') : t('cupRemoveConfirm') }}
         </button>
       </div>
     </div>

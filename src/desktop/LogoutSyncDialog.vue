@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, shallowRef } from 'vue';
-import type { DriveLogoutImpact } from '../api/drive';
+import { nextTick, onMounted, ref, watch } from 'vue';
 import UiModal from '../components/ui/UiModal.vue';
 import { useI18n } from '../composables/useI18n';
 import { bridge } from './bridge';
 import LogoutImpactList from './LogoutImpactList.vue';
-import { readLogoutImpact } from './logoutIntercept';
+import { useLogoutImpact } from './logoutIntercept';
 import { useLocalNode } from './useLocalNode';
 import { useOnlyHereWarning } from './onlyHere';
 import { DesktopError } from './types';
@@ -21,17 +20,8 @@ const node = useLocalNode();
 const warn = useOnlyHereWarning(() => node.nodeId.value);
 const cancelBtn = ref<HTMLButtonElement | null>(null);
 // Files that would lose copies. While the hub is being asked, disconnecting waits.
-const impact = shallowRef<DriveLogoutImpact | null>(null);
-const impactChecking = ref(true);
-
-onMounted(async () => {
-  impact.value = await readLogoutImpact(node.nodeId.value);
-  impactChecking.value = false;
-  if (!impact.value) return;
-  await nextTick();
-  await nextTick();
-  cancelBtn.value?.focus();
-});
+const { impact, checking: impactChecking } = useLogoutImpact(() => node.nodeId.value);
+watch(impact, () => { void nextTick().then(() => nextTick()).then(() => cancelBtn.value?.focus()); });
 
 async function stopAndSignOut() {
   if (busy.value) return;

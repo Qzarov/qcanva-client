@@ -349,6 +349,8 @@ export interface DriveLogoutImpactSample {
   path: string;
   copiesAfter: number;
   required: number;
+  /** Not in spec 6.4 yet (hub Task 10 is to add it): shown per file when present. */
+  sizeBytes?: number;
 }
 
 // P5b: from spec 6.4; regenerate from hub openapi in Task 24

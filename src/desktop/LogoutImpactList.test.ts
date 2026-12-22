@@ -26,6 +26,18 @@ describe('LogoutImpactList', () => {
     expect(w.get('[data-impact-more]').text()).toBe('и ещё 58');
   });
 
+  it('shows per-file sizes when the hub sends sizeBytes, and keeps the group total', () => {
+    const w = mount(LogoutImpactList, { props: { impact: impact({ toZero: { files: 2, bytes: 3072, sample: [{ ...s(1), sizeBytes: 1024 }, { ...s(2), sizeBytes: 2048 }] } }) } });
+    expect(w.findAll('[data-impact-size]').map((e) => e.text())).toEqual(['1 KB', '2 KB']);
+    expect(w.get('[data-impact-group="zero"] h3').text()).toContain('3 KB');
+  });
+
+  it('without sizeBytes only the group total is shown', () => {
+    const w = mount(LogoutImpactList, { props: { impact: impact({ toZero: { files: 1, bytes: 3072, sample: [s(1)] } }) } });
+    expect(w.find('[data-impact-size]').exists()).toBe(false);
+    expect(w.get('[data-impact-group="zero"] h3').text()).toContain('3 KB');
+  });
+
   it('below the required count shows how many copies stay', () => {
     const w = mount(LogoutImpactList, { props: { impact: impact({ belowRequired: { files: 1, bytes: 1024, sample: [s(1)] } }) } });
     expect(w.get('[data-impact-group="below"] [data-impact-file]').text()).toContain('копий: 1 из 2');
