@@ -3,7 +3,7 @@
 import { ref } from 'vue';
 import { describe, expect, it, vi } from 'vitest';
 import { changeMode, refusalText } from './changeMode';
-import { HUB_PLACE_ID, hubFeatures, type Place, type StorageRow } from './model';
+import { HUB_PLACE_ID, hubFeatures, normalizeHubRule, type Place, type StorageRow } from './model';
 import { StorageControlError } from './useStorageControl';
 
 function place(over: Partial<Place> = {}): Place {
@@ -101,6 +101,39 @@ describe('changeMode', () => {
     const err = new StorageControlError('changed_elsewhere', 'y');
     setMode.mockRejectedValueOnce(err);
     expect(await changeMode(sc, 'folder:f1', 'pc', 'on_demand', { confirmed: false })).toEqual({ ok: false, error: err });
+  });
+});
+
+describe('below_required with the hub holding the bytes', () => {
+  const rule = { mode: 'device_only' as const, allowSingleCopy: false, fromFolderId: 'f1', requiredCopies: 2 };
+
+  it('below_required_hub_present_one_device_allowed', async () => {
+    const { sc, setMode } = setup(
+      { hubRule: rule },
+      { [HUB_PLACE_ID]: place({ mode: null, name: 'Q Hub', haveFiles: 10 }) },
+    );
+    const r = await changeMode(sc, 'folder:f1', 'pc', 'on_demand', { confirmed: false });
+    expect(r.ok).toBe(true);
+    expect(setMode).toHaveBeenCalledTimes(1);
+  });
+
+  it('below_required_refuses_without_hub_and_one_device', async () => {
+    const { sc, setMode } = setup({ hubRule: rule });
+    const r = await changeMode(sc, 'folder:f1', 'pc', 'on_demand', { confirmed: true });
+    expect(r).toEqual({ ok: false, refuse: 'below_required' });
+    expect(setMode).not.toHaveBeenCalled();
+  });
+});
+
+describe('normalizeHubRule', () => {
+  it('accepts the effective shape and the GET shape, and fails open on anything else', () => {
+    const eff = { mode: 'device_only', allowSingleCopy: false, fromFolderId: 'f1', requiredCopies: 2 };
+    expect(normalizeHubRule(eff)).toEqual(eff);
+    expect(normalizeHubRule({ own: true, effective: { mode: 'device_only', allowSingleCopy: true, fromFolderId: 'f1' }, requiredCopies: 1 }))
+      .toEqual({ mode: 'device_only', allowSingleCopy: true, fromFolderId: 'f1', requiredCopies: 1 });
+    expect(normalizeHubRule({ foo: 1 })).toBeNull();
+    expect(normalizeHubRule('x')).toBeNull();
+    expect(normalizeHubRule(null)).toBeNull();
   });
 });
 

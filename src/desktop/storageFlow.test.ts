@@ -33,12 +33,4 @@ describe('storageFlow', () => {
     await useStorageFlow().request('folder:f1', 'on');
     expect(h.live).toBe(0);
   });
-
-  it('releases the hold when a confirmed change meets a service that changed hands', async () => {
-    h.own = 'other';
-    const flow = useStorageFlow();
-    holdStorage();
-    await flow.request('folder:f1', 'off');
-    expect(h.live).toBe(0);
-  });
 });

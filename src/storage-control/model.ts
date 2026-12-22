@@ -242,6 +242,25 @@ function placesEqual(a: Place, b: Place): boolean {
   );
 }
 
+/**
+ * The rule as the map sends it: the effective rule itself, or the GET shape `{own, effective, requiredCopies}`.
+ * Anything else is an unknown rule (null), which never refuses a change.
+ */
+export function normalizeHubRule(raw: unknown): DriveHubRuleEffective | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const eff = (r.effective && typeof r.effective === 'object' ? r.effective : r) as Record<string, unknown>;
+  if (eff.mode !== 'keep' && eff.mode !== 'device_only') return null;
+  const required = typeof eff.requiredCopies === 'number' ? eff.requiredCopies : typeof r.requiredCopies === 'number' ? r.requiredCopies : undefined;
+  const out: DriveHubRuleEffective = {
+    mode: eff.mode,
+    allowSingleCopy: eff.allowSingleCopy === true,
+    fromFolderId: typeof eff.fromFolderId === 'string' ? eff.fromFolderId : null,
+  };
+  if (required !== undefined) out.requiredCopies = required;
+  return out;
+}
+
 function sameHubRule(a: DriveHubRuleEffective | null | undefined, b: DriveHubRuleEffective | null | undefined): boolean {
   if (!a || !b) return !a && !b;
   return a.mode === b.mode && a.allowSingleCopy === b.allowSingleCopy && a.fromFolderId === b.fromFolderId && a.requiredCopies === b.requiredCopies;
@@ -496,7 +515,7 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
         mapDevices: f.devices,
         mapFresh,
         hub: rulesOn && f.folderId !== null
-          ? { rule: f.hubRule ?? null, belowRequiredFiles: f.belowRequiredFiles ?? 0, noDeviceFiles: f.noDeviceFiles ?? 0 }
+          ? { rule: normalizeHubRule(f.hubRule), belowRequiredFiles: f.belowRequiredFiles ?? 0, noDeviceFiles: f.noDeviceFiles ?? 0 }
           : undefined,
       });
     }

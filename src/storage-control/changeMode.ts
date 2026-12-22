@@ -30,8 +30,10 @@ export type ChangeCheck =
 const RANK: Record<DriveStorageMode, number> = { none: 0, on_demand: 1, full: 2 };
 
 /**
- * Whether taking this place down to `mode` would leave the folder with fewer verified device copies than its
- * hub rule needs. The hub itself never counts: under «не хранить на Q Hub» its bytes are going away.
+ * Whether taking this place down would leave the folder with fewer device copies than its hub rule needs.
+ * Best effort on the map's claims: the hub holding every file counts as one copy, so one device may go while
+ * the hub still has its bytes. The hub's and the service's answers stay authoritative: unproven copies
+ * (`provenAt`) are decided there, and the map has no such field. An unknown rule never refuses.
  */
 function belowRequired(row: StorageRow, placeId: string): boolean {
   const rule = row.hubRule;
@@ -39,12 +41,15 @@ function belowRequired(row: StorageRow, placeId: string): boolean {
   const required = rule.requiredCopies ?? (rule.allowSingleCopy ? 1 : 2);
   const target = row.places[placeId];
   if (!target || !isCountingPlace(placeId, target)) return false;
+  const hub = row.places[HUB_PLACE_ID];
+  const hubHoldsAll = row.files > 0 && (hub?.haveFiles ?? 0) >= row.files;
+  const needed = required - (hubHoldsAll ? 1 : 0);
   let others = 0;
   for (const [id, place] of Object.entries(row.places)) {
     if (id === placeId || id === HUB_PLACE_ID) continue;
     if (isCountingPlace(id, place) && (place.haveFiles ?? 0) >= row.files) others += 1;
   }
-  return others < required;
+  return others < needed;
 }
 
 /** What to do before a change: go, ask, or refuse. Upgrades and no-ops always go. */
