@@ -26,13 +26,66 @@ const mountTable = (focusTarget: string | null = null) =>
   mount(StorageTable, { props: { rows, places, quota: null, hubRules: true, focusTarget }, attachTo: document.body });
 
 describe('StorageTable nested rows', () => {
+  it('treegrid_has_level_and_expanded_on_rows_and_no_level_noise_for_a_flat_map', () => {
+    const w = mountTable();
+    expect(w.get('[data-storage-table]').attributes('role')).toBe('treegrid');
+    expect(w.get('[data-row="folder:b"]').attributes('aria-level')).toBe('2');
+    expect(w.get('[data-row="folder:a"]').attributes('aria-expanded')).toBe('true');
+    expect(w.get('[data-row="folder:z"]').attributes('aria-expanded')).toBeUndefined();
+    w.unmount();
+    const flat = mount(StorageTable, { props: { rows: [row('a', 'A'), row('z', 'Z')], places, quota: null }, attachTo: document.body });
+    expect(flat.get('[data-row="folder:a"]').attributes('aria-level')).toBeUndefined();
+    flat.unmount();
+  });
+
+  it('keyboard_right_left_follow_the_treegrid_pattern', async () => {
+    const w = mountTable();
+    const key = async (el: Element, k: string) => { await (el as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); await w.vm.$nextTick(); };
+    const twistA = w.get('[data-twist="folder:a"]').element;
+    (twistA as HTMLElement).focus();
+    await key(twistA, 'ArrowLeft'); // open -> collapse
+    expect(w.get('[data-row="folder:a"]').attributes('aria-expanded')).toBe('false');
+    await key(twistA, 'ArrowRight'); // collapsed -> expand
+    expect(w.get('[data-row="folder:a"]').attributes('aria-expanded')).toBe('true');
+    await key(twistA, 'ArrowRight'); // expanded -> first child
+    expect(document.activeElement).toBe(w.get('[data-twist="folder:b"]').element);
+    await key(document.activeElement!, 'ArrowLeft'); // b is open: collapses itself first
+    expect(w.get('[data-row="folder:b"]').attributes('aria-expanded')).toBe('false');
+    await key(document.activeElement!, 'ArrowLeft'); // closed: to the parent
+    expect(document.activeElement).toBe(w.get('[data-twist="folder:a"]').element);
+    w.unmount();
+  });
+
+  it('collapsed_parent_with_a_differing_hidden_child_says_so_and_expanded_does_not', async () => {
+    const diff = [
+      row('a', 'Alpha'),
+      row('b', 'Sub', { parentId: 'a', depth: 1, places: { hub: place({ mode: null }), pc: place({ mode: 'none' }) } }),
+    ];
+    const w = mount(StorageTable, { props: { rows: diff, places, quota: null }, attachTo: document.body });
+    expect(w.find('[data-nested-differs]').exists()).toBe(false);
+    await w.get('[data-twist="folder:a"]').trigger('click');
+    expect(w.get('[data-nested-differs]').text()).toContain('Внутри есть папки с другим режимом');
+    w.unmount();
+    const same = mount(StorageTable, { props: { rows: [row('a', 'A'), row('b', 'B', { parentId: 'a', depth: 1 })], places, quota: null }, attachTo: document.body });
+    await same.get('[data-twist="folder:a"]').trigger('click');
+    expect(same.find('[data-nested-differs]').exists()).toBe(false);
+    same.unmount();
+  });
+
+  it('collapsed_ids_of_vanished_folders_are_pruned', () => {
+    localStorage.setItem('qspace.storageControl.collapsed', JSON.stringify(['folder:a', 'folder:gone']));
+    const w = mountTable();
+    expect(JSON.parse(localStorage.getItem('qspace.storageControl.collapsed')!)).toEqual(['folder:a']);
+    w.unmount();
+  });
+
   beforeEach(() => localStorage.clear());
 
   it('nested_rows_are_indented_and_marked_inherited', () => {
     const w = mountTable();
     expect(w.findAll('[data-row]').map((r) => r.attributes('data-depth'))).toEqual(['0', '1', '2', '0']);
     const sub = w.get('[data-row="folder:b"]');
-    expect(sub.get('.name').attributes('style')).toContain('padding-left: 18px');
+    expect(sub.get('.name').attributes('style')).toContain('padding-left: 28px');
     expect(sub.find('[data-inherited]').exists()).toBe(true);
     expect(sub.get('[data-hub-off-tag]').attributes('data-inherited')).toBe('true');
     expect(sub.get('[data-hub-off-tag]').text()).toContain('Alpha');
@@ -44,7 +97,7 @@ describe('StorageTable nested rows', () => {
     expect(w.find('[data-twist="folder:c"]').exists()).toBe(false);
     await w.get('[data-twist="folder:a"]').trigger('click');
     expect(w.findAll('[data-row]').map((r) => r.attributes('data-row'))).toEqual(['folder:a', 'folder:z']);
-    expect(w.get('[data-twist="folder:a"]').attributes('aria-expanded')).toBe('false');
+    expect(w.get('[data-row="folder:a"]').attributes('aria-expanded')).toBe('false');
     expect(JSON.parse(localStorage.getItem('qspace.storageControl.collapsed')!)).toEqual(['folder:a']);
     w.unmount();
     const again = mountTable();

@@ -8,7 +8,7 @@ import { useI18n } from '../../composables/useI18n';
 import { useToast } from '../../composables/useToast';
 import { isDesktop } from '../../desktop/bridge';
 import { useLocalNode } from '../../desktop/useLocalNode';
-import { HUB_PLACE_ID, type CanReleaseResult, type StorageRow } from '../../storage-control/model';
+import { HUB_PLACE_ID, fullBytes, nestedDiffers, type CanReleaseResult, type StorageRow } from '../../storage-control/model';
 import { useStorageControl } from '../../storage-control/useStorageControl';
 import { modeErrorText } from '../../storage-control/releaseDecision';
 import { changeMode, checkChange, refusalText, type ChangeResult } from '../../storage-control/changeMode';
@@ -58,7 +58,7 @@ const visibleRows = computed(() => sc.rows.value.filter((r) => !(r.kind === 'roo
 const wantBytes = computed(() => {
   const id = thisComputerId.value;
   if (!id) return 0;
-  return sc.rows.value.reduce((sum, r) => sum + (!r.parentId && r.places[id]?.mode === 'full' ? r.bytes : 0), 0);
+  return fullBytes(sc.rows.value, id);
 });
 const previewBytes = ref(0);
 
@@ -311,7 +311,9 @@ const confirmRowPlace = computed(() => {
   const c = confirm.value;
   const row = c ? sc.rows.value.find((r) => r.id === c.rowId) : null;
   const p = c ? sc.places.value.find((x) => x.id === c.placeId) : null;
-  return row && p ? t('qcPopTitle').replace('{row}', rowTitle(row)).replace('{place}', p.name) : '';
+  if (!row || !p) return '';
+  const title = t('qcPopTitle').replace('{row}', rowTitle(row)).replace('{place}', p.name);
+  return nestedDiffers(sc.rows.value, row) ? `${title}. ${t('qcNestedDiffer')}` : title;
 });
 
 const narrowHint = ref(false);
@@ -454,6 +456,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
         :free-bytes="thisComputerId === popPlace.id ? (node.disk.value?.free ?? null) : null"
         :ownership="node.ownership.value"
         :is-this-computer="thisComputerId === popPlace.id"
+        :nested-differs="nestedDiffers(sc.rows.value, popRow)"
         @choose="onChoose"
         @preview="onPreview"
       />

@@ -15,6 +15,8 @@ const props = defineProps<{
   ownership: LocalNodeOwnership;
   /** Whether the app controls this place as «this computer» (ownership rules apply). */
   isThisComputer: boolean;
+  /** A subfolder has its own mode or hub rule: changing this row does not reach it. */
+  nestedDiffers?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -164,6 +166,7 @@ onMounted(() => {
       </button>
     </div>
     <p v-if="cell?.mode && row.places[place.id]?.state === 'partial'" class="foot" data-pp-partial>{{ t('qcPopPartial') }}</p>
+    <p v-if="nestedDiffers" class="foot" data-pp-nested>{{ t('qcNestedDiffer') }}</p>
     <p v-if="!place.online" class="foot" data-pp-offline>{{ t('qcPopOffline') }}</p>
   </div>
 </template>

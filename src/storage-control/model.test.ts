@@ -5,7 +5,7 @@ import type {
   DriveSafetyFolderItem,
   DriveStorageMap,
 } from '../api/drive';
-import { HUB_PLACE_ID, buildMatrix, canRelease, hubRuleInherited, rowTarget, type StorageRow } from './model';
+import { HUB_PLACE_ID, buildMatrix, canRelease, hubRuleInherited, nestedDiffers, rowTarget, type StorageRow } from './model';
 
 const NOW = Date.parse('2026-12-22T05:00:00Z');
 const ONLINE_AT = '2026-12-22T04:59:30Z';
@@ -809,5 +809,53 @@ describe('nested folders in the map (M3)', () => {
   it('flat_map_builds_the_same_rows_as_before', () => {
     const rows = build(mapOf([{ ...fold('a', 'A', null), parentId: undefined }, { ...fold('b', 'B', null), parentId: undefined }]));
     expect(rows.every((r) => r.parentId === undefined && r.depth === undefined)).toBe(true);
+  });
+
+  const rulesOn = { rules: true };
+  const own = { mode: 'device_only', allowSingleCopy: false };
+
+  it('hub_effective_rule_wins_over_the_client_walk', () => {
+    const rows = build(mapOf([
+      fold('a', 'A', null, { hubRule: own }),
+      fold('b', 'B', 'a', { hubRule: null, effectiveHubRule: null }),
+      fold('c', 'C', 'a', { hubRule: null, effectiveHubRule: { mode: 'device_only', allowSingleCopy: true, fromFolderId: 'a' } }),
+    ], rulesOn));
+    expect(rows.find((r) => r.id === 'folder:b')!.hubRule).toBeNull();
+    expect(rows.find((r) => r.id === 'folder:c')!.hubRule).toMatchObject({ mode: 'device_only', allowSingleCopy: true, fromFolderId: 'a' });
+  });
+
+  it('missing_parent_is_unknown_not_no_rule_and_makes_no_inherited_tag', () => {
+    const rows = build(mapOf([
+      fold('g', 'G', null, { hubRule: own }),
+      fold('c', 'C', 'unlisted', { hubRule: null }),
+    ], rulesOn));
+    const c = rows.find((r) => r.id === 'folder:c')!;
+    expect(c.hubRule).toBeNull();
+    expect(hubRuleInherited(c)).toBe(false);
+  });
+
+  it('parent_loop_gives_no_inherited_rule', () => {
+    const rows = build(mapOf([
+      fold('x', 'X', 'y', { hubRule: null }),
+      fold('y', 'Y', 'x', { hubRule: null }),
+    ], rulesOn));
+    expect(rows.every((r) => r.hubRule === null)).toBe(true);
+  });
+
+  it('walk_is_the_fallback_when_the_hub_sends_no_effective_rule', () => {
+    const rows = build(mapOf([
+      fold('a', 'A', null, { hubRule: own }),
+      fold('b', 'B', 'a', { hubRule: null }),
+    ], rulesOn));
+    expect(rows.find((r) => r.id === 'folder:b')!.hubRule).toMatchObject({ mode: 'device_only', fromFolderId: 'a' });
+  });
+
+  it('nestedDiffers_sees_a_child_with_its_own_mode_or_rule', () => {
+    const rows = build(mapOf([fold('a', 'A', null), fold('b', 'B', 'a'), fold('c', 'C', 'a')]),
+      [{ folderId: 'a', mode: 'full' }, { folderId: 'c', mode: 'none' }]);
+    expect(nestedDiffers(rows, rows.find((r) => r.id === 'folder:a')!)).toBe(true);
+    expect(nestedDiffers(rows, rows.find((r) => r.id === 'folder:b')!)).toBe(false);
+    const same = build(mapOf([fold('a', 'A', null), fold('b', 'B', 'a')]), [{ folderId: 'a', mode: 'full' }]);
+    expect(nestedDiffers(same, same[0]!)).toBe(false);
   });
 });

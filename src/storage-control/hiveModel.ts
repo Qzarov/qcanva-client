@@ -1,4 +1,4 @@
-import { HUB_PLACE_ID, type StorageRow } from './model';
+import { HUB_PLACE_ID, maximalRows, type StorageRow } from './model';
 
 /** What fits inside a hexagon: more go behind «ещё N». */
 export const HIVE_VISIBLE_ROWS = 4;
@@ -40,12 +40,11 @@ export function splitHeld(held: readonly StorageRow[]): HeldSplit {
 export function confirmedShare(rows: readonly StorageRow[], placeId: string): number {
   let want = 0;
   let have = 0;
-  for (const r of rows) {
-    if (!isHiveRow(r)) continue;
+  // Row bytes are inclusive of the subtree: count each maximal wanted subtree once (a nested `full` row under a
+  // non-`full` parent counts; one under a `full` parent is already inside it).
+  for (const r of maximalRows(rows, (x) => (placeId === HUB_PLACE_ID ? !!x.places[placeId] : x.places[placeId]?.mode === 'full'))) {
     const p = r.places[placeId];
     if (!p) continue;
-    const wanted = placeId === HUB_PLACE_ID || p.mode === 'full';
-    if (!wanted) continue;
     want += r.bytes;
     have += Math.min(r.bytes, Math.max(0, p.haveBytes ?? 0));
   }

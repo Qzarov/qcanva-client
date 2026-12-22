@@ -74,3 +74,13 @@ describe('StoragePlacePopover: honest words about the space (service moves files
     expect(w.emitted('preview')).toEqual([[0]]);
   });
 });
+
+describe('StoragePlacePopover: nested note', () => {
+  beforeEach(() => useI18n().setLocale('ru'));
+  it('says a subfolder has its own mode when the row would not reach it', () => {
+    const w = mount(StoragePlacePopover, { props: { row: row('folder'), place: sp('pc'), freeBytes: 1e9, ownership: 'own', isThisComputer: true, nestedDiffers: true } });
+    expect(w.get('[data-pp-nested]').text()).toBe('Внутри есть папки с другим режимом');
+    const plain = mount(StoragePlacePopover, { props: { row: row('folder'), place: sp('pc'), freeBytes: 1e9, ownership: 'own', isThisComputer: true } });
+    expect(plain.find('[data-pp-nested]').exists()).toBe(false);
+  });
+});

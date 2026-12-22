@@ -45,6 +45,8 @@ export interface StorageRow {
   places: Record<string, Place>;
   /** Raw folder id of the parent when the map lists a nested folder; top-level folders have none. */
   parentId?: string | null;
+  /** The parent as the map sent it, even when the row is shown at the top (missing parent, loop): used for counting bytes. */
+  mapParentId?: string | null;
   /** 0 for top-level rows, 1 for their subfolders, and so on. */
   depth?: number;
   hasUnlistedDevice?: boolean;
@@ -288,6 +290,7 @@ function reuseIfUnchanged(prev: StorageRow | undefined, next: StorageRow): Stora
     prev.kind !== next.kind ||
     prev.name !== next.name ||
     prev.parentId !== next.parentId ||
+    prev.mapParentId !== next.mapParentId ||
     prev.depth !== next.depth ||
     prev.ownerName !== next.ownerName ||
     prev.files !== next.files ||
@@ -397,6 +400,7 @@ interface RowSpec {
   kind: StorageRowKind;
   rawId: string | null;
   parentId?: string | null;
+  mapParentId?: string | null;
   depth?: number;
   name: string;
   ownerName: string | null;
@@ -454,20 +458,32 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
     return null;
   };
 
-  /** The hub rule in force for a folder: its own, else the nearest ancestor's (marked with `fromFolderId`). */
+  /**
+   * The hub rule in force for a folder. Precedence: (1) the hub's `effectiveHubRule` when the row has the field
+   * (null = no rule), (2) otherwise the folder's own rule, (3) otherwise the nearest ancestor's own rule, marked with
+   * `fromFolderId`. In (3) a parent that is missing from the map or a parent loop means "unknown": no rule, so no
+   * inherited tag and no `below_required` refusal is made from a guess.
+   */
   const ownHubRules = new Map<string, DriveHubRuleEffective>();
+  const hubVerdict = new Map<string, DriveHubRuleEffective | null>();
+  const listedIds = new Set<string>();
   if (input.storageMap && hubFeatures(input.storageMap).rules) {
     for (const f of input.storageMap.folders) {
-      const r = f.folderId === null ? null : normalizeHubRule(f.hubRule);
-      if (r && f.folderId !== null) ownHubRules.set(f.folderId, r);
+      if (f.folderId === null) continue;
+      listedIds.add(f.folderId);
+      const r = normalizeHubRule(f.hubRule);
+      if (r) ownHubRules.set(f.folderId, r);
+      if (f.effectiveHubRule !== undefined) hubVerdict.set(f.folderId, normalizeHubRule(f.effectiveHubRule));
     }
   }
   const effectiveHubRule = (folderId: string): DriveHubRuleEffective | null => {
+    if (hubVerdict.has(folderId)) return hubVerdict.get(folderId) ?? null;
     const own = ownHubRules.get(folderId);
     if (own) return own;
     const seen = new Set<string>([folderId]);
     let cur = parentOf.get(folderId);
-    while (cur !== undefined && !seen.has(cur)) {
+    while (cur !== undefined) {
+      if (!listedIds.has(cur) || seen.has(cur)) return null;
       const r = ownHubRules.get(cur);
       if (r) return { ...r, fromFolderId: cur };
       seen.add(cur);
@@ -587,6 +603,7 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
       places,
     };
     if (hasUnlistedDevice) candidate.hasUnlistedDevice = true;
+    if (spec.mapParentId) candidate.mapParentId = spec.mapParentId;
     if (spec.parentId) {
       candidate.parentId = spec.parentId;
       candidate.depth = spec.depth ?? 1;
@@ -609,6 +626,7 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
         kind: f.folderId === null ? 'root_files' : 'folder',
         rawId: f.folderId,
         parentId: depth > 0 ? f.parentId : null,
+        mapParentId: f.parentId ?? null,
         depth,
         name: f.name ?? '',
         ownerName: null,
@@ -710,4 +728,97 @@ export function canRelease(row: StorageRow, placeId: string): CanReleaseResult {
   if (fullOfflineNames.length > 0) return { ok: 'warn', offline: fullOfflineNames };
   if (!anyOtherHasFiles) return { ok: false, why: 'last_copy' };
   return { ok: false, why: 'unknown' };
+}
+
+/** The map parent of a row (as sent), or null. */
+function rowParentKey(r: StorageRow): string | null {
+  const raw = r.mapParentId ?? r.parentId ?? null;
+  return raw ? `folder:${raw}` : null;
+}
+
+/**
+ * Rows for which `want` holds and that have no ancestor for which it holds: the maximal subtrees.
+ * Row bytes are inclusive of the subtree, so a wanted row under a wanted ancestor is already inside it.
+ * A row under a non-wanted parent counts; an orphan (parent not in the list) is a root; in a parent loop the member
+ * with the lowest id is the root.
+ */
+export function maximalRows(rows: readonly StorageRow[], want: (r: StorageRow) => boolean): StorageRow[] {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const parent = new Map<string, string | null>();
+  for (const r of rows) {
+    const k = rowParentKey(r);
+    parent.set(r.id, k !== null && k !== r.id && byId.has(k) ? k : null);
+  }
+  // Cut each parent loop at its lowest id.
+  const state = new Map<string, number>();
+  for (const r of rows) {
+    if (state.has(r.id)) continue;
+    const path: string[] = [];
+    let cur: string | null = r.id;
+    while (cur !== null && !state.has(cur)) {
+      state.set(cur, 1);
+      path.push(cur);
+      cur = parent.get(cur) ?? null;
+    }
+    if (cur !== null && state.get(cur) === 1 && path.includes(cur)) {
+      const loop = path.slice(path.indexOf(cur));
+      const root = loop.reduce((a, b) => (b < a ? b : a));
+      parent.set(root, null);
+    }
+    for (const id of path) state.set(id, 2);
+  }
+  const out: StorageRow[] = [];
+  for (const r of rows) {
+    if (!want(r)) continue;
+    let cur = parent.get(r.id) ?? null;
+    let covered = false;
+    while (cur !== null) {
+      if (want(byId.get(cur)!)) { covered = true; break; }
+      cur = parent.get(cur) ?? null;
+    }
+    if (!covered) out.push(r);
+  }
+  return out;
+}
+
+/** Rows below `row` in the map tree (any depth). */
+export function descendantsOf(rows: readonly StorageRow[], row: StorageRow): StorageRow[] {
+  const kids = new Map<string, StorageRow[]>();
+  for (const r of rows) {
+    const k = rowParentKey(r);
+    if (k === null) continue;
+    const list = kids.get(k);
+    if (list) list.push(r);
+    else kids.set(k, [r]);
+  }
+  const out: StorageRow[] = [];
+  const seen = new Set<string>([row.id]);
+  const stack = [...(kids.get(row.id) ?? [])];
+  while (stack.length) {
+    const r = stack.pop()!;
+    if (seen.has(r.id)) continue;
+    seen.add(r.id);
+    out.push(r);
+    stack.push(...(kids.get(r.id) ?? []));
+  }
+  return out;
+}
+
+/** Some subfolder has a device mode or a hub rule different from this row's: changing the row would not reach it. */
+export function nestedDiffers(rows: readonly StorageRow[], row: StorageRow): boolean {
+  const hubMode = (r: StorageRow) => `${r.hubRule?.mode ?? 'keep'}:${r.hubRule?.allowSingleCopy === true}`;
+  for (const d of descendantsOf(rows, row)) {
+    if (hubMode(d) !== hubMode(row)) return true;
+    for (const [id, p] of Object.entries(row.places)) {
+      if (id === HUB_PLACE_ID) continue;
+      const dp = d.places[id];
+      if (dp && p.mode !== null && dp.mode !== null && dp.mode !== p.mode) return true;
+    }
+  }
+  return false;
+}
+
+/** Bytes a device is set to keep in full: each maximal `full` subtree once. */
+export function fullBytes(rows: readonly StorageRow[], placeId: string): number {
+  return maximalRows(rows, (r) => r.places[placeId]?.mode === 'full').reduce((sum, r) => sum + r.bytes, 0);
 }
