@@ -95,13 +95,19 @@ describe('DashboardActiveSubfolders B-001 & B-005', () => {
     await card1.trigger('click', { metaKey: true });
     expect(wrapper.emitted('select')).toBeUndefined();
 
-    // Plain click selects (does NOT navigate); double-click navigates
+    // Plain click selects (does NOT navigate); double-click is blocked while multiple items are selected
     await card1.trigger('click');
     expect(wrapper.emitted('select')).toBeUndefined();
+    await card1.trigger('dblclick');
+    expect(wrapper.emitted('select')).toBeUndefined();
+
+    // Double-click navigates once only a single folder is selected
+    await wrapper.setProps({ selectedKeys: ['folder:f1'] });
     await card1.trigger('dblclick');
     expect(wrapper.emitted('select')).toEqual([['f1']]);
 
     // Dragging selected subfolder calls startGroupDrag with all selected entries
+    await wrapper.setProps({ selectedKeys: ['folder:f1', 'folder:f2', 'canvas:c1'] });
     await card1.trigger('dragstart', { dataTransfer: makeDragTransfer() });
     expect(buildGroupDragEntries).toHaveBeenCalledWith(['folder:f1', 'folder:f2', 'canvas:c1']);
     expect(useExplorerGroupDnd().activeDrag.value?.keys).toEqual(['folder:f1', 'folder:f2', 'canvas:c1']);

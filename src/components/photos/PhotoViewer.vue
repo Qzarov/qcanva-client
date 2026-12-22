@@ -12,7 +12,12 @@
     @keydown="onKeydown"
   >
     <div class="pv-main" @click="onBackdropClick">
-      <div class="pv-top" :style="touchPhysics.chromeStyle.value" @click="onBackdropClick">
+      <div
+        class="pv-top"
+        :class="{ 'is-chrome-hidden': chromeHidden }"
+        :style="touchPhysics.chromeStyle.value"
+        @click="onBackdropClick"
+      >
         <button
           type="button"
           class="pv-back"
@@ -23,6 +28,16 @@
           <ChevronLeft :size="18" aria-hidden="true" />
           <span>{{ t('galleryBack') }}</span>
         </button>
+
+        <div
+          v-if="total > 0"
+          class="pv-mobile-counter"
+          aria-live="polite"
+          data-viewer-mobile-counter
+          @click.stop
+        >
+          {{ index + 1 }} {{ t('photosViewerOf') }} {{ total }}
+        </div>
 
         <div class="pv-title-center">
           <div class="pv-meta-line" data-viewer-meta>{{ formattedDate }}</div>
@@ -189,6 +204,18 @@
             <Info :size="17" aria-hidden="true" />
           </button>
         </div>
+
+        <button
+          type="button"
+          class="pv-icon-btn pv-mobile-more-btn"
+          :aria-expanded="mobileMoreOpen"
+          aria-haspopup="menu"
+          aria-label="Ещё действия"
+          data-viewer-mobile-more
+          @click.stop="toggleMobileMore"
+        >
+          <MoreHorizontal :size="20" aria-hidden="true" />
+        </button>
       </div>
 
       <div
@@ -214,98 +241,134 @@
           <ChevronLeft :size="26" aria-hidden="true" />
         </button>
 
-        <template v-if="item.kind === 'video'">
-          <video
-            v-if="videoSrc"
-            :key="`${item.fileId}:${videoSource}`"
-            class="pv-media"
-            :style="mediaStyle"
-            :src="videoSrc"
-            :poster="imgSrc ?? undefined"
-            preload="metadata"
-            controls
-            autoplay
-            playsinline
-            data-viewer-video
-            @click.stop
-            @loadedmetadata="onVideoLoadedMetadata"
-            @error="onVideoError"
-          />
-          <div
-            v-else
-            class="pv-ph pv-codec-fallback"
-            data-viewer-video-unavailable
-            :data-viewer-video-codec-unsupported="videoCodecUnsupported ? '' : undefined"
-            @click.stop
-          >
+        <div
+          ref="carouselTrackEl"
+          class="pv-carousel-track"
+          :style="carouselTrackStyle"
+          data-viewer-carousel-track
+          @transitionend="onCarouselTransitionEnd"
+        >
+          <div class="pv-slide pv-slide-prev" data-viewer-slide="prev" aria-hidden="true">
             <img
-              v-if="imgSrc"
-              class="pv-media pv-dim"
+              v-if="prevItem && prevSlideSrc"
+              :key="prevItem.fileId"
+              class="pv-media pv-slide-adj-img"
+              :referrerpolicy="prevItem.noReferrer ? 'no-referrer' : undefined"
+              :src="prevSlideSrc"
+              alt=""
+              draggable="false"
+              decoding="async"
+            />
+          </div>
+
+          <div class="pv-slide pv-slide-current" data-viewer-slide="current">
+            <template v-if="item.kind === 'video'">
+              <video
+                v-if="videoSrc"
+                :key="`${item.fileId}:${videoSource}`"
+                class="pv-media"
+                :style="mediaStyle"
+                :src="videoSrc"
+                :poster="imgSrc ?? undefined"
+                preload="metadata"
+                controls
+                autoplay
+                playsinline
+                data-viewer-video
+                @click.stop
+                @loadedmetadata="onVideoLoadedMetadata"
+                @error="onVideoError"
+              />
+              <div
+                v-else
+                class="pv-ph pv-codec-fallback"
+                data-viewer-video-unavailable
+                :data-viewer-video-codec-unsupported="videoCodecUnsupported ? '' : undefined"
+                @click.stop
+              >
+                <img
+                  v-if="imgSrc"
+                  class="pv-media pv-dim"
+                  :referrerpolicy="item.noReferrer ? 'no-referrer' : undefined"
+                  :src="imgSrc"
+                  alt=""
+                  @error="onImgError"
+                />
+                <p role="status">
+                  {{ videoCodecUnsupported ? t('photosVideoUnsupportedCodec') : (videoFailed ? t('photosVideoOffline') : t('photosVideoLoading')) }}
+                </p>
+                <div v-if="videoFailed" class="pv-ph-actions">
+                  <button
+                    v-if="videoCodecUnsupported && canTransferToQspace"
+                    type="button"
+                    class="pv-ph-btn pv-ph-btn-primary"
+                    data-viewer-transfer-qspace
+                    @click.stop="emit('transfer-to-qspace', item)"
+                  >
+                    {{ t('yandexTransferConfirm') }}
+                  </button>
+                  <button
+                    type="button"
+                    class="pv-ph-btn"
+                    data-viewer-download-fallback
+                    @click.stop="downloadCurrent"
+                  >
+                    {{ t('photosDownloadOriginal') }}
+                  </button>
+                </div>
+              </div>
+            </template>
+            <img
+              v-else-if="imgSrc"
+              :key="item.fileId"
+              ref="imgEl"
+              class="pv-media"
+              :class="{ 'is-zoomed': zoom.scale > 1, 'is-gesturing': gesturing || touchPhysics.isGesturing.value }"
+              :style="mediaStyle"
               :referrerpolicy="item.noReferrer ? 'no-referrer' : undefined"
               :src="imgSrc"
-              alt=""
+              :alt="item.name"
+              draggable="false"
+              data-viewer-image
+              :data-viewer-zoom="zoom.scale > 1 ? zoom.scale.toFixed(2) : '1.00'"
+              @load="onImgLoad"
+              @click.stop="onImageClick"
+              @dblclick.stop="onImageDblClick"
               @error="onImgError"
             />
-            <p role="status">
-              {{ videoCodecUnsupported ? t('photosVideoUnsupportedCodec') : (videoFailed ? t('photosVideoOffline') : t('photosVideoLoading')) }}
-            </p>
-            <div v-if="videoFailed" class="pv-ph-actions">
-              <button
-                v-if="videoCodecUnsupported && canTransferToQspace"
-                type="button"
-                class="pv-ph-btn pv-ph-btn-primary"
-                data-viewer-transfer-qspace
-                @click.stop="emit('transfer-to-qspace', item)"
-              >
-                {{ t('yandexTransferConfirm') }}
-              </button>
-              <button
-                type="button"
-                class="pv-ph-btn"
-                data-viewer-download-fallback
-                @click.stop="downloadCurrent"
-              >
-                {{ t('photosDownloadOriginal') }}
-              </button>
+            <div v-else-if="imgLoading" class="pv-ph" data-viewer-loading @click.stop>
+              <p role="status">{{ t('photosLoading') }}</p>
             </div>
+            <div v-else class="pv-ph" data-viewer-not-processed @click.stop>
+              <Hourglass :size="40" aria-hidden="true" />
+              <p>{{ item.processed || hasCustomImageFallback(item) ? t('photosThumbUnavailable') : t('photosNotProcessedHint') }}</p>
+            </div>
+            <img
+              v-if="item.kind !== 'video' && fullPreloadSrc && fullPreloadSrc !== imgSrc"
+              :key="item.fileId"
+              class="pv-full-preload"
+              :referrerpolicy="item.noReferrer ? 'no-referrer' : undefined"
+              :src="fullPreloadSrc"
+              alt=""
+              aria-hidden="true"
+              @load="onFullPreloadLoad"
+              @error="fullPreloadSrc = null"
+            />
           </div>
-        </template>
-        <img
-          v-else-if="imgSrc"
-          :key="item.fileId"
-          ref="imgEl"
-          class="pv-media"
-          :class="{ 'is-zoomed': zoom.scale > 1, 'is-gesturing': gesturing || touchPhysics.isGesturing.value }"
-          :style="mediaStyle"
-          :referrerpolicy="item.noReferrer ? 'no-referrer' : undefined"
-          :src="imgSrc"
-          :alt="item.name"
-          draggable="false"
-          data-viewer-image
-          :data-viewer-zoom="zoom.scale > 1 ? zoom.scale.toFixed(2) : '1.00'"
-          @load="onImgLoad"
-          @click.stop="onImageClick"
-          @dblclick.stop="onImageDblClick"
-          @error="onImgError"
-        />
-        <div v-else-if="imgLoading" class="pv-ph" data-viewer-loading @click.stop>
-          <p role="status">{{ t('photosLoading') }}</p>
+
+          <div class="pv-slide pv-slide-next" data-viewer-slide="next" aria-hidden="true">
+            <img
+              v-if="nextItem && nextSlideSrc"
+              :key="nextItem.fileId"
+              class="pv-media pv-slide-adj-img"
+              :referrerpolicy="nextItem.noReferrer ? 'no-referrer' : undefined"
+              :src="nextSlideSrc"
+              alt=""
+              draggable="false"
+              decoding="async"
+            />
+          </div>
         </div>
-        <div v-else class="pv-ph" data-viewer-not-processed @click.stop>
-          <Hourglass :size="40" aria-hidden="true" />
-          <p>{{ item.processed || hasCustomImageFallback(item) ? t('photosThumbUnavailable') : t('photosNotProcessedHint') }}</p>
-        </div>
-        <img
-          v-if="item.kind !== 'video' && fullPreloadSrc && fullPreloadSrc !== imgSrc"
-          :key="item.fileId"
-          class="pv-full-preload"
-          :referrerpolicy="item.noReferrer ? 'no-referrer' : undefined"
-          :src="fullPreloadSrc"
-          alt=""
-          aria-hidden="true"
-          @load="onFullPreloadLoad"
-          @error="fullPreloadSrc = null"
-        />
 
         <button
           v-if="hasNext"
@@ -321,10 +384,124 @@
       </div>
 
       <div
+        class="pv-mobile-capsule-wrap"
+        :class="{ 'is-chrome-hidden': chromeHidden, 'is-no-filmstrip': filmstripItems.length === 0 }"
+        :style="touchPhysics.chromeStyle.value"
+        @click.stop
+      >
+        <div class="pv-mobile-capsule" role="toolbar" aria-label="Действия с фото" data-viewer-mobile-capsule>
+          <button
+            v-if="canFavorite"
+            type="button"
+            class="pv-capsule-btn"
+            :class="{ active: item.favorite }"
+            :aria-pressed="item.favorite"
+            :aria-label="t('galleryFavoriteToggle')"
+            data-viewer-mobile-fav
+            @click.stop="emit('toggle-favorite', item)"
+          >
+            <Heart :size="20" :fill="item.favorite ? 'currentColor' : 'none'" aria-hidden="true" />
+          </button>
+          <button
+            v-if="canShare"
+            type="button"
+            class="pv-capsule-btn"
+            :aria-label="t('galleryShare')"
+            data-viewer-mobile-share
+            @click.stop="emit('share', item)"
+          >
+            <Share2 :size="20" aria-hidden="true" />
+          </button>
+          <button
+            v-if="canInfo"
+            type="button"
+            class="pv-capsule-btn"
+            :class="{ active: sideInfoOpen }"
+            :aria-pressed="sideInfoOpen"
+            :aria-label="t('photosPanelDetails')"
+            data-viewer-mobile-info
+            @click.stop="toggleSideInfo"
+          >
+            <Info :size="20" aria-hidden="true" />
+          </button>
+          <button
+            v-if="canDelete"
+            type="button"
+            class="pv-capsule-btn pv-capsule-btn-danger"
+            :aria-label="t('delete')"
+            data-viewer-mobile-delete
+            @click.stop="onMobileDeleteClick"
+          >
+            <Trash2 :size="20" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      <Transition name="pv-pop">
+        <div
+          v-if="mobileMoreOpen"
+          class="pv-more-backdrop"
+          data-viewer-more-backdrop
+          @click.stop="closeMobileMore"
+        >
+          <div
+            class="pv-more-sheet"
+            role="menu"
+            aria-label="Ещё действия"
+            data-viewer-more-sheet
+            @click.stop
+            @pointerdown.stop
+          >
+            <div class="pv-more-grabber" aria-hidden="true"></div>
+            <div class="pv-more-meta">
+              <div class="pv-more-name">{{ item.name }}</div>
+              <div class="pv-more-sub">
+                <span>{{ formattedDate }}</span>
+                <span v-if="dimensionsLabel"> · {{ dimensionsLabel }}</span>
+                <span v-if="fileSizeLabel"> · {{ fileSizeLabel }}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="menuitem"
+              class="pv-more-item"
+              data-viewer-more-download
+              @click.stop="onMobileMoreDownload"
+            >
+              <Download :size="18" aria-hidden="true" />
+              <span>{{ t('photosDownload') }}</span>
+            </button>
+            <button
+              v-if="canAlbum"
+              type="button"
+              role="menuitem"
+              class="pv-more-item"
+              data-viewer-more-album
+              @click.stop="onMobileMoreAlbum"
+            >
+              <FolderPlus :size="18" aria-hidden="true" />
+              <span>{{ t('galleryAddToAlbum') }}</span>
+            </button>
+            <button
+              v-if="canInfo"
+              type="button"
+              role="menuitem"
+              class="pv-more-item"
+              data-viewer-more-info
+              @click.stop="onMobileMoreInfo"
+            >
+              <Info :size="18" aria-hidden="true" />
+              <span>{{ t('photosPanelDetails') }}</span>
+            </button>
+          </div>
+        </div>
+      </Transition>
+
+      <div
         v-if="filmstripItems.length > 0"
         ref="filmstripEl"
         class="pv-filmstrip"
-        :class="{ 'is-dragging': filmstripDragging }"
+        :class="{ 'is-dragging': filmstripDragging, 'is-chrome-hidden': chromeHidden }"
         :style="touchPhysics.chromeStyle.value"
         role="listbox"
         :aria-label="t('galleryFilmstrip')"
@@ -428,6 +605,7 @@ import {
   Hourglass,
   Image as ImageIcon,
   Info,
+  MoreHorizontal,
   Plus,
   Share2,
   Trash2,
@@ -437,9 +615,15 @@ import { downloadDriveFile, driveApi, formatFileSize, resolveDownloadUrl, withIn
 import { isPhotosMock, renditionUrl, type Album } from '../../api/photos';
 import { spacesApi } from '../../api/spaces';
 import { matchesMedia } from '../../composables/layoutMedia';
+import { confirmDialog } from '../../composables/appDialog';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 import { usePhotoViewerTouchPhysics } from '../../composables/usePhotoViewerTouchPhysics';
+import {
+  getLocalPreview,
+  hydrateLocalPreview,
+  isBrowserDecodableImage,
+} from '../../composables/useLocalImagePreviewCache';
 import { useSpaces } from '../../composables/useSpaces';
 import PhotoPanel from './PhotoPanel.vue';
 import {
@@ -480,7 +664,7 @@ const emit = defineEmits<{
   (e: 'info', item: ViewerMediaItem): void;
   (e: 'toggle-favorite', item: ViewerMediaItem): void;
   (e: 'share', item: ViewerMediaItem): void;
-  (e: 'delete', item: ViewerMediaItem): void;
+  (e: 'delete', item: ViewerMediaItem, alreadyConfirmed?: boolean): void;
   (e: 'albums-changed', change: { fileId: string; albumIds: string[] }): void;
   (e: 'panel-changed', change: { fileId: string; favorite?: boolean; albumIds?: string[] }): void;
   (e: 'select-tag', tag: string): void;
@@ -490,9 +674,49 @@ const emit = defineEmits<{
 const { t, locale } = useI18n();
 const rootEl = ref<HTMLElement | null>(null);
 const stageEl = ref<HTMLElement | null>(null);
+const carouselTrackEl = ref<HTMLElement | null>(null);
 const imgEl = ref<HTMLImageElement | null>(null);
 const filmstripEl = ref<HTMLElement | null>(null);
 const sideInfoOpen = ref(false);
+const mobileMoreOpen = ref(false);
+const chromeHidden = ref(false);
+
+function closeMobileMore(): void {
+  mobileMoreOpen.value = false;
+}
+
+function toggleMobileMore(): void {
+  if (albumMenuOpen.value) closeAlbumMenu(false);
+  mobileMoreOpen.value = !mobileMoreOpen.value;
+}
+
+function onMobileMoreDownload(): void {
+  closeMobileMore();
+  void downloadCurrent();
+}
+
+function onMobileMoreAlbum(): void {
+  closeMobileMore();
+  toggleAlbumMenu();
+}
+
+function onMobileMoreInfo(): void {
+  closeMobileMore();
+  toggleSideInfo();
+}
+
+async function onMobileDeleteClick(): Promise<void> {
+  const confirmed = await confirmDialog({
+    title: 'Удалить фото?',
+    message: props.item.name,
+    confirmLabel: 'Удалить',
+    cancelLabel: 'Отмена',
+    danger: true,
+  });
+  if (confirmed) {
+    emit('delete', props.item, true);
+  }
+}
 
 watch(
   () => props.canInfo,
@@ -1306,9 +1530,17 @@ function onFilmstripWheel(event: WheelEvent): void {
   }
 }
 
-// ----- still image: renditions, or previewSrc / originalSrc / resolveOriginalUrl / downloadLink -----
+// ----- still image: local cache, renditions, or previewSrc / originalSrc / resolveOriginalUrl / downloadLink -----
 
-type ImageStep = 'preview' | 'thumbnail' | 'previewSrc' | 'originalSrc' | 'resolveOriginal' | 'downloadLink';
+type ImageStep =
+  | 'localFull'
+  | 'localThumb'
+  | 'preview'
+  | 'thumbnail'
+  | 'previewSrc'
+  | 'originalSrc'
+  | 'resolveOriginal'
+  | 'downloadLink';
 
 const imgSrc = ref<string | null>(null);
 const imgLoading = ref(true);
@@ -1316,9 +1548,116 @@ let imgStep: ImageStep | null = null;
 let failedImgSteps = new Set<ImageStep>();
 let imgRequest = 0;
 
-function hasCustomImageFallback(item: ViewerMediaItem): boolean {
-  return Boolean(item.previewSrc || item.originalSrc || item.resolveOriginalUrl || !item.hash);
+function localPreviewForViewerItem(item: ViewerMediaItem) {
+  if (item.kind === 'video') return null;
+  return getLocalPreview({
+    fileId: item.fileId,
+    hash: item.hash,
+    name: item.name,
+    bytes: item.bytes ?? item.sizeBytes ?? item.size ?? null,
+  });
 }
+
+function canUseRawDownloadForImage(item: ViewerMediaItem): boolean {
+  if (item.kind === 'video') return false;
+  if (!item.fileId || item.fileId.startsWith('yandex:') || isPhotosMock()) return false;
+  if (!item.hash) return true;
+  if (item.processed) return false;
+  return isBrowserDecodableImage({
+    name: item.name,
+    mime: item.mime,
+    mimeType: item.mimeType,
+    kind: item.kind,
+  });
+}
+
+function hasCustomImageFallback(item: ViewerMediaItem): boolean {
+  return Boolean(
+    item.previewSrc ||
+      item.originalSrc ||
+      item.resolveOriginalUrl ||
+      !item.hash ||
+      localPreviewForViewerItem(item) ||
+      canUseRawDownloadForImage(item),
+  );
+}
+
+// ----- 3-slot adjacent slide preloading (prev / current / next) -----
+const CAROUSEL_GAP_PX = 16;
+const CAROUSEL_SLIDE_MS = 230;
+const CAROUSEL_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const adjacentSrcCache = reactive(new Map<string, string>());
+const adjacentPending = new Set<string>();
+
+const prevItem = computed<ViewerMediaItem | null>(() => {
+  if (!props.hasPrev || props.index <= 0) return null;
+  return filmstripItems.value[props.index - 1] ?? null;
+});
+
+const nextItem = computed<ViewerMediaItem | null>(() => {
+  if (!props.hasNext) return null;
+  return filmstripItems.value[props.index + 1] ?? null;
+});
+
+function resolveSlideCachedSrc(m: ViewerMediaItem | null): string | null {
+  if (!m) return null;
+  const local = localPreviewForViewerItem(m);
+  if (local?.fullUrl) return local.fullUrl;
+  if (local?.thumbUrl) return local.thumbUrl;
+  const cached = adjacentSrcCache.get(m.fileId);
+  if (cached) return cached;
+  if (m.previewSrc) return m.previewSrc;
+  if (m.originalSrc) return m.originalSrc;
+  if (filmstripThumbs[m.fileId]) return filmstripThumbs[m.fileId]!;
+  return null;
+}
+
+const prevSlideSrc = computed<string | null>(() => resolveSlideCachedSrc(prevItem.value));
+const nextSlideSrc = computed<string | null>(() => resolveSlideCachedSrc(nextItem.value));
+
+async function preloadAdjacentSlide(m: ViewerMediaItem | null): Promise<void> {
+  if (!m || m.kind === 'video') return;
+  if (adjacentSrcCache.has(m.fileId) || adjacentPending.has(m.fileId)) return;
+  const local = localPreviewForViewerItem(m);
+  if (local?.fullUrl || local?.thumbUrl) {
+    adjacentSrcCache.set(m.fileId, local.fullUrl || local.thumbUrl!);
+    return;
+  }
+  adjacentPending.add(m.fileId);
+  try {
+    let url: string | null = null;
+    if (m.processed && m.hash && !m.fileId.startsWith('yandex:')) {
+      try {
+        url = await renditionUrl(m.hash, 'preview');
+      } catch {
+        url = await renditionUrl(m.hash, 'thumbnail').catch(() => null);
+      }
+    } else if (m.previewSrc) {
+      url = m.previewSrc;
+    } else if (m.originalSrc) {
+      url = m.originalSrc;
+    } else if (m.resolveOriginalUrl) {
+      url = (await m.resolveOriginalUrl().catch(() => null)) || null;
+    } else if (canUseRawDownloadForImage(m)) {
+      const link = await driveApi.getDownloadLink(m.fileId).catch(() => null);
+      if (link?.url) url = withInlineParam(resolveDownloadUrl(link.url));
+    }
+    if (alive && url) {
+      adjacentSrcCache.set(m.fileId, url);
+    }
+  } finally {
+    adjacentPending.delete(m.fileId);
+  }
+}
+
+watch(
+  [prevItem, nextItem],
+  ([p, n]) => {
+    if (p) void preloadAdjacentSlide(p);
+    if (n) void preloadAdjacentSlide(n);
+  },
+  { immediate: true },
+);
 
 async function resolveOriginalMediaUrl(item: ViewerMediaItem): Promise<string | null> {
   if (item.originalSrc) return withInlineParam(item.originalSrc);
@@ -1336,28 +1675,53 @@ async function resolveOriginalMediaUrl(item: ViewerMediaItem): Promise<string | 
 async function loadImage(): Promise<void> {
   const request = ++imgRequest;
   const item = props.item;
+  const local = localPreviewForViewerItem(item);
   const useRenditions = Boolean(item.processed && item.hash && !item.fileId.startsWith('yandex:'));
+  const allowRawDownload = canUseRawDownloadForImage(item);
   const allowFallback = hasCustomImageFallback(item);
 
   if (!useRenditions && !allowFallback) {
+    // Also attempt IDB hydration in case a local thumbnail survived a reload
+    if (item.kind !== 'video') {
+      void hydrateLocalPreview({
+        fileId: item.fileId,
+        hash: item.hash,
+        name: item.name,
+        bytes: item.bytes ?? item.sizeBytes ?? item.size ?? null,
+      }).then((hydrated) => {
+        if (hydrated && request === imgRequest && !imgSrc.value) {
+          void loadImage();
+        }
+      });
+    }
     imgSrc.value = null;
     imgStep = null;
     imgLoading.value = false;
     return;
   }
 
-  imgLoading.value = true;
+  // If we already have a synchronous source (local preview or preloaded adjacent slot), don't flash loading
+  const syncCached = adjacentSrcCache.get(item.fileId);
+  imgLoading.value = !(local?.fullUrl || local?.thumbUrl || syncCached);
 
   const steps: ImageStep[] = [];
+  if (!item.processed && item.kind !== 'video') {
+    if (local?.fullUrl) steps.push('localFull');
+    if (local?.thumbUrl && local.thumbUrl !== local.fullUrl) steps.push('localThumb');
+  }
   if (useRenditions) {
     steps.push('preview', 'thumbnail');
+  }
+  if (item.processed && item.kind !== 'video') {
+    if (local?.fullUrl) steps.push('localFull');
+    if (local?.thumbUrl && local.thumbUrl !== local.fullUrl) steps.push('localThumb');
   }
   if (allowFallback) {
     if (item.previewSrc) steps.push('previewSrc');
     if (item.kind !== 'video') {
       if (item.originalSrc) steps.push('originalSrc');
       if (item.resolveOriginalUrl) steps.push('resolveOriginal');
-      if (!item.hash && !item.resolveOriginalUrl && item.fileId && !isPhotosMock()) {
+      if (allowRawDownload) {
         steps.push('downloadLink');
       }
     }
@@ -1367,7 +1731,11 @@ async function loadImage(): Promise<void> {
     if (failedImgSteps.has(step)) continue;
     try {
       let url: string | null = null;
-      if (step === 'preview' || step === 'thumbnail') {
+      if (step === 'localFull') {
+        url = local?.fullUrl ?? null;
+      } else if (step === 'localThumb') {
+        url = local?.thumbUrl ?? null;
+      } else if (step === 'preview' || step === 'thumbnail') {
         url = await renditionUrl(item.hash, step);
       } else if (step === 'previewSrc') {
         url = item.previewSrc ?? null;
@@ -1385,6 +1753,7 @@ async function loadImage(): Promise<void> {
         continue;
       }
       imgSrc.value = url;
+      adjacentSrcCache.set(item.fileId, url);
       imgStep = step;
       imgLoading.value = false;
       if (
@@ -1563,12 +1932,99 @@ const mediaStyle = computed<Record<string, string>>(() => {
     style.objectFit = 'contain';
   }
   const touchTransform = touchPhysics.mediaTransformStyle.value;
-  if (Object.keys(touchTransform).length > 0) {
+  if (touchPhysics.mode.value !== 'swipe-x' && Object.keys(touchTransform).length > 0) {
     Object.assign(style, touchTransform);
   } else if (zoom.scale > 1 || zoom.x !== 0 || zoom.y !== 0) {
     style.transform = `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`;
   }
   return style;
+});
+
+// ----- 3-slot carousel track transform & smooth commit on release -----
+const carouselAnimDx = ref<number | null>(null);
+const carouselAnimating = ref(false);
+let carouselPendingDir: 'prev' | 'next' | null = null;
+let carouselFallbackTimer: ReturnType<typeof setTimeout> | null = null;
+let lastActiveSwipeX = 0;
+
+function clearCarouselTimer(): void {
+  if (carouselFallbackTimer !== null) {
+    clearTimeout(carouselFallbackTimer);
+    carouselFallbackTimer = null;
+  }
+}
+
+function finishCarouselCommit(): void {
+  clearCarouselTimer();
+  const dir = carouselPendingDir;
+  carouselPendingDir = null;
+  carouselAnimating.value = false;
+  carouselAnimDx.value = null;
+  lastActiveSwipeX = 0;
+  if (dir === 'next') emit('next');
+  else if (dir === 'prev') emit('prev');
+}
+
+function onCarouselTransitionEnd(event: TransitionEvent): void {
+  if (event.target !== carouselTrackEl.value) return;
+  if (event.propertyName && event.propertyName !== 'transform') return;
+  if (carouselPendingDir) {
+    finishCarouselCommit();
+  } else if (carouselAnimating.value) {
+    carouselAnimating.value = false;
+    carouselAnimDx.value = null;
+  }
+}
+
+function commitCarouselSwipe(dir: 'prev' | 'next'): void {
+  const stageW = stageEl.value?.clientWidth || stageEl.value?.getBoundingClientRect?.().width || 0;
+  const reduced = matchesMedia('(prefers-reduced-motion: reduce)');
+  if (stageW <= 0 || reduced || Math.abs(lastActiveSwipeX) === 0) {
+    lastActiveSwipeX = 0;
+    if (dir === 'next') emit('next');
+    else emit('prev');
+    return;
+  }
+  clearCarouselTimer();
+  carouselPendingDir = dir;
+  carouselAnimating.value = true;
+  carouselAnimDx.value = dir === 'next' ? -(stageW + CAROUSEL_GAP_PX) : stageW + CAROUSEL_GAP_PX;
+  carouselFallbackTimer = setTimeout(() => {
+    if (carouselPendingDir === dir) finishCarouselCommit();
+  }, CAROUSEL_SLIDE_MS + 40);
+}
+
+const carouselTrackStyle = computed<Record<string, string>>(() => {
+  if (carouselAnimating.value && carouselAnimDx.value !== null) {
+    return {
+      transform: `translate3d(${Math.round(carouselAnimDx.value)}px, 0px, 0)`,
+      transition: `transform ${CAROUSEL_SLIDE_MS}ms ${CAROUSEL_EASING}`,
+      willChange: 'transform',
+    };
+  }
+  if (touchPhysics.mode.value === 'swipe-x' && zoom.scale <= 1.01) {
+    const raw = touchPhysics.swipeX.value;
+    // Scale edge rubber-band from 0.25x to 0.35x at boundaries
+    const atEdge = (raw > 0 && !props.hasPrev) || (raw < 0 && !props.hasNext);
+    const dx = atEdge ? raw * 1.4 : raw;
+    return {
+      transform: `translate3d(${Math.round(dx * 100) / 100}px, 0px, 0)`,
+      transition: 'none',
+      willChange: 'transform',
+    };
+  }
+  if (touchPhysics.mode.value === 'settling' && Math.abs(lastActiveSwipeX) > 0) {
+    return {
+      transform: 'translate3d(0px, 0px, 0)',
+      transition: `transform ${CAROUSEL_SLIDE_MS}ms ${CAROUSEL_EASING}`,
+      willChange: 'transform',
+    };
+  }
+  return {
+    transform: 'translate3d(0px, 0px, 0)',
+    transition: 'none',
+    willChange: 'transform',
+  };
 });
 
 const fullPreloadSrc = ref<string | null>(null);
@@ -1884,10 +2340,14 @@ function onStagePointerUp(event: PointerEvent): void {
 }
 
 function onImageClick(): void {
+  const wasGesture = suppressBackdropClick || didPanSinceDown;
   suppressBackdropClick = false;
   suppressFilmstripClick = false;
   pointerDownOnMedia = false;
   didPanSinceDown = false;
+  if (!wasGesture && zoom.scale <= 1.01 && !touchPhysics.shouldIgnoreDblClick()) {
+    chromeHidden.value = !chromeHidden.value;
+  }
 }
 
 function onImageDblClick(event: MouseEvent): void {
@@ -1905,7 +2365,7 @@ const touchPhysics = usePhotoViewerTouchPhysics({
   canZoom: () => props.item.kind !== 'video' && Boolean(imgSrc.value),
   hasPrev: () => props.hasPrev,
   hasNext: () => props.hasNext,
-  disabled: () => albumMenuOpen.value || sideInfoOpen.value,
+  disabled: () => albumMenuOpen.value || sideInfoOpen.value || mobileMoreOpen.value || carouselPendingDir !== null,
   getImageFrame: (fallbackX, fallbackY) => imageFrame(fallbackX, fallbackY),
   clampPan,
   zoomAt,
@@ -1913,13 +2373,25 @@ const touchPhysics = usePhotoViewerTouchPhysics({
   onZoomUpgrade: () => {
     void maybeUpgradeFullRes();
   },
-  onPrev: () => emit('prev'),
-  onNext: () => emit('next'),
+  onPrev: () => commitCarouselSwipe('prev'),
+  onNext: () => commitCarouselSwipe('next'),
   onClose: () => emit('close'),
   onGestureSuppressClick: () => {
     suppressBackdropClick = true;
   },
 });
+
+watch(
+  () => [touchPhysics.mode.value, touchPhysics.swipeX.value] as const,
+  ([m, sx]) => {
+    if (m === 'swipe-x') {
+      lastActiveSwipeX = sx;
+    } else if (m === 'pending' && !carouselPendingDir) {
+      lastActiveSwipeX = 0;
+    }
+  },
+  { flush: 'sync' },
+);
 
 function stageCenter(): { x: number; y: number } {
   const rect = stageEl.value?.getBoundingClientRect();
@@ -1931,7 +2403,8 @@ function stageCenter(): { x: number; y: number } {
 
 function loadItem(): void {
   failedImgSteps = new Set();
-  imgSrc.value = null;
+  const seed = resolveSlideCachedSrc(props.item);
+  imgSrc.value = seed;
   imgStep = null;
   fullRequest++;
   fullPreloadSrc.value = null;
@@ -2063,6 +2536,10 @@ function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') {
     event.stopPropagation();
     event.preventDefault();
+    if (mobileMoreOpen.value) {
+      closeMobileMore();
+      return;
+    }
     if (albumMenuOpen.value) {
       closeAlbumMenu(true);
       return;
@@ -2130,6 +2607,10 @@ onMounted(async () => {
   }
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   unregisterBackHandler = registerBackHandler(() => {
+    if (mobileMoreOpen.value) {
+      closeMobileMore();
+      return true;
+    }
     if (albumMenuOpen.value) {
       closeAlbumMenu(true);
       return true;
@@ -2164,6 +2645,7 @@ onBeforeUnmount(() => {
     delete document.documentElement.dataset.viewerFullscreen;
   }
   touchPhysics.reset();
+  clearCarouselTimer();
   unregisterBackHandler?.();
   unregisterBackHandler = null;
   imgRequest++;
@@ -2229,6 +2711,34 @@ onBeforeUnmount(() => {
   padding: 12px 18px;
   padding-top: max(12px, env(safe-area-inset-top, 0px));
   background: linear-gradient(rgba(8, 10, 14, 0.56), transparent);
+  flex: none;
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1), transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pv-top.is-chrome-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, -16px, 0);
+}
+.pv-mobile-counter {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: var(--pv-glass);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  color: var(--pv-text);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex: none;
+}
+.pv-mobile-more-btn {
+  display: none;
   flex: none;
 }
 .pv-back {
@@ -2489,6 +2999,175 @@ onBeforeUnmount(() => {
   padding: 8px 64px 12px;
   position: relative;
 }
+.pv-carousel-track {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pv-slide {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+}
+.pv-slide-prev {
+  transform: translate3d(calc(-100% - 16px), 0, 0);
+  pointer-events: none;
+}
+.pv-slide-current {
+  transform: translate3d(0, 0, 0);
+}
+.pv-slide-next {
+  transform: translate3d(calc(100% + 16px), 0, 0);
+  pointer-events: none;
+}
+.pv-slide-adj-img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.pv-mobile-capsule-wrap {
+  display: none;
+  justify-content: center;
+  align-items: center;
+  padding: 6px 16px 4px;
+  flex: none;
+  position: relative;
+  z-index: 4;
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1), transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pv-mobile-capsule-wrap.is-no-filmstrip,
+.pv-mobile-capsule-wrap:last-child {
+  padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+}
+.pv-mobile-capsule-wrap.is-chrome-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, 16px, 0);
+}
+.pv-mobile-capsule {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(20, 22, 28, 0.72);
+  backdrop-filter: blur(22px) saturate(1.55);
+  -webkit-backdrop-filter: blur(22px) saturate(1.55);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+}
+.pv-capsule-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--pv-text);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 140ms ease, color 140ms ease;
+}
+.pv-capsule-btn:active {
+  background: rgba(255, 255, 255, 0.14);
+}
+.pv-capsule-btn.active {
+  background: var(--pv-accent-tint);
+  border-color: var(--pv-accent-border);
+  color: var(--pv-accent-text);
+}
+.pv-capsule-btn[data-viewer-mobile-fav].active {
+  color: #ff5d73;
+  background: rgba(255, 93, 115, 0.18);
+  border-color: rgba(255, 93, 115, 0.48);
+}
+.pv-capsule-btn-danger:active {
+  background: rgba(255, 93, 115, 0.22);
+  color: #ff8a9b;
+}
+.pv-more-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.pv-more-sheet {
+  width: 100%;
+  max-width: 480px;
+  padding: 10px 14px calc(16px + env(safe-area-inset-bottom, 0px));
+  border-radius: 24px 24px 0 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  background: var(--pv-menu-bg);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.52);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pv-more-grabber {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+  margin: 0 auto 8px;
+}
+.pv-more-meta {
+  padding: 4px 10px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  margin-bottom: 4px;
+}
+.pv-more-name {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--pv-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pv-more-sub {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--pv-text-muted);
+}
+.pv-more-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--pv-text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.pv-more-item:active {
+  background: rgba(255, 255, 255, 0.1);
+}
 .pv-stage.is-picture {
   touch-action: none;
 }
@@ -2615,6 +3294,12 @@ onBeforeUnmount(() => {
   cursor: grab;
   user-select: none;
   -webkit-user-select: none;
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1), transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.pv-filmstrip.is-chrome-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, 16px, 0);
 }
 :root[data-theme='light'] .pv-filmstrip {
   background: linear-gradient(transparent, rgba(14, 16, 22, 0.62));
@@ -2700,37 +3385,45 @@ onBeforeUnmount(() => {
   height: 100%;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 768px), (pointer: coarse) {
   .pv-top {
-    padding: max(10px, env(safe-area-inset-top, 0px)) 10px 8px;
-    gap: 6px;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    padding: max(10px, env(safe-area-inset-top, 0px)) 12px 8px;
+    gap: 8px;
   }
   .pv-back {
-    padding: 0 10px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 999px;
     justify-content: center;
   }
   .pv-back span {
     display: none;
   }
+  .pv-title-center,
   .pv-actions {
-    gap: 3px;
-  }
-  .pv-title-center {
-    text-align: left;
-  }
-  .pv-sub-line {
-    justify-content: flex-start;
-    gap: 3px;
-    font-size: 10.5px;
-  }
-  .pv-name {
     display: none;
   }
-  .pv-name + span[aria-hidden='true'] {
-    display: none;
+  .pv-mobile-counter {
+    display: inline-flex;
+  }
+  .pv-mobile-more-btn {
+    display: inline-flex;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+  }
+  .pv-mobile-capsule-wrap {
+    display: flex;
   }
   .pv-stage {
-    padding: 8px 12px 14px;
+    padding: 6px 10px 8px;
   }
   .pv-ph {
     max-width: 100vw;
@@ -2743,49 +3436,35 @@ onBeforeUnmount(() => {
   }
   .pv-side {
     position: fixed;
-    inset: 0 0 0 auto;
-    z-index: 5;
-    padding-top: env(safe-area-inset-top, 0px);
-    padding-bottom: env(safe-area-inset-bottom, 0px);
+    inset: 0;
+    width: 100%;
+    max-width: 100%;
+    z-index: 15;
     box-sizing: border-box;
+    pointer-events: auto;
   }
-}
-
-@media (max-width: 720px), (pointer: coarse) {
-  .pv-back,
-  .pv-icon-btn {
-    min-width: 44px;
+  .pv-album-item {
     min-height: 44px;
+    padding: 10px 12px;
+    font-size: 14px;
   }
-  .pv-icon-btn {
+  .pv-album-new-input {
+    min-height: 44px;
+    height: 44px;
+    font-size: 16px;
+  }
+  .pv-album-new-submit {
     width: 44px;
     height: 44px;
-  }
-  .pv-actions {
-    gap: 3px;
-  }
-}
-
-@media (max-width: 520px) {
-  .pv-top {
-    flex-wrap: wrap;
-    justify-content: space-between;
-  }
-  .pv-title-center {
-    order: 3;
-    flex: 1 0 100%;
-    text-align: left;
-  }
-  .pv-album-wrap {
-    position: static;
-  }
-  .pv-album-menu {
-    right: 10px;
-    top: calc(max(10px, env(safe-area-inset-top, 0px)) + 54px);
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .pv-top,
+  .pv-mobile-capsule-wrap,
+  .pv-filmstrip,
   .pv-media.is-zoomed,
   .pv-thumb,
   .pv-pop-enter-active,

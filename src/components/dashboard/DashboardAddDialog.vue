@@ -13,7 +13,7 @@
     @drop="onModalDrop"
   >
     <div class="dashboard-add-body">
-    <header class="dashboard-modal-head dashboard-add-head">
+    <header class="dashboard-modal-head dashboard-add-head" data-sheet-handle>
       <h3>{{ t('add') }}</h3>
       <button
         type="button"

@@ -103,71 +103,36 @@
 
         <slot name="actions" />
 
-        <div
+        <button
           v-if="viewToggleMode === 'explorer'"
-          class="seg-group"
-          role="group"
-          :aria-label="t('viewMode')"
+          type="button"
+          class="icon-btn view-mode-toggle-btn"
+          :aria-label="explorerViewToggleLabel"
+          :aria-pressed="resolvedViewMode === 'table'"
+          :title="explorerViewToggleLabel"
           data-explorer-view-toggle
+          :data-view-toggle="nextExplorerViewMode"
+          :data-current-view-mode="resolvedViewMode"
+          @click="toggleExplorerViewMode"
         >
-          <button
-            type="button"
-            class="seg-btn"
-            :class="{ active: resolvedViewMode === 'table' }"
-            :aria-label="t('explorerTableView')"
-            :aria-pressed="resolvedViewMode === 'table'"
-            :title="t('explorerTableView')"
-            data-view-toggle="table"
-            @click="selectViewMode('table')"
-          >
-            <List :size="15" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            class="seg-btn"
-            :class="{ active: resolvedViewMode === 'grid' }"
-            :aria-label="t('explorerGridView')"
-            :aria-pressed="resolvedViewMode === 'grid'"
-            :title="t('explorerGridView')"
-            data-view-toggle="grid"
-            @click="selectViewMode('grid')"
-          >
-            <LayoutGrid :size="15" aria-hidden="true" />
-          </button>
-        </div>
+          <List v-if="resolvedViewMode === 'grid'" :size="18" aria-hidden="true" />
+          <LayoutGrid v-else :size="18" aria-hidden="true" />
+        </button>
 
-        <div
+        <button
           v-else-if="viewToggleMode === 'album'"
-          class="seg-group"
-          role="group"
-          :aria-label="t('viewMode')"
+          type="button"
+          class="icon-btn view-mode-toggle-btn"
+          :aria-label="albumViewToggleLabel"
+          :aria-pressed="resolvedAlbumViewMode === 'table'"
+          :title="albumViewToggleLabel"
           data-album-view-toggle
+          :data-album-view-mode="resolvedAlbumViewMode"
+          @click="toggleAlbumViewMode"
         >
-          <button
-            type="button"
-            class="seg-btn"
-            :class="{ active: resolvedAlbumViewMode === 'feed' }"
-            :aria-label="t('explorerFeedView')"
-            :aria-pressed="resolvedAlbumViewMode === 'feed'"
-            :title="t('explorerFeedView')"
-            data-album-view-toggle="feed"
-            @click="selectAlbumViewMode('feed')"
-          >
-            <LayoutGrid :size="15" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            class="seg-btn"
-            :class="{ active: resolvedAlbumViewMode === 'table' }"
-            :aria-label="t('explorerTableView')"
-            :aria-pressed="resolvedAlbumViewMode === 'table'"
-            :title="t('explorerTableView')"
-            data-album-view-toggle="table"
-            @click="selectAlbumViewMode('table')"
-          >
-            <List :size="15" aria-hidden="true" />
-          </button>
-        </div>
+          <List v-if="resolvedAlbumViewMode === 'feed'" :size="18" aria-hidden="true" />
+          <LayoutGrid v-else :size="18" aria-hidden="true" />
+        </button>
 
         <NotificationBell class="headroom-bell-mobile" />
 
@@ -372,6 +337,14 @@ const mobileSearchExpanded = ref(false);
 
 const resolvedViewMode = computed<ExplorerViewMode>(() => props.viewMode ?? prefs.viewMode.value);
 const resolvedAlbumViewMode = computed<AlbumViewMode>(() => props.albumViewMode ?? prefs.albumView.value);
+const nextExplorerViewMode = computed<ExplorerViewMode>(() => (resolvedViewMode.value === 'grid' ? 'table' : 'grid'));
+const explorerViewToggleLabel = computed(() => (
+  resolvedViewMode.value === 'grid' ? t('explorerTableView') : t('explorerGridView')
+));
+const nextAlbumViewMode = computed<AlbumViewMode>(() => (resolvedAlbumViewMode.value === 'feed' ? 'table' : 'feed'));
+const albumViewToggleLabel = computed(() => (
+  resolvedAlbumViewMode.value === 'feed' ? t('explorerTableView') : t('explorerFeedView')
+));
 
 const stripTypes = computed<string[]>(() => {
   if (props.searchSelectedTypes && props.searchSelectedTypes.length > 0) {
@@ -435,9 +408,17 @@ function selectViewMode(mode: ExplorerViewMode) {
   emit('update:viewMode', mode);
 }
 
+function toggleExplorerViewMode() {
+  selectViewMode(nextExplorerViewMode.value);
+}
+
 function selectAlbumViewMode(mode: AlbumViewMode) {
   if (props.albumViewMode === undefined) prefs.setAlbumView(mode);
   emit('update:albumViewMode', mode);
+}
+
+function toggleAlbumViewMode() {
+  selectAlbumViewMode(nextAlbumViewMode.value);
 }
 
 function onWindowKeydown(event: KeyboardEvent) {
@@ -538,6 +519,62 @@ defineExpose({
 
 .explorer-headroom-controls {
   margin-left: auto;
+}
+
+.view-mode-toggle-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid var(--ui-glass-border);
+  background: var(--ui-glass-btn-bg);
+  box-shadow: var(--ui-glass-inset-highlight);
+  color: var(--explorer-text-2, var(--ui-text-secondary));
+  cursor: pointer;
+  flex: none;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
+}
+
+.view-mode-toggle-btn:hover {
+  background: var(--ui-glass-btn-hover);
+  color: var(--ui-text);
+}
+
+.view-mode-toggle-btn:active {
+  transform: scale(0.94);
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .sb-expand-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+    border: 1px solid var(--ui-glass-border);
+    background: var(--ui-glass-btn-bg);
+    box-shadow: var(--ui-glass-inset-highlight);
+    color: var(--ui-text);
+  }
+
+  .view-mode-toggle-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+    color: var(--ui-text);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view-mode-toggle-btn {
+    transition: none;
+  }
 }
 
 .headroom-bell-mobile {

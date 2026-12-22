@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { enableAutoUnmount, mount } from '@vue/test-utils';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useI18n } from '../../composables/useI18n';
 import ActiveFiltersStrip, { formatScopeDisplayLabel, stripTagHash } from './ActiveFiltersStrip.vue';
 
@@ -135,5 +135,61 @@ describe('ActiveFiltersStrip (Variant A contextual scope & active filters)', () 
     expect(wrapper.text()).toContain('Boards');
     expect(wrapper.text()).toContain('Favorites');
     expect(wrapper.get('[data-testid="active-filters-reset"]').text()).toContain('Reset all');
+  });
+
+  it('on mobile (<= 768px), omits scope switcher and results count while keeping removable filter chips (#9)', () => {
+    const original = window.matchMedia;
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: vi.fn((query: string) => ({
+        matches: query.includes('768px'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+    try {
+      // With searchActive only (no filter chips), strip stays hidden on mobile
+      const emptyMobile = mount(ActiveFiltersStrip, {
+        props: {
+          scopeLabel: 'Поездки',
+          scopeMode: 'current',
+          searchActive: true,
+          resultsCount: 7,
+          types: [],
+          tags: [],
+        },
+      });
+      expect(emptyMobile.find('[data-testid="active-filters-strip"]').exists()).toBe(false);
+
+      // With active filter chips, strip shows chips + reset but omits scope toggle and count
+      const mobile = mount(ActiveFiltersStrip, {
+        props: {
+          scopeLabel: 'Поездки',
+          scopeMode: 'current',
+          searchActive: true,
+          resultsCount: 7,
+          types: ['photo'],
+          tags: ['отпуск'],
+        },
+      });
+      const strip = mobile.get('[data-testid="active-filters-strip"]');
+      expect(strip.find('[data-testid="afs-scope-toggle"]').exists()).toBe(false);
+      expect(strip.find('[data-testid="afs-results-count"]').exists()).toBe(false);
+      expect(strip.text()).toContain('Фото');
+      expect(strip.text()).toContain('отпуск');
+      expect(strip.find('[data-testid="active-filters-reset"]').exists()).toBe(true);
+    } finally {
+      Object.defineProperty(window, 'matchMedia', {
+        writable: true,
+        configurable: true,
+        value: original,
+      });
+    }
   });
 });

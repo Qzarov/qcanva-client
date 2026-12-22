@@ -3,6 +3,7 @@
        the header, its subfolders, then the files as cards that tick, download
        and take the same actions as the files of a QCanva folder. -->
   <div
+    ref="yandexViewRoot"
     class="folder-manager-row yandex-disk-view"
     :class="{ 'yandex-drop-active': dropActive }"
     data-yandex-view
@@ -171,10 +172,6 @@
               :data-yandex-subfolder="folder.path"
               :data-select-key="keyOf(folder)"
               :data-selected="effectiveSelectedKeys.includes(keyOf(folder)) || undefined"
-              @pointerdown="itemLp.onPointerDown($event, folder)"
-              @pointermove="itemLp.onPointerMove"
-              @pointerup="itemLp.cancel"
-              @pointercancel="itemLp.cancel"
               @click="onItemClick($event, folder)"
               @dblclick.stop="emit('navigate', folder.path)"
               @keydown.enter.self.prevent="emit('navigate', folder.path)"
@@ -194,6 +191,7 @@
                 :title="t('groupActions')"
                 :aria-label="t('groupActions')"
                 :data-yandex-subfolder-menu="folder.path"
+                @pointerdown.stop
                 @click.stop="openItemContextMenuFromButton($event, folder)"
               ><MoreHorizontal :size="16" aria-hidden="true" /></button>
             </div>
@@ -225,10 +223,6 @@
               :data-selected="effectiveSelectedKeys.includes(keyOf(file)) || undefined"
               v-file-info="infoOf(file)"
               :aria-label="`${isMarkdown(file) ? t('openDocument') : t('folderFileDownload')}: ${file.name}`"
-              @pointerdown="itemLp.onPointerDown($event, file)"
-              @pointermove="itemLp.onPointerMove"
-              @pointerup="itemLp.cancel"
-              @pointercancel="itemLp.cancel"
               @click="onItemClick($event, file)"
               @dblclick.stop="onFileDblClick($event, file)"
               @keydown.enter="onFileEnter($event, file)"
@@ -267,6 +261,7 @@
                 :title="t('groupActions')"
                 :aria-label="t('groupActions')"
                 :data-yandex-file-menu="file.path"
+                @pointerdown.stop
                 @click.stop="openItemContextMenuFromButton($event, file)"
               ><MoreHorizontal :size="16" aria-hidden="true" /></button>
             </article>
@@ -362,7 +357,8 @@ import { resolveAlbumsForItem } from '../../composables/useExplorerWorkspaceHelp
 import { prepareDeleteFeedback } from '../../composables/deleteFeedback';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
-import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
+import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
+import { useTouchDragSelect } from '../../composables/useTouchDragSelect';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import { invalidateYandexMediaLibrary } from '../../composables/useYandexMediaLibrary';
 import { vFileInfo } from '../../directives/fileInfo';
@@ -452,11 +448,17 @@ function commitSelection(next: string[]): void {
   emit('update:selectedKeys', unique);
 }
 
-const itemLp = useTileLongPress<YandexItem>({
-  onLongPress: (item) => {
-    const key = keyOf(item);
+const yandexViewRoot = ref<HTMLElement | null>(null);
+const itemLp = useTouchDragSelect(yandexViewRoot, {
+  itemSelector: '[data-select-key]',
+  getKey: (el) => el.dataset.selectKey ?? null,
+  getOrderedKeys: () => allSelectableKeys(),
+  getSelectedKeys: () => effectiveSelectedKeys.value,
+  setSelectedKeys: (keys) => commitSelection(keys),
+  excludeContainerSelector: '[data-explorer-table]',
+  bottomInsetPx: () => (effectiveSelectedKeys.value.length > 0 ? 124 : 72),
+  onAnchorSelect: (key) => {
     selectionAnchorKey.value = key;
-    commitSelection(toggleSelection(effectiveSelectedKeys.value, key));
   },
 });
 
@@ -1073,7 +1075,7 @@ async function rename(item: YandexItem) {
   const rawName = await promptDialog({
     title: t('rename'),
     value: editableFileName(item.name, isFile),
-    confirmLabel: t('driveSave'),
+    confirmLabel: t('rename'),
     cancelLabel: t('cancel'),
   });
   if (!rawName) return;
@@ -1386,6 +1388,28 @@ defineExpose({ reload, pickFiles, items });
   }
   .yandex-account-trigger {
     padding: 0 4px;
+  }
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .subfolder-card {
+    padding-right: 44px;
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+  .canvas-card {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+  .subfolder-card-menu,
+  .canvas-card .card-manage {
+    opacity: 1;
+    min-width: 44px;
+    min-height: 44px;
+    top: 2px;
+    right: 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 }
 </style>

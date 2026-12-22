@@ -16,8 +16,8 @@
       }"
       :draggable="(isOwner && !isCoarse) || undefined"
       @click="onSubfolderClick($event, child.id)"
-      @dblclick.stop="emit('select', child.id)"
-      @keydown.enter.self.prevent="emit('select', child.id)"
+      @dblclick.stop="onSubfolderDblClick($event, child.id)"
+      @keydown.enter.self.prevent="onSubfolderEnter(child.id)"
       @contextmenu.prevent.stop="emit('contextmenu', $event, child)"
       @dragstart="onSubfolderDragStart($event, child)"
       @drag="onSubfolderDragMove"
@@ -36,6 +36,7 @@
         :title="t('groupActions')"
         :aria-label="t('groupActions')"
         :data-subfolder-menu="child.id"
+        @pointerdown.stop
         @click.stop="emit('contextmenu', $event, child)"
       >⋯</button>
     </div>
@@ -91,8 +92,9 @@ const dropTargetFolderId = ref<string | null>(null);
 
 function onSubfolderClick(event: MouseEvent, folderId: string): void {
   if ((event.target as HTMLElement | null)?.closest('.card-manage')) return;
+  const selectedCount = props.selectedKeys?.length ?? 0;
   if (isTouchInteraction(event)) {
-    if (!(props.selectedKeys?.length)) {
+    if (selectedCount === 0) {
       emit('select', folderId);
     } else {
       emit('select-item', folderId, event);
@@ -100,6 +102,19 @@ function onSubfolderClick(event: MouseEvent, folderId: string): void {
     return;
   }
   emit('select-item', folderId, event);
+}
+
+function onSubfolderDblClick(event: MouseEvent, folderId: string): void {
+  if ((event.target as HTMLElement | null)?.closest('.card-manage')) return;
+  const selectedCount = props.selectedKeys?.length ?? 0;
+  if (selectedCount > 1 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (isTouchInteraction(event) && selectedCount >= 1) return;
+  emit('select', folderId);
+}
+
+function onSubfolderEnter(folderId: string): void {
+  if ((props.selectedKeys?.length ?? 0) > 1) return;
+  emit('select', folderId);
 }
 
 function singleFolderEntry(child: { id: string; name: string }): GroupDragEntry {
@@ -233,7 +248,7 @@ function onSubfolderDrop(event: DragEvent, child: SubfolderItem): void {
     opacity: 0;
   }
 }
-@media (max-width: 720px), (pointer: coarse) {
+@media (max-width: 768px), (pointer: coarse) {
   .subfolder-card {
     padding-right: 44px;
     -webkit-touch-callout: none;

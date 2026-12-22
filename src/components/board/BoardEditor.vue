@@ -576,6 +576,37 @@ function createId(prefix: string): string {
 .board-button { padding:9px 12px; border:1px solid var(--ui-border); border-radius:8px; background:var(--ui-surface-subtle); color:var(--ui-text); cursor:pointer; }
 .board-button--ghost { background:transparent; }
 .board-button--danger { border-color:var(--ui-danger); background:var(--ui-danger); color:var(--ui-danger-on); }
+@media (max-width: 768px), (pointer: coarse) {
+  .board-editor__toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .board-editor__access,
+  .board-label-manager summary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 999px;
+    box-sizing: border-box;
+  }
+}
+
+.board-label-manager:not([open]) .board-label-manager__popover {
+  display: none;
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .board-editor__viewport {
+    padding-inline: 12px;
+  }
+  .board-column {
+    flex: 0 0 calc(100vw - 24px);
+    min-width: 0;
+  }
+}
 </style>
 
 <style>
@@ -585,6 +616,19 @@ function createId(prefix: string): string {
 @media (max-width: 640px) {
   .ui-modal.board-delete-dialog {
     width: 100%;
+  }
+}
+
+.board-label-manager:not([open]) .board-label-manager__popover {
+  display: none;
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .board-editor__viewport {
+    padding-inline: 12px;
+  }
+  .board-column {
+    flex: 0 0 calc(100vw - 24px);
+    min-width: 0;
   }
 }
 </style>

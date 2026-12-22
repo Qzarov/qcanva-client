@@ -10,10 +10,12 @@ const props = withDefaults(defineProps<{
   hidden?: boolean;
   forceVisible?: boolean;
   insideAlbum?: boolean;
+  iconOnly?: boolean;
 }>(), {
   hidden: false,
   forceVisible: false,
   insideAlbum: false,
+  iconOnly: false,
 });
 
 const emit = defineEmits<{
@@ -181,6 +183,7 @@ function onToggleCaption(c: string): void {
     :group-label="t('photosViewBarLabel')"
     :hidden="hidden"
     :force-visible="forceVisible"
+    :icon-only="iconOnly"
     @update:sort="onUpdateSort"
     @toggle-badge="onToggleCaption"
     @reset="reset()"
@@ -330,7 +333,7 @@ function onToggleCaption(c: string): void {
   }
 }
 @media (max-width: 480px) {
-  .pvb-pop {
+  .pvb-pop:not(.is-sheet) {
     position: fixed;
     left: 8px;
     right: 8px;

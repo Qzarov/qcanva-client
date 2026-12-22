@@ -7,9 +7,14 @@
 
 .wl-page {
   --wl-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --wl-pill-over-media-bg: rgba(18, 20, 24, 0.84);
-  --wl-pill-over-media-border: rgba(255, 255, 255, 0.18);
-  --wl-pill-over-media-text: var(--ui-text);
+  --wl-eye-bg: rgba(18, 22, 26, 0.22);
+  --wl-eye-border: rgba(255, 255, 255, 0.10);
+  --wl-eye-text: color-mix(in srgb, var(--ui-text-muted) 88%, transparent);
+  --wl-eye-hover-bg: rgba(18, 22, 26, 0.44);
+  --wl-eye-hover-border: rgba(255, 255, 255, 0.22);
+  --wl-pill-over-media-bg: rgba(16, 20, 24, 0.36);
+  --wl-pill-over-media-border: rgba(255, 255, 255, 0.14);
+  --wl-pill-over-media-text: rgba(242, 248, 244, 0.78);
   --wl-hero-grad:
     radial-gradient(120% 140% at 92% 10%, color-mix(in srgb, var(--ui-brand) 18%, transparent), transparent 58%),
     radial-gradient(90% 120% at 8% 100%, rgba(88, 166, 255, 0.12), transparent 56%),
@@ -28,9 +33,14 @@
 }
 
 :root[data-theme='light'] .wl-page {
-  --wl-pill-over-media-bg: rgba(255, 255, 255, 0.92);
-  --wl-pill-over-media-border: var(--ui-border);
-  --wl-pill-over-media-text: var(--ui-text);
+  --wl-eye-bg: rgba(255, 255, 255, 0.32);
+  --wl-eye-border: color-mix(in srgb, var(--ui-border) 62%, transparent);
+  --wl-eye-text: color-mix(in srgb, var(--ui-text-muted) 82%, transparent);
+  --wl-eye-hover-bg: rgba(255, 255, 255, 0.72);
+  --wl-eye-hover-border: var(--ui-border);
+  --wl-pill-over-media-bg: rgba(255, 255, 255, 0.46);
+  --wl-pill-over-media-border: rgba(23, 32, 25, 0.13);
+  --wl-pill-over-media-text: rgba(23, 32, 25, 0.66);
   --wl-hero-grad:
     radial-gradient(120% 140% at 92% 10%, color-mix(in srgb, var(--ui-brand) 16%, transparent), transparent 58%),
     radial-gradient(90% 120% at 8% 100%, rgba(96, 175, 245, 0.16), transparent 56%),
@@ -673,37 +683,73 @@ html[data-winter='on'] .wl-lantern-frost-base,
   height: 32px;
   border-radius: 50%;
   pointer-events: none;
-  border: 1px solid rgba(220, 242, 255, 0.38);
-  background: radial-gradient(circle at 35% 28%, rgba(235, 248, 255, 0.20), rgba(255, 166, 78, 0.09) 75%);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
-  box-shadow: inset 0 1.5px 2.5px rgba(255, 255, 255, 0.46);
+  border: 1px solid rgba(214, 238, 255, 0.36);
+  background: radial-gradient(
+    circle at 34% 28%,
+    rgba(235, 248, 255, 0.18),
+    rgba(180, 220, 246, 0.05) 66%,
+    transparent 100%
+  );
+  backdrop-filter: blur(2.5px) saturate(1.12);
+  -webkit-backdrop-filter: blur(2.5px) saturate(1.12);
+  box-shadow:
+    inset 0 1.5px 2.5px rgba(255, 255, 255, 0.54),
+    inset 2px 0 3.5px rgba(205, 240, 255, 0.22),
+    0 3px 10px rgba(0, 0, 0, 0.16);
   transform-origin: 16px -9px;
-  transition: opacity 220ms ease, transform 220ms var(--wl-ease-out);
+  transition: opacity 220ms ease, transform 220ms var(--wl-ease-out), border-color 180ms ease;
 }
 :root[data-theme='light'] .wl-corner-cold-hint {
-  border-color: rgba(132, 186, 224, 0.62);
-  background: radial-gradient(circle at 35% 28%, rgba(255, 255, 255, 0.78), rgba(255, 186, 108, 0.20) 78%);
+  border-color: rgba(132, 186, 224, 0.58);
+  background: radial-gradient(
+    circle at 34% 28%,
+    rgba(255, 255, 255, 0.72),
+    rgba(214, 236, 252, 0.30) 68%,
+    rgba(190, 222, 246, 0.10) 100%
+  );
+  box-shadow:
+    inset 0 1.5px 2.5px rgba(255, 255, 255, 0.92),
+    inset 2px 0 3.5px rgba(175, 218, 248, 0.28),
+    0 3px 9px rgba(34, 76, 112, 0.11);
 }
 
-.wl-corner-cold-glyph {
+.wl-corner-cold-hint::before {
+  content: '';
   position: absolute;
-  top: 6px;
-  left: 7px;
-  width: 16px;
-  height: 20px;
-  display: block;
-  overflow: visible;
-  transition: transform 200ms var(--wl-ease-out), opacity 200ms ease;
+  top: 5px;
+  left: 4.5px;
+  width: 5px;
+  height: 14px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.68) 0%, rgba(220, 245, 255, 0.18) 72%, rgba(255, 255, 255, 0) 100%);
+  transform: rotate(18deg);
 }
-.wl-corner-cold-glyph .fg-outer { fill: rgba(255, 164, 84, 0.72); }
-.wl-corner-cold-glyph .fg-mid { fill: rgba(255, 216, 128, 0.80); }
-.wl-corner-cold-glyph .fg-core { fill: rgba(255, 250, 222, 0.90); }
-:root[data-theme='light'] .wl-corner-cold-glyph .fg-outer { fill: rgba(232, 108, 28, 0.78); }
-:root[data-theme='light'] .wl-corner-cold-glyph .fg-mid { fill: rgba(255, 182, 56, 0.86); }
 
-.wl-corner-flame-btn:hover .wl-corner-cold-hint {
-  transform: rotate(-5deg) scale(1.05);
+.wl-corner-cold-hint::after {
+  content: '';
+  position: absolute;
+  bottom: 5px;
+  right: 6px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: rgba(220, 242, 255, 0.36);
+}
+:root[data-theme='light'] .wl-corner-cold-hint::after {
+  background: rgba(255, 255, 255, 0.74);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .wl-corner-flame-btn:hover .wl-corner-cold-hint {
+    border-color: rgba(226, 246, 255, 0.56);
+    transform: rotate(-5deg) scale(1.05);
+  }
+  :root[data-theme='light'] .wl-corner-flame-btn:hover .wl-corner-cold-hint {
+    border-color: rgba(114, 174, 218, 0.78);
+  }
+}
+.wl-corner-flame-btn:active .wl-corner-cold-hint {
+  transform: rotate(-7deg) scale(0.95);
 }
 .wl-corner-flame-btn.is-hot-on .wl-corner-cold-hint,
 .wl-card.is-popping .wl-corner-cold-hint {
@@ -734,32 +780,47 @@ html[data-winter='on'] .wl-lantern-frost-base,
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-width: 36px;
-  height: 36px;
-  padding: 0 10px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 9px;
   border-radius: 999px;
-  border: 1px solid var(--wl-pill-over-media-border);
-  background: var(--wl-pill-over-media-bg);
-  color: var(--wl-pill-over-media-text);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--wl-eye-border);
+  background: var(--wl-eye-bg);
+  color: var(--wl-eye-text);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   font: inherit;
   font-size: 12.5px;
   font-weight: 640;
   cursor: pointer;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16);
+  opacity: 0.62;
+  box-shadow: none;
   transition:
     opacity 160ms var(--wl-ease-out),
     transform 160ms var(--wl-ease-out),
+    background-color 160ms ease,
     border-color 160ms ease,
     color 160ms ease;
+}
+.wl-card.has-media .wl-icon-pill {
+  border-color: var(--wl-pill-over-media-border);
+  background: var(--wl-pill-over-media-bg);
+  color: var(--wl-pill-over-media-text);
+  opacity: 0.72;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.10);
 }
 .wl-icon-pill::after {
   content: '';
   position: absolute;
-  inset: -4px;
+  inset: -6px;
 }
-.wl-icon-pill.is-circle { padding: 0; width: 36px; }
+.wl-icon-pill.is-circle { padding: 0; width: 32px; }
+.wl-icon-pill:is(:active, :focus-visible) {
+  opacity: 1;
+  border-color: var(--wl-eye-hover-border);
+  background: var(--wl-eye-hover-bg);
+  color: var(--ui-text);
+}
 .wl-icon-pill:active { transform: scale(0.92); }
 
 /* Static diagonal corner float on text-only cards: 0.00px layout shift on click */
@@ -776,7 +837,8 @@ html[data-winter='on'] .wl-lantern-frost-base,
 
 /* Strictly :hover or keyboard :focus-visible — never :focus-within, never at rest on hot cards */
 @media (hover: hover) and (pointer: fine) {
-  .wl-hover-action {
+  .wl-hover-action,
+  .wl-card.has-media .wl-icon-pill.wl-hover-action {
     opacity: 0;
     pointer-events: none;
   }
@@ -788,7 +850,19 @@ html[data-winter='on'] .wl-lantern-frost-base,
     pointer-events: auto;
   }
   .wl-card:is(:hover, :has(:focus-visible)) .wl-icon-pill.wl-hover-action {
+    opacity: 0.66;
+    pointer-events: auto;
     transform: scale(1);
+  }
+  .wl-card.has-media:is(:hover, :has(:focus-visible)) .wl-icon-pill.wl-hover-action {
+    opacity: 0.74;
+    pointer-events: auto;
+  }
+  .wl-card .wl-icon-pill.wl-hover-action:is(:hover, :focus-visible) {
+    opacity: 1;
+    border-color: var(--wl-eye-hover-border);
+    background: var(--wl-eye-hover-bg);
+    color: var(--ui-text);
   }
 }
 
@@ -1165,7 +1239,38 @@ html[data-winter='on'] .wl-lantern-frost-base,
 /* ===== Mobile & Narrow Responsive Rules (Zero Horizontal Overflow at 610px & 390px) ===== */
 /* Touch: the topbar tools reach the 44px tap floor. */
 @media (max-width: 720px), (pointer: coarse) {
-  .wl-tool-btn { width: 44px; height: 44px; }
+  .wl-tool-btn { width: 44px; height: 44px; border-radius: 999px; }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .wl-card {
+    contain: layout style;
+  }
+  .wl-icon-pill,
+  .wl-bauble-back {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .wl-icon-pill {
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+    border-radius: 999px;
+    box-sizing: border-box;
+  }
+  .wl-icon-pill.is-circle,
+  [data-testid='wl-spoil-eye'] {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px;
+    background-clip: content-box;
+    border-radius: 999px;
+  }
+  .wl-icon-pill::after {
+    inset: 0;
+  }
 }
 
 @media (max-width: 640px), (max-height: 500px) and (orientation: landscape) {

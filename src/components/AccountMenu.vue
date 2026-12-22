@@ -100,6 +100,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import * as clientApi from '../api/client';
 import { useI18n } from '../composables/useI18n';
+import { registerBackHandler } from '../composables/useBackHandler';
 import { useWinterTheme } from '../composables/useWinterTheme';
 import { usePlugins } from '../composables/usePlugins';
 import { isMultiThemesEnabled } from '../theme/flag';
@@ -191,11 +192,30 @@ const onDocumentPointerDown = (event: PointerEvent) => {
   if (triggerRef.value?.contains(target) || popoverRef.value?.contains(target)) return;
   close(false);
 };
+let unregisterBack: (() => void) | null = null;
+const cleanupBack = () => {
+  unregisterBack?.();
+  unregisterBack = null;
+};
+
 watch(open, (isOpen) => {
-  if (isOpen) document.addEventListener('pointerdown', onDocumentPointerDown, true);
-  else document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+  if (isOpen) {
+    document.addEventListener('pointerdown', onDocumentPointerDown, true);
+    cleanupBack();
+    unregisterBack = registerBackHandler(() => {
+      if (!open.value) return false;
+      close(false);
+      return true;
+    });
+  } else {
+    document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+    cleanupBack();
+  }
 });
-onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPointerDown, true));
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+  cleanupBack();
+});
 // A page going to sleep in a background tab takes its open menu down with it.
 useViewActivity({ onHide: () => { open.value = false; } });
 
@@ -489,12 +509,14 @@ defineExpose({ close });
     transition: none;
   }
 }
-@media (max-width: 520px) {
+@media (max-width: 768px) {
   .account-menu--sidebar .account-menu-popover {
-    top: calc(100% + 8px);
-    right: 0;
-    bottom: auto;
-    left: auto;
+    top: auto;
+    right: auto;
+    bottom: calc(100% + 8px);
+    left: 0;
+    width: min(300px, calc(100vw - 32px));
+    max-height: calc(100dvh - 140px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   }
 }
 </style>

@@ -26,7 +26,12 @@ import {
   type SortKey,
   type SortSpec,
 } from '../../api/photos';
-import { driveApi, formatFileSize } from '../../api/drive';
+import { driveApi, formatFileSize, resolveDownloadUrl, withInlineParam } from '../../api/drive';
+import {
+  getLocalPreview,
+  hydrateLocalPreview,
+  isBrowserDecodableImage,
+} from '../../composables/useLocalImagePreviewCache';
 import { useI18n } from '../../composables/useI18n';
 import {
   createHeadroomScrollHandler,
@@ -35,13 +40,19 @@ import {
   GALLERY_TILE_MAX_H,
   useExplorerLayoutPrefs,
 } from '../../composables/useExplorerLayoutPrefs';
-import { emitQSpaceHaptic, usePinchGridZoom } from '../../composables/usePinchGridZoom';
+import {
+  emitQSpaceHaptic,
+  estimateColumnsForTileHeight,
+  tileHeightForColumns,
+  usePinchGridZoom,
+} from '../../composables/usePinchGridZoom';
+import { useTouchDragSelect } from '../../composables/useTouchDragSelect';
 import {
   formatDragCountLabel,
   useExplorerGroupDnd,
 } from '../../composables/useExplorerGroupDnd';
 import { useSpaces } from '../../composables/useSpaces';
-import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
+import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
 import { COARSE_POINTER, LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { usePhotosView, type CaptionKey } from './usePhotosView';
 import {
@@ -317,19 +328,18 @@ const effectiveHeadroomHidden = computed(
 );
 
 const selectionAnchorId = ref<string | null>(null);
-const tileLongPress = useTileLongPress<FeedItem>({
-  delayMs: 420,
-  moveThresholdPx: 8,
-  onLongPress: (item) => {
-    const next = new Set(props.selected);
-    if (next.has(item.fileId)) {
-      next.delete(item.fileId);
-    } else {
-      next.add(item.fileId);
-    }
-    selectionAnchorId.value = item.fileId;
-    emit('set-selection', [...next]);
-    emitQSpaceHaptic('longPress');
+const touchDragSelect = useTouchDragSelect(scroller, {
+  itemSelector: '[data-file-id]',
+  getKey: (el) => el.dataset.fileId ?? null,
+  getOrderedKeys: () => orderedItems().map((item) => item.fileId),
+  getSelectedKeys: () => props.selected,
+  setSelectedKeys: (ids) => emit('set-selection', ids),
+  ignoreSelector: '[data-chk], .dp-tile-check, input, textarea, select, [contenteditable="true"]',
+  isBlocked: () => pinchZoom.isPinching.value || pinchZoom.isRecentlyPinched(),
+  topInsetPx: () => (effectiveHeadroomHidden.value ? 0 : TOP_BAR_H),
+  bottomInsetPx: () => (hasMultiSelect.value ? 84 : 24),
+  onAnchorSelect: (fileId) => {
+    selectionAnchorId.value = fileId;
   },
 });
 const isMarqueeActive = ref(false);
@@ -1871,18 +1881,62 @@ const foundMoreCount = ref(0);
 const yandexRetrying = ref(false);
 const foundMoreRefreshing = ref(false);
 const YANDEX_POLL_MAX_ERRORS = 5;
+const YANDEX_NOTICE_DISMISS_STORAGE_KEY = 'qspace.photos.yandexNoticeDismissed';
 let appliedSummaryTotal = 0;
 let yandexPollTimer: ReturnType<typeof setTimeout> | null = null;
 let yandexPollEpoch = 0;
 let yandexPollInFlight = false;
 let yandexPollConsecutiveErrors = 0;
 
+function yandexNoticeSignature(status: FeedYandexStatus | null): string | null {
+  if (!status) return null;
+  if (status.state === 'error') return `error:${status.indexed}:${status.lastFullAt ?? ''}`;
+  if (status.state === 'indexing') return 'indexing';
+  return null;
+}
+
+function readDismissedYandexNotice(): string | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(YANDEX_NOTICE_DISMISS_STORAGE_KEY) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDismissedYandexNotice(sig: string | null): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (sig) localStorage.setItem(YANDEX_NOTICE_DISMISS_STORAGE_KEY, sig);
+    else localStorage.removeItem(YANDEX_NOTICE_DISMISS_STORAGE_KEY);
+  } catch {
+    /* ignore storage failures */
+  }
+}
+
+const dismissedYandexNotice = ref<string | null>(readDismissedYandexNotice());
+const currentYandexNoticeSig = computed(() => yandexNoticeSignature(yandexStatus.value));
+
 const showYandexNotice = computed(
   () =>
     isUnifiedYandexFeed.value &&
     !showCheckmarks.value &&
-    (yandexStatus.value?.state === 'indexing' || yandexStatus.value?.state === 'error'),
+    currentYandexNoticeSig.value !== null &&
+    dismissedYandexNotice.value !== currentYandexNoticeSig.value,
 );
+
+function dismissYandexNotice(): void {
+  const sig = currentYandexNoticeSig.value;
+  if (!sig) return;
+  dismissedYandexNotice.value = sig;
+  if (yandexStatus.value?.state === 'error') {
+    writeDismissedYandexNotice(sig);
+  }
+}
+
+function clearDismissedYandexNotice(): void {
+  dismissedYandexNotice.value = null;
+  writeDismissedYandexNotice(null);
+}
 const showFoundMoreChip = computed(
   () => isUnifiedYandexFeed.value && foundMoreCount.value > 0 && !showCheckmarks.value,
 );
@@ -1942,6 +1996,9 @@ function applyPolledSummary(res: { groups: FeedGroup[]; yandex?: FeedYandexStatu
   const delta = nextTotal - appliedSummaryTotal;
   foundMoreCount.value = delta > 0 ? delta : 0;
   yandexStatus.value = res.yandex ?? null;
+  if (res.yandex?.state === 'ready' || res.yandex?.state === 'disconnected') {
+    clearDismissedYandexNotice();
+  }
   if (res.yandex?.state === 'indexing') {
     scheduleYandexPoll();
   } else {
@@ -1985,12 +2042,13 @@ async function retryYandexSummary(): Promise<void> {
   if (!isUnifiedYandexFeed.value || yandexRetrying.value) return;
   const params = appliedParams.value ?? props.params;
   if (!params.sources?.includes('yandex')) return;
+  clearDismissedYandexNotice();
   stopYandexPoll();
   const myPollEpoch = yandexPollEpoch;
   const myFeedEpoch = epoch;
   yandexRetrying.value = true;
   try {
-    const res = await photosApi.summary(params);
+    const res = await photosApi.summary(params, { retryYandex: true });
     if (myPollEpoch !== yandexPollEpoch || myFeedEpoch !== epoch || !isUnifiedYandexFeed.value) return;
     applyPolledSummary(res);
   } catch {
@@ -2068,6 +2126,9 @@ async function refresh(): Promise<void> {
     yandexRetrying.value = false;
     if (params.sources?.includes('yandex') && res.yandex) {
       yandexStatus.value = res.yandex;
+      if (res.yandex.state === 'ready' || res.yandex.state === 'disconnected') {
+        clearDismissedYandexNotice();
+      }
       if (res.yandex.state === 'indexing') {
         scheduleYandexPoll();
       }
@@ -2278,18 +2339,13 @@ function onWheel(e: WheelEvent): void {
 }
 
 function estimateColumnsForTileH(tileH: number): number {
-  const effectiveW = width.value > 0 ? width.value : 360;
-  return Math.min(
-    MAX_TILES_PER_ROW,
-    Math.max(1, Math.floor((effectiveW + GALLERY_WALL_GAP) / (Math.max(1, tileH) + GALLERY_WALL_GAP) + 1e-6)),
-  );
+  return estimateColumnsForTileHeight(tileH, width.value, GALLERY_WALL_GAP, MAX_TILES_PER_ROW);
 }
 
 const pinchHudVisible = ref(false);
 const pinchHudCols = ref(2);
 let pinchHudTimer: ReturnType<typeof setTimeout> | null = null;
-let pinchStartTileH = GALLERY_TILE_DEFAULT_H;
-let pinchLastCols = 2;
+let pinchCurrentCols = 2;
 
 const pinchHudLabel = computed(() => (
   locale.value === 'ru' ? `${pinchHudCols.value} в ряд` : `${pinchHudCols.value} per row`
@@ -2304,27 +2360,27 @@ function clearPinchHudTimer(): void {
 
 const pinchZoom = usePinchGridZoom(scroller, {
   onPinchStart: () => {
-    tileLongPress.cancel();
+    touchDragSelect.cancel();
     cancelPending();
     stopMarquee?.();
     clearPinchHudTimer();
-    pinchStartTileH = Math.max(effectiveMinRowHeight.value, rowHeight.value);
-    pinchLastCols = estimateColumnsForTileH(pinchStartTileH);
-    pinchHudCols.value = pinchLastCols;
+    const startH = Math.max(effectiveMinRowHeight.value, rowHeight.value);
+    pinchCurrentCols = estimateColumnsForTileH(startH);
+    pinchHudCols.value = pinchCurrentCols;
     pinchHudVisible.value = true;
   },
-  onScale: ({ ratio }) => {
+  onStep: (direction) => {
     const minH = effectiveMinRowHeight.value;
-    const nextH = Math.max(minH, Math.min(GALLERY_TILE_MAX_H, Math.round(pinchStartTileH * ratio)));
+    const minCols = Math.max(1, estimateColumnsForTileH(GALLERY_TILE_MAX_H));
+    const maxCols = Math.max(minCols, estimateColumnsForTileH(minH));
+    const nextCols = Math.max(minCols, Math.min(maxCols, pinchCurrentCols - direction));
+    if (nextCols === pinchCurrentCols) return;
+    pinchCurrentCols = nextCols;
+    pinchHudCols.value = nextCols;
+    const nextH = tileHeightForColumns(nextCols, width.value, GALLERY_WALL_GAP, minH, GALLERY_TILE_MAX_H);
     if (nextH !== prefs.photoTileH.value) {
       prefs.setPhotoTileH(nextH);
       emit('zoom', prefs.photoTileH.value);
-    }
-    const nextCols = estimateColumnsForTileH(nextH);
-    pinchHudCols.value = nextCols;
-    if (nextCols !== pinchLastCols) {
-      pinchLastCols = nextCols;
-      emitQSpaceHaptic('tick');
     }
   },
   onPinchEnd: () => {
@@ -2542,31 +2598,63 @@ function markTileImgLoaded(fileId: string): void {
   );
 }
 
+const rawFallbackThumbs = reactive(new Map<string, string | null>());
+const rawFallbackFetching = new Set<string>();
+
+function localPreviewSrcFor(item: FeedItem): string | null {
+  const cached = getLocalPreview({
+    fileId: item.fileId,
+    hash: item.hash,
+    name: item.name,
+    bytes: item.bytes,
+  });
+  return cached?.thumbUrl || cached?.fullUrl || null;
+}
+
+function canUseRawUnprocessedFallback(item: FeedItem): boolean {
+  if (item.processed) return false;
+  if (isExternalOnlyThumb(item) || item.fileId.startsWith('yandex:')) return false;
+  if (isPhotosMock()) return false;
+  return isBrowserDecodableImage({ name: item.name, mime: item.mime, kind: item.kind });
+}
+
 function isExternalOnlyThumb(item: FeedItem): boolean {
   return item.source === 'yandex' || (hasExplicitPreview(item) && !item.processed);
 }
 
 function rawTileThumbSrc(item: FeedItem): string | null {
   if (thumbFailed.has(item.fileId)) return null;
+  if (!item.processed) {
+    const local = localPreviewSrcFor(item);
+    if (local) return local;
+  }
   if (!thumbFallbackHashes.has(item.hash)) {
     const direct = thumbSrcFor(item);
     if (direct) return direct;
   }
   if (isExternalOnlyThumb(item)) return null;
-  if (!item.processed) return null;
-  return thumbs.get(item.hash) ?? null;
+  if (!item.processed) {
+    return rawFallbackThumbs.get(item.fileId) ?? null;
+  }
+  return thumbs.get(item.hash) ?? localPreviewSrcFor(item) ?? null;
 }
 
 function tileThumbSrc(item: FeedItem): string | null {
   void thumbGrantVersion.value;
   if (thumbFailed.has(item.fileId)) return null;
+  const local = localPreviewSrcFor(item);
+  if (local && !item.processed) return local;
   if (!thumbScheduler.isGranted(item.fileId)) return null;
   return rawTileThumbSrc(item);
 }
 
 function isThumbUnavailable(item: FeedItem): boolean {
   if (thumbFailed.has(item.fileId)) return true;
+  if (localPreviewSrcFor(item)) return false;
   if (isExternalOnlyThumb(item)) return !thumbSrcFor(item);
+  if (canUseRawUnprocessedFallback(item)) {
+    return rawFallbackThumbs.get(item.fileId) === null;
+  }
   return !item.processed && !thumbSrcFor(item);
 }
 
@@ -2590,8 +2678,10 @@ function tileNoReferrer(item: FeedItem): boolean {
 
 function canRequestThumb(item: FeedItem): boolean {
   if (thumbFailed.has(item.fileId)) return false;
+  if (localPreviewSrcFor(item)) return true;
   if (thumbSrcFor(item)) return true;
   if (isExternalOnlyThumb(item)) return false;
+  if (canUseRawUnprocessedFallback(item)) return true;
   return Boolean(item.processed);
 }
 
@@ -2599,8 +2689,41 @@ function requestGrantedThumbs(): void {
   for (const [fileId, item] of visibleTaskItems) {
     if (thumbFailed.has(fileId)) continue;
     if (!thumbScheduler.isGranted(fileId)) continue;
+    if (!item.processed) {
+      if (localPreviewSrcFor(item)) continue;
+      void hydrateLocalPreview({
+        fileId: item.fileId,
+        hash: item.hash,
+        name: item.name,
+        bytes: item.bytes,
+      });
+      if (!thumbFallbackHashes.has(item.hash) && thumbSrcFor(item)) continue;
+      if (canUseRawUnprocessedFallback(item)) {
+        if (rawFallbackThumbs.has(fileId) || rawFallbackFetching.has(fileId)) continue;
+        rawFallbackFetching.add(fileId);
+        driveApi
+          .getDownloadLink(fileId)
+          .then((link) => {
+            rawFallbackFetching.delete(fileId);
+            rawFallbackThumbs.set(fileId, withInlineParam(resolveDownloadUrl(link.url)));
+          })
+          .catch(() => {
+            rawFallbackFetching.delete(fileId);
+            if (!thumbScheduler.isGranted(fileId)) return;
+            const outcome = thumbScheduler.onError(fileId);
+            if (outcome === 'retry') {
+              rawFallbackThumbs.delete(fileId);
+            } else {
+              thumbFailed.add(fileId);
+              rawFallbackThumbs.set(fileId, null);
+              checkFirstScreenReady();
+            }
+          });
+      }
+      continue;
+    }
     if (!thumbFallbackHashes.has(item.hash) && thumbSrcFor(item)) continue;
-    if (isExternalOnlyThumb(item) || !item.processed) continue;
+    if (isExternalOnlyThumb(item)) continue;
     if (thumbs.get(item.hash) || thumbFetching.has(item.hash)) continue;
     thumbFetching.add(item.hash);
     const hash = item.hash;
@@ -2651,7 +2774,11 @@ function checkFirstScreenReady(): void {
     }
     if (row.kind === 'tiles' && row.tiles) {
       for (const tl of row.tiles) {
-        if (!loadedTileImgIds.has(tl.item.fileId) && !isThumbUnavailable(tl.item)) {
+        if (
+          !loadedTileImgIds.has(tl.item.fileId) &&
+          !isThumbUnavailable(tl.item) &&
+          (tl.item.processed || Boolean(localPreviewSrcFor(tl.item)))
+        ) {
           return;
         }
       }
@@ -2770,7 +2897,7 @@ function rangeIdsBetween(fromId: string, toId: string): string[] {
 }
 
 function onTileClick(e: MouseEvent, item: FeedItem): void {
-  if (tileLongPress.consumeSwallowNextClick()) return;
+  if (touchDragSelect.consumeSwallowNextClick()) return;
   if (Date.now() - lastMarqueeTs < 180) return;
   if (pinchZoom.isRecentlyPinched()) return;
 
@@ -2839,7 +2966,6 @@ function onTileDblClick(e: MouseEvent, item: FeedItem): void {
 }
 
 function onTileContextMenu(e: MouseEvent, item: FeedItem): void {
-  tileLongPress.onContextMenu(e);
   if (e.defaultPrevented) return;
   e.preventDefault();
   if (!props.selected.has(item.fileId) && props.selected.size < 2) {
@@ -3742,10 +3868,6 @@ onBeforeUnmount(() => {
                 :aria-label="tileLabel(tl.item)"
                 :aria-pressed="current === tl.item.fileId || (showCheckmarks && selected.has(tl.item.fileId))"
                 :style="{ left: `${tl.left}px`, width: `${tl.width}px`, height: `${row.height}px` }"
-                @pointerdown="tileLongPress.onPointerDown($event, tl.item)"
-                @pointermove="tileLongPress.onPointerMove"
-                @pointerup="tileLongPress.cancel"
-                @pointercancel="tileLongPress.cancel"
                 @click="onTileClick($event, tl.item)"
                 @dblclick="onTileDblClick($event, tl.item)"
                 @contextmenu="onTileContextMenu($event, tl.item)"
@@ -3764,6 +3886,7 @@ onBeforeUnmount(() => {
                   :referrerpolicy="tileNoReferrer(tl.item) ? 'no-referrer' : undefined"
                   alt=""
                   draggable="false"
+                  :loading="!tl.item.processed ? 'lazy' : undefined"
                   decoding="async"
                   @load="onThumbLoad($event, tl.item)"
                   @error="onThumbError(tl.item)"
@@ -3889,6 +4012,21 @@ onBeforeUnmount(() => {
       >
         <span class="pf-loading-more-dot" aria-hidden="true"></span>
         <span class="pf-yandex-text">{{ yandexIndexingLabel }}</span>
+        <button
+          type="button"
+          class="pf-yandex-dismiss"
+          :aria-label="t('photosDismissNotice')"
+          :title="t('photosDismissNotice')"
+          data-testid="yandex-dismiss-btn"
+          @click="dismissYandexNotice"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path
+              d="M4.22 4.22a.75.75 0 0 1 1.06 0L8 6.94l2.72-2.72a.75.75 0 1 1 1.06 1.06L9.06 8l2.72 2.72a.75.75 0 1 1-1.06 1.06L8 9.06l-2.72 2.72a.75.75 0 0 1-1.06-1.06L6.94 8 4.22 5.28a.75.75 0 0 1 0-1.06Z"
+              fill="currentColor"
+            />
+          </svg>
+        </button>
       </div>
       <div
         v-else-if="showYandexNotice && yandexStatus?.state === 'error'"
@@ -3896,6 +4034,12 @@ onBeforeUnmount(() => {
         role="alert"
         data-testid="yandex-error-banner"
       >
+        <svg class="pf-yandex-alert-icon" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+          <path
+            d="M8 1.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM8 4.5a.75.75 0 0 1 .75.75v3.25a.75.75 0 0 1-1.5 0V5.25A.75.75 0 0 1 8 4.5Zm0 6.75a.85.85 0 1 1 0-1.7.85.85 0 0 1 0 1.7Z"
+            fill="currentColor"
+          />
+        </svg>
         <span class="pf-yandex-text">{{ t('photosYandexIndexError') }}</span>
         <button
           type="button"
@@ -3905,6 +4049,21 @@ onBeforeUnmount(() => {
           @click="retryYandexSummary"
         >
           {{ t('photosRetry') }}
+        </button>
+        <button
+          type="button"
+          class="pf-yandex-dismiss"
+          :aria-label="t('photosDismissNotice')"
+          :title="t('photosDismissNotice')"
+          data-testid="yandex-dismiss-btn"
+          @click="dismissYandexNotice"
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path
+              d="M4.22 4.22a.75.75 0 0 1 1.06 0L8 6.94l2.72-2.72a.75.75 0 1 1 1.06 1.06L9.06 8l2.72 2.72a.75.75 0 1 1-1.06 1.06L8 9.06l-2.72 2.72a.75.75 0 0 1-1.06-1.06L6.94 8 4.22 5.28a.75.75 0 0 1 0-1.06Z"
+              fill="currentColor"
+            />
+          </svg>
         </button>
       </div>
       <button
@@ -3955,29 +4114,39 @@ onBeforeUnmount(() => {
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-  max-width: 100%;
-  padding: 6px 12px;
+  flex-wrap: nowrap;
+  gap: 8px;
+  max-width: min(100%, 440px);
+  min-height: 36px;
+  padding: 4px 4px 4px 12px;
   box-sizing: border-box;
   border-radius: 999px;
   border: 1px solid var(--ui-glass-border, var(--ui-border));
-  background: var(--ui-glass-tint, transparent), var(--ui-surface-solid);
-  backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.2);
-  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.2);
-  box-shadow: var(--ui-glass-surface-shadow, 0 8px 24px rgba(0, 0, 0, 0.24));
-  color: var(--ui-text-secondary);
-  font-size: 12.5px;
-  line-height: 1.3;
+  background: var(--ui-glass-tint, transparent), var(--ui-glass-bg, var(--ui-surface-solid));
+  backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.25);
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.25);
+  box-shadow:
+    inset 0 1px 0 var(--ui-glass-highlight, rgba(255, 255, 255, 0.12)),
+    var(--ui-glass-surface-shadow, 0 8px 24px rgba(0, 0, 0, 0.24));
+  color: var(--ui-text);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.25;
 }
 .pf-yandex-banner.is-error {
-  border-color: color-mix(in srgb, var(--ui-danger, var(--ui-border)) 48%, var(--ui-glass-border, var(--ui-border)));
-  color: var(--ui-danger, var(--ui-text));
+  border-color: color-mix(in srgb, var(--ui-danger, var(--ui-border)) 38%, var(--ui-glass-border, var(--ui-border)));
+  color: var(--ui-text);
+}
+.pf-yandex-alert-icon {
+  flex: none;
+  color: var(--ui-danger, #e5534b);
 }
 .pf-yandex-text {
+  flex: 1 1 auto;
   min-width: 0;
-  word-break: break-word;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .pf-yandex-btn,
 .pf-yandex-chip {
@@ -3988,9 +4157,9 @@ onBeforeUnmount(() => {
   flex: none;
   max-width: 100%;
   min-height: 28px;
-  padding: 4px 12px;
+  padding: 4px 11px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   line-height: 1.2;
   cursor: pointer;
@@ -4001,6 +4170,30 @@ onBeforeUnmount(() => {
   background: var(--ui-glass-btn-bg, var(--ui-surface-solid));
   color: var(--ui-text);
 }
+.pf-yandex-dismiss {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ui-text-secondary);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.pf-yandex-dismiss:hover {
+  background: var(--ui-surface-subtle, rgba(255, 255, 255, 0.08));
+  color: var(--ui-text);
+}
+.pf-yandex-dismiss:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
 .pf-yandex-btn:disabled,
 .pf-yandex-chip:disabled {
   opacity: 0.6;
@@ -4008,9 +4201,9 @@ onBeforeUnmount(() => {
 }
 .pf-yandex-chip {
   border: 1px solid color-mix(in srgb, var(--ui-brand) 48%, var(--ui-glass-border, var(--ui-border)));
-  background: var(--ui-glass-tint, transparent), var(--ui-surface-solid);
-  backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.2);
-  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.2);
+  background: var(--ui-glass-tint, transparent), var(--ui-glass-bg, var(--ui-surface-solid));
+  backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.25);
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.25);
   box-shadow: var(--ui-glass-surface-shadow, 0 8px 24px rgba(0, 0, 0, 0.24));
   color: var(--ui-text);
   white-space: nowrap;
@@ -4026,8 +4219,36 @@ onBeforeUnmount(() => {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
 }
+@media (max-width: 768px) {
+  /* Keep clear above .dashboard-fab (bottom: 20px, height: 52px) on mobile web. */
+  .pf-yandex-stack {
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+  }
+}
 @media (pointer: coarse) {
-  .pf-yandex-btn,
+  .pf-yandex-banner {
+    min-height: 44px;
+    padding: 0 2px 0 12px;
+    gap: 6px;
+  }
+  .pf-yandex-btn {
+    position: relative;
+    min-height: 34px;
+    padding: 6px 12px;
+    font-size: 13px;
+  }
+  /* Expand touch hit target to >= 44px height while keeping the pill compact. */
+  .pf-yandex-btn::after {
+    content: '';
+    position: absolute;
+    inset: -5px 0;
+  }
+  .pf-yandex-dismiss {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+  }
   .pf-yandex-chip {
     min-height: 44px;
     padding: 8px 16px;
@@ -4544,8 +4765,10 @@ onBeforeUnmount(() => {
 .is-android-app .pf.headroom-hidden .pf-stick {
   top: env(safe-area-inset-top, 0px);
 }
-.is-android-app .pf-yandex-stack {
-  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+.dashboard-view.is-android-app .pf-yandex-stack,
+.is-android-app .pf .pf-yandex-stack {
+  /* Keep clear above .explorer-mobile-tabbar + .dashboard-fab (bottom: 74px, height: 52px). */
+  bottom: calc(136px + env(safe-area-inset-bottom, 0px));
 }
 .is-android-app .pf-scroller {
   padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));

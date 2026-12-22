@@ -612,7 +612,7 @@ describe('DrivePhotos', () => {
     await w.get('[data-stub-select]').trigger('click');
     const bar = w.get('[data-testid="gallery-multiselect-bar"]');
     expect(bar.get('[data-testid="multiselect-count"]').text()).toBe('2');
-    expect(w.get('[data-testid="selection-badge"]').text()).toContain('2');
+    expect(w.find('[data-testid="selection-badge"]').exists()).toBe(false);
 
     // Right-click during multi-select MUST NOT open vertical .dp-ctx-menu
     await w.get('[data-file-id="f0"]').trigger('contextmenu');

@@ -112,9 +112,9 @@ describe('PhotoViewer', () => {
     expect(w.get('[data-viewer-image]').attributes('src')).toBe('blob:h1:thumbnail');
   });
 
-  it('explains an unprocessed photo', async () => {
+  it('explains an unprocessed undecodable photo', async () => {
     renditionMock.mockRejectedValue(new Error('no token'));
-    const w = await setup(mkItem({ processed: false }));
+    const w = await setup(mkItem({ name: 'IMG_001.CR2', mime: 'image/x-canon-cr2', processed: false }));
     expect(w.get('[data-viewer-not-processed]').text()).toContain('Файл ещё не обработан');
   });
 

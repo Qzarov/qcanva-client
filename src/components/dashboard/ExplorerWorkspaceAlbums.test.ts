@@ -232,9 +232,21 @@ describe('ExplorerTableView', () => {
     await wrapper.get('[data-explorer-table]').trigger('keydown', { key: 'ArrowDown', shiftKey: true });
     expect(lastOf(wrapper.emitted('update:selectedKeys'))).toEqual([['dir:f1', 'file:a']]);
 
-    // Enter opens focused row (row1 = file:a)
+    // Enter does not open while multiple rows are selected
+    await wrapper.get('[data-explorer-table]').trigger('keydown', { key: 'Enter' });
+    expect(wrapper.emitted('open')).toBeUndefined();
+
+    // Selecting a single row and pressing Enter opens focused row (row1 = file:a)
+    await wrapper.setProps({ selectedKeys: ['file:a'] });
+    await row1.trigger('click');
     await wrapper.get('[data-explorer-table]').trigger('keydown', { key: 'Enter' });
     expect(lastOf(wrapper.emitted('open'))?.[0]).toMatchObject({ key: 'file:a' });
+
+    // Restore 2-row selection for Group Drag start
+    await wrapper.setProps({ selectedKeys: undefined });
+    await row0.trigger('click');
+    await wrapper.get('[data-explorer-table]').trigger('keydown', { key: 'ArrowDown', shiftKey: true });
+    expect(lastOf(wrapper.emitted('update:selectedKeys'))).toEqual([['dir:f1', 'file:a']]);
 
     // Group Drag start on selected row drags both selected rows
     await row1.trigger('dragstart', { clientX: 100, clientY: 200 });

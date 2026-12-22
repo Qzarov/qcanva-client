@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from '../../composables/useI18n';
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   title: string;
   secondary?: string;
   count: number;
@@ -11,10 +11,14 @@ const props = defineProps<{
   pressed: boolean;
   /** Selection mode: the circle is always visible. */
   selecting?: boolean;
+  /** Whether the group selection circle is rendered. Defaults to true. */
+  selectable?: boolean;
   /** Render inside a semi-transparent gradient curtain over the photo wall. */
   curtain?: boolean;
   level: 'h1' | 'h2';
-}>();
+}>(), {
+  selectable: true,
+});
 
 const emit = defineEmits<{ (e: 'pick'): void }>();
 const { t } = useI18n();
@@ -23,6 +27,7 @@ const { t } = useI18n();
 <template>
   <div class="pgh" :class="[`pgh-${level}`, { selecting, 'pgh-curtain': curtain }]">
     <button
+      v-if="selectable"
       type="button"
       class="pgh-pick"
       data-testid="group-pick"
@@ -141,6 +146,7 @@ const { t } = useI18n();
   flex: none;
 }
 .pgh-pick {
+  position: relative;
   flex: none;
   align-self: center;
   width: 20px;
@@ -153,6 +159,11 @@ const { t } = useI18n();
   transition: opacity 0.12s;
   cursor: pointer;
   pointer-events: auto;
+}
+.pgh-pick::before {
+  content: '';
+  position: absolute;
+  inset: -12px;
 }
 .pgh:hover .pgh-pick,
 .pgh.selecting .pgh-pick,

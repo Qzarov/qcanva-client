@@ -30,7 +30,7 @@
       data-space-filter-menu
       @close="emit('toggle')"
     >
-      <header class="dashboard-modal-head dashboard-add-head">
+      <header class="dashboard-modal-head dashboard-add-head" data-sheet-handle>
           <h3>{{ t('filters') }}</h3>
           <button v-if="activeCount" type="button" class="space-filter-reset" data-space-filter-reset @click="emit('reset')">{{ t('resetFilters') }}</button>
           <button type="button" class="dashboard-modal-close" :aria-label="t('close')" @click="emit('toggle')"><X :size="18" aria-hidden="true" /></button>
@@ -138,7 +138,7 @@
               <div class="space-filter-ext-chips">
                 <span v-for="ext in exts" :key="ext" class="tag-filter active space-filter-ext-chip" :data-space-filter-ext="ext">
                   .{{ ext }}
-                  <button type="button" :aria-label="`${t('delete')} .${ext}`" @click="removeExt(ext)"><X :size="11" aria-hidden="true" /></button>
+                  <button type="button" :aria-label="`${t('delete')} .${ext}`" @click="removeExt(ext)"><X :size="13" aria-hidden="true" /></button>
                 </span>
                 <input
                   v-model="extDraft"
@@ -321,26 +321,36 @@ const activeCount = computed(() => props.types.length + props.addedBy.length + p
   border: 1px solid var(--ui-glass-border, var(--ui-border));
   border-radius: 10px;
 }
-.space-filter-ext-chip { display: inline-flex; align-items: center; gap: 2px; }
+.space-filter-ext-chip { display: inline-flex; align-items: center; gap: 4px; }
 .space-filter-ext-chip button {
+  position: relative;
   display: inline-grid;
   place-items: center;
+  min-width: 24px;
+  min-height: 24px;
   padding: 0;
   border: none;
+  border-radius: 999px;
   background: transparent;
   color: inherit;
   cursor: pointer;
 }
+.space-filter-ext-chip button::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+}
 .space-filter-ext-input {
   flex: 1 1 80px;
   min-width: 80px;
+  min-height: 36px;
   padding: 4px 6px;
   border: none;
   outline: none;
   background: transparent;
   color: var(--ui-text);
   font: inherit;
-  font-size: 13px;
+  font-size: 16px;
 }
 </style>
 

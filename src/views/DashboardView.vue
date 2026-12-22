@@ -204,24 +204,12 @@
           v-if="activeSection.kind !== 'trash' && !hasFeedSortBar"
           :open="openControlMenu === 'sort:desktop'"
           :mode="sortMode"
-          :sheet="isAndroidApp && isMobileHeadroom"
+          :sheet="isMobileHeadroom"
           @toggle="toggleToolbarMenu('sort:desktop')"
           @select="selectSortMode"
         />
       </template>
       <template #actions>
-        <button
-          v-if="selectedKeys.length >= 1"
-          type="button"
-          class="dp-sel-badge explorer-sel-badge"
-          data-explorer-sel-badge
-          :title="t('clearSelection')"
-          :aria-label="t('clearSelection')"
-          @click="clearSelection"
-        >
-          <span>{{ selectedKeys.length }}</span>
-          <span aria-hidden="true">✕</span>
-        </button>
       </template>
       <template #right>
         <TabsButton v-if="desktopTabsEnabled" />
@@ -254,11 +242,6 @@
       :data-desktop-tile-cols="explorerViewMode === 'grid' && desktopTileCols !== null ? desktopTileCols : undefined"
       :style="explorerGridDensityStyle"
       @click.capture="onSelectionClickCapture"
-      @pointerdown.capture="onSelectionPointerDown"
-      @pointermove.capture="onSelectionPointerMove"
-      @pointerup.capture="cancelLongPress"
-      @pointercancel.capture="cancelLongPress"
-      @contextmenu.capture="onSelectionContextMenu"
     >
     <DashboardToolbarControls
       v-if="!isLoggedIn"
@@ -282,10 +265,16 @@
       @update:search="searchQuery = $event"
     />
 
-    <!-- Floating (style.css), never in the page flow: the list must not
-         shift down and back up around a refresh or an action's result. -->
-    <div v-if="isRefreshing && !loading" class="dashboard-refresh-status" role="status" aria-live="polite">
-      <span class="dashboard-refresh-spinner" aria-hidden="true"></span>
+    <!-- Bottom floating Liquid Glass pill above the mobile mode tabbar (never shifts layout). -->
+    <div
+      v-if="isRefreshing && !loading"
+      class="q-bottom-updating-pill"
+      :class="{ 'is-above-selection': selectedKeys.length > 0 }"
+      role="status"
+      aria-live="polite"
+      data-updating-list-pill
+    >
+      <span class="q-bottom-updating-spinner" aria-hidden="true"></span>
       <span>{{ t('updatingList') }}</span>
     </div>
     <section
@@ -312,8 +301,8 @@
             :data-select-key="fav.key"
             :data-selected="selectedKeys.includes(fav.key) || undefined"
             @click="onFavoriteTileClick($event, fav)"
-            @dblclick.stop="openFavoriteTile(fav)"
-            @keydown.enter.self.prevent="openFavoriteTile(fav)"
+            @dblclick.stop="onFavoriteTileDblClick($event, fav)"
+            @keydown.enter.self.prevent="selectedKeys.length <= 1 && openFavoriteTile(fav)"
             @contextmenu.prevent.stop="onFavoriteTileContextMenu($event, fav)"
           >
             <span class="subfolder-card-icon" aria-hidden="true">
@@ -331,6 +320,7 @@
               :title="t('groupActions')"
               :aria-label="t('groupActions')"
               :data-favorite-menu="fav.key"
+              @pointerdown.stop
               @click.stop="onFavoriteTileContextMenu($event, fav)"
             >⋯</button>
           </div>
@@ -421,8 +411,8 @@
           :data-select-key="'folder:' + folder.id"
           :data-selected="selectedKeys.includes('folder:' + folder.id) || undefined"
           @click="onRecentFolderTileClick($event, folder.id)"
-          @dblclick.stop="selectFolder(folder.id)"
-          @keydown.enter.self.prevent="selectFolder(folder.id)"
+          @dblclick.stop="onRecentFolderTileDblClick($event, folder.id)"
+          @keydown.enter.self.prevent="selectedKeys.length <= 1 && selectFolder(folder.id)"
           @contextmenu.prevent.stop="onGridFolderContextMenu($event, folder)"
           @dragover="onRecentFolderDragOver($event, folder.id)"
           @dragleave="onRecentFolderDragLeave($event, folder.id)"
@@ -438,6 +428,7 @@
             :title="t('groupActions')"
             :aria-label="t('groupActions')"
             :data-recent-folder-menu="folder.id"
+            @pointerdown.stop
             @click.stop="onGridFolderContextMenu($event, folder)"
           >⋯</button>
         </div>
@@ -466,8 +457,8 @@
             :data-select-key="'space:' + space.id"
             :data-selected="selectedKeys.includes('space:' + space.id) || undefined"
             @click="onSpaceTileClick($event, space.id)"
-            @dblclick.stop="selectDashboardSection({ kind: 'space', spaceId: space.id })"
-            @keydown.enter.self.prevent="selectDashboardSection({ kind: 'space', spaceId: space.id })"
+            @dblclick.stop="onSpaceTileDblClick($event, space.id)"
+            @keydown.enter.self.prevent="selectedKeys.length <= 1 && selectDashboardSection({ kind: 'space', spaceId: space.id })"
             @contextmenu.prevent.stop="onSpaceTileContextMenu($event, space)"
           >
             <span class="subfolder-card-icon" aria-hidden="true"><UsersRound :size="13" /></span>
@@ -480,6 +471,7 @@
               :title="t('groupActions')"
               :aria-label="t('groupActions')"
               :data-recent-space-menu="space.id"
+              @pointerdown.stop
               @click.stop="onSpaceTileContextMenu($event, space)"
             >⋯</button>
           </div>
@@ -502,14 +494,14 @@
       </div>
     </section>
     <div
-      v-if="isNativeDashboard && (dashboardPullDistance > 0 || isRefreshing)"
+      v-if="isNativeDashboard && dashboardPullDistance > 0 && !isRefreshing"
       class="dashboard-pull-status"
-      :class="{ ready: dashboardPullDistance >= DASHBOARD_PULL_THRESHOLD, refreshing: isRefreshing }"
+      :class="{ ready: dashboardPullDistance >= DASHBOARD_PULL_THRESHOLD, 'is-above-selection': selectedKeys.length > 0 }"
       role="status"
       aria-live="polite"
     >
-      <span class="dashboard-pull-icon" aria-hidden="true">{{ isRefreshing ? '↻' : '↓' }}</span>
-      <span>{{ isRefreshing ? t('updatingList') : dashboardPullDistance >= DASHBOARD_PULL_THRESHOLD ? t('releaseToRefresh') : t('pullToRefresh') }}</span>
+      <span class="dashboard-pull-icon" aria-hidden="true">↓</span>
+      <span>{{ dashboardPullDistance >= DASHBOARD_PULL_THRESHOLD ? t('releaseToRefresh') : t('pullToRefresh') }}</span>
     </div>
 
     <div
@@ -569,6 +561,7 @@
               :selected-keys="selectedKeys"
               :build-group-drag-entries="buildGroupDragEntriesForKeys"
               @select="selectFolder"
+              @select-item="(id) => toggleSelected('folder:' + id)"
               @reset="resetFilters"
               @add="openAddDialog()"
               @contextmenu="(ev, folder) => onGridFolderContextMenu(ev, folder)"
@@ -691,6 +684,7 @@
                   :selected-keys="selectedKeys"
                   :build-group-drag-entries="buildGroupDragEntriesForKeys"
                   @select="selectFolder"
+                  @select-item="(id) => toggleSelected('folder:' + id)"
                   @reset="resetFilters"
                   @add="openAddFromTile('folder')"
                   @contextmenu="(ev, folder) => onGridFolderContextMenu(ev, folder)"
@@ -1550,6 +1544,11 @@ import DriveUploadOverlay from '../components/DriveUploadOverlay.vue';
 import { useUploadSummary } from '../dashboard/upload-summary';
 import { plansApi } from '../api/plans';
 import { uploadClientPreviewForItems } from '../api/clientMediaUpload';
+import {
+  aliasUploadedFilePreview,
+  getLocalPreview,
+  registerUploadedFilePreview,
+} from '../composables/useLocalImagePreviewCache';
 import DashboardYandexDisk from '../components/dashboard/DashboardYandexDisk.vue';
 import PhotoViewer, { type ViewerMediaItem } from '../components/photos/PhotoViewer.vue';
 import { encodeFileSourceKey, registerMarkdownFileSource, type MarkdownViewerItem } from '../composables/useMarkdownFileSource';
@@ -1612,8 +1611,8 @@ import { useDashboardSectionTransition } from '../composables/useDashboardSectio
 import { useDashboardResourceDrag } from '../composables/useDashboardResourceDrag';
 import { useDashboardFolderDrag } from '../composables/useDashboardFolderDrag';
 import { useDashboardMarquee } from '../composables/useDashboardMarquee';
-import { useDashboardLongPress } from '../composables/useDashboardLongPress';
 import { emitQSpaceHaptic, usePinchGridZoom } from '../composables/usePinchGridZoom';
+import { useTouchDragSelect } from '../composables/useTouchDragSelect';
 import { useDrawerSwipePhysics } from '../composables/useDrawerSwipePhysics';
 import { useDashboardBulkDownload } from '../composables/useDashboardBulkDownload';
 import { useDashboardBulkDelete } from '../composables/useDashboardBulkDelete';
@@ -4393,10 +4392,26 @@ export default defineComponent({
       if (filesPinch.isPinching.value || filesPinch.isRecentlyPinched()) return;
       startMarquee(event);
     };
-    const { cancelLongPress, onSelectionPointerDown, onSelectionPointerMove, onSelectionContextMenu, consumeSwallowNextClick } = useDashboardLongPress({
-      enabled: isLoggedIn,
-      toggleSelected,
+    const filesDragSelect = useTouchDragSelect(dashboardShell, {
+      scrollContainerRef: dashboardMain,
+      enabled: () => isLoggedIn && activeSection.value.kind !== 'gallery',
+      itemSelector: '[data-select-key]',
+      getKey: (el) => el.dataset.selectKey ?? null,
+      getOrderedKeys: () => selectableOnScreen(),
+      getSelectedKeys: () => selectedKeys.value,
+      setSelectedKeys: (keys) => {
+        selectedKeys.value = keys;
+      },
+      excludeContainerSelector: '[data-explorer-table], [data-space-view], [data-yandex-view]',
+      isBlocked: () => filesPinch.isPinching.value || filesPinch.isRecentlyPinched(),
+      topInsetPx: 54,
+      bottomInsetPx: () => (selectedKeys.value.length > 0 ? 124 : 72),
+      onAnchorSelect: (key) => {
+        selectionAnchor = key;
+      },
     });
+    const cancelLongPress = () => filesDragSelect.cancel();
+    const consumeSwallowNextClick = () => filesDragSelect.consumeSwallowNextClick();
     const mobileTileCols = layoutPrefs.mobileTileCols;
     const desktopTileCols = layoutPrefs.desktopTileCols;
     const filesPinchHudVisible = ref(false);
@@ -5304,7 +5319,11 @@ export default defineComponent({
       try {
         const space = await spacesApi.create(name);
         await loadSpaces(true);
-        selectDashboardSection({ kind: 'space', spaceId: space.id });
+        if (activeSection.value.kind === 'gallery') {
+          onGallerySelectAlbum(space.id);
+        } else {
+          selectDashboardSection({ kind: 'space', spaceId: space.id });
+        }
       } catch (error) {
         setFeedback('error', error instanceof Error && error.message ? error.message : t('spaceActionFailed'));
       }
@@ -6377,22 +6396,30 @@ export default defineComponent({
       if (folderId !== 'root' && !allResourceFolders.value.some((folder) => folder.id === folderId)) {
         await refreshFoldersQuietly();
       }
-      const batch = plan.map(({ file, onConflict, replacedDoc }) => ({
-        id: `up-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        file,
-        name: file.name,
-        size: file.size,
-        progress: 0,
-        status: 'uploading' as const,
-        onConflict,
-        replacedDoc,
-      }));
-      uploads.value = [...batch.map(({ file: _file, onConflict: _onConflict, replacedDoc: _replacedDoc, ...row }) => row), ...uploads.value];
+      const batch = plan.map(({ file, onConflict, replacedDoc }) => {
+        const id = `up-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        const existingPreview = getLocalPreview({ name: file.name, size: file.size });
+        const preview = existingPreview
+          ? (aliasUploadedFilePreview({ name: file.name, size: file.size }, id), null)
+          : registerUploadedFilePreview(file, id);
+        return {
+          id,
+          file,
+          preview,
+          name: file.name,
+          size: file.size,
+          progress: 0,
+          status: 'uploading' as const,
+          onConflict,
+          replacedDoc,
+        };
+      });
+      uploads.value = [...batch.map(({ file: _file, preview: _preview, onConflict: _onConflict, replacedDoc: _replacedDoc, ...row }) => row), ...uploads.value];
       registerUploadBatch(batch);
       uploadPanelOpen.value = true;
       const uploadedIds: string[] = [];
       let replacedTextDoc = false;
-      await runDashboardUploads(batch.map(({ id, file, onConflict, replacedDoc }) => ({
+      await runDashboardUploads(batch.map(({ id, file, preview, onConflict, replacedDoc }) => ({
         id,
         start: () => {
           const onProgress = (percent: number) => setUploadProgress(id, percent);
@@ -6403,8 +6430,19 @@ export default defineComponent({
             abort: handle.abort,
             promise: handle.promise.then((res) => {
               if (replacedDoc) replacedTextDoc = true;
+              const itemIds: string[] = [];
               for (const item of res?.items ?? []) {
-                if (item?.id) uploadedIds.push(item.id);
+                if (item?.id) {
+                  uploadedIds.push(item.id);
+                  itemIds.push(item.id);
+                }
+              }
+              if (itemIds.length > 0) {
+                if (preview) {
+                  preview.bindIds(itemIds);
+                } else {
+                  aliasUploadedFilePreview({ tempId: id, name: file.name, size: file.size }, itemIds);
+                }
               }
               void uploadClientPreviewForItems(file, res?.items);
               return res;
@@ -7489,10 +7527,16 @@ export default defineComponent({
         Boolean(id) && allResourceFolders.value.some((folder) => folder.id === id);
       const syncActiveFolderSection = () => {
         if (activeSection.value.kind !== 'folder') return;
+        if (pendingHierarchicalPath) return;
         activeSection.value = selectedFolderId.value
           ? { kind: 'folder', folderId: selectedFolderId.value }
           : { kind: 'recent' };
       };
+      if (activeSection.value.kind === 'folder' && isKnown(activeSection.value.folderId)) {
+        selectedFolderId.value = activeSection.value.folderId;
+        expandAncestorsOf(activeSection.value.folderId);
+        return;
+      }
       if (isKnown(selectedFolderId.value)) {
         expandAncestorsOf(selectedFolderId.value);
         syncActiveFolderSection();
@@ -7548,14 +7592,17 @@ export default defineComponent({
       }
     };
 
-    const applyHierarchicalRoute = async (
-      rawPathname: string,
-      options: { allowHubLookup?: boolean } = {},
-    ): Promise<boolean> => {
-      if (!isLoggedIn) return false;
+    /**
+     * Synchronously resolves a hierarchical URL against the already-loaded
+     * `allResourceFolders` / `allSpaces` state so Back/popstate and initial
+     * mounts switch directly to the target folder in the exact same Vue tick
+     * with zero intermediate `Главная` (`recent`) render frames.
+     */
+    const applyHierarchicalRouteSync = (rawPathname: string): 'applied' | 'pending' | 'unhandled' => {
+      if (!isLoggedIn) return 'unhandled';
       const normalized = normalizePathname(rawPathname);
       const parsed = parseExplorerPath(normalized);
-      if (!parsed) return false;
+      if (!parsed) return 'unhandled';
 
       lastSyncedRoutePath = normalized;
       pendingHierarchicalPath = null;
@@ -7563,26 +7610,26 @@ export default defineComponent({
       try {
         if (parsed.namespace === 'home') {
           activeSection.value = { kind: 'recent' };
-          return true;
+          return 'applied';
         }
         if (parsed.namespace === 'media') {
           activeSection.value = { kind: 'gallery' };
-          return true;
+          return 'applied';
         }
         if (parsed.namespace === 'trash') {
           activeSection.value = { kind: 'trash' };
-          return true;
+          return 'applied';
         }
         if (parsed.namespace === 'clouds') {
           if (parsed.provider === 'yandex') {
             activeSection.value = { kind: 'yandex', path: parsed.cloudPath || '/' };
           }
-          return true;
+          return 'applied';
         }
         if (parsed.namespace === 'shared') {
           if (!parsed.segments.length) {
             activeSection.value = { kind: 'shared' };
-            return true;
+            return 'applied';
           }
           const sharedFolderId = resolveFolderIdFromSegments(parsed.segments, sharedResourceFolders.value);
           if (sharedFolderId) {
@@ -7590,16 +7637,16 @@ export default defineComponent({
             selectedFolderId.value = sharedFolderId;
             expandAncestorsOf(sharedFolderId);
             writeLastFolderId(sharedFolderId);
-          } else {
-            pendingHierarchicalPath = normalized;
+            return 'applied';
           }
-          return true;
+          pendingHierarchicalPath = normalized;
+          return 'pending';
         }
         if (parsed.namespace === 'files') {
           if (!parsed.segments.length) {
             activeSection.value = { kind: 'home' };
             selectedFolderId.value = '';
-            return true;
+            return 'applied';
           }
           const matchedId = resolveFolderIdFromSegments(parsed.segments, allResourceFolders.value);
           if (matchedId) {
@@ -7607,30 +7654,15 @@ export default defineComponent({
             selectedFolderId.value = matchedId;
             expandAncestorsOf(matchedId);
             writeLastFolderId(matchedId);
-            return true;
+            return 'applied';
           }
-          if (!options.allowHubLookup) {
-            pendingHierarchicalPath = normalized;
-            return true;
-          }
-          try {
-            const resolved = typeof resolveDrivePath === 'function' ? await resolveDrivePath(normalized) : null;
-            if (resolved?.found && resolved.folderId) {
-              activeSection.value = { kind: 'folder', folderId: resolved.folderId };
-              selectedFolderId.value = resolved.folderId;
-              expandAncestorsOf(resolved.folderId);
-              writeLastFolderId(resolved.folderId);
-              return true;
-            }
-          } catch {
-            // Gracefully fall back if Hub path resolver is unavailable.
-          }
-          return true;
+          pendingHierarchicalPath = normalized;
+          return 'pending';
         }
         if (parsed.namespace === 'spaces') {
           if (!parsed.albumKey) {
             activeSection.value = { kind: 'spaces' };
-            return true;
+            return 'applied';
           }
           const matchedAlbumId = resolveAlbumIdFromKey(parsed.albumKey, allSpaces.value);
           if (matchedAlbumId) {
@@ -7642,12 +7674,47 @@ export default defineComponent({
               spaceId: matchedAlbumId,
               ...(subFolderId ? { folderId: subFolderId } : {}),
             };
-          } else {
-            pendingHierarchicalPath = normalized;
+            return 'applied';
           }
-          return true;
+          pendingHierarchicalPath = normalized;
+          return 'pending';
         }
-        return false;
+        return 'unhandled';
+      } finally {
+        syncingFromRoute = false;
+      }
+    };
+
+    const applyHierarchicalRoute = async (
+      rawPathname: string,
+      options: { allowHubLookup?: boolean } = {},
+    ): Promise<boolean> => {
+      const syncResult = applyHierarchicalRouteSync(rawPathname);
+      if (syncResult === 'applied') return true;
+      if (syncResult === 'unhandled') return false;
+
+      const normalized = normalizePathname(rawPathname);
+      const parsed = parseExplorerPath(normalized);
+      if (!parsed || parsed.namespace !== 'files' || !parsed.segments.length || !options.allowHubLookup) {
+        return true;
+      }
+
+      syncingFromRoute = true;
+      try {
+        try {
+          const resolved = typeof resolveDrivePath === 'function' ? await resolveDrivePath(normalized) : null;
+          if (resolved?.found && resolved.folderId) {
+            pendingHierarchicalPath = null;
+            activeSection.value = { kind: 'folder', folderId: resolved.folderId };
+            selectedFolderId.value = resolved.folderId;
+            expandAncestorsOf(resolved.folderId);
+            writeLastFolderId(resolved.folderId);
+            return true;
+          }
+        } catch {
+          // Gracefully fall back if Hub path resolver is unavailable.
+        }
+        return true;
       } finally {
         syncingFromRoute = false;
       }
@@ -7662,6 +7729,7 @@ export default defineComponent({
       writeLastFolderId(folderId);
       layoutPrefs.setLastExplorerRoute(next);
       closeCardMenu();
+      mobileSidebarOpen.value = false;
       if (!options.skipUrlSync) {
         syncExplorerUrl(next, { replace: options.replaceUrl });
       }
@@ -7881,6 +7949,7 @@ export default defineComponent({
         || (
           activeSection.value.kind === 'gallery'
           && gallerySection.value !== 'trash'
+          && !galleryAlbumId.value
           && !isGalleryAlbumReadOnly.value
           && !isGalleryFolderReadOnly.value
         )
@@ -7960,6 +8029,7 @@ export default defineComponent({
           gallerySection.value = 'library';
         }
         selectDashboardSection({ kind: 'gallery' });
+        mobileSidebarOpen.value = false;
         return;
       }
       if (activeSection.value.kind === 'gallery') {
@@ -8004,6 +8074,7 @@ export default defineComponent({
         if (firstOwn) selectFolder(firstOwn.id);
         else selectDashboardSection({ kind: 'recent' });
       }
+      mobileSidebarOpen.value = false;
     };
 
     const onSelectActivity = (activity: ExplorerMobileTabId) => {
@@ -8013,6 +8084,7 @@ export default defineComponent({
       }
       if (activity === 'gallery') {
         selectDashboardSection({ kind: 'gallery' });
+        mobileSidebarOpen.value = false;
         return;
       }
       onSwitchSidebarMode('files');
@@ -10342,7 +10414,7 @@ export default defineComponent({
         const rawNextName = await promptDialog({
           title: t('rename'),
           value: editableFileName(currentName, isYandexFile),
-          confirmLabel: t('save'),
+          confirmLabel: t('rename'),
           cancelLabel: t('cancel'),
         });
         if (!rawNextName) return;
@@ -10384,7 +10456,7 @@ export default defineComponent({
       const rawNextName = await promptDialog({
         title: t('rename'),
         value: editableFileName(currentName, isDriveFile),
-        confirmLabel: t('save'),
+        confirmLabel: t('rename'),
         cancelLabel: t('cancel'),
       });
       if (!rawNextName) return;
@@ -10603,25 +10675,61 @@ export default defineComponent({
       shareSelectedGroup();
     };
 
+    const canDblClickOpen = (event: MouseEvent): boolean => {
+      if (selectedKeys.value.length > 1 || event.ctrlKey || event.metaKey || event.shiftKey) return false;
+      if (isTouchInteraction(event) && selectedKeys.value.length >= 1) return false;
+      return true;
+    };
+
     const onFavoriteTileClick = (event: MouseEvent, fav: HomeFavoriteTile) => {
       if ((event.target as HTMLElement | null)?.closest('.card-manage')) return;
-      if (isTouchInteraction(event) && selectedKeys.value.length === 0) {
+      if (selectedKeys.value.length >= 1) {
+        toggleSelected(fav.key);
+        return;
+      }
+      if (isTouchInteraction(event)) {
         openFavoriteTile(fav);
       }
     };
 
+    const onFavoriteTileDblClick = (event: MouseEvent, fav: HomeFavoriteTile) => {
+      if ((event.target as HTMLElement | null)?.closest('.card-manage')) return;
+      if (!canDblClickOpen(event)) return;
+      openFavoriteTile(fav);
+    };
+
     const onRecentFolderTileClick = (event: MouseEvent, folderId: string) => {
       if ((event.target as HTMLElement | null)?.closest('.card-manage')) return;
-      if (isTouchInteraction(event) && selectedKeys.value.length === 0) {
+      if (selectedKeys.value.length >= 1) {
+        toggleSelected('folder:' + folderId);
+        return;
+      }
+      if (isTouchInteraction(event)) {
         selectFolder(folderId);
       }
     };
 
+    const onRecentFolderTileDblClick = (event: MouseEvent, folderId: string) => {
+      if ((event.target as HTMLElement | null)?.closest('.card-manage')) return;
+      if (!canDblClickOpen(event)) return;
+      selectFolder(folderId);
+    };
+
     const onSpaceTileClick = (event: MouseEvent, targetSpaceId: string) => {
       if ((event.target as HTMLElement | null)?.closest('.card-manage, .space-overview-share-btn')) return;
-      if (isTouchInteraction(event) && selectedKeys.value.length === 0) {
+      if (selectedKeys.value.length >= 1) {
+        toggleSelected('space:' + targetSpaceId);
+        return;
+      }
+      if (isTouchInteraction(event)) {
         selectDashboardSection({ kind: 'space', spaceId: targetSpaceId });
       }
+    };
+
+    const onSpaceTileDblClick = (event: MouseEvent, targetSpaceId: string) => {
+      if ((event.target as HTMLElement | null)?.closest('.card-manage, .space-overview-share-btn')) return;
+      if (!canDblClickOpen(event)) return;
+      selectDashboardSection({ kind: 'space', spaceId: targetSpaceId });
     };
 
     const shareSelectedGroup = () => {
@@ -11000,6 +11108,7 @@ export default defineComponent({
       galleryHighlightFolderId.value = null;
       galleryHighlightFileId.value = null;
       galleryFocusedPhoto.value = null;
+      mobileSidebarOpen.value = false;
     };
 
     const onGalleryOpenTrash = () => {
@@ -11010,6 +11119,7 @@ export default defineComponent({
       galleryHighlightFolderId.value = null;
       galleryHighlightFileId.value = null;
       galleryFocusedPhoto.value = null;
+      mobileSidebarOpen.value = false;
     };
 
     const onGallerySelectAlbum = (albumId: string) => {
@@ -11020,6 +11130,7 @@ export default defineComponent({
       galleryHighlightFileId.value = null;
       gallerySection.value = 'library';
       galleryFocusedPhoto.value = null;
+      mobileSidebarOpen.value = false;
     };
 
     const onGalleryClearAlbum = () => {
@@ -11034,6 +11145,7 @@ export default defineComponent({
       galleryHighlightFileId.value = null;
       gallerySection.value = 'library';
       galleryFocusedPhoto.value = null;
+      mobileSidebarOpen.value = false;
     };
 
     const onGallerySelectYandexPath = (path: string | null) => {
@@ -11044,6 +11156,7 @@ export default defineComponent({
         galleryHighlightFolderId.value = null;
         galleryHighlightFileId.value = null;
       }
+      mobileSidebarOpen.value = false;
     };
 
     const onGallerySharePhotos = async (fileIds: string[]) => {
@@ -11107,6 +11220,7 @@ export default defineComponent({
       galleryHighlightFileId.value = null;
       gallerySection.value = 'library';
       galleryFocusedPhoto.value = null;
+      mobileSidebarOpen.value = false;
     };
 
     const onGalleryShowFolder = (folderId: string, fileId: string) => {
@@ -11139,6 +11253,7 @@ export default defineComponent({
       void nextTick(() => {
         (galleryViewRef.value as { focusFile?: (id: string) => void } | null)?.focusFile?.(fileId);
       });
+      mobileSidebarOpen.value = false;
     };
 
     const onGalleryFocusPhoto = (item: PhotoFeedItem) => {
@@ -11432,6 +11547,18 @@ export default defineComponent({
       selectDashboardSection(origin.section, { replaceUrl: true });
     };
 
+    // Resolve cached folders + initial hierarchical route synchronously in setup()
+    // so mounting/remounting on /files/... never renders an intermediate `Главная` frame.
+    const initialCached = restoreDashboardCache();
+    const initialSetupPath = currentRoutePath();
+    const initialSetupParsed = isLoggedIn ? parseExplorerPath(initialSetupPath) : null;
+    if (initialSetupParsed && initialSetupPath !== '/home') {
+      const initialOutcome = applyHierarchicalRouteSync(initialSetupPath);
+      if (initialOutcome === 'pending' && initialSetupParsed.namespace === 'files') {
+        activeSection.value = { kind: 'home' };
+      }
+    }
+
     onMounted(() => {
       void loadRecentResources();
       // The role is stored at sign-in; one given or taken since shows now.
@@ -11445,7 +11572,7 @@ export default defineComponent({
           else appStateListener = handle;
         });
       }
-      const cached = restoreDashboardCache();
+      const cached = initialCached.found ? initialCached : restoreDashboardCache();
       // Even a fresh native snapshot is refreshed quietly, so moving a
       // document between a dashboard visit and a return can never hide it.
       void load({ showLoading: !cached.found });
@@ -11457,7 +11584,9 @@ export default defineComponent({
         clearDashboardReturnOrigin();
       } else if (hasHierarchicalInitialPath && initialPath !== '/home') {
         clearDashboardReturnOrigin();
-        void applyHierarchicalRoute(initialPath);
+        if (pendingHierarchicalPath || activeSection.value.kind === 'recent') {
+          void applyHierarchicalRoute(initialPath);
+        }
       } else {
         restoreDashboardReturnOrigin();
       }
@@ -11481,9 +11610,13 @@ export default defineComponent({
       (nextPath) => {
         if (!isLoggedIn || !nextPath || nextPath === lastSyncedRoutePath) return;
         if (parseExplorerPath(nextPath)) {
-          void applyHierarchicalRoute(nextPath, { allowHubLookup: !loading.value });
+          const outcome = applyHierarchicalRouteSync(nextPath);
+          if (outcome === 'pending' && !loading.value) {
+            void applyHierarchicalRoute(nextPath, { allowHubLookup: true });
+          }
         }
       },
+      { flush: 'sync' },
     );
     watch(
       () => [allResourceFolders.value.length, allSpaces.value.length] as const,
@@ -11741,8 +11874,11 @@ export default defineComponent({
       favoriteTiles,
       openFavoriteTile,
       onFavoriteTileClick,
+      onFavoriteTileDblClick,
       onRecentFolderTileClick,
+      onRecentFolderTileDblClick,
       onSpaceTileClick,
+      onSpaceTileDblClick,
       showMobileSelectionBar,
       selectionBarCanMove,
       selectionBarCanAddToAlbum,
@@ -12031,11 +12167,8 @@ export default defineComponent({
       clearSelection,
       toggleSelected,
       selectAllOnScreen,
-      onSelectionPointerDown,
-      onSelectionPointerMove,
       cancelLongPress,
       onSelectionClickCapture,
-      onSelectionContextMenu,
       openBulkMoveModal,
       bulkDownload,
       downloadStatus,
@@ -12212,9 +12345,82 @@ export default defineComponent({
   min-width: 196px;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) {
+  .headroom-actions-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    border-radius: 999px;
+  }
   .headroom-share-btn span {
     display: none;
+  }
+}
+</style>
+
+<style>
+/* Shared floating bottom Liquid Glass status pill ("Обновляем список…"),
+   positioned above .explorer-mobile-tabbar on mobile and bottom-center on desktop.
+   Unscoped so DrivePhotos.vue and Explorer share the exact same class & geometry. */
+.q-bottom-updating-pill {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 85;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-glass-border, var(--ui-border));
+  background: var(--ui-glass-tint, color-mix(in srgb, var(--ui-surface-elevated, #181c24) 86%, transparent));
+  backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.25);
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.25);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22), inset 0 1px 0 var(--ui-glass-highlight, rgba(255, 255, 255, 0.14));
+  color: var(--ui-text, var(--ui-text-secondary));
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: bottom 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.q-bottom-updating-spinner {
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  border: 2px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-top-color: currentColor;
+  animation: q-bottom-updating-spin 0.75s linear infinite;
+  flex: none;
+}
+
+@keyframes q-bottom-updating-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .q-bottom-updating-pill {
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  }
+  .q-bottom-updating-pill.is-above-selection,
+  .dashboard-selecting .q-bottom-updating-pill {
+    bottom: calc(128px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .q-bottom-updating-pill {
+    transition: none;
   }
 }
 </style>
