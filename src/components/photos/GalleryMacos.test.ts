@@ -213,7 +213,7 @@ describe('macOS Photos Gallery (T-021)', () => {
     }
   });
 
-  it('GallerySidebar renders Фото with counts, ONE unified Альбомы (spaces with mini covers + share), Q Space/Clouds hierarchy with auto-collapse & Group DnD', async () => {
+  it('GallerySidebar renders Фото with counts, ONE unified Spaces (spaces with mini covers + share), Q Space/Clouds hierarchy with auto-collapse & Group DnD', async () => {
     const { default: GallerySidebar } = await import('./GallerySidebar.vue');
     wrapper = mount(GallerySidebar, {
       props: {
@@ -246,7 +246,7 @@ describe('macOS Photos Gallery (T-021)', () => {
     expect(wrapper.get('[data-gallery-section="trash"]').text()).toContain('Недавно удалённые');
     expect(wrapper.get('[data-gallery-section="trash"] .gs-meta').text()).toBe('1');
 
-    // ONE unified Альбомы list backed by useSpaces() (no duplicate data-gallery-space list)
+    // ONE unified Spaces list backed by useSpaces() (no duplicate data-gallery-space list)
     expect(wrapper.findAll('[data-gallery-space]')).toHaveLength(0);
     expect(wrapper.findAll('[data-gallery-album]')).toHaveLength(2);
     expect(wrapper.get('[data-gallery-album="sp-1"] .gs-meta').text()).toBe('12');
@@ -257,8 +257,8 @@ describe('macOS Photos Gallery (T-021)', () => {
     await wrapper.get('[data-share-album="sp-1"]').trigger('click');
     expect(wrapper.emitted('share-album')![0]).toEqual(['sp-1']);
 
-    // Real hierarchy: Q Space -> Поделились со мной, Публичные, Домашняя; Clouds -> Yandex Disk, Telegram (soon)
-    expect(wrapper.get('[data-gallery-tree-root="shared"]').text()).toContain('Поделились со мной');
+    // Real hierarchy: Q Space -> Доступные мне, Публичные, Домашняя; Clouds -> Yandex Disk, Telegram (soon)
+    expect(wrapper.get('[data-gallery-tree-root="shared"]').text()).toContain('Доступные мне');
     expect(wrapper.get('[data-gallery-tree-root="public"]').text()).toContain('Публичные');
     expect(wrapper.get('[data-gallery-tree-root="home"]').text()).toContain('Домашняя');
     expect(wrapper.get('[data-gallery-yandex="/"]').text()).toContain('Яндекс Диск');

@@ -42,7 +42,6 @@ const RESOURCE_PATH_PREFIXES = [
 const SIMPLE_SECTION_KINDS = new Set([
   'home',
   'shared',
-  'my-links',
   'interactive',
   'public',
   'drive',

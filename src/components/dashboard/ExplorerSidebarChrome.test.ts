@@ -179,7 +179,7 @@ describe('DashboardSidebar UX v2 chrome (no ActivityBar)', () => {
     expect(homeBtn.classes()).toContain('active');
     expect(homeBtn.get('.sb-home-badge').text()).toBe('3');
 
-    // .tree-alb-add-btn in Альбомы header emits create-space
+    // .tree-alb-add-btn in Spaces header emits create-space
     await wrapper.get('[data-tree-add-album-btn].tree-alb-add-btn').trigger('click');
     expect(wrapper.emitted('create-space')).toHaveLength(1);
 

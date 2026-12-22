@@ -397,6 +397,27 @@ describe('drive API and utilities', () => {
       });
     });
 
+    it('setDevicePolicy accepts a full PUT body with rootFiles and optional subscriptions', async () => {
+      const body = {
+        rules: [{ folderId: 'f1', mode: 'full' as const }],
+        rootFiles: 'on_demand' as const,
+        subscriptions: [{ kind: 'album' as const, targetId: 'a1', mode: 'full' as const }],
+      };
+      vi.mocked(request).mockResolvedValueOnce({ defaultMode: 'full', rootFiles: 'on_demand', rules: body.rules, subscriptions: [] });
+      await driveApi.setDevicePolicy('d1', body);
+      expect(request).toHaveBeenCalledWith('/drive/devices/d1/policy', {
+        method: 'PUT',
+        body: JSON.stringify(body),
+      });
+    });
+
+    it('getStorageMap requests GET /drive/storage-map', async () => {
+      const payload = { folders: [], albums: [] };
+      vi.mocked(request).mockResolvedValueOnce(payload);
+      await expect(driveApi.getStorageMap()).resolves.toEqual(payload);
+      expect(request).toHaveBeenCalledWith('/drive/storage-map');
+    });
+
     it('getUnderReplicated pages with cursor and limit', async () => {
       vi.mocked(request).mockResolvedValueOnce({ items: [], nextCursor: null });
       await driveApi.getUnderReplicated({ cursor: 'c1', limit: 50 });

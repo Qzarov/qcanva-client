@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
@@ -59,6 +59,8 @@ pub enum TrayIcon {
     Sync,
     Paused,
     Error,
+    /// Cleanup mode is on: mass-change protection is off for a while.
+    Cleanup,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,12 +89,17 @@ pub struct LastCycle {
 pub struct AgentStatus {
     pub paused: bool,
     pub reason: Option<String>,
+    pub pause_code: Option<String>,
     pub running_cycle: bool,
     pub last_error: Option<String>,
     pub last_cycle: Option<LastCycle>,
     pub pending_download_files: u64,
     pub pending_upload_files: u64,
     pub root: Option<String>,
+    /// `cleanup_until` of the service status (end of cleanup mode), if any.
+    pub cleanup_until: Option<SystemTime>,
+    /// Whether cleanup mode is on right now; refreshed from the wall clock by `TrayState::as_input`.
+    pub cleanup_active: bool,
 }
 
 impl AgentStatus {
@@ -104,6 +111,7 @@ impl AgentStatus {
             .get("reason")
             .and_then(Value::as_str)
             .map(ToOwned::to_owned);
+        let pause_code = parse_pause_code(obj);
         let running_cycle = obj
             .get("running_cycle")
             .and_then(Value::as_bool)
@@ -126,18 +134,118 @@ impl AgentStatus {
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
             .map(ToOwned::to_owned);
+        let cleanup_until = parse_cleanup_until(obj);
 
         Self {
             paused,
             reason,
+            pause_code,
             running_cycle,
             last_error,
             last_cycle,
             pending_download_files,
             pending_upload_files,
             root,
+            cleanup_until,
+            cleanup_active: false,
         }
     }
+
+    /// Returns `true` when paused by the user (not a guard stop):
+    /// prefers structured `pause.code == "user"` when `pause` is present,
+    /// otherwise falls back to the legacy `"paused by user"` reason string.
+    pub fn is_user_pause(&self) -> bool {
+        if !self.paused {
+            return false;
+        }
+        match self.pause_code.as_deref() {
+            Some(code) => code == "user",
+            None => non_empty(self.reason.as_deref()) == Some("paused by user"),
+        }
+    }
+}
+
+fn parse_cleanup_until(obj: &Value) -> Option<SystemTime> {
+    parse_iso_utc(obj.get("cleanup_until")?.as_str()?)
+}
+
+/// Parses `YYYY-MM-DDTHH:MM:SS[.fff]Z` (or `+00:00`) into a wall-clock time. Anything else is `None`.
+pub fn parse_iso_utc(text: &str) -> Option<SystemTime> {
+    let t = text.trim();
+    let (date, rest) = t.split_once('T')?;
+    // Time zone: `Z`, or `+HH:MM` / `+HHMM` / `+HH` / `-HH:MM`...; the offset is subtracted to get UTC.
+    let (time, offset_secs): (&str, i64) = if let Some(time) = rest.strip_suffix('Z') {
+        (time, 0)
+    } else {
+        let pos = rest.rfind(['+', '-'])?;
+        let (time, off) = rest.split_at(pos);
+        let sign = if off.starts_with('-') { -1 } else { 1 };
+        let digits: String = off[1..].chars().filter(|c| *c != ':').collect();
+        if !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let (h, m) = match digits.len() {
+            2 => (digits.parse::<i64>().ok()?, 0),
+            4 => (digits[..2].parse::<i64>().ok()?, digits[2..].parse::<i64>().ok()?),
+            _ => return None,
+        };
+        if h > 23 || m > 59 {
+            return None;
+        }
+        (time, sign * (h * 3_600 + m * 60))
+    };
+    let mut d = date.split('-');
+    let year: i64 = d.next()?.parse().ok()?;
+    let month: i64 = d.next()?.parse().ok()?;
+    let day: i64 = d.next()?.parse().ok()?;
+    if d.next().is_some() || !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let (hms, frac) = match time.split_once('.') {
+        Some((a, b)) => (a, Some(b)),
+        None => (time, None),
+    };
+    let mut p = hms.split(':');
+    let hour: i64 = p.next()?.parse().ok()?;
+    let minute: i64 = p.next()?.parse().ok()?;
+    let second: i64 = p.next()?.parse().ok()?;
+    if p.next().is_some() || hour > 23 || minute > 59 || second > 60 {
+        return None;
+    }
+    let nanos: u32 = match frac {
+        Some(f) if !f.is_empty() && f.bytes().all(|b| b.is_ascii_digit()) => {
+            let digits: String = f.chars().take(9).collect();
+            let padded = format!("{digits:0<9}");
+            padded.parse().ok()?
+        }
+        Some(_) => return None,
+        None => 0,
+    };
+    // Days from civil (Howard Hinnant's algorithm).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = (if y >= 0 { y } else { y - 399 }) / 400;
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let secs = days * 86_400 + hour * 3_600 + minute * 60 + second - offset_secs;
+    let secs = u64::try_from(secs).ok()?;
+    Some(UNIX_EPOCH + Duration::new(secs, nanos))
+}
+
+fn parse_pause_code(obj: &Value) -> Option<String> {
+    let pause = obj.get("pause")?;
+    if pause.is_null() {
+        return None;
+    }
+    Some(
+        pause
+            .get("code")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+    )
 }
 
 fn parse_last_cycle(val: &Value) -> Option<LastCycle> {
@@ -151,13 +259,14 @@ fn parse_last_cycle(val: &Value) -> Option<LastCycle> {
 }
 
 /// Returns `true` only when sending `resume` cannot silently accept a guard stop:
-/// either the service is not paused, or `reason` is literally `"paused by user"`.
+/// either the service is not paused, or it is a user pause (`pause.code == "user"`
+/// when `pause` is present, else `reason == "paused by user"`).
 pub fn is_safe_to_resume(status_json: &Value) -> bool {
     let status = AgentStatus::from_status_json(status_json);
     if !status.paused {
         return true;
     }
-    status.reason.as_deref().map(str::trim) == Some("paused by user")
+    status.is_user_pause()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -529,11 +638,17 @@ impl TrayState {
                     .get("reason")
                     .and_then(Value::as_str)
                     .map(ToOwned::to_owned);
+                self.status.pause_code = parse_pause_code(val);
+                EventRefresh::Immediate
+            }
+            "cleanup_changed" => {
+                self.status.cleanup_until = parse_cleanup_until(val);
                 EventRefresh::Immediate
             }
             "resumed" => {
                 self.status.paused = false;
                 self.status.reason = None;
+                self.status.pause_code = None;
                 EventRefresh::Immediate
             }
             "download_progress" | "upload_progress" => EventRefresh::ProgressThrottled,
@@ -577,12 +692,26 @@ impl TrayState {
         (now < expires_at).then_some(expires_at)
     }
 
+    /// When cleanup mode ends, so the tray can leave the red state without waiting for another event.
+    pub fn next_cleanup_deadline(&self, now: Instant) -> Option<Instant> {
+        let left = self
+            .status
+            .cleanup_until?
+            .duration_since(SystemTime::now())
+            .ok()?;
+        (!left.is_zero()).then(|| now + left)
+    }
+
     pub fn as_input(&self, now: Instant) -> TrayInput {
+        let mut status = self.status.clone();
+        status.cleanup_active = status
+            .cleanup_until
+            .is_some_and(|until| until > SystemTime::now());
         TrayInput {
             finishing_setup: self.finishing_setup,
             configured: self.configured,
             service_running: self.service_running,
-            status: self.status.clone(),
+            status,
             root: self.root.clone(),
             start_service_error: self.start_service_error.clone(),
             rpc_error: self.rpc_error.clone(),
@@ -685,9 +814,7 @@ pub fn derive(input: &TrayInput) -> TrayView {
 
     // 3. Paused (user pause vs guard stop)
     if input.status.paused {
-        let reason = non_empty(input.status.reason.as_deref());
-        let is_user_pause = reason == Some("paused by user");
-        if !is_user_pause {
+        if !input.status.is_user_pause() {
             return TrayView {
                 icon: TrayIcon::Error,
                 line: "Остановлено: нужна проверка".to_string(),
@@ -703,9 +830,14 @@ pub fn derive(input: &TrayInput) -> TrayView {
                 open_folder,
             };
         }
+        // A pause by the person stays visible even while cleanup mode is on.
         return TrayView {
             icon: TrayIcon::Paused,
-            line: "Пауза".to_string(),
+            line: if input.status.cleanup_active {
+                "Пауза. Режим уборки включён".to_string()
+            } else {
+                "Пауза".to_string()
+            },
             pause: PauseItem::Resume,
             open_folder,
         };
@@ -713,6 +845,16 @@ pub fn derive(input: &TrayInput) -> TrayView {
 
     let effective_error =
         active_rpc_error.or_else(|| non_empty(input.status.last_error.as_deref()));
+
+    // 3b. Cleanup mode is on: a red state, unless an error or a stop is being shown (handled above/below).
+    if input.status.cleanup_active && effective_error.is_none() {
+        return TrayView {
+            icon: TrayIcon::Cleanup,
+            line: "Режим уборки: массовые удаления не останавливаются".to_string(),
+            pause: PauseItem::Pause,
+            open_folder,
+        };
+    }
 
     // 4. Hub offline (after pause, before error; only when no error)
     if input.status.last_cycle.as_ref().is_some_and(|c| c.offline) && effective_error.is_none() {
@@ -1719,5 +1861,309 @@ mod tests {
 
         let dec = coord.finish_ok(old_tok, t0 + Duration::from_millis(100));
         assert!(!dec.accept);
+    }
+
+    #[test]
+    fn pause_code_table_for_is_safe_to_resume_and_tray_derive() {
+        let t0 = Instant::now();
+
+        struct Case {
+            name: &'static str,
+            status_json: Value,
+            expected_safe: bool,
+            expected_icon: TrayIcon,
+            expected_line: &'static str,
+            expected_pause: PauseItem,
+        }
+
+        let cases = vec![
+            Case {
+                name: "pause.code == user (with non-matching reason)",
+                status_json: json!({
+                    "paused": true,
+                    "reason": "localized pause text",
+                    "pause": { "id": "p-1", "code": "user", "restorable": false }
+                }),
+                expected_safe: true,
+                expected_icon: TrayIcon::Paused,
+                expected_line: "Пауза",
+                expected_pause: PauseItem::Resume,
+            },
+            Case {
+                name: "pause.code == root_empty",
+                status_json: json!({
+                    "paused": true,
+                    "reason": "root empty",
+                    "pause": { "id": "p-2", "code": "root_empty", "restorable": true }
+                }),
+                expected_safe: false,
+                expected_icon: TrayIcon::Error,
+                expected_line: "Остановлено: нужна проверка",
+                expected_pause: PauseItem::Disabled,
+            },
+            Case {
+                name: "pause.code == local_files_missing",
+                status_json: json!({
+                    "paused": true,
+                    "reason": "missing 40 of 50",
+                    "pause": { "id": "p-3", "code": "local_files_missing", "restorable": true, "files": 40, "of": 50 }
+                }),
+                expected_safe: false,
+                expected_icon: TrayIcon::Error,
+                expected_line: "Остановлено: нужна проверка",
+                expected_pause: PauseItem::Disabled,
+            },
+            Case {
+                name: "pause.code == hub_deletes_many",
+                status_json: json!({
+                    "paused": true,
+                    "reason": "hub deletes 40 of 50",
+                    "pause": { "id": "p-4", "code": "hub_deletes_many", "restorable": false, "files": 40, "of": 50 }
+                }),
+                expected_safe: false,
+                expected_icon: TrayIcon::Error,
+                expected_line: "Остановлено: нужна проверка",
+                expected_pause: PauseItem::Disabled,
+            },
+            Case {
+                name: "pause.code == root_changed",
+                status_json: json!({
+                    "paused": true,
+                    "reason": "root changed",
+                    "pause": { "id": "p-5", "code": "root_changed", "restorable": false }
+                }),
+                expected_safe: false,
+                expected_icon: TrayIcon::Error,
+                expected_line: "Остановлено: нужна проверка",
+                expected_pause: PauseItem::Disabled,
+            },
+            Case {
+                name: "pause.code == other (even if reason is paused by user)",
+                status_json: json!({
+                    "paused": true,
+                    "reason": "paused by user",
+                    "pause": { "id": "p-6", "code": "other", "restorable": false }
+                }),
+                expected_safe: false,
+                expected_icon: TrayIcon::Error,
+                expected_line: "Остановлено: нужна проверка",
+                expected_pause: PauseItem::Disabled,
+            },
+            Case {
+                name: "no pause field, reason == paused by user (legacy agent)",
+                status_json: json!({
+                    "paused": true,
+                    "reason": "paused by user"
+                }),
+                expected_safe: true,
+                expected_icon: TrayIcon::Paused,
+                expected_line: "Пауза",
+                expected_pause: PauseItem::Resume,
+            },
+            Case {
+                name: "pause is null, reason == paused by user (legacy fallback)",
+                status_json: json!({
+                    "paused": true,
+                    "reason": "paused by user",
+                    "pause": null
+                }),
+                expected_safe: true,
+                expected_icon: TrayIcon::Paused,
+                expected_line: "Пауза",
+                expected_pause: PauseItem::Resume,
+            },
+            Case {
+                name: "no pause field, guard reason (legacy agent)",
+                status_json: json!({
+                    "paused": true,
+                    "reason": "mass deletion guard: 12 files"
+                }),
+                expected_safe: false,
+                expected_icon: TrayIcon::Error,
+                expected_line: "Остановлено: нужна проверка",
+                expected_pause: PauseItem::Disabled,
+            },
+            Case {
+                name: "no pause field, null reason (legacy fail-closed)",
+                status_json: json!({
+                    "paused": true,
+                    "reason": null
+                }),
+                expected_safe: false,
+                expected_icon: TrayIcon::Error,
+                expected_line: "Остановлено: нужна проверка",
+                expected_pause: PauseItem::Disabled,
+            },
+        ];
+
+        for c in cases {
+            assert_eq!(
+                is_safe_to_resume(&c.status_json),
+                c.expected_safe,
+                "is_safe_to_resume failed for {}",
+                c.name
+            );
+            let parsed = AgentStatus::from_status_json(&c.status_json);
+            let view = derive(&TrayInput {
+                status: parsed,
+                ..TrayInput::synced(t0)
+            });
+            assert_eq!(view.icon, c.expected_icon, "icon for {}", c.name);
+            assert_eq!(view.line, c.expected_line, "line for {}", c.name);
+            assert_eq!(view.pause, c.expected_pause, "pause item for {}", c.name);
+        }
+
+        // Stream events `paused` / `resumed` carry and clear `pause.code`
+        let mut st = TrayState {
+            configured: true,
+            service_running: true,
+            root: Some("/home/u/QSpace".into()),
+            ..Default::default()
+        };
+        st.apply_event(
+            &json!({
+                "event": "paused",
+                "reason": "custom user pause",
+                "pause": { "id": "p-ev", "code": "user", "restorable": false }
+            }),
+            t0,
+        );
+        assert_eq!(derive(&st.as_input(t0)).line, "Пауза");
+        assert_eq!(derive(&st.as_input(t0)).pause, PauseItem::Resume);
+
+        st.apply_event(
+            &json!({
+                "event": "paused",
+                "reason": "paused by user",
+                "pause": { "id": "p-ev2", "code": "local_files_missing", "restorable": true }
+            }),
+            t0,
+        );
+        assert_eq!(derive(&st.as_input(t0)).line, "Остановлено: нужна проверка");
+        assert_eq!(derive(&st.as_input(t0)).pause, PauseItem::Disabled);
+
+        st.apply_event(&json!({ "event": "resumed" }), t0);
+        assert_eq!(derive(&st.as_input(t0)).line, "Синхронизировано");
+    }
+
+    fn in_secs(secs: i64) -> SystemTime {
+        if secs >= 0 {
+            SystemTime::now() + Duration::from_secs(secs as u64)
+        } else {
+            SystemTime::now() - Duration::from_secs((-secs) as u64)
+        }
+    }
+
+    #[test]
+    fn parse_iso_utc_reads_service_timestamps() {
+        let at = |s: &str| parse_iso_utc(s).map(|t| t.duration_since(UNIX_EPOCH).unwrap().as_secs());
+        assert_eq!(at("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(at("2026-12-22T10:00:00Z"), Some(1_797_933_600));
+        assert_eq!(at("2026-12-22T10:00:00.250Z"), Some(1_797_933_600));
+        assert_eq!(at("2026-12-22T10:00:00+00:00"), Some(1_797_933_600));
+        // leap day
+        assert_eq!(at("2028-02-29T00:00:00Z"), Some(1_835_395_200));
+        // any offset is honoured
+        assert_eq!(at("2026-12-22T13:00:00+03:00"), Some(1_797_933_600));
+        assert_eq!(at("2026-12-22T13:00:00+0300"), Some(1_797_933_600));
+        assert_eq!(at("2026-12-22T13:00:00+03"), Some(1_797_933_600));
+        assert_eq!(at("2026-12-22T05:00:00-05:00"), Some(1_797_933_600));
+        assert_eq!(at("2026-12-22T15:30:00+05:30"), Some(1_797_933_600));
+        assert_eq!(at("2026-12-22T10:00:00.5+00:00"), Some(1_797_933_600));
+        for bad in ["", "tomorrow", "2026-12-22", "2026-13-01T00:00:00Z", "2026-12-22T25:00:00Z", "2026-12-22T10:00:00", "2026-12-22T10:00:00+25:00", "2026-12-22T10:00:00+3"] {
+            assert_eq!(parse_iso_utc(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn status_json_reads_cleanup_until() {
+        let on = AgentStatus::from_status_json(&serde_json::json!({ "cleanup_until": "2026-12-22T10:00:00Z" }));
+        assert_eq!(
+            on.cleanup_until.map(|t| t.duration_since(UNIX_EPOCH).unwrap().as_secs()),
+            Some(1_797_933_600)
+        );
+        let off = AgentStatus::from_status_json(&serde_json::json!({ "cleanup_until": null }));
+        assert_eq!(off.cleanup_until, None);
+        let missing = AgentStatus::from_status_json(&serde_json::json!({ "paused": false }));
+        assert_eq!(missing.cleanup_until, None);
+        let junk = AgentStatus::from_status_json(&serde_json::json!({ "cleanup_until": 5 }));
+        assert_eq!(junk.cleanup_until, None);
+    }
+
+    #[test]
+    fn tray_is_red_while_cleanup_until_is_in_the_future() {
+        let now = Instant::now();
+        let mut state = TrayState {
+            configured: true,
+            service_running: true,
+            ..TrayState::default()
+        };
+        state.status.cleanup_until = Some(in_secs(600));
+        let view = derive(&state.as_input(now));
+        assert_eq!(view.icon, TrayIcon::Cleanup);
+        assert_eq!(view.pause, PauseItem::Pause);
+        assert!(state.next_cleanup_deadline(now).is_some());
+
+        // Expired: back to the normal state.
+        state.status.cleanup_until = Some(in_secs(-5));
+        let view = derive(&state.as_input(now));
+        assert_eq!(view.icon, TrayIcon::Ok);
+        assert!(state.next_cleanup_deadline(now).is_none());
+
+        // Off.
+        state.status.cleanup_until = None;
+        assert_eq!(derive(&state.as_input(now)).icon, TrayIcon::Ok);
+    }
+
+    #[test]
+    fn cleanup_does_not_hide_a_guard_stop_or_a_user_pause_or_an_error() {
+        let now = Instant::now();
+        let mut state = TrayState {
+            configured: true,
+            service_running: true,
+            ..TrayState::default()
+        };
+        state.status.cleanup_until = Some(in_secs(600));
+        state.status.paused = true;
+        state.status.pause_code = Some("local_files_missing".into());
+        let guard = derive(&state.as_input(now));
+        assert_eq!(guard.icon, TrayIcon::Error);
+
+        state.status.pause_code = Some("user".into());
+        let paused = derive(&state.as_input(now));
+        assert_eq!(paused.icon, TrayIcon::Paused);
+        assert_eq!(paused.line, "Пауза. Режим уборки включён");
+        assert_eq!(paused.pause, PauseItem::Resume);
+
+        state.status.paused = false;
+        state.status.pause_code = None;
+        state.status.last_error = Some("disk full".into());
+        assert_eq!(derive(&state.as_input(now)).icon, TrayIcon::Error);
+    }
+
+    #[test]
+    fn cleanup_is_not_shown_for_an_unconfigured_computer_or_stopped_service() {
+        let now = Instant::now();
+        let mut state = TrayState::default();
+        state.status.cleanup_until = Some(in_secs(600));
+        assert_eq!(derive(&state.as_input(now)).icon, TrayIcon::Paused);
+        state.configured = true;
+        assert_eq!(derive(&state.as_input(now)).line, "Служба не запущена");
+    }
+
+    #[test]
+    fn cleanup_changed_event_turns_the_state_on_and_off() {
+        let now = Instant::now();
+        let mut state = TrayState {
+            configured: true,
+            service_running: true,
+            ..TrayState::default()
+        };
+        let until = "2999-01-01T00:00:00Z";
+        let r = state.apply_event(&serde_json::json!({ "event": "cleanup_changed", "cleanup_until": until }), now);
+        assert_eq!(r, EventRefresh::Immediate);
+        assert_eq!(derive(&state.as_input(now)).icon, TrayIcon::Cleanup);
+        state.apply_event(&serde_json::json!({ "event": "cleanup_changed", "cleanup_until": null }), now);
+        assert_eq!(derive(&state.as_input(now)).icon, TrayIcon::Ok);
     }
 }

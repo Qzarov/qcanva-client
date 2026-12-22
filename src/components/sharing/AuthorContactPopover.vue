@@ -10,7 +10,7 @@
       data-author-contact-trigger
       @click.stop.prevent="toggle"
     >
-      <slot>{{ displayName }}</slot>
+      <slot><span class="acp-trigger-label" :title="displayName">{{ displayName }}</span></slot>
     </button>
 
     <Teleport to="body">
@@ -281,19 +281,27 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 4px;
   max-width: 100%;
+  min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   border: 0;
   background: transparent;
   color: var(--ui-text-secondary);
   font: inherit;
   font-weight: 550;
   padding: 1px 5px;
-  margin: -1px -5px;
+  margin: 0;
   border-radius: 6px;
   cursor: pointer;
   transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease, color 140ms ease;
+}
+
+.acp-trigger-label {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .acp-trigger:active {

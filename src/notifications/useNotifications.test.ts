@@ -97,7 +97,7 @@ function makeItem(over: Partial<NotificationItem> = {}): NotificationItem {
     id: 'n-1',
     kind: 'share_invite',
     actionState: 'pending',
-    title: 'Альбом «Поездка»',
+    title: 'Space «Поездка»',
     payload: { openUrl: '/shared' },
     readAt: null,
     targetId: 'sp-1',

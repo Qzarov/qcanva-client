@@ -20,6 +20,7 @@
   <ToastContainer />
   <AppDialogHost />
   <UploadConflictDialogHost />
+  <DesktopShellHost />
 </template>
 
 <script lang="ts">
@@ -32,6 +33,7 @@ import ActivityJournal from './components/ActivityJournal.vue';
 import ToastContainer from './components/ToastContainer.vue';
 import AppDialogHost from './components/AppDialogHost.vue';
 import UploadConflictDialogHost from './components/UploadConflictDialogHost.vue';
+import DesktopShellHost from './desktop/DesktopShellHost.vue';
 import WinterSnowfall from './components/dashboard/WinterSnowfall.vue';
 import { viewKeyFor } from './router/view-remount';
 import { tabsEnabled } from './tabs/flag';
@@ -98,7 +100,7 @@ const ROUTES_WITH_OWN_SNOW = new Set<string>([
 const PATHS_WITH_OWN_SNOW = /^\/(home|dashboard|files|clouds|albums|shared|my-links|media|trash|canvas|docs|edit\/html|templates|w)(\/|$)/i;
 
 export default defineComponent({
-  components: { ActivityJournal, ToastContainer, AppDialogHost, UploadConflictDialogHost, WinterSnowfall },
+  components: { ActivityJournal, ToastContainer, AppDialogHost, UploadConflictDialogHost, WinterSnowfall, DesktopShellHost },
   setup() {
     useGlobalWinterSnowdrifts();
     const disposeTopLayerObserver = installTopLayerObserver();

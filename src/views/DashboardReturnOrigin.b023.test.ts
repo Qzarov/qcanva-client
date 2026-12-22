@@ -461,7 +461,7 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     expect(spacesApi.remove).toHaveBeenCalledWith('alb-own');
     expect((wrapper.vm as any).activeSection).toEqual({ kind: 'recent' });
 
-    // 2. Member album on Главная #feed-spaces card: NO Rename, NO Download, Delete label is "Покинуть альбом"
+    // 2. Member album on Главная #feed-spaces card: NO Rename, NO Download, Delete label is "Покинуть Space"
     await wrapper.get('[data-shared-space="alb-shared"]').trigger('contextmenu', { clientX: 90, clientY: 140 });
     await nextTick();
     const feedMemberMenu = wrapper.get('[data-explorer-context-menu]');
@@ -469,7 +469,7 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     expect(feedMemberMenu.find('[data-ctx-action="share"]').exists()).toBe(true);
     expect(feedMemberMenu.find('[data-ctx-action="rename"]').exists()).toBe(false);
     expect(feedMemberMenu.find('[data-ctx-action="download"]').exists()).toBe(false);
-    expect(feedMemberMenu.get('[data-ctx-action="delete"]').text().trim()).toBe('Покинуть альбом');
+    expect(feedMemberMenu.get('[data-ctx-action="delete"]').text().trim()).toBe('Покинуть Space');
 
     // Open member album, then right-click in Sidebar & Leave -> removes member and exits active space
     await wrapper.get('[data-album-id="alb-shared"]').trigger('click');
@@ -482,7 +482,7 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     expect(memberMenu.find('[data-ctx-action="share"]').exists()).toBe(true);
     expect(memberMenu.find('[data-ctx-action="rename"]').exists()).toBe(false);
     expect(memberMenu.find('[data-ctx-action="download"]').exists()).toBe(false);
-    expect(memberMenu.get('[data-ctx-action="delete"]').text().trim()).toBe('Покинуть альбом');
+    expect(memberMenu.get('[data-ctx-action="delete"]').text().trim()).toBe('Покинуть Space');
 
     await memberMenu.get('[data-ctx-action="delete"]').trigger('click');
     await flushPromises();

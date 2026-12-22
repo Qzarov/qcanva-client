@@ -1869,13 +1869,13 @@ describe('PhotosFeed', () => {
 
     const suppItem = {
       ...mkItem(1, {
-        fileId: 'yandex:/Альбом/photo.jpg',
+        fileId: 'yandex:/Space/photo.jpg',
         hash: 'y-supp-1',
         name: 'photo.jpg',
         processed: false,
-        folderId: '/Альбом',
+        folderId: '/Space',
       }),
-      previewSrc: '/api/yandex-disk/preview?path=/Альбом/photo.jpg',
+      previewSrc: '/api/yandex-disk/preview?path=/Space/photo.jpg',
       noReferrer: true,
     };
 
@@ -1886,7 +1886,7 @@ describe('PhotosFeed', () => {
     await settle();
 
     expect(w.find('[data-testid="photos-feed-skeleton"]').exists()).toBe(false);
-    expect(w.find('[data-file-id="yandex:/Альбом/photo.jpg"]').exists()).toBe(true);
+    expect(w.find('[data-file-id="yandex:/Space/photo.jpg"]').exists()).toBe(true);
     expect(w.text()).not.toContain('Здесь пока пусто');
 
     // When supplementaryLoading flips false with 0 items total, empty text renders

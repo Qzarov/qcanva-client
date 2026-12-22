@@ -227,7 +227,7 @@ function onTriggerClick() {
     return;
   }
   if (isSheetMode.value) {
-    // M2: the tap itself saves, then the sheet shows «Добавлено в «Поделились со мной»» + «Отменить» (no redundant toast over the sheet).
+    // M2: the tap itself saves, then the sheet shows «Добавлено в «Доступные мне»» + «Отменить» (no redundant toast over the sheet).
     void save.saveDefault({ silent: true });
     save.ensureAlbums();
     if (!props.target) return;

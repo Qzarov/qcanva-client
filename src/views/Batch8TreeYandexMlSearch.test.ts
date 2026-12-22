@@ -414,7 +414,7 @@ function setupDefaultMocks() {
   });
   vi.mocked(spacesApi.create).mockResolvedValue({
     id: 'alb-new',
-    name: 'Новый альбом',
+    name: 'Новый Space',
     role: 'owner',
     owner: { id: 'user-1', name: 'Vlad', email: 'vlad@example.com' },
     members: [],
@@ -713,7 +713,7 @@ describe('Batch 8 Explorer: Tree Exclusive Highlight, Yandex Search Scope, Yande
     ]);
     await subCard.trigger('dragend');
 
-    // Right-click Yandex folder -> В альбом > Семья
+    // Right-click Yandex folder -> В Space > Семья
     await subCard.trigger('contextmenu', { clientX: 40, clientY: 60 });
     await nextTick();
     const albumTrigger = document.body.querySelector<HTMLButtonElement>('[data-ctx-action="add-to-album"]');
@@ -726,15 +726,15 @@ describe('Batch 8 Explorer: Tree Exclusive Highlight, Yandex Search Scope, Yande
     await flushPromises();
     expect(spacesApi.addYandexFolder).toHaveBeenCalledWith('alb-1', '/Фото');
 
-    // + Новый альбом…
-    vi.mocked(promptDialog).mockResolvedValue('Новый альбом');
+    // + Новый Space…
+    vi.mocked(promptDialog).mockResolvedValue('Новый Space');
     await subCard.trigger('contextmenu', { clientX: 40, clientY: 60 });
     await nextTick();
     document.body.querySelector<HTMLButtonElement>('[data-ctx-action="add-to-album"]')!.click();
     await nextTick();
     document.body.querySelector<HTMLButtonElement>('[data-ctx-new-album]')!.click();
     await flushPromises();
-    expect(spacesApi.create).toHaveBeenCalledWith('Новый альбом');
+    expect(spacesApi.create).toHaveBeenCalledWith('Новый Space');
     expect(spacesApi.addYandexFolder).toHaveBeenCalledWith('alb-new', '/Фото');
 
     // 2. DashboardSidebar: yandex-dir & clouds:yandex draggable + highlightedYandexPath auto-expand & highlight (#14)

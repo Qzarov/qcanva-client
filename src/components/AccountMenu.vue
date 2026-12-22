@@ -106,6 +106,7 @@ import { isMultiThemesEnabled } from '../theme/flag';
 import LanguageToggle from './LanguageToggle.vue';
 import ThemePalettePicker from './ThemePalettePicker.vue';
 import ThemeSelector from './ThemeSelector.vue';
+import { interceptLogout } from '../desktop/logoutIntercept';
 
 const emit = defineEmits<{ opened: [] }>();
 
@@ -212,6 +213,7 @@ const openFromKeyboard = () => {
 
 const signOut = () => {
   close(false);
+  if (interceptLogout(signOut)) return;
   resetPlugins();
   clientApi.clearToken();
   void router.push({ name: 'landing' });

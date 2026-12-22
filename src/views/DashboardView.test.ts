@@ -1524,7 +1524,7 @@ describe('DashboardView groups', () => {
     await wrapper.get('[data-explorer-fab]').trigger('click');
     expect(wrapper.find('[data-add-dialog]').exists()).toBe(true);
     expect(wrapper.find('[data-account-menu]').exists()).toBe(false);
-    expect(wrapper.findAll('[data-add-create]').map((tile) => tile.text())).toEqual(['Canvas', 'Document', 'HTML', 'Template', 'Folder', 'Album']);
+    expect(wrapper.findAll('[data-add-create]').map((tile) => tile.text())).toEqual(['Canvas', 'Document', 'HTML', 'Template', 'Folder', 'Space']);
     await wrapper.get('[data-add-create="html-document"]').trigger('click');
     await nextTick();
     expect(wrapper.get('[data-add-name-create]').attributes('disabled')).toBeDefined();
@@ -3326,7 +3326,7 @@ describe('Home/Spaces Yandex Disk display', () => {
     document.body.innerHTML = '';
   });
 
-  it('shows Yandex Disk only under Clouds in the sidebar (never under Альбомы on Home) and opens Yandex Disk on click', async () => {
+  it('shows Yandex Disk only under Clouds in the sidebar (never under Spaces on Home) and opens Yandex Disk on click', async () => {
     const { yandexDisk } = await import('../api/yandexDisk');
     const { useYandexDisk } = await import('../composables/useYandexDisk');
     const { useSpaces } = await import('../composables/useSpaces');

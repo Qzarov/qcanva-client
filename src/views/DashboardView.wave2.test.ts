@@ -192,7 +192,7 @@ function mountDashboard(initialPath = '/home') {
         DrivePhotos: true,
         DashboardSpace: true,
         DashboardTrash: true,
-        DashboardMyLinks: true,
+        DashboardSpacesOverview: true,
         UnifiedSharePanel: true,
         WishlistShareModal: true,
       },

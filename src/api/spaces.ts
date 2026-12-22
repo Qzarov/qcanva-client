@@ -1,4 +1,5 @@
 import { request } from './client';
+import type { HubResponse, HubSchema } from './hub-types';
 
 /**
  * Shared spaces (`/api/spaces`): a user makes one, invites people as editors
@@ -149,7 +150,14 @@ const noContent = (call: Promise<unknown>) => call.then(() => undefined).catch((
   throw error;
 });
 
+/** `GET /api/spaces/overview`: the user's own Spaces plus every item they share outward («Без Space» = outside any Space). */
+export type SpacesOverview = HubResponse<'/api/spaces/overview', 'get'>;
+export type SpaceOverviewSpace = HubSchema<'SpaceOverviewSpaceDto'>;
+export type SpaceOverviewItem = HubSchema<'SpaceOverviewItemDto'>;
+export type SpaceOverviewRecipient = HubSchema<'SpaceOverviewRecipientDto'>;
+
 export const spacesApi = {
+  overview: () => request<SpacesOverview>('/spaces/overview'),
   list: () => request<{ spaces: SpaceSummary[] }>('/spaces').then((res) => ({
     ...res,
     spaces: (res?.spaces ?? []).filter((s) => !s.unlisted && s.kind !== 'share_bundle'),
