@@ -356,6 +356,17 @@ describe('useStorageDrag', () => {
     expect(s.onDrop).toHaveBeenLastCalledWith('other', 'pc', null);
   });
 
+  it('a throwing drop callback during a cut-short flight still clears the ghost', () => {
+    const s = setup();
+    dragTo(s, [120, 215], [350, 50]);
+    s.c.advance(300);
+    fire('pointerup', 350, 50);
+    s.c.frame(); s.c.frame();
+    s.onDrop.mockImplementation(() => { throw new Error('boom'); });
+    expect(() => down(s, 130, 260, 'other')).toThrow('boom');
+    expect(s.drag.ghost.value).toBeNull();
+  });
+
   it('a new pointerdown during the fade also clears the old ghost', () => {
     const s = setup();
     dragTo(s, [120, 215], [350, 50]);

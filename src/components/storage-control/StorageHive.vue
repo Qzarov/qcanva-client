@@ -1,8 +1,15 @@
+<script lang="ts">
+const DRAG_FLAT_ATTR = 'data-storage-dragging';
+/** Hives that currently hold the page flat (two hives never un-flatten each other). */
+let flatOwners = 0;
+</script>
+
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Folder, Images, Plus, Server } from '@lucide/vue';
 import { RouterLink } from 'vue-router';
 import type { LocalNodeOwnership } from '../../desktop/types';
+import { isDesktop } from '../../desktop/bridge';
 import { useI18n } from '../../composables/useI18n';
 import { useStorageDrag } from '../../composables/useStorageDrag';
 import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
@@ -184,15 +191,19 @@ const drag = useStorageDrag({
   onDrop: (rowId, placeId, from) => emit('store', { rowId, placeId, from }),
   onReject: (rowId, placeId, verdict) => emit('reject', { rowId, placeId, verdict }),
 });
-/* While a token is on screen, the blurred glass bars (top bar, nav, toasts) go flat: WebKitGTK re-blurs every
-   backdrop-filter layer on each frame the ghost moves (measured: drag p50 28-36 ms -> 16 ms without them). */
-const DRAG_FLAT_ATTR = 'data-storage-dragging';
-watch(() => drag.ghost.value !== null, (on) => {
-  if (typeof document !== 'undefined') document.documentElement.toggleAttribute(DRAG_FLAT_ATTR, on);
-});
-onBeforeUnmount(() => {
-  if (typeof document !== 'undefined') document.documentElement.removeAttribute(DRAG_FLAT_ATTR);
-});
+/* While a token is held, flying or fading, the blurred glass bars (top bar, nav, toasts) go flat, only in the
+   desktop shell. On software rendering (llvmpipe, isolated session) every backdrop-filter layer is re-blurred on
+   each frame the ghost moves: drag p50 34 -> 16 ms. On the real GPU this gave no gain (docs/rules.md). */
+let flatOn = false;
+function setFlat(on: boolean) {
+  if (typeof document === 'undefined' || on === flatOn) return;
+  if (on && !isDesktop()) return;
+  flatOn = on;
+  flatOwners += on ? 1 : -1;
+  document.documentElement.toggleAttribute(DRAG_FLAT_ATTR, flatOwners > 0);
+}
+watch(() => drag.ghost.value !== null, setFlat);
+onBeforeUnmount(() => setFlat(false));
 const ghostRow = computed(() => (drag.ghost.value ? rowById(drag.ghost.value.rowId) : null));
 
 function afterDragClick(): boolean {

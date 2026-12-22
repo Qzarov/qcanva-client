@@ -349,7 +349,12 @@ export function useStorageDrag(opts: UseStorageDragOptions) {
       for (const sp of f.springs) sp.stop();
       flight = null;
       flightSeq += 1;
-      f.commit();
+      try {
+        f.commit();
+      } finally {
+        // A throwing drop callback must not leave the ghost (and whatever follows it) on screen.
+        if (ghost.value) removeGhost();
+      }
     }
     if (ghost.value) removeGhost();
   }

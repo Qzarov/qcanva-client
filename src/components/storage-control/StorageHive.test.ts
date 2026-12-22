@@ -56,12 +56,21 @@ function pointer(type: string, x: number, y: number) {
   window.dispatchEvent(e);
 }
 
+const flat = () => document.documentElement.hasAttribute('data-storage-dragging');
+function asDesktop(on: boolean) {
+  if (on) (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+  else delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
+}
+
 describe('StorageHive', () => {
   const { setLocale } = useI18n();
   afterEach(() => {
     for (const w of mounted.splice(0)) w.unmount();
+    asDesktop(false);
+    vi.useRealTimers();
   });
   beforeEach(() => {
+    asDesktop(true);
     document.body.innerHTML = '';
     setLocale('ru');
     // Reduced motion: tokens do not fly, so a drop is reported at once.
@@ -229,8 +238,8 @@ describe('StorageHive', () => {
     pointer('pointermove', 340, 110);
     await flushPromises();
     expect(document.body.querySelector('[data-hive-ghost]')).not.toBeNull();
-    // the blurred glass bars go flat while the token is on screen
-    expect(document.documentElement.hasAttribute('data-storage-dragging')).toBe(true);
+    // the blurred glass bars go flat while the token is on screen (desktop shell)
+    expect(flat()).toBe(true);
     expect(w.find('[data-hive-cell="phone"]').classes()).toContain('hot');
     pointer('pointerup', 340, 110);
     expect(w.emitted('store')).toEqual([[{ rowId: 'folder:docs', placeId: 'phone', from: null }]]);
@@ -289,6 +298,61 @@ describe('StorageHive', () => {
     setLocale('ru');
   });
 
+  describe('flat glass while a token is on screen', () => {
+    async function grab(w: ReturnType<typeof mountHive>) {
+      rects(w, { pc: [100, 100], phone: [350, 100] });
+      down(w.find('[data-tray-token="folder:docs"]').element, 100, 400);
+      pointer('pointermove', 110, 380);
+      pointer('pointermove', 340, 110);
+      await flushPromises();
+    }
+
+    it('is not applied outside the desktop shell (browser, Android WebView)', async () => {
+      asDesktop(false);
+      const w = mountHive();
+      await grab(w);
+      expect(document.body.querySelector('[data-hive-ghost]')).not.toBeNull();
+      expect(flat()).toBe(false);
+    });
+
+    it('is cleared after a drop once the token has faded', async () => {
+      vi.useFakeTimers();
+      const w = mountHive();
+      await grab(w);
+      expect(flat()).toBe(true);
+      pointer('pointerup', 340, 110);
+      await flushPromises();
+      vi.advanceTimersByTime(400);
+      await flushPromises();
+      expect(document.body.querySelector('[data-hive-ghost]')).toBeNull();
+      expect(flat()).toBe(false);
+    });
+
+    it('is cleared after Escape', async () => {
+      vi.useFakeTimers();
+      const w = mountHive();
+      await grab(w);
+      expect(flat()).toBe(true);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await flushPromises();
+      vi.advanceTimersByTime(2000);
+      await flushPromises();
+      expect(document.body.querySelector('[data-hive-ghost]')).toBeNull();
+      expect(flat()).toBe(false);
+    });
+
+    it('two hives: one unmounting does not flatten-release the other that is still dragging', async () => {
+      const a = mountHive();
+      const b = mountHive();
+      await grab(a);
+      expect(flat()).toBe(true);
+      b.unmount();
+      expect(flat()).toBe(true);
+      a.unmount();
+      expect(flat()).toBe(false);
+    });
+  });
+
   it('cleans up: no ghost and no listeners left after unmount mid-drag', async () => {
     const add = vi.spyOn(window, 'addEventListener');
     const remove = vi.spyOn(window, 'removeEventListener');
@@ -298,10 +362,10 @@ describe('StorageHive', () => {
     pointer('pointermove', 120, 380);
     await flushPromises();
     expect(document.body.querySelector('[data-hive-ghost]')).not.toBeNull();
-    expect(document.documentElement.hasAttribute('data-storage-dragging')).toBe(true);
+    expect(flat()).toBe(true);
     w.unmount();
     expect(document.body.querySelector('[data-hive-ghost]')).toBeNull();
-    expect(document.documentElement.hasAttribute('data-storage-dragging')).toBe(false);
+    expect(flat()).toBe(false);
     // Every window listener the drag added is gone again.
     for (const type of ['pointermove', 'pointerup', 'pointercancel', 'keydown', 'blur']) {
       const added = add.mock.calls.filter((c) => c[0] === type).length;
