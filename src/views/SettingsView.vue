@@ -377,7 +377,11 @@ watch(section, (value) => {
   .settings-nav-item { flex: 0 0 auto; justify-content: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 999px; font-size: 13px; white-space: nowrap; scroll-snap-align: start; }
   .settings-nav-label { display: none; }
   .settings-nav-short { display: inline; white-space: nowrap; }
-  .settings-card { padding: 16px; }
+  .settings-card { padding: 16px; grid-template-columns: minmax(0, 1fr); }
+  .settings-row { min-width: 0; }
+  .settings-theme { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; max-width: 100%; box-sizing: border-box; }
+  .settings-theme :deep(.theme-selector-option) { min-width: 0; padding: 0 8px; }
+  .settings-segments { max-width: 100%; box-sizing: border-box; }
   .settings-intro h2 { font-size: 20px; }
 }
 @media (pointer: coarse) {

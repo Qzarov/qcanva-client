@@ -5644,6 +5644,8 @@ onBeforeUnmount(() => {
     font-size: 11px;
   }
   .dp-icon-pill[data-testid='aspect-toggle'] {
+    justify-content: center;
+    flex: none;
     width: 44px;
     height: 44px;
     min-width: 44px;
