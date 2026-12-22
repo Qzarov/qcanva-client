@@ -542,6 +542,14 @@ onBeforeUnmount(() => {
     font-size: 13px;
   }
 }
+
+@media (max-width: 768px), (pointer: coarse) {
+  .nb-read-all {
+    min-height: 44px;
+    border-radius: 999px;
+    padding: 0 12px;
+  }
+}
 </style>
 
 <style>
@@ -793,6 +801,14 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .nb-popover {
     animation: none;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .nb-read-all {
+    min-height: 44px;
+    border-radius: 999px;
+    padding: 0 12px;
   }
 }
 </style>

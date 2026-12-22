@@ -341,7 +341,7 @@ export const scenarios = [
     title: "NotificationBell popover/sheet opens cleanly with >= 44px trigger",
     async run(ctx) {
       await ctx.ensureLoggedInHome();
-      const bell = ctx.page.locator('[data-notification-bell], button[aria-label*="Уведомлен"], .notification-bell-btn').first();
+      const bell = ctx.page.locator('.headroom-bell-mobile:visible, [data-notification-bell]:visible').first();
       await bell.waitFor({ state: "visible", timeout: 4000 });
       const box = await bell.boundingBox();
       if (box && (box.width < 42 || box.height < 42)) {

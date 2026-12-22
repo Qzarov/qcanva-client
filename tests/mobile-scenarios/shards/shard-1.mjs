@@ -70,7 +70,7 @@ async function tapBackButton(page) {
   if (await backBtn.isVisible().catch(() => false)) {
     await backBtn.tap();
   } else {
-    await page.goBack();
+    await page.goBack({ waitUntil: "domcontentloaded" });
   }
   await page.waitForTimeout(400);
 }

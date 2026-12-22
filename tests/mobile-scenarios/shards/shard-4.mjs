@@ -82,7 +82,7 @@ async function navigateMobile(ctx, route) {
 
 async function openGallerySidebar(ctx) {
   await navigateMobile(ctx, "/media");
-  const albumBack = ctx.page.locator('[data-testid="gallery-album-back"]').first();
+        const albumBack = ctx.page.locator('[data-testid="gallery-album-back"]').first();
   if (await albumBack.isVisible().catch(() => false)) {
     await albumBack.tap();
     await ctx.page.waitForTimeout(350);
@@ -136,6 +136,8 @@ export const scenarios = [
     title: "Browse 85+ seeded photos in chronological Media Feed",
     async run(ctx) {
       await navigateMobile(ctx, "/media");
+      const photoTab = ctx.page.locator("button:has-text('Фото')").first();
+      if (await photoTab.isVisible().catch(() => false)) { await photoTab.tap(); await ctx.page.waitForTimeout(300); }
       await ctx.page.locator(PHOTO_TILE_SEL).first().waitFor({ state: "visible", timeout: 8000 });
       const tileCount = await ctx.page.locator(PHOTO_TILE_SEL).count();
       if (tileCount === 0) throw new Error("No photo tiles rendered in Media Feed");
@@ -148,6 +150,8 @@ export const scenarios = [
     title: "Pinch-zoom Media Feed across multiple column densities",
     async run(ctx) {
       await navigateMobile(ctx, "/media");
+      const photoTab = ctx.page.locator("button:has-text('Фото')").first();
+      if (await photoTab.isVisible().catch(() => false)) { await photoTab.tap(); await ctx.page.waitForTimeout(300); }
       await ctx.page.locator(PHOTO_TILE_SEL).first().waitFor({ state: "visible", timeout: 8000 });
       const widthBefore = await ctx.page.evaluate(() => {
         const t = document.querySelector(".pf-tile");
@@ -333,6 +337,8 @@ export const scenarios = [
     title: "Create Album from selected photos uses 'Создать и добавить' (0 'Понятно')",
     async run(ctx) {
       await navigateMobile(ctx, "/media");
+      const photoTab = ctx.page.locator("button:has-text('Фото')").first();
+      if (await photoTab.isVisible().catch(() => false)) { await photoTab.tap(); await ctx.page.waitForTimeout(300); }
       await navigateMobile(ctx, "/media");
       const tile = ctx.page.locator(PHOTO_TILE_SEL).first();
       await tile.waitFor({ state: "visible", timeout: 6000 });
@@ -402,6 +408,8 @@ export const scenarios = [
     title: "Cloud Indexing Liquid Glass pill (.pf-yandex-stack/.pf-yandex-banner) clears FAB",
     async run(ctx) {
       await navigateMobile(ctx, "/media");
+      const photoTab = ctx.page.locator("button:has-text('Фото')").first();
+      if (await photoTab.isVisible().catch(() => false)) { await photoTab.tap(); await ctx.page.waitForTimeout(300); }
       const overlap = await ctx.page.evaluate(() => {
         const pill = document.querySelector(".pf-yandex-stack, .pf-yandex-banner");
         const fab = document.querySelector(".dashboard-fab, .fab-create");
@@ -436,6 +444,8 @@ export const scenarios = [
     title: "Media Feed tiles render with naturalWidth > 0 (including loose photos)",
     async run(ctx) {
       await navigateMobile(ctx, "/media");
+      const photoTab = ctx.page.locator("button:has-text('Фото')").first();
+      if (await photoTab.isVisible().catch(() => false)) { await photoTab.tap(); await ctx.page.waitForTimeout(300); }
       await ctx.page.locator(PHOTO_TILE_SEL).first().waitFor({ state: "visible", timeout: 8000 });
       await ctx.page.waitForTimeout(600);
       const stats = await ctx.page.evaluate(() => {

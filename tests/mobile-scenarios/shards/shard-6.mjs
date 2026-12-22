@@ -5,7 +5,7 @@
 import { assertMobileInvariants, touchSwipe } from "../oracles.mjs";
 
 const MORE_BTN_SEL = ".card-manage, .subfolder-card-menu, .exp-row-more-btn";
-const SHEET_SEL = ".ui-modal, [role='dialog']";
+const SHEET_SEL = ".ui-modal, [role='dialog']:not(.dashboard-sidebar):visible";
 const SHARE_PANEL_SEL = '[data-testid="unified-share-panel"]';
 const MAIN_AREA_SEL = ".dashboard-main, main, .dashboard-shell";
 const COPY_BTN_SEL = '[data-testid="usp-copy-hub-btn"], [data-testid="usp-copy-link-btn"], button:has-text("Скопировать")';
@@ -357,7 +357,7 @@ export const scenarios = [
     id: "SC-095",
     title: "Incoming share invite / NotificationBell action buttons meet >= 44px height",
     async run(ctx) {
-      const bell = ctx.page.locator('[data-notification-bell], button[aria-label*="Уведомлен"], .notification-bell-btn').first();
+      const bell = ctx.page.locator('.headroom-bell-mobile:visible, [data-notification-bell]:visible').first();
       await bell.waitFor({ state: "visible", timeout: 4000 });
       await bell.tap();
       await ctx.page.waitForTimeout(350);
