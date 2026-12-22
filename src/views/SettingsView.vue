@@ -486,7 +486,7 @@ watch(section, (value) => {
   gap: 12px;
   padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px));
   padding-top: max(12px, env(safe-area-inset-top, 0px));
-  padding-top: max(12px, var(--sat, 0px), env(safe-area-inset-top, 0px));
+  padding-top: max(12px, calc(10px + max(var(--sat, 0px), env(safe-area-inset-top, 0px))));
   background: var(--ui-glass-tint), color-mix(in srgb, var(--ui-page) 88%, transparent);
   backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.2);
   -webkit-backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.2);

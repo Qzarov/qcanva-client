@@ -8026,6 +8026,7 @@ export default defineComponent({
           gallerySection.value = 'library';
         }
         selectDashboardSection({ kind: 'gallery' });
+        mobileSidebarOpen.value = false;
         return;
       }
       if (activeSection.value.kind === 'gallery') {
@@ -8080,6 +8081,7 @@ export default defineComponent({
       }
       if (activity === 'gallery') {
         selectDashboardSection({ kind: 'gallery' });
+        mobileSidebarOpen.value = false;
         return;
       }
       onSwitchSidebarMode('files');

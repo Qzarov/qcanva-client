@@ -4,10 +4,17 @@
  * - On native Android (Capacitor), main.ts's backButton listener asks these
  *   handlers first (LIFO) before falling back to route/exit handling.
  * - On Mobile Web (`!Capacitor.isNativePlatform()`, compact viewport <= 960px
- *   or `pointer: coarse`), registering a handler pushes a synthetic history
- *   state `{ __qspaceBackTop: id }` preserving the current URL and listens to
- *   `window` `popstate` so browser Back closes the top LIFO overlay (drawer,
- *   sheet, modal) without navigating away from the current route.
+ *   or `pointer: coarse`), dynamic overlays (`registerBackHandler` with
+ *   `mobileWebHistory: true`, the default) share a single synthetic history
+ *   sentinel `{ __qspaceBackTop: id }`:
+ *   - Permanently mounted base handlers registered via `useBackHandler` pass
+ *     `mobileWebHistory: false` so they never push no-op history entries.
+ *   - Nested overlays reuse the single sentinel (eliminating non-LIFO orphan
+ *     entries). When browser Back pops the sentinel, the top LIFO overlay
+ *     closes and a fresh sentinel is re-armed if any dynamic overlay remains.
+ *   - Programmatic close of the last overlay clears `activeSentinelId` first
+ *     and pops the sentinel in a microtask; any delayed `popstate` sees
+ *     `activeSentinelId === null` and never invokes another handler.
  */
 
 import { Capacitor } from '@capacitor/core';
@@ -16,16 +23,24 @@ import { useViewActivity } from './useViewActivity';
 /** Returns true when it handled the Back press. */
 export type BackHandler = () => boolean;
 
+export interface RegisterBackHandlerOptions {
+  /**
+   * Whether this handler participates in Mobile Web synthetic `history.pushState`
+   * / `popstate` LIFO interception. Defaults to `true` for dynamic overlays;
+   * `useBackHandler` sets `false` for permanently mounted base handlers.
+   */
+  mobileWebHistory?: boolean;
+}
+
 interface HandlerEntry {
   handler: BackHandler;
-  stateId: number | null;
-  poppedByBack: boolean;
+  mobileWebHistory: boolean;
 }
 
 const entries: HandlerEntry[] = [];
-let nextSyntheticId = 1;
+let nextSentinelId = 1;
+let activeSentinelId: number | null = null;
 let popstateAttached = false;
-let suppressPopstateCount = 0;
 
 function isMobileWebViewport(): boolean {
   if (typeof window === 'undefined' || typeof window.history === 'undefined') return false;
@@ -47,22 +62,44 @@ function getCurrentHistoryBackTop(): number | null {
   return typeof st?.__qspaceBackTop === 'number' ? st.__qspaceBackTop : null;
 }
 
+function hasDynamicMobileWebHandlers(): boolean {
+  return entries.some((e) => e.mobileWebHistory);
+}
+
+function armMobileWebSentinel(): void {
+  if (activeSentinelId !== null) return;
+  if (!isMobileWebViewport() || typeof window.history.pushState !== 'function') return;
+  const id = nextSentinelId++;
+  const prevState =
+    window.history.state && typeof window.history.state === 'object'
+      ? (window.history.state as Record<string, unknown>)
+      : {};
+  try {
+    window.history.pushState({ ...prevState, __qspaceBackTop: id }, '');
+    activeSentinelId = id;
+    ensurePopstateListener();
+  } catch {
+    activeSentinelId = null;
+  }
+}
+
 function onWindowPopState(): void {
-  if (suppressPopstateCount > 0) {
-    suppressPopstateCount -= 1;
-    return;
-  }
-  if (!entries.length) return;
-  // Find the topmost entry with a synthetic state and mark it popped so its
+  // If no sentinel is armed (e.g. delayed popstate after programmatic close), ignore.
+  if (activeSentinelId === null) return;
+  // If history is still positioned on our active sentinel, nothing was popped.
+  if (getCurrentHistoryBackTop() === activeSentinelId) return;
+
+  // Browser Back popped our sentinel; disarm before running handlers so
   // unregister() does not trigger an extra history.back().
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const entry = entries[i]!;
-    if (entry.stateId !== null && !entry.poppedByBack) {
-      entry.poppedByBack = true;
-      break;
-    }
-  }
+  activeSentinelId = null;
   runBackHandlers();
+
+  // If nested dynamic overlays remain open, re-arm a fresh sentinel for the next Back.
+  if (hasDynamicMobileWebHandlers()) {
+    armMobileWebSentinel();
+  } else {
+    maybeDetachPopstateListener();
+  }
 }
 
 function ensurePopstateListener(): void {
@@ -73,50 +110,44 @@ function ensurePopstateListener(): void {
 
 function maybeDetachPopstateListener(): void {
   if (!popstateAttached || typeof window === 'undefined') return;
-  if (entries.some((e) => e.stateId !== null)) return;
+  if (activeSentinelId !== null || hasDynamicMobileWebHandlers()) return;
   window.removeEventListener('popstate', onWindowPopState);
   popstateAttached = false;
 }
 
-export function registerBackHandler(handler: BackHandler): () => void {
-  let stateId: number | null = null;
-  if (isMobileWebViewport() && typeof window.history.pushState === 'function') {
-    // A new synthetic state is being pushed; any pending programmatic pop
-    // from a previously closed overlay can no longer match the new top.
-    suppressPopstateCount = 0;
-    stateId = nextSyntheticId++;
-    const prevState =
-      window.history.state && typeof window.history.state === 'object'
-        ? (window.history.state as Record<string, unknown>)
-        : {};
-    try {
-      window.history.pushState({ ...prevState, __qspaceBackTop: stateId }, '');
-      ensurePopstateListener();
-    } catch {
-      stateId = null;
-    }
-  }
-
-  const entry: HandlerEntry = { handler, stateId, poppedByBack: false };
+export function registerBackHandler(
+  handler: BackHandler,
+  options: RegisterBackHandlerOptions = {},
+): () => void {
+  const mobileWebHistory = options.mobileWebHistory !== false && isMobileWebViewport();
+  const entry: HandlerEntry = { handler, mobileWebHistory };
   entries.push(entry);
+
+  if (mobileWebHistory) {
+    armMobileWebSentinel();
+  }
 
   return () => {
     const index = entries.lastIndexOf(entry);
     if (index >= 0) entries.splice(index, 1);
 
-    if (
-      entry.stateId !== null
-      && !entry.poppedByBack
-      && getCurrentHistoryBackTop() === entry.stateId
-      && typeof window.history.back === 'function'
-    ) {
-      suppressPopstateCount += 1;
-      window.history.back();
-      setTimeout(() => {
-        if (suppressPopstateCount > 0) suppressPopstateCount -= 1;
-      }, 50);
+    if (entry.mobileWebHistory && !hasDynamicMobileWebHandlers() && activeSentinelId !== null) {
+      const sentinelToPop = activeSentinelId;
+      activeSentinelId = null;
+      maybeDetachPopstateListener();
+      // Defer history.back() by a microtask so a synchronous close-A + open-B
+      // transition reuses the stack without an unnecessary back/push pair.
+      queueMicrotask(() => {
+        if (
+          activeSentinelId === null
+          && !hasDynamicMobileWebHandlers()
+          && getCurrentHistoryBackTop() === sentinelToPop
+          && typeof window.history.back === 'function'
+        ) {
+          window.history.back();
+        }
+      });
     }
-    maybeDetachPopstateListener();
   };
 }
 
@@ -131,12 +162,13 @@ export function runBackHandlers(): boolean {
 /**
  * Registers `handler` while the calling component is on screen: mounted, and
  * in tab mode also not asleep in a background tab - a hidden page must not
- * answer the system Back.
+ * answer the system Back. Base mounted handlers do not push Mobile Web
+ * synthetic history entries so normal browser Back navigation stays intact.
  */
 export function useBackHandler(handler: BackHandler): void {
   let unregister: (() => void) | null = null;
   useViewActivity({
-    onShow: () => { unregister = registerBackHandler(handler); },
+    onShow: () => { unregister = registerBackHandler(handler, { mobileWebHistory: false }); },
     onHide: () => { unregister?.(); unregister = null; },
   });
 }

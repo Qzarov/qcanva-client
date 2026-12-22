@@ -100,34 +100,60 @@ describe('Wave 4 Round 2: Context Sheet stability, Mobile Web popstate LIFO, Set
     expect(wrapper.emitted('close')).toBeUndefined();
   });
 
-  it('useBackHandler on Mobile Web pushes synthetic history state and invokes LIFO handler on popstate', () => {
-    const pushSpy = vi.spyOn(window.history, 'pushState');
-    const backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+  it('useBackHandler on Mobile Web uses single sentinel for nested overlays, ignores delayed programmatic popstate, and skips base handlers', async () => {
+    let currentState: Record<string, unknown> | null = { current: '/files/Alpha' };
+    const pushSpy = vi.spyOn(window.history, 'pushState').mockImplementation((state) => {
+      currentState = (state ?? null) as Record<string, unknown> | null;
+    });
+    const stateGetter = vi.spyOn(window.history, 'state', 'get').mockImplementation(() => currentState);
+    const backSpy = vi.spyOn(window.history, 'back').mockImplementation(() => {
+      currentState = { current: '/files/Alpha' };
+    });
 
+    // Base handler with mobileWebHistory: false must NOT push synthetic state
+    const baseHandler = vi.fn(() => false);
+    const unregBase = registerBackHandler(baseHandler, { mobileWebHistory: false });
+    expect(pushSpy).not.toHaveBeenCalled();
+
+    // Open drawer A + nested modal B -> single sentinel pushed (no orphan entries on non-LIFO close)
     const drawerOpen = ref(true);
-    const unregister = registerBackHandler(() => {
+    const modalOpen = ref(true);
+    const unregDrawer = registerBackHandler(() => {
       if (!drawerOpen.value) return false;
       drawerOpen.value = false;
       return true;
     });
-
+    const unregModal = registerBackHandler(() => {
+      if (!modalOpen.value) return false;
+      modalOpen.value = false;
+      return true;
+    });
     expect(pushSpy).toHaveBeenCalledTimes(1);
-    const pushedState = pushSpy.mock.calls[0]?.[0] as { __qspaceBackTop?: number };
-    expect(typeof pushedState.__qspaceBackTop).toBe('number');
+    expect(typeof currentState?.__qspaceBackTop).toBe('number');
+    expect(currentState?.current).toBe('/files/Alpha');
 
-    // Simulate browser Back -> popstate closes drawer without calling history.back() again on unregister
+    // Simulate browser Back -> pops sentinel, closes modal B (LIFO), and re-arms sentinel for drawer A
+    currentState = { current: '/files/Alpha' };
     window.dispatchEvent(new PopStateEvent('popstate'));
-    expect(drawerOpen.value).toBe(false);
-    unregister();
+    expect(modalOpen.value).toBe(false);
+    expect(drawerOpen.value).toBe(true);
+    unregModal();
     expect(backSpy).not.toHaveBeenCalled();
-
-    // Programmatic close while synthetic state is still on top pops synthetic state cleanly
-    const unregister2 = registerBackHandler(() => true);
     expect(pushSpy).toHaveBeenCalledTimes(2);
-    unregister2();
+
+    // Programmatic close of drawer A pops sentinel in microtask; delayed popstate must NOT invoke baseHandler
+    drawerOpen.value = false;
+    unregDrawer();
+    await Promise.resolve();
     expect(backSpy).toHaveBeenCalledTimes(1);
 
+    // Delayed async popstate arrives after programmatic close -> must be completely ignored
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    expect(baseHandler).not.toHaveBeenCalled();
+
+    unregBase();
     pushSpy.mockRestore();
+    stateGetter.mockRestore();
     backSpy.mockRestore();
   });
 
