@@ -2,13 +2,32 @@ import { request } from './client';
 import type { HubBody, HubResponse, HubSchema } from './hub-types';
 
 /**
- * «Добавить к себе» (`T-041`, sub-wave 2A): live references to someone else's objects
- * («Поделились со мной» + the user's own albums), never a copy. Only called when
- * `isSharedMountsEnabled()` (`src/sharing/sharedMountsFlag.ts`).
+ * «Добавить к себе» (`T-041`, sub-wave 2A) and incoming share invite quarantine (`T-054`):
+ * live references to someone else's objects («Поделились со мной» + the user's own albums),
+ * never a copy.
  */
 
-export type IncomingShareItem = HubSchema<'IncomingShareItemDto'>;
-export type IncomingSharesResponse = HubResponse<'/api/shares/incoming', 'get'>;
+export type IncomingShareOwner = HubSchema<'IncomingShareOwnerDto'> & {
+  handle?: string | null;
+  telegramUsername?: string | null;
+  isContact?: boolean;
+};
+
+export type IncomingShareItem = Omit<HubSchema<'IncomingShareItemDto'>, 'owner'> & {
+  owner: IncomingShareOwner;
+  acceptanceStatus?: 'pending' | 'accepted' | 'declined';
+};
+
+export type ShareMountTargetType = IncomingShareItem['targetType'];
+
+export type IncomingSharesResponse = Omit<HubResponse<'/api/shares/incoming', 'get'>, 'items' | 'pendingItems'> & {
+  items: IncomingShareItem[];
+  pendingItems?: IncomingShareItem[];
+};
+
+export type RespondIncomingBody = HubBody<'/api/shares/incoming/respond', 'post'>;
+export type RespondIncomingResponse = HubResponse<'/api/shares/incoming/respond', 'post'>;
+
 export type ShareViewerState = HubResponse<'/api/shares/save-state', 'get'>;
 export type MountSaveResult = HubResponse<'/api/shares/mounts', 'post'>;
 export type MountAlbumsResult = HubResponse<'/api/shares/mounts/{mountId}/albums', 'put'>;
@@ -16,7 +35,7 @@ export type CreateMountBody = Partial<HubBody<'/api/shares/mounts', 'post'>>;
 export type MountTokenBody = Partial<HubBody<'/api/s/{token}/mount', 'post'>>;
 export type UpdateMountAlbumsBody = Partial<HubBody<'/api/shares/mounts/{mountId}/albums', 'put'>>;
 export type ShareTargetKind = ShareViewerStateQuery['targetType'];
-type ShareViewerStateQuery = { targetType: IncomingShareItem['targetType']; targetId: string };
+type ShareViewerStateQuery = { targetType: ShareMountTargetType; targetId: string };
 
 const json = (method: string, body?: unknown): RequestInit => ({
   method,
@@ -24,8 +43,12 @@ const json = (method: string, body?: unknown): RequestInit => ({
 });
 
 export const sharedMountsApi = {
-  /** «Поделились со мной»: live grants plus saved links, with the user's albums per item. */
+  /** «Поделились со мной»: live grants plus saved links, with pending invites separated when enabled. */
   incoming: () => request<IncomingSharesResponse>('/shares/incoming'),
+
+  /** Accept (optionally into albums) or decline a pending incoming share invite. */
+  respondToIncoming: (body: RespondIncomingBody) =>
+    request<RespondIncomingResponse>('/shares/incoming/respond', json('POST', body)),
 
   /** Saved state for a non-owner on a direct route (`/docs/:id`, `/templates/:id`, ...). */
   saveState: (query: ShareViewerStateQuery) => {

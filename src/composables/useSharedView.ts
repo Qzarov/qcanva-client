@@ -8,13 +8,14 @@ import type { SpaceFeedType } from '../api/spaces';
  * the rest order the cards inside each group. Kept in `localStorage`.
  */
 export type SharedSortKey = 'album' | 'owner' | 'role' | 'type' | 'date';
-export type SharedBadgeKey = SharedSortKey;
+export type SharedBadgeKey = SharedSortKey | 'size';
 export type SharedDir = 'asc' | 'desc';
 
 export const SHARED_NO_ALBUM = '__none__';
 const CLOSED_GROUP = '__closed__';
 
 export const SHARED_SORT_KEYS: readonly SharedSortKey[] = ['album', 'owner', 'role', 'type', 'date'];
+export const SHARED_BADGE_KEYS: readonly SharedBadgeKey[] = ['album', 'owner', 'role', 'type', 'date', 'size'];
 
 export interface SharedViewState {
   sort: SharedSortKey[];
@@ -213,6 +214,7 @@ export function suppressedBadges(state: SharedViewState): SharedBadgeKey[] {
 }
 
 const isKey = (value: unknown): value is SharedSortKey => typeof value === 'string' && (SHARED_SORT_KEYS as readonly string[]).includes(value);
+const isBadgeKey = (value: unknown): value is SharedBadgeKey => typeof value === 'string' && (SHARED_BADGE_KEYS as readonly string[]).includes(value);
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
 
 export function parseSharedView(raw: string | null): SharedViewState {
@@ -226,7 +228,7 @@ export function parseSharedView(raw: string | null): SharedViewState {
         if (isKey(key) && (dir === 'asc' || dir === 'desc')) base.dirs[key] = dir;
       }
     }
-    if (Array.isArray(data.badges)) base.badges = [...new Set(data.badges.filter(isKey))];
+    if (Array.isArray(data.badges)) base.badges = [...new Set(data.badges.filter(isBadgeKey))];
     const filters = (data.filters ?? {}) as Partial<Record<string, unknown>>;
     base.filters = { types: strings(filters.types) as SpaceFeedType[], albums: strings(filters.albums), owners: strings(filters.owners) };
   } catch {
@@ -264,12 +266,14 @@ export function useSharedView() {
     state,
     setSort: (keys: string[]) => { state.sort = [...new Set(keys.filter(isKey))]; },
     toggleDir: (key: string) => { if (isKey(key)) state.dirs[key] = dirOf(state, key) === 'asc' ? 'desc' : 'asc'; },
-    toggleBadge: (key: string) => { if (isKey(key)) state.badges = toggled(state.badges, key); },
+    toggleBadge: (key: string) => { if (isBadgeKey(key)) state.badges = toggled(state.badges, key); },
     toggleType: (type: SpaceFeedType) => { state.filters.types = toggled(state.filters.types, type); },
     toggleAlbum: (id: string) => { state.filters.albums = toggled(state.filters.albums, id); },
     toggleOwner: (id: string) => { state.filters.owners = toggled(state.filters.owners, id); },
     /** One album as the only filter (a chip on a card). */
     quickFilterAlbum: (id: string) => { state.filters.albums = state.filters.albums.length === 1 && state.filters.albums[0] === id ? [] : [id]; },
+    /** One owner as the only filter (from AuthorContactPopover). */
+    quickFilterOwner: (id: string) => { state.filters.owners = state.filters.owners.length === 1 && state.filters.owners[0] === id ? [] : [id]; },
     resetFilters: () => { state.filters = { types: [], albums: [], owners: [] }; },
     resetSort: () => { state.sort = defaultSharedView().sort; state.dirs = {}; },
   };

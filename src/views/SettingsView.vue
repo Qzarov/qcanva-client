@@ -5,6 +5,7 @@
         <ArrowLeft :size="18" aria-hidden="true" />
       </router-link>
       <h1>{{ t('settings') }}</h1>
+      <NotificationBell />
       <AccountMenu glass :show-plugins="false" class="settings-account" />
     </header>
 
@@ -34,10 +35,94 @@
             <div class="settings-account-row">
               <span class="settings-avatar" aria-hidden="true">{{ avatarLabel }}</span>
               <div class="settings-account-text">
-                <strong>{{ user?.name || user?.email || '—' }}</strong>
-                <span v-if="user?.email && user.email !== user?.name">{{ user.email }}</span>
+                <strong>{{ userDisplayName }}</strong>
+                <span v-if="userSubtitle">{{ userSubtitle }}</span>
               </div>
             </div>
+
+            <form
+              v-if="handlesEnabled"
+              class="settings-handle-block"
+              data-settings-handle-form
+              @submit.prevent="saveHandle"
+            >
+              <label class="settings-row-label" for="settings-handle-input">{{ t('settingsHandleLabel') }}</label>
+              <div class="settings-handle-row">
+                <div class="settings-handle-input-wrap">
+                  <span class="settings-handle-at" aria-hidden="true">@</span>
+                  <input
+                    id="settings-handle-input"
+                    v-model.trim="handleDraft"
+                    type="text"
+                    class="settings-handle-input"
+                    autocomplete="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    maxlength="32"
+                    :placeholder="t('settingsHandlePlaceholder')"
+                    :disabled="handleSaving"
+                    data-settings-handle-input
+                    @input="handleError = ''; handleSaved = false"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  class="btn-primary btn-sm"
+                  :disabled="handleSaving || !handleDirty"
+                  data-settings-handle-save
+                >{{ t('settingsSave') }}</button>
+              </div>
+              <p v-if="handleError" class="settings-inline-error" role="alert" data-settings-handle-error>{{ handleError }}</p>
+              <p v-else-if="handleSaved" class="settings-saved" role="status" data-settings-handle-saved>{{ t('settingsHandleSaved') }}</p>
+              <p v-else class="settings-hint">{{ t('settingsHandleHint') }}</p>
+            </form>
+
+            <div v-if="handlesEnabled" class="settings-tg-bot" data-settings-tg-bot>
+              <div class="settings-tg-bot-row">
+                <label class="settings-tg-toggle-label">
+                  <input
+                    type="checkbox"
+                    role="switch"
+                    class="settings-tg-switch"
+                    :checked="tgBotEnabled"
+                    :aria-checked="tgBotEnabled"
+                    :disabled="tgBotBusy"
+                    data-settings-tg-toggle
+                    @change="onToggleTelegramBot(($event.target as HTMLInputElement).checked)"
+                  />
+                  <span>{{ t('settingsTelegramBotTitle') }}</span>
+                </label>
+                <button
+                  type="button"
+                  class="settings-tg-configure"
+                  :aria-expanded="tgBotConfigOpen"
+                  data-settings-tg-configure
+                  @click="tgBotConfigOpen = !tgBotConfigOpen"
+                >
+                  <span>{{ t('settingsTelegramBotConfigure') }}</span>
+                  <ChevronRight :size="14" class="settings-tg-chevron" :class="{ 'is-open': tgBotConfigOpen }" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div v-if="tgBotConfigOpen" class="settings-tg-bot-panel" data-settings-tg-panel>
+                <p class="settings-hint">
+                  <span v-if="tgUsername">@{{ tgUsername }} · </span>
+                  <span>{{ tgBotLinked ? t('settingsTelegramBotLinked') : t('settingsTelegramBotNotLinked') }}</span>
+                </p>
+                <div class="settings-tg-bot-actions">
+                  <button
+                    type="button"
+                    class="btn-primary btn-sm"
+                    :disabled="tgBotBusy"
+                    data-settings-tg-connect
+                    @click="connectTelegramBot"
+                  >{{ t('settingsTelegramBotConnect') }}</button>
+                </div>
+                <p v-if="tgDeepLinkHint" class="settings-hint" role="status" data-settings-tg-link-hint>{{ tgDeepLinkHint }}</p>
+                <p v-if="tgBotError" class="settings-inline-error" role="alert">{{ tgBotError }}</p>
+              </div>
+            </div>
+
             <TelegramAuth mode="link" />
           </UiCard>
           <UiCard as="section" class="settings-card">
@@ -142,12 +227,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch, type Component } from 'vue';
+import { computed, onMounted, ref, watch, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowLeft, Contact, CreditCard, FileCode2, KeyRound, MonitorSmartphone, SlidersHorizontal, Tags } from '@lucide/vue';
+import { ArrowLeft, ChevronRight, Contact, CreditCard, FileCode2, KeyRound, MonitorSmartphone, SlidersHorizontal, Tags } from '@lucide/vue';
 import DriveDevicesView from './DriveDevicesView.vue';
 import TelegramAuth from '../components/TelegramAuth.vue';
 import AccountMenu from '../components/AccountMenu.vue';
+import NotificationBell from '../components/notifications/NotificationBell.vue';
 import ThemePalettePicker from '../components/ThemePalettePicker.vue';
 import ThemeSelector from '../components/ThemeSelector.vue';
 import HubOverrideField from '../components/HubOverrideField.vue';
@@ -156,9 +242,12 @@ import PlanSettingsPanel from '../components/settings/PlanSettingsPanel.vue';
 import TagsSettingsPanel from '../components/settings/TagsSettingsPanel.vue';
 import ContactsSettingsPanel from '../components/settings/ContactsSettingsPanel.vue';
 import UiCard from '../components/ui/UiCard.vue';
-import { getCurrentUser, htmlDocuments } from '../api/client';
+import { ApiError, getCurrentUser, htmlDocuments } from '../api/client';
+import { notificationsApi } from '../api/notifications';
 import { isHubOverrideAllowed } from '../api/hubOverride';
 import { useI18n, type UiLocale } from '../composables/useI18n';
+import { formatDisplayName, isSafeTelegramDeepLink, normalizeHandleTag, visibleEmail } from '../notifications/handleDisplay';
+import { isNotificationsAndHandlesEnabled } from '../notifications/notificationsFlag';
 import { isMultiThemesEnabled } from '../theme/flag';
 
 type SectionKey = 'general' | 'plan' | 'tags' | 'contacts' | 'devices' | 'mcp' | 'html';
@@ -181,6 +270,7 @@ const LANGUAGES: { value: UiLocale; label: string }[] = [
 
 const { t, locale, setLocale } = useI18n();
 const multiThemesEnabled = computed(() => isMultiThemesEnabled());
+const handlesEnabled = computed(() => isNotificationsAndHandlesEnabled());
 const route = useRoute();
 const router = useRouter();
 
@@ -194,7 +284,123 @@ const select = (key: SectionKey) => {
 };
 
 const user = getCurrentUser() as { name?: string; email?: string } | null;
-const avatarLabel = computed(() => (user?.name || user?.email || '?').trim().charAt(0).toUpperCase());
+const savedHandle = ref<string | null>(null);
+const handleDraft = ref('');
+const handleSaving = ref(false);
+const handleSaved = ref(false);
+const handleError = ref('');
+const tgUsername = ref<string | null>(null);
+const tgBotLinked = ref(false);
+const tgBotEnabled = ref(false);
+const tgBotBusy = ref(false);
+const tgBotConfigOpen = ref(false);
+const tgBotError = ref('');
+const tgDeepLinkHint = ref('');
+
+const HANDLE_RE = /^[a-z0-9_]{3,32}$/;
+
+const userDisplayName = computed(() => {
+  if (!handlesEnabled.value) return user?.name || visibleEmail(user?.email) || '—';
+  return formatDisplayName(
+    { name: user?.name, email: user?.email, handle: savedHandle.value, telegramUsername: tgUsername.value },
+    '—',
+  );
+});
+const userSubtitle = computed(() => {
+  const mail = visibleEmail(user?.email);
+  if (!handlesEnabled.value) return mail && mail !== userDisplayName.value ? mail : null;
+  if (mail && mail !== userDisplayName.value) return mail;
+  const tag = normalizeHandleTag(savedHandle.value) ?? normalizeHandleTag(tgUsername.value);
+  return tag && tag !== userDisplayName.value ? tag : null;
+});
+const avatarLabel = computed(() => (userDisplayName.value || '?').trim().charAt(0).toUpperCase());
+
+const normalizedDraft = computed(() => handleDraft.value.trim().replace(/^@+/, '').toLowerCase());
+const handleDirty = computed(() => (normalizedDraft.value || null) !== (savedHandle.value || null));
+
+async function loadHandleSettings() {
+  if (!handlesEnabled.value) return;
+  try {
+    const info = await notificationsApi.getMyHandle();
+    savedHandle.value = info.handle ?? null;
+    handleDraft.value = info.handle ?? '';
+    tgUsername.value = info.telegramUsername ?? null;
+    tgBotLinked.value = Boolean(info.telegramBotLinked);
+    tgBotEnabled.value = Boolean(info.telegramBotNotifications);
+  } catch {
+    // Keep defaults if hub doesn't support handle endpoint yet.
+  }
+}
+
+async function saveHandle() {
+  if (handleSaving.value) return;
+  const next = normalizedDraft.value;
+  if (next && !HANDLE_RE.test(next)) {
+    handleError.value = t('settingsHandleInvalid');
+    return;
+  }
+  handleSaving.value = true;
+  handleError.value = '';
+  handleSaved.value = false;
+  try {
+    const updated = await notificationsApi.updateMyHandle(next || null);
+    savedHandle.value = updated.handle ?? null;
+    handleDraft.value = updated.handle ?? '';
+    handleSaved.value = true;
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 409 || /taken|exists/i.test(err.message))) {
+      handleError.value = t('settingsHandleTaken');
+    } else if (err instanceof ApiError && err.status === 400) {
+      handleError.value = t('settingsHandleInvalid');
+    } else {
+      handleError.value = t('settingsHandleSaveFailed');
+    }
+  } finally {
+    handleSaving.value = false;
+  }
+}
+
+async function onToggleTelegramBot(enabled: boolean) {
+  if (tgBotBusy.value) return;
+  tgBotBusy.value = true;
+  tgBotError.value = '';
+  try {
+    const res = await notificationsApi.updateTelegramSettings({ enabled });
+    tgBotEnabled.value = Boolean(res.enabled);
+    tgBotLinked.value = Boolean(res.linked);
+    if (enabled && !res.linked) {
+      tgBotConfigOpen.value = true;
+    }
+  } catch {
+    tgBotError.value = t('settingsTelegramBotFailed');
+  } finally {
+    tgBotBusy.value = false;
+  }
+}
+
+async function connectTelegramBot() {
+  if (tgBotBusy.value) return;
+  tgBotBusy.value = true;
+  tgBotError.value = '';
+  tgDeepLinkHint.value = '';
+  try {
+    const res = await notificationsApi.createTelegramLinkToken();
+    if (isSafeTelegramDeepLink(res.deepLink)) {
+      window.open(res.deepLink!, '_blank', 'noopener,noreferrer');
+      tgDeepLinkHint.value = t('settingsTelegramBotOpenHint');
+    } else {
+      tgBotError.value = t('settingsTelegramBotFailed');
+    }
+  } catch {
+    tgBotError.value = t('settingsTelegramBotFailed');
+  } finally {
+    tgBotBusy.value = false;
+  }
+}
+
+onMounted(() => {
+  void loadHandleSettings();
+});
 
 const model = ref('');
 const openRouterKey = ref('');
@@ -349,7 +555,123 @@ watch(section, (value) => {
   box-shadow: var(--ui-glass-accent-glow);
 }
 .settings-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
-.settings-saved { color: var(--ui-glass-accent-text); font-size: 13px; }
+.settings-saved { color: var(--ui-glass-accent-text); font-size: 13px; margin: 0; }
+.settings-hint { margin: 0; color: var(--ui-text-muted); font-size: 12.5px; line-height: 1.45; }
+.settings-inline-error { margin: 0; color: var(--ui-danger-foreground); font-size: 12.5px; }
+.settings-handle-block {
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ui-card-border, var(--ui-border));
+}
+.settings-handle-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.settings-handle-row .btn-primary,
+.settings-tg-bot-actions .btn-primary {
+  width: auto;
+  flex: none;
+  white-space: nowrap;
+}
+.settings-handle-input-wrap {
+  flex: 1 1 160px;
+  min-width: 160px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-subtle);
+}
+.settings-handle-input-wrap:focus-within {
+  border-color: var(--ui-glass-accent-border);
+  outline: 2px solid color-mix(in srgb, var(--ui-focus) 32%, transparent);
+}
+.settings-handle-at {
+  color: var(--ui-text-muted);
+  font-weight: 600;
+  user-select: none;
+}
+.settings-handle-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 13.5px;
+  outline: none;
+}
+.settings-tg-bot {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ui-card-border, var(--ui-border));
+}
+.settings-tg-bot-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.settings-tg-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ui-text);
+  cursor: pointer;
+}
+.settings-tg-switch {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ui-brand);
+  cursor: pointer;
+}
+.settings-tg-configure {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.settings-tg-configure:hover {
+  background: var(--ui-glass-btn-bg);
+  color: var(--ui-text);
+}
+.settings-tg-chevron {
+  transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.settings-tg-chevron.is-open {
+  transform: rotate(90deg);
+}
+.settings-tg-bot-panel {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--ui-card-border, var(--ui-border));
+  background: var(--ui-surface-subtle);
+}
+.settings-tg-bot-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 
 @media (max-width: 760px) {
   .settings-back { min-width: 44px; min-height: 44px; }
@@ -374,5 +696,9 @@ watch(section, (value) => {
   .settings-nav-short { display: inline; white-space: nowrap; }
   .settings-card { padding: 16px; }
   .settings-intro h2 { font-size: 20px; }
+  .settings-handle-input-wrap { height: 44px; }
+  .settings-handle-input { font-size: 16px; }
+  .settings-handle-row .btn-primary,
+  .settings-tg-bot-actions .btn-primary { width: auto; min-height: 44px; }
 }
 </style>

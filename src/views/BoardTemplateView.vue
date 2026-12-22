@@ -66,6 +66,7 @@ import type { BoardOperation, BoardParticipant } from '../boards/types';
 import BoardEditor from '../components/board/BoardEditor.vue';
 import UnifiedSharePanel from '../components/UnifiedSharePanel.vue';
 import type { ShareStateDto } from '../api/shares';
+import { visibleEmail } from '../notifications/handleDisplay';
 import AccountMenu from '../components/AccountMenu.vue';
 import { useBoardSocket } from '../composables/useBoardSocket';
 import { useResourceBackTarget } from '../composables/useResourceBackTarget';
@@ -248,7 +249,7 @@ async function loadParticipants(loadingBoardId = boardId.value) {
 function handleUnifiedShareChanged(nextState: ShareStateDto) {
   permissions.value = nextState.grants.map((g) => ({
     userId: g.userId,
-    email: g.email,
+    email: visibleEmail(g.email) ?? undefined,
     name: g.name || '',
     role: g.role === 'editor' ? 'edit' : 'read',
   }));

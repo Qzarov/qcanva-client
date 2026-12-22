@@ -16,4 +16,5 @@ ext {
     // Q Space storage node: JNA for the UniFFI bindings, WorkManager for the watchdog.
     jnaVersion = '5.17.0'
     androidxWorkVersion = '2.11.0'
+    firebaseMessagingVersion = '24.1.1'
 }

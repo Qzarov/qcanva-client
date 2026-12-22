@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.content.res.Configuration;
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
+import pro.qzarov.qcanva.notifications.QSpaceNotificationsPlugin;
 import pro.qzarov.qcanva.qspace.QSpaceAgentPlugin;
 import pro.qzarov.qcanva.shell.QSpaceShellPlugin;
 import pro.qzarov.qcanva.upload.NativeUploadPlugin;
@@ -16,6 +17,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(QSpaceAgentPlugin.class);
         registerPlugin(NativeUploadPlugin.class);
         registerPlugin(QSpaceShellPlugin.class);
+        registerPlugin(QSpaceNotificationsPlugin.class);
         super.onCreate(savedInstanceState);
         boolean systemLightMode =
             (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
