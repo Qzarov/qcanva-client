@@ -973,6 +973,9 @@ const pendingScrollKey = ref<string | null>(null);
 /** Container-scoped smooth scroll to a tree row — NEVER calls element.scrollIntoView() which can scroll outer window (#13). */
 function scrollRowIntoView(targetKey: string | null): boolean {
   if (!targetKey) return false;
+  if (typeof window !== 'undefined' && window.innerWidth <= 960 && !props.mobileOpen) {
+    return false;
+  }
   const container = scrollContainerRef.value;
   if (!container) {
     pendingScrollKey.value = targetKey;

@@ -187,4 +187,21 @@ function onCardDragEnd() {
 .board-column__add-document { display:inline-flex; align-items:center; gap:5px; flex:none; }
 .board-column__add-card { margin-top:2px; padding:9px; border:0; border-radius:8px; background:transparent; color:var(--ui-text-secondary); text-align:left; cursor:pointer; }
 .board-column__add-card:hover { background:var(--ui-surface-subtle); color:var(--ui-text); }
+@media (max-width: 768px), (pointer: coarse) {
+  .board-column__header {
+    gap: 4px;
+  }
+  .board-column__drag,
+  .board-column__delete {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 999px;
+  }
+}
 </style>
