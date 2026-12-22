@@ -336,10 +336,12 @@ export const scenarios = [
     id: "SC-058",
     title: "Create Album from selected photos uses 'Создать и добавить' (0 'Понятно')",
     async run(ctx) {
-      await navigateMobile(ctx, "/media");
-      const photoTab = ctx.page.locator("button:has-text('Фото')").first();
-      if (await photoTab.isVisible().catch(() => false)) { await photoTab.tap(); await ctx.page.waitForTimeout(300); }
-      await navigateMobile(ctx, "/media");
+      const sb = await openGallerySidebar(ctx);
+      const libBtn = sb.locator("[data-gallery-section='library'], button:has-text('Фото')").first();
+      await libBtn.waitFor({ state: "visible", timeout: 5000 });
+      await libBtn.tap();
+      await closeDrawerIfOpen(ctx.page);
+      await ctx.page.waitForTimeout(500);
       const tile = ctx.page.locator(PHOTO_TILE_SEL).first();
       await tile.waitFor({ state: "visible", timeout: 6000 });
       await touchLongPressTile(ctx, tile, 480);

@@ -5,7 +5,7 @@
 import { assertMobileInvariants, touchSwipe } from "../oracles.mjs";
 
 const MORE_BTN_SEL = ".card-manage, .subfolder-card-menu, .exp-row-more-btn";
-const SHEET_SEL = ".ui-modal, [role='dialog']:not(.dashboard-sidebar):visible";
+const SHEET_SEL = ".ui-modal:visible, .usp-panel:visible, [role='dialog']:not(.dashboard-sidebar):visible";
 const SHARE_PANEL_SEL = '[data-testid="unified-share-panel"]';
 const MAIN_AREA_SEL = ".dashboard-main, main, .dashboard-shell";
 const COPY_BTN_SEL = '[data-testid="usp-copy-hub-btn"], [data-testid="usp-copy-link-btn"], button:has-text("Скопировать")';

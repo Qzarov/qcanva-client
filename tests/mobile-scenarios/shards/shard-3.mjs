@@ -326,7 +326,7 @@ export const scenarios = [
       await more.waitFor({ state: "visible", timeout: 6000 });
       await more.tap();
       await ctx.page.waitForTimeout(250);
-      const shareOpt = ctx.page.getByText(/Поделиться/i).first();
+      const shareOpt = ctx.page.locator("[data-explorer-context-menu]").getByText(/Поделиться/i).first();
       await shareOpt.waitFor({ state: "visible", timeout: 5000 });
       await shareOpt.tap();
       await ctx.page.waitForTimeout(350);
