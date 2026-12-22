@@ -1,4 +1,5 @@
 import { ref } from 'vue';
+import { driveApi, type DriveLogoutImpact } from '../api/drive';
 import { isDesktop } from './bridge';
 import type { LocalNodeState } from './types';
 
@@ -47,6 +48,30 @@ export function useLogoutRequest() {
       try { p.proceed(); } finally { bypass = false; }
     },
   };
+}
+
+export const LOGOUT_IMPACT_TIMEOUT_MS = 3_000;
+
+/**
+ * What disconnecting this computer would cost, asked of the hub. Null when nothing is at risk, and also when
+ * the hub cannot say (old hub, feature off, error, no answer in time): the check never blocks signing out.
+ */
+export async function readLogoutImpact(nodeId: string | null, timeoutMs = LOGOUT_IMPACT_TIMEOUT_MS): Promise<DriveLogoutImpact | null> {
+  if (!nodeId) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const r = await Promise.race([
+      driveApi.getLogoutImpact(nodeId),
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); }),
+    ]);
+    const atRisk = r !== null && r.toZero.files + r.belowRequired.files > 0
+      && Array.isArray(r.toZero.sample) && Array.isArray(r.belowRequired.sample);
+    return atRisk ? r : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function __resetLogoutInterceptForTests(): void {

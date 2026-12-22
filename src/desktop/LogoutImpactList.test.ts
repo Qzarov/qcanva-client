@@ -1,0 +1,46 @@
+// @vitest-environment jsdom
+import { mount } from '@vue/test-utils';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { useI18n } from '../composables/useI18n';
+import type { DriveLogoutImpact } from '../api/drive';
+import LogoutImpactList from './LogoutImpactList.vue';
+
+const s = (n: number, name = `f${n}.jpg`) => ({ fileId: `id${n}`, name, path: `/Фото/${name}`, copiesAfter: 1, required: 2 });
+const empty = { files: 0, bytes: 0, sample: [] };
+const impact = (p: Partial<DriveLogoutImpact>): DriveLogoutImpact => ({ nodeId: 'n1', belowRequired: empty, toZero: empty, truncated: false, ...p });
+
+describe('LogoutImpactList', () => {
+  beforeEach(() => { useI18n().setLocale('ru'); });
+
+  it('lists the names, the total size and no codes', () => {
+    const w = mount(LogoutImpactList, { props: { impact: impact({ toZero: { files: 3, bytes: 3 * 1024 * 1024, sample: [s(1), s(2), s(3)] } }) } });
+    expect(w.findAll('[data-impact-file]').map((e) => e.find('[data-impact-name]').text())).toEqual(['f1.jpg', 'f2.jpg', 'f3.jpg']);
+    expect(w.get('[data-impact-group="zero"]').text()).toContain('3 МБ'.replace('МБ', 'MB'));
+    expect(w.find('[data-impact-group="below"]').exists()).toBe(false);
+    expect(w.find('[data-impact-more]').exists()).toBe(false);
+    expect(w.text()).not.toMatch(/toZero|belowRequired|copiesAfter|id1/);
+  });
+
+  it('a truncated answer says how many more there are', () => {
+    const w = mount(LogoutImpactList, { props: { impact: impact({ truncated: true, toZero: { files: 60, bytes: 10, sample: [s(1), s(2)] } }) } });
+    expect(w.get('[data-impact-more]').text()).toBe('и ещё 58');
+  });
+
+  it('below the required count shows how many copies stay', () => {
+    const w = mount(LogoutImpactList, { props: { impact: impact({ belowRequired: { files: 1, bytes: 1024, sample: [s(1)] } }) } });
+    expect(w.get('[data-impact-group="below"] [data-impact-file]').text()).toContain('копий: 1 из 2');
+  });
+
+  it('has qcLogoutLoses texts in ru and en', () => {
+    const { t, setLocale } = useI18n();
+    for (const key of ['qcLogoutLoses', 'qcLogoutLosesZero', 'qcLogoutLosesBelow', 'qcLogoutLosesMore', 'qcLogoutLosesCopies', 'qcLogoutLosesAnyway'] as const) {
+      setLocale('ru');
+      const ru = t(key);
+      setLocale('en');
+      const en = t(key);
+      expect(ru).not.toBe(key);
+      expect(en).not.toBe(key);
+      expect(ru).not.toBe(en);
+    }
+  });
+});

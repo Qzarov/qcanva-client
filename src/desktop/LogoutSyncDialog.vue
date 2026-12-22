@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue';
+import { nextTick, onMounted, ref, shallowRef } from 'vue';
+import type { DriveLogoutImpact } from '../api/drive';
 import UiModal from '../components/ui/UiModal.vue';
 import { useI18n } from '../composables/useI18n';
 import { bridge } from './bridge';
+import LogoutImpactList from './LogoutImpactList.vue';
+import { readLogoutImpact } from './logoutIntercept';
 import { useLocalNode } from './useLocalNode';
 import { useOnlyHereWarning } from './onlyHere';
 import { DesktopError } from './types';
@@ -16,6 +19,19 @@ const error = ref<string | null>(null);
 const keepBtn = ref<HTMLButtonElement | null>(null);
 const node = useLocalNode();
 const warn = useOnlyHereWarning(() => node.nodeId.value);
+const cancelBtn = ref<HTMLButtonElement | null>(null);
+// Files that would lose copies. While the hub is being asked, disconnecting waits.
+const impact = shallowRef<DriveLogoutImpact | null>(null);
+const impactChecking = ref(true);
+
+onMounted(async () => {
+  impact.value = await readLogoutImpact(node.nodeId.value);
+  impactChecking.value = false;
+  if (!impact.value) return;
+  await nextTick();
+  await nextTick();
+  cancelBtn.value?.focus();
+});
 
 async function stopAndSignOut() {
   if (busy.value) return;
@@ -31,7 +47,7 @@ async function stopAndSignOut() {
     busy.value = false;
     return;
   }
-  busy.value = false;
+  // `busy` stays on: the sign-out runs once, whatever is clicked while the dialog closes.
   emit('done');
 }
 
@@ -43,11 +59,22 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => keepBtn.valu
   <UiModal :label="t('dskLogoutTitle')" :dismissible="!busy" @close="emit('cancel')">
     <div class="dlg" data-logout-sync>
       <h2 class="dlg-h">{{ t('dskLogoutTitle') }}</h2>
-      <p class="dlg-t">{{ stopped ? t('dskLogoutTextStopped') : t('dskLogoutText') }}</p>
-      <p v-if="warn.risky()" class="warn" role="alert" data-logout-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
+      <LogoutImpactList v-if="impact" :impact="impact" />
+      <template v-else>
+        <p class="dlg-t">{{ stopped ? t('dskLogoutTextStopped') : t('dskLogoutText') }}</p>
+        <p v-if="warn.risky()" class="warn" role="alert" data-logout-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
+      </template>
       <p v-if="error" class="err" role="alert" data-logout-error>{{ error }}</p>
-      <div class="dlg-a">
-        <button type="button" class="btn primary" data-logout-stop :disabled="busy || warn.checking.value" :aria-busy="busy" @click="stopAndSignOut">
+      <!-- With files at risk «Cancel» comes first and has the focus; disconnecting comes last. -->
+      <div v-if="impact" class="dlg-a">
+        <button ref="cancelBtn" type="button" class="btn primary" data-logout-cancel :disabled="busy" @click="emit('cancel')">{{ t('qcConfirmCancel') }}</button>
+        <button type="button" class="btn" data-logout-keep :disabled="busy" @click="emit('done')">{{ t('dskLogoutKeep') }}</button>
+        <button type="button" class="btn danger" data-logout-anyway :disabled="busy" :aria-busy="busy" @click="stopAndSignOut">
+          {{ busy ? t('dskLogoutStopping') : t('qcLogoutLosesAnyway') }}
+        </button>
+      </div>
+      <div v-else class="dlg-a">
+        <button type="button" class="btn primary" data-logout-stop :disabled="busy || warn.checking.value || impactChecking" :aria-busy="busy" @click="stopAndSignOut">
           {{ busy ? t('dskLogoutStopping') : warn.risky() ? t('dskDisconnectAnyway') : t('dskLogoutStop') }}
         </button>
         <button ref="keepBtn" type="button" class="btn" data-logout-keep :disabled="busy" @click="emit('done')">{{ t('dskLogoutKeep') }}</button>
@@ -67,6 +94,7 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => keepBtn.valu
 .dlg-a .btn { width: 100%; }
 .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 14px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--ui-border); background: var(--ui-surface-subtle); color: var(--ui-text); font: inherit; font-size: 14px; cursor: pointer; }
 .btn.primary { background: var(--ui-glass-accent-bg, var(--ui-surface-subtle)); border-color: var(--ui-glass-accent-border, var(--ui-border)); color: var(--ui-glass-accent-text, var(--ui-text)); }
+.btn.danger { color: var(--ui-danger-foreground); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
 </style>
