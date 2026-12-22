@@ -1,4 +1,4 @@
-import { effectScope, ref, type EffectScope } from 'vue';
+import { effectScope, ref, watch, type EffectScope } from 'vue';
 import { useToast } from '../composables/useToast';
 import { useI18n } from '../composables/useI18n';
 import { canRelease } from '../storage-control/model';
@@ -42,8 +42,30 @@ export function holdStorage(): UseStorageControlReturn {
   return held!;
 }
 
+let stopRowWatch: (() => void) | null = null;
+
+/** Shows a question, and drops it again if its folder or album disappears (another device, a sign-out). */
+function setConfirm(c: FlowConfirm | null): void {
+  stopRowWatch?.();
+  stopRowWatch = null;
+  confirm.value = c;
+  if (!c || !holdScope) return;
+  stopRowWatch = holdScope.run(() => watch(
+    () => held?.rows.value.some((r) => r.id === c.rowId) ?? false,
+    (present) => {
+      if (present) return;
+      stopRowWatch?.();
+      stopRowWatch = null;
+      confirm.value = null;
+      releaseHold();
+    },
+  )) ?? null;
+}
+
 function releaseHold(): void {
   if (confirm.value || busy.value) return;
+  stopRowWatch?.();
+  stopRowWatch = null;
   holdScope?.stop();
   holdScope = null;
   held = null;
@@ -56,6 +78,10 @@ export function thisComputerPlaceId(
 ): string | null {
   if (nodeId && places.some((p) => p.id === nodeId)) return nodeId;
   return places.find((p) => p.isThisDevice)?.id ?? null;
+}
+
+function ownsService(): boolean {
+  return useLocalNode().ownership.value === 'own';
 }
 
 function currentThisId(sc: UseStorageControlReturn): string | null {
@@ -93,10 +119,10 @@ export function useStorageFlow() {
         if (err.code === 'unknown_copies' && !confirmed) {
           const row = sc.rows.value.find((r) => r.id === rowId);
           const place = sc.places.value.find((p) => p.id === placeId);
-          confirm.value = {
+          setConfirm({
             rowId, placeId, mode, kind: 'unknown', offline: [],
             subtitle: t('qcPopTitle').replace('{row}', row?.name ?? '').replace('{place}', place?.name ?? ''),
-          };
+          });
           return;
         }
         if (err.code === 'changed_elsewhere') void sc.refresh();
@@ -110,6 +136,8 @@ export function useStorageFlow() {
 
   /** The person turned the switch: `on` keeps the whole row here, `off` goes through `canRelease` first. */
   async function request(rowId: string, want: 'on' | 'off'): Promise<void> {
+    // The menu was drawn for an own service; it may have changed hands since.
+    if (!ownsService()) { say(t('qcOptNotOwn')); return; }
     const sc = holdStorage();
     const placeId = currentThisId(sc);
     const row = sc.rows.value.find((r) => r.id === rowId);
@@ -130,21 +158,22 @@ export function useStorageFlow() {
       releaseHold();
       return;
     }
-    confirm.value = {
+    setConfirm({
       rowId, placeId, mode: 'on_demand', kind: decision.ask, offline: decision.offline,
       subtitle: t('qcPopTitle').replace('{row}', row.name).replace('{place}', place.name),
-    };
+    });
   }
 
   function cancelConfirm(): void {
-    confirm.value = null;
+    setConfirm(null);
     releaseHold();
   }
 
   async function confirmGo(): Promise<void> {
     const c = confirm.value;
     if (!c) return;
-    confirm.value = null;
+    setConfirm(null);
+    if (!ownsService()) { say(t('qcOptNotOwn')); releaseHold(); return; }
     const sc = holdStorage();
     // `warn` is asked here and sent plain; `unknown` is the confirmed path of the hook.
     await apply(sc, c.rowId, c.placeId, c.mode, c.kind === 'unknown');
@@ -154,6 +183,8 @@ export function useStorageFlow() {
 }
 
 export function __resetStorageFlowForTests(): void {
+  stopRowWatch?.();
+  stopRowWatch = null;
   confirm.value = null;
   busy.value = false;
   holdScope?.stop();

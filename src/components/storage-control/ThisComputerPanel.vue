@@ -6,6 +6,7 @@ import { useI18n } from '../../composables/useI18n';
 import { bridge } from '../../desktop/bridge';
 import { useLocalNode } from '../../desktop/useLocalNode';
 import { formatBytes } from '../../utils/deviceStatus';
+import ConnectComputerDialog from '../../desktop/ConnectComputerDialog.vue';
 import CleanupMode from './CleanupMode.vue';
 import GuardStopNotice from './GuardStopNotice.vue';
 
@@ -29,6 +30,10 @@ const menuEl = ref<HTMLElement | null>(null);
 const cancelBtn = ref<HTMLButtonElement | null>(null);
 
 const state = node.state;
+/** Before the service has answered, `not_connected` is only the empty default and must not be shown as a fact. */
+const loaded = computed(() => node.infoLoaded?.value !== false);
+const notConnected = computed(() => state.value === 'not_connected' && loaded.value);
+const connectOpen = ref(false);
 const own = computed(() => node.ownership.value === 'own');
 const root = computed(() => node.info.value?.root ?? null);
 
@@ -52,7 +57,7 @@ const line = computed(() => {
   switch (state.value) {
     case 'agent_missing': return t('qcPcMissing');
     case 'agent_too_old': return t('qcPcOld');
-    case 'not_connected': return t('qcPcNotConnectedText');
+    case 'not_connected': return loaded.value ? t('qcPcNotConnectedText') : '';
     case 'wrong_account': return t('qcPcWrongText');
     case 'service_stopped': return t('qcPcServiceStopped');
     case 'offline': return t('qcPcOffline');
@@ -68,7 +73,7 @@ const line = computed(() => {
 });
 
 const heading = computed(() => {
-  if (state.value === 'not_connected') return t('qcPcNotConnected');
+  if (notConnected.value) return t('qcPcNotConnected');
   if (state.value === 'wrong_account') return t('qcPcWrong');
   return t('qcPcTitle');
 });
@@ -195,6 +200,9 @@ watch(() => node.info.value?.autostart, (v) => { if (autostart.value === null &&
       </div>
 
       <div class="pc-acts">
+        <button v-if="notConnected" type="button" class="btn primary" data-pc-connect @click="connectOpen = true">
+          {{ t('dskConnectThis') }}
+        </button>
         <button v-if="state === 'service_stopped'" type="button" class="btn primary" data-pc-start :disabled="busy" @click="startService">
           {{ t('qcPcStart') }}
         </button>
@@ -268,6 +276,8 @@ watch(() => node.info.value?.autostart, (v) => { if (autostart.value === null &&
     <CleanupMode part="switch" />
 
     <p v-if="error" class="pc-error" role="status" data-pc-error>{{ error }}</p>
+
+    <ConnectComputerDialog v-if="connectOpen" @close="connectOpen = false" />
 
     <UiModal v-if="disconnectOpen" :label="t('qcPcDisconnectTitle')" @close="closeDisconnect">
       <div class="dlg" data-pc-disconnect-dialog>

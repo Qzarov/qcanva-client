@@ -3,7 +3,7 @@ import { computed, defineComponent, h as vh, ref } from 'vue';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ desktop: true, flag: true, push: vi.fn(), setMode: vi.fn(), refresh: vi.fn() }));
+const h = vi.hoisted(() => ({ desktop: true, flag: true, push: vi.fn(), setMode: vi.fn(), refresh: vi.fn(), scCalls: vi.fn() }));
 const node = vi.hoisted(() => ({ current: null as any }));
 const store = vi.hoisted(() => ({ rows: null as any, places: null as any }));
 
@@ -18,7 +18,7 @@ vi.mock('../storage-control/useStorageControl', async (orig) => {
   const actual = await orig<typeof import('../storage-control/useStorageControl')>();
   return {
     ...actual,
-    useStorageControl: () => ({
+    useStorageControl: () => (h.scCalls(), {
       rows: computed(() => store.rows.value),
       places: computed(() => store.places.value),
       quota: ref(null), loading: ref(false), error: ref(null),
@@ -87,7 +87,7 @@ describe('DesktopStorageMenuItem', () => {
     h.flag = true;
     h.setMode.mockResolvedValue({ undo: vi.fn() });
     node.current = {
-      state: ref('synced'), ownership: ref('own'), nodeId: ref('n1'), features: ref(['subscriptions']),
+      state: ref('synced'), infoLoaded: ref(true), ownership: ref('own'), nodeId: ref('n1'), features: ref(['subscriptions']),
       info: ref({ node_id: 'n1' }), disk: ref({ total: 500 * GB, free: 100 * GB }), refresh: h.refresh,
     };
     store.places = ref([
@@ -149,6 +149,19 @@ describe('DesktopStorageMenuItem', () => {
 
     it('is hidden for a folder the map does not know', async () => {
       expect(box((await mountItem(folder('nope'))).w).exists()).toBe(false);
+    });
+
+    it.each([
+      ['a file', { items: [{ key: 'drive-file:x1', id: 'x1', kind: 'drive-file' }] }],
+      ['a Yandex Disk folder', { items: [{ key: 'yandex-folder:/D', id: '/D', kind: 'yandex-dir' }] }],
+      ['an empty place', { items: [] }],
+      ['no items at all', {}],
+      ['a multiple selection', { items: [{ key: 'folder:f1', id: 'f1', kind: 'folder' }, { key: 'folder:f2', id: 'f2', kind: 'folder' }] }],
+    ])('does not even load the item or ask for storage data for %s', async (_n, props) => {
+      const { w } = await mountItem(props);
+      expect(box(w).exists()).toBe(false);
+      expect(h.scCalls).not.toHaveBeenCalled();
+      expect(h.refresh).not.toHaveBeenCalled();
     });
 
     it('is hidden outside the desktop shell', async () => {
@@ -341,6 +354,77 @@ describe('DesktopStorageMenuItem', () => {
     expect(h.setMode).toHaveBeenCalledWith('folder:f1', 'n1', 'on_demand', { confirmed: true });
   });
 
+  describe('keyboard', () => {
+    it('arrows walk through the menu items through ours, and Enter and Space toggle', async () => {
+      const Menu = defineComponent({
+        setup: () => () => vh('div', { role: 'menu' }, [
+          vh('button', { role: 'menuitem', id: 'before' }, 'a'),
+          vh(DesktopStorageMenuItem, { ...folder() }),
+          vh('button', { role: 'menuitem', id: 'after' }, 'z'),
+        ]),
+      });
+      const w = mount(Menu, { attachTo: document.body });
+      await vi.dynamicImportSettled();
+      await flushPromises();
+      const key = async (el: Element, k: string, type = 'keydown') => { el.dispatchEvent(new KeyboardEvent(type, { key: k, bubbles: true, cancelable: true })); await flushPromises(); };
+      const box1 = w.get('[role="menuitemcheckbox"]').element as HTMLElement;
+      const where = w.get('[data-ctx-action="store-where"]').element as HTMLElement;
+      (w.get('#before').element as HTMLElement).focus();
+      await key(document.activeElement!, 'ArrowDown');
+      expect(document.activeElement).toBe(box1);
+      await key(box1, 'ArrowDown');
+      expect(document.activeElement).toBe(where);
+      await key(where, 'ArrowDown');
+      expect(document.activeElement).toBe(w.get('#after').element);
+      await key(w.get('#after').element, 'ArrowUp');
+      expect(document.activeElement).toBe(where);
+      await key(where, 'ArrowUp');
+      expect(document.activeElement).toBe(box1);
+
+      await key(box1, 'Enter');
+      expect(h.setMode).toHaveBeenCalledTimes(1);
+      expect(h.setMode).toHaveBeenLastCalledWith('folder:f1', 'n1', 'full', undefined);
+      await key(box1, ' ', 'keydown');
+      expect(h.setMode).toHaveBeenCalledTimes(1);
+      await key(box1, ' ', 'keyup');
+      expect(h.setMode).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('safety checks at the moment of the action', () => {
+    it('does not change anything when the service stopped being the person\'s own after the menu opened', async () => {
+      const { w } = await mountItem(folder());
+      node.current.ownership.value = 'other';
+      await w.get('[role="menuitemcheckbox"]').trigger('click');
+      await flushPromises();
+      expect(h.setMode).not.toHaveBeenCalled();
+      expect(useToast().toasts.value.map((x) => x.message)).toContain('Недоступно: служба этого компьютера не подтверждена как ваша');
+    });
+
+    it('does not apply a confirmed release when ownership changed while the question was open', async () => {
+      setRows([row('folder:f1', 'folder', { ...storedHere(), onlyHereFiles: null })]);
+      const { w } = await mountItem(folder());
+      await w.get('[role="menuitemcheckbox"]').trigger('click');
+      await flushPromises();
+      node.current.ownership.value = 'unknown';
+      await w.get('[data-sc-confirm-go]').trigger('click');
+      await flushPromises();
+      expect(h.setMode).not.toHaveBeenCalled();
+    });
+
+    it('closes the question when its folder disappears', async () => {
+      setRows([row('folder:f1', 'folder', { ...storedHere(), onlyHereFiles: null })]);
+      const { w } = await mountItem(folder());
+      await w.get('[role="menuitemcheckbox"]').trigger('click');
+      await flushPromises();
+      expect(w.find('[data-sc-confirm]').exists()).toBe(true);
+      store.rows.value = [];
+      await flushPromises();
+      expect(w.find('[data-sc-confirm]').exists()).toBe(false);
+      expect(h.setMode).not.toHaveBeenCalled();
+    });
+  });
+
   describe('«Где ещё хранится»', () => {
     it('opens Q Control with the row in focus and closes the menu', async () => {
       const { w, done } = await mountItem(folder('f1'));
@@ -356,11 +440,5 @@ describe('DesktopStorageMenuItem', () => {
       expect(h.push).toHaveBeenCalledWith({ path: '/settings', query: { section: 'devices', focus: 'album:a1' } });
     });
 
-    it('is a menu item reachable with the keyboard', async () => {
-      const b = (await mountItem(folder())).w.get('[data-ctx-action="store-where"]');
-      expect(b.element.tagName).toBe('BUTTON');
-      expect(b.attributes('role')).toBe('menuitem');
-      expect(b.attributes('tabindex')).toBeUndefined();
-    });
   });
 });

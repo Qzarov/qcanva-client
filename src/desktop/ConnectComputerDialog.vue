@@ -22,8 +22,10 @@ const toast = useToast();
 const node = useLocalNode();
 
 const choice = ref<Choice>('none');
-const name = ref(node.info.value?.name ?? '');
-const path = ref(node.info.value?.default_root ?? node.info.value?.root ?? '');
+// The service's answer may come after the form is open: the name and the folder are filled in when it does,
+// and only then is the space checked. What the person already typed is never overwritten.
+const name = ref('');
+const path = ref('');
 const autostart = ref(true);
 const busy = ref(false);
 const error = ref<string | null>(null);
@@ -55,7 +57,12 @@ async function checkDisk(): Promise<number | null> {
     if (gen === diskGen) checking.value = false;
   }
 }
-watch(path, () => { void checkDisk(); });
+watch(path, () => { void checkDisk(); }, { immediate: true });
+watch(() => node.info.value, (info) => {
+  if (!info) return;
+  if (!name.value) name.value = info.name ?? '';
+  if (!path.value) path.value = info.default_root ?? info.root ?? '';
+}, { immediate: true });
 
 /* ---------- what the library holds ---------- */
 const folders = ref<DriveSafetyFolderItem[]>([]);
@@ -164,7 +171,15 @@ async function connect() {
     void node.refresh();
     emit('close');
   } catch (err) {
-    error.value = setupErrorText(err);
+    if (err instanceof DesktopError && err.code === 'start_failed') {
+      // The computer is registered by now; a second `setup` would register it again. Say so and let the
+      // service's own state (re-read below) decide what Q Control offers next.
+      toast.show(t('dskOfferErrStart'), 'error', 9000);
+      void node.refresh();
+      emit('close');
+    } else {
+      error.value = setupErrorText(err);
+    }
   } finally {
     busy.value = false;
   }
@@ -172,7 +187,6 @@ async function connect() {
 
 const nameInput = ref<HTMLInputElement | null>(null);
 onMounted(() => {
-  void checkDisk();
   void loadFolders();
   void nextTick(() => nameInput.value?.focus());
 });
@@ -201,7 +215,7 @@ function noSpaceTextFor(need: number): string {
 
       <label class="fld">
         <span class="fld-l">{{ t('dskOfferName') }}</span>
-        <input ref="nameInput" v-model="name" type="text" class="inp" maxlength="64" autocomplete="off" data-connect-name :disabled="busy" />
+        <input ref="nameInput" v-model="name" type="text" class="inp" :placeholder="t('dskOfferNamePh')" maxlength="64" autocomplete="off" data-connect-name :disabled="busy" />
       </label>
 
       <div class="fld">

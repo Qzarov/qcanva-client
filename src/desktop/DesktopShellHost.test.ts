@@ -17,7 +17,10 @@ vi.mock('./useLocalNode', () => ({ useLocalNode: () => node.current }));
 vi.mock('vue-router', () => ({ useRoute: () => route.current, useRouter: () => ({ push: h.push }) }));
 
 import { useI18n } from '../composables/useI18n';
+import { clearToken, setToken } from '../api/client';
 import DesktopShellHost from './DesktopShellHost.vue';
+import * as storageFlowModule from './storageFlow';
+const confirmRef = storageFlowModule.useStorageFlow().confirm;
 import { __resetLogoutInterceptForTests, interceptLogout } from './logoutIntercept';
 import { DesktopError } from './types';
 
@@ -46,7 +49,7 @@ describe('DesktopShellHost', () => {
     document.body.innerHTML = '';
     h.desktop = true;
     signIn();
-    node.current = { state: ref('not_connected'), ownership: ref('own') };
+    node.current = { state: ref('not_connected'), infoLoaded: ref(true), ownership: ref('own') };
     route.current = reactive({ name: 'home', path: '/home' });
     __resetLogoutInterceptForTests();
   });
@@ -140,6 +143,87 @@ describe('DesktopShellHost', () => {
     expect(mountHost().find('[data-desktop-other-account]').exists()).toBe(false);
   });
 
+  describe('before the service has answered', () => {
+    it('does not offer, and does not use up the flag, when info arrives later with a connected computer', async () => {
+      vi.useFakeTimers();
+      try {
+        node.current.infoLoaded.value = false;
+        const w = mountHost();
+        await flushPromises();
+        expect(w.find('[data-connect-stub]').exists()).toBe(false);
+        await vi.advanceTimersByTimeAsync(200);
+        // the service answers: configured and running
+        node.current.state.value = 'synced';
+        node.current.infoLoaded.value = true;
+        await flushPromises();
+        expect(w.find('[data-connect-stub]').exists()).toBe(false);
+        expect(localStorage.getItem('qspace.desktop.connectOfferShown.u1')).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('offers once the service says it is really not connected', async () => {
+      node.current.infoLoaded.value = false;
+      const w = mountHost();
+      await flushPromises();
+      expect(w.find('[data-connect-stub]').exists()).toBe(false);
+      node.current.infoLoaded.value = true;
+      await flushPromises();
+      expect(w.find('[data-connect-stub]').exists()).toBe(true);
+    });
+
+    it('shows no strip or question before info', async () => {
+      node.current.infoLoaded.value = false;
+      node.current.state.value = 'guard_stop';
+      expect(mountHost().find('[data-desktop-guard-strip]').exists()).toBe(false);
+    });
+  });
+
+  describe('signing out of the account', () => {
+    it('closes the offer', async () => {
+      const w = mountHost();
+      await flushPromises();
+      expect(w.find('[data-connect-stub]').exists()).toBe(true);
+      clearToken();
+      await flushPromises();
+      expect(w.find('[data-connect-stub]').exists()).toBe(false);
+    });
+
+    it('closes the release question', async () => {
+      localStorage.setItem('qspace.desktop.connectOfferShown.u1', '1');
+      const w = mountHost();
+      confirmRef.value = { rowId: 'folder:f1', placeId: 'n1', mode: 'on_demand', kind: 'warn', offline: ['A'], subtitle: 's' };
+      await flushPromises();
+      expect(w.find('[data-sc-confirm]').exists()).toBe(true);
+      clearToken();
+      await flushPromises();
+      expect(w.find('[data-sc-confirm]').exists()).toBe(false);
+    });
+
+    it('a second account in the same window gets its own offer even after the first closed it', async () => {
+      const w = mountHost();
+      await flushPromises();
+      await w.get('[data-stub-close]').trigger('click');
+      expect(w.find('[data-connect-stub]').exists()).toBe(false);
+      setToken('t2', 'user', 'user', { id: 'u2', email: 'b@b.c', name: 'B' });
+      await flushPromises();
+      expect(w.find('[data-connect-stub]').exists()).toBe(true);
+    });
+
+    it('does not offer while the sign-out question is open', async () => {
+      node.current.state.value = 'synced';
+      localStorage.setItem('qspace.desktop.connectOfferShown.u1', '1');
+      const w = mountHost();
+      interceptLogout(vi.fn());
+      node.current.state.value = 'not_connected';
+      localStorage.removeItem('qspace.desktop.connectOfferShown.u1');
+      await flushPromises();
+      expect(w.find('[data-logout-sync]').exists()).toBe(true);
+      expect(w.find('[data-connect-stub]').exists()).toBe(false);
+    });
+  });
+
   describe('signing out', () => {
     beforeEach(() => { node.current.state.value = 'synced'; });
 
@@ -159,6 +243,50 @@ describe('DesktopShellHost', () => {
       node.current.state.value = 'not_connected';
       mountHost();
       expect(interceptLogout(vi.fn())).toBe(false);
+    });
+
+    it.each(['other', 'unknown'])('ownership %s: a normal sign-out with no question and no service call', (own) => {
+      node.current.ownership.value = own;
+      node.current.state.value = own === 'other' ? 'wrong_account' : 'synced';
+      mountHost();
+      expect(interceptLogout(vi.fn())).toBe(false);
+      expect(h.logout).not.toHaveBeenCalled();
+    });
+
+    it('before the service has answered: a normal sign-out', () => {
+      node.current.infoLoaded.value = false;
+      mountHost();
+      expect(interceptLogout(vi.fn())).toBe(false);
+    });
+
+    it('service_stopped: asks, and the text does not say the service works', async () => {
+      node.current.state.value = 'service_stopped';
+      const w = mountHost();
+      expect(interceptLogout(vi.fn())).toBe(true);
+      await flushPromises();
+      const text = w.get('[data-logout-sync]').text();
+      expect(text).not.toContain('работает');
+      expect(text).toContain('сейчас остановлена');
+    });
+
+    it('the texts say the computer is disconnected, the files stay and Q Control reconnects it', async () => {
+      const w = mountHost();
+      interceptLogout(vi.fn());
+      await flushPromises();
+      const dlg = w.get('[data-logout-sync]');
+      expect(dlg.text()).toContain('отключён от вашего аккаунта');
+      expect(dlg.text()).toContain('Файлы в его папке останутся на диске');
+      expect(dlg.text()).toContain('в Q Control');
+      expect(dlg.get('[data-logout-stop]').text()).toBe('Отключить компьютер и выйти');
+      expect(dlg.get('[data-logout-keep]').text()).toBe('Выйти, оставив компьютер подключённым');
+    });
+
+    it('stacks the three buttons with the main action first', async () => {
+      const w = mountHost();
+      interceptLogout(vi.fn());
+      await flushPromises();
+      const labels = w.findAll('[data-logout-sync] .dlg-a button').map((b) => b.attributes()['data-logout-stop'] !== undefined ? 'stop' : b.attributes()['data-logout-keep'] !== undefined ? 'keep' : 'cancel');
+      expect(labels).toEqual(['stop', 'keep', 'cancel']);
     });
 
     it('«Остановить и выйти» stops the service first, then signs out normally', async () => {
@@ -193,7 +321,7 @@ describe('DesktopShellHost', () => {
       await flushPromises();
       await w.get('[data-logout-stop]').trigger('click');
       await flushPromises();
-      expect(w.get('[data-logout-error]').text()).toContain('Служба ещё работает');
+      expect(w.get('[data-logout-error]').text()).toContain('Служба ещё не остановилась');
       expect(signOut).not.toHaveBeenCalled();
       expect(w.get('[data-logout-stop]').attributes('disabled')).toBeUndefined();
     });

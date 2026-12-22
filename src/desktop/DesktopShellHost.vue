@@ -27,15 +27,29 @@ const flow = useStorageFlow();
 const logout = useLogoutRequest();
 
 const signedIn = ref(isAuthenticated());
-const stopAuth = desktop ? onAuthChanged(() => { signedIn.value = isAuthenticated(); }) : null;
-const stopLogoutHost = desktop && node ? registerLogoutHost(() => node.state.value) : null;
+const accountId = ref(offerAccountId());
+const stopAuth = desktop ? onAuthChanged(() => {
+  signedIn.value = isAuthenticated();
+  accountId.value = offerAccountId();
+}) : null;
+// A question about the service is asked only of the person it belongs to, and only when it is configured:
+// a service of another account, or one whose owner is not known, is never stopped from here.
+const stopLogoutHost = desktop && node
+  ? registerLogoutHost(() => (node.infoLoaded.value && node.ownership.value === 'own' ? node.state.value : 'not_connected'))
+  : null;
 onBeforeUnmount(() => { stopAuth?.(); stopLogoutHost?.(); });
 
 /* ---------- the offer ---------- */
 const offerOpen = ref(false);
 const offerClosed = ref(false);
 const eligible = computed(() => desktop && signedIn.value && node !== null
-  && shouldOfferConnect({ state: node.state.value, route, closedThisSession: offerClosed.value }));
+  && shouldOfferConnect({
+    state: node.state.value,
+    infoLoaded: node.infoLoaded.value,
+    loggingOut: logout.pending.value !== null,
+    route,
+    closedThisSession: offerClosed.value,
+  }));
 watch(eligible, (yes) => {
   if (!yes || offerOpen.value) return;
   const id = offerAccountId();
@@ -44,6 +58,13 @@ watch(eligible, (yes) => {
   markOfferShown(id);
   offerOpen.value = true;
 }, { immediate: true });
+// Signing out takes every question with it; another account starts with a clean slate.
+watch(signedIn, (yes) => {
+  if (yes) return;
+  offerOpen.value = false;
+  flow.cancelConfirm();
+});
+watch(accountId, () => { offerClosed.value = false; offerOpen.value = false; });
 function closeOffer() {
   offerOpen.value = false;
   offerClosed.value = true;
@@ -51,11 +72,11 @@ function closeOffer() {
 
 /* ---------- strip and question ---------- */
 const quiet = computed(() => isQuietPage(route));
-const showGuardStrip = computed(() => desktop && signedIn.value && !quiet.value && node?.state.value === 'guard_stop'
+const showGuardStrip = computed(() => desktop && signedIn.value && !quiet.value && node?.infoLoaded.value === true && node.state.value === 'guard_stop'
   && node.ownership.value !== 'other');
 const otherDismissed = ref(false);
 const showOtherAccount = computed(() => desktop && signedIn.value && !quiet.value && !otherDismissed.value
-  && node?.ownership.value === 'other');
+  && node?.infoLoaded.value === true && node.ownership.value === 'other');
 
 function openQControl() {
   void router?.push({ path: '/settings', query: { section: 'devices' } });
@@ -79,7 +100,7 @@ function openQControl() {
 
     <ConnectComputerDialog v-if="offerOpen" @close="closeOffer" />
 
-    <LogoutSyncDialog v-if="logout.pending.value" @cancel="logout.cancel()" @done="logout.finish()" />
+    <LogoutSyncDialog v-if="logout.pending.value" :stopped="logout.pending.value.state === 'service_stopped'" @cancel="logout.cancel()" @done="logout.finish()" />
 
     <ReleaseConfirm
       v-if="flow.confirm.value"
@@ -98,11 +119,12 @@ function openQControl() {
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: var(--z-sticky-chrome, 100);
+  /* Above the floating docks, so they cannot hide it; below modals and toasts. */
+  z-index: calc(var(--z-floating-dock, 40) + 1);
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 14px;
+  padding: 6px 14px calc(6px + env(safe-area-inset-bottom, 0px));
   font-size: 13px;
   line-height: 1.35;
   color: var(--ui-text);

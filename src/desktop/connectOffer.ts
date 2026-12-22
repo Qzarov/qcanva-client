@@ -27,8 +27,8 @@ export function isQuietPage(route: { name?: unknown; path?: string } | null | un
 
 /** The account the offer is remembered for. Without one it cannot be remembered, so it is not shown. */
 export function offerAccountId(): string | null {
-  const user = getCurrentUser();
-  const id = user?.id ?? user?.email ?? null;
+  // The id only: an e-mail may show up before the id does, and the flag would then be written twice.
+  const id = getCurrentUser()?.id ?? null;
   return typeof id === 'string' && id.length > 0 ? id : null;
 }
 
@@ -51,6 +51,10 @@ export function markOfferShown(accountId: string): void {
 
 export interface OfferContext {
   state: LocalNodeState;
+  /** `desktop_info` has answered: until then `state` is a guess. */
+  infoLoaded: boolean;
+  /** A sign-out question is open: the account is on its way out. */
+  loggingOut?: boolean;
   route: { name?: unknown; path?: string } | null | undefined;
   /** Dismissed or answered in this window already. */
   closedThisSession: boolean;
@@ -65,6 +69,7 @@ export function shouldOfferConnect(ctx: OfferContext): boolean {
   if (!isDesktop() || !isAuthenticated()) return false;
   if (getAccessMode() !== 'user') return false;
   if (isQuietPage(ctx.route)) return false;
+  if (!ctx.infoLoaded || ctx.loggingOut) return false;
   if (ctx.state !== 'not_connected') return false;
   if (ctx.closedThisSession) return false;
   const id = offerAccountId();

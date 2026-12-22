@@ -341,6 +341,8 @@ const nodeIdComputed = computed<string | null>(() => deriveNodeId(modelRef.value
 const featuresComputed = computed<string[]>(() => deriveFeatures(modelRef.value));
 const cleanupUntilComputed = computed<number | null>(() => deriveCleanupUntil(modelRef.value));
 const progressComputed = computed<LocalNodeProgress>(() => deriveProgress(modelRef.value));
+/** True once `desktop_info` has answered (or failed): before it, `not_connected` is only the empty default. */
+const infoLoadedComputed = computed<boolean>(() => modelRef.value.info !== null || modelRef.value.infoErrorCode !== null);
 const statusKnownComputed = computed<boolean>(() => modelRef.value.status !== null && modelRef.value.status !== undefined);
 
 export interface UseLocalNodeReturn {
@@ -356,6 +358,8 @@ export interface UseLocalNodeReturn {
   cleanupUntil: Ref<number | null>;
   /** True once the service has sent a real status snapshot (before it, `syncing` is only a guess). */
   statusKnown: Ref<boolean>;
+  /** False until the service's `info` has arrived: nothing may treat `not_connected` as a fact before that. */
+  infoLoaded: Ref<boolean>;
   refresh: () => Promise<void>;
 }
 
@@ -384,6 +388,7 @@ export function useLocalNode(): UseLocalNodeReturn {
     progress: progressComputed,
     cleanupUntil: cleanupUntilComputed,
     statusKnown: statusKnownComputed,
+    infoLoaded: infoLoadedComputed,
     refresh,
   };
 }

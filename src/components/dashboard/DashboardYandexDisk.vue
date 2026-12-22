@@ -765,7 +765,12 @@ watch(() => props.refreshKey, () => { void load(); });
 let stopOAuthWatch: (() => void) | null = null;
 function onAppFocus(): void {
   if (!isDesktop()) return;
-  // Back from the browser: the connection may have been made there, so read the status again.
+  // Only a sign-in that was started here is waited for: back from the browser, the connection may have
+  // been made there, so free the button and read the status again.
+  if (!stopOAuthWatch) return;
+  stopOAuthWatch();
+  stopOAuthWatch = null;
+  connecting.value = false;
   void loadStatus(true);
 }
 
@@ -775,7 +780,7 @@ async function connect() {
     const { url } = await yandexDisk.connectUrl('/dashboard?space=yandex');
     if (isDesktop()) {
       // In the app the page opens outside it, so the app must not navigate away; the button is freed
-      // when that window is closed or after two minutes; the status is re-read when the app gets the focus back.
+      // when that window is closed or after two minutes; and the focus coming back to the app does the same.
       stopOAuthWatch?.();
       const win = window.open(url, '_blank');
       stopOAuthWatch = watchOAuthWindow(win, () => {

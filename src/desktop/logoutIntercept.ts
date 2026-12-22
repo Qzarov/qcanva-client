@@ -7,7 +7,7 @@ import type { LocalNodeState } from './types';
  * calls `interceptLogout(proceed)`; the question itself is drawn by `DesktopShellHost`, so the menu
  * stays untouched and outside the shell nothing changes.
  */
-const pending = ref<{ proceed: () => void } | null>(null);
+const pending = ref<{ proceed: () => void; state: LocalNodeState } | null>(null);
 /** The mounted host(s), each with a way to read the service state; the last one is asked. */
 const hosts: Array<() => LocalNodeState> = [];
 let bypass = false;
@@ -28,8 +28,9 @@ export function interceptLogout(proceed: () => void): boolean {
   if (bypass) { bypass = false; return false; }
   const getState = hosts[hosts.length - 1];
   if (!isDesktop() || !getState) return false;
-  if (NO_SERVICE.has(getState())) return false;
-  pending.value = { proceed };
+  const state = getState();
+  if (NO_SERVICE.has(state)) return false;
+  pending.value = { proceed, state };
   return true;
 }
 

@@ -3,7 +3,7 @@ let nextUid = 0;
 </script>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { storageRowIdOf, type StorageMenuEntry } from './storageRowId';
 import { useRouter } from 'vue-router';
 import { Check, HardDrive, MapPin } from '@lucide/vue';
@@ -32,6 +32,7 @@ const node = useLocalNode();
 // Not in a browser, not with the flag off: those keep the menu exactly as it was.
 const sc = desktop ? useStorageControl() : null;
 const flow = useStorageFlow();
+const rootEl = ref<HTMLElement | null>(null);
 
 const rowId = computed(() => (props.items?.length === 1 || props.albumId
   ? storageRowIdOf(props.items?.[0], props.albumId)
@@ -87,6 +88,28 @@ function toggle() {
   emit('done');
 }
 
+/**
+ * The host menus have no arrow navigation of their own, so once this item is in one, the arrows walk through all
+ * its items (one listener per menu, on the menu itself, so they work from any item, not only from ours).
+ */
+function onMenuArrow(e: KeyboardEvent) {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const menu = e.currentTarget as HTMLElement;
+  const items = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"]'))
+    .filter((el) => !el.hasAttribute('disabled'));
+  const i = items.indexOf(document.activeElement as HTMLElement);
+  if (i < 0 || items.length < 2) return;
+  e.preventDefault();
+  items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+}
+let arrowMenu: HTMLElement | null = null;
+watch(rootEl, (el) => {
+  arrowMenu?.removeEventListener('keydown', onMenuArrow);
+  arrowMenu = (el?.closest('[role="menu"]') as HTMLElement | null) ?? null;
+  arrowMenu?.addEventListener('keydown', onMenuArrow);
+}, { flush: 'post' });
+onBeforeUnmount(() => arrowMenu?.removeEventListener('keydown', onMenuArrow));
+
 function where() {
   if (!rowId.value) return;
   void router?.push({ path: '/settings', query: { section: 'devices', focus: rowId.value } });
@@ -95,7 +118,7 @@ function where() {
 </script>
 
 <template>
-  <div v-if="visible" class="dsmi" role="none" data-desktop-storage-item>
+  <div v-if="visible" ref="rootEl" class="dsmi" role="none" data-desktop-storage-item>
     <button
       type="button"
       role="menuitemcheckbox"
@@ -107,6 +130,9 @@ function where() {
       :title="reason ?? undefined"
       data-ctx-action="store-on-computer"
       @click="toggle"
+      @keydown.enter.prevent="toggle"
+      @keydown.space.prevent
+      @keyup.space.prevent="toggle"
     >
       <HardDrive :size="15" aria-hidden="true" />
       <span class="dsmi-name">{{ t('dskStoreHere') }}</span>

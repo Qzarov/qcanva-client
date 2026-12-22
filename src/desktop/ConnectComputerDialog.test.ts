@@ -11,8 +11,9 @@ vi.mock('./bridge', () => ({
   isDesktop: () => true,
   bridge: { setup: h.setup, disk: h.disk, pickFolder: h.pickFolder, request: h.request },
 }));
+const nodeInfo = vi.hoisted(() => ({ current: null as any }));
 vi.mock('./useLocalNode', () => ({
-  useLocalNode: () => ({ info: ref({ name: 'Laptop', default_root: '/home/u/Q Space', root: null }), refresh: h.refresh }),
+  useLocalNode: () => ({ info: nodeInfo.current, refresh: h.refresh }),
 }));
 vi.mock('../api/client', () => ({ API_BASE: 'https://hub.example/api', getAccessToken: () => 'secret-token' }));
 vi.mock('../api/drive', () => ({
@@ -47,6 +48,7 @@ describe('ConnectComputerDialog', () => {
     useI18n().setLocale('ru');
     useToast().toasts.value = [];
     document.body.innerHTML = '';
+    nodeInfo.current = ref({ name: 'Laptop', default_root: '/home/u/Q Space', root: null });
     h.disk.mockResolvedValue({ total: 500 * GB, free: 100 * GB });
     h.setup.mockResolvedValue({ node_id: 'n1', name: 'Laptop', root: '/home/u/Q Space', socket: 's', started: 'x', autostart: true });
     h.request.mockResolvedValue({});
@@ -160,7 +162,6 @@ describe('ConnectComputerDialog', () => {
     [new DesktopError('busy', 'x'), 'Подключение уже идёт'],
     [new DesktopError('agent_missing', 'x'), 'Не найдена служба'],
     [new DesktopError('agent_too_old', 'x'), 'устарела'],
-    [new DesktopError('start_failed', 'x'), 'служба не запустилась'],
     [new DesktopError('weird', 'boom'), 'Не удалось подключить: boom'],
   ])('shows a plain text for a setup error %#', async (err, text) => {
     h.setup.mockRejectedValue(err);
@@ -171,6 +172,41 @@ describe('ConnectComputerDialog', () => {
     expect(w.emitted('close')).toBeUndefined();
     // the form is usable again for another try
     expect(w.get('[data-connect-go]').attributes('disabled')).toBeUndefined();
+  });
+
+  it('start_failed: closes with a message and does not offer a second setup', async () => {
+    h.setup.mockRejectedValue(new DesktopError('start_failed', 'x'));
+    const w = await mountDialog();
+    await choose(w, 'none');
+    await go(w);
+    expect(w.emitted('close')).toHaveLength(1);
+    expect(h.refresh).toHaveBeenCalled();
+    expect(useToast().toasts.value.some((x) => x.type === 'error' && x.message.includes('служба не запустилась'))).toBe(true);
+    expect(h.setup).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens before the service has answered: fills name and folder when info arrives, and only then checks the space', async () => {
+    nodeInfo.current = ref(null);
+    const w = await mountDialog();
+    expect(h.disk).not.toHaveBeenCalled();
+    expect((w.get('[data-connect-path]').element as HTMLInputElement).value).toBe('');
+    expect(w.get('[data-connect-go]').attributes('disabled')).toBeDefined();
+    nodeInfo.current.value = { name: 'Work PC', default_root: '/data/Q Space', root: null };
+    await flushPromises();
+    expect((w.get('[data-connect-name]').element as HTMLInputElement).value).toBe('Work PC');
+    expect((w.get('[data-connect-path]').element as HTMLInputElement).value).toBe('/data/Q Space');
+    expect(h.disk).toHaveBeenCalledTimes(1);
+    expect(h.disk).toHaveBeenCalledWith('/data/Q Space');
+    expect(w.get('[data-connect-free]').text()).toContain('Свободно');
+  });
+
+  it('does not overwrite what the person typed when info arrives', async () => {
+    nodeInfo.current = ref(null);
+    const w = await mountDialog();
+    await w.get('[data-connect-name]').setValue('Mine');
+    nodeInfo.current.value = { name: 'Work PC', default_root: '/data/Q Space', root: null };
+    await flushPromises();
+    expect((w.get('[data-connect-name]').element as HTMLInputElement).value).toBe('Mine');
   });
 
   it('does not run setup twice on a double press and shows the busy state', async () => {

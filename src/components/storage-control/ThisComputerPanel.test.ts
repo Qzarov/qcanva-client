@@ -18,6 +18,7 @@ vi.mock('../../desktop/bridge', () => ({
   },
 }));
 vi.mock('../../desktop/useLocalNode', () => ({ useLocalNode: () => node.current }));
+vi.mock('../../desktop/ConnectComputerDialog.vue', () => ({ default: { emits: ['close'], template: '<div data-connect-dialog-stub />' } }));
 
 import { useI18n } from '../../composables/useI18n';
 import ThisComputerPanel from './ThisComputerPanel.vue';
@@ -46,6 +47,37 @@ function mountPanel(props: Record<string, unknown> = {}) {
   });
 }
 
+describe('ThisComputerPanel: connecting this computer', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useI18n().setLocale('ru');
+    document.body.innerHTML = '';
+    h.autostartGet.mockResolvedValue(true);
+    h.refresh.mockResolvedValue(undefined);
+  });
+
+  it('offers «Подключить этот компьютер» for not_connected and opens the same dialog', async () => {
+    node.current = makeNode({ state: ref('not_connected'), infoLoaded: ref(true) });
+    const w = mountPanel();
+    const b = w.get('[data-pc-connect]');
+    expect(b.text()).toBe('Подключить этот компьютер');
+    await b.trigger('click');
+    expect(w.find('[data-connect-dialog-stub]').exists()).toBe(true);
+  });
+
+  it('shows no connect button, and no «not connected» text, before the service has answered', () => {
+    node.current = makeNode({ state: ref('not_connected'), infoLoaded: ref(false) });
+    const w = mountPanel();
+    expect(w.find('[data-pc-connect]').exists()).toBe(false);
+    expect(w.get('[data-pc-line]').text().trim()).toBe('');
+  });
+
+  it.each(['synced', 'wrong_account', 'service_stopped'])('has no connect button in state %s', (st) => {
+    node.current = makeNode({ state: ref(st), infoLoaded: ref(true) });
+    expect(mountPanel().find('[data-pc-connect]').exists()).toBe(false);
+  });
+});
+
 describe('ThisComputerPanel', () => {
   const { setLocale } = useI18n();
   beforeEach(() => {
@@ -69,7 +101,7 @@ describe('ThisComputerPanel', () => {
   const texts: Array<[string, string]> = [
     ['agent_missing', 'Служба Q Space не найдена. Переустановите приложение.'],
     ['agent_too_old', 'Служба Q Space устарела. Обновите приложение.'],
-    ['not_connected', 'Подключение запускается из окна приложения'],
+    ['not_connected', 'Подключите его, чтобы папки и альбомы открывались без интернета'],
     ['wrong_account', 'Этот компьютер не входит в таблицу'],
     ['service_stopped', 'Служба Q Space не запущена'],
     ['offline', 'Нет связи с Q Hub. Изменения отправятся, когда связь появится'],

@@ -98,12 +98,33 @@ describe('DashboardYandexDisk connect button in the desktop app', () => {
     expect(button(w).attributes('disabled')).toBeUndefined();
   });
 
-  it('reads the status again when the app window gets the focus back', async () => {
+  it('when the focus comes back after a sign-in was started, frees the button and reads the status again', async () => {
+    open.mockReturnValue(null);
     const w = await mountView();
     await press(w);
+    expect(button(w).attributes('disabled')).toBeDefined();
     env.load.mockClear();
     window.dispatchEvent(new Event('focus'));
+    await flushPromises();
+    expect(button(w).attributes('disabled')).toBeUndefined();
     expect(env.load).toHaveBeenCalledWith(true);
+    // the watcher is gone: nothing fires later
+    env.load.mockClear();
+    await vi.advanceTimersByTimeAsync(OAUTH_WINDOW_TIMEOUT_MS);
+    expect(env.load).not.toHaveBeenCalled();
+  });
+
+  it('focus without a started sign-in does nothing', async () => {
+    const w = await mountView();
+    env.load.mockClear();
+    window.dispatchEvent(new Event('focus'));
+    expect(env.load).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
+  it('after unmounting, focus does nothing', async () => {
+    const w = await mountView();
+    await press(w);
     w.unmount();
     env.load.mockClear();
     window.dispatchEvent(new Event('focus'));

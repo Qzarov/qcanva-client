@@ -13,6 +13,7 @@ function signIn(opts: { id?: string; mode?: string } = {}) {
 }
 const ctx = (over: Partial<Parameters<typeof shouldOfferConnect>[0]> = {}) => ({
   state: 'not_connected' as const,
+  infoLoaded: true,
   route: { name: 'home', path: '/home' },
   closedThisSession: false,
   ...over,
@@ -71,8 +72,22 @@ describe('shouldOfferConnect', () => {
     expect(shouldOfferConnect(ctx())).toBe(true);
   });
 
+  it('is not offered before the service has answered, whatever the state says', () => {
+    expect(shouldOfferConnect(ctx({ infoLoaded: false }))).toBe(false);
+  });
+
+  it('is not offered while a sign-out question is open', () => {
+    expect(shouldOfferConnect(ctx({ loggingOut: true }))).toBe(false);
+  });
+
   it('is not offered after the person closed it in this window', () => {
     expect(shouldOfferConnect(ctx({ closedThisSession: true }))).toBe(false);
+  });
+
+  it('is not offered when the account has no id (an e-mail alone is not a key)', () => {
+    localStorage.setItem('currentUser', JSON.stringify({ email: 'a@b.c' }));
+    expect(offerAccountId()).toBeNull();
+    expect(shouldOfferConnect(ctx())).toBe(false);
   });
 
   it('is not offered when the account cannot be told (nothing to remember it for)', () => {
