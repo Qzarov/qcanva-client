@@ -1101,11 +1101,11 @@ async function seedIncomingSharesFromCollaborators(targetEmail, targetUserId, co
     );
     if (existingNotifCount < 3) {
       psql(`
-        INSERT INTO hub.user_notification ("userId", type, title, body, "actorUserId", "readAt", "createdAt")
+        INSERT INTO hub.user_notification ("userId", "actorUserId", kind, "targetType", "targetId", title, payload, "actionState", "readAt", "createdAt")
         VALUES
-          (${sqlLiteral(targetUserId)}, 'share_invite', 'Анна Дизайн поделилась папкой', 'Дизайн-ревью Wave 4 от Анны', ${sqlLiteral(anna.user.id)}, NULL, now() - interval '10 minutes'),
-          (${sqlLiteral(targetUserId)}, 'share_invite', 'Максим Разработчик пригласил в документ', 'Профиль 120Hz Android', ${sqlLiteral(maxim.user.id)}, NULL, now() - interval '2 hours'),
-          (${sqlLiteral(targetUserId)}, 'system', 'Индексация фото завершена', 'Обработано 82 фотографии', NULL, now() - interval '1 day')
+          (${sqlLiteral(targetUserId)}, ${sqlLiteral(anna.user.id)}, 'share_invite', 'folder', ${sqlLiteral(annaFolder.id)}, 'Анна Дизайн поделилась папкой «Дизайн-ревью Wave 4»', '{"role":"editor","resourceName":"Дизайн-ревью Wave 4 от Анны"}'::jsonb, 'pending', NULL, now() - interval '10 minutes'),
+          (${sqlLiteral(targetUserId)}, ${sqlLiteral(maxim.user.id)}, 'share_invite', 'text-document', ${sqlLiteral(maxDoc.id)}, 'Максим Разработчик пригласил в документ «Профиль 120Hz Android»', '{"role":"editor","resourceName":"Профиль 120Hz Android"}'::jsonb, 'pending', NULL, now() - interval '2 hours'),
+          (${sqlLiteral(targetUserId)}, ${sqlLiteral(anna.user.id)}, 'access_request_resolved', 'canvas', ${sqlLiteral(maxCanvas.id)}, 'Доступ к «Схема API v4 от Максима» подтверждён', '{"role":"viewer","resourceName":"Схема API v4 от Максима"}'::jsonb, 'info', now() - interval '1 day', now() - interval '1 day')
         ON CONFLICT DO NOTHING;
       `);
     }
