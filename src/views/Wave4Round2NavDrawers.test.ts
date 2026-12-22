@@ -25,13 +25,17 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: routerReplace }),
 }));
 
-vi.mock('../api/client', () => ({
-  getCurrentUser: vi.fn(() => ({ id: 'u1', name: 'Vlad', email: 'vlad@example.com' })),
-  htmlDocuments: {
-    settings: vi.fn().mockResolvedValue({ model: 'openai/gpt-4.1-mini', hasOpenRouterKey: true }),
-    updateSettings: vi.fn().mockResolvedValue({}),
-  },
-}));
+vi.mock('../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../api/client')>();
+  return {
+    ...actual,
+    getCurrentUser: vi.fn(() => ({ id: 'u1', name: 'Vlad', email: 'vlad@example.com' })),
+    htmlDocuments: {
+      settings: vi.fn().mockResolvedValue({ model: 'openai/gpt-4.1-mini', hasOpenRouterKey: true }),
+      updateSettings: vi.fn().mockResolvedValue({}),
+    },
+  };
+});
 
 enableAutoUnmount(afterEach);
 

@@ -71,7 +71,7 @@ const captionsHeading = computed(() =>
 
 const albumDisabledTitle = computed(() =>
   locale.value === 'ru'
-    ? 'Внутри альбома сортировка по альбомам недоступна'
+    ? 'Внутри Space сортировка по Spaces недоступна'
     : 'Sorting by album is unavailable inside an album',
 );
 

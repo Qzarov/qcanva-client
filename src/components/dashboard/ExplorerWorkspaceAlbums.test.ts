@@ -271,7 +271,7 @@ describe('ExplorerTableView', () => {
             typeLabel: 'PDF',
             sizeBytes: 4096,
             sourceLabel: 'Q Space',
-            albumNames: [{ id: 'a-long', name: 'Очень длинное название семейного альбома 2026' }],
+            albumNames: [{ id: 'a-long', name: 'Очень длинное название семейного Space 2026' }],
             isFolder: false,
             raw: {},
           },
@@ -282,7 +282,7 @@ describe('ExplorerTableView', () => {
     const shell = wrapper.get('[data-explorer-table]');
     expect(shell.classes()).not.toContain('hide-source');
     expect(shell.classes()).not.toContain('hide-albums');
-    expect(wrapper.get('.album-pill').attributes('title')).toBe('Очень длинное название семейного альбома 2026');
+    expect(wrapper.get('.album-pill').attributes('title')).toBe('Очень длинное название семейного Space 2026');
 
     await wrapper.setProps({ hideSource: true, hideAlbums: false });
     expect(shell.classes()).toContain('hide-source');
@@ -334,7 +334,7 @@ describe('DashboardAddDialog redesign', () => {
       'folder',
       'album',
     ]);
-    expect(tiles.map((el) => el.text())).toEqual(['Канвас', 'Документ', 'HTML', 'Шаблон', 'Папка', 'Альбом']);
+    expect(tiles.map((el) => el.text())).toEqual(['Канвас', 'Документ', 'HTML', 'Шаблон', 'Папка', 'Space']);
 
     expect(wrapper.find('[data-add-drop]').exists()).toBe(true);
     expect(wrapper.get('[data-add-drop]').text()).toContain('Перетащите файлы сюда или нажмите, чтобы выбрать');
@@ -701,7 +701,7 @@ describe('DashboardSpace (T-018 Albums redesign)', () => {
     expect(wrapper.find('[data-row-key="source:src-1"]').exists()).toBe(true);
     expect(wrapper.find('[data-row-key="q:file:direct-1"]').exists()).toBe(true);
 
-    // Right-click direct item shows "Убрать из альбома", keeps "В альбом >" available for "+ Новый альбом…", and calls spacesApi.removeItems
+    // Right-click direct item shows "Убрать из Space", keeps "В Space >" available for "+ Новый Space…", and calls spacesApi.removeItems
     await wrapper.setProps({ viewMode: 'grid' });
     await nextTick();
     await wrapper.get('[data-space-item="q:file:direct-1"]').trigger('contextmenu', { clientX: 40, clientY: 50 });
@@ -711,12 +711,12 @@ describe('DashboardSpace (T-018 Albums redesign)', () => {
     await nextTick();
     expect(document.body.querySelector('[data-ctx-album-list] [data-ctx-new-album]')).toBeTruthy();
     const removeDirectBtn = wrapper.get('[data-explorer-context-menu] [data-ctx-action="remove-from-album"]');
-    expect(removeDirectBtn.text()).toContain('Убрать из альбома');
+    expect(removeDirectBtn.text()).toContain('Убрать из Space');
     await removeDirectBtn.trigger('click');
     await flushPromises();
     expect(spacesApi.removeItems).toHaveBeenCalledWith('space-1', ['direct-1']);
 
-    // Right-click attached Q Space folder shows "В альбом >" (+ Новый альбом… creates album & adds folder) AND "Убрать из альбома"
+    // Right-click attached Q Space folder shows "В Space >" (+ Новый Space… creates album & adds folder) AND "Убрать из Space"
     await wrapper.get('[data-space-folder="folder-1"]').trigger('contextmenu', { clientX: 50, clientY: 60 });
     await nextTick();
     const folderAlbumBtn = wrapper.get('[data-explorer-context-menu] [data-ctx-action="add-to-album"]');
@@ -928,7 +928,7 @@ describe('ExplorerContextMenu & ExplorerDragBadge', () => {
       expect(wrapper.emitted('add-to-album')?.[0]?.[0]).toBe('alb-2');
       expect(wrapper.emitted('close')?.length).toBe(1);
 
-      // Clicking "+ Новый альбом…" emits add-to-album with undefined albumId + close
+      // Clicking "+ Новый Space…" emits add-to-album with undefined albumId + close
       const newAlbBtn = document.body.querySelector<HTMLButtonElement>('[data-ctx-album-list] [data-ctx-new-album]')!;
       newAlbBtn.click();
       await nextTick();

@@ -34,6 +34,10 @@ pub fn run() {
             commands::desktop_open_folder,
             commands::desktop_autostart_get,
             commands::desktop_autostart_set,
+            commands::desktop_disk,
+            commands::desktop_resume_confirmed,
+            commands::desktop_restore_missing,
+            commands::desktop_logout,
         ])
         .setup(|app| {
             let hidden = window::has_hidden_arg(std::env::args());

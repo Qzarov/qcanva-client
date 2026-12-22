@@ -3,7 +3,7 @@ import type { IncomingShareItem } from '../api/sharedMounts';
 import type { SpaceFeedType } from '../api/spaces';
 
 /**
- * The view of «Поделились со мной» (`/shared`): how the feed is grouped, sorted,
+ * The view of «Доступные мне» (`/shared`): how the feed is grouped, sorted,
  * filtered and which badges sit on the cards. The first sort key drives the groups,
  * the rest order the cards inside each group. Kept in `localStorage`.
  */
@@ -21,7 +21,7 @@ export interface SharedViewState {
   sort: SharedSortKey[];
   dirs: Partial<Record<SharedSortKey, SharedDir>>;
   badges: SharedBadgeKey[];
-  filters: { types: SpaceFeedType[]; albums: string[]; owners: string[] };
+  filters: { types: SpaceFeedType[]; albums: string[]; owners: string[]; roles: Array<IncomingShareItem['role']> };
 }
 
 export interface SharedLabels {
@@ -34,9 +34,9 @@ export interface SharedLabels {
 }
 
 export const DEFAULT_SHARED_LABELS: SharedLabels = {
-  noAlbum: 'Без альбома',
+  noAlbum: 'Без Space',
   closed: 'Доступ закрыт',
-  albumFallback: 'Альбом',
+  albumFallback: 'Space',
   roles: { editor: 'Редактор', contributor: 'Соавтор', viewer: 'Просмотр' },
   types: { canva: 'Холсты', document: 'Документы', book: 'Книги', image: 'Картинки', video: 'Видео', audio: 'Аудио', other: 'Другое' },
   dates: { week: 'На этой неделе', month: 'В этом месяце', earlier: 'Раньше' },
@@ -60,7 +60,7 @@ export function defaultSharedView(): SharedViewState {
     sort: ['album'],
     dirs: {},
     badges: ['owner', 'album'],
-    filters: { types: [], albums: [], owners: [] },
+    filters: { types: [], albums: [], owners: [], roles: [] },
   };
 }
 
@@ -143,7 +143,7 @@ function dateBucket(item: IncomingShareItem, now: number): { key: string; rank: 
 
 /**
  * Groups the feed by the first sort key. `album` fans one item out into every album it is in
- * («Без альбома» last); `role` puts closed doors under «Доступ закрыт», last.
+ * («Без Space» last); `role` puts closed doors under «Доступ закрыт», last.
  */
 export function groupIncoming(
   items: readonly IncomingShareItem[],
@@ -191,14 +191,15 @@ export function groupIncoming(
     .map(({ rank: _rank, ...group }) => ({ ...group, items: sortInside(group.items, state) }));
 }
 
-/** Narrow the feed by kind, album («Без альбома» included) and owner; `query` matches title or owner. */
+/** Narrow the feed by kind, Space («Без Space» included), owner and role; `query` matches title or owner. */
 export function filterIncoming(items: readonly IncomingShareItem[], state: SharedViewState, query = ''): IncomingShareItem[] {
   const q = query.trim().toLowerCase();
-  const { types, albums, owners } = state.filters;
+  const { types, albums, owners, roles = [] } = state.filters;
   return items.filter((item) => {
     if (q && !item.title.toLowerCase().includes(q) && !ownerName(item).toLowerCase().includes(q)) return false;
     if (types.length && !types.includes(feedTypeOf(item))) return false;
     if (owners.length && !(item.owner.id && owners.includes(item.owner.id))) return false;
+    if (roles.length && !roles.includes(item.role)) return false;
     if (albums.length) {
       const none = albums.includes(SHARED_NO_ALBUM) && item.albums.length === 0;
       if (!none && !item.albums.some((album) => albums.includes(album.id))) return false;
@@ -230,7 +231,12 @@ export function parseSharedView(raw: string | null): SharedViewState {
     }
     if (Array.isArray(data.badges)) base.badges = [...new Set(data.badges.filter(isBadgeKey))];
     const filters = (data.filters ?? {}) as Partial<Record<string, unknown>>;
-    base.filters = { types: strings(filters.types) as SpaceFeedType[], albums: strings(filters.albums), owners: strings(filters.owners) };
+    base.filters = {
+      types: strings(filters.types) as SpaceFeedType[],
+      albums: strings(filters.albums),
+      owners: strings(filters.owners),
+      roles: strings(filters.roles).filter((role): role is IncomingShareItem['role'] => role in ROLE_RANK),
+    };
   } catch {
     return defaultSharedView();
   }
@@ -270,11 +276,12 @@ export function useSharedView() {
     toggleType: (type: SpaceFeedType) => { state.filters.types = toggled(state.filters.types, type); },
     toggleAlbum: (id: string) => { state.filters.albums = toggled(state.filters.albums, id); },
     toggleOwner: (id: string) => { state.filters.owners = toggled(state.filters.owners, id); },
+    toggleRole: (role: IncomingShareItem['role']) => { state.filters.roles = toggled(state.filters.roles, role); },
     /** One album as the only filter (a chip on a card). */
     quickFilterAlbum: (id: string) => { state.filters.albums = state.filters.albums.length === 1 && state.filters.albums[0] === id ? [] : [id]; },
     /** One owner as the only filter (from AuthorContactPopover). */
     quickFilterOwner: (id: string) => { state.filters.owners = state.filters.owners.length === 1 && state.filters.owners[0] === id ? [] : [id]; },
-    resetFilters: () => { state.filters = { types: [], albums: [], owners: [] }; },
+    resetFilters: () => { state.filters = { types: [], albums: [], owners: [], roles: [] }; },
     resetSort: () => { state.sort = defaultSharedView().sort; state.dirs = {}; },
   };
 }

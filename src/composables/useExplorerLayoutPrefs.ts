@@ -164,10 +164,11 @@ function parseLastExplorerRoute(raw: string | null): DashboardSection | null {
       }
       return section;
     }
+    // «Мои ссылки» is folded into Spaces.
+    if ((parsed as { kind?: string }).kind === 'my-links') return { kind: 'spaces' };
     if (
       parsed.kind === 'home'
       || parsed.kind === 'shared'
-      || parsed.kind === 'my-links'
       || parsed.kind === 'public'
       || parsed.kind === 'trash'
       || parsed.kind === 'spaces'

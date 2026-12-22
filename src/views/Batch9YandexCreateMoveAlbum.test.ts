@@ -401,7 +401,7 @@ function setupMocks() {
       },
       {
         id: 'alb-2',
-        name: 'Второй альбом',
+        name: 'Второй Space',
         role: 'owner',
         unlisted: false,
         sourceCount: 0,
@@ -435,7 +435,7 @@ describe('Batch 9: B-040 Create submenu, B-041 Yandex->QSpace transfer, B-042 Fi
   // -------------------------------------------------------------------------
   // B-040: ExplorerContextMenu Создать ▸ flyout mechanics
   // -------------------------------------------------------------------------
-  it('B-040: ExplorerContextMenu renders Создать ▸ hover flyout, enforces mutual exclusion with В альбом ▸, supports emptyArea, and emits create-item', async () => {
+  it('B-040: ExplorerContextMenu renders Создать ▸ hover flyout, enforces mutual exclusion with В Space ▸, supports emptyArea, and emits create-item', async () => {
     const createOptions: ExplorerContextMenuCreateOption[] = [
       { id: 'folder', label: 'Папка', icon: 'folder' },
       { id: 'markdown', label: 'Документ', icon: 'markdown' },
@@ -467,7 +467,7 @@ describe('Batch 9: B-040 Create submenu, B-041 Yandex->QSpace transfer, B-042 Fi
     expect(document.body.querySelector('[data-ctx-create-list]')).not.toBeNull();
     expect(document.body.querySelector('[data-ctx-album-list]')).toBeNull();
 
-    // Hover on В альбом ▸ immediately closes create flyout (mutual exclusion)
+    // Hover on В Space ▸ immediately closes create flyout (mutual exclusion)
     await albumBtn.trigger('mouseenter');
     await nextTick();
     expect(document.body.querySelector('[data-ctx-album-list]')).not.toBeNull();
@@ -695,7 +695,7 @@ describe('Batch 9: B-040 Create submenu, B-041 Yandex->QSpace transfer, B-042 Fi
   });
 
   // -------------------------------------------------------------------------
-  // B-042: ПКМ → В альбом ▸ on ALL selected objects in Файлы (DashboardView, DashboardYandexDisk, DashboardSpace)
+  // B-042: ПКМ → В Space ▸ on ALL selected objects in Файлы (DashboardView, DashboardYandexDisk, DashboardSpace)
   // -------------------------------------------------------------------------
   it('B-042: DashboardView adds all selected object kinds (files, folders, canvases, docs, templates, Yandex files/folders) to an Album', async () => {
     const wrapper = mount(DashboardView, { attachTo: document.body });
@@ -713,7 +713,7 @@ describe('Batch 9: B-040 Create submenu, B-041 Yandex->QSpace transfer, B-042 Fi
       { key: 'yandex:/cat.jpg', id: '/cat.jpg', kind: 'yandex-file', name: 'cat.jpg' },
     ];
 
-    // Select mixed keys -> FloatingMultiselectBar (#1) exposes В альбом action for multi-selection
+    // Select mixed keys -> FloatingMultiselectBar (#1) exposes В Space action for multi-selection
     vm.selectedKeys = ['canvas:c1', 'folder:folder-home'];
     await nextTick();
     expect(document.body.querySelector('[data-floating-multiselect-bar]')).not.toBeNull();
@@ -736,7 +736,7 @@ describe('Batch 9: B-040 Create submenu, B-041 Yandex->QSpace transfer, B-042 Fi
     });
   });
 
-  it('B-042: DashboardYandexDisk and DashboardSpace enable В альбом ▸ on Yandex files and Q Space resources', async () => {
+  it('B-042: DashboardYandexDisk and DashboardSpace enable В Space ▸ on Yandex files and Q Space resources', async () => {
     // 1) DashboardYandexDisk: right-click subfolder -> Создать ▸ creates subfolder & markdown
     const yd = mount(DashboardYandexDisk, {
       attachTo: document.body,

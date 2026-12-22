@@ -534,3 +534,53 @@ describe('ExplorerInlineSearch (Variant A redesign)', () => {
     expect(pdfTitle?.textContent).toBe('Notes.pdf');
   });
 });
+
+describe('ExplorerInlineSearch custom facet groups', () => {
+  const groups = [
+    { key: 'spaces', label: 'Spaces', options: [{ key: '__none__', label: 'Без Space', count: 2, active: true }, { key: 'z', label: 'Зима', count: 1, active: false }] },
+    { key: 'roles', label: 'Права', options: [] },
+  ];
+
+  beforeEach(() => {
+    useI18n().setLocale('ru');
+  });
+
+  it('replaces scope/type/tag sections, counts active options and routes toggles and reset', async () => {
+    const wrapper = mount(ExplorerInlineSearch, {
+      attachTo: document.body,
+      props: { modelValue: '', scopeLabel: 'Поездки', typeOptions: [{ id: 'doc', label: 'Документы', icon: 'doc' }], customFacetGroups: groups },
+    });
+    expect(wrapper.findAll('[data-testid="s2-filter-toggle"]')).toHaveLength(1);
+    expect(wrapper.get('[data-testid="s2-filter-count"]').text()).toBe('1');
+    await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await nextTick();
+    const body = document.body;
+    expect(body.querySelector('[data-s2-facet-group="spaces"]')).not.toBeNull();
+    expect(body.querySelector('[data-s2-facet-group="roles"]')).toBeNull();
+    expect(body.querySelector('[data-s2-type-chip]')).toBeNull();
+    expect(body.querySelector('[data-s2-scope-option]')).toBeNull();
+    expect(body.querySelector('[data-s2-facet-option="spaces:z"] [data-s2-facet-count]')?.textContent).toBe('1');
+    (body.querySelector('[data-s2-facet-option="spaces:z"]') as HTMLElement).click();
+    expect(wrapper.emitted('toggle-custom-facet')?.[0]).toEqual(['spaces', 'z']);
+    (body.querySelector('[data-testid="s2-filter-reset"]') as HTMLElement).click();
+    expect(wrapper.emitted('reset-filters')).toHaveLength(1);
+    expect(wrapper.emitted('update:selectedTypes')).toBeUndefined();
+  });
+
+  it('keeps the Drive filters when no custom facets are given', async () => {
+    const wrapper = mount(ExplorerInlineSearch, { attachTo: document.body, props: { modelValue: '', scopeLabel: 'Поездки' } });
+    await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await nextTick();
+    expect(document.body.querySelector('[data-s2-type-chip]')).not.toBeNull();
+    expect(document.body.querySelector('[data-s2-facet-group]')).toBeNull();
+  });
+
+  it('ExplorerHeadroomBar forwards facet groups and toggles through the single filter button', async () => {
+    const wrapper = mount(ExplorerHeadroomBar, { attachTo: document.body, props: { searchQuery: '', searchCustomFacetGroups: groups } });
+    await wrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await nextTick();
+    (document.body.querySelector('[data-s2-facet-option="spaces:z"]') as HTMLElement).click();
+    expect(wrapper.emitted('toggle-search-facet')?.[0]).toEqual(['spaces', 'z']);
+    expect(wrapper.findAll('[data-testid="s2-filter-toggle"]')).toHaveLength(1);
+  });
+});

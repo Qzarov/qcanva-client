@@ -498,8 +498,8 @@ const toolbarAriaLabel = computed(() =>
 );
 const selectAllLabel = computed(() => t('selectAll'));
 const moveLabel = computed(() => (locale.value === 'ru' ? 'Переместить' : 'Move'));
-const albumLabel = computed(() => (locale.value === 'ru' ? 'В альбом' : 'To album'));
-const removeFromAlbumLabel = computed(() => (locale.value === 'ru' ? 'Из альбома' : 'Remove'));
+const albumLabel = computed(() => (locale.value === 'ru' ? 'В Space' : 'To Space'));
+const removeFromAlbumLabel = computed(() => (locale.value === 'ru' ? 'Из Space' : 'From Space'));
 const shareLabel = computed(() => t('share'));
 const favoriteLabel = computed(() => (locale.value === 'ru' ? 'Избранное' : 'Favorite'));
 const downloadLabel = computed(() => t('download'));

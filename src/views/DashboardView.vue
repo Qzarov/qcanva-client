@@ -175,6 +175,7 @@
       :search-selected-types="searchSelectedTypes"
       :search-type-options="explorerTypeOptions"
       :search-tag-options="facetTagOptions"
+      :search-custom-facet-groups="feedFacets?.groups"
       :search-selected-tags="selectedTags"
       :search-current-scope-count="facetCurrentScopeCount"
       :search-global-scope-count="facetGlobalScopeCount"
@@ -191,7 +192,8 @@
       @go-up="goToParentFolder"
       @update:search-selected-types="onUpdateSearchSelectedTypes"
       @update:search-selected-tags="onUpdateSearchSelectedTags"
-      @reset-search-filters="resetFilters"
+      @reset-search-filters="onResetSearchFilters"
+      @toggle-search-facet="onToggleFeedFacet"
       @select-search-folder="onSearchSelectFolder"
       @select-search-album="onSearchSelectAlbum"
       @open-search-item="onSearchOpenItem"
@@ -200,7 +202,7 @@
     >
       <template #filters>
         <DashboardSortMenu
-          v-if="activeSection.kind !== 'trash'"
+          v-if="activeSection.kind !== 'trash' && !hasFeedSortBar"
           :open="openControlMenu === 'sort:desktop'"
           :mode="sortMode"
           :sheet="isMobileHeadroom"
@@ -498,8 +500,8 @@
           </button>
         </div>
       </div>
-      <div v-else class="dash-grid subfolder-grid" data-recent-spaces-empty>
-        <button type="button" class="dashboard-add-tile dashboard-add-tile-folder" data-feed-add="spaces" @click.stop="createSpace">
+      <div v-else class="dash-grid" data-recent-spaces-empty>
+        <button type="button" class="dashboard-add-tile" data-feed-add="spaces" @click.stop="createSpace">
           <span class="dashboard-add-tile-label"><Plus :size="18" aria-hidden="true" />{{ t('add') }}</span>
         </button>
       </div>
@@ -881,15 +883,17 @@
       </section>
 
       <section
-        v-if="isLoggedIn && activeSection.kind === 'my-links'"
+        v-if="isLoggedIn && activeSection.kind === 'spaces'"
         class="dashboard-folder-content"
-        data-dashboard-view="my-links"
+        data-dashboard-view="spaces"
       >
-        <DashboardMyLinks
-          ref="myLinksViewRef"
-          :view-mode="explorerViewMode"
-          :search-query="searchQuery"
-          @feedback="setFeedback"
+        <DashboardSpacesOverview
+          ref="spacesOverviewRef"
+          :query="searchQuery"
+          @facets="onFeedFacets"
+          @open-space="(spaceId) => selectDashboardSection({ kind: 'space', spaceId })"
+          @create-space="createSpace"
+          @share="openUnifiedShare"
         />
       </section>
 
@@ -950,7 +954,7 @@
         </DrivePhotos>
       </section>
 
-      <DashboardShared v-if="isLoggedIn && showSharedMountsFeed" />
+      <DashboardShared v-if="isLoggedIn && showSharedMountsFeed" :query="searchQuery" @facets="onFeedFacets" />
 
       <div
         v-if="isLoggedIn && !showSharedMountsFeed && (activeSection.kind === 'shared' || isHomeFeed)"
@@ -1403,7 +1407,7 @@
 import { vAlignRowPreviews } from '../directives/alignRowPreviews';
 import { shortcutKey, layoutShortcutsEnabled } from '../utils/shortcutKey';
 import { ChevronDown, ChevronUp, File as FileIcon, Folder, Plus, SlidersHorizontal, Users, UsersRound } from '@lucide/vue';
-import { defineAsyncComponent, defineComponent, ref, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type Ref } from 'vue';
+import { defineAsyncComponent, defineComponent, ref, shallowRef, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type Ref } from 'vue';
 import { alertDialog, confirmDelete, confirmDialog, promptDialog } from '../composables/appDialog';
 import { currentUploadConflictDialog, resolveUploadConflicts } from '../composables/uploadConflictDialog';
 import { selectAll, selectRange, selectionKey, toggleSelection } from '../dashboard/selection';
@@ -1469,7 +1473,8 @@ import type {
   InlineSearchTypeFilter,
   InlineSearchTypeOption,
 } from '../components/dashboard/ExplorerInlineSearch.vue';
-import DashboardMyLinks from '../components/dashboard/DashboardMyLinks.vue';
+import type { FeedFacetsBinding } from '../components/dashboard/feedFacets';
+import DashboardSpacesOverview from '../components/dashboard/DashboardSpacesOverview.vue';
 import DashboardShared from '../components/dashboard/DashboardShared.vue';
 import { isSharedMountsEnabled } from '../sharing/sharedMountsFlag';
 import type { ShareStateDto, ShareTargetType } from '../api/shares';
@@ -1717,7 +1722,7 @@ export default defineComponent({
     UnifiedMovePickerModal,
     ExplorerDragBadge,
     ExplorerMobileTabBar,
-    DashboardMyLinks,
+    DashboardSpacesOverview,
     DashboardShared,
     WishlistShareModal,
     DriveFileProperties,
@@ -2949,7 +2954,7 @@ export default defineComponent({
      */
     const publicPageEnabled = import.meta.env.VITE_QSPACE_PUBLIC_PAGE_ENABLED === '1';
     const isHomeFeed = computed(() => isLoggedIn && activeSection.value.kind === 'recent');
-    /** «Поделились со мной» as the unified feed (flag on); the Home feed keeps its own block. */
+    /** «Доступные мне» as the unified feed (flag on); the Home feed keeps its own block. */
     const showSharedMountsFeed = computed(() => isSharedMountsEnabled() && activeSection.value.kind === 'shared');
     type ExpandableFeedSection = 'shared' | 'interactive' | 'public';
     const expandedFeedSections = ref<ExpandableFeedSection[]>([]);
@@ -5472,7 +5477,7 @@ export default defineComponent({
       } else if (section === 'shared') {
         selectDashboardSection({ kind: 'shared' }, { skipUrlSync: true });
       } else if (section === 'my-links') {
-        selectDashboardSection({ kind: 'my-links' }, { skipUrlSync: true });
+        selectDashboardSection({ kind: 'spaces' }, { skipUrlSync: true });
       } else if (section === 'trash') {
         selectDashboardSection({ kind: 'trash' }, { skipUrlSync: true });
       } else if (section === 'gallery' || activity === 'gallery') {
@@ -6977,7 +6982,6 @@ export default defineComponent({
         || (
           activeSection.value.kind === 'gallery'
           && gallerySection.value !== 'trash'
-          && !galleryAlbumId.value
           && !isGalleryAlbumReadOnly.value
           && !isGalleryFolderReadOnly.value
         )
@@ -7604,10 +7608,6 @@ export default defineComponent({
           activeSection.value = { kind: 'trash' };
           return 'applied';
         }
-        if (parsed.namespace === 'my-links') {
-          activeSection.value = { kind: 'my-links' };
-          return 'applied';
-        }
         if (parsed.namespace === 'clouds') {
           if (parsed.provider === 'yandex') {
             activeSection.value = { kind: 'yandex', path: parsed.cloudPath || '/' };
@@ -7647,7 +7647,7 @@ export default defineComponent({
           pendingHierarchicalPath = normalized;
           return 'pending';
         }
-        if (parsed.namespace === 'albums') {
+        if (parsed.namespace === 'spaces') {
           if (!parsed.albumKey) {
             activeSection.value = { kind: 'spaces' };
             return 'applied';
@@ -7765,7 +7765,7 @@ export default defineComponent({
       });
     }
 
-    const FEED_SIDEBAR_SECTIONS = ['recent', 'spaces', 'interactive'] as const;
+    const FEED_SIDEBAR_SECTIONS = ['recent', 'interactive'] as const;
     const onSidebarSelect = async (section: DashboardSection) => {
       if (section.kind === 'drive') {
         router.push('/drive');
@@ -7779,7 +7779,7 @@ export default defineComponent({
       }
       clearDashboardReturnOrigin();
       if (activeSection.value.kind !== 'recent') activeSection.value = { kind: 'recent' };
-      syncExplorerUrl(section.kind === 'spaces' ? { kind: 'spaces' } : { kind: 'recent' });
+      syncExplorerUrl({ kind: 'recent' });
       closeCardMenu();
       mobileSidebarOpen.value = false;
       await nextTick();
@@ -8468,7 +8468,7 @@ export default defineComponent({
       }
     };
 
-    // Album memberships map (#16) for Table «Альбомы» column across all non-Album sections
+    // Album memberships map (#16) for Table «Spaces» column across all non-Album sections
     const albumMemberships = ref<SpaceMembershipsResponse | null>(null);
     const refreshAlbumMemberships = async () => {
       if (!isLoggedIn || typeof spacesApi.memberships !== 'function') {
@@ -8642,7 +8642,16 @@ export default defineComponent({
       autoSyncBadge?: boolean;
     };
 
-    const myLinksViewRef = ref<{ reload?: () => Promise<void> } | null>(null);
+    const spacesOverviewRef = ref<{ reload?: () => Promise<void> } | null>(null);
+    // «Доступные мне» / Spaces own a PrioritySortBar and publish their own search-bar facets.
+    const feedFacets = shallowRef<FeedFacetsBinding | null>(null);
+    const onFeedFacets = (binding: FeedFacetsBinding | null) => { feedFacets.value = binding; };
+    const onToggleFeedFacet = (groupKey: string, optionKey: string) => feedFacets.value?.toggle(groupKey, optionKey);
+    const onResetSearchFilters = () => {
+      if (feedFacets.value) feedFacets.value.reset();
+      else resetFilters();
+    };
+    const hasFeedSortBar = computed(() => showSharedMountsFeed.value || activeSection.value.kind === 'spaces');
     const unifiedShare = ref<UnifiedShareTarget | null>(null);
 
     const openUnifiedShare = (target: UnifiedShareTarget) => {
@@ -8716,8 +8725,8 @@ export default defineComponent({
           void refreshAlbumMemberships();
         }
       }
-      if (activeSection.value.kind === 'my-links') {
-        void myLinksViewRef.value?.reload?.();
+      if (activeSection.value.kind === 'spaces') {
+        void spacesOverviewRef.value?.reload?.();
       }
     };
 
@@ -8729,8 +8738,8 @@ export default defineComponent({
         activeSpace.value = updatedSpace;
       }
       void loadSpaces(true);
-      if (activeSection.value.kind === 'my-links') {
-        void myLinksViewRef.value?.reload?.();
+      if (activeSection.value.kind === 'spaces') {
+        void spacesOverviewRef.value?.reload?.();
       }
     };
 
@@ -8745,6 +8754,9 @@ export default defineComponent({
         && !summary.convertedToAlbum
       ) {
         void spacesApi.remove(current.tempBundleId).catch(() => {});
+      }
+      if (activeSection.value.kind === 'spaces') {
+        void spacesOverviewRef.value?.reload?.();
       }
     };
 
@@ -11920,7 +11932,12 @@ export default defineComponent({
       onMultiselectDelete,
       highlightedWorkspaceFolderId,
       highlightedWorkspaceYandexPath,
-      myLinksViewRef,
+      spacesOverviewRef,
+      feedFacets,
+      onFeedFacets,
+      onToggleFeedFacet,
+      onResetSearchFilters,
+      hasFeedSortBar,
       unifiedShare,
       openUnifiedShare,
       openAlbumShareById,

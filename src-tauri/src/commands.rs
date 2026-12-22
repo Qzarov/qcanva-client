@@ -2,6 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_autostart::ManagerExt as AutostartExt;
@@ -26,6 +27,7 @@ pub const ALLOWED_COMMANDS: &[&str] = &[
     "folders",
     "subscriptions",
     "set_subscription",
+    "set_cleanup",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,9 +179,18 @@ pub fn build_request_payload(
             format!("command '{cmd}' is not allowed"),
         ));
     }
-    // `resume` always sends strictly {"cmd":"resume"} so caller-supplied args cannot
-    // bypass a mass-deletion guard stop that trips between `status` and `resume`.
+    // `resume` refuses `confirm` (must use `desktop_resume_confirmed`) and otherwise
+    // always sends strictly {"cmd":"resume"} so caller-supplied args cannot bypass a
+    // mass-deletion guard stop that trips between `status` and `resume`.
     if cmd == "resume" {
+        if let Some(ref map) = args
+            && map.keys().any(|k| k.eq_ignore_ascii_case("confirm"))
+        {
+            return Err(AgentError::new(
+                "forbidden",
+                "confirmed resume must use desktop_resume_confirmed",
+            ));
+        }
         return Ok(json!({ "cmd": "resume" }));
     }
     let mut obj = args.unwrap_or_default();
@@ -205,6 +216,163 @@ pub fn execute_request_on_socket(
         };
     }
     client::request(sock, &payload)
+}
+
+pub fn execute_resume_confirmed_on_socket(
+    sock: &Path,
+    pause_id: &str,
+) -> Result<Value, AgentError> {
+    if pause_id.trim().is_empty() {
+        return Err(AgentError::new(
+            "invalid_request",
+            "pauseId must not be empty",
+        ));
+    }
+    client::request_with_feature_check(
+        sock,
+        "pause",
+        &json!({ "cmd": "resume", "confirm": pause_id }),
+    )
+}
+
+pub fn execute_restore_missing_on_socket(
+    sock: &Path,
+    pause_id: &str,
+) -> Result<Value, AgentError> {
+    if pause_id.trim().is_empty() {
+        return Err(AgentError::new(
+            "invalid_request",
+            "pauseId must not be empty",
+        ));
+    }
+    client::request_with_feature_check(
+        sock,
+        "pause",
+        &json!({ "cmd": "restore_missing", "pause_id": pause_id }),
+    )
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiskInfo {
+    pub total: u64,
+    pub free: u64,
+}
+
+pub fn resolve_disk_existing_path(path: &Path) -> Result<PathBuf, AgentError> {
+    if !path.is_absolute() {
+        return Err(AgentError::new("invalid_request", "path must be absolute"));
+    }
+    let mut cur = path.to_path_buf();
+    loop {
+        if cur.exists() {
+            return Ok(cur);
+        }
+        if !cur.pop() {
+            return Err(AgentError::new(
+                "not_found",
+                "no existing parent directory found for path",
+            ));
+        }
+    }
+}
+
+#[cfg(unix)]
+fn query_disk_statvfs(path: &Path) -> Result<DiskInfo, AgentError> {
+    use std::ffi::CString;
+    use std::mem::MaybeUninit;
+    use std::os::unix::ffi::OsStrExt;
+
+    let existing = resolve_disk_existing_path(path)?;
+    let c_path = CString::new(existing.as_os_str().as_bytes())
+        .map_err(|_| AgentError::new("invalid_request", "path contains NUL byte"))?;
+    let mut stat = MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: `c_path` is a valid NUL-terminated C string and `stat` points to valid memory.
+    let rc = unsafe { libc::statvfs(c_path.as_ptr(), stat.as_mut_ptr()) };
+    if rc != 0 {
+        let err = std::io::Error::last_os_error();
+        return Err(AgentError::new(
+            "io_error",
+            format!("statvfs failed: {err}"),
+        ));
+    }
+    // SAFETY: `statvfs` succeeded and initialized `stat`.
+    let stat = unsafe { stat.assume_init() };
+    #[allow(clippy::unnecessary_cast)]
+    let block_size = if stat.f_frsize > 0 {
+        stat.f_frsize as u64
+    } else {
+        stat.f_bsize as u64
+    };
+    #[allow(clippy::unnecessary_cast)]
+    let total = (stat.f_blocks as u64).saturating_mul(block_size);
+    #[allow(clippy::unnecessary_cast)]
+    let free = (stat.f_bavail as u64).saturating_mul(block_size);
+    Ok(DiskInfo { total, free })
+}
+
+pub fn execute_disk_with<F>(
+    coordinator: &AgentCoordinator,
+    path: Option<&str>,
+    info_fn: F,
+) -> Result<DiskInfo, AgentError>
+where
+    F: FnOnce() -> Result<AgentInfo, AgentError>,
+{
+    #[cfg(not(unix))]
+    {
+        let _ = (coordinator, path, info_fn);
+        Err(AgentError::new(
+            "unsupported",
+            "disk space query is not supported on this platform",
+        ))
+    }
+
+    #[cfg(unix)]
+    {
+        let target = if let Some(p) = path.map(str::trim).filter(|s| !s.is_empty()) {
+            let pb = PathBuf::from(p);
+            if !pb.is_absolute() {
+                return Err(AgentError::new("invalid_request", "path must be absolute"));
+            }
+            pb
+        } else if let Some(root) = coordinator.root().filter(|r| !r.is_empty()) {
+            PathBuf::from(root)
+        } else {
+            let info = info_fn()?;
+            let chosen = if info.is_configured_and_signed_in() {
+                info.root
+                    .filter(|r| !r.is_empty())
+                    .or_else(|| info.default_root.filter(|r| !r.is_empty()))
+            } else {
+                info.default_root.filter(|r| !r.is_empty())
+            };
+            let root = chosen.ok_or_else(|| {
+                AgentError::new("not_found", "sync root and default root are unavailable")
+            })?;
+            PathBuf::from(root)
+        };
+        query_disk_statvfs(&target)
+    }
+}
+
+pub fn execute_logout_with<F>(coord: &AgentCoordinator, logout_fn: F) -> Result<Value, AgentError>
+where
+    F: FnOnce() -> Result<cli::LogoutResult, AgentError>,
+{
+    let result = match logout_fn() {
+        Ok(res) => res,
+        Err(err) => {
+            coord.refresh_info(false);
+            return Err(err);
+        }
+    };
+    coord.on_logged_out();
+    serde_json::to_value(result).map_err(|err| {
+        AgentError::new(
+            "invalid_response",
+            format!("failed to serialize logout result: {err}"),
+        )
+    })
 }
 
 pub fn resolve_open_folder_target(
@@ -280,6 +448,7 @@ where
     if let Some(sock) = coordinator.socket() {
         return Ok(sock);
     }
+    let gen_before = coordinator.paths_gen();
     let info = info_fn()?;
     if !info.is_configured_and_signed_in() {
         return Err(AgentError::new(
@@ -292,7 +461,15 @@ where
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
         .ok_or_else(|| AgentError::new("not_running", "qspace-agent service is not running"))?;
-    coordinator.update_paths(Some(sock.clone()), info.root.filter(|r| !r.is_empty()));
+    if !coordinator.update_paths_if_gen(
+        gen_before,
+        Some(sock.clone()),
+        info.root.filter(|r| !r.is_empty()),
+    ) {
+        return coordinator
+            .socket()
+            .ok_or_else(|| AgentError::new("not_configured", "qspace-agent is not configured"));
+    }
     Ok(sock)
 }
 
@@ -310,6 +487,7 @@ where
     if let Some(root) = coordinator.root().filter(|r| !r.is_empty()) {
         return Ok(PathBuf::from(root));
     }
+    let gen_before = coordinator.paths_gen();
     let info = info_fn()?;
     if !info.is_configured_and_signed_in() {
         return Err(AgentError::new(
@@ -321,10 +499,17 @@ where
         .root
         .filter(|r| !r.is_empty())
         .ok_or_else(|| AgentError::new("not_configured", "sync folder is not configured"))?;
-    coordinator.update_paths(
+    if !coordinator.update_paths_if_gen(
+        gen_before,
         info.socket.filter(|s| !s.is_empty()).map(PathBuf::from),
         Some(root.clone()),
-    );
+    ) {
+        return coordinator
+            .root()
+            .filter(|r| !r.is_empty())
+            .map(PathBuf::from)
+            .ok_or_else(|| AgentError::new("not_configured", "qspace-agent is not configured"));
+    }
     Ok(PathBuf::from(root))
 }
 
@@ -431,8 +616,8 @@ pub async fn desktop_request(
     args: Option<Map<String, Value>>,
     coordinator: State<'_, AgentCoordinator>,
 ) -> Result<Value, AgentError> {
-    // Reject disallowed commands before touching the agent CLI or socket.
-    let _ = build_request_payload(&cmd, None)?;
+    // Reject disallowed commands (and `resume` with `confirm`) before touching the CLI or socket.
+    let _ = build_request_payload(&cmd, args.clone())?;
     coordinator.note_activity();
     let coord = coordinator.inner().clone();
     run_blocking(move || {
@@ -507,11 +692,92 @@ pub async fn desktop_autostart_set(app: AppHandle, enabled: bool) -> Result<bool
     .await
 }
 
+#[tauri::command]
+pub async fn desktop_disk(
+    path: Option<String>,
+    coordinator: State<'_, AgentCoordinator>,
+) -> Result<DiskInfo, AgentError> {
+    let coord = coordinator.inner().clone();
+    run_blocking(move || execute_disk_with(&coord, path.as_deref(), cli::info)).await
+}
+
+#[tauri::command]
+pub async fn desktop_resume_confirmed(
+    pause_id: String,
+    coordinator: State<'_, AgentCoordinator>,
+) -> Result<Value, AgentError> {
+    if pause_id.trim().is_empty() {
+        return Err(AgentError::new(
+            "invalid_request",
+            "pauseId must not be empty",
+        ));
+    }
+    coordinator.note_activity();
+    let coord = coordinator.inner().clone();
+    run_blocking(move || {
+        let sock = resolve_socket(&coord)?;
+        execute_resume_confirmed_on_socket(&sock, &pause_id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn desktop_restore_missing(
+    pause_id: String,
+    coordinator: State<'_, AgentCoordinator>,
+) -> Result<Value, AgentError> {
+    if pause_id.trim().is_empty() {
+        return Err(AgentError::new(
+            "invalid_request",
+            "pauseId must not be empty",
+        ));
+    }
+    coordinator.note_activity();
+    let coord = coordinator.inner().clone();
+    run_blocking(move || {
+        let sock = resolve_socket(&coord)?;
+        execute_restore_missing_on_socket(&sock, &pause_id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn desktop_logout(
+    coordinator: State<'_, AgentCoordinator>,
+) -> Result<Value, AgentError> {
+    let coord = coordinator.inner().clone();
+    run_blocking(move || execute_logout_with(&coord, cli::logout)).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
     use tempfile::tempdir;
+
+    #[test]
+    fn set_cleanup_is_in_the_allow_list_and_not_clamped_by_the_shell() {
+        assert!(ALLOWED_COMMANDS.contains(&"set_cleanup"));
+        let mut args = Map::new();
+        args.insert("minutes".into(), json!(60));
+        assert_eq!(
+            build_request_payload("set_cleanup", Some(args)).unwrap(),
+            json!({ "cmd": "set_cleanup", "minutes": 60 })
+        );
+        // Out-of-range minutes are passed through: refusing them (`invalid_minutes`) is the service's job.
+        let mut too_much = Map::new();
+        too_much.insert("minutes".into(), json!(121));
+        assert_eq!(
+            build_request_payload("set_cleanup", Some(too_much)).unwrap(),
+            json!({ "cmd": "set_cleanup", "minutes": 121 })
+        );
+        let mut negative = Map::new();
+        negative.insert("minutes".into(), json!(-5));
+        assert_eq!(
+            build_request_payload("set_cleanup", Some(negative)).unwrap(),
+            json!({ "cmd": "set_cleanup", "minutes": -5 })
+        );
+    }
 
     #[test]
     fn build_request_payload_enforces_allowlist_and_prevents_cmd_override() {
@@ -534,13 +800,40 @@ mod tests {
         let val = build_request_payload("fetch", Some(args)).unwrap();
         assert_eq!(val, json!({ "cmd": "fetch", "path": "notes/a.md" }));
 
-        // resume always sends strictly {"cmd":"resume"} with no extra args
+        // resume without confirm strips other extra args and sends strictly {"cmd":"resume"}
         let mut resume_args = Map::new();
         resume_args.insert("force".into(), json!(true));
-        resume_args.insert("confirm".into(), json!(true));
         resume_args.insert("CMD".into(), json!("shutdown"));
         let resume_val = build_request_payload("resume", Some(resume_args)).unwrap();
         assert_eq!(resume_val, json!({ "cmd": "resume" }));
+
+        // set_cleanup is allowed and carries `minutes` through untouched; the service refuses values outside 0..=120.
+        for minutes in [json!(0), json!(15), json!(120), json!(121), json!(-1), json!(100000)] {
+            let mut args = Map::new();
+            args.insert("minutes".into(), minutes.clone());
+            args.insert("CMD".into(), json!("shutdown"));
+            let val = build_request_payload("set_cleanup", Some(args)).unwrap();
+            assert_eq!(val, json!({ "cmd": "set_cleanup", "minutes": minutes }));
+        }
+
+        // restore_missing and resume with confirm MUST be refused by desktop_request allow-list
+        assert_eq!(
+            build_request_payload("restore_missing", None)
+                .unwrap_err()
+                .code,
+            "forbidden"
+        );
+        for key in ["confirm", "CONFIRM", "Confirm"] {
+            let mut confirm_args = Map::new();
+            confirm_args.insert(key.into(), json!("pause-123"));
+            assert_eq!(
+                build_request_payload("resume", Some(confirm_args))
+                    .unwrap_err()
+                    .code,
+                "forbidden",
+                "resume with {key} must be forbidden"
+            );
+        }
     }
 
     #[test]
@@ -946,5 +1239,359 @@ mod tests {
         assert!(!exited.load(Ordering::Acquire));
         drop(guard);
         assert!(exited.load(Ordering::Acquire));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resume_confirmed_and_restore_missing_validate_id_gate_feature_and_pass_error_codes() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixListener;
+        use std::thread;
+
+        let dir = tempdir().unwrap();
+        let missing_sock = dir.path().join("missing.sock");
+
+        // Empty / whitespace pause_id rejected without touching socket.
+        for empty in ["", "   ", "\t\n"] {
+            assert_eq!(
+                execute_resume_confirmed_on_socket(&missing_sock, empty)
+                    .unwrap_err()
+                    .code,
+                "invalid_request"
+            );
+            assert_eq!(
+                execute_restore_missing_on_socket(&missing_sock, empty)
+                    .unwrap_err()
+                    .code,
+                "invalid_request"
+            );
+        }
+
+        // Old service without "pause" in features receives ONLY status and returns agent_too_old.
+        let sock_old = dir.path().join("old.sock");
+        let l_old = UnixListener::bind(&sock_old).unwrap();
+        let srv_old = thread::spawn(move || {
+            for _ in 0..2 {
+                let (stream, _) = l_old.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut writer = stream;
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                assert_eq!(
+                    serde_json::from_str::<Value>(&line).unwrap()["cmd"],
+                    "status"
+                );
+                writeln!(
+                    writer,
+                    r#"{{"ok":true,"protocol":1,"features":["subscriptions","snapshot"]}}"#
+                )
+                .unwrap();
+                line.clear();
+                assert_eq!(
+                    reader.read_line(&mut line).unwrap(),
+                    0,
+                    "old service must not receive follow-up command"
+                );
+            }
+        });
+        assert_eq!(
+            execute_resume_confirmed_on_socket(&sock_old, "p-1")
+                .unwrap_err()
+                .code,
+            "agent_too_old"
+        );
+        assert_eq!(
+            execute_restore_missing_on_socket(&sock_old, "p-1")
+                .unwrap_err()
+                .code,
+            "agent_too_old"
+        );
+        srv_old.join().unwrap();
+
+        // New service with "pause" receives exact id unchanged on the same connection,
+        // and error codes (stale_pause, not_restorable) survive unchanged.
+        let sock_new = dir.path().join("new.sock");
+        let l_new = UnixListener::bind(&sock_new).unwrap();
+        let srv_new = thread::spawn(move || {
+            // 1. resume_confirmed -> stale_pause
+            {
+                let (stream, _) = l_new.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut writer = stream;
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                assert_eq!(
+                    serde_json::from_str::<Value>(&line).unwrap()["cmd"],
+                    "status"
+                );
+                writeln!(
+                    writer,
+                    r#"{{"ok":true,"protocol":1,"features":["subscriptions","snapshot","pause"]}}"#
+                )
+                .unwrap();
+                line.clear();
+                reader.read_line(&mut line).unwrap();
+                assert_eq!(
+                    serde_json::from_str::<Value>(&line).unwrap(),
+                    json!({ "cmd": "resume", "confirm": " raw-id-1 " })
+                );
+                writeln!(
+                    writer,
+                    r#"{{"ok":false,"code":"stale_pause","error":"pause changed"}}"#
+                )
+                .unwrap();
+            }
+            // 2. restore_missing -> not_restorable
+            {
+                let (stream, _) = l_new.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut writer = stream;
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                assert_eq!(
+                    serde_json::from_str::<Value>(&line).unwrap()["cmd"],
+                    "status"
+                );
+                writeln!(
+                    writer,
+                    r#"{{"ok":true,"protocol":1,"features":["pause"]}}"#
+                )
+                .unwrap();
+                line.clear();
+                reader.read_line(&mut line).unwrap();
+                assert_eq!(
+                    serde_json::from_str::<Value>(&line).unwrap(),
+                    json!({ "cmd": "restore_missing", "pause_id": "raw-id-2" })
+                );
+                writeln!(
+                    writer,
+                    r#"{{"ok":false,"code":"not_restorable","error":"root marker mismatch"}}"#
+                )
+                .unwrap();
+            }
+            // 3. restore_missing -> ok with extra fields (e.g. to_download)
+            {
+                let (stream, _) = l_new.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut writer = stream;
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                writeln!(
+                    writer,
+                    r#"{{"ok":true,"protocol":1,"features":["pause"]}}"#
+                )
+                .unwrap();
+                line.clear();
+                reader.read_line(&mut line).unwrap();
+                assert_eq!(
+                    serde_json::from_str::<Value>(&line).unwrap(),
+                    json!({ "cmd": "restore_missing", "pause_id": "id-ok" })
+                );
+                writeln!(writer, r#"{{"ok":true,"files":12,"to_download":7}}"#).unwrap();
+            }
+            // 4. unknown service error code (e.g. unreadable) passes through unchanged
+            {
+                let (stream, _) = l_new.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut writer = stream;
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                writeln!(
+                    writer,
+                    r#"{{"ok":true,"protocol":1,"features":["pause"]}}"#
+                )
+                .unwrap();
+                line.clear();
+                reader.read_line(&mut line).unwrap();
+                assert_eq!(
+                    serde_json::from_str::<Value>(&line).unwrap(),
+                    json!({ "cmd": "resume", "confirm": "id-unreadable" })
+                );
+                writeln!(
+                    writer,
+                    r#"{{"ok":false,"code":"unreadable","error":"cannot read root"}}"#
+                )
+                .unwrap();
+            }
+        });
+
+        let err1 = execute_resume_confirmed_on_socket(&sock_new, " raw-id-1 ").unwrap_err();
+        assert_eq!(err1.code, "stale_pause");
+        assert_eq!(err1.message, "pause changed");
+
+        let err2 = execute_restore_missing_on_socket(&sock_new, "raw-id-2").unwrap_err();
+        assert_eq!(err2.code, "not_restorable");
+        assert_eq!(err2.message, "root marker mismatch");
+
+        let ok = execute_restore_missing_on_socket(&sock_new, "id-ok").unwrap();
+        assert_eq!(ok["files"], 12);
+        assert_eq!(ok["to_download"], 7);
+
+        let err3 = execute_resume_confirmed_on_socket(&sock_new, "id-unreadable").unwrap_err();
+        assert_eq!(err3.code, "unreadable");
+        assert_eq!(err3.message, "cannot read root");
+
+        srv_new.join().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn execute_disk_rejects_relative_climbs_missing_parent_and_resolves_default_root() {
+        let dir = tempdir().unwrap();
+        let parent = dir.path().join("existing");
+        fs::create_dir_all(&parent).unwrap();
+        let missing_nested = parent.join("QSpace/does/not/exist");
+
+        let (coord, _probe) = AgentCoordinator::for_test();
+
+        // Relative paths (including `../foo`) are rejected.
+        for rel in ["relative/dir", "../foo", "."] {
+            let rel_err = execute_disk_with(&coord, Some(rel), || {
+                unreachable!("info must not be called for relative path")
+            })
+            .unwrap_err();
+            assert_eq!(rel_err.code, "invalid_request", "expected invalid_request for {rel}");
+        }
+
+        // Missing nested folder resolves to its existing parent and reports the same filesystem.
+        let parent_disk = execute_disk_with(&coord, Some(parent.to_str().unwrap()), || {
+            unreachable!("info must not be called when explicit path is given")
+        })
+        .unwrap();
+        let nested_disk =
+            execute_disk_with(&coord, Some(missing_nested.to_str().unwrap()), || {
+                unreachable!("info must not be called when explicit path is given")
+            })
+            .unwrap();
+        assert!(parent_disk.total > 0);
+        assert!(parent_disk.total >= parent_disk.free);
+        assert!(nested_disk.free <= nested_disk.total);
+        assert_eq!(nested_disk.total, parent_disk.total);
+        assert_eq!(
+            resolve_disk_existing_path(&missing_nested).unwrap(),
+            parent
+        );
+
+        // Absolute path with `..` after a missing segment climbs to an existing ancestor.
+        let dotdot_missing = parent.join("nonexistent/..");
+        let dotdot_disk =
+            execute_disk_with(&coord, Some(dotdot_missing.to_str().unwrap()), || {
+                unreachable!("info must not be called when explicit path is given")
+            })
+            .unwrap();
+        assert_eq!(dotdot_disk.total, parent_disk.total);
+        assert!(dotdot_disk.free <= dotdot_disk.total);
+
+        // Without path: signed out -> uses default_root from info
+        let default_root_str = missing_nested.to_string_lossy().into_owned();
+        let signed_out_disk = execute_disk_with(&coord, None, || {
+            Ok(AgentInfo {
+                version: "0.6.0".into(),
+                configured: true,
+                signed_in: false,
+                autostart: false,
+                running: false,
+                socket: None,
+                root: Some("/should/not/be/used".into()),
+                node_id: None,
+                name: None,
+                hub_url: None,
+                email: None,
+                default_root: Some(default_root_str.clone()),
+            })
+        })
+        .unwrap();
+        assert_eq!(signed_out_disk.total, parent_disk.total);
+
+        // Without path: configured & signed in -> uses sync root
+        let root_str = parent.to_string_lossy().into_owned();
+        let signed_in_disk = execute_disk_with(&coord, None, || {
+            Ok(AgentInfo {
+                version: "0.6.0".into(),
+                configured: true,
+                signed_in: true,
+                autostart: false,
+                running: true,
+                socket: Some("/tmp/s.sock".into()),
+                root: Some(root_str.clone()),
+                node_id: Some("n1".into()),
+                name: Some("PC".into()),
+                hub_url: Some("https://hub.example".into()),
+                email: Some("u@example.com".into()),
+                default_root: Some("/other/default".into()),
+            })
+        })
+        .unwrap();
+        assert_eq!(signed_in_disk.total, parent_disk.total);
+    }
+
+    #[test]
+    fn execute_logout_clears_paths_and_refreshes_coordinator_info() {
+        let (coord, probe) = AgentCoordinator::for_test();
+        coord.update_paths(
+            Some(PathBuf::from("/tmp/agent.sock")),
+            Some("/home/u/QSpace".into()),
+        );
+
+        // On half-way failure, request a fresh info without tearing down cached paths.
+        let err = execute_logout_with(&coord, || {
+            Err(AgentError::new("internal", "partial logout failure"))
+        })
+        .unwrap_err();
+        assert_eq!(err.code, "internal");
+        assert_eq!(coord.socket(), Some(PathBuf::from("/tmp/agent.sock")));
+        assert_eq!(coord.root().as_deref(), Some("/home/u/QSpace"));
+        assert_eq!(probe.drain_refresh_flags(), vec![false]);
+
+        let val = execute_logout_with(&coord, || {
+            Ok(cli::LogoutResult {
+                signed_in: false,
+                hub_notified: true,
+            })
+        })
+        .unwrap();
+        assert_eq!(val["signed_in"], false);
+        assert_eq!(val["hub_notified"], true);
+        assert_eq!(coord.socket(), None);
+        assert_eq!(coord.root(), None);
+        assert_eq!(probe.drain_logged_out_count(), 1);
+    }
+
+    #[test]
+    fn resolve_socket_and_sync_root_reject_stale_info_when_logout_races_in_between() {
+        let signed_in_info = || AgentInfo {
+            version: "0.6.0".into(),
+            configured: true,
+            signed_in: true,
+            autostart: false,
+            running: true,
+            socket: Some("/tmp/stale.sock".into()),
+            root: Some("/home/u/StaleRoot".into()),
+            node_id: Some("n1".into()),
+            name: Some("PC".into()),
+            hub_url: Some("https://hub.example".into()),
+            email: Some("u@example.com".into()),
+            default_root: Some("/home/u/QSpace".into()),
+        };
+
+        let (coord, _probe) = AgentCoordinator::for_test();
+        let sock_err = resolve_socket_with(&coord, || {
+            // Logout completes between `paths_gen` capture and writing the resolved paths.
+            coord.on_logged_out();
+            Ok(signed_in_info())
+        })
+        .unwrap_err();
+        assert_eq!(sock_err.code, "not_configured");
+        assert_eq!(coord.socket(), None);
+        assert_eq!(coord.root(), None);
+
+        let root_err = resolve_sync_root_with(&coord, || {
+            coord.on_logged_out();
+            Ok(signed_in_info())
+        })
+        .unwrap_err();
+        assert_eq!(root_err.code, "not_configured");
+        assert_eq!(coord.socket(), None);
+        assert_eq!(coord.root(), None);
     }
 }

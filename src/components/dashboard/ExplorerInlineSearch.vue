@@ -204,8 +204,33 @@
           </header>
 
           <div ref="filterBodyRef" class="s2-fpop-body">
+            <!-- Feed-specific facets («Доступные мне», Spaces): replace the Drive scope/type/tag filters -->
+            <div
+              v-for="group in visibleCustomFacetGroups"
+              :key="group.key"
+              class="s2-fpop-section"
+              :data-s2-facet-group="group.key"
+            >
+              <div class="s2-section-label">{{ group.label }}</div>
+              <div class="s2-chip-row" role="group" :aria-label="group.label">
+                <button
+                  v-for="option in group.options"
+                  :key="option.key"
+                  type="button"
+                  class="s2-soft-btn s2-type-chip"
+                  :class="{ active: option.active }"
+                  :aria-pressed="option.active"
+                  :data-s2-facet-option="`${group.key}:${option.key}`"
+                  @click="emit('toggle-custom-facet', group.key, option.key)"
+                >
+                  <span>{{ option.label }}</span>
+                  <span v-if="option.count !== undefined" class="s2-facet-count" data-s2-facet-count>{{ option.count }}</span>
+                </button>
+              </div>
+            </div>
+
             <!-- Scope Toggle -->
-            <div v-if="canScopeCurrent" class="s2-fpop-section">
+            <div v-if="!hasCustomFacets && canScopeCurrent" class="s2-fpop-section">
               <div class="s2-section-label">{{ scopeSectionLabel }}</div>
               <div class="s2-scope-toggle" role="group" :aria-label="scopeSectionLabel">
                 <button
@@ -245,7 +270,7 @@
             </div>
 
             <!-- Type Filters (OR) -->
-            <div v-if="resolvedTypeOptions.length > 0" class="s2-fpop-section">
+            <div v-if="!hasCustomFacets && resolvedTypeOptions.length > 0" class="s2-fpop-section">
               <div class="s2-section-label">{{ typeSectionLabel }}</div>
               <div class="s2-chip-row" role="group" :aria-label="typeSectionLabel">
                 <button
@@ -277,7 +302,7 @@
             </div>
 
             <!-- Candidate-Scoped Tags (AND narrowing, zero fake tags) -->
-            <div v-if="resolvedTagOptions.length > 0" class="s2-fpop-section">
+            <div v-if="!hasCustomFacets && resolvedTagOptions.length > 0" class="s2-fpop-section">
               <div class="s2-section-label" data-testid="s2-tags-heading">{{ unifiedTagsHeading }}</div>
 
               <div v-if="showTagMiniSearch" class="s2-tag-mini-search">
@@ -530,6 +555,7 @@ import { useTouchDevice } from '../../composables/useTouchDevice';
 import { displayFileName, isMarkdownFile } from '../../dashboard/thumb-kinds';
 import ResourceIcon from '../ResourceIcon.vue';
 import { formatScopeDisplayLabel, stripTagHash } from './ActiveFiltersStrip.vue';
+import { countActiveFacetOptions, type SearchCustomFacetGroup } from './feedFacets';
 
 const TAG_COLLAPSE_LIMIT = 10;
 
@@ -563,6 +589,8 @@ const props = withDefaults(defineProps<{
   showFilters?: boolean;
   /** Additional external active filter count (e.g. date, favorites) included in the Filters badge. */
   extraFilterCount?: number;
+  /** Feed views hand over their own facet groups; they replace the scope/type/tag sections of the popover. */
+  customFacetGroups?: readonly SearchCustomFacetGroup[];
   inGallery?: boolean;
   folders?: InlineSearchFolder[];
   albums?: InlineSearchAlbum[];
@@ -586,6 +614,7 @@ const props = withDefaults(defineProps<{
   mobileExpanded: undefined,
   showFilters: true,
   extraFilterCount: 0,
+  customFacetGroups: () => [],
   inGallery: false,
   folders: () => [],
   albums: () => [],
@@ -603,6 +632,7 @@ const emit = defineEmits<{
   'update:mobileExpanded': [expanded: boolean];
   'toggle-tag': [tag: string];
   'reset-filters': [];
+  'toggle-custom-facet': [groupKey: string, optionKey: string];
   'select-folder': [folderId: string];
   'select-album': [albumId: string];
   'open-item': [item: InlineSearchItem];
@@ -817,10 +847,15 @@ const activeTypeCount = computed(() => {
   return effectiveTypeFilter.value !== 'all' ? 1 : 0;
 });
 
+const hasCustomFacets = computed(() => props.customFacetGroups.length > 0);
+const visibleCustomFacetGroups = computed(() => props.customFacetGroups.filter((group) => group.options.length > 0));
+
 const activeFilterCount = computed(() => (
-  activeTypeCount.value
-  + effectiveSelectedTags.value.length
-  + Math.max(0, props.extraFilterCount ?? 0)
+  hasCustomFacets.value
+    ? countActiveFacetOptions(props.customFacetGroups) + Math.max(0, props.extraFilterCount ?? 0)
+    : activeTypeCount.value
+      + effectiveSelectedTags.value.length
+      + Math.max(0, props.extraFilterCount ?? 0)
 ));
 
 const filterButtonAriaLabel = computed(() => (
@@ -913,6 +948,10 @@ function onToggleTag(rawTag: string) {
 }
 
 function resetAllFilters() {
+  if (hasCustomFacets.value) {
+    emit('reset-filters');
+    return;
+  }
   localTypeFilter.value = 'all';
   localSelectedTypes.value = [];
   localSelectedTags.value = [];

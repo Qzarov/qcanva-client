@@ -14,6 +14,7 @@ import {
   plainError,
   pendingSplit,
   rootFilesStatus,
+  isLoggedOutDevice,
 } from './deviceStatus';
 import { useI18n } from '../composables/useI18n';
 
@@ -284,5 +285,14 @@ describe('rootFilesStatus', () => {
       mode: 'on_demand',
       reason: 'default',
     });
+  });
+});
+
+describe('isLoggedOutDevice', () => {
+  it('is loose: top-level state or syncStatus.state', () => {
+    expect(isLoggedOutDevice({ state: 'logged_out' })).toBe(true);
+    expect(isLoggedOutDevice({ syncStatus: { state: 'logged_out' } })).toBe(true);
+    expect(isLoggedOutDevice({ syncStatus: { state: 'synced' } })).toBe(false);
+    expect(isLoggedOutDevice({})).toBe(false);
   });
 });

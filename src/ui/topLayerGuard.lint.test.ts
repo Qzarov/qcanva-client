@@ -29,6 +29,7 @@ const ACTIVE_DRAG_SESSION_ALLOWLIST = new Set([
   'src/components/wishlist/WishlistBoard.vue',
   'src/composables/useDashboardMarquee.ts',
   'src/composables/useDashboardResourceDrag.ts',
+  'src/composables/useStorageDrag.ts',
   'src/composables/useTextDocumentOutline.ts',
 ]);
 

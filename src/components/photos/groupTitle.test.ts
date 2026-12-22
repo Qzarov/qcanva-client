@@ -88,9 +88,9 @@ describe('groupTitle', () => {
 
   it('album and size buckets', () => {
     expect(groupTitle('album', { key: 'a1', album: { name: 'Лето' } }, 'month', 'ru').title).toBe('Лето');
-    expect(groupTitle('album', { key: 'none' }, 'month', 'ru').title).toBe('Без альбома');
-    expect(groupTitle('album', { key: 'none', album: { name: '' } }, 'month', 'ru').title).toBe('Без альбома');
-    expect(groupTitle('album', { key: 'none', album: { name: '   ' } }, 'month', 'en').title).toBe('No album');
+    expect(groupTitle('album', { key: 'none' }, 'month', 'ru').title).toBe('Без Space');
+    expect(groupTitle('album', { key: 'none', album: { name: '' } }, 'month', 'ru').title).toBe('Без Space');
+    expect(groupTitle('album', { key: 'none', album: { name: '   ' } }, 'month', 'en').title).toBe('No Space');
     expect(groupTitle('folder', { key: 'root', folder: { name: '', path: [] } }, 'month', 'ru').title).toBe('Корень диска');
     expect(groupTitle('folder', { key: 'root', folder: { name: ' ', path: [''] } }, 'month', 'en').title).toBe('Disk root');
     expect(groupTitle('size', { key: 'gt50' }, 'month', 'ru').title).toBe('Больше 50 МБ');

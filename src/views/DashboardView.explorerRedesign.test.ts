@@ -188,6 +188,7 @@ vi.mock('../api/spaces', () => ({
     addQspaceFolder: vi.fn(async () => ({})),
     feed: vi.fn(async () => ({ items: [], total: 0 })),
     feedTypes: vi.fn(async () => ({ types: [] })),
+    overview: vi.fn(async () => ({ spaces: [], items: [], truncated: false })),
   },
 }));
 
@@ -501,8 +502,8 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(resolveExplorerPath('Clouds/Yandex Disk/Photos/2026', ctx)).toEqual({ kind: 'yandex', path: '/Photos/2026' });
 
     const builtAlbum = buildExplorerPath({ kind: 'space', spaceId: 'alb-1' }, ctx);
-    expect(builtAlbum.editablePath).toBe('Альбомы/Семья');
-    expect(resolveExplorerPath('Альбомы/Семья', ctx)).toEqual({ kind: 'space', spaceId: 'alb-1' });
+    expect(builtAlbum.editablePath).toBe('Spaces/Семья');
+    expect(resolveExplorerPath('Spaces/Семья', ctx)).toEqual({ kind: 'space', spaceId: 'alb-1' });
 
     const rows = buildFolderExplorerTableRows(
       [{ id: 'f2', name: 'Грузия', updatedAt: '2026-11-20T00:00:00Z' }],
@@ -635,7 +636,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     const wrapper = mountDashboard();
     await flushPromises();
 
-    // Yandex Disk must NEVER appear under #feed-spaces (Альбомы on Главная)
+    // Yandex Disk must NEVER appear under #feed-spaces (Spaces on Главная)
     expect(wrapper.find('[data-recent-space-tile="yandex"]').exists()).toBe(false);
     const spaceTile = wrapper.get('[data-recent-space-tile="alb-1"]');
     expect(spaceTile.text()).toContain('Семья');
@@ -996,13 +997,47 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     await nextTick();
     expect((wrapper.vm as any).activeSection).toEqual({ kind: 'home' });
 
-    // ↑ Up from Space is enabled and navigates back to Albums feed
+    // ↑ Up from Space is enabled and navigates back to Spaces overview
     (wrapper.vm as any).selectDashboardSection({ kind: 'space', spaceId: 'alb-1' });
     await nextTick();
     expect(wrapper.get('[data-nav-up]').attributes('disabled')).toBeUndefined();
     await wrapper.get('[data-nav-up]').trigger('click');
     await flushPromises();
-    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'recent' });
+    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'spaces' });
+  });
+
+  it('T-057: renders empty Home Spaces add tile as a standard card (no .dashboard-add-tile-folder) and deduplicates Sort/Filter on /spaces & /shared', async () => {
+    vi.stubEnv('VITE_QSPACE_SHARED_MOUNTS_ENABLED', '1');
+    vi.mocked(spacesApi.list).mockResolvedValueOnce({ spaces: [] });
+    resetSpaces();
+    try {
+      const wrapper = mountDashboard();
+      await flushPromises();
+
+      // Home empty Spaces block uses standard .dash-grid + .dashboard-add-tile (not horizontal bar)
+      const emptySpacesWrap = wrapper.find('[data-recent-spaces-empty]');
+      expect(emptySpacesWrap.exists()).toBe(true);
+      expect(emptySpacesWrap.classes()).toContain('dash-grid');
+      expect(emptySpacesWrap.classes()).not.toContain('subfolder-grid');
+      const addSpaceTile = emptySpacesWrap.get('[data-feed-add="spaces"]');
+      expect(addSpaceTile.classes()).toContain('dashboard-add-tile');
+      expect(addSpaceTile.classes()).not.toContain('dashboard-add-tile-folder');
+
+      // On /spaces: DashboardSortMenu is hidden and DashboardSpacesOverview is shown (single filter button in search bar)
+      (wrapper.vm as any).selectDashboardSection({ kind: 'spaces' });
+      await flushPromises();
+      expect(wrapper.find('[data-sort-menu-trigger]').exists()).toBe(false);
+      expect(wrapper.find('[data-dashboard-view="spaces"]').exists()).toBe(true);
+      expect(wrapper.findAll('[data-testid="s2-filter-toggle"]')).toHaveLength(1);
+
+      // On /shared (with shared mounts enabled): DashboardSortMenu is hidden (single filter button in search bar)
+      (wrapper.vm as any).selectDashboardSection({ kind: 'shared' });
+      await flushPromises();
+      expect(wrapper.find('[data-sort-menu-trigger]').exists()).toBe(false);
+      expect(wrapper.findAll('[data-testid="s2-filter-toggle"]')).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('creates share_bundle + opens UnifiedSharePanel on DrivePhotos share-photos and syncs album on select-album', async () => {
@@ -1703,7 +1738,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     (wrapper.vm as any).onCloseUnifiedShare();
     await nextTick();
 
-    // Even while Q Space -> home folders are collapsed, expanding Альбомы -> alb-1 reveals > on own attached folder and expands 2nd & 3rd-level subfolders!
+    // Even while Q Space -> home folders are collapsed, expanding Spaces -> alb-1 reveals > on own attached folder and expands 2nd & 3rd-level subfolders!
     await wrapper.get('[data-album-toggle="alb-1"]').trigger('click');
     await flushPromises();
     await nextTick();

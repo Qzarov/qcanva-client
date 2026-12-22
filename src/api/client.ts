@@ -57,13 +57,32 @@ export function setToken(token: string, role = 'user', accessMode = 'user', user
       accessMode,
     }));
   }
+  notifyAuthChanged();
 }
 
 const authClearHooks = new Set<() => void>();
+const authChangeHooks = new Set<() => void>();
+let authNotifySeq = 0;
+
+function notifyAuthChanged() {
+  authNotifySeq += 1;
+  for (const hook of [...authChangeHooks]) {
+    try {
+      hook();
+    } catch {
+      // ignore listener errors during auth transitions
+    }
+  }
+}
 
 export function onAuthCleared(fn: () => void): () => void {
   authClearHooks.add(fn);
   return () => authClearHooks.delete(fn);
+}
+
+export function onAuthChanged(fn: () => void): () => void {
+  authChangeHooks.add(fn);
+  return () => authChangeHooks.delete(fn);
 }
 
 export function clearToken() {
@@ -74,12 +93,16 @@ export function clearToken() {
   localStorage.removeItem('accessMode');
   localStorage.removeItem('currentUser');
   localStorage.removeItem('qcanva:photos:view:v1');
-  for (const hook of authClearHooks) {
+  const seqBefore = authNotifySeq;
+  for (const hook of [...authClearHooks]) {
     try {
       hook();
     } catch {
       // ignore cleanup errors during logout
     }
+  }
+  if (authNotifySeq === seqBefore) {
+    notifyAuthChanged();
   }
 }
 

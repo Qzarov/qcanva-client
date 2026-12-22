@@ -21,6 +21,7 @@
  */
 
 import { Capacitor } from '@capacitor/core';
+import { COARSE_POINTER, matchesMedia } from './layoutMedia';
 import { useViewActivity } from './useViewActivity';
 
 /** Returns true when it handled the Back press. */
@@ -49,14 +50,7 @@ function isMobileWebViewport(): boolean {
   if (typeof window === 'undefined' || typeof window.history === 'undefined') return false;
   if (Capacitor.isNativePlatform()) return false;
   if (window.innerWidth <= 960) return true;
-  if (typeof window.matchMedia === 'function') {
-    try {
-      return window.matchMedia('(pointer: coarse)').matches;
-    } catch {
-      return false;
-    }
-  }
-  return false;
+  return matchesMedia(COARSE_POINTER);
 }
 
 function getCurrentHistoryBackTop(): number | null {

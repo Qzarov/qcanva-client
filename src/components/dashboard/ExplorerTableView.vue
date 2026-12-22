@@ -72,7 +72,7 @@
         data-sort-col="role"
         @click="toggleSort('role')"
       >
-        <span>{{ t('explorerColRole') }}</span>
+        <span>{{ roleHeading || t('explorerColRole') }}</span>
         <span v-if="activeSortCol === 'role'" class="exp-sort-arrow" aria-hidden="true">{{ sortArrow }}</span>
       </button>
 
@@ -107,80 +107,86 @@
       <span v-if="hasRowActionsSlot" class="exp-col-actions-head" aria-hidden="true"></span>
     </div>
 
-    <div v-if="!sortedRows.length" class="exp-table-empty" data-explorer-table-empty>
+    <div v-if="!tableEntries.length" class="exp-table-empty" data-explorer-table-empty>
       {{ emptyText || t('noFolderItems') }}
     </div>
 
-    <template v-for="(row, index) in sortedRows" :key="row.key">
-    <div v-if="groupHeads.get(row.key)" class="exp-group-row" role="row" :data-group-key="groupHeads.get(row.key)!.key">
-      <span class="exp-group-title">{{ groupHeads.get(row.key)!.title }}</span>
-      <span class="exp-group-count">{{ groupHeads.get(row.key)!.count }}</span>
+    <template v-for="entry in tableEntries" :key="entry.key">
+    <div v-if="entry.kind === 'group-head'" class="exp-group-row" role="row" :data-group-key="entry.group.key">
+      <slot name="group-head" :group="entry.group">
+        <span class="exp-group-title">{{ entry.group.title }}</span>
+        <span class="exp-group-count">{{ entry.group.count }}</span>
+      </slot>
+    </div>
+    <div v-else-if="entry.kind === 'group-empty'" class="exp-group-empty" role="row" :data-group-empty="entry.group.key">
+      <slot name="group-empty" :group="entry.group">{{ emptyText || t('noFolderItems') }}</slot>
     </div>
     <div
+      v-else
       class="exp-row"
       :class="{
-        selected: selectedSet.has(row.key),
-        'kbd-focus': focusIdx === index,
-        'drag-over': dragOverKey === row.key,
-        'is-dragging-group': draggingKeys.has(row.key),
+        selected: selectedSet.has(entry.row.key),
+        'kbd-focus': focusIdx === entry.index,
+        'drag-over': dragOverKey === entry.row.key,
+        'is-dragging-group': draggingKeys.has(entry.row.key),
       }"
       role="row"
-      :aria-selected="selectedSet.has(row.key)"
-      :data-row-key="row.key"
-      :data-row-kind="row.kind"
-      :data-selected="selectedSet.has(row.key) ? 'true' : undefined"
-      :data-select-key="row.key"
+      :aria-selected="selectedSet.has(entry.row.key)"
+      :data-row-key="entry.row.key"
+      :data-row-kind="entry.row.kind"
+      :data-selected="selectedSet.has(entry.row.key) ? 'true' : undefined"
+      :data-select-key="entry.row.key"
       :draggable="!isCoarse"
-      @pointermove="onRowPointerMove($event, row)"
-      @pointerenter="onRowPointerEnter($event, row)"
-      @pointerleave="emit('row-pointerleave', row)"
-      @click="onRowClick($event, row, index)"
-      @dblclick="onRowDblClick($event, row)"
-      @contextmenu.prevent.stop="onRowContextMenu($event, row, index)"
-      @dragstart="onDragStart($event, row)"
+      @pointermove="onRowPointerMove($event, entry.row)"
+      @pointerenter="onRowPointerEnter($event, entry.row)"
+      @pointerleave="emit('row-pointerleave', entry.row)"
+      @click="onRowClick($event, entry.row, entry.index)"
+      @dblclick="onRowDblClick($event, entry.row)"
+      @contextmenu.prevent.stop="onRowContextMenu($event, entry.row, entry.index)"
+      @dragstart="onDragStart($event, entry.row)"
       @drag="onDragMove"
       @dragend="onDragEnd"
-      @dragover="onRowDragOver($event, row)"
-      @dragleave="onRowDragLeave($event, row)"
-      @drop="onRowDrop($event, row)"
+      @dragover="onRowDragOver($event, entry.row)"
+      @dragleave="onRowDragLeave($event, entry.row)"
+      @drop="onRowDrop($event, entry.row)"
     >
       <span class="exp-name-cell" role="gridcell">
         <span class="exp-row-icon" aria-hidden="true">
-          <Folder v-if="isFolderRow(row)" :size="16" class="exp-folder-icon" />
+          <Folder v-if="isFolderRow(entry.row)" :size="16" class="exp-folder-icon" />
           <ResourceIcon
-            v-else-if="isResourceKind(row.kind)"
-            :kind="row.kind"
-            :template-type="row.templateType"
+            v-else-if="isResourceKind(entry.row.kind)"
+            :kind="entry.row.kind"
+            :template-type="entry.row.templateType"
             :size="16"
           />
-          <Video v-else-if="isVideoRow(row)" :size="16" />
-          <ImageIcon v-else-if="isImageRow(row)" :size="16" />
-          <ResourceIcon v-else-if="isMarkdownRow(row)" kind="text-document" :size="16" />
+          <Video v-else-if="isVideoRow(entry.row)" :size="16" />
+          <ImageIcon v-else-if="isImageRow(entry.row)" :size="16" />
+          <ResourceIcon v-else-if="isMarkdownRow(entry.row)" kind="text-document" :size="16" />
           <FileIcon v-else :size="16" />
         </span>
-        <span class="exp-name-text" :title="row.name">{{ isMarkdownRow(row) ? displayFileName(row.name) : row.name }}</span>
+        <span class="exp-name-text" :title="entry.row.name">{{ isMarkdownRow(entry.row) ? displayFileName(entry.row.name) : entry.row.name }}</span>
       </span>
 
-      <span v-if="!hideModified" class="exp-cell muted col-hide-sm" role="gridcell" data-col="updatedAt">{{ formatDate(row.updatedAt) }}</span>
-      <span v-if="!hideType" class="exp-cell muted col-hide-sm" role="gridcell" data-col="type">{{ rowTypeLabel(row) }}</span>
-      <span v-if="!hideSize" class="exp-cell muted" role="gridcell" data-col="size">{{ rowSizeLabel(row) }}</span>
-      <span v-if="showRole" class="exp-cell muted col-hide-sm" role="gridcell" data-col="role">{{ row.roleLabel || '—' }}</span>
+      <span v-if="!hideModified" class="exp-cell muted col-hide-sm" role="gridcell" data-col="updatedAt">{{ formatDate(entry.row.updatedAt) }}</span>
+      <span v-if="!hideType" class="exp-cell muted col-hide-sm" role="gridcell" data-col="type">{{ rowTypeLabel(entry.row) }}</span>
+      <span v-if="!hideSize" class="exp-cell muted" role="gridcell" data-col="size">{{ rowSizeLabel(entry.row) }}</span>
+      <span v-if="showRole" class="exp-cell muted col-hide-sm" role="gridcell" data-col="role">{{ entry.row.roleLabel || '—' }}</span>
 
       <span v-if="!hideSource" class="exp-cell muted col-hide-sm" role="gridcell" data-col="source">
-        <slot name="source" :row="row">{{ row.sourceLabel || '—' }}</slot>
+        <slot name="source" :row="entry.row">{{ entry.row.sourceLabel || '—' }}</slot>
       </span>
 
       <span v-if="!hideAlbums" class="exp-tags-cell col-hide-sm" role="gridcell" data-col="albums">
-        <template v-if="normalizedAlbums(row).length">
+        <template v-if="normalizedAlbums(entry.row).length">
           <button
-            v-for="album in normalizedAlbums(row)"
+            v-for="album in normalizedAlbums(entry.row)"
             :key="album.id || album.name"
             type="button"
             class="album-pill"
             :class="{ inherited: album.inherited }"
             :style="album.color ? { '--tag-c': album.color } : undefined"
             :title="album.name"
-            @click.stop="emit('album-click', album.id || album.name, row)"
+            @click.stop="emit('album-click', album.id || album.name, entry.row)"
           >
             {{ album.name }}
           </button>
@@ -189,7 +195,7 @@
       </span>
 
       <span v-if="hasRowActionsSlot" class="exp-row-actions-cell" role="gridcell" data-row-actions @click.stop>
-        <slot name="row-actions" :row="row" />
+        <slot name="row-actions" :row="entry.row" />
       </span>
 
       <button
@@ -198,10 +204,10 @@
         class="exp-row-more-btn"
         :title="t('groupActions')"
         :aria-label="t('groupActions')"
-        :data-row-menu-btn="row.key"
-        :data-row-menu="row.key"
+        :data-row-menu-btn="entry.row.key"
+        :data-row-menu="entry.row.key"
         @pointerdown.stop
-        @click.stop="onRowMoreClick($event, row, index)"
+        @click.stop="onRowMoreClick($event, entry.row, entry.index)"
       >
         <MoreHorizontal :size="15" aria-hidden="true" />
       </button>
@@ -269,6 +275,7 @@ const props = withDefaults(defineProps<{
   hideType?: boolean;
   hideSize?: boolean;
   showRole?: boolean;
+  roleHeading?: string;
   hideSource?: boolean;
   hideAlbums?: boolean;
   singleClickOpen?: boolean;
@@ -290,6 +297,7 @@ const props = withDefaults(defineProps<{
   hideType: false,
   hideSize: false,
   showRole: false,
+  roleHeading: '',
   hideSource: false,
   hideAlbums: false,
   singleClickOpen: false,
@@ -486,14 +494,6 @@ function compareRows(a: ExplorerTableRow, b: ExplorerTableRow): number {
 }
 
 const isGrouped = computed(() => Boolean(props.groups));
-/** The first row of each group carries the divider before it. */
-const groupHeads = computed(() => {
-  const heads = new Map<string, ExplorerTableGroup>();
-  for (const group of props.groups ?? []) {
-    if (group.rows.length) heads.set(group.rows[0]!.key, group);
-  }
-  return heads;
-});
 
 const sortedRows = computed(() => {
   if (props.groups) return props.groups.flatMap((group) => group.rows);
@@ -507,6 +507,32 @@ const sortedRows = computed(() => {
   if (!props.foldersByName) folders.sort(compareRows);
   files.sort(compareRows);
   return [...folders, ...files];
+});
+
+type TableEntry =
+  | { kind: 'group-head'; key: string; group: ExplorerTableGroup }
+  | { kind: 'group-empty'; key: string; group: ExplorerTableGroup }
+  | { kind: 'row'; key: string; row: ExplorerTableRow; index: number };
+
+const tableEntries = computed<TableEntry[]>(() => {
+  if (!props.groups) {
+    return sortedRows.value.map((row, index) => ({ kind: 'row', key: row.key, row, index }));
+  }
+  const entries: TableEntry[] = [];
+  let flatIndex = 0;
+  for (const group of props.groups) {
+    if (group.title) {
+      entries.push({ kind: 'group-head', key: `gh:${group.key}`, group });
+    }
+    if (!group.rows.length) {
+      entries.push({ kind: 'group-empty', key: `ge:${group.key}`, group });
+      continue;
+    }
+    for (const row of group.rows) {
+      entries.push({ kind: 'row', key: row.key, row, index: flatIndex++ });
+    }
+  }
+  return entries;
 });
 
 function toggleSort(col: ExplorerSortCol): void {
@@ -1033,13 +1059,18 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
 }
 .exp-group-row {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   min-width: 0;
   padding: 14px 8px 4px;
   color: var(--ui-text);
   font-size: 13px;
   font-weight: 700;
+}
+.exp-group-empty {
+  padding: 4px 8px 10px;
+  color: var(--ui-text-muted);
+  font-size: 12.5px;
 }
 .exp-group-count {
   color: var(--ui-text-muted);
