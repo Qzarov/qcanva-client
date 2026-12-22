@@ -11,6 +11,7 @@
 > - Hit targets `>= 44×44px` on topbars, bottom bars, capsules, dialogs (`>= 40px` for inline pills) with `0` sibling bounding-box overlaps
 > - Zero uncaught `pageerror` and zero `5xx` API responses
 > - 120Hz compositor-friendly transitions (`transform`/`opacity`), `0.0px` post-`transitionend` micro-twitch, `CLS === 0`
+> - Post-snap sampling starts only after the measured sheet's own `transform` transition ends; bubbled child transitions (for example decorative `box-shadow`) do not release the sampler early. The 450 ms fallback timeout and `maxPostSnapDeltaPx <= 0.5` threshold remain enforced.
 
 ---
 

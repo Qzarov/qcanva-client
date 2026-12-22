@@ -292,8 +292,11 @@ export async function measurePostSnapStability(page, selector, frames = 15) {
           el.removeEventListener("transitionend", onEnd);
           resolve();
         };
-        const onEnd = () => finish();
-        el.addEventListener("transitionend", onEnd, { once: true });
+        const onEnd = (event) => {
+          if (event.target !== el || event.propertyName !== "transform") return;
+          finish();
+        };
+        el.addEventListener("transitionend", onEnd);
         setTimeout(finish, 450);
       });
 

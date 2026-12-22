@@ -141,10 +141,10 @@ describe('Wave 4 Round 2: Context Sheet stability, Mobile Web popstate LIFO, Set
     expect(backSpy).not.toHaveBeenCalled();
     expect(pushSpy).toHaveBeenCalledTimes(2);
 
-    // Programmatic close of drawer A pops sentinel in microtask; delayed popstate must NOT invoke baseHandler
+    // Programmatic close of drawer A pops sentinel in deferred macrotask; delayed popstate must NOT invoke baseHandler
     drawerOpen.value = false;
     unregDrawer();
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 5));
     expect(backSpy).toHaveBeenCalledTimes(1);
 
     // Delayed async popstate arrives after programmatic close -> must be completely ignored

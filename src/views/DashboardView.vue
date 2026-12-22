@@ -5302,7 +5302,11 @@ export default defineComponent({
       try {
         const space = await spacesApi.create(name);
         await loadSpaces(true);
-        selectDashboardSection({ kind: 'space', spaceId: space.id });
+        if (activeSection.value.kind === 'gallery') {
+          onGallerySelectAlbum(space.id);
+        } else {
+          selectDashboardSection({ kind: 'space', spaceId: space.id });
+        }
       } catch (error) {
         setFeedback('error', error instanceof Error && error.message ? error.message : t('spaceActionFailed'));
       }

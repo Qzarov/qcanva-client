@@ -1036,6 +1036,24 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect((wrapper.vm as any).unifiedShare).toBeNull();
   });
 
+  it('keeps album creation in Media and opens the new gallery album', async () => {
+    dashboardRoute.query = { activity: 'gallery' };
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+
+    const creating = vm.createSpace();
+    await vi.waitFor(() => expect(currentAppDialog.value).not.toBeNull());
+    currentAppDialog.value!.settle('Новый альбом');
+    await creating;
+    await flushPromises();
+
+    expect(spacesApi.create).toHaveBeenCalledWith('Новый альбом');
+    expect(vm.activeSection).toEqual({ kind: 'gallery' });
+    expect(vm.galleryAlbumId).toBe('alb-shared-new');
+    expect(wrapper.get('[data-drive-photos-stub]').attributes('data-album')).toBe('alb-shared-new');
+  });
+
   it('restores DashboardSortMenu in ExplorerHeadroomBar and syncs sort order across both Grid tiles and ExplorerTableView rows', async () => {
     vi.mocked(driveApi.getFolderItems).mockResolvedValue({ items: [], nextCursor: null });
     vi.mocked(resourceFolders.list).mockResolvedValueOnce({

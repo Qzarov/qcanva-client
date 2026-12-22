@@ -13,8 +13,11 @@
  *     entries). When browser Back pops the sentinel, the top LIFO overlay
  *     closes and a fresh sentinel is re-armed if any dynamic overlay remains.
  *   - Programmatic close of the last overlay clears `activeSentinelId` first
- *     and pops the sentinel in a microtask; any delayed `popstate` sees
- *     `activeSentinelId === null` and never invokes another handler.
+ *     and pops the sentinel in a deferred macrotask; any delayed `popstate`
+ *     sees `activeSentinelId === null` and never invokes another handler.
+ *   - If a replacement overlay registers after a microtask / Vue `nextTick`
+ *     (close-A + open-B transition) before the deferred pop runs, it reuses the
+ *     still-unpopped sentinel entry and cancels the pending `history.back()`.
  */
 
 import { Capacitor } from '@capacitor/core';
@@ -69,6 +72,12 @@ function hasDynamicMobileWebHandlers(): boolean {
 function armMobileWebSentinel(): void {
   if (activeSentinelId !== null) return;
   if (!isMobileWebViewport() || typeof window.history.pushState !== 'function') return;
+  const existingId = getCurrentHistoryBackTop();
+  if (existingId !== null) {
+    activeSentinelId = existingId;
+    ensurePopstateListener();
+    return;
+  }
   const id = nextSentinelId++;
   const prevState =
     window.history.state && typeof window.history.state === 'object'
@@ -135,9 +144,10 @@ export function registerBackHandler(
       const sentinelToPop = activeSentinelId;
       activeSentinelId = null;
       maybeDetachPopstateListener();
-      // Defer history.back() by a microtask so a synchronous close-A + open-B
-      // transition reuses the stack without an unnecessary back/push pair.
-      queueMicrotask(() => {
+      // Defer history.back() past microtasks / Vue nextTick so a close-A + open-B
+      // transition (where B registers its handler in nextTick) reuses the sentinel
+      // and cancels this pop instead of having its fresh modal popped mid-open.
+      setTimeout(() => {
         if (
           activeSentinelId === null
           && !hasDynamicMobileWebHandlers()
@@ -146,7 +156,7 @@ export function registerBackHandler(
         ) {
           window.history.back();
         }
-      });
+      }, 0);
     }
   };
 }
