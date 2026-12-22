@@ -2,6 +2,7 @@
 
 import { ref } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
+import { ApiError } from '../../api/client';
 import { driveApi } from '../../api/drive';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -621,6 +622,87 @@ describe('StorageControl', () => {
       expect(w.findAll('input[name="move-target"]:checked')).toHaveLength(0);
       expect((w.get('[data-move-go]').element as HTMLButtonElement).disabled).toBe(true);
       expect(h.setMode).not.toHaveBeenCalled();
+    });
+
+    it('an offline device: the toast promises freeing only once it is back', async () => {
+      sc.places.value = sc.places.value.map((p: any) => (p.id === 'pc' ? { ...p, online: false } : p));
+      const w = mountSc();
+      await openFree(w);
+      expect(w.find('[data-free-offline]').exists()).toBe(true);
+      await go(w);
+      expect(h.toast.mock.calls[0]![0]).toContain('когда устройство снова будет на связи');
+      expect(h.toast.mock.calls[0]![0]).not.toContain('освобождается место');
+    });
+
+    it.each([
+      ['a network error', new TypeError('Failed to fetch')],
+      ['500', new ApiError(500, 'x')],
+      ['408', new ApiError(408, 'x')],
+      ['429', new ApiError(429, 'x')],
+    ])('%s on the change: the outcome is unknown, never «failed»', async (_n, err) => {
+      h.setMode.mockRejectedValue(err);
+      const w = mountSc();
+      await openFree(w);
+      await go(w);
+      expect(w.find('[data-free-dialog]').exists()).toBe(false);
+      expect(h.toast.mock.calls[0]![0]).toContain('Неизвестно');
+      expect(h.toast.mock.calls[0]![0]).not.toContain('Не удалось');
+      expect(h.refresh).toHaveBeenCalled();
+    });
+
+    it('a rejection (400) is a failure, said in the dialog', async () => {
+      h.setMode.mockRejectedValue(new ApiError(400, 'boom_code'));
+      const w = mountSc();
+      await openFree(w);
+      await go(w);
+      expect(w.get('[data-free-error]').text()).toContain('Не удалось освободить место');
+    });
+
+    it('a late answer after the timeout claims nothing and rereads the map', async () => {
+      let settle!: (v: unknown) => void;
+      h.setMode.mockReturnValue(new Promise((r) => { settle = r; }));
+      const w = mountSc();
+      await openFree(w);
+      vi.useFakeTimers();
+      await w.get('[data-free-go]').trigger('click');
+      await vi.advanceTimersByTimeAsync(15_000);
+      const reads = h.refresh.mock.calls.length;
+      settle({ undo: vi.fn() });
+      await vi.advanceTimersByTimeAsync(0);
+      await flushPromises();
+      expect(h.toast).toHaveBeenCalledTimes(1);
+      expect(h.refresh.mock.calls.length).toBeGreaterThan(reads);
+    });
+
+    function onlyDeviceCopies() {
+      sc.rows.value = sc.rows.value.map((r: StorageRow) => (r.id === 'folder:docs'
+        ? { ...r, places: { ...r.places, hub: place({ mode: null, haveFiles: 0, haveBytes: 0 }) } }
+        : r));
+    }
+
+    it('facts that changed while the question was open give a new estimate instead of the change', async () => {
+      onlyDeviceCopies();
+      const w = mountSc();
+      await openFree(w);
+      await go(w);
+      sc.rows.value = sc.rows.value.map((r: StorageRow) => (r.id === 'folder:docs' ? { ...r, files: r.files + 1 } : r));
+      await w.get('[data-sc-confirm-go]').trigger('click');
+      await flushPromises();
+      expect(h.setMode).not.toHaveBeenCalled();
+      expect(w.find('[data-free-stale]').exists()).toBe(true);
+      expect(ask).toHaveBeenCalledTimes(2);
+    });
+
+    it('«no» to the question drops the whole action', async () => {
+      onlyDeviceCopies();
+      const w = mountSc();
+      await openFree(w);
+      await go(w);
+      await w.get('[data-sc-confirm-cancel]').trigger('click');
+      await flushPromises();
+      expect(h.setMode).not.toHaveBeenCalled();
+      expect(w.find('[data-free-dialog]').exists()).toBe(false);
+      expect(w.find('[data-sc-confirm]').exists()).toBe(false);
     });
   });
 });

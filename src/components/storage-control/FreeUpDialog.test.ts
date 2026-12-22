@@ -25,7 +25,7 @@ async function mountDlg(props: Record<string, unknown> = {}) {
     attachTo: document.body,
     props: {
       nodeId: 'pc', folderId: 'docs', folder: 'Documents', placeName: 'Laptop', isThisComputer: true,
-      fullyOnHub: true, nestedDiffers: false, stamp: 's1', canMove: true, busy: false, error: null, ...props,
+      fullyOnHub: true, online: true, nestedDiffers: false, stamp: 's1', canMove: true, busy: false, error: null, ...props,
     },
   });
   wrappers.push(w);
@@ -155,6 +155,51 @@ describe('FreeUpDialog', () => {
     await get('.ui-modal').trigger('keydown', { key: 'Escape' });
     expect(w.emitted('free')).toBeUndefined();
     expect(w.emitted('cancel')).toBeUndefined();
+  });
+
+  it('an offline device is said to free nothing until it is back', async () => {
+    vi.spyOn(driveApi, 'getFreeUpPreview').mockResolvedValue(preview());
+    await mountDlg();
+    expect(has('[data-free-offline]')).toBe(false);
+    document.body.innerHTML = '';
+    await mountDlg({ online: false });
+    expect(get('[data-free-offline]').text()).toContain('когда оно снова будет на связи');
+  });
+
+  it('without a possible move no receivers are offered as if it were there', async () => {
+    vi.spyOn(driveApi, 'getFreeUpPreview').mockResolvedValue(preview({ lastCopyFiles: 1 }));
+    await mountDlg({ canMove: false });
+    expect(has('[data-free-receiver]')).toBe(false);
+    expect(has('[data-free-move]')).toBe(false);
+    expect(get('[data-free-dialog]').text()).not.toContain('Куда можно перенести');
+    expect(get('[data-free-no-move]').text()).toContain('Перенести отсюда сейчас нельзя');
+  });
+
+  it('focus goes to «Отмена» before the pressed button is removed by a new estimate', async () => {
+    const ask = vi.spyOn(driveApi, 'getFreeUpPreview').mockRejectedValueOnce(new Error('x')).mockReturnValue(new Promise(() => {}));
+    await mountDlg();
+    const retry = get('[data-free-retry]').element as HTMLButtonElement;
+    retry.focus();
+    await get('[data-free-retry]').trigger('click');
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(get('[data-free-cancel]').element);
+  });
+
+  it('subfolders with their own setting are counted as not freed', async () => {
+    const ask = vi.spyOn(driveApi, 'getFreeUpPreview').mockResolvedValue(preview({ excludedSubfolders: 2 }));
+    await mountDlg();
+    expect(get('[data-free-estimate]').text()).not.toContain('включая вложенные папки');
+    expect(get('[data-free-excluded]').text()).toBe('Вложенных папок со своей настройкой: 2. Они не освобождаются');
+    document.body.innerHTML = '';
+    ask.mockResolvedValue(preview({ excludedSubfolders: 0 }));
+    await mountDlg();
+    expect(has('[data-free-excluded]')).toBe(false);
+    expect(get('[data-free-estimate]').text()).toContain('включая вложенные папки');
+    useI18n().setLocale('en');
+    ask.mockResolvedValue(preview({ excludedSubfolders: 1 }));
+    document.body.innerHTML = '';
+    await mountDlg();
+    expect(get('[data-free-excluded]').text()).toContain('their own setting: 1');
   });
 
   it('speaks English too', async () => {

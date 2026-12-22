@@ -21,6 +21,7 @@ import FreeUpDialog from './FreeUpDialog.vue';
 import { canOfferFreeUp, previewStale, previewStamp } from '../../storage-control/freeUpModel';
 import MoveProgress from './MoveProgress.vue';
 import { useMoves } from '../../storage-control/useMoves';
+import { ApiError } from '../../api/client';
 import { moveCancelError, moveFlagOff, moveOutcomeUnknown, movePlace, movePlaceId, moveStartError, movingInTree } from '../../storage-control/moveUi';
 import { devicesWithoutProof, hubRuleErrorKey } from '../../storage-control/hubRuleUi';
 import StorageHive from './StorageHive.vue';
@@ -426,6 +427,8 @@ watch([freeRow, () => sc.places.value], () => {
   if (d && (!freeRow.value || !sc.places.value.some((p) => p.id === d.placeId))) freeDraft.value = null;
 });
 
+const isOnline = (placeId: string): boolean => sc.places.value.some((p) => p.id === placeId && p.online);
+
 /** Freeing is the usual change to «По запросу», with the same questions; the dialog stays until it is answered. */
 async function onFree(taken: { at: number; stamp: string }, confirmed = false): Promise<void> {
   const d = freeDraft.value;
@@ -457,7 +460,7 @@ async function onFree(taken: { at: number; stamp: string }, confirmed = false): 
       void sc.refresh();
     } else if (res.ok) {
       toast.show(
-        t('qcFreeStarted').replace('{row}', folder).replace('{place}', place),
+        t(isOnline(d.placeId) ? 'qcFreeStarted' : 'qcFreeStartedOffline').replace('{row}', folder).replace('{place}', place),
         'success',
         6500,
         { key: 'storage-control', action: { label: t('qcUndo'), onClick: () => { void undoChange(res, d.rowId, d.placeId); } } },
@@ -486,9 +489,14 @@ async function onFree(taken: { at: number; stamp: string }, confirmed = false): 
       if (mine) d.error = text;
       else say(`«${folder}»: ${text}`);
     }
-  } catch {
-    // Not a storage-control error: its message may be a raw code.
-    if (freeDraft.value === d) d.error = t('qcFreeErr');
+  } catch (err) {
+    // Not a storage-control error: its message may be a raw code. When the change may still land (no answer,
+    // 5xx, 408, 429), never say it failed: the same words as after the timeout, and the map is read again.
+    if (moveOutcomeUnknown(err) || (err instanceof ApiError && (err.status === 408 || err.status === 429))) {
+      say(t('qcFreeTimeout').replace('{row}', folder));
+      if (freeDraft.value === d) leaveFree(d);
+      void sc.refresh();
+    } else if (freeDraft.value === d) d.error = t('qcFreeErr');
     else say(t('qcFreeErr'));
   } finally {
     clearTimeout(timer);
@@ -755,6 +763,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
       :folder="rowTitle(freeRow)"
       :place-name="placeName(freeDraft.placeId)"
       :is-this-computer="thisComputerId === freeDraft.placeId"
+      :online="isOnline(freeDraft.placeId)"
       :fully-on-hub="freeOnHub"
       :nested-differs="nestedDiffers(sc.rows.value, freeRow)"
       :stamp="freeStamp"

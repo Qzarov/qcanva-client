@@ -16,6 +16,8 @@ const props = defineProps<{
   folder: string;
   placeName: string;
   isThisComputer: boolean;
+  /** The device is in touch now: otherwise nothing is freed until it is back. */
+  online: boolean;
   /** Q Hub holds every file of the folder: none of them goes to the trash on this computer. */
   fullyOnHub: boolean;
   nestedDiffers: boolean;
@@ -42,6 +44,12 @@ let taken = { at: 0, stamp: '' };
 let seq = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 
+/** A new estimate asked from the dialog removes the pressed button: the focus moves first, or Esc and Tab are lost. */
+function reload() {
+  cancelBtn.value?.focus();
+  void load();
+}
+
 async function load() {
   const mine = ++seq;
   preview.value = null;
@@ -66,6 +74,7 @@ async function load() {
 const plan = computed(() => (preview.value ? freeUpPlan(preview.value) : null));
 const fill = (key: MessageKey, values: Record<string, string | number>): string =>
   Object.entries(values).reduce<string>((s, [k, v]) => s.split(`{${k}}`).join(String(v)), t(key));
+const excluded = computed(() => preview.value?.excludedSubfolders ?? 0);
 const title = computed(() => fill('qcFreeTitle', { row: props.folder, place: props.placeName }));
 /** The same split as the place menu: only this computer's service is known to delete at once. */
 const fileNotes = computed<string[]>(() => {
@@ -80,7 +89,7 @@ function free() {
   if (props.busy || !plan.value?.canFreeNow) return;
   if (previewStale(taken, props.stamp, Date.now())) {
     outdated.value = true;
-    void load();
+    reload();
     return;
   }
   emit('free', { ...taken });
@@ -100,14 +109,16 @@ onBeforeUnmount(() => { seq += 1; clearTimeout(timer); });
   <UiModal teleport :label="title" :dismissible="!busy" @close="cancel">
     <div class="dlg" data-free-dialog>
       <h2 class="dlg-h">{{ title }}</h2>
+      <p v-if="!online" class="dlg-w" data-free-offline>{{ t('qcFreeOffline') }}</p>
       <p v-if="outdated" class="dlg-w" role="status" data-free-stale>{{ t('qcFreeStale') }}</p>
       <div role="status">
         <p v-if="!preview && !failed" class="dlg-t">{{ t('qcHubPreviewLoading') }}</p>
         <p v-else-if="failed" class="dlg-w">{{ t('qcFreeFailed') }}</p>
         <p v-else-if="preview" class="dlg-t" data-free-estimate>{{ preview.freeableFiles > 0
-          ? fill('qcFreeEstimate', { size: formatBytes(preview.freeableBytes), n: preview.freeableFiles, total: preview.files })
+          ? fill(excluded > 0 ? 'qcFreeEstimateOwn' : 'qcFreeEstimate', { size: formatBytes(preview.freeableBytes), n: preview.freeableFiles, total: preview.files })
           : t('qcFreeNothing') }}</p>
       </div>
+      <p v-if="excluded > 0" class="dlg-t" data-free-excluded>{{ fill('qcFreeExcluded', { n: excluded }) }}</p>
       <template v-if="preview && plan">
         <p v-if="preview.lastCopyFiles > 0" class="dlg-w" data-free-last>{{ fill('qcFreeLastCopy', { n: preview.lastCopyFiles, size: formatBytes(preview.lastCopyBytes) }) }}</p>
         <p v-if="plan.blockedByRequired" class="dlg-w" data-free-below>{{ fill('qcFreeBelow', { n: preview.belowRequiredAfterFiles, need: preview.requiredCopies }) }}</p>
@@ -121,7 +132,8 @@ onBeforeUnmount(() => { seq += 1; clearTimeout(timer); });
           <p v-if="nestedDiffers" class="dlg-t">{{ t('qcNestedDiffer') }}</p>
         </template>
         <template v-if="plan.needsReceiver">
-          <template v-if="preview.receivers.length">
+          <p v-if="!canMove" class="dlg-t" data-free-no-move>{{ t('qcFreeNoMove') }}</p>
+          <template v-else-if="preview.receivers.length">
             <p class="list-h">{{ t('qcFreeReceivers') }}</p>
             <ul class="notes">
               <li v-for="r in preview.receivers" :key="r.nodeId" :data-free-receiver="r.nodeId">
@@ -138,7 +150,7 @@ onBeforeUnmount(() => { seq += 1; clearTimeout(timer); });
       <p v-if="busy" class="dlg-t" role="status">{{ t('qcFreeSending') }}</p>
       <div class="dlg-a">
         <button ref="cancelBtn" type="button" class="btn" :aria-disabled="busy" data-free-cancel @click="cancel">{{ t('qcConfirmCancel') }}</button>
-        <button v-if="failed" type="button" class="btn" data-free-retry @click="load">{{ t('qcFreeRetry') }}</button>
+        <button v-if="failed" type="button" class="btn" data-free-retry @click="reload">{{ t('qcFreeRetry') }}</button>
         <button v-if="plan?.needsReceiver && canMove" type="button" class="btn" aria-haspopup="dialog" :aria-disabled="busy" data-free-move @click="move">{{ t('qcMoveItem') }}</button>
         <button v-if="plan" type="button" class="btn" :disabled="!plan.canFreeNow" :aria-disabled="busy" data-free-go @click="free">{{ t('qcFreeGo') }}</button>
       </div>

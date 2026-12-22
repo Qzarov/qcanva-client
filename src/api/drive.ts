@@ -426,6 +426,8 @@ export interface DriveFreeUpPreview {
   belowRequiredAfterFiles: number;
   requiredCopies: number;
   receivers: DriveFreeUpReceiver[];
+  /** Subfolders with their own setting: not part of the estimate, not freed. Absent on a hub that does not count them. */
+  excludedSubfolders?: number;
 }
 
 type GeneratedStorageRule = ItemOf<HubResponse<'/api/drive/devices/{id}/policy', 'get'>['rules']>;
