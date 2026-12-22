@@ -1,10 +1,9 @@
 import { effectScope, ref, watch, type EffectScope } from 'vue';
 import { useToast } from '../composables/useToast';
 import { useI18n } from '../composables/useI18n';
-import { canRelease } from '../storage-control/model';
-import { releaseDecision, modeErrorText } from '../storage-control/releaseDecision';
+import { changeMode, refusalText } from '../storage-control/changeMode';
+import { modeErrorText } from '../storage-control/releaseDecision';
 import {
-  StorageControlError,
   useStorageControl,
   type StoragePlace,
   type UseStorageControlReturn,
@@ -97,36 +96,37 @@ export function useStorageFlow() {
     toast.show(text, 'error', 6500, { key: 'storage-control' });
   }
 
+  /** One change, by the same path as the Q Control table (`changeMode`): it asks, refuses or applies. */
   async function apply(sc: UseStorageControlReturn, rowId: string, placeId: string, mode: DriveStorageMode, confirmed: boolean) {
     if (busy.value) return;
     busy.value = true;
     try {
-      await sc.setMode(rowId, placeId, mode, confirmed ? { confirmed: true } : undefined);
+      const res = await changeMode(sc, rowId, placeId, mode, { confirmed });
       const row = sc.rows.value.find((r) => r.id === rowId);
       const place = sc.places.value.find((p) => p.id === placeId);
-      const state = mode === 'full' ? t('qcModeStored') : mode === 'on_demand' ? t('qcModeOnDemand') : t('qcModeHidden');
-      toast.show(
-        t('qcSaved')
-          .replace('{row}', row ? row.name : '')
-          .replace('{place}', place?.name ?? '')
-          .replace('{state}', state),
-        'success',
-        4500,
-        { key: 'storage-control' },
-      );
-    } catch (err) {
-      if (err instanceof StorageControlError) {
-        if (err.code === 'unknown_copies' && !confirmed) {
-          const row = sc.rows.value.find((r) => r.id === rowId);
-          const place = sc.places.value.find((p) => p.id === placeId);
-          setConfirm({
-            rowId, placeId, mode, kind: 'unknown', offline: [],
-            subtitle: t('qcPopTitle').replace('{row}', row?.name ?? '').replace('{place}', place?.name ?? ''),
-          });
-          return;
-        }
-        if (err.code === 'changed_elsewhere') void sc.refresh();
+      if (res.ok) {
+        const state = mode === 'full' ? t('qcModeStored') : mode === 'on_demand' ? t('qcModeOnDemand') : t('qcModeHidden');
+        toast.show(
+          t('qcSaved')
+            .replace('{row}', row ? row.name : '')
+            .replace('{place}', place?.name ?? '')
+            .replace('{state}', state),
+          'success',
+          4500,
+          { key: 'storage-control' },
+        );
+      } else if ('ask' in res) {
+        setConfirm({
+          rowId, placeId, mode, kind: res.ask, offline: res.offline,
+          subtitle: t('qcPopTitle').replace('{row}', row?.name ?? '').replace('{place}', place?.name ?? ''),
+        });
+      } else if ('refuse' in res) {
+        say(refusalText(res.refuse, t));
+      } else {
+        if (res.error.code === 'changed_elsewhere') void sc.refresh();
+        say(modeErrorText(res.error, t));
       }
+    } catch (err) {
       say(modeErrorText(err, t));
     } finally {
       busy.value = false;
@@ -148,20 +148,7 @@ export function useStorageFlow() {
       await apply(sc, rowId, placeId, 'full', false);
       return;
     }
-    const decision = releaseDecision(canRelease(row, placeId));
-    if (decision.go) {
-      await apply(sc, rowId, placeId, 'on_demand', false);
-      return;
-    }
-    if ('refuse' in decision) {
-      say(t('qcErrLast'));
-      releaseHold();
-      return;
-    }
-    setConfirm({
-      rowId, placeId, mode: 'on_demand', kind: decision.ask, offline: decision.offline,
-      subtitle: t('qcPopTitle').replace('{row}', row.name).replace('{place}', place.name),
-    });
+    await apply(sc, rowId, placeId, 'on_demand', false);
   }
 
   function cancelConfirm(): void {
@@ -175,8 +162,7 @@ export function useStorageFlow() {
     setConfirm(null);
     if (!ownsService()) { say(t('qcOptNotOwn')); releaseHold(); return; }
     const sc = holdStorage();
-    // `warn` is asked here and sent plain; `unknown` is the confirmed path of the hook.
-    await apply(sc, c.rowId, c.placeId, c.mode, c.kind === 'unknown');
+    await apply(sc, c.rowId, c.placeId, c.mode, true);
   }
 
   return { confirm, busy, request, cancelConfirm, confirmGo };

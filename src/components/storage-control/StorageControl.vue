@@ -8,8 +8,9 @@ import { useToast } from '../../composables/useToast';
 import { isDesktop } from '../../desktop/bridge';
 import { useLocalNode } from '../../desktop/useLocalNode';
 import { HUB_PLACE_ID, type CanReleaseResult, type StorageRow } from '../../storage-control/model';
-import { StorageControlError, useStorageControl } from '../../storage-control/useStorageControl';
+import { useStorageControl } from '../../storage-control/useStorageControl';
 import { modeErrorText } from '../../storage-control/releaseDecision';
+import { changeMode, checkChange, refusalText, type ChangeResult } from '../../storage-control/changeMode';
 import CleanupMode from './CleanupMode.vue';
 import DevicePopover from './DevicePopover.vue';
 import StoragePlacePopover from './StoragePlacePopover.vue';
@@ -136,9 +137,11 @@ const message = ref<string | null>(null);
 interface Confirm {
   rowId: string;
   placeId: string;
-  mode: DriveStorageMode;
+  mode: DriveStorageMode | null;
   kind: 'warn' | 'unknown';
   offline: string[];
+  /** Set for the undo of a change: the answer «yes» undoes it instead of applying `mode`. */
+  onYes?: () => void;
 }
 const confirm = ref<Confirm | null>(null);
 const busy = ref(false);
@@ -162,17 +165,21 @@ async function apply(rowId: string, placeId: string, mode: DriveStorageMode, con
   busy.value = true;
   message.value = null;
   try {
-    const res = await sc.setMode(rowId, placeId, mode, confirmed ? { confirmed: true } : undefined);
+    const res = await changeMode(sc, rowId, placeId, mode, { confirmed });
+    if (!res.ok) {
+      showAnswer(res, rowId, placeId, mode);
+      return;
+    }
     const row = sc.rows.value.find((r) => r.id === rowId);
     const state = mode === 'full' ? t('qcModeStored') : mode === 'on_demand' ? t('qcModeOnDemand') : t('qcModeHidden');
     toast.show(
       t('qcSaved').replace('{row}', row ? rowTitle(row) : '').replace('{place}', p?.name ?? '').replace('{state}', state),
       'success',
       6500,
-      { key: 'storage-control', action: { label: t('qcUndo'), onClick: () => { void res.undo().catch((e: unknown) => handleError(e, rowId, placeId, mode)); } } },
+      { key: 'storage-control', action: { label: t('qcUndo'), onClick: () => { void undoChange(res, rowId, placeId); } } },
     );
   } catch (err) {
-    handleError(err, rowId, placeId, mode, confirmed);
+    say(modeErrorText(err, t));
   } finally {
     busy.value = false;
     // A drop that arrived while this change was in flight goes next.
@@ -182,33 +189,48 @@ async function apply(rowId: string, placeId: string, mode: DriveStorageMode, con
   }
 }
 
-function handleError(err: unknown, rowId: string, placeId: string, mode: DriveStorageMode, confirmed = true) {
-  if (err instanceof StorageControlError) {
-    if (err.code === 'unknown_copies' && !confirmed) {
-      confirm.value = { rowId, placeId, mode, kind: 'unknown', offline: [] };
-      return;
-    }
-    if (err.code === 'changed_elsewhere') void sc.refresh();
+/** Undo goes through the same questions as any release; the confirmation then undoes with the person's «yes». */
+async function undoChange(res: Extract<ChangeResult, { ok: true }>, rowId: string, placeId: string, confirmed = false): Promise<void> {
+  if (!res.undo) return;
+  try {
+    const back = await res.undo({ confirmed });
+    if (back.ok) return;
+    showAnswer(back, rowId, placeId, null, () => { void undoChange(res, rowId, placeId, true); });
+  } catch (err) {
+    say(modeErrorText(err, t));
   }
-  say(modeErrorText(err, t));
+}
+
+/** The answer of `changeMode` that is not a success: a question, a refusal or an error. */
+function showAnswer(
+  res: Exclude<ChangeResult, { ok: true }>,
+  rowId: string,
+  placeId: string,
+  mode: DriveStorageMode | null,
+  onYes?: () => void,
+) {
+  if ('ask' in res) {
+    confirm.value = { rowId, placeId, mode, kind: res.ask, offline: res.offline, onYes };
+    return;
+  }
+  if ('refuse' in res) {
+    say(refusalText(res.refuse, t));
+    return;
+  }
+  if (res.error.code === 'changed_elsewhere') void sc.refresh();
+  say(modeErrorText(res.error, t));
 }
 
 function onChoose(payload: { mode: DriveStorageMode; check: CanReleaseResult | null }) {
   const p = pop.value;
   if (!p || p.kind !== 'cell') return;
   const { rowId, placeId } = p;
-  const { mode, check } = payload;
-  const asks = Boolean(check && (check.ok === 'warn' || (check.ok === false && check.why === 'unknown')));
+  const { mode } = payload;
+  const row = sc.rows.value.find((r) => r.id === rowId);
+  const verdict = row ? checkChange(row, placeId, mode) : null;
+  const asks = Boolean(verdict && !verdict.go && 'ask' in verdict);
   // When a question follows, the focus must not go back to the cell under the dialog.
   closePop(!asks);
-  if (check && check.ok === 'warn') {
-    confirm.value = { rowId, placeId, mode, kind: 'warn', offline: check.offline };
-    return;
-  }
-  if (check && check.ok === false && check.why === 'unknown') {
-    confirm.value = { rowId, placeId, mode, kind: 'unknown', offline: [] };
-    return;
-  }
   void apply(rowId, placeId, mode, false);
 }
 
@@ -221,8 +243,8 @@ function confirmGo() {
   const c = confirm.value;
   if (!c) return;
   confirm.value = null;
-  // `warn` is asked here and sent plain; `unknown` is the confirmed path of the hook.
-  void apply(c.rowId, c.placeId, c.mode, c.kind === 'unknown');
+  if (c.onYes) c.onYes();
+  else if (c.mode) void apply(c.rowId, c.placeId, c.mode, true);
   void nextTick(() => view.value?.cellButton(c.rowId, c.placeId)?.focus());
 }
 const confirmRowPlace = computed(() => {

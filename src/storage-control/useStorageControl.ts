@@ -26,7 +26,7 @@ import type { LocalNodeProgress } from '../desktop/types';
 import { localLink, type LocalLink } from '../desktop/localLink';
 import { useLocalNode } from '../desktop/useLocalNode';
 import { isLoggedOutDevice, syncStateKey } from '../utils/deviceStatus';
-import { HUB_PLACE_ID, buildMatrix, canRelease, isCountingPlace, rowTarget, type StorageRow } from './model';
+import { HUB_PLACE_ID, buildMatrix, canRelease, hubFeatures, isCountingPlace, rowTarget, type HubFeatures, type StorageRow } from './model';
 import { applyBodyToPolicy, applyTargetMode, effectiveTargetMode } from './policy';
 
 const DEVICES_POLL_MS = 10_000;
@@ -121,6 +121,8 @@ export interface UseStorageControlReturn {
     options?: SetModeOptions,
   ) => Promise<SetModeResult>;
   refresh: () => Promise<void>;
+  /** Hub features from the storage map; every one is off on an older hub. Optional so older fakes of this hook stay valid. */
+  features?: ComputedRef<HubFeatures>;
 }
 
 interface PendingModeEntry {
@@ -948,6 +950,7 @@ function createStorageControlRuntime() {
       error: errorRef,
       setMode,
       refresh: () => runFullRefresh(false),
+      features: computed(() => hubFeatures(storageMapRef.value)),
     } satisfies UseStorageControlReturn,
     start,
     stop,

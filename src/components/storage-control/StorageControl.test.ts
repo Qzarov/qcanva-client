@@ -247,6 +247,34 @@ describe('StorageControl', () => {
       expect(h.setMode).toHaveBeenCalledWith('folder:docs', 'pc', 'none', undefined);
     });
 
+    it('undo of an upgrade asks like any release when the other full copy is offline', async () => {
+      // pc is on_demand; the hub holds nothing; the only other full copy is on the offline Home PC.
+      sc.rows.value = [row('folder:docs', 'Documents', {
+        hub: place({ mode: null, haveFiles: 0, haveBytes: 0, state: 'hidden' }),
+        pc: place({ mode: 'on_demand', haveFiles: 0, haveBytes: 0, state: 'on_demand', percent: 0 }),
+        home: place({ online: false, name: 'Home PC' }),
+      })];
+      const undo = vi.fn(async () => undefined);
+      h.setMode.mockResolvedValue({ undo });
+      const w = mountSc();
+      await choose(w, 'folder:docs', 'pc', 'full');
+      expect(h.setMode).toHaveBeenCalledWith('folder:docs', 'pc', 'full', undefined);
+      // the upgrade landed: pc now holds everything
+      sc.rows.value = [row('folder:docs', 'Documents', {
+        hub: place({ mode: null, haveFiles: 0, haveBytes: 0, state: 'hidden' }),
+        pc: place(),
+        home: place({ online: false, name: 'Home PC' }),
+      })];
+      const calls = h.toast.mock.calls;
+      await calls[calls.length - 1]![3].action.onClick();
+      await flushPromises();
+      expect(undo).not.toHaveBeenCalled();
+      expect(w.find('[data-sc-confirm-text]').text()).toContain('Home PC');
+      await w.find('[data-sc-confirm-go]').trigger('click');
+      await flushPromises();
+      expect(undo).toHaveBeenCalledTimes(1);
+    });
+
     it('warn: cancel sends nothing', async () => {
       sc.rows.value = [row('folder:docs', 'Documents', {
         hub: place({ mode: null, haveFiles: 0, haveBytes: 0, state: 'hidden' }),

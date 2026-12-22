@@ -3,6 +3,7 @@ import {
   type DriveDevice,
   type DriveDeviceFolder,
   type DriveDevicePolicy,
+  type DriveHubRuleEffective,
   type DriveSafetyFolderItem,
   type DriveStorageMap,
   type DriveStorageMapDevice,
@@ -41,6 +42,30 @@ export interface StorageRow {
   unsafe: boolean | null;
   places: Record<string, Place>;
   hasUnlistedDevice?: boolean;
+  /** The hub rule in force for the folder; set only when the hub reports `features.rules`. */
+  hubRule?: DriveHubRuleEffective | null;
+  /** Files waiting for their required number of verified copies (rules on). */
+  belowRequiredFiles?: number;
+  /** Files with no live holder and no hub bytes (rules on). */
+  noDeviceFiles?: number;
+}
+
+export interface HubFeatures {
+  rules: boolean;
+  move: boolean;
+  bytesQuota: boolean;
+  downloadSource: boolean;
+}
+
+/** What the hub can do. A map without the field (an older hub, or no map yet) means nothing: every feature is off. */
+export function hubFeatures(map: Pick<DriveStorageMap, 'features'> | null | undefined): HubFeatures {
+  const f = map?.features;
+  return {
+    rules: f?.rules === true,
+    move: f?.move === true,
+    bytesQuota: f?.bytesQuota === true,
+    downloadSource: f?.downloadSource === true,
+  };
 }
 
 export type CanReleaseResult =
@@ -217,6 +242,11 @@ function placesEqual(a: Place, b: Place): boolean {
   );
 }
 
+function sameHubRule(a: DriveHubRuleEffective | null | undefined, b: DriveHubRuleEffective | null | undefined): boolean {
+  if (!a || !b) return !a && !b;
+  return a.mode === b.mode && a.allowSingleCopy === b.allowSingleCopy && a.fromFolderId === b.fromFolderId && a.requiredCopies === b.requiredCopies;
+}
+
 function reuseIfUnchanged(prev: StorageRow | undefined, next: StorageRow): StorageRow {
   if (
     !prev ||
@@ -227,7 +257,10 @@ function reuseIfUnchanged(prev: StorageRow | undefined, next: StorageRow): Stora
     prev.files !== next.files ||
     prev.bytes !== next.bytes ||
     prev.unsafe !== next.unsafe ||
-    prev.hasUnlistedDevice !== next.hasUnlistedDevice
+    prev.hasUnlistedDevice !== next.hasUnlistedDevice ||
+    prev.belowRequiredFiles !== next.belowRequiredFiles ||
+    prev.noDeviceFiles !== next.noDeviceFiles ||
+    !sameHubRule(prev.hubRule, next.hubRule)
   ) {
     return next;
   }
@@ -299,6 +332,7 @@ interface RowSpec {
   unsafe: boolean | null;
   mapDevices: readonly DriveStorageMapDevice[] | null;
   mapFresh: boolean;
+  hub?: { rule: DriveHubRuleEffective | null; belowRequiredFiles: number; noDeviceFiles: number };
 }
 
 export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
@@ -433,12 +467,18 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
       places,
     };
     if (hasUnlistedDevice) candidate.hasUnlistedDevice = true;
+    if (spec.hub) {
+      candidate.hubRule = spec.hub.rule;
+      candidate.belowRequiredFiles = spec.hub.belowRequiredFiles;
+      candidate.noDeviceFiles = spec.hub.noDeviceFiles;
+    }
     rows.push(reuseIfUnchanged(prevById.get(spec.id), candidate));
   };
 
   if (input.storageMap) {
     const map = input.storageMap;
     const mapFresh = input.storageMapFresh !== false;
+    const rulesOn = hubFeatures(map).rules;
     for (const f of sortFolders(map.folders)) {
       pushRow({
         id: f.folderId === null ? 'root_files' : `folder:${f.folderId}`,
@@ -455,6 +495,9 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
         unsafe: mapFresh ? f.unsafeFiles > 0 : null,
         mapDevices: f.devices,
         mapFresh,
+        hub: rulesOn && f.folderId !== null
+          ? { rule: f.hubRule ?? null, belowRequiredFiles: f.belowRequiredFiles ?? 0, noDeviceFiles: f.noDeviceFiles ?? 0 }
+          : undefined,
       });
     }
     if (shouldShowAlbums(map, input.devices, input.policies)) {
