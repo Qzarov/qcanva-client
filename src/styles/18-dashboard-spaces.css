@@ -102,3 +102,6 @@ button.space-source-chip { padding: 0 12px; cursor: pointer; }
 @media (max-width: 720px) {
   .subfolder-card-date { overflow: visible; text-overflow: clip; white-space: normal; line-height: 1.25; }
 }
+
+/* The top bar slid away: sticky group heads take its place (one Space uses the same variable). */
+.app-main.is-headroom-hidden { --feed-sticky-top: calc(0px - var(--explorer-headroom-h, 52px)); }

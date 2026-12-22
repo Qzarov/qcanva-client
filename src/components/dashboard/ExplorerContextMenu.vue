@@ -164,7 +164,7 @@
 
       <template v-else>
       <button
-        v-if="count === 1"
+        v-if="count === 1 && canOpen"
         type="button"
         class="explorer-ctx-item"
         role="menuitem"
@@ -227,6 +227,18 @@
       >
         <Share2 :size="15" aria-hidden="true" />
         <span>{{ shareLabel }}</span>
+      </button>
+
+      <button
+        v-if="canCopyLink"
+        type="button"
+        class="explorer-ctx-item"
+        role="menuitem"
+        data-ctx-action="copy-link"
+        @click="onCopyLink"
+      >
+        <Link2 :size="15" aria-hidden="true" />
+        <span>{{ t('spovCopyLink') }}</span>
       </button>
 
       <div
@@ -501,6 +513,7 @@ import {
   Heart,
   Images,
   Info,
+  Link2,
   Pencil,
   Plus,
   RefreshCw,
@@ -530,9 +543,11 @@ const props = withDefaults(defineProps<{
   emptyCreateFolderLabel?: string;
   canCreate?: boolean;
   createOptions?: ReadonlyArray<ExplorerContextMenuCreateOption>;
+  canOpen?: boolean;
   canOpenNewTab?: boolean;
   yandexContext?: boolean;
   canShare?: boolean;
+  canCopyLink?: boolean;
   canAlbum?: boolean;
   canRemoveFromAlbum?: boolean;
   canFavorite?: boolean;
@@ -554,9 +569,11 @@ const props = withDefaults(defineProps<{
   emptyCreateFolderLabel: '',
   canCreate: false,
   createOptions: () => [],
+  canOpen: true,
   canOpenNewTab: true,
   yandexContext: false,
   canShare: true,
+  canCopyLink: false,
   canAlbum: true,
   canRemoveFromAlbum: false,
   canFavorite: true,
@@ -577,6 +594,7 @@ const emit = defineEmits<{
   'open-new-tab': [item: ExplorerContextMenuItem];
   'create-item': [kind: string, items: ReadonlyArray<ExplorerContextMenuItem>];
   share: [items: ReadonlyArray<ExplorerContextMenuItem>];
+  'copy-link': [items: ReadonlyArray<ExplorerContextMenuItem>];
   'add-to-album': [albumId: string | undefined, items: ReadonlyArray<ExplorerContextMenuItem>];
   'remove-from-album': [items: ReadonlyArray<ExplorerContextMenuItem>];
   'toggle-favorite': [items: ReadonlyArray<ExplorerContextMenuItem>];
@@ -1096,6 +1114,11 @@ function onPickCreateOption(kind: string): void {
 
 function onShare(): void {
   emit('share', props.items);
+  emit('close');
+}
+
+function onCopyLink(): void {
+  emit('copy-link', props.items);
   emit('close');
 }
 

@@ -118,6 +118,8 @@ const props = withDefaults(defineProps<{
   peopleFilter?: readonly string[];
   recentLimit?: number | null;
   headroomHidden?: boolean;
+  /** Extra height of the top chrome under the topbar (the Space info bar), already in `--dp-top-h`. */
+  topInset?: number;
   externalItems?: ExternalFeedItem[] | null;
   supplementaryItems?: ExternalFeedItem[] | null;
   supplementaryLoading?: boolean;
@@ -2412,8 +2414,9 @@ const visible = computed(() =>
 const stuck = computed(() => {
   const list = h1Rows.value;
   const st = scrollTop.value;
-  const stickY = effectiveHeadroomHidden.value ? 0 : TOP_BAR_H;
-  const threshold = st - (TOP_BAR_H - stickY);
+  const topBarH = TOP_BAR_H + (props.topInset ?? 0);
+  const stickY = effectiveHeadroomHidden.value ? 0 : topBarH;
+  const threshold = st - (topBarH - stickY);
   let lo = 0;
   let hi = list.length - 1;
   let idx = -1;

@@ -125,3 +125,34 @@ describe('ExplorerContextMenu & unified popup polish', () => {
     expect(chipTexts).toEqual(['work', 'travel']);
   });
 });
+
+describe('ExplorerContextMenu copy link', () => {
+  const items = [{ key: 'canvas:1', id: '1', name: 'One', kind: 'canvas' }];
+
+  it('is absent unless canCopyLink is set', () => {
+    wrapper = mount(ExplorerContextMenu, {
+      props: { open: true, x: 10, y: 10, items },
+      global: { stubs: { Teleport: true } },
+    });
+    expect(wrapper.find('[data-ctx-action="copy-link"]').exists()).toBe(false);
+    wrapper.unmount();
+    wrapper = null;
+  });
+
+  it('sits right after Share, emits the items and closes', async () => {
+    useI18n().setLocale('ru');
+    wrapper = mount(ExplorerContextMenu, {
+      props: { open: true, x: 10, y: 10, items, canCopyLink: true },
+      global: { stubs: { Teleport: true } },
+    });
+    const actions = wrapper.findAll('[data-ctx-action]').map((el) => el.attributes('data-ctx-action'));
+    expect(actions[actions.indexOf('share') + 1]).toBe('copy-link');
+    const item = wrapper.get('[data-ctx-action="copy-link"]');
+    expect(item.text()).toBe('Скопировать ссылку');
+    await item.trigger('click');
+    expect(wrapper.emitted('copy-link')?.[0]).toEqual([items]);
+    expect(wrapper.emitted('close')).toHaveLength(1);
+    wrapper.unmount();
+    wrapper = null;
+  });
+});

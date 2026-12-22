@@ -269,8 +269,8 @@ describe('DashboardView Spaces multi-selection and bulk move', () => {
 
     // Single 46px Headroom header (no duplicate .folder-manager-top inside DashboardSpace, no ⋯ menu)
     expect(wrapper.find('.folder-manager-top').exists()).toBe(false);
-    expect(wrapper.find('[data-headroom-space-members]').exists()).toBe(true);
-    expect(wrapper.get('[data-headroom-space-members]').text().trim()).toBe('Участников: 2');
+    expect(wrapper.find('[data-headroom-space-members]').exists()).toBe(false);
+    expect(wrapper.get('[data-space-info-members]').text()).toContain('2');
     expect(wrapper.find('[data-headroom-space-share]').exists()).toBe(false);
     expect(wrapper.find('[data-headroom-space-menu]').exists()).toBe(false);
     expect(wrapper.find('[data-select-box]').exists()).toBe(false);

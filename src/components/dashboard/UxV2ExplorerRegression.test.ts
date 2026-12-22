@@ -248,8 +248,8 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
       },
     });
 
-    // Compact + on Spaces and NO wide bottom + Новый Space button
-    expect(wrapper.find('[data-tree-add-album-btn]').exists()).toBe(true);
+    // No + on the Spaces row and NO wide bottom + Новый Space button
+    expect(wrapper.find('[data-tree-add-album-btn]').exists()).toBe(false);
     expect(wrapper.find('[data-sidebar-new-album]').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('Новый Space');
 

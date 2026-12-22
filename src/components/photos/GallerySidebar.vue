@@ -1881,7 +1881,7 @@ onBeforeUnmount(() => {
 
     <!-- Section: Spaces (ONE unified list backed by useSpaces()) -->
     <div class="gs-section-label gs-section-head">
-      <span>{{ t('galleryAlbums') }}</span>
+      <span>{{ t('spacesTab') }}</span>
       <button
         type="button"
         class="tree-alb-add-btn"

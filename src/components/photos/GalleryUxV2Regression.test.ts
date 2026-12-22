@@ -499,7 +499,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
 
     const albumHead = sidebar
       .findAll('.gs-section-head')
-      .find((el) => el.text().includes('Spaces'));
+      .find((el) => /Опубликованные|Published/.test(el.text()));
     expect(albumHead).toBeDefined();
     const addBtn = albumHead!.get('[data-tree-add-album-btn]');
     await addBtn.trigger('click');
@@ -1359,23 +1359,15 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect(scroller.contains(stickEl)).toBe(false);
   });
 
-  it('B-023 (Gallery): DrivePhotos renders clickable Участников: N pill and GallerySidebar album ПКМ handles owner & non-owner actions + outside-click/Escape dismissal', async () => {
+  it('B-023 (Gallery): DrivePhotos opens sharing from the Space bar and GallerySidebar album ПКМ handles owner & non-owner actions + outside-click/Escape dismissal', async () => {
     // 1. DrivePhotos clickable Участников: N pill + clean Поделиться pill
     const dp = mountDrivePhotos({ externalAlbumId: 'alb-1', externalAlbumMembersCount: 2 });
     await settle();
 
-    const membersPill = dp.get('[data-testid="gallery-album-members"]');
-    expect(membersPill.text()).toContain('Участников: 2');
-    await membersPill.trigger('click');
+    expect(dp.find('[data-testid="gallery-album-members"]').exists()).toBe(false);
+    await dp.get('[data-space-info-share]').trigger('click');
     expect(dp.emitted('share-album')?.[0]).toEqual(['alb-1']);
-
-    // Item 6: duplicate Поделиться button next to Участников: N is removed
     expect(dp.find('[data-testid="gallery-album-share"]').exists()).toBe(false);
-
-    // Solo album (N = 1) still shows Участников: 1
-    await dp.setProps({ externalAlbumMembersCount: 1 });
-    await settle();
-    expect(dp.get('[data-testid="gallery-album-members"]').text()).toContain('Участников: 1');
     dp.unmount();
 
     // 2. GallerySidebar album ПКМ (owner & non-owner)

@@ -263,17 +263,6 @@
               >
                 <MoreHorizontal :size="14" aria-hidden="true" />
               </button>
-              <button
-                v-if="row.key === 'root:albums'"
-                type="button"
-                class="tree-alb-add-btn"
-                :aria-label="t('spaceNew')"
-                :title="t('spaceNew')"
-                data-tree-add-album-btn
-                @click.stop="emit('create-space')"
-              >
-                <Plus :size="13" aria-hidden="true" />
-              </button>
             </div>
 
             </template>
@@ -395,7 +384,6 @@ import {
   Images,
   MoreHorizontal,
   PanelLeft,
-  Plus,
   Send,
   Share2,
   Trash2,
@@ -557,7 +545,6 @@ const emit = defineEmits<{
   'close-mobile': [];
   'open-file': [file: DashboardFileNavItem];
   'open-yandex-file': [item: YandexItem];
-  'create-space': [];
   'share-space': [spaceId: string];
   'create-folder': [parentId: string | null];
   'toggle-folder': [folderId: string];
@@ -1078,9 +1065,6 @@ watch(() => props.activeSection, async (next, prev) => {
     return;
   }
 
-  if (sidebarNav && next.kind === 'shared') {
-    openRoots.value = new Set(openRoots.value).add(firstRoot);
-  }
   let nextActiveKey: string | null = null;
   // Clear stale selection/focus highlight whenever navigating away (especially trash/recent/gallery)
   if (next.kind === 'trash' || next.kind === 'recent' || next.kind === 'gallery') {
@@ -1163,31 +1147,12 @@ const visibleRows = computed<TreeRow[]>(() => {
     label: sidebarNav ? t('home') : t('qSpace'),
     depth: 0,
     isGroup: true,
-    expandable: true,
-    expanded: firstOpen,
-    active: sidebarNav && (
-      (props.activeSection.kind === 'recent' && !feedTopLevelInView.value)
-      || (!firstOpen && sharedActive)
-    ),
+    // With the new navigation Home is a plain destination: nothing hangs under it.
+    expandable: !sidebarNav,
+    expanded: !sidebarNav && firstOpen,
+    active: sidebarNav && props.activeSection.kind === 'recent' && !feedTopLevelInView.value,
     draggable: false,
   });
-
-  if (firstOpen) {
-    rows.push({
-      key: 'qspace:shared',
-      parentKey: firstRoot,
-      kind: 'section',
-      label: t('sharedWithMe'),
-      ariaLabel: t('sharedWithMe'),
-      title: t('sharedWithMe'),
-      depth: 1,
-      expandable: false,
-      expanded: false,
-      active: sharedActive,
-      draggable: false,
-      sectionKind: 'shared',
-    });
-  }
 
   const showPublicSection = isPublicSectionEnabled();
   const publicLabel = sidebarNav
@@ -1302,14 +1267,31 @@ const visibleRows = computed<TreeRow[]>(() => {
     });
   }
 
-  // 3. Spaces (Spaces)
+  // Shared with me: what others gave, next to what is published (Spaces).
+  rows.push({
+    key: 'qspace:shared',
+    parentKey: null,
+    kind: 'section',
+    label: t('sharedWithMe'),
+    ariaLabel: t('sharedWithMe'),
+    title: t('sharedWithMe'),
+    depth: 0,
+    isGroup: true,
+    expandable: false,
+    expanded: false,
+    active: sharedActive,
+    draggable: false,
+    sectionKind: 'shared',
+  });
+
+  // 3. Spaces
   const albumsExpandable = spaces.value.length > 0;
   const albumsOpen = albumsExpandable && openRoots.value.has('root:albums');
   rows.push({
     key: 'root:albums',
     parentKey: null,
     kind: 'root',
-    label: t('spaces'),
+    label: t('spacesTab'),
     depth: 0,
     isGroup: true,
     expandable: albumsExpandable,

@@ -15,6 +15,10 @@ export type SpacesDir = 'asc' | 'desc';
 /** `shared` = anything shared at all; the rest narrow how. */
 export type SpacesAccessFilter = 'shared' | 'link' | 'accounts' | 'private';
 export type SpacesAccessKind = 'both' | 'link' | 'accounts' | 'private';
+export type SpacesRole = 'editor' | 'contributor' | 'viewer';
+export type SpacesDateBucket = 'week' | 'month' | 'earlier';
+export const SPACES_ROLES: readonly SpacesRole[] = ['editor', 'contributor', 'viewer'];
+export const SPACES_DATE_BUCKETS: readonly SpacesDateBucket[] = ['week', 'month', 'earlier'];
 export type SpacesItemType = 'canva' | 'document' | 'book' | 'image' | 'video' | 'audio' | 'folder' | 'other';
 
 export const SPACES_NO_SPACE = '__none__';
@@ -41,6 +45,8 @@ export interface SpacesFilters {
   /** Recipient ids. */
   recipients: string[];
   types: SpacesItemType[];
+  roles: SpacesRole[];
+  dates: SpacesDateBucket[];
 }
 
 export interface SpacesLabels {
@@ -83,7 +89,7 @@ export function defaultSpacesView(): SpacesViewState {
 }
 
 export function defaultSpacesFilters(): SpacesFilters {
-  return { access: [], spaces: [], recipients: [], types: [] };
+  return { access: [], spaces: [], recipients: [], types: [], roles: [], dates: [] };
 }
 
 /** Dates read best newest first; names and fixed orders read from the top. */
@@ -214,7 +220,7 @@ function sortInside(list: SpaceOverviewItem[], state: SpacesViewState): SpaceOve
   });
 }
 
-function dateBucket(item: SpaceOverviewItem, now: number): { key: 'week' | 'month' | 'earlier'; rank: number } {
+export function dateBucket(item: SpaceOverviewItem, now: number = Date.now()): { key: SpacesDateBucket; rank: number } {
   const age = now - stamp(item);
   if (age <= 7 * DAY) return { key: 'week', rank: 3 };
   if (age <= 31 * DAY) return { key: 'month', rank: 2 };
@@ -300,7 +306,7 @@ export function groupOverview(
 const norm = (value: string | null | undefined) => (value ?? '').toLowerCase();
 
 /** Narrow by access, Space («Без Space» included), recipient and kind; `query` matches title, Space or recipient names. */
-export function filterOverview(items: readonly SpaceOverviewItem[], filters: SpacesFilters, query = ''): SpaceOverviewItem[] {
+export function filterOverview(items: readonly SpaceOverviewItem[], filters: SpacesFilters, query = '', now: number = Date.now()): SpaceOverviewItem[] {
   const q = query.trim().toLowerCase();
   return items.filter((item) => {
     if (q) {
@@ -319,6 +325,8 @@ export function filterOverview(items: readonly SpaceOverviewItem[], filters: Spa
       if (!matches) return false;
     }
     if (filters.types.length && !filters.types.includes(overviewTypeOf(item))) return false;
+    if (filters.roles.length && !filters.roles.includes(item.topRole as SpacesRole)) return false;
+    if (filters.dates.length && !filters.dates.includes(dateBucket(item, now).key)) return false;
     if (filters.recipients.length && !(item.recipients ?? []).some((r) => filters.recipients.includes(recipientKey(r)))) return false;
     if (filters.spaces.length) {
       const none = filters.spaces.includes(SPACES_NO_SPACE) && !(item.spaces?.length);
@@ -335,7 +343,7 @@ export function suppressedBadges(state: SpacesViewState): SpacesBadgeKey[] {
 }
 
 export function isFilterActive(filters: SpacesFilters): boolean {
-  return Boolean(filters.access.length || filters.spaces.length || filters.recipients.length || filters.types.length);
+  return Boolean(filters.access.length || filters.spaces.length || filters.recipients.length || filters.types.length || filters.roles.length || filters.dates.length);
 }
 
 /** `?access=link` (the old `/my-links` redirect) and its siblings; anything else is ignored. */
@@ -413,6 +421,8 @@ export function useSpacesOverview() {
     toggleSpace: (id: string) => { filters.spaces = toggled(filters.spaces, id); },
     toggleRecipient: (id: string) => { filters.recipients = toggled(filters.recipients, id); },
     toggleType: (type: SpacesItemType) => { filters.types = toggled(filters.types, type); },
+    toggleRole: (role: SpacesRole) => { filters.roles = toggled(filters.roles, role); },
+    toggleDate: (bucket: SpacesDateBucket) => { filters.dates = toggled(filters.dates, bucket); },
     /** One Space as the only filter (a chip on a card). */
     quickFilterSpace: (id: string) => { filters.spaces = filters.spaces.length === 1 && filters.spaces[0] === id ? [] : [id]; },
     /** One recipient as the only filter (from AuthorContactPopover). */
@@ -434,6 +444,8 @@ export function useSpacesOverview() {
       filters.spaces = [];
       filters.recipients = [];
       filters.types = [];
+      filters.roles = [];
+      filters.dates = [];
     },
   };
 }

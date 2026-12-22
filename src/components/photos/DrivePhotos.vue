@@ -3,7 +3,7 @@
     ref="rootEl"
     class="drive-photos"
     :class="{ 'has-filters-strip': hasActiveFiltersStrip }"
-    :style="{ '--dp-strip-h': filtersStripHeightCss }"
+    :style="{ '--dp-strip-h': filtersStripHeightCss, '--dp-info-h': spaceBarHeightCss }"
     data-drive-photos
     @keydown="onRootKeydown"
   >
@@ -78,30 +78,6 @@
         >
           <ChevronLeft :size="14" aria-hidden="true" />
           <span>{{ yandexScopeName }}</span>
-        </button>
-
-        <button
-          v-if="effectiveAlbumId && !isMobileTopbar"
-          type="button"
-          class="dp-crumb-pill"
-          data-testid="gallery-album-crumb"
-          @click="clearAlbumFilter"
-        >
-          <ChevronLeft :size="14" aria-hidden="true" />
-          <span>{{ albumName || effectiveAlbumId }}</span>
-        </button>
-
-        <button
-          v-if="effectiveAlbumId && !isMobileTopbar"
-          type="button"
-          class="dp-icon-pill dp-album-members-pill"
-          data-testid="gallery-album-members"
-          :aria-label="albumMembersLabel"
-          :title="albumMembersLabel"
-          @click="emit('share-album', effectiveAlbumId)"
-        >
-          <Users :size="13" aria-hidden="true" />
-          <span>{{ albumMembersLabel }}</span>
         </button>
 
         <button
@@ -248,6 +224,28 @@
           @reset-all="onGalleryStripResetAll"
         />
       </slot>
+    </div>
+
+    <!-- The selected Space: part of the top chrome, hides and returns with it.
+         After the filters strip in the DOM so its menu opens over the strip.
+         Phones have the album hero instead. -->
+    <div
+      v-if="effectiveAlbumId && !isMobileTopbar"
+      ref="spaceBarSlotEl"
+      class="dp-space-bar"
+      :class="{ 'is-hidden': isTopChromeHidden }"
+      data-testid="gallery-space-bar"
+      @pointerdown="revealTopChrome"
+    >
+      <SpaceInfoBar
+        :space-id="effectiveAlbumId"
+        mode="media"
+        @share="(id) => emit('share-album', id)"
+        @close="clearAlbumFilter"
+        @removed="clearAlbumFilter"
+        @renamed="onSpaceRenamed"
+        @feedback="(kind, message) => toast.show(message, kind)"
+      />
     </div>
 
     <p v-if="mockMode" class="dp-mock" role="status" data-photos-mock-banner>{{ t('photosMockBanner') }}</p>
@@ -433,6 +431,7 @@
           :people-filter="selectedPeople"
           :recent-limit="activeSection === 'recent' ? 24 : null"
           :headroom-hidden="isTopChromeHidden"
+          :top-inset="spaceBarHeight"
           :selected="selected"
           :current="currentId"
           :upload-drop-file-id="galleryDropTarget?.fileId ?? null"
@@ -969,7 +968,6 @@ import {
   Share2,
   Trash2,
   Upload,
-  Users,
   X,
 } from '@lucide/vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
@@ -1014,6 +1012,7 @@ import { registerUploadedFilePreview } from '../../composables/useLocalImagePrev
 import { emitQSpaceHaptic } from '../../composables/usePinchGridZoom';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useSpaces } from '../../composables/useSpaces';
+import SpaceInfoBar from '../dashboard/SpaceInfoBar.vue';
 import { useToast } from '../../composables/useToast';
 import { useTouchDevice } from '../../composables/useTouchDevice';
 import { useWinterTheme } from '../../composables/useWinterTheme';
@@ -1379,7 +1378,6 @@ const effectiveAlbumMembersCount = computed<number>(() => {
   }
   return 1;
 });
-const albumMembersLabel = computed(() => fmt('explorerMembersCount', { n: effectiveAlbumMembersCount.value }));
 const albumHeroEl = ref<HTMLElement | null>(null);
 const albumUploadInputRef = ref<HTMLInputElement | null>(null);
 const albumHeroHeight = ref(136);
@@ -2249,6 +2247,31 @@ watch([filtersStripSlotEl, hasActiveFiltersStrip], async ([el, active]) => {
     filtersStripResizeObserver.observe(el);
   }
 }, { immediate: true });
+
+// The Space info bar pushes the feed down by its height, like a taller top bar (see .dp-body).
+const spaceBarSlotEl = ref<HTMLElement | null>(null);
+const spaceBarMeasuredHeight = ref(0);
+let spaceBarResizeObserver: ResizeObserver | null = null;
+const spaceBarHeight = computed(() => (
+  effectiveAlbumId.value && !isMobileTopbar.value ? Math.round(spaceBarMeasuredHeight.value) || 52 : 0
+));
+const spaceBarHeightCss = computed(() => `${spaceBarHeight.value}px`);
+
+watch(spaceBarSlotEl, (el) => {
+  spaceBarResizeObserver?.disconnect();
+  spaceBarResizeObserver = null;
+  spaceBarMeasuredHeight.value = el?.offsetHeight ?? 0;
+  if (!el || typeof ResizeObserver === 'undefined') return;
+  spaceBarResizeObserver = new ResizeObserver(() => {
+    spaceBarMeasuredHeight.value = el.offsetHeight;
+  });
+  spaceBarResizeObserver.observe(el);
+});
+
+function onSpaceRenamed(): void {
+  const found = spaces.value.find((s) => s.id === effectiveAlbumId.value);
+  if (found?.name) albumName.value = found.name;
+}
 
 function onUpdateSearchSelectedTags(nextTags: string[]): void {
   const cleaned = [...new Set(nextTags.map((tItem) => tItem.trim().replace(/^#+/, '').trim()).filter(Boolean))];
@@ -5132,6 +5155,8 @@ onBeforeUnmount(() => {
   detachAlbumHeroObservers();
   filtersStripResizeObserver?.disconnect();
   filtersStripResizeObserver = null;
+  spaceBarResizeObserver?.disconnect();
+  spaceBarResizeObserver = null;
   cancelCloseCtxAlbums();
   clearPointerInsideCtx();
   detachCtxListeners();
@@ -5159,7 +5184,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .drive-photos {
-  --dp-top-h: calc(50px + env(safe-area-inset-top, 0px));
+  --dp-top-base: calc(50px + env(safe-area-inset-top, 0px));
+  --dp-top-h: var(--dp-top-base);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -5244,7 +5270,7 @@ onBeforeUnmount(() => {
 
 .dp-filters-strip-slot {
   position: absolute;
-  top: var(--dp-top-h, 50px);
+  top: calc(var(--dp-top-h, 50px) + var(--dp-info-h, 0px));
   left: 0;
   right: 0;
   z-index: 24;
@@ -5254,9 +5280,30 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 .dp-filters-strip-slot.is-hidden {
+  transform: translateY(calc(-100% - var(--dp-top-h, 50px) - var(--dp-info-h, 0px)));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.dp-space-bar {
+  position: absolute;
+  top: var(--dp-top-h, 50px);
+  left: 0;
+  right: 0;
+  z-index: var(--z-sticky-sash);
+  /* Solid enough without its own blur: its menu is glass already. */
+  background: var(--ui-glass-tint, transparent), color-mix(in srgb, var(--ui-surface-solid) 94%, transparent);
+  transition: transform 0.22s ease, opacity 0.2s ease;
+}
+.dp-space-bar.is-hidden {
   transform: translateY(calc(-100% - var(--dp-top-h, 50px)));
   opacity: 0;
   pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dp-space-bar {
+    transition: none;
+  }
 }
 
 .dp-top-center {
@@ -5611,6 +5658,8 @@ onBeforeUnmount(() => {
 }
 
 .dp-body {
+  /* Everything offset from the top chrome (feed, sticky titles, scrubber) clears the Space bar too. */
+  --dp-top-h: calc(var(--dp-top-base) + var(--dp-info-h, 0px));
   position: relative;
   display: flex;
   flex: 1;
@@ -5671,7 +5720,7 @@ onBeforeUnmount(() => {
 }
 
 .dp-mock {
-  margin: var(--dp-top-h, 50px) 0 0;
+  margin: calc(var(--dp-top-h, 50px) + var(--dp-info-h, 0px)) 0 0;
   padding: 5px 12px;
   font-size: 12px;
   color: var(--ui-text-secondary);
@@ -6017,11 +6066,6 @@ onBeforeUnmount(() => {
     padding: 0 6px;
     font-size: 11px;
   }
-  .dp-album-members-pill {
-    height: 26px;
-    padding: 0 7px;
-    font-size: 11px;
-  }
   .dp-icon-pill[data-testid='aspect-toggle'] {
     justify-content: center;
     flex: none;
@@ -6143,7 +6187,6 @@ onBeforeUnmount(() => {
   .dp-top.is-mobile-search-expanded .sb-expand-btn,
   .dp-top.is-mobile-search-expanded .dp-album-back-btn,
   .dp-top.is-mobile-search-expanded .dp-crumb-pill,
-  .dp-top.is-mobile-search-expanded .dp-album-members-pill,
   .dp-top.is-mobile-search-expanded .dp-top-center,
   .dp-top.is-mobile-search-expanded .dp-top-right {
     display: none;
