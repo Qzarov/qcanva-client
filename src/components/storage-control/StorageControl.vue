@@ -16,6 +16,10 @@ import CleanupMode from './CleanupMode.vue';
 import DevicePopover from './DevicePopover.vue';
 import StoragePlacePopover from './StoragePlacePopover.vue';
 import HubRuleSwitch from './HubRuleSwitch.vue';
+import MoveDialog from './MoveDialog.vue';
+import MoveProgress from './MoveProgress.vue';
+import { useMoves } from '../../storage-control/useMoves';
+import { moveCancelError, moveFlagOff, movePlace, movePlaceId, moveStartError, movingInTree } from '../../storage-control/moveUi';
 import { devicesWithoutProof, hubRuleErrorKey } from '../../storage-control/hubRuleUi';
 import StorageHive from './StorageHive.vue';
 import StorageTable from './StorageTable.vue';
@@ -108,12 +112,14 @@ function onPreview(bytes: number | null) {
 }
 function onDocClick(e: MouseEvent) {
   if (!pop.value) return;
+  // The dialog of a move is above the popover: its clicks (cancel, the backdrop) must not take the menu item away.
+  // By target, not by `moveDraft`: the dialog's own handler has already cleared it when the click gets here.
   const target = e.target as Element | null;
-  if (target?.closest?.('[data-floating-popup], [data-cell-btn], [data-device-btn], [data-hub-confirm]')) return;
+  if (target?.closest?.('[data-floating-popup], [data-cell-btn], [data-device-btn], [data-hub-confirm], .ui-modal-backdrop')) return;
   closePop(false);
 }
 function onDocKey(e: KeyboardEvent) {
-  if (e.key === 'Escape' && pop.value && !confirm.value) {
+  if (e.key === 'Escape' && pop.value && !confirm.value && !moveDraft.value) {
     e.stopPropagation();
     closePop(true);
   }
@@ -189,6 +195,96 @@ async function onHubApply(p: { mode: DriveHubRuleMode; allowSingleCopy: boolean 
     if (seq === hubSeq) hubError.value = hubRuleErrorKey(err);
   } finally {
     if (seq === hubSeq) hubBusy.value = false;
+  }
+}
+
+/* ---------- «Перенести…» ---------- */
+const moveOn = computed(() => sc.features?.value.move === true);
+const moves = useMoves({ enabled: moveOn, onFinished: () => { void sc.refresh(); } });
+/** The hub answered `prerequisite_flag_off`: no menu item (all of it, or only Q Hub as a source). */
+const moveOff = ref<'drop' | 'all' | null>(null);
+const movingRows = computed<ReadonlySet<string>>(() => new Set(moves.active.value.flatMap((m) => (m.folderId ? [`folder:${m.folderId}`] : []))));
+
+function canMoveFrom(row: StorageRow | null, placeId: string): boolean {
+  if (!row || row.kind !== 'folder' || !moveOn.value || moveOff.value === 'all') return false;
+  if (placeId === HUB_PLACE_ID && (!hubRulesOn.value || moveOff.value === 'drop')) return false;
+  const cell = row.places[placeId];
+  const holds = !!cell && (cell.haveFiles === null ? cell.mode === 'full' : cell.haveFiles > 0);
+  return holds && !movingInTree(sc.rows.value, row, movingRows.value);
+}
+
+const moveDraft = ref<{ rowId: string; fromId: string } | null>(null);
+const moveBusy = ref(false);
+const moveError = ref<string | null>(null);
+const moveRow = computed(() => sc.rows.value.find((r) => r.id === moveDraft.value?.rowId) ?? null);
+const placeName = (id: string): string => sc.places.value.find((p) => p.id === id)?.name ?? t('qcMoveUnknownDevice');
+const moveTargets = computed(() => sc.places.value
+  .filter((p) => p.id !== moveDraft.value?.fromId && (p.id !== HUB_PLACE_ID || hubRulesOn.value))
+  .map((p) => ({
+    id: p.id,
+    name: p.name,
+    online: p.id === HUB_PLACE_ID || p.online,
+    freeBytes: p.id === thisComputerId.value ? node.disk.value?.free ?? null : null,
+  })));
+
+function openMove() {
+  const p = pop.value;
+  if (!p || p.kind !== 'cell') return;
+  moveError.value = null;
+  moveDraft.value = { rowId: p.rowId, fromId: p.placeId };
+}
+/** Back to the menu item; when the popover is gone, to the cell that opened it. */
+function closeMove() {
+  const d = moveDraft.value;
+  moveDraft.value = null;
+  if (!d) return;
+  void nextTick(() => (popEl.value?.querySelector<HTMLElement>('[data-move]') ?? view.value?.cellButton(d.rowId, d.fromId))?.focus());
+}
+watch(moveRow, (row) => { if (moveDraft.value && !row) moveDraft.value = null; });
+async function onMoveGo(p: { to: string; allowSingleCopy: boolean }) {
+  const d = moveDraft.value;
+  const row = moveRow.value;
+  if (!d || !row || moveBusy.value) return;
+  moveBusy.value = true;
+  moveError.value = null;
+  try {
+    await moves.start({ folderId: folderIdOf(row), from: movePlace(d.fromId), to: movePlace(p.to), ...(p.allowSingleCopy ? { allowSingleCopy: true } : {}) });
+    moveDraft.value = null;
+    closePop(false);
+    void nextTick(() => view.value?.cellButton(d.rowId, d.fromId)?.focus());
+    void sc.refresh();
+  } catch (err) {
+    const off = moveFlagOff(err);
+    if (off) {
+      moveOff.value = off;
+      say(t('qcMoveOff'));
+      closeMove();
+      return;
+    }
+    moveError.value = moveStartError(err, t);
+    if (!moveDraft.value) say(moveError.value);
+    void moves.refresh();
+  } finally {
+    moveBusy.value = false;
+  }
+}
+
+const moveCards = computed(() => [...moves.active.value, ...moves.finished.value].map((move) => ({
+  move,
+  folder: sc.rows.value.find((r) => r.id === `folder:${move.folderId}`)?.name ?? '',
+  from: placeName(movePlaceId(move.from)),
+  to: placeName(movePlaceId(move.to)),
+})));
+const cancelling = ref<string | null>(null);
+async function onMoveCancel(id: string) {
+  if (cancelling.value) return;
+  cancelling.value = id;
+  try {
+    await moves.cancel(id);
+  } catch (err) {
+    say(moveCancelError(err, t));
+  } finally {
+    cancelling.value = null;
   }
 }
 
@@ -380,6 +476,18 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
 
       <p v-if="message" class="msg" role="status" data-sc-message>{{ message }}</p>
 
+      <MoveProgress
+        v-for="c in moveCards"
+        :key="c.move.id"
+        :move="c.move"
+        :folder="c.folder"
+        :from="c.from"
+        :to="c.to"
+        :busy="cancelling === c.move.id"
+        @cancel="onMoveCancel(c.move.id)"
+        @dismiss="moves.dismiss(c.move.id)"
+      />
+
       <div v-if="sc.loading.value && !sc.rows.value.length" class="state" data-sc-loading>{{ t('qcMapLoading') }}</div>
       <div v-else-if="sc.error.value && !sc.rows.value.length" class="state err" data-sc-error>
         {{ t('qcMapError') }}: {{ sc.error.value }}
@@ -419,6 +527,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
         :quota="sc.quota.value"
         :focus-target="focusTarget"
         :hub-rules="hubRulesOn"
+        :moving="movingRows"
         @cell="openPop({ kind: 'cell', rowId: $event.rowId, placeId: $event.placeId })"
         @device="openPop({ kind: 'device', placeId: $event.placeId })"
       />
@@ -438,8 +547,8 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
       :style="popStyle"
     >
       <DevicePopover v-if="pop.kind === 'device'" :place="popPlace" :quota="sc.quota.value" />
+      <template v-else-if="hubSwitchRow">
       <HubRuleSwitch
-        v-else-if="hubSwitchRow"
         :row="hubSwitchRow"
         :rule="hubSwitchRow.hubRule ?? null"
         :preview="hubPreview"
@@ -449,6 +558,10 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
         @preview="onHubPreview"
         @apply="onHubApply"
       />
+      <div v-if="canMoveFrom(hubSwitchRow, HUB_PLACE_ID)" class="mv-row">
+        <button type="button" class="btn" aria-haspopup="dialog" data-move @click="openMove">{{ t('qcMoveItem') }}</button>
+      </div>
+      </template>
       <StoragePlacePopover
         v-else-if="popRow && popPlace.id !== HUB_PLACE_ID"
         :row="popRow"
@@ -457,10 +570,25 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
         :ownership="node.ownership.value"
         :is-this-computer="thisComputerId === popPlace.id"
         :nested-differs="nestedDiffers(sc.rows.value, popRow)"
+        :can-move="canMoveFrom(popRow, popPlace.id)"
         @choose="onChoose"
         @preview="onPreview"
+        @move="openMove"
       />
     </div>
+
+    <MoveDialog
+      v-if="moveDraft && moveRow"
+      :folder="rowTitle(moveRow)"
+      :files="moveRow.files"
+      :bytes="moveRow.bytes"
+      :from="{ id: moveDraft.fromId, name: placeName(moveDraft.fromId) }"
+      :targets="moveTargets"
+      :busy="moveBusy"
+      :error="moveError"
+      @cancel="closeMove"
+      @go="onMoveGo"
+    />
 
     <ReleaseConfirm
       v-if="confirm"
@@ -483,6 +611,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
 .seg button[aria-pressed='true'] { background: var(--ui-glass-accent-bg); color: var(--ui-text); }
 .seg button:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
 .msg { margin: 0; font-size: 13.5px; color: var(--ui-danger-foreground); }
+.mv-row { display: flex; padding: 0 12px 12px; }
 .state { padding: 20px; text-align: center; color: var(--ui-text-muted); font-size: 14px; }
 .state.err { color: var(--ui-danger-foreground); }
 .btn { min-height: 40px; padding: 8px 14px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--ui-border); background: var(--ui-surface-subtle); color: var(--ui-text); font: inherit; font-size: 14px; cursor: pointer; }

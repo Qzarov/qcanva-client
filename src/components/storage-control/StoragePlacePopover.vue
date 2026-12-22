@@ -17,12 +17,15 @@ const props = defineProps<{
   isThisComputer: boolean;
   /** A subfolder has its own mode or hub rule: changing this row does not reach it. */
   nestedDiffers?: boolean;
+  /** «Перенести…» is offered: the hub can move and this place holds the folder, with no move running for it. */
+  canMove?: boolean;
 }>();
 
 const emit = defineEmits<{
   choose: [payload: { mode: DriveStorageMode; check: CanReleaseResult | null }];
   /** Bytes the option would add (negative: free) on this computer, null when no longer previewing. */
   preview: [bytes: number | null];
+  move: [];
 }>();
 
 const { t } = useI18n();
@@ -165,6 +168,7 @@ onMounted(() => {
         <small v-if="o.note" class="note" :data-opt-note="o.mode">{{ o.note }}</small>
       </button>
     </div>
+    <button v-if="canMove" type="button" class="mv" aria-haspopup="dialog" data-move @click="emit('move')">{{ t('qcMoveItem') }}</button>
     <p v-if="cell?.mode && row.places[place.id]?.state === 'partial'" class="foot" data-pp-partial>{{ t('qcPopPartial') }}</p>
     <p v-if="nestedDiffers" class="foot" data-pp-nested>{{ t('qcNestedDiffer') }}</p>
     <p v-if="!place.online" class="foot" data-pp-offline>{{ t('qcPopOffline') }}</p>
@@ -183,5 +187,8 @@ onMounted(() => {
 .opt[aria-checked='true'] { border-color: var(--ui-glass-accent-border, var(--ui-text-muted)); background: var(--ui-glass-accent-bg, var(--ui-surface-subtle)); }
 .opt:disabled { opacity: 0.55; cursor: not-allowed; }
 .opt:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 1px; }
+.mv { min-height: 44px; padding: 8px 12px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--ui-border); background: none; color: var(--ui-text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.mv:hover { background: var(--ui-surface-subtle); }
+.mv:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 1px; }
 .foot { margin: 0; padding: 0 4px; font-size: 12.5px; color: var(--ui-text-muted); }
 </style>

@@ -18,6 +18,8 @@ const props = defineProps<{
   thisId?: string | null;
   /** The hub reports `features.rules`: the Q Hub cell of a folder opens the «Не хранить на Q Hub» switch. */
   hubRules?: boolean;
+  /** Rows with an active move (the hub's answer). */
+  moving?: ReadonlySet<string>;
 }>();
 
 const emit = defineEmits<{
@@ -314,6 +316,7 @@ deviceButton: (placeId: string) =>
             <small>
               {{ formatBytes(row.bytes) }}
               <template v-if="row.kind === 'album'"> · {{ t('qcAlbumTag') }}</template>
+              <span v-if="moving?.has(row.id)" data-moving> · {{ t('qcMoveTag') }}</span>
               <span v-if="hiddenDiffers(row)" class="part" data-nested-differs> · <i class="dot" aria-hidden="true" />{{ t('qcNestedDiffer') }}</span>
               <span v-if="row.unsafe === true" class="one" data-only-one> · {{ t('qcOnlyOne') }}</span>
               <span v-if="hubOff(row)" :class="{ one: hubWarn(row) }" data-hub-off-tag :data-inherited="hubRuleInherited(row) ? 'true' : undefined"> · {{ hubRuleInherited(row) ? t('qcHubOffInherited').replace('{folder}', parentName(row)) : t('qcHubOffTag') }}</span>

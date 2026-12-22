@@ -392,6 +392,11 @@ export interface DriveMove {
   progress: { files: number; bytes: number; verifiedFiles: number; verifiedBytes: number };
   blockedBy?: string | null;
   stuckFiles?: number | null;
+  // P5b: in the `storage_move` entity (spec 6.5) but not in its GET answer; hub Task 14 must send both.
+  /** The folder being moved: names the card and keeps a second move off the same tree. */
+  folderId?: string;
+  /** Why the move failed: `target_lost`, `target_unavailable`. */
+  error?: string | null;
 }
 
 // P5b: from spec 6.8; regenerate from hub openapi in Task 24

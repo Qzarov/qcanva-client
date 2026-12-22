@@ -1,0 +1,311 @@
+// @vitest-environment jsdom
+import { ref } from 'vue';
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../api/client';
+import { driveApi, type DriveMove } from '../../api/drive';
+
+const sc = vi.hoisted(() => ({ rows: null as any, places: null as any, quota: null as any, loading: null as any, error: null as any, features: null as any, refresh: vi.fn() }));
+const node = vi.hoisted(() => ({ current: null as any }));
+const toast = vi.hoisted(() => vi.fn());
+
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }));
+vi.mock('../../desktop/bridge', () => ({
+  isDesktop: () => false,
+  bridge: { setCleanup: vi.fn(), request: vi.fn(), service: vi.fn() },
+}));
+vi.mock('../../desktop/useLocalNode', () => ({ useLocalNode: () => node.current }));
+vi.mock('../../composables/useToast', () => ({ useToast: () => ({ show: toast }) }));
+vi.mock('../../storage-control/useStorageControl', async (orig) => {
+  const actual = await orig<typeof import('../../storage-control/useStorageControl')>();
+  return { ...actual, useStorageControl: () => ({ ...sc, setMode: vi.fn() }) };
+});
+
+import { useI18n } from '../../composables/useI18n';
+import type { Place, StorageRow } from '../../storage-control/model';
+import type { StoragePlace } from '../../storage-control/useStorageControl';
+import StorageControl from './StorageControl.vue';
+import MoveDialog from './MoveDialog.vue';
+
+const GB = 1024 ** 3;
+const place = (over: Partial<Place> = {}): Place => ({ mode: 'full', haveFiles: 10, haveBytes: 2 * GB, onlyHereFiles: 0, state: 'stored', percent: 100, online: true, known: true, ...over });
+const empty = (): Place => place({ mode: 'on_demand', haveFiles: 0, haveBytes: 0, state: 'on_demand', percent: 0 });
+const row = (id: string, name: string, over: Partial<StorageRow> = {}): StorageRow => ({
+  id, kind: 'folder', name, ownerName: null, files: 10, bytes: 2 * GB, unsafe: false,
+  places: { hub: place({ mode: null }), pc: place(), home: empty() }, ...over,
+});
+const sp = (id: string, name: string, over: Partial<StoragePlace> = {}): StoragePlace => ({ id, kind: 'pc', name, online: true, isThisDevice: false, policyKnown: true, supportsSubscriptions: true, materializedBytes: null, progress: null, device: null, ...over });
+
+const mv = (over: Partial<DriveMove> = {}): DriveMove => ({
+  id: 'm1', folderId: 'docs', state: 'copying', from: { kind: 'device', nodeId: 'pc' }, to: { kind: 'device', nodeId: 'home' },
+  progress: { files: 10, bytes: 2 * GB, verifiedFiles: 3, verifiedBytes: GB }, ...over,
+});
+
+let wrappers: Array<ReturnType<typeof mount>> = [];
+async function mountSc(features: Record<string, boolean> = { move: true }) {
+  sc.places = ref([sp('hub', 'Q Hub', { kind: 'hub' }), sp('pc', 'Laptop'), sp('home', 'Home PC', { kind: 'home', online: false })]);
+  sc.rows = ref([
+    row('folder:docs', 'Documents'),
+    row('folder:sub', 'Sub', { parentId: 'docs', depth: 1 }),
+    row('folder:photo', 'Photos'),
+    row('album:a', 'Album', { kind: 'album' }),
+  ]);
+  sc.quota = ref(null);
+  sc.loading = ref(false);
+  sc.error = ref(null);
+  sc.features = ref({ rules: false, move: false, bytesQuota: false, downloadSource: false, ...features });
+  const w = mount(StorageControl, { attachTo: document.body, global: { stubs: { RouterLink: true } } });
+  wrappers.push(w);
+  await flushPromises();
+  return w;
+}
+const body = () => new DOMWrapper(document.body);
+async function openCell(w: Awaited<ReturnType<typeof mountSc>>, rowId: string, placeId = 'pc') {
+  await w.get(`[data-cell-btn="${rowId}|${placeId}"]`).trigger('click');
+  await flushPromises();
+}
+async function openDialog(w: Awaited<ReturnType<typeof mountSc>>, rowId = 'folder:photo') {
+  await openCell(w, rowId);
+  await w.get('[data-move]').trigger('click');
+  await flushPromises();
+}
+async function chooseAndGo(target = 'home') {
+  await body().get(`[data-move-target="${target}"]`).setValue(true);
+  await body().get('[data-move-go]').trigger('click');
+  await flushPromises();
+}
+
+beforeEach(() => {
+  useI18n().setLocale('ru');
+  node.current = { ownership: ref('own'), nodeId: ref(null), info: ref(null), disk: ref(null), features: ref([]) };
+  vi.spyOn(driveApi, 'listActiveMoves').mockResolvedValue([]);
+});
+afterEach(() => {
+  wrappers.forEach((w) => w.unmount());
+  wrappers = [];
+  document.body.innerHTML = '';
+  vi.restoreAllMocks();
+});
+
+describe('«Перенести…»: the menu item', () => {
+  it('is not there without features.move, and the hub is not asked for moves', async () => {
+    const w = await mountSc({ move: false });
+    await openCell(w, 'folder:photo');
+    expect(w.find('[data-move]').exists()).toBe(false);
+    expect(driveApi.listActiveMoves).not.toHaveBeenCalled();
+  });
+
+  it('is a native button for a folder on a place that holds it; not for an album or an empty place', async () => {
+    const w = await mountSc();
+    await openCell(w, 'folder:photo');
+    const item = w.get('[data-move]');
+    expect(item.element.tagName).toBe('BUTTON');
+    expect(item.attributes('type')).toBe('button');
+    expect(item.text()).toBe('Перенести…');
+    await openCell(w, 'folder:photo', 'home');
+    expect(w.find('[data-move]').exists()).toBe(false);
+    await openCell(w, 'album:a');
+    expect(w.find('[data-move]').exists()).toBe(false);
+  });
+
+  it('is not offered for a folder, its parent or its child with an active move; a nested row works', async () => {
+    vi.mocked(driveApi.listActiveMoves).mockResolvedValue([mv()]);
+    const w = await mountSc();
+    for (const id of ['folder:docs', 'folder:sub']) {
+      await openCell(w, id);
+      expect(w.find('[data-move]').exists()).toBe(false);
+      await openCell(w, id);
+    }
+    await openCell(w, 'folder:photo');
+    expect(w.find('[data-move]').exists()).toBe(true);
+    expect(w.get('[data-row="folder:docs"] [data-moving]').text()).toContain('Переносится');
+  });
+
+  it('Q Hub as a source: under the hub rule switch', async () => {
+    const w = await mountSc({ move: true, rules: true });
+    await openCell(w, 'folder:photo', 'hub');
+    await w.get('[data-move]').trigger('click');
+    await flushPromises();
+    expect(body().get('[data-move-summary]').text()).toContain('Q Hub');
+    expect(body().find('[data-move-single]').exists()).toBe(true);
+  });
+});
+
+describe('«Перенести…»: the dialog', () => {
+  it('has no preselected target, is teleported, and names folder, source, target and sizes', async () => {
+    const w = await mountSc({ move: true, rules: true });
+    await openDialog(w);
+    const dlg = body().get('[data-move-dialog]');
+    expect(w.element.contains(dlg.element)).toBe(false);
+    expect(dlg.findAll('[data-move-target]').map((i) => (i.element as HTMLInputElement).checked)).toEqual([false, false]);
+    expect((body().get('[data-move-go]').element as HTMLButtonElement).disabled).toBe(true);
+    await body().get('[data-move-target="home"]').setValue(true);
+    const text = body().get('[data-move-summary]').text();
+    for (const part of ['Photos', 'Laptop', 'Home PC', '2 GB', '10']) expect(text).toContain(part);
+    expect((body().get('[data-move-go]').element as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('a device as a target is not offered for Q Hub without features.rules', async () => {
+    const w = await mountSc();
+    await openDialog(w);
+    expect(body().find('[data-move-target="hub"]').exists()).toBe(false);
+  });
+
+  it('cancel returns the focus to the menu item; nothing is sent', async () => {
+    const create = vi.spyOn(driveApi, 'createMove');
+    const w = await mountSc();
+    await openDialog(w);
+    await body().get('[data-move-cancel]').trigger('click');
+    await flushPromises();
+    expect(body().find('[data-move-dialog]').exists()).toBe(false);
+    expect(document.activeElement).toBe(w.get('[data-move]').element);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('sends the chosen pair, closes and returns the focus to the cell', async () => {
+    const create = vi.spyOn(driveApi, 'createMove').mockResolvedValue(mv({ folderId: 'photo' }));
+    const w = await mountSc();
+    await openDialog(w);
+    await chooseAndGo();
+    expect(create).toHaveBeenCalledWith({ folderId: 'photo', from: { kind: 'device', nodeId: 'pc' }, to: { kind: 'device', nodeId: 'home' } });
+    expect(body().find('[data-move-dialog]').exists()).toBe(false);
+    expect(document.activeElement).toBe(w.get('[data-cell-btn="folder:photo|pc"]').element);
+    expect(w.find('[data-move-progress="m1"]').exists()).toBe(true);
+  });
+
+  it('409 quota_would_exceed shows needBytes and freeBytes', async () => {
+    vi.spyOn(driveApi, 'createMove').mockRejectedValue(new ApiError(409, 'quota_would_exceed', { code: 'quota_would_exceed', needBytes: 30 * GB, freeBytes: 20 * GB }));
+    const w = await mountSc({ move: true, rules: true });
+    await openDialog(w);
+    await chooseAndGo('hub');
+    const err = body().get('[data-move-error]').text();
+    expect(err).toContain('30 GB');
+    expect(err).toContain('20 GB');
+    expect(err).not.toContain('quota_would_exceed');
+  });
+
+  it('other refusals are words, never codes', async () => {
+    const create = vi.spyOn(driveApi, 'createMove');
+    const w = await mountSc();
+    await openDialog(w);
+    for (const code of ['move_active', 'folder_shared', 'target_unavailable', 'same_place', 'something_new']) {
+      create.mockRejectedValueOnce(new ApiError(409, code, { code }));
+      await chooseAndGo();
+      const text = body().get('[data-move-error]').text();
+      expect(text.length).toBeGreaterThan(10);
+      expect(text).not.toContain(code);
+    }
+  });
+
+  it('409 prerequisite_flag_off hides the item', async () => {
+    vi.spyOn(driveApi, 'createMove').mockRejectedValue(new ApiError(409, 'x', { code: 'prerequisite_flag_off', need: ['proof'] }));
+    const w = await mountSc();
+    await openDialog(w);
+    await chooseAndGo();
+    expect(body().find('[data-move-dialog]').exists()).toBe(false);
+    expect(w.find('[data-move]').exists()).toBe(false);
+    await openCell(w, 'folder:docs');
+    expect(w.find('[data-move]').exists()).toBe(false);
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('Перенос'), 'error', expect.anything(), expect.anything());
+  });
+
+  it('need: ["drop"] hides the item only for Q Hub as a source', async () => {
+    vi.spyOn(driveApi, 'createMove').mockRejectedValue(new ApiError(409, 'x', { code: 'prerequisite_flag_off', need: ['drop'] }));
+    const w = await mountSc({ move: true, rules: true });
+    await openCell(w, 'folder:photo', 'hub');
+    await w.get('[data-move]').trigger('click');
+    await flushPromises();
+    await chooseAndGo('pc');
+    await openCell(w, 'folder:docs', 'hub');
+    expect(w.find('[data-move]').exists()).toBe(false);
+    await openCell(w, 'folder:docs', 'pc');
+    expect(w.find('[data-move]').exists()).toBe(true);
+  });
+
+  it('single copy is off by default for Q Hub as a source, warns when on, and is sent', async () => {
+    const create = vi.spyOn(driveApi, 'createMove').mockResolvedValue(mv());
+    const w = mount(MoveDialog, {
+      props: { folder: 'Photos', files: 10, bytes: GB, from: { id: 'hub', name: 'Q Hub' }, targets: [{ id: 'pc', name: 'Laptop', online: true, freeBytes: null }], busy: false, error: null },
+      attachTo: document.body,
+    });
+    wrappers.push(w);
+    const box = body().get('[data-move-single]');
+    expect((box.element as HTMLInputElement).checked).toBe(false);
+    await box.setValue(true);
+    expect(body().text()).toContain('файл будет потерян');
+    await body().get('[data-move-target="pc"]').setValue(true);
+    await body().get('[data-move-go]').trigger('click');
+    expect(w.emitted('go')).toEqual([[{ to: 'pc', allowSingleCopy: true }]]);
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe('«Перенести…»: progress from the hub', () => {
+  async function withMove(over: Partial<DriveMove>) {
+    vi.mocked(driveApi.listActiveMoves).mockResolvedValue([mv(over)]);
+    return mountSc();
+  }
+
+  it('shows the operation on a fresh page with folder, places and verified counts', async () => {
+    const w = await withMove({});
+    const card = w.get('[data-move-progress="m1"]').text();
+    for (const part of ['Documents', 'Laptop', 'Home PC', '3', '10', '1 GB', '2 GB']) expect(card).toContain(part);
+  });
+
+  it('blockedBy in words', async () => {
+    for (const [code, words] of [['waiting_copies', 'ждёт второй копии'], ['target_offline', 'устройство не в сети'], ['quota', 'не хватает места'], ['source_last_copy', 'последнюю копию'], ['brand_new', 'ждёт']]) {
+      const w = await withMove({ blockedBy: code });
+      const text = w.get('[data-move-blocked]').text().toLowerCase();
+      expect(text).toContain(words);
+      expect(text).not.toContain(code!);
+    }
+  });
+
+  it('cancel in copying and verified; in releasing no button, and why', async () => {
+    const cancel = vi.spyOn(driveApi, 'cancelMove').mockResolvedValue(mv({ state: 'cancelled' }));
+    for (const state of ['copying', 'verified'] as const) {
+      const w = await withMove({ state });
+      await w.get('[data-move-stop]').trigger('click');
+      await flushPromises();
+      expect(w.get('[data-move-progress="m1"]').text()).toContain('отменён');
+    }
+    expect(cancel).toHaveBeenCalledTimes(2);
+    const w = await withMove({ state: 'releasing' });
+    expect(w.find('[data-move-stop]').exists()).toBe(false);
+    expect(w.get('[data-move-nocancel]').text()).toContain('Отменить уже нельзя');
+  });
+
+  it('a cancel that came too late says so in words', async () => {
+    vi.spyOn(driveApi, 'cancelMove').mockRejectedValue(new ApiError(409, 'already_releasing', { code: 'already_releasing' }));
+    const w = await withMove({});
+    await w.get('[data-move-stop]').trigger('click');
+    await flushPromises();
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('Отменить уже нельзя'), 'error', expect.anything(), expect.anything());
+  });
+
+  it('stuckFiles: the count in words and no action', async () => {
+    const w = await withMove({ state: 'releasing', stuckFiles: 2 });
+    const stuck = w.get('[data-move-stuck]');
+    expect(stuck.text()).toContain('2');
+    expect(stuck.findAll('button')).toHaveLength(0);
+  });
+
+  it('failed(target_lost): the source is not touched', async () => {
+    vi.useFakeTimers();
+    try {
+      const list = vi.mocked(driveApi.listActiveMoves);
+      const w = await withMove({});
+      list.mockResolvedValue([]);
+      vi.spyOn(driveApi, 'getMove').mockResolvedValue(mv({ state: 'failed', error: 'target_lost' }));
+      await vi.advanceTimersByTimeAsync(5000);
+      const text = w.get('[data-move-progress="m1"]').text();
+      expect(text).toContain('Источник не тронут');
+      expect(text).not.toContain('target_lost');
+      expect(sc.refresh).toHaveBeenCalled();
+      await w.get('[data-move-dismiss]').trigger('click');
+      expect(w.find('[data-move-progress="m1"]').exists()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
