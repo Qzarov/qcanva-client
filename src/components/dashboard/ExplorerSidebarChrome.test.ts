@@ -179,9 +179,8 @@ describe('DashboardSidebar UX v2 chrome (no ActivityBar)', () => {
     expect(homeBtn.classes()).toContain('active');
     expect(homeBtn.get('.sb-home-badge').text()).toBe('3');
 
-    // .tree-alb-add-btn in Spaces header emits create-space
-    await wrapper.get('[data-tree-add-album-btn].tree-alb-add-btn').trigger('click');
-    expect(wrapper.emitted('create-space')).toHaveLength(1);
+    // No «+» on the Spaces row: a Space is made from the published page
+    expect(wrapper.find('[data-tree-add-album-btn]').exists()).toBe(false);
 
     // Корзина row at bottom of tree emits select({ kind: 'trash' })
     const trashRow = wrapper.get('[data-sidebar-trash-btn]');

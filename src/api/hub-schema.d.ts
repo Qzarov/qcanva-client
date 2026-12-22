@@ -5749,6 +5749,7 @@ export interface components {
             mime: string | null;
             /** @description Safe internal route, always starts with `/` */
             openUrl: string;
+            /** @description Ready for `<img src>`. Always null for Drive files: their signed pictures come from `POST /api/drive/thumbs/links` */
             previewUrl: string | null;
             /** @description `/s/<token>`, `/w/<token>` or the native Yandex publication URL */
             publicUrl: string | null;

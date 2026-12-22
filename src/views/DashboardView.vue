@@ -51,7 +51,6 @@
         @update:collapsed="onSidebarCollapsedChange"
         @toggle-collapse="onSidebarCollapseButton"
         @open-yandex-file="openYandexSidebarFile"
-        @create-space="createSpace"
         @create-folder="openCreateGroupModal"
         @share-space="openAlbumShareById"
         @toggle-width="toggleSidebarWidth"
@@ -179,7 +178,7 @@
       :search-selected-tags="selectedTags"
       :search-current-scope-count="facetCurrentScopeCount"
       :search-global-scope-count="facetGlobalScopeCount"
-      :search-results-count="facetResultsCount"
+      :search-results-count="feedFacets ? feedFacets.results ?? null : facetResultsCount"
       :search-loading="facetRemoteLoading"
       :search-folders="s2SearchFolders"
       :search-albums="s2SearchAlbums"
@@ -223,20 +222,6 @@
           <span>{{ selectedKeys.length }}</span>
           <span aria-hidden="true">✕</span>
         </button>
-
-        <template v-if="spaceId !== null && activeSpace">
-          <button
-            type="button"
-            class="headroom-members-pill"
-            data-headroom-space-members
-            :title="headroomSpaceCountLabel"
-            :aria-label="headroomSpaceCountLabel"
-            @click="openAlbumShareById(spaceId)"
-          >
-            <Users :size="13" aria-hidden="true" />
-            <span class="headroom-members-prefix">{{ headroomSpaceCountPrefix }}</span><span class="headroom-members-num">{{ headroomSpaceMembersTotal }}</span>
-          </button>
-        </template>
       </template>
       <template #right>
         <TabsButton v-if="desktopTabsEnabled" />
@@ -249,6 +234,7 @@
       :class="{
         'app-main-gallery': isLoggedIn && activeSection.kind === 'gallery',
         'is-pinch-zoom-surface': explorerGridPinchEnabled,
+        'is-headroom-hidden': headroomHidden,
       }"
       @scroll.passive="onDashboardMainScroll"
       @pointerdown="onDashboardMainPointerDown"
@@ -843,6 +829,16 @@
         class="dashboard-folder-content"
         data-dashboard-view="space"
       >
+        <SpaceInfoBar
+          :space-id="spaceId"
+          mode="files"
+          :refresh-token="spaceInfoRefreshToken"
+          @share="openAlbumShareById"
+          @add="(event) => spaceView?.startAdd(event)"
+          @renamed="onSpaceInfoRenamed"
+          @removed="onSpaceInfoRemoved"
+          @feedback="setFeedback"
+        />
         <DashboardSpace
           ref="spaceView"
           :space-id="spaceId"
@@ -856,7 +852,8 @@
           :hide-view-toggle="true"
           :hide-header="true"
           :query="searchQuery"
-          :external-types="searchSelectedTypes"
+          :layout="spacesLayout"
+          :resource-tags="spaceResourceTags"
           :me-id="currentUser?.id || ''"
           :folder-options="folderOptions"
           :selected-keys="selectedKeys"
@@ -872,6 +869,7 @@
           @toggle-select="toggleSelected"
           @items="spaceFeedItems = $event"
           @space="activeSpace = $event"
+          @facets="onFeedFacets"
           @gone="leaveSpaceSection"
           @move="onSpaceMoveKeys"
           @delete="bulkDelete"
@@ -897,7 +895,10 @@
         <DashboardSpacesOverview
           ref="spacesOverviewRef"
           :query="searchQuery"
+          :selected-keys="selectedKeys"
+          @update:selected-keys="onWorkspaceSelectionChange"
           @facets="onFeedFacets"
+          @feedback="setFeedback"
           @open-space="(spaceId) => selectDashboardSection({ kind: 'space', spaceId })"
           @create-space="createSpace"
           @share="openUnifiedShare"
@@ -961,7 +962,14 @@
         </DrivePhotos>
       </section>
 
-      <DashboardShared v-if="isLoggedIn && showSharedMountsFeed" :query="searchQuery" @facets="onFeedFacets" />
+      <DashboardShared
+        v-if="isLoggedIn && showSharedMountsFeed"
+        :query="searchQuery"
+        :selected-keys="selectedKeys"
+        @update:selected-keys="onWorkspaceSelectionChange"
+        @facets="onFeedFacets"
+        @feedback="setFeedback"
+      />
 
       <div
         v-if="isLoggedIn && !showSharedMountsFeed && (activeSection.kind === 'shared' || isHomeFeed)"
@@ -1413,7 +1421,7 @@
 <script lang="ts">
 import { vAlignRowPreviews } from '../directives/alignRowPreviews';
 import { shortcutKey, layoutShortcutsEnabled } from '../utils/shortcutKey';
-import { ChevronDown, ChevronUp, File as FileIcon, Folder, Plus, SlidersHorizontal, Users, UsersRound } from '@lucide/vue';
+import { ChevronDown, ChevronUp, File as FileIcon, Folder, Plus, SlidersHorizontal, UsersRound } from '@lucide/vue';
 import { defineAsyncComponent, defineComponent, ref, shallowRef, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type Ref } from 'vue';
 import { alertDialog, confirmDelete, confirmDialog, promptDialog } from '../composables/appDialog';
 import { currentUploadConflictDialog, resolveUploadConflicts } from '../composables/uploadConflictDialog';
@@ -1483,6 +1491,7 @@ import type {
 import type { FeedFacetsBinding } from '../components/dashboard/feedFacets';
 import DashboardSpacesOverview from '../components/dashboard/DashboardSpacesOverview.vue';
 import DashboardShared from '../components/dashboard/DashboardShared.vue';
+import SpaceInfoBar from '../components/dashboard/SpaceInfoBar.vue';
 import { isSharedMountsEnabled } from '../sharing/sharedMountsFlag';
 import type { ShareStateDto, ShareTargetType } from '../api/shares';
 import WishlistShareModal from '../components/wishlist/WishlistShareModal.vue';
@@ -1726,6 +1735,7 @@ export default defineComponent({
     ExplorerMobileTabBar,
     DashboardSpacesOverview,
     DashboardShared,
+    SpaceInfoBar,
     WishlistShareModal,
     DriveFileProperties,
     DashboardSortMenu,
@@ -1766,7 +1776,6 @@ export default defineComponent({
     Folder,
     Plus,
     SlidersHorizontal,
-    Users,
     UsersRound,
   },
   setup() {
@@ -4345,7 +4354,9 @@ export default defineComponent({
         || (key.startsWith('space:') && spaceIds.has(key.slice('space:'.length)))
         || (key.startsWith('album:') && spaceIds.has(key.slice('album:'.length)))
         || (activeSection.value.kind === 'yandex' && key.startsWith('yandex:'))
-        || (activeSection.value.kind === 'space' && (key.startsWith('folder:') || key.startsWith('src-q:') || key.startsWith('src-y:') || key.startsWith('y-dir:')))
+        // These feeds keep track of their own objects.
+        || activeSection.value.kind === 'spaces' || activeSection.value.kind === 'shared'
+        || (activeSection.value.kind === 'space' && (key.startsWith('folder:') || key.startsWith('src-q:') || key.startsWith('src-y:') || key.startsWith('y-dir:') || key.startsWith('source:')))
         || Boolean(pendingExplorerSelectionKeys.value?.includes(key))
         || Boolean(transferredExplorerKeys.value?.has(key));
       if (selectedKeys.value.some((key) => !known(key))) {
@@ -4456,7 +4467,7 @@ export default defineComponent({
       if (!isLoggedIn) return;
       const target = event.target as HTMLElement | null;
       // ExplorerTableView, DashboardSpace, and DashboardYandexDisk own their own Click / Ctrl+Click / Shift+Click / double-click semantics.
-      if (target?.closest('[data-explorer-table], [data-space-view], [data-yandex-view]')) return;
+      if (target?.closest('[data-explorer-table], [data-space-view], [data-yandex-view], [data-feed-view]')) return;
       const card = target?.closest<HTMLElement>('[data-select-key]');
       if (!card) return;
       const onBox = Boolean(target?.closest('[data-select-box]'));
@@ -7926,19 +7937,6 @@ export default defineComponent({
       refreshGalleryView({ clearSelection: false, invalidateFolders: true });
     };
 
-    const headroomSpaceMembersTotal = computed(() => (
-      activeSpace.value ? activeSpace.value.members.length + 1 : 0
-    ));
-    const headroomSpaceCountLabel = computed(() => {
-      if (!activeSpace.value) return '';
-      return t('explorerMembersCount').replace('{n}', String(headroomSpaceMembersTotal.value));
-    });
-    const headroomSpaceCountPrefix = computed(() => {
-      const label = headroomSpaceCountLabel.value;
-      const num = String(headroomSpaceMembersTotal.value);
-      return num && label.endsWith(num) ? label.slice(0, -num.length) : label;
-    });
-
     const addDialogTargetFolderName = computed(() => {
       if (activeSection.value.kind === 'folder' && activeFolder.value) return activeFolder.value.name;
       const found = folderOptions.value.find((f) => f.id === addDialog.value.folderId);
@@ -8022,6 +8020,8 @@ export default defineComponent({
 
     const headroomViewToggleMode = computed<HeadroomViewToggleMode>(() => {
       if (activeSection.value.kind === 'trash') return 'none';
+      // The folder tree is its own layout: tiles / table would change nothing.
+      if (hasFeedSortBar.value && layoutPrefs.spacesLayout.value === 'tree') return 'none';
       return 'explorer';
     });
 
@@ -8580,7 +8580,27 @@ export default defineComponent({
       if (feedFacets.value) feedFacets.value.reset();
       else resetFilters();
     };
-    const hasFeedSortBar = computed(() => showSharedMountsFeed.value || activeSection.value.kind === 'spaces');
+    // These sections carry their own PrioritySortBar, selection dock and context menu.
+    const isOverviewFeed = computed(() => showSharedMountsFeed.value || activeSection.value.kind === 'spaces');
+    const hasFeedSortBar = computed(() => isOverviewFeed.value || activeSection.value.kind === 'space');
+    const spacesLayout = layoutPrefs.spacesLayout;
+    /** Tags of the resources this account can list, by `<kind>:<id>`: a Space's feed carries none itself. */
+    const spaceResourceTags = computed<ReadonlyMap<string, readonly string[]>>(() => {
+      const map = new Map<string, readonly string[]>();
+      for (const item of facetResourcesPool.value) {
+        if (item.tags?.length) map.set(`${item.type}:${item.id}`, item.tags.map((tag) => tag.name));
+      }
+      for (const [key, item] of dashboardItemsByKey.value) {
+        if (item.tags?.length) map.set(key, item.tags.map((tag) => tag.name));
+      }
+      return map;
+    });
+    const spaceInfoRefreshToken = ref(0);
+    const onSpaceInfoRenamed = () => { void spaceView.value?.reload?.(); };
+    const onSpaceInfoRemoved = () => {
+      void loadSpaces(true);
+      selectDashboardSection({ kind: 'spaces' });
+    };
     const unifiedShare = ref<UnifiedShareTarget | null>(null);
 
     const openUnifiedShare = (target: UnifiedShareTarget) => {
@@ -8648,6 +8668,7 @@ export default defineComponent({
           } catch {
             // Keep existing activeSpace
           }
+          spaceInfoRefreshToken.value += 1;
         }
         if (nextState.spaceKind !== 'share_bundle') {
           void loadSpaces(true);
@@ -10555,6 +10576,7 @@ export default defineComponent({
     const selectionDockOpen = computed(() => (
       isLoggedIn
       && activeSection.value.kind !== 'gallery'
+      && !isOverviewFeed.value
       && (showMobileSelectionBar.value || selectedKeys.value.length > 1)
     ));
 
@@ -11709,9 +11731,6 @@ export default defineComponent({
       headroomElevated,
       onDashboardMainScroll,
       headroomViewToggleMode,
-      headroomSpaceMembersTotal,
-      headroomSpaceCountLabel,
-      headroomSpaceCountPrefix,
       activeSpaceFolderId,
       activeSpaceYandexSourceId,
       activeSpaceYandexSubpath,
@@ -11799,6 +11818,11 @@ export default defineComponent({
       highlightedWorkspaceYandexPath,
       spacesOverviewRef,
       feedFacets,
+      spacesLayout,
+      spaceResourceTags,
+      spaceInfoRefreshToken,
+      onSpaceInfoRenamed,
+      onSpaceInfoRemoved,
       onFeedFacets,
       onToggleFeedFacet,
       onResetSearchFilters,
@@ -12157,32 +12181,6 @@ export default defineComponent({
   color: var(--ui-glass-accent-text);
 }
 
-.headroom-members-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--ui-glass-border, var(--ui-border));
-  background: var(--ui-glass-btn-bg, var(--ui-surface-subtle));
-  color: var(--ui-text-secondary, var(--ui-text));
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  flex: none;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
-}
-.headroom-members-pill:hover,
-.headroom-members-pill:focus-visible {
-  background: var(--ui-glass-btn-hover, var(--ui-surface-subtle));
-  border-color: var(--ui-glass-accent-border, var(--color-brands));
-  color: var(--ui-glass-accent-text, var(--color-brands));
-  outline: none;
-}
-
 .headroom-share-btn {
   display: inline-flex;
   align-items: center;
@@ -12212,15 +12210,6 @@ export default defineComponent({
   right: 0;
   z-index: 40;
   min-width: 196px;
-}
-
-@media (max-width: 960px) {
-  .headroom-members-pill {
-    padding: 0 8px;
-  }
-  .headroom-members-pill .headroom-members-prefix {
-    display: none;
-  }
 }
 
 @media (max-width: 768px) {

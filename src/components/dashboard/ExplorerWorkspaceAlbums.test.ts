@@ -675,12 +675,12 @@ describe('DashboardSpace (T-018 Albums redesign)', () => {
     });
     await flushPromises();
 
-    // Album root shows attached folder tiles + standalone direct item ONLY (not nested inside-src)
+    // Album root shows attached folder tiles on top and, below, the feed of every object of the Space
     expect(wrapper.find('[data-space-subfolders]').exists()).toBe(true);
     expect(wrapper.find('[data-space-folder="folder-1"]').exists()).toBe(true);
     expect(wrapper.find('[data-space-folder="src-y"]').exists()).toBe(true);
     expect(wrapper.find('[data-space-item="q:file:direct-1"]').exists()).toBe(true);
-    expect(wrapper.find('[data-space-item="q:file:inside-src"]').exists()).toBe(false);
+    expect(wrapper.find('[data-space-item="q:file:inside-src"]').exists()).toBe(true);
 
     // Table view renders attached sources as folder rows at top + direct item
     await wrapper.setProps({ viewMode: 'table' });

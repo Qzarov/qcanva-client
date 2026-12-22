@@ -3,14 +3,35 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { ref } from 'vue';
 
-const { incomingMock, removeMock, flagMock, pushMock } = vi.hoisted(() => ({
+const { incomingMock, removeMock, flagMock, pushMock, updateAlbumsMock, createMountMock, thumbLinksMock, downloadMock, treeViews } = vi.hoisted(() => ({
+  updateAlbumsMock: vi.fn(),
+  createMountMock: vi.fn(),
+  thumbLinksMock: vi.fn(),
+  downloadMock: vi.fn(),
+  treeViews: [] as Array<{ nodes: any[] }>,
   incomingMock: vi.fn(),
   removeMock: vi.fn(),
   flagMock: vi.fn(),
   pushMock: vi.fn(),
 }));
 
-vi.mock('../../api/sharedMounts', () => ({ sharedMountsApi: { incoming: incomingMock, remove: removeMock } }));
+vi.mock('../../api/sharedMounts', () => ({ sharedMountsApi: { incoming: incomingMock, remove: removeMock, updateAlbums: updateAlbumsMock, create: createMountMock } }));
+vi.mock('../../api/drive', async (original) => ({
+  ...(await original<typeof import('../../api/drive')>()),
+  driveApi: { getThumbLinks: thumbLinksMock },
+  downloadDriveFile: downloadMock,
+}));
+vi.mock('../../dashboard/thumbnails', async (original) => ({
+  ...(await original<typeof import('../../dashboard/thumbnails')>()),
+  loadThumbnail: vi.fn().mockResolvedValue(null),
+}));
+vi.mock('../../desktop/DesktopStorageMenuItem.vue', () => ({ default: { render: () => null } }));
+vi.mock('./FeedTreeView.vue', () => ({
+  default: {
+    props: ['nodes', 'selectedKeys', 'previewOf', 'emptyText'],
+    setup(props: { nodes: any[] }) { treeViews.push(props); return () => null; },
+  },
+}));
 vi.mock('../../sharing/sharedMountsFlag', () => ({ isSharedMountsEnabled: flagMock }));
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: pushMock }) }));
 vi.mock('../../composables/useSpaces', () => ({
@@ -19,6 +40,7 @@ vi.mock('../../composables/useSpaces', () => ({
 vi.mock('../../api/spaces', () => ({ spacesApi: { feedTypes: vi.fn().mockResolvedValue({ types: [] }) } }));
 
 import DashboardShared from './DashboardShared.vue';
+import { resetExplorerLayoutPrefs, setSpacesLayout } from '../../composables/useExplorerLayoutPrefs';
 import { resetSharedViewState } from '../../composables/useSharedView';
 
 function item(key: string, over: Record<string, unknown> = {}) {
@@ -37,6 +59,12 @@ beforeEach(() => {
   removeMock.mockReset().mockResolvedValue(undefined);
   pushMock.mockReset();
   flagMock.mockReset().mockReturnValue(true);
+  updateAlbumsMock.mockReset().mockResolvedValue({});
+  createMountMock.mockReset().mockResolvedValue({});
+  thumbLinksMock.mockReset().mockResolvedValue({ links: {} });
+  downloadMock.mockReset();
+  treeViews.length = 0;
+  resetExplorerLayoutPrefs(true);
 });
 
 describe('DashboardShared', () => {
@@ -63,12 +91,95 @@ describe('DashboardShared', () => {
     expect(groups[2]!.find('[data-shared-item="n"]').exists()).toBe(true);
   });
 
-  it('opens an item by the server path', async () => {
+  it('selects on click and opens by the server path on double click or Enter', async () => {
     incomingMock.mockResolvedValue({ items: [item('a')], total: 1, truncated: false });
     const wrapper = mount(DashboardShared);
     await flushPromises();
-    await wrapper.find('[data-shared-item="a"]').trigger('click');
-    expect(pushMock).toHaveBeenCalledWith('/open/a');
+    const card = wrapper.get('[data-shared-item="a"]');
+    expect(card.attributes('data-select-key')).toBe('feed:a');
+    await card.trigger('click');
+    expect(pushMock).not.toHaveBeenCalled();
+    expect(card.attributes('data-selected')).toBe('true');
+    expect(wrapper.emitted('update:selectedKeys')!.slice(-1)[0]).toEqual([['feed:a']]);
+    await card.trigger('dblclick');
+    await card.trigger('keydown', { key: 'Enter' });
+    expect(pushMock.mock.calls).toEqual([['/open/a'], ['/open/a']]);
+  });
+
+  it('asks a signed link for a Drive file picture instead of the hub thumb route', async () => {
+    thumbLinksMock.mockResolvedValue({ links: { f1: { status: 'ready', url: 'https://cdn.example/f1.webp' } } });
+    incomingMock.mockResolvedValue({
+      items: [item('a', { targetType: 'file', targetId: 'f1', kind: 'file', title: 'p.png', mime: 'image/png', previewUrl: '/api/drive/files/f1/thumb' })],
+      total: 1, truncated: false,
+    });
+    const wrapper = mount(DashboardShared);
+    await flushPromises();
+    expect(thumbLinksMock).toHaveBeenCalledWith(['f1']);
+    expect(wrapper.get('[data-shared-item="a"] img').attributes('src')).toBe('https://cdn.example/f1.webp');
+  });
+
+  it('offers download, «add to Space» and removal from the list in the menu', async () => {
+    incomingMock.mockResolvedValue({
+      items: [item('a', { targetType: 'file', targetId: 'f1', kind: 'file', title: 'a.pdf', albums: [{ id: 'z', name: 'Зима' }] })],
+      total: 1, truncated: false,
+    });
+    const wrapper = mount(DashboardShared);
+    await flushPromises();
+    const open = () => wrapper.get('[data-shared-item="a"]').trigger('contextmenu');
+    await open();
+    const actions = () => wrapper.findAll('[data-ctx-action]').map((el) => el.attributes('data-ctx-action'));
+    expect(actions()).toEqual(['open', 'open-new-tab', 'add-to-album', 'download', 'delete']);
+    await wrapper.get('[data-ctx-action="download"]').trigger('click');
+    await flushPromises();
+    expect(downloadMock).toHaveBeenCalledWith('f1', 'a.pdf');
+    await open();
+    wrapper.findComponent({ name: 'ExplorerContextMenu' }).vm.$emit('add-to-album', 'b', []);
+    await flushPromises();
+    expect(updateAlbumsMock).toHaveBeenCalledWith('m-a', { albumIds: ['z', 'b'], inSharedWithMe: true });
+    await open();
+    await wrapper.get('[data-ctx-action="delete"]').trigger('click');
+    await flushPromises();
+    expect(removeMock).toHaveBeenCalledWith('m-a');
+  });
+
+  it('counts date and status facets against the other filters', async () => {
+    incomingMock.mockResolvedValue({
+      items: [
+        item('new', { updatedAt: new Date().toISOString() }),
+        item('old', { updatedAt: '2020-01-01T00:00:00Z', status: 'revoked' }),
+      ],
+      total: 2, truncated: false,
+    });
+    const onFacets = vi.fn();
+    mount(DashboardShared, { props: { onFacets } });
+    await flushPromises();
+    const binding = () => onFacets.mock.calls[onFacets.mock.calls.length - 1]![0] as any;
+    const options = (key: string) => binding().groups.find((g: any) => g.key === key)?.options.map((o: any) => [o.key, o.count]);
+    expect(options('dates')).toEqual([['week', 1], ['earlier', 1]]);
+    expect(options('status')).toEqual([['active', 1], ['closed', 1]]);
+    binding().toggle('status', 'closed');
+    await flushPromises();
+    // Only one date is left to choose from, so that group is gone.
+    expect(options('dates')).toBeUndefined();
+    expect(options('status')).toEqual([['active', 1], ['closed', 1]]);
+  });
+
+  it('builds a tree by owner: folders are branches, closed items are disabled', async () => {
+    setSpacesLayout('tree');
+    incomingMock.mockResolvedValue({
+      items: [
+        item('dir', { targetType: 'folder', kind: 'folder' }),
+        item('x', { status: 'revoked', owner: { id: 'o2', name: 'Борис' } }),
+      ],
+      total: 2, truncated: false,
+    });
+    const wrapper = mount(DashboardShared);
+    await flushPromises();
+    expect(wrapper.find('[data-testid="sort-pill"]').exists()).toBe(false);
+    const nodes = treeViews[treeViews.length - 1]!.nodes;
+    expect(nodes.map((n: any) => [n.name, n.isBranch])).toEqual([['Анна', true], ['Борис', true]]);
+    expect(nodes[0].children[0]).toMatchObject({ selectKey: 'feed:dir', isBranch: true });
+    expect(nodes[1].children[0]).toMatchObject({ selectKey: 'feed:x', disabled: true, isBranch: false });
   });
 
   it('shows a closed item with its reason and removes it with «Убрать»', async () => {
@@ -156,7 +267,7 @@ describe('DashboardShared', () => {
       binding().toggle('roles', 'editor');
       await flushPromises();
       expect(wrapper.findAll('[data-shared-item]').map((el) => el.attributes('data-shared-item'))).toEqual(['a']);
-      expect(binding().groups[2]!.options.find((o) => o.key === 'editor')!.active).toBe(true);
+      expect(binding().groups.find((g) => g.key === 'roles')!.options.find((o) => o.key === 'editor')!.active).toBe(true);
       binding().reset();
       await flushPromises();
       expect(wrapper.findAll('[data-shared-item]')).toHaveLength(3);
