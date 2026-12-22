@@ -36,6 +36,8 @@ interface Option {
   mode: DriveStorageMode;
   title: string;
   hint: string;
+  /** Second line: when the space really comes back (this computer, folders). */
+  note?: string;
   disabled: boolean;
   check: CanReleaseResult | null;
 }
@@ -70,22 +72,32 @@ const options = computed<Option[]>(() => {
     const check = releases ? canRelease(props.row, props.place.id) : null;
     let disabled = false;
     let hint: string;
+    let note: string | undefined;
+    const isAlbum = props.row.kind === 'album';
     if (check && check.ok === false && check.why === 'last_copy') {
       disabled = true;
       hint = t('qcOptLast');
+    } else if (isAlbum) {
+      // The service does not remove album files at all: no word about freed space.
+      hint = t(mode === 'on_demand' ? 'qcOptAlbumOnDemand' : 'qcOptHiddenHint');
+    } else if (releases && haveBytes.value > 0 && props.isThisComputer) {
+      // The service moves them to its own trash on the same disk for 30 days: not freed at once.
+      hint = t(mode === 'on_demand' ? 'qcOptOnDemandRemoves' : 'qcOptHiddenRemoves').replace('{size}', formatBytes(haveBytes.value));
+      note = t('qcOptTrashNote');
     } else if (releases && haveBytes.value > 0) {
       hint = t(mode === 'on_demand' ? 'qcOptOnDemandFrees' : 'qcOptHiddenFrees').replace('{size}', formatBytes(haveBytes.value));
     } else {
       hint = t(mode === 'on_demand' ? 'qcOptOnDemandHint' : 'qcOptHiddenHint');
     }
-    return { mode, title: t(titleKey), hint, disabled, check };
+    return { mode, title: t(titleKey), hint, note, disabled, check };
   });
 });
 
 function previewFor(o: Option): number | null {
   if (!props.isThisComputer) return null;
   if (o.mode === 'full') return Math.max(0, props.row.bytes - haveBytes.value);
-  return -haveBytes.value;
+  // Lower modes move files to the service's trash (30 days): the preview must not promise free space.
+  return null;
 }
 function onPreview(o: Option | null) {
   emit('preview', o && !o.disabled ? previewFor(o) : null);
@@ -131,6 +143,7 @@ onMounted(() => {
       >
         <b>{{ o.title }}</b>
         <small :data-opt-hint="o.mode">{{ o.hint }}</small>
+        <small v-if="o.note" class="note" :data-opt-note="o.mode">{{ o.note }}</small>
       </button>
     </div>
     <p v-if="cell?.mode && row.places[place.id]?.state === 'partial'" class="foot" data-pp-partial>{{ t('qcPopPartial') }}</p>
@@ -144,6 +157,7 @@ onMounted(() => {
 .opts { display: flex; flex-direction: column; gap: 4px; }
 .opt { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; min-height: 52px; padding: 8px 12px; border-radius: var(--radius-sm, 8px); border: 1px solid transparent; background: none; color: var(--ui-text); font: inherit; text-align: left; cursor: pointer; }
 .opt b { font-size: 14px; font-weight: 600; }
+.opt small.note { font-style: italic; }
 .opt small { font-size: 12.5px; color: var(--ui-text-muted); line-height: 1.35; }
 .opt:hover:not(:disabled) { background: var(--ui-surface-subtle); }
 .opt[aria-checked='true'] { border-color: var(--ui-glass-accent-border, var(--ui-text-muted)); background: var(--ui-glass-accent-bg, var(--ui-surface-subtle)); }
