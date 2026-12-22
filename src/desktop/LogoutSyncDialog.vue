@@ -3,6 +3,8 @@ import { nextTick, onMounted, ref } from 'vue';
 import UiModal from '../components/ui/UiModal.vue';
 import { useI18n } from '../composables/useI18n';
 import { bridge } from './bridge';
+import { useLocalNode } from './useLocalNode';
+import { useOnlyHereWarning } from './onlyHere';
 import { DesktopError } from './types';
 
 defineProps<{ /** The service is not running now: the text must not say it works. */ stopped?: boolean }>();
@@ -12,6 +14,8 @@ const { t } = useI18n();
 const busy = ref(false);
 const error = ref<string | null>(null);
 const keepBtn = ref<HTMLButtonElement | null>(null);
+const node = useLocalNode();
+const warn = useOnlyHereWarning(() => node.nodeId.value);
 
 async function stopAndSignOut() {
   if (busy.value) return;
@@ -40,10 +44,11 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => keepBtn.valu
     <div class="dlg" data-logout-sync>
       <h2 class="dlg-h">{{ t('dskLogoutTitle') }}</h2>
       <p class="dlg-t">{{ stopped ? t('dskLogoutTextStopped') : t('dskLogoutText') }}</p>
+      <p v-if="warn.onlyHere.value" class="warn" role="alert" data-logout-only-here>{{ warn.text() }}</p>
       <p v-if="error" class="err" role="alert" data-logout-error>{{ error }}</p>
       <div class="dlg-a">
-        <button type="button" class="btn primary" data-logout-stop :disabled="busy" :aria-busy="busy" @click="stopAndSignOut">
-          {{ busy ? t('dskLogoutStopping') : t('dskLogoutStop') }}
+        <button type="button" class="btn primary" data-logout-stop :disabled="busy || warn.checking.value" :aria-busy="busy" @click="stopAndSignOut">
+          {{ busy ? t('dskLogoutStopping') : warn.onlyHere.value ? t('dskDisconnectAnyway') : t('dskLogoutStop') }}
         </button>
         <button ref="keepBtn" type="button" class="btn" data-logout-keep :disabled="busy" @click="emit('done')">{{ t('dskLogoutKeep') }}</button>
         <button type="button" class="btn" data-logout-cancel :disabled="busy" @click="emit('cancel')">{{ t('qcConfirmCancel') }}</button>
@@ -56,6 +61,7 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => keepBtn.valu
 .dlg { display: flex; flex-direction: column; gap: 12px; padding: 20px; max-width: 480px; }
 .dlg-h { margin: 0; font-size: 18px; }
 .dlg-t { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ui-text-secondary, var(--ui-text-muted)); }
+.warn { margin: 0; font-size: 13.5px; color: var(--ui-warning-foreground, var(--ui-warning)); }
 .err { margin: 0; font-size: 13.5px; color: var(--ui-danger-foreground); }
 .dlg-a { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
 .dlg-a .btn { width: 100%; }

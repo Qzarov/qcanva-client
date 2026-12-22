@@ -1,0 +1,40 @@
+<script setup lang="ts">
+import { nextTick, onMounted, ref } from 'vue';
+import { useI18n } from '../../composables/useI18n';
+import { useOnlyHereWarning } from '../../desktop/onlyHere';
+
+/** Body of «Отключить этот компьютер?»: the text, the «only here» warning (same source as removing a device), the buttons. */
+const props = defineProps<{ root: string | null; nodeId: string | null }>();
+const emit = defineEmits<{ cancel: []; go: [] }>();
+const { t } = useI18n();
+const warn = useOnlyHereWarning(() => props.nodeId);
+const cancelBtn = ref<HTMLButtonElement | null>(null);
+// The safe choice gets the focus; the modal itself does not manage it.
+onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.value?.focus()); });
+</script>
+
+<template>
+  <div class="dlg" data-pc-disconnect-dialog>
+    <h2 class="dlg-h">{{ t('qcPcDisconnectTitle') }}</h2>
+    <p class="dlg-t">{{ t('qcPcDisconnectText').replace('{root}', root ?? '') }}</p>
+    <p v-if="warn.onlyHere.value" class="dlg-w" role="alert" data-pc-disconnect-only-here>{{ warn.text() }}</p>
+    <div class="dlg-a">
+      <button ref="cancelBtn" type="button" class="btn" data-pc-disconnect-cancel @click="emit('cancel')">{{ t('qcConfirmCancel') }}</button>
+      <button type="button" class="btn primary" data-pc-disconnect-go :disabled="warn.checking.value" @click="emit('go')">
+        {{ warn.onlyHere.value ? t('dskDisconnectAnyway') : t('qcPcDisconnectGo') }}
+      </button>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.dlg { display: flex; flex-direction: column; gap: 12px; padding: 20px; max-width: 460px; }
+.dlg-h { margin: 0; font-size: 18px; }
+.dlg-t { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ui-text-secondary, var(--ui-text-muted)); }
+.dlg-w { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--ui-warning-foreground, var(--ui-warning)); }
+.dlg-a { display: flex; justify-content: flex-end; gap: 8px; }
+.btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 14px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--ui-border); background: var(--ui-surface-subtle); color: var(--ui-text); font: inherit; font-size: 14px; cursor: pointer; }
+.btn.primary { background: var(--ui-glass-accent-bg, var(--ui-surface-subtle)); border-color: var(--ui-glass-accent-border, var(--ui-border)); color: var(--ui-glass-accent-text, var(--ui-text)); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
+</style>

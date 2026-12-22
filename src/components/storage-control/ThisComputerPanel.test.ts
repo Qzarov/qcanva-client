@@ -5,6 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
+  getSafety: vi.fn(),
   service: vi.fn(), request: vi.fn(), openFolder: vi.fn(), autostartGet: vi.fn(), autostartSet: vi.fn(),
   logout: vi.fn(), refresh: vi.fn(), resumeConfirmed: vi.fn(), restoreMissing: vi.fn(), setCleanup: vi.fn(),
 }));
@@ -17,6 +18,7 @@ vi.mock('../../desktop/bridge', () => ({
     restoreMissing: h.restoreMissing, setCleanup: h.setCleanup,
   },
 }));
+vi.mock('../../api/drive', async (orig) => ({ ...(await orig<typeof import('../../api/drive')>()), driveApi: { getSafety: h.getSafety } }));
 vi.mock('../../desktop/useLocalNode', () => ({ useLocalNode: () => node.current }));
 vi.mock('../../desktop/ConnectComputerDialog.vue', () => ({ default: { emits: ['close'], template: '<div data-connect-dialog-stub />' } }));
 
@@ -27,6 +29,7 @@ function makeNode(over: Record<string, unknown> = {}) {
   return {
     state: ref('synced'),
     ownership: ref('own'),
+    nodeId: ref('pc'),
     info: ref({ root: '/home/u/Q Space', autostart: true }),
     disk: ref({ total: 500e9, free: 200e9 }),
     pause: ref(null),
@@ -50,6 +53,7 @@ function mountPanel(props: Record<string, unknown> = {}) {
 describe('ThisComputerPanel: connecting this computer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    h.getSafety.mockResolvedValue({ notOnHub: { devices: [] } });
     useI18n().setLocale('ru');
     document.body.innerHTML = '';
     h.autostartGet.mockResolvedValue(true);
@@ -214,9 +218,36 @@ describe('ThisComputerPanel', () => {
     await w.find('[data-pc-disconnect]').trigger('click');
     expect(h.logout).not.toHaveBeenCalled();
     expect(w.find('[data-pc-disconnect-dialog]').text()).toContain('Файлы в /home/u/Q Space останутся на диске');
+    await flushPromises();
     await w.find('[data-pc-disconnect-go]').trigger('click');
     await flushPromises();
     expect(h.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('disconnect: files only on this computer are warned about, the button says «Отключить всё равно»; the text does not promise that nothing changes elsewhere', async () => {
+    h.getSafety.mockResolvedValue({ notOnHub: { devices: [{ nodeId: 'pc', files: 1, bytes: 10 }] } });
+    const w = mountPanel();
+    await w.find('[data-pc-menu-btn]').trigger('click');
+    await w.find('[data-pc-disconnect]').trigger('click');
+    await flushPromises();
+    const dlg = w.get('[data-pc-disconnect-dialog]');
+    expect(dlg.get('[data-pc-disconnect-only-here]').text()).toContain('1 файл (10 B) есть только на этом компьютере');
+    expect(dlg.text()).not.toContain('ничего не изменится');
+    expect(dlg.text()).toContain('пустой папкой');
+    expect(dlg.get('[data-pc-disconnect-go]').text()).toBe('Отключить всё равно');
+    await dlg.get('[data-pc-disconnect-go]').trigger('click');
+    await flushPromises();
+    expect(h.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('disconnect: nothing only-here, or the summary unavailable: no warning, normal button', async () => {
+    h.getSafety.mockRejectedValue(new Error('404'));
+    const w = mountPanel();
+    await w.find('[data-pc-menu-btn]').trigger('click');
+    await w.find('[data-pc-disconnect]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-pc-disconnect-only-here]').exists()).toBe(false);
+    expect(w.get('[data-pc-disconnect-go]').text()).toBe('Отключить');
   });
 
   it('the disconnect dialog focuses «Отмена», and closing returns the focus to the menu button', async () => {

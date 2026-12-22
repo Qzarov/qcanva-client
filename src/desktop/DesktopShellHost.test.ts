@@ -4,7 +4,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach } from 'vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ logout: vi.fn(), push: vi.fn(), desktop: true }));
+const h = vi.hoisted(() => ({ logout: vi.fn(), push: vi.fn(), desktop: true, getSafety: vi.fn() }));
 const node = vi.hoisted(() => ({ current: null as any }));
 const route = vi.hoisted(() => ({ current: null as any }));
 
@@ -13,6 +13,7 @@ vi.mock('./bridge', () => ({
   isStorageControlEnabled: () => true,
   bridge: { logout: h.logout },
 }));
+vi.mock('../api/drive', async (orig) => ({ ...(await orig<typeof import('../api/drive')>()), driveApi: { getSafety: h.getSafety } }));
 vi.mock('./useLocalNode', () => ({ useLocalNode: () => node.current }));
 vi.mock('vue-router', () => ({ useRoute: () => route.current, useRouter: () => ({ push: h.push }) }));
 
@@ -49,7 +50,8 @@ describe('DesktopShellHost', () => {
     document.body.innerHTML = '';
     h.desktop = true;
     signIn();
-    node.current = { state: ref('not_connected'), infoLoaded: ref(true), ownership: ref('own') };
+    h.getSafety.mockResolvedValue({ notOnHub: { devices: [] } });
+    node.current = { state: ref('not_connected'), infoLoaded: ref(true), ownership: ref('own'), nodeId: ref('n1') };
     route.current = reactive({ name: 'home', path: '/home' });
     __resetLogoutInterceptForTests();
   });
@@ -319,11 +321,23 @@ describe('DesktopShellHost', () => {
       interceptLogout(vi.fn());
       await flushPromises();
       const dlg = w.get('[data-logout-sync]');
-      expect(dlg.text()).toContain('отключён от вашего аккаунта');
+      expect(dlg.text()).toContain('останется в списке устройств как «Отключён»');
       expect(dlg.text()).toContain('Файлы в его папке останутся на диске');
-      expect(dlg.text()).toContain('в Q Control');
+      expect(dlg.text()).toContain('понадобится пустая папка');
+      expect(dlg.text()).not.toContain('в Q Control');
       expect(dlg.get('[data-logout-stop]').text()).toBe('Отключить компьютер и выйти');
       expect(dlg.get('[data-logout-keep]').text()).toBe('Выйти, оставив компьютер подключённым');
+    });
+
+    it('files only on this computer: warns with count and size and says «Отключить всё равно»; none: no warning', async () => {
+      h.getSafety.mockResolvedValue({ notOnHub: { devices: [{ nodeId: 'n1', files: 3, bytes: 2048 }, { nodeId: 'other', files: 9, bytes: 1 }] } });
+      const w = mountHost();
+      interceptLogout(vi.fn());
+      await flushPromises();
+      const dlg = w.get('[data-logout-sync]');
+      expect(dlg.get('[data-logout-only-here]').text()).toContain('3 файла (2 KB) есть только на этом компьютере');
+      expect(dlg.get('[data-logout-only-here]').text()).toContain('дождаться');
+      expect(dlg.get('[data-logout-stop]').text()).toBe('Отключить всё равно');
     });
 
     it('stacks the three buttons with the main action first', async () => {

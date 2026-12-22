@@ -9,6 +9,7 @@ import { formatBytes } from '../../utils/deviceStatus';
 import ConnectComputerDialog from '../../desktop/ConnectComputerDialog.vue';
 import CleanupMode from './CleanupMode.vue';
 import GuardStopNotice from './GuardStopNotice.vue';
+import DisconnectBody from './DisconnectBody.vue';
 
 const props = withDefaults(defineProps<{
   /** Bytes the table says this computer should keep (rows set to «Хранится»). */
@@ -27,7 +28,6 @@ const disconnectOpen = ref(false);
 const autostart = ref<boolean | null>(null);
 const menuBtn = ref<HTMLButtonElement | null>(null);
 const menuEl = ref<HTMLElement | null>(null);
-const cancelBtn = ref<HTMLButtonElement | null>(null);
 
 const state = node.state;
 /** Before the service has answered, `not_connected` is only the empty default and must not be shown as a fact. */
@@ -139,8 +139,6 @@ async function toggleAutostart() {
 function askDisconnect() {
   closeMenu(false);
   disconnectOpen.value = true;
-  // The safe choice gets the focus; the modal itself does not manage it.
-  void nextTick().then(() => nextTick()).then(() => cancelBtn.value?.focus());
 }
 function closeDisconnect() {
   disconnectOpen.value = false;
@@ -283,14 +281,7 @@ watch(() => node.info.value?.autostart, (v) => { if (autostart.value === null &&
     <ConnectComputerDialog v-if="connectOpen" @close="connectOpen = false" />
 
     <UiModal v-if="disconnectOpen" :label="t('qcPcDisconnectTitle')" @close="closeDisconnect">
-      <div class="dlg" data-pc-disconnect-dialog>
-        <h2 class="dlg-h">{{ t('qcPcDisconnectTitle') }}</h2>
-        <p class="dlg-t">{{ t('qcPcDisconnectText').replace('{root}', root ?? '') }}</p>
-        <div class="dlg-a">
-          <button ref="cancelBtn" type="button" class="btn" data-pc-disconnect-cancel @click="closeDisconnect">{{ t('qcConfirmCancel') }}</button>
-          <button type="button" class="btn primary" data-pc-disconnect-go @click="disconnect">{{ t('qcPcDisconnectGo') }}</button>
-        </div>
-      </div>
+      <DisconnectBody :root="root" :node-id="node.nodeId.value" @cancel="closeDisconnect" @go="disconnect" />
     </UiModal>
   </section>
 </template>
@@ -329,10 +320,6 @@ watch(() => node.info.value?.autostart, (v) => { if (autostart.value === null &&
 .cap-text { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; font-variant-numeric: tabular-nums; }
 .cap.over .cap-text span:first-child { color: var(--ui-danger-foreground); }
 .pc-error { margin: 0; font-size: 13px; color: var(--ui-danger-foreground); }
-.dlg { display: flex; flex-direction: column; gap: 12px; padding: 20px; max-width: 460px; }
-.dlg-h { margin: 0; font-size: 18px; }
-.dlg-t { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ui-text-secondary, var(--ui-text-muted)); }
-.dlg-a { display: flex; justify-content: flex-end; gap: 8px; }
 @media (prefers-reduced-motion: reduce) {
   .bar i { transition: none; }
 }
