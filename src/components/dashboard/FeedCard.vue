@@ -1,8 +1,9 @@
 <template>
   <article
-    class="canvas-card spov-card"
+    class="canvas-card spov-card q-tile"
     :class="variantClass"
     data-winter-snowdrift
+    v-file-info.sheet="facts"
     role="button"
     tabindex="0"
     :data-select-key="selectKey"
@@ -10,40 +11,65 @@
     @contextmenu.prevent.stop="emit('menu', $event)"
     @keydown.enter.self.prevent="emit('activate')"
   >
-    <ResourceThumb v-if="variant === 'document'" :kind="kind" :id="thumbId!" :version="version" />
-    <div class="card-title card-title-with-icon">
-      <ResourceIcon v-if="variant === 'document'" :kind="kind" :template-type="templateType" />
-      <span v-else class="folder-file-kind" aria-hidden="true">
-        <Folder v-if="variant === 'folder'" :size="16" />
-        <Video v-else-if="media === 'video'" :size="16" />
-        <ImageIcon v-else-if="media === 'picture'" :size="16" />
-        <ResourceIcon v-else :kind="kind" :size="16" />
-      </span>
-      <span class="card-title-text" :class="{ 'folder-file-name': variant !== 'document' }" :title="title">{{ title }}</span>
-    </div>
-    <div class="card-meta folder-file-meta">
-      <span v-if="extension" class="folder-file-ext">{{ extension }}</span>
-      <span class="card-date" data-feed-date>{{ date }}</span>
-    </div>
+    <TileBody
+      :kind="kind"
+      :name="title"
+      :template-type="templateType"
+      :preview="picture"
+      :cover-urls="coverUrls"
+      :video="media === 'video'"
+      @preview-error="emit('preview-error')"
+    >
+      <template #glyph>
+        <Video v-if="media === 'video'" :size="34" />
+        <ImageIcon v-else-if="media === 'picture'" :size="34" />
+        <ResourceIcon v-else :kind="kind" :template-type="templateType" :size="34" />
+      </template>
+      <template #icon>
+        <Video v-if="media === 'video'" :size="15" />
+        <ImageIcon v-else-if="media === 'picture'" :size="15" />
+        <ResourceIcon v-else :kind="kind" :template-type="templateType" :size="15" />
+      </template>
+      <template #page>
+        <ResourceThumb v-if="variant === 'document'" :kind="kind" :id="thumbId!" :version="version" />
+        <!-- A file's own page (a PDF, a book): cropped from its top like a document's. -->
+        <span v-else-if="preview" class="resource-thumb resource-thumb-loaded" aria-hidden="true">
+          <img :key="preview" :src="preview" alt="" draggable="false" loading="lazy" decoding="async" data-feed-preview @error="emit('preview-error')" />
+        </span>
+        <FilePlaceholder v-else-if="kind === 'file'" :name="title" :kind="media ?? 'file'" />
+      </template>
+      <template #name>
+        <span class="q-tile-text card-title-text" :class="{ 'folder-file-name': variant !== 'document' }" :title="title">{{ shownTitle }}</span>
+      </template>
+      <template #meta>
+        <template v-for="part in parts" :key="part.key">
+          <button
+            v-if="part.press"
+            type="button"
+            class="tile-part tile-chip"
+            :class="{ 'is-extra': part.extra }"
+            :title="part.title"
+            v-bind="part.attrs"
+            @click.stop="part.press()"
+          >{{ part.text }}</button>
+          <span v-else-if="part.link" class="tile-part tile-link" role="img" :aria-label="part.text" :title="part.text" v-bind="part.attrs">
+            <Link2 :size="12" aria-hidden="true" />
+          </span>
+          <span v-else-if="part.person" class="tile-part tile-person" :class="{ 'is-extra': part.extra }" data-card-chip v-bind="part.attrs" @click.stop>
+            <span v-if="part.prefix">{{ part.prefix }}</span>
+            <AuthorContactPopover :person="part.person" :show-filter="true" @filter-owner="emit('filter-person', $event)" />
+          </span>
+          <span
+            v-else
+            class="tile-part tile-text-part"
+            :class="{ 'is-extra': part.extra, 'is-danger': part.tone === 'danger' }"
+            :title="part.title"
+            v-bind="part.attrs"
+          >{{ part.text }}</span>
+        </template>
+      </template>
+    </TileBody>
     <slot />
-    <span v-if="variant !== 'document'" class="folder-file-thumb" :class="{ 'is-empty': !preview }" aria-hidden="true">
-      <img
-        v-if="preview"
-        :key="preview"
-        :src="preview"
-        alt=""
-        loading="lazy"
-        decoding="async"
-        class="feed-card-img"
-        data-feed-preview
-        @load="($event.target as HTMLElement).classList.add('is-loaded')"
-        @error="emit('preview-error')"
-      />
-      <Folder v-else-if="variant === 'folder'" class="feed-card-folder" :size="30" />
-      <FilePlaceholder v-else-if="kind === 'file'" :name="title" :kind="media ?? 'file'" />
-      <ResourceIcon v-else class="feed-card-glyph" :kind="kind" :size="28" />
-      <span v-if="media === 'video' && preview" class="folder-file-play"><Play :size="14" aria-hidden="true" /></span>
-    </span>
     <button
       v-if="showMenu"
       type="button"
@@ -57,34 +83,55 @@
 </template>
 
 <script setup lang="ts">
-// One object of a feed, built like an ordinary storage card. The root stays the only
+// One object of a feed, on the tile every section uses (`TileBody`). The root stays the only
 // node of the template so the feed's listeners and data attributes land on it.
 import { computed } from 'vue';
-import { Folder, Image as ImageIcon, Play, Video } from '@lucide/vue';
-import { getFileExtension } from '../../api/drive';
+import { Image as ImageIcon, Link2, Video } from '@lucide/vue';
+import type { TileMetaPart } from '../../composables/feedItemActions';
 import { useI18n } from '../../composables/useI18n';
+import { getFileExtension } from '../../api/drive';
+import { displayFileName, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
+import { vFileInfo, type FileInfo } from '../../directives/fileInfo';
+import { formatFileDateTime } from '../../dashboard/file-info';
 import { isThumbnailKind } from '../../dashboard/thumbnails';
 import ResourceIcon from '../ResourceIcon.vue';
+import AuthorContactPopover from '../sharing/AuthorContactPopover.vue';
 import FilePlaceholder from './FilePlaceholder.vue';
 import ResourceThumb from './ResourceThumb.vue';
+import TileBody from './TileBody.vue';
 
-const props = defineProps<{
-  selectKey: string;
+const props = withDefaults(defineProps<{
+  selectKey?: string;
   selected: boolean;
   showMenu: boolean;
   kind: string;
   title: string;
-  date: string;
+  /** The tile's quiet line. */
+  parts?: readonly TileMetaPart[];
   templateType?: string | null;
   mime?: string | null;
   preview?: string | null;
+  /** Pictures from inside a folder or a Space. */
+  coverUrls?: readonly string[];
   /** Resource id for its rendered picture; `null` = none may be asked for. */
   thumbId?: string | null;
   version?: string | null;
-}>();
+}>(), {
+  selectKey: undefined, parts: () => [], templateType: null, mime: null, preview: null,
+  coverUrls: () => [], thumbId: null, version: null,
+});
 
-const emit = defineEmits<{ menu: [event: MouseEvent]; activate: []; 'preview-error': [] }>();
-const { t } = useI18n();
+/** As in the folders: the kind is told by the picture or the icon, the full name by the tooltip. */
+const shownTitle = computed(() => (props.kind === 'file' ? displayFileName(props.title) : props.title));
+const facts = computed<FileInfo>(() => ({
+  title: props.title,
+  rows: [
+    [t('fileInfoType'), props.kind === 'file' ? getFileExtension(props.title) : null],
+    [t('fileInfoModified'), formatFileDateTime(props.version, locale.value)],
+  ],
+}));
+const emit = defineEmits<{ menu: [event: MouseEvent]; activate: []; 'preview-error': []; 'filter-person': [id: string] }>();
+const { t, locale } = useI18n();
 
 const variant = computed(() => {
   if (props.kind === 'folder' || props.kind === 'space') return 'folder';
@@ -94,33 +141,50 @@ const variantClass = computed(() => (variant.value === 'document'
   ? 'html-doc-card'
   : ['folder-file-card', 'has-preview', variant.value === 'folder' ? 'is-folder' : '']));
 const media = computed(() => {
-  if (props.mime?.startsWith('video/')) return 'video' as const;
-  if (props.mime?.startsWith('image/')) return 'picture' as const;
+  if (props.kind !== 'file') return undefined;
+  const file = { name: props.title, mime: props.mime };
+  if (isVideoFile(file)) return 'video' as const;
+  if (isPictureFile(file) || props.mime?.startsWith('image/')) return 'picture' as const;
   return undefined;
 });
-const extension = computed(() => (props.kind === 'file' ? getFileExtension(props.title) : ''));
+/** A photo or a video covers the whole tile; any other picture is a page. */
+const picture = computed(() => (media.value ? props.preview : null));
 </script>
 
 <style scoped>
-.spov-card { display: flex; flex-direction: column; gap: 6px; cursor: pointer; min-width: 0; }
-.feed-card-img { opacity: 0; transition: opacity 180ms cubic-bezier(0.23, 1, 0.32, 1); }
-.feed-card-img.is-loaded { opacity: 1; }
-.folder-file-thumb.is-empty { display: grid; place-items: center; color: var(--ui-text-muted); }
-.feed-card-folder { color: var(--color-brands); fill: color-mix(in srgb, var(--color-brands) 24%, transparent); }
+.tile-part {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tile-part.is-extra { flex-shrink: 100; }
+.tile-text-part + .tile-text-part::before { content: '· '; }
+.tile-text-part.is-danger { color: var(--ui-danger, #c0392b); font-weight: 600; }
+.tile-person { display: inline-flex; align-items: center; gap: 3px; }
+.tile-person :deep(.acp-trigger) {
+  padding: 0 2px;
+  color: inherit;
+  line-height: 17px;
+}
+.tile-person :deep(.acp-trigger:focus-visible),
+.tile-chip:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+.tile-chip {
+  max-width: 100%;
+  height: 17px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 11px;
+  line-height: 17px;
+  cursor: pointer;
+}
+.tile-link { display: inline-grid; flex: none; place-items: center; }
 @media (pointer: coarse) {
   .canvas-card { -webkit-touch-callout: none; user-select: none; }
-  .canvas-card .card-manage {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 44px;
-    height: 44px;
-    top: 2px;
-    right: 2px;
-    opacity: 1;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .feed-card-img { transition: none; }
 }
 </style>

@@ -141,6 +141,16 @@ function compareBy(a: SpaceFeedItem, b: SpaceFeedItem, key: SpaceFeedSortKey, st
   return ((x.rank - y.rank) || x.title.localeCompare(y.title, ctx.locale)) * dir;
 }
 
+/** The order of two objects inside one folder: every key but the source, which the folder already is. */
+export function compareSpaceFeed(a: SpaceFeedItem, b: SpaceFeedItem, state: SpaceFeedViewState, ctx: SpaceFeedContext): number {
+  for (const key of state.sort) {
+    if (key === 'source') continue;
+    const diff = compareBy(a, b, key, state, ctx);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
 const newestFirst = (a: SpaceFeedItem, b: SpaceFeedItem) => (stamp(b) - stamp(a)) || a.name.localeCompare(b.name);
 
 /** Order by every key in turn; used where there are no groups (an opened subfolder). */

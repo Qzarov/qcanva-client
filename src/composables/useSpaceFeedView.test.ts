@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SpaceFeedItem } from '../api/spaces';
 import {
+  compareSpaceFeed,
   groupSpaceFeed,
   resetSpaceFeedViewState,
   useSpaceFeedView,
@@ -61,5 +62,14 @@ describe('useSpaceFeedView', () => {
     const second = useSpaceFeedView();
     expect(second.state.sort).toEqual(['size', 'name']);
     expect(second.dirOf('size')).toBe('asc');
+  });
+});
+
+describe('compareSpaceFeed (inside one folder of the «Папки» view)', () => {
+  const small = item({ key: 'a', sourceId: 's1', size: 1 });
+  const big = item({ key: 'b', sourceId: 's2', size: 2 });
+  it('orders objects by the chosen keys; the source changes nothing', () => {
+    expect(compareSpaceFeed(small, big, { sort: ['source', 'size'], dirs: {} }, ctx)).toBeGreaterThan(0);
+    expect(compareSpaceFeed(small, big, { sort: ['source'], dirs: {} }, ctx)).toBe(0);
   });
 });

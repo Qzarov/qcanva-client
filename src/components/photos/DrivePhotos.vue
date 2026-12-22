@@ -240,10 +240,8 @@
       <SpaceInfoBar
         :space-id="effectiveAlbumId"
         mode="media"
-        @share="(id) => emit('share-album', id)"
+        @share="(...args) => emit('share-album', ...args)"
         @close="clearAlbumFilter"
-        @removed="clearAlbumFilter"
-        @renamed="onSpaceRenamed"
         @feedback="(kind, message) => toast.show(message, kind)"
       />
     </div>
@@ -1112,7 +1110,7 @@ const emit = defineEmits<{
   (e: 'openFolder', folderId: string, fileId: string): void;
   (e: 'show-folder-in-gallery', folderId: string, fileId: string): void;
   (e: 'focus-photo', item: FeedItem): void;
-  (e: 'share-album', id: string): void;
+  (e: 'share-album', id: string, startWith?: 'people'): void;
   (e: 'share-photos', ids: string[]): void;
   (e: 'select-album', albumId: string): void;
   (e: 'select-yandex-path', path: string | null): void;
@@ -2267,11 +2265,6 @@ watch(spaceBarSlotEl, (el) => {
   });
   spaceBarResizeObserver.observe(el);
 });
-
-function onSpaceRenamed(): void {
-  const found = spaces.value.find((s) => s.id === effectiveAlbumId.value);
-  if (found?.name) albumName.value = found.name;
-}
 
 function onUpdateSearchSelectedTags(nextTags: string[]): void {
   const cleaned = [...new Set(nextTags.map((tItem) => tItem.trim().replace(/^#+/, '').trim()).filter(Boolean))];

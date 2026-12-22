@@ -859,6 +859,8 @@ const props = withDefaults(defineProps<{
   title?: string;
   teleportDisabled?: boolean;
   autoSyncBadge?: boolean;
+  /** Opens on the people instead of the public link. */
+  startWith?: 'link' | 'people';
 }>(), {
   targetId: '',
   path: '',
@@ -866,6 +868,7 @@ const props = withDefaults(defineProps<{
   title: '',
   teleportDisabled: false,
   autoSyncBadge: false,
+  startWith: 'link',
 });
 
 const emit = defineEmits<{
@@ -1565,10 +1568,11 @@ watch(
       albumSaveOpen.value = false;
       slugExpanded.value = false;
       confirmReissue.value = false;
-      activeTab.value = 0;
+      const people = props.startWith === 'people';
+      activeTab.value = people ? 1 : 0;
       mobileAdvancedOpen.value = false;
-      grantsExpanded.value = false;
-      grantsUserExpanded.value = false;
+      grantsExpanded.value = people;
+      grantsUserExpanded.value = people;
       swipe.reset();
       window.addEventListener('keydown', onWindowKeydown);
       attachVisualViewportListeners();

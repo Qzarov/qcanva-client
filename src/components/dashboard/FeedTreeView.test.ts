@@ -171,3 +171,12 @@ describe('FeedTreeView', () => {
     expect(w.findAll('[role="treeitem"]')).toHaveLength(2001);
   }, 20000);
 });
+
+describe('FeedTreeView order inside folders', () => {
+  it('sorts objects by `compare` and keeps folders first', () => {
+    const w = mountTree([leaf('a'), leaf('b'), branch('dir', async () => [])], {
+      compare: (x: FeedTreeNode, y: FeedTreeNode) => y.name.localeCompare(x.name),
+    });
+    expect(names(w)).toEqual(['dir', 'b', 'a']);
+  });
+});

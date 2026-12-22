@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { fileInfoOf } from '../directives/fileInfo';
 import { nextTick } from 'vue';
 import { enableAutoUnmount, mount, flushPromises, type MountingOptions } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -196,6 +197,10 @@ function withDefaultFolders() {
   } as never);
 }
 
+/** What the hover card (on a phone, the action sheet) says about a tile. */
+const factsOf = (tile: { element: Element }): string[] =>
+  (fileInfoOf(tile.element)?.rows ?? []).map(([, value]) => value ?? '');
+
 describe('browser tab title', () => {
   it('shows "Home" (localized) as the tab title', async () => {
     resetExplorerLayoutPrefs(true);
@@ -336,14 +341,14 @@ describe('dashboard sidebar navigation', () => {
     await flushPromises();
 
     expect(wrapper.get('[data-recent-layout]').classes()).toContain('dashboard-recents-grid');
-    expect(wrapper.get('[data-headroom-bar] [data-explorer-view-toggle]').attributes('data-current-view-mode')).toBe('grid');
+    expect(wrapper.get('[data-headroom-bar] [data-current-view-mode]').attributes('data-current-view-mode')).toBe('grid');
     expect(wrapper.get('.dashboard-recent-card').text()).toContain('MVP board');
 
     await wrapper.get('[data-headroom-bar] [data-view-toggle="table"]').trigger('click');
 
     expect(wrapper.find('[data-explorer-table]').exists()).toBe(true);
-    expect(wrapper.get('[data-headroom-bar] [data-explorer-view-toggle]').attributes('data-current-view-mode')).toBe('table');
-    expect(wrapper.get('[data-headroom-bar] [data-explorer-view-toggle]').attributes('aria-pressed')).toBe('true');
+    expect(wrapper.get('[data-headroom-bar] [data-current-view-mode]').attributes('data-current-view-mode')).toBe('table');
+    expect(wrapper.get('[data-headroom-bar] [data-view-mode="table"]').attributes('aria-pressed')).toBe('true');
     expect(localStorage.getItem('qcanva:dashboard-recents-view:v1')).toBe('list');
     expect(localStorage.getItem('qspace:viewMode')).toBe('table');
 
@@ -357,8 +362,8 @@ describe('dashboard sidebar navigation', () => {
     const wrapper = mountDashboard();
     await flushPromises();
 
-    expect(wrapper.get('[data-headroom-bar] [data-explorer-view-toggle]').attributes('data-current-view-mode')).toBe('table');
-    expect(wrapper.get('[data-headroom-bar] [data-explorer-view-toggle]').attributes('aria-pressed')).toBe('true');
+    expect(wrapper.get('[data-headroom-bar] [data-current-view-mode]').attributes('data-current-view-mode')).toBe('table');
+    expect(wrapper.get('[data-headroom-bar] [data-view-mode="table"]').attributes('aria-pressed')).toBe('true');
     expect((wrapper.vm as any).recentViewMode).toBe('list');
   });
 
@@ -497,7 +502,7 @@ describe('dashboard sidebar navigation', () => {
     expect(tileNames.some((text) => text.includes('Unsorted'))).toBe(true);
   });
 
-  it('a card in a subfolder shows its tags on the date line and no folder, no badge for my own', async () => {
+  it('a card in a subfolder shows only its date; the tags are in its facts, no folder, no badge for my own', async () => {
     vi.mocked(resourceFolders.list).mockResolvedValue({
       own: [
         { id: 'folder-w', name: 'Work', role: 'owner', parentId: null, canvases: [], htmlDocuments: [] },
@@ -510,12 +515,12 @@ describe('dashboard sidebar navigation', () => {
     (wrapper.vm as any).selectFolder('folder-p');
     await nextTick();
 
-    const card = wrapper.findAll('.canvas-card').find((el) => el.find('.card-title-text').exists() && el.get('.card-title-text').text() === 'Roadmap')!;
+    const card = wrapper.findAll('.canvas-card').find((el) => el.find('.q-tile-text').exists() && el.get('.q-tile-text').text() === 'Roadmap')!;
     expect(card).toBeTruthy();
-    expect(card.findAll('.card-meta > *').map((el) => el.classes()[0])).toEqual(['card-tags', 'card-date']);
-    expect(card.get('.card-meta .card-tags').text()).toBe('plan');
+    expect(card.get('[data-tile-meta]').text()).not.toContain('plan');
+    expect(factsOf(card)).toContain('plan');
     expect(card.find('[data-card-folder]').exists()).toBe(false);
-    expect(card.find('.card-title .badge').exists()).toBe(false);
+    expect(card.find('.badge').exists()).toBe(false);
     expect(card.find('.badge-owner').exists()).toBe(false);
   });
 
@@ -626,7 +631,7 @@ describe('dashboard sidebar navigation', () => {
     expect(cards(wrapper.get('[data-feed-section="shared"]'))).toBe(4);
   });
 
-  it('a Public card shows "edit", its folder with an icon in the date row, and no author', async () => {
+  it('a Public card shows "edit" by its date, its folder in its facts, and no author', async () => {
     vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     withDefaultFolders();
     vi.mocked(canvas.list).mockResolvedValueOnce({
@@ -644,18 +649,14 @@ describe('dashboard sidebar navigation', () => {
     const cards = wrapper.findAll('[data-feed-section="public"] .canvas-card');
     const card = cards[0]!;
     // "edit" sits at the right of the title; a read-only public one has no tag at all.
-    expect(card.get('.card-title .badge-public').text()).toBe('edit');
+    expect(card.get('[data-tile-meta] .badge-public').text()).toBe('edit');
     expect(cards[1]!.find('.badge').exists()).toBe(false);
-    const folder = card.get('.card-meta [data-card-folder]');
-    expect(folder.text()).toBe('Team');
-    expect(folder.find('svg').exists()).toBe(true);
-    // Folder first, then the date.
-    expect(card.findAll('.card-meta > *').map((el) => el.classes()[0])).toEqual(['card-folder', 'card-date']);
+    expect(factsOf(card)).toContain('Team');
     expect(card.text()).not.toContain('Someone Else');
     expect(card.find('.card-owner').exists()).toBe(false);
   });
 
-  it('a Shared card puts the access at the right of its title, then folder and date under it', async () => {
+  it('a Shared card shows the access by its date, and its folder in its facts', async () => {
     withDefaultFolders();
     vi.mocked(canvas.list).mockResolvedValueOnce({
       own: [],
@@ -667,10 +668,9 @@ describe('dashboard sidebar navigation', () => {
     await flushPromises();
 
     const card = wrapper.get('[data-feed-section="shared"] .canvas-card');
-    expect(card.get('.card-title .card-title-text').text()).toBe('Team board');
-    expect(card.get('.card-title .badge-shared').text()).toBe('edit');
-    expect(card.find('.card-meta .badge').exists()).toBe(false);
-    expect(card.findAll('.card-meta > *').map((el) => el.classes()[0])).toEqual(['card-folder', 'card-date']);
+    expect(card.get('.q-tile-text').text()).toBe('Team board');
+    expect(card.get('[data-tile-meta] .badge-shared').text()).toBe('edit');
+    expect(factsOf(card)).toContain('Team');
   });
 
   it('an interactive template card says which folder it is in', async () => {
@@ -684,7 +684,7 @@ describe('dashboard sidebar navigation', () => {
     const wrapper = mountDashboard();
     await flushPromises();
 
-    expect(wrapper.get('[data-template-resource="hero"] [data-card-folder]').text()).toBe('Games');
+    expect(factsOf(wrapper.get('[data-template-resource="hero"]'))).toContain('Games');
   });
 
   it('shows one row of cards per feed section and four rows of Public, sized to the grid', async () => {
@@ -932,9 +932,9 @@ describe('dashboard sidebar navigation', () => {
     await flushPromises();
     await (wrapper.vm as any).onSidebarSelect({ kind: 'interactive' });
     // Each kind wears its own icon (a sheet, a board) in place of a plate naming it.
-    expect(wrapper.get('[data-template-resource="hero"] .card-title').text()).toBe('Лира');
+    expect(wrapper.get('[data-template-resource="hero"] .q-tile-text').text()).toBe('Лира');
     expect(wrapper.get('[data-template-resource="hero"] .resource-icon').attributes('data-resource-kind')).toBe('sheet');
-    expect(wrapper.get('[data-template-resource="board"] .card-title').text()).toBe('Планы');
+    expect(wrapper.get('[data-template-resource="board"] .q-tile-text').text()).toBe('Планы');
     expect(wrapper.get('[data-template-resource="board"] .resource-icon').attributes('data-resource-kind')).toBe('board');
     expect(wrapper.find('[data-template-resource="hero"] .badge').exists()).toBe(false);
     (wrapper.vm as any).searchQuery = 'Лира';
@@ -1196,8 +1196,8 @@ describe('dashboard sidebar navigation', () => {
     expect(shell().classes()).not.toContain('dashboard-list-view');
     expect(wrapper.find('[data-dashboard-view="folder"] [data-explorer-table]').exists()).toBe(true);
     expect(wrapper.find('[data-dashboard-view="folder"] .folder-view-toggle').exists()).toBe(false);
-    expect(wrapper.get('[data-headroom-bar] [data-explorer-view-toggle]').attributes('data-current-view-mode')).toBe('table');
-    expect(wrapper.get('[data-headroom-bar] [data-explorer-view-toggle]').attributes('aria-pressed')).toBe('true');
+    expect(wrapper.get('[data-headroom-bar] [data-current-view-mode]').attributes('data-current-view-mode')).toBe('table');
+    expect(wrapper.get('[data-headroom-bar] [data-view-mode="table"]').attributes('aria-pressed')).toBe('true');
     await wrapper.get('[data-headroom-bar] [data-view-toggle="grid"]').trigger('click');
     expect(shell().classes()).not.toContain('dashboard-list-view');
     expect(localStorage.getItem('qcanva:dashboard-recents-view:v1')).toBe('grid');
@@ -2760,8 +2760,8 @@ describe('mobile Dashboard filters: Recent, folder counters, tag sheet', () => {
 
     const cards = wrapper.findAll('.dashboard-recent-card');
     expect(cards.map((c) => c.find('.dashboard-recent-title').text())).toEqual(['Q3 plan', 'Loose canvas']);
-    expect(cards[0]!.find('[data-recent-folder-path]').text()).toBe('Work / Plans');
-    expect(cards[1]!.find('[data-recent-folder-path]').exists()).toBe(false);
+    expect(factsOf(cards[0]!)).toContain('Work / Plans');
+    expect(factsOf(cards[1]!)).toEqual(expect.not.arrayContaining(['Work / Plans']));
   });
 
   it('filters Recent by search query', async () => {
@@ -3177,18 +3177,18 @@ describe('mobile Dashboard filters: Recent, folder counters, tag sheet', () => {
     await flushPromises();
     const vm = wrapper.vm as any;
 
-    expect(wrapper.get('[data-recent-folder-tile="folder-cnt"] .subfolder-card-count').text()).toBe('2');
+    expect(wrapper.get('[data-recent-folder-tile="folder-cnt"] [data-tile-meta]').text().split(' ')[0]).toBe('2');
 
     vm.selectedTags = ['architecture'];
     await nextTick();
 
-    expect(wrapper.get('[data-recent-folder-tile="folder-cnt"] .subfolder-card-count').text()).toBe('1');
+    expect(wrapper.get('[data-recent-folder-tile="folder-cnt"] [data-tile-meta]').text().split(' ')[0]).toBe('1');
     expect(wrapper.get('[data-recent-folder-tile="folder-cnt"]').classes()).not.toContain('subfolder-card-zero-match');
 
     vm.selectedTags = ['nonexistent'];
     await nextTick();
 
-    expect(wrapper.get('[data-recent-folder-tile="folder-cnt"] .subfolder-card-count').text()).toBe('0');
+    expect(wrapper.get('[data-recent-folder-tile="folder-cnt"] [data-tile-meta]').text().split(' ')[0]).toBe('0');
     expect(wrapper.get('[data-recent-folder-tile="folder-cnt"]').classes()).toContain('subfolder-card-zero-match');
   });
 
@@ -3226,12 +3226,12 @@ describe('mobile Dashboard filters: Recent, folder counters, tag sheet', () => {
     await flushPromises();
     const vm = wrapper.vm as any;
 
-    expect(wrapper.get('[data-recent-folder-tile="folder-g"] .subfolder-card-count').text()).toBe('2');
+    expect(wrapper.get('[data-recent-folder-tile="folder-g"] [data-tile-meta]').text().split(' ')[0]).toBe('2');
 
     vm.selectedTags = ['architecture'];
     await nextTick();
 
-    expect(wrapper.get('[data-recent-folder-tile="folder-g"] .subfolder-card-count').text()).toBe('1');
+    expect(wrapper.get('[data-recent-folder-tile="folder-g"] [data-tile-meta]').text().split(' ')[0]).toBe('1');
     expect(wrapper.get('[data-recent-folder-tile="folder-g"]').classes()).not.toContain('subfolder-card-zero-match');
   });
 
@@ -3287,13 +3287,13 @@ describe('mobile Dashboard filters: Recent, folder counters, tag sheet', () => {
 
     // Baseline: Recent shows the one item that's actually in its history.
     expect(wrapper.findAll('.dashboard-recent-title').map((el) => el.text())).toEqual(['Other Item']);
-    expect(wrapper.get('[data-recent-folder-tile="folder-niche"] .subfolder-card-count').text()).toBe('1');
+    expect(wrapper.get('[data-recent-folder-tile="folder-niche"] [data-tile-meta]').text().split(' ')[0]).toBe('1');
 
     vm.selectedTags = ['nicheTag'];
     await nextTick();
 
     // Folder counter reacts: the one canvas in the folder does carry the tag.
-    expect(wrapper.get('[data-recent-folder-tile="folder-niche"] .subfolder-card-count').text()).toBe('1');
+    expect(wrapper.get('[data-recent-folder-tile="folder-niche"] [data-tile-meta]').text().split(' ')[0]).toBe('1');
     expect(wrapper.get('[data-recent-folder-tile="folder-niche"]').classes()).not.toContain('subfolder-card-zero-match');
 
     // Recent reacts too: its only history entry doesn't carry this tag, so
@@ -3362,7 +3362,7 @@ describe('Home/Spaces Yandex Disk display', () => {
 
     // Yandex Disk must NOT appear in #feed-spaces on Home; only real spaces appear there
     expect(wrapper.find('[data-recent-space-tile="yandex"]').exists()).toBe(false);
-    expect(wrapper.get('[data-recent-space-tile="space-1"] .subfolder-card-name').text()).toBe('Family');
+    expect(wrapper.get('[data-recent-space-tile="space-1"] .q-tile-text').text()).toBe('Family');
 
     // Yandex Disk lives under Clouds in the sidebar
     const yandexRow = wrapper.get('[data-space="yandex"]');

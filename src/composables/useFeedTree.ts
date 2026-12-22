@@ -3,7 +3,7 @@ import { spacesApi, type SpaceDetails, type SpaceFeedItem, type SpaceSource } fr
 import type { FeedTreeNode } from '../dashboard/feed-tree';
 import { useI18n } from './useI18n';
 
-export interface FeedTreeRaw { item?: SpaceFeedItem; folderId?: string; yandexSourceId?: string; yandexSubpath?: string; spaceId?: string }
+export interface FeedTreeRaw { item?: SpaceFeedItem; folderId?: string; yandexSourceId?: string; yandexSubpath?: string; spaceId?: string; coverUrls?: string[] }
 
 type Node = FeedTreeNode<FeedTreeRaw>;
 
@@ -131,6 +131,8 @@ export function useFeedTree() {
 
     const dirs = new Map<string, number>();
     const direct: Node[] = [];
+    /** Pictures of the loaded items under each folder: its cover, with no extra request. */
+    const covers = new Map<string, string[]>();
     for (const item of items) {
       const path = stripDisk(item.path || '');
       if (!path.startsWith(prefix)) continue;
@@ -138,7 +140,12 @@ export function useFeedTree() {
       if (!rest) continue;
       const slash = rest.indexOf('/');
       if (slash < 0) direct.push(itemNode(parent, item, spaceId));
-      else dirs.set(rest.slice(0, slash), (dirs.get(rest.slice(0, slash)) ?? 0) + 1);
+      else {
+        const dir = rest.slice(0, slash);
+        dirs.set(dir, (dirs.get(dir) ?? 0) + 1);
+        const found = covers.get(dir) ?? [];
+        if (item.previewUrl && item.mime?.startsWith('image/') && found.length < 4) covers.set(dir, [...found, resolveDownloadUrl(item.previewUrl)]);
+      }
     }
 
     const folders = [...dirs].map(([name, count]): Node => {
@@ -152,7 +159,7 @@ export function useFeedTree() {
         count,
         updatedAt: source?.syncedAt ?? null,
         loadChildren: () => yandexSourceChildren(spaceId, sourceId, next),
-        raw: { yandexSourceId: sourceId, yandexSubpath: next, spaceId },
+        raw: { yandexSourceId: sourceId, yandexSubpath: next, spaceId, coverUrls: covers.get(name) },
       };
     });
     return sortNodes([...folders, ...direct]);

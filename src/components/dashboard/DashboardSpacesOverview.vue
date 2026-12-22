@@ -14,9 +14,7 @@
           <Plus :size="15" aria-hidden="true" />
           <span>{{ t('spovCreate') }}</span>
         </button>
-        <FeedLayoutToggle :mode="spacesLayout" @update:mode="setSpacesLayout" />
         <PrioritySortBar
-          v-if="spacesLayout !== 'tree'"
           :keys="sortKeys"
           :sort="state.sort"
           :dirs="resolvedDirs"
@@ -71,22 +69,40 @@
         <button type="button" class="dash-empty-reset" data-reset-filters @click="resetFilters">{{ t('resetFilters') }}</button>
       </div>
 
-      <Transition v-else name="feed-view" mode="out-in">
-        <div v-if="spacesLayout === 'tree'" key="tree" data-spaces-tree>
+      <template v-else>
+        <div v-if="spacesLayout === 'tree'" data-spaces-tree>
           <FeedTreeView
+            v-if="viewMode === 'table'"
             :nodes="treeNodes"
             :selected-keys="sel.selection.value"
             :preview-of="treePreviewOf"
             :empty-text="t('noFilterMatches')"
             :expand-matches="narrowed"
+            :compare="nodeCompare"
             @open="openNode"
             @update:selected-keys="sel.set"
             @node-contextmenu="onNodeMenu"
             @children-loaded="onChildrenLoaded"
           />
+          <FeedTreeTiles
+            v-else
+            :nodes="treeNodes"
+            :selected-keys="sel.selection.value"
+            :preview-of="treePreviewOf"
+            :empty-text="t('noFilterMatches')"
+            :expand-matches="narrowed"
+            :compare="nodeCompare"
+            :root-label="t('spacesTab')"
+            :tile-of="tileOfNode"
+            @open="openNode"
+            @update:selected-keys="sel.set"
+            @node-contextmenu="onNodeMenu"
+            @children-loaded="onChildrenLoaded"
+            @filter-person="quickFilterRecipient"
+          />
         </div>
 
-        <div v-else key="feed" class="feed-shell-body">
+        <div v-else ref="shellEl" class="feed-shell-body">
           <div class="feed-shell-main">
             <div v-if="!groups.length" class="dash-empty" data-spaces-empty-groups>{{ t('spovSpaceEmpty') }}</div>
 
@@ -186,7 +202,7 @@
                   <span class="spov-group-count">{{ group.items.length }}</span>
                 </div>
                 <p v-if="!group.items.length" class="spov-group-empty" data-spaces-group-empty>{{ t('spovSpaceEmpty') }}</p>
-                <div v-else class="dash-grid" data-feed-grid="spaces">
+                <div v-else class="dash-grid q-tile-grid" data-feed-grid="spaces">
                   <FeedCard
                     v-for="item in group.items"
                     :key="`${item.key}::${group.key}`"
@@ -196,7 +212,8 @@
                     :show-menu="sel.selection.value.length < 2"
                     :kind="item.kind"
                     :title="item.title"
-                    :date="dateLabel(item)"
+                    :parts="partsOf(item, group)"
+                    :cover-urls="coversOfItem(item)"
                     :template-type="item.templateType"
                     :mime="item.mime"
                     :preview="previewOf(item.key)"
@@ -207,53 +224,22 @@
                     @activate="open(item)"
                     @menu="onItemMenu($event, item, group)"
                     @preview-error="onPreviewError(previewSourceOf(item))"
+                    @filter-person="quickFilterRecipient"
                     @pointerenter="onItemEnter(item, $event.currentTarget as Element, $event)"
                     @pointermove="onItemPointerMove"
                     @pointerleave="onItemLeave"
                     @pointerdown="onItemPointerDown($event, item)"
                     @pointerup="sel.longPress.cancel"
                     @pointercancel="sel.longPress.cancel"
-                  >
-                    <div class="shared-badges" data-spaces-badges>
-                      <span v-if="showBadge('access')" class="shared-badge" data-spaces-badge="access">{{ labels.access[accessOf(item)] }}</span>
-                      <template v-if="showBadge('space')">
-                        <button
-                          v-for="space in spaceChips(item, group)"
-                          :key="space.id"
-                          type="button"
-                          class="shared-badge is-album"
-                          :title="t('spovFilterBySpace')"
-                          data-spaces-space-chip
-                          @click.stop="quickFilterSpace(space.id)"
-                        >{{ space.name }}</button>
-                        <span v-if="!item.spaces.length && state.sort[0] !== 'space'" class="shared-badge" data-spaces-badge="space">{{ t('spovNoSpace') }}</span>
-                      </template>
-                      <template v-if="showBadge('recipient')">
-                        <span
-                          v-for="recipient in recipientsOf(item).slice(0, MAX_RECIPIENT_CHIPS)"
-                          :key="recipientKey(recipient)"
-                          class="spov-recipient-wrap"
-                          data-spaces-recipient
-                          data-card-chip
-                          @click.stop
-                        >
-                          <AuthorContactPopover :person="personOf(recipient)" :show-filter="true" @filter-owner="quickFilterRecipient" />
-                        </span>
-                        <span v-if="recipientsOf(item).length > MAX_RECIPIENT_CHIPS" class="shared-badge">{{ t('spovRecipientsMore').replace('{n}', String(recipientsOf(item).length - MAX_RECIPIENT_CHIPS)) }}</span>
-                        <span v-if="!recipientsOf(item).length && item.hasPublicLink && state.sort[0] !== 'recipient' && !showBadge('access')" class="shared-badge" data-spaces-badge="recipient">{{ t('spovOnlyLink') }}</span>
-                      </template>
-                      <span v-if="showBadge('type')" class="shared-badge" data-spaces-badge="type">{{ labels.types[overviewTypeOf(item)] }}</span>
-                      <span v-if="showBadge('size') && item.sizeBytes" class="shared-badge" data-spaces-badge="size">{{ formatFileSize(item.sizeBytes) }}</span>
-                    </div>
-                  </FeedCard>
+                  />
                 </div>
               </section>
               <p v-if="truncated" class="shared-note">{{ t('spovTruncated') }}</p>
             </div>
           </div>
-          <FeedScrubber v-if="groups.length > 1" :groups="scrubberGroups" :root="rootEl" />
+          <FeedScrubber v-if="groups.length > 1" :groups="scrubberGroups" :root="shellEl" />
         </div>
-      </Transition>
+      </template>
     </template>
 
     <ExplorerContextMenu
@@ -315,12 +301,15 @@ import { CalendarDays, FolderOpen, HardDrive, Inbox, KeyRound, Plus, Share2, Sha
 import { formatFileSize } from '../../api/drive';
 import { getPublicOrigin } from '../../api/public-origin';
 import { spacesApi, type SpaceOverviewItem, type SpaceOverviewRecipient, type SpaceOverviewSpace } from '../../api/spaces';
-import { addToSpace, downloadFiles, openInNewTab, resolveTargetSpace, treeNodeAddable, treeNodePath, type FeedAddable } from '../../composables/feedItemActions';
+import { addToSpace, datePart, downloadFiles, openInNewTab, resolveTargetSpace, treeNodeAddable, treeNodePath, type FeedAddable, type TileMetaPart } from '../../composables/feedItemActions';
 import { useCardPreviews, type CardPreviewSource } from '../../composables/useCardPreviews';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
+import { useFolderCovers } from '../../composables/useFolderCovers';
 import { useI18n } from '../../composables/useI18n';
+import { useSpaces } from '../../composables/useSpaces';
 import {
   accessOf,
+  compareOverviewNodes,
   defaultDir,
   filterOverview,
   groupOverview,
@@ -358,14 +347,15 @@ import { useTouchDevice } from '../../composables/useTouchDevice';
 import type { FeedTreeNode } from '../../dashboard/feed-tree';
 import { buildExplorerPath } from '../../navigation/resourceUrls';
 import { formatFileDateTime } from '../../dashboard/file-info';
+import { joinFacts, objectsCount, shortDate } from '../../dashboard/tile-meta';
 import { sanitizeInternalRoute } from '../../notifications/handleDisplay';
 import PrioritySortBar from '../explorer/PrioritySortBar.vue';
 import AuthorContactPopover, { type AuthorContactPerson } from '../sharing/AuthorContactPopover.vue';
 import SharedHoverTooltip, { type SharedTooltipInfo } from '../sharing/SharedHoverTooltip.vue';
 import ExplorerContextMenu, { type ExplorerContextMenuItem } from './ExplorerContextMenu.vue';
 import FeedCard from './FeedCard.vue';
-import FeedLayoutToggle from './FeedLayoutToggle.vue';
 import FeedScrubber from './FeedScrubber.vue';
+import FeedTreeTiles, { type NodeTile } from './FeedTreeTiles.vue';
 import FeedTreeView from './FeedTreeView.vue';
 import FloatingMultiselectBar from './FloatingMultiselectBar.vue';
 import ExplorerTableView, { type ExplorerTableGroup, type ExplorerTableRow } from './ExplorerTableView.vue';
@@ -381,13 +371,13 @@ const emit = defineEmits<{
   feedback: [kind: 'success' | 'error', message: string];
 }>();
 
-const MAX_RECIPIENT_CHIPS = 3;
+const MAX_PEOPLE = 2;
 
 const router = useRouter();
 const route = useRoute();
 const { t, locale } = useI18n();
 const toast = useToast();
-const { viewMode, spacesLayout, setSpacesLayout } = useExplorerLayoutPrefs();
+const { viewMode, spacesLayout } = useExplorerLayoutPrefs();
 const { isCoarse } = useTouchDevice();
 const {
   state, filters, setSort, toggleDir, toggleBadge, resetSort, toggleAccess, toggleSpace, toggleRecipient, toggleType, toggleRole, toggleDate,
@@ -401,6 +391,7 @@ const loadError = ref(false);
 const truncated = ref(false);
 const tooltipRef = ref<InstanceType<typeof SharedHoverTooltip> | null>(null);
 const rootEl = ref<HTMLElement | null>(null);
+const shellEl = ref<HTMLElement | null>(null);
 
 async function load() {
   loading.value = true;
@@ -457,9 +448,8 @@ const sortKeys = computed(() => [
   { key: 'type', label: t('spovSortType'), icon: Shapes, ascHint: t('sharedHintAZ'), descHint: t('sharedHintZA') },
   { key: 'date', label: t('spovSortDate'), icon: CalendarDays, ascHint: t('sharedHintDateAsc'), descHint: t('sharedHintDateDesc') },
 ]);
-// A tile always shows its date; only the table can hide that column.
 const badgeOptions = computed(() => [
-  ...sortKeys.value.filter(({ key }) => viewMode.value === 'table' || key !== 'date').map(({ key, label, icon }) => ({ key, label, icon })),
+  ...sortKeys.value.map(({ key, label, icon }) => ({ key, label, icon })),
   { key: 'size', label: t('sharedSortSize'), icon: HardDrive },
 ]);
 
@@ -597,10 +587,47 @@ function spaceAccessLabel(space: SpaceOverviewSpace): string {
   return parts.length ? parts.join(' · ') : t('spovAccessPrivate');
 }
 
-const dateFormat = computed(() => new Intl.DateTimeFormat(locale.value === 'ru' ? 'ru' : 'en', { day: 'numeric', month: 'short' }));
-function dateLabel(item: SpaceOverviewItem): string {
-  const parsed = new Date(item.updatedAt ?? item.addedAt);
-  return Number.isNaN(parsed.getTime()) ? '' : dateFormat.value.format(parsed);
+const stampOf = (item: SpaceOverviewItem) => item.updatedAt ?? item.addedAt;
+
+/** How a published thing is out: the first people, else the link, else when it changed. */
+function sharedWith(
+  recipients: readonly SpaceOverviewRecipient[],
+  link: boolean,
+  date: string,
+  shows: (key: string) => boolean,
+): TileMetaPart[] {
+  const people = shows('recipient') ? recipients : [];
+  const access: Record<string, string> = shows('access') ? { 'data-spaces-badge': 'access' } : {};
+  if (people.length) {
+    return [
+      ...people.slice(0, MAX_PEOPLE).map((recipient): TileMetaPart => ({
+        key: `p:${recipientKey(recipient)}`, person: personOf(recipient), attrs: { 'data-spaces-recipient': '' },
+      })),
+      ...(people.length > MAX_PEOPLE ? [{ key: 'more', text: t('spovRecipientsMore').replace('{n}', String(people.length - MAX_PEOPLE)) }] : []),
+      ...(link ? [{ key: 'link', link: true, text: t('spovAccessLink'), attrs: access }] : []),
+    ];
+  }
+  if (link) return [{ key: 'link', text: t('spovAccessLink'), attrs: access }];
+  return datePart(date, locale.value);
+}
+
+/** The quiet line of an object's tile; `group` is `null` in the «Папки» view. */
+function partsOf(item: SpaceOverviewItem, group: SpacesGroup | null): TileMetaPart[] {
+  const shows = group ? showBadge : showColumn;
+  const parts = sharedWith(recipientsOf(item), hasLink(item), stampOf(item), shows);
+  const extra = (key: string, text: string): TileMetaPart => ({ key, text, extra: true, attrs: { 'data-spaces-badge': key } });
+  // People without a list of names: nothing above says how it is shared.
+  if (shows('access') && !hasLink(item) && !recipientsOf(item).length && hasAccounts(item)) parts.push(extra('access', labels.value.access.accounts));
+  if (shows('space')) {
+    for (const space of group ? spaceChips(item, group) : []) {
+      parts.push({ key: `s:${space.id}`, text: space.name, title: t('spovFilterBySpace'), extra: true, press: () => quickFilterSpace(space.id), attrs: { 'data-spaces-space-chip': '' } });
+    }
+    if (!item.spaces.length && state.sort[0] !== 'space') parts.push(extra('space', t('spovNoSpace')));
+  }
+  if (shows('type')) parts.push(extra('type', labels.value.types[overviewTypeOf(item)]));
+  if (shows('date') && !parts.some((part) => part.key === 'date')) parts.push(...datePart(stampOf(item), locale.value).map((part) => ({ ...part, extra: true })));
+  if (shows('size') && item.sizeBytes) parts.push(extra('size', formatFileSize(item.sizeBytes)));
+  return parts;
 }
 
 function buildTooltipInfo(item: SpaceOverviewItem): SharedTooltipInfo {
@@ -663,6 +690,24 @@ const previewSourceOf = (item: SpaceOverviewItem): CardPreviewSource => ({
 watch(items, (list) => {
   void loadPreviews(list.filter((item) => item.targetType === 'file' || item.targetType === 'yandex').map(previewSourceOf));
 });
+
+// ---- covers ----------------------------------------------------------------------------------
+
+const { load: loadFolderCovers, coversOf } = useFolderCovers();
+watch(items, (list) => loadFolderCovers(list.filter((item) => item.targetType === 'folder').map((item) => item.targetId)));
+
+// The overview carries no Space covers; the app's own list of Spaces does.
+const { spaces: knownSpaces, load: loadSpaces } = useSpaces();
+watch(spacesLayout, (layout) => { if (layout === 'tree') void loadSpaces(); }, { immediate: true });
+const coverIdsOfSpace = (spaceId: string) => knownSpaces.value.find((space) => space.id === spaceId)?.coverFileIds?.slice(0, 4) ?? [];
+watch(knownSpaces, (list) => {
+  void loadPreviews(list.flatMap((space) => coverIdsOfSpace(space.id).map((id) => ({ key: `cover:${id}`, fileId: id, previewUrl: null }))));
+}, { immediate: true });
+const coversOfSpace = (spaceId: string): string[] => coverIdsOfSpace(spaceId).flatMap((id) => previewOf(`cover:${id}`) ?? []);
+function coversOfItem(item: SpaceOverviewItem): string[] {
+  if (item.targetType === 'folder') return coversOf(item.targetId);
+  return item.targetType === 'space' ? coversOfSpace(item.targetId) : [];
+}
 
 // ---- selection and actions -------------------------------------------------------------------
 
@@ -943,6 +988,29 @@ const treeNodes = computed<OverviewNode[]>(() => {
   return branches;
 });
 
+const nodeCompare = computed(() => {
+  const snapshot = { sort: [...state.sort], dirs: { ...state.dirs }, badges: [] };
+  return (a: FeedTreeNode, b: FeedTreeNode) => compareOverviewNodes(a, b, snapshot);
+});
+
+function tileOfNode(node: FeedTreeNode): NodeTile {
+  const { overview, space } = (node as OverviewNode).raw ?? {};
+  if (overview) {
+    return {
+      parts: partsOf(overview, null),
+      coverUrls: coversOfItem(overview),
+      folderId: null,
+      thumbId: overview.targetType === 'resource' ? overview.targetId : null,
+      version: overview.updatedAt,
+      attrs: { 'data-spaces-item': overview.key },
+    };
+  }
+  if (space) return { parts: sharedWith(space.recipients ?? [], space.hasPublicLink, space.updatedAt, showColumn), coverUrls: coversOfSpace(space.id), menu: true };
+  // «Без Space» is only a heap: there is nothing to do with it as a whole.
+  if (node.key === SPACES_NO_SPACE) return { parts: [{ key: 'count', text: joinFacts(objectsCount(node.count ?? 0, t, locale.value), shortDate(node.updatedAt, locale.value)) }], menu: false };
+  return {};
+}
+
 function onChildrenLoaded(nodes: FeedTreeNode[]) {
   const list = nodes as OverviewNode[];
   remember(list);
@@ -1113,28 +1181,10 @@ defineExpose({ reload: load, load });
 .spov-icon-btn:hover { border-color: var(--ui-glass-border, var(--ui-border)); color: var(--ui-text); background: var(--ui-surface-subtle); }
 .spov-group-empty { margin: 0; color: var(--ui-text-muted); font-size: 13px; }
 .spov-recipients { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.spov-recipient-wrap { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; font-size: 11.5px; color: var(--ui-text-muted); }
-.shared-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; width: 100%; }
-.shared-badge {
-  display: inline-block;
-  max-width: 100%;
-  overflow: hidden;
-  padding: 1px 8px;
-  border: 1px solid var(--ui-glass-border, var(--ui-border));
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ui-text-muted);
-  font: inherit;
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.shared-badge.is-album { cursor: pointer; color: var(--ui-text); border-color: color-mix(in srgb, var(--color-brands) 40%, transparent); background: color-mix(in srgb, var(--color-brands) 12%, transparent); }
 .spov-empty { display: grid; justify-items: center; gap: 10px; padding: 48px 16px; color: var(--ui-text-muted); text-align: center; }
 .spov-empty p { max-width: 420px; margin: 0; font-size: 14px; }
 .shared-note { margin: 0; color: var(--ui-text-muted); font-size: 12.5px; }
 @media (pointer: coarse) {
-  .shared-badge.is-album { min-height: 28px; display: inline-flex; align-items: center; }
   .spov-icon-btn { width: 44px; height: 44px; }
   .spov-create { min-height: 44px; }
   .spov-open,

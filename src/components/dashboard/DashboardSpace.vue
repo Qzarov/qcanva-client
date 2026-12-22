@@ -100,9 +100,7 @@
       </nav>
 
       <div v-if="props.hierarchical && space" class="space-toolbar" data-space-toolbar>
-        <FeedLayoutToggle :mode="activeLayout" @update:mode="setSpacesLayout" />
         <PrioritySortBar
-          v-if="!showTree"
           :keys="sortKeys"
           :sort="feedView.state.sort"
           :dirs="sortDirs"
@@ -138,15 +136,16 @@
         <button type="button" class="dash-empty-reset" @click="reload">{{ t('retry') }}</button>
       </div>
       <div v-else-if="!space || (folderLoading && !visibleFolders.length && !shown.length)" class="dash-empty">{{ t('driveLoading') }}</div>
-      <Transition v-else name="space-layout" mode="out-in">
-      <div v-if="showTree" key="tree" class="space-tree" data-space-tree>
+      <template v-else>
+      <div v-if="showTree" class="space-tree" data-space-tree>
         <div v-if="treeError" class="dash-empty" role="alert" data-space-tree-error>
           {{ treeError }}
           <button type="button" class="dash-empty-reset" @click="treeRevision += 1">{{ t('retry') }}</button>
         </div>
         <div v-else-if="treeLoading && !treeViewNodes.length" class="dash-empty">{{ t('driveLoading') }}</div>
         <FeedTreeView
-          v-else
+          v-else-if="isTableView"
+          :compare="nodeCompare"
           :nodes="treeViewNodes"
           :selected-keys="effectiveSelectedKeys"
           :preview-of="previewOfNode"
@@ -157,8 +156,23 @@
           @node-contextmenu="onNodeContextMenu"
           @children-loaded="onNodesLoaded"
         />
+        <FeedTreeTiles
+          v-else
+          :nodes="treeViewNodes"
+          :selected-keys="effectiveSelectedKeys"
+          :preview-of="previewOfNode"
+          :expand-matches="narrowed"
+          :compare="nodeCompare"
+          :root-label="space.name"
+          :tile-of="tileOfNode"
+          :empty-text="narrowed ? t('noFilterMatches') : t('noFolderItems')"
+          @open="onNodeOpen"
+          @update:selected-keys="onTableSelection"
+          @node-contextmenu="onNodeContextMenu"
+          @children-loaded="onNodesLoaded"
+        />
       </div>
-      <div v-else key="feed" ref="feedRoot" class="space-feed-root">
+      <div v-else ref="feedRoot" class="space-feed-root">
         <div v-if="!visibleFolders.length && !shown.length && autoLoading" class="dash-empty">{{ t('driveLoading') }}</div>
         <div v-else-if="!visibleFolders.length && !shown.length && effectiveLoaded && (filtered || facetActive)" class="dash-empty" data-space-filtered-empty>
           {{ t('noFilterMatches') }}
@@ -195,13 +209,13 @@
         </ExplorerTableView>
 
         <template v-else>
-          <div v-if="visibleFolders.length" class="dash-grid subfolder-grid" data-space-subfolders>
+          <div v-if="visibleFolders.length" class="dash-grid q-tile-grid" data-space-subfolders>
             <div
               v-for="folder in visibleFolders"
               :key="folder.key"
               role="button"
               tabindex="0"
-              class="subfolder-card"
+              class="subfolder-card q-tile"
               data-winter-snowdrift
               :class="{ 'is-drop-target': dropTargetFolderKey === folder.key }"
               :data-space-folder="folder.id"
@@ -219,11 +233,9 @@
               @dragleave="onSpaceFolderDragLeave($event, folder)"
               @drop="onSpaceFolderDrop($event, folder)"
             >
-              <span class="subfolder-card-icon" aria-hidden="true">
-                <Folder :size="20" />
-              </span>
-              <span class="subfolder-card-name">{{ folder.name }}</span>
-              <span v-if="folder.count !== null" class="subfolder-card-count">{{ folder.count }}</span>
+              <TileBody kind="folder" :name="folder.name" :cover-urls="coversOfFolder(folder)">
+                <template #meta><span class="space-tile-meta">{{ folderMeta(folder) }}</span></template>
+              </TileBody>
               <button
                 v-if="effectiveSelectedKeys.length <= 1"
                 type="button"
@@ -245,12 +257,12 @@
               <span class="space-group-count">{{ group.items.length }}</span>
             </span>
           </h3>
-          <div v-align-row-previews class="dash-grid">
+          <div class="dash-grid q-tile-grid">
           <template v-for="item in group.items" :key="item.key">
-            <!-- A QCanva document: its own card, picture and icon. -->
+            <!-- A QCanva document: its own picture and icon. -->
             <article
               v-if="isDocument(item)"
-              class="canvas-card html-doc-card"
+              class="canvas-card html-doc-card q-tile"
               data-winter-snowdrift
               role="button"
               tabindex="0"
@@ -268,16 +280,11 @@
               @drag="onFeedDragMove"
               @dragend="onFeedDragEnd"
             >
-              <ResourceThumb :kind="thumbKind(item)" :id="item.id!" :version="item.updatedAt" />
-              <div class="card-title card-title-with-icon">
-                <ResourceIcon :kind="item.kind" :template-type="templateType(item)" />
-                <span class="card-title-text">{{ item.name || t('untitled') }}</span>
-              </div>
-              <div class="card-meta">
-                <span v-if="item.kind === 'text-document'" class="folder-file-ext">MD</span>
-                <span class="card-folder space-added-by">{{ item.addedBy.name || '' }}</span>
-                <span class="card-date">{{ formatDate(item.updatedAt) }}</span>
-              </div>
+              <TileBody :kind="item.kind" :name="item.name || t('untitled')" :template-type="templateType(item)">
+                <template #page><ResourceThumb :kind="thumbKind(item)" :id="item.id!" :version="item.updatedAt" /></template>
+                <template #name><span class="q-tile-text card-title-text" :title="item.name">{{ item.name || t('untitled') }}</span></template>
+                <template #meta><span class="space-tile-meta">{{ objectMeta(item) }}</span></template>
+              </TileBody>
               <button
                 v-if="effectiveSelectedKeys.length <= 1"
                 type="button"
@@ -292,7 +299,7 @@
             <!-- A file - QCanva's or Yandex Disk's - as files show everywhere. -->
             <article
               v-else
-              class="canvas-card folder-file-card"
+              class="canvas-card folder-file-card q-tile"
               data-winter-snowdrift
               :class="{ 'has-preview': formatPreviews || withPicture(item), 'is-markdown-doc': isMarkdown(item) }"
               role="button"
@@ -312,26 +319,35 @@
               @drag="onFeedDragMove"
               @dragend="onFeedDragEnd"
             >
-              <div class="card-title card-title-with-icon">
-                <span class="folder-file-kind" aria-hidden="true">
-                  <Video v-if="isVideo(item)" :size="16" />
-                  <ImageIcon v-else-if="isPicture(item)" :size="16" />
-                  <ResourceIcon v-else-if="isMarkdown(item)" kind="text-document" :size="16" />
-                  <FileIcon v-else :size="16" />
-                </span>
-                <span class="card-title-text folder-file-name" :title="item.name">{{ displayFileName(item.name) }}</span>
-              </div>
-              <div class="card-meta folder-file-meta">
-                <!-- The type and when, on one line; the size is in the hover panel. -->
-                <span class="folder-file-ext">{{ getFileExtension(item.name) }}</span>
-                <span class="card-date">{{ formatDate(item.updatedAt) }}</span>
-              </div>
-              <span v-if="formatPreviews || withPicture(item)" class="folder-file-thumb" :class="{ 'is-empty': !previewOf(item), 'is-pictureless': !previewOf(item) && pictureless(item) }" aria-hidden="true">
-                <img v-if="previewOf(item)" :src="previewOf(item)!" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-space-preview @error="onPreviewError(item)" />
-                <FormatPreview v-else-if="formatPreviews && !withPicture(item)" :name="item.name" />
-                <FilePlaceholder v-else :name="item.name" :kind="isVideo(item) ? 'video' : isPicture(item) ? 'picture' : 'file'" />
-                <span v-if="isVideo(item) && previewOf(item)" class="folder-file-play"><Play :size="14" aria-hidden="true" /></span>
-              </span>
+              <TileBody
+                kind="file"
+                :name="displayFileName(item.name)"
+                :preview="isVideo(item) || isPicture(item) ? previewOf(item) : null"
+                :video="isVideo(item)"
+                @preview-error="onPreviewError(item)"
+              >
+                <template #glyph>
+                  <Video v-if="isVideo(item)" :size="34" />
+                  <ImageIcon v-else-if="isPicture(item)" :size="34" />
+                  <ResourceIcon v-else-if="isMarkdown(item)" kind="text-document" :size="34" />
+                  <FileIcon v-else :size="34" />
+                </template>
+                <template #icon>
+                  <Video v-if="isVideo(item)" :size="15" />
+                  <ImageIcon v-else-if="isPicture(item)" :size="15" />
+                  <ResourceIcon v-else-if="isMarkdown(item)" kind="text-document" :size="15" />
+                  <FileIcon v-else :size="15" />
+                </template>
+                <template #page>
+                  <span v-if="previewOf(item)" class="resource-thumb resource-thumb-loaded" aria-hidden="true">
+                    <img :src="previewOf(item)!" alt="" draggable="false" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-space-preview @error="onPreviewError(item)" />
+                  </span>
+                  <FormatPreview v-else-if="formatPreviews && !withPicture(item)" :name="item.name" />
+                  <FilePlaceholder v-else-if="withPicture(item)" :name="item.name" :kind="isVideo(item) ? 'video' : isPicture(item) ? 'picture' : 'file'" />
+                </template>
+                <template #name><span class="q-tile-text card-title-text folder-file-name" :title="item.name">{{ displayFileName(item.name) }}</span></template>
+                <template #meta><span class="space-tile-meta">{{ objectMeta(item) }}</span></template>
+              </TileBody>
               <button
                 v-if="effectiveSelectedKeys.length <= 1"
                 type="button"
@@ -354,7 +370,7 @@
         </button>
         <FeedScrubber v-if="grouped && scrubberGroups.length" :groups="scrubberGroups" :kind="feedView.state.sort[0] === 'date' ? 'date' : 'other'" :root="feedRoot" />
       </div>
-      </Transition>
+      </template>
     </div>
 
     <Teleport to=".app-layout.dashboard-view" :disabled="!teleportReady">
@@ -453,9 +469,8 @@
 </template>
 
 <script setup lang="ts">
-import { vAlignRowPreviews } from '../../directives/alignRowPreviews';
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
-import { ArrowDownAZ, CalendarDays, ChevronRight, File as FileIcon, Folder, HardDrive, Image as ImageIcon, Play, Plus, Shapes, UserPlus, UserRound, Users, Video, X } from '@lucide/vue';
+import { ArrowDownAZ, CalendarDays, ChevronRight, File as FileIcon, Folder, HardDrive, Image as ImageIcon, Plus, Shapes, UserPlus, UserRound, Users, Video, X } from '@lucide/vue';
 import { textDocuments } from '../../api/client';
 import { spacesApi, type SpaceDetails, type SpaceFeedItem, type SpaceFeedType, type SpaceSource } from '../../api/spaces';
 import SpaceFilterDialog from './SpaceFilterDialog.vue';
@@ -467,11 +482,13 @@ import { downloadYandexLink, yandexParentPath } from '../../api/yandexDisk';
 import { confirmDialog, promptDialog } from '../../composables/appDialog';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload } from '../../composables/useExplorerGroupDnd';
-import { setSpacesLayout, useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
+import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
+import { useFolderCovers } from '../../composables/useFolderCovers';
 import { mapDriveItemToSpaceFeedItem, useFeedTree, type FeedTreeRaw } from '../../composables/useFeedTree';
 import { useFileAccent, useRecordFileOpen } from '../../composables/useFileFrequency';
 import { useI18n } from '../../composables/useI18n';
 import {
+  compareSpaceFeed,
   groupSpaceFeed,
   sortSpaceFeed,
   SPACE_FEED_DIRECT,
@@ -489,6 +506,7 @@ import { useYandexDisk } from '../../composables/useYandexDisk';
 import { vFileInfo } from '../../directives/fileInfo';
 import { safeFileName } from '../../dashboard/archive';
 import type { FeedTreeNode } from '../../dashboard/feed-tree';
+import { joinFacts, shortDate, objectsCount } from '../../dashboard/tile-meta';
 import { fileInfo, formatFileDateTime } from '../../dashboard/file-info';
 import { matchesSelectedTags } from '../../dashboard/resource-filters';
 import { normalizeTagKey } from '../../dashboard/search-facets';
@@ -499,8 +517,8 @@ import { downloadMarkdownBlob, fetchMarkdownTextFromUrl } from '../../documents/
 import type { MarkdownViewerItem } from '../../composables/useMarkdownFileSource';
 import ResourceIcon from '../ResourceIcon.vue';
 import PrioritySortBar from '../explorer/PrioritySortBar.vue';
-import FeedLayoutToggle from './FeedLayoutToggle.vue';
 import FeedScrubber from './FeedScrubber.vue';
+import FeedTreeTiles, { type NodeTile } from './FeedTreeTiles.vue';
 import FeedTreeView from './FeedTreeView.vue';
 import type { FeedFacetsBinding, SearchCustomFacetGroup } from './feedFacets';
 
@@ -512,6 +530,7 @@ import ExplorerTableView, { type ExplorerExternalSortMode, type ExplorerSortCol,
 import FilePlaceholder from './FilePlaceholder.vue';
 import FormatPreview from './FormatPreview.vue';
 import ResourceThumb from './ResourceThumb.vue';
+import TileBody from './TileBody.vue';
 import SpaceAddDialog from './SpaceAddDialog.vue';
 import SpaceFolderDialog from './SpaceFolderDialog.vue';
 import YandexFolderPicker from './YandexFolderPicker.vue';
@@ -545,6 +564,8 @@ interface SpaceFolderEntry {
   yandexSourceId?: string | null;
   yandexSubpath?: string | null;
   sourceLabel: string;
+  /** Pictures from the items already loaded (Yandex Disk folders). */
+  coverUrls?: string[];
 }
 
 interface SpaceTableFolderRaw {
@@ -851,6 +872,7 @@ function sourceFolderEntry(src: SpaceSource): SpaceFolderEntry {
     yandexSourceId: src.kind === 'yandex' ? src.id : null,
     yandexSubpath: src.kind === 'yandex' ? '' : null,
     sourceLabel: src.kind === 'yandex' ? t('yandexDisk') : t('qSpace'),
+    coverUrls: src.kind === 'yandex' ? coversFrom(items.value.filter((item) => item.sourceId === src.id)) : undefined,
   };
 }
 
@@ -1398,18 +1420,10 @@ const withPicture = (item: SpaceFeedItem) => item.kind === 'file' && (hasCardPic
 const thumbKind = (item: SpaceFeedItem) => (item.kind === 'board' || item.kind === 'sheet' || item.kind === 'wishlist' ? 'interactive-template' : item.kind);
 const templateType = (item: SpaceFeedItem) => (item.kind === 'board' ? 'trello-board' : item.kind === 'sheet' ? 'dnd-character' : item.kind === 'wishlist' ? 'wishlist' : null);
 
-const noPicture = reactive(new Set<string>());
-const pictureless = (item: SpaceFeedItem) => (item.origin === 'yandex' ? !item.previewUrl : false) || broken.has(item.key) || noPicture.has(item.key);
 const previewOf = (item: SpaceFeedItem) => {
   if (broken.has(item.key)) return null;
   if (item.origin === 'yandex') return item.previewUrl ? resolveDownloadUrl(item.previewUrl) : null;
   return previews[item.key] ?? null;
-};
-const formatDate = (value?: string | null) => {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString(locale.value === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 };
 const infoOf = (item: SpaceFeedItem) => {
   const info = fileInfo({ name: item.name, size: item.size, mime: item.mime, modified: item.updatedAt }, t, locale.value);
@@ -1435,6 +1449,34 @@ const resourceInfoOf = (item: SpaceFeedItem) => ({
   ] as Array<[string, string]>,
 });
 const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
+
+// ----- tiles
+const { load: loadCovers, coversOf } = useFolderCovers();
+const coversFrom = (list: readonly SpaceFeedItem[]): string[] => list
+  .filter((item) => item.previewUrl && isPicture(item))
+  .slice(0, 4)
+  .map((item) => resolveDownloadUrl(item.previewUrl!));
+const coversOfFolder = (folder: SpaceFolderEntry): string[] => folder.coverUrls ?? coversOf(folder.folderId);
+watch(visibleFolders, (folders) => loadCovers(folders.flatMap((folder) => (folder.folderId ? [folder.folderId] : []))), { immediate: true });
+const folderMeta = (folder: SpaceFolderEntry) => joinFacts(
+  folder.count !== null && objectsCount(folder.count, t, locale.value),
+  shortDate(folder.updatedAt, locale.value),
+);
+const objectMeta = (item: SpaceFeedItem) => joinFacts(item.addedBy.name, shortDate(item.updatedAt, locale.value));
+function tileOfNode(node: FeedTreeNode): NodeTile {
+  const item = (node.raw as FeedTreeRaw | undefined)?.item;
+  return item ? { parts: [{ key: 'meta', text: objectMeta(item) }] } : {};
+}
+
+const nodeCompare = computed(() => {
+  const view = { sort: [...feedView.state.sort], dirs: { ...feedView.state.dirs } };
+  const context = feedContext.value;
+  return (a: FeedTreeNode, b: FeedTreeNode) => {
+    const x = (a.raw as FeedTreeRaw | undefined)?.item;
+    const y = (b.raw as FeedTreeRaw | undefined)?.item;
+    return x && y ? compareSpaceFeed(x, y, view, context) : 0;
+  };
+});
 
 // ----- loading
 let loadId = 0;
@@ -1578,6 +1620,7 @@ async function loadYandexFolder(sourceId: string, rawSubpath: string) {
     yandexTrail.value = trail;
 
     const dirCounts = new Map<string, number>();
+    const dirItems = new Map<string, SpaceFeedItem[]>();
     const direct: SpaceFeedItem[] = [];
     for (const item of feed.items) {
       const itemPath = (item.path || '').replace(/^disk:/, '');
@@ -1588,6 +1631,7 @@ async function loadYandexFolder(sourceId: string, rawSubpath: string) {
       if (slashIdx >= 0) {
         const dirName = rest.slice(0, slashIdx);
         dirCounts.set(dirName, (dirCounts.get(dirName) ?? 0) + 1);
+        dirItems.set(dirName, [...(dirItems.get(dirName) ?? []), item]);
       } else {
         direct.push(item);
       }
@@ -1607,6 +1651,7 @@ async function loadYandexFolder(sourceId: string, rawSubpath: string) {
           yandexSourceId: sourceId,
           yandexSubpath: nextSub,
           sourceLabel: source?.title || t('yandexDisk'),
+          coverUrls: coversFrom(dirItems.get(dirName) ?? []),
         };
       });
 
@@ -1747,7 +1792,6 @@ async function loadThumbLinks(list: SpaceFeedItem[], retry = true) {
       const link = links[item.id!];
       if (link?.status === 'ready') previews[item.key] = resolveDownloadUrl(link.url);
       else if (link?.status === 'pending' && retry) pending.push(item);
-      else noPicture.add(item.key);
     }
     if (pending.length && retry) previewTimer = setTimeout(() => void loadThumbLinks(pending, false), 5000);
   } catch {
@@ -1861,7 +1905,6 @@ watch(() => props.spaceId, () => {
   folderLoaded.value = false;
   for (const key of Object.keys(previews)) delete previews[key];
   broken.clear();
-  noPicture.clear();
   renditionActive.clear();
   renditionRetried.clear();
   renditionFailed.clear();
@@ -2135,7 +2178,7 @@ const tileLp = useTouchDragSelect(spaceViewRoot, {
   ],
   getSelectedKeys: () => effectiveSelectedKeys.value,
   setSelectedKeys: (keys) => onTableSelection(keys),
-  excludeContainerSelector: '[data-explorer-table]',
+  excludeContainerSelector: '[data-explorer-table], [data-feed-tree-tiles]',
   bottomInsetPx: () => (effectiveSelectedKeys.value.length > 0 ? 124 : 72),
   onAnchorSelect: (key) => {
     selectionAnchorKey.value = key;
@@ -3043,11 +3086,17 @@ defineExpose({
 </script>
 
 <style scoped>
+.space-tile-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .space-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px 12px;
   margin: 12px 0;
 }
@@ -3106,7 +3155,8 @@ defineExpose({
   position: sticky;
   top: var(--feed-sticky-top, 0px);
   z-index: var(--z-sticky-sidebar, 20);
-  margin: 0 0 8px;
+  /* Clears the snow that lies on the tiles below. */
+  margin: 0 0 16px;
   pointer-events: none;
 }
 .space-group-pill {
@@ -3127,20 +3177,6 @@ defineExpose({
   color: var(--ui-text-muted);
   font-size: 12px;
   font-weight: 500;
-}
-.space-layout-enter-active,
-.space-layout-leave-active {
-  transition: opacity 90ms ease-out;
-}
-.space-layout-enter-from,
-.space-layout-leave-to {
-  opacity: 0;
-}
-@media (prefers-reduced-motion: reduce) {
-  .space-layout-enter-active,
-  .space-layout-leave-active {
-    transition-duration: 0.01ms;
-  }
 }
 .space-filter-modal-only :deep(.space-filter-trigger) {
   display: none;
@@ -3233,48 +3269,20 @@ defineExpose({
   border-color: var(--ui-glass-accent-border, var(--color-brands));
   color: var(--ui-glass-accent-text, var(--color-brands));
 }
-.subfolder-card {
-  position: relative;
-  padding-right: 36px;
-}
-.subfolder-card-menu {
-  top: 8px;
-  right: 6px;
-}
 @media (hover: hover) and (pointer: fine) {
   .subfolder-card:not(:hover):not(:focus-within) .subfolder-card-menu {
     opacity: 0;
   }
 }
 @media (max-width: 768px), (pointer: coarse) {
-  .subfolder-card {
-    padding-right: 44px;
-    -webkit-touch-callout: none;
-    user-select: none;
-  }
-  .subfolder-card-menu {
-    opacity: 1;
-    width: 44px;
-    height: 44px;
-    top: 2px;
-    right: 2px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
+  .subfolder-card,
   .canvas-card {
     -webkit-touch-callout: none;
     user-select: none;
   }
+  .subfolder-card-menu,
   .canvas-card .card-manage {
     opacity: 1;
-    width: 44px;
-    height: 44px;
-    top: 2px;
-    right: 2px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
 }
 </style>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SpaceOverviewItem, SpaceOverviewSpace } from '../api/spaces';
 import {
+  compareOverviewNodes,
   accessOf,
   defaultSpacesFilters,
   defaultSpacesView,
@@ -224,5 +225,16 @@ describe('shareTargetTypeOf / parseSpacesView / suppressedBadges', () => {
     expect(suppressedBadges(view({ sort: ['date'] }))).toEqual([]);
     expect(parseAccessQuery('link')).toBe('link');
     expect(parseAccessQuery('unknown')).toBeNull();
+  });
+});
+
+describe('compareOverviewNodes', () => {
+  const node = (kind: string, updatedAt: string) => ({ key: kind, kind, name: kind, isBranch: false, updatedAt, raw: {} });
+  const board = node('canvas', '2026-12-01T00:00:00Z');
+  const doc = node('text-document', '2026-12-02T00:00:00Z');
+  it('orders by type and date inside a folder; the Space grouping changes nothing', () => {
+    expect(compareOverviewNodes(board, doc, { sort: ['space', 'type'], dirs: {}, badges: [] })).toBeLessThan(0);
+    expect(compareOverviewNodes(board, doc, { sort: ['space', 'date'], dirs: {}, badges: [] })).toBeGreaterThan(0);
+    expect(compareOverviewNodes(board, doc, { sort: ['space'], dirs: {}, badges: [] })).toBe(0);
   });
 });

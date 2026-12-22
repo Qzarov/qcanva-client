@@ -34,6 +34,12 @@
         :css="isCompactSheet"
       >
         <div :key="isCompactSheet ? (sheetSubmenu ?? 'root') : 'desktop'" class="explorer-ctx-pane">
+      <div v-if="sheetInfo && !sheetSubmenu" class="explorer-ctx-info" data-ctx-info>
+        <strong>{{ sheetInfo.title }}</strong>
+        <dl v-if="sheetInfo.rows.length">
+          <template v-for="[label, value] in sheetInfo.rows" :key="label"><dt>{{ label }}</dt><dd>{{ value }}</dd></template>
+        </dl>
+      </div>
       <template v-if="isCompactSheet && sheetSubmenu === 'create'">
         <div class="explorer-ctx-sheet-head" data-sheet-handle>
           <button type="button" class="explorer-ctx-back" data-ctx-back @click="sheetSubmenu = null">
@@ -527,6 +533,7 @@ import {
 } from '@lucide/vue';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
+import { fileInfoOfTile } from '../../directives/fileInfo';
 import { useSheetDragPhysics } from '../../composables/useSheetDragPhysics';
 import { markUiTransition } from '../../composables/useUiTransitionLock';
 import { useTouchDevice } from '../../composables/useTouchDevice';
@@ -652,6 +659,10 @@ let lastCreatePointerType = '';
 
 const count = computed(() => props.items.length);
 const isMenuVisible = computed(() => Boolean(props.open && (props.emptyArea || count.value === 1)));
+/** What the hover card says on a desktop: full name, exact time, folder, tags. */
+const sheetInfo = computed(() => (
+  isMenuVisible.value && isCompactSheet.value && !props.emptyArea && props.items[0]?.key ? fileInfoOfTile(props.items[0].key) : null
+));
 const sheetDragEnabled = computed(() => isCompactSheet.value && isMenuVisible.value);
 watch(sheetDragEnabled, (active, prev) => {
   if (prev !== undefined && active !== prev) {
@@ -1438,6 +1449,24 @@ function onRefresh(): void {
   margin: 2px auto 8px;
   flex: none;
 }
+
+.explorer-ctx-info {
+  padding: 2px 10px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--ui-glass-border, var(--ui-border));
+  color: var(--ui-text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.explorer-ctx-info strong { font-size: 15px; }
+.explorer-ctx-info dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 6px 0 0;
+}
+.explorer-ctx-info dt { color: var(--ui-text-muted); }
+.explorer-ctx-info dd { margin: 0; }
 
 .explorer-ctx-sheet-head {
   display: flex;

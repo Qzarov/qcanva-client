@@ -118,23 +118,22 @@ test('the Disk reads like a folder: subfolders, files with previews, the tree in
   await expect(page.locator('[data-yandex-title]')).toHaveText('Yandex Disk');
   await expect(page.locator('[data-yandex-subfolder]')).toHaveCount(2);
   await expect(page.locator('[data-yandex-file]')).toHaveCount(2);
-  await expect(page.locator('[data-yandex-file="/море.jpg"] [data-yandex-preview]')).toBeVisible();
+  await expect(page.locator('[data-yandex-file="/море.jpg"] [data-tile-preview]')).toBeVisible();
   // A photo shows when, not how big; the size and the rest come up on hover.
   const sea = page.locator('[data-yandex-file="/море.jpg"]');
-  await expect(sea.locator('.folder-file-meta')).not.toContainText('MB');
-  await expect(sea.locator('[data-file-date]')).toHaveText(/\d{1,2}:\d{2}/);
+  await expect(sea.locator('[data-tile-meta]')).not.toContainText('MB');
+  await expect(sea.locator('[data-file-date]')).not.toHaveText(/\d{1,2}:\d{2}/);
   // A PDF: a picture square too (Yandex's preview, else the drawn one); no size on any card.
-  await expect(page.locator('[data-yandex-file="/договор.pdf"] .folder-file-thumb')).toBeVisible();
-  await expect(page.locator('[data-yandex-file="/договор.pdf"] .folder-file-meta')).not.toContainText('KB');
+  await expect(page.locator('[data-yandex-file="/договор.pdf"] .q-tile-view')).toBeVisible();
+  await expect(page.locator('[data-yandex-file="/договор.pdf"] [data-tile-meta]')).not.toContainText('KB');
   await page.locator('[data-yandex-file="/договор.pdf"]').hover();
   await expect(page.locator('[data-file-info]')).toHaveClass(/visible/);
   await expect(page.locator('[data-file-info]')).toContainText('договор.pdf');
   await expect(page.locator('[data-file-info]')).toContainText('341.8 KB');
   await page.mouse.move(5, 800);
-  // A folder tile, as on the dashboard: how many items, and the last change below.
-  await expect(page.locator('[data-yandex-subfolder="/Фото"] [data-yandex-subfolder-count]')).toHaveText('1');
-  await expect(page.locator('[data-yandex-subfolder="/Работа"] [data-yandex-subfolder-count]')).toHaveText('Empty');
-  await expect(page.locator('[data-yandex-subfolder="/Фото"] [data-folder-tile-date]')).toHaveText(/Nov 2/);
+  // A folder tile, as on the dashboard: how many items and the last change, on one line.
+  await expect(page.locator('[data-yandex-subfolder="/Фото"] [data-tile-meta]')).toHaveText(/^1 items · Nov 2/);
+  await expect(page.locator('[data-yandex-subfolder="/Работа"] [data-tile-meta]')).toContainText('Empty');
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/yandex-root.png` });
 
   await page.locator('[data-yandex-subfolder="/Фото"]').click();

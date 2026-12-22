@@ -1,6 +1,7 @@
 import { reactive, watch } from 'vue';
 import type { SpaceOverviewItem, SpaceOverviewRecipient, SpaceOverviewSpace } from '../api/spaces';
 import type { ShareTargetType } from '../api/shares';
+import type { FeedTreeNode } from '../dashboard/feed-tree';
 import { formatDisplayName } from '../notifications/handleDisplay';
 
 /**
@@ -301,6 +302,24 @@ export function groupOverview(
       return collator(a.title, b.title) * sg;
     })
     .map(({ rank: _rank, ...group }) => ({ ...group, items: sortInside(group.items, state) }));
+}
+
+/**
+ * The order of objects inside one folder of the «Папки» view, by the same keys as the feed.
+ * The Space grouping means nothing there and changes nothing.
+ */
+export function compareOverviewNodes(a: FeedTreeNode, b: FeedTreeNode, state: SpacesViewState): number {
+  const x = (a.raw as { overview?: SpaceOverviewItem } | null)?.overview;
+  const y = (b.raw as { overview?: SpaceOverviewItem } | null)?.overview;
+  const typeRank = (node: FeedTreeNode) => SPACES_ITEM_TYPES.indexOf(overviewTypeOf({ kind: node.kind, mime: node.mime } as SpaceOverviewItem));
+  for (const key of state.sort) {
+    let diff = 0;
+    if (key === 'date') diff = ((Date.parse(a.updatedAt ?? '') || 0) - (Date.parse(b.updatedAt ?? '') || 0)) * sign(state, key);
+    else if (key === 'type') diff = (typeRank(a) - typeRank(b)) * sign(state, key);
+    else if (key !== 'space' && x && y) diff = compareBy(x, y, key, state);
+    if (diff !== 0) return diff;
+  }
+  return 0;
 }
 
 const norm = (value: string | null | undefined) => (value ?? '').toLowerCase();

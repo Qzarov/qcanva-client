@@ -113,6 +113,7 @@ import { computed, nextTick, ref, shallowReactive, toRaw, watch } from 'vue';
 import { ChevronRight, Folder, FolderOpen, Layers } from '@lucide/vue';
 import ResourceIcon from '../ResourceIcon.vue';
 import { formatFileSize } from '../../api/drive';
+import { arrangeNodes, type NodeCompare } from '../../composables/feedItemActions';
 import type { FeedTreeNode } from '../../dashboard/feed-tree';
 import { useI18n } from '../../composables/useI18n';
 import { isTouchInteraction, useTileLongPress } from '../../composables/useTouchDevice';
@@ -124,6 +125,8 @@ const props = defineProps<{
   emptyText?: string;
   /** Search or filters are on: open the branches that carry their matches, close them again after. */
   expandMatches?: boolean;
+  /** The order of objects inside a folder; folders stay first. Without it, as given. */
+  compare?: NodeCompare;
 }>();
 const emit = defineEmits<{
   open: [node: FeedTreeNode];
@@ -193,7 +196,8 @@ const childrenOf = (node: FeedTreeNode) => node.children ?? loads.get(node.key)?
 
 const rows = computed<Row[]>(() => {
   const out: Row[] = [];
-  const walk = (nodes: readonly FeedTreeNode[], level: number, parentId: string | null, path: string[]) => {
+  const walk = (list: readonly FeedTreeNode[], level: number, parentId: string | null, path: string[]) => {
+    const nodes = props.compare ? arrangeNodes(list, props.compare) : list;
     for (let i = 0; i < nodes.length; i += 1) {
       const node = nodes[i]!;
       // The path, not the node key: one object may sit under several branches.

@@ -8,18 +8,12 @@ import { resetSpaces } from '../../composables/useSpaces';
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   get: vi.fn(),
-  rename: vi.fn(),
-  remove: vi.fn(),
-  removeMember: vi.fn(),
 }));
-const dialogs = vi.hoisted(() => ({ confirmDialog: vi.fn(), promptDialog: vi.fn() }));
 
 vi.mock('../../api/spaces', () => ({ spacesApi: api }));
-vi.mock('../../composables/appDialog', () => dialogs);
 vi.mock('../../api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/client')>()),
   isAuthenticated: () => true,
-  getCurrentUser: () => ({ id: 'me' }),
 }));
 
 const details = (role: 'owner' | 'editor' | 'viewer') => ({
@@ -47,19 +41,12 @@ async function mountBar(role: 'owner' | 'editor' | 'viewer', mode: 'files' | 'me
   return wrapper;
 }
 
-async function openMenu(w: VueWrapper) {
-  await w.get('[data-space-info-menu]').trigger('click');
-}
-
 describe('SpaceInfoBar', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetSpaces();
     useI18n().setLocale('ru');
     api.list.mockResolvedValue({ spaces: [] });
-    api.remove.mockResolvedValue(undefined);
-    api.removeMember.mockResolvedValue(undefined);
-    dialogs.confirmDialog.mockResolvedValue(true);
   });
 
   afterEach(() => {
@@ -73,10 +60,10 @@ describe('SpaceInfoBar', () => {
     expect(w.text()).toContain('Объектов: 12');
     expect(w.text()).toContain('Папок: 1');
     expect(w.get('[data-space-info-members]').text()).toContain('Участников: 2');
-    expect(w.text()).not.toContain('Редактор');
+    expect(w.find('.sib-role').exists()).toBe(false);
     await w.get('[data-space-info-members]').trigger('click');
     await w.get('[data-space-info-share]').trigger('click');
-    expect(w.emitted('share')).toEqual([['s1'], ['s1']]);
+    expect(w.emitted('share')).toEqual([['s1', 'people'], ['s1']]);
     expect(w.find('[data-space-info-close]').exists()).toBe(false);
   });
 
@@ -88,56 +75,47 @@ describe('SpaceInfoBar', () => {
     expect(w.emitted('close')).toHaveLength(1);
   });
 
-  it('owner adds, renames and deletes', async () => {
+  it('lists the people with their roles; a person and «Пригласить» open the people of the share window', async () => {
     const w = await mountBar('owner');
-    await w.get('[data-space-info-add]').trigger('click');
-    expect(w.emitted('add')).toHaveLength(1);
-
-    dialogs.promptDialog.mockResolvedValue('Саяны');
-    api.rename.mockResolvedValue({ ...details('owner'), name: 'Саяны' });
-    await openMenu(w);
-    await w.get('[data-space-info-rename]').trigger('click');
-    await flushPromises();
-    expect(api.rename).toHaveBeenCalledWith('s1', 'Саяны');
-    expect(w.emitted('renamed')).toHaveLength(1);
-    expect(w.get('[data-space-info-name]').text()).toBe('Саяны');
-
-    await openMenu(w);
-    expect(w.get('[data-space-info-remove]').text()).toBe('Удалить Space');
-    await w.get('[data-space-info-remove]').trigger('click');
-    await flushPromises();
-    expect(dialogs.confirmDialog.mock.calls[0]![0].message).toContain('останутся');
-    expect(api.remove).toHaveBeenCalledWith('s1');
-    expect(api.removeMember).not.toHaveBeenCalled();
-    expect(w.emitted('removed')).toHaveLength(1);
+    const people = w.findAll('[data-space-person]').map((el) => el.text());
+    expect(people).toHaveLength(2);
+    expect(people[0]).toContain('Анна Петрова');
+    expect(people[0]).toContain('Владелец');
+    expect(people[1]).toContain('Борис');
+    expect(people[1]).toContain('Редактор');
+    await w.get('[data-space-person="me"]').trigger('click');
+    await w.get('[data-space-info-invite]').trigger('click');
+    expect(w.emitted('share')).toEqual([['s1', 'people'], ['s1', 'people']]);
   });
 
-  it('a viewer sees the role, cannot add or rename, and leaves', async () => {
-    const w = await mountBar('viewer');
-    expect(w.text()).toContain('Просмотр');
-    expect(w.find('[data-space-info-add]').exists()).toBe(false);
-    await openMenu(w);
-    expect(w.find('[data-space-info-rename]').exists()).toBe(false);
-    expect(w.get('[data-space-info-remove]').text()).toBe('Покинуть Space');
-    await w.get('[data-space-info-remove]').trigger('click');
-    await flushPromises();
-    expect(api.removeMember).toHaveBeenCalledWith('s1', 'me');
-    expect(api.remove).not.toHaveBeenCalled();
-    expect(w.emitted('removed')).toHaveLength(1);
+  it('keeps the people out of the gallery bar, which shows the count only', async () => {
+    const w = await mountBar('owner', 'media');
+    expect(w.find('[data-space-info-people]').exists()).toBe(false);
+    expect(w.get('[data-space-info-members]').text()).toContain('Участников: 2');
   });
 
-  it('does nothing when the removal is not confirmed; Escape closes the menu', async () => {
-    dialogs.confirmDialog.mockResolvedValue(false);
-    const w = await mountBar('editor');
-    expect(w.find('[data-space-info-add]').exists()).toBe(true);
-    await openMenu(w);
-    await w.get('[data-space-info-remove]').trigger('keydown', { key: 'Escape' });
-    expect(w.find('[data-space-info-remove]').exists()).toBe(false);
-    await openMenu(w);
-    await w.get('[data-space-info-remove]').trigger('click');
-    await flushPromises();
-    expect(api.removeMember).not.toHaveBeenCalled();
-    expect(w.emitted('removed')).toBeUndefined();
+  it('owner adds; a viewer sees the role, cannot add or invite', async () => {
+    const owner = await mountBar('owner');
+    await owner.get('[data-space-info-add]').trigger('click');
+    expect(owner.emitted('add')).toHaveLength(1);
+    owner.unmount();
+
+    const viewer = await mountBar('viewer');
+    expect(viewer.text()).toContain('Просмотр');
+    expect(viewer.find('[data-space-info-add]').exists()).toBe(false);
+    expect(viewer.find('[data-space-info-invite]').exists()).toBe(false);
+    expect(viewer.findAll('[data-space-person]')).toHaveLength(2);
+  });
+
+  it('has no «⋯»; a right click asks for the actions of the Space, in the gallery it does not', async () => {
+    const w = await mountBar('owner');
+    expect(w.find('[data-space-info-menu]').exists()).toBe(false);
+    await w.trigger('contextmenu');
+    expect(w.emitted('menu')![0]![1]).toEqual({ id: 's1', name: 'Алтай' });
+    w.unmount();
+    const media = await mountBar('owner', 'media');
+    await media.trigger('contextmenu');
+    expect(media.emitted('menu')).toBeUndefined();
   });
 
   it('shows the name from the shared list at once and ignores a stale answer', async () => {

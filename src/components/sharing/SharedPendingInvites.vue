@@ -821,6 +821,12 @@ onBeforeUnmount(() => {
   transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), border-color 150ms ease, background-color 150ms ease;
 }
 
+/* No menu button here, so the dashboard card's wide right padding only cuts the buttons. */
+.spi-grid .spi-card.canvas-card {
+  padding: 10px;
+  container-type: inline-size;
+}
+
 .spi-card:active {
   transform: scale(0.99);
 }
@@ -877,6 +883,7 @@ onBeforeUnmount(() => {
 
 .spi-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-top: auto;
@@ -900,6 +907,24 @@ onBeforeUnmount(() => {
   color: var(--ui-glass-accent-text);
   overflow: hidden;
   box-shadow: inset 0 1px 0 var(--ui-glass-highlight, transparent);
+}
+
+.spi-card .spi-split {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+.spi-card .spi-split-main {
+  min-width: 0;
+  padding: 0 6px;
+  line-height: 1.15;
+  white-space: normal;
+}
+
+@container (max-width: 200px) {
+  .spi-split-main svg {
+    display: none;
+  }
 }
 
 .spi-split--compact {

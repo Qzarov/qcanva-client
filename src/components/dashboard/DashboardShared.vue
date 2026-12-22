@@ -11,9 +11,7 @@
     <div class="shared-head">
       <h2 class="shared-title">{{ t('sharedWithMe') }}</h2>
       <div class="shared-controls">
-        <FeedLayoutToggle :mode="spacesLayout" @update:mode="setSpacesLayout" />
         <PrioritySortBar
-          v-if="spacesLayout !== 'tree'"
           :keys="sortKeys"
           :sort="state.sort"
           :dirs="resolvedDirs"
@@ -78,22 +76,50 @@
         <button type="button" class="dash-empty-reset" data-reset-filters @click="resetFilters">{{ t('resetFilters') }}</button>
       </div>
 
-      <Transition v-else-if="items.length" name="feed-view" mode="out-in">
-        <div v-if="spacesLayout === 'tree'" key="tree" data-shared-tree>
+      <template v-else-if="items.length">
+        <div v-if="spacesLayout === 'tree'" data-shared-tree>
           <FeedTreeView
+            v-if="viewMode === 'table'"
             :nodes="treeNodes"
             :selected-keys="sel.selection.value"
             :preview-of="treePreviewOf"
             :empty-text="t('noFilterMatches')"
             :expand-matches="Boolean(query.trim()) || activeFilterChips.length > 0"
+            :compare="nodeCompare"
             @open="openNode"
             @update:selected-keys="sel.set"
             @node-contextmenu="onNodeMenu"
             @children-loaded="onChildrenLoaded"
           />
+          <FeedTreeTiles
+            v-else
+            :nodes="treeNodes"
+            :selected-keys="sel.selection.value"
+            :preview-of="treePreviewOf"
+            :empty-text="t('noFilterMatches')"
+            :expand-matches="Boolean(query.trim()) || activeFilterChips.length > 0"
+            :compare="nodeCompare"
+            :root-label="t('sharedWithMe')"
+            :tile-of="tileOfNode"
+            @open="openNode"
+            @update:selected-keys="sel.set"
+            @node-contextmenu="onNodeMenu"
+            @children-loaded="onChildrenLoaded"
+            @filter-person="quickFilterOwner"
+          >
+            <template #tile-extra="{ node }">
+              <button
+                v-if="removableOfNode(node)"
+                type="button"
+                class="shared-remove"
+                data-shared-remove
+                @click.stop="removeItem(removableOfNode(node)!)"
+              >{{ t('sharedRemove') }}</button>
+            </template>
+          </FeedTreeTiles>
         </div>
 
-        <div v-else key="feed" class="feed-shell-body">
+        <div v-else ref="shellEl" class="feed-shell-body">
           <div class="feed-shell-main">
             <ExplorerTableView
               v-if="viewMode === 'table'"
@@ -140,7 +166,7 @@
                   <span class="shared-group-title">{{ group.title }}</span>
                   <span class="shared-group-count">{{ group.items.length }}</span>
                 </div>
-                <div class="dash-grid" data-feed-grid="shared">
+                <div class="dash-grid q-tile-grid" data-feed-grid="shared">
                   <FeedCard
                     v-for="item in group.items"
                     :key="`${item.key}::${group.key}`"
@@ -153,7 +179,8 @@
                     :show-menu="sel.selection.value.length < 2"
                     :kind="kindOf(item)"
                     :title="item.title"
-                    :date="dateLabel(item)"
+                    :parts="partsOf(item, group)"
+                    :cover-urls="coversOfItem(item)"
                     :mime="item.mime"
                     :preview="isClosed(item) ? null : previewOf(item.key)"
                     :thumb-id="isClosed(item) ? null : item.targetId"
@@ -163,6 +190,7 @@
                     @activate="open(item)"
                     @menu="onItemMenu($event, item)"
                     @preview-error="onPreviewError(previewSourceOf(item))"
+                    @filter-person="quickFilterOwner"
                     @pointerenter="onItemEnter(item, $event.currentTarget as Element, $event)"
                     @pointermove="onItemPointerMove"
                     @pointerleave="onItemLeave"
@@ -170,35 +198,6 @@
                     @pointerup="sel.longPress.cancel"
                     @pointercancel="sel.longPress.cancel"
                   >
-                    <div class="shared-badges" data-shared-badges>
-                      <span v-if="isClosed(item)" class="shared-badge is-danger" data-shared-reason>{{ closedReason(item) }}</span>
-                      <template v-if="showBadge('owner') && ownerDisplayName(item)">
-                        <span v-if="notificationsEnabled && ownerPerson(item)" class="shared-owner-wrap" data-card-chip @click.stop>
-                          <span class="shared-owner-prefix">{{ t('sharedFromOwner') }}</span>
-                          <AuthorContactPopover
-                            :person="ownerPerson(item)!"
-                            :show-filter="true"
-                            @filter-owner="quickFilterOwner"
-                          />
-                        </span>
-                        <span v-else class="shared-badge">{{ t('sharedFromOwner') }} {{ ownerDisplayName(item) }}</span>
-                      </template>
-                      <template v-if="showBadge('album')">
-                        <button
-                          v-for="album in albumChips(item, group)"
-                          :key="album.id"
-                          type="button"
-                          class="shared-badge is-album"
-                          :title="t('sharedFilterByAlbum')"
-                          data-shared-album-chip
-                          @click.stop="quickFilterAlbum(album.id)"
-                        >{{ album.name }}</button>
-                        <span v-if="!item.albums.length && state.sort[0] !== 'album'" class="shared-badge">{{ t('sharedAlbumNone') }}</span>
-                      </template>
-                      <span v-if="showBadge('role') && !isClosed(item)" class="shared-badge">{{ labels.roles[item.role] }}</span>
-                      <span v-if="showBadge('type')" class="shared-badge">{{ labels.types[feedTypeOf(item)] }}</span>
-                      <span v-if="showBadge('size') && item.sizeBytes" class="shared-badge">{{ formatFileSize(item.sizeBytes) }}</span>
-                    </div>
                     <button
                       v-if="isClosed(item) && item.canRemoveMount && item.mountId"
                       type="button"
@@ -212,9 +211,9 @@
               <p v-if="truncated" class="shared-note">{{ t('sharedTruncated') }}</p>
             </div>
           </div>
-          <FeedScrubber v-if="groups.length > 1" :groups="scrubberGroups" :root="rootEl" />
+          <FeedScrubber v-if="groups.length > 1" :groups="scrubberGroups" :root="shellEl" />
         </div>
-      </Transition>
+      </template>
     </template>
 
     <ExplorerContextMenu
@@ -274,12 +273,14 @@ import { CalendarDays, FolderOpen, HardDrive, Inbox, KeyRound, Shapes, User, X }
 import { formatFileSize } from '../../api/drive';
 import { sharedMountsApi, type IncomingShareItem } from '../../api/sharedMounts';
 import type { SpaceFeedType } from '../../api/spaces';
-import { addToSpace, downloadFiles, openInNewTab, resolveTargetSpace, treeNodeAddable, treeNodePath, type FeedAddable } from '../../composables/feedItemActions';
+import { addToSpace, datePart, downloadFiles, openInNewTab, resolveTargetSpace, treeNodeAddable, treeNodePath, type FeedAddable, type TileMetaPart } from '../../composables/feedItemActions';
 import { confirmDialog } from '../../composables/appDialog';
 import { useCardPreviews, type CardPreviewSource } from '../../composables/useCardPreviews';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
+import { useFolderCovers } from '../../composables/useFolderCovers';
 import { useI18n } from '../../composables/useI18n';
 import {
+  compareSharedNodes,
   defaultDir,
   feedTypeOf,
   dateBucket,
@@ -315,8 +316,8 @@ import SharedHoverTooltip, { type SharedTooltipInfo } from '../sharing/SharedHov
 import SharedPendingInvites from '../sharing/SharedPendingInvites.vue';
 import ExplorerContextMenu, { type ExplorerContextMenuItem } from './ExplorerContextMenu.vue';
 import FeedCard from './FeedCard.vue';
-import FeedLayoutToggle from './FeedLayoutToggle.vue';
 import FeedScrubber from './FeedScrubber.vue';
+import FeedTreeTiles, { type NodeTile } from './FeedTreeTiles.vue';
 import FeedTreeView from './FeedTreeView.vue';
 import FloatingMultiselectBar from './FloatingMultiselectBar.vue';
 import ExplorerTableView, { type ExplorerTableGroup, type ExplorerTableRow } from './ExplorerTableView.vue';
@@ -337,7 +338,7 @@ const router = useRouter();
 const { t, locale } = useI18n();
 const toast = useToast();
 const { spaces, load: loadSpaces } = useSpaces();
-const { viewMode, spacesLayout, setSpacesLayout } = useExplorerLayoutPrefs();
+const { viewMode, spacesLayout } = useExplorerLayoutPrefs();
 const { isCoarse } = useTouchDevice();
 const {
   state, setSort, toggleDir, toggleBadge, toggleType, toggleAlbum, toggleOwner, toggleRole, toggleDate, toggleStatus, quickFilterAlbum, quickFilterOwner, resetFilters, resetSort,
@@ -352,6 +353,7 @@ const loadError = ref(false);
 const truncated = ref(false);
 const tooltipRef = ref<InstanceType<typeof SharedHoverTooltip> | null>(null);
 const rootEl = ref<HTMLElement | null>(null);
+const shellEl = ref<HTMLElement | null>(null);
 
 let unsubMutated: (() => void) | null = null;
 
@@ -554,10 +556,36 @@ function closedReason(item: IncomingShareItem): string {
   }
 }
 
-const dateFormat = computed(() => new Intl.DateTimeFormat(locale.value === 'ru' ? 'ru' : 'en', { day: 'numeric', month: 'short' }));
-function dateLabel(item: IncomingShareItem): string {
-  const parsed = new Date(item.updatedAt ?? item.addedAt);
-  return Number.isNaN(parsed.getTime()) ? '' : dateFormat.value.format(parsed);
+const stampOf = (item: IncomingShareItem) => item.updatedAt ?? item.addedAt;
+
+/** The quiet line of a tile: who it is from (why it is shut, when it is), then what «Отображать» adds. */
+function partsOf(item: IncomingShareItem, group: SharedGroup | null): TileMetaPart[] {
+  // Without groups («Папки») nothing is already said by a title.
+  const shows = group ? showBadge : (key: string) => state.badges.includes(key as never);
+  const closed = isClosed(item);
+  const extra = (key: string, text: string): TileMetaPart => ({ key, text, extra: true });
+  const person = notificationsEnabled.value ? ownerPerson(item) : null;
+  const owner = ownerDisplayName(item);
+  let parts: TileMetaPart[];
+  if (closed) parts = [{ key: 'reason', text: closedReason(item), tone: 'danger', attrs: { 'data-shared-reason': '' } }];
+  else if (shows('owner') && owner) {
+    parts = person
+      ? [{ key: 'owner', person, prefix: t('sharedFromOwner') }]
+      : [{ key: 'owner', text: `${t('sharedFromOwner')} ${owner}` }];
+    // A Space says who and when.
+    if (item.targetType === 'space') parts.push(...datePart(stampOf(item), locale.value));
+  } else parts = datePart(stampOf(item), locale.value);
+  if (shows('album')) {
+    for (const album of group ? albumChips(item, group) : []) {
+      parts.push({ key: `a:${album.id}`, text: album.name, title: t('sharedFilterByAlbum'), extra: true, press: () => quickFilterAlbum(album.id), attrs: { 'data-shared-album-chip': '' } });
+    }
+    if (!item.albums.length && state.sort[0] !== 'album') parts.push(extra('album', t('sharedAlbumNone')));
+  }
+  if (shows('role') && !closed) parts.push(extra('role', labels.value.roles[item.role]));
+  if (shows('type')) parts.push(extra('type', labels.value.types[feedTypeOf(item)]));
+  if (shows('date') && !parts.some((part) => part.key === 'date')) parts.push(...datePart(stampOf(item), locale.value).map((part) => ({ ...part, extra: true })));
+  if (shows('size') && item.sizeBytes) parts.push(extra('size', formatFileSize(item.sizeBytes)));
+  return parts;
 }
 
 function buildTooltipInfo(item: IncomingShareItem): SharedTooltipInfo {
@@ -628,6 +656,22 @@ watch(items, (list) => {
     .filter((item) => !isClosed(item) && (item.targetType === 'file' || item.targetType === 'yandex_ref'))
     .map(previewSourceOf));
 });
+
+// ---- covers ----------------------------------------------------------------------------------
+
+const { load: loadFolderCovers, coversOf } = useFolderCovers();
+watch(items, (list) => loadFolderCovers(list.filter((item) => !isClosed(item) && item.targetType === 'folder').map((item) => item.targetId)));
+const coverIdsOfSpace = (spaceId: string) => spaces.value.find((space) => space.id === spaceId)?.coverFileIds?.slice(0, 4) ?? [];
+watch([items, spaces], () => {
+  void loadPreviews(items.value
+    .filter((item) => !isClosed(item) && item.targetType === 'space')
+    .flatMap((item) => coverIdsOfSpace(item.targetId).map((id) => ({ key: `cover:${id}`, fileId: id, previewUrl: null }))));
+});
+function coversOfItem(item: IncomingShareItem): string[] {
+  if (isClosed(item)) return [];
+  if (item.targetType === 'folder') return coversOf(item.targetId);
+  return item.targetType === 'space' ? coverIdsOfSpace(item.targetId).flatMap((id) => previewOf(`cover:${id}`) ?? []) : [];
+}
 
 // ---- selection and actions -------------------------------------------------------------------
 
@@ -838,6 +882,29 @@ const treeNodes = computed<SharedNode[]>(() => {
     }));
 });
 
+const nodeCompare = computed(() => {
+  const snapshot = { ...state, sort: [...state.sort], dirs: { ...state.dirs } };
+  return (a: FeedTreeNode, b: FeedTreeNode) => compareSharedNodes(a, b, snapshot);
+});
+
+function tileOfNode(node: FeedTreeNode): NodeTile {
+  const incoming = (node as SharedNode).raw?.incoming;
+  if (!incoming) return {};
+  return {
+    parts: partsOf(incoming, null),
+    coverUrls: coversOfItem(incoming),
+    folderId: null,
+    thumbId: isClosed(incoming) ? null : incoming.targetId,
+    version: incoming.updatedAt,
+    attrs: { 'data-shared-item': incoming.key },
+  };
+}
+/** A shut link the list can drop, as on the feed's tiles. */
+function removableOfNode(node: FeedTreeNode): IncomingShareItem | null {
+  const incoming = (node as SharedNode).raw?.incoming;
+  return incoming && isClosed(incoming) && incoming.canRemoveMount && incoming.mountId ? incoming : null;
+}
+
 function onChildrenLoaded(nodes: FeedTreeNode[]) {
   const list = nodes as SharedNode[];
   remember(list);
@@ -960,43 +1027,21 @@ defineExpose({ load });
 .shared-table-group { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .shared-card.is-unavailable { cursor: default; opacity: 0.62; }
 .shared-card.is-just-added {
-  border-color: var(--ui-glass-accent-border);
+  outline: 2px solid var(--ui-glass-accent-border);
+  outline-offset: 2px;
   animation: shared-card-in 240ms cubic-bezier(0.23, 1, 0.32, 1) both;
 }
-.shared-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; width: 100%; }
-.shared-owner-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  max-width: 100%;
-  font-size: 11.5px;
-  color: var(--ui-text-muted);
-}
-.shared-owner-prefix { flex: none; }
-.shared-badge {
-  display: inline-block;
-  max-width: 100%;
-  overflow: hidden;
-  padding: 1px 8px;
-  border: 1px solid var(--ui-glass-border, var(--ui-border));
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ui-text-muted);
-  font: inherit;
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.shared-badge.is-album { cursor: pointer; color: var(--ui-text); border-color: color-mix(in srgb, var(--color-brands) 40%, transparent); background: color-mix(in srgb, var(--color-brands) 12%, transparent); }
-.shared-badge.is-danger { color: var(--ui-danger, #c0392b); border-color: color-mix(in srgb, var(--ui-danger, #c0392b) 45%, transparent); }
+/* Over a shut tile, opposite its menu button. */
 .shared-remove {
-  align-self: flex-start;
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 4;
   min-height: 32px;
   padding: 0 12px;
   border: 1px solid var(--ui-glass-border, var(--ui-border));
-  border-radius: 8px;
-  background: transparent;
+  border-radius: 999px;
+  background: var(--ui-surface-elevated);
   color: var(--ui-text);
   font: inherit;
   font-size: 12.5px;
@@ -1010,7 +1055,6 @@ defineExpose({ load });
   to { opacity: 1; transform: scale(1) translateY(0); filter: blur(0); }
 }
 @media (pointer: coarse) {
-  .shared-badge.is-album { min-height: 28px; display: inline-flex; align-items: center; }
   .shared-remove { min-height: 44px; }
   .shared-filter-chip,
   .shared-filter-reset { min-height: 44px; }

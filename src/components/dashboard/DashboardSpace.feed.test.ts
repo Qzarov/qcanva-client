@@ -132,11 +132,11 @@ describe('DashboardSpace feed', () => {
       { key: 'src', kind: 'folder', name: 'Work', isBranch: true, raw: { folderId: 'folder-a', spaceId: 'space-1' }, loadChildren: async () => [] },
       { key: 'leaf', selectKey: 'x', kind: 'canvas', name: 'loose', isBranch: false, raw: { item: direct } },
     ]);
-    const w = await mountSpace({ layout: 'tree' });
+    const w = await mountSpace({ layout: 'tree', viewMode: 'table' });
     const view = w.getComponent(FeedTreeView);
     const nodes = view.props('nodes');
     expect(nodes.map((n) => n.selectKey)).toEqual(['source:src-q', 'q:canvas:loose']);
-    expect(w.find('[data-testid="sort-pill"]').exists()).toBe(false);
+    expect(w.find('[data-testid="sort-pill"]').exists()).toBe(true);
     view.vm.$emit('update:selectedKeys', ['q:canvas:inside']);
     view.vm.$emit('children-loaded', [{ key: 'c', kind: 'canvas', name: 'inside', isBranch: false, raw: { item: inSource } }]);
     await flushPromises();
@@ -144,5 +144,24 @@ describe('DashboardSpace feed', () => {
     expect((last(w, 'items')![0] as SpaceFeedItem[]).map((i) => i.key).sort()).toEqual(['q:canvas:inside', 'q:canvas:loose']);
     view.vm.$emit('open', nodes[0]!);
     expect(w.emitted('navigate-space-folder')![0]).toEqual([{ folderId: 'folder-a', yandexSourceId: null, yandexSubpath: null }]);
+  });
+
+  it('shows folder tiles in the «Папки» view when the objects are tiles, with no layout toggle of its own', async () => {
+    tree.spaceChildren.mockResolvedValue([
+      { key: 'src', selectKey: 'source:src-q', kind: 'folder', name: 'Work', isBranch: true, count: 1, children: [], raw: { folderId: 'folder-a' } },
+    ]);
+    setup();
+    const w = await mountSpace({ layout: 'tree' });
+    expect(w.find('[data-feed-tree-tiles] [data-tree-node="src"]').exists()).toBe(true);
+    expect(w.findComponent(FeedTreeView).exists()).toBe(false);
+    expect(w.find('[data-feed-layout]').exists()).toBe(false);
+    expect(w.find('[data-testid="sort-pill"]').exists()).toBe(true);
+  });
+
+  it('puts who added an object and when on its tile, and counts a folder', async () => {
+    setup();
+    const w = await mountSpace();
+    expect(w.get('[data-space-item="q:canvas:loose"] [data-tile-meta]').text()).toMatch(/^Me · 5 /);
+    expect(w.get('[data-space-folder="folder-a"] [data-tile-meta]').text()).toContain('1 объект');
   });
 });

@@ -30,6 +30,21 @@ type ElementState = {
 };
 
 const infos = new WeakMap<HTMLElement, ElementState>();
+/** What `v-file-info` was given for this element, without the empty rows. */
+export function fileInfoOf(el: Element): FileInfo | null {
+  const info = infos.get(el as HTMLElement)?.info;
+  return info ? { ...info, rows: info.rows.filter(([, value]) => Boolean(value)) } : null;
+}
+
+/** The same facts for a phone, which has no hover: its action sheet shows them above the actions. */
+export function fileInfoOfTile(selectKey: string): FileInfo | null {
+  for (const el of document.querySelectorAll<HTMLElement>('[data-select-key]')) {
+    const info = el.dataset.selectKey === selectKey ? fileInfoOf(el) : null;
+    if (info) return info;
+  }
+  return null;
+}
+
 let panel: HTMLDivElement | null = null;
 let owner: HTMLElement | null = null;
 let pendingOwner: HTMLElement | null = null;
@@ -171,6 +186,8 @@ export function hideFileInfo(el?: HTMLElement) {
 
 export const vFileInfo: Directive<HTMLElement, FileInfo | null> = {
   mounted(el, binding) {
+    // `.sheet`: the tile has a hover card of its own; the facts are for the phone's action sheet only.
+    const sheetOnly = Boolean(binding.modifiers?.sheet);
     const state: ElementState = {
       info: binding.value ?? null,
       timer: null,
@@ -187,7 +204,7 @@ export const vFileInfo: Directive<HTMLElement, FileInfo | null> = {
     };
 
     const scheduleShow = (event?: PointerLikeEvent) => {
-      if (!state.info || isCoarseOnlyDevice()) return;
+      if (sheetOnly || !state.info || isCoarseOnlyDevice()) return;
       if (!isPointerAllowedForElement(el, event)) return;
       if (owner === el && panel?.classList.contains('visible')) return;
       if (state.timer) return;

@@ -160,13 +160,14 @@
             @drop-external-files="onTableDropExternalFiles"
           />
           <template v-else>
-          <div v-if="shownFolders.length" class="dash-grid subfolder-grid">
+          <div v-if="shownFolders.length" class="dash-grid q-tile-grid">
             <div
               v-for="folder in shownFolders"
               :key="folder.path"
               role="button"
               tabindex="0"
-              class="subfolder-card"
+              class="q-tile subfolder-card"
+              v-file-info="folderInfoOf(folder)"
               data-winter-snowdrift
               :draggable="!isCoarse"
               :data-yandex-subfolder="folder.path"
@@ -180,10 +181,7 @@
               @drag="onItemDragMove"
               @dragend="onItemDragEnd"
             >
-              <span class="subfolder-card-icon" aria-hidden="true">▤</span>
-              <span class="subfolder-card-name">{{ folder.name }}</span>
-              <span v-if="dirCounts[folder.path] !== undefined" class="subfolder-card-count" data-yandex-subfolder-count>{{ dirCounts[folder.path] || t('emptyFolder') }}</span>
-              <span v-if="folder.modifiedAt" class="subfolder-card-date" data-folder-tile-date>{{ formatDateTime(folder.modifiedAt) }}</span>
+              <TileBody kind="folder" :name="folder.name" :cover-urls="dirCovers[folder.path]" :meta="folderMetaOf(folder)" />
               <button
                 v-if="effectiveSelectedKeys.length <= 1"
                 type="button"
@@ -197,7 +195,7 @@
             </div>
           </div>
           <div v-if="!shownFolders.length && !shownFiles.length && query" class="dash-empty" data-yandex-empty>{{ t('noFilterMatches') }}</div>
-          <div class="dash-grid">
+          <div class="dash-grid q-tile-grid">
             <button
               v-if="!items.length && !query"
               type="button"
@@ -211,7 +209,7 @@
             <article
               v-for="file in shownFiles"
               :key="file.path"
-              class="canvas-card folder-file-card"
+              class="q-tile canvas-card folder-file-card"
               data-winter-snowdrift
               :class="{ 'has-preview': formatPreviews || withPicture(file) || Boolean(previewOf(file)), 'is-markdown-doc': isMarkdown(file) }"
               role="button"
@@ -231,29 +229,37 @@
               @drag="onItemDragMove"
               @dragend="onItemDragEnd"
             >
-              <div class="card-title card-title-with-icon">
-                <span class="folder-file-kind" aria-hidden="true">
-                  <Video v-if="isVideo(file)" :size="16" />
-                  <ImageIcon v-else-if="isImage(file)" :size="16" />
-                  <ResourceIcon v-else-if="isMarkdown(file)" kind="text-document" :size="16" />
-                  <FileIcon v-else :size="16" />
-                </span>
-                <span class="card-title-text folder-file-name" :title="file.name">{{ displayFileName(file.name) }}</span>
-              </div>
-              <div class="card-meta folder-file-meta">
-                <!-- The type and when, on one line; the size is in the hover panel. -->
-                <span class="folder-file-ext">{{ getFileExtension(file.name) }}</span>
-                <span class="card-date" data-file-date>{{ isMedia(file) ? formatFileDateTime(file.modifiedAt, locale) : formatDate(file.modifiedAt) }}</span>
-              </div>
-              <!-- The square at the top right for every picture and video, as on QCanva's own files;
-                   the kind's icon until (or unless) Yandex has a preview. -->
-              <!-- Yandex's list says whether it has a preview: without one the drawn picture is short. -->
-              <span v-if="formatPreviews || withPicture(file) || previewOf(file)" class="folder-file-thumb" :class="{ 'is-empty': !previewOf(file), 'is-pictureless': !previewOf(file) }" aria-hidden="true">
-                <img v-if="previewOf(file)" :src="previewOf(file)!" alt="" loading="lazy" decoding="async" data-yandex-preview @error="brokenPreviews.add(file.path)" />
-                <FormatPreview v-else-if="formatPreviews && !withPicture(file)" :name="file.name" />
-                <FilePlaceholder v-else :name="file.name" :kind="isVideo(file) ? 'video' : isImage(file) ? 'picture' : 'file'" />
-                <span v-if="isVideo(file) && previewOf(file)" class="folder-file-play"><Play :size="14" aria-hidden="true" /></span>
-              </span>
+              <TileBody
+                :kind="isMarkdown(file) ? 'text-document' : 'file'"
+                :name="displayFileName(file.name)"
+                :preview="isMedia(file) ? previewOf(file) : null"
+                :video="isVideo(file)"
+                @preview-error="brokenPreviews.add(file.path)"
+              >
+                <template #page>
+                  <span v-if="previewOf(file)" class="resource-thumb resource-thumb-loaded">
+                    <img :src="previewOf(file)!" alt="" draggable="false" loading="lazy" decoding="async" data-tile-preview data-yandex-preview @error="brokenPreviews.add(file.path)" />
+                  </span>
+                  <FormatPreview v-else-if="formatPreviews && !withPicture(file)" :name="file.name" />
+                  <FilePlaceholder v-else-if="formatPreviews || withPicture(file)" :name="file.name" :kind="isVideo(file) ? 'video' : isImage(file) ? 'picture' : 'file'" />
+                </template>
+                <template #glyph>
+                  <ResourceIcon v-if="isMarkdown(file)" kind="text-document" :size="34" />
+                  <FileIcon v-else :size="34" />
+                </template>
+                <template #icon>
+                  <Video v-if="isVideo(file)" :size="15" />
+                  <ImageIcon v-else-if="isImage(file)" :size="15" />
+                  <ResourceIcon v-else-if="isMarkdown(file)" kind="text-document" :size="15" />
+                  <FileIcon v-else :size="15" />
+                </template>
+                <template #name>
+                  <span class="q-tile-text" :title="file.name">{{ displayFileName(file.name) }}</span>
+                </template>
+                <template #meta>
+                  <span data-file-date>{{ shortDate(file.modifiedAt, locale) }}</span>
+                </template>
+              </TileBody>
               <button
                 v-if="effectiveSelectedKeys.length <= 1"
                 type="button"
@@ -328,7 +334,6 @@ import {
   FolderPlus,
   Image as ImageIcon,
   MoreHorizontal,
-  Play,
   Plus,
   Unlink,
   Upload,
@@ -361,11 +366,13 @@ import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDe
 import { useTouchDragSelect } from '../../composables/useTouchDragSelect';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import { invalidateYandexMediaLibrary } from '../../composables/useYandexMediaLibrary';
-import { vFileInfo } from '../../directives/fileInfo';
+import { vFileInfo, type FileInfo } from '../../directives/fileInfo';
 import ResourceIcon from '../ResourceIcon.vue';
 import FilePlaceholder from './FilePlaceholder.vue';
 import FormatPreview from './FormatPreview.vue';
+import TileBody from './TileBody.vue';
 import { fileInfo, formatFileDateTime } from '../../dashboard/file-info';
+import { joinFacts, shortDate, objectsCount } from '../../dashboard/tile-meta';
 import { selectRange, toggleSelection } from '../../dashboard/selection';
 import DashboardViewToggle from './DashboardViewToggle.vue';
 import ExplorerTableView, { type ExplorerTableRow } from './ExplorerTableView.vue';
@@ -662,10 +669,12 @@ function onTableDropExternalFiles(payload: { folderId: string; files: File[] }):
 
 /**
  * How many items each subfolder holds, as a dashboard folder tile shows: the
- * Disk's listing does not say, so each shown subfolder is asked for its total
- * (one item per request), a few at a time.
+ * Disk's listing does not say, so each shown subfolder is asked for its total,
+ * a few at a time. The same answer's first pictures make the tile's cover.
  */
 const dirCounts = reactive<Record<string, number>>({});
+const dirCovers = reactive<Record<string, string[]>>({});
+const DIR_PEEK = 12;
 const DIR_COUNT_CONCURRENCY = 4;
 let dirCountRun = 0;
 async function loadDirCounts(dirs: readonly YandexItem[]) {
@@ -674,8 +683,13 @@ async function loadDirCounts(dirs: readonly YandexItem[]) {
   const worker = async () => {
     for (let dir = queue.shift(); dir; dir = queue.shift()) {
       try {
-        const listing = await yandexDisk.list(dir.path, { limit: 1 });
-        if (run === dirCountRun) dirCounts[dir.path] = listing.total;
+        const listing = await yandexDisk.list(dir.path, { limit: DIR_PEEK });
+        if (run === dirCountRun) {
+          dirCounts[dir.path] = listing.total;
+          dirCovers[dir.path] = listing.items
+            .flatMap((item) => (item.type === 'file' ? yandexPreviewUrl(item) ?? [] : []))
+            .slice(0, 4);
+        }
       } catch {
         /* no count: the tile shows the name and date only */
       }
@@ -686,19 +700,20 @@ async function loadDirCounts(dirs: readonly YandexItem[]) {
 watch(shownFolders, (dirs) => { if (dirs.length) void loadDirCounts(dirs); });
 watch(shownFiles, (files) => emit('items', files), { immediate: true });
 
-const formatDate = (value?: string | null) => {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString(locale.value === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' });
+const folderMetaOf = (folder: YandexItem) => {
+  const count = dirCounts[folder.path];
+  return joinFacts(
+    count === undefined ? '' : count ? objectsCount(count, t, locale.value) : t('emptyFolder'),
+    shortDate(folder.modifiedAt, locale.value),
+  );
 };
-/** A folder tile's last change, in the dashboard folder tiles' format. */
-const formatDateTime = (value?: string | null) => {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString(locale.value === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-};
+const folderInfoOf = (folder: YandexItem): FileInfo => ({
+  title: folder.name,
+  rows: [
+    [t('fileInfoType'), t('driveFolder')],
+    [t('fileInfoModified'), formatFileDateTime(folder.modifiedAt, locale.value)],
+  ],
+});
 
 const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
 
@@ -721,6 +736,7 @@ async function load() {
   // Counts are read again with the listing: what was inside may have changed.
   dirCountRun += 1;
   for (const key of Object.keys(dirCounts)) delete dirCounts[key];
+  for (const key of Object.keys(dirCovers)) delete dirCovers[key];
   if (!connected.value) return;
   try {
     const listing = await yandexDisk.list(props.path, { sort: serverSort.value });
@@ -1292,48 +1308,9 @@ defineExpose({ reload, pickFiles, items });
   flex-shrink: 0;
   white-space: nowrap;
 }
-.subfolder-card {
-  position: relative;
-  padding-right: 36px;
-}
-.subfolder-card-menu {
-  top: 8px;
-  right: 6px;
-}
 @media (hover: hover) and (pointer: fine) {
   .subfolder-card:not(:hover):not(:focus-within) .subfolder-card-menu {
     opacity: 0;
-  }
-}
-@media (max-width: 720px), (pointer: coarse) {
-  .subfolder-card {
-    padding-right: 44px;
-    -webkit-touch-callout: none;
-    user-select: none;
-  }
-  .subfolder-card-menu {
-    opacity: 1;
-    width: 44px;
-    height: 44px;
-    top: 2px;
-    right: 2px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .folder-file-card {
-    -webkit-touch-callout: none;
-    user-select: none;
-  }
-  .folder-file-card .card-manage {
-    opacity: 1;
-    width: 44px;
-    height: 44px;
-    top: 2px;
-    right: 2px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
 }
 .yandex-menu-row {
@@ -1391,11 +1368,7 @@ defineExpose({ reload, pickFiles, items });
   }
 }
 @media (max-width: 768px), (pointer: coarse) {
-  .subfolder-card {
-    padding-right: 44px;
-    -webkit-touch-callout: none;
-    user-select: none;
-  }
+  .subfolder-card,
   .canvas-card {
     -webkit-touch-callout: none;
     user-select: none;
@@ -1403,13 +1376,6 @@ defineExpose({ reload, pickFiles, items });
   .subfolder-card-menu,
   .canvas-card .card-manage {
     opacity: 1;
-    min-width: 44px;
-    min-height: 44px;
-    top: 2px;
-    right: 2px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
 }
 </style>

@@ -103,7 +103,7 @@ describe('DashboardYandexDisk', () => {
 
     // No .card-select or [data-select-box] anywhere in Yandex Disk cards
     expect(wrapper.find('.card-select, [data-select-box]').exists()).toBe(false);
-    expect(wrapper.find('.folder-file-kind').exists()).toBe(true);
+    expect(wrapper.find('[data-yandex-file] .q-tile-body').exists()).toBe(true);
 
     // #2: clicking ⋯ on a single card opens the EXACT same ExplorerContextMenu as ПКМ (no .card-menu)
     await wrapper.get('[data-yandex-file-menu="/report.pdf"]').trigger('click');

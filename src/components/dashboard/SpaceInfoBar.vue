@@ -1,5 +1,10 @@
 <template>
-  <div class="sib" data-space-info-bar>
+  <div
+    class="sib"
+    :class="{ 'has-people': showPeople }"
+    data-space-info-bar
+    @contextmenu="onContextmenu"
+  >
     <span class="sib-cover" aria-hidden="true">
       <img v-if="coverUrl" :src="coverUrl" alt="" decoding="async" @error="onCoverError" />
       <Layers v-else :size="16" />
@@ -16,9 +21,10 @@
           class="sib-fact sib-members"
           data-space-info-members
           :title="membersTitle"
-          @click="emit('share', spaceId)"
+          :aria-label="`${fill('spaceCount', membersCount, 'people')}. ${t('spaceInfoOpenMembers')}`"
+          @click="emit('share', spaceId, 'people')"
         >
-          <span v-if="avatars.length" class="sib-avatars" aria-hidden="true">
+          <span v-if="avatars.length && !showPeople" class="sib-avatars" aria-hidden="true">
             <span v-for="person in avatars" :key="person.id" class="sib-avatar">{{ person.initials }}</span>
           </span>
           {{ fill('spaceCount', membersCount, 'people') }}
@@ -55,36 +61,6 @@
         <span class="sib-btn-label">{{ t('spaceInfoShare') }}</span>
       </button>
 
-      <div v-if="role" ref="menuRootEl" class="sib-menu-root" @keydown="onMenuKeydown">
-        <UiMenu :open="menuOpen" panel-class="sib-menu" @toggle="toggleMenu">
-          <template #trigger="{ toggle }">
-            <button
-              ref="menuTriggerEl"
-              type="button"
-              class="sib-btn sib-btn--icon"
-              data-space-info-menu
-              aria-haspopup="menu"
-              :aria-expanded="menuOpen"
-              :aria-label="t('spaceInfoMore')"
-              :title="t('spaceInfoMore')"
-              @click.stop="toggle"
-            >
-              <Ellipsis :size="16" aria-hidden="true" />
-            </button>
-          </template>
-          <button v-if="role === 'owner'" type="button" class="sib-menu-item" role="menuitem" data-space-info-rename @click="renameSpace">
-            <Pencil :size="15" aria-hidden="true" />
-            <span>{{ t('spaceInfoRename') }}</span>
-          </button>
-          <div v-if="role === 'owner'" class="sib-menu-sep" role="separator"></div>
-          <button type="button" class="sib-menu-item sib-menu-item--danger" role="menuitem" data-space-info-remove @click="removeSpace">
-            <Trash2 v-if="role === 'owner'" :size="15" aria-hidden="true" />
-            <LogOut v-else :size="15" aria-hidden="true" />
-            <span>{{ t(role === 'owner' ? 'spaceInfoRemove' : 'spaceLeave') }}</span>
-          </button>
-        </UiMenu>
-      </div>
-
       <button
         v-if="mode === 'media'"
         type="button"
@@ -98,27 +74,43 @@
         <span class="sib-btn-label">{{ t('spaceInfoAllMedia') }}</span>
       </button>
     </div>
+
+    <div v-if="showPeople" class="sib-people" role="group" :aria-label="t('spaceMembers')" data-space-info-people>
+      <button
+        v-for="person in people"
+        :key="person.id"
+        type="button"
+        class="sib-person"
+        :title="person.email"
+        :data-space-person="person.id"
+        @click="emit('share', spaceId, 'people')"
+      >
+        <span class="sib-avatar" aria-hidden="true">{{ initialsOf(person.name || person.email) }}</span>
+        <span class="sib-person-name">{{ person.name || person.email }}</span>
+        <span class="sib-person-role">{{ t(roleKey(person)) }}</span>
+      </button>
+      <button v-if="role === 'owner'" type="button" class="sib-person sib-invite" data-space-info-invite @click="emit('share', spaceId, 'people')">
+        <UserPlus :size="15" aria-hidden="true" />
+        <span>{{ t('spaceInfoInvite') }}</span>
+      </button>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
-import { Ellipsis, Layers, LogOut, Pencil, Plus, Share2, Trash2, X } from '@lucide/vue';
-import { getCurrentUser } from '../../api/client';
+import { computed, ref, watch } from 'vue';
+import { Layers, Plus, Share2, UserPlus, X } from '@lucide/vue';
 import { spacesApi, type SpaceDetails } from '../../api/spaces';
-import { confirmDialog, promptDialog } from '../../composables/appDialog';
-import { registerBackHandler } from '../../composables/useBackHandler';
 import { useCardPreviews } from '../../composables/useCardPreviews';
 import { useI18n, type MessageKey } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
-import UiMenu from '../ui/UiMenu.vue';
 
 const props = defineProps<{ spaceId: string; mode: 'files' | 'media'; refreshToken?: number }>();
 const emit = defineEmits<{
-  share: [spaceId: string];
+  share: [spaceId: string, startWith?: 'people'];
+  /** Right click or a long press on the Space: its actions (rename, delete, leave). */
+  menu: [event: MouseEvent, space: { id: string; name: string }];
   close: [];
-  renamed: [];
-  removed: [];
   add: [event: MouseEvent];
   feedback: [kind: 'success' | 'error', message: string];
 }>();
@@ -182,12 +174,17 @@ const membersCount = computed<number | null>(() => {
   return typeof summary.value?.memberCount === 'number' ? summary.value.memberCount + 1 : null;
 });
 
-const people = computed(() => (
+type Person = { id: string; name: string | null; email: string; role?: 'editor' | 'viewer' };
+const people = computed<Person[]>(() => (
   current.value?.owner && current.value.members ? [current.value.owner, ...current.value.members] : []
 ));
 const initialsOf = (label: string) =>
   label.trim().split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]!.toUpperCase()).join('') || '?';
 const avatars = computed(() => people.value.slice(0, 3).map((p) => ({ id: p.id, initials: initialsOf(p.name || p.email || '') })));
+/** The people have a line of their own; the gallery's bar has no room for it and keeps the count. */
+const showPeople = computed(() => props.mode === 'files' && people.value.length > 0);
+const roleKey = (person: { role?: 'editor' | 'viewer' }): MessageKey =>
+  person.role === 'editor' ? 'spaceRoleEditor' : person.role === 'viewer' ? 'spaceRoleViewer' : 'spaceRoleOwner';
 const membersTitle = computed(() => people.value.map((p) => p.name || p.email).join(', ') || undefined);
 
 const updatedLabel = computed(() => {
@@ -208,112 +205,16 @@ function onCoverError(): void {
   if (coverSource.value) previews.onError(coverSource.value);
 }
 
-// ----- the ⋯ menu -----
-const menuOpen = ref(false);
-const menuRootEl = ref<HTMLElement | null>(null);
-const menuTriggerEl = ref<HTMLButtonElement | null>(null);
-let releaseBack: (() => void) | null = null;
-
-const menuItems = () => Array.from(menuRootEl.value?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
-const isOutside = (event: Event) => !menuRootEl.value?.contains(event.target as Node | null);
-const onOutside = (event: Event) => { if (isOutside(event)) closeMenu(); };
-
-function openMenu(): void {
-  menuOpen.value = true;
-  document.addEventListener('pointerdown', onOutside, true);
-  // Scrolling hides the gallery's top chrome, the menu with it.
-  document.addEventListener('scroll', onOutside, true);
-  releaseBack = registerBackHandler(() => { closeMenu(); return true; });
-  void nextTick(() => menuItems()[0]?.focus({ preventScroll: true }));
-}
-
-function closeMenu(refocus = false): void {
-  if (!menuOpen.value) return;
-  menuOpen.value = false;
-  document.removeEventListener('pointerdown', onOutside, true);
-  document.removeEventListener('scroll', onOutside, true);
-  releaseBack?.();
-  releaseBack = null;
-  if (refocus) menuTriggerEl.value?.focus({ preventScroll: true });
-}
-
-function toggleMenu(): void {
-  if (menuOpen.value) closeMenu();
-  else openMenu();
-}
-
-function onMenuKeydown(event: KeyboardEvent): void {
-  if (!menuOpen.value) return;
-  if (event.key === 'Escape') {
-    event.preventDefault();
-    event.stopPropagation();
-    closeMenu(true);
-    return;
-  }
-  if (event.key === 'Tab') {
-    closeMenu();
-    return;
-  }
-  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+/** The gallery keeps the Space's actions in its sidebar, so there the browser's own menu stays. */
+function onContextmenu(event: MouseEvent): void {
+  if (props.mode !== 'files') return;
   event.preventDefault();
-  const items = menuItems();
-  const at = items.indexOf(document.activeElement as HTMLButtonElement);
-  const step = event.key === 'ArrowDown' ? 1 : -1;
-  items[(at + step + items.length) % items.length]?.focus();
+  event.stopPropagation();
+  emit('menu', event, { id: props.spaceId, name: name.value });
 }
 
-watch(() => props.spaceId, () => closeMenu());
-onBeforeUnmount(() => closeMenu());
-
-// ----- actions on the whole space -----
-function failure(error: unknown, fallback: MessageKey = 'spaceActionFailed'): string {
+function failure(error: unknown, fallback: MessageKey): string {
   return error instanceof Error && error.message ? error.message : t(fallback);
-}
-
-async function renameSpace(): Promise<void> {
-  closeMenu(true);
-  const id = props.spaceId;
-  const before = name.value;
-  const next = (await promptDialog({
-    title: t('spaceNamePlaceholder'),
-    confirmLabel: t('save'),
-    cancelLabel: t('cancel'),
-    value: before,
-    maxLength: 200,
-  }))?.trim();
-  if (!next || next === before) return;
-  try {
-    const updated = await spacesApi.rename(id, next);
-    if (updated?.id === props.spaceId) details.value = updated;
-    await loadSpaces(true);
-    emit('renamed');
-  } catch (error) {
-    emit('feedback', 'error', failure(error));
-  }
-}
-
-async function removeSpace(): Promise<void> {
-  closeMenu(true);
-  const id = props.spaceId;
-  const isOwner = role.value === 'owner';
-  const me = getCurrentUser()?.id;
-  if (!isOwner && !me) return;
-  const confirmed = await confirmDialog({
-    title: t(isOwner ? 'spaceDeleteTitle' : 'spaceLeaveTitle').replace('{name}', name.value),
-    message: t('spaceInfoFilesStay'),
-    confirmLabel: t(isOwner ? 'delete' : 'spaceLeave'),
-    cancelLabel: t('cancel'),
-    danger: true,
-  });
-  if (!confirmed) return;
-  try {
-    if (isOwner) await spacesApi.remove(id);
-    else await spacesApi.removeMember(id, me!);
-    await loadSpaces(true);
-    emit('removed');
-  } catch (error) {
-    emit('feedback', 'error', failure(error));
-  }
 }
 </script>
 
@@ -477,61 +378,65 @@ async function removeSpace(): Promise<void> {
   outline-offset: 2px;
 }
 
-.sib-menu-root {
+.sib.has-people {
+  flex-wrap: wrap;
+}
+.sib-people {
+  display: flex;
+  flex: 1 0 100%;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.sib-people::-webkit-scrollbar {
+  display: none;
+}
+.sib-person {
   display: inline-flex;
-}
-.sib-menu-root :deep(.sib-menu) {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: var(--z-popover);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 210px;
-  padding: 6px;
-  border: 1px solid var(--ui-glass-border);
-  border-radius: 13px;
-  background: var(--ui-glass-tint), var(--ui-surface-solid);
-  box-shadow: var(--ui-glass-surface-shadow);
-  transform-origin: top right;
-  animation: sib-menu-in 130ms cubic-bezier(0.23, 1, 0.32, 1);
-}
-@keyframes sib-menu-in {
-  from { opacity: 0; transform: scale(0.96); }
-}
-.sib-menu-item {
-  display: flex;
   align-items: center;
-  gap: 9px;
-  min-height: 34px;
-  padding: 0 10px;
+  flex: none;
+  gap: 7px;
+  height: 32px;
+  max-width: 260px;
+  padding: 0 11px 0 6px;
   border: 0;
-  border-radius: 8px;
-  background: transparent;
+  border-radius: 999px;
+  background: var(--ui-glass-btn-bg);
   color: var(--ui-text);
   font: inherit;
-  font-size: 13px;
-  text-align: left;
+  font-size: 12.5px;
   cursor: pointer;
+  transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease;
 }
-.sib-menu-item:hover,
-.sib-menu-item:focus-visible {
-  background: var(--ui-glass-btn-hover);
+.sib-person:active {
+  transform: scale(0.97);
 }
-.sib-menu-item--danger {
-  color: var(--ui-danger-foreground);
+.sib-person-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.sib-menu-item--danger:hover,
-.sib-menu-item--danger:focus-visible {
-  background: var(--ui-danger-soft);
+.sib-person-role {
+  flex: none;
+  color: var(--ui-text-muted);
 }
-.sib-menu-sep {
-  height: 1px;
-  margin: 4px 6px;
-  background: var(--ui-glass-border);
+.sib-invite {
+  padding-inline: 11px 13px;
+  color: var(--ui-glass-accent-text);
+  font-weight: 600;
 }
-
+@media (hover: hover) and (pointer: fine) {
+  .sib-person:hover {
+    background: var(--ui-glass-btn-hover);
+  }
+}
+@media (pointer: coarse) {
+  .sib-person {
+    height: 44px;
+  }
+}
 @media (max-width: 640px) {
   .sib {
     gap: 8px;
@@ -577,9 +482,6 @@ async function removeSpace(): Promise<void> {
     min-width: 44px;
     height: 44px;
   }
-  .sib-menu-item {
-    min-height: 44px;
-  }
   /* A 28px pill with a 44px touch area. */
   .sib-members {
     position: relative;
@@ -588,11 +490,11 @@ async function removeSpace(): Promise<void> {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sib,
-  .sib-menu-root :deep(.sib-menu) {
+  .sib {
     animation: none;
   }
-  .sib-btn {
+  .sib-btn,
+  .sib-person {
     transition: none;
   }
 }

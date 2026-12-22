@@ -367,6 +367,7 @@ describe('DashboardSpacesOverview', () => {
 
   it('shows own Spaces and «Без Space» as branches in tree mode, and matching leaves while searching', async () => {
     setSpacesLayout('tree');
+    useExplorerLayoutPrefs().setViewMode('table');
     overviewMock.mockResolvedValue({
       spaces: [space('s1', 'Проект', { itemCount: 5 }), space('s2', 'Пусто')],
       items: [item('a', { title: 'Альфа', spaces: [{ id: 's1', name: 'Проект' }] }), item('n', { title: 'Свободный' })],
@@ -374,7 +375,7 @@ describe('DashboardSpacesOverview', () => {
     });
     const wrapper = mount(DashboardSpacesOverview);
     await flushPromises();
-    expect(wrapper.find('[data-testid="sort-pill"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="sort-pill"]').exists()).toBe(true);
     let nodes = treeViews[treeViews.length - 1]!.nodes;
     expect(nodes.map((n: any) => [n.name, n.isBranch, n.count])).toEqual([['Проект', true, 5], ['Пусто', true, 0], ['Без Space', true, 1]]);
     await nodes[0].loadChildren();
@@ -409,4 +410,39 @@ describe('DashboardSpacesOverview', () => {
     await rows()[0]!.trigger('dblclick');
     expect(pushMock).toHaveBeenCalledWith('/open/a');
   });
+  it('says on a tile who it is out to, else the link, else the date, never «Личный»', async () => {
+    const person = (id: string, name: string) => ({ id, name, email: null, handle: null, telegramUsername: null, role: 'viewer' });
+    overviewMock.mockResolvedValue({
+      spaces: [],
+      items: [
+        item('people', { recipients: [person('u1', 'Аня'), person('u2', 'Борис'), person('u3', 'Вера')], hasPublicLink: true, hasAccountShares: true }),
+        item('link', { hasPublicLink: true }),
+        item('own', { updatedAt: '2020-05-03T10:00:00Z' }),
+      ],
+      truncated: false,
+    });
+    const wrapper = mount(DashboardSpacesOverview);
+    await flushPromises();
+    const meta = (key: string) => wrapper.get(`[data-spaces-item="${key}"] [data-tile-meta]`);
+    expect(meta('people').findAll('[data-spaces-recipient]').map((p) => p.text())).toEqual(['Аня', 'Борис']);
+    expect(meta('people').text()).toContain('+1');
+    expect(meta('people').get('[role="img"]').attributes('aria-label')).toBe('По ссылке');
+    expect(meta('link').text()).toContain('По ссылке');
+    expect(meta('own').text()).toContain('2020');
+    expect(meta('own').text()).not.toContain('Личный');
+  });
+
+  it('shows folder tiles in the «Папки» view when the objects are tiles', async () => {
+    setSpacesLayout('tree');
+    overviewMock.mockResolvedValue({
+      spaces: [space('s1', 'Проект', { itemCount: 5, hasPublicLink: true })],
+      items: [item('n', { title: 'Свободный' })],
+      truncated: false,
+    });
+    const wrapper = mount(DashboardSpacesOverview);
+    await flushPromises();
+    expect(wrapper.findAll('[data-feed-tree-tiles] [data-tree-node]').map((t) => t.attributes('data-tree-node'))).toEqual(['space:s1', '__none__']);
+    expect(wrapper.get('[data-tree-node="space:s1"] [data-tile-meta]').text()).toBe('По ссылке');
+  });
+
 });

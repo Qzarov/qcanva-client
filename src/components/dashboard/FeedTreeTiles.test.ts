@@ -1,0 +1,132 @@
+// @vitest-environment jsdom
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../../api/drive', async (original) => ({
+  ...(await original<typeof import('../../api/drive')>()),
+  driveApi: {
+    getFolderItems: vi.fn().mockResolvedValue({ items: [{ id: 'p1' }] }),
+    getThumbLinks: vi.fn().mockResolvedValue({ links: { p1: { status: 'ready', url: 'https://cdn.example/p1.webp' } } }),
+  },
+}));
+
+import FeedTreeTiles from './FeedTreeTiles.vue';
+import { runBackHandlers } from '../../composables/useBackHandler';
+import { resetFolderCovers } from '../../composables/useFolderCovers';
+import type { FeedTreeNode } from '../../dashboard/feed-tree';
+
+enableAutoUnmount(afterEach);
+afterEach(resetFolderCovers);
+
+const leaf = (name: string, extra: Partial<FeedTreeNode> = {}): FeedTreeNode => (
+  { key: name, selectKey: `s:${name}`, kind: 'canvas', name, isBranch: false, raw: null, ...extra }
+);
+const folder = (name: string, extra: Partial<FeedTreeNode> = {}): FeedTreeNode => (
+  { key: name, selectKey: `folder:${name}`, kind: 'folder', name, isBranch: true, raw: null, ...extra }
+);
+
+function mountTiles(nodes: FeedTreeNode[], extra: Record<string, unknown> = {}) {
+  const w = mount(FeedTreeTiles, {
+    attachTo: document.body,
+    props: {
+      nodes,
+      selectedKeys: [] as string[],
+      rootLabel: 'Root',
+      'onUpdate:selectedKeys': (keys: string[]) => { void w.setProps({ selectedKeys: keys }); },
+      ...extra,
+    },
+  });
+  return w;
+}
+type Wrapper = ReturnType<typeof mountTiles>;
+const tile = (w: Wrapper, key: string) => w.get(`[data-tree-node="${key}"]`);
+const keys = (w: Wrapper) => w.findAll('[data-tree-node]').map((t) => t.attributes('data-tree-node'));
+const crumbs = (w: Wrapper) => w.findAll('[data-tiles-crumb]').map((c) => c.text());
+
+describe('FeedTreeTiles', () => {
+  it('shows one level: folders first, then objects in the given order', () => {
+    const w = mountTiles([leaf('a'), folder('dir', { children: [], count: 2 }), leaf('b')], {
+      compare: (x: FeedTreeNode, y: FeedTreeNode) => y.name.localeCompare(x.name),
+    });
+    expect(keys(w)).toEqual(['dir', 'b', 'a']);
+    expect(tile(w, 'dir').get('[data-tile-meta]').text()).toBe('2 объекта');
+    expect(crumbs(w)).toEqual(['Root']);
+  });
+
+  it('walks into a folder on double click, back by the crumbs and by Backspace', async () => {
+    const load = vi.fn().mockResolvedValue([leaf('inside')]);
+    const w = mountTiles([folder('dir', { loadChildren: load }), leaf('a')]);
+    await tile(w, 'dir').trigger('click');
+    expect(tile(w, 'dir').attributes('data-selected')).toBe('true');
+    expect(load).not.toHaveBeenCalled();
+    await tile(w, 'dir').trigger('dblclick');
+    await flushPromises();
+    expect(keys(w)).toEqual(['inside']);
+    expect(crumbs(w)).toEqual(['Root', 'dir']);
+    // Nothing hidden stays selected.
+    expect(w.props('selectedKeys')).toEqual([]);
+    expect(w.emitted('children-loaded')).toHaveLength(1);
+    await w.get('button[data-tiles-crumb]').trigger('click');
+    await flushPromises();
+    expect(keys(w)).toEqual(['dir', 'a']);
+    await tile(w, 'dir').trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    await tile(w, 'inside').trigger('keydown', { key: 'Backspace' });
+    await flushPromises();
+    expect(keys(w)).toEqual(['dir', 'a']);
+  });
+
+  it('answers the system Back only while a folder is open', async () => {
+    const w = mountTiles([folder('dir', { children: [leaf('inside')] })]);
+    expect(runBackHandlers()).toBe(false);
+    await tile(w, 'dir').trigger('dblclick');
+    await flushPromises();
+    expect(runBackHandlers()).toBe(true);
+    await flushPromises();
+    expect(keys(w)).toEqual(['dir']);
+    expect(runBackHandlers()).toBe(false);
+  });
+
+  it('shows loading, an error with retry, and an empty folder', async () => {
+    const load = vi.fn().mockRejectedValueOnce(new Error('x')).mockResolvedValue([]);
+    const w = mountTiles([folder('dir', { loadChildren: load })]);
+    await tile(w, 'dir').trigger('dblclick');
+    await flushPromises();
+    expect(w.find('[data-tiles-status="error"]').exists()).toBe(true);
+    await w.get('[data-tree-retry]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-tiles-status="empty"]').exists()).toBe(true);
+  });
+
+  it('falls back to the nearest level when the open folder is gone after a reload', async () => {
+    const inner = folder('inner', { children: [leaf('deep')] });
+    const w = mountTiles([folder('dir', { children: [inner] })]);
+    await tile(w, 'dir').trigger('dblclick');
+    await flushPromises();
+    await tile(w, 'inner').trigger('dblclick');
+    await flushPromises();
+    await w.setProps({ nodes: [folder('dir', { children: [leaf('other')] })] });
+    await flushPromises();
+    expect(crumbs(w)).toEqual(['Root', 'dir']);
+    expect(keys(w)).toEqual(['other']);
+  });
+
+  it('lists matches flat with where they lie while searching', async () => {
+    const w = mountTiles([folder('dir', { children: [leaf('found')] })], { expandMatches: true });
+    expect(keys(w)).toEqual(['found']);
+    expect(tile(w, 'found').get('[data-tile-path]').text()).toBe('dir');
+    await w.setProps({ expandMatches: false });
+    expect(keys(w)).toEqual(['dir']);
+  });
+
+  it('opens an object, asks for the menu by ⋯ and picks up folder covers', async () => {
+    const w = mountTiles([folder('dir', { children: [] }), leaf('a')]);
+    await flushPromises();
+    expect(tile(w, 'dir').get('img').attributes('src')).toBe('https://cdn.example/p1.webp');
+    await tile(w, 'a').trigger('dblclick');
+    expect(w.emitted('open')![0]![0]).toMatchObject({ key: 'a' });
+    await tile(w, 'a').get('[data-feed-card-menu]').trigger('click');
+    expect(w.emitted('node-contextmenu')![0]![0]).toMatchObject({ key: 'a' });
+    expect(w.props('selectedKeys')).toEqual(['s:a']);
+  });
+});

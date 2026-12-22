@@ -37,7 +37,7 @@
     <span v-if="video && isPicture" class="q-tile-play" aria-hidden="true"><Play :size="16" /></span>
     <span class="q-tile-cap">
       <span class="q-tile-name">
-        <span v-if="!isPicture || kind === 'folder' || kind === 'space'" class="q-tile-kind" aria-hidden="true">
+        <span v-if="!isPicture || kind === 'folder' || kind === 'space'" class="q-tile-kind">
           <Folder v-if="kind === 'folder'" :size="15" />
           <Layers v-else-if="kind === 'space'" :size="15" />
           <slot v-else name="icon"><ResourceIcon :kind="kind" :template-type="templateType" :size="15" /></slot>

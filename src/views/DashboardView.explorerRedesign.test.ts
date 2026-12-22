@@ -304,7 +304,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     await flushPromises();
     expect(useExplorerLayoutPrefs().viewMode.value).toBe('table');
     expect(w2.get('[data-explorer-view-toggle]').classes()).not.toContain('active');
-    expect(w2.get('[data-explorer-view-toggle]').attributes('data-current-view-mode')).toBe('table');
+    expect(w2.get('[data-current-view-mode]').attributes('data-current-view-mode')).toBe('table');
     expect(w2.find('[data-explorer-table]').exists()).toBe(true);
   });
 
@@ -524,7 +524,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     await flushPromises();
 
     // Home has only the single Headroom view toggle (no legacy DashboardViewToggle duplicates)
-    expect(wrapper.findAll('[data-view-mode]')).toHaveLength(0);
+    expect(wrapper.findAll('[data-current-view-mode]')).toHaveLength(1);
     expect(wrapper.findAll('[data-explorer-view-toggle]')).toHaveLength(1);
 
     await wrapper.get('[data-dashboard-section="shared"]').trigger('click');
@@ -542,7 +542,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     // Open folder -> still zero duplicate view toggles or folder header back/+ controls
     await wrapper.get('[data-dashboard-folder="folder-home"]').trigger('click');
     await nextTick();
-    expect(wrapper.findAll('[data-view-mode]')).toHaveLength(0);
+    expect(wrapper.findAll('[data-current-view-mode]')).toHaveLength(1);
     expect(wrapper.findAll('.folder-back-button')).toHaveLength(0);
     expect(wrapper.findAll('[data-folder-create-menu]')).toHaveLength(0);
     expect(wrapper.findAll('[data-explorer-view-toggle]')).toHaveLength(1);

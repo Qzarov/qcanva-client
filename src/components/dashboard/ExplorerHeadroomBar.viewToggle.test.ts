@@ -4,20 +4,23 @@ import { describe, expect, it } from 'vitest';
 import ExplorerHeadroomBar from './ExplorerHeadroomBar.vue';
 
 describe('ExplorerHeadroomBar view-mode toggle', () => {
-  it('keeps neutral glass styling without .active accent in both grid and table explorer modes', async () => {
+  it('shows tiles and table side by side and asks only for the other one', async () => {
     const wrapper = mount(ExplorerHeadroomBar, {
       props: { viewToggleMode: 'explorer', viewMode: 'grid' },
       global: { stubs: { NotificationBell: true, WinterGarland: true } },
     });
-
-    const btn = wrapper.get('[data-explorer-view-toggle]');
-    expect(btn.classes()).toContain('view-mode-toggle-btn');
-    expect(btn.classes()).not.toContain('active');
-    expect(btn.attributes('aria-pressed')).toBe('false');
+    const tiles = wrapper.get('[data-view-mode="grid"]');
+    const table = wrapper.get('[data-view-mode="table"]');
+    expect(tiles.attributes('aria-pressed')).toBe('true');
+    expect(table.attributes('aria-pressed')).toBe('false');
+    await tiles.trigger('click');
+    expect(wrapper.emitted('update:viewMode')).toBeUndefined();
+    await table.trigger('click');
+    expect(wrapper.emitted('update:viewMode')).toEqual([['table']]);
 
     await wrapper.setProps({ viewMode: 'table' });
-    expect(btn.classes()).not.toContain('active');
-    expect(btn.attributes('aria-pressed')).toBe('true');
+    expect(table.attributes('aria-pressed')).toBe('true');
+    expect(wrapper.get('[data-explorer-view-toggle]').attributes('data-view-mode')).toBe('grid');
     wrapper.unmount();
   });
 

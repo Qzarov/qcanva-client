@@ -1,11 +1,12 @@
 <template>
-  <div v-if="subfolders.length" class="dash-grid subfolder-grid">
+  <div v-if="subfolders.length" class="dash-grid q-tile-grid">
     <div
       v-for="child in subfolders"
       :key="'subfolder-' + child.id"
       role="button"
       tabindex="0"
-      class="subfolder-card"
+      class="q-tile subfolder-card"
+      v-file-info="hoverInfoOf(child)"
       v-bind="folderAccent?.(child.id)"
       data-winter-snowdrift
       :data-select-key="'folder:' + child.id"
@@ -26,10 +27,7 @@
       @dragleave="onSubfolderDragLeave($event, child)"
       @drop="onSubfolderDrop($event, child)"
     >
-      <span class="subfolder-card-icon" aria-hidden="true">▤</span>
-      <span class="subfolder-card-name">{{ child.name }}</span>
-      <span class="subfolder-card-count">{{ child.count || t('emptyFolder') }}</span>
-      <span v-if="child.latest" class="subfolder-card-date" data-folder-tile-date>{{ formatDate(child.latest) }}</span>
+      <TileBody kind="folder" :name="child.name" :cover-urls="coversOf(child.id)" :meta="metaOf(child)" />
       <button
         type="button"
         class="card-manage subfolder-card-menu"
@@ -45,7 +43,7 @@
     {{ hasActiveFilter ? t('noFilterMatches') : t('noFolderItems') }}
     <button v-if="hasActiveFilter" type="button" class="dash-empty-reset" data-reset-filters @click.stop="emit('reset')">{{ t('resetFilters') }}</button>
   </div>
-  <div class="dash-grid">
+  <div class="dash-grid q-tile-grid">
     <button v-if="activeFolderEmpty && !hasActiveFilter && isOwner" type="button" class="dashboard-add-tile" data-winter-snowdrift data-feed-add="folder" data-folder-empty @click.stop="emit('add')">
       <span class="dashboard-add-tile-label"><Plus :size="18" aria-hidden="true" />{{ t('add') }}</span>
     </button>
@@ -53,9 +51,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import { Plus } from '@lucide/vue';
 import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
+import TileBody from './TileBody.vue';
+import { useFolderCovers } from '../../composables/useFolderCovers';
+import { formatFileDateTime } from '../../dashboard/file-info';
+import { joinFacts, shortDate, objectsCount } from '../../dashboard/tile-meta';
+import { vFileInfo, type FileInfo } from '../../directives/fileInfo';
 import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload } from '../../composables/useExplorerGroupDnd';
 import { useI18n } from '../../composables/useI18n';
 import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
@@ -85,7 +88,21 @@ const emit = defineEmits<{
   'drop-external-files': [payload: { folderId: string; files: File[] }];
   'drop-on-folder': [folderId: string, payload: GroupDragPayload];
 }>();
-const { t } = useI18n();
+const { t, locale } = useI18n();
+const { load: loadCovers, coversOf } = useFolderCovers();
+watch(() => props.subfolders.map((folder) => folder.id), (ids) => loadCovers(ids), { immediate: true });
+
+const metaOf = (folder: SubfolderItem) => joinFacts(
+  folder.count ? objectsCount(Number(folder.count), t, locale.value) : t('emptyFolder'),
+  shortDate(folder.latest, locale.value),
+);
+const hoverInfoOf = (folder: SubfolderItem): FileInfo => ({
+  title: folder.name,
+  rows: [
+    [t('fileInfoType'), t('driveFolder')],
+    [t('fileInfoModified'), formatFileDateTime(folder.latest, locale.value)],
+  ],
+});
 const { isCoarse } = useTouchDevice();
 const dnd = useExplorerGroupDnd();
 const dropTargetFolderId = ref<string | null>(null);
@@ -235,14 +252,6 @@ function onSubfolderDrop(event: DragEvent, child: SubfolderItem): void {
 </script>
 
 <style scoped>
-.subfolder-card {
-  position: relative;
-  padding-right: 36px;
-}
-.subfolder-card-menu {
-  top: 8px;
-  right: 6px;
-}
 @media (hover: hover) and (pointer: fine) {
   .subfolder-card:not(:hover):not(:focus-within) .subfolder-card-menu {
     opacity: 0;
@@ -250,19 +259,11 @@ function onSubfolderDrop(event: DragEvent, child: SubfolderItem): void {
 }
 @media (max-width: 768px), (pointer: coarse) {
   .subfolder-card {
-    padding-right: 44px;
     -webkit-touch-callout: none;
     user-select: none;
   }
   .subfolder-card-menu {
     opacity: 1;
-    width: 44px;
-    height: 44px;
-    top: 2px;
-    right: 2px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
 }
 </style>
