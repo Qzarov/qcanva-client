@@ -1,0 +1,78 @@
+import { downloadDriveFile } from '../api/drive';
+import { spacesApi, type SpaceResourceRef } from '../api/spaces';
+import type { FeedTreeNode } from '../dashboard/feed-tree';
+import { buildResourcePath } from '../navigation/resourceUrls';
+import { sanitizeInternalRoute } from '../notifications/handleDisplay';
+import { promptDialog } from './appDialog';
+import type { FeedTreeRaw } from './useFeedTree';
+import type { MessageKey } from './useI18n';
+
+/** How one object goes into a Space. */
+export interface FeedAddable {
+  fileId?: string;
+  resource?: SpaceResourceRef;
+  yandexPath?: string;
+  folderId?: string;
+}
+
+const isMarkdownName = (name: string) => /\.(md|markdown)$/i.test(name);
+
+const withQuery = (query: Record<string, string>) => `/dashboard?${new URLSearchParams(query).toString()}`;
+
+/** Where a node loaded inside a tree branch opens. `null` = nowhere to go. */
+export function treeNodePath(node: FeedTreeNode<FeedTreeRaw>): string | null {
+  const { item, folderId } = node.raw ?? {};
+  if (!item) return folderId ? withQuery({ folder: folderId }) : null;
+  const media = /^(image|video)\//.test(item.mime ?? '');
+  if (item.origin === 'yandex') {
+    if (!item.path) return null;
+    const parent = item.path.slice(0, item.path.lastIndexOf('/')) || '/';
+    return withQuery(media ? { yandexPhoto: item.path, yandexPath: parent } : { space: 'yandex', path: parent, yandexFile: item.path });
+  }
+  if (!item.id) return null;
+  if (item.kind !== 'file') return sanitizeInternalRoute(buildResourcePath(item.kind, item.id));
+  if (isMarkdownName(item.name)) return buildResourcePath('markdown-file', item.id);
+  return withQuery(media ? { photo: item.id } : { folder: item.folderId || 'root', file: item.id });
+}
+
+export function treeNodeAddable(node: FeedTreeNode<FeedTreeRaw>): FeedAddable | null {
+  const { item, folderId } = node.raw ?? {};
+  if (!item) return folderId ? { folderId } : null;
+  if (item.origin === 'yandex') return item.path ? { yandexPath: item.path } : null;
+  if (!item.id) return null;
+  return item.kind === 'file' ? { fileId: item.id } : { resource: { kind: item.kind, id: item.id } };
+}
+
+export function openInNewTab(path: string | null): void {
+  if (path) window.open(path, '_blank', 'noopener');
+}
+
+/** The chosen Space, or a new one the user names; `null` = cancelled. */
+export async function resolveTargetSpace(spaceId: string | undefined, t: (key: MessageKey) => string): Promise<string | null> {
+  if (spaceId) return spaceId;
+  const name = (await promptDialog({
+    title: t('spaceNew'),
+    placeholder: t('spaceNamePlaceholder'),
+    confirmLabel: t('create'),
+    cancelLabel: t('cancel'),
+  }))?.trim();
+  return name ? (await spacesApi.create(name)).id : null;
+}
+
+export async function addToSpace(spaceId: string, parts: readonly FeedAddable[]): Promise<void> {
+  const fileIds = parts.flatMap((part) => (part.fileId ? [part.fileId] : []));
+  const yandexPaths = parts.flatMap((part) => (part.yandexPath ? [part.yandexPath] : []));
+  const resources = parts.flatMap((part) => (part.resource ? [part.resource] : []));
+  if (fileIds.length || yandexPaths.length || resources.length) {
+    await spacesApi.addItems(spaceId, {
+      ...(fileIds.length ? { fileIds } : {}),
+      ...(yandexPaths.length ? { yandexPaths } : {}),
+      ...(resources.length ? { resources } : {}),
+    });
+  }
+  for (const part of parts) if (part.folderId) await spacesApi.addQspaceFolder(spaceId, part.folderId);
+}
+
+export async function downloadFiles(files: ReadonlyArray<{ fileId: string; name: string }>): Promise<void> {
+  for (const file of files) await downloadDriveFile(file.fileId, file.name);
+}

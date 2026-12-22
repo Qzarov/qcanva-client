@@ -2,7 +2,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 
-const { overviewMock, pushMock, routeQuery, toastShowMock, writeTextMock } = vi.hoisted(() => ({
+const { overviewMock, pushMock, routeQuery, toastShowMock, writeTextMock, addItemsMock, removeItemsMock, thumbLinksMock, treeViews, spaceChildrenMock } = vi.hoisted(() => ({
+  addItemsMock: vi.fn(),
+  removeItemsMock: vi.fn(),
+  thumbLinksMock: vi.fn(),
+  spaceChildrenMock: vi.fn(),
+  treeViews: [] as Array<{ nodes: any[] }>,
   overviewMock: vi.fn(),
   pushMock: vi.fn(),
   routeQuery: { value: {} as Record<string, unknown> },
@@ -10,7 +15,25 @@ const { overviewMock, pushMock, routeQuery, toastShowMock, writeTextMock } = vi.
   writeTextMock: vi.fn(),
 }));
 
-vi.mock('../../api/spaces', () => ({ spacesApi: { overview: overviewMock } }));
+vi.mock('../../api/spaces', () => ({ spacesApi: { overview: overviewMock, addItems: addItemsMock, removeItems: removeItemsMock } }));
+vi.mock('../../api/drive', async (original) => ({
+  ...(await original<typeof import('../../api/drive')>()),
+  driveApi: { getThumbLinks: thumbLinksMock },
+}));
+vi.mock('../../dashboard/thumbnails', async (original) => ({
+  ...(await original<typeof import('../../dashboard/thumbnails')>()),
+  loadThumbnail: vi.fn().mockResolvedValue(null),
+}));
+vi.mock('../../desktop/DesktopStorageMenuItem.vue', () => ({ default: { render: () => null } }));
+vi.mock('../../composables/useFeedTree', () => ({
+  useFeedTree: () => ({ spaceChildren: spaceChildrenMock, qspaceFolderChildren: vi.fn(), yandexSourceChildren: vi.fn() }),
+}));
+vi.mock('./FeedTreeView.vue', () => ({
+  default: {
+    props: ['nodes', 'selectedKeys', 'previewOf', 'emptyText'],
+    setup(props: { nodes: any[] }) { treeViews.push(props); return () => null; },
+  },
+}));
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: pushMock }),
   useRoute: () => ({ query: routeQuery.value }),
@@ -24,7 +47,7 @@ vi.mock('../../api/public-origin', () => ({
 
 import DashboardSpacesOverview from './DashboardSpacesOverview.vue';
 import type { FeedFacetsBinding } from './feedFacets';
-import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
+import { resetExplorerLayoutPrefs, setSpacesLayout, useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { resetSpacesOverviewState } from '../../composables/useSpacesOverview';
 
 function space(id: string, name: string, over: Record<string, unknown> = {}) {
@@ -54,6 +77,12 @@ beforeEach(() => {
   writeTextMock.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: writeTextMock } });
   routeQuery.value = {};
+  addItemsMock.mockReset().mockResolvedValue({ added: 1 });
+  removeItemsMock.mockReset().mockResolvedValue({ removed: 1 });
+  thumbLinksMock.mockReset().mockResolvedValue({ links: {} });
+  spaceChildrenMock.mockReset().mockResolvedValue([]);
+  treeViews.length = 0;
+  resetExplorerLayoutPrefs(true);
   useExplorerLayoutPrefs().setViewMode('grid');
 });
 
@@ -92,8 +121,13 @@ describe('DashboardSpacesOverview', () => {
     await wrapper.get('[data-testid="spaces-create"]').trigger('click');
     expect(wrapper.emitted('create-space')).toHaveLength(1);
 
-    await wrapper.get('[data-spaces-item="a"]').trigger('click');
+    const card = wrapper.get('[data-spaces-item="a"]');
+    await card.trigger('click');
+    expect(pushMock).not.toHaveBeenCalled();
+    expect(card.attributes('data-selected')).toBe('true');
+    await card.trigger('dblclick');
     expect(pushMock).toHaveBeenCalledWith('/open/a');
+    expect(wrapper.get('h2').text()).toBe('Опубликованные');
   });
 
   it('applies ?access=link preset and filters by each access mode via facets', async () => {
@@ -119,7 +153,9 @@ describe('DashboardSpacesOverview', () => {
 
     const emittedFacets = wrapper.emitted('facets') as Array<[FeedFacetsBinding | null]>;
     const latestBinding = () => emittedFacets[emittedFacets.length - 1]![0]!;
-    expect(latestBinding().groups.map((g: { key: string }) => g.key)).toEqual(['access', 'spaces', 'recipients', 'types']);
+    // Spaces, recipients, types and dates cannot narrow anything here, so only access is offered.
+    expect(latestBinding().groups.map((g: { key: string }) => g.key)).toEqual(['access']);
+    expect(latestBinding().groups[0]!.options.map((o) => [o.key, o.count])).toEqual([['link', 2], ['accounts', 2], ['private', 1]]);
 
     // Switch through accounts, shared, private via the emitted facets binding.
     latestBinding().reset();
@@ -222,30 +258,40 @@ describe('DashboardSpacesOverview', () => {
     const wrapper = mount(DashboardSpacesOverview);
     await flushPromises();
 
-    // Only the item with a public link renders a copy button.
-    const pubCard = wrapper.get('[data-spaces-item="pub"]');
-    const privCard = wrapper.get('[data-spaces-item="priv"]');
-    expect(pubCard.find('[data-spaces-copy-link]').exists()).toBe(true);
-    expect(privCard.find('[data-spaces-copy-link]').exists()).toBe(false);
+    // Cards carry no action row of their own: everything is in the menu.
+    expect(wrapper.find('.spov-actions').exists()).toBe(false);
+    expect(wrapper.find('[data-spaces-share-item]').exists()).toBe(false);
+    const menu = async (key: string) => wrapper.get(`[data-spaces-item="${key}"] [data-feed-card-menu]`).trigger('click');
 
-    await pubCard.get('[data-spaces-copy-link]').trigger('click');
+    await menu('priv');
+    expect(wrapper.find('[data-ctx-action="copy-link"]').exists()).toBe(false);
+    await wrapper.get('[data-ctx-action="share"]').trigger('click');
+
+    await menu('pub');
+    await wrapper.get('[data-ctx-action="copy-link"]').trigger('click');
     await flushPromises();
     expect(writeTextMock).toHaveBeenCalledWith('https://canvas.example/s/note');
     expect(toastShowMock).toHaveBeenCalledWith('Ссылка скопирована', 'success', 2500, { key: 'spaces-copy-link' });
 
-    // `Поделиться` emits share payloads for Space headers and items.
+    await menu('pub');
+    await wrapper.get('[data-ctx-action="share"]').trigger('click');
     await wrapper.get('[data-spaces-share-space]').trigger('click');
-    await pubCard.get('[data-spaces-share-item]').trigger('click');
-    await privCard.get('[data-spaces-share-item]').trigger('click');
     expect(wrapper.emitted('share')).toEqual([
-      [{ targetType: 'space', targetId: 's1', title: 'Проект' }],
-      [{ targetType: 'text-document', targetId: 'pub', title: 'Заметка' }],
       [{ targetType: 'yandex_ref', targetId: '/Work/Doc.pdf', title: 'Doc.pdf', path: '/Work/Doc.pdf' }],
+      [{ targetType: 'text-document', targetId: 'pub', title: 'Заметка' }],
+      [{ targetType: 'space', targetId: 's1', title: 'Проект' }],
     ]);
+
+    // Taking it out of the Space it was clicked in removes the link only.
+    await menu('pub');
+    await wrapper.get('[data-ctx-action="remove-from-album"]').trigger('click');
+    await flushPromises();
+    expect(removeItemsMock).toHaveBeenCalledWith('s1', { resources: [{ kind: 'text-document', id: 'pub' }] });
+    overviewMock.mockClear();
 
     // Exposed reload() re-fetches overview.
     await (wrapper.vm as unknown as { reload: () => Promise<void> }).reload();
-    expect(overviewMock).toHaveBeenCalledTimes(2);
+    expect(overviewMock).toHaveBeenCalledTimes(1);
   });
 
   it('shows empty states for empty account and unmatched filters', async () => {
@@ -265,5 +311,102 @@ describe('DashboardSpacesOverview', () => {
     const filteredWrapper = mount(DashboardSpacesOverview, { props: { query: 'нет-такого' } });
     await flushPromises();
     expect(filteredWrapper.find('[data-spaces-empty-filter]').exists()).toBe(true);
+  });
+
+  it('asks a signed link for a Drive file picture instead of the hub thumb route', async () => {
+    thumbLinksMock.mockResolvedValue({ links: { f1: { status: 'ready', url: 'https://cdn.example/f1.webp' } } });
+    overviewMock.mockResolvedValue({
+      spaces: [],
+      items: [item('p', { targetType: 'file', targetId: 'f1', kind: 'file', title: 'p.png', mime: 'image/png', previewUrl: '/api/drive/files/f1/thumb' })],
+      truncated: false,
+    });
+    const wrapper = mount(DashboardSpacesOverview);
+    await flushPromises();
+    expect(thumbLinksMock).toHaveBeenCalledWith(['f1']);
+    expect(wrapper.get('[data-spaces-item="p"] img').attributes('src')).toBe('https://cdn.example/f1.webp');
+  });
+
+  it('selects like storage tiles, shows the bulk bar for two and keeps the menu closed on it', async () => {
+    overviewMock.mockResolvedValue({
+      spaces: [space('s1', 'Проект', { itemCount: 3 })],
+      items: ['a', 'b', 'c'].map((key) => item(key, { spaces: [{ id: 's1', name: 'Проект' }] })),
+      truncated: false,
+    });
+    const wrapper = mount(DashboardSpacesOverview, { global: { stubs: { teleport: true } } });
+    await flushPromises();
+    const card = (key: string) => wrapper.get(`[data-spaces-item="${key}"]`);
+    const selected = () => wrapper.findAll('[data-selected]').map((el) => el.attributes('data-spaces-item'));
+    await card('a').trigger('click');
+    await card('c').trigger('click', { shiftKey: true });
+    expect(selected()).toEqual(['a', 'b', 'c']);
+    await card('b').trigger('click', { ctrlKey: true });
+    expect(selected()).toEqual(['a', 'c']);
+    expect(wrapper.find('[data-feed-card-menu]').exists()).toBe(false);
+    await card('a').trigger('contextmenu');
+    expect(wrapper.find('[data-explorer-context-menu]').exists()).toBe(false);
+    wrapper.findComponent({ name: 'FloatingMultiselectBar' }).vm.$emit('add-to-album', 's2');
+    await flushPromises();
+    expect(addItemsMock).toHaveBeenCalledWith('s2', { resources: [{ kind: 'canvas', id: 'a' }, { kind: 'canvas', id: 'c' }] });
+    await wrapper.get('[data-spaces-overview]').trigger('click');
+    expect(selected()).toEqual([]);
+  });
+
+  it('follows the parent selection and leaves chips out of it', async () => {
+    overviewMock.mockResolvedValue({
+      spaces: [],
+      items: [item('a', { recipients: [{ id: 'u2', name: 'Борис', email: null, handle: null, telegramUsername: null, role: 'viewer' }] })],
+      truncated: false,
+    });
+    const wrapper = mount(DashboardSpacesOverview, { props: { selectedKeys: ['feed:a'] } });
+    await flushPromises();
+    expect(wrapper.get('[data-spaces-item="a"]').attributes('data-selected')).toBe('true');
+    await wrapper.setProps({ selectedKeys: [] });
+    await wrapper.get('[data-spaces-recipient]').trigger('click');
+    expect(wrapper.emitted('update:selectedKeys')).toBeUndefined();
+  });
+
+  it('shows own Spaces and «Без Space» as branches in tree mode, and matching leaves while searching', async () => {
+    setSpacesLayout('tree');
+    overviewMock.mockResolvedValue({
+      spaces: [space('s1', 'Проект', { itemCount: 5 }), space('s2', 'Пусто')],
+      items: [item('a', { title: 'Альфа', spaces: [{ id: 's1', name: 'Проект' }] }), item('n', { title: 'Свободный' })],
+      truncated: false,
+    });
+    const wrapper = mount(DashboardSpacesOverview);
+    await flushPromises();
+    expect(wrapper.find('[data-testid="sort-pill"]').exists()).toBe(false);
+    let nodes = treeViews[treeViews.length - 1]!.nodes;
+    expect(nodes.map((n: any) => [n.name, n.isBranch, n.count])).toEqual([['Проект', true, 5], ['Пусто', true, 0], ['Без Space', true, 1]]);
+    await nodes[0].loadChildren();
+    expect(spaceChildrenMock).toHaveBeenCalledWith('s1');
+    expect(nodes[2].children.map((n: any) => n.selectKey)).toEqual(['feed:n']);
+
+    await wrapper.setProps({ query: 'альфа' });
+    nodes = treeViews[treeViews.length - 1]!.nodes;
+    expect(nodes.map((n: any) => n.name)).toEqual(['Проект']);
+    expect(nodes[0].children.map((n: any) => n.name)).toEqual(['Альфа']);
+  });
+
+  it('selects a table row on click, opens it on double click and opens the menu on right click', async () => {
+    useExplorerLayoutPrefs().setViewMode('table');
+    overviewMock.mockResolvedValue({
+      spaces: [space('s1', 'Проект'), space('s2', 'Второй')],
+      items: [item('a', { spaces: [{ id: 's1', name: 'Проект' }, { id: 's2', name: 'Второй' }] })],
+      truncated: false,
+    });
+    const wrapper = mount(DashboardSpacesOverview);
+    await flushPromises();
+    expect(wrapper.find('[data-feed-group="s1"]').exists()).toBe(true);
+    const rows = () => wrapper.findAll('[data-row-key]');
+    await rows()[0]!.trigger('click');
+    expect(pushMock).not.toHaveBeenCalled();
+    // One object with a row in two groups is one selected object.
+    expect(wrapper.emitted('update:selectedKeys')!.slice(-1)[0]).toEqual([['feed:a']]);
+    await rows()[1]!.trigger('contextmenu');
+    expect(wrapper.find('[data-explorer-context-menu]').exists()).toBe(true);
+    await rows()[0]!.trigger('click', { ctrlKey: true });
+    expect(wrapper.emitted('update:selectedKeys')!.slice(-1)[0]).toEqual([[]]);
+    await rows()[0]!.trigger('dblclick');
+    expect(pushMock).toHaveBeenCalledWith('/open/a');
   });
 });

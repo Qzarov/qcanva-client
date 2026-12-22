@@ -1132,10 +1132,11 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     tableKeys = wrapper.findAll('[data-dashboard-view="folder"] [data-row-key]').map((el) => el.attributes('data-row-key'));
     expect(tableKeys).toEqual(['canvas:c-old', 'canvas:c-new']);
 
-    // #8.3: Album view keeps DashboardSortMenu and unified inline search filter toggle (no separate space filter button)
+    // #8.3: Album view keeps the unified inline search filter toggle (no separate space filter button)
     (wrapper.vm as any).selectDashboardSection({ kind: 'space', spaceId: 'alb-1' });
     await nextTick();
-    expect(headroom.find('[data-sort-menu-trigger]').exists()).toBe(true);
+    // A Space sorts with its own PrioritySortBar.
+    expect(headroom.find('[data-sort-menu-trigger]').exists()).toBe(false);
     expect(headroom.find('[data-testid="s2-filter-toggle"]').exists()).toBe(true);
     expect(headroom.find('[data-headroom-space-filter]').exists()).toBe(false);
     expect(headroom.find('[data-filter-menu-trigger]').exists()).toBe(false);
@@ -1703,9 +1704,9 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(wrapper.find('[data-headroom-space-count]').exists()).toBe(false);
     expect(wrapper.find('[data-headroom-space-menu]').exists()).toBe(false);
     expect(wrapper.find('[data-headroom-space-actions]').exists()).toBe(false);
-    expect(wrapper.get('[data-headroom-space-members]').text().trim()).toBe('Участников: 1');
+    expect(wrapper.get('[data-space-info-members]').text()).toContain('1');
     expect(wrapper.find('[data-headroom-space-share]').exists()).toBe(false);
-    await wrapper.get('[data-headroom-space-members]').trigger('click');
+    await wrapper.get('[data-space-info-members]').trigger('click');
     await flushPromises();
     expect(document.body.querySelector('[data-testid="unified-share-panel"]')).not.toBeNull();
     (wrapper.vm as any).onCloseUnifiedShare();

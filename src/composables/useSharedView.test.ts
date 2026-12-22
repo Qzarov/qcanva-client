@@ -103,7 +103,7 @@ describe('suppressedBadges / parseSharedView', () => {
     expect(parseSharedView('{oops')).toEqual(defaultSharedView());
     expect(parseSharedView(JSON.stringify({ sort: ['owner', 'nope'] })).sort).toEqual(['owner']);
     expect(parseSharedView(JSON.stringify({ filters: { types: ['canva'], albums: ['z'], owners: ['o1'] } })).filters).toEqual({
-      types: ['canva'], albums: ['z'], owners: ['o1'], roles: [],
+      types: ['canva'], albums: ['z'], owners: ['o1'], roles: [], dates: [], status: [],
     });
     expect(parseSharedView(JSON.stringify({ filters: { roles: ['editor', 'invalid'] } })).filters.roles).toEqual(['editor']);
   });

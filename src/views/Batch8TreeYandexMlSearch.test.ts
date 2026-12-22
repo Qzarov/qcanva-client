@@ -830,7 +830,8 @@ describe('Batch 8 Explorer: Tree Exclusive Highlight, Yandex Search Scope, Yande
     (dash.vm as any).selectDashboardSection({ kind: 'space', spaceId: 'alb-1' });
     await flushPromises();
     await nextTick();
-    expect(dash.find('[data-headroom-space-members]').exists()).toBe(true);
+    expect(dash.find('[data-headroom-space-members]').exists()).toBe(false);
+    expect(dash.find('[data-space-info-members]').exists()).toBe(true);
     expect(dash.find('[data-headroom-space-share]').exists()).toBe(false);
   });
 });
