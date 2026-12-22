@@ -6,7 +6,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:desktop": "VITE_QSPACE_STORAGE_CONTROL_ENABLED=1 vite",
     "build": "vue-tsc -b && vite build",
+    "build:desktop": "vue-tsc -b && VITE_QSPACE_STORAGE_CONTROL_ENABLED=1 vite build",
     "build:dev": "vue-tsc -b && vite build --mode dev",
     "deploy:dev": "bash scripts/deploy-dev.sh",
     "preview": "vite preview",
@@ -27,6 +29,7 @@
     "@capacitor/app": "^8.1.1",
     "@capacitor/core": "^8.6.3",
     "@lucide/vue": "^1.40.0",
+    "@tauri-apps/api": "2.13.0",
     "@tiptap/extension-code-block-lowlight": "2.27.2",
     "@tiptap/extension-collaboration": "^2.27.2",
     "@tiptap/extension-collaboration-cursor": "^2.26.2",

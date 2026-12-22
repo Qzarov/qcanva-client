@@ -9,7 +9,8 @@ import { useI18n } from '../composables/useI18n';
 const route = reactive({ query: {} as Record<string, string | undefined> });
 const replace = vi.fn((to: { query: Record<string, string | undefined> }) => { route.query = to.query; });
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ replace }) }));
-vi.mock('../api/client', () => ({
+vi.mock('../api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api/client')>()),
   getCurrentUser: vi.fn(() => ({ id: 'u1', name: 'Ada', email: 'ada@example.com' })),
   htmlDocuments: {
     settings: vi.fn().mockResolvedValue({ model: 'openai/gpt-4.1-mini', hasOpenRouterKey: true }),

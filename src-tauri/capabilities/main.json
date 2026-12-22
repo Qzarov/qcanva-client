@@ -14,6 +14,10 @@
     "allow-desktop-pick-folder",
     "allow-desktop-open-folder",
     "allow-desktop-autostart-get",
-    "allow-desktop-autostart-set"
+    "allow-desktop-autostart-set",
+    "allow-desktop-disk",
+    "allow-desktop-resume-confirmed",
+    "allow-desktop-restore-missing",
+    "allow-desktop-logout"
   ]
 }

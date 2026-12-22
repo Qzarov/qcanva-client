@@ -58,6 +58,7 @@ import { useToast } from '../../composables/useToast';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import { invalidateYandexFolderCache } from '../../composables/useYandexMediaCache';
 import { invalidateYandexMediaLibrary } from '../../composables/useYandexMediaLibrary';
+import DesktopStorageMenuItem from '../../desktop/DesktopStorageMenuItem.vue';
 
 export type GallerySection = 'library' | 'photos' | 'people' | 'favorites' | 'recent' | 'videos' | 'trash';
 
@@ -2416,6 +2417,8 @@ onBeforeUnmount(() => {
           <Pencil :size="14" aria-hidden="true" />
           <span>{{ t('rename') }}</span>
         </button>
+
+        <DesktopStorageMenuItem item-class="gs-ctx-item" :album-id="albumCtxMenu.album.id" @done="closeAlbumCtxMenu" />
 
         <div class="gs-ctx-sep" role="separator"></div>
 

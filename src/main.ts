@@ -4,6 +4,8 @@ import { Capacitor } from '@capacitor/core'
 import App from './App.vue'
 import router from './router'
 import { nativeStartRedirect } from './router/nativeStart'
+import { isDesktop } from './desktop/bridge'
+import { desktopStartRedirect } from './desktop/startRedirect'
 import { isAuthenticated } from './api/client'
 import './style.css'
 import './styles/z-layers.css'
@@ -27,6 +29,9 @@ const app = createApp(App)
 // Before app.use(router): the guard must see the app's first navigation to '/'.
 if (Capacitor.isNativePlatform()) {
   router.beforeEach((to) => nativeStartRedirect(to, isAuthenticated()))
+}
+if (isDesktop()) {
+  router.beforeEach((to) => desktopStartRedirect(to, isAuthenticated()))
 }
 app.use(router)
 app.mount('#app')
