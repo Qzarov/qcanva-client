@@ -1,14 +1,5 @@
 <template>
-  <UiModal
-    backdrop-class="drive-properties-backdrop"
-    :backdrop-attrs="{ 'data-properties-backdrop': '' }"
-    aria-labelledby="drive-properties-title"
-    :body-scroll="false"
-    :show-grabber="false"
-    class="drive-properties-dialog"
-    tabindex="-1"
-    @close="emit('close')"
-  >
+  <PropertiesShell>
     <div class="drive-properties-grabber" data-sheet-handle aria-hidden="true"></div>
     <div class="drive-properties-header" data-sheet-handle>
         <h2 id="drive-properties-title" class="drive-properties-title">
@@ -138,14 +129,17 @@
           </p>
         </div>
       </div>
-  </UiModal>
+  </PropertiesShell>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, defineComponent, h, onMounted, onUnmounted, ref, watch } from 'vue';
 import { Cloud, Download, HardDrive, Eraser, House, Laptop, Smartphone, TriangleAlert, X } from '@lucide/vue';
 import { driveApi, formatFileSize, hubHoldsCopy, type DriveDevice, type DriveFileMeta } from '../api/drive';
+import { COARSE_POINTER, LAYOUT, useMediaQuery } from '../composables/layoutMedia';
+import { registerBackHandler } from '../composables/useBackHandler';
 import { useI18n } from '../composables/useI18n';
+import { useSheetDragPhysics } from '../composables/useSheetDragPhysics';
 import { replicaPlaces, type ReplicaPlace } from './driveReplicaPlaces';
 import { phoneErrorText, phoneEvictText, phoneFetchText, usePhoneNode } from '../composables/usePhoneNode';
 import UiModal from './ui/UiModal.vue';
@@ -163,6 +157,118 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n();
 const contentEl = ref<HTMLElement | null>(null);
+const sheetEl = ref<HTMLElement | null>(null);
+
+const isDrawerViewport = useMediaQuery(LAYOUT.dashboardDrawer);
+const isCompactViewport = useMediaQuery(LAYOUT.canvasCompact);
+const isCoarsePointer = useMediaQuery(COARSE_POINTER);
+const isMobileSheet = computed(
+  () => isDrawerViewport.value || isCompactViewport.value || isCoarsePointer.value,
+);
+
+const sheetDrag = useSheetDragPhysics({
+  sheetEl,
+  scrollEl: contentEl,
+  handleSelector: '[data-sheet-handle], .drive-properties-grabber, .drive-properties-header',
+  enabled: isMobileSheet,
+  onClose: () => emit('close'),
+});
+
+const sheetStyle = computed<Record<string, string>>(() => {
+  if (!isMobileSheet.value) return {};
+  const dragStyle = sheetDrag.sheetStyle.value;
+  if (Object.keys(dragStyle).length > 0) return dragStyle;
+  return { transform: 'translate3d(0, 0px, 0)' };
+});
+
+let unregisterBack: (() => void) | null = null;
+watch(
+  isMobileSheet,
+  (active, _, onCleanup) => {
+    unregisterBack?.();
+    unregisterBack = null;
+    if (!active) {
+      sheetDrag.reset();
+      return;
+    }
+    const unregister = registerBackHandler(() => {
+      emit('close');
+      return true;
+    });
+    unregisterBack = unregister;
+    onCleanup(() => {
+      unregister();
+      if (unregisterBack === unregister) unregisterBack = null;
+    });
+  },
+  { immediate: true },
+);
+
+const PropertiesShell = defineComponent({
+  name: 'DrivePropertiesShell',
+  setup(_, { slots }) {
+    return () => {
+      if (isMobileSheet.value) {
+        return h(
+          'div',
+          {
+            class: ['ui-modal-backdrop', 'drive-properties-backdrop', 'drive-properties-sheet-backdrop', 'is-sheet-active'],
+            'data-properties-backdrop': '',
+            style: sheetDrag.backdropStyle.value,
+            onClick: (event: MouseEvent) => {
+              if (event.target === event.currentTarget) emit('close');
+            },
+          },
+          [
+            h(
+              'section',
+              {
+                ref: (el: unknown) => {
+                  sheetEl.value = el instanceof HTMLElement ? el : null;
+                },
+                class: [
+                  'ui-modal',
+                  'drive-properties-dialog',
+                  'drive-properties-sheet',
+                  { 'is-sheet-dragging': sheetDrag.isActive.value },
+                ],
+                style: sheetStyle.value,
+                'data-sheet-dragged': sheetDrag.hasDragged.value ? '' : undefined,
+                role: 'dialog',
+                'aria-modal': 'true',
+                'aria-labelledby': 'drive-properties-title',
+                tabindex: '-1',
+                onKeydown: (event: KeyboardEvent) => {
+                  if (event.key === 'Escape') {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    emit('close');
+                  }
+                },
+              },
+              slots.default?.(),
+            ),
+          ],
+        );
+      }
+
+      return h(
+        UiModal,
+        {
+          backdropClass: 'drive-properties-backdrop',
+          backdropAttrs: { 'data-properties-backdrop': '' },
+          ariaLabelledby: 'drive-properties-title',
+          bodyScroll: false,
+          showGrabber: false,
+          class: 'drive-properties-dialog',
+          tabindex: '-1',
+          onClose: () => emit('close'),
+        },
+        slots,
+      );
+    };
+  },
+});
 
 const loading = ref(true);
 const error = ref<string | null>(null);
@@ -264,6 +370,9 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown);
+  sheetDrag.reset();
+  unregisterBack?.();
+  unregisterBack = null;
 });
 
 const places = computed(() => {
@@ -554,29 +663,6 @@ function getReplicaStateText(rep: ReplicaPlace): string {
 .drive-properties-grabber {
   display: none;
 }
-
-@media (max-width: 640px) {
-  .drive-properties-grabber {
-    display: block;
-    width: 38px;
-    height: 4px;
-    border-radius: 999px;
-    background: var(--ui-modal-border, rgba(255, 255, 255, 0.24));
-    opacity: 0.78;
-    margin: 10px auto 2px;
-    flex-shrink: 0;
-  }
-
-  .drive-properties-header {
-    padding: 10px 14px 12px 18px;
-  }
-
-  .drive-properties-close-btn {
-    width: 44px;
-    height: 44px;
-    -webkit-tap-highlight-color: transparent;
-  }
-}
 </style>
 
 <style>
@@ -590,16 +676,147 @@ function getReplicaStateText(rep: ReplicaPlace): string {
   max-height: 82dvh;
 }
 
-@media (max-width: 640px) {
-  .ui-modal-backdrop.drive-properties-backdrop {
-    padding: 0;
-  }
+.ui-modal-backdrop.drive-properties-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--ui-modal-z-index, var(--z-modal, 1000));
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  background: var(--ui-modal-scrim, rgba(6, 10, 8, 0.62));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
 
-  .ui-modal-backdrop.drive-properties-backdrop .ui-modal.drive-properties-dialog {
-    width: 100%;
-    max-width: 100%;
-    max-height: 86dvh;
-    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
-  }
+.ui-modal-backdrop.drive-properties-sheet-backdrop .ui-modal.drive-properties-dialog.drive-properties-sheet {
+  position: relative;
+  z-index: 1;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 100vw;
+  max-height: 88dvh;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--ui-modal-border, rgba(255, 255, 255, 0.16));
+  border-bottom: 0;
+  border-left: 0;
+  border-right: 0;
+  border-radius: 24px 24px 0 0;
+  background: var(--ui-glass-tint), var(--ui-modal-surface, var(--ui-surface-solid));
+  box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.36);
+  color: var(--ui-text);
+  transform: translate3d(0, 0px, 0);
+  overscroll-behavior: contain;
+}
+
+.drive-properties-sheet .drive-properties-grabber {
+  display: block;
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--ui-modal-border, rgba(255, 255, 255, 0.28));
+  opacity: 0.85;
+  margin: 10px auto 4px;
+  flex-shrink: 0;
+  position: relative;
+  touch-action: none;
+}
+
+.drive-properties-sheet .drive-properties-grabber::after {
+  content: '';
+  position: absolute;
+  inset: -10px -48px;
+}
+
+.drive-properties-sheet .drive-properties-header {
+  padding: 6px 16px 12px 20px;
+  touch-action: none;
+}
+
+.drive-properties-sheet .drive-properties-title {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.drive-properties-sheet .drive-properties-close-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--ui-glass-btn-bg);
+  color: var(--ui-text);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.drive-properties-sheet .drive-properties-content {
+  padding: 14px 16px max(22px, env(safe-area-inset-bottom, 0px));
+  overscroll-behavior: contain;
+}
+
+.drive-properties-sheet .drive-properties-meta-grid {
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-border);
+  gap: 12px;
+}
+
+.drive-properties-sheet .drive-properties-meta-row {
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.drive-properties-sheet .drive-properties-meta-label {
+  font-size: 13px;
+}
+
+.drive-properties-sheet .drive-properties-meta-value {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.drive-properties-sheet .drive-properties-copies-heading {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ui-text-muted);
+  margin-bottom: 10px;
+}
+
+.drive-properties-sheet .drive-properties-replica-item {
+  padding: 14px 16px;
+  border-radius: 18px;
+  gap: 6px;
+}
+
+.drive-properties-sheet .drive-properties-replica-top {
+  font-size: 15px;
+}
+
+.drive-properties-sheet .drive-properties-replica-bottom {
+  font-size: 13px;
+}
+
+.drive-properties-sheet .drive-properties-keeper-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.drive-properties-sheet .drive-properties-phone-btn {
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  font-size: 15px;
+}
+
+.drive-properties-sheet .drive-properties-no-bytes {
+  padding: 14px 16px;
+  border-radius: 18px;
+  font-size: 15px;
 }
 </style>
