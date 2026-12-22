@@ -167,6 +167,8 @@
           </button>
         </div>
 
+        <NotificationBell class="headroom-bell-mobile" />
+
         <slot name="right" />
       </div>
       <div class="headroom-snow" data-winter-snowdrift="bottom" aria-hidden="true"></div>
@@ -230,6 +232,7 @@ import {
   type ExplorerViewMode,
 } from '../../composables/useExplorerLayoutPrefs';
 import WinterGarland from './WinterGarland.vue';
+import NotificationBell from '../notifications/NotificationBell.vue';
 import { useWinterTheme } from '../../composables/useWinterTheme';
 import { useI18n } from '../../composables/useI18n';
 import ActiveFiltersStrip, { formatScopeDisplayLabel, type ActiveFilterChip } from './ActiveFiltersStrip.vue';
@@ -525,5 +528,19 @@ defineExpose({
 
 .explorer-headroom-controls {
   margin-left: auto;
+}
+
+.headroom-bell-mobile {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .headroom-bell-mobile {
+    display: inline-flex;
+  }
+
+  .ws-header.is-mobile-search-expanded .headroom-bell-mobile {
+    display: none;
+  }
 }
 </style>

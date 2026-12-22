@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Monochrome white Q Space glyph for Android status bar notifications -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,3C7.03,3 3,7.03 3,12C3,16.97 7.03,21 12,21C13.86,21 15.58,20.44 17.01,19.47L19.29,21.75L20.71,20.34L18.43,18.06C19.99,16.46 21,14.34 21,12C21,7.03 16.97,3 12,3ZM12,18.5C8.41,18.5 5.5,15.59 5.5,12C5.5,8.41 8.41,5.5 12,5.5C15.59,5.5 18.5,8.41 18.5,12C18.5,13.66 17.87,15.17 16.84,16.32L14.95,14.43L13.54,15.84L15.32,17.62C14.35,18.18 13.21,18.5 12,18.5Z" />
+</vector>

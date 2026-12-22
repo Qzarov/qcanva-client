@@ -70,6 +70,7 @@
           <span>{{ t('sharedPageDownload') }}</span>
         </a>
 
+        <NotificationBell />
         <ThemeMenu />
       </div>
     </header>
@@ -540,6 +541,7 @@ import { formatFileSize } from '../api/drive';
 import { isMarkdownFile } from '../dashboard/thumb-kinds';
 import { renderMarkdownDocument } from '../documents/markdown-viewer';
 import ThemeMenu from '../components/ThemeMenu.vue';
+import NotificationBell from '../components/notifications/NotificationBell.vue';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useI18n } from '../composables/useI18n';
 import { buildResourceRoute as buildCanonicalResourceRoute } from '../navigation/resourceUrls';

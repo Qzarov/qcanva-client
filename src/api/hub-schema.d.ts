@@ -906,6 +906,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/contacts/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ContactsController_resolve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/contacts/suggestions": {
         parameters: {
             query?: never;
@@ -1724,6 +1740,23 @@ export interface paths {
             cookie?: never;
         };
         get: operations["DriveController_search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/drive/storage-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Per-folder and per-album byte distribution across hub and caller's devices. User JWT auth. */
+        get: operations["DriveController_storageMap"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2765,6 +2798,154 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["NotificationsController_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["NotificationsController_registerDevice"];
+        delete: operations["NotificationsController_unregisterDevice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["NotificationsController_readAll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Server-Sent Events stream for real-time notifications.
+         *     Accepts either `Authorization: Bearer <jwt>` or `?token=<jwt>` (for browser EventSource).
+         */
+        get: operations["NotificationsController_stream"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/telegram/link-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["NotificationsController_createTelegramLinkToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/telegram/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["NotificationsController_updateTelegramSettings"];
+        trace?: never;
+    };
+    "/api/notifications/telegram/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["NotificationsController_telegramWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/{id}/act": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["NotificationsController_act"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["NotificationsController_markRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/oauth/authorize": {
         parameters: {
             query?: never;
@@ -3456,6 +3637,22 @@ export interface paths {
         get: operations["SharesController_incoming"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/shares/incoming/respond": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["SharesController_respondIncoming"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4252,6 +4449,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/users/me/handle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["UsersHandleController_getMyHandle"];
+        put: operations["UsersHandleController_setMyHandle"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wishlists/public/{token}": {
         parameters: {
             query?: never;
@@ -4815,9 +5028,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ActNotificationDto: {
+            /** @enum {string} */
+            action: "accept" | "decline" | "approve_request" | "decline_request";
+            albumIds?: string[];
+            /** @enum {string} */
+            role?: "read" | "edit";
+        };
         AddShareGrantDto: {
-            /** Format: email */
-            email: string;
+            /**
+             * Format: email
+             * @description Recipient email (or @handle/@telegramUsername when notifications & handles flag is ON)
+             */
+            email?: string;
+            /** @description Recipient email, @handle, or @telegramUsername (when notifications & handles flag is ON) */
+            identifier?: string;
             /** @description Yandex Disk path when targetType=yandex_ref */
             path?: string;
             /** @enum {string} */
@@ -5138,6 +5363,8 @@ export interface components {
         };
         IncomingSharesResponseDto: {
             items: components["schemas"]["IncomingShareItemDto"][];
+            pendingCount?: number;
+            pendingItems?: components["schemas"]["IncomingShareItemDto"][];
             total: number;
             truncated: boolean;
         };
@@ -5183,7 +5410,10 @@ export interface components {
         MediaLookupDto: {
             paths: string[];
         };
-        MemberDto: Record<string, never>;
+        MemberDto: {
+            email: string;
+            identifier: string;
+        };
         MountAlbumsResponseDto: {
             albumIds: string[];
             inSharedWithMe: boolean;
@@ -5210,6 +5440,48 @@ export interface components {
         MoveFolderDto: Record<string, never>;
         MoveResourceDto: Record<string, never>;
         NoteDto: Record<string, never>;
+        NotificationActorDto: {
+            handle?: string | null;
+            /** Format: uuid */
+            id: string;
+            isContact: boolean;
+            name: string;
+            telegramUsername?: string | null;
+        };
+        NotificationItemDto: {
+            /** @enum {string} */
+            actionState: "pending" | "accepted" | "declined" | "info";
+            actor?: components["schemas"]["NotificationActorDto"] | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "share_invite" | "access_request_created" | "access_request_resolved";
+            payload: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            readAt?: string | null;
+            /** Format: uuid */
+            targetId?: string | null;
+            targetType?: string | null;
+            title: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        NotificationMutationResponseDto: {
+            notification: components["schemas"]["NotificationItemDto"];
+            unreadCount: number;
+        };
+        NotificationsListResponseDto: {
+            items: components["schemas"]["NotificationItemDto"][];
+            unreadCount: number;
+        };
+        NotificationsReadAllResponseDto: {
+            unreadCount: number;
+            updated: number;
+        };
         OpenRecentResourceDto: Record<string, never>;
         OutgoingShareItemDto: {
             authRequired: boolean;
@@ -5259,7 +5531,20 @@ export interface components {
             items: components["schemas"]["OutgoingShareItemDto"][];
         };
         PathDto: Record<string, never>;
+        PushDeviceResponseDto: {
+            deviceLabel?: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            platform: "android" | "ios" | "web";
+        };
         RegisterDto: Record<string, never>;
+        RegisterPushDeviceDto: {
+            deviceLabel?: string | null;
+            /** @enum {string} */
+            platform: "android" | "ios" | "web";
+            token: string;
+        };
         RenameDto: Record<string, never>;
         ReorderFoldersDto: Record<string, never>;
         ReplaceTextDocumentContentDto: Record<string, never>;
@@ -5308,6 +5593,24 @@ export interface components {
             userId: string;
         };
         ResourcePasswordLoginDto: Record<string, never>;
+        RespondIncomingShareDto: {
+            /** @enum {string} */
+            action: "accept" | "decline";
+            albumIds?: string[];
+            /** Format: uuid */
+            targetId: string;
+            /** @enum {string} */
+            targetType: "file" | "folder" | "canvas" | "text-document" | "html-document" | "interactive-template" | "space" | "yandex_ref";
+        };
+        RespondIncomingShareResponseDto: {
+            /** @enum {string} */
+            acceptanceStatus: "accepted" | "declined";
+            albumIds: string[];
+            inSharedWithMe: boolean;
+            /** Format: uuid */
+            mountId?: string | null;
+            ok: boolean;
+        };
         RestoreDto: Record<string, never>;
         RestoreSheetSetupDto: Record<string, never>;
         RevokeDto: Record<string, never>;
@@ -5331,11 +5634,13 @@ export interface components {
         ShareFolderDto: Record<string, never>;
         ShareGrantItemDto: {
             createdAt: string;
-            email: string;
+            email?: string | null;
+            handle?: string | null;
             id: string;
             name?: string | null;
             /** @enum {string} */
             role: "viewer" | "contributor" | "editor";
+            telegramUsername?: string | null;
             userId: string;
         };
         ShareInteractiveTemplateDto: Record<string, never>;
@@ -5422,6 +5727,17 @@ export interface components {
             enabled: boolean;
             redirectUri: string;
         };
+        TelegramLinkTokenResponseDto: {
+            botUsername?: string | null;
+            deepLink?: string | null;
+            /** Format: date-time */
+            expiresAt: string;
+            startToken: string;
+        };
+        TelegramSettingsResponseDto: {
+            enabled: boolean;
+            linked: boolean;
+        };
         TelegramStatusDto: {
             linked: boolean;
         };
@@ -5505,6 +5821,11 @@ export interface components {
         UnlockShareDto: {
             password: string;
         };
+        UnregisterPushDeviceDto: {
+            /** @enum {string} */
+            platform: "android" | "ios" | "web";
+            token: string;
+        };
         UpdateCanvasDto: Record<string, never>;
         UpdateDocumentDto: Record<string, never>;
         UpdateHistoryAccessDto: Record<string, never>;
@@ -5545,7 +5866,18 @@ export interface components {
             name: string;
         };
         UpdateTagDto: Record<string, never>;
+        UpdateTelegramSettingsDto: {
+            enabled: boolean;
+            unlink: boolean;
+        };
         UpdateTextDocumentDto: Record<string, never>;
+        UpdateUserHandleDto: {
+            /**
+             * @description Q Space @handle (3-32 chars [a-z0-9_]), or null to clear
+             * @example alice_dev
+             */
+            handle: string | null;
+        };
         UpdateWishlistItemDto: Record<string, never>;
         UpsertAiProviderDto: {
             /** @description API key (encrypted at rest; omitted to keep existing key, empty/null to clear) */
@@ -5589,6 +5921,7 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             email: string;
+            handle: string | null;
             htmlDocumentPermissions: components["schemas"]["HtmlDocumentPermission"][];
             id: string;
             /** Format: date-time */
@@ -5600,8 +5933,16 @@ export interface components {
             resourceFolders: components["schemas"]["ResourceFolder"][];
             /** @enum {string} */
             role: "user" | "admin" | "superadmin";
+            telegramBotNotifications: boolean;
+            telegramUsername: string | null;
             textDocumentPermissions: components["schemas"]["TextDocumentPermission"][];
             textDocuments: components["schemas"]["TextDocument"][];
+        };
+        UserHandleDto: {
+            handle?: string | null;
+            telegramBotLinked: boolean;
+            telegramBotNotifications: boolean;
+            telegramUsername?: string | null;
         };
         UserRecentResource: {
             /** Format: date-time */
@@ -7365,10 +7706,14 @@ export interface operations {
                         contacts: {
                             /** Format: date-time */
                             createdAt: string;
-                            email: string;
+                            email: string | null;
+                            handle: string | null;
                             /** Format: uuid */
                             id: string;
                             name: string | null;
+                            telegramUsername: string | null;
+                            /** Format: uuid */
+                            userId: string | null;
                             userName: string | null;
                         }[];
                     };
@@ -7387,7 +7732,11 @@ export interface operations {
             content: {
                 "application/json": {
                     email: string;
-                    name?: string | null;
+                    /** @description Email, @handle, or @telegramUsername (when notifications & handles flag is ON) */
+                    identifier: string;
+                    name: string | null;
+                    /** Format: uuid */
+                    userId: string;
                 };
             };
         };
@@ -7401,12 +7750,43 @@ export interface operations {
                         contacts: {
                             /** Format: date-time */
                             createdAt: string;
-                            email: string;
+                            email: string | null;
+                            handle: string | null;
                             /** Format: uuid */
                             id: string;
                             name: string | null;
+                            telegramUsername: string | null;
+                            /** Format: uuid */
+                            userId: string | null;
                             userName: string | null;
                         }[];
+                    };
+                };
+            };
+        };
+    };
+    ContactsController_resolve: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        handle: string | null;
+                        name: string;
+                        telegramUsername: string | null;
+                        /** Format: uuid */
+                        userId: string;
                     };
                 };
             };
@@ -7428,8 +7808,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         suggestions: {
-                            email: string;
+                            email: string | null;
+                            handle: string | null;
                             reasons: ("shared-by-me" | "shared-with-me")[];
+                            telegramUsername: string | null;
+                            /** Format: uuid */
+                            userId: string;
                             userName: string;
                         }[];
                     };
@@ -7448,6 +7832,8 @@ export interface operations {
             content: {
                 "application/json": {
                     email: string;
+                    /** Format: uuid */
+                    userId: string;
                 };
             };
         };
@@ -7461,10 +7847,14 @@ export interface operations {
                         contacts: {
                             /** Format: date-time */
                             createdAt: string;
-                            email: string;
+                            email: string | null;
+                            handle: string | null;
                             /** Format: uuid */
                             id: string;
                             name: string | null;
+                            telegramUsername: string | null;
+                            /** Format: uuid */
+                            userId: string | null;
                             userName: string | null;
                         }[];
                     };
@@ -7483,6 +7873,8 @@ export interface operations {
             content: {
                 "application/json": {
                     email: string;
+                    /** Format: uuid */
+                    userId: string;
                 };
             };
         };
@@ -7494,8 +7886,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         suggestions: {
-                            email: string;
+                            email: string | null;
+                            handle: string | null;
                             reasons: ("shared-by-me" | "shared-with-me")[];
+                            telegramUsername: string | null;
+                            /** Format: uuid */
+                            userId: string;
                             userName: string;
                         }[];
                     };
@@ -7523,10 +7919,14 @@ export interface operations {
                         contacts: {
                             /** Format: date-time */
                             createdAt: string;
-                            email: string;
+                            email: string | null;
+                            handle: string | null;
                             /** Format: uuid */
                             id: string;
                             name: string | null;
+                            telegramUsername: string | null;
+                            /** Format: uuid */
+                            userId: string | null;
                             userName: string | null;
                         }[];
                     };
@@ -7561,10 +7961,14 @@ export interface operations {
                         contacts: {
                             /** Format: date-time */
                             createdAt: string;
-                            email: string;
+                            email: string | null;
+                            handle: string | null;
                             /** Format: uuid */
                             id: string;
                             name: string | null;
+                            telegramUsername: string | null;
+                            /** Format: uuid */
+                            userId: string | null;
                             userName: string | null;
                         }[];
                     };
@@ -9357,6 +9761,14 @@ export interface operations {
                                 bytes: number;
                                 files: number;
                             };
+                            /** @description Part of nowhere: files whose only known copy is on a signed-out computer */
+                            onSignedOutDevices: {
+                                bytes: number;
+                                files: number;
+                                kind: string;
+                                name: string;
+                                nodeId: string;
+                            }[];
                         };
                         onHub: {
                             bytes: number;
@@ -9498,6 +9910,59 @@ export interface operations {
                             videoRendition: boolean;
                         }[];
                         nextCursor: string | null;
+                    };
+                };
+            };
+        };
+    };
+    DriveController_storageMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        albums: {
+                            albumId: string;
+                            bytes: number;
+                            devices: {
+                                bytes: number;
+                                files: number;
+                                nodeId: string;
+                                onlyHereFiles: number;
+                            }[];
+                            files: number;
+                            name: string;
+                            onHubBytes: number;
+                            onHubFiles: number;
+                            ownerName: string | null;
+                            singleCopyFiles: number;
+                            unsafeFiles: number;
+                        }[];
+                        folders: {
+                            bytes: number;
+                            devices: {
+                                bytes: number;
+                                files: number;
+                                nodeId: string;
+                                onlyHereFiles: number;
+                            }[];
+                            files: number;
+                            folderId: string | null;
+                            name: string | null;
+                            onHubBytes: number;
+                            onHubFiles: number;
+                            singleCopyFiles: number;
+                            unsafeFiles: number;
+                        }[];
                     };
                 };
             };
@@ -11892,6 +12357,225 @@ export interface operations {
             };
         };
     };
+    NotificationsController_list: {
+        parameters: {
+            query?: {
+                unreadOnly?: boolean;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationsListResponseDto"];
+                };
+            };
+        };
+    };
+    NotificationsController_registerDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegisterPushDeviceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushDeviceResponseDto"];
+                };
+            };
+        };
+    };
+    NotificationsController_unregisterDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnregisterPushDeviceDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+        };
+    };
+    NotificationsController_readAll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationsReadAllResponseDto"];
+                };
+            };
+        };
+    };
+    NotificationsController_stream: {
+        parameters: {
+            query?: {
+                /** @description JWT bearer token for browser EventSource connections */
+                token?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SSE stream emitting snapshot, notification, and notification.updated events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    NotificationsController_createTelegramLinkToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramLinkTokenResponseDto"];
+                };
+            };
+        };
+    };
+    NotificationsController_updateTelegramSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTelegramSettingsDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramSettingsResponseDto"];
+                };
+            };
+        };
+    };
+    NotificationsController_telegramWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+        };
+    };
+    NotificationsController_act: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActNotificationDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationMutationResponseDto"];
+                };
+            };
+        };
+    };
+    NotificationsController_markRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationMutationResponseDto"];
+                };
+            };
+        };
+    };
     OAuthController_authorize: {
         parameters: {
             query: {
@@ -13319,6 +14003,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IncomingSharesResponseDto"];
+                };
+            };
+        };
+    };
+    SharesController_respondIncoming: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RespondIncomingShareDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RespondIncomingShareResponseDto"];
                 };
             };
         };
@@ -14835,6 +15542,48 @@ export interface operations {
                 };
                 content: {
                     "image/png": string;
+                };
+            };
+        };
+    };
+    UsersHandleController_getMyHandle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserHandleDto"];
+                };
+            };
+        };
+    };
+    UsersHandleController_setMyHandle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUserHandleDto"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserHandleDto"];
                 };
             };
         };

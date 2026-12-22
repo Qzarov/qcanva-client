@@ -203,18 +203,23 @@ export type DriveSafetyDevice = Refine<
  * "Are my files safe?" (GET /drive/safety, needs the hub with the safety summary).
  * `notOnHub` includes `nowhere`: files with no live copy anywhere.
  */
-export type DriveSafety = Refine<
-  HubResponse<'/api/drive/safety', 'get'>,
+export type DriveSafety = Override<
+  Refine<
+    HubResponse<'/api/drive/safety', 'get'>,
+    {
+      onHub: DriveSafetyCount;
+      uploading: DriveSafetyCount;
+    }
+  >,
   {
-    onHub: DriveSafetyCount;
     notOnHub: Refine<
       HubResponse<'/api/drive/safety', 'get'>['notOnHub'],
       {
         devices: DriveSafetyDevice[];
         nowhere: DriveSafetyCount;
+        onSignedOutDevices?: HubResponse<'/api/drive/safety', 'get'>['notOnHub']['onSignedOutDevices'];
       }
-    >;
-    uploading: DriveSafetyCount;
+    >; // расходится со схемой хаба: onSignedOutDevices опционально для совместимости со старыми хабами
   }
 >;
 

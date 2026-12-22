@@ -40,14 +40,14 @@
     <section v-else-if="tab === 'saved'" class="contacts-panel" role="tabpanel" data-contacts-saved>
       <form v-if="adding" class="contacts-form" data-contact-form @submit.prevent="add" @keydown.esc="closeForm">
         <label class="contacts-field">
-          <span>{{ t('contactEmail') }}</span>
+          <span>{{ handlesEnabled ? t('contactIdentifierLabel') : t('contactEmail') }}</span>
           <input
             ref="emailInput"
             v-model.trim="email"
-            type="email"
+            :type="handlesEnabled ? 'text' : 'email'"
             class="dashboard-modal-input"
-            autocomplete="email"
-            :placeholder="t('contactEmailPlaceholder')"
+            :autocomplete="handlesEnabled ? 'off' : 'email'"
+            :placeholder="handlesEnabled ? t('contactIdentifierPlaceholder') : t('contactEmailPlaceholder')"
             :disabled="busy"
             data-contact-email
             @input="formError = ''"
@@ -74,17 +74,17 @@
 
       <p v-if="!items.length" class="contacts-note" data-contacts-empty>{{ t('contactsEmpty') }}</p>
       <ul v-else class="contacts-grid">
-        <li v-for="contact in items" :key="contact.id" class="contacts-card-item" :class="{ 'contacts-card-item--editing': editingId === contact.id }" :data-contact-row="contact.email">
+        <li v-for="contact in items" :key="contact.id" class="contacts-card-item" :class="{ 'contacts-card-item--editing': editingId === contact.id }" :data-contact-row="contactRowKey(contact)">
           <!-- Editing turns the card itself into the form: address and label, cancel and save. -->
           <form v-if="editingId === contact.id" class="contacts-edit" data-contact-edit-form @submit.prevent="saveEdit(contact)" @keydown.esc="cancelEdit">
             <input
               ref="editEmailInput"
               v-model.trim="editEmail"
-              type="email"
+              :type="handlesEnabled ? 'text' : 'email'"
               class="dashboard-modal-input"
-              autocomplete="email"
-              :aria-label="t('contactEmail')"
-              :placeholder="t('contactEmailPlaceholder')"
+              :autocomplete="handlesEnabled ? 'off' : 'email'"
+              :aria-label="handlesEnabled ? t('contactIdentifierLabel') : t('contactEmail')"
+              :placeholder="handlesEnabled ? t('contactIdentifierPlaceholder') : t('contactEmailPlaceholder')"
               :disabled="busy"
               data-contact-edit-email
               @input="editError = ''"
@@ -101,14 +101,14 @@
             <p v-if="editError" class="contacts-form-error" role="alert" data-contact-edit-error>{{ editError }}</p>
             <div class="contacts-card-actions">
               <button type="button" class="btn-ghost btn-sm" :disabled="busy" data-contact-edit-cancel @click="cancelEdit">{{ t('cancel') }}</button>
-              <button type="submit" class="btn-primary btn-sm" :disabled="busy || !editEmail" data-contact-edit-save>{{ t('save') }}</button>
+              <button type="submit" class="btn-primary btn-sm" :disabled="busy || (!editEmail && !handlesEnabled)" data-contact-edit-save>{{ t('save') }}</button>
             </div>
           </form>
           <template v-else>
             <span class="contacts-avatar" aria-hidden="true">{{ initial(label(contact)) }}</span>
             <div class="contacts-who">
               <span class="contacts-label" :title="label(contact)">{{ label(contact) }}</span>
-              <span v-if="label(contact) !== contact.email" class="contacts-sub" :title="contact.email">{{ contact.email }}</span>
+              <span v-if="contactSub(contact)" class="contacts-sub" :title="contactSub(contact) ?? ''">{{ contactSub(contact) }}</span>
             </div>
             <div class="contacts-icon-actions">
               <button type="button" class="btn-ghost contacts-icon-btn" :aria-label="t('contactEditTitle')" :title="t('contactEditTitle')" data-contact-edit :disabled="busy" @click="startEdit(contact)">
@@ -127,11 +127,11 @@
       <p class="contacts-note">{{ t('contactsSuggestedLead') }}</p>
       <p v-if="!suggestions.length" class="contacts-note" data-contacts-suggested-empty>{{ t('contactsSuggestedEmpty') }}</p>
       <ul v-else class="contacts-grid">
-        <li v-for="item in suggestions" :key="item.email" class="contacts-card-item contacts-card-item--suggested" :data-contact-suggestion="item.email">
-          <span class="contacts-avatar" aria-hidden="true">{{ initial(item.userName || item.email) }}</span>
+        <li v-for="item in suggestions" :key="suggestionKey(item)" class="contacts-card-item contacts-card-item--suggested" :data-contact-suggestion="suggestionKey(item)">
+          <span class="contacts-avatar" aria-hidden="true">{{ initial(suggestionLabel(item)) }}</span>
           <div class="contacts-who">
-            <span class="contacts-label" :title="item.userName || item.email">{{ item.userName || item.email }}</span>
-            <span v-if="item.userName" class="contacts-sub" :title="item.email">{{ item.email }}</span>
+            <span class="contacts-label" :title="suggestionLabel(item)">{{ suggestionLabel(item) }}</span>
+            <span v-if="suggestionSub(item)" class="contacts-sub" :title="suggestionSub(item) ?? ''">{{ suggestionSub(item) }}</span>
             <span class="contacts-sub">{{ reasonText(item.reasons) }}</span>
           </div>
           <div class="contacts-card-actions">
@@ -145,7 +145,7 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue';
+import { computed, nextTick, onMounted, ref } from 'vue';
 import { Pencil, Plus, Trash2 } from '@lucide/vue';
 import {
   ApiError,
@@ -157,11 +157,19 @@ import {
 import { alertFailure, confirmDelete } from '../../composables/appDialog';
 import { useToast } from '../../composables/useToast';
 import { useI18n } from '../../composables/useI18n';
+import {
+  formatDisplayName,
+  formatIdentitySubtitle,
+  preferredShareIdentifier,
+  visibleEmail,
+} from '../../notifications/handleDisplay';
+import { isNotificationsAndHandlesEnabled } from '../../notifications/notificationsFlag';
 
 type TabKey = 'saved' | 'suggested';
 
 const { t } = useI18n();
 const { show: showToast } = useToast();
+const handlesEnabled = computed(() => isNotificationsAndHandlesEnabled());
 
 const TABS: { key: TabKey; label: Parameters<typeof t>[0] }[] = [
   { key: 'saved', label: 'contactsSaved' },
@@ -181,7 +189,30 @@ const formError = ref('');
 const emailInput = ref<HTMLInputElement | null>(null);
 
 const count = (key: TabKey) => (key === 'saved' ? items.value.length : suggestions.value.length);
-const label = (contact: ContactView) => contact.name || contact.userName || contact.email;
+const label = (contact: ContactView) => {
+  if (!handlesEnabled.value) return contact.name || contact.userName || visibleEmail(contact.email) || preferredShareIdentifier(contact) || contact.id;
+  return formatDisplayName(contact, contact.id);
+};
+const contactSub = (contact: ContactView): string | null => {
+  if (!handlesEnabled.value) {
+    const mail = visibleEmail(contact.email);
+    return mail && label(contact) !== mail ? mail : null;
+  }
+  return formatIdentitySubtitle(contact, label(contact));
+};
+const contactRowKey = (contact: ContactView) => visibleEmail(contact.email) || preferredShareIdentifier(contact) || contact.id;
+const suggestionKey = (item: ContactSuggestion) => visibleEmail(item.email) || preferredShareIdentifier(item) || item.userId || item.userName;
+const suggestionLabel = (item: ContactSuggestion) => {
+  if (!handlesEnabled.value) return item.userName || visibleEmail(item.email) || preferredShareIdentifier(item) || '';
+  return formatDisplayName(item, item.userId ?? '');
+};
+const suggestionSub = (item: ContactSuggestion): string | null => {
+  if (!handlesEnabled.value) {
+    const mail = visibleEmail(item.email);
+    return item.userName && mail ? mail : null;
+  }
+  return formatIdentitySubtitle(item, suggestionLabel(item));
+};
 const initial = (text: string) => text.trim().charAt(0).toUpperCase() || '?';
 const reasonText = (reasons: ContactSuggestionReason[]) =>
   reasons
@@ -193,6 +224,7 @@ const ERROR_TEXT: Record<string, Parameters<typeof t>[0]> = {
   contact_exists: 'contactExists',
   invalid_email: 'contactInvalidEmail',
   own_email: 'contactOwnEmail',
+  user_not_found: 'contactNotFound',
 };
 
 async function load() {
@@ -230,9 +262,18 @@ async function add() {
   busy.value = true;
   formError.value = '';
   try {
-    items.value = (await contactsApi.create({ email: email.value, name: name.value || null })).contacts;
+    const payload = handlesEnabled.value
+      ? { identifier: email.value, name: name.value || null }
+      : { email: email.value, name: name.value || null };
+    items.value = (await contactsApi.create(payload)).contacts;
     const added = email.value.toLowerCase();
-    suggestions.value = suggestions.value.filter((item) => item.email !== added);
+    const addedBare = added.replace(/^@+/, '');
+    suggestions.value = suggestions.value.filter(
+      (item) =>
+        (item.email ?? '').toLowerCase() !== added &&
+        (item.handle ?? '').toLowerCase() !== addedBare &&
+        (item.telegramUsername ?? '').toLowerCase() !== addedBare,
+    );
     closeForm();
     showToast(t('contactAdded'), 'success');
   } catch (error) {
@@ -248,8 +289,11 @@ async function accept(item: ContactSuggestion) {
   if (busy.value) return;
   busy.value = true;
   try {
-    items.value = (await contactsApi.accept(item.email)).contacts;
-    suggestions.value = suggestions.value.filter((other) => other.email !== item.email);
+    const target = handlesEnabled.value
+      ? { userId: item.userId ?? undefined, email: visibleEmail(item.email) ?? undefined }
+      : (item.email ?? '');
+    items.value = (await contactsApi.accept(target)).contacts;
+    suggestions.value = suggestions.value.filter((other) => suggestionKey(other) !== suggestionKey(item));
     showToast(t('contactAdded'), 'success');
   } catch (error) {
     await alertFailure('contactAddFailed', error);
@@ -262,7 +306,10 @@ async function dismiss(item: ContactSuggestion) {
   if (busy.value) return;
   busy.value = true;
   try {
-    suggestions.value = (await contactsApi.dismiss(item.email)).suggestions;
+    const target = handlesEnabled.value
+      ? { userId: item.userId ?? undefined, email: visibleEmail(item.email) ?? undefined }
+      : (item.email ?? '');
+    suggestions.value = (await contactsApi.dismiss(target)).suggestions;
   } catch (error) {
     await alertFailure('contactDismissFailed', error);
   } finally {
@@ -279,7 +326,9 @@ const editEmailInput = ref<HTMLInputElement[] | HTMLInputElement | null>(null);
 async function startEdit(contact: ContactView) {
   if (busy.value) return;
   editingId.value = contact.id;
-  editEmail.value = contact.email;
+  editEmail.value = handlesEnabled.value
+    ? (visibleEmail(contact.email) ?? preferredShareIdentifier(contact))
+    : (contact.email ?? '');
   editName.value = contact.name ?? '';
   editError.value = '';
   await nextTick();
@@ -293,18 +342,24 @@ function cancelEdit() {
 }
 
 async function saveEdit(contact: ContactView) {
-  if (busy.value || !editEmail.value) return;
-  const email = editEmail.value.toLowerCase();
-  const name = editName.value || null;
-  if (email === contact.email && name === (contact.name || null)) {
+  if (busy.value || (!editEmail.value && !handlesEnabled.value)) return;
+  const emailVal = editEmail.value.toLowerCase();
+  const nameVal = editName.value || null;
+  const currentAddr = handlesEnabled.value
+    ? (visibleEmail(contact.email) ?? preferredShareIdentifier(contact)).toLowerCase()
+    : (contact.email ?? '').toLowerCase();
+  if (emailVal === currentAddr && nameVal === (contact.name || null)) {
     cancelEdit();
     return;
   }
   busy.value = true;
   editError.value = '';
   try {
-    items.value = (await contactsApi.update(contact.id, { email, name })).contacts;
-    suggestions.value = suggestions.value.filter((item) => item.email !== email);
+    const patch = handlesEnabled.value
+      ? { ...(emailVal && emailVal !== currentAddr ? { identifier: editEmail.value } : {}), name: nameVal }
+      : { email: emailVal, name: nameVal };
+    items.value = (await contactsApi.update(contact.id, patch)).contacts;
+    suggestions.value = suggestions.value.filter((item) => (item.email ?? '').toLowerCase() !== emailVal);
     cancelEdit();
     showToast(t('contactUpdated'), 'success');
   } catch (error) {

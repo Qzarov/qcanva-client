@@ -516,7 +516,7 @@
                         <ContactEmailInput
                           id="usp-grant-email"
                           v-model.trim="grantEmail"
-                          :placeholder="t('email')"
+                          :placeholder="handlesEnabled ? t('shareIdentifierPlaceholder') : t('email')"
                           :exclude="excludedEmails"
                           data-testid="usp-grant-email"
                         />
@@ -556,8 +556,14 @@
                     <ul v-else class="usp-grants-list" data-testid="usp-grants-list">
                       <li v-for="grant in state.grants" :key="grant.userId" class="usp-grant-item" :data-grant-user="grant.userId">
                         <div class="usp-grant-who">
-                          <span class="usp-grant-name">{{ grant.name || grant.email }}</span>
-                          <span v-if="grant.name" class="usp-grant-email">{{ grant.email }}</span>
+                          <AuthorContactPopover
+                            v-if="handlesEnabled"
+                            :person="grantPerson(grant)"
+                            :in-modal="true"
+                            class="usp-grant-name"
+                          />
+                          <span v-else class="usp-grant-name">{{ grant.name || visibleEmail(grant.email) || grant.userId }}</span>
+                          <span v-if="grantSubtitle(grant)" class="usp-grant-email">{{ grantSubtitle(grant) }}</span>
                         </div>
                         <select
                           v-if="state.capabilities.grantRoles.length > 1"
@@ -733,6 +739,9 @@ import { useI18n } from '../composables/useI18n';
 import { buildDirectResourceUrl, formatCompactShareUrl } from '../sharing/directUrl';
 import { slugFormatIsValid } from '../sharing/slug';
 import ContactEmailInput from './ContactEmailInput.vue';
+import AuthorContactPopover, { type AuthorContactPerson } from './sharing/AuthorContactPopover.vue';
+import { formatDisplayName, formatIdentitySubtitle, normalizeHandleTag, visibleEmail } from '../notifications/handleDisplay';
+import { isNotificationsAndHandlesEnabled } from '../notifications/notificationsFlag';
 
 export type UnifiedShareCloseSummary = {
   hasLink: boolean;
@@ -900,7 +909,34 @@ const formattedExpiry = computed(() => {
   }
 });
 
-const excludedEmails = computed(() => (state.value?.grants ?? []).map((g) => g.email).filter(Boolean));
+const handlesEnabled = computed(() => isNotificationsAndHandlesEnabled());
+
+const excludedEmails = computed(() => {
+  const excluded: string[] = [];
+  for (const g of state.value?.grants ?? []) {
+    if (g.email) excluded.push(g.email);
+    const h = normalizeHandleTag(g.handle);
+    if (h) excluded.push(h);
+    const tg = normalizeHandleTag(g.telegramUsername);
+    if (tg) excluded.push(tg);
+  }
+  return excluded;
+});
+
+function grantPerson(grant: ShareStateDto['grants'][number]): AuthorContactPerson {
+  return {
+    id: grant.userId,
+    name: formatDisplayName(grant, ''),
+    email: grant.email ?? null,
+    handle: grant.handle ?? null,
+    telegramUsername: grant.telegramUsername ?? null,
+  };
+}
+
+function grantSubtitle(grant: ShareStateDto['grants'][number]): string | null {
+  if (!handlesEnabled.value) return grant.name ? visibleEmail(grant.email) : null;
+  return formatIdentitySubtitle(grant, formatDisplayName(grant, ''));
+}
 
 function roleLabel(role: ShareGrantRole | ShareLinkRole): string {
   if (role === 'editor') return t('shareRoleEditor');
@@ -1167,12 +1203,13 @@ async function reissueCurrentLink() {
 }
 
 async function inviteGrant() {
-  const email = grantEmail.value.trim();
-  if (!email || !state.value) return;
+  const raw = grantEmail.value.trim();
+  if (!raw || !state.value) return;
   await runMutation(async () => {
+    const isHandleInput = handlesEnabled.value && (raw.startsWith('@') || !raw.includes('@'));
     const created = await sharesApi.addGrant({
       ...currentTargetPayload(),
-      email,
+      ...(isHandleInput ? { identifier: raw } : { email: raw }),
       role: grantRole.value,
     });
     if (state.value) {
