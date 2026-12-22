@@ -126,7 +126,7 @@ describe('StorageControl', () => {
     expect(w.find('[data-col="pc"] [data-this-device-status]').text()).toBe('На связи');
     expect(w.find('[data-col="home"] [data-this-device-status]').exists()).toBe(false);
     const text = w.text();
-    // «Соты» is the name of the view switch since the hive view; the rest stays out until P5b.
+    // An old hub (no `features`) shows none of the P5b features: they appear only by the hub's flags (HubRuleSwitch.test.ts).
     for (const struck of ['Перенести', 'Освободить место', 'Не хранить на Q Hub', 'Доступно мне', 'Переименовать']) {
       expect(text).not.toContain(struck);
     }

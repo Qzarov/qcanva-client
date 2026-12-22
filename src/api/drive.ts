@@ -177,6 +177,8 @@ export interface DriveNodeCapabilities {
   mediaPrep?: boolean;
   transcode?: boolean;
   mlCompute?: boolean;
+  /** P5b: the service can prove a copy to the hub (spec 6.1). A name guessed from the spec; confirm with the service in Task 24. Missing = an old service. */
+  hubProof?: boolean;
 }
 
 type GeneratedDevice = ItemOf<HubResponse<'/api/drive/devices', 'get'>['nodes']>;

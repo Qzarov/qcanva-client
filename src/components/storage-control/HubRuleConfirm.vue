@@ -1,0 +1,59 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref } from 'vue';
+import UiModal from '../ui/UiModal.vue';
+import { useI18n } from '../../composables/useI18n';
+import type { DriveHubRulePreview } from '../../api/drive';
+import { formatBytes } from '../../utils/deviceStatus';
+
+/** The second step of the switch: names the folder and the sizes, then asks. Cancel has the focus. */
+const props = defineProps<{
+  /** The folder's name. */
+  folder: string;
+  /** What the person is switching to: off Q Hub (`device_only`) or back to keeping there. */
+  mode: 'keep' | 'device_only';
+  allowSingleCopy: boolean;
+  preview: DriveHubRulePreview | null;
+  /** Size of the folder, for the way back. */
+  bytes: number;
+}>();
+const emit = defineEmits<{ cancel: []; go: [] }>();
+
+const { t } = useI18n();
+const cancelBtn = ref<HTMLButtonElement | null>(null);
+const off = computed(() => props.mode === 'device_only');
+const title = computed(() => t(off.value ? 'qcHubConfirmOffTitle' : 'qcHubConfirmKeepTitle'));
+const text = computed(() => (off.value
+  ? t('qcHubConfirmOff').replace('{row}', props.folder).replace('{size}', formatBytes(props.preview?.readyBytes ?? 0))
+  : t('qcHubConfirmKeep').replace('{row}', props.folder).replace('{size}', formatBytes(props.bytes))));
+const waiting = computed(() => (off.value && props.preview && props.preview.waitingFiles > 0
+  ? t('qcHubConfirmWaiting').replace('{n}', String(props.preview.waitingFiles))
+  : ''));
+
+onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.value?.focus()); });
+</script>
+
+<template>
+  <UiModal :label="title" @close="emit('cancel')">
+    <div class="dlg" data-hub-confirm :data-hub-confirm-mode="mode">
+      <h2 class="dlg-h">{{ title }}</h2>
+      <p class="dlg-t" data-hub-confirm-text>{{ text }}</p>
+      <p v-if="waiting" class="dlg-t" data-hub-confirm-waiting>{{ waiting }}</p>
+      <p v-if="off && allowSingleCopy" class="dlg-w" role="alert" data-hub-confirm-warn>{{ t('qcHubSingleCopyWarn') }}</p>
+      <div class="dlg-a">
+        <button ref="cancelBtn" type="button" class="btn" data-hub-confirm-cancel @click="emit('cancel')">{{ t('qcConfirmCancel') }}</button>
+        <button type="button" class="btn go" :class="{ danger: off }" data-hub-confirm-go @click="emit('go')">{{ t('qcHubConfirmGo') }}</button>
+      </div>
+    </div>
+  </UiModal>
+</template>
+
+<style scoped>
+.dlg { display: flex; flex-direction: column; gap: 10px; padding: 20px; max-width: 440px; }
+.dlg-h { margin: 0; font-size: 18px; }
+.dlg-t { margin: 0; font-size: 14.5px; line-height: 1.5; }
+.dlg-w { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm, 8px); background: var(--ui-warning-soft); color: var(--ui-warning-foreground, var(--ui-warning)); font-size: 13.5px; line-height: 1.4; }
+.dlg-a { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.btn { min-height: 40px; padding: 8px 14px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--ui-border); background: var(--ui-surface-subtle); color: var(--ui-text); font: inherit; font-size: 14px; cursor: pointer; }
+.btn.danger { border-color: var(--ui-danger); color: var(--ui-danger-foreground); }
+.btn:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
+</style>

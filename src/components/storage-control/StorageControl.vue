@@ -2,7 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import ReleaseConfirm from './ReleaseConfirm.vue';
-import type { DriveStorageMode } from '../../api/drive';
+import { driveApi, type DriveHubRulePreview, type DriveHubRuleMode, type DriveStorageMode } from '../../api/drive';
+import type { MessageKey } from '../../composables/useI18n';
 import { useI18n } from '../../composables/useI18n';
 import { useToast } from '../../composables/useToast';
 import { isDesktop } from '../../desktop/bridge';
@@ -14,6 +15,8 @@ import { changeMode, checkChange, refusalText, type ChangeResult } from '../../s
 import CleanupMode from './CleanupMode.vue';
 import DevicePopover from './DevicePopover.vue';
 import StoragePlacePopover from './StoragePlacePopover.vue';
+import HubRuleSwitch from './HubRuleSwitch.vue';
+import { devicesWithoutProof, hubRuleErrorKey } from '../../storage-control/hubRuleUi';
 import StorageHive from './StorageHive.vue';
 import StorageTable from './StorageTable.vue';
 import { dropRejectionText } from './labels';
@@ -88,6 +91,7 @@ function place(trigger: HTMLElement | null) {
 async function openPop(next: Pop) {
   if (pop.value && JSON.stringify(pop.value) === JSON.stringify(next)) { closePop(true); return; }
   previewBytes.value = 0;
+  resetHub();
   pop.value = next;
   await nextTick();
   place(triggerFor(next));
@@ -96,6 +100,7 @@ function closePop(restoreFocus: boolean) {
   const prev = pop.value;
   pop.value = null;
   previewBytes.value = 0;
+  resetHub();
   if (restoreFocus && prev) void nextTick(() => triggerFor(prev)?.focus());
 }
 function onPreview(bytes: number | null) {
@@ -131,6 +136,61 @@ watch([popRow, popPlace], () => {
   if (pop.value?.kind === 'cell' && (!popRow.value || !popPlace.value)) closePop(false);
   if (pop.value?.kind === 'device' && !popPlace.value) closePop(false);
 });
+
+/* ---------- «Не хранить на Q Hub» ---------- */
+/** Without `features.rules` (an older hub, or the flag off) there is no switch and nothing else changes. */
+const hubRulesOn = computed(() => sc.features?.value.rules === true);
+const hubPreview = ref<DriveHubRulePreview | null>(null);
+const hubBusy = ref(false);
+const hubError = ref<MessageKey | null>(null);
+let hubSeq = 0;
+function resetHub() {
+  hubSeq += 1;
+  hubPreview.value = null;
+  hubBusy.value = false;
+  hubError.value = null;
+}
+const hubSwitchRow = computed(() => (hubRulesOn.value && popRow.value?.kind === 'folder' && popPlace.value?.id === HUB_PLACE_ID ? popRow.value : null));
+const oldDevices = computed(() => devicesWithoutProof(sc.places.value));
+const folderIdOf = (row: StorageRow): string => row.id.replace(/^folder:/, '');
+
+async function onHubPreview(p: { mode: DriveHubRuleMode; allowSingleCopy: boolean }) {
+  const row = hubSwitchRow.value;
+  if (!row) return;
+  const seq = ++hubSeq;
+  hubPreview.value = null;
+  hubError.value = null;
+  hubBusy.value = true;
+  try {
+    const res = await driveApi.previewHubRule(folderIdOf(row), p);
+    if (seq === hubSeq) hubPreview.value = res;
+  } catch (err) {
+    if (seq === hubSeq) {
+      const key = hubRuleErrorKey(err);
+      hubError.value = key === 'qcHubErrGeneric' ? 'qcHubPreviewFailed' : key;
+    }
+  } finally {
+    if (seq === hubSeq) hubBusy.value = false;
+  }
+}
+async function onHubApply(p: { mode: DriveHubRuleMode; allowSingleCopy: boolean }) {
+  const row = hubSwitchRow.value;
+  if (!row) return;
+  const seq = ++hubSeq;
+  hubError.value = null;
+  hubBusy.value = true;
+  try {
+    await driveApi.putHubRule(folderIdOf(row), p.mode === 'keep' ? { mode: 'keep' } : p);
+    await sc.refresh();
+    if (seq !== hubSeq) return;
+    toast.show(t(p.mode === 'keep' ? 'qcHubConfirmKeepTitle' : 'qcHubOff') + ': ' + rowTitle(row), 'success', 6500, { key: 'storage-control' });
+    closePop(true);
+  } catch (err) {
+    if (seq === hubSeq) hubError.value = hubRuleErrorKey(err);
+  } finally {
+    if (seq === hubSeq) hubBusy.value = false;
+  }
+}
 
 /* ---------- changing a mode ---------- */
 const message = ref<string | null>(null);
@@ -355,6 +415,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
         :places="sc.places.value"
         :quota="sc.quota.value"
         :focus-target="focusTarget"
+        :hub-rules="hubRulesOn"
         @cell="openPop({ kind: 'cell', rowId: $event.rowId, placeId: $event.placeId })"
         @device="openPop({ kind: 'device', placeId: $event.placeId })"
       />
@@ -374,6 +435,17 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
       :style="popStyle"
     >
       <DevicePopover v-if="pop.kind === 'device'" :place="popPlace" :quota="sc.quota.value" />
+      <HubRuleSwitch
+        v-else-if="hubSwitchRow"
+        :row="hubSwitchRow"
+        :rule="hubSwitchRow.hubRule ?? null"
+        :preview="hubPreview"
+        :busy="hubBusy"
+        :error-key="hubError"
+        :old-devices="oldDevices"
+        @preview="onHubPreview"
+        @apply="onHubApply"
+      />
       <StoragePlacePopover
         v-else-if="popRow && popPlace.id !== HUB_PLACE_ID"
         :row="popRow"

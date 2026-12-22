@@ -15,6 +15,8 @@ const props = defineProps<{
   focusTarget?: string | null;
   /** Place of this computer (by the local node id), even when it is not confirmed as own. */
   thisId?: string | null;
+  /** The hub reports `features.rules`: the Q Hub cell of a folder opens the «Не хранить на Q Hub» switch. */
+  hubRules?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -67,6 +69,16 @@ function cellAria(row: StorageRow, p: StoragePlace): string {
 function cellClass(row: StorageRow, p: StoragePlace): string {
   const place = row.places[p.id];
   return place && (p.id === HUB_PLACE_ID || place.known) ? `s-${place.state}` : 's-unknown';
+}
+/** Only a real folder takes a rule: not an album, not the files in the disk root. */
+function hubSwitchable(row: StorageRow): boolean {
+  return props.hubRules === true && row.kind === 'folder';
+}
+function hubOff(row: StorageRow): boolean {
+  return row.hubRule?.mode === 'device_only';
+}
+function hubWarn(row: StorageRow): boolean {
+  return hubOff(row) && ((row.belowRequiredFiles ?? 0) > 0 || (row.noDeviceFiles ?? 0) > 0);
 }
 function selectPlace(id: string) {
   selectedPlaceId.value = id;
@@ -167,6 +179,7 @@ deviceButton: (placeId: string) =>
               {{ formatBytes(row.bytes) }}
               <template v-if="row.kind === 'album'"> · {{ t('qcAlbumTag') }}</template>
               <span v-if="row.unsafe === true" class="one" data-only-one> · {{ t('qcOnlyOne') }}</span>
+              <span v-if="hubOff(row)" :class="{ one: hubWarn(row) }" data-hub-off-tag> · {{ t('qcHubOffTag') }}</span>
             </small>
           </span>
         </div>
@@ -177,7 +190,20 @@ deviceButton: (placeId: string) =>
           :class="{ sel: p.id === effectiveSelected, hub: p.id === HUB_PLACE_ID }"
           role="cell"
         >
-          <span v-if="p.id === HUB_PLACE_ID" class="tok ro" :class="cellClass(row, p)" data-hub-cell>
+          <button
+            v-if="p.id === HUB_PLACE_ID && hubSwitchable(row)"
+            type="button"
+            class="tok"
+            :class="cellClass(row, p)"
+            :aria-label="cellAria(row, p)"
+            aria-haspopup="dialog"
+            :data-cell-btn="`${row.id}|${p.id}`"
+            data-hub-cell
+            @click="emit('cell', { rowId: row.id, placeId: p.id })"
+          >
+            <span class="l">{{ cellLabel(row, p) }}</span>
+          </button>
+          <span v-else-if="p.id === HUB_PLACE_ID" class="tok ro" :class="cellClass(row, p)" data-hub-cell>
             <span class="l">{{ cellLabel(row, p) }}</span>
           </span>
           <button
