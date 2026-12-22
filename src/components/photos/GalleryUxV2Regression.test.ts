@@ -615,7 +615,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
   it('390x844 mobile Media topbar: prevents dp-top-left/dp-top-center overlap and keeps search on left (.dp-top-left)', async () => {
     expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-top-left\s*\{[^}]*flex:\s*0\s+0\s+auto;/);
     expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-top-center\s*\{[^}]*position:\s*static;[^}]*transform:\s*none;[^}]*margin:\s*0\s+auto;/);
-    expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-seg-btn\s*\{[^}]*height:\s*(?:26|30)px;[^}]*padding:\s*0\s+7px;[^}]*font-size:\s*11\.5px;/);
+    expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-seg-btn\s*\{[^}]*height:\s*44px;[^}]*min-height:\s*44px;[^}]*min-width:\s*44px;[^}]*padding:\s*0\s+6px;[^}]*border-radius:\s*999px;[^}]*font-size:\s*11\.5px;/);
 
     const w = mountDrivePhotos({ showSidebarExpand: true });
     await settle();

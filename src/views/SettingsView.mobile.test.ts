@@ -130,6 +130,6 @@ describe('SettingsView mobile UX & safe-area CSS invariants', () => {
     expect(folderCss).toMatch(/\.subfolder-card\s*\{[^}]*position:\s*relative;[^}]*cursor:\s*pointer;/);
     expect(folderCss).toMatch(/\.subfolder-card\s+\.subfolder-card-menu\s*\{[^}]*position:\s*absolute;/);
     expect(folderCss).toMatch(/@media\s*\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)\s*\{[\s\S]*\.subfolder-card:not\(:hover\):not\(:focus-within\)\s+\.subfolder-card-menu\s*\{[^}]*opacity:\s*0;/);
-    expect(folderCss).toMatch(/@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*opacity:\s*1;[\s\S]*pointer-events:\s*auto;[\s\S]*\.dashboard-view\s+\.card-manage::after,\s*\.dashboard-view\s+\.subfolder-card\s+\.subfolder-card-menu::after\s*\{[^}]*inset:\s*-5px;/);
+    expect(folderCss).toMatch(/@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\)\s*\{[\s\S]*opacity:\s*1;[\s\S]*pointer-events:\s*auto;[\s\S]*\.dashboard-view\s+\.card-manage::after,\s*\.dashboard-view\s+\.subfolder-card\s+\.subfolder-card-menu::after\s*\{[^}]*inset:\s*0;/);
   });
 });
