@@ -227,52 +227,76 @@ async function ensureLoggedInHome(page) {
   }
 }
 
+async function closeSidebarIfOpen(page) {
+  const isOpen = await page.evaluate(() => {
+    const sb = document.querySelector(".dashboard-sidebar");
+    if (!sb) return false;
+    const r = sb.getBoundingClientRect();
+    return r.width > 50 && r.right > 50 && r.left >= -5;
+  });
+  if (!isOpen) return;
+
+  const backdrop = page.locator(".dashboard-sidebar-backdrop").first();
+  if (await backdrop.isVisible().catch(() => false)) {
+    const vw = page.viewportSize()?.width || 360;
+    const vh = page.viewportSize()?.height || 617;
+    await page.mouse.click(Math.min(vw - 24, 330), Math.floor(vh / 2)).catch(() => {});
+  } else {
+    const closeBtn = page.locator(".dashboard-sidebar-close").first();
+    if (await closeBtn.isVisible().catch(() => false)) {
+      await closeBtn.tap().catch(() => {});
+    }
+  }
+  await page.waitForTimeout(320);
+}
+
 async function openMobileTab(page, labelRegex) {
-  // 1. Try Android APK bottom tabbar if visible
+  // 1. Android APK bottom tabbar if visible
   const tabbar = page.locator(".explorer-mobile-tabbar").first();
   if (await tabbar.isVisible().catch(() => false)) {
     const btn = tabbar.locator("button, a").filter({ hasText: labelRegex }).first();
     if (await btn.isVisible().catch(() => false)) {
       await btn.tap();
       await page.waitForTimeout(450);
+      await closeSidebarIfOpen(page);
       return true;
     }
   }
 
-  // 2. Try opening mobile sidebar drawer and clicking matching nav entry
-  const menuTrigger = page.locator(".sb-expand-btn, .dashboard-mobile-sidebar-open, .dp-menu-btn").first();
-  if (await menuTrigger.isVisible().catch(() => false)) {
-    await menuTrigger.tap();
-    await page.waitForTimeout(300);
-    const navBtn = page
-      .locator(".dashboard-sidebar button, .dashboard-sidebar a, aside button, aside a")
-      .filter({ hasText: labelRegex })
-      .first();
-    if (await navBtn.isVisible().catch(() => false)) {
-      await navBtn.tap();
-      await page.waitForTimeout(450);
-      return true;
-    }
-    const backdrop = page.locator(".dashboard-sidebar-backdrop").first();
-    if (await backdrop.isVisible().catch(() => false)) {
-      await backdrop.click({ force: true }).catch(() => {});
-      await page.waitForTimeout(200);
-    }
-  }
-
-  // 3. Direct canonical route fallback based on tab intent
+  // 2. Mobile Chrome (360x617, no bottom tabbar): navigate cleanly to canonical route
+  //    (avoids clicking sidebar mode buttons like data-mode-btn="files" that leave the drawer open)
   const src = labelRegex.source;
   let route = null;
-  if (/Главная/i.test(src)) route = "/dashboard";
+  if (/Главная/i.test(src)) route = "/home";
   else if (/Файлы/i.test(src)) route = "/files";
   else if (/Фото|Медиа/i.test(src)) route = "/media";
   else if (/Доступ|Поделились/i.test(src)) route = "/shared";
   else if (/Корзина/i.test(src)) route = "/trash";
 
   if (route) {
+    await closeSidebarIfOpen(page);
     await page.goto(`${BASE_URL}${route}`, { waitUntil: "domcontentloaded" });
     await page.waitForTimeout(550);
+    await closeSidebarIfOpen(page);
     return true;
+  }
+
+  // 3. Fallback: open sidebar drawer, tap non-mode nav entry, and ensure drawer closes
+  const menuTrigger = page.locator(".sb-expand-btn, .dashboard-mobile-sidebar-open, .dp-menu-btn").first();
+  if (await menuTrigger.isVisible().catch(() => false)) {
+    await menuTrigger.tap();
+    await page.waitForTimeout(300);
+    const navBtn = page
+      .locator(".dashboard-sidebar button:not([data-mode-btn]), .dashboard-sidebar a")
+      .filter({ hasText: labelRegex })
+      .first();
+    if (await navBtn.isVisible().catch(() => false)) {
+      await navBtn.tap();
+      await page.waitForTimeout(450);
+      await closeSidebarIfOpen(page);
+      return true;
+    }
+    await closeSidebarIfOpen(page);
   }
 
   throw new Error(`openMobileTab failed to navigate for /${src}/`);
@@ -376,7 +400,7 @@ async function main() {
         const ms = Date.now() - t0;
         const msg = err?.message || String(err);
         results.push({ id: sc.id, title: sc.title, status: "FAIL", ms, error: msg });
-        console.log(`  FAIL ${sc.id} (${ms}ms) — ${sc.title}\n       ${msg.split("\n")[0]}`);
+        console.log(`  FAIL ${sc.id} (${ms}ms) — ${sc.title}\n       ${msg.split("\n").slice(0, 4).join("\n       ")}`);
       }
     }
 

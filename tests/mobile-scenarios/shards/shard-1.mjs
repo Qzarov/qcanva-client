@@ -37,20 +37,26 @@ async function closeSidebarIfOpen(page) {
     await closeBtn.tap().catch(() => {});
   } else {
     const backdrop = page.locator(SIDEBAR_BACKDROP_SEL).first();
-    await backdrop.click({ force: true }).catch(() => page.mouse.click(340, 300));
+    const box = await backdrop.boundingBox().catch(() => null);
+    if (box) {
+      await page.touchscreen.tap(Math.max(box.x + box.width - 24, 320), box.y + box.height / 2);
+    } else {
+      await page.touchscreen.tap(330, 300);
+    }
   }
-  await page.waitForTimeout(260);
+  await page.waitForTimeout(380);
 }
 
 async function tapFolderByName(page, name) {
   const item = page
+    .locator(".dashboard-main, main, .dashboard-shell")
     .locator(".subfolder-card, .canvas-card, .exp-row, [data-select-key]")
     .filter({ hasText: name })
     .first();
   if (await item.isVisible().catch(() => false)) {
     await item.tap();
   } else {
-    const fallback = page.getByText(name, { exact: false }).first();
+    const fallback = page.locator(".dashboard-main, main, .dashboard-shell").getByText(name, { exact: false }).first();
     await fallback.waitFor({ state: "visible", timeout: 8000 });
     await fallback.tap();
   }
@@ -269,10 +275,11 @@ export const scenarios = [
     id: "SC-012",
     title: "Open recent Markdown document from Home/Files and navigate Back",
     async run(ctx) {
-      await ctx.openMobileTab(/Файлы/i);
+      await ctx.page.goto(`${ctx.baseUrl}/files`, { waitUntil: "domcontentloaded" });
+      await ctx.page.waitForTimeout(550);
       await tapFolderByName(ctx.page, "Проекты 2026");
       await tapFolderByName(ctx.page, "Q Space Mobile");
-      const doc = ctx.page.getByText("Спецификация Wave 4", { exact: false }).first();
+      const doc = ctx.page.locator(".dashboard-main, main, .dashboard-shell").getByText("Спецификация Wave 4", { exact: false }).first();
       await doc.waitFor({ state: "visible", timeout: 8000 });
       await doc.tap();
       await ctx.page.waitForTimeout(600);
@@ -331,8 +338,14 @@ export const scenarios = [
     async run(ctx) {
       await ctx.openMobileTab(/Файлы/i);
       await openSidebarDrawer(ctx.page);
-      await closeSidebarIfOpen(ctx.page);
-      const stillOpen = await ctx.page.locator(SIDEBAR_BACKDROP_SEL).first().isVisible().catch(() => false);
+      const backdrop = ctx.page.locator(SIDEBAR_BACKDROP_SEL).first();
+      await backdrop.waitFor({ state: "visible", timeout: 5000 });
+      const box = await backdrop.boundingBox();
+      const tapX = box ? Math.max(box.x + box.width - 24, 320) : 330;
+      const tapY = box ? box.y + box.height / 2 : 300;
+      await ctx.page.touchscreen.tap(tapX, tapY);
+      await ctx.page.waitForTimeout(420);
+      const stillOpen = await backdrop.isVisible().catch(() => false);
       if (stillOpen) throw new Error("Sidebar backdrop remained visible after tap-to-close");
       await assertMobileInvariants(ctx.page, "SC-016");
     },

@@ -34,6 +34,7 @@ if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(HUB_URL)) {
 
 const DEFAULT_QA_EMAIL = process.env.QSPACE_QA_EMAIL || "mobile.qa@local.test";
 const DEFAULT_QA_PASSWORD = process.env.QSPACE_QA_PASSWORD || "QSpaceMobileQa2026!";
+const KNOWN_PHONE_USER_EMAIL = process.env.QSPACE_PHONE_EMAIL || "vlad.phone.1797930050880@local.test";
 
 const COLLABORATORS = [
   { email: "anna.design@local.test", name: "Анна Дизайн", handle: "anna_design" },
@@ -852,7 +853,8 @@ async function seedPhotosAndAlbums(token, userId, folders, existingByName) {
     uploadedBySpec.set(name, { id, name, hash });
   }
 
-  // Ensure media_meta dates/dimensions for processed photos, and keep 3 photos unprocessed (processed = false)
+  // Update EXIF/takenAt ONLY on media_meta rows that already have real media_rendition thumbnails in S3.
+  // NEVER insert synthetic processedAt rows without backing renditions (causes 404 "Превью недоступно").
   const metaUpdates = [];
   const unprocessedHashes = [];
   for (const s of PHOTO_SPECS) {
@@ -862,18 +864,24 @@ async function seedPhotosAndAlbums(token, userId, folders, existingByName) {
       unprocessedHashes.push(rec.hash);
     } else {
       metaUpdates.push(`
-        INSERT INTO hub.media_meta (hash, kind, mime, "workerVersion", width, height, "takenAt", "dateSource", "cameraMake", "cameraModel", "processedAt")
-        VALUES (${sqlLiteral(rec.hash)}, 'photo', ${sqlLiteral(s.mime)}, 'seed-v1', ${s.w}, ${s.h}, ${sqlLiteral(s.isoDate)}, 'exif', 'QSpace Camera', 'Galaxy S24 Ultra', now())
-        ON CONFLICT (hash) DO UPDATE SET
-          mime = EXCLUDED.mime,
-          width = EXCLUDED.width,
-          height = EXCLUDED.height,
-          "takenAt" = EXCLUDED."takenAt",
-          "dateSource" = 'exif',
-          "processedAt" = COALESCE(hub.media_meta."processedAt", now());
+        UPDATE hub.media_meta
+        SET width = ${s.w},
+            height = ${s.h},
+            "takenAt" = ${sqlLiteral(s.isoDate)},
+            "dateSource" = 'exif',
+            "cameraMake" = 'QSpace Camera',
+            "cameraModel" = 'Galaxy S24 Ultra'
+        WHERE hash = ${sqlLiteral(rec.hash)}
+          AND EXISTS (SELECT 1 FROM hub.media_rendition mr WHERE mr.hash = hub.media_meta.hash);
       `);
     }
   }
+  // Purge any orphaned synthetic 'seed-v1' media_meta rows that lack real renditions so hub-worker generates them
+  metaUpdates.push(`
+    DELETE FROM hub.media_meta mm
+    WHERE mm."workerVersion" = 'seed-v1'
+      AND NOT EXISTS (SELECT 1 FROM hub.media_rendition mr WHERE mr.hash = mm.hash);
+  `);
   if (metaUpdates.length > 0) {
     psql(metaUpdates.join("\n"));
   }
@@ -948,10 +956,31 @@ async function seedPhotosAndAlbums(token, userId, folders, existingByName) {
     `);
   }
 
+  // Verify real binary blob download returns HTTP 200 with valid image bytes (not missing S3 blobs)
+  let verifiedBinaryDownloads = 0;
+  for (const sampleName of [PHOTO_SPECS[0].filename, PHOTO_SPECS[40].filename, PHOTO_SPECS[82].filename]) {
+    const rec = uploadedBySpec.get(sampleName);
+    if (!rec) continue;
+    const dl = await api(token, "POST", `/api/drive/files/${rec.id}/download-link`, {});
+    const dlUrl = dl.data?.url;
+    if (!dlUrl) throw new Error(`Missing download-link URL for ${sampleName} (${userId})`);
+    const fullUrl = dlUrl.startsWith("http") ? dlUrl : `${HUB_URL}${dlUrl}`;
+    const binRes = await fetch(fullUrl);
+    if (!binRes.ok) {
+      throw new Error(`Binary blob fetch failed (HTTP ${binRes.status}) for ${sampleName}`);
+    }
+    const buf = Buffer.from(await binRes.arrayBuffer());
+    if (buf.byteLength < 1000) {
+      throw new Error(`Binary blob too small (${buf.byteLength}B) for ${sampleName}`);
+    }
+    verifiedBinaryDownloads++;
+  }
+
   return {
     photoCount: uploadedBySpec.size,
     favCount,
     unprocessedCount: unprocessedHashes.length,
+    verifiedBinaryDownloads,
     albums,
   };
 }
@@ -1139,6 +1168,7 @@ async function seedTargetUser(secret, userObj, collabCtx) {
     photos: photos.photoCount,
     favorites: photos.favCount,
     unprocessed: photos.unprocessedCount,
+    verifiedBinaryDownloads: photos.verifiedBinaryDownloads,
     albums: Object.keys(photos.albums).length,
   };
 }
@@ -1178,6 +1208,11 @@ async function main() {
     seenIds.add(qaUser.id);
 
     if (!skipActive) {
+      const phoneUser = getDbUserByEmail(KNOWN_PHONE_USER_EMAIL);
+      if (phoneUser && !seenIds.has(phoneUser.id)) {
+        targets.push(phoneUser);
+        seenIds.add(phoneUser.id);
+      }
       const active = detectActiveLocalUser();
       if (active && !seenIds.has(active.id)) {
         targets.push(active);
@@ -1197,7 +1232,7 @@ async function main() {
   console.log(`[seed] Completed cleanly in ${elapsedSec}s:`);
   for (const s of summaries) {
     console.log(
-      `  - ${s.email}: folders=${s.folders}, md=${s.textDocs}, html=${s.htmlDocs}, canvas=${s.canvases}, kanban=${s.kanbans}, wishlist=${s.wishlists}, dnd=${s.dndSheets}, trash=${s.trash}, photos=${s.photos} (fav=${s.favorites}, unprocessed=${s.unprocessed}), albums=${s.albums}`,
+      `  - ${s.email}: folders=${s.folders}, md=${s.textDocs}, html=${s.htmlDocs}, canvas=${s.canvases}, kanban=${s.kanbans}, wishlist=${s.wishlists}, dnd=${s.dndSheets}, trash=${s.trash}, photos=${s.photos} (fav=${s.favorites}, unprocessed=${s.unprocessed}, binOk=${s.verifiedBinaryDownloads}/3), albums=${s.albums}`,
     );
   }
 }

@@ -11,6 +11,86 @@ const VIEW_TOGGLE_SEL = ".view-mode-toggle-btn";
 const FAB_SEL = ".dashboard-fab, .fab-create";
 const SHEET_SEL = ".ui-modal, .explorer-ctx-menu, [data-explorer-context-menu], [role='dialog']";
 
+async function scrollExplorerToTop(page) {
+  await page.evaluate(() => {
+    const scrollers = [
+      document.querySelector(".app-main"),
+      document.querySelector(".dashboard-shell"),
+      document.scrollingElement,
+    ].filter(Boolean);
+    for (const el of scrollers) {
+      if (el.scrollTop > 0) {
+        el.scrollTop = 0;
+        el.dispatchEvent(new Event("scroll"));
+      }
+    }
+    window.scrollTo(0, 0);
+  });
+  await page.waitForTimeout(250);
+}
+
+async function openFilesRoot(ctx) {
+  const { page, baseUrl } = ctx;
+  // Close mobile sidebar drawer if open from a prior step
+  const closeBtn = page.locator(".dashboard-sidebar.mobile-open [data-sidebar-close]").first();
+  if (await closeBtn.isVisible().catch(() => false)) {
+    await closeBtn.tap();
+    await page.waitForTimeout(300);
+  }
+  await scrollExplorerToTop(page);
+  const currentPath = (() => {
+    try {
+      return new URL(page.url()).pathname;
+    } catch {
+      return "";
+    }
+  })();
+  if (currentPath === "/files") {
+    return;
+  }
+  const tabbar = page.locator(".explorer-mobile-tabbar").first();
+  if (await tabbar.isVisible().catch(() => false)) {
+    const btn = tabbar.locator("button, a").filter({ hasText: /Файлы/i }).first();
+    if (await btn.isVisible().catch(() => false)) {
+      await btn.tap();
+      await page.waitForTimeout(450);
+      await scrollExplorerToTop(page);
+      return;
+    }
+  }
+  // Open drawer and tap the actual "Мои файлы" / home-link tree row (not footer mode tab)
+  const menuTrigger = page.locator(".sb-expand-btn, .dashboard-mobile-sidebar-open, .dp-menu-btn").first();
+  const box = await menuTrigger.boundingBox().catch(() => null);
+  if (box && box.y >= 0 && box.y < 600) {
+    await menuTrigger.tap();
+    await page.waitForTimeout(300);
+    const filesRow = page.locator(".dashboard-sidebar [data-home-link], .dashboard-sidebar [data-tree-key='qspace:home']").first();
+    if (await filesRow.isVisible().catch(() => false)) {
+      await filesRow.tap();
+      await page.waitForTimeout(450);
+    }
+    const stillOpen = await page.locator(".dashboard-sidebar.mobile-open").first().isVisible().catch(() => false);
+    if (stillOpen && (await closeBtn.isVisible().catch(() => false))) {
+      await closeBtn.tap();
+      await page.waitForTimeout(300);
+    }
+    if (page.url().includes("/files")) {
+      await scrollExplorerToTop(page);
+      return;
+    }
+  }
+  await page.goto(`${baseUrl}/files`, { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(550);
+  await scrollExplorerToTop(page);
+}
+
+async function getGridCols(page) {
+  return page.evaluate(() => {
+    const shell = document.querySelector(".dashboard-shell");
+    return shell ? Number(shell.getAttribute("data-mobile-tile-cols") || "0") : 0;
+  });
+}
+
 async function toggleViewMode(page) {
   const btn = page.locator(VIEW_TOGGLE_SEL).first();
   await btn.waitFor({ state: "visible", timeout: 8000 });
@@ -37,27 +117,42 @@ export const scenarios = [
     id: "SC-017",
     title: "2-finger pinch-out on Files grid decreases column count smoothly",
     async run(ctx) {
-      await ctx.openMobileTab(/Файлы/i);
+      await openFilesRoot(ctx);
       await ctx.page.locator(CARD_SEL).first().waitFor({ state: "visible", timeout: 8000 });
+      const colsBefore = await getGridCols(ctx.page);
       await touchPinch(ctx.page, { centerX: 180, centerY: 320, startDist: 60, endDist: 200 });
       await ctx.page.waitForTimeout(300);
+      const colsAfter = await getGridCols(ctx.page);
+      if (colsBefore > 0 && colsAfter >= colsBefore) {
+        throw new Error(`Pinch-out did not decrease column count: before=${colsBefore}, after=${colsAfter}`);
+      }
       await assertMobileInvariants(ctx.page, "SC-017");
+      return { colsBefore, colsAfter };
     },
   },
   {
     id: "SC-018",
     title: "2-finger pinch-in on Files grid increases column count across steps",
     async run(ctx) {
+      const colsBefore = await getGridCols(ctx.page);
       await touchPinch(ctx.page, { centerX: 180, centerY: 320, startDist: 200, endDist: 55 });
       await ctx.page.waitForTimeout(300);
+      const colsAfter = await getGridCols(ctx.page);
+      if (colsBefore > 0 && colsAfter <= colsBefore) {
+        throw new Error(`Pinch-in did not increase column count: before=${colsBefore}, after=${colsAfter}`);
+      }
       await assertMobileInvariants(ctx.page, "SC-018");
+      // Restore default 2-column grid density for subsequent card tests
+      await touchPinch(ctx.page, { centerX: 180, centerY: 320, startDist: 60, endDist: 170 });
+      await ctx.page.waitForTimeout(250);
+      return { colsBefore, colsAfter };
     },
   },
   {
     id: "SC-019",
     title: "400ms long-press enters multi-select and shows FloatingMultiselectBar (.fmb-bar)",
     async run(ctx) {
-      await ctx.openMobileTab(/Файлы/i);
+      await openFilesRoot(ctx);
       await longPressFirstCard(ctx.page, 480);
       const barVisible = await ctx.page.locator(MULTI_BAR_SEL).first().isVisible().catch(() => false);
       await assertMobileInvariants(ctx.page, "SC-019");
@@ -135,7 +230,7 @@ export const scenarios = [
     id: "SC-024",
     title: "View-mode toggle (.view-mode-toggle-btn) switches to Table and remains neutral (NO green active tint)",
     async run(ctx) {
-      await ctx.openMobileTab(/Файлы/i);
+      await openFilesRoot(ctx);
       const btn = await toggleViewMode(ctx.page);
       const { bg, hasActiveClass } = await btn.evaluate((el) => ({
         bg: window.getComputedStyle(el).backgroundColor,
@@ -220,6 +315,7 @@ export const scenarios = [
     id: "SC-029",
     title: "FloatingMultiselectBar bulk action controls fit cleanly within 360px",
     async run(ctx) {
+      await scrollExplorerToTop(ctx.page);
       await longPressFirstCard(ctx.page, 480);
       const bar = ctx.page.locator(MULTI_BAR_SEL).first();
       await bar.waitFor({ state: "visible", timeout: 5000 });
@@ -251,17 +347,17 @@ export const scenarios = [
     id: "SC-031",
     title: "Long Russian folder names inside deep hierarchy truncate without clipping topbar controls",
     async run(ctx) {
-      await ctx.openMobileTab(/Файлы/i);
-      const f1 = ctx.page.getByText("Проекты 2026", { exact: false }).first();
+      await openFilesRoot(ctx);
+      const f1 = ctx.page.locator(".subfolder-card, [data-select-key]").filter({ hasText: "Проекты 2026" }).first();
       await f1.waitFor({ state: "visible", timeout: 6000 });
       await f1.tap();
       await ctx.page.waitForTimeout(400);
-      const f2 = ctx.page.getByText("Q Space Mobile", { exact: false }).first();
+      const f2 = ctx.page.locator(".subfolder-card, [data-select-key]").filter({ hasText: "Q Space Mobile" }).first();
       await f2.waitFor({ state: "visible", timeout: 6000 });
       await f2.tap();
       await ctx.page.waitForTimeout(400);
       await assertMobileInvariants(ctx.page, "SC-031");
-      await ctx.openMobileTab(/Файлы/i);
+      await openFilesRoot(ctx);
     },
   },
   {
