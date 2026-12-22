@@ -10,22 +10,28 @@ import {
   touchSwipe,
 } from "../oracles.mjs";
 
+const SIDEBAR_OPEN_SEL = ".sb-expand-btn, .dashboard-mobile-sidebar-open, .dp-menu-btn";
+const SIDEBAR_BACKDROP_SEL = ".dashboard-sidebar-backdrop";
+const FAB_SEL = ".dashboard-fab, .fab-create";
+const SHEET_SEL = ".ui-modal, .explorer-ctx-menu, [data-explorer-context-menu], [role='dialog']";
+const PHOTO_TILE_SEL = ".pf-tile, [data-file-id]";
+
 export const scenarios = [
   {
     id: "SC-113",
     title: "120Hz rAF & CLS profile during Explorer Drawer open/close",
     async run(ctx) {
       await ctx.ensureLoggedInHome();
+      const trigger = ctx.page.locator(SIDEBAR_OPEN_SEL).first();
+      await trigger.waitFor({ state: "visible", timeout: 8000 });
       const perf = await profileTransition120Hz(ctx.page, async () => {
-        const trigger = ctx.page
-          .locator('button[aria-label*="Меню"], button[aria-label*="Навигац"], .mobile-menu-btn, .dp-menu-btn')
-          .first();
-        if (await trigger.isVisible().catch(() => false)) {
-          await trigger.tap();
-          await ctx.page.waitForTimeout(300);
-          await ctx.page.mouse.click(340, 300);
-          await ctx.page.waitForTimeout(250);
+        await trigger.tap();
+        await ctx.page.waitForTimeout(300);
+        const backdrop = ctx.page.locator(SIDEBAR_BACKDROP_SEL).first();
+        if (await backdrop.isVisible().catch(() => false)) {
+          await backdrop.click({ force: true }).catch(() => ctx.page.mouse.click(340, 300));
         }
+        await ctx.page.waitForTimeout(250);
       });
       if (perf.cls > 0.05) throw new Error(`High CLS during drawer transition: ${perf.cls}`);
       return perf;
@@ -36,12 +42,11 @@ export const scenarios = [
     title: "120Hz rAF & CLS profile during Wishlist open transition",
     async run(ctx) {
       await ctx.openMobileTab(/Файлы/i);
+      const wl = ctx.page.getByText("Новый год 2027", { exact: false }).first();
+      await wl.waitFor({ state: "visible", timeout: 8000 });
       const perf = await profileTransition120Hz(ctx.page, async () => {
-        const wl = ctx.page.getByText("Новый год 2027", { exact: false }).first();
-        if (await wl.isVisible().catch(() => false)) {
-          await wl.tap();
-          await ctx.page.waitForTimeout(450);
-        }
+        await wl.tap();
+        await ctx.page.waitForTimeout(450);
       });
       if (perf.cls > 0.05) throw new Error(`High CLS during Wishlist open: ${perf.cls}`);
       await ctx.page.goBack().catch(() => {});
@@ -54,29 +59,28 @@ export const scenarios = [
     title: "120Hz rAF & post-transitionend stability during UiModal snap-back",
     async run(ctx) {
       await ctx.openMobileTab(/Файлы/i);
-      const addBtn = ctx.page.locator('button[aria-label*="Добавить"], button[aria-label*="Создать"], .fab-btn').first();
-      if (await addBtn.isVisible().catch(() => false)) {
-        await addBtn.tap();
-        await ctx.page.waitForTimeout(300);
-        const sheet = ctx.page.locator(".ui-modal__panel, .ui-sheet, [role='dialog']").first();
-        const box = await sheet.boundingBox().catch(() => null);
-        if (box) {
-          await touchSwipe(ctx.page, {
-            startX: box.x + box.width / 2,
-            startY: box.y + 18,
-            endX: box.x + box.width / 2,
-            endY: box.y + 63,
-            steps: 8,
-            durationMs: 140,
-          });
-          const stability = await measurePostSnapStability(ctx.page, ".ui-modal__panel, .ui-sheet, [role='dialog']", 15);
-          await ctx.page.keyboard.press("Escape").catch(() => {});
-          if (stability.found && stability.maxDeltaPx > 0.5) {
-            throw new Error(`UiModal snap-back micro-twitch: ${stability.maxDeltaPx}px`);
-          }
-          return stability;
-        }
+      const fab = ctx.page.locator(FAB_SEL).first();
+      await fab.waitFor({ state: "visible", timeout: 6000 });
+      await fab.tap();
+      await ctx.page.waitForTimeout(300);
+      const sheet = ctx.page.locator(SHEET_SEL).first();
+      await sheet.waitFor({ state: "visible", timeout: 5000 });
+      const box = await sheet.boundingBox();
+      if (!box) throw new Error("Sheet bounding box missing for SC-115");
+      await touchSwipe(ctx.page, {
+        startX: box.x + box.width / 2,
+        startY: box.y + 18,
+        endX: box.x + box.width / 2,
+        endY: box.y + 63,
+        steps: 8,
+        durationMs: 140,
+      });
+      const stability = await measurePostSnapStability(ctx.page, SHEET_SEL, 15);
+      await ctx.page.keyboard.press("Escape").catch(() => {});
+      if (stability.found && stability.maxDeltaPx > 0.5) {
+        throw new Error(`UiModal snap-back micro-twitch: ${stability.maxDeltaPx}px`);
       }
+      return stability;
     },
   },
   {
@@ -84,19 +88,20 @@ export const scenarios = [
     title: "120Hz rAF & CLS profile during PhotoViewer 1:1 horizontal swipe",
     async run(ctx) {
       await ctx.openMobileTab(/Фото|Медиа/i);
-      const tile = ctx.page.locator(".photo-tile img, .media-tile img, .gallery-item img").first();
-      if (await tile.isVisible().catch(() => false)) {
-        await tile.tap();
-        await ctx.page.waitForTimeout(350);
-        const perf = await profileTransition120Hz(ctx.page, async () => {
-          for (let i = 0; i < 3; i++) {
-            await touchSwipe(ctx.page, { startX: 300, startY: 300, endX: 60, endY: 300, steps: 10, durationMs: 170 });
-            await ctx.page.waitForTimeout(220);
-          }
-        });
-        await ctx.page.keyboard.press("Escape").catch(() => {});
-        return perf;
-      }
+      const tile = ctx.page.locator(`${PHOTO_TILE_SEL} img, ${PHOTO_TILE_SEL}`).first();
+      await tile.waitFor({ state: "visible", timeout: 8000 });
+      await tile.tap();
+      await ctx.page.locator(".pv-top").first().waitFor({ state: "visible", timeout: 6000 });
+      const perf = await profileTransition120Hz(ctx.page, async () => {
+        for (let i = 0; i < 3; i++) {
+          await touchSwipe(ctx.page, { startX: 300, startY: 300, endX: 60, endY: 300, steps: 10, durationMs: 170 });
+          await ctx.page.waitForTimeout(220);
+        }
+      });
+      await ctx.page.keyboard.press("Escape").catch(() => {});
+      await ctx.page.waitForTimeout(250);
+      if (perf.cls > 0.05) throw new Error(`High CLS during PhotoViewer swipe: ${perf.cls}`);
+      return perf;
     },
   },
   {
@@ -104,7 +109,7 @@ export const scenarios = [
     title: "120Hz rAF & CLS profile during Settings horizontal tab swipe",
     async run(ctx) {
       await ctx.page.goto(`${ctx.baseUrl}/settings`, { waitUntil: "domcontentloaded" });
-      await ctx.page.waitForTimeout(450);
+      await ctx.page.locator(".settings-nav").first().waitFor({ state: "visible", timeout: 8000 });
       const perf = await profileTransition120Hz(ctx.page, async () => {
         await touchSwipe(ctx.page, { startX: 300, startY: 320, endX: 55, endY: 320, steps: 10, durationMs: 180 });
         await ctx.page.waitForTimeout(250);
@@ -115,10 +120,12 @@ export const scenarios = [
   },
   {
     id: "SC-118",
-    title: "Verify WinterSnowfall rAF pause behavior during active transitions",
+    title: "Verify WinterSnowfall (.winter-world-canvas / .wl-snow-canvas) non-blocking transition behavior",
     async run(ctx) {
       await ctx.ensureLoggedInHome();
-      const hasSnowCanvas = await ctx.page.evaluate(() => Boolean(document.querySelector("canvas.winter-snowfall")));
+      const hasSnowCanvas = await ctx.page.evaluate(() =>
+        Boolean(document.querySelector(".winter-world-canvas, .wl-snow-canvas")),
+      );
       await assertMobileInvariants(ctx.page, "SC-118");
       return { hasSnowCanvas };
     },
@@ -152,15 +159,14 @@ export const scenarios = [
     id: "SC-122",
     title: "Full-DOM geometry sweep on PhotoViewer & Properties Sheet (360x617)",
     async run(ctx) {
-      const tile = ctx.page.locator(".photo-tile img, .media-tile img, .gallery-item img").first();
-      if (await tile.isVisible().catch(() => false)) {
-        await tile.tap();
-        await ctx.page.waitForTimeout(350);
-        const rep = await assertMobileInvariants(ctx.page, "SC-122");
-        await ctx.page.keyboard.press("Escape").catch(() => {});
-        return rep;
-      }
-      return assertMobileInvariants(ctx.page, "SC-122-fallback");
+      const tile = ctx.page.locator(`${PHOTO_TILE_SEL} img, ${PHOTO_TILE_SEL}`).first();
+      await tile.waitFor({ state: "visible", timeout: 8000 });
+      await tile.tap();
+      await ctx.page.locator(".pv-top").first().waitFor({ state: "visible", timeout: 6000 });
+      const rep = await assertMobileInvariants(ctx.page, "SC-122");
+      await ctx.page.keyboard.press("Escape").catch(() => {});
+      await ctx.page.waitForTimeout(200);
+      return rep;
     },
   },
   {
@@ -168,7 +174,7 @@ export const scenarios = [
     title: "Full-DOM geometry sweep on Share Sheet & Settings (360x617)",
     async run(ctx) {
       await ctx.page.goto(`${ctx.baseUrl}/settings`, { waitUntil: "domcontentloaded" });
-      await ctx.page.waitForTimeout(400);
+      await ctx.page.locator(".settings-nav").first().waitFor({ state: "visible", timeout: 8000 });
       return assertMobileInvariants(ctx.page, "SC-123");
     },
   },
@@ -198,7 +204,7 @@ export const scenarios = [
     title: "Android APK 360x780 + Safe Areas sweep — Wishlist, Share & Settings",
     async run(ctx) {
       await ctx.page.goto(`${ctx.baseUrl}/settings`, { waitUntil: "domcontentloaded" });
-      await ctx.page.waitForTimeout(350);
+      await ctx.page.locator(".settings-nav").first().waitFor({ state: "visible", timeout: 8000 });
       await applyAndroidSafeArea(ctx.page, 35, 15);
       const rep = await assertMobileInvariants(ctx.page, "SC-126", { safeAreaTop: 35, safeAreaBottom: 15 });
       await ctx.page.setViewportSize({ width: 360, height: 617 });

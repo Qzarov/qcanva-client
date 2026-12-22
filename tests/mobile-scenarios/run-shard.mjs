@@ -104,24 +104,36 @@ async function acquireBrowserSlot() {
 
     for (let slot = 1; slot <= MAX_SLOTS; slot++) {
       const lockPath = path.join(LOCK_DIR, `slot-${slot}.lock`);
-      // Reap stale lock if holder PID is dead
+
+      // Safe stale-lock reaping: require mtime age guard so a brand-new lock is NEVER reaped mid-claim
       if (fs.existsSync(lockPath)) {
         try {
+          const st = fs.statSync(lockPath);
+          const ageMs = Date.now() - st.mtimeMs;
           const content = fs.readFileSync(lockPath, "utf8").trim();
           const holderPid = Number(content.split(/\s+/)[0]);
-          if (!isPidAlive(holderPid)) {
+          const pidMissing = !content || Number.isNaN(holderPid) || holderPid <= 0;
+          if ((pidMissing && ageMs > 10000) || (!pidMissing && ageMs > 5000 && !isPidAlive(holderPid))) {
             fs.unlinkSync(lockPath);
           }
         } catch {
-          // Race with another worker; continue
+          // Concurrent claim or already removed
         }
       }
+
+      // Atomic claim: write PID into unique temp file first, then linkSync(tmp, lockPath)
+      const tmpPath = path.join(LOCK_DIR, `slot-${slot}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 7)}`);
       try {
-        const fd = fs.openSync(lockPath, "wx");
-        fs.writeFileSync(fd, `${process.pid} shard=${shardNum} started=${new Date().toISOString()}\n`);
-        fs.closeSync(fd);
+        fs.writeFileSync(tmpPath, `${process.pid} shard=${shardNum} started=${new Date().toISOString()}\n`, { mode: 0o644 });
+        fs.linkSync(tmpPath, lockPath);
+        try {
+          fs.unlinkSync(tmpPath);
+        } catch {}
         return lockPath;
       } catch (err) {
+        try {
+          if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+        } catch {}
         if (err?.code !== "EEXIST") throw err;
       }
     }
@@ -135,7 +147,11 @@ async function acquireBrowserSlot() {
 function releaseBrowserSlot(lockPath) {
   if (!lockPath) return;
   try {
-    if (fs.existsSync(lockPath)) fs.unlinkSync(lockPath);
+    if (!fs.existsSync(lockPath)) return;
+    const content = fs.readFileSync(lockPath, "utf8");
+    if (content.startsWith(`${process.pid} `)) {
+      fs.unlinkSync(lockPath);
+    }
   } catch {
     // ignore
   }
@@ -170,14 +186,13 @@ async function createMobileContext(browser, session, preset = "chrome") {
     locale: "ru-RU",
   });
 
-  // Pre-seed localStorage auth token before any page script executes
+  // Pre-seed localStorage auth keys expected by src/api/client.ts before any page script executes
   await context.addInitScript(
     ({ token, user }) => {
       try {
         localStorage.setItem("token", token);
-        localStorage.setItem("auth_token", token);
-        localStorage.setItem("qspace_token", token);
-        localStorage.setItem("user", JSON.stringify(user));
+        localStorage.setItem("currentUser", JSON.stringify(user));
+        localStorage.setItem("userRole", user?.role || "user");
       } catch {
         // ignore
       }
@@ -213,21 +228,54 @@ async function ensureLoggedInHome(page) {
 }
 
 async function openMobileTab(page, labelRegex) {
-  const tabbar = page.locator(".explorer-mobile-tabbar, nav[aria-label], .mobile-tabbar").first();
-  const btn = tabbar.locator("button, a").filter({ hasText: labelRegex }).first();
-  if (await btn.isVisible().catch(() => false)) {
-    await btn.tap();
-    await page.waitForTimeout(450);
+  // 1. Try Android APK bottom tabbar if visible
+  const tabbar = page.locator(".explorer-mobile-tabbar").first();
+  if (await tabbar.isVisible().catch(() => false)) {
+    const btn = tabbar.locator("button, a").filter({ hasText: labelRegex }).first();
+    if (await btn.isVisible().catch(() => false)) {
+      await btn.tap();
+      await page.waitForTimeout(450);
+      return true;
+    }
+  }
+
+  // 2. Try opening mobile sidebar drawer and clicking matching nav entry
+  const menuTrigger = page.locator(".sb-expand-btn, .dashboard-mobile-sidebar-open, .dp-menu-btn").first();
+  if (await menuTrigger.isVisible().catch(() => false)) {
+    await menuTrigger.tap();
+    await page.waitForTimeout(300);
+    const navBtn = page
+      .locator(".dashboard-sidebar button, .dashboard-sidebar a, aside button, aside a")
+      .filter({ hasText: labelRegex })
+      .first();
+    if (await navBtn.isVisible().catch(() => false)) {
+      await navBtn.tap();
+      await page.waitForTimeout(450);
+      return true;
+    }
+    const backdrop = page.locator(".dashboard-sidebar-backdrop").first();
+    if (await backdrop.isVisible().catch(() => false)) {
+      await backdrop.click({ force: true }).catch(() => {});
+      await page.waitForTimeout(200);
+    }
+  }
+
+  // 3. Direct canonical route fallback based on tab intent
+  const src = labelRegex.source;
+  let route = null;
+  if (/Главная/i.test(src)) route = "/dashboard";
+  else if (/Файлы/i.test(src)) route = "/files";
+  else if (/Фото|Медиа/i.test(src)) route = "/media";
+  else if (/Доступ|Поделились/i.test(src)) route = "/shared";
+  else if (/Корзина/i.test(src)) route = "/trash";
+
+  if (route) {
+    await page.goto(`${BASE_URL}${route}`, { waitUntil: "domcontentloaded" });
+    await page.waitForTimeout(550);
     return true;
   }
-  // Fallback: any visible button matching label
-  const anyBtn = page.locator("button, a").filter({ hasText: labelRegex }).first();
-  if (await anyBtn.isVisible().catch(() => false)) {
-    await anyBtn.tap();
-    await page.waitForTimeout(450);
-    return true;
-  }
-  return false;
+
+  throw new Error(`openMobileTab failed to navigate for /${src}/`);
 }
 
 // ---------------------------------------------------------------------------
@@ -256,11 +304,14 @@ async function main() {
   const lockPath = await acquireBrowserSlot();
   let browser = null;
 
+  const syncRelease = () => releaseBrowserSlot(lockPath);
+  process.on("exit", syncRelease);
+
   const cleanup = async () => {
     try {
       if (browser) await browser.close();
     } catch {}
-    releaseBrowserSlot(lockPath);
+    syncRelease();
   };
 
   process.on("SIGINT", async () => {
@@ -270,6 +321,11 @@ async function main() {
   process.on("SIGTERM", async () => {
     await cleanup();
     process.exit(143);
+  });
+  process.on("uncaughtException", (err) => {
+    syncRelease();
+    console.error("[runner] UNCAUGHT:", err?.message || err);
+    process.exit(1);
   });
 
   const results = [];

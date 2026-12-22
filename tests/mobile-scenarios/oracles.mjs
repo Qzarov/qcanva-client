@@ -100,13 +100,15 @@ export async function assertMobileInvariants(page, contextLabel, options = {}) {
         "header",
         ".dp-top",
         ".explorer-mobile-tabbar",
-        ".mobile-topbar",
-        ".pv-topbar",
-        ".pv-bottom-bar",
-        ".floating-multiselect-bar",
+        ".pv-top",
+        ".pv-bottom",
+        ".pv-actions",
+        ".fmb-bar",
+        "[data-floating-multiselect-bar]",
         "[role='dialog']",
-        ".ui-modal__panel",
-        ".ui-sheet",
+        ".ui-modal",
+        ".explorer-ctx-menu",
+        "[data-explorer-context-menu]",
         ".settings-nav",
       ];
 
@@ -178,7 +180,7 @@ export async function assertMobileInvariants(page, contextLabel, options = {}) {
 
       // Safe-area checks for Android APK mode
       if (safeAreaTop > 0) {
-        const topbar = document.querySelector("header, .dp-top, .mobile-topbar, .pv-topbar");
+        const topbar = document.querySelector("header, .dp-top, .pv-top, .explorer-headroom-bar");
         if (topbar && isVisible(topbar)) {
           const r = topbar.getBoundingClientRect();
           const pt = parseFloat(window.getComputedStyle(topbar).paddingTop) || 0;
@@ -188,7 +190,7 @@ export async function assertMobileInvariants(page, contextLabel, options = {}) {
         }
       }
       if (safeAreaBottom > 0) {
-        const tabbar = document.querySelector(".explorer-mobile-tabbar, .pv-bottom-bar");
+        const tabbar = document.querySelector(".explorer-mobile-tabbar, .pv-bottom, .pv-actions");
         if (tabbar && isVisible(tabbar)) {
           const r = tabbar.getBoundingClientRect();
           const pb = parseFloat(window.getComputedStyle(tabbar).paddingBottom) || 0;

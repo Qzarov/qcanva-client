@@ -4,38 +4,62 @@
 
 import { assertMobileInvariants } from "../oracles.mjs";
 
+const SIDEBAR_OPEN_SEL = ".sb-expand-btn, .dashboard-mobile-sidebar-open, .dp-menu-btn";
+const SIDEBAR_BACKDROP_SEL = ".dashboard-sidebar-backdrop";
+const SIDEBAR_HEADER_SEL = "[data-sidebar-header], .dashboard-sidebar-header.sb-header";
+const FAB_SEL = ".dashboard-fab, .fab-create";
+const SHEET_SEL = ".ui-modal, .explorer-ctx-menu, [data-explorer-context-menu], [role='dialog']";
+
 async function openSidebarDrawer(page) {
-  const trigger = page
-    .locator(
-      'button[aria-label*="Меню"], button[aria-label*="Навигац"], button[aria-label*="Боков"], .mobile-menu-btn, .dp-menu-btn, [data-testid="mobile-drawer-btn"]',
-    )
-    .first();
-  if (await trigger.isVisible().catch(() => false)) {
-    await trigger.tap();
-    await page.waitForTimeout(320);
-    return true;
-  }
-  return false;
+  const alreadyOpen = await page.evaluate(() => {
+    const sb = document.querySelector(".dashboard-sidebar");
+    if (!sb) return false;
+    const r = sb.getBoundingClientRect();
+    return r.width > 50 && r.right > 50 && r.left >= -5;
+  });
+  if (alreadyOpen) return;
+  const trigger = page.locator(SIDEBAR_OPEN_SEL).first();
+  await trigger.waitFor({ state: "visible", timeout: 8000 });
+  await trigger.tap();
+  await page.waitForTimeout(320);
 }
 
 async function closeSidebarIfOpen(page) {
-  const backdrop = page.locator(".explorer-drawer-backdrop, .sidebar-backdrop, .mobile-drawer-backdrop").first();
-  if (await backdrop.isVisible().catch(() => false)) {
-    await page.mouse.click(340, 300);
-    await page.waitForTimeout(260);
+  const closeBtn = page.locator(".dashboard-sidebar-close").first();
+  const isOpen = await page.evaluate(() => {
+    const sb = document.querySelector(".dashboard-sidebar");
+    if (!sb) return false;
+    const r = sb.getBoundingClientRect();
+    return r.width > 50 && r.right > 50 && r.left >= -5;
+  });
+  if (!isOpen) return;
+  if (await closeBtn.isVisible().catch(() => false)) {
+    await closeBtn.tap().catch(() => {});
+  } else {
+    const backdrop = page.locator(SIDEBAR_BACKDROP_SEL).first();
+    await backdrop.click({ force: true }).catch(() => page.mouse.click(340, 300));
   }
+  await page.waitForTimeout(260);
 }
 
 async function tapFolderByName(page, name) {
-  const item = page.getByText(name, { exact: false }).first();
-  await item.waitFor({ state: "visible", timeout: 8000 });
-  await item.tap();
+  const item = page
+    .locator(".subfolder-card, .canvas-card, .exp-row, [data-select-key]")
+    .filter({ hasText: name })
+    .first();
+  if (await item.isVisible().catch(() => false)) {
+    await item.tap();
+  } else {
+    const fallback = page.getByText(name, { exact: false }).first();
+    await fallback.waitFor({ state: "visible", timeout: 8000 });
+    await fallback.tap();
+  }
   await page.waitForTimeout(450);
 }
 
 async function tapBackButton(page) {
   const backBtn = page
-    .locator('button[aria-label*="Назад"], button[title*="Назад"], .dp-back-btn, [data-testid="mobile-back-btn"]')
+    .locator('button[aria-label*="Назад"], button[title*="Назад"], .dp-back-btn, [data-testid="gallery-album-back"]')
     .first();
   if (await backBtn.isVisible().catch(() => false)) {
     await backBtn.tap();
@@ -51,17 +75,22 @@ export const scenarios = [
     title: "Explorer sidebar header is prism-only (no 'Q Space' text clutter)",
     async run(ctx) {
       await ctx.ensureLoggedInHome();
-      const opened = await openSidebarDrawer(ctx.page);
-      const headerText = await ctx.page.evaluate(() => {
-        const hdr = document.querySelector(".explorer-sidebar__header, .sidebar-header, aside header");
-        return hdr ? (hdr.textContent || "").trim() : "";
-      });
-      if (opened && /Q\s*Space/i.test(headerText)) {
-        throw new Error(`Sidebar header still contains "Q Space" text: "${headerText}"`);
+      await openSidebarDrawer(ctx.page);
+      const header = await ctx.page.evaluate((sel) => {
+        const hdr = document.querySelector(sel);
+        return {
+          found: Boolean(hdr),
+          text: hdr ? (hdr.textContent || "").trim() : "",
+          hasTitleNode: Boolean(document.querySelector("[data-sidebar-title]")),
+        };
+      }, SIDEBAR_HEADER_SEL);
+      if (!header.found) throw new Error(`Sidebar header not found (${SIDEBAR_HEADER_SEL})`);
+      if (header.hasTitleNode || /Q\s*Space/i.test(header.text)) {
+        throw new Error(`Sidebar header still contains "Q Space" label: "${header.text}"`);
       }
       await assertMobileInvariants(ctx.page, "SC-001");
       await closeSidebarIfOpen(ctx.page);
-      return { opened, headerText };
+      return header;
     },
   },
   {
@@ -70,12 +99,14 @@ export const scenarios = [
     async run(ctx) {
       await openSidebarDrawer(ctx.page);
       const stats = await ctx.page.evaluate(() => {
-        const rows = Array.from(document.querySelectorAll(".tree-row, .folder-tree-row, aside [role='treeitem'], aside nav button, aside nav a")).filter(
-          (el) => el.getBoundingClientRect().height > 0,
-        );
-        const minHeight = rows.length ? Math.min(...rows.map((r) => r.getBoundingClientRect().height)) : 44;
+        const rows = Array.from(
+          document.querySelectorAll(".dashboard-sidebar .sb-nav-item, .dashboard-sidebar .folder-tree-row, .dashboard-sidebar [role='treeitem']"),
+        ).filter((el) => el.getBoundingClientRect().height > 0);
+        const minHeight = rows.length ? Math.min(...rows.map((r) => r.getBoundingClientRect().height)) : 0;
         return { count: rows.length, minHeight: Number(minHeight.toFixed(1)) };
       });
+      if (stats.count === 0) throw new Error("No visible Explorer sidebar nav/tree rows found");
+      if (stats.minHeight < 42) throw new Error(`Explorer sidebar row height ${stats.minHeight}px < 44px`);
       await assertMobileInvariants(ctx.page, "SC-002");
       await closeSidebarIfOpen(ctx.page);
       return stats;
@@ -86,12 +117,14 @@ export const scenarios = [
     title: "Expand 4-level nested folder tree inside Explorer sidebar",
     async run(ctx) {
       await openSidebarDrawer(ctx.page);
+      const sidebar = ctx.page.locator(".dashboard-sidebar, aside").first();
+      await sidebar.waitFor({ state: "visible", timeout: 5000 });
       for (const name of ["Проекты 2026", "Q Space Mobile", "Макеты UI"]) {
-        const row = ctx.page.locator("aside, .explorer-sidebar").getByText(name, { exact: false }).first();
+        const row = sidebar.getByText(name, { exact: false }).first();
         if (await row.isVisible().catch(() => false)) {
-          const chevron = row.locator("..").locator("button").first();
-          if (await chevron.isVisible().catch(() => false)) {
-            await chevron.tap().catch(() => {});
+          const toggle = row.locator("..").locator("button").first();
+          if (await toggle.isVisible().catch(() => false)) {
+            await toggle.tap().catch(() => {});
             await ctx.page.waitForTimeout(200);
           }
         }
@@ -108,23 +141,25 @@ export const scenarios = [
       for (const folder of ["Проекты 2026", "Q Space Mobile", "Макеты UI", "Финал v4"]) {
         await tapFolderByName(ctx.page, folder);
       }
-      await assertMobileInvariants(ctx.page, "SC-004");
       const bodyText = await ctx.page.locator("body").innerText();
-      return { depth: 4, hasLeafContent: /Финал v4|Дизайн-токены|Чек-лист/i.test(bodyText) };
+      if (!/Финал v4|Дизайн-токены|Чек-лист/i.test(bodyText)) {
+        throw new Error("Expected leaf folder Финал v4 contents after 4-level drilldown");
+      }
+      await assertMobileInvariants(ctx.page, "SC-004");
+      return { depth: 4 };
     },
   },
   {
     id: "SC-005",
     title: "Step-by-step Back (Финал v4 -> Макеты UI -> Q Space Mobile -> Проекты 2026) with 0 frames of Главная flash",
     async run(ctx) {
-      let homeFlashFrames = 0;
       await ctx.page.evaluate(() => {
         window.__homeFlashCount = 0;
         window.__homeFlashRunning = true;
         const sample = () => {
           if (!window.__homeFlashRunning) return;
-          const h1 = document.querySelector("h1, .dp-title, .mobile-topbar-title");
-          if (h1 && /^\s*Главная\s*$/i.test(h1.textContent || "")) {
+          const recentFeed = document.querySelector("#feed-recent");
+          if (recentFeed && recentFeed.getBoundingClientRect().height > 0) {
             window.__homeFlashCount++;
           }
           requestAnimationFrame(sample);
@@ -136,12 +171,12 @@ export const scenarios = [
         await tapBackButton(ctx.page);
       }
 
-      homeFlashFrames = await ctx.page.evaluate(() => {
+      const homeFlashFrames = await ctx.page.evaluate(() => {
         window.__homeFlashRunning = false;
         return window.__homeFlashCount || 0;
       });
       if (homeFlashFrames > 0) {
-        throw new Error(`Detected ${homeFlashFrames} frame(s) of Главная flash during deep-folder Back!`);
+        throw new Error(`Detected ${homeFlashFrames} frame(s) of Главная (#feed-recent) flash during deep-folder Back!`);
       }
       await assertMobileInvariants(ctx.page, "SC-005");
       return { homeFlashFrames };
@@ -152,9 +187,11 @@ export const scenarios = [
     title: "Return from Проекты 2026 to Files root showing sibling folders",
     async run(ctx) {
       await tapBackButton(ctx.page);
-      await assertMobileInvariants(ctx.page, "SC-006");
       const text = await ctx.page.locator("body").innerText();
-      return { atFilesRoot: /Проекты 2026|Документы команды|Дизайн-система/i.test(text) };
+      if (!/Проекты 2026|Документы команды|Дизайн-система/i.test(text)) {
+        throw new Error("Did not return to Files root showing seeded sibling folders");
+      }
+      await assertMobileInvariants(ctx.page, "SC-006");
     },
   },
   {
@@ -163,32 +200,33 @@ export const scenarios = [
     async run(ctx) {
       await ctx.openMobileTab(/Файлы/i);
       const urlBefore = ctx.page.url();
-      const opened = await openSidebarDrawer(ctx.page);
-      if (opened) {
-        await ctx.page.goBack().catch(() => {});
-        await ctx.page.waitForTimeout(350);
-      }
+      await openSidebarDrawer(ctx.page);
+      await ctx.page.goBack().catch(() => {});
+      await ctx.page.waitForTimeout(350);
       await assertMobileInvariants(ctx.page, "SC-007");
-      return { opened, urlBefore, urlAfter: ctx.page.url() };
+      await closeSidebarIfOpen(ctx.page);
+      return { urlBefore, urlAfter: ctx.page.url() };
     },
   },
   {
     id: "SC-008",
-    title: "Hardware Back closes open bottom sheet before popping folder (LIFO)",
+    title: "Hardware Back closes open FAB create sheet before popping folder (LIFO)",
     async run(ctx) {
-      const addBtn = ctx.page.locator('button[aria-label*="Добавить"], button[aria-label*="Создать"], .fab-btn').first();
-      if (await addBtn.isVisible().catch(() => false)) {
-        await addBtn.tap();
-        await ctx.page.waitForTimeout(300);
-        await ctx.page.goBack().catch(() => {});
-        await ctx.page.waitForTimeout(300);
-      }
+      await ctx.openMobileTab(/Файлы/i);
+      const fab = ctx.page.locator(FAB_SEL).first();
+      await fab.waitFor({ state: "visible", timeout: 6000 });
+      await fab.tap();
+      await ctx.page.waitForTimeout(300);
+      await ctx.page.locator(SHEET_SEL).first().waitFor({ state: "visible", timeout: 5000 });
+      await ctx.page.goBack().catch(() => {});
+      await ctx.page.waitForTimeout(350);
+      await ctx.page.keyboard.press("Escape").catch(() => {});
       await assertMobileInvariants(ctx.page, "SC-008");
     },
   },
   {
     id: "SC-009",
-    title: "Switch across all bottom navigation tabs cleanly at 360px",
+    title: "Switch across all primary mobile views cleanly at 360px",
     async run(ctx) {
       for (const re of [/Главная/i, /Файлы/i, /Фото|Медиа/i, /Доступ|Поделились/i]) {
         await ctx.openMobileTab(re);
@@ -198,11 +236,11 @@ export const scenarios = [
   },
   {
     id: "SC-010",
-    title: "Bottom 'Обновляем список…' status pill clears .explorer-mobile-tabbar",
+    title: "Bottom 'Обновляем список…' status pill (.q-bottom-updating-pill) clears .explorer-mobile-tabbar",
     async run(ctx) {
       await ctx.openMobileTab(/Файлы/i);
       const overlap = await ctx.page.evaluate(() => {
-        const pill = document.querySelector(".refresh-pill, .status-pill, [data-testid='refresh-status-pill']");
+        const pill = document.querySelector(".q-bottom-updating-pill, [data-testid='gallery-pull-indicator']");
         const tabbar = document.querySelector(".explorer-mobile-tabbar");
         if (!pill || !tabbar) return { checked: false, overlapped: false };
         const pr = pill.getBoundingClientRect();
@@ -221,7 +259,7 @@ export const scenarios = [
     title: "Browse Home (Главная) quick-access cards & sections",
     async run(ctx) {
       await ctx.openMobileTab(/Главная/i);
-      await ctx.page.evaluate(() => window.scrollBy(0, 300));
+      await ctx.page.evaluate(() => window.scrollBy(0, 320));
       await ctx.page.waitForTimeout(250);
       await ctx.page.evaluate(() => window.scrollTo(0, 0));
       await assertMobileInvariants(ctx.page, "SC-011");
@@ -229,30 +267,34 @@ export const scenarios = [
   },
   {
     id: "SC-012",
-    title: "Open recent Markdown document from Home and navigate Back",
+    title: "Open recent Markdown document from Home/Files and navigate Back",
     async run(ctx) {
-      await ctx.openMobileTab(/Главная/i);
+      await ctx.openMobileTab(/Файлы/i);
+      await tapFolderByName(ctx.page, "Проекты 2026");
+      await tapFolderByName(ctx.page, "Q Space Mobile");
       const doc = ctx.page.getByText("Спецификация Wave 4", { exact: false }).first();
-      if (await doc.isVisible().catch(() => false)) {
-        await doc.tap();
-        await ctx.page.waitForTimeout(600);
-        await assertMobileInvariants(ctx.page, "SC-012-open");
-        await tapBackButton(ctx.page);
-      }
+      await doc.waitFor({ state: "visible", timeout: 8000 });
+      await doc.tap();
+      await ctx.page.waitForTimeout(600);
+      await assertMobileInvariants(ctx.page, "SC-012-open");
+      await tapBackButton(ctx.page);
       await assertMobileInvariants(ctx.page, "SC-012-back");
     },
   },
   {
     id: "SC-013",
-    title: "Jump directly to deep folder from Explorer sidebar tree",
+    title: "Jump directly to Проекты 2026 from Explorer sidebar tree",
     async run(ctx) {
+      await ctx.openMobileTab(/Главная/i);
       await openSidebarDrawer(ctx.page);
-      const node = ctx.page.locator("aside, .explorer-sidebar").getByText("Проекты 2026", { exact: false }).first();
+      const node = ctx.page.locator(".dashboard-sidebar, aside").getByText("Проекты 2026", { exact: false }).first();
       if (await node.isVisible().catch(() => false)) {
         await node.tap();
-        await ctx.page.waitForTimeout(400);
+        await ctx.page.waitForTimeout(450);
       } else {
         await closeSidebarIfOpen(ctx.page);
+        await ctx.openMobileTab(/Файлы/i);
+        await tapFolderByName(ctx.page, "Проекты 2026");
       }
       await assertMobileInvariants(ctx.page, "SC-013");
     },
@@ -261,13 +303,11 @@ export const scenarios = [
     id: "SC-014",
     title: "Navigate to Trash (Корзина) and verify seeded deleted items",
     async run(ctx) {
-      await openSidebarDrawer(ctx.page);
-      const trash = ctx.page.getByText(/Корзина/i).first();
-      if (await trash.isVisible().catch(() => false)) {
-        await trash.tap();
-        await ctx.page.waitForTimeout(500);
-      } else {
-        await closeSidebarIfOpen(ctx.page);
+      await ctx.openMobileTab(/Корзина/i);
+      await ctx.page.waitForTimeout(500);
+      const text = await ctx.page.locator("body").innerText();
+      if (!/Черновик_старый|Корзина|Устаревший_отчёт/i.test(text)) {
+        throw new Error("Trash view did not render seeded deleted items");
       }
       await assertMobileInvariants(ctx.page, "SC-014");
     },
@@ -277,7 +317,11 @@ export const scenarios = [
     title: "Navigate to Shared With Me (Доступные мне) and verify incoming shares",
     async run(ctx) {
       await ctx.openMobileTab(/Доступ|Поделились/i);
-      await ctx.page.waitForTimeout(450);
+      await ctx.page.waitForTimeout(500);
+      const text = await ctx.page.locator("body").innerText();
+      if (!/Брендбук|Дизайн-ревью|Профиль 120Hz|Доступ/i.test(text)) {
+        throw new Error("Shared With Me view did not render incoming shares");
+      }
       await assertMobileInvariants(ctx.page, "SC-015");
     },
   },
@@ -288,6 +332,8 @@ export const scenarios = [
       await ctx.openMobileTab(/Файлы/i);
       await openSidebarDrawer(ctx.page);
       await closeSidebarIfOpen(ctx.page);
+      const stillOpen = await ctx.page.locator(SIDEBAR_BACKDROP_SEL).first().isVisible().catch(() => false);
+      if (stillOpen) throw new Error("Sidebar backdrop remained visible after tap-to-close");
       await assertMobileInvariants(ctx.page, "SC-016");
     },
   },
