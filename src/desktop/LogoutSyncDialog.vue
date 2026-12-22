@@ -4,6 +4,7 @@ import UiModal from '../components/ui/UiModal.vue';
 import { useI18n } from '../composables/useI18n';
 import { bridge } from './bridge';
 import LogoutImpactList from './LogoutImpactList.vue';
+import LogoutImpactUnknown from './LogoutImpactUnknown.vue';
 import { useLogoutImpact } from './logoutIntercept';
 import { useLocalNode } from './useLocalNode';
 import { useOnlyHereWarning } from './onlyHere';
@@ -20,8 +21,13 @@ const node = useLocalNode();
 const warn = useOnlyHereWarning(() => node.nodeId.value);
 const cancelBtn = ref<HTMLButtonElement | null>(null);
 // Files that would lose copies. While the hub is being asked, disconnecting waits.
-const { impact, checking: impactChecking } = useLogoutImpact(() => node.nodeId.value);
-watch(impact, () => { void nextTick().then(() => nextTick()).then(() => cancelBtn.value?.focus()); });
+const { impact, unknown, checking: impactChecking, rechecking, recheck } = useLogoutImpact(() => node.nodeId.value);
+watch([impact, unknown], () => { void nextTick().then(() => nextTick()).then(() => cancelBtn.value?.focus()); });
+// The pressed button is disabled while it asks: the focus leaves it first.
+function again() {
+  cancelBtn.value?.focus();
+  void recheck();
+}
 
 async function stopAndSignOut() {
   if (busy.value) return;
@@ -42,7 +48,7 @@ async function stopAndSignOut() {
 }
 
 // «Sign out, keeping the computer connected» changes nothing on the computer, so it gets the focus.
-onMounted(() => { void nextTick().then(() => nextTick()).then(() => keepBtn.value?.focus()); });
+onMounted(() => { void nextTick().then(() => nextTick()).then(() => { if (!impact.value && !unknown.value) keepBtn.value?.focus(); }); });
 </script>
 
 <template>
@@ -54,9 +60,10 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => keepBtn.valu
         <p class="dlg-t">{{ stopped ? t('dskLogoutTextStopped') : t('dskLogoutText') }}</p>
         <p v-if="warn.risky()" class="warn" role="alert" data-logout-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
       </template>
+      <LogoutImpactUnknown v-if="unknown" :rechecking="rechecking" @recheck="again" />
       <p v-if="error" class="err" role="alert" data-logout-error>{{ error }}</p>
-      <!-- With files at risk «Cancel» comes first and has the focus; disconnecting comes last. -->
-      <div v-if="impact" class="dlg-a">
+      <!-- With files at risk, or not known, «Cancel» comes first and has the focus; disconnecting comes last. -->
+      <div v-if="impact || unknown" class="dlg-a">
         <button ref="cancelBtn" type="button" class="btn primary" data-logout-cancel :disabled="busy" @click="emit('cancel')">{{ t('qcConfirmCancel') }}</button>
         <button type="button" class="btn" data-logout-keep :disabled="busy" @click="emit('done')">{{ t('dskLogoutKeep') }}</button>
         <button type="button" class="btn danger" data-logout-anyway :disabled="busy" :aria-busy="busy" @click="stopAndSignOut">

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ApiError } from '../api/client';
 import { driveApi, type DriveDevice } from '../api/drive';
 import { useI18n } from '../composables/useI18n';
 import LogoutImpactList from '../desktop/LogoutImpactList.vue';
+import LogoutImpactUnknown from '../desktop/LogoutImpactUnknown.vue';
 import { useLogoutImpact } from '../desktop/logoutIntercept';
 import { formatFilesAndSize } from '../utils/deviceStatus';
 import UiModal from './ui/UiModal.vue';
@@ -34,7 +35,13 @@ const gone = ref(false);
 /** Set once the hub has revoked the device: it is never asked twice. */
 let revoked = false;
 // Revoking takes this device's copies out of the count, the same as signing it out.
-const { impact, checking: impactChecking } = useLogoutImpact(() => props.device.id);
+const { impact, unknown, checking: impactChecking, rechecking, recheck } = useLogoutImpact(() => props.device.id);
+watch(unknown, () => { void nextTick().then(() => cancelBtn.value?.focus()); });
+// The pressed button is disabled while it asks: the focus leaves it first.
+function again() {
+  cancelBtn.value?.focus();
+  void recheck();
+}
 
 const title = computed(() => t('cupRemoveTitle').replace('{name}', props.device.name));
 const onlyHereText = computed(() =>
@@ -122,6 +129,7 @@ onBeforeUnmount(() => {
         <p id="rd-consequences" class="rd-text" data-remove-consequences>{{ t('cupRemoveConsequences') }}</p>
         <LogoutImpactList v-if="impact" :impact="impact" removing />
         <p v-else-if="onlyHere" class="rd-warning" data-remove-only-here>{{ onlyHereText }}</p>
+        <LogoutImpactUnknown v-if="unknown" :rechecking="rechecking" @recheck="again" />
         <p v-if="online" class="rd-note" data-remove-online>{{ t('cupRemoveOnline') }}</p>
         <p v-if="error" class="rd-error" role="alert" data-remove-error>{{ error }}</p>
       </div>
@@ -144,7 +152,7 @@ onBeforeUnmount(() => {
           :disabled="busy || impactChecking"
           @click="confirm"
         >
-          {{ busy ? t('cupRemoving') : impact || onlyHere ? t('cupRemoveConfirmAnyway') : t('cupRemoveConfirm') }}
+          {{ busy ? t('cupRemoving') : impact || unknown || onlyHere ? t('cupRemoveConfirmAnyway') : t('cupRemoveConfirm') }}
         </button>
       </div>
     </div>

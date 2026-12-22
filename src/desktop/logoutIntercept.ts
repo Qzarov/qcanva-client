@@ -1,4 +1,5 @@
 import { onMounted, ref, shallowRef } from 'vue';
+import { ApiError } from '../api/client';
 import { driveApi, type DriveLogoutImpact } from '../api/drive';
 import { isDesktop } from './bridge';
 import type { LocalNodeState } from './types';
@@ -50,39 +51,68 @@ export function useLogoutRequest() {
   };
 }
 
-export const LOGOUT_IMPACT_TIMEOUT_MS = 3_000;
+/** The hub measured 1.4 s on 50 000 files on a fast laptop: a slow one needs much more. */
+export const LOGOUT_IMPACT_TIMEOUT_MS = 8_000;
 
-/**
- * What disconnecting this computer would cost, asked of the hub. Null when nothing is at risk, and also when
- * the hub cannot say (old hub, feature off, error, no answer in time): the check never blocks signing out.
- */
-export async function readLogoutImpact(nodeId: string | null, timeoutMs = LOGOUT_IMPACT_TIMEOUT_MS): Promise<DriveLogoutImpact | null> {
-  if (!nodeId) return null;
+/** `clear`: nothing is at risk, or the hub has no such check. `unknown`: it could not be found out. */
+export type LogoutImpactResult =
+  | { state: 'risk'; impact: DriveLogoutImpact }
+  | { state: 'clear' }
+  | { state: 'unknown' };
+
+/** No check on this hub: the route is missing (old hub), or the feature or what it stands on is off. */
+function unsupported(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 404 || (err.status === 409 && err.body?.code === 'prerequisite_flag_off'));
+}
+
+function isImpact(r: unknown): r is DriveLogoutImpact {
+  const groups = r as Partial<DriveLogoutImpact> | null | undefined;
+  return [groups?.toZero, groups?.belowRequired].every((g) => typeof g?.files === 'number' && Array.isArray(g.sample));
+}
+
+/** What disconnecting this computer would cost, asked of the hub. The check never blocks signing out. */
+export async function readLogoutImpact(nodeId: string | null, timeoutMs = LOGOUT_IMPACT_TIMEOUT_MS): Promise<LogoutImpactResult> {
+  if (!nodeId) return { state: 'clear' };
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const r = await Promise.race([
+    const r: unknown = await Promise.race([
       driveApi.getLogoutImpact(nodeId),
-      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); }),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), timeoutMs); }),
     ]);
-    const atRisk = r !== null && r.toZero.files + r.belowRequired.files > 0
-      && Array.isArray(r.toZero.sample) && Array.isArray(r.belowRequired.sample);
-    return atRisk ? r : null;
-  } catch {
-    return null;
+    if (!isImpact(r)) return { state: 'unknown' };
+    return r.toZero.files + r.belowRequired.files > 0 ? { state: 'risk', impact: r } : { state: 'clear' };
+  } catch (err) {
+    return { state: unsupported(err) ? 'clear' : 'unknown' };
   } finally {
     clearTimeout(timer);
   }
 }
 
-/** For a confirmation dialog: asks once on mount; `checking` is true until the answer or the timeout. */
+/**
+ * For a confirmation dialog: asks once on mount; `checking` is true until that first answer or the timeout.
+ * `recheck` asks again (`rechecking`), leaving what is shown until the new answer.
+ */
 export function useLogoutImpact(nodeId: () => string | null) {
   const impact = shallowRef<DriveLogoutImpact | null>(null);
+  const unknown = ref(false);
   const checking = ref(true);
+  const rechecking = ref(false);
+  async function ask() {
+    const r = await readLogoutImpact(nodeId());
+    impact.value = r.state === 'risk' ? r.impact : null;
+    unknown.value = r.state === 'unknown';
+  }
+  async function recheck() {
+    if (checking.value || rechecking.value) return;
+    rechecking.value = true;
+    await ask();
+    rechecking.value = false;
+  }
   onMounted(async () => {
-    impact.value = await readLogoutImpact(nodeId());
+    await ask();
     checking.value = false;
   });
-  return { impact, checking };
+  return { impact, unknown, checking, rechecking, recheck };
 }
 
 export function __resetLogoutInterceptForTests(): void {

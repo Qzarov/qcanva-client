@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({ revokeDevice: vi.fn(), getLogoutImpact: vi.fn() }));
 vi.mock('../api/drive', async (orig) => ({ ...(await orig<typeof import('../api/drive')>()), driveApi: h }));
 
+import { ApiError } from '../api/client';
 import { useI18n } from '../composables/useI18n';
 import DriveDeviceRemoveDialog from './DriveDeviceRemoveDialog.vue';
 
@@ -55,10 +56,25 @@ describe('removing a device: files at risk', () => {
   });
 
   it('a hub without the check: the dialog is as before', async () => {
-    h.getLogoutImpact.mockRejectedValue(new Error('404'));
+    h.getLogoutImpact.mockRejectedValue(new ApiError(404, 'x'));
     const w = await open();
     expect(w.find('[data-logout-impact]').exists()).toBe(false);
     expect(w.get('[data-remove-confirm]').text()).toBe('Удалить');
     expect(w.get('[data-remove-confirm]').attributes('disabled')).toBeUndefined();
+  });
+
+  it('a failed check is said plainly and removing stays possible as «всё равно»', async () => {
+    h.getLogoutImpact.mockRejectedValue(new ApiError(503, 'x'));
+    const w = await open();
+    expect(w.get('[data-impact-unknown]').text()).toContain('Не удалось проверить');
+    expect(w.get('[data-remove-confirm]').text()).toBe('Всё равно удалить');
+    expect(document.activeElement).toBe(w.get('[data-remove-cancel]').element);
+    h.getLogoutImpact.mockResolvedValue({ ...risk, toZero: empty });
+    await w.get('[data-impact-recheck]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-impact-unknown]').exists()).toBe(false);
+    expect(w.get('[data-remove-confirm]').text()).toBe('Удалить');
+    await w.get('[data-remove-confirm]').trigger('click');
+    expect(h.revokeDevice).toHaveBeenCalledTimes(1);
   });
 });

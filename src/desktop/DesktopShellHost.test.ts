@@ -4,7 +4,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach } from 'vitest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ logout: vi.fn(), push: vi.fn(), desktop: true, getSafety: vi.fn(), getStorageMap: vi.fn() }));
+const h = vi.hoisted(() => ({ logout: vi.fn(), push: vi.fn(), desktop: true, getSafety: vi.fn(), getStorageMap: vi.fn(), getLogoutImpact: vi.fn() }));
 const node = vi.hoisted(() => ({ current: null as any }));
 const route = vi.hoisted(() => ({ current: null as any }));
 
@@ -13,7 +13,7 @@ vi.mock('./bridge', () => ({
   isStorageControlEnabled: () => true,
   bridge: { logout: h.logout },
 }));
-vi.mock('../api/drive', async (orig) => ({ ...(await orig<typeof import('../api/drive')>()), driveApi: { getSafety: h.getSafety, getStorageMap: h.getStorageMap } }));
+vi.mock('../api/drive', async (orig) => ({ ...(await orig<typeof import('../api/drive')>()), driveApi: { getSafety: h.getSafety, getStorageMap: h.getStorageMap, getLogoutImpact: h.getLogoutImpact } }));
 vi.mock('./useLocalNode', () => ({ useLocalNode: () => node.current }));
 vi.mock('vue-router', () => ({ useRoute: () => route.current, useRouter: () => ({ push: h.push }) }));
 
@@ -45,6 +45,7 @@ enableAutoUnmount(afterEach);
 describe('DesktopShellHost', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    h.getLogoutImpact.mockResolvedValue({ toZero: { files: 0, bytes: 0, sample: [] }, belowRequired: { files: 0, bytes: 0, sample: [] } });
     useI18n().setLocale('ru');
     localStorage.clear();
     document.body.innerHTML = '';

@@ -352,6 +352,8 @@ export interface DriveLogoutImpactSample {
   required: number;
   /** Not in spec 6.4 yet (hub Task 10 is to add it): shown per file when present. */
   sizeBytes?: number;
+  /** The file is in the trash. Absent on a hub that does not say. */
+  trashed?: boolean;
 }
 
 // P5b: from spec 6.4; regenerate from hub openapi once the hub's P5b schema is merged

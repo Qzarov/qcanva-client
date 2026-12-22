@@ -88,6 +88,7 @@ describe('ThisComputerPanel', () => {
   const { setLocale } = useI18n();
   beforeEach(() => {
     vi.clearAllMocks();
+    h.getLogoutImpact.mockResolvedValue({ toZero: { files: 0, bytes: 0, sample: [] }, belowRequired: { files: 0, bytes: 0, sample: [] } });
     setLocale('ru');
     node.current = makeNode();
     h.autostartGet.mockResolvedValue(true);
@@ -381,26 +382,41 @@ describe('ThisComputerPanel: files at risk on disconnect', () => {
 
   it.each([
     ['404', () => Promise.reject(new ApiError(404, 'x', { code: 'feature_disabled' }))],
-    ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
-    ['an old hub', () => Promise.resolve({ ok: true })],
+    ['409 prerequisite_flag_off', () => Promise.reject(new ApiError(409, 'x', { code: 'prerequisite_flag_off' }))],
   ])('%s: the dialog is as before', async (_name, answer) => {
     h.getLogoutImpact.mockImplementation(answer);
     const w = await openDialog();
     expect(w.find('[data-logout-impact]').exists()).toBe(false);
+    expect(w.find('[data-impact-unknown]').exists()).toBe(false);
     expect(w.get('[data-pc-disconnect-dialog]').text()).toContain('останутся на диске');
     expect(w.get('[data-pc-disconnect-go]').text()).toBe('Отключить');
     expect(w.get('[data-pc-disconnect-go]').attributes('disabled')).toBeUndefined();
   });
 
-  it('a hub that hangs holds the button for 3 s at most', async () => {
+  it('a failed check is said plainly, can be repeated and never blocks', async () => {
+    h.getLogoutImpact.mockRejectedValue(new TypeError('Failed to fetch'));
+    const w = await openDialog();
+    expect(w.get('[data-impact-unknown]').text()).toContain('Не удалось проверить');
+    expect(document.activeElement).toBe(w.get('[data-pc-disconnect-cancel]').element);
+    expect(w.get('[data-pc-disconnect-go]').text()).toBe('Отключить всё равно');
+    await w.get('[data-impact-recheck]').trigger('click');
+    await flushPromises();
+    expect(h.getLogoutImpact).toHaveBeenCalledTimes(2);
+    await w.get('[data-pc-disconnect-go]').trigger('click');
+    expect(h.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('a hub that hangs holds the button for 8 s at most; «Отмена» works meanwhile', async () => {
     vi.useFakeTimers();
     try {
       h.getLogoutImpact.mockReturnValue(new Promise(() => undefined));
       const w = await openDialog();
       expect(w.get('[data-pc-disconnect-go]').attributes('disabled')).toBeDefined();
-      await vi.advanceTimersByTimeAsync(3000);
+      expect(w.get('[data-pc-disconnect-cancel]').attributes('disabled')).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(8000);
       await flushPromises();
       expect(w.get('[data-pc-disconnect-go]').attributes('disabled')).toBeUndefined();
+      expect(w.find('[data-impact-unknown]').exists()).toBe(true);
     } finally {
       vi.useRealTimers();
     }

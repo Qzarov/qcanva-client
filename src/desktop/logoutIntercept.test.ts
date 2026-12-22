@@ -102,30 +102,68 @@ describe('signing out: files at risk', () => {
 
   it.each([
     ['404 feature_disabled', () => Promise.reject(new ApiError(404, 'x', { code: 'feature_disabled' }))],
-    ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
-    ['an old hub answering something else', () => Promise.resolve({ ok: true })],
-    ['an empty body', () => Promise.resolve(undefined)],
-  ])('%s: the usual question', async (_name, answer) => {
+    ['409 prerequisite_flag_off', () => Promise.reject(new ApiError(409, 'x', { code: 'prerequisite_flag_off' }))],
+    ['an old hub without the route', () => Promise.reject(new ApiError(404, 'Cannot GET'))],
+  ])('%s: the usual question, silently', async (_name, answer) => {
     h.getLogoutImpact.mockImplementation(answer);
     const { w } = await open();
     expect(w.find('[data-logout-impact]').exists()).toBe(false);
+    expect(w.find('[data-impact-unknown]').exists()).toBe(false);
     expect(w.get('[data-logout-stop]').attributes('disabled')).toBeUndefined();
     expect(w.find('[data-logout-error]').exists()).toBe(false);
   });
 
-  it('a hub that hangs is given up after 3 s', async () => {
+  it.each([
+    ['a network error', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['500', () => Promise.reject(new ApiError(500, 'boom_code', { code: 'boom_code' }))],
+    ['an answer of another shape', () => Promise.resolve({ ok: true })],
+    ['an empty body', () => Promise.resolve(undefined)],
+    ['a group without its sample', () => Promise.resolve({ toZero: { files: 1 }, belowRequired: empty })],
+  ])('%s: says it could not be checked, «Отмена» focused, «всё равно» still signs out', async (_name, answer) => {
+    h.getLogoutImpact.mockImplementation(answer);
+    const { w, signOut } = await open();
+    await flushPromises();
+    const text = w.get('[data-impact-unknown]').text();
+    expect(text).toContain('Не удалось проверить, какие файлы останутся без копий');
+    expect(text).not.toContain('boom_code');
+    expect(document.activeElement).toBe(w.get('[data-logout-cancel]').element);
+    expect(w.get('[data-logout-anyway]').text()).toBe('Выйти всё равно');
+    await w.get('[data-logout-anyway]').trigger('click');
+    await flushPromises();
+    expect(h.logout).toHaveBeenCalledTimes(1);
+    expect(signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it('a hub that hangs is given up after 8 s as unknown; «Отмена» works meanwhile', async () => {
     vi.useFakeTimers();
     try {
       h.getLogoutImpact.mockReturnValue(new Promise(() => undefined));
       const { w } = await open();
       expect(w.get('[data-logout-stop]').attributes('disabled')).toBeDefined();
-      await vi.advanceTimersByTimeAsync(3000);
+      expect(w.get('[data-logout-cancel]').attributes('disabled')).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(7900);
+      expect(w.find('[data-impact-unknown]').exists()).toBe(false);
+      await vi.advanceTimersByTimeAsync(100);
       await flushPromises();
-      expect(w.get('[data-logout-stop]').attributes('disabled')).toBeUndefined();
-      expect(w.find('[data-logout-impact]').exists()).toBe(false);
+      expect(w.find('[data-impact-unknown]').exists()).toBe(true);
+      expect(w.get('[data-logout-anyway]').attributes('disabled')).toBeUndefined();
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('«Проверить снова» asks again and shows what it finds; signing out stays possible meanwhile', async () => {
+    let answer!: (v: unknown) => void;
+    h.getLogoutImpact.mockRejectedValueOnce(new TypeError('x')).mockReturnValueOnce(new Promise((r) => { answer = r; }));
+    const { w } = await open();
+    await w.get('[data-impact-recheck]').trigger('click');
+    expect(h.getLogoutImpact).toHaveBeenCalledTimes(2);
+    expect(w.get('[data-logout-anyway]').attributes('disabled')).toBeUndefined();
+    expect(document.activeElement).toBe(w.get('[data-logout-cancel]').element);
+    answer(risk);
+    await flushPromises();
+    expect(w.find('[data-impact-unknown]').exists()).toBe(false);
+    expect(w.find('[data-logout-impact]').exists()).toBe(true);
   });
 
   it('a failed sign-out from the list is shown and can be retried', async () => {

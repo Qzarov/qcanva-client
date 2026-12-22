@@ -34,6 +34,7 @@ const groups = computed(() => [
             <span class="name" data-impact-name :title="f.path">{{ f.name }}</span>
             <span class="meta">
               <span v-if="g.id === 'below'">{{ t('qcLogoutLosesCopies').replace('{have}', String(f.copiesAfter)).replace('{need}', String(f.required)) }}</span>
+              <span v-if="f.trashed" data-impact-trashed>{{ t('qcLogoutLosesTrashed') }}</span>
               <span v-if="typeof f.sizeBytes === 'number'" data-impact-size>{{ formatBytes(f.sizeBytes) }}</span>
             </span>
           </li>

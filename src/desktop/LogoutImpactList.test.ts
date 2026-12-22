@@ -43,6 +43,16 @@ describe('LogoutImpactList', () => {
     expect(w.get('[data-impact-group="below"] [data-impact-file]').text()).toContain('копий: 1 из 2');
   });
 
+  it('marks the files that are already in the trash', () => {
+    const w = mount(LogoutImpactList, { props: { impact: impact({ toZero: { files: 2, bytes: 10, sample: [{ ...s(1), trashed: true }, { ...s(2), trashed: false }] } }) } });
+    const items = w.findAll('[data-impact-file]');
+    expect(items[0]!.get('[data-impact-trashed]').text()).toBe('в корзине');
+    expect(items[1]!.find('[data-impact-trashed]').exists()).toBe(false);
+    useI18n().setLocale('en');
+    const en = mount(LogoutImpactList, { props: { impact: impact({ toZero: { files: 1, bytes: 10, sample: [{ ...s(1), trashed: true }] } }) } });
+    expect(en.get('[data-impact-trashed]').text()).toBe('in trash');
+  });
+
   it('has qcLogoutLoses texts in ru and en', () => {
     const { t, setLocale } = useI18n();
     for (const key of ['qcLogoutLoses', 'qcLogoutLosesZero', 'qcLogoutLosesBelow', 'qcLogoutLosesMore', 'qcLogoutLosesCopies', 'qcLogoutLosesAnyway'] as const) {
