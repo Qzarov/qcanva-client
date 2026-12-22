@@ -2773,7 +2773,7 @@ onBeforeUnmount(() => {
   background: var(--ui-glass-border);
   margin: 3px 4px;
 }
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 960px), (pointer: coarse) {
   .gs-list {
     gap: 4px;
   }
@@ -2781,26 +2781,33 @@ onBeforeUnmount(() => {
   .gs-row-wrap {
     min-height: 44px;
     font-size: 15.5px;
-    gap: 8px;
+    gap: 2px;
   }
   .gs-row {
     padding: 9px 10px;
   }
   .gs-row-wrap {
-    padding: 6px 8px;
+    padding: 2px 4px;
+  }
+  .gs-row-main {
+    min-height: 44px;
+    min-width: 0;
+    flex: 1 1 auto;
   }
   .gs-file-row {
     font-size: 14.5px;
   }
+  .tree-alb-add-btn,
   .gs-caret-btn,
-  .gs-caret-spacer {
-    width: 24px;
-    height: 24px;
-  }
+  .gs-caret-spacer,
   .gs-share-btn,
   .gs-more-btn {
-    width: 30px;
-    height: 30px;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+    flex: none;
   }
 }
 </style>

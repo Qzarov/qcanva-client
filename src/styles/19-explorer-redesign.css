@@ -1946,18 +1946,22 @@ body.resizing * {
     inset: -5px -4px;
   }
 
-  .dashboard-view .explorer-sidebar .sb-header-actions .icon-btn {
-    width: 34px;
-    min-width: 34px;
-    height: 34px;
-    min-height: 34px;
+  .dashboard-view .explorer-sidebar .sb-brand-mini,
+  .dashboard-view .explorer-sidebar .sb-header-actions .icon-btn,
+  .dashboard-view .explorer-sidebar .tree-alb-add-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+    flex: none;
     position: relative;
   }
 
   .dashboard-view .explorer-sidebar .sb-header-actions .icon-btn::after {
     content: '';
     position: absolute;
-    inset: -5px;
+    inset: 0;
   }
 
   .explorer-unified-tree {
@@ -1976,22 +1980,46 @@ body.resizing * {
   .dashboard-sidebar.explorer-sidebar .tree-row.dashboard-sidebar-folder.active,
   .dashboard-sidebar.explorer-sidebar .tree-row.dashboard-sidebar-file.active {
     min-height: 44px;
-    padding-top: 9px;
-    padding-bottom: 9px;
+    padding-top: 2px;
+    padding-bottom: 2px;
     font-size: 15.5px;
-    gap: 8px;
+    gap: 4px;
   }
 
   .tree-twisty,
   .tree-spacer {
-    width: 24px;
-    height: 24px;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+    flex: none;
   }
 
   .tree-alb-share-btn,
   .tree-row-more-btn {
-    width: 30px;
-    height: 30px;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+    flex: none;
+  }
+}
+
+@media (max-width: 960px) {
+  .dashboard-view .explorer-sidebar .sb-brand-mini,
+  .dashboard-view .explorer-sidebar .sb-header-actions .icon-btn,
+  .dashboard-view .explorer-sidebar .tree-alb-add-btn,
+  .dashboard-view .explorer-sidebar .tree-twisty,
+  .dashboard-view .explorer-sidebar .tree-alb-share-btn,
+  .dashboard-view .explorer-sidebar .tree-row-more-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+    flex: none;
   }
 }
 

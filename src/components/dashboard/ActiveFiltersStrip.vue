@@ -572,9 +572,9 @@ function onRemoveChip(chip: ActiveFilterChip) {
   outline-offset: 2px;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) {
   .active-filters-strip {
-    min-height: 48px;
+    min-height: 52px;
     padding: 6px 10px;
     gap: 8px;
     overflow-x: auto;
@@ -593,20 +593,27 @@ function onRemoveChip(chip: ActiveFilterChip) {
   }
 
   .afs-chip {
-    height: 36px;
-    padding: 0 6px 0 12px;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 2px 0 14px;
+    border-radius: 999px;
     font-size: 15px;
-    gap: 7px;
+    gap: 4px;
   }
 
   .afs-chip-remove {
-    width: 30px;
-    height: 30px;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: 999px;
   }
 
   .afs-reset-btn {
-    height: 36px;
-    padding: 0 13px;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 16px;
+    border-radius: 999px;
     font-size: 15px;
   }
 }

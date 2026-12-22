@@ -1251,6 +1251,26 @@ html[data-winter='on'] .wl-lantern-frost-base,
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
+  .wl-icon-pill {
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+    border-radius: 999px;
+    box-sizing: border-box;
+  }
+  .wl-icon-pill.is-circle,
+  [data-testid='wl-spoil-eye'] {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 6px;
+    background-clip: content-box;
+    border-radius: 999px;
+  }
+  .wl-icon-pill::after {
+    inset: 0;
+  }
 }
 
 @media (max-width: 640px), (max-height: 500px) and (orientation: landscape) {

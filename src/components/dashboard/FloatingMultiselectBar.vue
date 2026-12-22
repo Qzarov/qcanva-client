@@ -1479,20 +1479,33 @@ onBeforeUnmount(() => {
 
 .fmb-bar.is-compact {
   bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  max-width: calc(100% - 12px);
-  padding: 4px 5px 5px 6px;
+  max-width: calc(100% - 8px);
+  padding: 3px 4px;
 }
 
 .fmb-bar.is-compact .fmb-row {
-  gap: 2px;
+  width: 100%;
+  gap: 0;
+}
+
+.fmb-bar.is-compact .fmb-count {
+  min-width: 24px;
+  padding: 0 6px;
+}
+
+.fmb-bar.is-compact .fmb-sep {
+  margin: 0 1px;
 }
 
 .fmb-bar.is-compact .fmb-actions {
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow-x: auto;
   gap: 0;
-  padding-inline: 2px 12px;
+  padding-inline: 0;
   scroll-snap-type: x proximity;
-  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 16px), transparent 100%);
-  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 16px), transparent 100%);
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 
 .fmb-bar.is-android-offset {

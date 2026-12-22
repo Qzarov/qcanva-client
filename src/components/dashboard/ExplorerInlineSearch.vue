@@ -2376,15 +2376,17 @@ defineExpose({
   }
 
   .s2-box {
-    height: 40px;
-    padding: 0 6px 0 10px;
-    gap: 6px;
-    border-radius: 12px;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 2px 0 8px;
+    gap: 2px;
+    border-radius: 999px;
   }
 
   .s2-wrap.is-mobile-expanded .s2-box {
-    height: 42px;
-    padding-left: 8px;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 2px 0 4px;
   }
 
   .s2-box input.s2-input[type='text'],
@@ -2393,11 +2395,44 @@ defineExpose({
     font-size: 16px;
   }
 
+  .s2-clear-btn,
+  .s2-fpop-close {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+    flex: none;
+  }
+
   .s2-filter-btn {
-    height: 32px;
-    min-width: 34px;
-    padding: 0 7px;
-    border-radius: 9px;
+    height: 44px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 10px;
+    border-radius: 999px;
+    flex: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .s2-clear-btn,
+  .s2-fpop-close {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+    flex: none;
+  }
+
+  .s2-filter-btn {
+    height: 44px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 10px;
+    border-radius: 999px;
+    flex: none;
   }
 }
 

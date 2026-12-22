@@ -539,6 +539,18 @@ defineExpose({
 }
 
 @media (max-width: 768px), (pointer: coarse) {
+  .sb-expand-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+    border: 1px solid var(--ui-glass-border);
+    background: var(--ui-glass-btn-bg);
+    box-shadow: var(--ui-glass-inset-highlight);
+    color: var(--ui-text);
+  }
+
   .view-mode-toggle-btn {
     width: 44px;
     height: 44px;
