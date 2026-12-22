@@ -907,7 +907,7 @@ function syncDropdownViewportVar() {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   if (isKeyboardOpen.value && viewportHeight.value !== null) {
-    const avail = Math.max(110, viewportHeight.value - 170);
+    const avail = Math.max(96, viewportHeight.value - 196);
     root.style.setProperty('--usp-vv-dropdown-max-h', `${avail}px`);
     root.classList.add('usp-kb-active');
   } else {
@@ -925,12 +925,19 @@ function updateVisualViewport() {
   }
   const vv = window.visualViewport;
   const inset = Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop)));
+  const nextHeight = Math.round(vv.height);
+  const changed = inset !== keyboardInset.value || nextHeight !== viewportHeight.value;
   keyboardInset.value = inset;
-  viewportHeight.value = Math.round(vv.height);
+  viewportHeight.value = nextHeight;
   if (isMobileLayout.value && inset > 80 && !grantsUserExpanded.value) {
     grantsExpanded.value = false;
   }
   syncDropdownViewportVar();
+  if (changed && isMobileLayout.value) {
+    void nextTick(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+  }
 }
 
 function attachVisualViewportListeners() {
@@ -3149,8 +3156,8 @@ onBeforeUnmount(() => {
     -webkit-appearance: none;
     width: auto;
     max-width: 96px;
-    min-height: 36px;
-    height: 36px;
+    min-height: 44px;
+    height: 44px;
     padding: 0 24px 0 10px;
     border-radius: 999px;
     border: 1px solid var(--ui-modal-border, var(--ui-border));
@@ -3343,7 +3350,8 @@ onBeforeUnmount(() => {
   .usp-grant-item-role {
     width: auto;
     max-width: 102px;
-    min-height: 36px;
+    min-height: 44px;
+    height: 44px;
     padding: 4px 10px;
     border-radius: 999px;
     font-size: 12.5px;
@@ -3476,7 +3484,7 @@ onBeforeUnmount(() => {
   .usp-collapse-trigger,
   .usp-checkbox,
   .usp-input,
-  .usp-select:not(.usp-grant-role-select):not(.usp-grant-item-role),
+  .usp-select,
   :deep(.contact-email-field > input),
   .usp-icon-danger-btn {
     min-height: 44px;

@@ -696,17 +696,25 @@ describe('UnifiedSharePanel', () => {
       expect(w.get('[data-testid="usp-grants-list"]').text()).toContain('Олег');
 
       // Simulate on-screen keyboard opening (360x340 visible area -> keyboardInset = 460 > 80)
-      mockVV.height = 340;
-      mockVV.offsetTop = 0;
-      vvListeners.get('resize')?.forEach((fn) => fn());
-      await flushPromises();
+      const onWindowResize = vi.fn();
+      window.addEventListener('resize', onWindowResize);
+      try {
+        mockVV.height = 340;
+        mockVV.offsetTop = 0;
+        vvListeners.get('resize')?.forEach((fn) => fn());
+        await flushPromises();
 
-      const panel = w.get('[data-testid="unified-share-panel"]');
-      expect(panel.attributes('data-keyboard-open')).toBe('true');
-      expect(panel.classes()).toContain('usp-panel--keyboard-open');
-      expect((panel.element as HTMLElement).style.marginBottom).toBe('460px');
-      expect((panel.element as HTMLElement).style.maxHeight).toBe('332px');
-      expect(document.documentElement.classList.contains('usp-kb-active')).toBe(true);
+        const panel = w.get('[data-testid="unified-share-panel"]');
+        expect(panel.attributes('data-keyboard-open')).toBe('true');
+        expect(panel.classes()).toContain('usp-panel--keyboard-open');
+        expect((panel.element as HTMLElement).style.marginBottom).toBe('460px');
+        expect((panel.element as HTMLElement).style.maxHeight).toBe('332px');
+        expect(document.documentElement.classList.contains('usp-kb-active')).toBe(true);
+        expect(document.documentElement.style.getPropertyValue('--usp-vv-dropdown-max-h')).toBe('144px');
+        expect(onWindowResize).toHaveBeenCalledTimes(1);
+      } finally {
+        window.removeEventListener('resize', onWindowResize);
+      }
 
       // Submit invite end-to-end while keyboard is open
       await w.get('#usp-grant-email').setValue('dima@example.com');
