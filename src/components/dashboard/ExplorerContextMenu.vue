@@ -887,6 +887,7 @@ function onMenuFocusOut(event: FocusEvent): void {
 }
 
 function onDocFocusIn(event: FocusEvent): void {
+  if (isCompactSheet.value) return;
   if (!menuEl.value) return;
   const target = event.target as Node | null;
   if (target && !isInsideMenuOrFlyout(target)) {
@@ -899,6 +900,7 @@ function onWindowBlur(): void {
 }
 
 function onWindowScroll(event: Event): void {
+  if (isCompactSheet.value) return;
   if (!menuEl.value) return;
   const target = event.target as Node | null;
   if (isInsideMenuOrFlyout(target)) return;

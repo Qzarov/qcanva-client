@@ -507,7 +507,7 @@
     <div
       v-if="isNativeDashboard && dashboardPullDistance > 0 && !isRefreshing"
       class="dashboard-pull-status"
-      :class="{ ready: dashboardPullDistance >= DASHBOARD_PULL_THRESHOLD }"
+      :class="{ ready: dashboardPullDistance >= DASHBOARD_PULL_THRESHOLD, 'is-above-selection': selectedKeys.length > 0 }"
       role="status"
       aria-live="polite"
     >
@@ -6973,6 +6973,7 @@ export default defineComponent({
         || (
           activeSection.value.kind === 'gallery'
           && gallerySection.value !== 'trash'
+          && !galleryAlbumId.value
           && !isGalleryAlbumReadOnly.value
           && !isGalleryFolderReadOnly.value
         )
@@ -7712,6 +7713,7 @@ export default defineComponent({
       writeLastFolderId(folderId);
       layoutPrefs.setLastExplorerRoute(next);
       closeCardMenu();
+      mobileSidebarOpen.value = false;
       if (!options.skipUrlSync) {
         syncExplorerUrl(next, { replace: options.replaceUrl });
       }
@@ -7931,6 +7933,7 @@ export default defineComponent({
         || (
           activeSection.value.kind === 'gallery'
           && gallerySection.value !== 'trash'
+          && !galleryAlbumId.value
           && !isGalleryAlbumReadOnly.value
           && !isGalleryFolderReadOnly.value
         )
@@ -8067,6 +8070,7 @@ export default defineComponent({
         if (firstOwn) selectFolder(firstOwn.id);
         else selectDashboardSection({ kind: 'recent' });
       }
+      mobileSidebarOpen.value = false;
     };
 
     const onSelectActivity = (activity: ExplorerMobileTabId) => {
@@ -11063,6 +11067,7 @@ export default defineComponent({
       galleryHighlightFolderId.value = null;
       galleryHighlightFileId.value = null;
       galleryFocusedPhoto.value = null;
+      mobileSidebarOpen.value = false;
     };
 
     const onGalleryOpenTrash = () => {
@@ -11073,6 +11078,7 @@ export default defineComponent({
       galleryHighlightFolderId.value = null;
       galleryHighlightFileId.value = null;
       galleryFocusedPhoto.value = null;
+      mobileSidebarOpen.value = false;
     };
 
     const onGallerySelectAlbum = (albumId: string) => {
@@ -11083,6 +11089,7 @@ export default defineComponent({
       galleryHighlightFileId.value = null;
       gallerySection.value = 'library';
       galleryFocusedPhoto.value = null;
+      mobileSidebarOpen.value = false;
     };
 
     const onGalleryClearAlbum = () => {
@@ -11097,6 +11104,7 @@ export default defineComponent({
       galleryHighlightFileId.value = null;
       gallerySection.value = 'library';
       galleryFocusedPhoto.value = null;
+      mobileSidebarOpen.value = false;
     };
 
     const onGallerySelectYandexPath = (path: string | null) => {
@@ -11107,6 +11115,7 @@ export default defineComponent({
         galleryHighlightFolderId.value = null;
         galleryHighlightFileId.value = null;
       }
+      mobileSidebarOpen.value = false;
     };
 
     const onGallerySharePhotos = async (fileIds: string[]) => {
@@ -11170,6 +11179,7 @@ export default defineComponent({
       galleryHighlightFileId.value = null;
       gallerySection.value = 'library';
       galleryFocusedPhoto.value = null;
+      mobileSidebarOpen.value = false;
     };
 
     const onGalleryShowFolder = (folderId: string, fileId: string) => {
@@ -11202,6 +11212,7 @@ export default defineComponent({
       void nextTick(() => {
         (galleryViewRef.value as { focusFile?: (id: string) => void } | null)?.focusFile?.(fileId);
       });
+      mobileSidebarOpen.value = false;
     };
 
     const onGalleryFocusPhoto = (item: PhotoFeedItem) => {
@@ -12321,7 +12332,23 @@ export default defineComponent({
   }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (pointer: coarse) {
+  .headroom-members-pill {
+    min-height: 44px;
+    height: 44px;
+    padding: 0 12px;
+    border-radius: 999px;
+  }
+  .headroom-actions-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+    border-radius: 999px;
+  }
   .headroom-share-btn span {
     display: none;
   }

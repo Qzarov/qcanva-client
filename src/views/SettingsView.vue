@@ -1,6 +1,6 @@
 <template>
-  <div class="settings-page">
-    <header class="settings-topbar">
+  <div ref="settingsPageRef" class="settings-page">
+    <header class="settings-topbar" data-no-tab-swipe>
       <router-link :to="{ name: 'dashboard' }" class="btn-ghost settings-back" :aria-label="t('back')" :title="t('back')" data-settings-back>
         <ArrowLeft :size="18" aria-hidden="true" />
       </router-link>
@@ -10,7 +10,7 @@
     </header>
 
     <div class="settings-layout">
-      <nav ref="settingsNavRef" class="settings-nav" :aria-label="t('settings')">
+      <nav ref="settingsNavRef" class="settings-nav" :aria-label="t('settings')" data-no-tab-swipe>
         <button
           v-for="item in SECTIONS"
           :key="item.key"
@@ -280,6 +280,7 @@ const route = useRoute();
 const router = useRouter();
 
 const sectionKeys = SECTIONS.map((item) => item.key);
+const settingsPageRef = ref<HTMLElement | null>(null);
 const settingsNavRef = ref<HTMLElement | null>(null);
 const settingsContentRef = ref<HTMLElement | null>(null);
 const tabDirection = ref<HorizontalTabSwipeDirection>('next');
@@ -302,7 +303,7 @@ const select = (key: SectionKey, explicitDirection?: HorizontalTabSwipeDirection
 };
 
 useHorizontalTabSwipe<SectionKey>({
-  container: settingsContentRef,
+  container: settingsPageRef,
   tabs: () => sectionKeys,
   activeTab: () => section.value,
   onSelect: (nextKey, direction) => {
@@ -485,6 +486,7 @@ watch(section, (value) => {
   gap: 12px;
   padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px));
   padding-top: max(12px, env(safe-area-inset-top, 0px));
+  padding-top: max(12px, var(--sat, 0px), env(safe-area-inset-top, 0px));
   background: var(--ui-glass-tint), color-mix(in srgb, var(--ui-page) 88%, transparent);
   backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.2);
   -webkit-backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.2);
@@ -735,9 +737,18 @@ watch(section, (value) => {
 
 @media (max-width: 760px) {
   .settings-back { min-width: 44px; min-height: 44px; }
+  .settings-account :deep(.account-menu-trigger) {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 999px;
+    justify-content: center;
+  }
   .settings-segments button,
   .settings-theme :deep(.theme-selector-option) { min-height: 44px; }
-  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 14px; }
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 14px; min-height: calc(100dvh - 130px); align-content: start; }
   /* The sections become a horizontally scrollable glass pill bar across the top. */
   .settings-nav {
     position: static;
@@ -771,6 +782,15 @@ watch(section, (value) => {
   .settings-actions .btn-primary { width: auto; min-height: 44px; border-radius: 999px; padding: 0 18px; }
 }
 @media (pointer: coarse) {
+  .settings-account :deep(.account-menu-trigger) {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 999px;
+    justify-content: center;
+  }
   .settings-segments button,
   .settings-theme :deep(.theme-selector-option),
   .settings-nav-item,

@@ -576,6 +576,24 @@ function createId(prefix: string): string {
 .board-button { padding:9px 12px; border:1px solid var(--ui-border); border-radius:8px; background:var(--ui-surface-subtle); color:var(--ui-text); cursor:pointer; }
 .board-button--ghost { background:transparent; }
 .board-button--danger { border-color:var(--ui-danger); background:var(--ui-danger); color:var(--ui-danger-on); }
+@media (max-width: 768px), (pointer: coarse) {
+  .board-editor__toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .board-editor__access,
+  .board-label-manager summary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: 999px;
+    box-sizing: border-box;
+  }
+}
 </style>
 
 <style>
