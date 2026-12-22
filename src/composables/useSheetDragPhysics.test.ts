@@ -191,7 +191,11 @@ describe('useSheetDragPhysics', () => {
 
     vi.advanceTimersByTime(280);
     expect(drag.phase.value).toBe('idle');
-    expect(drag.sheetStyle.value).toEqual({});
+    expect(drag.sheetStyle.value).toEqual({
+      transform: 'translate3d(0, 0px, 0)',
+      willChange: 'transform',
+      backfaceVisibility: 'hidden',
+    });
     scope.stop();
   });
 
@@ -235,15 +239,62 @@ describe('useSheetDragPhysics', () => {
     expect(dialogEl.style.transform).toBe('translate3d(0, 0px, 0)');
     expect(dialogEl.style.transition).toContain('280ms cubic-bezier(0.32, 0.72, 0, 1)');
 
-    // After snap-back settles, is-sheet-dragging is removed, transform clears,
-    // and is-sheet-entering stays permanently absent (zero secondary enter jump).
+    // After snap-back settles, is-sheet-dragging is removed, GPU-promoted resting transform
+    // remains intact (preventing layer-demotion twitch), and is-sheet-entering stays absent.
     vi.advanceTimersByTime(280);
     await nextTick();
     expect(dialogWrap.classes()).not.toContain('is-sheet-dragging');
     expect(dialogWrap.classes()).not.toContain('is-sheet-entering');
     expect(dialogWrap.attributes('data-sheet-dragged')).toBe('');
-    expect(dialogEl.style.transform).toBe('');
+    expect(dialogEl.style.transform).toBe('translate3d(0, 0px, 0)');
+    expect(dialogEl.style.willChange).toBe('transform');
     wrapper.unmount();
+  });
+
+  it('ignores bubbling child transitionend events and keeps resting GPU layer only while enabled', () => {
+    const el = document.createElement('div');
+    const child = document.createElement('button');
+    el.appendChild(child);
+    Object.defineProperty(el, 'offsetHeight', { value: 400, configurable: true });
+    document.body.appendChild(el);
+
+    const onClose = vi.fn();
+    const enabled = ref(true);
+    const scope = effectScope();
+    const drag = scope.run(() =>
+      useSheetDragPhysics({ sheetEl: ref(el), enabled, onClose }),
+    )!;
+
+    expect(drag.sheetStyle.value).toEqual({
+      transform: 'translate3d(0, 0px, 0)',
+      willChange: 'transform',
+      backfaceVisibility: 'hidden',
+    });
+
+    dispatchTouch(el, 'touchstart', [createTouch(el, 150, 200)]);
+    clock += 16;
+    dispatchTouch(el, 'touchmove', [createTouch(el, 150, 240)]);
+    clock += 120;
+    dispatchTouch(el, 'touchend', [], [createTouch(el, 150, 240)]);
+    expect(drag.phase.value).toBe('snapping');
+
+    // Child transitionend with propertyName='transform' must NOT end snap early
+    const childTe = new Event('transitionend', { bubbles: true });
+    Object.defineProperty(childTe, 'propertyName', { value: 'transform' });
+    child.dispatchEvent(childTe);
+    expect(drag.phase.value).toBe('snapping');
+
+    // Sheet's own transform transitionend settles cleanly
+    const selfTe = new Event('transitionend', { bubbles: true });
+    Object.defineProperty(selfTe, 'propertyName', { value: 'transform' });
+    el.dispatchEvent(selfTe);
+    expect(drag.phase.value).toBe('idle');
+    expect(drag.sheetStyle.value.transform).toBe('translate3d(0, 0px, 0)');
+
+    // Disabling mobile sheet mode clears inline GPU styles
+    enabled.value = false;
+    expect(drag.sheetStyle.value).toEqual({});
+    scope.stop();
   });
 
   it('settles snapping immediately on transform transitionend and handles mid-snap touch interruption cleanly', () => {

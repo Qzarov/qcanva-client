@@ -182,6 +182,14 @@ const trapTab = (event: KeyboardEvent) => {
 .app-dialog-actions .app-dialog-danger { background: var(--ui-danger); color: var(--ui-danger-on); border-color: transparent; }
 .app-dialog-actions .app-dialog-danger:hover { border-color: var(--ui-danger-foreground); }
 .app-dialog-actions .app-dialog-danger:focus-visible { outline-color: var(--ui-danger-foreground); }
+
+@media (max-width: 768px), (pointer: coarse) {
+  .app-dialog-actions button {
+    min-height: 44px;
+    padding: 10px 18px;
+    border-radius: 999px;
+  }
+}
 </style>
 
 <style>

@@ -6,6 +6,7 @@ import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { useSheetDragPhysics } from '../../composables/useSheetDragPhysics';
+import { markUiTransition } from '../../composables/useUiTransitionLock';
 import { useTouchDevice } from '../../composables/useTouchDevice';
 import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
 
@@ -187,6 +188,7 @@ function keepHeaderVisible(): void {
 }
 
 watch(open, (val) => {
+  if (isSheetMode.value) markUiTransition(280);
   keepHeaderVisible();
   emit('menu-open', val);
   if (!val) hlOn.value = false;
@@ -663,7 +665,7 @@ onBeforeUnmount(() => {
   min-height: 44px;
   padding: 0;
   justify-content: center;
-  border-radius: 11px;
+  border-radius: 999px;
   color: var(--ui-text);
 }
 .pvb-icon-dot {
@@ -755,10 +757,13 @@ onBeforeUnmount(() => {
   max-width: 100%;
   max-height: 82dvh;
   padding: 6px 16px max(16px, env(safe-area-inset-bottom, 0px));
-  border-radius: 22px 22px 0 0;
+  border-radius: 24px 24px 0 0;
   border-bottom: 0;
   transform-origin: bottom center;
   font-size: 14px;
+  transform: translate3d(0, 0px, 0);
+  will-change: transform;
+  backface-visibility: hidden;
 }
 .pvb-pop.is-sheet.is-dragging {
   transition: none !important;
@@ -788,8 +793,15 @@ onBeforeUnmount(() => {
   font-size: 15px;
 }
 .pvb-pop.is-sheet .pvb-seg button {
-  min-height: 40px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 999px;
   font-size: 13.5px;
+}
+.pvb-pop.is-sheet .pvb-row-dir {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
 }
 .pvb-sheet-enter-active {
   transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.32, 0.72, 0, 1);
@@ -801,7 +813,7 @@ onBeforeUnmount(() => {
 .pvb-sheet-enter-from,
 .pvb-sheet-leave-to {
   opacity: 0.4;
-  transform: translateY(48px);
+  transform: translate3d(0, 48px, 0);
 }
 :root[data-theme='light'] .pvb-pill,
 :root[data-theme='light'] .pvb-pop {

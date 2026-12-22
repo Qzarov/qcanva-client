@@ -233,7 +233,8 @@ describe('DashboardSidebar', () => {
   it('renders unified tree without Storage wrapper or RU button in header', async () => {
     const wrapper = mountSidebar({ activeSection: { kind: 'home' } });
 
-    expect(wrapper.get('[data-sidebar-title]').text()).toBe('Q Space');
+    expect(wrapper.find('[data-sidebar-title]').exists()).toBe(false);
+    expect(wrapper.get('[data-sidebar-brand-home]').attributes('aria-label')).toBe('Q Space');
     expect(wrapper.find('[data-sidebar-header] .language-toggle').exists()).toBe(false);
     expect(wrapper.find('[data-tree-key="root:qspace"]').exists()).toBe(true);
     expect(wrapper.find('[data-tree-key="root:clouds"]').exists()).toBe(true);

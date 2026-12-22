@@ -2352,7 +2352,7 @@ async function addYandex(path: string) {
 
 async function rename() {
   menu.value = '';
-  const name = (await promptDialog({ title: t('rename'), value: space.value?.name ?? '', confirmLabel: t('driveSave'), cancelLabel: t('cancel') }))?.trim();
+  const name = (await promptDialog({ title: t('rename'), value: space.value?.name ?? '', confirmLabel: t('rename'), cancelLabel: t('cancel') }))?.trim();
   if (!name || name === space.value?.name) return;
   try {
     space.value = await spacesApi.rename(props.spaceId, name);

@@ -1758,9 +1758,12 @@ defineExpose({
   width: 100%;
   max-width: 100%;
   max-height: 82dvh;
-  border-radius: 22px 22px 0 0;
+  border-radius: 24px 24px 0 0;
   border-bottom: 0;
   transform-origin: bottom center;
+  transform: translate3d(0, 0px, 0);
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
 .s2-filter-pop.is-sheet.is-dragging {
@@ -1776,7 +1779,7 @@ defineExpose({
   min-width: 44px;
   min-height: 44px;
   padding: 0;
-  border-radius: 11px;
+  border-radius: 999px;
   border: 1px solid var(--ui-glass-border);
   background: var(--ui-glass-btn-bg);
   color: var(--ui-text);

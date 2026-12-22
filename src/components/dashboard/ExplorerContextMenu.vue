@@ -513,6 +513,7 @@ import {
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 import { useSheetDragPhysics } from '../../composables/useSheetDragPhysics';
+import { markUiTransition } from '../../composables/useUiTransitionLock';
 import { useTouchDevice } from '../../composables/useTouchDevice';
 
 const props = withDefaults(defineProps<{
@@ -631,6 +632,11 @@ let lastCreatePointerType = '';
 const count = computed(() => props.items.length);
 const isMenuVisible = computed(() => Boolean(props.open && (props.emptyArea || count.value === 1)));
 const sheetDragEnabled = computed(() => isCompactSheet.value && isMenuVisible.value);
+watch(sheetDragEnabled, (active, prev) => {
+  if (prev !== undefined && active !== prev) {
+    markUiTransition(280);
+  }
+});
 const sheetDrag = useSheetDragPhysics({
   sheetEl: menuEl,
   enabled: sheetDragEnabled,
@@ -1375,7 +1381,7 @@ function onRefresh(): void {
   width: 100%;
   min-width: 0;
   max-width: 100vw;
-  border-radius: 18px 18px 0 0;
+  border-radius: 24px 24px 0 0;
   border-bottom: 0;
   padding: 8px 10px max(12px, env(safe-area-inset-bottom, 0px));
   max-height: min(78dvh, 560px);
@@ -1383,12 +1389,16 @@ function onRefresh(): void {
   overscroll-behavior: contain;
   transform-origin: bottom center;
   box-sizing: border-box;
+  transform: translate3d(0, 0px, 0);
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
 .explorer-ctx-menu.is-sheet .explorer-ctx-item {
   min-height: 44px;
   font-size: 14px;
-  padding: 10px 12px;
+  padding: 10px 14px;
+  border-radius: 999px;
 }
 
 .explorer-ctx-handle {
@@ -1415,9 +1425,9 @@ function onRefresh(): void {
   align-items: center;
   gap: 6px;
   min-height: 44px;
-  padding: 6px 12px 6px 8px;
+  padding: 6px 14px 6px 10px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 999px;
   background: transparent;
   color: var(--ui-glass-accent-text, var(--color-brands));
   font: inherit;
