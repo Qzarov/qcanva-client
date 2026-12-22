@@ -48,7 +48,7 @@
 
     <div v-if="loading && !items.length && !pendingItems.length" class="dash-loading" aria-busy="true">{{ t('loading') }}</div>
 
-    <div v-else-if="loadError" class="dash-empty" role="alert" data-shared-error>
+    <div v-else-if="loadError && !items.length && !pendingItems.length" class="dash-empty" role="alert" data-shared-error>
       {{ t('sharedLoadFailed') }}
       <button type="button" class="dash-empty-reset" @click="load">{{ t('retry') }}</button>
     </div>
@@ -357,19 +357,23 @@ const shellEl = ref<HTMLElement | null>(null);
 
 let unsubMutated: (() => void) | null = null;
 
+let loadSeq = 0;
 async function load() {
   if (!isSharedMountsEnabled()) return;
+  // The latest answer wins: a slow earlier one must not bring back what was just removed.
+  const seq = (loadSeq += 1);
   loading.value = true;
   loadError.value = false;
   try {
     const result = await sharedMountsApi.incoming();
+    if (seq !== loadSeq) return;
     items.value = result.items;
     pendingItems.value = Array.isArray(result.pendingItems) ? result.pendingItems : [];
     truncated.value = Boolean(result.truncated);
   } catch {
-    loadError.value = true;
+    if (seq === loadSeq) loadError.value = true;
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
@@ -660,7 +664,7 @@ watch(items, (list) => {
 // ---- covers ----------------------------------------------------------------------------------
 
 const { load: loadFolderCovers, coversOf } = useFolderCovers();
-watch(items, (list) => loadFolderCovers(list.filter((item) => !isClosed(item) && item.targetType === 'folder').map((item) => item.targetId)));
+watch([items, viewMode], ([list, mode]) => mode !== 'table' && loadFolderCovers(list.filter((item) => !isClosed(item) && item.targetType === 'folder').map((item) => item.targetId)));
 const coverIdsOfSpace = (spaceId: string) => spaces.value.find((space) => space.id === spaceId)?.coverFileIds?.slice(0, 4) ?? [];
 watch([items, spaces], () => {
   void loadPreviews(items.value

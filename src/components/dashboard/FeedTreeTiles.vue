@@ -71,7 +71,7 @@ export interface NodeTile {
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowReactive, toRaw, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, shallowReactive, toRaw, watch } from 'vue';
 import { ChevronRight } from '@lucide/vue';
 import { arrangeNodes, datePart, type NodeCompare } from '../../composables/feedItemActions';
 import { registerBackHandler } from '../../composables/useBackHandler';
@@ -265,15 +265,34 @@ const crumbs = computed(() => [
   ...trail.value.map((node) => ({ key: node.key, name: node.name })),
 ]);
 
+/** Where the walk is going: a second press during the animation continues from there. */
+let heading: string[] | null = null;
+let focusPending = false;
+
+/** The first thing to act on in the level just opened, once it is there. */
+function focusLevel(): void {
+  const root = rootEl.value;
+  const target = root?.querySelector<HTMLElement>('[data-tree-node]') ?? root?.querySelector<HTMLElement>('.tiles-retry') ?? root?.querySelector<HTMLElement>('button.tiles-crumb');
+  target?.focus();
+  focusPending = false;
+}
+watch(status, (now) => { if (focusPending && now !== 'loading') void nextTick(focusLevel); });
+
 /** Keyboard moves are repeated all day, so they do not animate. */
 async function walkTo(next: string[], keyboard: boolean): Promise<void> {
   // Nothing hidden stays selected: bulk actions would reach what is not on screen.
   sel.clear();
+  heading = next;
   await morphView(keyboard ? null : rootEl.value, () => { path.value = next; });
-  if (keyboard) rootEl.value?.querySelector<HTMLElement>('[data-tree-node], .tiles-retry, button.tiles-crumb')?.focus();
+  if (heading !== next) return;
+  heading = null;
+  if (!keyboard) return;
+  focusPending = true;
+  if (status.value !== 'loading') focusLevel();
 }
-const goTo = (depth: number, keyboard: boolean) => walkTo(trail.value.slice(0, depth).map((node) => node.key), keyboard);
-const goUp = (keyboard: boolean) => goTo(trail.value.length - 1, keyboard);
+const placeNow = () => heading ?? trail.value.map((node) => node.key);
+const goTo = (depth: number, keyboard: boolean) => walkTo(placeNow().slice(0, depth), keyboard);
+const goUp = (keyboard: boolean) => goTo(Math.max(placeNow().length - 1, 0), keyboard);
 
 function open(tile: Tile, keyboard: boolean): void {
   const { node, above } = tile;
@@ -296,6 +315,8 @@ function onClick(event: MouseEvent, tile: Tile): void {
 }
 
 function onMenu(event: MouseEvent, node: FeedTreeNode): void {
+  // A long press on touch already selected the tile; the system menu must not follow it.
+  if (sel.longPress.ownsContextMenu(event)) return;
   if (node.selectKey && !props.selectedKeys.includes(node.selectKey)) sel.set([node.selectKey]);
   emit('node-contextmenu', node, event);
 }
@@ -322,7 +343,8 @@ watch(() => active.value && trail.value.length > 0, (inside) => {
   if (!inside) releaseBack();
   else unregisterBack ??= registerBackHandler(() => {
     if (!trail.value.length) return false;
-    void goUp(false);
+    if (props.selectedKeys.length) sel.clear();
+    else void goUp(false);
     return true;
   });
 });

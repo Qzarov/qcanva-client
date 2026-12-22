@@ -8,6 +8,7 @@
     tabindex="0"
     :data-select-key="selectKey"
     :data-selected="selected || undefined"
+    :aria-pressed="selected"
     @contextmenu.prevent.stop="emit('menu', $event)"
     @keydown.enter.self.prevent="emit('activate')"
   >

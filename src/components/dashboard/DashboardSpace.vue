@@ -484,7 +484,7 @@ import { registerBackHandler } from '../../composables/useBackHandler';
 import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload } from '../../composables/useExplorerGroupDnd';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { useFolderCovers } from '../../composables/useFolderCovers';
-import { mapDriveItemToSpaceFeedItem, useFeedTree, type FeedTreeRaw } from '../../composables/useFeedTree';
+import { allFolderItems, allSpaceItems, mapDriveItemToSpaceFeedItem, useFeedTree, type FeedTreeRaw } from '../../composables/useFeedTree';
 import { useFileAccent, useRecordFileOpen } from '../../composables/useFileFrequency';
 import { useI18n } from '../../composables/useI18n';
 import {
@@ -1457,7 +1457,7 @@ const coversFrom = (list: readonly SpaceFeedItem[]): string[] => list
   .slice(0, 4)
   .map((item) => resolveDownloadUrl(item.previewUrl!));
 const coversOfFolder = (folder: SpaceFolderEntry): string[] => folder.coverUrls ?? coversOf(folder.folderId);
-watch(visibleFolders, (folders) => loadCovers(folders.flatMap((folder) => (folder.folderId ? [folder.folderId] : []))), { immediate: true });
+watch([visibleFolders, () => props.viewMode], ([folders, mode]) => mode !== 'table' && loadCovers(folders.flatMap((folder) => (folder.folderId ? [folder.folderId] : []))), { immediate: true });
 const folderMeta = (folder: SpaceFolderEntry) => joinFacts(
   folder.count !== null && objectsCount(folder.count, t, locale.value),
   shortDate(folder.updatedAt, locale.value),
@@ -1513,8 +1513,8 @@ async function loadQspaceFolder(folderId: string) {
       if (seq !== folderLoadSeq) return;
       space.value = details;
     }
-    const [itemsRes, folderRes] = await Promise.all([
-      driveApi.getFolderItems(folderId, { slice: 'all', limit: 200 }),
+    const [folderFiles, folderRes] = await Promise.all([
+      allFolderItems(folderId, () => seq === folderLoadSeq),
       typeof driveApi.getFolder === 'function' ? driveApi.getFolder(folderId).catch(() => null) : Promise.resolve(null),
     ]);
     if (seq !== folderLoadSeq) return;
@@ -1557,7 +1557,7 @@ async function loadQspaceFolder(folderId: string) {
 
     const subs: SpaceFolderEntry[] = [];
     const mappedItems: SpaceFeedItem[] = [];
-    for (const it of itemsRes?.items ?? []) {
+    for (const it of folderFiles) {
       if (it.kind === 'folder') {
         subs.push({
           key: `folder:${it.id}`,
@@ -1600,7 +1600,7 @@ async function loadYandexFolder(sourceId: string, rawSubpath: string) {
       space.value = details;
     }
     const source = space.value?.sources.find((s) => s.id === sourceId);
-    const feed = await spacesApi.feed(props.spaceId, { sourceIds: [sourceId], limit: 200 });
+    const sourceItems = await allSpaceItems(props.spaceId, [sourceId], Infinity, () => seq === folderLoadSeq);
     if (seq !== folderLoadSeq) return;
 
     const basePath = (source?.yandexPath || '/').replace(/^disk:/, '').replace(/\/+$/, '');
@@ -1622,7 +1622,7 @@ async function loadYandexFolder(sourceId: string, rawSubpath: string) {
     const dirCounts = new Map<string, number>();
     const dirItems = new Map<string, SpaceFeedItem[]>();
     const direct: SpaceFeedItem[] = [];
-    for (const item of feed.items) {
+    for (const item of sourceItems) {
       const itemPath = (item.path || '').replace(/^disk:/, '');
       if (!itemPath.startsWith(prefix)) continue;
       const rest = itemPath.slice(prefix.length);

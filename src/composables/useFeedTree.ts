@@ -44,6 +44,38 @@ const sortNodes = (nodes: Node[]) => nodes.sort((a, b) => (
 ));
 const stripDisk = (path: string) => path.replace(/^disk:/, '');
 
+/** Every item of a Drive folder, page by page; `onPage` gets what is known so far. */
+export async function allFolderItems(folderId: string, onPage?: (items: DriveItem[]) => boolean): Promise<DriveItem[]> {
+  const found: DriveItem[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < PAGES_MAX; page += 1) {
+    const res: Awaited<ReturnType<typeof driveApi.getFolderItems>> = await driveApi.getFolderItems(folderId, {
+      slice: 'all', limit: PAGE, ...(cursor ? { cursor } : {}),
+    });
+    found.push(...(res?.items ?? []));
+    cursor = res?.nextCursor ?? null;
+    if (onPage && !onPage(found)) break;
+    if (!cursor) break;
+  }
+  return found;
+}
+
+/** The feed of a Space (or of some of its sources), page by page, up to `max` items. */
+export async function allSpaceItems(
+  spaceId: string, sourceIds: string[] | undefined, max: number, onPage?: (items: SpaceFeedItem[]) => boolean,
+): Promise<SpaceFeedItem[]> {
+  const items: SpaceFeedItem[] = [];
+  let offset = 0;
+  for (let page = 0; page < PAGES_MAX && items.length < max; page += 1) {
+    const res = await spacesApi.feed(spaceId, { sourceIds, limit: PAGE, ...(offset ? { offset } : {}) });
+    items.push(...res.items);
+    if (onPage && !onPage(items)) break;
+    if (res.nextOffset === null || res.nextOffset === undefined || res.nextOffset <= offset) break;
+    offset = res.nextOffset;
+  }
+  return items.slice(0, max);
+}
+
 export function useFeedTree() {
   const { t } = useI18n();
   const details = new Map<string, Promise<SpaceDetails>>();
@@ -63,18 +95,6 @@ export function useFeedTree() {
 
   const spaceDetails = (spaceId: string) => remember(details, spaceId, () => spacesApi.get(spaceId));
 
-  async function feedPages(spaceId: string, sourceIds: string[] | undefined, max: number): Promise<SpaceFeedItem[]> {
-    const items: SpaceFeedItem[] = [];
-    let offset = 0;
-    for (let page = 0; page < PAGES_MAX && items.length < max; page += 1) {
-      const res = await spacesApi.feed(spaceId, { sourceIds, limit: PAGE, ...(offset ? { offset } : {}) });
-      items.push(...res.items);
-      if (res.nextOffset === null || res.nextOffset === undefined || res.nextOffset <= offset) break;
-      offset = res.nextOffset;
-    }
-    return items.slice(0, max);
-  }
-
   function itemNode(parent: string, item: SpaceFeedItem, spaceId?: string): Node {
     return {
       key: `${parent}/${item.key}`,
@@ -92,16 +112,7 @@ export function useFeedTree() {
 
   async function folderNodes(folderId: string, sourceId: string | null, spaceId?: string): Promise<Node[]> {
     const parent = `folder:${folderId}`;
-    const found: DriveItem[] = [];
-    let cursor: string | null = null;
-    for (let page = 0; page < PAGES_MAX; page += 1) {
-      const res: Awaited<ReturnType<typeof driveApi.getFolderItems>> = await driveApi.getFolderItems(folderId, {
-        slice: 'all', limit: PAGE, ...(cursor ? { cursor } : {}),
-      });
-      found.push(...res.items);
-      cursor = res.nextCursor ?? null;
-      if (!cursor) break;
-    }
+    const found = await allFolderItems(folderId);
     return sortNodes(found.filter((it) => !it.deletedAt).map((it): Node => {
       if (it.kind !== 'folder') {
         return itemNode(parent, mapDriveItemToSpaceFeedItem(it, sourceId), spaceId);
@@ -122,7 +133,7 @@ export function useFeedTree() {
   async function yandexSourceChildren(spaceId: string, sourceId: string, subpath = ''): Promise<Node[]> {
     const space = await spaceDetails(spaceId);
     const source = space.sources.find((s) => s.id === sourceId);
-    const items = await remember(yandexItems, `${spaceId} ${sourceId}`, () => feedPages(spaceId, [sourceId], Infinity));
+    const items = await remember(yandexItems, `${spaceId} ${sourceId}`, () => allSpaceItems(spaceId, [sourceId], Infinity));
 
     const base = stripDisk(source?.yandexPath || '/').replace(/\/+$/, '');
     const sub = subpath.replace(/^\/+|\/+$/g, '');
@@ -190,7 +201,7 @@ export function useFeedTree() {
     details.delete(spaceId);
     for (const key of [...yandexItems.keys()]) if (key.startsWith(`${spaceId} `)) yandexItems.delete(key);
 
-    const [space, items] = await Promise.all([spaceDetails(spaceId), feedPages(spaceId, undefined, DIRECT_ITEMS_MAX)]);
+    const [space, items] = await Promise.all([spaceDetails(spaceId), allSpaceItems(spaceId, undefined, DIRECT_ITEMS_MAX)]);
     const attached = new Set(space.sources.map((s) => s.id));
     return [
       ...sortNodes(space.sources.map((s) => sourceNode(spaceId, s))),

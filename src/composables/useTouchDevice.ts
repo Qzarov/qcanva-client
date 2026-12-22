@@ -75,6 +75,11 @@ export function useTileLongPress<T = string>(options: TileLongPressOptions<T>) {
 
   const onPointerDown = (event: PointerEvent, target: T) => {
     swallowNextClick = false;
+    // A second finger is a pinch, not a press.
+    if (event.isPrimary === false) {
+      cancel();
+      return;
+    }
     if (options.enabled && !options.enabled()) return;
     if (event.pointerType === 'mouse') return;
     if (event.pointerType !== 'touch' && !matchesMedia(COARSE_POINTER)) return;
@@ -96,6 +101,9 @@ export function useTileLongPress<T = string>(options: TileLongPressOptions<T>) {
     }
   };
 
+  /** The system menu that Android opens on the same long press. */
+  const ownsContextMenu = (event: Event): boolean => event.type === 'contextmenu' && (swallowNextClick || timer !== null);
+
   const onContextMenu = (event: Event) => {
     if (swallowNextClick || timer !== null) {
       event.preventDefault();
@@ -115,6 +123,7 @@ export function useTileLongPress<T = string>(options: TileLongPressOptions<T>) {
     onPointerDown,
     onPointerMove,
     onContextMenu,
+    ownsContextMenu,
     consumeSwallowNextClick,
   };
 }

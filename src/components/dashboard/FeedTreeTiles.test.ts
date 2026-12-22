@@ -53,6 +53,21 @@ describe('FeedTreeTiles', () => {
     expect(crumbs(w)).toEqual(['Root']);
   });
 
+  it('Enter puts the focus on the first tile inside, and Back clears a selection before it goes up', async () => {
+    const w = mountTiles([folder('dir', { children: [leaf('in')] })]);
+    await tile(w, 'dir').trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(document.activeElement?.getAttribute('data-tree-node')).toBe('in');
+    await w.setProps({ selectedKeys: ['s:in'] });
+    runBackHandlers();
+    await flushPromises();
+    expect(w.props('selectedKeys')).toEqual([]);
+    expect(keys(w)).toEqual(['in']);
+    runBackHandlers();
+    await flushPromises();
+    expect(keys(w)).toEqual(['dir']);
+  });
+
   it('walks into a folder on double click, back by the crumbs and by Backspace', async () => {
     const load = vi.fn().mockResolvedValue([leaf('inside')]);
     const w = mountTiles([folder('dir', { loadChildren: load }), leaf('a')]);
@@ -122,6 +137,7 @@ describe('FeedTreeTiles', () => {
   it('opens an object, asks for the menu by ⋯ and picks up folder covers', async () => {
     const w = mountTiles([folder('dir', { children: [] }), leaf('a')]);
     await flushPromises();
+    await vi.waitFor(() => expect(w.find('.q-tile-covers img').exists()).toBe(true));
     expect(tile(w, 'dir').get('img').attributes('src')).toBe('https://cdn.example/p1.webp');
     await tile(w, 'a').trigger('dblclick');
     expect(w.emitted('open')![0]![0]).toMatchObject({ key: 'a' });

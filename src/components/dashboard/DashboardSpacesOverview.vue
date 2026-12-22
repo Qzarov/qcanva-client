@@ -393,18 +393,22 @@ const tooltipRef = ref<InstanceType<typeof SharedHoverTooltip> | null>(null);
 const rootEl = ref<HTMLElement | null>(null);
 const shellEl = ref<HTMLElement | null>(null);
 
+let loadSeq = 0;
 async function load() {
+  // The latest answer wins: a slow earlier one must not bring back what was just removed.
+  const seq = (loadSeq += 1);
   loading.value = true;
   loadError.value = false;
   try {
     const result = await spacesApi.overview();
+    if (seq !== loadSeq) return;
     spaces.value = Array.isArray(result?.spaces) ? result.spaces : [];
     items.value = Array.isArray(result?.items) ? result.items : [];
     truncated.value = Boolean(result?.truncated);
   } catch {
-    loadError.value = true;
+    if (seq === loadSeq) loadError.value = true;
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
@@ -616,8 +620,8 @@ function partsOf(item: SpaceOverviewItem, group: SpacesGroup | null): TileMetaPa
   const shows = group ? showBadge : showColumn;
   const parts = sharedWith(recipientsOf(item), hasLink(item), stampOf(item), shows);
   const extra = (key: string, text: string): TileMetaPart => ({ key, text, extra: true, attrs: { 'data-spaces-badge': key } });
-  // People without a list of names: nothing above says how it is shared.
-  if (shows('access') && !hasLink(item) && !recipientsOf(item).length && hasAccounts(item)) parts.push(extra('access', labels.value.access.accounts));
+  // The people are not named here, so the access itself has to say that there are some.
+  if (shows('access') && hasAccounts(item) && !(shows('recipient') && recipientsOf(item).length)) parts.push(extra('access', labels.value.access.accounts));
   if (shows('space')) {
     for (const space of group ? spaceChips(item, group) : []) {
       parts.push({ key: `s:${space.id}`, text: space.name, title: t('spovFilterBySpace'), extra: true, press: () => quickFilterSpace(space.id), attrs: { 'data-spaces-space-chip': '' } });
@@ -694,7 +698,7 @@ watch(items, (list) => {
 // ---- covers ----------------------------------------------------------------------------------
 
 const { load: loadFolderCovers, coversOf } = useFolderCovers();
-watch(items, (list) => loadFolderCovers(list.filter((item) => item.targetType === 'folder').map((item) => item.targetId)));
+watch([items, viewMode], ([list, mode]) => mode !== 'table' && loadFolderCovers(list.filter((item) => item.targetType === 'folder').map((item) => item.targetId)));
 
 // The overview carries no Space covers; the app's own list of Spaces does.
 const { spaces: knownSpaces, load: loadSpaces } = useSpaces();

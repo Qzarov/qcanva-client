@@ -85,6 +85,7 @@ export function useFeedSelection<T = unknown>(options: FeedSelectionOptions) {
    * floating bar is pulsed instead.
    */
   function openMenu(event: MouseEvent, key: string | null, target: T): void {
+    if (longPress.ownsContextMenu(event)) return;
     if (key) {
       if (selection.value.includes(key) && selection.value.length > 1) {
         menu.open = false;

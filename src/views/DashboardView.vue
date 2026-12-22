@@ -459,6 +459,7 @@
             role="button"
             tabindex="0"
             class="subfolder-card q-tile"
+            v-file-info="{ title: space.name, rows: [[t('fileInfoModified'), space.updatedAt ? formatDate(space.updatedAt) : null]] }"
             :data-recent-space-tile="space.id"
             :data-select-key="'space:' + space.id"
             :data-selected="selectedKeys.includes('space:' + space.id) || undefined"
@@ -491,7 +492,8 @@
             :data-recent-space-share="space.id"
             @click.stop="openAlbumShareById(space.id)"
           >
-            {{ t('share') }}
+            <Share2 class="space-overview-share-icon" :size="14" aria-hidden="true" />
+            <span class="space-overview-share-word">{{ t('share') }}</span>
           </button>
         </div>
       </div>
@@ -1422,7 +1424,7 @@
 
 <script lang="ts">
 import { shortcutKey, layoutShortcutsEnabled } from '../utils/shortcutKey';
-import { ChevronDown, ChevronUp, File as FileIcon, Folder, Plus, SlidersHorizontal, UsersRound } from '@lucide/vue';
+import { ChevronDown, ChevronUp, File as FileIcon, Folder, Plus, Share2, SlidersHorizontal, UsersRound } from '@lucide/vue';
 import { defineAsyncComponent, defineComponent, ref, shallowRef, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type Ref } from 'vue';
 import { alertDialog, confirmDelete, confirmDialog, promptDialog } from '../composables/appDialog';
 import { currentUploadConflictDialog, resolveUploadConflicts } from '../composables/uploadConflictDialog';
@@ -1753,6 +1755,7 @@ export default defineComponent({
     SpaceInfoBar,
     FeedLayoutToggle,
     TileBody,
+    Share2,
     FormatPreview,
     ResourceThumb,
     WishlistShareModal,
@@ -4426,7 +4429,7 @@ export default defineComponent({
       setSelectedKeys: (keys) => {
         selectedKeys.value = keys;
       },
-      excludeContainerSelector: '[data-explorer-table], [data-space-view], [data-yandex-view]',
+      excludeContainerSelector: '[data-explorer-table], [data-space-view], [data-yandex-view], [data-feed-view]',
       isBlocked: () => filesPinch.isPinching.value || filesPinch.isRecentlyPinched(),
       topInsetPx: 54,
       bottomInsetPx: () => (selectedKeys.value.length > 0 ? 124 : 72),
@@ -9683,7 +9686,8 @@ export default defineComponent({
     };
 
     const onSpaceTileContextMenu = (event: MouseEvent, space: { id: string; name: string }) => {
-      openContextMenuForKeys(event.clientX, event.clientY, {
+      const { x, y } = resolveEventAnchor(event);
+      openContextMenuForKeys(x, y, {
         key: `space:${space.id}`,
         id: space.id,
         kind: 'space',
@@ -10514,6 +10518,7 @@ export default defineComponent({
             activeSpace.value = updated;
           }
           await loadSpaces(true);
+          if (spaceId.value === item.id) await spaceView.value?.reload?.();
         } catch (err) {
           setFeedback('error', err instanceof Error && err.message ? err.message : t('spaceActionFailed'));
         }
@@ -10655,7 +10660,7 @@ export default defineComponent({
           try {
             await spacesApi.remove(targetId);
             await loadSpaces(true);
-            if (spaceId.value === targetId) selectDashboardSection({ kind: 'recent' });
+            if (spaceId.value === targetId) selectDashboardSection({ kind: 'spaces' });
           } catch (err) {
             setFeedback('error', err instanceof Error && err.message ? err.message : t('spaceActionFailed'));
           }
@@ -10673,7 +10678,7 @@ export default defineComponent({
           try {
             await spacesApi.removeMember(targetId, meId);
             await loadSpaces(true);
-            if (spaceId.value === targetId) selectDashboardSection({ kind: 'recent' });
+            if (spaceId.value === targetId) selectDashboardSection({ kind: 'spaces' });
           } catch (err) {
             setFeedback('error', err instanceof Error && err.message ? err.message : t('spaceActionFailed'));
           }
