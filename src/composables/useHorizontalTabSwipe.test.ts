@@ -128,8 +128,9 @@ describe('useHorizontalTabSwipe', () => {
     dispatchTouch(blocked, 'touchend', 100, 100, 2060);
     expect(onSelect).not.toHaveBeenCalled();
 
-    // 3. Horizontally scrollable container (scrollWidth > clientWidth + 4)
+    // 3. Horizontally scrollable container (scrollWidth > clientWidth + 4 with overflow-x: auto)
     const scroller = wrapper.find('.h-scroll-child').element as HTMLElement;
+    scroller.style.overflowX = 'auto';
     Object.defineProperty(scroller, 'scrollWidth', { value: 600, configurable: true });
     Object.defineProperty(scroller, 'clientWidth', { value: 300, configurable: true });
     dispatchTouch(scroller, 'touchstart', 200, 100, 3000);
@@ -144,5 +145,20 @@ describe('useHorizontalTabSwipe', () => {
     dispatchTouch(input, 'touchmove', 100, 100, 4040);
     dispatchTouch(input, 'touchend', 100, 100, 4060);
     expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('still allows horizontal tab swipe over truncated elements (overflow-x: hidden with scrollWidth > clientWidth)', () => {
+    const { wrapper, onSelect } = mountSwipeHarness('plan');
+    const truncated = wrapper.find('.h-scroll-child').element as HTMLElement;
+    truncated.style.overflowX = 'hidden';
+    Object.defineProperty(truncated, 'scrollWidth', { value: 600, configurable: true });
+    Object.defineProperty(truncated, 'clientWidth', { value: 300, configurable: true });
+
+    dispatchTouch(truncated, 'touchstart', 240, 100, 5000);
+    dispatchTouch(truncated, 'touchmove', 170, 102, 5060);
+    dispatchTouch(truncated, 'touchend', 170, 102, 5090);
+
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledWith('tags', 'next');
   });
 });

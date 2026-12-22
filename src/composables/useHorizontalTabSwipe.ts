@@ -52,7 +52,13 @@ function isInsideHorizontallyScrollable(target: HTMLElement, boundary: HTMLEleme
   let node: HTMLElement | null = target;
   while (node && node !== boundary) {
     if (node.scrollWidth > node.clientWidth + 4) {
-      return true;
+      const ox =
+        typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+          ? window.getComputedStyle(node).overflowX
+          : '';
+      if (ox === '' || ox === 'auto' || ox === 'scroll' || ox === 'overlay') {
+        return true;
+      }
     }
     node = node.parentElement;
   }

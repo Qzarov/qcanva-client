@@ -12359,4 +12359,10 @@ export default defineComponent({
     bottom: calc(128px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .q-bottom-updating-pill {
+    transition: none;
+  }
+}
 </style>
