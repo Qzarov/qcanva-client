@@ -570,7 +570,7 @@ describe('UnifiedSharePanel', () => {
       expect(w.get('[data-testid="usp-tabs-label"]').text()).toBe('Доступ');
       expect(w.get('[role="tablist"]').attributes('aria-labelledby')).toBe('usp-tabs-label');
       expect(w.get('[data-testid="usp-tab-link"]').attributes('role')).toBe('tab');
-      expect(w.get('[data-testid="usp-tab-link"]').text()).toContain('Публичный');
+      expect(w.get('[data-testid="usp-tab-link"]').text()).toContain('Ссылка');
       expect(w.get('[data-testid="usp-tab-link"]').attributes('aria-selected')).toBe('true');
       expect(w.get('[data-testid="usp-tab-email"]').text()).toContain('Аккаунты');
       expect(w.get('[data-testid="usp-tab-email"]').attributes('aria-selected')).toBe('false');
@@ -601,6 +601,144 @@ describe('UnifiedSharePanel', () => {
       expect(w.get('[data-testid="usp-grants-section"]').attributes('aria-hidden')).toBeUndefined();
       expect(w.findAll('[data-testid="usp-copy-link-btn"]')).toHaveLength(1);
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('mobile Accounts tab: renders top compose row with inline role + circular [→] button, collapses invited list by default, adapts to visualViewport keyboard, and invites end-to-end', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query.includes('759px'),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })));
+
+    const vvListeners = new Map<string, Set<() => void>>();
+    const mockVV = {
+      height: 800,
+      offsetTop: 0,
+      addEventListener: vi.fn((ev: string, fn: () => void) => {
+        if (!vvListeners.has(ev)) vvListeners.set(ev, new Set());
+        vvListeners.get(ev)!.add(fn);
+      }),
+      removeEventListener: vi.fn((ev: string, fn: () => void) => {
+        vvListeners.get(ev)?.delete(fn);
+      }),
+    };
+    const origInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: mockVV });
+
+    try {
+      getStateMock.mockResolvedValue({
+        targetType: 'canvas',
+        targetId: 'cv-kb',
+        title: 'Очень длинное название доски для мобильного экрана',
+        link: makeLink({ targetType: 'canvas', targetId: 'cv-kb', role: 'viewer' }),
+        grants: [
+          { id: 'g-1', userId: 'u-2', email: 'anna@example.com', name: 'Анна', role: 'viewer' },
+          { id: 'g-2', userId: 'u-3', email: 'oleg@example.com', name: 'Олег', role: 'editor' },
+        ],
+        capabilities: {
+          canEditLink: true,
+          canListInPublic: true,
+          canCustomSlug: false,
+          canNativeYandex: false,
+          canSaveAsAlbum: false,
+          grantRoles: ['viewer', 'editor'],
+        },
+      } satisfies ShareStateDto);
+      addGrantMock.mockResolvedValue({
+        id: 'g-3',
+        userId: 'u-4',
+        email: 'dima@example.com',
+        name: 'Дима',
+        role: 'editor',
+      });
+      upsertLinkMock.mockResolvedValue(makeLink({ targetType: 'canvas', targetId: 'cv-kb', role: 'editor' }));
+      revokeLinkMock.mockResolvedValue({ ok: true });
+
+      const w = mountPanel({ targetType: 'canvas', targetId: 'cv-kb', title: 'Доска' });
+      await flushPromises();
+
+      // Simplified Link tab: oval permission chips update link role
+      expect(w.find('[data-testid="usp-mobile-link-role-chips"]').exists()).toBe(true);
+      await w.get('[data-testid="usp-link-role-chip-editor"]').trigger('click');
+      await flushPromises();
+      expect(upsertLinkMock).toHaveBeenCalledWith(expect.objectContaining({ role: 'editor', authRequired: false }));
+
+      // Switch to Accounts tab
+      await w.get('[data-testid="usp-tab-email"]').trigger('click');
+
+      // Compose bar with input + inline role + circular [→] button is FIRST inside grants section (before disclosure)
+      const grantsSection = w.get('[data-testid="usp-grants-section"]');
+      const composeEl = grantsSection.get('[data-testid="usp-grant-compose"]').element;
+      const disclosureEl = grantsSection.get('[data-testid="usp-grants-disclosure"]').element;
+      expect(composeEl.compareDocumentPosition(disclosureEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      const submitBtn = w.get('[data-testid="usp-grant-submit"]');
+      expect(submitBtn.classes()).toContain('usp-grant-submit--circle');
+      expect(submitBtn.attributes('aria-label')).toBe('Пригласить');
+      expect(submitBtn.attributes('disabled')).toBeDefined();
+
+      // Invited list is collapsed by default on mobile with overlapping mini-avatars
+      const disclosure = w.get('[data-testid="usp-grants-disclosure"]');
+      expect(disclosure.attributes('aria-expanded')).toBe('false');
+      expect(disclosure.text()).toContain('Доступ есть у 2 человек');
+      expect(disclosure.findAll('.usp-mini-avatar')).toHaveLength(2);
+      expect(w.find('[data-testid="usp-grants-list"]').exists()).toBe(false);
+
+      // Click disclosure -> expands invited list
+      await w.get('[data-testid="usp-grants-disclosure"]').trigger('click');
+      expect(w.get('[data-testid="usp-grants-disclosure"]').attributes('aria-expanded')).toBe('true');
+      expect(w.find('[data-testid="usp-grants-list"]').exists()).toBe(true);
+      expect(w.get('[data-testid="usp-grants-list"]').text()).toContain('Анна');
+      expect(w.get('[data-testid="usp-grants-list"]').text()).toContain('Олег');
+
+      // Simulate on-screen keyboard opening (360x340 visible area -> keyboardInset = 460 > 80)
+      mockVV.height = 340;
+      mockVV.offsetTop = 0;
+      vvListeners.get('resize')?.forEach((fn) => fn());
+      await flushPromises();
+
+      const panel = w.get('[data-testid="unified-share-panel"]');
+      expect(panel.attributes('data-keyboard-open')).toBe('true');
+      expect(panel.classes()).toContain('usp-panel--keyboard-open');
+      expect((panel.element as HTMLElement).style.marginBottom).toBe('460px');
+      expect((panel.element as HTMLElement).style.maxHeight).toBe('332px');
+      expect(document.documentElement.classList.contains('usp-kb-active')).toBe(true);
+
+      // Submit invite end-to-end while keyboard is open
+      await w.get('#usp-grant-email').setValue('dima@example.com');
+      await w.get('[data-testid="usp-grant-role"]').setValue('editor');
+      expect(w.get('[data-testid="usp-grant-submit"]').attributes('disabled')).toBeUndefined();
+      await w.get('.usp-grant-form').trigger('submit');
+      await flushPromises();
+
+      expect(addGrantMock).toHaveBeenCalledWith(expect.objectContaining({
+        targetType: 'canvas',
+        targetId: 'cv-kb',
+        email: 'dima@example.com',
+        role: 'editor',
+      }));
+      expect(w.get('[data-testid="usp-grants-disclosure"]').text()).toContain('Доступ есть у 3 человек');
+      expect(w.get('[data-testid="usp-tab-email-badge"]').text()).toBe('3');
+
+      // Keyboard closes -> resets keyboard-open state
+      mockVV.height = 800;
+      vvListeners.get('resize')?.forEach((fn) => fn());
+      await flushPromises();
+      expect(w.get('[data-testid="unified-share-panel"]').attributes('data-keyboard-open')).toBeUndefined();
+      expect(document.documentElement.classList.contains('usp-kb-active')).toBe(false);
+
+      // Mobile revoke pill disables public link cleanly
+      await w.get('[data-testid="usp-tab-link"]').trigger('click');
+      await w.get('[data-testid="usp-mobile-revoke-link-btn"]').trigger('click');
+      await flushPromises();
+      expect(revokeLinkMock).toHaveBeenCalledWith('link-1');
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: origInnerHeight });
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: undefined });
       vi.unstubAllGlobals();
     }
   });
