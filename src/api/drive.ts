@@ -189,7 +189,7 @@ export type DriveDevice = Override<
     capabilities?: DriveNodeCapabilities; // расходится со схемой хаба: свойства без required стали обязательными при --properties-required-by-default
   }
 > & {
-  /** `logged_out` for a device that signed out (devices list after the hub change). */
+  /** Read loosely (a possible top-level mark); today the hub marks a signed-out device in `syncStatus.state`. */
   state?: string;
 };
 
@@ -228,7 +228,7 @@ export type DriveSafetyFoldersResponse = HubResponse<'/api/drive/safety/folders'
 type GeneratedStorageMap = HubResponse<'/api/drive/storage-map', 'get'>;
 export type DriveStorageMapFolder = ItemOf<GeneratedStorageMap['folders']>;
 export type DriveStorageMapAlbum = ItemOf<GeneratedStorageMap['albums']>;
-/** `state: 'logged_out'`: the device signed out; it is not a copy (the hub marks it after the change). */
+/** The hub leaves signed-out devices out of the map; a `state: 'logged_out'` here, if ever sent, is read loosely and never counts as a copy. */
 export type DriveStorageMapDevice = ItemOf<DriveStorageMapFolder['devices']> & { state?: string };
 
 export type DriveStorageMap = Override<

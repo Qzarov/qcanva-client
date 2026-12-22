@@ -137,7 +137,7 @@ export function useStorageFlow() {
   /** The person turned the switch: `on` keeps the whole row here, `off` goes through `canRelease` first. */
   async function request(rowId: string, want: 'on' | 'off'): Promise<void> {
     // The menu was drawn for an own service; it may have changed hands since.
-    if (!ownsService()) { say(t('qcOptNotOwn')); return; }
+    if (!ownsService()) { say(t('qcOptNotOwn')); releaseHold(); return; }
     const sc = holdStorage();
     const placeId = currentThisId(sc);
     const row = sc.rows.value.find((r) => r.id === rowId);

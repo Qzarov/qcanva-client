@@ -135,6 +135,15 @@ describe('GuardStopNotice', () => {
     expect(mocks.refresh).toHaveBeenCalled();
   });
 
+  it('not_restorable has its own plain text', async () => {
+    mocks.restoreMissing.mockRejectedValueOnce(new DesktopError('not_restorable', 'marker mismatch'));
+    const w = mountNotice({ id: 'p1', code: 'local_files_missing', restorable: true });
+    await w.find('[data-act="restore"]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-stop-message]').text()).toContain('нельзя восстановить');
+    expect(w.find('[data-stop-message]').text()).not.toContain('marker mismatch');
+  });
+
   it('other failures show the reason', async () => {
     mocks.resumeConfirmed.mockRejectedValueOnce(new DesktopError('io_error', 'disk is gone'));
     const w = mountNotice({ id: 'p1', code: 'hub_deletes_many', restorable: false });

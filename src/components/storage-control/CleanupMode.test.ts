@@ -119,6 +119,13 @@ describe('CleanupMode', () => {
     expect(h.setCleanup).toHaveBeenCalledWith(0);
   });
 
+  it('bar: not shown for a service of another account or of unknown owner', () => {
+    for (const o of ['other', 'unknown']) {
+      node.current = makeNode({ cleanupUntil: ref(Date.parse('2026-12-22T10:15:00Z')), ownership: ref(o) });
+      expect(mount(CleanupMode, { props: { part: 'bar' } }).find('[data-cleanup-bar]').exists()).toBe(false);
+    }
+  });
+
   it('bar: hours format, and it disappears when the time is up', async () => {
     node.current = makeNode({ cleanupUntil: ref(Date.parse('2026-12-22T11:30:00Z')) });
     const w = mount(CleanupMode, { props: { part: 'bar' } });

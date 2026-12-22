@@ -102,6 +102,9 @@ async function run(action: () => Promise<unknown>, after: 'refresh' | 'none' = '
     if (code === 'stale_pause') {
       message.value = t('qcStale');
       await node.refresh();
+    } else if (code === 'not_restorable') {
+      message.value = t('qcStopNotRestorable');
+      await node.refresh();
     } else {
       message.value = t('qcPcFailed').replace('{msg}', err instanceof Error ? err.message : String(err));
     }
