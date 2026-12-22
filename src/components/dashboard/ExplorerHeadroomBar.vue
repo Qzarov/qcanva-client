@@ -76,6 +76,7 @@
         :mobile-expanded="mobileSearchExpanded"
         :show-filters="searchShowFilters"
         :extra-filter-count="computedExtraFilterCount"
+        :custom-facet-groups="searchCustomFacetGroups"
         :folders="searchFolders"
         :albums="searchAlbums"
         :items="searchItems"
@@ -89,6 +90,7 @@
         @update:mobile-expanded="mobileSearchExpanded = $event"
         @toggle-tag="emit('toggle-search-tag', $event)"
         @reset-filters="onResetAllFilters"
+        @toggle-custom-facet="(groupKey, optionKey) => emit('toggle-search-facet', groupKey, optionKey)"
         @select-folder="emit('select-search-folder', $event)"
         @select-album="emit('select-search-album', $event)"
         @open-item="emit('open-search-item', $event)"
@@ -176,7 +178,7 @@
 
     <slot name="active-filters">
       <ActiveFiltersStrip
-        v-if="showActiveFiltersStrip"
+        v-if="showActiveFiltersStrip && !searchCustomFacetGroups?.length"
         :types="stripTypes"
         :tags="searchSelectedTags ?? []"
         :scope-label="searchScopeLabel"
@@ -235,6 +237,7 @@ import WinterGarland from './WinterGarland.vue';
 import NotificationBell from '../notifications/NotificationBell.vue';
 import { useWinterTheme } from '../../composables/useWinterTheme';
 import { useI18n } from '../../composables/useI18n';
+import type { SearchCustomFacetGroup } from './feedFacets';
 import ActiveFiltersStrip, { formatScopeDisplayLabel, type ActiveFilterChip } from './ActiveFiltersStrip.vue';
 import ExplorerInlineSearch, {
   type InlineSearchAlbum,
@@ -278,6 +281,8 @@ const props = withDefaults(defineProps<{
   searchResultsCount?: number | null;
   searchShowFilters?: boolean;
   searchExtraFilterCount?: number;
+  /** Feed-specific facets (replace Drive scope/type/tag filters in the single search-bar filter popover). */
+  searchCustomFacetGroups?: readonly SearchCustomFacetGroup[];
   searchFolders?: InlineSearchFolder[];
   searchAlbums?: InlineSearchAlbum[];
   searchItems?: InlineSearchItem[];
@@ -347,6 +352,7 @@ const emit = defineEmits<{
   'update:searchSelectedTags': [tags: string[]];
   'toggle-search-tag': [tag: string];
   'reset-search-filters': [];
+  'toggle-search-facet': [groupKey: string, optionKey: string];
   'clear-date-filter': [];
   'clear-favorites-filter': [];
   'remove-active-filter-chip': [chip: ActiveFilterChip];
@@ -412,6 +418,10 @@ function onStripRemoveTag(tag: string) {
 }
 
 function onResetAllFilters() {
+  if (props.searchCustomFacetGroups?.length) {
+    emit('reset-search-filters');
+    return;
+  }
   emit('update:searchTypeFilter', 'all');
   emit('update:searchSelectedTypes', []);
   emit('update:searchSelectedTags', []);

@@ -248,10 +248,10 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
       },
     });
 
-    // Compact + on Альбомы and NO wide bottom + Новый альбом button
+    // Compact + on Spaces and NO wide bottom + Новый Space button
     expect(wrapper.find('[data-tree-add-album-btn]').exists()).toBe(true);
     expect(wrapper.find('[data-sidebar-new-album]').exists()).toBe(false);
-    expect(wrapper.text()).not.toContain('Новый альбом');
+    expect(wrapper.text()).not.toContain('Новый Space');
 
     // Bottom [ Файлы | Медиа ] mode switch; [data-sidebar-devices-btn] (.sb-devices-btn) is NOT rendered while AccountMenu remains
     expect(wrapper.get('[data-mode-btn="files"]').text()).toContain('Файлы');
@@ -288,7 +288,7 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     expect(adminLink.text()).toContain('Админ-панель');
   });
 
-  it('DashboardAddDialog: renders 6 tiles including Альбом, submits create-album inline, and hides target-folder caption', async () => {
+  it('DashboardAddDialog: renders 6 tiles including Space, submits create-album inline, and hides target-folder caption', async () => {
     const wrapper = mount(DashboardAddDialog, {
       props: {
         folders: [{ id: 'f1', name: 'Работа', depth: 0 }],
@@ -301,15 +301,15 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     expect(tiles).toHaveLength(6);
     const albumTile = wrapper.get('[data-add-album-tile]');
     expect(albumTile.attributes('data-add-create')).toBe('album');
-    expect(albumTile.text()).toContain('Альбом');
+    expect(albumTile.text()).toContain('Space');
     expect(wrapper.find('[data-add-target-folder]').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('Папка назначения');
 
     await albumTile.trigger('click');
     await flushPromises();
-    await wrapper.get('[data-add-name]').setValue('Летний альбом');
+    await wrapper.get('[data-add-name]').setValue('Летний Space');
     await wrapper.get('form').trigger('submit');
-    expect(wrapper.emitted('create-album')).toEqual([['Летний альбом']]);
+    expect(wrapper.emitted('create-album')).toEqual([['Летний Space']]);
   });
 
   it('B-013 & B-014 CSS: .folder-manager-body uses viewport min-height and #feed-spaces / [data-recent-spaces] grid avoids squeezing at ~760px', () => {
@@ -440,7 +440,7 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     const layoutPrefs = useExplorerLayoutPrefs();
     const { t } = useI18n();
 
-    // 1. Empty home, empty Альбомы, and empty Yandex root -> NO > chevrons
+    // 1. Empty home, empty Spaces, and empty Yandex root -> NO > chevrons
     useSpaces().spaces.value = [];
     useSpaces().loaded.value = true;
     useYandexDisk().status.value = {
@@ -783,7 +783,7 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     expect(pghSrc).toMatch(/:root\[data-theme='light'\]\s+\.pgh-curtain\s+\.pgh-count\s*\{[^}]*color:\s*color-mix\(in srgb,\s*var\(--ui-text\)\s*78%,\s*transparent\);[^}]*font-weight:\s*600;/);
   });
 
-  it('B-020: DashboardSidebar expands recursive 2nd & 3rd-level subfolders under Альбомы (local & remote) and keeps clicks inside { kind: "space" }', async () => {
+  it('B-020: DashboardSidebar expands recursive 2nd & 3rd-level subfolders under Spaces (local & remote) and keeps clicks inside { kind: "space" }', async () => {
     useSpaces().spaces.value = [
       { id: 'alb-1', name: 'Отпуск', role: 'owner', ownerId: 'u1', memberCount: 2, sourceCount: 2, itemCount: 5, updatedAt: '2026-11-20T10:00:00Z' },
     ];

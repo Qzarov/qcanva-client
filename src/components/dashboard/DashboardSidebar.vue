@@ -171,7 +171,6 @@
               :data-tree-kind="row.kind"
               :data-dashboard-folder="row.kind === 'folder' ? row.folderId : undefined"
               :data-dashboard-section="row.sectionKind"
-              :data-testid="row.key === 'qspace:my-links' ? 'sidebar-my-links' : undefined"
               :data-home-link="row.key === 'qspace:home' ? '' : undefined"
               :data-space="row.key === 'clouds:yandex' ? 'yandex' : undefined"
               :data-cloud="row.key === 'clouds:telegram' ? 'telegram' : undefined"
@@ -228,7 +227,6 @@
                 <Cloud v-else-if="row.key === 'root:clouds' || row.kind === 'yandex-root'" :size="15" />
                 <Images v-else-if="row.key === 'root:albums'" :size="15" />
                 <Users v-else-if="row.key === 'qspace:shared'" :size="15" />
-                <Link2 v-else-if="row.key === 'qspace:my-links'" :size="15" />
                 <Globe2 v-else-if="row.key === 'qspace:public'" :size="15" />
                 <House v-else-if="row.key === 'qspace:home' || row.key === 'root:recent'" :size="15" />
                 <Send v-else-if="row.key === 'clouds:telegram'" :size="15" />
@@ -419,7 +417,6 @@ import {
   House,
   Image as ImageIcon,
   Images,
-  Link2,
   MoreHorizontal,
   PanelLeft,
   Plus,
@@ -1105,7 +1102,7 @@ watch(() => props.activeSection, async (next, prev) => {
     return;
   }
 
-  if (sidebarNav && (next.kind === 'shared' || next.kind === 'my-links')) {
+  if (sidebarNav && next.kind === 'shared') {
     openRoots.value = new Set(openRoots.value).add(firstRoot);
   }
   let nextActiveKey: string | null = null;
@@ -1132,9 +1129,7 @@ watch(() => props.activeSection, async (next, prev) => {
             ? 'qspace:home'
             : next.kind === 'shared'
               ? 'qspace:shared'
-              : next.kind === 'my-links'
-                ? 'qspace:my-links'
-                : next.kind === 'public'
+              : next.kind === 'public'
                 ? 'qspace:public'
                 : next.kind === 'spaces'
                   ? 'root:albums'
@@ -1183,7 +1178,6 @@ const visibleRows = computed<TreeRow[]>(() => {
 
   const firstOpen = openRoots.value.has(firstRoot);
   const sharedActive = isSectionActive({ kind: 'shared' });
-  const linksActive = isSectionActive({ kind: 'my-links' });
   const publicActive = isSectionActive({ kind: 'public' });
   rows.push({
     key: firstRoot,
@@ -1197,7 +1191,7 @@ const visibleRows = computed<TreeRow[]>(() => {
     expanded: firstOpen,
     active: sidebarNav && (
       (props.activeSection.kind === 'recent' && !feedTopLevelInView.value)
-      || (!firstOpen && (sharedActive || linksActive))
+      || (!firstOpen && sharedActive)
     ),
     draggable: false,
   });
@@ -1216,21 +1210,6 @@ const visibleRows = computed<TreeRow[]>(() => {
       active: sharedActive,
       draggable: false,
       sectionKind: 'shared',
-    });
-
-    rows.push({
-      key: 'qspace:my-links',
-      parentKey: firstRoot,
-      kind: 'section',
-      label: t('myLinks'),
-      ariaLabel: t('myLinks'),
-      title: t('myLinks'),
-      depth: 1,
-      expandable: false,
-      expanded: false,
-      active: linksActive,
-      draggable: false,
-      sectionKind: 'my-links',
     });
   }
 
@@ -1255,7 +1234,7 @@ const visibleRows = computed<TreeRow[]>(() => {
   if (showPublicSection && !sidebarNav && firstOpen) rows.push(publicRow);
 
   if (sidebarNav || firstOpen) {
-    const storageLabel = sidebarNav ? 'Q Storage' : t('explorerHomeFolder');
+    const storageLabel = sidebarNav ? t('qStorage') : t('explorerHomeFolder');
     const hasTopSubfolders = [...folderLookup.value.values()].some(
       (f) => !f.parentId || !folderLookup.value.has(f.parentId),
     );
@@ -1347,7 +1326,7 @@ const visibleRows = computed<TreeRow[]>(() => {
     });
   }
 
-  // 3. Альбомы (Spaces)
+  // 3. Spaces (Spaces)
   const albumsExpandable = spaces.value.length > 0;
   const albumsOpen = albumsExpandable && openRoots.value.has('root:albums');
   rows.push({

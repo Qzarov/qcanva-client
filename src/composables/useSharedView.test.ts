@@ -32,16 +32,16 @@ describe('groupIncoming', () => {
     item({ key: 'c', albums: [{ id: 'z', name: 'Зима' }] }),
   ];
 
-  it('fans an item out into each album and pins «Без альбома» last', () => {
+  it('fans an item out into each album and pins «Без Space» last', () => {
     const groups = groupIncoming(items, state({ sort: ['album'] }), undefined, undefined, NOW);
-    expect(groups.map((g) => g.title)).toEqual(['Берег', 'Зима', 'Без альбома']);
+    expect(groups.map((g) => g.title)).toEqual(['Берег', 'Зима', 'Без Space']);
     expect(groups[1]!.items.map((i) => i.key).sort()).toEqual(['a', 'c']);
     expect(groups[2]!.items.map((i) => i.key)).toEqual(['b']);
   });
 
-  it('keeps «Без альбома» last when the album direction flips', () => {
+  it('keeps «Без Space» last when the album direction flips', () => {
     const groups = groupIncoming(items, state({ sort: ['album'], dirs: { album: 'desc' } }), undefined, undefined, NOW);
-    expect(groups.map((g) => g.title)).toEqual(['Зима', 'Берег', 'Без альбома']);
+    expect(groups.map((g) => g.title)).toEqual(['Зима', 'Берег', 'Без Space']);
   });
 
   it('groups by role, strongest first, closed doors last', () => {
@@ -81,13 +81,15 @@ describe('filterIncoming', () => {
     item({ key: 'a', albums: [{ id: 'z', name: 'Зима' }] }),
     item({ key: 'b', owner: { id: 'o2', name: 'Борис' }, targetType: 'text-document' }),
   ];
-  it('filters by album and «Без альбома»', () => {
-    expect(filterIncoming(items, state({ filters: { types: [], albums: ['z'], owners: [] } })).map((i) => i.key)).toEqual(['a']);
-    expect(filterIncoming(items, state({ filters: { types: [], albums: ['__none__'], owners: [] } })).map((i) => i.key)).toEqual(['b']);
+  it('filters by album and «Без Space»', () => {
+    expect(filterIncoming(items, state({ filters: { types: [], albums: ['z'], owners: [], roles: [] } })).map((i) => i.key)).toEqual(['a']);
+    expect(filterIncoming(items, state({ filters: { types: [], albums: ['__none__'], owners: [], roles: [] } })).map((i) => i.key)).toEqual(['b']);
   });
-  it('filters by type, owner and search', () => {
-    expect(filterIncoming(items, state({ filters: { types: ['document'], albums: [], owners: [] } })).map((i) => i.key)).toEqual(['b']);
-    expect(filterIncoming(items, state({ filters: { types: [], albums: [], owners: ['o2'] } })).map((i) => i.key)).toEqual(['b']);
+  it('filters by type, owner, role and search', () => {
+    const withRoles = [item({ key: 'a', role: 'editor' }), item({ key: 'b', role: 'viewer' })];
+    expect(filterIncoming(items, state({ filters: { types: ['document'], albums: [], owners: [], roles: [] } })).map((i) => i.key)).toEqual(['b']);
+    expect(filterIncoming(items, state({ filters: { types: [], albums: [], owners: ['o2'], roles: [] } })).map((i) => i.key)).toEqual(['b']);
+    expect(filterIncoming(withRoles, state({ filters: { types: [], albums: [], owners: [], roles: ['editor'] } })).map((i) => i.key)).toEqual(['a']);
     expect(filterIncoming(items, state({}), 'борис').map((i) => i.key)).toEqual(['b']);
   });
 });
@@ -97,8 +99,12 @@ describe('suppressedBadges / parseSharedView', () => {
     expect(suppressedBadges(state({ sort: ['owner', 'date'] }))).toEqual(['owner']);
     expect(suppressedBadges(state({ sort: [] }))).toEqual([]);
   });
-  it('falls back to defaults on bad storage', () => {
+  it('falls back to defaults on bad storage and parses legacy filters without roles', () => {
     expect(parseSharedView('{oops')).toEqual(defaultSharedView());
     expect(parseSharedView(JSON.stringify({ sort: ['owner', 'nope'] })).sort).toEqual(['owner']);
+    expect(parseSharedView(JSON.stringify({ filters: { types: ['canva'], albums: ['z'], owners: ['o1'] } })).filters).toEqual({
+      types: ['canva'], albums: ['z'], owners: ['o1'], roles: [],
+    });
+    expect(parseSharedView(JSON.stringify({ filters: { roles: ['editor', 'invalid'] } })).filters.roles).toEqual(['editor']);
   });
 });

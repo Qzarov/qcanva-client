@@ -76,7 +76,7 @@
           </div>
         </div>
 
-        <!-- Albums (the shared feed): «Без альбома» first, then the user's own. -->
+        <!-- Albums (the shared feed): «Без Space» first, then the user's own. -->
         <div v-if="albums" class="dashboard-filter-group" role="group" :aria-label="t('sharedAlbumsHeading')" data-space-filter-albums>
           <span class="dashboard-filter-label">{{ t('sharedAlbumsHeading') }}</span>
           <div class="space-filter-people">

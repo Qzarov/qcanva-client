@@ -3,7 +3,7 @@ import type { HubBody, HubResponse, HubSchema } from './hub-types';
 
 /**
  * «Добавить к себе» (`T-041`, sub-wave 2A) and incoming share invite quarantine (`T-054`):
- * live references to someone else's objects («Поделились со мной» + the user's own albums),
+ * live references to someone else's objects («Доступные мне» + the user's own albums),
  * never a copy.
  */
 
@@ -43,7 +43,7 @@ const json = (method: string, body?: unknown): RequestInit => ({
 });
 
 export const sharedMountsApi = {
-  /** «Поделились со мной»: live grants plus saved links, with pending invites separated when enabled. */
+  /** «Доступные мне»: live grants plus saved links, with pending invites separated when enabled. */
   incoming: () => request<IncomingSharesResponse>('/shares/incoming'),
 
   /** Accept (optionally into albums) or decline a pending incoming share invite. */
@@ -66,7 +66,7 @@ export const sharedMountsApi = {
       credentials: 'include',
     }),
 
-  /** Toggle «Поделились со мной» and album membership on a saved mount. */
+  /** Toggle «Доступные мне» and album membership on a saved mount. */
   updateAlbums: (mountId: string, body: UpdateMountAlbumsBody) =>
     request<MountAlbumsResult>(`/shares/mounts/${encodeURIComponent(mountId)}/albums`, json('PUT', body)),
 

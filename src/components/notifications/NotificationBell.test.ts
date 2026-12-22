@@ -63,7 +63,7 @@ function notif(over: Partial<NotificationItem>): NotificationItem {
     id: 'n-1',
     kind: 'share_invite',
     actionState: 'pending',
-    title: 'Альбом «Лето»',
+    title: 'Space «Лето»',
     payload: { openUrl: '/shared' },
     readAt: null,
     targetId: 'sp-1',
@@ -86,7 +86,7 @@ beforeEach(() => {
   actMock.mockReset().mockResolvedValue(notif({ actionState: 'accepted' }));
   loadSpacesMock.mockReset();
   mockItems.value = [
-    notif({ id: 'n-invite', kind: 'share_invite', title: 'Альбом «Лето»' }),
+    notif({ id: 'n-invite', kind: 'share_invite', title: 'Space «Лето»' }),
     notif({ id: 'n-req', kind: 'access_request_created', title: 'Бюджет 2026', targetType: 'text-document', targetId: 'd-1' }),
   ];
   mockUnread.value = 2;

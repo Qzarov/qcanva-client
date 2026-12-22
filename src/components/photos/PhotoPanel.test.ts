@@ -188,7 +188,7 @@ describe('PhotoPanel', () => {
       'Облако Q Space только превью',
     ]);
     expect(w.get('[data-panel-info]').text()).not.toContain('Место');
-    expect(w.get('[data-panel-albums]').text()).toContain('Ни в одном альбоме');
+    expect(w.get('[data-panel-albums]').text()).toContain('Ни в одном Space');
   });
 
   it('favorite toggles via edit', async () => {

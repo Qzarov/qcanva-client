@@ -417,7 +417,7 @@ describe('UnifiedSharePanel', () => {
     expect(w.find('[data-testid="usp-yandex-copy-btn"]').text()).toContain('https://yadi.sk/i/repub456');
   });
 
-  it('converts share_bundle to album via «Сохранить как альбом» and hides public listing', async () => {
+  it('converts share_bundle to album via «Сохранить как Space» and hides public listing', async () => {
     getStateMock.mockResolvedValue({
       targetType: 'space',
       targetId: 'sp-bundle-1',

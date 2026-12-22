@@ -47,7 +47,7 @@ describe('DashboardShared', () => {
     expect(incomingMock).not.toHaveBeenCalled();
   });
 
-  it('fans an item out into every album and puts «Без альбома» last', async () => {
+  it('fans an item out into every album and puts «Без Space» last', async () => {
     incomingMock.mockResolvedValue({
       items: [
         item('a', { albums: [{ id: 'z', name: 'Зима' }, { id: 'b', name: 'Берег' }] }),
@@ -114,5 +114,67 @@ describe('DashboardShared', () => {
     expect(wrapper.findAll('[data-shared-filter-chip]').length).toBe(1);
     await wrapper.get('[data-shared-filter-chip]').trigger('click');
     expect(wrapper.find('[data-shared-active-filters]').exists()).toBe(false);
+  });
+
+  describe('single filter button: search-bar facets', () => {
+    async function mountWithFacets() {
+      incomingMock.mockResolvedValue({
+        items: [
+          item('a', { albums: [{ id: 'z', name: 'Зима' }], role: 'editor', owner: { id: 'o1', name: 'Анна' } }),
+          item('b', { role: 'viewer', owner: { id: 'o2', name: 'Борис' }, targetType: 'text-document', kind: 'text-document' }),
+          item('c', { role: 'viewer', owner: { id: 'o2', name: 'Борис' } }),
+        ],
+        total: 3, truncated: false,
+      });
+      const onFacets = vi.fn();
+      const wrapper = mount(DashboardShared, { props: { query: '', onFacets } });
+      await flushPromises();
+      const binding = () => onFacets.mock.calls[onFacets.mock.calls.length - 1]![0] as { groups: Array<{ key: string; options: Array<{ key: string; label: string; count?: number; active: boolean }> }>; toggle: (g: string, o: string) => void; reset: () => void };
+      return { wrapper, binding };
+    }
+
+    it('renders exactly one sort button and no own filter button', async () => {
+      const { wrapper } = await mountWithFacets();
+      expect(wrapper.findAll('[data-testid="sort-pill"]')).toHaveLength(1);
+      expect(wrapper.find('[data-space-filter-trigger]').exists()).toBe(false);
+    });
+
+    it('publishes Spaces / Owner / Rights / Type facets with counts', async () => {
+      const { binding } = await mountWithFacets();
+      const groups = binding().groups;
+      expect(groups.map((g) => g.key)).toEqual(['spaces', 'owners', 'roles', 'types']);
+      const spaces = groups[0]!.options;
+      expect(spaces.find((o) => o.key === '__none__')).toMatchObject({ label: 'Без Space', count: 2 });
+      expect(spaces.find((o) => o.key === 'z')).toMatchObject({ label: 'Зима', count: 1 });
+      expect(groups[1]!.options.map((o) => [o.label, o.count])).toEqual([['Анна', 1], ['Борис', 2]]);
+      expect(groups[2]!.options.map((o) => [o.key, o.count])).toEqual([['editor', 1], ['viewer', 2]]);
+      expect(groups[3]!.options.map((o) => [o.key, o.count])).toEqual([['canva', 2], ['document', 1]]);
+    });
+
+    it('toggling a facet narrows the feed and reset restores it', async () => {
+      const { wrapper, binding } = await mountWithFacets();
+      binding().toggle('roles', 'editor');
+      await flushPromises();
+      expect(wrapper.findAll('[data-shared-item]').map((el) => el.attributes('data-shared-item'))).toEqual(['a']);
+      expect(binding().groups[2]!.options.find((o) => o.key === 'editor')!.active).toBe(true);
+      binding().reset();
+      await flushPromises();
+      expect(wrapper.findAll('[data-shared-item]')).toHaveLength(3);
+    });
+
+    it('filters live by the search-bar query', async () => {
+      const { wrapper } = await mountWithFacets();
+      await wrapper.setProps({ query: 'title b' });
+      expect(wrapper.findAll('[data-shared-item]').map((el) => el.attributes('data-shared-item'))).toEqual(['b']);
+    });
+
+    it('withdraws its facets on unmount', async () => {
+      const onFacets = vi.fn();
+      incomingMock.mockResolvedValue({ items: [], total: 0, truncated: false });
+      const wrapper = mount(DashboardShared, { props: { onFacets } });
+      await flushPromises();
+      wrapper.unmount();
+      expect(onFacets).toHaveBeenLastCalledWith(null);
+    });
   });
 });

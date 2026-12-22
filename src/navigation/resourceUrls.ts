@@ -17,9 +17,8 @@ export type ExplorerNamespace =
   | 'home'
   | 'files'
   | 'clouds'
-  | 'albums'
+  | 'spaces'
   | 'shared'
-  | 'my-links'
   | 'media'
   | 'trash';
 
@@ -306,7 +305,7 @@ export function buildAlbumPath(
       : album.name.trim();
   }
   const tail = [albumSegment, ...subSegments.map((s) => s.trim()).filter(Boolean)];
-  return `/albums/${tail.map((seg) => encodeURIComponent(seg)).join('/')}`;
+  return `/spaces/${tail.map((seg) => encodeURIComponent(seg)).join('/')}`;
 }
 
 export function buildExplorerPath(
@@ -330,7 +329,7 @@ export function buildExplorerPath(
     case 'yandex':
       return buildCloudPath('yandex', section.path);
     case 'spaces':
-      return '/albums';
+      return '/spaces';
     case 'space': {
       const subSegments: string[] = [];
       if (section.folderId) {
@@ -342,8 +341,6 @@ export function buildExplorerPath(
     }
     case 'shared':
       return '/shared';
-    case 'my-links':
-      return '/my-links';
     case 'gallery':
       return '/media';
     case 'trash':
@@ -376,9 +373,6 @@ export function parseExplorerPath(rawPathname: string): ParsedExplorerLocation |
   }
   if (head === 'trash') {
     return { namespace: 'trash', segments: [], isMarkdownFile: false };
-  }
-  if (head === 'my-links') {
-    return { namespace: 'my-links', segments: [], isMarkdownFile: false };
   }
   if (head === 'shared') {
     const rest = rawSegments.slice(1).map(safeDecodeSegment).filter(Boolean);
@@ -423,10 +417,11 @@ export function parseExplorerPath(rawPathname: string): ParsedExplorerLocation |
         : {}),
     };
   }
-  if (head === 'albums') {
+  // `/albums` is the legacy spelling of `/spaces` and keeps resolving.
+  if (head === 'spaces' || head === 'albums') {
     const rest = rawSegments.slice(1).map(safeDecodeSegment).filter(Boolean);
     return {
-      namespace: 'albums',
+      namespace: 'spaces',
       albumKey: rest[0],
       segments: rest.slice(1),
       isMarkdownFile: false,
@@ -563,7 +558,7 @@ export function translateLegacyDashboardQuery(
   }
   if (section === 'trash') return { path: '/trash' };
   if (section === 'shared') return { path: '/shared' };
-  if (section === 'my-links') return { path: '/my-links' };
+  if (section === 'my-links') return { path: '/spaces', query: { access: 'link' } };
   if (section === 'gallery' || activity === 'gallery') return { path: '/media' };
   if (folder === 'root') return { path: '/files' };
 
