@@ -11,6 +11,7 @@
 
 <script setup lang="ts">
 import { onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue';
+import { isUiTransitionActive } from '../../composables/useUiTransitionLock';
 import {
   buildFlakes,
   flakeStateAtTime,
@@ -202,6 +203,10 @@ function drawFrame(nowMs: number): void {
 function onFrame(now: number): void {
   rafId = null;
   if (!active || typeof window === 'undefined' || isDocumentHidden()) return;
+  if (isUiTransitionActive()) {
+    scheduleNextFrame();
+    return;
+  }
   if (now - lastDrawAt < MIN_FRAME_MS) {
     rafId = window.requestAnimationFrame(onFrame);
     return;

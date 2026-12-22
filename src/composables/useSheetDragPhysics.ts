@@ -233,9 +233,8 @@ export function useSheetDragPhysics(options: SheetDragPhysicsOptions): SheetDrag
     if (sheet) {
       settleTransitionEl = sheet;
       settleTransitionHandler = (event: TransitionEvent) => {
-        if (event.target === sheet && event.propertyName === 'transform') {
-          finishSnap();
-        }
+        if (event.target !== event.currentTarget || event.propertyName !== 'transform') return;
+        finishSnap();
       };
       sheet.addEventListener('transitionend', settleTransitionHandler);
     }
@@ -391,13 +390,21 @@ export function useSheetDragPhysics(options: SheetDragPhysicsOptions): SheetDrag
   }
 
   const sheetStyle = computed<Record<string, string>>((): Record<string, string> => {
-    if (phase.value === 'idle') return {};
+    if (phase.value === 'idle') {
+      if (!isEnabled() || !hasDragged.value) return {};
+      return {
+        transform: 'translate3d(0, 0px, 0)',
+        willChange: 'transform',
+        backfaceVisibility: 'hidden',
+      };
+    }
     const y = Math.round(offsetY.value * 100) / 100;
     if (phase.value === 'dragging') {
       return {
         transform: `translate3d(0, ${y}px, 0)`,
         transition: 'none',
         willChange: 'transform',
+        backfaceVisibility: 'hidden',
       };
     }
     if (phase.value === 'dismissing') {
@@ -405,12 +412,14 @@ export function useSheetDragPhysics(options: SheetDragPhysicsOptions): SheetDrag
         transform: `translate3d(0, ${y}px, 0)`,
         transition: `transform ${DISMISS_DURATION_MS}ms ${DISMISS_EASING}`,
         willChange: 'transform',
+        backfaceVisibility: 'hidden',
       };
     }
     return {
       transform: 'translate3d(0, 0px, 0)',
       transition: `transform ${SNAP_BACK_DURATION_MS}ms ${SNAP_BACK_EASING}`,
       willChange: 'transform',
+      backfaceVisibility: 'hidden',
     };
   });
 

@@ -114,6 +114,7 @@ import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 import { useSheetDragPhysics } from '../../composables/useSheetDragPhysics';
+import { markUiTransition } from '../../composables/useUiTransitionLock';
 import { useTouchDevice } from '../../composables/useTouchDevice';
 import UiMenu from '../ui/UiMenu.vue';
 
@@ -145,7 +146,10 @@ function onDocumentKeydown(event: KeyboardEvent) {
 }
 
 let unregisterBack: (() => void) | null = null;
-watch(() => props.open && isSheetMode.value, (active, _, onCleanup) => {
+watch(() => props.open && isSheetMode.value, (active, prev, onCleanup) => {
+  if (prev !== undefined && active !== prev) {
+    markUiTransition(280);
+  }
   unregisterBack?.();
   unregisterBack = null;
   document.removeEventListener('keydown', onDocumentKeydown, true);
@@ -205,7 +209,7 @@ const labels = computed<Record<DashboardSortMode, string>>(() => ({
   width: 100%;
   max-height: 75dvh;
   padding: 8px 14px max(16px, env(safe-area-inset-bottom, 0px));
-  border-radius: 22px 22px 0 0;
+  border-radius: 24px 24px 0 0;
   border: 1px solid var(--ui-border-strong, var(--ui-glass-border));
   border-bottom: 0;
   background: var(--ui-glass-tint), var(--ui-glass-popover-bg, var(--ui-surface-solid));
@@ -214,6 +218,9 @@ const labels = computed<Record<DashboardSortMode, string>>(() => ({
   -webkit-backdrop-filter: blur(22px) saturate(1.25);
   color: var(--ui-text);
   box-sizing: border-box;
+  transform: translate3d(0, 0px, 0);
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
 .dsm-sheet.is-dragging {
@@ -246,10 +253,12 @@ const labels = computed<Record<DashboardSortMode, string>>(() => ({
 }
 
 .dsm-sheet-close {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 999px;
   background: transparent;
   color: var(--ui-text-muted);
   display: inline-grid;
@@ -271,9 +280,9 @@ const labels = computed<Record<DashboardSortMode, string>>(() => ({
   gap: 10px;
   width: 100%;
   min-height: 48px;
-  padding: 10px 12px;
+  padding: 10px 14px;
   border: 1px solid transparent;
-  border-radius: 12px;
+  border-radius: 999px;
   background: transparent;
   color: var(--ui-text);
   font: inherit;
@@ -312,7 +321,7 @@ const labels = computed<Record<DashboardSortMode, string>>(() => ({
 .dsm-sheet-enter-from,
 .dsm-sheet-leave-to {
   opacity: 0.4;
-  transform: translateY(48px);
+  transform: translate3d(0, 48px, 0);
 }
 
 @media (prefers-reduced-motion: reduce) {

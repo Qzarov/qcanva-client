@@ -105,7 +105,6 @@
           v-if="viewToggleMode === 'explorer'"
           type="button"
           class="icon-btn view-mode-toggle-btn"
-          :class="{ active: resolvedViewMode === 'table' }"
           :aria-label="explorerViewToggleLabel"
           :aria-pressed="resolvedViewMode === 'table'"
           :title="explorerViewToggleLabel"
@@ -122,7 +121,6 @@
           v-else-if="viewToggleMode === 'album'"
           type="button"
           class="icon-btn view-mode-toggle-btn"
-          :class="{ active: resolvedAlbumViewMode === 'table' }"
           :aria-label="albumViewToggleLabel"
           :aria-pressed="resolvedAlbumViewMode === 'table'"
           :title="albumViewToggleLabel"
@@ -540,19 +538,13 @@ defineExpose({
   transform: scale(0.94);
 }
 
-.view-mode-toggle-btn.active {
-  background: var(--ui-glass-accent-tint), var(--ui-glass-accent-bg);
-  border-color: var(--ui-glass-accent-border);
-  color: var(--ui-glass-accent-text);
-}
-
 @media (max-width: 768px), (pointer: coarse) {
   .view-mode-toggle-btn {
     width: 44px;
     height: 44px;
     min-width: 44px;
     min-height: 44px;
-    border-radius: 11px;
+    border-radius: 999px;
     color: var(--ui-text);
   }
 }

@@ -1049,7 +1049,7 @@ async function rename(item: YandexItem) {
   const rawName = await promptDialog({
     title: t('rename'),
     value: editableFileName(item.name, isFile),
-    confirmLabel: t('driveSave'),
+    confirmLabel: t('rename'),
     cancelLabel: t('cancel'),
   });
   if (!rawName) return;

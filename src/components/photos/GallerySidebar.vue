@@ -1755,7 +1755,7 @@ async function ctxRenameAlbum(): Promise<void> {
   const nextName = (await promptDialog({
     title: t('rename'),
     value: alb.name,
-    confirmLabel: t('driveSave'),
+    confirmLabel: t('rename'),
     cancelLabel: t('cancel'),
   }))?.trim();
   if (!nextName || nextName === alb.name) return;

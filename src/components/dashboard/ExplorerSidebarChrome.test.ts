@@ -471,7 +471,8 @@ describe('DashboardSidebar unified tree, accordion, spring-loaded DnD, resize sa
     expect(brandBtn.text().trim()).toBe('');
     expect(brandBtn.find('svg.sb-brand-logo').exists()).toBe(true);
     expect(brandBtn.find('svg.sidebar-sprig').exists()).toBe(true);
-    expect(wrapper.get('[data-sidebar-title]').text()).toBe('Q Space');
+    expect(brandBtn.attributes('aria-label')).toBe('Q Space');
+    expect(wrapper.find('[data-sidebar-title]').exists()).toBe(false);
 
     // Expand Yandex root
     await wrapper.get('[data-yandex-toggle="/"]').trigger('click');

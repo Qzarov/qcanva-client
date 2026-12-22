@@ -328,10 +328,10 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     const css = fs.readFileSync(cssPath, 'utf8');
 
     expect(css).toMatch(
-      /@media\s*\(max-width:\s*768px\)\s*\{[\s\S]*\.dashboard-view\s+\.dashboard-sidebar\.explorer-sidebar\s*\{[^}]*left:\s*0;[^}]*margin-left:\s*0;[^}]*width:\s*min\(290px,\s*84vw\)\s*!important;[\s\S]*transform:\s*translateX\(-105%\);[^}]*pointer-events:\s*none;/,
+      /@media\s*\(max-width:\s*768px\)\s*\{[\s\S]*\.dashboard-view\s+\.dashboard-sidebar\.explorer-sidebar\s*\{[^}]*left:\s*0;[^}]*margin-left:\s*0;[^}]*width:\s*min\(290px,\s*84vw\)\s*!important;[\s\S]*transform:\s*translate3d\(-100%,\s*0,\s*0\);[^}]*pointer-events:\s*none;/,
     );
     expect(css).toMatch(
-      /@media\s*\(max-width:\s*768px\)\s*\{[\s\S]*\.dashboard-view\s+\.dashboard-sidebar\.explorer-sidebar\.mobile-open[\s\S]*\{[^}]*left:\s*0;[^}]*margin-left:\s*0\s*!important;[^}]*width:\s*min\(290px,\s*84vw\)\s*!important;[\s\S]*transform:\s*translateX\(0\)\s*!important;[\s\S]*transition:\s*none;/,
+      /@media\s*\(max-width:\s*768px\)\s*\{[\s\S]*\.dashboard-view\s+\.dashboard-sidebar\.explorer-sidebar\.mobile-open[\s\S]*\{[^}]*left:\s*0;[^}]*margin-left:\s*0\s*!important;[^}]*width:\s*min\(290px,\s*84vw\)\s*!important;[\s\S]*transform:\s*translate3d\(0,\s*0,\s*0\)\s*!important;[\s\S]*transition:\s*none;/,
     );
 
     const wrapper = mount(DashboardSidebar, {

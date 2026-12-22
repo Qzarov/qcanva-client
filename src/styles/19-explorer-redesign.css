@@ -1546,7 +1546,7 @@ body.resizing * {
     height: 44px;
     min-width: 44px;
     min-height: 44px;
-    border-radius: 11px;
+    border-radius: 999px;
     color: var(--ui-text);
     flex: none;
   }
@@ -1741,11 +1741,14 @@ body.resizing * {
     width: min(290px, 84vw) !important;
     padding: env(safe-area-inset-top, 0px) 0 0;
     z-index: 300;
-    transform: translateX(-105%);
+    transform: translate3d(-100%, 0, 0);
     visibility: hidden;
     pointer-events: none;
     transition: none;
     box-shadow: var(--ui-glass-surface-shadow);
+    contain: layout style;
+    backface-visibility: hidden;
+    will-change: transform;
   }
 
   .dashboard-view .dashboard-sidebar.explorer-sidebar.mobile-open,
@@ -1758,13 +1761,16 @@ body.resizing * {
     margin-left: 0 !important;
     width: min(290px, 84vw) !important;
     min-width: 0 !important;
-    transform: translateX(0) !important;
+    transform: translate3d(0, 0, 0) !important;
     visibility: visible !important;
     pointer-events: auto !important;
     opacity: 1 !important;
     z-index: 300;
     transition: none;
     padding-top: env(safe-area-inset-top, 0px);
+    contain: layout style;
+    backface-visibility: hidden;
+    will-change: transform;
   }
 
   .dashboard-view:not(.is-drawer-dragging) .dashboard-sidebar.explorer-sidebar {
@@ -1890,6 +1896,7 @@ body.resizing * {
   .dashboard-view .explorer-headroom-controls .dashboard-icon-button {
     min-width: 44px;
     min-height: 44px;
+    border-radius: 999px;
   }
 
   .dashboard-view .explorer-headroom .ws-header .icon-btn,
@@ -1898,7 +1905,26 @@ body.resizing * {
     min-width: 44px;
     height: 44px;
     min-height: 44px;
+    border-radius: 999px;
     position: relative;
+  }
+
+  /* Pill & Circle mobile button geometry */
+  .dashboard-view .dashboard-sidebar-close,
+  .dashboard-view .tree-alb-share-btn,
+  .dashboard-view .tree-row-more-btn,
+  .dashboard-view .card-menu-btn {
+    border-radius: 999px;
+  }
+
+  .dashboard-view .btn-primary,
+  .dashboard-view .btn-ghost,
+  .dashboard-view .seg-btn,
+  .dashboard-view .explorer-filter-chip,
+  .dashboard-view .s2-box,
+  .dashboard-view .s2-mobile-query-pill,
+  .dashboard-view .ui-toast {
+    border-radius: 999px;
   }
 
   .dashboard-view .explorer-headroom .ws-header .icon-btn::after,

@@ -24,7 +24,7 @@
           <button
             type="button"
             class="sb-brand-mini"
-            :aria-label="t('home')"
+            aria-label="Q Space"
             :title="`Q Space — ${t('home')}`"
             data-sidebar-brand-home
             @click="onHomeBtnClick"
@@ -49,7 +49,6 @@
               <circle cx="23.5" cy="8" r=".8" fill="#fff1dc" />
             </svg>
           </button>
-          <span class="sb-title dashboard-sidebar-label" data-sidebar-title>{{ sidebarTitle }}</span>
           <div class="sb-header-actions" data-sidebar-header-actions>
             <button
               type="button"
@@ -441,6 +440,7 @@ import AccountMenu from '../AccountMenu.vue';
 import NotificationBell from '../notifications/NotificationBell.vue';
 import ResourceIcon from '../ResourceIcon.vue';
 import SharedSidebarShell from '../SharedSidebarShell.vue';
+import { markUiTransition } from '../../composables/useUiTransitionLock';
 
 export type ExplorerSidebarMode = 'files' | 'media';
 
@@ -610,6 +610,13 @@ const isCollapsed = computed(() => {
   if (props.widthState === 'collapsed') return true;
   return prefCollapsed.value;
 });
+
+watch(
+  () => props.mobileOpen,
+  () => {
+    markUiTransition(280);
+  },
+);
 
 const sidebarInlineStyle = computed<CSSProperties | undefined>(() => {
   if (props.mobileOpen) return undefined;
