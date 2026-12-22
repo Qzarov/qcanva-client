@@ -147,6 +147,37 @@ describe('useLocalNode', () => {
     expect(normalizeHubUrl('https://qcanva.qzarov.pro/')).toBe('https://qcanva.qzarov.pro');
   });
 
+  it('a transient info error is not «not connected»: not loaded, retried with backoff, no offer flag', async () => {
+    mocks.info.mockRejectedValueOnce(new DesktopError('timeout', 'slow')).mockRejectedValueOnce(new DesktopError('io_error', 'x'));
+    const { wrapper, api } = mountConsumer();
+    await flushPromises();
+    expect(mocks.info).toHaveBeenCalledTimes(1);
+    expect(api.infoLoaded.value).toBe(false);
+    // 1 s, then 2 s
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(mocks.info).toHaveBeenCalledTimes(2);
+    expect(api.infoLoaded.value).toBe(false);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(mocks.info).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(mocks.info).toHaveBeenCalledTimes(3);
+    await flushPromises();
+    expect(api.infoLoaded.value).toBe(true);
+    expect(api.state.value).not.toBe('not_connected');
+    expect(Object.keys(localStorage).some((x) => x.startsWith('qspace.desktop.connectOfferShown'))).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('agent_missing is a definitive answer and is not retried', async () => {
+    mocks.info.mockRejectedValue(new DesktopError('agent_missing', 'none'));
+    const { wrapper, api } = mountConsumer();
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mocks.info).toHaveBeenCalledTimes(1);
+    expect(api.infoLoaded.value).toBe(true);
+    wrapper.unmount();
+  });
+
   it('covers every state in priority order and exposes ownership', async () => {
     // 1. agent_missing
     mocks.info.mockRejectedValueOnce(new DesktopError('agent_missing', 'not found'));

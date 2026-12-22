@@ -123,14 +123,42 @@ function clearStatusDebounce() {
   }
 }
 
+/** Only these answers are a fact about the machine; any other `info` error is transient and is retried. */
+const DEFINITIVE_INFO_CODES = new Set(['agent_missing', 'agent_too_old']);
+const INFO_RETRY_FIRST_MS = 1000;
+const INFO_RETRY_MAX_MS = 30_000;
+let infoRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let infoRetryDelay = INFO_RETRY_FIRST_MS;
+function clearInfoRetry() {
+  if (infoRetryTimer !== null) {
+    clearTimeout(infoRetryTimer);
+    infoRetryTimer = null;
+  }
+  infoRetryDelay = INFO_RETRY_FIRST_MS;
+}
+function scheduleInfoRetry() {
+  if (infoRetryTimer !== null || !modelRef.value.active) return;
+  const delay = infoRetryDelay;
+  infoRetryDelay = Math.min(INFO_RETRY_MAX_MS, infoRetryDelay * 2);
+  infoRetryTimer = setTimeout(() => {
+    infoRetryTimer = null;
+    const m = modelRef.value;
+    if (!m.active || m.info !== null || m.infoErrorCode === null || DEFINITIVE_INFO_CODES.has(m.infoErrorCode)) return;
+    void infoRunner.run({ gen: m.infoGen });
+  }, delay);
+}
+
 const infoRunner = createSingleFlightRunner<{ gen: number }>(
   async ({ gen }) => {
     if (!isDesktop()) return;
     try {
       const info = await bridge.info();
+      clearInfoRetry();
       dispatch({ type: 'infoOk', gen, info });
     } catch (err) {
-      dispatch({ type: 'infoErr', gen, code: extractErrorCode(err) });
+      const code = extractErrorCode(err);
+      dispatch({ type: 'infoErr', gen, code });
+      if (!DEFINITIVE_INFO_CODES.has(code) && gen === modelRef.value.infoGen) scheduleInfoRetry();
     }
   },
 );
@@ -281,6 +309,7 @@ function stopRuntime() {
   listenerGen += 1;
   diskGen += 1;
   clearStatusDebounce();
+  clearInfoRetry();
 
   if (unlistenAgent) {
     const fn = unlistenAgent;
@@ -341,8 +370,9 @@ const nodeIdComputed = computed<string | null>(() => deriveNodeId(modelRef.value
 const featuresComputed = computed<string[]>(() => deriveFeatures(modelRef.value));
 const cleanupUntilComputed = computed<number | null>(() => deriveCleanupUntil(modelRef.value));
 const progressComputed = computed<LocalNodeProgress>(() => deriveProgress(modelRef.value));
-/** True once `desktop_info` has answered (or failed): before it, `not_connected` is only the empty default. */
-const infoLoadedComputed = computed<boolean>(() => modelRef.value.info !== null || modelRef.value.infoErrorCode !== null);
+/** True once `desktop_info` has answered (or said the service is missing/old): a transient error is not an answer, it is retried. */
+const infoLoadedComputed = computed<boolean>(() => modelRef.value.info !== null
+  || modelRef.value.infoErrorCode === 'agent_missing' || modelRef.value.infoErrorCode === 'agent_too_old');
 const statusKnownComputed = computed<boolean>(() => modelRef.value.status !== null && modelRef.value.status !== undefined);
 
 export interface UseLocalNodeReturn {
