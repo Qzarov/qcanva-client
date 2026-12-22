@@ -129,6 +129,11 @@ describe('normalizeHubRule', () => {
   it('accepts the effective shape and the GET shape, and fails open on anything else', () => {
     const eff = { mode: 'device_only', allowSingleCopy: false, fromFolderId: 'f1', requiredCopies: 2 };
     expect(normalizeHubRule(eff)).toEqual(eff);
+    // the real hub shapes: the map's own rule, and the GET answer
+    expect(normalizeHubRule({ mode: 'device_only', allowSingleCopy: true })).toEqual({ mode: 'device_only', allowSingleCopy: true });
+    expect(normalizeHubRule({ folderId: 'f1', own: { mode: 'device_only', allowSingleCopy: false }, effective: { mode: 'device_only', allowSingleCopy: false, fromFolderId: 'f1' }, requiredCopies: 2 }))
+      .toEqual({ mode: 'device_only', allowSingleCopy: false, fromFolderId: 'f1', requiredCopies: 2 });
+    expect(normalizeHubRule({ folderId: 'f1', own: null, effective: null, requiredCopies: 0 })).toBeNull();
     expect(normalizeHubRule({ own: true, effective: { mode: 'device_only', allowSingleCopy: true, fromFolderId: 'f1' }, requiredCopies: 1 }))
       .toEqual({ mode: 'device_only', allowSingleCopy: true, fromFolderId: 'f1', requiredCopies: 1 });
     expect(normalizeHubRule({ foo: 1 })).toBeNull();

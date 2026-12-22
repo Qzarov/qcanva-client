@@ -177,7 +177,7 @@ export interface DriveNodeCapabilities {
   mediaPrep?: boolean;
   transcode?: boolean;
   mlCompute?: boolean;
-  /** P5b: the service can prove a copy to the hub (spec 6.1). A name guessed from the spec; confirm with the service in Task 24. Missing = an old service. */
+  /** P5b: the service can prove a copy to the hub (spec 6.1). The hub passes the key through once its capability keys list it. Missing on a device = an old service, but only once some device reports it (see `devicesWithoutProof`). */
   hubProof?: boolean;
 }
 
@@ -249,16 +249,23 @@ export type DriveStorageMapAlbum = ItemOf<GeneratedStorageMap['albums']>;
 /** The hub leaves signed-out devices out of the map; a `state: 'logged_out'` here, if ever sent, is read loosely and never counts as a copy. */
 export type DriveStorageMapDevice = ItemOf<DriveStorageMapFolder['devices']> & { state?: string };
 
-// P5b: from spec 5 and 6.2; regenerate from hub openapi in Task 24
+// Matches the hub (docs/api/hub-rules.md, folder-hub-rule.*.ts).
 export type DriveHubRuleMode = 'keep' | 'device_only';
 
-/** The rule that applies to a folder (its own or the nearest one above), as `storage-map` shows it. */
-export interface DriveHubRuleEffective {
+/** A rule row as the hub stores it; `storage-map` shows a root folder's own rule in this shape (or null). */
+export interface DriveHubRuleOwn {
   mode: DriveHubRuleMode;
   allowSingleCopy: boolean;
-  /** The folder that carries the rule; the folder itself when the rule is its own. */
-  fromFolderId: string | null;
-  /** 2, 1 with `allowSingleCopy`, 0 for `keep`. */
+}
+
+/**
+ * The rule as the client reads it from a row: the own rule from `storage-map`, or the effective one from the
+ * GET route. `fromFolderId` and `requiredCopies` come only with the GET route, so both are optional here.
+ */
+export interface DriveHubRuleEffective extends DriveHubRuleOwn {
+  /** The folder that carries the rule (GET `effective` only). */
+  fromFolderId?: string | null;
+  /** 2, 1 with `allowSingleCopy`, 0 for `keep` (top level of the GET answer; copied in by `normalizeHubRule`). */
   requiredCopies?: number;
 }
 
@@ -274,7 +281,8 @@ export interface DriveHubFeatures {
 
 /** Extra per-folder fields of the storage map (all optional: older hubs, or the feature is off). */
 export interface DriveStorageMapFolderHubFields {
-  hubRule?: DriveHubRuleEffective | null;
+  /** The folder's own rule, or null. */
+  hubRule?: DriveHubRuleOwn | null;
   /** Files without hub bytes that have fewer verified copies than the rule needs. */
   belowRequiredFiles?: number | null;
   /** Files without hub bytes and without any live holder. */
@@ -289,28 +297,26 @@ type StorageMapBase = Override<
   }
 >;
 
-// P5b: `folders` gets the hub-rule fields and the map gets `features`, from spec 6.0/6.2; regenerate from hub openapi in Task 24
+// P5b: `folders` gets the hub-rule fields and the map gets `features` (shape per hub docs/api/hub-rules.md); the generated schema has them after Task 24
 export type DriveStorageMap = Omit<StorageMapBase, 'folders'> & {
   folders: Array<DriveStorageMapFolder & DriveStorageMapFolderHubFields>;
   features?: DriveHubFeatures;
 };
 
-// P5b: from spec 6.2; regenerate from hub openapi in Task 24
 export interface DriveHubRule {
   folderId: string;
-  /** True when the folder carries the rule itself. */
-  own: boolean;
-  effective: DriveHubRuleEffective | null;
+  /** The folder's own rule row, or null when it inherits. */
+  own: DriveHubRuleOwn | null;
+  effective: (DriveHubRuleOwn & { fromFolderId: string | null }) | null;
+  /** 2 for `device_only`, 1 with `allowSingleCopy`, 0 for `keep` and no rule. */
   requiredCopies: number;
 }
 
-// P5b: from spec 6.2; regenerate from hub openapi in Task 24
 export interface PutHubRuleBody {
   mode: DriveHubRuleMode;
   allowSingleCopy?: boolean;
 }
 
-// P5b: from spec 6.2; regenerate from hub openapi in Task 24
 export interface DriveHubRulePreview {
   totalFiles: number;
   onHubFiles: number;
@@ -324,7 +330,6 @@ export interface DriveHubRulePreview {
   devicesCounted: number;
 }
 
-// P5b: from spec 6.2; regenerate from hub openapi in Task 24
 export interface DriveHubRulePreviewParams {
   mode: DriveHubRuleMode;
   allowSingleCopy?: boolean;
@@ -1050,7 +1055,6 @@ export const driveApi = {
     return request<DriveStorageMap>('/drive/storage-map');
   },
 
-  // P5b: from spec 6.2; regenerate from hub openapi in Task 24
   getHubRule(folderId: string): Promise<DriveHubRule> {
     return request<DriveHubRule>(`/drive/folders/${encodeURIComponent(folderId)}/hub-rule`);
   },

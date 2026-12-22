@@ -109,7 +109,7 @@ function onPreview(bytes: number | null) {
 function onDocClick(e: MouseEvent) {
   if (!pop.value) return;
   const target = e.target as Element | null;
-  if (target?.closest?.('[data-floating-popup], [data-cell-btn], [data-device-btn]')) return;
+  if (target?.closest?.('[data-floating-popup], [data-cell-btn], [data-device-btn], [data-hub-confirm]')) return;
   closePop(false);
 }
 function onDocKey(e: KeyboardEvent) {
@@ -393,6 +393,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
         :this-id="thisComputerId"
         :ownership="node.ownership.value"
         :free-bytes="freeBytes"
+        :hub-rules="hubRulesOn"
         @store="onStore"
         @reject="onReject"
         @cell="openPop({ kind: 'cell', rowId: $event.rowId, placeId: $event.placeId })"

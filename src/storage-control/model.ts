@@ -243,20 +243,22 @@ function placesEqual(a: Place, b: Place): boolean {
 }
 
 /**
- * The rule as the map sends it: the effective rule itself, or the GET shape `{own, effective, requiredCopies}`.
+ * The rule as the map sends it (the folder's own rule `{mode, allowSingleCopy}`), or the GET shape
+ * `{folderId, own: rule|null, effective: rule|null, requiredCopies}`.
  * Anything else is an unknown rule (null), which never refuses a change.
  */
 export function normalizeHubRule(raw: unknown): DriveHubRuleEffective | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
-  const eff = (r.effective && typeof r.effective === 'object' ? r.effective : r) as Record<string, unknown>;
+  const pick = [r.effective, r.own].find((x) => x && typeof x === 'object');
+  const eff = (pick ?? r) as Record<string, unknown>;
   if (eff.mode !== 'keep' && eff.mode !== 'device_only') return null;
   const required = typeof eff.requiredCopies === 'number' ? eff.requiredCopies : typeof r.requiredCopies === 'number' ? r.requiredCopies : undefined;
   const out: DriveHubRuleEffective = {
     mode: eff.mode,
     allowSingleCopy: eff.allowSingleCopy === true,
-    fromFolderId: typeof eff.fromFolderId === 'string' ? eff.fromFolderId : null,
   };
+  if (typeof eff.fromFolderId === 'string') out.fromFolderId = eff.fromFolderId;
   if (required !== undefined) out.requiredCopies = required;
   return out;
 }

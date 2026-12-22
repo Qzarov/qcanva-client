@@ -176,14 +176,15 @@ describe('hubRuleUi', () => {
     expect(hubRuleErrorKey(new Error('net'))).toBe('qcHubErrGeneric');
   });
 
-  it('a service without capabilities.hubProof is old; the hub is never listed', () => {
-    const dev = (hubProof?: boolean) => ({ capabilities: hubProof === undefined ? undefined : { hubProof } }) as any;
-    const places = [
-      sp('hub', 'Q Hub', { kind: 'hub' }),
-      sp('a', 'New', { device: dev(true) }),
-      sp('b', 'Old', { device: dev() }),
-      sp('c', 'Unknown', { device: null }),
-    ];
+  const dev = (hubProof?: boolean) => ({ capabilities: hubProof === undefined ? undefined : { hubProof } }) as any;
+
+  it('no_device_reports_hubProof_no_warning: the hub may not pass the key, so nobody is called old', () => {
+    const places = [sp('hub', 'Q Hub', { kind: 'hub' }), sp('a', 'A', { device: dev() }), sp('b', 'B', { device: null }), sp('c', 'C', { device: dev(false) })];
+    expect(devicesWithoutProof(places)).toEqual([]);
+  });
+
+  it('one_device_reports_hubProof_other_warned: the hub passes the key, so the rest are old; the hub is never listed', () => {
+    const places = [sp('hub', 'Q Hub', { kind: 'hub' }), sp('a', 'New', { device: dev(true) }), sp('b', 'Old', { device: dev() }), sp('c', 'Unknown', { device: null })];
     expect(devicesWithoutProof(places)).toEqual(['Old', 'Unknown']);
   });
 
@@ -269,12 +270,12 @@ describe('StorageControl with the hub rule switch', () => {
 
   it('a folder with the rule shows the tag, and a not-proving device is listed', async () => {
     setData(true);
-    sc.places.value = [sp('hub', 'Q Hub', { kind: 'hub' }), sp('pc', 'Laptop', { device: { capabilities: {} } as any })];
+    sc.places.value = [sp('hub', 'Q Hub', { kind: 'hub' }), sp('pc', 'Laptop', { device: { capabilities: {} } as any }), sp('new', 'Fresh', { device: { capabilities: { hubProof: true } } as any })];
     sc.rows.value = [row({ hubRule: OFF, belowRequiredFiles: 2 }), ...sc.rows.value.slice(1)];
     const w = mountSc();
     expect(w.find('[data-row="folder:docs"] [data-hub-off-tag]').text()).toContain('Не на Q Hub');
     await w.find('[data-cell-btn="folder:docs|hub"]').trigger('click');
-    expect(w.find('[data-hub-old-device]').text()).toContain('Laptop');
+    expect(w.findAll('[data-hub-old-device]').map((e) => e.text())).toEqual(['Laptop: служба устарела и не сможет подтвердить копию — обновите']);
     expect(w.find('[data-hub-below]').exists()).toBe(true);
   });
 });

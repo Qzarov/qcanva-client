@@ -30,6 +30,8 @@ const props = defineProps<{
   ownership: LocalNodeOwnership;
   /** Free bytes on this computer's disk; null when unknown. */
   freeBytes: number | null;
+  /** The hub reports `features.rules`: a folder's chip in the Q Hub cell opens the «Не хранить на Q Hub» switch. */
+  hubRules?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -70,6 +72,11 @@ const layout = computed(() => hiveLayout(props.places.length, width.value || 900
 const heldByPlace = computed(() => {
   const out: Record<string, StorageRow[]> = {};
   for (const p of props.places) out[p.id] = heldRows(props.rows, p.id);
+  if (props.hubRules && out[HUB_PLACE_ID]) {
+    // A folder that is off Q Hub holds nothing there, but its chip is the way back to the switch.
+    const have = new Set(out[HUB_PLACE_ID].map((r) => r.id));
+    out[HUB_PLACE_ID] = [...out[HUB_PLACE_ID], ...props.rows.filter((r) => r.kind === 'folder' && r.hubRule?.mode === 'device_only' && !have.has(r.id))];
+  }
   return out;
 });
 const shareByPlace = computed(() => {
@@ -263,8 +270,11 @@ function onTokenEnter(e: KeyboardEvent, rowId: string, from: string | null) {
 }
 function onChipClick(rowId: string, placeId: string) {
   if (afterDragClick()) return;
-  if (placeId === HUB_PLACE_ID) return;
+  if (placeId === HUB_PLACE_ID && !hubSwitchable(rowId)) return;
   emit('cell', { rowId, placeId });
+}
+function hubSwitchable(rowId: string): boolean {
+  return props.hubRules === true && props.rows.find((r) => r.id === rowId)?.kind === 'folder';
 }
 function openMore(placeId: string, e?: Event) {
   const trigger = (e?.currentTarget instanceof HTMLElement ? e.currentTarget : null)
@@ -283,7 +293,7 @@ function chooseMore(rowId: string) {
   if (!l || l.kind !== 'more') return;
   const placeId = l.placeId;
   // Q Hub only shows its state: its list is for reading, there is no mode to choose.
-  if (placeId === HUB_PLACE_ID) {
+  if (placeId === HUB_PLACE_ID && !hubSwitchable(rowId)) {
     closeLayer(true);
     return;
   }
@@ -415,6 +425,7 @@ defineExpose({
         :hot="drag.overOk.value === p.id"
         :rejecting="drag.overNo.value === p.id"
         :sub="subOf(p)"
+        :hub-rules="hubRules === true"
         @device="emit('device', { placeId: p.id })"
         @chip-down="(e, rowId) => drag.onPointerDown(e, rowId, p.id)"
         @chip="(rowId) => onChipClick(rowId, p.id)"

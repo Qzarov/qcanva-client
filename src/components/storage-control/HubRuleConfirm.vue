@@ -33,7 +33,7 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.va
 </script>
 
 <template>
-  <UiModal :label="title" @close="emit('cancel')">
+  <UiModal teleport :label="title" @close="emit('cancel')">
     <div class="dlg" data-hub-confirm :data-hub-confirm-mode="mode">
       <h2 class="dlg-h">{{ title }}</h2>
       <p class="dlg-t" data-hub-confirm-text>{{ text }}</p>

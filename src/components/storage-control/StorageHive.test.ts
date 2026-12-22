@@ -432,4 +432,31 @@ describe('StorageHive', () => {
     const t = (id: string) => (w.find(`[data-hive-cell="${id}"]`).element as HTMLElement).style.transform;
     expect(new Set([t('hub'), t('pc'), t('phone')]).size).toBe(3);
   });
+
+  describe('hub rule switch entry', () => {
+    const off = { mode: 'device_only' as const, allowSingleCopy: false };
+    const rows = () => [
+      row('folder:docs', 'Documents', { hub: place({ mode: null }), pc: place(), phone: away() }),
+      row('folder:gone', 'Gone', { hub: place({ mode: null, haveFiles: 0, haveBytes: 0, state: 'hidden' }), pc: place(), phone: away() }, { hubRule: off }),
+    ];
+
+    it('rules on: the hub chip of a folder opens the same cell event, and a folder off Q Hub is still listed there with its tag', async () => {
+      const w = mountHive({ rows: rows(), hubRules: true });
+      const hub = w.find('[data-hive-cell="hub"]');
+      expect(hub.findAll('[data-hub-chip]').map((b) => b.attributes('data-hub-chip'))).toEqual(['folder:docs', 'folder:gone']);
+      expect(hub.find('[data-hub-chip="folder:gone"] [data-hub-off-tag]').text()).toBe('Не на Q Hub');
+      expect(hub.find('[data-hub-chip="folder:docs"] [data-hub-off-tag]').exists()).toBe(false);
+      await hub.find('[data-hub-chip="folder:gone"]').trigger('click');
+      expect(w.emitted('cell')).toEqual([[{ rowId: 'folder:gone', placeId: 'hub' }]]);
+    });
+
+    it('rules off: the hub chip does nothing and has no button hook, exactly as before', async () => {
+      const w = mountHive({ rows: rows(), hubRules: false });
+      const hub = w.find('[data-hive-cell="hub"]');
+      expect(hub.findAll('[data-hub-chip]').map((b) => b.attributes('data-hub-chip'))).toEqual(['folder:docs']);
+      expect(hub.find('[data-cell-btn]').exists()).toBe(false);
+      await hub.find('[data-hub-chip="folder:docs"]').trigger('click');
+      expect(w.emitted('cell')).toBeUndefined();
+    });
+  });
 });

@@ -25,6 +25,8 @@ const props = defineProps<{
   rejecting: boolean;
   /** Short line under the name. */
   sub: string;
+  /** The hub reports `features.rules`: a folder's chip in the Q Hub cell is a button that opens the switch. */
+  hubRules?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -67,9 +69,16 @@ function dotOf(r: StorageRow): 'load' | 'wait' | 'part' | '' {
   if (c.state === 'partial') return 'part';
   return '';
 }
+function hubOff(r: StorageRow): boolean {
+  return r.hubRule?.mode === 'device_only';
+}
+/** A folder chip in the Q Hub cell opens the rule switch (rules on); every other hub chip only shows state. */
+function hubButton(r: StorageRow): boolean {
+  return isHub.value && props.hubRules === true && r.kind === 'folder';
+}
 function title(r: StorageRow): string {
   const state = placeStateLabel(r.places[props.place.id], isHub.value, t);
-  return `${name(r)}: ${state}${r.unsafe === true ? `, ${t('qcOnlyOne')}` : ''}`;
+  return `${name(r)}: ${state}${r.unsafe === true ? `, ${t('qcOnlyOne')}` : ''}${hubOff(r) ? `, ${t('qcHubOffTag')}` : ''}`;
 }
 function aria(r: StorageRow): string {
   return t('qcCellLabel').replace('{row}', name(r)).replace('{place}', props.place.name).replace('{state}', placeStateLabel(r.places[props.place.id], isHub.value, t));
@@ -109,8 +118,8 @@ function enter(e: PointerEvent, rowId: string) {
             :class="{ on: highlight === r.id, one: r.unsafe === true }"
             :aria-label="aria(r)"
             :title="title(r)"
-            :aria-haspopup="isHub ? undefined : 'dialog'"
-            :data-cell-btn="isHub ? undefined : `${r.id}|${place.id}`"
+            :aria-haspopup="isHub && !hubButton(r) ? undefined : 'dialog'"
+            :data-cell-btn="isHub && !hubButton(r) ? undefined : `${r.id}|${place.id}`"
             :data-hub-chip="isHub ? r.id : undefined"
             :data-drag-token="r.id"
             @pointerdown="emit('chipDown', $event, r.id)"
@@ -125,6 +134,8 @@ function enter(e: PointerEvent, rowId: string) {
             <span class="nm">{{ name(r) }}</span>
             <i v-if="r.unsafe === true" class="dot one" aria-hidden="true" />
             <i v-else-if="dotOf(r)" class="dot" :class="dotOf(r)" aria-hidden="true" />
+            <i v-if="hubOff(r)" class="dot off" aria-hidden="true" />
+            <span v-if="hubOff(r)" class="sr" data-hub-off-tag>{{ t('qcHubOffTag') }}</span>
             <span v-if="r.unsafe === true" class="sr" data-only-one>{{ t('qcOnlyOne') }}</span>
           </button>
         </template>
@@ -165,6 +176,7 @@ function enter(e: PointerEvent, rowId: string) {
 .dot.load { background: var(--ui-info); }
 .dot.wait { background: var(--ui-text-muted); opacity: 0.6; }
 .dot.part { background: var(--ui-success); opacity: 0.6; }
+.dot.off { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ui-text-muted); }
 .dot.one { background: var(--ui-warning); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .empty { font-size: 12px; color: var(--ui-text-muted); }

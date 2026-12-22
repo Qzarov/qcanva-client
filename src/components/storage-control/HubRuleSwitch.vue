@@ -119,6 +119,7 @@ const oldTexts = computed(() => (props.oldDevices ?? []).map((name) => t('qcHubO
       <button type="button" class="btn" :disabled="!canApply" data-hub-apply @click="confirming = true">{{ t('qcHubApply') }}</button>
     </div>
 
+    <!-- UiModal teleport (set in HubRuleConfirm) puts it in body, so the dialog is not stacked inside the popover. -->
     <HubRuleConfirm
       v-if="confirming"
       :folder="folderName"
