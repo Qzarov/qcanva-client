@@ -1995,7 +1995,7 @@ const storageRows = computed<StorageRow[]>(() => {
 .pp.pp--sheet .pp-act {
   min-height: 44px;
   padding: 10px 14px;
-  border-radius: 14px;
+  border-radius: 999px;
   font-size: 15px;
   font-weight: 500;
 }
@@ -2078,7 +2078,7 @@ const storageRows = computed<StorageRow[]>(() => {
 .pp.pp--sheet .pp-crumb-text {
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
+  min-height: 44px;
   padding: 6px 14px;
   border-radius: 999px;
   background: var(--ui-glass-btn-bg);
@@ -2094,7 +2094,7 @@ const storageRows = computed<StorageRow[]>(() => {
 .pp.pp--sheet .pp-chip {
   display: inline-flex;
   align-items: center;
-  min-height: 38px;
+  min-height: 44px;
   padding: 6px 14px;
   border-radius: 999px;
   font-size: 14px;
@@ -2102,15 +2102,17 @@ const storageRows = computed<StorageRow[]>(() => {
 }
 
 .pp.pp--sheet .pp-plus {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 999px;
 }
 
 .pp.pp--sheet .pp-ml-tag {
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
+  min-height: 44px;
   padding: 6px 12px;
   border-radius: 999px;
   font-size: 14px;
@@ -2140,17 +2142,23 @@ const storageRows = computed<StorageRow[]>(() => {
 }
 
 .pp.pp--sheet .pp-copy-btn {
-  min-height: 30px;
-  padding: 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
   border-radius: 999px;
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 .pp.pp--sheet .pp-map-link {
   display: inline-flex;
   align-items: center;
-  min-height: 30px;
-  padding: 2px 10px;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
   border-radius: 999px;
   background: var(--ui-glass-accent-bg);
   font-size: 13px;

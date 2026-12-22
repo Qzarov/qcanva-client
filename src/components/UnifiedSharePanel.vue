@@ -3390,7 +3390,13 @@ onBeforeUnmount(() => {
     gap: 8px;
   }
 
-  .usp-panel--keyboard-open.usp-panel--accounts-tab .usp-copy-axis,
+  .usp-pane--grants {
+    min-height: 0;
+    overflow-y: auto;
+    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  }
+
+  .usp-panel--accounts-tab .usp-copy-axis,
   .usp-panel--keyboard-open.usp-panel--accounts-tab .usp-footer,
   .usp-panel--keyboard-open .usp-empty-note {
     display: none;
@@ -3556,6 +3562,10 @@ onBeforeUnmount(() => {
 .ui-modal.usp-panel :is(button, input, select, a):focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
+}
+
+.ui-modal.usp-panel .usp-grant-compose input:focus-visible {
+  outline: none;
 }
 
 @media (max-width: 759px) {

@@ -120,11 +120,23 @@ const showList = computed(() => {
 const listStyle = computed(() => {
   const box = rect.value;
   if (!box) return {};
-  const below = window.innerHeight - box.bottom;
-  const upward = below < 220 && box.top > below;
+  const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+  const viewTop = vv ? vv.offsetTop : 0;
+  const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+  const below = Math.max(0, viewBottom - box.bottom);
+  const above = Math.max(0, box.top - viewTop);
+  const upward = below < 180 && above > below;
+  const availSpace = upward ? above - 10 : below - 10;
+  const maxH = Math.max(88, Math.min(264, Math.floor(availSpace)));
+  const maxWidth = typeof window !== 'undefined' ? Math.max(220, window.innerWidth - 16) : 328;
+  const width = Math.min(maxWidth, Math.max(box.width, 220));
+  const left = typeof window !== 'undefined'
+    ? Math.max(8, Math.min(box.left, window.innerWidth - width - 8))
+    : box.left;
   return {
-    left: `${box.left}px`,
-    width: `${Math.max(box.width, 220)}px`,
+    left: `${left}px`,
+    width: `${width}px`,
+    maxHeight: `${maxH}px`,
     ...(upward ? { bottom: `${window.innerHeight - box.top + 4}px` } : { top: `${box.bottom + 4}px` }),
   };
 });
@@ -187,7 +199,10 @@ function scheduleResolve(rawQuery: string) {
 }
 
 function measure() {
-  if (inputEl.value) rect.value = inputEl.value.getBoundingClientRect();
+  const input = inputEl.value;
+  if (!input) return;
+  const compose = input.closest('.usp-grant-compose') as HTMLElement | null;
+  rect.value = (compose ?? input).getBoundingClientRect();
 }
 
 function openList() {
@@ -242,19 +257,27 @@ watch(matches, () => {
 });
 
 watch(open, (value) => {
+  const vv = typeof window !== 'undefined' ? window.visualViewport : null;
   if (value) {
     window.addEventListener('scroll', measure, true);
     window.addEventListener('resize', measure);
+    vv?.addEventListener('resize', measure);
+    vv?.addEventListener('scroll', measure);
   } else {
     window.removeEventListener('scroll', measure, true);
     window.removeEventListener('resize', measure);
+    vv?.removeEventListener('resize', measure);
+    vv?.removeEventListener('scroll', measure);
   }
 });
 
 onBeforeUnmount(() => {
   if (resolveTimer !== null) clearTimeout(resolveTimer);
+  const vv = typeof window !== 'undefined' ? window.visualViewport : null;
   window.removeEventListener('scroll', measure, true);
   window.removeEventListener('resize', measure);
+  vv?.removeEventListener('resize', measure);
+  vv?.removeEventListener('scroll', measure);
 });
 
 defineExpose({ focus: () => inputEl.value?.focus() });
@@ -292,8 +315,9 @@ defineExpose({ focus: () => inputEl.value?.focus() });
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 8px;
-  border-radius: 8px;
+  min-height: 44px;
+  padding: 7px 10px;
+  border-radius: 10px;
   cursor: pointer;
 }
 .contact-email-option.active { background: var(--ui-glass-btn-hover, var(--ui-surface-subtle, var(--ui-border))); }
