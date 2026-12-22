@@ -430,7 +430,7 @@
             class="pv-capsule-btn pv-capsule-btn-danger"
             :aria-label="t('delete')"
             data-viewer-mobile-delete
-            @click.stop="emit('delete', item)"
+            @click.stop="onMobileDeleteClick"
           >
             <Trash2 :size="20" aria-hidden="true" />
           </button>
@@ -615,6 +615,7 @@ import { downloadDriveFile, driveApi, formatFileSize, resolveDownloadUrl, withIn
 import { isPhotosMock, renditionUrl, type Album } from '../../api/photos';
 import { spacesApi } from '../../api/spaces';
 import { matchesMedia } from '../../composables/layoutMedia';
+import { confirmDialog } from '../../composables/appDialog';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 import { usePhotoViewerTouchPhysics } from '../../composables/usePhotoViewerTouchPhysics';
@@ -702,6 +703,19 @@ function onMobileMoreAlbum(): void {
 function onMobileMoreInfo(): void {
   closeMobileMore();
   toggleSideInfo();
+}
+
+async function onMobileDeleteClick(): Promise<void> {
+  const confirmed = await confirmDialog({
+    title: 'Удалить фото?',
+    message: props.item.name,
+    confirmLabel: 'Удалить',
+    cancelLabel: 'Отмена',
+    danger: true,
+  });
+  if (confirmed) {
+    emit('delete', props.item);
+  }
 }
 
 watch(
@@ -3043,8 +3057,8 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 5px 8px;
+  gap: 12px;
+  padding: 6px 10px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.18);
   background: rgba(20, 22, 28, 0.72);

@@ -5526,7 +5526,8 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 42px;
+  min-height: 44px;
+  height: 44px;
   padding: 0 18px;
   border: 0;
   border-radius: 999px;
@@ -6029,12 +6030,20 @@ onBeforeUnmount(() => {
     min-width: 44px;
     min-height: 44px;
     padding: 0;
-    border-radius: 11px;
+    border-radius: 999px;
     color: var(--ui-text);
   }
+  .dp-seg-center {
+    border-radius: 999px;
+    padding: 0;
+    gap: 0;
+  }
   .dp-seg-btn {
-    height: 30px;
-    padding: 0 7px;
+    height: 44px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 6px;
+    border-radius: 999px;
     font-size: 11.5px;
   }
   .dp-panel-shell {
@@ -6065,12 +6074,21 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 768px) {
+  .dp-top {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+
+  .dp-top-right {
+    gap: 4px;
+  }
+
   .dp-top .dp-icon-btn.sb-expand-btn {
     width: 44px;
     height: 44px;
     min-width: 44px;
     min-height: 44px;
-    border-radius: 11px;
+    border-radius: 999px;
     color: var(--ui-text);
     flex: none;
   }

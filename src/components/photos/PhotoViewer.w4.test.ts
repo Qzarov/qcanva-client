@@ -229,4 +229,22 @@ describe('PhotoViewer Wave 4: instant preview, 3-slot carousel, mobile topbar & 
     await w.get('[data-viewer-image]').trigger('click');
     expect(w.get('.pv-top').classes()).not.toContain('is-chrome-hidden');
   });
+
+  it('guards mobile capsule delete button with confirmDialog (confirmLabel: Удалить)', async () => {
+    const confirmMock = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    vi.doMock('../../composables/appDialog', () => ({ confirmDialog: confirmMock }));
+    const w = await mountViewer();
+
+    await w.get('[data-viewer-mobile-delete]').trigger('click');
+    await flushPromises();
+    expect(confirmMock).toHaveBeenCalledWith(
+      expect.objectContaining({ confirmLabel: 'Удалить', danger: true }),
+    );
+    expect(w.emitted('delete')).toBeUndefined();
+
+    await w.get('[data-viewer-mobile-delete]').trigger('click');
+    await flushPromises();
+    expect(w.emitted('delete')).toHaveLength(1);
+    vi.doUnmock('../../composables/appDialog');
+  });
 });
