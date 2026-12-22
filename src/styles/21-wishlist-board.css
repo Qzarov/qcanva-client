@@ -1244,7 +1244,7 @@ html[data-winter='on'] .wl-lantern-frost-base,
 
 @media (max-width: 768px), (pointer: coarse) {
   .wl-card {
-    contain: layout paint;
+    contain: layout style;
   }
   .wl-icon-pill,
   .wl-bauble-back {

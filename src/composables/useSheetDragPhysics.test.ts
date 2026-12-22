@@ -265,11 +265,8 @@ describe('useSheetDragPhysics', () => {
       useSheetDragPhysics({ sheetEl: ref(el), enabled, onClose }),
     )!;
 
-    expect(drag.sheetStyle.value).toEqual({
-      transform: 'translate3d(0, 0px, 0)',
-      willChange: 'transform',
-      backfaceVisibility: 'hidden',
-    });
+    // Before any drag, inline sheetStyle stays empty so Vue <Transition> enter-from can animate
+    expect(drag.sheetStyle.value).toEqual({});
 
     dispatchTouch(el, 'touchstart', [createTouch(el, 150, 200)]);
     clock += 16;
@@ -284,12 +281,16 @@ describe('useSheetDragPhysics', () => {
     child.dispatchEvent(childTe);
     expect(drag.phase.value).toBe('snapping');
 
-    // Sheet's own transform transitionend settles cleanly
+    // Sheet's own transform transitionend settles cleanly and keeps GPU-promoted resting transform
     const selfTe = new Event('transitionend', { bubbles: true });
     Object.defineProperty(selfTe, 'propertyName', { value: 'transform' });
     el.dispatchEvent(selfTe);
     expect(drag.phase.value).toBe('idle');
-    expect(drag.sheetStyle.value.transform).toBe('translate3d(0, 0px, 0)');
+    expect(drag.sheetStyle.value).toEqual({
+      transform: 'translate3d(0, 0px, 0)',
+      willChange: 'transform',
+      backfaceVisibility: 'hidden',
+    });
 
     // Disabling mobile sheet mode clears inline GPU styles
     enabled.value = false;

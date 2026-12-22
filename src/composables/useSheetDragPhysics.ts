@@ -391,7 +391,7 @@ export function useSheetDragPhysics(options: SheetDragPhysicsOptions): SheetDrag
 
   const sheetStyle = computed<Record<string, string>>((): Record<string, string> => {
     if (phase.value === 'idle') {
-      if (!isEnabled()) return {};
+      if (!isEnabled() || !hasDragged.value) return {};
       return {
         transform: 'translate3d(0, 0px, 0)',
         willChange: 'transform',
