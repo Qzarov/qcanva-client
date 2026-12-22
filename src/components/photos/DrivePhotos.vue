@@ -4129,11 +4129,11 @@ async function deleteFileIds(ids: string[]): Promise<void> {
 }
 
 const deletingViewerIds = new Set<string>();
-async function onViewerDelete(item: ViewerMediaItem): Promise<void> {
+async function onViewerDelete(item: ViewerMediaItem, alreadyConfirmed = false): Promise<void> {
   if (!item?.fileId || deletingViewerIds.has(item.fileId)) return;
   deletingViewerIds.add(item.fileId);
   const isYandex = isYandexFileId(item.fileId);
-  if (isYandex) {
+  if (isYandex && !alreadyConfirmed) {
     const confirmed = await confirmDialog({
       title: fmt('yandexDeleteTitle', { name: item.name }),
       confirmLabel: t('delete'),

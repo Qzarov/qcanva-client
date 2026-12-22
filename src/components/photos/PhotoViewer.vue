@@ -664,7 +664,7 @@ const emit = defineEmits<{
   (e: 'info', item: ViewerMediaItem): void;
   (e: 'toggle-favorite', item: ViewerMediaItem): void;
   (e: 'share', item: ViewerMediaItem): void;
-  (e: 'delete', item: ViewerMediaItem): void;
+  (e: 'delete', item: ViewerMediaItem, alreadyConfirmed?: boolean): void;
   (e: 'albums-changed', change: { fileId: string; albumIds: string[] }): void;
   (e: 'panel-changed', change: { fileId: string; favorite?: boolean; albumIds?: string[] }): void;
   (e: 'select-tag', tag: string): void;
@@ -714,7 +714,7 @@ async function onMobileDeleteClick(): Promise<void> {
     danger: true,
   });
   if (confirmed) {
-    emit('delete', props.item);
+    emit('delete', props.item, true);
   }
 }
 

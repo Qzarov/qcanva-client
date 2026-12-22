@@ -245,6 +245,20 @@ describe('PhotoViewer Wave 4: instant preview, 3-slot carousel, mobile topbar & 
     await w.get('[data-viewer-mobile-delete]').trigger('click');
     await flushPromises();
     expect(w.emitted('delete')).toHaveLength(1);
+    expect(w.emitted('delete')![0]![1]).toBe(true);
+    vi.doUnmock('../../composables/appDialog');
+  });
+
+  it('passes alreadyConfirmed=true for yandex mobile delete so parent skips duplicate confirmDialog', async () => {
+    const confirmMock = vi.fn().mockResolvedValueOnce(true);
+    vi.doMock('../../composables/appDialog', () => ({ confirmDialog: confirmMock }));
+    const yandexItem = mkItem({ fileId: 'yandex:/Photos/trip.jpg', name: 'trip.jpg' });
+    const w = await mountViewer({ item: yandexItem });
+
+    await w.get('[data-viewer-mobile-delete]').trigger('click');
+    await flushPromises();
+    expect(confirmMock).toHaveBeenCalledTimes(1);
+    expect(w.emitted('delete')).toEqual([[yandexItem, true]]);
     vi.doUnmock('../../composables/appDialog');
   });
 });
