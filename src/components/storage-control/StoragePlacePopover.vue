@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import type { DriveStorageMode } from '../../api/drive';
 import { useI18n, type MessageKey } from '../../composables/useI18n';
-import { canRelease, type CanReleaseResult, type StorageRow } from '../../storage-control/model';
+import { canRelease, HUB_PLACE_ID, type CanReleaseResult, type StorageRow } from '../../storage-control/model';
 import type { StoragePlace } from '../../storage-control/useStorageControl';
 import { formatBytes } from '../../utils/deviceStatus';
 import type { LocalNodeOwnership } from '../../desktop/types';
@@ -30,6 +30,14 @@ const cell = computed(() => props.row.places[props.place.id]);
 const haveBytes = computed(() => cell.value?.haveBytes ?? 0);
 const haveFiles = computed(() => cell.value?.haveFiles ?? 0);
 const current = computed<DriveStorageMode | null>(() => (cell.value?.known ? cell.value.mode : null));
+/**
+ * The hub (Q Hub) holds every file of the row: known cell, all files present, state «stored».
+ * Anything else (part, none, unknown) is not «fully on hub».
+ */
+const fullyOnHub = computed(() => {
+  const hub = props.row.places[HUB_PLACE_ID];
+  return !!hub && hub.known && props.row.files > 0 && hub.haveFiles !== null && hub.haveFiles >= props.row.files && hub.state === 'stored';
+});
 const rowTitle = computed(() => (props.row.kind === 'root_files' ? t('cupRootFiles') : props.row.name));
 
 interface Option {
@@ -81,14 +89,17 @@ const options = computed<Option[]>(() => {
       // The service does not remove album files at all: no word about freed space.
       hint = t(mode === 'on_demand' ? 'qcOptAlbumOnDemand' : 'qcOptHiddenHint');
     } else if (releases && haveBytes.value > 0) {
-      // Every device that runs the service moves evicted files to its own trash on the same disk for 30 days:
-      // not freed at once. A phone agent is not known to differ, so the cautious wording is used for it too.
+      // This computer's service deletes a dropped file at once when the hub holds its bytes; a file whose only
+      // other copy is on another device goes to its trash for 30 days (unknown → trash). So: row fully on the hub →
+      // no trash note; otherwise the partial note. Other devices' service version is not known: the old cautious
+      // note stays for them (a phone agent is not known to differ either).
       const computer = props.isThisComputer || props.place.kind === 'pc' || props.place.kind === 'home';
       const key = mode === 'on_demand'
         ? (computer ? 'qcOptOnDemandRemoves' : 'qcOptOnDemandRemovesDev')
         : (computer ? 'qcOptHiddenRemoves' : 'qcOptHiddenRemovesDev');
       hint = t(key).replace('{size}', formatBytes(haveBytes.value));
-      note = t('qcOptTrashNote');
+      if (!props.isThisComputer) note = t('qcOptTrashNote');
+      else if (!fullyOnHub.value) note = t('qcOptTrashNotePartial');
     } else {
       hint = t(mode === 'on_demand' ? 'qcOptOnDemandHint' : 'qcOptHiddenHint');
     }
@@ -99,8 +110,11 @@ const options = computed<Option[]>(() => {
 function previewFor(o: Option): number | null {
   if (!props.isThisComputer) return null;
   if (o.mode === 'full') return Math.max(0, props.row.bytes - haveBytes.value);
-  // Lower modes move files to the service's trash (30 days): the preview must not promise free space.
-  return null;
+  // Lower modes: this computer's service deletes at once what the hub already holds, so only a row fully on the
+  // hub may promise free space (negative = bytes freed, same convention as `full` adding bytes). Part / none /
+  // unknown on the hub → some files go to the 30-day trash: no promise (null). Albums keep their files.
+  if (props.row.kind === 'album' || !fullyOnHub.value || haveBytes.value <= 0) return null;
+  return -haveBytes.value;
 }
 function onPreview(o: Option | null) {
   emit('preview', o && !o.disabled ? previewFor(o) : null);
