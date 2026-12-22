@@ -11,6 +11,8 @@ import { RECENT_VIEW_STORAGE_KEY } from '../dashboard/recent-view';
 
 export type ExplorerViewMode = 'grid' | 'table';
 export type AlbumViewMode = 'feed' | 'table';
+/** Spaces, one Space and «Доступные мне»: a sorted feed of objects or an expandable folder tree. */
+export type SpacesLayoutMode = 'feed' | 'tree';
 export type GalleryAspectMode = 'square' | 'ratio';
 export type ExplorerActivityMode = 'home' | 'explorer' | 'search' | 'gallery';
 
@@ -22,6 +24,7 @@ export interface ActivityJournalPosition {
 export const PREF_KEYS = {
   viewMode: 'qspace:viewMode',
   albumView: 'qspace:albumView',
+  spacesLayout: 'qspace:spacesLayout',
   sidebarCollapsed: 'qspace:sidebarCollapsed',
   sidebarWidth: 'qspace:sidebarWidth',
   lastExplorerRoute: 'qspace:lastExplorerRoute',
@@ -209,6 +212,7 @@ function parseFavorites(raw: string | null): string[] {
 // Module-level reactive singletons (no Pinia per repo conventions).
 const viewMode = ref<ExplorerViewMode>('grid');
 const albumView = ref<AlbumViewMode>('feed');
+const spacesLayout = ref<SpacesLayoutMode>('feed');
 const sidebarCollapsed = ref<boolean>(false);
 const sidebarWidth = ref<number>(SIDEBAR_DEFAULT_WIDTH);
 const lastExplorerRoute = ref<DashboardSection | null>(null);
@@ -227,6 +231,8 @@ function hydrateFromStorage(): void {
   if (hydrated) return;
   hydrated = true;
   const rawViewMode = readString(PREF_KEYS.viewMode);
+  spacesLayout.value = readString(PREF_KEYS.spacesLayout) === 'tree' ? 'tree' : 'feed';
+
   const rawAlbumView = readString(PREF_KEYS.albumView);
   if (rawViewMode !== null) {
     const parsed = parseViewMode(rawViewMode);
@@ -443,6 +449,7 @@ export function useExplorerLayoutPrefs() {
     viewMode: readonly(viewMode),
     legacyRecentViewMode,
     albumView: readonly(albumView),
+    spacesLayout: readonly(spacesLayout),
     sidebarCollapsed: readonly(sidebarCollapsed),
     sidebarWidth: readonly(sidebarWidth),
     lastExplorerRoute: readonly(lastExplorerRoute),
@@ -456,6 +463,7 @@ export function useExplorerLayoutPrefs() {
     headroomHidden: readonly(headroomHidden),
     setViewMode: setExplorerViewMode,
     setAlbumView: setAlbumViewMode,
+    setSpacesLayout,
     setSidebarCollapsed,
     toggleSidebarCollapsed,
     setSidebarWidth,
@@ -475,11 +483,17 @@ export function useExplorerLayoutPrefs() {
   };
 }
 
+export function setSpacesLayout(mode: SpacesLayoutMode): void {
+  spacesLayout.value = mode;
+  writeString(PREF_KEYS.spacesLayout, mode);
+}
+
 /** Tests only: resets in-memory singleton state and re-reads storage on next call. */
 export function resetExplorerLayoutPrefs(clearStorage = false): void {
   hydrated = false;
   viewMode.value = 'grid';
   albumView.value = 'feed';
+  spacesLayout.value = 'feed';
   sidebarCollapsed.value = false;
   sidebarWidth.value = SIDEBAR_DEFAULT_WIDTH;
   lastExplorerRoute.value = null;

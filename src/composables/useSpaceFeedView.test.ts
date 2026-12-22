@@ -1,0 +1,65 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { SpaceFeedItem } from '../api/spaces';
+import {
+  groupSpaceFeed,
+  resetSpaceFeedViewState,
+  useSpaceFeedView,
+  type SpaceFeedContext,
+  type SpaceFeedSortKey,
+} from './useSpaceFeedView';
+
+const item = (over: Partial<SpaceFeedItem> & { key: string }): SpaceFeedItem => ({
+  sourceId: null, origin: 'qspace', kind: 'file', id: over.key, path: null, name: over.key, mime: null, mediaType: null,
+  size: null, updatedAt: null, addedBy: { id: 'u1', name: 'Anna' }, previewUrl: null, ...over,
+});
+
+const ctx: SpaceFeedContext = {
+  locale: 'ru',
+  now: Date.parse('2026-12-23T12:00:00Z'),
+  sourceName: (id) => (id === 's1' ? 'Work' : null),
+  personName: () => null,
+  labels: {
+    week: 'На этой неделе', noDate: 'Без даты', direct: 'Отдельно', unknownPerson: 'Неизвестно', noSize: 'Без размера',
+    sizes: { small: 'S', medium: 'M', large: 'L', huge: 'XL' },
+    types: { canva: 'Холсты', document: 'Документы', book: 'Книги', image: 'Фото', video: 'Видео', audio: 'Аудио', other: 'Другое' },
+  },
+};
+
+const items = [
+  item({ key: 'b.png', sourceId: 's1', size: 10, updatedAt: '2026-12-22T10:00:00Z', mime: 'image/png' }),
+  item({ key: 'a.pdf', size: 5 * 1024 * 1024, updatedAt: '2026-10-02T10:00:00Z', addedBy: { id: 'u2', name: 'Boris' } }),
+  item({ key: 'c', kind: 'canvas', updatedAt: '2026-12-21T10:00:00Z', owner: { id: 'u2', name: 'Boris' } }),
+];
+const titles = (key: SpaceFeedSortKey) => groupSpaceFeed(items, { sort: [key], dirs: {} }, ctx).map((g) => g.title);
+
+describe('useSpaceFeedView', () => {
+  beforeEach(() => { localStorage.clear(); resetSpaceFeedViewState(); });
+
+  it('groups by each key', () => {
+    expect(titles('date')).toEqual(['На этой неделе', 'Октябрь 2026']);
+    expect(titles('type')).toEqual(['Холсты', 'Книги', 'Фото']);
+    expect(titles('source')).toEqual(['Work', 'Отдельно']);
+    expect(titles('author')).toEqual(['Anna', 'Boris']);
+    expect(titles('name')).toEqual(['A', 'B', 'C']);
+    expect(titles('size')).toEqual(['M', 'S', 'Без размера']);
+    // `owner` falls back to who added it
+    expect(groupSpaceFeed(items, { sort: ['owner'], dirs: {} }, ctx).map((g) => g.items.map((i) => i.key))).toEqual([['b.png'], ['c', 'a.pdf']]);
+  });
+
+  it('orders inside a group by the next keys', () => {
+    const groups = groupSpaceFeed(items, { sort: ['author', 'name'], dirs: {} }, ctx);
+    expect(groups[0]!.items.map((i) => i.key)).toEqual(['b.png', 'c']);
+  });
+
+  it('keeps the choice in localStorage, date first by default', () => {
+    const first = useSpaceFeedView();
+    expect(first.state.sort).toEqual(['date']);
+    first.setSort(['size', 'name']);
+    first.toggleDir('size');
+    resetSpaceFeedViewState();
+    const second = useSpaceFeedView();
+    expect(second.state.sort).toEqual(['size', 'name']);
+    expect(second.dirOf('size')).toBe('asc');
+  });
+});

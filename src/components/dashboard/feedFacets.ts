@@ -23,6 +23,8 @@ export interface FeedFacetsBinding {
   groups: SearchCustomFacetGroup[];
   toggle: (groupKey: string, optionKey: string) => void;
   reset: () => void;
+  /** Objects left under the current search and filters. */
+  results?: number;
 }
 
 export function countActiveFacetOptions(groups: readonly SearchCustomFacetGroup[]): number {

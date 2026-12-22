@@ -1,9 +1,19 @@
 <template>
-  <section class="dash-section shared-feed" data-dashboard-view="shared" data-section="shared" data-shared-feed>
+  <section
+    ref="rootEl"
+    class="dash-section shared-feed"
+    data-dashboard-view="shared"
+    data-section="shared"
+    data-shared-feed
+    data-feed-view
+    @click="sel.onBackgroundClick"
+  >
     <div class="shared-head">
       <h2 class="shared-title">{{ t('sharedWithMe') }}</h2>
       <div class="shared-controls">
+        <FeedLayoutToggle :mode="spacesLayout" @update:mode="setSpacesLayout" />
         <PrioritySortBar
+          v-if="spacesLayout !== 'tree'"
           :keys="sortKeys"
           :sort="state.sort"
           :dirs="resolvedDirs"
@@ -68,114 +78,190 @@
         <button type="button" class="dash-empty-reset" data-reset-filters @click="resetFilters">{{ t('resetFilters') }}</button>
       </div>
 
-      <ExplorerTableView
-        v-else-if="items.length && viewMode === 'table'"
-        :rows="[]"
-        :groups="tableGroups"
-        :show-row-menu-button="false"
-        :hide-source="!state.badges.includes('owner')"
-        :hide-albums="!state.badges.includes('album')"
-        :show-role="state.badges.includes('role')"
-        :hide-type="!state.badges.includes('type')"
-        :hide-modified="!state.badges.includes('date')"
-        :hide-size="!state.badges.includes('size')"
-        :source-heading="t('sharedOwnerColumn')"
-        :single-click-open="true"
-        @open="openRow"
-        @album-click="onAlbumClick"
-        @row-pointerenter="(row, el, ev) => onItemEnter(row.raw as IncomingShareItem, el, ev)"
-        @row-pointermove="(_row, el, ev) => onItemMove(el, ev)"
-        @row-pointerleave="onItemLeave"
-      >
-        <template v-if="notificationsEnabled" #source="{ row }">
-          <AuthorContactPopover
-            v-if="ownerPerson(row.raw as IncomingShareItem)"
-            :person="ownerPerson(row.raw as IncomingShareItem)!"
-            :show-filter="true"
-            @filter-owner="quickFilterOwner"
+      <Transition v-else-if="items.length" name="feed-view" mode="out-in">
+        <div v-if="spacesLayout === 'tree'" key="tree" data-shared-tree>
+          <FeedTreeView
+            :nodes="treeNodes"
+            :selected-keys="sel.selection.value"
+            :preview-of="treePreviewOf"
+            :empty-text="t('noFilterMatches')"
+            :expand-matches="Boolean(query.trim()) || activeFilterChips.length > 0"
+            @open="openNode"
+            @update:selected-keys="sel.set"
+            @node-contextmenu="onNodeMenu"
+            @children-loaded="onChildrenLoaded"
           />
-          <span v-else>—</span>
-        </template>
-      </ExplorerTableView>
+        </div>
 
-      <div v-else-if="items.length" class="shared-groups">
-        <section v-for="group in groups" :key="group.key" class="shared-group" :data-shared-group="group.key">
-          <PhotosGroupHead
-            v-if="group.title"
-            class="shared-group-head"
-            level="h1"
-            :title="group.title"
-            :count="group.items.length"
-            :pressed="false"
-          />
-          <div class="dash-grid" data-feed-grid="shared">
-            <article
-              v-for="item in group.items"
-              :key="`${item.key}::${group.key}`"
-              class="canvas-card shared-card"
-              :class="{ 'is-unavailable': isClosed(item), 'is-just-added': justAddedKeys.has(item.key) }"
-              :tabindex="isClosed(item) ? undefined : 0"
-              :role="isClosed(item) ? undefined : 'link'"
-              :aria-disabled="isClosed(item) ? 'true' : undefined"
-              :data-shared-item="item.key"
-              @click="open(item)"
-              @keydown.enter.prevent="open(item)"
-              @pointerenter="onItemEnter(item, $event.currentTarget as Element, $event)"
-              @pointermove="onItemMove($event.currentTarget as Element, $event)"
-              @pointerleave="onItemLeave"
-              @pointerdown="onItemLeave"
+        <div v-else key="feed" class="feed-shell-body">
+          <div class="feed-shell-main">
+            <ExplorerTableView
+              v-if="viewMode === 'table'"
+              :rows="[]"
+              :groups="tableGroups"
+              :selected-keys="selectedRowKeys"
+              :hide-source="!state.badges.includes('owner')"
+              :hide-albums="!state.badges.includes('album')"
+              :show-role="state.badges.includes('role')"
+              :hide-type="!state.badges.includes('type')"
+              :hide-modified="!state.badges.includes('date')"
+              :hide-size="!state.badges.includes('size')"
+              :source-heading="t('sharedOwnerColumn')"
+              @update:selected-keys="onTableSelected"
+              @contextmenu="onRowMenu"
+              @open="openRow"
+              @album-click="onAlbumClick"
+              @row-pointerenter="(row, el, ev) => onItemEnter(row.raw as IncomingShareItem, el, ev)"
+              @row-pointermove="(_row, el, ev) => onItemMove(el, ev)"
+              @row-pointerleave="onItemLeave"
             >
-              <div class="shared-thumb">
-                <img v-if="item.previewUrl && !isClosed(item)" :src="item.previewUrl" alt="" loading="lazy" />
-                <ResourceIcon v-else :kind="item.kind" :size="30" />
-              </div>
-              <div class="card-title card-title-with-icon">
-                <ResourceIcon :kind="item.kind" />
-                <span class="card-title-text" :title="item.title">{{ item.title }}</span>
-              </div>
-              <div class="shared-badges" data-shared-badges>
-                <span v-if="isClosed(item)" class="shared-badge is-danger" data-shared-reason>{{ closedReason(item) }}</span>
-                <template v-if="showBadge('owner') && ownerDisplayName(item)">
-                  <span v-if="notificationsEnabled && ownerPerson(item)" class="shared-owner-wrap" @click.stop>
-                    <span class="shared-owner-prefix">{{ t('sharedFromOwner') }}</span>
-                    <AuthorContactPopover
-                      :person="ownerPerson(item)!"
-                      :show-filter="true"
-                      @filter-owner="quickFilterOwner"
-                    />
-                  </span>
-                  <span v-else class="shared-badge">{{ t('sharedFromOwner') }} {{ ownerDisplayName(item) }}</span>
-                </template>
-                <template v-if="showBadge('album')">
-                  <button
-                    v-for="album in albumChips(item, group)"
-                    :key="album.id"
-                    type="button"
-                    class="shared-badge is-album"
-                    :title="t('sharedFilterByAlbum')"
-                    data-shared-album-chip
-                    @click.stop="quickFilterAlbum(album.id)"
-                  >{{ album.name }}</button>
-                  <span v-if="!item.albums.length && state.sort[0] !== 'album'" class="shared-badge">{{ t('sharedAlbumNone') }}</span>
-                </template>
-                <span v-if="showBadge('role') && !isClosed(item)" class="shared-badge">{{ labels.roles[item.role] }}</span>
-                <span v-if="showBadge('type')" class="shared-badge">{{ labels.types[feedTypeOf(item)] }}</span>
-                <span v-if="showBadge('date')" class="shared-badge">{{ dateLabel(item) }}</span>
-                <span v-if="showBadge('size') && item.sizeBytes" class="shared-badge">{{ formatFileSize(item.sizeBytes) }}</span>
-              </div>
-              <button
-                v-if="isClosed(item) && item.canRemoveMount && item.mountId"
-                type="button"
-                class="shared-remove"
-                data-shared-remove
-                @click.stop="removeItem(item)"
-              >{{ t('sharedRemove') }}</button>
-            </article>
+              <template #group-head="{ group }">
+                <span class="shared-table-group" :data-feed-group="group.key">
+                  <span class="shared-group-title">{{ group.title }}</span>
+                  <span class="shared-group-count">{{ group.count }}</span>
+                </span>
+              </template>
+              <template v-if="notificationsEnabled" #source="{ row }">
+                <span data-card-chip>
+                  <AuthorContactPopover
+                    v-if="ownerPerson(row.raw as IncomingShareItem)"
+                    :person="ownerPerson(row.raw as IncomingShareItem)!"
+                    :show-filter="true"
+                    @filter-owner="quickFilterOwner"
+                  />
+                  <span v-else>—</span>
+                </span>
+              </template>
+            </ExplorerTableView>
+
+            <div v-else class="shared-groups">
+              <section v-for="group in groups" :key="group.key" class="shared-group" :data-shared-group="group.key" :data-feed-group="group.key">
+                <div v-if="group.title" class="feed-group-head">
+                  <span class="shared-group-title">{{ group.title }}</span>
+                  <span class="shared-group-count">{{ group.items.length }}</span>
+                </div>
+                <div class="dash-grid" data-feed-grid="shared">
+                  <FeedCard
+                    v-for="item in group.items"
+                    :key="`${item.key}::${group.key}`"
+                    class="shared-card"
+                    :class="{ 'is-unavailable': isClosed(item), 'is-just-added': justAddedKeys.has(item.key) }"
+                    :aria-disabled="isClosed(item) ? 'true' : undefined"
+                    :data-shared-item="item.key"
+                    :select-key="selectKeyOf(item)"
+                    :selected="sel.selected.value.has(selectKeyOf(item))"
+                    :show-menu="sel.selection.value.length < 2"
+                    :kind="kindOf(item)"
+                    :title="item.title"
+                    :date="dateLabel(item)"
+                    :mime="item.mime"
+                    :preview="isClosed(item) ? null : previewOf(item.key)"
+                    :thumb-id="isClosed(item) ? null : item.targetId"
+                    :version="item.updatedAt"
+                    @click="sel.onClick($event, selectKeyOf(item), () => open(item))"
+                    @dblclick="sel.onDblClick($event, () => open(item))"
+                    @activate="open(item)"
+                    @menu="onItemMenu($event, item)"
+                    @preview-error="onPreviewError(previewSourceOf(item))"
+                    @pointerenter="onItemEnter(item, $event.currentTarget as Element, $event)"
+                    @pointermove="onItemPointerMove"
+                    @pointerleave="onItemLeave"
+                    @pointerdown="onItemPointerDown($event, item)"
+                    @pointerup="sel.longPress.cancel"
+                    @pointercancel="sel.longPress.cancel"
+                  >
+                    <div class="shared-badges" data-shared-badges>
+                      <span v-if="isClosed(item)" class="shared-badge is-danger" data-shared-reason>{{ closedReason(item) }}</span>
+                      <template v-if="showBadge('owner') && ownerDisplayName(item)">
+                        <span v-if="notificationsEnabled && ownerPerson(item)" class="shared-owner-wrap" data-card-chip @click.stop>
+                          <span class="shared-owner-prefix">{{ t('sharedFromOwner') }}</span>
+                          <AuthorContactPopover
+                            :person="ownerPerson(item)!"
+                            :show-filter="true"
+                            @filter-owner="quickFilterOwner"
+                          />
+                        </span>
+                        <span v-else class="shared-badge">{{ t('sharedFromOwner') }} {{ ownerDisplayName(item) }}</span>
+                      </template>
+                      <template v-if="showBadge('album')">
+                        <button
+                          v-for="album in albumChips(item, group)"
+                          :key="album.id"
+                          type="button"
+                          class="shared-badge is-album"
+                          :title="t('sharedFilterByAlbum')"
+                          data-shared-album-chip
+                          @click.stop="quickFilterAlbum(album.id)"
+                        >{{ album.name }}</button>
+                        <span v-if="!item.albums.length && state.sort[0] !== 'album'" class="shared-badge">{{ t('sharedAlbumNone') }}</span>
+                      </template>
+                      <span v-if="showBadge('role') && !isClosed(item)" class="shared-badge">{{ labels.roles[item.role] }}</span>
+                      <span v-if="showBadge('type')" class="shared-badge">{{ labels.types[feedTypeOf(item)] }}</span>
+                      <span v-if="showBadge('size') && item.sizeBytes" class="shared-badge">{{ formatFileSize(item.sizeBytes) }}</span>
+                    </div>
+                    <button
+                      v-if="isClosed(item) && item.canRemoveMount && item.mountId"
+                      type="button"
+                      class="shared-remove"
+                      data-shared-remove
+                      @click.stop="removeItem(item)"
+                    >{{ t('sharedRemove') }}</button>
+                  </FeedCard>
+                </div>
+              </section>
+              <p v-if="truncated" class="shared-note">{{ t('sharedTruncated') }}</p>
+            </div>
           </div>
-        </section>
-        <p v-if="truncated" class="shared-note">{{ t('sharedTruncated') }}</p>
-      </div>
+          <FeedScrubber v-if="groups.length > 1" :groups="scrubberGroups" :root="rootEl" />
+        </div>
+      </Transition>
     </template>
+
+    <ExplorerContextMenu
+      :open="sel.menu.open"
+      :x="sel.menu.x"
+      :y="sel.menu.y"
+      :items="menuItems"
+      :can-open="Boolean(sel.menu.target?.openPath)"
+      :can-open-new-tab="Boolean(sel.menu.target?.openPath)"
+      :can-share="false"
+      :can-album="Boolean(sel.menu.target?.addable)"
+      :albums="menuSpaces"
+      :can-favorite="false"
+      :can-move="false"
+      :can-rename="false"
+      :can-download="Boolean(sel.menu.target?.fileId)"
+      :can-delete="Boolean(sel.menu.target?.removable)"
+      :delete-label="t('feedRemoveFromList')"
+      @close="sel.menu.open = false"
+      @open="onMenuOpen"
+      @open-new-tab="openInNewTab(sel.menu.target?.openPath ?? null)"
+      @add-to-album="(spaceId: string | undefined) => addTargets(spaceId, menuTargets())"
+      @download="downloadTargets(menuTargets())"
+      @delete="removeTargets(menuTargets())"
+    />
+
+    <FloatingMultiselectBar
+      :count="sel.selection.value.length"
+      :min-count="isCoarse ? 1 : 2"
+      :compact="isCoarse"
+      :contained="false"
+      :pulse-token="sel.pulseToken.value"
+      :can-move="false"
+      :can-share="false"
+      :can-favorite="false"
+      :can-album="bulkAddable"
+      :albums="bulkSpaces"
+      :can-download="bulkDownloadable"
+      :can-delete="bulkRemovable"
+      :delete-label="t('feedRemoveFromList')"
+      surface-test-id="shared-multiselect-bar"
+      @add-to-album="(spaceId: string | undefined) => addTargets(spaceId, selectedTargets)"
+      @download="downloadTargets(selectedTargets)"
+      @delete="removeTargets(selectedTargets)"
+      @clear="sel.clear"
+      @close="sel.clear"
+    />
 
     <SharedHoverTooltip ref="tooltipRef" />
   </section>
@@ -188,51 +274,73 @@ import { CalendarDays, FolderOpen, HardDrive, Inbox, KeyRound, Shapes, User, X }
 import { formatFileSize } from '../../api/drive';
 import { sharedMountsApi, type IncomingShareItem } from '../../api/sharedMounts';
 import type { SpaceFeedType } from '../../api/spaces';
+import { addToSpace, downloadFiles, openInNewTab, resolveTargetSpace, treeNodeAddable, treeNodePath, type FeedAddable } from '../../composables/feedItemActions';
+import { confirmDialog } from '../../composables/appDialog';
+import { useCardPreviews, type CardPreviewSource } from '../../composables/useCardPreviews';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
 import {
   defaultDir,
   feedTypeOf,
+  dateBucket,
   filterIncoming,
   groupIncoming,
   isClosed,
+  SHARED_DATE_BUCKETS,
   SHARED_NO_ALBUM,
   SHARED_SORT_KEYS,
   suppressedBadges,
   useSharedView,
+  type SharedDateBucket,
   type SharedDir,
   type SharedGroup,
   type SharedLabels,
+  type SharedStatusFilter,
+  type SharedViewState,
 } from '../../composables/useSharedView';
+import { useFeedSelection, useLoadedTreeNodes } from '../../composables/useFeedSelection';
+import { useFeedTree, type FeedTreeRaw } from '../../composables/useFeedTree';
 import { useSpaces } from '../../composables/useSpaces';
 import { useToast } from '../../composables/useToast';
+import { useTouchDevice } from '../../composables/useTouchDevice';
+import type { FeedTreeNode } from '../../dashboard/feed-tree';
 import { formatFileDateTime } from '../../dashboard/file-info';
 import { formatDisplayName, formatPublicHandle, sanitizeInternalRoute } from '../../notifications/handleDisplay';
 import { isNotificationsAndHandlesEnabled } from '../../notifications/notificationsFlag';
 import { onIncomingMutated } from '../../notifications/useNotifications';
 import { isSharedMountsEnabled } from '../../sharing/sharedMountsFlag';
-import PhotosGroupHead from '../photos/PhotosGroupHead.vue';
 import PrioritySortBar from '../explorer/PrioritySortBar.vue';
-import ResourceIcon from '../ResourceIcon.vue';
 import AuthorContactPopover, { type AuthorContactPerson } from '../sharing/AuthorContactPopover.vue';
 import SharedHoverTooltip, { type SharedTooltipInfo } from '../sharing/SharedHoverTooltip.vue';
 import SharedPendingInvites from '../sharing/SharedPendingInvites.vue';
+import ExplorerContextMenu, { type ExplorerContextMenuItem } from './ExplorerContextMenu.vue';
+import FeedCard from './FeedCard.vue';
+import FeedLayoutToggle from './FeedLayoutToggle.vue';
+import FeedScrubber from './FeedScrubber.vue';
+import FeedTreeView from './FeedTreeView.vue';
+import FloatingMultiselectBar from './FloatingMultiselectBar.vue';
 import ExplorerTableView, { type ExplorerTableGroup, type ExplorerTableRow } from './ExplorerTableView.vue';
 import type { FeedFacetsBinding, SearchCustomFacetGroup } from './feedFacets';
 
 const props = withDefaults(defineProps<{
   /** Search-bar text: filters the feed live (title / owner). */
   query?: string;
-}>(), { query: '' });
-const emit = defineEmits<{ facets: [binding: FeedFacetsBinding | null] }>();
+  selectedKeys?: readonly string[];
+}>(), { query: '', selectedKeys: undefined });
+const emit = defineEmits<{
+  facets: [binding: FeedFacetsBinding | null];
+  'update:selectedKeys': [keys: string[]];
+  feedback: [kind: 'success' | 'error', message: string];
+}>();
 
 const router = useRouter();
 const { t, locale } = useI18n();
 const toast = useToast();
 const { spaces, load: loadSpaces } = useSpaces();
-const { viewMode } = useExplorerLayoutPrefs();
+const { viewMode, spacesLayout, setSpacesLayout } = useExplorerLayoutPrefs();
+const { isCoarse } = useTouchDevice();
 const {
-  state, setSort, toggleDir, toggleBadge, toggleType, toggleAlbum, toggleOwner, toggleRole, quickFilterAlbum, quickFilterOwner, resetFilters, resetSort,
+  state, setSort, toggleDir, toggleBadge, toggleType, toggleAlbum, toggleOwner, toggleRole, toggleDate, toggleStatus, quickFilterAlbum, quickFilterOwner, resetFilters, resetSort,
 } = useSharedView();
 
 const notificationsEnabled = computed(() => isNotificationsAndHandlesEnabled());
@@ -243,6 +351,7 @@ const loading = ref(false);
 const loadError = ref(false);
 const truncated = ref(false);
 const tooltipRef = ref<InstanceType<typeof SharedHoverTooltip> | null>(null);
+const rootEl = ref<HTMLElement | null>(null);
 
 let unsubMutated: (() => void) | null = null;
 
@@ -294,6 +403,7 @@ const albumOptions = computed(() => spaces.value.map((space) => ({ id: space.id,
 const visible = computed(() => filterIncoming(items.value, state, props.query));
 const visiblePending = computed(() => filterIncoming(pendingItems.value, state));
 const groups = computed(() => groupIncoming(visible.value, state, albumsById.value, labels.value));
+const scrubberGroups = computed(() => groups.value.map((group) => ({ key: group.key, label: group.title, count: group.items.length })));
 const suppressed = computed(() => suppressedBadges(state));
 const resolvedDirs = computed<Record<string, SharedDir>>(() => {
   const dirs: Record<string, SharedDir> = {};
@@ -317,6 +427,12 @@ const activeFilterChips = computed(() => {
   for (const role of state.filters.roles) {
     chips.push({ key: `role:${role}`, label: labels.value.roles[role], remove: () => toggleRole(role) });
   }
+  for (const bucket of state.filters.dates ?? []) {
+    chips.push({ key: `date:${bucket}`, label: labels.value.dates[bucket], remove: () => toggleDate(bucket) });
+  }
+  for (const status of state.filters.status ?? []) {
+    chips.push({ key: `status:${status}`, label: statusLabels.value[status], remove: () => toggleStatus(status) });
+  }
   return chips;
 });
 
@@ -329,61 +445,68 @@ const ownerPeople = computed(() => {
   }
   return [...seen.values()];
 });
-const typeCounts = computed(() => {
-  const counts: Partial<Record<SpaceFeedType, number>> = {};
-  for (const item of items.value) counts[feedTypeOf(item)] = (counts[feedTypeOf(item)] ?? 0) + 1;
-  return counts;
-});
-
 // The single filter button lives in the search bar: this feed hands it its own facets.
 const FACET_TYPE_ORDER: SpaceFeedType[] = ['canva', 'document', 'book', 'image', 'video', 'audio', 'other'];
 const FACET_ROLE_ORDER: Array<IncomingShareItem['role']> = ['editor', 'contributor', 'viewer'];
-const facetGroups = computed<SearchCustomFacetGroup[]>(() => {
-  const noSpaceCount = items.value.filter((item) => item.albums.length === 0).length;
-  const spaceCounts = new Map<string, number>();
-  for (const item of items.value) for (const album of item.albums) spaceCounts.set(album.id, (spaceCounts.get(album.id) ?? 0) + 1);
-  const ownerCounts = new Map<string, number>();
-  for (const item of items.value) if (item.owner.id) ownerCounts.set(item.owner.id, (ownerCounts.get(item.owner.id) ?? 0) + 1);
-  const roleCounts = new Map<string, number>();
-  for (const item of items.value) roleCounts.set(item.role, (roleCounts.get(item.role) ?? 0) + 1);
-  const selected = state.filters;
-  return [
-    {
-      key: 'spaces',
-      label: t('spaces'),
-      options: [
-        ...(noSpaceCount ? [{ key: SHARED_NO_ALBUM, label: t('sharedAlbumNone'), count: noSpaceCount, active: selected.albums.includes(SHARED_NO_ALBUM) }] : []),
-        ...albumOptions.value.map((space) => ({ key: space.id, label: space.name, count: spaceCounts.get(space.id) ?? 0, active: selected.albums.includes(space.id) })),
-      ],
-    },
-    {
-      key: 'owners',
-      label: t('sharedSortOwner'),
-      options: ownerPeople.value.map((person) => ({ key: person.id, label: person.name ?? t('untitled'), count: ownerCounts.get(person.id) ?? 0, active: selected.owners.includes(person.id) })),
-    },
-    {
-      key: 'roles',
-      label: t('sharedSortRole'),
-      options: FACET_ROLE_ORDER.filter((role) => roleCounts.has(role)).map((role) => ({ key: role, label: labels.value.roles[role], count: roleCounts.get(role), active: selected.roles.includes(role) })),
-    },
-    {
-      key: 'types',
-      label: t('sharedSortType'),
-      options: FACET_TYPE_ORDER.filter((type) => typeCounts.value[type]).map((type) => ({ key: type, label: labels.value.types[type], count: typeCounts.value[type], active: selected.types.includes(type) })),
-    },
-  ];
-});
+const statusLabels = computed<Record<SharedStatusFilter, string>>(() => ({ active: t('feedStatusActive'), closed: t('feedStatusClosed') }));
+
+/**
+ * One facet group: each option counted against the OTHER active facets; options that would
+ * show nothing are hidden, and a group that cannot narrow anything is dropped.
+ */
+function facet(
+  group: string,
+  filter: keyof SharedViewState['filters'],
+  label: string,
+  candidates: ReadonlyArray<{ key: string; label: string }>,
+  keysOf: (item: IncomingShareItem) => readonly string[],
+): SearchCustomFacetGroup | null {
+  const others = { ...state, filters: { ...state.filters, [filter]: [] } };
+  const counts = new Map<string, number>();
+  for (const item of filterIncoming(items.value, others, props.query)) {
+    for (const key of keysOf(item)) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const active = (state.filters[filter] ?? []) as readonly string[];
+  const options = candidates
+    .map((option) => ({ ...option, count: counts.get(option.key) ?? 0, active: active.includes(option.key) }))
+    .filter((option) => option.count > 0 || option.active);
+  if (!options.length || (options.length === 1 && !options[0]!.active)) return null;
+  return { key: group, label, options };
+}
+
+const facetGroups = computed<SearchCustomFacetGroup[]>(() => [
+  facet('spaces', 'albums', t('spaces'),
+    [{ key: SHARED_NO_ALBUM, label: t('sharedAlbumNone') }, ...albumOptions.value.map((space) => ({ key: space.id, label: space.name }))],
+    (item) => (item.albums.length ? item.albums.map((album) => album.id) : [SHARED_NO_ALBUM])),
+  facet('owners', 'owners', t('sharedSortOwner'),
+    ownerPeople.value.map((person) => ({ key: person.id, label: person.name ?? t('untitled') })),
+    (item) => (item.owner.id ? [item.owner.id] : [])),
+  facet('roles', 'roles', t('sharedSortRole'),
+    FACET_ROLE_ORDER.map((role) => ({ key: role, label: labels.value.roles[role] })),
+    (item) => [item.role]),
+  facet('types', 'types', t('sharedSortType'),
+    FACET_TYPE_ORDER.map((type) => ({ key: type, label: labels.value.types[type] })),
+    (item) => [feedTypeOf(item)]),
+  facet('dates', 'dates', t('feedDateFacet'),
+    SHARED_DATE_BUCKETS.map((key) => ({ key, label: labels.value.dates[key] })),
+    (item) => [dateBucket(item).key]),
+  facet('status', 'status', t('feedStatusFacet'),
+    (['active', 'closed'] as const).map((key) => ({ key, label: statusLabels.value[key] })),
+    (item) => [isClosed(item) ? 'closed' : 'active']),
+].filter((group): group is SearchCustomFacetGroup => group !== null));
 
 function toggleFacet(groupKey: string, optionKey: string) {
   if (groupKey === 'spaces') toggleAlbum(optionKey);
   else if (groupKey === 'owners') toggleOwner(optionKey);
   else if (groupKey === 'roles') toggleRole(optionKey as IncomingShareItem['role']);
   else if (groupKey === 'types') toggleType(optionKey as SpaceFeedType);
+  else if (groupKey === 'dates') toggleDate(optionKey as SharedDateBucket);
+  else if (groupKey === 'status') toggleStatus(optionKey as SharedStatusFilter);
 }
 
 watch(
-  facetGroups,
-  (groups) => emit('facets', { groups, toggle: toggleFacet, reset: resetFilters }),
+  [facetGroups, () => visible.value.length] as const,
+  ([groups, results]) => emit('facets', { groups, toggle: toggleFacet, reset: resetFilters, results }),
   { immediate: true },
 );
 
@@ -491,6 +614,251 @@ async function removeItem(item: IncomingShareItem) {
   }
 }
 
+// ---- pictures --------------------------------------------------------------------------------
+
+const { load: loadPreviews, previewOf, onError: onPreviewError } = useCardPreviews();
+const previewSourceOf = (item: IncomingShareItem): CardPreviewSource => ({
+  key: item.key,
+  fileId: item.targetType === 'file' ? item.targetId : null,
+  previewUrl: item.previewUrl,
+  mime: item.mime,
+});
+watch(items, (list) => {
+  void loadPreviews(list
+    .filter((item) => !isClosed(item) && (item.targetType === 'file' || item.targetType === 'yandex_ref'))
+    .map(previewSourceOf));
+});
+
+// ---- selection and actions -------------------------------------------------------------------
+
+/** What the menu and the bulk bar can do with one object. */
+interface Target {
+  selectKey: string;
+  name: string;
+  kind: string;
+  openPath: string | null;
+  open: () => void;
+  fileId: string | null;
+  addable: { item: IncomingShareItem } | { part: FeedAddable } | null;
+  inSpaces: string[];
+  /** The incoming item that can be dropped from the list (the link, never the file). */
+  removable: IncomingShareItem | null;
+}
+
+const selectKeyOf = (item: IncomingShareItem) => `feed:${item.key}`;
+const kindOf = (item: IncomingShareItem) => (item.targetType === 'folder' || item.targetType === 'space' ? item.targetType : item.kind);
+
+function targetOfItem(item: IncomingShareItem): Target {
+  const active = !isClosed(item);
+  return {
+    selectKey: selectKeyOf(item),
+    name: item.title,
+    kind: kindOf(item),
+    openPath: active ? sanitizeInternalRoute(item.openUrl) : null,
+    open: () => open(item),
+    fileId: active && item.targetType === 'file' ? item.targetId : null,
+    // A saved link or a direct grant can be kept in the user's Spaces.
+    addable: active && (item.mountId || item.via === 'grant') ? { item } : null,
+    inSpaces: item.albums.map((album) => album.id),
+    removable: item.canRemoveMount && item.mountId ? item : null,
+  };
+}
+
+type SharedNodeRaw = FeedTreeRaw & { incoming?: IncomingShareItem };
+type SharedNode = FeedTreeNode<SharedNodeRaw>;
+
+function targetOfNode(node: SharedNode): Target | null {
+  const raw = node.raw ?? {};
+  if (raw.incoming) return targetOfItem(raw.incoming);
+  const part = treeNodeAddable(node);
+  const openPath = treeNodePath(node);
+  if (!part && !openPath) return null;
+  return {
+    selectKey: node.selectKey ?? node.key, name: node.name, kind: node.kind, openPath,
+    open: () => openNode(node),
+    fileId: raw.item?.origin === 'qspace' && raw.item.kind === 'file' ? raw.item.id : null,
+    addable: part ? { part } : null,
+    inSpaces: [],
+    removable: null,
+  };
+}
+
+const itemsBySelectKey = computed(() => new Map(items.value.map((item) => [selectKeyOf(item), item])));
+const { loaded: loadedNodes, remember } = useLoadedTreeNodes<SharedNodeRaw>();
+
+const sel = useFeedSelection<Target>({
+  selectedKeys: () => props.selectedKeys,
+  onChange: (keys) => emit('update:selectedKeys', keys),
+  order: () => groups.value.flatMap((group) => group.items.map(selectKeyOf)),
+});
+sel.pruneTo(() => (loading.value
+  ? null
+  : new Set([...visible.value.map(selectKeyOf), ...loadedNodes.keys()])));
+
+const selectedTargets = computed<Target[]>(() => sel.selection.value.flatMap((key) => {
+  const item = itemsBySelectKey.value.get(key);
+  if (item) return [targetOfItem(item)];
+  const node = loadedNodes.get(key);
+  const target = node ? targetOfNode(node) : null;
+  return target ? [target] : [];
+}));
+const allTargetsKnown = computed(() => selectedTargets.value.length > 0 && selectedTargets.value.length === sel.selection.value.length);
+const bulkAddable = computed(() => allTargetsKnown.value && selectedTargets.value.every((target) => target.addable));
+const bulkDownloadable = computed(() => allTargetsKnown.value && selectedTargets.value.every((target) => target.fileId));
+const bulkRemovable = computed(() => allTargetsKnown.value && selectedTargets.value.every((target) => target.removable));
+
+const spaceOptions = (skip: readonly string[]) => spaces.value
+  .filter((space) => (space.role === undefined || space.role === 'owner' || space.role === 'editor') && !skip.includes(space.id))
+  .map((space) => ({ id: space.id, name: space.name }));
+const bulkSpaces = computed(() => spaceOptions([]));
+const menuSpaces = computed(() => spaceOptions(sel.menu.target?.inSpaces ?? []));
+const menuItems = computed<ExplorerContextMenuItem[]>(() => {
+  const target = sel.menu.target;
+  return target ? [{ key: target.selectKey, id: target.fileId, name: target.name, kind: target.kind }] : [];
+});
+const menuTargets = (): Target[] => (sel.menu.target ? [sel.menu.target] : []);
+
+function onItemMenu(event: MouseEvent, item: IncomingShareItem) {
+  onItemLeave();
+  sel.openMenu(event, selectKeyOf(item), targetOfItem(item));
+}
+const onRowMenu = (event: MouseEvent, row: ExplorerTableRow) => onItemMenu(event, row.raw as IncomingShareItem);
+function onNodeMenu(node: FeedTreeNode, event: MouseEvent) {
+  const target = targetOfNode(node as SharedNode);
+  if (target) sel.openMenu(event, node.selectKey ?? null, target);
+}
+function onItemPointerDown(event: PointerEvent, item: IncomingShareItem) {
+  onItemLeave();
+  sel.longPress.onPointerDown(event, selectKeyOf(item));
+}
+function onItemPointerMove(event: PointerEvent) {
+  sel.longPress.onPointerMove(event);
+  onItemMove(event.currentTarget as Element, event);
+}
+const onMenuOpen = () => sel.menu.target?.open();
+
+function report(kind: 'success' | 'error', message: string) {
+  toast.show(message, kind, 3500, { key: 'shared-feed-action' });
+  emit('feedback', kind, message);
+}
+
+/** A shared object is kept in a Space through its mount; a direct grant gets one here. */
+async function addTargets(spaceId: string | undefined, targets: readonly Target[]) {
+  if (!targets.some((target) => target.addable)) return;
+  try {
+    const id = await resolveTargetSpace(spaceId, t);
+    if (!id) return;
+    const parts: FeedAddable[] = [];
+    for (const { addable } of targets) {
+      if (!addable) continue;
+      if ('part' in addable) {
+        parts.push(addable.part);
+        continue;
+      }
+      const { item } = addable;
+      const albumIds = [...new Set([...item.albums.map((album) => album.id), id])];
+      if (item.mountId) await sharedMountsApi.updateAlbums(item.mountId, { albumIds, inSharedWithMe: true });
+      else await sharedMountsApi.create({ targetType: item.targetType, targetId: item.targetId, albumIds, inSharedWithMe: true });
+    }
+    await addToSpace(id, parts);
+    report('success', t('feedAddedToSpace'));
+    await load();
+  } catch {
+    report('error', t('spaceActionFailed'));
+  }
+}
+
+async function downloadTargets(targets: readonly Target[]) {
+  try {
+    await downloadFiles(targets.flatMap((target) => (target.fileId ? [{ fileId: target.fileId, name: target.name }] : [])));
+  } catch {
+    report('error', t('feedDownloadFailed'));
+  }
+}
+
+async function removeTargets(targets: readonly Target[]) {
+  const list = targets.flatMap((target) => (target.removable ? [target.removable] : []));
+  if (!list.length) return;
+  if (list.length > 1) {
+    const confirmed = await confirmDialog({
+      title: t('feedRemoveListTitle').replace('{n}', String(list.length)),
+      confirmLabel: t('sharedRemove'),
+      cancelLabel: t('cancel'),
+      danger: true,
+    });
+    if (!confirmed) return;
+  }
+  for (const item of list) await removeItem(item);
+}
+
+// ---- tree ------------------------------------------------------------------------------------
+
+const feedTree = useFeedTree();
+
+function itemNode(item: IncomingShareItem, branch: string): SharedNode {
+  const closed = isClosed(item);
+  const isFolder = !closed && item.targetType === 'folder';
+  const isSpace = !closed && item.targetType === 'space';
+  return {
+    key: `${branch}/${item.key}`,
+    selectKey: selectKeyOf(item),
+    kind: kindOf(item),
+    name: item.title,
+    mime: item.mime,
+    isBranch: isFolder || isSpace,
+    updatedAt: item.updatedAt ?? item.addedAt,
+    sizeBytes: item.sizeBytes ?? null,
+    meta: closed ? closedReason(item) : labels.value.roles[item.role],
+    disabled: closed,
+    loadChildren: isFolder
+      ? () => feedTree.qspaceFolderChildren(item.targetId)
+      : isSpace ? () => feedTree.spaceChildren(item.targetId) : undefined,
+    raw: { incoming: item },
+  };
+}
+
+const treeNodes = computed<SharedNode[]>(() => {
+  const owners = new Map<string, { name: string; items: IncomingShareItem[] }>();
+  for (const item of visible.value) {
+    const id = item.owner.id ?? `name:${item.owner.name ?? ''}`;
+    let entry = owners.get(id);
+    if (!entry) owners.set(id, (entry = { name: ownerDisplayName(item) || t('untitled'), items: [] }));
+    entry.items.push(item);
+  }
+  return [...owners.entries()]
+    .sort(([, a], [, b]) => a.name.localeCompare(b.name, 'ru', { sensitivity: 'base' }))
+    .map(([id, owner]) => ({
+      key: `owner:${id}`,
+      kind: 'folder',
+      name: owner.name,
+      isBranch: true,
+      count: owner.items.length,
+      children: owner.items.map((item) => itemNode(item, `owner:${id}`)),
+      raw: {},
+    }));
+});
+
+function onChildrenLoaded(nodes: FeedTreeNode[]) {
+  const list = nodes as SharedNode[];
+  remember(list);
+  void loadPreviews(list.flatMap((node) => (node.raw?.item?.origin === 'qspace' && node.raw.item.kind === 'file'
+    ? [{ key: node.key, fileId: node.raw.item.id, previewUrl: node.raw.item.previewUrl, mime: node.raw.item.mime }]
+    : [])));
+}
+
+function treePreviewOf(node: FeedTreeNode): string | null {
+  const incoming = (node as SharedNode).raw?.incoming;
+  if (incoming) return isClosed(incoming) ? null : previewOf(incoming.key);
+  return previewOf(node.key) ?? node.previewUrl ?? null;
+}
+
+function openNode(node: FeedTreeNode) {
+  const incoming = (node as SharedNode).raw?.incoming;
+  if (incoming) return open(incoming);
+  const path = treeNodePath(node as SharedNode);
+  if (path) void router.push(path);
+}
+
 function onPendingAccepted(item: IncomingShareItem) {
   pendingItems.value = pendingItems.value.filter((p) => p.key !== item.key);
   const next = new Set(justAddedKeys.value);
@@ -532,10 +900,16 @@ const tableGroups = computed<ExplorerTableGroup<IncomingShareItem>[]>(() => grou
   })),
 })));
 const openRow = (row: ExplorerTableRow) => open(row.raw as IncomingShareItem);
+
+const allRows = computed(() => tableGroups.value.flatMap((group) => group.rows));
+const selectedRowKeys = computed(() => allRows.value.filter((row) => sel.selected.value.has(`feed:${row.id}`)).map((row) => row.key));
+const onTableSelected = (rowKeys: string[]) => sel.setFromRows(rowKeys, selectedRowKeys.value, (rowKey) => `feed:${rowKey.slice(0, rowKey.lastIndexOf('::'))}`);
 const onAlbumClick = (idOrName: string) => quickFilterAlbum(idOrName);
 
 defineExpose({ load });
 </script>
+
+<style scoped src="./feed-shell.css"></style>
 
 <style scoped>
 .shared-head {
@@ -581,23 +955,14 @@ defineExpose({ load });
 }
 .shared-filter-reset:hover { color: var(--ui-text); text-decoration: underline; }
 .shared-groups { display: grid; gap: 18px; }
-.shared-group-head { margin-bottom: 8px; }
-.shared-card { display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
+.shared-group-title { min-width: 0; overflow: hidden; color: var(--ui-text); font-size: 16px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.shared-group-count { color: var(--ui-text-muted); font-size: 12.5px; }
+.shared-table-group { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .shared-card.is-unavailable { cursor: default; opacity: 0.62; }
 .shared-card.is-just-added {
   border-color: var(--ui-glass-accent-border);
   animation: shared-card-in 240ms cubic-bezier(0.23, 1, 0.32, 1) both;
 }
-.shared-thumb {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 16 / 10;
-  overflow: hidden;
-  border-radius: 10px;
-  background: var(--ui-surface-subtle);
-  color: var(--ui-text-muted);
-}
-.shared-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .shared-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; width: 100%; }
 .shared-owner-wrap {
   display: inline-flex;
@@ -647,6 +1012,8 @@ defineExpose({ load });
 @media (pointer: coarse) {
   .shared-badge.is-album { min-height: 28px; display: inline-flex; align-items: center; }
   .shared-remove { min-height: 44px; }
+  .shared-filter-chip,
+  .shared-filter-reset { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .shared-card.is-just-added { animation: none; }
