@@ -1781,6 +1781,15 @@ export const messages = {
     spovRecipientColumn: 'Кому доступно',
     spovFilterByRecipient: 'Фильтр по получателю',
     spovFilterBySpace: 'Фильтр по Space',
+    spacesTab: 'Опубликованные',
+    // layout: feed / tree
+    feedLayoutFeed: 'Лента',
+    feedLayoutTree: 'Дерево папок',
+    feedLayoutLabel: 'Вид раздела',
+    // space info bar
+    // tree view
+    // spaces overview / shared feeds
+    // one space feed
   },
   en: {
     // «Add to mine» (T-041)
@@ -3536,6 +3545,15 @@ export const messages = {
     spovRecipientColumn: 'Shared with',
     spovFilterByRecipient: 'Filter by recipient',
     spovFilterBySpace: 'Filter by Space',
+    spacesTab: 'Published',
+    // layout: feed / tree
+    feedLayoutFeed: 'Feed',
+    feedLayoutTree: 'Folder tree',
+    feedLayoutLabel: 'Section layout',
+    // space info bar
+    // tree view
+    // spaces overview / shared feeds
+    // one space feed
   },
 } as const;
 
