@@ -1967,7 +1967,8 @@ function commitCarouselSwipe(dir: 'prev' | 'next'): void {
   const reduced = matchesMedia('(prefers-reduced-motion: reduce)');
   if (stageW <= 0 || reduced || Math.abs(lastActiveSwipeX) === 0) {
     lastActiveSwipeX = 0;
-    emit(dir);
+    if (dir === 'next') emit('next');
+    else emit('prev');
     return;
   }
   clearCarouselTimer();
@@ -2008,6 +2009,7 @@ const carouselTrackStyle = computed<Record<string, string>>(() => {
   return {
     transform: 'translate3d(0px, 0px, 0)',
     transition: 'none',
+    willChange: 'transform',
   };
 });
 

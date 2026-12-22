@@ -274,9 +274,9 @@ describe('Wave 4 Workstream B: Settings swipe, multi-select guard, deep-folder B
 
   it('ExplorerTableView toggles selection and blocks dblclick navigation when multiple objects are selected', async () => {
     const rows: ExplorerTableRow[] = [
-      { key: 'folder:f1', id: 'f1', kind: 'folder', name: 'Folder 1', updatedAt: '2026-01-01T00:00:00Z' },
-      { key: 'folder:f2', id: 'f2', kind: 'folder', name: 'Folder 2', updatedAt: '2026-01-01T00:00:00Z' },
-      { key: 'folder:f3', id: 'f3', kind: 'folder', name: 'Folder 3', updatedAt: '2026-01-01T00:00:00Z' },
+      { key: 'folder:f1', id: 'f1', kind: 'folder', name: 'Folder 1', updatedAt: '2026-01-01T00:00:00Z', raw: { id: 'f1' } },
+      { key: 'folder:f2', id: 'f2', kind: 'folder', name: 'Folder 2', updatedAt: '2026-01-01T00:00:00Z', raw: { id: 'f2' } },
+      { key: 'folder:f3', id: 'f3', kind: 'folder', name: 'Folder 3', updatedAt: '2026-01-01T00:00:00Z', raw: { id: 'f3' } },
     ];
     const wrapper = mount(ExplorerTableView, {
       props: {
@@ -287,7 +287,8 @@ describe('Wave 4 Workstream B: Settings swipe, multi-select guard, deep-folder B
 
     const thirdRow = wrapper.find('[data-row-key="folder:f3"]');
     await thirdRow.trigger('click');
-    const updated = wrapper.emitted('update:selectedKeys')?.at(-1)?.[0] as string[];
+    const emitted = wrapper.emitted('update:selectedKeys') ?? [];
+    const updated = emitted[emitted.length - 1]?.[0] as string[];
     expect(updated).toEqual(['folder:f1', 'folder:f2', 'folder:f3']);
 
     await thirdRow.trigger('dblclick');
