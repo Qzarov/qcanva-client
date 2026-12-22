@@ -75,6 +75,42 @@ export async function assertMobileInvariants(page, contextLabel, options = {}) {
         violations.push(`Horizontal overflow: scrollWidth=${scrollWidth} > innerWidth=${vw}`);
       }
 
+      const isScrolledOutOfAncestor = (el, rect) => {
+        let cur = el.parentElement;
+        while (cur && cur !== document.documentElement) {
+          const st = window.getComputedStyle(cur);
+          const ox = st.overflowX;
+          const oy = st.overflowY;
+          if (
+            ox === "auto" ||
+            ox === "scroll" ||
+            ox === "hidden" ||
+            oy === "auto" ||
+            oy === "scroll" ||
+            oy === "hidden"
+          ) {
+            const cr = cur.getBoundingClientRect();
+            if (cr.width > 0 && cr.height > 0) {
+              if (rect.right <= cr.left + 1 || rect.left >= cr.right - 1) return true;
+              if (rect.bottom <= cr.top + 1 || rect.top >= cr.bottom - 1) return true;
+            }
+          }
+          cur = cur.parentElement;
+        }
+        return false;
+      };
+
+      const isInsideHorizontalScroller = (el, stopAt) => {
+        let cur = el.parentElement;
+        while (cur && cur !== document.documentElement) {
+          const ox = window.getComputedStyle(cur).overflowX;
+          if (ox === "auto" || ox === "scroll") return true;
+          if (cur === stopAt) break;
+          cur = cur.parentElement;
+        }
+        return false;
+      };
+
       const isVisible = (el) => {
         if (!el || !(el instanceof Element)) return false;
         const style = window.getComputedStyle(el);
@@ -84,6 +120,7 @@ export async function assertMobileInvariants(page, contextLabel, options = {}) {
         const rect = el.getBoundingClientRect();
         if (rect.width < 2 || rect.height < 2) return false;
         if (rect.bottom < 0 || rect.top > vh || rect.right < 0 || rect.left > vw) return false;
+        if (isScrolledOutOfAncestor(el, rect)) return false;
         return true;
       };
 
@@ -94,6 +131,28 @@ export async function assertMobileInvariants(page, contextLabel, options = {}) {
         const cls = typeof el.className === "string" ? el.className.split(/\s+/).slice(0, 2).join(".") : "";
         return testid ? `[data-testid="${testid}"]` : aria ? `${el.tagName}[aria="${aria}"]` : `${el.tagName}.${cls}("${text}")`;
       };
+
+      // If a full-screen top-layer modal/viewer/sheet is open, scope checks to the topmost active overlay
+      // so background page buttons occluded behind PhotoViewer / modal backdrop are not audited as active chrome.
+      const topOverlaySelectors = [
+        ".pv-overlay",
+        ".explorer-ctx-backdrop",
+        ".ui-modal-backdrop",
+        "[role='dialog']",
+      ];
+      let activeLayerRoot = null;
+      let highestZ = -1;
+      for (const sel of topOverlaySelectors) {
+        document.querySelectorAll(sel).forEach((el) => {
+          if (!isVisible(el)) return;
+          const z = parseInt(window.getComputedStyle(el).zIndex, 10);
+          const score = Number.isFinite(z) ? z : 100;
+          if (score >= highestZ) {
+            highestZ = score;
+            activeLayerRoot = el;
+          }
+        });
+      }
 
       // Inspect chrome containers: topbars, bottom bars, capsules, dialogs, sheets
       const chromeSelectors = [
@@ -112,9 +171,13 @@ export async function assertMobileInvariants(page, contextLabel, options = {}) {
         ".settings-nav",
       ];
 
+      const queryRoot = activeLayerRoot || document;
       const containers = new Set();
+      if (activeLayerRoot && chromeSelectors.some((s) => activeLayerRoot.matches(s))) {
+        containers.add(activeLayerRoot);
+      }
       for (const sel of chromeSelectors) {
-        document.querySelectorAll(sel).forEach((c) => {
+        queryRoot.querySelectorAll(sel).forEach((c) => {
           if (isVisible(c)) containers.add(c);
         });
       }
@@ -131,11 +194,9 @@ export async function assertMobileInvariants(page, contextLabel, options = {}) {
           const textLen = (el.textContent || "").trim().length;
           const isInlinePill = textLen > 0 && r.width > r.height + 8;
 
-          // Clipping check against viewport
+          // Clipping check against viewport (walk all ancestors up to container for horizontal scrollers)
           if (r.left < -2 || r.right > vw + 2) {
-            // Skip horizontally scrollable navs like .settings-nav
-            const parentOverflowX = window.getComputedStyle(container).overflowX;
-            if (parentOverflowX !== "auto" && parentOverflowX !== "scroll") {
+            if (!isInsideHorizontalScroller(el, container)) {
               violations.push(`Clipped control ${labelOf(el)}: left=${r.left.toFixed(1)} right=${r.right.toFixed(1)} (vw=${vw})`);
             }
           }

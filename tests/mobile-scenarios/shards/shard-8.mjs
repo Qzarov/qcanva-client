@@ -16,6 +16,20 @@ const FAB_SEL = ".dashboard-fab, .fab-create";
 const SHEET_SEL = ".ui-modal, .explorer-ctx-menu, [data-explorer-context-menu], [role='dialog']";
 const PHOTO_TILE_SEL = ".pf-tile, [data-file-id]";
 
+async function navigateMobile(ctx, route, tabRegex) {
+  const tabbar = ctx.page.locator(".explorer-mobile-tabbar").first();
+  if (await tabbar.isVisible().catch(() => false)) {
+    const btn = tabbar.locator("button, a").filter({ hasText: tabRegex }).first();
+    if (await btn.isVisible().catch(() => false)) {
+      await btn.tap();
+      await ctx.page.waitForTimeout(450);
+      return;
+    }
+  }
+  await ctx.page.goto(`${ctx.baseUrl}${route}`, { waitUntil: "domcontentloaded" });
+  await ctx.page.waitForTimeout(600);
+}
+
 export const scenarios = [
   {
     id: "SC-113",
@@ -41,9 +55,10 @@ export const scenarios = [
     id: "SC-114",
     title: "120Hz rAF & CLS profile during Wishlist open transition",
     async run(ctx) {
-      await ctx.openMobileTab(/Файлы/i);
+      await navigateMobile(ctx, "/files", /Файлы/i);
       const wl = ctx.page.getByText("Новый год 2027", { exact: false }).first();
       await wl.waitFor({ state: "visible", timeout: 8000 });
+      await wl.scrollIntoViewIfNeeded();
       const perf = await profileTransition120Hz(ctx.page, async () => {
         await wl.tap();
         await ctx.page.waitForTimeout(450);
@@ -58,7 +73,7 @@ export const scenarios = [
     id: "SC-115",
     title: "120Hz rAF & post-transitionend stability during UiModal snap-back",
     async run(ctx) {
-      await ctx.openMobileTab(/Файлы/i);
+      await navigateMobile(ctx, "/files", /Файлы/i);
       const fab = ctx.page.locator(FAB_SEL).first();
       await fab.waitFor({ state: "visible", timeout: 6000 });
       await fab.tap();
@@ -92,16 +107,19 @@ export const scenarios = [
       await tile.waitFor({ state: "visible", timeout: 8000 });
       await tile.tap();
       await ctx.page.locator(".pv-top").first().waitFor({ state: "visible", timeout: 6000 });
-      const perf = await profileTransition120Hz(ctx.page, async () => {
-        for (let i = 0; i < 3; i++) {
-          await touchSwipe(ctx.page, { startX: 300, startY: 300, endX: 60, endY: 300, steps: 10, durationMs: 170 });
-          await ctx.page.waitForTimeout(220);
-        }
-      });
-      await ctx.page.keyboard.press("Escape").catch(() => {});
-      await ctx.page.waitForTimeout(250);
-      if (perf.cls > 0.05) throw new Error(`High CLS during PhotoViewer swipe: ${perf.cls}`);
-      return perf;
+      try {
+        const perf = await profileTransition120Hz(ctx.page, async () => {
+          for (let i = 0; i < 3; i++) {
+            await touchSwipe(ctx.page, { startX: 300, startY: 300, endX: 60, endY: 300, steps: 10, durationMs: 170 });
+            await ctx.page.waitForTimeout(220);
+          }
+        });
+        if (perf.cls > 0.05) throw new Error(`High CLS during PhotoViewer swipe: ${perf.cls}`);
+        return perf;
+      } finally {
+        await ctx.page.keyboard.press("Escape").catch(() => {});
+        await ctx.page.waitForTimeout(250);
+      }
     },
   },
   {
@@ -120,14 +138,14 @@ export const scenarios = [
   },
   {
     id: "SC-118",
-    title: "Verify WinterSnowfall (.winter-world-canvas / .wl-snow-canvas) non-blocking transition behavior",
+    title: "Verify WinterSnowfall (.winter-snowfall-canvas / .winter-world-canvas / .wl-snow-canvas) non-blocking transition behavior",
     async run(ctx) {
       await ctx.ensureLoggedInHome();
-      const hasSnowCanvas = await ctx.page.evaluate(() =>
-        Boolean(document.querySelector(".winter-world-canvas, .wl-snow-canvas")),
+      const snowCount = await ctx.page.evaluate(
+        () => document.querySelectorAll(".winter-snowfall-canvas, .winter-world-canvas, .wl-snow-canvas").length,
       );
       await assertMobileInvariants(ctx.page, "SC-118");
-      return { hasSnowCanvas };
+      return { snowCount };
     },
   },
   {
@@ -135,7 +153,7 @@ export const scenarios = [
     title: "Full-DOM geometry sweep on Home (360x617 Mobile Chrome)",
     async run(ctx) {
       await ctx.page.setViewportSize({ width: 360, height: 617 });
-      await ctx.openMobileTab(/Главная/i);
+      await navigateMobile(ctx, "/dashboard", /Главная/i);
       return assertMobileInvariants(ctx.page, "SC-119");
     },
   },
@@ -143,7 +161,7 @@ export const scenarios = [
     id: "SC-120",
     title: "Full-DOM geometry sweep on Files Grid & Table (360x617 Mobile Chrome)",
     async run(ctx) {
-      await ctx.openMobileTab(/Файлы/i);
+      await navigateMobile(ctx, "/files", /Файлы/i);
       return assertMobileInvariants(ctx.page, "SC-120");
     },
   },
@@ -152,6 +170,8 @@ export const scenarios = [
     title: "Full-DOM geometry sweep on Media Feed & Album Hero (360x617 Mobile Chrome)",
     async run(ctx) {
       await ctx.openMobileTab(/Фото|Медиа/i);
+      await ctx.page.locator(`${PHOTO_TILE_SEL} img, ${PHOTO_TILE_SEL}`).first().waitFor({ state: "visible", timeout: 8000 });
+      await ctx.page.waitForTimeout(300);
       return assertMobileInvariants(ctx.page, "SC-121");
     },
   },
@@ -163,10 +183,12 @@ export const scenarios = [
       await tile.waitFor({ state: "visible", timeout: 8000 });
       await tile.tap();
       await ctx.page.locator(".pv-top").first().waitFor({ state: "visible", timeout: 6000 });
-      const rep = await assertMobileInvariants(ctx.page, "SC-122");
-      await ctx.page.keyboard.press("Escape").catch(() => {});
-      await ctx.page.waitForTimeout(200);
-      return rep;
+      try {
+        return await assertMobileInvariants(ctx.page, "SC-122");
+      } finally {
+        await ctx.page.keyboard.press("Escape").catch(() => {});
+        await ctx.page.waitForTimeout(200);
+      }
     },
   },
   {
@@ -186,7 +208,8 @@ export const scenarios = [
       await ctx.ensureLoggedInHome();
       await applyAndroidSafeArea(ctx.page, 35, 15);
       await assertMobileInvariants(ctx.page, "SC-124-home", { safeAreaTop: 35, safeAreaBottom: 15 });
-      await ctx.openMobileTab(/Файлы/i);
+      await navigateMobile(ctx, "/files", /Файлы/i);
+      await applyAndroidSafeArea(ctx.page, 35, 15);
       return assertMobileInvariants(ctx.page, "SC-124-files", { safeAreaTop: 35, safeAreaBottom: 15 });
     },
   },
@@ -195,6 +218,8 @@ export const scenarios = [
     title: "Android APK 360x780 + Safe Areas sweep — Media, Album Hero & PhotoViewer",
     async run(ctx) {
       await ctx.openMobileTab(/Фото|Медиа/i);
+      await ctx.page.locator(`${PHOTO_TILE_SEL} img, ${PHOTO_TILE_SEL}`).first().waitFor({ state: "visible", timeout: 8000 });
+      await ctx.page.waitForTimeout(300);
       await applyAndroidSafeArea(ctx.page, 35, 15);
       return assertMobileInvariants(ctx.page, "SC-125", { safeAreaTop: 35, safeAreaBottom: 15 });
     },
@@ -217,7 +242,7 @@ export const scenarios = [
     async run(ctx) {
       await ctx.ensureLoggedInHome();
       await assertMobileInvariants(ctx.page, "SC-127-home", { checkPillCircle: true });
-      await ctx.openMobileTab(/Файлы/i);
+      await navigateMobile(ctx, "/files", /Файлы/i);
       return assertMobileInvariants(ctx.page, "SC-127-files", { checkPillCircle: true });
     },
   },
@@ -225,10 +250,16 @@ export const scenarios = [
     id: "SC-128",
     title: "End-to-end zero-error console/network & broken-image integrity tour",
     async run(ctx) {
-      for (const re of [/Главная/i, /Файлы/i, /Фото|Медиа/i, /Доступ|Поделились/i]) {
-        await ctx.openMobileTab(re);
-        await assertMobileInvariants(ctx.page, `SC-128(${re.source})`);
-      }
+      await navigateMobile(ctx, "/dashboard", /Главная/i);
+      await assertMobileInvariants(ctx.page, "SC-128(Главная)");
+      await navigateMobile(ctx, "/files", /Файлы/i);
+      await assertMobileInvariants(ctx.page, "SC-128(Файлы)");
+      await ctx.openMobileTab(/Фото|Медиа/i);
+      await ctx.page.locator(`${PHOTO_TILE_SEL} img, ${PHOTO_TILE_SEL}`).first().waitFor({ state: "visible", timeout: 8000 });
+      await ctx.page.waitForTimeout(300);
+      await assertMobileInvariants(ctx.page, "SC-128(Медиа)");
+      await navigateMobile(ctx, "/shared", /Доступ|Поделились/i);
+      await assertMobileInvariants(ctx.page, "SC-128(Доступ)");
       const brokenImgs = await ctx.page.evaluate(() =>
         Array.from(document.querySelectorAll("img"))
           .filter((img) => img.complete && img.getBoundingClientRect().width > 0 && img.naturalWidth === 0)
