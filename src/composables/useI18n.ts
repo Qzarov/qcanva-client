@@ -1786,8 +1786,9 @@ export const messages = {
     spacesTab: 'Опубликованные',
     // layout: feed / tree
     feedLayoutFeed: 'Лента',
-    feedLayoutTree: 'Дерево папок',
-    feedLayoutLabel: 'Вид раздела',
+    feedLayoutTree: 'Папки',
+    explorerViewLabel: 'Вид объектов',
+    feedLayoutLabel: 'Какие объекты показывать',
     // space info bar
     spaceInfoObjects: 'Объектов: {n}',
     spaceInfoMedia: 'Медиа: {n}',
@@ -3591,8 +3592,9 @@ export const messages = {
     spacesTab: 'Published',
     // layout: feed / tree
     feedLayoutFeed: 'Feed',
-    feedLayoutTree: 'Folder tree',
-    feedLayoutLabel: 'Section layout',
+    feedLayoutTree: 'Folders',
+    explorerViewLabel: 'How objects look',
+    feedLayoutLabel: 'What to show',
     // space info bar
     spaceInfoObjects: 'Items: {n}',
     spaceInfoMedia: 'Media: {n}',

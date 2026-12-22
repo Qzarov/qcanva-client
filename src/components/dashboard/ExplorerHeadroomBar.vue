@@ -103,21 +103,26 @@
 
         <slot name="actions" />
 
-        <button
-          v-if="viewToggleMode === 'explorer'"
-          type="button"
-          class="icon-btn view-mode-toggle-btn"
-          :aria-label="explorerViewToggleLabel"
-          :aria-pressed="resolvedViewMode === 'table'"
-          :title="explorerViewToggleLabel"
-          data-explorer-view-toggle
-          :data-view-toggle="nextExplorerViewMode"
-          :data-current-view-mode="resolvedViewMode"
-          @click="toggleExplorerViewMode"
-        >
-          <List v-if="resolvedViewMode === 'grid'" :size="18" aria-hidden="true" />
-          <LayoutGrid v-else :size="18" aria-hidden="true" />
-        </button>
+        <!-- Tiles or a table: how objects look. What is shown (feed / folders) is the button beside it. -->
+        <div v-if="viewToggleMode === 'explorer'" class="view-seg" role="group" :aria-label="t('explorerViewLabel')" :data-current-view-mode="resolvedViewMode">
+          <span class="view-seg-thumb" :class="{ 'is-second': resolvedViewMode === 'table' }" aria-hidden="true"></span>
+          <button
+            v-for="option in viewOptions"
+            :key="option.mode"
+            type="button"
+            class="icon-btn view-seg-btn"
+            :class="{ 'is-on': resolvedViewMode === option.mode }"
+            :aria-label="t(option.label)"
+            :aria-pressed="resolvedViewMode === option.mode"
+            :title="t(option.label)"
+            :data-view-mode="option.mode"
+            :data-explorer-view-toggle="resolvedViewMode === option.mode ? undefined : ''"
+            :data-view-toggle="resolvedViewMode === option.mode ? undefined : option.mode"
+            @click="resolvedViewMode !== option.mode && selectViewMode(option.mode)"
+          >
+            <component :is="option.icon" :size="18" aria-hidden="true" />
+          </button>
+        </div>
 
         <button
           v-else-if="viewToggleMode === 'album'"
@@ -337,10 +342,10 @@ const mobileSearchExpanded = ref(false);
 
 const resolvedViewMode = computed<ExplorerViewMode>(() => props.viewMode ?? prefs.viewMode.value);
 const resolvedAlbumViewMode = computed<AlbumViewMode>(() => props.albumViewMode ?? prefs.albumView.value);
-const nextExplorerViewMode = computed<ExplorerViewMode>(() => (resolvedViewMode.value === 'grid' ? 'table' : 'grid'));
-const explorerViewToggleLabel = computed(() => (
-  resolvedViewMode.value === 'grid' ? t('explorerTableView') : t('explorerGridView')
-));
+const viewOptions = [
+  { mode: 'grid', label: 'explorerGridView', icon: LayoutGrid },
+  { mode: 'table', label: 'explorerTableView', icon: List },
+] as const;
 const nextAlbumViewMode = computed<AlbumViewMode>(() => (resolvedAlbumViewMode.value === 'feed' ? 'table' : 'feed'));
 const albumViewToggleLabel = computed(() => (
   resolvedAlbumViewMode.value === 'feed' ? t('explorerTableView') : t('explorerFeedView')
@@ -406,10 +411,6 @@ function onResetAllFilters() {
 function selectViewMode(mode: ExplorerViewMode) {
   if (props.viewMode === undefined) prefs.setViewMode(mode);
   emit('update:viewMode', mode);
-}
-
-function toggleExplorerViewMode() {
-  selectViewMode(nextExplorerViewMode.value);
 }
 
 function selectAlbumViewMode(mode: AlbumViewMode) {
@@ -589,5 +590,46 @@ defineExpose({
   .ws-header.is-mobile-search-expanded .headroom-bell-mobile {
     display: none;
   }
+}
+.view-seg {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  flex: none;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--ui-glass-btn-bg);
+  box-shadow: inset 0 0 0 1px var(--ui-glass-border);
+}
+.view-seg-thumb {
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  width: calc(50% - 2px);
+  border-radius: 8px;
+  background: var(--ui-glass-accent-tint), var(--ui-glass-accent-bg);
+  box-shadow: inset 0 0 0 1px var(--ui-glass-accent-border);
+  transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.view-seg-thumb.is-second { transform: translateX(100%); }
+.view-seg > .view-seg-btn {
+  position: relative;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ui-text-secondary);
+}
+.view-seg > .view-seg-btn.is-on { color: var(--ui-glass-accent-text); }
+/* A phone has room for one button: it shows the other view, as before. */
+@media (max-width: 768px), (pointer: coarse) {
+  .view-seg { display: contents; }
+  .view-seg-thumb,
+  .view-seg > .view-seg-btn.is-on { display: none; }
+  .view-seg > .view-seg-btn {
+    border-color: var(--ui-glass-border);
+    background: var(--ui-glass-btn-bg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .view-seg-thumb { transition: none; }
 }
 </style>
