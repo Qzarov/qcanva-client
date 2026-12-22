@@ -26,7 +26,12 @@ import {
   type SortKey,
   type SortSpec,
 } from '../../api/photos';
-import { driveApi, formatFileSize } from '../../api/drive';
+import { driveApi, formatFileSize, resolveDownloadUrl, withInlineParam } from '../../api/drive';
+import {
+  getLocalPreview,
+  hydrateLocalPreview,
+  isBrowserDecodableImage,
+} from '../../composables/useLocalImagePreviewCache';
 import { useI18n } from '../../composables/useI18n';
 import {
   createHeadroomScrollHandler,
@@ -2590,31 +2595,63 @@ function markTileImgLoaded(fileId: string): void {
   );
 }
 
+const rawFallbackThumbs = reactive(new Map<string, string | null>());
+const rawFallbackFetching = new Set<string>();
+
+function localPreviewSrcFor(item: FeedItem): string | null {
+  const cached = getLocalPreview({
+    fileId: item.fileId,
+    hash: item.hash,
+    name: item.name,
+    bytes: item.bytes,
+  });
+  return cached?.thumbUrl || cached?.fullUrl || null;
+}
+
+function canUseRawUnprocessedFallback(item: FeedItem): boolean {
+  if (item.processed) return false;
+  if (isExternalOnlyThumb(item) || item.fileId.startsWith('yandex:')) return false;
+  if (isPhotosMock()) return false;
+  return isBrowserDecodableImage({ name: item.name, mime: item.mime, kind: item.kind });
+}
+
 function isExternalOnlyThumb(item: FeedItem): boolean {
   return item.source === 'yandex' || (hasExplicitPreview(item) && !item.processed);
 }
 
 function rawTileThumbSrc(item: FeedItem): string | null {
   if (thumbFailed.has(item.fileId)) return null;
+  if (!item.processed) {
+    const local = localPreviewSrcFor(item);
+    if (local) return local;
+  }
   if (!thumbFallbackHashes.has(item.hash)) {
     const direct = thumbSrcFor(item);
     if (direct) return direct;
   }
   if (isExternalOnlyThumb(item)) return null;
-  if (!item.processed) return null;
-  return thumbs.get(item.hash) ?? null;
+  if (!item.processed) {
+    return rawFallbackThumbs.get(item.fileId) ?? null;
+  }
+  return thumbs.get(item.hash) ?? localPreviewSrcFor(item) ?? null;
 }
 
 function tileThumbSrc(item: FeedItem): string | null {
   void thumbGrantVersion.value;
   if (thumbFailed.has(item.fileId)) return null;
+  const local = localPreviewSrcFor(item);
+  if (local && !item.processed) return local;
   if (!thumbScheduler.isGranted(item.fileId)) return null;
   return rawTileThumbSrc(item);
 }
 
 function isThumbUnavailable(item: FeedItem): boolean {
   if (thumbFailed.has(item.fileId)) return true;
+  if (localPreviewSrcFor(item)) return false;
   if (isExternalOnlyThumb(item)) return !thumbSrcFor(item);
+  if (canUseRawUnprocessedFallback(item)) {
+    return rawFallbackThumbs.get(item.fileId) === null;
+  }
   return !item.processed && !thumbSrcFor(item);
 }
 
@@ -2638,8 +2675,10 @@ function tileNoReferrer(item: FeedItem): boolean {
 
 function canRequestThumb(item: FeedItem): boolean {
   if (thumbFailed.has(item.fileId)) return false;
+  if (localPreviewSrcFor(item)) return true;
   if (thumbSrcFor(item)) return true;
   if (isExternalOnlyThumb(item)) return false;
+  if (canUseRawUnprocessedFallback(item)) return true;
   return Boolean(item.processed);
 }
 
@@ -2647,8 +2686,35 @@ function requestGrantedThumbs(): void {
   for (const [fileId, item] of visibleTaskItems) {
     if (thumbFailed.has(fileId)) continue;
     if (!thumbScheduler.isGranted(fileId)) continue;
+    if (!item.processed) {
+      if (localPreviewSrcFor(item)) continue;
+      void hydrateLocalPreview({
+        fileId: item.fileId,
+        hash: item.hash,
+        name: item.name,
+        bytes: item.bytes,
+      });
+      if (!thumbFallbackHashes.has(item.hash) && thumbSrcFor(item)) continue;
+      if (canUseRawUnprocessedFallback(item)) {
+        if (rawFallbackThumbs.has(fileId) || rawFallbackFetching.has(fileId)) continue;
+        rawFallbackFetching.add(fileId);
+        driveApi
+          .getDownloadLink(fileId)
+          .then((link) => {
+            rawFallbackFetching.delete(fileId);
+            rawFallbackThumbs.set(fileId, withInlineParam(resolveDownloadUrl(link.url)));
+          })
+          .catch(() => {
+            rawFallbackFetching.delete(fileId);
+            thumbFailed.add(fileId);
+            rawFallbackThumbs.set(fileId, null);
+            checkFirstScreenReady();
+          });
+      }
+      continue;
+    }
     if (!thumbFallbackHashes.has(item.hash) && thumbSrcFor(item)) continue;
-    if (isExternalOnlyThumb(item) || !item.processed) continue;
+    if (isExternalOnlyThumb(item)) continue;
     if (thumbs.get(item.hash) || thumbFetching.has(item.hash)) continue;
     thumbFetching.add(item.hash);
     const hash = item.hash;
@@ -2699,7 +2765,11 @@ function checkFirstScreenReady(): void {
     }
     if (row.kind === 'tiles' && row.tiles) {
       for (const tl of row.tiles) {
-        if (!loadedTileImgIds.has(tl.item.fileId) && !isThumbUnavailable(tl.item)) {
+        if (
+          !loadedTileImgIds.has(tl.item.fileId) &&
+          !isThumbUnavailable(tl.item) &&
+          (tl.item.processed || Boolean(localPreviewSrcFor(tl.item)))
+        ) {
           return;
         }
       }
@@ -3807,6 +3877,7 @@ onBeforeUnmount(() => {
                   :referrerpolicy="tileNoReferrer(tl.item) ? 'no-referrer' : undefined"
                   alt=""
                   draggable="false"
+                  :loading="!tl.item.processed ? 'lazy' : undefined"
                   decoding="async"
                   @load="onThumbLoad($event, tl.item)"
                   @error="onThumbError(tl.item)"

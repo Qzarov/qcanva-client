@@ -13,6 +13,7 @@
       :class="{
         'is-hidden': isTopChromeHidden,
         'is-mobile-search-expanded': mobileSearchExpanded,
+        'is-mobile-album-top': Boolean(isMobileTopbar && effectiveAlbumId),
         'has-scope-crumb': Boolean(effectiveAlbumId || isYandexMode || selectedPeople.length || searchActive),
       }"
       data-testid="gallery-topbar"
@@ -21,7 +22,7 @@
     >
       <div class="dp-top-left">
         <button
-          v-if="showSidebarExpand"
+          v-if="showSidebarExpand && !(isMobileTopbar && effectiveAlbumId)"
           type="button"
           class="dp-icon-btn sb-expand-btn"
           data-sidebar-expand-btn
@@ -30,6 +31,18 @@
           @click="emit('expand-sidebar')"
         >
           <PanelLeft :size="16" aria-hidden="true" />
+        </button>
+
+        <button
+          v-if="effectiveAlbumId && isMobileTopbar"
+          type="button"
+          class="dp-icon-btn dp-album-back-btn"
+          data-testid="gallery-album-back"
+          :aria-label="t('galleryBack')"
+          :title="t('galleryBack')"
+          @click="clearAlbumFilter"
+        >
+          <ArrowLeft :size="18" aria-hidden="true" />
         </button>
 
         <ExplorerInlineSearch
@@ -68,7 +81,7 @@
         </button>
 
         <button
-          v-if="effectiveAlbumId"
+          v-if="effectiveAlbumId && !isMobileTopbar"
           type="button"
           class="dp-crumb-pill"
           data-testid="gallery-album-crumb"
@@ -79,7 +92,7 @@
         </button>
 
         <button
-          v-if="effectiveAlbumId"
+          v-if="effectiveAlbumId && !isMobileTopbar"
           type="button"
           class="dp-icon-pill dp-album-members-pill"
           data-testid="gallery-album-members"
@@ -103,7 +116,7 @@
         </button>
       </div>
 
-      <div class="dp-top-center">
+      <div v-if="!(isMobileTopbar && effectiveAlbumId)" class="dp-top-center">
         <div v-if="showPeopleGrid" class="dp-people-title" data-testid="people-topbar-title">
           {{ t('galleryPeople') }}
         </div>
@@ -243,6 +256,8 @@
       <div
         id="dp-tabpanel"
         class="dp-main"
+        :class="{ 'has-album-hero': showAlbumHero }"
+        :style="showAlbumHero ? { '--dp-album-hero-h': `${albumHeroHeight}px` } : undefined"
         data-photos-main
         @touchstart.passive="onGalleryPullStart"
         @touchmove="onGalleryPullMove"
@@ -256,7 +271,11 @@
         <div
           v-if="galleryPullDistance > 0 || galleryRefreshing"
           class="dp-pull-indicator"
-          :class="{ 'is-ready': galleryPullReady, 'is-refreshing': galleryRefreshing }"
+          :class="{
+            'is-ready': galleryPullReady,
+            'is-refreshing': galleryRefreshing,
+            'has-multiselect-bar': gallerySelectionBarOpen,
+          }"
           :style="galleryPullStyle"
           role="status"
           aria-live="polite"
@@ -265,6 +284,65 @@
           <span class="dp-pull-spinner" aria-hidden="true"></span>
           <span>{{ galleryRefreshing ? t('updatingList') : galleryPullReady ? (locale === 'ru' ? 'Отпустите для обновления' : 'Release to refresh') : (locale === 'ru' ? 'Потяните для обновления' : 'Pull to refresh') }}</span>
         </div>
+        <section
+          v-if="showAlbumHero"
+          ref="albumHeroEl"
+          class="dp-album-hero"
+          :class="{ 'is-scrolled-away': albumHeroScrolledAway }"
+          :style="albumHeroStyle"
+          data-testid="dp-album-hero"
+        >
+          <h1 class="dp-album-hero-title" data-testid="dp-album-hero-title">
+            {{ albumName || effectiveAlbumId }}
+          </h1>
+          <button
+            type="button"
+            class="dp-album-hero-meta"
+            data-testid="dp-album-hero-meta"
+            :aria-label="albumHeroMetaLabel"
+            @click="effectiveAlbumId && emit('share-album', effectiveAlbumId)"
+          >
+            <span v-if="albumHeroAvatars.length > 0" class="dp-album-hero-avatars" aria-hidden="true">
+              <span
+                v-for="av in albumHeroAvatars"
+                :key="av.id"
+                class="dp-album-hero-avatar"
+              >{{ av.initial }}</span>
+            </span>
+            <span class="dp-album-hero-meta-text">{{ albumHeroMetaLabel }}</span>
+          </button>
+          <div class="dp-album-hero-actions">
+            <button
+              v-if="!isReadOnlyAlbum"
+              type="button"
+              class="dp-album-hero-add"
+              data-testid="dp-album-hero-add"
+              @click="onAlbumHeroAddClick"
+            >
+              <Plus :size="16" aria-hidden="true" />
+              <span>Добавить фото</span>
+            </button>
+            <button
+              type="button"
+              class="dp-album-hero-share"
+              data-testid="dp-album-hero-share"
+              :aria-label="t('galleryShare')"
+              :title="t('galleryShare')"
+              @click="effectiveAlbumId && emit('share-album', effectiveAlbumId)"
+            >
+              <Share2 :size="18" aria-hidden="true" />
+            </button>
+            <input
+              ref="albumUploadInputRef"
+              type="file"
+              accept="image/*,video/*"
+              multiple
+              hidden
+              data-testid="dp-album-hero-file-input"
+              @change="onAlbumHeroFileChange"
+            />
+          </div>
+        </section>
         <Transition name="dp-drop-banner-pop">
           <div
             v-if="galleryDropTarget"
@@ -871,6 +949,7 @@
 <script setup lang="ts">
 import { shortcutKey, layoutShortcutsEnabled } from '../../utils/shortcutKey';
 import {
+  ArrowLeft,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -931,6 +1010,7 @@ import {
 } from '../../composables/useExplorerLayoutPrefs';
 import { prepareDeleteFeedback } from '../../composables/deleteFeedback';
 import { useI18n, type MessageKey } from '../../composables/useI18n';
+import { registerUploadedFilePreview } from '../../composables/useLocalImagePreviewCache';
 import { emitQSpaceHaptic } from '../../composables/usePinchGridZoom';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useSpaces } from '../../composables/useSpaces';
@@ -1255,6 +1335,9 @@ function onGalleryExternalDrop(e: DragEvent): void {
   const files = Array.from(e.dataTransfer?.files || []);
   clearGalleryDropState();
   if (files.length === 0) return;
+  for (const file of files) {
+    registerUploadedFilePreview(file);
+  }
   emit('upload-files-to-target', { files, target });
 }
 
@@ -1297,6 +1380,88 @@ const effectiveAlbumMembersCount = computed<number>(() => {
   return 1;
 });
 const albumMembersLabel = computed(() => fmt('explorerMembersCount', { n: effectiveAlbumMembersCount.value }));
+const albumHeroEl = ref<HTMLElement | null>(null);
+const albumUploadInputRef = ref<HTMLInputElement | null>(null);
+const albumHeroHeight = ref(136);
+const albumHeroScrollTop = ref(0);
+const feedTotalCount = ref<number | null>(null);
+const albumDetailsMediaCount = ref<number | null>(null);
+const albumMemberAvatarsRaw = ref<Array<{ id: string; label: string; initial: string }>>([]);
+
+function formatRussianMembers(n: number): string {
+  if (n <= 1) return 'Личный';
+  const mod100 = n % 100;
+  const mod10 = n % 10;
+  if (mod10 === 1 && mod100 !== 11) return `${n} участник`;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} участника`;
+  return `${n} участников`;
+}
+
+function memberInitial(name: string | null | undefined, email: string | null | undefined, fallback: string): string {
+  const src = (name?.trim() || email?.trim() || fallback).trim();
+  return src ? src[0]!.toUpperCase() : '•';
+}
+
+const showAlbumHero = computed(() => (
+  Boolean(effectiveAlbumId.value)
+  && isMobileTopbar.value
+  && !searchActive.value
+  && !showPeopleGrid.value
+  && props.activeSection !== 'trash'
+));
+
+const albumPhotoCount = computed<number>(() => {
+  const id = effectiveAlbumId.value;
+  const extraYandex = albumYandexFeedItems.value.length;
+  if (feedTotalCount.value !== null) {
+    return feedTotalCount.value + extraYandex;
+  }
+  if (albumDetailsMediaCount.value !== null) {
+    return albumDetailsMediaCount.value;
+  }
+  if (id) {
+    const found = spaces.value.find((s) => s.id === id);
+    if (found && typeof found.mediaCount === 'number') {
+      return found.mediaCount;
+    }
+  }
+  return shownItems().length;
+});
+
+const albumHeroMetaLabel = computed(() => `${albumPhotoCount.value} фото · ${formatRussianMembers(effectiveAlbumMembersCount.value)}`);
+
+const albumHeroAvatars = computed<Array<{ id: string; label: string; initial: string }>>(() => {
+  if (albumMemberAvatarsRaw.value.length > 0) {
+    return albumMemberAvatarsRaw.value.slice(0, 3);
+  }
+  const count = Math.min(3, Math.max(1, effectiveAlbumMembersCount.value));
+  const out: Array<{ id: string; label: string; initial: string }> = [];
+  for (let i = 0; i < count; i++) {
+    out.push({ id: `m-${i}`, label: '', initial: i === 0 ? 'Я' : String(i + 1) });
+  }
+  return out;
+});
+
+const albumHeroScrolledAway = computed(() => albumHeroScrollTop.value >= albumHeroHeight.value);
+const albumHeroStyle = computed(() => {
+  const offset = Math.min(albumHeroScrollTop.value, albumHeroHeight.value + 40);
+  return offset > 0 ? { transform: `translate3d(0, -${offset}px, 0)` } : undefined;
+});
+
+function onAlbumHeroAddClick(): void {
+  albumUploadInputRef.value?.click();
+}
+
+function onAlbumHeroFileChange(e: Event): void {
+  const input = e.target as HTMLInputElement | null;
+  const files = Array.from(input?.files ?? []);
+  if (input) input.value = '';
+  if (files.length === 0) return;
+  for (const file of files) {
+    registerUploadedFilePreview(file);
+  }
+  emit('upload-files-to-target', { files, target: resolveFallbackGalleryDropTarget() });
+}
 
 const loadedStorageFolders = ref<GalleryStorageFolder[]>([]);
 const allStorageFolders = computed<readonly GalleryStorageFolder[]>(() => props.folders ?? loadedStorageFolders.value);
@@ -2482,6 +2647,10 @@ function onViewerSelectTag(tag: string): void {
 }
 
 function onSearchSelectFolder(folderId: string): void {
+  if (selected.value.size >= 1) {
+    onToggleSelect([folderId], !selected.value.has(folderId));
+    return;
+  }
   emit('openFolder', folderId, '');
 }
 
@@ -2622,6 +2791,10 @@ watch(
     albumSourceFolderIds.value = new Set();
     albumYandexRawItems.value = [];
     albumYandexSpaceFeedItems.value = null;
+    feedTotalCount.value = null;
+    albumDetailsMediaCount.value = null;
+    albumMemberAvatarsRaw.value = [];
+    albumHeroScrollTop.value = 0;
     albumLoadSeq++;
     if (id) {
       albumMetaLoading.value = true;
@@ -2732,6 +2905,31 @@ async function loadAlbumName(id: string): Promise<void> {
         if (seq !== albumLoadSeq || effectiveAlbumId.value !== id) return;
         if (details?.role) albumRole.value = details.role;
         if (!resolvedName && details?.name) resolvedName = details.name;
+        if (typeof details?.mediaCount === 'number') {
+          albumDetailsMediaCount.value = details.mediaCount;
+        }
+        const avatarList: Array<{ id: string; label: string; initial: string }> = [];
+        const seenIds = new Set<string>();
+        if (details?.owner?.id) {
+          seenIds.add(details.owner.id);
+          const label = details.owner.name || details.owner.email || '';
+          avatarList.push({
+            id: details.owner.id,
+            label,
+            initial: memberInitial(details.owner.name, details.owner.email, 'Я'),
+          });
+        }
+        for (const m of details?.members ?? []) {
+          if (!m?.id || seenIds.has(m.id)) continue;
+          seenIds.add(m.id);
+          const label = m.name || m.email || '';
+          avatarList.push({
+            id: m.id,
+            label,
+            initial: memberInitial(m.name, m.email, 'У'),
+          });
+        }
+        albumMemberAvatarsRaw.value = avatarList;
         const sources = details?.sources ?? [];
         albumSourceFolderIds.value = new Set(
           sources.map((s) => s.folderId).filter((x): x is string => Boolean(x)),
@@ -2803,6 +3001,10 @@ function clearAlbumFilter(): void {
   albumSourceFolderIds.value = new Set();
   albumYandexRawItems.value = [];
   albumYandexSpaceFeedItems.value = null;
+  feedTotalCount.value = null;
+  albumDetailsMediaCount.value = null;
+  albumMemberAvatarsRaw.value = [];
+  albumHeroScrollTop.value = 0;
   albumLoadSeq++;
   searchScopeMode.value = 'current';
   clearSelection();
@@ -3529,6 +3731,7 @@ async function createAlbumAndAddMixedIds(ids: string[]): Promise<void> {
     await promptDialog({
       title: t('photosNewAlbumTitle'),
       placeholder: t('photosNewAlbumName'),
+      confirmLabel: 'Создать и добавить',
       maxLength: 120,
     })
   )?.trim();
@@ -4421,6 +4624,7 @@ async function refreshSidebarCounts(): Promise<void> {
 
 function onFeedSummary(total: number): void {
   lastFeedTotal = total;
+  feedTotalCount.value = total;
   if (startupSecondaryReleased) {
     const sig = currentCountsSig();
     if (skipNextSummaryCountsSig === sig) {
@@ -4694,10 +4898,18 @@ function onRootKeydown(e: KeyboardEvent): void {
 }
 
 function onOpenFolder(folderId: string): void {
+  if (selected.value.size >= 1) {
+    onToggleSelect([folderId], !selected.value.has(folderId));
+    return;
+  }
   emit('openFolder', folderId, panelId.value ?? '');
 }
 
 function onOpenAlbum(id: string): void {
+  if (selected.value.size >= 1) {
+    onToggleSelect([id], !selected.value.has(id));
+    return;
+  }
   clearSearch();
   internalAlbumId.value = id;
   albumName.value = '';
@@ -4754,13 +4966,59 @@ let galleryRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
 const galleryPullReady = computed(() => galleryPullDistance.value >= GALLERY_PULL_THRESHOLD);
 const galleryPullStyle = computed(() => {
-  const offset = galleryRefreshing.value ? 14 : Math.min(56, Math.round(galleryPullDistance.value * 0.55));
+  const offsetY = galleryRefreshing.value ? 0 : Math.max(0, 8 - Math.round(galleryPullDistance.value * 0.12));
   const opacity = galleryRefreshing.value ? 1 : Math.min(1, galleryPullDistance.value / 36);
   return {
-    transform: `translate3d(-50%, ${offset}px, 0)`,
+    transform: `translate3d(-50%, ${offsetY}px, 0)`,
     opacity: opacity.toFixed(2),
   };
 });
+
+let albumHeroResizeObserver: ResizeObserver | null = null;
+let albumHeroScrollerEl: HTMLElement | null = null;
+
+function onAlbumFeedScroll(): void {
+  albumHeroScrollTop.value = albumHeroScrollerEl?.scrollTop ?? 0;
+}
+
+function detachAlbumHeroObservers(): void {
+  albumHeroResizeObserver?.disconnect();
+  albumHeroResizeObserver = null;
+  if (albumHeroScrollerEl) {
+    albumHeroScrollerEl.removeEventListener('scroll', onAlbumFeedScroll);
+    albumHeroScrollerEl = null;
+  }
+}
+
+function syncAlbumHeroObservers(): void {
+  detachAlbumHeroObservers();
+  if (!showAlbumHero.value) {
+    albumHeroScrollTop.value = 0;
+    return;
+  }
+  const hero = albumHeroEl.value;
+  if (hero) {
+    const measured = Math.ceil(hero.getBoundingClientRect().height);
+    if (measured > 0) albumHeroHeight.value = measured;
+    if (typeof ResizeObserver === 'function') {
+      albumHeroResizeObserver = new ResizeObserver(() => {
+        const nextH = Math.ceil(hero.getBoundingClientRect().height);
+        if (nextH > 0) albumHeroHeight.value = nextH;
+      });
+      albumHeroResizeObserver.observe(hero);
+    }
+  }
+  const scroller = rootEl.value?.querySelector<HTMLElement>('.pf-scroller') ?? null;
+  if (scroller) {
+    albumHeroScrollerEl = scroller;
+    albumHeroScrollTop.value = scroller.scrollTop;
+    scroller.addEventListener('scroll', onAlbumFeedScroll, { passive: true });
+  }
+}
+
+watch([showAlbumHero, effectiveAlbumId], () => {
+  void nextTick(syncAlbumHeroObservers);
+}, { immediate: true });
 
 function resetGalleryPull(): void {
   galleryPullStartY = null;
@@ -4871,6 +5129,7 @@ onBeforeUnmount(() => {
     galleryRefreshTimer = null;
   }
   stopDrag?.();
+  detachAlbumHeroObservers();
   filtersStripResizeObserver?.disconnect();
   filtersStripResizeObserver = null;
   cancelCloseCtxAlbums();
@@ -5160,14 +5419,15 @@ onBeforeUnmount(() => {
   transform: scale(0.93);
 }
 .dp-pull-indicator {
-  position: absolute;
-  top: calc(var(--dp-top-h, 50px) + 6px);
+  position: fixed;
+  top: auto;
+  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
   left: 50%;
-  z-index: 28;
+  z-index: 410;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 14px;
+  padding: 8px 16px;
   border-radius: 999px;
   border: 1px solid var(--ui-glass-border);
   background: var(--ui-glass-tint, transparent), var(--ui-glass-bg, rgba(13, 17, 14, 0.8));
@@ -5180,6 +5440,124 @@ onBeforeUnmount(() => {
   white-space: nowrap;
   pointer-events: none;
   will-change: transform, opacity;
+  transition: bottom 180ms ease;
+}
+.dp-pull-indicator.has-multiselect-bar {
+  bottom: calc(128px + env(safe-area-inset-bottom, 0px));
+}
+.dp-album-hero {
+  position: absolute;
+  top: calc(var(--dp-top-h, 50px) + var(--dp-strip-h, 0px));
+  left: 0;
+  right: 0;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 14px;
+  box-sizing: border-box;
+  will-change: transform;
+}
+.dp-album-hero.is-scrolled-away {
+  pointer-events: none;
+}
+.dp-album-hero-title {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.24;
+  letter-spacing: -0.015em;
+  color: var(--ui-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+.dp-album-hero-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  min-height: 44px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.dp-album-hero-avatars {
+  display: inline-flex;
+  align-items: center;
+  padding-left: 6px;
+}
+.dp-album-hero-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-left: -6px;
+  border-radius: 999px;
+  border: 2px solid var(--ui-page, #0d110e);
+  background: var(--ui-glass-accent-bg, color-mix(in srgb, var(--ui-brand, #44cf6e) 22%, var(--ui-surface-solid)));
+  color: var(--ui-glass-accent-text, var(--ui-text));
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  flex: none;
+}
+.dp-album-hero-meta-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dp-album-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dp-album-hero-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 42px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ui-brand, #44cf6e);
+  color: var(--ui-on-brand, #0b140d);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+.dp-album-hero-share {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--ui-glass-border);
+  background: var(--ui-glass-btn-bg);
+  color: var(--ui-text);
+  cursor: pointer;
+  flex: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.dp-main.has-album-hero .dp-feed :deep(.pf-scroller) {
+  padding-top: calc(var(--dp-top-h, 50px) + var(--dp-strip-h, 0px) + var(--dp-album-hero-h, 136px));
 }
 .dp-pull-indicator.is-ready {
   border-color: var(--ui-glass-accent-border);
@@ -5697,12 +6075,54 @@ onBeforeUnmount(() => {
     flex: none;
   }
 
+  .dp-top.is-mobile-album-top .dp-top-left {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .dp-top.is-mobile-album-top .dp-top-center {
+    display: none;
+  }
+
+  .dp-top.is-mobile-album-top .dp-album-back-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+    margin-right: auto;
+    color: var(--ui-text);
+    flex: none;
+  }
+
+  .dp-top.is-mobile-album-top .dp-icon-pill[data-testid='aspect-toggle'] {
+    justify-content: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 999px;
+    color: var(--ui-text);
+  }
+
+  .dp-top.is-mobile-album-top :deep(.pvb-btn),
+  .dp-top.is-mobile-album-top :deep([data-s2-mobile-trigger]) {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+  }
+
   .dp-top.is-mobile-search-expanded .dp-top-left {
     flex: 1 1 100%;
     min-width: 0;
   }
 
   .dp-top.is-mobile-search-expanded .sb-expand-btn,
+  .dp-top.is-mobile-search-expanded .dp-album-back-btn,
   .dp-top.is-mobile-search-expanded .dp-crumb-pill,
   .dp-top.is-mobile-search-expanded .dp-album-members-pill,
   .dp-top.is-mobile-search-expanded .dp-top-center,
