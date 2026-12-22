@@ -1142,6 +1142,22 @@
 .dashboard-upload-status.is-error {
   color: var(--ui-danger);
 }
+.dashboard-upload-status.is-error {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.dashboard-upload-retry {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 2px 8px;
+  border: 1px solid var(--ui-border);
+  border-radius: 6px;
+  background: var(--ui-glass-btn-bg);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
 .dashboard-upload-panel-enter-active,
 .dashboard-upload-panel-leave-active {
   transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.2, 0, 0, 1);

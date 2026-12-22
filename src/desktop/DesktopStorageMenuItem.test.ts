@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { computed, defineComponent, h as vh, ref } from 'vue';
+import { computed, defineComponent, h as vh, onScopeDispose, ref } from 'vue';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ desktop: true, flag: true, push: vi.fn(), setMode: vi.fn(), refresh: vi.fn(), scCalls: vi.fn() }));
+const h = vi.hoisted(() => ({ desktop: true, flag: true, push: vi.fn(), setMode: vi.fn(), refresh: vi.fn(), scCalls: vi.fn(), consumers: 0, starts: 0 }));
 const node = vi.hoisted(() => ({ current: null as any }));
 const store = vi.hoisted(() => ({ rows: null as any, places: null as any }));
 
@@ -18,7 +18,11 @@ vi.mock('../storage-control/useStorageControl', async (orig) => {
   const actual = await orig<typeof import('../storage-control/useStorageControl')>();
   return {
     ...actual,
-    useStorageControl: () => (h.scCalls(), {
+    useStorageControl: () => (h.scCalls(), (() => {
+      // as the real hook: the shared runtime starts with its first consumer and stops with its last
+      if (++h.consumers === 1) h.starts += 1;
+      onScopeDispose(() => { h.consumers -= 1; });
+    })(), {
       rows: computed(() => store.rows.value),
       places: computed(() => store.places.value),
       quota: ref(null), loading: ref(false), error: ref(null),
@@ -422,6 +426,41 @@ describe('DesktopStorageMenuItem', () => {
       await flushPromises();
       expect(w.find('[data-sc-confirm]').exists()).toBe(false);
       expect(h.setMode).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('how long the storage data is kept', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it('two openings within 30 s start it once; 60 s after the last one it is dropped', async () => {
+      h.consumers = 0;
+      h.starts = 0;
+      const first = await mountItem(folder(), false);
+      vi.useFakeTimers();
+      first.w.unmount();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(h.consumers).toBe(1);
+      vi.useRealTimers();
+      const second = await mountItem(folder(), false);
+      expect(h.starts).toBe(1);
+      vi.useFakeTimers();
+      second.w.unmount();
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(h.consumers).toBe(1);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(h.consumers).toBe(0);
+      expect(h.starts).toBe(1);
+    });
+
+    it('is not dropped while a menu stays open longer than that', async () => {
+      h.consumers = 0;
+      const open = await mountItem(folder(), false);
+      vi.useFakeTimers();
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(h.consumers).toBeGreaterThan(0);
+      open.w.unmount();
+      await vi.advanceTimersByTimeAsync(61_000);
+      expect(h.consumers).toBe(0);
     });
   });
 

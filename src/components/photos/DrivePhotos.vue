@@ -893,6 +893,7 @@ import {
 } from '@lucide/vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { getCurrentUser, resourceFolders, type ResourceFolderSummary } from '../../api/client';
+import { hubRefusalMessage } from '../../api/hub-errors';
 import { downloadDriveFile, driveApi, resolveDownloadUrl } from '../../api/drive';
 import {
   isPhotosMock,
@@ -3514,8 +3515,8 @@ async function ctxAddToAlbum(albId: string): Promise<void> {
     feedRef.value?.refreshAlbums?.();
     if (!isYandexMode.value) void feedRef.value?.refresh();
     panelEpoch.value++;
-  } catch {
-    toast.show(t('photosAlbumAddFailedToast'), 'error');
+  } catch (err) {
+    toast.show(hubRefusalMessage(err) ?? t('photosAlbumAddFailedToast'), 'error');
   }
 }
 
@@ -3543,8 +3544,8 @@ async function createAlbumAndAddMixedIds(ids: string[]): Promise<void> {
     feedRef.value?.refreshAlbums?.();
     if (!isYandexMode.value) void feedRef.value?.refresh();
     panelEpoch.value++;
-  } catch {
-    toast.show(t('photosAlbumAddFailedToast'), 'error');
+  } catch (err) {
+    toast.show(hubRefusalMessage(err) ?? t('photosAlbumAddFailedToast'), 'error');
   }
 }
 

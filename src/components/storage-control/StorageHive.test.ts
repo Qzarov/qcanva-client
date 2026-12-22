@@ -468,3 +468,16 @@ describe('StorageHive', () => {
     });
   });
 });
+
+describe('download source', () => {
+  const downloading = (activeFiles: number, fromHub: number) => sp('pc2', 'Tower', {
+    device: { id: 'pc2', syncStatusAt: new Date().toISOString(), syncStatus: { state: 'syncing', download: { activeFiles, fromHub, fromPeers: 0 } } } as never,
+  });
+
+  it('is one line in the cell of the downloading device and nowhere else', () => {
+    useI18n().setLocale('ru');
+    const w = mountHive({ places: [...places, downloading(2, 2)] });
+    expect(w.get('[data-hive-cell="pc2"] [data-cell-download]').text()).toBe('Скачивается · 2 файла · с Q Hub');
+    expect(w.findAll('[data-cell-download]')).toHaveLength(1);
+  });
+});

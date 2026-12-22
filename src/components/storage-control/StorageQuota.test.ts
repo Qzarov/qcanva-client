@@ -40,3 +40,14 @@ describe('quota lines in Q Control', () => {
     w.unmount();
   });
 });
+
+describe('DevicePopover download source', () => {
+  it('shows the line for a downloading device', () => {
+    useI18n().setLocale('ru');
+    const place = { id: 'pc', kind: 'pc', name: 'PC', online: true, materializedBytes: null, progress: null,
+      device: { syncStatusAt: new Date().toISOString(), syncStatus: { state: 'syncing', download: { activeFiles: 1, fromHub: 1, fromPeers: 0 } } } } as never;
+    const p = mount(DevicePopover, { props: { place, quota: null, places: [place] } });
+    expect(p.get('[data-dp-download]').text()).toBe('Скачивается · 1 файл · с Q Hub');
+    p.unmount();
+  });
+});

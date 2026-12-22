@@ -6,6 +6,7 @@ import { HUB_PLACE_ID, hubRuleInherited, nestedDiffers, type StorageRow } from '
 import type { StoragePlace, StorageQuota } from '../../storage-control/useStorageControl';
 import { quotaTotalText, quotaUsedText } from '../../storage-control/quotaText';
 import { formatBytes } from '../../utils/deviceStatus';
+import { downloadLines } from '../../storage-control/downloadSource';
 import { placeStateLabel } from './labels';
 
 const props = defineProps<{
@@ -27,7 +28,7 @@ const emit = defineEmits<{
   device: [payload: { placeId: string }];
 }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 const esc = (s: string): string => (typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(s) : s.replace(/["\\]/g, '\\$&'));
 
@@ -103,6 +104,7 @@ function folderLabel(key: 'qcExpandFolder' | 'qcCollapseFolder', row: StorageRow
   return t(key).replace('{folder}', rowName(row));
 }
 
+const downloads = computed(() => downloadLines(props.places, t, locale.value));
 const gridStyle = computed(() => ({ '--cols': String(props.places.length) }));
 
 function rowName(row: StorageRow): string {
@@ -293,6 +295,7 @@ deviceButton: (placeId: string) =>
               <small v-if="quotaTotalText(quota, t, formatBytes)" data-quota-total>{{ quotaTotalText(quota, t, formatBytes) }}</small>
             </template>
             <small v-else :class="p.online ? 'on' : 'off'">{{ p.online ? t('qcOnlineShort') : t('qcOfflineShort') }}</small>
+            <small v-if="downloads[p.id]" data-device-download>{{ downloads[p.id] }}</small>
           </button>
         </div>
       </div>

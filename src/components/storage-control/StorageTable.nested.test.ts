@@ -2,6 +2,7 @@
 
 import { mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { useI18n } from '../../composables/useI18n';
 import StorageTable from './StorageTable.vue';
 import type { Place, StorageRow } from '../../storage-control/model';
 import type { StoragePlace } from '../../storage-control/useStorageControl';
@@ -110,6 +111,17 @@ describe('StorageTable nested rows', () => {
     const w = mountTable('folder:c');
     await new Promise((r) => setTimeout(r, 0));
     expect(w.find('[data-row="folder:c"]').exists()).toBe(true);
+    w.unmount();
+  });
+});
+
+describe('download source', () => {
+  it('is written under the downloading device in the column head', () => {
+    useI18n().setLocale('ru');
+    const tower = { ...places[1]!, id: 'pc2', name: 'Tower', isThisDevice: false, device: { id: 'pc2', syncStatusAt: new Date().toISOString(), syncStatus: { state: 'syncing', download: { activeFiles: 1, fromHub: 0, fromPeers: 0 } } } } as unknown as StoragePlace;
+    const w = mount(StorageTable, { props: { rows, places: [...places, tower], quota: null, thisId: 'pc' } });
+    expect(w.get('[data-device-btn="pc2"] [data-device-download]').text()).toBe('Скачивается · 1 файл');
+    expect(w.findAll('[data-device-download]')).toHaveLength(1);
     w.unmount();
   });
 });

@@ -701,7 +701,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
       data-sc-popover
       :style="popStyle"
     >
-      <DevicePopover v-if="pop.kind === 'device'" :place="popPlace" :quota="sc.quota.value" />
+      <DevicePopover v-if="pop.kind === 'device'" :place="popPlace" :places="sc.places.value" :quota="sc.quota.value" />
       <template v-else-if="hubSwitchRow">
       <HubRuleSwitch
         :row="hubSwitchRow"

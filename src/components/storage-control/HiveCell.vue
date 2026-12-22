@@ -25,6 +25,8 @@ const props = defineProps<{
   rejecting: boolean;
   /** Short line under the name. */
   sub: string;
+  /** «Downloading · N files · from …», when this device is downloading now. */
+  download?: string;
   /** The hub reports `features.rules`: a folder's chip in the Q Hub cell is a button that opens the switch. */
   hubRules?: boolean;
 }>();
@@ -109,6 +111,7 @@ function enter(e: PointerEvent, rowId: string) {
         <span class="nhn">{{ place.name }}</span>
       </button>
       <small class="sub" :class="{ off: !online && !isThis }" data-cell-sub>{{ sub }}</small>
+      <small v-if="download" class="sub dl" :title="download" data-cell-download>{{ download }}</small>
       <small v-if="isThis" class="sub this" data-cell-this>{{ t('qcThisDevice') }}</small>
       <div class="held">
         <template v-for="r in shown" :key="r.id">
@@ -164,6 +167,7 @@ function enter(e: PointerEvent, rowId: string) {
 .nh:hover { background: var(--ui-glass-btn-bg); }
 .sub { max-width: 64%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--ui-text-muted); margin-top: -4px; font-variant-numeric: tabular-nums; }
 .sub.this { margin-top: -6px; }
+.sub.dl { margin-top: -4px; max-width: 72%; white-space: normal; line-height: 1.25; }
 .sub.off { color: var(--ui-warning-foreground, var(--ui-warning)); }
 /* The chips live in the area a hexagon can hold: about 64 % of its width. */
 .held { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: 62%; }

@@ -433,6 +433,8 @@ import {
   Trash2,
 } from '@lucide/vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { hubRefusalMessage } from '../../api/hub-errors';
+import { useToast } from '../../composables/useToast';
 import { downloadDriveFile, driveApi, formatFileSize, resolveDownloadUrl, withInlineParam } from '../../api/drive';
 import { isPhotosMock, renditionUrl, type Album } from '../../api/photos';
 import { spacesApi } from '../../api/spaces';
@@ -897,7 +899,9 @@ async function toggleViewerAlbum(albumId: string): Promise<void> {
     }
     emit('albums-changed', { fileId, albumIds: nextIds });
     emit('panel-changed', { fileId, albumIds: nextIds });
-  } catch {
+  } catch (err) {
+    const refusal = hubRefusalMessage(err);
+    if (refusal) viewerToast.show(refusal, 'error');
     // Roll back on error
     currentAlbumIds.value = wasMember
       ? (currentAlbumIds.value.includes(albumId) ? currentAlbumIds.value : [...currentAlbumIds.value, albumId])
@@ -930,6 +934,8 @@ function onNewAlbumInputKeydown(event: KeyboardEvent): void {
   }
 }
 
+const viewerToast = useToast();
+
 async function submitNewViewerAlbum(): Promise<void> {
   const name = newAlbumName.value.trim();
   if (!name || albumMenuCreating.value) return;
@@ -958,7 +964,9 @@ async function submitNewViewerAlbum(): Promise<void> {
     }
     emit('albums-changed', { fileId, albumIds: nextIds });
     emit('panel-changed', { fileId, albumIds: nextIds });
-  } catch {
+  } catch (err) {
+    const refusal = hubRefusalMessage(err);
+    if (refusal) viewerToast.show(refusal, 'error');
     // Keep input open so user can retry or cancel
   } finally {
     albumMenuCreating.value = false;

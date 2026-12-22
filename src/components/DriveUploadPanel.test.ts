@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import DriveUploadPanel, { type DriveUploadItem } from './DriveUploadPanel.vue';
 import { useI18n } from '../composables/useI18n';
@@ -28,5 +28,19 @@ describe('DriveUploadPanel', () => {
     const wrapper = mount(DriveUploadPanel, { props: { uploads: [{ ...uploads[1]! }] } });
     await wrapper.get('[data-upload-hide]').trigger('click');
     expect(wrapper.emitted('hide')).toHaveLength(1);
+  });
+});
+
+describe('DriveUploadPanel retry', () => {
+  it('offers a retry only for a failed file that can be retried', async () => {
+    useI18n().setLocale('en');
+    const retry = vi.fn();
+    const wrapper = mount(DriveUploadPanel, { props: { uploads: [
+      { ...uploads[0]!, status: 'error' as const, errorMessage: 'busy', retry },
+      { ...uploads[1]!, status: 'error' as const, errorMessage: 'no' },
+    ] } });
+    expect(wrapper.find('[data-upload-retry="up-2"]').exists()).toBe(false);
+    await wrapper.get('[data-upload-retry="up-1"]').trigger('click');
+    expect(retry).toHaveBeenCalledTimes(1);
   });
 });

@@ -5,6 +5,7 @@
  * `FolderPickerDialog` from the state returned here.
  */
 import { ref, type Ref } from 'vue';
+import { hubRefusalMessage } from '../../api/hub-errors';
 import { driveApi } from '../../api/drive';
 import { isPhotosMock, photosApi, photosMockDrive, type Album } from '../../api/photos';
 import { spacesApi, type SpaceSummary } from '../../api/spaces';
@@ -84,6 +85,8 @@ export const MOVE_CONCURRENCY = 6;
 export interface MoveResult {
   moved: string[];
   failed: string[];
+  /** Why the hub refused, when a folder rule was the reason for a failure. */
+  refusal?: string;
 }
 
 /** Moves every file; one failure never stops the others. Results keep the input order. */
@@ -94,6 +97,7 @@ export async function moveFilesToFolder(
 ): Promise<MoveResult> {
   const ok: boolean[] = new Array(fileIds.length).fill(false);
   let next = 0;
+  let refusal: string | null = null;
   const worker = async (): Promise<void> => {
     while (next < fileIds.length) {
       const i = next;
@@ -103,8 +107,9 @@ export async function moveFilesToFolder(
         if (mockDrive) await mockDrive.moveFile(fileIds[i] as string, folderId);
         else await driveApi.moveFile(fileIds[i] as string, folderId);
         ok[i] = true;
-      } catch {
+      } catch (err) {
         ok[i] = false;
+        refusal ??= hubRefusalMessage(err);
       }
     }
   };
@@ -112,6 +117,7 @@ export async function moveFilesToFolder(
   return {
     moved: fileIds.filter((_, i) => ok[i]),
     failed: fileIds.filter((_, i) => !ok[i]),
+    ...(refusal ? { refusal } : {}),
   };
 }
 
@@ -225,7 +231,7 @@ export function usePhotoSelectionActions(opts: PhotoSelectionActionsOptions): Ph
     }
     busy.value = true;
     try {
-      const { moved, failed } = await moveFilesToFolder(ids, folder.id);
+      const { moved, failed, refusal } = await moveFilesToFolder(ids, folder.id);
       // Moved photos (and those that were there already) leave the selection; failed ones stay.
       const done = [...moved, ...already];
       if (done.length > 0) opts.deselect(done);
@@ -233,12 +239,10 @@ export function usePhotoSelectionActions(opts: PhotoSelectionActionsOptions): Ph
       if (failed.length === 0) {
         toast.show(fmt('photosMovedToast', { n: moved.length, folder: folder.name }), 'success');
       } else if (moved.length === 0) {
-        toast.show(fmt('photosMoveFailedToast', { failed: failed.length }), 'error');
+        toast.show(refusal ?? fmt('photosMoveFailedToast', { failed: failed.length }), 'error');
       } else {
-        toast.show(
-          fmt('photosMovedPartialToast', { n: moved.length, folder: folder.name, failed: failed.length }),
-          'error',
-        );
+        const partial = fmt('photosMovedPartialToast', { n: moved.length, folder: folder.name, failed: failed.length });
+        toast.show(refusal ? `${partial} ${refusal}` : partial, 'error');
       }
     } finally {
       busy.value = false;
@@ -254,8 +258,8 @@ export function usePhotoSelectionActions(opts: PhotoSelectionActionsOptions): Ph
     let added: number;
     try {
       added = await addGalleryAlbumItems(albumId, ids);
-    } catch {
-      toast.show(t('photosAlbumAddFailedToast'), 'error');
+    } catch (err) {
+      toast.show(hubRefusalMessage(err) ?? t('photosAlbumAddFailedToast'), 'error');
       return;
     }
     if (added <= 0) {

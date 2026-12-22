@@ -16,6 +16,8 @@ export interface ActivityTask {
   updatedAt: number;
   cancellable: boolean;
   cancel?: () => void;
+  /** Set on a failed task that can be started again by hand. */
+  retry?: () => void;
   /** Optional relative weight (e.g. file size in bytes) for aggregate progress. */
   weight?: number;
   /** Optional key to update a single recurring/stateful task in place. */
@@ -163,11 +165,12 @@ function completeTask(id: string, detail?: string): void {
   syncWaveState();
 }
 
-function failTask(id: string, detail?: string): void {
+function failTask(id: string, detail?: string, retry?: () => void): void {
   const task = findTask(id);
   if (!task || task.status !== 'running') return;
   task.status = 'error';
   if (detail !== undefined) task.detail = detail;
+  task.retry = retry;
   task.cancellable = false;
   task.cancel = undefined;
   task.updatedAt = Date.now();

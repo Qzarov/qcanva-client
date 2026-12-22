@@ -163,7 +163,7 @@ export interface DriveDeviceSyncStatus {
   download?: DriveDownloadSource | null;
 }
 
-// P5b: from spec 6.7; regenerate from hub openapi in Task 24
+// P5b: from spec 6.7; regenerate from hub openapi once the hub's P5b schema is merged
 export interface DriveDownloadSource {
   activeFiles: number;
   fromHub: number;
@@ -305,7 +305,7 @@ type StorageMapBase = Override<
   }
 >;
 
-// P5b: `folders` gets the hub-rule fields and the map gets `features` (shape per hub docs/api/hub-rules.md); the generated schema has them after Task 24
+// P5b: `folders` gets the hub-rule fields and the map gets `features` (shape per hub docs/api/hub-rules.md); the generated schema has them once the hub's P5b schema is merged
 export type DriveStorageMap = Omit<StorageMapBase, 'folders'> & {
   folders: Array<DriveStorageMapFolder & DriveStorageMapFolderHubFields>;
   features?: DriveHubFeatures;
@@ -343,7 +343,7 @@ export interface DriveHubRulePreviewParams {
   allowSingleCopy?: boolean;
 }
 
-// P5b: from spec 6.4; regenerate from hub openapi in Task 24
+// P5b: from spec 6.4; regenerate from hub openapi once the hub's P5b schema is merged
 export interface DriveLogoutImpactSample {
   fileId: string;
   name: string;
@@ -354,14 +354,14 @@ export interface DriveLogoutImpactSample {
   sizeBytes?: number;
 }
 
-// P5b: from spec 6.4; regenerate from hub openapi in Task 24
+// P5b: from spec 6.4; regenerate from hub openapi once the hub's P5b schema is merged
 export interface DriveLogoutImpactGroup {
   files: number;
   bytes: number;
   sample: DriveLogoutImpactSample[];
 }
 
-// P5b: from spec 6.4; regenerate from hub openapi in Task 24
+// P5b: from spec 6.4; regenerate from hub openapi once the hub's P5b schema is merged
 export interface DriveLogoutImpact {
   nodeId: string;
   belowRequired: DriveLogoutImpactGroup;
@@ -370,10 +370,10 @@ export interface DriveLogoutImpact {
 }
 
 /** A place in a move: the hub or a device. */
-// P5b: from spec 6.5; regenerate from hub openapi in Task 24
+// P5b: from spec 6.5; regenerate from hub openapi once the hub's P5b schema is merged
 export type DriveMovePlace = { kind: 'hub' } | { kind: 'device'; nodeId: string };
 
-// P5b: from spec 6.5; regenerate from hub openapi in Task 24
+// P5b: from spec 6.5; regenerate from hub openapi once the hub's P5b schema is merged
 export interface CreateMoveBody {
   folderId: string;
   from: DriveMovePlace;
@@ -381,10 +381,10 @@ export interface CreateMoveBody {
   allowSingleCopy?: boolean;
 }
 
-// P5b: from spec 6.5; regenerate from hub openapi in Task 24
+// P5b: from spec 6.5; regenerate from hub openapi once the hub's P5b schema is merged
 export type DriveMoveState = 'copying' | 'verified' | 'releasing' | 'done' | 'failed' | 'cancelled';
 
-// P5b: from spec 6.5; regenerate from hub openapi in Task 24
+// P5b: from spec 6.5; regenerate from hub openapi once the hub's P5b schema is merged
 export interface DriveMove {
   id: string;
   state: DriveMoveState;
@@ -406,7 +406,7 @@ export interface DriveMove {
   finishedAt?: string | null;
 }
 
-// P5b: from spec 6.8; regenerate from hub openapi in Task 24
+// P5b: from spec 6.8; regenerate from hub openapi once the hub's P5b schema is merged
 export interface DriveFreeUpReceiver {
   nodeId: string;
   name: string;
@@ -415,7 +415,7 @@ export interface DriveFreeUpReceiver {
   freeBytes: number | null;
 }
 
-// P5b: from spec 6.8; regenerate from hub openapi in Task 24
+// P5b: from spec 6.8; regenerate from hub openapi once the hub's P5b schema is merged
 export interface DriveFreeUpPreview {
   files: number;
   bytes: number;

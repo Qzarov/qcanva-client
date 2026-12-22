@@ -56,6 +56,13 @@
           </template>
           <span v-else-if="u.status === 'done'" class="dashboard-upload-status is-done"><Check :size="14" aria-hidden="true" />{{ t('driveUploadDone') }}</span>
           <span v-else-if="u.status === 'error'" class="dashboard-upload-status is-error" :title="u.errorMessage" data-upload-error>{{ u.errorMessage }}</span>
+          <button
+            v-if="u.status === 'error' && u.retry"
+            type="button"
+            class="dashboard-upload-retry"
+            :data-upload-retry="u.name"
+            @click="u.retry()"
+          >{{ t('retry') }}</button>
           <span v-else class="dashboard-upload-status">{{ t('driveUploadStatusCancelled') }}</span>
         </div>
       </li>
@@ -79,6 +86,8 @@ export type DashboardUpload = {
   progress: number;
   status: 'uploading' | 'done' | 'error' | 'cancelled';
   errorMessage?: string;
+  /** Set on a failed file that is worth sending again by hand. */
+  retry?: () => void;
 };
 
 const props = defineProps<{ uploads: readonly DashboardUpload[]; summary: UploadSummary }>();

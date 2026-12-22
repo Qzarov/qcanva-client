@@ -61,8 +61,33 @@ function setConfirm(c: FlowConfirm | null): void {
   )) ?? null;
 }
 
+/** How long the data stays after the last menu closed: the next right click must not load it all again. */
+const MENU_LINGER_MS = 60_000;
+let openMenus = 0;
+let linger: ReturnType<typeof setTimeout> | null = null;
+
+function clearLinger(): void {
+  if (linger !== null) clearTimeout(linger);
+  linger = null;
+}
+
+/** A menu with the storage item is open. The returned function is its closing. */
+export function keepStorageForMenu(): () => void {
+  openMenus += 1;
+  clearLinger();
+  holdStorage();
+  return () => {
+    openMenus = Math.max(0, openMenus - 1);
+    if (openMenus > 0) return;
+    linger = setTimeout(() => {
+      linger = null;
+      releaseHold();
+    }, MENU_LINGER_MS);
+  };
+}
+
 function releaseHold(): void {
-  if (confirm.value || busy.value) return;
+  if (confirm.value || busy.value || openMenus > 0 || linger !== null) return;
   stopRowWatch?.();
   stopRowWatch = null;
   holdScope?.stop();
@@ -169,6 +194,8 @@ export function useStorageFlow() {
 }
 
 export function __resetStorageFlowForTests(): void {
+  clearLinger();
+  openMenus = 0;
   stopRowWatch?.();
   stopRowWatch = null;
   confirm.value = null;

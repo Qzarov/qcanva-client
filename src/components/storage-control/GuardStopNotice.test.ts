@@ -74,6 +74,16 @@ describe('GuardStopNotice', () => {
     expect(w.text()).toContain('Подключите диск с папкой');
   });
 
+  it('root_empty not restorable: the one action checks again and opens nothing', async () => {
+    const w = mountNotice({ id: 'p1', code: 'root_empty', restorable: false });
+    expect(acts(w)).toEqual(['recheck']);
+    expect(w.get('[data-act="recheck"]').text()).toBe('Проверить снова');
+    await w.get('[data-act="recheck"]').trigger('click');
+    await flushPromises();
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(mocks.openFolder).not.toHaveBeenCalled();
+  });
+
   it('folder_missing and local_files_changed use their own texts', () => {
     const f = mountNotice({ id: 'p1', code: 'folder_missing', restorable: true, files: 30, of: 30 });
     expect(f.text()).toContain('Пропала целая папка');

@@ -20,6 +20,7 @@ import { HUB_PLACE_ID, type StorageRow } from '../../storage-control/model';
 import type { StoragePlace, StorageQuota } from '../../storage-control/useStorageControl';
 import { quotaUsedText } from '../../storage-control/quotaText';
 import { formatBytes } from '../../utils/deviceStatus';
+import { downloadLines } from '../../storage-control/downloadSource';
 import HiveCell from './HiveCell.vue';
 import { dropRejectionText } from './labels';
 
@@ -44,7 +45,7 @@ const emit = defineEmits<{
   device: [payload: { placeId: string }];
 }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 const root = ref<HTMLElement | null>(null);
 const width = ref(0);
@@ -86,6 +87,7 @@ const shareByPlace = computed(() => {
   return out;
 });
 
+const downloads = computed(() => downloadLines(props.places, t, locale.value));
 function rowTitle(r: StorageRow): string {
   return r.kind === 'root_files' ? t('cupRootFiles') : r.name;
 }
@@ -428,6 +430,7 @@ defineExpose({
         :hot="drag.overOk.value === p.id"
         :rejecting="drag.overNo.value === p.id"
         :sub="subOf(p)"
+        :download="downloads[p.id]"
         :hub-rules="hubRules === true"
         @device="emit('device', { placeId: p.id })"
         @chip-down="(e, rowId) => drag.onPointerDown(e, rowId, p.id)"
