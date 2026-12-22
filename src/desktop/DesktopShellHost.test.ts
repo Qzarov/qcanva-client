@@ -112,7 +112,7 @@ describe('DesktopShellHost', () => {
     node.current.state.value = 'guard_stop';
     const w = mountHost();
     const strip = w.get('[data-desktop-guard-strip]');
-    expect(strip.text()).toContain('остановлена, чтобы защитить файлы');
+    expect(strip.text()).toContain('Синхронизация остановлена для защиты файлов');
     await strip.get('[data-desktop-open-qc]').trigger('click');
     expect(h.push).toHaveBeenCalledWith({ path: '/settings', query: { section: 'devices' } });
   });
@@ -144,6 +144,24 @@ describe('DesktopShellHost', () => {
     expect(/<style>\s*[^<]*html\[data-desktop-strip\]/.test(src)).toBe(true);
   });
 
+  it('narrow strips stay short: bold title, long text only from 720 px, title clamped to two lines, buttons on their own row', async () => {
+    const fs = await import('node:fs');
+    const src = fs.readFileSync(`${process.cwd()}/src/desktop/DesktopShellHost.vue`, 'utf8');
+    expect(src).toMatch(/\.strip-more\s*\{\s*display:\s*none/);
+    expect(src).toMatch(/@media \(min-width: 720px\)\s*\{\s*\.strip-more\s*\{\s*display:\s*inline/);
+    const narrow = /@media \(max-width: 719px\)\s*\{([^@]*)\}\s*@media/.exec(src)![1]!;
+    expect(narrow).toMatch(/\.strip-t\s*\{[^}]*flex:\s*1 1 calc\(100% - \d+px\)/);
+    expect(narrow).toMatch(/-webkit-line-clamp:\s*2/);
+    // the long explanation is a separate span, the title stays bold
+    node.current.ownership.value = 'other';
+    const w = mountHost();
+    await flushPromises();
+    const strip = w.get('[data-desktop-other-account]');
+    expect(strip.get('.strip-h').text()).toBe('Компьютер подключён к другому аккаунту');
+    expect(strip.get('[data-strip-more]').text()).toContain('Что делать дальше, решите в Q Control');
+    expect(strip.get('.strip-h').text()).not.toContain('Служба');
+  });
+
   it('shows no strip for other states, and none on a sign-in page', async () => {
     node.current.state.value = 'synced';
     expect(mountHost().find('[data-desktop-guard-strip]').exists()).toBe(false);
@@ -157,7 +175,7 @@ describe('DesktopShellHost', () => {
     node.current.ownership.value = 'other';
     const w = mountHost();
     const q = w.get('[data-desktop-other-account]');
-    expect(q.text()).toContain('подключён к другой учётной записи');
+    expect(q.text()).toContain('подключён к другому аккаунту');
     expect(q.findAll('button').map((b) => b.text())).toEqual(['Открыть Q Control', 'Не сейчас']);
     await q.get('[data-desktop-open-qc]').trigger('click');
     expect(h.push).toHaveBeenCalledWith({ path: '/settings', query: { section: 'devices' } });

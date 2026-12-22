@@ -118,13 +118,13 @@ function openQControl() {
   <template v-if="desktop">
     <div v-if="showGuardStrip" class="strip" role="status" data-desktop-guard-strip data-desktop-strip-el>
       <TriangleAlert :size="16" aria-hidden="true" />
-      <span class="strip-t">{{ t('dskGuardStrip') }}</span>
+      <span class="strip-t"><b class="strip-h">{{ t('dskGuardStrip') }}</b></span>
       <button type="button" class="strip-b" data-desktop-open-qc @click="openQControl">{{ t('dskOpenQc') }}</button>
     </div>
 
     <div v-if="showOtherAccount" class="strip other" role="status" data-desktop-other-account data-desktop-strip-el>
       <TriangleAlert :size="16" aria-hidden="true" />
-      <span class="strip-t"><b>{{ t('dskOtherTitle') }}.</b> {{ t('dskOtherText') }}</span>
+      <span class="strip-t"><b class="strip-h">{{ t('dskOtherTitle') }}</b><span class="strip-more" data-strip-more> {{ t('dskOtherText') }}</span></span>
       <button type="button" class="strip-b" data-desktop-open-qc @click="openQControl">{{ t('dskOpenQc') }}</button>
       <button type="button" class="strip-b" data-desktop-other-dismiss @click="otherDismissed = true">{{ t('dskNotNow') }}</button>
     </div>
@@ -165,6 +165,16 @@ function openQControl() {
 }
 .strip svg { flex: none; color: var(--ui-danger-foreground); }
 .strip-t { flex: 1; min-width: 0; }
+.strip-h { font-weight: 650; }
+/* Narrow screens: a short strip. The title is at most two lines, the buttons sit on a row below, the long
+   explanation lives in Q Control. */
+.strip-more { display: none; }
+@media (max-width: 719px) {
+  .strip-t { flex: 1 1 calc(100% - 28px); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+}
+@media (min-width: 720px) {
+  .strip-more { display: inline; }
+}
 .strip-b { flex: none; min-height: 32px; padding: 4px 12px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--ui-border); background: var(--ui-glass-btn-bg, var(--ui-surface-subtle)); color: var(--ui-text); font: inherit; font-size: 13px; cursor: pointer; }
 .strip-b:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
 </style>
