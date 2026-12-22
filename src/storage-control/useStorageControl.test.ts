@@ -230,6 +230,20 @@ describe('useStorageControl', () => {
     return { scope: s, ctrl: s.run(() => useStorageControl())! };
   }
 
+  it('signed-out devices are neither places nor counted toward the 7-place limit', async () => {
+    const list = [
+      ...Array.from({ length: 6 }, (_, i) => makeDevice({ id: `a${i}`, name: `A${i}` })),
+      makeDevice({ id: 'gone', name: 'Gone', syncStatus: { state: 'logged_out' } }),
+      { ...makeDevice({ id: 'gone2', name: 'Gone2' }), state: 'logged_out' } as unknown as DriveDevice,
+    ];
+    mocks.listDevices.mockResolvedValue(list);
+    const { ctrl } = mountControl();
+    await flushMicrotasks();
+    expect(ctrl.places.value.map((p) => p.id)).toEqual(['hub', 'a0', 'a1', 'a2', 'a3', 'a4', 'a5']);
+    expect(ctrl.places.value).toHaveLength(7);
+    expect(ctrl.rows.value.every((r) => !('gone' in r.places) && !('gone2' in r.places))).toBe(true);
+  });
+
   it('loads devices, policies, storage-map and quota; hides quota when plan has no limit', async () => {
     const { ctrl } = mountControl();
     await flushMicrotasks();

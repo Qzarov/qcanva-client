@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { Folder, Images, Plus, Server } from '@lucide/vue';
 import { RouterLink } from 'vue-router';
 import type { LocalNodeOwnership } from '../../desktop/types';
@@ -42,8 +42,10 @@ let resizeObs: ResizeObserver | null = null;
 function measure() {
   width.value = root.value?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 0);
 }
+watch(width, () => { void layoutTray(); });
 onMounted(() => {
   measure();
+  void layoutTray();
   if (typeof ResizeObserver !== 'undefined' && root.value) {
     resizeObs = new ResizeObserver(measure);
     resizeObs.observe(root.value);
@@ -74,8 +76,9 @@ function rowTitle(r: StorageRow): string {
 }
 function subOf(p: StoragePlace): string {
   if (p.id === props.thisId || p.isThisDevice) {
-    if (p.paused) return `${t('qcThisDevice')}, ${t('qcHivePaused').toLowerCase()}`;
-    return p.online ? t('qcThisDevice') : `${t('qcThisDevice')}, ${t('qcHiveOffline').toLowerCase()}`;
+    // In words: «На связи» / «На паузе» / «Не на связи»; «Это устройство» is the cell's second line.
+    if (p.paused) return t('qcHivePaused');
+    return p.online ? t('qcOnlineShort') : t('qcOfflineShort');
   }
   if (p.id === HUB_PLACE_ID) {
     return props.quota
@@ -92,6 +95,47 @@ const trayRows = computed(() => {
   const q = query.value.trim().toLowerCase();
   return q ? props.rows.filter((r) => rowTitle(r).toLowerCase().includes(q)) : props.rows;
 });
+/* At most two rows of tokens; the rest is behind «ещё N» (the full list has the search). */
+const TRAY_ROWS = 2;
+const trayEl = ref<HTMLElement | null>(null);
+/** How many tokens are drawn; null while measuring or when everything fits in two rows. */
+const trayLimit = ref<number | null>(null);
+const shownTray = computed(() => (trayLimit.value === null ? props.rows : props.rows.slice(0, trayLimit.value)));
+const trayHidden = computed(() => (trayLimit.value === null ? 0 : props.rows.length - trayLimit.value));
+let trayGen = 0;
+async function layoutTray() {
+  const gen = ++trayGen;
+  trayLimit.value = null;
+  await nextTick();
+  const el = trayEl.value;
+  if (!el || gen !== trayGen) return;
+  const items = Array.from(el.querySelectorAll<HTMLElement>('[data-tray-token]'));
+  const tops: number[] = [];
+  let fit = 0;
+  for (const it of items) {
+    const top = it.offsetTop;
+    if (!tops.includes(top)) {
+      if (tops.length === TRAY_ROWS) break;
+      tops.push(top);
+    }
+    fit += 1;
+  }
+  if (fit >= items.length) return;
+  const lastTop = tops[tops.length - 1]!;
+  // «ещё N» is a token too: give up tokens until it also sits in the second row.
+  let k = fit;
+  while (k > 0) {
+    trayLimit.value = k;
+    await nextTick();
+    if (gen !== trayGen) return;
+    const more = trayEl.value?.querySelector<HTMLElement>('[data-tray-more]');
+    if (!more || more.offsetTop <= lastTop) return;
+    k -= 1;
+  }
+  trayLimit.value = 0;
+}
+watch(() => props.rows.map((r) => r.id).join('|'), () => { void layoutTray(); }, { flush: 'post' });
+
 const hl = ref<string | null>(null);
 function hover(rowId: string | null) {
   hl.value = rowId;
@@ -149,6 +193,7 @@ function afterDragClick(): boolean {
 /* ---------- menus: «Хранить на …» and the full list of a cell ---------- */
 type Layer =
   | { kind: 'store'; rowId: string; from: string | null; trigger: HTMLElement | null; style: Record<string, string> }
+  | { kind: 'tray'; trigger: HTMLElement | null; style: Record<string, string> }
   | { kind: 'more'; placeId: string; trigger: HTMLElement | null; style: Record<string, string> };
 const layer = ref<Layer | null>(null);
 const layerEl = ref<HTMLElement | null>(null);
@@ -175,6 +220,18 @@ function closeLayer(restoreFocus: boolean) {
 function openStore(rowId: string, from: string | null, e: Event) {
   const trigger = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
   void openLayer({ kind: 'store', rowId, from, trigger, style: styleFor(trigger) });
+}
+function openTrayAll(e: Event) {
+  const trigger = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
+  query.value = '';
+  void openLayer({ kind: 'tray', trigger, style: styleFor(trigger) });
+}
+function chooseTray(rowId: string) {
+  const l = layer.value;
+  if (!l || l.kind !== 'tray') return;
+  const trigger = l.trigger;
+  closeLayer(false);
+  void openLayer({ kind: 'store', rowId, from: null, trigger, style: styleFor(trigger) });
 }
 function onTrayClick(e: MouseEvent, rowId: string) {
   if (afterDragClick()) return;
@@ -289,18 +346,9 @@ defineExpose({
 
   <div v-else ref="root" class="hv" data-storage-hive role="region" :aria-label="t('qcHiveAria')">
     <div class="tray-wrap">
-      <input
-        v-if="showSearch"
-        v-model="query"
-        type="search"
-        class="search"
-        :placeholder="t('qcTraySearch')"
-        :aria-label="t('qcTraySearch')"
-        data-tray-search
-      />
-      <div class="tray" role="group" :aria-label="t('qcHiveTrayLabel')" data-hive-tray>
+      <div ref="trayEl" class="tray" role="group" :aria-label="t('qcHiveTrayLabel')" data-hive-tray>
         <button
-          v-for="r in trayRows"
+          v-for="r in shownTray"
           :key="r.id"
           type="button"
           class="ob"
@@ -319,7 +367,14 @@ defineExpose({
           <component :is="r.kind === 'album' ? Images : Folder" :size="15" aria-hidden="true" />
           {{ rowTitle(r) }}
         </button>
-        <span v-if="!trayRows.length" class="none">{{ t('qcTrayNone') }}</span>
+        <button
+          v-if="trayHidden > 0"
+          type="button"
+          class="ob more"
+          aria-haspopup="dialog"
+          data-tray-more
+          @click="openTrayAll"
+        >{{ t('qcHiveMore').replace('{n}', String(trayHidden)) }}</button>
       </div>
     </div>
 
@@ -393,6 +448,34 @@ defineExpose({
       </div>
 
       <div
+        v-if="layer && layer.kind === 'tray'"
+        ref="layerEl"
+        class="layer"
+        role="dialog"
+        :aria-label="t('qcHiveTrayLabel')"
+        data-floating-popup
+        data-hive-layer
+        data-tray-all
+        :style="layer.style"
+        @keydown="onLayerKey"
+      >
+        <input
+          v-if="showSearch"
+          v-model="query"
+          type="search"
+          class="search"
+          :placeholder="t('qcTraySearch')"
+          :aria-label="t('qcTraySearch')"
+          data-tray-search
+        />
+        <button v-for="r in trayRows" :key="r.id" type="button" class="mi" data-more-item :data-more-row="r.id" @click="chooseTray(r.id)">
+          <b>{{ rowTitle(r) }}</b>
+          <small>{{ formatBytes(r.bytes) }}<template v-if="r.unsafe === true"> · {{ t('qcOnlyOne') }}</template></small>
+        </button>
+        <p v-if="!trayRows.length" class="layer-n">{{ t('qcTrayNone') }}</p>
+      </div>
+
+      <div
         v-if="layer && layer.kind === 'more' && morePlace"
         ref="layerEl"
         class="layer"
@@ -419,8 +502,10 @@ defineExpose({
 .tray-wrap { display: flex; flex-direction: column; gap: 8px; }
 .search { min-height: 40px; padding: 0 12px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--ui-border); background: var(--ui-surface-subtle); color: var(--ui-text); font: inherit; font-size: 14px; max-width: 320px; }
 .search:focus-visible, .ob:focus-visible, .add:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
-.tray { display: flex; flex-wrap: wrap; gap: 6px; }
+.tray { display: flex; flex-wrap: wrap; gap: 6px; /* two rows of 36 px tokens and the gap; the rest is behind «ещё N» */ max-height: calc(2 * 36px + 6px); overflow: hidden; }
 .ob { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px 0 10px; border-radius: 18px; background: var(--ui-glass-card-bg); border: 1px solid var(--ui-glass-border); color: var(--ui-text); font: inherit; font-size: 13px; font-weight: 500; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.ob.more { cursor: pointer; touch-action: manipulation; }
+.layer .search { margin: 0 0 4px; max-width: none; }
 .ob svg { color: var(--ui-text-secondary, var(--ui-text-muted)); }
 .ob.on { background: var(--ui-glass-accent-bg); border-color: var(--ui-glass-accent-border); }
 .none { font-size: 13px; color: var(--ui-text-muted); }

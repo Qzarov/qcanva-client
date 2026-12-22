@@ -47,6 +47,14 @@ function placeIcon(p: StoragePlace) {
   if (p.kind === 'home') return House;
   return Cloud;
 }
+/** This computer says in words whether it is online; «Это устройство» is the second line. */
+function thisStatus(p: StoragePlace): string {
+  if (p.paused) return t('qcHivePaused');
+  return p.online ? t('qcOnlineShort') : t('qcOfflineShort');
+}
+function thisStatusClass(p: StoragePlace): string {
+  return p.online || p.paused ? 'on' : 'off';
+}
 function cellLabel(row: StorageRow, p: StoragePlace): string {
   return placeStateLabel(row.places[p.id], p.id === HUB_PLACE_ID, t);
 }
@@ -140,7 +148,10 @@ deviceButton: (placeId: string) =>
           <button type="button" class="dev" :data-device-btn="p.id" aria-haspopup="dialog" @click="emit('device', { placeId: p.id })">
             <component :is="placeIcon(p)" :size="18" aria-hidden="true" />
             <b>{{ p.name }}</b>
-            <small v-if="p.isThisDevice || p.id === thisId" data-this-device-tag>{{ t('qcThisDevice') }}</small>
+            <template v-if="p.isThisDevice || p.id === thisId">
+              <small :class="thisStatusClass(p)" data-this-device-status>{{ thisStatus(p) }}</small>
+              <small data-this-device-tag>{{ t('qcThisDevice') }}</small>
+            </template>
             <small v-else-if="p.id === HUB_PLACE_ID && quota" data-quota>{{ t('qcQuotaUsed').replace('{used}', formatBytes(quota.usedBytes)).replace('{limit}', formatBytes(quota.limitBytes)) }}</small>
             <small v-else :class="p.online ? 'on' : 'off'">{{ p.online ? t('qcOnlineShort') : t('qcOfflineShort') }}</small>
           </button>
@@ -194,11 +205,13 @@ deviceButton: (placeId: string) =>
 .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 12px; border-radius: 20px; border: 1px solid var(--ui-border); background: transparent; color: var(--ui-text); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
 .chip[aria-pressed='true'] { background: var(--ui-glass-accent-bg, var(--ui-surface-subtle)); border-color: var(--ui-glass-accent-border, var(--ui-text)); }
 .chip:focus-visible, .dev:focus-visible, .tok:focus-visible, .nm:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
-.grid { overflow-x: auto; border: 1px solid var(--ui-border); border-radius: var(--radius-md, 12px); background: var(--ui-surface-subtle); }
+.grid { overflow: auto; max-height: min(70vh, 640px); overscroll-behavior: contain; border: 1px solid var(--ui-border); border-radius: var(--radius-md, 12px); background: var(--ui-surface-subtle); }
 .r { display: grid; grid-template-columns: minmax(190px, 1.5fr) repeat(var(--cols), minmax(128px, 1fr)); min-width: min-content; border-bottom: 1px solid var(--ui-border); }
 .r:last-child { border-bottom: 0; }
 .c { padding: 8px 10px; display: flex; align-items: center; min-width: 0; }
 .c.name { position: sticky; left: 0; z-index: var(--z-surface-decor, 7); gap: 10px; background: var(--ui-surface-subtle); border-right: 1px solid var(--ui-border); }
+.r.hd { position: sticky; top: 0; z-index: calc(var(--z-surface-decor, 7) + 1); background: var(--ui-surface-subtle); }
+.hd .c.name { z-index: calc(var(--z-surface-decor, 7) + 2); }
 .hd .c { padding-top: 10px; padding-bottom: 10px; }
 .ico { flex: none; color: var(--ui-text-muted); }
 .nm { display: flex; flex-direction: column; min-width: 0; border-radius: 4px; }

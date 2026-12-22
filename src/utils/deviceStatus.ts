@@ -46,6 +46,14 @@ export function pendingSplit(device: Pick<DriveDevice, 'syncStatus'>): {
   };
 }
 
+/**
+ * A device that signed out. Loose on purpose: the hub marks it in `syncStatus.state` today and
+ * with `state` (devices list, storage map) after the change, and the client must work with both.
+ */
+export function isLoggedOutDevice(x: { state?: unknown; syncStatus?: { state?: unknown } | null }): boolean {
+  return x.state === 'logged_out' || x.syncStatus?.state === 'logged_out';
+}
+
 export function syncStateKey(device: Pick<DriveDevice, 'syncStatus'>): SyncStateKey {
   const state = device.syncStatus?.state;
   if (state === 'logged_out') return 'logged_out';

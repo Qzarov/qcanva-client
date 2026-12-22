@@ -100,6 +100,7 @@ function enter(e: PointerEvent, rowId: string) {
         <span class="nhn">{{ place.name }}</span>
       </button>
       <small class="sub" :class="{ off: !online && !isThis }" data-cell-sub>{{ sub }}</small>
+      <small v-if="isThis" class="sub this" data-cell-this>{{ t('qcThisDevice') }}</small>
       <div class="held">
         <template v-for="r in shown" :key="r.id">
           <button
@@ -151,6 +152,7 @@ function enter(e: PointerEvent, rowId: string) {
 .nhn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nh:hover { background: var(--ui-glass-btn-bg); }
 .sub { max-width: 64%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--ui-text-muted); margin-top: -4px; font-variant-numeric: tabular-nums; }
+.sub.this { margin-top: -6px; }
 .sub.off { color: var(--ui-warning-foreground, var(--ui-warning)); }
 /* The chips live in the area a hexagon can hold: about 64 % of its width. */
 .held { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: 62%; }

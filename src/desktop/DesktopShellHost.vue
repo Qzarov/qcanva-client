@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { TriangleAlert } from '@lucide/vue';
 import ReleaseConfirm from '../components/storage-control/ReleaseConfirm.vue';
@@ -78,6 +78,37 @@ const otherDismissed = ref(false);
 const showOtherAccount = computed(() => desktop && signedIn.value && !quiet.value && !otherDismissed.value
   && node?.infoLoaded.value === true && node.ownership.value === 'other');
 
+/* The strips are fixed to the bottom and would cover the round + button of the explorer: while one is shown
+   the root carries a flag and the strip's height, and the global rule below lifts the button. */
+const anyStrip = computed(() => showGuardStrip.value || showOtherAccount.value);
+let stripObs: ResizeObserver | null = null;
+function clearStripFlag() {
+  stripObs?.disconnect();
+  stripObs = null;
+  if (typeof document === 'undefined') return;
+  document.documentElement.removeAttribute('data-desktop-strip');
+  document.documentElement.style.removeProperty('--dsk-strip-h');
+}
+function publishStripHeight(el: HTMLElement) {
+  const hgt = el.offsetHeight;
+  if (hgt > 0) document.documentElement.style.setProperty('--dsk-strip-h', `${hgt}px`);
+}
+watch(anyStrip, async (on) => {
+  if (typeof document === 'undefined') return;
+  if (!on) { clearStripFlag(); return; }
+  document.documentElement.setAttribute('data-desktop-strip', '');
+  await nextTick();
+  const el = document.querySelector<HTMLElement>('[data-desktop-strip-el]');
+  if (!el) return;
+  publishStripHeight(el);
+  if (typeof ResizeObserver !== 'undefined') {
+    stripObs?.disconnect();
+    stripObs = new ResizeObserver(() => publishStripHeight(el));
+    stripObs.observe(el);
+  }
+}, { immediate: true });
+onBeforeUnmount(clearStripFlag);
+
 function openQControl() {
   void router?.push({ path: '/settings', query: { section: 'devices' } });
 }
@@ -85,13 +116,13 @@ function openQControl() {
 
 <template>
   <template v-if="desktop">
-    <div v-if="showGuardStrip" class="strip" role="status" data-desktop-guard-strip>
+    <div v-if="showGuardStrip" class="strip" role="status" data-desktop-guard-strip data-desktop-strip-el>
       <TriangleAlert :size="16" aria-hidden="true" />
       <span class="strip-t">{{ t('dskGuardStrip') }}</span>
       <button type="button" class="strip-b" data-desktop-open-qc @click="openQControl">{{ t('dskOpenQc') }}</button>
     </div>
 
-    <div v-if="showOtherAccount" class="strip other" role="status" data-desktop-other-account>
+    <div v-if="showOtherAccount" class="strip other" role="status" data-desktop-other-account data-desktop-strip-el>
       <TriangleAlert :size="16" aria-hidden="true" />
       <span class="strip-t"><b>{{ t('dskOtherTitle') }}.</b> {{ t('dskOtherText') }}</span>
       <button type="button" class="strip-b" data-desktop-open-qc @click="openQControl">{{ t('dskOpenQc') }}</button>
@@ -136,4 +167,12 @@ function openQControl() {
 .strip-t { flex: 1; min-width: 0; }
 .strip-b { flex: none; min-height: 32px; padding: 4px 12px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--ui-border); background: var(--ui-glass-btn-bg, var(--ui-surface-subtle)); color: var(--ui-text); font: inherit; font-size: 13px; cursor: pointer; }
 .strip-b:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
+</style>
+
+<style>
+/* Unscoped on purpose: the button belongs to the explorer. 56 px is a one-line strip, used until its height is measured. */
+html[data-desktop-strip] .dashboard-view .dashboard-fab,
+html[data-desktop-strip] .dashboard-view .fab-create {
+  bottom: calc(var(--dsk-strip-h, 56px) + 16px + env(safe-area-inset-bottom, 0px));
+}
 </style>

@@ -24,6 +24,13 @@ describe('the hive does not widen its parent', () => {
     expect(rule(hive, '.canvas')).toMatch(/min-width:\s*100%/);
   });
 
+  it('D6: the tray is limited to two rows and the full list scrolls', () => {
+    expect(hive).toMatch(/data-tray-more/);
+    expect(rule(hive, '.tray')).toMatch(/max-height:/);
+    expect(rule(hive, '.tray')).toMatch(/overflow:\s*hidden/);
+    expect(rule(hive, '.layer')).toMatch(/overflow:\s*auto/);
+  });
+
   it('cells shrink to the 200 px minimum before the board needs to scroll', () => {
     for (const container of [1100, 800, 700, 640]) {
       const l = hiveLayout(7, container);

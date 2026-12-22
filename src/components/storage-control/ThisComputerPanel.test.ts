@@ -254,6 +254,11 @@ describe('ThisComputerPanel', () => {
       expect(w.find('[data-pc-cap-label]').text()).toBe('Q Space занимает 100 GB');
       expect(w.find('[data-pc-cap-free]').text()).toContain('Свободно');
     });
+    it('D5: counts what the service reports on disk (materialized_bytes) when no folder is set to «Хранится»', () => {
+      node.current = makeNode({ progress: ref({ doneBytes: 0, totalBytes: 0, materializedBytes: 348, activePaths: [] }) });
+      const w = mountPanel({ wantBytes: 0 });
+      expect(w.find('[data-pc-cap-label]').text()).toBe('Q Space занимает 348 B');
+    });
     it('previews an option before the click', () => {
       const w = mountPanel({ wantBytes: 10 * 1024 ** 3, previewBytes: 5 * 1024 ** 3 });
       expect(w.find('[data-pc-cap-label]').text()).toBe('Q Space займёт 15 GB');

@@ -8,7 +8,7 @@ import {
   type DriveStorageMapDevice,
   type DriveStorageMode,
 } from '../api/drive';
-import { rootFilesStatus, syncStateKey, topFolderStatus } from '../utils/deviceStatus';
+import { isLoggedOutDevice, rootFilesStatus, syncStateKey, topFolderStatus } from '../utils/deviceStatus';
 import type { StorageTarget } from './policy';
 
 export const HUB_PLACE_ID = 'hub';
@@ -295,6 +295,7 @@ interface RowSpec {
   onHubFiles: number;
   onHubBytes: number;
   hubOnlyHere: number | null;
+  singleCopy: number;
   unsafe: boolean | null;
   mapDevices: readonly DriveStorageMapDevice[] | null;
   mapFresh: boolean;
@@ -305,10 +306,19 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
   const prevById = new Map<string, StorageRow>();
   for (const r of input.prevRows ?? []) prevById.set(r.id, r);
 
-  const deviceIndices: DeviceIndex[] = new Array(input.devices.length);
+  // A signed-out device is not a place and never a copy: it appears only in the device list.
+  const goneIds = new Set<string>();
+  const liveDevices: DriveDevice[] = [];
+  for (const d of input.devices) {
+    if (isLoggedOutDevice(d)) goneIds.add(d.id);
+    else liveDevices.push(d);
+  }
+  const isGone = (m: DriveStorageMapDevice): boolean => isLoggedOutDevice(m) || goneIds.has(m.nodeId);
+
+  const deviceIndices: DeviceIndex[] = new Array(liveDevices.length);
   const knownDeviceIds = new Set<string>();
-  for (let i = 0; i < input.devices.length; i += 1) {
-    const d = input.devices[i]!;
+  for (let i = 0; i < liveDevices.length; i += 1) {
+    const d = liveDevices[i]!;
     deviceIndices[i] = indexDevice(d, input.policies?.[d.id], Boolean(input.failedPolicyIds?.has(d.id)), now);
     const override = input.onlineOverrides?.[d.id];
     if (typeof override === 'boolean') deviceIndices[i]!.online = override;
@@ -317,7 +327,23 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
 
   const rows: StorageRow[] = [];
 
-  const pushRow = (spec: RowSpec) => {
+  /**
+   * Drops signed-out holders from the map entry. Their copies do not count, so if what is left cannot
+   * hold every file (the hub lacks some and no live device has them all), the row is unsafe.
+   */
+  const withoutGone = (spec: RowSpec): RowSpec => {
+    if (!spec.mapDevices || !spec.mapDevices.some(isGone)) return spec;
+    const kept = spec.mapDevices.filter((m) => !isGone(m));
+    const lostHolder = spec.mapDevices.some((m) => isGone(m) && m.files > 0);
+    const someoneHasAll = kept.some((m) => m.files >= spec.files);
+    const unsafe = spec.unsafe === null ? null
+      : spec.unsafe || (lostHolder && spec.onHubFiles < spec.files && !someoneHasAll);
+    const hubOnlyHere = spec.hubOnlyHere === null ? null : computeHubOnlyHere(spec.onHubFiles, spec.singleCopy, kept);
+    return { ...spec, mapDevices: kept, unsafe, hubOnlyHere };
+  };
+
+  const pushRow = (rawSpec: RowSpec) => {
+    const spec = withoutGone(rawSpec);
     const places: Record<string, Place> = {
       [HUB_PLACE_ID]: {
         mode: null,
@@ -425,6 +451,7 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
         onHubFiles: f.onHubFiles,
         onHubBytes: f.onHubBytes,
         hubOnlyHere: mapFresh ? computeHubOnlyHere(f.onHubFiles, f.singleCopyFiles, f.devices) : null,
+        singleCopy: f.singleCopyFiles,
         unsafe: mapFresh ? f.unsafeFiles > 0 : null,
         mapDevices: f.devices,
         mapFresh,
@@ -444,6 +471,7 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
           onHubFiles: a.onHubFiles,
           onHubBytes: a.onHubBytes,
           hubOnlyHere: mapFresh ? computeHubOnlyHere(a.onHubFiles, a.singleCopyFiles, a.devices) : null,
+          singleCopy: a.singleCopyFiles,
           unsafe: mapFresh ? a.unsafeFiles > 0 : null,
           mapDevices: a.devices,
           mapFresh,
@@ -465,6 +493,7 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
       onHubFiles: f.onHubFiles,
       onHubBytes: f.onHubBytes,
       hubOnlyHere: null,
+      singleCopy: 0,
       unsafe: null,
       mapDevices: null,
       mapFresh: false,

@@ -25,7 +25,7 @@ import { bridge, isDesktop } from '../desktop/bridge';
 import type { LocalNodeProgress } from '../desktop/types';
 import { localLink, type LocalLink } from '../desktop/localLink';
 import { useLocalNode } from '../desktop/useLocalNode';
-import { syncStateKey } from '../utils/deviceStatus';
+import { isLoggedOutDevice, syncStateKey } from '../utils/deviceStatus';
 import { HUB_PLACE_ID, buildMatrix, canRelease, isCountingPlace, rowTarget, type StorageRow } from './model';
 import { applyBodyToPolicy, applyTargetMode, effectiveTargetMode } from './policy';
 
@@ -225,6 +225,9 @@ function createStorageControlRuntime() {
     return foreignId ? devicesRef.value.filter((d) => d.id !== foreignId) : devicesRef.value;
   });
 
+  /** Signed-out devices are not places and not copies; the device list shows them. */
+  const activeDevices = computed<DriveDevice[]>(() => ownDevices.value.filter((d) => !isLoggedOutDevice(d)));
+
   const storageMapFresh = computed<boolean>(() => {
     if (storageMapMissing || !storageMapRef.value || storageMapErrorRef.value || dirtyAfterReleaseRef.value) return false;
     const at = storageMapSuccessAtRef.value;
@@ -264,7 +267,7 @@ function createStorageControlRuntime() {
       },
     ];
 
-    for (const d of ownDevices.value) {
+    for (const d of activeDevices.value) {
       const isThis = localId !== null && d.id === localId;
       const policy = policies[d.id] ?? null;
       const hasSubs = Array.isArray(policy?.subscriptions);
@@ -290,7 +293,7 @@ function createStorageControlRuntime() {
       storageMap: storageMapRef.value,
       storageMapFresh: storageMapFresh.value,
       safetyFolders: safetyFoldersRef.value,
-      devices: ownDevices.value,
+      devices: activeDevices.value,
       policies: policiesRef.value,
       failedPolicyIds: failedPolicyIdsRef.value,
       releasingKeys: releasingKeysRef.value,
@@ -412,8 +415,8 @@ function createStorageControlRuntime() {
     await fetchDevices(myEpoch);
     if (myEpoch !== accountEpoch) return;
     const targets = loadAllPolicies
-      ? ownDevices.value
-      : ownDevices.value.filter((d) => !(d.id in policiesRef.value));
+      ? activeDevices.value
+      : activeDevices.value.filter((d) => !(d.id in policiesRef.value));
     if (targets.length > 0) await Promise.all(targets.map((d) => fetchDevicePolicy(d.id, myEpoch)));
   }
 
@@ -528,7 +531,7 @@ function createStorageControlRuntime() {
       storageMap: map,
       storageMapFresh: true,
       safetyFolders: safetyFoldersRef.value,
-      devices: ownDevices.value,
+      devices: activeDevices.value,
       policies,
       failedPolicyIds: failed,
       releasingKeys: releasingKeysRef.value,

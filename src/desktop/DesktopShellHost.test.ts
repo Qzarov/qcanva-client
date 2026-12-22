@@ -117,6 +117,33 @@ describe('DesktopShellHost', () => {
     expect(h.push).toHaveBeenCalledWith({ path: '/settings', query: { section: 'devices' } });
   });
 
+  it('lifts the round + button above the strip: a root flag while the strip is shown, gone with it', async () => {
+    localStorage.setItem('qspace.desktop.connectOfferShown.u1', '1');
+    node.current.state.value = 'guard_stop';
+    const w = mountHost();
+    await flushPromises();
+    expect(document.documentElement.hasAttribute('data-desktop-strip')).toBe(true);
+    node.current.state.value = 'synced';
+    await flushPromises();
+    expect(document.documentElement.hasAttribute('data-desktop-strip')).toBe(false);
+    expect(document.documentElement.style.getPropertyValue('--dsk-strip-h')).toBe('');
+    node.current.state.value = 'guard_stop';
+    await flushPromises();
+    expect(document.documentElement.hasAttribute('data-desktop-strip')).toBe(true);
+    w.unmount();
+    expect(document.documentElement.hasAttribute('data-desktop-strip')).toBe(false);
+  });
+
+  it('CSS: with the flag, the round + button sits above the strip (variable height, safe fallback)', async () => {
+    const fs = await import('node:fs');
+    const src = fs.readFileSync(`${process.cwd()}/src/desktop/DesktopShellHost.vue`, 'utf8');
+    const m = /html\[data-desktop-strip\][^{]*\.dashboard-fab[^{]*\{([^}]*)\}/.exec(src);
+    expect(m, 'rule for the fab under html[data-desktop-strip]').not.toBeNull();
+    expect(m![1]).toMatch(/bottom:\s*calc\([^;]*var\(--dsk-strip-h,\s*\d+px\)/);
+    // the global rule lives in an unscoped block
+    expect(/<style>\s*[^<]*html\[data-desktop-strip\]/.test(src)).toBe(true);
+  });
+
   it('shows no strip for other states, and none on a sign-in page', async () => {
     node.current.state.value = 'synced';
     expect(mountHost().find('[data-desktop-guard-strip]').exists()).toBe(false);

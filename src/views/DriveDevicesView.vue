@@ -33,6 +33,7 @@ import {
   plainError,
   rootFilesStatus,
   syncStateKey,
+  isLoggedOutDevice,
   topFolderStatus,
   type FolderSyncStatus,
   type TopFolderStatus,
@@ -921,6 +922,7 @@ onBeforeUnmount(() => {
                 <div class="device-body">
                   <div class="device-name-row">
                     <h3 class="device-name">{{ device.name }}</h3>
+                    <span v-if="isLoggedOutDevice(device)" class="device-gone-badge" data-device-disconnected>{{ t('cupDisconnected') }}</span>
                     <span v-if="thisNodeId && device.id === thisNodeId" class="device-this-badge" data-this-device>
                       {{ t('phoneThisDevice') }}
                     </span>
@@ -1406,6 +1408,15 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
+.device-gone-badge {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border);
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
 .device-this-badge {
   display: inline-flex;
   align-items: center;

@@ -387,8 +387,9 @@ describe('buildMatrix & canRelease', () => {
       syncStatus: { state: 'logged_out' },
     });
     const [row4] = buildMatrix({ storageMap: map1, devices: [pc, loggedOut], policies: fullPolicies, now: NOW });
-    expect(row4!.places.nas?.online).toBe(false);
-    expect(canRelease(row4!, 'pc')).toEqual({ ok: 'warn', offline: ['Signed-out NAS'] });
+    // A signed-out device is not a place and never a copy: the only holder left is «pc».
+    expect(row4!.places.nas).toBeUndefined();
+    expect(canRelease(row4!, 'pc')).toEqual({ ok: false, why: 'last_copy' });
 
     // Case 5: map names a device not in listDevices -> unknown when no counting place has all files.
     const mapUnlisted: DriveStorageMap = {
@@ -676,5 +677,71 @@ describe('buildMatrix & canRelease', () => {
     expect(sameCount).toBe(499);
     expect(changedCount).toBe(1);
     expect(rebuilt[250]!.places.d0?.state).toBe('stored');
+  });
+});
+
+describe('signed-out devices (state: logged_out)', () => {
+  const folder = (devices: DriveStorageMap['folders'][number]['devices'], over: Partial<DriveStorageMap['folders'][number]> = {}) => ({
+    folderId: 'f1', name: 'Docs', files: 10, bytes: 1000, onHubFiles: 0, onHubBytes: 0,
+    singleCopyFiles: 0, unsafeFiles: 0, devices, ...over,
+  });
+  const pc = makeDevice({ id: 'pc', name: 'PC' });
+  const policies = { pc: makePolicy({ rules: [{ folderId: 'f1', mode: 'full' }] }), old: makePolicy({ rules: [{ folderId: 'f1', mode: 'full' }] }) };
+
+  it('never counts as a copy: canRelease sees only the real places (hub-state and device-state, both shapes)', () => {
+    const map: DriveStorageMap = {
+      folders: [folder([
+        { nodeId: 'pc', files: 10, bytes: 1000, onlyHereFiles: 0 },
+        { nodeId: 'old', files: 10, bytes: 1000, onlyHereFiles: 0, state: 'logged_out' } as never,
+      ])],
+      albums: [],
+    };
+    // marked only in the map (new hub)
+    const oldNew = makeDevice({ id: 'old', name: 'Old', syncStatus: { state: 'synced' } });
+    const [a] = buildMatrix({ storageMap: map, devices: [pc, oldNew], policies, now: NOW });
+    expect(canRelease(a!, 'pc')).toEqual({ ok: false, why: 'last_copy' });
+    // marked only in the devices list, via top-level state (new hub)
+    const mapPlain: DriveStorageMap = { folders: [folder([
+      { nodeId: 'pc', files: 10, bytes: 1000, onlyHereFiles: 0 },
+      { nodeId: 'old', files: 10, bytes: 1000, onlyHereFiles: 0 },
+    ])], albums: [] };
+    const oldTop = { ...makeDevice({ id: 'old', name: 'Old' }), state: 'logged_out' } as unknown as DriveDevice;
+    const [b] = buildMatrix({ storageMap: mapPlain, devices: [pc, oldTop], policies, now: NOW });
+    expect(canRelease(b!, 'pc')).toEqual({ ok: false, why: 'last_copy' });
+    // and via syncStatus (today's hub)
+    const oldSync = makeDevice({ id: 'old', name: 'Old', syncStatus: { state: 'logged_out' } });
+    const [c] = buildMatrix({ storageMap: mapPlain, devices: [pc, oldSync], policies, now: NOW });
+    expect(canRelease(c!, 'pc')).toEqual({ ok: false, why: 'last_copy' });
+  });
+
+  it('is not a place of the row (no column, no cell)', () => {
+    const oldSync = makeDevice({ id: 'old', name: 'Old', syncStatus: { state: 'logged_out' } });
+    const [row] = buildMatrix({ storageMap: { folders: [folder([])], albums: [] }, devices: [pc, oldSync], policies, now: NOW });
+    expect(Object.keys(row!.places).sort()).toEqual([HUB_PLACE_ID, 'pc'].sort());
+  });
+
+  it('hub after 6693944: the map omits the signed-out device, the devices list marks it; nothing flags it unlisted or offline', () => {
+    const oldSync = makeDevice({ id: 'old', name: 'Old', syncStatus: { state: 'logged_out' } });
+    const map: DriveStorageMap = { folders: [folder([{ nodeId: 'pc', files: 10, bytes: 1000, onlyHereFiles: 0 }], { onHubFiles: 10, onHubBytes: 1000 })], albums: [] };
+    const [row] = buildMatrix({ storageMap: map, devices: [pc, oldSync], policies, now: NOW });
+    expect(row!.places.old).toBeUndefined();
+    expect(row!.hasUnlistedDevice).toBeUndefined();
+    expect(canRelease(row!, 'pc')).toEqual({ ok: true });
+  });
+
+  it('a row whose second copy was only on a signed-out device is unsafe', () => {
+    const map: DriveStorageMap = { folders: [folder([
+      { nodeId: 'pc', files: 10, bytes: 1000, onlyHereFiles: 0 },
+      { nodeId: 'old', files: 10, bytes: 1000, onlyHereFiles: 0, state: 'logged_out' } as never,
+    ])], albums: [] };
+    const [row] = buildMatrix({ storageMap: map, devices: [pc], policies, now: NOW });
+    expect(row!.unsafe).toBe(false); // pc holds everything itself
+    const map2: DriveStorageMap = { folders: [folder([
+      { nodeId: 'pc', files: 4, bytes: 400, onlyHereFiles: 0 },
+      { nodeId: 'old', files: 10, bytes: 1000, onlyHereFiles: 0, state: 'logged_out' } as never,
+    ])], albums: [] };
+    const [row2] = buildMatrix({ storageMap: map2, devices: [pc], policies, now: NOW });
+    expect(row2!.unsafe).toBe(true);
+    expect(row2!.hasUnlistedDevice).toBeUndefined();
   });
 });

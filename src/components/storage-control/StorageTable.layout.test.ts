@@ -24,8 +24,26 @@ describe('Q Control layout does not widen its parent', () => {
   });
 
   it('the table scrolls inside its own box', () => {
-    expect(rule(table, '.grid')).toMatch(/overflow-x:\s*auto/);
+    expect(rule(table, '.grid')).toMatch(/overflow(-x)?:\s*auto/);
     expect(rule(table, '.r')).toMatch(/min-width:\s*min-content/);
+  });
+
+  it('D6: the table scrolls both ways in its own box, the header row and the first column stay pinned', () => {
+    expect(rule(table, '.grid')).toMatch(/overflow:\s*auto/);
+    expect(rule(table, '.grid')).toMatch(/max-height:/);
+    expect(rule(table, '.grid')).toMatch(/overscroll-behavior:\s*contain/);
+    expect(rule(table, '.c.name')).toMatch(/position:\s*sticky/);
+    expect(rule(table, '.c.name')).toMatch(/left:\s*0/);
+    expect(rule(table, '.r.hd')).toMatch(/position:\s*sticky/);
+    expect(rule(table, '.r.hd')).toMatch(/top:\s*0/);
+    // the pinned corner is above both the pinned column and the pinned row
+    expect(rule(table, '.hd .c.name')).toMatch(/z-index:/);
+  });
+
+  it('D6: no column is narrower than its content can be cut by the box', () => {
+    // each row is as wide as its columns need, so the last column is reachable by scrolling
+    expect(rule(table, '.r')).toMatch(/min-width:\s*min-content/);
+    expect(rule(table, '.r')).toMatch(/grid-template-columns:[^;]*repeat\(var\(--cols\)/);
   });
 
   it('Q Hub stays in the device chooser and its column is not hidden separately', () => {

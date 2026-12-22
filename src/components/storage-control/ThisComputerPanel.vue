@@ -86,7 +86,10 @@ const capacity = computed(() => {
   const used = Math.max(0, d.total - d.free);
   const mine = Math.min(used, Math.max(0, node.progress.value.materializedBytes));
   const other = used - mine;
-  const next = Math.max(0, props.wantBytes + props.previewBytes);
+  // What the service reports on disk (`materialized_bytes`) counts even when no folder is set to «Хранится»
+  // (files left in an «По запросу» folder still take space); the preview moves it from there.
+  // A preview is about the state the click would make, so it starts from the wanted size.
+  const next = Math.max(0, (props.previewBytes !== 0 ? props.wantBytes : Math.max(props.wantBytes, mine)) + props.previewBytes);
   const over = other + next > d.total;
   const pct = (n: number) => `${Math.min(100, Math.max(0, (n / d.total) * 100)).toFixed(2)}%`;
   const label = over

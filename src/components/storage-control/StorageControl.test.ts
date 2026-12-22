@@ -105,6 +105,15 @@ describe('StorageControl', () => {
     h.refresh.mockResolvedValue(undefined);
   });
 
+  it('this computer is «На паузе» or «Не на связи» in words in the table', () => {
+    sc.places.value = sc.places.value.map((p: StoragePlace) => (p.id === 'pc' ? { ...p, paused: true } : p));
+    expect(mountSc().find('[data-col="pc"] [data-this-device-status]').text()).toBe('На паузе');
+    sc.places.value = sc.places.value.map((p: StoragePlace) => (p.id === 'pc' ? { ...p, paused: undefined, online: false } : p));
+    const w = mountSc();
+    expect(w.find('[data-col="pc"] [data-this-device-status]').text()).toBe('Не на связи');
+    expect(w.find('[data-col="pc"] [data-this-device-tag]').text()).toBe('Это устройство');
+  });
+
   it('renders the table: rows, places, state words, and no struck-out features', () => {
     const w = mountSc();
     expect(w.findAll('[data-row]').map((r) => r.attributes('data-row'))).toEqual(['folder:docs', 'folder:photo', 'root_files']);
@@ -113,6 +122,9 @@ describe('StorageControl', () => {
     expect(w.find('[data-row="root_files"] [data-row-name]').text()).toContain('Файлы в корне диска');
     expect(w.find('[data-quota]').text()).toBe('Занято 5 GB из 50 GB');
     expect(w.find('[data-this-device-tag]').text()).toBe('Это устройство');
+    // D7: the status of this computer is in words, «Это устройство» is the second line
+    expect(w.find('[data-col="pc"] [data-this-device-status]').text()).toBe('На связи');
+    expect(w.find('[data-col="home"] [data-this-device-status]').exists()).toBe(false);
     const text = w.text();
     // «Соты» is the name of the view switch since the hive view; the rest stays out until P5b.
     for (const struck of ['Перенести', 'Освободить место', 'Не хранить на Q Hub', 'Доступно мне', 'Переименовать']) {

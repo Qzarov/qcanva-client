@@ -157,6 +157,13 @@ describe('ConnectComputerDialog', () => {
   });
 
   it.each([
+    // the service says root_not_empty (docs/api.md, setup); dir_not_empty stays as an alias
+    [new DesktopError('root_not_empty', 'dir already contains 7 file(s)', 7), 'уже есть файлы (7)'],
+    [new DesktopError('root_not_empty', 'dir already contains files'), 'уже есть файлы. Выберите'],
+    [new DesktopError('bad_root', 'x'), 'Эту папку нельзя использовать'],
+    [new DesktopError('hub_unavailable', 'x'), 'Нет связи с сервером'],
+    [new DesktopError('old_service_running', 'x'), 'прежняя служба'],
+    [new DesktopError('already_configured', 'x'), 'уже подключён'],
     [new DesktopError('dir_not_empty', 'x', 17), 'уже есть файлы (17)'],
     [new DesktopError('dir_not_empty', 'x'), 'уже есть файлы'],
     [new DesktopError('busy', 'x'), 'Подключение уже идёт'],

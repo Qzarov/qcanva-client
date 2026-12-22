@@ -111,11 +111,17 @@ async function changeFolder() {
 function setupErrorText(err: unknown): string {
   if (err instanceof DesktopError) {
     switch (err.code) {
+      // The service says `root_not_empty` (qspace-agent docs/api.md, setup); `dir_not_empty` is the old name.
+      case 'root_not_empty':
       case 'dir_not_empty':
         return typeof err.files === 'number'
           ? t('dskOfferErrNotEmpty').replace('{files}', String(err.files))
           : t('dskOfferErrNotEmptyNoCount');
       case 'busy': return t('dskOfferErrBusy');
+      case 'bad_root': return t('dskOfferErrBadRoot');
+      case 'hub_unavailable': return t('dskOfferErrHub');
+      case 'old_service_running': return t('dskOfferErrOldService');
+      case 'already_configured': return t('dskOfferErrConfigured');
       case 'agent_missing': return t('dskOfferErrMissing');
       case 'agent_too_old': return t('dskOfferErrOld');
       case 'start_failed': return t('dskOfferErrStart');

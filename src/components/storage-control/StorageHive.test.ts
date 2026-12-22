@@ -78,7 +78,9 @@ describe('StorageHive', () => {
     expect(w.find('[data-hive-cell="hub"]').findAll('[data-hub-chip]').map((b) => b.attributes('data-hub-chip'))).toEqual(['folder:docs']);
     expect(w.find('[data-hive-cell="pc"]').attributes('data-fill')).toBe('100');
     expect(w.find('[data-hive-cell="hub"]').attributes('data-fill')).toBe('50');
-    expect(w.find('[data-hive-cell="pc"] [data-cell-sub]').text()).toBe('Это устройство');
+    // D7: this computer says in words whether it is online; «Это устройство» is the second line
+    expect(w.find('[data-hive-cell="pc"] [data-cell-sub]').text()).toBe('На связи');
+    expect(w.find('[data-hive-cell="pc"] [data-cell-this]').text()).toBe('Это устройство');
     expect(w.find('[data-hive-cell="hub"] [data-cell-sub]').text()).toBe('Занято 5 GB из 50 GB');
     expect(w.find('[data-hive-cell="phone"]').classes()).toContain('off');
   });
@@ -119,15 +121,62 @@ describe('StorageHive', () => {
     expect(w.findAll('.chip.on').map((c) => c.attributes('data-cell-btn'))).toEqual(['folder:photo|pc']);
   });
 
-  it('the tray gets a search field only above 12 rows', async () => {
-    expect(mountHive().find('[data-tray-search]').exists()).toBe(false);
-    const rows = Array.from({ length: 13 }, (_, i) => row(`folder:f${i}`, i === 4 ? 'Holiday' : `F${i}`, { hub: place({ mode: null }), pc: place(), phone: away() }));
-    const w = mountHive({ rows });
-    expect(w.findAll('[data-tray-token]')).toHaveLength(13);
-    await w.find('[data-tray-search]').setValue('holi');
-    expect(w.findAll('[data-tray-token]').map((b) => b.attributes('data-tray-token'))).toEqual(['folder:f4']);
-    await w.find('[data-tray-search]').setValue('zzz');
-    expect(w.text()).toContain('Ничего не найдено');
+  describe('the tray of folders (D6)', () => {
+    const many = (n: number, per = 5) => {
+      // jsdom has no layout: every `per` tokens start a new visual row, 40 px apart
+      Object.defineProperty(HTMLElement.prototype, 'offsetTop', {
+        configurable: true,
+        get(this: HTMLElement) {
+          const p = this.parentElement;
+          if (!p?.hasAttribute('data-hive-tray')) return 0;
+          return Math.floor(Array.from(p.children).indexOf(this) / per) * 40;
+        },
+      });
+      return Array.from({ length: n }, (_, i) => row(`folder:f${i}`, i === 4 ? 'Holiday' : `F${i}`, { hub: place({ mode: null }), pc: place(), phone: away() }));
+    };
+    afterEach(() => { delete (HTMLElement.prototype as unknown as Record<string, unknown>).offsetTop; });
+
+    it('shows at most two rows, then «ещё N»', async () => {
+      const w = mountHive({ rows: many(13) });
+      await flushPromises();
+      const shown = w.findAll('[data-hive-tray] [data-tray-token]');
+      // 10 fit in two rows of 5, but «ещё N» needs a place too, so it stays in row two: 9 tokens
+      expect(shown).toHaveLength(9);
+      expect(w.find('[data-tray-more]').text()).toBe('ещё 4');
+      expect(w.find('[data-tray-search]').exists()).toBe(false);
+    });
+
+    it('shows everything, with no button, when two rows are enough', async () => {
+      const w = mountHive({ rows: many(8) });
+      await flushPromises();
+      expect(w.findAll('[data-hive-tray] [data-tray-token]')).toHaveLength(8);
+      expect(w.find('[data-tray-more]').exists()).toBe(false);
+    });
+
+    it('«ещё N» opens the full list with the search field; a choice opens «Хранить на …»', async () => {
+      const w = mountHive({ rows: many(13) });
+      await flushPromises();
+      await w.find('[data-tray-more]').trigger('click');
+      await flushPromises();
+      const all = document.body.querySelector('[data-tray-all]')!;
+      expect(all).not.toBeNull();
+      expect(all.querySelectorAll('[data-more-item]')).toHaveLength(13);
+      const search = all.querySelector<HTMLInputElement>('[data-tray-search]')!;
+      search.value = 'holi';
+      search.dispatchEvent(new Event('input'));
+      await flushPromises();
+      expect(Array.from(all.querySelectorAll('[data-more-item]')).map((b) => b.getAttribute('data-more-row'))).toEqual(['folder:f4']);
+      (all.querySelector('[data-more-item]') as HTMLElement).click();
+      await flushPromises();
+      expect(document.body.querySelector('[data-hive-menu]')).not.toBeNull();
+    });
+
+    it('a short list has no search field and no button', async () => {
+      const w = mountHive();
+      await flushPromises();
+      expect(w.find('[data-tray-search]').exists()).toBe(false);
+      expect(w.find('[data-tray-more]').exists()).toBe(false);
+    });
   });
 
   it('Enter on a token opens «Хранить на …»; Q Hub is not offered; a choice stores there', async () => {
@@ -296,7 +345,16 @@ describe('StorageHive', () => {
   it('a paused computer is labelled as paused, not as offline', () => {
     const paused = [places[0], sp('pc', 'Laptop', { isThisDevice: true, online: false, paused: true }), places[2]];
     const w = mountHive({ places: paused });
-    expect(w.find('[data-hive-cell="pc"] [data-cell-sub]').text()).toBe('Это устройство, на паузе');
+    expect(w.find('[data-hive-cell="pc"] [data-cell-sub]').text()).toBe('На паузе');
+    expect(w.find('[data-hive-cell="pc"] [data-cell-this]').text()).toBe('Это устройство');
+  });
+
+  it('an offline computer says «Не на связи», and only the other places have no «Это устройство» line', () => {
+    const off = [places[0], sp('pc', 'Laptop', { isThisDevice: true, online: false }), places[2]];
+    const w = mountHive({ places: off });
+    expect(w.find('[data-hive-cell="pc"] [data-cell-sub]').text()).toBe('Не на связи');
+    expect(w.find('[data-hive-cell="pc"] [data-cell-this]').text()).toBe('Это устройство');
+    expect(w.find('[data-hive-cell="phone"] [data-cell-this]').exists()).toBe(false);
   });
 
   it('the board is laid out as a real grid: every cell gets a point and the board has a height', () => {

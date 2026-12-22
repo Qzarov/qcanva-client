@@ -188,7 +188,10 @@ export type DriveDevice = Override<
     /** Optional on older hubs; individual capability flags may be omitted until reported. */
     capabilities?: DriveNodeCapabilities; // расходится со схемой хаба: свойства без required стали обязательными при --properties-required-by-default
   }
->;
+> & {
+  /** `logged_out` for a device that signed out (devices list after the hub change). */
+  state?: string;
+};
 
 /** A files-and-bytes pair of the safety summary. */
 export type DriveSafetyCount = HubResponse<'/api/drive/safety', 'get'>['onHub'];
@@ -225,7 +228,8 @@ export type DriveSafetyFoldersResponse = HubResponse<'/api/drive/safety/folders'
 type GeneratedStorageMap = HubResponse<'/api/drive/storage-map', 'get'>;
 export type DriveStorageMapFolder = ItemOf<GeneratedStorageMap['folders']>;
 export type DriveStorageMapAlbum = ItemOf<GeneratedStorageMap['albums']>;
-export type DriveStorageMapDevice = ItemOf<DriveStorageMapFolder['devices']>;
+/** `state: 'logged_out'`: the device signed out; it is not a copy (the hub marks it after the change). */
+export type DriveStorageMapDevice = ItemOf<DriveStorageMapFolder['devices']> & { state?: string };
 
 export type DriveStorageMap = Override<
   GeneratedStorageMap,
