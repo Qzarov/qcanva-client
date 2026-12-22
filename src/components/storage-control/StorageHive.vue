@@ -184,6 +184,15 @@ const drag = useStorageDrag({
   onDrop: (rowId, placeId, from) => emit('store', { rowId, placeId, from }),
   onReject: (rowId, placeId, verdict) => emit('reject', { rowId, placeId, verdict }),
 });
+/* While a token is on screen, the blurred glass bars (top bar, nav, toasts) go flat: WebKitGTK re-blurs every
+   backdrop-filter layer on each frame the ghost moves (measured: drag p50 28-36 ms -> 16 ms without them). */
+const DRAG_FLAT_ATTR = 'data-storage-dragging';
+watch(() => drag.ghost.value !== null, (on) => {
+  if (typeof document !== 'undefined') document.documentElement.toggleAttribute(DRAG_FLAT_ATTR, on);
+});
+onBeforeUnmount(() => {
+  if (typeof document !== 'undefined') document.documentElement.removeAttribute(DRAG_FLAT_ATTR);
+});
 const ghostRow = computed(() => (drag.ghost.value ? rowById(drag.ghost.value.rowId) : null));
 
 function afterDragClick(): boolean {
@@ -530,4 +539,10 @@ defineExpose({
 @media (prefers-reduced-motion: reduce) {
   .ghost { transition: opacity 90ms linear; }
 }
+</style>
+
+<style>
+html[data-storage-dragging] *,
+html[data-storage-dragging] *::before,
+html[data-storage-dragging] *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 </style>

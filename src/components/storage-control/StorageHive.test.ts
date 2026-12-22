@@ -229,6 +229,8 @@ describe('StorageHive', () => {
     pointer('pointermove', 340, 110);
     await flushPromises();
     expect(document.body.querySelector('[data-hive-ghost]')).not.toBeNull();
+    // the blurred glass bars go flat while the token is on screen
+    expect(document.documentElement.hasAttribute('data-storage-dragging')).toBe(true);
     expect(w.find('[data-hive-cell="phone"]').classes()).toContain('hot');
     pointer('pointerup', 340, 110);
     expect(w.emitted('store')).toEqual([[{ rowId: 'folder:docs', placeId: 'phone', from: null }]]);
@@ -296,8 +298,10 @@ describe('StorageHive', () => {
     pointer('pointermove', 120, 380);
     await flushPromises();
     expect(document.body.querySelector('[data-hive-ghost]')).not.toBeNull();
+    expect(document.documentElement.hasAttribute('data-storage-dragging')).toBe(true);
     w.unmount();
     expect(document.body.querySelector('[data-hive-ghost]')).toBeNull();
+    expect(document.documentElement.hasAttribute('data-storage-dragging')).toBe(false);
     // Every window listener the drag added is gone again.
     for (const type of ['pointermove', 'pointerup', 'pointercancel', 'keydown', 'blur']) {
       const added = add.mock.calls.filter((c) => c[0] === type).length;
