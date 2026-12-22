@@ -192,7 +192,7 @@ describe('FloatingMultiselectBar', () => {
       const albumBtn = wrapper.get('[data-multiselect-action="album"]');
       const shareBtn = wrapper.get('[data-multiselect-action="share"]');
 
-      // 1. Hovering "В альбом" opens popover immediately without clicking
+      // 1. Hovering "В Space" opens popover immediately without clicking
       albumBtn.element.dispatchEvent(makeMousePointer('pointerenter'));
       await nextTick();
       expect(wrapper.find('[data-multiselect-album-menu]').exists()).toBe(true);

@@ -194,9 +194,9 @@ describe('DashboardSidebar', () => {
       const keys = wrapper.findAll('[data-tree-key]').map(el => el.attributes('data-tree-key'));
       expect(keys.filter(key => key?.startsWith('qspace:') || key === 'root:clouds' || key === 'root:albums' || key === 'trash'))
         .toEqual([
-          'qspace:shared', 'qspace:my-links', 'qspace:home', 'root:clouds', 'root:albums', 'qspace:public', 'trash',
+          'qspace:shared', 'qspace:home', 'root:clouds', 'root:albums', 'qspace:public', 'trash',
         ]);
-      expect(wrapper.get('[data-home-link]').text()).toContain('Q Storage');
+      expect(wrapper.get('[data-home-link]').text()).toContain('Q хранилище');
       const depth = (selector: string) => (wrapper.get(selector).element as HTMLElement).style.getPropertyValue('--depth');
       expect(depth('[data-home-link]')).toBe('0');
       expect(depth('[data-dashboard-folder="project"]')).toBe('1');
@@ -214,14 +214,12 @@ describe('DashboardSidebar', () => {
       const wrapper = mountSidebar({ mobileOpen: true });
       await wrapper.get('[data-sidebar-home-disclosure]').trigger('click');
       expect(wrapper.find('[data-dashboard-section="shared"]').exists()).toBe(false);
-      expect(wrapper.find('[data-testid="sidebar-my-links"]').exists()).toBe(false);
       expect(wrapper.find('[data-dashboard-folder="project"]').exists()).toBe(true);
       await wrapper.get('[data-home-disclosure]').trigger('click');
       expect(wrapper.find('[data-dashboard-folder="project"]').exists()).toBe(false);
       expect(wrapper.find('[data-dashboard-section="public"]').exists()).toBe(true);
       await wrapper.get('[data-sidebar-home-disclosure]').trigger('click');
       expect(wrapper.find('[data-dashboard-section="shared"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="sidebar-my-links"]').exists()).toBe(true);
       expect(wrapper.find('[data-dashboard-folder="project"]').exists()).toBe(false);
       expect(wrapper.emitted('select')).toBeUndefined();
       await wrapper.get('[data-sidebar-home-btn]').trigger('click');

@@ -1,0 +1,439 @@
+import { reactive, watch } from 'vue';
+import type { SpaceOverviewItem, SpaceOverviewRecipient, SpaceOverviewSpace } from '../api/spaces';
+import type { ShareTargetType } from '../api/shares';
+import { formatDisplayName } from '../notifications/handleDisplay';
+
+/**
+ * The view of the `Spaces` overview tab (`/dashboard?tab=spaces`, absorbs the old «Мои ссылки»):
+ * how the user's own Spaces and everything they share outward are grouped, sorted, filtered
+ * and which badges sit on the cards. The first sort key drives the groups, the rest order the
+ * cards inside each group. Sort/badges are kept in `localStorage`; filters are not.
+ */
+export type SpacesSortKey = 'space' | 'access' | 'recipient' | 'type' | 'date';
+export type SpacesBadgeKey = SpacesSortKey | 'size';
+export type SpacesDir = 'asc' | 'desc';
+/** `shared` = anything shared at all; the rest narrow how. */
+export type SpacesAccessFilter = 'shared' | 'link' | 'accounts' | 'private';
+export type SpacesAccessKind = 'both' | 'link' | 'accounts' | 'private';
+export type SpacesItemType = 'canva' | 'document' | 'book' | 'image' | 'video' | 'audio' | 'folder' | 'other';
+
+export const SPACES_NO_SPACE = '__none__';
+const ONLY_LINK_GROUP = '__only-link__';
+const ACCOUNTS_GROUP = '__accounts__';
+const PRIVATE_GROUP = '__private__';
+
+export const SPACES_SORT_KEYS: readonly SpacesSortKey[] = ['space', 'access', 'recipient', 'type', 'date'];
+export const SPACES_BADGE_KEYS: readonly SpacesBadgeKey[] = ['access', 'space', 'recipient', 'type', 'date', 'size'];
+export const SPACES_ACCESS_FILTERS: readonly SpacesAccessFilter[] = ['shared', 'link', 'accounts', 'private'];
+export const SPACES_ITEM_TYPES: readonly SpacesItemType[] = ['canva', 'document', 'book', 'image', 'video', 'audio', 'folder', 'other'];
+const ACCESS_ORDER: readonly SpacesAccessKind[] = ['both', 'link', 'accounts', 'private'];
+
+export interface SpacesViewState {
+  sort: SpacesSortKey[];
+  dirs: Partial<Record<SpacesSortKey, SpacesDir>>;
+  badges: SpacesBadgeKey[];
+}
+
+export interface SpacesFilters {
+  access: SpacesAccessFilter[];
+  /** Space ids; `__none__` = «Без Space». */
+  spaces: string[];
+  /** Recipient ids. */
+  recipients: string[];
+  types: SpacesItemType[];
+}
+
+export interface SpacesLabels {
+  noSpace: string;
+  onlyLink: string;
+  accounts: string;
+  private: string;
+  access: Record<SpacesAccessKind, string>;
+  types: Record<SpacesItemType, string>;
+  dates: { week: string; month: string; earlier: string };
+}
+
+export const DEFAULT_SPACES_LABELS: SpacesLabels = {
+  noSpace: 'Без Space',
+  onlyLink: 'Только по ссылке',
+  accounts: 'По аккаунтам',
+  private: 'Личный',
+  access: { both: 'По ссылке и аккаунтам', link: 'По ссылке', accounts: 'По аккаунтам', private: 'Личный' },
+  types: {
+    canva: 'Холсты', document: 'Документы', book: 'Книги', image: 'Картинки', video: 'Видео', audio: 'Аудио', folder: 'Папки', other: 'Другое',
+  },
+  dates: { week: 'На этой неделе', month: 'В этом месяце', earlier: 'Раньше' },
+};
+
+export interface SpacesGroup {
+  key: string;
+  title: string;
+  items: SpaceOverviewItem[];
+  pinLast: boolean;
+  /** Set for a group that is one of the user's own Spaces. */
+  space: SpaceOverviewSpace | null;
+}
+
+const STORAGE_KEY = 'qspace:spacesOverviewView';
+const DAY = 86_400_000;
+const collator = (a: string, b: string) => a.localeCompare(b, 'ru', { numeric: true, sensitivity: 'base' });
+
+export function defaultSpacesView(): SpacesViewState {
+  return { sort: ['space'], dirs: {}, badges: ['access', 'recipient'] };
+}
+
+export function defaultSpacesFilters(): SpacesFilters {
+  return { access: [], spaces: [], recipients: [], types: [] };
+}
+
+/** Dates read best newest first; names and fixed orders read from the top. */
+export function defaultDir(key: SpacesSortKey): SpacesDir {
+  return key === 'date' ? 'desc' : 'asc';
+}
+const dirOf = (state: SpacesViewState, key: SpacesSortKey): SpacesDir => state.dirs[key] ?? defaultDir(key);
+const sign = (state: SpacesViewState, key: SpacesSortKey) => (dirOf(state, key) === 'desc' ? -1 : 1);
+
+// ---- item facts -----------------------------------------------------------------------------
+
+export const hasLink = (item: SpaceOverviewItem): boolean => Boolean(item.hasPublicLink);
+export const hasAccounts = (item: SpaceOverviewItem): boolean => Boolean(item.hasAccountShares) || (item.recipients?.length ?? 0) > 0;
+export const isSharedItem = (item: SpaceOverviewItem): boolean => Boolean(item.isShared) || hasLink(item) || hasAccounts(item);
+
+export function accessOf(item: SpaceOverviewItem): SpacesAccessKind {
+  const link = hasLink(item);
+  const accounts = hasAccounts(item);
+  if (link && accounts) return 'both';
+  if (link) return 'link';
+  if (accounts) return 'accounts';
+  return 'private';
+}
+
+/** The kind the filters know an item by. */
+export function overviewTypeOf(item: SpaceOverviewItem): SpacesItemType {
+  switch (item.kind) {
+    case 'canvas':
+    case 'html-document':
+    case 'interactive-template':
+      return 'canva';
+    case 'text-document':
+      return 'document';
+    case 'folder':
+      return 'folder';
+    case 'file': {
+      const mime = (item.mime ?? '').toLowerCase();
+      if (mime.startsWith('image/')) return 'image';
+      if (mime.startsWith('video/')) return 'video';
+      if (mime.startsWith('audio/')) return 'audio';
+      if (mime === 'application/pdf' || mime === 'application/epub+zip') return 'book';
+      if (mime.startsWith('text/')) return 'document';
+      return 'other';
+    }
+    default:
+      return 'other';
+  }
+}
+
+/** Which kind of share target an overview item is for `UnifiedSharePanel`; `null` = cannot be shared from here. */
+export function shareTargetTypeOf(item: Pick<SpaceOverviewItem, 'targetType' | 'kind'>): ShareTargetType | null {
+  switch (item.targetType) {
+    case 'file': return 'file';
+    case 'folder': return 'folder';
+    case 'space': return 'space';
+    case 'yandex': return 'yandex_ref';
+    case 'resource':
+      switch (item.kind) {
+        case 'canvas':
+        case 'text-document':
+        case 'html-document':
+        case 'interactive-template':
+          return item.kind;
+        case 'wishlist':
+          return 'interactive-template';
+        default:
+          return null;
+      }
+    default:
+      return null;
+  }
+}
+
+/** What the `share` event hands DashboardView to open `UnifiedSharePanel` with. */
+export interface SpacesSharePayload {
+  targetType: ShareTargetType;
+  targetId: string;
+  title: string;
+  /** Yandex Disk refs are addressed by path. */
+  path?: string;
+  isDir?: boolean;
+}
+
+export function sharePayloadOfItem(item: SpaceOverviewItem): SpacesSharePayload | null {
+  const targetType = shareTargetTypeOf(item);
+  if (!targetType) return null;
+  const payload: SpacesSharePayload = { targetType, targetId: item.targetId, title: item.title };
+  if (targetType === 'yandex_ref' && item.targetId.startsWith('/')) payload.path = item.targetId;
+  if (targetType === 'folder' || (targetType === 'yandex_ref' && item.kind === 'folder')) payload.isDir = true;
+  return payload;
+}
+
+export function sharePayloadOfSpace(space: Pick<SpaceOverviewSpace, 'id' | 'name'>): SpacesSharePayload {
+  return { targetType: 'space', targetId: space.id, title: space.name };
+}
+
+export const recipientKey = (recipient: SpaceOverviewRecipient): string =>
+  recipient.id ?? recipient.handle ?? recipient.telegramUsername ?? recipient.name ?? '';
+export const recipientName = (recipient: SpaceOverviewRecipient): string =>
+  formatDisplayName(recipient, '') || recipientKey(recipient);
+
+const stamp = (item: SpaceOverviewItem): number => {
+  const parsed = Date.parse(item.updatedAt ?? item.addedAt);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+const firstSpaceName = (item: SpaceOverviewItem) => item.spaces?.[0]?.name ?? '';
+const firstRecipientName = (item: SpaceOverviewItem) => (item.recipients?.[0] ? recipientName(item.recipients[0]) : '');
+
+function compareBy(a: SpaceOverviewItem, b: SpaceOverviewItem, key: SpacesSortKey, state: SpacesViewState): number {
+  const dir = sign(state, key);
+  switch (key) {
+    case 'space': return collator(firstSpaceName(a), firstSpaceName(b)) * dir;
+    case 'access': return (ACCESS_ORDER.indexOf(accessOf(a)) - ACCESS_ORDER.indexOf(accessOf(b))) * dir;
+    case 'recipient': return collator(firstRecipientName(a), firstRecipientName(b)) * dir;
+    case 'type': return (SPACES_ITEM_TYPES.indexOf(overviewTypeOf(a)) - SPACES_ITEM_TYPES.indexOf(overviewTypeOf(b))) * dir;
+    case 'date': return (stamp(a) - stamp(b)) * dir;
+  }
+}
+
+function sortInside(list: SpaceOverviewItem[], state: SpacesViewState): SpaceOverviewItem[] {
+  const secondary = state.sort.slice(1);
+  return [...list].sort((a, b) => {
+    for (const key of secondary) {
+      const diff = compareBy(a, b, key, state);
+      if (diff !== 0) return diff;
+    }
+    return (stamp(b) - stamp(a)) || collator(a.title, b.title);
+  });
+}
+
+function dateBucket(item: SpaceOverviewItem, now: number): { key: 'week' | 'month' | 'earlier'; rank: number } {
+  const age = now - stamp(item);
+  if (age <= 7 * DAY) return { key: 'week', rank: 3 };
+  if (age <= 31 * DAY) return { key: 'month', rank: 2 };
+  return { key: 'earlier', rank: 1 };
+}
+
+export interface GroupOptions {
+  /** Show the user's Spaces that hold nothing (only meaningful for the `space` grouping). */
+  includeEmptySpaces?: boolean;
+  /** When non-empty, empty Spaces outside this list stay hidden. */
+  spaceFilter?: readonly string[];
+  now?: number;
+}
+
+/**
+ * Groups the overview by the first sort key. `space` fans one item out into every Space it is in
+ * (empty own Spaces included, «Без Space» last); `recipient` fans out per person («Только по ссылке»
+ * and «Личный» last); the others bucket by fixed order.
+ */
+export function groupOverview(
+  items: readonly SpaceOverviewItem[],
+  spaces: readonly SpaceOverviewSpace[],
+  state: SpacesViewState,
+  labels: SpacesLabels = DEFAULT_SPACES_LABELS,
+  options: GroupOptions = {},
+): SpacesGroup[] {
+  const primary = state.sort[0];
+  if (!primary) return [{ key: 'all', title: '', items: sortInside([...items], state), pinLast: false, space: null }];
+
+  const now = options.now ?? Date.now();
+  const ownSpaces = new Map(spaces.filter((space) => space.isOwner !== false).map((space) => [space.id, space]));
+  const map = new Map<string, SpacesGroup & { rank: number }>();
+  const push = (key: string, title: string, item: SpaceOverviewItem | null, extra: { pinLast?: boolean; rank?: number; space?: SpaceOverviewSpace | null } = {}) => {
+    let group = map.get(key);
+    if (!group) map.set(key, (group = { key, title, items: [], pinLast: extra.pinLast ?? false, space: extra.space ?? null, rank: extra.rank ?? 0 }));
+    if (item) group.items.push(item);
+  };
+
+  for (const item of items) {
+    if (primary === 'space') {
+      if (!item.spaces?.length) push(SPACES_NO_SPACE, labels.noSpace, item, { pinLast: true });
+      else for (const ref of item.spaces) push(ref.id, ownSpaces.get(ref.id)?.name ?? ref.name, item, { space: ownSpaces.get(ref.id) ?? null });
+    } else if (primary === 'access') {
+      const kind = accessOf(item);
+      push(kind, labels.access[kind], item, { rank: ACCESS_ORDER.indexOf(kind) });
+    } else if (primary === 'recipient') {
+      if (item.recipients?.length) {
+        for (const recipient of item.recipients) {
+          const rKey = recipientKey(recipient);
+          if (rKey) push(rKey, recipientName(recipient), item);
+        }
+      } else if (hasLink(item)) push(ONLY_LINK_GROUP, labels.onlyLink, item, { pinLast: true, rank: 1 });
+      else if (hasAccounts(item)) push(ACCOUNTS_GROUP, labels.accounts, item, { pinLast: true, rank: 2 });
+      else push(PRIVATE_GROUP, labels.private, item, { pinLast: true, rank: 3 });
+    } else if (primary === 'type') {
+      const type = overviewTypeOf(item);
+      push(type, labels.types[type], item, { rank: SPACES_ITEM_TYPES.indexOf(type) });
+    } else {
+      const bucket = dateBucket(item, now);
+      push(bucket.key, labels.dates[bucket.key], item, { rank: bucket.rank });
+    }
+  }
+
+  if (primary === 'space' && options.includeEmptySpaces) {
+    const only = options.spaceFilter?.length ? new Set(options.spaceFilter) : null;
+    for (const space of ownSpaces.values()) {
+      if (!map.has(space.id) && (!only || only.has(space.id))) push(space.id, space.name, null, { space });
+    }
+  }
+
+  const sg = sign(state, primary);
+  const rankedByOrder = primary === 'access' || primary === 'type' || primary === 'date';
+  return [...map.values()]
+    .sort((a, b) => {
+      if (a.pinLast !== b.pinLast) return a.pinLast ? 1 : -1;
+      if (a.pinLast) return a.rank - b.rank;
+      if (rankedByOrder) return (a.rank - b.rank) * sg || collator(a.title, b.title);
+      return collator(a.title, b.title) * sg;
+    })
+    .map(({ rank: _rank, ...group }) => ({ ...group, items: sortInside(group.items, state) }));
+}
+
+const norm = (value: string | null | undefined) => (value ?? '').toLowerCase();
+
+/** Narrow by access, Space («Без Space» included), recipient and kind; `query` matches title, Space or recipient names. */
+export function filterOverview(items: readonly SpaceOverviewItem[], filters: SpacesFilters, query = ''): SpaceOverviewItem[] {
+  const q = query.trim().toLowerCase();
+  return items.filter((item) => {
+    if (q) {
+      const hit = norm(item.title).includes(q)
+        || (item.spaces ?? []).some((space) => norm(space.name).includes(q))
+        || (item.recipients ?? []).some((r) => recipientName(r).toLowerCase().includes(q) || norm(r.handle).includes(q));
+      if (!hit) return false;
+    }
+    if (filters.access.length) {
+      const matches = filters.access.some((mode) => {
+        if (mode === 'shared') return isSharedItem(item);
+        if (mode === 'link') return hasLink(item);
+        if (mode === 'accounts') return hasAccounts(item);
+        return !isSharedItem(item);
+      });
+      if (!matches) return false;
+    }
+    if (filters.types.length && !filters.types.includes(overviewTypeOf(item))) return false;
+    if (filters.recipients.length && !(item.recipients ?? []).some((r) => filters.recipients.includes(recipientKey(r)))) return false;
+    if (filters.spaces.length) {
+      const none = filters.spaces.includes(SPACES_NO_SPACE) && !(item.spaces?.length);
+      if (!none && !(item.spaces ?? []).some((space) => filters.spaces.includes(space.id))) return false;
+    }
+    return true;
+  });
+}
+
+/** The first key already says it in the group title, so its badge would repeat it. */
+export function suppressedBadges(state: SpacesViewState): SpacesBadgeKey[] {
+  const primary = state.sort[0];
+  return primary && primary !== 'date' ? [primary] : [];
+}
+
+export function isFilterActive(filters: SpacesFilters): boolean {
+  return Boolean(filters.access.length || filters.spaces.length || filters.recipients.length || filters.types.length);
+}
+
+/** `?access=link` (the old `/my-links` redirect) and its siblings; anything else is ignored. */
+export function parseAccessQuery(raw: unknown): SpacesAccessFilter | null {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return typeof value === 'string' && (SPACES_ACCESS_FILTERS as readonly string[]).includes(value) ? (value as SpacesAccessFilter) : null;
+}
+
+// ---- persisted view -------------------------------------------------------------------------
+
+const isKey = (value: unknown): value is SpacesSortKey => typeof value === 'string' && (SPACES_SORT_KEYS as readonly string[]).includes(value);
+const isBadgeKey = (value: unknown): value is SpacesBadgeKey => typeof value === 'string' && (SPACES_BADGE_KEYS as readonly string[]).includes(value);
+
+export function parseSpacesView(raw: string | null): SpacesViewState {
+  const base = defaultSpacesView();
+  if (!raw) return base;
+  try {
+    const data = JSON.parse(raw) as Partial<Record<string, unknown>> | null;
+    if (!data || typeof data !== 'object') return base;
+    if (Array.isArray(data.sort)) base.sort = [...new Set(data.sort.filter(isKey))];
+    if (data.dirs && typeof data.dirs === 'object') {
+      for (const [key, dir] of Object.entries(data.dirs as Record<string, unknown>)) {
+        if (isKey(key) && (dir === 'asc' || dir === 'desc')) base.dirs[key] = dir;
+      }
+    }
+    if (Array.isArray(data.badges)) base.badges = [...new Set(data.badges.filter(isBadgeKey))];
+  } catch {
+    return defaultSpacesView();
+  }
+  return base;
+}
+
+function readStored(): SpacesViewState {
+  try {
+    return parseSpacesView(typeof localStorage === 'undefined' ? null : localStorage.getItem(STORAGE_KEY));
+  } catch {
+    return defaultSpacesView();
+  }
+}
+
+let view: SpacesViewState | null = null;
+let filterState: SpacesFilters | null = null;
+let appliedQueryAccess: SpacesAccessFilter | null = null;
+
+/** Tests only. */
+export function resetSpacesOverviewState(): void {
+  view = null;
+  filterState = null;
+  appliedQueryAccess = null;
+}
+
+const toggled = <T>(list: T[], value: T): T[] => (list.includes(value) ? list.filter((v) => v !== value) : [...list, value]);
+
+export function useSpacesOverview() {
+  if (!view) {
+    view = reactive(readStored()) as SpacesViewState;
+    watch(view, (value) => {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(value)); } catch { /* private mode: not kept */ }
+    }, { deep: true, flush: 'sync' });
+  }
+  if (!filterState) filterState = reactive(defaultSpacesFilters()) as SpacesFilters;
+  const state = view;
+  const filters = filterState;
+  return {
+    state,
+    filters,
+    setSort: (keys: string[]) => { state.sort = [...new Set(keys.filter(isKey))]; },
+    toggleDir: (key: string) => { if (isKey(key)) state.dirs[key] = dirOf(state, key) === 'asc' ? 'desc' : 'asc'; },
+    toggleBadge: (key: string) => { if (isBadgeKey(key)) state.badges = toggled(state.badges, key); },
+    resetSort: () => { state.sort = defaultSpacesView().sort; state.dirs = {}; },
+    toggleAccess: (mode: SpacesAccessFilter) => {
+      appliedQueryAccess = null;
+      filters.access = toggled(filters.access, mode);
+    },
+    toggleSpace: (id: string) => { filters.spaces = toggled(filters.spaces, id); },
+    toggleRecipient: (id: string) => { filters.recipients = toggled(filters.recipients, id); },
+    toggleType: (type: SpacesItemType) => { filters.types = toggled(filters.types, type); },
+    /** One Space as the only filter (a chip on a card). */
+    quickFilterSpace: (id: string) => { filters.spaces = filters.spaces.length === 1 && filters.spaces[0] === id ? [] : [id]; },
+    /** One recipient as the only filter (from AuthorContactPopover). */
+    quickFilterRecipient: (id: string) => { filters.recipients = filters.recipients.length === 1 && filters.recipients[0] === id ? [] : [id]; },
+    /** The `?access=` preset: applies when present, and clears itself once the query param is gone. */
+    applyAccessPreset: (raw: unknown) => {
+      const mode = parseAccessQuery(raw);
+      if (mode) {
+        filters.access = [mode];
+        appliedQueryAccess = mode;
+      } else if (appliedQueryAccess) {
+        filters.access = filters.access.filter((m) => m !== appliedQueryAccess);
+        appliedQueryAccess = null;
+      }
+    },
+    resetFilters: () => {
+      appliedQueryAccess = null;
+      filters.access = [];
+      filters.spaces = [];
+      filters.recipients = [];
+      filters.types = [];
+    },
+  };
+}

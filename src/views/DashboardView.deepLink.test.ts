@@ -128,7 +128,7 @@ vi.mock('../api/spaces', () => ({
       spaces: [
         {
           id: 'shared-album-1',
-          name: 'Общий альбом',
+          name: 'Общий Space',
           role: 'viewer',
           ownerId: 'owner-9',
           memberCount: 2,
@@ -141,7 +141,7 @@ vi.mock('../api/spaces', () => ({
     memberships: vi.fn().mockResolvedValue({ albums: [] }),
     get: vi.fn().mockResolvedValue({
       id: 'shared-album-1',
-      name: 'Общий альбом',
+      name: 'Общий Space',
       kind: 'album',
       role: 'viewer',
       owner: { id: 'owner-9', name: 'Анна', email: 'anna@example.com' },
@@ -188,7 +188,7 @@ function mountDashboard(query: Record<string, string>) {
         DashboardDriveFiles: true,
         DashboardYandexDisk: true,
         DashboardTrash: true,
-        DashboardMyLinks: true,
+        DashboardSpacesOverview: true,
         DrivePhotos: true,
         UnifiedSharePanel: true,
         WishlistShareModal: true,

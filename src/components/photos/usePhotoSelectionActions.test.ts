@@ -162,7 +162,7 @@ describe('usePhotoSelectionActions', () => {
     const { actions, selection, onAlbumChanged, toasts } = await setup(['f1', 'f2']);
     await actions.toggleAlbumMenu();
     await actions.addToAlbum('a1');
-    expect(toasts.value[0]?.message).toBe('Эти фото уже в альбоме «Лето 2026»');
+    expect(toasts.value[0]?.message).toBe('Эти фото уже в Space «Лето 2026»');
     expect(toasts.value[0]?.type).toBe('info');
     expect(selection.size).toBe(2);
     expect(onAlbumChanged).not.toHaveBeenCalled();
@@ -194,7 +194,7 @@ describe('usePhotoSelectionActions', () => {
     expect(createMock).toHaveBeenCalledWith('Новый');
     expect(addMock).toHaveBeenCalledWith('a9', ['f1', 'f2']);
     expect(selection.size).toBe(0);
-    expect(toasts.value[0]?.message).toBe('Создан альбом «Новый», добавлено 2 шт.');
+    expect(toasts.value[0]?.message).toBe('Создан Space «Новый», добавлено 2 шт.');
   });
 
   it('new album cancelled does nothing', async () => {
@@ -213,14 +213,14 @@ describe('usePhotoSelectionActions', () => {
     expect(removeMock).toHaveBeenCalledWith('a1', ['f1', 'f2']);
     expect(selection.size).toBe(0);
     expect(onAlbumChanged).toHaveBeenCalledWith('remove', 'a1', ['f1', 'f2']);
-    expect(toasts.value[0]?.message).toBe('Убрано из альбома: 2 шт.');
+    expect(toasts.value[0]?.message).toBe('Убрано из Space: 2 шт.');
   });
 
   it('remove from album toasts the count the hub removed', async () => {
     removeMock.mockResolvedValue({ removed: 1 });
     const { actions, selection, toasts } = await setup(['f1', 'f2'], { albumId: 'a1' });
     await actions.removeFromAlbum();
-    expect(toasts.value[0]?.message).toBe('Убрано из альбома: 1 из 2');
+    expect(toasts.value[0]?.message).toBe('Убрано из Space: 1 из 2');
     expect(selection.size).toBe(0);
   });
 
@@ -228,7 +228,7 @@ describe('usePhotoSelectionActions', () => {
     removeMock.mockResolvedValue({ removed: 0 });
     const { actions, selection, onAlbumChanged, toasts } = await setup(['f1', 'f2'], { albumId: 'a1' });
     await actions.removeFromAlbum();
-    expect(toasts.value[0]?.message).toBe('Этих фото нет в альбоме');
+    expect(toasts.value[0]?.message).toBe('Этих фото нет в Space');
     expect(toasts.value[0]?.type).toBe('info');
     expect(selection.size).toBe(2);
     expect(onAlbumChanged).not.toHaveBeenCalled();

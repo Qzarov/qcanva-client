@@ -23,7 +23,7 @@ export type SaveSharedTarget =
 
 export type SaveSharedState = {
   mountId: string | null;
-  /** In «Поделились со мной»; independent of albums (either may be on alone). */
+  /** In «Доступные мне»; independent of albums (either may be on alone). */
   inSharedWithMe: boolean;
   albumIds: string[];
 };
@@ -180,7 +180,7 @@ export function useSaveShared(target: Ref<SaveSharedTarget | null>, options: { c
     return false;
   }
 
-  /** Trigger click / mobile tap: put it in «Поделились со мной» (never removes). */
+  /** Trigger click / mobile tap: put it in «Доступные мне» (never removes). */
   function saveDefault(options?: { silent?: boolean }) {
     if (!requireAuth()) return Promise.resolve();
     if (saved.value) return Promise.resolve();
@@ -207,7 +207,7 @@ export function useSaveShared(target: Ref<SaveSharedTarget | null>, options: { c
       const left = s.inSharedWithMe || albumIds.length > 0;
       return commit({ ...s, albumIds }, left ? t('saveSharedRemovedAlbum').replace('{name}', name) : t('saveSharedRemoved'));
     }
-    // From nothing saved, ticking an album also puts it in «Поделились со мной» (it can be unticked after).
+    // From nothing saved, ticking an album also puts it in «Доступные мне» (it can be unticked after).
     const inSharedWithMe = saved.value ? s.inSharedWithMe : true;
     return commit({ ...s, inSharedWithMe, albumIds: [...s.albumIds, albumId] }, t('saveSharedAddedAlbum').replace('{name}', name));
   }

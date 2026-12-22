@@ -159,7 +159,7 @@ vi.mock('../api/spaces', () => ({
     list: vi.fn(async () => ({
       spaces: [
         { id: 'alb-1', name: 'Отпуск', role: 'owner', memberCount: 1, itemCount: 3, sourceCount: 1, updatedAt: '2026-11-22T10:00:00Z' },
-        { id: 'alb-2', name: 'Избранный альбом', role: 'owner', memberCount: 1, itemCount: 0, sourceCount: 0, updatedAt: '2026-11-22T10:00:00Z' },
+        { id: 'alb-2', name: 'Избранный Space', role: 'owner', memberCount: 1, itemCount: 0, sourceCount: 0, updatedAt: '2026-11-22T10:00:00Z' },
       ],
     })),
     get: vi.fn(),
@@ -463,21 +463,21 @@ describe('B-025..B-028 Explorer/Gallery parity, PhotoViewer unification, focus t
     expect(resourceFolders.move).toHaveBeenCalledWith('folder-qdisk', 'interactive-template', 'board-1');
   });
 
-  it('5) renders Russian sidebar labels Домашняя, Поделились со мной, Облака (and Публичные when enabled) without English remnants', async () => {
+  it('5) renders Russian sidebar labels Домашняя, Доступные мне, Облака (and Публичные when enabled) without English remnants', async () => {
     const wrapper = mountDashboard();
     await flushPromises();
     await nextTick();
 
     const sidebarText = wrapper.get('[data-unified-tree]').text();
     expect(sidebarText).toContain('Домашняя');
-    expect(sidebarText).toContain('Поделились со мной');
+    expect(sidebarText).toContain('Доступные мне');
     expect(sidebarText).not.toContain('Публичные');
     expect(sidebarText).toContain('Облака');
     expect(sidebarText).not.toMatch(/\bhome\b/);
     expect(sidebarText).not.toMatch(/\bshared\b/);
     expect(sidebarText).not.toMatch(/\bpublic\b/);
     expect(sidebarText).not.toContain('Clouds');
-    expect(sidebarText).not.toContain('Доступные мне');
+    expect(sidebarText).not.toContain('Поделились со мной');
 
     vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     try {

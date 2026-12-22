@@ -18,25 +18,6 @@
           @toggle-badge="toggleBadge"
           @reset="resetSort"
         />
-        <SpaceFilterDialog
-          :open="filterOpen"
-          :types="state.filters.types"
-          :type-counts="typeCounts"
-          :added-by="[]"
-          :people="[]"
-          :owners="state.filters.owners"
-          :owner-people="ownerPeople"
-          :exts="[]"
-          :albums="albumOptions"
-          :selected-albums="state.filters.albums"
-          hide-added-by
-          hide-advanced
-          @toggle="filterOpen = !filterOpen"
-          @reset="resetFilters"
-          @toggle-type="toggleType"
-          @toggle-owner="toggleOwner"
-          @toggle-album="toggleAlbum"
-        />
       </div>
     </div>
 
@@ -201,7 +182,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { CalendarDays, FolderOpen, HardDrive, Inbox, KeyRound, Shapes, User, X } from '@lucide/vue';
 import { formatFileSize } from '../../api/drive';
@@ -237,7 +218,13 @@ import AuthorContactPopover, { type AuthorContactPerson } from '../sharing/Autho
 import SharedHoverTooltip, { type SharedTooltipInfo } from '../sharing/SharedHoverTooltip.vue';
 import SharedPendingInvites from '../sharing/SharedPendingInvites.vue';
 import ExplorerTableView, { type ExplorerTableGroup, type ExplorerTableRow } from './ExplorerTableView.vue';
-import SpaceFilterDialog from './SpaceFilterDialog.vue';
+import type { FeedFacetsBinding, SearchCustomFacetGroup } from './feedFacets';
+
+const props = withDefaults(defineProps<{
+  /** Search-bar text: filters the feed live (title / owner). */
+  query?: string;
+}>(), { query: '' });
+const emit = defineEmits<{ facets: [binding: FeedFacetsBinding | null] }>();
 
 const router = useRouter();
 const { t, locale } = useI18n();
@@ -245,7 +232,7 @@ const toast = useToast();
 const { spaces, load: loadSpaces } = useSpaces();
 const { viewMode } = useExplorerLayoutPrefs();
 const {
-  state, setSort, toggleDir, toggleBadge, toggleType, toggleAlbum, toggleOwner, quickFilterAlbum, quickFilterOwner, resetFilters, resetSort,
+  state, setSort, toggleDir, toggleBadge, toggleType, toggleAlbum, toggleOwner, toggleRole, quickFilterAlbum, quickFilterOwner, resetFilters, resetSort,
 } = useSharedView();
 
 const notificationsEnabled = computed(() => isNotificationsAndHandlesEnabled());
@@ -255,7 +242,6 @@ const justAddedKeys = ref(new Set<string>());
 const loading = ref(false);
 const loadError = ref(false);
 const truncated = ref(false);
-const filterOpen = ref(false);
 const tooltipRef = ref<InstanceType<typeof SharedHoverTooltip> | null>(null);
 
 let unsubMutated: (() => void) | null = null;
@@ -285,6 +271,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  emit('facets', null);
   unsubMutated?.();
   unsubMutated = null;
 });
@@ -304,7 +291,7 @@ const labels = computed<SharedLabels>(() => ({
 const albumsById = computed(() => new Map(spaces.value.map((space) => [space.id, { id: space.id, name: space.name }])));
 const albumOptions = computed(() => spaces.value.map((space) => ({ id: space.id, name: space.name })));
 
-const visible = computed(() => filterIncoming(items.value, state));
+const visible = computed(() => filterIncoming(items.value, state, props.query));
 const visiblePending = computed(() => filterIncoming(pendingItems.value, state));
 const groups = computed(() => groupIncoming(visible.value, state, albumsById.value, labels.value));
 const suppressed = computed(() => suppressedBadges(state));
@@ -327,6 +314,9 @@ const activeFilterChips = computed(() => {
   for (const ownerId of state.filters.owners) {
     chips.push({ key: `owner:${ownerId}`, label: ownerNames.value.get(ownerId) ?? ownerId, remove: () => toggleOwner(ownerId) });
   }
+  for (const role of state.filters.roles) {
+    chips.push({ key: `role:${role}`, label: labels.value.roles[role], remove: () => toggleRole(role) });
+  }
   return chips;
 });
 
@@ -344,6 +334,58 @@ const typeCounts = computed(() => {
   for (const item of items.value) counts[feedTypeOf(item)] = (counts[feedTypeOf(item)] ?? 0) + 1;
   return counts;
 });
+
+// The single filter button lives in the search bar: this feed hands it its own facets.
+const FACET_TYPE_ORDER: SpaceFeedType[] = ['canva', 'document', 'book', 'image', 'video', 'audio', 'other'];
+const FACET_ROLE_ORDER: Array<IncomingShareItem['role']> = ['editor', 'contributor', 'viewer'];
+const facetGroups = computed<SearchCustomFacetGroup[]>(() => {
+  const noSpaceCount = items.value.filter((item) => item.albums.length === 0).length;
+  const spaceCounts = new Map<string, number>();
+  for (const item of items.value) for (const album of item.albums) spaceCounts.set(album.id, (spaceCounts.get(album.id) ?? 0) + 1);
+  const ownerCounts = new Map<string, number>();
+  for (const item of items.value) if (item.owner.id) ownerCounts.set(item.owner.id, (ownerCounts.get(item.owner.id) ?? 0) + 1);
+  const roleCounts = new Map<string, number>();
+  for (const item of items.value) roleCounts.set(item.role, (roleCounts.get(item.role) ?? 0) + 1);
+  const selected = state.filters;
+  return [
+    {
+      key: 'spaces',
+      label: t('spaces'),
+      options: [
+        ...(noSpaceCount ? [{ key: SHARED_NO_ALBUM, label: t('sharedAlbumNone'), count: noSpaceCount, active: selected.albums.includes(SHARED_NO_ALBUM) }] : []),
+        ...albumOptions.value.map((space) => ({ key: space.id, label: space.name, count: spaceCounts.get(space.id) ?? 0, active: selected.albums.includes(space.id) })),
+      ],
+    },
+    {
+      key: 'owners',
+      label: t('sharedSortOwner'),
+      options: ownerPeople.value.map((person) => ({ key: person.id, label: person.name ?? t('untitled'), count: ownerCounts.get(person.id) ?? 0, active: selected.owners.includes(person.id) })),
+    },
+    {
+      key: 'roles',
+      label: t('sharedSortRole'),
+      options: FACET_ROLE_ORDER.filter((role) => roleCounts.has(role)).map((role) => ({ key: role, label: labels.value.roles[role], count: roleCounts.get(role), active: selected.roles.includes(role) })),
+    },
+    {
+      key: 'types',
+      label: t('sharedSortType'),
+      options: FACET_TYPE_ORDER.filter((type) => typeCounts.value[type]).map((type) => ({ key: type, label: labels.value.types[type], count: typeCounts.value[type], active: selected.types.includes(type) })),
+    },
+  ];
+});
+
+function toggleFacet(groupKey: string, optionKey: string) {
+  if (groupKey === 'spaces') toggleAlbum(optionKey);
+  else if (groupKey === 'owners') toggleOwner(optionKey);
+  else if (groupKey === 'roles') toggleRole(optionKey as IncomingShareItem['role']);
+  else if (groupKey === 'types') toggleType(optionKey as SpaceFeedType);
+}
+
+watch(
+  facetGroups,
+  (groups) => emit('facets', { groups, toggle: toggleFacet, reset: resetFilters }),
+  { immediate: true },
+);
 
 const sortKeys = computed(() => [
   { key: 'album', label: t('sharedSortAlbum'), icon: FolderOpen, ascHint: t('sharedHintAZ'), descHint: t('sharedHintZA') },
@@ -556,11 +598,12 @@ defineExpose({ load });
   color: var(--ui-text-muted);
 }
 .shared-thumb img { width: 100%; height: 100%; object-fit: cover; }
-.shared-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.shared-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; width: 100%; }
 .shared-owner-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  min-width: 0;
   max-width: 100%;
   font-size: 11.5px;
   color: var(--ui-text-muted);

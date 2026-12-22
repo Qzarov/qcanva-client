@@ -79,7 +79,7 @@ describe('SaveSharedControl', () => {
     document.body.innerHTML = '';
   });
 
-  it('desktop: hover dwell opens menu, clicking trigger keeps menu open, and «Поделились со мной» can be freely unchecked while keeping albums', async () => {
+  it('desktop: hover dwell opens menu, clicking trigger keeps menu open, and «Доступные мне» can be freely unchecked while keeping albums', async () => {
     const wrapper = mount(SaveSharedControl, {
       attachTo: document.body,
       props: { target: { kind: 'wishlist-token', token: 'tok-1' }, variant: 'wishlist' },
@@ -97,7 +97,7 @@ describe('SaveSharedControl', () => {
     // No technical jargon in menu.
     expect(document.body.textContent).not.toMatch(/0\s*Б|по умолчанию/i);
 
-    // Click trigger while menu is open -> saves to «Поделились со мной» AND keeps menu open.
+    // Click trigger while menu is open -> saves to «Доступные мне» AND keeps menu open.
     await trigger.trigger('click');
     await flushPromises();
     expect(createMountMock).toHaveBeenCalledWith({
@@ -115,7 +115,7 @@ describe('SaveSharedControl', () => {
     expect(updateAlbumsMock).toHaveBeenCalledWith('m-1', { albumIds: ['alb-1'], inSharedWithMe: true });
     expect(useToast().toasts.value).toHaveLength(1);
 
-    // Uncheck «Поделились со мной» while keeping album «Подарки» -> succeeds freely!
+    // Uncheck «Доступные мне» while keeping album «Подарки» -> succeeds freely!
     (document.body.querySelector('[data-save-shared-row="shared"]') as HTMLButtonElement).click();
     await flushPromises();
     expect(updateAlbumsMock).toHaveBeenLastCalledWith('m-1', { albumIds: ['alb-1'], inSharedWithMe: false });
@@ -173,7 +173,7 @@ describe('SaveSharedControl', () => {
   });
 
   it('direct grant without mountId persists inSharedWithMe=false via create() when unchecked, and ?st= loads saveState', async () => {
-    // 1. Direct grant initially visible in «Поделились со мной» (mountId=null, inSharedWithMe=true)
+    // 1. Direct grant initially visible in «Доступные мне» (mountId=null, inSharedWithMe=true)
     saveStateMock.mockResolvedValueOnce({ isOwner: false, saved: true, inSharedWithMe: true, mountId: null, albumIds: [] });
     createMountMock.mockResolvedValueOnce({ mountId: 'm-hidden', saved: false, inSharedWithMe: false, albumIds: [] });
     const grantWrapper = mount(SaveSharedControl, {

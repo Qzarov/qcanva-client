@@ -3917,6 +3917,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/spaces/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Outbound sharing overview: own Spaces, their items and items shared outside Spaces */
+        get: operations["SpacesController_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/spaces/{id}": {
         parameters: {
             query?: never;
@@ -5713,10 +5730,95 @@ export interface components {
         SpaceMembershipsResponseDto: {
             albums: components["schemas"]["SpaceMembershipEntryDto"][];
         };
+        SpaceOverviewItemDto: {
+            /**
+             * Format: date-time
+             * @description When it was put into the (latest) Space, or first shared for items outside Spaces
+             */
+            addedAt: string;
+            /** @description Total distinct people with account access (the recipients list is capped at 10) */
+            grantCount: number;
+            hasAccountShares: boolean;
+            hasPublicLink: boolean;
+            /** @description hasPublicLink || hasAccountShares (own or inherited from a containing Space) */
+            isShared: boolean;
+            /** @description `<targetType>:<targetId>` (Yandex: `yandex:<accountId>:<path>`) */
+            key: string;
+            /** @enum {string} */
+            kind: "canvas" | "text-document" | "html-document" | "interactive-template" | "file" | "folder" | "space" | "wishlist";
+            mime: string | null;
+            /** @description Safe internal route, always starts with `/` */
+            openUrl: string;
+            previewUrl: string | null;
+            /** @description `/s/<token>`, `/w/<token>` or the native Yandex publication URL */
+            publicUrl: string | null;
+            /** @description Up to 10 people: direct plus inherited from containing Spaces */
+            recipients: components["schemas"]["SpaceOverviewRecipientDto"][];
+            sizeBytes: number | null;
+            /** @description Caller's Spaces holding the item; empty = shared outside any Space */
+            spaces: components["schemas"]["SpaceOverviewItemSpaceRefDto"][];
+            targetId: string;
+            /** @enum {string} */
+            targetType: "resource" | "file" | "folder" | "space" | "yandex";
+            /** @description interactive-template / wishlist only: trello-board, dnd-character, wishlist */
+            templateType: string | null;
+            title: string;
+            /** @enum {string} */
+            topRole: "editor" | "contributor" | "viewer" | "private";
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        SpaceOverviewItemSpaceRefDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        SpaceOverviewRecipientDto: {
+            /** @description Null for synthetic Telegram addresses and for users who have a handle or Telegram username */
+            email: string | null;
+            /** @description Null while notifications and handles are disabled */
+            handle: string | null;
+            /** Format: uuid */
+            id: string | null;
+            name: string | null;
+            /** @enum {string} */
+            role: "viewer" | "contributor" | "editor";
+            /** @description Null while notifications and handles are disabled */
+            telegramUsername: string | null;
+        };
+        SpaceOverviewSpaceDto: {
+            hasAccountShares: boolean;
+            hasPublicLink: boolean;
+            /** Format: uuid */
+            id: string;
+            /** @description Always true: only Spaces owned by the caller are listed */
+            isOwner: boolean;
+            /** @description hasPublicLink || hasAccountShares */
+            isShared: boolean;
+            /** @description Same number as GET /api/spaces (files, resources and direct Yandex files) */
+            itemCount: number;
+            /** @description Distinct non-owner people with access: space members and direct grants, declined invites excluded */
+            memberCount: number;
+            name: string;
+            /** @description `/s/<token>` of the active public link */
+            publicUrl: string | null;
+            /** @description Up to 12 people with access */
+            recipients: components["schemas"]["SpaceOverviewRecipientDto"][];
+            /** @enum {string} */
+            role: "owner" | "editor" | "contributor" | "viewer";
+            /** Format: date-time */
+            updatedAt: string;
+        };
         SpaceResourceItemDto: {
             /** Format: uuid */
             id: string;
             kind: string;
+        };
+        SpacesOverviewResponseDto: {
+            items: components["schemas"]["SpaceOverviewItemDto"][];
+            spaces: components["schemas"]["SpaceOverviewSpaceDto"][];
+            /** @description True when more than 500 items matched and the list was cut */
+            truncated: boolean;
         };
         TelegramCodeDto: {
             code: string;
@@ -14409,6 +14511,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SpaceMembershipsResponseDto"];
+                };
+            };
+        };
+    };
+    SpacesController_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpacesOverviewResponseDto"];
                 };
             };
         };

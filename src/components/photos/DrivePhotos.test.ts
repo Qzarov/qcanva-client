@@ -1246,7 +1246,7 @@ describe('DrivePhotos', () => {
     expect(w.get('[data-testid="feed-stub"]').attributes('data-external-count')).toBe('2');
     expect(w.get('[data-testid="feed-stub"]').attributes('data-external-has-more')).toBe('false');
 
-    // Context menu on Yandex item -> В альбом ▸ calls spacesApi.addItems(albumId, { yandexPaths })
+    // Context menu on Yandex item -> В Space ▸ calls spacesApi.addItems(albumId, { yandexPaths })
     await w.get('[data-file-id="yandex:/Фотокамера/p1.jpg"]').trigger('contextmenu');
     await flushPromises();
     await w.get('[data-ctx-album]').trigger('click');
@@ -1910,7 +1910,7 @@ describe('DrivePhotos', () => {
     );
 
     // Space feed Yandex item uses item.takenAt when present with dateSource='exif'
-    spacesGetMock.mockResolvedValueOnce({ id: 'sp-msta', name: 'МСТА Альбом', role: 'owner', sources: [] });
+    spacesGetMock.mockResolvedValueOnce({ id: 'sp-msta', name: 'МСТА Space', role: 'owner', sources: [] });
     spacesFeedMock.mockResolvedValueOnce({
       items: [
         {

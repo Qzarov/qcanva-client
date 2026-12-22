@@ -353,7 +353,7 @@ describe('Mobile touch explorer interactions & bottom sheets', () => {
     expect(touch.emitted('update:selectedKeys')?.[2]).toEqual([['file:a', 'dir:f1']]);
   });
 
-  it('ExplorerContextMenu: renders mobile bottom sheet with inline Создать/В альбом drill-down, ← Назад, and LIFO Back', async () => {
+  it('ExplorerContextMenu: renders mobile bottom sheet with inline Создать/В Space drill-down, ← Назад, and LIFO Back', async () => {
     stubMatchMedia(new Set([COARSE_POINTER]));
     const createOptions: ExplorerContextMenuCreateOption[] = [
       { id: 'folder', label: 'Папка', icon: 'folder' },
@@ -395,7 +395,7 @@ describe('Mobile touch explorer interactions & bottom sheets', () => {
     expect(menu.find('[data-ctx-action="add-to-album"]').exists()).toBe(true);
     expect(wrapper.emitted('close')).toBeUndefined();
 
-    // Inline drill-down into В альбом, then ← Назад button returns to root
+    // Inline drill-down into В Space, then ← Назад button returns to root
     await menu.get('[data-ctx-action="add-to-album"]').trigger('click');
     await nextTick();
     expect(document.body.querySelector('.explorer-ctx-flyout')).toBeNull();

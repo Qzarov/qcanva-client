@@ -499,7 +499,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
 
     const albumHead = sidebar
       .findAll('.gs-section-head')
-      .find((el) => el.text().includes('Альбомы'));
+      .find((el) => el.text().includes('Spaces'));
     expect(albumHead).toBeDefined();
     const addBtn = albumHead!.get('[data-tree-add-album-btn]');
     await addBtn.trigger('click');
@@ -992,7 +992,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
       expect(w.find('[data-testid="gallery-context-menu"]').exists()).toBe(true);
       expect(document.body.querySelector('[data-gallery-ctx-album-flyout]')).toBeNull();
 
-      // Hover opens teleported flyout with preloaded albums + "+ Новый альбом…"
+      // Hover opens teleported flyout with preloaded albums + "+ Новый Space…"
       const trigger = w.get('[data-testid="gallery-context-menu"] [data-ctx-album]');
       await trigger.trigger('mouseenter');
       await nextTick();
@@ -1382,8 +1382,8 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
       props: {
         activeAlbumId: 'alb-own',
         albums: [
-          { id: 'alb-own', name: 'Мой альбом', role: 'owner', ownerId: 'u1', memberCount: 2, sourceCount: 0, mediaCount: 3, updatedAt: '' },
-          { id: 'alb-shared', name: 'Чужой альбом', role: 'viewer', ownerId: 'u2', memberCount: 3, sourceCount: 0, mediaCount: 5, updatedAt: '' },
+          { id: 'alb-own', name: 'Мой Space', role: 'owner', ownerId: 'u1', memberCount: 2, sourceCount: 0, mediaCount: 3, updatedAt: '' },
+          { id: 'alb-shared', name: 'Чужой Space', role: 'viewer', ownerId: 'u2', memberCount: 3, sourceCount: 0, mediaCount: 5, updatedAt: '' },
         ],
         folders: [],
       },
@@ -1449,7 +1449,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect(spacesRemoveMock).toHaveBeenCalledWith('alb-own');
     expect(sb.emitted('select-section')?.[0]).toEqual(['library']);
 
-    // Non-owner album context menu: hides Переименовать/Удалить, shows Покинуть альбом
+    // Non-owner album context menu: hides Переименовать/Удалить, shows Покинуть Space
     await sb.setProps({ activeAlbumId: 'alb-shared' });
     await sb.get('[data-gallery-album="alb-shared"]').trigger('contextmenu', { clientX: 80, clientY: 160 });
     await nextTick();
@@ -1459,7 +1459,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect(sharedMenu!.querySelector('[data-album-ctx-delete]')).toBeNull();
     const leaveBtn = sharedMenu!.querySelector('[data-album-ctx-leave]') as HTMLButtonElement | null;
     expect(leaveBtn).not.toBeNull();
-    expect(leaveBtn!.textContent).toContain('Покинуть альбом');
+    expect(leaveBtn!.textContent).toContain('Покинуть Space');
 
     confirmDialogMock.mockResolvedValueOnce(true);
     leaveBtn!.click();
@@ -1702,7 +1702,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     sb.unmount();
   });
 
-  it('Item 7: GallerySidebar renders Russian labels (Домашняя, Поделились со мной, Публичные, Облака) with zero hardcoded English tree labels', async () => {
+  it('Item 7: GallerySidebar renders Russian labels (Домашняя, Доступные мне, Публичные, Облака) with zero hardcoded English tree labels', async () => {
     useI18n().setLocale('ru');
     const sb = mount(GallerySidebar, {
       attachTo: document.body,
@@ -1715,7 +1715,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     await settle();
 
     expect(sb.get('[data-gallery-tree-root="home"] .gs-name').text().trim()).toBe('Домашняя');
-    expect(sb.get('[data-gallery-tree-root="shared"] .gs-name').text().trim()).toBe('Поделились со мной');
+    expect(sb.get('[data-gallery-tree-root="shared"] .gs-name').text().trim()).toBe('Доступные мне');
     expect(sb.get('[data-gallery-tree-root="public"] .gs-name').text().trim()).toBe('Публичные');
     expect(sb.get('[data-gallery-tree-group="clouds"] .gs-name').text().trim()).toBe('Облака');
 

@@ -1879,7 +1879,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <!-- Section: Альбомы (ONE unified list backed by useSpaces()) -->
+    <!-- Section: Spaces (ONE unified list backed by useSpaces()) -->
     <div class="gs-section-label gs-section-head">
       <span>{{ t('galleryAlbums') }}</span>
       <button
