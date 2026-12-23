@@ -25,7 +25,7 @@ describe('hub refusals in plain words', () => {
   it.each([
     [409, 'hub_rule_active', 'не хранится на Q Hub'],
     [409, 'folder_shared', 'открыт доступ'],
-    [503, 'hub_drop_in_progress', 'Q Hub сейчас освобождает место для этого файла. Это занимает до 15 минут, повторите позже'],
+    [503, 'hub_drop_in_progress', 'Q Hub сейчас освобождает место для этого файла. Это занимает до 30 минут, повторите позже'],
   ])('%i %s is a sentence, not a code', (status, code, part) => {
     const err = caught(status, code);
     expect(err.message).toContain(part);
@@ -38,7 +38,7 @@ describe('hub refusals in plain words', () => {
     expect(caught(409, 'hub_rule_active').message).toContain('у папки с этим правилом');
     useI18n().setLocale('en');
     expect(caught(409, 'hub_rule_active').message).not.toContain('This folder');
-    expect(caught(503, 'hub_drop_in_progress').message).toContain('up to 15 minutes');
+    expect(caught(503, 'hub_drop_in_progress').message).toContain('up to 30 minutes');
   });
 
   it('is null for anything else', () => {

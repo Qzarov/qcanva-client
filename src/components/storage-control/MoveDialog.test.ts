@@ -256,7 +256,7 @@ describe('«Перенести…»: progress from the hub', () => {
 
   it('blockedBy in words', async () => {
     for (const [code, words] of [['waiting_copies', 'ждёт второй копии'], ['target_offline', 'устройство не в сети'], ['quota', 'не хватает места'], ['source_last_copy', 'последнюю копию'], ['brand_new', 'ждёт']]) {
-      const w = await withMove({ blockedBy: code });
+      const w = await withMove({ blockedBy: code as DriveMove['blockedBy'] });
       const text = w.get('[data-move-blocked]').text().toLowerCase();
       expect(text).toContain(words);
       expect(text).not.toContain(code!);

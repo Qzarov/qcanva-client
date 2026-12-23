@@ -15,6 +15,7 @@ const errorCode = (err: unknown): string => (err instanceof ApiError ? String(er
 
 /** Which part of «move» the hub says is switched off; null for any other failure. */
 export function moveFlagOff(err: unknown): 'drop' | 'all' | null {
+  if (errorCode(err) === 'feature_disabled') return 'all';
   if (errorCode(err) !== 'prerequisite_flag_off') return null;
   const need: unknown = (err as ApiError).body?.need;
   return Array.isArray(need) && need.length === 1 && need[0] === 'drop' ? 'drop' : 'all';
@@ -25,6 +26,10 @@ const START_ERRORS: Record<string, MessageKey> = {
   folder_shared: 'qcMoveErrShared',
   target_unavailable: 'qcMoveErrTarget',
   same_place: 'qcMoveErrSame',
+  root_not_allowed: 'qcMoveErrRoot',
+  source_unavailable: 'qcMoveErrSource',
+  prerequisite_flag_off: 'qcMoveOff',
+  feature_disabled: 'qcMoveOff',
 };
 
 /** A refused start in words: a raw code never reaches the screen. */
@@ -40,8 +45,14 @@ export function moveStartError(err: unknown, t: T): string {
   return t(START_ERRORS[code] ?? 'qcMoveErrGeneric');
 }
 
+const CANCEL_ERRORS: Record<string, MessageKey> = {
+  already_releasing: 'qcMoveNoCancel',
+  already_finished: 'qcMoveErrFinished',
+  feature_disabled: 'qcMoveOff',
+};
+
 export function moveCancelError(err: unknown, t: T): string {
-  return t(errorCode(err) === 'already_releasing' ? 'qcMoveNoCancel' : 'qcMoveErrCancel');
+  return t(CANCEL_ERRORS[errorCode(err)] ?? 'qcMoveErrCancel');
 }
 
 const BLOCKED: Record<string, MessageKey> = {
@@ -50,7 +61,14 @@ const BLOCKED: Record<string, MessageKey> = {
   quota: 'qcMoveBlockedQuota',
   source_last_copy: 'qcMoveBlockedLast',
 };
-export const moveBlockedKey = (blockedBy: string): MessageKey => BLOCKED[blockedBy] ?? 'qcMoveBlockedOther';
+/** Why the move waits, in words. */
+export function moveBlockedText(m: Move, t: T): string {
+  const why = m.blockedBy ?? '';
+  if (why !== 'source_not_freeing') return t(BLOCKED[why] ?? 'qcMoveBlockedOther');
+  return (m.stuckFiles ?? 0) > 0
+    ? t('qcMoveBlockedNotFreeingN').replace('{n}', String(m.stuckFiles))
+    : t('qcMoveBlockedNotFreeing');
+}
 
 /** The outcome is not known: no answer, a lost one, or a server error that says nothing about the move. */
 export const moveOutcomeUnknown = (err: unknown): boolean => !(err instanceof ApiError) || err.status >= 500;
@@ -64,6 +82,11 @@ function sourceKey(m: Move): MessageKey {
 const FAILED: Record<string, MessageKey> = {
   target_lost: 'qcMoveFailedLost',
   target_unavailable: 'qcMoveFailedUnavailable',
+  source_unavailable: 'qcMoveFailedSource',
+  rules_changed: 'qcMoveFailedRules',
+  folder_shared: 'qcMoveFailedShared',
+  folder_gone: 'qcMoveFailedGone',
+  prerequisite_flag_off: 'qcMoveFailedOff',
 };
 
 function stateKeys(m: Move): MessageKey[] {
@@ -73,7 +96,11 @@ function stateKeys(m: Move): MessageKey[] {
     case 'releasing': return ['qcMoveReleasing'];
     case 'done': return ['qcMoveDone'];
     case 'cancelled': return ['qcMoveCancelled', sourceKey(m)];
-    case 'failed': return [FAILED[m.error?.code ?? ''] ?? 'qcMoveFailed', sourceKey(m)];
+    case 'failed': {
+      const code = m.error?.code ?? '';
+      // A deleted folder: there is nothing to go and check.
+      return code === 'folder_gone' ? [FAILED[code]!] : [FAILED[code] ?? 'qcMoveFailed', sourceKey(m)];
+    }
     default: return ['qcMoveRunning'];
   }
 }

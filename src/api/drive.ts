@@ -163,7 +163,7 @@ export interface DriveDeviceSyncStatus {
   download?: DriveDownloadSource | null;
 }
 
-// P5b: from spec 6.7; regenerate from hub openapi once the hub's P5b schema is merged
+// P5b: matches the hub's `DeviceDownload` (devices.service.ts, flag `downloadSource`); the openapi shows `syncStatus` as a bare object
 export interface DriveDownloadSource {
   activeFiles: number;
   fromHub: number;
@@ -179,6 +179,8 @@ export interface DriveNodeCapabilities {
   mlCompute?: boolean;
   /** P5b: the service can prove a copy to the hub (spec 6.1). The hub passes the key through once its capability keys list it. Missing on a device = an old service, but only once some device reports it (see `devicesWithoutProof`). */
   hubProof?: boolean;
+  /** P5b: the service knows the «not on Q Hub» rules, so the hub may refuse its uploads with `hub_rule_device_only`. */
+  hubRules?: boolean;
 }
 
 type GeneratedDevice = ItemOf<HubResponse<'/api/drive/devices', 'get'>['nodes']>;
@@ -273,7 +275,6 @@ export interface DriveHubRuleEffective extends DriveHubRuleOwn {
 export interface DriveHubFeatures {
   proof?: boolean;
   rules?: boolean;
-  // P5b: from spec; hub side pending (Tasks 14–15)
   drop?: boolean;
   bytesQuota?: boolean;
   move?: boolean;
@@ -305,10 +306,12 @@ type StorageMapBase = Override<
   }
 >;
 
-// P5b: `folders` gets the hub-rule fields and the map gets `features` (shape per hub docs/api/hub-rules.md); the generated schema has them once the hub's P5b schema is merged
+// P5b: `folders` gets the hub-rule fields and the map gets `features` (hub docs/api/hub-rules.md and openapi); regenerate once the hub's P5b schema is merged
 export type DriveStorageMap = Omit<StorageMapBase, 'folders'> & {
   folders: Array<DriveStorageMapFolder & DriveStorageMapFolderHubFields>;
   features?: DriveHubFeatures;
+  /** More than 5000 nested rows: the deeper ones are left out, their files still counted above. */
+  foldersTruncated?: boolean;
 };
 
 export interface DriveHubRule {
@@ -343,27 +346,27 @@ export interface DriveHubRulePreviewParams {
   allowSingleCopy?: boolean;
 }
 
-// P5b: from spec 6.4; regenerate from hub openapi once the hub's P5b schema is merged
+// P5b: matches the hub openapi (logout-impact); regenerate once the hub's P5b schema is merged
 export interface DriveLogoutImpactSample {
   fileId: string;
   name: string;
   path: string;
   copiesAfter: number;
   required: number;
-  /** Not in spec 6.4 yet (hub Task 10 is to add it): shown per file when present. */
+  /** Shown per file when present (older hubs omit it). */
   sizeBytes?: number;
   /** The file is in the trash. Absent on a hub that does not say. */
   trashed?: boolean;
 }
 
-// P5b: from spec 6.4; regenerate from hub openapi once the hub's P5b schema is merged
+// P5b: matches the hub openapi (logout-impact); regenerate once the hub's P5b schema is merged
 export interface DriveLogoutImpactGroup {
   files: number;
   bytes: number;
   sample: DriveLogoutImpactSample[];
 }
 
-// P5b: from spec 6.4; regenerate from hub openapi once the hub's P5b schema is merged
+// P5b: matches the hub openapi (logout-impact); regenerate once the hub's P5b schema is merged
 export interface DriveLogoutImpact {
   nodeId: string;
   belowRequired: DriveLogoutImpactGroup;
@@ -372,10 +375,10 @@ export interface DriveLogoutImpact {
 }
 
 /** A place in a move: the hub or a device. */
-// P5b: from spec 6.5; regenerate from hub openapi once the hub's P5b schema is merged
+// P5b: matches the hub openapi (moves); regenerate once the hub's P5b schema is merged
 export type DriveMovePlace = { kind: 'hub' } | { kind: 'device'; nodeId: string };
 
-// P5b: from spec 6.5; regenerate from hub openapi once the hub's P5b schema is merged
+// P5b: matches the hub openapi (moves); regenerate once the hub's P5b schema is merged
 export interface CreateMoveBody {
   folderId: string;
   from: DriveMovePlace;
@@ -383,41 +386,46 @@ export interface CreateMoveBody {
   allowSingleCopy?: boolean;
 }
 
-// P5b: from spec 6.5; regenerate from hub openapi once the hub's P5b schema is merged
+// P5b: matches the hub openapi (moves); regenerate once the hub's P5b schema is merged
 export type DriveMoveState = 'copying' | 'verified' | 'releasing' | 'done' | 'failed' | 'cancelled';
 
-// P5b: from spec 6.5; regenerate from hub openapi once the hub's P5b schema is merged
+// P5b: matches the hub openapi (moves); regenerate once the hub's P5b schema is merged
+export type DriveMoveBlockedBy = 'target_offline' | 'waiting_copies' | 'quota' | 'source_last_copy' | 'source_not_freeing';
+
+// P5b: matches the hub openapi (moves); regenerate once the hub's P5b schema is merged
 export interface DriveMove {
   id: string;
   state: DriveMoveState;
   from: DriveMovePlace;
   to: DriveMovePlace;
   progress: { files: number; bytes: number; verifiedFiles: number; verifiedBytes: number };
-  blockedBy?: string | null;
+  blockedBy?: DriveMoveBlockedBy | null;
   stuckFiles?: number | null;
-  // P5b: from spec; hub side pending (Tasks 14–15)
   /** The folder being moved: names the card and keeps a second move off the same tree. */
   folderId?: string;
-  // P5b: from spec; hub side pending (Tasks 14–15)
   /** True once any source file may have been freed; never reset. Absent: nothing is known about the source. */
   releaseStarted?: boolean;
-  // P5b: from spec; hub side pending (Tasks 14–15)
-  /** Why the move failed: `target_lost`, `target_unavailable`. */
+  /** Why the move failed (docs/api/storage-move.md). */
   error?: { code: string } | null;
-  // P5b: from spec; hub side pending (Tasks 14–15)
   finishedAt?: string | null;
+  /** Service files (`resourceKind` set): not part of the move. */
+  exemptFiles?: number;
+  /** In `releasing` and `done`: downloaded copies the move does not free. Never to be shown as freed. */
+  leftOnSourceFiles?: number;
+  leftOnSourceBytes?: number;
 }
 
-// P5b: from spec 6.8; regenerate from hub openapi once the hub's P5b schema is merged
+// P5b: matches the hub openapi (free-up preview); regenerate once the hub's P5b schema is merged
 export interface DriveFreeUpReceiver {
   nodeId: string;
   name: string;
   kind: DriveDeviceKind;
   online: boolean;
+  /** The hub does not know a device's free space: always null today. */
   freeBytes: number | null;
 }
 
-// P5b: from spec 6.8; regenerate from hub openapi once the hub's P5b schema is merged
+// P5b: matches the hub openapi (free-up preview); regenerate once the hub's P5b schema is merged
 export interface DriveFreeUpPreview {
   files: number;
   bytes: number;
@@ -1119,7 +1127,6 @@ export const driveApi = {
     return request<DriveMove[] | { moves: DriveMove[] }>('/drive/moves?active=1').then((r) => (Array.isArray(r) ? r : r.moves ?? []));
   },
 
-  // P5b: from spec; hub side pending (Tasks 14–15)
   /** Active moves and those finished, failed or cancelled within the last 24 h. */
   listRecentMoves(): Promise<DriveMove[]> {
     return request<DriveMove[] | { moves: DriveMove[] }>('/drive/moves?recent=1').then((r) => (Array.isArray(r) ? r : r.moves ?? []));

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useI18n } from '../../composables/useI18n';
-import { moveBlockedKey, moveStateText } from '../../storage-control/moveUi';
+import { moveBlockedText, moveStateText } from '../../storage-control/moveUi';
 import type { Move } from '../../storage-control/useMoves';
-import { formatBytes } from '../../utils/deviceStatus';
+import { formatBytes, formatFiles } from '../../utils/deviceStatus';
 
 /** One move as the hub reports it. Offers only «cancel» (before releasing) and hiding an ended one. */
 const props = defineProps<{
@@ -16,10 +16,19 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ cancel: []; dismiss: [] }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const over = computed(() => ['done', 'failed', 'cancelled'].includes(props.move.state));
 const cancellable = computed(() => props.move.state === 'copying' || props.move.state === 'verified');
 const state = computed(() => moveStateText(props.move, t, props.from, props.to));
+/** What the move leaves on the source: kept apart from anything that reads as freed space. */
+const leftovers = computed(() => {
+  const m = props.move;
+  if ((m.state !== 'releasing' && m.state !== 'done') || !m.leftOnSourceFiles) return '';
+  return t(m.from.kind === 'hub' ? 'qcMoveLeftHub' : 'qcMoveLeft')
+    .replace('{from}', props.from)
+    .replace('{files}', formatFiles(m.leftOnSourceFiles, locale.value, t))
+    .replace('{size}', formatBytes(m.leftOnSourceBytes));
+});
 const counts = computed(() => {
   const p = props.move.progress;
   return t('qcMoveProgress')
@@ -33,8 +42,9 @@ const counts = computed(() => {
     <h3 class="mv-h">{{ folder || t('qcMoveFolder') }} · {{ from }} → {{ to }}</h3>
     <div class="mv-live" role="status">
       <p class="mv-t">{{ state }}</p>
-      <p v-if="!over && move.blockedBy" class="mv-w" data-move-blocked>{{ t(moveBlockedKey(move.blockedBy)) }}</p>
-      <p v-if="!over && (move.stuckFiles ?? 0) > 0" class="mv-w" data-move-stuck>{{ t('qcMoveStuck').replace('{n}', String(move.stuckFiles)) }}</p>
+      <p v-if="!over && move.blockedBy" class="mv-w" data-move-blocked>{{ moveBlockedText(move, t) }}</p>
+      <p v-if="!over && (move.stuckFiles ?? 0) > 0 && move.blockedBy !== 'source_not_freeing'" class="mv-w" data-move-stuck>{{ t('qcMoveStuck').replace('{n}', String(move.stuckFiles)) }}</p>
+      <p v-if="leftovers" class="mv-w" data-move-leftovers>{{ leftovers }}</p>
     </div>
     <template v-if="!over">
       <progress class="mv-bar" :max="move.progress.bytes || 1" :value="move.progress.verifiedBytes" :aria-label="counts" />

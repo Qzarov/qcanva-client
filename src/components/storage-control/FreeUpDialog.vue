@@ -139,7 +139,7 @@ onBeforeUnmount(() => { seq += 1; clearTimeout(timer); });
               <li v-for="r in preview.receivers" :key="r.nodeId" :data-free-receiver="r.nodeId">
                 <b>{{ r.name }}</b>
                 <span v-if="!r.online"> · {{ t('qcOfflineShort') }}</span>
-                <span> · {{ r.freeBytes === null ? t('qcFreeSpaceUnknown') : fill('qcMoveFree', { size: formatBytes(r.freeBytes) }) }}</span>
+                <span v-if="r.freeBytes !== null"> · {{ fill('qcMoveFree', { size: formatBytes(r.freeBytes) }) }}</span>
               </li>
             </ul>
           </template>

@@ -1,0 +1,54 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it } from 'vitest';
+import { ApiError } from '../api/client';
+import type { DriveMove } from '../api/drive';
+import { useI18n } from '../composables/useI18n';
+import { moveCancelError, moveFlagOff, moveStartError, moveStateText } from './moveUi';
+
+// The codes of the hub's docs/api/storage-move.md.
+const START = ['same_place', 'root_not_allowed', 'folder_shared', 'move_active', 'source_unavailable', 'target_unavailable', 'prerequisite_flag_off', 'quota_would_exceed', 'feature_disabled'];
+const CANCEL = ['already_releasing', 'already_finished', 'feature_disabled'];
+const FAILED = ['target_unavailable', 'target_lost', 'source_unavailable', 'rules_changed', 'folder_gone', 'folder_shared', 'prerequisite_flag_off'];
+
+const err = (code: string) => new ApiError(409, code, { code });
+const failed = (code: string, releaseStarted = false): DriveMove => ({
+  id: 'm1', state: 'failed', releaseStarted, error: { code }, from: { kind: 'hub' }, to: { kind: 'device', nodeId: 'pc' },
+  progress: { files: 1, bytes: 1, verifiedFiles: 0, verifiedBytes: 0 },
+});
+
+describe.each(['ru', 'en'] as const)('move error codes in words (%s)', (locale) => {
+  const { t, setLocale } = useI18n();
+  beforeEach(() => setLocale(locale));
+
+  it.each(START)('start: %s', (code) => {
+    const text = moveStartError(err(code), t);
+    expect(text).not.toBe(t('qcMoveErrGeneric'));
+    expect(text).not.toContain('_');
+  });
+
+  it.each(CANCEL)('cancel: %s', (code) => {
+    const text = moveCancelError(err(code), t);
+    expect(text).not.toBe(t('qcMoveErrCancel'));
+    expect(text).not.toContain('_');
+  });
+
+  it.each(FAILED)('failed: %s', (code) => {
+    const text = moveStateText(failed(code), t, 'A', 'B');
+    expect(text.startsWith(t('qcMoveFailed'))).toBe(false);
+    expect(text).not.toContain('_');
+    expect(text).not.toContain('{');
+  });
+});
+
+describe('moveUi', () => {
+  const { t, setLocale } = useI18n();
+  beforeEach(() => setLocale('ru'));
+
+  it('a deleted folder is not offered for checking', () => {
+    expect(moveStateText(failed('folder_gone', true), t, 'A', 'B')).toBe('Перенос остановлен: папку удалили');
+  });
+
+  it('a switched off feature hides moving', () => {
+    expect(moveFlagOff(new ApiError(404, 'x', { code: 'feature_disabled' }))).toBe('all');
+  });
+});

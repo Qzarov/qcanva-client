@@ -133,7 +133,7 @@ describe('DashboardView external drag-and-drop file upload', () => {
   });
 
   it.each([
-    [503, 'hub_drop_in_progress', 'Q Hub is freeing this file\'s space right now. This takes up to 15 minutes, try again later'],
+    [503, 'hub_drop_in_progress', 'Q Hub is freeing this file\'s space right now. This takes up to 30 minutes, try again later'],
     [409, 'hub_rule_device_only', 'This folder is not stored on Q Hub, so files can be added to it only from a device'],
   ])('a %i %s upload ends as a readable error on the panel, not as done', async (status, code, text) => {
     vi.mocked(driveApi.uploadFile).mockImplementationOnce(() => ({

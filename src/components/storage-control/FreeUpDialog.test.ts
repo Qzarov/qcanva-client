@@ -93,10 +93,10 @@ describe('FreeUpDialog', () => {
     expect(has('[data-free-single-hint]')).toBe(false);
   });
 
-  it('unknown free space is «неизвестно» and no receiver is preselected, even the only one', async () => {
+  it('the hub knows no free space, so none is written, and no receiver is preselected, even the only one', async () => {
     vi.spyOn(driveApi, 'getFreeUpPreview').mockResolvedValue(preview({ lastCopyFiles: 1 }));
     await mountDlg();
-    expect(get('[data-free-receiver="home"]').text()).toContain('неизвестно');
+    expect(get('[data-free-receiver="home"]').text()).toBe('Home PC · Не на связи');
     expect(body().findAll('input:checked')).toHaveLength(0);
   });
 
