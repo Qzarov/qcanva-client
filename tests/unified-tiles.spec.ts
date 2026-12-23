@@ -135,4 +135,28 @@ test.describe('touch', () => {
     await shot(page, 'touch-sheet');
     expect(errors).toEqual([]);
   });
+
+  for (const layout of ['feed', 'folders'] as const) {
+    test(`a long press selects one object and opens no menu (${layout})`, async ({ page }) => {
+      const errors = await open(page, '/spaces');
+      if (layout === 'folders') {
+        await page.locator('[data-feed-layout-toggle]').tap();
+        await settled(page);
+        await page.locator('[data-tiles-grid] .q-tile').first().tap();
+        await settled(page);
+      }
+      const tile = page.locator('[data-feed-view] .q-tile[data-select-key]').first();
+      await expect(tile).toBeVisible();
+      const box = (await tile.boundingBox())!;
+      const touch = await page.context().newCDPSession(page);
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 3, y: box.y + box.height / 3 }] });
+      await page.waitForTimeout(900);
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.waitForTimeout(200);
+      await expect(page.locator('.q-tile[data-selected]')).toHaveCount(1);
+      await expect(page.locator('[data-explorer-context-menu]')).toHaveCount(0);
+      await expect(page).toHaveURL(/\/spaces$/);
+      expect(errors).toEqual([]);
+    });
+  }
 });

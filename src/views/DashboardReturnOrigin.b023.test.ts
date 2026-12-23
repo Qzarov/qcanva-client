@@ -460,7 +460,7 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     await wrapper.get('[data-explorer-context-menu] [data-ctx-action="delete"]').trigger('click');
     await flushPromises();
     expect(spacesApi.remove).toHaveBeenCalledWith('alb-own');
-    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'recent' });
+    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'spaces' });
 
     // 2. Member album on Главная #feed-spaces card: NO Rename, NO Download, Delete label is "Покинуть Space"
     await wrapper.get('[data-shared-space="alb-shared"]').trigger('contextmenu', { clientX: 90, clientY: 140 });
@@ -488,7 +488,7 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     await memberMenu.get('[data-ctx-action="delete"]').trigger('click');
     await flushPromises();
     expect(spacesApi.removeMember).toHaveBeenCalledWith('alb-shared', 'user-1');
-    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'recent' });
+    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'spaces' });
   });
 
   it('starts on recent (Главная) on fresh mount without prior resource navigation', async () => {

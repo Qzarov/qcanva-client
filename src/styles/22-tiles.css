@@ -107,6 +107,7 @@
   display: grid;
   grid-template: 1fr 1fr / 1fr 1fr;
   gap: 2px;
+  background: var(--ui-surface-solid);
 }
 .q-tile-covers img { min-width: 0; min-height: 0; }
 
@@ -294,6 +295,13 @@
   height: 32px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.space-overview-card-wrap > .q-tile:has(> .is-picture) ~ .space-overview-share-btn:not(#_) {
+  border-color: transparent;
+  background: rgba(10, 12, 24, 0.62);
+  box-shadow: none;
+  color: #fff;
 }
 
 /* The same object travels between tiles, rows and folders (composables/useViewMorph.ts). */
