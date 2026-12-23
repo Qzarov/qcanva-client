@@ -36,7 +36,6 @@ import {
 } from '@lucide/vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type CSSProperties } from 'vue';
 import { getCurrentUser, resourceFolders, type ResourceFolderSummary } from '../../api/client';
-import { hubRefusalMessage } from '../../api/hub-errors';
 import { driveApi, type DriveItem } from '../../api/drive';
 import { photosApi, renditionUrl, type Album } from '../../api/photos';
 import { spacesApi, type SpaceRole, type SpaceSummary } from '../../api/spaces';
@@ -1233,23 +1232,20 @@ async function onAlbumDrop(e: DragEvent, albumId: string): Promise<void> {
   if (yandexFolderPaths.length > 0 || yandexFilePaths.length > 0) {
     let added = 0;
     let hadError = false;
-    let refusal: string | null = null;
     for (const path of yandexFolderPaths) {
       try {
         await spacesApi.addYandexFolder(albumId, path);
         added++;
-      } catch (err) {
+      } catch {
         hadError = true;
-        refusal ??= hubRefusalMessage(err);
       }
     }
     if (yandexFilePaths.length > 0) {
       try {
         const res = await spacesApi.addItems(albumId, { yandexPaths: yandexFilePaths });
         added += typeof res?.added === 'number' ? res.added : yandexFilePaths.length;
-      } catch (err) {
+      } catch {
         hadError = true;
-        refusal ??= hubRefusalMessage(err);
       }
     }
     const albumName = albumsList.value.find((a) => a.id === albumId)?.name ?? '';
@@ -1261,7 +1257,7 @@ async function onAlbumDrop(e: DragEvent, albumId: string): Promise<void> {
         'success',
       );
     } else if (hadError) {
-      toast.show(refusal ?? t('spaceActionFailed'), 'error');
+      toast.show(t('spaceActionFailed'), 'error');
     } else {
       toast.show(t('photosAlreadyInAlbumToast').replace('{album}', albumName), 'info');
     }

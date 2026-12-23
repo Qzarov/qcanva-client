@@ -75,7 +75,7 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => { if (!impac
           {{ busy ? t('dskLogoutStopping') : warn.risky() ? t('dskDisconnectAnyway') : t('dskLogoutStop') }}
         </button>
         <button ref="keepBtn" type="button" class="btn" data-logout-keep :disabled="busy" @click="emit('done')">{{ t('dskLogoutKeep') }}</button>
-        <button type="button" class="btn" data-logout-cancel :disabled="busy" @click="emit('cancel')">{{ t('qcConfirmCancel') }}</button>
+        <button ref="cancelBtn" type="button" class="btn" data-logout-cancel :disabled="busy" @click="emit('cancel')">{{ t('qcConfirmCancel') }}</button>
       </div>
     </div>
   </UiModal>

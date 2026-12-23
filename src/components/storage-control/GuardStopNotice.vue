@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { TriangleAlert } from '@lucide/vue';
 import { useI18n, type MessageKey } from '../../composables/useI18n';
 import { bridge } from '../../desktop/bridge';
@@ -142,8 +142,13 @@ async function confirmed() {
 function openFolder() {
   void run(() => bridge.openFolder(props.root ?? undefined), 'none');
 }
-function recheck() {
-  void run(async () => undefined);
+/** A check that changes nothing says so, else the button looks dead. */
+async function recheck() {
+  const stop = () => `${props.pause.code}:${props.pause.id}`;
+  const asked = stop();
+  await run(async () => undefined);
+  await nextTick();
+  if (!message.value && stop() === asked) message.value = t('qcStopRechecked');
 }
 </script>
 

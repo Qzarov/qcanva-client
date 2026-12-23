@@ -5,7 +5,7 @@ import { enableAutoUnmount, flushPromises, mount, type MountingOptions } from '@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DashboardView from './DashboardView.vue';
 import { canvas, isAuthenticated, resourceFolders } from '../api/client';
-import { driveApi } from '../api/drive';
+import { driveApi, parseUploadAnswer } from '../api/drive';
 import { yandexDisk } from '../api/yandexDisk';
 import { useI18n } from '../composables/useI18n';
 
@@ -14,7 +14,8 @@ vi.mock('vue-router', () => ({
   useRoute: () => ({ query: {} }),
 }));
 
-vi.mock('../api/client', () => ({
+vi.mock('../api/client', async () => ({
+  ApiError: (await vi.importActual<typeof import('../api/client')>('../api/client')).ApiError,
   onAuthCleared: vi.fn(),
   accessRequests: { incoming: vi.fn().mockResolvedValue([]) },
   canvas: {
@@ -129,6 +130,27 @@ describe('DashboardView external drag-and-drop file upload', () => {
     vi.clearAllMocks();
     vi.mocked(isAuthenticated).mockReturnValue(true);
     useI18n().setLocale('en');
+  });
+
+  it.each([
+    [503, 'hub_drop_in_progress', 'Q Hub is freeing this file\'s space right now. This takes up to 15 minutes, try again later'],
+    [409, 'hub_rule_device_only', 'This folder is not stored on Q Hub, so files can be added to it only from a device'],
+  ])('a %i %s upload ends as a readable error on the panel, not as done', async (status, code, text) => {
+    vi.mocked(driveApi.uploadFile).mockImplementationOnce(() => ({
+      promise: (async () => parseUploadAnswer(status, JSON.stringify({ code, message: 'raw' })))(),
+      abort: vi.fn(),
+    }));
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const dropzone = wrapper.get('[data-dashboard-dropzone]');
+    const file = new File(['png'], 'diagram.png', { type: 'image/png' });
+    await dropzone.trigger('drop', { dataTransfer: { types: ['Files'], files: [file] } });
+    await flushPromises();
+
+    expect(wrapper.get('[data-upload-error]').text()).toContain(text);
+    expect(wrapper.get('[data-upload-item="diagram.png"]').classes()).toContain('is-error');
+    expect(wrapper.find('.dashboard-upload-status.is-done').exists()).toBe(false);
+    expect(driveApi.uploadFile).toHaveBeenCalledTimes(1);
   });
 
   it('shows overlay on Home root and uploads single & multiple files (including .md) directly to Unsorted', async () => {

@@ -166,6 +166,16 @@ describe('signing out: files at risk', () => {
     expect(w.find('[data-logout-impact]').exists()).toBe(true);
   });
 
+  it('«Проверить снова» that finds nothing at risk keeps the focus on «Отмена», inside the dialog', async () => {
+    h.getLogoutImpact.mockRejectedValueOnce(new TypeError('x')).mockResolvedValueOnce({ ...risk, toZero: empty });
+    const { w } = await open();
+    await w.get('[data-impact-recheck]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-impact-unknown]').exists()).toBe(false);
+    expect(w.find('[data-logout-stop]').exists()).toBe(true);
+    expect(document.activeElement).toBe(w.get('[data-logout-cancel]').element);
+  });
+
   it('a failed sign-out from the list is shown and can be retried', async () => {
     h.getLogoutImpact.mockResolvedValue(risk);
     h.logout.mockRejectedValueOnce(new Error('slow'));
