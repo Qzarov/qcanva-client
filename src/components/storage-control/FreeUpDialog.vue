@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import UiModal from '../ui/UiModal.vue';
+import { ApiError } from '../../api/client';
 import { driveApi, type DriveFreeUpPreview } from '../../api/drive';
 import { useI18n, type MessageKey } from '../../composables/useI18n';
 import { freeUpPlan, previewStale } from '../../storage-control/freeUpModel';
@@ -33,12 +34,18 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ cancel: []; free: [taken: { at: number; stamp: string }]; move: [] }>();
 
-const PREVIEW_TIMEOUT_MS = 15_000;
+/** Longer than the hub's own 15 s limit, so its answer is what gets shown. */
+const PREVIEW_TIMEOUT_MS = 20_000;
+/** The hub's «try later» answers. Asked again only by the button. */
+const FAILURES: Record<string, MessageKey> = {
+  free_up_preview_busy: 'qcFreeBusy',
+  free_up_preview_timeout: 'qcFreeSlow',
+};
 
 const { t } = useI18n();
 const cancelBtn = ref<HTMLButtonElement | null>(null);
 const preview = shallowRef<DriveFreeUpPreview | null>(null);
-const failed = ref(false);
+const failed = ref<MessageKey | null>(null);
 const outdated = ref(Boolean(props.stale));
 let taken = { at: 0, stamp: '' };
 let seq = 0;
@@ -53,7 +60,7 @@ function reload() {
 async function load() {
   const mine = ++seq;
   preview.value = null;
-  failed.value = false;
+  failed.value = null;
   const asked = { at: Date.now(), stamp: props.stamp };
   clearTimeout(timer);
   try {
@@ -64,8 +71,9 @@ async function load() {
     if (mine !== seq) return;
     taken = asked;
     preview.value = res;
-  } catch {
-    if (mine === seq) failed.value = true;
+  } catch (err) {
+    const code = err instanceof ApiError ? String(err.body?.code ?? '') : '';
+    if (mine === seq) failed.value = FAILURES[code] ?? 'qcFreeFailed';
   } finally {
     if (mine === seq) clearTimeout(timer);
   }
@@ -113,7 +121,7 @@ onBeforeUnmount(() => { seq += 1; clearTimeout(timer); });
       <p v-if="outdated" class="dlg-w" role="status" data-free-stale>{{ t('qcFreeStale') }}</p>
       <div role="status">
         <p v-if="!preview && !failed" class="dlg-t">{{ t('qcHubPreviewLoading') }}</p>
-        <p v-else-if="failed" class="dlg-w">{{ t('qcFreeFailed') }}</p>
+        <p v-else-if="failed" class="dlg-w" data-free-failed>{{ t(failed) }}</p>
         <p v-else-if="preview" class="dlg-t" data-free-estimate>{{ preview.freeableFiles > 0
           ? fill(excluded > 0 ? 'qcFreeEstimateOwn' : 'qcFreeEstimate', { size: formatBytes(preview.freeableBytes), n: preview.freeableFiles, total: preview.files })
           : t('qcFreeNothing') }}</p>

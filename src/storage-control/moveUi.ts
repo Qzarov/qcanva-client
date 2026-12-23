@@ -28,6 +28,7 @@ const START_ERRORS: Record<string, MessageKey> = {
   same_place: 'qcMoveErrSame',
   root_not_allowed: 'qcMoveErrRoot',
   source_unavailable: 'qcMoveErrSource',
+  device_linked: 'qcMoveErrLinked',
   prerequisite_flag_off: 'qcMoveOff',
   feature_disabled: 'qcMoveOff',
 };
@@ -42,11 +43,17 @@ export function moveStartError(err: unknown, t: T): string {
     }
     return t('qcMoveBlockedQuota');
   }
+  if (code === 'not_enough_copies') {
+    const { required, wouldRemain } = (err as ApiError).body as { required?: number; wouldRemain?: number };
+    if (typeof required === 'number' && typeof wouldRemain === 'number') {
+      return t('qcMoveErrCopiesN').replace('{need}', String(required)).replace('{left}', String(wouldRemain));
+    }
+    return t('qcMoveErrCopies');
+  }
   return t(START_ERRORS[code] ?? 'qcMoveErrGeneric');
 }
 
 const CANCEL_ERRORS: Record<string, MessageKey> = {
-  already_releasing: 'qcMoveNoCancel',
   already_finished: 'qcMoveErrFinished',
   feature_disabled: 'qcMoveOff',
 };
@@ -57,6 +64,7 @@ export function moveCancelError(err: unknown, t: T): string {
 
 const BLOCKED: Record<string, MessageKey> = {
   waiting_copies: 'qcMoveBlockedCopies',
+  source_offline: 'qcMoveBlockedSourceOffline',
   target_offline: 'qcMoveBlockedOffline',
   quota: 'qcMoveBlockedQuota',
   source_last_copy: 'qcMoveBlockedLast',
@@ -76,13 +84,17 @@ export const moveOutcomeUnknown = (err: unknown): boolean => !(err instanceof Ap
 /** What may be said about the source of a move that did not finish: only what the hub has stated. */
 function sourceKey(m: Move): MessageKey {
   if (m.releaseStarted === false) return 'qcMoveSourceKept';
-  return m.releaseStarted === true ? 'qcMoveSourceFreed' : 'qcMoveSourceUnknown';
+  if (m.releaseStarted !== true) return 'qcMoveSourceUnknown';
+  // A stopped move gives the source its rules back; after a failure that is not always so.
+  if (m.state !== 'cancelled') return 'qcMoveSourceFreed';
+  return m.from.kind === 'hub' ? 'qcMoveStoppedHub' : 'qcMoveStoppedDevice';
 }
 
 const FAILED: Record<string, MessageKey> = {
   target_lost: 'qcMoveFailedLost',
   target_unavailable: 'qcMoveFailedUnavailable',
   source_unavailable: 'qcMoveFailedSource',
+  device_linked: 'qcMoveFailedLinked',
   rules_changed: 'qcMoveFailedRules',
   folder_shared: 'qcMoveFailedShared',
   folder_gone: 'qcMoveFailedGone',

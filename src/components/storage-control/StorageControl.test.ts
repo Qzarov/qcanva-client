@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({
   isDesktop: vi.fn(() => true),
   toast: vi.fn(),
 }));
-const sc = vi.hoisted(() => ({ rows: null as any, places: null as any, quota: null as any, loading: null as any, error: null as any, features: undefined as any }));
+const sc = vi.hoisted(() => ({ rows: null as any, places: null as any, quota: null as any, loading: null as any, error: null as any, features: undefined as any, truncated: undefined as any }));
 const node = vi.hoisted(() => ({ current: null as any }));
 const route = vi.hoisted(() => ({ query: {} as Record<string, unknown> }));
 
@@ -29,7 +29,7 @@ vi.mock('../../storage-control/useStorageControl', async (orig) => {
     ...actual,
     useStorageControl: () => ({
       rows: sc.rows, places: sc.places, quota: sc.quota, loading: sc.loading, error: sc.error,
-      setMode: h.setMode, refresh: h.refresh, features: sc.features,
+      setMode: h.setMode, refresh: h.refresh, features: sc.features, foldersTruncated: sc.truncated,
     }),
   };
 });
@@ -73,6 +73,7 @@ function setData() {
   sc.loading = ref(false);
   sc.error = ref(null);
   sc.features = undefined;
+  sc.truncated = ref(false);
 }
 
 function makeNode(over: Record<string, unknown> = {}) {
@@ -115,6 +116,14 @@ describe('StorageControl', () => {
     const w = mountSc();
     expect(w.find('[data-col="pc"] [data-this-device-status]').text()).toBe('Не на связи');
     expect(w.find('[data-col="pc"] [data-this-device-tag]').text()).toBe('Это устройство');
+  });
+
+  it('says in one line that deeper folders are not all listed when the hub cut the map', async () => {
+    const w = mountSc();
+    expect(w.find('[data-map-truncated]').exists()).toBe(false);
+    sc.truncated.value = true;
+    await flushPromises();
+    expect(w.get('[data-map-truncated]').text()).toBe('Показаны не все вложенные папки. Остальные учтены в папках выше');
   });
 
   it('renders the table: rows, places, state words, and no struck-out features', () => {

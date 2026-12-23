@@ -390,7 +390,7 @@ export interface CreateMoveBody {
 export type DriveMoveState = 'copying' | 'verified' | 'releasing' | 'done' | 'failed' | 'cancelled';
 
 // P5b: matches the hub openapi (moves); regenerate once the hub's P5b schema is merged
-export type DriveMoveBlockedBy = 'target_offline' | 'waiting_copies' | 'quota' | 'source_last_copy' | 'source_not_freeing';
+export type DriveMoveBlockedBy = 'target_offline' | 'source_offline' | 'waiting_copies' | 'quota' | 'source_last_copy' | 'source_not_freeing';
 
 // P5b: matches the hub openapi (moves); regenerate once the hub's P5b schema is merged
 export interface DriveMove {
@@ -413,6 +413,8 @@ export interface DriveMove {
   /** In `releasing` and `done`: downloaded copies the move does not free. Never to be shown as freed. */
   leftOnSourceFiles?: number;
   leftOnSourceBytes?: number;
+  /** Files of the move with no copy left anywhere (no live device, not on Q Hub). Not counted in `stuckFiles`. */
+  lostFiles?: number;
 }
 
 // P5b: matches the hub openapi (free-up preview); regenerate once the hub's P5b schema is merged
@@ -1132,7 +1134,7 @@ export const driveApi = {
     return request<DriveMove[] | { moves: DriveMove[] }>('/drive/moves?recent=1').then((r) => (Array.isArray(r) ? r : r.moves ?? []));
   },
 
-  /** Rejects 409 `already_releasing` once the source is being emptied. */
+  /** Also in `releasing`: the source gets its rules back. Rejects 409 `already_finished`. */
   cancelMove(id: string): Promise<DriveMove> {
     return request<DriveMove>(`/drive/moves/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
   },

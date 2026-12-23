@@ -6,9 +6,9 @@ import { useI18n } from '../composables/useI18n';
 import { moveCancelError, moveFlagOff, moveStartError, moveStateText } from './moveUi';
 
 // The codes of the hub's docs/api/storage-move.md.
-const START = ['same_place', 'root_not_allowed', 'folder_shared', 'move_active', 'source_unavailable', 'target_unavailable', 'prerequisite_flag_off', 'quota_would_exceed', 'feature_disabled'];
-const CANCEL = ['already_releasing', 'already_finished', 'feature_disabled'];
-const FAILED = ['target_unavailable', 'target_lost', 'source_unavailable', 'rules_changed', 'folder_gone', 'folder_shared', 'prerequisite_flag_off'];
+const START = ['same_place', 'root_not_allowed', 'folder_shared', 'move_active', 'source_unavailable', 'target_unavailable', 'device_linked', 'not_enough_copies', 'prerequisite_flag_off', 'quota_would_exceed', 'feature_disabled'];
+const CANCEL = ['already_finished', 'feature_disabled'];
+const FAILED = ['target_unavailable', 'target_lost', 'source_unavailable', 'device_linked', 'rules_changed', 'folder_gone', 'folder_shared', 'prerequisite_flag_off'];
 
 const err = (code: string) => new ApiError(409, code, { code });
 const failed = (code: string, releaseStarted = false): DriveMove => ({
@@ -46,6 +46,11 @@ describe('moveUi', () => {
 
   it('a deleted folder is not offered for checking', () => {
     expect(moveStateText(failed('folder_gone', true), t, 'A', 'B')).toBe('Перенос остановлен: папку удалили');
+  });
+
+  it('not_enough_copies says how many are needed and how many would remain', () => {
+    const e = new ApiError(409, 'x', { code: 'not_enough_copies', required: 2, wouldRemain: 1 });
+    expect(moveStartError(e, t)).toBe('Этим файлам нужно копий на устройствах: 2, а после переноса осталось бы: 1. Оставьте папку целиком ещё на одном устройстве и повторите');
   });
 
   it('a switched off feature hides moving', () => {

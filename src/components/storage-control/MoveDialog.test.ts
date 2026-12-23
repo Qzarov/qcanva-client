@@ -255,7 +255,7 @@ describe('«Перенести…»: progress from the hub', () => {
   });
 
   it('blockedBy in words', async () => {
-    for (const [code, words] of [['waiting_copies', 'ждёт второй копии'], ['target_offline', 'устройство не в сети'], ['quota', 'не хватает места'], ['source_last_copy', 'последнюю копию'], ['brand_new', 'ждёт']]) {
+    for (const [code, words] of [['waiting_copies', 'проверенных копий пока не хватает'], ['target_offline', 'устройство не в сети'], ['quota', 'не хватает места'], ['source_last_copy', 'последнюю копию'], ['brand_new', 'ждёт']]) {
       const w = await withMove({ blockedBy: code as DriveMove['blockedBy'] });
       const text = w.get('[data-move-blocked]').text().toLowerCase();
       expect(text).toContain(words);
@@ -263,26 +263,24 @@ describe('«Перенести…»: progress from the hub', () => {
     }
   });
 
-  it('cancel in copying and verified; in releasing no button, and why', async () => {
+  it('cancel in copying and verified at once, in releasing after a question', async () => {
     const cancel = vi.spyOn(driveApi, 'cancelMove').mockResolvedValue(mv({ state: 'cancelled' }));
-    for (const state of ['copying', 'verified'] as const) {
+    for (const state of ['copying', 'verified', 'releasing'] as const) {
       const w = await withMove({ state });
       await w.get('[data-move-stop]').trigger('click');
+      if (state === 'releasing') await w.get('[data-move-stop-yes]').trigger('click');
       await flushPromises();
       expect(w.get('[data-move-progress="m1"]').text()).toContain('отменён');
     }
-    expect(cancel).toHaveBeenCalledTimes(2);
-    const w = await withMove({ state: 'releasing' });
-    expect(w.find('[data-move-stop]').exists()).toBe(false);
-    expect(w.get('[data-move-nocancel]').text()).toContain('Отменить уже нельзя');
+    expect(cancel).toHaveBeenCalledTimes(3);
   });
 
   it('a cancel that came too late says so in words', async () => {
-    vi.spyOn(driveApi, 'cancelMove').mockRejectedValue(new ApiError(409, 'already_releasing', { code: 'already_releasing' }));
+    vi.spyOn(driveApi, 'cancelMove').mockRejectedValue(new ApiError(409, 'already_finished', { code: 'already_finished' }));
     const w = await withMove({});
     await w.get('[data-move-stop]').trigger('click');
     await flushPromises();
-    expect(toast).toHaveBeenCalledWith(expect.stringContaining('Отменить уже нельзя'), 'error', expect.anything(), expect.anything());
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('уже закончился'), 'error', expect.anything(), expect.anything());
   });
 
   it('stuckFiles: the count in words and no action', async () => {

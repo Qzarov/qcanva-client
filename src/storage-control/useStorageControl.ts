@@ -128,6 +128,8 @@ export interface UseStorageControlReturn {
   refresh: () => Promise<void>;
   /** Hub features from the storage map; every one is off on an older hub. Optional so older fakes of this hook stay valid. */
   features?: ComputedRef<HubFeatures>;
+  /** The hub left the deeper folders out of the map. */
+  foldersTruncated?: ComputedRef<boolean>;
 }
 
 interface PendingModeEntry {
@@ -964,6 +966,7 @@ function createStorageControlRuntime() {
       setMode,
       refresh: () => runFullRefresh(false),
       features: computed(() => hubFeatures(storageMapRef.value)),
+      foldersTruncated: computed(() => storageMapRef.value?.foldersTruncated === true),
     } satisfies UseStorageControlReturn,
     start,
     stop,

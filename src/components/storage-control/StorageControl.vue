@@ -696,6 +696,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
       />
       </template>
 
+      <p v-if="sc.foldersTruncated?.value" class="hint" data-map-truncated>{{ t('qcMapTruncated') }}</p>
       <p class="keep" data-map-keep>{{ t('qcMapKeep') }}</p>
     </section>
 

@@ -49,4 +49,63 @@ describe('MoveProgress', () => {
     expect(text).toContain('30 минут');
     expect(text).not.toContain('осталось');
   });
+
+  it.each(['copying', 'verified'] as const)('stops a %s move at once', async (state) => {
+    const w = card({ state });
+    expect(w.get('[data-move-stop]').text()).toBe('Отменить перенос');
+    await w.get('[data-move-stop]').trigger('click');
+    expect(w.emitted('cancel')).toHaveLength(1);
+  });
+
+  it('asks before stopping a releasing move and says what it will do', async () => {
+    const w = mount(MoveProgress, { attachTo: document.body, props: { move: move({ state: 'releasing' }), folder: 'Docs', from: 'Laptop', to: 'Home PC' } });
+    await w.get('[data-move-stop]').trigger('click');
+    expect(w.emitted('cancel')).toBeUndefined();
+    expect(w.get('[data-move-stop-text]').text()).toBe('Остановить перенос? Всё, что уже скопировано на «Home PC», останется. У «Laptop» снова будут прежние правила хранения, и файлы, которые там уже освободились, скачаются снова');
+    expect(document.activeElement).toBe(w.get('[data-move-stop-no]').element);
+    await w.get('[data-move-stop-no]').trigger('click');
+    expect(w.find('[data-move-stop-text]').exists()).toBe(false);
+    expect(document.activeElement).toBe(w.get('[data-move-stop]').element);
+    await w.get('[data-move-stop]').trigger('click');
+    await w.get('[data-move-stop-yes]').trigger('click');
+    expect(w.emitted('cancel')).toHaveLength(1);
+    expect(w.element.contains(document.activeElement)).toBe(true);
+    w.unmount();
+  });
+
+  it('Escape closes the question and stops nothing', async () => {
+    const w = card({ state: 'releasing' });
+    await w.get('[data-move-stop]').trigger('click');
+    await w.get('[data-move-stop-no]').trigger('keydown', { key: 'Escape' });
+    expect(w.find('[data-move-stop-text]').exists()).toBe(false);
+    expect(w.emitted('cancel')).toBeUndefined();
+  });
+
+  it('speaks of getting the files back to Q Hub when the source is the hub', async () => {
+    const w = card({ state: 'releasing', from: { kind: 'hub' } }, 'Q Hub');
+    await w.get('[data-move-stop]').trigger('click');
+    expect(w.get('[data-move-stop-text]').text()).toContain('Q Hub снова будет хранить эту папку, а освободившиеся файлы получит обратно с устройств');
+  });
+
+  it('a stopped move whose source had begun to free says the files come back', () => {
+    const text = card({ state: 'cancelled', releaseStarted: true }).text();
+    expect(text).toContain('могла освободиться');
+    expect(text).toContain('скачается снова');
+  });
+
+  it.each(['releasing', 'done', 'failed', 'cancelled'] as const)('%s: files with no copy left are a warning, never «they stay there»', (state) => {
+    const w = card({ state, lostFiles: 2, stuckFiles: 3, releaseStarted: true });
+    const warn = w.get('[data-move-lost]');
+    expect(warn.text()).toBe('Внимание: копий не осталось ни на одном устройстве и на Q Hub: 2 файла');
+    expect(warn.attributes('role')).toBe('alert');
+    expect(w.text()).not.toContain('остаются там');
+  });
+
+  it('has no such warning when nothing is lost', () => {
+    expect(card({ lostFiles: 0 }).find('[data-move-lost]').exists()).toBe(false);
+  });
+
+  it('says the source is offline', () => {
+    expect(card({ state: 'releasing', blockedBy: 'source_offline' }).get('[data-move-blocked]').text()).toBe('Ждёт: источник не в сети');
+  });
 });

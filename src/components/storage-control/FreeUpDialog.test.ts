@@ -100,6 +100,24 @@ describe('FreeUpDialog', () => {
     expect(body().findAll('input:checked')).toHaveLength(0);
   });
 
+  it.each([
+    [429, 'free_up_preview_busy', 'Q Hub сейчас считает другую оценку. Повторите чуть позже'],
+    [503, 'free_up_preview_timeout', 'Q Hub не успел посчитать. Повторите позже'],
+  ])('%i %s is said in words, with a retry button and no retry by itself', async (status, code, text) => {
+    vi.useFakeTimers();
+    const ask = vi.spyOn(driveApi, 'getFreeUpPreview').mockRejectedValue(new ApiError(status, code, { code }));
+    await mountDlg();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(get('[data-free-failed]').text()).toBe(text);
+    expect(has('[data-free-retry]')).toBe(true);
+    ask.mockResolvedValue(preview());
+    await get('[data-free-retry]').trigger('click');
+    await flushPromises();
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(has('[data-free-failed]')).toBe(false);
+  });
+
   it('a failed preview frees nothing and offers to try again', async () => {
     const ask = vi.spyOn(driveApi, 'getFreeUpPreview').mockRejectedValueOnce(new ApiError(500, 'boom_code', { code: 'boom_code' })).mockResolvedValue(preview());
     await mountDlg();
@@ -117,7 +135,7 @@ describe('FreeUpDialog', () => {
     vi.spyOn(driveApi, 'getFreeUpPreview').mockReturnValue(new Promise(() => {}));
     await mountDlg();
     expect(has('[data-free-go]')).toBe(false);
-    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(20_000);
     await flushPromises();
     expect(has('[data-free-retry]')).toBe(true);
   });

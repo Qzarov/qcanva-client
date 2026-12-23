@@ -143,7 +143,7 @@ describe('useMoves', () => {
 
   it('a refused cancel reads the state again and throws', async () => {
     const list = vi.spyOn(driveApi, 'listRecentMoves').mockResolvedValue([mv()]);
-    vi.spyOn(driveApi, 'cancelMove').mockRejectedValue(new ApiError(409, 'x', { code: 'already_releasing' }));
+    vi.spyOn(driveApi, 'cancelMove').mockRejectedValue(new ApiError(409, 'x', { code: 'already_finished' }));
     const m = make();
     await flushPromises();
     list.mockResolvedValue([mv({ state: 'releasing' })]);

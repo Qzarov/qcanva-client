@@ -230,6 +230,15 @@ describe('useStorageControl', () => {
     return { scope: s, ctrl: s.run(() => useStorageControl())! };
   }
 
+  it('passes on that the hub cut the nested folders of the map', async () => {
+    mocks.getStorageMap.mockResolvedValue(makeStorageMap({ foldersTruncated: true }));
+    const scope = effectScope();
+    const api = scope.run(() => useStorageControl())!;
+    await flushMicrotasks();
+    expect(api.foldersTruncated?.value).toBe(true);
+    scope.stop();
+  });
+
   it('signed-out devices are neither places nor counted toward the 7-place limit', async () => {
     const list = [
       ...Array.from({ length: 6 }, (_, i) => makeDevice({ id: `a${i}`, name: `A${i}` })),
