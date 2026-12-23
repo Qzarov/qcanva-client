@@ -13,6 +13,8 @@ const props = defineProps<{
   from: { id: string; name: string };
   targets: { id: string; name: string; online: boolean; freeBytes: number | null }[];
   busy: boolean;
+  /** How the source holds the folder; unknown or different in subfolders is «mixed». */
+  sourceKeeps?: 'full' | 'on_demand' | 'mixed';
   /** The hub's refusal in words. */
   error: string | null;
 }>();
@@ -27,7 +29,7 @@ const target = computed(() => props.targets.find((x) => x.id === picked.value) ?
 const title = computed(() => t('qcMoveTitle').replace('{row}', props.folder));
 const size = computed(() => t('qcMoveSize').replace('{size}', formatBytes(props.bytes)).replace('{n}', String(props.files)));
 const summary = computed(() => (target.value
-  ? t('qcMoveSummary')
+  ? t(({ full: 'qcMoveSummary', on_demand: 'qcMoveSummaryOnDemand', mixed: 'qcMoveSummaryMixed' } as const)[props.sourceKeeps ?? 'mixed'])
     .replace('{row}', props.folder).replace('{size}', size.value)
     .replace('{from}', props.from.name).replace('{from}', props.from.name)
     .replace('{to}', target.value.name).replace('{to}', target.value.name)

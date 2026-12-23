@@ -56,9 +56,13 @@ export function moveStartError(err: unknown, t: T): string {
 const CANCEL_ERRORS: Record<string, MessageKey> = {
   already_finished: 'qcMoveErrFinished',
   feature_disabled: 'qcMoveOff',
+  prerequisite_flag_off: 'qcMoveOff',
 };
 
 export function moveCancelError(err: unknown, t: T): string {
+  const status = err instanceof ApiError ? err.status : 0;
+  // A lost or timed out answer: the cancel may well have been applied.
+  if (moveOutcomeUnknown(err) || status === 408 || status === 429) return t('qcMoveCancelUnknown');
   return t(CANCEL_ERRORS[errorCode(err)] ?? 'qcMoveErrCancel');
 }
 
@@ -85,7 +89,7 @@ export const moveOutcomeUnknown = (err: unknown): boolean => !(err instanceof Ap
 function sourceKey(m: Move): MessageKey {
   if (m.releaseStarted === false) return 'qcMoveSourceKept';
   if (m.releaseStarted !== true) return 'qcMoveSourceUnknown';
-  // A stopped move gives the source its rules back; after a failure that is not always so.
+  // Stopped: whether any rule had changed is not known, so only «the previous rules are in force» is said.
   if (m.state !== 'cancelled') return 'qcMoveSourceFreed';
   return m.from.kind === 'hub' ? 'qcMoveStoppedHub' : 'qcMoveStoppedDevice';
 }
@@ -104,10 +108,10 @@ const FAILED: Record<string, MessageKey> = {
 function stateKeys(m: Move): MessageKey[] {
   switch (m.state) {
     case 'copying': return ['qcMoveCopying'];
-    case 'verified': return ['qcMoveVerified'];
+    case 'verified': return [m.from.kind === 'hub' ? 'qcMoveVerifiedHub' : 'qcMoveVerified'];
     case 'releasing': return ['qcMoveReleasing'];
     case 'done': return ['qcMoveDone'];
-    case 'cancelled': return ['qcMoveCancelled', sourceKey(m)];
+    case 'cancelled': return ['qcMoveCancelled', sourceKey(m), ...(m.releaseStarted && m.lostFiles ? ['qcMoveLostNoReturn' as const] : [])];
     case 'failed': {
       const code = m.error?.code ?? '';
       // A deleted folder: there is nothing to go and check.

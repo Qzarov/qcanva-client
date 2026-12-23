@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, reactive } from 'vue';
 import { useRoute } from 'vue-router';
 import ReleaseConfirm from './ReleaseConfirm.vue';
 import { driveApi, type DriveHubRulePreview, type DriveHubRuleMode, type DriveStorageMode } from '../../api/drive';
@@ -230,6 +230,17 @@ const moveTargets = computed(() => sc.places.value
     freeBytes: p.id === thisComputerId.value ? node.disk.value?.free ?? null : null,
   })));
 
+/** What the source holds now decides whether the dialog may promise that it is freed. */
+const sourceKeeps = computed<'full' | 'on_demand' | 'mixed'>(() => {
+  const d = moveDraft.value;
+  const row = moveRow.value;
+  if (!d || !row || nestedDiffers(sc.rows.value, row)) return 'mixed';
+  if (d.fromId === HUB_PLACE_ID) return 'full';
+  const cell = row.places[d.fromId];
+  if (!cell?.known || cell.hasExcludedNested || (cell.mode !== 'full' && cell.mode !== 'on_demand')) return 'mixed';
+  return cell.mode;
+});
+
 function openMove() {
   const p = pop.value;
   if (!p || p.kind !== 'cell') return;
@@ -292,17 +303,29 @@ const moveCards = computed(() => [...moves.active.value, ...moves.finished.value
   from: placeName(movePlaceId(move.from)),
   to: placeName(movePlaceId(move.to)),
 })));
-const cancelling = ref<string | null>(null);
+/** Moves whose cancel is on its way: one does not hold back another. */
+const cancelling = reactive(new Set<string>());
+/** The move and the text of a cancel that got no answer. */
+let unsure: { id: string; text: string } | null = null;
+const stopped = (id: string) => moves.finished.value.some((m) => m.id === id && m.state === 'cancelled');
+watch(moves.finished, () => {
+  // The move turned out to be cancelled: «not known whether it stopped» is no longer true.
+  if (unsure && stopped(unsure.id) && message.value === unsure.text) message.value = null;
+});
 async function onMoveCancel(id: string) {
-  if (cancelling.value) return;
-  cancelling.value = id;
+  if (cancelling.has(id)) return;
+  cancelling.add(id);
   try {
     await moves.cancel(id);
     focusAfterCard(id);
   } catch (err) {
-    say(moveCancelError(err, t));
+    // The hub's list already shows it cancelled: nothing failed.
+    if (stopped(id)) { focusAfterCard(id); return; }
+    const text = moveCancelError(err, t);
+    unsure = { id, text };
+    say(text);
   } finally {
-    cancelling.value = null;
+    cancelling.delete(id);
   }
 }
 
@@ -646,7 +669,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
         :folder="c.folder"
         :from="c.from"
         :to="c.to"
-        :busy="cancelling === c.move.id"
+        :busy="cancelling.has(c.move.id)"
         @cancel="onMoveCancel(c.move.id)"
         @dismiss="onMoveDismiss(c.move.id)"
       />
@@ -752,6 +775,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
       :targets="moveTargets"
       :busy="moveDraft.busy"
       :error="moveDraft.error"
+      :source-keeps="sourceKeeps"
       @cancel="closeMove"
       @go="onMoveGo"
     />

@@ -242,6 +242,37 @@ describe('«Перенести…»: the dialog', () => {
   });
 });
 
+describe('«Перенести…»: what the dialog promises about the source', () => {
+  async function summary(over: Partial<Place>, extra?: (rows: StorageRow[]) => void) {
+    const w = await mountSc();
+    Object.assign(sc.rows.value[2].places.pc, over);
+    extra?.(sc.rows.value);
+    await openDialog(w);
+    await body().get('[data-move-target="home"]').setValue(true);
+    return body().get('[data-move-summary]').text();
+  }
+
+  it('freeing, for a source that keeps the folder in full', async () => {
+    expect(await summary({})).toContain('«Laptop» освободится только после того');
+  });
+
+  it('nothing freed, for a source that keeps it on demand', async () => {
+    const text = await summary({ mode: 'on_demand' });
+    expect(text).toContain('перенос ничего там не освободит: уже скачанные файлы останутся');
+    expect(text).not.toContain('освободится только после');
+  });
+
+  it('neutral words when subfolders differ or the setting is not known', async () => {
+    for (const over of [{ hasExcludedNested: true }, { known: false }, { mode: 'none' as const }]) {
+      const text = await summary(over);
+      expect(text).toContain('освободится только то, что хранится там целиком');
+      wrappers.forEach((w) => w.unmount());
+      wrappers = [];
+      document.body.innerHTML = '';
+    }
+  });
+});
+
 describe('«Перенести…»: progress from the hub', () => {
   async function withMove(over: Partial<DriveMove>) {
     vi.mocked(driveApi.listRecentMoves).mockResolvedValue([mv(over)]);
@@ -281,6 +312,34 @@ describe('«Перенести…»: progress from the hub', () => {
     await w.get('[data-move-stop]').trigger('click');
     await flushPromises();
     expect(toast).toHaveBeenCalledWith(expect.stringContaining('уже закончился'), 'error', expect.anything(), expect.anything());
+  });
+
+  it('a cancel that got no answer is «unknown», and says nothing once the move is seen cancelled', async () => {
+    vi.spyOn(driveApi, 'cancelMove').mockRejectedValue(new ApiError(503, 'x'));
+    const w = await withMove({});
+    await w.get('[data-move-stop]').trigger('click');
+    await flushPromises();
+    expect(w.get('[data-sc-message]').text()).toContain('неизвестно, остановлен ли перенос');
+
+    toast.mockClear();
+    vi.mocked(driveApi.listRecentMoves).mockResolvedValue([mv()]);
+    const again = await mountSc();
+    vi.mocked(driveApi.listRecentMoves).mockResolvedValue([mv({ state: 'cancelled' })]);
+    await again.get('[data-move-stop]').trigger('click');
+    await flushPromises();
+    expect(again.get('[data-move-progress="m1"]').text()).toContain('отменён');
+    expect(toast).not.toHaveBeenCalled();
+    expect(again.find('[data-sc-message]').exists()).toBe(false);
+  });
+
+  it('a second stop is sent while the first is still on its way', async () => {
+    const cancel = vi.spyOn(driveApi, 'cancelMove').mockReturnValue(new Promise(() => {}));
+    vi.mocked(driveApi.listRecentMoves).mockResolvedValue([mv(), mv({ id: 'm2', folderId: 'photo', state: 'releasing' })]);
+    const w = await mountSc();
+    await w.get('[data-move-progress="m1"] [data-move-stop]').trigger('click');
+    await w.get('[data-move-progress="m2"] [data-move-stop]').trigger('click');
+    await w.get('[data-move-progress="m2"] [data-move-stop-yes]').trigger('click');
+    expect(cancel.mock.calls.map((c) => c[0])).toEqual(['m1', 'm2']);
   });
 
   it('stuckFiles: the count in words and no action', async () => {

@@ -11,10 +11,10 @@ export interface UseMovesOptions {
   onFinished?: (moves: Move[]) => void;
 }
 
-/** The hub did not answer `POST /moves` in time: the move may or may not have started. */
+/** The hub did not answer `POST /moves` or a cancel in time: it may or may not have been applied. */
 export class MoveTimeoutError extends Error {
   constructor() {
-    super('move start timed out');
+    super('move request timed out');
     this.name = 'MoveTimeoutError';
   }
 }
@@ -22,7 +22,7 @@ export class MoveTimeoutError extends Error {
 const POLL_MS = 5_000;
 /** After a failed read; the last one repeats. */
 const RETRY_MS = [5_000, 10_000, 20_000, 60_000] as const;
-const START_TIMEOUT_MS = 15_000;
+const ANSWER_TIMEOUT_MS = 15_000;
 const DISMISSED_KEY = 'qspace.storageControl.dismissedMoves';
 const isOver = (m: Move): boolean => m.state === 'done' || m.state === 'failed' || m.state === 'cancelled';
 const pageVisible = (): boolean => typeof document === 'undefined' || document.visibilityState !== 'hidden';
@@ -144,25 +144,34 @@ export function useMoves(options: UseMovesOptions = {}) {
       schedule();
       return move;
     });
+    return inTime(answered);
+  }
+
+  function inTime<T>(answered: Promise<T>): Promise<T> {
     let limit: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<never>((_, reject) => {
-      limit = setTimeout(() => reject(new MoveTimeoutError()), START_TIMEOUT_MS);
+      limit = setTimeout(() => reject(new MoveTimeoutError()), ANSWER_TIMEOUT_MS);
     });
     return Promise.race([answered, late]).finally(() => clearTimeout(limit));
   }
 
+  /** A later answer of the hub is still taken into the list. */
   async function cancel(id: string): Promise<void> {
-    let answer: Move;
+    const answered = driveApi.cancelMove(id).then((answer) => {
+      if (disposed) return;
+      epoch += 1;
+      if (isOver(answer)) settle([answer]);
+      schedule();
+    });
     try {
-      answer = await driveApi.cancelMove(id);
+      await inTime(answered);
     } catch (err) {
       epoch += 1;
-      await reread();
+      // A hub that did not answer the cancel is not waited for again.
+      if (err instanceof MoveTimeoutError) void reread();
+      else await reread();
       throw err;
     }
-    epoch += 1;
-    if (isOver(answer)) settle([answer]);
-    schedule();
   }
 
   function dismiss(id: string) {

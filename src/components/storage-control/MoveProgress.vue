@@ -27,7 +27,8 @@ const card = ref<HTMLElement | null>(null);
 const stopBtn = ref<HTMLButtonElement | null>(null);
 const keepBtn = ref<HTMLButtonElement | null>(null);
 const question = computed(() => t(props.move.from.kind === 'hub' ? 'qcMoveStopAskHub' : 'qcMoveStopAsk')
-  .split('{from}').join(props.from).split('{to}').join(props.to));
+  .split('{from}').join(props.from).split('{to}').join(props.to)
+  + (props.move.lostFiles ? `. ${t('qcMoveLostNoReturn')}` : ''));
 function stop() {
   if (!releasing.value) { emit('cancel'); return; }
   asking.value = true;
@@ -70,7 +71,7 @@ const counts = computed(() => {
     <div class="mv-live" role="status">
       <p class="mv-t">{{ state }}</p>
       <p v-if="!over && move.blockedBy" class="mv-w" data-move-blocked>{{ moveBlockedText(move, t) }}</p>
-      <p v-if="!over && (move.stuckFiles ?? 0) > 0 && move.blockedBy !== 'source_not_freeing'" class="mv-w" data-move-stuck>{{ t(move.lostFiles ? 'qcMoveStuckPlain' : 'qcMoveStuck').replace('{n}', String(move.stuckFiles)) }}</p>
+      <p v-if="!over && (move.stuckFiles ?? 0) > 0 && move.blockedBy !== 'source_not_freeing'" class="mv-w" data-move-stuck>{{ t('qcMoveStuck').replace('{n}', String(move.stuckFiles)) }}</p>
       <p v-if="leftovers" class="mv-w" data-move-leftovers>{{ leftovers }}</p>
     </div>
     <p v-if="lost" class="mv-lost" role="alert" data-move-lost>{{ lost }}</p>

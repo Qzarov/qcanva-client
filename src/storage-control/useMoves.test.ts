@@ -141,6 +141,20 @@ describe('useMoves', () => {
     expect(m.finished.value.map((x) => x.state)).toEqual(['cancelled']);
   });
 
+  it('a cancel the hub never answers gives up after 15 s and takes a late answer', async () => {
+    vi.spyOn(driveApi, 'listRecentMoves').mockResolvedValue([mv()]);
+    let answer!: (m: DriveMove) => void;
+    vi.spyOn(driveApi, 'cancelMove').mockReturnValue(new Promise((r) => { answer = r; }));
+    const m = make();
+    await flushPromises();
+    const failed = expect(m.cancel('m1')).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(15_000);
+    await failed;
+    answer(mv({ state: 'cancelled' }));
+    await flushPromises();
+    expect(m.finished.value.map((x) => x.state)).toEqual(['cancelled']);
+  });
+
   it('a refused cancel reads the state again and throws', async () => {
     const list = vi.spyOn(driveApi, 'listRecentMoves').mockResolvedValue([mv()]);
     vi.spyOn(driveApi, 'cancelMove').mockRejectedValue(new ApiError(409, 'x', { code: 'already_finished' }));

@@ -57,3 +57,18 @@ describe('moveUi', () => {
     expect(moveFlagOff(new ApiError(404, 'x', { code: 'feature_disabled' }))).toBe('all');
   });
 });
+
+describe('a cancel with no certain outcome', () => {
+  const { t, setLocale } = useI18n();
+  beforeEach(() => setLocale('ru'));
+
+  it.each([
+    new TypeError('network'), new ApiError(500, 'x'), new ApiError(503, 'x'), new ApiError(408, 'x'), new ApiError(429, 'x'),
+  ])('%s is not called a failure', (e) => {
+    expect(moveCancelError(e, t)).toBe('Q Hub не ответил: неизвестно, остановлен ли перенос. Карточка покажет, чем кончилось');
+  });
+
+  it('a switched off prerequisite is said as moving being off', () => {
+    expect(moveCancelError(err('prerequisite_flag_off'), t)).toBe(t('qcMoveOff'));
+  });
+});
