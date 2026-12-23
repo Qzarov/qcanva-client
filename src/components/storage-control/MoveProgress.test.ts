@@ -98,7 +98,7 @@ describe('MoveProgress', () => {
   it.each(['releasing', 'done', 'failed', 'cancelled'] as const)('%s: files with no copy left are a warning, never «they stay there»', (state) => {
     const w = card({ state, lostFiles: 2, stuckFiles: 3, releaseStarted: true });
     const warn = w.get('[data-move-lost]');
-    expect(warn.text()).toBe('Внимание: копий нет ни на одном подключённом устройстве и на Q Hub: 2 файла. Если на каком-то устройстве вы выходили из аккаунта, файлы могли остаться на его диске — не стирайте его');
+    expect(warn.text()).toBe('Внимание: копий нет ни на одном подключённом устройстве и на Q Hub: 2 файла. Если на каком-то устройстве вы выходили из аккаунта или удаляли устройство, файлы могли остаться на его диске — не стирайте его');
     expect(warn.attributes('role')).toBe('alert');
     expect(w.text()).not.toContain('остаются там');
   });
@@ -133,5 +133,15 @@ describe('MoveProgress: promises only what can happen', () => {
   it('verified does not promise that downloaded files are freed', () => {
     expect(card({ state: 'verified' }).text()).toContain('освободится то, что там хранилось целиком; скачанное по запросу останется');
     expect(card({ state: 'verified', from: { kind: 'hub' } }, 'Q Hub').text()).toContain('кроме тех, что нужны вне этой папки');
+  });
+});
+
+describe('MoveProgress: releasing', () => {
+  it.each([
+    ['ru', 'Завершается перенос: на «Laptop» освобождается то, что там хранилось целиком'],
+    ['en', 'Finishing the move: what “Laptop” kept in full is being freed'],
+  ] as const)('%s: names only what was kept in full', (locale, text) => {
+    useI18n().setLocale(locale);
+    expect(card({ state: 'releasing' }).text()).toContain(text);
   });
 });

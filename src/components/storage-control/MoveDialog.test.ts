@@ -262,6 +262,18 @@ describe('«Перенести…»: what the dialog promises about the source',
     expect(text).not.toContain('освободится только после');
   });
 
+  it('a Q Hub source never speaks of downloaded files, even with differing subfolders', async () => {
+    const w = await mountSc({ move: true, rules: true, drop: true });
+    sc.rows.value[1].hubRule = { mode: 'device_only', allowSingleCopy: false };
+    await openCell(w, 'folder:docs', 'hub');
+    await w.get('[data-move]').trigger('click');
+    await flushPromises();
+    await body().get('[data-move-target="pc"]').setValue(true);
+    const text = body().get('[data-move-summary]').text();
+    expect(text).toContain('«Q Hub» освободится только после того');
+    expect(text).not.toContain('скачанн');
+  });
+
   it('neutral words when subfolders differ or the setting is not known', async () => {
     for (const over of [{ hasExcludedNested: true }, { known: false }, { mode: 'none' as const }]) {
       const text = await summary(over);
@@ -330,6 +342,18 @@ describe('«Перенести…»: progress from the hub', () => {
     expect(again.get('[data-move-progress="m1"]').text()).toContain('отменён');
     expect(toast).not.toHaveBeenCalled();
     expect(again.find('[data-sc-message]').exists()).toBe(false);
+  });
+
+  it.each(['done', 'failed'] as const)('drops «unknown whether it stopped» once the move ends %s', async (state) => {
+    vi.spyOn(driveApi, 'cancelMove').mockRejectedValue(new ApiError(503, 'x'));
+    const w = await withMove({});
+    await w.get('[data-move-stop]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-sc-message]').exists()).toBe(true);
+    vi.mocked(driveApi.listRecentMoves).mockResolvedValue([mv({ state })]);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await flushPromises();
+    expect(w.find('[data-sc-message]').exists()).toBe(false);
   });
 
   it('a second stop is sent while the first is still on its way', async () => {

@@ -234,8 +234,10 @@ const moveTargets = computed(() => sc.places.value
 const sourceKeeps = computed<'full' | 'on_demand' | 'mixed'>(() => {
   const d = moveDraft.value;
   const row = moveRow.value;
-  if (!d || !row || nestedDiffers(sc.rows.value, row)) return 'mixed';
+  if (!d || !row) return 'mixed';
+  // Q Hub holds the whole folder and downloads nothing on demand.
   if (d.fromId === HUB_PLACE_ID) return 'full';
+  if (nestedDiffers(sc.rows.value, row)) return 'mixed';
   const cell = row.places[d.fromId];
   if (!cell?.known || cell.hasExcludedNested || (cell.mode !== 'full' && cell.mode !== 'on_demand')) return 'mixed';
   return cell.mode;
@@ -309,8 +311,9 @@ const cancelling = reactive(new Set<string>());
 let unsure: { id: string; text: string } | null = null;
 const stopped = (id: string) => moves.finished.value.some((m) => m.id === id && m.state === 'cancelled');
 watch(moves.finished, () => {
-  // The move turned out to be cancelled: «not known whether it stopped» is no longer true.
-  if (unsure && stopped(unsure.id) && message.value === unsure.text) message.value = null;
+  // The move has ended, one way or another: «not known whether it stopped» is no longer true.
+  const ended = unsure && moves.finished.value.some((m) => m.id === unsure!.id);
+  if (ended && message.value === unsure!.text) message.value = null;
 });
 async function onMoveCancel(id: string) {
   if (cancelling.has(id)) return;
