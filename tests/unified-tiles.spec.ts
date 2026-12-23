@@ -55,7 +55,15 @@ const shot = async (page: Page, name: string) => {
   await page.waitForTimeout(700);
   await page.screenshot({ path: `${SHOTS}/${name}.png` });
 };
-const settled = (page: Page) => page.waitForFunction(() => document.getAnimations().every((a) => !String((a.effect as KeyframeEffect | null)?.pseudoElement ?? '').includes('view-transition')));
+/** The change starts a frame after the click, so a quiet moment has to last to count. */
+const settled = async (page: Page) => {
+  await expect.poll(async () => {
+    const moving = () => page.evaluate(() => document.getAnimations().some((a) => String((a.effect as KeyframeEffect | null)?.pseudoElement ?? '').includes('view-transition')));
+    if (await moving()) return false;
+    await page.waitForTimeout(150);
+    return !(await moving());
+  }).toBe(true);
+};
 
 test('the controls stay where they are in all four combinations', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
