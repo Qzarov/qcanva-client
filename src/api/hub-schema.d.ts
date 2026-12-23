@@ -5749,6 +5749,7 @@ export interface components {
             mime: string | null;
             /** @description Safe internal route, always starts with `/` */
             openUrl: string;
+            /** @description Ready for `<img src>`. Always null for Drive files: their signed pictures come from `POST /api/drive/thumbs/links` */
             previewUrl: string | null;
             /** @description `/s/<token>`, `/w/<token>` or the native Yandex publication URL */
             publicUrl: string | null;
@@ -13260,6 +13261,8 @@ export interface operations {
     FeedController_summary: {
         parameters: {
             query?: {
+                /** @description Set to 1 or true to force a fresh Yandex Disk indexing pass, bypassing error cooldown */
+                retryYandex?: unknown;
                 /** @description Comma-separated feed sources: qspace, yandex (default: qspace) */
                 sources?: unknown;
             };

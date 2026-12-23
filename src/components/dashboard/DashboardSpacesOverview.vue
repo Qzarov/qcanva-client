@@ -1,13 +1,22 @@
 <template>
-  <section class="dash-section shared-feed spov" data-dashboard-view="spaces" data-spaces-overview>
+  <section
+    ref="rootEl"
+    class="dash-section shared-feed spov"
+    data-dashboard-view="spaces"
+    data-spaces-overview
+    data-feed-view
+    @click="sel.onBackgroundClick"
+  >
     <div class="spov-head">
-      <h2 class="spov-title">{{ t('spaces') }}</h2>
+      <h2 class="spov-title">{{ t('spacesTab') }}</h2>
       <div class="spov-controls">
         <button type="button" class="spov-create" data-testid="spaces-create" @click="emit('create-space')">
           <Plus :size="15" aria-hidden="true" />
           <span>{{ t('spovCreate') }}</span>
         </button>
+        <FeedLayoutToggle :mode="spacesLayout" @update:mode="setSpacesLayout" />
         <PrioritySortBar
+          v-if="spacesLayout !== 'tree'"
           :keys="sortKeys"
           :sort="state.sort"
           :dirs="resolvedDirs"
@@ -62,203 +71,238 @@
         <button type="button" class="dash-empty-reset" data-reset-filters @click="resetFilters">{{ t('resetFilters') }}</button>
       </div>
 
-      <div v-else-if="!groups.length" class="dash-empty" data-spaces-empty-groups>{{ t('spovSpaceEmpty') }}</div>
+      <Transition v-else name="feed-view" mode="out-in">
+        <div v-if="spacesLayout === 'tree'" key="tree" data-spaces-tree>
+          <FeedTreeView
+            :nodes="treeNodes"
+            :selected-keys="sel.selection.value"
+            :preview-of="treePreviewOf"
+            :empty-text="t('noFilterMatches')"
+            :expand-matches="narrowed"
+            @open="openNode"
+            @update:selected-keys="sel.set"
+            @node-contextmenu="onNodeMenu"
+            @children-loaded="onChildrenLoaded"
+          />
+        </div>
 
-      <ExplorerTableView
-        v-else-if="viewMode === 'table'"
-        :rows="[]"
-        :groups="tableGroups"
-        :show-row-menu-button="false"
-        :hide-source="!showColumn('recipient')"
-        :hide-albums="!showColumn('space')"
-        :show-role="showColumn('access')"
-        :role-heading="t('spovSortAccess')"
-        :hide-type="!showColumn('type')"
-        :hide-modified="!showColumn('date')"
-        :hide-size="!showColumn('size')"
-        :source-heading="t('spovRecipientColumn')"
-        :empty-text="t('spovSpaceEmpty')"
-        :single-click-open="true"
-        @open="openRow"
-        @album-click="onSpaceClick"
-        @row-pointerenter="(row, el, ev) => onItemEnter(row.raw as SpaceOverviewItem, el, ev)"
-        @row-pointermove="(_row, el, ev) => onItemMove(el, ev)"
-        @row-pointerleave="onItemLeave"
-      >
-        <template #group-head="{ group }">
-          <template v-if="spaceForGroup(group.key)">
-            <button
-              type="button"
-              class="spov-group-title"
-              :title="t('spovOpenSpace').replace('{name}', group.title)"
-              data-spaces-open-space
-              @click="emit('open-space', spaceForGroup(group.key)!.id)"
-            >{{ group.title }}</button>
-            <span class="spov-group-count">{{ group.count }}</span>
-            <span class="spov-access" data-spaces-space-access>{{ spaceAccessLabel(spaceForGroup(group.key)!) }}</span>
-            <span class="spov-group-spacer" />
-            <button type="button" class="spov-open" data-spaces-open-link @click="emit('open-space', spaceForGroup(group.key)!.id)">{{ t('spovOpen') }}</button>
-            <button
-              type="button"
-              class="spov-icon-btn"
-              :title="t('spovShare')"
-              :aria-label="`${t('spovShare')}: ${group.title}`"
-              data-spaces-share-space
-              @click="emit('share', sharePayloadOfSpace(spaceForGroup(group.key)!))"
-            ><Share2 :size="15" aria-hidden="true" /></button>
-          </template>
-          <template v-else>
-            <span class="spov-group-heading">{{ group.title }}</span>
-            <span class="spov-group-count">{{ group.count }}</span>
-          </template>
-        </template>
-        <template #source="{ row }">
-          <span class="spov-recipients" @click.stop>
-            <template v-if="recipientsOf(row.raw as SpaceOverviewItem).length">
-              <AuthorContactPopover
-                v-for="recipient in recipientsOf(row.raw as SpaceOverviewItem)"
-                :key="recipientKey(recipient)"
-                :person="personOf(recipient)"
-                :show-filter="true"
-                @filter-owner="quickFilterRecipient"
-              />
-            </template>
-            <span v-else-if="(row.raw as SpaceOverviewItem).hasPublicLink">{{ t('spovOnlyLink') }}</span>
-            <span v-else>—</span>
-          </span>
-        </template>
-        <template #row-actions="{ row }">
-          <span class="spov-row-actions">
-            <button
-              v-if="canCopy(row.raw as SpaceOverviewItem)"
-              type="button"
-              class="spov-icon-btn"
-              :title="t('spovCopyLink')"
-              :aria-label="t('spovCopyLink')"
-              data-spaces-copy-link
-              @click.stop="copyLink(row.raw as SpaceOverviewItem)"
-            ><Link2 :size="15" aria-hidden="true" /></button>
-            <button
-              v-if="canShare(row.raw as SpaceOverviewItem)"
-              type="button"
-              class="spov-icon-btn"
-              :title="t('spovShare')"
-              :aria-label="t('spovShare')"
-              data-spaces-share-item
-              @click.stop="shareItem(row.raw as SpaceOverviewItem)"
-            ><Share2 :size="15" aria-hidden="true" /></button>
-          </span>
-        </template>
-      </ExplorerTableView>
+        <div v-else key="feed" class="feed-shell-body">
+          <div class="feed-shell-main">
+            <div v-if="!groups.length" class="dash-empty" data-spaces-empty-groups>{{ t('spovSpaceEmpty') }}</div>
 
-      <div v-else class="shared-groups spov-groups">
-        <section v-for="group in groups" :key="group.key" class="shared-group" :data-spaces-group="group.key">
-          <div v-if="group.space" class="spov-group-head" data-spaces-group-head>
-            <button
-              type="button"
-              class="spov-group-title"
-              :title="t('spovOpenSpace').replace('{name}', group.title)"
-              data-spaces-open-space
-              @click="emit('open-space', group.space.id)"
-            >{{ group.title }}</button>
-            <span class="spov-group-count">{{ group.items.length }}</span>
-            <span class="spov-access" data-spaces-space-access>{{ spaceAccessLabel(group.space) }}</span>
-            <span class="spov-group-spacer" />
-            <button type="button" class="spov-open" data-spaces-open-link @click="emit('open-space', group.space.id)">{{ t('spovOpen') }}</button>
-            <button
-              type="button"
-              class="spov-icon-btn"
-              :title="t('spovShare')"
-              :aria-label="`${t('spovShare')}: ${group.title}`"
-              data-spaces-share-space
-              @click="emit('share', sharePayloadOfSpace(group.space))"
-            ><Share2 :size="15" aria-hidden="true" /></button>
-          </div>
-          <div v-else-if="group.title" class="spov-group-head" data-spaces-group-head>
-            <span class="spov-group-heading">{{ group.title }}</span>
-            <span class="spov-group-count">{{ group.items.length }}</span>
-          </div>
-          <p v-if="!group.items.length" class="spov-group-empty" data-spaces-group-empty>{{ t('spovSpaceEmpty') }}</p>
-          <div v-else class="dash-grid" data-feed-grid="spaces">
-            <article
-              v-for="item in group.items"
-              :key="`${item.key}::${group.key}`"
-              class="canvas-card shared-card spov-card"
-              tabindex="0"
-              role="link"
-              :data-spaces-item="item.key"
-              @click="open(item)"
-              @keydown.enter.self.prevent="open(item)"
-              @pointerenter="onItemEnter(item, $event.currentTarget as Element, $event)"
-              @pointermove="onItemMove($event.currentTarget as Element, $event)"
-              @pointerleave="onItemLeave"
-              @pointerdown="onItemLeave"
+            <ExplorerTableView
+              v-else-if="viewMode === 'table'"
+              :rows="[]"
+              :groups="tableGroups"
+              :selected-keys="selectedRowKeys"
+              :hide-source="!showColumn('recipient')"
+              :hide-albums="!showColumn('space')"
+              :show-role="showColumn('access')"
+              :role-heading="t('spovSortAccess')"
+              :hide-type="!showColumn('type')"
+              :hide-modified="!showColumn('date')"
+              :hide-size="!showColumn('size')"
+              :source-heading="t('spovRecipientColumn')"
+              :empty-text="t('spovSpaceEmpty')"
+              @update:selected-keys="onTableSelected"
+              @contextmenu="onRowMenu"
+              @open="openRow"
+              @album-click="onSpaceClick"
+              @row-pointerenter="(row, el, ev) => onItemEnter(row.raw as SpaceOverviewItem, el, ev)"
+              @row-pointermove="(_row, el, ev) => onItemMove(el, ev)"
+              @row-pointerleave="onItemLeave"
             >
-              <div class="shared-thumb">
-                <img v-if="item.previewUrl" :src="item.previewUrl" alt="" loading="lazy" />
-                <ResourceIcon v-else :kind="item.kind" :size="30" />
-              </div>
-              <div class="card-title card-title-with-icon">
-                <ResourceIcon :kind="item.kind" />
-                <span class="card-title-text" :title="item.title">{{ item.title }}</span>
-              </div>
-              <div class="shared-badges" data-spaces-badges>
-                <span v-if="showBadge('access')" class="shared-badge" data-spaces-badge="access">{{ labels.access[accessOf(item)] }}</span>
-                <template v-if="showBadge('space')">
+              <template #group-head="{ group }">
+                <span class="spov-table-group" :data-feed-group="group.key" @contextmenu.prevent.stop="onSpaceMenu($event, group.key)">
+                  <template v-if="spaceForGroup(group.key)">
+                    <button
+                      type="button"
+                      class="spov-group-title"
+                      :title="t('spovOpenSpace').replace('{name}', group.title)"
+                      data-spaces-open-space
+                      @click="emit('open-space', spaceForGroup(group.key)!.id)"
+                    >{{ group.title }}</button>
+                    <span class="spov-group-count">{{ group.count }}</span>
+                    <span class="spov-access" data-spaces-space-access>{{ spaceAccessLabel(spaceForGroup(group.key)!) }}</span>
+                    <span class="spov-group-spacer" />
+                    <button type="button" class="spov-open" data-spaces-open-link @click="emit('open-space', spaceForGroup(group.key)!.id)">{{ t('spovOpen') }}</button>
+                    <button
+                      type="button"
+                      class="spov-icon-btn"
+                      :title="t('spovShare')"
+                      :aria-label="`${t('spovShare')}: ${group.title}`"
+                      data-spaces-share-space
+                      @click="emit('share', sharePayloadOfSpace(spaceForGroup(group.key)!))"
+                    ><Share2 :size="15" aria-hidden="true" /></button>
+                  </template>
+                  <template v-else>
+                    <span class="spov-group-heading">{{ group.title }}</span>
+                    <span class="spov-group-count">{{ group.count }}</span>
+                  </template>
+                </span>
+              </template>
+              <template #source="{ row }">
+                <span class="spov-recipients" data-card-chip @click.stop>
+                  <template v-if="recipientsOf(row.raw as SpaceOverviewItem).length">
+                    <AuthorContactPopover
+                      v-for="recipient in recipientsOf(row.raw as SpaceOverviewItem)"
+                      :key="recipientKey(recipient)"
+                      :person="personOf(recipient)"
+                      :show-filter="true"
+                      @filter-owner="quickFilterRecipient"
+                    />
+                  </template>
+                  <span v-else-if="(row.raw as SpaceOverviewItem).hasPublicLink">{{ t('spovOnlyLink') }}</span>
+                  <span v-else>—</span>
+                </span>
+              </template>
+            </ExplorerTableView>
+
+            <div v-else class="shared-groups spov-groups">
+              <section v-for="group in groups" :key="group.key" class="shared-group" :data-spaces-group="group.key" :data-feed-group="group.key">
+                <div v-if="group.space" class="feed-group-head" data-spaces-group-head @contextmenu.prevent.stop="onSpaceMenu($event, group.key)">
                   <button
-                    v-for="space in spaceChips(item, group)"
-                    :key="space.id"
                     type="button"
-                    class="shared-badge is-album"
-                    :title="t('spovFilterBySpace')"
-                    data-spaces-space-chip
-                    @click.stop="quickFilterSpace(space.id)"
-                  >{{ space.name }}</button>
-                  <span v-if="!item.spaces.length && state.sort[0] !== 'space'" class="shared-badge" data-spaces-badge="space">{{ t('spovNoSpace') }}</span>
-                </template>
-                <template v-if="showBadge('recipient')">
-                  <span
-                    v-for="recipient in recipientsOf(item).slice(0, MAX_RECIPIENT_CHIPS)"
-                    :key="recipientKey(recipient)"
-                    class="spov-recipient-wrap"
-                    data-spaces-recipient
-                    @click.stop
+                    class="spov-group-title"
+                    :title="t('spovOpenSpace').replace('{name}', group.title)"
+                    data-spaces-open-space
+                    @click="emit('open-space', group.space.id)"
+                  >{{ group.title }}</button>
+                  <span class="spov-group-count">{{ group.items.length }}</span>
+                  <span class="spov-access" data-spaces-space-access>{{ spaceAccessLabel(group.space) }}</span>
+                  <span class="spov-group-spacer" />
+                  <button type="button" class="spov-open" data-spaces-open-link @click="emit('open-space', group.space.id)">{{ t('spovOpen') }}</button>
+                  <button
+                    type="button"
+                    class="spov-icon-btn"
+                    :title="t('spovShare')"
+                    :aria-label="`${t('spovShare')}: ${group.title}`"
+                    data-spaces-share-space
+                    @click="emit('share', sharePayloadOfSpace(group.space))"
+                  ><Share2 :size="15" aria-hidden="true" /></button>
+                </div>
+                <div v-else-if="group.title" class="feed-group-head" data-spaces-group-head>
+                  <span class="spov-group-heading">{{ group.title }}</span>
+                  <span class="spov-group-count">{{ group.items.length }}</span>
+                </div>
+                <p v-if="!group.items.length" class="spov-group-empty" data-spaces-group-empty>{{ t('spovSpaceEmpty') }}</p>
+                <div v-else class="dash-grid" data-feed-grid="spaces">
+                  <FeedCard
+                    v-for="item in group.items"
+                    :key="`${item.key}::${group.key}`"
+                    :data-spaces-item="item.key"
+                    :select-key="selectKeyOf(item)"
+                    :selected="sel.selected.value.has(selectKeyOf(item))"
+                    :show-menu="sel.selection.value.length < 2"
+                    :kind="item.kind"
+                    :title="item.title"
+                    :date="dateLabel(item)"
+                    :template-type="item.templateType"
+                    :mime="item.mime"
+                    :preview="previewOf(item.key)"
+                    :thumb-id="item.targetType === 'resource' ? item.targetId : null"
+                    :version="item.updatedAt"
+                    @click="sel.onClick($event, selectKeyOf(item), () => open(item))"
+                    @dblclick="sel.onDblClick($event, () => open(item))"
+                    @activate="open(item)"
+                    @menu="onItemMenu($event, item, group)"
+                    @preview-error="onPreviewError(previewSourceOf(item))"
+                    @pointerenter="onItemEnter(item, $event.currentTarget as Element, $event)"
+                    @pointermove="onItemPointerMove"
+                    @pointerleave="onItemLeave"
+                    @pointerdown="onItemPointerDown($event, item)"
+                    @pointerup="sel.longPress.cancel"
+                    @pointercancel="sel.longPress.cancel"
                   >
-                    <AuthorContactPopover :person="personOf(recipient)" :show-filter="true" @filter-owner="quickFilterRecipient" />
-                  </span>
-                  <span v-if="recipientsOf(item).length > MAX_RECIPIENT_CHIPS" class="shared-badge">{{ t('spovRecipientsMore').replace('{n}', String(recipientsOf(item).length - MAX_RECIPIENT_CHIPS)) }}</span>
-                  <span v-if="!recipientsOf(item).length && item.hasPublicLink && state.sort[0] !== 'recipient'" class="shared-badge" data-spaces-badge="recipient">{{ t('spovOnlyLink') }}</span>
-                </template>
-                <span v-if="showBadge('type')" class="shared-badge" data-spaces-badge="type">{{ labels.types[overviewTypeOf(item)] }}</span>
-                <span v-if="showBadge('date')" class="shared-badge" data-spaces-badge="date">{{ dateLabel(item) }}</span>
-                <span v-if="showBadge('size') && item.sizeBytes" class="shared-badge" data-spaces-badge="size">{{ formatFileSize(item.sizeBytes) }}</span>
-              </div>
-              <div v-if="canCopy(item) || canShare(item)" class="spov-actions">
-                <button
-                  v-if="canCopy(item)"
-                  type="button"
-                  class="spov-icon-btn"
-                  :title="t('spovCopyLink')"
-                  :aria-label="t('spovCopyLink')"
-                  data-spaces-copy-link
-                  @click.stop="copyLink(item)"
-                ><Link2 :size="15" aria-hidden="true" /></button>
-                <button
-                  v-if="canShare(item)"
-                  type="button"
-                  class="spov-icon-btn"
-                  :title="t('spovShare')"
-                  :aria-label="t('spovShare')"
-                  data-spaces-share-item
-                  @click.stop="shareItem(item)"
-                ><Share2 :size="15" aria-hidden="true" /></button>
-              </div>
-            </article>
+                    <div class="shared-badges" data-spaces-badges>
+                      <span v-if="showBadge('access')" class="shared-badge" data-spaces-badge="access">{{ labels.access[accessOf(item)] }}</span>
+                      <template v-if="showBadge('space')">
+                        <button
+                          v-for="space in spaceChips(item, group)"
+                          :key="space.id"
+                          type="button"
+                          class="shared-badge is-album"
+                          :title="t('spovFilterBySpace')"
+                          data-spaces-space-chip
+                          @click.stop="quickFilterSpace(space.id)"
+                        >{{ space.name }}</button>
+                        <span v-if="!item.spaces.length && state.sort[0] !== 'space'" class="shared-badge" data-spaces-badge="space">{{ t('spovNoSpace') }}</span>
+                      </template>
+                      <template v-if="showBadge('recipient')">
+                        <span
+                          v-for="recipient in recipientsOf(item).slice(0, MAX_RECIPIENT_CHIPS)"
+                          :key="recipientKey(recipient)"
+                          class="spov-recipient-wrap"
+                          data-spaces-recipient
+                          data-card-chip
+                          @click.stop
+                        >
+                          <AuthorContactPopover :person="personOf(recipient)" :show-filter="true" @filter-owner="quickFilterRecipient" />
+                        </span>
+                        <span v-if="recipientsOf(item).length > MAX_RECIPIENT_CHIPS" class="shared-badge">{{ t('spovRecipientsMore').replace('{n}', String(recipientsOf(item).length - MAX_RECIPIENT_CHIPS)) }}</span>
+                        <span v-if="!recipientsOf(item).length && item.hasPublicLink && state.sort[0] !== 'recipient' && !showBadge('access')" class="shared-badge" data-spaces-badge="recipient">{{ t('spovOnlyLink') }}</span>
+                      </template>
+                      <span v-if="showBadge('type')" class="shared-badge" data-spaces-badge="type">{{ labels.types[overviewTypeOf(item)] }}</span>
+                      <span v-if="showBadge('size') && item.sizeBytes" class="shared-badge" data-spaces-badge="size">{{ formatFileSize(item.sizeBytes) }}</span>
+                    </div>
+                  </FeedCard>
+                </div>
+              </section>
+              <p v-if="truncated" class="shared-note">{{ t('spovTruncated') }}</p>
+            </div>
           </div>
-        </section>
-        <p v-if="truncated" class="shared-note">{{ t('spovTruncated') }}</p>
-      </div>
+          <FeedScrubber v-if="groups.length > 1" :groups="scrubberGroups" :root="rootEl" />
+        </div>
+      </Transition>
     </template>
+
+    <ExplorerContextMenu
+      :open="sel.menu.open"
+      :x="sel.menu.x"
+      :y="sel.menu.y"
+      :items="menuItems"
+      :can-open-new-tab="Boolean(sel.menu.target?.openPath)"
+      :can-share="Boolean(sel.menu.target?.share)"
+      :can-copy-link="Boolean(sel.menu.target?.publicUrl)"
+      :can-album="Boolean(sel.menu.target?.addable)"
+      :albums="menuSpaces"
+      :can-remove-from-album="Boolean(sel.menu.target?.removeFrom)"
+      :can-favorite="false"
+      :can-move="false"
+      :can-delete="false"
+      :can-rename="false"
+      :can-download="Boolean(sel.menu.target?.fileId)"
+      @close="sel.menu.open = false"
+      @open="onMenuOpen"
+      @open-new-tab="openInNewTab(sel.menu.target?.openPath ?? null)"
+      @share="onMenuShare"
+      @copy-link="copyLink(sel.menu.target?.publicUrl ?? null)"
+      @add-to-album="(spaceId: string | undefined) => addTargets(spaceId, menuTargets())"
+      @remove-from-album="removeTargets(menuTargets())"
+      @download="downloadTargets(menuTargets())"
+    />
+
+    <FloatingMultiselectBar
+      :count="sel.selection.value.length"
+      :min-count="isCoarse ? 1 : 2"
+      :compact="isCoarse"
+      :contained="false"
+      :pulse-token="sel.pulseToken.value"
+      :can-move="false"
+      :can-share="false"
+      :can-favorite="false"
+      :can-delete="false"
+      :can-album="bulkAddable"
+      :albums="bulkSpaces"
+      :can-remove-from-album="bulkRemovable"
+      :can-download="bulkDownloadable"
+      surface-test-id="spaces-multiselect-bar"
+      @add-to-album="(spaceId: string | undefined) => addTargets(spaceId, selectedTargets)"
+      @remove-from-album="removeTargets(selectedTargets)"
+      @download="downloadTargets(selectedTargets)"
+      @clear="sel.clear"
+      @close="sel.clear"
+    />
 
     <SharedHoverTooltip ref="tooltipRef" />
   </section>
@@ -267,10 +311,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { CalendarDays, FolderOpen, HardDrive, Inbox, KeyRound, Link2, Plus, Share2, Shapes, Users, X } from '@lucide/vue';
+import { CalendarDays, FolderOpen, HardDrive, Inbox, KeyRound, Plus, Share2, Shapes, Users, X } from '@lucide/vue';
 import { formatFileSize } from '../../api/drive';
 import { getPublicOrigin } from '../../api/public-origin';
 import { spacesApi, type SpaceOverviewItem, type SpaceOverviewRecipient, type SpaceOverviewSpace } from '../../api/spaces';
+import { addToSpace, downloadFiles, openInNewTab, resolveTargetSpace, treeNodeAddable, treeNodePath, type FeedAddable } from '../../composables/feedItemActions';
+import { useCardPreviews, type CardPreviewSource } from '../../composables/useCardPreviews';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
 import {
@@ -280,39 +326,59 @@ import {
   groupOverview,
   hasLink,
   overviewTypeOf,
+  hasAccounts,
+  isSharedItem,
   recipientKey,
   recipientName,
   sharePayloadOfItem,
   sharePayloadOfSpace,
+  dateBucket,
   SPACES_ACCESS_FILTERS,
+  SPACES_DATE_BUCKETS,
   SPACES_ITEM_TYPES,
+  SPACES_ROLES,
   SPACES_NO_SPACE,
   SPACES_SORT_KEYS,
   suppressedBadges,
   useSpacesOverview,
   type SpacesAccessFilter,
+  type SpacesDateBucket,
+  type SpacesFilters,
+  type SpacesRole,
   type SpacesDir,
   type SpacesGroup,
   type SpacesItemType,
   type SpacesLabels,
   type SpacesSharePayload,
 } from '../../composables/useSpacesOverview';
+import { useFeedSelection, useLoadedTreeNodes } from '../../composables/useFeedSelection';
+import { useFeedTree, type FeedTreeRaw } from '../../composables/useFeedTree';
 import { useToast } from '../../composables/useToast';
+import { useTouchDevice } from '../../composables/useTouchDevice';
+import type { FeedTreeNode } from '../../dashboard/feed-tree';
+import { buildExplorerPath } from '../../navigation/resourceUrls';
 import { formatFileDateTime } from '../../dashboard/file-info';
 import { sanitizeInternalRoute } from '../../notifications/handleDisplay';
 import PrioritySortBar from '../explorer/PrioritySortBar.vue';
-import ResourceIcon from '../ResourceIcon.vue';
 import AuthorContactPopover, { type AuthorContactPerson } from '../sharing/AuthorContactPopover.vue';
 import SharedHoverTooltip, { type SharedTooltipInfo } from '../sharing/SharedHoverTooltip.vue';
+import ExplorerContextMenu, { type ExplorerContextMenuItem } from './ExplorerContextMenu.vue';
+import FeedCard from './FeedCard.vue';
+import FeedLayoutToggle from './FeedLayoutToggle.vue';
+import FeedScrubber from './FeedScrubber.vue';
+import FeedTreeView from './FeedTreeView.vue';
+import FloatingMultiselectBar from './FloatingMultiselectBar.vue';
 import ExplorerTableView, { type ExplorerTableGroup, type ExplorerTableRow } from './ExplorerTableView.vue';
 import type { FeedFacetsBinding, SearchCustomFacetGroup } from './feedFacets';
 
-const props = withDefaults(defineProps<{ query?: string }>(), { query: '' });
+const props = withDefaults(defineProps<{ query?: string; selectedKeys?: readonly string[] }>(), { query: '', selectedKeys: undefined });
 const emit = defineEmits<{
   facets: [binding: FeedFacetsBinding | null];
   'open-space': [spaceId: string];
   'create-space': [];
   share: [payload: SpacesSharePayload];
+  'update:selectedKeys': [keys: string[]];
+  feedback: [kind: 'success' | 'error', message: string];
 }>();
 
 const MAX_RECIPIENT_CHIPS = 3;
@@ -321,9 +387,10 @@ const router = useRouter();
 const route = useRoute();
 const { t, locale } = useI18n();
 const toast = useToast();
-const { viewMode } = useExplorerLayoutPrefs();
+const { viewMode, spacesLayout, setSpacesLayout } = useExplorerLayoutPrefs();
+const { isCoarse } = useTouchDevice();
 const {
-  state, filters, setSort, toggleDir, toggleBadge, resetSort, toggleAccess, toggleSpace, toggleRecipient, toggleType,
+  state, filters, setSort, toggleDir, toggleBadge, resetSort, toggleAccess, toggleSpace, toggleRecipient, toggleType, toggleRole, toggleDate,
   quickFilterSpace, quickFilterRecipient, applyAccessPreset, resetFilters,
 } = useSpacesOverview();
 
@@ -333,6 +400,7 @@ const loading = ref(false);
 const loadError = ref(false);
 const truncated = ref(false);
 const tooltipRef = ref<InstanceType<typeof SharedHoverTooltip> | null>(null);
+const rootEl = ref<HTMLElement | null>(null);
 
 async function load() {
   loading.value = true;
@@ -369,10 +437,12 @@ const labels = computed<SpacesLabels>(() => ({
 
 const ownSpaces = computed(() => spaces.value.filter((space) => space.isOwner !== false));
 const visible = computed(() => filterOverview(items.value, filters, props.query));
-const groups = computed<SpacesGroup[]>(() => {
-  const narrowed = Boolean(props.query.trim()) || filters.access.length > 0 || filters.recipients.length > 0 || filters.types.length > 0;
-  return groupOverview(visible.value, ownSpaces.value, state, labels.value, { includeEmptySpaces: !narrowed, spaceFilter: filters.spaces });
-});
+/** Something besides the Space filter narrows the feed. */
+const narrowed = computed(() => Boolean(props.query.trim())
+  || [filters.access, filters.recipients, filters.types, filters.roles, filters.dates].some((list) => list.length > 0));
+const groups = computed<SpacesGroup[]>(() =>
+  groupOverview(visible.value, ownSpaces.value, state, labels.value, { includeEmptySpaces: !narrowed.value, spaceFilter: filters.spaces }));
+const scrubberGroups = computed(() => groups.value.map((group) => ({ key: group.key, label: group.title, count: group.items.length })));
 const suppressed = computed(() => suppressedBadges(state));
 const resolvedDirs = computed<Record<string, SpacesDir>>(() => {
   const dirs: Record<string, SpacesDir> = {};
@@ -387,8 +457,9 @@ const sortKeys = computed(() => [
   { key: 'type', label: t('spovSortType'), icon: Shapes, ascHint: t('sharedHintAZ'), descHint: t('sharedHintZA') },
   { key: 'date', label: t('spovSortDate'), icon: CalendarDays, ascHint: t('sharedHintDateAsc'), descHint: t('sharedHintDateDesc') },
 ]);
+// A tile always shows its date; only the table can hide that column.
 const badgeOptions = computed(() => [
-  ...sortKeys.value.map(({ key, label, icon }) => ({ key, label, icon })),
+  ...sortKeys.value.filter(({ key }) => viewMode.value === 'table' || key !== 'date').map(({ key, label, icon }) => ({ key, label, icon })),
   { key: 'size', label: t('sharedSortSize'), icon: HardDrive },
 ]);
 
@@ -423,48 +494,70 @@ const groupSpaceMap = computed(() => {
 });
 const spaceForGroup = (key: string): SpaceOverviewSpace | null => groupSpaceMap.value.get(key) ?? null;
 
-const facetGroups = computed<SearchCustomFacetGroup[]>(() => {
-  const noSpaceCount = items.value.filter((item) => !item.spaces?.length).length;
-  const typeCounts = new Map<SpacesItemType, number>();
-  for (const item of items.value) typeCounts.set(overviewTypeOf(item), (typeCounts.get(overviewTypeOf(item)) ?? 0) + 1);
-  return [
-    {
-      key: 'access',
-      label: t('spovFacetAccess'),
-      options: SPACES_ACCESS_FILTERS.map((key) => ({ key, label: accessLabels.value[key], active: filters.access.includes(key) })),
-    },
-    {
-      key: 'spaces',
-      label: t('spovFacetSpaces'),
-      options: [
-        { key: SPACES_NO_SPACE, label: t('spovNoSpace'), count: noSpaceCount, active: filters.spaces.includes(SPACES_NO_SPACE) },
-        ...ownSpaces.value.map((space) => ({ key: space.id, label: space.name, count: space.itemCount, active: filters.spaces.includes(space.id) })),
-      ],
-    },
-    {
-      key: 'recipients',
-      label: t('spovFacetRecipients'),
-      options: recipientPool.value.map((person) => ({ key: person.id, label: person.name, count: person.count, active: filters.recipients.includes(person.id) })),
-    },
-    {
-      key: 'types',
-      label: t('spovFacetTypes'),
-      options: SPACES_ITEM_TYPES
-        .filter((type) => typeCounts.has(type) || filters.types.includes(type))
-        .map((type) => ({ key: type, label: labels.value.types[type], count: typeCounts.get(type) ?? 0, active: filters.types.includes(type) })),
-    },
-  ];
-});
+const roleLabels = computed<Record<SpacesRole, string>>(() => ({
+  editor: t('sharedRoleEditor'), contributor: t('sharedRoleContributor'), viewer: t('sharedRoleViewer'),
+}));
+const dateLabels = computed<Record<SpacesDateBucket, string>>(() => labels.value.dates);
+
+/**
+ * One facet group: each option counted against the OTHER active facets; options that would
+ * show nothing are hidden, and a group that cannot narrow anything is dropped.
+ */
+function facet<T extends string>(
+  group: keyof SpacesFilters,
+  label: string,
+  candidates: ReadonlyArray<{ key: T; label: string }>,
+  keysOf: (item: SpaceOverviewItem) => readonly string[],
+): SearchCustomFacetGroup | null {
+  const counts = new Map<string, number>();
+  for (const item of filterOverview(items.value, { ...filters, [group]: [] }, props.query)) {
+    for (const key of keysOf(item)) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const active = filters[group] as readonly string[];
+  const options = candidates
+    .map((option) => ({ ...option, count: counts.get(option.key) ?? 0, active: active.includes(option.key) }))
+    .filter((option) => option.count > 0 || option.active);
+  if (!options.length || (options.length === 1 && !options[0]!.active)) return null;
+  return { key: group, label, options };
+}
+
+const facetGroups = computed<SearchCustomFacetGroup[]>(() => [
+  facet('access', t('spovFacetAccess'),
+    // «Shared somehow» is link + accounts together, so it is only listed while a `?access=shared` link has it on.
+    SPACES_ACCESS_FILTERS.filter((key) => key !== 'shared' || filters.access.includes(key)).map((key) => ({ key, label: accessLabels.value[key] })),
+    (item) => [
+      ...(isSharedItem(item) ? ['shared'] : ['private']),
+      ...(hasLink(item) ? ['link'] : []),
+      ...(hasAccounts(item) ? ['accounts'] : []),
+    ]),
+  facet('spaces', t('spovFacetSpaces'),
+    [{ key: SPACES_NO_SPACE, label: t('spovNoSpace') }, ...ownSpaces.value.map((space) => ({ key: space.id, label: space.name }))],
+    (item) => (item.spaces?.length ? item.spaces.map((space) => space.id) : [SPACES_NO_SPACE])),
+  facet('recipients', t('spovFacetRecipients'),
+    recipientPool.value.map((person) => ({ key: person.id, label: person.name })),
+    (item) => (item.recipients ?? []).map(recipientKey)),
+  facet('roles', t('feedRoleFacet'),
+    SPACES_ROLES.map((key) => ({ key, label: roleLabels.value[key] })),
+    (item) => [item.topRole]),
+  facet('types', t('spovFacetTypes'),
+    SPACES_ITEM_TYPES.map((key) => ({ key, label: labels.value.types[key] })),
+    (item) => [overviewTypeOf(item)]),
+  facet('dates', t('feedDateFacet'),
+    SPACES_DATE_BUCKETS.map((key) => ({ key, label: dateLabels.value[key] })),
+    (item) => [dateBucket(item).key]),
+].filter((group): group is SearchCustomFacetGroup => group !== null));
 
 function toggleFacet(groupKey: string, optionKey: string) {
   if (groupKey === 'access') toggleAccess(optionKey as SpacesAccessFilter);
   else if (groupKey === 'spaces') toggleSpace(optionKey);
   else if (groupKey === 'recipients') toggleRecipient(optionKey);
   else if (groupKey === 'types') toggleType(optionKey as SpacesItemType);
+  else if (groupKey === 'roles') toggleRole(optionKey as SpacesRole);
+  else if (groupKey === 'dates') toggleDate(optionKey as SpacesDateBucket);
 }
 
-watch(facetGroups, (groupsNow) => {
-  emit('facets', { groups: groupsNow, toggle: toggleFacet, reset: resetFilters });
+watch([facetGroups, () => visible.value.length], ([groupsNow, results]) => {
+  emit('facets', { groups: groupsNow, toggle: toggleFacet, reset: resetFilters, results });
 }, { immediate: true });
 onBeforeUnmount(() => emit('facets', null));
 
@@ -478,6 +571,8 @@ const activeFilterChips = computed(() => {
     chips.push({ key: `recipient:${id}`, label: recipientPool.value.find((p) => p.id === id)?.name ?? id, remove: () => toggleRecipient(id) });
   }
   for (const type of filters.types) chips.push({ key: `type:${type}`, label: labels.value.types[type], remove: () => toggleType(type) });
+  for (const role of filters.roles) chips.push({ key: `role:${role}`, label: roleLabels.value[role], remove: () => toggleRole(role) });
+  for (const bucket of filters.dates) chips.push({ key: `date:${bucket}`, label: dateLabels.value[bucket], remove: () => toggleDate(bucket) });
   return chips;
 });
 
@@ -539,28 +634,334 @@ function open(item: SpaceOverviewItem) {
   void router.push(safeUrl);
 }
 
-const canCopy = (item: SpaceOverviewItem) => hasLink(item) && Boolean(item.publicUrl);
-const canShare = (item: SpaceOverviewItem) => sharePayloadOfItem(item) !== null;
-
 function absoluteUrl(url: string): string {
   if (/^https?:\/\//i.test(url)) return url;
   return `${getPublicOrigin().replace(/\/+$/, '')}${url.startsWith('/') ? '' : '/'}${url}`;
 }
 
-async function copyLink(item: SpaceOverviewItem) {
-  if (!canCopy(item)) return;
+async function copyLink(publicUrl: string | null) {
+  if (!publicUrl) return;
   try {
     if (!navigator.clipboard) throw new Error('clipboard unavailable');
-    await navigator.clipboard.writeText(absoluteUrl(item.publicUrl as string));
+    await navigator.clipboard.writeText(absoluteUrl(publicUrl));
     toast.show(t('spovLinkCopied'), 'success', 2500, { key: 'spaces-copy-link' });
   } catch {
     toast.show(t('spovCopyFailed'), 'error', 3500, { key: 'spaces-copy-link' });
   }
 }
 
-function shareItem(item: SpaceOverviewItem) {
-  const payload = sharePayloadOfItem(item);
+// ---- pictures --------------------------------------------------------------------------------
+
+const { load: loadPreviews, previewOf, onError: onPreviewError } = useCardPreviews();
+const previewSourceOf = (item: SpaceOverviewItem): CardPreviewSource => ({
+  key: item.key,
+  fileId: item.targetType === 'file' ? item.targetId : null,
+  previewUrl: item.previewUrl,
+  mime: item.mime,
+});
+// Documents draw their own picture (`ResourceThumb`), folders look like folders.
+watch(items, (list) => {
+  void loadPreviews(list.filter((item) => item.targetType === 'file' || item.targetType === 'yandex').map(previewSourceOf));
+});
+
+// ---- selection and actions -------------------------------------------------------------------
+
+/** What the menu and the bulk bar can do with one object. */
+interface Target {
+  selectKey: string;
+  name: string;
+  kind: string;
+  openPath: string | null;
+  open: () => void;
+  share: SpacesSharePayload | null;
+  publicUrl: string | null;
+  fileId: string | null;
+  addable: FeedAddable | null;
+  /** Spaces that already hold it. */
+  inSpaces: string[];
+  /** The own Space it can be taken out of, from where it was clicked. */
+  removeFrom: string | null;
+}
+
+const selectKeyOf = (item: SpaceOverviewItem) => `feed:${item.key}`;
+
+function addableOf(item: SpaceOverviewItem): FeedAddable | null {
+  switch (item.targetType) {
+    case 'file': return { fileId: item.targetId };
+    case 'folder': return { folderId: item.targetId };
+    case 'resource': return { resource: { kind: item.kind, id: item.targetId } };
+    case 'yandex': return item.targetId.startsWith('/') ? { yandexPath: item.targetId } : null;
+    default: return null;
+  }
+}
+
+function targetOfItem(item: SpaceOverviewItem, spaceId: string | null): Target {
+  const addable = addableOf(item);
+  return {
+    selectKey: selectKeyOf(item),
+    name: item.title,
+    kind: item.kind,
+    openPath: sanitizeInternalRoute(item.openUrl),
+    open: () => open(item),
+    share: sharePayloadOfItem(item),
+    publicUrl: hasLink(item) ? item.publicUrl : null,
+    fileId: item.targetType === 'file' ? item.targetId : null,
+    addable,
+    inSpaces: (item.spaces ?? []).map((space) => space.id),
+    // A folder gets into a Space as a source; taking it out needs the Space itself.
+    removeFrom: spaceId && addable && !addable.folderId ? spaceId : null,
+  };
+}
+
+function targetOfSpace(space: SpaceOverviewSpace): Target {
+  const openPath = buildExplorerPath({ kind: 'space', spaceId: space.id });
+  return {
+    selectKey: `space:${space.id}`, name: space.name, kind: 'space', openPath,
+    open: () => emit('open-space', space.id), share: sharePayloadOfSpace(space),
+    publicUrl: space.hasPublicLink ? space.publicUrl ?? null : null,
+    fileId: null, addable: null, inSpaces: [], removeFrom: null,
+  };
+}
+
+type OverviewNodeRaw = FeedTreeRaw & { overview?: SpaceOverviewItem; space?: SpaceOverviewSpace };
+type OverviewNode = FeedTreeNode<OverviewNodeRaw>;
+
+function targetOfNode(node: OverviewNode): Target | null {
+  const raw = node.raw ?? {};
+  if (raw.space) return targetOfSpace(raw.space);
+  if (raw.overview) return targetOfItem(raw.overview, raw.spaceId ?? null);
+  const addable = treeNodeAddable(node);
+  const openPath = treeNodePath(node);
+  if (!addable && !openPath) return null;
+  const own = raw.spaceId && raw.item && !raw.item.sourceId && ownSpaces.value.some((space) => space.id === raw.spaceId);
+  return {
+    selectKey: node.selectKey ?? node.key, name: node.name, kind: node.kind, openPath,
+    open: () => openNode(node), share: null, publicUrl: null,
+    fileId: raw.item?.origin === 'qspace' && raw.item.kind === 'file' ? raw.item.id : null,
+    addable, inSpaces: raw.spaceId ? [raw.spaceId] : [],
+    removeFrom: own ? raw.spaceId! : null,
+  };
+}
+
+const itemsBySelectKey = computed(() => new Map(items.value.map((item) => [selectKeyOf(item), item])));
+const { loaded: loadedNodes, remember } = useLoadedTreeNodes<OverviewNodeRaw>();
+
+const sel = useFeedSelection<Target>({
+  selectedKeys: () => props.selectedKeys,
+  onChange: (keys) => emit('update:selectedKeys', keys),
+  order: () => groups.value.flatMap((group) => group.items.map(selectKeyOf)),
+});
+sel.pruneTo(() => (loading.value || !items.value.length
+  ? null
+  : new Set([...visible.value.map(selectKeyOf), ...loadedNodes.keys()])));
+
+/** The Space a group stands for, while the feed is grouped by Space. */
+const groupSpaceId = (group: SpacesGroup) => group.space?.id ?? null;
+
+const selectedTargets = computed<Target[]>(() => {
+  // In the feed an object can be taken out of a Space only when it is clear out of which.
+  const common = groups.value.filter((group) => group.space
+    && sel.selection.value.every((key) => group.items.some((item) => selectKeyOf(item) === key)));
+  const from = common.length === 1 ? common[0]!.space!.id : null;
+  return sel.selection.value.flatMap((key) => {
+    const item = itemsBySelectKey.value.get(key);
+    if (item) return [targetOfItem(item, spacesLayout.value === 'tree' ? null : from)];
+    const node = loadedNodes.get(key);
+    const target = node ? targetOfNode(node) : null;
+    return target ? [target] : [];
+  });
+});
+
+const allTargetsKnown = computed(() => selectedTargets.value.length > 0 && selectedTargets.value.length === sel.selection.value.length);
+const bulkAddable = computed(() => allTargetsKnown.value && selectedTargets.value.every((target) => target.addable));
+const bulkDownloadable = computed(() => allTargetsKnown.value && selectedTargets.value.every((target) => target.fileId));
+const bulkRemovable = computed(() => allTargetsKnown.value
+  && selectedTargets.value.every((target) => target.removeFrom && target.removeFrom === selectedTargets.value[0]!.removeFrom));
+
+const editableSpaces = computed(() => spaces.value.filter((space) => space.isOwner !== false || space.role === 'editor'));
+const spaceOptions = (skip: readonly string[]) => editableSpaces.value
+  .filter((space) => !skip.includes(space.id))
+  .map((space) => ({ id: space.id, name: space.name }));
+const bulkSpaces = computed(() => spaceOptions([]));
+const menuSpaces = computed(() => spaceOptions(sel.menu.target?.inSpaces ?? []));
+const menuItems = computed<ExplorerContextMenuItem[]>(() => {
+  const target = sel.menu.target;
+  return target ? [{ key: target.selectKey, id: target.fileId, name: target.name, kind: target.kind }] : [];
+});
+const menuTargets = (): Target[] => (sel.menu.target ? [sel.menu.target] : []);
+
+function onItemMenu(event: MouseEvent, item: SpaceOverviewItem, group: SpacesGroup) {
+  onItemLeave();
+  sel.openMenu(event, selectKeyOf(item), targetOfItem(item, groupSpaceId(group)));
+}
+function onRowMenu(event: MouseEvent, row: ExplorerTableRow) {
+  const item = row.raw as SpaceOverviewItem;
+  const group = groups.value.find((entry) => row.key === `${item.key}::${entry.key}`);
+  onItemLeave();
+  sel.openMenu(event, selectKeyOf(item), targetOfItem(item, group ? groupSpaceId(group) : null));
+}
+function onSpaceMenu(event: MouseEvent, groupKey: string) {
+  const space = spaceForGroup(groupKey);
+  if (space) sel.openMenu(event, null, targetOfSpace(space));
+}
+function onNodeMenu(node: FeedTreeNode, event: MouseEvent) {
+  const target = targetOfNode(node as OverviewNode);
+  if (target) sel.openMenu(event, node.selectKey ?? null, target);
+}
+
+function onItemPointerDown(event: PointerEvent, item: SpaceOverviewItem) {
+  onItemLeave();
+  sel.longPress.onPointerDown(event, selectKeyOf(item));
+}
+function onItemPointerMove(event: PointerEvent) {
+  sel.longPress.onPointerMove(event);
+  onItemMove(event.currentTarget as Element, event);
+}
+
+function onMenuOpen() {
+  sel.menu.target?.open();
+}
+function onMenuShare() {
+  const payload = sel.menu.target?.share;
   if (payload) emit('share', payload);
+}
+
+function report(kind: 'success' | 'error', message: string) {
+  toast.show(message, kind, 3500, { key: 'spaces-feed-action' });
+  emit('feedback', kind, message);
+}
+
+async function addTargets(spaceId: string | undefined, targets: readonly Target[]) {
+  const parts = targets.flatMap((target) => (target.addable ? [target.addable] : []));
+  if (!parts.length) return;
+  try {
+    const id = await resolveTargetSpace(spaceId, t);
+    if (!id) return;
+    await addToSpace(id, parts);
+    report('success', t('feedAddedToSpace'));
+    await load();
+  } catch {
+    report('error', t('spaceActionFailed'));
+  }
+}
+
+/** Takes the objects out of one Space; the files themselves stay where they are. */
+async function removeTargets(targets: readonly Target[]) {
+  const spaceId = targets[0]?.removeFrom;
+  const parts = targets.flatMap((target) => (target.addable ? [target.addable] : []));
+  if (!spaceId || !parts.length) return;
+  const fileIds = parts.flatMap((part) => (part.fileId ? [part.fileId] : []));
+  const yandexPaths = parts.flatMap((part) => (part.yandexPath ? [part.yandexPath] : []));
+  const resources = parts.flatMap((part) => (part.resource ? [part.resource] : []));
+  try {
+    const result = await spacesApi.removeItems(spaceId, {
+      ...(fileIds.length ? { fileIds } : {}),
+      ...(yandexPaths.length ? { yandexPaths } : {}),
+      ...(resources.length ? { resources } : {}),
+    });
+    if (result?.removed === 0) report('error', t('feedNotRemovedFromSpace'));
+    else report('success', t('feedRemovedFromSpace'));
+    sel.clear();
+    await load();
+  } catch {
+    report('error', t('spaceActionFailed'));
+  }
+}
+
+async function downloadTargets(targets: readonly Target[]) {
+  try {
+    await downloadFiles(targets.flatMap((target) => (target.fileId ? [{ fileId: target.fileId, name: target.name }] : [])));
+  } catch {
+    report('error', t('feedDownloadFailed'));
+  }
+}
+
+// ---- tree ------------------------------------------------------------------------------------
+
+const feedTree = useFeedTree();
+
+function itemNode(item: SpaceOverviewItem, branch: string, spaceId: string | undefined): OverviewNode {
+  const isFolder = item.targetType === 'folder';
+  const isSpace = item.targetType === 'space';
+  return {
+    key: `${branch}/${item.key}`,
+    selectKey: selectKeyOf(item),
+    kind: item.kind,
+    name: item.title,
+    templateType: item.templateType,
+    mime: item.mime,
+    isBranch: isFolder || isSpace,
+    updatedAt: item.updatedAt,
+    sizeBytes: item.sizeBytes,
+    meta: labels.value.access[accessOf(item)],
+    loadChildren: isFolder
+      ? () => feedTree.qspaceFolderChildren(item.targetId)
+      : isSpace ? () => feedTree.spaceChildren(item.targetId) : undefined,
+    raw: { overview: item, spaceId },
+  };
+}
+
+const treeNodes = computed<OverviewNode[]>(() => {
+  const searching = narrowed.value;
+  const only = filters.spaces;
+  const branches: OverviewNode[] = [];
+  for (const space of ownSpaces.value) {
+    if (only.length && !only.includes(space.id)) continue;
+    // With a search or a filter only what the feed knows about can match.
+    const matches = searching
+      ? visible.value.filter((item) => item.spaces?.some((ref) => ref.id === space.id))
+      : null;
+    if (matches && !matches.length) continue;
+    const key = `space:${space.id}`;
+    branches.push({
+      key,
+      kind: 'space',
+      name: space.name,
+      isBranch: true,
+      count: matches ? matches.length : space.itemCount,
+      updatedAt: space.updatedAt,
+      meta: spaceAccessLabel(space),
+      ...(matches
+        ? { children: matches.map((item) => itemNode(item, key, space.id)) }
+        : { loadChildren: () => feedTree.spaceChildren(space.id) }),
+      raw: { space },
+    });
+  }
+  const own = new Set(ownSpaces.value.map((space) => space.id));
+  const loose = visible.value.filter((item) => !item.spaces?.some((ref) => own.has(ref.id)));
+  if (loose.length) {
+    branches.push({
+      key: SPACES_NO_SPACE,
+      kind: 'folder',
+      name: t('spovNoSpace'),
+      isBranch: true,
+      count: loose.length,
+      children: loose.map((item) => itemNode(item, SPACES_NO_SPACE, undefined)),
+      raw: {},
+    });
+  }
+  return branches;
+});
+
+function onChildrenLoaded(nodes: FeedTreeNode[]) {
+  const list = nodes as OverviewNode[];
+  remember(list);
+  void loadPreviews(list.flatMap((node) => (node.raw?.item?.origin === 'qspace' && node.raw.item.kind === 'file'
+    ? [{ key: node.key, fileId: node.raw.item.id, previewUrl: node.raw.item.previewUrl, mime: node.raw.item.mime }]
+    : [])));
+}
+
+function treePreviewOf(node: FeedTreeNode): string | null {
+  const overview = (node as OverviewNode).raw?.overview;
+  return overview ? previewOf(overview.key) : previewOf(node.key) ?? node.previewUrl ?? null;
+}
+
+function openNode(node: FeedTreeNode) {
+  const { overview, space } = (node as OverviewNode).raw ?? {};
+  if (overview) return open(overview);
+  if (space) return emit('open-space', space.id);
+  const path = treeNodePath(node as OverviewNode);
+  if (path) void router.push(path);
 }
 
 // ---- table: the global «Плитки / Таблица» switch ---------------------------------------------
@@ -585,10 +986,16 @@ const tableGroups = computed<ExplorerTableGroup<SpaceOverviewItem>[]>(() => grou
   })),
 })));
 const openRow = (row: ExplorerTableRow) => open(row.raw as SpaceOverviewItem);
+
+const allRows = computed(() => tableGroups.value.flatMap((group) => group.rows));
+const selectedRowKeys = computed(() => allRows.value.filter((row) => sel.selected.value.has(`feed:${row.id}`)).map((row) => row.key));
+const onTableSelected = (rowKeys: string[]) => sel.setFromRows(rowKeys, selectedRowKeys.value, (rowKey) => `feed:${rowKey.slice(0, rowKey.lastIndexOf('::'))}`);
 const onSpaceClick = (idOrName: string) => quickFilterSpace(idOrName);
 
 defineExpose({ reload: load, load });
 </script>
+
+<style scoped src="./feed-shell.css"></style>
 
 <style scoped>
 .spov-head {
@@ -643,14 +1050,7 @@ defineExpose({ reload: load, load });
 }
 .spov-filter-reset:hover { color: var(--ui-text); text-decoration: underline; }
 .shared-groups { display: grid; gap: 18px; }
-.spov-group-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  margin-bottom: 8px;
-  min-width: 0;
-}
+.spov-table-group { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
 .spov-group-title {
   min-width: 0;
   max-width: 100%;
@@ -712,21 +1112,8 @@ defineExpose({ reload: load, load });
 }
 .spov-icon-btn:hover { border-color: var(--ui-glass-border, var(--ui-border)); color: var(--ui-text); background: var(--ui-surface-subtle); }
 .spov-group-empty { margin: 0; color: var(--ui-text-muted); font-size: 13px; }
-.spov-card { display: flex; flex-direction: column; gap: 6px; cursor: pointer; }
-.spov-actions { display: flex; align-items: center; gap: 2px; margin-top: auto; }
-.spov-row-actions { display: inline-flex; align-items: center; gap: 2px; }
 .spov-recipients { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .spov-recipient-wrap { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; font-size: 11.5px; color: var(--ui-text-muted); }
-.shared-thumb {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 16 / 10;
-  overflow: hidden;
-  border-radius: 10px;
-  background: var(--ui-surface-subtle);
-  color: var(--ui-text-muted);
-}
-.shared-thumb img { width: 100%; height: 100%; object-fit: cover; }
 .shared-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; width: 100%; }
 .shared-badge {
   display: inline-block;
@@ -750,5 +1137,9 @@ defineExpose({ reload: load, load });
   .shared-badge.is-album { min-height: 28px; display: inline-flex; align-items: center; }
   .spov-icon-btn { width: 44px; height: 44px; }
   .spov-create { min-height: 44px; }
+  .spov-open,
+  .spov-group-title,
+  .spov-filter-chip,
+  .spov-filter-reset { min-height: 44px; }
 }
 </style>

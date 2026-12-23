@@ -75,17 +75,7 @@
             fill="#ffffff"
           />
         </svg>
-        <svg class="wl-corner-cold-glyph" viewBox="0 0 24 24">
-          <path
-            class="fg-outer"
-            d="M12 2.2C9.2 6.0 5.6 9.0 5.6 13.7C5.6 17.8 8.5 20.8 12 20.8C15.5 20.8 18.4 17.8 18.4 13.7C18.4 10.2 16.4 7.5 14.5 5.5C14.3 7.3 13.3 8.4 12.4 8.8C12.9 6.5 12.8 4.2 12 2.2Z"
-          />
-          <path
-            class="fg-mid"
-            d="M12 7.6C10.1 10.0 8.1 11.9 8.1 14.7C8.1 17.2 9.8 19.1 12 19.1C14.2 19.1 15.9 17.2 15.9 14.7C15.9 12.3 14.0 10.1 12 7.6Z"
-          />
-          <ellipse class="fg-core" cx="12" cy="15.9" rx="2.2" ry="2.7" />
-        </svg>
+        <span class="wl-lantern-frost-base" />
       </span>
     </button>
 
@@ -101,7 +91,7 @@
           :title="t('wlSpoilEye')"
           @click="onSpoil"
         >
-          <Eye :size="16" aria-hidden="true" />
+          <Eye :size="15" aria-hidden="true" />
         </button>
         <span v-else-if="mine" class="wl-tag-pill is-mine">
           <Check :size="13" aria-hidden="true" />

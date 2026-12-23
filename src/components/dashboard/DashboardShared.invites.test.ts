@@ -35,10 +35,13 @@ vi.mock('../../notifications/notificationsFlag', () => ({ isNotificationsAndHand
 vi.mock('../../composables/useExplorerLayoutPrefs', () => ({
   useExplorerLayoutPrefs: () => ({
     viewMode: viewModeRef,
+    spacesLayout: ref('feed'),
+    setSpacesLayout: vi.fn(),
     headroomHidden: ref(false),
     setHeadroomHidden: vi.fn(),
   }),
 }));
+vi.mock('../../desktop/DesktopStorageMenuItem.vue', () => ({ default: { render: () => null } }));
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: pushMock }) }));
 vi.mock('../../composables/useSpaces', () => ({
   useSpaces: () => ({ spaces: ref([{ id: 'alb-1', name: 'Зима' }]), load: loadSpacesMock }),

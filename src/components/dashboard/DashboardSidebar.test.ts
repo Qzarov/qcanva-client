@@ -139,7 +139,6 @@ describe('DashboardSidebar', () => {
     it('starts with every group closed and toggles each independently without navigation', async () => {
       const wrapper = mountSidebar({ activeSection: { kind: 'recent' } });
       const branches = [
-        ['root:recent', '[data-dashboard-section="shared"]'],
         ['qspace:home', '[data-dashboard-folder="project"]'],
         ['root:clouds', '[data-cloud="telegram"]'],
         ['root:albums', '[data-album-id="family"]'],
@@ -155,7 +154,9 @@ describe('DashboardSidebar', () => {
         await arrow.trigger('click');
         expect(wrapper.find(child).exists()).toBe(false);
       }
-      expect(wrapper.find('[data-dashboard-section="public"]').exists()).toBe(false);
+      // Home has nothing under it: no chevron. Shared with me is a top-level row.
+      expect(wrapper.find('[data-tree-toggle="root:recent"]').exists()).toBe(false);
+      expect(wrapper.find('[data-dashboard-section="shared"]').exists()).toBe(true);
       expect(wrapper.emitted('select')).toBeUndefined();
       wrapper.unmount();
     });
@@ -165,7 +166,7 @@ describe('DashboardSidebar', () => {
       await wrapper.setProps({ activeSection: { kind: 'folder', folderId: 'project-child' } });
       await flushPromises();
       expect(wrapper.get('[data-dashboard-folder="project-child"]').attributes('aria-current')).toBe('page');
-      for (const key of ['root:recent', 'root:clouds', 'root:albums']) {
+      for (const key of ['root:clouds', 'root:albums']) {
         expect(wrapper.get(`[data-tree-toggle="${key}"]`).attributes('aria-expanded')).toBe('false');
       }
       wrapper.unmount();
@@ -194,7 +195,7 @@ describe('DashboardSidebar', () => {
       const keys = wrapper.findAll('[data-tree-key]').map(el => el.attributes('data-tree-key'));
       expect(keys.filter(key => key?.startsWith('qspace:') || key === 'root:clouds' || key === 'root:albums' || key === 'trash'))
         .toEqual([
-          'qspace:shared', 'qspace:home', 'root:clouds', 'root:albums', 'qspace:public', 'trash',
+          'qspace:home', 'root:clouds', 'qspace:shared', 'root:albums', 'qspace:public', 'trash',
         ]);
       expect(wrapper.get('[data-home-link]').text()).toContain('Q хранилище');
       const depth = (selector: string) => (wrapper.get(selector).element as HTMLElement).style.getPropertyValue('--depth');
@@ -208,30 +209,39 @@ describe('DashboardSidebar', () => {
       expect(wrapper.emitted('select')?.[0]).toEqual([{ kind: 'public' }]);
     });
 
-    it('separates navigation clicks from independent Home and Q Storage disclosures', async () => {
+    it('keeps Home a plain destination and Shared with me beside the published Spaces', async () => {
       vi.stubEnv('VITE_QSPACE_SIDEBAR_NAV_ENABLED', '1');
       vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
-      const wrapper = mountSidebar({ mobileOpen: true });
-      await wrapper.get('[data-sidebar-home-disclosure]').trigger('click');
-      expect(wrapper.find('[data-dashboard-section="shared"]').exists()).toBe(false);
-      expect(wrapper.find('[data-dashboard-folder="project"]').exists()).toBe(true);
+      useI18n().setLocale('ru');
+      const wrapper = mountSidebar({ mobileOpen: true, activeSection: { kind: 'shared' } });
+
+      expect(wrapper.find('[data-sidebar-home-disclosure]').exists()).toBe(false);
+      const home = wrapper.get('[data-sidebar-home-btn]');
+      expect(home.attributes('aria-expanded')).toBeUndefined();
+      expect(home.classes()).not.toContain('active');
+
+      const shared = wrapper.get('[data-tree-key="qspace:shared"]');
+      expect((shared.element as HTMLElement).style.getPropertyValue('--depth')).toBe('0');
+      expect(shared.classes()).toContain('is-group-node');
+      expect(shared.classes()).toContain('active');
+      expect(wrapper.get('[data-tree-key="root:albums"]').text()).toContain('Опубликованные');
+      expect(wrapper.find('[data-tree-add-album-btn]').exists()).toBe(false);
+
       await wrapper.get('[data-home-disclosure]').trigger('click');
       expect(wrapper.find('[data-dashboard-folder="project"]').exists()).toBe(false);
-      expect(wrapper.find('[data-dashboard-section="public"]').exists()).toBe(true);
-      await wrapper.get('[data-sidebar-home-disclosure]').trigger('click');
-      expect(wrapper.find('[data-dashboard-section="shared"]').exists()).toBe(true);
-      expect(wrapper.find('[data-dashboard-folder="project"]').exists()).toBe(false);
       expect(wrapper.emitted('select')).toBeUndefined();
-      await wrapper.get('[data-sidebar-home-btn]').trigger('click');
+      await home.trigger('click');
       await wrapper.get('[data-home-link]').trigger('click');
-      expect(wrapper.emitted('select')).toEqual([[{ kind: 'recent' }], [{ kind: 'home' }]]);
+      await shared.trigger('click');
+      expect(wrapper.emitted('select')).toEqual([[{ kind: 'recent' }], [{ kind: 'home' }], [{ kind: 'shared' }]]);
     });
   });
 
   it('renders unified tree without Storage wrapper or RU button in header', async () => {
     const wrapper = mountSidebar({ activeSection: { kind: 'home' } });
 
-    expect(wrapper.get('[data-sidebar-title]').text()).toBe('Q Space');
+    expect(wrapper.find('[data-sidebar-title]').exists()).toBe(false);
+    expect(wrapper.get('[data-sidebar-brand-home]').attributes('aria-label')).toBe('Q Space');
     expect(wrapper.find('[data-sidebar-header] .language-toggle').exists()).toBe(false);
     expect(wrapper.find('[data-tree-key="root:qspace"]').exists()).toBe(true);
     expect(wrapper.find('[data-tree-key="root:clouds"]').exists()).toBe(true);
@@ -314,13 +324,16 @@ describe('DashboardSidebar', () => {
     expect(wrapper.get('[data-account-menu-trigger]').text()).toContain('Admin');
   });
 
-  it('shows tree action icons in header (new folder, toggle files, collapse to focus)', async () => {
+  it('keeps clean sidebar header actions (toggle files, collapse) and brand SVG logo without removed clutter buttons', () => {
     const wrapper = mountSidebar({ activeSection: { kind: 'folder', folderId: 'project' } });
 
-    await wrapper.get('[data-sidebar-new-folder]').trigger('click');
-    expect(wrapper.emitted('create-folder')?.[0]).toEqual(['project']);
+    expect(wrapper.find('[data-sidebar-new-folder]').exists()).toBe(false);
+    expect(wrapper.find('[data-sidebar-reveal-current]').exists()).toBe(false);
+    expect(wrapper.find('[data-sidebar-collapse-focus]').exists()).toBe(false);
     expect(wrapper.find('[data-sidebar-toggle-files]').exists()).toBe(true);
-    expect(wrapper.find('[data-sidebar-collapse-focus]').exists()).toBe(true);
+    expect(wrapper.find('[data-sidebar-collapse-btn]').exists()).toBe(true);
+    expect(wrapper.find('[data-sidebar-brand-home] svg.sb-brand-logo').exists()).toBe(true);
+    expect(wrapper.get('[data-sidebar-brand-home]').text().trim()).toBe('');
   });
 
   it('lists an opened folder\'s files when showFilesInTree is enabled and "… N more" opens the folder', async () => {

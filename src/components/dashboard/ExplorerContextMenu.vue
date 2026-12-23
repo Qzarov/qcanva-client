@@ -164,7 +164,7 @@
 
       <template v-else>
       <button
-        v-if="count === 1"
+        v-if="count === 1 && canOpen"
         type="button"
         class="explorer-ctx-item"
         role="menuitem"
@@ -227,6 +227,18 @@
       >
         <Share2 :size="15" aria-hidden="true" />
         <span>{{ shareLabel }}</span>
+      </button>
+
+      <button
+        v-if="canCopyLink"
+        type="button"
+        class="explorer-ctx-item"
+        role="menuitem"
+        data-ctx-action="copy-link"
+        @click="onCopyLink"
+      >
+        <Link2 :size="15" aria-hidden="true" />
+        <span>{{ t('spovCopyLink') }}</span>
       </button>
 
       <div
@@ -501,6 +513,7 @@ import {
   Heart,
   Images,
   Info,
+  Link2,
   Pencil,
   Plus,
   RefreshCw,
@@ -515,6 +528,7 @@ import {
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 import { useSheetDragPhysics } from '../../composables/useSheetDragPhysics';
+import { markUiTransition } from '../../composables/useUiTransitionLock';
 import { useTouchDevice } from '../../composables/useTouchDevice';
 import DesktopStorageMenuItem from '../../desktop/DesktopStorageMenuItem.vue';
 
@@ -529,9 +543,11 @@ const props = withDefaults(defineProps<{
   emptyCreateFolderLabel?: string;
   canCreate?: boolean;
   createOptions?: ReadonlyArray<ExplorerContextMenuCreateOption>;
+  canOpen?: boolean;
   canOpenNewTab?: boolean;
   yandexContext?: boolean;
   canShare?: boolean;
+  canCopyLink?: boolean;
   canAlbum?: boolean;
   canRemoveFromAlbum?: boolean;
   canFavorite?: boolean;
@@ -553,9 +569,11 @@ const props = withDefaults(defineProps<{
   emptyCreateFolderLabel: '',
   canCreate: false,
   createOptions: () => [],
+  canOpen: true,
   canOpenNewTab: true,
   yandexContext: false,
   canShare: true,
+  canCopyLink: false,
   canAlbum: true,
   canRemoveFromAlbum: false,
   canFavorite: true,
@@ -576,6 +594,7 @@ const emit = defineEmits<{
   'open-new-tab': [item: ExplorerContextMenuItem];
   'create-item': [kind: string, items: ReadonlyArray<ExplorerContextMenuItem>];
   share: [items: ReadonlyArray<ExplorerContextMenuItem>];
+  'copy-link': [items: ReadonlyArray<ExplorerContextMenuItem>];
   'add-to-album': [albumId: string | undefined, items: ReadonlyArray<ExplorerContextMenuItem>];
   'remove-from-album': [items: ReadonlyArray<ExplorerContextMenuItem>];
   'toggle-favorite': [items: ReadonlyArray<ExplorerContextMenuItem>];
@@ -634,6 +653,11 @@ let lastCreatePointerType = '';
 const count = computed(() => props.items.length);
 const isMenuVisible = computed(() => Boolean(props.open && (props.emptyArea || count.value === 1)));
 const sheetDragEnabled = computed(() => isCompactSheet.value && isMenuVisible.value);
+watch(sheetDragEnabled, (active, prev) => {
+  if (prev !== undefined && active !== prev) {
+    markUiTransition(280);
+  }
+});
 const sheetDrag = useSheetDragPhysics({
   sheetEl: menuEl,
   enabled: sheetDragEnabled,
@@ -884,6 +908,7 @@ function onMenuFocusOut(event: FocusEvent): void {
 }
 
 function onDocFocusIn(event: FocusEvent): void {
+  if (isCompactSheet.value) return;
   if (!menuEl.value) return;
   const target = event.target as Node | null;
   if (target && !isInsideMenuOrFlyout(target)) {
@@ -896,6 +921,7 @@ function onWindowBlur(): void {
 }
 
 function onWindowScroll(event: Event): void {
+  if (isCompactSheet.value) return;
   if (!menuEl.value) return;
   const target = event.target as Node | null;
   if (isInsideMenuOrFlyout(target)) return;
@@ -1088,6 +1114,11 @@ function onPickCreateOption(kind: string): void {
 
 function onShare(): void {
   emit('share', props.items);
+  emit('close');
+}
+
+function onCopyLink(): void {
+  emit('copy-link', props.items);
   emit('close');
 }
 
@@ -1378,7 +1409,7 @@ function onRefresh(): void {
   width: 100%;
   min-width: 0;
   max-width: 100vw;
-  border-radius: 18px 18px 0 0;
+  border-radius: 24px 24px 0 0;
   border-bottom: 0;
   padding: 8px 10px max(12px, env(safe-area-inset-bottom, 0px));
   max-height: min(78dvh, 560px);
@@ -1386,12 +1417,16 @@ function onRefresh(): void {
   overscroll-behavior: contain;
   transform-origin: bottom center;
   box-sizing: border-box;
+  transform: translate3d(0, 0px, 0);
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
 .explorer-ctx-menu.is-sheet .explorer-ctx-item {
   min-height: 44px;
   font-size: 14px;
-  padding: 10px 12px;
+  padding: 10px 14px;
+  border-radius: 999px;
 }
 
 .explorer-ctx-handle {
@@ -1418,9 +1453,9 @@ function onRefresh(): void {
   align-items: center;
   gap: 6px;
   min-height: 44px;
-  padding: 6px 12px 6px 8px;
+  padding: 6px 14px 6px 10px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 999px;
   background: transparent;
   color: var(--ui-glass-accent-text, var(--color-brands));
   font: inherit;

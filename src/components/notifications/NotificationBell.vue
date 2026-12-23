@@ -522,10 +522,32 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 720px), (pointer: coarse) {
-  .nb-trigger {
-    width: 40px;
-    height: 40px;
+@media (max-width: 768px), (pointer: coarse) {
+  .nb-trigger:not(.nb-trigger--sidebar) {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 11px;
+  }
+
+  .nb-trigger--sidebar {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .nb-head--sheet + .nb-tabs .nb-tab {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .nb-read-all {
+    min-height: 44px;
+    border-radius: 999px;
+    padding: 0 12px;
   }
 }
 </style>
@@ -779,6 +801,14 @@ onBeforeUnmount(() => {
 @media (prefers-reduced-motion: reduce) {
   .nb-popover {
     animation: none;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .nb-read-all {
+    min-height: 44px;
+    border-radius: 999px;
+    padding: 0 12px;
   }
 }
 </style>

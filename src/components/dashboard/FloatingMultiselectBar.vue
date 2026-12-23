@@ -384,6 +384,7 @@ import {
   X,
 } from '@lucide/vue';
 import { useI18n } from '../../composables/useI18n';
+import { registerBackHandler } from '../../composables/useBackHandler';
 import { emitQSpaceHaptic } from '../../composables/usePinchGridZoom';
 import { vHint } from '../../directives/hint';
 
@@ -764,6 +765,23 @@ function closeAlbumMenuNow(): void {
   albumOpenedByHover = false;
   albumPinnedByClick = false;
 }
+
+let unregisterAlbumBack: (() => void) | null = null;
+watch(albumMenuOpen, (open) => {
+  unregisterAlbumBack?.();
+  unregisterAlbumBack = null;
+  if (open) {
+    unregisterAlbumBack = registerBackHandler(() => {
+      if (!albumMenuOpen.value) return false;
+      closeAlbumMenuNow();
+      return true;
+    });
+  }
+});
+onBeforeUnmount(() => {
+  unregisterAlbumBack?.();
+  unregisterAlbumBack = null;
+});
 
 function scheduleAlbumHoverClose(): void {
   if (albumPinnedByClick) return;
@@ -1461,8 +1479,33 @@ onBeforeUnmount(() => {
 
 .fmb-bar.is-compact {
   bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  max-width: calc(100% - 16px);
-  padding: 5px 6px 6px 8px;
+  max-width: calc(100% - 8px);
+  padding: 3px 4px;
+}
+
+.fmb-bar.is-compact .fmb-row {
+  width: 100%;
+  gap: 0;
+}
+
+.fmb-bar.is-compact .fmb-count {
+  min-width: 24px;
+  padding: 0 6px;
+}
+
+.fmb-bar.is-compact .fmb-sep {
+  margin: 0 1px;
+}
+
+.fmb-bar.is-compact .fmb-actions {
+  flex: 1 1 0%;
+  min-width: 0;
+  overflow-x: auto;
+  gap: 0;
+  padding-inline: 0;
+  scroll-snap-type: x proximity;
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 
 .fmb-bar.is-android-offset {
@@ -1843,6 +1886,14 @@ onBeforeUnmount(() => {
   transform: scale(0.98);
 }
 
+@media (max-width: 720px), (pointer: coarse) {
+  .fmb-album-item {
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 14px;
+  }
+}
+
 .fmb-album-icon {
   flex: none;
 }
@@ -2061,6 +2112,25 @@ onBeforeUnmount(() => {
     display: none;
   }
 }
+
+@media (max-width: 420px) {
+  .fmb-bar.is-compact {
+    max-width: calc(100vw - 12px);
+    padding: 4px 6px;
+  }
+  .fmb-bar.is-compact .fmb-row {
+    gap: 2px;
+  }
+  .fmb-bar.is-compact .fmb-actions {
+    gap: 0;
+  }
+  .fmb-bar.is-compact .fmb-act,
+  .fmb-bar.is-compact .fmb-clear {
+    width: 42px;
+    min-width: 42px;
+    padding: 0;
+  }
+}
 </style>
 
 <style>
@@ -2114,6 +2184,25 @@ onBeforeUnmount(() => {
 
   :root[data-theme='light'] .fmb-album-item:hover {
     background: rgba(20, 42, 26, 0.07);
+  }
+}
+
+@media (max-width: 420px) {
+  .fmb-bar.is-compact {
+    max-width: calc(100vw - 12px);
+    padding: 4px 6px;
+  }
+  .fmb-bar.is-compact .fmb-row {
+    gap: 2px;
+  }
+  .fmb-bar.is-compact .fmb-actions {
+    gap: 0;
+  }
+  .fmb-bar.is-compact .fmb-act,
+  .fmb-bar.is-compact .fmb-clear {
+    width: 42px;
+    min-width: 42px;
+    padding: 0;
   }
 }
 </style>

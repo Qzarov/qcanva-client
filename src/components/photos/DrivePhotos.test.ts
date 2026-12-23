@@ -421,30 +421,24 @@ describe('DrivePhotos', () => {
     expect(w.get('[data-testid="feed-stub"]').attributes('data-period')).toBe('year');
   });
 
-  it('drives album feed when externalAlbumId is passed, renders ONLY clickable Участников: N pill (no duplicate share pill), and emits clear-album', async () => {
+  it('shows the Space bar instead of the crumb and members pills, and forwards share and close', async () => {
     const w = mountIt({ externalAlbumId: 'alb1', externalAlbumMembersCount: 4 });
     await flushPromises();
     expect(w.get('[data-testid="feed-stub"]').attributes('data-album')).toBe('alb1');
-    expect(w.get('[data-testid="gallery-album-crumb"]').text()).toContain('Алтай');
-    const membersPill = w.get('[data-testid="gallery-album-members"]');
-    expect(membersPill.text()).toContain('Участников: 4');
-    await membersPill.trigger('click');
+    expect(w.find('[data-testid="gallery-album-crumb"]').exists()).toBe(false);
+    expect(w.find('[data-testid="gallery-album-members"]').exists()).toBe(false);
+    expect(w.find('[data-testid="gallery-album-share"]').exists()).toBe(false);
+    expect(w.get('[data-testid="gallery-topbar"]').find('[data-space-info-bar]').exists()).toBe(false);
+
+    const bar = w.get('[data-testid="gallery-space-bar"]');
+    expect(bar.get('[data-space-info-name]').text()).toContain('Алтай');
+    expect(bar.find('[data-space-info-add]').exists()).toBe(false);
+    expect((w.get('[data-drive-photos]').element as HTMLElement).style.getPropertyValue('--dp-info-h')).toBe('52px');
+
+    await bar.get('[data-space-info-share]').trigger('click');
     expect(w.emitted('share-album')).toEqual([['alb1']]);
 
-    // Item 6: duplicate Поделиться button is removed
-    expect(w.find('[data-testid="gallery-album-share"]').exists()).toBe(false);
-
-    // Solo album (N = 1) still shows clickable Участников: 1 pill
-    await w.setProps({ externalAlbumMembersCount: 1 });
-    await flushPromises();
-    expect(w.get('[data-testid="gallery-album-members"]').text()).toContain('Участников: 1');
-
-    // Fallback to useSpaces() SpaceSummary.memberCount adds +1 for owner (memberCount: 4 -> Участников: 5)
-    await w.setProps({ externalAlbumMembersCount: null });
-    await flushPromises();
-    expect(w.get('[data-testid="gallery-album-members"]').text()).toContain('Участников: 5');
-
-    await w.get('[data-testid="gallery-album-crumb"]').trigger('click');
+    await bar.get('[data-space-info-close]').trigger('click');
     expect(w.emitted('clear-album')).toHaveLength(1);
   });
 
@@ -618,7 +612,7 @@ describe('DrivePhotos', () => {
     await w.get('[data-stub-select]').trigger('click');
     const bar = w.get('[data-testid="gallery-multiselect-bar"]');
     expect(bar.get('[data-testid="multiselect-count"]').text()).toBe('2');
-    expect(w.get('[data-testid="selection-badge"]').text()).toContain('2');
+    expect(w.find('[data-testid="selection-badge"]').exists()).toBe(false);
 
     // Right-click during multi-select MUST NOT open vertical .dp-ctx-menu
     await w.get('[data-file-id="f0"]').trigger('contextmenu');
@@ -1458,7 +1452,8 @@ describe('DrivePhotos', () => {
 
     // Switch directly to Album with 30 Yandex photos while activeSection stays 'videos'
     let resolveSpacesGet!: (val: unknown) => void;
-    spacesGetMock.mockReturnValueOnce(new Promise((resolve) => { resolveSpacesGet = resolve; }));
+    // Both the feed and the Space bar ask for the details.
+    spacesGetMock.mockReturnValue(new Promise((resolve) => { resolveSpacesGet = resolve; }));
     spacesFeedMock.mockResolvedValueOnce({ items: [], offset: 0, limit: 200, nextOffset: null });
     yandexListMediaMock.mockResolvedValueOnce(yAlbumPhotos);
 

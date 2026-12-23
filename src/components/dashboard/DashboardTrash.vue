@@ -216,6 +216,15 @@ defineExpose({ reload: load });
   opacity: 0.5;
   cursor: default;
 }
+@media (max-width: 768px), (pointer: coarse) {
+  .trash-action {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+  }
+}
 @media (max-width: 560px) {
   .trash-row {
     flex-wrap: wrap;

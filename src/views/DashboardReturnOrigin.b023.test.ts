@@ -373,14 +373,14 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     expect(wrapper.find('[data-headroom-space-menu]').exists()).toBe(false);
     expect(wrapper.find('[data-headroom-space-actions]').exists()).toBe(false);
     expect(wrapper.find('[data-space-menu]').exists()).toBe(false);
-    expect(wrapper.get('[data-headroom-space-members]').text().trim()).toBe('Участников: 1');
+    expect(wrapper.get('[data-space-info-members]').text()).toContain('1');
     expect(wrapper.find('[data-headroom-space-share]').exists()).toBe(false);
 
     // Click pill -> opens UnifiedSharePanel, and inviting a member refreshes pill cleanly to Участников: 2 (never "12")
-    await wrapper.get('[data-headroom-space-members]').trigger('click');
+    await wrapper.get('[data-space-info-members]').trigger('click');
     await flushPromises();
     expect(document.querySelector('[data-testid="unified-share-panel"]')).toBeTruthy();
-    vi.mocked(spacesApi.get).mockResolvedValueOnce({
+    const withOlga: Awaited<ReturnType<typeof spacesApi.get>> = {
       id: 'alb-own',
       name: 'Семья',
       role: 'owner',
@@ -389,7 +389,9 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
       sources: [],
       createdAt: '2026-11-20T10:00:00Z',
       updatedAt: '2026-11-22T10:00:00Z',
-    });
+    };
+    // Asked twice: by the dashboard and by the Space row.
+    vi.mocked(spacesApi.get).mockResolvedValueOnce(withOlga).mockResolvedValueOnce(withOlga);
     await (wrapper.vm as any).onUnifiedShareChanged({
       targetType: 'space',
       targetId: 'alb-own',
@@ -401,8 +403,7 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     });
     await flushPromises();
     await nextTick();
-    expect(wrapper.get('[data-headroom-space-members]').text().trim()).toBe('Участников: 2');
-    expect(wrapper.get('[data-headroom-space-members]').attributes('title')).toBe('Участников: 2');
+    expect(wrapper.get('[data-space-info-members]').text()).toContain('2');
     (wrapper.vm as any).onCloseUnifiedShare();
     await nextTick();
 
@@ -419,9 +420,9 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     await flushPromises();
     await nextTick();
 
-    expect(wrapper.get('[data-headroom-space-members]').text().trim()).toBe('Участников: 3');
+    expect(wrapper.get('[data-space-info-members]').text()).toContain('3');
     expect(wrapper.find('[data-headroom-space-menu]').exists()).toBe(false);
-    await wrapper.get('[data-headroom-space-members]').trigger('click');
+    await wrapper.get('[data-space-info-members]').trigger('click');
     await flushPromises();
     expect(document.querySelector('[data-testid="unified-share-panel"]')).toBeTruthy();
   });

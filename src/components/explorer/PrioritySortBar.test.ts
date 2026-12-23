@@ -2,7 +2,8 @@
 
 import { mount, type VueWrapper } from '@vue/test-utils';
 import { nextTick } from 'vue';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { runBackHandlers } from '../../composables/useBackHandler';
 import PrioritySortBar from './PrioritySortBar.vue';
 import { useI18n } from '../../composables/useI18n';
 import { resetExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
@@ -153,5 +154,51 @@ describe('PrioritySortBar', () => {
     expect(w.get('[data-testid="sort-row-album"]').attributes('title')).toBe('nope');
     await w.get('[data-testid="sort-key-album"]').trigger('click');
     expect(w.emitted('update:sort')).toBeUndefined();
+  });
+
+  it('teleports sort menu as a Liquid Glass bottom sheet on mobile/touch and closes on Android Back (#14)', async () => {
+    const original = window.matchMedia;
+    Object.defineProperty(window, 'matchMedia', {
+      writable: true,
+      configurable: true,
+      value: vi.fn((query: string) => ({
+        matches: query.includes('768px') || query.includes('coarse'),
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+    try {
+      const w = setup({ iconOnly: true, sort: ['name', 'date'] });
+      const pill = w.get('[data-testid="sort-pill"]');
+      expect(pill.classes()).toContain('is-icon-only');
+
+      await openMenu(w);
+      const sheet = document.body.querySelector('[data-testid="sort-menu"]') as HTMLElement | null;
+      expect(sheet).not.toBeNull();
+      expect(sheet!.classList.contains('is-sheet')).toBe(true);
+      expect(sheet!.querySelector('[data-sheet-handle]')).not.toBeNull();
+      expect(document.body.querySelector('[data-testid="sort-sheet-backdrop"]')).not.toBeNull();
+      // Active reorderable rows disable sheet drag-to-dismiss so downward reorder never fights sheet close
+      expect(sheet!.querySelector('[data-testid="sort-row-name"]')?.hasAttribute('data-no-sheet-drag')).toBe(true);
+      expect(sheet!.querySelector('[data-testid="sort-row-size"]')?.hasAttribute('data-no-sheet-drag')).toBe(false);
+      // Touch-friendly hint (no desktop LMB wording)
+      expect(sheet!.textContent).toContain('Drag rows to reorder');
+      expect(sheet!.textContent).not.toContain('ЛКМ');
+
+      expect(runBackHandlers()).toBe(true);
+      await nextTick();
+      expect(document.body.querySelector('[data-testid="sort-menu"]')).toBeNull();
+    } finally {
+      Object.defineProperty(window, 'matchMedia', {
+        writable: true,
+        configurable: true,
+        value: original,
+      });
+    }
   });
 });

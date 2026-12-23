@@ -499,7 +499,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
 
     const albumHead = sidebar
       .findAll('.gs-section-head')
-      .find((el) => el.text().includes('Spaces'));
+      .find((el) => /Опубликованные|Published/.test(el.text()));
     expect(albumHead).toBeDefined();
     const addBtn = albumHead!.get('[data-tree-add-album-btn]');
     await addBtn.trigger('click');
@@ -615,7 +615,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
   it('390x844 mobile Media topbar: prevents dp-top-left/dp-top-center overlap and keeps search on left (.dp-top-left)', async () => {
     expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-top-left\s*\{[^}]*flex:\s*0\s+0\s+auto;/);
     expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-top-center\s*\{[^}]*position:\s*static;[^}]*transform:\s*none;[^}]*margin:\s*0\s+auto;/);
-    expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-seg-btn\s*\{[^}]*height:\s*26px;[^}]*padding:\s*0\s+7px;[^}]*font-size:\s*11\.5px;/);
+    expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-seg-btn\s*\{[^}]*height:\s*44px;[^}]*min-height:\s*44px;[^}]*min-width:\s*44px;[^}]*padding:\s*0\s+6px;[^}]*border-radius:\s*999px;[^}]*font-size:\s*11\.5px;/);
 
     const w = mountDrivePhotos({ showSidebarExpand: true });
     await settle();
@@ -897,17 +897,18 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     const w = mountDrivePhotos();
     await settle();
 
-    // Multi-select f1 and f2
+    // Multi-select f1 and f2 (FloatingMultiselectBar shows count; redundant topbar selection-badge removed #12)
     await w.get('[data-file-id="f1"]').trigger('click');
     await w.get('[data-file-id="f2"]').trigger('click', { ctrlKey: true });
     await nextTick();
-    expect(w.find('[data-testid="selection-badge"]').exists()).toBe(true);
+    expect(w.find('[data-testid="selection-badge"]').exists()).toBe(false);
+    expect(w.find('[data-testid="gallery-multiselect-bar"]').exists()).toBe(true);
     expect(w.get('[data-file-id="f2"]').classes()).toContain('is-current');
 
     // Escape clears both selected and focusedId
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     await nextTick();
-    expect(w.find('[data-testid="selection-badge"]').exists()).toBe(false);
+    expect(w.find('[data-testid="gallery-multiselect-bar"]').exists()).toBe(false);
     expect(w.get('[data-file-id="f2"]').classes()).not.toContain('is-current');
 
     // Search with open filter popover: 1st Escape collapses popover, 2nd Escape clears query & search grid
@@ -1358,23 +1359,15 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect(scroller.contains(stickEl)).toBe(false);
   });
 
-  it('B-023 (Gallery): DrivePhotos renders clickable Участников: N pill and GallerySidebar album ПКМ handles owner & non-owner actions + outside-click/Escape dismissal', async () => {
+  it('B-023 (Gallery): DrivePhotos opens sharing from the Space bar and GallerySidebar album ПКМ handles owner & non-owner actions + outside-click/Escape dismissal', async () => {
     // 1. DrivePhotos clickable Участников: N pill + clean Поделиться pill
     const dp = mountDrivePhotos({ externalAlbumId: 'alb-1', externalAlbumMembersCount: 2 });
     await settle();
 
-    const membersPill = dp.get('[data-testid="gallery-album-members"]');
-    expect(membersPill.text()).toContain('Участников: 2');
-    await membersPill.trigger('click');
+    expect(dp.find('[data-testid="gallery-album-members"]').exists()).toBe(false);
+    await dp.get('[data-space-info-share]').trigger('click');
     expect(dp.emitted('share-album')?.[0]).toEqual(['alb-1']);
-
-    // Item 6: duplicate Поделиться button next to Участников: N is removed
     expect(dp.find('[data-testid="gallery-album-share"]').exists()).toBe(false);
-
-    // Solo album (N = 1) still shows Участников: 1
-    await dp.setProps({ externalAlbumMembersCount: 1 });
-    await settle();
-    expect(dp.get('[data-testid="gallery-album-members"]').text()).toContain('Участников: 1');
     dp.unmount();
 
     // 2. GallerySidebar album ПКМ (owner & non-owner)
@@ -1472,7 +1465,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
   it('Item 8: GallerySidebar renders single-pill active/highlighted selection on .gs-row-wrap only (zero inner .active/.is-highlighted, zero .photo-linked::after dot)', async () => {
     expect(gallerySidebarSource).not.toContain('photo-linked');
     expect(gallerySidebarSource).toMatch(/\.gs-row-wrap\s+\.gs-row-main\s*\{[^}]*border:\s*0\s*!important;[^}]*background:\s*transparent\s*!important;[^}]*box-shadow:\s*none\s*!important;[^}]*outline:\s*none;/);
-    expect(gallerySidebarSource).toMatch(/border-radius:\s*7px;/);
+    expect(gallerySidebarSource).toMatch(/border-radius:\s*9px;/);
 
     resetYandexDiskStatus();
     useYandexDisk().status.value = {
@@ -1674,7 +1667,8 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     await dp.get('[data-file-id="f1"]').trigger('click');
     await dp.get('[data-file-id="f2"]').trigger('click', { ctrlKey: true });
     await nextTick();
-    expect(dp.find('[data-testid="selection-badge"]').exists()).toBe(true);
+    expect(dp.find('[data-testid="selection-badge"]').exists()).toBe(false);
+    expect(dp.find('[data-testid="gallery-multiselect-bar"]').exists()).toBe(true);
 
     const summaryCallsBefore = summaryMock.mock.calls.length;
     const itemsCallsBefore = itemsMock.mock.calls.length;
@@ -1687,7 +1681,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     });
     await settle();
 
-    expect(dp.find('[data-testid="selection-badge"]').exists()).toBe(false);
+    expect(dp.find('[data-testid="gallery-multiselect-bar"]').exists()).toBe(false);
     expect(summaryMock.mock.calls.length).toBeGreaterThan(summaryCallsBefore);
     expect(itemsMock.mock.calls.length).toBeGreaterThan(itemsCallsBefore);
     expect(getFolderItemsMock.mock.calls.length).toBeGreaterThan(folderItemsCallsBefore);

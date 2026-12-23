@@ -298,6 +298,8 @@ export function usePhotoSelectionActions(opts: PhotoSelectionActionsOptions): Ph
       await promptDialog({
         title: t('photosNewAlbumTitle'),
         placeholder: t('photosNewAlbumName'),
+        confirmLabel: t('photosCreateAndAdd'),
+        cancelLabel: t('cancel'),
         maxLength: 120,
       })
     )?.trim();

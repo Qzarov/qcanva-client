@@ -195,10 +195,12 @@ describe('WishlistBoard hero note', () => {
 });
 
 describe('WishlistBoard owner cards', () => {
-  it('toggles hot priority in one click without opening a modal', async () => {
+  it('toggles hot priority in one click without opening a modal and renders an empty unlit glass bauble without inner flame', async () => {
     const wrapper = mountBoard(ownerProps([item()]));
     const hot = wrapper.get('[data-testid="wl-hot-toggle"]');
     expect(hot.attributes('aria-pressed')).toBe('false');
+    expect(hot.find('.wl-corner-cold-hint .wl-bauble-hanger').exists()).toBe(true);
+    expect(hot.find('.wl-corner-cold-glyph').exists()).toBe(false);
     await hot.trigger('click');
     expect(wrapper.emitted('toggle-hot')).toEqual([['i1']]);
     expect(document.querySelector('[role="dialog"]')).toBeNull();

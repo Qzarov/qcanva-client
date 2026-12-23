@@ -11,6 +11,9 @@ export type SharedSortKey = 'album' | 'owner' | 'role' | 'type' | 'date';
 export type SharedBadgeKey = SharedSortKey | 'size';
 export type SharedDir = 'asc' | 'desc';
 
+export type SharedDateBucket = 'week' | 'month' | 'earlier';
+export type SharedStatusFilter = 'active' | 'closed';
+export const SHARED_DATE_BUCKETS: readonly SharedDateBucket[] = ['week', 'month', 'earlier'];
 export const SHARED_NO_ALBUM = '__none__';
 const CLOSED_GROUP = '__closed__';
 
@@ -21,7 +24,14 @@ export interface SharedViewState {
   sort: SharedSortKey[];
   dirs: Partial<Record<SharedSortKey, SharedDir>>;
   badges: SharedBadgeKey[];
-  filters: { types: SpaceFeedType[]; albums: string[]; owners: string[]; roles: Array<IncomingShareItem['role']> };
+  filters: {
+    types: SpaceFeedType[];
+    albums: string[];
+    owners: string[];
+    roles: Array<IncomingShareItem['role']>;
+    dates?: SharedDateBucket[];
+    status?: SharedStatusFilter[];
+  };
 }
 
 export interface SharedLabels {
@@ -60,7 +70,7 @@ export function defaultSharedView(): SharedViewState {
     sort: ['album'],
     dirs: {},
     badges: ['owner', 'album'],
-    filters: { types: [], albums: [], owners: [], roles: [] },
+    filters: { types: [], albums: [], owners: [], roles: [], dates: [], status: [] },
   };
 }
 
@@ -134,7 +144,7 @@ function sortInside(list: IncomingShareItem[], state: SharedViewState): Incoming
   });
 }
 
-function dateBucket(item: IncomingShareItem, now: number): { key: string; rank: number } {
+export function dateBucket(item: IncomingShareItem, now: number = Date.now()): { key: SharedDateBucket; rank: number } {
   const age = now - stamp(item);
   if (age <= 7 * DAY) return { key: 'week', rank: 3 };
   if (age <= 31 * DAY) return { key: 'month', rank: 2 };
@@ -192,14 +202,16 @@ export function groupIncoming(
 }
 
 /** Narrow the feed by kind, Space («Без Space» included), owner and role; `query` matches title or owner. */
-export function filterIncoming(items: readonly IncomingShareItem[], state: SharedViewState, query = ''): IncomingShareItem[] {
+export function filterIncoming(items: readonly IncomingShareItem[], state: SharedViewState, query = '', now: number = Date.now()): IncomingShareItem[] {
   const q = query.trim().toLowerCase();
-  const { types, albums, owners, roles = [] } = state.filters;
+  const { types, albums, owners, roles = [], dates = [], status = [] } = state.filters;
   return items.filter((item) => {
     if (q && !item.title.toLowerCase().includes(q) && !ownerName(item).toLowerCase().includes(q)) return false;
     if (types.length && !types.includes(feedTypeOf(item))) return false;
     if (owners.length && !(item.owner.id && owners.includes(item.owner.id))) return false;
     if (roles.length && !roles.includes(item.role)) return false;
+    if (dates.length && !dates.includes(dateBucket(item, now).key)) return false;
+    if (status.length && !status.includes(isClosed(item) ? 'closed' : 'active')) return false;
     if (albums.length) {
       const none = albums.includes(SHARED_NO_ALBUM) && item.albums.length === 0;
       if (!none && !item.albums.some((album) => albums.includes(album.id))) return false;
@@ -236,6 +248,8 @@ export function parseSharedView(raw: string | null): SharedViewState {
       albums: strings(filters.albums),
       owners: strings(filters.owners),
       roles: strings(filters.roles).filter((role): role is IncomingShareItem['role'] => role in ROLE_RANK),
+      dates: strings(filters.dates).filter((key): key is SharedDateBucket => (SHARED_DATE_BUCKETS as readonly string[]).includes(key)),
+      status: strings(filters.status).filter((key): key is SharedStatusFilter => key === 'active' || key === 'closed'),
     };
   } catch {
     return defaultSharedView();
@@ -277,11 +291,13 @@ export function useSharedView() {
     toggleAlbum: (id: string) => { state.filters.albums = toggled(state.filters.albums, id); },
     toggleOwner: (id: string) => { state.filters.owners = toggled(state.filters.owners, id); },
     toggleRole: (role: IncomingShareItem['role']) => { state.filters.roles = toggled(state.filters.roles, role); },
+    toggleDate: (bucket: SharedDateBucket) => { state.filters.dates = toggled(state.filters.dates ?? [], bucket); },
+    toggleStatus: (value: SharedStatusFilter) => { state.filters.status = toggled(state.filters.status ?? [], value); },
     /** One album as the only filter (a chip on a card). */
     quickFilterAlbum: (id: string) => { state.filters.albums = state.filters.albums.length === 1 && state.filters.albums[0] === id ? [] : [id]; },
     /** One owner as the only filter (from AuthorContactPopover). */
     quickFilterOwner: (id: string) => { state.filters.owners = state.filters.owners.length === 1 && state.filters.owners[0] === id ? [] : [id]; },
-    resetFilters: () => { state.filters = { types: [], albums: [], owners: [], roles: [] }; },
+    resetFilters: () => { state.filters = defaultSharedView().filters; },
     resetSort: () => { state.sort = defaultSharedView().sort; state.dirs = {}; },
   };
 }

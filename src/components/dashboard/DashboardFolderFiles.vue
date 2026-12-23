@@ -72,6 +72,7 @@
       :title="t('groupActions')"
       :aria-label="t('groupActions')"
       :data-folder-file-menu="file.id"
+      @pointerdown.stop
       @click.stop="onManageClick($event, file)"
     >⋯</button>
     <Transition name="card-menu-pop">
@@ -671,5 +672,23 @@ function onFileDragEnd(): void {
   border-color: color-mix(in srgb, var(--ui-accent, #38b2ac) 52%, var(--ui-border, rgba(255, 255, 255, 0.14)));
   background: color-mix(in srgb, var(--ui-accent, #38b2ac) 12%, transparent);
   outline: none;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .folder-file-card {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+
+  .card-manage {
+    opacity: 1;
+    min-width: 44px;
+    min-height: 44px;
+    top: 2px;
+    right: 2px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
 }
 </style>

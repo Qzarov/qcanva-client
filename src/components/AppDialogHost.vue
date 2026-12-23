@@ -182,6 +182,20 @@ const trapTab = (event: KeyboardEvent) => {
 .app-dialog-actions .app-dialog-danger { background: var(--ui-danger); color: var(--ui-danger-on); border-color: transparent; }
 .app-dialog-actions .app-dialog-danger:hover { border-color: var(--ui-danger-foreground); }
 .app-dialog-actions .app-dialog-danger:focus-visible { outline-color: var(--ui-danger-foreground); }
+
+@media (max-width: 768px), (pointer: coarse) {
+  .app-dialog-field {
+    min-height: 46px;
+    padding: 0 16px;
+    border-radius: 999px;
+    font-size: 16px;
+  }
+  .app-dialog-actions button {
+    min-height: 46px;
+    padding: 10px 20px;
+    border-radius: 999px;
+  }
+}
 </style>
 
 <style>
@@ -199,6 +213,7 @@ const trapTab = (event: KeyboardEvent) => {
   }
   .ui-modal.app-dialog {
     width: 100%;
+    --ui-modal-winter-padding-top-mobile: 28px;
   }
 }
 </style>

@@ -255,6 +255,7 @@ import type { WishlistRevealResult, WishlistRevealScope } from '../../api/client
 import { LAYOUT, matchesMedia } from '../../composables/layoutMedia';
 import { useI18n } from '../../composables/useI18n';
 import { useToast } from '../../composables/useToast';
+import { markUiTransition } from '../../composables/useUiTransitionLock';
 import { useWinterTheme } from '../../composables/useWinterTheme';
 import { useWishlistFireShader, WISHLIST_FIRE_KEY } from '../../composables/useWishlistFireShader';
 import { moveId, stepId, type BoardItem, type WishlistRevealView } from '../../utils/wishlistBoard';
@@ -330,6 +331,9 @@ watch(
 
 const fulfilledOpen = ref(false);
 const modal = ref<Modal | null>(null);
+watch(modal, () => {
+  markUiTransition(280);
+});
 const busy = ref(false);
 const reveals = ref<Record<string, WishlistRevealView>>({});
 const dragId = ref('');

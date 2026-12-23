@@ -2,8 +2,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { effectScope, nextTick, ref } from 'vue';
 import {
+  estimateColumnsForTileHeight,
   getTouchDistance,
   PINCH_DEFAULT_COOLDOWN_MS,
+  tileHeightForColumns,
   usePinchGridZoom,
   type PinchScalePayload,
 } from './usePinchGridZoom';
@@ -184,9 +186,9 @@ describe('usePinchGridZoom', () => {
     dispatchTouch(modal, 'touchmove', [{ x: 0, y: 0 }, { x: 150, y: 0 }]);
     expect(steps).toEqual([]);
 
-    // Works on container
+    // Works on container (1.30x crosses 1 step of 1.22x)
     dispatchTouch(el, 'touchstart', [{ x: 0, y: 0 }, { x: 100, y: 0 }]);
-    dispatchTouch(el, 'touchmove', [{ x: 0, y: 0 }, { x: 150, y: 0 }]);
+    dispatchTouch(el, 'touchmove', [{ x: 0, y: 0 }, { x: 130, y: 0 }]);
     expect(steps).toEqual([1]);
 
     // Scope dispose removes all 4 listeners
@@ -196,5 +198,65 @@ describe('usePinchGridZoom', () => {
     dispatchTouch(el, 'touchstart', [{ x: 0, y: 0 }, { x: 100, y: 0 }]);
     dispatchTouch(el, 'touchmove', [{ x: 0, y: 0 }, { x: 200, y: 0 }]);
     expect(steps).toEqual([1]);
+  });
+
+  it('steps through multiple columns in a single fast spread or pinch proportional to log2(dist / startDist)', () => {
+    const el = document.createElement('div');
+    const targetRef = ref<HTMLElement | null>(el);
+    const steps: Array<1 | -1> = [];
+
+    const scope = effectScope();
+    scope.run(() => usePinchGridZoom(targetRef, {
+      onStep: (dir) => steps.push(dir),
+    }))!;
+
+    // Start at distance 100, jump straight to 200 (log2(2) = 1.0 -> 3 steps of log2(1.22) ≈ 0.287)
+    dispatchTouch(el, 'touchstart', [{ x: 0, y: 0 }, { x: 100, y: 0 }]);
+    dispatchTouch(el, 'touchmove', [{ x: 0, y: 0 }, { x: 200, y: 0 }]);
+    expect(steps).toEqual([1, 1, 1]);
+
+    // Pinch back straight to 50 in the same gesture (log2(0.5) = -1.0 -> steps back through 0 down to -3)
+    steps.length = 0;
+    dispatchTouch(el, 'touchmove', [{ x: 0, y: 0 }, { x: 50, y: 0 }]);
+    expect(steps.length).toBeGreaterThanOrEqual(5);
+    expect(steps.every((d) => d === -1)).toBe(true);
+
+    dispatchTouch(el, 'touchend', []);
+    scope.stop();
+  });
+
+  it('keeps cooldown active while one finger remains down and refreshes on final touchend', () => {
+    vi.useFakeTimers();
+    const el = document.createElement('div');
+    const targetRef = ref<HTMLElement | null>(el);
+    const scope = effectScope();
+    const pinch = scope.run(() => usePinchGridZoom(targetRef, { onStep: () => {} }))!;
+
+    dispatchTouch(el, 'touchstart', [{ x: 0, y: 0 }, { x: 100, y: 0 }]);
+    dispatchTouch(el, 'touchmove', [{ x: 0, y: 0 }, { x: 140, y: 0 }]);
+    // One finger lifts, one stays down
+    dispatchTouch(el, 'touchend', [{ x: 0, y: 0 }]);
+    vi.advanceTimersByTime(250);
+    // Remaining finger jitters slightly -> refreshes cooldown
+    dispatchTouch(el, 'touchmove', [{ x: 4, y: 0 }]);
+    vi.advanceTimersByTime(250);
+    expect(pinch.isRecentlyPinched()).toBe(true);
+
+    // Final finger lifts -> cooldown starts fresh
+    dispatchTouch(el, 'touchend', []);
+    expect(pinch.isRecentlyPinched()).toBe(true);
+    vi.advanceTimersByTime(PINCH_DEFAULT_COOLDOWN_MS + 10);
+    expect(pinch.isRecentlyPinched()).toBe(false);
+
+    scope.stop();
+  });
+
+  it('round-trips mobile column counts 1..6 cleanly via tileHeightForColumns and estimateColumnsForTileHeight', () => {
+    const phoneW = 390;
+    const gap = 2;
+    for (let cols = 1; cols <= 6; cols += 1) {
+      const h = tileHeightForColumns(cols, phoneW, gap, 56, 300);
+      expect(estimateColumnsForTileHeight(h, phoneW, gap, 14)).toBe(cols);
+    }
   });
 });

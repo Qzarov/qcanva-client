@@ -1,0 +1,148 @@
+// @vitest-environment jsdom
+
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import DashboardSpace from './DashboardSpace.vue';
+import FeedTreeView from './FeedTreeView.vue';
+import type { FeedFacetsBinding } from './feedFacets';
+import { spacesApi, type SpaceFeedItem } from '../../api/spaces';
+import { resetSpaceFeedViewState } from '../../composables/useSpaceFeedView';
+
+const tree = vi.hoisted(() => ({ spaceChildren: vi.fn() }));
+
+vi.mock('../../composables/useFeedTree', () => ({
+  useFeedTree: () => ({ spaceChildren: tree.spaceChildren }),
+}));
+vi.mock('../../api/spaces', () => ({
+  spacesApi: { get: vi.fn(), feed: vi.fn(), feedTypes: vi.fn().mockResolvedValue({ types: [] }) },
+}));
+vi.mock('../../api/drive', async () => {
+  const actual = await vi.importActual<typeof import('../../api/drive')>('../../api/drive');
+  return { ...actual, driveApi: { ...actual.driveApi, getThumbLinks: vi.fn().mockResolvedValue({ links: {} }) } };
+});
+vi.mock('../../composables/useYandexDisk', () => ({
+  useYandexDisk: () => ({ status: { value: null }, load: vi.fn().mockResolvedValue(null) }),
+}));
+vi.mock('../../composables/useSpaces', () => ({
+  useSpaces: () => ({ spaces: { value: [] }, loaded: { value: true }, load: vi.fn().mockResolvedValue([]) }),
+}));
+
+enableAutoUnmount(afterEach);
+
+const me = { id: 'u1', name: 'Me' };
+const item = (key: string, over: Partial<SpaceFeedItem> = {}): SpaceFeedItem => ({
+  key: `q:canvas:${key}`, sourceId: null, origin: 'qspace', kind: 'canvas', id: key, path: null, name: key, mime: null,
+  mediaType: null, size: null, updatedAt: '2026-11-05T10:00:00Z', addedBy: me, owner: me, previewUrl: null, ...over,
+});
+const inSource = item('inside', { sourceId: 'src-q' });
+const direct = item('loose');
+
+function setup(pages: SpaceFeedItem[][] = [[inSource, direct]]) {
+  vi.mocked(spacesApi.get).mockResolvedValue({
+    id: 'space-1', name: 'Team', role: 'owner', owner: { ...me, email: '' }, members: [],
+    sources: [{ id: 'src-q', kind: 'qspace', title: 'Work', folderId: 'folder-a', yandexPath: null, addedBy: me, syncedAt: null, syncError: null, itemCount: 1 }],
+    createdAt: '2026-11-01T10:00:00Z', updatedAt: '2026-11-07T10:00:00Z',
+  });
+  vi.mocked(spacesApi.feed).mockImplementation(async (_id, opts = {}) => {
+    const page = opts.offset ?? 0;
+    return { items: pages[page] ?? [], offset: page, limit: 200, nextOffset: page + 1 < pages.length ? page + 1 : null };
+  });
+}
+
+async function mountSpace(props: Record<string, unknown> = {}) {
+  const wrapper = mount(DashboardSpace, {
+    props: {
+      spaceId: 'space-1', viewMode: 'grid', meId: 'u1', folderOptions: [], hierarchical: true, hideHeader: true, layout: 'feed', ...props,
+    },
+  });
+  await flushPromises();
+  return wrapper;
+}
+type Wrapper = Awaited<ReturnType<typeof mountSpace>>;
+const last = (w: Wrapper, event: string) => {
+  const all = w.emitted(event)!;
+  return all[all.length - 1] as unknown[] | undefined;
+};
+const binding = (w: Wrapper) => last(w, 'facets')![0] as FeedFacetsBinding;
+const facet = (w: Wrapper, key: string) => binding(w).groups.find((g) => g.key === key);
+const cards = (w: Wrapper) => w.findAll('[data-space-item]').map((c) => c.attributes('data-space-item'));
+const tags = new Map([['canvas:inside', ['Alpha']]]);
+
+describe('DashboardSpace feed', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    resetSpaceFeedViewState();
+    tree.spaceChildren.mockResolvedValue([]);
+  });
+
+  it('keeps folder tiles on top and lists every object, attached folders included', async () => {
+    setup();
+    const w = await mountSpace();
+    expect(cards(w).sort()).toEqual(['q:canvas:inside', 'q:canvas:loose']);
+    expect(w.find('[data-feed-group]').exists()).toBe(true);
+    await w.get('[data-space-folder="folder-a"]').trigger('dblclick');
+    expect(w.emitted('navigate-space-folder')![0]).toEqual([{ folderId: 'folder-a', yandexSourceId: null, yandexSubpath: null }]);
+  });
+
+  it('narrows by tag chosen in the search bar, hiding folder tiles; a chip resets it', async () => {
+    setup();
+    const w = await mountSpace({ resourceTags: tags });
+    expect(facet(w, 'tags')!.options).toEqual([{ key: 'alpha', label: 'Alpha', count: 1, active: false }]);
+    binding(w).toggle('tags', 'alpha');
+    await flushPromises();
+    expect(cards(w)).toEqual(['q:canvas:inside']);
+    expect(w.find('[data-space-folder]').exists()).toBe(false);
+    expect(facet(w, 'tags')!.options[0]!.active).toBe(true);
+    await w.get('[data-space-filter-chip="tags:alpha"]').trigger('click');
+    expect(cards(w)).toHaveLength(2);
+  });
+
+  it('reads tags of boards stored as interactive-template', async () => {
+    setup([[item('b1', { key: 'q:board:b1', kind: 'board' }), direct]]);
+    const w = await mountSpace({ resourceTags: new Map([['interactive-template:b1', ['Plan']]]) });
+    binding(w).toggle('tags', 'plan');
+    await flushPromises();
+    expect(cards(w)).toEqual(['q:board:b1']);
+  });
+
+  it('emits facets with counts, drops groups that cannot narrow, and null on unmount', async () => {
+    setup([[inSource, direct, item('pic.png', { key: 'q:file:p', kind: 'file', mime: 'image/png' })]]);
+    const w = await mountSpace();
+    expect(facet(w, 'types')!.options.map((o) => [o.key, o.count])).toEqual([['canva', 2], ['image', 1]]);
+    expect(facet(w, 'source')!.options.map((o) => [o.key, o.count])).toEqual([['src-q', 1], ['direct', 2]]);
+    expect(facet(w, 'addedBy')).toBeUndefined();
+    expect(facet(w, 'owner')).toBeUndefined();
+    w.unmount();
+    expect(last(w, 'facets')).toEqual([null]);
+  });
+
+  it('loads further pages so a tag filter reaches them', async () => {
+    setup([[direct], [inSource]]);
+    const w = await mountSpace({ resourceTags: tags });
+    expect(spacesApi.feed).toHaveBeenCalledWith('space-1', expect.objectContaining({ offset: 1, limit: 200 }));
+    binding(w).toggle('tags', 'alpha');
+    await flushPromises();
+    expect(cards(w)).toEqual(['q:canvas:inside']);
+  });
+
+  it('keeps tree selection keys equal to the dashboard ones and reports opened branches', async () => {
+    setup([[direct]]);
+    tree.spaceChildren.mockResolvedValue([
+      { key: 'src', kind: 'folder', name: 'Work', isBranch: true, raw: { folderId: 'folder-a', spaceId: 'space-1' }, loadChildren: async () => [] },
+      { key: 'leaf', selectKey: 'x', kind: 'canvas', name: 'loose', isBranch: false, raw: { item: direct } },
+    ]);
+    const w = await mountSpace({ layout: 'tree' });
+    const view = w.getComponent(FeedTreeView);
+    const nodes = view.props('nodes');
+    expect(nodes.map((n) => n.selectKey)).toEqual(['source:src-q', 'q:canvas:loose']);
+    expect(w.find('[data-testid="sort-pill"]').exists()).toBe(false);
+    view.vm.$emit('update:selectedKeys', ['q:canvas:inside']);
+    view.vm.$emit('children-loaded', [{ key: 'c', kind: 'canvas', name: 'inside', isBranch: false, raw: { item: inSource } }]);
+    await flushPromises();
+    expect(last(w, 'update:selectedKeys')).toEqual([['q:canvas:inside']]);
+    expect((last(w, 'items')![0] as SpaceFeedItem[]).map((i) => i.key).sort()).toEqual(['q:canvas:inside', 'q:canvas:loose']);
+    view.vm.$emit('open', nodes[0]!);
+    expect(w.emitted('navigate-space-folder')![0]).toEqual([{ folderId: 'folder-a', yandexSourceId: null, yandexSubpath: null }]);
+  });
+});

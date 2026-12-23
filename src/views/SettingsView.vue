@@ -1,6 +1,6 @@
 <template>
-  <div class="settings-page">
-    <header class="settings-topbar">
+  <div ref="settingsPageRef" class="settings-page">
+    <header class="settings-topbar" data-no-tab-swipe>
       <router-link :to="{ name: 'dashboard' }" class="btn-ghost settings-back" :aria-label="t('back')" :title="t('back')" data-settings-back>
         <ArrowLeft :size="18" aria-hidden="true" />
       </router-link>
@@ -10,7 +10,7 @@
     </header>
 
     <div class="settings-layout">
-      <nav class="settings-nav" :aria-label="t('settings')">
+      <nav ref="settingsNavRef" class="settings-nav" :aria-label="t('settings')" data-no-tab-swipe>
         <button
           v-for="item in SECTIONS"
           :key="item.key"
@@ -28,7 +28,9 @@
         </button>
       </nav>
 
-      <main class="settings-content">
+      <main ref="settingsContentRef" class="settings-content">
+        <Transition :name="`settings-tab-${tabDirection}`" mode="out-in">
+          <div :key="section" class="settings-panel">
         <template v-if="section === 'general'">
           <UiCard as="section" class="settings-card" data-settings-account>
             <h2>{{ t('settingsAccount') }}</h2>
@@ -221,13 +223,15 @@
             </div>
           </UiCard>
         </template>
+          </div>
+        </Transition>
       </main>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch, type Component } from 'vue';
+import { computed, nextTick, onMounted, ref, watch, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ArrowLeft, ChevronRight, Contact, CreditCard, FileCode2, KeyRound, MonitorSmartphone, SlidersHorizontal, Tags } from '@lucide/vue';
 import DriveDevicesView from './DriveDevicesView.vue';
@@ -246,6 +250,7 @@ import { ApiError, getCurrentUser, htmlDocuments } from '../api/client';
 import { notificationsApi } from '../api/notifications';
 import { isHubOverrideAllowed } from '../api/hubOverride';
 import { useI18n, type UiLocale } from '../composables/useI18n';
+import { useHorizontalTabSwipe, type HorizontalTabSwipeDirection } from '../composables/useHorizontalTabSwipe';
 import { formatDisplayName, isSafeTelegramDeepLink, normalizeHandleTag, visibleEmail } from '../notifications/handleDisplay';
 import { isNotificationsAndHandlesEnabled } from '../notifications/notificationsFlag';
 import { isMultiThemesEnabled } from '../theme/flag';
@@ -274,14 +279,37 @@ const handlesEnabled = computed(() => isNotificationsAndHandlesEnabled());
 const route = useRoute();
 const router = useRouter();
 
+const sectionKeys = SECTIONS.map((item) => item.key);
+const settingsPageRef = ref<HTMLElement | null>(null);
+const settingsNavRef = ref<HTMLElement | null>(null);
+const settingsContentRef = ref<HTMLElement | null>(null);
+const tabDirection = ref<HorizontalTabSwipeDirection>('next');
+
 /** The open section lives in ?section=, so /mcp and /html-settings can link straight to theirs. */
 const section = computed<SectionKey>(() => {
   const value = route.query.section;
   return value === 'plan' || value === 'tags' || value === 'contacts' || value === 'devices' || value === 'mcp' || value === 'html' ? value : 'general';
 });
-const select = (key: SectionKey) => {
+const select = (key: SectionKey, explicitDirection?: HorizontalTabSwipeDirection) => {
+  if (key === section.value) return;
+  if (explicitDirection) {
+    tabDirection.value = explicitDirection;
+  } else {
+    const curIdx = sectionKeys.indexOf(section.value);
+    const nextIdx = sectionKeys.indexOf(key);
+    tabDirection.value = nextIdx >= curIdx ? 'next' : 'prev';
+  }
   void router.replace({ query: { ...route.query, section: key === 'general' ? undefined : key } });
 };
+
+useHorizontalTabSwipe<SectionKey>({
+  container: settingsPageRef,
+  tabs: () => sectionKeys,
+  activeTab: () => section.value,
+  onSelect: (nextKey, direction) => {
+    select(nextKey, direction);
+  },
+});
 
 const user = getCurrentUser() as { name?: string; email?: string } | null;
 const savedHandle = ref<string | null>(null);
@@ -431,6 +459,10 @@ async function saveHtml() {
 watch(section, (value) => {
   saved.value = false;
   if (value === 'html' && !htmlLoaded) void loadHtml().catch(() => undefined);
+  void nextTick(() => {
+    const activePill = settingsNavRef.value?.querySelector<HTMLElement>(`[data-settings-section="${value}"]`);
+    activePill?.scrollIntoView?.({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  });
 }, { immediate: true });
 </script>
 
@@ -454,6 +486,10 @@ watch(section, (value) => {
   gap: 12px;
   padding: 10px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px));
   padding-top: max(12px, env(safe-area-inset-top, 0px));
+  padding-top: max(12px, calc(10px + max(var(--sat, 0px), env(safe-area-inset-top, 0px))));
+  background: var(--ui-glass-tint), color-mix(in srgb, var(--ui-page) 88%, transparent);
+  backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.2);
+  -webkit-backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.2);
   border-bottom: 1px solid var(--ui-glass-border);
 }
 .settings-topbar h1 { flex: 1; margin: 0; font-size: 18px; }
@@ -500,6 +536,32 @@ watch(section, (value) => {
 }
 .settings-nav-short { display: none; }
 .settings-content { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.settings-panel { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.settings-tab-next-enter-active,
+.settings-tab-next-leave-active,
+.settings-tab-prev-enter-active,
+.settings-tab-prev-leave-active {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+.settings-tab-next-enter-from,
+.settings-tab-prev-leave-to {
+  opacity: 0;
+  transform: translate3d(18px, 0, 0);
+}
+.settings-tab-next-leave-to,
+.settings-tab-prev-enter-from {
+  opacity: 0;
+  transform: translate3d(-18px, 0, 0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-tab-next-enter-active,
+  .settings-tab-next-leave-active,
+  .settings-tab-prev-enter-active,
+  .settings-tab-prev-leave-active {
+    transition: none;
+  }
+}
 .settings-intro h2 { margin: 0 0 4px; font-size: 22px; }
 .settings-intro p { margin: 0; max-width: 640px; color: var(--ui-text-secondary); line-height: 1.5; }
 .settings-card h2 { margin: 0; font-size: 16px; }
@@ -675,7 +737,18 @@ watch(section, (value) => {
 
 @media (max-width: 760px) {
   .settings-back { min-width: 44px; min-height: 44px; }
-  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 14px; }
+  .settings-account :deep(.account-menu-trigger) {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 999px;
+    justify-content: center;
+  }
+  .settings-segments button,
+  .settings-theme :deep(.theme-selector-option) { min-height: 44px; }
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 14px; min-height: calc(100dvh - 130px); align-content: start; }
   /* The sections become a horizontally scrollable glass pill bar across the top. */
   .settings-nav {
     position: static;
@@ -694,11 +767,36 @@ watch(section, (value) => {
   .settings-nav-item { flex: 0 0 auto; justify-content: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 999px; font-size: 13px; white-space: nowrap; scroll-snap-align: start; }
   .settings-nav-label { display: none; }
   .settings-nav-short { display: inline; white-space: nowrap; }
-  .settings-card { padding: 16px; }
+  .settings-card { padding: 16px; grid-template-columns: minmax(0, 1fr); }
+  .settings-row { min-width: 0; }
+  .settings-theme { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; max-width: 100%; box-sizing: border-box; }
+  .settings-theme :deep(.theme-selector-option) { min-width: 0; padding: 0 8px; }
+  .settings-segments { max-width: 100%; box-sizing: border-box; }
   .settings-intro h2 { font-size: 20px; }
+  .settings-tg-configure { min-height: 44px; border-radius: 999px; padding: 0 12px; }
+  .settings-tg-toggle-label { min-height: 44px; }
   .settings-handle-input-wrap { height: 44px; }
   .settings-handle-input { font-size: 16px; }
   .settings-handle-row .btn-primary,
-  .settings-tg-bot-actions .btn-primary { width: auto; min-height: 44px; }
+  .settings-tg-bot-actions .btn-primary,
+  .settings-actions .btn-primary { width: auto; min-height: 44px; border-radius: 999px; padding: 0 18px; }
+}
+@media (pointer: coarse) {
+  .settings-account :deep(.account-menu-trigger) {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 999px;
+    justify-content: center;
+  }
+  .settings-segments button,
+  .settings-theme :deep(.theme-selector-option),
+  .settings-nav-item,
+  .settings-handle-row .btn-primary,
+  .settings-tg-bot-actions .btn-primary,
+  .settings-actions .btn-primary,
+  .settings-tg-configure { min-height: 44px; border-radius: 999px; }
 }
 </style>

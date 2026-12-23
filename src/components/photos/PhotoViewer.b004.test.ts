@@ -119,8 +119,9 @@ describe('B-004 PhotoViewer & DashboardMediaViewer viewport containment invarian
 
       const main = wrapper.get('.pv > .pv-main');
       const stage = main.get('.pv-stage');
-      const img = stage.get('img.pv-media[data-viewer-image]');
-      expect(img.element.parentElement).toBe(stage.element);
+      const currentSlide = stage.get('[data-viewer-slide="current"]');
+      const img = currentSlide.get('img.pv-media[data-viewer-image]');
+      expect(img.element.parentElement).toBe(currentSlide.element);
       expect(main.find('[data-viewer-filmstrip]').exists()).toBe(true);
 
       await wrapper.setProps({
@@ -128,8 +129,8 @@ describe('B-004 PhotoViewer & DashboardMediaViewer viewport containment invarian
       });
       await flushPromises();
 
-      const video = stage.get('video.pv-media[data-viewer-video]');
-      expect(video.element.parentElement).toBe(stage.element);
+      const video = currentSlide.get('video.pv-media[data-viewer-video]');
+      expect(video.element.parentElement).toBe(currentSlide.element);
     });
   });
 
