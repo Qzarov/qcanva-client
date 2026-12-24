@@ -1070,7 +1070,7 @@ const directResourceUrl = computed(() => {
   return buildDirectResourceUrl(targetType, targetId);
 });
 
-const activeCopyUrl = computed(() => (publicLinkEnabled.value ? primaryShareUrl.value : directResourceUrl.value));
+const activeCopyUrl = computed(() => (publicLinkEnabled.value && !accountsOnly.value ? primaryShareUrl.value : directResourceUrl.value));
 const compactCopyUrl = computed(() => formatCompactShareUrl(activeCopyUrl.value));
 const copyButtonAriaLabel = computed(() => {
   const modeLabel = publicLinkEnabled.value ? t('shareCopyBadgePublic') : t('shareCopyBadgeInvited');
@@ -1537,6 +1537,7 @@ async function confirmSaveAsAlbum() {
     const updatedSpace = await spacesApi.update(state.value!.targetId, { kind: 'album', name });
     convertedToAlbum.value = true;
     albumSaveOpen.value = false;
+    grantsExpanded.value = true;
     if (state.value) {
       state.value = {
         ...state.value,
