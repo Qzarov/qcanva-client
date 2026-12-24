@@ -486,6 +486,34 @@ describe('request() without a body', () => {
     await expect(request<void>('/x')).resolves.toBeUndefined();
   });
 
+  it.each([canvas.list, resourceFolders.list])('reads the actual dashboard list even with Content-Length: 0 (%#)', async list => {
+    const data = { own: [{ id: 'first' }], shared: [], public: [] };
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify(data), { headers: { 'content-length': '0' } }),
+    );
+    await expect(list()).resolves.toEqual(data);
+  });
+
+  it.each([canvas.list, resourceFolders.list])('rejects an absent dashboard list instead of losing cached data (%#)', async list => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch');
+    for (const response of [
+      new Response('', { headers: { 'content-length': '0' } }),
+      new Response(null, { status: 204 }),
+      new Response(null, { status: 205 }),
+      new Response('null'),
+      new Response(''),
+      new Response('{}'),
+    ]) {
+      fetchMock.mockResolvedValueOnce(response);
+      await expect(list()).rejects.toThrow('Не удалось получить список');
+    }
+  });
+
+  it('still rejects invalid JSON with Content-Length: 0', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{', { headers: { 'content-length': '0' } }));
+    await expect(request('/x')).rejects.toThrow(SyntaxError);
+  });
+
   it('still parses JSON bodies', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ ok: 1 }), { status: 200, headers: { 'content-type': 'application/json' } }),
