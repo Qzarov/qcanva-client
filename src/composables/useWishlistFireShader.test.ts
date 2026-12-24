@@ -14,6 +14,7 @@ vi.mock('./useWinterSnowdrift', () => ({
 
 import {
   computeWishlistWaveTimeline,
+  getSharedFireShaderEngine,
   resetSharedFireShaderEngineForTest,
   useWishlistFireShader,
   WISHLIST_FIRE_FRAGMENT_SHADER,
@@ -117,6 +118,37 @@ describe('useWishlistFireShader', () => {
     expect(() => fire.registerCard('cold-1', el, canvas, false, 0)).not.toThrow();
     expect(() => fire.setCardHot('cold-1', true, { animate: true })).not.toThrow();
     expect(() => vi.advanceTimersByTime(100)).not.toThrow();
+  });
+
+  it('replaces a lost WebGL context, but asks a refusing browser only once in a while', () => {
+    const lost = new Set<object>();
+    let refuse = false;
+    const made: object[] = [];
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(((type: string) => {
+      if (type !== 'webgl' || refuse) return null;
+      const gl: object = new Proxy({}, { get: (_, key) => (key === 'isContextLost' ? () => lost.has(gl) : () => ({})) });
+      made.push(gl);
+      return gl;
+    }) as never);
+    const first = getSharedFireShaderEngine();
+    expect(first.supported).toBe(true);
+    expect(getSharedFireShaderEngine()).toBe(first);
+
+    lost.add(made[0]!);
+    const second = getSharedFireShaderEngine();
+    expect(second).not.toBe(first);
+    expect(second.isLost?.()).toBe(false);
+
+    lost.add(made[1]!);
+    refuse = true;
+    vi.advanceTimersByTime(2100);
+    const asked = vi.mocked(HTMLCanvasElement.prototype.getContext);
+    asked.mockClear();
+    for (let frame = 0; frame < 10; frame += 1) getSharedFireShaderEngine();
+    expect(asked).toHaveBeenCalledTimes(1);
+    refuse = false;
+    vi.advanceTimersByTime(2100);
+    expect(getSharedFireShaderEngine().isLost?.()).toBe(false);
   });
 
   it('keeps rAF loop asleep when only cold cards are registered', () => {
