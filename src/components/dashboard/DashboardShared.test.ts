@@ -40,7 +40,7 @@ vi.mock('../../composables/useSpaces', () => ({
 vi.mock('../../api/spaces', () => ({ spacesApi: { feedTypes: vi.fn().mockResolvedValue({ types: [] }) } }));
 
 import DashboardShared from './DashboardShared.vue';
-import { resetExplorerLayoutPrefs, setSpacesLayout } from '../../composables/useExplorerLayoutPrefs';
+import { resetExplorerLayoutPrefs, setSpacesLayout, useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { resetSharedViewState } from '../../composables/useSharedView';
 
 function item(key: string, over: Record<string, unknown> = {}) {
@@ -166,6 +166,7 @@ describe('DashboardShared', () => {
 
   it('builds a tree by owner: folders are branches, closed items are disabled', async () => {
     setSpacesLayout('tree');
+    useExplorerLayoutPrefs().setViewMode('table');
     incomingMock.mockResolvedValue({
       items: [
         item('dir', { targetType: 'folder', kind: 'folder' }),
@@ -175,6 +176,7 @@ describe('DashboardShared', () => {
     });
     const wrapper = mount(DashboardShared);
     await flushPromises();
+    // The folder table is sorted by its own headings: no sort pill over it.
     expect(wrapper.find('[data-testid="sort-pill"]').exists()).toBe(false);
     const nodes = treeViews[treeViews.length - 1]!.nodes;
     expect(nodes.map((n: any) => [n.name, n.isBranch])).toEqual([['Анна', true], ['Борис', true]]);
@@ -204,6 +206,8 @@ describe('DashboardShared', () => {
   });
 
   it('shows resolved A->Z sort direction pill and removable active filter chips', async () => {
+    // Space chips are opt-in in «Отображать».
+    localStorage.setItem('qspace:sharedView', JSON.stringify({ badges: ['owner', 'album'] }));
     incomingMock.mockResolvedValue({
       items: [
         item('a', { albums: [{ id: 'z', name: 'Зима' }, { id: 'b', name: 'Берег' }] }),
@@ -225,6 +229,28 @@ describe('DashboardShared', () => {
     expect(wrapper.findAll('[data-shared-filter-chip]').length).toBe(1);
     await wrapper.get('[data-shared-filter-chip]').trigger('click');
     expect(wrapper.find('[data-shared-active-filters]').exists()).toBe(false);
+  });
+
+  it('says on a tile who it is from, and why instead when it is shut', async () => {
+    incomingMock.mockResolvedValue({ items: [item('a'), item('x', { status: 'expired' })], total: 2, truncated: false });
+    const wrapper = mount(DashboardShared);
+    await flushPromises();
+    const meta = (key: string) => wrapper.get(`[data-shared-item="${key}"] [data-tile-meta]`).text();
+    expect(meta('a')).toContain('Анна');
+    expect(meta('x')).not.toContain('Анна');
+    expect(wrapper.get('[data-shared-item="x"]').classes()).toContain('is-unavailable');
+  });
+
+  it('keeps «Убрать» on a shut tile in the «Папки» view', async () => {
+    setSpacesLayout('tree');
+    incomingMock.mockResolvedValue({ items: [item('x', { status: 'revoked' })], total: 1, truncated: false });
+    const wrapper = mount(DashboardShared);
+    await flushPromises();
+    await wrapper.get('[data-tree-node="owner:o1"]').trigger('dblclick');
+    await flushPromises();
+    await wrapper.get('[data-shared-remove]').trigger('click');
+    await flushPromises();
+    expect(removeMock).toHaveBeenCalledWith('m-x');
   });
 
   describe('single filter button: search-bar facets', () => {

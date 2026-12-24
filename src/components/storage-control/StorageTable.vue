@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
-import { Cloud, Folder, House, Images, Laptop, Server, Smartphone } from '@lucide/vue';
+import { Cloud, Folder, House, Laptop, Server, Smartphone } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import { useI18n } from '../../composables/useI18n';
 import { HUB_PLACE_ID, type StorageRow } from '../../storage-control/model';
 import type { StoragePlace, StorageQuota } from '../../storage-control/useStorageControl';
@@ -160,7 +161,7 @@ deviceButton: (placeId: string) =>
 
       <div v-for="row in rows" :key="row.id" class="r" :class="{ empty: row.files === 0 }" role="row" :data-row="row.id" :data-empty="row.files === 0 ? 'true' : undefined">
         <div class="c name" role="rowheader">
-          <component :is="row.kind === 'album' ? Images : Folder" :size="18" aria-hidden="true" class="ico" />
+          <component :is="row.kind === 'album' ? SpaceIcon : Folder" :size="18" aria-hidden="true" class="ico" />
           <span class="nm" tabindex="-1" :data-row-name="row.id">
             <b>{{ rowName(row) }}</b>
             <small>

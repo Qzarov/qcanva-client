@@ -5,7 +5,7 @@ import path from 'node:path';
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, nextTick } from 'vue';
-import { FILE_INFO_DELAY_MS, hideFileInfo, vFileInfo } from './fileInfo';
+import { FILE_INFO_DELAY_MS, FILE_INFO_GRACE_MS, hideFileInfo, vFileInfo } from './fileInfo';
 import { fileInfo } from '../dashboard/file-info';
 import { useI18n } from '../composables/useI18n';
 import DashboardFolderFiles from '../components/dashboard/DashboardFolderFiles.vue';
@@ -144,8 +144,25 @@ describe('v-file-info hover metadata card (#21)', () => {
     expect(panel!.textContent).toContain('PNG · image/png');
     expect(panel!.textContent).toContain('Изменён');
 
-    // Hides immediately on mouseleave
+    // Leaving gives time to reach the card; over it the card stays and a click copies a value
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     card.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }));
+    vi.advanceTimersByTime(FILE_INFO_GRACE_MS - 20);
+    dispatchPointer(panel!, 'pointerenter', 'mouse');
+    vi.advanceTimersByTime(FILE_INFO_GRACE_MS * 3);
+    expect(panel!.classList.contains('visible')).toBe(true);
+    panel!.querySelector<HTMLElement>('dd')!.click();
+    expect(writeText).toHaveBeenCalledWith(panel!.querySelector('dd')!.textContent);
+    Reflect.deleteProperty(navigator, 'clipboard');
+    dispatchPointer(panel!, 'pointerleave', 'mouse');
+    expect(panel!.classList.contains('visible')).toBe(false);
+
+    // Without reaching the card it hides after the grace time
+    dispatchPointer(card, 'pointerenter', 'mouse');
+    vi.advanceTimersByTime(FILE_INFO_DELAY_MS + 10);
+    card.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }));
+    vi.advanceTimersByTime(FILE_INFO_GRACE_MS + 10);
     expect(panel!.classList.contains('visible')).toBe(false);
 
     // Re-show and verify dragstart hides immediately
@@ -365,8 +382,55 @@ describe('v-file-info hover metadata card (#21)', () => {
     const css = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/14-dashboard-dialogs.css'), 'utf8');
     const rule = css.match(/\.ui-file-info\s*\{[^}]*\}/)?.[0] ?? '';
     expect(rule).toContain('position: fixed;');
-    expect(rule).toContain('pointer-events: none;');
+    expect(rule).not.toContain('pointer-events: none;');
     expect(rule).toContain('var(--ui-modal-surface');
     expect(rule).toContain('var(--ui-modal-border');
+  });
+});
+
+describe('the card waits for the pointer to rest', () => {
+  const Tiles = defineComponent({
+    directives: { fileInfo: vFileInfo },
+    template: `<div><article data-a v-file-info="{ title: 'A', rows: [] }">A</article><article data-b v-file-info="{ title: 'B', rows: [] }">B</article></div>`,
+  });
+  const move = (el: Element, x: number) => el.dispatchEvent(Object.assign(new Event('pointermove'), { clientX: x, clientY: 0, pointerType: 'mouse' }));
+  const enter = (el: Element) => el.dispatchEvent(new MouseEvent('mouseenter', { clientX: 0, clientY: 0 }));
+  const shown = () => document.body.querySelector('[data-file-info].visible')?.textContent ?? '';
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    hideFileInfo();
+    document.body.innerHTML = '';
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { cb(0); return 1; });
+  });
+  afterEach(() => {
+    hideFileInfo();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('never shows under a slowly moving mouse, shows after a second of rest, and makes the next tile wait too', () => {
+    const wrapper = mount(Tiles, { attachTo: document.body });
+    const [a, b] = [wrapper.get('[data-a]').element, wrapper.get('[data-b]').element];
+
+    enter(a);
+    for (let x = 3; x <= 60; x += 3) {
+      vi.advanceTimersByTime(300);
+      move(a, x);
+    }
+    expect(shown()).toBe('');
+
+    // A tremor of two pixels is rest.
+    vi.advanceTimersByTime(FILE_INFO_DELAY_MS / 2);
+    move(a, 61);
+    vi.advanceTimersByTime(FILE_INFO_DELAY_MS / 2 + 10);
+    expect(shown()).toContain('A');
+
+    a.dispatchEvent(new MouseEvent('mouseleave'));
+    enter(b);
+    vi.advanceTimersByTime(FILE_INFO_DELAY_MS - 20);
+    expect(shown()).toBe('');
+    vi.advanceTimersByTime(30);
+    expect(shown()).toContain('B');
   });
 });

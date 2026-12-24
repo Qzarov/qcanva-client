@@ -26,7 +26,7 @@
       <div v-else-if="item.kind === 'text-document' || isMarkdownItem(item)" class="drive-card-doc-mock" aria-hidden="true"><div class="doc-line l-head"></div><div class="doc-line l1"></div><div class="doc-line l2"></div><div class="doc-line l3"></div><span class="drive-ext-badge drive-ext-badge-doc">{{ item.kind === 'text-document' ? 'MD' : (getFileExtension(item.name) === 'FILE' ? 'MD' : getFileExtension(item.name)) }}</span></div>
       <div v-else-if="item.kind === 'html-document'" class="drive-card-html-mock" aria-hidden="true"><Code :size="32" aria-hidden="true" /></div>
       <div v-else-if="item.kind === 'board' || item.kind === 'sheet' || item.kind === 'wishlist'" class="drive-card-board-mock" aria-hidden="true"><div class="board-col"><div class="board-card"></div></div><div class="board-col"><div class="board-card"></div><div class="board-card"></div></div></div>
-      <FormatPreview v-else-if="formatPreviews && item.kind === 'file' && !hasCardPicture(item)" :name="item.name" />
+      <FormatPreview v-else-if="item.kind === 'file'" :name="item.name" />
       <div v-else-if="isMediaItem(item)" class="drive-card-file-mock" aria-hidden="true"><Video v-if="isVideoItem(item)" :size="38" class="drive-media-icon" /><Image v-else :size="38" class="drive-media-icon" /></div>
       <div v-else class="drive-card-file-mock" aria-hidden="true"><File :size="36" aria-hidden="true" /><span class="drive-ext-badge drive-ext-badge-preview">{{ getFileExtension(item.name) }}</span></div>
       <span v-if="activeThumbUrl && isVideoItem(item)" class="drive-thumb-play" aria-hidden="true"><Play :size="14" /></span>
@@ -71,10 +71,9 @@ import ResourceIcon from './ResourceIcon.vue';
 import DriveItemActionsMenu from './DriveItemActionsMenu.vue';
 import { formatFileSize, getFileExtension, type DriveItem } from '../api/drive';
 import FormatPreview from './dashboard/FormatPreview.vue';
-import { displayFileName, hasCardPicture, isMarkdownFile } from '../dashboard/thumb-kinds';
+import { displayFileName, isMarkdownFile } from '../dashboard/thumb-kinds';
 import { useI18n } from '../composables/useI18n';
 
-const formatPreviews = import.meta.env.VITE_QSPACE_FORMAT_PREVIEWS_ENABLED === '1';
 const props = defineProps<{
   item: DriveItem;
   menuActive: boolean;

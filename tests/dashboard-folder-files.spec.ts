@@ -50,7 +50,7 @@ async function openFolderWithPictures(page: Page) {
   });
   await page.route('http://localhost:3001/api/test-thumb/**', (route) => route.fulfill({ status: 200, contentType: 'image/webp', body: PNG }));
   await openDashboardFolder(page, 'folder-a');
-  await expect(page.locator('[data-folder-file="f-clip"] [data-folder-file-preview]')).toHaveAttribute('src', /test-thumb\/f-clip/);
+  await expect(page.locator('[data-folder-file="f-clip"] [data-tile-preview]')).toHaveAttribute('src', /test-thumb\/f-clip/);
   return server;
 }
 
@@ -64,7 +64,7 @@ test.describe('a folder\'s files', () => {
   test('come after the documents as the same cards, newest first, pictures with a preview', async ({ page }) => {
     const { linkRequests } = await openFolder(page);
     await expect(files(page)).toHaveCount(6);
-    expect(await page.locator('[data-folder-file] .folder-file-name').allInnerTexts())
+    expect(await page.locator('[data-folder-file] .q-tile-text').allInnerTexts())
       .toEqual(['Море.jpg', 'Отпуск.mp4', 'Кот на окне.png', 'Договор аренды.pdf', 'Панорама.png', 'backup-2026-10.zip']);
     // The same glass card as a document, in the same grid, after it.
     await expect(files(page).first()).toHaveClass(/canvas-card/);
@@ -73,35 +73,26 @@ test.describe('a folder\'s files', () => {
     const doc = (await grid.getByText('План поездки').boundingBox())!;
     const firstFile = (await files(page).first().boundingBox())!;
     expect(firstFile.y > doc.y || firstFile.x > doc.x).toBe(true);
-    // Pictures under the limit get a preview inside the card; the rest an icon.
+    // Pictures under the limit fill their tile; the rest keep a drawn page or the kind's icon.
     for (const id of ['f-sea', 'f-cat']) {
-      await expect(page.locator(`[data-folder-file="${id}"] .folder-file-thumb`)).toBeVisible();
+      const picture = page.locator(`[data-folder-file="${id}"] [data-tile-preview]`);
+      await expect(picture).toBeVisible();
       const card = (await page.locator(`[data-folder-file="${id}"]`).boundingBox())!;
-      const thumb = (await page.locator(`[data-folder-file="${id}"] .folder-file-thumb`).boundingBox())!;
-      expect(thumb.x).toBeGreaterThan(card.x);
-      expect(thumb.x + thumb.width).toBeLessThanOrEqual(card.x + card.width);
+      const thumb = (await picture.boundingBox())!;
+      expect(Math.abs(thumb.width - card.width)).toBeLessThan(card.width * 0.05);
+      expect(Math.abs(thumb.height - card.height)).toBeLessThan(card.height * 0.05);
     }
     await expect.poll(() => page.locator('[data-folder-file="f-sea"] img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(2);
-    // A picture or video without its picture keeps the square: its extension in a loop, a line figure.
-    for (const [id, ext] of [['f-huge', 'png'], ['f-clip', 'mp4']] as const) {
+    // Every file without its picture is the same page in the colour of its kind, with the extension.
+    for (const [id, ext] of [['f-huge', 'PNG'], ['f-clip', 'MP4'], ['f-pdf', 'PDF'], ['f-zip', 'ZIP']] as const) {
       await expect(page.locator(`[data-folder-file="${id}"] img`)).toHaveCount(0);
-      const placeholder = page.locator(`[data-folder-file="${id}"] .folder-file-thumb.is-empty [data-file-placeholder]`);
-      await expect(placeholder.locator('[data-file-placeholder-text]')).toHaveText(ext);
-      await expect(placeholder.locator('[data-file-placeholder-figure]')).toBeVisible();
+      await expect(page.locator(`[data-folder-file="${id}"] [data-file-placeholder-text]`)).toHaveText(ext);
     }
-    // A PDF gets a picture too (its first page, from the hub); until then the drawn one.
-    await expect(page.locator('[data-folder-file="f-pdf"] .folder-file-thumb [data-file-placeholder-text]')).toHaveText('pdf');
-    // Anything else: no square, the kind's icon, the type and when on one line - no size.
-    await expect(page.locator('[data-folder-file="f-zip"] .folder-file-thumb')).toHaveCount(0);
-    await expect(page.locator('[data-folder-file="f-zip"] .folder-file-kind svg')).toBeVisible();
     expect(new Set(linkRequests)).toEqual(new Set(['f-sea', 'f-cat']));
-    const zipMeta = page.locator('[data-folder-file="f-zip"] .folder-file-meta');
-    await expect(zipMeta.locator('.folder-file-ext')).toHaveText('ZIP');
+    const zipMeta = page.locator('[data-folder-file="f-zip"] [data-tile-meta]');
+    await expect(zipMeta).not.toContainText('ZIP');
     await expect(zipMeta).not.toContainText('KB');
     await expect(zipMeta).not.toContainText('MB');
-    const [ext, date] = [await zipMeta.locator('.folder-file-ext').boundingBox(), await zipMeta.locator('[data-file-date]').boundingBox()];
-    expect(Math.abs(ext!.y + ext!.height / 2 - (date!.y + date!.height / 2))).toBeLessThan(4);
-    expect(date!.x).toBeGreaterThan(ext!.x + ext!.width);
     await expect(page.locator('.folder-manager-count')).toContainText('/ 6 files');
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/folder-grid.png` });
   });
@@ -109,12 +100,12 @@ test.describe('a folder\'s files', () => {
   test('a photo or video card shows when, not how big; hovering a file tells its name, size, type and dates', async ({ page }) => {
     await openFolder(page);
     const sea = page.locator('[data-folder-file="f-sea"]');
-    // Media: the date with the time where the size was.
-    await expect(sea.locator('.folder-file-meta')).not.toContainText('MB');
-    await expect(sea.locator('[data-file-date]')).toHaveText(/\d{1,2}:\d{2}/);
-    await expect(page.locator('[data-folder-file="f-clip"] .folder-file-meta')).not.toContainText('MB');
+    // Media: a short date; the exact time is in the hover card.
+    await expect(sea.locator('[data-tile-meta]')).not.toContainText('MB');
+    await expect(sea.locator('[data-file-date]')).not.toHaveText(/\d{1,2}:\d{2}/);
+    await expect(page.locator('[data-folder-file="f-clip"] [data-tile-meta]')).not.toContainText('MB');
     // Nor anything else: the size is in the hover panel.
-    await expect(page.locator('[data-folder-file="f-zip"] .folder-file-meta')).not.toContainText('KB');
+    await expect(page.locator('[data-folder-file="f-zip"] [data-tile-meta]')).not.toContainText('KB');
 
     await page.locator('[data-folder-file="f-pdf"]').hover();
     const info = page.locator('[data-file-info]');
@@ -149,12 +140,12 @@ test.describe('a folder\'s files', () => {
 
     // A video: a frame, with a play mark.
     const clip = page.locator('[data-folder-file="f-clip"]');
-    await expect(clip.locator('[data-folder-file-preview]')).toHaveAttribute('src', /test-thumb\/f-clip/);
-    await expect(clip.locator('[data-folder-file-play]')).toBeVisible();
+    await expect(clip.locator('[data-tile-preview]')).toHaveAttribute('src', /test-thumb\/f-clip/);
+    await expect(clip.locator('.q-tile-play')).toBeVisible();
     // A 40 MB picture, too big to load as it is: the small one.
-    await expect(page.locator('[data-folder-file="f-huge"] [data-folder-file-preview]')).toHaveAttribute('src', /test-thumb\/f-huge/);
+    await expect(page.locator('[data-folder-file="f-huge"] [data-tile-preview]')).toHaveAttribute('src', /test-thumb\/f-huge/);
     // Still being made: the original meanwhile, then the card picture.
-    await expect(page.locator('[data-folder-file="f-cat"] [data-folder-file-preview]')).toHaveAttribute('src', /test-thumb\/f-cat/, { timeout: 10000 });
+    await expect(page.locator('[data-folder-file="f-cat"] [data-tile-preview]')).toHaveAttribute('src', /test-thumb\/f-cat/, { timeout: 10000 });
     // Asked in batches, for pictures, videos and documents the hub draws - not for a zip.
     expect(asked.flat()).toContain('f-pdf');
     expect(asked.flat()).not.toContain('f-zip');
@@ -311,12 +302,12 @@ test.describe('a folder\'s files', () => {
   test('list view: one row per file, the preview on the left', async ({ page }) => {
     await openFolder(page, { list: true });
     await expect(files(page)).toHaveCount(6);
-    await expect(page.locator('[data-folder-file="f-sea"] .folder-file-thumb')).toBeVisible();
+    await expect(page.locator('[data-folder-file="f-sea"] [data-tile-preview]')).toBeVisible();
     for (const height of await files(page).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height))) {
       expect(height).toBeLessThan(64);
     }
     const row = (await page.locator('[data-folder-file="f-sea"]').boundingBox())!;
-    const thumb = (await page.locator('[data-folder-file="f-sea"] .folder-file-thumb').boundingBox())!;
+    const thumb = (await page.locator('[data-folder-file="f-sea"] [data-tile-preview]').boundingBox())!;
     expect(thumb.width).toBeLessThanOrEqual(33);
     expect(thumb.x - row.x).toBeLessThan(24);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/folder-list.png` });
@@ -357,7 +348,7 @@ test.describe('folder counts', () => {
     await page.locator('[data-filter-reset]').click();
     // A subfolder that holds only files is not "Empty".
     await openDashboardFolder(page, 'folder-a');
-    await expect(page.locator('.subfolder-card', { hasText: 'Фото' }).locator('.subfolder-card-count')).toHaveText('2');
+    await expect(page.locator('.subfolder-card', { hasText: 'Фото' }).locator('[data-tile-meta]')).toContainText('2 ');
   });
 });
 
@@ -402,7 +393,7 @@ test.describe('filters and sort', () => {
     await expect(page.locator('[data-sort-menu]')).toBeVisible();
     await page.locator('[data-sort-option="title-asc"]').click();
     await expect(page.locator('[data-sort-menu]')).toHaveCount(0);
-    await expect.poll(() => page.locator('[data-folder-file] .folder-file-name').allInnerTexts())
+    await expect.poll(() => page.locator('[data-folder-file] .q-tile-text').allInnerTexts())
       .toEqual(['backup-2026-10.zip', 'Договор аренды.pdf', 'Кот на окне.png', 'Море.jpg', 'Отпуск.mp4', 'Панорама.png']);
   });
 
@@ -440,7 +431,7 @@ test.describe('filters and sort', () => {
   test('on a phone the files fit two columns, names readable beside a preview', async ({ page }) => {
     await openFolder(page, { width: 390 });
     await expect(files(page)).toHaveCount(6);
-    await expect(page.locator('[data-folder-file="f-sea"] .folder-file-thumb')).toBeVisible();
+    await expect(page.locator('[data-folder-file="f-sea"] [data-tile-preview]')).toBeVisible();
     // The layout at rest: the folder slides in, so wait for that to finish.
     await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running'));
     const boxes = await files(page).evaluateAll((els) => els.map((el) => el.getBoundingClientRect()).map((r) => ({ left: r.left, right: r.right })));
@@ -449,7 +440,7 @@ test.describe('filters and sort', () => {
       expect(box.right).toBeLessThanOrEqual(390);
     }
     expect(new Set(boxes.map((box) => Math.round(box.left))).size).toBe(2);
-    const name = page.locator('[data-folder-file="f-sea"] .folder-file-name');
+    const name = page.locator('[data-folder-file="f-sea"] .q-tile-text');
     expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/phone-folder.png`, fullPage: true });
   });

@@ -24,7 +24,7 @@ export interface FeedMenuState<T> {
 }
 
 /**
- * Selection and the right-click menu of a feed («Опубликованные», «Доступные мне»),
+ * Selection and the right-click menu of a feed («Spaces», «Доступные мне»),
  * with the same pointer rules as ordinary storage tiles.
  */
 export function useFeedSelection<T = unknown>(options: FeedSelectionOptions) {
@@ -85,6 +85,7 @@ export function useFeedSelection<T = unknown>(options: FeedSelectionOptions) {
    * floating bar is pulsed instead.
    */
   function openMenu(event: MouseEvent, key: string | null, target: T): void {
+    if (longPress.ownsContextMenu(event)) return;
     if (key) {
       if (selection.value.includes(key) && selection.value.length > 1) {
         menu.open = false;
@@ -97,7 +98,7 @@ export function useFeedSelection<T = unknown>(options: FeedSelectionOptions) {
       }
     }
     let { clientX: x, clientY: y } = event;
-    const trigger = (event.target as HTMLElement | null)?.closest?.('.card-manage');
+    const trigger = (event.target as HTMLElement | null)?.closest?.('.card-manage, [data-menu-trigger]');
     if (trigger) {
       const rect = trigger.getBoundingClientRect();
       if (rect.width || rect.height) { x = Math.round(rect.right); y = Math.round(rect.bottom + 4); }

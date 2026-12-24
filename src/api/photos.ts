@@ -9,7 +9,8 @@ import {
   uploadClientThumbnail,
 } from './clientMediaUpload';
 
-export type SortKey = 'date' | 'folder' | 'album' | 'size';
+/** `owner` is grouped on the client: the hub does not know the key and must never get it. */
+export type SortKey = 'date' | 'folder' | 'album' | 'size' | 'owner';
 export type FolderAlbumSubKey = 'name' | 'size' | 'created' | 'added';
 export type DateSubKey = 'taken' | 'uploaded' | 'modified';
 export type SubKey = FolderAlbumSubKey | DateSubKey;
@@ -48,6 +49,8 @@ export type FeedGroup = {
   count: number;
   folder?: FeedGroupFolder;
   album?: FeedGroupAlbum;
+  /** Client-side grouping by owner only. */
+  owner?: { name: string; me: boolean };
   subs?: FeedGroup[];
   segments?: FeedGroupSegment[];
 };

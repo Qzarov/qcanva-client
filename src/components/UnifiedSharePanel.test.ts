@@ -605,6 +605,33 @@ describe('UnifiedSharePanel', () => {
     }
   });
 
+  it('opens on the people when asked to, with their list unfolded', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query.includes('759px'),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })));
+    try {
+      getStateMock.mockResolvedValue({
+        targetType: 'space',
+        targetId: 's-1',
+        title: 'Сплав',
+        link: null,
+        grants: [{ id: 'g-1', userId: 'u-2', email: 'anna@example.com', name: 'Анна', role: 'viewer' }],
+        capabilities: { canEditLink: true, canListInPublic: false, canCustomSlug: false, canNativeYandex: false, canSaveAsAlbum: false, grantRoles: ['viewer', 'editor'] },
+      });
+      const w = mountPanel({ open: true, targetType: 'space', targetId: 's-1', title: 'Сплав', startWith: 'people' });
+      await flushPromises();
+      expect(w.get('[data-testid="usp-tab-email"]').attributes('aria-selected')).toBe('true');
+      expect(w.get('[data-testid="usp-grants-disclosure"]').attributes('aria-expanded')).toBe('true');
+      expect(w.get('[data-testid="usp-grants-section"]').text()).toContain('anna@example.com');
+      w.unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('mobile Accounts tab: renders top compose row with inline role + circular [→] button, collapses invited list by default, adapts to visualViewport keyboard, and invites end-to-end', async () => {
     vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
       matches: query.includes('759px'),

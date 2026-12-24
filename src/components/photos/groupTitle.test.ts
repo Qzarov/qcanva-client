@@ -122,3 +122,12 @@ describe('groupTitle', () => {
     expect(formatDuration(null)).toBe('');
   });
 });
+
+describe('groupTitle · owner', () => {
+  it('calls the viewer «Вы», others by name, and groups an item by its owner', () => {
+    expect(groupTitle('owner', { key: 'me', owner: { name: '', me: true } }, 'month', 'ru').title).toBe('Вы');
+    expect(groupTitle('owner', { key: 'u2', owner: { name: 'Аня', me: false } }, 'month', 'ru').title).toBe('Аня');
+    const theirs = { owner: { key: 'u2', name: 'Аня', me: false } } as unknown as FeedItem;
+    expect(groupKeysForItem(theirs, 'owner', 'month')).toEqual(['u2']);
+  });
+});

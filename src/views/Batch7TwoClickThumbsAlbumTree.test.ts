@@ -218,27 +218,27 @@ describe('Batch 7 — Unified Media Thumbnails (Item 2)', () => {
     expect(renditionUrl).not.toHaveBeenCalledWith('c'.repeat(64), 'thumbnail');
 
     const imgCard = wrapper.get('[data-folder-file="img-1"]');
-    expect(imgCard.get('[data-folder-file-preview]').attributes('src')).toContain(`/api/media/${HEX_HASH_1}/rendition?size=thumbnail`);
+    expect(imgCard.get('[data-tile-preview]').attributes('src')).toContain(`/api/media/${HEX_HASH_1}/rendition?size=thumbnail`);
 
     // Unindexed photo with status:'none' must NEVER download the raw original
     expect(driveApi.getDownloadLink).not.toHaveBeenCalled();
-    expect(wrapper.get('[data-folder-file="img-unindexed"] .folder-file-thumb').classes()).toContain('is-pictureless');
+    expect(wrapper.get('[data-folder-file="img-unindexed"]').classes()).toContain('is-pictureless');
 
     // PDF uses getThumbLinks
     expect(wrapper.get('[data-folder-file="pdf-1"] [data-folder-file-preview]').attributes('src')).toContain('/api/drive/thumbs/pdf-1.webp');
 
     // Video rendition 1st @error invalidates token and retries once via renditionUrl; 2nd @error falls back to driveApi.getThumbLinks([vid-1])
-    const vidPreview = wrapper.get('[data-folder-file="vid-1"] [data-folder-file-preview]');
+    const vidPreview = wrapper.get('[data-folder-file="vid-1"] [data-tile-preview]');
     await vidPreview.trigger('error');
     await flushPromises();
     expect(invalidateRenditionToken).toHaveBeenCalledWith(HEX_HASH_2);
     expect(driveApi.getThumbLinks).not.toHaveBeenCalledWith(['vid-1']);
 
-    await wrapper.get('[data-folder-file="vid-1"] [data-folder-file-preview]').trigger('error');
+    await wrapper.get('[data-folder-file="vid-1"] [data-tile-preview]').trigger('error');
     vi.advanceTimersByTime(50);
     await flushPromises();
     expect(driveApi.getThumbLinks).toHaveBeenCalledWith(['vid-1']);
-    expect(wrapper.get('[data-folder-file="vid-1"] [data-folder-file-preview]').attributes('src')).toContain('/api/drive/thumbs/vid-1.webp');
+    expect(wrapper.get('[data-folder-file="vid-1"] [data-tile-preview]').attributes('src')).toContain('/api/drive/thumbs/vid-1.webp');
     expect(driveApi.getDownloadLink).not.toHaveBeenCalled();
   });
 
@@ -288,7 +288,7 @@ describe('Batch 7 — Unified Media Thumbnails (Item 2)', () => {
 
     expect(renditionUrl).toHaveBeenCalledWith(HEX_HASH_1, 'thumbnail');
     expect(driveApi.getThumbLinks).not.toHaveBeenCalled();
-    const img = wrapper.get('[data-space-preview]');
+    const img = wrapper.get('[data-space-item] [data-tile-preview]');
     expect(img.attributes('src')).toContain(`/api/media/${HEX_HASH_1}/rendition?size=thumbnail`);
 
     // On 1st image error, invalidates token and retries once; on 2nd error, falls back to getThumbLinks
@@ -297,10 +297,10 @@ describe('Batch 7 — Unified Media Thumbnails (Item 2)', () => {
     expect(invalidateRenditionToken).toHaveBeenCalledWith(HEX_HASH_1);
     expect(driveApi.getThumbLinks).not.toHaveBeenCalled();
 
-    await wrapper.get('[data-space-preview]').trigger('error');
+    await wrapper.get('[data-space-item] [data-tile-preview]').trigger('error');
     await flushPromises();
     expect(driveApi.getThumbLinks).toHaveBeenCalledWith(['f-img']);
-    expect(wrapper.get('[data-space-preview]').attributes('src')).toContain('/api/drive/thumbs/f-img.webp');
+    expect(wrapper.get('[data-space-item] [data-tile-preview]').attributes('src')).toContain('/api/drive/thumbs/f-img.webp');
     expect(driveApi.getDownloadLink).not.toHaveBeenCalled();
   });
 });
@@ -337,7 +337,7 @@ describe('Batch 7 — Two-Click Open Across Files Workspace (Item 3)', () => {
     expect(wrapper.emitted('select')).toHaveLength(1);
 
     // Double-click on title opens instead of renaming
-    await wrapper.get('.card-title').trigger('dblclick');
+    await wrapper.get('.q-tile-name').trigger('dblclick');
     expect(wrapper.emitted('rename')).toBeUndefined();
     expect(wrapper.emitted('open')).toHaveLength(1);
 

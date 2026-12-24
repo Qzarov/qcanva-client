@@ -84,6 +84,21 @@ describe('DashboardYandexDisk', () => {
     });
   });
 
+  it('leaves uploading and adding to the dashboard «+»: the bar gets only the account', async () => {
+    const slot = document.createElement('div');
+    document.body.appendChild(slot);
+    const wrapper = mount(DashboardYandexDisk, { attachTo: document.body, props: { path: '/', viewMode: 'grid', selectedKeys: [], hideViewToggle: true, actionsTo: slot } });
+    await flushPromises();
+    expect(slot.querySelectorAll('button')).toHaveLength(1);
+    expect(slot.querySelector('[data-yandex-account-trigger]')).not.toBeNull();
+    expect(wrapper.find('[data-yandex-upload-btn], [data-yandex-add]').exists()).toBe(false);
+    (slot.querySelector('[data-yandex-account-trigger]') as HTMLButtonElement).click();
+    await flushPromises();
+    expect(slot.querySelector('[data-yandex-disconnect]')).not.toBeNull();
+    wrapper.unmount();
+    slot.remove();
+  });
+
   it('omits .card-select, removes top-right folder ⋯ (#4), and opens unified ExplorerContextMenu on ПКМ and single-card ⋯ (#2, #3)', async () => {
     const wrapper = mount(DashboardYandexDisk, {
       attachTo: document.body,
@@ -103,7 +118,7 @@ describe('DashboardYandexDisk', () => {
 
     // No .card-select or [data-select-box] anywhere in Yandex Disk cards
     expect(wrapper.find('.card-select, [data-select-box]').exists()).toBe(false);
-    expect(wrapper.find('.folder-file-kind').exists()).toBe(true);
+    expect(wrapper.find('[data-yandex-file] .q-tile-body').exists()).toBe(true);
 
     // #2: clicking ⋯ on a single card opens the EXACT same ExplorerContextMenu as ПКМ (no .card-menu)
     await wrapper.get('[data-yandex-file-menu="/report.pdf"]').trigger('click');
@@ -188,7 +203,7 @@ describe('DashboardYandexDisk', () => {
     expect(wrapper.find('[data-row-menu-btn="yandex:/report.pdf"]').exists()).toBe(false);
   });
 
-  it('provides a dedicated Upload button in header and targets right-clicked subfolder on Create -> Upload files', async () => {
+  it('has no upload button of its own and targets the right-clicked subfolder on Create -> Upload files', async () => {
     const wrapper = mount(DashboardYandexDisk, {
       attachTo: document.body,
       props: {
@@ -202,10 +217,8 @@ describe('DashboardYandexDisk', () => {
     const inputEl = wrapper.get('[data-yandex-file-input]').element as HTMLInputElement;
     const clickSpy = vi.spyOn(inputEl, 'click').mockImplementation(() => {});
 
-    // 1. Dedicated header upload button triggers file picker targeting current path '/'
-    const uploadBtn = wrapper.get('[data-yandex-upload-btn]');
-    expect(uploadBtn.text()).toContain('Upload');
-    await uploadBtn.trigger('click');
+    // 1. The dashboard «+» asks for files through pickFiles(): the current path '/'
+    (wrapper.vm as unknown as { pickFiles: () => void }).pickFiles();
     expect(clickSpy).toHaveBeenCalledTimes(1);
 
     const rootFile = new File(['hello'], 'clip.mp4', { type: 'video/mp4' });
@@ -229,8 +242,8 @@ describe('DashboardYandexDisk', () => {
     await wrapper.get('[data-yandex-file-input]').trigger('change');
     expect(wrapper.emitted('upload')?.[1]).toEqual([[subFile], '/Docs']);
 
-    // 3. Subsequent header Upload button click resets back to current path '/'
-    await uploadBtn.trigger('click');
+    // 3. The next pick is back at the current path '/'
+    (wrapper.vm as unknown as { pickFiles: () => void }).pickFiles();
     const backRootFile = new File(['back'], 'root.txt', { type: 'text/plain' });
     Object.defineProperty(inputEl, 'files', { value: [backRootFile], configurable: true });
     await wrapper.get('[data-yandex-file-input]').trigger('change');

@@ -3,14 +3,16 @@
  * hover, its full name and metadata (size, type, dates) in a floating card.
  *
  * Desktop pointer only: suppressed on touch (`pointerType === 'touch'` or
- * coarse-only touch screens). Appears after a short hover delay (~260ms) so
- * quick cursor sweeps never flicker, and hides immediately on leave, press,
- * dragstart, contextmenu, scroll, Escape, or window blur. Rendered as a single
- * fixed-position card appended to <body> so it is never clipped by card
- * overflow, with `pointer-events: none` so it never intercepts clicks.
+ * coarse-only touch screens). Appears only after the pointer has rested on the
+ * tile for about a second (`whenPointerRests`), so a moving cursor never raises it, and hides on press, dragstart,
+ * contextmenu, scroll, Escape, or window blur. Leaving the tile gives a moment
+ * to reach the card: its text can be selected, and a click on a value copies
+ * it. Rendered as a single fixed-position card appended to <body> so it is
+ * never clipped by card overflow.
  */
 
 import type { Directive } from 'vue';
+import { useI18n } from '../composables/useI18n';
 import { isPointerAllowedForElement, type PointerLikeEvent } from '../ui/topLayerGuard';
 
 export type FileInfo = {
@@ -19,21 +21,87 @@ export type FileInfo = {
   rows: Array<[string, string | null | undefined]>;
 };
 
-export const FILE_INFO_DELAY_MS = 260;
-const GAP = 8;
+/** How long the pointer has to lie still on a tile before its card shows. */
+export const FILE_INFO_DELAY_MS = 950;
+/** A hand's tremor; a farther move starts the wait over. */
+export const FILE_INFO_STILL_PX = 2;
+/** Time to cross from the tile to its card. */
+export const FILE_INFO_GRACE_MS = 220;
+const GAP = 4;
 const VIEWPORT_MARGIN = 8;
 
 type ElementState = {
   info: FileInfo | null;
-  timer: ReturnType<typeof setTimeout> | null;
+  /** Stops the wait for the pointer to come to rest. */
+  wait: (() => void) | null;
   cleanup: () => void;
 };
 
+type PointerAt = { clientX: number; clientY: number };
+
+/**
+ * Calls `fire` once the pointer has rested on `el` for the delay: every move farther than a tremor
+ * starts over, so a slowly travelling mouse never gets a card. Returns the way to call it off.
+ */
+export function whenPointerRests(el: Element, from: Partial<PointerAt> | undefined, fire: (at: PointerAt) => void): () => void {
+  let at: PointerAt = { clientX: from?.clientX ?? 0, clientY: from?.clientY ?? 0 };
+  let timer: ReturnType<typeof setTimeout>;
+  const stop = () => {
+    clearTimeout(timer);
+    el.removeEventListener('pointermove', onMove);
+  };
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { stop(); fire(at); }, FILE_INFO_DELAY_MS);
+  };
+  const onMove = (event: Event) => {
+    const { clientX, clientY, pointerType } = event as PointerEvent;
+    if (pointerType === 'touch' || !isPointerAllowedForElement(el, event as PointerEvent)) return;
+    if (Math.hypot(clientX - at.clientX, clientY - at.clientY) <= FILE_INFO_STILL_PX) return;
+    at = { clientX, clientY };
+    arm();
+  };
+  el.addEventListener('pointermove', onMove);
+  arm();
+  return stop;
+}
+
 const infos = new WeakMap<HTMLElement, ElementState>();
+/** What `v-file-info` was given for this element, without the empty rows. */
+export function fileInfoOf(el: Element): FileInfo | null {
+  const info = infos.get(el as HTMLElement)?.info;
+  return info ? { ...info, rows: info.rows.filter(([, value]) => Boolean(value)) } : null;
+}
+
+/** The same facts for a phone, which has no hover: its action sheet shows them above the actions. */
+export function fileInfoOfTile(selectKey: string): FileInfo | null {
+  for (const el of document.querySelectorAll<HTMLElement>('[data-select-key]')) {
+    const info = el.dataset.selectKey === selectKey ? fileInfoOf(el) : null;
+    if (info) return info;
+  }
+  return null;
+}
+
 let panel: HTMLDivElement | null = null;
 let owner: HTMLElement | null = null;
 let pendingOwner: HTMLElement | null = null;
 let globalListenersAttached = false;
+let graceTimer: ReturnType<typeof setTimeout> | null = null;
+
+function stopGrace() {
+  if (graceTimer) clearTimeout(graceTimer);
+  graceTimer = null;
+}
+
+/** Copies a value; the tick stands in its place for a moment. Selected text is left to the user. */
+export async function copyFact(el: HTMLElement): Promise<void> {
+  if (window.getSelection()?.toString()) return;
+  try {
+    await navigator.clipboard.writeText(el.dataset.copy ?? '');
+    el.dataset.copied = useI18n().t('copied');
+    setTimeout(() => { delete el.dataset.copied; }, 1200);
+  } catch { /* the text can still be selected */ }
+}
 
 function isCoarseOnlyDevice(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
@@ -51,6 +119,12 @@ function panelElement(): HTMLDivElement {
   panel.setAttribute('role', 'tooltip');
   panel.id = 'ui-file-info';
   panel.dataset.fileInfo = '';
+  panel.addEventListener('pointerenter', stopGrace);
+  panel.addEventListener('pointerleave', () => hideFileInfo());
+  panel.addEventListener('click', (event) => {
+    const value = (event.target as HTMLElement).closest<HTMLElement>('[data-copy]');
+    if (value) void copyFact(value);
+  });
   document.body.appendChild(panel);
   return panel;
 }
@@ -60,6 +134,8 @@ function render(box: HTMLDivElement, info: FileInfo) {
   const title = document.createElement('div');
   title.className = 'ui-file-info-title';
   title.textContent = info.title;
+  title.dataset.copy = info.title;
+  title.title = useI18n().t('fileInfoCopy');
   box.appendChild(title);
   const rows = info.rows.filter(([, value]) => Boolean(value));
   if (!rows.length) return;
@@ -70,6 +146,8 @@ function render(box: HTMLDivElement, info: FileInfo) {
     term.textContent = label;
     const detail = document.createElement('dd');
     detail.textContent = value!;
+    detail.dataset.copy = value!;
+    detail.title = useI18n().t('fileInfoCopy');
     list.append(term, detail);
   }
   box.appendChild(list);
@@ -122,6 +200,7 @@ function show(el: HTMLElement) {
   const state = infos.get(el);
   if (!state?.info) return;
   pendingOwner = null;
+  stopGrace();
   const box = panelElement();
   render(box, state.info);
   if (owner && owner !== el) {
@@ -144,12 +223,11 @@ function show(el: HTMLElement) {
 }
 
 export function hideFileInfo(el?: HTMLElement) {
+  if (!el || owner === el) stopGrace();
   if (el) {
     const state = infos.get(el);
-    if (state?.timer) {
-      clearTimeout(state.timer);
-      state.timer = null;
-    }
+    state?.wait?.();
+    if (state) state.wait = null;
     if (pendingOwner === el) pendingOwner = null;
     if (owner !== el) {
       if (!owner && !pendingOwner) detachGlobalListeners();
@@ -157,10 +235,8 @@ export function hideFileInfo(el?: HTMLElement) {
     }
   } else if (pendingOwner) {
     const pendingState = infos.get(pendingOwner);
-    if (pendingState?.timer) {
-      clearTimeout(pendingState.timer);
-      pendingState.timer = null;
-    }
+    pendingState?.wait?.();
+    if (pendingState) pendingState.wait = null;
     pendingOwner = null;
   }
   owner?.removeAttribute('aria-describedby');
@@ -171,42 +247,41 @@ export function hideFileInfo(el?: HTMLElement) {
 
 export const vFileInfo: Directive<HTMLElement, FileInfo | null> = {
   mounted(el, binding) {
+    // `.sheet`: the tile has a hover card of its own; the facts are for the phone's action sheet only.
+    const sheetOnly = Boolean(binding.modifiers?.sheet);
     const state: ElementState = {
       info: binding.value ?? null,
-      timer: null,
+      wait: null,
       cleanup: () => undefined,
     };
     infos.set(el, state);
 
     const clearTimer = () => {
-      if (state.timer) {
-        clearTimeout(state.timer);
-        state.timer = null;
-      }
+      state.wait?.();
+      state.wait = null;
       if (pendingOwner === el) pendingOwner = null;
     };
 
     const scheduleShow = (event?: PointerLikeEvent) => {
-      if (!state.info || isCoarseOnlyDevice()) return;
+      if (owner === el) stopGrace();
+      if (sheetOnly || !state.info || isCoarseOnlyDevice()) return;
       if (!isPointerAllowedForElement(el, event)) return;
       if (owner === el && panel?.classList.contains('visible')) return;
-      if (state.timer) return;
+      if (state.wait) return;
       if (pendingOwner && pendingOwner !== el) {
         const prev = infos.get(pendingOwner);
-        if (prev?.timer) {
-          clearTimeout(prev.timer);
-          prev.timer = null;
-        }
+        prev?.wait?.();
+        if (prev) prev.wait = null;
       }
       if (owner && owner !== el) {
         hideFileInfo(owner);
       }
       pendingOwner = el;
       attachGlobalListeners();
-      state.timer = setTimeout(() => {
-        state.timer = null;
+      state.wait = whenPointerRests(el, event as Partial<PointerAt> | undefined, () => {
+        state.wait = null;
         show(el);
-      }, FILE_INFO_DELAY_MS);
+      });
     };
 
     const onPointerEnter = (event: PointerEvent) => {
@@ -222,11 +297,20 @@ export const vFileInfo: Directive<HTMLElement, FileInfo | null> = {
       clearTimer();
       hideFileInfo(el);
     };
+    const onLeave = () => {
+      clearTimer();
+      if (owner !== el) {
+        hideFileInfo(el);
+        return;
+      }
+      stopGrace();
+      graceTimer = setTimeout(() => hideFileInfo(el), FILE_INFO_GRACE_MS);
+    };
 
     el.addEventListener('pointerenter', onPointerEnter);
     el.addEventListener('mouseenter', onMouseEnter);
-    el.addEventListener('pointerleave', onDismiss);
-    el.addEventListener('mouseleave', onDismiss);
+    el.addEventListener('pointerleave', onLeave);
+    el.addEventListener('mouseleave', onLeave);
     el.addEventListener('pointerdown', onDismiss);
     el.addEventListener('dragstart', onDismiss);
     el.addEventListener('contextmenu', onDismiss);
@@ -235,8 +319,8 @@ export const vFileInfo: Directive<HTMLElement, FileInfo | null> = {
       clearTimer();
       el.removeEventListener('pointerenter', onPointerEnter);
       el.removeEventListener('mouseenter', onMouseEnter);
-      el.removeEventListener('pointerleave', onDismiss);
-      el.removeEventListener('mouseleave', onDismiss);
+      el.removeEventListener('pointerleave', onLeave);
+      el.removeEventListener('mouseleave', onLeave);
       el.removeEventListener('pointerdown', onDismiss);
       el.removeEventListener('dragstart', onDismiss);
       el.removeEventListener('contextmenu', onDismiss);

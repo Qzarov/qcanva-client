@@ -35,3 +35,8 @@
     to { opacity: 1; translate: 0 0; }
   }
 }
+
+/* On a phone the action sheet and the selection bar share the bottom edge: the sheet goes first. */
+body:has(.explorer-ctx-menu.is-sheet) [data-floating-multiselect-bar] {
+  visibility: hidden;
+}

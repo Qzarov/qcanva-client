@@ -19,7 +19,6 @@ const DEFAULT_IGNORE_SELECTOR = [
   '.exp-row-more-btn',
   '.exp-row-menu-btn',
   '.album-pill',
-  '.space-overview-share-btn',
   '.dp-tile-check',
   '[data-select-box]',
   'input',

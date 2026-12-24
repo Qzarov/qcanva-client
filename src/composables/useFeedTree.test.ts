@@ -36,7 +36,7 @@ describe('useFeedTree', () => {
     expect(feed).toHaveBeenLastCalledWith('S', { sourceIds: undefined, limit: 200, offset: 200 });
     expect(nodes.map((n) => n.selectKey)).toEqual(['source:y1', 'source:q1', 'q:file:1', 'q:file:2']);
     expect(nodes.map((n) => n.isBranch)).toEqual([true, true, false, false]);
-    expect(nodes[1]!.raw).toEqual({ folderId: 'F', spaceId: 'S' });
+    expect(nodes[1]!.raw).toEqual({ folderId: 'F', spaceId: 'S', sourceId: 'q1' });
     expect(new Set(nodes.map((n) => n.key)).size).toBe(4);
   });
 

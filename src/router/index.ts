@@ -7,6 +7,7 @@ import { isPublicSectionEnabled } from '../navigation/publicSectionFlag';
 import { translateLegacyDashboardQuery } from '../navigation/resourceUrls';
 import { tabsEnabled } from '../tabs/flag';
 import { ensureTabsFor, showTab } from '../tabs/registry';
+import { readAppBack } from '../navigation/appBack';
 
 captureCallback();
 
@@ -155,6 +156,12 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/media/spaces/:albumKey',
+      name: 'media-space',
+      component: dashboardView,
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/trash',
       name: 'trash',
       component: dashboardView,
@@ -291,6 +298,7 @@ router.beforeEach((to) => {
 router.afterEach((to, _from, failure) => {
   if (failure) return;
   document.title = 'QCanva';
+  readAppBack();
   if (!tabsEnabled()) return;
   // Tab mode: the list of open tabs is per user and survives a restart; a
   // sign-in as someone else switches to their list.

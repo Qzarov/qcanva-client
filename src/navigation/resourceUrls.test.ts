@@ -15,6 +15,7 @@ import {
   clearHierarchicalDocCache,
   formatCompactShareUrl,
   lookupHierarchicalDoc,
+  buildMediaPath,
   parseExplorerPath,
   rememberHierarchicalDoc,
   resolveAlbumIdFromKey,
@@ -221,5 +222,17 @@ describe('resourceUrls hierarchical explorer URLs (T-051)', () => {
     expect(isPublicSectionEnabled()).toBe(false);
     vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     expect(isPublicSectionEnabled()).toBe(true);
+  });
+});
+
+describe('Media of a Space has an address of its own', () => {
+  const spaces = [{ id: '00000000-0000-4000-8000-000000000001', name: 'Семья' }];
+
+  it('builds /media/spaces/<name> and reads it back; the library stays /media', () => {
+    const path = buildMediaPath(spaces[0]!.id, spaces);
+    expect(decodeURIComponent(path)).toBe('/media/spaces/Семья');
+    expect(decodeURIComponent(parseExplorerPath(path)!.albumKey ?? '')).toBe('Семья');
+    expect(buildMediaPath(null, spaces)).toBe('/media');
+    expect(parseExplorerPath('/media')!.albumKey).toBeUndefined();
   });
 });

@@ -213,7 +213,7 @@ describe('macOS Photos Gallery (T-021)', () => {
     }
   });
 
-  it('GallerySidebar renders Фото with counts, ONE unified Spaces (spaces with mini covers + share), Q Space/Clouds hierarchy with auto-collapse & Group DnD', async () => {
+  it('GallerySidebar renders Фото with counts, ONE unified Spaces (spaces with mini covers and owner marks), Q Space/Clouds hierarchy with auto-collapse & Group DnD', async () => {
     const { default: GallerySidebar } = await import('./GallerySidebar.vue');
     wrapper = mount(GallerySidebar, {
       props: {
@@ -254,8 +254,8 @@ describe('macOS Photos Gallery (T-021)', () => {
     const albImg = wrapper.get('[data-gallery-album="sp-1"] .gs-cover img');
     expect(albImg.attributes('src')).toBe('blob:hash-cov-1');
 
-    await wrapper.get('[data-share-album="sp-1"]').trigger('click');
-    expect(wrapper.emitted('share-album')![0]).toEqual(['sp-1']);
+    // No button on the row: sharing is in its right-click menu.
+    expect(wrapper.find('[data-share-album="sp-1"]').exists()).toBe(false);
 
     // Real hierarchy: Q Space -> Доступные мне, Публичные, Домашняя; Clouds -> Yandex Disk, Telegram (soon)
     expect(wrapper.get('[data-gallery-tree-root="shared"]').text()).toContain('Доступные мне');

@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { SpaceFeedItem } from '../api/spaces';
 import {
+  compareSpaceFeed,
   groupSpaceFeed,
   resetSpaceFeedViewState,
   useSpaceFeedView,
@@ -22,6 +23,7 @@ const ctx: SpaceFeedContext = {
   labels: {
     week: 'На этой неделе', noDate: 'Без даты', direct: 'Отдельно', unknownPerson: 'Неизвестно', noSize: 'Без размера',
     sizes: { small: 'S', medium: 'M', large: 'L', huge: 'XL' },
+    folders: 'Папки',
     types: { canva: 'Холсты', document: 'Документы', book: 'Книги', image: 'Фото', video: 'Видео', audio: 'Аудио', other: 'Другое' },
   },
 };
@@ -62,4 +64,22 @@ describe('useSpaceFeedView', () => {
     expect(second.state.sort).toEqual(['size', 'name']);
     expect(second.dirOf('size')).toBe('asc');
   });
+});
+
+describe('compareSpaceFeed (inside one folder of the «Папки» view)', () => {
+  const small = item({ key: 'a', sourceId: 's1', size: 1 });
+  const big = item({ key: 'b', sourceId: 's2', size: 2 });
+  it('orders objects by the chosen keys; the source changes nothing', () => {
+    expect(compareSpaceFeed(small, big, { sort: ['source', 'size'], dirs: {} }, ctx)).toBeGreaterThan(0);
+    expect(compareSpaceFeed(small, big, { sort: ['source'], dirs: {} }, ctx)).toBe(0);
+  });
+});
+
+it('groups a folder of «Папки» with everything else: by date it has, by size none, by type «Папки»', () => {
+  const folder = item({ key: 'dir', kind: 'folder', size: null, updatedAt: '2026-10-05T10:00:00Z' });
+  const byKey = (key: SpaceFeedSortKey) => groupSpaceFeed([...items, folder], { sort: [key], dirs: {} }, ctx)
+    .find((g) => g.items.includes(folder))!;
+  expect(byKey('date').items.map((i) => i.key)).toContain('a.pdf');
+  expect(byKey('size').title).toBe('Без размера');
+  expect(byKey('type').title).toBe('Папки');
 });

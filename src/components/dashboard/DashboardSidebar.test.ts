@@ -224,7 +224,7 @@ describe('DashboardSidebar', () => {
       expect((shared.element as HTMLElement).style.getPropertyValue('--depth')).toBe('0');
       expect(shared.classes()).toContain('is-group-node');
       expect(shared.classes()).toContain('active');
-      expect(wrapper.get('[data-tree-key="root:albums"]').text()).toContain('Опубликованные');
+      expect(wrapper.get('[data-tree-key="root:albums"]').text()).toContain('Spaces');
       expect(wrapper.find('[data-tree-add-album-btn]').exists()).toBe(false);
 
       await wrapper.get('[data-home-disclosure]').trigger('click');
@@ -788,7 +788,7 @@ describe('DashboardSidebar', () => {
     }
   });
 
-  it('#4: renders SVG ⋯ button ([data-tree-folder-more]) on Q Space folders, Yandex folders, and Albums emitting the exact same tree-contextmenu payload as right-click', async () => {
+  it('#4: renders SVG ⋯ button ([data-tree-folder-more]) on Q Space and Yandex folders (Spaces by right-click only) emitting the exact same tree-contextmenu payload as right-click', async () => {
     const { useYandexDisk, resetYandexDiskStatus } = await import('../../composables/useYandexDisk');
     const { useSpaces, resetSpaces } = await import('../../composables/useSpaces');
     resetYandexDiskStatus();
@@ -838,10 +838,15 @@ describe('DashboardSidebar', () => {
       await yandexMore.trigger('click', { clientX: 130, clientY: 90 });
       expect(emitted[2]![0]).toMatchObject({ nodeKey: 'yandex:/Trips', kind: 'yandex-dir', targetId: '/Trips' });
 
-      // Album ⋯ button
-      const albumMore = wrapper.get('[data-album-id="alb-1"] [data-tree-folder-more]');
-      expect(albumMore.find('svg').exists()).toBe(true);
-      await albumMore.trigger('click', { clientX: 140, clientY: 100 });
+      // A Space row carries no buttons: its menu is on the right button, and it says whose it is.
+      useI18n().setLocale('ru');
+      await flushPromises();
+      const album = wrapper.get('[data-album-id="alb-1"]');
+      expect(album.find('[data-tree-folder-more]').exists()).toBe(false);
+      expect(album.find('[data-share-space]').exists()).toBe(false);
+      expect(album.get('[data-space-owner-mark="mine"]').attributes('aria-label')).toBe('Вы владелец');
+      expect(album.attributes('aria-label')).toBe('Family, Вы владелец');
+      await album.trigger('contextmenu', { clientX: 140, clientY: 100 });
       expect(emitted[3]![0]).toMatchObject({ nodeKey: 'album:alb-1', kind: 'album', targetId: 'alb-1' });
     } finally {
       listSpy.mockRestore();

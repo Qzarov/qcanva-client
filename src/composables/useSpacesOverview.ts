@@ -1,7 +1,10 @@
-import { reactive, watch } from 'vue';
-import type { SpaceOverviewItem, SpaceOverviewRecipient, SpaceOverviewSpace } from '../api/spaces';
+import { reactive, ref, watch } from 'vue';
+import { spacesApi, type SpaceDetails, type SpaceFeed, type SpaceFeedItem, type SpaceOverviewItem, type SpaceOverviewRecipient, type SpaceOverviewSpace, type SpaceSummary } from '../api/spaces';
 import type { ShareTargetType } from '../api/shares';
+import type { FeedTreeNode } from '../dashboard/feed-tree';
 import { formatDisplayName } from '../notifications/handleDisplay';
+import { treeNodePath } from './feedItemActions';
+import { useSpaces } from './useSpaces';
 
 /**
  * The view of the `Spaces` overview tab (`/dashboard?tab=spaces`, absorbs the old «Мои ссылки»):
@@ -12,9 +15,9 @@ import { formatDisplayName } from '../notifications/handleDisplay';
 export type SpacesSortKey = 'space' | 'access' | 'recipient' | 'type' | 'date';
 export type SpacesBadgeKey = SpacesSortKey | 'size';
 export type SpacesDir = 'asc' | 'desc';
-/** `shared` = anything shared at all; the rest narrow how. */
-export type SpacesAccessFilter = 'shared' | 'link' | 'accounts' | 'private';
-export type SpacesAccessKind = 'both' | 'link' | 'accounts' | 'private';
+/** `shared` = anything shared at all; `foreign` = other people's; the rest narrow how. */
+export type SpacesAccessFilter = 'shared' | 'link' | 'accounts' | 'private' | 'foreign';
+export type SpacesAccessKind = 'both' | 'link' | 'accounts' | 'private' | 'foreign';
 export type SpacesRole = 'editor' | 'contributor' | 'viewer';
 export type SpacesDateBucket = 'week' | 'month' | 'earlier';
 export const SPACES_ROLES: readonly SpacesRole[] = ['editor', 'contributor', 'viewer'];
@@ -25,12 +28,13 @@ export const SPACES_NO_SPACE = '__none__';
 const ONLY_LINK_GROUP = '__only-link__';
 const ACCOUNTS_GROUP = '__accounts__';
 const PRIVATE_GROUP = '__private__';
+const FOREIGN_GROUP = '__foreign__';
 
 export const SPACES_SORT_KEYS: readonly SpacesSortKey[] = ['space', 'access', 'recipient', 'type', 'date'];
 export const SPACES_BADGE_KEYS: readonly SpacesBadgeKey[] = ['access', 'space', 'recipient', 'type', 'date', 'size'];
-export const SPACES_ACCESS_FILTERS: readonly SpacesAccessFilter[] = ['shared', 'link', 'accounts', 'private'];
+export const SPACES_ACCESS_FILTERS: readonly SpacesAccessFilter[] = ['shared', 'link', 'accounts', 'private', 'foreign'];
 export const SPACES_ITEM_TYPES: readonly SpacesItemType[] = ['canva', 'document', 'book', 'image', 'video', 'audio', 'folder', 'other'];
-const ACCESS_ORDER: readonly SpacesAccessKind[] = ['both', 'link', 'accounts', 'private'];
+const ACCESS_ORDER: readonly SpacesAccessKind[] = ['both', 'link', 'accounts', 'private', 'foreign'];
 
 export interface SpacesViewState {
   sort: SpacesSortKey[];
@@ -54,6 +58,7 @@ export interface SpacesLabels {
   onlyLink: string;
   accounts: string;
   private: string;
+  foreign: string;
   access: Record<SpacesAccessKind, string>;
   types: Record<SpacesItemType, string>;
   dates: { week: string; month: string; earlier: string };
@@ -64,7 +69,8 @@ export const DEFAULT_SPACES_LABELS: SpacesLabels = {
   onlyLink: 'Только по ссылке',
   accounts: 'По аккаунтам',
   private: 'Личный',
-  access: { both: 'По ссылке и аккаунтам', link: 'По ссылке', accounts: 'По аккаунтам', private: 'Личный' },
+  foreign: 'Чужие',
+  access: { both: 'По ссылке и аккаунтам', link: 'По ссылке', accounts: 'По аккаунтам', private: 'Личный', foreign: 'Чужие' },
   types: {
     canva: 'Холсты', document: 'Документы', book: 'Книги', image: 'Картинки', video: 'Видео', audio: 'Аудио', folder: 'Папки', other: 'Другое',
   },
@@ -76,8 +82,8 @@ export interface SpacesGroup {
   title: string;
   items: SpaceOverviewItem[];
   pinLast: boolean;
-  /** Set for a group that is one of the user's own Spaces. */
-  space: SpaceOverviewSpace | null;
+  /** Set for a group that is a Space, the user's own or one they are a member of. */
+  space: SpacesSpace | null;
 }
 
 const STORAGE_KEY = 'qspace:spacesOverviewView';
@@ -101,11 +107,16 @@ const sign = (state: SpacesViewState, key: SpacesSortKey) => (dirOf(state, key) 
 
 // ---- item facts -----------------------------------------------------------------------------
 
+/** Someone else's object, seen through a Space the user is a member of; `from` names the Space's owner. */
+export type SpacesItem = SpaceOverviewItem & { from?: string };
+export const isForeignItem = (item: SpaceOverviewItem): boolean => (item as SpacesItem).from !== undefined;
+
 export const hasLink = (item: SpaceOverviewItem): boolean => Boolean(item.hasPublicLink);
 export const hasAccounts = (item: SpaceOverviewItem): boolean => Boolean(item.hasAccountShares) || (item.recipients?.length ?? 0) > 0;
 export const isSharedItem = (item: SpaceOverviewItem): boolean => Boolean(item.isShared) || hasLink(item) || hasAccounts(item);
 
 export function accessOf(item: SpaceOverviewItem): SpacesAccessKind {
+  if (isForeignItem(item)) return 'foreign';
   const link = hasLink(item);
   const accounts = hasAccounts(item);
   if (link && accounts) return 'both';
@@ -116,10 +127,14 @@ export function accessOf(item: SpaceOverviewItem): SpacesAccessKind {
 
 /** The kind the filters know an item by. */
 export function overviewTypeOf(item: SpaceOverviewItem): SpacesItemType {
-  switch (item.kind) {
+  // A Space's feed also names templates by what they are.
+  switch (item.kind as string) {
     case 'canvas':
     case 'html-document':
     case 'interactive-template':
+    case 'board':
+    case 'sheet':
+    case 'wishlist':
       return 'canva';
     case 'text-document':
       return 'document';
@@ -228,7 +243,7 @@ export function dateBucket(item: SpaceOverviewItem, now: number = Date.now()): {
 }
 
 export interface GroupOptions {
-  /** Show the user's Spaces that hold nothing (only meaningful for the `space` grouping). */
+  /** Show the Spaces that hold nothing (only meaningful for the `space` grouping). */
   includeEmptySpaces?: boolean;
   /** When non-empty, empty Spaces outside this list stay hidden. */
   spaceFilter?: readonly string[];
@@ -237,12 +252,12 @@ export interface GroupOptions {
 
 /**
  * Groups the overview by the first sort key. `space` fans one item out into every Space it is in
- * (empty own Spaces included, «Без Space» last); `recipient` fans out per person («Только по ссылке»
+ * (empty Spaces included, «Без Space» last); `recipient` fans out per person («Только по ссылке»
  * and «Личный» last); the others bucket by fixed order.
  */
 export function groupOverview(
   items: readonly SpaceOverviewItem[],
-  spaces: readonly SpaceOverviewSpace[],
+  spaces: readonly SpacesSpace[],
   state: SpacesViewState,
   labels: SpacesLabels = DEFAULT_SPACES_LABELS,
   options: GroupOptions = {},
@@ -251,9 +266,9 @@ export function groupOverview(
   if (!primary) return [{ key: 'all', title: '', items: sortInside([...items], state), pinLast: false, space: null }];
 
   const now = options.now ?? Date.now();
-  const ownSpaces = new Map(spaces.filter((space) => space.isOwner !== false).map((space) => [space.id, space]));
+  const known = new Map(spaces.map((space) => [space.id, space]));
   const map = new Map<string, SpacesGroup & { rank: number }>();
-  const push = (key: string, title: string, item: SpaceOverviewItem | null, extra: { pinLast?: boolean; rank?: number; space?: SpaceOverviewSpace | null } = {}) => {
+  const push = (key: string, title: string, item: SpaceOverviewItem | null, extra: { pinLast?: boolean; rank?: number; space?: SpacesSpace | null } = {}) => {
     let group = map.get(key);
     if (!group) map.set(key, (group = { key, title, items: [], pinLast: extra.pinLast ?? false, space: extra.space ?? null, rank: extra.rank ?? 0 }));
     if (item) group.items.push(item);
@@ -262,12 +277,13 @@ export function groupOverview(
   for (const item of items) {
     if (primary === 'space') {
       if (!item.spaces?.length) push(SPACES_NO_SPACE, labels.noSpace, item, { pinLast: true });
-      else for (const ref of item.spaces) push(ref.id, ownSpaces.get(ref.id)?.name ?? ref.name, item, { space: ownSpaces.get(ref.id) ?? null });
+      else for (const ref of item.spaces) push(ref.id, known.get(ref.id)?.name ?? ref.name, item, { space: known.get(ref.id) ?? null });
     } else if (primary === 'access') {
       const kind = accessOf(item);
       push(kind, labels.access[kind], item, { rank: ACCESS_ORDER.indexOf(kind) });
     } else if (primary === 'recipient') {
-      if (item.recipients?.length) {
+      if (isForeignItem(item)) push(FOREIGN_GROUP, labels.foreign, item, { pinLast: true, rank: 4 });
+      else if (item.recipients?.length) {
         for (const recipient of item.recipients) {
           const rKey = recipientKey(recipient);
           if (rKey) push(rKey, recipientName(recipient), item);
@@ -286,7 +302,7 @@ export function groupOverview(
 
   if (primary === 'space' && options.includeEmptySpaces) {
     const only = options.spaceFilter?.length ? new Set(options.spaceFilter) : null;
-    for (const space of ownSpaces.values()) {
+    for (const space of known.values()) {
       if (!map.has(space.id) && (!only || only.has(space.id))) push(space.id, space.name, null, { space });
     }
   }
@@ -301,6 +317,24 @@ export function groupOverview(
       return collator(a.title, b.title) * sg;
     })
     .map(({ rank: _rank, ...group }) => ({ ...group, items: sortInside(group.items, state) }));
+}
+
+/**
+ * The order of objects inside one folder of the «Папки» view, by the same keys as the feed.
+ * The Space grouping means nothing there and changes nothing.
+ */
+export function compareOverviewNodes(a: FeedTreeNode, b: FeedTreeNode, state: SpacesViewState): number {
+  const x = (a.raw as { overview?: SpaceOverviewItem } | null)?.overview;
+  const y = (b.raw as { overview?: SpaceOverviewItem } | null)?.overview;
+  const typeRank = (node: FeedTreeNode) => SPACES_ITEM_TYPES.indexOf(overviewTypeOf({ kind: node.kind, mime: node.mime } as SpaceOverviewItem));
+  for (const key of state.sort) {
+    let diff = 0;
+    if (key === 'date') diff = ((Date.parse(a.updatedAt ?? '') || 0) - (Date.parse(b.updatedAt ?? '') || 0)) * sign(state, key);
+    else if (key === 'type') diff = (typeRank(a) - typeRank(b)) * sign(state, key);
+    else if (key !== 'space' && x && y) diff = compareBy(x, y, key, state);
+    if (diff !== 0) return diff;
+  }
+  return 0;
 }
 
 const norm = (value: string | null | undefined) => (value ?? '').toLowerCase();
@@ -320,7 +354,8 @@ export function filterOverview(items: readonly SpaceOverviewItem[], filters: Spa
         if (mode === 'shared') return isSharedItem(item);
         if (mode === 'link') return hasLink(item);
         if (mode === 'accounts') return hasAccounts(item);
-        return !isSharedItem(item);
+        if (mode === 'foreign') return isForeignItem(item);
+        return !isSharedItem(item) && !isForeignItem(item);
       });
       if (!matches) return false;
     }
@@ -448,4 +483,178 @@ export function useSpacesOverview() {
       filters.dates = [];
     },
   };
+}
+
+// ---- other people's Spaces ------------------------------------------------------------------
+
+/**
+ * `GET /api/spaces/overview` carries only the user's own Spaces, so the ones they are a member of
+ * come from the app's list of Spaces, and each one's owner and first page of objects are asked here.
+ */
+export const FOREIGN_PAGE = 200;
+const FOREIGN_REQUESTS = 4;
+
+export type ForeignStatus = 'loading' | 'ready' | 'failed';
+export interface ForeignSpace {
+  summary: SpaceSummary;
+  status: ForeignStatus;
+  owner: SpaceDetails['owner'] | null;
+  items: SpaceFeedItem[];
+  /** The Space holds more than the first page. */
+  partial: boolean;
+}
+
+export type SpacesSpace = SpaceOverviewSpace & {
+  from?: string;
+  status?: ForeignStatus;
+  /** Set when only the first page is loaded: how many the Space holds. */
+  total?: number;
+};
+
+/** Kept while the app runs: coming back to the tab asks again only for a Space that changed. */
+const foreignCache = new Map<string, { stamp: string; owner: SpaceDetails['owner']; feed: SpaceFeed }>();
+const stampOfSpace = (s: SpaceSummary) => `${s.updatedAt}:${s.itemCount}:${s.role}`;
+
+export function useForeignSpaces() {
+  const foreign = ref<ForeignSpace[]>([]);
+  const { spaces: known, load: loadList } = useSpaces();
+  let seq = 0;
+
+  async function fill(entry: ForeignSpace): Promise<void> {
+    const { id } = entry.summary;
+    const stamp = stampOfSpace(entry.summary);
+    let hit = foreignCache.get(id);
+    if (!hit || hit.stamp !== stamp) {
+      const details = await spacesApi.get(id);
+      const feed = await spacesApi.feed(id, { limit: FOREIGN_PAGE });
+      hit = { stamp, owner: details.owner, feed };
+      foreignCache.set(id, hit);
+    }
+    Object.assign(entry, {
+      status: 'ready', owner: hit.owner, items: hit.feed.items, partial: hit.feed.nextOffset !== null && hit.feed.nextOffset !== undefined,
+    });
+  }
+
+  /** At most `FOREIGN_REQUESTS` requests at once; a Space that fails stays, marked, and the rest go on. */
+  async function run(entries: ForeignSpace[]): Promise<void> {
+    const queue = [...entries];
+    await Promise.all(Array.from({ length: Math.min(FOREIGN_REQUESTS, queue.length) }, async () => {
+      for (let entry = queue.shift(); entry; entry = queue.shift()) {
+        try {
+          await fill(entry);
+        } catch {
+          entry.status = 'failed';
+        }
+      }
+    }));
+  }
+
+  async function load(): Promise<void> {
+    const mine = (seq += 1);
+    await loadList(true);
+    if (mine !== seq) return;
+    foreign.value = known.value.filter((space) => space.role !== 'owner' && space.kind !== 'share_bundle').map((summary) => {
+      const before = foreign.value.find((entry) => entry.summary.id === summary.id);
+      return before && before.status === 'ready' && stampOfSpace(before.summary) === stampOfSpace(summary)
+        ? before
+        : { summary, status: 'loading', owner: null, items: [], partial: false };
+    });
+    // The entries inside the ref are reactive; the plain objects above are not.
+    await run(foreign.value.filter((entry) => entry.status === 'loading'));
+  }
+
+  async function retry(spaceId: string): Promise<void> {
+    const entry = foreign.value.find((item) => item.summary.id === spaceId);
+    if (!entry || entry.status !== 'failed') return;
+    entry.status = 'loading';
+    await run([entry]);
+  }
+
+  return { foreign, load, retry };
+}
+
+/** Tests only. */
+export function resetForeignSpaces(): void {
+  foreignCache.clear();
+}
+
+function ownerName(owner: SpaceDetails['owner'] | null): string {
+  return owner ? formatDisplayName(owner, '') || owner.email || '' : '';
+}
+
+function foreignItem(entry: ForeignSpace, it: SpaceFeedItem, from: string): SpacesItem | null {
+  const targetType = it.origin === 'yandex' ? 'yandex' : it.kind === 'file' ? 'file' : 'resource';
+  const targetId = it.origin === 'yandex' ? it.path : it.id;
+  if (!targetId) return null;
+  const spaceId = entry.summary.id;
+  const updatedAt = it.updatedAt ?? entry.summary.updatedAt;
+  return {
+    key: `foreign:${targetType}:${targetId}`,
+    targetType,
+    targetId,
+    kind: it.kind,
+    templateType: null,
+    mime: it.mime,
+    sizeBytes: it.size,
+    title: it.name,
+    previewUrl: it.previewUrl,
+    // A document has its own address; someone else's files are only sure to open inside the Space.
+    openUrl: (it.origin === 'qspace' && it.kind !== 'file' ? treeNodePath({ raw: { item: it } } as FeedTreeNode<{ item: SpaceFeedItem }>) : null) ?? `/spaces/${spaceId}`,
+    publicUrl: null,
+    updatedAt,
+    addedAt: updatedAt,
+    spaces: [{ id: spaceId, name: entry.summary.name }],
+    isShared: false,
+    hasPublicLink: false,
+    hasAccountShares: false,
+    grantCount: 0,
+    topRole: 'private',
+    recipients: [],
+    from,
+  } as unknown as SpacesItem;
+}
+
+/**
+ * Own and member Spaces in one set. An object the user already has in the overview only gains the
+ * other Space; `withItems: false` adds the Spaces alone (their objects are still on the way).
+ */
+export function mergeForeign(
+  spaces: readonly SpaceOverviewSpace[],
+  items: readonly SpaceOverviewItem[],
+  foreign: readonly ForeignSpace[],
+  withItems = true,
+): { spaces: SpacesSpace[]; items: SpacesItem[] } {
+  const ownIds = new Set(spaces.map((space) => space.id));
+  const extra = foreign.filter((entry) => !ownIds.has(entry.summary.id));
+  const allSpaces: SpacesSpace[] = [...spaces, ...extra.map((entry): SpacesSpace => ({
+    ...(entry.summary as unknown as SpaceOverviewSpace),
+    isOwner: false,
+    hasPublicLink: false,
+    publicUrl: null,
+    hasAccountShares: false,
+    recipients: [],
+    from: ownerName(entry.owner),
+    status: entry.status,
+    total: entry.partial ? Math.max(entry.summary.itemCount ?? 0, entry.items.length + 1) : undefined,
+  } as SpacesSpace))];
+  if (!withItems || !extra.length) return { spaces: allSpaces, items: items as SpacesItem[] };
+
+  const all: SpacesItem[] = [...items];
+  const at = new Map(all.map((item, index) => [`${item.targetType}:${item.targetId}`, index]));
+  for (const entry of extra) {
+    const from = ownerName(entry.owner);
+    for (const raw of entry.items) {
+      const next = foreignItem(entry, raw, from);
+      if (!next) continue;
+      const id = `${next.targetType}:${next.targetId}`;
+      const index = at.get(id);
+      if (index === undefined) {
+        at.set(id, all.length);
+        all.push(next);
+      } else if (!all[index]!.spaces?.some((ref) => ref.id === entry.summary.id)) {
+        all[index] = { ...all[index]!, spaces: [...(all[index]!.spaces ?? []), ...next.spaces] };
+      }
+    }
+  }
+  return { spaces: allSpaces, items: all };
 }

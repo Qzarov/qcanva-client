@@ -485,7 +485,7 @@ describe('DashboardSidebar unified tree, accordion, spring-loaded DnD, resize sa
     expect(wrapper.find('[data-yandex-folder="/Photos"]').exists()).toBe(false);
   });
 
-  it('expands Albums lazily via spacesApi.get, emits share-space, and accepts Group DnD drop on Album', async () => {
+  it('expands Albums lazily via spacesApi.get, has no share button, and accepts Group DnD drop on Album', async () => {
     const wrapper = mountUnified();
 
     await wrapper.get('[data-album-toggle="alb-1"]').trigger('click');
@@ -493,8 +493,7 @@ describe('DashboardSidebar unified tree, accordion, spring-loaded DnD, resize sa
     expect(spacesApi.get).toHaveBeenCalledWith('alb-1');
     expect(wrapper.find('[data-tree-key="album:alb-1:src:src-1"]').text()).toContain('Trips');
 
-    await wrapper.get('[data-share-space="alb-1"]').trigger('click');
-    expect(wrapper.emitted('share-space')?.[0]).toEqual(['alb-1']);
+    expect(wrapper.find('[data-share-space="alb-1"]').exists()).toBe(false);
 
     // Multi-select two folders and drag-drop onto album
     await wrapper.get('[data-dashboard-folder="f-alpha"]').trigger('click');

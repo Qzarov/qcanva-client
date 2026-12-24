@@ -1,9 +1,12 @@
+import type { AuthorContactPerson } from '../components/sharing/AuthorContactPopover.vue';
 import { downloadDriveFile } from '../api/drive';
 import { spacesApi, type SpaceResourceRef } from '../api/spaces';
 import type { FeedTreeNode } from '../dashboard/feed-tree';
 import { buildResourcePath } from '../navigation/resourceUrls';
 import { sanitizeInternalRoute } from '../notifications/handleDisplay';
 import { promptDialog } from './appDialog';
+import { formatFileDateTime } from '../dashboard/file-info';
+import { shortDate } from '../dashboard/tile-meta';
 import type { FeedTreeRaw } from './useFeedTree';
 import type { MessageKey } from './useI18n';
 
@@ -75,4 +78,39 @@ export async function addToSpace(spaceId: string, parts: readonly FeedAddable[])
 
 export async function downloadFiles(files: ReadonlyArray<{ fileId: string; name: string }>): Promise<void> {
   for (const file of files) await downloadDriveFile(file.fileId, file.name);
+}
+
+/** One piece of a tile's quiet line (`FeedCard`); plain text unless a field says otherwise. */
+export interface TileMetaPart {
+  key: string;
+  text?: string;
+  title?: string;
+  /** A person to press: opens their contact card. */
+  person?: AuthorContactPerson;
+  /** Before the person's name. */
+  prefix?: string;
+  /** Makes the part a button (a Space). */
+  press?: () => void;
+  /** Shown as the link mark; `text` is its name for screen readers. */
+  link?: boolean;
+  /** Added by «Отображать»: gives way first when the line is short. */
+  extra?: boolean;
+  tone?: 'danger';
+  attrs?: Record<string, string>;
+}
+
+/** The tile's date, with the exact time in the tooltip. */
+export function datePart(value: string | null | undefined, locale: string, key = 'date'): TileMetaPart[] {
+  const text = shortDate(value, locale);
+  return text ? [{ key, text, title: formatFileDateTime(value, locale), attrs: { 'data-feed-date': '' } }] : [];
+}
+
+export type NodeCompare = (a: FeedTreeNode, b: FeedTreeNode) => number;
+
+/** One level of a folder view: folders and Spaces first, the objects after them in the chosen order. */
+export function arrangeNodes<N extends FeedTreeNode>(nodes: readonly N[], compare?: NodeCompare): N[] {
+  const branches = nodes.filter((node) => node.isBranch);
+  const leaves = nodes.filter((node) => !node.isBranch);
+  if (compare) leaves.sort(compare);
+  return [...branches, ...leaves];
 }

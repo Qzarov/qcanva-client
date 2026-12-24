@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 
 const { overviewMock, pushMock, routeQuery, toastShowMock, writeTextMock, addItemsMock, removeItemsMock, thumbLinksMock, treeViews, spaceChildrenMock } = vi.hoisted(() => ({
@@ -15,7 +15,8 @@ const { overviewMock, pushMock, routeQuery, toastShowMock, writeTextMock, addIte
   writeTextMock: vi.fn(),
 }));
 
-vi.mock('../../api/spaces', () => ({ spacesApi: { overview: overviewMock, addItems: addItemsMock, removeItems: removeItemsMock } }));
+const { listMock, getMock, feedMock } = vi.hoisted(() => ({ listMock: vi.fn(), getMock: vi.fn(), feedMock: vi.fn() }));
+vi.mock('../../api/spaces', () => ({ spacesApi: { overview: overviewMock, addItems: addItemsMock, removeItems: removeItemsMock, list: listMock, get: getMock, feed: feedMock } }));
 vi.mock('../../api/drive', async (original) => ({
   ...(await original<typeof import('../../api/drive')>()),
   driveApi: { getThumbLinks: thumbLinksMock },
@@ -48,7 +49,9 @@ vi.mock('../../api/public-origin', () => ({
 import DashboardSpacesOverview from './DashboardSpacesOverview.vue';
 import type { FeedFacetsBinding } from './feedFacets';
 import { resetExplorerLayoutPrefs, setSpacesLayout, useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
-import { resetSpacesOverviewState } from '../../composables/useSpacesOverview';
+import { resetForeignSpaces, resetSpacesOverviewState } from '../../composables/useSpacesOverview';
+import { resetSpaces } from '../../composables/useSpaces';
+import { useSpacesMineOnly } from '../../composables/useSpacesMineOnly';
 
 function space(id: string, name: string, over: Record<string, unknown> = {}) {
   return {
@@ -70,6 +73,11 @@ function item(key: string, over: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   localStorage.clear();
+  resetSpaces();
+  resetForeignSpaces();
+  listMock.mockReset().mockResolvedValue({ spaces: [] });
+  getMock.mockReset();
+  feedMock.mockReset();
   resetSpacesOverviewState();
   overviewMock.mockReset();
   pushMock.mockReset();
@@ -86,7 +94,31 @@ beforeEach(() => {
   useExplorerLayoutPrefs().setViewMode('grid');
 });
 
+const headButtons = (group: { findAll: (selector: string) => Array<{ attributes: () => Record<string, string> }> }) => group
+  .findAll('.spov-head-actions > button.spov-act')
+  .map((button) => Object.keys(button.attributes()).find((name) => name.startsWith('data-spaces-')));
+
 describe('DashboardSpacesOverview', () => {
+  it('adds «open in a new tab» on a phone and keeps the heart in the shared favourites', async () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    const openMock = vi.fn();
+    vi.stubGlobal('open', openMock);
+    overviewMock.mockResolvedValue({ spaces: [space('z', 'Зима')], items: [], truncated: false });
+    const wrapper = mount(DashboardSpacesOverview);
+    await flushPromises();
+
+    const head = wrapper.get('[data-spaces-group="z"]');
+    expect(headButtons(head)).toEqual(['data-spaces-share-space', 'data-spaces-copy-space-link', 'data-spaces-favorite-space', 'data-spaces-tab-space']);
+    const heart = head.get('[data-spaces-favorite-space]');
+    await heart.trigger('click');
+    expect(useExplorerLayoutPrefs().favorites.value).toContain('space:z');
+    expect(heart.attributes('aria-pressed')).toBe('true');
+    await head.get('[data-spaces-tab-space]').trigger('click');
+    expect(openMock).toHaveBeenCalledWith(expect.stringContaining('z'), '_blank', 'noopener');
+    wrapper.unmount();
+    vi.unstubAllGlobals();
+  });
+
   it('groups by Space including empty personal Spaces, pins «Без Space» last and emits open-space', async () => {
     overviewMock.mockResolvedValue({
       spaces: [
@@ -115,11 +147,18 @@ describe('DashboardSpacesOverview', () => {
     expect(wrapper.findAll('[data-space-filter-trigger]')).toHaveLength(0);
 
     await groups[0]!.get('[data-spaces-open-space]').trigger('click');
-    await groups[1]!.get('[data-spaces-open-link]').trigger('click');
+    await groups[1]!.get('[data-spaces-open-space]').trigger('click');
     expect(wrapper.emitted('open-space')).toEqual([['z'], ['e']]);
 
-    await wrapper.get('[data-testid="spaces-create"]').trigger('click');
-    expect(wrapper.emitted('create-space')).toHaveLength(1);
+    // Creating a Space lives in the top bar (DashboardView), not on the title line.
+    expect(wrapper.find('[data-testid="spaces-create"]').exists()).toBe(false);
+    // Every Space has the same three actions, in the same order; the name opens it.
+    for (const group of groups.slice(0, 2)) {
+      expect(headButtons(group)).toEqual(['data-spaces-share-space', 'data-spaces-copy-space-link', 'data-spaces-favorite-space']);
+    }
+    // The rest (rename, delete, leave) is the app's own menu of a Space.
+    await groups[0]!.get('[data-spaces-group-head]').trigger('contextmenu');
+    expect(wrapper.emitted('space-menu')![0]![1]).toEqual({ id: 'z', name: 'Зима' });
 
     const card = wrapper.get('[data-spaces-item="a"]');
     await card.trigger('click');
@@ -127,7 +166,7 @@ describe('DashboardSpacesOverview', () => {
     expect(card.attributes('data-selected')).toBe('true');
     await card.trigger('dblclick');
     expect(pushMock).toHaveBeenCalledWith('/open/a');
-    expect(wrapper.get('h2').text()).toBe('Опубликованные');
+    expect(wrapper.get('h2').text()).toBe('Spaces');
   });
 
   it('applies ?access=link preset and filters by each access mode via facets', async () => {
@@ -367,6 +406,7 @@ describe('DashboardSpacesOverview', () => {
 
   it('shows own Spaces and «Без Space» as branches in tree mode, and matching leaves while searching', async () => {
     setSpacesLayout('tree');
+    useExplorerLayoutPrefs().setViewMode('table');
     overviewMock.mockResolvedValue({
       spaces: [space('s1', 'Проект', { itemCount: 5 }), space('s2', 'Пусто')],
       items: [item('a', { title: 'Альфа', spaces: [{ id: 's1', name: 'Проект' }] }), item('n', { title: 'Свободный' })],
@@ -408,5 +448,114 @@ describe('DashboardSpacesOverview', () => {
     expect(wrapper.emitted('update:selectedKeys')!.slice(-1)[0]).toEqual([[]]);
     await rows()[0]!.trigger('dblclick');
     expect(pushMock).toHaveBeenCalledWith('/open/a');
+  });
+  it('says on a tile who it is out to, else the link, else the date, never «Личный»', async () => {
+    const person = (id: string, name: string) => ({ id, name, email: null, handle: null, telegramUsername: null, role: 'viewer' });
+    overviewMock.mockResolvedValue({
+      spaces: [],
+      items: [
+        item('people', { recipients: [person('u1', 'Аня'), person('u2', 'Борис'), person('u3', 'Вера')], hasPublicLink: true, hasAccountShares: true }),
+        item('link', { hasPublicLink: true }),
+        item('own', { updatedAt: '2020-05-03T10:00:00Z' }),
+      ],
+      truncated: false,
+    });
+    const wrapper = mount(DashboardSpacesOverview);
+    await flushPromises();
+    const meta = (key: string) => wrapper.get(`[data-spaces-item="${key}"] [data-tile-meta]`);
+    expect(meta('people').findAll('[data-spaces-recipient]').map((p) => p.text())).toEqual(['Аня', 'Борис']);
+    expect(meta('people').text()).toContain('+1');
+    expect(meta('people').get('[role="img"]').attributes('aria-label')).toBe('По ссылке');
+    expect(meta('link').text()).toContain('По ссылке');
+    expect(meta('own').text()).toContain('2020');
+    expect(meta('own').text()).not.toContain('Личный');
+  });
+
+  it('shows folder tiles in the «Папки» view when the objects are tiles', async () => {
+    setSpacesLayout('tree');
+    overviewMock.mockResolvedValue({
+      spaces: [space('s1', 'Проект', { itemCount: 5, hasPublicLink: true })],
+      items: [item('n', { title: 'Свободный' })],
+      truncated: false,
+    });
+    const wrapper = mount(DashboardSpacesOverview);
+    await flushPromises();
+    expect(wrapper.findAll('[data-feed-tree-tiles] [data-tree-node]').map((t) => t.attributes('data-tree-node'))).toEqual(['space:s1', '__none__']);
+    expect(wrapper.get('[data-tree-node="space:s1"] [data-tile-meta]').text()).toBe('По ссылке');
+  });
+
+});
+
+describe('other people\'s Spaces', () => {
+  const member = (id: string, name: string, over: Record<string, unknown> = {}) => ({
+    id, name, kind: 'album', role: 'viewer', ownerId: 'u2', memberCount: 1, sourceCount: 0, itemCount: 1, updatedAt: '2026-12-20T10:00:00Z', ...over,
+  });
+
+  it('stand beside the own ones with their owner, without sharing, and a failed one keeps the rest', async () => {
+    localStorage.setItem('token', 't');
+    overviewMock.mockResolvedValue({ spaces: [space('s1', 'Альбом')], items: [], truncated: false });
+    listMock.mockResolvedValue({ spaces: [member('s1', 'Альбом', { role: 'owner' }), member('f1', 'Дача', { itemCount: 540 }), member('f2', 'Клуб')] });
+    getMock.mockImplementation(async (id: string) => {
+      if (id === 'f2') throw new Error('no');
+      return { owner: { id: 'u2', name: 'Аня', email: 'a@x' } };
+    });
+    feedMock.mockResolvedValue({
+      offset: 0, limit: 200, nextOffset: 200,
+      items: [{ key: 'q:file:p', sourceId: null, origin: 'qspace', kind: 'file', id: 'p', path: null, name: 'p.jpg', mime: 'image/jpeg', size: 1, updatedAt: '2026-12-20T10:00:00Z', addedBy: { id: 'u2', name: 'Аня' }, previewUrl: null }],
+    });
+    const wrapper = mount(DashboardSpacesOverview);
+    await flushPromises();
+
+    const group = (id: string) => wrapper.get(`[data-spaces-group="${id}"]`);
+    expect(group('f1').get('[data-spaces-space-access]').text()).toContain('Аня');
+    expect(group('f1').text()).toContain('1 из 540');
+    expect(group('f1').find('[data-spaces-share-space]').exists()).toBe(false);
+    expect(group('s1').find('[data-spaces-share-space]').exists()).toBe(true);
+    expect(group('f2').find('[data-spaces-group-retry]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+});
+
+describe('DashboardSpacesOverview, «Мои»', () => {
+  afterEach(() => { useSpacesMineOnly().value = false; });
+
+  const two = () => overviewMock.mockResolvedValue({
+    spaces: [space('z', 'Зима'), space('e', 'Чужой', { isOwner: false, role: 'editor' })],
+    items: [
+      item('both', { spaces: [{ id: 'z', name: 'Зима' }, { id: 'e', name: 'Чужой' }] }),
+      item('theirs', { spaces: [{ id: 'e', name: 'Чужой' }] }),
+      item('loose'),
+    ],
+    truncated: false,
+  });
+  const groupKeys = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('[data-spaces-group]').map((g) => g.attributes('data-spaces-group'));
+
+  it('keeps only the own Spaces and what is in none, says so, and remembers it', async () => {
+    two();
+    const wrapper = mount(DashboardSpacesOverview);
+    await flushPromises();
+    expect(groupKeys(wrapper)).toContain('e');
+
+    useSpacesMineOnly().value = true;
+    await flushPromises();
+    expect(groupKeys(wrapper)).toEqual(['z', '__none__']);
+    expect(wrapper.find('[data-spaces-item="theirs"]').exists()).toBe(false);
+    expect(localStorage.getItem('qcanva:spaces:mine-only:v1')).toBe('1');
+
+    await wrapper.get('[data-spaces-filter-chip="mine"]').trigger('click');
+    expect(groupKeys(wrapper)).toContain('e');
+    expect(localStorage.getItem('qcanva:spaces:mine-only:v1')).toBe('0');
+    wrapper.unmount();
+  });
+
+  it('with nothing of one’s own says that and offers to show everything', async () => {
+    useSpacesMineOnly().value = true;
+    overviewMock.mockResolvedValue({ spaces: [space('e', 'Чужой', { isOwner: false, role: 'editor' })], items: [], truncated: false });
+    const wrapper = mount(DashboardSpacesOverview);
+    await flushPromises();
+    expect(wrapper.get('[data-spaces-empty]').text()).toContain('У вас пока нет своих Spaces');
+    await wrapper.get('[data-spaces-show-all]').trigger('click');
+    expect(groupKeys(wrapper)).toEqual(['e']);
+    wrapper.unmount();
   });
 });

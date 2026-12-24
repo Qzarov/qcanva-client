@@ -6,9 +6,9 @@
     v-for="file in shown"
     :key="file.id"
     :ref="(el) => watchVisible(el as Element | null, file)"
-    class="canvas-card folder-file-card"
+    class="q-tile canvas-card folder-file-card"
     data-winter-snowdrift
-    :class="{ 'has-preview': formatPreviews || withPicture(file), 'is-markdown-doc': isMarkdown(file), 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes('drive-file:' + file.id)) }"
+    :class="{ 'has-preview': formatPreviews || withPicture(file), 'is-pictureless': withPicture(file) && !previews[file.id] && pictureless.has(file.id), 'is-markdown-doc': isMarkdown(file), 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes('drive-file:' + file.id)) }"
     role="button"
     tabindex="0"
     :draggable="(selectable && !isCoarse) || undefined"
@@ -17,7 +17,7 @@
     v-bind="fileAccent('drive-file', file.id)"
     :data-select-key="selectable ? 'drive-file:' + file.id : undefined"
     :data-selected="selectedKeys?.includes('drive-file:' + file.id) || undefined"
-    v-file-info="infoOf(file)"
+    v-file-info="hoverInfoOf(file)"
     :aria-label="`${isMarkdown(file) ? t('openDocument') : t('folderFileDownload')}: ${file.name}`"
     @click="onCardClick($event, file)"
     @dblclick.stop="onCardDblClick($event, file)"
@@ -27,44 +27,45 @@
     @drag="onFileDragMove"
     @dragend="onFileDragEnd"
   >
-    <div class="card-title card-title-with-icon">
-      <span class="folder-file-kind" aria-hidden="true">
-        <Video v-if="isVideo(file)" :size="16" />
-        <ImageIcon v-else-if="isImage(file)" :size="16" />
-        <ResourceIcon v-else-if="isMarkdown(file)" kind="text-document" :size="16" />
-        <FileIcon v-else :size="16" />
-      </span>
-      <span class="card-title-text folder-file-name" :title="file.name">{{ displayFileName(file.name) }}</span>
-    </div>
-    <div class="card-meta folder-file-meta">
-      <!-- The type and when, on one line; the size is in the hover panel. -->
-      <span class="folder-file-ext">{{ getFileExtension(file.name) }}</span>
-      <button
-        v-if="resolveFileFolderJump(file).path && resolveFileFolderJump(file).id"
-        type="button"
-        class="card-folder card-folder-jump"
-        data-card-folder
-        data-card-folder-jump
-        :title="resolveFileFolderJump(file).path!"
-        @click.stop="emit('jump-folder', resolveFileFolderJump(file).id!)"
-      >{{ resolveFileFolderJump(file).path }}</button>
-      <span class="card-date" data-file-date>{{ isMedia(file) ? formatFileDateTime(file.updatedAt, locale) : formatDate(file.updatedAt) }}</span>
-    </div>
-    <!-- A picture's or a video's place is kept from the start, so the card does
-         not grow when its picture arrives; until then the kind's icon. -->
-    <span v-if="formatPreviews || withPicture(file)" class="folder-file-thumb" :class="{ 'is-empty': !previews[file.id], 'is-pictureless': !previews[file.id] && pictureless.has(file.id) }" aria-hidden="true">
-      <img
-        v-if="previews[file.id]"
-        :src="previews[file.id]"
-        alt=""
-        decoding="async"
-        data-folder-file-preview
-        @error="dropPreview(file)"
-      />
-      <FormatPreview v-else-if="formatPreviews && !withPicture(file)" :name="file.name" />
-      <FilePlaceholder v-else :name="file.name" :kind="isVideo(file) ? 'video' : isImage(file) ? 'picture' : 'file'" />
-      <span v-if="isVideo(file) && previews[file.id]" class="folder-file-play" data-folder-file-play><Play :size="14" aria-hidden="true" /></span>
-    </span>
+    <TileBody
+      :kind="isMarkdown(file) ? 'text-document' : 'file'"
+      :name="displayFileName(file.name)"
+      :preview="isMedia(file) ? previews[file.id] : null"
+      :video="isVideo(file)"
+      @preview-error="dropPreview(file)"
+    >
+      <template #page>
+        <!-- A document's own picture (PDF, EPUB, text) stays a page, not a photo. -->
+        <span v-if="previews[file.id]" class="resource-thumb resource-thumb-loaded">
+          <img :src="previews[file.id]" alt="" draggable="false" decoding="async" data-tile-preview data-folder-file-preview @error="dropPreview(file)" />
+        </span>
+        <FormatPreview v-else :name="file.name" />
+      </template>
+      <template #glyph>
+        <FileTypeIcon :name="file.name" :size="26" />
+      </template>
+      <template #icon>
+        <Video v-if="isVideo(file)" :size="15" />
+        <ImageIcon v-else-if="isImage(file)" :size="15" />
+        <FileTypeIcon v-else :name="file.name" />
+      </template>
+      <template #name>
+        <span class="q-tile-text" :title="file.name">{{ displayFileName(file.name) }}</span>
+      </template>
+      <template #meta>
+        <button
+          v-if="resolveFileFolderJump(file).path && resolveFileFolderJump(file).id"
+          type="button"
+          class="card-folder card-folder-jump"
+          data-card-folder
+          data-card-folder-jump
+          :title="resolveFileFolderJump(file).path!"
+          :aria-label="`${t('driveFolder')}: ${resolveFileFolderJump(file).path}`"
+          @click.stop="emit('jump-folder', resolveFileFolderJump(file).id!)"
+        ><Folder :size="12" aria-hidden="true" /></button>
+        <span data-file-date>{{ shortDate(file.updatedAt, locale) }}</span>
+      </template>
+    </TileBody>
     <button
       v-if="!isMultiSelected"
       type="button"
@@ -99,11 +100,10 @@
 
 <script setup lang="ts">
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { Download, Eye, File as FileIcon, Image as ImageIcon, Play, Video } from '@lucide/vue';
+import { Download, Eye, Folder, Image as ImageIcon, Video } from '@lucide/vue';
 import {
   driveApi,
   downloadDriveFile,
-  getFileExtension,
   resolveDownloadUrl,
   type DriveItem,
   type DriveThumbLink,
@@ -112,10 +112,11 @@ import { invalidateRenditionToken, renditionUrl } from '../../api/photos';
 import { displayFileName, isMarkdownFile, isPictureFile, isVideoFile, hasCardPicture } from '../../dashboard/thumb-kinds';
 import { alertDialog } from '../../composables/appDialog';
 import { vFileInfo } from '../../directives/fileInfo';
-import ResourceIcon from '../ResourceIcon.vue';
-import FilePlaceholder from './FilePlaceholder.vue';
+import FileTypeIcon from './FileTypeIcon.vue';
 import FormatPreview from './FormatPreview.vue';
-import { fileInfo, formatFileDateTime } from '../../dashboard/file-info';
+import TileBody from './TileBody.vue';
+import { fileInfo } from '../../dashboard/file-info';
+import { shortDate } from '../../dashboard/tile-meta';
 import { useActivityJournal } from '../../composables/useActivityJournal';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
 import { useFileAccent, useRecordFileOpen } from '../../composables/useFileFrequency';
@@ -218,6 +219,12 @@ const resolveFileFolderJump = (file: DriveItem): { path: string | null; id: stri
   return path ? { path, id: fId } : { path: null, id: null };
 };
 
+/** The tile shows no path, so the hover card does. */
+const hoverInfoOf = (file: DriveItem) => {
+  const info = infoOf(file);
+  return { ...info, rows: [...info.rows, [t('driveFolder'), resolveFileFolderJump(file).path] as [string, string | null]] };
+};
+
 const shown = computed(() => {
   if (props.filteredOut) return [];
   const sort = props.sortMode || 'updated-desc';
@@ -241,13 +248,6 @@ const shown = computed(() => {
 watch(() => shown.value.length, (count) => emit('count', count), { immediate: true });
 watch(shown, (list) => emit('files', list), { immediate: true });
 watch(files, (list) => emit('loaded-files', list), { immediate: true });
-
-const formatDate = (value?: string | null) => {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString(locale.value === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' });
-};
 
 // ----- loading: pictures and videos, then everything else that is not a document
 let loadId = 0;
@@ -651,27 +651,30 @@ function onFileDragEnd(): void {
 
 .card-folder-jump {
   appearance: none;
-  border: 1px solid color-mix(in srgb, var(--ui-border, rgba(255, 255, 255, 0.14)) 90%, transparent);
-  background: color-mix(in srgb, var(--ui-surface-2, rgba(255, 255, 255, 0.06)) 82%, transparent);
-  color: var(--ui-text-muted, inherit);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 17px;
+  margin: 0;
+  padding: 0;
+  border: 0;
   border-radius: 6px;
-  padding: 1px 6px;
-  font-size: 11px;
-  line-height: 1.4;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  color: inherit;
   cursor: pointer;
-  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+  transition: background-color 140ms ease;
 }
 
-.card-folder-jump:hover,
 .card-folder-jump:focus-visible {
-  color: var(--ui-text, inherit);
-  border-color: color-mix(in srgb, var(--ui-accent, #38b2ac) 52%, var(--ui-border, rgba(255, 255, 255, 0.14)));
-  background: color-mix(in srgb, var(--ui-accent, #38b2ac) 12%, transparent);
-  outline: none;
+  outline: 2px solid var(--ui-focus);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card-folder-jump:hover {
+    background: color-mix(in srgb, currentColor 26%, transparent);
+  }
 }
 
 @media (max-width: 768px), (pointer: coarse) {
@@ -682,13 +685,6 @@ function onFileDragEnd(): void {
 
   .card-manage {
     opacity: 1;
-    min-width: 44px;
-    min-height: 44px;
-    top: 2px;
-    right: 2px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
 }
 </style>

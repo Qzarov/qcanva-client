@@ -3,7 +3,7 @@
     ref="rootEl"
     class="drive-photos"
     :class="{ 'has-filters-strip': hasActiveFiltersStrip }"
-    :style="{ '--dp-strip-h': filtersStripHeightCss, '--dp-info-h': spaceBarHeightCss }"
+    :style="{ '--dp-strip-h': filtersStripHeightCss }"
     data-drive-photos
     @keydown="onRootKeydown"
   >
@@ -20,17 +20,18 @@
       @pointerdown="revealTopChrome"
       @click="revealTopChrome"
     >
-      <div class="dp-top-left">
+      <div class="dp-top-left m-capsule">
         <button
-          v-if="showSidebarExpand && !(isMobileTopbar && effectiveAlbumId)"
+          v-if="showSidebarExpand"
           type="button"
           class="dp-icon-btn sb-expand-btn"
           data-sidebar-expand-btn
-          :aria-label="t('openNavigation')"
+          :aria-label="labelWithUnread(t('openNavigation'))"
           :title="t('openNavigation')"
           @click="emit('expand-sidebar')"
         >
           <PanelLeft :size="16" aria-hidden="true" />
+          <span v-if="hasUnread" class="unread-dot" aria-hidden="true" data-unread-dot></span>
         </button>
 
         <button
@@ -44,6 +45,16 @@
         >
           <ArrowLeft :size="18" aria-hidden="true" />
         </button>
+
+        <!-- A computer leaves the Space the way it leaves a folder of the files page: back and up. -->
+        <template v-if="effectiveAlbumId && !isMobileTopbar">
+          <button type="button" class="dp-icon-btn dp-nav-btn" :aria-label="t('back')" :title="t('back')" :disabled="!canGoBack" data-nav-back @click="goBack">
+            <ArrowLeft :size="16" aria-hidden="true" />
+          </button>
+          <button type="button" class="dp-icon-btn dp-nav-btn" :aria-label="t('galleryUp')" :title="t('galleryUp')" data-nav-up @click="clearAlbumFilter">
+            <ArrowUp :size="16" aria-hidden="true" />
+          </button>
+        </template>
 
         <ExplorerInlineSearch
           ref="inlineSearchRef"
@@ -123,16 +134,8 @@
 
       <div class="dp-top-right">
         <template v-if="!showPeopleGrid && activeSection !== 'trash'">
-          <PhotosViewBar
-            v-if="isMobileTopbar && !searchActive"
-            :hidden="false"
-            :force-visible="true"
-            :inside-album="Boolean(effectiveAlbumId)"
-            :icon-only="true"
-            @menu-open="onSortMenuOpenChange"
-          />
-
           <button
+            v-if="!(isMobileTopbar && effectiveAlbumId)"
             type="button"
             class="dp-icon-pill"
             :class="{ active: prefs.galleryAspectMode.value === 'ratio' }"
@@ -177,6 +180,22 @@
             </button>
           </div>
         </template>
+        <!-- The open Space's buttons come here from SpaceInfoBar, as on the files page. -->
+        <div v-if="effectiveAlbumId" ref="spaceTopActions" class="space-top-actions" data-gallery-space-actions></div>
+        <button
+          v-if="effectiveAlbumId && isMobileTopbar"
+          ref="moreBtnEl"
+          type="button"
+          class="dp-icon-btn"
+          data-gallery-space-more
+          aria-haspopup="menu"
+          :aria-expanded="Boolean(moreAt)"
+          :aria-label="t('spaceActionsMenu')"
+          :title="t('spaceActionsMenu')"
+          @click.stop="toggleMore"
+        >
+          <Ellipsis :size="19" aria-hidden="true" />
+        </button>
       </div>
       <div class="headroom-snow dp-top-snow" data-winter-snowdrift="bottom" aria-hidden="true"></div>
       <WinterGarland v-if="winterVisible && !isTopChromeHidden" class="headroom-garland dp-top-garland" header />
@@ -226,29 +245,33 @@
       </slot>
     </div>
 
-    <!-- The selected Space: part of the top chrome, hides and returns with it.
-         After the filters strip in the DOM so its menu opens over the strip.
-         Phones have the album hero instead. -->
-    <div
-      v-if="effectiveAlbumId && !isMobileTopbar"
-      ref="spaceBarSlotEl"
-      class="dp-space-bar"
-      :class="{ 'is-hidden': isTopChromeHidden }"
-      data-testid="gallery-space-bar"
-      @pointerdown="revealTopChrome"
-    >
-      <SpaceInfoBar
-        :space-id="effectiveAlbumId"
-        mode="media"
-        @share="(id) => emit('share-album', id)"
-        @close="clearAlbumFilter"
-        @removed="clearAlbumFilter"
-        @renamed="onSpaceRenamed"
-        @feedback="(kind, message) => toast.show(message, kind)"
-      />
-    </div>
-
     <p v-if="mockMode" class="dp-mock" role="status" data-photos-mock-banner>{{ t('photosMockBanner') }}</p>
+
+    <input
+      v-if="effectiveAlbumId && !isReadOnlyAlbum"
+      ref="albumUploadInputRef"
+      type="file"
+      accept="image/*,video/*"
+      multiple
+      hidden
+      data-testid="dp-album-hero-file-input"
+      @change="onAlbumHeroFileChange"
+    />
+
+    <p v-if="ownerFeed.over.value" class="dp-mock dp-owner-limit" role="status" data-owner-limit>
+      {{ fmt('photosOwnerLimit', { max: OWNER_GROUP_LIMIT, n: ownerFeed.over.value }) }}
+    </p>
+
+    <ExplorerContextMenu
+      v-if="moreAt"
+      :open="true"
+      :x="moreAt.x"
+      :y="moreAt.y"
+      dropdown
+      :view-groups="moreGroups"
+      @pick-view="onPickMore"
+      @close="closeMore"
+    />
 
     <div class="dp-body">
       <div
@@ -282,65 +305,6 @@
           <span class="dp-pull-spinner" aria-hidden="true"></span>
           <span>{{ galleryRefreshing ? t('updatingList') : galleryPullReady ? (locale === 'ru' ? 'Отпустите для обновления' : 'Release to refresh') : (locale === 'ru' ? 'Потяните для обновления' : 'Pull to refresh') }}</span>
         </div>
-        <section
-          v-if="showAlbumHero"
-          ref="albumHeroEl"
-          class="dp-album-hero"
-          :class="{ 'is-scrolled-away': albumHeroScrolledAway }"
-          :style="albumHeroStyle"
-          data-testid="dp-album-hero"
-        >
-          <h1 class="dp-album-hero-title" data-testid="dp-album-hero-title">
-            {{ albumName || effectiveAlbumId }}
-          </h1>
-          <button
-            type="button"
-            class="dp-album-hero-meta"
-            data-testid="dp-album-hero-meta"
-            :aria-label="albumHeroMetaLabel"
-            @click="effectiveAlbumId && emit('share-album', effectiveAlbumId)"
-          >
-            <span v-if="albumHeroAvatars.length > 0" class="dp-album-hero-avatars" aria-hidden="true">
-              <span
-                v-for="av in albumHeroAvatars"
-                :key="av.id"
-                class="dp-album-hero-avatar"
-              >{{ av.initial }}</span>
-            </span>
-            <span class="dp-album-hero-meta-text">{{ albumHeroMetaLabel }}</span>
-          </button>
-          <div class="dp-album-hero-actions">
-            <button
-              v-if="!isReadOnlyAlbum"
-              type="button"
-              class="dp-album-hero-add"
-              data-testid="dp-album-hero-add"
-              @click="onAlbumHeroAddClick"
-            >
-              <Plus :size="16" aria-hidden="true" />
-              <span>Добавить фото</span>
-            </button>
-            <button
-              type="button"
-              class="dp-album-hero-share"
-              data-testid="dp-album-hero-share"
-              :aria-label="t('galleryShare')"
-              :title="t('galleryShare')"
-              @click="effectiveAlbumId && emit('share-album', effectiveAlbumId)"
-            >
-              <Share2 :size="18" aria-hidden="true" />
-            </button>
-            <input
-              ref="albumUploadInputRef"
-              type="file"
-              accept="image/*,video/*"
-              multiple
-              hidden
-              data-testid="dp-album-hero-file-input"
-              @change="onAlbumHeroFileChange"
-            />
-          </div>
-        </section>
         <Transition name="dp-drop-banner-pop">
           <div
             v-if="galleryDropTarget"
@@ -353,10 +317,11 @@
             <span>{{ fmt('galleryDropTargetBanner', { folder: galleryDropTarget.label }) }}</span>
           </div>
         </Transition>
-        <!-- Floating translucent Sort pill overlaid directly on top of the sticky curtain (desktop only; mobile folds Sort into .dp-top-right) -->
+        <!-- The sort pill lies on the sticky curtain; in a phone's album it rides under the hero until it sticks. -->
         <div
-          v-if="!isMobileTopbar && !searchActive && !showPeopleGrid && activeSection !== 'trash'"
+          v-if="!searchActive && !showPeopleGrid && activeSection !== 'trash'"
           class="dp-float-sort"
+          :style="showAlbumHero ? { '--dp-hero-left': `${Math.max(0, albumHeroHeight - albumHeroScrollTop)}px` } : undefined"
           :class="{ 'is-headroom-hidden': isTopChromeHidden }"
           @pointerdown="revealTopChrome"
           @click="revealTopChrome"
@@ -371,6 +336,17 @@
 
         <!-- Search: flat semantic CLIP/hybrid relevance grid -->
         <template v-if="searchActive">
+          <!-- While searching a computer keeps the Space's head (and with it the bar's buttons). -->
+          <div v-if="effectiveAlbumId && !isMobileTopbar && !scopedSearchItems.length" class="dp-space-head is-search">
+            <SpaceInfoBar
+              :space-id="effectiveAlbumId"
+              mode="media"
+              :actions-to="spaceTopActions"
+              @leave="leaveSpace"
+              @share="(...args) => emit('share-album', ...args)"
+              @feedback="(kind, message) => toast.show(message, kind)"
+            />
+          </div>
           <p v-if="searchError === 'unavailable'" class="dp-note" role="alert" data-photos-search-unavailable>
             {{ t('photosSearchUnavailable') }}
           </p>
@@ -396,7 +372,20 @@
             @set-selection="onSetSelection"
             @contextmenu="onFeedContextMenu"
             @more="loadMoreSearch"
-          />
+          >
+            <template v-if="effectiveAlbumId && !isMobileTopbar" #lead>
+              <div class="dp-space-head">
+                <SpaceInfoBar
+                  :space-id="effectiveAlbumId"
+                  mode="media"
+                  :actions-to="spaceTopActions"
+                  @leave="leaveSpace"
+                  @share="(...args) => emit('share-album', ...args)"
+                  @feedback="(kind, message) => toast.show(message, kind)"
+                />
+              </div>
+            </template>
+          </PhotosSearchGrid>
         </template>
 
         <!-- In-Gallery Recently Deleted -->
@@ -416,10 +405,10 @@
         <!-- Continuous edge-to-edge photo wall -->
         <PhotosFeed
           v-else
-          :key="isYandexMode ? 'yandex' : (effectiveAlbumId ?? 'feed')"
+          :key="`${isYandexMode ? 'yandex' : (effectiveAlbumId ?? 'feed')}${groupByOwner ? ':owner' : ''}`"
           ref="feedRef"
           class="dp-feed"
-          :params="feedParams"
+          :params="groupByOwner ? ownerParams : feedParams"
           :defer-load="deferInitialFeedLoad"
           :caption-on-tile="effectiveCaptionOnTile"
           :tile="view.state.value.tile"
@@ -431,17 +420,21 @@
           :people-filter="selectedPeople"
           :recent-limit="activeSection === 'recent' ? 24 : null"
           :headroom-hidden="isTopChromeHidden"
-          :top-inset="spaceBarHeight"
+          :lead-height="showAlbumHero ? albumHeroHeight : 0"
           :selected="selected"
           :current="currentId"
           :upload-drop-file-id="galleryDropTarget?.fileId ?? null"
           :upload-drop-folder-label="galleryDropTarget?.label ?? null"
-          :external-items="isYandexMode ? yandexFeedItems : null"
-          :external-loading="isYandexMode ? yandexLoading : false"
-          :external-has-more="isYandexMode ? yandexHasMore : false"
-          :external-loading-more="isYandexMode ? yandexLoadingMore : false"
-          :external-feed-key="isYandexMode ? props.externalYandexPath : null"
-          :supplementary-items="supplementaryFeedItems"
+          :external-items="groupByOwner ? ownerItems : isYandexMode ? yandexFeedItems : null"
+          :external-loading="groupByOwner ? ownerFeed.loading.value : isYandexMode ? yandexLoading : false"
+          :external-has-more="isYandexMode && !groupByOwner ? yandexHasMore : false"
+          :external-loading-more="isYandexMode && !groupByOwner ? yandexLoadingMore : false"
+          :external-feed-key="groupByOwner ? 'owner' : isYandexMode ? props.externalYandexPath : null"
+          :album-names="albumNames"
+          @external-refresh="onExternalRefresh"
+          @external-remove="ownerFeed.remove"
+          @external-patch="ownerFeed.patch"
+          :supplementary-items="groupByOwner ? null : supplementaryFeedItems"
           :supplementary-loading="(Boolean(effectiveAlbumId) && albumMetaLoading) || (isFavoritesSection && favoriteYandexLoading)"
           :storage-folders="allStorageFolders"
           @open="onOpen"
@@ -456,7 +449,21 @@
           @units-loaded="onFeedUnitsLoaded"
           @reach-end="onFeedReachEnd"
           @first-screen-ready="onFirstScreenReady"
-        />
+        >
+          <template #lead>
+            <!-- The Space's head, the same as on the files page, scrolls with the photos. -->
+            <div v-if="showAlbumHero && effectiveAlbumId" ref="albumHeroEl" class="dp-album-hero" data-testid="dp-album-hero" @pointerdown.stop @click.stop>
+              <SpaceInfoBar
+                :space-id="effectiveAlbumId"
+                mode="media"
+                :actions-to="spaceTopActions"
+                @leave="leaveSpace"
+                @share="(...args) => emit('share-album', ...args)"
+                @feedback="(kind, message) => toast.show(message, kind)"
+              />
+            </div>
+          </template>
+        </PhotosFeed>
 
         <!-- Unified Floating Horizontal Selection Dock (identical across Gallery and Files; centered over .dp-main) -->
         <FloatingMultiselectBar
@@ -646,7 +653,7 @@
               @pointerdown="onCtxAlbumTriggerPointerDown"
               @click="onCtxAlbumTriggerClick"
             >
-              <FolderPlus :size="14" aria-hidden="true" />
+              <SpaceIcon :size="14" />
               <span>{{ t('explorerAddToAlbum') }}</span>
               <ChevronRight :size="13" class="dp-ctx-chevron" aria-hidden="true" />
             </button>
@@ -751,7 +758,7 @@
               @pointerdown="onCtxAlbumTriggerPointerDown"
               @click="onCtxAlbumTriggerClick"
             >
-              <FolderPlus :size="14" aria-hidden="true" />
+              <SpaceIcon :size="14" />
               <span>{{ t('explorerAddToAlbum') }}</span>
               <ChevronRight :size="13" class="dp-ctx-chevron" aria-hidden="true" />
             </button>
@@ -949,19 +956,21 @@
 import { shortcutKey, layoutShortcutsEnabled } from '../../utils/shortcutKey';
 import {
   ArrowLeft,
+  ArrowUp,
   Check,
   ChevronLeft,
   ChevronRight,
   Download,
+  Ellipsis,
   ExternalLink,
   Eye,
   Folder,
   FolderInput,
   FolderOpen,
-  FolderPlus,
   Heart,
   Info,
   LayoutGrid,
+  LogOut,
   PanelLeft,
   Plus,
   RectangleHorizontal,
@@ -970,6 +979,7 @@ import {
   Upload,
   X,
 } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { getCurrentUser, resourceFolders, type ResourceFolderSummary } from '../../api/client';
@@ -983,6 +993,7 @@ import {
   type FeedItem,
   type FeedPeriod,
   type FeedSource,
+  type FeedParams,
   type SortKey,
 } from '../../api/photos';
 import { spacesApi, type SpaceFeedItem } from '../../api/spaces';
@@ -1008,11 +1019,15 @@ import {
 } from '../../composables/useExplorerLayoutPrefs';
 import { prepareDeleteFeedback } from '../../composables/deleteFeedback';
 import { useI18n, type MessageKey } from '../../composables/useI18n';
+import { useUnreadDot } from '../../notifications/useUnreadDot';
 import { registerUploadedFilePreview } from '../../composables/useLocalImagePreviewCache';
 import { emitQSpaceHaptic } from '../../composables/usePinchGridZoom';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useSpaces } from '../../composables/useSpaces';
+import { useAppBack } from '../../navigation/appBack';
 import SpaceInfoBar from '../dashboard/SpaceInfoBar.vue';
+import { OWNER_GROUP_LIMIT, useOwnerFeed } from './useOwnerFeed';
+import ExplorerContextMenu, { type ExplorerContextMenuViewGroup } from '../dashboard/ExplorerContextMenu.vue';
 import { useToast } from '../../composables/useToast';
 import { useTouchDevice } from '../../composables/useTouchDevice';
 import { useWinterTheme } from '../../composables/useWinterTheme';
@@ -1112,7 +1127,7 @@ const emit = defineEmits<{
   (e: 'openFolder', folderId: string, fileId: string): void;
   (e: 'show-folder-in-gallery', folderId: string, fileId: string): void;
   (e: 'focus-photo', item: FeedItem): void;
-  (e: 'share-album', id: string): void;
+  (e: 'share-album', id: string, startWith?: 'people'): void;
   (e: 'share-photos', ids: string[]): void;
   (e: 'select-album', albumId: string): void;
   (e: 'select-yandex-path', path: string | null): void;
@@ -1131,6 +1146,7 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+const { hasUnread, labelWithUnread } = useUnreadDot();
 const homeFolderLabel = computed(() => {
   const translated = (t as (key: string) => string)('explorerHomeFolder');
   if (translated && translated !== 'explorerHomeFolder') return translated;
@@ -1365,88 +1381,75 @@ const albumName = ref('');
 const folderName = ref('');
 const albumSourceFolderIds = ref<Set<string>>(new Set());
 const effectiveAlbumId = computed(() => props.externalAlbumId ?? internalAlbumId.value);
-const effectiveAlbumMembersCount = computed<number>(() => {
-  if (typeof props.externalAlbumMembersCount === 'number' && props.externalAlbumMembersCount > 0) {
-    return props.externalAlbumMembersCount;
-  }
-  const id = effectiveAlbumId.value;
-  if (id) {
-    const found = spaces.value.find((s) => s.id === id);
-    if (found && typeof found.memberCount === 'number' && found.memberCount >= 0) {
-      return found.memberCount + 1;
-    }
-  }
-  return 1;
-});
 const albumHeroEl = ref<HTMLElement | null>(null);
 const albumUploadInputRef = ref<HTMLInputElement | null>(null);
 const albumHeroHeight = ref(136);
 const albumHeroScrollTop = ref(0);
-const feedTotalCount = ref<number | null>(null);
-const albumDetailsMediaCount = ref<number | null>(null);
-const albumMemberAvatarsRaw = ref<Array<{ id: string; label: string; initial: string }>>([]);
-
-function formatRussianMembers(n: number): string {
-  if (n <= 1) return 'Личный';
-  const mod100 = n % 100;
-  const mod10 = n % 10;
-  if (mod10 === 1 && mod100 !== 11) return `${n} участник`;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} участника`;
-  return `${n} участников`;
-}
-
-function memberInitial(name: string | null | undefined, email: string | null | undefined, fallback: string): string {
-  const src = (name?.trim() || email?.trim() || fallback).trim();
-  return src ? src[0]!.toUpperCase() : '•';
-}
-
+/** Where the top bar takes the open Space's buttons. */
+const spaceTopActions = ref<HTMLElement | null>(null);
 const showAlbumHero = computed(() => (
   Boolean(effectiveAlbumId.value)
-  && isMobileTopbar.value
   && !searchActive.value
   && !showPeopleGrid.value
   && props.activeSection !== 'trash'
 ));
 
-const albumPhotoCount = computed<number>(() => {
+// ----- a phone's «⋯» of an open Space: what the top bar has no room for -----
+const moreBtnEl = ref<HTMLButtonElement | null>(null);
+const moreAt = ref<{ x: number; y: number } | null>(null);
+function toggleMore(): void {
+  if (moreAt.value) return closeMore();
+  const box = moreBtnEl.value?.getBoundingClientRect();
+  if (box) moreAt.value = { x: box.right, y: box.bottom + 8 };
+}
+function closeMore(): void {
+  moreAt.value = null;
+  moreBtnEl.value?.focus({ preventScroll: true });
+}
+const moreGroups = computed(() => {
+  const groups: ExplorerContextMenuViewGroup[] = [{
+    id: 'aspect',
+    label: t('galleryRatioGrid'),
+    value: prefs.galleryAspectMode.value,
+    options: [
+      { value: 'square', label: t('gallerySquareGrid'), icon: LayoutGrid },
+      { value: 'ratio', label: t('galleryRatioGrid'), icon: RectangleHorizontal },
+    ],
+  }];
+  const space = spaces.value.find((s) => s.id === effectiveAlbumId.value);
+  if (space && space.role !== 'owner') {
+    groups.push({ id: 'leave', label: t('spaceLeave'), value: 'stay', options: [{ value: 'leave', label: t('spaceLeave'), icon: LogOut }] });
+  }
+  return groups;
+});
+function onPickMore(groupId: string): void {
+  if (groupId === 'aspect') prefs.toggleGalleryAspectMode();
+  else void leaveSpace();
+}
+
+async function leaveSpace(): Promise<void> {
   const id = effectiveAlbumId.value;
-  const extraYandex = albumYandexFeedItems.value.length;
-  if (feedTotalCount.value !== null) {
-    return feedTotalCount.value + extraYandex;
+  const me = getCurrentUser()?.id;
+  if (!id || !me) return;
+  const name = albumName.value || spaces.value.find((s) => s.id === id)?.name || '';
+  const confirmed = await confirmDialog({
+    title: t('spaceLeaveTitle').replace('{name}', name),
+    confirmLabel: t('spaceLeave'),
+    cancelLabel: t('cancel'),
+    danger: true,
+  });
+  if (!confirmed) return;
+  try {
+    await spacesApi.removeMember(id, me);
+    await loadSpaces(true);
+    clearAlbumFilter();
+  } catch (error) {
+    toast.show(error instanceof Error && error.message ? error.message : t('spaceActionFailed'), 'error');
   }
-  if (albumDetailsMediaCount.value !== null) {
-    return albumDetailsMediaCount.value;
-  }
-  if (id) {
-    const found = spaces.value.find((s) => s.id === id);
-    if (found && typeof found.mediaCount === 'number') {
-      return found.mediaCount;
-    }
-  }
-  return shownItems().length;
-});
+}
 
-const albumHeroMetaLabel = computed(() => `${albumPhotoCount.value} фото · ${formatRussianMembers(effectiveAlbumMembersCount.value)}`);
-
-const albumHeroAvatars = computed<Array<{ id: string; label: string; initial: string }>>(() => {
-  if (albumMemberAvatarsRaw.value.length > 0) {
-    return albumMemberAvatarsRaw.value.slice(0, 3);
-  }
-  const count = Math.min(3, Math.max(1, effectiveAlbumMembersCount.value));
-  const out: Array<{ id: string; label: string; initial: string }> = [];
-  for (let i = 0; i < count; i++) {
-    out.push({ id: `m-${i}`, label: '', initial: i === 0 ? 'Я' : String(i + 1) });
-  }
-  return out;
-});
-
-const albumHeroScrolledAway = computed(() => albumHeroScrollTop.value >= albumHeroHeight.value);
-const albumHeroStyle = computed(() => {
-  const offset = Math.min(albumHeroScrollTop.value, albumHeroHeight.value + 40);
-  return offset > 0 ? { transform: `translate3d(0, -${offset}px, 0)` } : undefined;
-});
-
-function onAlbumHeroAddClick(): void {
+/** The round «+» of the dashboard: pick files for this very Space. */
+function addToSpace(): void {
   albumUploadInputRef.value?.click();
 }
 
@@ -2154,18 +2157,28 @@ const feedParams = computed(() => {
     isPhotoSectionWithYandex.value && filter !== 'fav' && isYandexAvailable.value
       ? ['qspace', 'yandex']
       : ['qspace'];
-  if (!effectiveAlbumId.value) {
-    return { ...base, filter, sources };
-  }
-  const filteredSort = base.sort.filter((s) => s.key !== 'album');
-  const filteredLevels = base.levels.filter((k) => k !== 'album');
+  // The hub does not know «Владелец»; that grouping is done here (see ownerParams).
+  const skip = (key: SortKey) => key === 'owner' || (key === 'album' && Boolean(effectiveAlbumId.value));
+  const levels = base.levels.filter((key) => !skip(key));
   return {
     ...base,
     filter,
     sources,
-    sort: filteredSort,
-    levels: filteredLevels.length > 0 ? filteredLevels : (['date'] as SortKey[]),
-    albumId: effectiveAlbumId.value,
+    shared: props.activeSection === 'mine' ? false : base.shared,
+    sort: base.sort.filter((s) => !skip(s.key)),
+    levels: levels.length > 0 ? levels : (['date'] as SortKey[]),
+    ...(effectiveAlbumId.value ? { albumId: effectiveAlbumId.value } : {}),
+  };
+});
+
+/** The feed's params with «Владелец» back in: for the client-built groups only. */
+const ownerParams = computed<FeedParams>(() => {
+  const base = view.feedParams.value;
+  const skip = (key: SortKey) => key === 'album' && Boolean(effectiveAlbumId.value);
+  return {
+    ...feedParams.value,
+    sort: base.sort.filter((s) => !skip(s.key)),
+    levels: base.levels.filter((key) => !skip(key)),
   };
 });
 
@@ -2184,16 +2197,18 @@ const searchLoading = ref(false);
 const searchError = ref<SearchError>('');
 const searchActive = computed(() => searchQuery.value !== '');
 const mobileSearchExpanded = ref(false);
+const { canGoBack, goBack } = useAppBack();
 const isMobileTopbar = useMediaQuery(LAYOUT.dashboardDrawer);
 
 const scopeLabel = computed<string | null>(() => {
   if (isYandexMode.value) return yandexScopeName.value;
-  if (effectiveAlbumId.value) return albumName.value || effectiveAlbumId.value;
+  if (effectiveAlbumId.value) return albumName.value || spaces.value.find((s) => s.id === effectiveAlbumId.value)?.name || effectiveAlbumId.value;
   if (props.externalFolderId) return folderName.value || homeFolderLabel.value;
   if (props.activeSection === 'photos') return t('galleryPhotosOnly');
   if (props.activeSection === 'videos') return t('galleryVideos');
   if (props.activeSection === 'favorites') return t('galleryFavorites');
   if (props.activeSection === 'recent') return t('galleryRecent');
+  if (props.activeSection === 'mine') return t('galleryMine');
   if (props.activeSection === 'people') return t('galleryPeople');
   return null;
 });
@@ -2248,30 +2263,6 @@ watch([filtersStripSlotEl, hasActiveFiltersStrip], async ([el, active]) => {
   }
 }, { immediate: true });
 
-// The Space info bar pushes the feed down by its height, like a taller top bar (see .dp-body).
-const spaceBarSlotEl = ref<HTMLElement | null>(null);
-const spaceBarMeasuredHeight = ref(0);
-let spaceBarResizeObserver: ResizeObserver | null = null;
-const spaceBarHeight = computed(() => (
-  effectiveAlbumId.value && !isMobileTopbar.value ? Math.round(spaceBarMeasuredHeight.value) || 52 : 0
-));
-const spaceBarHeightCss = computed(() => `${spaceBarHeight.value}px`);
-
-watch(spaceBarSlotEl, (el) => {
-  spaceBarResizeObserver?.disconnect();
-  spaceBarResizeObserver = null;
-  spaceBarMeasuredHeight.value = el?.offsetHeight ?? 0;
-  if (!el || typeof ResizeObserver === 'undefined') return;
-  spaceBarResizeObserver = new ResizeObserver(() => {
-    spaceBarMeasuredHeight.value = el.offsetHeight;
-  });
-  spaceBarResizeObserver.observe(el);
-});
-
-function onSpaceRenamed(): void {
-  const found = spaces.value.find((s) => s.id === effectiveAlbumId.value);
-  if (found?.name) albumName.value = found.name;
-}
 
 function onUpdateSearchSelectedTags(nextTags: string[]): void {
   const cleaned = [...new Set(nextTags.map((tItem) => tItem.trim().replace(/^#+/, '').trim()).filter(Boolean))];
@@ -2568,7 +2559,7 @@ async function runSearch(q: string, more = false): Promise<void> {
   }
 
   const qspacePromise = photosApi.search(q, {
-    shared: view.state.value.shared,
+    shared: props.activeSection === 'mine' ? false : view.state.value.shared,
     cursor: more ? searchCursor.value : null,
     limit: SEARCH_PAGE,
   });
@@ -2764,6 +2755,31 @@ const showPeopleGrid = computed(
     && !searchActive.value,
 );
 
+// ----- «Сортировка → Владелец»: grouped on the client, see useOwnerFeed -----
+const ownerWanted = computed(() => (
+  view.state.value.sort.some((s) => s.key === 'owner')
+  && !isYandexMode.value
+  && !searchActive.value
+  && !showPeopleGrid.value
+  && props.activeSection !== 'trash'
+));
+const ownerFeed = useOwnerFeed({
+  active: ownerWanted,
+  params: computed(() => feedParams.value),
+  spaceIds: computed(() => (effectiveAlbumId.value ? [effectiveAlbumId.value] : spaces.value.map((s) => s.id))),
+  extra: supplementaryFeedItems,
+  limit: computed(() => (props.activeSection === 'recent' ? 24 : null)),
+  onError: () => toast.show(t('photosOwnerFailed'), 'error'),
+});
+ownerFeed.setMe(getCurrentUser()?.id ?? '');
+const ownerItems = computed(() => ownerFeed.items.value);
+/** Too many to group honestly: the plain feed stays, with a note. */
+const groupByOwner = computed(() => ownerWanted.value && !ownerFeed.over.value);
+const albumNames = computed(() => Object.fromEntries(spaces.value.map((s) => [s.id, s.name])));
+function onExternalRefresh(): void {
+  if (groupByOwner.value && !ownerFeed.loading.value) void ownerFeed.reload();
+}
+
 // Face recognition is not available yet (T-039): people only come from explicit props.
 const derivedPeople = computed<GalleryPerson[]>(() => (props.people ? [...props.people] : []));
 
@@ -2814,9 +2830,6 @@ watch(
     albumSourceFolderIds.value = new Set();
     albumYandexRawItems.value = [];
     albumYandexSpaceFeedItems.value = null;
-    feedTotalCount.value = null;
-    albumDetailsMediaCount.value = null;
-    albumMemberAvatarsRaw.value = [];
     albumHeroScrollTop.value = 0;
     albumLoadSeq++;
     if (id) {
@@ -2928,31 +2941,6 @@ async function loadAlbumName(id: string): Promise<void> {
         if (seq !== albumLoadSeq || effectiveAlbumId.value !== id) return;
         if (details?.role) albumRole.value = details.role;
         if (!resolvedName && details?.name) resolvedName = details.name;
-        if (typeof details?.mediaCount === 'number') {
-          albumDetailsMediaCount.value = details.mediaCount;
-        }
-        const avatarList: Array<{ id: string; label: string; initial: string }> = [];
-        const seenIds = new Set<string>();
-        if (details?.owner?.id) {
-          seenIds.add(details.owner.id);
-          const label = details.owner.name || details.owner.email || '';
-          avatarList.push({
-            id: details.owner.id,
-            label,
-            initial: memberInitial(details.owner.name, details.owner.email, 'Я'),
-          });
-        }
-        for (const m of details?.members ?? []) {
-          if (!m?.id || seenIds.has(m.id)) continue;
-          seenIds.add(m.id);
-          const label = m.name || m.email || '';
-          avatarList.push({
-            id: m.id,
-            label,
-            initial: memberInitial(m.name, m.email, 'У'),
-          });
-        }
-        albumMemberAvatarsRaw.value = avatarList;
         const sources = details?.sources ?? [];
         albumSourceFolderIds.value = new Set(
           sources.map((s) => s.folderId).filter((x): x is string => Boolean(x)),
@@ -3024,9 +3012,6 @@ function clearAlbumFilter(): void {
   albumSourceFolderIds.value = new Set();
   albumYandexRawItems.value = [];
   albumYandexSpaceFeedItems.value = null;
-  feedTotalCount.value = null;
-  albumDetailsMediaCount.value = null;
-  albumMemberAvatarsRaw.value = [];
   albumHeroScrollTop.value = 0;
   albumLoadSeq++;
   searchScopeMode.value = 'current';
@@ -4306,6 +4291,7 @@ const isTopChromeHidden = computed(() => (
   && !searchActive.value
   && selected.value.size < 2
   && !ctxMenu.value
+  && !moreAt.value
   && !sortMenuOpen.value
   && !actions.albumMenuOpen.value
   && !moveOpen.value
@@ -4611,6 +4597,16 @@ async function refreshSidebarCounts(): Promise<void> {
     }
   }
 
+  if (typeof photosApi?.summary === 'function') {
+    try {
+      // `shared=0` is the hub's own answer to «only mine».
+      counts.mine = sumGroups(await photosApi.summary({ ...baseParams, shared: false, filter: 'all', sources: unifiedSources }));
+    } catch {
+      // No number beats a wrong one.
+    }
+    if (seq !== countsSeq) return;
+  }
+
   const yFavCount = isYandexAvailable.value ? favoriteYandexPaths.value.length : 0;
 
   if (typeof libraryTotal === 'number') {
@@ -4647,7 +4643,6 @@ async function refreshSidebarCounts(): Promise<void> {
 
 function onFeedSummary(total: number): void {
   lastFeedTotal = total;
-  feedTotalCount.value = total;
   if (startupSecondaryReleased) {
     const sig = currentCountsSig();
     if (skipNextSummaryCountsSig === sig) {
@@ -4902,7 +4897,7 @@ function openPhotoById(fileId: string): boolean {
   return true;
 }
 
-defineExpose({ focusFile, openPhotoById, focusSearch, getActiveFocusTransfer, refresh });
+defineExpose({ addToSpace, focusFile, openPhotoById, focusSearch, getActiveFocusTransfer, refresh });
 
 function closePanel(restoreFocus = true): void {
   const id = panelId.value;
@@ -5039,7 +5034,7 @@ function syncAlbumHeroObservers(): void {
   }
 }
 
-watch([showAlbumHero, effectiveAlbumId], () => {
+watch([showAlbumHero, effectiveAlbumId, () => groupByOwner.value], () => {
   void nextTick(syncAlbumHeroObservers);
 }, { immediate: true });
 
@@ -5155,8 +5150,6 @@ onBeforeUnmount(() => {
   detachAlbumHeroObservers();
   filtersStripResizeObserver?.disconnect();
   filtersStripResizeObserver = null;
-  spaceBarResizeObserver?.disconnect();
-  spaceBarResizeObserver = null;
   cancelCloseCtxAlbums();
   clearPointerInsideCtx();
   detachCtxListeners();
@@ -5214,7 +5207,7 @@ onBeforeUnmount(() => {
   -webkit-backdrop-filter: blur(var(--ui-glass-blur, 16px)) saturate(1.18);
   overflow: visible;
   z-index: 25;
-  transition: transform 0.22s ease, opacity 0.2s ease;
+  transition: transform 0.22s ease;
 }
 .dp-top-snow {
   position: absolute;
@@ -5243,9 +5236,11 @@ onBeforeUnmount(() => {
   }
 }
 .dp-top.is-hidden {
+  /* Solid until it is out: a bar that fades on its way leaves the curtain hanging below it. */
   transform: translateY(calc(-100% - 2px));
   opacity: 0;
   pointer-events: none;
+  transition: transform 0.22s ease, opacity 0s linear 0.22s;
 }
 .dp-top .sb-expand-btn {
   display: inline-flex;
@@ -5263,6 +5258,17 @@ onBeforeUnmount(() => {
 .dp-top-left {
   justify-content: flex-start;
 }
+.dp-top .dp-nav-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.dp-top .dp-nav-btn {
+  width: 32px;
+  height: 32px;
+  border-color: transparent;
+  border-radius: 999px;
+  background: transparent;
+}
 
 .dp-top-right {
   justify-content: flex-end;
@@ -5270,7 +5276,7 @@ onBeforeUnmount(() => {
 
 .dp-filters-strip-slot {
   position: absolute;
-  top: calc(var(--dp-top-h, 50px) + var(--dp-info-h, 0px));
+  top: var(--dp-top-h, 50px);
   left: 0;
   right: 0;
   z-index: 24;
@@ -5280,28 +5286,41 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 .dp-filters-strip-slot.is-hidden {
-  transform: translateY(calc(-100% - var(--dp-top-h, 50px) - var(--dp-info-h, 0px)));
-  opacity: 0;
-  pointer-events: none;
-}
-
-.dp-space-bar {
-  position: absolute;
-  top: var(--dp-top-h, 50px);
-  left: 0;
-  right: 0;
-  z-index: var(--z-sticky-sash);
-  /* Solid enough without its own blur: its menu is glass already. */
-  background: var(--ui-glass-tint, transparent), color-mix(in srgb, var(--ui-surface-solid) 94%, transparent);
-  transition: transform 0.22s ease, opacity 0.2s ease;
-}
-.dp-space-bar.is-hidden {
   transform: translateY(calc(-100% - var(--dp-top-h, 50px)));
   opacity: 0;
   pointer-events: none;
 }
+
+/* The Space's buttons in the gallery's bar: one height with its pills. */
+.dp-top-right { --tb-h: 32px; }
+@media (min-width: 768.02px) {
+  .dp-top-right:has(> [data-gallery-space-actions]) { flex: 0 0 auto; }
+  .dp-top-right:has(> [data-gallery-space-actions]) :is(.dp-icon-pill, .dp-zoom-wrap) { height: var(--tb-h); }
+}
+@media (min-width: 768.02px) and (max-width: 1199px) {
+  .dp-top-right :deep(.sib-btn--primary) { width: var(--tb-h); padding: 0; }
+  .dp-top-right :deep(.sib-btn--primary .sib-btn-label) { display: none; }
+}
+@media (max-width: 768px) {
+  /* On the phone's one plate the buttons have no ground of their own. */
+  .dp-top .dp-top-right :deep(.dp-icon-btn:not(#_)),
+  .dp-top .dp-top-right > .dp-icon-btn:not(#_) {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-color: transparent;
+    border-radius: 999px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--ui-text);
+  }
+  .dp-top-right :deep(.sib-add:not(#_)) { color: var(--ui-glass-accent-text); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .dp-space-bar {
+  .drive-photos .dp-top,
+  .drive-photos .dp-float-sort,
+  .drive-photos .dp-top.is-hidden {
     transition: none;
   }
 }
@@ -5492,118 +5511,21 @@ onBeforeUnmount(() => {
 .dp-pull-indicator.has-multiselect-bar {
   bottom: calc(128px + env(safe-area-inset-bottom, 0px));
 }
+/* Lies over the feed's top padding, inside its scroller: it scrolls with the photos. */
 .dp-album-hero {
   position: absolute;
   top: calc(var(--dp-top-h, 50px) + var(--dp-strip-h, 0px));
   left: 0;
   right: 0;
-  z-index: 15;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 16px 14px;
+  padding: 0 8px;
   box-sizing: border-box;
-  will-change: transform;
 }
-.dp-album-hero.is-scrolled-away {
-  pointer-events: none;
+/* A computer: clear of the scrubber on the right, level with the photos. */
+@media (min-width: 768.02px) {
+  .dp-album-hero,
+  .dp-space-head { padding: 0 66px 0 0; }
 }
-.dp-album-hero-title {
-  margin: 0;
-  font-size: 21px;
-  font-weight: 700;
-  line-height: 1.24;
-  letter-spacing: -0.015em;
-  color: var(--ui-text);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  word-break: break-word;
-}
-.dp-album-hero-meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  align-self: flex-start;
-  min-height: 44px;
-  padding: 4px 2px;
-  border: 0;
-  background: transparent;
-  color: var(--ui-text-secondary);
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 500;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.dp-album-hero-avatars {
-  display: inline-flex;
-  align-items: center;
-  padding-left: 6px;
-}
-.dp-album-hero-avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  margin-left: -6px;
-  border-radius: 999px;
-  border: 2px solid var(--ui-page, #0d110e);
-  background: var(--ui-glass-accent-bg, color-mix(in srgb, var(--ui-brand, #44cf6e) 22%, var(--ui-surface-solid)));
-  color: var(--ui-glass-accent-text, var(--ui-text));
-  font-size: 10.5px;
-  font-weight: 700;
-  line-height: 1;
-  flex: none;
-}
-.dp-album-hero-meta-text {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.dp-album-hero-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.dp-album-hero-add {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 44px;
-  height: 44px;
-  padding: 0 18px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--ui-brand, #44cf6e);
-  color: var(--ui-brand-on, #071307);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  -webkit-tap-highlight-color: transparent;
-}
-.dp-album-hero-share {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0;
-  border-radius: 999px;
-  border: 1px solid var(--ui-glass-border);
-  background: var(--ui-glass-btn-bg);
-  color: var(--ui-text);
-  cursor: pointer;
-  flex: none;
-  -webkit-tap-highlight-color: transparent;
-}
+.dp-space-head.is-search { padding-top: calc(var(--dp-top-h, 50px) + var(--dp-strip-h, 0px)); }
 .dp-main.has-album-hero .dp-feed :deep(.pf-scroller) {
   padding-top: calc(var(--dp-top-h, 50px) + var(--dp-strip-h, 0px) + var(--dp-album-hero-h, 136px));
 }
@@ -5658,8 +5580,7 @@ onBeforeUnmount(() => {
 }
 
 .dp-body {
-  /* Everything offset from the top chrome (feed, sticky titles, scrubber) clears the Space bar too. */
-  --dp-top-h: calc(var(--dp-top-base) + var(--dp-info-h, 0px));
+  --dp-top-h: var(--dp-top-base);
   position: relative;
   display: flex;
   flex: 1;
@@ -5677,13 +5598,13 @@ onBeforeUnmount(() => {
 
 .dp-float-sort {
   position: absolute;
-  top: calc(var(--dp-top-h, 50px) + var(--dp-strip-h, 0px) + 7px);
+  top: calc(var(--dp-top-h, 50px) + var(--dp-strip-h, 0px) + var(--dp-hero-left, 0px) + 7px);
   right: 64px;
   z-index: 12;
-  transition: top 0.22s ease;
+  transition: transform 0.22s ease;
 }
 .dp-float-sort.is-headroom-hidden {
-  top: 7px;
+  transform: translateY(calc(var(--dp-hidden-top, 0px) - var(--dp-top-h, 50px) - var(--dp-strip-h, 0px)));
 }
 
 .dp-search-grid {
@@ -5720,8 +5641,15 @@ onBeforeUnmount(() => {
 }
 
 .dp-mock {
-  margin: calc(var(--dp-top-h, 50px) + var(--dp-info-h, 0px)) 0 0;
+  /* Over the feed, not above it: a line in the flow would push the feed off the top bar. */
+  position: absolute;
+  left: 12px;
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  z-index: 13;
+  margin: 0;
   padding: 5px 12px;
+  border-radius: 999px;
+  pointer-events: none;
   font-size: 12px;
   color: var(--ui-text-secondary);
   background: var(--ui-surface-subtle);
@@ -6118,6 +6046,21 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 768px) {
+  .dp-float-sort {
+    right: 10px;
+  }
+  .dp-float-sort :deep(.pvb-pill .pvb-pill-prefix) {
+    display: inline;
+  }
+  /* 28px to look at, 44px to press. */
+  .dp-float-sort :deep(.pvb-pill) {
+    position: relative;
+  }
+  .dp-float-sort :deep(.pvb-pill)::after {
+    content: '';
+    position: absolute;
+    inset: -8px 0;
+  }
   .dp-top {
     padding-inline: 8px;
     gap: 4px;
@@ -6179,16 +6122,7 @@ onBeforeUnmount(() => {
     border-radius: 999px;
   }
 
-  .dp-top.is-mobile-search-expanded .dp-top-left {
-    flex: 1 1 100%;
-    min-width: 0;
-  }
-
-  .dp-top.is-mobile-search-expanded .sb-expand-btn,
-  .dp-top.is-mobile-search-expanded .dp-album-back-btn,
-  .dp-top.is-mobile-search-expanded .dp-crumb-pill,
-  .dp-top.is-mobile-search-expanded .dp-top-center,
-  .dp-top.is-mobile-search-expanded .dp-top-right {
+  .dp-top.is-mobile-search-expanded .dp-crumb-pill {
     display: none;
   }
 }
@@ -6242,8 +6176,9 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
-.is-android-app .dp-float-sort.is-headroom-hidden {
-  top: calc(7px + env(safe-area-inset-top, 0px));
+.is-android-app .drive-photos {
+  /* Where the curtain stops when the top bar is away: under the status bar. */
+  --dp-hidden-top: env(safe-area-inset-top, 0px);
 }
 .is-android-app .dp-drop-target-banner {
   bottom: calc(80px + env(safe-area-inset-bottom, 0px));
