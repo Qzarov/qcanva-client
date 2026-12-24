@@ -365,40 +365,65 @@ describe('WishlistBoard owner cards', () => {
     expect(wrapper.emitted('reorder')).toEqual([[['i2', 'i1']], [['i2', 'i1']]]);
   });
 
-  it('reorders via live Pointer-Events drag, creates .wl-drag-proxy, cleans it up, and emits reorder', async () => {
-    vi.useFakeTimers();
-    const origElementFromPoint = (document as { elementFromPoint?: unknown }).elementFromPoint;
-    try {
-      const wrapper = mountBoard(ownerProps([item(), item({ id: 'i2', title: 'Книга', order: 1 })]));
-      const slots = wrapper.findAll('.wl-slot[data-slot-id]');
-      const firstCard = slots[0]!.get('[data-testid="wl-card"]').element as HTMLElement;
-      const secondSlotEl = slots[1]!.element as HTMLElement;
+  describe('pointer drag', () => {
+    /** jsdom has no layout: one column of 200px cards, 300px wide, the grid at the window origin. */
+    const dragBoard = () => {
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(200);
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(300);
+      const wrapper = mountBoard(ownerProps([item(), item({ id: 'i2', title: 'Книга', order: 1 }), item({ id: 'i3', title: 'Чай', order: 2 })]));
+      const card = wrapper.get('.wl-slot[data-slot-id="i1"] [data-testid="wl-card"]').element as HTMLElement;
+      const fire = (type: string, clientY: number, over: Record<string, unknown> = {}) =>
+        (type === 'pointerdown' ? card : window).dispatchEvent(makePointerEvent(type, { button: 0, clientX: 60, clientY, ...over }));
+      const shown = () => wrapper.findAll('.wl-slot[data-slot-id^="i"]').map((slot) => slot.attributes('data-slot-id'));
+      const touchMove = () => {
+        const event = Object.assign(new Event('touchmove', { bubbles: true, cancelable: true }), { touches: [] });
+        card.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+      return { wrapper, fire, shown, touchMove };
+    };
 
-      vi.spyOn(firstCard, 'getBoundingClientRect').mockReturnValue({
-        left: 20, top: 180, right: 220, bottom: 380, width: 200, height: 200, x: 20, y: 180, toJSON: () => ({}),
-      } as DOMRect);
-      vi.spyOn(secondSlotEl, 'getBoundingClientRect').mockReturnValue({
-        left: 260, top: 180, right: 460, bottom: 380, width: 200, height: 200, x: 260, y: 180, toJSON: () => ({}),
-      } as DOMRect);
-      (document as any).elementFromPoint = vi.fn(() => secondSlotEl);
-
-      firstCard.dispatchEvent(makePointerEvent('pointerdown', { button: 0, clientX: 60, clientY: 240, pointerType: 'mouse', pointerId: 1 }));
-      vi.advanceTimersByTime(150);
-      window.dispatchEvent(makePointerEvent('pointermove', { clientX: 360, clientY: 280, pointerType: 'mouse', pointerId: 1 }));
+    it('reorders live under the mouse, cleans the proxy up and emits one reorder', async () => {
+      const { wrapper, fire, shown } = dragBoard();
+      fire('pointerdown', 40);
+      fire('pointermove', 300);
       await flushPromises();
-
       expect(document.querySelector('.wl-drag-proxy')).not.toBeNull();
       expect(document.querySelector('.wl-drag-proxy [data-winter-snowdrift]')).toBeNull();
-
-      window.dispatchEvent(makePointerEvent('pointerup', { clientX: 360, clientY: 280, pointerType: 'mouse', pointerId: 1 }));
+      expect(shown()).toEqual(['i2', 'i1', 'i3']);
+      fire('pointerup', 300);
       await flushPromises();
-
       expect(document.querySelector('.wl-drag-proxy')).toBeNull();
-      expect(wrapper.emitted('reorder')).toEqual([[['i2', 'i1']]]);
-    } finally {
-      if (origElementFromPoint) (document as any).elementFromPoint = origElementFromPoint;
-      else delete (document as any).elementFromPoint;
-    }
+      expect(document.body.classList.contains('wl-reordering')).toBe(false);
+      expect(wrapper.emitted('reorder')).toEqual([[['i2', 'i1', 'i3']]]);
+    });
+
+    it('keeps the touch away from native scrolling only once the held card is lifted', async () => {
+      vi.useFakeTimers();
+      const { fire, touchMove } = dragBoard();
+      fire('pointerdown', 40, { pointerType: 'touch' });
+      expect(touchMove()).toBe(false);
+      vi.advanceTimersByTime(330);
+      expect(document.querySelector('.wl-drag-proxy')).not.toBeNull();
+      expect(touchMove()).toBe(true);
+      fire('pointerup', 40, { pointerType: 'touch' });
+      expect(touchMove()).toBe(false);
+    });
+
+    it('returns the old order when the system cancels the gesture', async () => {
+      vi.useFakeTimers();
+      const { wrapper, fire, shown } = dragBoard();
+      fire('pointerdown', 40, { pointerType: 'touch' });
+      vi.advanceTimersByTime(330);
+      fire('pointermove', 300, { pointerType: 'touch' });
+      await flushPromises();
+      expect(shown()).toEqual(['i2', 'i1', 'i3']);
+      fire('pointercancel', 300, { pointerType: 'touch' });
+      await flushPromises();
+      expect(shown()).toEqual(['i1', 'i2', 'i3']);
+      expect(document.querySelector('.wl-drag-proxy')).toBeNull();
+      expect(wrapper.emitted('reorder')).toBeUndefined();
+    });
   });
 
   it('renders an external link only for http(s) URLs', () => {
