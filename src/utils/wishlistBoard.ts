@@ -75,6 +75,69 @@ export function moveId(ids: readonly string[], id: string, targetId: string): st
   return next;
 }
 
+/**
+ * Where a CSS grid puts one-column tiles that only have a height (`grid-auto-flow: row`, sparse):
+ * a tile takes the first free column at the current row, the row only ever goes down.
+ */
+export function packTiles(heights: readonly number[], columns: number): Array<{ column: number; top: number }> {
+  const bottoms = new Array<number>(Math.max(1, columns)).fill(0);
+  let row = 0;
+  let column = 0;
+  return heights.map((height) => {
+    while (column >= bottoms.length || bottoms[column]! > row) {
+      column += 1;
+      if (column < bottoms.length) continue;
+      row = Math.min(...bottoms);
+      column = 0;
+    }
+    bottoms[column] = row + height;
+    return { column, top: row };
+  });
+}
+
+export type TileGrid = { columns: number; columnWidth: number; columnGap: number };
+export type Tile = { id: string; /** Height with the gap below it. */ slot: number; /** Visible height. */ card: number };
+
+/** The pointer has to be this much closer to the new place, so a border never flickers. */
+const PLACE_HYSTERESIS_PX = 10;
+
+/**
+ * The index at which tile `id` would lie closest to the point (grid coordinates).
+ * It looks at the finished layouts, not at what is painted now: tiles that are still gliding
+ * cannot catch the pointer, and a still pointer never makes the order go back and forth.
+ */
+export function placeAt(tiles: readonly Tile[], id: string, x: number, y: number, grid: TileGrid): number {
+  const from = tiles.findIndex((tile) => tile.id === id);
+  if (from < 0) return from;
+  const own = tiles[from]!;
+  const rest = tiles.filter((tile) => tile !== own);
+  const measure = (index: number) => {
+    const slots = [...rest.slice(0, index), own].map((tile) => tile.slot);
+    const place = packTiles(slots, grid.columns)[index]!;
+    const left = place.column * (grid.columnWidth + grid.columnGap);
+    return {
+      away: Math.hypot(
+        Math.max(left - x, 0, x - left - grid.columnWidth),
+        Math.max(place.top - y, 0, y - place.top - own.card),
+      ),
+      center: Math.hypot(left + grid.columnWidth / 2 - x, place.top + own.card / 2 - y),
+    };
+  };
+  const current = measure(from);
+  if (current.away === 0) return from;
+  let best = from;
+  let bestAt = current;
+  for (let index = 0; index < tiles.length; index += 1) {
+    if (index === from) continue;
+    const at = measure(index);
+    if (at.away < bestAt.away || (at.away === bestAt.away && at.center < bestAt.center)) {
+      best = index;
+      bestAt = at;
+    }
+  }
+  return current.away - bestAt.away > PLACE_HYSTERESIS_PX ? best : from;
+}
+
 /** One step up (-1) or down (+1); unchanged at the edges. */
 export function stepId(ids: readonly string[], id: string, dir: -1 | 1): string[] {
   const from = ids.indexOf(id);
