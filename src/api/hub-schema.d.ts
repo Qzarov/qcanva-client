@@ -5701,6 +5701,16 @@ export interface components {
             isOwner: boolean;
             /** Format: uuid */
             mountId: string | null;
+            /**
+             * @description The access they asked for and the owner has not answered yet
+             * @enum {string|null}
+             */
+            requested?: "read" | "edit" | null;
+            /**
+             * @description The viewer's own access, without the link (`GET /api/s/:token` and `/api/w/:token` only)
+             * @enum {string|null}
+             */
+            role?: "owner" | "editor" | "contributor" | "viewer" | null;
             /** @description inSharedWithMe || albumIds.length > 0 */
             saved: boolean;
         };
@@ -6273,7 +6283,7 @@ export interface operations {
                         resourceId: string;
                         resourceTitle: string;
                         /** @enum {string} */
-                        resourceType: "canvas" | "html-document" | "text-document";
+                        resourceType: "canvas" | "html-document" | "text-document" | "folder";
                         /** @enum {string} */
                         status: "pending" | "approved" | "declined";
                         /** Format: date-time */
@@ -6316,7 +6326,7 @@ export interface operations {
                         resourceId: string;
                         resourceTitle: string;
                         /** @enum {string} */
-                        resourceType: "canvas" | "html-document" | "text-document";
+                        resourceType: "canvas" | "html-document" | "text-document" | "folder";
                         /** @enum {string} */
                         status: "pending" | "approved" | "declined";
                         /** Format: date-time */

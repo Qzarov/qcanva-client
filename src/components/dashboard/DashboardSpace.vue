@@ -406,15 +406,15 @@
       :show-empty-create-folder="canAdd"
       :empty-create-folder-label="t('spaceAddFolder')"
       :show-empty-add="false"
-      :can-share="true"
-      :can-album="ctxCanAddToOtherAlbum"
+      :can-share="!ctxOnlyByLink"
+      :can-album="ctxCanAddToOtherAlbum && !ctxOnlyByLink"
       :albums="otherAlbums"
       :can-remove-from-album="ctxCanRemoveFromAlbum"
       :can-favorite="!ctxMenu.folder"
       :can-move="ctxCanMove"
       :can-delete="ctxCanDelete"
       :can-rename="false"
-      :can-download="!ctxMenu.folder"
+      :can-download="!ctxMenu.folder && !ctxOnlyByLink"
       :can-properties="ctxCanProperties"
       :is-favorite="ctxAllFavorite"
       @close="ctxMenu.open = false"
@@ -491,6 +491,7 @@ import { registerBackHandler } from '../../composables/useBackHandler';
 import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload } from '../../composables/useExplorerGroupDnd';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { LAYOUT, matchesMedia } from '../../composables/layoutMedia';
+import { savedItemPath } from '../../composables/feedItemActions';
 import { useFolderCovers } from '../../composables/useFolderCovers';
 import { allFolderItems, allSpaceItems, mapDriveItemToSpaceFeedItem, useFeedTree, type FeedTreeRaw } from '../../composables/useFeedTree';
 import { useFileAccent, useRecordFileOpen } from '../../composables/useFileFrequency';
@@ -642,6 +643,8 @@ const emit = defineEmits<{
   'navigate-space-folder': [payload: { folderId?: string | null; yandexSourceId?: string | null; yandexSubpath?: string | null }];
   /** A QCanva document: the dashboard opens it as it opens any. */
   open: [kind: string, id: string];
+  /** An object saved from a share opens at the address the hub gave. */
+  'open-path': [path: string];
   /** Pictures full screen, from the one clicked. */
   'open-media': [items: SpaceMediaViewerItem[], start: number];
   /** A Markdown file of the space: opened as a document in the viewer. */
@@ -1432,7 +1435,7 @@ const templateType = (item: SpaceFeedItem) => (item.kind === 'board' ? 'trello-b
 
 const previewOf = (item: SpaceFeedItem) => {
   if (broken.has(item.key)) return null;
-  if (item.origin === 'yandex') return item.previewUrl ? resolveDownloadUrl(item.previewUrl) : null;
+  if (item.origin === 'yandex' || item.via === 'link') return item.previewUrl ? resolveDownloadUrl(item.previewUrl) : null;
   return previews[item.key] ?? null;
 };
 const infoOf = (item: SpaceFeedItem) => {
@@ -1838,7 +1841,7 @@ async function loadThumbLinks(list: SpaceFeedItem[], retry = true) {
 }
 
 async function loadPreviews(list: SpaceFeedItem[], retry = true) {
-  const wanted = list.filter((item) => item.origin === 'qspace' && withPicture(item) && item.id && !previews[item.key]);
+  const wanted = list.filter((item) => item.origin === 'qspace' && item.via !== 'link' && withPicture(item) && item.id && !previews[item.key]);
   if (!wanted.length) return;
   const viaRendition: SpaceFeedItem[] = [];
   const viaThumbLinks: SpaceFeedItem[] = [];
@@ -2406,6 +2409,9 @@ function onCtxOpenNewTab(entry: ExplorerContextMenuItem): void {
   }
   const found = actionItems.value.find((item) => item.key === entry.key);
   if (!found) return;
+  const saved = savedItemPath(found);
+  if (saved) return openUrl(saved);
+  if (saved === null) return emit('feedback', 'error', t('savedItemClosed'));
   if (found.origin === 'yandex' && found.path) {
     const parent = yandexParentPath(found.path);
     const query: Record<string, string> = isPictureFile(found) || isVideoFile(found)
@@ -2442,6 +2448,10 @@ function onCtxOpenNewTab(entry: ExplorerContextMenuItem): void {
   }
 }
 
+/** What is only open by link cannot be shared further, put into another Space or taken from the Drive. */
+const ctxOwnItems = () => ctxMenu.items.filter((it) => it.via !== 'link');
+const ctxOnlyByLink = computed(() => !ctxMenu.folder && ctxMenu.items.length > 0 && !ctxOwnItems().length);
+
 async function onCtxShare(): Promise<void> {
   // Single wishlist keeps its dedicated surprise-protected /w/:token share dialog.
   if (
@@ -2456,13 +2466,13 @@ async function onCtxShare(): Promise<void> {
   }
   const folderId = qspaceFolderIdOf(ctxMenu.folder);
   const yandexFolderPath = yandexFolderPathOf(ctxMenu.folder);
-  const fileIds = ctxMenu.items
+  const fileIds = ctxOwnItems()
     .filter((it) => it.origin === 'qspace' && it.kind === 'file' && Boolean(it.id))
     .map((it) => it.id!);
-  const yandexPaths = ctxMenu.items
+  const yandexPaths = ctxOwnItems()
     .filter((it) => it.origin === 'yandex' && Boolean(it.path))
     .map((it) => it.path!);
-  const resources = ctxMenu.items
+  const resources = ctxOwnItems()
     .filter((it) => it.origin === 'qspace' && it.kind !== 'file' && Boolean(it.id))
     .map((it) => ({ kind: it.kind, id: it.id! }));
 
@@ -2501,13 +2511,13 @@ async function onCtxShare(): Promise<void> {
 async function onCtxAddToAlbum(albumId: string | undefined): Promise<void> {
   const folderId = qspaceFolderIdOf(ctxMenu.folder);
   const yandexFolderPath = yandexFolderPathOf(ctxMenu.folder);
-  const fileIds = ctxMenu.items
+  const fileIds = ctxOwnItems()
     .filter((it) => it.origin === 'qspace' && it.kind === 'file' && Boolean(it.id))
     .map((it) => it.id!);
-  const yandexPaths = ctxMenu.items
+  const yandexPaths = ctxOwnItems()
     .filter((it) => it.origin === 'yandex' && Boolean(it.path))
     .map((it) => it.path!);
-  const resources = ctxMenu.items
+  const resources = ctxOwnItems()
     .filter((it) => it.origin === 'qspace' && it.kind !== 'file' && Boolean(it.id))
     .map((it) => ({ kind: it.kind, id: it.id! }));
   if (!folderId && !yandexFolderPath && !fileIds.length && !yandexPaths.length && !resources.length) return;
@@ -2611,7 +2621,7 @@ function onCtxToggleFavorite(entries: ReadonlyArray<ExplorerContextMenuItem>): v
 async function onCtxDownload(entries: ReadonlyArray<ExplorerContextMenuItem>): Promise<void> {
   for (const entry of entries) {
     const found = actionItems.value.find((item) => item.key === entry.key);
-    if (found) await download(found);
+    if (found && found.via !== 'link') await download(found);
   }
 }
 
@@ -2672,12 +2682,15 @@ function onCtxDelete(entries: ReadonlyArray<ExplorerContextMenuItem>): void {
 // ----- opening
 async function open(item: SpaceFeedItem) {
   menu.value = '';
+  const saved = savedItemPath(item);
+  if (saved) return emit('open-path', saved);
+  if (saved === null) return emit('feedback', 'error', t('savedItemClosed'));
   if (isDocument(item) && item.id) {
     emit('open', item.kind, item.id);
     return;
   }
   if (isPicture(item) || isVideo(item)) {
-    const media = actionItems.value.filter((other) => other.kind === 'file' && (isPicture(other) || isVideo(other)));
+    const media = actionItems.value.filter((other) => other.kind === 'file' && other.via !== 'link' && (isPicture(other) || isVideo(other)));
     if (item.origin === 'qspace' && item.id) recordFileOpen('drive-file', item.id);
     emit('open-media', media.map(viewerItem), Math.max(0, media.findIndex((other) => other.key === item.key)));
     return;

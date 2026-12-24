@@ -13,7 +13,7 @@ export interface FeedTreeNode<T = unknown> {
   templateType?: string | null;
   mime?: string | null;
   isBranch: boolean;
-  /** A group in itself (a Space, an owner, «Без Space»): a level of these needs no headings. */
+  /** A group in itself (a Space, an owner, «Вне Space»): a level of these needs no headings. */
   heap?: boolean;
   count?: number | null;
   updatedAt?: string | null;

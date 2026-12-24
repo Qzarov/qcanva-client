@@ -747,7 +747,7 @@ export const textDocuments = {
 };
 
 export const accessRequests = {
-  create: (payload: { resourceType: ResourceType; resourceId: string; requestedRole: 'read' | 'edit' }) =>
+  create: (payload: { resourceType: ResourceType | 'folder'; resourceId: string; requestedRole: 'read' | 'edit' }) =>
     request<any>('/access-requests', { method: 'POST', body: JSON.stringify(payload) }),
   incoming: () => request<any[]>('/access-requests/incoming'),
   resolve: (id: string, status: 'approved' | 'declined') =>

@@ -1,6 +1,6 @@
 import type { AuthorContactPerson } from '../components/sharing/AuthorContactPopover.vue';
 import { downloadDriveFile } from '../api/drive';
-import { spacesApi, type SpaceResourceRef } from '../api/spaces';
+import { spacesApi, type SpaceFeedItem, type SpaceResourceRef } from '../api/spaces';
 import type { FeedTreeNode } from '../dashboard/feed-tree';
 import { buildResourcePath } from '../navigation/resourceUrls';
 import { sanitizeInternalRoute } from '../notifications/handleDisplay';
@@ -22,10 +22,22 @@ const isMarkdownName = (name: string) => /\.(md|markdown)$/i.test(name);
 
 const withQuery = (query: Record<string, string>) => `/dashboard?${new URLSearchParams(query).toString()}`;
 
+/**
+ * An object saved from somebody else's share opens where the hub says: with access by link only,
+ * its own page or folder answers «not found». `null` = the access is over; `undefined` = the usual way.
+ */
+export function savedItemPath(item: Pick<SpaceFeedItem, 'mountId' | 'via' | 'kind' | 'origin' | 'openUrl'>): string | null | undefined {
+  if (!item.mountId) return undefined;
+  if (item.via !== 'link' && item.origin === 'qspace' && item.kind === 'file' && item.openUrl) return undefined;
+  return sanitizeInternalRoute(item.openUrl);
+}
+
 /** Where a node loaded inside a tree branch opens. `null` = nowhere to go. */
 export function treeNodePath(node: FeedTreeNode<FeedTreeRaw>): string | null {
   const { item, folderId } = node.raw ?? {};
   if (!item) return folderId ? withQuery({ folder: folderId }) : null;
+  const saved = savedItemPath(item);
+  if (saved !== undefined) return saved;
   const media = /^(image|video)\//.test(item.mime ?? '');
   if (item.origin === 'yandex') {
     if (!item.path) return null;
@@ -41,6 +53,8 @@ export function treeNodePath(node: FeedTreeNode<FeedTreeRaw>): string | null {
 export function treeNodeAddable(node: FeedTreeNode<FeedTreeRaw>): FeedAddable | null {
   const { item, folderId } = node.raw ?? {};
   if (!item) return folderId ? { folderId } : null;
+  // What is only open by link cannot be put anywhere else as one's own.
+  if (item.via === 'link') return null;
   if (item.origin === 'yandex') return item.path ? { yandexPath: item.path } : null;
   if (!item.id) return null;
   return item.kind === 'file' ? { fileId: item.id } : { resource: { kind: item.kind, id: item.id } };

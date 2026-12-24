@@ -44,7 +44,7 @@ export interface SpacesViewState {
 
 export interface SpacesFilters {
   access: SpacesAccessFilter[];
-  /** Space ids; `__none__` = «Без Space». */
+  /** Space ids; `__none__` = «Вне Space». */
   spaces: string[];
   /** Recipient ids. */
   recipients: string[];
@@ -65,7 +65,7 @@ export interface SpacesLabels {
 }
 
 export const DEFAULT_SPACES_LABELS: SpacesLabels = {
-  noSpace: 'Без Space',
+  noSpace: 'Вне Space',
   onlyLink: 'Только по ссылке',
   accounts: 'По аккаунтам',
   private: 'Личный',
@@ -252,7 +252,7 @@ export interface GroupOptions {
 
 /**
  * Groups the overview by the first sort key. `space` fans one item out into every Space it is in
- * (empty Spaces included, «Без Space» last); `recipient` fans out per person («Только по ссылке»
+ * (empty Spaces included, «Вне Space» last); `recipient` fans out per person («Только по ссылке»
  * and «Личный» last); the others bucket by fixed order.
  */
 export function groupOverview(
@@ -339,7 +339,7 @@ export function compareOverviewNodes(a: FeedTreeNode, b: FeedTreeNode, state: Sp
 
 const norm = (value: string | null | undefined) => (value ?? '').toLowerCase();
 
-/** Narrow by access, Space («Без Space» included), recipient and kind; `query` matches title, Space or recipient names. */
+/** Narrow by access, Space («Вне Space» included), recipient and kind; `query` matches title, Space or recipient names. */
 export function filterOverview(items: readonly SpaceOverviewItem[], filters: SpacesFilters, query = '', now: number = Date.now()): SpaceOverviewItem[] {
   const q = query.trim().toLowerCase();
   return items.filter((item) => {

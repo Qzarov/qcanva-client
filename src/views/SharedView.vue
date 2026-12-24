@@ -1,5 +1,8 @@
 <template>
-  <div class="sv-page" data-testid="shared-view">
+  <!-- A folder, a bundle or a Yandex Disk folder is the explorer itself: with the sidebar for those
+       signed in, without it for a guest. Everything else stays on this page. -->
+  <component :is="signedIn ? DashboardView : SharedLinkGuest" v-if="folderShare" :link-share="folderShare" @link-preview="openFeedPreview" />
+  <div v-else class="sv-page" data-testid="shared-view">
     <header class="sv-topbar" data-testid="shared-topbar">
       <div class="sv-topbar-left">
         <router-link to="/" class="sv-brand" aria-label="Q Space">
@@ -20,37 +23,6 @@
       </div>
 
       <div class="sv-topbar-right">
-        <div
-          v-if="unlocked && canToggleMediaFiles"
-          class="sv-view-switch"
-          role="group"
-          :aria-label="t('sharedPageViewFiles')"
-          data-testid="shared-view-toggle"
-        >
-          <button
-            type="button"
-            class="sv-switch-btn"
-            :class="{ 'sv-switch-btn--active': activeView === 'media' }"
-            :aria-pressed="activeView === 'media'"
-            data-testid="shared-toggle-media"
-            @click="userViewOverride = 'media'"
-          >
-            <Images :size="15" aria-hidden="true" />
-            <span>{{ t('sharedPageViewMedia') }}</span>
-          </button>
-          <button
-            type="button"
-            class="sv-switch-btn"
-            :class="{ 'sv-switch-btn--active': activeView === 'files' }"
-            :aria-pressed="activeView === 'files'"
-            data-testid="shared-toggle-files"
-            @click="userViewOverride = 'files'"
-          >
-            <List :size="15" aria-hidden="true" />
-            <span>{{ t('sharedPageViewFiles') }}</span>
-          </button>
-        </div>
-
         <SaveSharedControl
           v-if="showSave"
           :target="saveTarget"
@@ -59,7 +31,7 @@
         />
 
         <a
-          v-if="unlocked && primaryDownloadUrl && activeView !== 'resource'"
+          v-if="unlocked && primaryDownloadUrl && !isResourceShare"
           :href="primaryDownloadUrl"
           download
           class="sv-download-btn"
@@ -71,20 +43,11 @@
         </a>
 
         <NotificationBell />
-        <ThemeMenu />
       </div>
     </header>
 
     <main class="sv-main">
       <ResourceLoader v-if="loading && !unlocked" data-testid="shared-loading" />
-      <!-- Keep the top bar visible while navigating within an opened share. -->
-      <section v-else-if="loading" class="sv-skeleton-wrap" data-testid="shared-loading" aria-busy="true">
-        <div class="sv-skeleton sv-skeleton-bar"></div>
-        <div class="sv-skeleton-grid">
-          <div v-for="n in 8" :key="n" class="sv-skeleton sv-skeleton-tile"></div>
-        </div>
-      </section>
-
       <!-- 404 Not found / revoked -->
       <section v-else-if="errorKind === 'not_found'" class="sv-center-card" data-testid="shared-not-found">
         <span class="sv-card-icon sv-card-icon--muted" aria-hidden="true">
@@ -161,7 +124,7 @@
       <!-- Unlocked content -->
       <template v-else-if="unlocked">
         <!-- View: Resource -->
-        <section v-if="activeView === 'resource'" class="sv-resource-wrap" data-testid="shared-resource-card">
+        <section v-if="isResourceShare" class="sv-resource-wrap" data-testid="shared-resource-card">
           <div class="sv-resource-card">
             <div class="sv-resource-head">
               <span class="sv-card-icon sv-card-icon--brand" aria-hidden="true">
@@ -195,82 +158,7 @@
           </div>
         </section>
 
-        <!-- View: Media gallery -->
-        <section v-else-if="activeView === 'media'" class="sv-content-wrap">
-          <nav
-            v-if="unlocked.breadcrumbs && unlocked.breadcrumbs.length > 1"
-            class="sv-breadcrumbs"
-            :aria-label="t('sharedPageBreadcrumbsAria')"
-            data-testid="shared-breadcrumbs"
-          >
-            <button
-              v-for="(crumb, idx) in unlocked.breadcrumbs"
-              :key="`${crumb.id || crumb.path || idx}`"
-              type="button"
-              class="sv-crumb-btn"
-              :disabled="idx === unlocked.breadcrumbs.length - 1"
-              @click="navigateBreadcrumb(crumb)"
-            >
-              <span>{{ crumb.name || t('sharedPageRootCrumb') }}</span>
-              <ChevronRight v-if="idx < unlocked.breadcrumbs.length - 1" :size="14" aria-hidden="true" />
-            </button>
-          </nav>
-
-          <div v-if="!mediaItems.length" class="sv-empty-box">
-            {{ t('sharedPageEmptyFolder') }}
-          </div>
-
-          <div v-else class="sv-media-grid" data-testid="shared-media-grid">
-            <button
-              v-for="(item, idx) in mediaItems"
-              :key="itemKey(item, idx)"
-              type="button"
-              class="sv-media-tile"
-              :aria-label="item.name"
-              data-testid="shared-media-item"
-              @click="openPreview(item, idx)"
-            >
-              <img
-                v-if="itemPreviewUrl(item)"
-                :src="itemPreviewUrl(item)"
-                :alt="item.name"
-                class="sv-media-img"
-                loading="lazy"
-                decoding="async"
-              />
-              <div v-else class="sv-media-fallback">
-                <Film v-if="isVideoItem(item)" :size="30" aria-hidden="true" />
-                <ImageIcon v-else :size="30" aria-hidden="true" />
-              </div>
-              <span v-if="isVideoItem(item)" class="sv-video-badge" aria-hidden="true">
-                <Play :size="14" />
-              </span>
-              <span class="sv-media-caption">{{ item.name }}</span>
-            </button>
-          </div>
-        </section>
-
-        <!-- View: Files / Folders / Single File -->
         <section v-else class="sv-content-wrap" data-testid="shared-files-view">
-          <nav
-            v-if="unlocked.breadcrumbs && unlocked.breadcrumbs.length > 0"
-            class="sv-breadcrumbs"
-            :aria-label="t('sharedPageBreadcrumbsAria')"
-            data-testid="shared-breadcrumbs"
-          >
-            <button
-              v-for="(crumb, idx) in unlocked.breadcrumbs"
-              :key="`${crumb.id || crumb.path || idx}`"
-              type="button"
-              class="sv-crumb-btn"
-              :disabled="idx === unlocked.breadcrumbs.length - 1"
-              @click="navigateBreadcrumb(crumb)"
-            >
-              <span>{{ crumb.name || t('sharedPageRootCrumb') }}</span>
-              <ChevronRight v-if="idx < unlocked.breadcrumbs.length - 1" :size="14" aria-hidden="true" />
-            </button>
-          </nav>
-
           <!-- Single-file share view -->
           <div v-if="singleFileItem" class="sv-single-file" data-testid="shared-single-file">
             <div v-if="isImageItem(singleFileItem) && itemPreviewUrl(singleFileItem)" class="sv-single-media">
@@ -324,186 +212,112 @@
             </div>
           </div>
 
-          <!-- Multi-item / folder listing -->
-          <template v-else>
-            <div v-if="!folderEntries.length && !fileEntries.length" class="sv-empty-box">
-              {{ t('sharedPageEmptyFolder') }}
-            </div>
-
-            <div v-else class="sv-file-list" data-testid="shared-file-list">
-              <button
-                v-for="(folder, idx) in folderEntries"
-                :key="itemKey(folder, idx)"
-                type="button"
-                class="sv-file-row sv-file-row--folder"
-                data-testid="shared-folder-row"
-                @click="openFolder(folder)"
-              >
-                <Folder :size="18" class="sv-row-icon sv-row-icon--folder" aria-hidden="true" />
-                <span class="sv-row-name">{{ folder.name }}</span>
-                <span class="sv-row-meta">{{ t('driveFolder') }}</span>
-                <ChevronRight :size="16" class="sv-row-chevron" aria-hidden="true" />
-              </button>
-
-              <div
-                v-for="(item, idx) in fileEntries"
-                :key="itemKey(item, idx)"
-                class="sv-file-row"
-                data-testid="shared-file-row"
-              >
-                <button
-                  type="button"
-                  class="sv-row-main"
-                  @click="onClickFileRow(item, idx)"
-                >
-                  <Film v-if="isVideoItem(item)" :size="18" class="sv-row-icon" aria-hidden="true" />
-                  <ImageIcon v-else-if="isImageItem(item)" :size="18" class="sv-row-icon" aria-hidden="true" />
-                  <FileText v-else-if="isResourceItem(item) || isMarkdownItem(item)" :size="18" class="sv-row-icon" aria-hidden="true" />
-                  <File v-else :size="18" class="sv-row-icon" aria-hidden="true" />
-                  <span class="sv-row-name">{{ item.name }}</span>
-                  <span v-if="item.size !== null && item.size !== undefined" class="sv-row-size">
-                    {{ formatSize(item.size) }}
-                  </span>
-                  <span v-if="item.updatedAt" class="sv-row-date">
-                    {{ formatDate(item.updatedAt) }}
-                  </span>
-                </button>
-                <a
-                  v-if="!isResourceItem(item)"
-                  :href="itemDownloadUrl(item)"
-                  download
-                  class="sv-row-action"
-                  :aria-label="`${t('sharedPageDownload')} ${item.name}`"
-                  @click.stop
-                >
-                  <Download :size="16" aria-hidden="true" />
-                </a>
-                <router-link
-                  v-else-if="itemResourceRoute(item)"
-                  :to="itemResourceRoute(item)!"
-                  class="sv-row-action"
-                  :aria-label="`${t('sharedPageOpenResource')} ${item.name}`"
-                >
-                  <ExternalLink :size="16" aria-hidden="true" />
-                </router-link>
-              </div>
-            </div>
-          </template>
         </section>
       </template>
     </main>
+  </div>
 
-    <!-- Lightbox / File Preview Modal -->
-    <div
-      v-if="previewItem"
-      class="sv-lightbox-backdrop"
-      role="dialog"
-      aria-modal="true"
-      :aria-label="previewItem.name"
-      data-testid="shared-lightbox"
-      @click.self="closePreview"
-    >
-      <div class="sv-lightbox-header">
-        <span class="sv-lightbox-title">{{ previewItem.name }}</span>
-        <div class="sv-lightbox-actions">
-          <a :href="itemDownloadUrl(previewItem)" download class="sv-btn-secondary">
-            <Download :size="15" aria-hidden="true" />
+  <!-- Lightbox / File Preview Modal -->
+  <div
+    v-if="previewItem"
+    class="sv-lightbox-backdrop"
+    role="dialog"
+    aria-modal="true"
+    :aria-label="previewItem.name"
+    data-testid="shared-lightbox"
+    @click.self="closePreview"
+  >
+    <div class="sv-lightbox-header">
+      <span class="sv-lightbox-title">{{ previewItem.name }}</span>
+      <div class="sv-lightbox-actions">
+        <a :href="itemDownloadUrl(previewItem)" download class="sv-btn-secondary">
+          <Download :size="15" aria-hidden="true" />
+          <span>{{ t('sharedPageDownload') }}</span>
+        </a>
+        <button
+          type="button"
+          class="sv-lightbox-close"
+          :aria-label="t('sharedPagePreviewClose')"
+          data-testid="shared-lightbox-close"
+          @click="closePreview"
+        >
+          <X :size="20" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+
+    <div class="sv-lightbox-stage">
+      <button
+        v-if="previewList.length > 1"
+        type="button"
+        class="sv-lightbox-nav sv-lightbox-prev"
+        :aria-label="t('back')"
+        @click="stepPreview(-1)"
+      >
+        <ChevronLeft :size="24" aria-hidden="true" />
+      </button>
+
+      <div class="sv-lightbox-body">
+        <iframe
+          v-if="isPdfItem(previewItem)"
+          :src="itemStreamUrl(previewItem)"
+          :title="previewItem.name"
+          class="sv-lightbox-pdf"
+        ></iframe>
+        <div
+          v-else-if="isMarkdownItem(previewItem)"
+          class="sv-lightbox-markdown"
+          :class="{ 'sv-lightbox-markdown--with-nav': previewList.length > 1 }"
+          data-testid="shared-markdown-viewer"
+        >
+          <div v-if="markdownLoading" class="sv-markdown-loading" data-testid="shared-markdown-loading">
+            {{ t('sharedPageMarkdownLoading') }}
+          </div>
+          <article
+            v-else-if="markdownHtml"
+            class="sv-markdown-content"
+            data-testid="shared-markdown-content"
+            v-html="markdownHtml"
+          ></article>
+          <div v-else class="sv-markdown-empty">
+            {{ t('sharedPageMarkdownEmpty') }}
+          </div>
+        </div>
+        <div v-else class="sv-lightbox-generic">
+          <File :size="40" aria-hidden="true" />
+          <p>{{ previewItem.name }}</p>
+          <a :href="itemDownloadUrl(previewItem)" download class="sv-btn-primary">
+            <Download :size="16" aria-hidden="true" />
             <span>{{ t('sharedPageDownload') }}</span>
           </a>
-          <button
-            type="button"
-            class="sv-lightbox-close"
-            :aria-label="t('sharedPagePreviewClose')"
-            data-testid="shared-lightbox-close"
-            @click="closePreview"
-          >
-            <X :size="20" aria-hidden="true" />
-          </button>
         </div>
       </div>
 
-      <div class="sv-lightbox-stage">
-        <button
-          v-if="previewList.length > 1"
-          type="button"
-          class="sv-lightbox-nav sv-lightbox-prev"
-          :aria-label="t('back')"
-          @click="stepPreview(-1)"
-        >
-          <ChevronLeft :size="24" aria-hidden="true" />
-        </button>
-
-        <div class="sv-lightbox-body">
-          <video
-            v-if="isVideoItem(previewItem)"
-            :key="itemStreamUrl(previewItem)"
-            :src="itemStreamUrl(previewItem)"
-            :poster="itemPreviewUrl(previewItem) || undefined"
-            controls
-            preload="metadata"
-            class="sv-lightbox-video"
-          >
-            {{ t('sharedPageVideoUnsupported') }}
-          </video>
-          <img
-            v-else-if="isImageItem(previewItem)"
-            :src="itemStreamUrl(previewItem) || itemPreviewUrl(previewItem)"
-            :alt="previewItem.name"
-            class="sv-lightbox-img"
-          />
-          <iframe
-            v-else-if="isPdfItem(previewItem)"
-            :src="itemStreamUrl(previewItem)"
-            :title="previewItem.name"
-            class="sv-lightbox-pdf"
-          ></iframe>
-          <div
-            v-else-if="isMarkdownItem(previewItem)"
-            class="sv-lightbox-markdown"
-            :class="{ 'sv-lightbox-markdown--with-nav': previewList.length > 1 }"
-            data-testid="shared-markdown-viewer"
-          >
-            <div v-if="markdownLoading" class="sv-markdown-loading" data-testid="shared-markdown-loading">
-              {{ t('sharedPageMarkdownLoading') }}
-            </div>
-            <article
-              v-else-if="markdownHtml"
-              class="sv-markdown-content"
-              data-testid="shared-markdown-content"
-              v-html="markdownHtml"
-            ></article>
-            <div v-else class="sv-markdown-empty">
-              {{ t('sharedPageMarkdownEmpty') }}
-            </div>
-          </div>
-          <div v-else class="sv-lightbox-generic">
-            <File :size="40" aria-hidden="true" />
-            <p>{{ previewItem.name }}</p>
-            <a :href="itemDownloadUrl(previewItem)" download class="sv-btn-primary">
-              <Download :size="16" aria-hidden="true" />
-              <span>{{ t('sharedPageDownload') }}</span>
-            </a>
-          </div>
-        </div>
-
-        <button
-          v-if="previewList.length > 1"
-          type="button"
-          class="sv-lightbox-nav sv-lightbox-next"
-          :aria-label="t('sharedPageNextAria')"
-          @click="stepPreview(1)"
-        >
-          <ChevronRight :size="24" aria-hidden="true" />
-        </button>
-      </div>
+      <button
+        v-if="previewList.length > 1"
+        type="button"
+        class="sv-lightbox-nav sv-lightbox-next"
+        :aria-label="t('sharedPageNextAria')"
+        @click="stepPreview(1)"
+      >
+        <ChevronRight :size="24" aria-hidden="true" />
+      </button>
     </div>
   </div>
 </template>
 
+<script lang="ts">
+import { defineAsyncComponent } from 'vue';
+
+// Loaded only for what the link turns out to be.
+const DashboardView = defineAsyncComponent(() => import('./DashboardView.vue'));
+const SharedLinkGuest = defineAsyncComponent(() => import('../components/sharing/SharedLinkGuest.vue'));
+</script>
+
 <script setup lang="ts">
 import ResourceLoader from '../components/ResourceLoader.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 import {
   AlertCircle,
   ChevronLeft,
@@ -515,33 +329,26 @@ import {
   ExternalLink,
   File,
   FileText,
-  Film,
   Folder,
-  Image as ImageIcon,
-  Images,
   LayoutGrid,
   Link2Off,
-  List,
   Lock,
   LogIn,
-  Play,
   UserCheck,
   X,
 } from '@lucide/vue';
 import SpaceIcon from '../components/SpaceIcon.vue';
-import { ApiError } from '../api/client';
+import { ApiError, isAuthenticated, isPasswordAccess } from '../api/client';
 import {
   MAX_PUBLIC_TEXT_BYTES,
   resolveShareAssetUrl,
   sharesApi,
-  type PublicShareBreadcrumb,
   type PublicShareItemDto,
   type PublicShareUnlockedResponse,
 } from '../api/shares';
 import { formatFileSize } from '../api/drive';
 import { isMarkdownFile } from '../dashboard/thumb-kinds';
 import { renderMarkdownDocument } from '../documents/markdown-viewer';
-import ThemeMenu from '../components/ThemeMenu.vue';
 import NotificationBell from '../components/notifications/NotificationBell.vue';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useI18n } from '../composables/useI18n';
@@ -551,8 +358,7 @@ import { isSharedMountsEnabled } from '../sharing/sharedMountsFlag';
 import type { SaveSharedTarget } from '../sharing/useSaveShared';
 
 const route = useRoute();
-const router = useRouter();
-const { t, locale } = useI18n();
+const { t } = useI18n();
 
 const token = computed(() => String(route.params.token || ''));
 
@@ -565,10 +371,6 @@ const unlocked = ref<PublicShareUnlockedResponse | null>(null);
 const unlockPassword = ref('');
 const unlockError = ref('');
 const unlocking = ref(false);
-
-const userViewOverride = ref<'media' | 'files' | null>(null);
-const currentSubFolderId = ref<string | undefined>(undefined);
-const currentSubPath = ref<string | undefined>(undefined);
 
 const MAX_MARKDOWN_PREVIEW_BYTES = MAX_PUBLIC_TEXT_BYTES;
 
@@ -660,56 +462,20 @@ function isResourceItem(item: PublicShareItemDto): boolean {
   return Boolean(item.kind && ['canvas', 'text-document', 'html-document', 'interactive-template', 'board', 'sheet', 'wishlist'].includes(item.kind));
 }
 
-const folderEntries = computed<PublicShareItemDto[]>(() => {
-  if (!unlocked.value) return [];
-  const explicitFolders = unlocked.value.folders ?? [];
-  const inlineFolders = (unlocked.value.items ?? []).filter(isFolderItem);
-  const seen = new Set<string>();
-  const merged: PublicShareItemDto[] = [];
-  for (const f of [...explicitFolders, ...inlineFolders]) {
-    const k = f.id || f.path || f.name;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    merged.push(f);
-  }
-  return merged;
-});
-
-const fileEntries = computed<PublicShareItemDto[]>(() => {
-  if (!unlocked.value) return [];
-  return (unlocked.value.items ?? []).filter((item) => !isFolderItem(item));
-});
-
-const mediaItems = computed<PublicShareItemDto[]>(() => {
-  if (!unlocked.value) return [];
-  if (unlocked.value.file && (isImageItem(unlocked.value.file) || isVideoItem(unlocked.value.file))) {
-    return [unlocked.value.file];
-  }
-  return fileEntries.value.filter((item) => isImageItem(item) || isVideoItem(item));
-});
-
+const isResourceShare = computed(() => unlocked.value?.viewHint === 'resource');
 const singleFileItem = computed<PublicShareItemDto | null>(() => {
-  if (!unlocked.value?.file) return null;
-  if (folderEntries.value.length > 0 || fileEntries.value.length > 0) return null;
-  return unlocked.value.file;
+  const share = unlocked.value;
+  return share?.file && !share.folders?.length && !share.items?.length ? share.file : null;
 });
-
-const canToggleMediaFiles = computed(() => {
-  if (!unlocked.value || unlocked.value.viewHint === 'resource') return false;
-  return mediaItems.value.length > 0;
-});
-
-const activeView = computed<'media' | 'files' | 'resource'>(() => {
-  if (!unlocked.value) return 'files';
-  if (unlocked.value.viewHint === 'resource') return 'resource';
-  if (userViewOverride.value) return userViewOverride.value;
-  return unlocked.value.viewHint;
-});
+/** A folder, a bundle or a Yandex Disk folder: shown by the explorer. */
+// A password to one document is not an account.
+const signedIn = isAuthenticated() && !isPasswordAccess();
+const folderShare = computed(() => (unlocked.value && !isResourceShare.value && !singleFileItem.value ? unlocked.value : null));
 
 const primaryDownloadUrl = computed(() => {
   if (!unlocked.value) return '';
   if (unlocked.value.downloadUrl) return resolveShareAssetUrl(unlocked.value.downloadUrl);
-  return sharesApi.downloadUrl(token.value, { subPath: currentSubPath.value });
+  return sharesApi.downloadUrl(token.value);
 });
 
 function buildResourceRoute(type: string, id: string) {
@@ -722,19 +488,6 @@ const resourceOpenRoute = computed(() => {
   const id = unlocked.value.resource?.id || unlocked.value.targetId;
   return buildResourceRoute(type, id);
 });
-
-function itemResourceRoute(item: PublicShareItemDto) {
-  if (item.id) {
-    const known = buildResourceRoute(item.resourceType || item.kind || '', item.id);
-    if (known) return known;
-  }
-  if (item.openPath && /^\/(?![/\\])/.test(item.openPath)) return item.openPath;
-  return null;
-}
-
-function itemKey(item: PublicShareItemDto, idx: number): string {
-  return item.key || item.id || item.path || `${item.name}-${idx}`;
-}
 
 function itemPreviewUrl(item: PublicShareItemDto): string {
   return resolveShareAssetUrl(item.previewUrl);
@@ -760,33 +513,14 @@ function formatSize(bytes: number): string {
   return formatFileSize(bytes);
 }
 
-function formatDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleDateString(locale.value === 'ru' ? 'ru-RU' : 'en-US', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    });
-  } catch {
-    return iso;
-  }
-}
-
-async function loadShare(opts?: { subFolderId?: string; subPath?: string }) {
+async function loadShare() {
   if (!token.value) return;
   loading.value = true;
   errorKind.value = 'none';
   errorMessage.value = '';
   lockedKind.value = null;
-  if (opts) {
-    currentSubFolderId.value = opts.subFolderId;
-    currentSubPath.value = opts.subPath;
-  }
   try {
-    const res = await sharesApi.getPublic(token.value, {
-      subFolderId: currentSubFolderId.value,
-      subPath: currentSubPath.value,
-    });
+    const res = await sharesApi.getPublic(token.value);
     if (res.locked === 'auth' || res.locked === 'password') {
       lockedKind.value = res.locked;
       unlocked.value = null;
@@ -837,22 +571,6 @@ async function submitUnlock() {
   } finally {
     unlocking.value = false;
   }
-}
-
-function openFolder(folder: PublicShareItemDto) {
-  const relPath = folder.subPath ?? folder.path;
-  if (folder.origin === 'yandex' || relPath) {
-    void loadShare({ subPath: relPath || undefined });
-  } else if (folder.id) {
-    void loadShare({ subFolderId: folder.id });
-  }
-}
-
-function navigateBreadcrumb(crumb: PublicShareBreadcrumb) {
-  void loadShare({
-    subFolderId: crumb.id || undefined,
-    subPath: crumb.path || undefined,
-  });
 }
 
 function resetMarkdownPreview() {
@@ -928,22 +646,15 @@ async function loadMarkdownPreview(item: PublicShareItemDto) {
   }
 }
 
-function openPreview(_item: PublicShareItemDto, idx: number, sourceList?: PublicShareItemDto[]) {
-  previewList.value = sourceList ?? mediaItems.value;
-  previewIndex.value = idx;
-}
-
-function onClickFileRow(item: PublicShareItemDto, idx: number) {
-  if (isResourceItem(item)) {
-    const dest = itemResourceRoute(item);
-    if (dest) void router.push(dest);
+/** A file of the feed that is neither a photo nor a document: shown here, or handed over. */
+function openFeedPreview(item: PublicShareItemDto, list: PublicShareItemDto[]) {
+  const shown = list.filter((one) => isPdfItem(one) || isMarkdownPreviewable(one));
+  if (!shown.includes(item)) {
+    window.open(itemDownloadUrl(item), '_blank', 'noopener');
     return;
   }
-  if (isImageItem(item) || isVideoItem(item) || isPdfItem(item) || isMarkdownPreviewable(item)) {
-    openPreview(item, idx, fileEntries.value);
-    return;
-  }
-  window.open(itemDownloadUrl(item), '_blank', 'noopener');
+  previewList.value = shown;
+  previewIndex.value = shown.indexOf(item);
 }
 
 function closePreview() {
@@ -995,9 +706,6 @@ watch(singleFileItem, (item) => {
 
 watch(token, () => {
   unlocked.value = null;
-  userViewOverride.value = null;
-  currentSubFolderId.value = undefined;
-  currentSubPath.value = undefined;
   closePreview();
   resetSingleMarkdownPreview();
   void loadShare();
@@ -1117,36 +825,6 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-.sv-view-switch {
-  display: inline-flex;
-  padding: 3px;
-  border-radius: 10px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-surface-subtle);
-}
-
-.sv-switch-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--ui-text-secondary);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.sv-switch-btn--active {
-  background: var(--ui-surface-elevated, var(--ui-surface));
-  color: var(--ui-text);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
-}
-
 .sv-download-btn,
 .sv-btn-primary,
 .sv-btn-secondary {
@@ -1189,33 +867,6 @@ onBeforeUnmount(() => {
   margin: 0 auto;
   padding: 24px 20px 48px;
   box-sizing: border-box;
-}
-
-.sv-skeleton-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.sv-skeleton {
-  border-radius: 12px;
-  background: var(--ui-surface-subtle);
-  animation: sv-pulse 1.4s ease-in-out infinite;
-}
-
-.sv-skeleton-bar {
-  height: 36px;
-  width: 240px;
-}
-
-.sv-skeleton-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 14px;
-}
-
-.sv-skeleton-tile {
-  aspect-ratio: 1;
 }
 
 @keyframes sv-pulse {
@@ -1324,213 +975,6 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 16px;
-}
-
-.sv-breadcrumbs {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.sv-crumb-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 32px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--ui-text-secondary);
-  font: inherit;
-  font-size: 13.5px;
-  cursor: pointer;
-}
-
-.sv-crumb-btn:hover:not(:disabled) {
-  background: var(--ui-surface-subtle);
-  color: var(--ui-text);
-}
-
-.sv-crumb-btn:disabled {
-  color: var(--ui-text);
-  font-weight: 600;
-  cursor: default;
-}
-
-.sv-empty-box {
-  padding: 48px 20px;
-  text-align: center;
-  border-radius: 14px;
-  border: 1px dashed var(--ui-border);
-  color: var(--ui-text-secondary);
-  font-size: 14px;
-}
-
-.sv-media-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
-  gap: 12px;
-}
-
-.sv-media-tile {
-  position: relative;
-  aspect-ratio: 1;
-  padding: 0;
-  border: 1px solid var(--ui-border);
-  border-radius: 12px;
-  background: var(--ui-surface-subtle);
-  overflow: hidden;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.sv-media-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.sv-media-fallback {
-  color: var(--ui-text-secondary);
-}
-
-.sv-video-badge {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.65);
-  color: #ffffff;
-}
-
-.sv-media-caption {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  padding: 18px 10px 7px;
-  background: linear-gradient(transparent, rgba(0, 0, 0, 0.72));
-  color: #ffffff;
-  font-size: 12px;
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sv-file-list {
-  display: flex;
-  flex-direction: column;
-  border-radius: 14px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-surface);
-  overflow: hidden;
-}
-
-.sv-file-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 48px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--ui-border);
-  background: transparent;
-  color: var(--ui-text);
-  font: inherit;
-  text-align: left;
-}
-
-.sv-file-row:last-child {
-  border-bottom: 0;
-}
-
-.sv-file-row--folder {
-  border-left: 0;
-  border-right: 0;
-  border-top: 0;
-  width: 100%;
-  cursor: pointer;
-}
-
-.sv-file-row--folder:hover,
-.sv-row-main:hover {
-  background: var(--ui-surface-subtle);
-}
-
-.sv-row-main {
-  flex: 1;
-  min-width: 0;
-  min-height: 48px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-  text-align: left;
-}
-
-.sv-row-icon {
-  color: var(--ui-text-secondary);
-  flex-shrink: 0;
-}
-
-.sv-row-icon--folder {
-  color: var(--ui-brand);
-}
-
-.sv-row-name {
-  flex: 1;
-  min-width: 0;
-  font-size: 14px;
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.sv-row-meta,
-.sv-row-size,
-.sv-row-date {
-  font-size: 12.5px;
-  color: var(--ui-text-secondary);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.sv-row-chevron {
-  color: var(--ui-text-secondary);
-  flex-shrink: 0;
-}
-
-.sv-row-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
-  color: var(--ui-text-secondary);
-  text-decoration: none;
-  flex-shrink: 0;
-}
-
-.sv-row-action:hover {
-  background: var(--ui-surface-subtle);
-  color: var(--ui-text);
 }
 
 .sv-single-file {
@@ -1713,13 +1157,6 @@ onBeforeUnmount(() => {
   justify-content: center;
 }
 
-.sv-lightbox-img,
-.sv-lightbox-video {
-  max-width: calc(100vw - 120px);
-  max-height: calc(100dvh - 110px);
-  border-radius: 8px;
-}
-
 .sv-lightbox-pdf {
   width: min(920px, calc(100vw - 120px));
   height: calc(100dvh - 120px);
@@ -1888,7 +1325,6 @@ onBeforeUnmount(() => {
     padding-bottom: 10px;
   }
 
-  .sv-switch-btn span,
   .sv-download-btn span {
     display: none;
   }
@@ -1901,8 +1337,7 @@ onBeforeUnmount(() => {
 
   .sv-brand-name,
   .sv-divider,
-  .sv-role-pill,
-  .sv-row-date {
+  .sv-role-pill {
     display: none;
   }
 
@@ -1910,16 +1345,9 @@ onBeforeUnmount(() => {
     padding: 16px 12px 36px;
   }
 
-  .sv-media-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-  }
-
   .sv-download-btn,
   .sv-btn-primary,
-  .sv-btn-secondary,
-  .sv-switch-btn,
-  .sv-row-action {
+  .sv-btn-secondary {
     min-height: 44px;
   }
 
@@ -1947,9 +1375,4 @@ onBeforeUnmount(() => {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .sv-skeleton {
-    animation: none !important;
-  }
-}
 </style>

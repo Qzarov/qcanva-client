@@ -860,8 +860,11 @@ watch(items, (list) => {
 
 // ---- covers ----------------------------------------------------------------------------------
 
+/** Saved from a public link: the Drive has nothing to list for it, so it opens on the page of the link. */
+const opensByLink = (item: SpaceOverviewItem) => /^\/[sw]\//.test(item.openUrl ?? '');
+
 const { load: loadFolderCovers, coversOf } = useFolderCovers();
-watch([items, viewMode], ([list, mode]) => mode !== 'table' && loadFolderCovers(list.filter((item) => item.targetType === 'folder').map((item) => item.targetId)));
+watch([items, viewMode], ([list, mode]) => mode !== 'table' && loadFolderCovers(list.filter((item) => item.targetType === 'folder' && !opensByLink(item)).map((item) => item.targetId)));
 
 // The overview carries no Space covers; the app's own list of Spaces does.
 const { spaces: knownSpaces, load: loadSpaces } = useSpaces();
@@ -1099,8 +1102,9 @@ async function downloadTargets(targets: readonly Target[]) {
 const feedTree = useFeedTree();
 
 function itemNode(item: SpaceOverviewItem, branch: string, spaceId: string | undefined): OverviewNode {
-  const isFolder = item.targetType === 'folder';
-  const isSpace = item.targetType === 'space';
+  const byLink = opensByLink(item);
+  const isFolder = !byLink && item.targetType === 'folder';
+  const isSpace = !byLink && item.targetType === 'space';
   return {
     key: `${branch}/${item.key}`,
     selectKey: selectKeyOf(item),
@@ -1148,6 +1152,8 @@ const treeNodes = computed<OverviewNode[]>(() => {
   }
   const known = new Set(spaces.value.map((space) => space.id));
   const loose = visible.value.filter((item) => !item.spaces?.some((ref) => known.has(ref.id)));
+  // Narrowed to «Вне Space» alone: its objects at once, with no folder around them to open first.
+  if (only.length === 1 && only[0] === SPACES_NO_SPACE) return loose.map((item) => itemNode(item, SPACES_NO_SPACE, undefined));
   if (loose.length) {
     branches.push({
       key: SPACES_NO_SPACE,
@@ -1182,7 +1188,7 @@ function tileOfNode(node: FeedTreeNode): NodeTile {
   }
   if (space && (space as SpacesSpace).from !== undefined) return { parts: [{ key: 'from', text: spaceAccessLabel(space) }], coverUrls: coversOfSpace(space.id), menu: true };
   if (space) return { parts: sharedWith(space.recipients ?? [], space.hasPublicLink, space.updatedAt, showColumn), coverUrls: coversOfSpace(space.id), menu: true };
-  // «Без Space» is only a heap: there is nothing to do with it as a whole.
+  // «Вне Space» is only a heap: there is nothing to do with it as a whole.
   if (node.key === SPACES_NO_SPACE) return { parts: [{ key: 'count', text: joinFacts(objectsCount(node.count ?? 0, t, locale.value), shortDate(node.updatedAt, locale.value)) }], menu: false };
   return {};
 }
