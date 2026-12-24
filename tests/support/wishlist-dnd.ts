@@ -9,7 +9,7 @@ const WISHES = Array.from({ length: 9 }, (_, i) => ({
   priority: 'normal', allowMultiple: false, fulfilled: false, archivedAt: null, order: i,
 }));
 
-export async function open(page: Page) {
+export async function open(page: Page, as: { role: string; viewerMode: string; items: unknown[] } = { role: 'owner', viewerMode: 'owner', items: WISHES }) {
   const saved: string[][] = [];
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -23,10 +23,10 @@ export async function open(page: Page) {
     }
   });
   await page.route(`${API}/interactive-templates/wl-1`, (route) => route.fulfill({ json: {
-    id: 'wl-1', title: 'Мой ДР', templateType: 'wishlist', role: 'owner', data: {}, updatedAt: new Date().toISOString(),
+    id: 'wl-1', title: 'Мой ДР', templateType: 'wishlist', role: as.role, data: {}, updatedAt: new Date().toISOString(),
   } }));
   await page.route(`${API}/interactive-templates/wl-1/wishlist`, (route) => route.fulfill({ json: {
-    role: 'owner', viewerMode: 'owner', title: 'Мой ДР', eventDate: null, description: '', items: WISHES, imageToken: null, imageTokenExpiresAt: null,
+    ...as, title: 'Мой ДР', eventDate: null, description: '', imageToken: null, imageTokenExpiresAt: null,
   } }));
   await page.route(`${API}/interactive-templates/wl-1/wishlist/order`, (route) => {
     saved.push((route.request().postDataJSON() as { itemIds: string[] }).itemIds);
