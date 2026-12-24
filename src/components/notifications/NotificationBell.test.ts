@@ -57,6 +57,7 @@ vi.mock('vue-router', () => ({
 }));
 
 import NotificationBell from './NotificationBell.vue';
+import NotificationRow from './NotificationRow.vue';
 
 function notif(over: Partial<NotificationItem>): NotificationItem {
   return {
@@ -101,7 +102,7 @@ describe('NotificationBell', () => {
     expect(ensureStartedMock).not.toHaveBeenCalled();
   });
 
-  it('opens popover, filters tabs, acts on invite/access request, and marks all read', async () => {
+  it('opens popover with one list, acts on invite/access request, and marks all read', async () => {
     const wrapper = mount(NotificationBell, { attachTo: document.body });
     expect(ensureStartedMock).toHaveBeenCalledTimes(1);
     expect(wrapper.get('[data-notification-badge]').text()).toBe('2');
@@ -113,10 +114,8 @@ describe('NotificationBell', () => {
     expect(popover).toBeTruthy();
     expect(popover.querySelectorAll('[data-notification-row]')).toHaveLength(2);
 
-    // Filter to invites tab
-    popover.querySelector<HTMLButtonElement>('[data-notification-tab="invites"]')?.click();
-    await flushPromises();
-    expect(popover.querySelectorAll('[data-notification-row]')).toHaveLength(1);
+    expect(popover.querySelector('[role="tab"]')).toBeNull();
+    expect(popover.textContent).toContain('Просит у вас доступ на просмотр');
 
     // Accept invite inline
     popover.querySelector<HTMLButtonElement>('[data-notification-accept="n-invite"]')?.click();
@@ -124,9 +123,7 @@ describe('NotificationBell', () => {
     expect(actMock).toHaveBeenCalledWith('n-invite', { action: 'accept' });
     expect(loadSpacesMock).toHaveBeenCalled();
 
-    // Switch to access tab & approve access request
-    popover.querySelector<HTMLButtonElement>('[data-notification-tab="access"]')?.click();
-    await flushPromises();
+    // Approve the access request
     popover.querySelector<HTMLButtonElement>('[data-notification-approve="n-req"]')?.click();
     await flushPromises();
     expect(actMock).toHaveBeenCalledWith('n-req', { action: 'approve_request' });
@@ -151,5 +148,33 @@ describe('NotificationBell', () => {
     expect(markReadMock).toHaveBeenCalledWith('n-invite');
     expect(pushMock).toHaveBeenCalledWith('/shared');
     wrapper.unmount();
+  });
+
+  it('answers by a swipe on a phone: right adds and offers the contact, a short pull does nothing', async () => {
+    const row = mount(NotificationRow, { props: { item: notif({}), swipe: true, busy: false }, attachTo: document.body });
+    const face = row.get('.nr-face');
+    Object.defineProperty(face.element, 'offsetWidth', { value: 360 });
+    const pull = async (to: number, ms: number) => {
+      const at = (type: string, x: number, time: number) => {
+        const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: 10 });
+        Object.assign(event, { pointerId: 1, isPrimary: true });
+        Object.defineProperty(event, 'timeStamp', { value: time });
+        face.element.dispatchEvent(event);
+      };
+      at('pointerdown', 100, 0);
+      at('pointermove', 100 + Math.sign(to) * 12, ms / 2);
+      at('pointermove', 100 + to, ms);
+      at('pointerup', 100 + to, ms + 200);
+      await flushPromises();
+    };
+    await pull(60, 600);
+    expect(row.emitted('act')).toBeUndefined();
+    await pull(170, 600);
+    expect(row.emitted('act')).toEqual([['accept']]);
+    await pull(-170, 600);
+    expect(row.emitted('act')?.[1]).toEqual(['decline']);
+    // The answer is there for a keyboard and a screen reader too.
+    expect(row.find('[data-notification-accept]').exists()).toBe(true);
+    row.unmount();
   });
 });

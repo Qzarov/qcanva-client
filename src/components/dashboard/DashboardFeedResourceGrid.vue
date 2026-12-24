@@ -6,7 +6,8 @@
       :data-select-key="isLoggedIn ? selectionKey(item) : undefined"
       :data-selected="isSelected(item) || undefined"
       :draggable="(isLoggedIn && !isCoarse) || undefined"
-      class="canvas-card"
+      class="q-tile canvas-card"
+      v-file-info="hoverInfoOf(item)"
       data-winter-snowdrift
       :class="{ 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes(selectionKey(item))) }"
       tabindex="0"
@@ -18,19 +19,18 @@
       @drag="onDragMove"
       @dragend="onDragEnd"
     >
-      <ResourceThumb :kind="item.type" :id="item.id" :version="item.updatedAt" />
-      <div class="card-title card-title-with-icon">
-        <ResourceIcon kind="canvas" data-resource-icon="canvas" :aria-label="t('canvas')" />
-        <span class="card-title-text">{{ item.title || t('untitled') }}</span>
-        <span v-if="scope === 'shared' || item.allowPublicEdit" class="badge card-title-badge" :class="scope === 'shared' ? 'badge-shared' : 'badge-public'">{{ scope === 'shared' ? item.role : t('publicEditShort') }}</span>
-      </div>
-      <div class="card-meta">
-        <span v-if="cardFolderPath(item)" class="card-folder" data-card-folder :title="cardFolderPath(item)"><Folder :size="12" aria-hidden="true" /><span class="card-folder-name">{{ cardFolderPath(item) }}</span></span>
-        <span class="card-date">{{ formatDate(item.updatedAt) }}</span>
-      </div>
-      <div v-if="item.tags?.length" class="card-tags">
-        <span v-for="tag in item.tags" :key="tag.name" class="card-tag color-tag" :style="{ '--tag-color': tag.color }">{{ stripTagPrefix(tag.name) }}</span>
-      </div>
+      <TileBody kind="canvas" :name="item.title || t('untitled')">
+        <template #page>
+          <ResourceThumb :kind="item.type" :id="item.id" :version="item.updatedAt" />
+        </template>
+        <template #icon>
+          <ResourceIcon kind="canvas" :size="15" data-resource-icon="canvas" :aria-label="t('canvas')" />
+        </template>
+        <template #meta>
+          <span v-if="scope === 'shared' || item.allowPublicEdit" class="badge q-tile-badge" :class="scope === 'shared' ? 'badge-shared' : 'badge-public'">{{ scope === 'shared' ? item.role : t('publicEditShort') }}</span>
+          <span data-tile-date>{{ shortDate(item.updatedAt, locale) }}</span>
+        </template>
+      </TileBody>
       <button v-if="!isMultiSelected" class="card-manage" :data-menu-trigger="menuId(item)" @pointerdown.stop @click.stop="onManageClick($event, item)" :title="t('groupActions')" :disabled="isBusy">⋯</button>
       <DashboardResourceMenu
         v-if="openMenuCanvasId === menuId(item) && !isMultiSelected"
@@ -48,7 +48,8 @@
       :data-select-key="isLoggedIn ? selectionKey(item) : undefined"
       :data-selected="isSelected(item) || undefined"
       :draggable="(isLoggedIn && !isCoarse) || undefined"
-      class="canvas-card html-doc-card"
+      class="q-tile canvas-card html-doc-card"
+      v-file-info="hoverInfoOf(item)"
       data-winter-snowdrift
       :class="{ 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes(selectionKey(item))) }"
       tabindex="0"
@@ -60,19 +61,18 @@
       @drag="onDragMove"
       @dragend="onDragEnd"
     >
-      <ResourceThumb :kind="item.type" :id="item.id" :version="item.updatedAt" />
-      <div class="card-title card-title-with-icon">
-        <ResourceIcon kind="html-document" data-resource-icon="html-document" :aria-label="t('htmlDocument')" />
-        <span class="card-title-text">{{ item.title || t('untitledHtml') }}</span>
-        <span v-if="scope === 'shared'" class="badge badge-shared card-title-badge">{{ item.role || t('sharedWithMe') }}</span>
-      </div>
-      <div class="card-meta">
-        <span v-if="cardFolderPath(item)" class="card-folder" data-card-folder :title="cardFolderPath(item)"><Folder :size="12" aria-hidden="true" /><span class="card-folder-name">{{ cardFolderPath(item) }}</span></span>
-        <span class="card-date">{{ formatDate(item.updatedAt) }}</span>
-      </div>
-      <div v-if="item.tags?.length" class="card-tags">
-        <span v-for="tag in item.tags" :key="tag.name" class="card-tag color-tag" :style="{ '--tag-color': tag.color }">{{ stripTagPrefix(tag.name) }}</span>
-      </div>
+      <TileBody kind="html-document" :name="item.title || t('untitledHtml')">
+        <template #page>
+          <ResourceThumb :kind="item.type" :id="item.id" :version="item.updatedAt" />
+        </template>
+        <template #icon>
+          <ResourceIcon kind="html-document" :size="15" data-resource-icon="html-document" :aria-label="t('htmlDocument')" />
+        </template>
+        <template #meta>
+          <span v-if="scope === 'shared'" class="badge badge-shared q-tile-badge">{{ item.role || t('sharedWithMe') }}</span>
+          <span data-tile-date>{{ shortDate(item.updatedAt, locale) }}</span>
+        </template>
+      </TileBody>
       <button v-if="!isMultiSelected" class="card-manage" :data-menu-trigger="menuId(item)" @pointerdown.stop @click.stop="onManageClick($event, item)" :title="t('groupActions')" :disabled="isBusy">⋯</button>
       <DashboardResourceMenu
         v-if="openMenuCanvasId === menuId(item) && !isMultiSelected"
@@ -90,7 +90,8 @@
       :data-select-key="isLoggedIn ? selectionKey(item) : undefined"
       :data-selected="isSelected(item) || undefined"
       :draggable="(isLoggedIn && !isCoarse) || undefined"
-      class="canvas-card html-doc-card"
+      class="q-tile canvas-card html-doc-card"
+      v-file-info="hoverInfoOf(item)"
       data-winter-snowdrift
       :class="{ 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes(selectionKey(item))) }"
       tabindex="0"
@@ -102,20 +103,18 @@
       @drag="onDragMove"
       @dragend="onDragEnd"
     >
-      <ResourceThumb :kind="item.type" :id="item.id" :version="item.updatedAt" />
-      <div class="card-title card-title-with-icon">
-        <ResourceIcon kind="text-document" data-resource-icon="text-document" :aria-label="t('document')" />
-        <span class="card-title-text">{{ item.title || t('untitledDocument') }}</span>
-        <span v-if="scope === 'shared'" class="badge badge-shared card-title-badge">{{ item.role || t('sharedWithMe') }}</span>
-      </div>
-      <div class="card-meta">
-        <span class="folder-file-ext">MD</span>
-        <span v-if="cardFolderPath(item)" class="card-folder" data-card-folder :title="cardFolderPath(item)"><Folder :size="12" aria-hidden="true" /><span class="card-folder-name">{{ cardFolderPath(item) }}</span></span>
-        <span class="card-date">{{ formatDate(item.updatedAt) }}</span>
-      </div>
-      <div v-if="item.tags?.length" class="card-tags">
-        <span v-for="tag in item.tags" :key="tag.name" class="card-tag color-tag" :style="{ '--tag-color': tag.color }">{{ stripTagPrefix(tag.name) }}</span>
-      </div>
+      <TileBody kind="text-document" :name="item.title || t('untitledDocument')">
+        <template #page>
+          <ResourceThumb :kind="item.type" :id="item.id" :version="item.updatedAt" />
+        </template>
+        <template #icon>
+          <ResourceIcon kind="text-document" :size="15" data-resource-icon="text-document" :aria-label="t('document')" />
+        </template>
+        <template #meta>
+          <span v-if="scope === 'shared'" class="badge badge-shared q-tile-badge">{{ item.role || t('sharedWithMe') }}</span>
+          <span data-tile-date>{{ shortDate(item.updatedAt, locale) }}</span>
+        </template>
+      </TileBody>
       <button v-if="!isMultiSelected" class="card-manage" :data-menu-trigger="menuId(item)" @pointerdown.stop @click.stop="onManageClick($event, item)" :title="t('groupActions')" :disabled="isBusy">⋯</button>
       <DashboardResourceMenu
         v-if="openMenuCanvasId === menuId(item) && !isMultiSelected"
@@ -131,7 +130,6 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Folder } from '@lucide/vue';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
 import { useFileAccent } from '../../composables/useFileFrequency';
 import { useI18n } from '../../composables/useI18n';
@@ -139,6 +137,11 @@ import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDe
 import DashboardResourceMenu from './DashboardResourceMenu.vue';
 import ResourceThumb from './ResourceThumb.vue';
 import ResourceIcon from '../ResourceIcon.vue';
+import TileBody from './TileBody.vue';
+import { resourceTypeLabel } from '../../composables/useExplorerWorkspaceHelpers';
+import { formatFileDateTime } from '../../dashboard/file-info';
+import { shortDate } from '../../dashboard/tile-meta';
+import { vFileInfo, type FileInfo } from '../../directives/fileInfo';
 import type { DashboardResourceAction, DashboardResourceActionItem } from './resource-card.types';
 
 type FeedResourceItem = any;
@@ -170,7 +173,7 @@ const emit = defineEmits<{
   'contextmenu': [event: MouseEvent, item: FeedResourceItem];
 }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const fileAccent = useFileAccent();
 
 const { isCoarse } = useTouchDevice();
@@ -183,6 +186,18 @@ const isMultiSelected = computed(() => {
 
 function stripTagPrefix(name: string): string {
   return name.replace(/^#+/, '');
+}
+
+function hoverInfoOf(item: FeedResourceItem): FileInfo {
+  return {
+    title: item.title || t('untitled'),
+    rows: [
+      [t('fileInfoType'), resourceTypeLabel(item.type, t)],
+      [t('fileInfoModified'), formatFileDateTime(item.updatedAt, locale.value) || props.formatDate(item.updatedAt)],
+      [t('driveFolder'), props.cardFolderPath(item)],
+      [t('tags'), item.tags?.map((tag: { name: string }) => stripTagPrefix(tag.name)).join(', ')],
+    ],
+  };
 }
 
 function onManageClick(event: MouseEvent, item: FeedResourceItem): void {
@@ -238,6 +253,14 @@ function onDragEnd(): void {
 </script>
 
 <style scoped>
+.q-tile-badge {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 16px;
+}
+
 @media (max-width: 768px), (pointer: coarse) {
   .canvas-card {
     -webkit-touch-callout: none;
@@ -246,13 +269,6 @@ function onDragEnd(): void {
 
   .card-manage {
     opacity: 1;
-    min-width: 44px;
-    min-height: 44px;
-    top: 2px;
-    right: 2px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
 }
 </style>

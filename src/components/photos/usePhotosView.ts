@@ -45,7 +45,7 @@ export const PHOTOS_VIEW_CAPTIONS_EXPLICIT_KEY = 'qcanva:photos:view:captions-ex
 export const PHOTOS_VIEW_PREFERENCE_KEY = 'photos.view';
 export const PHOTOS_VIEW_SAVE_DELAY_MS = 500;
 
-const VALID_SORT_KEYS = new Set<string>(['date', 'folder', 'album', 'size']);
+const VALID_SORT_KEYS = new Set<string>(['date', 'folder', 'album', 'size', 'owner']);
 const VALID_SUB_KEYS = new Set<string>(['name', 'size', 'created', 'added']);
 const VALID_DATE_SUB_KEYS = new Set<string>(['taken', 'uploaded', 'modified']);
 const VALID_CAPTION_KEYS = new Set<string>(['folder', 'album', 'size', 'access']);
@@ -71,7 +71,7 @@ const TILE_CYCLE: Record<'s' | 'm' | 'l', 's' | 'm' | 'l'> = {
   l: 's',
 };
 
-const SORT_KEYS: SortKey[] = ['date', 'folder', 'album', 'size'];
+const SORT_KEYS: SortKey[] = ['date', 'folder', 'album', 'size', 'owner'];
 
 export function defaultSubFor(key: 'date'): DateSubKey;
 export function defaultSubFor(key: 'folder' | 'album'): FolderAlbumSubKey;
@@ -101,7 +101,7 @@ export function parseSortSpec(raw: string): SortSpec | null {
 }
 
 function uniformDirs(desc: boolean): Record<SortKey, boolean> {
-  return { date: desc, folder: desc, album: desc, size: desc };
+  return { date: desc, folder: desc, album: desc, size: desc, owner: desc };
 }
 
 function getDefaultDir(_key: SortKey): boolean {
@@ -466,6 +466,8 @@ const levels = computed<SortKey[]>(() => {
     (c): c is Exclude<CaptionKey, 'access'> => c !== 'access' && sortKeys.includes(c),
   );
   const candidates: SortKey[] = ['date', ...validCaptions];
+  // Not a caption, yet it groups.
+  if (sortKeys.includes('owner')) candidates.push('owner');
 
   const getRank = (k: SortKey): number => {
     const idx = sortKeys.indexOf(k);
@@ -518,7 +520,7 @@ function toggleSortKey(k: SortKey): void {
       return { ...prev, dirs, sort: prev.sort.filter((s) => s.key !== k) };
     }
     const captions =
-      k !== 'date' && !prev.captions.includes(k) ? [...prev.captions, k] : prev.captions;
+      k !== 'date' && k !== 'owner' && !prev.captions.includes(k) ? [...prev.captions, k] : prev.captions;
     return { ...prev, dirs, sort: [...prev.sort, makeSpec(k, dirs, prev.subs)], captions };
   });
 }

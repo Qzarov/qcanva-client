@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { IncomingShareItem } from '../api/sharedMounts';
-import { defaultSharedView, filterIncoming, groupIncoming, parseSharedView, suppressedBadges, type SharedViewState } from './useSharedView';
+import { compareSharedNodes, defaultSharedView, filterIncoming, groupIncoming, parseSharedView, suppressedBadges, type SharedViewState } from './useSharedView';
 
 const NOW = Date.parse('2026-12-21T12:00:00Z');
 function item(over: Partial<IncomingShareItem> & { key: string }): IncomingShareItem {
@@ -106,5 +106,18 @@ describe('suppressedBadges / parseSharedView', () => {
       types: ['canva'], albums: ['z'], owners: ['o1'], roles: [], dates: [], status: [],
     });
     expect(parseSharedView(JSON.stringify({ filters: { roles: ['editor', 'invalid'] } })).filters.roles).toEqual(['editor']);
+  });
+});
+
+describe('compareSharedNodes', () => {
+  const node = (updatedAt: string) => ({ key: updatedAt, kind: 'file', name: updatedAt, isBranch: false, updatedAt, raw: {} });
+  const older = node('2026-12-01T00:00:00Z');
+  const newer = node('2026-12-02T00:00:00Z');
+  it('orders by date inside a folder and ignores the grouping keys', () => {
+    expect(compareSharedNodes(older, newer, { ...defaultSharedView(), sort: ['album', 'date'] })).toBeGreaterThan(0);
+    expect(compareSharedNodes(older, newer, defaultSharedView())).toBe(0);
+  });
+  it('shows no Space chips until «Отображать» asks for them', () => {
+    expect(defaultSharedView().badges).toEqual(['owner', 'album']);
   });
 });

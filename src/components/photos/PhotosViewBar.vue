@@ -35,12 +35,13 @@ const {
   reset,
 } = usePhotosView();
 
-const ALL_KEYS: SortKey[] = ['date', 'folder', 'album', 'size'];
+const ALL_KEYS: SortKey[] = ['date', 'folder', 'album', 'size', 'owner'];
 const KEY_LABEL: Record<SortKey, MessageKey> = {
   date: 'photosKeyDate',
   folder: 'photosKeyFolder',
   album: 'photosKeyAlbum',
   size: 'photosKeySize',
+  owner: 'photosKeyOwner',
 };
 const SUB_LABEL: Record<SubKey, MessageKey> = {
   name: 'photosSubName',

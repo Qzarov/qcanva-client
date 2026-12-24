@@ -1200,8 +1200,8 @@ describe('DriveItemsView + DriveItemCard real thumbnails', () => {
       await flushPromises();
       expect(driveApi.getThumbLinks).not.toHaveBeenCalled();
       const preview = wrapper.find('[data-format-preview]');
-      expect(preview.exists()).toBe(flag === '1');
-      if (flag) expect(preview.text()).toContain('ZIP');
+      expect(preview.exists()).toBe(true);
+      expect(preview.text()).toContain('ZIP');
       wrapper.unmount();
     } finally {
       vi.unstubAllEnvs();
@@ -1270,16 +1270,16 @@ describe('DriveItemsView + DriveItemCard real thumbnails', () => {
     expect(thumb.exists()).toBe(true);
     expect(thumb.attributes('src')).toContain('/api/drive/thumbs/img-1.webp?token=abc');
 
-    // PDF with status: 'none' falls back to placeholder icon
+    // PDF with status: 'none' falls back to the sheet with its extension
     const pdfCard = wrapper.get('[data-drive-item="pdf-1"]');
     expect(pdfCard.find('[data-drive-thumb]').exists()).toBe(false);
-    expect(pdfCard.find('.drive-card-file-mock').exists()).toBe(true);
+    expect(pdfCard.get('[data-format-preview]').text()).toContain('PDF');
 
     // Image error falls back gracefully to placeholder icon
     await thumb.trigger('error');
     await nextTick();
     expect(imgCard.find('[data-drive-thumb]').exists()).toBe(false);
-    expect(imgCard.find('.drive-card-file-mock').exists()).toBe(true);
+    expect(imgCard.get('[data-format-preview]').text()).toContain('JPG');
   });
 
   it('chunks getThumbLinks calls into batches of at most 500 IDs and merges links', async () => {

@@ -18,6 +18,8 @@ export const BREAKPOINTS = {
   dashboardPhone: 720,
   /** The dashboard sidebar becomes a drawer. */
   dashboardDrawer: 768,
+  /** Nothing but a phone is this narrow: a desktop browser does not make its window smaller. */
+  phoneOnly: 500,
   /** The document outline docks beside the text instead of opening over it. */
   outlineDocked: 1100,
 } as const;
@@ -36,6 +38,7 @@ export const LAYOUT = {
   dashboardDrawer: `(max-width: ${BREAKPOINTS.dashboardDrawer}px)`,
   /** Exactly the complement of `dashboardDrawer`. */
   dashboardSidebarDocked: `(min-width: ${BREAKPOINTS.dashboardDrawer + 1}px)`,
+  phoneOnly: `(max-width: ${BREAKPOINTS.phoneOnly}px)`,
   outlineDocked: `(min-width: ${BREAKPOINTS.outlineDocked}px)`,
 } as const;
 

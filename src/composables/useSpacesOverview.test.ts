@@ -1,6 +1,14 @@
-import { describe, expect, it } from 'vitest';
-import type { SpaceOverviewItem, SpaceOverviewSpace } from '../api/spaces';
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest';
+import { spacesApi, type SpaceOverviewItem, type SpaceOverviewSpace } from '../api/spaces';
+import { resetSpaces } from './useSpaces';
 import {
+  compareOverviewNodes,
+  DEFAULT_SPACES_LABELS,
+  isForeignItem,
+  mergeForeign,
+  resetForeignSpaces,
+  useForeignSpaces,
   accessOf,
   defaultSpacesFilters,
   defaultSpacesView,
@@ -224,5 +232,78 @@ describe('shareTargetTypeOf / parseSpacesView / suppressedBadges', () => {
     expect(suppressedBadges(view({ sort: ['date'] }))).toEqual([]);
     expect(parseAccessQuery('link')).toBe('link');
     expect(parseAccessQuery('unknown')).toBeNull();
+  });
+});
+
+describe('compareOverviewNodes', () => {
+  const node = (kind: string, updatedAt: string) => ({ key: kind, kind, name: kind, isBranch: false, updatedAt, raw: {} });
+  const board = node('canvas', '2026-12-01T00:00:00Z');
+  const doc = node('text-document', '2026-12-02T00:00:00Z');
+  it('orders by type and date inside a folder; the Space grouping changes nothing', () => {
+    expect(compareOverviewNodes(board, doc, { sort: ['space', 'type'], dirs: {}, badges: [] })).toBeLessThan(0);
+    expect(compareOverviewNodes(board, doc, { sort: ['space', 'date'], dirs: {}, badges: [] })).toBeGreaterThan(0);
+    expect(compareOverviewNodes(board, doc, { sort: ['space'], dirs: {}, badges: [] })).toBe(0);
+  });
+});
+
+describe('other people\'s Spaces', () => {
+  const summary = { id: 'f1', name: 'Дача', kind: 'album' as const, role: 'viewer' as const, ownerId: 'u2', memberCount: 1, sourceCount: 0, itemCount: 300, updatedAt: '2026-12-20T10:00:00Z' };
+  const feedItem = (id: string, kind = 'file') => ({
+    key: `q:${kind}:${id}`, sourceId: null, origin: 'qspace' as const, kind, id, path: null, name: `${id}.jpg`, mime: 'image/jpeg',
+    mediaType: null, size: 1, updatedAt: '2026-12-20T10:00:00Z', addedBy: { id: 'u2', name: 'Аня' }, previewUrl: null,
+  });
+  const entry = { summary, status: 'ready' as const, owner: { id: 'u2', name: 'Аня', email: 'a@x' }, items: [feedItem('a'), feedItem('mine')], partial: true };
+  const mine = {
+    key: 'file:mine', targetType: 'file' as const, targetId: 'mine', kind: 'file', title: 'mine.jpg', spaces: [], recipients: [],
+    updatedAt: '2026-12-20T10:00:00Z', addedAt: '2026-12-20T10:00:00Z', hasPublicLink: false, hasAccountShares: false, isShared: false,
+  } as never;
+
+  it('adds the Space with its owner, and gives an object already listed only the extra Space', () => {
+    const merged = mergeForeign([], [mine], [entry]);
+    expect(merged.spaces[0]).toMatchObject({ id: 'f1', isOwner: false, from: 'Аня', total: 300 });
+    expect(merged.items).toHaveLength(2);
+    expect(isForeignItem(merged.items[0]!)).toBe(false);
+    expect(merged.items[0]!.spaces).toEqual([{ id: 'f1', name: 'Дача' }]);
+    expect(accessOf(merged.items[1]!)).toBe('foreign');
+  });
+
+  it('keeps an empty foreign Space, never calls its objects private, and pins «Без Space» last', () => {
+    const merged = mergeForeign([], [{ ...(mine as object), targetId: 'other', key: 'file:other' } as never], [{ ...entry, items: [] }]);
+    const groups = groupOverview(merged.items, merged.spaces, defaultSpacesView(), DEFAULT_SPACES_LABELS, { includeEmptySpaces: true });
+    expect(groups.map((g) => g.key)).toEqual(['f1', SPACES_NO_SPACE]);
+    const all = mergeForeign([], [], [entry]);
+    expect(filterOverview(all.items, { ...defaultSpacesFilters(), access: ['private'] })).toEqual([]);
+    expect(filterOverview(all.items, { ...defaultSpacesFilters(), access: ['foreign'] })).toHaveLength(2);
+  });
+
+  it('asks for at most four at once, and one failure does not break the rest', async () => {
+    let running = 0;
+    let peak = 0;
+    const later = async <T>(value: T) => {
+      peak = Math.max(peak, ++running);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      running -= 1;
+      return value;
+    };
+    const list = vi.spyOn(spacesApi, 'list').mockResolvedValue({ spaces: Array.from({ length: 9 }, (_, i) => ({ ...summary, id: `f${i}` })) });
+    const get = vi.spyOn(spacesApi, 'get').mockImplementation(async (id) => {
+      const res = await later({ owner: entry.owner } as never);
+      if (id === 'f3') throw new Error('no');
+      return res;
+    });
+    const feed = vi.spyOn(spacesApi, 'feed').mockImplementation(() => later({ items: [], offset: 0, limit: 200, nextOffset: null }));
+    localStorage.setItem('token', 't');
+    resetSpaces();
+    resetForeignSpaces();
+    const state = useForeignSpaces();
+    await state.load();
+    expect(peak).toBeLessThanOrEqual(4);
+    expect(state.foreign.value.filter((e) => e.status === 'ready')).toHaveLength(8);
+    expect(state.foreign.value.find((e) => e.summary.id === 'f3')!.status).toBe('failed');
+    // Coming back asks only for what is not there.
+    await useForeignSpaces().load();
+    expect(get).toHaveBeenCalledTimes(10);
+    list.mockRestore(); get.mockRestore(); feed.mockRestore();
+    localStorage.removeItem('token');
   });
 });

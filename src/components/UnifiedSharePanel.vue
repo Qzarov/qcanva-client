@@ -814,7 +814,6 @@ import {
   Folder,
   FolderPlus,
   Globe,
-  Images,
   LayoutGrid,
   Link2,
   Loader2,
@@ -826,6 +825,7 @@ import {
   Users,
   X,
 } from '@lucide/vue';
+import SpaceIcon from './SpaceIcon.vue';
 import {
   buildFullShareUrl,
   sharesApi,
@@ -859,6 +859,8 @@ const props = withDefaults(defineProps<{
   title?: string;
   teleportDisabled?: boolean;
   autoSyncBadge?: boolean;
+  /** Opens on the people instead of the public link. */
+  startWith?: 'link' | 'people';
 }>(), {
   targetId: '',
   path: '',
@@ -866,6 +868,7 @@ const props = withDefaults(defineProps<{
   title: '',
   teleportDisabled: false,
   autoSyncBadge: false,
+  startWith: 'link',
 });
 
 const emit = defineEmits<{
@@ -1020,7 +1023,7 @@ const targetIcon = computed(() => {
     case 'html-document': return Code;
     case 'canvas':
     case 'interactive-template': return LayoutGrid;
-    case 'space': return Images;
+    case 'space': return SpaceIcon;
     case 'yandex_ref': return Cloud;
     default: return File;
   }
@@ -1565,10 +1568,11 @@ watch(
       albumSaveOpen.value = false;
       slugExpanded.value = false;
       confirmReissue.value = false;
-      activeTab.value = 0;
+      const people = props.startWith === 'people';
+      activeTab.value = people ? 1 : 0;
       mobileAdvancedOpen.value = false;
-      grantsExpanded.value = false;
-      grantsUserExpanded.value = false;
+      grantsExpanded.value = people;
+      grantsUserExpanded.value = people;
       swipe.reset();
       window.addEventListener('keydown', onWindowKeydown);
       attachVisualViewportListeners();

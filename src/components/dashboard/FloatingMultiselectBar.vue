@@ -168,7 +168,7 @@
               @pointerleave="onAlbumBtnPointerLeave"
               @click="onAlbumBtnClick"
             >
-              <FolderHeart :size="iconSize" class="fmb-btn-icon" aria-hidden="true" />
+              <SpaceIcon :size="iconSize" class="fmb-btn-icon" />
               <span v-if="!isIconOnly" class="fmb-label">{{ albumLabel }}</span>
               <ChevronUp
                 v-if="!isIconOnly"
@@ -329,7 +329,7 @@
             :data-multiselect-album="album.id"
             @click="onPickAlbum(album.id)"
           >
-            <Images
+            <SpaceIcon
               :size="14"
               class="fmb-album-icon"
               :style="{ color: album.color || 'var(--color-brands, #44cf6e)' }"
@@ -373,16 +373,15 @@ import {
   CheckCheck,
   ChevronUp,
   Download,
-  FolderHeart,
   FolderInput,
   FolderMinus,
   Heart,
-  Images,
   Plus,
   Share2,
   Trash2,
   X,
 } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import { useI18n } from '../../composables/useI18n';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { emitQSpaceHaptic } from '../../composables/usePinchGridZoom';

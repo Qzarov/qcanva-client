@@ -15,7 +15,7 @@ describe('ResourceLoader', () => {
     const wrapper = mount(ResourceLoader);
 
     expect(wrapper.find('.q-loading-screen.resource-loader').exists()).toBe(true);
-    expect(wrapper.attributes('role')).toBe('status');
+    expect(wrapper.get('.resource-loader').attributes('role')).toBe('status');
     expect(wrapper.find('.startup-word').attributes('aria-label')).toBe('QSpace');
 
     const svg = wrapper.find('svg.startup-vortex');

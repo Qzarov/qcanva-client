@@ -46,6 +46,7 @@ import {
   tileHeightForColumns,
   usePinchGridZoom,
 } from '../../composables/usePinchGridZoom';
+import { createZoomLayers } from '../../composables/flipTiles';
 import { useTouchDragSelect } from '../../composables/useTouchDragSelect';
 import {
   formatDragCountLabel,
@@ -120,9 +121,13 @@ const props = withDefaults(defineProps<{
   headroomHidden?: boolean;
   /** Extra height of the top chrome under the topbar (the Space info bar), already in `--dp-top-h`. */
   topInset?: number;
+  /** Height of the `lead` slot under the top chrome: the first title sticks only past it. */
+  leadHeight?: number;
   externalItems?: ExternalFeedItem[] | null;
   supplementaryItems?: ExternalFeedItem[] | null;
   supplementaryLoading?: boolean;
+  /** Names for client-built album groups. */
+  albumNames?: Record<string, string>;
   storageFolders?: readonly StorageFolderEntry[];
   externalLoading?: boolean;
   externalHasMore?: boolean;
@@ -146,6 +151,7 @@ const props = withDefaults(defineProps<{
   externalItems: null,
   supplementaryItems: null,
   supplementaryLoading: false,
+  albumNames: undefined,
   storageFolders: () => [],
   externalLoading: false,
   externalHasMore: false,
@@ -169,6 +175,10 @@ const emit = defineEmits<{
   (e: 'units-loaded'): void;
   (e: 'reach-end'): void;
   (e: 'first-screen-ready'): void;
+  /** The list is the parent's: it is the one to reload or change. */
+  (e: 'external-refresh'): void;
+  (e: 'external-remove', fileIds: string[]): void;
+  (e: 'external-patch', fileId: string, patch: Partial<Pick<FeedItem, 'favorite' | 'albumIds' | 'folderId'>>): void;
 }>();
 
 /** Thumbnail row height fallback per discrete tile preset, px. */
@@ -688,10 +698,35 @@ function markProgrammaticScroll(targetTop: number): void {
   }, 180);
 }
 
+/**
+ * The head that scrolls with the photos (`leadHeight`) lies between the top of the scroller
+ * and the first row, and it grows and shrinks (the people of a Space). Everything that reasons
+ * about rows works in the rows' coordinates; the element's `scrollTop` is that much further.
+ */
+function leadPx(): number {
+  return props.leadHeight ?? 0;
+}
+
+function rowsScrollTop(): number {
+  return lastScrollTop - leadPx();
+}
+
+watch(() => props.leadHeight ?? 0, (next, previous) => {
+  const el = scroller.value;
+  if (!el) return;
+  // Read below the head: the photos on screen stay where they are.
+  if (el.scrollTop > previous) {
+    el.scrollTop += next - previous;
+    markProgrammaticScroll(el.scrollTop);
+  }
+  lastScrollTop = el.scrollTop;
+  scrollTop.value = rowsScrollTop();
+}, { flush: 'post' });
+
 function resetScrollToTop(): void {
   const el = scroller.value;
   lastScrollTop = 0;
-  scrollTop.value = 0;
+  scrollTop.value = rowsScrollTop();
   prefs.setHeadroomHidden(false);
   if (el) {
     const prev = el.scrollTop;
@@ -710,11 +745,12 @@ function resetScrollToTop(): void {
 
 function clampScroll(v: number): number {
   const max = Math.max(0, layout.value.totalHeight - viewportH.value);
-  return Math.min(Math.max(v, 0), max);
+  // Above the first row there is the head.
+  return Math.min(Math.max(v, -leadPx()), max);
 }
 
 function setScroll(v: number): void {
-  const next = clampScroll(v);
+  const next = clampScroll(v) + leadPx();
   const el = scroller.value;
   if (el) {
     const prev = el.scrollTop;
@@ -726,11 +762,11 @@ function setScroll(v: number): void {
       onHeadroomScroll.reset(actual);
     }
     lastScrollTop = actual;
-    scrollTop.value = actual;
+    scrollTop.value = rowsScrollTop();
   } else {
     onHeadroomScroll.reset(next);
     lastScrollTop = next;
-    scrollTop.value = next;
+    scrollTop.value = rowsScrollTop();
   }
 }
 
@@ -764,7 +800,9 @@ function applyAnchor(a: Anchor): void {
   const target = clampScroll(
     restoreAnchor(rows, a, a.localTakenAt == null ? flattenItems() : [], STICKY_OFFSET),
   );
-  if (Math.abs(target - lastScrollTop) <= 0.5) return;
+  // With the head still on screen nothing above the rows moved.
+  if (leadPx() && rowsScrollTop() <= 0) return;
+  if (Math.abs(target - rowsScrollTop()) <= 0.5) return;
   setScroll(target);
 }
 
@@ -791,8 +829,8 @@ function relayout(): void {
   const hadRows = old.rows.length > 0;
   if (!pending) {
     if (hadRows) {
-      const candidate = anchorAt(old.rows, lastScrollTop, STICKY_OFFSET);
-      if (candidate && !(candidate.fileId === '' && lastScrollTop <= 0)) {
+      const candidate = anchorAt(old.rows, rowsScrollTop(), STICKY_OFFSET);
+      if (candidate && !(candidate.fileId === '' && lastScrollTop <= 0) && !(leadPx() && rowsScrollTop() <= 0)) {
         anchor = candidate;
         keptAnchor = { anchor, item: findItem(anchor.fileId) };
       }
@@ -1031,7 +1069,7 @@ function pump(): void {
 }
 
 function distanceToRange(top: number, bottom: number): number {
-  const vTop = lastScrollTop;
+  const vTop = rowsScrollTop();
   const vBottom = vTop + viewportH.value;
   if (top > vBottom) return top - vBottom;
   if (bottom < vTop) return vTop - bottom;
@@ -1069,9 +1107,9 @@ function ensureLoaded(): void {
     return;
   }
   const dataOverscan = viewportH.value > 0 ? viewportH.value * 2 : effectiveOverscan.value;
-  const dataRows = visibleRows(layout.value.rows, lastScrollTop, viewportH.value, dataOverscan);
-  const lo = lastScrollTop - dataOverscan;
-  const hi = lastScrollTop + viewportH.value + dataOverscan;
+  const dataRows = visibleRows(layout.value.rows, rowsScrollTop(), viewportH.value, dataOverscan);
+  const lo = rowsScrollTop() - dataOverscan;
+  const hi = rowsScrollTop() + viewportH.value + dataOverscan;
   const next = new Map<string, Task>();
   const wantFolders = props.captionOnTile.includes('folder') && !isPhotosMock();
 
@@ -1477,6 +1515,16 @@ function sortExternalBucketEntries(
     });
   }
 
+  if (level === 'owner') {
+    // «Вы» first, people by name, the unnamed last.
+    const rank = (list: FeedItem[]) => {
+      const owner = ownerOfItem(list[0]);
+      return owner?.me ? 0 : owner?.name ? 1 : 2;
+    };
+    return entries.sort(([, a], [, b]) => rank(a) - rank(b)
+      || (ownerOfItem(a[0])?.name ?? '').localeCompare(ownerOfItem(b[0])?.name ?? ''));
+  }
+
   return entries.sort(([keyA, listA], [keyB, listB]) => {
     if (level === 'date') {
       if (keyA === 'unknown' && keyB !== 'unknown') return 1;
@@ -1503,6 +1551,19 @@ function sortExternalBucketEntries(
     const nameB = externalFolderInfo(keyB)?.name ?? keyB;
     return nameA.localeCompare(nameB) * dir;
   });
+}
+
+function ownerOfItem(item: FeedItem | undefined): { name: string; me: boolean } | undefined {
+  return (item as (FeedItem & { owner?: { name: string; me: boolean } }) | undefined)?.owner;
+}
+
+function ownerGroup(level: SortKey, list: FeedItem[]): Pick<FeedGroup, 'owner'> {
+  return level === 'owner' ? { owner: ownerOfItem(list[0]) } : {};
+}
+
+function albumGroup(level: SortKey, key: string): Pick<FeedGroup, 'album'> {
+  const name = level === 'album' ? props.albumNames?.[key] : undefined;
+  return name ? { album: { name } } : {};
 }
 
 function isTileFavorite(item: FeedItem): boolean {
@@ -1566,6 +1627,8 @@ function buildClientBuckets(
           key: k2,
           count: sortedList.length,
           ...(folder2 ? { folder: folder2 } : {}),
+          ...ownerGroup(l2, list2),
+          ...albumGroup(l2, k2),
         });
         nextItems.set(unitKey(k1, k2), sortedList);
       }
@@ -1573,6 +1636,8 @@ function buildClientBuckets(
         key: k1,
         count: list1.length,
         ...(folder1 ? { folder: folder1 } : {}),
+        ...ownerGroup(l1, list1),
+        ...albumGroup(l1, k1),
         subs: subGroups,
       });
     } else {
@@ -1581,6 +1646,8 @@ function buildClientBuckets(
         key: k1,
         count: sortedList.length,
         ...(folder1 ? { folder: folder1 } : {}),
+        ...ownerGroup(l1, list1),
+        ...albumGroup(l1, k1),
       });
       nextItems.set(k1, sortedList);
     }
@@ -2095,12 +2162,15 @@ async function refresh(): Promise<void> {
     visibleTaskItems = new Map();
     thumbScheduler.reset();
     syncExternalFeed(wasExternalReady);
+    emit('external-refresh');
     return;
   }
   wasExternalReady = false;
   const my = ++epoch;
   const old = layout.value;
-  let anchor: Anchor | null = old.rows.length > 0 ? anchorAt(old.rows, lastScrollTop, STICKY_OFFSET) : null;
+  let anchor: Anchor | null = old.rows.length > 0 && !(leadPx() && rowsScrollTop() <= 0)
+    ? anchorAt(old.rows, rowsScrollTop(), STICKY_OFFSET)
+    : null;
   let anchorItem: FeedItem | null = null;
   if (anchor) {
     anchorItem = findItem(anchor.fileId);
@@ -2255,7 +2325,7 @@ function clearScrollTimers(): void {
 
 function flushScrollFrame(): void {
   flushedScrollTop = lastScrollTop;
-  scrollTop.value = lastScrollTop;
+  scrollTop.value = rowsScrollTop();
   maybeEmitReachEnd();
 }
 
@@ -2326,11 +2396,14 @@ function onWheel(e: WheelEvent): void {
   cancelPending();
   if (!e.ctrlKey && !e.metaKey) {
     if (Math.abs(e.deltaY) > 0) {
+      held = null;
+      zoomLayers.clear();
       clearProgrammaticScrollGuard();
     }
     return;
   }
   e.preventDefault();
+  zoomFocal = { x: e.clientX, y: e.clientY };
   const step = -e.deltaY * (Math.abs(e.deltaY) < 20 ? 1.8 : 0.35);
   const minH = effectiveMinRowHeight.value;
   const base = Math.max(minH, rowHeight.value);
@@ -2369,7 +2442,7 @@ const pinchZoom = usePinchGridZoom(scroller, {
     pinchHudCols.value = pinchCurrentCols;
     pinchHudVisible.value = true;
   },
-  onStep: (direction) => {
+  onStep: (direction, center) => {
     const minH = effectiveMinRowHeight.value;
     const minCols = Math.max(1, estimateColumnsForTileH(GALLERY_TILE_MAX_H));
     const maxCols = Math.max(minCols, estimateColumnsForTileH(minH));
@@ -2379,6 +2452,7 @@ const pinchZoom = usePinchGridZoom(scroller, {
     pinchHudCols.value = nextCols;
     const nextH = tileHeightForColumns(nextCols, width.value, GALLERY_WALL_GAP, minH, GALLERY_TILE_MAX_H);
     if (nextH !== prefs.photoTileH.value) {
+      zoomFocal = center;
       prefs.setPhotoTileH(nextH);
       emit('zoom', prefs.photoTileH.value);
     }
@@ -2416,6 +2490,7 @@ const stuck = computed(() => {
   const st = scrollTop.value;
   const topBarH = TOP_BAR_H + (props.topInset ?? 0);
   const stickY = effectiveHeadroomHidden.value ? 0 : topBarH;
+  // `st` is already counted from the first row (the head is taken off).
   const threshold = st - (topBarH - stickY);
   let lo = 0;
   let hi = list.length - 1;
@@ -2760,7 +2835,7 @@ function checkFirstScreenReady(): void {
     return;
   }
   if (viewportH.value <= 0) return;
-  const vTop = lastScrollTop;
+  const vTop = rowsScrollTop();
   const vBottom = vTop + viewportH.value;
   const candidates = visibleRows(layout.value.rows, vTop, viewportH.value, 0);
   for (const row of candidates) {
@@ -2795,7 +2870,7 @@ function syncThumbScheduler(
   const rows =
     layout.value.rows.length === 0
       ? EMPTY_ROWS
-      : visibleRows(layout.value.rows, lastScrollTop, viewportH.value, effectiveOverscan.value);
+      : visibleRows(layout.value.rows, rowsScrollTop(), viewportH.value, effectiveOverscan.value);
   const tasks: ThumbTask[] = [];
   const nextItems = new Map<string, FeedItem>();
   for (const row of rows) {
@@ -2812,8 +2887,8 @@ function syncThumbScheduler(
   visibleTaskItems = nextItems;
   thumbScheduler.update({
     tasks,
-    viewportTop: lastScrollTop,
-    viewportBottom: lastScrollTop + viewportH.value,
+    viewportTop: rowsScrollTop(),
+    viewportBottom: rowsScrollTop() + viewportH.value,
     direction: scrollDirection,
     velocityPxPerMs,
     now,
@@ -3264,7 +3339,90 @@ watch(viewportH, () => {
   maybeEmitReachEnd();
   checkFirstScreenReady();
 });
-watch(() => [props.tile, props.tileHeight, props.aspectMode] as const, () => relayout());
+// ----- a new number of photos in a row: the wall grows about one point, not tile by tile -----
+const zoomLayers = createZoomLayers();
+/** Where the fingers or the cursor were when the size was asked for; without them, the middle. */
+let zoomFocal: { x: number; y: number } | null = null;
+
+/** The photo row nearest to a point of the wall. */
+function tileRowAt(y: number): Row | null {
+  let best: Row | null = null;
+  let away = Infinity;
+  for (const row of layout.value.rows) {
+    if (row.kind !== 'tiles' || !row.tiles?.length) continue;
+    const gap = Math.max(0, row.top - y, y - row.top - row.height);
+    if (gap < away) { away = gap; best = row; }
+    else if (row.top > y) break;
+  }
+  return best;
+}
+
+/** Quick steps of one gesture hold on to one photo: a new row under the fingers must not take over. */
+const ZOOM_HOLD_MS = 600;
+let held: { fileId: string; share: number; focalY: number; at: number } | null = null;
+
+const rowWith = (fileId: string) => layout.value.rows.find((r) => r.kind === 'tiles' && r.tiles?.some((tl) => tl.item.fileId === fileId));
+
+/** Lays out anew with the photo under `point` kept under `focalY`; returns how much the tiles grew. */
+function zoomAbout(point: { x: number; y: number }, focalY: number): number {
+  const now = performance.now();
+  const again = held && now - held.at < ZOOM_HOLD_MS && Math.abs(held.focalY - focalY) < 40 ? held : null;
+  let row = again ? rowWith(again.fileId) ?? null : null;
+  let fileId = row ? again!.fileId : '';
+  let share = row ? again!.share : 0;
+  if (!row) {
+    row = tileRowAt(point.y);
+    const tile = row?.tiles?.find((tl) => point.x < tl.left + tl.width) ?? row?.tiles?.[row.tiles.length - 1];
+    fileId = tile?.item.fileId ?? '';
+    share = row ? Math.max(0, Math.min(1, (point.y - row.top) / row.height)) : 0;
+  }
+  const height = row?.height ?? 0;
+  relayout();
+  if (!fileId || !sizer.value) return 1;
+  const next = rowWith(fileId);
+  if (!next) return 1;
+  held = { fileId, share, focalY, at: now };
+  const off = sizer.value.getBoundingClientRect().top + next.top + share * next.height - focalY;
+  if (Math.abs(off) > 0.5) setScroll(clampScroll(rowsScrollTop() + off));
+  return next.height / height;
+}
+
+watch(() => [props.tile, props.tileHeight, props.aspectMode] as const, (next, previous) => {
+  const asked = zoomFocal;
+  zoomFocal = null;
+  const reshaped = next[2] !== previous[2];
+  const columns = (h?: number) => estimateColumnsForTileH(Math.max(effectiveMinRowHeight.value, h ?? rowHeight.value));
+  const el = scroller.value;
+  const view = el?.getBoundingClientRect();
+  // A square wall with as many photos in a row is the same wall.
+  const same = !reshaped && resolvedAspectMode.value === 'square' && columns(next[1]) === columns(previous[1]);
+  if (same || !el?.parentElement || !sizer.value || !view?.height || layout.value.rows.length === 0) {
+    relayout();
+    return;
+  }
+  const focal = asked ?? { x: view.left + view.width / 2, y: view.top + view.height / 2 };
+  zoomLayers.run({
+    host: el.parentElement,
+    viewport: el,
+    content: sizer.value,
+    rowSelector: '.pf-row',
+    focal,
+    change: (point) => {
+      const k = zoomAbout(point, focal.y);
+      // Another shape of tiles is a new picture even at the same height.
+      return reshaped && Math.abs(k - 1) < 0.005 ? 1.006 : k;
+    },
+  });
+});
+
+function onScrollerTouch(event: TouchEvent): void {
+  cancelPending();
+  if (event.touches.length === 1) {
+    held = null;
+    zoomLayers.clear();
+  }
+}
+onBeforeUnmount(() => zoomLayers.clear());
 watch(
   () => [
     props.folderFilterId,
@@ -3443,6 +3601,7 @@ function orderedItems(): FeedItem[] {
 }
 
 function patchItem(fileId: string, patch: Partial<Pick<FeedItem, 'favorite' | 'albumIds' | 'folderId'>>): void {
+  if (isExternalMode.value) emit('external-patch', fileId, patch);
   let touched = false;
   const next = new Map<string, MutableUnitState>();
   for (const [key, u] of units.value) {
@@ -3483,6 +3642,7 @@ function patchItem(fileId: string, patch: Partial<Pick<FeedItem, 'favorite' | 'a
 
 function removeItems(fileIds: string[]): void {
   if (fileIds.length === 0) return;
+  if (isExternalMode.value) emit('external-remove', fileIds);
   const removeSet = new Set(fileIds);
   if (selectionAnchorId.value && removeSet.has(selectionAnchorId.value)) {
     selectionAnchorId.value = null;
@@ -3803,10 +3963,12 @@ onBeforeUnmount(() => {
       tabindex="-1"
       @scroll.passive="onScroll"
       @wheel="onWheel"
-      @touchstart.passive="cancelPending"
+      @touchstart.passive="onScrollerTouch"
       @pointerdown="onScrollerPointerDown"
       @keydown="cancelPending"
     >
+      <!-- What lies over the feed's top padding and scrolls with it (the Space's head on a phone). -->
+      <slot name="lead" />
       <div ref="sizer" class="pf-sizer" :style="{ height: `${layout.totalHeight}px` }">
         <template v-for="row in visible" :key="rowKey(row)">
           <div
@@ -4259,6 +4421,8 @@ onBeforeUnmount(() => {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
+  /* The wall is drawn larger than the box while it changes its tile size. */
+  overflow-x: hidden;
   padding: var(--dp-top-h, 50px) 4px 48px 2px;
   scrollbar-width: none;
   touch-action: pan-y;
@@ -4345,13 +4509,24 @@ onBeforeUnmount(() => {
   left: 2px;
   right: 4px;
   height: 56px;
-  overflow: hidden;
+  /* Cuts the title that the next one pushes out, and keeps the shade that reaches under the top bar. */
+  clip-path: inset(calc(-1 * max(10px, var(--dp-hidden-top, 0px))) 0 0 0);
   z-index: 8;
   pointer-events: none;
-  transition: top 0.22s ease;
+  /* The same move as the top bar's, on the compositor: a busy feed cannot tear them apart. */
+  transition: transform 0.22s ease;
+}
+.pf-stick::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: max(10px, var(--dp-hidden-top, 0px));
+  background: color-mix(in srgb, var(--ui-page) 86%, transparent);
 }
 .pf.headroom-hidden .pf-stick {
-  top: 0;
+  transform: translateY(calc(var(--dp-hidden-top, 0px) - var(--dp-top-h, 50px)));
 }
 .pf-stick-inner {
   position: absolute;
@@ -4388,7 +4563,7 @@ onBeforeUnmount(() => {
     padding-right: 130px;
   }
   .pf-stick-inner {
-    padding-right: 160px;
+    padding-right: 188px;
   }
 }
 .pf-skeleton {
@@ -4471,6 +4646,7 @@ onBeforeUnmount(() => {
   transform: translate(-50%, -6px) scale(0.95);
 }
 @media (prefers-reduced-motion: reduce) {
+  .pf-stick,
   .pf-tile,
   .pf-pinch-hud-fade-enter-active,
   .pf-pinch-hud-fade-leave-active {
@@ -4762,9 +4938,6 @@ onBeforeUnmount(() => {
 </style>
 
 <style>
-.is-android-app .pf.headroom-hidden .pf-stick {
-  top: env(safe-area-inset-top, 0px);
-}
 .dashboard-view.is-android-app .pf-yandex-stack,
 .is-android-app .pf .pf-yandex-stack {
   /* Keep clear above .explorer-mobile-tabbar + .dashboard-fab (bottom: 74px, height: 52px). */

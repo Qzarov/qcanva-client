@@ -1,5 +1,6 @@
 import { reactive, watch } from 'vue';
 import type { IncomingShareItem } from '../api/sharedMounts';
+import type { FeedTreeNode } from '../dashboard/feed-tree';
 import type { SpaceFeedType } from '../api/spaces';
 
 /**
@@ -129,6 +130,24 @@ function compareBy(a: IncomingShareItem, b: IncomingShareItem, key: SharedSortKe
     case 'date': return (stamp(a) - stamp(b)) * dir;
     case 'album': return collator(a.albums[0]?.name ?? '', b.albums[0]?.name ?? '') * dir;
   }
+}
+
+/**
+ * The order of objects inside one folder of the «Папки» view. Grouping by Space or owner means
+ * nothing there and changes nothing.
+ */
+export function compareSharedNodes(a: FeedTreeNode, b: FeedTreeNode, state: SharedViewState): number {
+  const x = (a.raw as { incoming?: IncomingShareItem } | null)?.incoming;
+  const y = (b.raw as { incoming?: IncomingShareItem } | null)?.incoming;
+  const type = (node: FeedTreeNode) => feedTypeOf({ targetType: node.kind, mime: node.mime } as IncomingShareItem);
+  for (const key of state.sort) {
+    let diff = 0;
+    if (key === 'date') diff = ((Date.parse(a.updatedAt ?? '') || 0) - (Date.parse(b.updatedAt ?? '') || 0)) * sign(state, key);
+    else if (key === 'type') diff = collator(x ? feedTypeOf(x) : type(a), y ? feedTypeOf(y) : type(b)) * sign(state, key);
+    else if (key === 'role' && x && y) diff = compareBy(x, y, key, state);
+    if (diff !== 0) return diff;
+  }
+  return 0;
 }
 
 /** Items with a closed door sink to the end of a group; the keys after the first order the rest. */

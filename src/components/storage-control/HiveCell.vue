@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Cloud, Folder, House, Images, Laptop, Server, Smartphone } from '@lucide/vue';
+import { Cloud, Folder, House, Laptop, Server, Smartphone } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import { useI18n } from '../../composables/useI18n';
 import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
 import { HUB_PLACE_ID, type StorageRow } from '../../storage-control/model';
@@ -121,7 +122,7 @@ function enter(e: PointerEvent, rowId: string) {
             @focus="emit('hover', r.id)"
             @blur="emit('hover', null)"
           >
-            <component :is="r.kind === 'album' ? Images : Folder" :size="13" aria-hidden="true" />
+            <component :is="r.kind === 'album' ? SpaceIcon : Folder" :size="13" aria-hidden="true" />
             <span class="nm">{{ name(r) }}</span>
             <i v-if="r.unsafe === true" class="dot one" aria-hidden="true" />
             <i v-else-if="dotOf(r)" class="dot" :class="dotOf(r)" aria-hidden="true" />

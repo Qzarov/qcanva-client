@@ -1,6 +1,7 @@
 import { reactive, watch } from 'vue';
 import type { SpaceFeedItem, SpaceFeedType } from '../api/spaces';
 import { getFileExtension } from '../api/drive';
+import type { useI18n } from './useI18n';
 import { isMarkdownFile, isPictureFile, isVideoFile } from '../dashboard/thumb-kinds';
 
 /**
@@ -32,6 +33,8 @@ export interface SpaceFeedLabels {
   noSize: string;
   sizes: { small: string; medium: string; large: string; huge: string };
   types: Record<SpaceFeedType, string>;
+  /** «Папки» group folders (and Spaces) by type too; a feed itself holds none. */
+  folders: string;
 }
 
 export interface SpaceFeedContext {
@@ -46,6 +49,23 @@ export interface SpaceFeedGroup {
   key: string;
   title: string;
   items: SpaceFeedItem[];
+}
+
+/** The group titles of a Space feed, also used by the groups of «Папки». */
+export function spaceFeedLabels(t: ReturnType<typeof useI18n>['t']): SpaceFeedLabels {
+  return {
+    week: t('sharedDateWeek'),
+    noDate: t('spaceFeedNoDate'),
+    direct: t('spaceFeedDirect'),
+    unknownPerson: t('spaceFeedUnknownPerson'),
+    noSize: t('spaceFeedNoSize'),
+    sizes: { small: t('spaceFeedSizeSmall'), medium: t('spaceFeedSizeMedium'), large: t('spaceFeedSizeLarge'), huge: t('spaceFeedSizeHuge') },
+    folders: t('driveFolders'),
+    types: {
+      canva: t('spovTypeCanva'), document: t('spovTypeDocument'), book: t('spovTypeBook'), image: t('spovTypeImage'),
+      video: t('spovTypeVideo'), audio: t('spovTypeAudio'), other: t('spovTypeOther'),
+    },
+  };
 }
 
 export function defaultSpaceFeedView(): SpaceFeedViewState {
@@ -83,7 +103,7 @@ interface Bucket {
   pinLast?: boolean;
 }
 
-function bucketOf(item: SpaceFeedItem, key: SpaceFeedSortKey, ctx: SpaceFeedContext): Bucket {
+export function bucketOf(item: SpaceFeedItem, key: SpaceFeedSortKey, ctx: SpaceFeedContext): Bucket {
   const { labels } = ctx;
   switch (key) {
     case 'date': {
@@ -99,6 +119,8 @@ function bucketOf(item: SpaceFeedItem, key: SpaceFeedSortKey, ctx: SpaceFeedCont
       };
     }
     case 'type': {
+      if (item.kind === 'folder') return { key: 't:folder', title: labels.folders, rank: -1 };
+      if (item.kind === 'space') return { key: 't:space', title: 'Space', rank: -2 };
       const type = spaceFeedTypeOf(item);
       return { key: `t:${type}`, title: labels.types[type], rank: SPACE_FEED_TYPES.indexOf(type) };
     }
@@ -139,6 +161,16 @@ function compareBy(a: SpaceFeedItem, b: SpaceFeedItem, key: SpaceFeedSortKey, st
   const x = bucketOf(a, key, ctx);
   const y = bucketOf(b, key, ctx);
   return ((x.rank - y.rank) || x.title.localeCompare(y.title, ctx.locale)) * dir;
+}
+
+/** The order of two objects inside one folder: every key but the source, which the folder already is. */
+export function compareSpaceFeed(a: SpaceFeedItem, b: SpaceFeedItem, state: SpaceFeedViewState, ctx: SpaceFeedContext): number {
+  for (const key of state.sort) {
+    if (key === 'source') continue;
+    const diff = compareBy(a, b, key, state, ctx);
+    if (diff !== 0) return diff;
+  }
+  return 0;
 }
 
 const newestFirst = (a: SpaceFeedItem, b: SpaceFeedItem) => (stamp(b) - stamp(a)) || a.name.localeCompare(b.name);

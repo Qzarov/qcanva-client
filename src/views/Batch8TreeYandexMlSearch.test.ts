@@ -652,11 +652,12 @@ describe('Batch 8 Explorer: Tree Exclusive Highlight, Yandex Search Scope, Yande
 
     // Mutations invalidate Yandex media library cache
     vi.mocked(invalidateYandexMediaLibrary).mockClear();
-    await yd.get('[data-yandex-add]').trigger('click');
+    await yd.get('[data-yandex-subfolder="/Фото"]').trigger('contextmenu', { clientX: 40, clientY: 50 });
+    document.body.querySelector<HTMLButtonElement>('[data-ctx-action="create-submenu"]')!.click();
     await nextTick();
-    await yd.get('[data-yandex-new-folder]').trigger('click');
+    document.body.querySelector<HTMLButtonElement>('[data-ctx-create-option="folder"]')!.click();
     await flushPromises();
-    expect(yandexDisk.createFolder).toHaveBeenCalledWith('/НоваяПапка');
+    expect(yandexDisk.createFolder).toHaveBeenCalledWith('/Фото/НоваяПапка');
     expect(invalidateYandexMediaLibrary).toHaveBeenCalled();
 
     // PhotoViewer in DashboardView enables favorite for Yandex media & toggles layoutPrefs
@@ -831,7 +832,7 @@ describe('Batch 8 Explorer: Tree Exclusive Highlight, Yandex Search Scope, Yande
     await flushPromises();
     await nextTick();
     expect(dash.find('[data-headroom-space-members]').exists()).toBe(false);
-    expect(dash.find('[data-space-info-members]').exists()).toBe(true);
+    expect(dash.find('[data-space-info-members-count]').exists()).toBe(true);
     expect(dash.find('[data-headroom-space-share]').exists()).toBe(false);
   });
 });

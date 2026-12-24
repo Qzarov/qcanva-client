@@ -127,8 +127,8 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
 
     const mdCard = wrapper.get('[data-folder-file="f-md-1"]');
     expect(mdCard.attributes('data-file-kind')).toBe('markdown');
-    expect(mdCard.find('[data-resource-kind="text-document"]').exists()).toBe(true);
-    expect(mdCard.get('.folder-file-name').text()).toBe('Заметки');
+    expect(mdCard.find('[data-file-type="md"]').exists()).toBe(true);
+    expect(mdCard.get('.q-tile-text').text()).toBe('Заметки');
 
     await mdCard.trigger('click');
     expect(wrapper.emitted('open-markdown')).toBeUndefined();
@@ -143,8 +143,8 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     expect(downloadDriveFile).toHaveBeenCalledWith('f-md-1', 'Заметки.md');
 
     const zipCard = wrapper.get('[data-folder-file="f-zip-1"]');
-    expect(zipCard.get('.folder-file-name').text()).toBe('archive');
-    expect(zipCard.get('.folder-file-name').attributes('title')).toBe('archive.zip');
+    expect(zipCard.get('.q-tile-text').text()).toBe('archive');
+    expect(zipCard.get('.q-tile-text').attributes('title')).toBe('archive.zip');
 
     await wrapper.setProps({ markdownOnly: true });
     expect(wrapper.findAll('[data-folder-file]')).toHaveLength(1);
@@ -175,7 +175,7 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     await flushPromises();
 
     const qdocCard = wrapper.get('[data-folder-file="f-qdoc-1"]');
-    expect(qdocCard.get('.folder-file-name').text()).toBe('Legacy Note');
+    expect(qdocCard.get('.q-tile-text').text()).toBe('Legacy Note');
     await qdocCard.get('[data-folder-file-menu="f-qdoc-1"]').trigger('click');
     expect(qdocCard.find('[data-action="import-qdoc"]').exists()).toBe(false);
     const { downloadDriveFile } = await import('../../api/drive');
@@ -223,7 +223,8 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
       },
       global: { stubs: { ResourceThumb: true } },
     });
-    expect(resCard.get('.folder-file-ext').text()).toBe('MD');
+    // The tile has no extension badge: the type's icon says it.
+    expect(resCard.find('.q-tile-kind [data-resource-kind="text-document"]').exists()).toBe(true);
 
     // Space download of a text-document calls textDocuments.getMarkdown and downloads .md blob
     vi.mocked(spacesApi.get).mockResolvedValue({
@@ -273,7 +274,9 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
     });
     await flushPromises();
     const docTile = spaceWrapper.get('[data-space-item="q:text-document:doc-sp-1"]');
-    expect(docTile.get('.folder-file-ext').text()).toBe('MD');
+    // The tile says what it is with the kind's icon, not with an «MD» badge.
+    expect(docTile.find('.folder-file-ext').exists()).toBe(false);
+    expect(docTile.find('.q-tile-kind [data-resource-kind="text-document"]').exists()).toBe(true);
     await docTile.get('[data-space-file-menu="q:text-document:doc-sp-1"]').trigger('click');
     await spaceWrapper.get('[data-explorer-context-menu] [data-ctx-action="download"]').trigger('click');
     await flushPromises();
@@ -368,7 +371,7 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
 
     const mdCard = wrapper.get('[data-space-item="q:file:f-md-space"]');
     expect(mdCard.attributes('data-file-kind')).toBe('markdown');
-    expect(mdCard.find('[data-resource-kind="text-document"]').exists()).toBe(true);
+    expect(mdCard.find('[data-file-type="md"]').exists()).toBe(true);
     expect(mdCard.get('.folder-file-name').text()).toBe('План');
 
     await mdCard.trigger('click');
@@ -440,8 +443,8 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
 
     const mdCard = wrapper.get('[data-yandex-file="/readme.md"]');
     expect(mdCard.attributes('data-file-kind')).toBe('markdown');
-    expect(mdCard.find('[data-resource-kind="text-document"]').exists()).toBe(true);
-    expect(mdCard.get('.folder-file-name').text()).toBe('readme');
+    expect(mdCard.find('[data-file-type="md"]').exists()).toBe(true);
+    expect(mdCard.get('.q-tile-text').text()).toBe('readme');
 
     await mdCard.trigger('click');
     expect(wrapper.emitted('open-markdown')).toBeUndefined();

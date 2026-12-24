@@ -16,6 +16,7 @@ import {
   ChevronRight,
   Clock,
   Cloud,
+  Crown,
   File as FileIcon,
   Folder,
   FolderOpen,
@@ -27,13 +28,14 @@ import {
   LogOut,
   MoreHorizontal,
   Pencil,
-  Plus,
   Send,
   Share2,
   Trash2,
   Users,
   Video,
 } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
+import SpacePlusIcon from '../SpacePlusIcon.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type CSSProperties } from 'vue';
 import { getCurrentUser, resourceFolders, type ResourceFolderSummary } from '../../api/client';
 import { driveApi, type DriveItem } from '../../api/drive';
@@ -54,13 +56,15 @@ import { useExplorerGroupDnd } from '../../composables/useExplorerGroupDnd';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
+import { useSpaceOwners } from '../../composables/useSpaceOwners';
+import SpaceOwnerMark from '../SpaceOwnerMark.vue';
 import { useToast } from '../../composables/useToast';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import { invalidateYandexFolderCache } from '../../composables/useYandexMediaCache';
 import { invalidateYandexMediaLibrary } from '../../composables/useYandexMediaLibrary';
 import DesktopStorageMenuItem from '../../desktop/DesktopStorageMenuItem.vue';
 
-export type GallerySection = 'library' | 'photos' | 'people' | 'favorites' | 'recent' | 'videos' | 'trash';
+export type GallerySection = 'library' | 'photos' | 'people' | 'favorites' | 'mine' | 'recent' | 'videos' | 'trash';
 
 export interface GalleryStorageFolder {
   id: string;
@@ -76,6 +80,7 @@ export interface GallerySidebarCounts {
   photos?: number;
   people?: number;
   favorites?: number;
+  mine?: number;
   recent?: number;
   videos?: number;
   trash?: number;
@@ -141,6 +146,8 @@ const rootEl = ref<HTMLElement | null>(null);
 const prefs = useExplorerLayoutPrefs();
 const dnd = useExplorerGroupDnd();
 const { spaces, load: loadSpaces } = useSpaces();
+const { ownerNameOf, ensure: ensureSpaceOwners } = useSpaceOwners();
+watch(spaces, (list) => ensureSpaceOwners(list), { immediate: true });
 const { status: yandexStatus, load: loadYandex, noteError: noteYandexError } = useYandexDisk();
 
 const showFilesInTree = computed(() => prefs.showFilesInTree.value);
@@ -152,6 +159,7 @@ interface UnifiedAlbumEntry {
   count: number;
   coverFileIds: string[];
   role?: SpaceRole;
+  ownerId?: string;
 }
 
 const albumsList = computed<UnifiedAlbumEntry[]>(() => {
@@ -165,6 +173,7 @@ const albumsList = computed<UnifiedAlbumEntry[]>(() => {
         name: item.name,
         count: sp.mediaCount ?? sp.itemCount ?? sp.count ?? sp.sourceCount ?? 0,
         coverFileIds: sp.coverFileIds ?? [],
+        ownerId: sp.ownerId,
         role: sp.role,
       };
     });
@@ -1574,6 +1583,7 @@ const libItems = computed<Array<{
   { key: 'photos', label: t('galleryPhotosOnly'), count: props.counts.photos, icon: Camera },
   { key: 'people', label: t('galleryPeople'), soon: true, icon: Users },
   { key: 'favorites', label: t('galleryFavorites'), count: props.counts.favorites, icon: Heart },
+  { key: 'mine', label: t('galleryMine'), count: props.counts.mine, icon: Crown },
   { key: 'recent', label: t('galleryRecent'), count: props.counts.recent, icon: Clock },
   { key: 'videos', label: t('galleryVideos'), count: props.counts.videos, icon: Video },
 ]);
@@ -1890,7 +1900,7 @@ onBeforeUnmount(() => {
         :title="t('spaceNew')"
         @click.stop="emit('create-album')"
       >
-        <Plus :size="13" aria-hidden="true" />
+        <SpacePlusIcon :size="16" />
       </button>
     </div>
     <div class="gs-list" role="list">
@@ -1918,22 +1928,15 @@ onBeforeUnmount(() => {
           :title="compact ? alb.name : undefined"
           @click="onSelectAlbum(alb.id)"
         >
-          <span class="gs-cover" aria-hidden="true">
+          <span class="gs-cover-slot">
+            <span class="gs-cover" aria-hidden="true">
             <img v-if="albumCovers[alb.id]" :src="albumCovers[alb.id]" alt="" loading="lazy" />
-            <ImageIcon v-else :size="13" class="gs-cover-ph" />
+            <SpaceIcon v-else :size="13" class="gs-cover-ph" />
+            </span>
+            <SpaceOwnerMark v-if="alb.role" corner :mine="alb.role === 'owner'" :name="ownerNameOf(alb)" />
           </span>
           <span class="gs-name">{{ alb.name }}</span>
           <span class="gs-meta">{{ alb.count }}</span>
-        </button>
-        <button
-          type="button"
-          class="gs-share-btn"
-          :data-share-album="alb.id"
-          :aria-label="t('galleryShare')"
-          :title="t('galleryShare')"
-          @click.stop="emit('share-album', alb.id)"
-        >
-          <Share2 :size="13" aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -2583,6 +2586,11 @@ onBeforeUnmount(() => {
   flex: none;
   opacity: 0.86;
 }
+.gs-cover-slot {
+  position: relative;
+  display: grid;
+  flex: none;
+}
 .gs-cover {
   width: 22px;
   height: 22px;
@@ -2618,7 +2626,6 @@ onBeforeUnmount(() => {
   font-size: 11px;
   color: var(--ui-text-muted);
 }
-.gs-share-btn,
 .gs-more-btn {
   width: 22px;
   height: 22px;
@@ -2633,16 +2640,12 @@ onBeforeUnmount(() => {
   opacity: 0;
   transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
 }
-.gs-row-wrap:hover .gs-share-btn,
-.gs-row-wrap:focus-within .gs-share-btn,
-.gs-row-wrap.active .gs-share-btn,
 .gs-row-wrap:hover .gs-more-btn,
 .gs-row-wrap:focus-within .gs-more-btn,
 .gs-row-wrap.active .gs-more-btn,
 .gs-row-wrap.is-highlighted .gs-more-btn {
   opacity: 1;
 }
-.gs-share-btn:hover,
 .gs-more-btn:hover {
   background: var(--ui-glass-btn-hover);
   color: var(--ui-glass-accent-text);
@@ -2718,7 +2721,6 @@ onBeforeUnmount(() => {
 .gs.compact .gs-section-label,
 .gs.compact .gs-name,
 .gs.compact .gs-meta,
-.gs.compact .gs-share-btn,
 .gs.compact .gs-more-btn,
 .gs.compact .gs-soon-pill {
   display: none;
@@ -2803,7 +2805,6 @@ onBeforeUnmount(() => {
   .tree-alb-add-btn,
   .gs-caret-btn,
   .gs-caret-spacer,
-  .gs-share-btn,
   .gs-more-btn {
     width: 44px;
     min-width: 44px;

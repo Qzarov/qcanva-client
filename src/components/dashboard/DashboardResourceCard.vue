@@ -18,41 +18,36 @@
     @drag="onDragMove"
     @dragend="onDragEnd"
   >
-    <ResourceThumb :kind="kind" :id="resource.id" :version="resource.updatedAt" />
-    <div class="card-title card-title-with-icon">
-      <slot name="icon">
-        <ResourceIcon :kind="kind" :template-type="resource.templateType" :data-resource-icon="kind" :aria-label="iconLabel" />
-      </slot>
-      <slot name="title">
-        <span class="card-title-text">{{ resource.title || titleFallback }}</span>
-      </slot>
-      <span v-if="badgeText" class="badge card-title-badge" :class="badgeClass">{{ badgeText }}</span>
-    </div>
-    <div class="card-meta">
-      <span v-if="kind === 'text-document'" class="folder-file-ext">MD</span>
-      <div v-if="showTags && resource.tags?.length" class="card-tags">
-        <span
-          v-for="tag in resource.tags"
-          :key="tag.name"
-          class="card-tag color-tag"
-          :style="{ '--tag-color': tag.color }"
-        >{{ stripTagPrefix(tag.name) }}</span>
-      </div>
-      <button
-        v-if="folderPath && folderJumpId"
-        type="button"
-        class="card-folder card-folder-jump"
-        data-card-folder
-        data-card-folder-jump
-        :title="folderPath"
-        @click.stop="emit('jump-folder', folderJumpId)"
-      >{{ folderPath }}</button>
-      <span v-else-if="folderPath" class="card-folder" data-card-folder :title="folderPath">{{ folderPath }}</span>
-      <span class="card-date">{{ dateLabel }}</span>
-    </div>
-    <div class="card-meta-mobile">
-      <span class="card-date">{{ mobileDateLabel }}</span>
-    </div>
+    <TileBody :kind="kind" :template-type="resource.templateType" :name="resource.title || titleFallback">
+      <template #page>
+        <ResourceThumb :kind="kind" :id="resource.id" :version="resource.updatedAt" />
+      </template>
+      <template #icon>
+        <slot name="icon">
+          <ResourceIcon :kind="kind" :template-type="resource.templateType" :size="15" :data-resource-icon="kind" :aria-label="iconLabel" />
+        </slot>
+      </template>
+      <template #name>
+        <slot name="title">
+          <span class="q-tile-text card-title-text">{{ resource.title || titleFallback }}</span>
+        </slot>
+      </template>
+      <template #meta>
+        <span v-if="badgeText" class="badge q-tile-badge" :class="badgeClass">{{ badgeText }}</span>
+        <!-- The path itself is in the hover card; going there stays a button. -->
+        <button
+          v-if="folderPath && folderJumpId"
+          type="button"
+          class="card-folder card-folder-jump"
+          data-card-folder
+          data-card-folder-jump
+          :title="folderPath"
+          :aria-label="`${t('driveFolder')}: ${folderPath}`"
+          @click.stop="emit('jump-folder', folderJumpId)"
+        ><Folder :size="12" aria-hidden="true" /></button>
+        <span data-tile-date>{{ shortDate(resource.updatedAt, locale) || dateLabel }}</span>
+      </template>
+    </TileBody>
     <button
       v-if="showPin"
       class="card-pin"
@@ -83,7 +78,10 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import { Folder } from '@lucide/vue';
 import ResourceIcon from '../ResourceIcon.vue';
+import TileBody from './TileBody.vue';
+import { shortDate } from '../../dashboard/tile-meta';
 import ResourceThumb from './ResourceThumb.vue';
 import DashboardResourceMenu from './DashboardResourceMenu.vue';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
@@ -198,6 +196,8 @@ const cardHoverInfo = computed<FileInfo>(() => {
     rows: [
       [t('fileInfoType'), props.iconLabel],
       [t('fileInfoModified'), modified],
+      [t('driveFolder'), props.folderPath],
+      [t('tags'), props.showTags ? props.resource.tags?.map((tag) => stripTagPrefix(tag.name)).join(', ') : ''],
     ],
   };
 });
@@ -283,6 +283,7 @@ function onDragEnd(): void {
 }
 
 const cardClasses = computed(() => [
+  'q-tile',
   'canvas-card',
   props.kind !== 'canvas' ? 'html-doc-card' : '',
   props.kind === 'interactive-template' ? 'interactive-template-card' : '',
@@ -294,29 +295,59 @@ const cardClasses = computed(() => [
 </script>
 
 <style scoped>
-.card-folder-jump {
-  appearance: none;
-  border: 1px solid color-mix(in srgb, var(--ui-border, rgba(255, 255, 255, 0.14)) 90%, transparent);
-  background: color-mix(in srgb, var(--ui-surface-2, rgba(255, 255, 255, 0.06)) 82%, transparent);
-  color: var(--ui-text-muted, inherit);
-  border-radius: 6px;
-  padding: 1px 6px;
-  font-size: 11px;
-  line-height: 1.4;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* Older card rules clamp the title to two lines; a tile has one. */
+.q-tile .card-title-text,
+.q-tile :slotted(.card-title-text) {
+  display: block;
   white-space: nowrap;
-  cursor: pointer;
-  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
 }
 
-.card-folder-jump:hover,
+/* The caption lets the pointer through, the rename field takes it back. */
+.q-tile :slotted(.card-title-input) {
+  flex: 1;
+  min-width: 0;
+  height: 18px;
+  margin: 0;
+  padding: 0 4px;
+  font-size: 13.5px;
+  line-height: 18px;
+  pointer-events: auto;
+}
+
+.q-tile-badge {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.card-folder-jump {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 17px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
 .card-folder-jump:focus-visible {
-  color: var(--ui-text, inherit);
-  border-color: color-mix(in srgb, var(--ui-accent, #38b2ac) 52%, var(--ui-border, rgba(255, 255, 255, 0.14)));
-  background: color-mix(in srgb, var(--ui-accent, #38b2ac) 12%, transparent);
-  outline: none;
+  outline: 2px solid var(--ui-focus);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card-folder-jump:hover {
+    background: color-mix(in srgb, currentColor 26%, transparent);
+  }
 }
 
 @media (max-width: 768px), (pointer: coarse) {
@@ -327,13 +358,6 @@ const cardClasses = computed(() => [
 
   .card-manage {
     opacity: 1;
-    min-width: 44px;
-    min-height: 44px;
-    top: 2px;
-    right: 2px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
 }
 </style>

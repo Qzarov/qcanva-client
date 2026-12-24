@@ -9,6 +9,9 @@ import DashboardActiveSubfolders from './DashboardActiveSubfolders.vue';
 import DashboardRecentResources from './DashboardRecentResources.vue';
 import DashboardFeedResourceGrid from './DashboardFeedResourceGrid.vue';
 import DashboardInteractiveFeedGrid from './DashboardInteractiveFeedGrid.vue';
+import { FILE_INFO_DELAY_MS, hideFileInfo } from '../../directives/fileInfo';
+import { objectsCount, shortDate } from '../../dashboard/tile-meta';
+import { useI18n } from '../../composables/useI18n';
 import { resetExplorerGroupDnd, useExplorerGroupDnd } from '../../composables/useExplorerGroupDnd';
 import { driveApi } from '../../api/drive';
 
@@ -49,6 +52,18 @@ const baseProps = {
   actions: [{ key: 'delete' as const, label: 'Delete', danger: true }],
 };
 
+/** What the hover card says: tags and paths live there, not on the tile. */
+async function hoverText(el: { trigger: (event: string, options?: object) => Promise<void> }): Promise<string> {
+  vi.useFakeTimers();
+  await el.trigger('pointerenter', { pointerType: 'mouse' });
+  await el.trigger('mouseenter');
+  vi.advanceTimersByTime(FILE_INFO_DELAY_MS + 50);
+  const text = document.querySelector('[data-file-info]')?.textContent ?? '';
+  hideFileInfo();
+  vi.useRealTimers();
+  return text;
+}
+
 describe('DashboardResourceCard', () => {
   it('keeps the dashboard selection and resource metadata contract without hover checkboxes', async () => {
     const wrapper = mount(DashboardResourceCard, { props: baseProps });
@@ -57,8 +72,12 @@ describe('DashboardResourceCard', () => {
     expect(wrapper.get('[data-select-key]').attributes('data-select-key')).toBe('canvas:canvas-1');
     expect(wrapper.get('[data-select-key]').attributes('data-selected')).toBeUndefined();
     expect(wrapper.get('.card-title-text').text()).toBe('Roadmap');
-    expect(wrapper.get('.card-tag').text()).toBe('work');
-    expect(wrapper.get('.card-date').text()).toBe('9 Nov');
+    expect(wrapper.get('[data-tile-date]').text()).toBe(shortDate(baseProps.resource.updatedAt, useI18n().locale.value));
+    expect(wrapper.find('.card-tag').exists()).toBe(false);
+    // An open menu silences hover cards, so the tags are read off a card without one.
+    const quiet = mount(DashboardResourceCard, { props: { ...baseProps, menuOpen: false }, attachTo: document.body });
+    expect(await hoverText(quiet.get('[data-select-key]'))).toContain('work');
+    quiet.unmount();
     expect(wrapper.get('[data-card-menu]').attributes('data-card-menu')).toBe('canvas-1');
 
     await wrapper.setProps({ selected: true });
@@ -342,6 +361,7 @@ describe('Explorer Grid & Folder DnD wiring', () => {
 
     const feedItem = { id: 's1', type: 'text-document', title: 'Shared Doc', updatedAt: '2026-11-09T12:00:00.000Z', tags: [{ name: '#notes', color: '#50d1b2' }] };
     const feedGrid = mount(DashboardFeedResourceGrid, {
+      attachTo: document.body,
       props: {
         items: [feedItem],
         scope: 'shared',
@@ -357,7 +377,8 @@ describe('Explorer Grid & Folder DnD wiring', () => {
       },
     });
     expect(feedGrid.find('.card-select, [data-select-box]').exists()).toBe(false);
-    expect(feedGrid.get('.card-tag').text()).toBe('notes');
+    expect(feedGrid.find('.card-tag').exists()).toBe(false);
+    expect(await hoverText(feedGrid.get('[data-select-key="text-document:s1"]'))).toContain('notes');
     await feedGrid.get('.card-manage').trigger('click');
     expect(feedGrid.emitted('open-context-menu')?.[0]?.[0]).toMatchObject({ item: feedItem });
     await feedGrid.setProps({ selectedCount: 2 });
@@ -384,5 +405,60 @@ describe('Explorer Grid & Folder DnD wiring', () => {
     expect(interactiveGrid.find('.card-select, [data-select-box]').exists()).toBe(false);
     await interactiveGrid.get('[data-template-resource="tmpl-1"]').trigger('contextmenu');
     expect(interactiveGrid.emitted('contextmenu')?.[0]?.[1]).toEqual(tmplItem);
+  });
+});
+
+describe('unified tiles', () => {
+  it('keeps the jump to the folder as a button that neither selects nor opens', async () => {
+    const wrapper = mount(DashboardResourceCard, { props: { ...baseProps, folderPath: 'Work / Plans', folderJumpId: 'f-plans' } });
+    const jump = wrapper.get('[data-tile-meta] [data-card-folder-jump]');
+    expect(jump.attributes('title')).toBe('Work / Plans');
+    await jump.trigger('click');
+    await jump.trigger('dblclick');
+    expect(wrapper.emitted('jump-folder')).toEqual([['f-plans']]);
+    expect(wrapper.emitted('select')).toBeUndefined();
+    expect(wrapper.emitted('open')).toBeUndefined();
+  });
+
+  it('puts the count and the date on a folder tile and asks for its cover', async () => {
+    vi.mocked(driveApi.getFolderItems).mockClear();
+    const wrapper = mount(DashboardActiveSubfolders, {
+      props: {
+        subfolders: [
+          { id: 'cover-1', name: 'Archive', count: 3, latest: '2026-11-09T12:00:00.000Z' },
+          { id: 'cover-2', name: 'Void', count: 0 },
+        ],
+        activeFolderEmpty: false,
+        hasActiveFilter: false,
+        isOwner: true,
+        formatDate: () => '',
+      },
+    });
+    const { t, locale } = useI18n();
+    const metas = wrapper.findAll('[data-tile-meta]').map((el) => el.text());
+    expect(metas).toEqual([`${objectsCount(3, t, locale.value)} · ${shortDate('2026-11-09T12:00:00.000Z', locale.value)}`, t('emptyFolder')]);
+    expect(wrapper.findAll('.subfolder-card.q-tile')).toHaveLength(2);
+    expect(vi.mocked(driveApi.getFolderItems).mock.calls.map((call) => call[0])).toEqual(['cover-1', 'cover-2']);
+  });
+
+  it('shows a tile only in the grid view of the recents', async () => {
+    const item = { id: 'r1', type: 'canvas', title: 'Recent', openedAt: Date.now() };
+    const wrapper = mount(DashboardRecentResources, {
+      props: {
+        items: [item],
+        recentViewMode: 'grid',
+        isLoggedIn: true,
+        selectionKey: (it: any) => `${it.type}:${it.id}`,
+        isSelected: () => false,
+        folderPath: () => 'Work',
+        formatOpenedAt: () => 'now',
+        formatMobileDate: () => '09.11',
+      },
+    });
+    expect(wrapper.get('.dashboard-recent-card').classes()).toContain('q-tile');
+    expect(wrapper.find('[data-recent-folder-path]').exists()).toBe(false);
+    await wrapper.setProps({ recentViewMode: 'list' });
+    expect(wrapper.get('.dashboard-recent-card').classes()).not.toContain('q-tile');
+    expect(wrapper.get('[data-recent-folder-path]').text()).toBe('Work');
   });
 });

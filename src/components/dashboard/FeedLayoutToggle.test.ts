@@ -4,21 +4,25 @@ import { describe, expect, it } from 'vitest';
 import FeedLayoutToggle from './FeedLayoutToggle.vue';
 
 describe('FeedLayoutToggle', () => {
-  it('marks the current layout and asks only for the other one', async () => {
+  it('is one button that names the current set and asks for the other', async () => {
     const w = mount(FeedLayoutToggle, { props: { mode: 'feed' } });
-    const feed = w.get('[data-feed-layout="feed"]');
-    const tree = w.get('[data-feed-layout="tree"]');
-    expect(w.attributes('role')).toBe('group');
-    expect(feed.attributes('aria-pressed')).toBe('true');
-    expect(tree.attributes('aria-pressed')).toBe('false');
-    expect(tree.attributes('aria-label')).toBeTruthy();
-
-    await feed.trigger('click');
-    expect(w.emitted('update:mode')).toBeUndefined();
-    await tree.trigger('click');
+    const feedLabel = w.attributes('aria-label');
+    expect(w.get('.is-on').text()).toBeTruthy();
+    await w.trigger('click');
     expect(w.emitted('update:mode')).toEqual([['tree']]);
 
     await w.setProps({ mode: 'tree' });
-    expect(w.get('.feed-layout-thumb').classes()).toContain('is-second');
+    expect(w.attributes('aria-label')).not.toBe(feedLabel);
+    await w.trigger('click');
+    expect(w.emitted('update:mode')).toEqual([['tree'], ['feed']]);
+  });
+
+  it('keeps both words in place, so its width does not change', async () => {
+    const w = mount(FeedLayoutToggle, { props: { mode: 'feed' } });
+    const words = () => w.findAll('.feed-layout-words > span').map((el) => el.text());
+    const before = words();
+    await w.setProps({ mode: 'tree' });
+    expect(words()).toEqual(before);
+    expect(before).toHaveLength(2);
   });
 });

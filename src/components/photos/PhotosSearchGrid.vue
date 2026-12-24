@@ -290,6 +290,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div ref="root" class="sg" data-testid="photos-search-grid" @scroll.passive="onScroll">
+    <slot name="lead" />
     <Transition name="sg-pinch-hud-fade">
       <div
         v-if="pinchHudVisible"

@@ -6,7 +6,8 @@ let flatOwners = 0;
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { Folder, Images, Plus, Server } from '@lucide/vue';
+import { Folder, Plus, Server } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import { RouterLink } from 'vue-router';
 import type { LocalNodeOwnership } from '../../desktop/types';
 import { isDesktop } from '../../desktop/bridge';
@@ -384,7 +385,7 @@ defineExpose({
           @focus="hover(r.id)"
           @blur="hover(null)"
         >
-          <component :is="r.kind === 'album' ? Images : Folder" :size="15" aria-hidden="true" />
+          <component :is="r.kind === 'album' ? SpaceIcon : Folder" :size="15" aria-hidden="true" />
           {{ rowTitle(r) }}
         </button>
         <button
@@ -434,7 +435,7 @@ defineExpose({
         data-hive-ghost
         @pointerdown="drag.onGhostPointerDown"
       >
-        <component :is="ghostRow?.kind === 'album' ? Images : Folder" :size="15" aria-hidden="true" />
+        <component :is="ghostRow?.kind === 'album' ? SpaceIcon : Folder" :size="15" aria-hidden="true" />
         <span>{{ drag.ghost.value.label }}</span>
       </div>
 

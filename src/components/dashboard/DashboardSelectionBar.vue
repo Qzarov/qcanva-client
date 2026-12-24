@@ -13,7 +13,7 @@
       <Share2 :size="17" aria-hidden="true" />
     </button>
     <button v-if="canAddToAlbum" type="button" class="dashboard-selection-icon" data-selection-album :aria-label="t('explorerAddToAlbum')" v-hint="t('explorerAddToAlbum')" :disabled="isBusy" @click.stop="emit('add-to-album')">
-      <FolderHeart :size="17" aria-hidden="true" />
+      <SpaceIcon :size="17" />
     </button>
     <button v-if="canMove" type="button" class="dashboard-selection-icon" data-selection-move :aria-label="t('bulkMove')" v-hint="t('bulkMove')" :disabled="isBusy" @click.stop="emit('move')">
       <FolderInput :size="17" aria-hidden="true" />
@@ -28,7 +28,8 @@
 </template>
 
 <script setup lang="ts">
-import { CheckCheck, Download, FolderHeart, FolderInput, Share2, Trash2, X } from '@lucide/vue';
+import { CheckCheck, Download, FolderInput, Share2, Trash2, X } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import { formatFileSize } from '../../api/drive';
 import { useI18n } from '../../composables/useI18n';
 import { vHint } from '../../directives/hint';
