@@ -502,6 +502,34 @@ describe('dashboard sidebar navigation', () => {
     expect(tileNames.some((text) => text.includes('Unsorted'))).toBe(true);
   });
 
+  it('keeps a folder shared with me under «Доступные мне» on Home, not among my folders (B-075)', async () => {
+    vi.mocked(resourceFolders.list).mockResolvedValue({
+      own: [{ id: 'folder-mine', name: 'Моя', role: 'owner', parentId: null, canvases: [], htmlDocuments: [] }],
+      shared: [{ id: 'folder-theirs', name: 'Чужая', role: 'edit', parentId: null, canvases: [], htmlDocuments: [] }],
+    } as never);
+    const where = (wrapper: ReturnType<typeof mountDashboard>) => ({
+      mine: wrapper.findAll('[data-recent-folders] [data-recent-folder-tile]').map((tile) => tile.attributes('data-recent-folder-tile')),
+      shared: wrapper.findAll('[data-section="shared"] [data-recent-folder-tile]').map((tile) => tile.attributes('data-recent-folder-tile')),
+    });
+
+    vi.stubEnv('VITE_QSPACE_SHARED_MOUNTS_ENABLED', '1');
+    try {
+      const wrapper = mountDashboard();
+      await flushPromises();
+      expect(where(wrapper)).toEqual({ mine: ['folder-mine'], shared: ['folder-theirs'] });
+      expect(wrapper.find('[data-feed-add="shared"]').exists()).toBe(false);
+      await wrapper.get('[data-section="shared"] [data-recent-folder-tile="folder-theirs"]').trigger('dblclick');
+      expect((wrapper.vm as any).activeSection).toEqual({ kind: 'folder', folderId: 'folder-theirs' });
+      wrapper.unmount();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    // Without the section there is nowhere else to find it, so it stays among the folders.
+    const plain = mountDashboard();
+    await flushPromises();
+    expect(where(plain)).toEqual({ mine: ['folder-mine', 'folder-theirs'], shared: [] });
+  });
+
   it('a card in a subfolder shows only its date; the tags are in its facts, no folder, no badge for my own', async () => {
     vi.mocked(resourceFolders.list).mockResolvedValue({
       own: [
