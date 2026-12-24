@@ -5644,6 +5644,8 @@ export interface components {
             canEditLink: boolean;
             canListInPublic: boolean;
             canNativeYandex: boolean;
+            /** @description False for a regular Space: only accounts open it */
+            canPublicLink: boolean;
             canSaveAsAlbum: boolean;
             grantRoles: ("viewer" | "editor" | "contributor")[];
         };
