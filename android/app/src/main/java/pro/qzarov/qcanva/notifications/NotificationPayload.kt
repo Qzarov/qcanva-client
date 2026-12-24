@@ -152,7 +152,7 @@ data class NotificationPayload(
                         listOf(
                             NotificationActionSpec(label = "Добавить к себе", action = ACTION_ACCEPT),
                             NotificationActionSpec(label = "Открыть", action = null, isOpen = true),
-                            NotificationActionSpec(label = "Скрыть", action = ACTION_DECLINE),
+                            NotificationActionSpec(label = "Отклонить", action = ACTION_DECLINE),
                         )
                     } else {
                         emptyList()
