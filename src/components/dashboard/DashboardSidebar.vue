@@ -196,6 +196,7 @@
                 <Cloud v-else-if="row.key === 'root:clouds' || row.kind === 'yandex-root'" :size="15" />
                 <SpaceIcon v-else-if="row.key === 'root:albums'" :size="15" />
                 <Users v-else-if="row.key === 'qspace:shared'" :size="15" />
+                <CircleDashed v-else-if="row.key === 'spaces:outside'" :size="15" />
                 <Globe2 v-else-if="row.key === 'qspace:public'" :size="15" />
                 <House v-else-if="row.key === 'qspace:home' || row.key === 'root:recent'" :size="15" />
                 <Send v-else-if="row.key === 'clouds:telegram'" :size="15" />
@@ -343,6 +344,7 @@ export const SHOW_PUBLIC_SECTION = import.meta.env.VITE_QSPACE_PUBLIC_SECTION_EN
 
 <script setup lang="ts">
 import {
+  CircleDashed,
   ChevronDown,
   ChevronRight,
   Cloud,
@@ -382,6 +384,7 @@ import {
 import { useI18n } from '../../composables/useI18n';
 import { useSidebarMotion } from '../../composables/useSidebarMotion';
 import { useSpaces } from '../../composables/useSpaces';
+import { SPACES_NO_SPACE, useSpacesOverview } from '../../composables/useSpacesOverview';
 import { spaceOwnerLabel, useSpaceOwners } from '../../composables/useSpaceOwners';
 import SpaceOwnerMark from '../SpaceOwnerMark.vue';
 import { useYandexDisk } from '../../composables/useYandexDisk';
@@ -1116,6 +1119,10 @@ function isSectionActive(section: DashboardSection): boolean {
     || (feedTopLevelInView.value && props.feedSection === section.kind);
 }
 
+/** «Вне Space» is the Spaces section narrowed to what lies in no Space. */
+const { filters: spacesFilters } = useSpacesOverview();
+const outsideOnly = computed(() => spacesFilters.spaces.length === 1 && spacesFilters.spaces[0] === SPACES_NO_SPACE);
+
 // Build flat visible unified tree rows
 const visibleRows = computed<TreeRow[]>(() => {
   const rows: TreeRow[] = [];
@@ -1280,13 +1287,27 @@ const visibleRows = computed<TreeRow[]>(() => {
     isGroup: true,
     expandable: albumsExpandable,
     expanded: albumsOpen,
-    active: isSectionActive({ kind: 'spaces' }),
+    active: isSectionActive({ kind: 'spaces' }) && !outsideOnly.value,
     draggable: false,
     meta: spaces.value.length || undefined,
     sectionKind: 'spaces',
   });
 
   if (albumsOpen) {
+    // First, so that a long list of Spaces never hides it.
+    rows.push({
+      key: 'spaces:outside',
+      parentKey: 'root:albums',
+      kind: 'section',
+      label: t('spovNoSpace'),
+      title: t('spovNoSpaceHint'),
+      depth: 1,
+      expandable: false,
+      expanded: false,
+      active: isSectionActive({ kind: 'spaces' }) && outsideOnly.value,
+      draggable: false,
+      sectionKind: 'spaces',
+    });
     const sortedAlbums = [...spaces.value].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
     for (const album of sortedAlbums) {
       const aKey = `album:${album.id}`;
@@ -1863,6 +1884,7 @@ function activateRow(row: TreeRow) {
     if (row.key === 'root:recent') {
       onHomeBtnClick();
     } else if (row.key === 'root:albums') {
+      if (outsideOnly.value) spacesFilters.spaces = [];
       emit('select', { kind: 'spaces' });
     } else {
       void toggleNodeExpanded(row);
@@ -1870,6 +1892,7 @@ function activateRow(row: TreeRow) {
     return;
   }
   if (row.kind === 'section' && row.sectionKind) {
+    if (row.key === 'spaces:outside') spacesFilters.spaces = [SPACES_NO_SPACE];
     emit('select', { kind: row.sectionKind } as DashboardSection);
     return;
   }

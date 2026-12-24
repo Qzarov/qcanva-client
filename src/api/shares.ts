@@ -191,6 +191,8 @@ export type PublicShareUnlockedResponse = {
   expiresAt: string | null;
   authRequired: boolean;
   downloadUrl: string;
+  /** Whose it is: the name only. */
+  owner?: { name: string | null };
   file?: PublicShareItemDto | null;
   resource?: {
     id: string;

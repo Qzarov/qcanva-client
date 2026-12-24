@@ -45,7 +45,7 @@ export interface SharedLabels {
 }
 
 export const DEFAULT_SHARED_LABELS: SharedLabels = {
-  noAlbum: 'Без Space',
+  noAlbum: 'Вне Space',
   closed: 'Доступ закрыт',
   albumFallback: 'Space',
   roles: { editor: 'Редактор', contributor: 'Соавтор', viewer: 'Просмотр' },
@@ -172,7 +172,7 @@ export function dateBucket(item: IncomingShareItem, now: number = Date.now()): {
 
 /**
  * Groups the feed by the first sort key. `album` fans one item out into every album it is in
- * («Без Space» last); `role` puts closed doors under «Доступ закрыт», last.
+ * («Вне Space» last); `role` puts closed doors under «Доступ закрыт», last.
  */
 export function groupIncoming(
   items: readonly IncomingShareItem[],
@@ -220,7 +220,7 @@ export function groupIncoming(
     .map(({ rank: _rank, ...group }) => ({ ...group, items: sortInside(group.items, state) }));
 }
 
-/** Narrow the feed by kind, Space («Без Space» included), owner and role; `query` matches title or owner. */
+/** Narrow the feed by kind, Space («Вне Space» included), owner and role; `query` matches title or owner. */
 export function filterIncoming(items: readonly IncomingShareItem[], state: SharedViewState, query = '', now: number = Date.now()): IncomingShareItem[] {
   const q = query.trim().toLowerCase();
   const { types, albums, owners, roles = [], dates = [], status = [] } = state.filters;

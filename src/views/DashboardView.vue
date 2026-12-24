@@ -180,6 +180,7 @@
       :search-global-scope-count="facetGlobalScopeCount"
       :search-results-count="feedFacets ? feedFacets.results ?? null : facetResultsCount"
       :search-loading="facetRemoteLoading"
+      :search-placeholder="linkShare && activeSection.kind === 'link' ? t('linkFeedSearch').replace('{name}', linkShare.title) : ''"
       :search-folders="s2SearchFolders"
       :search-albums="s2SearchAlbums"
       :search-items="s2SearchItems"
@@ -246,7 +247,7 @@
         </button>
         <!-- The open Space's buttons (adding, sharing, its link, leaving) come here from SpaceInfoBar. -->
         <!-- A Yandex Disk folder's buttons come to the same place. -->
-        <div v-if="spaceId !== null || yandexPath !== null" :ref="setSpaceTopActions" class="space-top-actions" :data-space-top-actions="spaceId !== null ? '' : undefined"></div>
+        <div v-if="spaceId !== null || yandexPath !== null || activeSection.kind === 'link'" :ref="setSpaceTopActions" class="space-top-actions" :data-space-top-actions="spaceId !== null ? '' : undefined"></div>
         <button
           v-if="phoneViewInMenu"
           type="button"
@@ -902,6 +903,7 @@
           @update:sort="onExplorerTableSort"
           @navigate-space-folder="onNavigateSpaceFolder"
           @open="openSpaceResource"
+          @open-path="(path) => $router.push(path)"
           @open-media="openSpaceMedia"
           @open-markdown="openSpaceMarkdown"
           @open-drive-markdown="openDriveMarkdown"
@@ -926,6 +928,18 @@
       >
         <DashboardTrash @restored="onTrashRestored" @feedback="setFeedback" />
       </section>
+
+      <SharedLinkFeed
+        v-if="linkShare && activeSection.kind === 'link'"
+        :share="linkShare"
+        :query="searchQuery"
+        :guest="false"
+        :selected-keys="selectedKeys"
+        @update:selected-keys="onWorkspaceSelectionChange"
+        :actions-to="spaceTopActions"
+        @facets="onFeedFacets"
+        @preview="(item, list) => $emit('link-preview', item, list)"
+      />
 
       <section
         v-if="isLoggedIn && activeSection.kind === 'spaces'"
@@ -1470,7 +1484,7 @@
 <script lang="ts">
 import { shortcutKey, layoutShortcutsEnabled } from '../utils/shortcutKey';
 import { ChevronDown, ChevronUp, Crown, File as FileIcon, Folder, FolderTree, LayoutGrid, List, MoreHorizontal, Plus, Rows3, SlidersHorizontal, UsersRound } from '@lucide/vue';
-import { defineAsyncComponent, defineComponent, markRaw, ref, shallowRef, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type Ref } from 'vue';
+import { defineAsyncComponent, defineComponent, markRaw, ref, shallowRef, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type PropType, type Ref } from 'vue';
 import { alertDialog, confirmDelete, confirmDialog, promptDialog } from '../composables/appDialog';
 import { currentUploadConflictDialog, resolveUploadConflicts } from '../composables/uploadConflictDialog';
 import { selectAll, selectRange, selectionKey, toggleSelection } from '../dashboard/selection';
@@ -1538,6 +1552,9 @@ import type {
   InlineSearchTypeOption,
 } from '../components/dashboard/ExplorerInlineSearch.vue';
 import type { FeedFacetsBinding } from '../components/dashboard/feedFacets';
+import { savedItemPath } from '../composables/feedItemActions';
+import SharedLinkFeed from '../components/dashboard/SharedLinkFeed.vue';
+import type { PublicShareUnlockedResponse } from '../api/shares';
 import DashboardSpacesOverview from '../components/dashboard/DashboardSpacesOverview.vue';
 import DashboardShared from '../components/dashboard/DashboardShared.vue';
 import SpaceInfoBar from '../components/dashboard/SpaceInfoBar.vue';
@@ -1853,13 +1870,19 @@ export default defineComponent({
     Plus,
     SlidersHorizontal,
     UsersRound,
+    SharedLinkFeed,
   },
-  setup() {
+  props: {
+    /** `/s/:token` for a signed-in reader: the shared folder as a section of the explorer. */
+    linkShare: { type: Object as PropType<PublicShareUnlockedResponse>, default: null },
+  },
+  emits: ['link-preview'],
+  setup(props) {
     const router = useRouter();
     const { t, locale } = useI18n();
     const { winterVisible } = useWinterTheme();
     useFrostShake();
-    useDocumentTitle(computed(() => t('home')));
+    useDocumentTitle(computed(() => (props.linkShare ? props.linkShare.title : t('home'))));
     /** Admin shows in the sidebar; checked again with the hub once the dashboard opens. */
     const admin = ref(isAdmin());
     const isLoggedIn = isAuthenticated();
@@ -1929,7 +1952,7 @@ export default defineComponent({
     const openControlMenu = ref('');
     const showPublicSection = computed(() => isPublicSectionEnabled());
     const activeSection = ref<DashboardSection>({
-      kind: isLoggedIn ? 'recent' : (isPublicSectionEnabled() ? 'public' : 'recent'),
+      kind: props.linkShare ? 'link' : isLoggedIn ? 'recent' : (isPublicSectionEnabled() ? 'public' : 'recent'),
     });
     const gallerySection = ref<GallerySection | 'trash'>('library');
     const galleryAlbumId = ref<string | null>(null);
@@ -3228,6 +3251,8 @@ export default defineComponent({
         || filesPinch.isPinching.value
         || drawerSwipe.isDragging.value
         || activeSection.value.kind === 'gallery'
+        // A reload of the dashboard brings nothing new to a link.
+        || activeSection.value.kind === 'link'
       ) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest('.dashboard-modal-backdrop, input, textarea, select, [contenteditable="true"]')) return;
@@ -4441,7 +4466,7 @@ export default defineComponent({
         || (key.startsWith('album:') && spaceIds.has(key.slice('album:'.length)))
         || (activeSection.value.kind === 'yandex' && key.startsWith('yandex:'))
         // These feeds keep track of their own objects.
-        || activeSection.value.kind === 'spaces' || activeSection.value.kind === 'shared'
+        || activeSection.value.kind === 'spaces' || activeSection.value.kind === 'shared' || activeSection.value.kind === 'link'
         || (activeSection.value.kind === 'space' && (key.startsWith('folder:') || key.startsWith('src-q:') || key.startsWith('src-y:') || key.startsWith('y-dir:') || key.startsWith('source:')))
         || Boolean(pendingExplorerSelectionKeys.value?.includes(key))
         || Boolean(transferredExplorerKeys.value?.has(key));
@@ -5430,7 +5455,7 @@ export default defineComponent({
      * /drive/<folder>) land here. Read once, then dropped from the address.
      */
     const takeAddressSection = (): boolean => {
-      if (!isLoggedIn) return false;
+      if (!isLoggedIn || props.linkShare) return false;
       const query = router.currentRoute?.value?.query ?? {};
       const section = typeof query.section === 'string' ? query.section : '';
       // Public is a persistent, bookmarkable page when enabled. Other section links are one-shot.
@@ -6353,7 +6378,7 @@ export default defineComponent({
     };
     /** Back from Yandex's consent page: `?space=yandex&yandex=connected|error`. */
     const takeYandexReturn = (): boolean => {
-      if (typeof window === 'undefined') return false;
+      if (typeof window === 'undefined' || props.linkShare) return false;
       const url = new URL(window.location.href);
       const space = url.searchParams.get('space');
       const result = url.searchParams.get('yandex');
@@ -7873,6 +7898,11 @@ export default defineComponent({
       options: { replaceUrl?: boolean; skipUrlSync?: boolean } = {},
     ) => {
       clearDashboardReturnOrigin();
+      // «Публичные» is a query of the page it is on, and a link's page has none.
+      if (props.linkShare && section.kind === 'public') {
+        void router.push({ path: '/home', query: { section: 'public' } });
+        return;
+      }
       const normalizedSection: DashboardSection = !showPublicSection.value && section.kind === 'public'
         ? { kind: 'recent' }
         : section;
@@ -8813,7 +8843,7 @@ export default defineComponent({
       else resetFilters();
     };
     // These sections carry their own PrioritySortBar, selection dock and context menu.
-    const isOverviewFeed = computed(() => showSharedMountsFeed.value || activeSection.value.kind === 'spaces');
+    const isOverviewFeed = computed(() => showSharedMountsFeed.value || activeSection.value.kind === 'spaces' || activeSection.value.kind === 'link');
     const hasFeedSortBar = computed(() => isOverviewFeed.value || activeSection.value.kind === 'space');
     /** Tags of the resources this account can list, by `<kind>:<id>`: a Space's feed carries none itself. */
     const spaceResourceTags = computed<ReadonlyMap<string, readonly string[]>>(() => {
@@ -11164,8 +11194,13 @@ export default defineComponent({
       }
       const spaceItem = spaceItemsByKey.value.get(key);
       if (spaceItem) {
+        const saved = savedItemPath(spaceItem);
+        if (saved !== undefined) {
+          if (saved) void router.push(saved);
+          return true;
+        }
         if (spaceItem.kind === 'file' && spaceItem.id) {
-          const media = spaceFeedItems.value.filter((other) => other.kind === 'file' && (isPictureFile({ name: other.name, mime: other.mime }) || isVideoFile({ name: other.name, mime: other.mime })));
+          const media = spaceFeedItems.value.filter((other) => other.kind === 'file' && other.via !== 'link' && (isPictureFile({ name: other.name, mime: other.mime }) || isVideoFile({ name: other.name, mime: other.mime })));
           if (media.some((m) => m.key === spaceItem.key)) {
             openSpaceMedia(
               media.map((m) => {
@@ -11810,7 +11845,7 @@ export default defineComponent({
         if (pendingHierarchicalPath || activeSection.value.kind === 'recent') {
           void applyHierarchicalRoute(initialPath);
         }
-      } else {
+      } else if (!props.linkShare) {
         restoreDashboardReturnOrigin();
       }
       window.addEventListener('resize', refreshOverflowIndicators);

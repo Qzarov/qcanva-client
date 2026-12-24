@@ -75,7 +75,7 @@ describe('DashboardShared', () => {
     expect(incomingMock).not.toHaveBeenCalled();
   });
 
-  it('fans an item out into every album and puts «Без Space» last', async () => {
+  it('fans an item out into every album and puts «Вне Space» last', async () => {
     incomingMock.mockResolvedValue({
       items: [
         item('a', { albums: [{ id: 'z', name: 'Зима' }, { id: 'b', name: 'Берег' }] }),
@@ -169,7 +169,7 @@ describe('DashboardShared', () => {
     useExplorerLayoutPrefs().setViewMode('table');
     incomingMock.mockResolvedValue({
       items: [
-        item('dir', { targetType: 'folder', kind: 'folder' }),
+        item('dir', { targetType: 'folder', kind: 'folder', via: 'grant' }),
         item('x', { status: 'revoked', owner: { id: 'o2', name: 'Борис' } }),
       ],
       total: 2, truncated: false,
@@ -182,6 +182,24 @@ describe('DashboardShared', () => {
     expect(nodes.map((n: any) => [n.name, n.isBranch])).toEqual([['Анна', true], ['Борис', true]]);
     expect(nodes[0].children[0]).toMatchObject({ selectKey: 'feed:dir', isBranch: true });
     expect(nodes[1].children[0]).toMatchObject({ selectKey: 'feed:x', disabled: true, isBranch: false });
+  });
+
+  it('opens a folder shared by link through the link: the Drive has nothing to list for it', async () => {
+    setSpacesLayout('tree');
+    useExplorerLayoutPrefs().setViewMode('table');
+    incomingMock.mockResolvedValue({
+      items: [
+        item('byLink', { targetType: 'folder', kind: 'folder', openUrl: '/s/tok' }),
+        item('byGrant', { targetType: 'folder', kind: 'folder', via: 'grant', openUrl: '/files/byGrant' }),
+      ],
+      total: 2, truncated: false,
+    });
+    mount(DashboardShared);
+    await flushPromises();
+    const children = treeViews[treeViews.length - 1]!.nodes[0].children;
+    const by = (name: string) => children.find((n: any) => n.name === `Title ${name}`);
+    expect([by('byLink').isBranch, by('byLink').loadChildren]).toEqual([false, undefined]);
+    expect(by('byGrant').isBranch).toBe(true);
   });
 
   it('shows a closed item with its reason and removes it with «Убрать»', async () => {
@@ -281,7 +299,7 @@ describe('DashboardShared', () => {
       const groups = binding().groups;
       expect(groups.map((g) => g.key)).toEqual(['spaces', 'owners', 'roles', 'types']);
       const spaces = groups[0]!.options;
-      expect(spaces.find((o) => o.key === '__none__')).toMatchObject({ label: 'Без Space', count: 2 });
+      expect(spaces.find((o) => o.key === '__none__')).toMatchObject({ label: 'Вне Space', count: 2 });
       expect(spaces.find((o) => o.key === 'z')).toMatchObject({ label: 'Зима', count: 1 });
       expect(groups[1]!.options.map((o) => [o.label, o.count])).toEqual([['Анна', 1], ['Борис', 2]]);
       expect(groups[2]!.options.map((o) => [o.key, o.count])).toEqual([['editor', 1], ['viewer', 2]]);
