@@ -518,6 +518,13 @@ describe('dashboard sidebar navigation', () => {
       await flushPromises();
       expect(where(wrapper)).toEqual({ mine: ['folder-mine'], shared: ['folder-theirs'] });
       expect(wrapper.find('[data-feed-add="shared"]').exists()).toBe(false);
+      const vm = wrapper.vm as any;
+      expect(vm.sharedTableRows.map((row: { id: string }) => row.id)).toEqual(['folder-theirs']);
+      vm.searchQuery = 'нет такого';
+      await nextTick();
+      expect(vm.sharedTableRows).toEqual([]);
+      vm.searchQuery = '';
+      await nextTick();
       await wrapper.get('[data-section="shared"] [data-recent-folder-tile="folder-theirs"]').trigger('dblclick');
       expect((wrapper.vm as any).activeSection).toEqual({ kind: 'folder', folderId: 'folder-theirs' });
       wrapper.unmount();

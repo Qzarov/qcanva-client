@@ -3122,7 +3122,7 @@ export default defineComponent({
     };
     const toggleFeedSectionExpanded = (section: ExpandableFeedSection) => {
       const collapsing = isFeedSectionExpanded(section);
-      animateFeedGrid(`[data-feed-grid="${section}"]`, collapsing, feedLimit(section), () => {
+      animateFeedGrid(`[data-feed-grid="${section}"]`, collapsing, feedLimit(section) + (section === 'shared' ? sharedFolderTiles.value.length : 0), () => {
         expandedFeedSections.value = collapsing
           ? expandedFeedSections.value.filter((item) => item !== section)
           : [...expandedFeedSections.value, section];
@@ -8822,7 +8822,8 @@ export default defineComponent({
     );
     const sharedTableRows = computed<ExplorerTableRow[]>(() =>
       buildFolderExplorerTableRows(
-        allFolderSummaries.value.filter((folder) => sharedFolderTiles.value.some((tile) => tile.id === folder.id)),
+        // The table has no dimmed rows: under a search or a filter only what matches stays.
+        allFolderSummaries.value.filter((folder) => sharedFolderTiles.value.some((tile) => tile.id === folder.id && !tile.zeroMatch)),
         feedItems(sharedFiltered.value, 'shared'),
         [],
         { sourceLabel: `${t('qSpace')}/${t('sharedWithMe')}`, t, selectionKey, albumMemberships: albumMemberships.value },
