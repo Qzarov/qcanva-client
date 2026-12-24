@@ -537,7 +537,7 @@ describe('ExplorerInlineSearch (Variant A redesign)', () => {
 
 describe('ExplorerInlineSearch custom facet groups', () => {
   const groups = [
-    { key: 'spaces', label: 'Spaces', options: [{ key: '__none__', label: 'Без Space', count: 2, active: true }, { key: 'z', label: 'Зима', count: 1, active: false }] },
+    { key: 'spaces', label: 'Spaces', options: [{ key: '__none__', label: 'Вне Space', count: 2, active: true }, { key: 'z', label: 'Зима', count: 1, active: false }] },
     { key: 'roles', label: 'Права', options: [] },
   ];
 

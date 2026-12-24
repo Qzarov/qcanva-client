@@ -246,7 +246,7 @@
         </button>
         <!-- The open Space's buttons (adding, sharing, its link, leaving) come here from SpaceInfoBar. -->
         <!-- A Yandex Disk folder's buttons come to the same place. -->
-        <div v-if="spaceId !== null || yandexPath !== null" :ref="setSpaceTopActions" class="space-top-actions" :data-space-top-actions="spaceId !== null ? '' : undefined"></div>
+        <div v-if="spaceId !== null || yandexPath !== null || activeSection.kind === 'link'" :ref="setSpaceTopActions" class="space-top-actions" :data-space-top-actions="spaceId !== null ? '' : undefined"></div>
         <button
           v-if="phoneViewInMenu"
           type="button"
@@ -902,6 +902,7 @@
           @update:sort="onExplorerTableSort"
           @navigate-space-folder="onNavigateSpaceFolder"
           @open="openSpaceResource"
+          @open-path="(path) => $router.push(path)"
           @open-media="openSpaceMedia"
           @open-markdown="openSpaceMarkdown"
           @open-drive-markdown="openDriveMarkdown"
@@ -926,6 +927,16 @@
       >
         <DashboardTrash @restored="onTrashRestored" @feedback="setFeedback" />
       </section>
+
+      <SharedLinkFeed
+        v-if="linkShare && activeSection.kind === 'link'"
+        :share="linkShare"
+        :query="searchQuery"
+        :guest="false"
+        :actions-to="spaceTopActions"
+        @facets="onFeedFacets"
+        @preview="(item, list) => $emit('link-preview', item, list)"
+      />
 
       <section
         v-if="isLoggedIn && activeSection.kind === 'spaces'"
@@ -1470,7 +1481,7 @@
 <script lang="ts">
 import { shortcutKey, layoutShortcutsEnabled } from '../utils/shortcutKey';
 import { ChevronDown, ChevronUp, Crown, File as FileIcon, Folder, FolderTree, LayoutGrid, List, MoreHorizontal, Plus, Rows3, SlidersHorizontal, UsersRound } from '@lucide/vue';
-import { defineAsyncComponent, defineComponent, markRaw, ref, shallowRef, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type Ref } from 'vue';
+import { defineAsyncComponent, defineComponent, markRaw, ref, shallowRef, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type PropType, type Ref } from 'vue';
 import { alertDialog, confirmDelete, confirmDialog, promptDialog } from '../composables/appDialog';
 import { currentUploadConflictDialog, resolveUploadConflicts } from '../composables/uploadConflictDialog';
 import { selectAll, selectRange, selectionKey, toggleSelection } from '../dashboard/selection';
@@ -1538,6 +1549,8 @@ import type {
   InlineSearchTypeOption,
 } from '../components/dashboard/ExplorerInlineSearch.vue';
 import type { FeedFacetsBinding } from '../components/dashboard/feedFacets';
+import SharedLinkFeed from '../components/dashboard/SharedLinkFeed.vue';
+import type { PublicShareUnlockedResponse } from '../api/shares';
 import DashboardSpacesOverview from '../components/dashboard/DashboardSpacesOverview.vue';
 import DashboardShared from '../components/dashboard/DashboardShared.vue';
 import SpaceInfoBar from '../components/dashboard/SpaceInfoBar.vue';
@@ -1853,13 +1866,19 @@ export default defineComponent({
     Plus,
     SlidersHorizontal,
     UsersRound,
+    SharedLinkFeed,
   },
-  setup() {
+  props: {
+    /** `/s/:token` for a signed-in reader: the shared folder as a section of the explorer. */
+    linkShare: { type: Object as PropType<PublicShareUnlockedResponse>, default: null },
+  },
+  emits: ['link-preview'],
+  setup(props) {
     const router = useRouter();
     const { t, locale } = useI18n();
     const { winterVisible } = useWinterTheme();
     useFrostShake();
-    useDocumentTitle(computed(() => t('home')));
+    useDocumentTitle(computed(() => (props.linkShare ? `${props.linkShare.title} — Q Space` : t('home'))));
     /** Admin shows in the sidebar; checked again with the hub once the dashboard opens. */
     const admin = ref(isAdmin());
     const isLoggedIn = isAuthenticated();
@@ -1929,7 +1948,7 @@ export default defineComponent({
     const openControlMenu = ref('');
     const showPublicSection = computed(() => isPublicSectionEnabled());
     const activeSection = ref<DashboardSection>({
-      kind: isLoggedIn ? 'recent' : (isPublicSectionEnabled() ? 'public' : 'recent'),
+      kind: props.linkShare ? 'link' : isLoggedIn ? 'recent' : (isPublicSectionEnabled() ? 'public' : 'recent'),
     });
     const gallerySection = ref<GallerySection | 'trash'>('library');
     const galleryAlbumId = ref<string | null>(null);
@@ -7873,6 +7892,11 @@ export default defineComponent({
       options: { replaceUrl?: boolean; skipUrlSync?: boolean } = {},
     ) => {
       clearDashboardReturnOrigin();
+      // «Публичные» is a query of the page it is on, and a link's page has none.
+      if (props.linkShare && section.kind === 'public') {
+        void router.push({ path: '/home', query: { section: 'public' } });
+        return;
+      }
       const normalizedSection: DashboardSection = !showPublicSection.value && section.kind === 'public'
         ? { kind: 'recent' }
         : section;
@@ -8813,7 +8837,7 @@ export default defineComponent({
       else resetFilters();
     };
     // These sections carry their own PrioritySortBar, selection dock and context menu.
-    const isOverviewFeed = computed(() => showSharedMountsFeed.value || activeSection.value.kind === 'spaces');
+    const isOverviewFeed = computed(() => showSharedMountsFeed.value || activeSection.value.kind === 'spaces' || activeSection.value.kind === 'link');
     const hasFeedSortBar = computed(() => isOverviewFeed.value || activeSection.value.kind === 'space');
     /** Tags of the resources this account can list, by `<kind>:<id>`: a Space's feed carries none itself. */
     const spaceResourceTags = computed<ReadonlyMap<string, readonly string[]>>(() => {
@@ -11810,7 +11834,7 @@ export default defineComponent({
         if (pendingHierarchicalPath || activeSection.value.kind === 'recent') {
           void applyHierarchicalRoute(initialPath);
         }
-      } else {
+      } else if (!props.linkShare) {
         restoreDashboardReturnOrigin();
       }
       window.addEventListener('resize', refreshOverflowIndicators);

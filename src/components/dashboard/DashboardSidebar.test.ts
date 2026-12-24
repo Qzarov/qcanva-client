@@ -5,6 +5,7 @@ import { yandexDisk } from '../../api/yandexDisk';
 import { resetExplorerGroupDnd, useExplorerGroupDnd } from '../../composables/useExplorerGroupDnd';
 import { resetExplorerLayoutPrefs, useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { resetSpaces, useSpaces } from '../../composables/useSpaces';
+import { resetSpacesOverviewState, useSpacesOverview } from '../../composables/useSpacesOverview';
 import { useI18n } from '../../composables/useI18n';
 import type { DashboardFolderNavItem } from '../../dashboard/navigation';
 import DashboardSidebar from './DashboardSidebar.vue';
@@ -158,6 +159,26 @@ describe('DashboardSidebar', () => {
       expect(wrapper.find('[data-tree-toggle="root:recent"]').exists()).toBe(false);
       expect(wrapper.find('[data-dashboard-section="shared"]').exists()).toBe(true);
       expect(wrapper.emitted('select')).toBeUndefined();
+      wrapper.unmount();
+    });
+
+    it('lists «Вне Space» first under Spaces: the section narrowed to what lies in none of them', async () => {
+      resetSpacesOverviewState();
+      const wrapper = mountSidebar({ activeSection: { kind: 'recent' } });
+      await wrapper.get('[data-tree-toggle="root:albums"]').trigger('click');
+      const keys = wrapper.findAll('[data-tree-key]').map((el) => el.attributes('data-tree-key'));
+      expect(keys.slice(keys.indexOf('root:albums'), keys.indexOf('root:albums') + 3)).toEqual(['root:albums', 'spaces:outside', 'album:family']);
+      await wrapper.get('[data-tree-key="spaces:outside"]').trigger('click');
+      const { filters } = useSpacesOverview();
+      expect(filters.spaces).toEqual(['__none__']);
+      expect(wrapper.emitted('select')).toEqual([[{ kind: 'spaces' }]]);
+
+      await wrapper.setProps({ activeSection: { kind: 'spaces' } });
+      expect(wrapper.get('[data-tree-key="spaces:outside"]').classes()).toContain('active');
+      expect(wrapper.get('[data-tree-key="root:albums"]').classes()).not.toContain('active');
+      // «Spaces» itself shows everything again.
+      await wrapper.get('[data-tree-key="root:albums"]').trigger('click');
+      expect(filters.spaces).toEqual([]);
       wrapper.unmount();
     });
 

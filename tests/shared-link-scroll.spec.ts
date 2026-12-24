@@ -1,6 +1,6 @@
 /**
- * The page of a share link (/s/:token) scrolls inside itself: #app is as tall as the window and hides
- * what does not fit, so without its own scroller only the first rows could be reached. Mocked API.
+ * A folder opened by a share link (/s/:token) is a section of the explorer for a guest too: tiles by
+ * default, and the last one can be reached by scrolling. Mocked API.
  */
 
 import { expect, test } from '@playwright/test';
@@ -26,7 +26,7 @@ for (const [name, viewport] of [['phone', { width: 390, height: 844 }], ['deskto
       },
     }));
     await page.goto('/s/tok-1');
-    const items = page.locator('[data-testid="shared-media-item"]');
+    const items = page.locator('[data-testid="shared-item"]');
     await expect(items).toHaveCount(72);
     await expect(items.last()).not.toBeInViewport();
 

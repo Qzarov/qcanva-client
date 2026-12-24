@@ -96,13 +96,18 @@ export function useFeedTree() {
   const spaceDetails = (spaceId: string) => remember(details, spaceId, () => spacesApi.get(spaceId));
 
   function itemNode(parent: string, item: SpaceFeedItem, spaceId?: string): Node {
+    const over = Boolean(item.mountId && !item.openUrl);
+    // A folder shared with the account reads as any other; one open by link has its own page.
+    const folderId = !over && item.kind === 'folder' && item.via === 'grant' ? item.id : null;
     return {
       key: `${parent}/${item.key}`,
       selectKey: item.key,
       kind: item.kind,
       name: item.name,
       mime: item.mime,
-      isBranch: false,
+      isBranch: Boolean(folderId),
+      ...(folderId ? { loadChildren: () => folderNodes(folderId, null) } : {}),
+      ...(over ? { disabled: true } : {}),
       updatedAt: item.updatedAt,
       sizeBytes: item.size,
       previewUrl: item.previewUrl ? resolveDownloadUrl(item.previewUrl) : null,

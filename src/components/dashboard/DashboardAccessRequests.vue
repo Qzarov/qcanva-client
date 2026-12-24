@@ -9,7 +9,7 @@
       <div v-for="request in requests" :key="request.id" class="access-request-row">
         <div>
           <div class="access-request-title">{{ request.resourceTitle || request.resourceId }}</div>
-          <div class="access-request-meta">{{ visibleEmail(request.requesterEmail) || request.requesterName || request.requesterId }} asks for {{ request.requestedRole }} on {{ request.resourceType === 'canvas' ? 'canvas' : request.resourceType === 'text-document' ? 'document' : 'HTML' }}</div>
+          <div class="access-request-meta">{{ visibleEmail(request.requesterEmail) || request.requesterName || request.requesterId }} asks for {{ request.requestedRole }} on {{ request.resourceType === 'canvas' ? 'canvas' : request.resourceType === 'text-document' ? 'document' : request.resourceType === 'folder' ? 'folder' : 'HTML' }}</div>
         </div>
         <div class="access-request-actions">
           <button class="btn-ghost btn-sm" :disabled="isBusy" @click.stop="emit('resolve', request.id, 'declined')">{{ t('decline') }}</button>
@@ -236,7 +236,11 @@ function requestedRoleText(role: string): string {
 }
 
 function openRequestResource(request: DashboardAccessRequestItem) {
-  const safePath = sanitizeInternalRoute(buildResourcePath(request.resourceType, request.resourceId));
+  const safePath = sanitizeInternalRoute(
+    request.resourceType === 'folder'
+      ? `/dashboard?folder=${encodeURIComponent(request.resourceId)}`
+      : buildResourcePath(request.resourceType, request.resourceId),
+  );
   if (!safePath) return;
   if (router) void router.push(safePath);
   else if (typeof window !== 'undefined') window.location.assign(safePath);

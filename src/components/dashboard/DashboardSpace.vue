@@ -491,6 +491,7 @@ import { registerBackHandler } from '../../composables/useBackHandler';
 import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload } from '../../composables/useExplorerGroupDnd';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { LAYOUT, matchesMedia } from '../../composables/layoutMedia';
+import { savedItemPath } from '../../composables/feedItemActions';
 import { useFolderCovers } from '../../composables/useFolderCovers';
 import { allFolderItems, allSpaceItems, mapDriveItemToSpaceFeedItem, useFeedTree, type FeedTreeRaw } from '../../composables/useFeedTree';
 import { useFileAccent, useRecordFileOpen } from '../../composables/useFileFrequency';
@@ -642,6 +643,8 @@ const emit = defineEmits<{
   'navigate-space-folder': [payload: { folderId?: string | null; yandexSourceId?: string | null; yandexSubpath?: string | null }];
   /** A QCanva document: the dashboard opens it as it opens any. */
   open: [kind: string, id: string];
+  /** An object saved from a share opens at the address the hub gave. */
+  'open-path': [path: string];
   /** Pictures full screen, from the one clicked. */
   'open-media': [items: SpaceMediaViewerItem[], start: number];
   /** A Markdown file of the space: opened as a document in the viewer. */
@@ -2406,6 +2409,9 @@ function onCtxOpenNewTab(entry: ExplorerContextMenuItem): void {
   }
   const found = actionItems.value.find((item) => item.key === entry.key);
   if (!found) return;
+  const saved = savedItemPath(found);
+  if (saved) return openUrl(saved);
+  if (saved === null) return emit('feedback', 'error', t('savedItemClosed'));
   if (found.origin === 'yandex' && found.path) {
     const parent = yandexParentPath(found.path);
     const query: Record<string, string> = isPictureFile(found) || isVideoFile(found)
@@ -2672,12 +2678,15 @@ function onCtxDelete(entries: ReadonlyArray<ExplorerContextMenuItem>): void {
 // ----- opening
 async function open(item: SpaceFeedItem) {
   menu.value = '';
+  const saved = savedItemPath(item);
+  if (saved) return emit('open-path', saved);
+  if (saved === null) return emit('feedback', 'error', t('savedItemClosed'));
   if (isDocument(item) && item.id) {
     emit('open', item.kind, item.id);
     return;
   }
   if (isPicture(item) || isVideo(item)) {
-    const media = actionItems.value.filter((other) => other.kind === 'file' && (isPicture(other) || isVideo(other)));
+    const media = actionItems.value.filter((other) => other.kind === 'file' && other.via !== 'link' && (isPicture(other) || isVideo(other)));
     if (item.origin === 'qspace' && item.id) recordFileOpen('drive-file', item.id);
     emit('open-media', media.map(viewerItem), Math.max(0, media.findIndex((other) => other.key === item.key)));
     return;

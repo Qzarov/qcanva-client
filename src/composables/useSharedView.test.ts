@@ -32,16 +32,16 @@ describe('groupIncoming', () => {
     item({ key: 'c', albums: [{ id: 'z', name: 'Зима' }] }),
   ];
 
-  it('fans an item out into each album and pins «Без Space» last', () => {
+  it('fans an item out into each album and pins «Вне Space» last', () => {
     const groups = groupIncoming(items, state({ sort: ['album'] }), undefined, undefined, NOW);
-    expect(groups.map((g) => g.title)).toEqual(['Берег', 'Зима', 'Без Space']);
+    expect(groups.map((g) => g.title)).toEqual(['Берег', 'Зима', 'Вне Space']);
     expect(groups[1]!.items.map((i) => i.key).sort()).toEqual(['a', 'c']);
     expect(groups[2]!.items.map((i) => i.key)).toEqual(['b']);
   });
 
-  it('keeps «Без Space» last when the album direction flips', () => {
+  it('keeps «Вне Space» last when the album direction flips', () => {
     const groups = groupIncoming(items, state({ sort: ['album'], dirs: { album: 'desc' } }), undefined, undefined, NOW);
-    expect(groups.map((g) => g.title)).toEqual(['Зима', 'Берег', 'Без Space']);
+    expect(groups.map((g) => g.title)).toEqual(['Зима', 'Берег', 'Вне Space']);
   });
 
   it('groups by role, strongest first, closed doors last', () => {
@@ -81,7 +81,7 @@ describe('filterIncoming', () => {
     item({ key: 'a', albums: [{ id: 'z', name: 'Зима' }] }),
     item({ key: 'b', owner: { id: 'o2', name: 'Борис' }, targetType: 'text-document' }),
   ];
-  it('filters by album and «Без Space»', () => {
+  it('filters by album and «Вне Space»', () => {
     expect(filterIncoming(items, state({ filters: { types: [], albums: ['z'], owners: [], roles: [] } })).map((i) => i.key)).toEqual(['a']);
     expect(filterIncoming(items, state({ filters: { types: [], albums: ['__none__'], owners: [], roles: [] } })).map((i) => i.key)).toEqual(['b']);
   });

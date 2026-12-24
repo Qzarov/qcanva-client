@@ -49,7 +49,7 @@ vi.mock('../../api/public-origin', () => ({
 import DashboardSpacesOverview from './DashboardSpacesOverview.vue';
 import type { FeedFacetsBinding } from './feedFacets';
 import { resetExplorerLayoutPrefs, setSpacesLayout, useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
-import { resetForeignSpaces, resetSpacesOverviewState } from '../../composables/useSpacesOverview';
+import { resetForeignSpaces, resetSpacesOverviewState, useSpacesOverview } from '../../composables/useSpacesOverview';
 import { resetSpaces } from '../../composables/useSpaces';
 import { useSpacesMineOnly } from '../../composables/useSpacesMineOnly';
 
@@ -119,7 +119,7 @@ describe('DashboardSpacesOverview', () => {
     vi.unstubAllGlobals();
   });
 
-  it('groups by Space including empty personal Spaces, pins «Без Space» last and emits open-space', async () => {
+  it('groups by Space including empty personal Spaces, pins «Вне Space» last and emits open-space', async () => {
     overviewMock.mockResolvedValue({
       spaces: [
         space('z', 'Зима', { itemCount: 1, hasPublicLink: true, publicUrl: '/s/z' }),
@@ -404,7 +404,7 @@ describe('DashboardSpacesOverview', () => {
     expect(wrapper.emitted('update:selectedKeys')).toBeUndefined();
   });
 
-  it('shows own Spaces and «Без Space» as branches in tree mode, and matching leaves while searching', async () => {
+  it('shows own Spaces and «Вне Space» as branches in tree mode, and matching leaves while searching', async () => {
     setSpacesLayout('tree');
     useExplorerLayoutPrefs().setViewMode('table');
     overviewMock.mockResolvedValue({
@@ -416,7 +416,7 @@ describe('DashboardSpacesOverview', () => {
     await flushPromises();
     expect(wrapper.find('[data-testid="sort-pill"]').exists()).toBe(false);
     let nodes = treeViews[treeViews.length - 1]!.nodes;
-    expect(nodes.map((n: any) => [n.name, n.isBranch, n.count])).toEqual([['Проект', true, 5], ['Пусто', true, 0], ['Без Space', true, 1]]);
+    expect(nodes.map((n: any) => [n.name, n.isBranch, n.count])).toEqual([['Проект', true, 5], ['Пусто', true, 0], ['Вне Space', true, 1]]);
     await nodes[0].loadChildren();
     expect(spaceChildrenMock).toHaveBeenCalledWith('s1');
     expect(nodes[2].children.map((n: any) => n.selectKey)).toEqual(['feed:n']);
@@ -425,6 +425,27 @@ describe('DashboardSpacesOverview', () => {
     nodes = treeViews[treeViews.length - 1]!.nodes;
     expect(nodes.map((n: any) => n.name)).toEqual(['Проект']);
     expect(nodes[0].children.map((n: any) => n.name)).toEqual(['Альфа']);
+  });
+
+  it('shows the objects of «Вне Space» at once when narrowed to it, and opens a saved link as a link', async () => {
+    setSpacesLayout('tree');
+    useExplorerLayoutPrefs().setViewMode('table');
+    overviewMock.mockResolvedValue({
+      spaces: [space('s1', 'Проект')],
+      items: [
+        item('in', { spaces: [{ id: 's1', name: 'Проект' }] }),
+        item('own', { targetType: 'folder', kind: 'folder' }),
+        item('saved', { targetType: 'folder', kind: 'folder', openUrl: '/s/tok' }),
+      ],
+      truncated: false,
+    });
+    const wrapper = mount(DashboardSpacesOverview);
+    await flushPromises();
+    useSpacesOverview().filters.spaces = ['__none__'];
+    await flushPromises();
+    const { nodes } = treeViews[treeViews.length - 1]!;
+    expect(nodes.map((n: any) => [n.selectKey, n.isBranch])).toEqual([['feed:own', true], ['feed:saved', false]]);
+    wrapper.unmount();
   });
 
   it('selects a table row on click, opens it on double click and opens the menu on right click', async () => {

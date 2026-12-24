@@ -179,6 +179,23 @@ describe('DashboardSpace feed', () => {
     expect(w.find('[data-testid="sort-pill"]').exists()).toBe(true);
   });
 
+  it('opens an object saved from a link where the hub says, not as a document of its own', async () => {
+    const saved = (key: string, over: Partial<SpaceFeedItem>) => item(key, { key, mountId: key, via: 'link', status: 'active', ...over });
+    setup([[
+      saved('folder', { kind: 'folder', openUrl: '/s/tok' }),
+      saved('photo', { kind: 'file', mime: 'image/png', mediaType: 'image', openUrl: '/s/pic' }),
+      saved('gone', { kind: 'folder', status: 'revoked', openUrl: null }),
+      saved('granted', { kind: 'file', via: 'grant', mime: 'image/png', mediaType: 'image', openUrl: '/dashboard?file=granted' }),
+    ]]);
+    const w = await mountSpace();
+    for (const key of ['folder', 'photo', 'gone', 'granted']) await w.get(`[data-space-item="${key}"]`).trigger('dblclick');
+    expect(w.emitted('open-path')).toEqual([['/s/tok'], ['/s/pic']]);
+    expect(w.emitted('open')).toBeUndefined();
+    expect(last(w, 'feedback')![0]).toBe('error');
+    // A picture shared with the account opens in the viewer, as before.
+    expect((last(w, 'open-media')![0] as unknown[])).toHaveLength(1);
+  });
+
   it('puts who added an object and when on its tile, and counts a folder', async () => {
     setup();
     const w = await mountSpace();

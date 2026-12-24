@@ -83,6 +83,11 @@ export type SpaceFeedItem = {
   mediaProcessed?: boolean;
   videoRendition?: boolean;
   folderId?: string | null;
+  /** Somebody else's object saved here («Добавить к себе»): how it was shared and where it opens. */
+  mountId?: string | null;
+  via?: 'link' | 'grant' | null;
+  status?: 'active' | 'revoked' | 'expired' | 'locked' | 'deleted' | null;
+  openUrl?: string | null;
 };
 
 export type SpaceFeed = {
@@ -150,7 +155,7 @@ const noContent = (call: Promise<unknown>) => call.then(() => undefined).catch((
   throw error;
 });
 
-/** `GET /api/spaces/overview`: the user's own Spaces plus every item they share outward («Без Space» = outside any Space). */
+/** `GET /api/spaces/overview`: the user's own Spaces plus every item they share outward («Вне Space» = outside any Space). */
 export type SpacesOverview = HubResponse<'/api/spaces/overview', 'get'>;
 export type SpaceOverviewSpace = HubSchema<'SpaceOverviewSpaceDto'>;
 export type SpaceOverviewItem = HubSchema<'SpaceOverviewItemDto'>;

@@ -41,6 +41,16 @@ describe('AccessRequestDialog', () => {
     create.mockReset();
   });
 
+  it('asks for the one role that is worth asking for, and tells when it is sent', async () => {
+    create.mockResolvedValue({});
+    const wrapper = mountDialog({ resourceType: 'folder', fixedRole: 'edit' } as never);
+    expect(wrapper.find('[data-access-request-role]').exists()).toBe(false);
+    await wrapper.get('[data-access-request-submit]').trigger('click');
+    await flushPromises();
+    expect(create).toHaveBeenCalledWith({ resourceType: 'folder', resourceId: 'target-1', requestedRole: 'edit' });
+    expect(wrapper.emitted('sent')).toHaveLength(1);
+  });
+
   it('renders exactly the title and the role choice - no owner-identifying field (R4)', () => {
     const wrapper = mountDialog({ title: 'Q3 Roadmap' });
 

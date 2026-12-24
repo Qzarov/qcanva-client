@@ -334,7 +334,7 @@ function toggleSelected(node: FeedTreeNode): void {
 function onClick(event: MouseEvent, tile: Tile): void {
   const key = tile.node.selectKey;
   if (key) sel.onClick(event, key, () => open(tile, false));
-  // A heap such as «Без Space» cannot be selected; a tap still walks into it.
+  // A heap such as «Вне Space» cannot be selected; a tap still walks into it.
   else if (isTouchInteraction(event) && !props.selectedKeys.length) open(tile, false);
 }
 

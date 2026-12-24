@@ -83,17 +83,17 @@ describe('groupOverview', () => {
     item({ key: 'c', spaces: [{ id: 'z', name: 'Зима' }] }),
   ];
 
-  it('fans items into each Space, includes empty owned Spaces and pins «Без Space» last', () => {
+  it('fans items into each Space, includes empty owned Spaces and pins «Вне Space» last', () => {
     const groups = groupOverview(items, spaces, view({ sort: ['space'] }), undefined, { includeEmptySpaces: true, now: NOW });
-    expect(groups.map((g) => g.title)).toEqual(['Берег', 'Зима', 'Пустой', 'Без Space']);
+    expect(groups.map((g) => g.title)).toEqual(['Берег', 'Зима', 'Пустой', 'Вне Space']);
     expect(groups[1]!.items.map((i) => i.key).sort()).toEqual(['a', 'c']);
     expect(groups[2]!.items).toEqual([]);
     expect(groups[3]!.items.map((i) => i.key)).toEqual(['n']);
   });
 
-  it('keeps «Без Space» last when Space sort direction flips', () => {
+  it('keeps «Вне Space» last when Space sort direction flips', () => {
     const groups = groupOverview(items, spaces, view({ sort: ['space'], dirs: { space: 'desc' } }), undefined, { includeEmptySpaces: true, now: NOW });
-    expect(groups.map((g) => g.title)).toEqual(['Пустой', 'Зима', 'Берег', 'Без Space']);
+    expect(groups.map((g) => g.title)).toEqual(['Пустой', 'Зима', 'Берег', 'Вне Space']);
   });
 
   it('groups by access in fixed order', () => {
@@ -267,7 +267,7 @@ describe('other people\'s Spaces', () => {
     expect(accessOf(merged.items[1]!)).toBe('foreign');
   });
 
-  it('keeps an empty foreign Space, never calls its objects private, and pins «Без Space» last', () => {
+  it('keeps an empty foreign Space, never calls its objects private, and pins «Вне Space» last', () => {
     const merged = mergeForeign([], [{ ...(mine as object), targetId: 'other', key: 'file:other' } as never], [{ ...entry, items: [] }]);
     const groups = groupOverview(merged.items, merged.spaces, defaultSpacesView(), DEFAULT_SPACES_LABELS, { includeEmptySpaces: true });
     expect(groups.map((g) => g.key)).toEqual(['f1', SPACES_NO_SPACE]);

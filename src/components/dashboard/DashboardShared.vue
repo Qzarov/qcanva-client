@@ -683,7 +683,7 @@ watch(items, (list) => {
 // ---- covers ----------------------------------------------------------------------------------
 
 const { load: loadFolderCovers, coversOf } = useFolderCovers();
-watch([items, viewMode], ([list, mode]) => mode !== 'table' && loadFolderCovers(list.filter((item) => !isClosed(item) && item.targetType === 'folder').map((item) => item.targetId)));
+watch([items, viewMode], ([list, mode]) => mode !== 'table' && loadFolderCovers(list.filter((item) => !isClosed(item) && item.via !== 'link' && item.targetType === 'folder').map((item) => item.targetId)));
 const coverIdsOfSpace = (spaceId: string) => spaces.value.find((space) => space.id === spaceId)?.coverFileIds?.slice(0, 4) ?? [];
 watch([items, spaces], () => {
   void loadPreviews(items.value
@@ -864,8 +864,10 @@ const feedTree = useFeedTree();
 
 function itemNode(item: IncomingShareItem, branch: string): SharedNode {
   const closed = isClosed(item);
-  const isFolder = !closed && item.targetType === 'folder';
-  const isSpace = !closed && item.targetType === 'space';
+  // Open by link only: the Drive has nothing to list, so it opens on the page of the link.
+  const listed = !closed && item.via !== 'link';
+  const isFolder = listed && item.targetType === 'folder';
+  const isSpace = listed && item.targetType === 'space';
   return {
     key: `${branch}/${item.key}`,
     selectKey: selectKeyOf(item),
