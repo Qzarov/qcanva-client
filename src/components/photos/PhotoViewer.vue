@@ -625,11 +625,13 @@ import {
   isBrowserDecodableImage,
 } from '../../composables/useLocalImagePreviewCache';
 import { useSpaces } from '../../composables/useSpaces';
+import { useToast } from '../../composables/useToast';
 import PhotoPanel from './PhotoPanel.vue';
 import {
   addGalleryAlbumItems,
   createGalleryAlbum,
   listGalleryAlbums,
+  albumRemoveErrorKey,
   removeGalleryAlbumItems,
 } from './usePhotoSelectionActions';
 
@@ -672,6 +674,7 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+const toast = useToast();
 const rootEl = ref<HTMLElement | null>(null);
 const stageEl = ref<HTMLElement | null>(null);
 const carouselTrackEl = ref<HTMLElement | null>(null);
@@ -1121,11 +1124,12 @@ async function toggleViewerAlbum(albumId: string): Promise<void> {
     }
     emit('albums-changed', { fileId, albumIds: nextIds });
     emit('panel-changed', { fileId, albumIds: nextIds });
-  } catch {
+  } catch (err) {
     // Roll back on error
     currentAlbumIds.value = wasMember
       ? (currentAlbumIds.value.includes(albumId) ? currentAlbumIds.value : [...currentAlbumIds.value, albumId])
       : currentAlbumIds.value.filter((id) => id !== albumId);
+    toast.show(t(wasMember ? albumRemoveErrorKey(err) : 'photosAlbumAddFailedToast'), 'error');
   } finally {
     if (albumMenuBusyId.value === albumId) albumMenuBusyId.value = null;
     void nextTick(() => {

@@ -234,6 +234,39 @@ describe('usePhotoSelectionActions', () => {
     expect(onAlbumChanged).not.toHaveBeenCalled();
   });
 
+  it('remove from album tells why the hub refused somebody else\'s photo', async () => {
+    const { ApiError } = await import('../../api/client');
+    removeMock.mockRejectedValue(new ApiError(403, 'Forbidden', { code: 'space_not_your_item' }));
+    const { actions, selection, toasts } = await setup(['f1'], { albumId: 'a1' });
+    await actions.removeFromAlbum();
+    expect(toasts.value[0]).toMatchObject({ message: 'Чужие файлы из Space убирает тот, кто добавил, или владелец', type: 'error' });
+    expect(selection.size).toBe(1);
+  });
+
+  it('remove from album goes on without somebody else\'s photos and says so', async () => {
+    const { ApiError } = await import('../../api/client');
+    removeMock.mockRejectedValueOnce(new ApiError(403, 'Forbidden', {
+      code: 'space_not_your_item', notYours: { fileIds: ['f2'], yandexPaths: [], resources: [] },
+    }));
+    removeMock.mockResolvedValueOnce({ removed: 2 });
+    const { actions, selection, toasts } = await setup(['f1', 'f2', 'f3'], { albumId: 'a1' });
+    await actions.removeFromAlbum();
+    expect(removeMock).toHaveBeenLastCalledWith('a1', { fileIds: ['f1', 'f3'], yandexPaths: [], resources: [] });
+    expect(toasts.value[0]).toMatchObject({ message: 'Убрано из Space: 2 из 3. Остальное добавили другие', type: 'success' });
+    expect(selection.size).toBe(0);
+  });
+
+  it('remove from album does not ask again when every photo is somebody else\'s', async () => {
+    const { ApiError } = await import('../../api/client');
+    removeMock.mockRejectedValue(new ApiError(403, 'Forbidden', {
+      code: 'space_not_your_item', notYours: { fileIds: ['f1'], yandexPaths: [], resources: [] },
+    }));
+    const { actions, toasts } = await setup(['f1'], { albumId: 'a1' });
+    await actions.removeFromAlbum();
+    expect(removeMock).toHaveBeenCalledTimes(1);
+    expect(toasts.value[0]?.message).toBe('Чужие файлы из Space убирает тот, кто добавил, или владелец');
+  });
+
   it('move skips files already in the target folder', async () => {
     const { actions, selection, onMoved, toasts } = await setup(['f1', 'f2', 'f3'], {}, { f1: 'fo1', f2: 'fo2', f3: null });
     await actions.moveTo({ id: 'fo1', name: 'Алтай' });

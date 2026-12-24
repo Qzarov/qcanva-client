@@ -221,10 +221,12 @@ import { spacesApi } from '../../api/spaces';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
+import { useToast } from '../../composables/useToast';
 import {
   addGalleryAlbumItems,
   createGalleryAlbum,
   listGalleryAlbums,
+  albumRemoveErrorKey,
   removeGalleryAlbumItems,
 } from '../photos/usePhotoSelectionActions';
 
@@ -253,6 +255,7 @@ export type MediaViewerItem = {
 const props = defineProps<{ items: readonly MediaViewerItem[]; start: number }>();
 const emit = defineEmits<{ close: [] }>();
 const { t, locale } = useI18n();
+const toast = useToast();
 
 const visible = ref(true);
 const rootEl = ref<HTMLElement | null>(null);
@@ -409,10 +412,11 @@ async function toggleViewerAlbum(albumId: string): Promise<void> {
       if (wasMember) await removeGalleryAlbumItems(albumId, [it.fileId]);
       else await addGalleryAlbumItems(albumId, [it.fileId]);
     }
-  } catch {
+  } catch (err) {
     currentAlbumIds.value = wasMember
       ? (currentAlbumIds.value.includes(albumId) ? currentAlbumIds.value : [...currentAlbumIds.value, albumId])
       : currentAlbumIds.value.filter((id) => id !== albumId);
+    toast.show(t(wasMember ? albumRemoveErrorKey(err) : 'photosAlbumAddFailedToast'), 'error');
   } finally {
     if (albumMenuBusyId.value === albumId) albumMenuBusyId.value = null;
   }
