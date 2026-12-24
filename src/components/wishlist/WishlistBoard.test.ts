@@ -479,6 +479,19 @@ describe('WishlistBoard guest mode', () => {
     expect(titles(wrapper)).toEqual(['Много']);
   });
 
+  it('puts the guest badge into the title row, and over the photo when there is one', () => {
+    const own = [{ id: 'r', guestName: 'Маша', guestNote: null, isMine: true }];
+    const wrapper = mountBoard(guestProps([
+      item({ id: 'plain', reservations: own }),
+      item({ id: 'photo', order: 1, imageUrl: 'https://img.test/1.png', reservations: own }),
+      item({ id: 'other', order: 2, reservations: [{ ...own[0]!, isMine: false }] }),
+    ]));
+    const badge = (id: string, place: string) => wrapper.find(`.wl-card[data-item-id="${id}"] ${place} [data-testid="wl-mine-badge"]`).exists();
+    expect([badge('plain', '.wl-card-head'), badge('plain', '.wl-card-corners')]).toEqual([true, false]);
+    expect([badge('photo', '.wl-card-head'), badge('photo', '.wl-card-corners')]).toEqual([false, true]);
+    expect(wrapper.find('.wl-card[data-item-id="other"] [data-testid="wl-mine-badge"]').exists()).toBe(false);
+  });
+
   it('shows the removed-by-owner notice separately from the cards', () => {
     const wrapper = mountBoard(guestProps(guestItems()));
     const section = wrapper.get('[data-testid="wl-removed-section"]');

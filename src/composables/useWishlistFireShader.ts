@@ -75,6 +75,8 @@ interface FireRenderParams {
 
 interface FireShaderEngineInstance {
   supported: boolean;
+  /** The browser took the WebGL context away (driver reset, sleep, too many contexts). */
+  isLost?: () => boolean;
   renderTo2D?: (
     ctx2d: CanvasRenderingContext2D,
     cw: number,
@@ -534,6 +536,7 @@ function createFireShaderEngine(): FireShaderEngineInstance {
 
   return {
     supported: true,
+    isLost: () => gl!.isContextLost(),
     renderTo2D(ctx2d, cw, ch, dpr, params) {
       if (!gl || gl.isContextLost()) return;
       const pw = Math.floor(cw * dpr);
@@ -586,15 +589,27 @@ function createFireShaderEngine(): FireShaderEngineInstance {
   };
 }
 
+/** A lost context never draws again, so a new one is made; the pause keeps a browser that refuses from being asked every frame. */
+const FIRE_ENGINE_RETRY_MS = 2000;
+let engineRetryAt = 0;
+
 export function getSharedFireShaderEngine(): FireShaderEngineInstance {
   if (!sharedEngine) {
     sharedEngine = createFireShaderEngine();
+  } else if (sharedEngine.isLost?.()) {
+    const now = performance.now();
+    if (now >= engineRetryAt) {
+      engineRetryAt = now + FIRE_ENGINE_RETRY_MS;
+      const next = createFireShaderEngine();
+      if (next.supported && !next.isLost?.()) sharedEngine = next;
+    }
   }
   return sharedEngine;
 }
 
 export function resetSharedFireShaderEngineForTest(): void {
   sharedEngine = null;
+  engineRetryAt = 0;
 }
 
 function easeSine(t: number): number {
@@ -784,7 +799,7 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
     const baubleY = 25.0 * Math.cos(pAng);
 
     const engine = getSharedFireShaderEngine();
-    if (engine.supported && engine.renderTo2D) {
+    if (engine.supported && engine.renderTo2D && !engine.isLost?.()) {
       engine.renderTo2D(ctx, cw, ch, dpr, {
         w,
         h,

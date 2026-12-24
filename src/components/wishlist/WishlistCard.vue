@@ -79,8 +79,8 @@
       </span>
     </button>
 
-    <!-- Top-right corner controls (owner spoil eye or guest reservation badge) -->
-    <div v-if="canReveal || (!canEdit && mine)" class="wl-card-corners">
+    <!-- Top-right corner controls (owner spoil eye, or the guest reservation badge over a photo) -->
+    <div v-if="canReveal || (showMine && imageSrc)" class="wl-card-corners">
       <div class="wl-corner-group">
         <button
           v-if="canReveal"
@@ -93,7 +93,7 @@
         >
           <Eye :size="15" aria-hidden="true" />
         </button>
-        <span v-else-if="mine" class="wl-tag-pill is-mine">
+        <span v-else class="wl-tag-pill is-mine" data-testid="wl-mine-badge">
           <Check :size="13" aria-hidden="true" />
           <span>{{ t('wlYourBooking') }}</span>
         </span>
@@ -101,9 +101,16 @@
     </div>
 
     <div class="wl-card-body">
-      <h2 class="wl-card-title">
-        <span v-if="!imageSrc" class="wl-corner-wedge" aria-hidden="true" />{{ item.title }}
-      </h2>
+      <div class="wl-card-head">
+        <!-- Without a photo there is no room of its own for the badge: it floats and the title flows around it. -->
+        <span v-if="showMine && !imageSrc" class="wl-tag-pill is-mine wl-mine-float" data-testid="wl-mine-badge">
+          <Check :size="13" aria-hidden="true" />
+          <span>{{ t('wlYourBooking') }}</span>
+        </span>
+        <h2 class="wl-card-title">
+          <span v-if="!imageSrc" class="wl-corner-wedge" aria-hidden="true" />{{ item.title }}
+        </h2>
+      </div>
 
       <a
         v-if="itemHref"
@@ -299,6 +306,7 @@ const descBoxRef = ref<HTMLElement | null>(null);
 const isHot = computed(() => props.item.priority === 'high');
 const itemHref = computed(() => safeHttpUrl(props.item.url));
 const mine = computed(() => props.item.reservations.find((r) => r.isMine) ?? null);
+const showMine = computed(() => !props.canReveal && !props.canEdit && Boolean(mine.value));
 const taken = computed(
   () => props.mode === 'guest' && !props.item.allowMultiple && props.item.reservations.length > 0 && !mine.value,
 );
