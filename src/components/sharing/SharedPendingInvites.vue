@@ -476,7 +476,7 @@ async function accept(item: IncomingShareItem, albumIds: string[] = []) {
       ...(albumIds.length ? { albumIds } : {}),
     });
     if (item.targetType === 'space' || albumIds.length > 0) {
-      void loadSpaces();
+      void loadSpaces(true);
     }
     closePicker();
     closeSheet();

@@ -518,7 +518,7 @@ import { joinFacts, shortDate, objectsCount } from '../../dashboard/tile-meta';
 import { fileInfo, formatFileDateTime } from '../../dashboard/file-info';
 import { matchesSelectedTags } from '../../dashboard/resource-filters';
 import { normalizeTagKey } from '../../dashboard/search-facets';
-import { partitionDeletableSpaceItems, partitionMovableSpaceItems } from '../../dashboard/space-selection';
+import { canTakeOutOfSpace, partitionDeletableSpaceItems, partitionMovableSpaceItems, removableSpaceItems } from '../../dashboard/space-selection';
 import { selectRange, toggleSelection } from '../../dashboard/selection';
 import { displayFileName, hasCardPicture, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
 import { downloadMarkdownBlob, fetchMarkdownTextFromUrl } from '../../documents/markdown-viewer';
@@ -2197,10 +2197,14 @@ const ctxCanAddToOtherAlbum = computed(() => {
   );
 });
 
+const removable = (items: readonly SpaceFeedItem[]) => removableSpaceItems(items, space.value?.role, props.meId);
+const canTakeOutFolder = (folder: SpaceFolderEntry) =>
+  Boolean(folder.source) && canTakeOutOfSpace(folder.source?.addedBy?.id, space.value?.role, props.meId);
+
 const ctxCanRemoveFromAlbum = computed(() => {
   if (!canAdd.value) return false;
-  if (ctxMenu.folder) return Boolean(ctxMenu.folder.source);
-  return ctxMenu.items.some((it) => (
+  if (ctxMenu.folder) return canTakeOutFolder(ctxMenu.folder);
+  return removable(ctxMenu.items).some((it) => (
     (!it.sourceId && it.origin === 'qspace' && Boolean(it.id))
     || (it.origin === 'yandex' && (!it.sourceId || !rootSourceIds.value.has(it.sourceId)) && Boolean(it.path))
   ));
@@ -2569,13 +2573,14 @@ async function onCtxRemoveFromAlbum(): Promise<void> {
     }
     return;
   }
-  const fileIds = ctxMenu.items
+  const items = removable(ctxMenu.items);
+  const fileIds = items
     .filter((it) => !it.sourceId && it.origin === 'qspace' && it.kind === 'file' && Boolean(it.id))
     .map((it) => it.id!);
-  const yandexPaths = ctxMenu.items
+  const yandexPaths = items
     .filter((it) => it.origin === 'yandex' && (!it.sourceId || !rootSourceIds.value.has(it.sourceId)) && Boolean(it.path))
     .map((it) => it.path!);
-  const resources = ctxMenu.items
+  const resources = items
     .filter((it) => !it.sourceId && it.origin === 'qspace' && it.kind !== 'file' && Boolean(it.id))
     .map((it) => ({ kind: it.kind, id: it.id! }));
   if (!fileIds.length && !yandexPaths.length && !resources.length) return;
@@ -3039,9 +3044,9 @@ function toggleFilters(): void {
 function canRemoveKeysFromAlbum(keys: readonly string[]): boolean {
   if (!canAdd.value || !keys.length) return false;
   const keySet = new Set(keys);
-  const matchingFolders = actionFolders.value.filter((f) => keySet.has(f.key) && Boolean(f.source));
+  const matchingFolders = actionFolders.value.filter((f) => keySet.has(f.key) && canTakeOutFolder(f));
   if (matchingFolders.length) return true;
-  const matchingItems = actionItems.value.filter((it) => keySet.has(it.key));
+  const matchingItems = removable(actionItems.value.filter((it) => keySet.has(it.key)));
   return matchingItems.some((it) => (
     (!it.sourceId && it.origin === 'qspace' && Boolean(it.id))
     || (it.origin === 'yandex' && (!it.sourceId || !rootSourceIds.value.has(it.sourceId)) && Boolean(it.path))
@@ -3051,8 +3056,8 @@ function canRemoveKeysFromAlbum(keys: readonly string[]): boolean {
 async function removeKeysFromAlbum(keys: readonly string[]): Promise<void> {
   if (!canAdd.value || !keys.length) return;
   const keySet = new Set(keys);
-  const matchingFolders = actionFolders.value.filter((f) => keySet.has(f.key) && Boolean(f.source));
-  const matchingItems = actionItems.value.filter((it) => keySet.has(it.key));
+  const matchingFolders = actionFolders.value.filter((f) => keySet.has(f.key) && canTakeOutFolder(f));
+  const matchingItems = removable(actionItems.value.filter((it) => keySet.has(it.key)));
   const fileIds = matchingItems
     .filter((it) => !it.sourceId && it.origin === 'qspace' && it.kind === 'file' && Boolean(it.id))
     .map((it) => it.id!);

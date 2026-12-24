@@ -1069,6 +1069,9 @@ import {
   type GalleryStorageFolder,
 } from './GallerySidebar.vue';
 import {
+  albumRemoveErrorKey,
+  removedFromSpaceKey,
+  removeOwnSpaceItems,
   addGalleryAlbumItems,
   createGalleryAlbum,
   listGalleryAlbums,
@@ -3826,7 +3829,7 @@ async function removeIdsFromCurrentAlbum(ids: string[]): Promise<void> {
     const yandexPaths = ids.filter(isYandexFileId).map(yandexPathFromFileId);
     const qspaceIds = ids.filter((id) => !isYandexFileId(id));
     try {
-      const res = await spacesApi.removeItems(albId, {
+      const res = await removeOwnSpaceItems(albId, {
         ...(qspaceIds.length > 0 ? { fileIds: qspaceIds } : {}),
         yandexPaths,
       });
@@ -3836,7 +3839,7 @@ async function removeIdsFromCurrentAlbum(ids: string[]): Promise<void> {
       }
       onToggleSelect(ids, false);
       toast.show(
-        fmt(res.removed < ids.length ? 'photosRemovedPartialToast' : 'photosRemovedFromAlbumToast', {
+        fmt(removedFromSpaceKey(res.removed, ids.length, res.notYours), {
           n: res.removed,
           total: ids.length,
         }),
@@ -3845,8 +3848,8 @@ async function removeIdsFromCurrentAlbum(ids: string[]): Promise<void> {
       void useSpaces().load(true);
       void loadAlbumName(albId);
       void feedRef.value?.refresh();
-    } catch {
-      toast.show(t('photosAlbumRemoveFailedToast'), 'error');
+    } catch (err) {
+      toast.show(t(albumRemoveErrorKey(err)), 'error');
     }
     return;
   }

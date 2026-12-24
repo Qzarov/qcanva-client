@@ -5,9 +5,10 @@
  * `FolderPickerDialog` from the state returned here.
  */
 import { ref, type Ref } from 'vue';
+import { ApiError } from '../../api/client';
 import { driveApi } from '../../api/drive';
 import { isPhotosMock, photosApi, photosMockDrive, type Album } from '../../api/photos';
-import { spacesApi, type SpaceSummary } from '../../api/spaces';
+import { spacesApi, type SpaceItemsInput, type SpaceSummary } from '../../api/spaces';
 import { promptDialog } from '../../composables/appDialog';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
@@ -51,6 +52,47 @@ export async function addGalleryAlbumItems(albumId: string, fileIds: readonly st
   const res = await spacesApi.addItems(albumId, fileIds);
   void useSpaces().load(true);
   return res.added;
+}
+
+export function removedFromSpaceKey(removed: number, total: number, notYours: number) {
+  if (removed >= total) return 'photosRemovedFromAlbumToast' as const;
+  return notYours ? 'photosRemovedOwnToast' as const : 'photosRemovedPartialToast' as const;
+}
+
+/** An editor of a Space takes out only what they added: the hub answers `space_not_your_item`. */
+export function albumRemoveErrorKey(err: unknown): 'photosAlbumRemoveNotYoursToast' | 'photosAlbumRemoveFailedToast' {
+  return err instanceof ApiError && err.body?.code === 'space_not_your_item'
+    ? 'photosAlbumRemoveNotYoursToast'
+    : 'photosAlbumRemoveFailedToast';
+}
+
+/**
+ * Takes the objects out of a Space. When others added some of them, the hub refuses and names those:
+ * the rest goes without them. Nothing of one's own among them → the refusal itself.
+ */
+export async function removeOwnSpaceItems(
+  spaceId: string,
+  input: SpaceItemsInput,
+): Promise<{ removed: number; notYours: number }> {
+  try {
+    return { removed: (await spacesApi.removeItems(spaceId, input)).removed, notYours: 0 };
+  } catch (err) {
+    const foreign = err instanceof ApiError && err.body?.code === 'space_not_your_item' ? err.body.notYours : null;
+    if (!foreign) throw err;
+    const asked = 'length' in input ? { fileIds: input } : input;
+    const rest = {
+      fileIds: (asked.fileIds ?? []).filter((id) => !foreign.fileIds.includes(id)),
+      yandexPaths: (asked.yandexPaths ?? []).filter((path) => !foreign.yandexPaths.includes(path)),
+      resources: (asked.resources ?? []).filter((one) => !foreign.resources.some(
+        (other: { kind: string; id: string }) => other.kind === one.kind && other.id === one.id,
+      )),
+    };
+    if (!rest.fileIds.length && !rest.yandexPaths.length && !rest.resources.length) throw err;
+    return {
+      removed: (await spacesApi.removeItems(spaceId, rest)).removed,
+      notYours: foreign.fileIds.length + foreign.yandexPaths.length + foreign.resources.length,
+    };
+  }
 }
 
 export async function removeGalleryAlbumItems(albumId: string, fileIds: readonly string[]): Promise<number> {
@@ -322,10 +364,15 @@ export function usePhotoSelectionActions(opts: PhotoSelectionActionsOptions): Ph
     busy.value = true;
     try {
       let removed: number;
+      let notYours = 0;
       try {
-        removed = await removeGalleryAlbumItems(albumId, ids);
-      } catch {
-        toast.show(t('photosAlbumRemoveFailedToast'), 'error');
+        if (isMockPhotosMode()) removed = await photosApi.removeFromAlbum(albumId, [...ids]);
+        else {
+          ({ removed, notYours } = await removeOwnSpaceItems(albumId, ids));
+          void useSpaces().load(true);
+        }
+      } catch (err) {
+        toast.show(t(albumRemoveErrorKey(err)), 'error');
         return;
       }
       // The hub reports how many were really in the album; 0 means nothing changed.
@@ -336,7 +383,7 @@ export function usePhotoSelectionActions(opts: PhotoSelectionActionsOptions): Ph
       opts.deselect(ids);
       opts.onAlbumChanged?.('remove', albumId, ids);
       toast.show(
-        fmt(removed < ids.length ? 'photosRemovedPartialToast' : 'photosRemovedFromAlbumToast', {
+        fmt(removedFromSpaceKey(removed, ids.length, notYours), {
           n: removed,
           total: ids.length,
         }),
