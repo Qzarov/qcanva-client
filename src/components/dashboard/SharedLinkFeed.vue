@@ -123,6 +123,7 @@
       :min-count="isCoarse ? 1 : 2"
       :compact="isCoarse"
       :contained="false"
+      :android-tabbar-offset="phone && !guest"
       :pulse-token="sel.pulseToken.value"
       :can-move="false"
       :can-share="false"
