@@ -1015,8 +1015,11 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+/* #app is as tall as the window and hides the overflow, so the page scrolls inside itself. */
 .sv-page {
-  min-height: 100dvh;
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   background: var(--ui-glass-ambient, none), var(--ui-page);
@@ -1181,7 +1184,7 @@ onBeforeUnmount(() => {
 }
 
 .sv-main {
-  flex: 1;
+  flex: 1 0 auto;
   width: min(1120px, 100%);
   margin: 0 auto;
   padding: 24px 20px 48px;

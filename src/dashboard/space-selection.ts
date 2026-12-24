@@ -23,6 +23,19 @@ export const isMovableSpaceItem = (
   meId: string,
 ): boolean => canEditSpaceRole(role) && isSpaceItemOwnedBy(item, meId);
 
+/** Whoever added it, or the Space owner, takes it out; the hub refuses a request with somebody else's object in it. */
+export const canTakeOutOfSpace = (
+  addedById: string | undefined,
+  role: SpaceRole | null | undefined,
+  meId: string,
+): boolean => role === 'owner' || (role === 'editor' && Boolean(meId) && addedById === meId);
+
+export const removableSpaceItems = (
+  items: readonly SpaceFeedItem[],
+  role: SpaceRole | null | undefined,
+  meId: string,
+): SpaceFeedItem[] => items.filter((item) => canTakeOutOfSpace(item.addedBy?.id, role, meId));
+
 export function toFolderResourceType(kind: string): ResourceType {
   if (kind === 'html-document') return 'html-document';
   if (kind === 'text-document') return 'text-document';

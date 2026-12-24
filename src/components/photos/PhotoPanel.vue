@@ -363,6 +363,7 @@ import {
   addGalleryAlbumItems,
   createGalleryAlbum,
   listGalleryAlbums,
+  albumRemoveErrorKey,
   removeGalleryAlbumItems,
 } from './usePhotoSelectionActions';
 
@@ -708,10 +709,10 @@ onBeforeUnmount(() => {
 
 // ----- favorite, download, description -----
 
-async function reportSaveError(e: unknown): Promise<void> {
+async function reportSaveError(e: unknown, message?: string): Promise<void> {
   await alertDialog({
     title: t('photosPanelDetails'),
-    message: e instanceof Error && e.message ? e.message : t('photosPanelSaveError'),
+    message: message ?? (e instanceof Error && e.message ? e.message : t('photosPanelSaveError')),
   });
 }
 
@@ -907,7 +908,7 @@ async function toggleAlbum(id: string, name: string): Promise<void> {
         : albums.value.filter((a) => a.id !== id);
       emitAlbums(fileId);
     }
-    await reportSaveError(e);
+    await reportSaveError(e, member ? t(albumRemoveErrorKey(e)) : undefined);
   }
 }
 

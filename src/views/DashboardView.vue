@@ -3198,7 +3198,7 @@ export default defineComponent({
         const knownFolders = new Set(allResourceFolders.value.map((folder) => folder.id));
         expandedTreeIds.value = expandedTreeIds.value.filter((id) => knownFolders.has(id));
         if (pendingHierarchicalPath) {
-          await applyHierarchicalRoute(pendingHierarchicalPath, { allowHubLookup: true });
+          await applyHierarchicalRoute(pendingHierarchicalPath, { allowHubLookup: true, foldersAreFresh: true });
         }
         restoreSelectedFolder();
         writeDashboardCache();
@@ -7649,6 +7649,7 @@ export default defineComponent({
     let syncingFromRoute = false;
     let pendingHierarchicalPath: string | null = null;
     let lastSyncedRoutePath = '';
+    const HUB_ID = /^[0-9a-f-]{36}$/i;
 
     const currentRoutePath = (): string => {
       const cur = router.currentRoute?.value as { path?: string; fullPath?: string } | undefined;
@@ -7729,7 +7730,7 @@ export default defineComponent({
             return 'applied';
           }
           const mediaSpaceId = resolveAlbumIdFromKey(parsed.albumKey, allSpaces.value)
-            ?? (/^[0-9a-f-]{36}$/i.test(parsed.albumKey) ? parsed.albumKey : null);
+            ?? (HUB_ID.test(parsed.albumKey) ? parsed.albumKey : null);
           if (!mediaSpaceId) {
             pendingHierarchicalPath = normalized;
             return 'pending';
@@ -7785,7 +7786,9 @@ export default defineComponent({
             activeSection.value = { kind: 'spaces' };
             return 'applied';
           }
-          const matchedAlbumId = resolveAlbumIdFromKey(parsed.albumKey, allSpaces.value);
+          // The list leaves shared bundles out, and a Space shared a minute ago may not be in it yet.
+          const matchedAlbumId = resolveAlbumIdFromKey(parsed.albumKey, allSpaces.value)
+            ?? (!parsed.segments.length && HUB_ID.test(parsed.albumKey) ? parsed.albumKey : null);
           if (matchedAlbumId) {
             const subFolderId = parsed.segments.length
               ? resolveFolderIdFromSegments(parsed.segments, allResourceFolders.value)
@@ -7808,7 +7811,7 @@ export default defineComponent({
 
     const applyHierarchicalRoute = async (
       rawPathname: string,
-      options: { allowHubLookup?: boolean } = {},
+      options: { allowHubLookup?: boolean; foldersAreFresh?: boolean } = {},
     ): Promise<boolean> => {
       const syncResult = applyHierarchicalRouteSync(rawPathname);
       if (syncResult === 'applied') return true;
@@ -7817,6 +7820,11 @@ export default defineComponent({
       const normalized = normalizePathname(rawPathname);
       const parsed = parseExplorerPath(normalized);
       if (!parsed || parsed.namespace !== 'files' || !parsed.segments.length || !options.allowHubLookup) {
+        return true;
+      }
+      // `/files/<id>` of a folder shared after the list had loaded: read the list again, `load` applies the address.
+      if (!options.foldersAreFresh && parsed.segments.length === 1 && HUB_ID.test(parsed.segments[0]!)) {
+        await load({ showLoading: false });
         return true;
       }
 

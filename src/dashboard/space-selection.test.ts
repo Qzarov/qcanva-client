@@ -6,6 +6,7 @@ import {
   isSpaceItemOwnedBy,
   partitionDeletableSpaceItems,
   partitionMovableSpaceItems,
+  removableSpaceItems,
   spaceItemOwnerId,
   toFolderResourceType,
 } from './space-selection';
@@ -70,6 +71,16 @@ describe('space-selection helpers', () => {
     expect(toFolderResourceType('board')).toBe('interactive-template');
     expect(toFolderResourceType('sheet')).toBe('interactive-template');
     expect(toFolderResourceType('interactive-template')).toBe('interactive-template');
+  });
+
+  it('takes out of a Space only what one added there, and anything for its owner', () => {
+    const mine = makeItem({ key: 'mine', addedBy: { id: 'user-1', name: 'Me' } });
+    const theirs = makeItem({ key: 'theirs', addedBy: { id: 'user-2', name: 'Other' } });
+    const theirYandex = makeItem({ key: 'y', origin: 'yandex', kind: 'file', id: null, path: '/pic.jpg', addedBy: { id: 'user-2', name: 'Other' } });
+
+    expect(removableSpaceItems([mine, theirs, theirYandex], 'editor', 'user-1')).toEqual([mine]);
+    expect(removableSpaceItems([mine, theirs, theirYandex], 'owner', 'user-1')).toEqual([mine, theirs, theirYandex]);
+    expect(removableSpaceItems([mine], 'viewer', 'user-1')).toEqual([]);
   });
 
   it('partitions movable and deletable space items and counts skipped ones', () => {
