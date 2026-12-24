@@ -814,7 +814,6 @@ import {
   Folder,
   FolderPlus,
   Globe,
-  Images,
   LayoutGrid,
   Link2,
   Loader2,
@@ -826,6 +825,7 @@ import {
   Users,
   X,
 } from '@lucide/vue';
+import SpaceIcon from './SpaceIcon.vue';
 import {
   buildFullShareUrl,
   sharesApi,
@@ -1023,7 +1023,7 @@ const targetIcon = computed(() => {
     case 'html-document': return Code;
     case 'canvas':
     case 'interactive-template': return LayoutGrid;
-    case 'space': return Images;
+    case 'space': return SpaceIcon;
     case 'yandex_ref': return Cloud;
     default: return File;
   }

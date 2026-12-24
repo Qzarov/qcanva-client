@@ -139,7 +139,7 @@ test('the Disk reads like a folder: subfolders, files with previews, the tree in
   await page.locator('[data-yandex-subfolder="/Фото"]').click();
   await expect(page.locator('[data-yandex-title]')).toHaveText('Фото');
   await expect(page.locator('[data-yandex-file="/Фото/IMG_1.jpg"]')).toBeVisible();
-  await page.locator('[data-yandex-back]').click();
+  await page.locator('[data-headroom-bar] [data-nav-up]').click();
   await expect(page.locator('[data-yandex-title]')).toHaveText('Yandex Disk');
 
   await page.locator('[data-yandex-toggle="/"]').click();

@@ -49,7 +49,7 @@ export interface UsePinchGridZoomOptions {
    * `-1` when fingers pinch together (`ratio <= stepOutRatio`, smaller tiles / more columns).
    * Automatically re-anchors `startDistance` after each step so one continuous gesture can step across levels.
    */
-  onStep?: (direction: 1 | -1) => void;
+  onStep?: (direction: 1 | -1, center: { x: number; y: number }) => void;
   /** Called when the 2-finger gesture ends or cancels. */
   onPinchEnd?: () => void;
 }
@@ -229,14 +229,16 @@ export function usePinchGridZoom(
     }
 
     if (options.onStep) {
+      const [a, b] = [event.touches[0]!, event.touches[1]!];
+      const center = { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
       while (log2Ratio - emittedLog >= stepInLog) {
         emittedLog += stepInLog;
-        options.onStep(1);
+        options.onStep(1, center);
         emitQSpaceHaptic('tick');
       }
       while (emittedLog - log2Ratio >= stepOutLog) {
         emittedLog -= stepOutLog;
-        options.onStep(-1);
+        options.onStep(-1, center);
         emitQSpaceHaptic('tick');
       }
     }

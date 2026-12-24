@@ -56,7 +56,8 @@ const current = computed(() => options.find((option) => option.mode === props.mo
   transition: opacity 140ms ease;
 }
 .feed-layout-words > .is-on { opacity: 1; }
-@media (max-width: 768px), (pointer: coarse) {
+/* A narrow window keeps the icon; the words are in the name and the tip. */
+@media (max-width: 1199px), (pointer: coarse) {
   .icon-btn.feed-layout { justify-content: center; padding: 0; }
   .feed-layout-words { display: none; }
 }

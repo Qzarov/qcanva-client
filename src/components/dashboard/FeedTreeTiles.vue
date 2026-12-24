@@ -15,40 +15,48 @@
       <button type="button" class="tiles-retry" data-tree-retry @click="current && load(current)">{{ t('feedTreeRetry') }}</button>
     </div>
     <p v-else-if="!tiles.length" class="tiles-status" data-tiles-status="empty">{{ current ? t('feedTreeEmpty') : emptyText ?? t('feedTreeEmpty') }}</p>
-    <div v-else class="dash-grid q-tile-grid" data-tiles-grid>
-      <FeedCard
-        v-for="tile in tiles"
-        :key="tile.id"
-        v-bind="tile.attrs"
-        :class="{ 'is-unavailable': tile.node.disabled }"
-        :aria-disabled="tile.node.disabled || undefined"
-        :data-tree-node="tile.node.key"
-        :select-key="tile.node.selectKey"
-        :selected="Boolean(tile.node.selectKey && sel.selected.value.has(tile.node.selectKey))"
-        :show-menu="tile.menu && selectedKeys.length < 2"
-        :kind="tile.node.kind"
-        :title="tile.node.name"
-        :template-type="tile.node.templateType"
-        :mime="tile.node.mime"
-        :parts="tile.parts"
-        :preview="tile.preview"
-        :cover-urls="tile.covers"
-        :thumb-id="tile.thumbId"
-        :version="tile.version"
-        @click="onClick($event, tile)"
-        @dblclick="sel.onDblClick($event, () => open(tile, false))"
-        @activate="open(tile, true)"
-        @menu="onMenu($event, tile.node)"
-        @preview-error="tile.preview && broken.add(tile.preview)"
-        @filter-person="emit('filter-person', $event)"
-        @keydown.space.self.prevent="toggleSelected(tile.node)"
-        @pointerdown="onPointerDown($event, tile.node)"
-        @pointermove="sel.longPress.onPointerMove"
-        @pointerup="sel.longPress.cancel"
-        @pointercancel="sel.longPress.cancel"
-      >
-        <slot name="tile-extra" :node="tile.node" />
-      </FeedCard>
+    <div v-else class="tiles-groups" data-tiles-grid>
+      <section v-for="group in groups" :key="group.key" class="tiles-group" :data-feed-group="group.title ? group.key : undefined">
+        <h3 v-if="group.title" class="tiles-group-head feed-group-head">
+          <span class="feed-group-title">{{ group.title }}</span>
+          <span class="feed-group-count">{{ group.tiles.length }}</span>
+        </h3>
+        <div class="dash-grid q-tile-grid">
+          <FeedCard
+            v-for="tile in group.tiles"
+            :key="tile.id"
+            v-bind="tile.attrs"
+            :class="{ 'is-unavailable': tile.node.disabled }"
+            :aria-disabled="tile.node.disabled || undefined"
+            :data-tree-node="tile.node.key"
+            :select-key="tile.node.selectKey"
+            :selected="Boolean(tile.node.selectKey && sel.selected.value.has(tile.node.selectKey))"
+            :show-menu="tile.menu && selectedKeys.length < 2"
+            :kind="tile.node.kind"
+            :title="tile.node.name"
+            :template-type="tile.node.templateType"
+            :mime="tile.node.mime"
+            :parts="tile.parts"
+            :preview="tile.preview"
+            :cover-urls="tile.covers"
+            :thumb-id="tile.thumbId"
+            :version="tile.version"
+            @click="onClick($event, tile)"
+            @dblclick="sel.onDblClick($event, () => open(tile, false))"
+            @activate="open(tile, true)"
+            @menu="onMenu($event, tile.node)"
+            @preview-error="tile.preview && broken.add(tile.preview)"
+            @filter-person="emit('filter-person', $event)"
+            @keydown.space.self.prevent="toggleSelected(tile.node)"
+            @pointerdown="onPointerDown($event, tile.node)"
+            @pointermove="sel.longPress.onPointerMove"
+            @pointerup="sel.longPress.cancel"
+            @pointercancel="sel.longPress.cancel"
+          >
+            <slot name="tile-extra" :node="tile.node" />
+          </FeedCard>
+        </div>
+      </section>
     </div>
   </div>
 </template>
@@ -82,7 +90,7 @@ import { useI18n } from '../../composables/useI18n';
 import { isTouchInteraction } from '../../composables/useTouchDevice';
 import { useViewActivity } from '../../composables/useViewActivity';
 import { morphView } from '../../composables/useViewMorph';
-import type { FeedTreeNode } from '../../dashboard/feed-tree';
+import { groupLevel, type FeedTreeNode, type NodeGrouper, type NodeGroupSummary } from '../../dashboard/feed-tree';
 import { joinFacts, objectsCount, shortDate } from '../../dashboard/tile-meta';
 import FeedCard from './FeedCard.vue';
 
@@ -98,6 +106,8 @@ const props = defineProps<{
   /** The section the breadcrumbs start from. */
   rootLabel?: string;
   tileOf?: (node: FeedTreeNode) => NodeTile;
+  /** The groups of the section's feed, applied to the objects of the open level. */
+  grouper?: NodeGrouper;
 }>();
 const emit = defineEmits<{
   open: [node: FeedTreeNode];
@@ -105,6 +115,7 @@ const emit = defineEmits<{
   'node-contextmenu': [node: FeedTreeNode, event: MouseEvent];
   'children-loaded': [nodes: FeedTreeNode[]];
   'filter-person': [id: string];
+  groups: [groups: NodeGroupSummary[]];
 }>();
 
 const { t, locale } = useI18n();
@@ -226,7 +237,7 @@ function defaultParts(node: FeedTreeNode): TileMetaPart[] {
   return datePart(node.updatedAt, locale.value);
 }
 
-const tiles = computed(() => level.value.map(({ node, above }) => {
+function tileFor({ node, above }: Found, group: string) {
   const own = props.tileOf?.(node) ?? {};
   const raw = node.raw as FeedTreeRaw | null;
   const item = raw?.item;
@@ -234,8 +245,8 @@ const tiles = computed(() => level.value.map(({ node, above }) => {
   const folderId = node.disabled ? null : folderIdOf(node, own);
   const parts = own.parts ?? defaultParts(node);
   return {
-    // The path, not the node key: one object may sit under several branches.
-    id: `${above.map((n) => n.key).join('\n')}\n${node.key}`,
+    // The path, not the node key: one object may sit under several branches (or groups).
+    id: `${group}\n${above.map((n) => n.key).join('\n')}\n${node.key}`,
     node,
     above,
     folderId,
@@ -249,15 +260,28 @@ const tiles = computed(() => level.value.map(({ node, above }) => {
     attrs: own.attrs ?? {},
     menu: own.menu ?? Boolean(node.selectKey),
   };
-}));
-type Tile = (typeof tiles.value)[number];
+}
+
+const groups = computed(() => {
+  const found = new Map(level.value.map((entry) => [entry.node, entry]));
+  return groupLevel(level.value.map((entry) => entry.node), props.grouper)
+    .map((group) => ({ key: group.key, title: group.title, tiles: group.nodes.map((node) => tileFor(found.get(node)!, group.key)) }));
+});
+const tiles = computed(() => groups.value.flatMap((group) => group.tiles));
+type Tile = ReturnType<typeof tileFor>;
+
+const summary = computed<NodeGroupSummary[]>(() => (status.value === 'ready'
+  ? groups.value.filter((group) => group.title).map((group) => ({ key: group.key, title: group.title, count: group.tiles.length }))
+  : []));
+watch(() => JSON.stringify(summary.value), () => emit('groups', summary.value), { immediate: true });
+onBeforeUnmount(() => emit('groups', []));
 
 watch(() => tiles.value.flatMap((tile) => (tile.folderId ? [tile.folderId] : [])), loadCovers, { immediate: true });
 
 const sel = useFeedSelection({
   selectedKeys: () => props.selectedKeys,
   onChange: (keys) => emit('update:selectedKeys', keys),
-  order: () => tiles.value.flatMap((tile) => (tile.node.selectKey ? [tile.node.selectKey] : [])),
+  order: () => [...new Set(tiles.value.flatMap((tile) => (tile.node.selectKey ? [tile.node.selectKey] : [])))],
 });
 
 const crumbs = computed(() => [
@@ -379,6 +403,17 @@ onBeforeUnmount(releaseBack);
 button.tiles-crumb { cursor: pointer; }
 .tiles-crumb.is-current { color: var(--ui-text); font-weight: 600; }
 .tiles-crumb-sep { flex: none; opacity: 0.55; }
+.tiles-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.tiles-group-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: 0 0 8px;
+  padding: 0 10px;
+}
+.feed-group-title { min-width: 0; overflow: hidden; color: var(--ui-text); font-size: 16px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.feed-group-count { flex: none; color: var(--ui-text-muted); font-size: 12.5px; font-weight: 400; font-variant-numeric: tabular-nums; }
 .tiles-status {
   margin: 0;
   padding: 32px 12px;

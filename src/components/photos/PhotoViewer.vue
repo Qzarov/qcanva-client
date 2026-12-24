@@ -96,7 +96,7 @@
               data-viewer-album
               @click.stop="toggleAlbumMenu"
             >
-              <FolderPlus :size="17" aria-hidden="true" />
+              <SpaceIcon :size="17" />
             </button>
             <Transition name="pv-pop">
               <div
@@ -479,7 +479,7 @@
               data-viewer-more-album
               @click.stop="onMobileMoreAlbum"
             >
-              <FolderPlus :size="18" aria-hidden="true" />
+              <SpaceIcon :size="18" />
               <span>{{ t('galleryAddToAlbum') }}</span>
             </button>
             <button
@@ -600,7 +600,6 @@ import {
   ChevronRight,
   Download,
   Film,
-  FolderPlus,
   Heart,
   Hourglass,
   Image as ImageIcon,
@@ -610,6 +609,7 @@ import {
   Share2,
   Trash2,
 } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { downloadDriveFile, driveApi, formatFileSize, resolveDownloadUrl, withInlineParam } from '../../api/drive';
 import { isPhotosMock, renditionUrl, type Album } from '../../api/photos';

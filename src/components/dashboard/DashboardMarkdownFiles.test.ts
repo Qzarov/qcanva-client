@@ -127,7 +127,7 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
 
     const mdCard = wrapper.get('[data-folder-file="f-md-1"]');
     expect(mdCard.attributes('data-file-kind')).toBe('markdown');
-    expect(mdCard.find('[data-resource-kind="text-document"]').exists()).toBe(true);
+    expect(mdCard.find('[data-file-type="md"]').exists()).toBe(true);
     expect(mdCard.get('.q-tile-text').text()).toBe('Заметки');
 
     await mdCard.trigger('click');
@@ -371,7 +371,7 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
 
     const mdCard = wrapper.get('[data-space-item="q:file:f-md-space"]');
     expect(mdCard.attributes('data-file-kind')).toBe('markdown');
-    expect(mdCard.find('[data-resource-kind="text-document"]').exists()).toBe(true);
+    expect(mdCard.find('[data-file-type="md"]').exists()).toBe(true);
     expect(mdCard.get('.folder-file-name').text()).toBe('План');
 
     await mdCard.trigger('click');
@@ -443,7 +443,7 @@ describe('.md files across DashboardFolderFiles, DashboardSpace, and DashboardYa
 
     const mdCard = wrapper.get('[data-yandex-file="/readme.md"]');
     expect(mdCard.attributes('data-file-kind')).toBe('markdown');
-    expect(mdCard.find('[data-resource-kind="text-document"]').exists()).toBe(true);
+    expect(mdCard.find('[data-file-type="md"]').exists()).toBe(true);
     expect(mdCard.get('.q-tile-text').text()).toBe('readme');
 
     await mdCard.trigger('click');

@@ -38,4 +38,11 @@ describe('ExplorerHeadroomBar view-mode toggle', () => {
     expect(btn.classes()).not.toContain('active');
     wrapper.unmount();
   });
+
+  it('has no bell of its own, and always offers the search', () => {
+    const wrapper = mount(ExplorerHeadroomBar, { global: { stubs: { WinterGarland: true } } });
+    expect(wrapper.find('[data-notification-bell]').exists()).toBe(false);
+    expect(wrapper.find('.m-capsule .s2-wrap').exists()).toBe(true);
+    wrapper.unmount();
+  });
 });

@@ -176,8 +176,8 @@ describe('DashboardShared', () => {
     });
     const wrapper = mount(DashboardShared);
     await flushPromises();
-    // The section's bar stays where it is in the «Папки» view too.
-    expect(wrapper.find('[data-testid="sort-pill"]').exists()).toBe(true);
+    // The folder table is sorted by its own headings: no sort pill over it.
+    expect(wrapper.find('[data-testid="sort-pill"]').exists()).toBe(false);
     const nodes = treeViews[treeViews.length - 1]!.nodes;
     expect(nodes.map((n: any) => [n.name, n.isBranch])).toEqual([['Анна', true], ['Борис', true]]);
     expect(nodes[0].children[0]).toMatchObject({ selectKey: 'feed:dir', isBranch: true });

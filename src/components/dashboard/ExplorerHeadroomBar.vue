@@ -6,28 +6,32 @@
     data-headroom-bar
   >
     <header class="ws-header" :class="{ 'is-mobile-search-expanded': mobileSearchExpanded }">
+      <!-- On a phone the menu and the search share one plate, and the plate becomes the search field. -->
+      <div class="m-capsule">
       <button
         v-if="showExpandButton"
         type="button"
         class="icon-btn sb-expand-btn"
-        :aria-label="t('expandSidebar')"
+        :aria-label="labelWithUnread(t('expandSidebar'))"
         :title="t('expandSidebar')"
         data-sidebar-expand-btn
         @click="emit('expand-sidebar')"
       >
         <PanelLeft :size="16" aria-hidden="true" />
+        <span v-if="hasUnread" class="unread-dot" aria-hidden="true" data-unread-dot></span>
       </button>
 
       <button
         v-if="showMobileMenuButton"
         type="button"
         class="icon-btn mobile-menu-btn dashboard-mobile-sidebar-open"
-        :aria-label="t('openNavigation')"
+        :aria-label="labelWithUnread(t('openNavigation'))"
         :title="t('openNavigation')"
         data-mobile-menu-trigger
         @click="emit('open-mobile-sidebar')"
       >
         <Menu :size="18" aria-hidden="true" />
+        <span v-if="hasUnread" class="unread-dot" aria-hidden="true" data-unread-dot></span>
       </button>
 
       <div v-if="showNavArrows" class="nav-arrows">
@@ -46,8 +50,8 @@
           type="button"
           class="icon-btn"
           :disabled="!canGoUp"
-          :aria-label="t('moveFolderToRoot')"
-          :title="t('back')"
+          :aria-label="t('navUp')"
+          :title="t('navUp')"
           data-nav-up
           @click="emit('go-up')"
         >
@@ -97,6 +101,10 @@
         @select-tag="emit('select-search-tag', $event)"
         @submit="emit('search-submit', $event)"
       />
+      </div>
+
+      <!-- Between the two plates of a phone's bar: who the folder belongs to. -->
+      <slot name="center" />
 
       <div class="explorer-headroom-controls" data-headroom-controls>
         <slot name="filters" />
@@ -138,8 +146,6 @@
           <List v-if="resolvedAlbumViewMode === 'feed'" :size="18" aria-hidden="true" />
           <LayoutGrid v-else :size="18" aria-hidden="true" />
         </button>
-
-        <NotificationBell class="headroom-bell-mobile" />
 
         <slot name="right" />
       </div>
@@ -204,9 +210,9 @@ import {
   type ExplorerViewMode,
 } from '../../composables/useExplorerLayoutPrefs';
 import WinterGarland from './WinterGarland.vue';
-import NotificationBell from '../notifications/NotificationBell.vue';
 import { useWinterTheme } from '../../composables/useWinterTheme';
 import { useI18n } from '../../composables/useI18n';
+import { useUnreadDot } from '../../notifications/useUnreadDot';
 import type { SearchCustomFacetGroup } from './feedFacets';
 import ActiveFiltersStrip, { formatScopeDisplayLabel, type ActiveFilterChip } from './ActiveFiltersStrip.vue';
 import ExplorerInlineSearch, {
@@ -335,6 +341,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 const prefs = useExplorerLayoutPrefs();
+const { hasUnread, labelWithUnread } = useUnreadDot();
 
 const rootRef = ref<HTMLElement | null>(null);
 const inlineSearchRef = ref<InstanceType<typeof ExplorerInlineSearch> | null>(null);
@@ -475,7 +482,7 @@ defineExpose({
 .headroom-snow { display: none; }
 
 @supports (left: anchor(--header-search right)) {
-  .ws-header > :deep(.s2-wrap) { anchor-name: --header-search; }
+  .ws-header :deep(.s2-wrap) { anchor-name: --header-search; }
   .explorer-headroom-controls { anchor-name: --header-actions; }
 
   .headroom-snow {
@@ -578,19 +585,6 @@ defineExpose({
   }
 }
 
-.headroom-bell-mobile {
-  display: none;
-}
-
-@media (max-width: 768px) {
-  .headroom-bell-mobile {
-    display: inline-flex;
-  }
-
-  .ws-header.is-mobile-search-expanded .headroom-bell-mobile {
-    display: none;
-  }
-}
 .view-seg {
   position: relative;
   display: inline-grid;

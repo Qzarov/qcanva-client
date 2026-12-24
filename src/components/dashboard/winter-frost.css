@@ -67,6 +67,7 @@
   .dashboard-recents-grid > .dashboard-recent-card,
   .subfolder-grid .subfolder-card,
   .dash-grid > .canvas-card:not(.has-preview),
+  .q-tile,
   .dash-grid > .dashboard-add-tile,
   .ml-grid > .ml-card
 )::before {

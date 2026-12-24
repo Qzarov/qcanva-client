@@ -381,7 +381,9 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
   it('B-009 + B-024: scrolling .pf-scroller hides .dp-top while .pf.headroom-hidden .pf-stick docks flush at top: 0 and .dp-float-sort glides in lockstep to top: 7px on top of the curtain; scrolling up reveals both', async () => {
     const stickCssMatch = photosFeedSource.match(/\.pf\.headroom-hidden\s+\.pf-stick\s*\{([^}]*)\}/);
     expect(stickCssMatch).not.toBeNull();
-    expect(stickCssMatch![1]).toContain('top: 0;');
+    expect(stickCssMatch![1]).toContain('transform: translateY(calc(var(--dp-hidden-top, 0px) - var(--dp-top-h, 50px)));');
+    // The bar stays solid while it leaves: faded, it would leave the curtain hanging in the air.
+    expect(drivePhotosSource).toMatch(/\.dp-top\.is-hidden\s*\{[^}]*opacity 0s linear 0\.22s;/);
 
     const manyItems = Array.from({ length: 24 }, (_, idx) => mkItem(idx + 1));
     summaryMock.mockResolvedValue({
@@ -499,7 +501,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
 
     const albumHead = sidebar
       .findAll('.gs-section-head')
-      .find((el) => /Опубликованные|Published/.test(el.text()));
+      .find((el) => /^Spaces$/.test(el.text()));
     expect(albumHead).toBeDefined();
     const addBtn = albumHead!.get('[data-tree-add-album-btn]');
     await addBtn.trigger('click');
@@ -1046,7 +1048,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
 
   it('UX polish: PhotosFeed renders gradient curtains (.pgh-curtain, no .pgh-pill) on sticky-head and overlay headers with flush docking when headroom-hidden', async () => {
     expect(photosFeedSource).toMatch(/\.pf-stick\s*\{[^}]*top:\s*var\(--dp-top-h,\s*50px\);/);
-    expect(photosFeedSource).toMatch(/\.pf\.headroom-hidden\s+\.pf-stick\s*\{[^}]*top:\s*0;/);
+    expect(photosFeedSource).toMatch(/\.pf\.headroom-hidden\s+\.pf-stick\s*\{[^}]*transform:\s*translateY\(/);
     expect(photosFeedSource).toMatch(/\.pf-stick-inner\s*\{[^}]*background:\s*linear-gradient\(/);
     expect(photosFeedSource).toMatch(/\.pf-h1\.is-overlay\s*\{[^}]*background:\s*linear-gradient\(/);
     expect(photosGroupHeadSource).toMatch(/\.pgh-pick\s*\{[^}]*pointer-events:\s*auto;/);
@@ -1314,12 +1316,13 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect(stickMatch![1]).toContain('position: absolute;');
     expect(stickMatch![1]).toContain('top: var(--dp-top-h, 50px);');
     expect(stickMatch![1]).toContain('height: 56px;');
-    expect(stickMatch![1]).toContain('overflow: hidden;');
+    expect(stickMatch![1]).toContain('clip-path: inset(');
+    expect(stickMatch![1]).toContain('transition: transform 0.22s ease;');
     expect(stickMatch![1]).toContain('z-index: 8;');
 
     const stickHiddenMatch = photosFeedSource.match(/\.pf\.headroom-hidden\s+\.pf-stick\s*\{([^}]*)\}/);
     expect(stickHiddenMatch).not.toBeNull();
-    expect(stickHiddenMatch![1]).toContain('top: 0;');
+    expect(stickHiddenMatch![1]).toContain('transform: translateY(calc(var(--dp-hidden-top, 0px) - var(--dp-top-h, 50px)));');
 
     const scrollerMatch = photosFeedSource.match(/\.pf-scroller\s*\{([^}]*)\}/);
     expect(scrollerMatch).not.toBeNull();
@@ -1328,13 +1331,13 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
 
     const floatSortMatch = drivePhotosSource.match(/\.dp-float-sort\s*\{([^}]*)\}/);
     expect(floatSortMatch).not.toBeNull();
-    expect(floatSortMatch![1]).toContain('top: calc(var(--dp-top-h, 50px) + var(--dp-strip-h, 0px) + 7px);');
+    expect(floatSortMatch![1]).toContain('top: calc(var(--dp-top-h, 50px) + var(--dp-strip-h, 0px) + var(--dp-hero-left, 0px) + 7px);');
     expect(floatSortMatch![1]).toContain('z-index: 12;');
-    expect(floatSortMatch![1]).toContain('transition: top 0.22s ease;');
+    expect(floatSortMatch![1]).toContain('transition: transform 0.22s ease;');
 
     const floatSortHiddenMatch = drivePhotosSource.match(/\.dp-float-sort\.is-headroom-hidden\s*\{([^}]*)\}/);
     expect(floatSortHiddenMatch).not.toBeNull();
-    expect(floatSortHiddenMatch![1]).toContain('top: 7px;');
+    expect(floatSortHiddenMatch![1]).toContain('transform: translateY(calc(var(--dp-hidden-top, 0px)');
 
     expect(photosViewBarSource).toContain('var(--dp-top-h, 50px)');
     expect(photosViewBarSource).not.toContain('var(--dp-top-h, 46px)');

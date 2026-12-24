@@ -14,14 +14,15 @@
   >
     <input ref="fileInput" type="file" multiple hidden data-yandex-file-input @change="onFilesPicked" />
 
-    <div class="folder-manager-top">
+    <div class="folder-manager-top" :class="{ 'is-bare': actionsTo }">
       <div class="folder-manager-main">
+        <!-- On a computer the top bar has «Up»; on a phone this is the only way up on the screen. -->
         <button
-          v-if="path !== '/'"
+          v-if="path !== '/' && (isNarrow || !actionsTo)"
           type="button"
           class="folder-back-button"
-          :title="t('back')"
-          :aria-label="t('back')"
+          :title="t('navUp')"
+          :aria-label="t('navUp')"
           data-yandex-back
           @click.stop="emit('navigate', yandexParentPath(path))"
         ><ArrowLeft :size="16" aria-hidden="true" /></button>
@@ -30,49 +31,14 @@
           <span v-if="connected && loaded" class="folder-manager-count">{{ countLabel }}</span>
         </span>
       </div>
-      <template v-if="connected">
+      <!-- In the dashboard the folder's buttons live in the top bar. -->
+      <Teleport v-if="connected" :to="actionsTo || 'body'" :disabled="!actionsTo">
+      <div class="yandex-actions" :class="{ 'in-bar': actionsTo }">
         <DashboardViewToggle v-if="!hideViewToggle" class="folder-view-toggle" :mode="viewMode" @update:mode="emit('update:viewMode', $event)" />
-        <button
-          type="button"
-          class="btn-primary btn-sm yandex-upload-btn"
-          data-yandex-upload-btn
-          :title="t('driveUploadFiles')"
-          :aria-label="t('driveUpload')"
-          @click.stop="pickFiles"
-        >
-          <Upload :size="15" aria-hidden="true" />
-          <span>{{ t('driveUpload') }}</span>
-        </button>
-        <div class="folder-manager-menu folder-create-menu">
-          <button
-            type="button"
-            class="folder-manager-trigger folder-create-trigger"
-            data-yandex-add
-            :title="t('add')"
-            :aria-label="t('add')"
-            :aria-expanded="menu === 'add'"
-            @click.stop="toggleMenu('add')"
-          ><Plus :size="17" aria-hidden="true" /></button>
-          <Transition name="card-menu-pop">
-            <div v-if="menu === 'add'" class="mobile-action-popover" data-yandex-add-menu @click.stop>
-              <button type="button" class="card-menu-item yandex-menu-row" data-yandex-upload @click="pickFiles">
-                <Upload :size="15" aria-hidden="true" />
-                <span>{{ t('driveUploadFiles') }}</span>
-              </button>
-              <button type="button" class="card-menu-item yandex-menu-row" data-yandex-new-folder @click="createFolder">
-                <FolderPlus :size="15" aria-hidden="true" />
-                <span>{{ t('addFolder') }}</span>
-              </button>
-              <button type="button" class="card-menu-item yandex-menu-row" data-yandex-new-markdown @click="createMarkdown">
-                <FileText :size="15" aria-hidden="true" />
-                <span>{{ t('document') }}</span>
-              </button>
-            </div>
-          </Transition>
-        </div>
         <div class="folder-manager-menu yandex-account-menu">
           <button
             type="button"
+            ref="accountTrigger"
             class="yandex-account-trigger"
             data-yandex-account-trigger
             :title="accountName"
@@ -120,7 +86,8 @@
             </div>
           </Transition>
         </div>
-      </template>
+      </div>
+      </Teleport>
     </div>
 
     <div class="folder-manager-body">
@@ -240,18 +207,15 @@
                   <span v-if="previewOf(file)" class="resource-thumb resource-thumb-loaded">
                     <img :src="previewOf(file)!" alt="" draggable="false" loading="lazy" decoding="async" data-tile-preview data-yandex-preview @error="brokenPreviews.add(file.path)" />
                   </span>
-                  <FormatPreview v-else-if="formatPreviews && !withPicture(file)" :name="file.name" />
-                  <FilePlaceholder v-else-if="formatPreviews || withPicture(file)" :name="file.name" :kind="isVideo(file) ? 'video' : isImage(file) ? 'picture' : 'file'" />
+                  <FormatPreview v-else :name="file.name" />
                 </template>
                 <template #glyph>
-                  <ResourceIcon v-if="isMarkdown(file)" kind="text-document" :size="34" />
-                  <FileIcon v-else :size="34" />
+                  <FileTypeIcon :name="file.name" :size="26" />
                 </template>
                 <template #icon>
                   <Video v-if="isVideo(file)" :size="15" />
                   <ImageIcon v-else-if="isImage(file)" :size="15" />
-                  <ResourceIcon v-else-if="isMarkdown(file)" kind="text-document" :size="15" />
-                  <FileIcon v-else :size="15" />
+                  <FileTypeIcon v-else :name="file.name" />
                 </template>
                 <template #name>
                   <span class="q-tile-text" :title="file.name">{{ displayFileName(file.name) }}</span>
@@ -329,14 +293,10 @@ import {
   ArrowLeft,
   Cloud,
   ExternalLink,
-  File as FileIcon,
-  FileText,
-  FolderPlus,
   Image as ImageIcon,
   MoreHorizontal,
   Plus,
   Unlink,
-  Upload,
   Video,
 } from '@lucide/vue';
 import {
@@ -351,6 +311,7 @@ import {
   type YandexSort,
 } from '../../api/yandexDisk';
 import { explorerActions, getCreateOptionsForProvider } from '../../storage/explorerActions';
+import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { buildCloudPath } from '../../navigation/resourceUrls';
 import { getFileExtension } from '../../api/drive';
 import { spacesApi, type SpaceMembershipsResponse } from '../../api/spaces';
@@ -367,8 +328,7 @@ import { useTouchDragSelect } from '../../composables/useTouchDragSelect';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import { invalidateYandexMediaLibrary } from '../../composables/useYandexMediaLibrary';
 import { vFileInfo, type FileInfo } from '../../directives/fileInfo';
-import ResourceIcon from '../ResourceIcon.vue';
-import FilePlaceholder from './FilePlaceholder.vue';
+import FileTypeIcon from './FileTypeIcon.vue';
 import FormatPreview from './FormatPreview.vue';
 import TileBody from './TileBody.vue';
 import { fileInfo, formatFileDateTime } from '../../dashboard/file-info';
@@ -395,7 +355,10 @@ const props = withDefaults(defineProps<{
   hideViewToggle?: boolean;
   albumMemberships?: SpaceMembershipsResponse | null;
   suppressMultiselectContextMenu?: boolean;
+  /** The top bar's slot for this folder's buttons; without it they stay in the heading. */
+  actionsTo?: HTMLElement | null;
 }>(), {
+  actionsTo: null,
   viewMode: 'grid',
   albumMemberships: null,
   suppressMultiselectContextMenu: false,
@@ -429,6 +392,7 @@ const emit = defineEmits<{
 const isTableMode = computed(() => props.viewMode === 'table' || props.viewMode === 'list');
 
 const { t, locale } = useI18n();
+const isNarrow = useMediaQuery(LAYOUT.dashboardDrawer);
 const { status, load: loadStatus, noteError } = useYandexDisk();
 const { spaces, load: loadSpaces } = useSpaces();
 const layoutPrefs = useExplorerLayoutPrefs();
@@ -442,6 +406,7 @@ const loaded = ref(false);
 const loadingMore = ref(false);
 const error = ref('');
 const menu = ref('');
+const accountTrigger = ref<HTMLButtonElement | null>(null);
 const connecting = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
 const brokenPreviews = reactive(new Set<string>());
@@ -1190,14 +1155,6 @@ async function createMarkdownAt(targetPath: string) {
   }
 }
 
-async function createFolder() {
-  await createFolderAt(props.path);
-}
-
-async function createMarkdown() {
-  await createMarkdownAt(props.path);
-}
-
 // ----- uploading: the dashboard's upload panel shows the progress
 const uploadTargetPath = ref<string | null>(null);
 function pickFilesAt(targetPath: string) {
@@ -1270,6 +1227,7 @@ function onWindowKeydown(event: KeyboardEvent) {
   }
   if (menu.value) {
     menu.value = '';
+    accountTrigger.value?.focus();
     event.preventDefault();
     return;
   }
@@ -1301,12 +1259,69 @@ defineExpose({ reload, pickFiles, items });
 </script>
 
 <style scoped>
-.yandex-upload-btn {
-  display: inline-flex;
+/* Without buttons the heading keeps their room, so the tiles do not crowd it. */
+.folder-manager-top.is-bare:not(#_) { min-height: 40px; padding-block: 4px; }
+/* In the heading the buttons line up at its far end; in the top bar the bar lays them out. */
+.yandex-actions {
+  display: flex;
   align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  white-space: nowrap;
+  flex: none;
+  gap: 16px;
+}
+.yandex-actions.in-bar { display: contents; }
+.in-bar .yandex-account-menu { position: relative; }
+.in-bar .yandex-account-trigger {
+  height: var(--tb-h, 36px);
+  max-width: 220px;
+  transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease;
+}
+.in-bar .yandex-account-trigger:active { transform: scale(0.97); }
+@media (prefers-reduced-motion: reduce) {
+  .in-bar .yandex-account-trigger { transition: none; }
+}
+/* From the bar a menu drops down from its button, on a phone too. */
+.in-bar .mobile-action-popover:not(#_) {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  bottom: auto;
+  left: auto;
+  width: max-content;
+  min-width: 228px;
+  max-width: min(300px, calc(100vw - 16px));
+  max-height: calc(100dvh - 90px);
+  transform-origin: top right;
+  border-radius: 18px;
+  /* Inside the bar there is nothing to blur behind: the menu is solid. */
+  background: var(--ui-surface-solid);
+}
+.in-bar .mobile-action-popover .card-menu-item { min-height: 40px; font-family: inherit; }
+/* A phone: the account is a bubble of its own in the middle of the bar, avatar and name. */
+@media (max-width: 768px) {
+  .in-bar .yandex-account-menu { position: static; display: flex; justify-content: center; min-width: 0; max-width: 100%; }
+  .in-bar .yandex-account-trigger {
+    min-width: 0;
+    max-width: 100%;
+    height: 44px;
+    gap: 8px;
+    padding: 0 14px 0 6px;
+    border: 0;
+    background: var(--ui-glass-tint), var(--ui-glass-btn-bg);
+    box-shadow: inset 0 0 0 1px var(--ui-glass-border);
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  .in-bar .yandex-account-chip-avatar { width: 32px; height: 32px; font-size: 13px; }
+  /* The bubble is narrower than its menu: the menu hangs under the middle of the screen. */
+  .in-bar .mobile-action-popover:not(#_) {
+    top: calc(100% + 2px);
+    right: auto;
+    left: 50%;
+    width: min(300px, calc(100vw - 16px));
+    max-width: none;
+    margin-left: calc(min(300px, 100vw - 16px) / -2);
+    transform-origin: top center;
+  }
 }
 @media (hover: hover) and (pointer: fine) {
   .subfolder-card:not(:hover):not(:focus-within) .subfolder-card-menu {
@@ -1358,14 +1373,6 @@ defineExpose({ reload, pickFiles, items });
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
-}
-@media (max-width: 640px) {
-  .yandex-account-chip-name {
-    display: none;
-  }
-  .yandex-account-trigger {
-    padding: 0 4px;
-  }
 }
 @media (max-width: 768px), (pointer: coarse) {
   .subfolder-card,

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest';
 import FeedTreeView from './FeedTreeView.vue';
 import type { FeedTreeNode } from '../../dashboard/feed-tree';
 
@@ -91,9 +91,9 @@ describe('FeedTreeView', () => {
     await row(w, 'a').trigger('click');
     expect(selected(w)).toEqual(['a', 'a2']);
     await row(w, 'c').trigger('click', { shiftKey: true });
-    expect(selected(w)).toEqual(['a', 'b', 'c', 'a2']);
+    expect(selected(w)).toEqual(['a', 'a2', 'b', 'c']);
     await row(w, 'b').trigger('click', { ctrlKey: true });
-    expect(selected(w)).toEqual(['a', 'c', 'a2']);
+    expect(selected(w)).toEqual(['a', 'a2', 'c']);
   });
 
   it('opens a file and toggles a folder by double click, never a disabled one', async () => {
@@ -173,10 +173,54 @@ describe('FeedTreeView', () => {
 });
 
 describe('FeedTreeView order inside folders', () => {
-  it('sorts objects by `compare` and keeps folders first', () => {
-    const w = mountTree([leaf('a'), leaf('b'), branch('dir', async () => [])], {
-      compare: (x: FeedTreeNode, y: FeedTreeNode) => y.name.localeCompare(x.name),
+  beforeEach(() => localStorage.clear());
+
+  it('sorts by a click on a heading, folders among the objects, and remembers the choice', async () => {
+    const nodes = () => [leaf('a', { sizeBytes: 5 }), leaf('b', { sizeBytes: 50 }), branch('dir', async () => [])];
+    const w = mountTree(nodes());
+    expect(names(w)).toEqual(['a', 'b', 'dir']);
+    await w.get('[data-sort-col="size"]').trigger('click');
+    expect(names(w)).toEqual(['b', 'a', 'dir']);
+    await w.get('[data-sort-col="size"]').trigger('click');
+    expect(names(w)).toEqual(['a', 'b', 'dir']);
+    await w.get('[data-sort-col="name"]').trigger('click');
+    await w.get('[data-sort-col="name"]').trigger('click');
+    expect(names(mountTree(nodes()))).toEqual(['dir', 'b', 'a']);
+  });
+
+  it('shows and sorts the section\'s own columns, empty cells last', async () => {
+    const w = mountTree([leaf('a'), leaf('b'), leaf('c')], {
+      columns: [{ key: 'who', label: 'Кто' }],
+      cellOf: (node: FeedTreeNode) => ({ a: '', b: 'Яна', c: 'Аня' })[node.name] ?? '',
     });
-    expect(names(w)).toEqual(['dir', 'b', 'a']);
+    await w.get('[data-sort-col="who"]').trigger('click');
+    expect(names(w)).toEqual(['c', 'b', 'a']);
+    await w.get('[data-sort-col="who"]').trigger('click');
+    expect(names(w)).toEqual(['b', 'c', 'a']);
+  });
+});
+
+describe('FeedTreeView groups', () => {
+  const titles = (w: VueWrapper) => w.findAll('[data-tree-group]').map((g) => g.text());
+
+  it('splits a level, folders and files alike, by the sorted column and tells the section about them', async () => {
+    localStorage.clear();
+    const w = mountTree([leaf('beta'), leaf('alpha'), leaf('axe'), branch('dir', async () => [])]);
+    expect(titles(w)).toEqual(['A2', 'B1', 'D1']);
+    expect(names(w)).toEqual(['alpha', 'axe', 'beta', 'dir']);
+    const groups = w.emitted('groups')!.slice(-1)[0]![0] as Array<{ key: string }>;
+    expect(w.findAll('[data-feed-group]').map((g) => g.attributes('data-feed-group'))).toEqual(groups.map((g) => g.key));
+    await w.get('[data-sort-col="size"]').trigger('click');
+    expect(titles(w)).toEqual(['Без размера4']);
+    // Arrows walk the objects only, a Shift range crosses the headings.
+    await w.get('[data-sort-col="name"]').trigger('click');
+    await press(w, 'axe', 'ArrowDown');
+    expect(document.activeElement?.getAttribute('data-tree-node')).toBe('beta');
+    localStorage.clear();
+  });
+
+  it('gives no headings to a level of Spaces or owners', () => {
+    const w = mountTree([branch('one', async () => [], { heap: true }), branch('two', async () => [], { heap: true })]);
+    expect(titles(w)).toEqual([]);
   });
 });

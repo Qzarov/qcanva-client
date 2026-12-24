@@ -146,3 +146,21 @@ describe('FeedTreeTiles', () => {
     expect(w.props('selectedKeys')).toEqual(['s:a']);
   });
 });
+
+describe('FeedTreeTiles groups', () => {
+  const grouper = (leaves: readonly FeedTreeNode[]) => [
+    { key: 'g2', title: 'Вторые', nodes: leaves.filter((n) => n.name === 'b') },
+    { key: 'g1', title: 'Первые', nodes: leaves.filter((n) => n.name !== 'b') },
+  ];
+
+  it('heads the groups of the section, folders inside them, and selects across them in that order', async () => {
+    const w = mountTiles([folder('dir', { children: [] }), leaf('a'), leaf('b')], { grouper });
+    expect(w.findAll('.tiles-group-head').map((h) => h.text())).toEqual(['Вторые1', 'Первые2']);
+    expect(keys(w)).toEqual(['b', 'dir', 'a']);
+    expect(w.findAll('[data-feed-group]').map((s) => s.attributes('data-feed-group'))).toEqual(['g2', 'g1']);
+    expect((w.emitted('groups')!.slice(-1)[0]![0] as unknown[]).length).toBe(2);
+    await tile(w, 'b').trigger('click', { ctrlKey: true });
+    await tile(w, 'a').trigger('click', { shiftKey: true });
+    expect(w.props('selectedKeys')).toEqual(['s:b', 'folder:dir', 's:a']);
+  });
+});

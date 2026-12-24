@@ -1029,12 +1029,16 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
       expect(wrapper.find('[data-sort-menu-trigger]').exists()).toBe(false);
       expect(wrapper.find('[data-dashboard-view="spaces"]').exists()).toBe(true);
       expect(wrapper.findAll('[data-testid="s2-filter-toggle"]')).toHaveLength(1);
+      // «Создать Space» is in the top bar, once.
+      expect(wrapper.findAll('[data-testid="spaces-create"]')).toHaveLength(1);
+      expect(wrapper.get('[data-headroom-bar] [data-testid="spaces-create"]').text()).toContain('Создать Space');
 
       // On /shared (with shared mounts enabled): DashboardSortMenu is hidden (single filter button in search bar)
       (wrapper.vm as any).selectDashboardSection({ kind: 'shared' });
       await flushPromises();
       expect(wrapper.find('[data-sort-menu-trigger]').exists()).toBe(false);
       expect(wrapper.findAll('[data-testid="s2-filter-toggle"]')).toHaveLength(1);
+      expect(wrapper.find('[data-testid="spaces-create"]').exists()).toBe(false);
     } finally {
       vi.unstubAllEnvs();
     }
@@ -1253,6 +1257,21 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     (wrapper.vm as any).openYandexPath('/Фото/Отпуск');
     await nextTick();
     expect(searchInput.attributes('placeholder')).toBe('Поиск в «Отпуск»…');
+  });
+
+  it('a phone-wide browser window has the bottom bar even with a mouse', async () => {
+    isNativePlatform.mockReturnValue(false);
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === LAYOUT.dashboardDrawer || query === LAYOUT.phoneOnly,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })));
+    const wrapper = mountDashboard();
+    await flushPromises();
+    expect(wrapper.find('[data-mobile-tabbar]').exists()).toBe(true);
+    expect(wrapper.get('.dashboard-view').classes()).toContain('is-phone-web');
+    wrapper.unmount();
   });
 
   it('B-008: never enables Android mode in a narrow web browser (<= 768px), keeps desktop popovers + expand-sidebar drawer trigger, and enables Android mode only when Capacitor.isNativePlatform() === true', async () => {
@@ -1731,9 +1750,9 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(wrapper.find('[data-headroom-space-count]').exists()).toBe(false);
     expect(wrapper.find('[data-headroom-space-menu]').exists()).toBe(false);
     expect(wrapper.find('[data-headroom-space-actions]').exists()).toBe(false);
-    expect(wrapper.get('[data-space-info-members]').text()).toContain('1');
+    expect(wrapper.get('[data-space-info-members-count]').text()).toContain('1');
     expect(wrapper.find('[data-headroom-space-share]').exists()).toBe(false);
-    await wrapper.get('[data-space-info-members]').trigger('click');
+    await wrapper.get('[data-space-info-invite]').trigger('click');
     await flushPromises();
     expect(document.body.querySelector('[data-testid="unified-share-panel"]')).not.toBeNull();
     (wrapper.vm as any).onCloseUnifiedShare();
@@ -1786,7 +1805,9 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     await flushPromises();
     expect((wrapper.vm as any).activeSection).toEqual({ kind: 'space', spaceId: 'alb-1', folderId: 'folder-home' });
 
-    await wrapper.get('[data-nav-back]').trigger('click');
+    // No screen before this one: «Back» has nowhere to go, «Up» still does.
+    expect(wrapper.get('[data-nav-back]').attributes('disabled')).toBeDefined();
+    await wrapper.get('[data-nav-up]').trigger('click');
     await flushPromises();
     expect((wrapper.vm as any).activeSection).toEqual({ kind: 'space', spaceId: 'alb-1' });
 

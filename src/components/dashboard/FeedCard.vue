@@ -24,20 +24,22 @@
       <template #glyph>
         <Video v-if="media === 'video'" :size="34" />
         <ImageIcon v-else-if="media === 'picture'" :size="34" />
+        <FileTypeIcon v-else-if="kind === 'file'" :name="title" :size="26" />
         <ResourceIcon v-else :kind="kind" :template-type="templateType" :size="34" />
       </template>
       <template #icon>
         <Video v-if="media === 'video'" :size="15" />
         <ImageIcon v-else-if="media === 'picture'" :size="15" />
+        <FileTypeIcon v-else-if="kind === 'file'" :name="title" />
         <ResourceIcon v-else :kind="kind" :template-type="templateType" :size="15" />
       </template>
       <template #page>
-        <ResourceThumb v-if="variant === 'document'" :kind="kind" :id="thumbId!" :version="version" />
+        <ResourceThumb v-if="variant === 'document'" :kind="thumbKind" :id="thumbId!" :version="version" />
         <!-- A file's own page (a PDF, a book): cropped from its top like a document's. -->
         <span v-else-if="preview" class="resource-thumb resource-thumb-loaded" aria-hidden="true">
           <img :key="preview" :src="preview" alt="" draggable="false" loading="lazy" decoding="async" data-feed-preview @error="emit('preview-error')" />
         </span>
-        <FilePlaceholder v-else-if="kind === 'file'" :name="title" :kind="media ?? 'file'" />
+        <FormatPreview v-else-if="kind === 'file'" :name="title" />
       </template>
       <template #name>
         <span class="q-tile-text card-title-text" :class="{ 'folder-file-name': variant !== 'document' }" :title="title">{{ shownTitle }}</span>
@@ -97,7 +99,8 @@ import { formatFileDateTime } from '../../dashboard/file-info';
 import { isThumbnailKind } from '../../dashboard/thumbnails';
 import ResourceIcon from '../ResourceIcon.vue';
 import AuthorContactPopover from '../sharing/AuthorContactPopover.vue';
-import FilePlaceholder from './FilePlaceholder.vue';
+import FileTypeIcon from './FileTypeIcon.vue';
+import FormatPreview from './FormatPreview.vue';
 import ResourceThumb from './ResourceThumb.vue';
 import TileBody from './TileBody.vue';
 
@@ -134,9 +137,11 @@ const facts = computed<FileInfo>(() => ({
 const emit = defineEmits<{ menu: [event: MouseEvent]; activate: []; 'preview-error': []; 'filter-person': [id: string] }>();
 const { t, locale } = useI18n();
 
+/** The incoming list names a template by what it is; its picture is asked for as a template. */
+const thumbKind = computed(() => (['board', 'sheet', 'wishlist'].includes(props.kind) ? 'interactive-template' : props.kind));
 const variant = computed(() => {
   if (props.kind === 'folder' || props.kind === 'space') return 'folder';
-  return props.thumbId && isThumbnailKind(props.kind) ? 'document' : 'file';
+  return props.thumbId && isThumbnailKind(thumbKind.value) ? 'document' : 'file';
 });
 const variantClass = computed(() => (variant.value === 'document'
   ? 'html-doc-card'
@@ -145,7 +150,7 @@ const media = computed(() => {
   if (props.kind !== 'file') return undefined;
   const file = { name: props.title, mime: props.mime };
   if (isVideoFile(file)) return 'video' as const;
-  if (isPictureFile(file) || props.mime?.startsWith('image/')) return 'picture' as const;
+  if (isPictureFile(file)) return 'picture' as const;
   return undefined;
 });
 /** A photo or a video covers the whole tile; any other picture is a page. */

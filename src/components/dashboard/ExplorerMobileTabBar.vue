@@ -2,6 +2,7 @@
   <nav
     class="explorer-mobile-tabbar mobile-tabbar"
     :aria-label="t('dashboardSections')"
+    :style="{ '--tab-i': tabs.findIndex((tab) => tab.id === activeActivity) }"
     data-mobile-tabbar
   >
     <button

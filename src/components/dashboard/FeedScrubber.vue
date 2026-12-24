@@ -30,6 +30,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import PhotosScrubber, { type ScrubGroup } from '../photos/PhotosScrubber.vue';
 import { useI18n } from '../../composables/useI18n';
+import { findFeedScroller } from '../../dashboard/feed-scroller';
 import { COARSE_POINTER, useMediaQuery } from '../../composables/layoutMedia';
 
 const props = withDefaults(
@@ -79,13 +80,6 @@ const scrubGroups = computed<ScrubGroup[]>(() => {
     return { ...g, short };
   });
 });
-
-function findScroller(from: HTMLElement): HTMLElement {
-  for (let el = from.parentElement; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
-    if (/(auto|scroll|overlay)/.test(getComputedStyle(el).overflowY)) return el;
-  }
-  return (document.scrollingElement ?? document.documentElement) as HTMLElement;
-}
 
 const isPage = () => scroller === document.scrollingElement || scroller === document.documentElement;
 const viewTop = () => (isPage() ? 0 : scroller!.getBoundingClientRect().top);
@@ -213,7 +207,7 @@ function attach(): void {
   detach();
   const root = props.root;
   if (!root) return;
-  scroller = findScroller(root);
+  scroller = findFeedScroller(root);
   listenTarget = isPage() ? window : scroller;
   listenTarget.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('resize', scheduleMeasure);

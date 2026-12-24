@@ -459,7 +459,6 @@ import {
   Gift,
   Globe,
   Image as ImageIcon,
-  Images,
   Info,
   LayoutGrid,
   Link2,
@@ -470,6 +469,7 @@ import {
   Video,
   X,
 } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import UiModal from '../ui/UiModal.vue';
 import { formatFileSize } from '../../api/drive';
 import {
@@ -579,7 +579,7 @@ function iconFor(item: OutgoingShareItemDto) {
     case 'html-document': return Code;
     case 'canvas':
     case 'interactive-template': return LayoutGrid;
-    case 'space': return Images;
+    case 'space': return SpaceIcon;
     case 'yandex_ref': return Cloud;
     default: return File;
   }

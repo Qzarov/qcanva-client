@@ -308,6 +308,11 @@ export function buildAlbumPath(
   return `/spaces/${tail.map((seg) => encodeURIComponent(seg)).join('/')}`;
 }
 
+/** An open Space of «Медиа» is a page of its own: `/media/spaces/<name>`. */
+export function buildMediaPath(spaceId?: string | null, albums: readonly HierarchicalAlbumNode[] = []): string {
+  return spaceId ? `/media${buildAlbumPath(spaceId, albums)}` : '/media';
+}
+
 export function buildExplorerPath(
   section: DashboardSection,
   ctx: ExplorerUrlContext = {},
@@ -369,7 +374,8 @@ export function parseExplorerPath(rawPathname: string): ParsedExplorerLocation |
     return { namespace: 'home', segments: [], isMarkdownFile: false };
   }
   if (head === 'media') {
-    return { namespace: 'media', segments: [], isMarkdownFile: false };
+    const albumKey = rawSegments[1] === 'spaces' && rawSegments[2] ? safeDecodeSegment(rawSegments[2]) : undefined;
+    return { namespace: 'media', ...(albumKey ? { albumKey } : {}), segments: [], isMarkdownFile: false };
   }
   if (head === 'trash') {
     return { namespace: 'trash', segments: [], isMarkdownFile: false };

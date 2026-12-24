@@ -373,11 +373,11 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     expect(wrapper.find('[data-headroom-space-menu]').exists()).toBe(false);
     expect(wrapper.find('[data-headroom-space-actions]').exists()).toBe(false);
     expect(wrapper.find('[data-space-menu]').exists()).toBe(false);
-    expect(wrapper.get('[data-space-info-members]').text()).toContain('1');
+    expect(wrapper.get('[data-space-info-members-count]').text()).toContain('1');
     expect(wrapper.find('[data-headroom-space-share]').exists()).toBe(false);
 
     // Click pill -> opens UnifiedSharePanel, and inviting a member refreshes pill cleanly to Участников: 2 (never "12")
-    await wrapper.get('[data-space-info-members]').trigger('click');
+    await wrapper.get('[data-space-info-invite]').trigger('click');
     await flushPromises();
     expect(document.querySelector('[data-testid="unified-share-panel"]')).toBeTruthy();
     const withOlga: Awaited<ReturnType<typeof spacesApi.get>> = {
@@ -403,7 +403,7 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     });
     await flushPromises();
     await nextTick();
-    expect(wrapper.get('[data-space-info-members]').text()).toContain('2');
+    expect(wrapper.get('[data-space-info-members-count]').text()).toContain('2');
     (wrapper.vm as any).onCloseUnifiedShare();
     await nextTick();
 
@@ -420,11 +420,13 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     await flushPromises();
     await nextTick();
 
-    expect(wrapper.get('[data-space-info-members]').text()).toContain('3');
+    expect(wrapper.get('[data-space-info-members-count]').text()).toContain('3');
     expect(wrapper.find('[data-headroom-space-menu]').exists()).toBe(false);
-    await wrapper.get('[data-space-info-members]').trigger('click');
+    // Not the owner: no inviting, a person opens their own small menu.
+    expect(wrapper.find('[data-space-info-invite]').exists()).toBe(false);
+    await wrapper.get('[data-space-person]').trigger('click');
     await flushPromises();
-    expect(document.querySelector('[data-testid="unified-share-panel"]')).toBeTruthy();
+    expect(document.querySelector('[data-space-person-menu]')).toBeTruthy();
   });
 
   it('shows owner vs member actions in Album ПКМ context menu (no Download/Move/AddToAlbum)', async () => {

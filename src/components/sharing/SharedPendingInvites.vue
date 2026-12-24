@@ -282,6 +282,7 @@ import { formatFileSize } from '../../api/drive';
 import { sharedMountsApi, type IncomingShareItem } from '../../api/sharedMounts';
 import { spacesApi } from '../../api/spaces';
 import { COARSE_POINTER, LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
+import { offerContact } from '../../composables/contactOffer';
 import { useI18n } from '../../composables/useI18n';
 import { feedTypeOf, type SharedBadgeKey } from '../../composables/useSharedView';
 import { useSpaces } from '../../composables/useSpaces';
@@ -482,6 +483,7 @@ async function accept(item: IncomingShareItem, albumIds: string[] = []) {
     emit('accepted', item, albumIds);
     notifyIncomingMutated();
     toast.show(t('sharedPendingAccepted'), 'success', 2800, { key: 'pending-accept' });
+    void offerContact(item.owner, 'pending-accept');
   } catch {
     toast.show(t('sharedPendingActionFailed'), 'error', 3500, { key: 'pending-error' });
   } finally {

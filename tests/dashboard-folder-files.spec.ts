@@ -83,18 +83,11 @@ test.describe('a folder\'s files', () => {
       expect(Math.abs(thumb.height - card.height)).toBeLessThan(card.height * 0.05);
     }
     await expect.poll(() => page.locator('[data-folder-file="f-sea"] img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(2);
-    // A picture or video without its picture keeps the tile: its extension in a loop, a line figure.
-    for (const [id, ext] of [['f-huge', 'png'], ['f-clip', 'mp4']] as const) {
+    // Every file without its picture is the same page in the colour of its kind, with the extension.
+    for (const [id, ext] of [['f-huge', 'PNG'], ['f-clip', 'MP4'], ['f-pdf', 'PDF'], ['f-zip', 'ZIP']] as const) {
       await expect(page.locator(`[data-folder-file="${id}"] img`)).toHaveCount(0);
-      const placeholder = page.locator(`[data-folder-file="${id}"] [data-file-placeholder]`);
-      await expect(placeholder.locator('[data-file-placeholder-text]')).toHaveText(ext);
-      await expect(placeholder.locator('[data-file-placeholder-figure]')).toBeVisible();
+      await expect(page.locator(`[data-folder-file="${id}"] [data-file-placeholder-text]`)).toHaveText(ext);
     }
-    // A PDF gets a picture too (its first page, from the hub); until then the drawn one.
-    await expect(page.locator('[data-folder-file="f-pdf"] [data-file-placeholder-text]')).toHaveText('pdf');
-    // Anything else: no drawn page, the kind's icon, when and no size.
-    await expect(page.locator('[data-folder-file="f-zip"] [data-file-placeholder]')).toHaveCount(0);
-    await expect(page.locator('[data-folder-file="f-zip"] .q-tile-glyph svg')).toBeVisible();
     expect(new Set(linkRequests)).toEqual(new Set(['f-sea', 'f-cat']));
     const zipMeta = page.locator('[data-folder-file="f-zip"] [data-tile-meta]');
     await expect(zipMeta).not.toContainText('ZIP');

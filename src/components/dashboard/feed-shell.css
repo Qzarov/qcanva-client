@@ -1,23 +1,21 @@
-/* Shared by «Опубликованные» and «Доступные мне»: group heads and the scrubber row. */
+/* Shared by «Spaces» and «Доступные мне»: group heads and the scrubber row.
+   The head stays with its tiles; over a scrolled feed the curtain (FeedCurtain.vue) says its name. */
 .feed-shell-body { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .feed-shell-main { flex: 1 1 auto; min-width: 0; }
 .feed-group-head {
-  position: sticky;
-  top: var(--feed-sticky-top, 0px);
-  transition: top 200ms cubic-bezier(0.23, 1, 0.32, 1);
-  z-index: var(--z-sticky-sidebar, 20);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
+  gap: 0 10px;
   min-width: 0;
+  min-height: 44px;
   margin-bottom: 8px;
-  padding: 6px 10px;
-  border-radius: var(--radius-md, 12px);
-  background: color-mix(in srgb, var(--ui-page) 82%, transparent);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  box-sizing: border-box;
+  padding: 0 10px;
 }
-@media (prefers-reduced-motion: reduce) {
-  .feed-group-head { transition: none; }
+/* The first head stands beside the sort pill. */
+:first-child > .feed-group-head { padding-right: 290px; }
+@media (max-width: 640px) {
+  /* The sort has a line of its own here: the head needs its whole width. */
+  :first-child > .feed-group-head { padding-right: 10px; }
 }

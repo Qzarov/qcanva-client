@@ -157,7 +157,42 @@ onMounted(() => {
   }, AMBIENT_SNOW_DEFER_MS);
 });
 
+/**
+ * The parent removes the sheet at once (`v-if`), so its picture slides away in its place. Not after
+ * a drag: the finger has already taken the sheet down.
+ */
+function slideAway(): void {
+  const el = root.value;
+  const sheet = dialogEl.value;
+  if (!el || !sheet || !isMobileSheet.value || sheetDrag.isActive.value || typeof sheet.animate !== 'function') return;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const box = sheet.getBoundingClientRect();
+  if (box.height < 1 || box.top >= window.innerHeight - 8) return;
+  const ghost = el.cloneNode(true) as HTMLElement;
+  for (const node of [ghost, ...ghost.querySelectorAll('*')]) {
+    for (const { name } of [...node.attributes]) if (name === 'id' || (name.startsWith('data-') && !name.startsWith('data-v-'))) node.removeAttribute(name);
+  }
+  ghost.inert = true;
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.classList.remove('is-sheet-entering');
+  ghost.style.pointerEvents = 'none';
+  const copy = ghost.querySelector<HTMLElement>('.ui-modal');
+  if (!copy) return;
+  copy.classList.remove('is-sheet-entering');
+  copy.removeAttribute('role');
+  copy.removeAttribute('aria-modal');
+  document.body.append(ghost);
+  const body = copy.querySelector('.ui-modal-body');
+  if (body && bodyEl.value) body.scrollTop = bodyEl.value.scrollTop;
+  const timing = { duration: 300, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' } as const;
+  ghost.animate([{ opacity: 1 }, { opacity: 0 }], { ...timing, easing: 'ease' });
+  const run = copy.animate([{ transform: 'translate3d(0, 0, 0)' }, { transform: 'translate3d(0, 100%, 0)' }], timing);
+  const done = () => ghost.remove();
+  run.finished.then(done, done);
+}
+
 onBeforeUnmount(() => {
+  slideAway();
   clearAmbientSnowTimer();
   markUiTransition(300);
 });
@@ -333,7 +368,7 @@ defineExpose({ root, dialogEl, bodyEl });
     padding: 0;
   }
   .ui-modal-backdrop.is-sheet-entering {
-    animation: ui-modal-backdrop-fade 200ms cubic-bezier(0.32, 0.72, 0, 1);
+    animation: ui-modal-backdrop-fade 300ms ease;
   }
   .ui-modal {
     width: 100%;
@@ -350,7 +385,7 @@ defineExpose({ root, dialogEl, bodyEl });
     backface-visibility: hidden;
   }
   .ui-modal.is-sheet-entering {
-    animation: ui-modal-sheet-enter 280ms cubic-bezier(0.32, 0.72, 0, 1);
+    animation: ui-modal-sheet-enter var(--sheet-in);
   }
   .ui-modal-body {
     padding: 8px 16px max(18px, env(safe-area-inset-bottom, 0px));

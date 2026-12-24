@@ -56,7 +56,7 @@
             data-viewer-album
             @click.stop="toggleAlbumMenu"
           >
-            <FolderPlus :size="19" aria-hidden="true" />
+            <SpaceIcon :size="19" />
           </button>
           <Transition name="mv-pop">
             <div
@@ -212,7 +212,8 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { Check, ChevronLeft, ChevronRight, Download, FolderPlus, Plus, Share2, X } from '@lucide/vue';
+import { Check, ChevronLeft, ChevronRight, Download, Plus, Share2, X } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import { driveApi, formatFileSize, resolveDownloadUrl, withInlineParam } from '../../api/drive';
 import { getLocalPreview, isBrowserDecodableImage } from '../../composables/useLocalImagePreviewCache';
 import { isPhotosMock, type Album } from '../../api/photos';

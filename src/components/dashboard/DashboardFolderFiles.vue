@@ -39,18 +39,15 @@
         <span v-if="previews[file.id]" class="resource-thumb resource-thumb-loaded">
           <img :src="previews[file.id]" alt="" draggable="false" decoding="async" data-tile-preview data-folder-file-preview @error="dropPreview(file)" />
         </span>
-        <FormatPreview v-else-if="formatPreviews && !withPicture(file)" :name="file.name" />
-        <FilePlaceholder v-else-if="formatPreviews || withPicture(file)" :name="file.name" :kind="isVideo(file) ? 'video' : isImage(file) ? 'picture' : 'file'" />
+        <FormatPreview v-else :name="file.name" />
       </template>
       <template #glyph>
-        <ResourceIcon v-if="isMarkdown(file)" kind="text-document" :size="34" />
-        <FileIcon v-else :size="34" />
+        <FileTypeIcon :name="file.name" :size="26" />
       </template>
       <template #icon>
         <Video v-if="isVideo(file)" :size="15" />
         <ImageIcon v-else-if="isImage(file)" :size="15" />
-        <ResourceIcon v-else-if="isMarkdown(file)" kind="text-document" :size="15" />
-        <FileIcon v-else :size="15" />
+        <FileTypeIcon v-else :name="file.name" />
       </template>
       <template #name>
         <span class="q-tile-text" :title="file.name">{{ displayFileName(file.name) }}</span>
@@ -103,7 +100,7 @@
 
 <script setup lang="ts">
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { Download, Eye, File as FileIcon, Folder, Image as ImageIcon, Video } from '@lucide/vue';
+import { Download, Eye, Folder, Image as ImageIcon, Video } from '@lucide/vue';
 import {
   driveApi,
   downloadDriveFile,
@@ -115,8 +112,7 @@ import { invalidateRenditionToken, renditionUrl } from '../../api/photos';
 import { displayFileName, isMarkdownFile, isPictureFile, isVideoFile, hasCardPicture } from '../../dashboard/thumb-kinds';
 import { alertDialog } from '../../composables/appDialog';
 import { vFileInfo } from '../../directives/fileInfo';
-import ResourceIcon from '../ResourceIcon.vue';
-import FilePlaceholder from './FilePlaceholder.vue';
+import FileTypeIcon from './FileTypeIcon.vue';
 import FormatPreview from './FormatPreview.vue';
 import TileBody from './TileBody.vue';
 import { fileInfo } from '../../dashboard/file-info';

@@ -1,9 +1,11 @@
 <script lang="ts">
 // The template resolver can swap to a second loading view during one Vue patch.
 let handoffTime: number | undefined
+/** The screen that is fading out; a new one takes its place at once. */
+let leaving: Element | null = null
 
 function elapsed(root: Element | null) {
-  const time = root?.querySelector('.startup-whole')?.getAnimations?.()[0]?.currentTime
+  const time = root?.querySelector('.startup-mark')?.getAnimations?.()[0]?.currentTime
   return typeof time === 'number' ? time : undefined
 }
 </script>
@@ -14,6 +16,8 @@ import { useI18n } from '../composables/useI18n'
 
 const { t } = useI18n()
 const screen = ref<HTMLElement | null>(null)
+/** Continues a mark already on screen: no fade in, or it would blink. */
+const continued = ref(Boolean(document.getElementById('q-startup')) || handoffTime !== undefined || leaving !== null)
 
 onMounted(() => {
   // On a direct link, continue the frame painted before Vue started.
@@ -22,16 +26,26 @@ onMounted(() => {
   if (time !== undefined && screen.value) {
     for (const animation of screen.value.getAnimations({ subtree: true })) animation.currentTime = time
   }
-  startup?.remove()
+  // Its logo dissolves over this mark, which turns in step with it.
+  startup?.classList.add('is-ready')
+  if (startup) window.setTimeout(() => startup.remove(), 420)
+  leaving?.remove()
+  leaving = null
 })
 
 onBeforeUnmount(() => {
   handoffTime = elapsed(screen.value)
   queueMicrotask(() => { handoffTime = undefined })
+  leaving = screen.value
 })
+
+function onLeft(el: Element) {
+  if (leaving === el) leaving = null
+}
 </script>
 
 <template>
+  <Transition name="q-loading" :appear="!continued" @after-leave="onLeft">
   <div ref="screen" class="q-loading-screen resource-loader" role="status" :aria-label="t('loadingDots')">
     <div class="startup-mark" aria-hidden="true">
       <img class="startup-left" src="/qcanva-logo.png" alt="" />
@@ -80,6 +94,7 @@ onBeforeUnmount(() => {
       <span class="startup-letters" aria-hidden="true"><span>Q</span><span>S</span><span>p</span><span>a</span><span>c</span><span>e</span></span>
     </span>
   </div>
+  </Transition>
 </template>
 
 <style>
@@ -202,6 +217,11 @@ onBeforeUnmount(() => {
   filter: var(--loader-img-filter);
   transition: filter 240ms ease;
 }
+
+/* A quick load never shows the mark: it waits, then comes up softly, and dissolves into the page. */
+.q-loading-screen.resource-loader.q-loading-enter-active { transition: opacity 260ms cubic-bezier(0.23, 1, 0.32, 1) 140ms; }
+.q-loading-screen.resource-loader.q-loading-leave-active { transition: opacity 380ms cubic-bezier(0.4, 0, 0.2, 1); }
+.q-loading-screen.resource-loader:is(.q-loading-enter-from, .q-loading-leave-to) { opacity: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   .resource-loader,

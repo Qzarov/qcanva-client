@@ -99,18 +99,27 @@
         </template>
       </nav>
 
-      <div v-if="props.hierarchical && space" class="space-toolbar" data-space-toolbar>
+      <FeedCurtain
+        v-if="props.hierarchical && space && (!(showTree && isTableView) || treeGroups.length)"
+        :row="!(showTree && isTableView)"
+        :class="{ 'is-table': showTree && isTableView }"
+        :root="(showTree ? treeRoot : feedRoot) ?? null"
+        :groups="showTree ? treeGroups : curtainGroups"
+        data-space-toolbar
+      >
         <PrioritySortBar
+          v-if="!(showTree && isTableView)"
           :keys="sortKeys"
           :sort="feedView.state.sort"
           :dirs="sortDirs"
           :default-label="t('sharedSortDefault')"
+          :pill-prefix="t('photosSortPill')"
           force-visible
           @update:sort="feedView.setSort"
           @toggle-dir="feedView.toggleDir"
           @reset="feedView.resetSort"
         />
-      </div>
+      </FeedCurtain>
 
       <div v-if="activeFilterChips.length" class="space-active-filters" role="group" :aria-label="t('filters')" data-space-active-filters>
         <button
@@ -137,7 +146,7 @@
       </div>
       <div v-else-if="!space || (folderLoading && !visibleFolders.length && !shown.length)" class="dash-empty">{{ t('driveLoading') }}</div>
       <template v-else>
-      <div v-if="showTree" class="space-tree" data-space-tree>
+      <div v-if="showTree" ref="treeRoot" class="space-tree" data-space-tree>
         <div v-if="treeError" class="dash-empty" role="alert" data-space-tree-error>
           {{ treeError }}
           <button type="button" class="dash-empty-reset" @click="treeRevision += 1">{{ t('retry') }}</button>
@@ -145,7 +154,8 @@
         <div v-else-if="treeLoading && !treeViewNodes.length" class="dash-empty">{{ t('driveLoading') }}</div>
         <FeedTreeView
           v-else-if="isTableView"
-          :compare="nodeCompare"
+          :columns="treeColumns"
+          :cell-of="treeCellOf"
           :nodes="treeViewNodes"
           :selected-keys="effectiveSelectedKeys"
           :preview-of="previewOfNode"
@@ -155,6 +165,7 @@
           @update:selected-keys="onTableSelection"
           @node-contextmenu="onNodeContextMenu"
           @children-loaded="onNodesLoaded"
+          @groups="treeGroups = $event"
         />
         <FeedTreeTiles
           v-else
@@ -165,12 +176,15 @@
           :compare="nodeCompare"
           :root-label="space.name"
           :tile-of="tileOfNode"
+          :grouper="nodeGrouper"
           :empty-text="narrowed ? t('noFilterMatches') : t('noFolderItems')"
           @open="onNodeOpen"
           @update:selected-keys="onTableSelection"
           @node-contextmenu="onNodeContextMenu"
           @children-loaded="onNodesLoaded"
+          @groups="treeGroups = $event"
         />
+        <FeedScrubber v-if="treeGroups.length > 1" :groups="treeScrubberGroups" :kind="treeGroupKind" :root="treeRoot" />
       </div>
       <div v-else ref="feedRoot" class="space-feed-root">
         <div v-if="!visibleFolders.length && !shown.length && autoLoading" class="dash-empty">{{ t('driveLoading') }}</div>
@@ -251,11 +265,9 @@
 
           <div v-if="shown.length" class="space-feed-groups" data-space-feed>
           <section v-for="group in renderGroups" :key="group.key" class="space-feed-group" :data-feed-group="grouped ? group.key : undefined">
-          <h3 v-if="group.title" class="space-group-head">
-            <span class="space-group-pill">
-              <span class="space-group-title">{{ group.title }}</span>
-              <span class="space-group-count">{{ group.items.length }}</span>
-            </span>
+          <h3 v-if="group.title" class="space-group-head feed-group-head">
+            <span class="space-group-title">{{ group.title }}</span>
+            <span class="space-group-count">{{ group.items.length }}</span>
           </h3>
           <div class="dash-grid q-tile-grid">
           <template v-for="item in group.items" :key="item.key">
@@ -329,21 +341,18 @@
                 <template #glyph>
                   <Video v-if="isVideo(item)" :size="34" />
                   <ImageIcon v-else-if="isPicture(item)" :size="34" />
-                  <ResourceIcon v-else-if="isMarkdown(item)" kind="text-document" :size="34" />
-                  <FileIcon v-else :size="34" />
+                  <FileTypeIcon v-else :name="item.name" :size="26" />
                 </template>
                 <template #icon>
                   <Video v-if="isVideo(item)" :size="15" />
                   <ImageIcon v-else-if="isPicture(item)" :size="15" />
-                  <ResourceIcon v-else-if="isMarkdown(item)" kind="text-document" :size="15" />
-                  <FileIcon v-else :size="15" />
+                  <FileTypeIcon v-else :name="item.name" />
                 </template>
                 <template #page>
                   <span v-if="previewOf(item)" class="resource-thumb resource-thumb-loaded" aria-hidden="true">
                     <img :src="previewOf(item)!" alt="" draggable="false" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-space-preview @error="onPreviewError(item)" />
                   </span>
-                  <FormatPreview v-else-if="formatPreviews && !withPicture(item)" :name="item.name" />
-                  <FilePlaceholder v-else-if="withPicture(item)" :name="item.name" :kind="isVideo(item) ? 'video' : isPicture(item) ? 'picture' : 'file'" />
+                  <FormatPreview v-else :name="item.name" />
                 </template>
                 <template #name><span class="q-tile-text card-title-text folder-file-name" :title="item.name">{{ displayFileName(item.name) }}</span></template>
                 <template #meta><span class="space-tile-meta">{{ objectMeta(item) }}</span></template>
@@ -382,8 +391,8 @@
           data-space-add-menu
           @click.stop
         >
-          <button class="card-menu-item" data-space-add-qspace @click="openQspaceDialog">{{ t('spaceAddQspaceFolder') }}</button>
-          <button v-if="yandexConnected" class="card-menu-item" data-space-add-yandex @click="openYandexPicker">{{ t('spaceAddYandexFolder') }}</button>
+          <button type="button" class="card-menu-item space-add-item" data-space-add-qspace @click="openQspaceDialog"><HardDrive :size="16" aria-hidden="true" />{{ t('spaceAddQspaceFolder') }}</button>
+          <button v-if="yandexConnected" type="button" class="card-menu-item space-add-item" data-space-add-yandex @click="openYandexPicker"><Cloud :size="16" aria-hidden="true" />{{ t('spaceAddYandexFolder') }}</button>
         </div>
       </Transition>
     </Teleport>
@@ -432,7 +441,6 @@
       @close="propertiesFile = null"
     />
 
-    <SpaceAddDialog v-if="addDialogOpen" @pick="pickSource" @close="addDialogOpen = false" />
     <UnifiedSharePanel
       v-if="membersOpen && (shareDialogSpace ?? space)"
       :open="membersOpen"
@@ -470,12 +478,11 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
-import { ArrowDownAZ, CalendarDays, ChevronRight, File as FileIcon, Folder, HardDrive, Image as ImageIcon, Plus, Shapes, UserPlus, UserRound, Users, Video, X } from '@lucide/vue';
+import { ArrowDownAZ, CalendarDays, ChevronRight, Cloud, Folder, HardDrive, Image as ImageIcon, Plus, Shapes, UserPlus, UserRound, Users, Video, X } from '@lucide/vue';
 import { textDocuments } from '../../api/client';
 import { spacesApi, type SpaceDetails, type SpaceFeedItem, type SpaceFeedType, type SpaceSource } from '../../api/spaces';
 import SpaceFilterDialog from './SpaceFilterDialog.vue';
 
-import { LAYOUT, matchesMedia } from '../../composables/layoutMedia';
 import { downloadDriveFile, driveApi, getFileExtension, resolveDownloadUrl, withInlineParam } from '../../api/drive';
 import { invalidateRenditionToken, renditionUrl } from '../../api/photos';
 import { downloadYandexLink, yandexParentPath } from '../../api/yandexDisk';
@@ -483,13 +490,14 @@ import { confirmDialog, promptDialog } from '../../composables/appDialog';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload } from '../../composables/useExplorerGroupDnd';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
+import { LAYOUT, matchesMedia } from '../../composables/layoutMedia';
 import { useFolderCovers } from '../../composables/useFolderCovers';
 import { allFolderItems, allSpaceItems, mapDriveItemToSpaceFeedItem, useFeedTree, type FeedTreeRaw } from '../../composables/useFeedTree';
 import { useFileAccent, useRecordFileOpen } from '../../composables/useFileFrequency';
 import { useI18n } from '../../composables/useI18n';
 import {
   compareSpaceFeed,
-  groupSpaceFeed,
+  groupSpaceFeed, spaceFeedLabels,
   sortSpaceFeed,
   SPACE_FEED_DIRECT,
   SPACE_FEED_SORT_KEYS,
@@ -505,7 +513,7 @@ import { useTouchDragSelect } from '../../composables/useTouchDragSelect';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import { vFileInfo } from '../../directives/fileInfo';
 import { safeFileName } from '../../dashboard/archive';
-import type { FeedTreeNode } from '../../dashboard/feed-tree';
+import { groupNodesAs, type FeedTreeNode, type NodeGrouper, type NodeGroupSummary } from '../../dashboard/feed-tree';
 import { joinFacts, shortDate, objectsCount } from '../../dashboard/tile-meta';
 import { fileInfo, formatFileDateTime } from '../../dashboard/file-info';
 import { matchesSelectedTags } from '../../dashboard/resource-filters';
@@ -515,8 +523,8 @@ import { selectRange, toggleSelection } from '../../dashboard/selection';
 import { displayFileName, hasCardPicture, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
 import { downloadMarkdownBlob, fetchMarkdownTextFromUrl } from '../../documents/markdown-viewer';
 import type { MarkdownViewerItem } from '../../composables/useMarkdownFileSource';
-import ResourceIcon from '../ResourceIcon.vue';
 import PrioritySortBar from '../explorer/PrioritySortBar.vue';
+import FeedCurtain from './FeedCurtain.vue';
 import FeedScrubber from './FeedScrubber.vue';
 import FeedTreeTiles, { type NodeTile } from './FeedTreeTiles.vue';
 import FeedTreeView from './FeedTreeView.vue';
@@ -527,11 +535,10 @@ import UnifiedSharePanel, { type UnifiedShareCloseSummary } from '../UnifiedShar
 import DashboardViewToggle from './DashboardViewToggle.vue';
 import ExplorerContextMenu, { type ExplorerContextMenuItem } from './ExplorerContextMenu.vue';
 import ExplorerTableView, { type ExplorerExternalSortMode, type ExplorerSortCol, type ExplorerSortDir, type ExplorerTableGroup, type ExplorerTableRow } from './ExplorerTableView.vue';
-import FilePlaceholder from './FilePlaceholder.vue';
+import FileTypeIcon from './FileTypeIcon.vue';
 import FormatPreview from './FormatPreview.vue';
 import ResourceThumb from './ResourceThumb.vue';
 import TileBody from './TileBody.vue';
-import SpaceAddDialog from './SpaceAddDialog.vue';
 import SpaceFolderDialog from './SpaceFolderDialog.vue';
 import YandexFolderPicker from './YandexFolderPicker.vue';
 import type { MediaViewerItem } from './DashboardMediaViewer.vue';
@@ -959,24 +966,13 @@ const personNames = computed(() => {
   return names;
 });
 
-const typeLabels = computed(() => ({
-  canva: t('spovTypeCanva'), document: t('spovTypeDocument'), book: t('spovTypeBook'), image: t('spovTypeImage'),
-  video: t('spovTypeVideo'), audio: t('spovTypeAudio'), other: t('spovTypeOther'),
-}));
+const typeLabels = computed(() => spaceFeedLabels(t).types);
 
 const feedContext = computed<SpaceFeedContext>(() => ({
   locale: locale.value === 'ru' ? 'ru' : 'en',
   sourceName: (id) => sourceById.value.get(id)?.title ?? null,
   personName: (id) => personNames.value.get(id) ?? null,
-  labels: {
-    week: t('sharedDateWeek'),
-    noDate: t('spaceFeedNoDate'),
-    direct: t('spaceFeedDirect'),
-    unknownPerson: t('spaceFeedUnknownPerson'),
-    noSize: t('spaceFeedNoSize'),
-    sizes: { small: t('spaceFeedSizeSmall'), medium: t('spaceFeedSizeMedium'), large: t('spaceFeedSizeLarge'), huge: t('spaceFeedSizeHuge') },
-    types: typeLabels.value,
-  },
+  labels: spaceFeedLabels(t),
 }));
 
 const feedGroups = computed(() => (grouped.value ? groupSpaceFeed(matching.value, feedView.state, feedContext.value) : []));
@@ -987,6 +983,7 @@ const shown = computed(() => {
 });
 const renderGroups = computed(() => (grouped.value ? feedGroups.value : [{ key: 'all', title: '', items: shown.value }]));
 const scrubberGroups = computed(() => feedGroups.value.map((group) => ({ key: group.key, label: group.title, count: group.items.length })));
+const curtainGroups = computed(() => feedGroups.value.map((group) => ({ key: group.key, title: group.title, count: group.items.length })));
 
 const sortKeys = computed(() => {
   const defs = {
@@ -1141,6 +1138,8 @@ function adoptNodes(nodes: FeedTreeNode<FeedTreeRaw>[]): FeedTreeNode<FeedTreeRa
   return nodes.map((node) => ({
     ...node,
     selectKey: node.raw?.item?.key ?? folderEntryOfNode(node)?.key ?? node.selectKey,
+    // An attached folder never synced is dated as its tile in the feed is.
+    updatedAt: node.updatedAt ?? folderEntryOfNode(node)?.updatedAt ?? null,
     children: node.children ? adoptNodes(node.children) : undefined,
     loadChildren: node.loadChildren ? () => node.loadChildren!().then(adoptNodes) : undefined,
   }));
@@ -1173,7 +1172,7 @@ const matchNodes = computed<FeedTreeNode<FeedTreeRaw>[]>(() => {
       isBranch: true,
       count: children.length,
       children,
-      raw: source.kind === 'yandex' ? { yandexSourceId: source.id, yandexSubpath: '' } : { folderId: source.folderId ?? undefined },
+      raw: source.kind === 'yandex' ? { yandexSourceId: source.id, yandexSubpath: '' } : { folderId: source.folderId ?? undefined, sourceId: source.id },
     });
   }
   return [...branches, ...shown.value.filter((item) => !item.sourceId || !rootSourceIds.value.has(item.sourceId)).map(leafOfItem)];
@@ -1214,6 +1213,17 @@ const actionFolders = computed(() => {
   if (!showTree.value) return visibleFolders.value;
   return [...new Map([...rootSourceFolders.value.map((f) => [f.key, f] as const), ...treeFolders.value]).values()];
 });
+
+const treeColumns = computed(() => [
+  { key: 'addedBy', label: t('spaceAddedBy') },
+  { key: 'source', label: t('explorerColSource') },
+]);
+function treeCellOf(node: FeedTreeNode, key: string): string {
+  const raw = node.raw as FeedTreeRaw | undefined;
+  const folder = raw?.item ? null : folderEntryOfNode(node);
+  if (key === 'addedBy') return (raw?.item ? raw.item.addedBy.name || personNames.value.get(raw.item.addedBy.id) : (folder?.source ?? sourceOfNode(node))?.addedBy.name) ?? '';
+  return t(raw?.item?.origin === 'yandex' || raw?.yandexSourceId ? 'yandexDisk' : 'qSpace');
+}
 
 const previewOfNode = (node: FeedTreeNode): string | null => {
   const item = (node.raw as FeedTreeRaw | undefined)?.item;
@@ -1463,6 +1473,34 @@ const folderMeta = (folder: SpaceFolderEntry) => joinFacts(
   shortDate(folder.updatedAt, locale.value),
 );
 const objectMeta = (item: SpaceFeedItem) => joinFacts(item.addedBy.name, shortDate(item.updatedAt, locale.value));
+const treeRoot = ref<HTMLElement | null>(null);
+const treeGroups = ref<NodeGroupSummary[]>([]);
+const treeScrubberGroups = computed(() => treeGroups.value.map((group) => ({ key: group.key, label: group.title, count: group.count })));
+const treeGroupKind = computed(() => (!isTableView.value && feedView.state.sort[0] === 'date' ? 'date' : 'other'));
+/** A folder as the feed's grouping sees it: what is not known about it stays empty. */
+function entryOfNode(node: FeedTreeNode): SpaceFeedItem {
+  const raw = node.raw as FeedTreeRaw | undefined;
+  if (raw?.item) return raw.item;
+  const by = sourceOfNode(node)?.addedBy;
+  return {
+    key: node.key, name: node.name, kind: node.kind, mime: null, mediaType: null, size: null, updatedAt: node.updatedAt ?? null,
+    sourceId: sourceOfNode(node)?.id ?? null, addedBy: by ?? { id: '', name: null },
+  } as SpaceFeedItem;
+}
+/** The attached folder a folder of the tree is, or lies in. */
+function sourceOfNode(node: FeedTreeNode): SpaceSource | undefined {
+  const raw = node.raw as FeedTreeRaw | undefined;
+  const id = raw?.yandexSourceId ?? raw?.sourceId;
+  return id ? sourceById.value.get(id) : undefined;
+}
+/** «Папки» as tiles group a level, folders and files alike, exactly as the feed does. */
+const nodeGrouper = computed<NodeGrouper>(() => {
+  const view = { sort: [...feedView.state.sort], dirs: { ...feedView.state.dirs } };
+  const context = feedContext.value;
+  return (nodes) => (view.sort.length
+    ? groupNodesAs(nodes, nodes.map(entryOfNode), (items) => groupSpaceFeed(items, view, context))
+    : null);
+});
 function tileOfNode(node: FeedTreeNode): NodeTile {
   const item = (node.raw as FeedTreeRaw | undefined)?.item;
   return item ? { parts: [{ key: 'meta', text: objectMeta(item) }] } : {};
@@ -2727,44 +2765,31 @@ async function download(item: SpaceFeedItem, asOpen = false) {
 // ----- the space's menus
 const closeMenu = (event: MouseEvent) => {
   const target = event.target as HTMLElement | null;
-  if (!target?.closest('.folder-manager-menu, [data-space-add-menu], .card-menu, .card-manage')) menu.value = '';
+  if (!target?.closest('.folder-manager-menu, [data-space-add-menu], [data-space-info-add], [data-space-top-add], [data-space-empty], .card-menu, .card-manage')) menu.value = '';
 };
 const addMenuStyle = ref<Record<string, string>>({});
 const teleportReady = ref(false);
-const addDialogOpen = ref(false);
 
 function startAdd(event?: Event) {
   if (!canAdd.value) return;
-  if (!yandexConnected.value) {
-    openQspaceDialog();
-    return;
-  }
-  const phone = matchesMedia(LAYOUT.dashboardPhone);
-  if (!phone) {
-    menu.value = '';
-    addDialogOpen.value = true;
-    return;
-  }
   if (menu.value === 'add') {
     menu.value = '';
     return;
   }
   const anchor = (event?.currentTarget ?? event?.target) as HTMLElement | null | undefined;
   const rect = anchor?.getBoundingClientRect();
-  addMenuStyle.value = rect && !phone
+  // On a phone it is the sheet at the bottom, whatever opened it.
+  addMenuStyle.value = rect && !matchesMedia(LAYOUT.dashboardPhone)
     ? {
+      width: '248px',
       position: 'fixed',
       top: `${Math.round(rect.bottom + 8)}px`,
-      left: `${Math.round(Math.max(12, Math.min(rect.left, window.innerWidth - 240)))}px`,
+      left: `${Math.round(Math.max(12, Math.min(rect.right - 248, window.innerWidth - 260)))}px`,
       right: 'auto',
+      bottom: 'auto',
     }
     : {};
   menu.value = 'add';
-}
-function pickSource(source: 'qspace' | 'yandex') {
-  addDialogOpen.value = false;
-  if (source === 'yandex') openYandexPicker();
-  else openQspaceDialog();
 }
 function openQspaceDialog() {
   menu.value = '';
@@ -2828,7 +2853,7 @@ registerModalBack(() => filterMenuOpen.value, () => { filterMenuOpen.value = fal
 registerModalBack(() => yandexOpen.value, () => { yandexOpen.value = false; });
 registerModalBack(() => qspaceOpen.value, () => { qspaceOpen.value = false; });
 registerModalBack(() => membersOpen.value, closeMembersDialog);
-registerModalBack(() => addDialogOpen.value, () => { addDialogOpen.value = false; });
+registerModalBack(() => menu.value === 'add', () => { menu.value = ''; });
 registerModalBack(() => Boolean(propertiesFile.value), () => { propertiesFile.value = null; });
 
 async function addQspace(folderId: string) {
@@ -2931,7 +2956,6 @@ function onWindowKeydown(event: KeyboardEvent): void {
       isTableView.value
       || effectiveSelectedKeys.value.length !== 1
       || ctxMenu.open
-      || addDialogOpen.value
       || membersOpen.value
       || qspaceOpen.value
       || yandexOpen.value
@@ -2961,7 +2985,6 @@ function onWindowKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return;
   if (
     ctxMenu.open
-    || addDialogOpen.value
     || membersOpen.value
     || qspaceOpen.value
     || yandexOpen.value
@@ -3068,6 +3091,8 @@ async function removeKeysFromAlbum(keys: readonly string[]): Promise<void> {
 defineExpose({
   reload,
   startAdd,
+  /** Leaves only what one person added; the chip above the feed takes it off. */
+  showPerson: (id: string) => { if (!facetSel.addedBy.includes(id)) toggleFacet('addedBy', id); },
   openMembers,
   rename,
   removeSpace,
@@ -3086,19 +3111,17 @@ defineExpose({
 </script>
 
 <style scoped>
+.space-add-menu { box-sizing: border-box; padding: 6px; }
+.space-add-item { display: flex; align-items: center; gap: 10px; font: inherit; font-size: 13px; white-space: nowrap; }
+.space-add-item > svg { flex: none; color: var(--ui-text-secondary); }
+@media (pointer: coarse) {
+  .space-add-item { min-height: 46px; }
+}
 .space-tile-meta {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.space-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px 12px;
-  margin: 12px 0;
 }
 .space-active-filters {
   display: flex;
@@ -3152,31 +3175,23 @@ defineExpose({
   gap: 18px;
 }
 .space-group-head {
-  position: sticky;
-  top: var(--feed-sticky-top, 0px);
-  z-index: var(--z-sticky-sidebar, 20);
-  /* Clears the snow that lies on the tiles below. */
-  margin: 0 0 16px;
-  pointer-events: none;
-}
-.space-group-pill {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 3px 11px;
-  border: 1px solid var(--ui-glass-border, var(--ui-border));
-  border-radius: 999px;
-  background: var(--ui-surface-solid, var(--ui-surface));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: 0 0 8px;
+  padding: 0 10px;
 }
 .space-group-title {
   color: var(--ui-text);
-  font-size: 13px;
+  font-size: 16px;
   font-weight: 700;
 }
 .space-group-count {
   color: var(--ui-text-muted);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 12.5px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
 .space-filter-modal-only :deep(.space-filter-trigger) {
   display: none;

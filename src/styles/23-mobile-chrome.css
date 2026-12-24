@@ -1,0 +1,317 @@
+/* ===== Phone chrome: one plate under the neighbouring round buttons, a smooth search, sheets and
+   drawer, a compact tree. The bottom tab bar is in 19-explorer-redesign.css. ===== */
+:root {
+  /* A sheet or a drawer comes in over ~0.4 s and leaves faster. */
+  --sheet-in: 420ms cubic-bezier(0.32, 0.72, 0, 1);
+  --sheet-out: 300ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* The open Space's buttons are teleported here: the wrappers take no place of their own. */
+.space-top-actions { display: contents; }
+
+/* On a wide screen the group is only markup. */
+.m-capsule { display: contents; }
+
+@media (max-width: 768px) {
+  .m-capsule,
+  .explorer-headroom .explorer-headroom-controls,
+  .dp-top .dp-top-right {
+    display: flex;
+    align-items: center;
+    flex: 0 1 auto;
+    gap: 0;
+    min-width: 0;
+    box-sizing: border-box;
+    height: 44px;
+    border-radius: 999px;
+    /* No backdrop-filter: it would become the frame of the fixed sheets opened from these buttons. */
+    background: var(--ui-glass-tint), var(--ui-glass-btn-bg);
+    box-shadow: inset 0 0 0 1px var(--ui-glass-border);
+  }
+  .m-capsule:not(:has(> *)),
+  .dp-top .dp-top-right:not(:has(> *)) { display: none; }
+  .dp-top > :is(.m-capsule, .dp-top-right):not(#_) { flex: 0 1 auto; }
+  .dp-top > .dp-top-right:not(#_) { margin-left: auto; }
+  /* The search growing over the row must not leave the gallery scrolled aside. */
+  .dashboard-gallery-content { overflow: clip; }
+
+  /* The plate is the button's ground: no circle inside a circle. */
+  .m-capsule .icon-btn:not(#_),
+  .m-capsule .dp-icon-btn:not(#_),
+  .m-capsule .s2-mobile-trigger:not(#_, .has-filters),
+  .explorer-headroom-controls :is(.icon-btn, .dashboard-icon-button, .sib-btn, .feed-layout-toggle, .tabs-button):not(#_, .active, .is-open),
+  .dp-top-right :is(.dp-icon-pill, .pvb-pill):not(#_, .active) {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+  .explorer-headroom .explorer-headroom-controls :is(.icon-btn, .tabs-button):not(#_) { width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 999px; }
+  .explorer-headroom .explorer-headroom-controls .view-seg { display: contents; }
+  .m-capsule > :is(.sb-expand-btn, .mobile-menu-btn) > svg { width: 18px; height: 18px; }
+  /* The bubble between the two plates takes what they leave. */
+  .yandex-top-center { display: flex; flex: 1 1 0; justify-content: center; min-width: 0; height: 44px; }
+  /* One plate, one colour of icons. */
+  .explorer-headroom .explorer-headroom-controls :is(.icon-btn, .dashboard-icon-button):not(#_, #__, .active, .is-open, [aria-pressed='true']) { color: var(--ui-text); }
+
+  /* ----- search: the left plate grows over the whole row, the right one fades under it ----- */
+  .m-capsule {
+    flex-grow: 0;
+    transition: flex-grow 340ms cubic-bezier(0.32, 0.72, 0, 1), box-shadow 200ms ease;
+  }
+  .m-capsule > .s2-wrap:not(#_) { flex: 0 1 auto; min-width: 0; max-width: none; transition: none; }
+  .is-mobile-search-expanded > .m-capsule:not(#_) { flex: 1 1 auto; }
+  .is-mobile-search-expanded > .m-capsule > .s2-wrap:not(#_) { flex: 1 1 0; }
+  .m-capsule > .s2-wrap .s2-box:not(#_) { border-color: transparent; background: transparent; box-shadow: none; }
+  .m-capsule:has(> .s2-wrap.is-mobile-expanded:focus-within) {
+    box-shadow: inset 0 0 0 1px var(--ui-glass-accent-border), 0 0 0 3px color-mix(in srgb, var(--ui-focus) 12%, transparent);
+  }
+  .m-capsule > :is(.sb-expand-btn, .mobile-menu-btn, .dp-album-back-btn):not(#_) {
+    transition: width 340ms cubic-bezier(0.32, 0.72, 0, 1), min-width 340ms cubic-bezier(0.32, 0.72, 0, 1), opacity 160ms ease;
+  }
+  .is-mobile-search-expanded > .m-capsule > :is(.sb-expand-btn, .mobile-menu-btn, .dp-album-back-btn):not(#_) {
+    display: inline-grid;
+    width: 0;
+    min-width: 0;
+    padding: 0;
+    overflow: hidden;
+    border-width: 0;
+    opacity: 0;
+    visibility: hidden;
+  }
+  .explorer-headroom-controls:not(#_),
+  .yandex-top-center:not(#_),
+  .dp-top-right:not(#_),
+  .dp-top-center:not(#_) { transition: opacity 180ms ease, visibility 0s; }
+  /* Out of the row, so the search has where to grow; back in it the moment the search closes. */
+  .is-mobile-search-expanded > :is(.explorer-headroom-controls, .yandex-top-center, .dp-top-right, .dp-top-center):not(#_) {
+    display: flex;
+    position: absolute;
+    right: 8px;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 140ms ease, visibility 0s linear 140ms;
+  }
+  .is-mobile-search-expanded > .dp-top-center:not(#_) { right: 104px; }
+
+  /* ----- the drawer ----- */
+  .dashboard-view:not(.is-drawer-dragging) .dashboard-sidebar.explorer-sidebar:not(#_) {
+    transition: transform var(--sheet-out), visibility 0s linear 300ms;
+  }
+  .dashboard-view:not(.is-drawer-dragging) .dashboard-sidebar.explorer-sidebar:is(.mobile-open, .is-open, .open):not(#_) {
+    transition: transform var(--sheet-in), visibility 0s;
+  }
+  .dashboard-sidebar-backdrop-enter-active { transition: opacity var(--sheet-in); }
+  .dashboard-sidebar-backdrop-leave-active { transition: opacity var(--sheet-out); }
+
+  /* The drawer lies over the bottom bar: no room for it inside. */
+  .dashboard-view.is-android-app .explorer-sidebar .dashboard-sidebar-footer:not(#_) { padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+
+  /* A message stands over the bottom bar. */
+  body:has(.dashboard-view.is-android-app) .toast-container:not(#_) { right: 12px; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); left: 12px; }
+  /* The journal of transfers makes room for the bar in a browser as it does in the app. */
+  body:has(.dashboard-view.is-android-app) .activity-journal:not(#_, .is-expanded) { right: 74px; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+  body:has(.dashboard-view.is-android-app) .activity-journal.is-expanded:not(#_) { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+
+  /* The bottom bar already switches Files and Media. */
+  .dashboard-view.is-android-app .sb-mode-switch-wrap { display: none; }
+
+  /* ----- the tree: a full-height row to press, without the empty field around its arrow ----- */
+  .explorer-sidebar .explorer-unified-tree,
+  .explorer-sidebar .gs-list { gap: 1px; }
+  .explorer-sidebar .tree-row:not(#_),
+  .explorer-sidebar .gs-row:not(#_),
+  .explorer-sidebar .gs-row-wrap:not(#_) {
+    min-height: 40px;
+    gap: 6px;
+    padding-block: 0;
+    font-size: 15px;
+  }
+  .explorer-sidebar .tree-row:not(#_) { padding-inline: calc(4px + var(--depth, 0) * 12px) 4px; }
+  .explorer-sidebar .gs-tree-row:not(#_) { padding-inline: calc(4px + var(--gs-depth, 0) * 12px) 4px; }
+  .explorer-sidebar :is(.tree-twisty, .tree-spacer, .gs-caret-btn, .gs-caret-spacer):not(#_) {
+    position: relative;
+    width: 24px;
+    min-width: 24px;
+    height: 40px;
+    min-height: 40px;
+    margin-right: -2px;
+    border-radius: 8px;
+  }
+  /* The arrow is narrow to look at and 40px to press: the area reaches over the indent. */
+  .explorer-sidebar :is(.tree-twisty, .gs-caret-btn):not(#_)::after {
+    content: '';
+    position: absolute;
+    inset: 0 -4px 0 -12px;
+  }
+  .explorer-sidebar :is(.tree-row-more-btn, .tree-alb-share-btn, .gs-share-btn, .gs-more-btn):not(#_) {
+    width: 36px;
+    min-width: 36px;
+    height: 40px;
+    min-height: 40px;
+  }
+  /* What can be done with a Space is in the top bar of the open one; a long press on the row still works. */
+  .explorer-sidebar :is(.tree-alb-share-btn, .gs-share-btn, .tree-alb-share-btn ~ .tree-row-more-btn):not(#_, #__) { display: none; }
+  .explorer-sidebar .sb-home-btn { min-height: 40px; padding: 0 12px; }
+}
+
+/* ----- one system for the wide top bar: one height, one radius, groups as capsules, one accent ----- */
+@media (min-width: 768.02px) {
+  .explorer-headroom .ws-header { --tb-h: 36px; }
+  .explorer-headroom .explorer-headroom-controls { gap: 8px; }
+  .explorer-headroom .nav-arrows .icon-btn:not(#_),
+  .explorer-headroom .sb-expand-btn:not(#_),
+  .explorer-headroom-controls :is(.icon-btn:not(.view-seg-btn, .feed-layout), .dashboard-icon-button, .tabs-button):not(#_, #__) {
+    width: var(--tb-h);
+    height: var(--tb-h);
+    min-width: var(--tb-h);
+    min-height: var(--tb-h);
+    padding: 0;
+    border-radius: 999px;
+  }
+  .explorer-headroom-controls :is(.dashboard-icon-button, .tabs-button, .feed-layout):not(#_, .active, .is-open) {
+    border: 1px solid var(--ui-glass-border);
+    background: var(--ui-glass-btn-bg);
+    box-shadow: none;
+    color: var(--ui-text);
+  }
+  .explorer-headroom-controls .feed-layout:not(#_) { height: var(--tb-h); min-height: var(--tb-h); border-radius: 999px; padding: 0 14px 0 12px; }
+  .explorer-headroom-controls .view-seg:not(#_) { box-sizing: border-box; height: var(--tb-h); border-radius: 999px; }
+  .explorer-headroom-controls .view-seg-thumb:not(#_) { border-radius: 999px; }
+  .explorer-headroom-controls .view-seg > .view-seg-btn:not(#_) {
+    width: var(--tb-h);
+    min-width: var(--tb-h);
+    height: calc(var(--tb-h) - 4px);
+    min-height: 0;
+    padding: 0;
+    border-radius: 999px;
+  }
+  .explorer-headroom-controls .spaces-top-create:not(#_) { height: var(--tb-h); min-height: var(--tb-h); }
+  .explorer-headroom .s2-box:not(#_) { border-radius: 999px; }
+}
+@media (min-width: 768.02px) and (pointer: coarse) {
+  .explorer-headroom .ws-header { --tb-h: 44px; }
+  .explorer-headroom .ws-header { height: calc(56px + env(safe-area-inset-top, 0px)); }
+}
+
+/* ----- «Мои» on the Spaces page: a switch, lit while only the own Spaces are shown ----- */
+.spaces-top-mine {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px 0 12px;
+  border: 1px solid var(--ui-glass-border);
+  border-radius: 999px;
+  background: var(--ui-glass-btn-bg);
+  color: var(--ui-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease, color 140ms ease;
+}
+.spaces-top-mine:active { transform: scale(0.97); }
+.spaces-top-mine[aria-pressed='true'] {
+  border-color: var(--ui-glass-accent-border);
+  background: var(--ui-glass-accent-tint), var(--ui-glass-accent-bg);
+  color: var(--ui-glass-accent-text);
+}
+.spaces-mine-toggle:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+@media (min-width: 768.02px) and (pointer: coarse) {
+  .spaces-top-mine { height: 44px; }
+}
+/* A narrow window: the labelled buttons become circles of the bar's height. */
+@media (min-width: 768.02px) and (max-width: 899.98px) {
+  .explorer-headroom-controls :is(.spaces-top-mine, .spaces-top-create):not(#_) { justify-content: center; width: 36px; padding: 0; }
+  .explorer-headroom-controls .spaces-top-mine span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spaces-top-mine { transition: none; }
+}
+/* In the phone's plate the lit state is the button's own circle. */
+@media (max-width: 768px) {
+  .explorer-headroom-controls .spaces-mine-toggle.icon-btn[aria-pressed='true']:not(#_, #__) {
+    background: var(--ui-glass-accent-tint), var(--ui-glass-accent-bg);
+    box-shadow: inset 0 0 0 1px var(--ui-glass-accent-border);
+    color: var(--ui-glass-accent-text);
+  }
+}
+
+/* ----- something new is waiting under the sidebar button ----- */
+[data-sidebar-expand-btn]:has(> .unread-dot),
+[data-mobile-menu-trigger]:has(> .unread-dot),
+[data-mobile-sidebar-open]:has(> .unread-dot) { position: relative; }
+.unread-dot {
+  position: absolute;
+  top: calc(50% - 12px);
+  right: calc(50% - 12px);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ui-glass-accent-text);
+  box-shadow: 0 0 0 2px var(--ui-surface-solid);
+  pointer-events: none;
+}
+
+/* ----- account: a pill beside the round bell ----- */
+.explorer-sidebar .sb-foot-row .account-menu-trigger:not(#_) {
+  height: 40px;
+  gap: 10px;
+  padding: 0 14px 0 5px;
+  border: 1px solid var(--ui-glass-border);
+  border-radius: 999px;
+  background: var(--ui-glass-tint), var(--ui-glass-btn-bg);
+  color: var(--ui-text);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.explorer-sidebar .sb-foot-row .current-user-icon {
+  width: 30px;
+  height: 30px;
+  background: var(--ui-glass-accent-bg);
+  box-shadow: inset 0 0 0 1px var(--ui-glass-accent-border);
+  color: var(--ui-glass-accent-text);
+  font-size: 13px;
+  font-weight: 700;
+}
+.explorer-sidebar .sb-foot-row .nb-trigger--sidebar { width: 40px; height: 40px; }
+@media (max-width: 768px), (pointer: coarse) {
+  .explorer-sidebar .sb-foot-row .account-menu-trigger:not(#_) { height: 44px; }
+  .explorer-sidebar .sb-foot-row .current-user-icon { width: 34px; height: 34px; }
+  .explorer-sidebar .sb-foot-row .nb-trigger--sidebar { width: 44px; height: 44px; }
+}
+
+/* ----- the tab bar's thumb slides to the chosen section ----- */
+@media (max-width: 768px) {
+  .explorer-mobile-tabbar.mobile-tabbar::before {
+    content: '';
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 6px;
+    width: calc((100% - 20px) / 3);
+    border-radius: 18px;
+    background: var(--ui-glass-accent-tint), var(--ui-glass-accent-bg);
+    box-shadow: inset 0 0 0 1px var(--ui-glass-accent-border);
+    transform: translateX(calc(var(--tab-i, 0) * (100% + 4px)));
+    transition: transform 340ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .dashboard-view .explorer-mobile-tabbar .m-tab:not(#_) {
+    position: relative;
+    border-color: transparent;
+    background: transparent;
+    transition: color 200ms ease, transform 140ms var(--motion-spring-snappy);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m-capsule,
+  .m-capsule > *,
+  .explorer-headroom-controls:not(#_),
+  .explorer-mobile-tabbar.mobile-tabbar::before,
+  .dashboard-view .dashboard-sidebar.explorer-sidebar:not(#_) { transition: none !important; }
+}

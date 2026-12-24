@@ -91,11 +91,11 @@ describe('PhotosViewBar', () => {
     await openMenu(w);
     const rowKeys = () => w.findAll('[data-testid^="sort-key-"]').map((b) => b.attributes('data-testid'));
     // All unchecked initially in default order
-    expect(rowKeys()).toEqual(['sort-key-date', 'sort-key-folder', 'sort-key-album', 'sort-key-size']);
+    expect(rowKeys()).toEqual(['sort-key-date', 'sort-key-folder', 'sort-key-album', 'sort-key-size', 'sort-key-owner']);
 
     await w.get('[data-testid="sort-key-size"]').trigger('click');
     expect(sortKeys(view)).toEqual(['size']);
-    expect(rowKeys()).toEqual(['sort-key-size', 'sort-key-date', 'sort-key-folder', 'sort-key-album']);
+    expect(rowKeys()).toEqual(['sort-key-size', 'sort-key-date', 'sort-key-folder', 'sort-key-album', 'sort-key-owner']);
     expect(w.get('[data-testid="sort-key-size"]').attributes('aria-pressed')).toBe('true');
     expect(w.get('[data-testid="sort-key-size"] .pvb-ord-badge').text()).toBe('1');
     expect(view.state.value.captions).toContain('size');

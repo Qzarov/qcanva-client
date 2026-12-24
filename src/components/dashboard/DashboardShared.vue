@@ -10,23 +10,6 @@
   >
     <div class="shared-head">
       <h2 class="shared-title">{{ t('sharedWithMe') }}</h2>
-      <div class="shared-controls">
-        <PrioritySortBar
-          :keys="sortKeys"
-          :sort="state.sort"
-          :dirs="resolvedDirs"
-          :badges="badgeOptions"
-          :active-badges="state.badges"
-          :suppressed-badges="suppressed"
-          :default-label="t('sharedSortDefault')"
-          :badges-heading="t('sharedBadgesHeading')"
-          force-visible
-          @update:sort="setSort"
-          @toggle-dir="toggleDir"
-          @toggle-badge="toggleBadge"
-          @reset="resetSort"
-        />
-      </div>
     </div>
 
     <div v-if="activeFilterChips.length" class="shared-active-filters" role="group" :aria-label="t('filters')" data-shared-active-filters>
@@ -45,6 +28,32 @@
         {{ t('resetFilters') }}
       </button>
     </div>
+
+    <FeedCurtain
+      v-if="showSortBar || treeGroups.length"
+      :row="showSortBar && (viewMode === 'table' || spacesLayout === 'tree')"
+      :class="{ 'is-table': !showSortBar }"
+      :root="rootEl"
+      :groups="spacesLayout === 'tree' ? treeGroups : curtainGroups"
+    >
+      <PrioritySortBar
+        v-if="showSortBar"
+        :keys="sortKeys"
+        :sort="state.sort"
+        :dirs="resolvedDirs"
+        :badges="badgeOptions"
+        :active-badges="state.badges"
+        :suppressed-badges="suppressed"
+        :default-label="t('sharedSortDefault')"
+        :badges-heading="t('sharedBadgesHeading')"
+        :pill-prefix="t('photosSortPill')"
+        force-visible
+        @update:sort="setSort"
+        @toggle-dir="toggleDir"
+        @toggle-badge="toggleBadge"
+        @reset="resetSort"
+      />
+    </FeedCurtain>
 
     <div v-if="loading && !items.length && !pendingItems.length" class="dash-loading" aria-busy="true">{{ t('loading') }}</div>
 
@@ -77,7 +86,7 @@
       </div>
 
       <template v-else-if="items.length">
-        <div v-if="spacesLayout === 'tree'" data-shared-tree>
+        <div v-if="spacesLayout === 'tree'" ref="treeRoot" data-shared-tree>
           <FeedTreeView
             v-if="viewMode === 'table'"
             :nodes="treeNodes"
@@ -85,7 +94,10 @@
             :preview-of="treePreviewOf"
             :empty-text="t('noFilterMatches')"
             :expand-matches="Boolean(query.trim()) || activeFilterChips.length > 0"
-            :compare="nodeCompare"
+            :columns="treeColumns"
+            :cell-of="treeCellOf"
+            :date-bucket-of="dateBucketOfNode"
+            @groups="treeGroups = $event"
             @open="openNode"
             @update:selected-keys="sel.set"
             @node-contextmenu="onNodeMenu"
@@ -99,6 +111,8 @@
             :empty-text="t('noFilterMatches')"
             :expand-matches="Boolean(query.trim()) || activeFilterChips.length > 0"
             :compare="nodeCompare"
+            :grouper="nodeGrouper"
+            @groups="treeGroups = $event"
             :root-label="t('sharedWithMe')"
             :tile-of="tileOfNode"
             @open="openNode"
@@ -117,6 +131,7 @@
               >{{ t('sharedRemove') }}</button>
             </template>
           </FeedTreeTiles>
+          <FeedScrubber v-if="treeGroups.length > 1" :groups="treeScrubberGroups" :root="treeRoot" />
         </div>
 
         <div v-else ref="shellEl" class="feed-shell-body">
@@ -269,7 +284,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { CalendarDays, FolderOpen, HardDrive, Inbox, KeyRound, Shapes, User, X } from '@lucide/vue';
+import { CalendarDays, HardDrive, Inbox, KeyRound, Shapes, User, X } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import { formatFileSize } from '../../api/drive';
 import { sharedMountsApi, type IncomingShareItem } from '../../api/sharedMounts';
 import type { SpaceFeedType } from '../../api/spaces';
@@ -286,6 +302,7 @@ import {
   dateBucket,
   filterIncoming,
   groupIncoming,
+  dateBucket as incomingDateBucket,
   isClosed,
   SHARED_DATE_BUCKETS,
   SHARED_NO_ALBUM,
@@ -304,7 +321,7 @@ import { useFeedTree, type FeedTreeRaw } from '../../composables/useFeedTree';
 import { useSpaces } from '../../composables/useSpaces';
 import { useToast } from '../../composables/useToast';
 import { useTouchDevice } from '../../composables/useTouchDevice';
-import type { FeedTreeNode } from '../../dashboard/feed-tree';
+import { groupNodesAs, type FeedTreeNode, type NodeBucket, type NodeGrouper, type NodeGroupSummary } from '../../dashboard/feed-tree';
 import { formatFileDateTime } from '../../dashboard/file-info';
 import { formatDisplayName, formatPublicHandle, sanitizeInternalRoute } from '../../notifications/handleDisplay';
 import { isNotificationsAndHandlesEnabled } from '../../notifications/notificationsFlag';
@@ -316,6 +333,7 @@ import SharedHoverTooltip, { type SharedTooltipInfo } from '../sharing/SharedHov
 import SharedPendingInvites from '../sharing/SharedPendingInvites.vue';
 import ExplorerContextMenu, { type ExplorerContextMenuItem } from './ExplorerContextMenu.vue';
 import FeedCard from './FeedCard.vue';
+import FeedCurtain from './FeedCurtain.vue';
 import FeedScrubber from './FeedScrubber.vue';
 import FeedTreeTiles, { type NodeTile } from './FeedTreeTiles.vue';
 import FeedTreeView from './FeedTreeView.vue';
@@ -410,6 +428,7 @@ const visible = computed(() => filterIncoming(items.value, state, props.query));
 const visiblePending = computed(() => filterIncoming(pendingItems.value, state));
 const groups = computed(() => groupIncoming(visible.value, state, albumsById.value, labels.value));
 const scrubberGroups = computed(() => groups.value.map((group) => ({ key: group.key, label: group.title, count: group.items.length })));
+const curtainGroups = computed(() => groups.value.map((group) => ({ key: group.key, title: group.title, count: group.items.length })));
 const suppressed = computed(() => suppressedBadges(state));
 const resolvedDirs = computed<Record<string, SharedDir>>(() => {
   const dirs: Record<string, SharedDir> = {};
@@ -517,7 +536,7 @@ watch(
 );
 
 const sortKeys = computed(() => [
-  { key: 'album', label: t('sharedSortAlbum'), icon: FolderOpen, ascHint: t('sharedHintAZ'), descHint: t('sharedHintZA') },
+  { key: 'album', label: t('sharedSortAlbum'), icon: SpaceIcon, ascHint: t('sharedHintAZ'), descHint: t('sharedHintZA') },
   { key: 'owner', label: t('sharedSortOwner'), icon: User, ascHint: t('sharedHintAZ'), descHint: t('sharedHintZA') },
   { key: 'role', label: t('sharedSortRole'), icon: KeyRound, ascHint: t('sharedHintRoleAsc'), descHint: t('sharedHintRoleDesc') },
   { key: 'type', label: t('sharedSortType'), icon: Shapes, ascHint: t('sharedHintAZ'), descHint: t('sharedHintZA') },
@@ -877,6 +896,7 @@ const treeNodes = computed<SharedNode[]>(() => {
     .sort(([, a], [, b]) => a.name.localeCompare(b.name, 'ru', { sensitivity: 'base' }))
     .map(([id, owner]) => ({
       key: `owner:${id}`,
+      heap: true,
       kind: 'folder',
       name: owner.name,
       isBranch: true,
@@ -890,6 +910,52 @@ const nodeCompare = computed(() => {
   const snapshot = { ...state, sort: [...state.sort], dirs: { ...state.dirs } };
   return (a: FeedTreeNode, b: FeedTreeNode) => compareSharedNodes(a, b, snapshot);
 });
+
+const treeRoot = ref<HTMLElement | null>(null);
+const treeGroups = ref<NodeGroupSummary[]>([]);
+const treeScrubberGroups = computed(() => treeGroups.value.map((group) => ({ key: group.key, label: group.title, count: group.count })));
+function dateBucketOfNode(node: FeedTreeNode): NodeBucket {
+  const { key } = incomingDateBucket({ updatedAt: node.updatedAt ?? '' } as IncomingShareItem);
+  return { key, title: labels.value.dates[key] };
+}
+/**
+ * «Папки» as tiles group a level, folders and files alike, as the feed does. Inside a shared
+ * folder there is no access of its own to group by, so there the first of the date and type keys
+ * applies. By type the folders are a group of their own kind (the feed calls them «Другое»).
+ */
+const nodeGrouper = computed<NodeGrouper>(() => {
+  const snapshot = { ...state, sort: [...state.sort], dirs: { ...state.dirs } };
+  const spaceRefs = albumsById.value;
+  const names = labels.value;
+  const foldersTitle = t('driveFolders');
+  return (nodes) => {
+    const incoming = nodes.map((node) => (node as SharedNode).raw?.incoming);
+    const shares = incoming.every(Boolean);
+    const sort = shares ? snapshot.sort : snapshot.sort.filter((key) => key === 'date' || key === 'type');
+    if (!sort.length) return null;
+    const byType = sort[0] === 'type';
+    const folders = byType ? nodes.filter((node) => node.kind === 'folder') : [];
+    const rest = byType ? nodes.filter((node) => node.kind !== 'folder') : nodes;
+    const items = rest.map((node) => (node as SharedNode).raw?.incoming ?? ({
+      key: node.key, title: node.name, targetType: node.kind, mime: node.mime, updatedAt: node.updatedAt ?? '',
+      addedAt: '', status: 'active', role: 'viewer', owner: {}, albums: [],
+    }) as unknown as IncomingShareItem);
+    const groups = groupNodesAs(rest, items, (list) => groupIncoming(list, { ...snapshot, sort }, spaceRefs, names));
+    return folders.length ? [{ key: 'folders', title: foldersTitle, nodes: folders }, ...groups] : groups;
+  };
+});
+const treeColumns = computed(() => [
+  { key: 'role', label: t('explorerColRole') },
+  { key: 'owner', label: t('sharedSortOwner') },
+]);
+function treeCellOf(node: FeedTreeNode, key: string): string {
+  const incoming = (node as SharedNode).raw?.incoming;
+  if (!incoming) return '';
+  if (key === 'owner') return ownerDisplayName(incoming) ?? '';
+  return isClosed(incoming) ? closedReason(incoming) : labels.value.roles[incoming.role];
+}
+/** The folder table is sorted by its own headings. */
+const showSortBar = computed(() => !(viewMode.value === 'table' && spacesLayout.value === 'tree'));
 
 function tileOfNode(node: FeedTreeNode): NodeTile {
   const incoming = (node as SharedNode).raw?.incoming;
@@ -992,7 +1058,6 @@ defineExpose({ load });
   margin-bottom: 12px;
 }
 .shared-title { margin: 0; font-size: 18px; }
-.shared-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .shared-active-filters {
   display: flex;
   flex-wrap: wrap;

@@ -4,7 +4,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { defineComponent, h } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FeedItem } from '../../api/photos';
-import { resetExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
+import { resetExplorerLayoutPrefs, useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
 import { resetSpaces } from '../../composables/useSpaces';
 import { resetYandexDiskStatus } from '../../composables/useYandexDisk';
@@ -140,7 +140,7 @@ const FeedStub = defineComponent({
   name: 'PhotosFeed',
   props: ['params', 'selected', 'externalItems', 'supplementaryItems'],
   emits: ['open', 'focus-photo', 'activate', 'toggle-select', 'set-selection', 'contextmenu', 'summary'],
-  setup(props, { emit, expose }) {
+  setup(props, { emit, expose, slots }) {
     const resolvedItems = (): FeedItem[] => {
       if (Array.isArray(props.externalItems)) return props.externalItems as FeedItem[];
       return stubItems;
@@ -157,7 +157,7 @@ const FeedStub = defineComponent({
     });
     return () =>
       h('div', { 'data-testid': 'feed-stub', 'data-album': (props.params as { albumId?: string }).albumId ?? '' }, [
-        h('div', { class: 'pf-scroller', 'data-testid': 'stub-scroller' }),
+        h('div', { class: 'pf-scroller', 'data-testid': 'stub-scroller' }, slots.lead?.()),
         h('button', { 'data-stub-summary': '', onClick: () => emit('summary', 12) }, 'summary'),
         h('button', { 'data-stub-select-one': '', onClick: () => emit('set-selection', ['f0']) }, 'select-one'),
         h('button', { 'data-stub-select-two': '', onClick: () => emit('set-selection', ['f0', 'f1']) }, 'select-two'),
@@ -286,46 +286,45 @@ describe('DrivePhotos mobile album hero, bottom refresh pill, selection guards &
     const topbar = w.get('[data-testid="gallery-topbar"]');
     expect(topbar.classes()).toContain('is-mobile-album-top');
     expect(topbar.find('[data-testid="gallery-album-back"]').exists()).toBe(true);
-    expect(topbar.find('[data-sidebar-expand-btn]').exists()).toBe(false);
+    expect(topbar.find('[data-sidebar-expand-btn]').exists()).toBe(true);
     expect(topbar.find('[data-testid="gallery-album-crumb"]').exists()).toBe(false);
     expect(topbar.find('[data-testid="gallery-album-members"]').exists()).toBe(false);
     expect(topbar.find('[data-testid="period-segmented"]').exists()).toBe(false);
-    expect(topbar.find('[data-testid="aspect-toggle"]').exists()).toBe(true);
-    expect(topbar.find('[data-testid="viewbar-stub"]').exists()).toBe(true);
+    // Proportions moved into «⋯».
+    expect(topbar.find('[data-testid="aspect-toggle"]').exists()).toBe(false);
+    // Sorting is a button on the curtain, under the bar, as in Spaces.
+    expect(topbar.find('[data-testid="viewbar-stub"]').exists()).toBe(false);
+    expect(w.find('.dp-float-sort [data-testid="viewbar-stub"]').exists()).toBe(true);
 
-    // Album Hero below .dp-top
-    expect(w.find('[data-testid="dp-album-hero"]').exists()).toBe(true);
-    expect(w.get('[data-testid="dp-album-hero-title"]').text()).toBe('Алтай 2026');
-    expect(w.get('[data-testid="dp-album-hero-meta"]').text()).toContain('12 фото · 4 участника');
-    expect(w.findAll('.dp-album-hero-avatar').map((el) => el.text())).toEqual(['В', 'А', 'Б']);
+    // The Space's head is the files page's one; it lies in the feed's scroller.
+    const hero = w.get('.pf-scroller [data-testid="dp-album-hero"]');
+    expect(hero.get('[data-space-info-name]').text()).toBe('Алтай 2026');
+    expect(hero.findAll('[data-space-person]')).toHaveLength(3);
+    // Its buttons are in the top bar: share, link, then «⋯»; adding is the dashboard's round «+».
+    const buttons = topbar.findAll('.dp-top-right button:not(.dp-zoom-step)');
+    expect(buttons.map((el) => el.attributes('aria-label'))).toEqual(['Поделиться', 'Скопировать ссылку', 'Действия со Space']);
 
-    // Tapping meta opens share/members
-    await w.get('[data-testid="dp-album-hero-meta"]').trigger('click');
+    await topbar.get('[data-space-info-share]').trigger('click');
     expect(w.emitted('share-album')).toEqual([['alb1']]);
 
-    // Tapping share button opens share/members
-    await w.get('[data-testid="dp-album-hero-share"]').trigger('click');
-    expect(w.emitted('share-album')).toEqual([['alb1'], ['alb1']]);
+    await topbar.get('[data-gallery-space-more]').trigger('click');
+    await flushPromises();
+    expect(document.querySelector('[data-ctx-view-group="leave"]')).toBeNull();
+    document.querySelector<HTMLElement>('[data-ctx-view-group="aspect"]')!.click();
+    expect(useExplorerLayoutPrefs().galleryAspectMode.value).toBe('ratio');
 
-    // Primary "+ Добавить фото" button triggers file upload flow
-    expect(w.get('[data-testid="dp-album-hero-add"]').text()).toContain('Добавить фото');
     const fileInput = w.get('[data-testid="dp-album-hero-file-input"]').element as HTMLInputElement;
     const file = new File(['abc'], 'trip.jpg', { type: 'image/jpeg' });
     Object.defineProperty(fileInput, 'files', { value: [file], configurable: true });
     await w.get('[data-testid="dp-album-hero-file-input"]').trigger('change');
     expect(w.emitted('upload-files-to-target')?.[0]?.[0]).toMatchObject({ files: [file] });
 
-    // Solo album displays "Личный"
-    await w.setProps({ externalAlbumMembersCount: 1 });
-    await flushPromises();
-    expect(w.get('[data-testid="dp-album-hero-meta"]').text()).toContain('12 фото · Личный');
-
     // Back button clears album
     await w.get('[data-testid="gallery-album-back"]').trigger('click');
     expect(w.emitted('clear-album')).toHaveLength(1);
   });
 
-  it('hides "+ Добавить фото" in read-only albums and scrolls hero with .pf-scroller', async () => {
+  it('a viewer of somebody else’s Space gets no add and no sharing, and may leave from «⋯»', async () => {
     setMobileViewport(true);
     spacesListMock.mockResolvedValueOnce({
       spaces: [{ id: 'alb-ro', name: 'Только чтение', role: 'viewer', ownerId: 'u2', memberCount: 2, sourceCount: 1, mediaCount: 5, coverFileIds: [], updatedAt: '' }],
@@ -340,15 +339,14 @@ describe('DrivePhotos mobile album hero, bottom refresh pill, selection guards &
     const w = mountIt({ externalAlbumId: 'alb-ro', externalAlbumMembersCount: 2 });
     await flushPromises();
 
-    expect(w.find('[data-testid="dp-album-hero-add"]').exists()).toBe(false);
-    expect(w.find('[data-testid="dp-album-hero-share"]').exists()).toBe(true);
+    expect(w.find('[data-testid="dp-album-hero-file-input"]').exists()).toBe(false);
+    expect(w.find('[data-space-top-add]').exists()).toBe(false);
+    expect(w.find('[data-space-info-share]').exists()).toBe(false);
+    expect(w.find('[data-space-info-copy-link]').exists()).toBe(true);
 
-    const scroller = w.get('[data-testid="stub-scroller"]').element as HTMLElement;
-    scroller.scrollTop = 48;
-    scroller.dispatchEvent(new Event('scroll'));
+    await w.get('[data-gallery-space-more]').trigger('click');
     await flushPromises();
-
-    expect((w.get('[data-testid="dp-album-hero"]').element as HTMLElement).style.transform).toBe('translate3d(0, -48px, 0)');
+    expect(document.querySelector('[data-ctx-view-group="leave"]')?.textContent).toContain('Покинуть Space');
   });
 
   it('renders updatingList pill at bottom and shifts up when multiselect bar is visible', async () => {

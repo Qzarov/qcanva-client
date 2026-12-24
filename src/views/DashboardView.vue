@@ -2,7 +2,7 @@
   <div
     ref="dashboardViewRoot"
     class="app-layout dashboard-view"
-    :class="{ 'winter-dashboard': winterVisible, 'is-android-app': isAndroidApp, 'is-drawer-dragging': drawerSwipe.isDragging.value }"
+    :class="{ 'winter-dashboard': winterVisible, 'is-android-app': isAndroidApp || hasMobileTabbar, 'is-phone-web': isPhoneWeb, 'is-drawer-dragging': drawerSwipe.isDragging.value }"
     :style="drawerSwipe.hostStyle.value"
     @click.capture="onAppClickCapture"
     @keydown.capture="onAppKeydownCapture"
@@ -159,8 +159,8 @@
       :elevated="headroomElevated"
       :view-mode="explorerViewMode"
       :album-view-mode="albumViewMode"
-      :view-toggle-mode="headroomViewToggleMode"
-      :can-go-back="activeSection.kind === 'folder' || activeSection.kind === 'yandex' || activeSection.kind === 'space'"
+      :view-toggle-mode="phoneViewInMenu ? 'none' : headroomViewToggleMode"
+      :can-go-back="canGoBack"
       :can-go-up="activeSection.kind === 'folder' || activeSection.kind === 'space' || activeSection.kind === 'yandex'"
       :show-nav-arrows="true"
       :show-expand-button="showSidebarExpand"
@@ -187,7 +187,7 @@
       @click.capture="onHeadroomClickCapture"
       @expand-sidebar="onExpandSidebar"
       @open-mobile-sidebar="openMobileSidebar"
-      @go-back="goToParentFolder"
+      @go-back="goBack"
       @go-up="goToParentFolder"
       @update:search-selected-types="onUpdateSearchSelectedTypes"
       @update:search-selected-tags="onUpdateSearchSelectedTags"
@@ -199,6 +199,9 @@
       @update:view-mode="setExplorerViewMode"
       @update:album-view-mode="setAlbumViewMode"
     >
+      <template #center>
+        <div v-if="yandexPath !== null && isMobileHeadroom" :ref="setYandexTopCenter" class="yandex-top-center" data-yandex-top-center></div>
+      </template>
       <template #filters>
         <DashboardSortMenu
           v-if="activeSection.kind !== 'trash' && !hasFeedSortBar"
@@ -210,10 +213,54 @@
         />
       </template>
       <template #actions>
-        <FeedLayoutToggle v-if="hasFeedSortBar" :mode="spacesLayout" @update:mode="setSpacesLayout" />
+        <FeedLayoutToggle v-if="hasFeedSortBar && !phoneViewInMenu" :mode="spacesLayout" @update:mode="setSpacesLayout" />
       </template>
       <template #right>
         <TabsButton v-if="desktopTabsEnabled" />
+        <!-- «Мои»: only the Spaces the user owns. -->
+        <button
+          v-if="activeSection.kind === 'spaces'"
+          type="button"
+          :class="[isMobileHeadroom ? 'icon-btn' : 'spaces-top-mine', 'spaces-mine-toggle']"
+          :aria-pressed="spacesMineOnly"
+          :aria-label="t('spovMineOnly')"
+          :title="t('spovMineOnly')"
+          data-spaces-mine
+          @click="spacesMineOnly = !spacesMineOnly"
+        >
+          <Crown :size="isMobileHeadroom ? 19 : 15" aria-hidden="true" />
+          <span v-if="!isMobileHeadroom">{{ t('spovMine') }}</span>
+        </button>
+        <!-- The Spaces tab: a labelled main button on a computer, a round planet-plus in the phone's plate. -->
+        <button
+          v-if="activeSection.kind === 'spaces'"
+          type="button"
+          :class="isMobileHeadroom ? 'icon-btn' : 'spaces-top-create'"
+          :aria-label="t('spovCreate')"
+          :title="t('spovCreate')"
+          data-testid="spaces-create"
+          @click="createSpace"
+        >
+          <SpacePlusIcon :size="isMobileHeadroom ? 21 : 17" />
+          <span v-if="!isMobileHeadroom">{{ t('spovCreate') }}</span>
+        </button>
+        <!-- The open Space's buttons (adding, sharing, its link, leaving) come here from SpaceInfoBar. -->
+        <!-- A Yandex Disk folder's buttons come to the same place. -->
+        <div v-if="spaceId !== null || yandexPath !== null" :ref="setSpaceTopActions" class="space-top-actions" :data-space-top-actions="spaceId !== null ? '' : undefined"></div>
+        <button
+          v-if="phoneViewInMenu"
+          type="button"
+          class="icon-btn"
+          aria-haspopup="menu"
+          :aria-expanded="explorerCtxMenu.open && Boolean(explorerCtxMenu.topMore)"
+          :aria-label="t(spaceId !== null ? 'spaceActionsMenu' : 'topMore')"
+          :title="t(spaceId !== null ? 'spaceActionsMenu' : 'topMore')"
+          data-top-more
+          :data-space-more="spaceId !== null ? '' : undefined"
+          @click="openTopMore"
+        >
+          <MoreHorizontal :size="19" aria-hidden="true" />
+        </button>
       </template>
     </ExplorerHeadroomBar>
 
@@ -314,6 +361,7 @@
               :cover-urls="homeCoversOf(fav.kind, fav.id)"
               @preview-error="homePreviews.onError({ key: fav.key, fileId: fav.id })"
             >
+              <template v-if="fav.kind === 'drive-file' || fav.kind === 'file'" #icon><FileTypeIcon :name="fav.name" /></template>
               <template v-if="fav.kind === 'drive-file' || fav.kind === 'file'" #page><FormatPreview :name="fav.name" /></template>
               <template v-else-if="fav.kind !== 'folder' && fav.kind !== 'space'" #page><ResourceThumb :kind="fav.kind" :id="fav.id" /></template>
             </TileBody>
@@ -390,18 +438,8 @@
 
       <div id="feed-folders" class="dash-section-head dashboard-recent-folders-head dashboard-feed-anchor" data-feed-anchor="folders">
         <h2>{{ t('folders') }}</h2>
-        <button
-          type="button"
-          class="tree-alb-add-btn dashboard-feed-folders-add"
-          data-feed-folders-add
-          :aria-label="t('explorerNewFolder')"
-          :title="t('explorerNewFolder')"
-          @click.stop="openCreateGroupModal()"
-        >
-          <Plus :size="14" aria-hidden="true" />
-        </button>
       </div>
-      <div v-if="recentFolderTiles.length" class="dash-grid q-tile-grid" data-recent-folders>
+      <div class="dash-grid q-tile-grid" data-recent-folders>
         <div
           v-for="folder in recentFolderTiles"
           :key="'recent-folder-' + folder.id"
@@ -438,10 +476,15 @@
             @click.stop="onGridFolderContextMenu($event, folder)"
           >⋯</button>
         </div>
-      </div>
-      <div v-else class="dash-grid subfolder-grid" data-recent-folders-empty>
-        <button type="button" class="dashboard-add-tile dashboard-add-tile-folder" data-feed-add="folders" @click.stop="openAddFromTile('folders')">
-          <span class="dashboard-add-tile-label"><Plus :size="18" aria-hidden="true" />{{ t('add') }}</span>
+        <button
+          type="button"
+          class="dashboard-add-tile q-tile"
+          data-feed-add="folders"
+          data-feed-folders-add
+          @click.stop="openCreateGroupModal()"
+        >
+          <span class="dashboard-add-tile-orb" aria-hidden="true"><Plus :size="22" /></span>
+          <span class="dashboard-add-tile-label">{{ t('explorerNewFolder') }}</span>
         </button>
       </div>
 
@@ -484,22 +527,11 @@
               @click.stop="onSpaceTileContextMenu($event, space)"
             >⋯</button>
           </div>
-          <button
-            type="button"
-            class="space-overview-share-btn"
-            :aria-label="t('share')"
-            :title="t('share')"
-            :data-recent-space-share="space.id"
-            @click.stop="openAlbumShareById(space.id)"
-          >
-            <Share2 class="space-overview-share-icon" :size="14" aria-hidden="true" />
-            <span class="space-overview-share-word">{{ t('share') }}</span>
-          </button>
         </div>
       </div>
       <div v-else class="dash-grid" data-recent-spaces-empty>
         <button type="button" class="dashboard-add-tile" data-feed-add="spaces" @click.stop="createSpace">
-          <span class="dashboard-add-tile-label"><Plus :size="18" aria-hidden="true" />{{ t('add') }}</span>
+          <span class="dashboard-add-tile-label"><SpacePlusIcon :size="20" />{{ t('add') }}</span>
         </button>
       </div>
     </section>
@@ -791,6 +823,7 @@
           :external-sort-seq="sortSyncSeq"
           :view-mode="explorerViewMode"
           :hide-view-toggle="true"
+          :actions-to="isMobileHeadroom ? yandexTopCenter : spaceTopActions"
           :refresh-key="yandexRefreshKey"
           :selected-keys="selectedKeys"
           :album-memberships="albumMemberships"
@@ -834,12 +867,16 @@
         data-dashboard-view="space"
       >
         <SpaceInfoBar
+          ref="spaceInfoBar"
           :space-id="spaceId"
           mode="files"
+          :actions-to="spaceTopActions"
           :refresh-token="spaceInfoRefreshToken"
           @share="openAlbumShareById"
           @menu="onSpaceTileContextMenu"
           @add="(event) => spaceView?.startAdd(event)"
+          @show-person="(personId) => spaceView?.showPerson(personId)"
+          @leave="spaceView?.leave()"
           @feedback="setFeedback"
         />
         <DashboardSpace
@@ -904,6 +941,7 @@
           @feedback="setFeedback"
           @open-space="(spaceId) => selectDashboardSection({ kind: 'space', spaceId })"
           @create-space="createSpace"
+          @space-menu="onSpaceTileContextMenu"
           @share="openUnifiedShare"
         />
       </section>
@@ -1200,7 +1238,7 @@
         :min-count="showMobileSelectionBar ? 1 : 2"
         :compact="showMobileSelectionBar"
         :contained="true"
-        :android-tabbar-offset="isAndroidApp"
+        :android-tabbar-offset="hasMobileTabbar"
         :pulse-token="multiselectPulseToken"
         compact-attr="dashboard"
         :busy="isBusy"
@@ -1228,7 +1266,7 @@
         @close="onCloseMultiselectBar"
       />
       <button
-        v-if="isLoggedIn && showFolderFab && !showMobileSelectionBar"
+        v-if="isLoggedIn && showFolderFab && !showMobileSelectionBar && !(activeSection.kind === 'yandex' && !yandexConnected)"
         type="button"
         class="dashboard-fab fab-create"
         :class="{ 'is-tucked': selectionDockOpen }"
@@ -1248,7 +1286,7 @@
         @change="onGalleryFabUploadInputChange"
       />
       <ExplorerMobileTabBar
-        v-if="isLoggedIn && isAndroidApp"
+        v-if="hasMobileTabbar"
         :active-activity="mobileTabActivity"
         @select-activity="onSelectActivity"
       />
@@ -1308,6 +1346,12 @@
       :can-create="explorerCtxMenu.canCreate"
       :create-options="explorerCtxMenu.createOptions"
       :can-share="explorerCtxMenu.canShare"
+      :can-open="!explorerCtxMenu.ofOpenSpace"
+      :can-open-new-tab="!explorerCtxMenu.ofOpenSpace"
+      :dropdown="Boolean(explorerCtxMenu.topMore)"
+      :view-groups="explorerCtxMenu.topMore ? topViewGroups : []"
+      @pick-view="onPickTopView"
+      :can-copy-link="Boolean(explorerCtxMenu.ofOpenSpace) && !explorerCtxMenu.topMore"
       :can-favorite="explorerCtxMenu.canFavorite"
       :can-import-to-qspace="ctxCanImportToQspace"
       :can-move="explorerCtxMenu.canMove"
@@ -1320,11 +1364,12 @@
       :delete-label="explorerCtxMenu.deleteLabel"
       :is-favorite="explorerCtxMenu.isFavorite"
       :albums="contextMenuAlbums"
-      @close="explorerCtxMenu.open = false"
+      @close="closeExplorerCtxMenu"
       @open="onCtxMenuOpen"
       @open-new-tab="onCtxMenuOpenNewTab"
       @create-item="onCtxMenuCreateItem"
       @share="onCtxMenuShare"
+      @copy-link="spaceInfoBar?.copyLink()"
       @add-to-album="onCtxMenuAddToAlbum"
       @toggle-favorite="onCtxMenuToggleFavorite"
       @import-to-qspace="onCtxImportYandexToQspace"
@@ -1424,8 +1469,8 @@
 
 <script lang="ts">
 import { shortcutKey, layoutShortcutsEnabled } from '../utils/shortcutKey';
-import { ChevronDown, ChevronUp, File as FileIcon, Folder, Plus, Share2, SlidersHorizontal, UsersRound } from '@lucide/vue';
-import { defineAsyncComponent, defineComponent, ref, shallowRef, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type Ref } from 'vue';
+import { ChevronDown, ChevronUp, Crown, File as FileIcon, Folder, FolderTree, LayoutGrid, List, MoreHorizontal, Plus, Rows3, SlidersHorizontal, UsersRound } from '@lucide/vue';
+import { defineAsyncComponent, defineComponent, markRaw, ref, shallowRef, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type Ref } from 'vue';
 import { alertDialog, confirmDelete, confirmDialog, promptDialog } from '../composables/appDialog';
 import { currentUploadConflictDialog, resolveUploadConflicts } from '../composables/uploadConflictDialog';
 import { selectAll, selectRange, selectionKey, toggleSelection } from '../dashboard/selection';
@@ -1444,6 +1489,7 @@ import { isPublicSectionEnabled, SHOW_PUBLIC_SECTION } from '../navigation/publi
 import {
   buildCloudPath,
   buildExplorerPath,
+  buildMediaPath,
   buildFilesMarkdownPath,
   buildFolderPathSegments,
   buildResourcePath,
@@ -1464,7 +1510,7 @@ export { SHOW_PUBLIC_SECTION };
 import { provideFileFrequency } from '../composables/useFileFrequency';
 import { useFolderFrequency } from '../composables/useFolderFrequency';
 import { useI18n } from '../composables/useI18n';
-import { LAYOUT, matchesMedia, useMediaQuery } from '../composables/layoutMedia';
+import { COARSE_POINTER, LAYOUT, matchesMedia, useMediaQuery } from '../composables/layoutMedia';
 import { registerBackHandler, useBackHandler } from '../composables/useBackHandler';
 import { isTouchInteraction, useTouchDevice } from '../composables/useTouchDevice';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
@@ -1495,12 +1541,17 @@ import type { FeedFacetsBinding } from '../components/dashboard/feedFacets';
 import DashboardSpacesOverview from '../components/dashboard/DashboardSpacesOverview.vue';
 import DashboardShared from '../components/dashboard/DashboardShared.vue';
 import SpaceInfoBar from '../components/dashboard/SpaceInfoBar.vue';
+import { useAppBack } from '../navigation/appBack';
 import FeedLayoutToggle from '../components/dashboard/FeedLayoutToggle.vue';
+import SpacePlusIcon from '../components/SpacePlusIcon.vue';
+import { useSpacesMineOnly } from '../composables/useSpacesMineOnly';
 import TileBody from '../components/dashboard/TileBody.vue';
+import FileTypeIcon from '../components/dashboard/FileTypeIcon.vue';
 import FormatPreview from '../components/dashboard/FormatPreview.vue';
 import ResourceThumb from '../components/dashboard/ResourceThumb.vue';
 import { useCardPreviews } from '../composables/useCardPreviews';
 import { useFolderCovers } from '../composables/useFolderCovers';
+import { flipTiles } from '../composables/flipTiles';
 import { morphView } from '../composables/useViewMorph';
 import { joinFacts, objectsCount, shortDate } from '../dashboard/tile-meta';
 import { isSharedMountsEnabled } from '../sharing/sharedMountsFlag';
@@ -1754,8 +1805,9 @@ export default defineComponent({
     DashboardShared,
     SpaceInfoBar,
     FeedLayoutToggle,
+    SpacePlusIcon,
     TileBody,
-    Share2,
+    FileTypeIcon,
     FormatPreview,
     ResourceThumb,
     WishlistShareModal,
@@ -1796,6 +1848,8 @@ export default defineComponent({
     ChevronUp,
     FileIcon,
     Folder,
+    MoreHorizontal,
+    Crown,
     Plus,
     SlidersHorizontal,
     UsersRound,
@@ -1864,6 +1918,12 @@ export default defineComponent({
     const sortSyncSeq = ref(0);
     const folderSortChosen = ref(false);
     const isMobileHeadroom = useMediaQuery(LAYOUT.dashboardDrawer);
+    const isTouchScreen = useMediaQuery(COARSE_POINTER);
+    const isPhoneWidth = useMediaQuery(LAYOUT.phoneOnly);
+    /** A phone's browser: the app's bottom bar, but not its short tables. A half-screen window with a mouse is neither (B-008). */
+    const isPhoneWeb = computed(() => !isAndroidApp.value && isMobileHeadroom.value && (isTouchScreen.value || isPhoneWidth.value));
+    /** Home, Files, Media at the bottom; the class `is-android-app` makes room for it. */
+    const hasMobileTabbar = computed(() => isLoggedIn && (isAndroidApp.value || isPhoneWeb.value));
     const { isCoarse, isCompactViewport } = useTouchDevice();
     const openMenuCanvasId = ref('');
     const openControlMenu = ref('');
@@ -4464,12 +4524,14 @@ export default defineComponent({
         filesPinchHudVisible.value = true;
       },
       onStep: (direction) => {
-        if (isMobileHeadroom.value) {
-          layoutPrefs.setMobileTileCols(mobileTileCols.value - direction);
-        } else {
-          const current = desktopTileCols.value ?? DESKTOP_TILE_COLS_DEFAULT;
-          layoutPrefs.setDesktopTileCols(current - direction);
-        }
+        void flipTiles(dashboardShell.value, 'data-select-key', () => {
+          if (isMobileHeadroom.value) {
+            layoutPrefs.setMobileTileCols(mobileTileCols.value - direction);
+          } else {
+            const current = desktopTileCols.value ?? DESKTOP_TILE_COLS_DEFAULT;
+            layoutPrefs.setDesktopTileCols(current - direction);
+          }
+        });
       },
       onPinchEnd: () => {
         clearFilesPinchHudTimer();
@@ -4514,7 +4576,7 @@ export default defineComponent({
       if (!card) return;
       const onBox = Boolean(target?.closest('[data-select-box]'));
       // The card's own menu, pin, share button, and rename field keep working.
-      if (!onBox && target?.closest('.card-manage, .card-menu, .card-pin, .card-title-input, .space-overview-share-btn')) return;
+      if (!onBox && target?.closest('.card-manage, .card-menu, .card-pin, .card-title-input')) return;
       const key = card.dataset.selectKey!;
       if (isTouchInteraction(event) && !onBox && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
         if (selectedKeys.value.length === 0) {
@@ -5637,10 +5699,7 @@ export default defineComponent({
         ...rest
       } = query;
       if (parseExplorerPath(currentRoutePath())) {
-        const targetPath = buildExplorerPath(activeSection.value, {
-          folders: allResourceFolders.value,
-          albums: allSpaces.value,
-        });
+        const targetPath = explorerPathOf(activeSection.value);
         lastSyncedRoutePath = normalizePathname(targetPath);
         void router.replace({ path: targetPath, query: rest });
       } else {
@@ -7598,12 +7657,36 @@ export default defineComponent({
       return '/dashboard';
     };
 
+    const explorerPathOf = (section: DashboardSection): string => (
+      section.kind === 'gallery'
+        ? buildMediaPath(galleryAlbumId.value, allSpaces.value)
+        : buildExplorerPath(section, { folders: allResourceFolders.value, albums: allSpaces.value })
+    );
+
+    // Opening or leaving a Space of «Медиа» changes the address, so Back and reload return to it.
+    watch(() => galleryAlbumId.value, (id) => {
+      if (activeSection.value.kind !== 'gallery') return;
+      // An address that already names this Space (by id, by name) is left as typed.
+      const address = parseExplorerPath(currentRoutePath());
+      const key = address?.namespace === 'media' ? address.albumKey : undefined;
+      if (id && key && (key === id || resolveAlbumIdFromKey(key, allSpaces.value) === id)) return;
+      // A phone's drawer closes by popping its own history entry: the new address goes in after that.
+      if (!(window.history.state as { __qspaceBackTop?: unknown } | null)?.__qspaceBackTop) {
+        syncExplorerUrl({ kind: 'gallery' });
+        return;
+      }
+      const sync = () => {
+        window.removeEventListener('popstate', sync);
+        clearTimeout(fallback);
+        setTimeout(() => { if (activeSection.value.kind === 'gallery') syncExplorerUrl({ kind: 'gallery' }); });
+      };
+      const fallback = setTimeout(sync, 400);
+      window.addEventListener('popstate', sync);
+    });
+
     const syncExplorerUrl = (section: DashboardSection, options: { replace?: boolean } = {}) => {
       if (!isLoggedIn || syncingFromRoute) return;
-      const targetPath = buildExplorerPath(section, {
-        folders: allResourceFolders.value,
-        albums: allSpaces.value,
-      });
+      const targetPath = explorerPathOf(section);
       const normalizedTarget = normalizePathname(targetPath);
       const currentPath = currentRoutePath();
       if (normalizedTarget === currentPath) return;
@@ -7641,6 +7724,17 @@ export default defineComponent({
         }
         if (parsed.namespace === 'media') {
           activeSection.value = { kind: 'gallery' };
+          if (!parsed.albumKey) {
+            galleryAlbumId.value = null;
+            return 'applied';
+          }
+          const mediaSpaceId = resolveAlbumIdFromKey(parsed.albumKey, allSpaces.value)
+            ?? (/^[0-9a-f-]{36}$/i.test(parsed.albumKey) ? parsed.albumKey : null);
+          if (!mediaSpaceId) {
+            pendingHierarchicalPath = normalized;
+            return 'pending';
+          }
+          if (galleryAlbumId.value !== mediaSpaceId) onGallerySelectAlbum(mediaSpaceId);
           return 'applied';
         }
         if (parsed.namespace === 'trash') {
@@ -7826,6 +7920,7 @@ export default defineComponent({
     };
 
     /** One level up: parent folder, Q Space/home from a top-level folder, parent Yandex path, or Albums from a Space. */
+    const { canGoBack, goBack } = useAppBack();
     const goToParentFolder = (): boolean => {
       if (activeSection.value.kind === 'folder') {
         const folder = activeFolder.value;
@@ -7976,9 +8071,10 @@ export default defineComponent({
         || (
           activeSection.value.kind === 'gallery'
           && gallerySection.value !== 'trash'
-          && !galleryAlbumId.value
+          // An open Space takes «+» from those who may add to it.
+          && (!galleryAlbumId.value || ['owner', 'editor'].includes(allSpaces.value.find((s) => s.id === galleryAlbumId.value)?.role ?? ''))
           && !isGalleryAlbumReadOnly.value
-          && !isGalleryFolderReadOnly.value
+          && (Boolean(galleryAlbumId.value) || !isGalleryFolderReadOnly.value)
         )
       )
     ));
@@ -7989,6 +8085,10 @@ export default defineComponent({
 
     const onExplorerFabClick = () => {
       if (activeSection.value.kind === 'gallery') {
+        if (galleryAlbumId.value) {
+          galleryViewRef.value?.addToSpace();
+          return;
+        }
         galleryUploadPickerOpen.value = true;
         return;
       }
@@ -9256,6 +9356,10 @@ export default defineComponent({
       canProperties: boolean;
       deleteLabel: string;
       isFavorite: boolean;
+      /** The menu of the Space on screen: nothing to open, and its link to copy. */
+      ofOpenSpace?: boolean;
+      /** The «⋯» of a phone's top bar: falls from the button; share and link are buttons beside it. */
+      topMore?: boolean;
     }>({
       open: false,
       x: 0,
@@ -9693,6 +9797,65 @@ export default defineComponent({
         kind: 'space',
         name: space.name,
       });
+    };
+
+    const spaceInfoBar = ref<InstanceType<typeof SpaceInfoBar> | null>(null);
+    let spaceActionsTrigger: HTMLElement | null = null;
+    const closeExplorerCtxMenu = () => {
+      explorerCtxMenu.value.open = false;
+      const trigger = spaceActionsTrigger;
+      spaceActionsTrigger = null;
+      // Back to the button, unless the chosen action has taken the focus.
+      if (trigger) void nextTick(() => { const at = document.activeElement; if (!at || at === document.body || at.closest('[data-explorer-context-menu]')) trigger.focus({ preventScroll: true }); });
+    };
+    /** A phone's open Space: how it is shown is in the top «⋯». */
+    const phoneViewInMenu = computed(() => isMobileHeadroom.value && activeSection.value.kind === 'space');
+    const spacesMineOnly = useSpacesMineOnly();
+    const spaceTopActions = ref<HTMLElement | null>(null);
+    const setSpaceTopActions = (el: unknown) => { spaceTopActions.value = el as HTMLElement | null; };
+    /** A phone's bar: the Yandex account is a bubble in its middle. */
+    const yandexTopCenter = ref<HTMLElement | null>(null);
+    const setYandexTopCenter = (el: unknown) => { yandexTopCenter.value = el as HTMLElement | null; };
+    const openTopMore = (event: MouseEvent) => {
+      const trigger = event.currentTarget as HTMLElement;
+      const rect = trigger.getBoundingClientRect();
+      const x = Math.round(rect.right);
+      const y = Math.round(rect.bottom + 6);
+      const id = spaceId.value;
+      spaceActionsTrigger = trigger;
+      if (id) {
+        const name = activeSpace.value?.name ?? allSpaces.value.find((space) => space.id === id)?.name ?? '';
+        openContextMenuForItems(x, y, [{ key: `space:${id}`, id, kind: 'space', name }]);
+        explorerCtxMenu.value.ofOpenSpace = true;
+        explorerCtxMenu.value.canShare = false;
+      } else {
+        explorerCtxMenu.value = { ...explorerCtxMenu.value, open: true, x, y, items: [], emptyArea: false, canCreate: false, createOptions: [], ofOpenSpace: false };
+      }
+      explorerCtxMenu.value.topMore = true;
+    };
+    const topViewGroups = computed(() => [
+      {
+        id: 'layout',
+        label: t('feedLayoutLabel'),
+        value: spacesLayout.value,
+        options: [
+          { value: 'feed', label: t('feedLayoutFeed'), action: t('ctxShowFeed'), icon: markRaw(Rows3) },
+          { value: 'tree', label: t('feedLayoutTree'), action: t('ctxShowFolders'), icon: markRaw(FolderTree) },
+        ],
+      },
+      {
+        id: 'view',
+        label: t('explorerViewLabel'),
+        value: explorerViewMode.value === 'table' ? 'table' : 'grid',
+        options: [
+          { value: 'grid', label: t('explorerGridView'), action: t('ctxShowGrid'), icon: markRaw(LayoutGrid) },
+          { value: 'table', label: t('explorerTableView'), action: t('ctxShowTable'), icon: markRaw(List) },
+        ],
+      },
+    ]);
+    const onPickTopView = (group: string, value: string) => {
+      if (group === 'layout') setSpacesLayout(value as 'feed' | 'tree');
+      else setExplorerViewMode(value as 'grid' | 'table');
     };
 
     const onFavoriteTileContextMenu = (event: MouseEvent, fav: HomeFavoriteTile) => {
@@ -10767,7 +10930,7 @@ export default defineComponent({
     };
 
     const onSpaceTileClick = (event: MouseEvent, targetSpaceId: string) => {
-      if ((event.target as HTMLElement | null)?.closest('.card-manage, .space-overview-share-btn')) return;
+      if ((event.target as HTMLElement | null)?.closest('.card-manage')) return;
       if (selectedKeys.value.length >= 1) {
         toggleSelected('space:' + targetSpaceId);
         return;
@@ -10778,7 +10941,7 @@ export default defineComponent({
     };
 
     const onSpaceTileDblClick = (event: MouseEvent, targetSpaceId: string) => {
-      if ((event.target as HTMLElement | null)?.closest('.card-manage, .space-overview-share-btn')) return;
+      if ((event.target as HTMLElement | null)?.closest('.card-manage')) return;
       if (!canDblClickOpen(event)) return;
       selectDashboardSection({ kind: 'space', spaceId: targetSpaceId });
     };
@@ -10940,7 +11103,7 @@ export default defineComponent({
       }
       if (
         typeof document !== 'undefined'
-        && Boolean(document.querySelector('.card-menu, [data-space-add-menu], [data-yandex-add-menu], [data-yandex-space-menu]'))
+        && Boolean(document.querySelector('.card-menu, [data-space-add-menu], [data-yandex-account-menu]'))
       ) {
         return;
       }
@@ -11097,6 +11260,7 @@ export default defineComponent({
       activeSection,
       folders: allResourceFolders,
       dashboardShell,
+      tabIndex: () => (isMobileHeadroom.value ? ['home', 'explorer', 'gallery'].indexOf(mobileTabActivity.value) : -1),
       galleryLocation: () => [gallerySection.value, galleryAlbumId.value, galleryFolderId.value, galleryYandexPath.value],
     });
     const gallerySidebarCounts = ref<GallerySidebarCounts>({});
@@ -11805,6 +11969,8 @@ export default defineComponent({
       dashboardViewRoot,
       dashboardMain,
       isAndroidApp,
+      hasMobileTabbar,
+      isPhoneWeb,
       isNativeDashboard,
       dashboardPullDistance,
       DASHBOARD_PULL_THRESHOLD,
@@ -12049,6 +12215,17 @@ export default defineComponent({
       onGridDriveFileContextMenu,
       onGridFolderContextMenu,
       onSpaceTileContextMenu,
+      spaceInfoBar,
+      phoneViewInMenu,
+      spacesMineOnly,
+      spaceTopActions,
+      setSpaceTopActions,
+      yandexTopCenter,
+      setYandexTopCenter,
+      openTopMore,
+      topViewGroups,
+      onPickTopView,
+      closeExplorerCtxMenu,
       onFavoriteTileContextMenu,
       onEmptyAreaContextMenu,
       onDashboardMainContextMenu,
@@ -12256,6 +12433,8 @@ export default defineComponent({
       cardFolderPath,
       folderPathById,
       goToParentFolder,
+      canGoBack,
+      goBack,
       openMoveHtmlFolderModal,
       openMoveInteractiveTemplateFolderModal,
       openMoveResourceFolderModal,

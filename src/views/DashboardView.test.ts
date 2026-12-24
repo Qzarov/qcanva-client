@@ -549,14 +549,14 @@ describe('dashboard sidebar navigation', () => {
     expect(wrapper.get('[data-dashboard-view="folder"]').text()).toContain('Doc 1');
   });
 
-  it('returns to Home from a folder view via the Back button', async () => {
+  it('returns to Home from a folder view via the Up button', async () => {
     const wrapper = mountDashboard();
     await flushPromises();
 
     await wrapper.get('[data-dashboard-folder="folder-b"]').trigger('click');
     expect((wrapper.vm as any).activeSection).toEqual({ kind: 'folder', folderId: 'folder-b' });
 
-    await wrapper.get('[data-headroom-bar] [data-nav-back]').trigger('click');
+    await wrapper.get('[data-headroom-bar] [data-nav-up]').trigger('click');
 
     expect((wrapper.vm as any).activeSection).toEqual({ kind: 'home' });
   });
@@ -2218,7 +2218,7 @@ describe('DashboardView groups', () => {
       expect(wrapper.find('[data-headroom-folder-menu]').exists()).toBe(false);
     });
 
-    it('has exactly one back arrow in the Headroom bar: to the parent folder when nested, to Home at the root', async () => {
+    it('has one back and one up arrow in the Headroom bar; up leads to the parent folder when nested, to Home at the root', async () => {
       withNestedFolders();
       const wrapper = mountDashboard();
       await flushPromises();
@@ -2228,7 +2228,7 @@ describe('DashboardView groups', () => {
       await nextTick();
       expect(wrapper.findAll('.folder-back-button')).toHaveLength(0);
       expect(wrapper.findAll('[data-headroom-bar] [data-nav-back]')).toHaveLength(1);
-      await wrapper.get('[data-headroom-bar] [data-nav-back]').trigger('click');
+      await wrapper.get('[data-headroom-bar] [data-nav-up]').trigger('click');
       await nextTick();
       expect(vm.activeSection).toEqual({ kind: 'home' });
 
@@ -2236,7 +2236,7 @@ describe('DashboardView groups', () => {
       await nextTick();
       expect(wrapper.findAll('.folder-back-button')).toHaveLength(0);
       expect(wrapper.findAll('[data-headroom-bar] [data-nav-back]')).toHaveLength(1);
-      await wrapper.get('[data-headroom-bar] [data-nav-back]').trigger('click');
+      await wrapper.get('[data-headroom-bar] [data-nav-up]').trigger('click');
       await nextTick();
       expect(vm.selectedFolderId).toBe('folder-b');
     });

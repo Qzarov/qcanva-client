@@ -1,5 +1,5 @@
 /**
- * «Опубликованные», one Space and «Доступные мне» with a lot in them: previews through signed
+ * «Spaces», one Space and «Доступные мне» with a lot in them: previews through signed
  * links, ordinary cards (select, right click), the scrubber, the folder tree, the Space row in
  * Files and Media, tags inside a Space. Mocked API. Screenshots only when SHOT_DIR is set.
  */
@@ -107,7 +107,7 @@ const SPACE_URL = `/spaces/${SPACES[0]!.id}`;
 const cards = '[data-feed-view] article[data-select-key]';
 
 for (const theme of ['dark', 'light'] as const) {
-  test(`«Опубликованные»: cards, previews, selection and the scrubber (${theme})`, async ({ page }) => {
+  test(`«Spaces»: cards, previews, selection and the scrubber (${theme})`, async ({ page }) => {
     const { bad, errors } = await open(page, '/spaces', { theme });
     await expect(page.locator(cards).first()).toBeVisible();
     await expect.poll(() => page.locator(`${cards} img`).first().evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
@@ -214,6 +214,11 @@ test('Media: an opened Space has the same row, the top bar has no crumb', async 
   await expect(page.locator('[data-testid="gallery-album-crumb"], [data-testid="gallery-album-members"]')).toHaveCount(0);
   await page.waitForTimeout(600);
   await shot(page, 'media-space');
-  await bar.locator('[data-space-info-close]').click();
+  await expect(page).toHaveURL(/\/media\/spaces\//);
+  // A page of its own: no «all media» cross, the round «+» adds, «up» leaves.
+  await expect(page.locator('[data-drive-photos] [data-space-info-close]')).toHaveCount(0);
+  await expect(page.locator('[data-explorer-fab]')).toBeVisible();
+  await page.locator('[data-drive-photos] [data-nav-up]').click();
   await expect(bar).toHaveCount(0);
+  await expect(page).toHaveURL(/\/media$/);
 });

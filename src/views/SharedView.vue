@@ -528,6 +528,7 @@ import {
   UserCheck,
   X,
 } from '@lucide/vue';
+import SpaceIcon from '../components/SpaceIcon.vue';
 import { ApiError } from '../api/client';
 import {
   MAX_PUBLIC_TEXT_BYTES,
@@ -606,7 +607,7 @@ const targetIcon = computed(() => {
     case 'html-document': return Code;
     case 'canvas':
     case 'interactive-template': return LayoutGrid;
-    case 'space': return Images;
+    case 'space': return SpaceIcon;
     case 'yandex_ref': return Cloud;
     default: return File;
   }

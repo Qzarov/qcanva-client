@@ -70,7 +70,7 @@ test('the controls stay where they are in all four combinations', async ({ page 
   const errors = await open(page, '/spaces');
   const places = async () => {
     await settled(page);
-    return page.evaluate(() => ['[data-testid="spaces-create"]', '.spov-controls > :last-child', '[data-feed-layout-toggle]', '[data-current-view-mode]', '.spov-title'].map((selector) => {
+    return page.evaluate(() => ['[data-testid="spaces-create"]', '[data-feed-layout-toggle]', '[data-current-view-mode]', '.spov-title'].map((selector) => {
       const box = document.querySelector(selector)!.getBoundingClientRect();
       return [selector, Math.round(box.x), Math.round(box.y), Math.round(box.width)];
     }));
@@ -107,10 +107,14 @@ for (const phone of [false, true]) {
   });
 }
 
-test('the people of a Space open their list; a right click on the row has rename and delete', async ({ page }) => {
+test('a person of a Space opens a small menu, «Пригласить» the list; a right click on the row has rename and delete', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page, `/spaces/${SPACE.id}`);
   await page.locator('[data-space-person="user-2"]').click();
+  await expect(page.locator('[data-space-person-menu]')).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-space-person-menu]')).toHaveCount(0);
+  await page.locator('[data-space-info-invite]').click();
   await expect(page.locator('[data-testid="usp-tab-email"]')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('[data-testid="usp-grants-section"]').getByText('anya@example.com').first()).toBeInViewport();
   await shot(page, 'people-phone');
@@ -121,11 +125,16 @@ test('the people of a Space open their list; a right click on the row has rename
   await expect(page.locator('[data-ctx-action="delete"]')).toBeVisible();
 });
 
+/** The Spaces page of a phone has the view switch right in the top plate. */
+const showFolders = async (page: Page) => {
+  await page.locator('[data-feed-layout-toggle]').tap();
+};
+
 test.describe('touch', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
   test('one tap goes into a folder, the crumb leads back; «⋯» tells what hover tells', async ({ page }) => {
     const errors = await open(page, '/spaces');
-    await page.locator('[data-feed-layout-toggle]').tap();
+    await showFolders(page);
     await page.locator('[data-tiles-grid] .q-tile').first().tap();
     await settled(page);
     await shot(page, 'touch-inside');
@@ -144,11 +153,37 @@ test.describe('touch', () => {
     expect(errors).toEqual([]);
   });
 
+  test('an open Space: add, share and link are in the top bar, the rest falls from «⋯»', async ({ page }) => {
+    const errors = await open(page, `/spaces/${SPACE.id}`);
+    await expect(page.locator('[data-space-info-bar] .sib-actions')).toHaveCount(0);
+    await expect(page.locator('[data-mobile-tabbar]')).toBeVisible();
+    await page.locator('[data-space-top-add]').tap();
+    const add = page.locator('[data-space-add-menu]');
+    // It used to close at once: the press that opened it counted as a press outside.
+    await page.waitForTimeout(400);
+    await expect(add).toBeInViewport();
+    await page.locator('[data-space-top-add]').dispatchEvent('click');
+    await expect(add).toHaveCount(0);
+    await page.locator('[data-space-more]').tap();
+    const menu = page.locator('[data-explorer-context-menu].is-dropdown');
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    for (const action of ['favorite', 'rename', 'delete']) await expect(menu.locator(`[data-ctx-action="${action}"]`)).toBeVisible();
+    for (const action of ['search', 'open-new-tab', 'share', 'copy-link']) await expect(menu.locator(`[data-ctx-action="${action}"]`)).toHaveCount(0);
+    await expect(menu.locator('[data-ctx-view-group]')).toHaveCount(2);
+    await page.locator('[data-ctx-backdrop]').tap({ position: { x: 20, y: 600 } });
+    await page.locator('[data-headroom-bar] [data-testid="s2-mobile-trigger"]').tap();
+    await expect(page.locator('[data-headroom-bar] input')).toBeFocused();
+    await page.locator('[data-testid="s2-mobile-back"]').tap();
+    await page.locator('[data-space-info-copy-link]').tap();
+    await expect(page.locator('[data-dashboard-toast]')).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
   for (const layout of ['feed', 'folders'] as const) {
     test(`a long press selects one object and opens no menu (${layout})`, async ({ page }) => {
       const errors = await open(page, '/spaces');
       if (layout === 'folders') {
-        await page.locator('[data-feed-layout-toggle]').tap();
+        await showFolders(page);
         await settled(page);
         await page.locator('[data-tiles-grid] .q-tile').first().tap();
         await settled(page);

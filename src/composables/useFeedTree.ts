@@ -3,7 +3,7 @@ import { spacesApi, type SpaceDetails, type SpaceFeedItem, type SpaceSource } fr
 import type { FeedTreeNode } from '../dashboard/feed-tree';
 import { useI18n } from './useI18n';
 
-export interface FeedTreeRaw { item?: SpaceFeedItem; folderId?: string; yandexSourceId?: string; yandexSubpath?: string; spaceId?: string; coverUrls?: string[] }
+export interface FeedTreeRaw { item?: SpaceFeedItem; folderId?: string; sourceId?: string; yandexSourceId?: string; yandexSubpath?: string; spaceId?: string; coverUrls?: string[] }
 
 type Node = FeedTreeNode<FeedTreeRaw>;
 
@@ -125,7 +125,7 @@ export function useFeedTree() {
         isBranch: true,
         updatedAt: it.updatedAt ?? it.sortDate ?? null,
         loadChildren: () => folderNodes(it.id, sourceId, spaceId),
-        raw: { folderId: it.id, spaceId },
+        raw: { folderId: it.id, spaceId, sourceId: sourceId ?? undefined },
       };
     }));
   }
@@ -191,7 +191,7 @@ export function useFeedTree() {
       loadChildren: yandex
         ? () => yandexSourceChildren(spaceId, source.id)
         : async () => (folderId ? folderNodes(folderId, source.id, spaceId) : []),
-      raw: yandex ? { yandexSourceId: source.id, yandexSubpath: '', spaceId } : { folderId: folderId ?? undefined, spaceId },
+      raw: yandex ? { yandexSourceId: source.id, yandexSubpath: '', spaceId } : { folderId: folderId ?? undefined, spaceId, sourceId: source.id },
     };
   }
 

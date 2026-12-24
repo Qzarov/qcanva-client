@@ -40,13 +40,24 @@ app.mount('#app')
 // finish only the remaining frames of its entrance on a warm cache.
 const startup = document.getElementById('q-startup')
 if (startup) {
+  // Drawing the first screen holds the main thread, and the blades bend on it: they would freeze and
+  // then jump. Just before, the mark closes into the plain logo, which turns and fades on the compositor.
+  const stopSettling = router.beforeResolve(async () => {
+    stopSettling()
+    if (!startup.isConnected) return
+    startup.classList.add('is-settling')
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      window.setTimeout(resolve, 60) // A hidden tab has no frames.
+    })
+  })
   void router.isReady().then(async () => {
     await nextTick()
     if (!startup.isConnected) return // ResourceLoader took over the same animation.
     const entrance = startup.querySelector('.startup-word')?.getAnimations?.()[0]
     await entrance?.finished?.catch(() => {}) // Motion preference changed mid-animation.
     startup.classList.add('is-ready')
-    window.setTimeout(() => startup.remove(), 200)
+    window.setTimeout(() => startup.remove(), 420)
   }, () => startup.remove())
 }
 

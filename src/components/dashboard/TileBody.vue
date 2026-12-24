@@ -11,7 +11,7 @@
     <span class="q-tile-view" aria-hidden="true">
       <span class="q-tile-glyph">
         <Folder v-if="kind === 'folder'" :size="34" :stroke-width="1.6" />
-        <Layers v-else-if="kind === 'space'" :size="34" :stroke-width="1.6" />
+        <SpaceIcon v-else-if="kind === 'space'" :size="34" :stroke-width="1.6" />
         <slot v-else name="glyph"><ResourceIcon :kind="kind" :template-type="templateType" :size="34" /></slot>
       </span>
       <span v-if="covers.length" class="q-tile-covers" :data-covers="covers.length">
@@ -39,7 +39,7 @@
       <span class="q-tile-name">
         <span v-if="!isPicture || kind === 'folder' || kind === 'space'" class="q-tile-kind">
           <Folder v-if="kind === 'folder'" :size="15" />
-          <Layers v-else-if="kind === 'space'" :size="15" />
+          <SpaceIcon v-else-if="kind === 'space'" :size="15" />
           <slot v-else name="icon"><ResourceIcon :kind="kind" :template-type="templateType" :size="15" /></slot>
         </span>
         <slot name="name"><span class="q-tile-text" :title="name">{{ name }}</span></slot>
@@ -51,7 +51,8 @@
 
 <script setup lang="ts">
 import { computed, reactive } from 'vue';
-import { Folder, Layers, Play } from '@lucide/vue';
+import { Folder, Play } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import ResourceIcon from '../ResourceIcon.vue';
 
 const props = withDefaults(defineProps<{
@@ -76,8 +77,11 @@ const covers = computed(() => {
   return urls.length >= 4 ? urls.slice(0, 4) : urls.slice(0, 1);
 });
 const isPicture = computed(() => Boolean(props.preview) || covers.value.length > 0);
-/** Where a page's picture is cropped from: text from its top left, a drawing from its middle. */
-const shape = computed(() => (props.kind === 'canvas' ? 'drawing' : 'text'));
+/** How a page's picture is fitted: text is cropped from its top left, a drawing from its middle, a board is whole. */
+const shape = computed(() => {
+  if (props.kind === 'canvas') return 'drawing';
+  return ['interactive-template', 'board', 'sheet', 'wishlist'].includes(props.kind) ? 'whole' : 'text';
+});
 
 function onLoad(event: Event) {
   (event.target as HTMLElement).classList.add('is-loaded');

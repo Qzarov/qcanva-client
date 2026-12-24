@@ -16,7 +16,8 @@
   overflow: visible;
   border: 0;
   border-radius: 14px;
-  background: var(--ui-surface-solid);
+  /* The card glass of the older cards, on a solid ground so the flakes pass under it. */
+  background: var(--ui-glass-tint, linear-gradient(transparent, transparent)), linear-gradient(var(--ui-glass-card-bg), var(--ui-glass-card-bg)), var(--ui-page);
   box-shadow: none;
   cursor: pointer;
   transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), opacity 140ms ease;
@@ -25,8 +26,8 @@
 /* An open menu is fixed to the screen: a scaled tile would become its frame and shift it. */
 .q-tile:not(#_):has(.card-menu),
 .q-tile:not(#_):has(> :is(.card-manage, .card-pin):active) { transform: none; }
-/* The rime frame would lie over the caption; the snow cap on top stays. */
-.q-tile:not(#_)::before { content: none; }
+/* The rime (dashboard/winter-frost.css) grows over the picture's edges and under the snow cap. */
+.q-tile:not(#_)::before { z-index: var(--z-surface-frost, 4); }
 .q-tile-grid:not(#_) { align-items: start; }
 /* Folders and files are two grids of one wall. */
 .q-tile-grid + .q-tile-grid,
@@ -77,8 +78,8 @@
   inset: 0;
   display: block;
   overflow: hidden;
-  background: var(--ui-surface-subtle);
 }
+.is-picture > .q-tile-view { background: var(--ui-surface-subtle); }
 .is-page > .q-tile-view { bottom: var(--q-cap, 56px); }
 .q-tile-glyph {
   position: absolute;
@@ -132,12 +133,14 @@
   object-position: 0 0;
 }
 .is-drawing > .q-tile-view > .resource-thumb:not(#_) img { object-position: 50% 50%; }
+/* A board, a wishlist or a character sheet is read across: shown whole, not cut on the right. */
+.is-whole > .q-tile-view > .resource-thumb:not(#_) img { object-fit: contain; object-position: 50% 0; }
 .q-tile-view > :is(.format-preview, .file-placeholder):not(#_) {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  background: var(--ui-surface-subtle);
+  background: transparent;
 }
 
 .q-tile-cap {
@@ -154,7 +157,6 @@
 }
 .is-page > .q-tile-cap {
   height: var(--q-cap, 56px);
-  background: var(--ui-surface-solid);
   box-shadow: 0 -1px 0 var(--ui-glass-border);
   color: var(--ui-text);
 }
@@ -175,7 +177,8 @@
   line-height: 18px;
 }
 .q-tile-kind { display: grid; flex: none; }
-.q-tile-text {
+.q-tile:not(#_) .q-tile-text {
+  display: block;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -202,6 +205,7 @@
 @media (pointer: coarse) {
   /* Room for a finger under and over the line, inside its own clipping box. */
   .q-tile-meta {
+    height: 31px;
     margin: -4px 0 -10px;
     padding: 4px 0 10px;
   }
@@ -229,37 +233,41 @@
 }
 .q-tile-play svg { margin-left: 2px; fill: currentColor; }
 
-/* The menu button: on a picture it needs its own ground. */
+/* The menu button: a small see-through disc, readable over a light picture too; a finger gets 44px. */
 .q-tile:not(#_) > :is(.card-manage, .card-pin) {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 6px;
+  right: 6px;
   bottom: auto;
   left: auto;
   z-index: 4;
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 26px;
+  height: 26px;
   min-width: 0;
   min-height: 0;
   margin: 0;
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: rgba(10, 12, 24, 0.62);
+  background: rgba(10, 12, 24, 0.42);
   color: #fff;
+  font-size: 14px;
+  line-height: 1;
+  text-shadow: 0 0 3px rgba(0, 0, 0, 0.7);
 }
-.q-tile:not(#_) > .card-pin { right: 46px; }
+.q-tile:not(#_) > .card-pin { right: 44px; }
 .q-tile:not(#_) > :is(.card-manage, .card-pin)::after {
   content: '';
   position: absolute;
-  inset: -6px;
+  inset: -6px -6px -12px -12px;
 }
 .q-tile:not(#_):has(> .is-page) > :is(.card-manage, .card-pin) {
-  background: var(--ui-surface-solid);
+  background: color-mix(in srgb, var(--ui-surface-solid) 72%, transparent);
   box-shadow: inset 0 0 0 1px var(--ui-glass-border);
   color: var(--ui-text);
+  text-shadow: none;
 }
 
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
@@ -277,32 +285,29 @@
   .q-tile-meta { display: none; }
 }
 
-/* Home's Spaces keep «Share» on the tile; it sits opposite the menu, clear of the caption. */
-.space-overview-card-wrap:has(> .q-tile) { display: block; }
-.space-overview-share-icon { display: none; }
-[data-mobile-tile-cols='3'] .space-overview-share-word,
-[data-mobile-tile-cols='4'] .space-overview-share-word { display: none; }
-[data-mobile-tile-cols='3'] .space-overview-share-icon,
-[data-mobile-tile-cols='4'] .space-overview-share-icon { display: block; }
-.space-overview-card-wrap > .q-tile ~ .space-overview-share-btn {
-  top: 8px;
-  right: auto;
-  bottom: auto;
-  left: 8px;
-  z-index: 4;
-  display: block;
-  max-width: calc(100% - 56px);
-  height: 32px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* The last tile of a wall makes a new one. */
+.dashboard-add-tile.q-tile:not(#_) {
+  display: flex;
+  gap: 10px;
+  border: 1.5px dashed color-mix(in srgb, var(--ui-text-muted) 60%, transparent);
+  background: transparent;
+  color: var(--ui-text-secondary);
+}
+.dashboard-add-tile-orb {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--ui-glass-accent-bg);
+  box-shadow: inset 0 0 0 1px var(--ui-glass-accent-border);
+  color: var(--ui-glass-accent-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .dashboard-add-tile.q-tile:not(#_):hover { border-color: var(--ui-glass-accent-border); color: var(--ui-text); }
 }
 
-.space-overview-card-wrap > .q-tile:has(> .is-picture) ~ .space-overview-share-btn:not(#_) {
-  border-color: transparent;
-  background: rgba(10, 12, 24, 0.62);
-  box-shadow: none;
-  color: #fff;
-}
+.space-overview-card-wrap:has(> .q-tile) { display: block; }
 
 /* The same object travels between tiles, rows and folders (composables/useViewMorph.ts). */
 ::view-transition { pointer-events: none; }
