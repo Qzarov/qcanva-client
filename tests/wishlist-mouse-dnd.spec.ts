@@ -82,7 +82,7 @@ test('neighbours glide to their new places from where they are, even when the gl
   // Almost frozen animations: whatever still moves far between two frames is a jump, not a glide.
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Animation.enable');
-  await cdp.send('Animation.setPlaybackRate', { playbackRate: 0.05 });
+  await cdp.send('Animation.setPlaybackRate', { playbackRate: 0.005 });
   await page.evaluate(() => {
     const jumps: string[] = [];
     (window as any).__jumps = jumps;

@@ -827,6 +827,13 @@ html[data-winter='on'] .wl-lantern-frost-base,
 .wl-card:not(.has-media) .wl-card-title {
   padding-right: 36px;
 }
+/* 22px, a bit less than a line of the title: the second line gets the full width. */
+.wl-mine-float {
+  float: right;
+  margin-left: 10px;
+  line-height: 14px;
+}
+.wl-card:not(.has-media) .wl-mine-float + .wl-card-title { padding-right: 0; }
 .wl-corner-wedge {
   float: left;
   width: 26px;
