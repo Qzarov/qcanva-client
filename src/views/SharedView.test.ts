@@ -124,6 +124,22 @@ describe('SharedView (/s/:token)', () => {
     }
   });
 
+  it('treats the password of one document as no account', async () => {
+    localStorage.setItem('token', 'jwt');
+    localStorage.setItem('accessMode', 'resource-password');
+    try {
+      getPublicMock.mockResolvedValue(folder);
+      const w = mountSharedView();
+      await flushPromises();
+      await vi.dynamicImportSettled();
+      await flushPromises();
+      expect(w.find('[data-testid="shared-guest"]').exists()).toBe(true);
+    } finally {
+      localStorage.removeItem('token');
+      localStorage.removeItem('accessMode');
+    }
+  });
+
   it('keeps an empty folder in the explorer, and one file on a page of its own', async () => {
     getPublicMock.mockResolvedValue({ ...folder, items: [], folders: [] });
     const empty = mountSharedView();

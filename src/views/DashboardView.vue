@@ -180,6 +180,7 @@
       :search-global-scope-count="facetGlobalScopeCount"
       :search-results-count="feedFacets ? feedFacets.results ?? null : facetResultsCount"
       :search-loading="facetRemoteLoading"
+      :search-placeholder="linkShare && activeSection.kind === 'link' ? t('linkFeedSearch').replace('{name}', linkShare.title) : ''"
       :search-folders="s2SearchFolders"
       :search-albums="s2SearchAlbums"
       :search-items="s2SearchItems"
@@ -933,6 +934,8 @@
         :share="linkShare"
         :query="searchQuery"
         :guest="false"
+        :selected-keys="selectedKeys"
+        @update:selected-keys="onWorkspaceSelectionChange"
         :actions-to="spaceTopActions"
         @facets="onFeedFacets"
         @preview="(item, list) => $emit('link-preview', item, list)"
@@ -1549,6 +1552,7 @@ import type {
   InlineSearchTypeOption,
 } from '../components/dashboard/ExplorerInlineSearch.vue';
 import type { FeedFacetsBinding } from '../components/dashboard/feedFacets';
+import { savedItemPath } from '../composables/feedItemActions';
 import SharedLinkFeed from '../components/dashboard/SharedLinkFeed.vue';
 import type { PublicShareUnlockedResponse } from '../api/shares';
 import DashboardSpacesOverview from '../components/dashboard/DashboardSpacesOverview.vue';
@@ -1878,7 +1882,7 @@ export default defineComponent({
     const { t, locale } = useI18n();
     const { winterVisible } = useWinterTheme();
     useFrostShake();
-    useDocumentTitle(computed(() => (props.linkShare ? `${props.linkShare.title} — Q Space` : t('home'))));
+    useDocumentTitle(computed(() => (props.linkShare ? props.linkShare.title : t('home'))));
     /** Admin shows in the sidebar; checked again with the hub once the dashboard opens. */
     const admin = ref(isAdmin());
     const isLoggedIn = isAuthenticated();
@@ -3247,6 +3251,8 @@ export default defineComponent({
         || filesPinch.isPinching.value
         || drawerSwipe.isDragging.value
         || activeSection.value.kind === 'gallery'
+        // A reload of the dashboard brings nothing new to a link.
+        || activeSection.value.kind === 'link'
       ) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest('.dashboard-modal-backdrop, input, textarea, select, [contenteditable="true"]')) return;
@@ -4460,7 +4466,7 @@ export default defineComponent({
         || (key.startsWith('album:') && spaceIds.has(key.slice('album:'.length)))
         || (activeSection.value.kind === 'yandex' && key.startsWith('yandex:'))
         // These feeds keep track of their own objects.
-        || activeSection.value.kind === 'spaces' || activeSection.value.kind === 'shared'
+        || activeSection.value.kind === 'spaces' || activeSection.value.kind === 'shared' || activeSection.value.kind === 'link'
         || (activeSection.value.kind === 'space' && (key.startsWith('folder:') || key.startsWith('src-q:') || key.startsWith('src-y:') || key.startsWith('y-dir:') || key.startsWith('source:')))
         || Boolean(pendingExplorerSelectionKeys.value?.includes(key))
         || Boolean(transferredExplorerKeys.value?.has(key));
@@ -5449,7 +5455,7 @@ export default defineComponent({
      * /drive/<folder>) land here. Read once, then dropped from the address.
      */
     const takeAddressSection = (): boolean => {
-      if (!isLoggedIn) return false;
+      if (!isLoggedIn || props.linkShare) return false;
       const query = router.currentRoute?.value?.query ?? {};
       const section = typeof query.section === 'string' ? query.section : '';
       // Public is a persistent, bookmarkable page when enabled. Other section links are one-shot.
@@ -6372,7 +6378,7 @@ export default defineComponent({
     };
     /** Back from Yandex's consent page: `?space=yandex&yandex=connected|error`. */
     const takeYandexReturn = (): boolean => {
-      if (typeof window === 'undefined') return false;
+      if (typeof window === 'undefined' || props.linkShare) return false;
       const url = new URL(window.location.href);
       const space = url.searchParams.get('space');
       const result = url.searchParams.get('yandex');
@@ -11188,8 +11194,13 @@ export default defineComponent({
       }
       const spaceItem = spaceItemsByKey.value.get(key);
       if (spaceItem) {
+        const saved = savedItemPath(spaceItem);
+        if (saved !== undefined) {
+          if (saved) void router.push(saved);
+          return true;
+        }
         if (spaceItem.kind === 'file' && spaceItem.id) {
-          const media = spaceFeedItems.value.filter((other) => other.kind === 'file' && (isPictureFile({ name: other.name, mime: other.mime }) || isVideoFile({ name: other.name, mime: other.mime })));
+          const media = spaceFeedItems.value.filter((other) => other.kind === 'file' && other.via !== 'link' && (isPictureFile({ name: other.name, mime: other.mime }) || isVideoFile({ name: other.name, mime: other.mime })));
           if (media.some((m) => m.key === spaceItem.key)) {
             openSpaceMedia(
               media.map((m) => {

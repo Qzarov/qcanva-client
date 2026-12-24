@@ -106,7 +106,7 @@ describe('SharedLinkFeed', () => {
     expect(names(w)).toEqual(['link:deep']);
     await w.setProps({ query: '' } as never);
     const binding = w.emitted('facets')!.slice(-1)[0]![0] as FeedFacetsBinding;
-    expect(binding.groups).toEqual([]);
+    expect(binding.groups[0]!.options.map((one) => one.count)).toEqual([4]);
   });
 
   it('opens photos in the viewer in the order on screen, other files on the page, documents by the link', async () => {
@@ -156,6 +156,34 @@ describe('SharedLinkFeed', () => {
     expect(slot.querySelector('[data-link-sign-in]')!.getAttribute('href')).toBe('/login?next=/s/tok');
     expect(slot.querySelector('[data-link-ask]')).toBeNull();
     expect(slot.querySelector('[data-testid="shared-download-btn"]')!.getAttribute('href')).toContain('/s/tok/download');
+  });
+
+  it('says when a folder did not answer, and asks for it again', async () => {
+    getPublicMock.mockRejectedValueOnce(new Error('offline'));
+    const w = await open();
+    expect(names(w)).toEqual(['link:top']);
+    await w.get('[data-link-retry]').trigger('click');
+    await flushPromises();
+    expect(names(w).sort()).toEqual(['link:deep', 'link:in1', 'link:note', 'link:top']);
+    expect(w.find('[data-link-retry]').exists()).toBe(false);
+  });
+
+  it('stops reading folders once the page is left', async () => {
+    let answer!: (value: unknown) => void;
+    getPublicMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    const w = await open();
+    w.unmount();
+    wrapper = null;
+    answer(share({ folders: [dir('d2')], items: [] }));
+    await flushPromises();
+    expect(getPublicMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the selection of the dashboard around it', async () => {
+    const w = await open({}, { selectedKeys: ['link:top'] });
+    expect(tile(w, 'link:top').attributes('data-selected')).toBe('true');
+    await tile(w, 'link:in1').trigger('click');
+    expect(w.emitted('update:selectedKeys')!.slice(-1)[0]).toEqual([['link:in1']]);
   });
 
   it('says so when there are too many folders to show every file', async () => {

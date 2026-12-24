@@ -10,6 +10,7 @@
           :show-nav-arrows="false"
           :show-mobile-menu-button="false"
           :show-active-filters-strip="false"
+          :search-placeholder="t('linkFeedSearch').replace('{name}', linkShare.title)"
           :search-custom-facet-groups="facets?.groups"
           :search-results-count="facets?.results ?? null"
           data-testid="shared-topbar"
@@ -41,6 +42,7 @@
 import { ref, shallowRef } from 'vue';
 import type { PublicShareItemDto, PublicShareUnlockedResponse } from '../../api/shares';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
+import { useI18n } from '../../composables/useI18n';
 import ExplorerHeadroomBar from '../dashboard/ExplorerHeadroomBar.vue';
 import type { FeedFacetsBinding } from '../dashboard/feedFacets';
 import FeedLayoutToggle from '../dashboard/FeedLayoutToggle.vue';
@@ -50,6 +52,7 @@ import QSpaceMark from '../QSpaceMark.vue';
 defineProps<{ linkShare: PublicShareUnlockedResponse }>();
 const emit = defineEmits<{ 'link-preview': [item: PublicShareItemDto, list: PublicShareItemDto[]] }>();
 
+const { t } = useI18n();
 const { viewMode, spacesLayout, setViewMode, setSpacesLayout } = useExplorerLayoutPrefs();
 const query = ref('');
 const actions = ref<HTMLElement | null>(null);

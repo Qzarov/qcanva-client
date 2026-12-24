@@ -196,6 +196,14 @@ describe('DashboardSpace feed', () => {
     expect((last(w, 'open-media')![0] as unknown[])).toHaveLength(1);
   });
 
+  it('offers for an object open by link only what the link allows', async () => {
+    setup([[item('doc', { key: 'doc', mountId: 'doc', via: 'link', status: 'active', openUrl: '/s/tok' })]]);
+    const w = await mountSpace();
+    await w.get('[data-space-item="doc"]').trigger('contextmenu');
+    const menu = w.getComponent({ name: 'ExplorerContextMenu' }).props() as Record<string, unknown>;
+    expect([menu.canShare, menu.canAlbum, menu.canDownload]).toEqual([false, false, false]);
+  });
+
   it('puts who added an object and when on its tile, and counts a folder', async () => {
     setup();
     const w = await mountSpace();

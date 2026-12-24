@@ -406,15 +406,15 @@
       :show-empty-create-folder="canAdd"
       :empty-create-folder-label="t('spaceAddFolder')"
       :show-empty-add="false"
-      :can-share="true"
-      :can-album="ctxCanAddToOtherAlbum"
+      :can-share="!ctxOnlyByLink"
+      :can-album="ctxCanAddToOtherAlbum && !ctxOnlyByLink"
       :albums="otherAlbums"
       :can-remove-from-album="ctxCanRemoveFromAlbum"
       :can-favorite="!ctxMenu.folder"
       :can-move="ctxCanMove"
       :can-delete="ctxCanDelete"
       :can-rename="false"
-      :can-download="!ctxMenu.folder"
+      :can-download="!ctxMenu.folder && !ctxOnlyByLink"
       :can-properties="ctxCanProperties"
       :is-favorite="ctxAllFavorite"
       @close="ctxMenu.open = false"
@@ -1435,7 +1435,7 @@ const templateType = (item: SpaceFeedItem) => (item.kind === 'board' ? 'trello-b
 
 const previewOf = (item: SpaceFeedItem) => {
   if (broken.has(item.key)) return null;
-  if (item.origin === 'yandex') return item.previewUrl ? resolveDownloadUrl(item.previewUrl) : null;
+  if (item.origin === 'yandex' || item.via === 'link') return item.previewUrl ? resolveDownloadUrl(item.previewUrl) : null;
   return previews[item.key] ?? null;
 };
 const infoOf = (item: SpaceFeedItem) => {
@@ -1841,7 +1841,7 @@ async function loadThumbLinks(list: SpaceFeedItem[], retry = true) {
 }
 
 async function loadPreviews(list: SpaceFeedItem[], retry = true) {
-  const wanted = list.filter((item) => item.origin === 'qspace' && withPicture(item) && item.id && !previews[item.key]);
+  const wanted = list.filter((item) => item.origin === 'qspace' && item.via !== 'link' && withPicture(item) && item.id && !previews[item.key]);
   if (!wanted.length) return;
   const viaRendition: SpaceFeedItem[] = [];
   const viaThumbLinks: SpaceFeedItem[] = [];
@@ -2448,6 +2448,10 @@ function onCtxOpenNewTab(entry: ExplorerContextMenuItem): void {
   }
 }
 
+/** What is only open by link cannot be shared further, put into another Space or taken from the Drive. */
+const ctxOwnItems = () => ctxMenu.items.filter((it) => it.via !== 'link');
+const ctxOnlyByLink = computed(() => !ctxMenu.folder && ctxMenu.items.length > 0 && !ctxOwnItems().length);
+
 async function onCtxShare(): Promise<void> {
   // Single wishlist keeps its dedicated surprise-protected /w/:token share dialog.
   if (
@@ -2462,13 +2466,13 @@ async function onCtxShare(): Promise<void> {
   }
   const folderId = qspaceFolderIdOf(ctxMenu.folder);
   const yandexFolderPath = yandexFolderPathOf(ctxMenu.folder);
-  const fileIds = ctxMenu.items
+  const fileIds = ctxOwnItems()
     .filter((it) => it.origin === 'qspace' && it.kind === 'file' && Boolean(it.id))
     .map((it) => it.id!);
-  const yandexPaths = ctxMenu.items
+  const yandexPaths = ctxOwnItems()
     .filter((it) => it.origin === 'yandex' && Boolean(it.path))
     .map((it) => it.path!);
-  const resources = ctxMenu.items
+  const resources = ctxOwnItems()
     .filter((it) => it.origin === 'qspace' && it.kind !== 'file' && Boolean(it.id))
     .map((it) => ({ kind: it.kind, id: it.id! }));
 
@@ -2507,13 +2511,13 @@ async function onCtxShare(): Promise<void> {
 async function onCtxAddToAlbum(albumId: string | undefined): Promise<void> {
   const folderId = qspaceFolderIdOf(ctxMenu.folder);
   const yandexFolderPath = yandexFolderPathOf(ctxMenu.folder);
-  const fileIds = ctxMenu.items
+  const fileIds = ctxOwnItems()
     .filter((it) => it.origin === 'qspace' && it.kind === 'file' && Boolean(it.id))
     .map((it) => it.id!);
-  const yandexPaths = ctxMenu.items
+  const yandexPaths = ctxOwnItems()
     .filter((it) => it.origin === 'yandex' && Boolean(it.path))
     .map((it) => it.path!);
-  const resources = ctxMenu.items
+  const resources = ctxOwnItems()
     .filter((it) => it.origin === 'qspace' && it.kind !== 'file' && Boolean(it.id))
     .map((it) => ({ kind: it.kind, id: it.id! }));
   if (!folderId && !yandexFolderPath && !fileIds.length && !yandexPaths.length && !resources.length) return;
@@ -2617,7 +2621,7 @@ function onCtxToggleFavorite(entries: ReadonlyArray<ExplorerContextMenuItem>): v
 async function onCtxDownload(entries: ReadonlyArray<ExplorerContextMenuItem>): Promise<void> {
   for (const entry of entries) {
     const found = actionItems.value.find((item) => item.key === entry.key);
-    if (found) await download(found);
+    if (found && found.via !== 'link') await download(found);
   }
 }
 

@@ -338,7 +338,7 @@ import {
   X,
 } from '@lucide/vue';
 import SpaceIcon from '../components/SpaceIcon.vue';
-import { ApiError, isAuthenticated } from '../api/client';
+import { ApiError, isAuthenticated, isPasswordAccess } from '../api/client';
 import {
   MAX_PUBLIC_TEXT_BYTES,
   resolveShareAssetUrl,
@@ -468,7 +468,8 @@ const singleFileItem = computed<PublicShareItemDto | null>(() => {
   return share?.file && !share.folders?.length && !share.items?.length ? share.file : null;
 });
 /** A folder, a bundle or a Yandex Disk folder: shown by the explorer. */
-const signedIn = isAuthenticated();
+// A password to one document is not an account.
+const signedIn = isAuthenticated() && !isPasswordAccess();
 const folderShare = computed(() => (unlocked.value && !isResourceShare.value && !singleFileItem.value ? unlocked.value : null));
 
 const primaryDownloadUrl = computed(() => {

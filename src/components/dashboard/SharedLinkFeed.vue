@@ -5,7 +5,7 @@
   <section ref="rootEl" class="dash-section link-feed" data-shared-link-feed data-feed-view data-testid="shared-files-view" @click="sel.onBackgroundClick">
     <div class="link-info" data-link-info>
       <span class="link-info-cover" aria-hidden="true">
-        <img v-if="cover" :src="cover" alt="" decoding="async" @error="coverFailed = true" />
+        <img v-if="cover" :src="cover" alt="" decoding="async" @error="brokenCover = cover" />
         <component :is="share.targetType === 'space' ? SpaceIcon : share.targetType === 'yandex_ref' ? Cloud : Folder" v-else :size="16" />
       </span>
       <div class="link-info-main">
@@ -86,7 +86,7 @@
         :nodes="nodes"
         :selected-keys="sel.selection.value"
         :preview-of="previewOf"
-        :empty-text="t(narrowed ? 'noFilterMatches' : link.walking.value ? 'loading' : 'sharedPageEmptyFolder')"
+        :empty-text="t(link.walking.value ? 'loading' : narrowed ? 'noFilterMatches' : 'sharedPageEmptyFolder')"
         v-bind="viewMode === 'table' ? { dateBucketOf } : { compare, grouper, tileOf, rootLabel: share.title }"
         @open="openNode"
         @update:selected-keys="sel.set"
@@ -94,6 +94,9 @@
         @groups="treeGroups = $event"
       />
       <FeedScrubber v-if="treeGroups.length > 1" :groups="scrubberGroups" :root="treeRoot" />
+      <p v-if="flat && link.failed.value && !link.walking.value" class="link-note" role="status">
+        {{ t('linkFeedPartial') }} <button type="button" class="link-retry" data-link-retry @click="link.walk()">{{ t('feedTreeRetry') }}</button>
+      </p>
       <p v-if="flat && link.truncated.value" class="link-note" role="status">{{ t('linkFeedTruncated') }}</p>
     </div>
 
@@ -163,6 +166,7 @@ import { isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
 import { bucketNodes, type FeedTreeNode, type NodeBucket, type NodeGrouper, type NodeGroupSummary } from '../../dashboard/feed-tree';
 import { objectsCount } from '../../dashboard/tile-meta';
 import { buildResourceRoute } from '../../navigation/resourceUrls';
+import { sanitizeInternalRoute } from '../../notifications/handleDisplay';
 import { isSharedMountsEnabled } from '../../sharing/sharedMountsFlag';
 import type { SaveSharedTarget } from '../../sharing/useSaveShared';
 import AccessRequestDialog from '../AccessRequestDialog.vue';
@@ -182,6 +186,8 @@ const props = defineProps<{
   share: PublicShareUnlockedResponse;
   query: string;
   guest: boolean;
+  /** The dashboard's selection; without it the feed keeps its own. */
+  selectedKeys?: readonly string[];
   /** The place in the top bar the buttons go to. */
   actionsTo?: HTMLElement | null;
 }>();
@@ -189,6 +195,7 @@ const emit = defineEmits<{
   /** A file the page itself shows (Markdown, PDF) or hands over for download. */
   preview: [item: PublicShareItemDto, list: PublicShareItemDto[]];
   facets: [binding: FeedFacetsBinding | null];
+  'update:selectedKeys': [keys: string[]];
 }>();
 
 const { t, locale } = useI18n();
@@ -228,7 +235,7 @@ watch([() => link.feed.value, words, types, () => nodes.value.length], () => {
   const counts = new Map<string, number>();
   for (const node of link.feed.value) if (!words.value || node.name.toLowerCase().includes(words.value)) counts.set(typeOf(node), (counts.get(typeOf(node)) ?? 0) + 1);
   emit('facets', {
-    groups: counts.size > 1 || types.value.length
+    groups: counts.size
       ? [{ key: 'types', label: t('sharedSortType'), options: [...counts].map(([key, count]) => ({ key, label: key, count, active: types.value.includes(key) })) }]
       : [],
     toggle: (_group, key) => { types.value = types.value.includes(key) ? types.value.filter((one) => one !== key) : [...types.value, key]; },
@@ -294,13 +301,16 @@ const previewOf = (node: FeedTreeNode) => node.previewUrl ?? null;
 // The hub's own folder covers need an account with access: these come from the link.
 const tileOf = (node: FeedTreeNode): NodeTile => ({ folderId: null, thumbId: null, coverUrls: (node as LinkNode).raw.coverUrls, attrs: { 'data-testid': 'shared-item' } });
 
-const coverFailed = ref(false);
-const cover = computed(() => (coverFailed.value ? null : link.feed.value.find((node) => node.previewUrl)?.previewUrl ?? null));
+const brokenCover = ref<string | null>(null);
+const cover = computed(() => {
+  const first = link.feed.value.find((node) => node.previewUrl)?.previewUrl ?? null;
+  return first === brokenCover.value ? null : first;
+});
 
 // ---- opening, downloading ----------------------------------------------------------------------
 
 const known = computed(() => new Map([...link.tree.value, ...link.feed.value].map((node) => [node.selectKey!, node])));
-const sel = useFeedSelection<LinkNode>({ selectedKeys: () => undefined, onChange: () => {}, order: () => nodes.value.map((node) => node.selectKey!) });
+const sel = useFeedSelection<LinkNode>({ selectedKeys: () => props.selectedKeys, onChange: (keys) => emit('update:selectedKeys', keys), order: () => nodes.value.map((node) => node.selectKey!) });
 const selectedNodes = computed(() => sel.selection.value.flatMap((key) => known.value.get(key) ?? []));
 const menuNodes = computed(() => {
   const target = sel.menu.target;
@@ -339,7 +349,8 @@ function openNode(raw: FeedTreeNode): void {
   const node = raw as LinkNode;
   const item = node.raw.link;
   if (isLinkDocument(item)) {
-    const route = item.id ? buildResourceRoute(item.kind!, item.id, { st: props.share.token }) : null;
+    const route = (item.id ? buildResourceRoute(item.resourceType || item.kind!, item.id, { st: props.share.token }) : null)
+      ?? sanitizeInternalRoute(item.openPath);
     if (route) void router.push(route);
     return;
   }
@@ -479,6 +490,7 @@ watch(() => state.value?.requested, (role) => { asked.value = role === 'edit'; }
 @media (min-width: 641px) { .link-save :deep(.ssc-trigger) { height: 36px; border-radius: 999px; font-size: 13px; } }
 /* The name of the folder is right above: the path is worth a line only inside a subfolder. */
 .link-feed :deep([data-tiles-crumbs]:not(:has(button))) { display: none; }
+.link-retry { border: 0; background: transparent; color: var(--ui-glass-accent-text); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
 .link-note { margin: 16px 0 0; color: var(--ui-text-muted); font-size: 13px; text-align: center; }
 @media (max-width: 640px) {
   .link-info { align-items: flex-start; padding-inline: 4px; }

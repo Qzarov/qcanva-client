@@ -1,4 +1,4 @@
-import { computed, ref, shallowReactive, type Ref } from 'vue';
+import { computed, onScopeDispose, ref, shallowReactive, type Ref } from 'vue';
 import {
   resolveShareAssetUrl,
   sharesApi,
@@ -33,6 +33,10 @@ export function useLinkTree(share: Ref<PublicShareUnlockedResponse>) {
   const pending = new Map<string, Promise<Level>>();
   const walking = ref(false);
   const truncated = ref(false);
+  /** Some folder did not answer: `walk` again asks only for what is missing. */
+  const failed = ref(false);
+  let disposed = false;
+  onScopeDispose(() => { disposed = true; });
 
   const root = computed(() => levelOf(share.value));
 
@@ -61,6 +65,7 @@ export function useLinkTree(share: Ref<PublicShareUnlockedResponse>) {
     const seen = new Set<string>();
     let queue = [...root.value.folders];
     truncated.value = false;
+    failed.value = false;
     try {
       while (queue.length) {
         const batch: PublicShareItemDto[] = [];
@@ -72,7 +77,11 @@ export function useLinkTree(share: Ref<PublicShareUnlockedResponse>) {
         const next: PublicShareItemDto[] = [];
         for (let at = 0; at < batch.length; at += AT_ONCE) {
           const found = await Promise.allSettled(batch.slice(at, at + AT_ONCE).map(open));
-          for (const one of found) if (one.status === 'fulfilled') next.push(...one.value.folders);
+          if (disposed) return;
+          for (const one of found) {
+            if (one.status === 'fulfilled') next.push(...one.value.folders);
+            else failed.value = true;
+          }
         }
         if (truncated.value) break;
         queue = next;
@@ -135,5 +144,5 @@ export function useLinkTree(share: Ref<PublicShareUnlockedResponse>) {
     return level ? nodesOf(level) : [node];
   }
 
-  return { tree, feed, siblingsOf, walk, walking, truncated };
+  return { tree, feed, siblingsOf, walk, walking, truncated, failed };
 }
