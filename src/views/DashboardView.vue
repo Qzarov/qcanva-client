@@ -1526,6 +1526,7 @@ import { currentUploadConflictDialog, resolveUploadConflicts } from '../composab
 import { selectAll, selectRange, selectionKey, toggleSelection } from '../dashboard/selection';
 import { buildZip, canvasFileContent, safeFileName, saveBlob, splitFileName, uniqueFileName, type ArchiveFile } from '../dashboard/archive';
 import { DEFAULT_TAG_COLOR, genTagId, normalizeCanvas, normalizeHtmlDocument, normalizeInteractiveTemplate, normalizeResourceFolder, normalizeTextDocument } from '../dashboard/resource-normalizers';
+import { hubRefusalMessage } from '../api/hub-errors';
 import { downloadDriveFile, driveApi, formatFileSize, resolveDownloadUrl, withInlineParam, type DriveItem } from '../api/drive';
 import { useSidebarDriveFiles } from '../composables/useSidebarDriveFiles';
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
@@ -1679,7 +1680,7 @@ import { importMarkdownContent } from '../documents/import-markdown';
 import { useToast } from '../composables/useToast';
 import DashboardSpace, { type SpaceMediaViewerItem } from '../components/dashboard/DashboardSpace.vue';
 import DashboardTrash from '../components/dashboard/DashboardTrash.vue';
-import { createUploadWakeLock, runUploadQueue, type UploadJob } from '../dashboard/upload-queue';
+import { createUploadWakeLock, isHubDropBusy, runUploadQueue, type UploadJob } from '../dashboard/upload-queue';
 import { nativeUploadAvailable } from '../api/native-upload';
 import { adminApi, type PublicResourceType } from '../api/admin';
 import { spacesApi, type SpaceDetails, type SpaceFeedItem, type SpaceMembershipsResponse } from '../api/spaces';
@@ -6530,11 +6531,41 @@ export default defineComponent({
         if (!row || row.status === 'cancelled') return;
         row.status = 'error';
         row.errorMessage = error instanceof Error && error.message ? error.message : t('driveUploadFailed');
+        // Not retried by itself (the hub frees the space in minutes): the person sends it again.
+        const job = isHubDropBusy(error) ? jobs.find((item) => item.id === id) : undefined;
+        if (job) row.retry = () => { void retryUpload(job); };
         const taskId = uploadTaskIds.get(id);
-        if (taskId) activityJournal.failTask(taskId, row.errorMessage);
+        if (taskId) activityJournal.failTask(taskId, row.errorMessage, row.retry);
       },
     });
-    const uploadFiles = async (files: File[], explicitFolderId?: string): Promise<string[]> => {
+    /** What a retried upload still owes its caller: joining the Space it was started from. */
+    const afterUploadRetry = new Map<string, () => Promise<void>>();
+    const retryUpload = async (job: UploadJob) => {
+      const row = uploadRowOf(job.id);
+      if (!row || row.status !== 'error') return;
+      row.retry = undefined;
+      row.errorMessage = undefined;
+      row.progress = 0;
+      row.status = 'uploading';
+      const oldTaskId = uploadTaskIds.get(job.id);
+      if (oldTaskId) activityJournal.removeTask(oldTaskId);
+      registerUploadBatch([row]);
+      await runDashboardUploads([job]);
+      if (uploadRowOf(job.id)?.status === 'done') await afterUploadRetry.get(job.id)?.();
+      folderFilesRefreshKey.value += 1;
+      refreshFolderFileCounts();
+      if (activeSection.value.kind === 'gallery') refreshGalleryView();
+    };
+    const addUploadedToSpace = async (albumId: string, fileIds: string[]) => {
+      if (!fileIds.length) return;
+      try {
+        await spacesApi.addItems(albumId, fileIds);
+        await loadSpaces(true);
+      } catch (err) {
+        setFeedback('error', err instanceof Error && err.message ? err.message : t('spaceActionFailed'));
+      }
+    };
+    const uploadFiles = async (files: File[], explicitFolderId?: string, targetSpaceId?: string): Promise<string[]> => {
       if (!files.length) return [];
       const folderId = await resolveCreateFolderId(explicitFolderId);
       if (!folderId) return [];
@@ -6564,6 +6595,10 @@ export default defineComponent({
       uploads.value = [...batch.map(({ file: _file, preview: _preview, onConflict: _onConflict, replacedDoc: _replacedDoc, ...row }) => row), ...uploads.value];
       registerUploadBatch(batch);
       uploadPanelOpen.value = true;
+      const uploadedByJob = new Map<string, string[]>();
+      if (targetSpaceId) {
+        for (const { id } of batch) afterUploadRetry.set(id, () => addUploadedToSpace(targetSpaceId, uploadedByJob.get(id) ?? []));
+      }
       const uploadedIds: string[] = [];
       let replacedTextDoc = false;
       await runDashboardUploads(batch.map(({ id, file, preview, onConflict, replacedDoc }) => ({
@@ -6585,6 +6620,7 @@ export default defineComponent({
                 }
               }
               if (itemIds.length > 0) {
+                uploadedByJob.set(id, itemIds);
                 if (preview) {
                   preview.bindIds(itemIds);
                 } else {
@@ -7126,6 +7162,8 @@ export default defineComponent({
       return Boolean(folder && folder.role === 'read');
     });
 
+    const writableGalleryAlbumId = () => (isGalleryAlbumReadOnly.value ? undefined : galleryAlbumId.value ?? undefined);
+
     const canDropExternalFiles = computed(() => Boolean(
       isLoggedIn
       && !currentUploadConflictDialog.value
@@ -7187,7 +7225,7 @@ export default defineComponent({
       if (galleryAlbumId.value) {
         if (isGalleryAlbumReadOnly.value) return;
         const albumId = galleryAlbumId.value;
-        const uploadedIds = await uploadFiles(files, 'root');
+        const uploadedIds = await uploadFiles(files, 'root', albumId);
         if (uploadedIds.length > 0) {
           try {
             await spacesApi.addItems(albumId, uploadedIds);
@@ -8200,13 +8238,15 @@ export default defineComponent({
         return;
       }
       const targetFolder = target?.kind === 'qspace' ? (target.folderId ?? 'root') : 'root';
-      const uploadedIds = await uploadFiles(files, targetFolder);
+      const uploadedIds = await uploadFiles(files, targetFolder, writableGalleryAlbumId());
       if (uploadedIds.length > 0 && galleryAlbumId.value && !isGalleryAlbumReadOnly.value) {
         try {
           await spacesApi.addItems(galleryAlbumId.value, uploadedIds);
           await loadSpaces(true);
-        } catch {
-          // Upload already succeeded into the chosen folder
+        } catch (err) {
+          // Upload already succeeded into the chosen folder; a folder rule's refusal is still said
+          const refusal = hubRefusalMessage(err);
+          if (refusal) setFeedback('error', refusal);
         }
       }
       refreshGalleryView({ clearSelection: false, invalidateFolders: true });
@@ -9296,6 +9336,7 @@ export default defineComponent({
     const onDropGroupToAlbum = async (targetSpaceId: string, payload: GroupDragPayload) => {
       if (!targetSpaceId || !payload.items.length) return;
       let added = 0;
+      let refusal: string | null = null;
       const folderIds = new Set<string>();
       const yandexFolderPaths = new Set<string>();
       const yandexFilePaths = new Set<string>();
@@ -9357,16 +9398,18 @@ export default defineComponent({
             });
           }
           added += fileIds.size + yandexFilePaths.size + resources.length;
-        } catch {
-          // Ignore individual failures
+        } catch (err) {
+          // Ignore individual failures, but not a folder rule's refusal
+          refusal ??= hubRefusalMessage(err);
         }
       }
       for (const fId of folderIds) {
         try {
           await spacesApi.addQspaceFolder(targetSpaceId, fId);
           added += 1;
-        } catch {
+        } catch (err) {
           // Folder may already be attached or non-owned
+          refusal ??= hubRefusalMessage(err);
         }
       }
       for (const yPath of yandexFolderPaths) {
@@ -9377,8 +9420,9 @@ export default defineComponent({
           // Folder may already be attached
         }
       }
+      if (refusal) setFeedback('error', refusal);
       if (added > 0) {
-        setFeedback('success', t('explorerAddToAlbum'));
+        if (!refusal) setFeedback('success', t('explorerAddToAlbum'));
         await loadSpaces(true);
         void refreshAlbumMemberships();
         if (spaceId.value === targetSpaceId) {
@@ -11628,11 +11672,13 @@ export default defineComponent({
           lastErr = err;
         }
       }
+      const refusal = hubRefusalMessage(lastErr);
+      if (refusal) setFeedback('error', refusal);
       if (added > 0) {
-        setFeedback('success', `${t('explorerAddToAlbum')} (${added})`);
+        if (!refusal) setFeedback('success', `${t('explorerAddToAlbum')} (${added})`);
         await loadSpaces(true);
         refreshGalleryView({ clearSelection: true, invalidateFolders: false });
-      } else if (lastErr) {
+      } else if (lastErr && !refusal) {
         setFeedback('error', lastErr instanceof Error && lastErr.message ? lastErr.message : t('spaceActionFailed'));
       }
     };
@@ -11651,13 +11697,15 @@ export default defineComponent({
         return;
       }
       const folderId = target.folderId && target.folderId !== 'root' ? target.folderId : 'root';
-      const uploadedIds = await uploadFiles(files, folderId);
+      const uploadedIds = await uploadFiles(files, folderId, writableGalleryAlbumId());
       if (uploadedIds.length > 0 && galleryAlbumId.value && !isGalleryAlbumReadOnly.value) {
         try {
           await spacesApi.addItems(galleryAlbumId.value, uploadedIds);
           await loadSpaces(true);
-        } catch {
-          // Upload already succeeded into the target folder
+        } catch (err) {
+          // Upload already succeeded into the target folder; a folder rule's refusal is still said
+          const refusal = hubRefusalMessage(err);
+          if (refusal) setFeedback('error', refusal);
         }
       }
       refreshGalleryView({ clearSelection: false, invalidateFolders: true });
