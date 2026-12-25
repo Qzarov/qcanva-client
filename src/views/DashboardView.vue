@@ -1037,7 +1037,7 @@
       >
         <div class="dash-section-head"><h2>{{ t('sharedWithMe') }}</h2></div>
         <ExplorerTableView
-          v-if="sharedFiltered.length && explorerViewMode === 'table'"
+          v-if="sharedTableRows.length && explorerViewMode === 'table'"
           :rows="sharedTableRows"
           :selected-keys="selectedKeys"
           :external-sort-mode="sortMode"
@@ -1049,6 +1049,42 @@
           @album-click="onOpenAlbumByIdOrName"
         />
         <div v-else class="dash-grid q-tile-grid" data-feed-grid="shared">
+          <div
+            v-for="folder in sharedFolderTiles"
+            :key="'shared-folder-' + folder.id"
+            role="button"
+            tabindex="0"
+            class="subfolder-card q-tile"
+            :class="{ 'subfolder-card-zero-match': folder.zeroMatch, 'is-drop-target': recentFolderDropTargetId === folder.id }"
+            v-bind="folderAccent(folder.id)"
+            v-file-info="{ title: folder.name, rows: [[t('fileInfoModified'), folder.latest ? formatDate(folder.latest) : null]] }"
+            :data-recent-folder-tile="folder.id"
+            :data-select-key="'folder:' + folder.id"
+            :data-selected="selectedKeys.includes('folder:' + folder.id) || undefined"
+            @click="onRecentFolderTileClick($event, folder.id)"
+            @dblclick.stop="onRecentFolderTileDblClick($event, folder.id)"
+            @keydown.enter.self.prevent="selectedKeys.length <= 1 && selectFolder(folder.id)"
+            @contextmenu.prevent.stop="onGridFolderContextMenu($event, folder)"
+            @dragover="onRecentFolderDragOver($event, folder.id)"
+            @dragleave="onRecentFolderDragLeave($event, folder.id)"
+            @drop="onRecentFolderDrop($event, folder.id)"
+          >
+            <TileBody
+              kind="folder"
+              :name="folder.name"
+              :meta="joinFacts(folder.displayCount, shortDate(folder.latest, locale))"
+              :cover-urls="folderCovers.coversOf(folder.id)"
+            />
+            <button
+              type="button"
+              class="card-manage subfolder-card-menu"
+              :title="t('groupActions')"
+              :aria-label="t('groupActions')"
+              :data-recent-folder-menu="folder.id"
+              @pointerdown.stop
+              @click.stop="onGridFolderContextMenu($event, folder)"
+            >⋯</button>
+          </div>
           <DashboardFeedResourceGrid
             :items="feedItems(sharedFiltered, 'shared')"
             scope="shared"
@@ -1071,11 +1107,11 @@
             @select-action="handleResourceAction"
             @contextmenu="(ev, item) => onGridItemContextMenu(ev, item)"
           />
-          <button v-if="!sharedFiltered.length && !hasActiveFilter" type="button" class="dashboard-add-tile" data-feed-add="shared" data-feed-empty="shared" @click.stop="openAddFromTile('shared')">
+          <button v-if="!sharedFiltered.length && !sharedFolderTiles.length && !hasActiveFilter" type="button" class="dashboard-add-tile" data-feed-add="shared" data-feed-empty="shared" @click.stop="openAddFromTile('shared')">
             <span class="dashboard-add-tile-label"><Plus :size="18" aria-hidden="true" />{{ t('add') }}</span>
           </button>
         </div>
-        <div v-if="!sharedFiltered.length && hasActiveFilter" class="dash-empty" data-feed-empty="shared">
+        <div v-if="!sharedFiltered.length && !sharedFolderTiles.length && hasActiveFilter" class="dash-empty" data-feed-empty="shared">
           {{ t('noFilterMatches') }}
           <button v-if="hasActiveFilter" type="button" class="dash-empty-reset" data-reset-filters @click.stop="resetFilters">{{ t('resetFilters') }}</button>
         </div>
@@ -3086,7 +3122,7 @@ export default defineComponent({
     };
     const toggleFeedSectionExpanded = (section: ExpandableFeedSection) => {
       const collapsing = isFeedSectionExpanded(section);
-      animateFeedGrid(`[data-feed-grid="${section}"]`, collapsing, feedLimit(section), () => {
+      animateFeedGrid(`[data-feed-grid="${section}"]`, collapsing, feedLimit(section) + (section === 'shared' ? sharedFolderTiles.value.length : 0), () => {
         expandedFeedSections.value = collapsing
           ? expandedFeedSections.value.filter((item) => item !== section)
           : [...expandedFeedSections.value, section];
@@ -7419,7 +7455,7 @@ export default defineComponent({
     // A top folder for this user: no parent, or one they cannot see - a folder
     // shared from inside someone else's has a parentId the user has no folder for.
     const visibleFolderIds = computed(() => new Set(allResourceFolders.value.map((folder) => folder.id)));
-    const recentFolderTiles = computed(() => allFolderSummaries.value
+    const topFolderTiles = computed(() => allFolderSummaries.value
       .filter((folder) => !folder.parentId || !visibleFolderIds.value.has(folder.parentId))
       .map((folder) => {
         const totalCount = folder.items.length;
@@ -7439,6 +7475,7 @@ export default defineComponent({
         return {
           id: folder.id,
           name: folder.name,
+          role: folder.role,
           count,
           latest: folderLatest.value.get(folder.id) ?? null,
           // A folder that's genuinely empty reads as "Empty"; one that's
@@ -7449,6 +7486,10 @@ export default defineComponent({
         };
       })
       .sort(compareFolders));
+    /** Home: a folder somebody shared stands under «Доступные мне», where that section shows folders at all. */
+    const isForeignFolder = (folder: { role?: string }) => isSharedMountsEnabled() && Boolean(folder.role) && folder.role !== 'owner';
+    const recentFolderTiles = computed(() => topFolderTiles.value.filter((folder) => !isForeignFolder(folder)));
+    const sharedFolderTiles = computed(() => (isHomeFeed.value ? topFolderTiles.value.filter(isForeignFolder) : []));
 
     const countedFolderIds = computed(() => [
       ...allFolderSummaries.value.filter((folder) => !(folder.parentId ?? null)).map((folder) => folder.id),
@@ -8609,7 +8650,7 @@ export default defineComponent({
       return ids.flatMap((fileId) => homePreviews.previewOf(spaceCoverKey(fileId)) ?? []);
     };
     watch(
-      () => (isHomeFeed.value && explorerViewMode.value === 'grid' ? [favoriteTiles.value, recentFolderTiles.value, spaceTiles.value] as const : null),
+      () => (isHomeFeed.value && explorerViewMode.value === 'grid' ? [favoriteTiles.value, topFolderTiles.value, spaceTiles.value] as const : null),
       (shown) => {
         if (!shown) return;
         const [favorites, folders, spaces] = shown;
@@ -8781,7 +8822,8 @@ export default defineComponent({
     );
     const sharedTableRows = computed<ExplorerTableRow[]>(() =>
       buildFolderExplorerTableRows(
-        [],
+        // The table has no dimmed rows: under a search or a filter only what matches stays.
+        allFolderSummaries.value.filter((folder) => sharedFolderTiles.value.some((tile) => tile.id === folder.id && !tile.zeroMatch)),
         feedItems(sharedFiltered.value, 'shared'),
         [],
         { sourceLabel: `${t('qSpace')}/${t('sharedWithMe')}`, t, selectionKey, albumMemberships: albumMemberships.value },
@@ -12486,6 +12528,7 @@ export default defineComponent({
       toggleTreeExpanded,
       activeSubfolders,
       recentFolderTiles,
+      sharedFolderTiles,
       restoreSelectedFolder,
       subfolderModal,
       openSubfolderModal,
