@@ -1,5 +1,6 @@
 import { onScopeDispose, type InjectionKey } from 'vue';
 import { isPointerAllowedForElement, type PointerLikeEvent } from '../ui/topLayerGuard';
+import { renderFireInSoftware } from './wishlistFireSoftware';
 import { setSnowdriftThermalState, triggerWinterFlamePopBurst } from './useWinterSnowdrift';
 
 export type WishlistFireController = ReturnType<typeof useWishlistFireShader>;
@@ -49,9 +50,11 @@ interface CardFireController {
   prof: CardFireProfile;
   flameWasActive: boolean;
   reducedCornerDrawn: boolean;
+  /** Seconds since the CPU last drew this card (no WebGL). */
+  softwareDt?: number;
 }
 
-interface FireRenderParams {
+export interface FireRenderParams {
   w: number;
   h: number;
   padX: number;
@@ -706,35 +709,8 @@ function syncSnowdriftState(ctrl: CardFireController, force = false): void {
   });
 }
 
-function drawFallbackBaubleFlame(
-  ctx: CanvasRenderingContext2D,
-  x0: number,
-  y0: number,
-  baubleX: number,
-  baubleY: number,
-  cornerPower: number,
-  flare: number,
-  nowSec: number,
-  seed: number,
-): void {
-  if (cornerPower <= 0.02) return;
-  const cx = x0 + baubleX;
-  const cy = y0 + baubleY + 3;
-  const sway = Math.sin(nowSec * 3.2 + seed) * (1.2 + flare * 1.4);
-  const h = (14 + flare * 5) * cornerPower;
-  const w = (4.8 + flare * 1.5) * cornerPower;
-  ctx.save();
-  const grad = ctx.createRadialGradient(cx + sway * 0.4, cy - h * 0.25, 0.5, cx, cy - h * 0.35, h);
-  grad.addColorStop(0, 'rgba(255, 252, 237, 0.96)');
-  grad.addColorStop(0.4, 'rgba(255, 209, 20, 0.92)');
-  grad.addColorStop(0.75, 'rgba(247, 125, 23, 0.85)');
-  grad.addColorStop(1, 'rgba(222, 56, 20, 0)');
-  ctx.fillStyle = grad;
-  ctx.beginPath();
-  ctx.ellipse(cx + sway * 0.35, cy - h * 0.35, w, h * 0.6, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
+/** Without WebGL the CPU draws the fire: half the frames are enough for the eye and leave time for the page. */
+const SOFTWARE_FRAME_MS = 30;
 
 export function useWishlistFireShader(options?: { isDragging?: () => boolean }) {
   const profiles = new Map<string, CardFireProfile>();
@@ -757,6 +733,20 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
     const { flameCanvas, prof } = ctrl;
     if (!flameCanvas) return;
     const rect = ctrl.el.getBoundingClientRect();
+    const engine = getSharedFireShaderEngine();
+    const useWebGL = engine.supported && engine.renderTo2D && !engine.isLost?.();
+    if (!useWebGL && dt > 0) {
+      ctrl.softwareDt = (ctrl.softwareDt ?? SOFTWARE_FRAME_MS / 1000) + dt;
+      if (rect.bottom < -60 || rect.top > window.innerHeight + 60) {
+        // Nobody sees the sparks, and undrawn ones would never burn out and keep the loop awake.
+        prof.embers.length = 0;
+        prof.cornerSparks.length = 0;
+        return;
+      }
+      if (ctrl.softwareDt * 1000 < SOFTWARE_FRAME_MS) return;
+      dt = Math.min(0.1, ctrl.softwareDt);
+      ctrl.softwareDt = 0;
+    }
     const isNarrow = typeof window !== 'undefined' && window.innerWidth <= 640;
     const padX = isNarrow ? 16 : 30;
     const padTop = 52;
@@ -798,32 +788,29 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
     const baubleX = 21.0 + 25.0 * Math.sin(pAng);
     const baubleY = 25.0 * Math.cos(pAng);
 
-    const engine = getSharedFireShaderEngine();
-    if (engine.supported && engine.renderTo2D && !engine.isLost?.()) {
-      engine.renderTo2D(ctx, cw, ch, dpr, {
-        w,
-        h,
-        padX,
-        padBot,
-        nowSec,
-        seed: prof.seed || 1.0,
-        waveActive: prof.waveActive,
-        waveBoost: prof.waveActive ? Math.sin(prof.wavePhase * Math.PI) : 0.0,
-        headPos,
-        tailPos,
-        converge,
-        inflow,
-        cornerPower: cp,
-        enclose: prof.enclose || 0,
-        flare: prof.flare || 0,
-        pop: prof.popActive ? prof.popPhase || 0 : 0,
-        baubleX,
-        baubleY,
-        isLight: light,
-      });
-    } else {
-      drawFallbackBaubleFlame(ctx, x0, y0, baubleX, baubleY, cp, prof.flare || 0, nowSec, prof.seed || 1);
-    }
+    const params: FireRenderParams = {
+      w,
+      h,
+      padX,
+      padBot,
+      nowSec,
+      seed: prof.seed || 1.0,
+      waveActive: prof.waveActive,
+      waveBoost: prof.waveActive ? Math.sin(prof.wavePhase * Math.PI) : 0.0,
+      headPos,
+      tailPos,
+      converge,
+      inflow,
+      cornerPower: cp,
+      enclose: prof.enclose || 0,
+      flare: prof.flare || 0,
+      pop: prof.popActive ? prof.popPhase || 0 : 0,
+      baubleX,
+      baubleY,
+      isLight: light,
+    };
+    if (useWebGL) engine.renderTo2D!(ctx, cw, ch, dpr, params);
+    else renderFireInSoftware(ctx, cw, ch, dpr, params);
 
     if (dt > 0 && prof.waveActive && Math.random() < 0.14 && prof.embers.length < 8) {
       const onLeft = Math.random() < 0.5;
