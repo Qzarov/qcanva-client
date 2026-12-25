@@ -1064,6 +1064,41 @@ describe('PhotosFeed', () => {
     listSpy.mockRestore();
   });
 
+  it('keeps the hub’s owner groups and puts extra Yandex files under their owner', async () => {
+    localStorage.setItem('currentUser', JSON.stringify({ id: 'me', email: 'me@x.test', name: 'Я' }));
+    const owner = (id: string, name: string) => ({ id, name, me: id === 'me' });
+    summaryMock.mockResolvedValue({
+      groups: [
+        { key: 'me', count: 1, owner: owner('me', 'Я'), segments: [{ key: 'own', count: 1 }] },
+        {
+          key: 'u2',
+          count: 1,
+          owner: owner('u2', 'Аня'),
+          segments: [{ key: 'r', count: 1, share: { rootFolderId: 'r', rootName: 'Отпуск', ownerId: 'u2', ownerName: 'Аня' } }],
+        },
+      ],
+    });
+    itemsMock.mockImplementation(async (_p, g) => ({ items: [mkItem(g === 'me' ? 1 : 2, { ownerId: g })], nextCursor: null }));
+
+    const Feed = await load();
+    const w = mountFeed(Feed, { params: params({ sort: [{ key: 'owner', desc: false }], levels: ['owner'] }) });
+    await settle();
+    await w.setProps({
+      supplementaryItems: [
+        mkItem(3, { fileId: 'yandex:/mine.jpg', ownerId: 'me', ownerName: 'Я' }),
+        mkItem(4, { fileId: 'yandex:/anya.jpg', ownerId: 'u2', ownerName: 'Аня' }),
+        mkItem(5, { fileId: 'yandex:/boris.jpg', ownerId: 'u3', ownerName: 'Борис' }),
+      ],
+    });
+    await settle();
+
+    expect(w.findAll('.pgh-title').map((n) => n.text())).toEqual(['Вы', 'Аня', 'Борис']);
+    expect((w.vm as unknown as { orderedItems: () => FeedItem[] }).orderedItems().map((i) => i.fileId))
+      .toEqual(['f1', 'yandex:/mine.jpg', 'f2', 'yandex:/anya.jpg', 'yandex:/boris.jpg']);
+    // The owner's name heads the group: no «folder — owner» sub-header under it.
+    expect(w.find('.pf-share-owner').exists()).toBe(false);
+  });
+
   it('merges supplementaryItems alongside Q Space photosApi feed, populates Yandex folder names without driveApi.getFolder, and reacts without refetching Q Space', async () => {
     const qOct = [
       mkItem(1, {

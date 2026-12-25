@@ -87,6 +87,7 @@ import { useFeedSelection } from '../../composables/useFeedSelection';
 import type { FeedTreeRaw } from '../../composables/useFeedTree';
 import { useFolderCovers } from '../../composables/useFolderCovers';
 import { useI18n } from '../../composables/useI18n';
+import { useReturnPlace } from '../../composables/useReturnPlace';
 import { isTouchInteraction } from '../../composables/useTouchDevice';
 import { useViewActivity } from '../../composables/useViewActivity';
 import { morphView } from '../../composables/useViewMorph';
@@ -131,8 +132,11 @@ type Load = {
 const loads = shallowReactive(new Map<string, Load>());
 let seq = 0;
 
+const place = useReturnPlace('tiles', rootEl);
 /** Keys of the folders walked into, from the root. */
-const path = ref<string[]>([]);
+const path = ref<string[]>(place.saved ?? []);
+/** Coming back: the lists of the way down are still on their way, so the way is not cut short. */
+let returning = path.value.length > 0;
 const childrenOf = (node: FeedTreeNode) => node.children ?? loads.get(node.key)?.children;
 
 /** The part of `path` that exists in the lists on hand. */
@@ -178,13 +182,19 @@ watch(trail, (folders) => {
 
 // An open folder that is gone after a reload: back to the nearest level that still exists.
 watch([trail, () => loads.get(current.value?.key ?? '')?.status], () => {
-  if (trail.value.length === path.value.length) return;
+  if (trail.value.length === path.value.length) {
+    returning = false;
+    return;
+  }
+  if (returning) return;
   const parent = current.value;
   const state = parent && !parent.children ? loads.get(parent.key)?.status : 'ready';
   if (state === 'ready' || state === 'error') path.value = path.value.slice(0, trail.value.length);
 });
 
 const flat = computed(() => Boolean(props.expandMatches) && !path.value.length);
+// A search walks out to the root and back: only the walk itself is worth remembering.
+watch(path, (open) => { if (!props.expandMatches) place.save(open); });
 let pathBeforeSearch: string[] = [];
 watch(() => props.expandMatches, (on) => {
   if (on) {
@@ -306,6 +316,7 @@ watch(status, (now) => { if (focusPending && now !== 'loading') void nextTick(fo
 async function walkTo(next: string[], keyboard: boolean): Promise<void> {
   // Nothing hidden stays selected: bulk actions would reach what is not on screen.
   sel.clear();
+  returning = false;
   heading = next;
   await morphView(keyboard ? null : rootEl.value, () => { path.value = next; });
   if (heading !== next) return;

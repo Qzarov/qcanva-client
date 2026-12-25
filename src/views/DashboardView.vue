@@ -1285,6 +1285,7 @@
         v-if="isLoggedIn && activeSection.kind !== 'gallery'"
         :open="selectionDockOpen"
         :count="selectedKeys.length"
+        :detail="selectedSize > 0 ? formatFileSize(selectedSize) : ''"
         :min-count="showMobileSelectionBar ? 1 : 2"
         :compact="showMobileSelectionBar"
         :contained="true"
@@ -10876,7 +10877,10 @@ export default defineComponent({
             yandexRefreshKey.value += 1;
           }
         } finally {
-          feedback(deletable.slice(0, deletedPaths.length).map((item) => item.key));
+          const gone = new Set(deletable.slice(0, deletedPaths.length).map((item) => item.key));
+          feedback([...gone]);
+          // What is deleted is no longer ticked (the dock would stay with a stale count).
+          selectedKeys.value = selectedKeys.value.filter((key) => !gone.has(key));
         }
         return;
       }

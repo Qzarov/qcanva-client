@@ -16,6 +16,7 @@ export type SpaceSummary = {
   kind?: SpaceKind;
   role: SpaceRole;
   ownerId: string;
+  owner?: { id: string; name: string | null } | null;
   memberCount: number;
   sourceCount: number;
   itemCount?: number;
@@ -202,8 +203,10 @@ export const spacesApi = {
    * Any of these narrows the feed, several of each at once; kinds and
    * extensions widen each other (photos or PDFs).
    */
-  feed: (id: string, opts: { offset?: number; limit?: number; sourceIds?: readonly string[]; types?: readonly SpaceFeedType[]; exts?: readonly string[]; owners?: readonly string[]; addedBy?: readonly string[] } = {}) => {
+  feed: (id: string, opts: { offset?: number; limit?: number; sourceIds?: readonly string[]; types?: readonly SpaceFeedType[]; exts?: readonly string[]; owners?: readonly string[]; addedBy?: readonly string[]; direct?: boolean } = {}) => {
     const params = new URLSearchParams();
+    // Only what was added one by one, not what a source folder brought in.
+    if (opts.direct) params.set('direct', '1');
     if (opts.offset) params.set('offset', String(opts.offset));
     if (opts.limit) params.set('limit', String(opts.limit));
     if (opts.sourceIds?.length) params.set('sourceIds', opts.sourceIds.join(','));

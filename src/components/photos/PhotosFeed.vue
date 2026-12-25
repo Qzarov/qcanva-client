@@ -11,6 +11,7 @@ import {
   shallowRef,
   watch,
 } from 'vue';
+import { getCurrentUser } from '../../api/client';
 import {
   encodeFeedOffsetCursor,
   invalidateRenditionToken,
@@ -1516,13 +1517,7 @@ function sortExternalBucketEntries(
   }
 
   if (level === 'owner') {
-    // «Вы» first, people by name, the unnamed last.
-    const rank = (list: FeedItem[]) => {
-      const owner = ownerOfItem(list[0]);
-      return owner?.me ? 0 : owner?.name ? 1 : 2;
-    };
-    return entries.sort(([, a], [, b]) => rank(a) - rank(b)
-      || (ownerOfItem(a[0])?.name ?? '').localeCompare(ownerOfItem(b[0])?.name ?? ''));
+    return entries.sort(([, a], [, b]) => compareOwners(ownerOfItem(a[0]), ownerOfItem(b[0]), dir));
   }
 
   return entries.sort(([keyA, listA], [keyB, listB]) => {
@@ -1553,8 +1548,21 @@ function sortExternalBucketEntries(
   });
 }
 
-function ownerOfItem(item: FeedItem | undefined): { name: string; me: boolean } | undefined {
-  return (item as (FeedItem & { owner?: { name: string; me: boolean } }) | undefined)?.owner;
+/** The group's owner as the hub would send it, for items grouped here. */
+function ownerOfItem(item: FeedItem | undefined): FeedGroup['owner'] {
+  const id = item?.ownerId?.toLowerCase();
+  if (!id) return undefined;
+  return { id, name: item?.ownerName ?? '', me: id === getCurrentUser()?.id?.toLowerCase() };
+}
+
+const ownerCollator = new Intl.Collator();
+
+/** The hub's order: «Вы» first whatever the direction, people by name, the unnamed last. */
+function compareOwners(a: FeedGroup['owner'], b: FeedGroup['owner'], dir: number): number {
+  const rank = (owner: FeedGroup['owner']) => (owner?.me ? 0 : owner?.name ? 1 : 2);
+  return rank(a) - rank(b)
+    || ownerCollator.compare(a?.name ?? '', b?.name ?? '') * dir
+    || (a?.id ?? '').localeCompare(b?.id ?? '');
 }
 
 function ownerGroup(level: SortKey, list: FeedItem[]): Pick<FeedGroup, 'owner'> {
@@ -1677,19 +1685,21 @@ function recordQSpaceUnits(list: readonly FeedGroup[]): void {
   qspaceUnits.clear();
   qspaceUnitCount.clear();
   qspaceUnitSegments.clear();
+  // Under an owner's name the «shared folder — owner» sub-headers would only repeat it.
+  const byOwner = appliedParams.value.levels.includes('owner');
   for (const g of list) {
     if (g.subs && g.subs.length > 0) {
       for (const s of g.subs) {
         const uk = unitKey(g.key, s.key);
         qspaceUnits.add(uk);
         qspaceUnitCount.set(uk, s.count);
-        const segs = toLayoutSegments(s.segments);
+        const segs = byOwner ? undefined : toLayoutSegments(s.segments);
         if (segs) qspaceUnitSegments.set(uk, segs);
       }
     } else {
       qspaceUnits.add(g.key);
       qspaceUnitCount.set(g.key, g.count);
-      const segs = toLayoutSegments(g.segments);
+      const segs = byOwner ? undefined : toLayoutSegments(g.segments);
       if (segs) qspaceUnitSegments.set(g.key, segs);
     }
   }
@@ -1803,6 +1813,7 @@ function sortMergedGroups(
       const rankB = SIZE_ORDER[b.key] ?? 99;
       return desc ? rankA - rankB : rankB - rankA;
     }
+    if (level === 'owner') return compareOwners(a.owner, b.owner, dir);
     const nameA = a.folder?.name ?? a.album?.name ?? externalFolderInfo(a.key)?.name ?? a.key;
     const nameB = b.folder?.name ?? b.album?.name ?? externalFolderInfo(b.key)?.name ?? b.key;
     return nameA.localeCompare(nameB) * dir;

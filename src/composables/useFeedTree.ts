@@ -8,7 +8,6 @@ export interface FeedTreeRaw { item?: SpaceFeedItem; folderId?: string; sourceId
 type Node = FeedTreeNode<FeedTreeRaw>;
 
 const PAGE = 200;
-const DIRECT_ITEMS_MAX = 2000;
 /** Stops a cursor that never ends; 100 pages of 200 is far above any real folder. */
 const PAGES_MAX = 100;
 
@@ -60,14 +59,14 @@ export async function allFolderItems(folderId: string, onPage?: (items: DriveIte
   return found;
 }
 
-/** The feed of a Space (or of some of its sources), page by page, up to `max` items. */
+/** The feed of a Space (of some of its sources, or only what was added one by one), page by page, up to `max` items. */
 export async function allSpaceItems(
-  spaceId: string, sourceIds: string[] | undefined, max: number, onPage?: (items: SpaceFeedItem[]) => boolean,
+  spaceId: string, sourceIds: string[] | undefined, max: number, onPage?: (items: SpaceFeedItem[]) => boolean, direct = false,
 ): Promise<SpaceFeedItem[]> {
   const items: SpaceFeedItem[] = [];
   let offset = 0;
   for (let page = 0; page < PAGES_MAX && items.length < max; page += 1) {
-    const res = await spacesApi.feed(spaceId, { sourceIds, limit: PAGE, ...(offset ? { offset } : {}) });
+    const res = await spacesApi.feed(spaceId, { sourceIds, limit: PAGE, ...(direct ? { direct } : {}), ...(offset ? { offset } : {}) });
     items.push(...res.items);
     if (onPage && !onPage(items)) break;
     if (res.nextOffset === null || res.nextOffset === undefined || res.nextOffset <= offset) break;
@@ -206,7 +205,7 @@ export function useFeedTree() {
     details.delete(spaceId);
     for (const key of [...yandexItems.keys()]) if (key.startsWith(`${spaceId} `)) yandexItems.delete(key);
 
-    const [space, items] = await Promise.all([spaceDetails(spaceId), allSpaceItems(spaceId, undefined, DIRECT_ITEMS_MAX)]);
+    const [space, items] = await Promise.all([spaceDetails(spaceId), allSpaceItems(spaceId, undefined, Infinity, undefined, true)]);
     const attached = new Set(space.sources.map((s) => s.id));
     return [
       ...sortNodes(space.sources.map((s) => sourceNode(spaceId, s))),

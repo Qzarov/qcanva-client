@@ -58,6 +58,9 @@ beforeEach(() => {
 });
 afterEach(() => { wrapper?.unmount(); wrapper = null; document.body.replaceChildren(); });
 
+// «Папки» remember the open folder per history entry, and a test file shares one entry.
+afterEach(() => { window.history.replaceState(null, ''); window.sessionStorage.clear(); });
+
 describe('SharedLinkFeed', () => {
   it('shows tiles by default, every file of the nested folders at once in «Лента»', async () => {
     const w = await open();

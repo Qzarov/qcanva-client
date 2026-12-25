@@ -43,7 +43,30 @@ const tile = (w: Wrapper, key: string) => w.get(`[data-tree-node="${key}"]`);
 const keys = (w: Wrapper) => w.findAll('[data-tree-node]').map((t) => t.attributes('data-tree-node'));
 const crumbs = (w: Wrapper) => w.findAll('[data-tiles-crumb]').map((c) => c.text());
 
+// «Папки» remember the open folder per history entry, and a test file shares one entry.
+afterEach(() => { window.history.replaceState(null, ''); window.sessionStorage.clear(); });
+
 describe('FeedTreeTiles', () => {
+  it('opens the same folder when its history entry is shown again, and the root in a new one', async () => {
+    const nodes = () => [folder('dir', { loadChildren: vi.fn().mockResolvedValue([leaf('in')]) })];
+    const first = mountTiles(nodes());
+    await tile(first, 'dir').trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    first.unmount();
+
+    // The list of the way down arrives after the view: the way is not cut short meanwhile.
+    const back = mountTiles([]);
+    await flushPromises();
+    await back.setProps({ nodes: nodes() });
+    await flushPromises();
+    expect(keys(back)).toEqual(['in']);
+    expect(crumbs(back)).toEqual(['Root', 'dir']);
+    back.unmount();
+
+    window.history.pushState({}, '');
+    expect(keys(mountTiles(nodes()))).toEqual(['dir']);
+  });
+
   it('shows one level: folders first, then objects in the given order', () => {
     const w = mountTiles([leaf('a'), folder('dir', { children: [], count: 2 }), leaf('b')], {
       compare: (x: FeedTreeNode, y: FeedTreeNode) => y.name.localeCompare(x.name),
