@@ -46,6 +46,6 @@ describe('DashboardMediaViewer: the hub refuses to add to a Space', () => {
     await wrapper.get('[data-viewer-new-album-input]').setValue('New');
     await wrapper.get('.mv-album-new-form').trigger('submit');
     await flushPromises();
-    expect(showMock).toHaveBeenCalledWith(expect.stringContaining('Q Hub'), 'error');
+    expect(showMock).toHaveBeenCalledWith(expect.stringMatching(/(created but is empty|но он пуст)\. Q Hub rule$/), 'error');
   });
 });

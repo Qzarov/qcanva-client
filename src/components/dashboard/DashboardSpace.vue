@@ -495,6 +495,7 @@ import { savedItemPath } from '../../composables/feedItemActions';
 import { useFolderCovers } from '../../composables/useFolderCovers';
 import { allFolderItems, allSpaceItems, mapDriveItemToSpaceFeedItem, useFeedTree, type FeedTreeRaw } from '../../composables/useFeedTree';
 import { useFileAccent, useRecordFileOpen } from '../../composables/useFileFrequency';
+import { addInSteps, spaceAddPartialText, spaceAddReason, spaceCreatedEmptyText, type SpaceAddStep } from '../../composables/spaceAdd';
 import { useI18n } from '../../composables/useI18n';
 import {
   compareSpaceFeed,
@@ -2538,29 +2539,27 @@ async function onCtxAddToAlbum(albumId: string | undefined): Promise<void> {
       return;
     }
   }
-  try {
-    if (fileIds.length || yandexPaths.length || resources.length) {
-      if (!yandexPaths.length && !resources.length) {
-        await spacesApi.addItems(targetAlbumId, fileIds);
-      } else {
-        await spacesApi.addItems(targetAlbumId, {
-          ...(fileIds.length ? { fileIds } : {}),
-          ...(yandexPaths.length ? { yandexPaths } : {}),
-          ...(resources.length ? { resources } : {}),
-        });
-      }
-    }
-    if (folderId) {
-      await spacesApi.addQspaceFolder(targetAlbumId, folderId);
-    }
-    if (yandexFolderPath) {
-      await spacesApi.addYandexFolder(targetAlbumId, yandexFolderPath);
-    }
-    emit('feedback', 'success', t('explorerAddToAlbum'));
-    void loadSpaces(true);
-  } catch (err) {
-    emit('feedback', 'error', errorText(err, t('spaceActionFailed')));
+  const target = targetAlbumId;
+  const items = fileIds.length + yandexPaths.length + resources.length;
+  const steps: SpaceAddStep[] = [];
+  if (items) {
+    steps.push({ count: items, run: () => (!yandexPaths.length && !resources.length
+      ? spacesApi.addItems(target, fileIds)
+      : spacesApi.addItems(target, {
+        ...(fileIds.length ? { fileIds } : {}),
+        ...(yandexPaths.length ? { yandexPaths } : {}),
+        ...(resources.length ? { resources } : {}),
+      })) });
   }
+  if (folderId) steps.push({ count: 1, run: () => spacesApi.addQspaceFolder(target, folderId) });
+  if (yandexFolderPath) steps.push({ count: 1, run: () => spacesApi.addYandexFolder(target, yandexFolderPath) });
+  const { added, failed, error } = await addInSteps(steps);
+  const created = !albumId;
+  if (!failed) emit('feedback', 'success', t('explorerAddToAlbum'));
+  else if (added) emit('feedback', 'error', spaceAddPartialText(added, failed, spaceAddReason(error, t), t));
+  else if (created) emit('feedback', 'error', spaceCreatedEmptyText(spaceAddReason(error, t), t));
+  else emit('feedback', 'error', errorText(error, t('spaceActionFailed')));
+  if (added || created) void loadSpaces(true);
 }
 
 async function onCtxRemoveFromAlbum(): Promise<void> {

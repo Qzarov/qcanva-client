@@ -1,3 +1,4 @@
+import { addInSteps, type SpaceAddResult, type SpaceAddStep } from './spaceAdd';
 import type { AuthorContactPerson } from '../components/sharing/AuthorContactPopover.vue';
 import { downloadDriveFile } from '../api/drive';
 import { spacesApi, type SpaceFeedItem, type SpaceResourceRef } from '../api/spaces';
@@ -76,18 +77,22 @@ export async function resolveTargetSpace(spaceId: string | undefined, t: (key: M
   return name ? (await spacesApi.create(name)).id : null;
 }
 
-export async function addToSpace(spaceId: string, parts: readonly FeedAddable[]): Promise<void> {
+/** Adds what can be added; `before` are the caller's own steps (mounting a shared object). */
+export async function addToSpace(spaceId: string, parts: readonly FeedAddable[], before: readonly SpaceAddStep[] = []): Promise<SpaceAddResult> {
   const fileIds = parts.flatMap((part) => (part.fileId ? [part.fileId] : []));
   const yandexPaths = parts.flatMap((part) => (part.yandexPath ? [part.yandexPath] : []));
   const resources = parts.flatMap((part) => (part.resource ? [part.resource] : []));
-  if (fileIds.length || yandexPaths.length || resources.length) {
-    await spacesApi.addItems(spaceId, {
+  const steps: SpaceAddStep[] = [...before];
+  const items = fileIds.length + yandexPaths.length + resources.length;
+  if (items) {
+    steps.push({ count: items, run: () => spacesApi.addItems(spaceId, {
       ...(fileIds.length ? { fileIds } : {}),
       ...(yandexPaths.length ? { yandexPaths } : {}),
       ...(resources.length ? { resources } : {}),
-    });
+    }) });
   }
-  for (const part of parts) if (part.folderId) await spacesApi.addQspaceFolder(spaceId, part.folderId);
+  for (const { folderId } of parts) if (folderId) steps.push({ count: 1, run: () => spacesApi.addQspaceFolder(spaceId, folderId) });
+  return addInSteps(steps);
 }
 
 export async function downloadFiles(files: ReadonlyArray<{ fileId: string; name: string }>): Promise<void> {

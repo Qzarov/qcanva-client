@@ -295,6 +295,7 @@ import { confirmDialog } from '../../composables/appDialog';
 import { useCardPreviews, type CardPreviewSource } from '../../composables/useCardPreviews';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { useFolderCovers } from '../../composables/useFolderCovers';
+import { spaceAddPartialText, spaceAddReason, spaceCreatedEmptyText, type SpaceAddStep } from '../../composables/spaceAdd';
 import { useI18n } from '../../composables/useI18n';
 import {
   compareSharedNodes,
@@ -805,9 +806,19 @@ function onItemPointerMove(event: PointerEvent) {
 }
 const onMenuOpen = () => sel.menu.target?.open();
 
-function report(kind: 'success' | 'error', message: string) {
+/** Something did not go into the Space: what did, why the rest did not, and the lists again. */
+async function reportRefused(result: { added: number; failed: number; error: unknown }, created: boolean) {
+  const refusal = hubRefusalMessage(result.error);
+  if (result.added) report('error', spaceAddPartialText(result.added, result.failed, spaceAddReason(result.error, t), t), true);
+  else if (created) report('error', spaceCreatedEmptyText(spaceAddReason(result.error, t), t), true);
+  else report('error', refusal ?? t('spaceActionFailed'), Boolean(refusal));
+  if (result.added || created) await load();
+}
+
+/** `own`: said by the toast alone; the dashboard would repeat it under the same words. */
+function report(kind: 'success' | 'error', message: string, own = false) {
   toast.show(message, kind, 3500, { key: 'shared-feed-action' });
-  emit('feedback', kind, message);
+  if (!own) emit('feedback', kind, message);
 }
 
 /** A shared object is kept in a Space through its mount; a direct grant gets one here. */
@@ -817,6 +828,7 @@ async function addTargets(spaceId: string | undefined, targets: readonly Target[
     const id = await resolveTargetSpace(spaceId, t);
     if (!id) return;
     const parts: FeedAddable[] = [];
+    const mounts: SpaceAddStep[] = [];
     for (const { addable } of targets) {
       if (!addable) continue;
       if ('part' in addable) {
@@ -825,10 +837,12 @@ async function addTargets(spaceId: string | undefined, targets: readonly Target[
       }
       const { item } = addable;
       const albumIds = [...new Set([...item.albums.map((album) => album.id), id])];
-      if (item.mountId) await sharedMountsApi.updateAlbums(item.mountId, { albumIds, inSharedWithMe: true });
-      else await sharedMountsApi.create({ targetType: item.targetType, targetId: item.targetId, albumIds, inSharedWithMe: true });
+      mounts.push({ count: 1, run: () => (item.mountId
+        ? sharedMountsApi.updateAlbums(item.mountId, { albumIds, inSharedWithMe: true })
+        : sharedMountsApi.create({ targetType: item.targetType, targetId: item.targetId, albumIds, inSharedWithMe: true })) });
     }
-    await addToSpace(id, parts);
+    const result = await addToSpace(id, parts, mounts);
+    if (result.failed) return await reportRefused(result, !spaceId);
     report('success', t('feedAddedToSpace'));
     await load();
   } catch (err) {

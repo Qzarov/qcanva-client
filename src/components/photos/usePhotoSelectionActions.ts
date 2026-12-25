@@ -11,6 +11,7 @@ import { driveApi } from '../../api/drive';
 import { isPhotosMock, photosApi, photosMockDrive, type Album } from '../../api/photos';
 import { spacesApi, type SpaceItemsInput, type SpaceSummary } from '../../api/spaces';
 import { promptDialog } from '../../composables/appDialog';
+import { refusedNewSpaceText } from '../../composables/spaceAdd';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
 import { useToast } from '../../composables/useToast';
@@ -301,7 +302,7 @@ export function usePhotoSelectionActions(opts: PhotoSelectionActionsOptions): Ph
     try {
       added = await addGalleryAlbumItems(albumId, ids);
     } catch (err) {
-      toast.show(hubRefusalMessage(err) ?? t('photosAlbumAddFailedToast'), 'error');
+      toast.show((created ? refusedNewSpaceText(err, t) : null) ?? hubRefusalMessage(err) ?? t('photosAlbumAddFailedToast'), 'error');
       return;
     }
     if (added <= 0) {

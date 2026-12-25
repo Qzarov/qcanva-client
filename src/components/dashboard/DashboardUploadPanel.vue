@@ -57,7 +57,7 @@
           <span v-else-if="u.status === 'done'" class="dashboard-upload-status is-done"><Check :size="14" aria-hidden="true" />{{ t('driveUploadDone') }}</span>
           <span v-else-if="u.status === 'error'" class="dashboard-upload-status is-error" :title="u.errorMessage" data-upload-error>{{ u.errorMessage }}</span>
           <span v-else class="dashboard-upload-status">{{ t('driveUploadStatusCancelled') }}</span>
-          <button v-if="u.status === 'error' && u.retry" type="button" class="dashboard-upload-retry" :data-upload-retry="u.name" @click="u.retry()">{{ t('retry') }}</button>
+          <button v-if="u.status === 'error' && u.retry" type="button" class="dashboard-upload-retry" :data-upload-retry="u.name" @click="u.retry?.()">{{ t('retry') }}</button>
         </div>
       </li>
     </ul>

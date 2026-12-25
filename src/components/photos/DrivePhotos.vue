@@ -983,6 +983,7 @@ import SpaceIcon from '../SpaceIcon.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { getCurrentUser, resourceFolders, type ResourceFolderSummary } from '../../api/client';
+import { refusedNewSpaceText } from '../../composables/spaceAdd';
 import { hubRefusalMessage } from '../../api/hub-errors';
 import { downloadDriveFile, driveApi, resolveDownloadUrl } from '../../api/drive';
 import {
@@ -3748,8 +3749,10 @@ async function createAlbumAndAddMixedIds(ids: string[]): Promise<void> {
     })
   )?.trim();
   if (!name) return;
+  let created = false;
   try {
     const { id: albId } = await createGalleryAlbum(name);
+    created = true;
     const added = await addMixedItemsToAlbum(albId, ids);
     if (added <= 0) {
       toast.show(fmt('photosAlreadyInAlbumToast', { album: name }), 'info');
@@ -3763,7 +3766,7 @@ async function createAlbumAndAddMixedIds(ids: string[]): Promise<void> {
     if (!isYandexMode.value) void feedRef.value?.refresh();
     panelEpoch.value++;
   } catch (err) {
-    toast.show(hubRefusalMessage(err) ?? t('photosAlbumAddFailedToast'), 'error');
+    toast.show((created ? refusedNewSpaceText(err, t) : null) ?? hubRefusalMessage(err) ?? t('photosAlbumAddFailedToast'), 'error');
   }
 }
 

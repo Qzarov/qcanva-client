@@ -3,10 +3,13 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DashboardView from './DashboardView.vue';
-import { isAuthenticated } from '../api/client';
+import { ApiError, isAuthenticated, resourceFolders } from '../api/client';
+import { resolveUploadConflicts } from '../composables/uploadConflictDialog';
 import { driveApi, parseUploadAnswer } from '../api/drive';
 import { spacesApi } from '../api/spaces';
 import { useI18n } from '../composables/useI18n';
+import { useToast } from '../composables/useToast';
+import { useActivityJournal } from '../composables/useActivityJournal';
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -126,9 +129,14 @@ vi.mock('../api/spaces', async () => {
   };
 });
 
+vi.mock('../composables/uploadConflictDialog', async () => {
+  const actual = await vi.importActual<typeof import('../composables/uploadConflictDialog')>('../composables/uploadConflictDialog');
+  return { ...actual, resolveUploadConflicts: vi.fn(actual.resolveUploadConflicts) };
+});
+
 enableAutoUnmount(afterEach);
 
-const SENTENCE = 'A folder that is not stored on Q Hub is involved, so this cannot be shared or moved';
+const SENTENCE = 'A folder that is not stored on Q Hub is involved, so this cannot be shared or moved. First switch on “Keep on Q Hub” for the folder that has this rule';
 /** What the hub answers, turned into the error the client throws for it. */
 function hubError(status: number, code: string): Error {
   try {
@@ -163,7 +171,19 @@ beforeEach(() => {
   vi.mocked(spacesApi.addItems).mockReset().mockResolvedValue({ added: 1 } as never);
   vi.mocked(spacesApi.addQspaceFolder).mockReset().mockResolvedValue({} as never);
   useI18n().setLocale('en');
+  useToast().toasts.value = [];
+  const journal = useActivityJournal();
+  for (const task of [...journal.tasks.value]) journal.removeTask(task.id);
 });
+
+const toastTexts = () => useToast().toasts.value.map((toast) => toast.message);
+const journalErrors = () => useActivityJournal().tasks.value.filter((task) => task.status === 'error').map((task) => task.detail);
+/** «Saved, not added to the Space», said where it stays and everywhere in the app. */
+function expectNotAdded(reason: string) {
+  const text = `The file is saved but was not added to “Trip”: ${reason}`;
+  expect(toastTexts()).toContain(text);
+  expect(journalErrors()).toContain(text);
+}
 
 describe('DashboardView: the hub refuses to add to a Space', () => {
   it.each([
@@ -205,8 +225,40 @@ describe('DashboardView: the hub refuses to add to a Space', () => {
     vm.galleryAlbumId = 'sp-1';
     await upload(vm);
     await flushPromises();
-    expect(vm.feedback).toMatchObject({ type: 'error' });
-    expect(JSON.stringify(vm.feedback)).toContain(SENTENCE);
+    expectNotAdded(SENTENCE);
+  });
+
+  it.each([
+    [404, 'space_not_found'],
+    [403, 'forbidden'],
+  ])('says the Space is gone or closed (%i) in its own words, never the hub\'s', async (status, code) => {
+    vi.mocked(spacesApi.addItems).mockRejectedValue(new ApiError(status, 'raw hub text', { code }));
+    const { vm } = await mountDashboard();
+    vm.galleryAlbumId = 'sp-1';
+    await vm.onGalleryUploadFilesToTarget({ files: [png()], target: { kind: 'qspace', folderId: 'root' } });
+    await flushPromises();
+    expectNotAdded('The Space was deleted or you no longer have access to it');
+    expect(JSON.stringify([toastTexts(), journalErrors()])).not.toContain('raw hub text');
+  });
+
+  it('keeps the first refusal when a later part fails for another reason or succeeds', async () => {
+    vi.mocked(spacesApi.addItems).mockImplementation(refuse);
+    vi.mocked(spacesApi.addQspaceFolder).mockRejectedValueOnce(new ApiError(409, 'raw', { code: 'space_source_exists' }));
+    const { vm } = await mountDashboard();
+    await vm.onGalleryDropAlbum('sp-1', ['file-1'], ['folder-target', 'folder-archive']);
+    await flushPromises();
+    expect(vm.feedback).toMatchObject({ type: 'error', message: `Added to the Space: 1, not added: 2. ${SENTENCE}` });
+  });
+
+  it.each([
+    ['the tiles', (vm: any) => vm.onDropGroupToAlbum('sp-1', drag([fileEntry, folderEntry]))],
+    ['the sidebar', (vm: any) => vm.onGalleryDropAlbum('sp-1', ['file-1'], ['folder-target'])],
+  ])('tells what went in and what was refused after a drag from %s', async (_where, run) => {
+    vi.mocked(spacesApi.addQspaceFolder).mockImplementation(refuse);
+    const { vm } = await mountDashboard();
+    await run(vm);
+    await flushPromises();
+    expect(vm.feedback).toMatchObject({ type: 'error', message: `Added to the Space: 1, not added: 1. ${SENTENCE}` });
   });
 });
 
@@ -253,6 +305,63 @@ describe('DashboardView upload panel: «Retry» after Q Hub was busy', () => {
     expect(wrapper.find('[data-upload-retry]').exists()).toBe(false);
   });
 
+  it('sends the retried file to the same folder once, however many times it is pressed', async () => {
+    vi.mocked(driveApi.uploadFile).mockImplementationOnce(busy);
+    const { wrapper, vm } = await mountDashboard();
+    await vm.onDropExternalFilesToFolder('folder-target', [png()]);
+    await flushPromises();
+    const button = wrapper.get('[data-upload-retry="diagram.png"]').element as HTMLButtonElement;
+    button.click();
+    button.click();
+    await flushPromises();
+    expect(driveApi.uploadFile).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(driveApi.uploadFile).mock.calls.map((call) => call[0])).toEqual(['folder-target', 'folder-target']);
+  });
+
+  it('retries from the journal after the dashboard is gone and shows how it ended', async () => {
+    vi.mocked(driveApi.uploadFile).mockImplementationOnce(busy);
+    vi.mocked(spacesApi.addItems).mockImplementation(refuse);
+    const { wrapper, vm } = await mountDashboard();
+    vm.galleryAlbumId = 'sp-1';
+    await vm.onGalleryFabUploadInputChange({ target: { files: [png()], value: '' } });
+    await flushPromises();
+    const task = useActivityJournal().tasks.value.find((item) => item.status === 'error' && item.retry)!;
+    wrapper.unmount();
+    task.retry!();
+    await flushPromises();
+    expect(useActivityJournal().tasks.value.some((item) => item.title === 'diagram.png' && item.status === 'done')).toBe(true);
+    expectNotAdded(SENTENCE);
+  });
+
+  it('adds a first upload to the Space it was started from, not to the one open when it ends', async () => {
+    let finish!: () => void;
+    vi.mocked(driveApi.uploadFile).mockImplementationOnce(() => ({
+      promise: new Promise((resolve) => { finish = () => resolve({ items: [{ id: 'late', name: 'diagram.png', kind: 'file' }] } as never); }),
+      abort: vi.fn(),
+    }));
+    const { vm } = await mountDashboard();
+    vm.galleryAlbumId = 'sp-1';
+    const done = vm.onGalleryUploadFilesToTarget({ files: [png()], target: { kind: 'qspace', folderId: 'root' } });
+    await flushPromises();
+    vm.galleryAlbumId = 'sp-2';
+    finish();
+    await done;
+    expect(spacesApi.addItems).toHaveBeenCalledWith('sp-1', ['late']);
+    expect(spacesApi.addItems).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads the lists after a retried upload that replaced a text document', async () => {
+    vi.mocked(driveApi.uploadFile).mockImplementationOnce(busy);
+    const { wrapper } = await mountDashboard();
+    const file = new File(['# Notes'], 'notes.md', { type: 'text/markdown' });
+    vi.mocked(resolveUploadConflicts).mockResolvedValueOnce({ cancelled: false, plan: [{ file, replacedDoc: true }] } as never);
+    await drop(wrapper, file);
+    vi.mocked(resourceFolders.list).mockClear();
+    await wrapper.get('[data-upload-retry="notes.md"]').trigger('click');
+    await flushPromises();
+    expect(resourceFolders.list).toHaveBeenCalled();
+  });
+
   it('keeps the retried file in the Space the upload was started from, even after leaving it', async () => {
     vi.mocked(driveApi.uploadFile).mockImplementationOnce(busy);
     const { wrapper, vm } = await mountDashboard();
@@ -275,7 +384,6 @@ describe('DashboardView upload panel: «Retry» after Q Hub was busy', () => {
     await flushPromises();
     await wrapper.get('[data-upload-retry="diagram.png"]').trigger('click');
     await flushPromises();
-    expect(vm.feedback).toMatchObject({ type: 'error' });
-    expect(JSON.stringify(vm.feedback)).toContain(SENTENCE);
+    expectNotAdded(SENTENCE);
   });
 });

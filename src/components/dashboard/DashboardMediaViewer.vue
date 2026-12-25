@@ -220,6 +220,7 @@ import { getLocalPreview, isBrowserDecodableImage } from '../../composables/useL
 import { isPhotosMock, type Album } from '../../api/photos';
 import { spacesApi } from '../../api/spaces';
 import { registerBackHandler } from '../../composables/useBackHandler';
+import { refusedNewSpaceText } from '../../composables/spaceAdd';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
 import { useToast } from '../../composables/useToast';
@@ -443,8 +444,10 @@ async function submitNewViewerAlbum(): Promise<void> {
   const name = newAlbumName.value.trim();
   if (!it || !name || albumMenuCreating.value) return;
   albumMenuCreating.value = true;
+  let created = false;
   try {
     const { id } = await createGalleryAlbum(name);
+    created = true;
     if (it.yandexPath) await spacesApi.addItems(id, { yandexPaths: [it.yandexPath] });
     else if (it.fileId) await addGalleryAlbumItems(id, [it.fileId]);
     if (!currentAlbumIds.value.includes(id)) currentAlbumIds.value = [...currentAlbumIds.value, id];
@@ -456,7 +459,7 @@ async function submitNewViewerAlbum(): Promise<void> {
       albumMenuList.value = [...albumMenuList.value, { id, name, count: 1, bytes: 0, createdAt: '', addedAt: '', coverFileIds: [] }];
     }
   } catch (err) {
-    const refusal = hubRefusalMessage(err);
+    const refusal = (created ? refusedNewSpaceText(err, t) : null) ?? hubRefusalMessage(err);
     if (refusal) toast.show(refusal, 'error');
     // Keep input open so user can retry or cancel
   } finally {

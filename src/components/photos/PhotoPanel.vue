@@ -355,6 +355,7 @@ import { alertDialog, promptDialog } from '../../composables/appDialog';
 import { COARSE_POINTER, LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
+import { refusedNewSpaceText } from '../../composables/spaceAdd';
 import { useI18n } from '../../composables/useI18n';
 import { useSheetDragPhysics } from '../../composables/useSheetDragPhysics';
 import { formatDuration } from './groupTitle';
@@ -924,15 +925,17 @@ async function newAlbum(): Promise<void> {
     })
   )?.trim();
   if (!name) return;
+  let created = false;
   try {
     const { id } = await createGalleryAlbum(name);
+    created = true;
     await addGalleryAlbumItems(id, [d.item.fileId]);
     if (details.value !== d) return;
     albums.value = [...albums.value, { id, name }];
     allAlbums.value = await listGalleryAlbums();
     emitAlbums(d.item.fileId);
   } catch (e) {
-    await reportSaveError(e);
+    await reportSaveError(e, (created ? refusedNewSpaceText(e, t) : null) ?? undefined);
   }
 }
 

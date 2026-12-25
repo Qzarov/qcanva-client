@@ -15,8 +15,12 @@ const { overviewMock, pushMock, routeQuery, toastShowMock, writeTextMock, addIte
   writeTextMock: vi.fn(),
 }));
 
-const { listMock, getMock, feedMock } = vi.hoisted(() => ({ listMock: vi.fn(), getMock: vi.fn(), feedMock: vi.fn() }));
-vi.mock('../../api/spaces', () => ({ spacesApi: { overview: overviewMock, addItems: addItemsMock, removeItems: removeItemsMock, list: listMock, get: getMock, feed: feedMock } }));
+const { listMock, getMock, feedMock, addFolderMock, createMock, promptMock } = vi.hoisted(() => ({ listMock: vi.fn(), getMock: vi.fn(), feedMock: vi.fn(), addFolderMock: vi.fn(), createMock: vi.fn(), promptMock: vi.fn() }));
+vi.mock('../../composables/appDialog', async (original) => ({
+  ...(await original<typeof import('../../composables/appDialog')>()),
+  promptDialog: promptMock,
+}));
+vi.mock('../../api/spaces', () => ({ spacesApi: { overview: overviewMock, addItems: addItemsMock, addQspaceFolder: addFolderMock, create: createMock, removeItems: removeItemsMock, list: listMock, get: getMock, feed: feedMock } }));
 vi.mock('../../api/drive', async (original) => ({
   ...(await original<typeof import('../../api/drive')>()),
   driveApi: { getThumbLinks: thumbLinksMock },
@@ -580,22 +584,44 @@ describe('DashboardSpacesOverview, «Мои»', () => {
     wrapper.unmount();
   });
 
-  it('says why the hub refused to add to a Space, not only that it failed', async () => {
-    const { ApiError } = await import('../../api/client');
-    addItemsMock.mockRejectedValue(new ApiError(409, 'Q Hub rule', { code: 'hub_rule_active' }));
-    overviewMock.mockResolvedValue({
-      spaces: [space('s1', 'Проект', { itemCount: 1 })],
-      items: [item('a', { spaces: [{ id: 's1', name: 'Проект' }] })],
-      truncated: false,
-    });
+  const RULE = 'Q Hub rule';
+  async function selectAndAdd(spaceId: string | undefined, targets: ReturnType<typeof item>[]) {
+    overviewMock.mockResolvedValue({ spaces: [space('s1', 'Проект', { itemCount: targets.length })], items: targets, truncated: false });
     const wrapper = mount(DashboardSpacesOverview, { global: { stubs: { teleport: true } } });
     await flushPromises();
-    await wrapper.get('[data-spaces-item="a"]').trigger('click');
-    await wrapper.get('[data-spaces-item="a"]').trigger('click', { ctrlKey: true });
-    await wrapper.get('[data-spaces-item="a"]').trigger('click', { ctrlKey: true });
-    wrapper.findComponent({ name: 'FloatingMultiselectBar' }).vm.$emit('add-to-album', 's2');
+    await wrapper.get(`[data-spaces-item="${targets[0]!.key}"]`).trigger('click');
+    if (targets.length > 1) await wrapper.get(`[data-spaces-item="${targets[targets.length - 1]!.key}"]`).trigger('click', { shiftKey: true });
+    overviewMock.mockClear();
+    wrapper.findComponent({ name: 'FloatingMultiselectBar' }).vm.$emit('add-to-album', spaceId);
     await flushPromises();
-    expect(toastShowMock).toHaveBeenCalledWith(expect.stringContaining('Q Hub'), 'error', 3500, expect.anything());
-    wrapper.unmount();
+    return wrapper;
+  }
+  const inS1 = { spaces: [{ id: 's1', name: 'Проект' }] };
+  const refusal = async () => new (await import('../../api/client')).ApiError(409, RULE, { code: 'hub_rule_active' });
+
+  it('says why the hub refused to add to a Space, once', async () => {
+    addItemsMock.mockRejectedValue(await refusal());
+    const wrapper = await selectAndAdd('s2', [item('a', inS1)]);
+    expect(toastShowMock.mock.calls.map((call) => [call[0], call[1]])).toEqual([[RULE, 'error']]);
+    expect(wrapper.emitted('feedback')).toBeUndefined();
+  });
+
+  it('tells what was added and what was refused, and reloads', async () => {
+    addFolderMock.mockRejectedValue(await refusal());
+    const wrapper = await selectAndAdd('s2', [item('a', inS1), item('f', { ...inS1, targetType: 'folder', kind: 'folder' })]);
+    expect(addItemsMock).toHaveBeenCalled();
+    expect(addFolderMock).toHaveBeenCalledWith('s2', 'f');
+    expect(toastShowMock.mock.calls.map((call) => [call[0], call[1]])).toEqual([[`Добавлено в Space: 1, не добавлено: 1. ${RULE}`, 'error']]);
+    expect(overviewMock).toHaveBeenCalled();
+    expect(wrapper.emitted('feedback')).toBeUndefined();
+  });
+
+  it('says that the new Space was created but is empty', async () => {
+    promptMock.mockResolvedValue('Новый');
+    createMock.mockResolvedValue({ id: 'n1', name: 'Новый' });
+    addItemsMock.mockRejectedValue(await refusal());
+    await selectAndAdd(undefined, [item('a', inS1)]);
+    expect(toastShowMock.mock.calls.map((call) => call[0])).toEqual([`Space создан, но он пуст. ${RULE}`]);
+    expect(overviewMock).toHaveBeenCalled();
   });
 });

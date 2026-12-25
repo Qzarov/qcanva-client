@@ -67,7 +67,7 @@
               type="button"
               class="drive-upload-retry-btn"
               :data-upload-retry="upload.id"
-              @click="upload.retry()"
+              @click="upload.retry?.()"
             >{{ t('retry') }}</button>
           </template>
 

@@ -352,6 +352,7 @@ import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { copySpaceLink } from '../../composables/spaceLink';
 import { toggleExplorerFavorite, useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { useFolderCovers } from '../../composables/useFolderCovers';
+import { spaceAddPartialText, spaceAddReason, spaceCreatedEmptyText } from '../../composables/spaceAdd';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
 import {
@@ -1048,9 +1049,19 @@ function onMenuShare() {
   if (payload) emit('share', payload);
 }
 
-function report(kind: 'success' | 'error', message: string) {
+/** Something did not go into the Space: what did, why the rest did not, and the lists again. */
+async function reportRefused(result: { added: number; failed: number; error: unknown }, created: boolean) {
+  const refusal = hubRefusalMessage(result.error);
+  if (result.added) report('error', spaceAddPartialText(result.added, result.failed, spaceAddReason(result.error, t), t), true);
+  else if (created) report('error', spaceCreatedEmptyText(spaceAddReason(result.error, t), t), true);
+  else report('error', refusal ?? t('spaceActionFailed'), Boolean(refusal));
+  if (result.added || created) await load();
+}
+
+/** `own`: said by the toast alone; the dashboard would repeat it under the same words. */
+function report(kind: 'success' | 'error', message: string, own = false) {
   toast.show(message, kind, 3500, { key: 'spaces-feed-action' });
-  emit('feedback', kind, message);
+  if (!own) emit('feedback', kind, message);
 }
 
 async function addTargets(spaceId: string | undefined, targets: readonly Target[]) {
@@ -1059,7 +1070,8 @@ async function addTargets(spaceId: string | undefined, targets: readonly Target[
   try {
     const id = await resolveTargetSpace(spaceId, t);
     if (!id) return;
-    await addToSpace(id, parts);
+    const result = await addToSpace(id, parts);
+    if (result.failed) return await reportRefused(result, !spaceId);
     report('success', t('feedAddedToSpace'));
     await load();
   } catch (err) {

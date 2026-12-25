@@ -1084,6 +1084,12 @@
 .dashboard-upload-retry:active {
   transform: scale(0.97);
 }
+@media (max-width: 768px) {
+  .dashboard-upload-retry {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
 .dashboard-upload-panel-enter-active,
 .dashboard-upload-panel-leave-active {
   transition: opacity 0.2s ease, transform 0.24s cubic-bezier(0.2, 0, 0, 1);
