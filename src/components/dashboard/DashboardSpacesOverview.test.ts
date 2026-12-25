@@ -579,4 +579,23 @@ describe('DashboardSpacesOverview, «Мои»', () => {
     expect(groupKeys(wrapper)).toEqual(['e']);
     wrapper.unmount();
   });
+
+  it('says why the hub refused to add to a Space, not only that it failed', async () => {
+    const { ApiError } = await import('../../api/client');
+    addItemsMock.mockRejectedValue(new ApiError(409, 'Q Hub rule', { code: 'hub_rule_active' }));
+    overviewMock.mockResolvedValue({
+      spaces: [space('s1', 'Проект', { itemCount: 1 })],
+      items: [item('a', { spaces: [{ id: 's1', name: 'Проект' }] })],
+      truncated: false,
+    });
+    const wrapper = mount(DashboardSpacesOverview, { global: { stubs: { teleport: true } } });
+    await flushPromises();
+    await wrapper.get('[data-spaces-item="a"]').trigger('click');
+    await wrapper.get('[data-spaces-item="a"]').trigger('click', { ctrlKey: true });
+    await wrapper.get('[data-spaces-item="a"]').trigger('click', { ctrlKey: true });
+    wrapper.findComponent({ name: 'FloatingMultiselectBar' }).vm.$emit('add-to-album', 's2');
+    await flushPromises();
+    expect(toastShowMock).toHaveBeenCalledWith(expect.stringContaining('Q Hub'), 'error', 3500, expect.anything());
+    wrapper.unmount();
+  });
 });

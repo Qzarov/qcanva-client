@@ -286,6 +286,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { CalendarDays, HardDrive, Inbox, KeyRound, Shapes, User, X } from '@lucide/vue';
 import SpaceIcon from '../SpaceIcon.vue';
+import { hubRefusalMessage } from '../../api/hub-errors';
 import { formatFileSize } from '../../api/drive';
 import { sharedMountsApi, type IncomingShareItem } from '../../api/sharedMounts';
 import type { SpaceFeedType } from '../../api/spaces';
@@ -830,8 +831,8 @@ async function addTargets(spaceId: string | undefined, targets: readonly Target[
     await addToSpace(id, parts);
     report('success', t('feedAddedToSpace'));
     await load();
-  } catch {
-    report('error', t('spaceActionFailed'));
+  } catch (err) {
+    report('error', hubRefusalMessage(err) ?? t('spaceActionFailed'));
   }
 }
 

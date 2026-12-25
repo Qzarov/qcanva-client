@@ -342,6 +342,7 @@ import { CalendarDays, Check, ChevronRight, ExternalLink, HardDrive, Heart, Inbo
 import SpaceIcon from '../SpaceIcon.vue';
 import SpacePlusIcon from '../SpacePlusIcon.vue';
 import { useSpacesMineOnly } from '../../composables/useSpacesMineOnly';
+import { hubRefusalMessage } from '../../api/hub-errors';
 import { formatFileSize } from '../../api/drive';
 import { getPublicOrigin } from '../../api/public-origin';
 import { spacesApi, type SpaceOverviewItem, type SpaceOverviewRecipient, type SpaceOverviewSpace } from '../../api/spaces';
@@ -1061,8 +1062,8 @@ async function addTargets(spaceId: string | undefined, targets: readonly Target[
     await addToSpace(id, parts);
     report('success', t('feedAddedToSpace'));
     await load();
-  } catch {
-    report('error', t('spaceActionFailed'));
+  } catch (err) {
+    report('error', hubRefusalMessage(err) ?? t('spaceActionFailed'));
   }
 }
 
