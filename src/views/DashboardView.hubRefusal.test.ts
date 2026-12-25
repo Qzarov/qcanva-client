@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
 
-import { nextTick } from 'vue';
-import { enableAutoUnmount, flushPromises, mount, type MountingOptions } from '@vue/test-utils';
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DashboardView from './DashboardView.vue';
-import { canvas, isAuthenticated, resourceFolders } from '../api/client';
+import { isAuthenticated } from '../api/client';
 import { driveApi, parseUploadAnswer } from '../api/drive';
-import { yandexDisk } from '../api/yandexDisk';
 import { spacesApi } from '../api/spaces';
 import { useI18n } from '../composables/useI18n';
 
