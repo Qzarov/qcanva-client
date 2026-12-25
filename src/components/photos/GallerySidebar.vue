@@ -56,7 +56,6 @@ import { useExplorerGroupDnd } from '../../composables/useExplorerGroupDnd';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
-import { useSpaceOwners } from '../../composables/useSpaceOwners';
 import SpaceOwnerMark from '../SpaceOwnerMark.vue';
 import { useToast } from '../../composables/useToast';
 import { useYandexDisk } from '../../composables/useYandexDisk';
@@ -146,8 +145,6 @@ const rootEl = ref<HTMLElement | null>(null);
 const prefs = useExplorerLayoutPrefs();
 const dnd = useExplorerGroupDnd();
 const { spaces, load: loadSpaces } = useSpaces();
-const { ownerNameOf, ensure: ensureSpaceOwners } = useSpaceOwners();
-watch(spaces, (list) => ensureSpaceOwners(list), { immediate: true });
 const { status: yandexStatus, load: loadYandex, noteError: noteYandexError } = useYandexDisk();
 
 const showFilesInTree = computed(() => prefs.showFilesInTree.value);
@@ -159,7 +156,7 @@ interface UnifiedAlbumEntry {
   count: number;
   coverFileIds: string[];
   role?: SpaceRole;
-  ownerId?: string;
+  ownerName: string | null;
 }
 
 const albumsList = computed<UnifiedAlbumEntry[]>(() => {
@@ -173,7 +170,7 @@ const albumsList = computed<UnifiedAlbumEntry[]>(() => {
         name: item.name,
         count: sp.mediaCount ?? sp.itemCount ?? sp.count ?? sp.sourceCount ?? 0,
         coverFileIds: sp.coverFileIds ?? [],
-        ownerId: sp.ownerId,
+        ownerName: sp.owner?.name || null,
         role: sp.role,
       };
     });
@@ -1933,7 +1930,7 @@ onBeforeUnmount(() => {
             <img v-if="albumCovers[alb.id]" :src="albumCovers[alb.id]" alt="" loading="lazy" />
             <SpaceIcon v-else :size="13" class="gs-cover-ph" />
             </span>
-            <SpaceOwnerMark v-if="alb.role" corner :mine="alb.role === 'owner'" :name="ownerNameOf(alb)" />
+            <SpaceOwnerMark v-if="alb.role" corner :mine="alb.role === 'owner'" :name="alb.ownerName" />
           </span>
           <span class="gs-name">{{ alb.name }}</span>
           <span class="gs-meta">{{ alb.count }}</span>

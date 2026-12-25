@@ -303,6 +303,14 @@ describe('other people\'s Spaces', () => {
     // Coming back asks only for what is not there.
     await useForeignSpaces().load();
     expect(get).toHaveBeenCalledTimes(10);
+    // A list that names the owner needs no details at all.
+    get.mockClear();
+    list.mockResolvedValue({ spaces: [{ ...summary, id: 'named', owner: { id: 'u2', name: 'Аня' } }] });
+    resetSpaces();
+    const named = useForeignSpaces();
+    await named.load();
+    expect(named.foreign.value.map((e) => [e.status, e.owner?.name])).toEqual([['ready', 'Аня']]);
+    expect(get).not.toHaveBeenCalled();
     list.mockRestore(); get.mockRestore(); feed.mockRestore();
     localStorage.removeItem('token');
   });

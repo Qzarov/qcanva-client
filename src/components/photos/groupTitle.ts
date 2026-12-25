@@ -177,7 +177,7 @@ export function groupKeysForItem(
     case 'album':
       return item.albumIds.length > 0 ? [...item.albumIds] : ['none'];
     case 'owner':
-      return [(item as FeedItem & { owner?: { key: string } }).owner?.key ?? 'unknown'];
+      return [item.ownerId?.toLowerCase() || 'unknown'];
     case 'size': {
       const b = item.bytes;
       return [b > 50_000_000 ? 'gt50' : b >= 10_000_000 ? '10to50' : b >= 3_000_000 ? '3to10' : 'lt3'];

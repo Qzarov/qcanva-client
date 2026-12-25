@@ -1,6 +1,6 @@
 <template>
   <!-- «Папки» as a table: the look and the sorting of `ExplorerTableView`, with branches that open in place. -->
-  <div class="feed-tree" data-feed-tree :style="{ '--tree-cols': gridColumns, '--tree-min-w': `${312 + columns.length * 92}px` }">
+  <div ref="viewEl" class="feed-tree" data-feed-tree :style="{ '--tree-cols': gridColumns, '--tree-min-w': `${312 + columns.length * 92}px` }">
     <p v-if="!nodes.length" class="tree-empty">{{ emptyText ?? t('feedTreeEmpty') }}</p>
     <template v-else>
       <div class="tree-head">
@@ -179,6 +179,7 @@ import { bucketNodes, groupLevel, type FeedTreeNode, type NodeBucket, type NodeG
 import { bucketOf, spaceFeedLabels, type SpaceFeedContext, type SpaceFeedSortKey } from '../../composables/useSpaceFeedView';
 import type { SpaceFeedItem } from '../../api/spaces';
 import { useI18n } from '../../composables/useI18n';
+import { useReturnPlace } from '../../composables/useReturnPlace';
 import { isTouchInteraction, useTileLongPress } from '../../composables/useTouchDevice';
 
 const props = withDefaults(defineProps<{
@@ -322,7 +323,10 @@ type Load = {
 };
 
 const list = ref<HTMLElement | null>(null);
-const expanded = shallowReactive(new Set<string>());
+const viewEl = ref<HTMLElement | null>(null);
+const place = useReturnPlace('table', viewEl);
+const expanded = shallowReactive(new Set<string>(place.saved ?? []));
+watch(() => [...expanded], (open) => { if (!props.expandMatches) place.save(open); });
 const loads = shallowReactive(new Map<string, Load>());
 const broken = shallowReactive(new Set<string>());
 const focusedId = ref<string | null>(null);

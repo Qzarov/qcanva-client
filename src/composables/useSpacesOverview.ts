@@ -1,5 +1,5 @@
 import { reactive, ref, watch } from 'vue';
-import { spacesApi, type SpaceDetails, type SpaceFeed, type SpaceFeedItem, type SpaceOverviewItem, type SpaceOverviewRecipient, type SpaceOverviewSpace, type SpaceSummary } from '../api/spaces';
+import { spacesApi, type SpaceFeed, type SpaceFeedItem, type SpaceOverviewItem, type SpaceOverviewRecipient, type SpaceOverviewSpace, type SpaceSummary } from '../api/spaces';
 import type { ShareTargetType } from '../api/shares';
 import type { FeedTreeNode } from '../dashboard/feed-tree';
 import { formatDisplayName } from '../notifications/handleDisplay';
@@ -494,11 +494,13 @@ export function useSpacesOverview() {
 export const FOREIGN_PAGE = 200;
 const FOREIGN_REQUESTS = 4;
 
+type ForeignOwner = { id: string; name: string | null; email?: string };
+
 export type ForeignStatus = 'loading' | 'ready' | 'failed';
 export interface ForeignSpace {
   summary: SpaceSummary;
   status: ForeignStatus;
-  owner: SpaceDetails['owner'] | null;
+  owner: ForeignOwner | null;
   items: SpaceFeedItem[];
   /** The Space holds more than the first page. */
   partial: boolean;
@@ -512,7 +514,7 @@ export type SpacesSpace = SpaceOverviewSpace & {
 };
 
 /** Kept while the app runs: coming back to the tab asks again only for a Space that changed. */
-const foreignCache = new Map<string, { stamp: string; owner: SpaceDetails['owner']; feed: SpaceFeed }>();
+const foreignCache = new Map<string, { stamp: string; owner: ForeignOwner; feed: SpaceFeed }>();
 const stampOfSpace = (s: SpaceSummary) => `${s.updatedAt}:${s.itemCount}:${s.role}`;
 
 export function useForeignSpaces() {
@@ -525,9 +527,11 @@ export function useForeignSpaces() {
     const stamp = stampOfSpace(entry.summary);
     let hit = foreignCache.get(id);
     if (!hit || hit.stamp !== stamp) {
-      const details = await spacesApi.get(id);
+      // The list names the owner; a nameless one is shown by email, which only the details give.
+      const listed = entry.summary.owner;
+      const owner = listed && formatDisplayName(listed, '') ? listed : (await spacesApi.get(id)).owner;
       const feed = await spacesApi.feed(id, { limit: FOREIGN_PAGE });
-      hit = { stamp, owner: details.owner, feed };
+      hit = { stamp, owner, feed };
       foreignCache.set(id, hit);
     }
     Object.assign(entry, {
@@ -578,7 +582,7 @@ export function resetForeignSpaces(): void {
   foreignCache.clear();
 }
 
-function ownerName(owner: SpaceDetails['owner'] | null): string {
+function ownerName(owner: ForeignOwner | null): string {
   return owner ? formatDisplayName(owner, '') || owner.email || '' : '';
 }
 

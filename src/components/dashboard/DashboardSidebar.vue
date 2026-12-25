@@ -385,7 +385,7 @@ import { useI18n } from '../../composables/useI18n';
 import { useSidebarMotion } from '../../composables/useSidebarMotion';
 import { useSpaces } from '../../composables/useSpaces';
 import { SPACES_NO_SPACE, useSpacesOverview } from '../../composables/useSpacesOverview';
-import { spaceOwnerLabel, useSpaceOwners } from '../../composables/useSpaceOwners';
+import { spaceOwnerLabel } from '../../composables/useSpaceOwners';
 import SpaceOwnerMark from '../SpaceOwnerMark.vue';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import {
@@ -553,8 +553,6 @@ const prefs = useExplorerLayoutPrefs();
 const dnd = useExplorerGroupDnd();
 const { status: yandexStatus, load: loadYandexStatus, noteError: noteYandexError } = useYandexDisk();
 const { spaces, load: loadSpaces } = useSpaces();
-const { ownerNameOf, ensure: ensureSpaceOwners, learn: learnSpaceOwner } = useSpaceOwners();
-watch(spaces, (list) => ensureSpaceOwners(list), { immediate: true });
 
 const {
   sidebarCollapsed: prefCollapsed,
@@ -704,7 +702,6 @@ async function ensureAlbumDetailsLoaded(spaceId: string): Promise<SpaceDetails |
   try {
     const details = await spacesApi.get(spaceId);
     albumDetailsCache[spaceId] = details;
-    learnSpaceOwner(details.owner);
     for (const src of details.sources) {
       if (src.kind === 'qspace' && src.folderId && !albumLocalFolderLookup.value.has(src.folderId)) {
         void ensureRemoteSubfoldersLoaded(src.folderId);
@@ -1326,10 +1323,10 @@ const visibleRows = computed<TreeRow[]>(() => {
         active: isSectionActive({ kind: 'space', spaceId: album.id }),
         draggable: false,
         albumId: album.id,
-        meta: album.itemCount ?? album.sourceCount ?? undefined,
+        meta: album.totalCount ?? album.itemCount ?? album.sourceCount ?? undefined,
         mine: album.role === 'owner',
-        ownerName: ownerNameOf(album),
-        ariaLabel: `${album.name}, ${spaceOwnerLabel(album.role === 'owner', ownerNameOf(album), t)}`,
+        ownerName: album.owner?.name || null,
+        ariaLabel: `${album.name}, ${spaceOwnerLabel(album.role === 'owner', album.owner?.name, t)}`,
       });
 
       if (isExp && sources.length > 0) {

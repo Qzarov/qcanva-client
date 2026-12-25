@@ -37,6 +37,9 @@ const press = async (w: VueWrapper, key: string, pressed: string, init: Record<s
   await flushPromises();
 };
 
+// «Папки» remember the open folder per history entry, and a test file shares one entry.
+afterEach(() => { window.history.replaceState(null, ''); window.sessionStorage.clear(); });
+
 describe('FeedTreeView', () => {
   it('loads a folder once, keeps it cached and shows the loading row meanwhile', async () => {
     let resolve!: (nodes: FeedTreeNode[]) => void;

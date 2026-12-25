@@ -327,6 +327,19 @@ describe('DashboardView private direct-link deep-linking', () => {
     expect(wrapper.get('[data-testid="dashboard-space-stub"]').text()).toBe(BUNDLE_ID);
   });
 
+  it('opens the folder of /spaces/<Space>/<folder>, though the folders arrive after the Spaces', async () => {
+    const lists = await resourceFolders.list();
+    let arrive!: () => void;
+    vi.mocked(resourceFolders.list).mockReturnValueOnce(new Promise((resolve) => { arrive = () => resolve(lists); }));
+    const wrapper = mountDashboard({}, '/spaces/shared-album-1/shared-folder-1');
+    await flushPromises();
+    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'space', spaceId: 'shared-album-1' });
+
+    arrive();
+    await flushPromises();
+    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'space', spaceId: 'shared-album-1', folderId: 'shared-folder-1' });
+  });
+
   it('opens /files/<id> of a folder shared after the page had loaded', async () => {
     const wrapper = mountDashboard({}, '/shared');
     await flushPromises();

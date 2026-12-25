@@ -1285,6 +1285,7 @@
         v-if="isLoggedIn && activeSection.kind !== 'gallery'"
         :open="selectionDockOpen"
         :count="selectedKeys.length"
+        :detail="selectedSize > 0 ? formatFileSize(selectedSize) : ''"
         :min-count="showMobileSelectionBar ? 1 : 2"
         :compact="showMobileSelectionBar"
         :contained="true"
@@ -3256,9 +3257,9 @@ export default defineComponent({
         collapsedFolderIds.value = collapsedFolderIds.value.filter((id) => availableFolders.has(id));
         const knownFolders = new Set(allResourceFolders.value.map((folder) => folder.id));
         expandedTreeIds.value = expandedTreeIds.value.filter((id) => knownFolders.has(id));
-        if (pendingHierarchicalPath) {
-          await applyHierarchicalRoute(pendingHierarchicalPath, { allowHubLookup: true, foldersAreFresh: true });
-        }
+        foldersLoaded = true;
+        const waiting = takePendingPath();
+        if (waiting) await applyHierarchicalRoute(waiting, { allowHubLookup: true, foldersAreFresh: true });
         restoreSelectedFolder();
         writeDashboardCache();
         dashboardLoadFailed.value = false;
@@ -7714,6 +7715,13 @@ export default defineComponent({
     // ----- Hierarchical URL <-> Explorer State Two-Way Sync (T-051) -----
     let syncingFromRoute = false;
     let pendingHierarchicalPath: string | null = null;
+    /** The first list of folders has arrived. */
+    let foldersLoaded = false;
+    /** The address still waiting for its lists, unless the user has gone elsewhere since. */
+    const takePendingPath = (): string | null => {
+      if (pendingHierarchicalPath && pendingHierarchicalPath !== currentRoutePath()) pendingHierarchicalPath = null;
+      return pendingHierarchicalPath;
+    };
     let lastSyncedRoutePath = '';
     const HUB_ID = /^[0-9a-f-]{36}$/i;
 
@@ -7858,7 +7866,11 @@ export default defineComponent({
           if (matchedAlbumId) {
             const subFolderId = parsed.segments.length
               ? resolveFolderIdFromSegments(parsed.segments, allResourceFolders.value)
+                // A folder that is not in the user's own list is addressed by its id.
+                ?? (parsed.segments.length === 1 && HUB_ID.test(parsed.segments[0]!) ? parsed.segments[0]! : null)
               : null;
+            // The Spaces come before the folders: the Space opens at once, its folder when the list is here.
+            if (parsed.segments.length && !subFolderId && !foldersLoaded) pendingHierarchicalPath = normalized;
             activeSection.value = {
               kind: 'space',
               spaceId: matchedAlbumId,
@@ -10876,7 +10888,10 @@ export default defineComponent({
             yandexRefreshKey.value += 1;
           }
         } finally {
-          feedback(deletable.slice(0, deletedPaths.length).map((item) => item.key));
+          const gone = new Set(deletable.slice(0, deletedPaths.length).map((item) => item.key));
+          feedback([...gone]);
+          // What is deleted is no longer ticked (the dock would stay with a stale count).
+          selectedKeys.value = selectedKeys.value.filter((key) => !gone.has(key));
         }
         return;
       }
@@ -11921,9 +11936,8 @@ export default defineComponent({
     watch(
       () => [allResourceFolders.value.length, allSpaces.value.length] as const,
       () => {
-        if (pendingHierarchicalPath) {
-          void applyHierarchicalRoute(pendingHierarchicalPath);
-        }
+        const waiting = takePendingPath();
+        if (waiting) void applyHierarchicalRoute(waiting);
       },
     );
     onBeforeUnmount(() => {

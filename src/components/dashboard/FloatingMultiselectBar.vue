@@ -92,6 +92,8 @@
             </span>
           </span>
 
+          <span v-if="detail && !compact" class="fmb-detail" data-selection-size>{{ detail }}</span>
+
           <span class="fmb-sep" aria-hidden="true"></span>
 
           <div
@@ -390,6 +392,8 @@ import { vHint } from '../../directives/hint';
 const props = withDefaults(defineProps<{
   open?: boolean;
   count: number;
+  /** A short fact beside the count (the ticked files' total size); left out of the compact bar. */
+  detail?: string;
   minCount?: number;
   compact?: boolean;
   contained?: boolean;
@@ -1550,6 +1554,14 @@ onBeforeUnmount(() => {
   line-height: 1;
   white-space: nowrap;
   flex: none;
+}
+
+.fmb-detail {
+  flex: none;
+  color: var(--ui-text-secondary);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .fmb-count-track {
