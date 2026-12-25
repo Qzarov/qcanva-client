@@ -13,7 +13,8 @@
     :class="{
       'usp-panel--has-footer': Boolean(state && state.capabilities.canSaveAsAlbum),
       'usp-panel--keyboard-open': isKeyboardOpen,
-      'usp-panel--accounts-tab': isMobileLayout && activeTab === 1,
+      'usp-panel--accounts-tab': isMobileLayout && !accountsOnly && activeTab === 1,
+      'usp-panel--accounts-only': accountsOnly,
     }"
     :style="mobileKeyboardStyle"
     :data-keyboard-open="isKeyboardOpen ? 'true' : undefined"
@@ -129,7 +130,7 @@
             </div>
 
             <!-- Mobile (< 760px) tactile segmented control (hidden on desktop) -->
-            <div class="usp-tabs-wrap" data-testid="usp-mobile-tabs">
+            <div v-if="!accountsOnly" class="usp-tabs-wrap" data-testid="usp-mobile-tabs">
               <span id="usp-tabs-label" class="usp-tabs-label" data-testid="usp-tabs-label">{{ t('shareTabsLabel') }}</span>
               <div class="usp-tabs" role="tablist" aria-labelledby="usp-tabs-label">
                 <span ref="tabThumbEl" class="usp-tabs-thumb" aria-hidden="true"></span>
@@ -193,6 +194,7 @@
                 <div ref="pagerTrackEl" class="usp-pager-track" data-testid="usp-pager-track">
                   <!-- Left section / Tab 0: Public link access -->
                   <section
+                    v-if="!accountsOnly"
                     id="usp-panel-link"
                     class="usp-pane usp-pane--public"
                     :role="isMobileLayout ? 'tabpanel' : undefined"
@@ -535,10 +537,10 @@
                   <section
                     id="usp-panel-email"
                     class="usp-pane usp-pane--grants"
-                    :role="isMobileLayout ? 'tabpanel' : undefined"
-                    :aria-labelledby="isMobileLayout ? 'usp-tab-email' : undefined"
-                    :inert="isMobileLayout && activeTab !== 1 ? true : undefined"
-                    :aria-hidden="isMobileLayout && activeTab !== 1 ? 'true' : undefined"
+                    :role="isMobileLayout && !accountsOnly ? 'tabpanel' : undefined"
+                    :aria-labelledby="isMobileLayout && !accountsOnly ? 'usp-tab-email' : undefined"
+                    :inert="isMobileLayout && !accountsOnly && activeTab !== 1 ? true : undefined"
+                    :aria-hidden="isMobileLayout && !accountsOnly && activeTab !== 1 ? 'true' : undefined"
                     data-testid="usp-grants-section"
                   >
                     <div class="usp-pane-head">
@@ -693,7 +695,25 @@
               </div>
 
               <!-- Single Copy-Link Hub: centered column on desktop (>= 760px), sticky thumb-zone bar on mobile (< 760px) -->
-              <div class="usp-copy-axis" data-testid="usp-copy-hub">
+              <div v-if="accountsOnly" class="usp-address" data-testid="usp-space-address">
+                <span class="usp-address-text">
+                  <b>{{ t('shareSpaceAddress') }}</b>
+                  <span>{{ t('shareSpaceAddressHint') }}</span>
+                </span>
+                <button
+                  type="button"
+                  class="usp-btn-secondary"
+                  :disabled="!activeCopyUrl"
+                  :title="activeCopyUrl"
+                  data-testid="usp-copy-link-btn"
+                  @click="copyUrl(activeCopyUrl, 'qspace')"
+                >
+                  <Check v-if="copiedTarget === 'qspace'" :size="15" aria-hidden="true" />
+                  <Link2 v-else :size="15" aria-hidden="true" />
+                  <span aria-live="polite">{{ copiedTarget === 'qspace' ? t('copied') : t('shareSpaceAddressCopy') }}</span>
+                </button>
+              </div>
+              <div v-else class="usp-copy-axis" data-testid="usp-copy-hub">
                 <span class="usp-axis-line" aria-hidden="true"></span>
                 <button
                   type="button"
@@ -789,6 +809,7 @@
                 {{ t('cancel') }}
               </button>
             </div>
+            <p v-if="state.link" class="usp-album-note">{{ t('shareSaveAsAlbumClosesLink') }}</p>
           </form>
         </footer>
   </UiModal>
@@ -965,6 +986,8 @@ watch(isMobileLayout, () => {
 });
 
 const state = ref<ShareStateDto | null>(null);
+/** A regular Space opens only for accounts: the panel is its people and its address. */
+const accountsOnly = computed(() => state.value?.capabilities.canPublicLink === false);
 const loading = ref(false);
 const loadError = ref('');
 const actionError = ref('');
@@ -986,7 +1009,7 @@ const swipe = useHorizontalSwipeTabs({
   thumbEl: tabThumbEl,
   activeIndex: activeTab,
   tabCount: 2,
-  enabled: isMobileLayout,
+  enabled: () => isMobileLayout.value && !accountsOnly.value,
   onChange: (next) => {
     blurActiveInsideHiddenPane(next);
   },
@@ -1047,7 +1070,7 @@ const directResourceUrl = computed(() => {
   return buildDirectResourceUrl(targetType, targetId);
 });
 
-const activeCopyUrl = computed(() => (publicLinkEnabled.value ? primaryShareUrl.value : directResourceUrl.value));
+const activeCopyUrl = computed(() => (publicLinkEnabled.value && !accountsOnly.value ? primaryShareUrl.value : directResourceUrl.value));
 const compactCopyUrl = computed(() => formatCompactShareUrl(activeCopyUrl.value));
 const copyButtonAriaLabel = computed(() => {
   const modeLabel = publicLinkEnabled.value ? t('shareCopyBadgePublic') : t('shareCopyBadgeInvited');
@@ -1222,6 +1245,7 @@ async function loadState() {
     });
     if (seq !== loadSeq) return;
     state.value = fetched;
+    if (accountsOnly.value) grantsExpanded.value = true;
     syncLocalFormFromState(fetched);
   } catch (err) {
     if (seq !== loadSeq) return;
@@ -1513,13 +1537,16 @@ async function confirmSaveAsAlbum() {
     const updatedSpace = await spacesApi.update(state.value!.targetId, { kind: 'album', name });
     convertedToAlbum.value = true;
     albumSaveOpen.value = false;
+    grantsExpanded.value = true;
     if (state.value) {
       state.value = {
         ...state.value,
         title: updatedSpace.name || name,
         spaceKind: 'album',
+        link: null,
         capabilities: {
           ...state.value.capabilities,
+          canPublicLink: false,
           canSaveAsAlbum: false,
         },
       };
@@ -2065,6 +2092,48 @@ onBeforeUnmount(() => {
   justify-content: center;
   padding: 0 10px;
   gap: 10px;
+}
+
+/* A regular Space: one column of people, its address under them */
+.usp-panel--accounts-only .usp-split {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.usp-address {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 0 4px;
+}
+
+.usp-address-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ui-text-secondary);
+}
+
+.usp-address-text b {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ui-text);
+}
+
+.usp-address .usp-btn-secondary {
+  flex-shrink: 0;
+}
+
+.usp-album-note {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ui-text-secondary);
 }
 
 .usp-axis-line {
@@ -3422,6 +3491,32 @@ onBeforeUnmount(() => {
     padding-bottom: 10px;
   }
 
+  .usp-panel--accounts-only .usp-split {
+    gap: 0;
+  }
+
+  .usp-panel--accounts-only .usp-pager-track {
+    width: 100%;
+    min-width: 100%;
+    transform: none !important; /* the swipe between two panes leaves its offset here */
+  }
+
+  .usp-panel--accounts-only .usp-pane {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .usp-address {
+    flex-shrink: 0;
+    padding: 10px 14px max(12px, env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--ui-modal-divider, var(--ui-border));
+  }
+
+  .usp-panel--keyboard-open .usp-address {
+    display: none;
+  }
+
   .usp-axis-line {
     display: none;
   }
@@ -3563,6 +3658,10 @@ onBeforeUnmount(() => {
   outline: none;
 }
 
+.ui-modal-backdrop.usp-backdrop .ui-modal.usp-panel--accounts-only {
+  width: min(560px, calc(100vw - 32px));
+}
+
 .ui-modal.usp-panel :is(button, input, select, a):focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
@@ -3578,7 +3677,8 @@ onBeforeUnmount(() => {
     padding: 0;
   }
 
-  .ui-modal-backdrop.usp-backdrop .ui-modal.usp-panel {
+  .ui-modal-backdrop.usp-backdrop .ui-modal.usp-panel,
+  .ui-modal-backdrop.usp-backdrop .ui-modal.usp-panel--accounts-only {
     width: 100%;
     max-width: 100vw;
     max-height: 90dvh;

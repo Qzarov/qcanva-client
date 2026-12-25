@@ -47,6 +47,8 @@ export type ShareGrantItemDto = {
 
 export type ShareCapabilitiesDto = {
   canEditLink: boolean;
+  /** `false` for a regular Space: only accounts open it. */
+  canPublicLink?: boolean;
   canListInPublic: boolean;
   canCustomSlug: boolean;
   canNativeYandex: boolean;

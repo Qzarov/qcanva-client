@@ -714,10 +714,11 @@ onBeforeUnmount(() => {
   margin-bottom: 0;
 }
 
+/* The sort pill floats over the right end of this row in «Доступные мне», so the button stays by the title. */
 .spi-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 10px;
   cursor: pointer;
   user-select: none;

@@ -84,7 +84,7 @@
 
 ### Окружение и стенд
 
-- `.env.production` смотрит на прод-API. Для стенда и локальной сборки задавай `VITE_API_URL` и `VITE_CANONICAL_ORIGIN` явно.
+- `.env.production` смотрит на прод-API и хранит флаги живого сайта: обычный `npm run build` берёт их только отсюда. Новый флаг `VITE_*_ENABLED` сразу записывай туда со значением `0` или `1`, иначе упадёт `src/env/productionFlags.lint.test.ts`. Значения `1` меняются только с выпуском. Для стенда и локальной сборки задавай `VITE_API_URL` и `VITE_CANONICAL_ORIGIN` явно.
 - Вкладка «Фото» — за флагом `VITE_PHOTOS_ENABLED=1`; мок данных — `VITE_PHOTOS_MOCK=1`.
 - Веб на стенде собирается из своего worktree: `CLIENT_DIR=../../../<wt-клиента> docker compose build web` в `canvas-server-back/deploy/staging`.
 - Android (Capacitor): `npm run android:build:debug` и др. — Gradle тяжёлый, сначала `free -g`; эмулятор — только с `hw.ramSize=2048`, гасить сразу после проверки (`adb emu kill`).
