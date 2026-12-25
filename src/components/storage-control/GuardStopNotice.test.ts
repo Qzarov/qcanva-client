@@ -74,9 +74,10 @@ describe('GuardStopNotice', () => {
     expect(w.text()).toContain('Подключите диск с папкой');
   });
 
-  it('root_empty not restorable: the one action checks again and opens nothing', async () => {
+  it('root_empty not restorable: «connect the disk» opens the folder, «check again» only checks', async () => {
     const w = mountNotice({ id: 'p1', code: 'root_empty', restorable: false });
-    expect(acts(w)).toEqual(['recheck']);
+    expect(acts(w)).toEqual(['open-folder', 'recheck']);
+    expect(w.get('[data-act="open-folder"]').text()).toBe('Подключите диск с папкой');
     expect(w.get('[data-act="recheck"]').text()).toBe('Проверить снова');
     await w.get('[data-act="recheck"]').trigger('click');
     await flushPromises();

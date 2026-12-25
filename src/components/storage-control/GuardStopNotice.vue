@@ -85,9 +85,7 @@ const showHoldDelete = computed(() =>
   canAct.value && (kind.value === 'missing' || kind.value === 'changed' || (kind.value === 'root_empty' && props.pause.restorable)));
 const showHoldRemoveLocal = computed(() => canAct.value && kind.value === 'hub_deletes_many');
 const showCheckSite = computed(() => kind.value === 'hub_deletes_many');
-// With the disk gone there is no folder to open: «check again» is the one action.
-const showCheckFolder = computed(() => own.value && kind.value !== 'hub_deletes_many' && kind.value !== 'root_older'
-  && !(kind.value === 'root_empty' && !props.pause.restorable));
+const showCheckFolder = computed(() => own.value && kind.value !== 'hub_deletes_many' && kind.value !== 'root_older');
 const showRecheck = computed(() => kind.value === 'root_empty' || kind.value === 'root_changed' || kind.value === 'other'
   || (kind.value === 'root_older' && !props.pause.restorable));
 const holdLabel = computed(() => (kind.value === 'changed' ? t('qcHoldApply') : t('qcHoldDelete')));
@@ -176,7 +174,7 @@ async function recheck() {
           {{ t('qcActCheckSite') }}
         </router-link>
         <button v-if="showCheckFolder" type="button" class="btn" data-act="open-folder" :disabled="busy" @click="openFolder">
-          {{ t('qcActCheckFolder') }}
+          {{ kind === 'root_empty' && !pause.restorable ? t('qcActConnectDisk') : t('qcActCheckFolder') }}
         </button>
         <button v-if="showRecheck" type="button" class="btn" data-act="recheck" :disabled="busy" @click="recheck">
           {{ t('qcActRecheck') }}
