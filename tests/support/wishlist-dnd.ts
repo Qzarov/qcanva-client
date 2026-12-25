@@ -33,7 +33,8 @@ export async function open(page: Page, as: { role: string; viewerMode: string; i
     return route.fulfill({ status: 204 });
   });
   await page.goto('/templates/wl-1');
-  await expect(page.locator('.wl-card').first()).toBeVisible();
+  // The first page of a run waits for the dev server to compile the app.
+  await expect(page.locator('.wl-card').first()).toBeVisible({ timeout: 20_000 });
   await page.waitForTimeout(500);
   return { saved, errors };
 }
