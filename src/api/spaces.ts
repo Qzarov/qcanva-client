@@ -20,6 +20,8 @@ export type SpaceSummary = {
   memberCount: number;
   sourceCount: number;
   itemCount?: number;
+  /** With everything the folders hold; an older hub leaves it out. */
+  totalCount?: number;
   mediaCount?: number;
   coverFileIds?: string[];
   unlisted?: boolean;
@@ -52,6 +54,8 @@ export type SpaceDetails = {
   sources: SpaceSource[];
   itemFolderIds?: string[];
   itemCount?: number;
+  /** With everything the folders hold; an older hub leaves it out. */
+  totalCount?: number;
   mediaCount?: number;
   coverFileIds?: string[];
   unlisted?: boolean;

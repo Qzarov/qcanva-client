@@ -1323,7 +1323,7 @@ const visibleRows = computed<TreeRow[]>(() => {
         active: isSectionActive({ kind: 'space', spaceId: album.id }),
         draggable: false,
         albumId: album.id,
-        meta: album.itemCount ?? album.sourceCount ?? undefined,
+        meta: album.totalCount ?? album.itemCount ?? album.sourceCount ?? undefined,
         mine: album.role === 'owner',
         ownerName: album.owner?.name || null,
         ariaLabel: `${album.name}, ${spaceOwnerLabel(album.role === 'owner', album.owner?.name, t)}`,
