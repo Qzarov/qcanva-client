@@ -3,7 +3,7 @@ import { COARSE_POINTER, matchesMedia } from './layoutMedia';
 import { emitQSpaceHaptic } from './usePinchGridZoom';
 import { isPointerAllowedForElement } from '../ui/topLayerGuard';
 
-const IGNORED_CONTROLS = '.card-manage, .card-menu, .card-pin, .card-folder-jump, .exp-row-more-btn, .exp-row-menu-btn, .album-pill, .space-overview-share-btn, input, textarea, select, [contenteditable="true"]';
+const IGNORED_CONTROLS = '.card-manage, .card-menu, .card-pin, .card-folder-jump, .exp-row-more-btn, .exp-row-menu-btn, .album-pill, input, textarea, select, [contenteditable="true"]';
 const TOUCH_CONTEXTMENU_GUARD_MS = 1600;
 
 export function useDashboardLongPress(options: {

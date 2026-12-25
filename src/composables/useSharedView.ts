@@ -1,5 +1,6 @@
 import { reactive, watch } from 'vue';
 import type { IncomingShareItem } from '../api/sharedMounts';
+import type { FeedTreeNode } from '../dashboard/feed-tree';
 import type { SpaceFeedType } from '../api/spaces';
 
 /**
@@ -44,7 +45,7 @@ export interface SharedLabels {
 }
 
 export const DEFAULT_SHARED_LABELS: SharedLabels = {
-  noAlbum: 'Без Space',
+  noAlbum: 'Вне Space',
   closed: 'Доступ закрыт',
   albumFallback: 'Space',
   roles: { editor: 'Редактор', contributor: 'Соавтор', viewer: 'Просмотр' },
@@ -131,6 +132,24 @@ function compareBy(a: IncomingShareItem, b: IncomingShareItem, key: SharedSortKe
   }
 }
 
+/**
+ * The order of objects inside one folder of the «Папки» view. Grouping by Space or owner means
+ * nothing there and changes nothing.
+ */
+export function compareSharedNodes(a: FeedTreeNode, b: FeedTreeNode, state: SharedViewState): number {
+  const x = (a.raw as { incoming?: IncomingShareItem } | null)?.incoming;
+  const y = (b.raw as { incoming?: IncomingShareItem } | null)?.incoming;
+  const type = (node: FeedTreeNode) => feedTypeOf({ targetType: node.kind, mime: node.mime } as IncomingShareItem);
+  for (const key of state.sort) {
+    let diff = 0;
+    if (key === 'date') diff = ((Date.parse(a.updatedAt ?? '') || 0) - (Date.parse(b.updatedAt ?? '') || 0)) * sign(state, key);
+    else if (key === 'type') diff = collator(x ? feedTypeOf(x) : type(a), y ? feedTypeOf(y) : type(b)) * sign(state, key);
+    else if (key === 'role' && x && y) diff = compareBy(x, y, key, state);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
 /** Items with a closed door sink to the end of a group; the keys after the first order the rest. */
 function sortInside(list: IncomingShareItem[], state: SharedViewState): IncomingShareItem[] {
   const secondary = state.sort.slice(1);
@@ -153,7 +172,7 @@ export function dateBucket(item: IncomingShareItem, now: number = Date.now()): {
 
 /**
  * Groups the feed by the first sort key. `album` fans one item out into every album it is in
- * («Без Space» last); `role` puts closed doors under «Доступ закрыт», last.
+ * («Вне Space» last); `role` puts closed doors under «Доступ закрыт», last.
  */
 export function groupIncoming(
   items: readonly IncomingShareItem[],
@@ -201,7 +220,7 @@ export function groupIncoming(
     .map(({ rank: _rank, ...group }) => ({ ...group, items: sortInside(group.items, state) }));
 }
 
-/** Narrow the feed by kind, Space («Без Space» included), owner and role; `query` matches title or owner. */
+/** Narrow the feed by kind, Space («Вне Space» included), owner and role; `query` matches title or owner. */
 export function filterIncoming(items: readonly IncomingShareItem[], state: SharedViewState, query = '', now: number = Date.now()): IncomingShareItem[] {
   const q = query.trim().toLowerCase();
   const { types, albums, owners, roles = [], dates = [], status = [] } = state.filters;

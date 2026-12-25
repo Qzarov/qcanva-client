@@ -2,10 +2,10 @@
   <button
     type="button"
     class="btn-ghost btn-sm dashboard-mobile-sidebar-open"
-    :aria-label="t('openNavigation')"
+    :aria-label="labelWithUnread(t('openNavigation'))"
     data-mobile-sidebar-open
     @click.stop="emit('open-sidebar')"
-  ><Menu :size="20" aria-hidden="true" /></button>
+  ><Menu :size="20" aria-hidden="true" /><span v-if="hasUnread" class="unread-dot" aria-hidden="true" data-unread-dot></span></button>
 
   <input
     v-model.trim="searchQuery"
@@ -37,18 +37,17 @@
   />
 
   <!-- Tab mode: Back lands here, so the open tabs must be reachable from here too. -->
-  <NotificationBell />
   <TabsButton class="dashboard-tabs-button" />
 </template>
 
 <script setup lang="ts">
 import { Menu } from '@lucide/vue';
-import NotificationBell from '../notifications/NotificationBell.vue';
 import TabsButton from '../tabs/TabsButton.vue';
 import DashboardFilterMenu from './DashboardFilterMenu.vue';
 import DashboardSortMenu, { type DashboardSortMode } from './DashboardSortMenu.vue';
 import type { DashboardContentType } from '../../dashboard/content-filter';
 import { useI18n } from '../../composables/useI18n';
+import { useUnreadDot } from '../../notifications/useUnreadDot';
 
 const searchQuery = defineModel<string>('searchQuery', { required: true });
 defineProps<{
@@ -69,4 +68,5 @@ const emit = defineEmits<{
   'select-sort': [mode: DashboardSortMode];
 }>();
 const { t } = useI18n();
+const { hasUnread, labelWithUnread } = useUnreadDot();
 </script>

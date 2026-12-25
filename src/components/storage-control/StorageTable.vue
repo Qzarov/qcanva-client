@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
-import { ChevronDown, ChevronRight, Cloud, Folder, House, Images, Laptop, Server, Smartphone } from '@lucide/vue';
+import { ChevronDown, ChevronRight, Cloud, Folder, House, Laptop, Server, Smartphone } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import { useI18n } from '../../composables/useI18n';
 import { HUB_PLACE_ID, hubRuleInherited, nestedDiffers, type StorageRow } from '../../storage-control/model';
 import type { StoragePlace, StorageQuota } from '../../storage-control/useStorageControl';
@@ -313,7 +314,7 @@ deviceButton: (placeId: string) =>
             <component :is="collapsed.has(row.id) ? ChevronRight : ChevronDown" :size="16" aria-hidden="true" />
           </button>
           <span v-else-if="hasChildren.size > 0 && row.kind === 'folder'" class="twist-gap" aria-hidden="true" />
-          <component :is="row.kind === 'album' ? Images : Folder" :size="18" aria-hidden="true" class="ico" />
+          <component :is="row.kind === 'album' ? SpaceIcon : Folder" :size="18" aria-hidden="true" class="ico" />
           <span class="nm" tabindex="-1" :data-row-name="row.id">
             <b>{{ rowName(row) }}</b>
             <small>

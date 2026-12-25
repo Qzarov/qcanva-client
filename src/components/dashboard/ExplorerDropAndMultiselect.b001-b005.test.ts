@@ -142,7 +142,7 @@ describe('DashboardActiveSubfolders B-001 & B-005', () => {
 
     const card1 = wrapper.get('[data-select-key="folder:f1"]');
     const card2 = wrapper.get('[data-select-key="folder:f2"]');
-    const childName = card1.get('.subfolder-card-name');
+    const childName = card1.get('.q-tile-text');
 
     // OS file drop onto card1
     const dtOver = makeDragTransfer({ types: ['Files'] });

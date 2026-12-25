@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { IncomingShareItem } from '../api/sharedMounts';
-import { defaultSharedView, filterIncoming, groupIncoming, parseSharedView, suppressedBadges, type SharedViewState } from './useSharedView';
+import { compareSharedNodes, defaultSharedView, filterIncoming, groupIncoming, parseSharedView, suppressedBadges, type SharedViewState } from './useSharedView';
 
 const NOW = Date.parse('2026-12-21T12:00:00Z');
 function item(over: Partial<IncomingShareItem> & { key: string }): IncomingShareItem {
@@ -32,16 +32,16 @@ describe('groupIncoming', () => {
     item({ key: 'c', albums: [{ id: 'z', name: 'Зима' }] }),
   ];
 
-  it('fans an item out into each album and pins «Без Space» last', () => {
+  it('fans an item out into each album and pins «Вне Space» last', () => {
     const groups = groupIncoming(items, state({ sort: ['album'] }), undefined, undefined, NOW);
-    expect(groups.map((g) => g.title)).toEqual(['Берег', 'Зима', 'Без Space']);
+    expect(groups.map((g) => g.title)).toEqual(['Берег', 'Зима', 'Вне Space']);
     expect(groups[1]!.items.map((i) => i.key).sort()).toEqual(['a', 'c']);
     expect(groups[2]!.items.map((i) => i.key)).toEqual(['b']);
   });
 
-  it('keeps «Без Space» last when the album direction flips', () => {
+  it('keeps «Вне Space» last when the album direction flips', () => {
     const groups = groupIncoming(items, state({ sort: ['album'], dirs: { album: 'desc' } }), undefined, undefined, NOW);
-    expect(groups.map((g) => g.title)).toEqual(['Зима', 'Берег', 'Без Space']);
+    expect(groups.map((g) => g.title)).toEqual(['Зима', 'Берег', 'Вне Space']);
   });
 
   it('groups by role, strongest first, closed doors last', () => {
@@ -81,7 +81,7 @@ describe('filterIncoming', () => {
     item({ key: 'a', albums: [{ id: 'z', name: 'Зима' }] }),
     item({ key: 'b', owner: { id: 'o2', name: 'Борис' }, targetType: 'text-document' }),
   ];
-  it('filters by album and «Без Space»', () => {
+  it('filters by album and «Вне Space»', () => {
     expect(filterIncoming(items, state({ filters: { types: [], albums: ['z'], owners: [], roles: [] } })).map((i) => i.key)).toEqual(['a']);
     expect(filterIncoming(items, state({ filters: { types: [], albums: ['__none__'], owners: [], roles: [] } })).map((i) => i.key)).toEqual(['b']);
   });
@@ -106,5 +106,18 @@ describe('suppressedBadges / parseSharedView', () => {
       types: ['canva'], albums: ['z'], owners: ['o1'], roles: [], dates: [], status: [],
     });
     expect(parseSharedView(JSON.stringify({ filters: { roles: ['editor', 'invalid'] } })).filters.roles).toEqual(['editor']);
+  });
+});
+
+describe('compareSharedNodes', () => {
+  const node = (updatedAt: string) => ({ key: updatedAt, kind: 'file', name: updatedAt, isBranch: false, updatedAt, raw: {} });
+  const older = node('2026-12-01T00:00:00Z');
+  const newer = node('2026-12-02T00:00:00Z');
+  it('orders by date inside a folder and ignores the grouping keys', () => {
+    expect(compareSharedNodes(older, newer, { ...defaultSharedView(), sort: ['album', 'date'] })).toBeGreaterThan(0);
+    expect(compareSharedNodes(older, newer, defaultSharedView())).toBe(0);
+  });
+  it('shows no Space chips until «Отображать» asks for them', () => {
+    expect(defaultSharedView().badges).toEqual(['owner', 'album']);
   });
 });

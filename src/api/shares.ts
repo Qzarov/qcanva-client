@@ -47,6 +47,8 @@ export type ShareGrantItemDto = {
 
 export type ShareCapabilitiesDto = {
   canEditLink: boolean;
+  /** `false` for a regular Space: only accounts open it. */
+  canPublicLink?: boolean;
   canListInPublic: boolean;
   canCustomSlug: boolean;
   canNativeYandex: boolean;
@@ -191,6 +193,8 @@ export type PublicShareUnlockedResponse = {
   expiresAt: string | null;
   authRequired: boolean;
   downloadUrl: string;
+  /** Whose it is: the name only. */
+  owner?: { name: string | null };
   file?: PublicShareItemDto | null;
   resource?: {
     id: string;

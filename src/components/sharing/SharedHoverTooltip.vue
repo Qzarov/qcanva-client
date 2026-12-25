@@ -3,14 +3,16 @@
     <div
       v-if="visible && info"
       class="sht-card"
-      :data-instant="instant ? '' : undefined"
       :style="cardStyle"
       role="tooltip"
       data-shared-hover-tooltip
+      @pointerenter="keep"
+      @pointerleave="hide"
+      @click="onCopyClick"
     >
       <div class="sht-head">
         <ResourceIcon :kind="info.kind" :size="16" />
-        <strong class="sht-title">{{ info.title }}</strong>
+        <strong class="sht-title" :data-copy="info.title" :title="t('fileInfoCopy')">{{ info.title }}</strong>
         <span
           v-if="info.statusLabel"
           class="sht-status"
@@ -21,23 +23,23 @@
       <dl class="sht-rows">
         <div v-if="info.typeAndAccess" class="sht-row">
           <dt>{{ t('sharedTooltipTypeAccess') }}</dt>
-          <dd>{{ info.typeAndAccess }}</dd>
+          <dd :data-copy="info.typeAndAccess" :title="t('fileInfoCopy')">{{ info.typeAndAccess }}</dd>
         </div>
         <div v-if="info.sizeLabel" class="sht-row">
           <dt>{{ t('explorerColSize') }}</dt>
-          <dd>{{ info.sizeLabel }}</dd>
+          <dd :data-copy="info.sizeLabel" :title="t('fileInfoCopy')">{{ info.sizeLabel }}</dd>
         </div>
         <div v-if="info.ownerLabel" class="sht-row">
           <dt>{{ t('sharedSortOwner') }}</dt>
-          <dd>{{ info.ownerLabel }}</dd>
+          <dd :data-copy="info.ownerLabel" :title="t('fileInfoCopy')">{{ info.ownerLabel }}</dd>
         </div>
         <div v-if="info.updatedLabel" class="sht-row">
           <dt>{{ t('sharedTooltipUpdated') }}</dt>
-          <dd>{{ info.updatedLabel }}</dd>
+          <dd :data-copy="info.updatedLabel" :title="t('fileInfoCopy')">{{ info.updatedLabel }}</dd>
         </div>
         <div v-if="info.albumsLabel" class="sht-row">
           <dt>{{ t('explorerColAlbums') }}</dt>
-          <dd>{{ info.albumsLabel }}</dd>
+          <dd :data-copy="info.albumsLabel" :title="t('fileInfoCopy')">{{ info.albumsLabel }}</dd>
         </div>
       </dl>
     </div>
@@ -63,23 +65,20 @@ export interface SharedTooltipInfo {
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue';
 import { useI18n } from '../../composables/useI18n';
+import { copyFact, FILE_INFO_GRACE_MS, whenPointerRests } from '../../directives/fileInfo';
 import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
 import ResourceIcon from '../ResourceIcon.vue';
 
-const DWELL_MS = 420;
-const WARM_HANDOFF_MS = 350;
 const CARD_WIDTH = 296;
 const CARD_EST_HEIGHT = 176;
 
 const { t } = useI18n();
 
 const visible = ref(false);
-const instant = ref(false);
 const info = ref<SharedTooltipInfo | null>(null);
-const coords = ref({ top: 0, left: 0, origin: 'top left' });
+const coords = ref<{ top?: number; bottom?: number; left: number; origin: string }>({ top: 0, left: 0, origin: 'top left' });
 
-let openTimer: ReturnType<typeof setTimeout> | null = null;
-let warmUntil = 0;
+let stopWait: (() => void) | null = null;
 
 function isDesktopFinePointer(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
@@ -87,28 +86,39 @@ function isDesktopFinePointer(): boolean {
 }
 
 function clearOpenTimer() {
-  if (openTimer !== null) {
-    clearTimeout(openTimer);
-    openTimer = null;
-  }
+  stopWait?.();
+  stopWait = null;
 }
 
-function positionNear(anchorEl: Element, event?: PointerEvent | MouseEvent) {
+function positionNear(anchorEl: Element, event?: { clientX: number }) {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
   const rect = anchorEl.getBoundingClientRect();
-  const baseX = event && Number.isFinite(event.clientX) && event.clientX > 0 ? event.clientX + 14 : rect.left + 12;
-  const baseY = event && Number.isFinite(event.clientY) && event.clientY > 0 ? event.clientY + 18 : rect.bottom + 8;
-
+  // Against the tile, so the pointer reaches the card without crossing another one; a table row is
+  // wide, there it opens at the pointer.
+  const wide = rect.width > 420;
+  const baseX = wide && event && event.clientX > 0 ? event.clientX : rect.left;
   const width = Math.min(CARD_WIDTH, vw - 24);
-  const flipUp = baseY + CARD_EST_HEIGHT > vh - 12 && rect.top > CARD_EST_HEIGHT + 12;
-  const top = Math.round(
-    flipUp
-      ? Math.max(12, (event && event.clientY > 0 ? event.clientY - CARD_EST_HEIGHT - 14 : rect.top - CARD_EST_HEIGHT - 8))
-      : Math.min(vh - CARD_EST_HEIGHT - 12, Math.max(12, baseY)),
-  );
   const left = Math.round(Math.max(12, Math.min(vw - width - 12, baseX)));
-  coords.value = { top, left, origin: flipUp ? 'bottom left' : 'top left' };
+  const flipUp = rect.bottom + CARD_EST_HEIGHT > vh - 12 && rect.top > CARD_EST_HEIGHT + 12;
+  coords.value = flipUp
+    ? { bottom: Math.round(vh - rect.top + 4), left, origin: 'bottom left' }
+    : { top: Math.round(Math.max(12, Math.min(vh - CARD_EST_HEIGHT - 12, rect.bottom + 4))), left, origin: 'top left' };
+}
+
+let graceTimer: ReturnType<typeof setTimeout> | null = null;
+function stopGrace() {
+  if (graceTimer !== null) clearTimeout(graceTimer);
+  graceTimer = null;
+}
+/** The pointer reached the card: it stays, and a tile crossed on the way raises nothing. */
+function keep() {
+  clearOpenTimer();
+  stopGrace();
+}
+function onCopyClick(event: MouseEvent) {
+  const value = (event.target as HTMLElement).closest<HTMLElement>('[data-copy]');
+  if (value) void copyFact(value);
 }
 
 function onTargetEnter(nextInfo: SharedTooltipInfo, targetEl: Element | null, event: PointerEvent | MouseEvent) {
@@ -120,27 +130,20 @@ function onTargetEnter(nextInfo: SharedTooltipInfo, targetEl: Element | null, ev
   }
 
   clearOpenTimer();
-  const now = Date.now();
-  const isWarm = visible.value || now <= warmUntil;
-
-  if (isWarm) {
-    positionNear(targetEl, event);
-    info.value = nextInfo;
-    instant.value = true;
-    visible.value = true;
-    warmUntil = now + WARM_HANDOFF_MS;
+  // Back on its own tile the card stays; over another one it goes, and that one has to be rested on too.
+  if (visible.value && info.value?.key === nextInfo.key) {
+    stopGrace();
     return;
   }
 
-  openTimer = setTimeout(() => {
-    openTimer = null;
-    if (!targetEl.isConnected || !isPointerAllowedForElement(targetEl, event)) return;
-    positionNear(targetEl, event);
+  stopWait = whenPointerRests(targetEl, event, (at) => {
+    stopWait = null;
+    if (!targetEl.isConnected || !isPointerAllowedForElement(targetEl)) return;
+    stopGrace();
+    positionNear(targetEl, at);
     info.value = nextInfo;
-    instant.value = false;
     visible.value = true;
-    warmUntil = Date.now() + WARM_HANDOFF_MS;
-  }, DWELL_MS);
+  });
 }
 
 function onTargetMove(targetEl: Element | null, event: PointerEvent | MouseEvent) {
@@ -153,25 +156,27 @@ function onTargetMove(targetEl: Element | null, event: PointerEvent | MouseEvent
 function onTargetLeave() {
   clearOpenTimer();
   if (visible.value) {
-    warmUntil = Date.now() + WARM_HANDOFF_MS;
-    visible.value = false;
+    stopGrace();
+    graceTimer = setTimeout(() => { visible.value = false; }, FILE_INFO_GRACE_MS);
   }
 }
 
 function hide() {
   clearOpenTimer();
+  stopGrace();
   visible.value = false;
-  instant.value = false;
 }
 
 const cardStyle = computed(() => ({
-  top: `${coords.value.top}px`,
+  top: coords.value.top === undefined ? 'auto' : `${coords.value.top}px`,
+  bottom: coords.value.bottom === undefined ? 'auto' : `${coords.value.bottom}px`,
   left: `${coords.value.left}px`,
   '--sht-origin': coords.value.origin,
 }));
 
 onBeforeUnmount(() => {
   clearOpenTimer();
+  stopGrace();
 });
 
 defineExpose({
@@ -195,13 +200,8 @@ defineExpose({
   -webkit-backdrop-filter: blur(var(--ui-glass-blur, 18px)) saturate(1.25);
   box-shadow: var(--ui-glass-shadow), inset 0 1px 0 var(--ui-glass-highlight);
   color: var(--ui-text);
-  pointer-events: none;
   transform-origin: var(--sht-origin, top left);
   animation: sht-pop-in 150ms cubic-bezier(0.23, 1, 0.32, 1) both;
-}
-
-.sht-card[data-instant] {
-  animation: none;
 }
 
 :root[data-theme='light'] .sht-card {
@@ -222,9 +222,7 @@ defineExpose({
   min-width: 0;
   font-size: 13px;
   font-weight: 650;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .sht-status {
@@ -273,9 +271,7 @@ defineExpose({
 .sht-row dd {
   margin: 0;
   color: var(--ui-text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 @keyframes sht-pop-in {

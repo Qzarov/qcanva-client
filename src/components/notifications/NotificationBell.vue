@@ -46,82 +46,19 @@
           >{{ t('notificationsMarkAllRead') }}</button>
         </div>
 
-        <div class="nb-tabs" role="tablist" :aria-label="t('notificationsTitle')">
-          <button
-            v-for="tab in TABS"
-            :key="tab.key"
-            type="button"
-            role="tab"
-            class="nb-tab"
-            :class="{ 'is-active': activeTab === tab.key }"
-            :aria-selected="activeTab === tab.key"
-            :data-notification-tab="tab.key"
-            @click="activeTab = tab.key"
-          >
-            <span>{{ t(tab.label) }}</span>
-            <span v-if="tabCount(tab.key) > 0" class="nb-tab-count">{{ tabCount(tab.key) }}</span>
-          </button>
-        </div>
-
         <div class="nb-list" data-notification-list>
           <p v-if="loading && !items.length" class="nb-empty">{{ t('loading') }}</p>
-          <p v-else-if="!filteredItems.length" class="nb-empty" data-notification-empty>{{ t('notificationsEmpty') }}</p>
-          <article
-            v-for="item in filteredItems"
+          <p v-else-if="!items.length" class="nb-empty" data-notification-empty>{{ t('notificationsEmpty') }}</p>
+          <NotificationRow
+            v-for="item in items"
             :key="item.id"
-            class="nb-row"
-            :class="{ 'is-unread': !item.readAt }"
-            :data-notification-row="item.id"
-            @click="openTarget(item)"
-          >
-            <div class="nb-row-top">
-              <span v-if="!item.readAt" class="nb-unread-dot" aria-hidden="true"></span>
-              <span class="nb-row-title">{{ item.title }}</span>
-              <span class="nb-row-time">{{ formatTime(item.createdAt) }}</span>
-            </div>
-
-            <div v-if="item.actor" class="nb-row-actor" @click.stop>
-              <AuthorContactPopover :person="actorPerson(item.actor)" :in-modal="false" />
-            </div>
-
-            <div v-if="item.actionState === 'pending'" class="nb-row-actions" @click.stop>
-              <template v-if="item.kind === 'share_invite'">
-                <button
-                  type="button"
-                  class="nb-btn nb-btn--accent"
-                  :disabled="busyIds.has(item.id)"
-                  :data-notification-accept="item.id"
-                  @click="runAct(item, 'accept')"
-                >{{ t('sharedPendingAdd') }}</button>
-                <button
-                  type="button"
-                  class="nb-btn nb-btn--quiet"
-                  :disabled="busyIds.has(item.id)"
-                  :data-notification-decline="item.id"
-                  @click="runAct(item, 'decline')"
-                >{{ t('sharedPendingHide') }}</button>
-              </template>
-              <template v-else-if="item.kind === 'access_request_created'">
-                <button
-                  type="button"
-                  class="nb-btn nb-btn--accent"
-                  :disabled="busyIds.has(item.id)"
-                  :data-notification-approve="item.id"
-                  @click="runAct(item, 'approve_request')"
-                >{{ t('notificationsApprove') }}</button>
-                <button
-                  type="button"
-                  class="nb-btn nb-btn--quiet"
-                  :disabled="busyIds.has(item.id)"
-                  :data-notification-decline="item.id"
-                  @click="runAct(item, 'decline_request')"
-                >{{ t('notificationsDecline') }}</button>
-              </template>
-            </div>
-            <div v-else-if="resolvedLabel(item)" class="nb-row-status">
-              {{ resolvedLabel(item) }}
-            </div>
-          </article>
+            :ref="(row) => keepRow(item.id, row)"
+            :item="item"
+            :swipe="false"
+            :busy="busyIds.has(item.id)"
+            @open="openTarget(item)"
+            @act="runAct(item, $event)"
+          />
         </div>
       </div>
     </Teleport>
@@ -146,83 +83,20 @@
         >{{ t('notificationsMarkAllRead') }}</button>
       </div>
 
-      <div class="nb-tabs" role="tablist" :aria-label="t('notificationsTitle')">
-        <button
-          v-for="tab in TABS"
-          :key="tab.key"
-          type="button"
-          role="tab"
-          class="nb-tab"
-          :class="{ 'is-active': activeTab === tab.key }"
-          :aria-selected="activeTab === tab.key"
-          :data-notification-tab="tab.key"
-          @click="activeTab = tab.key"
-        >
-          <span>{{ t(tab.label) }}</span>
-          <span v-if="tabCount(tab.key) > 0" class="nb-tab-count">{{ tabCount(tab.key) }}</span>
-        </button>
-      </div>
-
-      <div class="nb-list nb-list--sheet" data-notification-list>
-        <p v-if="loading && !items.length" class="nb-empty">{{ t('loading') }}</p>
-        <p v-else-if="!filteredItems.length" class="nb-empty" data-notification-empty>{{ t('notificationsEmpty') }}</p>
-        <article
-          v-for="item in filteredItems"
-          :key="item.id"
-          class="nb-row"
-          :class="{ 'is-unread': !item.readAt }"
-          :data-notification-row="item.id"
-          @click="openTarget(item)"
-        >
-          <div class="nb-row-top">
-            <span v-if="!item.readAt" class="nb-unread-dot" aria-hidden="true"></span>
-            <span class="nb-row-title">{{ item.title }}</span>
-            <span class="nb-row-time">{{ formatTime(item.createdAt) }}</span>
-          </div>
-
-          <div v-if="item.actor" class="nb-row-actor" @click.stop>
-            <AuthorContactPopover :person="actorPerson(item.actor)" :in-modal="true" />
-          </div>
-
-          <div v-if="item.actionState === 'pending'" class="nb-row-actions" @click.stop>
-            <template v-if="item.kind === 'share_invite'">
-              <button
-                type="button"
-                class="nb-btn nb-btn--accent nb-btn--touch"
-                :disabled="busyIds.has(item.id)"
-                :data-notification-accept="item.id"
-                @click="runAct(item, 'accept')"
-              >{{ t('sharedPendingAdd') }}</button>
-              <button
-                type="button"
-                class="nb-btn nb-btn--quiet nb-btn--touch"
-                :disabled="busyIds.has(item.id)"
-                :data-notification-decline="item.id"
-                @click="runAct(item, 'decline')"
-              >{{ t('sharedPendingHide') }}</button>
-            </template>
-            <template v-else-if="item.kind === 'access_request_created'">
-              <button
-                type="button"
-                class="nb-btn nb-btn--accent nb-btn--touch"
-                :disabled="busyIds.has(item.id)"
-                :data-notification-approve="item.id"
-                @click="runAct(item, 'approve_request')"
-              >{{ t('notificationsApprove') }}</button>
-              <button
-                type="button"
-                class="nb-btn nb-btn--quiet nb-btn--touch"
-                :disabled="busyIds.has(item.id)"
-                :data-notification-decline="item.id"
-                @click="runAct(item, 'decline_request')"
-              >{{ t('notificationsDecline') }}</button>
-            </template>
-          </div>
-          <div v-else-if="resolvedLabel(item)" class="nb-row-status">
-            {{ resolvedLabel(item) }}
-          </div>
-        </article>
-      </div>
+        <div class="nb-list nb-list--sheet" data-notification-list>
+          <p v-if="loading && !items.length" class="nb-empty">{{ t('loading') }}</p>
+          <p v-else-if="!items.length" class="nb-empty" data-notification-empty>{{ t('notificationsEmpty') }}</p>
+          <NotificationRow
+            v-for="item in items"
+            :key="item.id"
+            :ref="(row) => keepRow(item.id, row)"
+            :item="item"
+            :swipe="isCoarse"
+            :busy="busyIds.has(item.id)"
+            @open="openTarget(item)"
+            @act="runAct(item, $event)"
+          />
+        </div>
     </UiModal>
   </div>
 </template>
@@ -231,8 +105,10 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import * as VueRouter from 'vue-router';
 import { Bell } from '@lucide/vue';
-import type { NotificationActAction, NotificationActor, NotificationItem } from '../../api/notifications';
+import type { NotificationActAction, NotificationItem } from '../../api/notifications';
 import { COARSE_POINTER, useMediaQuery } from '../../composables/layoutMedia';
+import { offerContact } from '../../composables/contactOffer';
+import { useContacts } from '../../composables/useContacts';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
 import { useToast } from '../../composables/useToast';
@@ -243,10 +119,8 @@ import {
   resolveNotificationRoute,
   useNotifications,
 } from '../../notifications/useNotifications';
-import AuthorContactPopover, { type AuthorContactPerson } from '../sharing/AuthorContactPopover.vue';
 import UiModal from '../ui/UiModal.vue';
-
-type TabKey = 'all' | 'invites' | 'access';
+import NotificationRow from './NotificationRow.vue';
 
 const props = withDefaults(defineProps<{
   placement?: 'header' | 'sidebar';
@@ -263,9 +137,10 @@ function safeUseRouter(): VueRouter.Router | undefined {
 }
 
 const router = safeUseRouter();
-const { t, locale } = useI18n();
+const { t } = useI18n();
 const toast = useToast();
 const { load: loadSpaces } = useSpaces();
+const { ensureLoaded: ensureContacts } = useContacts();
 
 const {
   items,
@@ -278,12 +153,6 @@ const {
   act,
 } = useNotifications(router);
 
-const TABS: Array<{ key: TabKey; label: Parameters<typeof t>[0] }> = [
-  { key: 'all', label: 'notificationsTabAll' },
-  { key: 'invites', label: 'notificationsTabInvites' },
-  { key: 'access', label: 'notificationsTabAccess' },
-];
-
 const isCoarse = useMediaQuery(COARSE_POINTER);
 const isNarrow = useMediaQuery('(max-width: 768px)');
 const isSheetMode = computed(() => isCoarse.value || isNarrow.value);
@@ -293,7 +162,6 @@ const visible = computed(() => isNotificationsAndHandlesEnabled() && isRegularAu
 const triggerEl = ref<HTMLButtonElement | null>(null);
 const popoverEl = ref<HTMLElement | null>(null);
 const open = ref(false);
-const activeTab = ref<TabKey>('all');
 const busyAll = ref(false);
 const busyIds = ref(new Set<string>());
 const pos = ref<{ top?: number; bottom?: number; left: number; origin: string }>({ top: 0, left: 0, origin: 'top right' });
@@ -303,48 +171,6 @@ const triggerAria = computed(() =>
     ? `${t('notificationsTitle')} (${unreadCount.value})`
     : t('notificationsTitle'),
 );
-
-const filteredItems = computed(() => {
-  if (activeTab.value === 'invites') {
-    return items.value.filter((i) => i.kind === 'share_invite');
-  }
-  if (activeTab.value === 'access') {
-    return items.value.filter((i) => i.kind === 'access_request_created' || i.kind === 'access_request_resolved');
-  }
-  return items.value;
-});
-
-function tabCount(key: TabKey): number {
-  if (key === 'all') return unreadCount.value;
-  if (key === 'invites') return items.value.filter((i) => i.kind === 'share_invite' && !i.readAt).length;
-  return items.value.filter((i) => (i.kind === 'access_request_created' || i.kind === 'access_request_resolved') && !i.readAt).length;
-}
-
-function actorPerson(actor: NotificationActor): AuthorContactPerson {
-  return {
-    id: actor.id,
-    name: actor.name,
-    handle: actor.handle,
-    telegramUsername: actor.telegramUsername,
-    isContact: actor.isContact,
-  };
-}
-
-const timeFmt = computed(() => new Intl.DateTimeFormat(locale.value === 'ru' ? 'ru' : 'en', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }));
-function formatTime(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : timeFmt.value.format(d);
-}
-
-function resolvedLabel(item: NotificationItem): string {
-  if (item.actionState === 'accepted') {
-    return item.kind === 'access_request_created' ? t('notificationsStateApproved') : t('notificationsStateAccepted');
-  }
-  if (item.actionState === 'declined') {
-    return item.kind === 'access_request_created' ? t('notificationsStateRequestDeclined') : t('notificationsStateDeclined');
-  }
-  return '';
-}
 
 const popoverStyle = computed(() => ({
   ...(pos.value.top !== undefined ? { top: `${pos.value.top}px` } : {}),
@@ -357,7 +183,7 @@ function measure() {
   const trigger = triggerEl.value;
   if (!trigger) return;
   const rect = trigger.getBoundingClientRect();
-  const width = Math.min(372, Math.max(280, window.innerWidth - 24));
+  const width = Math.min(392, Math.max(280, window.innerWidth - 24));
   const estHeight = 420;
 
   if (props.placement === 'sidebar') {
@@ -379,7 +205,28 @@ function toggle() {
   }
   measure();
   open.value = true;
-  void refresh();
+  void ensureContacts();
+  void Promise.resolve(refresh()).then(showSwipeOnce);
+}
+
+// ----- the first time on a phone the first waiting row shows that it moves -----
+const SWIPE_SHOWN = 'qspace:notificationSwipeShown';
+const rows = new Map<string, InstanceType<typeof NotificationRow>>();
+function keepRow(id: string, row: unknown): void {
+  if (row) rows.set(id, row as InstanceType<typeof NotificationRow>);
+  else rows.delete(id);
+}
+function showSwipeOnce(): void {
+  if (!open.value || !isSheetMode.value || !isCoarse.value) return;
+  const first = items.value.find((item) => item.actionState === 'pending');
+  if (!first) return;
+  try {
+    if (localStorage.getItem(SWIPE_SHOWN)) return;
+    localStorage.setItem(SWIPE_SHOWN, '1');
+  } catch {
+    return;
+  }
+  rows.get(first.id)?.peek();
 }
 
 function close(returnFocus = false) {
@@ -421,6 +268,7 @@ async function runAct(item: NotificationItem, action: NotificationActAction) {
     if (action === 'accept' && item.targetType === 'space') {
       void loadSpaces();
     }
+    if (action === 'accept') void offerContact(item.actor);
   } catch {
     toast.show(t('notificationsActionFailed'), 'error', 3000);
   } finally {
@@ -474,7 +322,7 @@ onBeforeUnmount(() => {
   width: 36px;
   height: 36px;
   padding: 0;
-  border-radius: 10px;
+  border-radius: 999px;
   border: 1px solid var(--ui-glass-border, var(--ui-border));
   background: var(--ui-glass-btn-bg, var(--ui-surface-subtle));
   color: var(--ui-text);
@@ -528,7 +376,7 @@ onBeforeUnmount(() => {
     height: 44px;
     min-width: 44px;
     min-height: 44px;
-    border-radius: 11px;
+    border-radius: 999px;
   }
 
   .nb-trigger--sidebar {
@@ -536,11 +384,6 @@ onBeforeUnmount(() => {
     min-height: 44px;
   }
 
-  .nb-head--sheet + .nb-tabs .nb-tab {
-    min-height: 44px;
-    padding: 0 12px;
-    font-size: 13px;
-  }
 }
 
 @media (max-width: 768px), (pointer: coarse) {
@@ -556,8 +399,8 @@ onBeforeUnmount(() => {
 .nb-popover {
   position: fixed;
   z-index: var(--z-popover, 600);
-  width: min(372px, calc(100vw - 24px));
-  max-height: min(460px, calc(100dvh - 32px));
+  width: min(392px, calc(100vw - 24px));
+  max-height: min(560px, calc(100dvh - 32px));
   display: flex;
   flex-direction: column;
   border-radius: 16px;
@@ -589,7 +432,7 @@ onBeforeUnmount(() => {
 }
 
 .nb-title {
-  font-size: 14.5px;
+  font-size: 17px;
   font-weight: 700;
   color: var(--ui-text);
 }
@@ -599,7 +442,7 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--ui-glass-accent-text, var(--ui-brand));
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   padding: 3px 6px;
   border-radius: 7px;
@@ -610,50 +453,6 @@ onBeforeUnmount(() => {
   background: var(--ui-glass-accent-bg);
 }
 
-.nb-tabs {
-  display: flex;
-  gap: 4px;
-  padding: 0 12px 8px;
-  border-bottom: 1px solid var(--ui-card-border, var(--ui-border));
-}
-
-.nb-head--sheet + .nb-tabs {
-  padding-inline: 0;
-}
-
-.nb-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--ui-text-muted);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease, color 140ms ease;
-}
-
-.nb-tab:active {
-  transform: scale(0.97);
-}
-
-.nb-tab.is-active {
-  background: var(--ui-glass-accent-bg);
-  border-color: var(--ui-glass-accent-border);
-  color: var(--ui-glass-accent-text);
-}
-
-.nb-tab-count {
-  font-size: 11px;
-  opacity: 0.85;
-  font-variant-numeric: tabular-nums;
-}
-
 .nb-list {
   flex: 1;
   overflow-y: auto;
@@ -662,7 +461,11 @@ onBeforeUnmount(() => {
 }
 
 .nb-list--sheet {
-  max-height: 62dvh;
+  /* The rows go from edge to edge of the sheet: a swipe has nothing to be cut by. */
+  margin-inline: -16px;
+  max-height: 68dvh;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
 }
 
 .nb-empty {
@@ -670,119 +473,7 @@ onBeforeUnmount(() => {
   padding: 28px 16px;
   text-align: center;
   color: var(--ui-text-muted);
-  font-size: 13px;
-}
-
-.nb-row {
-  display: grid;
-  gap: 5px;
-  padding: 11px 14px;
-  border-bottom: 1px solid var(--ui-card-border, var(--ui-border));
-  cursor: pointer;
-  transition: background-color 130ms ease;
-}
-
-.nb-row:last-child {
-  border-bottom: 0;
-}
-
-.nb-row.is-unread {
-  background: color-mix(in srgb, var(--ui-glass-accent-bg, transparent) 38%, transparent);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .nb-row:hover {
-    background: var(--ui-glass-btn-hover, var(--ui-surface-subtle));
-  }
-}
-
-.nb-row-top {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-width: 0;
-}
-
-.nb-unread-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex: none;
-  background: var(--ui-brand);
-}
-
-.nb-row-title {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ui-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.nb-row-time {
-  flex: none;
-  font-size: 11px;
-  color: var(--ui-text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.nb-row-actor {
-  font-size: 12px;
-  color: var(--ui-text-secondary);
-}
-
-.nb-row-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding-top: 2px;
-}
-
-.nb-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid var(--ui-border);
-  background: var(--ui-glass-btn-bg);
-  color: var(--ui-text);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: transform 120ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease;
-}
-
-.nb-btn:active {
-  transform: scale(0.97);
-}
-
-.nb-btn--accent {
-  background: var(--ui-glass-accent-bg);
-  border-color: var(--ui-glass-accent-border);
-  color: var(--ui-glass-accent-text);
-}
-
-.nb-btn--quiet {
-  background: transparent;
-  border-color: transparent;
-  color: var(--ui-text-muted);
-}
-
-.nb-btn--touch {
-  min-height: 40px;
-  padding: 0 14px;
-  font-size: 13px;
-}
-
-.nb-row-status {
-  font-size: 11.5px;
-  color: var(--ui-text-muted);
+  font-size: 14px;
 }
 
 @keyframes nb-pop-in {

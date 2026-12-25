@@ -98,6 +98,27 @@ describe('DashboardSpace feed', () => {
     expect(cards(w)).toHaveLength(2);
   });
 
+  it('adds a person asked for to the ones already chosen, leaving the other filters alone', async () => {
+    const bob = { id: 'u2', name: 'Bob' };
+    setup([[inSource, direct, item('bobs', { addedBy: bob, owner: bob })]]);
+    const w = await mountSpace({ resourceTags: tags });
+    const view = w.vm as unknown as { showPerson: (id: string) => void };
+    view.showPerson('u2');
+    await flushPromises();
+    expect(cards(w)).toEqual(['q:canvas:bobs']);
+    view.showPerson('u1');
+    view.showPerson('u2');
+    await flushPromises();
+    expect(cards(w)).toHaveLength(3);
+    expect(w.findAll('[data-space-filter-chip]').map((chip) => chip.attributes('data-space-filter-chip'))).toEqual(['addedBy:u2', 'addedBy:u1']);
+    await w.get('[data-space-filter-chip="addedBy:u2"]').trigger('click');
+    expect(cards(w).sort()).toEqual(['q:canvas:inside', 'q:canvas:loose']);
+    binding(w).toggle('tags', 'alpha');
+    view.showPerson('u2');
+    await flushPromises();
+    expect(w.findAll('[data-space-filter-chip]').map((chip) => chip.attributes('data-space-filter-chip'))).toEqual(['tags:alpha', 'addedBy:u1', 'addedBy:u2']);
+  });
+
   it('reads tags of boards stored as interactive-template', async () => {
     setup([[item('b1', { key: 'q:board:b1', kind: 'board' }), direct]]);
     const w = await mountSpace({ resourceTags: new Map([['interactive-template:b1', ['Plan']]]) });
@@ -132,7 +153,7 @@ describe('DashboardSpace feed', () => {
       { key: 'src', kind: 'folder', name: 'Work', isBranch: true, raw: { folderId: 'folder-a', spaceId: 'space-1' }, loadChildren: async () => [] },
       { key: 'leaf', selectKey: 'x', kind: 'canvas', name: 'loose', isBranch: false, raw: { item: direct } },
     ]);
-    const w = await mountSpace({ layout: 'tree' });
+    const w = await mountSpace({ layout: 'tree', viewMode: 'table' });
     const view = w.getComponent(FeedTreeView);
     const nodes = view.props('nodes');
     expect(nodes.map((n) => n.selectKey)).toEqual(['source:src-q', 'q:canvas:loose']);
@@ -144,5 +165,49 @@ describe('DashboardSpace feed', () => {
     expect((last(w, 'items')![0] as SpaceFeedItem[]).map((i) => i.key).sort()).toEqual(['q:canvas:inside', 'q:canvas:loose']);
     view.vm.$emit('open', nodes[0]!);
     expect(w.emitted('navigate-space-folder')![0]).toEqual([{ folderId: 'folder-a', yandexSourceId: null, yandexSubpath: null }]);
+  });
+
+  it('shows folder tiles in the «Папки» view when the objects are tiles, with no layout toggle of its own', async () => {
+    tree.spaceChildren.mockResolvedValue([
+      { key: 'src', selectKey: 'source:src-q', kind: 'folder', name: 'Work', isBranch: true, count: 1, children: [], raw: { folderId: 'folder-a' } },
+    ]);
+    setup();
+    const w = await mountSpace({ layout: 'tree' });
+    expect(w.find('[data-feed-tree-tiles] [data-tree-node="src"]').exists()).toBe(true);
+    expect(w.findComponent(FeedTreeView).exists()).toBe(false);
+    expect(w.find('[data-feed-layout]').exists()).toBe(false);
+    expect(w.find('[data-testid="sort-pill"]').exists()).toBe(true);
+  });
+
+  it('opens an object saved from a link where the hub says, not as a document of its own', async () => {
+    const saved = (key: string, over: Partial<SpaceFeedItem>) => item(key, { key, mountId: key, via: 'link', status: 'active', ...over });
+    setup([[
+      saved('folder', { kind: 'folder', openUrl: '/s/tok' }),
+      saved('photo', { kind: 'file', mime: 'image/png', mediaType: 'image', openUrl: '/s/pic' }),
+      saved('gone', { kind: 'folder', status: 'revoked', openUrl: null }),
+      saved('granted', { kind: 'file', via: 'grant', mime: 'image/png', mediaType: 'image', openUrl: '/dashboard?file=granted' }),
+    ]]);
+    const w = await mountSpace();
+    for (const key of ['folder', 'photo', 'gone', 'granted']) await w.get(`[data-space-item="${key}"]`).trigger('dblclick');
+    expect(w.emitted('open-path')).toEqual([['/s/tok'], ['/s/pic']]);
+    expect(w.emitted('open')).toBeUndefined();
+    expect(last(w, 'feedback')![0]).toBe('error');
+    // A picture shared with the account opens in the viewer, as before.
+    expect((last(w, 'open-media')![0] as unknown[])).toHaveLength(1);
+  });
+
+  it('offers for an object open by link only what the link allows', async () => {
+    setup([[item('doc', { key: 'doc', mountId: 'doc', via: 'link', status: 'active', openUrl: '/s/tok' })]]);
+    const w = await mountSpace();
+    await w.get('[data-space-item="doc"]').trigger('contextmenu');
+    const menu = w.getComponent({ name: 'ExplorerContextMenu' }).props() as Record<string, unknown>;
+    expect([menu.canShare, menu.canAlbum, menu.canDownload]).toEqual([false, false, false]);
+  });
+
+  it('puts who added an object and when on its tile, and counts a folder', async () => {
+    setup();
+    const w = await mountSpace();
+    expect(w.get('[data-space-item="q:canvas:loose"] [data-tile-meta]').text()).toMatch(/^Me · 5 /);
+    expect(w.get('[data-space-folder="folder-a"] [data-tile-meta]').text()).toContain('1 объект');
   });
 });

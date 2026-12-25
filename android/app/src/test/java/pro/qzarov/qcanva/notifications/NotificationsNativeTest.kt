@@ -217,7 +217,7 @@ class NotificationsNativeTest {
         assertEquals("accept", invitePres.actions[0].action)
         assertEquals("Открыть", invitePres.actions[1].label)
         assertTrue(invitePres.actions[1].isOpen)
-        assertEquals("Скрыть", invitePres.actions[2].label)
+        assertEquals("Отклонить", invitePres.actions[2].label)
         assertEquals("decline", invitePres.actions[2].action)
 
         // Fallback title without actorName/actorHandle

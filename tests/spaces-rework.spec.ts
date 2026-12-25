@@ -1,5 +1,5 @@
 /**
- * «Опубликованные», one Space and «Доступные мне» with a lot in them: previews through signed
+ * «Spaces», one Space and «Доступные мне» with a lot in them: previews through signed
  * links, ordinary cards (select, right click), the scrubber, the folder tree, the Space row in
  * Files and Media, tags inside a Space. Mocked API. Screenshots only when SHOT_DIR is set.
  */
@@ -54,17 +54,18 @@ const spaceFeed = [
   ...Array.from({ length: 30 }, (_, i) => ({ key: `q:file:f-0-${i}`, sourceId: i % 2 ? 'src-q' : null, kind: 'file', id: `f-0-${i}`, name: `Снимок ${i + 1}.jpg`, mime: 'image/jpeg', size: 500_000 + i, updatedAt: ago(i * 9) })),
 ].map((item) => ({ ...item, origin: 'qspace', path: null, mediaType: item.kind === 'file' ? 'image' : null, previewUrl: null, addedBy: { id: 'user-1', name: 'Me' }, owner: { id: 'user-1', name: 'Me' } }));
 
-async function open(page: Page, path: string, opts: { theme?: 'light' | 'dark'; phone?: boolean; layout?: 'feed' | 'tree' } = {}) {
+async function open(page: Page, path: string, opts: { theme?: 'light' | 'dark'; phone?: boolean; layout?: 'feed' | 'tree'; view?: 'grid' | 'table' } = {}) {
   const bad: string[] = [];
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('request', (request) => { if (/\/drive\/files\/[^/]+\/thumb$/.test(new URL(request.url()).pathname)) bad.push(request.url()); });
   await page.setViewportSize(opts.phone ? { width: 390, height: 844 } : { width: 1440, height: 900 });
   await serveDashboard(page, { theme: opts.theme ?? 'dark' });
-  await page.addInitScript((layout) => {
+  await page.addInitScript(({ layout, view }) => {
     localStorage.setItem('qcanva:locale', 'ru');
     if (layout) localStorage.setItem('qspace:spacesLayout', layout);
-  }, opts.layout);
+    if (view) localStorage.setItem('qspace:viewMode', view);
+  }, { layout: opts.layout, view: opts.view });
   await page.route(`${API}/drive/thumbs/links`, (route) => {
     const { fileIds } = route.request().postDataJSON() as { fileIds: string[] };
     return route.fulfill({ json: { links: Object.fromEntries(fileIds.map((id) => [id, { status: 'ready', url: `/api/drive/thumbs/${id}?t=ok` }])) } });
@@ -106,7 +107,7 @@ const SPACE_URL = `/spaces/${SPACES[0]!.id}`;
 const cards = '[data-feed-view] article[data-select-key]';
 
 for (const theme of ['dark', 'light'] as const) {
-  test(`«Опубликованные»: cards, previews, selection and the scrubber (${theme})`, async ({ page }) => {
+  test(`«Spaces»: cards, previews, selection and the scrubber (${theme})`, async ({ page }) => {
     const { bad, errors } = await open(page, '/spaces', { theme });
     await expect(page.locator(cards).first()).toBeVisible();
     await expect.poll(() => page.locator(`${cards} img`).first().evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
@@ -140,9 +141,9 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(page.locator('[data-space-info-bar]')).toContainText('Семья');
     await expect(page.locator('[data-headroom-space-members]')).toHaveCount(0);
     await shot(page, `space-feed-${theme}`);
-    await page.locator('[data-feed-layout="tree"]').click();
-    await page.locator('[data-tree-branch] [data-tree-toggle], [data-tree-branch] button').first().click();
-    await expect.poll(() => page.locator('[data-tree-node]').count()).toBeGreaterThan(5);
+    await page.locator('[data-feed-layout-toggle]').click();
+    await page.locator('[data-feed-tree-tiles] [data-tree-node]').first().dblclick();
+    await expect.poll(() => page.locator('[data-feed-tree-tiles] [data-tree-node]').count()).toBeGreaterThan(5);
     await page.waitForTimeout(400);
     await shot(page, `space-tree-${theme}`);
     expect(errors).toEqual([]);
@@ -152,8 +153,8 @@ for (const theme of ['dark', 'light'] as const) {
     const { bad, errors } = await open(page, '/shared', { theme });
     await expect(page.locator(cards).first()).toBeVisible();
     await shot(page, `shared-${theme}`);
-    await page.locator('[data-feed-layout="tree"]').click();
-    await expect(page.locator('[data-tree-node]').first()).toBeVisible();
+    await page.locator('[data-feed-layout-toggle]').click();
+    await expect(page.locator('[data-feed-tree-tiles] [data-tree-node]').first()).toBeVisible();
     await shot(page, `shared-tree-${theme}`);
     expect(bad).toEqual([]);
     expect(errors).toEqual([]);
@@ -173,7 +174,7 @@ test('tags narrow the opened Space', async ({ page }) => {
 });
 
 test('the tree of all Spaces opens level by level', async ({ page }) => {
-  await open(page, '/spaces', { layout: 'tree' });
+  await open(page, '/spaces', { layout: 'tree', view: 'table' });
   await expect(page.locator('[data-tree-node]').first()).toBeVisible();
   await page.locator('[data-tree-node]').first().dblclick();
   await page.waitForTimeout(500);
@@ -213,6 +214,11 @@ test('Media: an opened Space has the same row, the top bar has no crumb', async 
   await expect(page.locator('[data-testid="gallery-album-crumb"], [data-testid="gallery-album-members"]')).toHaveCount(0);
   await page.waitForTimeout(600);
   await shot(page, 'media-space');
-  await bar.locator('[data-space-info-close]').click();
+  await expect(page).toHaveURL(/\/media\/spaces\//);
+  // A page of its own: no «all media» cross, the round «+» adds, «up» leaves.
+  await expect(page.locator('[data-drive-photos] [data-space-info-close]')).toHaveCount(0);
+  await expect(page.locator('[data-explorer-fab]')).toBeVisible();
+  await page.locator('[data-drive-photos] [data-nav-up]').click();
   await expect(bar).toHaveCount(0);
+  await expect(page).toHaveURL(/\/media$/);
 });

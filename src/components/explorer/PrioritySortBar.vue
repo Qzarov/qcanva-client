@@ -740,7 +740,7 @@ onBeforeUnmount(() => {
 }
 .pvb-scrim-enter-active,
 .pvb-scrim-leave-active {
-  transition: opacity 0.18s ease;
+  transition: opacity 260ms ease;
 }
 .pvb-scrim-enter-from,
 .pvb-scrim-leave-to {
@@ -804,16 +804,15 @@ onBeforeUnmount(() => {
   border-radius: 999px;
 }
 .pvb-sheet-enter-active {
-  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform var(--sheet-in);
 }
 .pvb-sheet-leave-active {
-  transition: opacity 0.15s ease-in, transform 0.18s ease-in;
+  transition: transform var(--sheet-out);
   pointer-events: none;
 }
 .pvb-sheet-enter-from,
 .pvb-sheet-leave-to {
-  opacity: 0.4;
-  transform: translate3d(0, 48px, 0);
+  transform: translate3d(0, 100%, 0);
 }
 :root[data-theme='light'] .pvb-pill,
 :root[data-theme='light'] .pvb-pop {

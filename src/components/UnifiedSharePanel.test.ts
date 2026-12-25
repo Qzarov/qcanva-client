@@ -462,6 +462,78 @@ describe('UnifiedSharePanel', () => {
     expect(w.find('[data-testid="usp-save-album-footer"]').exists()).toBe(false);
   });
 
+  describe('a regular Space', () => {
+    const spaceState = {
+      targetType: 'space',
+      targetId: 'sp-1',
+      title: 'Семья',
+      spaceKind: 'album',
+      link: null,
+      grants: [{ id: 'g-1', userId: 'u-2', email: 'anna@example.com', name: 'Анна', role: 'viewer' }],
+      capabilities: {
+        canEditLink: false,
+        canPublicLink: false,
+        canListInPublic: false,
+        canCustomSlug: false,
+        canNativeYandex: false,
+        canSaveAsAlbum: false,
+        grantRoles: ['viewer', 'editor'],
+      },
+    } satisfies ShareStateDto;
+
+    for (const phone of [false, true]) {
+      it(`has people and its address, no public access (${phone ? 'phone' : 'desktop'})`, async () => {
+        vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+          matches: phone && query.includes('759px'), media: query, addEventListener: vi.fn(), removeEventListener: vi.fn(),
+        })));
+        try {
+          getStateMock.mockResolvedValue(spaceState);
+          const w = mountPanel({ targetType: 'space', targetId: 'sp-1', title: 'Семья' });
+          await flushPromises();
+
+          expect(w.find('[data-testid="usp-link-section"]').exists()).toBe(false);
+          expect(w.find('[data-testid="usp-public-switch"]').exists()).toBe(false);
+          expect(w.find('[data-testid="usp-mobile-tabs"]').exists()).toBe(false);
+          const people = w.get('[data-testid="usp-grants-section"]');
+          expect(people.attributes('inert')).toBeUndefined();
+          expect(people.attributes('aria-hidden')).toBeUndefined();
+          expect(w.get('[data-testid="usp-grants-list"]').text()).toContain('Анна');
+
+          const address = w.get('[data-testid="usp-space-address"]');
+          expect(address.text()).toContain('Откроется только людям из списка');
+          await address.get('[data-testid="usp-copy-link-btn"]').trigger('click');
+          expect(writeTextMock).toHaveBeenCalledWith(expect.stringContaining('sp-1'));
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      });
+    }
+
+    it('takes the link away from a bundle saved as a Space and says so first', async () => {
+      getStateMock.mockResolvedValue({
+        ...spaceState,
+        spaceKind: 'share_bundle',
+        link: makeLink({ targetType: 'space', targetId: 'sp-1', slugPrefix: null }),
+        capabilities: { ...spaceState.capabilities, canPublicLink: true, canSaveAsAlbum: true },
+      });
+      spacesUpdateMock.mockResolvedValue({ id: 'sp-1', name: 'Семья', kind: 'album', role: 'owner', members: [], sources: [] });
+      const w = mountPanel({ targetType: 'space', targetId: 'sp-1', title: 'Семья' });
+      await flushPromises();
+      expect(w.find('[data-testid="usp-public-switch"]').exists()).toBe(true);
+
+      await w.get('[data-testid="usp-save-as-album-btn"]').trigger('click');
+      expect(w.get('[data-testid="usp-save-album-form"]').text()).toContain('Ссылка перестанет открываться');
+      await w.get('[data-testid="usp-save-album-form"]').trigger('submit');
+      await flushPromises();
+
+      expect(w.find('[data-testid="usp-link-section"]').exists()).toBe(false);
+      expect(w.find('[data-testid="usp-space-address"]').exists()).toBe(true);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await flushPromises();
+      expect(w.emitted('close')?.[0]?.[0]).toMatchObject({ hasLink: false, convertedToAlbum: true });
+    });
+  });
+
   it('keeps email grants independent when link is revoked via switch and reports close summary on Escape', async () => {
     getStateMock.mockResolvedValue({
       targetType: 'space',
@@ -600,6 +672,33 @@ describe('UnifiedSharePanel', () => {
       expect(w.get('[data-testid="usp-link-section"]').attributes('aria-hidden')).toBe('true');
       expect(w.get('[data-testid="usp-grants-section"]').attributes('aria-hidden')).toBeUndefined();
       expect(w.findAll('[data-testid="usp-copy-link-btn"]')).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('opens on the people when asked to, with their list unfolded', async () => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query.includes('759px'),
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })));
+    try {
+      getStateMock.mockResolvedValue({
+        targetType: 'space',
+        targetId: 's-1',
+        title: 'Сплав',
+        link: null,
+        grants: [{ id: 'g-1', userId: 'u-2', email: 'anna@example.com', name: 'Анна', role: 'viewer' }],
+        capabilities: { canEditLink: true, canListInPublic: false, canCustomSlug: false, canNativeYandex: false, canSaveAsAlbum: false, grantRoles: ['viewer', 'editor'] },
+      });
+      const w = mountPanel({ open: true, targetType: 'space', targetId: 's-1', title: 'Сплав', startWith: 'people' });
+      await flushPromises();
+      expect(w.get('[data-testid="usp-tab-email"]').attributes('aria-selected')).toBe('true');
+      expect(w.get('[data-testid="usp-grants-disclosure"]').attributes('aria-expanded')).toBe('true');
+      expect(w.get('[data-testid="usp-grants-section"]').text()).toContain('anna@example.com');
+      w.unmount();
     } finally {
       vi.unstubAllGlobals();
     }

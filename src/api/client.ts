@@ -248,11 +248,29 @@ export async function request<T>(path: string, options: ApiRequestInit = {}): Pr
   const res = await requestResponse(path, options);
   // 204/205 and empty bodies (e.g. DELETE /photos/albums/:id) carry no JSON.
   // Drain the empty body stream so Chromium does not report net::ERR_ABORTED on GC.
-  if (res.status === 204 || res.status === 205 || res.headers?.get('content-length') === '0') {
+  if (res.status === 204 || res.status === 205) {
     await Promise.resolve(res.text?.()).catch(() => {});
     return undefined as T;
   }
+  // A WebView can report zero length for a response that still contains JSON.
+  if (res.headers?.get('content-length') === '0') {
+    const body = await res.text();
+    return body.length ? JSON.parse(body) : (undefined as T);
+  }
   return res.json();
+}
+
+async function requestOwnedList<T extends { own: unknown[]; shared: unknown[] }>(path: string): Promise<T> {
+  const message = 'Не удалось получить список файлов и папок. Повторите загрузку.';
+  const data = await request<T>(path).catch((error: unknown) => {
+    // An empty 200 without a length header fails in Response.json().
+    if (error instanceof SyntaxError) throw new Error(message);
+    throw error;
+  });
+  if (!Array.isArray(data?.own) || !Array.isArray(data.shared)) {
+    throw new Error(message);
+  }
+  return data;
 }
 
 function isMissingRouteError(error: unknown): boolean {
@@ -356,7 +374,7 @@ export type ResourceFolderSummary = {
 };
 
 export const resourceFolders = {
-  list: () => request<{ own: ResourceFolderSummary[]; shared: ResourceFolderSummary[] }>('/resource-folders'),
+  list: () => requestOwnedList<{ own: ResourceFolderSummary[]; shared: ResourceFolderSummary[] }>('/resource-folders'),
   create: (name: string, parentId?: string | null) =>
     request<ResourceFolderSummary>('/resource-folders', { method: 'POST', body: JSON.stringify({ name, parentId: parentId ?? null }) }),
   /** Re-parent a folder; a null parentId moves it back to the root. */
@@ -380,7 +398,7 @@ export const resourceFolders = {
 // Canvas
 export const canvas = {
   setRulerSettings:(id:string,settings:Omit<import('../canvas/ruler').RulerSettings,'enabled'>)=>request<import('../canvas/ruler').RulerSettings>(`/canvas/${id}/ruler-settings`,{method:'PUT',body:JSON.stringify(settings)}),
-  list: () => request<{ own: any[]; shared: any[]; public: any[]; welcome?: any }>('/canvas'),
+  list: () => requestOwnedList<{ own: any[]; shared: any[]; public: any[]; welcome?: any }>('/canvas'),
   create: (title: string, data?: string, folderId?: string | null, tags?: ResourceTag[]) =>
     request<any>('/canvas', { method: 'POST', body: JSON.stringify({ title, data, folderId, tags }) }),
   get: (id: string) => request<{ canvas: any; role: string; imageToken?: string; imageTokenExpiresAt?: string }>(`/canvas/${id}`, { skipAuthRedirect: true }),
@@ -747,7 +765,7 @@ export const textDocuments = {
 };
 
 export const accessRequests = {
-  create: (payload: { resourceType: ResourceType; resourceId: string; requestedRole: 'read' | 'edit' }) =>
+  create: (payload: { resourceType: ResourceType | 'folder'; resourceId: string; requestedRole: 'read' | 'edit' }) =>
     request<any>('/access-requests', { method: 'POST', body: JSON.stringify(payload) }),
   incoming: () => request<any[]>('/access-requests/incoming'),
   resolve: (id: string, status: 'approved' | 'declined') =>

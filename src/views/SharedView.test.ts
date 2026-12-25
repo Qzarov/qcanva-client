@@ -32,6 +32,23 @@ vi.mock('../api/shares', async (importOriginal) => {
   };
 });
 
+/** The explorer has tests of its own: here it only hands its files over. */
+async function explorerStub(testid: string) {
+  const { h } = await import('vue');
+  return {
+    __esModule: true,
+    default: {
+      props: ['linkShare'],
+      emits: ['link-preview'],
+      setup: (props: any, { emit }: any) => () => h('div', { 'data-testid': testid, 'data-token': props.linkShare.token }, (props.linkShare.items ?? []).map((item: any) => (
+        h('div', { 'data-testid': 'shared-file-row' }, h('button', { class: 'sv-row-main', onClick: () => emit('link-preview', item, props.linkShare.items) }))
+      ))),
+    },
+  };
+}
+vi.mock('../components/sharing/SharedLinkGuest.vue', () => explorerStub('shared-guest'));
+vi.mock('./DashboardView.vue', () => explorerStub('shared-dashboard'));
+
 import { ApiError } from '../api/client';
 import SharedView from './SharedView.vue';
 import { useI18n } from '../composables/useI18n';
@@ -42,7 +59,6 @@ function mountSharedView() {
   wrapper = mount(SharedView, {
     global: {
       stubs: {
-        ThemeMenu: true,
         RouterLink: {
           props: ['to'],
           setup(props: Record<string, unknown>) {
@@ -76,49 +92,68 @@ describe('SharedView (/s/:token)', () => {
     wrapper = null;
   });
 
-  it('opens media gallery for a guest without auth, supports click-to-play lightbox (no autoplay), and switches to files', async () => {
-    getPublicMock.mockResolvedValue({
-      locked: null,
-      token: 'share-tok-1',
-      targetType: 'space',
-      targetId: 'sp-1',
-      title: 'Поездка в Сочи',
-      role: 'viewer',
-      viewHint: 'media',
-      expiresAt: null,
-      authRequired: false,
-      downloadUrl: '/api/s/share-tok-1/download',
-      items: [
-        { id: 'f-1', name: 'beach.bin', mediaKind: 'image', isMedia: true, size: 120000, previewUrl: '/api/s/share-tok-1/file/f-1?size=preview' },
-        { id: 'f-2', name: 'clip.bin', mediaKind: 'video', isMedia: true, size: 4200000, previewUrl: '/api/s/share-tok-1/file/f-2?size=thumbnail', streamUrl: '/api/s/share-tok-1/file/f-2?size=video' },
-      ],
-    });
+  const folder = {
+    locked: null, token: 'share-tok-1', targetType: 'folder', targetId: 'fld-1', title: 'Поездка', role: 'viewer', viewHint: 'media',
+    expiresAt: null, authRequired: false, downloadUrl: '/api/s/share-tok-1/download',
+    items: [{ id: 'f-1', name: 'beach.jpg', kind: 'file' }],
+  };
 
+  it('hands a shared folder to the explorer, with no page or theme setting of its own', async () => {
+    getPublicMock.mockResolvedValue(folder);
     const w = mountSharedView();
     expect(w.find('.resource-loader').exists()).toBe(true);
     await flushPromises();
-    expect(w.find('.resource-loader').exists()).toBe(false);
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    expect(w.get('[data-testid="shared-guest"]').attributes('data-token')).toBe('share-tok-1');
+    expect(w.find('[data-testid="shared-view"]').exists()).toBe(false);
+  });
 
-    expect(getPublicMock).toHaveBeenCalledWith('share-tok-1', { subFolderId: undefined, subPath: undefined });
-    expect(w.find('[data-testid="shared-media-grid"]').exists()).toBe(true);
-    expect(w.findAll('[data-testid="shared-media-item"]')).toHaveLength(2);
-    expect(w.find('[data-testid="shared-download-btn"]').attributes('href')).toContain('/s/share-tok-1/download');
+  it('opens it inside the whole explorer for somebody signed in', async () => {
+    localStorage.setItem('token', 'jwt');
+    try {
+      getPublicMock.mockResolvedValue(folder);
+      const w = mountSharedView();
+      await flushPromises();
+      await vi.dynamicImportSettled();
+      await flushPromises();
+      expect(w.find('[data-testid="shared-dashboard"]').exists()).toBe(true);
+      expect(w.find('[data-testid="shared-guest"]').exists()).toBe(false);
+    } finally {
+      localStorage.removeItem('token');
+    }
+  });
 
-    // Click video tile -> opens lightbox with click-to-play video (no autoplay!) and localized Russian Next aria-label
-    await w.findAll('[data-testid="shared-media-item"]')[1]!.trigger('click');
-    expect(w.find('[data-testid="shared-lightbox"]').exists()).toBe(true);
-    expect(w.find('.sv-lightbox-next').attributes('aria-label')).toBe('Следующий');
-    const videoEl = w.find('video');
-    expect(videoEl.exists()).toBe(true);
-    expect(videoEl.attributes('autoplay')).toBeUndefined();
-    expect(videoEl.attributes('controls')).toBeDefined();
+  it('treats the password of one document as no account', async () => {
+    localStorage.setItem('token', 'jwt');
+    localStorage.setItem('accessMode', 'resource-password');
+    try {
+      getPublicMock.mockResolvedValue(folder);
+      const w = mountSharedView();
+      await flushPromises();
+      await vi.dynamicImportSettled();
+      await flushPromises();
+      expect(w.find('[data-testid="shared-guest"]').exists()).toBe(true);
+    } finally {
+      localStorage.removeItem('token');
+      localStorage.removeItem('accessMode');
+    }
+  });
 
-    // Close lightbox and switch to Files list
-    await w.find('[data-testid="shared-lightbox-close"]').trigger('click');
-    expect(w.find('[data-testid="shared-lightbox"]').exists()).toBe(false);
-    await w.find('[data-testid="shared-toggle-files"]').trigger('click');
-    expect(w.find('[data-testid="shared-files-view"]').exists()).toBe(true);
-    expect(w.findAll('[data-testid="shared-file-row"]')).toHaveLength(2);
+  it('keeps an empty folder in the explorer, and one file on a page of its own', async () => {
+    getPublicMock.mockResolvedValue({ ...folder, items: [], folders: [] });
+    const empty = mountSharedView();
+    await flushPromises();
+    await vi.dynamicImportSettled();
+    await flushPromises();
+    expect(empty.find('[data-testid="shared-guest"]').exists()).toBe(true);
+    empty.unmount();
+
+    getPublicMock.mockResolvedValue({ ...folder, targetType: 'file', viewHint: 'files', items: [], file: { id: 'f-1', name: 'a.zip', kind: 'file' } });
+    const single = mountSharedView();
+    await flushPromises();
+    expect(single.find('[data-testid="shared-single-file"]').exists()).toBe(true);
+    expect(single.find('[data-testid="shared-topbar"]').findComponent({ name: 'ThemeMenu' }).exists()).toBe(false);
   });
 
   it('renders auth-required card linking to /login?next=/s/:token', async () => {
@@ -183,83 +218,5 @@ describe('SharedView (/s/:token)', () => {
     const w1 = mountSharedView();
     await flushPromises();
     expect(w1.find('[data-testid="shared-not-found"]').exists()).toBe(true);
-    w1.unmount();
-    wrapper = null;
-
-    getPublicMock.mockRejectedValueOnce(new ApiError(410, 'Expired', { code: 'share_expired' }));
-    const w2 = mountSharedView();
-    await flushPromises();
-    expect(w2.find('[data-testid="shared-expired"]').exists()).toBe(true);
-  });
-
-  it('renders resource card with ?st=<token> link and navigates folder breadcrumbs', async () => {
-    getPublicMock.mockResolvedValueOnce({
-      locked: null,
-      token: 'share-tok-1',
-      targetType: 'canvas',
-      targetId: 'cv-42',
-      title: 'Карта проекта',
-      role: 'viewer',
-      viewHint: 'resource',
-      expiresAt: null,
-      authRequired: false,
-      downloadUrl: '',
-      resource: { id: 'cv-42', type: 'canvas', title: 'Карта проекта' },
-    });
-
-    const w1 = mountSharedView();
-    await flushPromises();
-    expect(w1.find('[data-testid="shared-resource-card"]').exists()).toBe(true);
-    expect(w1.find('[data-testid="shared-open-resource-link"]').attributes('href')).toBe('/canvas/cv-42?st=share-tok-1');
-    w1.unmount();
-    wrapper = null;
-
-    getPublicMock.mockResolvedValue({
-      locked: null,
-      token: 'share-tok-1',
-      targetType: 'folder',
-      targetId: 'fld-root',
-      title: 'Документы',
-      role: 'viewer',
-      viewHint: 'files',
-      expiresAt: null,
-      authRequired: false,
-      downloadUrl: '/api/s/share-tok-1/download',
-      breadcrumbs: [{ id: null, name: 'Документы' }],
-      folders: [{ id: 'fld-sub', kind: 'folder', name: 'Договоры' }],
-      items: [{ id: 'h-1', kind: 'html-document', name: 'Отчёт', openPath: '/html/h-1?st=share-tok-1' }],
-    });
-
-    const w2 = mountSharedView();
-    await flushPromises();
-    expect(w2.find('[data-testid="shared-breadcrumbs"]').attributes('aria-label')).toBe('Навигация по папкам');
-    expect(w2.find('[data-testid="shared-file-row"] a.sv-row-action').attributes('href')).toBe('/edit/html/h-1?st=share-tok-1');
-    await w2.find('[data-testid="shared-folder-row"]').trigger('click');
-    await flushPromises();
-    expect(getPublicMock).toHaveBeenLastCalledWith('share-tok-1', { subFolderId: 'fld-sub', subPath: undefined });
-  });
-
-  it('routes wishlist items inside a shared folder to /templates/:id?st=...', async () => {
-    getPublicMock.mockResolvedValue({
-      locked: null,
-      token: 'share-tok-1',
-      targetType: 'folder',
-      targetId: 'fld-wl',
-      title: 'Праздники',
-      role: 'viewer',
-      viewHint: 'files',
-      expiresAt: null,
-      authRequired: false,
-      downloadUrl: '/api/s/share-tok-1/download',
-      breadcrumbs: [{ id: null, name: 'Праздники' }],
-      folders: [],
-      items: [
-        { id: 'wl-9', name: 'День рождения', kind: 'wishlist' },
-      ],
-    });
-
-    const w = mountSharedView();
-    await flushPromises();
-    expect(w.find('[data-testid="shared-file-row"] a.sv-row-action').attributes('href')).toBe('/templates/wl-9?st=share-tok-1');
   });
 });

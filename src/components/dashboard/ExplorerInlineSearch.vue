@@ -409,7 +409,7 @@
             >
               <span class="s2-res-thumb">
                 <img v-if="album.coverUrl" :src="album.coverUrl" alt="" />
-                <Images v-else :size="15" aria-hidden="true" />
+                <SpaceIcon v-else :size="15" />
               </span>
               <span class="s2-res-main">
                 <span class="s2-res-title">{{ album.name }}</span>
@@ -538,7 +538,6 @@ import {
   Folder,
   Globe2,
   Image as ImageIcon,
-  Images,
   Kanban,
   LoaderCircle,
   PenTool,
@@ -547,6 +546,7 @@ import {
   Video,
   X,
 } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
@@ -1753,7 +1753,7 @@ defineExpose({
 
 .s2-scrim-fade-enter-active,
 .s2-scrim-fade-leave-active {
-  transition: opacity 0.18s ease;
+  transition: opacity 260ms ease;
 }
 
 .s2-scrim-fade-enter-from,
@@ -2091,17 +2091,16 @@ defineExpose({
 }
 
 .s2-sheet-slide-enter-active {
-  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform var(--sheet-in);
 }
 
 .s2-sheet-slide-leave-active {
-  transition: opacity 0.15s ease-in, transform 0.18s ease-in;
+  transition: transform var(--sheet-out);
 }
 
 .s2-sheet-slide-enter-from,
 .s2-sheet-slide-leave-to {
-  opacity: 0.4;
-  transform: translateY(48px);
+  transform: translate3d(0, 100%, 0);
 }
 
 .s2-pop-head {

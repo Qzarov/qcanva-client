@@ -153,6 +153,7 @@
       <span class="exp-name-cell" role="gridcell">
         <span class="exp-row-icon" aria-hidden="true">
           <Folder v-if="isFolderRow(entry.row)" :size="16" class="exp-folder-icon" />
+          <SpaceIcon v-else-if="entry.row.kind === 'space'" :size="16" />
           <ResourceIcon
             v-else-if="isResourceKind(entry.row.kind)"
             :kind="entry.row.kind"
@@ -257,6 +258,7 @@ export interface ExplorerTableRow<T = unknown> {
 <script setup lang="ts">
 import { computed, ref, useSlots, watch } from 'vue';
 import { File as FileIcon, Folder, Image as ImageIcon, MoreHorizontal, Video } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import { formatFileSize, getFileExtension } from '../../api/drive';
 import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
 import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload, type GroupDragSource } from '../../composables/useExplorerGroupDnd';
@@ -1130,20 +1132,20 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
 
 <style>
 @media (max-width: 720px) {
-  .is-android-app .exp-table-shell .exp-table-head,
-  .is-android-app .exp-table-shell .exp-row {
+  .is-android-app:not(.is-phone-web) .exp-table-shell .exp-table-head,
+  .is-android-app:not(.is-phone-web) .exp-table-shell .exp-row {
     grid-template-columns: minmax(0, 1fr) 74px !important;
     min-width: 0 !important;
   }
-  .is-android-app .exp-table-shell.has-custom-cols .exp-table-head,
-  .is-android-app .exp-table-shell.has-custom-cols .exp-row {
+  .is-android-app:not(.is-phone-web) .exp-table-shell.has-custom-cols .exp-table-head,
+  .is-android-app:not(.is-phone-web) .exp-table-shell.has-custom-cols .exp-row {
     grid-template-columns: minmax(0, 1fr) auto !important;
     min-width: 0 !important;
   }
-  .is-android-app .exp-table-shell .col-hide-sm {
+  .is-android-app:not(.is-phone-web) .exp-table-shell .col-hide-sm {
     display: none !important;
   }
-  .is-android-app .exp-table-shell .exp-row {
+  .is-android-app:not(.is-phone-web) .exp-table-shell .exp-row {
     height: auto;
     min-height: 44px;
     padding-block: 4px;

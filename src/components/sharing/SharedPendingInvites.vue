@@ -282,6 +282,7 @@ import { formatFileSize } from '../../api/drive';
 import { sharedMountsApi, type IncomingShareItem } from '../../api/sharedMounts';
 import { spacesApi } from '../../api/spaces';
 import { COARSE_POINTER, LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
+import { offerContact } from '../../composables/contactOffer';
 import { useI18n } from '../../composables/useI18n';
 import { feedTypeOf, type SharedBadgeKey } from '../../composables/useSharedView';
 import { useSpaces } from '../../composables/useSpaces';
@@ -475,13 +476,14 @@ async function accept(item: IncomingShareItem, albumIds: string[] = []) {
       ...(albumIds.length ? { albumIds } : {}),
     });
     if (item.targetType === 'space' || albumIds.length > 0) {
-      void loadSpaces();
+      void loadSpaces(true);
     }
     closePicker();
     closeSheet();
     emit('accepted', item, albumIds);
     notifyIncomingMutated();
     toast.show(t('sharedPendingAccepted'), 'success', 2800, { key: 'pending-accept' });
+    void offerContact(item.owner, 'pending-accept');
   } catch {
     toast.show(t('sharedPendingActionFailed'), 'error', 3500, { key: 'pending-error' });
   } finally {
@@ -712,10 +714,11 @@ onBeforeUnmount(() => {
   margin-bottom: 0;
 }
 
+/* The sort pill floats over the right end of this row in «Доступные мне», so the button stays by the title. */
 .spi-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 10px;
   cursor: pointer;
   user-select: none;
@@ -821,6 +824,12 @@ onBeforeUnmount(() => {
   transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), border-color 150ms ease, background-color 150ms ease;
 }
 
+/* No menu button here, so the dashboard card's wide right padding only cuts the buttons. */
+.spi-grid .spi-card.canvas-card {
+  padding: 10px;
+  container-type: inline-size;
+}
+
 .spi-card:active {
   transform: scale(0.99);
 }
@@ -877,6 +886,7 @@ onBeforeUnmount(() => {
 
 .spi-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   margin-top: auto;
@@ -900,6 +910,24 @@ onBeforeUnmount(() => {
   color: var(--ui-glass-accent-text);
   overflow: hidden;
   box-shadow: inset 0 1px 0 var(--ui-glass-highlight, transparent);
+}
+
+.spi-card .spi-split {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+.spi-card .spi-split-main {
+  min-width: 0;
+  padding: 0 6px;
+  line-height: 1.15;
+  white-space: normal;
+}
+
+@container (max-width: 200px) {
+  .spi-split-main svg {
+    display: none;
+  }
 }
 
 .spi-split--compact {

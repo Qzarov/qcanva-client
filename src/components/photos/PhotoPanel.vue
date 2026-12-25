@@ -59,7 +59,7 @@
           <span>{{ t('galleryShare') }}</span>
         </button>
         <button type="button" class="pp-act pp-group-act" data-panel-group-album @click="emit('group-album')">
-          <FolderPlus :size="15" aria-hidden="true" />
+          <SpaceIcon :size="15" />
           <span>{{ t('galleryAddToAlbum') }}</span>
         </button>
         <button type="button" class="pp-act pp-group-act" data-panel-group-download @click="emit('group-download')">
@@ -224,16 +224,27 @@
             </button>
           </div>
           <div class="pp-chips">
-            <button
-              v-for="a in albums"
-              :key="a.id"
-              type="button"
-              class="pp-chip"
-              data-panel-chip
-              @click="emit('open-album', a.id)"
-            >
-              {{ a.name }}
-            </button>
+            <template v-for="group in albumGroups" :key="group.name">
+              <!-- Several Spaces of one name: one chip with their number, each of them on a press. -->
+              <button
+                v-if="group.list.length > 1 && openGroup !== group.name"
+                type="button"
+                class="pp-chip"
+                aria-expanded="false"
+                data-panel-chip-group
+                @click="openAlbumGroup(group.name)"
+              >{{ group.name }} <small class="pp-chip-n">×{{ group.list.length }}</small></button>
+              <template v-else>
+                <button
+                  v-for="a in group.list"
+                  :key="a.id"
+                  type="button"
+                  class="pp-chip"
+                  data-panel-chip
+                  @click="emit('open-album', a.id)"
+                >{{ a.name }}<small v-if="group.list.length > 1 && albumSize(a.id) !== null" class="pp-chip-n"> · {{ albumSize(a.id) }}</small></button>
+              </template>
+            </template>
             <span v-if="albums.length === 0" class="pp-muted">{{ t('photosPanelNoAlbums') }}</span>
           </div>
           <div
@@ -328,7 +339,8 @@
 </template>
 
 <script setup lang="ts">
-import { Check, Download, FolderPlus, Heart, Plus, Share2, Trash2, X } from '@lucide/vue';
+import { Check, Download, Heart, Plus, Share2, Trash2, X } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import { downloadDriveFile, formatFileSize } from '../../api/drive';
 import {
@@ -351,6 +363,7 @@ import {
   addGalleryAlbumItems,
   createGalleryAlbum,
   listGalleryAlbums,
+  albumRemoveErrorKey,
   removeGalleryAlbumItems,
 } from './usePhotoSelectionActions';
 
@@ -459,6 +472,8 @@ const loading = ref(false);
 const error = ref('');
 const favorite = ref(false);
 const albums = ref<{ id: string; name: string }[]>([]);
+/** The name whose Spaces are listed one by one. */
+const openGroup = ref<string | null>(null);
 const description = ref('');
 let savedDescription = '';
 
@@ -627,6 +642,7 @@ async function load(): Promise<void> {
   details.value = null;
   fallbackMode.value = false;
   menuOpen.value = false;
+  openGroup.value = null;
   if (fileId.startsWith('yandex:') && props.item) {
     fallbackMode.value = true;
     favorite.value = layoutPrefs.isFavorite(props.item.fileId);
@@ -693,10 +709,10 @@ onBeforeUnmount(() => {
 
 // ----- favorite, download, description -----
 
-async function reportSaveError(e: unknown): Promise<void> {
+async function reportSaveError(e: unknown, message?: string): Promise<void> {
   await alertDialog({
     title: t('photosPanelDetails'),
-    message: e instanceof Error && e.message ? e.message : t('photosPanelSaveError'),
+    message: message ?? (e instanceof Error && e.message ? e.message : t('photosPanelSaveError')),
   });
 }
 
@@ -766,6 +782,25 @@ function close(): void {
 }
 
 // ----- albums -----
+
+/** The same Space twice in the answer is one; different Spaces may still share a name. */
+const albumGroups = computed(() => {
+  const groups = new Map<string, { name: string; list: { id: string; name: string }[] }>();
+  const seen = new Set<string>();
+  for (const album of albums.value) {
+    if (seen.has(album.id)) continue;
+    seen.add(album.id);
+    const group = groups.get(album.name) ?? { name: album.name, list: [] };
+    group.list.push(album);
+    groups.set(album.name, group);
+  }
+  return [...groups.values()];
+});
+const albumSize = (id: string): number | null => allAlbums.value.find((album) => album.id === id)?.count ?? null;
+async function openAlbumGroup(name: string): Promise<void> {
+  openGroup.value = name;
+  if (!allAlbums.value.length) allAlbums.value = await listGalleryAlbums().catch(() => []);
+}
 
 const memberIds = computed(() => new Set(albums.value.map((a) => a.id)));
 const isMember = (id: string): boolean => memberIds.value.has(id);
@@ -873,7 +908,7 @@ async function toggleAlbum(id: string, name: string): Promise<void> {
         : albums.value.filter((a) => a.id !== id);
       emitAlbums(fileId);
     }
-    await reportSaveError(e);
+    await reportSaveError(e, member ? t(albumRemoveErrorKey(e)) : undefined);
   }
 }
 
@@ -1706,6 +1741,7 @@ const storageRows = computed<StorageRow[]>(() => {
   gap: 6px;
 }
 
+.pp-chip-n { color: var(--ui-text-muted); font-size: inherit; font-weight: 400; }
 .pp-chip {
   padding: 4px 10px;
   border: 0;

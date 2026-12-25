@@ -394,7 +394,7 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     expect(wrapper.emitted('empty-contextmenu')).toHaveLength(1);
   });
 
-  it('Item #2: #feed-folders renders compact [data-feed-folders-add] even when recentFolderTiles.length > 0 and opens create-folder modal', async () => {
+  it('Item #2: the last tile of the folders is [data-feed-folders-add] and opens create-folder modal', async () => {
     vi.mocked(resourceFolders.list).mockResolvedValueOnce({
       own: [
         {
@@ -425,8 +425,8 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
 
     // Non-empty recentFolderTiles rendered AND compact + button inside #feed-folders
     expect(wrapper.findAll('[data-recent-folders] .subfolder-card').length).toBeGreaterThan(0);
-    expect(wrapper.find('#feed-folders [data-feed-folders-add]').exists()).toBe(true);
-    const addBtn = wrapper.get('#feed-folders [data-feed-folders-add]');
+    expect(wrapper.find('[data-recent-folders] > [data-feed-folders-add]:last-child').exists()).toBe(true);
+    const addBtn = wrapper.get('[data-recent-folders] > [data-feed-folders-add]:last-child');
 
     // Clicking + opens the create-folder modal
     expect(wrapper.find('.dashboard-modal [data-folder-modal-actions]').exists()).toBe(false);
@@ -941,7 +941,7 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     expect(tableSrc).toMatch(/\.col-sort-btn\s*>\s*span:first-child\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;[^}]*min-width:\s*0;/);
     expect(tableSrc).toMatch(/\.exp-sort-arrow\s*\{[^}]*flex:\s*none;/);
     expect(tableSrc).toMatch(/\.album-pill\s*\{[^}]*max-width:\s*100%;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/);
-    expect(tableSrc).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.is-android-app\s+\.exp-table-shell\s+\.exp-table-head,[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+74px\s*!important;[\s\S]*min-width:\s*0\s*!important;/);
+    expect(tableSrc).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.is-android-app:not\(\.is-phone-web\)\s+\.exp-table-shell\s+\.exp-table-head,[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+74px\s*!important;[\s\S]*min-width:\s*0\s*!important;/);
     // Regression guard: Vue 3 <style scoped> truncates `:global(.is-android-app) <child>`
     // into bare `.is-android-app { display: none !important }`, blanking the whole Android app!
     expect(tableSrc).not.toContain(':global(.is-android-app)');

@@ -48,7 +48,7 @@
           @keydown.escape="emit('cancel-rename')"
           @click.stop
         />
-        <span v-else class="card-title-text">{{ item.title || t('untitled') }}</span>
+        <span v-else class="q-tile-text card-title-text" :title="item.title || undefined">{{ item.title || t('untitled') }}</span>
       </template>
     </DashboardResourceCard>
 

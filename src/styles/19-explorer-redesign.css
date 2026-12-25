@@ -308,13 +308,14 @@ body.resizing * {
 }
 
 .sb-brand-mini {
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: 27%;
   flex: none;
-  background: var(--ui-glass-accent-tint), var(--ui-glass-accent-bg);
-  border: 1px solid var(--ui-glass-accent-border);
-  box-shadow: var(--ui-glass-accent-shadow);
+  /* The app icon's black plate, in both themes. */
+  background: #020403;
+  border: 1px solid color-mix(in srgb, var(--ui-brand) 26%, transparent);
+  box-shadow: none;
   color: var(--ui-brand, var(--ui-glass-accent-text));
   padding: 0;
   display: grid;
@@ -323,8 +324,9 @@ body.resizing * {
 }
 
 .sb-brand-logo {
-  width: 17px;
-  height: 17px;
+  width: 80%;
+  height: auto;
+  margin-top: -6%;
   display: block;
   flex: none;
 }
@@ -626,7 +628,6 @@ body.resizing * {
   flex: none;
 }
 
-.tree-alb-share-btn,
 .tree-row-more-btn {
   width: 22px;
   height: 22px;
@@ -643,17 +644,13 @@ body.resizing * {
   transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
 }
 
-.tree-row:hover .tree-alb-share-btn,
-.tree-row:focus-within .tree-alb-share-btn,
-.tree-row.active .tree-alb-share-btn,
-.tree-row:hover .tree-row-more-btn,
+.tree-row:hover .tree-row:focus-within .tree-row.active .tree-row:hover .tree-row-more-btn,
 .tree-row:focus-within .tree-row-more-btn,
 .tree-row.active .tree-row-more-btn,
 .tree-row.tree-selected .tree-row-more-btn {
   opacity: 1;
 }
 
-.tree-alb-share-btn:hover,
 .tree-row-more-btn:hover {
   background: var(--ui-glass-btn-hover);
   color: var(--ui-glass-accent-text);
@@ -728,31 +725,6 @@ body.resizing * {
   align-items: center;
   justify-content: flex-start;
   gap: 8px;
-}
-
-.dashboard-feed-folders-add {
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  border: 1px solid var(--ui-glass-border);
-  background: var(--ui-glass-btn-bg);
-  box-shadow: var(--ui-glass-inset-highlight);
-  color: var(--explorer-text-2);
-  margin-left: 0;
-  position: relative;
-}
-
-@media (max-width: 768px), (pointer: coarse) {
-  .dashboard-feed-folders-add::after {
-    content: '';
-    position: absolute;
-    inset: -10px;
-  }
-}
-
-.dashboard-feed-folders-add:hover {
-  background: var(--ui-glass-btn-hover);
-  color: var(--ui-text);
 }
 
 .tree-sep-line {
@@ -1318,57 +1290,6 @@ body.resizing * {
   text-align: left;
 }
 
-.space-overview-share-btn {
-  position: absolute;
-  top: auto;
-  bottom: 10px;
-  right: 10px;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--ui-glass-border);
-  background: var(--ui-glass-tint), var(--ui-glass-btn-bg);
-  box-shadow: var(--ui-glass-inset-highlight);
-  backdrop-filter: blur(12px) saturate(1.2);
-  -webkit-backdrop-filter: blur(12px) saturate(1.2);
-  color: var(--explorer-text-2);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
-}
-
-.space-overview-share-btn:hover {
-  background: var(--ui-glass-accent-tint), var(--ui-glass-accent-bg);
-  border-color: var(--ui-glass-accent-border);
-  box-shadow: var(--ui-glass-accent-shadow);
-  color: var(--ui-glass-accent-text);
-}
-
-.space-overview-share-btn:focus-visible {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: 2px;
-}
-
-:root[data-theme='light'] .space-overview-share-btn {
-  background: rgba(255, 255, 255, 0.88);
-  border-color: var(--ui-glass-border);
-  color: var(--ui-text);
-}
-
-:root[data-theme='light'] .space-overview-share-btn:hover {
-  background: var(--ui-glass-accent-bg);
-  border-color: var(--ui-glass-accent-border);
-  color: var(--ui-glass-accent-text);
-}
-
 .ctx-menu {
   position: fixed;
   z-index: 260;
@@ -1561,10 +1482,7 @@ body.resizing * {
     gap: 6px;
   }
 
-  .explorer-headroom .ws-header.is-mobile-search-expanded .mobile-menu-btn,
-  .explorer-headroom .ws-header.is-mobile-search-expanded .sb-expand-btn,
-  .explorer-headroom .ws-header.is-mobile-search-expanded .nav-arrows,
-  .explorer-headroom .ws-header.is-mobile-search-expanded .explorer-headroom-controls {
+  .explorer-headroom .ws-header.is-mobile-search-expanded .nav-arrows {
     display: none;
   }
 
@@ -1864,14 +1782,14 @@ body.resizing * {
     font-weight: 600;
   }
 
-  .dashboard-view.is-android-app .exp-table-head,
-  .dashboard-view.is-android-app .exp-row {
+  .dashboard-view.is-android-app:not(.is-phone-web) .exp-table-head,
+  .dashboard-view.is-android-app:not(.is-phone-web) .exp-row {
     grid-template-columns: minmax(0, 1fr) 72px;
     min-width: 0 !important;
   }
 
-  .dashboard-view.is-android-app .exp-table-head .col-hide-sm,
-  .dashboard-view.is-android-app .exp-row .col-hide-sm {
+  .dashboard-view.is-android-app:not(.is-phone-web) .exp-table-head .col-hide-sm,
+  .dashboard-view.is-android-app:not(.is-phone-web) .exp-row .col-hide-sm {
     display: none;
   }
 
@@ -1911,8 +1829,7 @@ body.resizing * {
 
   /* Pill & Circle mobile button geometry */
   .dashboard-view .dashboard-sidebar-close,
-  .dashboard-view .tree-alb-share-btn,
-  .dashboard-view .tree-row-more-btn,
+  .dashboard-view   .dashboard-view .tree-row-more-btn,
   .dashboard-view .card-menu-btn {
     border-radius: 999px;
   }
@@ -1946,7 +1863,7 @@ body.resizing * {
     inset: -5px -4px;
   }
 
-  .dashboard-view .explorer-sidebar .sb-brand-mini,
+  .dashboard-view .explorer-sidebar .sb-brand-mini { width: 40px; height: 40px; }
   .dashboard-view .explorer-sidebar .sb-header-actions .icon-btn,
   .dashboard-view .explorer-sidebar .tree-alb-add-btn {
     width: 44px;
@@ -1996,8 +1913,7 @@ body.resizing * {
     flex: none;
   }
 
-  .tree-alb-share-btn,
-  .tree-row-more-btn {
+    .tree-row-more-btn {
     width: 44px;
     min-width: 44px;
     height: 44px;
@@ -2008,12 +1924,10 @@ body.resizing * {
 }
 
 @media (max-width: 960px) {
-  .dashboard-view .explorer-sidebar .sb-brand-mini,
   .dashboard-view .explorer-sidebar .sb-header-actions .icon-btn,
   .dashboard-view .explorer-sidebar .tree-alb-add-btn,
   .dashboard-view .explorer-sidebar .tree-twisty,
-  .dashboard-view .explorer-sidebar .tree-alb-share-btn,
-  .dashboard-view .explorer-sidebar .tree-row-more-btn {
+  .dashboard-view .explorer-sidebar   .dashboard-view .explorer-sidebar .tree-row-more-btn {
     width: 44px;
     min-width: 44px;
     height: 44px;

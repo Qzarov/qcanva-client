@@ -2,7 +2,7 @@
   <div
     ref="dashboardViewRoot"
     class="app-layout dashboard-view"
-    :class="{ 'winter-dashboard': winterVisible, 'is-android-app': isAndroidApp, 'is-drawer-dragging': drawerSwipe.isDragging.value }"
+    :class="{ 'winter-dashboard': winterVisible, 'is-android-app': isAndroidApp || hasMobileTabbar, 'is-phone-web': isPhoneWeb, 'is-drawer-dragging': drawerSwipe.isDragging.value }"
     :style="drawerSwipe.hostStyle.value"
     @click.capture="onAppClickCapture"
     @keydown.capture="onAppKeydownCapture"
@@ -159,8 +159,8 @@
       :elevated="headroomElevated"
       :view-mode="explorerViewMode"
       :album-view-mode="albumViewMode"
-      :view-toggle-mode="headroomViewToggleMode"
-      :can-go-back="activeSection.kind === 'folder' || activeSection.kind === 'yandex' || activeSection.kind === 'space'"
+      :view-toggle-mode="phoneViewInMenu ? 'none' : headroomViewToggleMode"
+      :can-go-back="canGoBack"
       :can-go-up="activeSection.kind === 'folder' || activeSection.kind === 'space' || activeSection.kind === 'yandex'"
       :show-nav-arrows="true"
       :show-expand-button="showSidebarExpand"
@@ -180,6 +180,7 @@
       :search-global-scope-count="facetGlobalScopeCount"
       :search-results-count="feedFacets ? feedFacets.results ?? null : facetResultsCount"
       :search-loading="facetRemoteLoading"
+      :search-placeholder="linkShare && activeSection.kind === 'link' ? t('linkFeedSearch').replace('{name}', linkShare.title) : ''"
       :search-folders="s2SearchFolders"
       :search-albums="s2SearchAlbums"
       :search-items="s2SearchItems"
@@ -187,7 +188,7 @@
       @click.capture="onHeadroomClickCapture"
       @expand-sidebar="onExpandSidebar"
       @open-mobile-sidebar="openMobileSidebar"
-      @go-back="goToParentFolder"
+      @go-back="goBack"
       @go-up="goToParentFolder"
       @update:search-selected-types="onUpdateSearchSelectedTypes"
       @update:search-selected-tags="onUpdateSearchSelectedTags"
@@ -199,6 +200,9 @@
       @update:view-mode="setExplorerViewMode"
       @update:album-view-mode="setAlbumViewMode"
     >
+      <template #center>
+        <div v-if="yandexPath !== null && isMobileHeadroom" :ref="setYandexTopCenter" class="yandex-top-center" data-yandex-top-center></div>
+      </template>
       <template #filters>
         <DashboardSortMenu
           v-if="activeSection.kind !== 'trash' && !hasFeedSortBar"
@@ -210,9 +214,54 @@
         />
       </template>
       <template #actions>
+        <FeedLayoutToggle v-if="hasFeedSortBar && !phoneViewInMenu" :mode="spacesLayout" @update:mode="setSpacesLayout" />
       </template>
       <template #right>
         <TabsButton v-if="desktopTabsEnabled" />
+        <!-- «Мои»: only the Spaces the user owns. -->
+        <button
+          v-if="activeSection.kind === 'spaces'"
+          type="button"
+          :class="[isMobileHeadroom ? 'icon-btn' : 'spaces-top-mine', 'spaces-mine-toggle']"
+          :aria-pressed="spacesMineOnly"
+          :aria-label="t('spovMineOnly')"
+          :title="t('spovMineOnly')"
+          data-spaces-mine
+          @click="spacesMineOnly = !spacesMineOnly"
+        >
+          <Crown :size="isMobileHeadroom ? 19 : 15" aria-hidden="true" />
+          <span v-if="!isMobileHeadroom">{{ t('spovMine') }}</span>
+        </button>
+        <!-- The Spaces tab: a labelled main button on a computer, a round planet-plus in the phone's plate. -->
+        <button
+          v-if="activeSection.kind === 'spaces'"
+          type="button"
+          :class="isMobileHeadroom ? 'icon-btn' : 'spaces-top-create'"
+          :aria-label="t('spovCreate')"
+          :title="t('spovCreate')"
+          data-testid="spaces-create"
+          @click="createSpace"
+        >
+          <SpacePlusIcon :size="isMobileHeadroom ? 21 : 17" />
+          <span v-if="!isMobileHeadroom">{{ t('spovCreate') }}</span>
+        </button>
+        <!-- The open Space's buttons (adding, sharing, its link, leaving) come here from SpaceInfoBar. -->
+        <!-- A Yandex Disk folder's buttons come to the same place. -->
+        <div v-if="spaceId !== null || yandexPath !== null || activeSection.kind === 'link'" :ref="setSpaceTopActions" class="space-top-actions" :data-space-top-actions="spaceId !== null ? '' : undefined"></div>
+        <button
+          v-if="phoneViewInMenu"
+          type="button"
+          class="icon-btn"
+          aria-haspopup="menu"
+          :aria-expanded="explorerCtxMenu.open && Boolean(explorerCtxMenu.topMore)"
+          :aria-label="t(spaceId !== null ? 'spaceActionsMenu' : 'topMore')"
+          :title="t(spaceId !== null ? 'spaceActionsMenu' : 'topMore')"
+          data-top-more
+          :data-space-more="spaceId !== null ? '' : undefined"
+          @click="openTopMore"
+        >
+          <MoreHorizontal :size="19" aria-hidden="true" />
+        </button>
       </template>
     </ExplorerHeadroomBar>
 
@@ -289,13 +338,13 @@
         <div id="feed-favorites" class="dash-section-head dashboard-recent-folders-head" data-feed-section="favorites">
           <h2>{{ t('explorerFavorites') }}</h2>
         </div>
-        <div class="dash-grid subfolder-grid" data-home-favorites>
+        <div class="dash-grid q-tile-grid" data-home-favorites>
           <div
             v-for="fav in favoriteTiles"
             :key="fav.key"
             role="button"
             tabindex="0"
-            class="subfolder-card"
+            class="subfolder-card q-tile"
             v-bind="fav.kind === 'folder' ? folderAccent(fav.id) : fileAccent(fav.kind, fav.id)"
             :data-favorite-tile="fav.key"
             :data-select-key="fav.key"
@@ -305,15 +354,18 @@
             @keydown.enter.self.prevent="selectedKeys.length <= 1 && openFavoriteTile(fav)"
             @contextmenu.prevent.stop="onFavoriteTileContextMenu($event, fav)"
           >
-            <span class="subfolder-card-icon" aria-hidden="true">
-              <UsersRound v-if="fav.kind === 'space'" :size="13" />
-              <Folder v-else-if="fav.kind === 'folder'" :size="13" />
-              <ResourceIcon v-else-if="isMarkdownFavorite(fav)" kind="text-document" :size="13" />
-              <FileIcon v-else-if="fav.kind === 'drive-file' || fav.kind === 'file'" :size="13" />
-              <ResourceIcon v-else :kind="fav.kind" :size="13" />
-            </span>
-            <span class="subfolder-card-name" :title="fav.name">{{ favoriteDisplayName(fav) }}</span>
-            <span class="subfolder-card-count">{{ fav.subtitle }}</span>
+            <TileBody
+              :kind="fav.kind === 'drive-file' ? 'file' : isMarkdownFavorite(fav) ? 'text-document' : fav.kind"
+              :name="favoriteDisplayName(fav)"
+              :meta="fav.subtitle"
+              :preview="homePreviews.previewOf(fav.key)"
+              :cover-urls="homeCoversOf(fav.kind, fav.id)"
+              @preview-error="homePreviews.onError({ key: fav.key, fileId: fav.id })"
+            >
+              <template v-if="fav.kind === 'drive-file' || fav.kind === 'file'" #icon><FileTypeIcon :name="fav.name" /></template>
+              <template v-if="fav.kind === 'drive-file' || fav.kind === 'file'" #page><FormatPreview :name="fav.name" /></template>
+              <template v-else-if="fav.kind !== 'folder' && fav.kind !== 'space'" #page><ResourceThumb :kind="fav.kind" :id="fav.id" /></template>
+            </TileBody>
             <button
               type="button"
               class="card-manage subfolder-card-menu"
@@ -369,7 +421,7 @@
         {{ t('noRecentMatches') }}
         <button v-if="hasActiveFilter" type="button" class="dash-empty-reset" data-reset-filters @click.stop="resetFilters">{{ t('resetFilters') }}</button>
       </div>
-      <div v-else class="dash-grid" data-feed-grid="recent">
+      <div v-else class="dash-grid q-tile-grid" data-feed-grid="recent">
           <button type="button" class="dashboard-add-tile dashboard-recents-empty" data-feed-add="recent" @click.stop="openAddFromTile('recent')">
             <span class="dashboard-add-tile-label"><Plus :size="18" aria-hidden="true" />{{ t('add') }}</span>
           </button>
@@ -387,26 +439,17 @@
 
       <div id="feed-folders" class="dash-section-head dashboard-recent-folders-head dashboard-feed-anchor" data-feed-anchor="folders">
         <h2>{{ t('folders') }}</h2>
-        <button
-          type="button"
-          class="tree-alb-add-btn dashboard-feed-folders-add"
-          data-feed-folders-add
-          :aria-label="t('explorerNewFolder')"
-          :title="t('explorerNewFolder')"
-          @click.stop="openCreateGroupModal()"
-        >
-          <Plus :size="14" aria-hidden="true" />
-        </button>
       </div>
-      <div v-if="recentFolderTiles.length" class="dash-grid subfolder-grid" data-recent-folders>
+      <div class="dash-grid q-tile-grid" data-recent-folders>
         <div
           v-for="folder in recentFolderTiles"
           :key="'recent-folder-' + folder.id"
           role="button"
           tabindex="0"
-          class="subfolder-card"
+          class="subfolder-card q-tile"
           :class="{ 'subfolder-card-zero-match': folder.zeroMatch, 'is-drop-target': recentFolderDropTargetId === folder.id }"
           v-bind="folderAccent(folder.id)"
+          v-file-info="{ title: folder.name, rows: [[t('fileInfoModified'), folder.latest ? formatDate(folder.latest) : null]] }"
           :data-recent-folder-tile="folder.id"
           :data-select-key="'folder:' + folder.id"
           :data-selected="selectedKeys.includes('folder:' + folder.id) || undefined"
@@ -418,10 +461,12 @@
           @dragleave="onRecentFolderDragLeave($event, folder.id)"
           @drop="onRecentFolderDrop($event, folder.id)"
         >
-          <span class="subfolder-card-icon" aria-hidden="true">▤</span>
-          <span class="subfolder-card-name">{{ folder.name }}</span>
-          <span class="subfolder-card-count">{{ folder.displayCount }}</span>
-          <span v-if="folder.latest" class="subfolder-card-date" data-folder-tile-date>{{ formatDate(folder.latest) }}</span>
+          <TileBody
+            kind="folder"
+            :name="folder.name"
+            :meta="joinFacts(folder.displayCount, shortDate(folder.latest, locale))"
+            :cover-urls="folderCovers.coversOf(folder.id)"
+          />
           <button
             type="button"
             class="card-manage subfolder-card-menu"
@@ -432,10 +477,15 @@
             @click.stop="onGridFolderContextMenu($event, folder)"
           >⋯</button>
         </div>
-      </div>
-      <div v-else class="dash-grid subfolder-grid" data-recent-folders-empty>
-        <button type="button" class="dashboard-add-tile dashboard-add-tile-folder" data-feed-add="folders" @click.stop="openAddFromTile('folders')">
-          <span class="dashboard-add-tile-label"><Plus :size="18" aria-hidden="true" />{{ t('add') }}</span>
+        <button
+          type="button"
+          class="dashboard-add-tile q-tile"
+          data-feed-add="folders"
+          data-feed-folders-add
+          @click.stop="openCreateGroupModal()"
+        >
+          <span class="dashboard-add-tile-orb" aria-hidden="true"><Plus :size="22" /></span>
+          <span class="dashboard-add-tile-label">{{ t('explorerNewFolder') }}</span>
         </button>
       </div>
 
@@ -443,7 +493,7 @@
       <div id="feed-spaces" class="dash-section-head dashboard-recent-folders-head dashboard-feed-anchor" data-feed-anchor="spaces">
         <h2>{{ t('spaces') }}</h2>
       </div>
-      <div v-if="spaceTiles.length" class="dash-grid subfolder-grid" data-recent-spaces>
+      <div v-if="spaceTiles.length" class="dash-grid q-tile-grid" data-recent-spaces>
         <div
           v-for="space in spaceTiles"
           :key="'recent-space-' + space.id"
@@ -452,7 +502,8 @@
           <div
             role="button"
             tabindex="0"
-            class="subfolder-card"
+            class="subfolder-card q-tile"
+            v-file-info="{ title: space.name, rows: [[t('fileInfoModified'), space.updatedAt ? formatDate(space.updatedAt) : null]] }"
             :data-recent-space-tile="space.id"
             :data-select-key="'space:' + space.id"
             :data-selected="selectedKeys.includes('space:' + space.id) || undefined"
@@ -461,10 +512,12 @@
             @keydown.enter.self.prevent="selectedKeys.length <= 1 && selectDashboardSection({ kind: 'space', spaceId: space.id })"
             @contextmenu.prevent.stop="onSpaceTileContextMenu($event, space)"
           >
-            <span class="subfolder-card-icon" aria-hidden="true"><UsersRound :size="13" /></span>
-            <span class="subfolder-card-name">{{ space.name }}</span>
-            <span class="subfolder-card-count">{{ space.itemCount || space.sourceCount || t('emptyFolder') }}</span>
-            <span v-if="space.updatedAt" class="subfolder-card-date" data-folder-tile-date>{{ formatDate(space.updatedAt) }}</span>
+            <TileBody
+              kind="space"
+              :name="space.name"
+              :meta="joinFacts(countLabel(space.itemCount || space.sourceCount), shortDate(space.updatedAt, locale))"
+              :cover-urls="homeCoversOf('space', space.id)"
+            />
             <button
               type="button"
               class="card-manage subfolder-card-menu"
@@ -475,21 +528,11 @@
               @click.stop="onSpaceTileContextMenu($event, space)"
             >⋯</button>
           </div>
-          <button
-            type="button"
-            class="space-overview-share-btn"
-            :aria-label="t('share')"
-            :title="t('share')"
-            :data-recent-space-share="space.id"
-            @click.stop="openAlbumShareById(space.id)"
-          >
-            {{ t('share') }}
-          </button>
         </div>
       </div>
       <div v-else class="dash-grid" data-recent-spaces-empty>
         <button type="button" class="dashboard-add-tile" data-feed-add="spaces" @click.stop="createSpace">
-          <span class="dashboard-add-tile-label"><Plus :size="18" aria-hidden="true" />{{ t('add') }}</span>
+          <span class="dashboard-add-tile-label"><SpacePlusIcon :size="20" />{{ t('add') }}</span>
         </button>
       </div>
     </section>
@@ -582,7 +625,7 @@
                 {{ searchEverywhereCtaLabel }}
               </button>
             </div>
-            <div v-align-row-previews class="dash-grid" v-show="explorerViewMode !== 'table'">
+            <div class="dash-grid q-tile-grid" v-show="explorerViewMode !== 'table'">
               <DashboardFolderResourceGrid
                 :items="homeRootItems"
                 :selected-keys="selectedKeys"
@@ -705,7 +748,7 @@
                     {{ searchEverywhereCtaLabel }}
                   </button>
                 </div>
-                <div v-align-row-previews class="dash-grid" v-show="explorerViewMode !== 'table'">
+                <div class="dash-grid q-tile-grid" v-show="explorerViewMode !== 'table'">
                   <DashboardFolderResourceGrid
                     :items="activeFolder.items"
                     :selected-keys="selectedKeys"
@@ -781,6 +824,7 @@
           :external-sort-seq="sortSyncSeq"
           :view-mode="explorerViewMode"
           :hide-view-toggle="true"
+          :actions-to="isMobileHeadroom ? yandexTopCenter : spaceTopActions"
           :refresh-key="yandexRefreshKey"
           :selected-keys="selectedKeys"
           :album-memberships="albumMemberships"
@@ -824,13 +868,16 @@
         data-dashboard-view="space"
       >
         <SpaceInfoBar
+          ref="spaceInfoBar"
           :space-id="spaceId"
           mode="files"
+          :actions-to="spaceTopActions"
           :refresh-token="spaceInfoRefreshToken"
           @share="openAlbumShareById"
+          @menu="onSpaceTileContextMenu"
           @add="(event) => spaceView?.startAdd(event)"
-          @renamed="onSpaceInfoRenamed"
-          @removed="onSpaceInfoRemoved"
+          @show-person="(personId) => spaceView?.showPerson(personId)"
+          @leave="spaceView?.leave()"
           @feedback="setFeedback"
         />
         <DashboardSpace
@@ -856,6 +903,7 @@
           @update:sort="onExplorerTableSort"
           @navigate-space-folder="onNavigateSpaceFolder"
           @open="openSpaceResource"
+          @open-path="(path) => $router.push(path)"
           @open-media="openSpaceMedia"
           @open-markdown="openSpaceMarkdown"
           @open-drive-markdown="openDriveMarkdown"
@@ -881,6 +929,18 @@
         <DashboardTrash @restored="onTrashRestored" @feedback="setFeedback" />
       </section>
 
+      <SharedLinkFeed
+        v-if="linkShare && activeSection.kind === 'link'"
+        :share="linkShare"
+        :query="searchQuery"
+        :guest="false"
+        :selected-keys="selectedKeys"
+        @update:selected-keys="onWorkspaceSelectionChange"
+        :actions-to="spaceTopActions"
+        @facets="onFeedFacets"
+        @preview="(item, list) => $emit('link-preview', item, list)"
+      />
+
       <section
         v-if="isLoggedIn && activeSection.kind === 'spaces'"
         class="dashboard-folder-content"
@@ -895,6 +955,7 @@
           @feedback="setFeedback"
           @open-space="(spaceId) => selectDashboardSection({ kind: 'space', spaceId })"
           @create-space="createSpace"
+          @space-menu="onSpaceTileContextMenu"
           @share="openUnifiedShare"
         />
       </section>
@@ -976,7 +1037,7 @@
       >
         <div class="dash-section-head"><h2>{{ t('sharedWithMe') }}</h2></div>
         <ExplorerTableView
-          v-if="sharedFiltered.length && explorerViewMode === 'table'"
+          v-if="sharedTableRows.length && explorerViewMode === 'table'"
           :rows="sharedTableRows"
           :selected-keys="selectedKeys"
           :external-sort-mode="sortMode"
@@ -987,7 +1048,43 @@
           @contextmenu="onTableRowContextMenu"
           @album-click="onOpenAlbumByIdOrName"
         />
-        <div v-else class="dash-grid" data-feed-grid="shared">
+        <div v-else class="dash-grid q-tile-grid" data-feed-grid="shared">
+          <div
+            v-for="folder in sharedFolderTiles"
+            :key="'shared-folder-' + folder.id"
+            role="button"
+            tabindex="0"
+            class="subfolder-card q-tile"
+            :class="{ 'subfolder-card-zero-match': folder.zeroMatch, 'is-drop-target': recentFolderDropTargetId === folder.id }"
+            v-bind="folderAccent(folder.id)"
+            v-file-info="{ title: folder.name, rows: [[t('fileInfoModified'), folder.latest ? formatDate(folder.latest) : null]] }"
+            :data-recent-folder-tile="folder.id"
+            :data-select-key="'folder:' + folder.id"
+            :data-selected="selectedKeys.includes('folder:' + folder.id) || undefined"
+            @click="onRecentFolderTileClick($event, folder.id)"
+            @dblclick.stop="onRecentFolderTileDblClick($event, folder.id)"
+            @keydown.enter.self.prevent="selectedKeys.length <= 1 && selectFolder(folder.id)"
+            @contextmenu.prevent.stop="onGridFolderContextMenu($event, folder)"
+            @dragover="onRecentFolderDragOver($event, folder.id)"
+            @dragleave="onRecentFolderDragLeave($event, folder.id)"
+            @drop="onRecentFolderDrop($event, folder.id)"
+          >
+            <TileBody
+              kind="folder"
+              :name="folder.name"
+              :meta="joinFacts(folder.displayCount, shortDate(folder.latest, locale))"
+              :cover-urls="folderCovers.coversOf(folder.id)"
+            />
+            <button
+              type="button"
+              class="card-manage subfolder-card-menu"
+              :title="t('groupActions')"
+              :aria-label="t('groupActions')"
+              :data-recent-folder-menu="folder.id"
+              @pointerdown.stop
+              @click.stop="onGridFolderContextMenu($event, folder)"
+            >⋯</button>
+          </div>
           <DashboardFeedResourceGrid
             :items="feedItems(sharedFiltered, 'shared')"
             scope="shared"
@@ -1010,11 +1107,11 @@
             @select-action="handleResourceAction"
             @contextmenu="(ev, item) => onGridItemContextMenu(ev, item)"
           />
-          <button v-if="!sharedFiltered.length && !hasActiveFilter" type="button" class="dashboard-add-tile" data-feed-add="shared" data-feed-empty="shared" @click.stop="openAddFromTile('shared')">
+          <button v-if="!sharedFiltered.length && !sharedFolderTiles.length && !hasActiveFilter" type="button" class="dashboard-add-tile" data-feed-add="shared" data-feed-empty="shared" @click.stop="openAddFromTile('shared')">
             <span class="dashboard-add-tile-label"><Plus :size="18" aria-hidden="true" />{{ t('add') }}</span>
           </button>
         </div>
-        <div v-if="!sharedFiltered.length && hasActiveFilter" class="dash-empty" data-feed-empty="shared">
+        <div v-if="!sharedFiltered.length && !sharedFolderTiles.length && hasActiveFilter" class="dash-empty" data-feed-empty="shared">
           {{ t('noFilterMatches') }}
           <button v-if="hasActiveFilter" type="button" class="dash-empty-reset" data-reset-filters @click.stop="resetFilters">{{ t('resetFilters') }}</button>
         </div>
@@ -1054,7 +1151,7 @@
           @contextmenu="onTableRowContextMenu"
           @album-click="onOpenAlbumByIdOrName"
         />
-        <div v-else class="dash-grid" data-feed-grid="interactive">
+        <div v-else class="dash-grid q-tile-grid" data-feed-grid="interactive">
           <DashboardInteractiveFeedGrid
             :items="feedItems(visibleInteractiveTemplateItems, 'interactive')"
             :is-logged-in="isLoggedIn"
@@ -1136,7 +1233,7 @@
           @contextmenu="onTableRowContextMenu"
           @album-click="onOpenAlbumByIdOrName"
         />
-        <div v-else class="dash-grid" data-feed-grid="public">
+        <div v-else class="dash-grid q-tile-grid" data-feed-grid="public">
           <DashboardFeedResourceGrid
             :items="feedItems(publicFiltered, 'public')"
             scope="public"
@@ -1191,7 +1288,7 @@
         :min-count="showMobileSelectionBar ? 1 : 2"
         :compact="showMobileSelectionBar"
         :contained="true"
-        :android-tabbar-offset="isAndroidApp"
+        :android-tabbar-offset="hasMobileTabbar"
         :pulse-token="multiselectPulseToken"
         compact-attr="dashboard"
         :busy="isBusy"
@@ -1219,7 +1316,7 @@
         @close="onCloseMultiselectBar"
       />
       <button
-        v-if="isLoggedIn && showFolderFab && !showMobileSelectionBar"
+        v-if="isLoggedIn && showFolderFab && !showMobileSelectionBar && !(activeSection.kind === 'yandex' && !yandexConnected)"
         type="button"
         class="dashboard-fab fab-create"
         :class="{ 'is-tucked': selectionDockOpen }"
@@ -1239,7 +1336,7 @@
         @change="onGalleryFabUploadInputChange"
       />
       <ExplorerMobileTabBar
-        v-if="isLoggedIn && isAndroidApp"
+        v-if="hasMobileTabbar"
         :active-activity="mobileTabActivity"
         @select-activity="onSelectActivity"
       />
@@ -1283,6 +1380,7 @@
       :is-dir="unifiedShare.isDir"
       :title="unifiedShare.title"
       :auto-sync-badge="unifiedShare.autoSyncBadge"
+      :start-with="unifiedShare.startWith"
       @changed="onUnifiedShareChanged"
       @saved-as-album="onUnifiedShareSavedAsAlbum"
       @feedback="setFeedback"
@@ -1298,6 +1396,12 @@
       :can-create="explorerCtxMenu.canCreate"
       :create-options="explorerCtxMenu.createOptions"
       :can-share="explorerCtxMenu.canShare"
+      :can-open="!explorerCtxMenu.ofOpenSpace"
+      :can-open-new-tab="!explorerCtxMenu.ofOpenSpace"
+      :dropdown="Boolean(explorerCtxMenu.topMore)"
+      :view-groups="explorerCtxMenu.topMore ? topViewGroups : []"
+      @pick-view="onPickTopView"
+      :can-copy-link="Boolean(explorerCtxMenu.ofOpenSpace) && !explorerCtxMenu.topMore"
       :can-favorite="explorerCtxMenu.canFavorite"
       :can-import-to-qspace="ctxCanImportToQspace"
       :can-move="explorerCtxMenu.canMove"
@@ -1310,11 +1414,12 @@
       :delete-label="explorerCtxMenu.deleteLabel"
       :is-favorite="explorerCtxMenu.isFavorite"
       :albums="contextMenuAlbums"
-      @close="explorerCtxMenu.open = false"
+      @close="closeExplorerCtxMenu"
       @open="onCtxMenuOpen"
       @open-new-tab="onCtxMenuOpenNewTab"
       @create-item="onCtxMenuCreateItem"
       @share="onCtxMenuShare"
+      @copy-link="spaceInfoBar?.copyLink()"
       @add-to-album="onCtxMenuAddToAlbum"
       @toggle-favorite="onCtxMenuToggleFavorite"
       @import-to-qspace="onCtxImportYandexToQspace"
@@ -1413,10 +1518,9 @@
 </template>
 
 <script lang="ts">
-import { vAlignRowPreviews } from '../directives/alignRowPreviews';
 import { shortcutKey, layoutShortcutsEnabled } from '../utils/shortcutKey';
-import { ChevronDown, ChevronUp, File as FileIcon, Folder, Plus, SlidersHorizontal, UsersRound } from '@lucide/vue';
-import { defineAsyncComponent, defineComponent, ref, shallowRef, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type Ref } from 'vue';
+import { ChevronDown, ChevronUp, Crown, File as FileIcon, Folder, FolderTree, LayoutGrid, List, MoreHorizontal, Plus, Rows3, SlidersHorizontal, UsersRound } from '@lucide/vue';
+import { defineAsyncComponent, defineComponent, markRaw, ref, shallowRef, reactive, onBeforeUnmount, onMounted, computed, nextTick, watch, type PropType, type Ref } from 'vue';
 import { alertDialog, confirmDelete, confirmDialog, promptDialog } from '../composables/appDialog';
 import { currentUploadConflictDialog, resolveUploadConflicts } from '../composables/uploadConflictDialog';
 import { selectAll, selectRange, selectionKey, toggleSelection } from '../dashboard/selection';
@@ -1435,6 +1539,7 @@ import { isPublicSectionEnabled, SHOW_PUBLIC_SECTION } from '../navigation/publi
 import {
   buildCloudPath,
   buildExplorerPath,
+  buildMediaPath,
   buildFilesMarkdownPath,
   buildFolderPathSegments,
   buildResourcePath,
@@ -1455,7 +1560,7 @@ export { SHOW_PUBLIC_SECTION };
 import { provideFileFrequency } from '../composables/useFileFrequency';
 import { useFolderFrequency } from '../composables/useFolderFrequency';
 import { useI18n } from '../composables/useI18n';
-import { LAYOUT, matchesMedia, useMediaQuery } from '../composables/layoutMedia';
+import { COARSE_POINTER, LAYOUT, matchesMedia, useMediaQuery } from '../composables/layoutMedia';
 import { registerBackHandler, useBackHandler } from '../composables/useBackHandler';
 import { isTouchInteraction, useTouchDevice } from '../composables/useTouchDevice';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
@@ -1483,9 +1588,25 @@ import type {
   InlineSearchTypeOption,
 } from '../components/dashboard/ExplorerInlineSearch.vue';
 import type { FeedFacetsBinding } from '../components/dashboard/feedFacets';
+import { savedItemPath } from '../composables/feedItemActions';
+import SharedLinkFeed from '../components/dashboard/SharedLinkFeed.vue';
+import type { PublicShareUnlockedResponse } from '../api/shares';
 import DashboardSpacesOverview from '../components/dashboard/DashboardSpacesOverview.vue';
 import DashboardShared from '../components/dashboard/DashboardShared.vue';
 import SpaceInfoBar from '../components/dashboard/SpaceInfoBar.vue';
+import { useAppBack } from '../navigation/appBack';
+import FeedLayoutToggle from '../components/dashboard/FeedLayoutToggle.vue';
+import SpacePlusIcon from '../components/SpacePlusIcon.vue';
+import { useSpacesMineOnly } from '../composables/useSpacesMineOnly';
+import TileBody from '../components/dashboard/TileBody.vue';
+import FileTypeIcon from '../components/dashboard/FileTypeIcon.vue';
+import FormatPreview from '../components/dashboard/FormatPreview.vue';
+import ResourceThumb from '../components/dashboard/ResourceThumb.vue';
+import { useCardPreviews } from '../composables/useCardPreviews';
+import { useFolderCovers } from '../composables/useFolderCovers';
+import { flipTiles } from '../composables/flipTiles';
+import { morphView } from '../composables/useViewMorph';
+import { joinFacts, objectsCount, shortDate } from '../dashboard/tile-meta';
 import { isSharedMountsEnabled } from '../sharing/sharedMountsFlag';
 import type { ShareStateDto, ShareTargetType } from '../api/shares';
 import WishlistShareModal from '../components/wishlist/WishlistShareModal.vue';
@@ -1524,6 +1645,7 @@ import DashboardAuthHeader from '../components/dashboard/DashboardAuthHeader.vue
 import DashboardAccessRequests from '../components/dashboard/DashboardAccessRequests.vue';
 import type { DashboardResourceAction, DashboardResourceActionItem } from '../components/dashboard/resource-card.types';
 import { vHint } from '../directives/hint';
+import { vFileInfo } from '../directives/fileInfo';
 import DashboardFolderFiles from '../components/dashboard/DashboardFolderFiles.vue';
 import { singleType, typePasses, type DashboardContentType } from '../dashboard/content-filter';
 import { matchesCanvas as matchesCanvasResource, matchesFolderItem as matchesFolderResource, matchesPublicItem as matchesPublicResource, matchesSelectedTags, sortResources } from '../dashboard/resource-filters';
@@ -1721,7 +1843,7 @@ const DASHBOARD_PULL_THRESHOLD = 72;
 const RECENT_RESOURCES_LIMIT = 12;
 
 export default defineComponent({
-  directives: { hint: vHint, alignRowPreviews: vAlignRowPreviews },
+  directives: { hint: vHint, fileInfo: vFileInfo },
   components: {
     DashboardSidebar,
     ExplorerHeadroomBar,
@@ -1735,6 +1857,12 @@ export default defineComponent({
     DashboardSpacesOverview,
     DashboardShared,
     SpaceInfoBar,
+    FeedLayoutToggle,
+    SpacePlusIcon,
+    TileBody,
+    FileTypeIcon,
+    FormatPreview,
+    ResourceThumb,
     WishlistShareModal,
     DriveFileProperties,
     DashboardSortMenu,
@@ -1773,16 +1901,24 @@ export default defineComponent({
     ChevronUp,
     FileIcon,
     Folder,
+    MoreHorizontal,
+    Crown,
     Plus,
     SlidersHorizontal,
     UsersRound,
+    SharedLinkFeed,
   },
-  setup() {
+  props: {
+    /** `/s/:token` for a signed-in reader: the shared folder as a section of the explorer. */
+    linkShare: { type: Object as PropType<PublicShareUnlockedResponse>, default: null },
+  },
+  emits: ['link-preview'],
+  setup(props) {
     const router = useRouter();
     const { t, locale } = useI18n();
     const { winterVisible } = useWinterTheme();
     useFrostShake();
-    useDocumentTitle(computed(() => t('home')));
+    useDocumentTitle(computed(() => (props.linkShare ? props.linkShare.title : t('home'))));
     /** Admin shows in the sidebar; checked again with the hub once the dashboard opens. */
     const admin = ref(isAdmin());
     const isLoggedIn = isAuthenticated();
@@ -1841,12 +1977,18 @@ export default defineComponent({
     const sortSyncSeq = ref(0);
     const folderSortChosen = ref(false);
     const isMobileHeadroom = useMediaQuery(LAYOUT.dashboardDrawer);
+    const isTouchScreen = useMediaQuery(COARSE_POINTER);
+    const isPhoneWidth = useMediaQuery(LAYOUT.phoneOnly);
+    /** A phone's browser: the app's bottom bar, but not its short tables. A half-screen window with a mouse is neither (B-008). */
+    const isPhoneWeb = computed(() => !isAndroidApp.value && isMobileHeadroom.value && (isTouchScreen.value || isPhoneWidth.value));
+    /** Home, Files, Media at the bottom; the class `is-android-app` makes room for it. */
+    const hasMobileTabbar = computed(() => isLoggedIn && (isAndroidApp.value || isPhoneWeb.value));
     const { isCoarse, isCompactViewport } = useTouchDevice();
     const openMenuCanvasId = ref('');
     const openControlMenu = ref('');
     const showPublicSection = computed(() => isPublicSectionEnabled());
     const activeSection = ref<DashboardSection>({
-      kind: isLoggedIn ? 'recent' : (isPublicSectionEnabled() ? 'public' : 'recent'),
+      kind: props.linkShare ? 'link' : isLoggedIn ? 'recent' : (isPublicSectionEnabled() ? 'public' : 'recent'),
     });
     const gallerySection = ref<GallerySection | 'trash'>('library');
     const galleryAlbumId = ref<string | null>(null);
@@ -1893,7 +2035,11 @@ export default defineComponent({
     ));
     const explorerViewMode = layoutPrefs.viewMode;
     const setExplorerViewMode = (mode: 'grid' | 'table' | 'list') => {
-      layoutPrefs.setViewMode(mode);
+      void morphView(dashboardShell.value, () => layoutPrefs.setViewMode(mode));
+    };
+    const spacesLayout = layoutPrefs.spacesLayout;
+    const setSpacesLayout = (mode: 'feed' | 'tree') => {
+      void morphView(dashboardShell.value, () => layoutPrefs.setSpacesLayout(mode));
     };
     const albumViewMode = layoutPrefs.albumView;
     const setAlbumViewMode = (mode: 'feed' | 'table') => {
@@ -2976,7 +3122,7 @@ export default defineComponent({
     };
     const toggleFeedSectionExpanded = (section: ExpandableFeedSection) => {
       const collapsing = isFeedSectionExpanded(section);
-      animateFeedGrid(`[data-feed-grid="${section}"]`, collapsing, feedLimit(section), () => {
+      animateFeedGrid(`[data-feed-grid="${section}"]`, collapsing, feedLimit(section) + (section === 'shared' ? sharedFolderTiles.value.length : 0), () => {
         expandedFeedSections.value = collapsing
           ? expandedFeedSections.value.filter((item) => item !== section)
           : [...expandedFeedSections.value, section];
@@ -3111,7 +3257,7 @@ export default defineComponent({
         const knownFolders = new Set(allResourceFolders.value.map((folder) => folder.id));
         expandedTreeIds.value = expandedTreeIds.value.filter((id) => knownFolders.has(id));
         if (pendingHierarchicalPath) {
-          await applyHierarchicalRoute(pendingHierarchicalPath, { allowHubLookup: true });
+          await applyHierarchicalRoute(pendingHierarchicalPath, { allowHubLookup: true, foldersAreFresh: true });
         }
         restoreSelectedFolder();
         writeDashboardCache();
@@ -3141,6 +3287,8 @@ export default defineComponent({
         || filesPinch.isPinching.value
         || drawerSwipe.isDragging.value
         || activeSection.value.kind === 'gallery'
+        // A reload of the dashboard brings nothing new to a link.
+        || activeSection.value.kind === 'link'
       ) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest('.dashboard-modal-backdrop, input, textarea, select, [contenteditable="true"]')) return;
@@ -4354,7 +4502,7 @@ export default defineComponent({
         || (key.startsWith('album:') && spaceIds.has(key.slice('album:'.length)))
         || (activeSection.value.kind === 'yandex' && key.startsWith('yandex:'))
         // These feeds keep track of their own objects.
-        || activeSection.value.kind === 'spaces' || activeSection.value.kind === 'shared'
+        || activeSection.value.kind === 'spaces' || activeSection.value.kind === 'shared' || activeSection.value.kind === 'link'
         || (activeSection.value.kind === 'space' && (key.startsWith('folder:') || key.startsWith('src-q:') || key.startsWith('src-y:') || key.startsWith('y-dir:') || key.startsWith('source:')))
         || Boolean(pendingExplorerSelectionKeys.value?.includes(key))
         || Boolean(transferredExplorerKeys.value?.has(key));
@@ -4402,7 +4550,7 @@ export default defineComponent({
       setSelectedKeys: (keys) => {
         selectedKeys.value = keys;
       },
-      excludeContainerSelector: '[data-explorer-table], [data-space-view], [data-yandex-view]',
+      excludeContainerSelector: '[data-explorer-table], [data-space-view], [data-yandex-view], [data-feed-view]',
       isBlocked: () => filesPinch.isPinching.value || filesPinch.isRecentlyPinched(),
       topInsetPx: 54,
       bottomInsetPx: () => (selectedKeys.value.length > 0 ? 124 : 72),
@@ -4437,12 +4585,14 @@ export default defineComponent({
         filesPinchHudVisible.value = true;
       },
       onStep: (direction) => {
-        if (isMobileHeadroom.value) {
-          layoutPrefs.setMobileTileCols(mobileTileCols.value - direction);
-        } else {
-          const current = desktopTileCols.value ?? DESKTOP_TILE_COLS_DEFAULT;
-          layoutPrefs.setDesktopTileCols(current - direction);
-        }
+        void flipTiles(dashboardShell.value, 'data-select-key', () => {
+          if (isMobileHeadroom.value) {
+            layoutPrefs.setMobileTileCols(mobileTileCols.value - direction);
+          } else {
+            const current = desktopTileCols.value ?? DESKTOP_TILE_COLS_DEFAULT;
+            layoutPrefs.setDesktopTileCols(current - direction);
+          }
+        });
       },
       onPinchEnd: () => {
         clearFilesPinchHudTimer();
@@ -4487,7 +4637,7 @@ export default defineComponent({
       if (!card) return;
       const onBox = Boolean(target?.closest('[data-select-box]'));
       // The card's own menu, pin, share button, and rename field keep working.
-      if (!onBox && target?.closest('.card-manage, .card-menu, .card-pin, .card-title-input, .space-overview-share-btn')) return;
+      if (!onBox && target?.closest('.card-manage, .card-menu, .card-pin, .card-title-input')) return;
       const key = card.dataset.selectKey!;
       if (isTouchInteraction(event) && !onBox && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
         if (selectedKeys.value.length === 0) {
@@ -5341,7 +5491,7 @@ export default defineComponent({
      * /drive/<folder>) land here. Read once, then dropped from the address.
      */
     const takeAddressSection = (): boolean => {
-      if (!isLoggedIn) return false;
+      if (!isLoggedIn || props.linkShare) return false;
       const query = router.currentRoute?.value?.query ?? {};
       const section = typeof query.section === 'string' ? query.section : '';
       // Public is a persistent, bookmarkable page when enabled. Other section links are one-shot.
@@ -5610,10 +5760,7 @@ export default defineComponent({
         ...rest
       } = query;
       if (parseExplorerPath(currentRoutePath())) {
-        const targetPath = buildExplorerPath(activeSection.value, {
-          folders: allResourceFolders.value,
-          albums: allSpaces.value,
-        });
+        const targetPath = explorerPathOf(activeSection.value);
         lastSyncedRoutePath = normalizePathname(targetPath);
         void router.replace({ path: targetPath, query: rest });
       } else {
@@ -6267,7 +6414,7 @@ export default defineComponent({
     };
     /** Back from Yandex's consent page: `?space=yandex&yandex=connected|error`. */
     const takeYandexReturn = (): boolean => {
-      if (typeof window === 'undefined') return false;
+      if (typeof window === 'undefined' || props.linkShare) return false;
       const url = new URL(window.location.href);
       const space = url.searchParams.get('space');
       const result = url.searchParams.get('yandex');
@@ -7308,7 +7455,7 @@ export default defineComponent({
     // A top folder for this user: no parent, or one they cannot see - a folder
     // shared from inside someone else's has a parentId the user has no folder for.
     const visibleFolderIds = computed(() => new Set(allResourceFolders.value.map((folder) => folder.id)));
-    const recentFolderTiles = computed(() => allFolderSummaries.value
+    const topFolderTiles = computed(() => allFolderSummaries.value
       .filter((folder) => !folder.parentId || !visibleFolderIds.value.has(folder.parentId))
       .map((folder) => {
         const totalCount = folder.items.length;
@@ -7328,16 +7475,21 @@ export default defineComponent({
         return {
           id: folder.id,
           name: folder.name,
+          role: folder.role,
           count,
           latest: folderLatest.value.get(folder.id) ?? null,
           // A folder that's genuinely empty reads as "Empty"; one that's
           // empty only because of the active filter shows a literal "0" -
           // "Empty" would wrongly suggest nothing was ever put in it.
-          displayCount: count === 0 ? (hasActiveFilter.value ? '0' : t('emptyFolder')) : String(count),
+          displayCount: count === 0 && !hasActiveFilter.value ? t('emptyFolder') : objectsCount(count, t, locale.value),
           zeroMatch: hasActiveFilter.value && count === 0,
         };
       })
       .sort(compareFolders));
+    /** Home: a folder somebody shared stands under «Доступные мне», where that section shows folders at all. */
+    const isForeignFolder = (folder: { role?: string }) => isSharedMountsEnabled() && Boolean(folder.role) && folder.role !== 'owner';
+    const recentFolderTiles = computed(() => topFolderTiles.value.filter((folder) => !isForeignFolder(folder)));
+    const sharedFolderTiles = computed(() => (isHomeFeed.value ? topFolderTiles.value.filter(isForeignFolder) : []));
 
     const countedFolderIds = computed(() => [
       ...allFolderSummaries.value.filter((folder) => !(folder.parentId ?? null)).map((folder) => folder.id),
@@ -7563,6 +7715,7 @@ export default defineComponent({
     let syncingFromRoute = false;
     let pendingHierarchicalPath: string | null = null;
     let lastSyncedRoutePath = '';
+    const HUB_ID = /^[0-9a-f-]{36}$/i;
 
     const currentRoutePath = (): string => {
       const cur = router.currentRoute?.value as { path?: string; fullPath?: string } | undefined;
@@ -7571,12 +7724,36 @@ export default defineComponent({
       return '/dashboard';
     };
 
+    const explorerPathOf = (section: DashboardSection): string => (
+      section.kind === 'gallery'
+        ? buildMediaPath(galleryAlbumId.value, allSpaces.value)
+        : buildExplorerPath(section, { folders: allResourceFolders.value, albums: allSpaces.value })
+    );
+
+    // Opening or leaving a Space of «Медиа» changes the address, so Back and reload return to it.
+    watch(() => galleryAlbumId.value, (id) => {
+      if (activeSection.value.kind !== 'gallery') return;
+      // An address that already names this Space (by id, by name) is left as typed.
+      const address = parseExplorerPath(currentRoutePath());
+      const key = address?.namespace === 'media' ? address.albumKey : undefined;
+      if (id && key && (key === id || resolveAlbumIdFromKey(key, allSpaces.value) === id)) return;
+      // A phone's drawer closes by popping its own history entry: the new address goes in after that.
+      if (!(window.history.state as { __qspaceBackTop?: unknown } | null)?.__qspaceBackTop) {
+        syncExplorerUrl({ kind: 'gallery' });
+        return;
+      }
+      const sync = () => {
+        window.removeEventListener('popstate', sync);
+        clearTimeout(fallback);
+        setTimeout(() => { if (activeSection.value.kind === 'gallery') syncExplorerUrl({ kind: 'gallery' }); });
+      };
+      const fallback = setTimeout(sync, 400);
+      window.addEventListener('popstate', sync);
+    });
+
     const syncExplorerUrl = (section: DashboardSection, options: { replace?: boolean } = {}) => {
       if (!isLoggedIn || syncingFromRoute) return;
-      const targetPath = buildExplorerPath(section, {
-        folders: allResourceFolders.value,
-        albums: allSpaces.value,
-      });
+      const targetPath = explorerPathOf(section);
       const normalizedTarget = normalizePathname(targetPath);
       const currentPath = currentRoutePath();
       if (normalizedTarget === currentPath) return;
@@ -7614,6 +7791,17 @@ export default defineComponent({
         }
         if (parsed.namespace === 'media') {
           activeSection.value = { kind: 'gallery' };
+          if (!parsed.albumKey) {
+            galleryAlbumId.value = null;
+            return 'applied';
+          }
+          const mediaSpaceId = resolveAlbumIdFromKey(parsed.albumKey, allSpaces.value)
+            ?? (HUB_ID.test(parsed.albumKey) ? parsed.albumKey : null);
+          if (!mediaSpaceId) {
+            pendingHierarchicalPath = normalized;
+            return 'pending';
+          }
+          if (galleryAlbumId.value !== mediaSpaceId) onGallerySelectAlbum(mediaSpaceId);
           return 'applied';
         }
         if (parsed.namespace === 'trash') {
@@ -7664,7 +7852,9 @@ export default defineComponent({
             activeSection.value = { kind: 'spaces' };
             return 'applied';
           }
-          const matchedAlbumId = resolveAlbumIdFromKey(parsed.albumKey, allSpaces.value);
+          // The list leaves shared bundles out, and a Space shared a minute ago may not be in it yet.
+          const matchedAlbumId = resolveAlbumIdFromKey(parsed.albumKey, allSpaces.value)
+            ?? (!parsed.segments.length && HUB_ID.test(parsed.albumKey) ? parsed.albumKey : null);
           if (matchedAlbumId) {
             const subFolderId = parsed.segments.length
               ? resolveFolderIdFromSegments(parsed.segments, allResourceFolders.value)
@@ -7687,7 +7877,7 @@ export default defineComponent({
 
     const applyHierarchicalRoute = async (
       rawPathname: string,
-      options: { allowHubLookup?: boolean } = {},
+      options: { allowHubLookup?: boolean; foldersAreFresh?: boolean } = {},
     ): Promise<boolean> => {
       const syncResult = applyHierarchicalRouteSync(rawPathname);
       if (syncResult === 'applied') return true;
@@ -7696,6 +7886,11 @@ export default defineComponent({
       const normalized = normalizePathname(rawPathname);
       const parsed = parseExplorerPath(normalized);
       if (!parsed || parsed.namespace !== 'files' || !parsed.segments.length || !options.allowHubLookup) {
+        return true;
+      }
+      // `/files/<id>` of a folder shared after the list had loaded: read the list again, `load` applies the address.
+      if (!options.foldersAreFresh && parsed.segments.length === 1 && HUB_ID.test(parsed.segments[0]!)) {
+        await load({ showLoading: false });
         return true;
       }
 
@@ -7744,6 +7939,11 @@ export default defineComponent({
       options: { replaceUrl?: boolean; skipUrlSync?: boolean } = {},
     ) => {
       clearDashboardReturnOrigin();
+      // «Публичные» is a query of the page it is on, and a link's page has none.
+      if (props.linkShare && section.kind === 'public') {
+        void router.push({ path: '/home', query: { section: 'public' } });
+        return;
+      }
       const normalizedSection: DashboardSection = !showPublicSection.value && section.kind === 'public'
         ? { kind: 'recent' }
         : section;
@@ -7799,6 +7999,7 @@ export default defineComponent({
     };
 
     /** One level up: parent folder, Q Space/home from a top-level folder, parent Yandex path, or Albums from a Space. */
+    const { canGoBack, goBack } = useAppBack();
     const goToParentFolder = (): boolean => {
       if (activeSection.value.kind === 'folder') {
         const folder = activeFolder.value;
@@ -7949,9 +8150,10 @@ export default defineComponent({
         || (
           activeSection.value.kind === 'gallery'
           && gallerySection.value !== 'trash'
-          && !galleryAlbumId.value
+          // An open Space takes «+» from those who may add to it.
+          && (!galleryAlbumId.value || ['owner', 'editor'].includes(allSpaces.value.find((s) => s.id === galleryAlbumId.value)?.role ?? ''))
           && !isGalleryAlbumReadOnly.value
-          && !isGalleryFolderReadOnly.value
+          && (Boolean(galleryAlbumId.value) || !isGalleryFolderReadOnly.value)
         )
       )
     ));
@@ -7962,6 +8164,10 @@ export default defineComponent({
 
     const onExplorerFabClick = () => {
       if (activeSection.value.kind === 'gallery') {
+        if (galleryAlbumId.value) {
+          galleryViewRef.value?.addToSpace();
+          return;
+        }
         galleryUploadPickerOpen.value = true;
         return;
       }
@@ -8092,8 +8298,6 @@ export default defineComponent({
 
     const headroomViewToggleMode = computed<HeadroomViewToggleMode>(() => {
       if (activeSection.value.kind === 'trash') return 'none';
-      // The folder tree is its own layout: tiles / table would change nothing.
-      if (hasFeedSortBar.value && layoutPrefs.spacesLayout.value === 'tree') return 'none';
       return 'explorer';
     });
 
@@ -8434,6 +8638,32 @@ export default defineComponent({
       }
       return result;
     });
+    const countLabel = (count: number | undefined) => (count ? objectsCount(count, t, locale.value) : t('emptyFolder'));
+    // Pictures of Home's tiles: folders by their first photos, Spaces by the covers the hub names.
+    const folderCovers = useFolderCovers();
+    const homePreviews = useCardPreviews();
+    const spaceCoverKey = (fileId: string) => `space-cover:${fileId}`;
+    const homeCoversOf = (kind: string, id: string): string[] => {
+      if (kind === 'folder') return folderCovers.coversOf(id);
+      if (kind !== 'space') return [];
+      const ids = allSpaces.value.find((space) => space.id === id)?.coverFileIds ?? [];
+      return ids.flatMap((fileId) => homePreviews.previewOf(spaceCoverKey(fileId)) ?? []);
+    };
+    watch(
+      () => (isHomeFeed.value && explorerViewMode.value === 'grid' ? [favoriteTiles.value, topFolderTiles.value, spaceTiles.value] as const : null),
+      (shown) => {
+        if (!shown) return;
+        const [favorites, folders, spaces] = shown;
+        folderCovers.load([...favorites.filter((fav) => fav.kind === 'folder').map((fav) => fav.id), ...folders.map((folder) => folder.id)]);
+        void homePreviews.load([
+          ...favorites
+            .filter((fav) => (fav.kind === 'drive-file' || fav.kind === 'file') && /\.(jpe?g|png|webp|gif|heic|heif|avif|mp4|mov|webm|mkv|avi)$/i.test(fav.name))
+            .map((fav) => ({ key: fav.key, fileId: fav.id })),
+          ...spaces.flatMap((space) => (space.coverFileIds ?? []).slice(0, 4).map((fileId) => ({ key: spaceCoverKey(fileId), fileId }))),
+        ]);
+      },
+      { immediate: true },
+    );
     const favoriteFileSubtitle = (name: string): string =>
       isMarkdownFile({ name }) ? t('document') : resourceTypeLabel('drive-file', t);
     const isMarkdownFavorite = (fav: HomeFavoriteTile): boolean =>
@@ -8592,7 +8822,8 @@ export default defineComponent({
     );
     const sharedTableRows = computed<ExplorerTableRow[]>(() =>
       buildFolderExplorerTableRows(
-        [],
+        // The table has no dimmed rows: under a search or a filter only what matches stays.
+        allFolderSummaries.value.filter((folder) => sharedFolderTiles.value.some((tile) => tile.id === folder.id && !tile.zeroMatch)),
         feedItems(sharedFiltered.value, 'shared'),
         [],
         { sourceLabel: `${t('qSpace')}/${t('sharedWithMe')}`, t, selectionKey, albumMemberships: albumMemberships.value },
@@ -8641,6 +8872,7 @@ export default defineComponent({
       title?: string;
       tempBundleId?: string;
       autoSyncBadge?: boolean;
+      startWith?: 'link' | 'people';
     };
 
     const spacesOverviewRef = ref<{ reload?: () => Promise<void> } | null>(null);
@@ -8653,9 +8885,8 @@ export default defineComponent({
       else resetFilters();
     };
     // These sections carry their own PrioritySortBar, selection dock and context menu.
-    const isOverviewFeed = computed(() => showSharedMountsFeed.value || activeSection.value.kind === 'spaces');
+    const isOverviewFeed = computed(() => showSharedMountsFeed.value || activeSection.value.kind === 'spaces' || activeSection.value.kind === 'link');
     const hasFeedSortBar = computed(() => isOverviewFeed.value || activeSection.value.kind === 'space');
-    const spacesLayout = layoutPrefs.spacesLayout;
     /** Tags of the resources this account can list, by `<kind>:<id>`: a Space's feed carries none itself. */
     const spaceResourceTags = computed<ReadonlyMap<string, readonly string[]>>(() => {
       const map = new Map<string, readonly string[]>();
@@ -8668,18 +8899,13 @@ export default defineComponent({
       return map;
     });
     const spaceInfoRefreshToken = ref(0);
-    const onSpaceInfoRenamed = () => { void spaceView.value?.reload?.(); };
-    const onSpaceInfoRemoved = () => {
-      void loadSpaces(true);
-      selectDashboardSection({ kind: 'spaces' });
-    };
     const unifiedShare = ref<UnifiedShareTarget | null>(null);
 
     const openUnifiedShare = (target: UnifiedShareTarget) => {
       unifiedShare.value = target;
     };
 
-    const openAlbumShareById = async (targetId: string) => {
+    const openAlbumShareById = async (targetId: string, startWith?: 'people') => {
       const known = allSpaces.value.find((s) => s.id === targetId);
       let title = known?.name || t('share');
       let autoSyncBadge = false;
@@ -8697,6 +8923,7 @@ export default defineComponent({
         targetId,
         title,
         autoSyncBadge,
+        startWith,
       });
     };
 
@@ -9209,6 +9436,10 @@ export default defineComponent({
       canProperties: boolean;
       deleteLabel: string;
       isFavorite: boolean;
+      /** The menu of the Space on screen: nothing to open, and its link to copy. */
+      ofOpenSpace?: boolean;
+      /** The «⋯» of a phone's top bar: falls from the button; share and link are buttons beside it. */
+      topMore?: boolean;
     }>({
       open: false,
       x: 0,
@@ -9639,12 +9870,72 @@ export default defineComponent({
     };
 
     const onSpaceTileContextMenu = (event: MouseEvent, space: { id: string; name: string }) => {
-      openContextMenuForKeys(event.clientX, event.clientY, {
+      const { x, y } = resolveEventAnchor(event);
+      openContextMenuForKeys(x, y, {
         key: `space:${space.id}`,
         id: space.id,
         kind: 'space',
         name: space.name,
       });
+    };
+
+    const spaceInfoBar = ref<InstanceType<typeof SpaceInfoBar> | null>(null);
+    let spaceActionsTrigger: HTMLElement | null = null;
+    const closeExplorerCtxMenu = () => {
+      explorerCtxMenu.value.open = false;
+      const trigger = spaceActionsTrigger;
+      spaceActionsTrigger = null;
+      // Back to the button, unless the chosen action has taken the focus.
+      if (trigger) void nextTick(() => { const at = document.activeElement; if (!at || at === document.body || at.closest('[data-explorer-context-menu]')) trigger.focus({ preventScroll: true }); });
+    };
+    /** A phone's open Space: how it is shown is in the top «⋯». */
+    const phoneViewInMenu = computed(() => isMobileHeadroom.value && activeSection.value.kind === 'space');
+    const spacesMineOnly = useSpacesMineOnly();
+    const spaceTopActions = ref<HTMLElement | null>(null);
+    const setSpaceTopActions = (el: unknown) => { spaceTopActions.value = el as HTMLElement | null; };
+    /** A phone's bar: the Yandex account is a bubble in its middle. */
+    const yandexTopCenter = ref<HTMLElement | null>(null);
+    const setYandexTopCenter = (el: unknown) => { yandexTopCenter.value = el as HTMLElement | null; };
+    const openTopMore = (event: MouseEvent) => {
+      const trigger = event.currentTarget as HTMLElement;
+      const rect = trigger.getBoundingClientRect();
+      const x = Math.round(rect.right);
+      const y = Math.round(rect.bottom + 6);
+      const id = spaceId.value;
+      spaceActionsTrigger = trigger;
+      if (id) {
+        const name = activeSpace.value?.name ?? allSpaces.value.find((space) => space.id === id)?.name ?? '';
+        openContextMenuForItems(x, y, [{ key: `space:${id}`, id, kind: 'space', name }]);
+        explorerCtxMenu.value.ofOpenSpace = true;
+        explorerCtxMenu.value.canShare = false;
+      } else {
+        explorerCtxMenu.value = { ...explorerCtxMenu.value, open: true, x, y, items: [], emptyArea: false, canCreate: false, createOptions: [], ofOpenSpace: false };
+      }
+      explorerCtxMenu.value.topMore = true;
+    };
+    const topViewGroups = computed(() => [
+      {
+        id: 'layout',
+        label: t('feedLayoutLabel'),
+        value: spacesLayout.value,
+        options: [
+          { value: 'feed', label: t('feedLayoutFeed'), action: t('ctxShowFeed'), icon: markRaw(Rows3) },
+          { value: 'tree', label: t('feedLayoutTree'), action: t('ctxShowFolders'), icon: markRaw(FolderTree) },
+        ],
+      },
+      {
+        id: 'view',
+        label: t('explorerViewLabel'),
+        value: explorerViewMode.value === 'table' ? 'table' : 'grid',
+        options: [
+          { value: 'grid', label: t('explorerGridView'), action: t('ctxShowGrid'), icon: markRaw(LayoutGrid) },
+          { value: 'table', label: t('explorerTableView'), action: t('ctxShowTable'), icon: markRaw(List) },
+        ],
+      },
+    ]);
+    const onPickTopView = (group: string, value: string) => {
+      if (group === 'layout') setSpacesLayout(value as 'feed' | 'tree');
+      else setExplorerViewMode(value as 'grid' | 'table');
     };
 
     const onFavoriteTileContextMenu = (event: MouseEvent, fav: HomeFavoriteTile) => {
@@ -10470,6 +10761,7 @@ export default defineComponent({
             activeSpace.value = updated;
           }
           await loadSpaces(true);
+          if (spaceId.value === item.id) await spaceView.value?.reload?.();
         } catch (err) {
           setFeedback('error', err instanceof Error && err.message ? err.message : t('spaceActionFailed'));
         }
@@ -10602,6 +10894,7 @@ export default defineComponent({
         if (isOwner) {
           const confirmed = await confirmDialog({
             title: t('spaceDeleteTitle').replace('{name}', spaceName),
+            message: t('spaceInfoFilesStay'),
             confirmLabel: t('delete'),
             cancelLabel: t('cancel'),
             danger: true,
@@ -10610,7 +10903,7 @@ export default defineComponent({
           try {
             await spacesApi.remove(targetId);
             await loadSpaces(true);
-            if (spaceId.value === targetId) selectDashboardSection({ kind: 'recent' });
+            if (spaceId.value === targetId) selectDashboardSection({ kind: 'spaces' });
           } catch (err) {
             setFeedback('error', err instanceof Error && err.message ? err.message : t('spaceActionFailed'));
           }
@@ -10619,6 +10912,7 @@ export default defineComponent({
           if (!meId) return;
           const confirmed = await confirmDialog({
             title: t('spaceLeaveTitle').replace('{name}', spaceName),
+            message: t('spaceInfoFilesStay'),
             confirmLabel: t('spaceLeave'),
             cancelLabel: t('cancel'),
             danger: true,
@@ -10627,7 +10921,7 @@ export default defineComponent({
           try {
             await spacesApi.removeMember(targetId, meId);
             await loadSpaces(true);
-            if (spaceId.value === targetId) selectDashboardSection({ kind: 'recent' });
+            if (spaceId.value === targetId) selectDashboardSection({ kind: 'spaces' });
           } catch (err) {
             setFeedback('error', err instanceof Error && err.message ? err.message : t('spaceActionFailed'));
           }
@@ -10716,7 +11010,7 @@ export default defineComponent({
     };
 
     const onSpaceTileClick = (event: MouseEvent, targetSpaceId: string) => {
-      if ((event.target as HTMLElement | null)?.closest('.card-manage, .space-overview-share-btn')) return;
+      if ((event.target as HTMLElement | null)?.closest('.card-manage')) return;
       if (selectedKeys.value.length >= 1) {
         toggleSelected('space:' + targetSpaceId);
         return;
@@ -10727,7 +11021,7 @@ export default defineComponent({
     };
 
     const onSpaceTileDblClick = (event: MouseEvent, targetSpaceId: string) => {
-      if ((event.target as HTMLElement | null)?.closest('.card-manage, .space-overview-share-btn')) return;
+      if ((event.target as HTMLElement | null)?.closest('.card-manage')) return;
       if (!canDblClickOpen(event)) return;
       selectDashboardSection({ kind: 'space', spaceId: targetSpaceId });
     };
@@ -10889,7 +11183,7 @@ export default defineComponent({
       }
       if (
         typeof document !== 'undefined'
-        && Boolean(document.querySelector('.card-menu, [data-space-add-menu], [data-yandex-add-menu], [data-yandex-space-menu]'))
+        && Boolean(document.querySelector('.card-menu, [data-space-add-menu], [data-yandex-account-menu]'))
       ) {
         return;
       }
@@ -10942,8 +11236,13 @@ export default defineComponent({
       }
       const spaceItem = spaceItemsByKey.value.get(key);
       if (spaceItem) {
+        const saved = savedItemPath(spaceItem);
+        if (saved !== undefined) {
+          if (saved) void router.push(saved);
+          return true;
+        }
         if (spaceItem.kind === 'file' && spaceItem.id) {
-          const media = spaceFeedItems.value.filter((other) => other.kind === 'file' && (isPictureFile({ name: other.name, mime: other.mime }) || isVideoFile({ name: other.name, mime: other.mime })));
+          const media = spaceFeedItems.value.filter((other) => other.kind === 'file' && other.via !== 'link' && (isPictureFile({ name: other.name, mime: other.mime }) || isVideoFile({ name: other.name, mime: other.mime })));
           if (media.some((m) => m.key === spaceItem.key)) {
             openSpaceMedia(
               media.map((m) => {
@@ -11046,6 +11345,7 @@ export default defineComponent({
       activeSection,
       folders: allResourceFolders,
       dashboardShell,
+      tabIndex: () => (isMobileHeadroom.value ? ['home', 'explorer', 'gallery'].indexOf(mobileTabActivity.value) : -1),
       galleryLocation: () => [gallerySection.value, galleryAlbumId.value, galleryFolderId.value, galleryYandexPath.value],
     });
     const gallerySidebarCounts = ref<GallerySidebarCounts>({});
@@ -11587,7 +11887,7 @@ export default defineComponent({
         if (pendingHierarchicalPath || activeSection.value.kind === 'recent') {
           void applyHierarchicalRoute(initialPath);
         }
-      } else {
+      } else if (!props.linkShare) {
         restoreDashboardReturnOrigin();
       }
       window.addEventListener('resize', refreshOverflowIndicators);
@@ -11754,6 +12054,8 @@ export default defineComponent({
       dashboardViewRoot,
       dashboardMain,
       isAndroidApp,
+      hasMobileTabbar,
+      isPhoneWeb,
       isNativeDashboard,
       dashboardPullDistance,
       DASHBOARD_PULL_THRESHOLD,
@@ -11957,8 +12259,13 @@ export default defineComponent({
       spacesLayout,
       spaceResourceTags,
       spaceInfoRefreshToken,
-      onSpaceInfoRenamed,
-      onSpaceInfoRemoved,
+      setSpacesLayout,
+      homePreviews,
+      homeCoversOf,
+      folderCovers,
+      joinFacts,
+      shortDate,
+      countLabel,
       onFeedFacets,
       onToggleFeedFacet,
       onResetSearchFilters,
@@ -11993,6 +12300,17 @@ export default defineComponent({
       onGridDriveFileContextMenu,
       onGridFolderContextMenu,
       onSpaceTileContextMenu,
+      spaceInfoBar,
+      phoneViewInMenu,
+      spacesMineOnly,
+      spaceTopActions,
+      setSpaceTopActions,
+      yandexTopCenter,
+      setYandexTopCenter,
+      openTopMore,
+      topViewGroups,
+      onPickTopView,
+      closeExplorerCtxMenu,
       onFavoriteTileContextMenu,
       onEmptyAreaContextMenu,
       onDashboardMainContextMenu,
@@ -12200,6 +12518,8 @@ export default defineComponent({
       cardFolderPath,
       folderPathById,
       goToParentFolder,
+      canGoBack,
+      goBack,
       openMoveHtmlFolderModal,
       openMoveInteractiveTemplateFolderModal,
       openMoveResourceFolderModal,
@@ -12208,6 +12528,7 @@ export default defineComponent({
       toggleTreeExpanded,
       activeSubfolders,
       recentFolderTiles,
+      sharedFolderTiles,
       restoreSelectedFolder,
       subfolderModal,
       openSubfolderModal,

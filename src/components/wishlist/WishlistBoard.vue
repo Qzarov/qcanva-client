@@ -128,7 +128,7 @@
       </div>
 
       <!-- Variant A: Left-to-Right Masonry Grid -->
-      <div v-if="orderedVisible.length || canEdit" ref="gridEl" class="wl-grid">
+      <div v-if="orderedVisible.length || canEdit" ref="gridEl" class="wl-grid" v-on="reorderable ? touchGuards : {}">
         <div
           v-for="(entry, index) in orderedVisible"
           :key="entry.id"
@@ -258,7 +258,7 @@ import { useToast } from '../../composables/useToast';
 import { markUiTransition } from '../../composables/useUiTransitionLock';
 import { useWinterTheme } from '../../composables/useWinterTheme';
 import { useWishlistFireShader, WISHLIST_FIRE_KEY } from '../../composables/useWishlistFireShader';
-import { moveId, stepId, type BoardItem, type WishlistRevealView } from '../../utils/wishlistBoard';
+import { moveId, placeAt, stepId, type BoardItem, type WishlistRevealView } from '../../utils/wishlistBoard';
 import WinterGarland from '../dashboard/WinterGarland.vue';
 import WinterSnowfall from '../dashboard/WinterSnowfall.vue';
 import UiAddTile from '../ui/UiAddTile.vue';
@@ -496,6 +496,8 @@ function onPageScroll() {
 }
 
 // ===== Variant A Masonry (ResizeObserver row spans) =====
+/** `grid-auto-rows` of `.wl-grid`. */
+const MASONRY_ROW_PX = 8;
 let slotResizeObserver: ResizeObserver | null = null;
 let masonryRaf: number | null = null;
 
@@ -511,7 +513,6 @@ function recomputeMasonrySpans() {
     }
     return;
   }
-  const rowUnit = 8;
   const bottomGap = 28;
   for (const slot of slots) {
     const inner = slot.firstElementChild as HTMLElement | null;
@@ -519,7 +520,7 @@ function recomputeMasonrySpans() {
     const h = inner.getBoundingClientRect().height;
     if (h <= 0) continue;
     slot.style.minHeight = `${h + bottomGap}px`;
-    const span = Math.max(12, Math.ceil((h + bottomGap) / rowUnit));
+    const span = Math.max(12, Math.ceil((h + bottomGap) / MASONRY_ROW_PX));
     slot.style.gridRowEnd = `span ${span}`;
   }
 }
@@ -565,13 +566,18 @@ function captureSlotRects(): Map<string, DOMRect> {
   return map;
 }
 
-function playFlip(prevRects: Map<string, DOMRect>, skipId: string | null = null) {
+const flips = new Map<HTMLElement, Animation>();
+
+function playFlip(prevRects: Map<string, DOMRect>) {
   const grid = gridEl.value;
   if (!grid) return;
   if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  // A glide that is still running shifts the slot: drop it before measuring, or the tile jumps.
+  flips.forEach((flip) => flip.cancel());
+  flips.clear();
   grid.querySelectorAll<HTMLElement>('.wl-slot[data-slot-id]').forEach((el) => {
     const id = el.dataset.slotId;
-    if (!id || id === skipId) return;
+    if (!id) return;
     const before = prevRects.get(id);
     if (!before) return;
     const after = el.getBoundingClientRect();
@@ -579,10 +585,14 @@ function playFlip(prevRects: Map<string, DOMRect>, skipId: string | null = null)
     const dy = before.top - after.top;
     if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
     if (typeof el.animate === 'function') {
-      el.animate(
+      const flip = el.animate(
         [{ transform: `translate3d(${dx}px, ${dy}px, 0)` }, { transform: 'translate3d(0, 0, 0)' }],
         { duration: 240, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
       );
+      flips.set(el, flip);
+      flip.onfinish = () => {
+        if (flips.get(el) === flip) flips.delete(el);
+      };
     }
   });
 }
@@ -605,23 +615,87 @@ let suppressClickUntil = 0;
 const shouldSuppressClick = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) < suppressClickUntil;
 
 let activeDragCleanup: (() => void) | null = null;
+/** Ends the landing of the previous tile at once, so it cannot reset the next drag. */
+let settleLanding: (() => void) | null = null;
+/** A finger holds a tile right now. `dragId` lives longer, until the dropped tile lands. */
+let lifted = false;
+
+/**
+ * The browser may take a touch for scrolling (and send `pointercancel`) unless `touchmove` is cancelled,
+ * and it only asks listeners that were there before the finger came down. So they live on the grid.
+ */
+const touchGuards = {
+  touchmove: (e: TouchEvent) => {
+    if (lifted && e.cancelable) e.preventDefault();
+  },
+  contextmenu: (e: MouseEvent) => {
+    if (lifted) e.preventDefault();
+  },
+};
+
+const EDGE_TOP_PX = 76;
+const EDGE_BOTTOM_PX = 64;
+const EDGE_MIN_SPEED = 240;
+const EDGE_MAX_SPEED = 1000;
+
+/** Signed auto-scroll speed (px/s); a tile picked up inside an edge band waits until it is moved towards the edge. */
+function edgeSpeed(y: number, startY: number): number {
+  const over = y < startY - 8 ? y - EDGE_TOP_PX : 0;
+  const under = y > startY + 8 ? y - (window.innerHeight - EDGE_BOTTOM_PX) : 0;
+  const ramp = (depth: number, band: number) => EDGE_MIN_SPEED + Math.min(1, depth / band) * (EDGE_MAX_SPEED - EDGE_MIN_SPEED);
+  if (over < 0) return -ramp(-over, EDGE_TOP_PX);
+  if (under > 0) return ramp(under, EDGE_BOTTOM_PX);
+  return 0;
+}
+
+/** The place in the list for a tile held at this point of the window. */
+function indexAtPoint(order: readonly string[], itemId: string, clientX: number, clientY: number): number {
+  const grid = gridEl.value;
+  const from = order.indexOf(itemId);
+  if (!grid) return from;
+  const slots = new Map(
+    Array.from(grid.querySelectorAll<HTMLElement>('.wl-slot[data-slot-id]'), (el) => [el.dataset.slotId, el] as const),
+  );
+  const style = getComputedStyle(grid);
+  const rowGap = parseFloat(style.rowGap) || 0;
+  const tiles = order.map((id) => {
+    const slot = slots.get(id);
+    const span = /span (\d+)/.exec(slot?.style.gridRowEnd ?? '');
+    return {
+      id,
+      slot: span ? Number(span[1]) * MASONRY_ROW_PX : (slot?.offsetHeight ?? 0) + rowGap,
+      card: (slot?.firstElementChild as HTMLElement | null)?.offsetHeight ?? 0,
+    };
+  });
+  const box = grid.getBoundingClientRect();
+  return placeAt(tiles, itemId, clientX - box.left, clientY - box.top, {
+    columns: style.gridTemplateColumns.split(' ').filter(Boolean).length || 1,
+    columnWidth: slots.get(itemId)?.offsetWidth ?? 0,
+    columnGap: parseFloat(style.columnGap) || 0,
+  });
+}
 
 function onCardPointerDown(e: PointerEvent, card: HTMLElement, itemId: string) {
-  if (!reorderable.value) return;
+  if (!reorderable.value || e.isPrimary === false) return;
   const isTouch = e.pointerType === 'touch';
   const startX = e.clientX;
   const startY = e.clientY;
   const pointerId = e.pointerId;
   let started = false;
   let holdTimer: ReturnType<typeof setTimeout> | null = null;
+  let scrollRaf: number | null = null;
+  let scrolledAt = 0;
   let proxy: HTMLElement | null = null;
   let offsetX = 0;
   let offsetY = 0;
-  let lastSwapAt = 0;
+  let lastX = startX;
+  let lastY = startY;
 
   const beginDrag = () => {
     if (started) return;
     started = true;
+    lifted = true;
+    settleLanding?.();
     if (isTouch && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       navigator.vibrate(12);
     }
@@ -653,12 +727,41 @@ function onCardPointerDown(e: PointerEvent, card: HTMLElement, itemId: string) {
 
     dragId.value = itemId;
     dragOrder.value = activeIds.value.slice();
-    document.body.style.userSelect = 'none';
+    document.body.classList.add('wl-reordering');
+    window.getSelection?.()?.removeAllRanges();
   };
 
   if (isTouch) {
     holdTimer = setTimeout(beginDrag, 320);
   }
+
+  const updatePlace = () => {
+    const currentOrder = dragOrder.value ?? activeIds.value;
+    const targetId = currentOrder[indexAtPoint(currentOrder, itemId, lastX, lastY)];
+    if (!targetId || targetId === itemId) return;
+
+    const prevRects = captureSlotRects();
+    dragOrder.value = moveId(currentOrder, itemId, targetId);
+    void nextTick().then(() => {
+      recomputeMasonrySpans();
+      playFlip(prevRects);
+    });
+  };
+
+  // The list keeps scrolling while the tile rests at an edge, not only while it moves.
+  const scrollStep = (now: number) => {
+    scrollRaf = null;
+    const scroller = pageEl.value;
+    const speed = started ? edgeSpeed(lastY, startY) : 0;
+    if (!scroller || !speed) return;
+    const before = scroller.scrollTop;
+    // A frame may be stamped earlier than the event that asked for it.
+    const elapsed = Math.min(50, Math.max(0, now - scrolledAt));
+    scroller.scrollTop = before + (speed * elapsed) / 1000;
+    scrolledAt = now;
+    if (scroller.scrollTop !== before) updatePlace();
+    scrollRaf = requestAnimationFrame(scrollStep);
+  };
 
   const onMove = (ev: PointerEvent) => {
     if (ev.pointerId !== pointerId) return;
@@ -677,81 +780,59 @@ function onCardPointerDown(e: PointerEvent, card: HTMLElement, itemId: string) {
 
     ev.preventDefault();
     if (!proxy) return;
-    const x = ev.clientX - offsetX;
-    const y = ev.clientY - offsetY;
-    proxy.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-
-    const scroller = pageEl.value;
-    if (scroller) {
-      if (ev.clientY < 76) scroller.scrollBy(0, -10);
-      else if (ev.clientY > window.innerHeight - 64) scroller.scrollBy(0, 10);
+    lastX = ev.clientX;
+    lastY = ev.clientY;
+    proxy.style.transform = `translate3d(${lastX - offsetX}px, ${lastY - offsetY}px, 0)`;
+    updatePlace();
+    if (scrollRaf === null && edgeSpeed(lastY, startY)) {
+      scrolledAt = performance.now();
+      scrollRaf = requestAnimationFrame(scrollStep);
     }
-
-    const now = performance.now();
-    if (now - lastSwapAt < 110) return;
-
-    const overEl = typeof document.elementFromPoint === 'function'
-      ? document.elementFromPoint(ev.clientX, ev.clientY)
-      : null;
-    const targetSlot = overEl?.closest<HTMLElement>('.wl-slot[data-slot-id]');
-    if (!targetSlot) return;
-    const targetId = targetSlot.dataset.slotId;
-    if (!targetId || targetId === '__add_tile__' || targetId === itemId) return;
-
-    const tb = targetSlot.getBoundingClientRect();
-    const relX = (ev.clientX - tb.left) / Math.max(1, tb.width);
-    const relY = (ev.clientY - tb.top) / Math.max(1, tb.height);
-    if (relX < 0.18 || relX > 0.82 || relY < 0.18 || relY > 0.82) return;
-
-    const currentOrder = dragOrder.value ?? activeIds.value;
-    const next = moveId(currentOrder, itemId, targetId);
-    if (next.join() === currentOrder.join()) return;
-
-    const prevRects = captureSlotRects();
-    lastSwapAt = now;
-    dragOrder.value = next;
-
-    void nextTick().then(() => {
-      recomputeMasonrySpans();
-      playFlip(prevRects);
-    });
   };
 
-  const finishDrag = () => {
-    if (started) {
-      suppressClickUntil = (typeof performance !== 'undefined' ? performance.now() : Date.now()) + 260;
-      const finalOrder = dragOrder.value;
-      const currentProxy = proxy;
-      proxy = null;
-      const destSlot = gridEl.value?.querySelector<HTMLElement>(`.wl-slot[data-slot-id="${itemId}"]`) ?? null;
+  const suppressClick = () => {
+    suppressClickUntil = (typeof performance !== 'undefined' ? performance.now() : Date.now()) + 260;
+  };
 
-      if (finalOrder && finalOrder.join() !== activeIds.value.join()) {
-        emit('reorder', finalOrder);
-      }
-
-      const reduced = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-      if (currentProxy && destSlot && !reduced && typeof currentProxy.animate === 'function') {
-        const destRect = destSlot.getBoundingClientRect();
-        const anim = currentProxy.animate(
-          [
-            { transform: currentProxy.style.transform },
-            { transform: `translate3d(${destRect.left}px, ${destRect.top}px, 0) scale(0.985)` },
-          ],
-          { duration: 190, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'forwards' },
-        );
-        anim.onfinish = () => {
-          currentProxy.remove();
-          dragId.value = '';
-          dragOrder.value = null;
-        };
-      } else {
-        currentProxy?.remove();
-        dragId.value = '';
-        dragOrder.value = null;
-      }
-      document.body.style.userSelect = '';
-    }
+  const finishDrag = (ev: PointerEvent) => {
+    if (ev.pointerId !== pointerId) return;
     cleanup();
+    if (!started) return;
+    suppressClick();
+    const finalOrder = dragOrder.value;
+    const currentProxy = proxy;
+    proxy = null;
+    const grid = gridEl.value;
+    const destSlot = grid?.querySelector<HTMLElement>(`.wl-slot[data-slot-id="${itemId}"]`) ?? null;
+
+    if (finalOrder && finalOrder.join() !== activeIds.value.join()) {
+      emit('reorder', finalOrder);
+    }
+
+    const landed = () => {
+      if (settleLanding === landed) settleLanding = null;
+      currentProxy?.remove();
+      dragId.value = '';
+      dragOrder.value = null;
+    };
+    const reduced = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    if (!currentProxy || !grid || !destSlot || reduced || typeof currentProxy.animate !== 'function') {
+      landed();
+      return;
+    }
+    // The slot itself may still be gliding: its offsets already tell where it will stop.
+    const box = grid.getBoundingClientRect();
+    settleLanding = landed;
+    currentProxy.classList.add('is-landing');
+    currentProxy.animate(
+      [
+        { transform: currentProxy.style.transform },
+        { transform: `translate3d(${box.left + destSlot.offsetLeft}px, ${box.top + destSlot.offsetTop}px, 0)` },
+      ],
+      { duration: 190, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'forwards' },
+    ).onfinish = () => {
+      if (settleLanding === landed) landed();
+    };
   };
 
   const cleanup = () => {
@@ -759,21 +840,31 @@ function onCardPointerDown(e: PointerEvent, card: HTMLElement, itemId: string) {
       clearTimeout(holdTimer);
       holdTimer = null;
     }
+    if (scrollRaf !== null) {
+      cancelAnimationFrame(scrollRaf);
+      scrollRaf = null;
+    }
+    lifted = false;
+    document.body.classList.remove('wl-reordering');
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', finishDrag);
-    window.removeEventListener('pointercancel', finishDrag);
+    window.removeEventListener('pointercancel', onCancel);
     if (activeDragCleanup === abortDrag) activeDragCleanup = null;
   };
 
   const abortDrag = () => {
     cleanup();
-    if (proxy) {
-      proxy.remove();
-      proxy = null;
-    }
+    if (!started) return;
+    suppressClick();
+    proxy?.remove();
+    proxy = null;
     dragId.value = '';
     dragOrder.value = null;
-    document.body.style.userSelect = '';
+  };
+
+  // The system took the gesture away: nobody dropped the tile, so the old order stays.
+  const onCancel = (ev: PointerEvent) => {
+    if (ev.pointerId === pointerId) abortDrag();
   };
 
   activeDragCleanup?.();
@@ -781,7 +872,7 @@ function onCardPointerDown(e: PointerEvent, card: HTMLElement, itemId: string) {
 
   window.addEventListener('pointermove', onMove, { passive: false });
   window.addEventListener('pointerup', finishDrag);
-  window.addEventListener('pointercancel', finishDrag);
+  window.addEventListener('pointercancel', onCancel);
 }
 
 // ===== Modal Async Handlers =====
@@ -877,6 +968,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   activeDragCleanup?.();
+  settleLanding?.();
   if (masonryRaf !== null && typeof cancelAnimationFrame === 'function') {
     cancelAnimationFrame(masonryRaf);
     masonryRaf = null;

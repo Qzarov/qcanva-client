@@ -29,17 +29,7 @@
             data-sidebar-brand-home
             @click="onHomeBtnClick"
           >
-            <svg class="sb-brand-logo" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M12 2.4 2.4 19.6 7.8 16.5 12 9.1Z" fill="currentColor" opacity="0.96" />
-              <path d="M12 2.4 12 9.1 16.2 16.5 21.6 19.6Z" fill="currentColor" opacity="0.68" />
-              <path d="M2.4 19.6 21.6 19.6 16.2 16.5 7.8 16.5Z" fill="currentColor" opacity="0.82" />
-              <path
-                d="M12 2.4 21.6 19.6 2.4 19.6ZM12 9.1 16.2 16.5 7.8 16.5ZM12 2.4v6.7M2.4 19.6l5.4-3.1M21.6 19.6l-5.4-3.1"
-                stroke="currentColor"
-                stroke-width="1.15"
-                stroke-linejoin="round"
-              />
-            </svg>
+            <QSpaceMark class="sb-brand-logo" />
             <svg class="sidebar-sprig" viewBox="0 0 34 17" aria-hidden="true">
               <path d="M2 13Q12 4 30 8" fill="none" stroke="#387568" stroke-width="1.6" />
               <path d="M4 12 2 7l6 3-1-7 6 5 2-7 3 6 6-5-1 5 8-2-4 4 6 3-10-2-5 3 1-4-8 5 2-5Z" fill="#45967a" />
@@ -201,21 +191,18 @@
               </button>
               <span v-else class="tree-spacer" aria-hidden="true"></span>
 
-              <span class="dashboard-sidebar-icon" aria-hidden="true">
+              <span class="dashboard-sidebar-icon" :aria-hidden="row.kind === 'album' ? undefined : true">
                 <HardDrive v-if="row.key === 'root:qspace' || (sidebarNav && row.key === 'qspace:home')" :size="15" />
                 <Cloud v-else-if="row.key === 'root:clouds' || row.kind === 'yandex-root'" :size="15" />
-                <Images v-else-if="row.key === 'root:albums'" :size="15" />
+                <SpaceIcon v-else-if="row.key === 'root:albums'" :size="15" />
                 <Users v-else-if="row.key === 'qspace:shared'" :size="15" />
+                <CircleDashed v-else-if="row.key === 'spaces:outside'" :size="15" />
                 <Globe2 v-else-if="row.key === 'qspace:public'" :size="15" />
                 <House v-else-if="row.key === 'qspace:home' || row.key === 'root:recent'" :size="15" />
                 <Send v-else-if="row.key === 'clouds:telegram'" :size="15" />
                 <FolderCog v-else-if="row.kind === 'folder' && row.folderItem?.technical" :size="15" />
                 <Folder v-else-if="row.kind === 'folder' || row.kind === 'yandex-dir' || row.kind === 'album-source' || row.kind === 'album-folder'" :size="15" />
-                <span
-                  v-else-if="row.kind === 'album'"
-                  class="tag-dot"
-                  :style="{ background: 'var(--ui-brand)', width: '8px', height: '8px' }"
-                ></span>
+                <SpaceOwnerMark v-else-if="row.kind === 'album'" :mine="Boolean(row.mine)" :name="row.ownerName" />
                 <template v-else-if="row.kind === 'file' && row.fileItem">
                   <Video v-if="row.fileItem.fileKind === 'video'" :size="15" />
                   <ImageIcon v-else-if="row.fileItem.fileKind === 'image'" :size="15" />
@@ -239,17 +226,6 @@
                 :title="locale === 'ru' ? 'Входящие запросы доступа' : 'Incoming access requests'"
               >{{ incomingAccessRequestsCount }}</span>
               <span v-if="row.soon" class="tree-pill">{{ t('explorerSoon') }}</span>
-              <button
-                v-if="row.kind === 'album' && row.albumId"
-                type="button"
-                class="tree-alb-share-btn"
-                :aria-label="t('share')"
-                :title="t('share')"
-                :data-share-space="row.albumId"
-                @click.stop="emit('share-space', row.albumId)"
-              >
-                <Share2 :size="13" aria-hidden="true" />
-              </button>
               <span v-if="row.meta !== undefined" class="tree-meta">{{ row.meta }}</span>
               <button
                 v-if="hasRowMoreButton(row)"
@@ -368,6 +344,7 @@ export const SHOW_PUBLIC_SECTION = import.meta.env.VITE_QSPACE_PUBLIC_SECTION_EN
 
 <script setup lang="ts">
 import {
+  CircleDashed,
   ChevronDown,
   ChevronRight,
   Cloud,
@@ -385,12 +362,12 @@ import {
   MoreHorizontal,
   PanelLeft,
   Send,
-  Share2,
   Trash2,
   Users,
   Video,
   X,
 } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type CSSProperties } from 'vue';
 import { driveApi } from '../../api/drive';
 import { spacesApi, type SpaceDetails } from '../../api/spaces';
@@ -407,6 +384,9 @@ import {
 import { useI18n } from '../../composables/useI18n';
 import { useSidebarMotion } from '../../composables/useSidebarMotion';
 import { useSpaces } from '../../composables/useSpaces';
+import { SPACES_NO_SPACE, useSpacesOverview } from '../../composables/useSpacesOverview';
+import { spaceOwnerLabel, useSpaceOwners } from '../../composables/useSpaceOwners';
+import SpaceOwnerMark from '../SpaceOwnerMark.vue';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import {
   isDashboardSectionActive,
@@ -423,6 +403,7 @@ import { isFolderWritable } from '../../dashboard/folder-paths';
 import { isPublicSectionEnabled } from '../../navigation/publicSectionFlag';
 import AccountMenu from '../AccountMenu.vue';
 import NotificationBell from '../notifications/NotificationBell.vue';
+import QSpaceMark from '../QSpaceMark.vue';
 import ResourceIcon from '../ResourceIcon.vue';
 import SharedSidebarShell from '../SharedSidebarShell.vue';
 import { markUiTransition } from '../../composables/useUiTransitionLock';
@@ -481,6 +462,9 @@ interface TreeRow {
   sourceYandexPath?: string | null;
   yandexSubpath?: string | null;
   albumFolderKey?: string;
+  /** A Space: the user's own, or whose it is. */
+  mine?: boolean;
+  ownerName?: string | null;
   moreScopeKey?: string;
   moreAction?: 'expand' | 'open-folder';
 }
@@ -569,6 +553,8 @@ const prefs = useExplorerLayoutPrefs();
 const dnd = useExplorerGroupDnd();
 const { status: yandexStatus, load: loadYandexStatus, noteError: noteYandexError } = useYandexDisk();
 const { spaces, load: loadSpaces } = useSpaces();
+const { ownerNameOf, ensure: ensureSpaceOwners, learn: learnSpaceOwner } = useSpaceOwners();
+watch(spaces, (list) => ensureSpaceOwners(list), { immediate: true });
 
 const {
   sidebarCollapsed: prefCollapsed,
@@ -718,6 +704,7 @@ async function ensureAlbumDetailsLoaded(spaceId: string): Promise<SpaceDetails |
   try {
     const details = await spacesApi.get(spaceId);
     albumDetailsCache[spaceId] = details;
+    learnSpaceOwner(details.owner);
     for (const src of details.sources) {
       if (src.kind === 'qspace' && src.folderId && !albumLocalFolderLookup.value.has(src.folderId)) {
         void ensureRemoteSubfoldersLoaded(src.folderId);
@@ -1132,6 +1119,10 @@ function isSectionActive(section: DashboardSection): boolean {
     || (feedTopLevelInView.value && props.feedSection === section.kind);
 }
 
+/** «Вне Space» is the Spaces section narrowed to what lies in no Space. */
+const { filters: spacesFilters } = useSpacesOverview();
+const outsideOnly = computed(() => spacesFilters.spaces.length === 1 && spacesFilters.spaces[0] === SPACES_NO_SPACE);
+
 // Build flat visible unified tree rows
 const visibleRows = computed<TreeRow[]>(() => {
   const rows: TreeRow[] = [];
@@ -1296,13 +1287,27 @@ const visibleRows = computed<TreeRow[]>(() => {
     isGroup: true,
     expandable: albumsExpandable,
     expanded: albumsOpen,
-    active: isSectionActive({ kind: 'spaces' }),
+    active: isSectionActive({ kind: 'spaces' }) && !outsideOnly.value,
     draggable: false,
     meta: spaces.value.length || undefined,
     sectionKind: 'spaces',
   });
 
   if (albumsOpen) {
+    // First, so that a long list of Spaces never hides it.
+    rows.push({
+      key: 'spaces:outside',
+      parentKey: 'root:albums',
+      kind: 'section',
+      label: t('spovNoSpace'),
+      title: t('spovNoSpaceHint'),
+      depth: 1,
+      expandable: false,
+      expanded: false,
+      active: isSectionActive({ kind: 'spaces' }) && outsideOnly.value,
+      draggable: false,
+      sectionKind: 'spaces',
+    });
     const sortedAlbums = [...spaces.value].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
     for (const album of sortedAlbums) {
       const aKey = `album:${album.id}`;
@@ -1322,6 +1327,9 @@ const visibleRows = computed<TreeRow[]>(() => {
         draggable: false,
         albumId: album.id,
         meta: album.itemCount ?? album.sourceCount ?? undefined,
+        mine: album.role === 'owner',
+        ownerName: ownerNameOf(album),
+        ariaLabel: `${album.name}, ${spaceOwnerLabel(album.role === 'owner', ownerNameOf(album), t)}`,
       });
 
       if (isExp && sources.length > 0) {
@@ -1851,7 +1859,8 @@ function isMultiSelectable(row: TreeRow): boolean {
 
 function hasRowMoreButton(row: TreeRow): boolean {
   if (row.disabled) return false;
-  return row.kind === 'folder' || row.kind === 'yandex-dir' || row.kind === 'yandex-root' || row.kind === 'album';
+  // A Space has no «⋯»: its menu opens with the right button (or a long press), sharing is on its page.
+  return row.kind === 'folder' || row.kind === 'yandex-dir' || row.kind === 'yandex-root';
 }
 
 function onRowMoreClick(event: MouseEvent, row: TreeRow) {
@@ -1875,6 +1884,7 @@ function activateRow(row: TreeRow) {
     if (row.key === 'root:recent') {
       onHomeBtnClick();
     } else if (row.key === 'root:albums') {
+      if (outsideOnly.value) spacesFilters.spaces = [];
       emit('select', { kind: 'spaces' });
     } else {
       void toggleNodeExpanded(row);
@@ -1882,6 +1892,7 @@ function activateRow(row: TreeRow) {
     return;
   }
   if (row.kind === 'section' && row.sectionKind) {
+    if (row.key === 'spaces:outside') spacesFilters.spaces = [SPACES_NO_SPACE];
     emit('select', { kind: row.sectionKind } as DashboardSection);
     return;
   }

@@ -11,6 +11,7 @@ vi.mock('../../api/spaces', () => ({
     get: vi.fn(),
     feed: vi.fn(),
     feedTypes: vi.fn().mockResolvedValue({ types: [] }),
+    removeItems: vi.fn().mockResolvedValue({ removed: 1 }),
     yandexDownload: vi.fn(),
   },
 }));
@@ -172,6 +173,34 @@ describe('DashboardSpace selection', () => {
     expect(emittedItems?.[emittedItems.length - 1]?.[0]).toHaveLength(2);
     const emittedSpace = wrapper.emitted('space');
     expect(emittedSpace?.[emittedSpace.length - 1]?.[0]).toMatchObject({ id: 'space-1', role: 'owner' });
+  });
+
+  it('offers an editor to take out only what they added', async () => {
+    const [space, feed] = [await spacesApi.get('space-1'), await spacesApi.feed('space-1', {})];
+    vi.mocked(spacesApi.get).mockResolvedValue({ ...space, role: 'editor', owner: { id: 'user-2', name: 'Vera', email: 'vera@example.com' }, sources: [] });
+    vi.mocked(spacesApi.feed).mockResolvedValue({
+      ...feed,
+      items: [
+        { ...feed.items[0]!, sourceId: null, addedBy: { id: 'user-2', name: 'Vera' }, owner: { id: 'user-2', name: 'Vera' } },
+        { ...feed.items[1]!, sourceId: null },
+      ],
+    });
+    const wrapper = mount(DashboardSpace, { props: { spaceId: 'space-1', viewMode: 'grid', meId: 'user-1', folderOptions: [], selectedKeys: [] } });
+    await flushPromises();
+    const remove = () => wrapper.find('[data-ctx-action="remove-from-album"]');
+
+    await wrapper.get('[data-space-item="q:text-document:doc-1"]').trigger('contextmenu');
+    expect(wrapper.find('[data-explorer-context-menu]').exists()).toBe(true);
+    expect(remove().exists()).toBe(false);
+
+    await wrapper.get('[data-space-item="q:file:f-pdf"]').trigger('contextmenu');
+    expect(remove().exists()).toBe(true);
+
+    const vm = wrapper.vm as unknown as { canRemoveKeysFromAlbum: (keys: string[]) => boolean; removeKeysFromAlbum: (keys: string[]) => Promise<void> };
+    expect(vm.canRemoveKeysFromAlbum(['q:text-document:doc-1'])).toBe(false);
+    // A mixed selection: only one's own goes to the hub, which would refuse the whole request otherwise.
+    await vm.removeKeysFromAlbum(['q:text-document:doc-1', 'q:file:f-pdf']);
+    expect(spacesApi.removeItems).toHaveBeenCalledExactlyOnceWith('space-1', ['f-pdf']);
   });
 
   it('opens wishlist items in a new tab via /templates/:id', async () => {

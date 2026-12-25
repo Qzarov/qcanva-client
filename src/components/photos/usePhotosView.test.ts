@@ -40,7 +40,7 @@ describe('usePhotosView', () => {
     expect(state.value).toEqual(defaultPhotosViewState());
     expect(state.value).toEqual({
       sort: [],
-      dirs: { date: true, folder: true, album: true, size: true },
+      dirs: { date: true, folder: true, album: true, size: true, owner: true },
       subs: { date: 'taken', folder: 'name', album: 'name' },
       period: 'month',
       filter: 'all',
@@ -167,12 +167,12 @@ describe('usePhotosView', () => {
 
     toggleGlobalDir();
     expect(globalDesc.value).toBe(false);
-    expect(state.value.dirs).toEqual({ date: false, folder: false, album: false, size: false });
+    expect(state.value.dirs).toEqual({ date: false, folder: false, album: false, size: false, owner: false });
     expect(state.value.sort.every((s) => s.desc === false)).toBe(true);
 
     toggleDir('folder');
     expect(globalDesc.value).toBe(true);
-    expect(state.value.dirs).toEqual({ date: true, folder: true, album: true, size: true });
+    expect(state.value.dirs).toEqual({ date: true, folder: true, album: true, size: true, owner: true });
     expect(state.value.sort.every((s) => s.desc === true)).toBe(true);
   });
 
@@ -467,7 +467,7 @@ describe('usePhotosView', () => {
     const { state, setAllDirs, toggleSortKey } = usePhotosView();
 
     setAllDirs(true);
-    expect(state.value.dirs).toEqual({ date: true, folder: true, album: true, size: true });
+    expect(state.value.dirs).toEqual({ date: true, folder: true, album: true, size: true, owner: true });
     toggleSortKey('album');
     expect(state.value.sort[state.value.sort.length - 1]).toEqual({ key: 'album', desc: true, sub: 'name' });
     setAllDirs(false);
@@ -517,7 +517,7 @@ describe('usePhotosView', () => {
     );
     const { usePhotosView } = await load();
     const { state } = usePhotosView();
-    expect(state.value.dirs).toEqual({ date: true, folder: true, album: true, size: true });
+    expect(state.value.dirs).toEqual({ date: true, folder: true, album: true, size: true, owner: true });
     expect(state.value.subs).toEqual({ date: 'taken', folder: 'name', album: 'name' });
     expect(state.value.sort).toEqual([
       { key: 'size', desc: true },
@@ -532,7 +532,7 @@ describe('usePhotosView', () => {
       dirs: { date: false, folder: 'x', album: 1, size: false, extra: true },
       subs: { folder: 'created', album: 'bogus' },
     });
-    expect(st.dirs).toEqual({ date: false, folder: false, album: false, size: false });
+    expect(st.dirs).toEqual({ date: false, folder: false, album: false, size: false, owner: false });
     expect(st.subs).toEqual({ date: 'taken', folder: 'created', album: 'name' });
   });
 

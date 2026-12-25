@@ -138,6 +138,12 @@ export interface PhotosMockDrive {
 
 export type PhotosMockApi = PhotosApi & { drive: PhotosMockDrive };
 
+/** The stand's Spaces («Семья», somebody else's «Дача») have ids of their own: give them pictures too. */
+function inDemoSpace(id: string, fileId: string): boolean {
+  const n = /^00000000-0000-4000-8000-00000000000([13])$/.exec(id)?.[1];
+  return Boolean(n) && hash(fileId) % Number(n === '1' ? 1 : 4) === 0;
+}
+
 export function createPhotosMock(): PhotosMockApi {
   const albumsList: MockAlbumData[] = INITIAL_ALBUMS.map((a) => ({ ...a }));
   const preferences = new Map<string, unknown>();
@@ -237,6 +243,9 @@ export function createPhotosMock(): PhotosMockApi {
         albumIds,
         thumbhash,
         share,
+        // The hub always says when a file arrived; unprocessed ones are grouped by it.
+        uploadedAt: dateIso,
+        modifiedAt: dateIso,
       });
 
       globalIdx += 1;
@@ -308,7 +317,7 @@ export function createPhotosMock(): PhotosMockApi {
       if (p.filter === 'photo' && item.kind !== 'photo') return false;
       if (p.filter === 'video' && item.kind !== 'video') return false;
       if (p.filter === 'fav' && !item.favorite) return false;
-      if (p.albumId && !item.albumIds.includes(p.albumId)) return false;
+      if (p.albumId && !item.albumIds.includes(p.albumId) && !inDemoSpace(p.albumId, item.fileId)) return false;
       return true;
     });
   }

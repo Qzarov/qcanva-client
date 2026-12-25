@@ -827,6 +827,13 @@ html[data-winter='on'] .wl-lantern-frost-base,
 .wl-card:not(.has-media) .wl-card-title {
   padding-right: 36px;
 }
+/* 22px, a bit less than a line of the title: the second line gets the full width. */
+.wl-mine-float {
+  float: right;
+  margin-left: 10px;
+  line-height: 14px;
+}
+.wl-card:not(.has-media) .wl-mine-float + .wl-card-title { padding-right: 0; }
 .wl-corner-wedge {
   float: left;
   width: 26px;
@@ -1146,6 +1153,14 @@ html[data-winter='on'] .wl-lantern-frost-base,
 .wl-drag-proxy .wl-card {
   transform: scale(1.028) rotate(0.6deg);
   box-shadow: 0 26px 56px rgba(0, 0, 0, 0.44), 0 0 0 1.5px var(--ui-glass-accent-border);
+}
+.wl-drag-proxy.is-landing .wl-card { transform: none; }
+/* A long press or a drag across a description must not select its text. */
+body.wl-reordering,
+body.wl-reordering .wl-card-desc {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* ===== Fulfilled & Removed Sections ===== */

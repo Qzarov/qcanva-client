@@ -301,7 +301,7 @@ const labels = computed<Record<DashboardSortMode, string>>(() => ({
 
 .dsm-scrim-enter-active,
 .dsm-scrim-leave-active {
-  transition: opacity 0.18s ease;
+  transition: opacity 260ms ease;
 }
 
 .dsm-scrim-enter-from,
@@ -310,18 +310,17 @@ const labels = computed<Record<DashboardSortMode, string>>(() => ({
 }
 
 .dsm-sheet-enter-active {
-  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform var(--sheet-in);
 }
 
 .dsm-sheet-leave-active {
-  transition: opacity 0.15s ease-in, transform 0.18s ease-in;
+  transition: transform var(--sheet-out);
   pointer-events: none;
 }
 
 .dsm-sheet-enter-from,
 .dsm-sheet-leave-to {
-  opacity: 0.4;
-  transform: translate3d(0, 48px, 0);
+  transform: translate3d(0, 100%, 0);
 }
 
 @media (prefers-reduced-motion: reduce) {

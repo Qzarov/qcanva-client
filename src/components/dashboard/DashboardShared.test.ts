@@ -40,7 +40,7 @@ vi.mock('../../composables/useSpaces', () => ({
 vi.mock('../../api/spaces', () => ({ spacesApi: { feedTypes: vi.fn().mockResolvedValue({ types: [] }) } }));
 
 import DashboardShared from './DashboardShared.vue';
-import { resetExplorerLayoutPrefs, setSpacesLayout } from '../../composables/useExplorerLayoutPrefs';
+import { resetExplorerLayoutPrefs, setSpacesLayout, useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { resetSharedViewState } from '../../composables/useSharedView';
 
 function item(key: string, over: Record<string, unknown> = {}) {
@@ -75,7 +75,7 @@ describe('DashboardShared', () => {
     expect(incomingMock).not.toHaveBeenCalled();
   });
 
-  it('fans an item out into every album and puts «Без Space» last', async () => {
+  it('fans an item out into every album and puts «Вне Space» last', async () => {
     incomingMock.mockResolvedValue({
       items: [
         item('a', { albums: [{ id: 'z', name: 'Зима' }, { id: 'b', name: 'Берег' }] }),
@@ -166,20 +166,40 @@ describe('DashboardShared', () => {
 
   it('builds a tree by owner: folders are branches, closed items are disabled', async () => {
     setSpacesLayout('tree');
+    useExplorerLayoutPrefs().setViewMode('table');
     incomingMock.mockResolvedValue({
       items: [
-        item('dir', { targetType: 'folder', kind: 'folder' }),
+        item('dir', { targetType: 'folder', kind: 'folder', via: 'grant' }),
         item('x', { status: 'revoked', owner: { id: 'o2', name: 'Борис' } }),
       ],
       total: 2, truncated: false,
     });
     const wrapper = mount(DashboardShared);
     await flushPromises();
+    // The folder table is sorted by its own headings: no sort pill over it.
     expect(wrapper.find('[data-testid="sort-pill"]').exists()).toBe(false);
     const nodes = treeViews[treeViews.length - 1]!.nodes;
     expect(nodes.map((n: any) => [n.name, n.isBranch])).toEqual([['Анна', true], ['Борис', true]]);
     expect(nodes[0].children[0]).toMatchObject({ selectKey: 'feed:dir', isBranch: true });
     expect(nodes[1].children[0]).toMatchObject({ selectKey: 'feed:x', disabled: true, isBranch: false });
+  });
+
+  it('opens a folder shared by link through the link: the Drive has nothing to list for it', async () => {
+    setSpacesLayout('tree');
+    useExplorerLayoutPrefs().setViewMode('table');
+    incomingMock.mockResolvedValue({
+      items: [
+        item('byLink', { targetType: 'folder', kind: 'folder', openUrl: '/s/tok' }),
+        item('byGrant', { targetType: 'folder', kind: 'folder', via: 'grant', openUrl: '/files/byGrant' }),
+      ],
+      total: 2, truncated: false,
+    });
+    mount(DashboardShared);
+    await flushPromises();
+    const children = treeViews[treeViews.length - 1]!.nodes[0].children;
+    const by = (name: string) => children.find((n: any) => n.name === `Title ${name}`);
+    expect([by('byLink').isBranch, by('byLink').loadChildren]).toEqual([false, undefined]);
+    expect(by('byGrant').isBranch).toBe(true);
   });
 
   it('shows a closed item with its reason and removes it with «Убрать»', async () => {
@@ -204,6 +224,8 @@ describe('DashboardShared', () => {
   });
 
   it('shows resolved A->Z sort direction pill and removable active filter chips', async () => {
+    // Space chips are opt-in in «Отображать».
+    localStorage.setItem('qspace:sharedView', JSON.stringify({ badges: ['owner', 'album'] }));
     incomingMock.mockResolvedValue({
       items: [
         item('a', { albums: [{ id: 'z', name: 'Зима' }, { id: 'b', name: 'Берег' }] }),
@@ -225,6 +247,28 @@ describe('DashboardShared', () => {
     expect(wrapper.findAll('[data-shared-filter-chip]').length).toBe(1);
     await wrapper.get('[data-shared-filter-chip]').trigger('click');
     expect(wrapper.find('[data-shared-active-filters]').exists()).toBe(false);
+  });
+
+  it('says on a tile who it is from, and why instead when it is shut', async () => {
+    incomingMock.mockResolvedValue({ items: [item('a'), item('x', { status: 'expired' })], total: 2, truncated: false });
+    const wrapper = mount(DashboardShared);
+    await flushPromises();
+    const meta = (key: string) => wrapper.get(`[data-shared-item="${key}"] [data-tile-meta]`).text();
+    expect(meta('a')).toContain('Анна');
+    expect(meta('x')).not.toContain('Анна');
+    expect(wrapper.get('[data-shared-item="x"]').classes()).toContain('is-unavailable');
+  });
+
+  it('keeps «Убрать» on a shut tile in the «Папки» view', async () => {
+    setSpacesLayout('tree');
+    incomingMock.mockResolvedValue({ items: [item('x', { status: 'revoked' })], total: 1, truncated: false });
+    const wrapper = mount(DashboardShared);
+    await flushPromises();
+    await wrapper.get('[data-tree-node="owner:o1"]').trigger('dblclick');
+    await flushPromises();
+    await wrapper.get('[data-shared-remove]').trigger('click');
+    await flushPromises();
+    expect(removeMock).toHaveBeenCalledWith('m-x');
   });
 
   describe('single filter button: search-bar facets', () => {
@@ -255,7 +299,7 @@ describe('DashboardShared', () => {
       const groups = binding().groups;
       expect(groups.map((g) => g.key)).toEqual(['spaces', 'owners', 'roles', 'types']);
       const spaces = groups[0]!.options;
-      expect(spaces.find((o) => o.key === '__none__')).toMatchObject({ label: 'Без Space', count: 2 });
+      expect(spaces.find((o) => o.key === '__none__')).toMatchObject({ label: 'Вне Space', count: 2 });
       expect(spaces.find((o) => o.key === 'z')).toMatchObject({ label: 'Зима', count: 1 });
       expect(groups[1]!.options.map((o) => [o.label, o.count])).toEqual([['Анна', 1], ['Борис', 2]]);
       expect(groups[2]!.options.map((o) => [o.key, o.count])).toEqual([['editor', 1], ['viewer', 2]]);

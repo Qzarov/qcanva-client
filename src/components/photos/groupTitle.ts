@@ -101,7 +101,7 @@ export function compareFolderHierarchy(
 /** Title (and secondary path) of a feed group at the given grouping level. */
 export function groupTitle(
   level: SortKey,
-  group: Pick<FeedGroup, 'key' | 'folder' | 'album'>,
+  group: Pick<FeedGroup, 'key' | 'folder' | 'album' | 'owner'>,
   period: FeedPeriod,
   locale: UiLocale,
 ): GroupTitleInfo {
@@ -131,6 +131,11 @@ export function groupTitle(
         isFolder: false,
       };
     }
+    case 'owner':
+      return {
+        title: group.owner?.me ? m.photosOwnerYou : group.owner?.name || m.photosOwnerUnknown,
+        isFolder: false,
+      };
     case 'size': {
       const k = SIZE_LABELS[group.key as keyof typeof SIZE_LABELS];
       return { title: k ? m[k] : group.key, isFolder: false };
@@ -171,6 +176,8 @@ export function groupKeysForItem(
       return [item.folderId ?? 'root'];
     case 'album':
       return item.albumIds.length > 0 ? [...item.albumIds] : ['none'];
+    case 'owner':
+      return [(item as FeedItem & { owner?: { key: string } }).owner?.key ?? 'unknown'];
     case 'size': {
       const b = item.bytes;
       return [b > 50_000_000 ? 'gt50' : b >= 10_000_000 ? '10to50' : b >= 3_000_000 ? '3to10' : 'lt3'];

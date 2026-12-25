@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { driveApi } from '../api/drive';
 import { spacesApi } from '../api/spaces';
+import { treeNodePath } from './feedItemActions';
 import { useFeedTree } from './useFeedTree';
 
 vi.mock('../api/drive', async (original) => ({
@@ -36,7 +37,7 @@ describe('useFeedTree', () => {
     expect(feed).toHaveBeenLastCalledWith('S', { sourceIds: undefined, limit: 200, offset: 200 });
     expect(nodes.map((n) => n.selectKey)).toEqual(['source:y1', 'source:q1', 'q:file:1', 'q:file:2']);
     expect(nodes.map((n) => n.isBranch)).toEqual([true, true, false, false]);
-    expect(nodes[1]!.raw).toEqual({ folderId: 'F', spaceId: 'S' });
+    expect(nodes[1]!.raw).toEqual({ folderId: 'F', spaceId: 'S', sourceId: 'q1' });
     expect(new Set(nodes.map((n) => n.key)).size).toBe(4);
   });
 
@@ -49,6 +50,28 @@ describe('useFeedTree', () => {
     expect(nodes[0]!.selectKey).toBe('folder:d');
     expect(nodes[1]!.raw.item).toMatchObject({ key: 'q:file:2', mediaType: 'image' });
     expect(nodes[1]!.key).toBe('folder:F/q:file:2');
+  });
+
+  it('opens an object saved by link through its link, and walks into one shared with the account', async () => {
+    feed.mockResolvedValueOnce({
+      items: [
+        item('m:link', { kind: 'folder', id: 'F1', origin: 'qspace', mountId: 'm1', via: 'link', status: 'active', openUrl: '/s/tok' }),
+        item('m:grant', { kind: 'folder', id: 'F2', origin: 'qspace', mountId: 'm2', via: 'grant', status: 'active', openUrl: '/files/F2' }),
+        item('m:file', { id: 'f3', origin: 'qspace', mime: 'image/png', mountId: 'm3', via: 'link', status: 'active', openUrl: '/s/pic' }),
+        item('m:gone', { kind: 'folder', id: 'F4', origin: 'qspace', mountId: 'm4', via: 'link', status: 'revoked', openUrl: null }),
+      ],
+      nextOffset: null,
+    } as never);
+    const nodes = await useFeedTree().spaceChildren('S');
+    const by = (key: string) => nodes.find((n) => n.selectKey === key)!;
+    expect(by('m:link').isBranch).toBe(false);
+    expect(treeNodePath(by('m:link'))).toBe('/s/tok');
+    expect(treeNodePath(by('m:file'))).toBe('/s/pic');
+    expect(treeNodePath(by('m:gone'))).toBeNull();
+    expect(by('m:gone').disabled).toBe(true);
+    folderItems.mockResolvedValueOnce({ items: [drive('1', 'a')], nextCursor: null } as never);
+    expect((await by('m:grant').loadChildren!()).map((n) => n.name)).toEqual(['a']);
+    expect(folderItems).toHaveBeenLastCalledWith('F2', expect.anything());
   });
 
   it('builds the levels of a Yandex folder from paths, fetching the source once', async () => {

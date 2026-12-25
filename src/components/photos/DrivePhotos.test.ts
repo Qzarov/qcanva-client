@@ -149,7 +149,7 @@ const FeedStub = defineComponent({
   name: 'PhotosFeed',
   props: ['params', 'deferLoad', 'captionOnTile', 'tile', 'tileHeight', 'aspectMode', 'folderFilterId', 'peopleFilter', 'recentLimit', 'selected', 'current', 'externalItems', 'externalLoading', 'externalHasMore', 'externalLoadingMore', 'externalFeedKey', 'supplementaryItems', 'supplementaryLoading', 'storageFolders'],
   emits: ['open', 'focus-photo', 'activate', 'toggle-select', 'set-selection', 'contextmenu', 'toggle-favorite', 'units-loaded', 'reach-end', 'first-screen-ready', 'summary'],
-  setup(props, { emit, expose }) {
+  setup(props, { emit, expose, slots }) {
     const resolvedItems = (): FeedItem[] => {
       if (Array.isArray(props.externalItems)) return props.externalItems as FeedItem[];
       const supp = Array.isArray(props.supplementaryItems) ? (props.supplementaryItems as FeedItem[]) : [];
@@ -186,6 +186,7 @@ const FeedStub = defineComponent({
           'data-storage-folders-count': Array.isArray(props.storageFolders) ? String(props.storageFolders.length) : '0',
         },
         [
+          slots.lead?.(),
           h('button', { 'data-stub-select': '', onClick: () => emit('set-selection', ['f0', 'f1']) }, 'select'),
           h('button', { 'data-stub-units-loaded': '', onClick: () => emit('units-loaded') }, 'units'),
           h('button', { 'data-stub-reach-end': '', onClick: () => emit('reach-end') }, 'reach-end'),
@@ -421,7 +422,7 @@ describe('DrivePhotos', () => {
     expect(w.get('[data-testid="feed-stub"]').attributes('data-period')).toBe('year');
   });
 
-  it('shows the Space bar instead of the crumb and members pills, and forwards share and close', async () => {
+  it('is a page of its own for a Space: its head scrolls with the photos, with no «all media» cross', async () => {
     const w = mountIt({ externalAlbumId: 'alb1', externalAlbumMembersCount: 4 });
     await flushPromises();
     expect(w.get('[data-testid="feed-stub"]').attributes('data-album')).toBe('alb1');
@@ -429,16 +430,18 @@ describe('DrivePhotos', () => {
     expect(w.find('[data-testid="gallery-album-members"]').exists()).toBe(false);
     expect(w.find('[data-testid="gallery-album-share"]').exists()).toBe(false);
     expect(w.get('[data-testid="gallery-topbar"]').find('[data-space-info-bar]').exists()).toBe(false);
+    // Nothing of the head is pinned: it lies in the feed's scroller.
+    expect(w.find('[data-testid="gallery-space-bar"]').exists()).toBe(false);
+    expect(w.get('[data-testid="dp-album-hero"] [data-space-info-name]').text()).toContain('Алтай');
+    // The buttons are in the top bar, as on the files page; adding is the round «+».
+    const top = w.get('[data-gallery-space-actions]');
+    expect(top.find('[data-space-info-add]').exists()).toBe(false);
+    expect(w.find('[data-space-info-close]').exists()).toBe(false);
 
-    const bar = w.get('[data-testid="gallery-space-bar"]');
-    expect(bar.get('[data-space-info-name]').text()).toContain('Алтай');
-    expect(bar.find('[data-space-info-add]').exists()).toBe(false);
-    expect((w.get('[data-drive-photos]').element as HTMLElement).style.getPropertyValue('--dp-info-h')).toBe('52px');
-
-    await bar.get('[data-space-info-share]').trigger('click');
+    await top.get('[data-space-info-share]').trigger('click');
     expect(w.emitted('share-album')).toEqual([['alb1']]);
 
-    await bar.get('[data-space-info-close]').trigger('click');
+    await w.get('[data-nav-up]').trigger('click');
     expect(w.emitted('clear-album')).toHaveLength(1);
   });
 
@@ -2097,14 +2100,15 @@ describe('DrivePhotos', () => {
       }
       for (let i = 0; i < 6; i++) await flushPromises();
 
-      expect(summarySpy).toHaveBeenCalledTimes(5);
+      // «Мои» is a summary of its own.
+      expect(summarySpy).toHaveBeenCalledTimes(6);
       expect(getTrashMock).toHaveBeenCalledTimes(1);
       expect(spacesListMock).toHaveBeenCalledTimes(1);
 
       // Advancing past 1500 ms does not re-trigger deferred startup requests
       await vi.advanceTimersByTimeAsync(2000);
       await flushPromises();
-      expect(summarySpy).toHaveBeenCalledTimes(5);
+      expect(summarySpy).toHaveBeenCalledTimes(6);
       expect(getTrashMock).toHaveBeenCalledTimes(1);
       expect(spacesListMock).toHaveBeenCalledTimes(1);
 
@@ -2133,7 +2137,7 @@ describe('DrivePhotos', () => {
 
       await vi.advanceTimersByTimeAsync(1);
       for (let i = 0; i < 6; i++) await flushPromises();
-      expect(summarySpy).toHaveBeenCalledTimes(5);
+      expect(summarySpy).toHaveBeenCalledTimes(6);
       expect(getTrashMock).toHaveBeenCalledTimes(1);
       expect(spacesListMock).toHaveBeenCalledTimes(1);
     } finally {

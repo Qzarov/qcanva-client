@@ -170,7 +170,7 @@ describe('SpaceFilterDialog & DashboardSpace book filter', () => {
     expect(spacesApi.feed).toHaveBeenLastCalledWith('space-1', expect.objectContaining({ types: ['book'] }));
     const pdfCard = wrapper.get('[data-space-item="q:file:f-pdf"]');
     expect(pdfCard.text()).toContain('Nginx Cookbook');
-    expect(pdfCard.get('[data-file-placeholder-text]').text()).toBe('pdf');
+    expect(pdfCard.get('[data-file-placeholder-text]').text()).toBe('PDF');
     expect(driveApi.getThumbLinks).toHaveBeenCalledWith(expect.arrayContaining(['f-pdf']));
   });
 });

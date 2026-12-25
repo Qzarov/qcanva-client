@@ -96,7 +96,7 @@
               data-viewer-album
               @click.stop="toggleAlbumMenu"
             >
-              <FolderPlus :size="17" aria-hidden="true" />
+              <SpaceIcon :size="17" />
             </button>
             <Transition name="pv-pop">
               <div
@@ -479,7 +479,7 @@
               data-viewer-more-album
               @click.stop="onMobileMoreAlbum"
             >
-              <FolderPlus :size="18" aria-hidden="true" />
+              <SpaceIcon :size="18" />
               <span>{{ t('galleryAddToAlbum') }}</span>
             </button>
             <button
@@ -600,7 +600,6 @@ import {
   ChevronRight,
   Download,
   Film,
-  FolderPlus,
   Heart,
   Hourglass,
   Image as ImageIcon,
@@ -610,9 +609,9 @@ import {
   Share2,
   Trash2,
 } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { hubRefusalMessage } from '../../api/hub-errors';
-import { useToast } from '../../composables/useToast';
 import { downloadDriveFile, driveApi, formatFileSize, resolveDownloadUrl, withInlineParam } from '../../api/drive';
 import { isPhotosMock, renditionUrl, type Album } from '../../api/photos';
 import { spacesApi } from '../../api/spaces';
@@ -627,11 +626,13 @@ import {
   isBrowserDecodableImage,
 } from '../../composables/useLocalImagePreviewCache';
 import { useSpaces } from '../../composables/useSpaces';
+import { useToast } from '../../composables/useToast';
 import PhotoPanel from './PhotoPanel.vue';
 import {
   addGalleryAlbumItems,
   createGalleryAlbum,
   listGalleryAlbums,
+  albumRemoveErrorKey,
   removeGalleryAlbumItems,
 } from './usePhotoSelectionActions';
 
@@ -674,6 +675,7 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+const toast = useToast();
 const rootEl = ref<HTMLElement | null>(null);
 const stageEl = ref<HTMLElement | null>(null);
 const carouselTrackEl = ref<HTMLElement | null>(null);
@@ -1124,12 +1126,11 @@ async function toggleViewerAlbum(albumId: string): Promise<void> {
     emit('albums-changed', { fileId, albumIds: nextIds });
     emit('panel-changed', { fileId, albumIds: nextIds });
   } catch (err) {
-    const refusal = hubRefusalMessage(err);
-    if (refusal) viewerToast.show(refusal, 'error');
     // Roll back on error
     currentAlbumIds.value = wasMember
       ? (currentAlbumIds.value.includes(albumId) ? currentAlbumIds.value : [...currentAlbumIds.value, albumId])
       : currentAlbumIds.value.filter((id) => id !== albumId);
+    toast.show(hubRefusalMessage(err) ?? t(wasMember ? albumRemoveErrorKey(err) : 'photosAlbumAddFailedToast'), 'error');
   } finally {
     if (albumMenuBusyId.value === albumId) albumMenuBusyId.value = null;
     void nextTick(() => {
@@ -1157,8 +1158,6 @@ function onNewAlbumInputKeydown(event: KeyboardEvent): void {
     newAlbumName.value = '';
   }
 }
-
-const viewerToast = useToast();
 
 async function submitNewViewerAlbum(): Promise<void> {
   const name = newAlbumName.value.trim();
@@ -1190,7 +1189,7 @@ async function submitNewViewerAlbum(): Promise<void> {
     emit('panel-changed', { fileId, albumIds: nextIds });
   } catch (err) {
     const refusal = hubRefusalMessage(err);
-    if (refusal) viewerToast.show(refusal, 'error');
+    if (refusal) toast.show(refusal, 'error');
     // Keep input open so user can retry or cancel
   } finally {
     albumMenuCreating.value = false;
