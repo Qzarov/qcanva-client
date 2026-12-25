@@ -4,7 +4,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import org.json.JSONException
 import org.json.JSONObject
+import pro.qzarov.qcanva.R
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ExecutorService
@@ -22,6 +25,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
         ALREADY_RESOLVED,
         UNAUTHORIZED,
         FAILED,
+        /** A folder rule forbids it: the request is still pending and the notification says why. */
+        REFUSED,
     }
 
     override fun onReceive(context: Context?, intent: Intent?) {
@@ -84,7 +89,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
             }
 
             val status = connection.responseCode
-            when (classifyActionResponse(status)) {
+            val errorBody = if (status == 409) readErrorBody(connection) else null
+            when (classifyActionResponse(status, errorBody)) {
                 ActionOutcome.COMPLETED,
                 ActionOutcome.ALREADY_RESOLVED,
                 -> {
@@ -95,6 +101,12 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 ActionOutcome.UNAUTHORIZED -> {
                     store.clearAuthToken()
                     NotificationsSyncWorker.cancel(context)
+                }
+
+                ActionOutcome.REFUSED -> {
+                    refusalReason(errorBody)?.let {
+                        NotificationPoster.showRefusal(context, notificationId, context.getString(it))
+                    }
                 }
 
                 ActionOutcome.FAILED -> {
@@ -115,8 +127,29 @@ class NotificationActionReceiver : BroadcastReceiver() {
             Thread(runnable, "QSpaceNotif-Act").apply { isDaemon = true }
         }
 
-        fun classifyActionResponse(httpStatus: Int): ActionOutcome = when {
+        /** The sentence for a folder rule's `code`; null for any other or unreadable answer. */
+        fun refusalReason(body: String?): Int? {
+            val code = try {
+                JSONObject(body ?: return null).optString("code")
+            } catch (e: JSONException) {
+                return null
+            }
+            return when (code) {
+                "hub_rule_active" -> R.string.notification_refusal_rule_active
+                "folder_shared" -> R.string.notification_refusal_folder_shared
+                else -> null
+            }
+        }
+
+        private fun readErrorBody(connection: HttpURLConnection): String? = try {
+            connection.errorStream?.bufferedReader()?.use { it.readText() }
+        } catch (e: IOException) {
+            null
+        }
+
+        fun classifyActionResponse(httpStatus: Int, body: String? = null): ActionOutcome = when {
             httpStatus in 200..299 -> ActionOutcome.COMPLETED
+            httpStatus == 409 && refusalReason(body) != null -> ActionOutcome.REFUSED
             httpStatus == 404 || httpStatus == 409 -> ActionOutcome.ALREADY_RESOLVED
             httpStatus == 401 -> ActionOutcome.UNAUTHORIZED
             else -> ActionOutcome.FAILED
