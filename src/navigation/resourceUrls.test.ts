@@ -15,6 +15,7 @@ import {
   clearHierarchicalDocCache,
   formatCompactShareUrl,
   lookupHierarchicalDoc,
+  buildMediaPath,
   parseExplorerPath,
   rememberHierarchicalDoc,
   resolveAlbumIdFromKey,
@@ -100,18 +101,17 @@ describe('resourceUrls hierarchical explorer URLs (T-051)', () => {
     expect(buildExplorerPath({ kind: 'folder', folderId: 'cyr-1' }, { folders })).toBe('/files/%D0%A4%D0%BE%D1%82%D0%BE%20%D0%BF%D0%BE%D0%B5%D0%B7%D0%B4%D0%BA%D0%B8');
     expect(buildExplorerPath({ kind: 'yandex', path: '/Фото/2026' })).toBe('/clouds/yandex/%D0%A4%D0%BE%D1%82%D0%BE/2026');
     expect(buildExplorerPath({ kind: 'yandex', path: '/' })).toBe('/clouds/yandex');
-    expect(buildExplorerPath({ kind: 'spaces' })).toBe('/albums');
-    expect(buildExplorerPath({ kind: 'space', spaceId: 'alb-3' }, { albums })).toBe('/albums/Family');
-    expect(buildExplorerPath({ kind: 'space', spaceId: 'alb-3', folderId: 'f2' }, { folders, albums })).toBe('/albums/Family/folder1/folder2');
+    expect(buildExplorerPath({ kind: 'spaces' })).toBe('/spaces');
+    expect(buildExplorerPath({ kind: 'space', spaceId: 'alb-3' }, { albums })).toBe('/spaces/Family');
+    expect(buildExplorerPath({ kind: 'space', spaceId: 'alb-3', folderId: 'f2' }, { folders, albums })).toBe('/spaces/Family/folder1/folder2');
     expect(buildExplorerPath({ kind: 'shared' })).toBe('/shared');
-    expect(buildExplorerPath({ kind: 'my-links' })).toBe('/my-links');
     expect(buildExplorerPath({ kind: 'gallery' })).toBe('/media');
     expect(buildExplorerPath({ kind: 'trash' })).toBe('/trash');
 
     expect(buildFilesPath(['folder1', 'folder2'])).toBe('/files/folder1/folder2');
     expect(buildFilesMarkdownPath(['folder1', 'folder2'], 'file1')).toBe('/files/folder1/folder2/file1.md');
     expect(buildCloudPath('yandex', 'disk:/Заметки')).toBe('/clouds/yandex/%D0%97%D0%B0%D0%BC%D0%B5%D1%82%D0%BA%D0%B8');
-    expect(buildAlbumPath('alb-1', albums, ['Day1'])).toBe('/albums/Trip~alb1/Day1');
+    expect(buildAlbumPath('alb-1', albums, ['Day1'])).toBe('/spaces/Trip~alb1/Day1');
   });
 
   it('parses all hierarchical explorer namespaces including nested folders and markdown files', () => {
@@ -145,20 +145,26 @@ describe('resourceUrls hierarchical explorer URLs (T-051)', () => {
       fileName: 'plan.md',
       parentPath: '/clouds/yandex/%D0%97%D0%B0%D0%BC%D0%B5%D1%82%D0%BA%D0%B8',
     });
+    expect(parseExplorerPath('/spaces')).toEqual({
+      namespace: 'spaces',
+      albumKey: undefined,
+      segments: [],
+      isMarkdownFile: false,
+    });
     expect(parseExplorerPath('/albums')).toEqual({
-      namespace: 'albums',
+      namespace: 'spaces',
       albumKey: undefined,
       segments: [],
       isMarkdownFile: false,
     });
     expect(parseExplorerPath('/albums/Trip/Day1')).toEqual({
-      namespace: 'albums',
+      namespace: 'spaces',
       albumKey: 'Trip',
       segments: ['Day1'],
       isMarkdownFile: false,
     });
     expect(parseExplorerPath('/shared')).toEqual({ namespace: 'shared', segments: [], isMarkdownFile: false });
-    expect(parseExplorerPath('/my-links')).toEqual({ namespace: 'my-links', segments: [], isMarkdownFile: false });
+    expect(parseExplorerPath('/my-links')).toBeNull();
     expect(parseExplorerPath('/media')).toEqual({ namespace: 'media', segments: [], isMarkdownFile: false });
     expect(parseExplorerPath('/trash')).toEqual({ namespace: 'trash', segments: [], isMarkdownFile: false });
     expect(parseExplorerPath('/unknown/route')).toBeNull();
@@ -182,7 +188,7 @@ describe('resourceUrls hierarchical explorer URLs (T-051)', () => {
     expect(translateLegacyDashboardQuery({})).toEqual({ path: '/home' });
     expect(translateLegacyDashboardQuery({ section: 'trash' })).toEqual({ path: '/trash' });
     expect(translateLegacyDashboardQuery({ section: 'shared' })).toEqual({ path: '/shared' });
-    expect(translateLegacyDashboardQuery({ section: 'my-links' })).toEqual({ path: '/my-links' });
+    expect(translateLegacyDashboardQuery({ section: 'my-links' })).toEqual({ path: '/spaces', query: { access: 'link' } });
     expect(translateLegacyDashboardQuery({ activity: 'gallery' })).toEqual({ path: '/media' });
     expect(translateLegacyDashboardQuery({ folder: 'root' })).toEqual({ path: '/files' });
     expect(translateLegacyDashboardQuery({ space: 'yandex', path: '/Фото/2026' })).toEqual({
@@ -216,5 +222,17 @@ describe('resourceUrls hierarchical explorer URLs (T-051)', () => {
     expect(isPublicSectionEnabled()).toBe(false);
     vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
     expect(isPublicSectionEnabled()).toBe(true);
+  });
+});
+
+describe('Media of a Space has an address of its own', () => {
+  const spaces = [{ id: '00000000-0000-4000-8000-000000000001', name: 'Семья' }];
+
+  it('builds /media/spaces/<name> and reads it back; the library stays /media', () => {
+    const path = buildMediaPath(spaces[0]!.id, spaces);
+    expect(decodeURIComponent(path)).toBe('/media/spaces/Семья');
+    expect(decodeURIComponent(parseExplorerPath(path)!.albumKey ?? '')).toBe('Семья');
+    expect(buildMediaPath(null, spaces)).toBe('/media');
+    expect(parseExplorerPath('/media')!.albumKey).toBeUndefined();
   });
 });

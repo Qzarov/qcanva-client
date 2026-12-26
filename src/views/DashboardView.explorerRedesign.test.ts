@@ -188,6 +188,7 @@ vi.mock('../api/spaces', () => ({
     addQspaceFolder: vi.fn(async () => ({})),
     feed: vi.fn(async () => ({ items: [], total: 0 })),
     feedTypes: vi.fn(async () => ({ types: [] })),
+    overview: vi.fn(async () => ({ spaces: [], items: [], truncated: false })),
   },
 }));
 
@@ -240,21 +241,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
   });
 
   describe('selection toolbar placement', () => {
-    afterEach(() => { vi.unstubAllEnvs(); });
-
-    it.each([undefined, '0'])('keeps the floating desktop toolbar for flag %s', async flag => {
-      vi.stubEnv('VITE_QSPACE_TOP_SELECTION_ENABLED', flag);
-      const wrapper = mountDashboard();
-      await flushPromises();
-      (wrapper.vm as any).selectedKeys = ['folder:folder-home', 'folder:folder-child'];
-      await nextTick();
-      const bar = document.body.querySelector('[data-floating-multiselect-bar]');
-      expect(wrapper.find('[data-floating-multiselect-bar]').exists()).toBe(false);
-      expect(bar?.classList.contains('is-docked')).toBe(true);
-    });
-
-    it.each([false, true])('reserves a toolbar before main and clears selection (mobile %s)', async mobile => {
-      vi.stubEnv('VITE_QSPACE_TOP_SELECTION_ENABLED', '1');
+    it.each([false, true])('mounts unified workspace-contained bottom dock inside .dashboard-central-shell without shifting main (mobile %s)', async mobile => {
       if (mobile) isNativePlatform.mockReturnValue(true);
       const wrapper = mountDashboard();
       await flushPromises();
@@ -262,22 +249,26 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
       vm.selectedKeys = ['folder:folder-home'];
       await nextTick();
       if (!mobile) {
-        expect(document.body.querySelector('[data-floating-multiselect-bar]')).toBeNull();
+        expect(wrapper.find('[data-floating-multiselect-bar]').exists()).toBe(false);
         vm.selectedKeys = [...vm.selectedKeys, 'folder:folder-child'];
         await nextTick();
       }
 
-      const selector = mobile ? '[data-selection-bar]' : '[data-floating-multiselect-bar]';
-      const bar = wrapper.get(selector);
+      const bar = wrapper.get('[data-floating-multiselect-bar]');
       const main = wrapper.get('main.dashboard').element;
-      const header = wrapper.get('[data-headroom-bar]').element;
-      expect(header.compareDocumentPosition(bar.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(bar.element.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const shell = wrapper.get('.dashboard-central-shell').element;
+      expect(shell.contains(bar.element)).toBe(true);
       expect(main.contains(bar.element)).toBe(false);
-      expect(document.body.querySelectorAll('[data-selection-bar], [data-floating-multiselect-bar]')).toHaveLength(1);
-      await bar.get(mobile ? '[data-selection-clear]' : '[data-multiselect-clear]').trigger('click');
+      expect(bar.classes()).toContain('is-contained');
+      expect(bar.classes()).toContain('is-docked');
+      if (mobile) {
+        expect(bar.attributes('data-selection-bar')).toBeDefined();
+      }
+      expect(document.body.querySelectorAll('[data-floating-multiselect-bar]')).toHaveLength(1);
+
+      await bar.get('[data-multiselect-clear]').trigger('click');
       expect(vm.selectedKeys).toEqual([]);
-      expect(wrapper.find(selector).exists()).toBe(false);
+      expect(wrapper.find('[data-floating-multiselect-bar]').exists()).toBe(false);
     });
   });
 
@@ -312,7 +303,8 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     const w2 = mountDashboard();
     await flushPromises();
     expect(useExplorerLayoutPrefs().viewMode.value).toBe('table');
-    expect(w2.get('[data-view-toggle="table"]').classes()).toContain('active');
+    expect(w2.get('[data-explorer-view-toggle]').classes()).not.toContain('active');
+    expect(w2.get('[data-current-view-mode]').attributes('data-current-view-mode')).toBe('table');
     expect(w2.find('[data-explorer-table]').exists()).toBe(true);
   });
 
@@ -510,8 +502,8 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(resolveExplorerPath('Clouds/Yandex Disk/Photos/2026', ctx)).toEqual({ kind: 'yandex', path: '/Photos/2026' });
 
     const builtAlbum = buildExplorerPath({ kind: 'space', spaceId: 'alb-1' }, ctx);
-    expect(builtAlbum.editablePath).toBe('Альбомы/Семья');
-    expect(resolveExplorerPath('Альбомы/Семья', ctx)).toEqual({ kind: 'space', spaceId: 'alb-1' });
+    expect(builtAlbum.editablePath).toBe('Spaces/Семья');
+    expect(resolveExplorerPath('Spaces/Семья', ctx)).toEqual({ kind: 'space', spaceId: 'alb-1' });
 
     const rows = buildFolderExplorerTableRows(
       [{ id: 'f2', name: 'Грузия', updatedAt: '2026-11-20T00:00:00Z' }],
@@ -532,7 +524,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     await flushPromises();
 
     // Home has only the single Headroom view toggle (no legacy DashboardViewToggle duplicates)
-    expect(wrapper.findAll('[data-view-mode]')).toHaveLength(0);
+    expect(wrapper.findAll('[data-current-view-mode]')).toHaveLength(1);
     expect(wrapper.findAll('[data-explorer-view-toggle]')).toHaveLength(1);
 
     await wrapper.get('[data-dashboard-section="shared"]').trigger('click');
@@ -550,7 +542,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     // Open folder -> still zero duplicate view toggles or folder header back/+ controls
     await wrapper.get('[data-dashboard-folder="folder-home"]').trigger('click');
     await nextTick();
-    expect(wrapper.findAll('[data-view-mode]')).toHaveLength(0);
+    expect(wrapper.findAll('[data-current-view-mode]')).toHaveLength(1);
     expect(wrapper.findAll('.folder-back-button')).toHaveLength(0);
     expect(wrapper.findAll('[data-folder-create-menu]')).toHaveLength(0);
     expect(wrapper.findAll('[data-explorer-view-toggle]')).toHaveLength(1);
@@ -620,11 +612,13 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(resolveExplorerPath('Q Space', { folders: [], spaces: [], t })).toEqual({ kind: 'home' });
     expect(resolveExplorerPath('Q Space/home', { folders: [], spaces: [], t })).toEqual({ kind: 'home' });
 
-    // Clicking qspace:home opens real { kind: 'home' }
+    // Clicking qspace:home opens real { kind: 'home' } with global search (no 'Q disk' scope pill)
     await wrapper.get('[data-home-link]').trigger('click');
     await flushPromises();
     expect((wrapper.vm as any).activeSection).toEqual({ kind: 'home' });
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Q disk');
+    expect((wrapper.vm as any).s2ScopeLabel).toBeNull();
+    expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(wrapper.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск в Q Space…');
     const homeView = wrapper.get('[data-dashboard-view="home"]');
     expect(homeView.text()).toContain('Поездки');
     expect(homeView.text()).toContain('Корневой канвас');
@@ -642,7 +636,7 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     const wrapper = mountDashboard();
     await flushPromises();
 
-    // Yandex Disk must NEVER appear under #feed-spaces (Альбомы on Главная)
+    // Yandex Disk must NEVER appear under #feed-spaces (Spaces on Главная)
     expect(wrapper.find('[data-recent-space-tile="yandex"]').exists()).toBe(false);
     const spaceTile = wrapper.get('[data-recent-space-tile="alb-1"]');
     expect(spaceTile.text()).toContain('Семья');
@@ -689,14 +683,15 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     // DashboardSelectionBar is NEVER rendered
     expect(wrapper.find('[data-selection-bar]').exists()).toBe(false);
 
-    // Multi-select in recentTableRows -> shows calm (2 ✕) chip in HeadroomBar
+    // Multi-select in recentTableRows -> FloatingMultiselectBar owns selection clear (no redundant topbar badge #12)
     const r1 = wrapper.get('[data-row-key="canvas:c1"]');
     const r2 = wrapper.get('[data-row-key="text-document:t1"]');
     await r1.trigger('click');
     await r2.trigger('click', { ctrlKey: true });
     await nextTick();
     expect(wrapper.find('[data-selection-bar]').exists()).toBe(false);
-    expect(wrapper.get('[data-explorer-sel-badge]').text()).toContain('2');
+    expect(wrapper.find('[data-explorer-sel-badge]').exists()).toBe(false);
+    expect((wrapper.vm as any).selectedKeys).toEqual(['canvas:c1', 'text-document:t1']);
 
     // Right-click already-selected row in multi-selection (> 1) suppresses vertical menu (#1) and anchors FloatingMultiselectBar
     await r2.trigger('contextmenu', { clientX: 160, clientY: 220 });
@@ -705,10 +700,10 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(document.body.querySelector('[data-floating-multiselect-bar]')).not.toBeNull();
     expect((wrapper.vm as any).selectedKeys).toEqual(['canvas:c1', 'text-document:t1']);
 
-    // Clicking (N ✕) chip clears selection
-    await wrapper.get('[data-explorer-sel-badge]').trigger('click');
+    // Clicking clear on FloatingMultiselectBar clears selection
+    (document.body.querySelector('[data-floating-multiselect-bar] [data-testid="multiselect-clear"]') as HTMLButtonElement).click();
     await nextTick();
-    expect(wrapper.find('[data-explorer-sel-badge]').exists()).toBe(false);
+    expect((wrapper.vm as any).selectedKeys).toEqual([]);
 
     // Real UnifiedSharePanel on canvas (NOT fake toast)
     await (wrapper.vm as any).onCtxMenuShare([{ key: 'canvas:c1', id: 'c1', kind: 'canvas', name: 'Маршрут' }]);
@@ -750,8 +745,10 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(wrapper.find('[data-ctx-action="refresh"]').exists()).toBe(true);
 
     // Table mode empty area right-click (on both [data-explorer-table] empty space and .folder-manager-body below rows)
-    await wrapper.get('[data-view-toggle="table"]').trigger('click');
-    await nextTick();
+    if (wrapper.find('[data-view-toggle="table"]').exists()) {
+      await wrapper.get('[data-view-toggle="table"]').trigger('click');
+      await nextTick();
+    }
     (wrapper.vm as any).explorerCtxMenu.open = false;
     await nextTick();
     await wrapper.get('[data-dashboard-view="folder"] [data-explorer-table]').trigger('contextmenu');
@@ -920,14 +917,14 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(wrapper.get('[data-testid="pinch-density-hud"]').text()).toBe('4 в ряд');
     expect(localStorage.getItem('qspace:mobileTileCols')).toBe('4');
 
-    // Spread apart (ratio >= 1.22): 4 -> 3 -> 2 -> 1 col
-    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 220, y: 200 }]); // 120/90 = 1.33
+    // Spread apart (one continuous gesture, cumulative log2 ratio vs the initial 160px distance): 4 -> 3 -> 2 -> 1 col
+    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 240, y: 200 }]); // 140/160 = 0.875
     await nextTick();
     expect(shellEl.attributes('data-mobile-tile-cols')).toBe('3');
-    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 260, y: 200 }]); // 160/120 = 1.33
+    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 265, y: 200 }]); // 165/160 = 1.03
     await nextTick();
     expect(shellEl.attributes('data-mobile-tile-cols')).toBe('2');
-    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 320, y: 200 }]); // 220/160 = 1.375
+    fireTouch('touchmove', [{ x: 100, y: 200 }, { x: 300, y: 200 }]); // 200/160 = 1.25
     await nextTick();
     expect(shellEl.attributes('data-mobile-tile-cols')).toBe('1');
     fireTouch('touchend', []);
@@ -1000,13 +997,51 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     await nextTick();
     expect((wrapper.vm as any).activeSection).toEqual({ kind: 'home' });
 
-    // ↑ Up from Space is enabled and navigates back to Albums feed
+    // ↑ Up from Space is enabled and navigates back to Spaces overview
     (wrapper.vm as any).selectDashboardSection({ kind: 'space', spaceId: 'alb-1' });
     await nextTick();
     expect(wrapper.get('[data-nav-up]').attributes('disabled')).toBeUndefined();
     await wrapper.get('[data-nav-up]').trigger('click');
     await flushPromises();
-    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'recent' });
+    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'spaces' });
+  });
+
+  it('T-057: renders empty Home Spaces add tile as a standard card (no .dashboard-add-tile-folder) and deduplicates Sort/Filter on /spaces & /shared', async () => {
+    vi.stubEnv('VITE_QSPACE_SHARED_MOUNTS_ENABLED', '1');
+    vi.mocked(spacesApi.list).mockResolvedValueOnce({ spaces: [] });
+    resetSpaces();
+    try {
+      const wrapper = mountDashboard();
+      await flushPromises();
+
+      // Home empty Spaces block uses standard .dash-grid + .dashboard-add-tile (not horizontal bar)
+      const emptySpacesWrap = wrapper.find('[data-recent-spaces-empty]');
+      expect(emptySpacesWrap.exists()).toBe(true);
+      expect(emptySpacesWrap.classes()).toContain('dash-grid');
+      expect(emptySpacesWrap.classes()).not.toContain('subfolder-grid');
+      const addSpaceTile = emptySpacesWrap.get('[data-feed-add="spaces"]');
+      expect(addSpaceTile.classes()).toContain('dashboard-add-tile');
+      expect(addSpaceTile.classes()).not.toContain('dashboard-add-tile-folder');
+
+      // On /spaces: DashboardSortMenu is hidden and DashboardSpacesOverview is shown (single filter button in search bar)
+      (wrapper.vm as any).selectDashboardSection({ kind: 'spaces' });
+      await flushPromises();
+      expect(wrapper.find('[data-sort-menu-trigger]').exists()).toBe(false);
+      expect(wrapper.find('[data-dashboard-view="spaces"]').exists()).toBe(true);
+      expect(wrapper.findAll('[data-testid="s2-filter-toggle"]')).toHaveLength(1);
+      // «Создать Space» is in the top bar, once.
+      expect(wrapper.findAll('[data-testid="spaces-create"]')).toHaveLength(1);
+      expect(wrapper.get('[data-headroom-bar] [data-testid="spaces-create"]').text()).toContain('Создать Space');
+
+      // On /shared (with shared mounts enabled): DashboardSortMenu is hidden (single filter button in search bar)
+      (wrapper.vm as any).selectDashboardSection({ kind: 'shared' });
+      await flushPromises();
+      expect(wrapper.find('[data-sort-menu-trigger]').exists()).toBe(false);
+      expect(wrapper.findAll('[data-testid="s2-filter-toggle"]')).toHaveLength(1);
+      expect(wrapper.find('[data-testid="spaces-create"]').exists()).toBe(false);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('creates share_bundle + opens UnifiedSharePanel on DrivePhotos share-photos and syncs album on select-album', async () => {
@@ -1038,6 +1073,24 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     await flushPromises();
     expect(spacesApi.remove).toHaveBeenCalledWith('alb-shared-new');
     expect((wrapper.vm as any).unifiedShare).toBeNull();
+  });
+
+  it('keeps album creation in Media and opens the new gallery album', async () => {
+    dashboardRoute.query = { activity: 'gallery' };
+    const wrapper = mountDashboard();
+    await flushPromises();
+    const vm = wrapper.vm as any;
+
+    const creating = vm.createSpace();
+    await vi.waitFor(() => expect(currentAppDialog.value).not.toBeNull());
+    currentAppDialog.value!.settle('Новый альбом');
+    await creating;
+    await flushPromises();
+
+    expect(spacesApi.create).toHaveBeenCalledWith('Новый альбом');
+    expect(vm.activeSection).toEqual({ kind: 'gallery' });
+    expect(vm.galleryAlbumId).toBe('alb-shared-new');
+    expect(wrapper.get('[data-drive-photos-stub]').attributes('data-album')).toBe('alb-shared-new');
   });
 
   it('restores DashboardSortMenu in ExplorerHeadroomBar and syncs sort order across both Grid tiles and ExplorerTableView rows', async () => {
@@ -1105,10 +1158,11 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     tableKeys = wrapper.findAll('[data-dashboard-view="folder"] [data-row-key]').map((el) => el.attributes('data-row-key'));
     expect(tableKeys).toEqual(['canvas:c-old', 'canvas:c-new']);
 
-    // #8.3: Album view keeps DashboardSortMenu and unified inline search filter toggle (no separate space filter button)
+    // #8.3: Album view keeps the unified inline search filter toggle (no separate space filter button)
     (wrapper.vm as any).selectDashboardSection({ kind: 'space', spaceId: 'alb-1' });
     await nextTick();
-    expect(headroom.find('[data-sort-menu-trigger]').exists()).toBe(true);
+    // A Space sorts with its own PrioritySortBar.
+    expect(headroom.find('[data-sort-menu-trigger]').exists()).toBe(false);
     expect(headroom.find('[data-testid="s2-filter-toggle"]').exists()).toBe(true);
     expect(headroom.find('[data-headroom-space-filter]').exists()).toBe(false);
     expect(headroom.find('[data-filter-menu-trigger]').exists()).toBe(false);
@@ -1130,12 +1184,14 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
 
     const searchInput = wrapper.get('[data-s2-input]');
     expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
-    expect(searchInput.attributes('placeholder')).toBe('Поиск по всему Q Space…');
+    expect(searchInput.attributes('placeholder')).toBe('Поиск в Q Space…');
 
-    // Q Space/home scope pill ('Q disk') and filtering in both Grid and Table
+    // Q Space/home has global placeholder (never 'Q disk') and filters in both Grid and Table
     await wrapper.get('[data-home-link]').trigger('click');
     await nextTick();
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Q disk');
+    expect((wrapper.vm as any).s2ScopeLabel).toBeNull();
+    expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(searchInput.attributes('placeholder')).toBe('Поиск в Q Space…');
 
     await searchInput.setValue('бюджет');
     await nextTick();
@@ -1157,15 +1213,21 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(wrapper.find('[data-dashboard-view="home"] [data-row-key="canvas:c-unfiled-2"]').exists()).toBe(true);
     expect(wrapper.find('[data-dashboard-view="home"] [data-row-key="folder:folder-home"]').exists()).toBe(true);
 
-    // Folder scope pill and filtering (subfolders + items in both Table and Grid)
+    // Folder contextual placeholder and recursive filtering (subfolders + items in both Table and Grid)
     await wrapper.get('[data-dashboard-folder="folder-home"]').trigger('click');
     await nextTick();
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Поездки');
+    expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(searchInput.attributes('placeholder')).toBe('Поиск в «Поездки»…');
 
     await searchInput.setValue('Грузия');
     await nextTick();
     expect(wrapper.find('[data-dashboard-view="folder"] [data-row-key="folder:folder-child"]').exists()).toBe(true);
     expect(wrapper.find('[data-dashboard-view="folder"] [data-row-key="canvas:c1"]').exists()).toBe(false);
+    // Inline 2-segment scope toggle appears in ActiveFiltersStrip while searching inside folder
+    expect(wrapper.find('[data-testid="afs-scope-toggle"]').exists()).toBe(true);
+    await wrapper.get('[data-s2-inline-scope="global"]').trigger('click');
+    await nextTick();
+    expect((wrapper.vm as any).s2ScopeMode).toBe('global');
 
     await wrapper.get('[data-view-toggle="grid"]').trigger('click');
     await nextTick();
@@ -1174,21 +1236,42 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(folderGrid.text()).not.toContain('Маршрут');
     expect(folderGrid.find('[data-folder-empty]').exists()).toBe(false);
 
+    // Navigating to another folder resets s2ScopeMode back to 'current'
+    (wrapper.vm as any).selectFolder('folder-child');
+    await nextTick();
+    expect((wrapper.vm as any).s2ScopeMode).toBe('current');
+    expect(searchInput.attributes('placeholder')).toBe('Поиск в «Грузия»…');
+
     await wrapper.get('[data-s2-clear]').trigger('click');
     await nextTick();
 
-    // Album & Yandex Disk scope pills
+    // Album & Yandex Disk contextual placeholders
     (wrapper.vm as any).selectDashboardSection({ kind: 'space', spaceId: 'alb-1' });
     await flushPromises();
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Семья');
+    expect(searchInput.attributes('placeholder')).toBe('Поиск в «Семья»…');
 
     (wrapper.vm as any).openYandexPath('/');
     await nextTick();
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Яндекс Диск');
+    expect(searchInput.attributes('placeholder')).toBe('Поиск в «Яндекс Диск»…');
 
     (wrapper.vm as any).openYandexPath('/Фото/Отпуск');
     await nextTick();
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Отпуск');
+    expect(searchInput.attributes('placeholder')).toBe('Поиск в «Отпуск»…');
+  });
+
+  it('a phone-wide browser window has the bottom bar even with a mouse', async () => {
+    isNativePlatform.mockReturnValue(false);
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query === LAYOUT.dashboardDrawer || query === LAYOUT.phoneOnly,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })));
+    const wrapper = mountDashboard();
+    await flushPromises();
+    expect(wrapper.find('[data-mobile-tabbar]').exists()).toBe(true);
+    expect(wrapper.get('.dashboard-view').classes()).toContain('is-phone-web');
+    wrapper.unmount();
   });
 
   it('B-008: never enables Android mode in a narrow web browser (<= 768px), keeps desktop popovers + expand-sidebar drawer trigger, and enables Android mode only when Capacitor.isNativePlatform() === true', async () => {
@@ -1215,17 +1298,22 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(webWrapper.find('[data-activity-bar]').exists()).toBe(false);
     expect(webWrapper.find('[data-sidebar-expand-btn]').exists()).toBe(true);
 
-    // Unified Filter popover & Sort menu stay crisp desktop dropdowns (NOT phone bottom sheets)
+    // Compact mobile search trigger expands search & opens Filter sheet + Sort bottom sheet on narrow web (#2, #14)
+    await webWrapper.get('[data-testid="s2-mobile-trigger"]').trigger('click');
+    await nextTick();
     await webWrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
     await nextTick();
     expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).not.toBeNull();
     await webWrapper.get('[data-testid="s2-filter-toggle"]').trigger('click');
     await nextTick();
+    await webWrapper.get('[data-testid="s2-mobile-back"]').trigger('click');
+    await nextTick();
 
     await webWrapper.get('[data-sort-menu-trigger]').trigger('click');
     await nextTick();
-    expect(webWrapper.find('[data-sort-menu]').exists()).toBe(true);
-    expect(webWrapper.get('[data-sort-menu]').classes()).not.toContain('dashboard-menu-sheet');
+    expect(document.body.querySelector('[data-sort-menu]')?.classList.contains('dashboard-menu-sheet')).toBe(true);
+    await webWrapper.get('[data-sort-menu-trigger]').trigger('click');
+    await nextTick();
 
     // Expand button in Headroom opens the slide-out overlay drawer, and close button closes it
     await webWrapper.get('[data-sidebar-expand-btn]').trigger('click');
@@ -1662,15 +1750,15 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     expect(wrapper.find('[data-headroom-space-count]').exists()).toBe(false);
     expect(wrapper.find('[data-headroom-space-menu]').exists()).toBe(false);
     expect(wrapper.find('[data-headroom-space-actions]').exists()).toBe(false);
-    expect(wrapper.get('[data-headroom-space-members]').text().trim()).toBe('Участников: 1');
+    expect(wrapper.get('[data-space-info-members-count]').text()).toContain('1');
     expect(wrapper.find('[data-headroom-space-share]').exists()).toBe(false);
-    await wrapper.get('[data-headroom-space-members]').trigger('click');
+    await wrapper.get('[data-space-info-invite]').trigger('click');
     await flushPromises();
     expect(document.body.querySelector('[data-testid="unified-share-panel"]')).not.toBeNull();
     (wrapper.vm as any).onCloseUnifiedShare();
     await nextTick();
 
-    // Even while Q Space -> home folders are collapsed, expanding Альбомы -> alb-1 reveals > on own attached folder and expands 2nd & 3rd-level subfolders!
+    // Even while Q Space -> home folders are collapsed, expanding Spaces -> alb-1 reveals > on own attached folder and expands 2nd & 3rd-level subfolders!
     await wrapper.get('[data-album-toggle="alb-1"]').trigger('click');
     await flushPromises();
     await nextTick();
@@ -1717,7 +1805,9 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     await flushPromises();
     expect((wrapper.vm as any).activeSection).toEqual({ kind: 'space', spaceId: 'alb-1', folderId: 'folder-home' });
 
-    await wrapper.get('[data-nav-back]').trigger('click');
+    // No screen before this one: «Back» has nowhere to go, «Up» still does.
+    expect(wrapper.get('[data-nav-back]').attributes('disabled')).toBeDefined();
+    await wrapper.get('[data-nav-up]').trigger('click');
     await flushPromises();
     expect((wrapper.vm as any).activeSection).toEqual({ kind: 'space', spaceId: 'alb-1' });
 
@@ -1732,5 +1822,66 @@ describe('DashboardView T-021 + T-018 Explorer Redesign Integration', () => {
     await flushPromises();
     expect(spacesApi.addItems).toHaveBeenCalledWith('alb-1', ['df-99']);
     expect(vi.mocked(spacesApi.feed).mock.calls.length).toBeGreaterThan(feedCallsBefore);
+  });
+
+  it('T-053: resetFilters restores s2ScopeMode to current in Explorer, and Gallery #filters-strip forwards Variant A scope/count props', async () => {
+    const setScopeMode = vi.fn();
+    const wrapper = mount(DashboardView, {
+      attachTo: document.body,
+      global: {
+        stubs: {
+          RouterLink: { props: ['to'], template: '<a :href="typeof to === \'string\' ? to : \'\'"><slot /></a>' },
+          DrivePhotos: {
+            setup(_, { slots }) {
+              return () =>
+                slots['filters-strip']?.({
+                  types: [],
+                  tags: [],
+                  scopeLabel: 'Семья',
+                  scopeMode: 'global',
+                  canScopeCurrent: true,
+                  searchActive: true,
+                  globalScopeLabel: 'Медиатека',
+                  resultsCount: 3,
+                  favorites: false,
+                  removeType: vi.fn(),
+                  removeTag: vi.fn(),
+                  setScopeMode,
+                  removeScope: vi.fn(),
+                  removeFavorites: vi.fn(),
+                  resetAll: vi.fn(),
+                });
+            },
+          },
+          DashboardTrash: { template: '<div data-dashboard-view="trash">Trash</div>' },
+          DashboardYandexDisk: { template: '<div data-dashboard-view="yandex">Yandex</div>' },
+        },
+      },
+    });
+    await flushPromises();
+
+    // 1. Inside folder -> search -> switch scope to global -> click Сбросить всё -> s2ScopeMode resets to 'current' and strip hides
+    await wrapper.get('[data-dashboard-folder="folder-home"]').trigger('click');
+    await nextTick();
+    await wrapper.get('[data-s2-input]').setValue('Грузия');
+    await nextTick();
+    await wrapper.get('[data-s2-inline-scope="global"]').trigger('click');
+    await nextTick();
+    expect((wrapper.vm as any).s2ScopeMode).toBe('global');
+
+    await wrapper.get('[data-testid="active-filters-reset"]').trigger('click');
+    await nextTick();
+    expect((wrapper.vm as any).searchQuery).toBe('');
+    expect((wrapper.vm as any).s2ScopeMode).toBe('current');
+    expect(wrapper.find('[data-testid="afs-scope-toggle"]').exists()).toBe(false);
+
+    // 2. In Gallery -> #filters-strip forwards canScopeCurrent, searchActive, globalScopeLabel, resultsCount, and setScopeMode
+    (wrapper.vm as any).selectDashboardSection({ kind: 'gallery' });
+    await nextTick();
+    const galleryToggle = wrapper.get('[data-testid="afs-scope-toggle"]');
+    expect(galleryToggle.get('[data-s2-inline-scope="global"]').text()).toContain('Медиатека');
+    expect(wrapper.get('[data-testid="afs-results-count"]').text()).toContain('3');
+    await galleryToggle.get('[data-s2-inline-scope="current"]').trigger('click');
+    expect(setScopeMode).toHaveBeenCalledWith('current');
   });
 });

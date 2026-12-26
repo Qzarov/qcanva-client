@@ -112,9 +112,9 @@ describe('PhotoViewer', () => {
     expect(w.get('[data-viewer-image]').attributes('src')).toBe('blob:h1:thumbnail');
   });
 
-  it('explains an unprocessed photo', async () => {
+  it('explains an unprocessed undecodable photo', async () => {
     renditionMock.mockRejectedValue(new Error('no token'));
-    const w = await setup(mkItem({ processed: false }));
+    const w = await setup(mkItem({ name: 'IMG_001.CR2', mime: 'image/x-canon-cr2', processed: false }));
     expect(w.get('[data-viewer-not-processed]').text()).toContain('Файл ещё не обработан');
   });
 
@@ -852,6 +852,20 @@ describe('PhotoViewer', () => {
     await w.get('[data-viewer-album-choice="alb-1"]').trigger('click');
     await flushPromises();
     expect(spacesRemoveItemsMock).toHaveBeenCalledWith('alb-1', { yandexPaths: ['/Фото/sea.jpg'] });
+
+    // Somebody else's photo: the hub refuses, the viewer says why and keeps the check mark
+    const { ApiError } = await import('../../api/client');
+    const { useToast } = await import('../../composables/useToast');
+    await w.get('[data-viewer-album-choice="alb-1"]').trigger('click');
+    await flushPromises();
+    spacesRemoveItemsMock.mockRejectedValueOnce(new ApiError(403, 'Forbidden', { code: 'space_not_your_item' }));
+    await w.get('[data-viewer-album-choice="alb-1"]').trigger('click');
+    await flushPromises();
+    expect(useToast().toasts.value[0]).toMatchObject({
+      type: 'error', message: 'Чужие файлы из Space убирает тот, кто добавил, или владелец',
+    });
+    expect(w.get('[data-viewer-album-choice="alb-1"]').attributes('aria-checked')
+      ?? w.get('[data-viewer-album-choice="alb-1"]').attributes('aria-pressed')).toBe('true');
 
     // Create new album inline and auto-add current item
     await w.get('[data-viewer-new-album-trigger]').trigger('click');

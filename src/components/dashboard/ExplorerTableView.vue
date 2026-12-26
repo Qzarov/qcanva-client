@@ -2,7 +2,8 @@
   <div
     ref="tableRef"
     class="exp-table-shell"
-    :class="{ 'hide-source': hideSource, 'hide-albums': hideAlbums }"
+    :class="{ 'hide-source': hideSource, 'hide-albums': hideAlbums, 'is-grouped': isGrouped, 'has-custom-cols': hasCustomColumns }"
+    :style="customGridStyle"
     role="grid"
     aria-multiselectable="true"
     tabindex="0"
@@ -24,6 +25,7 @@
       </button>
 
       <button
+        v-if="!hideModified"
         type="button"
         class="col-sort-btn col-hide-sm"
         :class="{ active: activeSortCol === 'updatedAt' }"
@@ -36,6 +38,7 @@
       </button>
 
       <button
+        v-if="!hideType"
         type="button"
         class="col-sort-btn col-hide-sm"
         :class="{ active: activeSortCol === 'type' }"
@@ -48,6 +51,7 @@
       </button>
 
       <button
+        v-if="!hideSize"
         type="button"
         class="col-sort-btn"
         :class="{ active: activeSortCol === 'size' }"
@@ -60,6 +64,19 @@
       </button>
 
       <button
+        v-if="showRole"
+        type="button"
+        class="col-sort-btn col-hide-sm"
+        :class="{ active: activeSortCol === 'role' }"
+        :data-sort-active="activeSortCol === 'role' ? activeSortDir : undefined"
+        data-sort-col="role"
+        @click="toggleSort('role')"
+      >
+        <span>{{ roleHeading || t('explorerColRole') }}</span>
+        <span v-if="activeSortCol === 'role'" class="exp-sort-arrow" aria-hidden="true">{{ sortArrow }}</span>
+      </button>
+
+      <button
         v-if="!hideSource"
         type="button"
         class="col-sort-btn col-hide-sm"
@@ -68,7 +85,7 @@
         data-sort-col="source"
         @click="toggleSort('source')"
       >
-        <span>{{ t('explorerColSource') }}</span>
+        <span>{{ sourceHeading || t('explorerColSource') }}</span>
         <span v-if="activeSortCol === 'source'" class="exp-sort-arrow" aria-hidden="true">{{ sortArrow }}</span>
       </button>
 
@@ -86,82 +103,100 @@
         <span>{{ t('explorerColAlbums') }}</span>
         <span v-if="!disableAlbumSort && activeSortCol === 'albums'" class="exp-sort-arrow" aria-hidden="true">{{ sortArrow }}</span>
       </button>
+
+      <span v-if="hasRowActionsSlot" class="exp-col-actions-head" aria-hidden="true"></span>
     </div>
 
-    <div v-if="!sortedRows.length" class="exp-table-empty" data-explorer-table-empty>
+    <div v-if="!tableEntries.length" class="exp-table-empty" data-explorer-table-empty>
       {{ emptyText || t('noFolderItems') }}
     </div>
 
+    <template v-for="entry in tableEntries" :key="entry.key">
+    <div v-if="entry.kind === 'group-head'" class="exp-group-row" role="row" :data-group-key="entry.group.key">
+      <slot name="group-head" :group="entry.group">
+        <span class="exp-group-title">{{ entry.group.title }}</span>
+        <span class="exp-group-count">{{ entry.group.count }}</span>
+      </slot>
+    </div>
+    <div v-else-if="entry.kind === 'group-empty'" class="exp-group-empty" role="row" :data-group-empty="entry.group.key">
+      <slot name="group-empty" :group="entry.group">{{ emptyText || t('noFolderItems') }}</slot>
+    </div>
     <div
-      v-for="(row, index) in sortedRows"
-      :key="row.key"
+      v-else
       class="exp-row"
       :class="{
-        selected: selectedSet.has(row.key),
-        'kbd-focus': focusIdx === index,
-        'drag-over': dragOverKey === row.key,
-        'is-dragging-group': draggingKeys.has(row.key),
+        selected: selectedSet.has(entry.row.key),
+        'kbd-focus': focusIdx === entry.index,
+        'drag-over': dragOverKey === entry.row.key,
+        'is-dragging-group': draggingKeys.has(entry.row.key),
       }"
       role="row"
-      :aria-selected="selectedSet.has(row.key)"
-      :data-row-key="row.key"
-      :data-row-kind="row.kind"
-      :data-selected="selectedSet.has(row.key) ? 'true' : undefined"
-      :data-select-key="row.key"
+      :aria-selected="selectedSet.has(entry.row.key)"
+      :data-row-key="entry.row.key"
+      :data-row-kind="entry.row.kind"
+      :data-selected="selectedSet.has(entry.row.key) ? 'true' : undefined"
+      :data-select-key="entry.row.key"
       :draggable="!isCoarse"
-      @pointerdown="lp.onPointerDown($event, row)"
-      @pointermove="lp.onPointerMove"
-      @pointerup="lp.cancel"
-      @pointercancel="lp.cancel"
-      @click="onRowClick($event, row, index)"
-      @dblclick="emit('open', row)"
-      @contextmenu.prevent.stop="onRowContextMenu($event, row, index)"
-      @dragstart="onDragStart($event, row)"
+      @pointermove="onRowPointerMove($event, entry.row)"
+      @pointerenter="onRowPointerEnter($event, entry.row)"
+      @pointerleave="emit('row-pointerleave', entry.row)"
+      @click="onRowClick($event, entry.row, entry.index)"
+      @dblclick="onRowDblClick($event, entry.row)"
+      @contextmenu.prevent.stop="onRowContextMenu($event, entry.row, entry.index)"
+      @dragstart="onDragStart($event, entry.row)"
       @drag="onDragMove"
       @dragend="onDragEnd"
-      @dragover="onRowDragOver($event, row)"
-      @dragleave="onRowDragLeave($event, row)"
-      @drop="onRowDrop($event, row)"
+      @dragover="onRowDragOver($event, entry.row)"
+      @dragleave="onRowDragLeave($event, entry.row)"
+      @drop="onRowDrop($event, entry.row)"
     >
       <span class="exp-name-cell" role="gridcell">
         <span class="exp-row-icon" aria-hidden="true">
-          <Folder v-if="isFolderRow(row)" :size="16" class="exp-folder-icon" />
+          <Folder v-if="isFolderRow(entry.row)" :size="16" class="exp-folder-icon" />
+          <SpaceIcon v-else-if="entry.row.kind === 'space'" :size="16" />
           <ResourceIcon
-            v-else-if="isResourceKind(row.kind)"
-            :kind="row.kind"
-            :template-type="row.templateType"
+            v-else-if="isResourceKind(entry.row.kind)"
+            :kind="entry.row.kind"
+            :template-type="entry.row.templateType"
             :size="16"
           />
-          <Video v-else-if="isVideoRow(row)" :size="16" />
-          <ImageIcon v-else-if="isImageRow(row)" :size="16" />
-          <ResourceIcon v-else-if="isMarkdownRow(row)" kind="text-document" :size="16" />
+          <Video v-else-if="isVideoRow(entry.row)" :size="16" />
+          <ImageIcon v-else-if="isImageRow(entry.row)" :size="16" />
+          <ResourceIcon v-else-if="isMarkdownRow(entry.row)" kind="text-document" :size="16" />
           <FileIcon v-else :size="16" />
         </span>
-        <span class="exp-name-text" :title="row.name">{{ isMarkdownRow(row) ? displayFileName(row.name) : row.name }}</span>
+        <span class="exp-name-text" :title="entry.row.name">{{ isMarkdownRow(entry.row) ? displayFileName(entry.row.name) : entry.row.name }}</span>
       </span>
 
-      <span class="exp-cell muted col-hide-sm" role="gridcell">{{ formatDate(row.updatedAt) }}</span>
-      <span class="exp-cell muted col-hide-sm" role="gridcell">{{ rowTypeLabel(row) }}</span>
-      <span class="exp-cell muted" role="gridcell">{{ rowSizeLabel(row) }}</span>
+      <span v-if="!hideModified" class="exp-cell muted col-hide-sm" role="gridcell" data-col="updatedAt">{{ formatDate(entry.row.updatedAt) }}</span>
+      <span v-if="!hideType" class="exp-cell muted col-hide-sm" role="gridcell" data-col="type">{{ rowTypeLabel(entry.row) }}</span>
+      <span v-if="!hideSize" class="exp-cell muted" role="gridcell" data-col="size">{{ rowSizeLabel(entry.row) }}</span>
+      <span v-if="showRole" class="exp-cell muted col-hide-sm" role="gridcell" data-col="role">{{ entry.row.roleLabel || '—' }}</span>
 
-      <span v-if="!hideSource" class="exp-cell muted col-hide-sm" role="gridcell">{{ row.sourceLabel || '—' }}</span>
+      <span v-if="!hideSource" class="exp-cell muted col-hide-sm" role="gridcell" data-col="source">
+        <slot name="source" :row="entry.row">{{ entry.row.sourceLabel || '—' }}</slot>
+      </span>
 
-      <span v-if="!hideAlbums" class="exp-tags-cell col-hide-sm" role="gridcell">
-        <template v-if="normalizedAlbums(row).length">
+      <span v-if="!hideAlbums" class="exp-tags-cell col-hide-sm" role="gridcell" data-col="albums">
+        <template v-if="normalizedAlbums(entry.row).length">
           <button
-            v-for="album in normalizedAlbums(row)"
+            v-for="album in normalizedAlbums(entry.row)"
             :key="album.id || album.name"
             type="button"
             class="album-pill"
             :class="{ inherited: album.inherited }"
             :style="album.color ? { '--tag-c': album.color } : undefined"
             :title="album.name"
-            @click.stop="emit('album-click', album.id || album.name, row)"
+            @click.stop="emit('album-click', album.id || album.name, entry.row)"
           >
             {{ album.name }}
           </button>
         </template>
         <span v-else class="exp-cell muted">—</span>
+      </span>
+
+      <span v-if="hasRowActionsSlot" class="exp-row-actions-cell" role="gridcell" data-row-actions @click.stop>
+        <slot name="row-actions" :row="entry.row" />
       </span>
 
       <button
@@ -170,18 +205,20 @@
         class="exp-row-more-btn"
         :title="t('groupActions')"
         :aria-label="t('groupActions')"
-        :data-row-menu-btn="row.key"
-        :data-row-menu="row.key"
-        @click.stop="onRowMoreClick($event, row, index)"
+        :data-row-menu-btn="entry.row.key"
+        :data-row-menu="entry.row.key"
+        @pointerdown.stop
+        @click.stop="onRowMoreClick($event, entry.row, entry.index)"
       >
         <MoreHorizontal :size="15" aria-hidden="true" />
       </button>
     </div>
+    </template>
   </div>
 </template>
 
 <script lang="ts">
-export type ExplorerSortCol = 'name' | 'updatedAt' | 'type' | 'size' | 'source' | 'albums';
+export type ExplorerSortCol = 'name' | 'updatedAt' | 'type' | 'size' | 'role' | 'source' | 'albums';
 export type ExplorerSortDir = 'asc' | 'desc';
 export type ExplorerExternalSortMode = 'updated-desc' | 'updated-asc' | 'title-asc' | 'title-desc';
 
@@ -190,6 +227,13 @@ export interface ExplorerAlbumRef {
   name: string;
   color?: string;
   inherited?: boolean;
+}
+
+export interface ExplorerTableGroup<T = unknown> {
+  key: string;
+  title: string;
+  count: number;
+  rows: ReadonlyArray<ExplorerTableRow<T>>;
 }
 
 export interface ExplorerTableRow<T = unknown> {
@@ -201,6 +245,7 @@ export interface ExplorerTableRow<T = unknown> {
   updatedAt?: string | null;
   typeLabel?: string;
   sizeBytes?: number | null;
+  roleLabel?: string;
   sourceLabel?: string;
   albumNames?: ReadonlyArray<ExplorerAlbumRef | string>;
   folderId?: string | null;
@@ -211,22 +256,32 @@ export interface ExplorerTableRow<T = unknown> {
 </script>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, ref, useSlots, watch } from 'vue';
 import { File as FileIcon, Folder, Image as ImageIcon, MoreHorizontal, Video } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import { formatFileSize, getFileExtension } from '../../api/drive';
 import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
 import { useExplorerGroupDnd, type GroupDragEntry, type GroupDragPayload, type GroupDragSource } from '../../composables/useExplorerGroupDnd';
 import { useI18n } from '../../composables/useI18n';
-import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
+import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
+import { useTouchDragSelect } from '../../composables/useTouchDragSelect';
 import { formatFileDateTime } from '../../dashboard/file-info';
 import { displayFileName, isMarkdownFile, isPictureFile, isVideoFile } from '../../dashboard/thumb-kinds';
+import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
 import ResourceIcon from '../ResourceIcon.vue';
 
 const props = withDefaults(defineProps<{
   rows: ReadonlyArray<ExplorerTableRow>;
   selectedKeys?: ReadonlyArray<string>;
+  hideModified?: boolean;
+  hideType?: boolean;
+  hideSize?: boolean;
+  showRole?: boolean;
+  roleHeading?: string;
   hideSource?: boolean;
   hideAlbums?: boolean;
+  singleClickOpen?: boolean;
+  sourceHeading?: string;
   disableAlbumSort?: boolean;
   foldersByName?: boolean;
   sortCol?: ExplorerSortCol;
@@ -237,9 +292,18 @@ const props = withDefaults(defineProps<{
   emptyText?: string;
   allowEmptyContextMenu?: boolean;
   showRowMenuButton?: boolean;
+  /** Grouped rows (the shared feed): one sticky header, a divider before each group. The order given is kept. */
+  groups?: ReadonlyArray<ExplorerTableGroup>;
 }>(), {
+  hideModified: false,
+  hideType: false,
+  hideSize: false,
+  showRole: false,
+  roleHeading: '',
   hideSource: false,
   hideAlbums: false,
+  singleClickOpen: false,
+  sourceHeading: '',
   disableAlbumSort: false,
   dragSource: 'explorer',
   allowEmptyContextMenu: false,
@@ -255,7 +319,32 @@ const emit = defineEmits<{
   'album-click': [albumIdOrName: string, row: ExplorerTableRow];
   'drop-on-folder': [targetRow: ExplorerTableRow, payload: GroupDragPayload];
   'drop-external-files': [payload: { folderId: string; files: File[] }];
+  'row-pointerenter': [row: ExplorerTableRow, el: Element | null, event: PointerEvent];
+  'row-pointermove': [row: ExplorerTableRow, el: Element | null, event: PointerEvent];
+  'row-pointerleave': [row: ExplorerTableRow];
 }>();
+
+const slots = useSlots();
+const hasRowActionsSlot = computed(() => Boolean(slots['row-actions']));
+const hasCustomColumns = computed(
+  () => props.hideModified || props.hideType || props.hideSize || props.showRole || hasRowActionsSlot.value,
+);
+const customGridStyle = computed(() => {
+  if (!hasCustomColumns.value) return undefined;
+  const cols: string[] = ['minmax(150px, 2.4fr)'];
+  let minWidth = 176;
+  if (!props.hideModified) { cols.push('minmax(84px, 1fr)'); minWidth += 92; }
+  if (!props.hideType) { cols.push('minmax(64px, 0.78fr)'); minWidth += 72; }
+  if (!props.hideSize) { cols.push('minmax(60px, 0.65fr)'); minWidth += 68; }
+  if (props.showRole) { cols.push('minmax(76px, 0.85fr)'); minWidth += 84; }
+  if (!props.hideSource) { cols.push('minmax(84px, 0.95fr)'); minWidth += 92; }
+  if (!props.hideAlbums) { cols.push('minmax(88px, 1.1fr)'); minWidth += 96; }
+  if (hasRowActionsSlot.value) { cols.push('minmax(144px, auto)'); minWidth += 156; }
+  return {
+    '--exp-custom-cols': cols.join(' '),
+    '--exp-custom-min-w': `${Math.max(260, minWidth)}px`,
+  };
+});
 
 const { t, locale } = useI18n();
 const { isCoarse } = useTouchDevice();
@@ -391,6 +480,9 @@ function compareRows(a: ExplorerTableRow, b: ExplorerTableRow): number {
   } else if (col === 'type') {
     const cmp = rowTypeLabel(a).localeCompare(rowTypeLabel(b), loc);
     if (cmp !== 0) return cmp * dir;
+  } else if (col === 'role') {
+    const cmp = (a.roleLabel || '').localeCompare(b.roleLabel || '', loc);
+    if (cmp !== 0) return cmp * dir;
   } else if (col === 'source') {
     const cmp = (a.sourceLabel || '').localeCompare(b.sourceLabel || '', loc);
     if (cmp !== 0) return cmp * dir;
@@ -403,7 +495,10 @@ function compareRows(a: ExplorerTableRow, b: ExplorerTableRow): number {
   return a.name.localeCompare(b.name, loc, isFolderRow(a) ? { numeric: true, sensitivity: 'base' } : undefined) * dir;
 }
 
+const isGrouped = computed(() => Boolean(props.groups));
+
 const sortedRows = computed(() => {
+  if (props.groups) return props.groups.flatMap((group) => group.rows);
   const folders: ExplorerTableRow[] = [];
   const files: ExplorerTableRow[] = [];
   for (const row of props.rows) {
@@ -414,6 +509,32 @@ const sortedRows = computed(() => {
   if (!props.foldersByName) folders.sort(compareRows);
   files.sort(compareRows);
   return [...folders, ...files];
+});
+
+type TableEntry =
+  | { kind: 'group-head'; key: string; group: ExplorerTableGroup }
+  | { kind: 'group-empty'; key: string; group: ExplorerTableGroup }
+  | { kind: 'row'; key: string; row: ExplorerTableRow; index: number };
+
+const tableEntries = computed<TableEntry[]>(() => {
+  if (!props.groups) {
+    return sortedRows.value.map((row, index) => ({ kind: 'row', key: row.key, row, index }));
+  }
+  const entries: TableEntry[] = [];
+  let flatIndex = 0;
+  for (const group of props.groups) {
+    if (group.title) {
+      entries.push({ kind: 'group-head', key: `gh:${group.key}`, group });
+    }
+    if (!group.rows.length) {
+      entries.push({ kind: 'group-empty', key: `ge:${group.key}`, group });
+      continue;
+    }
+    for (const row of group.rows) {
+      entries.push({ kind: 'row', key: row.key, row, index: flatIndex++ });
+    }
+  }
+  return entries;
 });
 
 function toggleSort(col: ExplorerSortCol): void {
@@ -433,12 +554,19 @@ function commitSelection(next: string[]): void {
   emit('update:selectedKeys', unique);
 }
 
-const lp = useTileLongPress<ExplorerTableRow>({
-  onLongPress: (row) => {
-    const next = new Set(effectiveSelected.value);
-    if (next.has(row.key)) next.delete(row.key);
-    else next.add(row.key);
-    commitSelection([...next]);
+const lp = useTouchDragSelect(tableRef, {
+  itemSelector: '[data-select-key]',
+  getKey: (el) => el.dataset.selectKey ?? null,
+  getOrderedKeys: () => sortedRows.value.map((r) => r.key),
+  getSelectedKeys: () => effectiveSelected.value,
+  setSelectedKeys: (keys) => commitSelection(keys),
+  bottomInsetPx: () => (effectiveSelected.value.length > 0 ? 124 : 72),
+  onAnchorSelect: (key) => {
+    const idx = sortedRows.value.findIndex((r) => r.key === key);
+    if (idx >= 0) {
+      anchorIdx.value = idx;
+      focusIdx.value = idx;
+    }
   },
 });
 
@@ -451,9 +579,21 @@ function selectRange(fromIdx: number, toIdx: number): void {
   commitSelection(keys);
 }
 
+function onRowPointerEnter(event: PointerEvent, row: ExplorerTableRow): void {
+  const el = event.currentTarget as Element | null;
+  if (!isPointerAllowedForElement(el, event)) return;
+  emit('row-pointerenter', row, el, event);
+}
+
+function onRowPointerMove(event: PointerEvent, row: ExplorerTableRow): void {
+  const el = event.currentTarget as Element | null;
+  if (!isPointerAllowedForElement(el, event)) return;
+  emit('row-pointermove', row, el, event);
+}
+
 function onRowClick(event: MouseEvent, row: ExplorerTableRow, index: number): void {
   if (lp.consumeSwallowNextClick()) return;
-  if ((event.target as HTMLElement | null)?.closest('.exp-row-more-btn, .exp-row-menu-btn, .album-pill')) return;
+  if ((event.target as HTMLElement | null)?.closest('.exp-row-more-btn, .exp-row-menu-btn, .album-pill, [data-author-contact-trigger], [data-row-actions]')) return;
   if (isTouchInteraction(event)) {
     if (effectiveSelected.value.length === 0) {
       emit('open', row);
@@ -478,7 +618,7 @@ function onRowClick(event: MouseEvent, row: ExplorerTableRow, index: number): vo
     selectRange(anchor, index);
     return;
   }
-  if (event.ctrlKey || event.metaKey) {
+  if (event.ctrlKey || event.metaKey || effectiveSelected.value.length > 1) {
     const next = new Set(effectiveSelected.value);
     if (next.has(row.key)) next.delete(row.key);
     else next.add(row.key);
@@ -489,7 +629,25 @@ function onRowClick(event: MouseEvent, row: ExplorerTableRow, index: number): vo
   }
   anchorIdx.value = index;
   focusIdx.value = index;
+  if (props.singleClickOpen) {
+    if (effectiveSelected.value.length === 0) {
+      emit('open', row);
+      return;
+    }
+    const next = new Set(effectiveSelected.value);
+    if (next.has(row.key)) next.delete(row.key);
+    else next.add(row.key);
+    commitSelection([...next]);
+    return;
+  }
   commitSelection([row.key]);
+}
+
+function onRowDblClick(event: MouseEvent, row: ExplorerTableRow): void {
+  if ((event.target as HTMLElement | null)?.closest('.exp-row-more-btn, .exp-row-menu-btn, .album-pill, [data-author-contact-trigger], [data-row-actions]')) return;
+  if (effectiveSelected.value.length > 1 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (isTouchInteraction(event) && effectiveSelected.value.length >= 1) return;
+  emit('open', row);
 }
 
 function onRowContextMenu(event: MouseEvent, row: ExplorerTableRow, index: number): void {
@@ -540,6 +698,7 @@ function onKeydown(event: KeyboardEvent): void {
   }
 
   if (event.key === 'Enter') {
+    if (effectiveSelected.value.length > 1) return;
     let idx = focusIdx.value;
     if ((idx < 0 || idx >= list.length) && effectiveSelected.value.length === 1) {
       idx = list.findIndex((r) => r.key === effectiveSelected.value[0]);
@@ -688,6 +847,21 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
 .exp-table-shell.hide-source.hide-albums .exp-row {
   grid-template-columns: minmax(136px, 2.7fr) minmax(84px, 1.05fr) minmax(58px, 0.72fr) minmax(58px, 0.65fr);
   min-width: 372px;
+}
+.exp-table-shell.has-custom-cols .exp-table-head,
+.exp-table-shell.has-custom-cols .exp-row {
+  grid-template-columns: var(--exp-custom-cols);
+  min-width: var(--exp-custom-min-w);
+}
+.exp-col-actions-head {
+  display: block;
+}
+.exp-row-actions-cell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 0;
 }
 
 .exp-table-head {
@@ -879,6 +1053,32 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
   opacity: 0.68;
   border-style: dashed;
 }
+.exp-table-shell.is-grouped .exp-table-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--ui-glass-card-bg, var(--ui-surface));
+}
+.exp-group-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 8px 4px;
+  color: var(--ui-text);
+  font-size: 13px;
+  font-weight: 700;
+}
+.exp-group-empty {
+  padding: 4px 8px 10px;
+  color: var(--ui-text-muted);
+  font-size: 12.5px;
+}
+.exp-group-count {
+  color: var(--ui-text-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
 .exp-table-empty {
   padding: 28px 16px;
   text-align: center;
@@ -886,8 +1086,12 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
   font-size: 13px;
 }
 
-@media (max-width: 720px), (pointer: coarse) {
+@media (max-width: 768px), (pointer: coarse) {
+  .exp-table-head {
+    padding-right: 44px;
+  }
   .exp-row {
+    min-height: 44px;
     padding-right: 44px;
     -webkit-touch-callout: none;
     user-select: none;
@@ -902,20 +1106,49 @@ function onRowDrop(event: DragEvent, row: ExplorerTableRow): void {
     background: transparent;
   }
 }
+
+@media (max-width: 720px) {
+  .exp-table-shell .exp-table-head,
+  .exp-table-shell .exp-row,
+  .exp-table-shell.hide-source .exp-table-head,
+  .exp-table-shell.hide-source .exp-row,
+  .exp-table-shell.hide-albums .exp-table-head,
+  .exp-table-shell.hide-albums .exp-row,
+  .exp-table-shell.hide-source.hide-albums .exp-table-head,
+  .exp-table-shell.hide-source.hide-albums .exp-row {
+    grid-template-columns: minmax(0, 1fr) 74px;
+    min-width: 0;
+  }
+  .exp-table-shell.has-custom-cols .exp-table-head,
+  .exp-table-shell.has-custom-cols .exp-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    min-width: 0;
+  }
+  .exp-table-shell .col-hide-sm {
+    display: none;
+  }
+}
 </style>
 
 <style>
 @media (max-width: 720px) {
-  .is-android-app .exp-table-shell .exp-table-head,
-  .is-android-app .exp-table-shell .exp-row {
+  .is-android-app:not(.is-phone-web) .exp-table-shell .exp-table-head,
+  .is-android-app:not(.is-phone-web) .exp-table-shell .exp-row {
     grid-template-columns: minmax(0, 1fr) 74px !important;
     min-width: 0 !important;
   }
-  .is-android-app .exp-table-shell .col-hide-sm {
+  .is-android-app:not(.is-phone-web) .exp-table-shell.has-custom-cols .exp-table-head,
+  .is-android-app:not(.is-phone-web) .exp-table-shell.has-custom-cols .exp-row {
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    min-width: 0 !important;
+  }
+  .is-android-app:not(.is-phone-web) .exp-table-shell .col-hide-sm {
     display: none !important;
   }
-  .is-android-app .exp-table-shell .exp-row {
-    height: 38px;
+  .is-android-app:not(.is-phone-web) .exp-table-shell .exp-row {
+    height: auto;
+    min-height: 44px;
+    padding-block: 4px;
   }
 }
 </style>

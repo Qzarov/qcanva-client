@@ -13,10 +13,14 @@ import {
 import DriveDeviceFolderDialog from '../components/DriveDeviceFolderDialog.vue';
 import DriveDeviceRemoveDialog from '../components/DriveDeviceRemoveDialog.vue';
 import DrivePhoneStorage from '../components/DrivePhoneStorage.vue';
+import StorageControl from '../components/storage-control/StorageControl.vue';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
 import { useI18n } from '../composables/useI18n';
 import { usePhoneNode } from '../composables/usePhoneNode';
 import { useToast } from '../composables/useToast';
+import { isDesktop, isStorageControlEnabled } from '../desktop/bridge';
+import { localLink } from '../desktop/localLink';
+import { useLocalNode } from '../desktop/useLocalNode';
 import {
   countKeptFolders,
   filesPluralKey,
@@ -29,6 +33,7 @@ import {
   plainError,
   rootFilesStatus,
   syncStateKey,
+  isLoggedOutDevice,
   topFolderStatus,
   type FolderSyncStatus,
   type TopFolderStatus,
@@ -42,7 +47,15 @@ const props = defineProps<{
 
 const { t, locale } = useI18n();
 const toast = useToast();
+/** Build flag of the app: when on, the device cards give way to «Where is what stored» (table + this computer). */
+const storageControlOn = isStorageControlEnabled();
 const { nodeId: thisNodeId } = usePhoneNode();
+/** In the app, this computer's own service tells whether it is on the network, not the hub's last-seen time. */
+const localNode = storageControlOn && isDesktop() ? useLocalNode() : null;
+function localLinkOf(device: DriveDevice) {
+  if (!localNode || localNode.ownership.value !== 'own' || localNode.nodeId.value !== device.id) return null;
+  return localLink(localNode.state.value, localNode.statusKnown?.value ?? true);
+}
 
 if (!props.embedded) useDocumentTitle(computed(() => `${t('cupTitle')} — ${t('drive')}`));
 
@@ -243,6 +256,8 @@ const notices = computed(() => {
 
 function online(device: DriveDevice): boolean {
   if (syncStateKey(device) === 'logged_out') return false;
+  const link = localLinkOf(device);
+  if (link) return link === 'online';
   return isDeviceOnline(device.lastSeenAt, now.value);
 }
 
@@ -252,6 +267,8 @@ function connectionText(device: DriveDevice): string {
     return when ? t('cupLoggedOutTimestamp').replace('{when}', when) : t('cupLoggedOut');
   }
   if (online(device)) return t('cupOnline');
+  if (localLinkOf(device) === 'paused') return t('qcHivePaused');
+  if (localLinkOf(device)) return t('qcHiveOffline');
   if (!device.lastSeenAt) return t('cupNeverSeen');
   return t('cupOffline').replace('{when}', formatRelativeTime(device.lastSeenAt, locale.value, now.value));
 }
@@ -788,6 +805,9 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
+      <!-- 2a. Q Control: where folders and albums are stored, this computer, cleanup mode (app build only) -->
+      <StorageControl v-if="storageControlOn" />
+
       <!-- 2. Which device keeps what -->
       <section class="devices-section">
         <h2 class="devices-section-title">{{ t('cupDevices') }}</h2>
@@ -807,7 +827,7 @@ onBeforeUnmount(() => {
         <template v-else>
           <!-- Q Hub card: BEFORE the device list -->
           <div
-            v-if="safety"
+            v-if="safety && !storageControlOn"
             class="device-row hub-card"
             data-hub-card
           >
@@ -902,6 +922,7 @@ onBeforeUnmount(() => {
                 <div class="device-body">
                   <div class="device-name-row">
                     <h3 class="device-name">{{ device.name }}</h3>
+                    <span v-if="storageControlOn && isLoggedOutDevice(device)" class="device-gone-badge" data-device-disconnected>{{ t('cupDisconnected') }}</span>
                     <span v-if="thisNodeId && device.id === thisNodeId" class="device-this-badge" data-this-device>
                       {{ t('phoneThisDevice') }}
                     </span>
@@ -915,6 +936,7 @@ onBeforeUnmount(() => {
                     {{ connectionText(device) }}
                   </p>
                   <p
+                    v-if="!storageControlOn"
                     class="device-state"
                     :class="`sync-${syncStateKey(device)}`"
                     :data-sync="syncStateKey(device)"
@@ -932,7 +954,7 @@ onBeforeUnmount(() => {
                   </p>
 
                   <!-- Top-level drive folders and what this device does with them -->
-                  <div class="folders-block" data-folders>
+                  <div v-if="!storageControlOn" class="folders-block" data-folders>
                     <button
                       v-if="keepsText(device)"
                       type="button"
@@ -1386,6 +1408,15 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
+.device-gone-badge {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border);
+  color: var(--ui-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
 .device-this-badge {
   display: inline-flex;
   align-items: center;
@@ -1526,7 +1557,7 @@ onBeforeUnmount(() => {
   position: absolute;
   top: 38px;
   right: 0;
-  z-index: 5;
+  z-index: var(--z-popover, 600);
   min-width: 200px;
   padding: 4px;
   border-radius: 8px;

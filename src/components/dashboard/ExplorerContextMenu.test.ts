@@ -18,6 +18,35 @@ describe('ExplorerContextMenu & unified popup polish', () => {
     wrapper = null;
   });
 
+  it('as the top «⋯» falls from its button: one plain row per view switch first, no sheet', async () => {
+    const icon = { render: () => null };
+    wrapper = mount(ExplorerContextMenu, {
+      props: {
+        open: true,
+        x: 380,
+        y: 56,
+        dropdown: true,
+        viewGroups: [{ id: 'view', label: 'Вид', value: 'grid', options: [{ value: 'grid', label: 'Плитки', action: 'Показать плитками', icon }, { value: 'table', label: 'Таблица', action: 'Показать таблицей', icon }] }],
+      },
+      global: { stubs: { Teleport: true } },
+    });
+    const menu = wrapper.get('[data-explorer-context-menu]');
+    expect(menu.classes()).toContain('is-dropdown');
+    expect(menu.classes()).not.toContain('is-sheet');
+    expect(menu.find('[data-ctx-action="delete"]').exists()).toBe(false);
+    const rows = wrapper.findAll('[data-ctx-view-group="view"]');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.text()).toBe('Показать таблицей');
+    expect(menu.find('[data-ctx-action="search"]').exists()).toBe(false);
+    await rows[0]!.trigger('click');
+    expect(wrapper.emitted('pick-view')).toEqual([['view', 'table']]);
+    expect(wrapper.emitted('close')).toHaveLength(1);
+    await wrapper.setProps({ viewGroups: [{ id: 'view', label: 'Вид', value: 'table', options: [{ value: 'grid', label: 'Плитки', action: 'Показать плитками', icon }, { value: 'table', label: 'Таблица', action: 'Показать таблицей', icon }] }] });
+    expect(wrapper.get('[data-ctx-view-group="view"]').text()).toBe('Показать плитками');
+    await wrapper.get('[data-ctx-backdrop]').trigger('click');
+    expect(wrapper.emitted('close')).toHaveLength(2);
+  });
+
   it('does NOT render vertical menu when more than 1 item is selected (#1 guard)', () => {
     wrapper = mount(ExplorerContextMenu, {
       props: {
@@ -123,5 +152,36 @@ describe('ExplorerContextMenu & unified popup polish', () => {
 
     const chipTexts = wrapper.findAll('[data-filter-tag]').map((el) => el.text());
     expect(chipTexts).toEqual(['work', 'travel']);
+  });
+});
+
+describe('ExplorerContextMenu copy link', () => {
+  const items = [{ key: 'canvas:1', id: '1', name: 'One', kind: 'canvas' }];
+
+  it('is absent unless canCopyLink is set', () => {
+    wrapper = mount(ExplorerContextMenu, {
+      props: { open: true, x: 10, y: 10, items },
+      global: { stubs: { Teleport: true } },
+    });
+    expect(wrapper.find('[data-ctx-action="copy-link"]').exists()).toBe(false);
+    wrapper.unmount();
+    wrapper = null;
+  });
+
+  it('sits right after Share, emits the items and closes', async () => {
+    useI18n().setLocale('ru');
+    wrapper = mount(ExplorerContextMenu, {
+      props: { open: true, x: 10, y: 10, items, canCopyLink: true },
+      global: { stubs: { Teleport: true } },
+    });
+    const actions = wrapper.findAll('[data-ctx-action]').map((el) => el.attributes('data-ctx-action'));
+    expect(actions[actions.indexOf('share') + 1]).toBe('copy-link');
+    const item = wrapper.get('[data-ctx-action="copy-link"]');
+    expect(item.text()).toBe('Скопировать ссылку');
+    await item.trigger('click');
+    expect(wrapper.emitted('copy-link')?.[0]).toEqual([items]);
+    expect(wrapper.emitted('close')).toHaveLength(1);
+    wrapper.unmount();
+    wrapper = null;
   });
 });

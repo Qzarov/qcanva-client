@@ -5,6 +5,7 @@ import { yandexDisk } from '../../api/yandexDisk';
 import { resetExplorerGroupDnd, useExplorerGroupDnd } from '../../composables/useExplorerGroupDnd';
 import { resetExplorerLayoutPrefs, useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { resetSpaces, useSpaces } from '../../composables/useSpaces';
+import { resetSpacesOverviewState, useSpacesOverview } from '../../composables/useSpacesOverview';
 import { useI18n } from '../../composables/useI18n';
 import type { DashboardFolderNavItem } from '../../dashboard/navigation';
 import DashboardSidebar from './DashboardSidebar.vue';
@@ -139,7 +140,6 @@ describe('DashboardSidebar', () => {
     it('starts with every group closed and toggles each independently without navigation', async () => {
       const wrapper = mountSidebar({ activeSection: { kind: 'recent' } });
       const branches = [
-        ['root:recent', '[data-dashboard-section="shared"]'],
         ['qspace:home', '[data-dashboard-folder="project"]'],
         ['root:clouds', '[data-cloud="telegram"]'],
         ['root:albums', '[data-album-id="family"]'],
@@ -155,8 +155,30 @@ describe('DashboardSidebar', () => {
         await arrow.trigger('click');
         expect(wrapper.find(child).exists()).toBe(false);
       }
-      expect(wrapper.find('[data-dashboard-section="public"]').exists()).toBe(false);
+      // Home has nothing under it: no chevron. Shared with me is a top-level row.
+      expect(wrapper.find('[data-tree-toggle="root:recent"]').exists()).toBe(false);
+      expect(wrapper.find('[data-dashboard-section="shared"]').exists()).toBe(true);
       expect(wrapper.emitted('select')).toBeUndefined();
+      wrapper.unmount();
+    });
+
+    it('lists «Вне Space» first under Spaces: the section narrowed to what lies in none of them', async () => {
+      resetSpacesOverviewState();
+      const wrapper = mountSidebar({ activeSection: { kind: 'recent' } });
+      await wrapper.get('[data-tree-toggle="root:albums"]').trigger('click');
+      const keys = wrapper.findAll('[data-tree-key]').map((el) => el.attributes('data-tree-key'));
+      expect(keys.slice(keys.indexOf('root:albums'), keys.indexOf('root:albums') + 3)).toEqual(['root:albums', 'spaces:outside', 'album:family']);
+      await wrapper.get('[data-tree-key="spaces:outside"]').trigger('click');
+      const { filters } = useSpacesOverview();
+      expect(filters.spaces).toEqual(['__none__']);
+      expect(wrapper.emitted('select')).toEqual([[{ kind: 'spaces' }]]);
+
+      await wrapper.setProps({ activeSection: { kind: 'spaces' } });
+      expect(wrapper.get('[data-tree-key="spaces:outside"]').classes()).toContain('active');
+      expect(wrapper.get('[data-tree-key="root:albums"]').classes()).not.toContain('active');
+      // «Spaces» itself shows everything again.
+      await wrapper.get('[data-tree-key="root:albums"]').trigger('click');
+      expect(filters.spaces).toEqual([]);
       wrapper.unmount();
     });
 
@@ -165,7 +187,7 @@ describe('DashboardSidebar', () => {
       await wrapper.setProps({ activeSection: { kind: 'folder', folderId: 'project-child' } });
       await flushPromises();
       expect(wrapper.get('[data-dashboard-folder="project-child"]').attributes('aria-current')).toBe('page');
-      for (const key of ['root:recent', 'root:clouds', 'root:albums']) {
+      for (const key of ['root:clouds', 'root:albums']) {
         expect(wrapper.get(`[data-tree-toggle="${key}"]`).attributes('aria-expanded')).toBe('false');
       }
       wrapper.unmount();
@@ -194,9 +216,9 @@ describe('DashboardSidebar', () => {
       const keys = wrapper.findAll('[data-tree-key]').map(el => el.attributes('data-tree-key'));
       expect(keys.filter(key => key?.startsWith('qspace:') || key === 'root:clouds' || key === 'root:albums' || key === 'trash'))
         .toEqual([
-          'qspace:shared', 'qspace:my-links', 'qspace:home', 'root:clouds', 'root:albums', 'qspace:public', 'trash',
+          'qspace:home', 'root:clouds', 'qspace:shared', 'root:albums', 'qspace:public', 'trash',
         ]);
-      expect(wrapper.get('[data-home-link]').text()).toContain('Q Storage');
+      expect(wrapper.get('[data-home-link]').text()).toContain('Q хранилище');
       const depth = (selector: string) => (wrapper.get(selector).element as HTMLElement).style.getPropertyValue('--depth');
       expect(depth('[data-home-link]')).toBe('0');
       expect(depth('[data-dashboard-folder="project"]')).toBe('1');
@@ -208,32 +230,39 @@ describe('DashboardSidebar', () => {
       expect(wrapper.emitted('select')?.[0]).toEqual([{ kind: 'public' }]);
     });
 
-    it('separates navigation clicks from independent Home and Q Storage disclosures', async () => {
+    it('keeps Home a plain destination and Shared with me beside the published Spaces', async () => {
       vi.stubEnv('VITE_QSPACE_SIDEBAR_NAV_ENABLED', '1');
       vi.stubEnv('VITE_QSPACE_PUBLIC_SECTION_ENABLED', '1');
-      const wrapper = mountSidebar({ mobileOpen: true });
-      await wrapper.get('[data-sidebar-home-disclosure]').trigger('click');
-      expect(wrapper.find('[data-dashboard-section="shared"]').exists()).toBe(false);
-      expect(wrapper.find('[data-testid="sidebar-my-links"]').exists()).toBe(false);
-      expect(wrapper.find('[data-dashboard-folder="project"]').exists()).toBe(true);
+      useI18n().setLocale('ru');
+      const wrapper = mountSidebar({ mobileOpen: true, activeSection: { kind: 'shared' } });
+
+      expect(wrapper.find('[data-sidebar-home-disclosure]').exists()).toBe(false);
+      const home = wrapper.get('[data-sidebar-home-btn]');
+      expect(home.attributes('aria-expanded')).toBeUndefined();
+      expect(home.classes()).not.toContain('active');
+
+      const shared = wrapper.get('[data-tree-key="qspace:shared"]');
+      expect((shared.element as HTMLElement).style.getPropertyValue('--depth')).toBe('0');
+      expect(shared.classes()).toContain('is-group-node');
+      expect(shared.classes()).toContain('active');
+      expect(wrapper.get('[data-tree-key="root:albums"]').text()).toContain('Spaces');
+      expect(wrapper.find('[data-tree-add-album-btn]').exists()).toBe(false);
+
       await wrapper.get('[data-home-disclosure]').trigger('click');
       expect(wrapper.find('[data-dashboard-folder="project"]').exists()).toBe(false);
-      expect(wrapper.find('[data-dashboard-section="public"]').exists()).toBe(true);
-      await wrapper.get('[data-sidebar-home-disclosure]').trigger('click');
-      expect(wrapper.find('[data-dashboard-section="shared"]').exists()).toBe(true);
-      expect(wrapper.find('[data-testid="sidebar-my-links"]').exists()).toBe(true);
-      expect(wrapper.find('[data-dashboard-folder="project"]').exists()).toBe(false);
       expect(wrapper.emitted('select')).toBeUndefined();
-      await wrapper.get('[data-sidebar-home-btn]').trigger('click');
+      await home.trigger('click');
       await wrapper.get('[data-home-link]').trigger('click');
-      expect(wrapper.emitted('select')).toEqual([[{ kind: 'recent' }], [{ kind: 'home' }]]);
+      await shared.trigger('click');
+      expect(wrapper.emitted('select')).toEqual([[{ kind: 'recent' }], [{ kind: 'home' }], [{ kind: 'shared' }]]);
     });
   });
 
   it('renders unified tree without Storage wrapper or RU button in header', async () => {
     const wrapper = mountSidebar({ activeSection: { kind: 'home' } });
 
-    expect(wrapper.get('[data-sidebar-title]').text()).toBe('Q Space');
+    expect(wrapper.find('[data-sidebar-title]').exists()).toBe(false);
+    expect(wrapper.get('[data-sidebar-brand-home]').attributes('aria-label')).toBe('Q Space');
     expect(wrapper.find('[data-sidebar-header] .language-toggle').exists()).toBe(false);
     expect(wrapper.find('[data-tree-key="root:qspace"]').exists()).toBe(true);
     expect(wrapper.find('[data-tree-key="root:clouds"]').exists()).toBe(true);
@@ -316,13 +345,16 @@ describe('DashboardSidebar', () => {
     expect(wrapper.get('[data-account-menu-trigger]').text()).toContain('Admin');
   });
 
-  it('shows tree action icons in header (new folder, toggle files, collapse to focus)', async () => {
+  it('keeps clean sidebar header actions (toggle files, collapse) and brand SVG logo without removed clutter buttons', () => {
     const wrapper = mountSidebar({ activeSection: { kind: 'folder', folderId: 'project' } });
 
-    await wrapper.get('[data-sidebar-new-folder]').trigger('click');
-    expect(wrapper.emitted('create-folder')?.[0]).toEqual(['project']);
+    expect(wrapper.find('[data-sidebar-new-folder]').exists()).toBe(false);
+    expect(wrapper.find('[data-sidebar-reveal-current]').exists()).toBe(false);
+    expect(wrapper.find('[data-sidebar-collapse-focus]').exists()).toBe(false);
     expect(wrapper.find('[data-sidebar-toggle-files]').exists()).toBe(true);
-    expect(wrapper.find('[data-sidebar-collapse-focus]').exists()).toBe(true);
+    expect(wrapper.find('[data-sidebar-collapse-btn]').exists()).toBe(true);
+    expect(wrapper.find('[data-sidebar-brand-home] svg.sb-brand-logo').exists()).toBe(true);
+    expect(wrapper.get('[data-sidebar-brand-home]').text().trim()).toBe('');
   });
 
   it('lists an opened folder\'s files when showFilesInTree is enabled and "… N more" opens the folder', async () => {
@@ -473,6 +505,9 @@ describe('DashboardSidebar', () => {
     });
     const langWrap = wrapper.find('[data-account-menu-language] button');
     if (langWrap.exists()) (langWrap.element as HTMLElement).hidden = true;
+    wrapper.findAll('[data-theme-palette-picker] button').forEach((item) => {
+      (item.element as HTMLElement).hidden = true;
+    });
     const activeThemeChoice = wrapper.get('[data-theme-choice="system"]').element as HTMLButtonElement;
 
     expect(wrapper.get('[data-theme-choice="light"]').attributes('tabindex')).toBe('-1');
@@ -774,7 +809,7 @@ describe('DashboardSidebar', () => {
     }
   });
 
-  it('#4: renders SVG ⋯ button ([data-tree-folder-more]) on Q Space folders, Yandex folders, and Albums emitting the exact same tree-contextmenu payload as right-click', async () => {
+  it('#4: renders SVG ⋯ button ([data-tree-folder-more]) on Q Space and Yandex folders (Spaces by right-click only) emitting the exact same tree-contextmenu payload as right-click', async () => {
     const { useYandexDisk, resetYandexDiskStatus } = await import('../../composables/useYandexDisk');
     const { useSpaces, resetSpaces } = await import('../../composables/useSpaces');
     resetYandexDiskStatus();
@@ -824,10 +859,15 @@ describe('DashboardSidebar', () => {
       await yandexMore.trigger('click', { clientX: 130, clientY: 90 });
       expect(emitted[2]![0]).toMatchObject({ nodeKey: 'yandex:/Trips', kind: 'yandex-dir', targetId: '/Trips' });
 
-      // Album ⋯ button
-      const albumMore = wrapper.get('[data-album-id="alb-1"] [data-tree-folder-more]');
-      expect(albumMore.find('svg').exists()).toBe(true);
-      await albumMore.trigger('click', { clientX: 140, clientY: 100 });
+      // A Space row carries no buttons: its menu is on the right button, and it says whose it is.
+      useI18n().setLocale('ru');
+      await flushPromises();
+      const album = wrapper.get('[data-album-id="alb-1"]');
+      expect(album.find('[data-tree-folder-more]').exists()).toBe(false);
+      expect(album.find('[data-share-space]').exists()).toBe(false);
+      expect(album.get('[data-space-owner-mark="mine"]').attributes('aria-label')).toBe('Вы владелец');
+      expect(album.attributes('aria-label')).toBe('Family, Вы владелец');
+      await album.trigger('contextmenu', { clientX: 140, clientY: 100 });
       expect(emitted[3]![0]).toMatchObject({ nodeKey: 'album:alb-1', kind: 'album', targetId: 'alb-1' });
     } finally {
       listSpy.mockRestore();

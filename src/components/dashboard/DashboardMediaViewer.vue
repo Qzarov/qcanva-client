@@ -56,7 +56,7 @@
             data-viewer-album
             @click.stop="toggleAlbumMenu"
           >
-            <FolderPlus :size="19" aria-hidden="true" />
+            <SpaceIcon :size="19" />
           </button>
           <Transition name="mv-pop">
             <div
@@ -212,16 +212,21 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { Check, ChevronLeft, ChevronRight, Download, FolderPlus, Plus, Share2, X } from '@lucide/vue';
-import { formatFileSize } from '../../api/drive';
+import { Check, ChevronLeft, ChevronRight, Download, Plus, Share2, X } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
+import { driveApi, formatFileSize, resolveDownloadUrl, withInlineParam } from '../../api/drive';
+import { getLocalPreview, isBrowserDecodableImage } from '../../composables/useLocalImagePreviewCache';
 import { isPhotosMock, type Album } from '../../api/photos';
 import { spacesApi } from '../../api/spaces';
+import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
+import { useToast } from '../../composables/useToast';
 import {
   addGalleryAlbumItems,
   createGalleryAlbum,
   listGalleryAlbums,
+  albumRemoveErrorKey,
   removeGalleryAlbumItems,
 } from '../photos/usePhotoSelectionActions';
 
@@ -250,6 +255,7 @@ export type MediaViewerItem = {
 const props = defineProps<{ items: readonly MediaViewerItem[]; start: number }>();
 const emit = defineEmits<{ close: [] }>();
 const { t, locale } = useI18n();
+const toast = useToast();
 
 const visible = ref(true);
 const rootEl = ref<HTMLElement | null>(null);
@@ -272,20 +278,44 @@ const dateLabel = computed(() => {
   return new Intl.DateTimeFormat(locale.value === 'ru' ? 'ru-RU' : 'en-US', { dateStyle: 'long', timeStyle: 'short' }).format(date);
 });
 
+function localPreviewFor(item: MediaViewerItem | null) {
+  if (!item || item.kind === 'video') return null;
+  return getLocalPreview({
+    fileId: item.fileId,
+    name: item.name,
+    size: item.sizeBytes ?? item.size ?? null,
+  });
+}
+
 let request = 0;
 async function show() {
   const item = current.value;
   const mine = ++request;
   fullSrc.value = null;
   videoFailed.value = false;
-  shownSrc.value = item?.preview ?? null;
+  const local = localPreviewFor(item);
+  shownSrc.value = local?.fullUrl ?? local?.thumbUrl ?? item?.preview ?? null;
+  if (local?.fullUrl) {
+    fullSrc.value = local.fullUrl;
+  }
   if (!item) return;
-  loading.value = true;
+  loading.value = !shownSrc.value;
   try {
-    const url = await item.loadFull();
+    let url = await item.loadFull();
     if (mine !== request) return;
-    fullSrc.value = url;
-    if (!shownSrc.value) shownSrc.value = url;
+    if (!url && item.kind !== 'video' && item.fileId && isBrowserDecodableImage({ name: item.name, kind: item.kind })) {
+      try {
+        const link = await driveApi.getDownloadLink(item.fileId);
+        if (mine !== request) return;
+        url = withInlineParam(resolveDownloadUrl(link.url));
+      } catch {
+        url = null;
+      }
+    }
+    if (url) {
+      fullSrc.value = url;
+      if (!shownSrc.value) shownSrc.value = url;
+    }
   } catch {
     /* the preview stays, or "unavailable" */
   } finally {
@@ -297,8 +327,11 @@ function onImageError() {
   const src = shownSrc.value;
   if (!src) return;
   failed.add(src);
+  const local = localPreviewFor(current.value);
   // The original broke: back to the preview; the preview broke: try the original.
-  const fallback = [current.value?.preview, fullSrc.value].find((url) => url && !failed.has(url));
+  const fallback = [local?.fullUrl, local?.thumbUrl, current.value?.preview, fullSrc.value].find(
+    (url) => url && !failed.has(url),
+  );
   shownSrc.value = fallback ?? null;
 }
 
@@ -379,10 +412,11 @@ async function toggleViewerAlbum(albumId: string): Promise<void> {
       if (wasMember) await removeGalleryAlbumItems(albumId, [it.fileId]);
       else await addGalleryAlbumItems(albumId, [it.fileId]);
     }
-  } catch {
+  } catch (err) {
     currentAlbumIds.value = wasMember
       ? (currentAlbumIds.value.includes(albumId) ? currentAlbumIds.value : [...currentAlbumIds.value, albumId])
       : currentAlbumIds.value.filter((id) => id !== albumId);
+    toast.show(t(wasMember ? albumRemoveErrorKey(err) : 'photosAlbumAddFailedToast'), 'error');
   } finally {
     if (albumMenuBusyId.value === albumId) albumMenuBusyId.value = null;
   }
@@ -712,7 +746,16 @@ function onTouchEnd(event: TouchEvent) {
  * The hub needs no Referer (its links carry their token). Put back on close.
  */
 let referrerMeta: HTMLMetaElement | null = null;
+let unregisterBack: (() => void) | null = null;
 onMounted(() => {
+  unregisterBack = registerBackHandler(() => {
+    if (albumMenuOpen.value) {
+      closeAlbumMenu(true);
+      return true;
+    }
+    close();
+    return true;
+  });
   if (typeof document === 'undefined') return;
   document.addEventListener('pointerdown', onDocAlbumPointerDown, true);
   referrerMeta = document.createElement('meta');
@@ -722,6 +765,8 @@ onMounted(() => {
   document.head.appendChild(referrerMeta);
 });
 onBeforeUnmount(() => {
+  unregisterBack?.();
+  unregisterBack = null;
   if (typeof document !== 'undefined') {
     document.removeEventListener('pointerdown', onDocAlbumPointerDown, true);
   }
@@ -740,7 +785,7 @@ onMounted(async () => {
 .media-viewer {
   position: fixed;
   inset: 0;
-  z-index: 1200;
+  z-index: var(--z-viewer, 900);
   box-sizing: border-box;
   overflow: hidden;
   height: 100vh;
@@ -792,6 +837,9 @@ onMounted(async () => {
   display: inline-flex;
 }
 .mv-album-menu {
+  --mv-accent-tint: color-mix(in srgb, var(--ui-brand) 18%, transparent);
+  --mv-accent-border: color-mix(in srgb, var(--ui-brand) 48%, rgba(255, 255, 255, 0.22));
+  --mv-accent-text: color-mix(in srgb, var(--ui-brand) 58%, #f4f6fa);
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
@@ -800,23 +848,23 @@ onMounted(async () => {
   max-width: min(280px, calc(100vw - 24px));
   padding: 6px;
   border-radius: 14px;
-  background: rgba(14, 24, 17, 0.94);
-  border: 1px solid rgba(140, 255, 140, 0.24);
+  background: rgba(16, 18, 24, 0.94);
+  border: 1px solid color-mix(in srgb, var(--ui-brand) 28%, rgba(255, 255, 255, 0.16));
   box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52);
   backdrop-filter: blur(20px) saturate(1.25);
   -webkit-backdrop-filter: blur(20px) saturate(1.25);
-  color: #f0fff0;
+  color: #f4f6fa;
 }
 .mv-album-menu-head {
   padding: 5px 8px 6px;
   font-size: 12px;
   font-weight: 600;
-  color: rgba(210, 245, 215, 0.78);
+  color: rgba(244, 246, 250, 0.78);
 }
 .mv-album-menu-note {
   padding: 8px;
   font-size: 12.5px;
-  color: rgba(210, 245, 215, 0.7);
+  color: rgba(244, 246, 250, 0.7);
 }
 .mv-album-menu-list {
   max-height: 220px;
@@ -842,10 +890,10 @@ onMounted(async () => {
   cursor: pointer;
 }
 .mv-album-item:hover:not(:disabled) {
-  background: rgba(140, 255, 140, 0.14);
+  background: color-mix(in srgb, var(--ui-brand) 16%, transparent);
 }
 .mv-album-item.is-member {
-  color: #9eff9e;
+  color: var(--mv-accent-text);
   font-weight: 600;
 }
 .mv-album-item-name {
@@ -866,7 +914,7 @@ onMounted(async () => {
 }
 .mv-album-new-trigger {
   justify-content: flex-start;
-  color: #9eff9e;
+  color: var(--mv-accent-text);
 }
 .mv-album-new-form {
   display: flex;
@@ -880,9 +928,9 @@ onMounted(async () => {
   height: 30px;
   padding: 0 8px;
   border-radius: 7px;
-  border: 1px solid rgba(140, 255, 140, 0.35);
+  border: 1px solid color-mix(in srgb, var(--ui-brand) 38%, rgba(255, 255, 255, 0.2));
   background: rgba(255, 255, 255, 0.08);
-  color: #f0fff0;
+  color: #f4f6fa;
   font: inherit;
   font-size: 12.5px;
 }
@@ -893,9 +941,9 @@ onMounted(async () => {
   width: 30px;
   height: 30px;
   border-radius: 7px;
-  border: 1px solid rgba(140, 255, 140, 0.45);
-  background: rgba(0, 255, 0, 0.2);
-  color: #b8ffb8;
+  border: 1px solid var(--mv-accent-border);
+  background: var(--mv-accent-tint);
+  color: var(--mv-accent-text);
   cursor: pointer;
   flex: none;
 }
@@ -934,6 +982,30 @@ onMounted(async () => {
   background: transparent;
   color: #fff;
   cursor: pointer;
+}
+@media (max-width: 720px), (pointer: coarse) {
+  .media-viewer-icon {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .mv-album-item {
+    min-height: 44px;
+    padding: 10px 12px;
+    font-size: 14px;
+  }
+  .mv-album-new-input {
+    min-height: 44px;
+    height: 44px;
+    font-size: 16px;
+  }
+  .mv-album-new-submit {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 .media-viewer-icon:hover,
 .media-viewer-icon:focus-visible { background: rgba(255, 255, 255, 0.12); }

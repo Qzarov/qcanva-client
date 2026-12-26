@@ -41,10 +41,10 @@
   }
 
   @media (min-width: 641px) {
-    :root[data-popup-motion="on"] :is(.ui-modal-backdrop, .drive-properties-backdrop) {
+    :root[data-popup-motion="on"] :is(.ui-modal-backdrop, .drive-properties-backdrop):not([data-sheet-dragged]) {
       animation: qs-scrim-in 210ms ease-out;
     }
-    :root[data-popup-motion="on"] :is(.ui-modal, .drive-properties-dialog) {
+    :root[data-popup-motion="on"] :is(.ui-modal, .drive-properties-dialog):not([data-sheet-dragged]) {
       animation: qs-dialog-in 300ms cubic-bezier(.2, .72, .22, 1);
     }
   }

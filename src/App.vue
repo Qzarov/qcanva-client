@@ -20,6 +20,7 @@
   <ToastContainer />
   <AppDialogHost />
   <UploadConflictDialogHost />
+  <DesktopShellHost />
 </template>
 
 <script lang="ts">
@@ -32,6 +33,7 @@ import ActivityJournal from './components/ActivityJournal.vue';
 import ToastContainer from './components/ToastContainer.vue';
 import AppDialogHost from './components/AppDialogHost.vue';
 import UploadConflictDialogHost from './components/UploadConflictDialogHost.vue';
+import DesktopShellHost from './desktop/DesktopShellHost.vue';
 import WinterSnowfall from './components/dashboard/WinterSnowfall.vue';
 import { viewKeyFor } from './router/view-remount';
 import { tabsEnabled } from './tabs/flag';
@@ -42,8 +44,10 @@ import { usePhoneNode } from './composables/usePhoneNode';
 import { useActivityJournal } from './composables/useActivityJournal';
 import { useToast } from './composables/useToast';
 import { useI18n } from './composables/useI18n';
+import { useTheme } from './composables/useTheme';
 import { useWinterTheme } from './composables/useWinterTheme';
 import { useGlobalWinterSnowdrifts } from './composables/useWinterSnowdrift';
+import { installTopLayerObserver } from './ui/topLayerGuard';
 import { isAuthenticated } from './api/client';
 import { driveApi } from './api/drive';
 import { uploadClientPreviewForItems } from './api/clientMediaUpload';
@@ -96,9 +100,10 @@ const ROUTES_WITH_OWN_SNOW = new Set<string>([
 const PATHS_WITH_OWN_SNOW = /^\/(home|dashboard|files|clouds|albums|shared|my-links|media|trash|canvas|docs|edit\/html|templates|w)(\/|$)/i;
 
 export default defineComponent({
-  components: { ActivityJournal, ToastContainer, AppDialogHost, UploadConflictDialogHost, WinterSnowfall },
+  components: { ActivityJournal, ToastContainer, AppDialogHost, UploadConflictDialogHost, WinterSnowfall, DesktopShellHost },
   setup() {
     useGlobalWinterSnowdrifts();
+    const disposeTopLayerObserver = installTopLayerObserver();
     const { winterVisible } = useWinterTheme();
     const tabMode = tabsEnabled();
     if (tabMode) installScrollMemory();
@@ -129,6 +134,7 @@ export default defineComponent({
     const journal = useActivityJournal();
     const toast = useToast();
     const { locale } = useI18n();
+    const { syncAppearanceFromServer } = useTheme();
 
     const sharedUploadCoordinator = createSharedFilesUploadCoordinator({
       isAuthenticated,
@@ -154,10 +160,12 @@ export default defineComponent({
       () => currentRoute.fullPath,
       () => {
         sharedUploadCoordinator.flushPending();
+        if (isAuthenticated()) void syncAppearanceFromServer();
       },
     );
 
     onMounted(() => {
+      if (isAuthenticated()) void syncAppearanceFromServer();
       if (Capacitor.getPlatform() !== 'android') return;
       disposeNativeShell = initNativeShell({
         onSharedFiles: (payload) => sharedUploadCoordinator.enqueue(payload),
@@ -185,6 +193,7 @@ export default defineComponent({
 
     onBeforeUnmount(() => {
       appUnmounted = true;
+      disposeTopLayerObserver();
       disposeNativeShell?.();
       disposeNativeShell = null;
       unsubscribePhone?.();

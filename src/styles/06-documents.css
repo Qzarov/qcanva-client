@@ -1942,12 +1942,12 @@ button.text-doc-callout-icon:focus-visible {
 .text-doc-link-action-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: calc(var(--z-popover, 600) - 1);
 }
 
 .text-doc-link-action-menu {
   position: fixed;
-  z-index: 61;
+  z-index: var(--z-popover, 600);
   width: 250px;
   max-width: calc(100vw - 24px);
   padding: 10px;
@@ -2444,22 +2444,25 @@ button.text-doc-callout-icon:focus-visible {
      currentColor, so status still reads at a glance; font-size:0 hides the label
      and the pending suffix. */
   .text-doc-sync {
-    width: 16px;
-    max-width: 16px;
-    min-width: 16px;
-    height: 16px;
+    width: 44px;
+    max-width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
     padding: 0;
     border: none;
+    border-radius: 999px;
     background: transparent;
     font-size: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    flex: none;
   }
   .text-doc-sync::before {
     content: '';
-    width: 9px;
-    height: 9px;
+    width: 10px;
+    height: 10px;
     border-radius: 50%;
     background: currentColor;
   }
@@ -2500,7 +2503,7 @@ button.text-doc-callout-icon:focus-visible {
   .text-doc-menu-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 55;
+    z-index: calc(var(--z-popover, 600) - 1);
     background: transparent;
   }
 
@@ -2510,7 +2513,7 @@ button.text-doc-callout-icon:focus-visible {
     position: fixed;
     top: 56px;
     right: 12px;
-    z-index: 56;
+    z-index: var(--z-popover, 600);
     width: min(248px, calc(100vw - 40px));
     padding: 6px;
     border: 1px solid var(--ui-border);

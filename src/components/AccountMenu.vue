@@ -56,6 +56,7 @@
           </button>
         </div>
         <ThemeSelector ref="selectorRef" />
+        <ThemePalettePicker v-if="multiThemesEnabled" variant="compact" class="account-menu-palettes" />
       </div>
       <div class="account-menu-language" data-account-menu-language>
         <span>{{ t('language') }}</span>
@@ -99,10 +100,14 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import * as clientApi from '../api/client';
 import { useI18n } from '../composables/useI18n';
+import { registerBackHandler } from '../composables/useBackHandler';
 import { useWinterTheme } from '../composables/useWinterTheme';
 import { usePlugins } from '../composables/usePlugins';
+import { isMultiThemesEnabled } from '../theme/flag';
 import LanguageToggle from './LanguageToggle.vue';
+import ThemePalettePicker from './ThemePalettePicker.vue';
 import ThemeSelector from './ThemeSelector.vue';
+import { interceptLogout } from '../desktop/logoutIntercept';
 
 const emit = defineEmits<{ opened: [] }>();
 
@@ -129,6 +134,7 @@ const props = withDefaults(defineProps<{
 const router = useRouter();
 const { t, locale } = useI18n();
 const { winterEnabled, toggleWinter } = useWinterTheme();
+const multiThemesEnabled = computed(() => isMultiThemesEnabled());
 const { reset: resetPlugins } = usePlugins();
 const open = ref(false);
 const currentUser = clientApi.getCurrentUser();
@@ -186,11 +192,30 @@ const onDocumentPointerDown = (event: PointerEvent) => {
   if (triggerRef.value?.contains(target) || popoverRef.value?.contains(target)) return;
   close(false);
 };
+let unregisterBack: (() => void) | null = null;
+const cleanupBack = () => {
+  unregisterBack?.();
+  unregisterBack = null;
+};
+
 watch(open, (isOpen) => {
-  if (isOpen) document.addEventListener('pointerdown', onDocumentPointerDown, true);
-  else document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+  if (isOpen) {
+    document.addEventListener('pointerdown', onDocumentPointerDown, true);
+    cleanupBack();
+    unregisterBack = registerBackHandler(() => {
+      if (!open.value) return false;
+      close(false);
+      return true;
+    });
+  } else {
+    document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+    cleanupBack();
+  }
 });
-onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPointerDown, true));
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+  cleanupBack();
+});
 // A page going to sleep in a background tab takes its open menu down with it.
 useViewActivity({ onHide: () => { open.value = false; } });
 
@@ -208,6 +233,7 @@ const openFromKeyboard = () => {
 
 const signOut = () => {
   close(false);
+  if (interceptLogout(signOut)) return;
   resetPlugins();
   clientApi.clearToken();
   void router.push({ name: 'landing' });
@@ -223,7 +249,9 @@ defineExpose({ close });
 }
 .account-menu-trigger {
   position: relative;
-  z-index: 402;
+}
+.account-menu-trigger[aria-expanded="true"] {
+  z-index: calc(var(--z-popover, 600) - 1);
 }
 .account-menu--compact .account-menu-trigger {
   width: 38px;
@@ -232,15 +260,18 @@ defineExpose({ close });
 }
 .account-menu-backdrop {
   position: fixed;
-  z-index: 400;
+  z-index: calc(var(--z-popover, 600) - 2);
   inset: 0;
 }
 .account-menu-popover {
   position: absolute;
-  z-index: 403;
+  z-index: var(--z-popover, 600);
   top: calc(100% + 8px);
   right: 0;
   width: min(332px, calc(100vw - 32px));
+  max-height: calc(100dvh - 112px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px;
   border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
@@ -321,6 +352,9 @@ defineExpose({ close });
   gap: 5px;
   padding: 6px 4px 10px;
   border-bottom: 1px solid var(--ui-border);
+}
+.account-menu-palettes {
+  padding-top: 4px;
 }
 .account-menu-language {
   display: flex;
@@ -475,12 +509,14 @@ defineExpose({ close });
     transition: none;
   }
 }
-@media (max-width: 520px) {
+@media (max-width: 768px) {
   .account-menu--sidebar .account-menu-popover {
-    top: calc(100% + 8px);
-    right: 0;
-    bottom: auto;
-    left: auto;
+    top: auto;
+    right: auto;
+    bottom: calc(100% + 8px);
+    left: 0;
+    width: min(300px, calc(100vw - 32px));
+    max-height: calc(100dvh - 140px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   }
 }
 </style>

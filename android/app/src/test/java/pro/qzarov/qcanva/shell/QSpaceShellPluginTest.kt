@@ -13,8 +13,13 @@ class QSpaceShellPluginTest {
     @Test
     fun paintsTheWindowBehindTheBarsInThePageColourOfTheTheme() {
         // Dark icons sit on the light page colour, light icons on the dark one.
-        assertEquals(0xFFF5F7F4.toInt(), QSpaceShellPlugin.systemBarsBackground(lightBars = true))
+        assertEquals(0xFFE4EAE5.toInt(), QSpaceShellPlugin.systemBarsBackground(lightBars = true))
         assertEquals(0xFF1F2128.toInt(), QSpaceShellPlugin.systemBarsBackground(lightBars = false))
+        assertEquals(0xFF0E1326.toInt(), QSpaceShellPlugin.systemBarsBackground(lightBars = false, backgroundColor = "#0e1326"))
+        assertEquals(0xFFE8E4DD.toInt(), QSpaceShellPlugin.systemBarsBackground(lightBars = true, backgroundColor = "#e8e4dd"))
+        // Invalid hex strings fall back cleanly to the polarity default.
+        assertEquals(0xFFE4EAE5.toInt(), QSpaceShellPlugin.systemBarsBackground(lightBars = true, backgroundColor = "not-a-color"))
+        assertEquals(0xFF1F2128.toInt(), QSpaceShellPlugin.systemBarsBackground(lightBars = false, backgroundColor = "#123"))
     }
 
     @Test

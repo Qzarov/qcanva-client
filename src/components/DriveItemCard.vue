@@ -26,7 +26,7 @@
       <div v-else-if="item.kind === 'text-document' || isMarkdownItem(item)" class="drive-card-doc-mock" aria-hidden="true"><div class="doc-line l-head"></div><div class="doc-line l1"></div><div class="doc-line l2"></div><div class="doc-line l3"></div><span class="drive-ext-badge drive-ext-badge-doc">{{ item.kind === 'text-document' ? 'MD' : (getFileExtension(item.name) === 'FILE' ? 'MD' : getFileExtension(item.name)) }}</span></div>
       <div v-else-if="item.kind === 'html-document'" class="drive-card-html-mock" aria-hidden="true"><Code :size="32" aria-hidden="true" /></div>
       <div v-else-if="item.kind === 'board' || item.kind === 'sheet' || item.kind === 'wishlist'" class="drive-card-board-mock" aria-hidden="true"><div class="board-col"><div class="board-card"></div></div><div class="board-col"><div class="board-card"></div><div class="board-card"></div></div></div>
-      <FormatPreview v-else-if="formatPreviews && item.kind === 'file' && !hasCardPicture(item)" :name="item.name" />
+      <FormatPreview v-else-if="item.kind === 'file'" :name="item.name" />
       <div v-else-if="isMediaItem(item)" class="drive-card-file-mock" aria-hidden="true"><Video v-if="isVideoItem(item)" :size="38" class="drive-media-icon" /><Image v-else :size="38" class="drive-media-icon" /></div>
       <div v-else class="drive-card-file-mock" aria-hidden="true"><File :size="36" aria-hidden="true" /><span class="drive-ext-badge drive-ext-badge-preview">{{ getFileExtension(item.name) }}</span></div>
       <span v-if="activeThumbUrl && isVideoItem(item)" class="drive-thumb-play" aria-hidden="true"><Play :size="14" /></span>
@@ -71,10 +71,9 @@ import ResourceIcon from './ResourceIcon.vue';
 import DriveItemActionsMenu from './DriveItemActionsMenu.vue';
 import { formatFileSize, getFileExtension, type DriveItem } from '../api/drive';
 import FormatPreview from './dashboard/FormatPreview.vue';
-import { displayFileName, hasCardPicture, isMarkdownFile } from '../dashboard/thumb-kinds';
+import { displayFileName, isMarkdownFile } from '../dashboard/thumb-kinds';
 import { useI18n } from '../composables/useI18n';
 
-const formatPreviews = import.meta.env.VITE_QSPACE_FORMAT_PREVIEWS_ENABLED === '1';
 const props = defineProps<{
   item: DriveItem;
   menuActive: boolean;
@@ -159,7 +158,7 @@ const formatDate = (iso?: string | null) => {
 .drive-card:hover,
 .drive-card:focus-visible {
   transform: translateY(-2px);
-  border-color: rgba(140, 255, 140, 0.4);
+  border-color: var(--ui-glass-accent-border, color-mix(in srgb, var(--ui-brand) 40%, transparent));
   outline: none;
 }
 
@@ -188,7 +187,7 @@ const formatDate = (iso?: string | null) => {
   border-radius: 999px;
   display: grid;
   place-items: center;
-  background: rgba(8, 12, 10, 0.72);
+  background: var(--ui-overlay, rgba(0, 0, 0, 0.64));
   color: #fff;
   border: 1px solid rgba(255, 255, 255, 0.2);
 }
@@ -198,7 +197,7 @@ const formatDate = (iso?: string | null) => {
 .drive-card-canvas-mock .canvas-node { position: absolute; border-radius: 4px; }
 .drive-card-canvas-mock .n1 { left: 20px; top: 24px; width: 48px; height: 28px; border: 1.5px solid #53dfdd; }
 .drive-card-canvas-mock .n2 { right: 24px; bottom: 24px; width: 54px; height: 32px; border: 1.5px solid #e0de71; }
-.drive-card-canvas-mock .canvas-line { position: absolute; left: 68px; top: 40px; width: 35px; height: 1.5px; background: #6b7f70; transform: rotate(25deg); }
+.drive-card-canvas-mock .canvas-line { position: absolute; left: 68px; top: 40px; width: 35px; height: 1.5px; background: var(--ui-text-muted); transform: rotate(25deg); }
 
 .drive-card-doc-mock {
   display: flex;
@@ -218,7 +217,7 @@ const formatDate = (iso?: string | null) => {
 
 .drive-card-board-mock { display: flex; gap: 6px; width: 80%; height: 60%; }
 .drive-card-board-mock .board-col { flex: 1; background: rgba(255, 255, 255, 0.05); border-radius: 4px; padding: 4px; display: flex; flex-direction: column; gap: 4px; }
-.drive-card-board-mock .board-card { height: 12px; border-radius: 3px; background: rgba(119, 238, 154, 0.4); }
+.drive-card-board-mock .board-card { height: 12px; border-radius: 3px; background: color-mix(in srgb, var(--ui-brand) 40%, transparent); }
 .drive-card-file-mock { color: var(--ui-text-muted, #a8c6a8); opacity: 0.9; display: flex; flex-direction: column; align-items: center; }
 
 .drive-card-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }

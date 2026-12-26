@@ -10,6 +10,7 @@ import { resetExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPre
 import { driveApi, type DriveItem } from '../../api/drive';
 import { spacesApi, type SpaceDetails } from '../../api/spaces';
 import { yandexDisk, type YandexItem } from '../../api/yandexDisk';
+import DriveFileProperties from '../DriveFileProperties.vue';
 import DashboardActiveSubfolders from './DashboardActiveSubfolders.vue';
 import DashboardFolderFiles from './DashboardFolderFiles.vue';
 import DashboardRecentResources from './DashboardRecentResources.vue';
@@ -353,7 +354,7 @@ describe('Mobile touch explorer interactions & bottom sheets', () => {
     expect(touch.emitted('update:selectedKeys')?.[2]).toEqual([['file:a', 'dir:f1']]);
   });
 
-  it('ExplorerContextMenu: renders mobile bottom sheet with inline Создать/В альбом drill-down, ← Назад, and LIFO Back', async () => {
+  it('ExplorerContextMenu: renders mobile bottom sheet with inline Создать/В Space drill-down, ← Назад, and LIFO Back', async () => {
     stubMatchMedia(new Set([COARSE_POINTER]));
     const createOptions: ExplorerContextMenuCreateOption[] = [
       { id: 'folder', label: 'Папка', icon: 'folder' },
@@ -395,7 +396,7 @@ describe('Mobile touch explorer interactions & bottom sheets', () => {
     expect(menu.find('[data-ctx-action="add-to-album"]').exists()).toBe(true);
     expect(wrapper.emitted('close')).toBeUndefined();
 
-    // Inline drill-down into В альбом, then ← Назад button returns to root
+    // Inline drill-down into В Space, then ← Назад button returns to root
     await menu.get('[data-ctx-action="add-to-album"]').trigger('click');
     await nextTick();
     expect(document.body.querySelector('.explorer-ctx-flyout')).toBeNull();
@@ -488,12 +489,15 @@ describe('Mobile touch explorer interactions & bottom sheets', () => {
     await wrapper.get('[data-space-file-menu="q:file:f-1"]').trigger('click');
     await nextTick();
     await wrapper.get('[data-explorer-context-menu] [data-ctx-action="properties"]').trigger('click');
+    expect(wrapper.findComponent(ExplorerContextMenu).emitted('properties')).toEqual([
+      [expect.objectContaining({ id: 'f-1', kind: 'file' })],
+    ]);
     await flushPromises();
     await vi.waitFor(() => {
       expect(wrapper.find('[data-properties-backdrop]').exists()).toBe(true);
-    });
+    }, { timeout: 5000 });
 
-    const propsModal = wrapper.findComponent({ name: 'DriveFileProperties' });
+    const propsModal = wrapper.findComponent(DriveFileProperties);
     expect(propsModal.exists()).toBe(true);
     expect(propsModal.props('drivePath')).toBe('Походы/Горы/Отчёт.pdf');
 

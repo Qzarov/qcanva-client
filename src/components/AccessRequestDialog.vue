@@ -25,10 +25,10 @@
         that ruling first (docs/superpowers/plans/2026-09-06-mentions-and-backlinks.md).
       -->
       <h2 class="access-request-dialog-title">{{ title }}</h2>
-      <p class="access-request-dialog-sub">{{ t('accessRequestDialogSub') }}</p>
+      <p class="access-request-dialog-sub">{{ t(fixedRole === 'edit' ? 'linkFeedAskSub' : 'accessRequestDialogSub') }}</p>
 
-      <div class="access-request-dialog-row">
-        <select v-model="requestedRole" class="access-gate-select" data-access-request-role :disabled="status === 'submitting'">
+      <div class="access-request-dialog-row" :class="{ 'is-single': fixedRole }">
+        <select v-if="!fixedRole" v-model="requestedRole" class="access-gate-select" data-access-request-role :disabled="status === 'submitting'">
           <option value="read">{{ t('canView') }}</option>
           <option value="edit">{{ t('canEdit') }}</option>
         </select>
@@ -64,19 +64,21 @@ import UiModal from './ui/UiModal.vue';
  * rather than reading anything off the current route.
  */
 const props = defineProps<{
-  resourceType: ResourceType;
+  resourceType: ResourceType | 'folder';
   resourceId: string;
   /** The target document's title. Never an owner - see the template comment (R4). */
   title: string;
+  /** The reader can already see it: only this role is worth asking for. */
+  fixedRole?: 'read' | 'edit';
 }>();
 
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; sent: [] }>();
 
 const { t } = useI18n();
 
 type Status = 'idle' | 'submitting' | 'sent' | 'error';
 
-const requestedRole = ref<'read' | 'edit'>('read');
+const requestedRole = ref<'read' | 'edit'>(props.fixedRole ?? 'read');
 const status = ref<Status>('idle');
 const errorMessage = ref('');
 
@@ -140,6 +142,7 @@ async function submit() {
       requestedRole: requestedRole.value,
     });
     status.value = 'sent';
+    emit('sent');
   } catch (e: unknown) {
     status.value = 'error';
     errorMessage.value = (e instanceof Error && e.message) || t('accessRequestDialogFailed');
@@ -148,6 +151,8 @@ async function submit() {
 </script>
 
 <style scoped>
+.access-request-dialog-row.is-single { justify-content: center; }
+
 .access-request-dialog-content {
   display: flex;
   flex-direction: column;

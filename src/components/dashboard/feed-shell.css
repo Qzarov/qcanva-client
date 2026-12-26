@@ -1,0 +1,21 @@
+/* Shared by «Spaces» and «Доступные мне»: group heads and the scrubber row.
+   The head stays with its tiles; over a scrolled feed the curtain (FeedCurtain.vue) says its name. */
+.feed-shell-body { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.feed-shell-main { flex: 1 1 auto; min-width: 0; }
+.feed-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+  min-width: 0;
+  min-height: 44px;
+  margin-bottom: 8px;
+  box-sizing: border-box;
+  padding: 0 10px;
+}
+/* The first head stands beside the sort pill. */
+:first-child > .feed-group-head { padding-right: 290px; }
+@media (max-width: 640px) {
+  /* The sort has a line of its own here: the head needs its whole width. */
+  :first-child > .feed-group-head { padding-right: 10px; }
+}

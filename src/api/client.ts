@@ -57,13 +57,32 @@ export function setToken(token: string, role = 'user', accessMode = 'user', user
       accessMode,
     }));
   }
+  notifyAuthChanged();
 }
 
 const authClearHooks = new Set<() => void>();
+const authChangeHooks = new Set<() => void>();
+let authNotifySeq = 0;
+
+function notifyAuthChanged() {
+  authNotifySeq += 1;
+  for (const hook of [...authChangeHooks]) {
+    try {
+      hook();
+    } catch {
+      // ignore listener errors during auth transitions
+    }
+  }
+}
 
 export function onAuthCleared(fn: () => void): () => void {
   authClearHooks.add(fn);
   return () => authClearHooks.delete(fn);
+}
+
+export function onAuthChanged(fn: () => void): () => void {
+  authChangeHooks.add(fn);
+  return () => authChangeHooks.delete(fn);
 }
 
 export function clearToken() {
@@ -74,12 +93,16 @@ export function clearToken() {
   localStorage.removeItem('accessMode');
   localStorage.removeItem('currentUser');
   localStorage.removeItem('qcanva:photos:view:v1');
-  for (const hook of authClearHooks) {
+  const seqBefore = authNotifySeq;
+  for (const hook of [...authClearHooks]) {
     try {
       hook();
     } catch {
       // ignore cleanup errors during logout
     }
+  }
+  if (authNotifySeq === seqBefore) {
+    notifyAuthChanged();
   }
 }
 
@@ -742,7 +765,7 @@ export const textDocuments = {
 };
 
 export const accessRequests = {
-  create: (payload: { resourceType: ResourceType; resourceId: string; requestedRole: 'read' | 'edit' }) =>
+  create: (payload: { resourceType: ResourceType | 'folder'; resourceId: string; requestedRole: 'read' | 'edit' }) =>
     request<any>('/access-requests', { method: 'POST', body: JSON.stringify(payload) }),
   incoming: () => request<any[]>('/access-requests/incoming'),
   resolve: (id: string, status: 'approved' | 'declined') =>
@@ -759,29 +782,75 @@ export const tags = {
 
 export type ContactView = {
   id: string;
-  email: string;
+  email: string | null;
   /** The user's own label for the contact. */
   name: string | null;
   /** Name of the registered user with this address; null when nobody has signed up with it. */
   userName: string | null;
+  /** Registered Q Space user id when resolved. */
+  userId?: string | null;
+  contactUserId?: string | null;
+  handle?: string | null;
+  telegramUsername?: string | null;
   createdAt: string;
 };
 export type ContactSuggestionReason = 'shared-by-me' | 'shared-with-me';
-export type ContactSuggestion = { email: string; userName: string; reasons: ContactSuggestionReason[] };
+export type ContactSuggestion = {
+  email: string | null;
+  userName: string;
+  userId?: string | null;
+  handle?: string | null;
+  telegramUsername?: string | null;
+  reasons: ContactSuggestionReason[];
+};
+export type ContactResolveResult = HubResponse<'/api/contacts/resolve', 'get'>;
+export type ContactCreatePayload = {
+  email?: string;
+  identifier?: string;
+  userId?: string;
+  name?: string | null;
+};
+export type ContactSuggestionTarget = string | { email?: string | null; userId?: string | null };
+
+function normalizeSuggestionTarget(target: ContactSuggestionTarget): Record<string, string> {
+  if (typeof target === 'string') return { email: target };
+  const payload: Record<string, string> = {};
+  if (target.userId) payload.userId = target.userId;
+  if (target.email) payload.email = target.email;
+  return payload;
+}
 
 export const contacts = {
   list: () => request<{ contacts: ContactView[] }>('/contacts'),
-  create: (payload: { email: string; name?: string | null }) =>
+  create: (payload: ContactCreatePayload) =>
     request<{ contacts: ContactView[] }>('/contacts', { method: 'POST', body: JSON.stringify(payload) }),
-  update: (id: string, payload: { email?: string; name?: string | null }) =>
+  update: (id: string, payload: { email?: string; identifier?: string; name?: string | null }) =>
     request<{ contacts: ContactView[] }>(`/contacts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   delete: (id: string) =>
     request<{ contacts: ContactView[] }>(`/contacts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  resolve: (q: string) =>
+    request<ContactResolveResult>(`/contacts/resolve?q=${encodeURIComponent(q)}`),
   suggestions: () => request<{ suggestions: ContactSuggestion[] }>('/contacts/suggestions'),
-  accept: (email: string) =>
-    request<{ contacts: ContactView[] }>('/contacts/suggestions/accept', { method: 'POST', body: JSON.stringify({ email }) }),
-  dismiss: (email: string) =>
-    request<{ suggestions: ContactSuggestion[] }>('/contacts/suggestions/dismiss', { method: 'POST', body: JSON.stringify({ email }) }),
+  accept: (target: ContactSuggestionTarget) =>
+    request<{ contacts: ContactView[] }>('/contacts/suggestions/accept', {
+      method: 'POST',
+      body: JSON.stringify(normalizeSuggestionTarget(target)),
+    }),
+  acceptSuggestion: (target: ContactSuggestionTarget) =>
+    request<{ contacts: ContactView[] }>('/contacts/suggestions/accept', {
+      method: 'POST',
+      body: JSON.stringify(normalizeSuggestionTarget(target)),
+    }),
+  dismiss: (target: ContactSuggestionTarget) =>
+    request<{ suggestions: ContactSuggestion[] }>('/contacts/suggestions/dismiss', {
+      method: 'POST',
+      body: JSON.stringify(normalizeSuggestionTarget(target)),
+    }),
+  dismissSuggestion: (target: ContactSuggestionTarget) =>
+    request<{ suggestions: ContactSuggestion[] }>('/contacts/suggestions/dismiss', {
+      method: 'POST',
+      body: JSON.stringify(normalizeSuggestionTarget(target)),
+    }),
 };
 
 export const oauthConsent = {

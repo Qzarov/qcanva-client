@@ -188,7 +188,10 @@ export type DriveDevice = Override<
     /** Optional on older hubs; individual capability flags may be omitted until reported. */
     capabilities?: DriveNodeCapabilities; // расходится со схемой хаба: свойства без required стали обязательными при --properties-required-by-default
   }
->;
+> & {
+  /** Read loosely (a possible top-level mark); today the hub marks a signed-out device in `syncStatus.state`. */
+  state?: string;
+};
 
 /** A files-and-bytes pair of the safety summary. */
 export type DriveSafetyCount = HubResponse<'/api/drive/safety', 'get'>['onHub'];
@@ -203,18 +206,23 @@ export type DriveSafetyDevice = Refine<
  * "Are my files safe?" (GET /drive/safety, needs the hub with the safety summary).
  * `notOnHub` includes `nowhere`: files with no live copy anywhere.
  */
-export type DriveSafety = Refine<
-  HubResponse<'/api/drive/safety', 'get'>,
+export type DriveSafety = Override<
+  Refine<
+    HubResponse<'/api/drive/safety', 'get'>,
+    {
+      onHub: DriveSafetyCount;
+      uploading: DriveSafetyCount;
+    }
+  >,
   {
-    onHub: DriveSafetyCount;
     notOnHub: Refine<
       HubResponse<'/api/drive/safety', 'get'>['notOnHub'],
       {
         devices: DriveSafetyDevice[];
         nowhere: DriveSafetyCount;
+        onSignedOutDevices?: HubResponse<'/api/drive/safety', 'get'>['notOnHub']['onSignedOutDevices'];
       }
-    >;
-    uploading: DriveSafetyCount;
+    >; // расходится со схемой хаба: onSignedOutDevices опционально для совместимости со старыми хабами
   }
 >;
 
@@ -222,19 +230,60 @@ export type DriveSafetyFolderItem = ItemOf<HubResponse<'/api/drive/safety/folder
 
 export type DriveSafetyFoldersResponse = HubResponse<'/api/drive/safety/folders', 'get'>;
 
+type GeneratedStorageMap = HubResponse<'/api/drive/storage-map', 'get'>;
+export type DriveStorageMapFolder = ItemOf<GeneratedStorageMap['folders']>;
+export type DriveStorageMapAlbum = ItemOf<GeneratedStorageMap['albums']>;
+/** The hub leaves signed-out devices out of the map; a `state: 'logged_out'` here, if ever sent, is read loosely and never counts as a copy. */
+export type DriveStorageMapDevice = ItemOf<DriveStorageMapFolder['devices']> & { state?: string };
+
+export type DriveStorageMap = Override<
+  GeneratedStorageMap,
+  {
+    /** Older hubs before album subscriptions may omit `albums`. */
+    albums?: DriveStorageMapAlbum[]; // расходится со схемой хаба: свойства без required стали обязательными при --properties-required-by-default
+  }
+>;
+
 type GeneratedStorageRule = ItemOf<HubResponse<'/api/drive/devices/{id}/policy', 'get'>['rules']>;
 
 export type DriveStorageRule = Refine<GeneratedStorageRule, { mode: DriveStorageMode }>;
 
 type GeneratedDevicePolicy = HubResponse<'/api/drive/devices/{id}/policy', 'get'>;
 
-export type DriveDevicePolicy = Refine<
-  GeneratedDevicePolicy,
+export type DriveDeviceSubscription = ItemOf<GeneratedDevicePolicy['subscriptions']>;
+
+export type DriveDevicePolicy = Override<
+  Refine<
+    GeneratedDevicePolicy,
+    {
+      rootFiles?: DriveStorageMode | null;
+      /** Derived by the hub from the device kind; a root rule overrides it. */
+      defaultMode: 'full' | 'on_demand';
+      rules: DriveStorageRule[];
+    }
+  >,
   {
-    rootFiles?: DriveStorageMode | null;
-    /** Derived by the hub from the device kind; a root rule overrides it. */
-    defaultMode: 'full' | 'on_demand';
-    rules: DriveStorageRule[];
+    /** Missing on hubs without album/folder subscriptions. */
+    subscriptions?: DriveDeviceSubscription[]; // расходится со схемой хаба: свойства без required стали обязательными при --properties-required-by-default
+  }
+>;
+
+type GeneratedPutDevicePolicyBody = HubBody<'/api/drive/devices/{id}/policy', 'put'>;
+
+export type DrivePolicySubscriptionInput = ItemOf<GeneratedPutDevicePolicyBody['subscriptions']>;
+
+export type PutDevicePolicyBody = Override<
+  Refine<
+    GeneratedPutDevicePolicyBody,
+    {
+      rules: DriveStorageRule[];
+    }
+  >,
+  {
+    /** Null follows the root rule; omitted by legacy callers that send only `rules`. */
+    rootFiles?: DriveStorageMode | null; // расходится со схемой хаба: свойства без required стали обязательными при --properties-required-by-default
+    /** Applied pointwise on the hub; included only when modifying subscriptions. */
+    subscriptions?: DrivePolicySubscriptionInput[]; // расходится со схемой хаба: свойства без required стали обязательными при --properties-required-by-default
   }
 >;
 
@@ -838,6 +887,11 @@ export const driveApi = {
     return request<DriveSafetyFoldersResponse>('/drive/safety/folders');
   },
 
+  /** Per-folder and per-album verified replica distribution across hub and devices. Rejects 404 on older hubs. */
+  getStorageMap(): Promise<DriveStorageMap> {
+    return request<DriveStorageMap>('/drive/storage-map');
+  },
+
   updateDevice(id: string, updates: HubBody<'/api/drive/devices/{id}', 'patch'>): Promise<DriveDevice> {
     return request<DriveDevice>(`/drive/devices/${encodeURIComponent(id)}`, {
       method: 'PATCH',
@@ -873,10 +927,11 @@ export const driveApi = {
     return request<DriveDevicePolicy>(`/drive/devices/${encodeURIComponent(id)}/policy`);
   },
 
-  setDevicePolicy(id: string, rules: DriveStorageRule[]): Promise<DriveDevicePolicy> {
+  setDevicePolicy(id: string, body: DriveStorageRule[] | PutDevicePolicyBody): Promise<DriveDevicePolicy> {
+    const payload: PutDevicePolicyBody = Array.isArray(body) ? { rules: body } : body;
     return request<DriveDevicePolicy>(`/drive/devices/${encodeURIComponent(id)}/policy`, {
       method: 'PUT',
-      body: JSON.stringify({ rules }),
+      body: JSON.stringify(payload),
     });
   },
 

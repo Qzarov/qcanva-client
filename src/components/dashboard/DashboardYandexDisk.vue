@@ -3,6 +3,7 @@
        the header, its subfolders, then the files as cards that tick, download
        and take the same actions as the files of a QCanva folder. -->
   <div
+    ref="yandexViewRoot"
     class="folder-manager-row yandex-disk-view"
     :class="{ 'yandex-drop-active': dropActive }"
     data-yandex-view
@@ -13,14 +14,15 @@
   >
     <input ref="fileInput" type="file" multiple hidden data-yandex-file-input @change="onFilesPicked" />
 
-    <div class="folder-manager-top">
+    <div class="folder-manager-top" :class="{ 'is-bare': actionsTo }">
       <div class="folder-manager-main">
+        <!-- On a computer the top bar has «Up»; on a phone this is the only way up on the screen. -->
         <button
-          v-if="path !== '/'"
+          v-if="path !== '/' && (isNarrow || !actionsTo)"
           type="button"
           class="folder-back-button"
-          :title="t('back')"
-          :aria-label="t('back')"
+          :title="t('navUp')"
+          :aria-label="t('navUp')"
           data-yandex-back
           @click.stop="emit('navigate', yandexParentPath(path))"
         ><ArrowLeft :size="16" aria-hidden="true" /></button>
@@ -29,49 +31,14 @@
           <span v-if="connected && loaded" class="folder-manager-count">{{ countLabel }}</span>
         </span>
       </div>
-      <template v-if="connected">
+      <!-- In the dashboard the folder's buttons live in the top bar. -->
+      <Teleport v-if="connected" :to="actionsTo || 'body'" :disabled="!actionsTo">
+      <div class="yandex-actions" :class="{ 'in-bar': actionsTo }">
         <DashboardViewToggle v-if="!hideViewToggle" class="folder-view-toggle" :mode="viewMode" @update:mode="emit('update:viewMode', $event)" />
-        <button
-          type="button"
-          class="btn-primary btn-sm yandex-upload-btn"
-          data-yandex-upload-btn
-          :title="t('driveUploadFiles')"
-          :aria-label="t('driveUpload')"
-          @click.stop="pickFiles"
-        >
-          <Upload :size="15" aria-hidden="true" />
-          <span>{{ t('driveUpload') }}</span>
-        </button>
-        <div class="folder-manager-menu folder-create-menu">
-          <button
-            type="button"
-            class="folder-manager-trigger folder-create-trigger"
-            data-yandex-add
-            :title="t('add')"
-            :aria-label="t('add')"
-            :aria-expanded="menu === 'add'"
-            @click.stop="toggleMenu('add')"
-          ><Plus :size="17" aria-hidden="true" /></button>
-          <Transition name="card-menu-pop">
-            <div v-if="menu === 'add'" class="mobile-action-popover" data-yandex-add-menu @click.stop>
-              <button type="button" class="card-menu-item yandex-menu-row" data-yandex-upload @click="pickFiles">
-                <Upload :size="15" aria-hidden="true" />
-                <span>{{ t('driveUploadFiles') }}</span>
-              </button>
-              <button type="button" class="card-menu-item yandex-menu-row" data-yandex-new-folder @click="createFolder">
-                <FolderPlus :size="15" aria-hidden="true" />
-                <span>{{ t('addFolder') }}</span>
-              </button>
-              <button type="button" class="card-menu-item yandex-menu-row" data-yandex-new-markdown @click="createMarkdown">
-                <FileText :size="15" aria-hidden="true" />
-                <span>{{ t('document') }}</span>
-              </button>
-            </div>
-          </Transition>
-        </div>
         <div class="folder-manager-menu yandex-account-menu">
           <button
             type="button"
+            ref="accountTrigger"
             class="yandex-account-trigger"
             data-yandex-account-trigger
             :title="accountName"
@@ -119,7 +86,8 @@
             </div>
           </Transition>
         </div>
-      </template>
+      </div>
+      </Teleport>
     </div>
 
     <div class="folder-manager-body">
@@ -159,22 +127,19 @@
             @drop-external-files="onTableDropExternalFiles"
           />
           <template v-else>
-          <div v-if="shownFolders.length" class="dash-grid subfolder-grid">
+          <div v-if="shownFolders.length" class="dash-grid q-tile-grid">
             <div
               v-for="folder in shownFolders"
               :key="folder.path"
               role="button"
               tabindex="0"
-              class="subfolder-card"
+              class="q-tile subfolder-card"
+              v-file-info="folderInfoOf(folder)"
               data-winter-snowdrift
               :draggable="!isCoarse"
               :data-yandex-subfolder="folder.path"
               :data-select-key="keyOf(folder)"
               :data-selected="effectiveSelectedKeys.includes(keyOf(folder)) || undefined"
-              @pointerdown="itemLp.onPointerDown($event, folder)"
-              @pointermove="itemLp.onPointerMove"
-              @pointerup="itemLp.cancel"
-              @pointercancel="itemLp.cancel"
               @click="onItemClick($event, folder)"
               @dblclick.stop="emit('navigate', folder.path)"
               @keydown.enter.self.prevent="emit('navigate', folder.path)"
@@ -183,10 +148,7 @@
               @drag="onItemDragMove"
               @dragend="onItemDragEnd"
             >
-              <span class="subfolder-card-icon" aria-hidden="true">▤</span>
-              <span class="subfolder-card-name">{{ folder.name }}</span>
-              <span v-if="dirCounts[folder.path] !== undefined" class="subfolder-card-count" data-yandex-subfolder-count>{{ dirCounts[folder.path] || t('emptyFolder') }}</span>
-              <span v-if="folder.modifiedAt" class="subfolder-card-date" data-folder-tile-date>{{ formatDateTime(folder.modifiedAt) }}</span>
+              <TileBody kind="folder" :name="folder.name" :cover-urls="dirCovers[folder.path]" :meta="folderMetaOf(folder)" />
               <button
                 v-if="effectiveSelectedKeys.length <= 1"
                 type="button"
@@ -194,12 +156,13 @@
                 :title="t('groupActions')"
                 :aria-label="t('groupActions')"
                 :data-yandex-subfolder-menu="folder.path"
+                @pointerdown.stop
                 @click.stop="openItemContextMenuFromButton($event, folder)"
               ><MoreHorizontal :size="16" aria-hidden="true" /></button>
             </div>
           </div>
           <div v-if="!shownFolders.length && !shownFiles.length && query" class="dash-empty" data-yandex-empty>{{ t('noFilterMatches') }}</div>
-          <div class="dash-grid">
+          <div class="dash-grid q-tile-grid">
             <button
               v-if="!items.length && !query"
               type="button"
@@ -213,7 +176,7 @@
             <article
               v-for="file in shownFiles"
               :key="file.path"
-              class="canvas-card folder-file-card"
+              class="q-tile canvas-card folder-file-card"
               data-winter-snowdrift
               :class="{ 'has-preview': formatPreviews || withPicture(file) || Boolean(previewOf(file)), 'is-markdown-doc': isMarkdown(file) }"
               role="button"
@@ -225,10 +188,6 @@
               :data-selected="effectiveSelectedKeys.includes(keyOf(file)) || undefined"
               v-file-info="infoOf(file)"
               :aria-label="`${isMarkdown(file) ? t('openDocument') : t('folderFileDownload')}: ${file.name}`"
-              @pointerdown="itemLp.onPointerDown($event, file)"
-              @pointermove="itemLp.onPointerMove"
-              @pointerup="itemLp.cancel"
-              @pointercancel="itemLp.cancel"
               @click="onItemClick($event, file)"
               @dblclick.stop="onFileDblClick($event, file)"
               @keydown.enter="onFileEnter($event, file)"
@@ -237,29 +196,34 @@
               @drag="onItemDragMove"
               @dragend="onItemDragEnd"
             >
-              <div class="card-title card-title-with-icon">
-                <span class="folder-file-kind" aria-hidden="true">
-                  <Video v-if="isVideo(file)" :size="16" />
-                  <ImageIcon v-else-if="isImage(file)" :size="16" />
-                  <ResourceIcon v-else-if="isMarkdown(file)" kind="text-document" :size="16" />
-                  <FileIcon v-else :size="16" />
-                </span>
-                <span class="card-title-text folder-file-name" :title="file.name">{{ displayFileName(file.name) }}</span>
-              </div>
-              <div class="card-meta folder-file-meta">
-                <!-- The type and when, on one line; the size is in the hover panel. -->
-                <span class="folder-file-ext">{{ getFileExtension(file.name) }}</span>
-                <span class="card-date" data-file-date>{{ isMedia(file) ? formatFileDateTime(file.modifiedAt, locale) : formatDate(file.modifiedAt) }}</span>
-              </div>
-              <!-- The square at the top right for every picture and video, as on QCanva's own files;
-                   the kind's icon until (or unless) Yandex has a preview. -->
-              <!-- Yandex's list says whether it has a preview: without one the drawn picture is short. -->
-              <span v-if="formatPreviews || withPicture(file) || previewOf(file)" class="folder-file-thumb" :class="{ 'is-empty': !previewOf(file), 'is-pictureless': !previewOf(file) }" aria-hidden="true">
-                <img v-if="previewOf(file)" :src="previewOf(file)!" alt="" loading="lazy" decoding="async" data-yandex-preview @error="brokenPreviews.add(file.path)" />
-                <FormatPreview v-else-if="formatPreviews && !withPicture(file)" :name="file.name" />
-                <FilePlaceholder v-else :name="file.name" :kind="isVideo(file) ? 'video' : isImage(file) ? 'picture' : 'file'" />
-                <span v-if="isVideo(file) && previewOf(file)" class="folder-file-play"><Play :size="14" aria-hidden="true" /></span>
-              </span>
+              <TileBody
+                :kind="isMarkdown(file) ? 'text-document' : 'file'"
+                :name="displayFileName(file.name)"
+                :preview="isMedia(file) ? previewOf(file) : null"
+                :video="isVideo(file)"
+                @preview-error="brokenPreviews.add(file.path)"
+              >
+                <template #page>
+                  <span v-if="previewOf(file)" class="resource-thumb resource-thumb-loaded">
+                    <img :src="previewOf(file)!" alt="" draggable="false" loading="lazy" decoding="async" data-tile-preview data-yandex-preview @error="brokenPreviews.add(file.path)" />
+                  </span>
+                  <FormatPreview v-else :name="file.name" />
+                </template>
+                <template #glyph>
+                  <FileTypeIcon :name="file.name" :size="26" />
+                </template>
+                <template #icon>
+                  <Video v-if="isVideo(file)" :size="15" />
+                  <ImageIcon v-else-if="isImage(file)" :size="15" />
+                  <FileTypeIcon v-else :name="file.name" />
+                </template>
+                <template #name>
+                  <span class="q-tile-text" :title="file.name">{{ displayFileName(file.name) }}</span>
+                </template>
+                <template #meta>
+                  <span data-file-date>{{ shortDate(file.modifiedAt, locale) }}</span>
+                </template>
+              </TileBody>
               <button
                 v-if="effectiveSelectedKeys.length <= 1"
                 type="button"
@@ -267,6 +231,7 @@
                 :title="t('groupActions')"
                 :aria-label="t('groupActions')"
                 :data-yandex-file-menu="file.path"
+                @pointerdown.stop
                 @click.stop="openItemContextMenuFromButton($event, file)"
               ><MoreHorizontal :size="16" aria-hidden="true" /></button>
             </article>
@@ -322,19 +287,16 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { isDesktop } from '../../desktop/bridge';
+import { watchOAuthWindow } from '../../desktop/oauthWindow';
 import {
   ArrowLeft,
   Cloud,
   ExternalLink,
-  File as FileIcon,
-  FileText,
-  FolderPlus,
   Image as ImageIcon,
   MoreHorizontal,
-  Play,
   Plus,
   Unlink,
-  Upload,
   Video,
 } from '@lucide/vue';
 import {
@@ -349,6 +311,7 @@ import {
   type YandexSort,
 } from '../../api/yandexDisk';
 import { explorerActions, getCreateOptionsForProvider } from '../../storage/explorerActions';
+import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { buildCloudPath } from '../../navigation/resourceUrls';
 import { getFileExtension } from '../../api/drive';
 import { spacesApi, type SpaceMembershipsResponse } from '../../api/spaces';
@@ -360,14 +323,16 @@ import { resolveAlbumsForItem } from '../../composables/useExplorerWorkspaceHelp
 import { prepareDeleteFeedback } from '../../composables/deleteFeedback';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
-import { isTouchInteraction, useTileLongPress, useTouchDevice } from '../../composables/useTouchDevice';
+import { isTouchInteraction, useTouchDevice } from '../../composables/useTouchDevice';
+import { useTouchDragSelect } from '../../composables/useTouchDragSelect';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import { invalidateYandexMediaLibrary } from '../../composables/useYandexMediaLibrary';
-import { vFileInfo } from '../../directives/fileInfo';
-import ResourceIcon from '../ResourceIcon.vue';
-import FilePlaceholder from './FilePlaceholder.vue';
+import { vFileInfo, type FileInfo } from '../../directives/fileInfo';
+import FileTypeIcon from './FileTypeIcon.vue';
 import FormatPreview from './FormatPreview.vue';
+import TileBody from './TileBody.vue';
 import { fileInfo, formatFileDateTime } from '../../dashboard/file-info';
+import { joinFacts, shortDate, objectsCount } from '../../dashboard/tile-meta';
 import { selectRange, toggleSelection } from '../../dashboard/selection';
 import DashboardViewToggle from './DashboardViewToggle.vue';
 import ExplorerTableView, { type ExplorerTableRow } from './ExplorerTableView.vue';
@@ -390,7 +355,10 @@ const props = withDefaults(defineProps<{
   hideViewToggle?: boolean;
   albumMemberships?: SpaceMembershipsResponse | null;
   suppressMultiselectContextMenu?: boolean;
+  /** The top bar's slot for this folder's buttons; without it they stay in the heading. */
+  actionsTo?: HTMLElement | null;
 }>(), {
+  actionsTo: null,
   viewMode: 'grid',
   albumMemberships: null,
   suppressMultiselectContextMenu: false,
@@ -424,6 +392,7 @@ const emit = defineEmits<{
 const isTableMode = computed(() => props.viewMode === 'table' || props.viewMode === 'list');
 
 const { t, locale } = useI18n();
+const isNarrow = useMediaQuery(LAYOUT.dashboardDrawer);
 const { status, load: loadStatus, noteError } = useYandexDisk();
 const { spaces, load: loadSpaces } = useSpaces();
 const layoutPrefs = useExplorerLayoutPrefs();
@@ -437,6 +406,7 @@ const loaded = ref(false);
 const loadingMore = ref(false);
 const error = ref('');
 const menu = ref('');
+const accountTrigger = ref<HTMLButtonElement | null>(null);
 const connecting = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
 const brokenPreviews = reactive(new Set<string>());
@@ -450,11 +420,17 @@ function commitSelection(next: string[]): void {
   emit('update:selectedKeys', unique);
 }
 
-const itemLp = useTileLongPress<YandexItem>({
-  onLongPress: (item) => {
-    const key = keyOf(item);
+const yandexViewRoot = ref<HTMLElement | null>(null);
+const itemLp = useTouchDragSelect(yandexViewRoot, {
+  itemSelector: '[data-select-key]',
+  getKey: (el) => el.dataset.selectKey ?? null,
+  getOrderedKeys: () => allSelectableKeys(),
+  getSelectedKeys: () => effectiveSelectedKeys.value,
+  setSelectedKeys: (keys) => commitSelection(keys),
+  excludeContainerSelector: '[data-explorer-table]',
+  bottomInsetPx: () => (effectiveSelectedKeys.value.length > 0 ? 124 : 72),
+  onAnchorSelect: (key) => {
     selectionAnchorKey.value = key;
-    commitSelection(toggleSelection(effectiveSelectedKeys.value, key));
   },
 });
 
@@ -658,10 +634,12 @@ function onTableDropExternalFiles(payload: { folderId: string; files: File[] }):
 
 /**
  * How many items each subfolder holds, as a dashboard folder tile shows: the
- * Disk's listing does not say, so each shown subfolder is asked for its total
- * (one item per request), a few at a time.
+ * Disk's listing does not say, so each shown subfolder is asked for its total,
+ * a few at a time. The same answer's first pictures make the tile's cover.
  */
 const dirCounts = reactive<Record<string, number>>({});
+const dirCovers = reactive<Record<string, string[]>>({});
+const DIR_PEEK = 12;
 const DIR_COUNT_CONCURRENCY = 4;
 let dirCountRun = 0;
 async function loadDirCounts(dirs: readonly YandexItem[]) {
@@ -670,8 +648,13 @@ async function loadDirCounts(dirs: readonly YandexItem[]) {
   const worker = async () => {
     for (let dir = queue.shift(); dir; dir = queue.shift()) {
       try {
-        const listing = await yandexDisk.list(dir.path, { limit: 1 });
-        if (run === dirCountRun) dirCounts[dir.path] = listing.total;
+        const listing = await yandexDisk.list(dir.path, { limit: DIR_PEEK });
+        if (run === dirCountRun) {
+          dirCounts[dir.path] = listing.total;
+          dirCovers[dir.path] = listing.items
+            .flatMap((item) => (item.type === 'file' ? yandexPreviewUrl(item) ?? [] : []))
+            .slice(0, 4);
+        }
       } catch {
         /* no count: the tile shows the name and date only */
       }
@@ -682,19 +665,20 @@ async function loadDirCounts(dirs: readonly YandexItem[]) {
 watch(shownFolders, (dirs) => { if (dirs.length) void loadDirCounts(dirs); });
 watch(shownFiles, (files) => emit('items', files), { immediate: true });
 
-const formatDate = (value?: string | null) => {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString(locale.value === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'short', year: 'numeric' });
+const folderMetaOf = (folder: YandexItem) => {
+  const count = dirCounts[folder.path];
+  return joinFacts(
+    count === undefined ? '' : count ? objectsCount(count, t, locale.value) : t('emptyFolder'),
+    shortDate(folder.modifiedAt, locale.value),
+  );
 };
-/** A folder tile's last change, in the dashboard folder tiles' format. */
-const formatDateTime = (value?: string | null) => {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString(locale.value === 'ru' ? 'ru-RU' : 'en-US', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-};
+const folderInfoOf = (folder: YandexItem): FileInfo => ({
+  title: folder.name,
+  rows: [
+    [t('fileInfoType'), t('driveFolder')],
+    [t('fileInfoModified'), formatFileDateTime(folder.modifiedAt, locale.value)],
+  ],
+});
 
 const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
 
@@ -717,6 +701,7 @@ async function load() {
   // Counts are read again with the listing: what was inside may have changed.
   dirCountRun += 1;
   for (const key of Object.keys(dirCounts)) delete dirCounts[key];
+  for (const key of Object.keys(dirCovers)) delete dirCovers[key];
   if (!connected.value) return;
   try {
     const listing = await yandexDisk.list(props.path, { sort: serverSort.value });
@@ -760,10 +745,34 @@ watch(() => [props.path, serverSort.value, connected.value] as const, () => { br
 watch(() => props.refreshKey, () => { void load(); });
 
 // ----- connecting
+let stopOAuthWatch: (() => void) | null = null;
+function onAppFocus(): void {
+  if (!isDesktop()) return;
+  // Only a sign-in that was started here is waited for: back from the browser, the connection may have
+  // been made there, so free the button and read the status again.
+  if (!stopOAuthWatch) return;
+  stopOAuthWatch();
+  stopOAuthWatch = null;
+  connecting.value = false;
+  void loadStatus(true);
+}
+
 async function connect() {
   connecting.value = true;
   try {
     const { url } = await yandexDisk.connectUrl('/dashboard?space=yandex');
+    if (isDesktop()) {
+      // In the app the page opens outside it, so the app must not navigate away; the button is freed
+      // when that window is closed or after two minutes; and the focus coming back to the app does the same.
+      stopOAuthWatch?.();
+      const win = window.open(url, '_blank');
+      stopOAuthWatch = watchOAuthWindow(win, () => {
+        stopOAuthWatch = null;
+        connecting.value = false;
+        void loadStatus(true);
+      });
+      return;
+    }
     window.location.assign(url);
   } catch (err) {
     connecting.value = false;
@@ -1047,7 +1056,7 @@ async function rename(item: YandexItem) {
   const rawName = await promptDialog({
     title: t('rename'),
     value: editableFileName(item.name, isFile),
-    confirmLabel: t('driveSave'),
+    confirmLabel: t('rename'),
     cancelLabel: t('cancel'),
   });
   if (!rawName) return;
@@ -1146,14 +1155,6 @@ async function createMarkdownAt(targetPath: string) {
   }
 }
 
-async function createFolder() {
-  await createFolderAt(props.path);
-}
-
-async function createMarkdown() {
-  await createMarkdownAt(props.path);
-}
-
 // ----- uploading: the dashboard's upload panel shows the progress
 const uploadTargetPath = ref<string | null>(null);
 function pickFilesAt(targetPath: string) {
@@ -1226,6 +1227,7 @@ function onWindowKeydown(event: KeyboardEvent) {
   }
   if (menu.value) {
     menu.value = '';
+    accountTrigger.value?.focus();
     event.preventDefault();
     return;
   }
@@ -1239,6 +1241,7 @@ function onWindowKeydown(event: KeyboardEvent) {
 onMounted(async () => {
   document.addEventListener('click', closeMenu);
   window.addEventListener('keydown', onWindowKeydown);
+  window.addEventListener('focus', onAppFocus);
   void loadSpaces();
   await loadStatus();
   void load();
@@ -1247,61 +1250,82 @@ onBeforeUnmount(() => {
   loadId += 1;
   document.removeEventListener('click', closeMenu);
   window.removeEventListener('keydown', onWindowKeydown);
+  window.removeEventListener('focus', onAppFocus);
+  stopOAuthWatch?.();
+  stopOAuthWatch = null;
 });
 
 defineExpose({ reload, pickFiles, items });
 </script>
 
 <style scoped>
-.yandex-upload-btn {
-  display: inline-flex;
+/* Without buttons the heading keeps their room, so the tiles do not crowd it. */
+.folder-manager-top.is-bare:not(#_) { min-height: 40px; padding-block: 4px; }
+/* In the heading the buttons line up at its far end; in the top bar the bar lays them out. */
+.yandex-actions {
+  display: flex;
   align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  white-space: nowrap;
+  flex: none;
+  gap: 16px;
 }
-.subfolder-card {
-  position: relative;
-  padding-right: 36px;
+.yandex-actions.in-bar { display: contents; }
+.in-bar .yandex-account-menu { position: relative; }
+.in-bar .yandex-account-trigger {
+  height: var(--tb-h, 36px);
+  max-width: 220px;
+  transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms ease;
 }
-.subfolder-card-menu {
-  top: 8px;
-  right: 6px;
+.in-bar .yandex-account-trigger:active { transform: scale(0.97); }
+@media (prefers-reduced-motion: reduce) {
+  .in-bar .yandex-account-trigger { transition: none; }
+}
+/* From the bar a menu drops down from its button, on a phone too. */
+.in-bar .mobile-action-popover:not(#_) {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  bottom: auto;
+  left: auto;
+  width: max-content;
+  min-width: 228px;
+  max-width: min(300px, calc(100vw - 16px));
+  max-height: calc(100dvh - 90px);
+  transform-origin: top right;
+  border-radius: 18px;
+  /* Inside the bar there is nothing to blur behind: the menu is solid. */
+  background: var(--ui-surface-solid);
+}
+.in-bar .mobile-action-popover .card-menu-item { min-height: 40px; font-family: inherit; }
+/* A phone: the account is a bubble of its own in the middle of the bar, avatar and name. */
+@media (max-width: 768px) {
+  .in-bar .yandex-account-menu { position: static; display: flex; justify-content: center; min-width: 0; max-width: 100%; }
+  .in-bar .yandex-account-trigger {
+    min-width: 0;
+    max-width: 100%;
+    height: 44px;
+    gap: 8px;
+    padding: 0 14px 0 6px;
+    border: 0;
+    background: var(--ui-glass-tint), var(--ui-glass-btn-bg);
+    box-shadow: inset 0 0 0 1px var(--ui-glass-border);
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  .in-bar .yandex-account-chip-avatar { width: 32px; height: 32px; font-size: 13px; }
+  /* The bubble is narrower than its menu: the menu hangs under the middle of the screen. */
+  .in-bar .mobile-action-popover:not(#_) {
+    top: calc(100% + 2px);
+    right: auto;
+    left: 50%;
+    width: min(300px, calc(100vw - 16px));
+    max-width: none;
+    margin-left: calc(min(300px, 100vw - 16px) / -2);
+    transform-origin: top center;
+  }
 }
 @media (hover: hover) and (pointer: fine) {
   .subfolder-card:not(:hover):not(:focus-within) .subfolder-card-menu {
     opacity: 0;
-  }
-}
-@media (max-width: 720px), (pointer: coarse) {
-  .subfolder-card {
-    padding-right: 44px;
-    -webkit-touch-callout: none;
-    user-select: none;
-  }
-  .subfolder-card-menu {
-    opacity: 1;
-    width: 44px;
-    height: 44px;
-    top: 2px;
-    right: 2px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .folder-file-card {
-    -webkit-touch-callout: none;
-    user-select: none;
-  }
-  .folder-file-card .card-manage {
-    opacity: 1;
-    width: 44px;
-    height: 44px;
-    top: 2px;
-    right: 2px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
 }
 .yandex-menu-row {
@@ -1350,12 +1374,15 @@ defineExpose({ reload, pickFiles, items });
   white-space: nowrap;
   min-width: 0;
 }
-@media (max-width: 640px) {
-  .yandex-account-chip-name {
-    display: none;
+@media (max-width: 768px), (pointer: coarse) {
+  .subfolder-card,
+  .canvas-card {
+    -webkit-touch-callout: none;
+    user-select: none;
   }
-  .yandex-account-trigger {
-    padding: 0 4px;
+  .subfolder-card-menu,
+  .canvas-card .card-manage {
+    opacity: 1;
   }
 }
 </style>

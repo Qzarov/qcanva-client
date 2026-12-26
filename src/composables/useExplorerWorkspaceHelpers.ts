@@ -43,7 +43,7 @@ function folderChain(folderId: string, folders: readonly ExplorerPathFolder[]): 
  * - `Q Space/home/Поездки/Грузия`
  * - `Q Space/shared`
  * - `Clouds/Yandex Disk/Docs`
- * - `Альбомы/Семья`
+ * - `Spaces/Семья`
  */
 export function buildExplorerPath(
   section: DashboardSection,
@@ -52,7 +52,7 @@ export function buildExplorerPath(
   const qSpaceLabel = ctx.t('qSpace') || 'Q Space';
   const cloudsLabel = ctx.t('explorerClouds') || 'Clouds';
   const yandexLabel = 'Yandex Disk';
-  const albumsLabel = ctx.t('spaces') || 'Альбомы';
+  const albumsLabel = ctx.t('spaces') || 'Spaces';
 
   if (section.kind === 'folder') {
     const chain = folderChain(section.folderId, ctx.folders);
@@ -113,15 +113,6 @@ export function buildExplorerPath(
     return { segments, editablePath: `${qSpaceLabel}/shared` };
   }
 
-  if (section.kind === 'my-links') {
-    const myLinksLabel = ctx.t('myLinks') || 'Мои ссылки';
-    const segments: ExplorerPathSegment[] = [
-      { id: 'root:qspace', label: qSpaceLabel, icon: 'qspace' },
-      { id: 'root:my-links', label: myLinksLabel, icon: 'shared', current: true },
-    ];
-    return { segments, editablePath: `${qSpaceLabel}/${myLinksLabel}` };
-  }
-
   if (section.kind === 'public') {
     const segments: ExplorerPathSegment[] = [
       { id: 'root:qspace', label: qSpaceLabel, icon: 'qspace' },
@@ -157,7 +148,7 @@ export function buildExplorerPath(
 
 /**
  * Resolves a manually typed path from the editable path bar (e.g. `Q Space/home/Поездки`,
- * `Clouds/Yandex Disk/Docs`, `Альбомы/Семья`) into a `DashboardSection` or `null`.
+ * `Clouds/Yandex Disk/Docs`, `Spaces/Семья`) into a `DashboardSection` or `null`.
  */
 export function resolveExplorerPath(
   rawPath: string,
@@ -189,7 +180,7 @@ export function resolveExplorerPath(
     return null;
   }
 
-  // Альбомы / Albums / Spaces
+  // Spaces / legacy Albums (RU+EN)
   if (first === 'альбомы' || first === 'albums' || first === 'spaces' || first === 'пространства') {
     if (parts.length === 1) return { kind: 'spaces' };
     const targetName = parts.slice(1).join('/').toLocaleLowerCase();

@@ -7,6 +7,7 @@ import { isPublicSectionEnabled } from '../navigation/publicSectionFlag';
 import { translateLegacyDashboardQuery } from '../navigation/resourceUrls';
 import { tabsEnabled } from '../tabs/flag';
 import { ensureTabsFor, showTab } from '../tabs/registry';
+import { readAppBack } from '../navigation/appBack';
 
 captureCallback();
 
@@ -116,14 +117,17 @@ const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
-      path: '/albums',
-      name: 'albums',
+      path: '/spaces',
+      name: 'spaces',
+      // `/albums` is the legacy spelling: same screen, the address stays as typed.
+      alias: '/albums',
       component: dashboardView,
       meta: { requiresAuth: true },
     },
     {
-      path: '/albums/:albumKey/:pathMatch(.*)*',
-      name: 'albums-path',
+      path: '/spaces/:albumKey/:pathMatch(.*)*',
+      name: 'spaces-path',
+      alias: '/albums/:albumKey/:pathMatch(.*)*',
       component: dashboardView,
       meta: { requiresAuth: true },
     },
@@ -139,15 +143,21 @@ const router = createRouter({
       component: dashboardView,
       meta: { requiresAuth: true },
     },
+    // «Мои ссылки» is folded into Spaces: the link filter is pre-selected.
     {
       path: '/my-links',
       name: 'my-links',
-      component: dashboardView,
-      meta: { requiresAuth: true },
+      redirect: { path: '/spaces', query: { access: 'link' } },
     },
     {
       path: '/media',
       name: 'media',
+      component: dashboardView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/media/spaces/:albumKey',
+      name: 'media-space',
       component: dashboardView,
       meta: { requiresAuth: true },
     },
@@ -288,6 +298,7 @@ router.beforeEach((to) => {
 router.afterEach((to, _from, failure) => {
   if (failure) return;
   document.title = 'QCanva';
+  readAppBack();
   if (!tabsEnabled()) return;
   // Tab mode: the list of open tabs is per user and survives a restart; a
   // sign-in as someone else switches to their list.

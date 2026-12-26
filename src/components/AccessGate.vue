@@ -127,7 +127,7 @@ export default defineComponent({
 });
 </script>
 
-<style scoped>
+<style>
 .access-gate-select {
   color-scheme: dark;
   background-color: var(--ui-surface-solid, #1e2024);
@@ -135,7 +135,7 @@ export default defineComponent({
   border: 1px solid var(--ui-modal-border, var(--ui-border));
 }
 
-:global(:root[data-theme='light']) .access-gate-select {
+:root[data-theme='light'] .access-gate-select {
   color-scheme: light;
   background-color: var(--ui-surface-solid, #ffffff);
   color: var(--ui-text, #172019);
@@ -147,8 +147,8 @@ export default defineComponent({
   color: var(--ui-text, #f1f5f9);
 }
 
-:global(:root[data-theme='light']) .access-gate-select option,
-:global(:root[data-theme='light']) .access-gate-select optgroup {
+:root[data-theme='light'] .access-gate-select option,
+:root[data-theme='light'] .access-gate-select optgroup {
   background-color: var(--ui-surface-solid, #ffffff);
   color: var(--ui-text, #172019);
 }

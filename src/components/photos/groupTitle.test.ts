@@ -88,7 +88,11 @@ describe('groupTitle', () => {
 
   it('album and size buckets', () => {
     expect(groupTitle('album', { key: 'a1', album: { name: 'Лето' } }, 'month', 'ru').title).toBe('Лето');
-    expect(groupTitle('album', { key: 'none' }, 'month', 'ru').title).toBe('Без альбома');
+    expect(groupTitle('album', { key: 'none' }, 'month', 'ru').title).toBe('Вне Space');
+    expect(groupTitle('album', { key: 'none', album: { name: '' } }, 'month', 'ru').title).toBe('Вне Space');
+    expect(groupTitle('album', { key: 'none', album: { name: '   ' } }, 'month', 'en').title).toBe('Outside Spaces');
+    expect(groupTitle('folder', { key: 'root', folder: { name: '', path: [] } }, 'month', 'ru').title).toBe('Корень диска');
+    expect(groupTitle('folder', { key: 'root', folder: { name: ' ', path: [''] } }, 'month', 'en').title).toBe('Disk root');
     expect(groupTitle('size', { key: 'gt50' }, 'month', 'ru').title).toBe('Больше 50 МБ');
     expect(groupTitle('size', { key: '10to50' }, 'month', 'ru').title).toBe('10–50 МБ');
     expect(groupTitle('size', { key: '3to10' }, 'month', 'ru').title).toBe('3–10 МБ');
@@ -116,5 +120,14 @@ describe('groupTitle', () => {
     expect(formatDuration(42)).toBe('0:42');
     expect(formatDuration(3723)).toBe('1:02:03');
     expect(formatDuration(null)).toBe('');
+  });
+});
+
+describe('groupTitle · owner', () => {
+  it('calls the viewer «Вы», others by name, and groups an item by its owner', () => {
+    expect(groupTitle('owner', { key: 'me', owner: { name: '', me: true } }, 'month', 'ru').title).toBe('Вы');
+    expect(groupTitle('owner', { key: 'u2', owner: { name: 'Аня', me: false } }, 'month', 'ru').title).toBe('Аня');
+    const theirs = { owner: { key: 'u2', name: 'Аня', me: false } } as unknown as FeedItem;
+    expect(groupKeysForItem(theirs, 'owner', 'month')).toEqual(['u2']);
   });
 });

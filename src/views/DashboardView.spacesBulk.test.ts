@@ -269,8 +269,8 @@ describe('DashboardView Spaces multi-selection and bulk move', () => {
 
     // Single 46px Headroom header (no duplicate .folder-manager-top inside DashboardSpace, no ⋯ menu)
     expect(wrapper.find('.folder-manager-top').exists()).toBe(false);
-    expect(wrapper.find('[data-headroom-space-members]').exists()).toBe(true);
-    expect(wrapper.get('[data-headroom-space-members]').text().trim()).toBe('Участников: 2');
+    expect(wrapper.find('[data-headroom-space-members]').exists()).toBe(false);
+    expect(wrapper.get('[data-space-info-members-count]').text()).toContain('2');
     expect(wrapper.find('[data-headroom-space-share]').exists()).toBe(false);
     expect(wrapper.find('[data-headroom-space-menu]').exists()).toBe(false);
     expect(wrapper.find('[data-select-box]').exists()).toBe(false);
@@ -278,26 +278,27 @@ describe('DashboardView Spaces multi-selection and bulk move', () => {
     await wrapper.get('[data-space-item="q:text-document:doc-1"]').trigger('click', { ctrlKey: true });
     await nextTick();
     expect(wrapper.find('[data-selection-bar]').exists()).toBe(false);
-    expect(wrapper.get('[data-explorer-sel-badge]').text()).toContain('1');
+    expect(wrapper.find('[data-explorer-sel-badge]').exists()).toBe(false);
+    expect((wrapper.vm as any).selectedKeys).toHaveLength(1);
     expect(wrapper.get('[data-space-item="q:text-document:doc-1"]').attributes('data-selected')).toBe('true');
 
     // Shift-click third card selects range 0..2
     await wrapper.get('[data-space-item="q:file:f-1"]').trigger('click', { shiftKey: true });
     await nextTick();
-    expect(wrapper.get('[data-explorer-sel-badge]').text()).toContain('3');
+    expect((wrapper.vm as any).selectedKeys).toHaveLength(3);
     expect((wrapper.vm as any).selectedSize).toBe(2048);
 
     // Select all picks remaining cards on screen (5 total)
     (wrapper.vm as any).selectAllOnScreen();
     await nextTick();
     await nextTick();
-    expect(wrapper.get('[data-explorer-sel-badge]').text()).toContain('5');
+    expect((wrapper.vm as any).selectedKeys).toHaveLength(5);
     expect((wrapper.vm as any).allOnScreenSelected).toBe(true);
 
     // Escape clears selection
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await nextTick();
-    expect(wrapper.find('[data-explorer-sel-badge]').exists()).toBe(false);
+    expect((wrapper.vm as any).selectedKeys).toHaveLength(0);
     expect(wrapper.findAll('[data-selected]').length).toBe(0);
   });
 
@@ -373,7 +374,8 @@ describe('DashboardView Spaces multi-selection and bulk move', () => {
     await ownerWrapper.get('[data-space-item="y:src-y:/Photos/sea.jpg"]').trigger('click', { ctrlKey: true });
     await nextTick();
 
-    expect(ownerWrapper.find('[data-explorer-sel-badge]').exists()).toBe(true);
+    expect(ownerWrapper.find('[data-explorer-sel-badge]').exists()).toBe(false);
+    expect((ownerWrapper.vm as any).selectedKeys).toHaveLength(2);
     expect((ownerWrapper.vm as any).canBulkMove).toBe(false);
     expect((ownerWrapper.vm as any).bulkDeleteCount).toBe(0);
 
@@ -381,7 +383,8 @@ describe('DashboardView Spaces multi-selection and bulk move', () => {
     await viewerWrapper.get('[data-space-item="q:text-document:doc-1"]').trigger('click', { ctrlKey: true });
     await nextTick();
 
-    expect(viewerWrapper.find('[data-explorer-sel-badge]').exists()).toBe(true);
+    expect(viewerWrapper.find('[data-explorer-sel-badge]').exists()).toBe(false);
+    expect((viewerWrapper.vm as any).selectedKeys).toHaveLength(1);
     expect((viewerWrapper.vm as any).canBulkMove).toBe(false);
     expect((viewerWrapper.vm as any).bulkDeleteCount).toBe(0);
   });

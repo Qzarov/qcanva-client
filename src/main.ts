@@ -4,10 +4,14 @@ import { Capacitor } from '@capacitor/core'
 import App from './App.vue'
 import router from './router'
 import { nativeStartRedirect } from './router/nativeStart'
+import { isDesktop } from './desktop/bridge'
+import { desktopStartRedirect } from './desktop/startRedirect'
 import { isAuthenticated } from './api/client'
 import './style.css'
+import './styles/z-layers.css'
 import './styles/popup-dialogs.css'
 import './styles/popup-menus.css'
+import './styles/top-layer-guard.css'
 import { applyInitialLocale, useI18n } from './composables/useI18n'
 import { confirmDialog } from './composables/appDialog'
 import { runBackHandlers } from './composables/useBackHandler'
@@ -26,6 +30,9 @@ const app = createApp(App)
 if (Capacitor.isNativePlatform()) {
   router.beforeEach((to) => nativeStartRedirect(to, isAuthenticated()))
 }
+if (isDesktop()) {
+  router.beforeEach((to) => desktopStartRedirect(to, isAuthenticated()))
+}
 app.use(router)
 app.mount('#app')
 
@@ -33,13 +40,24 @@ app.mount('#app')
 // finish only the remaining frames of its entrance on a warm cache.
 const startup = document.getElementById('q-startup')
 if (startup) {
+  // Drawing the first screen holds the main thread, and the blades bend on it: they would freeze and
+  // then jump. Just before, the mark closes into the plain logo, which turns and fades on the compositor.
+  const stopSettling = router.beforeResolve(async () => {
+    stopSettling()
+    if (!startup.isConnected) return
+    startup.classList.add('is-settling')
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      window.setTimeout(resolve, 60) // A hidden tab has no frames.
+    })
+  })
   void router.isReady().then(async () => {
     await nextTick()
     if (!startup.isConnected) return // ResourceLoader took over the same animation.
     const entrance = startup.querySelector('.startup-word')?.getAnimations?.()[0]
     await entrance?.finished?.catch(() => {}) // Motion preference changed mid-animation.
     startup.classList.add('is-ready')
-    window.setTimeout(() => startup.remove(), 200)
+    window.setTimeout(() => startup.remove(), 420)
   }, () => startup.remove())
 }
 

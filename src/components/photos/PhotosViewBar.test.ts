@@ -91,11 +91,11 @@ describe('PhotosViewBar', () => {
     await openMenu(w);
     const rowKeys = () => w.findAll('[data-testid^="sort-key-"]').map((b) => b.attributes('data-testid'));
     // All unchecked initially in default order
-    expect(rowKeys()).toEqual(['sort-key-date', 'sort-key-folder', 'sort-key-album', 'sort-key-size']);
+    expect(rowKeys()).toEqual(['sort-key-date', 'sort-key-folder', 'sort-key-album', 'sort-key-size', 'sort-key-owner']);
 
     await w.get('[data-testid="sort-key-size"]').trigger('click');
     expect(sortKeys(view)).toEqual(['size']);
-    expect(rowKeys()).toEqual(['sort-key-size', 'sort-key-date', 'sort-key-folder', 'sort-key-album']);
+    expect(rowKeys()).toEqual(['sort-key-size', 'sort-key-date', 'sort-key-folder', 'sort-key-album', 'sort-key-owner']);
     expect(w.get('[data-testid="sort-key-size"]').attributes('aria-pressed')).toBe('true');
     expect(w.get('[data-testid="sort-key-size"] .pvb-ord-badge').text()).toBe('1');
     expect(view.state.value.captions).toContain('size');
@@ -294,8 +294,8 @@ describe('PhotosViewBar', () => {
     const media = css.match(/@media \(max-width: 480px\) \{([\s\S]*)\n\}/);
     expect(media).not.toBeNull();
     const phone = media![1];
-    expect(phone).toMatch(/\.pvb-pop \{[^}]*position: fixed;[^}]*left: 8px;[^}]*right: 8px;/);
-    expect(phone).toMatch(/\.pvb-pop \{[^}]*top: var\(--pvb-pop-top/);
+    expect(phone).toMatch(/\.pvb-pop(?::not\(\.is-sheet\))? \{[^}]*position: fixed;[^}]*left: 8px;[^}]*right: 8px;/);
+    expect(phone).toMatch(/\.pvb-pop(?::not\(\.is-sheet\))? \{[^}]*top: var\(--pvb-pop-top/);
     expect(phone).toMatch(/\.pvb-st \{[^}]*min-width: 0;[^}]*width: 100%/);
     const desktop = css.slice(0, css.indexOf('@media'));
     expect(desktop).toMatch(/\.pvb-pop \{[^}]*max-width: calc\(100vw - 16px\)/);

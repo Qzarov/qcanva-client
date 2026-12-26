@@ -179,9 +179,8 @@ describe('DashboardSidebar UX v2 chrome (no ActivityBar)', () => {
     expect(homeBtn.classes()).toContain('active');
     expect(homeBtn.get('.sb-home-badge').text()).toBe('3');
 
-    // .tree-alb-add-btn in Альбомы header emits create-space
-    await wrapper.get('[data-tree-add-album-btn].tree-alb-add-btn').trigger('click');
-    expect(wrapper.emitted('create-space')).toHaveLength(1);
+    // No «+» on the Spaces row: a Space is made from the published page
+    expect(wrapper.find('[data-tree-add-album-btn]').exists()).toBe(false);
 
     // Корзина row at bottom of tree emits select({ kind: 'trash' })
     const trashRow = wrapper.get('[data-sidebar-trash-btn]');
@@ -245,8 +244,9 @@ describe('ExplorerInlineSearch', () => {
     await input.trigger('focus');
     await flushPromises();
 
-    // Clean scope pill without "в: " prefix; empty focus does NOT open results popup
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Поездки');
+    // Variant A: contextual placeholder without inline scope pill; empty focus does NOT open results popup
+    expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(input.attributes('placeholder')).toBe('Поиск в «Поездки»…');
     expect(wrapper.find('[data-s2-clear]').exists()).toBe(false);
     expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
 
@@ -342,7 +342,7 @@ describe('ExplorerHeadroomBar & ExplorerMobileTabBar', () => {
 
       const input = wrapper.get('[data-s2-input]');
       expect(input.attributes('placeholder')).toBe('Поиск в Поездки…');
-      expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Поездки');
+      expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
       expect(wrapper.find('[data-s2-clear]').exists()).toBe(false);
 
       // Single-key typing does not bubble to window shortcuts
@@ -457,8 +457,21 @@ describe('DashboardSidebar unified tree, accordion, spring-loaded DnD, resize sa
     expect(fileKeys).toEqual(['f-alpha/text-document:d1', 'f-alpha/canvas:c2']);
   });
 
-  it('auto-collapses unrelated Q Space & Clouds branches on navigation and supports collapse-to-focus', async () => {
+  it('auto-collapses unrelated Q Space & Clouds branches on navigation and cleans up top-row chrome with SVG brand logo', async () => {
     const wrapper = mountUnified({ activeSection: { kind: 'folder', folderId: 'f-alpha' } });
+
+    // Removed cluttered header buttons (#10a,b,c)
+    expect(wrapper.find('[data-sidebar-new-folder]').exists()).toBe(false);
+    expect(wrapper.find('[data-sidebar-reveal-current]').exists()).toBe(false);
+    expect(wrapper.find('[data-sidebar-collapse-focus]').exists()).toBe(false);
+
+    // Single snow-capped Q Space SVG brand logo without plain text "Q" duplication (#10d)
+    const brandBtn = wrapper.get('[data-sidebar-brand-home]');
+    expect(brandBtn.text().trim()).toBe('');
+    expect(brandBtn.find('svg.sb-brand-logo').exists()).toBe(true);
+    expect(brandBtn.find('svg.sidebar-sprig').exists()).toBe(true);
+    expect(brandBtn.attributes('aria-label')).toBe('Q Space');
+    expect(wrapper.find('[data-sidebar-title]').exists()).toBe(false);
 
     // Expand Yandex root
     await wrapper.get('[data-yandex-toggle="/"]').trigger('click');
@@ -470,15 +483,9 @@ describe('DashboardSidebar unified tree, accordion, spring-loaded DnD, resize sa
     await nextTick();
     expect(wrapper.emitted('toggle-folder')?.some(([id]) => id === 'f-alpha')).toBe(true);
     expect(wrapper.find('[data-yandex-folder="/Photos"]').exists()).toBe(false);
-
-    // Collapse to focus keeps active ancestor chain expanded
-    await wrapper.setProps({ activeSection: { kind: 'folder', folderId: 'f-alpha-sub' } });
-    await wrapper.get('[data-sidebar-collapse-focus]').trigger('click');
-    expect(wrapper.find('[data-dashboard-folder="f-alpha"]').exists()).toBe(true);
-    expect(wrapper.find('[data-dashboard-folder="f-alpha-sub"]').exists()).toBe(true);
   });
 
-  it('expands Albums lazily via spacesApi.get, emits share-space, and accepts Group DnD drop on Album', async () => {
+  it('expands Albums lazily via spacesApi.get, has no share button, and accepts Group DnD drop on Album', async () => {
     const wrapper = mountUnified();
 
     await wrapper.get('[data-album-toggle="alb-1"]').trigger('click');
@@ -486,8 +493,7 @@ describe('DashboardSidebar unified tree, accordion, spring-loaded DnD, resize sa
     expect(spacesApi.get).toHaveBeenCalledWith('alb-1');
     expect(wrapper.find('[data-tree-key="album:alb-1:src:src-1"]').text()).toContain('Trips');
 
-    await wrapper.get('[data-share-space="alb-1"]').trigger('click');
-    expect(wrapper.emitted('share-space')?.[0]).toEqual(['alb-1']);
+    expect(wrapper.find('[data-share-space="alb-1"]').exists()).toBe(false);
 
     // Multi-select two folders and drag-drop onto album
     await wrapper.get('[data-dashboard-folder="f-alpha"]').trigger('click');

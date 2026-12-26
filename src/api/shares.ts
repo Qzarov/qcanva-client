@@ -1,4 +1,5 @@
 import { API_BASE, getAccessToken, request } from './client';
+import type { ShareViewerState } from './sharedMounts';
 
 export const MAX_PUBLIC_TEXT_BYTES = 2 * 1024 * 1024;
 
@@ -36,14 +37,18 @@ export type ShareLinkDto = {
 export type ShareGrantItemDto = {
   id: string;
   userId: string;
-  email: string;
-  name: string | null;
+  email?: string | null;
+  name?: string | null;
+  handle?: string | null;
+  telegramUsername?: string | null;
   role: ShareGrantRole;
   createdAt?: string;
 };
 
 export type ShareCapabilitiesDto = {
   canEditLink: boolean;
+  /** `false` for a regular Space: only accounts open it. */
+  canPublicLink?: boolean;
   canListInPublic: boolean;
   canCustomSlug: boolean;
   canNativeYandex: boolean;
@@ -83,7 +88,8 @@ export type AddShareGrantBody = {
   targetType: ShareTargetType;
   targetId?: string;
   path?: string;
-  email: string;
+  email?: string;
+  identifier?: string;
   role: ShareGrantRole;
 };
 
@@ -187,6 +193,8 @@ export type PublicShareUnlockedResponse = {
   expiresAt: string | null;
   authRequired: boolean;
   downloadUrl: string;
+  /** Whose it is: the name only. */
+  owner?: { name: string | null };
   file?: PublicShareItemDto | null;
   resource?: {
     id: string;
@@ -200,6 +208,8 @@ export type PublicShareUnlockedResponse = {
   breadcrumbs?: PublicShareBreadcrumb[];
   folders?: PublicShareItemDto[];
   items?: PublicShareItemDto[];
+  /** Signed-in viewer's own saved state (`T-041`, only with shared mounts on the hub). */
+  viewerState?: ShareViewerState;
 };
 
 export type PublicShareResponseDto = PublicShareLockedResponse | PublicShareUnlockedResponse;

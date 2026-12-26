@@ -381,7 +381,9 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
   it('B-009 + B-024: scrolling .pf-scroller hides .dp-top while .pf.headroom-hidden .pf-stick docks flush at top: 0 and .dp-float-sort glides in lockstep to top: 7px on top of the curtain; scrolling up reveals both', async () => {
     const stickCssMatch = photosFeedSource.match(/\.pf\.headroom-hidden\s+\.pf-stick\s*\{([^}]*)\}/);
     expect(stickCssMatch).not.toBeNull();
-    expect(stickCssMatch![1]).toContain('top: 0;');
+    expect(stickCssMatch![1]).toContain('transform: translateY(calc(var(--dp-hidden-top, 0px) - var(--dp-top-h, 50px)));');
+    // The bar stays solid while it leaves: faded, it would leave the curtain hanging in the air.
+    expect(drivePhotosSource).toMatch(/\.dp-top\.is-hidden\s*\{[^}]*opacity 0s linear 0\.22s;/);
 
     const manyItems = Array.from({ length: 24 }, (_, idx) => mkItem(idx + 1));
     summaryMock.mockResolvedValue({
@@ -432,13 +434,14 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect(feed.classes()).not.toContain('headroom-hidden');
   });
 
-  it('B-011: filter button in DrivePhotos opens teleported [data-s2-popover], shows scope pill and unified tags without #, and clicking tag runs photosApi.search', async () => {
+  it('B-011 (Variant A): filter button in DrivePhotos opens teleported [data-s2-popover] with real type counts, hides «Теги» at 0 real tags, uses contextual placeholders, and exposes inline scope switcher in album', async () => {
     const w = mountDrivePhotos();
     await settle();
 
-    const pill = w.get('[data-s2-scope-pill]');
-    expect(pill.text()).toContain('Медиатека');
-    expect(w.find('[data-s2-scope-clear]').exists()).toBe(true);
+    // Root Медиатека: no scope pill, calm placeholder, no popover open
+    expect(w.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(w.find('[data-s2-scope-clear]').exists()).toBe(false);
+    expect(w.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск по фото, тексту и смыслу…');
     expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
 
     await w.get('[data-testid="s2-filter-toggle"]').trigger('click');
@@ -447,29 +450,33 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     const pop = document.body.querySelector('[data-s2-popover]') as HTMLElement | null;
     expect(pop).not.toBeNull();
     expect(w.element.contains(pop!)).toBe(false);
+    // 0 real tags -> «Теги» section is hidden completely (no fake tags)
+    expect(pop!.querySelector('[data-testid="s2-tags-heading"]')).toBeNull();
+    expect(pop!.querySelector('[data-s2-type-chip="photo"] [data-s2-type-count]')?.textContent?.trim()).toBe('2');
 
-    const mlChips = Array.from(pop!.querySelectorAll<HTMLButtonElement>('[data-s2-ml-chip]'));
-    expect(mlChips.length).toBeGreaterThan(0);
-    for (const chip of mlChips) {
-      const text = chip.textContent?.trim() ?? '';
-      expect(text.length).toBeGreaterThan(0);
-      expect(text.includes('#')).toBe(false);
-    }
+    // Close popover
+    await w.get('[data-testid="s2-filter-toggle"]').trigger('click');
+    await nextTick();
 
-    mlChips[0]!.click();
-    await settle();
-    expect(searchMock).toHaveBeenCalledWith(mlChips[0]!.getAttribute('data-s2-ml-chip'), expect.any(Object));
-    expect(document.body.querySelector('[data-s2-popover]')).toBeNull();
-
-    // Active album scope pill
+    // Active album contextual placeholder & inline scope switcher during search
     await w.setProps({ externalAlbumId: 'alb-1' });
     await settle();
-    expect(w.get('[data-s2-scope-pill]').text()).toContain('Отпуск');
+    expect(w.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск в «Отпуск»…');
 
-    // Active folder scope pill
+    await w.get('[data-s2-input]').setValue('море');
+    await w.get('[data-s2-input]').trigger('keydown', { key: 'Enter' });
+    await settle();
+    const stripToggle = w.get('[data-testid="afs-scope-toggle"]');
+    expect(stripToggle.get('[data-s2-inline-scope="current"]').text()).toContain('В «Отпуск»');
+    expect(stripToggle.get('[data-s2-inline-scope="global"]').text()).toContain('Медиатека');
+    await stripToggle.get('[data-s2-inline-scope="global"]').trigger('click');
+    await settle();
+    expect(w.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск по фото, тексту и смыслу…');
+
+    // Active folder contextual placeholder resets scope back to current
     await w.setProps({ externalAlbumId: null, externalFolderId: 'fold-1' });
     await settle();
-    expect(w.get('[data-s2-scope-pill]').text()).toContain('Алтай');
+    expect(w.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск в «Алтай»…');
   });
 
   it('Items #1 & #3a: DrivePhotos sidebar expand button and GallerySidebar + album button', async () => {
@@ -494,7 +501,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
 
     const albumHead = sidebar
       .findAll('.gs-section-head')
-      .find((el) => el.text().includes('Альбомы'));
+      .find((el) => /^Spaces$/.test(el.text()));
     expect(albumHead).toBeDefined();
     const addBtn = albumHead!.get('[data-tree-add-album-btn]');
     await addBtn.trigger('click');
@@ -610,7 +617,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
   it('390x844 mobile Media topbar: prevents dp-top-left/dp-top-center overlap and keeps search on left (.dp-top-left)', async () => {
     expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-top-left\s*\{[^}]*flex:\s*0\s+0\s+auto;/);
     expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-top-center\s*\{[^}]*position:\s*static;[^}]*transform:\s*none;[^}]*margin:\s*0\s+auto;/);
-    expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-seg-btn\s*\{[^}]*height:\s*26px;[^}]*padding:\s*0\s+7px;[^}]*font-size:\s*11\.5px;/);
+    expect(drivePhotosSource).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.dp-seg-btn\s*\{[^}]*height:\s*44px;[^}]*min-height:\s*44px;[^}]*min-width:\s*44px;[^}]*padding:\s*0\s+6px;[^}]*border-radius:\s*999px;[^}]*font-size:\s*11\.5px;/);
 
     const w = mountDrivePhotos({ showSidebarExpand: true });
     await settle();
@@ -892,17 +899,18 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     const w = mountDrivePhotos();
     await settle();
 
-    // Multi-select f1 and f2
+    // Multi-select f1 and f2 (FloatingMultiselectBar shows count; redundant topbar selection-badge removed #12)
     await w.get('[data-file-id="f1"]').trigger('click');
     await w.get('[data-file-id="f2"]').trigger('click', { ctrlKey: true });
     await nextTick();
-    expect(w.find('[data-testid="selection-badge"]').exists()).toBe(true);
+    expect(w.find('[data-testid="selection-badge"]').exists()).toBe(false);
+    expect(w.find('[data-testid="gallery-multiselect-bar"]').exists()).toBe(true);
     expect(w.get('[data-file-id="f2"]').classes()).toContain('is-current');
 
     // Escape clears both selected and focusedId
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     await nextTick();
-    expect(w.find('[data-testid="selection-badge"]').exists()).toBe(false);
+    expect(w.find('[data-testid="gallery-multiselect-bar"]').exists()).toBe(false);
     expect(w.get('[data-file-id="f2"]').classes()).not.toContain('is-current');
 
     // Search with open filter popover: 1st Escape collapses popover, 2nd Escape clears query & search grid
@@ -987,7 +995,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
       expect(w.find('[data-testid="gallery-context-menu"]').exists()).toBe(true);
       expect(document.body.querySelector('[data-gallery-ctx-album-flyout]')).toBeNull();
 
-      // Hover opens teleported flyout with preloaded albums + "+ Новый альбом…"
+      // Hover opens teleported flyout with preloaded albums + "+ Новый Space…"
       const trigger = w.get('[data-testid="gallery-context-menu"] [data-ctx-album]');
       await trigger.trigger('mouseenter');
       await nextTick();
@@ -1040,7 +1048,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
 
   it('UX polish: PhotosFeed renders gradient curtains (.pgh-curtain, no .pgh-pill) on sticky-head and overlay headers with flush docking when headroom-hidden', async () => {
     expect(photosFeedSource).toMatch(/\.pf-stick\s*\{[^}]*top:\s*var\(--dp-top-h,\s*50px\);/);
-    expect(photosFeedSource).toMatch(/\.pf\.headroom-hidden\s+\.pf-stick\s*\{[^}]*top:\s*0;/);
+    expect(photosFeedSource).toMatch(/\.pf\.headroom-hidden\s+\.pf-stick\s*\{[^}]*transform:\s*translateY\(/);
     expect(photosFeedSource).toMatch(/\.pf-stick-inner\s*\{[^}]*background:\s*linear-gradient\(/);
     expect(photosFeedSource).toMatch(/\.pf-h1\.is-overlay\s*\{[^}]*background:\s*linear-gradient\(/);
     expect(photosGroupHeadSource).toMatch(/\.pgh-pick\s*\{[^}]*pointer-events:\s*auto;/);
@@ -1308,12 +1316,13 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect(stickMatch![1]).toContain('position: absolute;');
     expect(stickMatch![1]).toContain('top: var(--dp-top-h, 50px);');
     expect(stickMatch![1]).toContain('height: 56px;');
-    expect(stickMatch![1]).toContain('overflow: hidden;');
+    expect(stickMatch![1]).toContain('clip-path: inset(');
+    expect(stickMatch![1]).toContain('transition: transform 0.22s ease;');
     expect(stickMatch![1]).toContain('z-index: 8;');
 
     const stickHiddenMatch = photosFeedSource.match(/\.pf\.headroom-hidden\s+\.pf-stick\s*\{([^}]*)\}/);
     expect(stickHiddenMatch).not.toBeNull();
-    expect(stickHiddenMatch![1]).toContain('top: 0;');
+    expect(stickHiddenMatch![1]).toContain('transform: translateY(calc(var(--dp-hidden-top, 0px) - var(--dp-top-h, 50px)));');
 
     const scrollerMatch = photosFeedSource.match(/\.pf-scroller\s*\{([^}]*)\}/);
     expect(scrollerMatch).not.toBeNull();
@@ -1322,13 +1331,13 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
 
     const floatSortMatch = drivePhotosSource.match(/\.dp-float-sort\s*\{([^}]*)\}/);
     expect(floatSortMatch).not.toBeNull();
-    expect(floatSortMatch![1]).toContain('top: calc(var(--dp-top-h, 50px) + var(--dp-strip-h, 0px) + 7px);');
+    expect(floatSortMatch![1]).toContain('top: calc(var(--dp-top-h, 50px) + var(--dp-strip-h, 0px) + var(--dp-hero-left, 0px) + 7px);');
     expect(floatSortMatch![1]).toContain('z-index: 12;');
-    expect(floatSortMatch![1]).toContain('transition: top 0.22s ease;');
+    expect(floatSortMatch![1]).toContain('transition: transform 0.22s ease;');
 
     const floatSortHiddenMatch = drivePhotosSource.match(/\.dp-float-sort\.is-headroom-hidden\s*\{([^}]*)\}/);
     expect(floatSortHiddenMatch).not.toBeNull();
-    expect(floatSortHiddenMatch![1]).toContain('top: 7px;');
+    expect(floatSortHiddenMatch![1]).toContain('transform: translateY(calc(var(--dp-hidden-top, 0px)');
 
     expect(photosViewBarSource).toContain('var(--dp-top-h, 50px)');
     expect(photosViewBarSource).not.toContain('var(--dp-top-h, 46px)');
@@ -1353,23 +1362,15 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect(scroller.contains(stickEl)).toBe(false);
   });
 
-  it('B-023 (Gallery): DrivePhotos renders clickable Участников: N pill and GallerySidebar album ПКМ handles owner & non-owner actions + outside-click/Escape dismissal', async () => {
+  it('B-023 (Gallery): DrivePhotos opens sharing from the Space bar and GallerySidebar album ПКМ handles owner & non-owner actions + outside-click/Escape dismissal', async () => {
     // 1. DrivePhotos clickable Участников: N pill + clean Поделиться pill
     const dp = mountDrivePhotos({ externalAlbumId: 'alb-1', externalAlbumMembersCount: 2 });
     await settle();
 
-    const membersPill = dp.get('[data-testid="gallery-album-members"]');
-    expect(membersPill.text()).toContain('Участников: 2');
-    await membersPill.trigger('click');
+    expect(dp.find('[data-testid="gallery-album-members"]').exists()).toBe(false);
+    await dp.get('[data-space-info-share]').trigger('click');
     expect(dp.emitted('share-album')?.[0]).toEqual(['alb-1']);
-
-    // Item 6: duplicate Поделиться button next to Участников: N is removed
     expect(dp.find('[data-testid="gallery-album-share"]').exists()).toBe(false);
-
-    // Solo album (N = 1) still shows Участников: 1
-    await dp.setProps({ externalAlbumMembersCount: 1 });
-    await settle();
-    expect(dp.get('[data-testid="gallery-album-members"]').text()).toContain('Участников: 1');
     dp.unmount();
 
     // 2. GallerySidebar album ПКМ (owner & non-owner)
@@ -1377,8 +1378,8 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
       props: {
         activeAlbumId: 'alb-own',
         albums: [
-          { id: 'alb-own', name: 'Мой альбом', role: 'owner', ownerId: 'u1', memberCount: 2, sourceCount: 0, mediaCount: 3, updatedAt: '' },
-          { id: 'alb-shared', name: 'Чужой альбом', role: 'viewer', ownerId: 'u2', memberCount: 3, sourceCount: 0, mediaCount: 5, updatedAt: '' },
+          { id: 'alb-own', name: 'Мой Space', role: 'owner', ownerId: 'u1', memberCount: 2, sourceCount: 0, mediaCount: 3, updatedAt: '' },
+          { id: 'alb-shared', name: 'Чужой Space', role: 'viewer', ownerId: 'u2', memberCount: 3, sourceCount: 0, mediaCount: 5, updatedAt: '' },
         ],
         folders: [],
       },
@@ -1444,7 +1445,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect(spacesRemoveMock).toHaveBeenCalledWith('alb-own');
     expect(sb.emitted('select-section')?.[0]).toEqual(['library']);
 
-    // Non-owner album context menu: hides Переименовать/Удалить, shows Покинуть альбом
+    // Non-owner album context menu: hides Переименовать/Удалить, shows Покинуть Space
     await sb.setProps({ activeAlbumId: 'alb-shared' });
     await sb.get('[data-gallery-album="alb-shared"]').trigger('contextmenu', { clientX: 80, clientY: 160 });
     await nextTick();
@@ -1454,7 +1455,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect(sharedMenu!.querySelector('[data-album-ctx-delete]')).toBeNull();
     const leaveBtn = sharedMenu!.querySelector('[data-album-ctx-leave]') as HTMLButtonElement | null;
     expect(leaveBtn).not.toBeNull();
-    expect(leaveBtn!.textContent).toContain('Покинуть альбом');
+    expect(leaveBtn!.textContent).toContain('Покинуть Space');
 
     confirmDialogMock.mockResolvedValueOnce(true);
     leaveBtn!.click();
@@ -1467,7 +1468,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
   it('Item 8: GallerySidebar renders single-pill active/highlighted selection on .gs-row-wrap only (zero inner .active/.is-highlighted, zero .photo-linked::after dot)', async () => {
     expect(gallerySidebarSource).not.toContain('photo-linked');
     expect(gallerySidebarSource).toMatch(/\.gs-row-wrap\s+\.gs-row-main\s*\{[^}]*border:\s*0\s*!important;[^}]*background:\s*transparent\s*!important;[^}]*box-shadow:\s*none\s*!important;[^}]*outline:\s*none;/);
-    expect(gallerySidebarSource).toMatch(/border-radius:\s*7px;/);
+    expect(gallerySidebarSource).toMatch(/border-radius:\s*9px;/);
 
     resetYandexDiskStatus();
     useYandexDisk().status.value = {
@@ -1669,7 +1670,8 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     await dp.get('[data-file-id="f1"]').trigger('click');
     await dp.get('[data-file-id="f2"]').trigger('click', { ctrlKey: true });
     await nextTick();
-    expect(dp.find('[data-testid="selection-badge"]').exists()).toBe(true);
+    expect(dp.find('[data-testid="selection-badge"]').exists()).toBe(false);
+    expect(dp.find('[data-testid="gallery-multiselect-bar"]').exists()).toBe(true);
 
     const summaryCallsBefore = summaryMock.mock.calls.length;
     const itemsCallsBefore = itemsMock.mock.calls.length;
@@ -1682,7 +1684,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     });
     await settle();
 
-    expect(dp.find('[data-testid="selection-badge"]').exists()).toBe(false);
+    expect(dp.find('[data-testid="gallery-multiselect-bar"]').exists()).toBe(false);
     expect(summaryMock.mock.calls.length).toBeGreaterThan(summaryCallsBefore);
     expect(itemsMock.mock.calls.length).toBeGreaterThan(itemsCallsBefore);
     expect(getFolderItemsMock.mock.calls.length).toBeGreaterThan(folderItemsCallsBefore);
@@ -1697,7 +1699,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     sb.unmount();
   });
 
-  it('Item 7: GallerySidebar renders Russian labels (Домашняя, Поделились со мной, Публичные, Облака) with zero hardcoded English tree labels', async () => {
+  it('Item 7: GallerySidebar renders Russian labels (Домашняя, Доступные мне, Публичные, Облака) with zero hardcoded English tree labels', async () => {
     useI18n().setLocale('ru');
     const sb = mount(GallerySidebar, {
       attachTo: document.body,
@@ -1710,7 +1712,7 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     await settle();
 
     expect(sb.get('[data-gallery-tree-root="home"] .gs-name').text().trim()).toBe('Домашняя');
-    expect(sb.get('[data-gallery-tree-root="shared"] .gs-name').text().trim()).toBe('Поделились со мной');
+    expect(sb.get('[data-gallery-tree-root="shared"] .gs-name').text().trim()).toBe('Доступные мне');
     expect(sb.get('[data-gallery-tree-root="public"] .gs-name').text().trim()).toBe('Публичные');
     expect(sb.get('[data-gallery-tree-group="clouds"] .gs-name').text().trim()).toBe('Облака');
 
@@ -1944,7 +1946,8 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
 
     expect(yandexListMediaMock).toHaveBeenCalledWith('/Фотокамера', expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(dp.get('[data-testid="gallery-yandex-crumb"]').text()).toContain('Фотокамера');
-    expect(dp.get('[data-s2-scope-pill]').text()).toContain('Фотокамера');
+    expect(dp.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(dp.get('[data-s2-input]').attributes('placeholder')).toContain('Фотокамера');
 
     // Both Yandex photo and video render inside PhotosFeed without leaving Медиа
     const photoTile = dp.get('[data-file-id="yandex:/Фотокамера/sunset.jpg"]');

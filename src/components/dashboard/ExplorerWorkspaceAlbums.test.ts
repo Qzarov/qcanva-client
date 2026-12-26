@@ -232,9 +232,21 @@ describe('ExplorerTableView', () => {
     await wrapper.get('[data-explorer-table]').trigger('keydown', { key: 'ArrowDown', shiftKey: true });
     expect(lastOf(wrapper.emitted('update:selectedKeys'))).toEqual([['dir:f1', 'file:a']]);
 
-    // Enter opens focused row (row1 = file:a)
+    // Enter does not open while multiple rows are selected
+    await wrapper.get('[data-explorer-table]').trigger('keydown', { key: 'Enter' });
+    expect(wrapper.emitted('open')).toBeUndefined();
+
+    // Selecting a single row and pressing Enter opens focused row (row1 = file:a)
+    await wrapper.setProps({ selectedKeys: ['file:a'] });
+    await row1.trigger('click');
     await wrapper.get('[data-explorer-table]').trigger('keydown', { key: 'Enter' });
     expect(lastOf(wrapper.emitted('open'))?.[0]).toMatchObject({ key: 'file:a' });
+
+    // Restore 2-row selection for Group Drag start
+    await wrapper.setProps({ selectedKeys: undefined });
+    await row0.trigger('click');
+    await wrapper.get('[data-explorer-table]').trigger('keydown', { key: 'ArrowDown', shiftKey: true });
+    expect(lastOf(wrapper.emitted('update:selectedKeys'))).toEqual([['dir:f1', 'file:a']]);
 
     // Group Drag start on selected row drags both selected rows
     await row1.trigger('dragstart', { clientX: 100, clientY: 200 });
@@ -259,7 +271,7 @@ describe('ExplorerTableView', () => {
             typeLabel: 'PDF',
             sizeBytes: 4096,
             sourceLabel: 'Q Space',
-            albumNames: [{ id: 'a-long', name: 'Очень длинное название семейного альбома 2026' }],
+            albumNames: [{ id: 'a-long', name: 'Очень длинное название семейного Space 2026' }],
             isFolder: false,
             raw: {},
           },
@@ -270,7 +282,7 @@ describe('ExplorerTableView', () => {
     const shell = wrapper.get('[data-explorer-table]');
     expect(shell.classes()).not.toContain('hide-source');
     expect(shell.classes()).not.toContain('hide-albums');
-    expect(wrapper.get('.album-pill').attributes('title')).toBe('Очень длинное название семейного альбома 2026');
+    expect(wrapper.get('.album-pill').attributes('title')).toBe('Очень длинное название семейного Space 2026');
 
     await wrapper.setProps({ hideSource: true, hideAlbums: false });
     expect(shell.classes()).toContain('hide-source');
@@ -322,7 +334,7 @@ describe('DashboardAddDialog redesign', () => {
       'folder',
       'album',
     ]);
-    expect(tiles.map((el) => el.text())).toEqual(['Канвас', 'Документ', 'HTML', 'Шаблон', 'Папка', 'Альбом']);
+    expect(tiles.map((el) => el.text())).toEqual(['Канвас', 'Документ', 'HTML', 'Шаблон', 'Папка', 'Space']);
 
     expect(wrapper.find('[data-add-drop]').exists()).toBe(true);
     expect(wrapper.get('[data-add-drop]').text()).toContain('Перетащите файлы сюда или нажмите, чтобы выбрать');
@@ -675,12 +687,12 @@ describe('DashboardSpace (T-018 Albums redesign)', () => {
     });
     await flushPromises();
 
-    // Album root shows attached folder tiles + standalone direct item ONLY (not nested inside-src)
+    // Album root shows attached folder tiles on top and, below, the feed of every object of the Space
     expect(wrapper.find('[data-space-subfolders]').exists()).toBe(true);
     expect(wrapper.find('[data-space-folder="folder-1"]').exists()).toBe(true);
     expect(wrapper.find('[data-space-folder="src-y"]').exists()).toBe(true);
     expect(wrapper.find('[data-space-item="q:file:direct-1"]').exists()).toBe(true);
-    expect(wrapper.find('[data-space-item="q:file:inside-src"]').exists()).toBe(false);
+    expect(wrapper.find('[data-space-item="q:file:inside-src"]').exists()).toBe(true);
 
     // Table view renders attached sources as folder rows at top + direct item
     await wrapper.setProps({ viewMode: 'table' });
@@ -689,7 +701,7 @@ describe('DashboardSpace (T-018 Albums redesign)', () => {
     expect(wrapper.find('[data-row-key="source:src-1"]').exists()).toBe(true);
     expect(wrapper.find('[data-row-key="q:file:direct-1"]').exists()).toBe(true);
 
-    // Right-click direct item shows "Убрать из альбома", keeps "В альбом >" available for "+ Новый альбом…", and calls spacesApi.removeItems
+    // Right-click direct item shows "Убрать из Space", keeps "В Space >" available for "+ Новый Space…", and calls spacesApi.removeItems
     await wrapper.setProps({ viewMode: 'grid' });
     await nextTick();
     await wrapper.get('[data-space-item="q:file:direct-1"]').trigger('contextmenu', { clientX: 40, clientY: 50 });
@@ -699,12 +711,12 @@ describe('DashboardSpace (T-018 Albums redesign)', () => {
     await nextTick();
     expect(document.body.querySelector('[data-ctx-album-list] [data-ctx-new-album]')).toBeTruthy();
     const removeDirectBtn = wrapper.get('[data-explorer-context-menu] [data-ctx-action="remove-from-album"]');
-    expect(removeDirectBtn.text()).toContain('Убрать из альбома');
+    expect(removeDirectBtn.text()).toContain('Убрать из Space');
     await removeDirectBtn.trigger('click');
     await flushPromises();
     expect(spacesApi.removeItems).toHaveBeenCalledWith('space-1', ['direct-1']);
 
-    // Right-click attached Q Space folder shows "В альбом >" (+ Новый альбом… creates album & adds folder) AND "Убрать из альбома"
+    // Right-click attached Q Space folder shows "В Space >" (+ Новый Space… creates album & adds folder) AND "Убрать из Space"
     await wrapper.get('[data-space-folder="folder-1"]').trigger('contextmenu', { clientX: 50, clientY: 60 });
     await nextTick();
     const folderAlbumBtn = wrapper.get('[data-explorer-context-menu] [data-ctx-action="add-to-album"]');
@@ -916,7 +928,7 @@ describe('ExplorerContextMenu & ExplorerDragBadge', () => {
       expect(wrapper.emitted('add-to-album')?.[0]?.[0]).toBe('alb-2');
       expect(wrapper.emitted('close')?.length).toBe(1);
 
-      // Clicking "+ Новый альбом…" emits add-to-album with undefined albumId + close
+      // Clicking "+ Новый Space…" emits add-to-album with undefined albumId + close
       const newAlbBtn = document.body.querySelector<HTMLButtonElement>('[data-ctx-album-list] [data-ctx-new-album]')!;
       newAlbBtn.click();
       await nextTick();
@@ -1188,8 +1200,8 @@ describe('DriveItemsView + DriveItemCard real thumbnails', () => {
       await flushPromises();
       expect(driveApi.getThumbLinks).not.toHaveBeenCalled();
       const preview = wrapper.find('[data-format-preview]');
-      expect(preview.exists()).toBe(flag === '1');
-      if (flag) expect(preview.text()).toContain('ZIP');
+      expect(preview.exists()).toBe(true);
+      expect(preview.text()).toContain('ZIP');
       wrapper.unmount();
     } finally {
       vi.unstubAllEnvs();
@@ -1258,16 +1270,16 @@ describe('DriveItemsView + DriveItemCard real thumbnails', () => {
     expect(thumb.exists()).toBe(true);
     expect(thumb.attributes('src')).toContain('/api/drive/thumbs/img-1.webp?token=abc');
 
-    // PDF with status: 'none' falls back to placeholder icon
+    // PDF with status: 'none' falls back to the sheet with its extension
     const pdfCard = wrapper.get('[data-drive-item="pdf-1"]');
     expect(pdfCard.find('[data-drive-thumb]').exists()).toBe(false);
-    expect(pdfCard.find('.drive-card-file-mock').exists()).toBe(true);
+    expect(pdfCard.get('[data-format-preview]').text()).toContain('PDF');
 
     // Image error falls back gracefully to placeholder icon
     await thumb.trigger('error');
     await nextTick();
     expect(imgCard.find('[data-drive-thumb]').exists()).toBe(false);
-    expect(imgCard.find('.drive-card-file-mock').exists()).toBe(true);
+    expect(imgCard.get('[data-format-preview]').text()).toContain('JPG');
   });
 
   it('chunks getThumbLinks calls into batches of at most 500 IDs and merges links', async () => {

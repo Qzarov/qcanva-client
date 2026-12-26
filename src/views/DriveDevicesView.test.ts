@@ -277,6 +277,30 @@ describe('DriveDevicesView.vue (Q Control, read-only)', () => {
     expect(dev.find('[data-device-menu-btn]').exists()).toBe(true);
   });
 
+  it('flag off: the web list is exactly as before, no «Отключён» badge', async () => {
+    setLocale('ru');
+    const list = devices();
+    list[0]!.syncStatus = { state: 'logged_out', loggedOutAt: isoAgo(3600_000), pendingFiles: 0, pendingBytes: 0 };
+    vi.mocked(driveApi.listDevices).mockResolvedValue(list);
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.find('[data-device-disconnected]').exists()).toBe(false);
+  });
+
+  it('flag on: marks a signed-out device «Отключён» in the list, next to the remove menu', async () => {
+    vi.stubEnv('VITE_QSPACE_STORAGE_CONTROL_ENABLED', '1');
+    setLocale('ru');
+    const list = devices();
+    list[0]!.syncStatus = { state: 'logged_out', loggedOutAt: isoAgo(3600_000), pendingFiles: 0, pendingBytes: 0 };
+    vi.mocked(driveApi.listDevices).mockResolvedValue(list);
+    const wrapper = mountView();
+    await flushPromises();
+    expect(wrapper.get('[data-device="dev-1"] [data-device-disconnected]').text()).toBe('Отключён');
+    vi.unstubAllEnvs();
+    expect(wrapper.get('[data-device="dev-1"]').find('[data-device-menu-btn]').exists()).toBe(true);
+    expect(wrapper.get('[data-device="dev-2"]').find('[data-device-disconnected]').exists()).toBe(false);
+  });
+
   it('counts the folders a device keeps, partial ones separately', async () => {
     const wrapper = mountView();
     await flushPromises();

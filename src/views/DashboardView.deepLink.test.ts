@@ -2,6 +2,7 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resourceFolders } from '../api/client';
 import { driveApi } from '../api/drive';
 import { photosApi } from '../api/photos';
 import { resetDashboardReturnOriginForTests } from '../composables/useDashboardReturnOrigin';
@@ -128,7 +129,7 @@ vi.mock('../api/spaces', () => ({
       spaces: [
         {
           id: 'shared-album-1',
-          name: 'Общий альбом',
+          name: 'Общий Space',
           role: 'viewer',
           ownerId: 'owner-9',
           memberCount: 2,
@@ -141,7 +142,7 @@ vi.mock('../api/spaces', () => ({
     memberships: vi.fn().mockResolvedValue({ albums: [] }),
     get: vi.fn().mockResolvedValue({
       id: 'shared-album-1',
-      name: 'Общий альбом',
+      name: 'Общий Space',
       kind: 'album',
       role: 'viewer',
       owner: { id: 'owner-9', name: 'Анна', email: 'anna@example.com' },
@@ -170,8 +171,8 @@ vi.mock('../api/photos', () => ({
 
 enableAutoUnmount(afterEach);
 
-function mountDashboard(query: Record<string, string>) {
-  dashboardRoute.value = { query, fullPath: '/dashboard' };
+function mountDashboard(query: Record<string, string>, fullPath = '/dashboard') {
+  dashboardRoute.value = { query, fullPath };
   return mount(DashboardView, {
     global: {
       stubs: {
@@ -188,7 +189,7 @@ function mountDashboard(query: Record<string, string>) {
         DashboardDriveFiles: true,
         DashboardYandexDisk: true,
         DashboardTrash: true,
-        DashboardMyLinks: true,
+        DashboardSpacesOverview: true,
         DrivePhotos: true,
         UnifiedSharePanel: true,
         WishlistShareModal: true,
@@ -312,6 +313,44 @@ describe('DashboardView private direct-link deep-linking', () => {
 
     expect((wrapper.vm as any).activeSection).toEqual({ kind: 'space', spaceId: 'shared-album-1' });
     expect(wrapper.get('[data-testid="dashboard-space-stub"]').text()).toBe('shared-album-1');
+  });
+
+  // «Доступные мне» и колокольчик открывают адрес, который дал хаб.
+  const BUNDLE_ID = '7a1f0c52-4a1e-4a3a-9b8e-0c2d8a4c1f10';
+  const NEW_FOLDER_ID = '2f6d3f0e-9b0c-4f43-8a55-6b1c7f9a2e01';
+
+  it('opens a shared bundle at /spaces/<id>, though the list of Spaces leaves bundles out', async () => {
+    const wrapper = mountDashboard({}, `/spaces/${BUNDLE_ID}`);
+    await flushPromises();
+
+    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'space', spaceId: BUNDLE_ID });
+    expect(wrapper.get('[data-testid="dashboard-space-stub"]').text()).toBe(BUNDLE_ID);
+  });
+
+  it('opens /files/<id> of a folder shared after the page had loaded', async () => {
+    const wrapper = mountDashboard({}, '/shared');
+    await flushPromises();
+    const before = await vi.mocked(resourceFolders.list).mock.results[0]!.value;
+    vi.mocked(resourceFolders.list).mockResolvedValueOnce({
+      ...before,
+      shared: [...before.shared, { ...before.shared[0], id: NEW_FOLDER_ID, name: 'Поездка' }],
+    });
+
+    dashboardRoute.value = { query: {}, fullPath: `/files/${NEW_FOLDER_ID}` };
+    await flushPromises();
+
+    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'folder', folderId: NEW_FOLDER_ID });
+  });
+
+  it('asks for the folders again only once when /files/<id> is not among them', async () => {
+    mountDashboard({}, '/shared');
+    await flushPromises();
+    vi.mocked(resourceFolders.list).mockClear();
+
+    dashboardRoute.value = { query: {}, fullPath: `/files/${NEW_FOLDER_ID}` };
+    await flushPromises();
+
+    expect(resourceFolders.list).toHaveBeenCalledTimes(1);
   });
 
   it('opens Shared section via ?section=shared (yandex_ref direct link)', async () => {

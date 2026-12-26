@@ -1,4 +1,6 @@
-export type DashboardTopLevelSection = 'home' | 'shared' | 'my-links' | 'interactive' | 'public' | 'drive' | 'trash' | 'spaces' | 'gallery';
+export type DashboardTopLevelSection = 'home' | 'shared' | 'interactive' | 'public' | 'drive' | 'trash' | 'spaces' | 'gallery'
+  /** A folder opened by a public link (`/s/:token`); its content comes with the page. */
+  | 'link';
 
 export type ExplorerSidebarPanel = 'explorer' | 'search' | 'gallery';
 

@@ -13,7 +13,7 @@
     @drop="onModalDrop"
   >
     <div class="dashboard-add-body">
-    <header class="dashboard-modal-head dashboard-add-head">
+    <header class="dashboard-modal-head dashboard-add-head" data-sheet-handle>
       <h3>{{ t('add') }}</h3>
       <button
         type="button"
@@ -156,7 +156,6 @@ import {
   FileText,
   FolderPlus,
   Gift,
-  Images,
   LayoutTemplate,
   Snowflake,
   SquareKanban,
@@ -165,6 +164,7 @@ import {
   Workflow,
   X,
 } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import { useFrostShake } from '../../composables/useFrostShake';
 import { useWinterTheme } from '../../composables/useWinterTheme';
 import { useI18n, type MessageKey } from '../../composables/useI18n';
@@ -252,7 +252,7 @@ const createTiles = computed<Array<{ kind: CreateTile; label: string; icon: Comp
   { kind: 'html-document', label: 'HTML', icon: FileCode2 },
   { kind: 'interactive-template', label: t('addTemplate'), icon: LayoutTemplate },
   { kind: 'folder', label: t('group'), icon: FolderPlus },
-  { kind: 'album', label: t('photosKeyAlbum'), icon: Images },
+  { kind: 'album', label: t('photosKeyAlbum'), icon: SpaceIcon },
 ]);
 
 const PROBLEM_TEXT: Record<ImportProblem, MessageKey> = {

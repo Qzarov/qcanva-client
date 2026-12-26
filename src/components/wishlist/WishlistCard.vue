@@ -75,22 +75,12 @@
             fill="#ffffff"
           />
         </svg>
-        <svg class="wl-corner-cold-glyph" viewBox="0 0 24 24">
-          <path
-            class="fg-outer"
-            d="M12 2.2C9.2 6.0 5.6 9.0 5.6 13.7C5.6 17.8 8.5 20.8 12 20.8C15.5 20.8 18.4 17.8 18.4 13.7C18.4 10.2 16.4 7.5 14.5 5.5C14.3 7.3 13.3 8.4 12.4 8.8C12.9 6.5 12.8 4.2 12 2.2Z"
-          />
-          <path
-            class="fg-mid"
-            d="M12 7.6C10.1 10.0 8.1 11.9 8.1 14.7C8.1 17.2 9.8 19.1 12 19.1C14.2 19.1 15.9 17.2 15.9 14.7C15.9 12.3 14.0 10.1 12 7.6Z"
-          />
-          <ellipse class="fg-core" cx="12" cy="15.9" rx="2.2" ry="2.7" />
-        </svg>
+        <span class="wl-lantern-frost-base" />
       </span>
     </button>
 
-    <!-- Top-right corner controls (owner spoil eye or guest reservation badge) -->
-    <div v-if="canReveal || (!canEdit && mine)" class="wl-card-corners">
+    <!-- Top-right corner controls (owner spoil eye, or the guest reservation badge over a photo) -->
+    <div v-if="canReveal || (showMine && imageSrc)" class="wl-card-corners">
       <div class="wl-corner-group">
         <button
           v-if="canReveal"
@@ -101,9 +91,9 @@
           :title="t('wlSpoilEye')"
           @click="onSpoil"
         >
-          <Eye :size="16" aria-hidden="true" />
+          <Eye :size="15" aria-hidden="true" />
         </button>
-        <span v-else-if="mine" class="wl-tag-pill is-mine">
+        <span v-else class="wl-tag-pill is-mine" data-testid="wl-mine-badge">
           <Check :size="13" aria-hidden="true" />
           <span>{{ t('wlYourBooking') }}</span>
         </span>
@@ -111,9 +101,16 @@
     </div>
 
     <div class="wl-card-body">
-      <h2 class="wl-card-title">
-        <span v-if="!imageSrc" class="wl-corner-wedge" aria-hidden="true" />{{ item.title }}
-      </h2>
+      <div class="wl-card-head">
+        <!-- Without a photo there is no room of its own for the badge: it floats and the title flows around it. -->
+        <span v-if="showMine && !imageSrc" class="wl-tag-pill is-mine wl-mine-float" data-testid="wl-mine-badge">
+          <Check :size="13" aria-hidden="true" />
+          <span>{{ t('wlYourBooking') }}</span>
+        </span>
+        <h2 class="wl-card-title">
+          <span v-if="!imageSrc" class="wl-corner-wedge" aria-hidden="true" />{{ item.title }}
+        </h2>
+      </div>
 
       <a
         v-if="itemHref"
@@ -309,6 +306,7 @@ const descBoxRef = ref<HTMLElement | null>(null);
 const isHot = computed(() => props.item.priority === 'high');
 const itemHref = computed(() => safeHttpUrl(props.item.url));
 const mine = computed(() => props.item.reservations.find((r) => r.isMine) ?? null);
+const showMine = computed(() => !props.canReveal && !props.canEdit && Boolean(mine.value));
 const taken = computed(
   () => props.mode === 'guest' && !props.item.allowMultiple && props.item.reservations.length > 0 && !mine.value,
 );

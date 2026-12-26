@@ -1,13 +1,35 @@
 <template>
+  <div
+    v-if="isMobileSheet"
+    class="pp-backdrop"
+    data-panel-backdrop
+    :style="sheetDrag.backdropStyle.value"
+    @click.stop="close"
+  ></div>
   <aside
+    ref="sheetEl"
+    v-bind="$attrs"
     class="pp"
+    :class="{
+      'pp--sheet': isMobileSheet,
+      'is-sheet-dragging': sheetDrag.isActive.value,
+    }"
+    :style="sheetStyle"
+    :data-sheet-dragged="sheetDrag.hasDragged.value ? '' : undefined"
     role="complementary"
     :aria-labelledby="headingId"
     :aria-busy="loading"
     data-photo-panel
     @keydown.esc.stop.prevent="close"
   >
-    <div class="pp-top">
+    <div
+      v-if="isMobileSheet"
+      class="pp-grabber"
+      data-sheet-handle
+      data-panel-grabber
+      aria-hidden="true"
+    ></div>
+    <div class="pp-top" data-sheet-handle>
       <h3 :id="headingId" class="pp-title" data-panel-title>
         {{ isGroup ? groupHeading : (details ? details.item.name : (item ? item.name : t('photosLoading'))) }}
       </h3>
@@ -16,6 +38,7 @@
       </button>
     </div>
 
+    <div ref="bodyEl" class="pp-body" data-panel-body>
     <div v-if="isGroup" class="pp-group" data-panel-group>
       <section class="pp-sec" :aria-label="t('photosPanelDetails')">
         <dl class="pp-kv" data-panel-group-info>
@@ -36,7 +59,7 @@
           <span>{{ t('galleryShare') }}</span>
         </button>
         <button type="button" class="pp-act pp-group-act" data-panel-group-album @click="emit('group-album')">
-          <FolderPlus :size="15" aria-hidden="true" />
+          <SpaceIcon :size="15" />
           <span>{{ t('galleryAddToAlbum') }}</span>
         </button>
         <button type="button" class="pp-act pp-group-act" data-panel-group-download @click="emit('group-download')">
@@ -132,7 +155,10 @@
 
         <section v-if="exifRows.length || exifSummary" class="pp-sec" data-panel-section="exif" :aria-label="t('panelSectionExif')">
           <h4 class="pp-sec-h">{{ t('panelSectionExif') }}</h4>
-          <p v-if="exifSummary" class="pp-exif-summary" data-panel-exif-summary>{{ exifSummary }}</p>
+          <div v-if="isMobileSheet && exifBadges.length" class="pp-exif-badges" data-panel-exif-summary>
+            <span v-for="badge in exifBadges" :key="badge" class="pp-exif-badge" data-panel-exif-badge>{{ badge }}</span>
+          </div>
+          <p v-else-if="exifSummary" class="pp-exif-summary" data-panel-exif-summary>{{ exifSummary }}</p>
           <dl v-if="exifRows.length" class="pp-kv">
             <template v-for="row in exifRows" :key="row.key">
               <dt>{{ row.label }}</dt>
@@ -198,16 +224,27 @@
             </button>
           </div>
           <div class="pp-chips">
-            <button
-              v-for="a in albums"
-              :key="a.id"
-              type="button"
-              class="pp-chip"
-              data-panel-chip
-              @click="emit('open-album', a.id)"
-            >
-              {{ a.name }}
-            </button>
+            <template v-for="group in albumGroups" :key="group.name">
+              <!-- Several Spaces of one name: one chip with their number, each of them on a press. -->
+              <button
+                v-if="group.list.length > 1 && openGroup !== group.name"
+                type="button"
+                class="pp-chip"
+                aria-expanded="false"
+                data-panel-chip-group
+                @click="openAlbumGroup(group.name)"
+              >{{ group.name }} <small class="pp-chip-n">×{{ group.list.length }}</small></button>
+              <template v-else>
+                <button
+                  v-for="a in group.list"
+                  :key="a.id"
+                  type="button"
+                  class="pp-chip"
+                  data-panel-chip
+                  @click="emit('open-album', a.id)"
+                >{{ a.name }}<small v-if="group.list.length > 1 && albumSize(a.id) !== null" class="pp-chip-n"> · {{ albumSize(a.id) }}</small></button>
+              </template>
+            </template>
             <span v-if="albums.length === 0" class="pp-muted">{{ t('photosPanelNoAlbums') }}</span>
           </div>
           <div
@@ -297,11 +334,13 @@
         </section>
       </template>
     </template>
+    </div>
   </aside>
 </template>
 
 <script setup lang="ts">
-import { Check, Download, FolderPlus, Heart, Plus, Share2, Trash2, X } from '@lucide/vue';
+import { Check, Download, Heart, Plus, Share2, Trash2, X } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import { downloadDriveFile, formatFileSize } from '../../api/drive';
 import {
@@ -313,16 +352,22 @@ import {
   type PhotoReplica,
 } from '../../api/photos';
 import { alertDialog, promptDialog } from '../../composables/appDialog';
+import { COARSE_POINTER, LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
+import { registerBackHandler } from '../../composables/useBackHandler';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
+import { useSheetDragPhysics } from '../../composables/useSheetDragPhysics';
 import { formatDuration } from './groupTitle';
 import type { ViewerMediaItem } from './PhotoViewer.vue';
 import {
   addGalleryAlbumItems,
   createGalleryAlbum,
   listGalleryAlbums,
+  albumRemoveErrorKey,
   removeGalleryAlbumItems,
 } from './usePhotoSelectionActions';
+
+defineOptions({ inheritAttrs: false });
 
 const props = withDefaults(defineProps<{
   fileId?: string;
@@ -356,6 +401,31 @@ const { t, locale } = useI18n();
 const layoutPrefs = useExplorerLayoutPrefs();
 const headingId = useId();
 const descId = useId();
+
+const isNarrowViewport = useMediaQuery(LAYOUT.dashboardDrawer);
+const isCompactViewport = useMediaQuery(LAYOUT.canvasCompact);
+const isCoarsePointer = useMediaQuery(COARSE_POINTER);
+const isMobileSheet = computed(
+  () => isNarrowViewport.value || isCompactViewport.value || isCoarsePointer.value,
+);
+
+const sheetEl = ref<HTMLElement | null>(null);
+const bodyEl = ref<HTMLElement | null>(null);
+
+const sheetDrag = useSheetDragPhysics({
+  sheetEl,
+  scrollEl: bodyEl,
+  handleSelector: '[data-sheet-handle], .pp-grabber, .pp-top',
+  enabled: isMobileSheet,
+  onClose: () => close(),
+});
+
+const sheetStyle = computed<Record<string, string>>(() => {
+  if (!isMobileSheet.value) return {};
+  const dragStyle = sheetDrag.sheetStyle.value;
+  if (Object.keys(dragStyle).length > 0) return dragStyle;
+  return { transform: 'translate3d(0, 0px, 0)' };
+});
 
 const isGroup = computed(() => (props.selectedItems?.length ?? 0) > 1);
 const groupHeading = computed(() =>
@@ -402,6 +472,8 @@ const loading = ref(false);
 const error = ref('');
 const favorite = ref(false);
 const albums = ref<{ id: string; name: string }[]>([]);
+/** The name whose Spaces are listed one by one. */
+const openGroup = ref<string | null>(null);
 const description = ref('');
 let savedDescription = '';
 
@@ -570,6 +642,7 @@ async function load(): Promise<void> {
   details.value = null;
   fallbackMode.value = false;
   menuOpen.value = false;
+  openGroup.value = null;
   if (fileId.startsWith('yandex:') && props.item) {
     fallbackMode.value = true;
     favorite.value = layoutPrefs.isFavorite(props.item.fileId);
@@ -636,10 +709,10 @@ onBeforeUnmount(() => {
 
 // ----- favorite, download, description -----
 
-async function reportSaveError(e: unknown): Promise<void> {
+async function reportSaveError(e: unknown, message?: string): Promise<void> {
   await alertDialog({
     title: t('photosPanelDetails'),
-    message: e instanceof Error && e.message ? e.message : t('photosPanelSaveError'),
+    message: message ?? (e instanceof Error && e.message ? e.message : t('photosPanelSaveError')),
   });
 }
 
@@ -710,6 +783,25 @@ function close(): void {
 
 // ----- albums -----
 
+/** The same Space twice in the answer is one; different Spaces may still share a name. */
+const albumGroups = computed(() => {
+  const groups = new Map<string, { name: string; list: { id: string; name: string }[] }>();
+  const seen = new Set<string>();
+  for (const album of albums.value) {
+    if (seen.has(album.id)) continue;
+    seen.add(album.id);
+    const group = groups.get(album.name) ?? { name: album.name, list: [] };
+    group.list.push(album);
+    groups.set(album.name, group);
+  }
+  return [...groups.values()];
+});
+const albumSize = (id: string): number | null => allAlbums.value.find((album) => album.id === id)?.count ?? null;
+async function openAlbumGroup(name: string): Promise<void> {
+  openGroup.value = name;
+  if (!allAlbums.value.length) allAlbums.value = await listGalleryAlbums().catch(() => []);
+}
+
 const memberIds = computed(() => new Set(albums.value.map((a) => a.id)));
 const isMember = (id: string): boolean => memberIds.value.has(id);
 
@@ -729,8 +821,57 @@ function onDocPointerDown(e: PointerEvent): void {
   closeMenu(false);
 }
 
+function onSheetDocKeydown(e: KeyboardEvent): void {
+  if (e.key !== 'Escape' || !isMobileSheet.value) return;
+  if (menuOpen.value) {
+    e.preventDefault();
+    e.stopPropagation();
+    closeMenu(true);
+    return;
+  }
+  e.preventDefault();
+  e.stopPropagation();
+  close();
+}
+
+let unregisterBack: (() => void) | null = null;
+watch(
+  isMobileSheet,
+  (active, _, onCleanup) => {
+    unregisterBack?.();
+    unregisterBack = null;
+    document.removeEventListener('keydown', onSheetDocKeydown, true);
+    if (!active) {
+      sheetDrag.reset();
+      return;
+    }
+    document.addEventListener('keydown', onSheetDocKeydown, true);
+    const unregister = registerBackHandler(() => {
+      if (menuOpen.value) {
+        closeMenu(true);
+        return true;
+      }
+      close();
+      return true;
+    });
+    unregisterBack = unregister;
+    onCleanup(() => {
+      document.removeEventListener('keydown', onSheetDocKeydown, true);
+      unregister();
+      if (unregisterBack === unregister) unregisterBack = null;
+    });
+  },
+  { immediate: true },
+);
+
 onMounted(() => document.addEventListener('pointerdown', onDocPointerDown));
-onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocPointerDown));
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocPointerDown);
+  document.removeEventListener('keydown', onSheetDocKeydown, true);
+  sheetDrag.reset();
+  unregisterBack?.();
+  unregisterBack = null;
+});
 
 async function toggleMenu(): Promise<void> {
   menuOpen.value = !menuOpen.value;
@@ -767,7 +908,7 @@ async function toggleAlbum(id: string, name: string): Promise<void> {
         : albums.value.filter((a) => a.id !== id);
       emitAlbums(fileId);
     }
-    await reportSaveError(e);
+    await reportSaveError(e, member ? t(albumRemoveErrorKey(e)) : undefined);
   }
 }
 
@@ -778,6 +919,7 @@ async function newAlbum(): Promise<void> {
     await promptDialog({
       title: t('photosNewAlbumTitle'),
       placeholder: t('photosNewAlbumName'),
+      confirmLabel: locale.value === 'ru' ? 'Создать и добавить' : 'Create & Add',
       maxLength: 120,
     })
   )?.trim();
@@ -1124,9 +1266,9 @@ const codecRows = computed<MetaRow[]>(() => {
   return rows;
 });
 
-const exifSummary = computed<string>(() => {
+const exifBadges = computed<string[]>(() => {
   const meta = details.value?.meta;
-  if (!meta) return '';
+  if (!meta) return [];
   const parts: string[] = [];
   if (meta.fNumber != null && Number.isFinite(meta.fNumber) && meta.fNumber > 0) {
     parts.push(`f/${Number(meta.fNumber.toFixed(1))}`);
@@ -1143,8 +1285,10 @@ const exifSummary = computed<string>(() => {
       : '';
     parts.push(`${Number(meta.focalLength.toFixed(1))} ${mm}${eq}`);
   }
-  return parts.join(' · ');
+  return parts;
 });
+
+const exifSummary = computed<string>(() => exifBadges.value.join(' · '));
 
 const exifRows = computed<MetaRow[]>(() => {
   const item = activeItem.value;
@@ -1338,7 +1482,7 @@ const storageRows = computed<StorageRow[]>(() => {
   margin-bottom: 10px;
   overflow: hidden;
   border-radius: 8px;
-  background: #0e100f;
+  background: var(--ui-surface-solid);
 }
 
 .pp-prev img {
@@ -1515,19 +1659,19 @@ const storageRows = computed<StorageRow[]>(() => {
 }
 
 :root[data-theme='light'] .pp {
-  background: rgba(248, 252, 249, 0.96);
-  border-left-color: rgba(20, 48, 28, 0.14);
-  color: #132117;
+  background: var(--ui-surface-elevated);
+  border-left-color: var(--ui-glass-border);
+  color: var(--ui-text);
 }
 
 :root[data-theme='light'] .pp-sec {
-  border-top-color: rgba(20, 48, 28, 0.12);
+  border-top-color: var(--ui-border);
 }
 
 :root[data-theme='light'] .pp-sec-h,
 :root[data-theme='light'] .pp-kv dt,
 :root[data-theme='light'] .pp-ml-sublabel {
-  color: #425448;
+  color: var(--ui-text-secondary);
 }
 
 :root[data-theme='light'] .pp-sec-h {
@@ -1535,22 +1679,25 @@ const storageRows = computed<StorageRow[]>(() => {
 }
 
 :root[data-theme='light'] .pp-exif-summary {
-  background: rgba(20, 48, 28, 0.06);
-  color: #1f3326;
+  background: color-mix(in srgb, var(--ui-text) 6%, transparent);
+  color: var(--ui-text-secondary);
 }
 
 :root[data-theme='light'] .pp-act {
-  background: rgba(20, 48, 28, 0.07);
-  color: #16261b;
+  background: color-mix(in srgb, var(--ui-text) 7%, transparent);
+}
+
+:root[data-theme='light'] .pp-act:not([aria-pressed='true']) {
+  color: var(--ui-text);
 }
 
 :root[data-theme='light'] .pp-act:hover {
-  background: rgba(20, 48, 28, 0.12);
+  background: color-mix(in srgb, var(--ui-text) 12%, transparent);
 }
 
 :root[data-theme='light'] .pp-meta-badge {
-  background: rgba(16, 136, 56, 0.14);
-  color: #0c5e28;
+  background: var(--ui-glass-accent-bg);
+  color: var(--ui-glass-accent-text);
 }
 
 :root[data-theme='light'] .pp-ml-tag-person {
@@ -1594,6 +1741,7 @@ const storageRows = computed<StorageRow[]>(() => {
   gap: 6px;
 }
 
+.pp-chip-n { color: var(--ui-text-muted); font-size: inherit; font-weight: 400; }
 .pp-chip {
   padding: 4px 10px;
   border: 0;
@@ -1777,6 +1925,289 @@ const storageRows = computed<StorageRow[]>(() => {
 .pp-ml-empty {
   margin: 0;
   font-size: 12.5px;
+}
+
+.pp-body {
+  display: contents;
+}
+
+.pp-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1001;
+  background: var(--ui-modal-scrim, rgba(6, 10, 8, 0.56));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.pp-grabber {
+  display: block;
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--ui-modal-border, rgba(255, 255, 255, 0.28));
+  opacity: 0.85;
+  margin: 10px auto 6px;
+  flex: none;
+  position: relative;
+  touch-action: none;
+}
+
+.pp-grabber::after {
+  content: '';
+  position: absolute;
+  inset: -10px -48px;
+}
+
+.pp.pp--sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1002;
+  width: 100%;
+  max-width: 100vw;
+  height: auto;
+  max-height: 88dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  border-left: 0;
+  border-top: 1px solid var(--ui-glass-border);
+  border-radius: 24px 24px 0 0;
+  box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.38);
+  transform: translate3d(0, 0px, 0);
+  overscroll-behavior: contain;
+}
+
+.pp.pp--sheet .pp-top {
+  flex: none;
+  padding: 4px 16px 12px 20px;
+  margin-bottom: 0;
+  border-bottom: 1px solid var(--ui-border);
+  touch-action: none;
+}
+
+.pp.pp--sheet .pp-title {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+.pp.pp--sheet .pp-x {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--ui-glass-btn-bg);
+  color: var(--ui-text);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pp.pp--sheet .pp-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px max(24px, env(safe-area-inset-bottom, 0px));
+  font-size: 15px;
+}
+
+.pp.pp--sheet .pp-prev {
+  margin-bottom: 0;
+  border-radius: 16px;
+}
+
+.pp.pp--sheet .pp-acts {
+  margin-bottom: 0;
+  gap: 10px;
+}
+
+.pp.pp--sheet .pp-act {
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.pp.pp--sheet [data-panel-info] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pp.pp--sheet .pp-sec {
+  padding: 14px 16px;
+  border-top: 0;
+  border-radius: 18px;
+  background: var(--ui-surface-subtle, rgba(255, 255, 255, 0.05));
+  border: 1px solid var(--ui-border);
+}
+
+.pp.pp--sheet .pp-sec-h {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ui-text-muted);
+}
+
+.pp.pp--sheet .pp-kv {
+  grid-template-columns: minmax(92px, 36%) 1fr;
+  gap: 10px 12px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.pp.pp--sheet .pp-kv dt {
+  font-size: 13px;
+  color: var(--ui-text-muted);
+  align-self: baseline;
+}
+
+.pp.pp--sheet .pp-kv dd {
+  font-size: 15px;
+  color: var(--ui-text);
+}
+
+.pp.pp--sheet .pp-dd-mono {
+  font-size: 13.5px;
+}
+
+.pp.pp--sheet .pp-exif-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.pp.pp--sheet .pp-exif-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--ui-glass-btn-bg);
+  border: 1px solid var(--ui-glass-border);
+  color: var(--ui-text);
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pp.pp--sheet .pp-crumbs {
+  gap: 8px;
+}
+
+.pp.pp--sheet .pp-sep {
+  display: none;
+}
+
+.pp.pp--sheet .pp-link,
+.pp.pp--sheet .pp-crumb-text {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--ui-glass-btn-bg);
+  border: 1px solid var(--ui-border);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.pp.pp--sheet .pp-chips {
+  gap: 8px;
+}
+
+.pp.pp--sheet .pp-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.pp.pp--sheet .pp-plus {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 999px;
+}
+
+.pp.pp--sheet .pp-ml-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 14px;
+}
+
+.pp.pp--sheet .pp-ml-caption {
+  font-size: 15px;
+}
+
+.pp.pp--sheet .pp-dev {
+  padding: 8px 0;
+  font-size: 15px;
+}
+
+.pp.pp--sheet .pp-desc {
+  font-size: 16px;
+  line-height: 1.45;
+  min-height: 84px;
+  padding: 12px 14px;
+  border-radius: 14px;
+}
+
+.pp.pp--sheet .pp-menu button {
+  min-height: 44px;
+  padding: 10px 12px;
+  font-size: 15px;
+}
+
+.pp.pp--sheet .pp-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+
+.pp.pp--sheet .pp-map-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--ui-glass-accent-bg);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+:root[data-theme='light'] .pp.pp--sheet .pp-sec {
+  background: color-mix(in srgb, var(--ui-text) 4%, transparent);
+  border-color: var(--ui-border);
+}
+
+:root[data-theme='light'] .pp.pp--sheet .pp-exif-badge {
+  background: color-mix(in srgb, var(--ui-text) 6%, transparent);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -27,24 +27,30 @@
       :id="popoverId"
       ref="popoverRef"
       class="theme-menu-popover"
+      :class="{ 'theme-menu-popover--multi': multiThemesEnabled }"
       role="dialog"
       :aria-label="t('theme')"
       data-theme-menu
       @click.stop
     >
       <ThemeSelector ref="selectorRef" />
+      <ThemePalettePicker v-if="multiThemesEnabled" variant="compact" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from '../composables/useI18n';
 import { useTheme } from '../composables/useTheme';
+import { useViewActivity } from '../composables/useViewActivity';
+import { isMultiThemesEnabled } from '../theme/flag';
+import ThemePalettePicker from './ThemePalettePicker.vue';
 import ThemeSelector from './ThemeSelector.vue';
 
 const { t } = useI18n();
 const { effectiveTheme } = useTheme();
+const multiThemesEnabled = computed(() => isMultiThemesEnabled());
 const triggerIcon = computed(() => effectiveTheme.value === 'light' ? '☀' : '☾');
 const open = ref(false);
 const triggerRef = ref<HTMLButtonElement | null>(null);
@@ -74,6 +80,23 @@ const close = (restoreFocus = false) => {
   }
 };
 
+// Outside-click close for headers with backdrop-filter (e.g. SharedView, DownloadsView),
+// where `position: fixed` on .theme-menu-backdrop is contained by the topbar strip.
+const onDocumentPointerDown = (event: PointerEvent) => {
+  if (!open.value) return;
+  const target = event.target as Node | null;
+  if (!target) return;
+  if (triggerRef.value?.contains(target) || popoverRef.value?.contains(target)) return;
+  close(false);
+};
+
+watch(open, (isOpen) => {
+  if (isOpen) document.addEventListener('pointerdown', onDocumentPointerDown, true);
+  else document.removeEventListener('pointerdown', onDocumentPointerDown, true);
+});
+onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPointerDown, true));
+useViewActivity({ onHide: () => { open.value = false; } });
+
 const toggleFromClick = () => {
   if (open.value) {
     close(false);
@@ -94,7 +117,6 @@ const openFromKeyboard = () => {
 }
 .theme-menu-trigger {
   position: relative;
-  z-index: 402;
   display: grid;
   place-items: center;
   width: 36px;
@@ -114,17 +136,23 @@ const openFromKeyboard = () => {
   color: var(--ui-text);
   background: var(--ui-brand-soft);
 }
+.theme-menu-trigger[aria-expanded="true"] {
+  z-index: calc(var(--z-popover, 600) - 1);
+}
 .theme-menu-backdrop {
   position: fixed;
-  z-index: 400;
+  z-index: calc(var(--z-popover, 600) - 2);
   inset: 0;
 }
 .theme-menu-popover {
   position: absolute;
-  z-index: 403;
+  z-index: var(--z-popover, 600);
   top: calc(100% + 8px);
   right: 0;
-  min-width: 210px;
+  display: grid;
+  gap: 8px;
+  min-width: 220px;
+  max-width: calc(100vw - 24px);
   padding: 10px;
   border: 1px solid var(--ui-border);
   border-radius: var(--radius-md);
@@ -133,6 +161,9 @@ const openFromKeyboard = () => {
   box-shadow: var(--ui-shadow);
   backdrop-filter: blur(12px);
   transition: opacity var(--transition-fast), transform var(--transition-fast);
+}
+.theme-menu-popover--multi {
+  min-width: 320px;
 }
 
 @media (prefers-reduced-motion: reduce) {

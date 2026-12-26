@@ -414,7 +414,7 @@ function setupDefaultMocks() {
   });
   vi.mocked(spacesApi.create).mockResolvedValue({
     id: 'alb-new',
-    name: 'Новый альбом',
+    name: 'Новый Space',
     role: 'owner',
     owner: { id: 'user-1', name: 'Vlad', email: 'vlad@example.com' },
     members: [],
@@ -587,28 +587,29 @@ describe('Batch 8 Explorer: Tree Exclusive Highlight, Yandex Search Scope, Yande
     });
     await flushPromises();
 
-    // Navigate to Yandex Disk root -> scope pill "в: Яндекс Диск"
+    // Navigate to Yandex Disk root -> contextual placeholder without inline scope pill
     (wrapper.vm as any).openYandexPath('/');
     await flushPromises();
     await nextTick();
 
     expect((wrapper.vm as any).s2ScopeLabel).toBe('Яндекс Диск');
     expect((wrapper.vm as any).s2ScopeMode).toBe('current');
-    expect(wrapper.get('[data-s2-scope-pill]').text()).toContain('Яндекс Диск');
+    expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(wrapper.get('[data-s2-input]').attributes('placeholder')).toBe('Поиск в «Яндекс Диск»…');
 
     // Scoped Yandex suggestions come from exposed DashboardYandexDisk.items (folders + files, no Q Space albums)
     expect((wrapper.vm as any).s2SearchFolders.map((f: any) => f.name)).toContain('Фото');
     expect((wrapper.vm as any).s2SearchItems.map((i: any) => i.title)).toContain('cat.jpg');
     expect((wrapper.vm as any).s2SearchAlbums).toEqual([]);
 
-    // Non-matching query shows "Искать везде" CTA in Yandex section
+    // Non-matching query shows "Искать везде" CTA in Yandex section and inline scope toggle in ActiveFiltersStrip
     (wrapper.vm as any).searchQuery = 'nonexistent-xyz';
     await nextTick();
     expect((wrapper.vm as any).showScopedSearchEverywhereCta).toBe(true);
     expect(wrapper.find('[data-dashboard-view="yandex"] [data-search-everywhere-btn]').exists()).toBe(true);
 
-    // Dismissing scope pill × switches to global search -> DashboardYandexDisk receives empty query (not trapped!)
-    await wrapper.get('[data-s2-scope-clear]').trigger('click');
+    // Switching inline scope toggle to 'global' -> DashboardYandexDisk receives empty query (not trapped!)
+    await wrapper.get('[data-s2-inline-scope="global"]').trigger('click');
     await nextTick();
     expect((wrapper.vm as any).s2ScopeMode).toBe('global');
     const ydComp = wrapper.findComponent(DashboardYandexDisk);
@@ -651,11 +652,12 @@ describe('Batch 8 Explorer: Tree Exclusive Highlight, Yandex Search Scope, Yande
 
     // Mutations invalidate Yandex media library cache
     vi.mocked(invalidateYandexMediaLibrary).mockClear();
-    await yd.get('[data-yandex-add]').trigger('click');
+    await yd.get('[data-yandex-subfolder="/Фото"]').trigger('contextmenu', { clientX: 40, clientY: 50 });
+    document.body.querySelector<HTMLButtonElement>('[data-ctx-action="create-submenu"]')!.click();
     await nextTick();
-    await yd.get('[data-yandex-new-folder]').trigger('click');
+    document.body.querySelector<HTMLButtonElement>('[data-ctx-create-option="folder"]')!.click();
     await flushPromises();
-    expect(yandexDisk.createFolder).toHaveBeenCalledWith('/НоваяПапка');
+    expect(yandexDisk.createFolder).toHaveBeenCalledWith('/Фото/НоваяПапка');
     expect(invalidateYandexMediaLibrary).toHaveBeenCalled();
 
     // PhotoViewer in DashboardView enables favorite for Yandex media & toggles layoutPrefs
@@ -712,7 +714,7 @@ describe('Batch 8 Explorer: Tree Exclusive Highlight, Yandex Search Scope, Yande
     ]);
     await subCard.trigger('dragend');
 
-    // Right-click Yandex folder -> В альбом > Семья
+    // Right-click Yandex folder -> В Space > Семья
     await subCard.trigger('contextmenu', { clientX: 40, clientY: 60 });
     await nextTick();
     const albumTrigger = document.body.querySelector<HTMLButtonElement>('[data-ctx-action="add-to-album"]');
@@ -725,15 +727,15 @@ describe('Batch 8 Explorer: Tree Exclusive Highlight, Yandex Search Scope, Yande
     await flushPromises();
     expect(spacesApi.addYandexFolder).toHaveBeenCalledWith('alb-1', '/Фото');
 
-    // + Новый альбом…
-    vi.mocked(promptDialog).mockResolvedValue('Новый альбом');
+    // + Новый Space…
+    vi.mocked(promptDialog).mockResolvedValue('Новый Space');
     await subCard.trigger('contextmenu', { clientX: 40, clientY: 60 });
     await nextTick();
     document.body.querySelector<HTMLButtonElement>('[data-ctx-action="add-to-album"]')!.click();
     await nextTick();
     document.body.querySelector<HTMLButtonElement>('[data-ctx-new-album]')!.click();
     await flushPromises();
-    expect(spacesApi.create).toHaveBeenCalledWith('Новый альбом');
+    expect(spacesApi.create).toHaveBeenCalledWith('Новый Space');
     expect(spacesApi.addYandexFolder).toHaveBeenCalledWith('alb-new', '/Фото');
 
     // 2. DashboardSidebar: yandex-dir & clouds:yandex draggable + highlightedYandexPath auto-expand & highlight (#14)
@@ -829,7 +831,8 @@ describe('Batch 8 Explorer: Tree Exclusive Highlight, Yandex Search Scope, Yande
     (dash.vm as any).selectDashboardSection({ kind: 'space', spaceId: 'alb-1' });
     await flushPromises();
     await nextTick();
-    expect(dash.find('[data-headroom-space-members]').exists()).toBe(true);
+    expect(dash.find('[data-headroom-space-members]').exists()).toBe(false);
+    expect(dash.find('[data-space-info-members-count]').exists()).toBe(true);
     expect(dash.find('[data-headroom-space-share]').exists()).toBe(false);
   });
 });

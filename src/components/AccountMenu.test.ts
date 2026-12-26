@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { enableAutoUnmount, mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearToken } from '../api/client';
 import AccountMenu from './AccountMenu.vue';
 import { useWinterTheme } from '../composables/useWinterTheme';
+import { useTheme } from '../composables/useTheme';
 import { useI18n } from '../composables/useI18n';
+import { runBackHandlers } from '../composables/useBackHandler';
 
 const push = vi.fn();
 const resetPlugins = vi.hoisted(() => vi.fn());
@@ -17,15 +19,28 @@ vi.mock('../composables/usePlugins', () => ({
   usePlugins: () => ({ reset: resetPlugins }),
 }));
 
+enableAutoUnmount(afterEach);
+
 describe('AccountMenu', () => {
   beforeEach(() => {
+    vi.unstubAllEnvs();
     useI18n().setLocale('en');
     localStorage.clear();
     document.documentElement.removeAttribute('data-theme');
+    document.documentElement.removeAttribute('data-palette');
+    document.documentElement.removeAttribute('data-accent');
+    vi.stubEnv('VITE_QSPACE_MULTI_THEMES_ENABLED', '1');
+    useTheme().setPalette('emerald');
+    useTheme().setAccent('sapphire');
+    vi.unstubAllEnvs();
     document.body.innerHTML = '';
     push.mockClear();
     resetPlugins.mockClear();
     vi.mocked(clearToken).mockClear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it('opens theme choices from the user icon', async () => {
@@ -154,5 +169,61 @@ describe('AccountMenu', () => {
     await toggleBtn.trigger('click');
     expect(useI18n().locale.value).toBe('ru');
     useI18n().setLocale('en');
+  });
+
+  it('hides palette picker when experimental multi-themes flag is off', async () => {
+    const wrapper = mount(AccountMenu, {
+      props: { glass: true },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    await wrapper.get('[data-account-menu-trigger]').trigger('click');
+
+    expect(wrapper.findAll('[role="radio"]')).toHaveLength(3);
+    expect(wrapper.findAll('[data-palette-choice]')).toHaveLength(0);
+  });
+
+  it('switches palette and reveals 6 graphite accents when flag is on while keeping 3 polarity radios', async () => {
+    vi.stubEnv('VITE_QSPACE_MULTI_THEMES_ENABLED', '1');
+    const wrapper = mount(AccountMenu, {
+      props: { glass: true },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    await wrapper.get('[data-account-menu-trigger]').trigger('click');
+
+    expect(wrapper.findAll('[role="radio"]')).toHaveLength(3);
+    expect(wrapper.findAll('[data-palette-choice]')).toHaveLength(4);
+    expect(wrapper.find('[data-graphite-accents]').exists()).toBe(false);
+
+    await wrapper.get('[data-palette-choice="twilight"]').trigger('click');
+    expect(useTheme().palette.value).toBe('twilight');
+    expect(document.documentElement.dataset.palette).toBe('twilight');
+
+    await wrapper.get('[data-palette-choice="graphite"]').trigger('click');
+    expect(wrapper.find('[data-graphite-accents]').exists()).toBe(true);
+    expect(wrapper.findAll('[data-accent-choice]')).toHaveLength(6);
+
+    await wrapper.get('[data-accent-choice="teal"]').trigger('click');
+    expect(useTheme().accent.value).toBe('teal');
+    expect(document.documentElement.dataset.accent).toBe('teal');
+    expect(wrapper.findAll('[role="radio"]')).toHaveLength(3);
+  });
+
+  it('closes on Android Back via LIFO back handler when open and ignores Back when closed', async () => {
+    const wrapper = mount(AccountMenu, {
+      props: { placement: 'sidebar', glass: true },
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+
+    expect(runBackHandlers()).toBe(false);
+
+    await wrapper.get('[data-account-menu-trigger]').trigger('click');
+    expect(wrapper.find('[data-account-menu]').exists()).toBe(true);
+
+    expect(runBackHandlers()).toBe(true);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('[data-account-menu]').exists()).toBe(false);
+    expect(runBackHandlers()).toBe(false);
+
+    wrapper.unmount();
   });
 });

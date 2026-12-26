@@ -25,6 +25,7 @@ export interface SheetDragPhysicsResult {
   backdropOpacity: Ref<number>;
   isDragging: ComputedRef<boolean>;
   isActive: ComputedRef<boolean>;
+  hasDragged: Ref<boolean>;
   phase: Ref<SheetDragPhase>;
   sheetStyle: ComputedRef<Record<string, string>>;
   backdropStyle: ComputedRef<Record<string, string>>;
@@ -42,9 +43,9 @@ const DISMISS_VELOCITY_PX_PER_MS = 0.55;
 const DISMISS_MAX_DISTANCE_PX = 105;
 const DISMISS_HEIGHT_RATIO = 0.28;
 const DISMISS_DURATION_MS = 200;
-const SNAP_BACK_DURATION_MS = 270;
+const SNAP_BACK_DURATION_MS = 280;
 const DISMISS_EASING = 'cubic-bezier(0.2, 0.9, 0.2, 1)';
-const SNAP_BACK_EASING = 'cubic-bezier(0.22, 1.2, 0.36, 1)';
+const SNAP_BACK_EASING = 'cubic-bezier(0.32, 0.72, 0, 1)';
 const VELOCITY_WINDOW_MS = 100;
 const STALE_RELEASE_MS = 80;
 
@@ -111,6 +112,7 @@ export function useSheetDragPhysics(options: SheetDragPhysicsOptions): SheetDrag
   const phase = ref<SheetDragPhase>('idle');
   const offsetY = ref(0);
   const backdropOpacity = ref(1);
+  const hasDragged = ref(false);
 
   const isDragging = computed(() => phase.value === 'dragging');
   const isActive = computed(() => phase.value !== 'idle');
@@ -124,6 +126,8 @@ export function useSheetDragPhysics(options: SheetDragPhysicsOptions): SheetDrag
   let touchId: number | null = null;
   let samples: Array<{ y: number; t: number }> = [];
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
+  let settleTransitionEl: HTMLElement | null = null;
+  let settleTransitionHandler: ((event: TransitionEvent) => void) | null = null;
 
   function isEnabled(): boolean {
     return typeof options.enabled === 'function' ? options.enabled() : Boolean(unref(options.enabled));
@@ -134,6 +138,11 @@ export function useSheetDragPhysics(options: SheetDragPhysicsOptions): SheetDrag
       clearTimeout(settleTimer);
       settleTimer = null;
     }
+    if (settleTransitionEl && settleTransitionHandler) {
+      settleTransitionEl.removeEventListener('transitionend', settleTransitionHandler);
+    }
+    settleTransitionEl = null;
+    settleTransitionHandler = null;
   }
 
   function reset(): void {
@@ -147,6 +156,7 @@ export function useSheetDragPhysics(options: SheetDragPhysicsOptions): SheetDrag
     phase.value = 'idle';
     offsetY.value = 0;
     backdropOpacity.value = 1;
+    hasDragged.value = false;
   }
 
   function findTouch(list: TouchList): Touch | null {
@@ -211,12 +221,25 @@ export function useSheetDragPhysics(options: SheetDragPhysicsOptions): SheetDrag
     phase.value = 'snapping';
     offsetY.value = 0;
     backdropOpacity.value = 1;
-    settleTimer = setTimeout(() => {
-      settleTimer = null;
+
+    const finishSnap = () => {
+      clearSettleTimer();
       if (phase.value === 'snapping') {
         phase.value = 'idle';
       }
-    }, SNAP_BACK_DURATION_MS);
+    };
+
+    const sheet = options.sheetEl.value;
+    if (sheet) {
+      settleTransitionEl = sheet;
+      settleTransitionHandler = (event: TransitionEvent) => {
+        if (event.target !== event.currentTarget || event.propertyName !== 'transform') return;
+        finishSnap();
+      };
+      sheet.addEventListener('transitionend', settleTransitionHandler);
+    }
+
+    settleTimer = setTimeout(finishSnap, SNAP_BACK_DURATION_MS);
   }
 
   function dismissSheet(sheetHeight: number): void {
@@ -267,6 +290,9 @@ export function useSheetDragPhysics(options: SheetDragPhysicsOptions): SheetDrag
     }
 
     clearSettleTimer();
+    if (phase.value === 'snapping') {
+      phase.value = 'idle';
+    }
     tracking = true;
     decided = false;
     fromHandle = isHandle;
@@ -313,6 +339,7 @@ export function useSheetDragPhysics(options: SheetDragPhysicsOptions): SheetDrag
         }
       }
       decided = true;
+      hasDragged.value = true;
       phase.value = 'dragging';
     }
 
@@ -363,13 +390,21 @@ export function useSheetDragPhysics(options: SheetDragPhysicsOptions): SheetDrag
   }
 
   const sheetStyle = computed<Record<string, string>>((): Record<string, string> => {
-    if (phase.value === 'idle') return {};
+    if (phase.value === 'idle') {
+      if (!isEnabled() || !hasDragged.value) return {};
+      return {
+        transform: 'translate3d(0, 0px, 0)',
+        willChange: 'transform',
+        backfaceVisibility: 'hidden',
+      };
+    }
     const y = Math.round(offsetY.value * 100) / 100;
     if (phase.value === 'dragging') {
       return {
         transform: `translate3d(0, ${y}px, 0)`,
         transition: 'none',
         willChange: 'transform',
+        backfaceVisibility: 'hidden',
       };
     }
     if (phase.value === 'dismissing') {
@@ -377,12 +412,14 @@ export function useSheetDragPhysics(options: SheetDragPhysicsOptions): SheetDrag
         transform: `translate3d(0, ${y}px, 0)`,
         transition: `transform ${DISMISS_DURATION_MS}ms ${DISMISS_EASING}`,
         willChange: 'transform',
+        backfaceVisibility: 'hidden',
       };
     }
     return {
       transform: 'translate3d(0, 0px, 0)',
       transition: `transform ${SNAP_BACK_DURATION_MS}ms ${SNAP_BACK_EASING}`,
       willChange: 'transform',
+      backfaceVisibility: 'hidden',
     };
   });
 
@@ -459,6 +496,7 @@ export function useSheetDragPhysics(options: SheetDragPhysicsOptions): SheetDrag
     backdropOpacity,
     isDragging,
     isActive,
+    hasDragged,
     phase,
     sheetStyle,
     backdropStyle,

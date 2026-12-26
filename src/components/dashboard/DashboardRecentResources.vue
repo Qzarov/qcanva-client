@@ -1,5 +1,5 @@
 <template>
-  <div v-if="items.length" class="dashboard-recents-layout" :class="recentViewMode === 'grid' ? 'dashboard-recents-grid' : 'dashboard-recents-list'" :aria-label="t('recentResources')" data-recent-layout>
+  <div v-if="items.length" class="dashboard-recents-layout" :class="recentViewMode === 'grid' ? 'dashboard-recents-grid q-tile-grid' : 'dashboard-recents-list'" :aria-label="t('recentResources')" data-recent-layout>
     <div
       v-for="item in items"
       :key="`${item.type}-${item.id}`"
@@ -12,7 +12,7 @@
       :draggable="(isLoggedIn && !isCoarse) || undefined"
       class="dashboard-recent-card"
       :data-winter-snowdrift="recentViewMode === 'grid' ? '' : undefined"
-      :class="{ 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes(selectionKey(item))) }"
+      :class="{ 'q-tile': recentViewMode === 'grid', 'is-dragging-group': Boolean(dnd.activeDrag.value?.keys.includes(selectionKey(item))) }"
       @click="onCardClick($event, item)"
       @dblclick.stop="emit('open', item)"
       @keydown.enter.self.prevent="emit('open', item)"
@@ -21,19 +21,35 @@
       @drag="onDragMove"
       @dragend="onDragEnd"
     >
-      <ResourceThumb v-if="recentViewMode === 'grid'" :kind="item.type" :id="item.id" :version="item.updatedAt || undefined" />
-      <ResourceIcon :kind="item.type" :template-type="item.templateType" :data-resource-icon="item.type" aria-hidden="true" />
-      <span class="dashboard-recent-title">{{ displayRecentTitle(item) }}</span>
-      <span class="dashboard-recent-info">
-        <span v-if="folderPath(item)" class="dashboard-recent-path" :title="folderPath(item) || undefined" data-recent-folder-path><Folder :size="12" aria-hidden="true" /><span class="dashboard-recent-path-name">{{ folderPath(item) }}</span></span>
-        <span class="dashboard-recent-meta">{{ formatOpenedAt(item.openedAt) }}</span>
-        <span class="dashboard-recent-meta-mobile">{{ formatMobileDate(new Date(item.openedAt).toISOString()) }}</span>
-      </span>
+      <TileBody v-if="recentViewMode === 'grid'" :kind="item.type" :template-type="item.templateType" :name="displayRecentTitle(item)">
+        <template #page>
+          <ResourceThumb :kind="item.type" :id="item.id" :version="item.updatedAt || undefined" />
+        </template>
+        <template #icon>
+          <ResourceIcon :kind="item.type" :template-type="item.templateType" :size="15" :data-resource-icon="item.type" />
+        </template>
+        <template #name>
+          <span class="q-tile-text dashboard-recent-title" :title="displayRecentTitle(item)">{{ displayRecentTitle(item) }}</span>
+        </template>
+        <template #meta>
+          <span data-tile-date>{{ openedDate(item) }}</span>
+        </template>
+      </TileBody>
+      <template v-else>
+        <ResourceIcon :kind="item.type" :template-type="item.templateType" :data-resource-icon="item.type" aria-hidden="true" />
+        <span class="dashboard-recent-title">{{ displayRecentTitle(item) }}</span>
+        <span class="dashboard-recent-info">
+          <span v-if="folderPath(item)" class="dashboard-recent-path" :title="folderPath(item) || undefined" data-recent-folder-path><Folder :size="12" aria-hidden="true" /><span class="dashboard-recent-path-name">{{ folderPath(item) }}</span></span>
+          <span class="dashboard-recent-meta">{{ formatOpenedAt(item.openedAt) }}</span>
+          <span class="dashboard-recent-meta-mobile">{{ formatMobileDate(new Date(item.openedAt).toISOString()) }}</span>
+        </span>
+      </template>
       <button
         type="button"
         class="card-manage"
         :title="t('groupActions')"
         :aria-label="t('groupActions')"
+        @pointerdown.stop
         @click.stop="emit('contextmenu', $event, item)"
       >⋯</button>
     </div>
@@ -44,6 +60,8 @@
 import { Folder } from '@lucide/vue';
 import ResourceIcon from '../ResourceIcon.vue';
 import ResourceThumb from './ResourceThumb.vue';
+import TileBody from './TileBody.vue';
+import { shortDate } from '../../dashboard/tile-meta';
 import { useExplorerGroupDnd, type GroupDragEntry } from '../../composables/useExplorerGroupDnd';
 import { resourceTypeLabel } from '../../composables/useExplorerWorkspaceHelpers';
 import { useFileAccent } from '../../composables/useFileFrequency';
@@ -85,6 +103,9 @@ function displayRecentTitle(item: RecentResourceItem): string {
   return raw;
 }
 
+const openedDate = (item: RecentResourceItem) =>
+  (item.openedAt ? shortDate(new Date(item.openedAt).toISOString(), locale.value) : '');
+
 function onCardClick(event: MouseEvent, item: RecentResourceItem): void {
   if ((event.target as HTMLElement | null)?.closest('.card-manage')) return;
   if (isTouchInteraction(event)) {
@@ -102,6 +123,7 @@ function hoverInfoOf(item: RecentResourceItem): FileInfo {
     rows: [
       [t('fileInfoType'), resourceTypeLabel(item.type, t, item.templateType)],
       [t('fileInfoModified'), modified],
+      [t('driveFolder'), props.folderPath(item)],
     ],
   };
 }
@@ -142,6 +164,13 @@ function onDragEnd(): void {
 .dashboard-recent-card {
   position: relative;
 }
+/* Older card rules clamp the title to two lines; a tile has one. */
+.q-tile .dashboard-recent-title {
+  display: block;
+  font-size: inherit;
+  line-height: inherit;
+  white-space: nowrap;
+}
 .dashboard-recent-card .card-manage {
   top: 6px;
   right: 6px;
@@ -151,11 +180,13 @@ function onDragEnd(): void {
     opacity: 0;
   }
 }
-@media (max-width: 720px), (pointer: coarse) {
+@media (max-width: 768px), (pointer: coarse) {
   .dashboard-recent-card {
-    padding-right: 44px;
     -webkit-touch-callout: none;
     user-select: none;
+  }
+  .dashboard-recents-list .dashboard-recent-card {
+    padding-right: 44px;
   }
   .dashboard-recent-card .card-manage {
     opacity: 1;

@@ -25,6 +25,10 @@
         <router-link :to="buildResourcePath('interactive-template', snapshot.id)" data-testid="wl-open-edit">{{ t('wlOpenForEdit') }}</router-link>
       </div>
     </template>
+    <template #topbar-actions>
+      <SaveSharedControl v-if="showSave" :target="saveTarget" :viewer-state="viewerState" variant="wishlist" />
+      <NotificationBell />
+    </template>
   </WishlistBoard>
 </template>
 
@@ -43,6 +47,10 @@ import { useWishlistClaims } from '../composables/useWishlistClaims';
 import { useWishlistGuestActions } from '../composables/useWishlistGuestActions';
 import { toBoardItems, type BoardItem } from '../utils/wishlistBoard';
 import { buildResourcePath } from '../navigation/resourceUrls';
+import SaveSharedControl from '../components/sharing/SaveSharedControl.vue';
+import NotificationBell from '../components/notifications/NotificationBell.vue';
+import { isSharedMountsEnabled } from '../sharing/sharedMountsFlag';
+import type { SaveSharedTarget } from '../sharing/useSaveShared';
 
 /**
  * `/w/:token`: the public wishlist, open to anonymous visitors. A guest books and
@@ -93,6 +101,11 @@ const { imageToken, setImageToken, handleImageError, reset: resetImageTokens } =
 useDocumentTitle(title);
 
 const resolveImage = (url: string) => resolveResourceImageUrl(url, 'interactive-template', snapshot.value?.id, imageToken.value);
+
+// «Добавить к себе»: for everyone but the owner (guests are sent to sign in first).
+const showSave = computed(() => isSharedMountsEnabled() && Boolean(snapshot.value) && snapshot.value?.viewerMode !== 'owner');
+const saveTarget = computed<SaveSharedTarget | null>(() => (token.value ? { kind: 'wishlist-token', token: token.value } : null));
+const viewerState = computed(() => snapshot.value?.viewerState ?? null);
 
 async function load(silent = false) {
   if (unmounted) return;

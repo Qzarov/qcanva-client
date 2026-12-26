@@ -6,7 +6,7 @@
     v-bind="fileAccent('interactive-template', item.id)"
     :data-select-key="isLoggedIn ? selectionKey(item) : undefined"
     :data-selected="isSelected(item) || undefined"
-    class="canvas-card html-doc-card interactive-template-card"
+    class="q-tile canvas-card html-doc-card interactive-template-card"
     data-winter-snowdrift
     :data-template-resource="item.id"
     tabindex="0"
@@ -15,19 +15,22 @@
     @keydown.enter.prevent="onCardEnter($event, item.id)"
     @contextmenu.prevent.stop="emit('contextmenu', $event, item)"
   >
-    <ResourceThumb kind="interactive-template" :id="item.id" :version="item.updatedAt" />
-    <div class="card-title card-title-with-icon">
-      <ResourceIcon kind="interactive-template" :template-type="item.templateType" data-resource-icon="interactive-template" :data-template-type="item.templateType" role="img" :aria-label="interactiveTemplateTypeLabel(item.templateType)" />
-      <span class="card-title-text">{{ item.title }}</span>
-    </div>
-    <div class="card-meta">
-      <span v-if="cardFolderPath(item)" class="card-folder" data-card-folder :title="cardFolderPath(item)"><Folder :size="12" aria-hidden="true" /><span class="card-folder-name">{{ cardFolderPath(item) }}</span></span>
-      <span class="card-date">{{ formatDate(item.updatedAt) }}</span>
-    </div>
+    <TileBody kind="interactive-template" :template-type="item.templateType" :name="item.title || t('untitled')">
+      <template #page>
+        <ResourceThumb kind="interactive-template" :id="item.id" :version="item.updatedAt" />
+      </template>
+      <template #icon>
+        <ResourceIcon kind="interactive-template" :template-type="item.templateType" :size="15" data-resource-icon="interactive-template" :data-template-type="item.templateType" role="img" :aria-label="interactiveTemplateTypeLabel(item.templateType)" />
+      </template>
+      <template #meta>
+        <span data-tile-date>{{ shortDate(item.updatedAt, locale) }}</span>
+      </template>
+    </TileBody>
     <button
       v-if="!isMultiSelected"
       class="card-manage"
       :data-menu-trigger="menuId(item)"
+      @pointerdown.stop
       @click.stop="onManageClick($event, item)"
       title="Действия с шаблоном"
       :disabled="isBusy"
@@ -45,9 +48,10 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Folder } from '@lucide/vue';
 import { isTouchInteraction } from '../../composables/useTouchDevice';
 import ResourceIcon from '../ResourceIcon.vue';
+import TileBody from './TileBody.vue';
+import { shortDate } from '../../dashboard/tile-meta';
 import DashboardResourceMenu from './DashboardResourceMenu.vue';
 import ResourceThumb from './ResourceThumb.vue';
 import { useFileAccent } from '../../composables/useFileFrequency';
@@ -99,6 +103,8 @@ function hoverInfoOf(item: InteractiveTemplateRecord): FileInfo {
     rows: [
       [t('fileInfoType'), props.interactiveTemplateTypeLabel(item.templateType)],
       [t('fileInfoModified'), modified],
+      [t('driveFolder'), props.cardFolderPath(item)],
+      [t('tags'), item.tags?.map((tag: { name: string }) => tag.name.replace(/^#+/, '')).join(', ')],
     ],
   };
 }
@@ -125,3 +131,16 @@ function onCardEnter(event: KeyboardEvent, id: string): void {
   emit('open', id);
 }
 </script>
+
+<style scoped>
+@media (max-width: 768px), (pointer: coarse) {
+  .canvas-card {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+
+  .card-manage {
+    opacity: 1;
+  }
+}
+</style>

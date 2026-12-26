@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { canvas, getCurrentUser, htmlDocuments, interactiveTemplates, isAdmin, recentResources, refreshCurrentUserRole, request, resourceFolders, setToken, textDocuments, wishlistHeaders, wishlists } from './client';
+import { canvas, clearToken, getCurrentUser, htmlDocuments, interactiveTemplates, isAdmin, onAuthChanged, onAuthCleared, recentResources, refreshCurrentUserRole, request, resourceFolders, setToken, textDocuments, wishlistHeaders, wishlists } from './client';
 
 function jsonBody(call: [RequestInfo | URL, RequestInit?]) {
   return JSON.parse((call[1] as RequestInit).body as string);
@@ -609,5 +609,64 @@ describe('wishlists API client', () => {
     expect(calls.map((c) => (c[1] as RequestInit).method)).toEqual(['PATCH', 'PUT', 'POST']);
     expect(jsonBody(calls[1]!)).toEqual({ itemIds: ['a', 'b'] });
     expect(jsonBody(calls[2]!)).toEqual({ scope: 'who' });
+  });
+});
+
+describe('onAuthChanged', () => {
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it('notifies listeners on setToken and clearToken and stops after unsubscribe', () => {
+    const spy = vi.fn();
+    const stop = onAuthChanged(spy);
+
+    setToken('tok-a', 'user', 'user', { id: 'u1', email: 'a@example.com' });
+    setToken('tok-b', 'user', 'user', { id: 'u2', email: 'b@example.com' });
+    clearToken();
+    expect(spy).toHaveBeenCalledTimes(3);
+
+    stop();
+    setToken('tok-c');
+    clearToken();
+    expect(spy).toHaveBeenCalledTimes(3);
+  });
+
+  it('iterates over a snapshot of listeners so hooks added mid-notification do not run immediately', () => {
+    const lateSpy = vi.fn();
+    let registeredLate = false;
+    let stopLate: () => void = () => {};
+    const stopFirst = onAuthChanged(() => {
+      if (!registeredLate) {
+        registeredLate = true;
+        stopLate = onAuthChanged(lateSpy);
+      }
+    });
+
+    setToken('tok-a');
+    expect(lateSpy).not.toHaveBeenCalled();
+
+    setToken('tok-b');
+    expect(lateSpy).toHaveBeenCalledTimes(1);
+
+    stopFirst();
+    stopLate();
+  });
+
+  it('does not double-fire onAuthChanged when an onAuthCleared listener sets a new token', () => {
+    const changeSpy = vi.fn();
+    const stopChange = onAuthChanged(changeSpy);
+    const stopClear = onAuthCleared(() => {
+      setToken('tok-replacement');
+    });
+
+    setToken('tok-initial');
+    changeSpy.mockClear();
+
+    clearToken();
+    expect(changeSpy).toHaveBeenCalledTimes(1);
+
+    stopClear();
+    stopChange();
   });
 });

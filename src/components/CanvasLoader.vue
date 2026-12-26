@@ -3284,7 +3284,7 @@ g:hover > .edge-midpoint-conn {
 /* ===== Context menu ===== */
 .context-menu {
   position: absolute;
-  z-index: 200;
+  z-index: var(--z-context-menu, 1900);
   background: var(--ui-surface-elevated);
   backdrop-filter: blur(12px);
   border: 1px solid var(--ui-border);
@@ -3449,7 +3449,7 @@ g:hover > .edge-midpoint-conn {
 .node-fullscreen-editor {
   /* The shared glass recipe (--ui-glass-*, style.css); only the full-screen
      backdrop - denser than any floating panel - and the button are its own. */
-  --nfe-backdrop: rgba(10, 14, 11, 0.86);
+  --nfe-backdrop: color-mix(in srgb, var(--ui-page) 86%, transparent);
   --nfe-glass-bg: var(--ui-glass-bg);
   --nfe-glass-border: var(--ui-glass-border);
   --nfe-glass-highlight: var(--ui-glass-highlight);
@@ -3472,8 +3472,8 @@ g:hover > .edge-midpoint-conn {
 }
 
 :root[data-theme='light'] .node-fullscreen-editor {
-  --nfe-backdrop: rgba(240, 246, 241, 0.88);
-  --nfe-button-bg: rgba(20, 91, 37, 0.06);
+  --nfe-backdrop: color-mix(in srgb, var(--ui-page) 88%, transparent);
+  --nfe-button-bg: var(--ui-glass-btn-bg);
 }
 
 .node-fullscreen-editor-header {
@@ -3955,7 +3955,7 @@ g:hover > .edge-midpoint-conn {
   background: var(--ui-surface-elevated);
   backdrop-filter: blur(12px);
   box-shadow: var(--ui-shadow);
-  z-index: 40;
+  z-index: var(--z-popover, 600);
 }
 .canvas-controls .ctrl-add-menu-item {
   display: flex;

@@ -1,20 +1,21 @@
 <template>
   <Transition name="ctx-sheet-fade">
     <div
-      v-if="isCompactSheet && isMenuVisible"
+      v-if="(isSheet || dropdown) && isMenuVisible"
       class="explorer-ctx-backdrop"
-      :style="sheetDrag.backdropStyle.value"
+      :class="{ 'is-clear': dropdown }"
+      :style="dropdown ? undefined : sheetDrag.backdropStyle.value"
       data-ctx-backdrop
       @click.stop="emit('close')"
     ></div>
   </Transition>
-  <Transition :name="isCompactSheet ? 'ctx-sheet-slide' : 'card-menu-pop'">
+  <Transition :name="dropdown ? 'ctx-drop' : isSheet ? 'ctx-sheet-slide' : 'card-menu-pop'">
     <div
       v-if="isMenuVisible"
       ref="menuEl"
       class="explorer-ctx-menu"
-      :class="{ 'is-sheet': isCompactSheet, 'is-sheet-dragging': sheetDrag.isActive.value }"
-      :data-ctx-sheet="isCompactSheet ? 'true' : undefined"
+      :class="{ 'is-sheet': isSheet, 'is-dropdown': dropdown, 'is-sheet-dragging': sheetDrag.isActive.value }"
+      :data-ctx-sheet="isSheet ? 'true' : undefined"
       role="menu"
       tabindex="-1"
       :aria-label="t('groupActions')"
@@ -26,15 +27,40 @@
       @click.stop
       @contextmenu.prevent
     >
-      <div v-if="isCompactSheet" class="explorer-ctx-handle" data-sheet-handle aria-hidden="true"></div>
+      <div v-if="isSheet" class="explorer-ctx-handle" data-sheet-handle aria-hidden="true"></div>
 
       <Transition
-        :name="isCompactSheet ? (submenuDirection === 'fwd' ? 'ctx-sheet-drill-fwd' : 'ctx-sheet-drill-back') : undefined"
-        :mode="isCompactSheet ? 'out-in' : undefined"
-        :css="isCompactSheet"
+        :name="isSheet ? (submenuDirection === 'fwd' ? 'ctx-sheet-drill-fwd' : 'ctx-sheet-drill-back') : undefined"
+        :mode="isSheet ? 'out-in' : undefined"
+        :css="isSheet"
       >
-        <div :key="isCompactSheet ? (sheetSubmenu ?? 'root') : 'desktop'" class="explorer-ctx-pane">
-      <template v-if="isCompactSheet && sheetSubmenu === 'create'">
+        <div :key="isSheet ? (sheetSubmenu ?? 'root') : 'desktop'" class="explorer-ctx-pane">
+      <div v-if="sheetInfo && !sheetSubmenu" class="explorer-ctx-info" data-ctx-info>
+        <strong>{{ sheetInfo.title }}</strong>
+        <dl v-if="sheetInfo.rows.length">
+          <template v-for="[label, value] in sheetInfo.rows" :key="label"><dt>{{ label }}</dt><dd>{{ value }}</dd></template>
+        </dl>
+      </div>
+      <!-- What a phone's top bar has no room for: how the page is shown. One row per switch,
+           named by what pressing it gives. -->
+      <template v-if="viewGroups.length && !sheetSubmenu">
+        <button
+          v-for="group in viewGroups"
+          :key="group.id"
+          type="button"
+          class="explorer-ctx-item"
+          role="menuitem"
+          :data-ctx-view-group="group.id"
+          :data-ctx-view="otherOption(group).value"
+          @click="onPickView(group.id, otherOption(group).value)"
+        >
+          <component :is="otherOption(group).icon" :size="15" aria-hidden="true" />
+          <span>{{ otherOption(group).action ?? otherOption(group).label }}</span>
+        </button>
+        <div v-if="count === 1" class="explorer-ctx-sep" role="separator"></div>
+      </template>
+
+      <template v-if="isSheet && sheetSubmenu === 'create'">
         <div class="explorer-ctx-sheet-head" data-sheet-handle>
           <button type="button" class="explorer-ctx-back" data-ctx-back @click="sheetSubmenu = null">
             <ArrowLeft :size="16" aria-hidden="true" />
@@ -58,7 +84,7 @@
         </div>
       </template>
 
-      <template v-else-if="isCompactSheet && sheetSubmenu === 'albums'">
+      <template v-else-if="isSheet && sheetSubmenu === 'albums'">
         <div class="explorer-ctx-sheet-head" data-sheet-handle>
           <button type="button" class="explorer-ctx-back" data-ctx-back @click="sheetSubmenu = null">
             <ArrowLeft :size="16" aria-hidden="true" />
@@ -92,7 +118,7 @@
             data-ctx-new-album
             @click="onCreateNewAlbum"
           >
-            <Plus :size="14" aria-hidden="true" />
+            <SpacePlusIcon :size="16" />
             <span class="explorer-ctx-sub-name">{{ t('photosPanelNewAlbum') }}</span>
           </button>
         </div>
@@ -162,9 +188,9 @@
         </button>
       </template>
 
-      <template v-else>
+      <template v-else-if="count">
       <button
-        v-if="count === 1"
+        v-if="count === 1 && canOpen"
         type="button"
         class="explorer-ctx-item"
         role="menuitem"
@@ -229,6 +255,18 @@
         <span>{{ shareLabel }}</span>
       </button>
 
+      <button
+        v-if="canCopyLink"
+        type="button"
+        class="explorer-ctx-item"
+        role="menuitem"
+        data-ctx-action="copy-link"
+        @click="onCopyLink"
+      >
+        <Link2 :size="15" aria-hidden="true" />
+        <span>{{ t('spovCopyLink') }}</span>
+      </button>
+
       <div
         v-if="canAlbum"
         class="explorer-ctx-album-wrap"
@@ -250,7 +288,7 @@
           @pointerdown="onAlbumTriggerPointerDown"
           @click="onAlbumTriggerClick"
         >
-          <FolderHeart :size="15" aria-hidden="true" />
+          <SpaceIcon :size="15" />
           <span>{{ t('explorerAddToAlbum') }}</span>
           <ChevronRight :size="13" class="explorer-ctx-chevron" aria-hidden="true" />
         </button>
@@ -279,6 +317,8 @@
         <Heart :size="15" aria-hidden="true" />
         <span>{{ favoriteLabel }}</span>
       </button>
+
+      <DesktopStorageMenuItem :items="items" @done="emit('close')" />
 
       <div
         v-if="hasSecondaryActions"
@@ -356,7 +396,7 @@
   <Teleport to="body">
     <Transition name="ctx-flyout-pop">
       <div
-        v-if="!isCompactSheet && isMenuVisible && hasCreateMenu && createOpen"
+        v-if="!isSheet && isMenuVisible && hasCreateMenu && createOpen"
         ref="createFlyoutEl"
         class="explorer-ctx-flyout"
         role="menu"
@@ -396,7 +436,7 @@
   <Teleport to="body">
     <Transition name="ctx-flyout-pop">
       <div
-        v-if="!isCompactSheet && isMenuVisible && !emptyArea && canAlbum && albumsOpen"
+        v-if="!isSheet && isMenuVisible && !emptyArea && canAlbum && albumsOpen"
         ref="flyoutEl"
         class="explorer-ctx-flyout"
         role="menu"
@@ -425,7 +465,7 @@
             :data-ctx-album="album.id"
             @click="onPickAlbum(album.id)"
           >
-            <Images
+            <SpaceIcon
               :size="14"
               class="explorer-ctx-album-icon"
               :style="{ color: album.color || 'var(--color-brands, #44cf6e)' }"
@@ -465,6 +505,15 @@ export interface ExplorerContextMenuItem {
   albumIds?: ReadonlyArray<string>;
 }
 
+/** One two-way choice of how the page is shown (the top «⋯» of a phone). */
+export interface ExplorerContextMenuViewGroup {
+  id: string;
+  label: string;
+  value: string;
+  /** `action` names the row that switches to this option. */
+  options: ReadonlyArray<{ value: string; label: string; action?: string; icon: import('vue').Component }>;
+}
+
 export interface ExplorerContextMenuAlbum {
   id: string;
   name: string;
@@ -492,13 +541,12 @@ import {
   Eye,
   FileCode2,
   FileText,
-  FolderHeart,
   FolderInput,
   FolderMinus,
   FolderPlus,
   Heart,
-  Images,
   Info,
+  Link2,
   Pencil,
   Plus,
   RefreshCw,
@@ -510,10 +558,15 @@ import {
   Upload,
   Workflow,
 } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
+import SpacePlusIcon from '../SpacePlusIcon.vue';
 import { registerBackHandler } from '../../composables/useBackHandler';
 import { useI18n } from '../../composables/useI18n';
+import { fileInfoOfTile } from '../../directives/fileInfo';
 import { useSheetDragPhysics } from '../../composables/useSheetDragPhysics';
+import { markUiTransition } from '../../composables/useUiTransitionLock';
 import { useTouchDevice } from '../../composables/useTouchDevice';
+import DesktopStorageMenuItem from '../../desktop/DesktopStorageMenuItem.vue';
 
 const props = withDefaults(defineProps<{
   open: boolean;
@@ -526,9 +579,11 @@ const props = withDefaults(defineProps<{
   emptyCreateFolderLabel?: string;
   canCreate?: boolean;
   createOptions?: ReadonlyArray<ExplorerContextMenuCreateOption>;
+  canOpen?: boolean;
   canOpenNewTab?: boolean;
   yandexContext?: boolean;
   canShare?: boolean;
+  canCopyLink?: boolean;
   canAlbum?: boolean;
   canRemoveFromAlbum?: boolean;
   canFavorite?: boolean;
@@ -542,7 +597,12 @@ const props = withDefaults(defineProps<{
   deleteLabel?: string;
   isFavorite?: boolean;
   albums?: ReadonlyArray<ExplorerContextMenuAlbum>;
+  /** Falls from the button at (x, y), its right edge at x, instead of a bottom sheet. */
+  dropdown?: boolean;
+  viewGroups?: ReadonlyArray<ExplorerContextMenuViewGroup>;
 }>(), {
+  dropdown: false,
+  viewGroups: () => [],
   items: () => [],
   emptyArea: false,
   showEmptyCreateFolder: true,
@@ -550,9 +610,11 @@ const props = withDefaults(defineProps<{
   emptyCreateFolderLabel: '',
   canCreate: false,
   createOptions: () => [],
+  canOpen: true,
   canOpenNewTab: true,
   yandexContext: false,
   canShare: true,
+  canCopyLink: false,
   canAlbum: true,
   canRemoveFromAlbum: false,
   canFavorite: true,
@@ -573,6 +635,7 @@ const emit = defineEmits<{
   'open-new-tab': [item: ExplorerContextMenuItem];
   'create-item': [kind: string, items: ReadonlyArray<ExplorerContextMenuItem>];
   share: [items: ReadonlyArray<ExplorerContextMenuItem>];
+  'copy-link': [items: ReadonlyArray<ExplorerContextMenuItem>];
   'add-to-album': [albumId: string | undefined, items: ReadonlyArray<ExplorerContextMenuItem>];
   'remove-from-album': [items: ReadonlyArray<ExplorerContextMenuItem>];
   'toggle-favorite': [items: ReadonlyArray<ExplorerContextMenuItem>];
@@ -587,10 +650,12 @@ const emit = defineEmits<{
   'create-folder': [];
   add: [];
   refresh: [];
+  'pick-view': [groupId: string, value: string];
 }>();
 
 const { t } = useI18n();
 const { isCompactSheet } = useTouchDevice();
+const isSheet = computed(() => isCompactSheet.value && !props.dropdown);
 const menuEl = ref<HTMLElement | null>(null);
 const albumTriggerEl = ref<HTMLButtonElement | null>(null);
 const flyoutEl = ref<HTMLElement | null>(null);
@@ -629,8 +694,17 @@ let createOpenedByHover = false;
 let lastCreatePointerType = '';
 
 const count = computed(() => props.items.length);
-const isMenuVisible = computed(() => Boolean(props.open && (props.emptyArea || count.value === 1)));
-const sheetDragEnabled = computed(() => isCompactSheet.value && isMenuVisible.value);
+const isMenuVisible = computed(() => Boolean(props.open && (props.emptyArea || count.value === 1 || props.viewGroups.length > 0)));
+/** What the hover card says on a desktop: full name, exact time, folder, tags. */
+const sheetInfo = computed(() => (
+  isMenuVisible.value && isSheet.value && !props.emptyArea && props.items[0]?.key ? fileInfoOfTile(props.items[0].key) : null
+));
+const sheetDragEnabled = computed(() => isSheet.value && isMenuVisible.value);
+watch(sheetDragEnabled, (active, prev) => {
+  if (prev !== undefined && active !== prev) {
+    markUiTransition(280);
+  }
+});
 const sheetDrag = useSheetDragPhysics({
   sheetEl: menuEl,
   enabled: sheetDragEnabled,
@@ -658,12 +732,28 @@ const hasSecondaryActions = computed(() =>
   ),
 );
 
+const DROPDOWN_WIDTH = 248;
+
+const otherOption = (group: ExplorerContextMenuViewGroup) =>
+  group.options.find((option) => option.value !== group.value) ?? group.options[0]!;
+
+function onPickView(groupId: string, value: string): void {
+  emit('pick-view', groupId, value);
+  emit('close');
+}
+
 const positionStyle = computed(() => {
-  if (isCompactSheet.value) return sheetDrag.sheetStyle.value;
+  if (isSheet.value) return sheetDrag.sheetStyle.value;
   const vw = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 800;
   const w = measured.value.w;
   const h = measured.value.h;
+  if (props.dropdown) {
+    return {
+      left: `${Math.round(Math.max(8, Math.min(props.x - DROPDOWN_WIDTH, vw - DROPDOWN_WIDTH - 8)))}px`,
+      top: `${Math.round(Math.max(8, props.y))}px`,
+    };
+  }
   const left = Math.max(8, Math.min(props.x, Math.max(8, vw - w - 10)));
   const top = Math.max(8, Math.min(props.y, Math.max(8, vh - h - 10)));
   return {
@@ -873,7 +963,7 @@ function onOutsidePointerDown(event: Event): void {
 }
 
 function onMenuFocusOut(event: FocusEvent): void {
-  if (!isMenuVisible.value || pointerInsideMenu || isCompactSheet.value) return;
+  if (!isMenuVisible.value || pointerInsideMenu || isSheet.value) return;
   const next = event.relatedTarget as Node | null;
   if (!next || !isInsideMenuOrFlyout(next)) {
     emit('close');
@@ -881,6 +971,7 @@ function onMenuFocusOut(event: FocusEvent): void {
 }
 
 function onDocFocusIn(event: FocusEvent): void {
+  if (isSheet.value) return;
   if (!menuEl.value) return;
   const target = event.target as Node | null;
   if (target && !isInsideMenuOrFlyout(target)) {
@@ -893,6 +984,7 @@ function onWindowBlur(): void {
 }
 
 function onWindowScroll(event: Event): void {
+  if (isSheet.value) return;
   if (!menuEl.value) return;
   const target = event.target as Node | null;
   if (isInsideMenuOrFlyout(target)) return;
@@ -968,7 +1060,7 @@ watch(isMenuVisible, (visible) => {
 
 watch(sheetSubmenu, (next) => {
   submenuDirection.value = next ? 'fwd' : 'back';
-  if (!isMenuVisible.value || !isCompactSheet.value) return;
+  if (!isMenuVisible.value || !isSheet.value) return;
   markPointerInside();
   void nextTick(() => {
     menuEl.value?.focus({ preventScroll: true });
@@ -1021,7 +1113,7 @@ function onCreateTriggerPointerEnter(event: PointerEvent): void {
 }
 
 function onCreateTriggerEnter(): void {
-  if (isCompactSheet.value || lastCreatePointerType === 'touch') return;
+  if (isSheet.value || lastCreatePointerType === 'touch') return;
   openCreateFlyout(true);
 }
 
@@ -1037,7 +1129,7 @@ function onCreateTriggerKeydown(event: KeyboardEvent): void {
   if (event.key === 'ArrowRight') {
     event.preventDefault();
     event.stopPropagation();
-    if (isCompactSheet.value) {
+    if (isSheet.value) {
       sheetSubmenu.value = 'create';
       return;
     }
@@ -1062,7 +1154,7 @@ function onCreateFlyoutKeydown(event: KeyboardEvent): void {
 function onCreateTriggerClick(): void {
   const pointerType = lastCreatePointerType;
   lastCreatePointerType = '';
-  if (isCompactSheet.value) {
+  if (isSheet.value) {
     sheetSubmenu.value = 'create';
     return;
   }
@@ -1088,6 +1180,11 @@ function onShare(): void {
   emit('close');
 }
 
+function onCopyLink(): void {
+  emit('copy-link', props.items);
+  emit('close');
+}
+
 function onAlbumTriggerPointerEnter(event: PointerEvent): void {
   if (event.pointerType) {
     lastAlbumPointerType = event.pointerType;
@@ -1095,7 +1192,7 @@ function onAlbumTriggerPointerEnter(event: PointerEvent): void {
 }
 
 function onAlbumTriggerEnter(): void {
-  if (isCompactSheet.value || lastAlbumPointerType === 'touch') return;
+  if (isSheet.value || lastAlbumPointerType === 'touch') return;
   openAlbumsFlyout(true);
 }
 
@@ -1111,7 +1208,7 @@ function onAlbumTriggerKeydown(event: KeyboardEvent): void {
   if (event.key === 'ArrowRight') {
     event.preventDefault();
     event.stopPropagation();
-    if (isCompactSheet.value) {
+    if (isSheet.value) {
       sheetSubmenu.value = 'albums';
       return;
     }
@@ -1136,7 +1233,7 @@ function onFlyoutKeydown(event: KeyboardEvent): void {
 function onAlbumTriggerClick(): void {
   const pointerType = lastAlbumPointerType;
   lastAlbumPointerType = '';
-  if (isCompactSheet.value) {
+  if (isSheet.value) {
     sheetSubmenu.value = 'albums';
     return;
   }
@@ -1375,7 +1472,7 @@ function onRefresh(): void {
   width: 100%;
   min-width: 0;
   max-width: 100vw;
-  border-radius: 18px 18px 0 0;
+  border-radius: 24px 24px 0 0;
   border-bottom: 0;
   padding: 8px 10px max(12px, env(safe-area-inset-bottom, 0px));
   max-height: min(78dvh, 560px);
@@ -1383,12 +1480,58 @@ function onRefresh(): void {
   overscroll-behavior: contain;
   transform-origin: bottom center;
   box-sizing: border-box;
+  transform: translate3d(0, 0px, 0);
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
 .explorer-ctx-menu.is-sheet .explorer-ctx-item {
   min-height: 44px;
   font-size: 14px;
-  padding: 10px 12px;
+  padding: 10px 14px;
+  border-radius: 999px;
+}
+
+/* ----- the top «⋯» of a phone: falls from its button ----- */
+.explorer-ctx-backdrop.is-clear {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.explorer-ctx-menu.is-dropdown {
+  position: fixed;
+  z-index: 1900;
+  box-sizing: border-box;
+  width: 248px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 80px);
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 18px;
+  transform-origin: top right;
+}
+.explorer-ctx-menu.is-dropdown .explorer-ctx-item {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+.ctx-drop-enter-active {
+  transition: opacity 160ms ease, transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.ctx-drop-leave-active {
+  transition: opacity 140ms ease, transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.ctx-drop-enter-from,
+.ctx-drop-leave-to {
+  opacity: 0;
+  transform: scale(0.92);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ctx-drop-enter-active,
+  .ctx-drop-leave-active { transition: opacity 120ms ease; }
+  .ctx-drop-enter-from,
+  .ctx-drop-leave-to { transform: none; }
 }
 
 .explorer-ctx-handle {
@@ -1400,6 +1543,24 @@ function onRefresh(): void {
   margin: 2px auto 8px;
   flex: none;
 }
+
+.explorer-ctx-info {
+  padding: 2px 10px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--ui-glass-border, var(--ui-border));
+  color: var(--ui-text);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.explorer-ctx-info strong { font-size: 15px; }
+.explorer-ctx-info dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 6px 0 0;
+}
+.explorer-ctx-info dt { color: var(--ui-text-muted); }
+.explorer-ctx-info dd { margin: 0; }
 
 .explorer-ctx-sheet-head {
   display: flex;
@@ -1415,9 +1576,9 @@ function onRefresh(): void {
   align-items: center;
   gap: 6px;
   min-height: 44px;
-  padding: 6px 12px 6px 8px;
+  padding: 6px 14px 6px 10px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 999px;
   background: transparent;
   color: var(--ui-glass-accent-text, var(--color-brands));
   font: inherit;
@@ -1458,7 +1619,7 @@ function onRefresh(): void {
 
 .ctx-sheet-fade-enter-active,
 .ctx-sheet-fade-leave-active {
-  transition: opacity 200ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: opacity 260ms ease;
 }
 .ctx-sheet-fade-enter-from,
 .ctx-sheet-fade-leave-to {
@@ -1466,10 +1627,10 @@ function onRefresh(): void {
 }
 
 .ctx-sheet-slide-enter-active {
-  transition: transform 260ms cubic-bezier(0.32, 0.72, 0, 1);
+  transition: transform var(--sheet-in);
 }
 .ctx-sheet-slide-leave-active {
-  transition: transform 200ms cubic-bezier(0.2, 0.9, 0.2, 1);
+  transition: transform var(--sheet-out);
 }
 .ctx-sheet-slide-enter-from,
 .ctx-sheet-slide-leave-to {

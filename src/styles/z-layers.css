@@ -1,0 +1,170 @@
+/*
+ * Canonical UI Z-Index Scale & Stacking-Context Isolation (`z-layers.css`).
+ *
+ * Prevents decorative surface primitives (snowdrifts, frost, particles) and
+ * sibling chrome from ever bleeding above floating popovers, menus, viewers,
+ * modals, or tooltips.
+ *
+ * Strict monotonic layer order (enforced by `src/ui/zLayerIsolation.lint.test.ts`):
+ *   0. Surface-local decor (`isolation: isolate`): `--z-surface-frost` (4), `--z-surface-decor` (7)
+ *   1. Sticky page chrome: `--z-sticky-sidebar` (20) .. `--z-sticky-fab` (36)
+ *   2. Raised card/row with open inline menu: `--z-raised-card` (140)
+ *   3. Ambient viewport FX (`.winter-world-canvas`, `.winter-frost-burst`): `--z-ambient-fx` (250)
+ *   4. Mobile drawer & tabbar: `--z-mobile-drawer` (295)
+ *   5. Floating docks & background HUD (`ActivityJournal`, `FloatingMultiselectBar`): `--z-floating-dock` (340)
+ *   6. Floating popovers, menus & dropdowns (+ active ancestor elevation): `--z-popover` (600)
+ *   7. Fullscreen media viewers (`PhotoViewer`, `DashboardMediaViewer`): `--z-viewer` (900)
+ *   8. Modal dialogs (`UiModal`, `UnifiedSharePanel`, nested pickers): `--z-modal` (1000), `--z-modal-nested` (1100)
+ *   9. Right-click context menus (`ПКМ`) & flyouts: `--z-context-menu` (1900)
+ *  10. Teleported pickers inside modals/sheets (`ContactEmailInput`, `DndSelect`): `--z-modal-popover` (10050)
+ *  11. System confirm & upload-conflict modals (`AppDialogHost`): `--z-confirm-modal` (12000)
+ *  12. Tooltips (`.ui-hint`, `.ui-file-info`) & toasts (`ToastContainer`): `--z-tooltip` (12500), `--z-toast` (13000)
+ */
+
+:root {
+  --z-surface-frost: 4;
+  --z-surface-decor: 7;
+  --z-sticky-sidebar: 20;
+  --z-sticky-sash: 24;
+  --z-sticky-chrome: 30;
+  --z-sticky-fab: 36;
+  --z-raised-card: 140;
+  --z-ambient-fx: 250;
+  --z-mobile-drawer: 295;
+  --z-floating-dock: 340;
+  --z-popover: 600;
+  --z-viewer: 900;
+  --z-modal: 1000;
+  --z-modal-nested: 1100;
+  --z-context-menu: 1900;
+  --z-modal-popover: 10050;
+  --z-confirm-modal: 12000;
+  --z-tooltip: 12500;
+  --z-toast: 13000;
+}
+
+/* 1. Seal decorative surface overlays inside their host's own stacking context
+      so internal z-indices (frost = 4, snowdrift = 7) NEVER leak into parent
+      sidebars, headers, or card grids. */
+[data-winter-frost],
+[data-winter-snowdrift] {
+  position: relative;
+  isolation: isolate;
+}
+
+/* 2. Guarantee every floating inline/teleported menu or popover sits at or
+      above `--z-popover` even if a component stylesheet omitted `z-index`. */
+:is(
+  .account-menu-popover,
+  .theme-menu-popover,
+  .ui-menu__panel:not(.ui-menu__panel--sheet),
+  .card-menu,
+  .card-menu-dropdown,
+  .text-doc-export-list,
+  .text-doc-table-menu,
+  [data-tippy-root],
+  .people-popover,
+  .drive-create-menu,
+  .drive-item-dropdown-menu,
+  .device-menu-list,
+  .sync-events-popover,
+  .text-doc-menu-popover,
+  .text-doc-link-action-menu,
+  .canvas-color-menu:not(.canvas-color-menu-inline),
+  .board-label-manager__popover,
+  .html-sync-popover,
+  .ctrl-add-menu,
+  .pvb-pop,
+  .ssc-pop,
+  .mobile-action-popover,
+  .mobile-add-sheet,
+  [data-s2-popover],
+  [data-floating-popup]
+) {
+  z-index: var(--z-popover, 600);
+}
+
+[data-tippy-root] {
+  z-index: var(--z-popover, 600) !important;
+}
+
+/* 3. Elevate any card, tile, or `[data-winter-snowdrift]`/`[data-winter-frost]`
+      host while it holds an open inline `.card-menu` or dropdown, so the open
+      menu (including mobile fixed bottom-sheets) always clears sibling cards,
+      snowdrifts, FABs, ambient snowfall, mobile tabbars, and floating docks. */
+:is(
+  [data-winter-snowdrift],
+  [data-winter-frost],
+  .canvas-card,
+  .subfolder-card,
+  .dashboard-recent-card,
+  .ml-card,
+  .wl-card,
+  .exp-row
+):has(
+  .card-menu:not(:empty),
+  .card-menu-dropdown,
+  .drive-item-dropdown-menu,
+  .ui-menu__panel,
+  .mobile-action-popover,
+  .device-menu-list,
+  [data-floating-popup]
+) {
+  z-index: var(--z-popover, 600);
+}
+
+/* 4. Elevate any trigger wrapper AND its ancestor chrome stacking context
+      (sidebar, sidebar footer, topbars, headroom bar, editor headers) while an
+      inline popover is open inside it, so overhanging menus (`AccountMenu`,
+      `ThemeMenu`, `UiMenu`, `TextDocumentExportMenu`, `DriveCreateMenu`,
+      `DriveItemActionsMenu`, `CanvasParticipants`, `BoardEditor`) always paint
+      above sibling snowdrifts, resize sashes, headers, FABs, ambient particles,
+      and bottom docks. */
+:is(
+  .account-menu,
+  .theme-menu,
+  .ui-menu,
+  .text-doc-export,
+  .drive-create-dropdown-container,
+  .drive-item-menu-container,
+  .board-label-manager,
+  .pvb-popwrap,
+  .sync-menu-wrap,
+  .canvas-people,
+  .control-menu,
+  .mobile-action-menu,
+  .dashboard-sidebar-footer,
+  .dashboard-sidebar,
+  .dashboard-sidebar-frame,
+  .top-chrome,
+  .explorer-headroom,
+  .ws-header,
+  .dp-top,
+  .wl-chrome-anchor,
+  .wl-topbar,
+  .text-doc-topbar,
+  .html-editor-bar,
+  .sv-topbar,
+  .downloads-topbar,
+  .admin-topbar,
+  .settings-topbar,
+  .template-header,
+  .board-editor__toolbar,
+  .canvas-header
+):has(
+  .account-menu-popover,
+  .theme-menu-popover,
+  .ui-menu__panel:not(.ui-menu__panel--sheet),
+  .text-doc-export-list,
+  .people-popover,
+  .drive-create-menu,
+  .drive-item-dropdown-menu,
+  .board-label-manager__popover,
+  .pvb-pop,
+  .sync-events-popover,
+  .html-sync-popover,
+  .mobile-action-popover:not(.dashboard-menu-sheet),
+  [data-floating-popup]
+) {
+  z-index: var(--z-popover, 600);
+}

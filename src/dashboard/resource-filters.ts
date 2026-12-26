@@ -1,4 +1,5 @@
 import { typePasses, type DashboardContentType } from './content-filter';
+import { normalizeTagKey } from './search-facets';
 
 export type ResourceTag = { name: string };
 export type FilterableResource = {
@@ -18,8 +19,19 @@ export type ResourceFilterOptions = {
 
 const normalizedQuery = (query: string) => query.trim().toLowerCase();
 
-export const matchesSelectedTags = (tags: ResourceTag[] = [], selectedTags: string[]) =>
-  selectedTags.length === 0 || selectedTags.some((selected) => tags.some((tag) => tag.name === selected));
+export const matchesSelectedTags = (
+  tags: ResourceTag[] = [],
+  selectedTags: readonly string[],
+  mode: 'and' | 'or' = 'and',
+): boolean => {
+  const normalizedSelected = selectedTags.map((tag) => normalizeTagKey(tag)).filter(Boolean);
+  if (normalizedSelected.length === 0) return true;
+  const tagKeys = new Set(tags.map((tag) => normalizeTagKey(tag.name)).filter(Boolean));
+  if (mode === 'or') {
+    return normalizedSelected.some((selected) => tagKeys.has(selected));
+  }
+  return normalizedSelected.every((selected) => tagKeys.has(selected));
+};
 
 const matchesResource = (item: FilterableResource, searchContext: string, options: ResourceFilterOptions) => {
   if (!typePasses(options.contentTypes, item.type as DashboardContentType)) return false;

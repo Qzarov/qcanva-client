@@ -25,6 +25,7 @@ const IGNORED_TARGET_SELECTOR =
 
 export interface PinchScalePayload {
   ratio: number;
+  log2Ratio: number;
   distance: number;
   startDistance: number;
 }
@@ -48,7 +49,7 @@ export interface UsePinchGridZoomOptions {
    * `-1` when fingers pinch together (`ratio <= stepOutRatio`, smaller tiles / more columns).
    * Automatically re-anchors `startDistance` after each step so one continuous gesture can step across levels.
    */
-  onStep?: (direction: 1 | -1) => void;
+  onStep?: (direction: 1 | -1, center: { x: number; y: number }) => void;
   /** Called when the 2-finger gesture ends or cancels. */
   onPinchEnd?: () => void;
 }
@@ -71,6 +72,32 @@ function isIgnoredTarget(target: EventTarget | null): boolean {
   return Boolean((target as HTMLElement).closest(IGNORED_TARGET_SELECTOR));
 }
 
+export function estimateColumnsForTileHeight(
+  tileH: number,
+  containerWidth: number,
+  gap: number,
+  maxCols: number,
+): number {
+  const effectiveW = containerWidth > 0 ? containerWidth : 360;
+  return Math.min(
+    Math.max(1, maxCols),
+    Math.max(1, Math.floor((effectiveW + gap) / (Math.max(1, tileH) + gap) + 1e-6)),
+  );
+}
+
+export function tileHeightForColumns(
+  cols: number,
+  containerWidth: number,
+  gap: number,
+  minH: number,
+  maxH: number,
+): number {
+  const effectiveW = containerWidth > 0 ? containerWidth : 360;
+  const safeCols = Math.max(1, Math.round(cols));
+  const raw = Math.floor((effectiveW - gap * (safeCols - 1)) / safeCols);
+  return Math.max(minH, Math.min(maxH, raw));
+}
+
 export function usePinchGridZoom(
   targetRef: Ref<HTMLElement | null>,
   options: UsePinchGridZoomOptions,
@@ -80,10 +107,13 @@ export function usePinchGridZoom(
 
   const stepInRatio = options.stepInRatio ?? PINCH_STEP_IN_RATIO;
   const stepOutRatio = options.stepOutRatio ?? PINCH_STEP_OUT_RATIO;
+  const stepInLog = Math.max(0.05, Math.log2(stepInRatio));
+  const stepOutLog = Math.max(0.05, Math.abs(Math.log2(stepOutRatio)));
 
   let startDist = 0;
-  let anchorDist = 0;
+  let emittedLog = 0;
   let gestureActive = false;
+  let awaitingAllLifted = false;
   let rafId: number | null = null;
   let pendingScale: PinchScalePayload | null = null;
 
@@ -119,7 +149,7 @@ export function usePinchGridZoom(
     rafId = requestAnimationFrame(flushScale);
   };
 
-  const endGesture = () => {
+  const endGesture = (remainingTouches = 0) => {
     const wasActive = gestureActive;
     if (pendingScale && gestureActive) {
       const payload = pendingScale;
@@ -130,7 +160,8 @@ export function usePinchGridZoom(
     }
     gestureActive = false;
     startDist = 0;
-    anchorDist = 0;
+    emittedLog = 0;
+    awaitingAllLifted = remainingTouches > 0;
     if (wasActive || isPinching.value) {
       isPinching.value = false;
       lastPinchEndAt.value = Date.now();
@@ -141,9 +172,10 @@ export function usePinchGridZoom(
   const beginGesture = (touches: TouchList) => {
     const dist = getTouchDistance(touches);
     gestureActive = true;
+    awaitingAllLifted = false;
     isPinching.value = true;
     startDist = dist >= PINCH_MIN_START_DISTANCE ? dist : 0;
-    anchorDist = startDist;
+    emittedLog = 0;
     options.onPinchStart?.();
   };
 
@@ -156,14 +188,14 @@ export function usePinchGridZoom(
 
   const onTouchMove = (event: TouchEvent) => {
     if (event.touches.length !== 2) {
-      if (gestureActive) {
-        // Keep pinch cooldown active if one finger already lifted mid-gesture.
+      if (gestureActive || awaitingAllLifted) {
+        // Keep pinch cooldown active while a remaining finger is still down.
         lastPinchEndAt.value = Date.now();
       }
       return;
     }
     if (!isEnabled()) {
-      if (gestureActive) endGesture();
+      if (gestureActive) endGesture(event.touches.length);
       return;
     }
     if (!gestureActive) {
@@ -180,42 +212,60 @@ export function usePinchGridZoom(
 
     if (startDist < PINCH_MIN_START_DISTANCE) {
       startDist = dist;
-      anchorDist = dist;
+      emittedLog = 0;
       return;
     }
 
+    const ratio = dist / startDist;
+    const log2Ratio = Math.log2(ratio);
+
     if (options.onScale) {
       scheduleScale({
-        ratio: dist / startDist,
+        ratio,
+        log2Ratio,
         distance: dist,
         startDistance: startDist,
       });
     }
 
-    if (options.onStep && anchorDist >= PINCH_MIN_START_DISTANCE) {
-      const stepRatio = dist / anchorDist;
-      if (stepRatio >= stepInRatio) {
-        anchorDist = dist;
-        options.onStep(1);
+    if (options.onStep) {
+      const [a, b] = [event.touches[0]!, event.touches[1]!];
+      const center = { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+      while (log2Ratio - emittedLog >= stepInLog) {
+        emittedLog += stepInLog;
+        options.onStep(1, center);
         emitQSpaceHaptic('tick');
-      } else if (stepRatio <= stepOutRatio) {
-        anchorDist = dist;
-        options.onStep(-1);
+      }
+      while (emittedLog - log2Ratio >= stepOutLog) {
+        emittedLog -= stepOutLog;
+        options.onStep(-1, center);
         emitQSpaceHaptic('tick');
       }
     }
   };
 
   const onTouchEnd = (event: TouchEvent) => {
-    if (!gestureActive) return;
-    if (event.touches.length < 2) {
-      endGesture();
+    if (gestureActive) {
+      if (event.touches.length < 2) {
+        endGesture(event.touches.length);
+      }
+      return;
+    }
+    if (awaitingAllLifted && event.touches.length === 0) {
+      awaitingAllLifted = false;
+      lastPinchEndAt.value = Date.now();
     }
   };
 
   const onTouchCancel = () => {
-    if (!gestureActive) return;
-    endGesture();
+    if (gestureActive) {
+      endGesture(0);
+      return;
+    }
+    if (awaitingAllLifted) {
+      awaitingAllLifted = false;
+      lastPinchEndAt.value = Date.now();
+    }
   };
 
   let boundEl: HTMLElement | null = null;
@@ -227,11 +277,12 @@ export function usePinchGridZoom(
     boundEl.removeEventListener('touchend', onTouchEnd);
     boundEl.removeEventListener('touchcancel', onTouchCancel);
     boundEl = null;
-    if (gestureActive) {
+    if (gestureActive || awaitingAllLifted) {
       cancelScheduledScale();
       gestureActive = false;
+      awaitingAllLifted = false;
       startDist = 0;
-      anchorDist = 0;
+      emittedLog = 0;
       isPinching.value = false;
     }
   };

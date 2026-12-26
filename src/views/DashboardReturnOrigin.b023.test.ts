@@ -373,14 +373,14 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     expect(wrapper.find('[data-headroom-space-menu]').exists()).toBe(false);
     expect(wrapper.find('[data-headroom-space-actions]').exists()).toBe(false);
     expect(wrapper.find('[data-space-menu]').exists()).toBe(false);
-    expect(wrapper.get('[data-headroom-space-members]').text().trim()).toBe('Участников: 1');
+    expect(wrapper.get('[data-space-info-members-count]').text()).toContain('1');
     expect(wrapper.find('[data-headroom-space-share]').exists()).toBe(false);
 
     // Click pill -> opens UnifiedSharePanel, and inviting a member refreshes pill cleanly to Участников: 2 (never "12")
-    await wrapper.get('[data-headroom-space-members]').trigger('click');
+    await wrapper.get('[data-space-info-invite]').trigger('click');
     await flushPromises();
     expect(document.querySelector('[data-testid="unified-share-panel"]')).toBeTruthy();
-    vi.mocked(spacesApi.get).mockResolvedValueOnce({
+    const withOlga: Awaited<ReturnType<typeof spacesApi.get>> = {
       id: 'alb-own',
       name: 'Семья',
       role: 'owner',
@@ -389,7 +389,9 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
       sources: [],
       createdAt: '2026-11-20T10:00:00Z',
       updatedAt: '2026-11-22T10:00:00Z',
-    });
+    };
+    // Asked twice: by the dashboard and by the Space row.
+    vi.mocked(spacesApi.get).mockResolvedValueOnce(withOlga).mockResolvedValueOnce(withOlga);
     await (wrapper.vm as any).onUnifiedShareChanged({
       targetType: 'space',
       targetId: 'alb-own',
@@ -401,8 +403,7 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     });
     await flushPromises();
     await nextTick();
-    expect(wrapper.get('[data-headroom-space-members]').text().trim()).toBe('Участников: 2');
-    expect(wrapper.get('[data-headroom-space-members]').attributes('title')).toBe('Участников: 2');
+    expect(wrapper.get('[data-space-info-members-count]').text()).toContain('2');
     (wrapper.vm as any).onCloseUnifiedShare();
     await nextTick();
 
@@ -419,11 +420,13 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     await flushPromises();
     await nextTick();
 
-    expect(wrapper.get('[data-headroom-space-members]').text().trim()).toBe('Участников: 3');
+    expect(wrapper.get('[data-space-info-members-count]').text()).toContain('3');
     expect(wrapper.find('[data-headroom-space-menu]').exists()).toBe(false);
-    await wrapper.get('[data-headroom-space-members]').trigger('click');
+    // Not the owner: no inviting, a person opens their own small menu.
+    expect(wrapper.find('[data-space-info-invite]').exists()).toBe(false);
+    await wrapper.get('[data-space-person]').trigger('click');
     await flushPromises();
-    expect(document.querySelector('[data-testid="unified-share-panel"]')).toBeTruthy();
+    expect(document.querySelector('[data-space-person-menu]')).toBeTruthy();
   });
 
   it('shows owner vs member actions in Album ПКМ context menu (no Download/Move/AddToAlbum)', async () => {
@@ -459,9 +462,9 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     await wrapper.get('[data-explorer-context-menu] [data-ctx-action="delete"]').trigger('click');
     await flushPromises();
     expect(spacesApi.remove).toHaveBeenCalledWith('alb-own');
-    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'recent' });
+    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'spaces' });
 
-    // 2. Member album on Главная #feed-spaces card: NO Rename, NO Download, Delete label is "Покинуть альбом"
+    // 2. Member album on Главная #feed-spaces card: NO Rename, NO Download, Delete label is "Покинуть Space"
     await wrapper.get('[data-shared-space="alb-shared"]').trigger('contextmenu', { clientX: 90, clientY: 140 });
     await nextTick();
     const feedMemberMenu = wrapper.get('[data-explorer-context-menu]');
@@ -469,7 +472,7 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     expect(feedMemberMenu.find('[data-ctx-action="share"]').exists()).toBe(true);
     expect(feedMemberMenu.find('[data-ctx-action="rename"]').exists()).toBe(false);
     expect(feedMemberMenu.find('[data-ctx-action="download"]').exists()).toBe(false);
-    expect(feedMemberMenu.get('[data-ctx-action="delete"]').text().trim()).toBe('Покинуть альбом');
+    expect(feedMemberMenu.get('[data-ctx-action="delete"]').text().trim()).toBe('Покинуть Space');
 
     // Open member album, then right-click in Sidebar & Leave -> removes member and exits active space
     await wrapper.get('[data-album-id="alb-shared"]').trigger('click');
@@ -482,12 +485,12 @@ describe('B-023: Album header members pill, Album ПКМ menu, and Editor return
     expect(memberMenu.find('[data-ctx-action="share"]').exists()).toBe(true);
     expect(memberMenu.find('[data-ctx-action="rename"]').exists()).toBe(false);
     expect(memberMenu.find('[data-ctx-action="download"]').exists()).toBe(false);
-    expect(memberMenu.get('[data-ctx-action="delete"]').text().trim()).toBe('Покинуть альбом');
+    expect(memberMenu.get('[data-ctx-action="delete"]').text().trim()).toBe('Покинуть Space');
 
     await memberMenu.get('[data-ctx-action="delete"]').trigger('click');
     await flushPromises();
     expect(spacesApi.removeMember).toHaveBeenCalledWith('alb-shared', 'user-1');
-    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'recent' });
+    expect((wrapper.vm as any).activeSection).toEqual({ kind: 'spaces' });
   });
 
   it('starts on recent (Главная) on fresh mount without prior resource navigation', async () => {

@@ -102,3 +102,132 @@ button.space-source-chip { padding: 0 12px; cursor: pointer; }
 @media (max-width: 720px) {
   .subfolder-card-date { overflow: visible; text-overflow: clip; white-space: normal; line-height: 1.25; }
 }
+
+/* The top bar slid away: sticky group heads take its place (one Space uses the same variable). */
+.app-main.is-headroom-hidden { --feed-sticky-top: calc(-10px - var(--explorer-headroom-h, 52px)); }
+
+/* The curtain over a scrolled feed (components/dashboard/FeedCurtain.vue): the Gallery's gradient,
+   the section's name and the sort pill on one line. */
+.feed-curtain {
+  position: sticky;
+  top: var(--feed-sticky-top, 0px);
+  z-index: calc(var(--z-sticky-sidebar, 20) + 1);
+  height: 0;
+  pointer-events: none;
+  transition: top 220ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.feed-curtain.is-row { height: 44px; }
+.feed-curtain-shade {
+  position: absolute;
+  top: -20px;
+  height: 92px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ui-page) 92%, transparent) 0%,
+    color-mix(in srgb, var(--ui-page) 74%, transparent) 58%,
+    transparent 100%
+  );
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+.feed-curtain.is-stuck > .feed-curtain-shade { opacity: 1; }
+:root[data-theme='light'] .feed-curtain-shade {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ui-page) 96%, transparent) 0%,
+    color-mix(in srgb, var(--ui-page) 78%, transparent) 58%,
+    transparent 100%
+  );
+}
+/* Over a table the names would mix with the rows: the line itself is solid there. */
+.feed-curtain.is-row > .feed-curtain-shade {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ui-page) 97%, transparent) 66%, transparent 100%);
+}
+/* The table of «Папки» has no sort line of its own, and its rows must not show through the name. */
+.feed-curtain.is-table > .feed-curtain-shade {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--ui-page) 97%, transparent) 66%, transparent 100%);
+}
+.feed-curtain-window {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 44px;
+  overflow: hidden;
+}
+.feed-curtain-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 290px 0 10px;
+}
+.feed-curtain-title {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ui-text);
+  font-size: 16px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.feed-curtain-count { flex: none; color: var(--ui-text-secondary); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.feed-curtain-sort {
+  position: absolute;
+  top: 0;
+  /* Clear of the scrubber, and in one place with or without it. */
+  right: 94px;
+  display: flex;
+  align-items: center;
+  height: 44px;
+  pointer-events: auto;
+}
+/* A phone hides this word in other bars; here it says what the pill does. */
+.dashboard-view .feed-curtain-sort .pvb-pill .pvb-pill-prefix { display: inline; }
+/* The curtain says the name of the section on screen; the buttons of the coming one give way to the pill. */
+[data-feed-current].shared-table-group,
+[data-feed-current].spov-table-group,
+[data-feed-current] > .feed-group-head { visibility: hidden; }
+.feed-group-head > * { transition: opacity 140ms ease; }
+[data-feed-entering] > .feed-group-head > :not(.spov-group-title, .spov-group-heading, .shared-group-title, .spov-group-count, .shared-group-count, .feed-group-title, .feed-group-count) { opacity: 0; }
+@media (max-width: 899.98px), (pointer: coarse) {
+  .feed-curtain-sort { right: 0; }
+  .feed-curtain-name { padding-right: 190px; }
+}
+@media (max-width: 640px) {
+  /* The head beside it needs its whole width at rest. */
+  .feed-curtain { height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .feed-curtain,
+  .feed-curtain-shade,
+  .feed-group-head > * { transition: none; }
+}
+
+/* «Создать Space» in the top bar of the Spaces tab. */
+.spaces-top-create {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 14px 0 11px;
+  border: 1px solid var(--ui-glass-accent-border, var(--ui-border));
+  border-radius: 999px;
+  background: var(--ui-glass-accent-bg, var(--ui-surface-subtle));
+  color: var(--ui-glass-accent-text, var(--ui-text));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.spaces-top-create:active { transform: scale(0.97); }
+@media (pointer: coarse) {
+  .spaces-top-create { min-height: 44px; }
+}
+/* A narrow window: the search keeps its words, the button keeps its plus. */
+@media (min-width: 768.02px) and (max-width: 899.98px) {
+  .spaces-top-create { justify-content: center; width: 34px; padding: 0; }
+  .spaces-top-create span { display: none; }
+}

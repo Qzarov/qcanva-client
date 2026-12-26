@@ -4,7 +4,6 @@
     .card-menu-pop-enter-active,
     .ctx-flyout-pop-enter-active,
     .s2-pop-fade-enter-active,
-    .fmb-album-menu.fmb-pop-enter-active,
     .mv-album-menu.mv-pop-enter-active,
     .pv-album-menu.pv-pop-enter-active
   ) {
@@ -35,4 +34,9 @@
     from { opacity: 0; translate: 0 5px; }
     to { opacity: 1; translate: 0 0; }
   }
+}
+
+/* On a phone the action sheet and the selection bar share the bottom edge: the sheet goes first. */
+body:has(.explorer-ctx-menu.is-sheet) [data-floating-multiselect-bar] {
+  visibility: hidden;
 }

@@ -1,4 +1,5 @@
 import { inject, onBeforeUnmount, onMounted, provide } from 'vue';
+import { isPointerAllowedForElement } from '../ui/topLayerGuard';
 import { useWinterTheme } from './useWinterTheme';
 
 const shakeInstalled = Symbol('frost-shake');
@@ -11,7 +12,7 @@ function shake(tile: HTMLElement) {
   const layer = document.createElement('div');
   layer.className = 'winter-frost-burst';
   layer.setAttribute('aria-hidden', 'true');
-  layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:1500;user-select:none';
+  layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:var(--z-ambient-fx, 250);user-select:none';
   document.body.append(layer);
   bursts.add(layer);
   tile.dataset.frostShaken = 'true';
@@ -69,6 +70,7 @@ export function useFrostShake() {
     if (!(target instanceof Element)) return;
     const tile = target.closest<HTMLElement>(cards);
     if (!tile || typeof tile.animate !== 'function' || tile.matches(':disabled, .is-dragging-group, .wl-card.is-dragging, [data-frost-shaken]')) return;
+    if (event instanceof MouseEvent && !isPointerAllowedForElement(tile, event)) return;
     if (event instanceof KeyboardEvent && (target !== tile || tile.matches('button'))) return;
     const control = target.closest(controls);
     if (control && tile !== control && tile.contains(control)) return;

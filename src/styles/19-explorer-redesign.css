@@ -3,21 +3,21 @@
 
 :root,
 :root[data-theme='dark'] {
-  --explorer-text: #e8fae8;
-  --explorer-text-2: #d6f2d6;
-  --explorer-muted: #a8c6a8;
-  --explorer-glass-bg-deep: rgba(10, 14, 11, 0.85);
-  --explorer-section-line: rgba(168, 198, 168, 0.22);
-  --explorer-section-text: rgba(214, 242, 214, 0.64);
+  --explorer-text: var(--ui-text);
+  --explorer-text-2: var(--ui-text-secondary);
+  --explorer-muted: var(--ui-text-muted);
+  --explorer-glass-bg-deep: color-mix(in srgb, var(--ui-page) 85%, transparent);
+  --explorer-section-line: color-mix(in srgb, var(--ui-text-muted) 22%, transparent);
+  --explorer-section-text: color-mix(in srgb, var(--ui-text-secondary) 64%, transparent);
 }
 
 :root[data-theme='light'] {
-  --explorer-text: #172019;
-  --explorer-text-2: #4b5d50;
-  --explorer-muted: #5f6f63;
-  --explorer-glass-bg-deep: rgba(247, 250, 247, 0.92);
-  --explorer-section-line: rgba(20, 91, 37, 0.14);
-  --explorer-section-text: rgba(23, 32, 25, 0.56);
+  --explorer-text: var(--ui-text);
+  --explorer-text-2: var(--ui-text-secondary);
+  --explorer-muted: var(--ui-text-muted);
+  --explorer-glass-bg-deep: color-mix(in srgb, var(--ui-surface-solid) 92%, transparent);
+  --explorer-section-line: var(--ui-glass-border);
+  --explorer-section-text: color-mix(in srgb, var(--ui-text) 56%, transparent);
 }
 
 body.resizing,
@@ -308,24 +308,32 @@ body.resizing * {
 }
 
 .sb-brand-mini {
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
+  width: 30px;
+  height: 30px;
+  border-radius: 27%;
   flex: none;
-  background: var(--ui-glass-accent-tint), var(--ui-glass-accent-bg);
-  border: 1px solid var(--ui-glass-accent-border);
-  box-shadow: var(--ui-glass-accent-shadow);
-  color: var(--ui-glass-accent-text);
-  font-weight: 800;
-  font-size: 12.5px;
+  /* The app icon's black plate, in both themes. */
+  background: #020403;
+  border: 1px solid color-mix(in srgb, var(--ui-brand) 26%, transparent);
+  box-shadow: none;
+  color: var(--ui-brand, var(--ui-glass-accent-text));
+  padding: 0;
   display: grid;
   place-items: center;
   cursor: pointer;
 }
 
+.sb-brand-logo {
+  width: 80%;
+  height: auto;
+  margin-top: -6%;
+  display: block;
+  flex: none;
+}
+
 .explorer-sidebar .sb-title {
   font-weight: 700;
-  font-size: 13.5px;
+  font-size: 14.5px;
   letter-spacing: -0.01em;
   color: var(--ui-text);
   white-space: nowrap;
@@ -395,19 +403,21 @@ body.resizing * {
 
 .sb-home-btn {
   width: 100%;
-  height: 32px;
+  min-height: 38px;
+  height: auto;
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 9px;
-  margin-bottom: 6px;
+  gap: 8px;
+  padding: 7px 10px;
+  margin-bottom: 8px;
   border-radius: 9px;
   border: 1px solid var(--ui-glass-border);
   background: var(--ui-glass-btn-bg);
   box-shadow: var(--ui-glass-inset-highlight);
   color: var(--ui-text);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 14.5px;
+  line-height: 1.35;
   font-weight: 600;
   text-align: left;
   cursor: pointer;
@@ -441,19 +451,23 @@ body.resizing * {
 .explorer-unified-tree {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 3px;
 }
 
 .tree-row {
   display: flex;
   align-items: center;
-  height: 29px;
-  padding-right: 7px;
-  padding-left: calc(6px + var(--depth, 0) * 14px);
-  border-radius: 8px;
+  min-height: 36px;
+  height: auto;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  padding-right: 8px;
+  padding-left: calc(8px + var(--depth, 0) * 14px);
+  border-radius: 9px;
   color: var(--explorer-text-2);
-  font-size: 12.5px;
-  gap: 5px;
+  font-size: 14.5px;
+  line-height: 1.35;
+  gap: 7px;
   cursor: pointer;
   user-select: none;
   position: relative;
@@ -517,11 +531,11 @@ body.resizing * {
   align-items: center;
   grid-template-columns: none;
   justify-content: flex-start;
-  gap: 5px;
-  min-height: 30px;
-  height: 30px;
-  padding: 5px 8px 5px calc(10px + var(--depth, 0) * 14px);
-  border-radius: 8px;
+  gap: 7px;
+  min-height: 36px;
+  height: auto;
+  padding: 6px 8px 6px calc(10px + var(--depth, 0) * 14px);
+  border-radius: 9px;
 }
 
 .dashboard-sidebar.explorer-sidebar .tree-row.dashboard-sidebar-folder:hover:not(.is-disabled),
@@ -537,8 +551,9 @@ body.resizing * {
   display: flex;
   align-items: center;
   grid-template-columns: none;
-  min-height: 30px;
-  padding: 5px 8px 5px calc(10px + var(--depth, 0) * 14px);
+  min-height: 36px;
+  height: auto;
+  padding: 6px 8px 6px calc(10px + var(--depth, 0) * 14px);
   background: var(--ui-glass-accent-tint), var(--ui-glass-accent-bg);
   border-color: var(--ui-glass-accent-border);
   box-shadow: var(--ui-glass-accent-shadow);
@@ -597,7 +612,7 @@ body.resizing * {
 }
 
 .tree-meta {
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--explorer-muted);
   font-variant-numeric: tabular-nums;
   flex: none;
@@ -613,7 +628,6 @@ body.resizing * {
   flex: none;
 }
 
-.tree-alb-share-btn,
 .tree-row-more-btn {
   width: 22px;
   height: 22px;
@@ -630,17 +644,13 @@ body.resizing * {
   transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
 }
 
-.tree-row:hover .tree-alb-share-btn,
-.tree-row:focus-within .tree-alb-share-btn,
-.tree-row.active .tree-alb-share-btn,
-.tree-row:hover .tree-row-more-btn,
+.tree-row:hover .tree-row:focus-within .tree-row.active .tree-row:hover .tree-row-more-btn,
 .tree-row:focus-within .tree-row-more-btn,
 .tree-row.active .tree-row-more-btn,
 .tree-row.tree-selected .tree-row-more-btn {
   opacity: 1;
 }
 
-.tree-alb-share-btn:hover,
 .tree-row-more-btn:hover {
   background: var(--ui-glass-btn-hover);
   color: var(--ui-glass-accent-text);
@@ -660,9 +670,10 @@ body.resizing * {
 
 .tree-row.is-more-row {
   color: var(--explorer-muted);
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 500;
-  height: 26px;
+  min-height: 32px;
+  height: auto;
 }
 
 .tree-row.is-more-row:hover {
@@ -710,25 +721,10 @@ body.resizing * {
 
 #feed-folders.dashboard-recent-folders-head {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: flex-start;
   gap: 8px;
-}
-
-.dashboard-feed-folders-add {
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  border: 1px solid var(--ui-glass-border);
-  background: var(--ui-glass-btn-bg);
-  box-shadow: var(--ui-glass-inset-highlight);
-  color: var(--explorer-text-2);
-  margin-left: 0;
-}
-
-.dashboard-feed-folders-add:hover {
-  background: var(--ui-glass-btn-hover);
-  color: var(--ui-text);
 }
 
 .tree-sep-line {
@@ -1294,57 +1290,6 @@ body.resizing * {
   text-align: left;
 }
 
-.space-overview-share-btn {
-  position: absolute;
-  top: auto;
-  bottom: 10px;
-  right: 10px;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--ui-glass-border);
-  background: var(--ui-glass-tint), var(--ui-glass-btn-bg);
-  box-shadow: var(--ui-glass-inset-highlight);
-  backdrop-filter: blur(12px) saturate(1.2);
-  -webkit-backdrop-filter: blur(12px) saturate(1.2);
-  color: var(--explorer-text-2);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
-}
-
-.space-overview-share-btn:hover {
-  background: var(--ui-glass-accent-tint), var(--ui-glass-accent-bg);
-  border-color: var(--ui-glass-accent-border);
-  box-shadow: var(--ui-glass-accent-shadow);
-  color: var(--ui-glass-accent-text);
-}
-
-.space-overview-share-btn:focus-visible {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: 2px;
-}
-
-:root[data-theme='light'] .space-overview-share-btn {
-  background: rgba(255, 255, 255, 0.88);
-  border-color: rgba(20, 91, 37, 0.2);
-  color: var(--ui-text);
-}
-
-:root[data-theme='light'] .space-overview-share-btn:hover {
-  background: var(--ui-glass-accent-bg);
-  border-color: var(--ui-glass-accent-border);
-  color: var(--ui-glass-accent-text);
-}
-
 .ctx-menu {
   position: fixed;
   z-index: 260;
@@ -1442,6 +1387,30 @@ body.resizing * {
   -webkit-backdrop-filter: blur(var(--ui-glass-blur)) saturate(1.25);
   color: var(--ui-glass-accent-text);
   cursor: pointer;
+  transition:
+    opacity 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 170ms var(--motion-spring-snappy, cubic-bezier(0.22, 1, 0.36, 1)),
+    filter 140ms ease;
+}
+
+.fab-create.is-tucked,
+.dashboard-view .dashboard-fab.is-tucked,
+.dashboard-central-shell:has([data-floating-multiselect-bar]) .dashboard-fab {
+  opacity: 0;
+  transform: translateY(8px) scale(0.88);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fab-create,
+  .dashboard-view .dashboard-fab {
+    transition: opacity 120ms ease;
+  }
+  .fab-create.is-tucked,
+  .dashboard-view .dashboard-fab.is-tucked,
+  .dashboard-central-shell:has([data-floating-multiselect-bar]) .dashboard-fab {
+    transform: none;
+  }
 }
 
 .fab-create:hover,
@@ -1492,23 +1461,38 @@ body.resizing * {
   }
 
   .explorer-headroom .ws-header .sb-expand-btn,
-  .explorer-headroom .ws-header .mobile-menu-btn {
+  .explorer-headroom .ws-header .mobile-menu-btn,
+  .explorer-headroom-controls .dashboard-icon-button {
     width: 44px;
     height: 44px;
     min-width: 44px;
     min-height: 44px;
-    border-radius: 11px;
+    border-radius: 999px;
     color: var(--ui-text);
     flex: none;
   }
 
+  .explorer-headroom-controls .dashboard-icon-button svg {
+    width: 18px;
+    height: 18px;
+  }
+
   .explorer-headroom .ws-header {
     padding-inline: 8px;
-    gap: 5px;
+    gap: 6px;
+  }
+
+  .explorer-headroom .ws-header.is-mobile-search-expanded .nav-arrows {
+    display: none;
+  }
+
+  .explorer-headroom .ws-header.is-mobile-search-expanded .s2-wrap {
+    flex: 1 1 100%;
+    max-width: none;
   }
 
   .explorer-headroom-controls {
-    gap: 4px;
+    gap: 6px;
   }
 
   .path-frame {
@@ -1599,7 +1583,7 @@ body.resizing * {
   }
 
   /* ===== Narrow Web & Native Android (<= 768px): Full-Width 1-Col Shell + Slide-Out Drawer (NO 50px left rail) ===== */
-  .is-android-app .explorer-sidebar [data-sidebar-collapse-btn] {
+  .explorer-sidebar [data-sidebar-collapse-btn] {
     display: none;
   }
 
@@ -1675,11 +1659,14 @@ body.resizing * {
     width: min(290px, 84vw) !important;
     padding: env(safe-area-inset-top, 0px) 0 0;
     z-index: 300;
-    transform: translateX(-105%);
+    transform: translate3d(-100%, 0, 0);
     visibility: hidden;
     pointer-events: none;
     transition: none;
     box-shadow: var(--ui-glass-surface-shadow);
+    contain: layout style;
+    backface-visibility: hidden;
+    will-change: transform;
   }
 
   .dashboard-view .dashboard-sidebar.explorer-sidebar.mobile-open,
@@ -1692,13 +1679,16 @@ body.resizing * {
     margin-left: 0 !important;
     width: min(290px, 84vw) !important;
     min-width: 0 !important;
-    transform: translateX(0) !important;
+    transform: translate3d(0, 0, 0) !important;
     visibility: visible !important;
     pointer-events: auto !important;
     opacity: 1 !important;
     z-index: 300;
     transition: none;
     padding-top: env(safe-area-inset-top, 0px);
+    contain: layout style;
+    backface-visibility: hidden;
+    will-change: transform;
   }
 
   .dashboard-view:not(.is-drawer-dragging) .dashboard-sidebar.explorer-sidebar {
@@ -1792,14 +1782,14 @@ body.resizing * {
     font-weight: 600;
   }
 
-  .dashboard-view.is-android-app .exp-table-head,
-  .dashboard-view.is-android-app .exp-row {
+  .dashboard-view.is-android-app:not(.is-phone-web) .exp-table-head,
+  .dashboard-view.is-android-app:not(.is-phone-web) .exp-row {
     grid-template-columns: minmax(0, 1fr) 72px;
     min-width: 0 !important;
   }
 
-  .dashboard-view.is-android-app .exp-table-head .col-hide-sm,
-  .dashboard-view.is-android-app .exp-row .col-hide-sm {
+  .dashboard-view.is-android-app:not(.is-phone-web) .exp-table-head .col-hide-sm,
+  .dashboard-view.is-android-app:not(.is-phone-web) .exp-row .col-hide-sm {
     display: none;
   }
 
@@ -1824,22 +1814,41 @@ body.resizing * {
   .dashboard-view .explorer-headroom-controls .dashboard-icon-button {
     min-width: 44px;
     min-height: 44px;
+    border-radius: 999px;
   }
 
   .dashboard-view .explorer-headroom .ws-header .icon-btn,
   .dashboard-view .explorer-headroom .ws-header .explorer-headroom-controls .dashboard-icon-button {
-    width: 38px;
-    min-width: 38px;
-    height: 38px;
-    min-height: 38px;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: 999px;
     position: relative;
+  }
+
+  /* Pill & Circle mobile button geometry */
+  .dashboard-view .dashboard-sidebar-close,
+  .dashboard-view   .dashboard-view .tree-row-more-btn,
+  .dashboard-view .card-menu-btn {
+    border-radius: 999px;
+  }
+
+  .dashboard-view .btn-primary,
+  .dashboard-view .btn-ghost,
+  .dashboard-view .seg-btn,
+  .dashboard-view .explorer-filter-chip,
+  .dashboard-view .s2-box,
+  .dashboard-view .s2-mobile-query-pill,
+  .dashboard-view .ui-toast {
+    border-radius: 999px;
   }
 
   .dashboard-view .explorer-headroom .ws-header .icon-btn::after,
   .dashboard-view .explorer-headroom .ws-header .explorer-headroom-controls .dashboard-icon-button::after {
     content: '';
     position: absolute;
-    inset: -3px;
+    inset: 0;
   }
 
   .dashboard-view .explorer-headroom .ws-header .seg-btn {
@@ -1854,18 +1863,77 @@ body.resizing * {
     inset: -5px -4px;
   }
 
-  .dashboard-view .explorer-sidebar .sb-header-actions .icon-btn {
-    width: 34px;
-    min-width: 34px;
-    height: 34px;
-    min-height: 34px;
+  .dashboard-view .explorer-sidebar .sb-brand-mini { width: 40px; height: 40px; }
+  .dashboard-view .explorer-sidebar .sb-header-actions .icon-btn,
+  .dashboard-view .explorer-sidebar .tree-alb-add-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+    flex: none;
     position: relative;
   }
 
   .dashboard-view .explorer-sidebar .sb-header-actions .icon-btn::after {
     content: '';
     position: absolute;
-    inset: -5px;
+    inset: 0;
+  }
+
+  .explorer-unified-tree {
+    gap: 4px;
+  }
+
+  .sb-home-btn {
+    min-height: 44px;
+    padding: 9px 12px;
+    font-size: 15.5px;
+  }
+
+  .tree-row,
+  .dashboard-sidebar.explorer-sidebar .tree-row.dashboard-sidebar-folder,
+  .dashboard-sidebar.explorer-sidebar .tree-row.dashboard-sidebar-file,
+  .dashboard-sidebar.explorer-sidebar .tree-row.dashboard-sidebar-folder.active,
+  .dashboard-sidebar.explorer-sidebar .tree-row.dashboard-sidebar-file.active {
+    min-height: 44px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+    font-size: 15.5px;
+    gap: 4px;
+  }
+
+  .tree-twisty,
+  .tree-spacer {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+    flex: none;
+  }
+
+    .tree-row-more-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+    flex: none;
+  }
+}
+
+@media (max-width: 960px) {
+  .dashboard-view .explorer-sidebar .sb-header-actions .icon-btn,
+  .dashboard-view .explorer-sidebar .tree-alb-add-btn,
+  .dashboard-view .explorer-sidebar .tree-twisty,
+  .dashboard-view .explorer-sidebar   .dashboard-view .explorer-sidebar .tree-row-more-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+    flex: none;
   }
 }
 
@@ -2196,84 +2264,6 @@ body.resizing * {
   }
 }
 
-/* In selection mode the first grid row holds the header inset and actions.
-   Transfer the inset from the scroller while the row expands. */
-.selection-pass-through { display: contents; }
-.dashboard-central-shell > .top-chrome.explorer-headroom ~ .app-main.dashboard.with-selection-slot {
-  grid-row: 2;
-}
-/* Match Vue's first/last transition frame, including the frame before leave. */
-.dashboard-central-shell > .top-chrome.explorer-headroom ~ .dashboard-selection-slot + .app-main.dashboard.with-selection-slot {
-  padding-top: 0;
-}
-.dashboard-selection-slot {
-  display: grid;
-  grid-row: 1;
-  grid-template-rows: 1fr;
-  min-width: 0;
-}
-.dashboard-selection-clip {
-  container-type: inline-size;
-  min-height: 0;
-  min-width: 0;
-  overflow: hidden;
-}
-.dashboard-selection-row {
-  display: flex;
-  justify-content: center;
-  padding: calc(var(--explorer-headroom-h, 52px) + 17px) 10px 12px;
-}
-.dashboard-selection-row .dashboard-selection-bar {
-  position: static;
-  transform: none;
-  max-width: 100%;
-  box-sizing: border-box;
-  overflow-x: auto;
-  scrollbar-width: none;
-  z-index: auto;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .dashboard-central-shell > .top-chrome.explorer-headroom ~ .dashboard-selection-slot:is(.selection-slot-enter-from,.selection-slot-leave-to) + .app-main.dashboard.with-selection-slot {
-    padding-top: calc(var(--explorer-headroom-h, 52px) + var(--selection-inset, 16px));
-  }
-  .dashboard-selection-clip {
-    /* Reveal from behind the header, keeping the lower edge with the content. */
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: max-content;
-    align-content: end;
-  }
-  .app-main.dashboard.with-selection-slot {
-    transition: padding-top .38s cubic-bezier(.38,0,.22,1);
-  }
-  .selection-slot-enter-active, .selection-slot-leave-active {
-    transition: grid-template-rows .38s cubic-bezier(.38,0,.22,1), opacity .38s ease-in-out;
-    pointer-events: none;
-  }
-  .selection-slot-enter-from, .selection-slot-leave-to {
-    grid-template-rows: 0fr;
-    opacity: 0;
-  }
-}
-@container (max-width: 510px) {
-  .dashboard-selection-row .dashboard-selection-bar {
-    padding: 4px;
-    gap: 2px;
-  }
-  .dashboard-selection-row .dashboard-selection-size,
-  .dashboard-selection-row .dashboard-selection-sep {
-    display: none;
-  }
-  .dashboard-selection-row .dashboard-selection-icon {
-    flex: 0 1 auto;
-    width: clamp(34px, 10.8cqw, 44px);
-    min-width: 28px;
-    height: auto;
-    aspect-ratio: 1;
-  }
-  .dashboard-selection-row .dashboard-selection-count { padding: 0 2px; }
-}
-
 /* Keep the glass surface (including its winter backing) below the heat tint. */
 .dashboard-view :is(.canvas-card, .dashboard-recent-card, .subfolder-card):is([data-folder-opens], [data-file-opens]):not([data-folder-opens="1"], [data-file-opens="1"], [data-selected], .is-drop-target, .is-dragging-group, :focus-visible, :hover) {
   --tile-heat: var(--folder-heat, var(--file-heat));
@@ -2286,4 +2276,16 @@ body.resizing * {
   box-shadow:
     0 0 18px -3px color-mix(in srgb, var(--color-brands) calc(var(--tile-heat) * 0.23), transparent),
     var(--ui-glass-card-shadow);
+}
+
+@media (max-width: 960px), (pointer: coarse) {
+  .sb-mode-btn {
+    min-height: 44px;
+    border-radius: 999px;
+  }
+  .dashboard-sidebar-source {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
 }

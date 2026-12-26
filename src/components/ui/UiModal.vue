@@ -4,26 +4,29 @@
       ref="root"
       v-bind="backdropAttrs"
       class="ui-modal-backdrop"
-      :class="[backdropClass, { 'is-sheet-active': isMobileSheet }]"
+      :class="[backdropClass, { 'is-sheet-active': isMobileSheet, 'is-sheet-entering': sheetEnterActive }]"
       :style="sheetDrag.backdropStyle.value"
       @click.self="onBackdropClick"
     >
-      <WinterSnowfall v-if="showWinterDecor" class="ui-modal-ambient-snow" />
+      <WinterSnowfall v-if="showWinterDecor && ambientReady" class="ui-modal-ambient-snow" />
       <section
         ref="dialogEl"
         v-bind="$attrs"
         class="ui-modal"
         :class="{
+          'is-sheet-entering': sheetEnterActive,
           'is-sheet-dragging': sheetDrag.isActive.value,
           'has-winter-decor': showWinterDecor,
           'ui-modal--no-body-scroll': !bodyScroll,
         }"
+        :data-sheet-dragged="sheetDrag.hasDragged.value ? '' : undefined"
         :style="sheetDrag.sheetStyle.value"
         :role="role"
         aria-modal="true"
         :aria-label="label || undefined"
         :aria-labelledby="ariaLabelledby || undefined"
         :aria-describedby="ariaDescribedby || undefined"
+        @animationend="onSheetAnimationEnd"
         @keydown.esc="onEscapeKeydown"
       >
         <WinterDialogDecor v-if="showWinterDecor" />
@@ -45,26 +48,29 @@
     ref="root"
     v-bind="backdropAttrs"
     class="ui-modal-backdrop"
-    :class="[backdropClass, { 'is-sheet-active': isMobileSheet }]"
+    :class="[backdropClass, { 'is-sheet-active': isMobileSheet, 'is-sheet-entering': sheetEnterActive }]"
     :style="sheetDrag.backdropStyle.value"
     @click.self="onBackdropClick"
   >
-    <WinterSnowfall v-if="showWinterDecor" class="ui-modal-ambient-snow" />
+    <WinterSnowfall v-if="showWinterDecor && ambientReady" class="ui-modal-ambient-snow" />
     <section
       ref="dialogEl"
       v-bind="$attrs"
       class="ui-modal"
       :class="{
+        'is-sheet-entering': sheetEnterActive,
         'is-sheet-dragging': sheetDrag.isActive.value,
         'has-winter-decor': showWinterDecor,
         'ui-modal--no-body-scroll': !bodyScroll,
       }"
+      :data-sheet-dragged="sheetDrag.hasDragged.value ? '' : undefined"
       :style="sheetDrag.sheetStyle.value"
       :role="role"
       aria-modal="true"
       :aria-label="label || undefined"
       :aria-labelledby="ariaLabelledby || undefined"
       :aria-describedby="ariaDescribedby || undefined"
+      @animationend="onSheetAnimationEnd"
       @keydown.esc="onEscapeKeydown"
     >
       <WinterDialogDecor v-if="showWinterDecor" />
@@ -83,10 +89,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { LAYOUT, useMediaQuery } from '../../composables/layoutMedia';
 import { useBackHandler } from '../../composables/useBackHandler';
 import { useSheetDragPhysics } from '../../composables/useSheetDragPhysics';
+import { markUiTransition } from '../../composables/useUiTransitionLock';
 import { useWinterTheme } from '../../composables/useWinterTheme';
 import WinterDialogDecor from '../dashboard/WinterDialogDecor.vue';
 import WinterSnowfall from '../dashboard/WinterSnowfall.vue';
@@ -131,20 +138,101 @@ const bodyEl = ref<HTMLElement | null>(null);
 const { winterVisible } = useWinterTheme();
 const showWinterDecor = computed(() => props.winterDecor && winterVisible.value);
 
+const AMBIENT_SNOW_DEFER_MS = 260;
+const ambientReady = ref(false);
+let ambientSnowTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearAmbientSnowTimer(): void {
+  if (ambientSnowTimer !== null) {
+    clearTimeout(ambientSnowTimer);
+    ambientSnowTimer = null;
+  }
+}
+
+onMounted(() => {
+  markUiTransition(300);
+  ambientSnowTimer = setTimeout(() => {
+    ambientSnowTimer = null;
+    ambientReady.value = true;
+  }, AMBIENT_SNOW_DEFER_MS);
+});
+
+/**
+ * The parent removes the sheet at once (`v-if`), so its picture slides away in its place. Not after
+ * a drag: the finger has already taken the sheet down.
+ */
+function slideAway(): void {
+  const el = root.value;
+  const sheet = dialogEl.value;
+  if (!el || !sheet || !isMobileSheet.value || sheetDrag.isActive.value || typeof sheet.animate !== 'function') return;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  const box = sheet.getBoundingClientRect();
+  if (box.height < 1 || box.top >= window.innerHeight - 8) return;
+  const ghost = el.cloneNode(true) as HTMLElement;
+  for (const node of [ghost, ...ghost.querySelectorAll('*')]) {
+    for (const { name } of [...node.attributes]) if (name === 'id' || (name.startsWith('data-') && !name.startsWith('data-v-'))) node.removeAttribute(name);
+  }
+  ghost.inert = true;
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.classList.remove('is-sheet-entering');
+  ghost.style.pointerEvents = 'none';
+  const copy = ghost.querySelector<HTMLElement>('.ui-modal');
+  if (!copy) return;
+  copy.classList.remove('is-sheet-entering');
+  copy.removeAttribute('role');
+  copy.removeAttribute('aria-modal');
+  document.body.append(ghost);
+  const body = copy.querySelector('.ui-modal-body');
+  if (body && bodyEl.value) body.scrollTop = bodyEl.value.scrollTop;
+  const timing = { duration: 300, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' } as const;
+  ghost.animate([{ opacity: 1 }, { opacity: 0 }], { ...timing, easing: 'ease' });
+  const run = copy.animate([{ transform: 'translate3d(0, 0, 0)' }, { transform: 'translate3d(0, 100%, 0)' }], timing);
+  const done = () => ghost.remove();
+  run.finished.then(done, done);
+}
+
+onBeforeUnmount(() => {
+  slideAway();
+  clearAmbientSnowTimer();
+  markUiTransition(300);
+});
+
 const isCompactViewport = useMediaQuery(LAYOUT.canvasCompact);
 const isMobileSheet = computed(() => isCompactViewport.value);
 const dragEnabled = computed(() => props.dismissible && isCompactViewport.value);
+
+function emitClose(): void {
+  markUiTransition(300);
+  emit('close');
+}
 
 const sheetDrag = useSheetDragPhysics({
   sheetEl: dialogEl,
   scrollEl: bodyEl,
   enabled: dragEnabled,
-  onClose: () => emit('close'),
+  onClose: emitClose,
 });
+
+const sheetEnterActive = ref(true);
+
+function onSheetAnimationEnd(event: AnimationEvent): void {
+  if (event.target === dialogEl.value) {
+    sheetEnterActive.value = false;
+  }
+}
+
+watch(
+  () => sheetDrag.isActive.value || sheetDrag.hasDragged.value,
+  (interacted) => {
+    if (interacted) {
+      sheetEnterActive.value = false;
+    }
+  },
+);
 
 function onBackdropClick(): void {
   if (!props.dismissible) return;
-  emit('close');
+  emitClose();
 }
 
 function onEscapeKeydown(event: KeyboardEvent): void {
@@ -152,12 +240,12 @@ function onEscapeKeydown(event: KeyboardEvent): void {
   event.preventDefault();
   event.stopPropagation();
   if (!props.dismissible) return;
-  emit('close');
+  emitClose();
 }
 
 useBackHandler(() => {
   if (!props.dismissible) return true;
-  emit('close');
+  emitClose();
   return true;
 });
 
@@ -168,7 +256,7 @@ defineExpose({ root, dialogEl, bodyEl });
 .ui-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: var(--ui-modal-z-index, 300);
+  z-index: var(--ui-modal-z-index, var(--z-modal, 1000));
   display: flex;
   align-items: var(--ui-modal-align-items, center);
   justify-content: center;
@@ -278,19 +366,26 @@ defineExpose({ root, dialogEl, bodyEl });
   .ui-modal-backdrop {
     align-items: flex-end;
     padding: 0;
-    animation: ui-modal-backdrop-fade 200ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .ui-modal-backdrop.is-sheet-entering {
+    animation: ui-modal-backdrop-fade 300ms ease;
   }
   .ui-modal {
     width: 100%;
     max-width: 100vw;
     max-height: 88dvh;
-    border-radius: 20px 20px 0 0;
+    border-radius: 24px 24px 0 0;
     border-bottom: 0;
     border-left: 0;
     border-right: 0;
     padding: 0;
     overscroll-behavior: contain;
-    animation: ui-modal-sheet-enter 280ms cubic-bezier(0.32, 0.72, 0, 1);
+    transform: translate3d(0, 0px, 0);
+    will-change: transform;
+    backface-visibility: hidden;
+  }
+  .ui-modal.is-sheet-entering {
+    animation: ui-modal-sheet-enter var(--sheet-in);
   }
   .ui-modal-body {
     padding: 8px 16px max(18px, env(safe-area-inset-bottom, 0px));
@@ -316,6 +411,12 @@ defineExpose({ root, dialogEl, bodyEl });
     flex: none;
     position: relative;
     z-index: 1;
+    touch-action: none;
+  }
+  .ui-modal-grabber::after {
+    content: '';
+    position: absolute;
+    inset: -12px -48px;
   }
 }
 

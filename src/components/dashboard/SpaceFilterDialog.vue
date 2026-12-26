@@ -30,7 +30,7 @@
       data-space-filter-menu
       @close="emit('toggle')"
     >
-      <header class="dashboard-modal-head dashboard-add-head">
+      <header class="dashboard-modal-head dashboard-add-head" data-sheet-handle>
           <h3>{{ t('filters') }}</h3>
           <button v-if="activeCount" type="button" class="space-filter-reset" data-space-filter-reset @click="emit('reset')">{{ t('resetFilters') }}</button>
           <button type="button" class="dashboard-modal-close" :aria-label="t('close')" @click="emit('toggle')"><X :size="18" aria-hidden="true" /></button>
@@ -76,7 +76,32 @@
           </div>
         </div>
 
-        <div v-if="people.length" class="dashboard-filter-group" role="group" :aria-label="t('spaceFilterAddedBy')">
+        <!-- Albums (the shared feed): «Вне Space» first, then the user's own. -->
+        <div v-if="albums" class="dashboard-filter-group" role="group" :aria-label="t('sharedAlbumsHeading')" data-space-filter-albums>
+          <span class="dashboard-filter-label">{{ t('sharedAlbumsHeading') }}</span>
+          <div class="space-filter-people">
+            <button
+              type="button"
+              class="tag-filter space-filter-person"
+              :class="{ active: selectedAlbums.includes('__none__') }"
+              :aria-pressed="selectedAlbums.includes('__none__')"
+              data-space-filter-album="__none__"
+              @click="emit('toggle-album', '__none__')"
+            >{{ t('sharedAlbumNone') }}</button>
+            <button
+              v-for="album in albums"
+              :key="album.id"
+              type="button"
+              class="tag-filter space-filter-person"
+              :class="{ active: selectedAlbums.includes(album.id) }"
+              :aria-pressed="selectedAlbums.includes(album.id)"
+              :data-space-filter-album="album.id"
+              @click="emit('toggle-album', album.id)"
+            >{{ album.name || t('untitled') }}</button>
+          </div>
+        </div>
+
+        <div v-if="!hideAddedBy && people.length" class="dashboard-filter-group" role="group" :aria-label="t('spaceFilterAddedBy')">
           <span class="dashboard-filter-label">{{ t('spaceFilterAddedBy') }}</span>
           <div class="space-filter-people">
             <button
@@ -95,7 +120,7 @@
         </div>
 
         <!-- More: any extension, typed in. -->
-        <div class="dashboard-filter-group space-filter-advanced">
+        <div v-if="!hideAdvanced" class="dashboard-filter-group space-filter-advanced">
           <button
             type="button"
             class="space-filter-advanced-toggle"
@@ -113,7 +138,7 @@
               <div class="space-filter-ext-chips">
                 <span v-for="ext in exts" :key="ext" class="tag-filter active space-filter-ext-chip" :data-space-filter-ext="ext">
                   .{{ ext }}
-                  <button type="button" :aria-label="`${t('delete')} .${ext}`" @click="removeExt(ext)"><X :size="11" aria-hidden="true" /></button>
+                  <button type="button" :aria-label="`${t('delete')} .${ext}`" @click="removeExt(ext)"><X :size="13" aria-hidden="true" /></button>
                 </span>
                 <input
                   v-model="extDraft"
@@ -150,7 +175,7 @@ import UiModal from '../ui/UiModal.vue';
 type MessageKey = Parameters<ReturnType<typeof useI18n>['t']>[0];
 type Person = { id: string; name: string | null };
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   open: boolean;
   /** Selected kinds; none selected means every kind. */
   types: readonly SpaceFeedType[];
@@ -164,13 +189,25 @@ const props = defineProps<{
   ownerPeople: readonly Person[];
   /** Extensions typed in under "More", lower case, no dot. */
   exts: readonly string[];
-}>();
+  /** The user's albums as a filter group (the shared feed); leave out for none. */
+  albums?: readonly { id: string; name: string }[];
+  selectedAlbums?: readonly string[];
+  /** The shared feed has no «added by» and no extensions. */
+  hideAddedBy?: boolean;
+  hideAdvanced?: boolean;
+}>(), {
+  albums: undefined,
+  selectedAlbums: () => [],
+  hideAddedBy: false,
+  hideAdvanced: false,
+});
 const emit = defineEmits<{
   toggle: [];
   reset: [];
   'toggle-type': [type: SpaceFeedType];
   'toggle-person': [id: string];
   'toggle-owner': [id: string];
+  'toggle-album': [id: string];
   'update:exts': [exts: string[]];
 }>();
 
@@ -204,7 +241,7 @@ function onBackspace() {
 }
 
 const initial = (name: string | null) => (name || '?').trim().charAt(0).toUpperCase();
-const activeCount = computed(() => props.types.length + props.addedBy.length + props.owners.length + props.exts.length);
+const activeCount = computed(() => props.types.length + props.addedBy.length + props.owners.length + props.exts.length + props.selectedAlbums.length);
 </script>
 
 <style scoped>
@@ -284,26 +321,36 @@ const activeCount = computed(() => props.types.length + props.addedBy.length + p
   border: 1px solid var(--ui-glass-border, var(--ui-border));
   border-radius: 10px;
 }
-.space-filter-ext-chip { display: inline-flex; align-items: center; gap: 2px; }
+.space-filter-ext-chip { display: inline-flex; align-items: center; gap: 4px; }
 .space-filter-ext-chip button {
+  position: relative;
   display: inline-grid;
   place-items: center;
+  min-width: 24px;
+  min-height: 24px;
   padding: 0;
   border: none;
+  border-radius: 999px;
   background: transparent;
   color: inherit;
   cursor: pointer;
 }
+.space-filter-ext-chip button::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+}
 .space-filter-ext-input {
   flex: 1 1 80px;
   min-width: 80px;
+  min-height: 36px;
   padding: 4px 6px;
   border: none;
   outline: none;
   background: transparent;
   color: var(--ui-text);
   font: inherit;
-  font-size: 13px;
+  font-size: 16px;
 }
 </style>
 

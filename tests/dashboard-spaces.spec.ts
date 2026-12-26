@@ -216,25 +216,24 @@ test('a viewer sees the feed, adds nothing, and may leave', async ({ page }) => 
   await expect(page.locator('[data-space-delete]')).toHaveCount(0);
 });
 
-test('computer: the empty space\'s "+ Add" and "⋯" open the Add-style window of where the folder comes from', async ({ page }) => {
+test('computer: the empty space\'s "+ Add" and "⋯" open a small list of where the folder comes from', async ({ page }) => {
   await openDashboard(page, { spaces: false, yandex: true });
   await page.locator('[data-new-space]').click();
   await page.getByRole('dialog').locator('input').fill('Работа');
   await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click();
   await page.locator('[data-space-empty]').click();
-  const window = page.locator('[data-space-add-dialog]');
-  await expect(window.locator('[data-space-add-qspace]')).toBeVisible();
-  await expect(window.locator('[data-space-add-yandex]')).toBeVisible();
-  await expect(page.locator('[data-space-add-menu]')).toHaveCount(0);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/space-add-window.png` });
+  const menu = page.locator('[data-space-add-menu]');
+  await expect(menu.locator('[data-space-add-qspace]')).toBeVisible();
+  await expect(menu.locator('[data-space-add-yandex]')).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/space-add-menu.png` });
   await page.keyboard.press('Escape');
-  await expect(window).toHaveCount(0);
+  await expect(menu).toHaveCount(0);
 
-  // "⋯" → "Add a folder": the same window.
+  // "⋯" → "Add a folder": the same menu.
   await page.locator('[data-space-menu]').click();
   await page.locator('[data-space-actions] [data-space-add-folder]').click();
-  await window.locator('[data-space-add-qspace]').click();
-  await expect(window).toHaveCount(0);
+  await menu.locator('[data-space-add-qspace]').click();
+  await expect(menu).toHaveCount(0);
   await expect(page.locator('[data-space-folder-dialog]')).toBeVisible();
 });
 

@@ -7,6 +7,7 @@
   --glow: #b5f3d380;
   --dot: #0c734537;
   --ring: #009f6140;
+  --letter-glow-rgb: 34 222 141;
   position: fixed;
   inset: 0;
   z-index: 2147483647;
@@ -17,14 +18,14 @@
   place-content: center;
   justify-items: center;
   gap: var(--gap);
-  background: radial-gradient(ellipse 440px 340px at 50% calc(50% - .6em - var(--gap) / 2), var(--glow), transparent), #f5f7f4;
+  background: radial-gradient(ellipse 440px 340px at 50% calc(50% - .6em - var(--gap) / 2), var(--glow), transparent), #e4eae5;
   color: #123e2c;
   font: 700 clamp(21px, 4vw, 28px)/1.2 system-ui, sans-serif;
   letter-spacing: -.045em;
 }
 
 #q-startup {
-  transition: opacity 180ms ease-out;
+  transition: opacity 380ms cubic-bezier(.4, 0, .2, 1);
   /* A missing bundle or stalled navigation must not leave an overlay forever. */
   animation: startup-expire 0s 12s forwards;
 }
@@ -37,7 +38,68 @@
   color: #f4fbf8;
 }
 
+[data-palette="twilight"] .q-loading-screen {
+  --glow: #bcc6f866;
+  --dot: #4652c82e;
+  --ring: #4652c840;
+  --letter-glow-rgb: 127 140 255;
+  background-color: #e4e6ee;
+  color: #141724;
+}
+
+[data-palette="twilight"][data-theme="dark"] .q-loading-screen {
+  --glow: #1b224a;
+  --dot: #aeb7ff24;
+  --ring: #7f8cff42;
+  --letter-glow-rgb: 127 140 255;
+  background-color: #0e1326;
+  color: #f1f3fa;
+}
+
+[data-palette="graphite"] .q-loading-screen {
+  --glow: #cfd4e266;
+  --dot: #234fb028;
+  --ring: #234fb038;
+  --letter-glow-rgb: 79 139 255;
+  background-color: #e4e5e9;
+  color: #15171c;
+}
+
+[data-palette="graphite"][data-theme="dark"] .q-loading-screen {
+  --glow: #1d212b;
+  --dot: #c6c9d124;
+  --ring: #89b4ff38;
+  --letter-glow-rgb: 79 139 255;
+  background-color: #131417;
+  color: #f4f5f7;
+}
+
+[data-palette="hearth"] .q-loading-screen {
+  --glow: #ebd2b266;
+  --dot: #9c520d2c;
+  --ring: #9c520d3d;
+  --letter-glow-rgb: 227 152 54;
+  background-color: #e8e4dd;
+  color: #1e1915;
+}
+
+[data-palette="hearth"][data-theme="dark"] .q-loading-screen {
+  --glow: #2f2317;
+  --dot: #f2b86624;
+  --ring: #e3983640;
+  --letter-glow-rgb: 227 152 54;
+  background-color: #161413;
+  color: #f7f3ee;
+}
+
 #q-startup.is-ready { opacity: 0; }
+
+/* The blades give way to the whole logo while the turn goes on (main.ts). */
+#q-startup.is-settling .startup-vortex { opacity: 0; transition: opacity 220ms ease-out; }
+#q-startup.is-settling .startup-mark::before { visibility: hidden; }
+#q-startup.is-settling .startup-whole { opacity: 1; animation: startup-close 220ms ease-out; }
+#q-startup.is-settling .startup-letters > span { transform: none; text-shadow: none; transition: transform 220ms ease-out; }
+@keyframes startup-close { from { opacity: 0; } }
 
 .q-loading-screen::before {
   content: "";
@@ -76,7 +138,7 @@
     --crest: max(0, calc((cos(var(--startup-angle) - var(--peak)) - .26) / .74));
     --lift: calc(var(--crest) * var(--crest));
     transform: translateY(calc(-6px * var(--lift)));
-    text-shadow: 0 0 10px rgb(34 222 141 / calc(.6 * var(--lift)));
+    text-shadow: 0 0 10px rgb(var(--letter-glow-rgb) / calc(.6 * var(--lift)));
   }
 
   .startup-letters > :nth-child(1) { --peak: 75deg; }

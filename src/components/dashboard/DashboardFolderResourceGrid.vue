@@ -25,6 +25,8 @@
       :menu-open="openMenuCanvasId === item.id"
       :menu-style="cardMenuStyle"
       :actions="resourceActions(item, 'owned')"
+      :folder-path="resolveItemFolderJump(item).path"
+      :folder-jump-id="resolveItemFolderJump(item).id"
       @open="emit('open-canvas', item.slug || item.id)"
       @rename="emit('start-rename', item.id)"
       @toggle-select="emit('toggle-selected', selectionKey(item))"
@@ -33,6 +35,7 @@
       @open-context-menu="(payload) => emit('open-context-menu', payload.event, item)"
       @select-action="emit('select-action', item, $event)"
       @contextmenu="(ev) => emit('contextmenu', ev, item)"
+      @jump-folder="emit('jump-folder', $event)"
     >
       <template #title>
         <input
@@ -45,7 +48,7 @@
           @keydown.escape="emit('cancel-rename')"
           @click.stop
         />
-        <span v-else class="card-title-text">{{ item.title || t('untitled') }}</span>
+        <span v-else class="q-tile-text card-title-text" :title="item.title || undefined">{{ item.title || t('untitled') }}</span>
       </template>
     </DashboardResourceCard>
 
@@ -73,6 +76,8 @@
       :menu-open="openMenuCanvasId === item.id"
       :menu-style="cardMenuStyle"
       :actions="resourceActions(item, 'owned')"
+      :folder-path="resolveItemFolderJump(item).path"
+      :folder-jump-id="resolveItemFolderJump(item).id"
       @open="emit('open-html', item.slug || item.id)"
       @open-link="emit('remember', 'html-document', item.slug || item.id)"
       @toggle-select="emit('toggle-selected', selectionKey(item))"
@@ -81,6 +86,7 @@
       @open-context-menu="(payload) => emit('open-context-menu', payload.event, item)"
       @select-action="emit('select-action', item, $event)"
       @contextmenu="(ev) => emit('contextmenu', ev, item)"
+      @jump-folder="emit('jump-folder', $event)"
     />
 
     <DashboardResourceCard
@@ -106,6 +112,8 @@
       :menu-open="openMenuCanvasId === `folder:interactive-template:${item.id}`"
       :menu-style="cardMenuStyle"
       :actions="resourceActions(item, 'interactive')"
+      :folder-path="resolveItemFolderJump(item).path"
+      :folder-jump-id="resolveItemFolderJump(item).id"
       menu-title="Действия с шаблоном"
       @open="emit('open-interactive', item.id)"
       @toggle-select="emit('toggle-selected', selectionKey(item))"
@@ -113,6 +121,7 @@
       @open-context-menu="(payload) => emit('open-context-menu', payload.event, item)"
       @select-action="emit('select-action', item, $event)"
       @contextmenu="(ev) => emit('contextmenu', ev, item)"
+      @jump-folder="emit('jump-folder', $event)"
     />
 
     <DashboardResourceCard
@@ -139,6 +148,8 @@
       :menu-open="openMenuCanvasId === item.id"
       :menu-style="cardMenuStyle"
       :actions="resourceActions(item, 'owned')"
+      :folder-path="resolveItemFolderJump(item).path"
+      :folder-jump-id="resolveItemFolderJump(item).id"
       @open="emit('open-text', item.slug || item.id)"
       @open-link="emit('remember', 'text-document', item.slug || item.id)"
       @toggle-select="emit('toggle-selected', selectionKey(item))"
@@ -147,6 +158,7 @@
       @open-context-menu="(payload) => emit('open-context-menu', payload.event, item)"
       @select-action="emit('select-action', item, $event)"
       @contextmenu="(ev) => emit('contextmenu', ev, item)"
+      @jump-folder="emit('jump-folder', $event)"
     />
   </template>
 </template>
@@ -176,6 +188,8 @@ const props = defineProps<{
   formatCardDateMobile: (value: string) => string;
   interactiveTemplateTypeLabel: (value: any) => string;
   resourceActions: (item: any, context: 'owned' | 'interactive') => DashboardResourceActionItem[];
+  currentFolderId?: string | null;
+  folderPath?: (folderId: string | null | undefined) => string | null;
 }>();
 
 const emit = defineEmits<{
@@ -193,10 +207,21 @@ const emit = defineEmits<{
   'open-context-menu': [event: MouseEvent, item: FolderGridItem];
   'select-action': [item: any, action: DashboardResourceAction];
   'contextmenu': [event: MouseEvent, item: FolderGridItem];
+  'jump-folder': [folderId: string];
 }>();
 
 const { t } = useI18n();
 const renameInput = ref<HTMLInputElement | HTMLInputElement[] | null>(null);
+
+function resolveItemFolderJump(item: FolderGridItem): { path: string | null; id: string | null } {
+  const fId = item?.folderId ?? null;
+  if (!fId || !props.folderPath) return { path: null, id: null };
+  if (props.currentFolderId !== undefined && fId === props.currentFolderId) {
+    return { path: null, id: null };
+  }
+  const path = props.folderPath(fId);
+  return path ? { path, id: fId } : { path: null, id: null };
+}
 
 watch(() => props.renamingId, (id) => {
   if (!id) return;

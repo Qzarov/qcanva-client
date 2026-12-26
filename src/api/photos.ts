@@ -9,7 +9,8 @@ import {
   uploadClientThumbnail,
 } from './clientMediaUpload';
 
-export type SortKey = 'date' | 'folder' | 'album' | 'size';
+/** `owner` is grouped on the client: the hub does not know the key and must never get it. */
+export type SortKey = 'date' | 'folder' | 'album' | 'size' | 'owner';
 export type FolderAlbumSubKey = 'name' | 'size' | 'created' | 'added';
 export type DateSubKey = 'taken' | 'uploaded' | 'modified';
 export type SubKey = FolderAlbumSubKey | DateSubKey;
@@ -48,6 +49,8 @@ export type FeedGroup = {
   count: number;
   folder?: FeedGroupFolder;
   album?: FeedGroupAlbum;
+  /** Client-side grouping by owner only. */
+  owner?: { name: string; me: boolean };
   subs?: FeedGroup[];
   segments?: FeedGroupSegment[];
 };
@@ -172,8 +175,12 @@ export interface Album {
   coverFileIds: string[];
 }
 
+export interface PhotosSummaryOptions {
+  retryYandex?: boolean;
+}
+
 export interface PhotosApi {
-  summary(p: FeedParams): Promise<FeedSummaryResponse>;
+  summary(p: FeedParams, opts?: PhotosSummaryOptions): Promise<FeedSummaryResponse>;
   items(
     p: FeedParams,
     group: string,
@@ -320,8 +327,10 @@ export function encodeFeedOffsetCursor(offset: number): string {
 }
 
 export const hubPhotosApi: PhotosApi = {
-  summary(p: FeedParams): Promise<FeedSummaryResponse> {
-    return request<FeedSummaryResponse>(`/photos/feed/summary${buildFeedQuery(p)}`);
+  summary(p: FeedParams, opts?: PhotosSummaryOptions): Promise<FeedSummaryResponse> {
+    const query = buildFeedQuery(p);
+    const suffix = opts?.retryYandex ? (query ? `${query}&retryYandex=1` : '?retryYandex=1') : query;
+    return request<FeedSummaryResponse>(`/photos/feed/summary${suffix}`);
   },
 
   items(
@@ -602,8 +611,8 @@ export async function uploadClientPreviewForItems(
 }
 
 export const photosApi: PhotosApi = {
-  summary(p) {
-    return isPhotosMock() ? mock().summary(p) : hubPhotosApi.summary(p);
+  summary(p, opts) {
+    return isPhotosMock() ? mock().summary(p) : hubPhotosApi.summary(p, opts);
   },
   items(p, group, sub, cursor, limit) {
     return isPhotosMock()

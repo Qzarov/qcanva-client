@@ -16,6 +16,7 @@ import {
   ChevronRight,
   Clock,
   Cloud,
+  Crown,
   File as FileIcon,
   Folder,
   FolderOpen,
@@ -27,13 +28,14 @@ import {
   LogOut,
   MoreHorizontal,
   Pencil,
-  Plus,
   Send,
   Share2,
   Trash2,
   Users,
   Video,
 } from '@lucide/vue';
+import SpaceIcon from '../SpaceIcon.vue';
+import SpacePlusIcon from '../SpacePlusIcon.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type CSSProperties } from 'vue';
 import { getCurrentUser, resourceFolders, type ResourceFolderSummary } from '../../api/client';
 import { driveApi, type DriveItem } from '../../api/drive';
@@ -54,12 +56,15 @@ import { useExplorerGroupDnd } from '../../composables/useExplorerGroupDnd';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
+import { useSpaceOwners } from '../../composables/useSpaceOwners';
+import SpaceOwnerMark from '../SpaceOwnerMark.vue';
 import { useToast } from '../../composables/useToast';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import { invalidateYandexFolderCache } from '../../composables/useYandexMediaCache';
 import { invalidateYandexMediaLibrary } from '../../composables/useYandexMediaLibrary';
+import DesktopStorageMenuItem from '../../desktop/DesktopStorageMenuItem.vue';
 
-export type GallerySection = 'library' | 'photos' | 'people' | 'favorites' | 'recent' | 'videos' | 'trash';
+export type GallerySection = 'library' | 'photos' | 'people' | 'favorites' | 'mine' | 'recent' | 'videos' | 'trash';
 
 export interface GalleryStorageFolder {
   id: string;
@@ -75,6 +80,7 @@ export interface GallerySidebarCounts {
   photos?: number;
   people?: number;
   favorites?: number;
+  mine?: number;
   recent?: number;
   videos?: number;
   trash?: number;
@@ -140,6 +146,8 @@ const rootEl = ref<HTMLElement | null>(null);
 const prefs = useExplorerLayoutPrefs();
 const dnd = useExplorerGroupDnd();
 const { spaces, load: loadSpaces } = useSpaces();
+const { ownerNameOf, ensure: ensureSpaceOwners } = useSpaceOwners();
+watch(spaces, (list) => ensureSpaceOwners(list), { immediate: true });
 const { status: yandexStatus, load: loadYandex, noteError: noteYandexError } = useYandexDisk();
 
 const showFilesInTree = computed(() => prefs.showFilesInTree.value);
@@ -151,6 +159,7 @@ interface UnifiedAlbumEntry {
   count: number;
   coverFileIds: string[];
   role?: SpaceRole;
+  ownerId?: string;
 }
 
 const albumsList = computed<UnifiedAlbumEntry[]>(() => {
@@ -164,6 +173,7 @@ const albumsList = computed<UnifiedAlbumEntry[]>(() => {
         name: item.name,
         count: sp.mediaCount ?? sp.itemCount ?? sp.count ?? sp.sourceCount ?? 0,
         coverFileIds: sp.coverFileIds ?? [],
+        ownerId: sp.ownerId,
         role: sp.role,
       };
     });
@@ -1573,6 +1583,7 @@ const libItems = computed<Array<{
   { key: 'photos', label: t('galleryPhotosOnly'), count: props.counts.photos, icon: Camera },
   { key: 'people', label: t('galleryPeople'), soon: true, icon: Users },
   { key: 'favorites', label: t('galleryFavorites'), count: props.counts.favorites, icon: Heart },
+  { key: 'mine', label: t('galleryMine'), count: props.counts.mine, icon: Crown },
   { key: 'recent', label: t('galleryRecent'), count: props.counts.recent, icon: Clock },
   { key: 'videos', label: t('galleryVideos'), count: props.counts.videos, icon: Video },
 ]);
@@ -1755,7 +1766,7 @@ async function ctxRenameAlbum(): Promise<void> {
   const nextName = (await promptDialog({
     title: t('rename'),
     value: alb.name,
-    confirmLabel: t('driveSave'),
+    confirmLabel: t('rename'),
     cancelLabel: t('cancel'),
   }))?.trim();
   if (!nextName || nextName === alb.name) return;
@@ -1878,9 +1889,9 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <!-- Section: Альбомы (ONE unified list backed by useSpaces()) -->
+    <!-- Section: Spaces (ONE unified list backed by useSpaces()) -->
     <div class="gs-section-label gs-section-head">
-      <span>{{ t('galleryAlbums') }}</span>
+      <span>{{ t('spacesTab') }}</span>
       <button
         type="button"
         class="tree-alb-add-btn"
@@ -1889,7 +1900,7 @@ onBeforeUnmount(() => {
         :title="t('spaceNew')"
         @click.stop="emit('create-album')"
       >
-        <Plus :size="13" aria-hidden="true" />
+        <SpacePlusIcon :size="16" />
       </button>
     </div>
     <div class="gs-list" role="list">
@@ -1917,22 +1928,15 @@ onBeforeUnmount(() => {
           :title="compact ? alb.name : undefined"
           @click="onSelectAlbum(alb.id)"
         >
-          <span class="gs-cover" aria-hidden="true">
+          <span class="gs-cover-slot">
+            <span class="gs-cover" aria-hidden="true">
             <img v-if="albumCovers[alb.id]" :src="albumCovers[alb.id]" alt="" loading="lazy" />
-            <ImageIcon v-else :size="13" class="gs-cover-ph" />
+            <SpaceIcon v-else :size="13" class="gs-cover-ph" />
+            </span>
+            <SpaceOwnerMark v-if="alb.role" corner :mine="alb.role === 'owner'" :name="ownerNameOf(alb)" />
           </span>
           <span class="gs-name">{{ alb.name }}</span>
           <span class="gs-meta">{{ alb.count }}</span>
-        </button>
-        <button
-          type="button"
-          class="gs-share-btn"
-          :data-share-album="alb.id"
-          :aria-label="t('galleryShare')"
-          :title="t('galleryShare')"
-          @click.stop="emit('share-album', alb.id)"
-        >
-          <Share2 :size="13" aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -2417,6 +2421,8 @@ onBeforeUnmount(() => {
           <span>{{ t('rename') }}</span>
         </button>
 
+        <DesktopStorageMenuItem item-class="gs-ctx-item" :album-id="albumCtxMenu.album.id" @done="closeAlbumCtxMenu" />
+
         <div class="gs-ctx-sep" role="separator"></div>
 
         <button
@@ -2451,14 +2457,14 @@ onBeforeUnmount(() => {
 .gs {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 6px 8px 16px;
+  gap: 3px;
+  padding: 8px 8px 18px;
   color: var(--ui-text);
-  font-size: 13px;
+  font-size: 14.5px;
 }
 .gs-section-label {
-  padding: 10px 8px 4px;
-  font-size: 11px;
+  padding: 12px 8px 5px;
+  font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2491,19 +2497,20 @@ onBeforeUnmount(() => {
 .gs-list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 3px;
 }
 .gs-row,
 .gs-row-wrap {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
   width: 100%;
-  min-height: 29px;
-  height: 30px;
+  min-height: 36px;
+  height: auto;
   box-sizing: border-box;
-  border-radius: 7px;
-  font-size: 12.5px;
+  border-radius: 9px;
+  font-size: 14.5px;
+  line-height: 1.35;
   transition: background 0.1s ease, border-color 0.1s ease, color 0.1s ease, box-shadow 0.1s ease;
 }
 .gs-row {
@@ -2511,13 +2518,13 @@ onBeforeUnmount(() => {
   background: transparent;
   color: var(--ui-text-secondary);
   font: inherit;
-  padding: 4px 8px;
+  padding: 6px 8px;
   text-align: left;
   cursor: pointer;
   min-width: 0;
 }
 .gs-row-wrap {
-  padding: 0 6px;
+  padding: 4px 6px;
   border: 1px solid transparent;
   color: var(--ui-text-secondary);
   cursor: pointer;
@@ -2579,6 +2586,11 @@ onBeforeUnmount(() => {
   flex: none;
   opacity: 0.86;
 }
+.gs-cover-slot {
+  position: relative;
+  display: grid;
+  flex: none;
+}
 .gs-cover {
   width: 22px;
   height: 22px;
@@ -2614,7 +2626,6 @@ onBeforeUnmount(() => {
   font-size: 11px;
   color: var(--ui-text-muted);
 }
-.gs-share-btn,
 .gs-more-btn {
   width: 22px;
   height: 22px;
@@ -2629,16 +2640,12 @@ onBeforeUnmount(() => {
   opacity: 0;
   transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
 }
-.gs-row-wrap:hover .gs-share-btn,
-.gs-row-wrap:focus-within .gs-share-btn,
-.gs-row-wrap.active .gs-share-btn,
 .gs-row-wrap:hover .gs-more-btn,
 .gs-row-wrap:focus-within .gs-more-btn,
 .gs-row-wrap.active .gs-more-btn,
 .gs-row-wrap.is-highlighted .gs-more-btn {
   opacity: 1;
 }
-.gs-share-btn:hover,
 .gs-more-btn:hover {
   background: var(--ui-glass-btn-hover);
   color: var(--ui-glass-accent-text);
@@ -2678,7 +2685,7 @@ onBeforeUnmount(() => {
   box-shadow: none !important;
 }
 .gs-file-row {
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--ui-text-muted);
 }
 .gs-group-btn {
@@ -2714,7 +2721,6 @@ onBeforeUnmount(() => {
 .gs.compact .gs-section-label,
 .gs.compact .gs-name,
 .gs.compact .gs-meta,
-.gs.compact .gs-share-btn,
 .gs.compact .gs-more-btn,
 .gs.compact .gs-soon-pill {
   display: none;
@@ -2771,5 +2777,41 @@ onBeforeUnmount(() => {
   height: 1px;
   background: var(--ui-glass-border);
   margin: 3px 4px;
+}
+@media (max-width: 960px), (pointer: coarse) {
+  .gs-list {
+    gap: 4px;
+  }
+  .gs-row,
+  .gs-row-wrap {
+    min-height: 44px;
+    font-size: 15.5px;
+    gap: 2px;
+  }
+  .gs-row {
+    padding: 9px 10px;
+  }
+  .gs-row-wrap {
+    padding: 2px 4px;
+  }
+  .gs-row-main {
+    min-height: 44px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .gs-file-row {
+    font-size: 14.5px;
+  }
+  .tree-alb-add-btn,
+  .gs-caret-btn,
+  .gs-caret-spacer,
+  .gs-more-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border-radius: 999px;
+    flex: none;
+  }
 }
 </style>

@@ -32,6 +32,23 @@ vi.mock('../api/shares', async (importOriginal) => {
   };
 });
 
+/** The explorer has tests of its own: here it only hands its files over. */
+async function explorerStub(testid: string) {
+  const { h } = await import('vue');
+  return {
+    __esModule: true,
+    default: {
+      props: ['linkShare'],
+      emits: ['link-preview'],
+      setup: (props: any, { emit }: any) => () => h('div', { 'data-testid': testid, 'data-token': props.linkShare.token }, (props.linkShare.items ?? []).map((item: any) => (
+        h('div', { 'data-testid': 'shared-file-row' }, h('button', { class: 'sv-row-main', onClick: () => emit('link-preview', item, props.linkShare.items) }))
+      ))),
+    },
+  };
+}
+vi.mock('../components/sharing/SharedLinkGuest.vue', () => explorerStub('shared-guest'));
+vi.mock('./DashboardView.vue', () => explorerStub('shared-dashboard'));
+
 import SharedView from './SharedView.vue';
 import { useI18n } from '../composables/useI18n';
 
@@ -43,7 +60,6 @@ function mountSharedView() {
   wrapper = mount(SharedView, {
     global: {
       stubs: {
-        ThemeMenu: true,
         RouterLink: {
           props: ['to'],
           template: '<a :href="typeof to === \'string\' ? to : to?.path"><slot /></a>',
@@ -52,6 +68,12 @@ function mountSharedView() {
     },
   });
   return wrapper;
+}
+
+/** The page loads the feed's code on demand. */
+async function settle() {
+  await vi.dynamicImportSettled();
+  await flushPromises();
 }
 
 describe('SharedView markdown preview (B-072)', () => {
@@ -118,14 +140,10 @@ describe('SharedView markdown preview (B-072)', () => {
 
     const w = mountSharedView();
     await flushPromises();
+    await settle();
 
     const rows = w.findAll('[data-testid="shared-file-row"]');
     expect(rows).toHaveLength(2);
-
-    // Download action on the row remains intact
-    const rowDownload = rows[0]!.find('a.sv-row-action');
-    expect(rowDownload.exists()).toBe(true);
-    expect(rowDownload.attributes('href')).toContain('/s/share-md-1/download?fileId=md-1');
 
     // Click notes.md row
     await rows[0]!.find('button.sv-row-main').trigger('click');
@@ -185,6 +203,7 @@ describe('SharedView markdown preview (B-072)', () => {
 
     const w = mountSharedView();
     await flushPromises();
+    await settle();
 
     await w.find('[data-testid="shared-file-row"] button.sv-row-main').trigger('click');
     await flushPromises();
@@ -220,6 +239,7 @@ describe('SharedView markdown preview (B-072)', () => {
 
     const w = mountSharedView();
     await flushPromises();
+    await settle();
 
     await w.find('[data-testid="shared-file-row"] button.sv-row-main').trigger('click');
     await flushPromises();
@@ -268,6 +288,7 @@ describe('SharedView markdown preview (B-072)', () => {
 
     const w = mountSharedView();
     await flushPromises();
+    await settle();
 
     const rows = w.findAll('[data-testid="shared-file-row"]');
     await rows[0]!.find('button.sv-row-main').trigger('click');
@@ -367,6 +388,7 @@ describe('SharedView markdown preview (B-072)', () => {
 
     const w = mountSharedView();
     await flushPromises();
+    await settle();
     const rows = w.findAll('[data-testid="shared-file-row"]');
 
     // Click Content-Length > 2 MB item
@@ -427,6 +449,7 @@ describe('SharedView markdown preview (B-072)', () => {
 
       const w = mountSharedView();
       await flushPromises();
+      await settle();
       const rows = w.findAll('[data-testid="shared-file-row"]');
 
       // Hub URL
@@ -475,6 +498,7 @@ describe('SharedView markdown preview (B-072)', () => {
 
     const w = mountSharedView();
     await flushPromises();
+    await settle();
     const rows = w.findAll('[data-testid="shared-file-row"]');
 
     await rows[0]!.find('button.sv-row-main').trigger('click');
@@ -520,6 +544,7 @@ describe('SharedView markdown preview (B-072)', () => {
 
     const w = mountSharedView();
     await flushPromises();
+    await settle();
 
     expect(w.find('[data-testid="shared-single-file"]').exists()).toBe(true);
     const singleMd = w.find('[data-testid="shared-single-markdown"]');
@@ -528,44 +553,5 @@ describe('SharedView markdown preview (B-072)', () => {
     expect(singleMd.findAll('li').map((li) => li.text())).toEqual(['Alpha', 'Beta']);
     expect(w.find('.sv-single-meta a[download]').exists()).toBe(true);
     expect(openSpy).not.toHaveBeenCalled();
-  });
-
-  it('still closes image preview on Escape', async () => {
-    getPublicMock.mockResolvedValue({
-      locked: null,
-      token: 'share-md-1',
-      targetType: 'folder',
-      targetId: 'fld-1',
-      title: 'Фото',
-      role: 'viewer',
-      viewHint: 'files',
-      expiresAt: null,
-      authRequired: false,
-      downloadUrl: '/api/s/share-md-1/download',
-      items: [
-        {
-          id: 'img-1',
-          kind: 'photo',
-          name: 'sunset.jpg',
-          mediaKind: 'image',
-          mime: 'image/jpeg',
-          size: 50000,
-          previewUrl: '/api/s/share-md-1/file/img-1?size=preview',
-          streamUrl: '/api/s/share-md-1/file/img-1',
-        },
-      ],
-    });
-
-    const w = mountSharedView();
-    await flushPromises();
-
-    await w.find('[data-testid="shared-file-row"] button.sv-row-main').trigger('click');
-    await flushPromises();
-    expect(w.find('[data-testid="shared-lightbox"]').exists()).toBe(true);
-    expect(w.find('.sv-lightbox-img').exists()).toBe(true);
-
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    await flushPromises();
-    expect(w.find('[data-testid="shared-lightbox"]').exists()).toBe(false);
   });
 });

@@ -167,12 +167,13 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
       },
     });
 
-    // Clean scope pill without "в: " prefix; empty focus does NOT auto-open popover
-    const pill = wrapper.get('[data-s2-scope-pill]');
-    expect(pill.text()).toContain('Поездки');
+    // Variant A: contextual placeholder instead of scope pill; empty focus does NOT auto-open popover
+    expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(wrapper.find('.s2-kbd').exists()).toBe(false);
     expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).toBeNull();
 
     const input = wrapper.get('[data-s2-input]');
+    expect(input.attributes('placeholder')).toBe('Поиск в «Поездки»…');
     await input.trigger('focus');
     await nextTick();
     expect(document.body.querySelector('[data-testid="s2-filter-popover"]')).toBeNull();
@@ -196,20 +197,19 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     }
     expect(mlChips.map((c) => c.textContent?.trim())).toEqual(expect.arrayContaining(['горы', 'море', 'закат']));
 
-    // Clicking scope × switches to 'global', then Backspace on empty switches back to 'global' after restoring 'current'
-    await wrapper.get('[data-s2-scope-clear]').trigger('click');
+    // Scope switcher inside filter popover toggles between global and current
+    const scopeGlobalBtn = document.body.querySelector('[data-s2-scope-option="global"]') as HTMLButtonElement | null;
+    expect(scopeGlobalBtn).not.toBeNull();
+    scopeGlobalBtn!.click();
     expect(wrapper.emitted('update:scopeMode')?.[0]).toEqual(['global']);
     await wrapper.setProps({ scopeMode: 'global' });
-    expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(false);
+    expect(input.attributes('placeholder')).toBe('Поиск по всему Q Space…');
     const scopeCurrentBtn = document.body.querySelector('[data-s2-scope-option="current"]') as HTMLButtonElement | null;
     expect(scopeCurrentBtn).not.toBeNull();
     scopeCurrentBtn!.click();
     expect(wrapper.emitted('update:scopeMode')?.[1]).toEqual(['current']);
     await wrapper.setProps({ scopeMode: 'current' });
-    expect(wrapper.find('[data-s2-scope-pill]').exists()).toBe(true);
-
-    await input.trigger('keydown', { key: 'Backspace' });
-    expect(wrapper.emitted('update:scopeMode')?.[2]).toEqual(['global']);
+    expect(input.attributes('placeholder')).toBe('Поиск в «Поездки»…');
 
     // Escape closes filter popover
     await input.trigger('keydown', { key: 'Escape' });
@@ -248,10 +248,10 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
       },
     });
 
-    // Compact + on Альбомы and NO wide bottom + Новый альбом button
-    expect(wrapper.find('[data-tree-add-album-btn]').exists()).toBe(true);
+    // No + on the Spaces row and NO wide bottom + Новый Space button
+    expect(wrapper.find('[data-tree-add-album-btn]').exists()).toBe(false);
     expect(wrapper.find('[data-sidebar-new-album]').exists()).toBe(false);
-    expect(wrapper.text()).not.toContain('Новый альбом');
+    expect(wrapper.text()).not.toContain('Новый Space');
 
     // Bottom [ Файлы | Медиа ] mode switch; [data-sidebar-devices-btn] (.sb-devices-btn) is NOT rendered while AccountMenu remains
     expect(wrapper.get('[data-mode-btn="files"]').text()).toContain('Файлы');
@@ -288,7 +288,7 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     expect(adminLink.text()).toContain('Админ-панель');
   });
 
-  it('DashboardAddDialog: renders 6 tiles including Альбом, submits create-album inline, and hides target-folder caption', async () => {
+  it('DashboardAddDialog: renders 6 tiles including Space, submits create-album inline, and hides target-folder caption', async () => {
     const wrapper = mount(DashboardAddDialog, {
       props: {
         folders: [{ id: 'f1', name: 'Работа', depth: 0 }],
@@ -301,15 +301,15 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     expect(tiles).toHaveLength(6);
     const albumTile = wrapper.get('[data-add-album-tile]');
     expect(albumTile.attributes('data-add-create')).toBe('album');
-    expect(albumTile.text()).toContain('Альбом');
+    expect(albumTile.text()).toContain('Space');
     expect(wrapper.find('[data-add-target-folder]').exists()).toBe(false);
     expect(wrapper.text()).not.toContain('Папка назначения');
 
     await albumTile.trigger('click');
     await flushPromises();
-    await wrapper.get('[data-add-name]').setValue('Летний альбом');
+    await wrapper.get('[data-add-name]').setValue('Летний Space');
     await wrapper.get('form').trigger('submit');
-    expect(wrapper.emitted('create-album')).toEqual([['Летний альбом']]);
+    expect(wrapper.emitted('create-album')).toEqual([['Летний Space']]);
   });
 
   it('B-013 & B-014 CSS: .folder-manager-body uses viewport min-height and #feed-spaces / [data-recent-spaces] grid avoids squeezing at ~760px', () => {
@@ -328,10 +328,10 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     const css = fs.readFileSync(cssPath, 'utf8');
 
     expect(css).toMatch(
-      /@media\s*\(max-width:\s*768px\)\s*\{[\s\S]*\.dashboard-view\s+\.dashboard-sidebar\.explorer-sidebar\s*\{[^}]*left:\s*0;[^}]*margin-left:\s*0;[^}]*width:\s*min\(290px,\s*84vw\)\s*!important;[\s\S]*transform:\s*translateX\(-105%\);[^}]*pointer-events:\s*none;/,
+      /@media\s*\(max-width:\s*768px\)\s*\{[\s\S]*\.dashboard-view\s+\.dashboard-sidebar\.explorer-sidebar\s*\{[^}]*left:\s*0;[^}]*margin-left:\s*0;[^}]*width:\s*min\(290px,\s*84vw\)\s*!important;[\s\S]*transform:\s*translate3d\(-100%,\s*0,\s*0\);[^}]*pointer-events:\s*none;/,
     );
     expect(css).toMatch(
-      /@media\s*\(max-width:\s*768px\)\s*\{[\s\S]*\.dashboard-view\s+\.dashboard-sidebar\.explorer-sidebar\.mobile-open[\s\S]*\{[^}]*left:\s*0;[^}]*margin-left:\s*0\s*!important;[^}]*width:\s*min\(290px,\s*84vw\)\s*!important;[\s\S]*transform:\s*translateX\(0\)\s*!important;[\s\S]*transition:\s*none;/,
+      /@media\s*\(max-width:\s*768px\)\s*\{[\s\S]*\.dashboard-view\s+\.dashboard-sidebar\.explorer-sidebar\.mobile-open[\s\S]*\{[^}]*left:\s*0;[^}]*margin-left:\s*0\s*!important;[^}]*width:\s*min\(290px,\s*84vw\)\s*!important;[\s\S]*transform:\s*translate3d\(0,\s*0,\s*0\)\s*!important;[\s\S]*transition:\s*none;/,
     );
 
     const wrapper = mount(DashboardSidebar, {
@@ -394,7 +394,7 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     expect(wrapper.emitted('empty-contextmenu')).toHaveLength(1);
   });
 
-  it('Item #2: #feed-folders renders compact [data-feed-folders-add] even when recentFolderTiles.length > 0 and opens create-folder modal', async () => {
+  it('Item #2: the last tile of the folders is [data-feed-folders-add] and opens create-folder modal', async () => {
     vi.mocked(resourceFolders.list).mockResolvedValueOnce({
       own: [
         {
@@ -425,8 +425,8 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
 
     // Non-empty recentFolderTiles rendered AND compact + button inside #feed-folders
     expect(wrapper.findAll('[data-recent-folders] .subfolder-card').length).toBeGreaterThan(0);
-    expect(wrapper.find('#feed-folders [data-feed-folders-add]').exists()).toBe(true);
-    const addBtn = wrapper.get('#feed-folders [data-feed-folders-add]');
+    expect(wrapper.find('[data-recent-folders] > [data-feed-folders-add]:last-child').exists()).toBe(true);
+    const addBtn = wrapper.get('[data-recent-folders] > [data-feed-folders-add]:last-child');
 
     // Clicking + opens the create-folder modal
     expect(wrapper.find('.dashboard-modal [data-folder-modal-actions]').exists()).toBe(false);
@@ -440,7 +440,7 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     const layoutPrefs = useExplorerLayoutPrefs();
     const { t } = useI18n();
 
-    // 1. Empty home, empty Альбомы, and empty Yandex root -> NO > chevrons
+    // 1. Empty home, empty Spaces, and empty Yandex root -> NO > chevrons
     useSpaces().spaces.value = [];
     useSpaces().loaded.value = true;
     useYandexDisk().status.value = {
@@ -671,9 +671,8 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     // Verify wider desktop CSS tokens exist in ExplorerInlineSearch.vue & 19-explorer-redesign.css
     const searchSrc = fs.readFileSync(path.resolve(__dirname, './ExplorerInlineSearch.vue'), 'utf8');
     expect(searchSrc).toContain('height: 36px;');
-    expect(searchSrc).toContain('max-width: 720px;');
+    expect(searchSrc).toContain('max-width: 640px;');
     expect(searchSrc).toContain('name="s2-pop-fade"');
-    expect(searchSrc).toContain('name="s2-pill-pop"');
     const cssSrc = fs.readFileSync(path.resolve(__dirname, '../../styles/19-explorer-redesign.css'), 'utf8');
     expect(cssSrc).toContain('height: 50px;');
   });
@@ -781,10 +780,10 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
 
     // 3. PhotosGroupHead light-theme curtain count contrast
     const pghSrc = fs.readFileSync(path.resolve(__dirname, '../photos/PhotosGroupHead.vue'), 'utf8');
-    expect(pghSrc).toMatch(/:root\[data-theme='light'\]\s+\.pgh-curtain\s+\.pgh-count\s*\{[^}]*color:\s*rgba\(15,\s*36,\s*20,\s*0\.78\);[^}]*font-weight:\s*600;/);
+    expect(pghSrc).toMatch(/:root\[data-theme='light'\]\s+\.pgh-curtain\s+\.pgh-count\s*\{[^}]*color:\s*color-mix\(in srgb,\s*var\(--ui-text\)\s*78%,\s*transparent\);[^}]*font-weight:\s*600;/);
   });
 
-  it('B-020: DashboardSidebar expands recursive 2nd & 3rd-level subfolders under Альбомы (local & remote) and keeps clicks inside { kind: "space" }', async () => {
+  it('B-020: DashboardSidebar expands recursive 2nd & 3rd-level subfolders under Spaces (local & remote) and keeps clicks inside { kind: "space" }', async () => {
     useSpaces().spaces.value = [
       { id: 'alb-1', name: 'Отпуск', role: 'owner', ownerId: 'u1', memberCount: 2, sourceCount: 2, itemCount: 5, updatedAt: '2026-11-20T10:00:00Z' },
     ];
@@ -915,8 +914,8 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     expect(redesignCss).toMatch(/\.top-chrome\.explorer-headroom,\s*\.explorer-headroom\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;[^}]*box-sizing:\s*border-box;/);
     expect(redesignCss).toMatch(/\.explorer-headroom\s+\.ws-header\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;[^}]*box-sizing:\s*border-box;/);
     expect(redesignCss).toMatch(/\.explorer-headroom-controls\s*\{[^}]*flex:\s*none;/);
-    expect(searchSrc).toMatch(/\.s2-wrap\s*\{[^}]*flex:\s*1\s+1\s+0;[^}]*min-width:\s*0;[^}]*max-width:\s*480px;/);
-    expect(searchSrc).toMatch(/\.s2-wrap\.is-open,[\s\S]*\.s2-wrap\.has-query\s*\{[^}]*max-width:\s*720px;/);
+    expect(searchSrc).toMatch(/\.s2-wrap\s*\{[\s\S]*?flex:\s*1\s+1\s+280px;[^}]*min-width:\s*0;[^}]*max-width:\s*520px;/);
+    expect(searchSrc).toMatch(/\.s2-wrap\.is-open,[\s\S]*\.s2-wrap\.has-query\s*\{[^}]*max-width:\s*640px;/);
 
     expect(shellCss).toMatch(/\.dashboard-central-shell\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;[^}]*box-sizing:\s*border-box;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
     expect(shellCss).toMatch(/\.dashboard-central-shell\s*>\s*\.app-header\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/);
@@ -942,7 +941,7 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     expect(tableSrc).toMatch(/\.col-sort-btn\s*>\s*span:first-child\s*\{[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;[^}]*min-width:\s*0;/);
     expect(tableSrc).toMatch(/\.exp-sort-arrow\s*\{[^}]*flex:\s*none;/);
     expect(tableSrc).toMatch(/\.album-pill\s*\{[^}]*max-width:\s*100%;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/);
-    expect(tableSrc).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.is-android-app\s+\.exp-table-shell\s+\.exp-table-head,[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+74px\s*!important;[\s\S]*min-width:\s*0\s*!important;/);
+    expect(tableSrc).toMatch(/@media\s*\(max-width:\s*720px\)\s*\{[\s\S]*\.is-android-app:not\(\.is-phone-web\)\s+\.exp-table-shell\s+\.exp-table-head,[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+74px\s*!important;[\s\S]*min-width:\s*0\s*!important;/);
     // Regression guard: Vue 3 <style scoped> truncates `:global(.is-android-app) <child>`
     // into bare `.is-android-app { display: none !important }`, blanking the whole Android app!
     expect(tableSrc).not.toContain(':global(.is-android-app)');
@@ -952,9 +951,9 @@ describe('UX v2 Explorer & B-011/B-012/B-013/B-014 regressions', () => {
     const searchSrc = fs.readFileSync(path.resolve(__dirname, './ExplorerInlineSearch.vue'), 'utf8');
 
     // Smooth elongation CSS in Files and Media + reduced-motion opt-out
-    expect(searchSrc).toMatch(/\.s2-wrap\s*\{[^}]*flex:\s*1\s+1\s+0;[^}]*min-width:\s*0;[^}]*max-width:\s*480px;[^}]*transition:\s*max-width\s+0\.26s\s+cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\);/);
-    expect(searchSrc).toMatch(/\.s2-wrap\.is-open,[\s\S]*\.s2-wrap\.has-query\s*\{[^}]*max-width:\s*720px;/);
-    expect(searchSrc).toMatch(/\.s2-wrap\.in-gallery\s*\{[^}]*flex:\s*0\s+1\s+300px;[^}]*min-width:\s*196px;[^}]*max-width:\s*340px;[^}]*transition:[\s\S]*flex-basis\s+0\.26s\s+cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)[\s\S]*max-width\s+0\.26s\s+cubic-bezier\(0\.16,\s*1,\s*0\.3,\s*1\)/);
+    expect(searchSrc).toMatch(/\.s2-wrap\s*\{[\s\S]*?flex:\s*1\s+1\s+280px;[^}]*min-width:\s*0;[^}]*max-width:\s*520px;[^}]*transition:\s*max-width\s+0\.22s\s+cubic-bezier\(0\.22,\s*1,\s*0\.36,\s*1\);/);
+    expect(searchSrc).toMatch(/\.s2-wrap\.is-open,[\s\S]*\.s2-wrap\.has-query\s*\{[^}]*max-width:\s*640px;/);
+    expect(searchSrc).toMatch(/\.s2-wrap\.in-gallery\s*\{[^}]*flex:\s*0\s+1\s+320px;[^}]*min-width:\s*196px;[^}]*max-width:\s*380px;[^}]*transition:[\s\S]*flex-basis\s+0\.22s\s+cubic-bezier\(0\.22,\s*1,\s*0\.36,\s*1\)[\s\S]*max-width\s+0\.22s\s+cubic-bezier\(0\.22,\s*1,\s*0\.36,\s*1\)/);
     expect(searchSrc).toMatch(/\.s2-wrap\.in-gallery\.is-open,[\s\S]*\.s2-wrap\.in-gallery\.has-query\s*\{[^}]*flex:\s*1\s+1\s+520px;[^}]*max-width:\s*min\(600px,\s*100%\);/);
     expect(searchSrc).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*\.s2-wrap,[\s\S]*\.s2-wrap\.in-gallery,[\s\S]*transition:\s*none;/);
 

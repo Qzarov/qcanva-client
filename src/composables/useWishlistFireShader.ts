@@ -1,4 +1,5 @@
 import { onScopeDispose, type InjectionKey } from 'vue';
+import { isPointerAllowedForElement, type PointerLikeEvent } from '../ui/topLayerGuard';
 import { setSnowdriftThermalState, triggerWinterFlamePopBurst } from './useWinterSnowdrift';
 
 export type WishlistFireController = ReturnType<typeof useWishlistFireShader>;
@@ -74,6 +75,8 @@ interface FireRenderParams {
 
 interface FireShaderEngineInstance {
   supported: boolean;
+  /** The browser took the WebGL context away (driver reset, sleep, too many contexts). */
+  isLost?: () => boolean;
   renderTo2D?: (
     ctx2d: CanvasRenderingContext2D,
     cw: number,
@@ -533,6 +536,7 @@ function createFireShaderEngine(): FireShaderEngineInstance {
 
   return {
     supported: true,
+    isLost: () => gl!.isContextLost(),
     renderTo2D(ctx2d, cw, ch, dpr, params) {
       if (!gl || gl.isContextLost()) return;
       const pw = Math.floor(cw * dpr);
@@ -585,15 +589,27 @@ function createFireShaderEngine(): FireShaderEngineInstance {
   };
 }
 
+/** A lost context never draws again, so a new one is made; the pause keeps a browser that refuses from being asked every frame. */
+const FIRE_ENGINE_RETRY_MS = 2000;
+let engineRetryAt = 0;
+
 export function getSharedFireShaderEngine(): FireShaderEngineInstance {
   if (!sharedEngine) {
     sharedEngine = createFireShaderEngine();
+  } else if (sharedEngine.isLost?.()) {
+    const now = performance.now();
+    if (now >= engineRetryAt) {
+      engineRetryAt = now + FIRE_ENGINE_RETRY_MS;
+      const next = createFireShaderEngine();
+      if (next.supported && !next.isLost?.()) sharedEngine = next;
+    }
   }
   return sharedEngine;
 }
 
 export function resetSharedFireShaderEngineForTest(): void {
   sharedEngine = null;
+  engineRetryAt = 0;
 }
 
 function easeSine(t: number): number {
@@ -731,6 +747,11 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
   let prevPtr: { x: number; y: number; t: number } | null = null;
   let smoothVx = 0;
   let smoothVy = 0;
+  let touchPtr: { x: number; y: number; t: number } | null = null;
+  let touchSmoothVx = 0;
+  let touchSmoothVy = 0;
+  let lastTouchPointerTs = -Infinity;
+  let pointerTouchCancelled = false;
 
   function drawCardFlames(ctrl: CardFireController, nowSec: number, dt: number): void {
     const { flameCanvas, prof } = ctrl;
@@ -778,7 +799,7 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
     const baubleY = 25.0 * Math.cos(pAng);
 
     const engine = getSharedFireShaderEngine();
-    if (engine.supported && engine.renderTo2D) {
+    if (engine.supported && engine.renderTo2D && !engine.isLost?.()) {
       engine.renderTo2D(ctx, cw, ch, dpr, {
         w,
         h,
@@ -1057,38 +1078,75 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
     rafId = requestAnimationFrame(tick);
   }
 
-  function onPointerMove(e: PointerEvent): void {
+  function resetTouchPtr(): void {
+    touchPtr = null;
+    touchSmoothVx = 0;
+    touchSmoothVy = 0;
+    pointerTouchCancelled = false;
+  }
+
+  function applyBaublePointerMove(
+    x2: number,
+    y2: number,
+    isTouch: boolean,
+    guardEvent: PointerLikeEvent,
+  ): void {
     if (disposed) return;
-    if (e.pointerType !== 'mouse' || options?.isDragging?.()) {
-      prevPtr = { x: e.clientX, y: e.clientY, t: performance.now() };
-      smoothVx = 0;
-      smoothVy = 0;
+    const now = performance.now();
+    if (options?.isDragging?.()) {
+      if (isTouch) {
+        touchPtr = { x: x2, y: y2, t: now };
+        touchSmoothVx = 0;
+        touchSmoothVy = 0;
+      } else {
+        prevPtr = { x: x2, y: y2, t: now };
+        smoothVx = 0;
+        smoothVy = 0;
+      }
       return;
     }
-    const now = performance.now();
-    if (prevPtr) {
-      const dt = Math.max(5, now - prevPtr.t) / 1000;
-      const rawVx = Math.max(-1100, Math.min(1100, (e.clientX - prevPtr.x) / dt));
-      const rawVy = Math.max(-1100, Math.min(1100, (e.clientY - prevPtr.y) / dt));
-      smoothVx = smoothVx * 0.52 + rawVx * 0.48;
-      smoothVy = smoothVy * 0.52 + rawVy * 0.48;
+
+    const prev = isTouch ? touchPtr : prevPtr;
+    if (isTouch && !prev) {
+      touchPtr = { x: x2, y: y2, t: now };
+      touchSmoothVx = 0;
+      touchSmoothVy = 0;
+      return;
     }
-    const mvx = smoothVx;
-    const mvy = smoothVy;
+
+    if (prev) {
+      const dt = Math.max(5, now - prev.t) / 1000;
+      const rawVx = Math.max(-1100, Math.min(1100, (x2 - prev.x) / dt));
+      const rawVy = Math.max(-1100, Math.min(1100, (y2 - prev.y) / dt));
+      if (isTouch) {
+        touchSmoothVx = touchSmoothVx * 0.52 + rawVx * 0.48;
+        touchSmoothVy = touchSmoothVy * 0.52 + rawVy * 0.48;
+      } else {
+        smoothVx = smoothVx * 0.52 + rawVx * 0.48;
+        smoothVy = smoothVy * 0.52 + rawVy * 0.48;
+      }
+    }
+    const mvx = isTouch ? touchSmoothVx : smoothVx;
+    const mvy = isTouch ? touchSmoothVy : smoothVy;
     const speed = Math.hypot(mvx, mvy);
-    const x1 = prevPtr ? prevPtr.x : e.clientX;
-    const y1 = prevPtr ? prevPtr.y : e.clientY;
-    const x2 = e.clientX;
-    const y2 = e.clientY;
+    const x1 = prev ? prev.x : x2;
+    const y1 = prev ? prev.y : y2;
     const stepDist = Math.hypot(x2 - x1, y2 - y1);
-    prevPtr = { x: x2, y: y2, t: now };
+    if (isTouch) {
+      touchPtr = { x: x2, y: y2, t: now };
+    } else {
+      prevPtr = { x: x2, y: y2, t: now };
+    }
     if (stepDist < 0.35) return;
 
     let woke = false;
+    let anyAllowed = false;
     controllers.forEach((ctrl) => {
       const { el, prof } = ctrl;
       if (!el.isConnected) return;
       if (!prof.targetHot && !prof.popActive) return;
+      if (!isPointerAllowedForElement(el, guardEvent)) return;
+      anyAllowed = true;
       const rect = el.getBoundingClientRect();
       if (rect.bottom < -20 || rect.top > window.innerHeight + 30) return;
 
@@ -1113,7 +1171,77 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
       }
     });
 
+    if (!anyAllowed) {
+      if (isTouch) {
+        touchSmoothVx = 0;
+        touchSmoothVy = 0;
+      } else {
+        smoothVx = 0;
+        smoothVy = 0;
+      }
+    }
     if (woke) ensureLoopRunning();
+  }
+
+  function onPointerDown(e: PointerEvent): void {
+    if (disposed || e.pointerType !== 'touch') return;
+    pointerTouchCancelled = false;
+    touchPtr = { x: e.clientX, y: e.clientY, t: performance.now() };
+    touchSmoothVx = 0;
+    touchSmoothVy = 0;
+  }
+
+  function onPointerMove(e: PointerEvent): void {
+    if (disposed) return;
+    if (e.pointerType === 'touch') {
+      lastTouchPointerTs = e.timeStamp;
+      pointerTouchCancelled = false;
+      applyBaublePointerMove(e.clientX, e.clientY, true, e);
+      return;
+    }
+    applyBaublePointerMove(e.clientX, e.clientY, false, e);
+  }
+
+  function onPointerUp(e: PointerEvent): void {
+    if (e.pointerType === 'touch') resetTouchPtr();
+  }
+
+  function onPointerCancel(e: PointerEvent): void {
+    if (e.pointerType === 'touch') pointerTouchCancelled = true;
+  }
+
+  function onTouchStart(e: TouchEvent): void {
+    if (disposed) return;
+    if (e.touches.length !== 1) {
+      resetTouchPtr();
+      return;
+    }
+    const t0 = e.touches[0];
+    if (t0) {
+      touchPtr = { x: t0.clientX, y: t0.clientY, t: performance.now() };
+      touchSmoothVx = 0;
+      touchSmoothVy = 0;
+    }
+  }
+
+  function onTouchMove(e: TouchEvent): void {
+    if (disposed) return;
+    if (e.touches.length !== 1) {
+      resetTouchPtr();
+      return;
+    }
+    if (!pointerTouchCancelled && Math.abs(e.timeStamp - lastTouchPointerTs) < 12) return;
+    const t0 = e.touches[0];
+    if (!t0) return;
+    applyBaublePointerMove(t0.clientX, t0.clientY, true, {
+      clientX: t0.clientX,
+      clientY: t0.clientY,
+      target: e.target,
+    });
+  }
+
+  function onTouchEnd(e: TouchEvent): void {
+    if (e.touches.length === 0) resetTouchPtr();
   }
 
   function onVisibilityChange(): void {
@@ -1127,7 +1255,14 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
   }
 
   if (typeof window !== 'undefined') {
+    window.addEventListener('pointerdown', onPointerDown, { passive: true });
     window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('pointerup', onPointerUp, { passive: true });
+    window.addEventListener('pointercancel', onPointerCancel, { passive: true });
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    window.addEventListener('touchend', onTouchEnd, { passive: true });
+    window.addEventListener('touchcancel', onTouchEnd, { passive: true });
   }
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -1268,7 +1403,14 @@ export function useWishlistFireShader(options?: { isDragging?: () => boolean }) 
       rafId = null;
     }
     if (typeof window !== 'undefined') {
+      window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+      window.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('touchcancel', onTouchEnd);
     }
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange);

@@ -43,6 +43,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside, true)
 .text-doc-export { position: relative; }
 .text-doc-export-list {
   position: absolute;
+  z-index: var(--z-popover, 600);
   right: 0;
   top: calc(100% + 6px);
   width: max-content;
