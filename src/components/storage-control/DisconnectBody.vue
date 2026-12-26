@@ -11,7 +11,7 @@ const props = defineProps<{ root: string | null; nodeId: string | null }>();
 const emit = defineEmits<{ cancel: []; go: [] }>();
 const { t } = useI18n();
 const warn = useOnlyHereWarning(() => props.nodeId);
-// Files that would lose copies. The list replaces the usual text and needs no other check.
+// Files that would lose copies. The list goes under the usual text and needs no other check.
 const { impact, unknown, checking: impactChecking, rechecking, recheck } = useLogoutImpact(() => props.nodeId);
 const cancelBtn = ref<HTMLButtonElement | null>(null);
 watch(unknown, () => { void nextTick().then(() => cancelBtn.value?.focus()); });
@@ -25,14 +25,14 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.va
 </script>
 
 <template>
-  <div class="dlg" data-pc-disconnect-dialog>
+  <div class="dlg dlg-fit-root" data-pc-disconnect-dialog>
     <h2 class="dlg-h">{{ t('qcPcDisconnectTitle') }}</h2>
+    <div class="dlg-fit-scroll dlg-main">
+    <p class="dlg-t">{{ t('qcPcDisconnectText').replace('{root}', root ?? '') }}</p>
     <LogoutImpactList v-if="impact" :impact="impact" />
-    <template v-else>
-      <p class="dlg-t">{{ t('qcPcDisconnectText').replace('{root}', root ?? '') }}</p>
-      <p v-if="warn.risky()" class="dlg-w" role="alert" data-pc-disconnect-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
-    </template>
+    <p v-else-if="warn.risky()" class="dlg-w" role="alert" data-pc-disconnect-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
     <LogoutImpactUnknown v-if="unknown" :rechecking="rechecking" @recheck="again" />
+    </div>
     <div class="dlg-a">
       <button ref="cancelBtn" type="button" class="btn" data-pc-disconnect-cancel @click="emit('cancel')">{{ t('qcConfirmCancel') }}</button>
       <button type="button" class="btn primary" data-pc-disconnect-go :disabled="impactChecking || (!impact && warn.checking.value)" @click="emit('go')">
@@ -45,6 +45,7 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.va
 <style scoped>
 .dlg { display: flex; flex-direction: column; gap: 12px; padding: 20px; max-width: 460px; }
 .dlg-h { margin: 0; font-size: 18px; }
+.dlg-main { gap: 12px; }
 .dlg-t { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ui-text-secondary, var(--ui-text-muted)); }
 .dlg-w { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--ui-warning-foreground, var(--ui-warning)); }
 .dlg-a { display: flex; justify-content: flex-end; gap: 8px; }

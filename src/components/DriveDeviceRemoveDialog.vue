@@ -112,7 +112,7 @@ onBeforeUnmount(() => {
 <template>
   <UiModal
     ref="modalRef"
-    class="rd-dialog"
+    class="rd-dialog dlg-fit"
     backdrop-class="rd-backdrop"
     :backdrop-attrs="{ 'data-remove-dialog': '' }"
     role="alertdialog"
@@ -123,9 +123,9 @@ onBeforeUnmount(() => {
     tabindex="-1"
     @close="close"
   >
-    <div class="rd-content">
+    <div class="rd-content dlg-fit-root">
       <h2 id="rd-title" class="rd-title" data-remove-title>{{ title }}</h2>
-      <div class="rd-body">
+      <div class="rd-body dlg-fit-scroll">
         <p id="rd-consequences" class="rd-text" data-remove-consequences>{{ t('cupRemoveConsequences') }}</p>
         <LogoutImpactList v-if="impact" :impact="impact" removing />
         <p v-else-if="onlyHere" class="rd-warning" data-remove-only-here>{{ onlyHereText }}</p>

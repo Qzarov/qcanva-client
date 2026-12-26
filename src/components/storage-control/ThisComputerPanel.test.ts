@@ -365,6 +365,9 @@ describe('ThisComputerPanel: files at risk on disconnect', () => {
     expect(h.getLogoutImpact).toHaveBeenCalledWith('pc');
     expect(w.findAll('[data-impact-file]')).toHaveLength(1);
     expect(document.activeElement).toBe(w.get('[data-pc-disconnect-cancel]').element);
+    const text = w.get('[data-pc-disconnect-dialog] .dlg-t');
+    expect(text.text()).toContain('Синхронизация остановится');
+    expect(text.element.compareDocumentPosition(w.get('[data-logout-impact]').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await w.get('[data-pc-disconnect-cancel]').trigger('click');
     expect(h.logout).not.toHaveBeenCalled();
   });

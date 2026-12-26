@@ -51,3 +51,37 @@ export function refusedNewSpaceText(err: unknown, t: Translate): string | null {
   const refusal = hubRefusalMessage(err);
   return refusal ? spaceCreatedEmptyText(refusal, t) : null;
 }
+
+export interface NewSpace {
+  id: string;
+  /** Something went in. */
+  filled: () => void;
+  /** Nothing went in: a refusal keeps the Space for the next submit of the same input. */
+  failed: (err: unknown) => void;
+}
+
+/**
+ * For a name input that stays open after a refusal: the next submit fills the Space just created
+ * instead of making another empty one. One per component; `drop` when the input closes, so nothing
+ * outlives the input (or the account).
+ */
+export function emptySpaceKeeper(create: (name: string) => Promise<{ id: string }>) {
+  let kept: { name: string; id: string } | null = null;
+  return {
+    drop(): void {
+      kept = null;
+    },
+    async open(name: string): Promise<NewSpace> {
+      const id = kept?.name === name ? kept.id : (await create(name)).id;
+      return {
+        id,
+        filled: () => { kept = null; },
+        failed: (err) => {
+          const status = (err as { status?: unknown } | null | undefined)?.status;
+          if (hubRefusalMessage(err)) kept = { name, id };
+          else if (status === 403 || status === 404) kept = null;
+        },
+      };
+    },
+  };
+}

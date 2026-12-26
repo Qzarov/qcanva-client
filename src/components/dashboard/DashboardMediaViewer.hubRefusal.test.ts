@@ -3,11 +3,11 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 
-const { showMock, addMock } = vi.hoisted(() => ({ showMock: vi.fn(), addMock: vi.fn() }));
+const { showMock, addMock, createMock } = vi.hoisted(() => ({ showMock: vi.fn(), addMock: vi.fn(), createMock: vi.fn() }));
 vi.mock('../../composables/useToast', () => ({ useToast: () => ({ show: showMock }) }));
 vi.mock('../photos/usePhotoSelectionActions', () => ({
   addGalleryAlbumItems: addMock,
-  createGalleryAlbum: vi.fn().mockResolvedValue({ id: 'sp-new' }),
+  createGalleryAlbum: createMock.mockResolvedValue({ id: 'sp-new' }),
   listGalleryAlbums: vi.fn().mockResolvedValue([{ id: 'sp-1', name: 'Trip' }]),
   albumRemoveErrorKey: () => 'photosAlbumRemoveFailedToast',
   removeGalleryAlbumItems: vi.fn(),
@@ -38,6 +38,36 @@ describe('DashboardMediaViewer: the hub refuses to add to a Space', () => {
     await wrapper.get('[data-viewer-album-choice="sp-1"]').trigger('click');
     await flushPromises();
     expect(showMock).toHaveBeenCalledWith(expect.stringContaining('Q Hub'), 'error');
+  });
+
+  it('a second submit after the refusal reuses the empty Space', async () => {
+    const wrapper = await open();
+    createMock.mockClear();
+    await wrapper.get('.mv-album-menu-sep ~ button').trigger('click');
+    await wrapper.get('[data-viewer-new-album-input]').setValue('Again');
+    await wrapper.get('.mv-album-new-form').trigger('submit');
+    await flushPromises();
+    await wrapper.get('.mv-album-new-form').trigger('submit');
+    await flushPromises();
+    expect(createMock).toHaveBeenCalledTimes(1);
+    expect(addMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('a closed and reopened input creates a new Space', async () => {
+    const wrapper = await open();
+    createMock.mockClear();
+    const submit = async () => {
+      await wrapper.get('.mv-album-menu-sep ~ button').trigger('click');
+      await wrapper.get('[data-viewer-new-album-input]').setValue('Again');
+      await wrapper.get('.mv-album-new-form').trigger('submit');
+      await flushPromises();
+    };
+    await submit();
+    await wrapper.get('[data-viewer-album]').trigger('click');
+    await wrapper.get('[data-viewer-album]').trigger('click');
+    await flushPromises();
+    await submit();
+    expect(createMock).toHaveBeenCalledTimes(2);
   });
 
   it('says why when a new Space is created from the viewer', async () => {

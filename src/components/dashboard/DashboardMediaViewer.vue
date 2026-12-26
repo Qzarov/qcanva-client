@@ -220,7 +220,7 @@ import { getLocalPreview, isBrowserDecodableImage } from '../../composables/useL
 import { isPhotosMock, type Album } from '../../api/photos';
 import { spacesApi } from '../../api/spaces';
 import { registerBackHandler } from '../../composables/useBackHandler';
-import { refusedNewSpaceText } from '../../composables/spaceAdd';
+import { emptySpaceKeeper, refusedNewSpaceText, type NewSpace } from '../../composables/spaceAdd';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
 import { useToast } from '../../composables/useToast';
@@ -349,6 +349,9 @@ const albumMenuLoading = ref(false);
 const albumMenuBusyId = ref<string | null>(null);
 const albumMenuList = ref<Album[]>([]);
 const creatingNewAlbum = ref(false);
+// A refused add keeps the input open: its next submit fills the same Space.
+const newSpaces = emptySpaceKeeper((name) => createGalleryAlbum(name));
+watch(creatingNewAlbum, (open) => { if (!open) newSpaces.drop(); });
 const newAlbumName = ref('');
 const albumMenuCreating = ref(false);
 const currentAlbumIds = ref<string[]>([...(current.value?.albumIds ?? [])]);
@@ -444,12 +447,13 @@ async function submitNewViewerAlbum(): Promise<void> {
   const name = newAlbumName.value.trim();
   if (!it || !name || albumMenuCreating.value) return;
   albumMenuCreating.value = true;
-  let created = false;
+  let space: NewSpace | null = null;
   try {
-    const { id } = await createGalleryAlbum(name);
-    created = true;
+    space = await newSpaces.open(name);
+    const { id } = space;
     if (it.yandexPath) await spacesApi.addItems(id, { yandexPaths: [it.yandexPath] });
     else if (it.fileId) await addGalleryAlbumItems(id, [it.fileId]);
+    space.filled();
     if (!currentAlbumIds.value.includes(id)) currentAlbumIds.value = [...currentAlbumIds.value, id];
     creatingNewAlbum.value = false;
     newAlbumName.value = '';
@@ -459,7 +463,8 @@ async function submitNewViewerAlbum(): Promise<void> {
       albumMenuList.value = [...albumMenuList.value, { id, name, count: 1, bytes: 0, createdAt: '', addedAt: '', coverFileIds: [] }];
     }
   } catch (err) {
-    const refusal = (created ? refusedNewSpaceText(err, t) : null) ?? hubRefusalMessage(err);
+    space?.failed(err);
+    const refusal = (space ? refusedNewSpaceText(err, t) : null) ?? hubRefusalMessage(err);
     if (refusal) toast.show(refusal, 'error');
     // Keep input open so user can retry or cancel
   } finally {

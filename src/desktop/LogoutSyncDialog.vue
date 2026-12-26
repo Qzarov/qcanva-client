@@ -52,15 +52,16 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => { if (!impac
 </script>
 
 <template>
-  <UiModal :label="t('dskLogoutTitle')" :dismissible="!busy" @close="emit('cancel')">
-    <div class="dlg" data-logout-sync>
+  <UiModal class="dlg-fit" :label="t('dskLogoutTitle')" :dismissible="!busy" @close="emit('cancel')">
+    <div class="dlg dlg-fit-root" data-logout-sync>
       <h2 class="dlg-h">{{ t('dskLogoutTitle') }}</h2>
+      <div class="dlg-fit-scroll dlg-main">
+      <p class="dlg-t">{{ stopped ? t('dskLogoutTextStopped') : t('dskLogoutText') }}</p>
+      <!-- The exact list says what the «only here» warning says, more precisely. -->
       <LogoutImpactList v-if="impact" :impact="impact" />
-      <template v-else>
-        <p class="dlg-t">{{ stopped ? t('dskLogoutTextStopped') : t('dskLogoutText') }}</p>
-        <p v-if="warn.risky()" class="warn" role="alert" data-logout-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
-      </template>
+      <p v-else-if="warn.risky()" class="warn" role="alert" data-logout-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
       <LogoutImpactUnknown v-if="unknown" :rechecking="rechecking" @recheck="again" />
+      </div>
       <p v-if="error" class="err" role="alert" data-logout-error>{{ error }}</p>
       <!-- With files at risk, or not known, «Cancel» comes first and has the focus; disconnecting comes last. -->
       <div v-if="impact || unknown" class="dlg-a">
@@ -84,6 +85,7 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => { if (!impac
 <style scoped>
 .dlg { display: flex; flex-direction: column; gap: 12px; padding: 20px; max-width: 480px; }
 .dlg-h { margin: 0; font-size: 18px; }
+.dlg-main { gap: 12px; }
 .dlg-t { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ui-text-secondary, var(--ui-text-muted)); }
 .warn { margin: 0; font-size: 13.5px; color: var(--ui-warning-foreground, var(--ui-warning)); }
 .err { margin: 0; font-size: 13.5px; color: var(--ui-danger-foreground); }

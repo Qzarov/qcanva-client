@@ -626,7 +626,7 @@ import {
   isBrowserDecodableImage,
 } from '../../composables/useLocalImagePreviewCache';
 import { useSpaces } from '../../composables/useSpaces';
-import { refusedNewSpaceText } from '../../composables/spaceAdd';
+import { emptySpaceKeeper, refusedNewSpaceText, type NewSpace } from '../../composables/spaceAdd';
 import { useToast } from '../../composables/useToast';
 import PhotoPanel from './PhotoPanel.vue';
 import {
@@ -1040,6 +1040,9 @@ const albumMenuLoading = ref(false);
 const albumMenuBusyId = ref<string | null>(null);
 const albumMenuList = ref<Album[]>([]);
 const creatingNewAlbum = ref(false);
+// A refused add keeps the input open: its next submit fills the same Space.
+const newSpaces = emptySpaceKeeper((name) => createGalleryAlbum(name));
+watch(creatingNewAlbum, (open) => { if (!open) newSpaces.drop(); });
 const newAlbumName = ref('');
 const albumMenuCreating = ref(false);
 const currentAlbumIds = ref<string[]>([...(props.item.albumIds ?? [])]);
@@ -1166,16 +1169,17 @@ async function submitNewViewerAlbum(): Promise<void> {
   albumMenuCreating.value = true;
   const item = props.item;
   const fileId = item.fileId;
-  let created = false;
+  let space: NewSpace | null = null;
   try {
-    const { id } = await createGalleryAlbum(name);
-    created = true;
+    space = await newSpaces.open(name);
+    const { id } = space;
     const yPath = viewerYandexPath(item);
     if (yPath) {
       await spacesApi.addItems(id, { yandexPaths: [yPath] });
     } else {
       await addGalleryAlbumItems(id, [fileId]);
     }
+    space.filled();
     const nextIds = currentAlbumIds.value.includes(id) ? currentAlbumIds.value : [...currentAlbumIds.value, id];
     currentAlbumIds.value = nextIds;
     creatingNewAlbum.value = false;
@@ -1191,7 +1195,8 @@ async function submitNewViewerAlbum(): Promise<void> {
     emit('albums-changed', { fileId, albumIds: nextIds });
     emit('panel-changed', { fileId, albumIds: nextIds });
   } catch (err) {
-    const refusal = (created ? refusedNewSpaceText(err, t) : null) ?? hubRefusalMessage(err);
+    space?.failed(err);
+    const refusal = (space ? refusedNewSpaceText(err, t) : null) ?? hubRefusalMessage(err);
     if (refusal) toast.show(refusal, 'error');
     // Keep input open so user can retry or cancel
   } finally {

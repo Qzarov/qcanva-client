@@ -67,10 +67,28 @@ describe('signing out: files at risk', () => {
     expect(w.findAll('[data-impact-file]')).toHaveLength(3);
     expect(w.find('[data-logout-stop]').exists()).toBe(false);
     expect(document.activeElement).toBe(w.get('[data-logout-cancel]').element);
+    // The old explanation stays, the list goes below it.
+    const text = w.get('[data-logout-sync] .dlg-t');
+    expect(text.text()).toBe(useI18n().t('dskLogoutText'));
+    expect(text.element.compareDocumentPosition(w.get('[data-logout-impact]').element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await w.get('[data-logout-cancel]').trigger('click');
     expect(h.logout).not.toHaveBeenCalled();
     expect(signOut).not.toHaveBeenCalled();
     expect(w.find('[data-logout-sync]').exists()).toBe(false);
+  });
+
+  it('the only-here warning steps aside for the exact list and stays while the list is unknown', async () => {
+    h.getStorageMap.mockResolvedValue({ folders: [{ devices: [{ nodeId: 'n1', onlyHereFiles: 2 }] }] });
+    h.getLogoutImpact.mockResolvedValue(risk);
+    const { w } = await open();
+    expect(w.find('[data-logout-only-here]').exists()).toBe(false);
+    w.unmount();
+    __resetLogoutInterceptForTests();
+    h.getLogoutImpact.mockRejectedValue(new Error('offline'));
+    const unknown = (await open()).w;
+    expect(unknown.get('[data-logout-sync] .dlg-t').text()).toBe(useI18n().t('dskLogoutText'));
+    expect(unknown.find('[data-logout-only-here]').exists()).toBe(true);
+    expect(unknown.find('[data-impact-unknown]').exists()).toBe(true);
   });
 
   it('«Выйти всё равно» runs the sign-out once, also on a double click', async () => {

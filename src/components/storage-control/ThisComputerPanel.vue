@@ -280,7 +280,7 @@ watch(() => node.info.value?.autostart, (v) => { if (autostart.value === null &&
 
     <ConnectComputerDialog v-if="connectOpen" @close="connectOpen = false" />
 
-    <UiModal v-if="disconnectOpen" :label="t('qcPcDisconnectTitle')" @close="closeDisconnect">
+    <UiModal v-if="disconnectOpen" class="dlg-fit" :label="t('qcPcDisconnectTitle')" @close="closeDisconnect">
       <DisconnectBody :root="root" :node-id="node.nodeId.value" @cancel="closeDisconnect" @go="disconnect" />
     </UiModal>
   </section>

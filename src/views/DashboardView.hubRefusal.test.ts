@@ -6,6 +6,7 @@ import DashboardView from './DashboardView.vue';
 import { ApiError, isAuthenticated, resourceFolders } from '../api/client';
 import { resolveUploadConflicts } from '../composables/uploadConflictDialog';
 import { driveApi, parseUploadAnswer } from '../api/drive';
+import { plansApi } from '../api/plans';
 import { spacesApi } from '../api/spaces';
 import { useI18n } from '../composables/useI18n';
 import { useToast } from '../composables/useToast';
@@ -122,6 +123,7 @@ vi.mock('../api/spaces', async () => {
     spacesApi: {
       ...actual.spacesApi,
       list: vi.fn().mockResolvedValue({ spaces: [{ id: 'sp-1', name: 'Trip', role: 'owner', itemCount: 0 }] }),
+      create: vi.fn().mockResolvedValue({ id: 'sp-new', name: 'Fresh' }),
       addItems: vi.fn(),
       addQspaceFolder: vi.fn(),
       addYandexFolder: vi.fn(),
@@ -133,6 +135,11 @@ vi.mock('../composables/uploadConflictDialog', async () => {
   const actual = await vi.importActual<typeof import('../composables/uploadConflictDialog')>('../composables/uploadConflictDialog');
   return { ...actual, resolveUploadConflicts: vi.fn(actual.resolveUploadConflicts) };
 });
+
+vi.mock('../composables/appDialog', async () => ({
+  ...(await vi.importActual<typeof import('../composables/appDialog')>('../composables/appDialog')),
+  promptDialog: vi.fn().mockResolvedValue('Fresh'),
+}));
 
 enableAutoUnmount(afterEach);
 
@@ -259,6 +266,19 @@ describe('DashboardView: the hub refuses to add to a Space', () => {
     await run(vm);
     await flushPromises();
     expect(vm.feedback).toMatchObject({ type: 'error', message: `Added to the Space: 1, not added: 1. ${SENTENCE}` });
+  });
+});
+
+describe('DashboardView: «new Space» from the context menu, refused', () => {
+  it('says the new Space was created but is empty', async () => {
+    vi.spyOn(plansApi, 'mine').mockResolvedValue({ plan: { canCreateSpaces: true } } as never);
+    vi.mocked(spacesApi.addItems).mockImplementation(refuse);
+    const { vm } = await mountDashboard();
+    const entry = { key: 'drive-file:file-1', id: 'file-1', kind: 'file', name: 'a.png' };
+    await vm.onCtxMenuAddToAlbum(undefined, [entry]);
+    await flushPromises();
+    expect(vm.feedback).toMatchObject({ type: 'error', message: `The new Space was created but is empty. ${SENTENCE}` });
+    expect(spacesApi.addItems).toHaveBeenLastCalledWith('sp-new', ['file-1']);
   });
 });
 

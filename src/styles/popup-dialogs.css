@@ -49,3 +49,12 @@
     }
   }
 }
+
+/* Question dialogs with a list that can be long: the text above the buttons scrolls, the buttons stay. */
+.ui-modal.dlg-fit > .ui-modal-body { display: flex; flex-direction: column; }
+.ui-modal .dlg-fit-root { min-height: 0; flex: 0 1 auto; }
+.ui-modal .dlg-fit-root > * { flex: none; }
+.ui-modal .dlg-fit-root > .dlg-fit-scroll { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.ui-modal .dlg-fit-scroll > * { flex: none; }
+/* The list keeps a readable height of its own (at least 120px) and never pushes the buttons away. */
+.ui-modal .dlg-fit-scroll > [data-logout-impact] > .scroll { max-height: max(120px, min(40dvh, calc(100dvh - 480px))); }

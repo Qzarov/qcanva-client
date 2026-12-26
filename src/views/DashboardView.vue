@@ -1527,7 +1527,7 @@ import { selectAll, selectRange, selectionKey, toggleSelection } from '../dashbo
 import { buildZip, canvasFileContent, safeFileName, saveBlob, splitFileName, uniqueFileName, type ArchiveFile } from '../dashboard/archive';
 import { DEFAULT_TAG_COLOR, genTagId, normalizeCanvas, normalizeHtmlDocument, normalizeInteractiveTemplate, normalizeResourceFolder, normalizeTextDocument } from '../dashboard/resource-normalizers';
 import { hubRefusalMessage } from '../api/hub-errors';
-import { spaceAddPartialText, spaceAddReason } from '../composables/spaceAdd';
+import { spaceAddPartialText, spaceAddReason, spaceCreatedEmptyText } from '../composables/spaceAdd';
 import { downloadDriveFile, driveApi, formatFileSize, resolveDownloadUrl, withInlineParam, type DriveItem } from '../api/drive';
 import { useSidebarDriveFiles } from '../composables/useSidebarDriveFiles';
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
@@ -9345,6 +9345,7 @@ export default defineComponent({
       let added = 0;
       let failed = 0;
       let refusal: string | null = null;
+      let refusalError: unknown = null;
       const folderIds = new Set<string>();
       const yandexFolderPaths = new Set<string>();
       const yandexFilePaths = new Set<string>();
@@ -9410,6 +9411,7 @@ export default defineComponent({
           // Ignore individual failures, but not a folder rule's refusal
           failed += fileIds.size + yandexFilePaths.size + resources.length;
           refusal ??= hubRefusalMessage(err);
+          if (!refusalError && hubRefusalMessage(err)) refusalError = err;
         }
       }
       for (const fId of folderIds) {
@@ -9420,6 +9422,7 @@ export default defineComponent({
           // Folder may already be attached or non-owned
           failed += 1;
           refusal ??= hubRefusalMessage(err);
+          if (!refusalError && hubRefusalMessage(err)) refusalError = err;
         }
       }
       for (const yPath of yandexFolderPaths) {
@@ -9440,6 +9443,7 @@ export default defineComponent({
         }
         refreshGalleryView({ clearSelection: false, invalidateFolders: false });
       }
+      return { added, refusalError };
     };
 
     // Multi-select Right-Click Context Menu
@@ -10599,6 +10603,7 @@ export default defineComponent({
       const eligible = items.filter(isAlbumEligibleContextItem);
       if (!eligible.length) return;
       let targetAlbumId = albumId;
+      let fresh = false;
       if (!targetAlbumId) {
         const allowed = await plansApi.mine().then((info) => info.plan?.canCreateSpaces !== false).catch(() => true);
         if (!allowed) {
@@ -10615,13 +10620,14 @@ export default defineComponent({
         try {
           const space = await spacesApi.create(name);
           targetAlbumId = space.id;
+          fresh = true;
           await loadSpaces(true);
         } catch (error) {
           setFeedback('error', error instanceof Error && error.message ? error.message : t('spaceActionFailed'));
           return;
         }
       }
-      await onDropGroupToAlbum(targetAlbumId, {
+      const result = await onDropGroupToAlbum(targetAlbumId, {
         source: 'explorer',
         items: eligible.map((i) => {
           if (isYandexFolderContextItem(i)) {
@@ -10656,6 +10662,10 @@ export default defineComponent({
         keys: eligible.map((i) => i.key),
         count: eligible.length,
       });
+      if (!fresh || !result) return;
+      if (!result.added && result.refusalError) {
+        setFeedback('error', spaceCreatedEmptyText(spaceAddReason(result.refusalError, t), t));
+      }
     };
 
     const onCtxMenuToggleFavorite = (items: readonly ExplorerContextMenuItem[]) => {
