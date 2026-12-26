@@ -230,6 +230,15 @@ describe('useStorageControl', () => {
     return { scope: s, ctrl: s.run(() => useStorageControl())! };
   }
 
+  it('passes on that the hub cut the nested folders of the map', async () => {
+    mocks.getStorageMap.mockResolvedValue(makeStorageMap({ foldersTruncated: true }));
+    const scope = effectScope();
+    const api = scope.run(() => useStorageControl())!;
+    await flushMicrotasks();
+    expect(api.foldersTruncated?.value).toBe(true);
+    scope.stop();
+  });
+
   it('signed-out devices are neither places nor counted toward the 7-place limit', async () => {
     const list = [
       ...Array.from({ length: 6 }, (_, i) => makeDevice({ id: `a${i}`, name: `A${i}` })),
@@ -244,13 +253,39 @@ describe('useStorageControl', () => {
     expect(ctrl.rows.value.every((r) => !('gone' in r.places) && !('gone2' in r.places))).toBe(true);
   });
 
+  it('quota: hubBytes from usage.storageBytes, totalBytes only when a number, onHub from features.bytesQuota', async () => {
+    const mineWith = (usage: Record<string, unknown>) => ({
+      plan: { id: 'p1', name: 'Pro', description: '', priceCents: 0, period: 'month', maxResources: null, maxStorageBytes: 10_000, canCreateSpaces: true, isDefault: false, archived: false, grantId: null, endsAt: null },
+      usage: { resources: 1, ...usage },
+      history: [],
+    });
+    mocks.plansMine.mockResolvedValue(mineWith({ storageBytes: 4_000, totalBytes: 9_000 }));
+    mocks.getStorageMap.mockResolvedValue({ ...makeStorageMap(), features: { bytesQuota: true } });
+    const on = mountControl();
+    await flushMicrotasks();
+    expect(on.ctrl.quota.value).toEqual({ hubBytes: 4_000, limitBytes: 10_000, totalBytes: 9_000, planName: 'Pro', onHub: true });
+
+  });
+
+  it('quota: old hub without totalBytes and features keeps totalBytes null and onHub false', async () => {
+    mocks.plansMine.mockResolvedValue({
+      plan: { id: 'p1', name: 'Pro', description: '', priceCents: 0, period: 'month', maxResources: null, maxStorageBytes: 10_000, canCreateSpaces: true, isDefault: false, archived: false, grantId: null, endsAt: null },
+      usage: { resources: 1, storageBytes: 4_000 },
+      history: [],
+    });
+    mocks.getStorageMap.mockResolvedValue(makeStorageMap());
+    const old = mountControl();
+    await flushMicrotasks();
+    expect(old.ctrl.quota.value).toEqual({ hubBytes: 4_000, limitBytes: 10_000, totalBytes: null, planName: 'Pro', onHub: false });
+  });
+
   it('loads devices, policies, storage-map and quota; hides quota when plan has no limit', async () => {
     const { ctrl } = mountControl();
     await flushMicrotasks();
 
     expect(ctrl.loading.value).toBe(false);
     expect(ctrl.error.value).toBeNull();
-    expect(ctrl.quota.value).toEqual({ usedBytes: 4_000, limitBytes: 10_000, planName: 'Pro' });
+    expect(ctrl.quota.value).toEqual({ hubBytes: 4_000, limitBytes: 10_000, totalBytes: null, planName: 'Pro', onHub: false });
     expect(ctrl.places.value.map((p) => p.id)).toEqual(['hub', 'd1']);
     expect(ctrl.rows.value.map((r) => r.kind)).toEqual(['root_files', 'folder']);
 

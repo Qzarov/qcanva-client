@@ -74,6 +74,33 @@ describe('GuardStopNotice', () => {
     expect(w.text()).toContain('Подключите диск с папкой');
   });
 
+  it('root_empty not restorable: «connect the disk» opens the folder, «check again» only checks', async () => {
+    const w = mountNotice({ id: 'p1', code: 'root_empty', restorable: false });
+    expect(acts(w)).toEqual(['open-folder', 'recheck']);
+    expect(w.get('[data-act="open-folder"]').text()).toBe('Подключите диск с папкой');
+    expect(w.get('[data-act="recheck"]').text()).toBe('Проверить снова');
+    await w.get('[data-act="recheck"]').trigger('click');
+    await flushPromises();
+    expect(mocks.refresh).toHaveBeenCalledTimes(1);
+    expect(mocks.openFolder).not.toHaveBeenCalled();
+  });
+
+  it('«Проверить снова» that changes nothing says so', async () => {
+    const w = mountNotice({ id: 'p1', code: 'root_empty', restorable: false });
+    expect(w.find('[data-stop-message]').exists()).toBe(false);
+    await w.get('[data-act="recheck"]').trigger('click');
+    await flushPromises();
+    expect(w.get('[data-stop-message]').text()).toBe('Пока без изменений: синхронизация всё ещё остановлена');
+  });
+
+  it('«Проверить снова» says nothing of the kind when the stop has changed', async () => {
+    const w = mountNotice({ id: 'p1', code: 'root_empty', restorable: false });
+    mocks.refresh.mockImplementationOnce(async () => { await w.setProps({ pause: { id: 'p2', code: 'root_changed', restorable: false } }); });
+    await w.get('[data-act="recheck"]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-stop-message]').exists()).toBe(false);
+  });
+
   it('folder_missing and local_files_changed use their own texts', () => {
     const f = mountNotice({ id: 'p1', code: 'folder_missing', restorable: true, files: 30, of: 30 });
     expect(f.text()).toContain('Пропала целая папка');

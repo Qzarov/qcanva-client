@@ -3,10 +3,13 @@ import { computed } from 'vue';
 import { useI18n } from '../../composables/useI18n';
 import { HUB_PLACE_ID } from '../../storage-control/model';
 import type { StoragePlace, StorageQuota } from '../../storage-control/useStorageControl';
+import { downloadLine } from '../../storage-control/downloadSource';
+import { quotaTotalText, quotaUsedText } from '../../storage-control/quotaText';
 import { formatBytes } from '../../utils/deviceStatus';
 
-const props = defineProps<{ place: StoragePlace; quota: StorageQuota | null }>();
-const { t } = useI18n();
+const props = defineProps<{ place: StoragePlace; quota: StorageQuota | null; /** For the name of the device it downloads from. */ places?: StoragePlace[] }>();
+const { t, locale } = useI18n();
+const download = computed(() => downloadLine(props.place, props.places ?? [props.place], t, locale.value));
 
 const isHub = computed(() => props.place.id === HUB_PLACE_ID);
 const syncing = computed(() => (props.place.progress?.totalBytes ?? 0) > (props.place.progress?.doneBytes ?? 0));
@@ -17,12 +20,14 @@ const syncing = computed(() => (props.place.progress?.totalBytes ?? 0) > (props.
     <h3 class="dp-h">{{ place.name }}</h3>
     <p class="dp-l" data-dp-online>{{ place.online ? t('qcOnlineShort') : t('qcOfflineShort') }}</p>
     <p v-if="isHub && quota" class="dp-l" data-dp-quota>
-      {{ t('qcQuotaUsed').replace('{used}', formatBytes(quota.usedBytes)).replace('{limit}', formatBytes(quota.limitBytes)) }}
+      {{ quotaUsedText(quota, t, formatBytes) }}
       <span class="muted">· {{ quota.planName }}</span>
     </p>
+    <p v-if="isHub && quota && quotaTotalText(quota, t, formatBytes)" class="dp-l" data-dp-quota-total>{{ quotaTotalText(quota, t, formatBytes) }}</p>
     <p v-else-if="place.materializedBytes !== null" class="dp-l" data-dp-holds>
       {{ t('qcDevHolds').replace('{size}', formatBytes(place.materializedBytes)) }}
     </p>
+    <p v-if="download" class="dp-l muted" data-dp-download>{{ download }}</p>
     <p v-if="syncing" class="dp-l" data-dp-syncing>{{ t('qcDevSyncing') }}</p>
     <p v-if="isHub" class="dp-f" data-dp-hub-note>{{ t('qcPopHubReadonly') }}</p>
   </div>

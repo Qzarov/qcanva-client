@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { LocalNodeOwnership } from '../desktop/types';
 import { dropVerdict } from './dropRules';
 import { confirmedShare, heldRows, splitHeld } from './hiveModel';
-import type { Place, StorageRow } from './model';
+import { fullBytes, maximalRows, type Place, type StorageRow } from './model';
 import type { StoragePlace } from './useStorageControl';
 
 const GB = 1024 ** 3;
@@ -86,5 +86,47 @@ describe('dropVerdict', () => {
   it('does nothing for a place that already stores it', () => {
     const stored = row('docs', GB, { phone: place({ mode: 'full', state: 'stored' }) });
     expect(dropVerdict(stored, sp('phone'), ctx)).toMatchObject({ ok: false, why: 'already' });
+  });
+});
+
+describe('nested rows in the hive', () => {
+  const rows = [
+    row('top', 8 * GB, { hub: place({ mode: null, haveFiles: 5 }), pc: place({ mode: 'full', haveFiles: 10, haveBytes: 8 * GB, state: 'stored' }) }),
+    row('sub', 3 * GB, { hub: place({ mode: null, haveFiles: 5 }), pc: place({ mode: 'full', haveFiles: 10, haveBytes: 3 * GB, state: 'stored' }) }, { parentId: 'top', depth: 1 }),
+  ];
+  it('heldRows_skips_nested_folders', () => {
+    expect(heldRows(rows, 'pc').map((r) => r.id)).toEqual(['top']);
+    expect(heldRows(rows, 'hub').map((r) => r.id)).toEqual(['top']);
+  });
+  it('confirmedShare_does_not_count_a_subfolder_twice', () => {
+    expect(confirmedShare(rows, 'pc')).toBe(1);
+  });
+  const half = (n: number) => place({ mode: 'full', haveFiles: 1, haveBytes: n * GB / 2, state: 'partial' });
+  const idle = place({ mode: 'on_demand', haveFiles: 0, haveBytes: 0 });
+  it('nested_full_under_a_non_full_parent_counts', () => {
+    const rs = [
+      row('folder:p', 10 * GB, { pc: idle }),
+      row('folder:c', 4 * GB, { pc: half(4) }, { parentId: 'p', depth: 1 }),
+    ];
+    expect(confirmedShare(rs, 'pc')).toBe(0.5);
+    expect(fullBytes(rs, 'pc')).toBe(4 * GB);
+  });
+  it('full_parent_with_full_child_counts_once', () => {
+    const rs = [row('folder:p', 10 * GB, { pc: half(10) }), row('folder:c', 4 * GB, { pc: half(4) }, { parentId: 'p', depth: 1 })];
+    expect(fullBytes(rs, 'pc')).toBe(10 * GB);
+    expect(confirmedShare(rs, 'pc')).toBe(0.5);
+  });
+  it('orphan_counts_as_a_root', () => {
+    const rs = [row('o', 3 * GB, { pc: half(3) }, { mapParentId: 'missing' })];
+    expect(fullBytes(rs, 'pc')).toBe(3 * GB);
+  });
+  it('parent_loop_counts_the_lowest_id_once', () => {
+    const rs = [
+      row('folder:b', 5 * GB, { pc: half(5) }, { mapParentId: 'a' }),
+      row('folder:a', 5 * GB, { pc: half(5) }, { mapParentId: 'b' }),
+    ];
+    expect(fullBytes(rs, 'pc')).toBe(5 * GB);
+    const only = [rs[0]!, { ...rs[1]!, places: { pc: idle } }];
+    expect(maximalRows(only, (r) => r.places.pc?.mode === 'full').map((r) => r.id)).toEqual(['folder:b']);
   });
 });

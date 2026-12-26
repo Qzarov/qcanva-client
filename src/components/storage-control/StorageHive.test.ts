@@ -31,7 +31,7 @@ const RouterLinkStub = { props: ['to'], template: '<a :href="to"><slot /></a>' }
 const mounted: Array<ReturnType<typeof mount>> = [];
 function mountHive(over: Record<string, unknown> = {}) {
   const w = mount(StorageHive, {
-    props: { rows: baseRows(), places, quota: { usedBytes: 5 * GB, limitBytes: 50 * GB, planName: 'Free' }, thisId: 'pc', ownership: 'own', freeBytes: 400 * GB, ...over },
+    props: { rows: baseRows(), places, quota: { hubBytes: 5 * GB, limitBytes: 50 * GB, totalBytes: null, planName: 'Free', onHub: false }, thisId: 'pc', ownership: 'own', freeBytes: 400 * GB, ...over },
     attachTo: document.body,
     global: { stubs: { RouterLink: RouterLinkStub } },
   });
@@ -61,6 +61,14 @@ function asDesktop(on: boolean) {
   if (on) (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
   else delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
 }
+
+describe('StorageHive hub label', () => {
+  it('hub_cell_says_na_q_hub_when_the_bytes_quota_is_on', () => {
+    useI18n().setLocale('ru');
+    const w = mountHive({ quota: { hubBytes: 5 * GB, limitBytes: 50 * GB, totalBytes: null, planName: 'Free', onHub: true } });
+    expect(w.find('[data-hive-cell="hub"] [data-cell-sub]').text()).toBe('На Q Hub занято 5 GB из 50 GB');
+  });
+});
 
 describe('StorageHive', () => {
   const { setLocale } = useI18n();
@@ -431,5 +439,45 @@ describe('StorageHive', () => {
     expect(parseInt((canvas.element as HTMLElement).style.height, 10)).toBeGreaterThan(200);
     const t = (id: string) => (w.find(`[data-hive-cell="${id}"]`).element as HTMLElement).style.transform;
     expect(new Set([t('hub'), t('pc'), t('phone')]).size).toBe(3);
+  });
+
+  describe('hub rule switch entry', () => {
+    const off = { mode: 'device_only' as const, allowSingleCopy: false };
+    const rows = () => [
+      row('folder:docs', 'Documents', { hub: place({ mode: null }), pc: place(), phone: away() }),
+      row('folder:gone', 'Gone', { hub: place({ mode: null, haveFiles: 0, haveBytes: 0, state: 'hidden' }), pc: place(), phone: away() }, { hubRule: off }),
+    ];
+
+    it('rules on: the hub chip of a folder opens the same cell event, and a folder off Q Hub is still listed there with its tag', async () => {
+      const w = mountHive({ rows: rows(), hubRules: true });
+      const hub = w.find('[data-hive-cell="hub"]');
+      expect(hub.findAll('[data-hub-chip]').map((b) => b.attributes('data-hub-chip'))).toEqual(['folder:docs', 'folder:gone']);
+      expect(hub.find('[data-hub-chip="folder:gone"] [data-hub-off-tag]').text()).toBe('Не на Q Hub');
+      expect(hub.find('[data-hub-chip="folder:docs"] [data-hub-off-tag]').exists()).toBe(false);
+      await hub.find('[data-hub-chip="folder:gone"]').trigger('click');
+      expect(w.emitted('cell')).toEqual([[{ rowId: 'folder:gone', placeId: 'hub' }]]);
+    });
+
+    it('rules off: the hub chip does nothing and has no button hook, exactly as before', async () => {
+      const w = mountHive({ rows: rows(), hubRules: false });
+      const hub = w.find('[data-hive-cell="hub"]');
+      expect(hub.findAll('[data-hub-chip]').map((b) => b.attributes('data-hub-chip'))).toEqual(['folder:docs']);
+      expect(hub.find('[data-cell-btn]').exists()).toBe(false);
+      await hub.find('[data-hub-chip="folder:docs"]').trigger('click');
+      expect(w.emitted('cell')).toBeUndefined();
+    });
+  });
+});
+
+describe('download source', () => {
+  const downloading = (activeFiles: number, fromHub: number) => sp('pc2', 'Tower', {
+    device: { id: 'pc2', syncStatusAt: new Date().toISOString(), syncStatus: { state: 'syncing', download: { activeFiles, fromHub, fromPeers: 0 } } } as never,
+  });
+
+  it('is one line in the cell of the downloading device and nowhere else', () => {
+    useI18n().setLocale('ru');
+    const w = mountHive({ places: [...places, downloading(2, 2)] });
+    expect(w.get('[data-hive-cell="pc2"] [data-cell-download]').text()).toBe('Скачивается · 2 файла · с Q Hub');
+    expect(w.findAll('[data-cell-download]')).toHaveLength(1);
   });
 });

@@ -15,11 +15,13 @@ import { useI18n } from '../../composables/useI18n';
 import { useStorageDrag } from '../../composables/useStorageDrag';
 import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
 import { dropVerdict, type DropVerdict } from '../../storage-control/dropRules';
-import { confirmedShare, heldRows, TRAY_SEARCH_FROM } from '../../storage-control/hiveModel';
+import { confirmedShare, heldRows, isHiveRow, TRAY_SEARCH_FROM } from '../../storage-control/hiveModel';
 import { hiveLayout } from '../../storage-control/hiveLayout';
 import { HUB_PLACE_ID, type StorageRow } from '../../storage-control/model';
 import type { StoragePlace, StorageQuota } from '../../storage-control/useStorageControl';
+import { quotaUsedText } from '../../storage-control/quotaText';
 import { formatBytes } from '../../utils/deviceStatus';
+import { downloadLines } from '../../storage-control/downloadSource';
 import HiveCell from './HiveCell.vue';
 import { dropRejectionText } from './labels';
 
@@ -31,6 +33,8 @@ const props = defineProps<{
   ownership: LocalNodeOwnership;
   /** Free bytes on this computer's disk; null when unknown. */
   freeBytes: number | null;
+  /** The hub reports `features.rules`: a folder's chip in the Q Hub cell opens the «Не хранить на Q Hub» switch. */
+  hubRules?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -42,7 +46,7 @@ const emit = defineEmits<{
   device: [payload: { placeId: string }];
 }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 
 const root = ref<HTMLElement | null>(null);
 const width = ref(0);
@@ -71,6 +75,11 @@ const layout = computed(() => hiveLayout(props.places.length, width.value || 900
 const heldByPlace = computed(() => {
   const out: Record<string, StorageRow[]> = {};
   for (const p of props.places) out[p.id] = heldRows(props.rows, p.id);
+  if (props.hubRules && out[HUB_PLACE_ID]) {
+    // A folder that is off Q Hub holds nothing there, but its chip is the way back to the switch.
+    const have = new Set(out[HUB_PLACE_ID].map((r) => r.id));
+    out[HUB_PLACE_ID] = [...out[HUB_PLACE_ID], ...props.rows.filter((r) => isHiveRow(r) && r.kind === 'folder' && r.hubRule?.mode === 'device_only' && !have.has(r.id))];
+  }
   return out;
 });
 const shareByPlace = computed(() => {
@@ -79,6 +88,7 @@ const shareByPlace = computed(() => {
   return out;
 });
 
+const downloads = computed(() => downloadLines(props.places, t, locale.value));
 function rowTitle(r: StorageRow): string {
   return r.kind === 'root_files' ? t('cupRootFiles') : r.name;
 }
@@ -90,26 +100,28 @@ function subOf(p: StoragePlace): string {
   }
   if (p.id === HUB_PLACE_ID) {
     return props.quota
-      ? t('qcQuotaUsed').replace('{used}', formatBytes(props.quota.usedBytes)).replace('{limit}', formatBytes(props.quota.limitBytes))
+      ? quotaUsedText(props.quota, t, formatBytes)
       : '';
   }
   return p.online ? t('qcOnlineShort') : t('qcOfflineShort');
 }
 
 /* ---------- the tray of folders ---------- */
+/** Top-level folders only: a subfolder lives inside its top folder here (the table shows the tree). */
+const trayAll = computed(() => props.rows.filter(isHiveRow));
 const query = ref('');
-const showSearch = computed(() => props.rows.length > TRAY_SEARCH_FROM);
+const showSearch = computed(() => trayAll.value.length > TRAY_SEARCH_FROM);
 const trayRows = computed(() => {
   const q = query.value.trim().toLowerCase();
-  return q ? props.rows.filter((r) => rowTitle(r).toLowerCase().includes(q)) : props.rows;
+  return q ? trayAll.value.filter((r) => rowTitle(r).toLowerCase().includes(q)) : trayAll.value;
 });
 /* At most two rows of tokens; the rest is behind «ещё N» (the full list has the search). */
 const TRAY_ROWS = 2;
 const trayEl = ref<HTMLElement | null>(null);
 /** How many tokens are drawn; null while measuring or when everything fits in two rows. */
 const trayLimit = ref<number | null>(null);
-const shownTray = computed(() => (trayLimit.value === null ? props.rows : props.rows.slice(0, trayLimit.value)));
-const trayHidden = computed(() => (trayLimit.value === null ? 0 : props.rows.length - trayLimit.value));
+const shownTray = computed(() => (trayLimit.value === null ? trayAll.value : trayAll.value.slice(0, trayLimit.value)));
+const trayHidden = computed(() => (trayLimit.value === null ? 0 : trayAll.value.length - trayLimit.value));
 let trayGen = 0;
 async function layoutTray() {
   const gen = ++trayGen;
@@ -142,7 +154,7 @@ async function layoutTray() {
   }
   trayLimit.value = 0;
 }
-watch(() => props.rows.map((r) => r.id).join('|'), () => { void layoutTray(); }, { flush: 'post' });
+watch(() => trayAll.value.map((r) => r.id).join('|'), () => { void layoutTray(); }, { flush: 'post' });
 
 const hl = ref<string | null>(null);
 function hover(rowId: string | null) {
@@ -264,8 +276,11 @@ function onTokenEnter(e: KeyboardEvent, rowId: string, from: string | null) {
 }
 function onChipClick(rowId: string, placeId: string) {
   if (afterDragClick()) return;
-  if (placeId === HUB_PLACE_ID) return;
+  if (placeId === HUB_PLACE_ID && !hubSwitchable(rowId)) return;
   emit('cell', { rowId, placeId });
+}
+function hubSwitchable(rowId: string): boolean {
+  return props.hubRules === true && props.rows.find((r) => r.id === rowId)?.kind === 'folder';
 }
 function openMore(placeId: string, e?: Event) {
   const trigger = (e?.currentTarget instanceof HTMLElement ? e.currentTarget : null)
@@ -284,7 +299,7 @@ function chooseMore(rowId: string) {
   if (!l || l.kind !== 'more') return;
   const placeId = l.placeId;
   // Q Hub only shows its state: its list is for reading, there is no mode to choose.
-  if (placeId === HUB_PLACE_ID) {
+  if (placeId === HUB_PLACE_ID && !hubSwitchable(rowId)) {
     closeLayer(true);
     return;
   }
@@ -416,6 +431,8 @@ defineExpose({
         :hot="drag.overOk.value === p.id"
         :rejecting="drag.overNo.value === p.id"
         :sub="subOf(p)"
+        :download="downloads[p.id]"
+        :hub-rules="hubRules === true"
         @device="emit('device', { placeId: p.id })"
         @chip-down="(e, rowId) => drag.onPointerDown(e, rowId, p.id)"
         @chip="(rowId) => onChipClick(rowId, p.id)"

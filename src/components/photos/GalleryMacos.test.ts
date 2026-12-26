@@ -594,4 +594,28 @@ describe('macOS Photos Gallery (T-021)', () => {
 
     resetYandexDiskStatus();
   });
+
+  it('GallerySidebar says why the hub refused a drop onto a Space', async () => {
+    const { default: GallerySidebar } = await import('./GallerySidebar.vue');
+    const { ApiError } = await import('../../api/client');
+    const { useToast } = await import('../../composables/useToast');
+    spacesAddItemsMock.mockReset().mockRejectedValue(new ApiError(409, 'Q Hub rule', { code: 'hub_rule_active' }));
+    wrapper = mount(GallerySidebar, {
+      attachTo: document.body,
+      props: {
+        activeSection: 'library',
+        albums: [{ id: 'alb-1', name: 'Отпуск', count: 1, bytes: 0, createdAt: '', addedAt: '', coverFileIds: [] }],
+      },
+    });
+    await flushPromises();
+    await wrapper.get('[data-gallery-album="alb-1"]').trigger('drop', {
+      dataTransfer: {
+        types: ['application/x-qspace-group'],
+        getData: () => JSON.stringify({ source: 'feed', items: [{ key: 'y:/root.jpg', kind: 'yandex-file', path: '/root.jpg', id: '/root.jpg' }], keys: ['y:/root.jpg'], count: 1 }),
+      },
+    });
+    await flushPromises();
+    expect(spacesAddItemsMock).toHaveBeenCalled();
+    expect(useToast().toasts.value.map((toast) => [toast.type, toast.message])).toContainEqual(['error', 'Q Hub rule']);
+  });
 });

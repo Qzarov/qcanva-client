@@ -854,6 +854,20 @@ describe('DrivePhotos', () => {
     expect(w.find('[data-testid="gallery-trash-view"]').exists()).toBe(true);
   });
 
+  it('a hub refusal on «add to Space» from the menu is shown in words', async () => {
+    const { useToast } = await import('../../composables/useToast');
+    useToast().toasts.value = [];
+    spacesAddItemsMock.mockRejectedValueOnce(Object.assign(new Error('отказ словами'), { body: { code: 'hub_rule_active' } }));
+    const w = mountIt();
+    await flushPromises();
+    await w.get('[data-file-id="f0"]').trigger('contextmenu');
+    await w.get('[data-ctx-album]').trigger('mouseenter');
+    await flushPromises();
+    document.body.querySelector<HTMLButtonElement>('[data-gallery-ctx-album-flyout] [data-gallery-ctx-album="alb1"]')!.click();
+    await flushPromises();
+    expect(useToast().toasts.value.map((toast) => [toast.message, toast.type])).toEqual([['отказ словами', 'error']]);
+  });
+
   it('refreshes people count on units-loaded, closes filter popover on Escape, and refreshes albums on ctxAddToAlbum', async () => {
     const w = mountIt({ people: [{ id: 'owner-1', name: 'Оля', count: 1, coverHash: null }] });
     await flushPromises();

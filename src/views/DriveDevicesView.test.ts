@@ -31,6 +31,7 @@ vi.mock('../api/drive', async (importOriginal) => {
       getLostFiles: vi.fn(),
       trashLostFiles: vi.fn(),
       getSafetyFolders: vi.fn(),
+      getLogoutImpact: vi.fn(async () => ({ toZero: { files: 0, bytes: 0, sample: [] }, belowRequired: { files: 0, bytes: 0, sample: [] } })),
     },
   };
 });

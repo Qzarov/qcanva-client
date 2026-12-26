@@ -2,7 +2,9 @@
 
 import { ref } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../api/client';
+import { driveApi } from '../../api/drive';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   setMode: vi.fn(),
@@ -10,7 +12,7 @@ const h = vi.hoisted(() => ({
   isDesktop: vi.fn(() => true),
   toast: vi.fn(),
 }));
-const sc = vi.hoisted(() => ({ rows: null as any, places: null as any, quota: null as any, loading: null as any, error: null as any }));
+const sc = vi.hoisted(() => ({ rows: null as any, places: null as any, quota: null as any, loading: null as any, error: null as any, features: undefined as any, truncated: undefined as any }));
 const node = vi.hoisted(() => ({ current: null as any }));
 const route = vi.hoisted(() => ({ query: {} as Record<string, unknown> }));
 
@@ -27,7 +29,7 @@ vi.mock('../../storage-control/useStorageControl', async (orig) => {
     ...actual,
     useStorageControl: () => ({
       rows: sc.rows, places: sc.places, quota: sc.quota, loading: sc.loading, error: sc.error,
-      setMode: h.setMode, refresh: h.refresh,
+      setMode: h.setMode, refresh: h.refresh, features: sc.features, foldersTruncated: sc.truncated,
     }),
   };
 });
@@ -67,9 +69,11 @@ function setData() {
     }, { unsafe: true }),
     row('root_files', 'x', { hub: place({ mode: null }), pc: place({ mode: 'on_demand', state: 'on_demand', haveFiles: 0, haveBytes: 0 }), home: place() }, { kind: 'root_files' }),
   ]);
-  sc.quota = ref({ usedBytes: 5 * GB, limitBytes: 50 * GB, planName: 'Free' });
+  sc.quota = ref({ hubBytes: 5 * GB, limitBytes: 50 * GB, totalBytes: null, planName: 'Free', onHub: false });
   sc.loading = ref(false);
   sc.error = ref(null);
+  sc.features = undefined;
+  sc.truncated = ref(false);
 }
 
 function makeNode(over: Record<string, unknown> = {}) {
@@ -114,6 +118,14 @@ describe('StorageControl', () => {
     expect(w.find('[data-col="pc"] [data-this-device-tag]').text()).toBe('Это устройство');
   });
 
+  it('says in one line that deeper folders are not all listed when the hub cut the map', async () => {
+    const w = mountSc();
+    expect(w.find('[data-map-truncated]').exists()).toBe(false);
+    sc.truncated.value = true;
+    await flushPromises();
+    expect(w.get('[data-map-truncated]').text()).toBe('Показаны не все вложенные папки. Остальные учтены в папках выше');
+  });
+
   it('renders the table: rows, places, state words, and no struck-out features', () => {
     const w = mountSc();
     expect(w.findAll('[data-row]').map((r) => r.attributes('data-row'))).toEqual(['folder:docs', 'folder:photo', 'root_files']);
@@ -126,7 +138,7 @@ describe('StorageControl', () => {
     expect(w.find('[data-col="pc"] [data-this-device-status]').text()).toBe('На связи');
     expect(w.find('[data-col="home"] [data-this-device-status]').exists()).toBe(false);
     const text = w.text();
-    // «Соты» is the name of the view switch since the hive view; the rest stays out until P5b.
+    // An old hub (no `features`) shows none of the P5b features: they appear only by the hub's flags (HubRuleSwitch.test.ts).
     for (const struck of ['Перенести', 'Освободить место', 'Не хранить на Q Hub', 'Доступно мне', 'Переименовать']) {
       expect(text).not.toContain(struck);
     }
@@ -245,6 +257,34 @@ describe('StorageControl', () => {
       await w.find('[data-sc-confirm-go]').trigger('click');
       await flushPromises();
       expect(h.setMode).toHaveBeenCalledWith('folder:docs', 'pc', 'none', undefined);
+    });
+
+    it('undo of an upgrade asks like any release when the other full copy is offline', async () => {
+      // pc is on_demand; the hub holds nothing; the only other full copy is on the offline Home PC.
+      sc.rows.value = [row('folder:docs', 'Documents', {
+        hub: place({ mode: null, haveFiles: 0, haveBytes: 0, state: 'hidden' }),
+        pc: place({ mode: 'on_demand', haveFiles: 0, haveBytes: 0, state: 'on_demand', percent: 0 }),
+        home: place({ online: false, name: 'Home PC' }),
+      })];
+      const undo = vi.fn(async () => undefined);
+      h.setMode.mockResolvedValue({ undo });
+      const w = mountSc();
+      await choose(w, 'folder:docs', 'pc', 'full');
+      expect(h.setMode).toHaveBeenCalledWith('folder:docs', 'pc', 'full', undefined);
+      // the upgrade landed: pc now holds everything
+      sc.rows.value = [row('folder:docs', 'Documents', {
+        hub: place({ mode: null, haveFiles: 0, haveBytes: 0, state: 'hidden' }),
+        pc: place(),
+        home: place({ online: false, name: 'Home PC' }),
+      })];
+      const calls = h.toast.mock.calls;
+      await calls[calls.length - 1]![3].action.onClick();
+      await flushPromises();
+      expect(undo).not.toHaveBeenCalled();
+      expect(w.find('[data-sc-confirm-text]').text()).toContain('Home PC');
+      await w.find('[data-sc-confirm-go]').trigger('click');
+      await flushPromises();
+      expect(undo).toHaveBeenCalledTimes(1);
     });
 
     it('warn: cancel sends nothing', async () => {
@@ -473,6 +513,205 @@ describe('StorageControl', () => {
       await flushPromises();
       expect(w.find('[data-sc-popover]').exists()).toBe(true);
       expect(document.activeElement).toBe(w.find('[data-opt="full"]').element);
+    });
+  });
+
+  describe('«Освободить место»', () => {
+    const preview = {
+      files: 10, bytes: 2 * GB, freeableFiles: 10, freeableBytes: 2 * GB, lastCopyFiles: 0, lastCopyBytes: 0,
+      belowRequiredAfterFiles: 0, requiredCopies: 1,
+      receivers: [{ nodeId: 'home', name: 'Home PC', kind: 'home' as const, online: false, freeBytes: null }],
+    };
+    const spyPreview = () => vi.spyOn(driveApi, 'getFreeUpPreview');
+    let ask: ReturnType<typeof spyPreview>;
+    beforeEach(() => {
+      sc.features = ref({ rules: true, move: true, drop: false, bytesQuota: false, downloadSource: false });
+      vi.spyOn(driveApi, 'listRecentMoves').mockResolvedValue([]);
+      ask = spyPreview().mockResolvedValue(preview);
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    });
+    async function openPopover(w: ReturnType<typeof mountSc>, r = 'folder:docs', p = 'pc') {
+      await cell(w, r, p).trigger('click');
+      await flushPromises();
+    }
+    async function openFree(w: ReturnType<typeof mountSc>) {
+      await openPopover(w);
+      await w.get('[data-free]').trigger('click');
+      await flushPromises();
+    }
+    async function go(w: ReturnType<typeof mountSc>) {
+      await w.get('[data-free-go]').trigger('click');
+      await flushPromises();
+    }
+
+    it('no menu item without features.rules', async () => {
+      sc.features.value = { ...sc.features.value, rules: false };
+      const w = mountSc();
+      await openPopover(w);
+      expect(w.find('[data-free]').exists()).toBe(false);
+    });
+
+    it('the item is only on a full folder copy of a device whose service is own', async () => {
+      const w = mountSc();
+      await openPopover(w, 'folder:photo', 'home');
+      expect(w.find('[data-free]').exists()).toBe(false);
+      await openPopover(w, 'folder:docs', 'pc');
+      expect(w.find('[data-free]').exists()).toBe(true);
+      w.unmount();
+      node.current = makeNode({ ownership: ref('other') });
+      const w2 = mountSc();
+      await openPopover(w2);
+      expect(w2.find('[data-free]').exists()).toBe(false);
+    });
+
+    it('frees by the usual mode change and says it is being freed, not freed', async () => {
+      const w = mountSc();
+      await openFree(w);
+      expect(ask).toHaveBeenCalledWith('pc', 'docs');
+      await go(w);
+      expect(h.setMode).toHaveBeenCalledWith('folder:docs', 'pc', 'on_demand', undefined);
+      expect(w.find('[data-free-dialog]').exists()).toBe(false);
+      expect(h.toast).toHaveBeenCalledTimes(1);
+      expect(h.toast.mock.calls[0]![0]).toContain('освобождается место');
+      expect(h.toast.mock.calls[0]![0]).not.toContain('освобождено');
+    });
+
+    it('changed_elsewhere rereads the map and says so in the dialog', async () => {
+      h.setMode.mockRejectedValue(new StorageControlError('changed_elsewhere', 'Changed on another device'));
+      const w = mountSc();
+      await openFree(w);
+      await go(w);
+      expect(h.refresh).toHaveBeenCalled();
+      expect(w.get('[data-free-error]').text()).toContain('изменили на другом устройстве');
+    });
+
+    it('sends once and gives up after 15 s without claiming anything', async () => {
+      h.setMode.mockReturnValue(new Promise(() => {}));
+      const w = mountSc();
+      await openFree(w);
+      vi.useFakeTimers();
+      await w.get('[data-free-go]').trigger('click');
+      await w.get('[data-free-go]').trigger('click');
+      await w.get('[data-free-cancel]').trigger('click');
+      expect(h.setMode).toHaveBeenCalledTimes(1);
+      expect(w.find('[data-free-dialog]').exists()).toBe(true);
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(w.find('[data-free-dialog]').exists()).toBe(false);
+      expect(h.toast.mock.calls[0]![0]).toContain('Неизвестно');
+      expect(h.refresh).toHaveBeenCalled();
+    });
+
+    it('the usual question about switched-off copies is still asked', async () => {
+      sc.rows.value = sc.rows.value.map((r: StorageRow) => (r.id === 'folder:docs'
+        ? { ...r, places: { ...r.places, hub: place({ mode: null, haveFiles: 0, haveBytes: 0 }) } }
+        : r));
+      const w = mountSc();
+      await openFree(w);
+      await go(w);
+      expect(h.setMode).not.toHaveBeenCalled();
+      expect(w.find('[data-sc-confirm]').exists()).toBe(true);
+      expect(w.find('[data-free-dialog]').exists()).toBe(false);
+      await w.get('[data-sc-confirm-go]').trigger('click');
+      await flushPromises();
+      expect(h.setMode).toHaveBeenCalledWith('folder:docs', 'pc', 'on_demand', undefined);
+      expect(h.toast.mock.calls[0]![0]).toContain('освобождается место');
+    });
+
+    it('a last copy hands over to «Перенести…» with nothing chosen', async () => {
+      ask.mockResolvedValue({ ...preview, lastCopyFiles: 1, freeableFiles: 9 });
+      const w = mountSc();
+      await openFree(w);
+      await w.get('[data-free-move]').trigger('click');
+      await flushPromises();
+      expect(w.find('[data-free-dialog]').exists()).toBe(false);
+      expect(w.find('[data-move-dialog]').exists()).toBe(true);
+      expect(w.findAll('input[name="move-target"]:checked')).toHaveLength(0);
+      expect((w.get('[data-move-go]').element as HTMLButtonElement).disabled).toBe(true);
+      expect(h.setMode).not.toHaveBeenCalled();
+    });
+
+    it('an offline device: the toast promises freeing only once it is back', async () => {
+      sc.places.value = sc.places.value.map((p: any) => (p.id === 'pc' ? { ...p, online: false } : p));
+      const w = mountSc();
+      await openFree(w);
+      expect(w.find('[data-free-offline]').exists()).toBe(true);
+      await go(w);
+      expect(h.toast.mock.calls[0]![0]).toContain('когда устройство снова будет на связи');
+      expect(h.toast.mock.calls[0]![0]).not.toContain('освобождается место');
+    });
+
+    it.each([
+      ['a network error', new TypeError('Failed to fetch')],
+      ['500', new ApiError(500, 'x')],
+      ['408', new ApiError(408, 'x')],
+      ['429', new ApiError(429, 'x')],
+    ])('%s on the change: the outcome is unknown, never «failed»', async (_n, err) => {
+      h.setMode.mockRejectedValue(err);
+      const w = mountSc();
+      await openFree(w);
+      await go(w);
+      expect(w.find('[data-free-dialog]').exists()).toBe(false);
+      expect(h.toast.mock.calls[0]![0]).toContain('Неизвестно');
+      expect(h.toast.mock.calls[0]![0]).not.toContain('Не удалось');
+      expect(h.refresh).toHaveBeenCalled();
+    });
+
+    it('a rejection (400) is a failure, said in the dialog', async () => {
+      h.setMode.mockRejectedValue(new ApiError(400, 'boom_code'));
+      const w = mountSc();
+      await openFree(w);
+      await go(w);
+      expect(w.get('[data-free-error]').text()).toContain('Не удалось освободить место');
+    });
+
+    it('a late answer after the timeout claims nothing and rereads the map', async () => {
+      let settle!: (v: unknown) => void;
+      h.setMode.mockReturnValue(new Promise((r) => { settle = r; }));
+      const w = mountSc();
+      await openFree(w);
+      vi.useFakeTimers();
+      await w.get('[data-free-go]').trigger('click');
+      await vi.advanceTimersByTimeAsync(15_000);
+      const reads = h.refresh.mock.calls.length;
+      settle({ undo: vi.fn() });
+      await vi.advanceTimersByTimeAsync(0);
+      await flushPromises();
+      expect(h.toast).toHaveBeenCalledTimes(1);
+      expect(h.refresh.mock.calls.length).toBeGreaterThan(reads);
+    });
+
+    function onlyDeviceCopies() {
+      sc.rows.value = sc.rows.value.map((r: StorageRow) => (r.id === 'folder:docs'
+        ? { ...r, places: { ...r.places, hub: place({ mode: null, haveFiles: 0, haveBytes: 0 }) } }
+        : r));
+    }
+
+    it('facts that changed while the question was open give a new estimate instead of the change', async () => {
+      onlyDeviceCopies();
+      const w = mountSc();
+      await openFree(w);
+      await go(w);
+      sc.rows.value = sc.rows.value.map((r: StorageRow) => (r.id === 'folder:docs' ? { ...r, files: r.files + 1 } : r));
+      await w.get('[data-sc-confirm-go]').trigger('click');
+      await flushPromises();
+      expect(h.setMode).not.toHaveBeenCalled();
+      expect(w.find('[data-free-stale]').exists()).toBe(true);
+      expect(ask).toHaveBeenCalledTimes(2);
+    });
+
+    it('«no» to the question drops the whole action', async () => {
+      onlyDeviceCopies();
+      const w = mountSc();
+      await openFree(w);
+      await go(w);
+      await w.get('[data-sc-confirm-cancel]').trigger('click');
+      await flushPromises();
+      expect(h.setMode).not.toHaveBeenCalled();
+      expect(w.find('[data-free-dialog]').exists()).toBe(false);
+      expect(w.find('[data-sc-confirm]').exists()).toBe(false);
     });
   });
 });

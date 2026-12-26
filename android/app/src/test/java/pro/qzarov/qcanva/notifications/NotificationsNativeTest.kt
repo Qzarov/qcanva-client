@@ -1,5 +1,6 @@
 package pro.qzarov.qcanva.notifications
 
+import pro.qzarov.qcanva.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -356,6 +357,33 @@ class NotificationsNativeTest {
             NotificationActionReceiver.ActionOutcome.FAILED,
             NotificationActionReceiver.classifyActionResponse(503),
         )
+    }
+
+    @Test
+    fun aFolderRuleRefusalIsNotAnAlreadyResolvedRequest() {
+        val refused = NotificationActionReceiver.ActionOutcome.REFUSED
+        val resolved = NotificationActionReceiver.ActionOutcome.ALREADY_RESOLVED
+        fun body(code: String) = """{"statusCode":409,"code":"$code","message":"raw"}"""
+
+        assertEquals(refused, NotificationActionReceiver.classifyActionResponse(409, body("hub_rule_active")))
+        assertEquals(refused, NotificationActionReceiver.classifyActionResponse(409, body("folder_shared")))
+
+        assertEquals(resolved, NotificationActionReceiver.classifyActionResponse(409, body("already_resolved")))
+        assertEquals(resolved, NotificationActionReceiver.classifyActionResponse(409, """{"message":"no code"}"""))
+        assertEquals(resolved, NotificationActionReceiver.classifyActionResponse(409, "<html>Conflict</html>"))
+        assertEquals(resolved, NotificationActionReceiver.classifyActionResponse(409, ""))
+        assertEquals(resolved, NotificationActionReceiver.classifyActionResponse(409, null))
+        assertEquals(resolved, NotificationActionReceiver.classifyActionResponse(404, body("hub_rule_active")))
+
+        assertEquals(
+            R.string.notification_refusal_rule_active,
+            NotificationActionReceiver.refusalReason(body("hub_rule_active")),
+        )
+        assertEquals(
+            R.string.notification_refusal_folder_shared,
+            NotificationActionReceiver.refusalReason(body("folder_shared")),
+        )
+        assertEquals(null, NotificationActionReceiver.refusalReason(body("hub_drop_in_progress")))
     }
 
     @Test

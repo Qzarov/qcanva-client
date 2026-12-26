@@ -159,6 +159,17 @@ export interface DriveDeviceSyncStatus {
   rejectedBytes?: number | null;
   /** Items refused by the hub (up to 20). */
   rejected?: DriveRejectedItem[] | null;
+  /** Where the files being fetched come from. Older agents and hubs omit it; display only. */
+  download?: DriveDownloadSource | null;
+}
+
+// P5b: matches the hub's `DeviceDownload` (devices.service.ts, flag `downloadSource`); the openapi shows `syncStatus` as a bare object
+export interface DriveDownloadSource {
+  activeFiles: number;
+  fromHub: number;
+  fromPeers: number;
+  /** Only for a live device of the same owner. */
+  sourceNodeId?: string | null;
 }
 
 export interface DriveNodeCapabilities {
@@ -166,6 +177,10 @@ export interface DriveNodeCapabilities {
   mediaPrep?: boolean;
   transcode?: boolean;
   mlCompute?: boolean;
+  /** P5b: the service can prove a copy to the hub (spec 6.1). The hub passes the key through once its capability keys list it. Missing on a device = an old service, but only once some device reports it (see `devicesWithoutProof`). */
+  hubProof?: boolean;
+  /** P5b: the service knows the «not on Q Hub» rules, so the hub may refuse its uploads with `hub_rule_device_only`. */
+  hubRules?: boolean;
 }
 
 type GeneratedDevice = ItemOf<HubResponse<'/api/drive/devices', 'get'>['nodes']>;
@@ -236,13 +251,196 @@ export type DriveStorageMapAlbum = ItemOf<GeneratedStorageMap['albums']>;
 /** The hub leaves signed-out devices out of the map; a `state: 'logged_out'` here, if ever sent, is read loosely and never counts as a copy. */
 export type DriveStorageMapDevice = ItemOf<DriveStorageMapFolder['devices']> & { state?: string };
 
-export type DriveStorageMap = Override<
+// Matches the hub (docs/api/hub-rules.md, folder-hub-rule.*.ts).
+export type DriveHubRuleMode = 'keep' | 'device_only';
+
+/** A rule row as the hub stores it; `storage-map` shows a root folder's own rule in this shape (or null). */
+export interface DriveHubRuleOwn {
+  mode: DriveHubRuleMode;
+  allowSingleCopy: boolean;
+}
+
+/**
+ * The rule as the client reads it from a row: the own rule from `storage-map`, or the effective one from the
+ * GET route. `fromFolderId` and `requiredCopies` come only with the GET route, so both are optional here.
+ */
+export interface DriveHubRuleEffective extends DriveHubRuleOwn {
+  /** The folder that carries the rule (GET `effective` only). */
+  fromFolderId?: string | null;
+  /** 2, 1 with `allowSingleCopy`, 0 for `keep` (top level of the GET answer; copied in by `normalizeHubRule`). */
+  requiredCopies?: number;
+}
+
+/** Which hub features are on. Missing on older hubs: then every one is off. */
+export interface DriveHubFeatures {
+  proof?: boolean;
+  rules?: boolean;
+  drop?: boolean;
+  bytesQuota?: boolean;
+  move?: boolean;
+  downloadSource?: boolean;
+}
+
+/** Extra per-folder fields of the storage map (all optional: older hubs, or the feature is off). */
+export interface DriveStorageMapFolderHubFields {
+  // P5b: nested contract, hub side pending.
+  // Every folder row, top-level or nested, carries `files`/`bytes` (and the other counts) for its WHOLE subtree, inclusive;
+  // `parentId` (null at top level); and may carry `effectiveHubRule` computed by the hub (own rule, else the nearest
+  // ancestor's, with `fromFolderId`). Today the hub lists top-level folders only (csb `STORAGE_MAP_FOLDERS_SQL`: `parentId IS NULL`).
+  parentId?: string | null;
+  /** The rule in force for the folder as the hub computes it; `null` = no rule. Preferred over the client's walk up `parentId`. */
+  effectiveHubRule?: { mode: DriveHubRuleMode; allowSingleCopy: boolean; fromFolderId?: string | null } | null;
+  /** The folder's own rule, or null. */
+  hubRule?: DriveHubRuleOwn | null;
+  /** Files without hub bytes that have fewer verified copies than the rule needs. */
+  belowRequiredFiles?: number | null;
+  /** Files without hub bytes and without any live holder. */
+  noDeviceFiles?: number | null;
+}
+
+type StorageMapBase = Override<
   GeneratedStorageMap,
   {
     /** Older hubs before album subscriptions may omit `albums`. */
     albums?: DriveStorageMapAlbum[]; // расходится со схемой хаба: свойства без required стали обязательными при --properties-required-by-default
   }
 >;
+
+// P5b: `folders` gets the hub-rule fields and the map gets `features` (hub docs/api/hub-rules.md and openapi); regenerate once the hub's P5b schema is merged
+export type DriveStorageMap = Omit<StorageMapBase, 'folders'> & {
+  folders: Array<DriveStorageMapFolder & DriveStorageMapFolderHubFields>;
+  features?: DriveHubFeatures;
+  /** More than 5000 nested rows: the deeper ones are left out, their files still counted above. */
+  foldersTruncated?: boolean;
+};
+
+export interface DriveHubRule {
+  folderId: string;
+  /** The folder's own rule row, or null when it inherits. */
+  own: DriveHubRuleOwn | null;
+  effective: (DriveHubRuleOwn & { fromFolderId: string | null }) | null;
+  /** 2 for `device_only`, 1 with `allowSingleCopy`, 0 for `keep` and no rule. */
+  requiredCopies: number;
+}
+
+export interface PutHubRuleBody {
+  mode: DriveHubRuleMode;
+  allowSingleCopy?: boolean;
+}
+
+export interface DriveHubRulePreview {
+  totalFiles: number;
+  onHubFiles: number;
+  onHubBytes: number;
+  readyFiles: number;
+  readyBytes: number;
+  waitingFiles: number;
+  waitingBytes: number;
+  exemptFiles: number;
+  requiredCopies: number;
+  devicesCounted: number;
+}
+
+export interface DriveHubRulePreviewParams {
+  mode: DriveHubRuleMode;
+  allowSingleCopy?: boolean;
+}
+
+// P5b: matches the hub openapi (logout-impact); regenerate once the hub's P5b schema is merged
+export interface DriveLogoutImpactSample {
+  fileId: string;
+  name: string;
+  path: string;
+  copiesAfter: number;
+  required: number;
+  /** Shown per file when present (older hubs omit it). */
+  sizeBytes?: number;
+  /** The file is in the trash. Absent on a hub that does not say. */
+  trashed?: boolean;
+}
+
+// P5b: matches the hub openapi (logout-impact); regenerate once the hub's P5b schema is merged
+export interface DriveLogoutImpactGroup {
+  files: number;
+  bytes: number;
+  sample: DriveLogoutImpactSample[];
+}
+
+// P5b: matches the hub openapi (logout-impact); regenerate once the hub's P5b schema is merged
+export interface DriveLogoutImpact {
+  nodeId: string;
+  belowRequired: DriveLogoutImpactGroup;
+  toZero: DriveLogoutImpactGroup;
+  truncated: boolean;
+}
+
+/** A place in a move: the hub or a device. */
+// P5b: matches the hub openapi (moves); regenerate once the hub's P5b schema is merged
+export type DriveMovePlace = { kind: 'hub' } | { kind: 'device'; nodeId: string };
+
+// P5b: matches the hub openapi (moves); regenerate once the hub's P5b schema is merged
+export interface CreateMoveBody {
+  folderId: string;
+  from: DriveMovePlace;
+  to: DriveMovePlace;
+  allowSingleCopy?: boolean;
+}
+
+// P5b: matches the hub openapi (moves); regenerate once the hub's P5b schema is merged
+export type DriveMoveState = 'copying' | 'verified' | 'releasing' | 'done' | 'failed' | 'cancelled';
+
+// P5b: matches the hub openapi (moves); regenerate once the hub's P5b schema is merged
+export type DriveMoveBlockedBy = 'target_offline' | 'source_offline' | 'waiting_copies' | 'quota' | 'source_last_copy' | 'source_not_freeing';
+
+// P5b: matches the hub openapi (moves); regenerate once the hub's P5b schema is merged
+export interface DriveMove {
+  id: string;
+  state: DriveMoveState;
+  from: DriveMovePlace;
+  to: DriveMovePlace;
+  progress: { files: number; bytes: number; verifiedFiles: number; verifiedBytes: number };
+  blockedBy?: DriveMoveBlockedBy | null;
+  stuckFiles?: number | null;
+  /** The folder being moved: names the card and keeps a second move off the same tree. */
+  folderId?: string;
+  /** True once any source file may have been freed; never reset. Absent: nothing is known about the source. */
+  releaseStarted?: boolean;
+  /** Why the move failed (docs/api/storage-move.md). */
+  error?: { code: string } | null;
+  finishedAt?: string | null;
+  /** Service files (`resourceKind` set): not part of the move. */
+  exemptFiles?: number;
+  /** In `releasing` and `done`: downloaded copies the move does not free. Never to be shown as freed. */
+  leftOnSourceFiles?: number;
+  leftOnSourceBytes?: number;
+  /** Files of the move with no copy left anywhere (no live device, not on Q Hub). Not counted in `stuckFiles`. */
+  lostFiles?: number;
+}
+
+// P5b: matches the hub openapi (free-up preview); regenerate once the hub's P5b schema is merged
+export interface DriveFreeUpReceiver {
+  nodeId: string;
+  name: string;
+  kind: DriveDeviceKind;
+  online: boolean;
+  /** The hub does not know a device's free space: always null today. */
+  freeBytes: number | null;
+}
+
+// P5b: matches the hub openapi (free-up preview); regenerate once the hub's P5b schema is merged
+export interface DriveFreeUpPreview {
+  files: number;
+  bytes: number;
+  freeableFiles: number;
+  freeableBytes: number;
+  lastCopyFiles: number;
+  lastCopyBytes: number;
+  belowRequiredAfterFiles: number;
+  requiredCopies: number;
+  receivers: DriveFreeUpReceiver[];
+  /** Subfolders with their own setting: not part of the estimate, not freed. Absent on a hub that does not count them. */
+  excludedSubfolders?: number;
+}
 
 type GeneratedStorageRule = ItemOf<HubResponse<'/api/drive/devices/{id}/policy', 'get'>['rules']>;
 
@@ -890,6 +1088,60 @@ export const driveApi = {
   /** Per-folder and per-album verified replica distribution across hub and devices. Rejects 404 on older hubs. */
   getStorageMap(): Promise<DriveStorageMap> {
     return request<DriveStorageMap>('/drive/storage-map');
+  },
+
+  getHubRule(folderId: string): Promise<DriveHubRule> {
+    return request<DriveHubRule>(`/drive/folders/${encodeURIComponent(folderId)}/hub-rule`);
+  },
+
+  /** Rejects 409 `folder_shared` / `root_not_allowed` / `prerequisite_flag_off`, 404 `feature_disabled`. */
+  putHubRule(folderId: string, body: PutHubRuleBody): Promise<DriveHubRule> {
+    return request<DriveHubRule>(`/drive/folders/${encodeURIComponent(folderId)}/hub-rule`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    });
+  },
+
+  deleteHubRule(folderId: string): Promise<DriveHubRule | void> {
+    return request<DriveHubRule | void>(`/drive/folders/${encodeURIComponent(folderId)}/hub-rule`, { method: 'DELETE' });
+  },
+
+  /** What the rule would do to this folder's files right now; changes nothing. */
+  previewHubRule(folderId: string, params: DriveHubRulePreviewParams): Promise<DriveHubRulePreview> {
+    const qs = buildQueryString({ mode: params.mode, allowSingleCopy: params.allowSingleCopy === undefined ? undefined : String(params.allowSingleCopy) });
+    return request<DriveHubRulePreview>(`/drive/folders/${encodeURIComponent(folderId)}/hub-rule/preview${qs}`);
+  },
+
+  /** Files that would end up with too few copies if this device signed out. */
+  getLogoutImpact(nodeId: string): Promise<DriveLogoutImpact> {
+    return request<DriveLogoutImpact>(`/drive/devices/${encodeURIComponent(nodeId)}/logout-impact`);
+  },
+
+  createMove(body: CreateMoveBody): Promise<DriveMove> {
+    return request<DriveMove>('/drive/moves', { method: 'POST', body: JSON.stringify(body) });
+  },
+
+  getMove(id: string): Promise<DriveMove> {
+    return request<DriveMove>(`/drive/moves/${encodeURIComponent(id)}`);
+  },
+
+  listActiveMoves(): Promise<DriveMove[]> {
+    return request<DriveMove[] | { moves: DriveMove[] }>('/drive/moves?active=1').then((r) => (Array.isArray(r) ? r : r.moves ?? []));
+  },
+
+  /** Active moves and those finished, failed or cancelled within the last 24 h. */
+  listRecentMoves(): Promise<DriveMove[]> {
+    return request<DriveMove[] | { moves: DriveMove[] }>('/drive/moves?recent=1').then((r) => (Array.isArray(r) ? r : r.moves ?? []));
+  },
+
+  /** Also in `releasing`: the source gets its rules back. Rejects 409 `already_finished`. */
+  cancelMove(id: string): Promise<DriveMove> {
+    return request<DriveMove>(`/drive/moves/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
+  },
+
+  getFreeUpPreview(nodeId: string, folderId: string): Promise<DriveFreeUpPreview> {
+    const qs = buildQueryString({ folderId });
+    return request<DriveFreeUpPreview>(`/drive/devices/${encodeURIComponent(nodeId)}/free-up/preview${qs}`);
   },
 
   updateDevice(id: string, updates: HubBody<'/api/drive/devices/{id}', 'patch'>): Promise<DriveDevice> {

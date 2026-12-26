@@ -611,6 +611,7 @@ import {
 } from '@lucide/vue';
 import SpaceIcon from '../SpaceIcon.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { hubRefusalMessage } from '../../api/hub-errors';
 import { downloadDriveFile, driveApi, formatFileSize, resolveDownloadUrl, withInlineParam } from '../../api/drive';
 import { isPhotosMock, renditionUrl, type Album } from '../../api/photos';
 import { spacesApi } from '../../api/spaces';
@@ -625,6 +626,7 @@ import {
   isBrowserDecodableImage,
 } from '../../composables/useLocalImagePreviewCache';
 import { useSpaces } from '../../composables/useSpaces';
+import { refusedNewSpaceText } from '../../composables/spaceAdd';
 import { useToast } from '../../composables/useToast';
 import PhotoPanel from './PhotoPanel.vue';
 import {
@@ -1129,7 +1131,7 @@ async function toggleViewerAlbum(albumId: string): Promise<void> {
     currentAlbumIds.value = wasMember
       ? (currentAlbumIds.value.includes(albumId) ? currentAlbumIds.value : [...currentAlbumIds.value, albumId])
       : currentAlbumIds.value.filter((id) => id !== albumId);
-    toast.show(t(wasMember ? albumRemoveErrorKey(err) : 'photosAlbumAddFailedToast'), 'error');
+    toast.show(hubRefusalMessage(err) ?? t(wasMember ? albumRemoveErrorKey(err) : 'photosAlbumAddFailedToast'), 'error');
   } finally {
     if (albumMenuBusyId.value === albumId) albumMenuBusyId.value = null;
     void nextTick(() => {
@@ -1164,8 +1166,10 @@ async function submitNewViewerAlbum(): Promise<void> {
   albumMenuCreating.value = true;
   const item = props.item;
   const fileId = item.fileId;
+  let created = false;
   try {
     const { id } = await createGalleryAlbum(name);
+    created = true;
     const yPath = viewerYandexPath(item);
     if (yPath) {
       await spacesApi.addItems(id, { yandexPaths: [yPath] });
@@ -1186,7 +1190,9 @@ async function submitNewViewerAlbum(): Promise<void> {
     }
     emit('albums-changed', { fileId, albumIds: nextIds });
     emit('panel-changed', { fileId, albumIds: nextIds });
-  } catch {
+  } catch (err) {
+    const refusal = (created ? refusedNewSpaceText(err, t) : null) ?? hubRefusalMessage(err);
+    if (refusal) toast.show(refusal, 'error');
     // Keep input open so user can retry or cancel
   } finally {
     albumMenuCreating.value = false;

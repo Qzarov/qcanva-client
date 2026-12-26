@@ -127,6 +127,22 @@ describe('ActivityJournal.vue', () => {
     expect(wrapper.find('[data-activity-journal]').exists()).toBe(false);
   });
 
+  it('offers a retry on a failed task that has one', async () => {
+    const journal = useActivityJournal();
+    const retry = vi.fn();
+    const wrapper = mount(ActivityJournal);
+    const a = journal.startTask({ kind: 'upload', title: 'a.bin' });
+    const b = journal.startTask({ kind: 'upload', title: 'b.bin' });
+    journal.failTask(a, 'busy', retry);
+    journal.failTask(b, 'no');
+    journal.setExpanded(true);
+    await nextTick();
+    expect(wrapper.find(`[data-activity-retry="${b}"]`).exists()).toBe(false);
+    await wrapper.get(`[data-activity-retry="${a}"]`).trigger('click');
+    expect(retry).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
+
   it('supports Russian localization and error state indicator', async () => {
     useI18n().setLocale('ru');
     const journal = useActivityJournal();

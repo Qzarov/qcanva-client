@@ -91,7 +91,7 @@ const usageText = computed(() => {
   const { usage, plan } = info.value;
   const resources = `${usage.resources}/${plan?.maxResources ?? '∞'}`;
   const storage = `${formatFileSize(usage.storageBytes)} / ${plan?.maxStorageBytes == null ? '∞' : formatFileSize(plan.maxStorageBytes)}`;
-  return `${resources} · ${storage}`;
+  return `${resources} · ${storage}${usage.storageBasis === 'hub' ? ` ${t('planOnHubSuffix')}` : ''}`;
 });
 
 const STATUS_KEYS = { active: 'planStatusActive', suspended: 'planStatusSuspended', revoked: 'planStatusRevoked', replaced: 'planStatusReplaced', expired: 'planStatusExpired' } as const;

@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref } from 'vue';
+import { nextTick, onMounted, ref, watch } from 'vue';
+import LogoutImpactList from '../../desktop/LogoutImpactList.vue';
+import LogoutImpactUnknown from '../../desktop/LogoutImpactUnknown.vue';
+import { useLogoutImpact } from '../../desktop/logoutIntercept';
 import { useI18n } from '../../composables/useI18n';
 import { useOnlyHereWarning } from '../../desktop/onlyHere';
 
@@ -8,7 +11,15 @@ const props = defineProps<{ root: string | null; nodeId: string | null }>();
 const emit = defineEmits<{ cancel: []; go: [] }>();
 const { t } = useI18n();
 const warn = useOnlyHereWarning(() => props.nodeId);
+// Files that would lose copies. The list replaces the usual text and needs no other check.
+const { impact, unknown, checking: impactChecking, rechecking, recheck } = useLogoutImpact(() => props.nodeId);
 const cancelBtn = ref<HTMLButtonElement | null>(null);
+watch(unknown, () => { void nextTick().then(() => cancelBtn.value?.focus()); });
+// The pressed button is disabled while it asks: the focus leaves it first.
+function again() {
+  cancelBtn.value?.focus();
+  void recheck();
+}
 // The safe choice gets the focus; the modal itself does not manage it.
 onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.value?.focus()); });
 </script>
@@ -16,12 +27,16 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.va
 <template>
   <div class="dlg" data-pc-disconnect-dialog>
     <h2 class="dlg-h">{{ t('qcPcDisconnectTitle') }}</h2>
-    <p class="dlg-t">{{ t('qcPcDisconnectText').replace('{root}', root ?? '') }}</p>
-    <p v-if="warn.risky()" class="dlg-w" role="alert" data-pc-disconnect-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
+    <LogoutImpactList v-if="impact" :impact="impact" />
+    <template v-else>
+      <p class="dlg-t">{{ t('qcPcDisconnectText').replace('{root}', root ?? '') }}</p>
+      <p v-if="warn.risky()" class="dlg-w" role="alert" data-pc-disconnect-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
+    </template>
+    <LogoutImpactUnknown v-if="unknown" :rechecking="rechecking" @recheck="again" />
     <div class="dlg-a">
       <button ref="cancelBtn" type="button" class="btn" data-pc-disconnect-cancel @click="emit('cancel')">{{ t('qcConfirmCancel') }}</button>
-      <button type="button" class="btn primary" data-pc-disconnect-go :disabled="warn.checking.value" @click="emit('go')">
-        {{ warn.risky() ? t('dskDisconnectAnyway') : t('qcPcDisconnectGo') }}
+      <button type="button" class="btn primary" data-pc-disconnect-go :disabled="impactChecking || (!impact && warn.checking.value)" @click="emit('go')">
+        {{ impact || unknown || warn.risky() ? t('dskDisconnectAnyway') : t('qcPcDisconnectGo') }}
       </button>
     </div>
   </div>

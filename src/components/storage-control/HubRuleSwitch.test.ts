@@ -1,0 +1,281 @@
+// @vitest-environment jsdom
+
+import { ref } from 'vue';
+import { flushPromises, mount } from '@vue/test-utils';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const h = vi.hoisted(() => ({
+  setMode: vi.fn(),
+  refresh: vi.fn(),
+  toast: vi.fn(),
+  preview: vi.fn(),
+  put: vi.fn(),
+}));
+const sc = vi.hoisted(() => ({ rows: null as any, places: null as any, quota: null as any, loading: null as any, error: null as any, features: undefined as any }));
+const node = vi.hoisted(() => ({ current: null as any }));
+
+vi.mock('vue-router', () => ({ useRoute: () => ({ query: {} }) }));
+vi.mock('../../desktop/bridge', () => ({
+  isDesktop: () => false,
+  bridge: { setCleanup: vi.fn(), resumeConfirmed: vi.fn(), restoreMissing: vi.fn(), openFolder: vi.fn(), autostartGet: vi.fn(async () => true), autostartSet: vi.fn(), logout: vi.fn(), service: vi.fn(), request: vi.fn() },
+}));
+vi.mock('../../desktop/useLocalNode', () => ({ useLocalNode: () => node.current }));
+vi.mock('../../composables/useToast', () => ({ useToast: () => ({ show: h.toast }) }));
+vi.mock('../../api/drive', async (orig) => {
+  const actual = await orig<typeof import('../../api/drive')>();
+  return { ...actual, driveApi: { ...actual.driveApi, previewHubRule: h.preview, putHubRule: h.put } };
+});
+vi.mock('../../storage-control/useStorageControl', async (orig) => {
+  const actual = await orig<typeof import('../../storage-control/useStorageControl')>();
+  return {
+    ...actual,
+    useStorageControl: () => ({
+      rows: sc.rows, places: sc.places, quota: sc.quota, loading: sc.loading, error: sc.error, features: sc.features,
+      setMode: h.setMode, refresh: h.refresh,
+    }),
+  };
+});
+
+import { ApiError } from '../../api/client';
+import type { DriveHubRuleEffective, DriveHubRulePreview } from '../../api/drive';
+import { useI18n, messages } from '../../composables/useI18n';
+import type { Place, StorageRow } from '../../storage-control/model';
+import type { StoragePlace } from '../../storage-control/useStorageControl';
+import { devicesWithoutProof, hubRuleErrorKey } from '../../storage-control/hubRuleUi';
+import HubRuleSwitch from './HubRuleSwitch.vue';
+import StorageControl from './StorageControl.vue';
+
+const GB = 1024 ** 3;
+function place(over: Partial<Place> = {}): Place {
+  return { mode: 'full', haveFiles: 10, haveBytes: 2 * GB, onlyHereFiles: 0, state: 'stored', percent: 100, online: true, known: true, ...over };
+}
+function row(over: Partial<StorageRow> = {}): StorageRow {
+  return { id: 'folder:docs', kind: 'folder', name: 'Documents', ownerName: null, files: 10, bytes: 2 * GB, unsafe: false, places: { hub: place({ mode: null }), pc: place() }, ...over };
+}
+function sp(id: string, name: string, over: Partial<StoragePlace> = {}): StoragePlace {
+  return { id, kind: 'pc', name, online: true, isThisDevice: false, policyKnown: true, supportsSubscriptions: true, materializedBytes: null, progress: null, device: null, ...over };
+}
+const PREVIEW: DriveHubRulePreview = { totalFiles: 10, onHubFiles: 10, onHubBytes: 2 * GB, readyFiles: 7, readyBytes: GB, waitingFiles: 3, waitingBytes: GB, exemptFiles: 2, requiredCopies: 2, devicesCounted: 2 };
+const OFF: DriveHubRuleEffective = { mode: 'device_only', allowSingleCopy: false, fromFolderId: 'docs', requiredCopies: 2 };
+
+const UiModalStub = { template: '<div data-modal><slot /></div>' };
+const stubs = { UiModal: UiModalStub, RouterLink: { template: '<a><slot /></a>' } };
+
+describe('HubRuleSwitch', () => {
+  const { setLocale } = useI18n();
+  beforeEach(() => { setLocale('ru'); document.body.innerHTML = ''; });
+
+  function mountSwitch(props: Record<string, unknown> = {}) {
+    return mount(HubRuleSwitch, { props: { row: row(), rule: null, preview: null, ...props }, attachTo: document.body, global: { stubs } });
+  }
+
+  it('is a real switch with a label, off by default, unchecked single-copy box', async () => {
+    const w = mountSwitch();
+    const sw = w.find('[data-hub-switch]');
+    expect(sw.element.tagName).toBe('BUTTON');
+    expect(sw.attributes('role')).toBe('switch');
+    expect(sw.attributes('aria-checked')).toBe('false');
+    expect(sw.text()).toBe('Не хранить на Q Hub');
+    expect(w.find('[data-hub-single]').exists()).toBe(false);
+    await sw.trigger('click');
+    expect((w.find('[data-hub-single-box]').element as HTMLInputElement).checked).toBe(false);
+    expect(w.find('[data-hub-single-warn]').exists()).toBe(false);
+  });
+
+  it('turning on asks for the preview first; apply is blocked until it comes, then needs a confirmation', async () => {
+    const w = mountSwitch();
+    await w.find('[data-hub-switch]').trigger('click');
+    expect(w.emitted('preview')).toEqual([[{ mode: 'device_only', allowSingleCopy: false }]]);
+    expect(w.emitted('apply')).toBeUndefined();
+    expect(w.find('[data-hub-apply]').attributes('disabled')).toBeDefined();
+
+    await w.setProps({ preview: PREVIEW });
+    expect(w.find('[data-hub-preview]').text()).toMatch(/^освободится .*GB на Q Hub, ждёт копий: 3$/);
+    expect(w.find('[data-hub-preview]').text()).toContain('ждёт копий: 3');
+    expect(w.find('[data-hub-exempt]').text()).toContain('2');
+    expect(w.find('[data-hub-noweb]').exists()).toBe(true);
+
+    await w.find('[data-hub-apply]').trigger('click');
+    expect(w.emitted('apply')).toBeUndefined();
+    const dlg = w.find('[data-hub-confirm]');
+    expect(dlg.exists()).toBe(true);
+    expect(dlg.text()).toContain('Documents');
+    expect(dlg.text()).toContain('Ещё 3 файлов');
+    await w.find('[data-hub-confirm-go]').trigger('click');
+    expect(w.emitted('apply')).toEqual([[{ mode: 'device_only', allowSingleCopy: false }]]);
+  });
+
+  it('cancel in the confirmation sends nothing; cancel has the focus', async () => {
+    const w = mountSwitch({ preview: PREVIEW });
+    await w.find('[data-hub-switch]').trigger('click');
+    await w.setProps({ preview: PREVIEW });
+    await w.find('[data-hub-apply]').trigger('click');
+    await new Promise((r) => setTimeout(r, 0));
+    await w.vm.$nextTick();
+    expect(document.activeElement).toBe(w.find('[data-hub-confirm-cancel]').element);
+    await w.find('[data-hub-confirm-cancel]').trigger('click');
+    expect(w.find('[data-hub-confirm]').exists()).toBe(false);
+    expect(w.emitted('apply')).toBeUndefined();
+  });
+
+  it('«one copy is enough» shows the loss warning, asks the preview again and applies with allowSingleCopy:true', async () => {
+    const w = mountSwitch();
+    await w.find('[data-hub-switch]').trigger('click');
+    await w.setProps({ preview: PREVIEW });
+    await w.find('[data-hub-single-box]').setValue(true);
+    expect(w.find('[data-hub-single-warn]').text()).toBe('Если диск этого устройства сломается, файл будет потерян');
+    expect(w.emitted('preview')!.slice(-1)[0]).toEqual([{ mode: 'device_only', allowSingleCopy: true }]);
+    await w.setProps({ preview: { ...PREVIEW, requiredCopies: 1 } });
+    await w.find('[data-hub-apply]').trigger('click');
+    expect(w.find('[data-hub-confirm-warn]').exists()).toBe(true);
+    await w.find('[data-hub-confirm-go]').trigger('click');
+    expect(w.emitted('apply')).toEqual([[{ mode: 'device_only', allowSingleCopy: true }]]);
+  });
+
+  it('turning the rule off again says the devices will upload the files, and needs no preview', async () => {
+    const w = mountSwitch({ rule: OFF });
+    expect(w.find('[data-hub-switch]').attributes('aria-checked')).toBe('true');
+    await w.find('[data-hub-switch]').trigger('click');
+    expect(w.emitted('preview')).toBeUndefined();
+    expect(w.find('[data-hub-keep-note]').text()).toBe('Устройства заново загрузят файлы на Q Hub');
+    await w.find('[data-hub-apply]').trigger('click');
+    expect(w.find('[data-hub-confirm]').text()).toContain('заново загрузят');
+    await w.find('[data-hub-confirm-go]').trigger('click');
+    expect(w.emitted('apply')).toEqual([[{ mode: 'keep', allowSingleCopy: false }]]);
+  });
+
+  it('with the rule on, shows below-required and no-device files in words', () => {
+    const w = mountSwitch({ rule: OFF, row: row({ belowRequiredFiles: 4, noDeviceFiles: 1 }) });
+    expect(w.find('[data-hub-below]').text()).toBe('Файлов, которых на устройствах меньше нужного: 4');
+    expect(w.find('[data-hub-nodevice]').text()).toBe('Файлов, которых нет ни на одном устройстве: 1');
+    const keep = mountSwitch({ row: row({ belowRequiredFiles: 4 }) });
+    expect(keep.find('[data-hub-below]').exists()).toBe(false);
+  });
+
+  it('marks devices whose service cannot prove a copy', () => {
+    const w = mountSwitch({ oldDevices: ['Старый ноут'] });
+    expect(w.find('[data-hub-old-device]').text()).toBe('Старый ноут: служба устарела и не сможет подтвердить копию — обновите');
+  });
+
+  it('an error key resets the draft and shows its text', async () => {
+    const w = mountSwitch();
+    await w.find('[data-hub-switch]').trigger('click');
+    expect(w.find('[data-hub-switch]').attributes('aria-checked')).toBe('true');
+    await w.setProps({ errorKey: 'qcHubShared' });
+    expect(w.find('[data-hub-switch]').attributes('aria-checked')).toBe('false');
+    expect(w.find('[data-hub-error]').text()).toBe('Нельзя: к папке открыт доступ другим людям. Сначала закройте доступ');
+  });
+});
+
+describe('hubRuleUi', () => {
+  it('maps every hub code to a text key; unknown codes get the generic text, never the raw code', () => {
+    expect(hubRuleErrorKey(new ApiError(409, 'x', { code: 'folder_shared' }))).toBe('qcHubShared');
+    expect(hubRuleErrorKey(new ApiError(409, 'x', { code: 'hub_rule_active' }))).toBe('qcHubRuleBlocksShare');
+    expect(hubRuleErrorKey(new ApiError(409, 'x', { code: 'root_not_allowed' }))).toBe('qcHubRootNotAllowed');
+    expect(hubRuleErrorKey(new ApiError(500, 'boom', { code: 'weird_code' }))).toBe('qcHubErrGeneric');
+    expect(hubRuleErrorKey(new Error('net'))).toBe('qcHubErrGeneric');
+  });
+
+  const dev = (hubProof?: boolean) => ({ capabilities: hubProof === undefined ? undefined : { hubProof } }) as any;
+
+  it('no_device_reports_hubProof_no_warning: the hub may not pass the key, so nobody is called old', () => {
+    const places = [sp('hub', 'Q Hub', { kind: 'hub' }), sp('a', 'A', { device: dev() }), sp('b', 'B', { device: null }), sp('c', 'C', { device: dev(false) })];
+    expect(devicesWithoutProof(places)).toEqual([]);
+  });
+
+  it('one_device_reports_hubProof_other_warned: the hub passes the key, so the rest are old; the hub is never listed', () => {
+    const places = [sp('hub', 'Q Hub', { kind: 'hub' }), sp('a', 'New', { device: dev(true) }), sp('b', 'Old', { device: dev() }), sp('c', 'Unknown', { device: null })];
+    expect(devicesWithoutProof(places)).toEqual(['Old', 'Unknown']);
+  });
+
+  it('every hub text exists in both locales', () => {
+    const keys = Object.keys(messages.ru).filter((k) => k.startsWith('qcHub'));
+    expect(keys.length).toBeGreaterThanOrEqual(25);
+    for (const k of keys) expect((messages.en as Record<string, string>)[k]).toBeTruthy();
+  });
+});
+
+describe('StorageControl with the hub rule switch', () => {
+  const { setLocale } = useI18n();
+  function setData(rules: boolean | undefined) {
+    sc.places = ref<StoragePlace[]>([sp('hub', 'Q Hub', { kind: 'hub' }), sp('pc', 'Laptop', { device: { capabilities: { hubProof: true } } as any })]);
+    sc.rows = ref<StorageRow[]>([
+      row(),
+      row({ id: 'album:a', kind: 'album', name: 'Album' }),
+      row({ id: 'root_files', kind: 'root_files', name: 'x' }),
+    ]);
+    sc.quota = ref(null);
+    sc.loading = ref(false);
+    sc.error = ref(null);
+    sc.features = rules === undefined ? undefined : ref({ rules, move: false, drop: false, bytesQuota: false, downloadSource: false });
+  }
+  const mountSc = () => mount(StorageControl, { attachTo: document.body, global: { stubs } });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    document.body.innerHTML = '';
+    setLocale('ru');
+    node.current = { state: ref('synced'), ownership: ref('own'), nodeId: ref('pc'), info: ref({ root: '/r', autostart: true }), disk: ref(null), pause: ref(null), features: ref([]), progress: ref({ doneBytes: 0, totalBytes: 0, materializedBytes: 0, activePaths: [] }), cleanupUntil: ref(null), refresh: vi.fn(async () => undefined) };
+    h.refresh.mockResolvedValue(undefined);
+    h.preview.mockResolvedValue(PREVIEW);
+    h.put.mockResolvedValue({});
+  });
+
+  it('an old hub (no features, or rules off) has no switch, and the hub cell stays read-only', async () => {
+    for (const rules of [undefined, false]) {
+      setData(rules);
+      const w = mountSc();
+      expect(w.find('[data-cell-btn="folder:docs|hub"]').exists()).toBe(false);
+      expect(w.find('[data-hub-cell]').element.tagName).toBe('SPAN');
+      expect(w.text()).not.toContain('Не хранить на Q Hub');
+      w.unmount();
+    }
+  });
+
+  it('rules on: only a folder opens the switch; preview is asked before anything is applied', async () => {
+    setData(true);
+    const w = mountSc();
+    expect(w.find('[data-cell-btn="album:a|hub"]').exists()).toBe(false);
+    expect(w.find('[data-cell-btn="root_files|hub"]').exists()).toBe(false);
+    await w.find('[data-cell-btn="folder:docs|hub"]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-hub-switch]').exists()).toBe(true);
+    await w.find('[data-hub-switch]').trigger('click');
+    await flushPromises();
+    expect(h.preview).toHaveBeenCalledWith('docs', { mode: 'device_only', allowSingleCopy: false });
+    expect(h.put).not.toHaveBeenCalled();
+    expect(w.find('[data-hub-preview]').text()).toContain('ждёт копий: 3');
+    await w.find('[data-hub-apply]').trigger('click');
+    expect(h.put).not.toHaveBeenCalled();
+    await w.find('[data-hub-confirm-go]').trigger('click');
+    await flushPromises();
+    expect(h.put).toHaveBeenCalledWith('docs', { mode: 'device_only', allowSingleCopy: false });
+    expect(h.refresh).toHaveBeenCalled();
+  });
+
+  it('409 folder_shared shows the sharing text and the rule is not shown on; no raw code anywhere', async () => {
+    setData(true);
+    h.put.mockRejectedValue(new ApiError(409, 'folder_shared', { code: 'folder_shared' }));
+    const w = mountSc();
+    await w.find('[data-cell-btn="folder:docs|hub"]').trigger('click');
+    await w.find('[data-hub-switch]').trigger('click');
+    await flushPromises();
+    await w.find('[data-hub-apply]').trigger('click');
+    await w.find('[data-hub-confirm-go]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-hub-error]').text()).toBe('Нельзя: к папке открыт доступ другим людям. Сначала закройте доступ');
+    expect(w.find('[data-hub-switch]').attributes('aria-checked')).toBe('false');
+    expect(w.text()).not.toContain('folder_shared');
+  });
+
+  it('a folder with the rule shows the tag, and a not-proving device is listed', async () => {
+    setData(true);
+    sc.places.value = [sp('hub', 'Q Hub', { kind: 'hub' }), sp('pc', 'Laptop', { device: { capabilities: {} } as any }), sp('new', 'Fresh', { device: { capabilities: { hubProof: true } } as any })];
+    sc.rows.value = [row({ hubRule: OFF, belowRequiredFiles: 2 }), ...sc.rows.value.slice(1)];
+    const w = mountSc();
+    expect(w.find('[data-row="folder:docs"] [data-hub-off-tag]').text()).toContain('Не на Q Hub');
+    await w.find('[data-cell-btn="folder:docs|hub"]').trigger('click');
+    expect(w.findAll('[data-hub-old-device]').map((e) => e.text())).toEqual(['Laptop: служба устарела и не сможет подтвердить копию — обновите']);
+    expect(w.find('[data-hub-below]').exists()).toBe(true);
+  });
+});

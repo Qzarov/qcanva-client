@@ -5,7 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
-  getSafety: vi.fn(), getStorageMap: vi.fn(),
+  getSafety: vi.fn(), getStorageMap: vi.fn(), getLogoutImpact: vi.fn(),
   service: vi.fn(), request: vi.fn(), openFolder: vi.fn(), autostartGet: vi.fn(), autostartSet: vi.fn(),
   logout: vi.fn(), refresh: vi.fn(), resumeConfirmed: vi.fn(), restoreMissing: vi.fn(), setCleanup: vi.fn(),
 }));
@@ -18,10 +18,11 @@ vi.mock('../../desktop/bridge', () => ({
     restoreMissing: h.restoreMissing, setCleanup: h.setCleanup,
   },
 }));
-vi.mock('../../api/drive', async (orig) => ({ ...(await orig<typeof import('../../api/drive')>()), driveApi: { getSafety: h.getSafety, getStorageMap: h.getStorageMap } }));
+vi.mock('../../api/drive', async (orig) => ({ ...(await orig<typeof import('../../api/drive')>()), driveApi: { getSafety: h.getSafety, getStorageMap: h.getStorageMap, getLogoutImpact: h.getLogoutImpact } }));
 vi.mock('../../desktop/useLocalNode', () => ({ useLocalNode: () => node.current }));
 vi.mock('../../desktop/ConnectComputerDialog.vue', () => ({ default: { emits: ['close'], template: '<div data-connect-dialog-stub />' } }));
 
+import { ApiError } from '../../api/client';
 import { useI18n } from '../../composables/useI18n';
 import ThisComputerPanel from './ThisComputerPanel.vue';
 
@@ -87,6 +88,7 @@ describe('ThisComputerPanel', () => {
   const { setLocale } = useI18n();
   beforeEach(() => {
     vi.clearAllMocks();
+    h.getLogoutImpact.mockResolvedValue({ toZero: { files: 0, bytes: 0, sample: [] }, belowRequired: { files: 0, bytes: 0, sample: [] } });
     setLocale('ru');
     node.current = makeNode();
     h.autostartGet.mockResolvedValue(true);
@@ -327,5 +329,96 @@ describe('ThisComputerPanel', () => {
     expect(mountPanel().find('[data-cleanup-switch]').exists()).toBe(false);
     node.current = makeNode({ features: ref(['pause', 'cleanup']) });
     expect(mountPanel().find('[data-cleanup-switch]').exists()).toBe(true);
+  });
+});
+
+describe('ThisComputerPanel: files at risk on disconnect', () => {
+  const empty = { files: 0, bytes: 0, sample: [] };
+  const risk = {
+    nodeId: 'pc', belowRequired: empty, truncated: false,
+    toZero: { files: 1, bytes: 10, sample: [{ fileId: 'i', name: 'a.jpg', path: '/a.jpg', copiesAfter: 0, required: 2 }] },
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    h.getSafety.mockResolvedValue({ notOnHub: { devices: [] } });
+    h.getStorageMap.mockResolvedValue({ folders: [] });
+    h.getLogoutImpact.mockResolvedValue(risk);
+    h.logout.mockResolvedValue({});
+    h.autostartGet.mockResolvedValue(true);
+    h.refresh.mockResolvedValue(undefined);
+    useI18n().setLocale('ru');
+    document.body.innerHTML = '';
+    node.current = makeNode();
+  });
+
+  async function openDialog() {
+    const w = mountPanel();
+    await w.find('[data-pc-menu-btn]').trigger('click');
+    await w.find('[data-pc-disconnect]').trigger('click');
+    await flushPromises();
+    return w;
+  }
+
+  it('lists the files, keeps «Отмена» focused and cancels without disconnecting', async () => {
+    const w = await openDialog();
+    expect(h.getLogoutImpact).toHaveBeenCalledWith('pc');
+    expect(w.findAll('[data-impact-file]')).toHaveLength(1);
+    expect(document.activeElement).toBe(w.get('[data-pc-disconnect-cancel]').element);
+    await w.get('[data-pc-disconnect-cancel]').trigger('click');
+    expect(h.logout).not.toHaveBeenCalled();
+  });
+
+  it('«Отключить всё равно» disconnects exactly once on a double click', async () => {
+    const w = await openDialog();
+    const go = w.get('[data-pc-disconnect-go]');
+    expect(go.text()).toBe('Отключить всё равно');
+    const el = go.element as HTMLButtonElement;
+    el.click();
+    el.click();
+    await flushPromises();
+    expect(h.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['404', () => Promise.reject(new ApiError(404, 'x', { code: 'feature_disabled' }))],
+    ['409 prerequisite_flag_off', () => Promise.reject(new ApiError(409, 'x', { code: 'prerequisite_flag_off' }))],
+  ])('%s: the dialog is as before', async (_name, answer) => {
+    h.getLogoutImpact.mockImplementation(answer);
+    const w = await openDialog();
+    expect(w.find('[data-logout-impact]').exists()).toBe(false);
+    expect(w.find('[data-impact-unknown]').exists()).toBe(false);
+    expect(w.get('[data-pc-disconnect-dialog]').text()).toContain('останутся на диске');
+    expect(w.get('[data-pc-disconnect-go]').text()).toBe('Отключить');
+    expect(w.get('[data-pc-disconnect-go]').attributes('disabled')).toBeUndefined();
+  });
+
+  it('a failed check is said plainly, can be repeated and never blocks', async () => {
+    h.getLogoutImpact.mockRejectedValue(new TypeError('Failed to fetch'));
+    const w = await openDialog();
+    expect(w.get('[data-impact-unknown]').text()).toContain('Не удалось проверить');
+    expect(document.activeElement).toBe(w.get('[data-pc-disconnect-cancel]').element);
+    expect(w.get('[data-pc-disconnect-go]').text()).toBe('Отключить всё равно');
+    await w.get('[data-impact-recheck]').trigger('click');
+    await flushPromises();
+    expect(h.getLogoutImpact).toHaveBeenCalledTimes(2);
+    await w.get('[data-pc-disconnect-go]').trigger('click');
+    expect(h.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it('a hub that hangs holds the button for 8 s at most; «Отмена» works meanwhile', async () => {
+    vi.useFakeTimers();
+    try {
+      h.getLogoutImpact.mockReturnValue(new Promise(() => undefined));
+      const w = await openDialog();
+      expect(w.get('[data-pc-disconnect-go]').attributes('disabled')).toBeDefined();
+      expect(w.get('[data-pc-disconnect-cancel]').attributes('disabled')).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(8000);
+      await flushPromises();
+      expect(w.get('[data-pc-disconnect-go]').attributes('disabled')).toBeUndefined();
+      expect(w.find('[data-impact-unknown]').exists()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { formatFileSize, type UploadHandle } from '../api/drive';
 import { getPageBackgroundHex, parseThemePalette } from '../theme/palettes';
+import { isHubDropBusy } from '../dashboard/upload-queue';
 
 /**
  * Native Android shell bridge (`QSpaceShellPlugin.kt`):
@@ -235,7 +236,8 @@ export interface SharedUploadJournal {
   }): string;
   updateTask(id: string, patch: { progress?: number | null; detail?: string }): void;
   completeTask(id: string, detail?: string): void;
-  failTask(id: string, detail?: string): void;
+  failTask(id: string, detail?: string, retry?: () => void): void;
+  removeTask?(id: string): void;
 }
 
 export interface SharedUploadCoordinatorDeps {
@@ -271,6 +273,8 @@ export function createSharedFilesUploadCoordinator(deps: SharedUploadCoordinator
 
   const pending: SharedIncomingFile[] = [];
   const queuedIds = new Set<string>();
+  /** Refused while the hub frees the same file's space: not cleared, sent again only when asked. */
+  const held = new Map<string, SharedIncomingFile>();
   let processing = false;
   let loginPromptShown = false;
 
@@ -308,6 +312,7 @@ export function createSharedFilesUploadCoordinator(deps: SharedUploadCoordinator
           progress: 0,
           weight: Math.max(1, item.size),
         });
+        let keep = false;
 
         try {
           const webFile = await readFile(item);
@@ -329,10 +334,18 @@ export function createSharedFilesUploadCoordinator(deps: SharedUploadCoordinator
               : isRu()
                 ? 'Не удалось загрузить файл'
                 : 'Failed to upload file';
-          deps.journal.failTask(taskId, msg);
+          if (isHubDropBusy(error)) {
+            keep = true;
+            held.set(item.id, item);
+            deps.journal.failTask(taskId, msg, () => retryHeld(item.id, taskId));
+          } else {
+            deps.journal.failTask(taskId, msg);
+          }
         } finally {
-          processedIds.push(item.id);
-          queuedIds.delete(item.id);
+          if (!keep) {
+            processedIds.push(item.id);
+            queuedIds.delete(item.id);
+          }
         }
       }
     } finally {
@@ -377,6 +390,15 @@ export function createSharedFilesUploadCoordinator(deps: SharedUploadCoordinator
     if (pending.length > 0 && deps.isAuthenticated()) {
       await processQueue();
     }
+  }
+
+  function retryHeld(id: string, taskId: string): void {
+    const item = held.get(id);
+    if (!item) return;
+    held.delete(id);
+    deps.journal.removeTask?.(taskId);
+    pending.push(item);
+    void processQueue();
   }
 
   function enqueue(payload: SharedFilesPayload): void {
