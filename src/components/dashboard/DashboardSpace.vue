@@ -1258,6 +1258,8 @@ function onNodeContextMenu(node: FeedTreeNode, event: MouseEvent): void {
 // ----- further pages, fetched unasked while grouping or a filter needs the whole Space
 const PAGE_SIZE = 200;
 const PAGE_CAP = 2000;
+/** The hub's own first page: automatic loading stops at the cap plus it, 2060 objects. */
+const FIRST_PAGE = 60;
 const pageFailed = ref(false);
 const reloading = ref(false);
 const needsAllPages = computed(() => atAlbumRoot.value && (
@@ -1808,7 +1810,7 @@ async function loadMore() {
   if (offset === null || loadingMore.value) return;
   const current = loadId;
   // A page asked for by hand stays small; the whole Space comes in as few pages as the hub allows.
-  const limit = autoLoading.value ? Math.min(SPACE_PAGE, PAGE_CAP - items.value.length) : PAGE_SIZE;
+  const limit = autoLoading.value ? Math.min(SPACE_PAGE, PAGE_CAP + FIRST_PAGE - items.value.length) : PAGE_SIZE;
   loadingMore.value = true;
   pageFailed.value = false;
   try {

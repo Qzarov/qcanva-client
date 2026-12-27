@@ -170,6 +170,20 @@ describe('DashboardSpace feed', () => {
     expect(tree.allSpaceItems).toHaveBeenCalledTimes(3);
   });
 
+  it('stops loading by itself at 2060 objects, as many as before the pages grew', async () => {
+    setup();
+    let loaded = 0;
+    vi.mocked(spacesApi.feed).mockImplementation(async (_id, opts = {}) => {
+      const limit = opts.limit ?? 60;
+      loaded = (opts.offset ?? 0) + limit;
+      return { items: Array.from({ length: limit }, (_, i) => item(`n${(opts.offset ?? 0) + i}`)), offset: opts.offset ?? 0, limit, nextOffset: loaded };
+    });
+    await mountSpace({ viewMode: 'table' });
+    await vi.waitFor(() => expect(loaded).toBe(2060), { timeout: 15_000 });
+    await flushPromises();
+    expect(vi.mocked(spacesApi.feed).mock.calls.map(([, opts]) => opts?.limit)).toEqual([undefined, 1000, 1000]);
+  }, 30_000);
+
   it('asks for pictures in portions the hub accepts', async () => {
     const pictures = Array.from({ length: 520 }, (_, i) => item(`p${i}.png`, { key: `q:file:p${i}`, kind: 'file', mime: 'image/png' }));
     setup([[direct], pictures]);
