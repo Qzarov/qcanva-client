@@ -75,7 +75,13 @@ const line = computed(() => {
     case 'synced': {
       const n = held.value.length;
       // «All» would not be true while a folder is held back.
-      return n ? t(filesPluralKey(n, locale.value) === 'one' ? 'qcPcSyncedButOne' : 'qcPcSyncedBut').replace('{n}', String(n)) : t('qcPcSynced');
+      if (!n) return t('qcPcSynced');
+      const one = filesPluralKey(n, locale.value) === 'one';
+      // «Folders» only when the service says each of them is one: a single file can be held too.
+      const key = held.value.every((f) => f.folder)
+        ? (one ? 'qcPcSyncedButOne' : 'qcPcSyncedBut')
+        : (one ? 'qcPcSyncedButAnyOne' : 'qcPcSyncedButAny');
+      return t(key).replace('{n}', String(n));
     }
     default: return '';
   }

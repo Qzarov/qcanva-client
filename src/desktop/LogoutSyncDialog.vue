@@ -60,7 +60,7 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => { if (!impac
       <p id="logout-text" class="dlg-t">{{ stopped ? t('dskLogoutTextStopped') : t('dskLogoutText') }}</p>
       <!-- The exact list says what the «only here» warning says, more precisely. -->
       <LogoutImpactList v-if="impact" :impact="impact" intro-id="logout-impact-intro" />
-      <p v-else-if="warn.checking.value ? false : warn.unknown.value || warn.text()" id="logout-only-here" class="warn" role="alert" data-logout-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
+      <p v-else-if="warn.text()" id="logout-only-here" class="warn" role="alert" data-logout-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
       <p v-if="warn.heldText()" id="logout-held" class="warn" role="alert" data-logout-held>{{ warn.heldText() }}</p>
       <LogoutImpactUnknown v-if="unknown" text-id="logout-unknown" :explained-by="warn.unknown.value ? 'logout-only-here' : undefined" :rechecking="rechecking" @recheck="again" />
       </div>

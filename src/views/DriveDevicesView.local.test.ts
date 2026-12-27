@@ -115,4 +115,31 @@ describe('DriveDevicesView: this computer takes its connection from the local se
       expect((await banner({})).text()).toContain('Все файлы в сохранности');
     });
   });
+
+  describe('removing this computer while a folder is held', () => {
+    async function dialog(id: string, nodeId = 'me') {
+      vi.mocked(driveApi.getSafety).mockResolvedValue(null as never);
+      vi.spyOn(driveApi, 'getLogoutImpact').mockResolvedValue({ toZero: { files: 0, bytes: 0, sample: [] }, belowRequired: { files: 0, bytes: 0, sample: [] } } as never);
+      node.current = makeNode('synced', { nodeId: ref(nodeId), held: ref([{ name: 'Счета', path: 'Счета', owner: 'own' }]) });
+      const w = mount(DriveDevicesView, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' }, UiModal: { template: '<div><slot /></div>' }, StorageControl: true } } });
+      mounted.push(w);
+      await flushPromises();
+      await w.get(`[data-device-menu-btn="${id}"]`).trigger('click');
+      await w.get(`[data-device="${id}"] [data-device-remove]`).trigger('click');
+      await flushPromises();
+      return w;
+    }
+
+    it('warns and says «Всё равно удалить»', async () => {
+      const w = await dialog('me');
+      expect(w.get('[data-remove-held]').text()).toContain('«Счета»');
+      expect(w.get('[data-remove-confirm]').text()).toBe('Всё равно удалить');
+    });
+
+    it('says nothing of it for another device', async () => {
+      const w = await dialog('other');
+      expect(w.find('[data-remove-held]').exists()).toBe(false);
+      expect(w.get('[data-remove-confirm]').text()).toBe('Удалить');
+    });
+  });
 });

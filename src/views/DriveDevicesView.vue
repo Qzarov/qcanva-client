@@ -19,6 +19,7 @@ import { useI18n, type MessageKey } from '../composables/useI18n';
 import { usePhoneNode } from '../composables/usePhoneNode';
 import { useToast } from '../composables/useToast';
 import { isDesktop, isStorageControlEnabled } from '../desktop/bridge';
+import { heldOnlyHereText } from '../desktop/heldFolders';
 import { localLink } from '../desktop/localLink';
 import { useLocalNode } from '../desktop/useLocalNode';
 import {
@@ -252,7 +253,7 @@ const notices = computed(() => {
     isAdmin: isAdmin(),
     pendingSince: (id) => pendingSeen.get(id)?.since,
     // Known only on the computer itself; other devices and the web do not learn of it.
-    held: localNode && localNode.ownership.value === 'own' ? localNode.held?.value ?? [] : [],
+    held: heldHere.value,
     belowRequired: safetyFolders.value ? safetyFolders.value.reduce((n, f) => n + (f.belowRequiredFiles ?? 0), 0) : null,
   });
 });
@@ -590,6 +591,12 @@ const removingOnlyHere = computed(() => {
   const files = entry.files + (entry.offHubOnlyHereFiles ?? 0);
   return files > 0 ? { files, bytes: entry.bytes + (entry.offHubOnlyHereBytes ?? 0) } : null;
 });
+
+/** Folders held back on this computer (only it knows of them). */
+const heldHere = computed(() => (localNode && localNode.ownership.value === 'own' ? localNode.held?.value ?? [] : []));
+const removingHeldText = computed(() => (removing.value && removing.value.id === localNode?.nodeId.value
+  ? heldOnlyHereText(heldHere.value, t)
+  : ''));
 
 function closeRemove(afterRemoval = false) {
   const id = removing.value?.id;
@@ -1075,6 +1082,7 @@ onBeforeUnmount(() => {
       v-if="removing"
       :device="removing"
       :only-here="removingOnlyHere"
+      :held-text="removingHeldText"
       :online="online(removing)"
       @close="closeRemove()"
       @removed="onRemoved"

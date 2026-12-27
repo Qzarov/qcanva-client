@@ -30,4 +30,10 @@ describe('folders the service holds back', () => {
   it('is empty without a status', () => {
     expect(readHeldFolders(null)).toEqual([]);
   });
+
+  it('marks an entry the service calls a folder', () => {
+    expect(read([{ name: 'a', kind: 'folder' }, { name: 'b', kind: 'file' }])).toEqual([
+      { name: 'a', path: '', owner: null, folder: true }, { name: 'b', path: '', owner: null },
+    ]);
+  });
 });

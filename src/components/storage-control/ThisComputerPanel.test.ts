@@ -443,7 +443,7 @@ describe('ThisComputerPanel: folders the service holds back', () => {
   const { setLocale } = useI18n();
   const entry = (name: string, owner: string | null = 'other') => ({ name, path: `Общее/${name}`, owner });
   const show = (n: number, over: Record<string, unknown> = {}) => {
-    node.current = makeNode({ held: ref(Array.from({ length: n }, (_, i) => entry(`П${i}`))), ...over });
+    node.current = makeNode({ held: ref(Array.from({ length: n }, (_, i) => ({ ...entry(`П${i}`), folder: true }))), ...over });
     return mountPanel();
   };
   beforeEach(() => {
@@ -460,6 +460,14 @@ describe('ThisComputerPanel: folders the service holds back', () => {
     const w = show(n);
     expect(w.get('[data-pc-line]').text()).toBe(text);
     expect(w.get('[data-pc-line]').classes()).toContain('st-pause');
+  });
+
+  it.each([
+    [1, 'Синхронизировано, кроме 1 папки или файла'], [2, 'Синхронизировано, кроме 2 папок и файлов'],
+    [21, 'Синхронизировано, кроме 21 папки или файла'],
+  ])('does not call a held item a folder when it may be a file (%i)', (n, text) => {
+    node.current = makeNode({ held: ref(Array.from({ length: n }, (_, i) => entry(`П${i}`))) });
+    expect(mountPanel().get('[data-pc-line]').text()).toBe(text);
   });
 
   it('in English', () => {
@@ -515,5 +523,27 @@ describe('ThisComputerPanel: disconnecting with a held folder', () => {
     await flushPromises();
     expect(w.get('[data-pc-disconnect-held]').text()).toContain('«Счета»');
     expect(w.get('[data-pc-disconnect-go]').text()).toBe('Отключить всё равно');
+  });
+});
+
+describe('ThisComputerPanel: the disconnect warning while checking again', () => {
+  it('stays on screen', async () => {
+    vi.clearAllMocks();
+    useI18n().setLocale('ru');
+    document.body.innerHTML = '';
+    h.autostartGet.mockResolvedValue(true);
+    h.getStorageMap.mockRejectedValue(new Error('no map'));
+    h.getSafety.mockRejectedValue(new Error('500'));
+    h.getLogoutImpact.mockRejectedValue(new Error('500'));
+    node.current = makeNode();
+    const w = mountPanel();
+    await w.get('[data-pc-menu-btn]').trigger('click');
+    await w.get('[data-pc-disconnect]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-pc-disconnect-only-here]').exists()).toBe(true);
+    h.getStorageMap.mockReturnValue(new Promise(() => {}));
+    await w.get('[data-impact-recheck]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-pc-disconnect-only-here]').exists()).toBe(true);
   });
 });

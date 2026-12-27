@@ -2,14 +2,14 @@ import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue';
 import { driveApi } from '../api/drive';
 import { useI18n } from '../composables/useI18n';
 import { formatFiles, formatFilesAndSize } from '../utils/deviceStatus';
-import type { HeldFolder } from './heldFolders';
+import { heldOnlyHereText, type HeldFolder } from './heldFolders';
 
 export interface OnlyHere {
   files: number;
   /** Null when the count comes from the storage map, which has no byte count for «only here». */
   bytes: number | null;
-  /** How many of them are under «не на Q Hub» and will never be uploaded. */
-  offHub: number;
+  /** How many of them are under «не на Q Hub» and will never be uploaded; null when not known. */
+  offHub: number | null;
 }
 /** `unknown`: neither source answered in time. Nothing is claimed, and the person is told so. */
 export type OnlyHereResult = OnlyHere | 'unknown' | null;
@@ -17,7 +17,7 @@ export type OnlyHereResult = OnlyHere | 'unknown' | null;
 export const ONLY_HERE_TIMEOUT_MS = 10_000;
 const SPLIT_TIMEOUT_MS = 3_000;
 
-async function fromStorageMap(nodeId: string): Promise<OnlyHere | null> {
+async function fromStorageMap(nodeId: string): Promise<OnlyHereResult> {
   const map = await driveApi.getStorageMap();
   const rows = map.folders ?? [];
   // With hub rules the nested folders are rows too, and every row counts its whole subtree.
@@ -30,31 +30,40 @@ async function fromStorageMap(nodeId: string): Promise<OnlyHere | null> {
   // the rule's own row), and counts a hub copy its own way: with a rule in sight the summary is asked too.
   const ruled = map.foldersTruncated || rows.some((f) => f.effectiveHubRule?.mode === 'device_only');
   const offOnly = ruled ? await keptOffOnly(nodeId) : 0;
+  // No answer is not «none»: with nothing counted by the map, nothing is known.
+  if (offOnly === null) return files > 0 ? { files, bytes: null, offHub: null } : 'unknown';
   const total = Math.max(files, offOnly);
-  return total > 0 ? { files: total, bytes: null, offHub: offOnly } : null;
+  // More in the summary than in the map: the two count different files, so what part of all is kept off is not proven.
+  const offHub = files > 0 && offOnly > files ? null : offOnly;
+  return total > 0 ? { files: total, bytes: null, offHub } : null;
 }
 
-/** Files under «не на Q Hub» that only this computer holds; 0 when the summary does not say in time. */
-function keptOffOnly(nodeId: string): Promise<number> {
-  const asked = driveApi.getSafety().then(
-    (s) => s.notOnHub.devices.find((d) => d.nodeId === nodeId)?.offHubOnlyHereFiles ?? 0,
-    () => 0,
-  );
-  return Promise.race([asked, new Promise<number>((resolve) => setTimeout(() => resolve(0), SPLIT_TIMEOUT_MS))]);
+type Safety = Awaited<ReturnType<typeof driveApi.getSafety>>;
+
+/** Files under «не на Q Hub» that only this computer holds, by the summary; null when it does not tell. */
+function offHubOnlyHere(safety: Safety, nodeId: string): number | null {
+  const devices = safety.notOnHub.devices;
+  const entry = devices.find((d) => d.nodeId === nodeId);
+  if (entry?.offHubOnlyHereFiles !== undefined) return entry.offHubOnlyHereFiles;
+  if (safety.deviceOnlyFiles === 0) return 0;
+  // A hub that counts by device also lists a device that has only such files.
+  return !entry && devices.some((d) => d.offHubOnlyHereFiles !== undefined) ? 0 : null;
+}
+
+/** The same, asked with its own time limit: null on a failure or no answer. */
+function keptOffOnly(nodeId: string): Promise<number | null> {
+  const asked = driveApi.getSafety().then((s) => offHubOnlyHere(s, nodeId), () => null);
+  return Promise.race([asked, new Promise<null>((resolve) => setTimeout(() => resolve(null), SPLIT_TIMEOUT_MS))]);
 }
 
 async function fromSafety(nodeId: string): Promise<OnlyHere | null> {
   const safety = await driveApi.getSafety();
-  const devices = safety.notOnHub.devices;
-  const entry = devices.find((d) => d.nodeId === nodeId);
-  const offHub = entry?.offHubOnlyHereFiles ?? 0;
-  const files = (entry?.files ?? 0) + offHub;
+  const entry = safety.notOnHub.devices.find((d) => d.nodeId === nodeId);
+  // A hub without folder rules sends no such total at all: it keeps nothing off.
+  const offHub = offHubOnlyHere(safety, nodeId) ?? (safety.deviceOnlyFiles === undefined ? 0 : null);
+  const files = (entry?.files ?? 0) + (offHub ?? 0);
   if (files > 0) return { files, bytes: entry!.bytes + (entry!.offHubOnlyHereBytes ?? 0), offHub };
-  // An older hub lists devices without the counts of kept-off files: nothing is known about them.
-  // (A current hub also lists a device that has only such files, so an empty list means none.)
-  if (safety.deviceOnlyFiles && devices.length && !devices.some((d) => d.offHubOnlyHereFiles !== undefined)) {
-    throw new Error('files kept off Q Hub are not listed by device');
-  }
+  if (offHub === null) throw new Error('files kept off Q Hub are not counted by device');
   return null;
 }
 
@@ -116,18 +125,15 @@ export function useOnlyHereWarning(nodeId: () => string | null, held: () => read
     unknown,
     checking,
     risky: () => unknown.value || onlyHere.value !== null || held().length > 0,
-    heldText: () => {
-      const list = held();
-      if (!list.length) return '';
-      const names = list.slice(0, 3).map((f) => t('cupQuotedName').replace('{name}', () => f.name)).join(', ');
-      return t('dskHeldOnlyHere').replace('{names}', () => (list.length > 3 ? `${names}…` : names));
-    },
+    heldText: () => heldOnlyHereText(held(), t),
     text: () => {
       if (unknown.value) return t('dskDisconnectUnknown');
       const o = onlyHere.value;
       if (!o) return '';
       const what = o.bytes === null ? formatFiles(o.files, locale.value, t) : formatFilesAndSize(o.files, o.bytes, locale.value, t);
       // Waiting for the upload is no advice for files that are never uploaded.
+      // The split is not known: no upload is promised.
+      if (o.offHub === null) return t('dskDisconnectOnlyNoWait').replace('{files}', what);
       if (o.offHub >= o.files) return t('dskDisconnectOnlyOff').replace('{files}', what);
       const text = t('dskDisconnectOnlyHere').replace('{files}', what);
       return o.offHub ? `${text} ${t('dskDisconnectSomeOff').replace('{files}', formatFiles(o.offHub, locale.value, t))}` : text;

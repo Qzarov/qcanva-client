@@ -14,6 +14,8 @@ const props = defineProps<{
   device: DriveDevice;
   /** Files that exist only on this device (from the safety summary); null when none or unknown. */
   onlyHere: { files: number; bytes: number } | null;
+  /** Held folders of this computer, when it is the one being removed; '' otherwise. */
+  heldText?: string;
   online: boolean;
 }>();
 
@@ -117,7 +119,7 @@ onBeforeUnmount(() => {
     :backdrop-attrs="{ 'data-remove-dialog': '' }"
     role="alertdialog"
     aria-labelledby="rd-title"
-    aria-describedby="rd-consequences rd-impact-intro rd-only-here rd-unknown"
+    aria-describedby="rd-consequences rd-impact-intro rd-only-here rd-held rd-unknown"
     :dismissible="!busy"
     :close-on-escape="!busy"
     tabindex="-1"
@@ -129,6 +131,7 @@ onBeforeUnmount(() => {
         <p id="rd-consequences" class="rd-text" data-remove-consequences>{{ t('cupRemoveConsequences') }}</p>
         <LogoutImpactList v-if="impact" :impact="impact" removing intro-id="rd-impact-intro" />
         <p v-else-if="onlyHere" id="rd-only-here" class="rd-warning" data-remove-only-here>{{ onlyHereText }}</p>
+        <p v-if="heldText" id="rd-held" class="rd-warning" data-remove-held>{{ heldText }}</p>
         <LogoutImpactUnknown v-if="unknown" text-id="rd-unknown" :rechecking="rechecking" @recheck="again" />
         <p v-if="online" class="rd-note" data-remove-online>{{ t('cupRemoveOnline') }}</p>
         <p v-if="error" class="rd-error" role="alert" data-remove-error>{{ error }}</p>
@@ -152,7 +155,7 @@ onBeforeUnmount(() => {
           :disabled="busy || impactChecking"
           @click="confirm"
         >
-          {{ busy ? t('cupRemoving') : impact || unknown || onlyHere ? t('cupRemoveConfirmAnyway') : t('cupRemoveConfirm') }}
+          {{ busy ? t('cupRemoving') : impact || unknown || onlyHere || heldText ? t('cupRemoveConfirmAnyway') : t('cupRemoveConfirm') }}
         </button>
       </div>
     </div>

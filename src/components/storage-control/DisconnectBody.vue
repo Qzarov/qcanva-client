@@ -33,7 +33,7 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.va
     <div class="dlg-fit-scroll dlg-main">
     <p id="pc-disconnect-text" class="dlg-t">{{ t('qcPcDisconnectText').replace('{root}', root ?? '') }}</p>
     <LogoutImpactList v-if="impact" :impact="impact" intro-id="pc-disconnect-impact-intro" />
-    <p v-else-if="warn.checking.value ? false : warn.unknown.value || warn.text()" id="pc-disconnect-only-here" class="dlg-w" role="alert" data-pc-disconnect-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
+    <p v-else-if="warn.text()" id="pc-disconnect-only-here" class="dlg-w" role="alert" data-pc-disconnect-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
     <p v-if="warn.heldText()" id="pc-disconnect-held" class="dlg-w" role="alert" data-pc-disconnect-held>{{ warn.heldText() }}</p>
     <LogoutImpactUnknown v-if="unknown" text-id="pc-disconnect-unknown" :explained-by="warn.unknown.value ? 'pc-disconnect-only-here' : undefined" :rechecking="rechecking" @recheck="again" />
     </div>

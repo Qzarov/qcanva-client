@@ -18,10 +18,10 @@ describe('«only on this computer» from the safety summary', () => {
     expect(await readOnlyHere('n1')).toBe('unknown');
   });
 
-  it('is «nothing» when the hub lists no device: all kept-off files have their copies', async () => {
+  it('is «could not check» for an empty list too: nothing tells whether kept-off files are counted', async () => {
     vi.spyOn(driveApi, 'getStorageMap').mockRejectedValue(new Error('no map'));
     vi.spyOn(driveApi, 'getSafety').mockResolvedValue(safety(2));
-    expect(await readOnlyHere('n1')).toBeNull();
+    expect(await readOnlyHere('n1')).toBe('unknown');
   });
 
   it.each([0, undefined])('stays «nothing» without such files (%s)', async (n) => {
@@ -83,20 +83,50 @@ describe('«only on this computer» and files under «не на Q Hub» that exi
     expect(await readOnlyHere('n1')).toEqual({ files: 2, bytes: null, offHub: 2 });
   });
 
-  it('keeps the map count, without the split, when the summary fails', async () => {
-    mapped(nested);
-    vi.spyOn(driveApi, 'getSafety').mockRejectedValue(new Error('500'));
-    expect(await readOnlyHere('n1')).toEqual({ files: 8, bytes: null, offHub: 0 });
-  });
-
-  it('keeps the map count when the summary does not answer in time', async () => {
-    mapped(nested);
-    vi.spyOn(driveApi, 'getSafety').mockReturnValue(new Promise(() => {}));
+  const never = () => new Promise<never>(() => {});
+  const noAnswers: Array<[string, () => Promise<unknown>]> = [
+    ['fails', () => Promise.reject(new Error('500'))],
+    ['does not answer in time', never],
+    ['has no per-device counts', () => Promise.resolve({ notOnHub: { devices: [entry('n1', { files: 6 })] }, deviceOnlyFiles: 3 })],
+  ];
+  async function answered(folders: object[], answer: () => Promise<unknown>) {
+    mapped(folders);
+    vi.spyOn(driveApi, 'getSafety').mockImplementation(answer as never);
     vi.useFakeTimers();
-    const answer = readOnlyHere('n1');
+    const r = readOnlyHere('n1');
     await vi.advanceTimersByTimeAsync(ONLY_HERE_TIMEOUT_MS);
     vi.useRealTimers();
-    expect(await answer).toEqual({ files: 8, bytes: null, offHub: 0 });
+    return r;
+  }
+
+  it.each(noAnswers)('keeps the map count, the split unknown, when the summary %s', async (_why, answer) => {
+    expect(await answered(nested, answer)).toEqual({ files: 8, bytes: null, offHub: null });
+  });
+
+  it.each(noAnswers)('is «could not check», never silent, with a map of 0 when the summary %s', async (_why, answer) => {
+    expect(await answered([row('a', null, 0, 'device_only')], answer)).toBe('unknown');
+  });
+
+  it('shows the larger number when the sources disagree, and claims nothing it cannot prove', async () => {
+    mapped([row('a', null, 2, 'device_only')]);
+    summary(3);
+    expect(await readOnlyHere('n1')).toEqual({ files: 3, bytes: null, offHub: null });
+  });
+});
+
+describe('the warning text when the split is not known', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('promises no upload', async () => {
+    vi.spyOn(driveApi, 'getStorageMap').mockResolvedValue({ folders: [{ folderId: 'a', effectiveHubRule: { mode: 'device_only' }, devices: [{ nodeId: 'n1', onlyHereFiles: 5 }] }] } as never);
+    vi.spyOn(driveApi, 'getSafety').mockRejectedValue(new Error('500'));
+    useI18n().setLocale('ru');
+    let warn!: ReturnType<typeof useOnlyHereWarning>;
+    const w = mount(defineComponent({ setup() { warn = useOnlyHereWarning(() => 'n1'); return () => null; } }));
+    await flushPromises();
+    expect(warn.text()).toBe('5 файлов есть только на этом компьютере. После отключения они не попадут на сервер.');
+    w.unmount();
+    useI18n().setLocale('en');
   });
 });
 
