@@ -367,6 +367,8 @@ export function treeOrder<T extends { folderId: string | null; name: string | nu
   items: readonly T[],
 ): Array<{ item: T; depth: number }> {
   const sorted = sortFolders(items);
+  // A flat map (no folder names a parent) needs no tree: the sorted list is the order.
+  if (!sorted.some((f) => f.parentId)) return sorted.map((item) => ({ item, depth: 0 }));
   const ids = new Set<string>();
   for (const f of sorted) if (f.folderId !== null) ids.add(f.folderId);
   const children = new Map<string, T[]>();
@@ -449,12 +451,12 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
   }
   /** The nearest ancestor of a folder that has its own rule on the device, with its mode. */
   const ancestorRule = (di: DeviceIndex, folderId: string): { id: string; mode: DriveStorageMode } | null => {
-    const seen = new Set<string>([folderId]);
+    // Runs for every folder on every device at each rebuild: it must not allocate. A parent loop ends the walk
+    // after as many steps as there are parents.
     let cur = parentOf.get(folderId);
-    while (cur !== undefined && !seen.has(cur)) {
+    for (let steps = 0; cur !== undefined && cur !== folderId && steps < parentOf.size; steps += 1) {
       const m = di.ownRuleByFolderId.get(cur);
       if (m !== undefined) return { id: cur, mode: m };
-      seen.add(cur);
       cur = parentOf.get(cur);
     }
     return null;
