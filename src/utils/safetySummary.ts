@@ -164,7 +164,10 @@ export function buildSafetyNotices(safety: DriveSafety, ctx: SafetyContext): Saf
 
   const nowhere = safety.notOnHub.nowhere;
   if (nowhere.files > 0) {
-    const hasOfflineHolders = safety.notOnHub.devices.some((d) => !isHolderOnline(d, ctx));
+    const hasOfflineHolders = safety.notOnHub.devices.some(
+      // An entry listed only for files under «не на Q Hub» holds none of the missing ones.
+      (d) => (d.files > 0 || !d.offHubOnlyHereFiles) && !isHolderOnline(d, ctx),
+    );
     if (!hasOfflineHolders) {
       notices.push({
         id: 'nowhere',

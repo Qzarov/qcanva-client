@@ -7,6 +7,8 @@ export interface OnlyHere {
   files: number;
   /** Null when the count comes from the storage map, which has no byte count for «only here». */
   bytes: number | null;
+  /** How many of them are under «не на Q Hub» and will never be uploaded. */
+  offHub: number;
 }
 /** `unknown`: neither source answered in time. Nothing is claimed, and the person is told so. */
 export type OnlyHereResult = OnlyHere | 'unknown' | null;
@@ -14,20 +16,33 @@ export type OnlyHereResult = OnlyHere | 'unknown' | null;
 export const ONLY_HERE_TIMEOUT_MS = 10_000;
 
 async function fromStorageMap(nodeId: string): Promise<OnlyHere | null> {
-  const map = await driveApi.getStorageMap();
+  const rows = (await driveApi.getStorageMap()).folders ?? [];
+  const here = (f: (typeof rows)[number]) =>
+    (f.devices ?? []).reduce((n, d) => n + (d.nodeId === nodeId ? (d.onlyHereFiles ?? 0) : 0), 0);
+  // With hub rules the nested folders are rows too, and every row counts its whole subtree.
+  const nested = new Map<string, number>();
+  for (const f of rows) if (f.parentId) nested.set(f.parentId, (nested.get(f.parentId) ?? 0) + here(f));
   let files = 0;
-  for (const f of map.folders ?? []) {
-    for (const d of f.devices ?? []) if (d.nodeId === nodeId) files += d.onlyHereFiles ?? 0;
+  let offHub = 0;
+  for (const f of rows) {
+    if (!f.parentId) files += here(f);
+    if (f.effectiveHubRule?.mode === 'device_only') offHub += here(f) - ((f.folderId && nested.get(f.folderId)) || 0);
   }
-  return files > 0 ? { files, bytes: null } : null;
+  return files > 0 ? { files, bytes: null, offHub: Math.max(0, Math.min(files, offHub)) } : null;
 }
 
 async function fromSafety(nodeId: string): Promise<OnlyHere | null> {
   const safety = await driveApi.getSafety();
-  const entry = safety.notOnHub.devices.find((d) => d.nodeId === nodeId && d.files > 0);
-  // Files kept off Q Hub are not in this list, which counts only by device: «nothing here» cannot be said.
-  if (!entry && safety.deviceOnlyFiles) throw new Error('files kept off Q Hub are not listed by device');
-  return entry ? { files: entry.files, bytes: entry.bytes } : null;
+  const devices = safety.notOnHub.devices;
+  const entry = devices.find((d) => d.nodeId === nodeId);
+  const offHub = entry?.offHubOnlyHereFiles ?? 0;
+  const files = (entry?.files ?? 0) + offHub;
+  if (files > 0) return { files, bytes: entry!.bytes + (entry!.offHubOnlyHereBytes ?? 0), offHub };
+  // An older hub keeps such files out of this list and does not count them by device: nothing is known.
+  if (safety.deviceOnlyFiles && !devices.some((d) => d.offHubOnlyHereFiles !== undefined)) {
+    throw new Error('files kept off Q Hub are not listed by device');
+  }
+  return null;
 }
 
 async function lookup(nodeId: string): Promise<OnlyHereResult> {
@@ -91,7 +106,10 @@ export function useOnlyHereWarning(nodeId: () => string | null): {
       const o = onlyHere.value;
       if (!o) return '';
       const what = o.bytes === null ? formatFiles(o.files, locale.value, t) : formatFilesAndSize(o.files, o.bytes, locale.value, t);
-      return t('dskDisconnectOnlyHere').replace('{files}', what);
+      // Waiting for the upload is no advice for files that are never uploaded.
+      if (o.offHub >= o.files) return t('dskDisconnectOnlyOff').replace('{files}', what);
+      const text = t('dskDisconnectOnlyHere').replace('{files}', what);
+      return o.offHub ? `${text} ${t('dskDisconnectSomeOff').replace('{files}', formatFiles(o.offHub, locale.value, t))}` : text;
     },
   };
 }

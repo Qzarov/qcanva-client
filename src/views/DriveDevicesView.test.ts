@@ -789,6 +789,21 @@ describe('DriveDevicesView.vue (Q Control, read-only)', () => {
       expect(other.get('[data-remove-confirm]').text()).toBe('Всё равно удалить');
     });
 
+    it.each([[0, '3 files (10 B)'], [12, '15 files (2 KB)']])(
+      'counts files under «не на Q Hub» that exist nowhere else (%i ordinary)',
+      async (files, what) => {
+        const summary = only('dev-2');
+        Object.assign(summary.notOnHub.devices[0]!, { files, bytes: files ? 2048 : 0, offHubOnlyHereFiles: 3, offHubOnlyHereBytes: 10 });
+        vi.mocked(driveApi.getSafety).mockResolvedValue(summary);
+        const wrapper = mountView(true);
+        await flushPromises();
+        await openDialog(wrapper, 'dev-2');
+        expect(wrapper.get('[data-remove-only-here]').text()).toBe(
+          `Only this device has ${what}. After removal they will not reach the server.`,
+        );
+      },
+    );
+
     it('does not warn when the files that exist only elsewhere belong to another device', async () => {
       vi.mocked(driveApi.getSafety).mockResolvedValue(only('dev-1'));
       const wrapper = mountView(true);

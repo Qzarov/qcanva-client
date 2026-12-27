@@ -215,7 +215,11 @@ export type DriveSafetyCount = HubResponse<'/api/drive/safety', 'get'>['onHub'];
 export type DriveSafetyDevice = Refine<
   ItemOf<HubResponse<'/api/drive/safety', 'get'>['notOnHub']['devices']>,
   { kind: DriveDeviceKind | string }
->;
+> & {
+  /** Files under «не на Q Hub» that exist nowhere else; not part of `files`. An entry may be listed only for them. */
+  offHubOnlyHereFiles?: number; // расходится со схемой хаба: поля ещё нет в openapi, старые хабы не присылают
+  offHubOnlyHereBytes?: number; // расходится со схемой хаба: поля ещё нет в openapi, старые хабы не присылают
+};
 
 /**
  * "Are my files safe?" (GET /drive/safety, needs the hub with the safety summary).

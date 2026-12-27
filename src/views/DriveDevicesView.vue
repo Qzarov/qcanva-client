@@ -582,8 +582,10 @@ function askRemove(device: DriveDevice) {
 /** Files that exist only on this device, from the safety summary the page already has. */
 const removingOnlyHere = computed(() => {
   const id = removing.value?.id;
-  const entry = id ? safety.value?.notOnHub.devices.find((d) => d.nodeId === id && d.files > 0) : null;
-  return entry ? { files: entry.files, bytes: entry.bytes } : null;
+  const entry = id ? safety.value?.notOnHub.devices.find((d) => d.nodeId === id) : null;
+  if (!entry) return null;
+  const files = entry.files + (entry.offHubOnlyHereFiles ?? 0);
+  return files > 0 ? { files, bytes: entry.bytes + (entry.offHubOnlyHereBytes ?? 0) } : null;
 });
 
 function closeRemove(afterRemoval = false) {

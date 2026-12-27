@@ -471,3 +471,21 @@ describe('files the person chose not to keep on Q Hub', () => {
     expect(all(buildSafetyNotices(safety(), ctx([], 'ru')))).not.toContain('не на Q Hub');
   });
 });
+
+describe('buildSafetyNotices: a device listed only for files under «не на Q Hub»', () => {
+  const offOnly = { nodeId: 'd2', name: 'Offline laptop', kind: 'pc', lastSeenAt: ago(3 * HOUR), files: 0, bytes: 0, offHubOnlyHereFiles: 4, offHubOnlyHereBytes: 4 * MB };
+  const holder = { nodeId: 'd1', name: 'Work PC', kind: 'pc', lastSeenAt: ago(5_000), files: 2, bytes: 2 * MB, offHubOnlyHereFiles: 7, offHubOnlyHereBytes: 7 * MB };
+
+  it('is not named in the lines or the hint, and their files are not promised an upload', () => {
+    const s = safety({ notOnHub: { files: 2, bytes: 2 * MB, devices: [offOnly, holder], nowhere: { files: 0, bytes: 0 } } });
+    const [n] = buildSafetyNotices(s, ctx([device({ id: 'd1', name: 'Work PC' })], 'ru'));
+    expect(n!.lines).toHaveLength(1);
+    expect(n!.lines[0]).toContain('Work PC: 2 файла (2 MB)');
+    expect(JSON.stringify(n)).not.toContain('Offline laptop');
+  });
+
+  it('does not make lost files look recoverable by being offline', () => {
+    const s = safety({ notOnHub: { files: 1, bytes: MB, devices: [offOnly], nowhere: { files: 1, bytes: MB } } });
+    expect(buildSafetyNotices(s, ctx([], 'ru'))[0]).toMatchObject({ id: 'nowhere', isLost: true });
+  });
+});
