@@ -9,6 +9,7 @@ import { driveApi } from '../api/drive';
 import { spacesApi, type SpaceDetails, type SpaceFeedItem, type SpaceRole } from '../api/spaces';
 import { currentAppDialog } from '../composables/appDialog';
 import { resetSpaces } from '../composables/useSpaces';
+import { notifyIncomingMutated } from '../notifications/useNotifications';
 
 const push = vi.fn();
 const replace = vi.fn();
@@ -262,6 +263,17 @@ describe('DashboardView Spaces multi-selection and bulk move', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetSpaces();
+  });
+
+  it('takes a Space out of the sidebar once access to it is gone, and shows a newly accepted one', async () => {
+    const wrapper = await openSpace('viewer');
+    vi.mocked(spacesApi.list).mockResolvedValue({
+      spaces: [{ id: 'space-2', name: 'New one', role: 'viewer', ownerId: 'user-9', memberCount: 1, sourceCount: 0, updatedAt: '2026-11-08T10:00:00Z' }],
+    });
+    notifyIncomingMutated();
+    await flushPromises();
+    expect(wrapper.find('[data-shared-space="space-1"]').exists()).toBe(false);
+    expect(wrapper.find('[data-shared-space="space-2"]').exists()).toBe(true);
   });
 
   it('supports Ctrl-click, Shift-range, Select all, and Escape inside a Space with single Headroom header and (N ✕) chip', async () => {

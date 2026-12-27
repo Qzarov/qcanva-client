@@ -479,6 +479,7 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { onAccessChanged } from '../../notifications/useNotifications';
 import { ArrowDownAZ, CalendarDays, ChevronRight, Cloud, Folder, HardDrive, Image as ImageIcon, Plus, Shapes, UserPlus, UserRound, Users, Video, X } from '@lucide/vue';
 import { textDocuments } from '../../api/client';
 import { spacesApi, type SpaceDetails, type SpaceFeedItem, type SpaceFeedType, type SpaceSource } from '../../api/spaces';
@@ -1766,13 +1767,35 @@ async function load(quiet = false) {
     if (current !== loadId) return;
     reloading.value = false;
     if (quiet) return;
-    if ((err as { status?: number })?.status === 404) {
-      emit('gone');
-      return;
-    }
+    if (isGone(err)) return lostAccess();
     error.value = errorText(err, t('spaceLoadFailed'));
   }
 }
+
+const isGone = (err: unknown) => (err as { status?: number })?.status === 404;
+/** Set once the person leaves on their own, the Space or just the page: losing it is no news to them. */
+let leaving = false;
+function lostAccess() {
+  emit('feedback', 'error', t('spaceAccessClosed'));
+  emit('gone');
+}
+/** Taken out of the Space while it is on screen. */
+async function recheckAccess() {
+  const id = props.spaceId;
+  try {
+    const details = await spacesApi.get(id);
+    if (id === props.spaceId && !leaving) space.value = details;
+  } catch (err) {
+    if (id === props.spaceId && !leaving && isGone(err)) lostAccess();
+  }
+}
+let stopAccess: (() => void) | null = null;
+onMounted(() => { stopAccess = onAccessChanged(() => { if (!leaving) void recheckAccess(); }); });
+onBeforeUnmount(() => {
+  leaving = true;
+  stopAccess?.();
+});
+
 const reload = async () => {
   treeRevision.value += 1;
   if (inQspaceFolder.value && props.activeFolderId) {
@@ -2956,11 +2979,13 @@ async function removeSpace() {
     danger: true,
   });
   if (!confirmed) return;
+  leaving = true;
   try {
     await spacesApi.remove(props.spaceId);
     await loadSpaces(true);
     emit('gone');
   } catch (err) {
+    leaving = false;
     emit('feedback', 'error', errorText(err, t('spaceActionFailed')));
   }
 }
@@ -2974,11 +2999,13 @@ async function leave() {
     danger: true,
   });
   if (!confirmed) return;
+  leaving = true;
   try {
     await spacesApi.removeMember(props.spaceId, props.meId);
     await loadSpaces(true);
     emit('gone');
   } catch (err) {
+    leaving = false;
     emit('feedback', 'error', errorText(err, t('spaceActionFailed')));
   }
 }

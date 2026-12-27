@@ -1689,6 +1689,7 @@ import {
   toFolderResourceType,
 } from '../dashboard/space-selection';
 import { useSpaces } from '../composables/useSpaces';
+import { onIncomingMutated } from '../notifications/useNotifications';
 import {
   downloadYandexLink,
   fetchYandexContent,
@@ -8978,6 +8979,13 @@ export default defineComponent({
         void spacesOverviewRef.value?.reload?.();
       }
     };
+
+    // An invitation answered or access taken away, here or in another tab: the lists of Spaces follow.
+    onBeforeUnmount(onIncomingMutated(() => {
+      void loadSpaces(true);
+      void refreshAlbumMemberships();
+      if (activeSection.value.kind === 'spaces') void spacesOverviewRef.value?.reload?.();
+    }));
 
     const onUnifiedShareSavedAsAlbum = (updatedSpace: SpaceDetails) => {
       if (unifiedShare.value?.tempBundleId === updatedSpace.id) {
