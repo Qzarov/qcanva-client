@@ -29,6 +29,12 @@ vi.mock('../../composables/useSpaces', () => ({
   useSpaces: () => ({ spaces: { value: [] }, loaded: { value: true }, load: vi.fn().mockResolvedValue([]) }),
 }));
 
+const access = vi.hoisted(() => ({ listeners: new Set<() => void>() }));
+vi.mock('../../notifications/useNotifications', () => ({
+  onAccessChanged: (cb: () => void) => { access.listeners.add(cb); return () => access.listeners.delete(cb); },
+}));
+const accessChanged = () => [...access.listeners].forEach((cb) => cb());
+
 enableAutoUnmount(afterEach);
 
 const me = { id: 'u1', name: 'Me' };
@@ -76,6 +82,45 @@ describe('DashboardSpace feed', () => {
     localStorage.clear();
     resetSpaceFeedViewState();
     tree.spaceChildren.mockResolvedValue([]);
+  });
+
+  it('leaves the Space with a word when access is taken away, on opening and on an open page', async () => {
+    setup();
+    const w = await mountSpace();
+    accessChanged();
+    await flushPromises();
+    expect(w.emitted('gone')).toBeUndefined();
+    vi.mocked(spacesApi.get).mockRejectedValue(Object.assign(new Error('Not found'), { status: 404 }));
+    accessChanged();
+    await flushPromises();
+    expect(w.emitted('gone')).toHaveLength(1);
+    expect(last(w, 'feedback')).toEqual(['error', 'Этот Space закрыт для вас или удалён']);
+
+    const opened = await mountSpace();
+    expect(opened.emitted('gone')).toHaveLength(1);
+    expect(last(opened, 'feedback')).toEqual(['error', 'Этот Space закрыт для вас или удалён']);
+  });
+
+  it('says nothing about a Space the person has already left for another screen', async () => {
+    setup();
+    const w = await mountSpace();
+    let refuse!: (err: unknown) => void;
+    vi.mocked(spacesApi.get).mockReturnValue(new Promise((_, reject) => { refuse = reject; }));
+    accessChanged();
+    w.unmount();
+    refuse(Object.assign(new Error('Not found'), { status: 404 }));
+    await flushPromises();
+    expect(w.emitted('gone')).toBeUndefined();
+  });
+
+  it('keeps the open page when the check itself fails', async () => {
+    setup();
+    const w = await mountSpace();
+    vi.mocked(spacesApi.get).mockRejectedValue(new Error('Failed to fetch'));
+    accessChanged();
+    await flushPromises();
+    expect(w.emitted('gone')).toBeUndefined();
+    expect(w.emitted('feedback')).toBeUndefined();
   });
 
   it('keeps folder tiles on top and lists every object, attached folders included', async () => {
