@@ -7,7 +7,7 @@ import { downloadLine } from '../../storage-control/downloadSource';
 import { quotaTotalText, quotaUsedText } from '../../storage-control/quotaText';
 import { formatBytes } from '../../utils/deviceStatus';
 
-const props = defineProps<{ place: StoragePlace; quota: StorageQuota | null; /** For the name of the device it downloads from. */ places?: StoragePlace[] }>();
+const props = defineProps<{ place: StoragePlace; quota: StorageQuota | null; /** For the name of the device it downloads from. */ places?: StoragePlace[]; /** A folder has its own switch on the hub. */ hubRules?: boolean }>();
 const { t, locale } = useI18n();
 const download = computed(() => downloadLine(props.place, props.places ?? [props.place], t, locale.value));
 
@@ -29,7 +29,7 @@ const syncing = computed(() => (props.place.progress?.totalBytes ?? 0) > (props.
     </p>
     <p v-if="download" class="dp-l muted" data-dp-download>{{ download }}</p>
     <p v-if="syncing" class="dp-l" data-dp-syncing>{{ t('qcDevSyncing') }}</p>
-    <p v-if="isHub" class="dp-f" data-dp-hub-note>{{ t('qcPopHubReadonly') }}</p>
+    <p v-if="isHub" class="dp-f" data-dp-hub-note>{{ t(hubRules ? 'qcPopHubPerFolder' : 'qcPopHubReadonly') }}</p>
   </div>
 </template>
 

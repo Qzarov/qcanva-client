@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue';
 import UiModal from '../ui/UiModal.vue';
 import { useI18n } from '../../composables/useI18n';
 import type { DriveHubRulePreview } from '../../api/drive';
-import { formatBytes } from '../../utils/deviceStatus';
+import { formatBytes, formatFiles } from '../../utils/deviceStatus';
 
 /** The second step of the switch: names the folder and the sizes, then asks. Cancel has the focus. */
 const props = defineProps<{
@@ -18,15 +18,20 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ cancel: []; go: [] }>();
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const cancelBtn = ref<HTMLButtonElement | null>(null);
 const off = computed(() => props.mode === 'device_only');
 const title = computed(() => t(off.value ? 'qcHubConfirmOffTitle' : 'qcHubConfirmKeepTitle'));
+const offKey = computed(() => {
+  const p = props.preview;
+  if (!p || p.readyBytes > 0) return 'qcHubConfirmOff';
+  return p.waitingFiles > 0 ? 'qcHubConfirmOffLater' : 'qcHubConfirmOffNothing';
+});
 const text = computed(() => (off.value
-  ? t('qcHubConfirmOff').replace('{row}', props.folder).replace('{size}', formatBytes(props.preview?.readyBytes ?? 0))
+  ? t(offKey.value).replace('{row}', props.folder).replace('{size}', formatBytes(props.preview?.readyBytes ?? 0))
   : t('qcHubConfirmKeep').replace('{row}', props.folder).replace('{size}', formatBytes(props.bytes))));
 const waiting = computed(() => (off.value && props.preview && props.preview.waitingFiles > 0
-  ? t('qcHubConfirmWaiting').replace('{n}', String(props.preview.waitingFiles))
+  ? t('qcHubConfirmWaiting').replace('{n}', formatFiles(props.preview.waitingFiles, locale.value, t))
   : ''));
 
 onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.value?.focus()); });

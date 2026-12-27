@@ -17,6 +17,8 @@ export function downloadLine(
   t: Translate,
   locale: string,
   now: number = Date.now(),
+  /** For a hexagon of the hive: an arrow for the word, a shorter name of the source device. */
+  short = false,
 ): string | null {
   if (place.kind === 'hub' || !place.online) return null;
   const reportedAt = Date.parse(place.device?.syncStatusAt ?? '');
@@ -28,21 +30,22 @@ export function downloadLine(
   let source: string | null = null;
   if (d.fromPeers > 0 && d.sourceNodeId) {
     const from = places.find((p) => p.id === d.sourceNodeId);
-    source = from ? t('qcDownloadFromDevice').replace('{name}', from.name) : t('qcDownloadFromOther');
+    source = from ? t(short ? 'qcDownloadFromDeviceShort' : 'qcDownloadFromDevice').replace('{name}', from.name) : t('qcDownloadFromOther');
   } else if (d.fromHub > 0 && !(d.fromPeers > 0)) {
     source = t('qcDownloadFromHub');
   } else if (d.fromPeers > 0 && !(d.fromHub > 0)) {
     source = t('qcDownloadFromOther');
   }
   // Both the hub and devices with no main one, or nothing chosen yet: no source is named.
-  return [t('qcDownloading'), formatFiles(d.activeFiles, locale, t), source].filter(Boolean).join(' · ');
+  const rest = [formatFiles(d.activeFiles, locale, t), source].filter(Boolean).join(' · ');
+  return short ? `↓ ${rest}` : `${t('qcDownloading')} · ${rest}`;
 }
 
 /** `downloadLine` of every place that has one, by place id. */
-export function downloadLines(places: readonly StoragePlace[], t: Translate, locale: string): Record<string, string> {
+export function downloadLines(places: readonly StoragePlace[], t: Translate, locale: string, short = false): Record<string, string> {
   const out: Record<string, string> = {};
   for (const p of places) {
-    const line = downloadLine(p, places, t, locale);
+    const line = downloadLine(p, places, t, locale, Date.now(), short);
     if (line) out[p.id] = line;
   }
   return out;

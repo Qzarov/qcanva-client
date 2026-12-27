@@ -68,9 +68,13 @@ function go() {
   emit('apply', { mode: mode.value, allowSingleCopy: draftOff.value && single.value });
 }
 
-const previewText = computed(() => (draftOff.value && props.preview
-  ? t('qcHubOffPreview').replace('{size}', formatBytes(props.preview.readyBytes)).replace('{n}', String(props.preview.waitingFiles))
-  : ''));
+const previewText = computed(() => {
+  const p = props.preview;
+  if (!draftOff.value || !p) return '';
+  // «0 B will be freed» reads as «nothing will happen».
+  const key: MessageKey = p.readyBytes > 0 ? 'qcHubOffPreview' : p.waitingFiles > 0 ? 'qcHubOffPreviewWaiting' : 'qcHubOffPreviewNone';
+  return t(key).replace('{size}', formatBytes(p.readyBytes)).replace('{n}', String(p.waitingFiles));
+});
 const exemptText = computed(() => (draftOff.value && props.preview && props.preview.exemptFiles > 0
   ? t('qcHubExempt').replace('{n}', String(props.preview.exemptFiles)) : ''));
 const belowText = computed(() => (currentOff.value && (props.row.belowRequiredFiles ?? 0) > 0
@@ -82,6 +86,7 @@ const oldTexts = computed(() => (props.oldDevices ?? []).map((name) => t('qcHubO
 
 <template>
   <div class="hrs" data-hub-rule>
+    <h3 class="fld" data-hub-folder>{{ folderName }}</h3>
     <button
       type="button"
       class="sw"
@@ -135,6 +140,7 @@ const oldTexts = computed(() => (props.oldDevices ?? []).map((name) => t('qcHubO
 
 <style scoped>
 .hrs { display: flex; flex-direction: column; gap: 8px; padding: 12px; min-width: 280px; max-width: 360px; }
+.fld { margin: 0; padding: 0 6px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .sw { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 6px; border: 0; border-radius: var(--radius-sm, 8px); background: none; color: var(--ui-text); font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
 .sw:disabled { opacity: 0.6; cursor: wait; }
 .track { position: relative; flex: none; width: 38px; height: 22px; border-radius: 11px; border: 1px solid var(--ui-border); background: var(--ui-glass-btn-bg, var(--ui-surface-subtle)); transition: background 160ms ease; }

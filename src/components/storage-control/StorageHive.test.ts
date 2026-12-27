@@ -477,7 +477,7 @@ describe('download source', () => {
   it('is one line in the cell of the downloading device and nowhere else', () => {
     useI18n().setLocale('ru');
     const w = mountHive({ places: [...places, downloading(2, 2)] });
-    expect(w.get('[data-hive-cell="pc2"] [data-cell-download]').text()).toBe('Скачивается · 2 файла · с Q Hub');
+    expect(w.get('[data-hive-cell="pc2"] [data-cell-download] .sr').text()).toBe('Скачивается · 2 файла · с Q Hub');
     expect(w.findAll('[data-cell-download]')).toHaveLength(1);
   });
 });

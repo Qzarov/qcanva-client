@@ -27,6 +27,7 @@ import { devicesWithoutProof, hubRuleErrorKey } from '../../storage-control/hubR
 import StorageHive from './StorageHive.vue';
 import StorageTable from './StorageTable.vue';
 import { dropRejectionText } from './labels';
+import type { Move } from '../../storage-control/useMoves';
 import { hiveMode } from '../../storage-control/hiveLayout';
 import type { DropVerdict } from '../../storage-control/dropRules';
 import ThisComputerPanel from './ThisComputerPanel.vue';
@@ -95,6 +96,24 @@ function place(trigger: HTMLElement | null) {
   const below = r.bottom + 6 + 320 < window.innerHeight;
   popStyle.value = below ? { left: `${left}px`, top: `${r.bottom + 6}px` } : { left: `${left}px`, bottom: `${window.innerHeight - r.top + 6}px` };
 }
+/** A popover grows (a switch turned on, a preview arrived): it is moved so that its last button stays in the window. */
+function fit() {
+  const el = popEl.value;
+  const h = el?.offsetHeight ?? 0;
+  const { left, top, bottom } = popStyle.value;
+  if (!el || !h || !left) return;
+  const at = top !== undefined ? parseFloat(top) : window.innerHeight - parseFloat(bottom ?? '0') - h;
+  if (at >= 12 && at + h <= window.innerHeight - 12) return;
+  popStyle.value = { left, top: `${Math.max(12, window.innerHeight - 12 - h)}px`, maxHeight: `${window.innerHeight - 24}px` };
+}
+let popSize: ResizeObserver | null = null;
+function watchPopSize() {
+  popSize?.disconnect();
+  popSize = null;
+  if (typeof ResizeObserver === 'undefined' || !popEl.value) return;
+  popSize = new ResizeObserver(() => fit());
+  popSize.observe(popEl.value);
+}
 async function openPop(next: Pop) {
   if (pop.value && JSON.stringify(pop.value) === JSON.stringify(next)) { closePop(true); return; }
   previewBytes.value = 0;
@@ -102,10 +121,14 @@ async function openPop(next: Pop) {
   pop.value = next;
   await nextTick();
   place(triggerFor(next));
+  await nextTick();
+  fit();
+  watchPopSize();
 }
 function closePop(restoreFocus: boolean) {
   const prev = pop.value;
   pop.value = null;
+  popSize?.disconnect();
   previewBytes.value = 0;
   resetHub();
   if (restoreFocus && prev) void nextTick(() => triggerFor(prev)?.focus());
@@ -220,7 +243,10 @@ function canMoveFrom(row: StorageRow | null, placeId: string): boolean {
 interface MoveDraft { rowId: string; fromId: string; busy: boolean; error: string | null }
 const moveDraft = ref<MoveDraft | null>(null);
 const moveRow = computed(() => sc.rows.value.find((r) => r.id === moveDraft.value?.rowId) ?? null);
-const placeName = (id: string): string => sc.places.value.find((p) => p.id === id)?.name ?? t('qcMoveUnknownDevice');
+/** A signed-out device is not a place but is still listed; one that is in no list was removed. */
+const placeName = (id: string): string => sc.places.value.find((p) => p.id === id)?.name
+  ?? sc.deviceName?.(id)
+  ?? t(sc.loading.value ? 'qcMoveUnknownDevice' : 'qcMoveRemovedDevice');
 const moveTargets = computed(() => sc.places.value
   .filter((p) => p.id !== moveDraft.value?.fromId && (p.id !== HUB_PLACE_ID || hubRulesOn.value))
   .map((p) => ({
@@ -273,7 +299,8 @@ async function onMoveGo(p: { to: string; allowSingleCopy: boolean }) {
   d.busy = true;
   d.error = null;
   try {
-    await moves.start({ folderId: folderIdOf(row), from: movePlace(d.fromId), to: movePlace(p.to), ...(p.allowSingleCopy ? { allowSingleCopy: true } : {}) });
+    const started = await moves.start({ folderId: folderIdOf(row), from: movePlace(d.fromId), to: movePlace(p.to), ...(p.allowSingleCopy ? { allowSingleCopy: true } : {}) });
+    acted.add(started.id);
     if (moveDraft.value === d) leaveMove(d);
     void sc.refresh();
   } catch (err) {
@@ -305,6 +332,26 @@ const moveCards = computed(() => [...moves.active.value, ...moves.finished.value
   from: placeName(movePlaceId(move.from)),
   to: placeName(movePlaceId(move.to)),
 })));
+/* The cards must not push the map away: ended moves and quiet ones beyond three are behind a button. */
+const QUIET_CARDS = 3;
+const showAllMoves = ref(false);
+/** Moves the person has started or cancelled on this screen: their outcome stays in sight. */
+const acted = reactive(new Set<string>());
+/** Waits for the person or has failed: never folded away. */
+const needsPerson = (m: Move) => m.state === 'failed' || !!m.blockedBy || (m.stuckFiles ?? 0) > 0 || (m.lostFiles ?? 0) > 0;
+const cardGroups = computed(() => {
+  const front: typeof moveCards.value = [];
+  const folded: typeof moveCards.value = [];
+  let quiet = 0;
+  for (const c of moveCards.value) {
+    const m = c.move;
+    const over = m.state === 'done' || m.state === 'cancelled';
+    const keep = acted.has(m.id) || needsPerson(m) || (!over && (quiet += 1) <= QUIET_CARDS);
+    (keep ? front : folded).push(c);
+  }
+  return { front, folded };
+});
+const cardsShown = computed(() => (showAllMoves.value ? [...cardGroups.value.front, ...cardGroups.value.folded] : cardGroups.value.front));
 /** Moves whose cancel is on its way: one does not hold back another. */
 const cancelling = reactive(new Set<string>());
 /** The move and the text of a cancel that got no answer. */
@@ -318,6 +365,7 @@ watch(moves.finished, () => {
 async function onMoveCancel(id: string) {
   if (cancelling.has(id)) return;
   cancelling.add(id);
+  acted.add(id);
   try {
     await moves.cancel(id);
     focusAfterCard(id);
@@ -642,7 +690,9 @@ function droppedText(q: { rowId: string; placeId: string }): string {
 }
 function onReject(p: { rowId: string; placeId: string; verdict: Extract<DropVerdict, { ok: false }> }) {
   const row = sc.rows.value.find((r) => r.id === p.rowId);
-  say(dropRejectionText(p.verdict, row ? rowTitle(row) : '', t));
+  // With the switch, «cannot be changed from here» would be untrue: only dragging does not change it.
+  if (p.verdict.why === 'read_only' && hubRulesOn.value) say(t('qcDropReadOnlyRules'));
+  else say(dropRejectionText(p.verdict, row ? rowTitle(row) : '', t));
 }
 const freeBytes = computed(() => node.disk.value?.free ?? null);
 onMounted(() => { updateNarrow(); window.addEventListener('resize', updateNarrow); });
@@ -666,7 +716,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
       <p v-if="message" class="msg" role="status" data-sc-message>{{ message }}</p>
 
       <MoveProgress
-        v-for="c in moveCards"
+        v-for="c in cardsShown"
         :key="c.move.id"
         :move="c.move"
         :folder="c.folder"
@@ -677,6 +727,14 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
         @cancel="onMoveCancel(c.move.id)"
         @dismiss="onMoveDismiss(c.move.id)"
       />
+      <button
+        v-if="cardGroups.folded.length"
+        type="button"
+        class="btn moves-more"
+        :aria-expanded="showAllMoves"
+        data-moves-more
+        @click="showAllMoves = !showAllMoves"
+      >{{ showAllMoves ? t('qcMovesLess') : t('qcMovesMore').replace('{n}', String(cardGroups.folded.length)) }}</button>
 
       <div v-if="sc.loading.value && !sc.rows.value.length" class="state" data-sc-loading>{{ t('qcMapLoading') }}</div>
       <div v-else-if="sc.error.value && !sc.rows.value.length" class="state err" data-sc-error>
@@ -737,7 +795,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
       data-sc-popover
       :style="popStyle"
     >
-      <DevicePopover v-if="pop.kind === 'device'" :place="popPlace" :places="sc.places.value" :quota="sc.quota.value" />
+      <DevicePopover v-if="pop.kind === 'device'" :hub-rules="hubRulesOn" :place="popPlace" :places="sc.places.value" :quota="sc.quota.value" />
       <template v-else-if="hubSwitchRow">
       <HubRuleSwitch
         :row="hubSwitchRow"
@@ -827,6 +885,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
 .seg button:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
 .msg { margin: 0; font-size: 13.5px; color: var(--ui-danger-foreground); }
 .mv-row { display: flex; padding: 0 12px 12px; }
+.moves-more { align-self: flex-start; }
 .state { padding: 20px; text-align: center; color: var(--ui-text-muted); font-size: 14px; }
 .state.err { color: var(--ui-danger-foreground); }
 .btn { min-height: 40px; padding: 8px 14px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--ui-border); background: var(--ui-surface-subtle); color: var(--ui-text); font: inherit; font-size: 14px; cursor: pointer; }

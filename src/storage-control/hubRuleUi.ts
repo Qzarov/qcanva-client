@@ -27,5 +27,6 @@ export function hubRuleErrorKey(err: unknown): MessageKey {
 export function devicesWithoutProof(places: readonly StoragePlace[]): string[] {
   const devices = places.filter((p) => p.id !== HUB_PLACE_ID && p.kind !== 'hub');
   if (!devices.some((p) => p.device?.capabilities?.hubProof === true)) return [];
-  return devices.filter((p) => p.device?.capabilities?.hubProof !== true).map((p) => p.name);
+  // A device that has never connected has reported nothing yet: it is not called old.
+  return devices.filter((p) => p.device?.capabilities?.hubProof !== true && p.device?.lastSeenAt !== null).map((p) => p.name);
 }

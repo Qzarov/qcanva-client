@@ -130,6 +130,8 @@ export interface UseStorageControlReturn {
   features?: ComputedRef<HubFeatures>;
   /** The hub left the deeper folders out of the map. */
   foldersTruncated?: ComputedRef<boolean>;
+  /** The name of a listed device that is not a place (signed out); undefined when it is in no list. */
+  deviceName?: (id: string) => string | undefined;
 }
 
 interface PendingModeEntry {
@@ -966,6 +968,7 @@ function createStorageControlRuntime() {
       setMode,
       refresh: () => runFullRefresh(false),
       features: computed(() => hubFeatures(storageMapRef.value)),
+      deviceName: (id: string) => devicesRef.value.find((d) => d.id === id)?.name,
       foldersTruncated: computed(() => storageMapRef.value?.foldersTruncated === true),
     } satisfies UseStorageControlReturn,
     start,

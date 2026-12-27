@@ -395,6 +395,8 @@ describe('«Перенести…»: progress from the hub', () => {
         [undefined, 'Проверьте папку', 'не тронут'],
       ] as const) {
         const w = await withMove({ state, releaseStarted, error: state === 'failed' ? { code: 'target_lost' } : null });
+        // An ended move that needs nothing is behind «Ещё».
+        if (state === 'cancelled') await w.get('[data-moves-more]').trigger('click');
         const text = w.get('[data-move-progress="m1"]').text();
         expect(text).toContain(has);
         expect(text).not.toContain(hasNot);
@@ -416,6 +418,7 @@ describe('«Перенести…»: progress from the hub', () => {
     sc.refresh.mockClear();
     const w = await withMove({ state: 'done' });
     expect(sc.refresh).toHaveBeenCalledTimes(1);
+    await w.get('[data-moves-more]').trigger('click');
     await w.get('[data-move-dismiss]').trigger('click');
     expect(w.find('[data-move-progress="m1"]').exists()).toBe(false);
     const again = await mountSc();

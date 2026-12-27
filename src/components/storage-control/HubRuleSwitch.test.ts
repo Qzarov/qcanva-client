@@ -100,7 +100,7 @@ describe('HubRuleSwitch', () => {
     const dlg = w.find('[data-hub-confirm]');
     expect(dlg.exists()).toBe(true);
     expect(dlg.text()).toContain('Documents');
-    expect(dlg.text()).toContain('Ещё 3 файлов');
+    expect(dlg.text()).toContain('на Q Hub ещё останется: 3 файла');
     await w.find('[data-hub-confirm-go]').trigger('click');
     expect(w.emitted('apply')).toEqual([[{ mode: 'device_only', allowSingleCopy: false }]]);
   });
@@ -294,5 +294,52 @@ describe('StorageControl with the hub rule switch', () => {
     await w.find('[data-cell-btn="folder:docs|hub"]').trigger('click');
     expect(w.findAll('[data-hub-old-device]').map((e) => e.text())).toEqual(['Laptop: служба устарела и не сможет подтвердить копию — обновите']);
     expect(w.find('[data-hub-below]').exists()).toBe(true);
+  });
+});
+
+describe('HubRuleSwitch: which folder', () => {
+  it('names the folder above the switch', () => {
+    useI18n().setLocale('ru');
+    const w = mount(HubRuleSwitch, {
+      props: { row: { id: 'folder:d', kind: 'folder', name: 'Документы', ownerName: null, files: 1, bytes: 1, unsafe: false, places: {} }, rule: null, preview: null },
+    });
+    expect(w.get('[data-hub-folder]').text()).toBe('Документы');
+  });
+});
+
+describe('HubRuleSwitch: numbers in words', () => {
+  const mountWith = (preview: DriveHubRulePreview) => {
+    useI18n().setLocale('ru');
+    const w = mount(HubRuleSwitch, { props: { row: row(), rule: null, preview: null }, global: { stubs } });
+    return w.get('[data-hub-switch]').trigger('click').then(async () => { await w.setProps({ preview }); return w; });
+  };
+
+  it.each<[number, string]>([
+    [3, 'Сразу на Q Hub ничего не освободится: копии удалятся, когда устройства подтвердят свои. Ждёт копий: 3'],
+    [0, 'На Q Hub пока освобождать нечего'],
+  ])('never says «освободится 0 B» (waiting %i)', async (waitingFiles, text) => {
+    const w = await mountWith({ ...PREVIEW, readyFiles: 0, readyBytes: 0, waitingFiles });
+    expect(w.get('[data-hub-preview]').text()).toBe(text);
+    await w.get('[data-hub-apply]').trigger('click');
+    const question = w.get('[data-hub-confirm-text]').text();
+    expect(question).not.toContain('0 B');
+    expect(question).toContain('«Documents»');
+  });
+
+  it('the count of files still waiting needs no plural agreement', async () => {
+    const w = await mountWith({ ...PREVIEW, waitingFiles: 1 });
+    await w.get('[data-hub-apply]').trigger('click');
+    expect(w.get('[data-hub-confirm-waiting]').text()).toBe('Пока устройства не подтвердят копии, на Q Hub ещё останется: 1 файл.');
+  });
+});
+
+describe('a device that never connected', () => {
+  it('is not called outdated', () => {
+    const places = [
+      sp('a', 'New', { device: { capabilities: { hubProof: true }, lastSeenAt: '2026-12-27' } as never }),
+      sp('b', 'Never', { device: { lastSeenAt: null } as never }),
+      sp('c', 'Old', { device: { lastSeenAt: '2026-12-27' } as never }),
+    ];
+    expect(devicesWithoutProof(places)).toEqual(['Old']);
   });
 });

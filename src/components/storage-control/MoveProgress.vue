@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
 import { useI18n } from '../../composables/useI18n';
-import { moveBlockedText, moveStateText, moveStopHint, moveStopQuestion } from '../../storage-control/moveUi';
+import { moveBlockedText, moveStateText, moveStopHint, moveStopLines } from '../../storage-control/moveUi';
 import type { Move } from '../../storage-control/useMoves';
 import { formatBytes, formatFiles } from '../../utils/deviceStatus';
 
@@ -28,7 +28,7 @@ const asking = ref(false);
 const card = ref<HTMLElement | null>(null);
 const stopBtn = ref<HTMLButtonElement | null>(null);
 const keepBtn = ref<HTMLButtonElement | null>(null);
-const question = computed(() => moveStopQuestion(props.move, t, props.from, props.to, props.drop));
+const question = computed(() => moveStopLines(props.move, t, props.from, props.to, props.drop));
 /** Before releasing «cancel» asks nothing: what it does to the folder is said beside it. */
 const hint = computed(() => (cancellable.value && !releasing.value ? moveStopHint(props.move, t, props.from, props.to, props.drop) : null));
 const hintId = computed(() => `mv-stop-hint-${props.move.id}`);
@@ -83,7 +83,7 @@ const counts = computed(() => {
       <p class="mv-s">{{ counts }}</p>
     </template>
     <div v-if="cancellable && releasing && asking" class="mv-ask" @keydown.esc.stop.prevent="keep">
-      <p class="mv-w" data-move-stop-text>{{ question }}</p>
+      <p class="mv-w" data-move-stop-text><span v-for="(line, i) in question" :key="i" class="mv-line">{{ line + ' ' }}</span></p>
       <div class="mv-a">
         <button ref="keepBtn" type="button" class="btn" data-move-stop-no @click="keep">{{ t('qcMoveStopNo') }}</button>
         <button type="button" class="btn" :disabled="busy" data-move-stop-yes @click="confirmStop">{{ t('qcMoveStopYes') }}</button>
@@ -104,6 +104,8 @@ const counts = computed(() => {
 .mv-w { color: var(--ui-warning-foreground, var(--ui-warning)); }
 .mv-lost { margin: 0; padding: 8px 10px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--ui-danger); color: var(--ui-danger-foreground); font-size: 13.5px; font-weight: 600; line-height: 1.4; }
 .mv-ask { display: flex; flex-direction: column; gap: 8px; }
+.mv-line { display: block; }
+.mv-line + .mv-line { margin-top: 4px; }
 .mv-a { display: flex; flex-wrap: wrap; gap: 8px; }
 .mv:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
 .mv-bar { width: 100%; height: 6px; accent-color: var(--ui-success); }

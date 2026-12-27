@@ -141,11 +141,17 @@ function stopAdvice(stop: StopCase, t: T, drop: boolean): string {
 
 /** The question before a releasing move is stopped. */
 export function moveStopQuestion(m: Move, t: T, from: string, to: string, drop = false): string {
+  return moveStopLines(m, t, from, to, drop).join(' ');
+}
+
+/** The same question as short lines, one sentence each. */
+export function moveStopLines(m: Move, t: T, from: string, to: string, drop = false): string[] {
   const stop = stopCase(m);
   const body = stop === null
     ? t(m.from.kind === 'hub' ? 'qcMoveStopAskHub' : 'qcMoveStopAsk')
     : `${t('qcMoveStopLead')} ${[stopAdvice(stop, t, drop), ...(goesBack(stop) ? [] : [t('qcMoveStopCopied')]), t('qcMoveStopDeviceRules')].join('. ')}`;
-  return fill(body + (m.lostFiles ? `. ${t('qcMoveLostNoReturn')}` : ''), from, to);
+  // Split before the names are filled in: a full stop inside a name is not the end of a sentence.
+  return (body + (m.lostFiles ? `. ${t('qcMoveLostNoReturn')}` : '')).split(/(?<=[.?]) /).map((line) => fill(line, from, to));
 }
 
 /** Said on the card while a stop asks nothing (before releasing); null when there is nothing to say. */

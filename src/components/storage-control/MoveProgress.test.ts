@@ -198,6 +198,14 @@ describe('MoveProgress: what a stop of a move to Q Hub does to the folder', () =
     expect(text).not.toContain('начать освобождаться');
   });
 
+  it('the question comes as short lines, one sentence each', async () => {
+    const w = toHub({ state: 'releasing', hubRuleOnStop: { mode: 'keep', reason: 'release_started' } });
+    await w.get('[data-move-stop]').trigger('click');
+    const lines = w.findAll('[data-move-stop-text] .mv-line').map((l) => l.text());
+    expect(lines[0]).toBe('Остановить перенос?');
+    expect(lines).toHaveLength(5);
+  });
+
   it('a hub that does not say keeps the old words', async () => {
     const w = toHub({ state: 'releasing' });
     await w.get('[data-move-stop]').trigger('click');

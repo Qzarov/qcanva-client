@@ -15,7 +15,7 @@ import { useI18n } from '../../composables/useI18n';
 import { useStorageDrag } from '../../composables/useStorageDrag';
 import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
 import { dropVerdict, type DropVerdict } from '../../storage-control/dropRules';
-import { confirmedShare, heldRows, isHiveRow, TRAY_SEARCH_FROM } from '../../storage-control/hiveModel';
+import { confirmedShare, flatOrder, heldRows, TRAY_SEARCH_FROM } from '../../storage-control/hiveModel';
 import { hiveLayout } from '../../storage-control/hiveLayout';
 import { HUB_PLACE_ID, type StorageRow } from '../../storage-control/model';
 import type { StoragePlace, StorageQuota } from '../../storage-control/useStorageControl';
@@ -72,13 +72,15 @@ onBeforeUnmount(() => {
 const single = computed(() => props.places.length < 2);
 const layout = computed(() => hiveLayout(props.places.length, width.value || 900));
 
+/** Every folder, subfolders too, and every album: the order of the chips. */
+const trayAll = computed(() => flatOrder(props.rows));
 const heldByPlace = computed(() => {
   const out: Record<string, StorageRow[]> = {};
-  for (const p of props.places) out[p.id] = heldRows(props.rows, p.id);
+  for (const p of props.places) out[p.id] = heldRows(trayAll.value, p.id);
   if (props.hubRules && out[HUB_PLACE_ID]) {
     // A folder that is off Q Hub holds nothing there, but its chip is the way back to the switch.
     const have = new Set(out[HUB_PLACE_ID].map((r) => r.id));
-    out[HUB_PLACE_ID] = [...out[HUB_PLACE_ID], ...props.rows.filter((r) => isHiveRow(r) && r.kind === 'folder' && r.hubRule?.mode === 'device_only' && !have.has(r.id))];
+    out[HUB_PLACE_ID] = [...out[HUB_PLACE_ID], ...trayAll.value.filter((r) => r.kind === 'folder' && r.hubRule?.mode === 'device_only' && !have.has(r.id))];
   }
   return out;
 });
@@ -89,6 +91,7 @@ const shareByPlace = computed(() => {
 });
 
 const downloads = computed(() => downloadLines(props.places, t, locale.value));
+const downloadsShort = computed(() => downloadLines(props.places, t, locale.value, true));
 function rowTitle(r: StorageRow): string {
   return r.kind === 'root_files' ? t('cupRootFiles') : r.name;
 }
@@ -107,8 +110,6 @@ function subOf(p: StoragePlace): string {
 }
 
 /* ---------- the tray of folders ---------- */
-/** Top-level folders only: a subfolder lives inside its top folder here (the table shows the tree). */
-const trayAll = computed(() => props.rows.filter(isHiveRow));
 const query = ref('');
 const showSearch = computed(() => trayAll.value.length > TRAY_SEARCH_FROM);
 const trayRows = computed(() => {
@@ -432,6 +433,7 @@ defineExpose({
         :rejecting="drag.overNo.value === p.id"
         :sub="subOf(p)"
         :download="downloads[p.id]"
+        :download-short="downloadsShort[p.id]"
         :hub-rules="hubRules === true"
         @device="emit('device', { placeId: p.id })"
         @chip-down="(e, rowId) => drag.onPointerDown(e, rowId, p.id)"

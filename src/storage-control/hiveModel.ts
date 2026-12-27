@@ -4,18 +4,19 @@ import { HUB_PLACE_ID, maximalRows, type StorageRow } from './model';
 export const HIVE_VISIBLE_ROWS = 4;
 export const TRAY_SEARCH_FROM = 12;
 
+const NAMES = new Intl.Collator(undefined, { sensitivity: 'base' });
 /**
- * The hive shows top-level folders only: a subfolder is already inside its top folder's chip and bytes,
- * and a hexagon per subfolder would crowd the cell.
+ * The hive is one flat list, subfolders included: the disk-root files, then folders by name, then albums.
+ * (The rows come in the tree order of the table.)
  */
-export function isHiveRow(r: StorageRow): boolean {
-  return !r.parentId;
+export function flatOrder(rows: readonly StorageRow[]): StorageRow[] {
+  const rank = (r: StorageRow) => (r.kind === 'root_files' ? 0 : r.kind === 'folder' ? 1 : 2);
+  return rows.slice().sort((a, b) => rank(a) - rank(b) || (a.kind === 'folder' ? NAMES.compare(a.name, b.name) : 0));
 }
 
 /** Rows that live in a place, the ones at risk first, then the big ones. */
 export function heldRows(rows: readonly StorageRow[], placeId: string): StorageRow[] {
   const held = rows.filter((r) => {
-    if (!isHiveRow(r)) return false;
     const p = r.places[placeId];
     if (!p) return false;
     if (placeId === HUB_PLACE_ID) return (p.haveFiles ?? 0) > 0;

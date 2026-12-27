@@ -44,6 +44,11 @@ export interface SafetyContext {
    * not report `lastProgressAt`. Undefined: not tracked.
    */
   pendingSince?: (deviceId: string) => number | undefined;
+  /**
+   * Files under «не на Q Hub»: they will never be uploaded, so no sentence may promise it. The hub is to count
+   * them apart from `notOnHub` (field names pending); without the number nothing changes.
+   */
+  offHub?: { files: number; bytes: number };
 }
 
 /**
@@ -253,6 +258,9 @@ export function buildSafetyNotices(safety: DriveSafety, ctx: SafetyContext): Saf
     });
   }
 
+  const off = ctx.offHub && ctx.offHub.files > 0 ? ctx.offHub : null;
+  const offLine = off ? t('cupSafetyOffHub').replace('{files}', sizeOf(off.files, off.bytes, ctx)) : null;
+
   const held = {
     files: safety.notOnHub.files - nowhere.files,
     bytes: safety.notOnHub.bytes - nowhere.bytes,
@@ -311,7 +319,7 @@ export function buildSafetyNotices(safety: DriveSafety, ctx: SafetyContext): Saf
         '{files}',
         sizeOf(heldNonRejectedFiles, Math.max(0, held.bytes - totalRejectedBytes), ctx),
       ),
-      lines,
+      lines: offLine ? [...lines, offLine] : lines,
       hint,
     });
   }
@@ -322,30 +330,29 @@ export function buildSafetyNotices(safety: DriveSafety, ctx: SafetyContext): Saf
       sizeOf(safety.uploading.files, safety.uploading.bytes, ctx),
     );
     const eta = etaMs(safety, ctx.devices);
-    const parts = [left, t('cupSafetyUploadingDone')];
+    const parts = [left, t(off ? 'cupSafetyUploadingDoneRest' : 'cupSafetyUploadingDone')];
     if (eta !== null) parts.push(etaText(eta, ctx));
     notices.push({
       id: 'uploading',
       level: 'ok',
       title: t('cupSafetyUploading'),
-      lines: [parts.join(' ')],
+      lines: offLine ? [parts.join(' '), offLine] : [parts.join(' ')],
       hint: null,
     });
   }
 
   if (notices.length === 0) {
+    // «A copy of each is on the server» is said of the others only.
+    const files = safety.files - (off?.files ?? 0);
+    const bytes = safety.bytes - (off?.bytes ?? 0);
+    const all = files > 0
+      ? pick(files, ctx, 'cupSafetyOkLine', 'cupSafetyOkLineOne').replace('{files}', sizeOf(files, Math.max(0, bytes), ctx))
+      : offLine ? null : t('cupSafetyOkEmpty');
     notices.push({
       id: 'ok',
       level: 'ok',
       title: t('cupSafetyOk'),
-      lines: [
-        safety.files > 0
-          ? pick(safety.files, ctx, 'cupSafetyOkLine', 'cupSafetyOkLineOne').replace(
-              '{files}',
-              sizeOf(safety.files, safety.bytes, ctx),
-            )
-          : t('cupSafetyOkEmpty'),
-      ],
+      lines: [all, offLine].filter((line): line is string => line !== null),
       hint: null,
     });
   }

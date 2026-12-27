@@ -60,6 +60,8 @@
 @media (max-height: 460px) {
   .ui-modal .dlg-fit-root { flex: none; }
   .ui-modal .dlg-fit-root > .dlg-fit-scroll { flex: none; max-height: 120px; }
+  /* The files at risk come first: they are seen before the destructive button. */
+  .ui-modal .dlg-fit-scroll > [data-logout-impact] { order: -1; }
 }
 /* The list keeps a readable height of its own (at least 120px) and never pushes the buttons away. */
 .ui-modal .dlg-fit-scroll > [data-logout-impact] > .scroll { max-height: max(120px, min(40dvh, calc(100dvh - 480px))); }

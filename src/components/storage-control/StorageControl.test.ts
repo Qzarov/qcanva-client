@@ -516,6 +516,38 @@ describe('StorageControl', () => {
     });
   });
 
+  describe('the Q Hub card where a folder has a switch', () => {
+    it('does not say that nothing can be changed here', async () => {
+      sc.features = ref({ rules: true, move: false, drop: true, bytesQuota: false, downloadSource: false });
+      const w = mountSc();
+      await w.find('[data-device-btn="hub"]').trigger('click');
+      await flushPromises();
+      expect(w.get('[data-dp-hub-note]').text()).toBe('Что не хранить на сервере, выбирают у папки: нажмите на неё в Q Hub.');
+    });
+  });
+
+  describe('popover that grows', () => {
+    it('is moved up so that it stays inside the window', async () => {
+      let grow: () => void = () => {};
+      vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { grow = cb; } observe() {} disconnect() {} });
+      const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(200);
+      const w = mountSc();
+      const trigger = cell(w, 'folder:docs', 'pc');
+      (trigger.element as HTMLElement).getBoundingClientRect = () => ({ left: 100, top: 300, bottom: 320, right: 200, width: 100, height: 20, x: 100, y: 300, toJSON: () => ({}) }) as DOMRect;
+      await trigger.trigger('click');
+      await flushPromises();
+      const pop = w.get('[data-sc-popover]').element as HTMLElement;
+      expect(pop.style.top).toBe('326px');
+      height.mockReturnValue(600);
+      grow();
+      await flushPromises();
+      expect(pop.style.top).toBe(`${window.innerHeight - 12 - 600}px`);
+      expect(pop.style.maxHeight).toBe(`${window.innerHeight - 24}px`);
+      height.mockRestore();
+      vi.unstubAllGlobals();
+    });
+  });
+
   describe('«Освободить место»', () => {
     const preview = {
       files: 10, bytes: 2 * GB, freeableFiles: 10, freeableBytes: 2 * GB, lastCopyFiles: 0, lastCopyBytes: 0,
