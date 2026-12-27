@@ -281,7 +281,7 @@ async function onMoveGo(p: { to: string; allowSingleCopy: boolean }) {
     const off = moveFlagOff(err);
     if (off) {
       moveOff.value = off;
-      say(t('qcMoveOff'));
+      say(t(off === 'drop' ? 'qcMoveOffHub' : 'qcMoveOff'));
       if (mine) closeMove();
       return;
     }

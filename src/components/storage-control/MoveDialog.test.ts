@@ -218,6 +218,8 @@ describe('«Перенести…»: the dialog', () => {
     await w.get('[data-move]').trigger('click');
     await flushPromises();
     await chooseAndGo('pc');
+    // Moving between devices still works, so the words are about Q Hub as a source only.
+    expect(toast).toHaveBeenCalledWith('Перенести папку с Q Hub сейчас нельзя: на Q Hub выключено удаление его копий. Перенос между устройствами и на Q Hub работает', 'error', expect.anything(), expect.anything());
     await openCell(w, 'folder:docs', 'hub');
     expect(w.find('[data-move]').exists()).toBe(false);
     await openCell(w, 'folder:docs', 'pc');

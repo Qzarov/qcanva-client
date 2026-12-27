@@ -241,12 +241,18 @@ export type DriveSafety = Override<
   }
 >;
 
-export type DriveSafetyFolderItem = ItemOf<HubResponse<'/api/drive/safety/folders', 'get'>['folders']>;
+type GeneratedSafetyFolders = HubResponse<'/api/drive/safety/folders', 'get'>;
+type GeneratedSafetyFolder = ItemOf<GeneratedSafetyFolders['folders']>;
 
-export type DriveSafetyFoldersResponse = HubResponse<'/api/drive/safety/folders', 'get'>;
+/** The two hub-rule counts are optional: an older hub does not send them. */
+export type DriveSafetyFolderItem = Omit<GeneratedSafetyFolder, 'belowRequiredFiles' | 'noDeviceFiles'>
+  & Partial<Pick<GeneratedSafetyFolder, 'belowRequiredFiles' | 'noDeviceFiles'>>;
+
+export type DriveSafetyFoldersResponse = Omit<GeneratedSafetyFolders, 'folders'> & { folders: DriveSafetyFolderItem[] };
 
 type GeneratedStorageMap = HubResponse<'/api/drive/storage-map', 'get'>;
-export type DriveStorageMapFolder = ItemOf<GeneratedStorageMap['folders']>;
+/** Without the hub-rule fields: an older hub does not send them, so `DriveStorageMapFolderHubFields` declares them optional. */
+export type DriveStorageMapFolder = Omit<ItemOf<GeneratedStorageMap['folders']>, keyof DriveStorageMapFolderHubFields>;
 export type DriveStorageMapAlbum = ItemOf<GeneratedStorageMap['albums']>;
 /** The hub leaves signed-out devices out of the map; a `state: 'logged_out'` here, if ever sent, is read loosely and never counts as a copy. */
 export type DriveStorageMapDevice = ItemOf<DriveStorageMapFolder['devices']> & { state?: string };
@@ -307,7 +313,7 @@ type StorageMapBase = Override<
 >;
 
 // P5b: `folders` gets the hub-rule fields and the map gets `features` (hub docs/api/hub-rules.md and openapi); regenerate once the hub's P5b schema is merged
-export type DriveStorageMap = Omit<StorageMapBase, 'folders'> & {
+export type DriveStorageMap = Omit<StorageMapBase, 'folders' | 'features' | 'foldersTruncated'> & {
   folders: Array<DriveStorageMapFolder & DriveStorageMapFolderHubFields>;
   features?: DriveHubFeatures;
   /** More than 5000 nested rows: the deeper ones are left out, their files still counted above. */
