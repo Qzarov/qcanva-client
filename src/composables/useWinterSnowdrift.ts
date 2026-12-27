@@ -105,8 +105,14 @@ type WorldParticle =
 
 const controllersByEl = new WeakMap<HTMLElement, SnowdriftController>();
 const pendingThermalByEl = new WeakMap<HTMLElement, SnowdriftThermalState>();
+/** Drifts on or near the screen: the only ones drawn, brushed and animated. */
 const activeControllers = new Set<SnowdriftController>();
+/** Drifts of cards scrolled away: they keep their shape, not their pixels. */
+const parkedControllers = new Set<SnowdriftController>();
 const worldParticles: WorldParticle[] = [];
+
+/** How far from the screen a card gets its snow, so that scrolling never shows a bare one. */
+const NEAR_SCREEN_MARGIN = '800px';
 
 let mountCount = 0;
 let nextSeed = 0;
@@ -118,6 +124,7 @@ let worldHadParticles = false;
 let domObserver: MutationObserver | null = null;
 let themeObserver: MutationObserver | null = null;
 let resizeObserver: ResizeObserver | null = null;
+let visibilityObserver: IntersectionObserver | null = null;
 let stopWinterWatch: (() => void) | null = null;
 let listenersAttached = false;
 
@@ -423,13 +430,33 @@ function rimOffset(u: number, width: number): number {
   return width * 0.5 * (1 - Math.sqrt(1 - x * x));
 }
 
-function drawSnowdriftCanvas(ctrl: SnowdriftController): void {
-  const { canvas, el, h: heights } = ctrl;
-  if (!el.isConnected || !canvas.isConnected) return;
+interface SnowdriftSize {
+  width: number;
+  cardWidth: number;
+}
 
-  const rect = el.getBoundingClientRect();
+function measureSnowdrift({ canvas, el, edge }: SnowdriftController): SnowdriftSize | null {
+  if (!el.isConnected || !canvas.isConnected) return null;
+  const cardWidth = el.getBoundingClientRect().width;
   const cssW = canvas.offsetWidth;
-  const w = Math.round(cssW > 12 ? cssW : rect.width + (ctrl.edge === 'bottom' ? 0 : 12));
+  return { cardWidth, width: Math.round(cssW > 12 ? cssW : cardWidth + (edge === 'bottom' ? 0 : 12)) };
+}
+
+/**
+ * Draws several drifts at once. All sizes are read before anything is written: a read after a
+ * write makes the browser lay the whole page out again, once per card.
+ */
+function drawSnowdrifts(controllers: readonly SnowdriftController[]): void {
+  const sizes = controllers.map(measureSnowdrift);
+  controllers.forEach((ctrl, i) => {
+    const size = sizes[i];
+    if (size) drawSnowdriftCanvas(ctrl, size);
+    ctrl.dirtySnow = false;
+  });
+}
+
+function drawSnowdriftCanvas(ctrl: SnowdriftController, { width: w, cardWidth }: SnowdriftSize): void {
+  const { canvas, h: heights } = ctrl;
   const h = SNOW_CANVAS_HEIGHT;
   if (w <= 12) return;
 
@@ -462,7 +489,7 @@ function drawSnowdriftCanvas(ctrl: SnowdriftController): void {
   for (let i = 0; i < SNOW_NODES; i++) {
     const u = i / (SNOW_NODES - 1);
     const hi = heights[i] ?? 0;
-    const baseline = SNOW_BASELINE_Y + (round ? rimOffset(u, rect.width) : 0);
+    const baseline = SNOW_BASELINE_Y + (round ? rimOffset(u, cardWidth) : 0);
     pts.push({
       baseline,
       x: leftPad + u * spanW,
@@ -746,6 +773,7 @@ function tick(now: number): void {
   const reduced = isReducedMotion();
   let needsAnotherFrame = false;
   let earliestRegrowAt = Infinity;
+  const dirty: SnowdriftController[] = [];
 
   for (const ctrl of activeControllers) {
     const { el } = ctrl;
@@ -823,11 +851,9 @@ function tick(now: number): void {
       if (regrowing) needsAnotherFrame = true;
     }
 
-    if (ctrl.dirtySnow) {
-      drawSnowdriftCanvas(ctrl);
-      ctrl.dirtySnow = false;
-    }
+    if (ctrl.dirtySnow) dirty.push(ctrl);
   }
+  if (dirty.length) drawSnowdrifts(dirty);
 
   if (worldParticles.length > 0 || worldHadParticles) {
     ensureWorldCanvas();
@@ -871,8 +897,7 @@ function attachElement(el: HTMLElement): SnowdriftController | null {
       else delete existing.canvas.dataset.snowdriftEdge;
     }
     existing.dirtySnow = true;
-    activeControllers.add(existing);
-    wakeLoop();
+    if (!parkedControllers.has(existing)) wakeLoop();
     return existing;
   }
 
@@ -925,8 +950,6 @@ function attachElement(el: HTMLElement): SnowdriftController | null {
   controllersByEl.set(el, ctrl);
   activeControllers.add(ctrl);
   resizeObserver?.observe(el);
-  drawSnowdriftCanvas(ctrl);
-  ctrl.dirtySnow = false;
 
   if (ctrl.hot && !initiallySettledHot) {
     wakeLoop();
@@ -934,10 +957,57 @@ function attachElement(el: HTMLElement): SnowdriftController | null {
   return ctrl;
 }
 
+/** Snow for a card: at once without IntersectionObserver, otherwise when the card nears the screen. */
+function trackElement(el: HTMLElement): void {
+  if (visibilityObserver && !controllersByEl.has(el)) {
+    if (!el.closest('.wl-drag-proxy')) visibilityObserver.observe(el);
+    return;
+  }
+  const isNew = !controllersByEl.has(el);
+  const ctrl = attachElement(el);
+  if (ctrl && isNew) drawSnowdrifts([ctrl]);
+}
+
+function parkController(ctrl: SnowdriftController): void {
+  activeControllers.delete(ctrl);
+  parkedControllers.add(ctrl);
+  ctrl.canvas.width = 0;
+  ctrl.canvas.height = 0;
+}
+
+function onVisibilityChange(entries: readonly IntersectionObserverEntry[]): void {
+  const appeared = new Set<SnowdriftController>();
+  let wake = false;
+  for (const { target, isIntersecting } of entries) {
+    const el = target as HTMLElement;
+    const known = controllersByEl.get(el);
+    if (!isIntersecting) {
+      if (known) {
+        parkController(known);
+        appeared.delete(known);
+      }
+      continue;
+    }
+    if (!el.isConnected || !el.hasAttribute('data-winter-snowdrift')) continue;
+    const ctrl = known ?? attachElement(el);
+    if (!ctrl) continue;
+    if (parkedControllers.delete(ctrl)) {
+      activeControllers.add(ctrl);
+      // Snow swept off or melted before the card left goes on from where it was.
+      wake = true;
+    }
+    appeared.add(ctrl);
+  }
+  if (appeared.size) drawSnowdrifts([...appeared]);
+  if (wake) wakeLoop();
+}
+
 function detachElement(el: HTMLElement): void {
+  visibilityObserver?.unobserve(el);
   const ctrl = controllersByEl.get(el);
   if (!ctrl) return;
   activeControllers.delete(ctrl);
+  parkedControllers.delete(ctrl);
   controllersByEl.delete(el);
   resizeObserver?.unobserve(el);
   if (ctrl.ownedCanvas && ctrl.canvas.isConnected) {
@@ -952,17 +1022,19 @@ function scanTreeForAttach(root: ParentNode): void {
   if (root instanceof HTMLElement) {
     if (root.closest('.wl-drag-proxy')) return;
     if (root.hasAttribute('data-winter-snowdrift')) {
-      attachElement(root);
+      trackElement(root);
     }
   }
   root.querySelectorAll?.<HTMLElement>('[data-winter-snowdrift]').forEach((el) => {
-    attachElement(el);
+    trackElement(el);
   });
 }
 
 function scanTreeForDetach(root: Node): void {
   if (!(root instanceof HTMLElement)) return;
-  if (controllersByEl.has(root)) {
+  // Moved within the page, not removed: its snow stays.
+  if (root.isConnected) return;
+  if (controllersByEl.has(root) || root.hasAttribute('data-winter-snowdrift')) {
     detachElement(root);
   }
   root.querySelectorAll?.<HTMLElement>('[data-winter-snowdrift]').forEach((el) => {
@@ -1388,6 +1460,15 @@ function startGlobalSnowdrifts(): void {
     });
   }
 
+  if (typeof IntersectionObserver !== 'undefined') {
+    // `scrollMargin` widens scrolling containers the way `rootMargin` widens the window.
+    const options: IntersectionObserverInit & { scrollMargin?: string } = {
+      rootMargin: NEAR_SCREEN_MARGIN,
+      scrollMargin: NEAR_SCREEN_MARGIN,
+    };
+    visibilityObserver = new IntersectionObserver(onVisibilityChange, options);
+  }
+
   scanTreeForAttach(document);
 
   if (typeof MutationObserver !== 'undefined' && document.body) {
@@ -1397,7 +1478,7 @@ function startGlobalSnowdrifts(): void {
           const target = m.target;
           if (target instanceof HTMLElement) {
             if (target.hasAttribute('data-winter-snowdrift')) {
-              attachElement(target);
+              trackElement(target);
             } else {
               detachElement(target);
             }
@@ -1478,6 +1559,8 @@ function stopGlobalSnowdrifts(): void {
   themeObserver = null;
   resizeObserver?.disconnect();
   resizeObserver = null;
+  visibilityObserver?.disconnect();
+  visibilityObserver = null;
   stopWinterWatch?.();
   stopWinterWatch = null;
 
@@ -1494,10 +1577,11 @@ function stopGlobalSnowdrifts(): void {
     listenersAttached = false;
   }
 
-  for (const ctrl of Array.from(activeControllers)) {
+  for (const ctrl of [...activeControllers, ...parkedControllers]) {
     detachElement(ctrl.el);
   }
   activeControllers.clear();
+  parkedControllers.clear();
   worldParticles.length = 0;
   worldHadParticles = false;
   resetBrushState(mouseBrush);

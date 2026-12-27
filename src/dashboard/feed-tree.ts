@@ -1,3 +1,6 @@
+/** The hub gives a Space up to this many items at once; an older hub gives 200 and the pages go on. */
+export const SPACE_PAGE = 1000;
+
 /**
  * One row of the expandable folder tree (`FeedTreeView`) shown in «Spaces», one Space and
  * «Доступные мне». A branch either carries its `children` or loads them the first time it opens.
