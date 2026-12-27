@@ -5,12 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import DashboardSpace from './DashboardSpace.vue';
 import FeedTreeView from './FeedTreeView.vue';
 import type { FeedFacetsBinding } from './feedFacets';
+import { driveApi } from '../../api/drive';
 import { spacesApi, type SpaceFeedItem } from '../../api/spaces';
 import { resetSpaceFeedViewState } from '../../composables/useSpaceFeedView';
 
-const tree = vi.hoisted(() => ({ spaceChildren: vi.fn() }));
+const tree = vi.hoisted(() => ({ spaceChildren: vi.fn(), allSpaceItems: vi.fn() }));
 
 vi.mock('../../composables/useFeedTree', () => ({
+  allSpaceItems: tree.allSpaceItems,
   useFeedTree: () => ({ spaceChildren: tree.spaceChildren }),
 }));
 vi.mock('../../api/spaces', () => ({
@@ -138,10 +140,49 @@ describe('DashboardSpace feed', () => {
     expect(last(w, 'facets')).toEqual([null]);
   });
 
+  it('reads an attached Yandex folder once while going through its subfolders, and again after a reload', async () => {
+    setup([[]]);
+    const details = await spacesApi.get('space-1');
+    vi.mocked(spacesApi.get).mockResolvedValue({
+      ...details,
+      sources: [{ ...details.sources[0]!, id: 'src-y', kind: 'yandex', title: 'Trip', folderId: null, yandexPath: '/Trip', syncedAt: '2026-12-27T08:00:00Z', itemCount: 2 }],
+    });
+    const file = (path: string) => item(path, { key: `y:src-y:${path}`, sourceId: 'src-y', origin: 'yandex', kind: 'file', id: null, path });
+    tree.allSpaceItems.mockResolvedValue([file('/Trip/a.txt'), file('/Trip/Day/b.txt')]);
+
+    const w = await mountSpace({ activeYandexSourceId: 'src-y', activeYandexSubpath: '' });
+    expect(cards(w)).toEqual(['y:src-y:/Trip/a.txt']);
+    await w.setProps({ activeYandexSubpath: 'Day' });
+    await flushPromises();
+    expect(cards(w)).toEqual(['y:src-y:/Trip/Day/b.txt']);
+    expect(tree.allSpaceItems).toHaveBeenCalledTimes(1);
+
+    await (w.vm as unknown as { reload: () => Promise<void> }).reload();
+    await flushPromises();
+    expect(tree.allSpaceItems).toHaveBeenCalledTimes(2);
+
+    // Links in the list expire, and only a new request makes the hub look at the Disk again.
+    const later = Date.now() + 4 * 60_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
+    await w.setProps({ activeYandexSubpath: '' });
+    await flushPromises();
+    clock.mockRestore();
+    expect(tree.allSpaceItems).toHaveBeenCalledTimes(3);
+  });
+
+  it('asks for pictures in portions the hub accepts', async () => {
+    const pictures = Array.from({ length: 520 }, (_, i) => item(`p${i}.png`, { key: `q:file:p${i}`, kind: 'file', mime: 'image/png' }));
+    setup([[direct], pictures]);
+    await mountSpace();
+    const asked = vi.mocked(driveApi.getThumbLinks).mock.calls.map(([ids]) => ids);
+    expect(Math.max(...asked.map((ids) => ids.length))).toBeLessThanOrEqual(500);
+    expect(new Set(asked.flat()).size).toBe(520);
+  }, 20_000);
+
   it('loads further pages so a tag filter reaches them', async () => {
     setup([[direct], [inSource]]);
     const w = await mountSpace({ resourceTags: tags });
-    expect(spacesApi.feed).toHaveBeenCalledWith('space-1', expect.objectContaining({ offset: 1, limit: 200 }));
+    expect(spacesApi.feed).toHaveBeenCalledWith('space-1', expect.objectContaining({ offset: 1, limit: 1000 }));
     binding(w).toggle('tags', 'alpha');
     await flushPromises();
     expect(cards(w)).toEqual(['q:canvas:inside']);

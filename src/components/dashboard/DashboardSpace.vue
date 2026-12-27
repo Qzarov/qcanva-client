@@ -292,7 +292,7 @@
               @drag="onFeedDragMove"
               @dragend="onFeedDragEnd"
             >
-              <TileBody :kind="item.kind" :name="item.name || t('untitled')" :template-type="templateType(item)">
+              <TileBody :kind="item.kind" :name="item.name || t('untitled')" :template-type="templateType(item)" :lazy="longWall">
                 <template #page><ResourceThumb :kind="thumbKind(item)" :id="item.id!" :version="item.updatedAt" /></template>
                 <template #name><span class="q-tile-text card-title-text" :title="item.name">{{ item.name || t('untitled') }}</span></template>
                 <template #meta><span class="space-tile-meta">{{ objectMeta(item) }}</span></template>
@@ -333,6 +333,7 @@
             >
               <TileBody
                 kind="file"
+                :lazy="longWall"
                 :name="displayFileName(item.name)"
                 :preview="isVideo(item) || isPicture(item) ? previewOf(item) : null"
                 :video="isVideo(item)"
@@ -514,7 +515,7 @@ import { useTouchDragSelect } from '../../composables/useTouchDragSelect';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import { vFileInfo } from '../../directives/fileInfo';
 import { safeFileName } from '../../dashboard/archive';
-import { groupNodesAs, type FeedTreeNode, type NodeGrouper, type NodeGroupSummary } from '../../dashboard/feed-tree';
+import { groupNodesAs, SPACE_PAGE, type FeedTreeNode, type NodeGrouper, type NodeGroupSummary } from '../../dashboard/feed-tree';
 import { joinFacts, shortDate, objectsCount } from '../../dashboard/tile-meta';
 import { fileInfo, formatFileDateTime } from '../../dashboard/file-info';
 import { matchesSelectedTags } from '../../dashboard/resource-filters';
@@ -984,6 +985,8 @@ const shown = computed(() => {
   if (props.hierarchical) return sortSpaceFeed(matching.value, feedView.state, feedContext.value);
   return sortSpaceItems(matching.value);
 });
+/** Past the first page tiles draw their pictures as they near the screen. */
+const longWall = computed(() => shown.value.length > 60);
 const renderGroups = computed(() => (grouped.value ? feedGroups.value : [{ key: 'all', title: '', items: shown.value }]));
 const scrubberGroups = computed(() => feedGroups.value.map((group) => ({ key: group.key, label: group.title, count: group.items.length })));
 const curtainGroups = computed(() => feedGroups.value.map((group) => ({ key: group.key, title: group.title, count: group.items.length })));
@@ -1629,6 +1632,13 @@ async function loadQspaceFolder(folderId: string) {
   }
 }
 
+/**
+ * The attached Yandex folder read last: going through its subfolders does not ask for it again.
+ * Kept briefly: its picture links expire, and only a new request makes the hub look at the Disk.
+ */
+const YANDEX_SOURCE_CACHE_MS = 3 * 60 * 1000;
+let yandexSourceCache: { key: string; at: number; items: SpaceFeedItem[] } | null = null;
+
 async function loadYandexFolder(sourceId: string, rawSubpath: string) {
   const seq = ++folderLoadSeq;
   folderLoading.value = true;
@@ -1641,8 +1651,16 @@ async function loadYandexFolder(sourceId: string, rawSubpath: string) {
       space.value = details;
     }
     const source = space.value?.sources.find((s) => s.id === sourceId);
-    const sourceItems = await allSpaceItems(props.spaceId, [sourceId], Infinity, () => seq === folderLoadSeq);
+    const cacheKey = `${props.spaceId}|${sourceId}|${source?.syncedAt ?? ''}|${source?.itemCount ?? ''}|${treeRevision.value}`;
+    const cached = yandexSourceCache?.key === cacheKey && Date.now() - yandexSourceCache.at < YANDEX_SOURCE_CACHE_MS
+      ? yandexSourceCache
+      : null;
+    const sourceItems = cached
+      ? cached.items
+      : await allSpaceItems(props.spaceId, [sourceId], Infinity, () => seq === folderLoadSeq);
     if (seq !== folderLoadSeq) return;
+    // A folder still being read from the Disk is not complete yet.
+    yandexSourceCache = source?.syncedAt ? { key: cacheKey, at: cached?.at ?? Date.now(), items: sourceItems } : null;
 
     const basePath = (source?.yandexPath || '/').replace(/^disk:/, '').replace(/\/+$/, '');
     const cleanSub = (rawSubpath || '').replace(/^\/+|\/+$/g, '');
@@ -1672,7 +1690,9 @@ async function loadYandexFolder(sourceId: string, rawSubpath: string) {
       if (slashIdx >= 0) {
         const dirName = rest.slice(0, slashIdx);
         dirCounts.set(dirName, (dirCounts.get(dirName) ?? 0) + 1);
-        dirItems.set(dirName, [...(dirItems.get(dirName) ?? []), item]);
+        const inDir = dirItems.get(dirName);
+        if (inDir) inDir.push(item);
+        else dirItems.set(dirName, [item]);
       } else {
         direct.push(item);
       }
@@ -1727,7 +1747,7 @@ async function load(quiet = false) {
     let next = feed.nextOffset;
     // A quiet re-read keeps as many pages as were on screen, so the feed does not jump.
     while (quiet && next !== null && list.length < items.value.length) {
-      const page = await spacesApi.feed(props.spaceId, { offset: next, limit: PAGE_SIZE, ...feedFilters() });
+      const page = await spacesApi.feed(props.spaceId, { offset: next, limit: SPACE_PAGE, ...feedFilters() });
       if (current !== loadId) return;
       list = [...list, ...page.items];
       next = page.items.length && page.nextOffset !== null && page.nextOffset > next ? page.nextOffset : null;
@@ -1787,10 +1807,12 @@ async function loadMore() {
   const offset = nextOffset.value;
   if (offset === null || loadingMore.value) return;
   const current = loadId;
+  // A page asked for by hand stays small; the whole Space comes in as few pages as the hub allows.
+  const limit = autoLoading.value ? Math.min(SPACE_PAGE, PAGE_CAP - items.value.length) : PAGE_SIZE;
   loadingMore.value = true;
   pageFailed.value = false;
   try {
-    const feed = await spacesApi.feed(props.spaceId, { offset, limit: PAGE_SIZE, ...feedFilters() });
+    const feed = await spacesApi.feed(props.spaceId, { offset, limit, ...feedFilters() });
     if (current !== loadId) return;
     const known = new Set(items.value.map((item) => item.key));
     items.value = [...items.value, ...feed.items.filter((item) => !known.has(item.key))];
@@ -1840,7 +1862,15 @@ async function loadThumbLinks(list: SpaceFeedItem[], retry = true) {
   }
 }
 
-async function loadPreviews(list: SpaceFeedItem[], retry = true) {
+/** In portions: the hub takes 500 files at a time, and a page can hold a thousand. */
+async function loadPreviews(list: SpaceFeedItem[]) {
+  const forLoad = loadId;
+  for (let from = 0; from < list.length && forLoad === loadId; from += PAGE_SIZE) {
+    await loadPreviewPortion(list.slice(from, from + PAGE_SIZE));
+  }
+}
+
+async function loadPreviewPortion(list: SpaceFeedItem[], retry = true) {
   const wanted = list.filter((item) => item.origin === 'qspace' && item.via !== 'link' && withPicture(item) && item.id && !previews[item.key]);
   if (!wanted.length) return;
   const viaRendition: SpaceFeedItem[] = [];
@@ -1853,8 +1883,9 @@ async function loadPreviews(list: SpaceFeedItem[], retry = true) {
     }
   }
   const forLoad = loadId;
+  const jobs: Promise<unknown>[] = [];
   if (viaRendition.length) {
-    void Promise.all(
+    jobs.push(Promise.all(
       viaRendition.map(async (item) => {
         try {
           const url = await renditionUrl(item.hash!, 'thumbnail');
@@ -1872,11 +1903,10 @@ async function loadPreviews(list: SpaceFeedItem[], retry = true) {
           void loadThumbLinks([item], retry);
         }
       }),
-    );
+    ));
   }
-  if (viaThumbLinks.length) {
-    await loadThumbLinks(viaThumbLinks, retry);
-  }
+  if (viaThumbLinks.length) jobs.push(loadThumbLinks(viaThumbLinks, retry));
+  await Promise.all(jobs);
 }
 
 function onPreviewError(item: SpaceFeedItem): void {
