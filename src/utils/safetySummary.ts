@@ -10,6 +10,7 @@ import {
   syncStateKey,
   type Translate,
 } from './deviceStatus';
+import { isHeldCode } from '../desktop/heldFolders';
 
 /** Pending files that have not moved for this long count as stuck. */
 export const STALL_AFTER_MS = 10 * 60 * 1000;
@@ -216,12 +217,16 @@ export function buildSafetyNotices(safety: DriveSafety, ctx: SafetyContext): Saf
         reason = limit ? t('cupRejectedTooLarge').replace('{limit}', limit) : t('cupRejectedTooLargeNoLimit');
       } else if (item.reason === 'quota') {
         reason = t('cupRejectedQuota');
+      } else if (isHeldCode(item.reason)) {
+        reason = t('cupRejectedHeld');
       } else {
         reason = t('cupRejectedRefused');
       }
       return `${item.name} (${formatBytes(item.sizeBytes)}) — ${reason}`;
     });
-    const hintText = ctx.isAdmin ? t('cupSafetyAdminHint') : t('cupSafetyNonAdminHint');
+    // Raising a limit helps none of the files of a held folder.
+    const allHeld = allRejected.length > 0 && allRejected.every((i) => isHeldCode(i.reason));
+    const hintText = allHeld ? t('qcHeldAction') : ctx.isAdmin ? t('cupSafetyAdminHint') : t('cupSafetyNonAdminHint');
     notices.push({
       id: 'rejected',
       level: 'attention',
@@ -231,7 +236,7 @@ export function buildSafetyNotices(safety: DriveSafety, ctx: SafetyContext): Saf
       ),
       lines: itemLines,
       hint: hintText,
-      hintLink: ctx.isAdmin ? { text: hintText, to: '/admin#storage' } : null,
+      hintLink: ctx.isAdmin && !allHeld ? { text: hintText, to: '/admin#storage' } : null,
     });
   }
 

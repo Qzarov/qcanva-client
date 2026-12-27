@@ -489,3 +489,25 @@ describe('buildSafetyNotices: a device listed only for files under «не на Q
     expect(buildSafetyNotices(s, ctx([], 'ru'))[0]).toMatchObject({ id: 'nowhere', isLost: true });
   });
 });
+
+describe('buildSafetyNotices: refused because the folder is held', () => {
+  const refused = (...reasons: string[]) => device({
+    id: 'd1', name: 'Work PC',
+    syncStatus: {
+      rejectedFiles: reasons.length, rejectedBytes: reasons.length * MB,
+      rejected: reasons.map((reason, i) => ({ name: `f${i}`, path: `f${i}`, sizeBytes: MB, reason })),
+    } as never,
+  });
+  const notice = (d: DriveDevice) => buildSafetyNotices(safety(), ctx([d], 'ru', { isAdmin: true }))[0]!;
+
+  it.each(['rule_foreign_folder', 'hub_rule_active', 'folder_shared', 'hub_rule_device_only'])('names the reason (%s), with no advice to raise a limit', (code) => {
+    const n = notice(refused(code));
+    expect(n.lines[0]).toContain('— под «не на Q Hub», перенесено в общую папку');
+    expect(n.hint).toBe('Верните папку на прежнее место или снимите «не на Q Hub».');
+    expect(n.hintLink ?? null).toBeNull();
+  });
+
+  it('keeps the limit advice when another file needs it', () => {
+    expect(notice(refused('folder_shared', 'quota')).hint).toBe('Поднимите лимит в админке');
+  });
+});

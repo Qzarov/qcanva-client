@@ -438,3 +438,59 @@ describe('ThisComputerPanel: files at risk on disconnect', () => {
     }
   });
 });
+
+describe('ThisComputerPanel: folders the service holds back', () => {
+  const { setLocale } = useI18n();
+  const entry = (name: string, owner: string | null = 'other') => ({ name, path: `Общее/${name}`, owner });
+  const show = (n: number, over: Record<string, unknown> = {}) => {
+    node.current = makeNode({ held: ref(Array.from({ length: n }, (_, i) => entry(`П${i}`))), ...over });
+    return mountPanel();
+  };
+  beforeEach(() => {
+    vi.clearAllMocks();
+    setLocale('ru');
+    h.autostartGet.mockResolvedValue(true);
+    document.body.innerHTML = '';
+  });
+
+  it.each([
+    [1, 'Синхронизировано, кроме 1 папки'], [2, 'Синхронизировано, кроме 2 папок'],
+    [5, 'Синхронизировано, кроме 5 папок'], [21, 'Синхронизировано, кроме 21 папки'],
+  ])('does not say «всё» while %i are held', (n, text) => {
+    const w = show(n);
+    expect(w.get('[data-pc-line]').text()).toBe(text);
+    expect(w.get('[data-pc-line]').classes()).toContain('st-pause');
+  });
+
+  it('in English', () => {
+    setLocale('en');
+    expect(show(1).get('[data-pc-line]').text()).toBe('In sync, except 1 folder');
+    expect(show(2).get('[data-pc-line]').text()).toBe('In sync, except 2 folders');
+  });
+
+  it('lists one entry per folder: why, what to do, where', () => {
+    node.current = makeNode({ held: ref([entry('Счета'), entry('Фото', 'own'), entry('Разное', null)]) });
+    const w = mountPanel();
+    const items = w.findAll('[data-held-folder]');
+    expect(items).toHaveLength(3);
+    expect(items[0]!.text()).toContain('Папка «Счета» не отправляется на сервер: она под «не на Q Hub», а её перенесли в общую папку другого человека. Файлы остаются на этом компьютере.');
+    expect(items[0]!.text()).toContain('Верните папку на прежнее место или снимите «не на Q Hub».');
+    expect(items[0]!.text()).toContain('Общее/Счета');
+    expect(items[1]!.text()).toContain('а её перенесли в вашу общую папку.');
+    expect(items[2]!.text()).toContain('Папка «Разное» не отправляется на сервер. Файлы остаются на этом компьютере.');
+    expect(w.get('[data-held]').attributes('aria-label')).toBe('Папки, которые не отправляются на сервер');
+  });
+
+  it('keeps the other states word for word, with the block under them', () => {
+    const w = show(1, { state: ref('paused') });
+    expect(w.get('[data-pc-line]').text()).toBe('Синхронизация на паузе');
+    expect(w.find('[data-held]').exists()).toBe(true);
+  });
+
+  it('says nothing new without held folders, or for a computer of another account', () => {
+    const plain = show(0);
+    expect(plain.get('[data-pc-line]').text()).toBe('Всё синхронизировано');
+    expect(plain.find('[data-held]').exists()).toBe(false);
+    expect(show(1, { state: ref('wrong_account'), ownership: ref('other') }).find('[data-held]').exists()).toBe(false);
+  });
+});
