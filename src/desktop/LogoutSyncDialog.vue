@@ -59,8 +59,8 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => { if (!impac
       <p class="dlg-t">{{ stopped ? t('dskLogoutTextStopped') : t('dskLogoutText') }}</p>
       <!-- The exact list says what the «only here» warning says, more precisely. -->
       <LogoutImpactList v-if="impact" :impact="impact" />
-      <p v-else-if="warn.risky()" class="warn" role="alert" data-logout-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
-      <LogoutImpactUnknown v-if="unknown" :rechecking="rechecking" @recheck="again" />
+      <p v-else-if="warn.risky()" id="logout-only-here" class="warn" role="alert" data-logout-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
+      <LogoutImpactUnknown v-if="unknown" :explained-by="warn.unknown.value ? 'logout-only-here' : undefined" :rechecking="rechecking" @recheck="again" />
       </div>
       <p v-if="error" class="err" role="alert" data-logout-error>{{ error }}</p>
       <!-- With files at risk, or not known, «Cancel» comes first and has the focus; disconnecting comes last. -->

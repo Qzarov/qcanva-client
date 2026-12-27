@@ -66,7 +66,9 @@ describe('removing a device: files at risk', () => {
   it('a failed check is said plainly and removing stays possible as «всё равно»', async () => {
     h.getLogoutImpact.mockRejectedValue(new ApiError(503, 'x'));
     const w = await open();
-    expect(w.get('[data-impact-unknown]').text()).toContain('Не удалось проверить');
+    // This dialog's only-here warning has no «not checked» state: the sentence stays complete.
+    expect(w.get('[data-impact-unknown] [role="alert"]').text()).toBe(useI18n().t('qcLogoutLosesUnknown'));
+    expect(w.get('[data-impact-recheck]').attributes('aria-describedby')).toBeUndefined();
     expect(w.get('[data-remove-confirm]').text()).toBe('Всё равно удалить');
     expect(document.activeElement).toBe(w.get('[data-remove-cancel]').element);
     h.getLogoutImpact.mockResolvedValue({ ...risk, toZero: empty });

@@ -88,7 +88,22 @@ describe('signing out: files at risk', () => {
     const unknown = (await open()).w;
     expect(unknown.get('[data-logout-sync] .dlg-t').text()).toBe(useI18n().t('dskLogoutText'));
     expect(unknown.find('[data-logout-only-here]').exists()).toBe(true);
-    expect(unknown.find('[data-impact-unknown]').exists()).toBe(true);
+    expect(unknown.get('[data-impact-unknown] [role="alert"]').text()).toBe(useI18n().t('qcLogoutLosesUnknown'));
+    expect(unknown.get('[data-impact-recheck]').attributes('aria-describedby')).toBeUndefined();
+  });
+
+  it('both checks failed: one «Не удалось проверить», the button stays and is described by it', async () => {
+    h.getStorageMap.mockRejectedValue(new Error('offline'));
+    h.getSafety.mockRejectedValue(new Error('offline'));
+    h.getLogoutImpact.mockRejectedValue(new Error('offline'));
+    const { w } = await open();
+    const warn = w.get('[data-logout-only-here]');
+    expect(warn.text()).toBe(useI18n().t('dskDisconnectUnknown'));
+    expect(warn.attributes('role')).toBe('alert');
+    expect(w.get('[data-impact-unknown]').text()).toBe('Проверить снова');
+    expect(w.get('[data-impact-unknown]').find('[role="alert"]').exists()).toBe(false);
+    expect(w.get('[data-impact-recheck]').attributes('aria-describedby')).toBe(warn.attributes('id'));
+    expect(warn.attributes('id')).toBeTruthy();
   });
 
   it('«Выйти всё равно» runs the sign-out once, also on a double click', async () => {

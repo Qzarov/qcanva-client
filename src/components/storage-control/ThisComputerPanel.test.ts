@@ -409,6 +409,19 @@ describe('ThisComputerPanel: files at risk on disconnect', () => {
     expect(h.logout).toHaveBeenCalledTimes(1);
   });
 
+  it('both checks failed: one «Не удалось проверить», the button stays and is described by it', async () => {
+    h.getStorageMap.mockRejectedValue(new Error('offline'));
+    h.getSafety.mockRejectedValue(new Error('offline'));
+    h.getLogoutImpact.mockRejectedValue(new TypeError('Failed to fetch'));
+    const w = await openDialog();
+    const warn = w.get('[data-pc-disconnect-only-here]');
+    expect(warn.text()).toBe(useI18n().t('dskDisconnectUnknown'));
+    expect(warn.attributes('role')).toBe('alert');
+    expect(w.get('[data-impact-unknown]').text()).toBe('Проверить снова');
+    expect(w.get('[data-impact-recheck]').attributes('aria-describedby')).toBe(warn.attributes('id'));
+    expect(warn.attributes('id')).toBeTruthy();
+  });
+
   it('a hub that hangs holds the button for 8 s at most; «Отмена» works meanwhile', async () => {
     vi.useFakeTimers();
     try {

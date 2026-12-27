@@ -2,15 +2,19 @@
 import { useI18n } from '../composables/useI18n';
 
 /** Said when the hub could not be asked which files would lose copies: not knowing is not «safe». */
-defineProps<{ rechecking: boolean }>();
+defineProps<{
+  rechecking: boolean;
+  /** Id of a warning on screen that already says the check failed: the button alone stays, described by it. */
+  explainedBy?: string;
+}>();
 const emit = defineEmits<{ recheck: [] }>();
 const { t } = useI18n();
 </script>
 
 <template>
   <div class="unknown" data-impact-unknown>
-    <p class="text" role="alert">{{ t('qcLogoutLosesUnknown') }}</p>
-    <button type="button" class="again" data-impact-recheck :disabled="rechecking" :aria-busy="rechecking" @click="emit('recheck')">{{ t('qcActRecheck') }}</button>
+    <p v-if="!explainedBy" class="text" role="alert">{{ t('qcLogoutLosesUnknown') }}</p>
+    <button type="button" class="again" data-impact-recheck :disabled="rechecking" :aria-busy="rechecking" :aria-describedby="explainedBy" @click="emit('recheck')">{{ t('qcActRecheck') }}</button>
   </div>
 </template>
 
