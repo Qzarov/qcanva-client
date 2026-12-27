@@ -86,4 +86,33 @@ describe('DriveDevicesView: this computer takes its connection from the local se
     const c = await conn('synced', { ownership: ref('other') });
     expect(c.me.text()).toContain('Был в сети');
   });
+
+  describe('the safety banner', () => {
+    const safe = { files: 2, bytes: 20, onHub: { files: 2, bytes: 20 }, notOnHub: { files: 0, bytes: 0, devices: [], nowhere: { files: 0, bytes: 0 } }, uploading: { files: 0, bytes: 0 } };
+    async function banner(over: Record<string, unknown>) {
+      vi.mocked(driveApi.getSafety).mockResolvedValue(safe as never);
+      node.current = makeNode('synced', over);
+      const w = mount(DriveDevicesView, { global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } } });
+      mounted.push(w);
+      await flushPromises();
+      return w.get('[data-safety-level]');
+    }
+    const held = () => ref([{ name: 'Счета', path: 'Счета', owner: 'own' }]);
+
+    it('does not say all files are safe while a folder is held on this computer', async () => {
+      const b = await banner({ held: held() });
+      expect(b.attributes('data-safety-level')).toBe('attention');
+      expect(b.text()).toContain('«Счета»');
+      expect(b.text()).not.toContain('Все файлы в сохранности');
+    });
+
+    it('takes the rules’ counts from the hub folders', async () => {
+      vi.mocked(driveApi.getSafetyFolders).mockResolvedValue({ folders: [{ folderId: 'a', belowRequiredFiles: 2 }] } as never);
+      expect((await banner({})).text()).toContain('2 файла под «не на Q Hub» хранятся в меньшем числе копий');
+    });
+
+    it('is as before without both', async () => {
+      expect((await banner({})).text()).toContain('Все файлы в сохранности');
+    });
+  });
 });

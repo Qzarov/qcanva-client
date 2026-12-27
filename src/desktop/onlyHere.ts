@@ -2,6 +2,7 @@ import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue';
 import { driveApi } from '../api/drive';
 import { useI18n } from '../composables/useI18n';
 import { formatFiles, formatFilesAndSize } from '../utils/deviceStatus';
+import type { HeldFolder } from './heldFolders';
 
 export interface OnlyHere {
   files: number;
@@ -14,21 +15,32 @@ export interface OnlyHere {
 export type OnlyHereResult = OnlyHere | 'unknown' | null;
 
 export const ONLY_HERE_TIMEOUT_MS = 10_000;
+const SPLIT_TIMEOUT_MS = 3_000;
 
 async function fromStorageMap(nodeId: string): Promise<OnlyHere | null> {
-  const rows = (await driveApi.getStorageMap()).folders ?? [];
-  const here = (f: (typeof rows)[number]) =>
-    (f.devices ?? []).reduce((n, d) => n + (d.nodeId === nodeId ? (d.onlyHereFiles ?? 0) : 0), 0);
+  const map = await driveApi.getStorageMap();
+  const rows = map.folders ?? [];
   // With hub rules the nested folders are rows too, and every row counts its whole subtree.
-  const nested = new Map<string, number>();
-  for (const f of rows) if (f.parentId) nested.set(f.parentId, (nested.get(f.parentId) ?? 0) + here(f));
   let files = 0;
-  let offHub = 0;
   for (const f of rows) {
-    if (!f.parentId) files += here(f);
-    if (f.effectiveHubRule?.mode === 'device_only') offHub += here(f) - ((f.folderId && nested.get(f.folderId)) || 0);
+    if (f.parentId) continue;
+    for (const d of f.devices ?? []) if (d.nodeId === nodeId) files += d.onlyHereFiles ?? 0;
   }
-  return files > 0 ? { files, bytes: null, offHub: Math.max(0, Math.min(files, offHub)) } : null;
+  // The map cannot tell the files that are never uploaded (the rule skips some kinds, and a cut map may lack
+  // the rule's own row), and counts a hub copy its own way: with a rule in sight the summary is asked too.
+  const ruled = map.foldersTruncated || rows.some((f) => f.effectiveHubRule?.mode === 'device_only');
+  const offOnly = ruled ? await keptOffOnly(nodeId) : 0;
+  const total = Math.max(files, offOnly);
+  return total > 0 ? { files: total, bytes: null, offHub: offOnly } : null;
+}
+
+/** Files under «не на Q Hub» that only this computer holds; 0 when the summary does not say in time. */
+function keptOffOnly(nodeId: string): Promise<number> {
+  const asked = driveApi.getSafety().then(
+    (s) => s.notOnHub.devices.find((d) => d.nodeId === nodeId)?.offHubOnlyHereFiles ?? 0,
+    () => 0,
+  );
+  return Promise.race([asked, new Promise<number>((resolve) => setTimeout(() => resolve(0), SPLIT_TIMEOUT_MS))]);
 }
 
 async function fromSafety(nodeId: string): Promise<OnlyHere | null> {
@@ -38,8 +50,9 @@ async function fromSafety(nodeId: string): Promise<OnlyHere | null> {
   const offHub = entry?.offHubOnlyHereFiles ?? 0;
   const files = (entry?.files ?? 0) + offHub;
   if (files > 0) return { files, bytes: entry!.bytes + (entry!.offHubOnlyHereBytes ?? 0), offHub };
-  // An older hub keeps such files out of this list and does not count them by device: nothing is known.
-  if (safety.deviceOnlyFiles && !devices.some((d) => d.offHubOnlyHereFiles !== undefined)) {
+  // An older hub lists devices without the counts of kept-off files: nothing is known about them.
+  // (A current hub also lists a device that has only such files, so an empty list means none.)
+  if (safety.deviceOnlyFiles && devices.length && !devices.some((d) => d.offHubOnlyHereFiles !== undefined)) {
     throw new Error('files kept off Q Hub are not listed by device');
   }
   return null;
@@ -70,13 +83,15 @@ export function readOnlyHere(nodeId: string | null, timeoutMs = ONLY_HERE_TIMEOU
 }
 
 /** Loads the warning when the dialog opens; `checking` is true until the answer or the timeout. */
-export function useOnlyHereWarning(nodeId: () => string | null): {
+export function useOnlyHereWarning(nodeId: () => string | null, held: () => readonly HeldFolder[] = () => []): {
   onlyHere: Ref<OnlyHere | null>;
   unknown: Ref<boolean>;
   checking: Ref<boolean>;
   /** The main button must say «Отключить всё равно». */
   risky: () => boolean;
   text: () => string;
+  /** The sentence about held folders ('' without them); shown whatever else the dialog says. */
+  heldText: () => string;
   /** Asks again; the old sentence stays until the answer. */
   recheck: () => Promise<void>;
 } {
@@ -100,7 +115,13 @@ export function useOnlyHereWarning(nodeId: () => string | null): {
     onlyHere,
     unknown,
     checking,
-    risky: () => unknown.value || onlyHere.value !== null,
+    risky: () => unknown.value || onlyHere.value !== null || held().length > 0,
+    heldText: () => {
+      const list = held();
+      if (!list.length) return '';
+      const names = list.slice(0, 3).map((f) => t('cupQuotedName').replace('{name}', () => f.name)).join(', ');
+      return t('dskHeldOnlyHere').replace('{names}', () => (list.length > 3 ? `${names}…` : names));
+    },
     text: () => {
       if (unknown.value) return t('dskDisconnectUnknown');
       const o = onlyHere.value;

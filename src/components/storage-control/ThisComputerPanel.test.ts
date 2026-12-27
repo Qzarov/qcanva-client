@@ -476,7 +476,9 @@ describe('ThisComputerPanel: folders the service holds back', () => {
     expect(items[0]!.text()).toContain('Папка «Счета» не отправляется на сервер: она под «не на Q Hub», а её перенесли в общую папку другого человека. Файлы остаются на этом компьютере.');
     expect(items[0]!.text()).toContain('Верните папку на прежнее место или снимите «не на Q Hub».');
     expect(items[0]!.text()).toContain('Общее/Счета');
-    expect(items[1]!.text()).toContain('а её перенесли в вашу общую папку.');
+    expect(items[1]!.text()).toContain('«Фото» не отправляется на сервер: перенос не принят, правило «не на Q Hub» и общий доступ несовместимы. Файлы остаются на этом компьютере.');
+    expect(items[1]!.text()).toContain('Верните на прежнее место или снимите «не на Q Hub».');
+    expect(items[1]!.text()).not.toContain('вашу общую папку');
     expect(items[2]!.text()).toContain('Папка «Разное» не отправляется на сервер. Файлы остаются на этом компьютере.');
     expect(w.get('[data-held]').attributes('aria-label')).toBe('Папки, которые не отправляются на сервер');
   });
@@ -492,5 +494,26 @@ describe('ThisComputerPanel: folders the service holds back', () => {
     expect(plain.get('[data-pc-line]').text()).toBe('Всё синхронизировано');
     expect(plain.find('[data-held]').exists()).toBe(false);
     expect(show(1, { state: ref('wrong_account'), ownership: ref('other') }).find('[data-held]').exists()).toBe(false);
+  });
+});
+
+describe('ThisComputerPanel: disconnecting with a held folder', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useI18n().setLocale('ru');
+    h.autostartGet.mockResolvedValue(true);
+    h.getStorageMap.mockResolvedValue({ folders: [] });
+    h.getLogoutImpact.mockResolvedValue({ toZero: { files: 0, bytes: 0, sample: [] }, belowRequired: { files: 0, bytes: 0, sample: [] } });
+    document.body.innerHTML = '';
+  });
+
+  it('says that its files may be only on this computer, and the button is «всё равно»', async () => {
+    node.current = makeNode({ held: ref([{ name: 'Счета', path: 'Счета', owner: 'own' }]) });
+    const w = mountPanel();
+    await w.get('[data-pc-menu-btn]').trigger('click');
+    await w.get('[data-pc-disconnect]').trigger('click');
+    await flushPromises();
+    expect(w.get('[data-pc-disconnect-held]').text()).toContain('«Счета»');
+    expect(w.get('[data-pc-disconnect-go]').text()).toBe('Отключить всё равно');
   });
 });

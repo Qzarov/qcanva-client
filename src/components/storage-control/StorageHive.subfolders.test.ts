@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { useI18n } from '../../composables/useI18n';
 import type { Place, StorageRow } from '../../storage-control/model';
@@ -51,6 +51,7 @@ describe('subfolders in the hive', () => {
     const pc = w.get('[data-hive-cell="pc"]');
     expect(pc.text()).toContain('Deals');
     expect(pc.find('[data-cell-btn="folder:deals|pc"] [data-only-one]').exists()).toBe(true);
+    expect(w.find('[data-hive-cell="hub"] [data-hub-off-icon]').exists()).toBe(true);
     expect(w.get('[data-hive-cell="hub"]').text()).toContain('ещё');
   });
 
@@ -60,6 +61,10 @@ describe('subfolders in the hive', () => {
     expect(document.querySelector('[data-hive-menu]')).not.toBeNull();
     await w.get('[data-cell-btn="folder:deals|pc"]').trigger('click');
     expect(w.emitted('cell')).toEqual([[{ rowId: 'folder:deals', placeId: 'pc' }]]);
+    await w.get('[data-tray-token="folder:deals"]').trigger('pointerenter', { pointerType: 'mouse' });
+    expect(w.get('[data-cell-btn="folder:deals|pc"]').classes()).toContain('on');
+    await w.get('[data-tray-token="folder:deals"]').trigger('pointerleave');
+    expect(w.get('[data-cell-btn="folder:deals|pc"]').classes()).not.toContain('on');
     await w.get('[data-tray-token="folder:deals"]').trigger('focus');
     expect(w.get('[data-cell-btn="folder:deals|pc"]').classes()).toContain('on');
     expect(w.get('[data-tray-token="folder:deals"]').attributes('data-drag-token')).toBe('folder:deals');
@@ -88,5 +93,36 @@ describe('subfolders in the hive', () => {
     expect(line.get('[aria-hidden="true"]').text()).toBe('↓ 2 файла · с Q Hub');
     expect(line.attributes('title')).toBe('Скачивается · 2 файла · с Q Hub');
     expect(line.get('.sr').text()).toBe('Скачивается · 2 файла · с Q Hub');
+  });
+});
+
+describe('StorageHive: dragging a subfolder', () => {
+  it('a subfolder token dropped on a device stores that subfolder there', async () => {
+    // Reduced motion: the token lands at once.
+    window.matchMedia = ((q: string) => ({ matches: q.includes('reduce'), media: q, addEventListener: () => undefined, removeEventListener: () => undefined, addListener: () => undefined, removeListener: () => undefined, onchange: null, dispatchEvent: () => false })) as typeof window.matchMedia;
+    const tab = sp('tab', 'Tablet');
+    const list = rows().map((r) => ({ ...r, places: { ...r.places, tab: place({ mode: 'on_demand', state: 'on_demand', percent: 0, haveFiles: 0, haveBytes: 0 }) } }));
+    const w = mount(StorageHive, {
+      props: { rows: list, places: [...places, tab], quota: null, thisId: 'pc', ownership: 'own', freeBytes: 400 * GB },
+      attachTo: document.body,
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+    });
+    mounted.push(w as unknown as ReturnType<typeof mount>);
+    const at: Record<string, number> = { hub: 700, pc: 100, tab: 400 };
+    for (const el of w.findAll('[data-hive-cell]')) {
+      const x = at[el.attributes('data-hive-cell')!]!;
+      (el.element as HTMLElement).getBoundingClientRect = () => ({ left: x - 60, right: x + 60, top: 50, bottom: 150, width: 120, height: 100, x: x - 60, y: 50, toJSON: () => ({}) }) as DOMRect;
+    }
+    const fire = (target: EventTarget, type: string, x: number, y: number) => {
+      const e = new MouseEvent(type, { clientX: x, clientY: y, bubbles: true });
+      Object.defineProperty(e, 'pointerId', { value: 1 });
+      target.dispatchEvent(e);
+    };
+    fire(w.get('[data-tray-token="folder:deals"]').element, 'pointerdown', 100, 400);
+    fire(window, 'pointermove', 110, 380);
+    fire(window, 'pointermove', 400, 100);
+    await flushPromises();
+    fire(window, 'pointerup', 400, 100);
+    expect(w.emitted('store')).toEqual([[{ rowId: 'folder:deals', placeId: 'tab', from: null }]]);
   });
 });

@@ -207,7 +207,7 @@ describe('StorageControl with the hub rule switch', () => {
     sc.quota = ref(null);
     sc.loading = ref(false);
     sc.error = ref(null);
-    sc.features = rules === undefined ? undefined : ref({ rules, move: false, drop: false, bytesQuota: false, downloadSource: false });
+    sc.features = rules === undefined ? undefined : ref({ rules, move: false, drop: true, bytesQuota: false, downloadSource: false });
   }
   const mountSc = () => mount(StorageControl, { attachTo: document.body, global: { stubs } });
 
@@ -341,5 +341,25 @@ describe('a device that never connected', () => {
       sp('c', 'Old', { device: { lastSeenAt: '2026-12-27' } as never }),
     ];
     expect(devicesWithoutProof(places)).toEqual(['Old']);
+  });
+});
+
+describe('HubRuleSwitch on a hub that does not drop its copies (no features.drop)', () => {
+  beforeEach(() => { useI18n().setLocale('ru'); document.body.innerHTML = ''; });
+
+  it('promises no deletion: not in the hint, the preview or the confirmation', async () => {
+    const w = mount(HubRuleSwitch, { props: { row: row(), rule: null, preview: null, drop: false }, attachTo: document.body });
+    expect(w.text()).not.toContain('удалит свою копию');
+    await w.get('[data-hub-switch]').trigger('click');
+    await w.setProps({ preview: PREVIEW });
+    expect(w.text()).not.toContain('освободится');
+    expect(w.text()).not.toContain('удалит');
+    await w.get('[data-hub-apply]').trigger('click');
+    await flushPromises();
+    const dialog = document.body.querySelector('[data-hub-confirm]')!.textContent!;
+    expect(dialog).toContain('То, что уже на Q Hub, там останется.');
+    expect(dialog).not.toContain('удалит свою копию');
+    expect(dialog).not.toContain('освободится');
+    w.unmount();
   });
 });

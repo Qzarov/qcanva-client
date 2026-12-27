@@ -338,7 +338,9 @@ const showAllMoves = ref(false);
 /** Moves the person has started or cancelled on this screen: their outcome stays in sight. */
 const acted = reactive(new Set<string>());
 /** Waits for the person or has failed: never folded away. */
-const needsPerson = (m: Move) => m.state === 'failed' || !!m.blockedBy || (m.stuckFiles ?? 0) > 0 || (m.lostFiles ?? 0) > 0;
+const needsPerson = (m: Move) => m.state === 'failed' || !!m.blockedBy || (m.stuckFiles ?? 0) > 0 || (m.lostFiles ?? 0) > 0
+  // Done, yet the space was not freed: the person has to know.
+  || (m.state === 'done' && (m.leftOnSourceFiles ?? 0) > 0);
 const cardGroups = computed(() => {
   const front: typeof moveCards.value = [];
   const folded: typeof moveCards.value = [];
@@ -798,6 +800,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
       <DevicePopover v-if="pop.kind === 'device'" :hub-rules="hubRulesOn" :place="popPlace" :places="sc.places.value" :quota="sc.quota.value" />
       <template v-else-if="hubSwitchRow">
       <HubRuleSwitch
+        :drop="sc.features?.value.drop === true"
         :row="hubSwitchRow"
         :rule="hubSwitchRow.hubRule ?? null"
         :preview="hubPreview"

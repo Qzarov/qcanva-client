@@ -3,6 +3,7 @@ import {
   filesPluralKey,
   formatBytes,
   formatDuration,
+  formatFiles,
   formatFilesAndSize,
   formatRelativeTime,
   pendingSplit,
@@ -10,7 +11,7 @@ import {
   syncStateKey,
   type Translate,
 } from './deviceStatus';
-import { isHeldCode } from '../desktop/heldFolders';
+import { isForeignHeld, isHeldCode, type HeldFolder } from '../desktop/heldFolders';
 
 /** Pending files that have not moved for this long count as stuck. */
 export const STALL_AFTER_MS = 10 * 60 * 1000;
@@ -21,7 +22,7 @@ export type SafetyLevel = 'ok' | 'attention' | 'loss';
 
 /** One statement of the "Are my files safe?" block. */
 export interface SafetyNotice {
-  id: 'nowhere' | 'lost' | 'rejected' | 'stalled' | 'notOnHub' | 'uploading' | 'ok';
+  id: 'nowhere' | 'lost' | 'rejected' | 'stalled' | 'notOnHub' | 'uploading' | 'ok' | 'held' | 'below' | 'choice';
   level: SafetyLevel;
   title: string;
   /** Muted lines under the title, one sentence or one device per line. */
@@ -35,6 +36,10 @@ export interface SafetyNotice {
 }
 
 export interface SafetyContext {
+  /** Folders held back on this computer: the hub cannot know what was added to them. */
+  held?: readonly HeldFolder[];
+  /** Files under «не на Q Hub» with fewer copies than their rule requires; null while not known. */
+  belowRequired?: number | null;
   t: Translate;
   locale: string;
   now: number;
@@ -218,7 +223,7 @@ export function buildSafetyNotices(safety: DriveSafety, ctx: SafetyContext): Saf
       } else if (item.reason === 'quota') {
         reason = t('cupRejectedQuota');
       } else if (isHeldCode(item.reason)) {
-        reason = t('cupRejectedHeld');
+        reason = t(isForeignHeld(item.reason) ? 'cupRejectedHeld' : 'cupRejectedHeldAny');
       } else {
         reason = t('cupRejectedRefused');
       }
@@ -226,7 +231,8 @@ export function buildSafetyNotices(safety: DriveSafety, ctx: SafetyContext): Saf
     });
     // Raising a limit helps none of the files of a held folder.
     const allHeld = allRejected.length > 0 && allRejected.every((i) => isHeldCode(i.reason));
-    const hintText = allHeld ? t('qcHeldAction') : ctx.isAdmin ? t('cupSafetyAdminHint') : t('cupSafetyNonAdminHint');
+    const heldHint = allRejected.every((i) => isForeignHeld(i.reason)) ? 'qcHeldAction' : 'qcHeldActionAny';
+    const hintText = allHeld ? t(heldHint) : ctx.isAdmin ? t('cupSafetyAdminHint') : t('cupSafetyNonAdminHint');
     notices.push({
       id: 'rejected',
       level: 'attention',
@@ -328,13 +334,54 @@ export function buildSafetyNotices(safety: DriveSafety, ctx: SafetyContext): Saf
     });
   }
 
-  if (notices.length === 0 && safety.uploading.files > 0) {
+  // Folders held back and copies short of a rule: neither leaves room for «all files are safe».
+  const heldNow = ctx.held ?? [];
+  const oneDevice = safety.notOnHub.devices.filter((d) => (d.offHubOnlyHereFiles ?? 0) > 0);
+  const oneDeviceFiles = oneDevice.reduce((n, d) => n + d.offHubOnlyHereFiles!, 0);
+  const oneDeviceBytes = oneDevice.reduce((n, d) => n + (d.offHubOnlyHereBytes ?? 0), 0);
+  const deviceLines = oneDevice.map((d) => t('cupSafetyOnlyOn')
+    .replace('{name}', () => d.name)
+    .replace('{files}', sizeOf(d.offHubOnlyHereFiles!, d.offHubOnlyHereBytes ?? 0, ctx)));
+  const quiet = notices.length === 0;
+  const warnings = notices.length;
+  if (heldNow.length) {
+    const names = heldNow.slice(0, 3).map((f) => t('cupQuotedName').replace('{name}', () => f.name)).join(', ');
+    notices.push({
+      id: 'held',
+      level: 'attention',
+      title: t('cupSafetyHeld'),
+      lines: [t('cupSafetyHeldLine').replace('{names}', () => (heldNow.length > 3 ? `${names}…` : names))],
+      hint: null,
+    });
+  }
+  const below = ctx.belowRequired ?? 0;
+  if (below > 0) {
+    notices.push({
+      id: 'below',
+      level: 'attention',
+      title: pick(below, ctx, 'cupSafetyBelow', 'cupSafetyBelowOne').replace('{files}', formatFiles(below, ctx.locale, t)),
+      lines: deviceLines,
+      hint: null,
+    });
+  } else if (ctx.belowRequired === null && oneDeviceFiles > 0) {
+    // Whether it is by the person's choice is not known yet: no claim either way.
+    notices.push({
+      id: 'below',
+      level: 'attention',
+      title: t('cupSafetyOneDevice').replace('{files}', sizeOf(oneDeviceFiles, oneDeviceBytes, ctx)),
+      lines: deviceLines,
+      hint: null,
+    });
+  }
+  const promisesLess = off || notices.length > warnings;
+
+  if (quiet && safety.uploading.files > 0) {
     const left = pick(safety.uploading.files, ctx, 'cupSafetyLeft', 'cupSafetyLeftOne').replace(
       '{files}',
       sizeOf(safety.uploading.files, safety.uploading.bytes, ctx),
     );
     const eta = etaMs(safety, ctx.devices);
-    const parts = [left, t(off ? 'cupSafetyUploadingDoneRest' : 'cupSafetyUploadingDone')];
+    const parts = [left, t(promisesLess ? 'cupSafetyUploadingDoneRest' : 'cupSafetyUploadingDone')];
     if (eta !== null) parts.push(etaText(eta, ctx));
     notices.push({
       id: 'uploading',
@@ -352,13 +399,17 @@ export function buildSafetyNotices(safety: DriveSafety, ctx: SafetyContext): Saf
     const all = files > 0
       ? pick(files, ctx, 'cupSafetyOkLine', 'cupSafetyOkLineOne').replace('{files}', sizeOf(files, Math.max(0, bytes), ctx))
       : offLine ? null : t('cupSafetyOkEmpty');
-    notices.push({
-      id: 'ok',
-      level: 'ok',
-      title: t('cupSafetyOk'),
-      lines: [all, offLine].filter((line): line is string => line !== null),
-      hint: null,
-    });
+    const lines = [all, offLine].filter((line): line is string => line !== null);
+    notices.push(oneDeviceFiles > 0
+      // One copy is enough by the person's choice: no alarm, and not «all safe» for these.
+      ? {
+        id: 'choice',
+        level: 'ok',
+        title: t('cupSafetyChoice').replace('{files}', sizeOf(oneDeviceFiles, oneDeviceBytes, ctx)),
+        lines: [...deviceLines, ...lines],
+        hint: null,
+      }
+      : { id: 'ok', level: 'ok', title: t('cupSafetyOk'), lines, hint: null });
   }
 
   return notices;

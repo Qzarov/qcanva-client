@@ -11,7 +11,9 @@ import HubRuleConfirm from './HubRuleConfirm.vue';
  * the hub for a preview (`preview`); «Применить…» then opens a confirmation, and only its «yes» emits `apply`.
  * The host must not render this on a hub without `features.rules`.
  */
-const props = defineProps<{
+const props = withDefaults(defineProps<{
+  /** `features.drop`: without it the hub removes nothing it already has, so nothing is promised. */
+  drop?: boolean;
   row: StorageRow;
   /** The rule now in force for the folder; null = none (keeps on Q Hub). */
   rule: DriveHubRuleEffective | null;
@@ -23,7 +25,7 @@ const props = defineProps<{
   errorKey?: MessageKey | null;
   /** Names of devices whose service cannot prove a copy. */
   oldDevices?: readonly string[];
-}>();
+}>(), { drop: true });
 const emit = defineEmits<{
   preview: [payload: { mode: DriveHubRuleMode; allowSingleCopy: boolean }];
   apply: [payload: { mode: DriveHubRuleMode; allowSingleCopy: boolean }];
@@ -70,7 +72,7 @@ function go() {
 
 const previewText = computed(() => {
   const p = props.preview;
-  if (!draftOff.value || !p) return '';
+  if (!draftOff.value || !p || !props.drop) return '';
   // «0 B will be freed» reads as «nothing will happen».
   const key: MessageKey = p.readyBytes > 0 ? 'qcHubOffPreview' : p.waitingFiles > 0 ? 'qcHubOffPreviewWaiting' : 'qcHubOffPreviewNone';
   return t(key).replace('{size}', formatBytes(p.readyBytes)).replace('{n}', String(p.waitingFiles));
@@ -100,7 +102,7 @@ const oldTexts = computed(() => (props.oldDevices ?? []).map((name) => t('qcHubO
       <span class="track" aria-hidden="true"><i /></span>
       <span class="lbl">{{ t('qcHubOff') }}</span>
     </button>
-    <p id="hrs-hint" class="hint">{{ t('qcHubOffHint') }}</p>
+    <p id="hrs-hint" class="hint">{{ t(drop ? 'qcHubOffHint' : 'qcHubOffHintNoDrop') }}</p>
 
     <label v-if="draftOff" class="chk" data-hub-single>
       <input v-model="single" type="checkbox" :disabled="busy" data-hub-single-box @change="onSingle" />
@@ -131,6 +133,7 @@ const oldTexts = computed(() => (props.oldDevices ?? []).map((name) => t('qcHubO
       :mode="mode"
       :allow-single-copy="draftOff && single"
       :preview="preview"
+      :drop="drop"
       :bytes="row.bytes"
       @cancel="confirming = false"
       @go="go"

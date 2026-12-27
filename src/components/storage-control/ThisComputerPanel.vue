@@ -291,7 +291,7 @@ watch(() => node.info.value?.autostart, (v) => { if (autostart.value === null &&
 
     <ConnectComputerDialog v-if="connectOpen" @close="connectOpen = false" />
 
-    <UiModal v-if="disconnectOpen" class="dlg-fit" :label="t('qcPcDisconnectTitle')" aria-describedby="pc-disconnect-text pc-disconnect-impact-intro pc-disconnect-only-here pc-disconnect-unknown" @close="closeDisconnect">
+    <UiModal v-if="disconnectOpen" class="dlg-fit" :label="t('qcPcDisconnectTitle')" aria-describedby="pc-disconnect-text pc-disconnect-impact-intro pc-disconnect-only-here pc-disconnect-held pc-disconnect-unknown" @close="closeDisconnect">
       <DisconnectBody :root="root" :node-id="node.nodeId.value" @cancel="closeDisconnect" @go="disconnect" />
     </UiModal>
   </section>

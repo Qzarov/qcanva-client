@@ -10888,6 +10888,9 @@ export interface operations {
                                 lastSeenAt: string | null;
                                 name: string;
                                 nodeId: string;
+                                offHubOnlyHereBytes: number;
+                                /** @description Only with features.rules. Not in files: kept off Q Hub by a folder rule and held by this device alone */
+                                offHubOnlyHereFiles: number;
                             }[];
                             files: number;
                             nowhere: {

@@ -16,6 +16,8 @@ export interface HeldFolder {
 const OTHER_CODE = 'rule_foreign_folder';
 const OWN_CODES = ['hub_rule_active', 'folder_shared', 'hub_rule_device_only'];
 
+/** True when the code says whose shared folder it is; the own codes do not say which way the move went. */
+export const isForeignHeld = (code: unknown): boolean => code === OTHER_CODE;
 /** True for a refusal code that means «held back». */
 export const isHeldCode = (code: unknown): boolean => code === OTHER_CODE || OWN_CODES.includes(code as string);
 

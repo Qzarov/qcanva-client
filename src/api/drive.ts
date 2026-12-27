@@ -212,14 +212,10 @@ export type DriveDevice = Override<
 export type DriveSafetyCount = HubResponse<'/api/drive/safety', 'get'>['onHub'];
 
 /** A device holding files that the hub has no copy of. */
-export type DriveSafetyDevice = Refine<
-  ItemOf<HubResponse<'/api/drive/safety', 'get'>['notOnHub']['devices']>,
-  { kind: DriveDeviceKind | string }
-> & {
-  /** Files under «не на Q Hub» that exist nowhere else; not part of `files`. An entry may be listed only for them. */
-  offHubOnlyHereFiles?: number; // расходится со схемой хаба: поля ещё нет в openapi, старые хабы не присылают
-  offHubOnlyHereBytes?: number; // расходится со схемой хаба: поля ещё нет в openapi, старые хабы не присылают
-};
+type GeneratedSafetyDevice = ItemOf<HubResponse<'/api/drive/safety', 'get'>['notOnHub']['devices']>;
+type OffHubKey = 'offHubOnlyHereFiles' | 'offHubOnlyHereBytes';
+export type DriveSafetyDevice = Refine<Omit<GeneratedSafetyDevice, OffHubKey>, { kind: DriveDeviceKind | string }>
+  & Partial<Pick<GeneratedSafetyDevice, OffHubKey>>; // расходится со схемой хаба: опционально для старых хабов
 
 /**
  * "Are my files safe?" (GET /drive/safety, needs the hub with the safety summary).
@@ -234,7 +230,7 @@ export type DriveSafety = Override<
     }
   >,
   {
-    notOnHub: Refine<
+    notOnHub: Override<
       HubResponse<'/api/drive/safety', 'get'>['notOnHub'],
       {
         devices: DriveSafetyDevice[];

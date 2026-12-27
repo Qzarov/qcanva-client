@@ -17,7 +17,7 @@ const reason = (f: HeldFolder) => t(f.owner === 'other' ? 'qcHeldOther' : f.owne
     <ul class="held-list">
       <li v-for="(f, i) in folders" :key="`${f.path}|${f.name}|${i}`" data-held-folder>
         <p class="held-text">{{ reason(f) }}</p>
-        <p class="held-text">{{ t('qcHeldAction') }}</p>
+        <p class="held-text">{{ t(f.owner === 'other' ? 'qcHeldAction' : 'qcHeldActionAny') }}</p>
         <p v-if="f.path" class="held-path">{{ f.path }}</p>
       </li>
     </ul>

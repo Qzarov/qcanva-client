@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent } from 'vue';
 import { useI18n } from '../composables/useI18n';
 import { driveApi } from '../api/drive';
-import { readOnlyHere, useOnlyHereWarning } from './onlyHere';
+import { ONLY_HERE_TIMEOUT_MS, readOnlyHere, useOnlyHereWarning } from './onlyHere';
 
 /** The fallback when the storage map cannot be read: the safety summary. */
 const safety = (deviceOnlyFiles: number | undefined) => ({ notOnHub: { devices: [] }, deviceOnlyFiles }) as never;
@@ -12,10 +12,16 @@ const safety = (deviceOnlyFiles: number | undefined) => ({ notOnHub: { devices: 
 describe('«only on this computer» from the safety summary', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('is «could not check» when files are kept off Q Hub: the summary no longer lists them by device', async () => {
+  it('is «could not check» when an older hub lists devices but does not count kept-off files by device', async () => {
+    vi.spyOn(driveApi, 'getStorageMap').mockRejectedValue(new Error('no map'));
+    vi.spyOn(driveApi, 'getSafety').mockResolvedValue({ notOnHub: { devices: [{ nodeId: 'n2', files: 1, bytes: 1 }] }, deviceOnlyFiles: 2 } as never);
+    expect(await readOnlyHere('n1')).toBe('unknown');
+  });
+
+  it('is «nothing» when the hub lists no device: all kept-off files have their copies', async () => {
     vi.spyOn(driveApi, 'getStorageMap').mockRejectedValue(new Error('no map'));
     vi.spyOn(driveApi, 'getSafety').mockResolvedValue(safety(2));
-    expect(await readOnlyHere('n1')).toBe('unknown');
+    expect(await readOnlyHere('n1')).toBeNull();
   });
 
   it.each([0, undefined])('stays «nothing» without such files (%s)', async (n) => {
@@ -49,17 +55,65 @@ describe('«only on this computer» and files under «не на Q Hub» that exi
     expect(await readOnlyHere('n1')).toBeNull();
   });
 
-  it('counts a storage map with nested rows once, and marks the files of «не на Q Hub» folders', async () => {
-    // Every row counts its whole subtree: A holds B (kept off Q Hub), which holds C (kept on Q Hub again).
-    const row = (folderId: string | null, parentId: string | null, onlyHereFiles: number, mode?: string) => ({
-      folderId, parentId, effectiveHubRule: mode ? { mode } : null, devices: [{ nodeId: 'n1', onlyHereFiles }],
-    });
-    vi.spyOn(driveApi, 'getStorageMap').mockResolvedValue({
-      folders: [row('a', null, 7), row('b', 'a', 5, 'device_only'), row('c', 'b', 2, 'keep'), row(null, null, 1)],
-    } as never);
-    const asked = vi.spyOn(driveApi, 'getSafety');
-    expect(await readOnlyHere('n1')).toEqual({ files: 8, bytes: null, offHub: 3 });
-    expect(asked).not.toHaveBeenCalled();
+  // Every row counts its whole subtree: A holds B (kept off Q Hub), which holds C (kept on Q Hub again).
+  const row = (folderId: string | null, parentId: string | null, onlyHereFiles: number, mode?: string) => ({
+    folderId, parentId, effectiveHubRule: mode ? { mode } : null, devices: [{ nodeId: 'n1', onlyHereFiles }],
+  });
+  const nested = [row('a', null, 7), row('b', 'a', 5, 'device_only'), row('c', 'b', 2, 'keep'), row(null, null, 1)];
+  const mapped = (folders: object[], more: object = {}) =>
+    vi.spyOn(driveApi, 'getStorageMap').mockResolvedValue({ folders, ...more } as never);
+  const summary = (offHubOnlyHereFiles: number) => vi.spyOn(driveApi, 'getSafety')
+    .mockResolvedValue({ notOnHub: { devices: [entry('n1', { files: 6, offHubOnlyHereFiles })] } } as never);
+
+  it('counts a storage map with nested rows once; the summary says how many are never uploaded', async () => {
+    mapped(nested);
+    summary(2); // one of the three files under the rule is of an exempt kind: it is uploaded
+    expect(await readOnlyHere('n1')).toEqual({ files: 8, bytes: null, offHub: 2 });
+  });
+
+  it('asks the summary when the map was cut: a rule may be among the missing rows', async () => {
+    mapped([row('a', null, 4)], { foldersTruncated: true });
+    summary(1);
+    expect(await readOnlyHere('n1')).toEqual({ files: 4, bytes: null, offHub: 1 });
+  });
+
+  it('does not stay silent when the map says 0 and the summary has files only here', async () => {
+    mapped([row('a', null, 0, 'device_only')]);
+    summary(2);
+    expect(await readOnlyHere('n1')).toEqual({ files: 2, bytes: null, offHub: 2 });
+  });
+
+  it('keeps the map count, without the split, when the summary fails', async () => {
+    mapped(nested);
+    vi.spyOn(driveApi, 'getSafety').mockRejectedValue(new Error('500'));
+    expect(await readOnlyHere('n1')).toEqual({ files: 8, bytes: null, offHub: 0 });
+  });
+
+  it('keeps the map count when the summary does not answer in time', async () => {
+    mapped(nested);
+    vi.spyOn(driveApi, 'getSafety').mockReturnValue(new Promise(() => {}));
+    vi.useFakeTimers();
+    const answer = readOnlyHere('n1');
+    await vi.advanceTimersByTimeAsync(ONLY_HERE_TIMEOUT_MS);
+    vi.useRealTimers();
+    expect(await answer).toEqual({ files: 8, bytes: null, offHub: 0 });
+  });
+});
+
+describe('the sign-out and disconnect warning on a computer with a held folder', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('is risky and says so even with nothing counted', async () => {
+    vi.spyOn(driveApi, 'getStorageMap').mockResolvedValue({ folders: [] } as never);
+    useI18n().setLocale('ru');
+    let warn!: ReturnType<typeof useOnlyHereWarning>;
+    const w = mount(defineComponent({ setup() { warn = useOnlyHereWarning(() => 'n1', () => [{ name: 'Счета', path: '', owner: 'own' }]); return () => null; } }));
+    await flushPromises();
+    expect(warn.risky()).toBe(true);
+    expect(warn.heldText()).toBe('Служба не отправляет на сервер «Счета»: эти файлы могут быть только на этом компьютере.');
+    expect(warn.text()).toBe('');
+    w.unmount();
+    useI18n().setLocale('en');
   });
 });
 

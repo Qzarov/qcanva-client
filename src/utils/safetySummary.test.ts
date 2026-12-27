@@ -502,12 +502,72 @@ describe('buildSafetyNotices: refused because the folder is held', () => {
 
   it.each(['rule_foreign_folder', 'hub_rule_active', 'folder_shared', 'hub_rule_device_only'])('names the reason (%s), with no advice to raise a limit', (code) => {
     const n = notice(refused(code));
-    expect(n.lines[0]).toContain('— под «не на Q Hub», перенесено в общую папку');
-    expect(n.hint).toBe('Верните папку на прежнее место или снимите «не на Q Hub».');
+    const foreign = code === 'rule_foreign_folder';
+    expect(n.lines[0]).toContain(foreign ? '— под «не на Q Hub», перенесено в общую папку' : '— перенос не принят: «не на Q Hub» и общий доступ несовместимы');
+    expect(n.hint).toBe(foreign ? 'Верните папку на прежнее место или снимите «не на Q Hub».' : 'Верните на прежнее место или снимите «не на Q Hub».');
     expect(n.hintLink ?? null).toBeNull();
   });
 
   it('keeps the limit advice when another file needs it', () => {
     expect(notice(refused('folder_shared', 'quota')).hint).toBe('Поднимите лимит в админке');
+  });
+});
+
+describe('buildSafetyNotices: a held folder on this computer', () => {
+  const held = [{ name: 'Счета', path: 'a/Счета', owner: 'own' as const }, { name: 'Фото', path: 'Фото', owner: 'other' as const }];
+
+  it('never says all files are safe', () => {
+    const [n, ...rest] = buildSafetyNotices(safety(), ctx([], 'ru', { held }));
+    expect(rest).toEqual([]);
+    expect(n).toMatchObject({ id: 'held', level: 'attention', title: 'Часть файлов может быть только на этом компьютере' });
+    expect(n!.lines).toEqual(['Не отправляются на сервер: «Счета», «Фото».']);
+  });
+
+  it('keeps the upload in progress, without promising a copy of every file', () => {
+    const notices = buildSafetyNotices(safety({ uploading: { files: 1, bytes: MB } }), ctx([], 'ru', { held }));
+    expect(notices.map((n) => n.id)).toEqual(['held', 'uploading']);
+    expect(notices[1]!.lines[0]).toContain('на сервере будут копии остальных файлов');
+  });
+
+  it('is word for word as before without held folders', () => {
+    expect(buildSafetyNotices(safety(), ctx([], 'ru', { held: [] }))[0]!.title).toBe('Все файлы в сохранности');
+  });
+});
+
+describe('buildSafetyNotices: one copy of files under «не на Q Hub»', () => {
+  const laptop = { nodeId: 'd1', name: 'Laptop', kind: 'pc', lastSeenAt: ago(HOUR), files: 0, bytes: 0, offHubOnlyHereFiles: 3, offHubOnlyHereBytes: 3 * MB };
+  const kept = safety({ files: 120, deviceOnlyFiles: 3, deviceOnlyBytes: 3 * MB, notOnHub: { files: 0, bytes: 0, devices: [laptop], nowhere: { files: 0, bytes: 0 } } });
+
+  it('is attention, with the device named, when the rule requires more', () => {
+    const notices = buildSafetyNotices(kept, ctx([], 'ru', { belowRequired: 3 }));
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({ id: 'below', level: 'attention', title: '3 файла под «не на Q Hub» хранятся в меньшем числе копий, чем требует правило' });
+    expect(notices[0]!.lines[0]).toBe('Только на «Laptop»: 3 файла (3 MB)');
+    expect(buildSafetyNotices(kept, ctx([], 'ru', { belowRequired: 1 }))[0]!.title).toBe('1 файл под «не на Q Hub» хранится в меньшем числе копий, чем требует правило');
+    expect(buildSafetyNotices(kept, ctx([], 'en', { belowRequired: 3 }))[0]!.title).toBe('Under “not on Q Hub”, with fewer copies than the rule requires: 3 files');
+  });
+
+  it('is attention without a device when none is known', () => {
+    const [n] = buildSafetyNotices(safety(), ctx([], 'ru', { belowRequired: 2 }));
+    expect(n).toMatchObject({ id: 'below', level: 'attention' });
+    expect(n!.lines).toEqual([]);
+  });
+
+  it('is calm, not «all safe», when one copy is the person’s choice', () => {
+    const [n] = buildSafetyNotices(kept, ctx([], 'ru', { belowRequired: 0 }));
+    expect(n).toMatchObject({ id: 'choice', level: 'ok', title: '3 файла (3 MB) есть только на одном устройстве — так вы выбрали' });
+    expect(n!.lines[0]).toBe('Только на «Laptop»: 3 файла (3 MB)');
+    expect(JSON.stringify(n)).not.toContain('Все файлы в сохранности');
+    expect(buildSafetyNotices(kept, ctx([], 'en', { belowRequired: 0 }))[0]!.title).toBe('On one device only, by your choice: 3 files (3 MB)');
+  });
+
+  it('does not claim a choice while the rules’ counts are not known', () => {
+    const [n] = buildSafetyNotices(kept, ctx([], 'ru', { belowRequired: null }));
+    expect(n).toMatchObject({ level: 'attention', title: '3 файла (3 MB) есть только на одном устройстве' });
+  });
+
+  it('stays «all safe» when every kept-off file has its copies', () => {
+    const fine = safety({ deviceOnlyFiles: 3, deviceOnlyBytes: 3 * MB });
+    expect(buildSafetyNotices(fine, ctx([], 'ru', { belowRequired: 0 }))[0]!.title).toBe('Все файлы в сохранности');
   });
 });

@@ -18,7 +18,7 @@ const busy = ref(false);
 const error = ref<string | null>(null);
 const keepBtn = ref<HTMLButtonElement | null>(null);
 const node = useLocalNode();
-const warn = useOnlyHereWarning(() => node.nodeId.value);
+const warn = useOnlyHereWarning(() => node.nodeId.value, () => node.held?.value ?? []);
 const cancelBtn = ref<HTMLButtonElement | null>(null);
 // Files that would lose copies. While the hub is being asked, disconnecting waits.
 const { impact, unknown, checking: impactChecking, rechecking, recheck } = useLogoutImpact(() => node.nodeId.value);
@@ -53,14 +53,15 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => { if (!impac
 </script>
 
 <template>
-  <UiModal class="dlg-fit" :label="t('dskLogoutTitle')" aria-describedby="logout-text logout-impact-intro logout-only-here logout-unknown" :dismissible="!busy" @close="emit('cancel')">
+  <UiModal class="dlg-fit" :label="t('dskLogoutTitle')" aria-describedby="logout-text logout-impact-intro logout-only-here logout-held logout-unknown" :dismissible="!busy" @close="emit('cancel')">
     <div class="dlg dlg-fit-root" data-logout-sync>
       <h2 class="dlg-h">{{ t('dskLogoutTitle') }}</h2>
       <div class="dlg-fit-scroll dlg-main">
       <p id="logout-text" class="dlg-t">{{ stopped ? t('dskLogoutTextStopped') : t('dskLogoutText') }}</p>
       <!-- The exact list says what the «only here» warning says, more precisely. -->
       <LogoutImpactList v-if="impact" :impact="impact" intro-id="logout-impact-intro" />
-      <p v-else-if="warn.risky()" id="logout-only-here" class="warn" role="alert" data-logout-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
+      <p v-else-if="warn.checking.value ? false : warn.unknown.value || warn.text()" id="logout-only-here" class="warn" role="alert" data-logout-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
+      <p v-if="warn.heldText()" id="logout-held" class="warn" role="alert" data-logout-held>{{ warn.heldText() }}</p>
       <LogoutImpactUnknown v-if="unknown" text-id="logout-unknown" :explained-by="warn.unknown.value ? 'logout-only-here' : undefined" :rechecking="rechecking" @recheck="again" />
       </div>
       <p v-if="error" class="err" role="alert" data-logout-error>{{ error }}</p>

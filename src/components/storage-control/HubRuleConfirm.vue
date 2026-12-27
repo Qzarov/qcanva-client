@@ -6,7 +6,9 @@ import type { DriveHubRulePreview } from '../../api/drive';
 import { formatBytes, formatFiles } from '../../utils/deviceStatus';
 
 /** The second step of the switch: names the folder and the sizes, then asks. Cancel has the focus. */
-const props = defineProps<{
+const props = withDefaults(defineProps<{
+  /** `features.drop`: see `HubRuleSwitch`. */
+  drop?: boolean;
   /** The folder's name. */
   folder: string;
   /** What the person is switching to: off Q Hub (`device_only`) or back to keeping there. */
@@ -15,7 +17,7 @@ const props = defineProps<{
   preview: DriveHubRulePreview | null;
   /** Size of the folder, for the way back. */
   bytes: number;
-}>();
+}>(), { drop: true });
 const emit = defineEmits<{ cancel: []; go: [] }>();
 
 const { t, locale } = useI18n();
@@ -24,13 +26,14 @@ const off = computed(() => props.mode === 'device_only');
 const title = computed(() => t(off.value ? 'qcHubConfirmOffTitle' : 'qcHubConfirmKeepTitle'));
 const offKey = computed(() => {
   const p = props.preview;
+  if (!props.drop) return 'qcHubConfirmOffNoDrop';
   if (!p || p.readyBytes > 0) return 'qcHubConfirmOff';
   return p.waitingFiles > 0 ? 'qcHubConfirmOffLater' : 'qcHubConfirmOffNothing';
 });
 const text = computed(() => (off.value
   ? t(offKey.value).replace('{row}', props.folder).replace('{size}', formatBytes(props.preview?.readyBytes ?? 0))
   : t('qcHubConfirmKeep').replace('{row}', props.folder).replace('{size}', formatBytes(props.bytes))));
-const waiting = computed(() => (off.value && props.preview && props.preview.waitingFiles > 0
+const waiting = computed(() => (off.value && props.drop && props.preview && props.preview.waitingFiles > 0
   ? t('qcHubConfirmWaiting').replace('{n}', formatFiles(props.preview.waitingFiles, locale.value, t))
   : ''));
 

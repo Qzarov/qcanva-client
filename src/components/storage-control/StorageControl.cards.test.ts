@@ -76,6 +76,12 @@ describe('move cards above the map', () => {
     expect(shown(w)).toEqual(['a', 'c']);
   });
 
+  it('a finished move that did not free the space stays visible', async () => {
+    const w = await open([move('a'), move('d', { state: 'done', leftOnSourceFiles: 2, leftOnSourceBytes: 5 }), move('c', { state: 'done' })]);
+    expect(shown(w)).toContain('d');
+    expect(shown(w)).not.toContain('c');
+  });
+
   it('beyond three active ones collapse, but never one that waits or has failed', async () => {
     const w = await open([
       move('a'), move('b'), move('c'), move('d'),

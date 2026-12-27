@@ -356,6 +356,26 @@ describe('DesktopShellHost', () => {
       expect(w.get('[data-logout-stop]').text()).toBe('Отключить всё равно');
     });
 
+    it('a held folder: says its files may be only here, also next to the list of files that lose copies', async () => {
+      node.current.held = ref([{ name: 'Счета', path: 'Счета', owner: 'own' }]);
+      h.getStorageMap.mockResolvedValue({ folders: [] });
+      h.getLogoutImpact.mockResolvedValue({ toZero: { files: 1, bytes: 1, sample: [] }, belowRequired: { files: 0, bytes: 0, sample: [] } });
+      const w = mountHost();
+      interceptLogout(vi.fn());
+      await flushPromises();
+      expect(w.get('[data-logout-held]').text()).toContain('«Счета»');
+    });
+
+    it('a held folder and nothing else: the button says «Отключить всё равно»', async () => {
+      node.current.held = ref([{ name: 'Счета', path: 'Счета', owner: 'own' }]);
+      h.getStorageMap.mockResolvedValue({ folders: [] });
+      const w = mountHost();
+      interceptLogout(vi.fn());
+      await flushPromises();
+      expect(w.get('[data-logout-held]').text()).toContain('могут быть только на этом компьютере');
+      expect(w.get('[data-logout-stop]').text()).toBe('Отключить всё равно');
+    });
+
     it('both sources fail: says it could not check and offers «Отключить всё равно» (never silent)', async () => {
       h.getSafety.mockRejectedValue(new Error('500'));
       const w = mountHost();

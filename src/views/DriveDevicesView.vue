@@ -251,6 +251,9 @@ const notices = computed(() => {
     devices: devices.value,
     isAdmin: isAdmin(),
     pendingSince: (id) => pendingSeen.get(id)?.since,
+    // Known only on the computer itself; other devices and the web do not learn of it.
+    held: localNode && localNode.ownership.value === 'own' ? localNode.held?.value ?? [] : [],
+    belowRequired: safetyFolders.value ? safetyFolders.value.reduce((n, f) => n + (f.belowRequiredFiles ?? 0), 0) : null,
   });
 });
 
