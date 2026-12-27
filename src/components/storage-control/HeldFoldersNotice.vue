@@ -1,23 +1,41 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { TriangleAlert } from '@lucide/vue';
-import { useI18n } from '../../composables/useI18n';
+import { useI18n, type MessageKey } from '../../composables/useI18n';
 import type { HeldFolder } from '../../desktop/heldFolders';
 
-defineProps<{ folders: HeldFolder[] }>();
+const props = defineProps<{ folders: HeldFolder[] }>();
 const { t } = useI18n();
 
-const reason = (f: HeldFolder) => t(f.owner === 'other' ? 'qcHeldOther' : f.owner === 'own' ? 'qcHeldOwn' : 'qcHeldPlain')
-  // A function, so that `$` in a folder name is kept as it is.
-  .replace('{name}', () => f.name);
+/** A function in `replace` keeps `$` in a name as it is. */
+const put = (text: string, key: string, value: string) => text.replace(key, () => value);
+
+function reason(f: HeldFolder): string {
+  const file = f.kind === 'file';
+  if (f.owner === 'other') return put(t(file ? 'qcHeldOtherFile' : 'qcHeldOther'), '{name}', f.name);
+  const key: MessageKey = f.owner === 'own' ? 'qcHeldOwn' : f.owner === 'moved' ? 'qcHeldMoved' : 'qcHeldPlain';
+  const item = put(t(file ? 'qcHeldItemFile' : f.kind === 'folder' ? 'qcHeldItemFolder' : 'cupQuotedName'), '{name}', f.name);
+  return put(put(t(key), '{item}', item), '{rest}', t(file ? 'qcHeldStaysFile' : 'qcHeldStays'));
+}
+
+/** What the person can do; null while nothing certain can be said. */
+function action(f: HeldFolder): MessageKey | null {
+  // TODO(service round 8): the way out for `rule_moved_content` comes with the service's report.
+  if (f.owner === 'moved') return null;
+  if (f.owner === 'other') return f.kind === 'file' ? 'qcHeldActionFile' : 'qcHeldAction';
+  return 'qcHeldActionAny';
+}
+
+const label = computed(() => t(props.folders.some((f) => f.kind === 'file') ? 'qcHeldLabelAny' : 'qcHeldLabel'));
 </script>
 
 <template>
-  <section class="held" :aria-label="t('qcHeldLabel')" data-held>
+  <section class="held" :aria-label="label" data-held>
     <TriangleAlert class="held-mark" :size="22" aria-hidden="true" />
     <ul class="held-list">
       <li v-for="(f, i) in folders" :key="`${f.path}|${f.name}|${i}`" data-held-folder>
         <p class="held-text">{{ reason(f) }}</p>
-        <p class="held-text">{{ t(f.owner === 'other' ? 'qcHeldAction' : 'qcHeldActionAny') }}</p>
+        <p v-if="action(f)" class="held-text">{{ t(action(f)!) }}</p>
         <p v-if="f.path" class="held-path">{{ f.path }}</p>
       </li>
     </ul>

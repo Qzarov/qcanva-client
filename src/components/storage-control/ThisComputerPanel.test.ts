@@ -443,7 +443,7 @@ describe('ThisComputerPanel: folders the service holds back', () => {
   const { setLocale } = useI18n();
   const entry = (name: string, owner: string | null = 'other') => ({ name, path: `Общее/${name}`, owner });
   const show = (n: number, over: Record<string, unknown> = {}) => {
-    node.current = makeNode({ held: ref(Array.from({ length: n }, (_, i) => ({ ...entry(`П${i}`), folder: true }))), ...over });
+    node.current = makeNode({ held: ref(Array.from({ length: n }, (_, i) => ({ ...entry(`П${i}`), kind: 'folder' }))), ...over });
     return mountPanel();
   };
   beforeEach(() => {
@@ -487,7 +487,8 @@ describe('ThisComputerPanel: folders the service holds back', () => {
     expect(items[1]!.text()).toContain('«Фото» не отправляется на сервер: перенос не принят, правило «не на Q Hub» и общий доступ несовместимы. Файлы остаются на этом компьютере.');
     expect(items[1]!.text()).toContain('Верните на прежнее место или снимите «не на Q Hub».');
     expect(items[1]!.text()).not.toContain('вашу общую папку');
-    expect(items[2]!.text()).toContain('Папка «Разное» не отправляется на сервер. Файлы остаются на этом компьютере.');
+    expect(items[2]!.text()).toContain('«Разное» не отправляется на сервер. Файлы остаются на этом компьютере.');
+    expect(items[2]!.text()).not.toContain('Папка «Разное»');
     expect(w.get('[data-held]').attributes('aria-label')).toBe('Папки, которые не отправляются на сервер');
   });
 
@@ -545,5 +546,42 @@ describe('ThisComputerPanel: the disconnect warning while checking again', () =>
     await w.get('[data-impact-recheck]').trigger('click');
     await flushPromises();
     expect(w.find('[data-pc-disconnect-only-here]').exists()).toBe(true);
+  });
+});
+
+describe('ThisComputerPanel: a held file and content that left its folder', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useI18n().setLocale('ru');
+    h.autostartGet.mockResolvedValue(true);
+    document.body.innerHTML = '';
+  });
+  const items = (...held: Array<Record<string, unknown>>) => {
+    node.current = makeNode({ held: ref(held.map((e) => ({ path: '', ...e }))) });
+    return mountPanel();
+  };
+  const text = (e: Record<string, unknown>) => items(e).get('[data-held-folder]').text();
+
+  it.each([
+    ['other', 'file', 'Файл «a» не отправляется на сервер: он под «не на Q Hub», а его перенесли в общую папку другого человека. Файл остаётся на этом компьютере.', 'Верните файл на прежнее место'],
+    ['other', 'folder', 'Папка «a» не отправляется на сервер: она под', 'Верните папку на прежнее место'],
+    ['own', 'file', 'Файл «a» не отправляется на сервер: перенос не принят, правило «не на Q Hub» и общий доступ несовместимы. Файл остаётся на этом компьютере.', 'Верните на прежнее место'],
+    ['own', 'folder', 'Папка «a» не отправляется на сервер: перенос не принят', 'Верните на прежнее место'],
+    [null, 'file', 'Файл «a» не отправляется на сервер. Файл остаётся на этом компьютере.', 'Верните на прежнее место'],
+  ])('names what it is (%s, %s)', (owner, kind, sentence, action) => {
+    const got = text({ name: 'a', owner, kind });
+    expect(got).toContain(sentence);
+    expect(got).toContain(action);
+  });
+
+  it('says why content that left a «не на Q Hub» folder is held; the way out is still to come', () => {
+    const w = items({ name: 'a', owner: 'moved', kind: 'folder' });
+    expect(w.get('[data-held-folder]').text()).toBe('Папка «a» не отправляется на сервер: то же содержимое было в папке «не на Q Hub» и оттуда пропало, и служба не может понять, куда оно относится. Файлы остаются на этом компьютере.');
+    useI18n().setLocale('en');
+    expect(text({ name: 'a', owner: 'moved', kind: 'file' })).toBe('The file “a” is not being sent to the server: the same content was in a “not on Q Hub” folder and disappeared from there, and the service cannot tell where it belongs. The file stays on this computer.');
+  });
+
+  it('names the block after what is in it', () => {
+    expect(items({ name: 'a', owner: 'own', kind: 'file' }).get('[data-held]').attributes('aria-label')).toBe('Папки и файлы, которые не отправляются на сервер');
   });
 });

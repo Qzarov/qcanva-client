@@ -78,7 +78,7 @@ const line = computed(() => {
       if (!n) return t('qcPcSynced');
       const one = filesPluralKey(n, locale.value) === 'one';
       // «Folders» only when the service says each of them is one: a single file can be held too.
-      const key = held.value.every((f) => f.folder)
+      const key = held.value.every((f) => f.kind === 'folder')
         ? (one ? 'qcPcSyncedButOne' : 'qcPcSyncedBut')
         : (one ? 'qcPcSyncedButAnyOne' : 'qcPcSyncedButAny');
       return t(key).replace('{n}', String(n));

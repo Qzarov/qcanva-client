@@ -31,9 +31,14 @@ describe('folders the service holds back', () => {
     expect(readHeldFolders(null)).toEqual([]);
   });
 
-  it('marks an entry the service calls a folder', () => {
-    expect(read([{ name: 'a', kind: 'folder' }, { name: 'b', kind: 'file' }])).toEqual([
-      { name: 'a', path: '', owner: null, folder: true }, { name: 'b', path: '', owner: null },
+  it('keeps the kind the service gives: folder or file', () => {
+    expect(read([{ name: 'a', kind: 'folder' }, { name: 'b', kind: 'file' }, { name: 'c', kind: 'x' }])).toEqual([
+      { name: 'a', path: '', owner: null, kind: 'folder' }, { name: 'b', path: '', owner: null, kind: 'file' },
+      { name: 'c', path: '', owner: null },
     ]);
+  });
+
+  it('knows content that left a «не на Q Hub» folder', () => {
+    expect(read([{ name: 'a', code: 'rule_moved_content' }])[0]!.owner).toBe('moved');
   });
 });

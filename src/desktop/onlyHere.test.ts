@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent } from 'vue';
 import { useI18n } from '../composables/useI18n';
+import { heldNames, heldOnlyHereText } from './heldFolders';
 import { driveApi } from '../api/drive';
 import { ONLY_HERE_TIMEOUT_MS, readOnlyHere, useOnlyHereWarning } from './onlyHere';
 
@@ -179,5 +180,16 @@ describe('the sign-out and disconnect warning does not promise an upload for the
     const all = await textFor(3, 3);
     expect(all).not.toContain('дождаться');
     expect(all).toContain('не загружаются на сервер по выбору «не на Q Hub»');
+  });
+});
+
+describe('the held sentence names folders and files', () => {
+  it('in the dialogs and in the banner', () => {
+    const { t, setLocale } = useI18n();
+    setLocale('ru');
+    const list = [{ name: 'A', path: '', owner: null, kind: 'folder' as const }, { name: 'B', path: '', owner: null, kind: 'file' as const }];
+    expect(heldOnlyHereText(list, t)).toBe('Служба не отправляет на сервер папку «A», файл «B»: эти файлы могут быть только на этом компьютере.');
+    expect(heldNames(list, t, 'nom')).toBe('папка «A», файл «B»');
+    setLocale('en');
   });
 });

@@ -11,7 +11,7 @@ import {
   syncStateKey,
   type Translate,
 } from './deviceStatus';
-import { isForeignHeld, isHeldCode, type HeldFolder } from '../desktop/heldFolders';
+import { heldNames, isForeignHeld, isHeldCode, type HeldFolder } from '../desktop/heldFolders';
 
 /** Pending files that have not moved for this long count as stuck. */
 export const STALL_AFTER_MS = 10 * 60 * 1000;
@@ -345,12 +345,12 @@ export function buildSafetyNotices(safety: DriveSafety, ctx: SafetyContext): Saf
   const quiet = notices.length === 0;
   const warnings = notices.length;
   if (heldNow.length) {
-    const names = heldNow.slice(0, 3).map((f) => t('cupQuotedName').replace('{name}', () => f.name)).join(', ');
+    const names = heldNames(heldNow, t, 'nom');
     notices.push({
       id: 'held',
       level: 'attention',
       title: t('cupSafetyHeld'),
-      lines: [t('cupSafetyHeldLine').replace('{names}', () => (heldNow.length > 3 ? `${names}…` : names))],
+      lines: [t('cupSafetyHeldLine').replace('{names}', () => names)],
       hint: null,
     });
   }
