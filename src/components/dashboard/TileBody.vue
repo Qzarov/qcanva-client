@@ -7,8 +7,8 @@
   picture) carries it on a solid plate, because text over text cannot be read.
 -->
 <template>
-  <span class="q-tile-body" :class="[isPicture ? 'is-picture' : 'is-page', `is-${shape}`]">
-    <span class="q-tile-view" aria-hidden="true">
+  <span ref="root" class="q-tile-body" :class="[isPicture ? 'is-picture' : 'is-page', `is-${shape}`]">
+    <span v-if="near" class="q-tile-view" aria-hidden="true">
       <span class="q-tile-glyph">
         <Folder v-if="kind === 'folder'" :size="34" :stroke-width="1.6" />
         <SpaceIcon v-else-if="kind === 'space'" :size="34" :stroke-width="1.6" />
@@ -37,7 +37,7 @@
     <span v-if="video && isPicture" class="q-tile-play" aria-hidden="true"><Play :size="16" /></span>
     <span class="q-tile-cap">
       <span class="q-tile-name">
-        <span v-if="!isPicture || kind === 'folder' || kind === 'space'" class="q-tile-kind">
+        <span v-if="near && (!isPicture || kind === 'folder' || kind === 'space')" class="q-tile-kind">
           <Folder v-if="kind === 'folder'" :size="15" />
           <SpaceIcon v-else-if="kind === 'space'" :size="15" />
           <slot v-else name="icon"><ResourceIcon :kind="kind" :template-type="templateType" :size="15" /></slot>
@@ -50,10 +50,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { Folder, Play } from '@lucide/vue';
 import SpaceIcon from '../SpaceIcon.vue';
 import ResourceIcon from '../ResourceIcon.vue';
+import { useNearScreen } from '../../composables/useNearScreen';
 
 const props = withDefaults(defineProps<{
   /** `folder`, `space`, `file` or a resource kind (`canvas`, `text-document`, ...). */
@@ -67,8 +68,13 @@ const props = withDefaults(defineProps<{
   video?: boolean;
   /** One quiet line: who, how it is shared, or when. */
   meta?: string;
-}>(), { templateType: null, preview: null, coverUrls: () => [], video: false, meta: '' });
+  /** Long walls: the picture and the icons wait until the tile nears the screen; the caption is always there. */
+  lazy?: boolean;
+}>(), { templateType: null, preview: null, coverUrls: () => [], video: false, meta: '', lazy: false });
 const emit = defineEmits<{ 'preview-error': [] }>();
+
+const root = ref<HTMLElement | null>(null);
+const near = useNearScreen(root, props.lazy);
 
 const failed = reactive(new Set<string>());
 /** Two or three pictures make an uneven mosaic, so they show as one. */
