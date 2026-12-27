@@ -145,3 +145,60 @@ describe('MoveProgress: releasing', () => {
     expect(card({ state: 'releasing' }).text()).toContain(text);
   });
 });
+
+describe('MoveProgress: what a stop of a move to Q Hub does to the folder', () => {
+  beforeEach(() => useI18n().setLocale('ru'));
+  type Stop = NonNullable<DriveMove['hubRuleOnStop']>;
+  const toHub = (over: Partial<DriveMove>) => mount(MoveProgress, {
+    props: { move: move({ to: { kind: 'hub' }, ...over }), folder: 'Docs', from: 'Laptop', to: 'Q Hub' },
+  });
+  const COPIED = 'Всё, что уже скопировано на «Q Hub», останется';
+  const TAIL = 'У «Laptop» снова будут прежние правила хранения. Освободившиеся там файлы скачаются снова, только если копия осталась на другом устройстве или на Q Hub, и когда нужные устройства будут на связи';
+  const CASES: Array<[string, Stop, string]> = [
+    ['returns', { mode: 'device_only', reason: null }, 'Папка снова станет «не на Q Hub»: отправка на Q Hub прекратится, а уже отправленное Q Hub удалит, когда копии будут на нужном числе устройств'],
+    ['freeing has begun', { mode: 'keep', reason: 'release_started' }, `Папка останется на Q Hub: место на «Laptop» уже могло начать освобождаться. ${COPIED}`],
+    ['shared now', { mode: 'keep', reason: 'folder_shared' }, `Папка останется на Q Hub: к ней открыт доступ другим людям. ${COPIED}`],
+    ['kept before', { mode: 'keep', reason: null }, `Папка останется на Q Hub: она и без этого переноса должна там храниться. ${COPIED}`],
+  ];
+
+  it.each(CASES)('the question says it: %s', async (_name, hubRuleOnStop, sentence) => {
+    const w = toHub({ state: 'releasing', hubRuleOnStop });
+    await w.get('[data-move-stop]').trigger('click');
+    expect(w.get('[data-move-stop-text]').text()).toBe(`Остановить перенос? ${sentence}. ${TAIL}`);
+  });
+
+  it.each(CASES)('before releasing, where nothing is asked, the card says it: %s', (_name, hubRuleOnStop, sentence) => {
+    const hint = toHub({ state: 'copying', hubRuleOnStop }).get('[data-move-stop-hint]').text();
+    const main = sentence.split(`. ${COPIED}`)[0]!;
+    expect(hint).toBe(`Если отменить перенос, ${main.charAt(0).toLowerCase()}${main.slice(1)}`);
+  });
+
+  it.each<[string, Stop, string]>([
+    ['returns', { mode: 'device_only', reason: null }, 'Перенос отменён. Папка снова «не на Q Hub»: отправка на Q Hub прекращена, а уже отправленное Q Hub удалит, когда копии будут на нужном числе устройств'],
+    ['freeing has begun', { mode: 'keep', reason: 'release_started' }, 'Перенос отменён. Скопированное на «Q Hub» остаётся. Папка остаётся на Q Hub: место на «Laptop» уже могло начать освобождаться'],
+    ['shared now', { mode: 'keep', reason: 'folder_shared' }, 'Перенос отменён. Скопированное на «Q Hub» остаётся. Папка остаётся на Q Hub: к ней открыт доступ другим людям'],
+    ['kept before', { mode: 'keep', reason: null }, 'Перенос отменён. Скопированное на «Q Hub» остаётся. Папка остаётся на Q Hub: она и без этого переноса должна там храниться'],
+  ])('the stopped card says what the stop did: %s', (_name, hubRuleOnStop, text) => {
+    const w = toHub({ state: 'cancelled', releaseStarted: false, hubRuleOnStop });
+    expect(w.get('.mv-t').text()).toBe(`${text}. Источник не тронут`);
+    expect(w.find('[data-move-stop-hint]').exists()).toBe(false);
+  });
+
+  it('a hub that does not say keeps the old words', async () => {
+    const w = toHub({ state: 'releasing' });
+    await w.get('[data-move-stop]').trigger('click');
+    expect(w.get('[data-move-stop-text]').text()).toBe(`Остановить перенос? ${COPIED}. ${TAIL}`);
+    expect(toHub({ state: 'copying' }).find('[data-move-stop-hint]').exists()).toBe(false);
+  });
+
+  it('a failed move says the folder stays on Q Hub', () => {
+    const stays = 'Папка остаётся на Q Hub';
+    const failed = (code: string, over: Partial<DriveMove> = {}) => toHub({ state: 'failed', error: { code }, releaseStarted: false, ...over }).get('.mv-t').text();
+    expect(failed('target_lost')).toContain(stays);
+    expect(failed('something_new')).toContain(stays);
+    // The person changed the rule, or the folder is gone: nothing can be promised about it.
+    expect(failed('rules_changed')).not.toContain(stays);
+    expect(failed('folder_gone')).not.toContain(stays);
+    expect(failed('target_lost', { to: { kind: 'device', nodeId: 'home' } })).not.toContain(stays);
+  });
+});

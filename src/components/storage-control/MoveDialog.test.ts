@@ -326,6 +326,18 @@ describe('«Перенести…»: progress from the hub', () => {
     expect(toast).toHaveBeenCalledWith(expect.stringContaining('уже закончился'), 'error', expect.anything(), expect.anything());
   });
 
+  it('a stop refused while Q Hub frees space says so and can be pressed again', async () => {
+    const cancel = vi.spyOn(driveApi, 'cancelMove').mockRejectedValue(new ApiError(503, 'x', { code: 'hub_drop_in_progress' }));
+    const w = await withMove({});
+    await w.get('[data-move-stop]').trigger('click');
+    await flushPromises();
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining('пока не остановлен'), 'error', expect.anything(), expect.anything());
+    expect(w.get('[data-move-stop]').attributes('disabled')).toBeUndefined();
+    await w.get('[data-move-stop]').trigger('click');
+    await flushPromises();
+    expect(cancel).toHaveBeenCalledTimes(2);
+  });
+
   it('a cancel that got no answer is «unknown», and says nothing once the move is seen cancelled', async () => {
     vi.spyOn(driveApi, 'cancelMove').mockRejectedValue(new ApiError(503, 'x'));
     const w = await withMove({});
@@ -492,5 +504,17 @@ describe('«Перенести…»: I5, the request in flight', () => {
     expect(body().find('[data-move-error]').exists()).toBe(false);
     expect(body().find('[data-move-sending]').exists()).toBe(false);
     expect(w.get('[data-sc-message]').text()).toContain('Photos');
+  });
+});
+
+describe('«Перенести…»: Q Hub is freeing space', () => {
+  it('the dialog says the move did not start and lets the person repeat it', async () => {
+    const create = vi.spyOn(driveApi, 'createMove').mockRejectedValue(new ApiError(503, 'x', { code: 'hub_drop_in_progress' }));
+    const w = await mountSc();
+    await openDialog(w);
+    await chooseAndGo();
+    expect(body().text()).toContain('Перенос не начат: Q Hub сейчас освобождает место');
+    await chooseAndGo();
+    expect(create).toHaveBeenCalledTimes(2);
   });
 });

@@ -21,6 +21,9 @@ export function moveFlagOff(err: unknown): 'drop' | 'all' | null {
   return Array.isArray(need) && need.length === 1 && need[0] === 'drop' ? 'drop' : 'all';
 }
 
+/** 503 while Q Hub frees space: a definite «not done», the action can be repeated. */
+const DROP_BUSY = 'hub_drop_in_progress';
+
 const START_ERRORS: Record<string, MessageKey> = {
   move_active: 'qcMoveErrActive',
   folder_shared: 'qcMoveErrShared',
@@ -36,6 +39,7 @@ const START_ERRORS: Record<string, MessageKey> = {
 /** A refused start in words: a raw code never reaches the screen. */
 export function moveStartError(err: unknown, t: T): string {
   const code = errorCode(err);
+  if (code === DROP_BUSY) return t('qcMoveErrDropBusy');
   if (code === 'quota_would_exceed') {
     const { needBytes, freeBytes } = (err as ApiError).body as { needBytes?: number; freeBytes?: number };
     if (typeof needBytes === 'number' && typeof freeBytes === 'number') {
@@ -60,6 +64,7 @@ const CANCEL_ERRORS: Record<string, MessageKey> = {
 };
 
 export function moveCancelError(err: unknown, t: T): string {
+  if (errorCode(err) === DROP_BUSY) return t('qcMoveCancelDropBusy');
   const status = err instanceof ApiError ? err.status : 0;
   // A lost or timed out answer: the cancel may well have been applied.
   if (moveOutcomeUnknown(err) || status === 408 || status === 429) return t('qcMoveCancelUnknown');
@@ -83,7 +88,7 @@ export function moveBlockedText(m: Move, t: T): string {
 }
 
 /** The outcome is not known: no answer, a lost one, or a server error that says nothing about the move. */
-export const moveOutcomeUnknown = (err: unknown): boolean => !(err instanceof ApiError) || err.status >= 500;
+export const moveOutcomeUnknown = (err: unknown): boolean => !(err instanceof ApiError) || (err.status >= 500 && errorCode(err) !== DROP_BUSY);
 
 /** What may be said about the source of a move that did not finish: only what the hub has stated. */
 function sourceKey(m: Move): MessageKey {
@@ -105,24 +110,69 @@ const FAILED: Record<string, MessageKey> = {
   prerequisite_flag_off: 'qcMoveFailedOff',
 };
 
+type StopCase = 'Returns' | 'Freeing' | 'Shared' | 'Was';
+/** What a stop of a move to Q Hub does (active) or did (cancelled) to the folder; null when the hub does not say. */
+function stopCase(m: Move): StopCase | null {
+  const rule = m.to.kind === 'hub' ? m.hubRuleOnStop : null;
+  if (!rule) return null;
+  if (rule.mode === 'device_only') return 'Returns';
+  if (rule.reason === 'release_started') return 'Freeing';
+  return rule.reason === 'folder_shared' ? 'Shared' : 'Was';
+}
+const STOP_ADVICE: Record<StopCase, MessageKey> = {
+  Returns: 'qcMoveStopReturns', Freeing: 'qcMoveStopKeepFreeing', Shared: 'qcMoveStopKeepShared', Was: 'qcMoveStopKeepWas',
+};
+const STAYS: Record<Exclude<StopCase, 'Returns'>, MessageKey> = {
+  Freeing: 'qcMoveStaysFreeing', Shared: 'qcMoveStaysShared', Was: 'qcMoveStaysWas',
+};
+
+const fill = (text: string, from: string, to: string): string => text.split('{from}').join(from).split('{to}').join(to);
+
+/** The question before a releasing move is stopped. */
+export function moveStopQuestion(m: Move, t: T, from: string, to: string): string {
+  const stop = stopCase(m);
+  const body = stop === null
+    ? t(m.from.kind === 'hub' ? 'qcMoveStopAskHub' : 'qcMoveStopAsk')
+    : [t('qcMoveStopLead'), [STOP_ADVICE[stop], ...(stop === 'Returns' ? [] : ['qcMoveStopCopied' as const]), 'qcMoveStopDeviceRules' as const].map((k) => t(k)).join('. ')].join(' ');
+  return fill(body + (m.lostFiles ? `. ${t('qcMoveLostNoReturn')}` : ''), from, to);
+}
+
+/** Said on the card while a stop asks nothing (before releasing); null when there is nothing to say. */
+export function moveStopHint(m: Move, t: T, from: string, to: string): string | null {
+  const stop = stopCase(m);
+  if (stop === null) return null;
+  const what = fill(t(STOP_ADVICE[stop]), from, to);
+  return t('qcMoveStopHint').replace('{what}', what.charAt(0).toLowerCase() + what.slice(1));
+}
+
+function cancelledKeys(m: Move): MessageKey[] {
+  const stop = stopCase(m);
+  const head: MessageKey[] = stop === 'Returns' ? ['qcMoveCancelledReturns']
+    : stop === null ? ['qcMoveCancelled'] : ['qcMoveCancelled', STAYS[stop]];
+  return [...head, sourceKey(m), ...(m.releaseStarted && m.lostFiles ? ['qcMoveLostNoReturn' as const] : [])];
+}
+
 function stateKeys(m: Move): MessageKey[] {
   switch (m.state) {
     case 'copying': return ['qcMoveCopying'];
     case 'verified': return [m.from.kind === 'hub' ? 'qcMoveVerifiedHub' : 'qcMoveVerified'];
     case 'releasing': return ['qcMoveReleasing'];
     case 'done': return ['qcMoveDone'];
-    case 'cancelled': return ['qcMoveCancelled', sourceKey(m), ...(m.releaseStarted && m.lostFiles ? ['qcMoveLostNoReturn' as const] : [])];
+    case 'cancelled': return cancelledKeys(m);
     case 'failed': {
       const code = m.error?.code ?? '';
       // A deleted folder: there is nothing to go and check.
-      return code === 'folder_gone' ? [FAILED[code]!] : [FAILED[code] ?? 'qcMoveFailed', sourceKey(m)];
+      if (code === 'folder_gone') return [FAILED[code]!];
+      // A failed move keeps what it wrote; after `rules_changed` the rule is the person's own, so nothing is said.
+      const stays: MessageKey[] = m.to.kind === 'hub' && code !== 'rules_changed' ? ['qcMoveFailedStays'] : [];
+      return [FAILED[code] ?? 'qcMoveFailed', ...stays, sourceKey(m)];
     }
     default: return ['qcMoveRunning'];
   }
 }
 
 export function moveStateText(m: Move, t: T, from: string, to: string): string {
-  return stateKeys(m).map((k) => t(k).split('{from}').join(from).split('{to}').join(to)).join('. ');
+  return stateKeys(m).map((k) => fill(t(k), from, to)).join('. ');
 }
 
 /** The row's folder, its ancestors or its subfolders are already moving (the hub answers `409 move_active`). */

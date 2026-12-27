@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ApiError } from '../api/client';
 import type { DriveMove } from '../api/drive';
 import { useI18n } from '../composables/useI18n';
-import { moveCancelError, moveFlagOff, moveStartError, moveStateText } from './moveUi';
+import { moveCancelError, moveFlagOff, moveOutcomeUnknown, moveStartError, moveStateText } from './moveUi';
+import { hubRuleErrorKey } from './hubRuleUi';
 
 // The codes of the hub's docs/api/storage-move.md.
 const START = ['same_place', 'root_not_allowed', 'folder_shared', 'move_active', 'source_unavailable', 'target_unavailable', 'device_linked', 'not_enough_copies', 'prerequisite_flag_off', 'quota_would_exceed', 'feature_disabled'];
@@ -70,5 +71,19 @@ describe('a cancel with no certain outcome', () => {
 
   it('a switched off prerequisite is said as moving being off', () => {
     expect(moveCancelError(err('prerequisite_flag_off'), t)).toBe(t('qcMoveOff'));
+  });
+});
+
+describe('Q Hub is freeing space (503 hub_drop_in_progress)', () => {
+  const { t, setLocale } = useI18n();
+  const busy = new ApiError(503, 'x', { code: 'hub_drop_in_progress' });
+  it('is a definite refusal, said with what did not happen', () => {
+    setLocale('ru');
+    expect(moveOutcomeUnknown(busy)).toBe(false);
+    expect(moveStartError(busy, t)).toBe('Перенос не начат: Q Hub сейчас освобождает место. Это занимает до 30 минут, повторите позже');
+    expect(moveCancelError(busy, t)).toBe('Перенос пока не остановлен: Q Hub сейчас освобождает место. Это занимает до 30 минут, повторите позже');
+    expect(t(hubRuleErrorKey(busy))).toBe('Настройка не изменена: Q Hub сейчас освобождает место. Это занимает до 30 минут, повторите позже');
+    setLocale('en');
+    expect(moveStartError(busy, t)).toContain('try again later');
   });
 });

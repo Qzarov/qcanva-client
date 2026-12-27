@@ -405,6 +405,8 @@ export interface DriveMove {
   folderId?: string;
   /** True once any source file may have been freed; never reset. Absent: nothing is known about the source. */
   releaseStarted?: boolean;
+  /** A move to Q Hub: what a stop does (active) or did (cancelled) to the folder's hub rule. */
+  hubRuleOnStop?: HubResponse<'/api/drive/moves/{id}', 'get'>['hubRuleOnStop'];
   /** Why the move failed (docs/api/storage-move.md). */
   error?: { code: string } | null;
   finishedAt?: string | null;

@@ -11,6 +11,7 @@ export function hubRuleErrorKey(err: unknown): MessageKey {
   if (err instanceof ApiError) {
     const code = String(err.body?.code ?? err.body?.error ?? '');
     if (code === 'folder_shared') return 'qcHubShared';
+    if (code === 'hub_drop_in_progress') return 'qcHubErrDropBusy';
     if (code === 'hub_rule_active') return 'qcHubRuleBlocksShare';
     if (code === 'root_not_allowed') return 'qcHubRootNotAllowed';
   }

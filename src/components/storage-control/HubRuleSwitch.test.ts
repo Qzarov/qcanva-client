@@ -268,6 +268,23 @@ describe('StorageControl with the hub rule switch', () => {
     expect(w.text()).not.toContain('folder_shared');
   });
 
+  it('503 while Q Hub frees space says so, and applying can be repeated', async () => {
+    setData(true);
+    h.put.mockRejectedValue(new ApiError(503, 'x', { code: 'hub_drop_in_progress' }));
+    const w = mountSc();
+    await w.find('[data-cell-btn="folder:docs|hub"]').trigger('click');
+    // The draft goes back to the current rule after a failure (as for any other): switch, then apply again.
+    for (let i = 0; i < 2; i += 1) {
+      await w.find('[data-hub-switch]').trigger('click');
+      await flushPromises();
+      await w.find('[data-hub-apply]').trigger('click');
+      await w.find('[data-hub-confirm-go]').trigger('click');
+      await flushPromises();
+      expect(w.find('[data-hub-error]').text()).toBe('Настройка не изменена: Q Hub сейчас освобождает место. Это занимает до 30 минут, повторите позже');
+    }
+    expect(h.put).toHaveBeenCalledTimes(2);
+  });
+
   it('a folder with the rule shows the tag, and a not-proving device is listed', async () => {
     setData(true);
     sc.places.value = [sp('hub', 'Q Hub', { kind: 'hub' }), sp('pc', 'Laptop', { device: { capabilities: {} } as any }), sp('new', 'Fresh', { device: { capabilities: { hubProof: true } } as any })];

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
 import { useI18n } from '../../composables/useI18n';
-import { moveBlockedText, moveStateText } from '../../storage-control/moveUi';
+import { moveBlockedText, moveStateText, moveStopHint, moveStopQuestion } from '../../storage-control/moveUi';
 import type { Move } from '../../storage-control/useMoves';
 import { formatBytes, formatFiles } from '../../utils/deviceStatus';
 
@@ -26,9 +26,10 @@ const asking = ref(false);
 const card = ref<HTMLElement | null>(null);
 const stopBtn = ref<HTMLButtonElement | null>(null);
 const keepBtn = ref<HTMLButtonElement | null>(null);
-const question = computed(() => t(props.move.from.kind === 'hub' ? 'qcMoveStopAskHub' : 'qcMoveStopAsk')
-  .split('{from}').join(props.from).split('{to}').join(props.to)
-  + (props.move.lostFiles ? `. ${t('qcMoveLostNoReturn')}` : ''));
+const question = computed(() => moveStopQuestion(props.move, t, props.from, props.to));
+/** Before releasing «cancel» asks nothing: what it does to the folder is said beside it. */
+const hint = computed(() => (cancellable.value && !releasing.value ? moveStopHint(props.move, t, props.from, props.to) : null));
+const hintId = computed(() => `mv-stop-hint-${props.move.id}`);
 function stop() {
   if (!releasing.value) { emit('cancel'); return; }
   asking.value = true;
@@ -86,8 +87,9 @@ const counts = computed(() => {
         <button type="button" class="btn" :disabled="busy" data-move-stop-yes @click="confirmStop">{{ t('qcMoveStopYes') }}</button>
       </div>
     </div>
-    <button v-else-if="cancellable" ref="stopBtn" type="button" class="btn" :disabled="busy" data-move-stop @click="stop">{{ t(releasing ? 'qcMoveStopYes' : 'qcMoveCancel') }}</button>
-    <button v-else-if="over" type="button" class="btn" data-move-dismiss @click="emit('dismiss')">{{ t('qcMoveDismiss') }}</button>
+    <p v-if="hint" :id="hintId" class="mv-s" data-move-stop-hint>{{ hint }}</p>
+    <button v-if="cancellable && !(releasing && asking)" ref="stopBtn" type="button" class="btn" :aria-describedby="hint ? hintId : undefined" :disabled="busy" data-move-stop @click="stop">{{ t(releasing ? 'qcMoveStopYes' : 'qcMoveCancel') }}</button>
+    <button v-if="over" type="button" class="btn" data-move-dismiss @click="emit('dismiss')">{{ t('qcMoveDismiss') }}</button>
   </article>
 </template>
 
