@@ -119,6 +119,15 @@ describe('signing out: files at risk', () => {
     expect(w.find('[data-impact-unknown]').exists()).toBe(false);
   });
 
+  it('the dialog is described by its explanation and by the risk, for a screen reader', async () => {
+    h.getLogoutImpact.mockResolvedValue(risk);
+    const { w } = await open();
+    const ids = w.get('[aria-describedby^="logout-text"]').attributes('aria-describedby')!.split(' ');
+    const said = ids.map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+    expect(said).toContain(useI18n().t('dskLogoutText'));
+    expect(said).toContain(useI18n().t('qcLogoutLoses'));
+  });
+
   it('«Выйти всё равно» runs the sign-out once, also on a double click', async () => {
     h.getLogoutImpact.mockResolvedValue(risk);
     let done!: (v: unknown) => void;
