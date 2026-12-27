@@ -22,6 +22,13 @@ describe('emptySpaceKeeper', () => {
     expect((await keeper.open('Trip')).id).toBe('n2');
   });
 
+  it('a refusal that arrives after the input closed keeps nothing', async () => {
+    const pending = await keeper.open('Trip');
+    keeper.drop();
+    pending.failed(refused);
+    expect((await keeper.open('Trip')).id).toBe('n2');
+  });
+
   it('forgets it once something went in, or when it is gone', async () => {
     (await keeper.open('Trip')).failed(refused);
     (await keeper.open('Trip')).filled();

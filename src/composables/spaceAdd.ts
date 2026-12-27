@@ -67,17 +67,22 @@ export interface NewSpace {
  */
 export function emptySpaceKeeper(create: (name: string) => Promise<{ id: string }>) {
   let kept: { name: string; id: string } | null = null;
+  /** Grows with each closed input: an answer that comes after it keeps nothing. */
+  let closed = 0;
   return {
     drop(): void {
       kept = null;
+      closed += 1;
     },
     async open(name: string): Promise<NewSpace> {
+      const input = closed;
       const id = kept?.name === name ? kept.id : (await create(name)).id;
       return {
         id,
         filled: () => { kept = null; },
         failed: (err) => {
           const status = (err as { status?: unknown } | null | undefined)?.status;
+          if (input !== closed) return;
           if (hubRefusalMessage(err)) kept = { name, id };
           else if (status === 403 || status === 404) kept = null;
         },

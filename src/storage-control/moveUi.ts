@@ -110,45 +110,59 @@ const FAILED: Record<string, MessageKey> = {
   prerequisite_flag_off: 'qcMoveFailedOff',
 };
 
-type StopCase = 'Returns' | 'Freeing' | 'Shared' | 'Was';
+type StopCase = 'Returns' | 'Subfolders' | 'Freeing' | 'Shared' | 'ContentShared' | 'Was';
+/** The cases where a rule «не на Q Hub» comes back, for the folder or for subfolders of it. */
+type GoesBack = 'Returns' | 'Subfolders';
+const goesBack = (stop: StopCase): stop is GoesBack => stop === 'Returns' || stop === 'Subfolders';
 /** What a stop of a move to Q Hub does (active) or did (cancelled) to the folder; null when the hub does not say. */
 function stopCase(m: Move): StopCase | null {
   const rule = m.to.kind === 'hub' ? m.hubRuleOnStop : null;
   if (!rule) return null;
-  if (rule.mode === 'device_only') return 'Returns';
+  if (rule.mode === 'device_only') return rule.scope === 'subfolders' ? 'Subfolders' : 'Returns';
   if (rule.reason === 'release_started') return 'Freeing';
+  if (rule.reason === 'content_shared') return 'ContentShared';
   return rule.reason === 'folder_shared' ? 'Shared' : 'Was';
 }
 const STOP_ADVICE: Record<StopCase, MessageKey> = {
-  Returns: 'qcMoveStopReturns', Freeing: 'qcMoveStopKeepFreeing', Shared: 'qcMoveStopKeepShared', Was: 'qcMoveStopKeepWas',
+  Returns: 'qcMoveStopReturns', Subfolders: 'qcMoveStopSubfolders', Freeing: 'qcMoveStopKeepFreeing',
+  Shared: 'qcMoveStopKeepShared', ContentShared: 'qcMoveStopKeepContentShared', Was: 'qcMoveStopKeepWas',
 };
-const STAYS: Record<Exclude<StopCase, 'Returns'>, MessageKey> = {
-  Freeing: 'qcMoveStaysFreeing', Shared: 'qcMoveStaysShared', Was: 'qcMoveStaysWas',
+const CANCELLED_BACK: Record<GoesBack, MessageKey> = { Returns: 'qcMoveCancelledReturns', Subfolders: 'qcMoveCancelledSubfolders' };
+const STAYS: Record<Exclude<StopCase, GoesBack>, MessageKey> = {
+  Freeing: 'qcMoveStaysFreeing', Shared: 'qcMoveStaysShared', ContentShared: 'qcMoveStaysContentShared', Was: 'qcMoveStaysWas',
 };
 
 const fill = (text: string, from: string, to: string): string => text.split('{from}').join(from).split('{to}').join(to);
 
+/** The advice and, where a rule comes back, what becomes of the uploaded copy: the hub removes it only with `drop` on. */
+function stopAdvice(stop: StopCase, t: T, drop: boolean): string {
+  return t(STOP_ADVICE[stop]) + (goesBack(stop) ? t(drop ? 'qcMoveRemovedLater' : 'qcMoveStaysUploaded') : '');
+}
+
 /** The question before a releasing move is stopped. */
-export function moveStopQuestion(m: Move, t: T, from: string, to: string): string {
+export function moveStopQuestion(m: Move, t: T, from: string, to: string, drop = false): string {
   const stop = stopCase(m);
   const body = stop === null
     ? t(m.from.kind === 'hub' ? 'qcMoveStopAskHub' : 'qcMoveStopAsk')
-    : [t('qcMoveStopLead'), [STOP_ADVICE[stop], ...(stop === 'Returns' ? [] : ['qcMoveStopCopied' as const]), 'qcMoveStopDeviceRules' as const].map((k) => t(k)).join('. ')].join(' ');
+    : `${t('qcMoveStopLead')} ${[stopAdvice(stop, t, drop), ...(goesBack(stop) ? [] : [t('qcMoveStopCopied')]), t('qcMoveStopDeviceRules')].join('. ')}`;
   return fill(body + (m.lostFiles ? `. ${t('qcMoveLostNoReturn')}` : ''), from, to);
 }
 
 /** Said on the card while a stop asks nothing (before releasing); null when there is nothing to say. */
-export function moveStopHint(m: Move, t: T, from: string, to: string): string | null {
+export function moveStopHint(m: Move, t: T, from: string, to: string, drop = false): string | null {
   const stop = stopCase(m);
   if (stop === null) return null;
-  const what = fill(t(STOP_ADVICE[stop]), from, to);
+  const what = fill(stopAdvice(stop, t, drop), from, to);
   return t('qcMoveStopHint').replace('{what}', what.charAt(0).toLowerCase() + what.slice(1));
 }
 
+/** The stopped card, sentence by sentence; `tail` is glued to the first one. */
 function cancelledKeys(m: Move): MessageKey[] {
   const stop = stopCase(m);
-  const head: MessageKey[] = stop === 'Returns' ? ['qcMoveCancelledReturns']
-    : stop === null ? ['qcMoveCancelled'] : ['qcMoveCancelled', STAYS[stop]];
+  let head: MessageKey[] = ['qcMoveCancelled'];
+  if (stop !== null && goesBack(stop)) head = [CANCELLED_BACK[stop]];
+  // The source sentence says the freeing itself: said once.
+  else if (stop !== null) head.push(stop === 'Freeing' && m.releaseStarted ? 'qcMoveFailedStays' : STAYS[stop]);
   return [...head, sourceKey(m), ...(m.releaseStarted && m.lostFiles ? ['qcMoveLostNoReturn' as const] : [])];
 }
 
@@ -164,15 +178,19 @@ function stateKeys(m: Move): MessageKey[] {
       // A deleted folder: there is nothing to go and check.
       if (code === 'folder_gone') return [FAILED[code]!];
       // A failed move keeps what it wrote; after `rules_changed` the rule is the person's own, so nothing is said.
-      const stays: MessageKey[] = m.to.kind === 'hub' && code !== 'rules_changed' ? ['qcMoveFailedStays'] : [];
-      return [FAILED[code] ?? 'qcMoveFailed', ...stays, sourceKey(m)];
+      // While the folder is shared the setting cannot be switched, so that is not suggested.
+      const set: MessageKey[] = m.to.kind !== 'hub' || code === 'rules_changed' ? []
+        : code === 'folder_shared' ? ['qcMoveFailedSet'] : ['qcMoveFailedSet', 'qcMoveFailedSetAgain'];
+      return [FAILED[code] ?? 'qcMoveFailed', ...set, sourceKey(m)];
     }
     default: return ['qcMoveRunning'];
   }
 }
 
-export function moveStateText(m: Move, t: T, from: string, to: string): string {
-  return stateKeys(m).map((k) => fill(t(k), from, to)).join('. ');
+export function moveStateText(m: Move, t: T, from: string, to: string, drop = false): string {
+  const stop = m.state === 'cancelled' ? stopCase(m) : null;
+  const tail = stop !== null && goesBack(stop) ? t(drop ? 'qcMoveRemovedLater' : 'qcMoveStaysUploadedDone') : '';
+  return stateKeys(m).map((k, i) => fill(t(k), from, to) + (i === 0 ? tail : '')).join('. ');
 }
 
 /** The row's folder, its ancestors or its subfolders are already moving (the hub answers `409 move_active`). */

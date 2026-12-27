@@ -117,7 +117,7 @@ onBeforeUnmount(() => {
     :backdrop-attrs="{ 'data-remove-dialog': '' }"
     role="alertdialog"
     aria-labelledby="rd-title"
-    aria-describedby="rd-consequences"
+    aria-describedby="rd-consequences rd-impact-intro rd-only-here rd-unknown"
     :dismissible="!busy"
     :close-on-escape="!busy"
     tabindex="-1"
@@ -127,9 +127,9 @@ onBeforeUnmount(() => {
       <h2 id="rd-title" class="rd-title" data-remove-title>{{ title }}</h2>
       <div class="rd-body dlg-fit-scroll">
         <p id="rd-consequences" class="rd-text" data-remove-consequences>{{ t('cupRemoveConsequences') }}</p>
-        <LogoutImpactList v-if="impact" :impact="impact" removing />
-        <p v-else-if="onlyHere" class="rd-warning" data-remove-only-here>{{ onlyHereText }}</p>
-        <LogoutImpactUnknown v-if="unknown" :rechecking="rechecking" @recheck="again" />
+        <LogoutImpactList v-if="impact" :impact="impact" removing intro-id="rd-impact-intro" />
+        <p v-else-if="onlyHere" id="rd-only-here" class="rd-warning" data-remove-only-here>{{ onlyHereText }}</p>
+        <LogoutImpactUnknown v-if="unknown" text-id="rd-unknown" :rechecking="rechecking" @recheck="again" />
         <p v-if="online" class="rd-note" data-remove-online>{{ t('cupRemoveOnline') }}</p>
         <p v-if="error" class="rd-error" role="alert" data-remove-error>{{ error }}</p>
       </div>

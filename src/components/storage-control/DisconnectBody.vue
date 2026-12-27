@@ -19,6 +19,7 @@ watch(unknown, () => { void nextTick().then(() => cancelBtn.value?.focus()); });
 function again() {
   cancelBtn.value?.focus();
   void recheck();
+  if (warn.unknown.value) void warn.recheck();
 }
 // The safe choice gets the focus; the modal itself does not manage it.
 onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.value?.focus()); });
@@ -28,10 +29,10 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.va
   <div class="dlg dlg-fit-root" data-pc-disconnect-dialog>
     <h2 class="dlg-h">{{ t('qcPcDisconnectTitle') }}</h2>
     <div class="dlg-fit-scroll dlg-main">
-    <p class="dlg-t">{{ t('qcPcDisconnectText').replace('{root}', root ?? '') }}</p>
-    <LogoutImpactList v-if="impact" :impact="impact" />
+    <p id="pc-disconnect-text" class="dlg-t">{{ t('qcPcDisconnectText').replace('{root}', root ?? '') }}</p>
+    <LogoutImpactList v-if="impact" :impact="impact" intro-id="pc-disconnect-impact-intro" />
     <p v-else-if="warn.risky()" id="pc-disconnect-only-here" class="dlg-w" role="alert" data-pc-disconnect-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
-    <LogoutImpactUnknown v-if="unknown" :explained-by="warn.unknown.value ? 'pc-disconnect-only-here' : undefined" :rechecking="rechecking" @recheck="again" />
+    <LogoutImpactUnknown v-if="unknown" text-id="pc-disconnect-unknown" :explained-by="warn.unknown.value ? 'pc-disconnect-only-here' : undefined" :rechecking="rechecking" @recheck="again" />
     </div>
     <div class="dlg-a">
       <button ref="cancelBtn" type="button" class="btn" data-pc-disconnect-cancel @click="emit('cancel')">{{ t('qcConfirmCancel') }}</button>

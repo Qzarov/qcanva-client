@@ -13,6 +13,8 @@ const props = defineProps<{
   from: string;
   to: string;
   busy?: boolean;
+  /** `features.drop`: without it the hub removes nothing that was uploaded. */
+  drop?: boolean;
 }>();
 const emit = defineEmits<{ cancel: []; dismiss: [] }>();
 
@@ -26,9 +28,9 @@ const asking = ref(false);
 const card = ref<HTMLElement | null>(null);
 const stopBtn = ref<HTMLButtonElement | null>(null);
 const keepBtn = ref<HTMLButtonElement | null>(null);
-const question = computed(() => moveStopQuestion(props.move, t, props.from, props.to));
+const question = computed(() => moveStopQuestion(props.move, t, props.from, props.to, props.drop));
 /** Before releasing «cancel» asks nothing: what it does to the folder is said beside it. */
-const hint = computed(() => (cancellable.value && !releasing.value ? moveStopHint(props.move, t, props.from, props.to) : null));
+const hint = computed(() => (cancellable.value && !releasing.value ? moveStopHint(props.move, t, props.from, props.to, props.drop) : null));
 const hintId = computed(() => `mv-stop-hint-${props.move.id}`);
 function stop() {
   if (!releasing.value) { emit('cancel'); return; }
@@ -45,7 +47,7 @@ function confirmStop() {
   asking.value = false;
   emit('cancel');
 }
-const state = computed(() => moveStateText(props.move, t, props.from, props.to));
+const state = computed(() => moveStateText(props.move, t, props.from, props.to, props.drop));
 /** What the move leaves on the source: kept apart from anything that reads as freed space. */
 const leftovers = computed(() => {
   const m = props.move;

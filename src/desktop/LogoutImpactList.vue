@@ -9,6 +9,8 @@ const props = defineProps<{
   impact: DriveLogoutImpact;
   /** Another device is being removed, not this computer disconnected. */
   removing?: boolean;
+  /** Id of the sentence that introduces the list, for the dialog's description. */
+  introId?: string;
 }>();
 const { t, locale } = useI18n();
 
@@ -25,7 +27,7 @@ const groups = computed(() => [
 
 <template>
   <div class="impact" data-logout-impact>
-    <p class="intro" role="alert">{{ t(removing ? 'qcLogoutLosesRemove' : 'qcLogoutLoses') }}</p>
+    <p :id="introId" class="intro" role="alert">{{ t(removing ? 'qcLogoutLosesRemove' : 'qcLogoutLoses') }}</p>
     <div class="scroll" tabindex="0">
       <section v-for="g in groups" :key="g.id" :data-impact-group="g.id">
         <h3 class="head">{{ g.head }}</h3>

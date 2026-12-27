@@ -27,6 +27,7 @@ watch([impact, unknown], () => { void nextTick().then(() => nextTick()).then(() 
 function again() {
   cancelBtn.value?.focus();
   void recheck();
+  if (warn.unknown.value) void warn.recheck();
 }
 
 async function stopAndSignOut() {
@@ -52,15 +53,15 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => { if (!impac
 </script>
 
 <template>
-  <UiModal class="dlg-fit" :label="t('dskLogoutTitle')" :dismissible="!busy" @close="emit('cancel')">
+  <UiModal class="dlg-fit" :label="t('dskLogoutTitle')" aria-describedby="logout-text logout-impact-intro logout-only-here logout-unknown" :dismissible="!busy" @close="emit('cancel')">
     <div class="dlg dlg-fit-root" data-logout-sync>
       <h2 class="dlg-h">{{ t('dskLogoutTitle') }}</h2>
       <div class="dlg-fit-scroll dlg-main">
-      <p class="dlg-t">{{ stopped ? t('dskLogoutTextStopped') : t('dskLogoutText') }}</p>
+      <p id="logout-text" class="dlg-t">{{ stopped ? t('dskLogoutTextStopped') : t('dskLogoutText') }}</p>
       <!-- The exact list says what the «only here» warning says, more precisely. -->
-      <LogoutImpactList v-if="impact" :impact="impact" />
+      <LogoutImpactList v-if="impact" :impact="impact" intro-id="logout-impact-intro" />
       <p v-else-if="warn.risky()" id="logout-only-here" class="warn" role="alert" data-logout-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
-      <LogoutImpactUnknown v-if="unknown" :explained-by="warn.unknown.value ? 'logout-only-here' : undefined" :rechecking="rechecking" @recheck="again" />
+      <LogoutImpactUnknown v-if="unknown" text-id="logout-unknown" :explained-by="warn.unknown.value ? 'logout-only-here' : undefined" :rechecking="rechecking" @recheck="again" />
       </div>
       <p v-if="error" class="err" role="alert" data-logout-error>{{ error }}</p>
       <!-- With files at risk, or not known, «Cancel» comes first and has the focus; disconnecting comes last. -->

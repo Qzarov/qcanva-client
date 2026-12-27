@@ -673,6 +673,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
         :from="c.from"
         :to="c.to"
         :busy="cancelling.has(c.move.id)"
+        :drop="sc.features?.value.drop === true"
         @cancel="onMoveCancel(c.move.id)"
         @dismiss="onMoveDismiss(c.move.id)"
       />

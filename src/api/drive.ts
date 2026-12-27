@@ -251,8 +251,15 @@ export type DriveSafetyFolderItem = Omit<GeneratedSafetyFolder, 'belowRequiredFi
 export type DriveSafetyFoldersResponse = Omit<GeneratedSafetyFolders, 'folders'> & { folders: DriveSafetyFolderItem[] };
 
 type GeneratedStorageMap = HubResponse<'/api/drive/storage-map', 'get'>;
-/** Without the hub-rule fields: an older hub does not send them, so `DriveStorageMapFolderHubFields` declares them optional. */
-export type DriveStorageMapFolder = Omit<ItemOf<GeneratedStorageMap['folders']>, keyof DriveStorageMapFolderHubFields>;
+type GeneratedStorageMapFolder = ItemOf<GeneratedStorageMap['folders']>;
+type HubFolderKey = 'parentId' | 'effectiveHubRule' | 'hubRule' | 'belowRequiredFiles' | 'noDeviceFiles';
+/** Without the hub-rule fields: an older hub does not send them, so `DriveStorageMapFolderHubFields` has them optional. */
+export type DriveStorageMapFolder = Omit<GeneratedStorageMapFolder, HubFolderKey>;
+/**
+ * Extra per-folder fields (optional: older hubs, or the feature is off). Picked from the generated schema, so a
+ * rename in the hub breaks the build. Every row carries the counts of its whole subtree; `parentId` is null at top level.
+ */
+export type DriveStorageMapFolderHubFields = Partial<Pick<GeneratedStorageMapFolder, HubFolderKey>>;
 export type DriveStorageMapAlbum = ItemOf<GeneratedStorageMap['albums']>;
 /** The hub leaves signed-out devices out of the map; a `state: 'logged_out'` here, if ever sent, is read loosely and never counts as a copy. */
 export type DriveStorageMapDevice = ItemOf<DriveStorageMapFolder['devices']> & { state?: string };
@@ -278,31 +285,7 @@ export interface DriveHubRuleEffective extends DriveHubRuleOwn {
 }
 
 /** Which hub features are on. Missing on older hubs: then every one is off. */
-export interface DriveHubFeatures {
-  proof?: boolean;
-  rules?: boolean;
-  drop?: boolean;
-  bytesQuota?: boolean;
-  move?: boolean;
-  downloadSource?: boolean;
-}
-
-/** Extra per-folder fields of the storage map (all optional: older hubs, or the feature is off). */
-export interface DriveStorageMapFolderHubFields {
-  // P5b: nested contract, hub side pending.
-  // Every folder row, top-level or nested, carries `files`/`bytes` (and the other counts) for its WHOLE subtree, inclusive;
-  // `parentId` (null at top level); and may carry `effectiveHubRule` computed by the hub (own rule, else the nearest
-  // ancestor's, with `fromFolderId`). Today the hub lists top-level folders only (csb `STORAGE_MAP_FOLDERS_SQL`: `parentId IS NULL`).
-  parentId?: string | null;
-  /** The rule in force for the folder as the hub computes it; `null` = no rule. Preferred over the client's walk up `parentId`. */
-  effectiveHubRule?: { mode: DriveHubRuleMode; allowSingleCopy: boolean; fromFolderId?: string | null } | null;
-  /** The folder's own rule, or null. */
-  hubRule?: DriveHubRuleOwn | null;
-  /** Files without hub bytes that have fewer verified copies than the rule needs. */
-  belowRequiredFiles?: number | null;
-  /** Files without hub bytes and without any live holder. */
-  noDeviceFiles?: number | null;
-}
+export type DriveHubFeatures = Partial<GeneratedStorageMap['features']>;
 
 type StorageMapBase = Override<
   GeneratedStorageMap,
@@ -312,13 +295,11 @@ type StorageMapBase = Override<
   }
 >;
 
-// P5b: `folders` gets the hub-rule fields and the map gets `features` (hub docs/api/hub-rules.md and openapi); regenerate once the hub's P5b schema is merged
+/** An older hub sends neither the hub-rule fields of `folders`, nor `features`, nor `foldersTruncated`. */
 export type DriveStorageMap = Omit<StorageMapBase, 'folders' | 'features' | 'foldersTruncated'> & {
   folders: Array<DriveStorageMapFolder & DriveStorageMapFolderHubFields>;
   features?: DriveHubFeatures;
-  /** More than 5000 nested rows: the deeper ones are left out, their files still counted above. */
-  foldersTruncated?: boolean;
-};
+} & Partial<Pick<GeneratedStorageMap, 'foldersTruncated'>>;
 
 export interface DriveHubRule {
   folderId: string;
@@ -398,6 +379,14 @@ export type DriveMoveState = 'copying' | 'verified' | 'releasing' | 'done' | 'fa
 // P5b: matches the hub openapi (moves); regenerate once the hub's P5b schema is merged
 export type DriveMoveBlockedBy = 'target_offline' | 'source_offline' | 'waiting_copies' | 'quota' | 'source_last_copy' | 'source_not_freeing';
 
+type GeneratedHubRuleOnStop = NonNullable<HubResponse<'/api/drive/moves/{id}', 'get'>['hubRuleOnStop']>;
+/** What a stop of a move to Q Hub does to the folder. `scope` and `content_shared` are declared by hand until the hub's openapi.json is final. */
+export type DriveHubRuleOnStop = Omit<GeneratedHubRuleOnStop, 'reason'> & {
+  reason: GeneratedHubRuleOnStop['reason'] | 'content_shared';
+  /** With `device_only`: what goes back to «не на Q Hub». Missing reads as the folder. */
+  scope?: 'folder' | 'subfolders' | null;
+};
+
 // P5b: matches the hub openapi (moves); regenerate once the hub's P5b schema is merged
 export interface DriveMove {
   id: string;
@@ -412,7 +401,7 @@ export interface DriveMove {
   /** True once any source file may have been freed; never reset. Absent: nothing is known about the source. */
   releaseStarted?: boolean;
   /** A move to Q Hub: what a stop does (active) or did (cancelled) to the folder's hub rule. */
-  hubRuleOnStop?: HubResponse<'/api/drive/moves/{id}', 'get'>['hubRuleOnStop'];
+  hubRuleOnStop?: DriveHubRuleOnStop | null;
   /** Why the move failed (docs/api/storage-move.md). */
   error?: { code: string } | null;
   finishedAt?: string | null;

@@ -6,6 +6,8 @@ defineProps<{
   rechecking: boolean;
   /** Id of a warning on screen that already says the check failed: the button alone stays, described by it. */
   explainedBy?: string;
+  /** Id of the sentence, for the dialog's description. */
+  textId?: string;
 }>();
 const emit = defineEmits<{ recheck: [] }>();
 const { t } = useI18n();
@@ -13,7 +15,7 @@ const { t } = useI18n();
 
 <template>
   <div class="unknown" data-impact-unknown>
-    <p v-if="!explainedBy" class="text" role="alert">{{ t('qcLogoutLosesUnknown') }}</p>
+    <p v-if="!explainedBy" :id="textId" class="text" role="alert">{{ t('qcLogoutLosesUnknown') }}</p>
     <button type="button" class="again" data-impact-recheck :disabled="rechecking" :aria-busy="rechecking" :aria-describedby="explainedBy" @click="emit('recheck')">{{ t('qcActRecheck') }}</button>
   </div>
 </template>

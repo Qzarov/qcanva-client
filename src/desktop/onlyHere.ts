@@ -60,6 +60,8 @@ export function useOnlyHereWarning(nodeId: () => string | null): {
   /** The main button must say «Отключить всё равно». */
   risky: () => boolean;
   text: () => string;
+  /** Asks again; the old sentence stays until the answer. */
+  recheck: () => Promise<void>;
 } {
   const { t, locale } = useI18n();
   const onlyHere = ref<OnlyHere | null>(null);
@@ -67,14 +69,17 @@ export function useOnlyHereWarning(nodeId: () => string | null): {
   const checking = ref(true);
   let gone = false;
   onBeforeUnmount(() => { gone = true; });
-  onMounted(async () => {
+  async function recheck() {
+    checking.value = true;
     const r = await readOnlyHere(nodeId());
     if (gone) return;
-    if (r === 'unknown') unknown.value = true;
-    else onlyHere.value = r;
+    unknown.value = r === 'unknown';
+    onlyHere.value = r === 'unknown' ? null : r;
     checking.value = false;
-  });
+  }
+  onMounted(recheck);
   return {
+    recheck,
     onlyHere,
     unknown,
     checking,

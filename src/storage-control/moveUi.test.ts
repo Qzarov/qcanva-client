@@ -80,10 +80,10 @@ describe('Q Hub is freeing space (503 hub_drop_in_progress)', () => {
   it('is a definite refusal, said with what did not happen', () => {
     setLocale('ru');
     expect(moveOutcomeUnknown(busy)).toBe(false);
-    expect(moveStartError(busy, t)).toBe('Перенос не начат: Q Hub сейчас освобождает место. Это занимает до 30 минут, повторите позже');
-    expect(moveCancelError(busy, t)).toBe('Перенос пока не остановлен: Q Hub сейчас освобождает место. Это занимает до 30 минут, повторите позже');
-    expect(t(hubRuleErrorKey(busy))).toBe('Настройка не изменена: Q Hub сейчас освобождает место. Это занимает до 30 минут, повторите позже');
+    expect(moveStartError(busy, t)).toBe('Перенос не начат: Q Hub сейчас освобождает место. Повторите через минуту');
+    expect(moveCancelError(busy, t)).toBe('Перенос пока не остановлен: Q Hub сейчас освобождает место. Повторите через минуту');
+    expect(t(hubRuleErrorKey(busy))).toBe('Настройка не изменена: Q Hub сейчас освобождает место. Повторите через минуту');
     setLocale('en');
-    expect(moveStartError(busy, t)).toContain('try again later');
+    expect(moveStartError(busy, t)).toContain('Try again in a minute');
   });
 });

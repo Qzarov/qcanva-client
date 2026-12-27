@@ -280,7 +280,7 @@ describe('StorageControl with the hub rule switch', () => {
       await w.find('[data-hub-apply]').trigger('click');
       await w.find('[data-hub-confirm-go]').trigger('click');
       await flushPromises();
-      expect(w.find('[data-hub-error]').text()).toBe('Настройка не изменена: Q Hub сейчас освобождает место. Это занимает до 30 минут, повторите позже');
+      expect(w.find('[data-hub-error]').text()).toBe('Настройка не изменена: Q Hub сейчас освобождает место. Повторите через минуту');
     }
     expect(h.put).toHaveBeenCalledTimes(2);
   });

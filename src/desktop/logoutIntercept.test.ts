@@ -106,6 +106,19 @@ describe('signing out: files at risk', () => {
     expect(warn.attributes('id')).toBeTruthy();
   });
 
+  it('«Проверить снова» asks the only-here check again too', async () => {
+    h.getStorageMap.mockRejectedValue(new Error('offline'));
+    h.getSafety.mockRejectedValue(new Error('offline'));
+    h.getLogoutImpact.mockRejectedValue(new Error('offline'));
+    const { w } = await open();
+    h.getStorageMap.mockResolvedValue({ folders: [] });
+    h.getLogoutImpact.mockResolvedValue({ ...risk, toZero: empty });
+    await w.get('[data-impact-recheck]').trigger('click');
+    await flushPromises();
+    expect(w.find('[data-logout-only-here]').exists()).toBe(false);
+    expect(w.find('[data-impact-unknown]').exists()).toBe(false);
+  });
+
   it('«Выйти всё равно» runs the sign-out once, also on a double click', async () => {
     h.getLogoutImpact.mockResolvedValue(risk);
     let done!: (v: unknown) => void;
