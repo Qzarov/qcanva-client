@@ -349,7 +349,7 @@
 
 | Функция | Статус | Где в коде | Эндпоинт хаба |
 |---|---|---|---|
-| Сводка безопасности файлов («В безопасности ли мои файлы?») | в интерфейсе | `src/views/DriveDevicesView.vue` | `GET /api/drive/safety` |
+| Сводка безопасности файлов («В безопасности ли мои файлы?»). Файлы под «не на Q Hub» (`deviceOnlyFiles` хаба) называются отдельно: загрузка им не обещается и в «Не хватает N файлов» они не входят | в интерфейсе | `src/views/DriveDevicesView.vue` | `GET /api/drive/safety` |
 | Проверка сохранности файлов на сервере по корневым папкам | в интерфейсе | `src/views/DriveDevicesView.vue` | `GET /api/drive/safety/folders` |
 | Мониторинг подключённых устройств хранения и статуса синхронизации | в интерфейсе | `src/views/DriveDevicesView.vue` | `GET /api/drive/devices` |
 | Просмотр детальных правил хранения и числа файлов на устройстве | в интерфейсе | `src/components/DriveDeviceFolderDialog.vue` | `GET /api/drive/folders/:id` |

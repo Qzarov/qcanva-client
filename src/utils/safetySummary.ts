@@ -44,11 +44,6 @@ export interface SafetyContext {
    * not report `lastProgressAt`. Undefined: not tracked.
    */
   pendingSince?: (deviceId: string) => number | undefined;
-  /**
-   * Files under «не на Q Hub»: they will never be uploaded, so no sentence may promise it. The hub is to count
-   * them apart from `notOnHub` (field names pending); without the number nothing changes.
-   */
-  offHub?: { files: number; bytes: number };
 }
 
 /**
@@ -258,7 +253,8 @@ export function buildSafetyNotices(safety: DriveSafety, ctx: SafetyContext): Saf
     });
   }
 
-  const off = ctx.offHub && ctx.offHub.files > 0 ? ctx.offHub : null;
+  // Files under «не на Q Hub» will never be uploaded: no sentence may promise it.
+  const off = safety.deviceOnlyFiles ? { files: safety.deviceOnlyFiles, bytes: safety.deviceOnlyBytes ?? 0 } : null;
   const offLine = off ? t('cupSafetyOffHub').replace('{files}', sizeOf(off.files, off.bytes, ctx)) : null;
 
   const held = {

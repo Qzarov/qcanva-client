@@ -15,7 +15,7 @@ import DriveDeviceRemoveDialog from '../components/DriveDeviceRemoveDialog.vue';
 import DrivePhoneStorage from '../components/DrivePhoneStorage.vue';
 import StorageControl from '../components/storage-control/StorageControl.vue';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
-import { useI18n } from '../composables/useI18n';
+import { useI18n, type MessageKey } from '../composables/useI18n';
 import { usePhoneNode } from '../composables/usePhoneNode';
 import { useToast } from '../composables/useToast';
 import { isDesktop, isStorageControlEnabled } from '../desktop/bridge';
@@ -413,22 +413,29 @@ const hubStoresText = computed(() => {
     .replace('{size}', formatBytes(safety.value.onHub.bytes));
 });
 
-const hubIsAllOnServer = computed(() => {
-  if (!safety.value) return true;
-  return safety.value.onHub.files >= safety.value.files;
+/** Files that should be on the server and are not: those kept off Q Hub by a rule are not among them. */
+const hubMissing = computed(() => {
+  const s = safety.value;
+  if (!s) return { files: 0, bytes: 0 };
+  return {
+    files: Math.max(0, s.files - s.onHub.files - (s.deviceOnlyFiles ?? 0)),
+    bytes: Math.max(0, s.bytes - s.onHub.bytes - (s.deviceOnlyBytes ?? 0)),
+  };
 });
+
+const hubIsAllOnServer = computed(() => hubMissing.value.files === 0);
 
 const hubStateText = computed(() => {
   if (!safety.value) return '';
-  if (hubIsAllOnServer.value) {
-    return t('cupHubStateAll');
-  }
-  const n = Math.max(0, safety.value.files - safety.value.onHub.files);
-  const missingBytes = Math.max(0, safety.value.bytes - safety.value.onHub.bytes);
-  return t('cupHubStateMissing')
-    .replace('{files}', formatFiles(n, locale.value, t))
-    .replace('{n}', formatFiles(n, locale.value, t))
-    .replace('{size}', formatBytes(missingBytes));
+  const words = (key: MessageKey, files: number, bytes: number) => t(key)
+    .replace('{files}', formatFiles(files, locale.value, t))
+    .replace('{n}', formatFiles(files, locale.value, t))
+    .replace('{size}', formatBytes(bytes));
+  const off = safety.value.deviceOnlyFiles ?? 0;
+  const offBytes = safety.value.deviceOnlyBytes ?? 0;
+  if (hubIsAllOnServer.value) return off ? words('cupHubStateAllButOff', off, offBytes) : t('cupHubStateAll');
+  const missing = words('cupHubStateMissing', hubMissing.value.files, hubMissing.value.bytes);
+  return off ? `${missing}. ${words('cupHubStateOff', off, offBytes)}` : missing;
 });
 
 const sortedHubFolders = computed(() => {

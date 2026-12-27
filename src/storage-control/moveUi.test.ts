@@ -7,7 +7,7 @@ import { moveCancelError, moveFlagOff, moveOutcomeUnknown, moveStartError, moveS
 import { hubRuleErrorKey } from './hubRuleUi';
 
 // The codes of the hub's docs/api/storage-move.md.
-const START = ['same_place', 'root_not_allowed', 'folder_shared', 'move_active', 'source_unavailable', 'target_unavailable', 'device_linked', 'not_enough_copies', 'prerequisite_flag_off', 'quota_would_exceed', 'feature_disabled'];
+const START = ['same_place', 'root_not_allowed', 'folder_shared', 'move_active', 'source_unavailable', 'target_unavailable', 'device_linked', 'not_enough_copies', 'prerequisite_flag_off', 'quota_would_exceed', 'feature_disabled', 'external_storage_folder'];
 const CANCEL = ['already_finished', 'feature_disabled'];
 const FAILED = ['target_unavailable', 'target_lost', 'source_unavailable', 'device_linked', 'rules_changed', 'folder_gone', 'folder_shared', 'prerequisite_flag_off'];
 
@@ -86,4 +86,10 @@ describe('Q Hub is freeing space (503 hub_drop_in_progress)', () => {
     setLocale('en');
     expect(moveStartError(busy, t)).toContain('Try again in a minute');
   });
+});
+
+it('a move of a connected Yandex folder to Q Hub is refused in words that name the folder kind', () => {
+  const { t, setLocale } = useI18n();
+  setLocale('ru');
+  expect(moveStartError(err('external_storage_folder'), t)).toBe('Перенести на Q Hub нельзя: в папке есть файлы подключённого Яндекс Диска, а они на Q Hub не попадают');
 });

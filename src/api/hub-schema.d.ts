@@ -10044,7 +10044,12 @@ export interface operations {
                             /** @enum {string} */
                             mode: "keep" | "device_only";
                             /** @enum {string|null} */
-                            reason: "release_started" | "folder_shared" | null;
+                            reason: "release_started" | "folder_shared" | "content_shared" | null;
+                            /**
+                             * @description device_only: the folder itself goes back, or only something below it; null for keep
+                             * @enum {string|null}
+                             */
+                            scope: "folder" | "subfolders" | null;
                         } | null;
                         id: string;
                         leftOnSourceBytes: number;
@@ -10120,7 +10125,12 @@ export interface operations {
                             /** @enum {string} */
                             mode: "keep" | "device_only";
                             /** @enum {string|null} */
-                            reason: "release_started" | "folder_shared" | null;
+                            reason: "release_started" | "folder_shared" | "content_shared" | null;
+                            /**
+                             * @description device_only: the folder itself goes back, or only something below it; null for keep
+                             * @enum {string|null}
+                             */
+                            scope: "folder" | "subfolders" | null;
                         } | null;
                         id: string;
                         leftOnSourceBytes: number;
@@ -10181,7 +10191,12 @@ export interface operations {
                             /** @enum {string} */
                             mode: "keep" | "device_only";
                             /** @enum {string|null} */
-                            reason: "release_started" | "folder_shared" | null;
+                            reason: "release_started" | "folder_shared" | "content_shared" | null;
+                            /**
+                             * @description device_only: the folder itself goes back, or only something below it; null for keep
+                             * @enum {string|null}
+                             */
+                            scope: "folder" | "subfolders" | null;
                         } | null;
                         id: string;
                         leftOnSourceBytes: number;
@@ -10242,7 +10257,12 @@ export interface operations {
                             /** @enum {string} */
                             mode: "keep" | "device_only";
                             /** @enum {string|null} */
-                            reason: "release_started" | "folder_shared" | null;
+                            reason: "release_started" | "folder_shared" | "content_shared" | null;
+                            /**
+                             * @description device_only: the folder itself goes back, or only something below it; null for keep
+                             * @enum {string|null}
+                             */
+                            scope: "folder" | "subfolders" | null;
                         } | null;
                         id: string;
                         leftOnSourceBytes: number;
@@ -10855,6 +10875,9 @@ export interface operations {
                 content: {
                     "application/json": {
                         bytes: number;
+                        deviceOnlyBytes: number;
+                        /** @description Held by devices and never uploaded (folder rule); not in notOnHub */
+                        deviceOnlyFiles: number;
                         files: number;
                         notOnHub: {
                             bytes: number;

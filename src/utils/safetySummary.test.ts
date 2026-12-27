@@ -449,11 +449,11 @@ describe('buildSafetyNotices: rejected uploads', () => {
 });
 
 describe('files the person chose not to keep on Q Hub', () => {
-  const offHub = { files: 2, bytes: 2 * MB };
+  const offHub = { deviceOnlyFiles: 2, deviceOnlyBytes: 2 * MB };
   const all = (n: ReturnType<typeof buildSafetyNotices>) => n.flatMap((x) => [x.title, ...x.lines, x.hint ?? '']).join(' | ');
 
   it('are not promised an upload, and are said separately', () => {
-    const n = buildSafetyNotices(safety(), ctx([], 'ru', { offHub }));
+    const n = buildSafetyNotices(safety(offHub), ctx([], 'ru'));
     expect(n).toHaveLength(1);
     expect(n[0]!.lines).toEqual([
       expect.stringContaining('118'),
@@ -462,7 +462,7 @@ describe('files the person chose not to keep on Q Hub', () => {
   });
 
   it('«everything will have a copy» is not said about them', () => {
-    const n = buildSafetyNotices(safety({ uploading: { files: 1, bytes: MB } }), ctx([], 'ru', { offHub }));
+    const n = buildSafetyNotices(safety({ ...offHub, uploading: { files: 1, bytes: MB } }), ctx([], 'ru'));
     expect(all(n)).toContain('Не загружаются на сервер по выбору «не на Q Hub»: 2 файла');
     expect(all(n)).not.toContain('у каждого файла будет копия на сервере.');
   });

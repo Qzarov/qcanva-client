@@ -238,6 +238,9 @@ export type DriveSafety = Override<
         onSignedOutDevices?: HubResponse<'/api/drive/safety', 'get'>['notOnHub']['onSignedOutDevices'];
       }
     >; // расходится со схемой хаба: onSignedOutDevices опционально для совместимости со старыми хабами
+    /** Kept on devices by a «не на Q Hub» rule and never uploaded; an older hub does not count them apart. */
+    deviceOnlyFiles?: HubResponse<'/api/drive/safety', 'get'>['deviceOnlyFiles']; // расходится со схемой хаба: опционально для старых хабов
+    deviceOnlyBytes?: HubResponse<'/api/drive/safety', 'get'>['deviceOnlyBytes']; // расходится со схемой хаба: опционально для старых хабов
   }
 >;
 
@@ -380,12 +383,8 @@ export type DriveMoveState = 'copying' | 'verified' | 'releasing' | 'done' | 'fa
 export type DriveMoveBlockedBy = 'target_offline' | 'source_offline' | 'waiting_copies' | 'quota' | 'source_last_copy' | 'source_not_freeing';
 
 type GeneratedHubRuleOnStop = NonNullable<HubResponse<'/api/drive/moves/{id}', 'get'>['hubRuleOnStop']>;
-/** What a stop of a move to Q Hub does to the folder. `scope` and `content_shared` are declared by hand until the hub's openapi.json is final. */
-export type DriveHubRuleOnStop = Omit<GeneratedHubRuleOnStop, 'reason'> & {
-  reason: GeneratedHubRuleOnStop['reason'] | 'content_shared';
-  /** With `device_only`: what goes back to «не на Q Hub». Missing reads as the folder. */
-  scope?: 'folder' | 'subfolders' | null;
-};
+/** What a stop of a move to Q Hub does to the folder. `scope` (with `device_only`: what goes back) is missing on an older hub and reads as the folder. */
+export type DriveHubRuleOnStop = Omit<GeneratedHubRuleOnStop, 'scope'> & Partial<Pick<GeneratedHubRuleOnStop, 'scope'>>;
 
 // P5b: matches the hub openapi (moves); regenerate once the hub's P5b schema is merged
 export interface DriveMove {

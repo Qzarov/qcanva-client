@@ -32,6 +32,7 @@ const START_ERRORS: Record<string, MessageKey> = {
   root_not_allowed: 'qcMoveErrRoot',
   source_unavailable: 'qcMoveErrSource',
   device_linked: 'qcMoveErrLinked',
+  external_storage_folder: 'qcMoveErrExternal',
   prerequisite_flag_off: 'qcMoveOff',
   feature_disabled: 'qcMoveOff',
 };

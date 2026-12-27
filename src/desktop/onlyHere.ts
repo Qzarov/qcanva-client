@@ -25,6 +25,8 @@ async function fromStorageMap(nodeId: string): Promise<OnlyHere | null> {
 async function fromSafety(nodeId: string): Promise<OnlyHere | null> {
   const safety = await driveApi.getSafety();
   const entry = safety.notOnHub.devices.find((d) => d.nodeId === nodeId && d.files > 0);
+  // Files kept off Q Hub are not in this list, which counts only by device: «nothing here» cannot be said.
+  if (!entry && safety.deviceOnlyFiles) throw new Error('files kept off Q Hub are not listed by device');
   return entry ? { files: entry.files, bytes: entry.bytes } : null;
 }
 

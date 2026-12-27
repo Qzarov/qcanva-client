@@ -1437,6 +1437,25 @@ describe('DriveDevicesView.vue (Q Control, read-only)', () => {
       expect(hubCard.get('[data-hub-state]').classes()).toContain('hub-state-missing');
     });
 
+    it.each([
+      [7, 'Не хватает 1 файл (5 MB). Не загружаются по выбору «не на Q Hub»: 2 файла (10 MB)', 'missing'],
+      [8, 'Все файлы на сервере, кроме выбранных «не на Q Hub»: 2 файла (10 MB)', 'ok'],
+    ])('files kept off Q Hub are not «missing» (on the hub: %i of 10)', async (onHub, text, state) => {
+      setLocale('ru');
+      const s = safeAll();
+      s.files = 10;
+      s.bytes = 50 * 1024 * 1024;
+      s.onHub = { files: onHub, bytes: (onHub === 7 ? 35 : 40) * 1024 * 1024 };
+      s.deviceOnlyFiles = 2;
+      s.deviceOnlyBytes = 10 * 1024 * 1024;
+      vi.mocked(driveApi.getSafety).mockResolvedValue(s);
+      const wrapper = mountView();
+      await flushPromises();
+      const line = wrapper.get('[data-hub-card] [data-hub-state]');
+      expect(line.text()).toBe(text);
+      expect(line.attributes('data-state')).toBe(state);
+    });
+
     it('hub card renders collapsed "Папки на сервере" and expands to folder statuses including root row, full, partial, none, and empty', async () => {
       setLocale('ru');
       vi.mocked(driveApi.getSafetyFolders).mockResolvedValue({
