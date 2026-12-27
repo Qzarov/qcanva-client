@@ -35,7 +35,7 @@ describe('useFeedTree', () => {
       .mockResolvedValueOnce({ items: [item('q:file:2', { sourceId: 'gone' })], nextOffset: null } as never);
     const nodes = await useFeedTree().spaceChildren('S');
     // Only the objects added one by one are asked for, every page of them.
-    expect(feed).toHaveBeenLastCalledWith('S', { sourceIds: undefined, limit: 200, offset: 200, direct: true });
+    expect(feed).toHaveBeenLastCalledWith('S', { sourceIds: undefined, limit: 1000, offset: 200, direct: true });
     expect(nodes.map((n) => n.selectKey)).toEqual(['source:y1', 'source:q1', 'q:file:1', 'q:file:2']);
     expect(nodes.map((n) => n.isBranch)).toEqual([true, true, false, false]);
     expect(nodes[1]!.raw).toEqual({ folderId: 'F', spaceId: 'S', sourceId: 'q1' });

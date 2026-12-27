@@ -1,3 +1,4 @@
+import { dateFormat } from '../dashboard/date-format';
 import { reactive, watch } from 'vue';
 import type { SpaceFeedItem, SpaceFeedType } from '../api/spaces';
 import { getFileExtension } from '../api/drive';
@@ -111,7 +112,7 @@ export function bucketOf(item: SpaceFeedItem, key: SpaceFeedSortKey, ctx: SpaceF
       if (!time) return { key: 'no-date', title: labels.noDate, rank: 0, pinLast: true };
       if ((ctx.now ?? Date.now()) - time <= 7 * DAY) return { key: 'week', title: labels.week, rank: Number.MAX_SAFE_INTEGER };
       const date = new Date(time);
-      const month = date.toLocaleDateString(ctx.locale === 'ru' ? 'ru-RU' : 'en-US', { month: 'long', year: 'numeric' });
+      const month = dateFormat(ctx.locale === 'ru' ? 'ru-RU' : 'en-US', { month: 'long', year: 'numeric' }).format(date);
       return {
         key: `m:${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`,
         title: month.charAt(0).toLocaleUpperCase() + month.slice(1).replace(/\s*г\.$/, ''),

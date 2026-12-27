@@ -1,3 +1,4 @@
+import { dateFormat } from './date-format';
 import { formatFileSize, getFileExtension } from '../api/drive';
 import type { FileInfo } from '../directives/fileInfo';
 import { isMarkdownFile } from './thumb-kinds';
@@ -13,9 +14,9 @@ export const formatFileDateTime = (value: string | null | undefined, locale: str
   if (!value) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleDateString(locale === 'ru' ? 'ru-RU' : 'en-US', {
+  return dateFormat(locale === 'ru' ? 'ru-RU' : 'en-US', {
     day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
-  });
+  }).format(date);
 };
 
 const typeLabel = (name: string, mime: string | null | undefined, t: T) => {

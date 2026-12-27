@@ -1,6 +1,6 @@
 import { driveApi, resolveDownloadUrl, type DriveItem } from '../api/drive';
 import { spacesApi, type SpaceDetails, type SpaceFeedItem, type SpaceSource } from '../api/spaces';
-import type { FeedTreeNode } from '../dashboard/feed-tree';
+import { SPACE_PAGE, type FeedTreeNode } from '../dashboard/feed-tree';
 import { useI18n } from './useI18n';
 
 export interface FeedTreeRaw { item?: SpaceFeedItem; folderId?: string; sourceId?: string; yandexSourceId?: string; yandexSubpath?: string; spaceId?: string; coverUrls?: string[] }
@@ -66,7 +66,7 @@ export async function allSpaceItems(
   const items: SpaceFeedItem[] = [];
   let offset = 0;
   for (let page = 0; page < PAGES_MAX && items.length < max; page += 1) {
-    const res = await spacesApi.feed(spaceId, { sourceIds, limit: PAGE, ...(direct ? { direct } : {}), ...(offset ? { offset } : {}) });
+    const res = await spacesApi.feed(spaceId, { sourceIds, limit: SPACE_PAGE, ...(direct ? { direct } : {}), ...(offset ? { offset } : {}) });
     items.push(...res.items);
     if (onPage && !onPage(items)) break;
     if (res.nextOffset === null || res.nextOffset === undefined || res.nextOffset <= offset) break;
