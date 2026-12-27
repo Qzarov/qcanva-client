@@ -1,3 +1,4 @@
+import { dateFormat } from './date-format';
 import type { MessageKey } from '../composables/useI18n';
 
 /** The one quiet line of a tile: facts in order of importance, empty ones left out. */
@@ -9,7 +10,7 @@ export function shortDate(value: string | null | undefined, locale: string, now 
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
   const year = date.getFullYear() === now.getFullYear() ? undefined : 'numeric';
-  return new Intl.DateTimeFormat(locale === 'ru' ? 'ru' : 'en', { day: 'numeric', month: 'short', year }).format(date);
+  return dateFormat(locale === 'ru' ? 'ru' : 'en', { day: 'numeric', month: 'short', year }).format(date);
 }
 
 /** «3 объекта»: how much is inside a folder or a Space. */

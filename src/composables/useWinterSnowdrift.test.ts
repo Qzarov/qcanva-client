@@ -230,6 +230,125 @@ describe('useWinterSnowdrift', () => {
     }).not.toThrow();
   });
 
+  describe('a page with hundreds of cards', () => {
+    let notify: (entries: Array<{ el: HTMLElement; visible: boolean }>) => void;
+    let observed: Set<Element>;
+
+    beforeEach(() => {
+      observed = new Set();
+      vi.stubGlobal('IntersectionObserver', class {
+        constructor(callback: IntersectionObserverCallback) {
+          notify = (entries) => callback(
+            entries.map(({ el, visible }) => ({ target: el, isIntersecting: visible }) as unknown as IntersectionObserverEntry),
+            this as unknown as IntersectionObserver,
+          );
+        }
+        observe(el: Element) { observed.add(el); }
+        unobserve(el: Element) { observed.delete(el); }
+        disconnect() { observed.clear(); }
+      });
+    });
+
+    const card = () => {
+      const el = document.createElement('div');
+      el.setAttribute('data-winter-snowdrift', '');
+      mockBox(el);
+      return el;
+    };
+    const snowOf = (el: HTMLElement) => el.querySelector<HTMLCanvasElement>(':scope > canvas.wl-snow-canvas');
+
+    it('leaves cards away from the screen alone until they come near it', async () => {
+      const near = card();
+      const far = card();
+      document.body.append(near, far);
+      stopSnowdrifts = useGlobalWinterSnowdrifts();
+      const late = card();
+      document.body.appendChild(late);
+      await flushObservers();
+
+      notify([{ el: near, visible: true }, { el: far, visible: false }, { el: late, visible: false }]);
+      expect(snowOf(near)).not.toBeNull();
+      expect(snowOf(far)).toBeNull();
+      expect(snowOf(late)).toBeNull();
+      expect(far.getBoundingClientRect).not.toHaveBeenCalled();
+      expect(late.getBoundingClientRect).not.toHaveBeenCalled();
+
+      notify([{ el: late, visible: true }]);
+      expect(snowOf(late)).not.toBeNull();
+    });
+
+    it('measures every card before it touches any of them, so the layout is computed once', () => {
+      const cards = Array.from({ length: 12 }, card);
+      document.body.append(...cards);
+      stopSnowdrifts = useGlobalWinterSnowdrifts();
+      const order: string[] = [];
+      for (const el of cards) {
+        vi.mocked(el.getBoundingClientRect).mockImplementation(() => {
+          order.push('measure');
+          return { width: 240, height: 120, left: 0, top: 0, right: 240, bottom: 120 } as DOMRect;
+        });
+      }
+      vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation((() => {
+        order.push('draw');
+        return createMockCtx2d();
+      }) as unknown as typeof HTMLCanvasElement.prototype.getContext);
+
+      notify(cards.map((el) => ({ el, visible: true })));
+      expect(order).toEqual([...cards.map(() => 'measure'), ...cards.map(() => 'draw')]);
+
+      order.length = 0;
+      document.documentElement.dataset.theme = 'light';
+      return flushObservers().then(() => {
+        vi.advanceTimersByTime(20);
+        expect(order).toEqual([...cards.map(() => 'measure'), ...cards.map(() => 'draw')]);
+      }).finally(() => { delete document.documentElement.dataset.theme; });
+    });
+
+    it('drops the picture of a card that left the screen, ignores it for the mouse and brings it back', () => {
+      const el = card();
+      document.body.appendChild(el);
+      stopSnowdrifts = useGlobalWinterSnowdrifts();
+      notify([{ el, visible: true }]);
+      const canvas = snowOf(el)!;
+      expect(canvas.width).toBeGreaterThan(0);
+
+      notify([{ el, visible: false }]);
+      expect(canvas.width).toBe(0);
+      vi.mocked(el.getBoundingClientRect).mockClear();
+      dispatchPointerMove(150, 98);
+      vi.advanceTimersByTime(16);
+      dispatchPointerMove(260, 98);
+      expect(el.getBoundingClientRect).not.toHaveBeenCalled();
+
+      notify([{ el, visible: true }]);
+      expect(snowOf(el)).toBe(canvas);
+      expect(canvas.width).toBeGreaterThan(0);
+
+      notify([{ el, visible: false }]);
+      stopSnowdrifts();
+      stopSnowdrifts = null;
+      expect(snowOf(el)).toBeNull();
+    });
+
+    it('keeps the snow of a card that only moved within the page and forgets a removed one', async () => {
+      const a = card();
+      const b = card();
+      document.body.append(a, b);
+      stopSnowdrifts = useGlobalWinterSnowdrifts();
+      notify([{ el: a, visible: true }, { el: b, visible: true }]);
+      const canvas = snowOf(a);
+
+      document.body.appendChild(a);
+      await flushObservers();
+      expect(snowOf(a)).toBe(canvas);
+
+      b.remove();
+      await flushObservers();
+      expect(observed.has(b)).toBe(false);
+      expect(observed.has(a)).toBe(true);
+    });
+  });
+
   it('brushes the lower shoulders of a curved snow cap on a round button', () => {
     const button = document.createElement('button');
     button.dataset.winterSnowdrift = 'round';
