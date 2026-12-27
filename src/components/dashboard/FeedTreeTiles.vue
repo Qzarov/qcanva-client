@@ -109,6 +109,8 @@ const props = defineProps<{
   tileOf?: (node: FeedTreeNode) => NodeTile;
   /** The groups of the section's feed, applied to the objects of the open level. */
   grouper?: NodeGrouper;
+  /** Which section this is: the place to come back to is kept for it alone. */
+  placeScope?: string;
 }>();
 const emit = defineEmits<{
   open: [node: FeedTreeNode];
@@ -132,7 +134,7 @@ type Load = {
 const loads = shallowReactive(new Map<string, Load>());
 let seq = 0;
 
-const place = useReturnPlace('tiles', rootEl);
+const place = useReturnPlace(`tiles:${props.placeScope ?? ''}`, rootEl);
 /** Keys of the folders walked into, from the root. */
 const path = ref<string[]>(place.saved ?? []);
 /** Coming back: the lists of the way down are still on their way, so the way is not cut short. */

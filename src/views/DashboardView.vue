@@ -515,7 +515,7 @@
             <TileBody
               kind="space"
               :name="space.name"
-              :meta="joinFacts(countLabel(space.itemCount || space.sourceCount), shortDate(space.updatedAt, locale))"
+              :meta="joinFacts(countLabel(space.totalCount || space.itemCount || space.sourceCount), shortDate(space.updatedAt, locale))"
               :cover-urls="homeCoversOf('space', space.id)"
             />
             <button

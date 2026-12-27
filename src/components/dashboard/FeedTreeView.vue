@@ -194,7 +194,9 @@ const props = withDefaults(defineProps<{
   cellOf?: (node: FeedTreeNode, key: string) => string | null | undefined;
   /** The date groups of the section's feed, when they differ from those of a Space. */
   dateBucketOf?: (node: FeedTreeNode) => NodeBucket;
-}>(), { previewOf: undefined, emptyText: undefined, columns: () => [], cellOf: undefined, dateBucketOf: undefined });
+  /** Which section this is: the place to come back to is kept for it alone. */
+  placeScope?: string;
+}>(), { previewOf: undefined, emptyText: undefined, columns: () => [], cellOf: undefined, dateBucketOf: undefined, placeScope: '' });
 const emit = defineEmits<{
   open: [node: FeedTreeNode];
   'update:selectedKeys': [keys: string[]];
@@ -324,7 +326,7 @@ type Load = {
 
 const list = ref<HTMLElement | null>(null);
 const viewEl = ref<HTMLElement | null>(null);
-const place = useReturnPlace('table', viewEl);
+const place = useReturnPlace(`table:${props.placeScope}`, viewEl);
 const expanded = shallowReactive(new Set<string>(place.saved ?? []));
 watch(() => [...expanded], (open) => { if (!props.expandMatches) place.save(open); });
 const loads = shallowReactive(new Map<string, Load>());

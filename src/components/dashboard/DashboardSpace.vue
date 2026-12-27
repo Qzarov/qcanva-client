@@ -157,6 +157,7 @@
           :columns="treeColumns"
           :cell-of="treeCellOf"
           :nodes="treeViewNodes"
+          :place-scope="`space:${spaceId}`"
           :selected-keys="effectiveSelectedKeys"
           :preview-of="previewOfNode"
           :expand-matches="narrowed"
@@ -170,6 +171,7 @@
         <FeedTreeTiles
           v-else
           :nodes="treeViewNodes"
+          :place-scope="`space:${spaceId}`"
           :selected-keys="effectiveSelectedKeys"
           :preview-of="previewOfNode"
           :expand-matches="narrowed"

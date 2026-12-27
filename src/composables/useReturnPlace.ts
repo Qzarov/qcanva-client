@@ -42,6 +42,10 @@ function markEntry(): string {
   return id;
 }
 
+/**
+ * `view` names the section as well as the layout: a section opens before the router has written
+ * the new history entry, and would otherwise read the place of the one just left.
+ */
 export function useReturnPlace(view: string, root: Ref<HTMLElement | null>) {
   const keyOf = (id: string) => `${id}:${view}:${window.location.pathname}`;
   const id = entryId();
@@ -69,7 +73,11 @@ export function useReturnPlace(view: string, root: Ref<HTMLElement | null>) {
     place.top = scroller.scrollTop;
   }
 
+  // A reload does not unmount anything.
+  const keep = () => { if (key) write(key, place); };
+
   onMounted(() => {
+    window.addEventListener('pagehide', keep);
     if (!root.value) return;
     scroller = findFeedScroller(root.value);
     listened()?.addEventListener('scroll', onScroll, { passive: true });
@@ -92,7 +100,8 @@ export function useReturnPlace(view: string, root: Ref<HTMLElement | null>) {
   onBeforeUnmount(() => {
     stopRestoring();
     listened()?.removeEventListener('scroll', onScroll);
-    if (key) write(key, place);
+    window.removeEventListener('pagehide', keep);
+    keep();
   });
 
   return {

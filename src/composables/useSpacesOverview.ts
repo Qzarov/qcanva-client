@@ -515,7 +515,7 @@ export type SpacesSpace = SpaceOverviewSpace & {
 
 /** Kept while the app runs: coming back to the tab asks again only for a Space that changed. */
 const foreignCache = new Map<string, { stamp: string; owner: ForeignOwner; feed: SpaceFeed }>();
-const stampOfSpace = (s: SpaceSummary) => `${s.updatedAt}:${s.itemCount}:${s.role}`;
+const stampOfSpace = (s: SpaceSummary) => `${s.updatedAt}:${s.itemCount}:${s.totalCount}:${s.role}`;
 
 export function useForeignSpaces() {
   const foreign = ref<ForeignSpace[]>([]);
@@ -639,7 +639,7 @@ export function mergeForeign(
     recipients: [],
     from: ownerName(entry.owner),
     status: entry.status,
-    total: entry.partial ? Math.max(entry.summary.itemCount ?? 0, entry.items.length + 1) : undefined,
+    total: entry.partial ? Math.max(entry.summary.totalCount ?? entry.summary.itemCount ?? 0, entry.items.length + 1) : undefined,
   } as SpacesSpace))];
   if (!withItems || !extra.length) return { spaces: allSpaces, items: items as SpacesItem[] };
 
