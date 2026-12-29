@@ -497,6 +497,7 @@ import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs
 import { LAYOUT, matchesMedia } from '../../composables/layoutMedia';
 import { savedItemPath } from '../../composables/feedItemActions';
 import { useFolderCovers } from '../../composables/useFolderCovers';
+import { learnSpaceSources } from '../../dashboard/space-sources';
 import { allFolderItems, allSpaceItems, mapDriveItemToSpaceFeedItem, useFeedTree, type FeedTreeRaw } from '../../composables/useFeedTree';
 import { useFileAccent, useRecordFileOpen } from '../../composables/useFileFrequency';
 import { useI18n } from '../../composables/useI18n';
@@ -692,6 +693,7 @@ const isTableView = computed(() => (
 ));
 
 const space = ref<SpaceDetails | null>(null);
+watch(space, learnSpaceSources, { flush: 'sync' });
 const items = ref<SpaceFeedItem[]>([]);
 const nextOffset = ref<number | null>(null);
 const loaded = ref(false);

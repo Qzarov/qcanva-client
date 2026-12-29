@@ -37,6 +37,8 @@ export interface HierarchicalAlbumNode {
 export interface ExplorerUrlContext {
   folders?: readonly HierarchicalFolderNode[];
   albums?: readonly HierarchicalAlbumNode[];
+  /** Yandex folders of a Space, for the address of one of them. */
+  sourcesOf?: (spaceId: string) => ReadonlyArray<{ id: string; title: string }> | undefined;
 }
 
 export interface ParsedExplorerLocation {
@@ -304,8 +306,27 @@ export function buildAlbumPath(
       ? `${album.name.trim()}~${shortDisambiguationId(album.id)}`
       : album.name.trim();
   }
-  const tail = [albumSegment, ...subSegments.map((s) => s.trim()).filter(Boolean)];
+  // Names are kept as they are: a folder of the Disk may end with a space.
+  const tail = [albumSegment, ...subSegments.filter((s) => s.trim())];
   return `/spaces/${tail.map((seg) => encodeURIComponent(seg)).join('/')}`;
+}
+
+/**
+ * A Yandex folder of a Space in its address: the name for people, the short id to find it by
+ * (`Лето~3f2a1b`). A folder of Q Space comes without the id unless its name is taken.
+ */
+export function formatSourceSegment(source: { id: string; title?: string }): string {
+  const name = (source.title ?? '').replace(/[/~]+/g, ' ').trim() || 'Yandex Disk';
+  return `${name}~${shortDisambiguationId(source.id)}`;
+}
+
+export function resolveSourceFromSegments(
+  segments: readonly string[],
+  sources: ReadonlyArray<{ id: string }>,
+): { yandexSourceId: string; yandexSubpath: string } | null {
+  const shortId = segments.length ? parseDisambiguatedSegment(segments[0]!).shortId : null;
+  const source = shortId ? sources.find((item) => shortDisambiguationId(item.id) === shortId) : undefined;
+  return source ? { yandexSourceId: source.id, yandexSubpath: segments.slice(1).join('/') } : null;
 }
 
 /** An open Space of «Медиа» is a page of its own: `/media/spaces/<name>`. */
@@ -339,8 +360,12 @@ export function buildExplorerPath(
       const subSegments: string[] = [];
       if (section.folderId) {
         subSegments.push(...buildFolderPathSegments(section.folderId, folders));
-      } else if (section.yandexSubpath) {
-        subSegments.push(...section.yandexSubpath.split('/').filter(Boolean));
+      } else if (section.yandexSourceId) {
+        const id = section.yandexSourceId;
+        subSegments.push(
+          formatSourceSegment(ctx.sourcesOf?.(section.spaceId)?.find((source) => source.id === id) ?? { id }),
+          ...(section.yandexSubpath ?? '').split('/').filter(Boolean),
+        );
       }
       return buildAlbumPath(section.spaceId, albums, subSegments);
     }

@@ -387,6 +387,7 @@ import { useSpaces } from '../../composables/useSpaces';
 import { SPACES_NO_SPACE, useSpacesOverview } from '../../composables/useSpacesOverview';
 import { spaceOwnerLabel } from '../../composables/useSpaceOwners';
 import { version as appVersion } from '../../../package.json';
+import { learnSpaceSources } from '../../dashboard/space-sources';
 import SpaceOwnerMark from '../SpaceOwnerMark.vue';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import {
@@ -701,6 +702,7 @@ async function ensureAlbumDetailsLoaded(spaceId: string): Promise<SpaceDetails |
   try {
     const details = await spacesApi.get(spaceId);
     albumDetailsCache[spaceId] = details;
+    learnSpaceSources(details);
     for (const src of details.sources) {
       if (src.kind === 'qspace' && src.folderId && !albumLocalFolderLookup.value.has(src.folderId)) {
         void ensureRemoteSubfoldersLoaded(src.folderId);
