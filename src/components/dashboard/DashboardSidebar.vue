@@ -386,6 +386,7 @@ import { useSidebarMotion } from '../../composables/useSidebarMotion';
 import { useSpaces } from '../../composables/useSpaces';
 import { SPACES_NO_SPACE, useSpacesOverview } from '../../composables/useSpacesOverview';
 import { spaceOwnerLabel } from '../../composables/useSpaceOwners';
+import { version as appVersion } from '../../../package.json';
 import SpaceOwnerMark from '../SpaceOwnerMark.vue';
 import { useYandexDisk } from '../../composables/useYandexDisk';
 import {
@@ -468,8 +469,6 @@ interface TreeRow {
   moreScopeKey?: string;
   moreAction?: 'expand' | 'open-folder';
 }
-
-const appVersion = '2.2';
 
 const props = withDefaults(defineProps<{
   activeSection: DashboardSection;

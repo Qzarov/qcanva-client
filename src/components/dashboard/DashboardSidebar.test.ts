@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { version } from '../../../package.json';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { yandexDisk } from '../../api/yandexDisk';
@@ -119,7 +120,7 @@ describe('DashboardSidebar', () => {
     expect(link.attributes('target')).toBe('_blank');
     expect(link.attributes('rel')).toContain('noopener');
     expect(link.text()).toBe('Source code');
-    expect(wrapper.get('.dashboard-sidebar-version').text()).toContain('QCanva v2.2');
+    expect(wrapper.get('.dashboard-sidebar-version').text()).toContain(`QCanva v${version} `);
   });
 
   describe('collapsible sidebar branches', () => {
