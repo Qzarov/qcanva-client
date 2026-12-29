@@ -893,3 +893,124 @@
     .wl-spoil-modal.has-winter-decor .wl-spoil-actions .ui-button:hover:not(:active) { translate: 0 -1px; }
   }
 }
+
+/* ===== Wish editor ===== */
+.wl-phone-only { display: none !important; }
+.wl-modal .wl-title-control {
+  display: block;
+  min-height: 0;
+  resize: none;
+  overflow: hidden;
+  field-sizing: content;
+}
+.wl-photo .wl-replace-photo {
+  display: block;
+  border: 0;
+  padding: 0;
+  border-radius: 8px;
+  background: none;
+  cursor: pointer;
+  line-height: 0;
+}
+.wl-photo.is-uploading img { opacity: 0.55; }
+
+/*
+ * Phone: the sheet is laid out so that a title, a link and a comment all fit above the keyboard.
+ * The photo stands beside the title as it does on the card, and the save button never leaves the screen.
+ */
+@media (max-width: 640px), (max-height: 500px) and (orientation: landscape) {
+  .wl-phone-only { display: revert !important; }
+  .wl-wide-only { display: none !important; }
+
+  .ui-modal-backdrop.wl-modal-backdrop .ui-modal.wl-item-modal { width: 100%; --ui-modal-winter-padding-top-mobile: 20px; }
+  .ui-modal.wl-item-modal > .ui-modal-body {
+    gap: 8px;
+    padding-inline: 16px;
+    padding-bottom: 0;
+    /* What is being typed stops above the sticky button bar, not under it. */
+    scroll-padding-bottom: 84px;
+  }
+  .ui-modal.wl-item-modal[data-keyboard] > .ui-modal-body { gap: 4px; padding-top: 10px; }
+  .wl-item-modal .wl-modal-head { min-height: 40px; }
+  .wl-item-modal .wl-modal-head h2 { outline: none; }
+  /* One ring around the field, not a ring around a glow around a border. */
+  .wl-modal.wl-item-modal .wl-field-control:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -1px; box-shadow: none; }
+  .wl-item-modal form {
+    display: grid;
+    grid-template-columns: 88px minmax(0, 1fr);
+    gap: 12px;
+  }
+  .wl-item-modal .wl-field { grid-column: 1 / -1; gap: 4px; }
+  .wl-item-modal .wl-field.is-photo { grid-column: 1; grid-row: 1; }
+  .wl-item-modal .wl-field.is-title { grid-column: 2; grid-row: 1; }
+  .wl-item-modal .wl-field.is-url { order: 2; }
+  .wl-item-modal .wl-field.is-desc { order: 3; }
+  .wl-item-modal .wl-field.is-qty { order: 4; }
+  .wl-item-modal .wl-actions { grid-column: 1 / -1; order: 5; }
+  .wl-item-modal .wl-photo-error { grid-column: 1 / -1; order: 1; }
+  .wl-item-modal .wl-field.is-photo > .wl-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .wl-item-modal :is(.wl-dropzone, .wl-photo) { width: 88px; height: 88px; min-height: 0; border-radius: 14px; }
+  .wl-item-modal .wl-dropzone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 0;
+    font-weight: 600;
+    transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .wl-item-modal .wl-dropzone:active { transform: scale(0.97); }
+  .wl-item-modal .wl-photo { display: block; padding: 0; border: 0; background: none; }
+  .wl-item-modal .wl-photo .wl-replace-photo,
+  .wl-item-modal .wl-photo img { display: block; width: 100%; height: 100%; border-radius: 14px; }
+  /* A small round cross in the corner with a 44px target around it. */
+  .wl-item-modal .wl-photo .ui-button.ui-button--md {
+    position: absolute;
+    top: -8px;
+    right: -8px;
+    width: 26px;
+    height: 26px;
+    min-height: 0;
+    padding: 0;
+    border: 2px solid var(--ui-modal-surface, var(--ui-surface-solid));
+    border-radius: 50%;
+    background: #14181c;
+    color: #fff;
+  }
+  .wl-item-modal .wl-photo .ui-button::after { content: ''; position: absolute; inset: -11px; border-radius: 50%; }
+  .wl-item-modal .wl-photo-remove-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  .wl-item-modal .wl-field > label, .wl-item-modal .wl-label { font-size: 12.5px; line-height: 16px; }
+  .wl-item-modal .wl-field-control { border-radius: 12px; }
+  .wl-item-modal .wl-title-control {
+    min-height: 68px;
+    font-size: 17px;
+    font-weight: 650;
+    line-height: 1.32;
+  }
+  .wl-item-modal .wl-textarea-control {
+    min-height: 72px;
+    max-height: 40dvh;
+    resize: none;
+    field-sizing: content;
+  }
+
+  /* One row: the question on the left, the answer on the right. */
+  .wl-item-modal .wl-field.is-qty { display: grid; grid-template-columns: minmax(0, 1fr) minmax(210px, 62%); align-items: center; }
+  .wl-item-modal .wl-field.is-qty > .wl-label { font-size: 14px; }
+
+  .wl-item-modal .wl-actions {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    flex-wrap: nowrap;
+    flex-direction: row-reverse;
+    margin-inline: -16px;
+    padding: 10px 16px max(12px, env(safe-area-inset-bottom, 0px));
+    background: linear-gradient(to bottom, transparent, var(--ui-modal-surface, var(--ui-surface-solid)) 12px);
+  }
+  .wl-item-modal[data-keyboard] .wl-actions { padding-bottom: 10px; }
+  .wl-item-modal .wl-actions .ui-button.ui-button--md { min-height: 48px; border-radius: 14px; font-size: 15px; white-space: nowrap; }
+  .wl-item-modal .wl-actions .ui-button--subtle { flex: 0 1 auto; padding-inline: 14px; }
+}

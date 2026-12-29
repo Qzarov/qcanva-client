@@ -1,0 +1,170 @@
+/* The normal glass keeps its original crystalline mask while unlit. */
+.wl-card[data-finish] {
+  --warm-shadow: #f9c47e;
+  --warm-halo: #ffb34d36;
+  --starlight: #ffe0a1;
+  --gilding: #ffc36761;
+  --gilding-soft: #efa63e12;
+  --warm-edge-shade: #ffad4619;
+}
+html[data-theme='light'] .wl-card[data-finish] {
+  --warm-shadow: #bf7b2c;
+  --warm-halo: #ffb12e3d;
+}
+.wl-card[data-finish='rowan'] {
+  --warm-shadow: #ed9ca2;
+  --starlight: #ffd3ad;
+  --gilding: #ff9b8978;
+  --gilding-soft: #ff53741c;
+  --warm-halo: #f44a5c24;
+  --warm-edge-shade: #d92d5332;
+}
+html[data-theme='light'] .wl-card[data-finish='spruce'] {
+  --starlight: #c68322;
+  --warm-edge-shade: #ffbf4824;
+  --gilding: #eeae487d;
+  --gilding-soft: #efaa3930;
+}
+html[data-theme='light'] .wl-card[data-finish='rowan'] {
+  --warm-shadow: #ac4662;
+  --starlight: #ce6656;
+  --warm-halo: #f73b581c;
+  --warm-edge-shade: #ff3e591c;
+  --gilding: #e7767670;
+  --gilding-soft: #f6527221;
+}
+html[data-winter='on'] .wl-card[data-finish].is-hot {
+  border-color: color-mix(in srgb, var(--ui-border), var(--warm-shadow) 42%);
+}
+.wl-warm-glass {
+  display: contents;
+  pointer-events: none;
+}
+.wl-warm-glass i {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: 16px;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 260ms var(--wl-ease-out);
+}
+.wl-warm-glass .wl-gilding {
+  z-index: var(--z-surface-frost, 4);
+  background:
+    radial-gradient(ellipse 116px 44px at 96% 0, var(--gilding-soft), transparent),
+    radial-gradient(ellipse 129px 42px at 3% 100%, var(--gilding-soft), transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--gilding) 42%, transparent),
+    inset 0 0 13px var(--gilding-soft);
+}
+.wl-warm-glass .wl-tint {
+  z-index: 0;
+  background:
+    radial-gradient(ellipse 128px 106px at 5% 9%, var(--warm-halo), transparent 85%),
+    radial-gradient(ellipse 73% 96% at 98% 105%, var(--warm-edge-shade), transparent 94%);
+}
+.wl-warm-glass .wl-gleam {
+  z-index: 2;
+  inset: -1px;
+  background: radial-gradient(circle at 22px 23px, #ffba503d, transparent 42px);
+}
+.wl-card.is-hot .wl-warm-glass i {
+  opacity: calc(1 - var(--frost-factor, 0));
+  transition: opacity 450ms ease;
+}
+.wl-card[data-finish='rowan'] .wl-tint::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, transparent 34%, var(--warm-edge-shade) 130%);
+}
+.wl-card[data-finish='rowan'] .wl-fir::before {
+  background: radial-gradient(ellipse 130px 88px at 95% 100%, #f83e642e, transparent);
+}
+.wl-card[data-finish='rowan'] .wl-fir-lamp {
+  scale: 0.78;
+}
+.wl-card[data-finish='spruce'] .wl-fir-lamp {
+  filter: saturate(0.8);
+}
+.wl-card[data-sprouting] .wl-fir {
+  visibility: hidden;
+}
+.wl-card[data-gathering] .wl-flame-canvas {
+  opacity: 0;
+}
+.wl-card[data-gathering] .wl-fir.is-on .wl-fir-lamp,
+.wl-fir.is-on .wl-fir-bough[data-growing]:not([data-garland]) .wl-fir-lamp {
+  opacity: 0;
+  transition: none;
+}
+.wl-fir.is-on .wl-fir-bough[data-growing],
+.wl-fir.is-on .wl-fir-bough[data-growing]:not([data-garland]) .wl-fir-lamp::before,
+.wl-fir.is-on .wl-fir-bough[data-growing]:not([data-garland]) .wl-fir-lamp::after {
+  animation-play-state: paused;
+}
+.wl-flame-canvas[data-wick] {
+  top: 0;
+  left: 0;
+  width: 48px;
+  height: 48px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-winter='on'] .wl-page .wl-card[data-gathering] > .wl-ice-rime {
+    transition: none;
+  }
+  html[data-winter='on'] .wl-page .wl-card[data-gathering='out'] > .wl-ice-rime {
+    opacity: var(--ice-opacity, 0.46);
+  }
+  html[data-winter='on'] .wl-page .wl-card:not(.is-hot) > .wl-ice-rime {
+    transition: opacity 350ms ease-out;
+  }
+  .wl-card.is-hot[data-gathering] .wl-warm-glass i {
+    transition: opacity 1.95s ease-in-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wl-fir.is-on::before,
+  .wl-card .wl-warm-glass i {
+    transition: none;
+  }
+}
+@media (max-width: 720px) {
+  .wl-fir-bough.is-top {
+    --fir-k: 0.47;
+    top: -42px;
+  }
+  .wl-fir-bough.is-corner {
+    --fir-k: 0.45;
+    right: -31px;
+  }
+}
+html[data-winter='on'] .wl-page .wl-card.is-hot .wl-cta {
+  background: #e2f8de;
+  color: #124e29;
+  border-color: #73ab79;
+}
+html[data-winter='on'] .wl-page .wl-card.is-hot .wl-cta.is-danger {
+  background: #ffefef;
+  color: #8e1624;
+  border-color: #d5777a;
+}
+html[data-winter='on'] .wl-page .wl-card.is-hot .wl-cta.is-muted {
+  background: #f3f3f1;
+  color: #43494b;
+}
+html[data-winter='on'] .wl-page .wl-card.is-hot .wl-tag-pill.is-mine {
+  background: #123f2b;
+  color: #ccffd3;
+}
+html[data-winter='on'] .wl-page .wl-card.is-hot .wl-dblclick-hint {
+  background: var(--ui-glass-btn-bg);
+  padding: 3px 6px;
+  border-radius: 6px;
+  opacity: 1;
+}
+html[data-winter='on'] .wl-page .wl-card.is-hot .wl-reveal-box {
+  background: var(--ui-glass-btn-bg);
+  color: var(--ui-text);
+}

@@ -22,5 +22,7 @@
 @import './styles/winter.css';
 @import './styles/20-wishlist.css';
 @import './styles/21-wishlist-board.css';
+@import './styles/wishlist-stars.css';
+@import './styles/wishlist-letter.css';
 @import './styles/22-tiles.css';
 @import './styles/23-mobile-chrome.css';
