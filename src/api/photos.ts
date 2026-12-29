@@ -26,6 +26,7 @@ export type FeedParams = {
   shared: boolean;
   albumId?: string;
   sources?: FeedSource[];
+  personIds?: string[];
 };
 
 export type FeedGroupFolder = {
@@ -149,6 +150,77 @@ export interface PhotoAiDetails {
   source: 'provider' | 'mcp' | 'clip' | null;
 }
 
+export interface PhotoFaceDto {
+  faceId: string;
+  personId: string | null;
+  personName: string | null;
+  personHidden: boolean;
+  personPhotoCount: number;
+  box: { x1: number; y1: number; x2: number; y2: number };
+  imageWidth: number;
+  imageHeight: number;
+  score: number;
+  cropUrl: string;
+  source: 'ml' | 'manual' | 'immich_import';
+}
+
+export interface PersonSummary {
+  id: string;
+  name: string;
+  count: number;
+  ownCount: number;
+  sharedCount: number;
+  pinned: boolean;
+  hidden: boolean;
+  birthDate: string | null;
+  coverFaceId: string | null;
+  thumbUrl: string | null;
+  matchedFileIds?: string[];
+}
+
+export interface PersonMergeSuggestion {
+  personId: string;
+  name: string;
+  thumbUrl: string | null;
+  count: number;
+  distance: number;
+}
+
+export interface PersonDetails extends PersonSummary {
+  mergeSuggestions?: PersonMergeSuggestion[];
+}
+
+export interface PeopleIndexingStatus {
+  totalPhotos: number;
+  scannedPhotos: number;
+  pendingPhotos: number;
+  pendingClusterFaces: number;
+}
+
+export interface PeopleListResponse {
+  people: PersonSummary[];
+  indexing: PeopleIndexingStatus;
+}
+
+export interface PersonFaceItem {
+  faceId: string;
+  fileId: string;
+  hash: string;
+  thumbUrl: string;
+  score: number;
+  takenAt: string | null;
+}
+
+export interface PeopleListQuery {
+  scope?: 'all' | 'mine';
+  includeHidden?: boolean;
+  search?: string;
+  spaceId?: string | null;
+  folderId?: string | null;
+  section?: string | null;
+  includeFileIds?: boolean;
+}
+
 export interface PhotoDetails {
   item: FeedItem;
   meta: PhotoMeta | null;
@@ -160,6 +232,7 @@ export interface PhotoDetails {
     replicas: PhotoReplica[];
   };
   ai?: PhotoAiDetails | null;
+  faces?: PhotoFaceDto[];
   uploadedAt?: string | null;
   modifiedAt?: string | null;
   hasThumbnail?: boolean;
@@ -204,8 +277,20 @@ export interface PhotosApi {
   ): Promise<void>;
   search(
     query: string,
-    opts: { shared: boolean; cursor?: string | null; limit?: number },
+    opts: { shared: boolean; cursor?: string | null; limit?: number; personIds?: string[]; albumId?: string | null },
   ): Promise<{ items: FeedItem[]; nextCursor: string | null }>;
+  listPeople(q?: PeopleListQuery): Promise<PeopleListResponse>;
+  getPerson(id: string, opts?: { scope?: 'all' | 'mine' }): Promise<PersonDetails>;
+  updatePerson(
+    id: string,
+    patch: { name?: string; hidden?: boolean; pinned?: boolean; birthDate?: string | null; coverFaceId?: string },
+  ): Promise<PersonSummary>;
+  mergePeople(targetId: string, sourceIds: string[]): Promise<{ person: PersonSummary; mergedCount: number }>;
+  personFaces(id: string): Promise<{ faces: PersonFaceItem[]; nextCursor: string | null }>;
+  updateFace(
+    faceId: string,
+    patch: { personId?: string | null; newPersonName?: string; dismissed?: boolean },
+  ): Promise<PhotoFaceDto>;
   albums(): Promise<Album[]>;
   createAlbum(name: string): Promise<{ id: string }>;
   renameAlbum(id: string, name: string): Promise<void>;
@@ -235,6 +320,8 @@ export function isSearchUnavailable(err: unknown): boolean {
 export function isPhotosEnabled(): boolean {
   return String(import.meta.env.VITE_PHOTOS_ENABLED ?? '') === '1';
 }
+
+export { isFacesEnabled } from '../photos/facesFlag';
 
 function photosMockFromEnv(): boolean {
   return String(import.meta.env.VITE_PHOTOS_MOCK ?? '') === '1';
@@ -300,6 +387,9 @@ export function serializeFeedParams(params: FeedQueryParams): string {
   }
   if (params.sources && params.sources.length > 0) {
     parts.push(`sources=${params.sources.join(',')}`);
+  }
+  if (params.personIds && params.personIds.length > 0) {
+    parts.push(`personIds=${params.personIds.map((id) => encodeURIComponent(id)).join(',')}`);
   }
   if (params.group !== undefined && params.group !== null && params.group !== '') {
     parts.push(`group=${encodeURIComponent(params.group)}`);
@@ -375,7 +465,7 @@ export const hubPhotosApi: PhotosApi = {
 
   search(
     query: string,
-    opts: { shared: boolean; cursor?: string | null; limit?: number },
+    opts: { shared: boolean; cursor?: string | null; limit?: number; personIds?: string[]; albumId?: string | null },
   ): Promise<{ items: FeedItem[]; nextCursor: string | null }> {
     return request<{ items: FeedItem[]; nextCursor: string | null }>('/photos/search', {
       method: 'POST',
@@ -384,7 +474,63 @@ export const hubPhotosApi: PhotosApi = {
         shared: opts.shared,
         ...(opts.cursor !== undefined && opts.cursor !== null ? { cursor: opts.cursor } : {}),
         ...(opts.limit !== undefined ? { limit: opts.limit } : {}),
+        ...(opts.personIds && opts.personIds.length > 0 ? { personIds: opts.personIds } : {}),
+        ...(opts.albumId ? { albumId: opts.albumId } : {}),
       }),
+    });
+  },
+
+  listPeople(q: PeopleListQuery = {}): Promise<PeopleListResponse> {
+    const params = new URLSearchParams();
+    if (q.scope) params.set('scope', q.scope);
+    if (q.includeHidden) params.set('includeHidden', 'true');
+    if (q.search) params.set('search', q.search);
+    if (q.spaceId) params.set('spaceId', q.spaceId);
+    if (q.folderId) params.set('folderId', q.folderId);
+    if (q.section) params.set('section', q.section);
+    if (q.includeFileIds) params.set('includeFileIds', '1');
+    const qs = params.toString();
+    return request<PeopleListResponse>(`/photos/people${qs ? `?${qs}` : ''}`);
+  },
+
+  getPerson(id: string, opts?: { scope?: 'all' | 'mine' }): Promise<PersonDetails> {
+    const qs = opts?.scope ? `?scope=${encodeURIComponent(opts.scope)}` : '';
+    return request<PersonDetails>(`/photos/people/${encodeURIComponent(id)}${qs}`);
+  },
+
+  updatePerson(
+    id: string,
+    patch: { name?: string; hidden?: boolean; pinned?: boolean; birthDate?: string | null; coverFaceId?: string },
+  ): Promise<PersonSummary> {
+    return request<PersonSummary>(`/photos/people/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    });
+  },
+
+  mergePeople(targetId: string, sourceIds: string[]): Promise<{ person: PersonSummary; mergedCount: number }> {
+    return request<{ person: PersonSummary; mergedCount: number }>(
+      `/photos/people/${encodeURIComponent(targetId)}/merge`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ sourceIds }),
+      },
+    );
+  },
+
+  personFaces(id: string): Promise<{ faces: PersonFaceItem[]; nextCursor: string | null }> {
+    return request<{ faces: PersonFaceItem[]; nextCursor: string | null }>(
+      `/photos/people/${encodeURIComponent(id)}/faces`,
+    );
+  },
+
+  updateFace(
+    faceId: string,
+    patch: { personId?: string | null; newPersonName?: string; dismissed?: boolean },
+  ): Promise<PhotoFaceDto> {
+    return request<PhotoFaceDto>(`/photos/faces/${encodeURIComponent(faceId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
     });
   },
 
@@ -639,6 +785,30 @@ export const photosApi: PhotosApi = {
   },
   search(query, opts) {
     return isPhotosMock() ? mock().search(query, opts) : hubPhotosApi.search(query, opts);
+  },
+  listPeople(q) {
+    if (isPhotosMock()) {
+      return Promise.resolve({
+        people: [],
+        indexing: { totalPhotos: 0, scannedPhotos: 0, pendingPhotos: 0, pendingClusterFaces: 0 },
+      });
+    }
+    return hubPhotosApi.listPeople(q);
+  },
+  getPerson(id, opts) {
+    return hubPhotosApi.getPerson(id, opts);
+  },
+  updatePerson(id, patch) {
+    return hubPhotosApi.updatePerson(id, patch);
+  },
+  mergePeople(targetId, sourceIds) {
+    return hubPhotosApi.mergePeople(targetId, sourceIds);
+  },
+  personFaces(id) {
+    return hubPhotosApi.personFaces(id);
+  },
+  updateFace(faceId, patch) {
+    return hubPhotosApi.updateFace(faceId, patch);
   },
   albums() {
     return isPhotosMock() ? mock().albums() : hubPhotosApi.albums();

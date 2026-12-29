@@ -973,6 +973,7 @@
           :external-album-members-count="galleryAlbumMembersCount"
           :external-folder-id="galleryFolderId"
           :external-yandex-path="galleryYandexPath"
+          :external-person-id="galleryPersonId"
           :yandex-connected="yandexConnected"
           :folders="galleryStorageFolders"
           :hide-internal-tabs="true"
@@ -981,6 +982,8 @@
           @expand-sidebar="onExpandSidebar"
           @focus-photo="onGalleryFocusPhoto"
           @clear-album="onGalleryClearAlbum"
+          @clear-person="galleryPersonId = null"
+          @select-person="onGallerySelectPerson"
           @select-album="onGallerySelectAlbum"
           @select-yandex-path="onGallerySelectYandexPath"
           @share-album="openAlbumShareById"
@@ -997,6 +1000,7 @@
         >
           <template #filters-strip="strip">
             <ActiveFiltersStrip
+              :chips="strip.chips"
               :types="strip.types"
               :tags="strip.tags"
               :scope-label="strip.scopeLabel"
@@ -1006,6 +1010,7 @@
               :global-scope-label="strip.globalScopeLabel"
               :results-count="strip.resultsCount"
               :favorites="strip.favorites"
+              @remove-chip="strip.removeChip"
               @remove-type="strip.removeType"
               @remove-tag="strip.removeTag"
               @update:scope-mode="strip.setScopeMode"
@@ -1997,6 +2002,7 @@ export default defineComponent({
     const gallerySection = ref<GallerySection | 'trash'>('library');
     const galleryAlbumId = ref<string | null>(null);
     const galleryFolderId = ref<string | null>(null);
+    const galleryPersonId = ref<string | null>(null);
     const recordDashboardReturnOrigin = () => {
       if (!isLoggedIn) return;
       const mode = activeSection.value.kind === 'gallery' ? 'media' : 'files';
@@ -7145,6 +7151,7 @@ export default defineComponent({
         || (
           activeSection.value.kind === 'gallery'
           && gallerySection.value !== 'trash'
+          && gallerySection.value !== 'people'
           && !isGalleryAlbumReadOnly.value
           && !isGalleryFolderReadOnly.value
         )
@@ -7735,11 +7742,17 @@ export default defineComponent({
       return '/dashboard';
     };
 
-    const explorerPathOf = (section: DashboardSection): string => (
-      section.kind === 'gallery'
-        ? buildMediaPath(galleryAlbumId.value, allSpaces.value)
-        : buildExplorerPath(section, { folders: allResourceFolders.value, albums: allSpaces.value, sourcesOf: spaceSourcesOf })
-    );
+    const explorerPathOf = (section: DashboardSection): string => {
+      if (section.kind === 'gallery') {
+        if (gallerySection.value === 'people') {
+          return galleryPersonId.value
+            ? `/media/people/${encodeURIComponent(galleryPersonId.value)}`
+            : '/media/people';
+        }
+        return buildMediaPath(galleryAlbumId.value, allSpaces.value);
+      }
+      return buildExplorerPath(section, { folders: allResourceFolders.value, albums: allSpaces.value, sourcesOf: spaceSourcesOf });
+    };
 
     // Opening or leaving a Space of «Медиа» changes the address, so Back and reload return to it.
     watch(() => galleryAlbumId.value, (id) => {
@@ -7749,6 +7762,32 @@ export default defineComponent({
       const key = address?.namespace === 'media' ? address.albumKey : undefined;
       if (id && key && (key === id || resolveAlbumIdFromKey(key, allSpaces.value) === id)) return;
       // A phone's drawer closes by popping its own history entry: the new address goes in after that.
+      if (!(window.history.state as { __qspaceBackTop?: unknown } | null)?.__qspaceBackTop) {
+        syncExplorerUrl({ kind: 'gallery' });
+        return;
+      }
+      const sync = () => {
+        window.removeEventListener('popstate', sync);
+        clearTimeout(fallback);
+        setTimeout(() => { if (activeSection.value.kind === 'gallery') syncExplorerUrl({ kind: 'gallery' }); });
+      };
+      const fallback = setTimeout(sync, 400);
+      window.addEventListener('popstate', sync);
+    });
+
+    // Entering/leaving «Люди» or opening a specific person pushes /media/people[/:id],
+    // so browser/system Back and sidebar «Люди» return cleanly without a topbar Back button.
+    watch(() => [gallerySection.value, galleryPersonId.value] as const, ([sec, pid]) => {
+      if (activeSection.value.kind !== 'gallery') return;
+      if (sec !== 'people' && !pid) return;
+      const address = parseExplorerPath(currentRoutePath());
+      if (
+        address?.namespace === 'media'
+        && address.mediaSection === 'people'
+        && (address.personId ?? null) === (pid ?? null)
+      ) {
+        return;
+      }
       if (!(window.history.state as { __qspaceBackTop?: unknown } | null)?.__qspaceBackTop) {
         syncExplorerUrl({ kind: 'gallery' });
         return;
@@ -7802,8 +7841,17 @@ export default defineComponent({
         }
         if (parsed.namespace === 'media') {
           activeSection.value = { kind: 'gallery' };
+          if (parsed.mediaSection === 'people') {
+            galleryAlbumId.value = null;
+            galleryFolderId.value = null;
+            gallerySection.value = 'people';
+            galleryPersonId.value = parsed.personId ?? null;
+            return 'applied';
+          }
+          galleryPersonId.value = null;
           if (!parsed.albumKey) {
             galleryAlbumId.value = null;
+            gallerySection.value = 'library';
             return 'applied';
           }
           const mediaSpaceId = resolveAlbumIdFromKey(parsed.albumKey, allSpaces.value)
@@ -8169,6 +8217,7 @@ export default defineComponent({
         || (
           activeSection.value.kind === 'gallery'
           && gallerySection.value !== 'trash'
+          && gallerySection.value !== 'people'
           // An open Space takes «+» from those who may add to it.
           && (!galleryAlbumId.value || ['owner', 'editor'].includes(allSpaces.value.find((s) => s.id === galleryAlbumId.value)?.role ?? ''))
           && !isGalleryAlbumReadOnly.value
@@ -11432,17 +11481,36 @@ export default defineComponent({
     const onGallerySelectSection = (section: GallerySection | 'trash') => {
       gallerySection.value = section;
       galleryAlbumId.value = null;
+      galleryPersonId.value = null;
       galleryFolderId.value = null;
       galleryYandexPath.value = null;
       galleryHighlightFolderId.value = null;
       galleryHighlightFileId.value = null;
       galleryFocusedPhoto.value = null;
       mobileSidebarOpen.value = false;
+      (galleryViewRef.value as { clearPeopleSelection?: () => void } | null)?.clearPeopleSelection?.();
+      if (activeSection.value.kind === 'gallery') {
+        syncExplorerUrl({ kind: 'gallery' });
+      }
+    };
+
+    const onGallerySelectPerson = (personId: string) => {
+      activeSection.value = { kind: 'gallery' };
+      gallerySection.value = 'people';
+      galleryAlbumId.value = null;
+      galleryFolderId.value = null;
+      galleryYandexPath.value = null;
+      galleryHighlightFolderId.value = null;
+      galleryHighlightFileId.value = null;
+      galleryFocusedPhoto.value = null;
+      galleryPersonId.value = personId;
+      mobileSidebarOpen.value = false;
     };
 
     const onGalleryOpenTrash = () => {
       gallerySection.value = 'trash';
       galleryAlbumId.value = null;
+      galleryPersonId.value = null;
       galleryFolderId.value = null;
       galleryYandexPath.value = null;
       galleryHighlightFolderId.value = null;
@@ -11453,6 +11521,7 @@ export default defineComponent({
 
     const onGallerySelectAlbum = (albumId: string) => {
       galleryAlbumId.value = albumId;
+      galleryPersonId.value = null;
       galleryFolderId.value = null;
       galleryYandexPath.value = null;
       galleryHighlightFolderId.value = null;
@@ -11469,6 +11538,7 @@ export default defineComponent({
     const onGallerySelectYandex = (path: string) => {
       galleryYandexPath.value = path;
       galleryAlbumId.value = null;
+      galleryPersonId.value = null;
       galleryFolderId.value = null;
       galleryHighlightFolderId.value = null;
       galleryHighlightFileId.value = null;
@@ -11544,6 +11614,7 @@ export default defineComponent({
     const onGallerySelectFolder = (folderId: string) => {
       galleryFolderId.value = folderId;
       galleryAlbumId.value = null;
+      galleryPersonId.value = null;
       galleryYandexPath.value = null;
       galleryHighlightFolderId.value = null;
       galleryHighlightFileId.value = null;
@@ -11555,6 +11626,7 @@ export default defineComponent({
     const onGalleryShowFolder = (folderId: string, fileId: string) => {
       gallerySection.value = 'library';
       galleryAlbumId.value = null;
+      galleryPersonId.value = null;
       galleryYandexPath.value = null;
       galleryFolderId.value = folderId;
       galleryHighlightFolderId.value = folderId === 'root' ? null : folderId;
@@ -12374,6 +12446,7 @@ export default defineComponent({
       galleryAlbumMembersCount,
       gallerySidebarCounts,
       galleryFolderId,
+      galleryPersonId,
       galleryYandexPath,
       activeAlbumRelatedFolderIds,
       activeAlbumRelatedYandexPaths,
@@ -12381,6 +12454,7 @@ export default defineComponent({
       galleryHighlightFileId,
       galleryStorageFolders,
       onGallerySelectSection,
+      onGallerySelectPerson,
       onGalleryOpenTrash,
       onGallerySelectAlbum,
       onGalleryClearAlbum,

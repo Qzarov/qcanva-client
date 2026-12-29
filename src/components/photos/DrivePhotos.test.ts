@@ -561,15 +561,17 @@ describe('DrivePhotos', () => {
     expect(pop?.textContent ?? '').not.toContain('Оля');
   });
 
-  it('shows People grid only when activeSection is "people"', async () => {
+  it('shows People grid only when activeSection is "people", and hides ExplorerInlineSearch on the People tab', async () => {
     const w = mountIt({ activeSection: 'library' });
     await flushPromises();
     expect(w.find('[data-testid="gallery-people-grid"]').exists()).toBe(false);
+    expect(w.find('.s2-wrap').exists()).toBe(true);
 
     await w.setProps({ activeSection: 'people' });
     await flushPromises();
     expect(w.find('[data-testid="gallery-people-grid"]').exists()).toBe(true);
     expect(w.find('[data-testid="gallery-people-empty"]').exists()).toBe(true);
+    expect(w.find('.s2-wrap').exists()).toBe(false);
   });
 
   it('single click emits focus-photo and updates open panel; ПКМ -> Свойства and I shortcut open/close panel; double click opens viewer', async () => {

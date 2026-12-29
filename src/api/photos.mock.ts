@@ -862,5 +862,32 @@ export function createPhotosMock(): PhotosMockApi {
     async putPreference(key: string, value: unknown): Promise<void> {
       preferences.set(key, value);
     },
+
+    async listPeople() {
+      return {
+        people: [],
+        indexing: { totalPhotos: 0, scannedPhotos: 0, pendingPhotos: 0, pendingClusterFaces: 0 },
+      };
+    },
+
+    async getPerson(id: string) {
+      throw new ApiError(404, `Person not found: ${id}`);
+    },
+
+    async updatePerson(id: string) {
+      throw new ApiError(404, `Person not found: ${id}`);
+    },
+
+    async mergePeople(targetId: string) {
+      throw new ApiError(404, `Person not found: ${targetId}`);
+    },
+
+    async personFaces() {
+      return { faces: [], nextCursor: null };
+    },
+
+    async updateFace(faceId: string) {
+      throw new ApiError(404, `Face not found: ${faceId}`);
+    },
   };
 }

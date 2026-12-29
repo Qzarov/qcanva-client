@@ -12,6 +12,7 @@ import {
   watch,
 } from 'vue';
 import { getCurrentUser } from '../../api/client';
+import { isFacesEnabled } from '../../photos/facesFlag';
 import {
   encodeFeedOffsetCursor,
   invalidateRenditionToken,
@@ -457,7 +458,7 @@ function itemMatchesExternalFilters(item: FeedItem): boolean {
       return false;
     }
   }
-  if (props.peopleFilter && props.peopleFilter.length > 0) {
+  if (!isFacesEnabled() && props.peopleFilter && props.peopleFilter.length > 0) {
     const ownerId = item.share?.ownerId ?? '';
     const ownerName = item.share?.ownerName ?? '';
     const matchesOwner = props.peopleFilter.some((p) => p === ownerId || p === ownerName);
@@ -471,7 +472,7 @@ const hasActiveFolderFilter = computed(
 );
 
 const hasClientFilterComputed = computed(
-  () => hasActiveFolderFilter.value || (props.peopleFilter?.length ?? 0) > 0 || (props.recentLimit ?? 0) > 0,
+  () => hasActiveFolderFilter.value || (!isFacesEnabled() && (props.peopleFilter?.length ?? 0) > 0) || (props.recentLimit ?? 0) > 0,
 );
 
 const filteredItemsMap = computed(() => {
@@ -4516,7 +4517,7 @@ onBeforeUnmount(() => {
 }
 .pf-stick {
   position: absolute;
-  top: var(--dp-top-h, 50px);
+  top: calc(var(--dp-top-h, 50px) + var(--dp-strip-h, 0px));
   left: 2px;
   right: 4px;
   height: 56px;
@@ -4537,7 +4538,7 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--ui-page) 86%, transparent);
 }
 .pf.headroom-hidden .pf-stick {
-  transform: translateY(calc(var(--dp-hidden-top, 0px) - var(--dp-top-h, 50px)));
+  transform: translateY(calc(var(--dp-hidden-top, 0px) - var(--dp-top-h, 50px) - var(--dp-strip-h, 0px)));
 }
 .pf-stick-inner {
   position: absolute;
