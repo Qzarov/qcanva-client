@@ -13,7 +13,7 @@ export interface HeldFolder {
   /** Whose shared folder it was moved into; null for a code this client does not know. */
   /** `moved`: its content was in a «не на Q Hub» folder and left it; the service cannot tell where it belongs. */
   owner: 'own' | 'other' | 'moved' | null;
-  /** The «не на Q Hub» folder that is not in its place and makes this one wait; the service does not send it yet. */
+  /** The «не на Q Hub» folder that is not in its place and makes this one wait; read from `source` once the service sends it. */
   source?: string;
   /** A held item may be a single file; absent when the service does not say. */
   kind?: 'folder' | 'file';
@@ -32,12 +32,14 @@ export function readHeldFolders(status: AgentStatusPayload | null): HeldFolder[]
   const list: unknown = status?.held;
   if (!Array.isArray(list)) return [];
   return list.flatMap((raw: unknown) => {
-    const { name, path, code, kind } = (raw ?? {}) as { name?: unknown; path?: unknown; code?: unknown; kind?: unknown };
+    const { name, path, code, kind, source } = (raw ?? {}) as Record<'name' | 'path' | 'code' | 'kind' | 'source', unknown>;
     const where = typeof path === 'string' ? path : '';
     const title = (typeof name === 'string' && name) || where.split(/[\\/]/).filter(Boolean).pop();
     if (!title) return [];
     const owner = code === OTHER_CODE ? 'other' : code === MOVED_CODE ? 'moved' : isHeldCode(code) ? 'own' : null;
-    return [{ name: title, path: where, owner, ...((kind === 'folder' || kind === 'file') && { kind }) }];
+    // The reason folder, by name; a path is cut to its last part.
+    const reason = typeof source === 'string' ? source.split(/[\\/]/).filter(Boolean).pop() : undefined;
+    return [{ name: title, path: where, owner, ...((kind === 'folder' || kind === 'file') && { kind }), ...(reason && { source: reason }) }];
   });
 }
 

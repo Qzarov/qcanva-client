@@ -258,7 +258,7 @@ const notices = computed(() => {
     belowRequired: safetyFolders.value
       ? safetyFolders.value.reduce((n, f) => n + (f.belowRequiredFiles ?? 0), 0)
       : null,
-    ruledYandex: ruled.value,
+    ruledYandex: ruledForNotices.value,
   });
 });
 
@@ -402,19 +402,46 @@ const hubFoldersExpanded = ref(false);
 /** Which folders are under «не на Q Hub» and what of theirs has not reached Yandex; null: not known. */
 const ruled = ref<RuledYandex | null>(null);
 
-/** Asked only of a hub that names files of Yandex Disk folders: the rule is in the storage map alone. */
-async function loadRuledYandex(folders: readonly DriveSafetyFolderItem[]) {
-  if (!folders.some((f) => f.yandexConfirmedFiles || f.yandexUnconfirmedFiles)) {
-    ruled.value = null;
-    return;
-  }
+/** The numbers the last answer of the map was asked for. */
+const ruledFor = ref('');
+let ruledSeq = 0;
+
+/**
+ * The questions the summary leaves to the storage map: how much of what has not reached Yandex is under the
+ * rule, and which folder cards may say «On Yandex Disk». '' when there is none.
+ */
+const ruledQuestion = computed(() => {
+  const s = safety.value;
+  if (!s) return '';
+  const unsent = s.deviceOnlyFiles ? s.yandexUnconfirmedFiles ?? 0 : 0;
+  const labels = keptOnYandex(s).files > 0
+    ? (safetyFolders.value ?? []).filter((f) => f.externalProvider === 'yandex' && f.yandexUnconfirmedFiles === 0 && f.onHubFiles < f.files)
+      .map((f) => f.folderId)
+    : [];
+  return unsent || labels.length ? JSON.stringify([s.deviceOnlyFiles, unsent, s.yandexOffHubFiles, labels]) : '';
+});
+
+/** Asked once for the same numbers; a failure keeps the last answer and is asked again on the next refresh. */
+async function loadRuledYandex() {
+  const question = ruledQuestion.value;
+  if (!question || question === ruledFor.value) return;
+  const seq = ++ruledSeq;
   try {
     const map = (await driveApi.getStorageMap()).folders ?? [];
-    ruled.value = hubTellsYandex(map) ? ruledYandex(map) : null;
+    if (seq !== ruledSeq || !hubTellsYandex(map)) return;
+    ruled.value = ruledYandex(map);
+    ruledFor.value = question;
   } catch {
-    ruled.value = null;
+    // The last answer stays.
   }
 }
+
+/** What the safety block may use: a warning stays while the map is silent, an old «none» does not. */
+const ruledForNotices = computed(() => {
+  const s = safety.value;
+  if (!s?.deviceOnlyFiles || !s.yandexUnconfirmedFiles) return null;
+  return ruled.value && (ruled.value.files > 0 || ruledFor.value === ruledQuestion.value) ? ruled.value : null;
+});
 
 /** Top-level folders and root files status on the hub itself. 404 on older hubs hides the column. */
 async function loadSafetyFolders() {
@@ -422,8 +449,7 @@ async function loadSafetyFolders() {
   try {
     const res = await driveApi.getSafetyFolders();
     safetyFolders.value = res.folders;
-    // Not awaited: the page does not wait for it, and until it answers every label stays as before.
-    void loadRuledYandex(res.folders);
+
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) {
       safetyFoldersMissing = true;
@@ -571,6 +597,8 @@ async function loadDevices(silent: boolean) {
     // Folders are loaded once; a failed load is retried with the next refresh.
     if (silent && topFoldersFailed.value) void loadTopFolders();
     const [list] = await Promise.all([driveApi.listDevices(), loadSafety(), loadSafetyFolders()]);
+    // Not awaited: the page does not wait for it.
+    void loadRuledYandex();
     now.value = Date.now();
     trackPending(list, now.value);
     devices.value = list.filter((d) => !removedIds.value.has(d.id));

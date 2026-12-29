@@ -208,7 +208,9 @@ export function yandexOnDevice(
       ?? { name: named.folderId === null ? null : named.name ?? '', files: 0, ...(known && { unsent: true as const }) };
     note.files = (note.files ?? 0) + files;
     notes.set(named, note);
-    if (known) out.overlap += Math.min(files, here(f));
+    // Outside a connected folder (files moved out of one) which of the folder's files they are is not known:
+    // nothing is taken off the ordinary count, so the dialog names too much rather than too little.
+    if (known && root) out.overlap += Math.min(files, here(f));
   }
   out.notes = [...notes.values()];
   return out;

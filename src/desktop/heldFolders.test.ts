@@ -38,6 +38,16 @@ describe('folders the service holds back', () => {
     ]);
   });
 
+  it('takes the folder that is the reason, by its name or path, when the service sends one', () => {
+    const got = read([
+      { name: 'a', code: 'rule_moved_content', source: 'Фото' },
+      { name: 'b', code: 'rule_moved_content', source: 'Архив/Фото' },
+      { name: 'c', code: 'rule_moved_content', source: 7 },
+    ]);
+    expect(got.map((f) => f.source)).toEqual(['Фото', 'Фото', undefined]);
+    expect('source' in got[2]!).toBe(false);
+  });
+
   it('knows content that left a «не на Q Hub» folder', () => {
     expect(read([{ name: 'a', code: 'rule_moved_content' }])[0]!.owner).toBe('moved');
   });

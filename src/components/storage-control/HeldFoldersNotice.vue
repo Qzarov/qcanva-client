@@ -8,7 +8,7 @@ const props = defineProps<{ folders: HeldFolder[] }>();
 const { t } = useI18n();
 
 /** A function in `replace` keeps `$` in a name as it is. */
-const put = (text: string, key: string, value: string) => text.replace(key, () => value);
+const put = (text: string, key: string, value: string) => text.split(key).join(value);
 
 function reason(f: HeldFolder): string {
   const file = f.kind === 'file';

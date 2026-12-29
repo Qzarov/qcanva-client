@@ -576,15 +576,18 @@ describe('ThisComputerPanel: a held file and content that left its folder', () =
 
   it('says why content that left a «не на Q Hub» folder is held, and the ways out', () => {
     const w = items({ name: 'a', owner: 'moved', kind: 'folder' });
-    expect(w.get('[data-held-folder]').text()).toBe('Папка «a» не отправляется на сервер: то же содержимое было в папке «не на Q Hub» и оттуда пропало, и непонятно, переместили это или скопировали. Файлы остаются на этом компьютере.Верните на место папку с «не на Q Hub», снимите с неё «не на Q Hub» или удалите эти файлы на Q Hub.');
+    expect(w.get('[data-held-folder]').text()).toBe('Папка «a» не отправляется на сервер: то же содержимое было в папке «не на Q Hub» и оттуда пропало, и непонятно, переместили это или скопировали. Файлы остаются на этом компьютере.Верните на место папку с «не на Q Hub», снимите с неё «не на Q Hub» или удалите на Q Hub файлы той папки.');
     useI18n().setLocale('en');
+    expect(text({ name: 'a', owner: 'moved', kind: 'file' })).toContain('or delete on Q Hub the files of that folder.');
     expect(text({ name: 'a', owner: 'moved', kind: 'file' })).toContain('The file “a” is not being sent to the server: the same content was in a “not on Q Hub” folder and disappeared from there, and it is not clear whether this was moved or copied. The file stays on this computer.');
   });
 
   it('names the folder that is the reason and what waits, once the service says which', () => {
     const got = text({ name: 'Новые', owner: 'moved', kind: 'folder', source: 'Фото' });
     expect(got).toContain('Папка «Новые» ждёт: папка «Фото» с «не на Q Hub» не на своём месте. Пока это так, новые и перемещённые папки не отправляются на сервер.');
-    expect(got).toContain('Верните папку «Фото» на место, снимите с неё «не на Q Hub» или удалите эти файлы на Q Hub.');
+    expect(got).toContain('Верните папку «Фото» на место, снимите с неё «не на Q Hub» или удалите на Q Hub файлы папки «Фото».');
+    useI18n().setLocale('en');
+    expect(text({ name: 'a', owner: 'moved', kind: 'folder', source: 'Photos' })).toContain('or delete on Q Hub the files of the folder “Photos”.');
   });
 
   it('names the block after what is in it', () => {

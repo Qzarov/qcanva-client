@@ -604,6 +604,18 @@ describe('files of Yandex Disk folders', () => {
     expect(list[0]!.lines).toEqual(['Work PC: 2 файла (2 MB)', 'Копии на Q Hub у этих файлов нет.']);
   });
 
+  it('are never «all safe» under a rule while the map has not said how many are under it', () => {
+    const open = safety({ deviceOnlyFiles: 2, deviceOnlyBytes: 2 * MB, ...nums(0, 2), yandexDevices: [] });
+    for (const ruledYandex of [undefined, null]) {
+      const list = buildSafetyNotices(open, ctx([], 'ru', { ruledYandex }));
+      expect(list.map((n) => n.id)).toEqual(['yandex']);
+      expect(list[0]).toMatchObject({ level: 'attention', title: 'Пока не известно, все ли файлы из папок Яндекс Диска дошли до него' });
+      expect(list[0]!.lines.join(' ')).toContain('не на Q Hub');
+    }
+    const none = { files: 0, bytes: 0, devices: [] };
+    expect(buildSafetyNotices(open, ctx([], 'ru', { ruledYandex: none })).map((n) => n.id)).toEqual(['ok']);
+  });
+
   it('add nothing without the rule, whatever the summary counts', () => {
     expect(buildSafetyNotices(safety({ ...nums(0, 2), yandexDevices: [] }), ctx([], 'ru')).map((n) => n.id)).toEqual(['ok']);
   });

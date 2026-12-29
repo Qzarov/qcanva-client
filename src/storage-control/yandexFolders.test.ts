@@ -129,6 +129,15 @@ describe('what a device holds of the connected folders', () => {
     expect([...ruledYandex(map).folderIds]).toEqual(['in']);
   });
 
+  it('takes nothing off the ordinary count for files moved out of a connected folder', () => {
+    // A ruled ordinary folder: 3 ordinary files only here and 2 moved out of a Yandex folder, also elsewhere.
+    const top = folder('top', null, {
+      externalProvider: null, yandexUnconfirmedFiles: 2,
+      devices: [{ ...dev(3), yandexUnconfirmedFiles: 2 }],
+    });
+    expect(yandexOnDevice([top], null, 'n1')).toEqual({ notes: [{ name: 'top', files: 2, unsent: true }], overlap: 0 });
+  });
+
   it('without the numbers is «not checked», with the ordinary counts left whole', () => {
     expect(yandexOnDevice([folder('ya', null)], new Set(['ya']), 'n1')).toEqual({ notes: [{ name: 'ya', files: 4 }], overlap: 0 });
     expect(yandexOnDevice([folder('ya', null, { effectiveHubRule: null })], new Set(['ya']), 'n1').notes).toEqual([]);

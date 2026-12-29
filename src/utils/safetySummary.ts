@@ -353,7 +353,19 @@ export function buildSafetyNotices(safety: DriveSafety, ctx: SafetyContext): Saf
   // Under «не на Q Hub», files that have not reached Yandex: Q Hub has no copy, so never «all safe». Without the
   // rule they are in «not on the server» already, and nothing is added.
   const unsent = ctx.ruledYandex;
-  if (unsent && unsent.files > 0) {
+  // Something is kept off Q Hub (so a rule exists) and something has not reached Yandex: until the map says
+  // how much of it is under the rule, never «all safe».
+  const notKnown = !unsent && !!safety.deviceOnlyFiles && (safety.yandexUnconfirmedFiles ?? 0) > 0;
+  if (notKnown) {
+    const off = sizeOf(safety.deviceOnlyFiles!, safety.deviceOnlyBytes ?? 0, ctx);
+    notices.push({
+      id: 'yandex',
+      level: 'attention',
+      title: t('cupSafetyYandexUnknown'),
+      lines: [t('cupSafetyOffHub').replace('{files}', off)],
+      hint: null,
+    });
+  } else if (unsent && unsent.files > 0) {
     notices.push({
       id: 'yandex',
       level: 'attention',
