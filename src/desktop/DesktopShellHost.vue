@@ -12,6 +12,7 @@ import { isQuietPage, markOfferShown, offerAccountId, shouldOfferConnect } from 
 import { registerLogoutHost, useLogoutRequest } from './logoutIntercept';
 import { useStorageFlow } from './storageFlow';
 import { useLocalNode } from './useLocalNode';
+import { useFirstRunOnboarding } from '../onboarding/useFirstRunOnboarding';
 
 /**
  * The desktop shell's app-wide notices: the offer to connect this computer, the strip when the guard stopped
@@ -25,6 +26,7 @@ const router = (() => { try { return useRouter(); } catch { return null; } })();
 const node = desktop ? useLocalNode() : null;
 const flow = useStorageFlow();
 const logout = useLogoutRequest();
+const onboarding = useFirstRunOnboarding();
 
 const signedIn = ref(isAuthenticated());
 const accountId = ref(offerAccountId());
@@ -49,6 +51,7 @@ const eligible = computed(() => desktop && signedIn.value && node !== null
     loggingOut: logout.pending.value !== null,
     route,
     closedThisSession: offerClosed.value,
+    onboardingPendingOrOpen: onboarding.isBlockingDesktopOffer(route),
   }));
 watch(eligible, (yes) => {
   if (!yes || offerOpen.value) return;

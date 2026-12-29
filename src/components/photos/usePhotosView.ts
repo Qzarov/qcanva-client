@@ -569,7 +569,12 @@ function setSub(k: SubSortKey, sub: SubKey): void {
   );
 }
 
-function setPeriod(p: FeedPeriod): void {
+function setPeriod(p: FeedPeriod, options?: { persist?: boolean }): void {
+  if (options?.persist === false) {
+    ensureInitialized();
+    state.value = { ...state.value, period: p };
+    return;
+  }
   mutate((prev) => ({ ...prev, period: p }));
 }
 
@@ -630,7 +635,7 @@ export function usePhotosView(): {
   toggleGlobalDir(): void;
   cycleSub(k: SubSortKey): void;
   setSub(k: SubSortKey, sub: SubKey): void;
-  setPeriod(p: FeedPeriod): void;
+  setPeriod(p: FeedPeriod, options?: { persist?: boolean }): void;
   setFilter(f: PhotosViewState['filter']): void;
   toggleCaption(c: CaptionKey): void;
   setShared(v: boolean): void;

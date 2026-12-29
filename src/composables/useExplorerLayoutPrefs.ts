@@ -262,43 +262,56 @@ function hydrateFromStorage(): void {
   favorites.value = parseFavorites(readString(PREF_KEYS.favorites));
 }
 
-export function setExplorerViewMode(next: ExplorerViewMode | 'list'): void {
+export interface LayoutPrefWriteOptions {
+  persist?: boolean;
+}
+
+export function setExplorerViewMode(next: ExplorerViewMode | 'list', options?: LayoutPrefWriteOptions): void {
   hydrateFromStorage();
+  const persist = options?.persist !== false;
   const normalized: ExplorerViewMode = next === 'table' || next === 'list' ? 'table' : 'grid';
   const normalizedAlbum: AlbumViewMode = normalized === 'table' ? 'table' : 'feed';
   viewMode.value = normalized;
   albumView.value = normalizedAlbum;
-  writeString(PREF_KEYS.viewMode, normalized);
-  writeString(PREF_KEYS.albumView, normalizedAlbum);
-  // Keep legacy key synchronized for seamless migration.
-  writeString(RECENT_VIEW_STORAGE_KEY, normalized === 'table' ? 'list' : 'grid');
+  if (persist) {
+    writeString(PREF_KEYS.viewMode, normalized);
+    writeString(PREF_KEYS.albumView, normalizedAlbum);
+    // Keep legacy key synchronized for seamless migration.
+    writeString(RECENT_VIEW_STORAGE_KEY, normalized === 'table' ? 'list' : 'grid');
+  }
 }
 
-export function setAlbumViewMode(next: AlbumViewMode): void {
-  setExplorerViewMode(next === 'table' ? 'table' : 'grid');
+export function setAlbumViewMode(next: AlbumViewMode, options?: LayoutPrefWriteOptions): void {
+  setExplorerViewMode(next === 'table' ? 'table' : 'grid', options);
 }
 
-export function setSidebarCollapsed(collapsed: boolean): void {
+export function setSidebarCollapsed(collapsed: boolean, options?: LayoutPrefWriteOptions): void {
   hydrateFromStorage();
+  const persist = options?.persist !== false;
   sidebarCollapsed.value = Boolean(collapsed);
-  writeString(PREF_KEYS.sidebarCollapsed, collapsed ? '1' : '0');
+  if (persist) {
+    writeString(PREF_KEYS.sidebarCollapsed, collapsed ? '1' : '0');
+  }
 }
 
 export function toggleSidebarCollapsed(): void {
   setSidebarCollapsed(!sidebarCollapsed.value);
 }
 
-export function setSidebarWidth(width: number): void {
+export function setSidebarWidth(width: number, options?: LayoutPrefWriteOptions): void {
   hydrateFromStorage();
+  const persist = options?.persist !== false;
   if (width < SIDEBAR_COLLAPSE_THRESHOLD) {
-    setSidebarCollapsed(true);
+    setSidebarCollapsed(true, options);
     return;
   }
   const clamped = clampSidebarWidth(width);
   sidebarWidth.value = clamped;
-  writeString(PREF_KEYS.sidebarWidth, String(clamped));
+  if (persist) {
+    writeString(PREF_KEYS.sidebarWidth, String(clamped));
+  }
   if (sidebarCollapsed.value) {
-    setSidebarCollapsed(false);
+    setSidebarCollapsed(false, options);
   }
 }
 
@@ -313,51 +326,66 @@ export function setLastExplorerRoute(section: DashboardSection): void {
   }
 }
 
-export function setShowFilesInTree(show: boolean): void {
+export function setShowFilesInTree(show: boolean, options?: LayoutPrefWriteOptions): void {
   hydrateFromStorage();
+  const persist = options?.persist !== false;
   showFilesInTree.value = Boolean(show);
-  writeString(PREF_KEYS.showFilesInTree, show ? '1' : '0');
+  if (persist) {
+    writeString(PREF_KEYS.showFilesInTree, show ? '1' : '0');
+  }
 }
 
 export function toggleShowFilesInTree(): void {
   setShowFilesInTree(!showFilesInTree.value);
 }
 
-export function setGalleryAspectMode(mode: GalleryAspectMode): void {
+export function setGalleryAspectMode(mode: GalleryAspectMode, options?: LayoutPrefWriteOptions): void {
   hydrateFromStorage();
+  const persist = options?.persist !== false;
   const normalized: GalleryAspectMode = mode === 'ratio' ? 'ratio' : 'square';
   galleryAspectMode.value = normalized;
-  writeString(PREF_KEYS.galleryAspectMode, normalized);
+  if (persist) {
+    writeString(PREF_KEYS.galleryAspectMode, normalized);
+  }
 }
 
 export function toggleGalleryAspectMode(): void {
   setGalleryAspectMode(galleryAspectMode.value === 'square' ? 'ratio' : 'square');
 }
 
-export function setPhotoTileH(height: number): void {
+export function setPhotoTileH(height: number, options?: LayoutPrefWriteOptions): void {
   hydrateFromStorage();
+  const persist = options?.persist !== false;
   const clamped = clampPhotoTileHeight(height);
   photoTileH.value = clamped;
-  writeString(PREF_KEYS.photoTileH, String(clamped));
+  if (persist) {
+    writeString(PREF_KEYS.photoTileH, String(clamped));
+  }
 }
 
-export function setMobileTileCols(cols: number): void {
+export function setMobileTileCols(cols: number, options?: LayoutPrefWriteOptions): void {
   hydrateFromStorage();
+  const persist = options?.persist !== false;
   const clamped = clampMobileTileCols(cols);
   mobileTileCols.value = clamped;
-  writeString(PREF_KEYS.mobileTileCols, String(clamped));
+  if (persist) {
+    writeString(PREF_KEYS.mobileTileCols, String(clamped));
+  }
 }
 
-export function setDesktopTileCols(cols: number | null): void {
+export function setDesktopTileCols(cols: number | null, options?: LayoutPrefWriteOptions): void {
   hydrateFromStorage();
+  const persist = options?.persist !== false;
   if (cols === null) {
     desktopTileCols.value = null;
-    removeKey(PREF_KEYS.desktopTileCols);
+    if (persist) removeKey(PREF_KEYS.desktopTileCols);
     return;
   }
   const clamped = clampDesktopTileCols(cols);
   desktopTileCols.value = clamped;
-  writeString(PREF_KEYS.desktopTileCols, String(clamped));
+  if (persist) {
+    writeString(PREF_KEYS.desktopTileCols, String(clamped));
+  }
 }
 
 export function setActivityJournalPos(pos: ActivityJournalPosition | null): void {
@@ -483,9 +511,13 @@ export function useExplorerLayoutPrefs() {
   };
 }
 
-export function setSpacesLayout(mode: SpacesLayoutMode): void {
+export function setSpacesLayout(mode: SpacesLayoutMode, options?: LayoutPrefWriteOptions): void {
+  hydrateFromStorage();
+  const persist = options?.persist !== false;
   spacesLayout.value = mode;
-  writeString(PREF_KEYS.spacesLayout, mode);
+  if (persist) {
+    writeString(PREF_KEYS.spacesLayout, mode);
+  }
 }
 
 /** Tests only: resets in-memory singleton state and re-reads storage on next call. */

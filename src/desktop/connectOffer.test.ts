@@ -84,6 +84,11 @@ describe('shouldOfferConnect', () => {
     expect(shouldOfferConnect(ctx({ closedThisSession: true }))).toBe(false);
   });
 
+  it('waits while first-run onboarding is checking, open, or closing (4A queue arbitration)', () => {
+    expect(shouldOfferConnect(ctx({ onboardingPendingOrOpen: true }))).toBe(false);
+    expect(shouldOfferConnect(ctx({ onboardingPendingOrOpen: false }))).toBe(true);
+  });
+
   it('is not offered when the account has no id (an e-mail alone is not a key)', () => {
     localStorage.setItem('currentUser', JSON.stringify({ email: 'a@b.c' }));
     expect(offerAccountId()).toBeNull();

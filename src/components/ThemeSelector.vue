@@ -12,7 +12,7 @@
       :data-theme-choice="option.value"
       :aria-label="option.label"
       :ref="(element) => setOptionRef(element, index)"
-      @click="setPreference(option.value)"
+      @click="setPreference(option.value, { persist: props.persist })"
       @keydown="onKeydown($event, index)"
     >
       <span aria-hidden="true">{{ option.icon }}</span>
@@ -27,7 +27,10 @@ import { useI18n } from '../composables/useI18n';
 import { useTheme } from '../composables/useTheme';
 import type { ThemePreference } from '../theme/theme';
 
-const props = defineProps<{ compact?: boolean }>();
+const props = withDefaults(defineProps<{ compact?: boolean; persist?: boolean }>(), {
+  compact: false,
+  persist: true,
+});
 
 const { t } = useI18n();
 const { preference, setPreference } = useTheme();
@@ -54,7 +57,7 @@ const focusFirstChoice = () => {
 const selectByIndex = (index: number) => {
   const option = options.value[index];
   if (!option) return;
-  setPreference(option.value);
+  setPreference(option.value, { persist: props.persist });
   void nextTick(() => focusOption(index));
 };
 

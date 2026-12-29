@@ -116,49 +116,62 @@ const persistAppearanceToServer = () => {
   });
 };
 
-const setPreference = (value: ThemePreference) => {
+const setPreference = (value: ThemePreference, options?: { persist?: boolean }) => {
+  const persist = options?.persist !== false;
   preference.value = value;
   applyAppearance();
 
-  try {
-    storage?.setItem(THEME_STORAGE_KEY, value);
-  } catch {
-    // Storage can be unavailable in private browsing or embedded contexts.
+  if (persist) {
+    try {
+      storage?.setItem(THEME_STORAGE_KEY, value);
+    } catch {
+      // Storage can be unavailable in private browsing or embedded contexts.
+    }
   }
 };
 
-const setPalette = (value: ThemePalette) => {
+const setPalette = (value: ThemePalette, options?: { persist?: boolean }) => {
   if (!isMultiThemesEnabled()) return;
   const next = parseThemePalette(value);
+  const persist = options?.persist !== false;
   mutationSeq += 1;
-  preAuthModified = !getSyncToken();
+  if (persist) {
+    preAuthModified = !getSyncToken();
+  }
   palette.value = next;
   applyAppearance();
 
-  try {
-    storage?.setItem(PALETTE_STORAGE_KEY, next);
-  } catch {
-    // Storage can be unavailable in private browsing or embedded contexts.
-  }
+  if (persist) {
+    try {
+      storage?.setItem(PALETTE_STORAGE_KEY, next);
+    } catch {
+      // Storage can be unavailable in private browsing or embedded contexts.
+    }
 
-  persistAppearanceToServer();
+    persistAppearanceToServer();
+  }
 };
 
-const setAccent = (value: GraphiteAccent) => {
+const setAccent = (value: GraphiteAccent, options?: { persist?: boolean }) => {
   if (!isMultiThemesEnabled()) return;
   const next = parseGraphiteAccent(value);
+  const persist = options?.persist !== false;
   mutationSeq += 1;
-  preAuthModified = !getSyncToken();
+  if (persist) {
+    preAuthModified = !getSyncToken();
+  }
   accent.value = next;
   applyAppearance();
 
-  try {
-    storage?.setItem(ACCENT_STORAGE_KEY, next);
-  } catch {
-    // Storage can be unavailable in private browsing or embedded contexts.
-  }
+  if (persist) {
+    try {
+      storage?.setItem(ACCENT_STORAGE_KEY, next);
+    } catch {
+      // Storage can be unavailable in private browsing or embedded contexts.
+    }
 
-  persistAppearanceToServer();
+    persistAppearanceToServer();
+  }
 };
 
 const syncAppearanceFromServer = async (): Promise<void> => {

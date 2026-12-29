@@ -22,7 +22,7 @@
         :class="{ active: palette === item.value }"
         :aria-pressed="palette === item.value"
         :data-palette-choice="item.value"
-        @click="setPalette(item.value)"
+        @click="setPalette(item.value, { persist: props.persist })"
       >
         <template v-if="variant === 'cards'">
           <span
@@ -81,7 +81,7 @@
             :aria-label="item.label"
             :title="item.label"
             :data-accent-choice="item.value"
-            @click="setAccent(item.value)"
+            @click="setAccent(item.value, { persist: props.persist })"
           >
             <span
               class="palette-accent-dot"
@@ -109,8 +109,10 @@ import { useI18n } from '../composables/useI18n';
 
 const props = withDefaults(defineProps<{
   variant?: 'compact' | 'cards';
+  persist?: boolean;
 }>(), {
   variant: 'compact',
+  persist: true,
 });
 
 const variant = computed(() => props.variant);

@@ -58,6 +58,8 @@ export interface OfferContext {
   route: { name?: unknown; path?: string } | null | undefined;
   /** Dismissed or answered in this window already. */
   closedThisSession: boolean;
+  /** First-run onboarding wizard is checking, open, or closing (4A queue arbitration). */
+  onboardingPendingOrOpen?: boolean;
 }
 
 /**
@@ -69,6 +71,7 @@ export function shouldOfferConnect(ctx: OfferContext): boolean {
   if (!isDesktop() || !isAuthenticated()) return false;
   if (getAccessMode() !== 'user') return false;
   if (isQuietPage(ctx.route)) return false;
+  if (ctx.onboardingPendingOrOpen) return false;
   if (!ctx.infoLoaded || ctx.loggingOut) return false;
   if (ctx.state !== 'not_connected') return false;
   if (ctx.closedThisSession) return false;
