@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ revokeDevice: vi.fn(), getLogoutImpact: vi.fn() }));
 vi.mock('../api/drive', async (orig) => ({ ...(await orig<typeof import('../api/drive')>()), driveApi: h }));
@@ -78,5 +78,33 @@ describe('removing a device: files at risk', () => {
     expect(w.get('[data-remove-confirm]').text()).toBe('Удалить');
     await w.get('[data-remove-confirm]').trigger('click');
     expect(h.revokeDevice).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('removing a device with a Yandex Disk folder', () => {
+  const api = h as typeof h & { listExternalMounts?: unknown; getStorageMap?: unknown };
+  const map = (more: object = {}) => ({ folders: [{ folderId: 'ya', name: 'Фото', parentId: null, files: 4, onHubFiles: 0, unsafeFiles: 0, devices: [{ nodeId: 'dev', onlyHereFiles: 4, ...more }] }] });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useI18n().setLocale('ru');
+    document.body.innerHTML = '';
+    h.getLogoutImpact.mockResolvedValue({ ...risk, toZero: empty });
+    api.listExternalMounts = vi.fn(async () => ({ mounts: [{ provider: 'yandex', folderId: 'ya' }] }));
+    api.getStorageMap = vi.fn(async () => map());
+  });
+  afterEach(() => { delete api.listExternalMounts; delete api.getStorageMap; });
+
+  it('names the folder as not checked and asks «всё равно»', async () => {
+    const w = await open();
+    expect(w.get('[data-remove-yandex]').text()).toBe('В папке «Фото» 4 файла: не удалось проверить, все ли дошли до Яндекс Диска.');
+    expect(w.get('[data-remove-confirm]').text()).toBe('Всё равно удалить');
+  });
+
+  it('counts files Yandex has not confirmed as only on this device', async () => {
+    api.getStorageMap = vi.fn(async () => map({ yandexConfirmedFiles: 3, yandexUnconfirmedFiles: 1 }));
+    const w = await open();
+    expect(w.find('[data-remove-yandex]').exists()).toBe(false);
+    expect(w.get('[data-remove-only-here]').text()).toContain('1 файл');
+    expect(w.get('[data-remove-confirm]').text()).toBe('Всё равно удалить');
   });
 });

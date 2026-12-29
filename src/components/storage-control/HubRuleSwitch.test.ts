@@ -78,7 +78,7 @@ describe('HubRuleSwitch', () => {
     await w.setProps({ preview: PREVIEW });
     expect(w.find('[data-hub-preview]').exists()).toBe(false);
     expect(w.find('[data-hub-noweb]').exists()).toBe(false);
-    expect(w.find('[data-hub-single]').exists()).toBe(true);
+    expect(w.find('[data-hub-single]').exists()).toBe(false);
     await w.find('[data-hub-apply]').trigger('click');
     expect(w.find('[data-hub-confirm-text]').text()).toBe('Папка «Documents»: файлы лежат на Яндекс Диске, Q Hub не хранит их копию. Изменения по-прежнему уходят в Яндекс. Пока правило включено, загрузить в эту папку через веб нельзя.');
     expect(w.find('[data-hub-confirm-waiting]').exists()).toBe(false);
@@ -90,6 +90,41 @@ describe('HubRuleSwitch', () => {
     expect(w.find('[data-hub-keep-note]').text()).toBe('Файлы этой папки остаются на Яндекс Диске: Q Hub не хранит их копию.');
     await w.find('[data-hub-apply]').trigger('click');
     expect(w.find('[data-hub-confirm-text]').text()).toBe('Папка «Documents»: файлы лежат на Яндекс Диске, Q Hub не хранит их копию. Без правила в эту папку снова можно загружать через веб.');
+  });
+
+  it('does not say Q Hub keeps no copy while it still has one', async () => {
+    const w = mountSwitch({ row: row({ yandex: 'inside', yandexOnHub: true }) });
+    expect(w.find('#hrs-hint').text()).toBe('Файлы этой папки лежат на Яндекс Диске. Копия части из них пока остаётся на Q Hub. Изменения по-прежнему уходят в Яндекс. Пока правило включено, загрузить в эту папку через веб нельзя.');
+    await w.find('[data-hub-switch]').trigger('click');
+    await w.setProps({ preview: PREVIEW });
+    await w.find('[data-hub-apply]').trigger('click');
+    expect(w.find('[data-hub-confirm-text]').text()).toBe('Папка «Documents»: файлы лежат на Яндекс Диске. Копия части из них пока остаётся на Q Hub. Изменения по-прежнему уходят в Яндекс. Пока правило включено, загрузить в эту папку через веб нельзя.');
+    const back = mountSwitch({ row: row({ yandex: 'inside', yandexOnHub: true }), rule: OFF });
+    await back.find('[data-hub-switch]').trigger('click');
+    expect(back.find('[data-hub-keep-note]').text()).toBe('Файлы этой папки остаются на Яндекс Диске. Копия части из них пока есть и на Q Hub.');
+    await back.find('[data-hub-apply]').trigger('click');
+    expect(back.find('[data-hub-confirm-text]').text()).toBe('Папка «Documents»: файлы лежат на Яндекс Диске, копия части из них пока есть и на Q Hub. Без правила в эту папку снова можно загружать через веб.');
+    const holds = mountSwitch({ row: row({ yandex: 'holds', yandexOnHub: true }) });
+    await holds.find('[data-hub-switch]').trigger('click');
+    expect(holds.find('[data-hub-yandex]').text()).toBe('Внутри есть папка с Яндекс Диска. Копия части её файлов пока остаётся на Q Hub, изменения по-прежнему уходят в Яндекс, а загрузить в неё через веб, пока правило включено, нельзя.');
+  });
+
+  it('hides the one-copy box and its warning on a Yandex Disk folder only, keeping the saved value', async () => {
+    const saved: DriveHubRuleEffective = { ...OFF, allowSingleCopy: true, requiredCopies: 1 };
+    const w = mountSwitch({ row: row({ yandex: 'inside' }), rule: saved });
+    expect(w.find('[data-hub-single]').exists()).toBe(false);
+    expect(w.find('[data-hub-single-warn]').exists()).toBe(false);
+    // Off and on again in the draft: nothing to apply, the saved value stands.
+    await w.find('[data-hub-switch]').trigger('click');
+    await w.find('[data-hub-switch]').trigger('click');
+    expect(w.find('[data-hub-apply]').exists()).toBe(false);
+    expect(w.emitted('preview')).toBeUndefined();
+    expect(w.emitted('apply')).toBeUndefined();
+    for (const yandex of ['holds', undefined] as const) {
+      const other = mountSwitch({ row: row({ yandex }), rule: saved });
+      expect(other.find('[data-hub-single]').exists()).toBe(true);
+      expect(other.find('[data-hub-single-warn]').exists()).toBe(true);
+    }
   });
 
   it('a folder that holds a Yandex Disk folder keeps its texts and adds what is true for that one', async () => {

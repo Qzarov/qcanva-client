@@ -79,3 +79,30 @@ describe('the table with a Yandex Disk folder', () => {
     expect(refusalText('last_copy', t as never)).toBe('qcErrLast');
   });
 });
+
+describe('the hub\'s two numbers for a Yandex Disk folder', () => {
+  const proven = (confirmed: number, unconfirmed: number) => [{ ...dev(4), yandexConfirmedFiles: confirmed, yandexUnconfirmedFiles: unconfirmed }];
+  const table = (confirmed: number, unconfirmed: number) => buildMatrix({
+    storageMap: { folders: [folder('ya', null, { devices: proven(confirmed, unconfirmed) })], features: { rules: true } } as never,
+    devices: [device], yandexFolderIds: new Set(['ya']),
+  })[0]!;
+
+  it('shows a file not confirmed on Yandex as one copy, the only one on that device', () => {
+    const row = table(3, 1);
+    expect(row.unsafe).toBe(true);
+    expect(row.places.n1!.onlyHereYandex).toBeUndefined();
+  });
+
+  it('claims nothing more when all are confirmed', () => {
+    expect(table(4, 0).unsafe).toBeNull();
+  });
+
+  it('tells whether Q Hub still has bytes of the Yandex files', () => {
+    expect(byId(new Set(['ya'])).ya!.yandexOnHub).toBeUndefined();
+    const held = buildMatrix({
+      storageMap: { folders: [folder('ya', null, { onHubFiles: 2 })], features: { rules: true } } as never,
+      devices: [device], yandexFolderIds: new Set(['ya']),
+    })[0]!;
+    expect(held.yandexOnHub).toBe(true);
+  });
+});

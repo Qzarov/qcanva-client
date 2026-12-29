@@ -153,6 +153,7 @@ describe('the sign-out and disconnect warning does not promise an upload for the
   afterEach(() => vi.restoreAllMocks());
 
   async function textFor(files: number, offHub: number) {
+    vi.spyOn(driveApi, 'listExternalMounts').mockResolvedValue({ mounts: [] } as never);
     vi.spyOn(driveApi, 'getStorageMap').mockRejectedValue(new Error('no map'));
     vi.spyOn(driveApi, 'getSafety').mockResolvedValue({ notOnHub: { devices: [
       { nodeId: 'n1', files: files - offHub, bytes: 0, offHubOnlyHereFiles: offHub, offHubOnlyHereBytes: 0 },
@@ -205,18 +206,60 @@ describe('«only on this computer» and a connected Yandex Disk folder', () => {
   const yandex = () => vi.spyOn(driveApi, 'listExternalMounts')
     .mockResolvedValue({ mounts: [{ provider: 'yandex', folderId: 'ya' }] } as never);
 
-  it('does not count its files, and does not ask about the rule for them', async () => {
+  const named = (folderId: string, parentId: string | null, onlyHereFiles: number, more: object = {}, mode: string | null = null) => ({
+    ...row(folderId, parentId, onlyHereFiles, mode), name: folderId, devices: [{ nodeId: 'n1', onlyHereFiles, ...more }],
+  });
+  const proof = (confirmed: number, unconfirmed: number) => ({ yandexConfirmedFiles: confirmed, yandexUnconfirmedFiles: unconfirmed });
+
+  it('names it as not checked while the hub does not say its files reached Yandex', async () => {
     yandex();
-    mapped([row('top', null, 6, null), row('ya', 'top', 4, 'device_only')]);
+    mapped([named('top', null, 6), named('ya', 'top', 4, {}, 'device_only')]);
     const summary = vi.spyOn(driveApi, 'getSafety');
-    expect(await readOnlyHere('n1')).toEqual({ files: 2, bytes: null, offHub: 0 });
+    expect(await readOnlyHere('n1')).toEqual({ files: 2, bytes: null, offHub: 0, unchecked: [{ name: 'ya', files: 4 }] });
     expect(summary).not.toHaveBeenCalled();
   });
 
-  it('is «nothing» when only its files are counted', async () => {
+  it('is never «nothing» when only such files are counted', async () => {
     yandex();
-    mapped([row('ya', null, 4, 'device_only')]);
+    mapped([named('ya', null, 4)]);
+    expect(await readOnlyHere('n1')).toEqual({ files: 0, bytes: null, offHub: 0, unchecked: [{ name: 'ya', files: 4 }] });
+  });
+
+  it('drops the confirmed files and counts the unconfirmed ones as only here, promising no upload', async () => {
+    yandex();
+    mapped([named('ya', null, 4, proof(3, 1))]);
+    expect(await readOnlyHere('n1')).toEqual({ files: 1, bytes: null, offHub: null });
+  });
+
+  it('is «nothing» when all are confirmed', async () => {
+    yandex();
+    mapped([named('ya', null, 4, proof(4, 0))]);
     expect(await readOnlyHere('n1')).toBeNull();
+  });
+
+  it('keeps as not checked what the two numbers do not cover', async () => {
+    yandex();
+    mapped([named('ya', null, 4, proof(1, 1))]);
+    expect(await readOnlyHere('n1')).toEqual({ files: 1, bytes: null, offHub: null, unchecked: [{ name: 'ya', files: 2 }] });
+  });
+
+  it('says Yandex folders were not checked when there is no map to name them', async () => {
+    yandex();
+    vi.spyOn(driveApi, 'getStorageMap').mockRejectedValue(new Error('no map'));
+    vi.spyOn(driveApi, 'getSafety').mockResolvedValue({ notOnHub: { devices: [] }, deviceOnlyFiles: 0 } as never);
+    expect(await readOnlyHere('n1')).toEqual({ files: 0, bytes: null, offHub: 0, unchecked: [{ name: null, files: null }] });
+  });
+
+  it('writes the sentence, asks «anyway», and leaves the ordinary warning empty', async () => {
+    useI18n().setLocale('ru');
+    yandex();
+    mapped([named('ya', null, 4)]);
+    let warn!: ReturnType<typeof useOnlyHereWarning>;
+    mount(defineComponent({ setup() { warn = useOnlyHereWarning(() => 'n1'); return () => null; } }));
+    await flushPromises();
+    expect(warn.yandexText()).toBe('В папке «ya» 4 файла: не удалось проверить, все ли дошли до Яндекс Диска.');
+    expect(warn.text()).toBe('');
+    expect(warn.risky()).toBe(true);
   });
 
   it('counts everything while it is not known which folders are on Yandex', async () => {

@@ -6,7 +6,8 @@ import { useI18n } from '../composables/useI18n';
 import LogoutImpactList from '../desktop/LogoutImpactList.vue';
 import LogoutImpactUnknown from '../desktop/LogoutImpactUnknown.vue';
 import { useLogoutImpact } from '../desktop/logoutIntercept';
-import { formatFilesAndSize } from '../utils/deviceStatus';
+import { readYandexOnDevice, yandexUncheckedText, type YandexOnDevice } from '../storage-control/yandexFolders';
+import { formatFiles, formatFilesAndSize } from '../utils/deviceStatus';
 import UiModal from './ui/UiModal.vue';
 
 /** Confirmation for removing (revoking) one device from Q Control. */
@@ -46,11 +47,17 @@ function again() {
 }
 
 const title = computed(() => t('cupRemoveTitle').replace('{name}', props.device.name));
-const onlyHereText = computed(() =>
-  props.onlyHere
-    ? t('cupRemoveOnlyHere').replace('{files}', formatFilesAndSize(props.onlyHere.files, props.onlyHere.bytes, locale.value, t))
-    : '',
-);
+// Yandex Disk folders of this device; removing waits for the answer, as for the other checks.
+const yandex = ref<YandexOnDevice | null>(null);
+void readYandexOnDevice(props.device.id).then((found) => { yandex.value = found; });
+const yandexText = computed(() => yandexUncheckedText(yandex.value?.unchecked ?? [], t, locale.value));
+const onlyHereText = computed(() => {
+  if (props.onlyHere) {
+    return t('cupRemoveOnlyHere').replace('{files}', formatFilesAndSize(props.onlyHere.files, props.onlyHere.bytes, locale.value, t));
+  }
+  const n = yandex.value?.unconfirmed ?? 0;
+  return n > 0 ? t('cupRemoveOnlyHere').replace('{files}', formatFiles(n, locale.value, t)) : '';
+});
 
 function close() {
   if (busy.value) return;
@@ -58,7 +65,7 @@ function close() {
 }
 
 async function confirm() {
-  if (busy.value || revoked || impactChecking.value) return;
+  if (busy.value || revoked || impactChecking.value || !yandex.value) return;
   busy.value = true;
   error.value = '';
   try {
@@ -119,7 +126,7 @@ onBeforeUnmount(() => {
     :backdrop-attrs="{ 'data-remove-dialog': '' }"
     role="alertdialog"
     aria-labelledby="rd-title"
-    aria-describedby="rd-consequences rd-impact-intro rd-only-here rd-held rd-unknown"
+    aria-describedby="rd-consequences rd-impact-intro rd-only-here rd-yandex rd-held rd-unknown"
     :dismissible="!busy"
     :close-on-escape="!busy"
     tabindex="-1"
@@ -130,7 +137,8 @@ onBeforeUnmount(() => {
       <div class="rd-body dlg-fit-scroll">
         <p id="rd-consequences" class="rd-text" data-remove-consequences>{{ t('cupRemoveConsequences') }}</p>
         <LogoutImpactList v-if="impact" :impact="impact" removing intro-id="rd-impact-intro" />
-        <p v-else-if="onlyHere" id="rd-only-here" class="rd-warning" data-remove-only-here>{{ onlyHereText }}</p>
+        <p v-else-if="onlyHereText" id="rd-only-here" class="rd-warning" data-remove-only-here>{{ onlyHereText }}</p>
+        <p v-if="yandexText" id="rd-yandex" class="rd-warning" data-remove-yandex>{{ yandexText }}</p>
         <p v-if="heldText" id="rd-held" class="rd-warning" data-remove-held>{{ heldText }}</p>
         <LogoutImpactUnknown v-if="unknown" text-id="rd-unknown" :rechecking="rechecking" @recheck="again" />
         <p v-if="online" class="rd-note" data-remove-online>{{ t('cupRemoveOnline') }}</p>
@@ -152,10 +160,10 @@ onBeforeUnmount(() => {
           type="button"
           class="rd-btn rd-danger"
           data-remove-confirm
-          :disabled="busy || impactChecking"
+          :disabled="busy || impactChecking || !yandex"
           @click="confirm"
         >
-          {{ busy ? t('cupRemoving') : impact || unknown || onlyHere || heldText ? t('cupRemoveConfirmAnyway') : t('cupRemoveConfirm') }}
+          {{ busy ? t('cupRemoving') : impact || unknown || onlyHereText || yandexText || heldText ? t('cupRemoveConfirmAnyway') : t('cupRemoveConfirm') }}
         </button>
       </div>
     </div>

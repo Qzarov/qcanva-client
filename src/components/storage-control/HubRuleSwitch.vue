@@ -58,7 +58,8 @@ function ask() {
 function toggle() {
   if (props.busy) return;
   draftOff.value = !draftOff.value;
-  if (!draftOff.value) single.value = false;
+  // The box is hidden on a Yandex Disk folder, so the draft never changes the saved value there.
+  if (!draftOff.value) single.value = yandex.value && props.rule?.allowSingleCopy === true;
   ask();
 }
 function onSingle() {
@@ -72,7 +73,9 @@ function go() {
 
 /** A Yandex Disk folder: Q Hub keeps no copy of it, so nothing is freed, waited for or uploaded back. */
 const yandex = computed(() => props.row.yandex === 'inside');
-const hintKey = computed<MessageKey>(() => (yandex.value ? 'qcHubYandex' : props.drop ? 'qcHubOffHint' : 'qcHubOffHintNoDrop'));
+/** While Q Hub still has bytes of them, «keeps no copy» is not said. */
+const onHub = computed(() => props.row.yandexOnHub === true);
+const hintKey = computed<MessageKey>(() => (yandex.value ? (onHub.value ? 'qcHubYandexOnHub' : 'qcHubYandex') : props.drop ? 'qcHubOffHint' : 'qcHubOffHintNoDrop'));
 const previewText = computed(() => {
   const p = props.preview;
   if (yandex.value || !draftOff.value || !p || !props.drop) return '';
@@ -107,18 +110,18 @@ const oldTexts = computed(() => (props.oldDevices ?? []).map((name) => t('qcHubO
     </button>
     <p id="hrs-hint" class="hint">{{ t(hintKey) }}</p>
 
-    <label v-if="draftOff" class="chk" data-hub-single>
+    <label v-if="draftOff && !yandex" class="chk" data-hub-single>
       <input v-model="single" type="checkbox" :disabled="busy" data-hub-single-box @change="onSingle" />
       <span>{{ t('qcHubSingleCopy') }}</span>
     </label>
-    <p v-if="draftOff && single" class="warn" role="alert" data-hub-single-warn>{{ t('qcHubSingleCopyWarn') }}</p>
+    <p v-if="draftOff && single && !yandex" class="warn" role="alert" data-hub-single-warn>{{ t('qcHubSingleCopyWarn') }}</p>
 
     <p v-if="draftOff && !preview && busy" class="note" role="status" data-hub-loading>{{ t('qcHubPreviewLoading') }}</p>
     <p v-if="previewText" class="note" data-hub-preview>{{ previewText }}</p>
     <p v-if="exemptText" class="note" data-hub-exempt>{{ exemptText }}</p>
     <p v-if="draftOff && !yandex" class="note" data-hub-noweb>{{ t('qcHubNoWeb') }}</p>
-    <p v-if="draftOff && row.yandex === 'holds'" class="note" data-hub-yandex>{{ t('qcHubYandexInside') }}</p>
-    <p v-if="!draftOff && currentOff" class="note" data-hub-keep-note>{{ t(yandex ? 'qcHubYandexKeepNote' : 'qcHubKeepNote') }}</p>
+    <p v-if="draftOff && row.yandex === 'holds'" class="note" data-hub-yandex>{{ t(onHub ? 'qcHubYandexInsideOnHub' : 'qcHubYandexInside') }}</p>
+    <p v-if="!draftOff && currentOff" class="note" data-hub-keep-note>{{ t(yandex ? (onHub ? 'qcHubYandexKeepNoteOnHub' : 'qcHubYandexKeepNote') : 'qcHubKeepNote') }}</p>
 
     <p v-if="belowText" class="warn" data-hub-below>{{ belowText }}</p>
     <p v-if="noDeviceText" class="warn" data-hub-nodevice>{{ noDeviceText }}</p>
@@ -140,6 +143,7 @@ const oldTexts = computed(() => (props.oldDevices ?? []).map((name) => t('qcHubO
       :drop="drop"
       :bytes="row.bytes"
       :yandex="row.yandex"
+      :yandex-on-hub="row.yandexOnHub"
       @cancel="confirming = false"
       @go="go"
     />

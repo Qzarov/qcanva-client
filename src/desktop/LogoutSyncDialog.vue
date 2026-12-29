@@ -53,7 +53,7 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => { if (!impac
 </script>
 
 <template>
-  <UiModal class="dlg-fit" :label="t('dskLogoutTitle')" aria-describedby="logout-text logout-impact-intro logout-only-here logout-held logout-unknown" :dismissible="!busy" @close="emit('cancel')">
+  <UiModal class="dlg-fit" :label="t('dskLogoutTitle')" aria-describedby="logout-text logout-impact-intro logout-only-here logout-yandex logout-held logout-unknown" :dismissible="!busy" @close="emit('cancel')">
     <div class="dlg dlg-fit-root" data-logout-sync>
       <h2 class="dlg-h">{{ t('dskLogoutTitle') }}</h2>
       <div class="dlg-fit-scroll dlg-main">
@@ -61,6 +61,7 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => { if (!impac
       <!-- The exact list says what the «only here» warning says, more precisely. -->
       <LogoutImpactList v-if="impact" :impact="impact" intro-id="logout-impact-intro" />
       <p v-else-if="warn.text()" id="logout-only-here" class="warn" role="alert" data-logout-only-here :data-unknown="warn.unknown.value ? 'true' : undefined">{{ warn.text() }}</p>
+      <p v-if="warn.yandexText()" id="logout-yandex" class="warn" role="alert" data-logout-yandex>{{ warn.yandexText() }}</p>
       <p v-if="warn.heldText()" id="logout-held" class="warn" role="alert" data-logout-held>{{ warn.heldText() }}</p>
       <LogoutImpactUnknown v-if="unknown" text-id="logout-unknown" :explained-by="warn.unknown.value ? 'logout-only-here' : undefined" :rechecking="rechecking" @recheck="again" />
       </div>
