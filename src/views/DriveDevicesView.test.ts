@@ -1546,6 +1546,25 @@ describe('DriveDevicesView.vue (Q Control, read-only)', () => {
       expect(wrapper.find('[data-safety-notice="below"]').exists()).toBe(false);
     });
 
+    it('with the hub\'s numbers: says what is on Yandex, and «Нет на сервере» while it has not reached it', async () => {
+      setLocale('ru');
+      vi.mocked(driveApi.getSafety).mockResolvedValue({
+        ...safeAll(), files: 10, onHub: { files: 7, bytes: 1024 }, yandexConfirmedFiles: 3, yandexConfirmedBytes: 1, yandexDevices: [],
+      } as never);
+      const row = (folderId: string, confirmed: number, unconfirmed: number) => ({
+        folderId, name: folderId, files: 4, bytes: 4000, onHubFiles: 0, onHubBytes: 0, externalProvider: 'yandex',
+        yandexConfirmedFiles: confirmed, yandexUnconfirmedFiles: unconfirmed, belowRequiredFiles: unconfirmed,
+      });
+      vi.mocked(driveApi.getSafetyFolders).mockResolvedValue({ folders: [row('a', 4, 0), row('b', 0, 4)] } as never);
+
+      const wrapper = mountView();
+      await flushPromises();
+      expect(wrapper.get('[data-hub-card] [data-hub-state]').text()).toContain('кроме лежащих на Яндекс Диске: 3 файла');
+      await wrapper.get('[data-hub-folders-toggle]').trigger('click');
+      expect(wrapper.findAll('[data-hub-folder-status-label]').map((l) => l.text())).toEqual(['На Яндекс Диске', 'Нет на сервере']);
+      expect(wrapper.find('[data-safety-notice="below"]').exists()).toBe(true);
+    });
+
     it('hub card handles 404 fallback on /safety/folders by showing card without folder column', async () => {
       setLocale('ru');
       vi.mocked(driveApi.getSafetyFolders).mockRejectedValue(new ApiError(404, 'Not found'));

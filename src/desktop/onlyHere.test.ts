@@ -209,45 +209,58 @@ describe('«only on this computer» and a connected Yandex Disk folder', () => {
   const named = (folderId: string, parentId: string | null, onlyHereFiles: number, more: object = {}, mode: string | null = null) => ({
     ...row(folderId, parentId, onlyHereFiles, mode), name: folderId, devices: [{ nodeId: 'n1', onlyHereFiles, ...more }],
   });
-  const proof = (confirmed: number, unconfirmed: number) => ({ yandexConfirmedFiles: confirmed, yandexUnconfirmedFiles: unconfirmed });
-
-  it('names it as not checked while the hub does not say its files reached Yandex', async () => {
-    yandex();
-    mapped([named('top', null, 6), named('ya', 'top', 4, {}, 'device_only')]);
-    const summary = vi.spyOn(driveApi, 'getSafety');
-    expect(await readOnlyHere('n1')).toEqual({ files: 2, bytes: null, offHub: 0, unchecked: [{ name: 'ya', files: 4 }] });
-    expect(summary).not.toHaveBeenCalled();
+  /** A row of a hub that sends the numbers: the folder's own and this device's. */
+  const sent = (folderId: string | null, parentId: string | null, onlyHere: number, unconfirmed: number, yandexFolder = true, mode: string | null = null) => ({
+    ...row(folderId as string, parentId, onlyHere, mode), name: folderId,
+    externalProvider: yandexFolder ? 'yandex' : null, yandexConfirmedFiles: 0, yandexUnconfirmedFiles: unconfirmed,
+    devices: [{ nodeId: 'n1', onlyHereFiles: onlyHere, yandexConfirmedFiles: 0, yandexUnconfirmedFiles: unconfirmed }],
   });
 
-  it('is never «nothing» when only such files are counted', async () => {
+  it('says what has not reached Yandex and does not count it again as «only here»', async () => {
     yandex();
-    mapped([named('ya', null, 4)]);
-    expect(await readOnlyHere('n1')).toEqual({ files: 0, bytes: null, offHub: 0, unchecked: [{ name: 'ya', files: 4 }] });
+    mapped([sent('top', null, 3, 4, false), sent('ya', 'top', 1, 4)]);
+    expect(await readOnlyHere('n1')).toEqual({ files: 2, bytes: null, offHub: 0, yandex: [{ name: 'ya', files: 4, unsent: true }] });
   });
 
-  it('drops the confirmed files and counts the unconfirmed ones as only here, promising no upload', async () => {
+  it('names the outer folder for a file that left the connected one', async () => {
     yandex();
-    mapped([named('ya', null, 4, proof(3, 1))]);
-    expect(await readOnlyHere('n1')).toEqual({ files: 1, bytes: null, offHub: null });
+    mapped([sent('top', null, 0, 6, false), sent('ya', 'top', 0, 4)]);
+    expect((await readOnlyHere('n1') as { yandex: unknown }).yandex).toEqual([{ name: 'ya', files: 4, unsent: true }, { name: 'top', files: 2, unsent: true }]);
   });
 
-  it('is «nothing» when all are confirmed', async () => {
+  it('is «nothing» when all have reached Yandex', async () => {
     yandex();
-    mapped([named('ya', null, 4, proof(4, 0))]);
+    mapped([sent('ya', null, 0, 0)]);
     expect(await readOnlyHere('n1')).toBeNull();
   });
 
-  it('keeps as not checked what the two numbers do not cover', async () => {
+  it('writes that sentence without «only on this computer»', async () => {
+    useI18n().setLocale('ru');
     yandex();
-    mapped([named('ya', null, 4, proof(1, 1))]);
-    expect(await readOnlyHere('n1')).toEqual({ files: 1, bytes: null, offHub: null, unchecked: [{ name: 'ya', files: 2 }] });
+    mapped([sent('ya', null, 4, 4)]);
+    let warn!: ReturnType<typeof useOnlyHereWarning>;
+    mount(defineComponent({ setup() { warn = useOnlyHereWarning(() => 'n1'); return () => null; } }));
+    await flushPromises();
+    expect(warn.yandexText()).toBe('В папке «ya» ещё не дошли до Яндекс Диска: 4 файла. Копии на Q Hub у них нет.');
+    expect(warn.text()).toBe('');
+    expect(warn.risky()).toBe(true);
+  });
+
+  it('uses the summary\'s number for this device when the map cannot be read', async () => {
+    yandex();
+    vi.spyOn(driveApi, 'getStorageMap').mockRejectedValue(new Error('no map'));
+    vi.spyOn(driveApi, 'getSafety').mockResolvedValue({
+      notOnHub: { devices: [{ nodeId: 'n1', files: 3, bytes: 9 }] }, deviceOnlyFiles: 0,
+      yandexDevices: [{ nodeId: 'n1', yandexUnconfirmedFiles: 2 }],
+    } as never);
+    expect(await readOnlyHere('n1')).toEqual({ files: 1, bytes: null, offHub: 0, yandex: [{ name: null, files: 2, unsent: true }] });
   });
 
   it('says Yandex folders were not checked when there is no map to name them', async () => {
     yandex();
     vi.spyOn(driveApi, 'getStorageMap').mockRejectedValue(new Error('no map'));
     vi.spyOn(driveApi, 'getSafety').mockResolvedValue({ notOnHub: { devices: [] }, deviceOnlyFiles: 0 } as never);
-    expect(await readOnlyHere('n1')).toEqual({ files: 0, bytes: null, offHub: 0, unchecked: [{ name: null, files: null }] });
+    expect(await readOnlyHere('n1')).toEqual({ files: 0, bytes: null, offHub: 0, yandex: [{ name: null, files: null }] });
   });
 
   it('writes the sentence, asks «anyway», and leaves the ordinary warning empty', async () => {

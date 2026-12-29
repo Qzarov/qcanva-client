@@ -6,7 +6,7 @@ import { formatFiles } from '../utils/deviceStatus';
 export type YandexFolders = ReadonlySet<string> | null;
 
 const TIMEOUT_MS = 3_000;
-const MAP_TIMEOUT_MS = 10_000 - TIMEOUT_MS;
+const ANSWER_TIMEOUT_MS = 10_000;
 
 export function readYandexFolders(): Promise<YandexFolders> {
   const asked = (async (): Promise<YandexFolders> => {
@@ -30,18 +30,20 @@ interface Counted {
   unsafeFiles: number;
   belowRequiredFiles?: number;
   noDeviceFiles?: number;
-  devices?: readonly { nodeId: string; onlyHereFiles?: number }[];
+  externalProvider?: string | null;
+  effectiveHubRule?: { mode?: string } | null;
+  yandexUnconfirmedFiles?: number;
+  devices?: readonly { nodeId: string; onlyHereFiles?: number; yandexUnconfirmedFiles?: number }[];
 }
 
-/** A device's files of a Yandex Disk folder, as the hub confirmed them; null while it does not say. */
-export interface YandexProof { confirmed: number; unconfirmed: number }
+/** The hub sends the numbers: its own counts then already leave out what Yandex holds. */
+export function hubTellsYandex(folders: ReadonlyArray<{ yandexUnconfirmedFiles?: number }>): boolean {
+  return folders.some((f) => typeof f.yandexUnconfirmedFiles === 'number');
+}
 
-/** TODO(hub): placeholder field names for the two numbers, read here only. */
-export function yandexProof(device: object | undefined): YandexProof | null {
-  const d = device as { yandexConfirmedFiles?: unknown; yandexUnconfirmedFiles?: unknown } | undefined;
-  const confirmed = d?.yandexConfirmedFiles;
-  const unconfirmed = d?.yandexUnconfirmedFiles;
-  return typeof confirmed === 'number' && typeof unconfirmed === 'number' ? { confirmed, unconfirmed } : null;
+/** Connected folders as the rows themselves name them (a hub with the numbers). */
+export function yandexRowIds(folders: ReadonlyArray<{ folderId: string | null; externalProvider?: string | null }>): Set<string> {
+  return new Set(folders.flatMap((f) => (f.folderId !== null && f.externalProvider === 'yandex' ? [f.folderId] : [])));
 }
 
 /** The share of a map row that lies on Yandex Disk. */
@@ -54,12 +56,10 @@ export interface YandexPart {
   belowRequiredFiles: number;
   noDeviceFiles: number;
   onlyHere: Map<string, number>;
-  /** By device: files the hub says have not reached Yandex. */
-  unconfirmed: Map<string, number>;
 }
 
 const empty = (inside: boolean): YandexPart => ({
-  inside, files: 0, onHubFiles: 0, unsafeFiles: 0, belowRequiredFiles: 0, noDeviceFiles: 0, onlyHere: new Map(), unconfirmed: new Map(),
+  inside, files: 0, onHubFiles: 0, unsafeFiles: 0, belowRequiredFiles: 0, noDeviceFiles: 0, onlyHere: new Map(),
 });
 
 function add(part: YandexPart, row: Counted): void {
@@ -68,11 +68,7 @@ function add(part: YandexPart, row: Counted): void {
   part.unsafeFiles += row.unsafeFiles;
   part.belowRequiredFiles += row.belowRequiredFiles ?? 0;
   part.noDeviceFiles += row.noDeviceFiles ?? 0;
-  for (const d of row.devices ?? []) {
-    part.onlyHere.set(d.nodeId, (part.onlyHere.get(d.nodeId) ?? 0) + (d.onlyHereFiles ?? 0));
-    const proof = yandexProof(d);
-    if (proof) part.unconfirmed.set(d.nodeId, (part.unconfirmed.get(d.nodeId) ?? 0) + proof.unconfirmed);
-  }
+  for (const d of row.devices ?? []) part.onlyHere.set(d.nodeId, (part.onlyHere.get(d.nodeId) ?? 0) + (d.onlyHereFiles ?? 0));
 }
 
 /**
@@ -114,55 +110,125 @@ export function yandexParts(folders: readonly Counted[], ids: YandexFolders): Ma
   return parts;
 }
 
-/** A folder (null: the map could not be read) whose files are not known to have reached Yandex Disk. */
-export interface YandexUnchecked { name: string | null; files: number | null }
-
-export interface YandexOnDevice {
-  unchecked: YandexUnchecked[];
-  /** Files the hub says have not reached Yandex: they count as only on this device. */
-  unconfirmed: number;
+/** Files of a connected folder named apart from the ordinary counts. */
+export interface YandexNote {
+  /** Null: the folder is not known. */
+  name: string | null;
+  files: number | null;
+  /** The hub says they have not reached Yandex and Q Hub has no copy; unset: it does not say either way. */
+  unsent?: true;
 }
 
-/** What one device holds of the connected folders; each connected folder once, with everything below it. */
+export interface YandexOnDevice {
+  notes: YandexNote[];
+  /** Files of the ordinary «only here» counts that the notes name already. */
+  overlap: number;
+  /** The part of `overlap` that lies under «не на Q Hub». */
+  overlapRuled: number;
+}
+
+const nothing = (): YandexOnDevice => ({ notes: [], overlap: 0, overlapRuled: 0 });
+
+/**
+ * What one device holds of the connected folders. With the hub's numbers: what has not reached Yandex, by
+ * connected folder, and by the outer folder for files moved out of one. Without them: what the hub calls
+ * «only here» in the connected folders, as not checked.
+ */
 export function yandexOnDevice(
   folders: ReadonlyArray<Counted & { name?: string | null }>,
-  parts: ReadonlyMap<string, YandexPart>,
+  ids: YandexFolders,
   nodeId: string,
 ): YandexOnDevice {
-  const out: YandexOnDevice = { unchecked: [], unconfirmed: 0 };
+  const out = nothing();
+  const known = hubTellsYandex(folders);
+  const parts = yandexParts(folders, known ? yandexRowIds(folders) : ids);
+  const device = (f: Counted) => f.devices?.find((d) => d.nodeId === nodeId);
+  const onlyHere = (f: Counted) => device(f)?.onlyHereFiles ?? 0;
+  const unsent = (f: Counted) => device(f)?.yandexUnconfirmedFiles ?? 0;
+  const count = (f: Counted, files: number, here: number) => {
+    const take = Math.max(0, Math.min(here, files));
+    out.overlap += take;
+    if (f.effectiveHubRule?.mode === 'device_only') out.overlapRuled += take;
+  };
+  const byId = new Map(folders.flatMap((f) => (f.folderId !== null ? [[f.folderId, f] as const] : [])));
+  const top = (f: Counted): Counted => {
+    const seen = new Set<string>();
+    let cur = f;
+    while (cur.parentId && byId.has(cur.parentId) && !seen.has(cur.parentId)) {
+      seen.add(cur.parentId);
+      cur = byId.get(cur.parentId)!;
+    }
+    return cur;
+  };
+  /** What the connected folders under a top folder have already taken of its numbers. */
+  const taken = new Map<Counted, { files: number; here: number }>();
+  const roots = folders.filter((f) => f.folderId !== null && parts.get(f.folderId)?.inside
+    && !(f.parentId && parts.get(f.parentId)?.inside));
+  for (const f of roots) {
+    const files = known ? unsent(f) : onlyHere(f);
+    if (files > 0) out.notes.push(known ? { name: f.name ?? '', files, unsent: true } : { name: f.name ?? '', files });
+    count(f, files, onlyHere(f));
+    const above = top(f);
+    const sum = taken.get(above) ?? { files: 0, here: 0 };
+    taken.set(above, { files: sum.files + files, here: sum.here + onlyHere(f) });
+  }
+  if (!known) return out;
   for (const f of folders) {
-    if (!f.folderId || !parts.get(f.folderId)?.inside || (f.parentId && parts.get(f.parentId)?.inside)) continue;
-    const device = f.devices?.find((d) => d.nodeId === nodeId);
-    const proof = yandexProof(device);
-    out.unconfirmed += proof?.unconfirmed ?? 0;
-    const rest = (device?.onlyHereFiles ?? 0) - (proof ? proof.confirmed + proof.unconfirmed : 0);
-    if (rest > 0) out.unchecked.push({ name: f.name ?? '', files: rest });
+    if (f.parentId || roots.includes(f)) continue;
+    const sum = taken.get(f) ?? { files: 0, here: 0 };
+    const files = unsent(f) - sum.files;
+    if (files <= 0) continue;
+    out.notes.push({ name: f.folderId === null ? null : f.name ?? '', files, unsent: true });
+    count(f, files, onlyHere(f) - sum.here);
   }
   return out;
 }
 
-/** The same, asked from the hub; for a screen that has no map of its own. */
+/** Without a map: the summary's number for the device, or «not checked» when there are connected folders. */
+export function yandexFromSummary(
+  safety: { yandexDevices?: ReadonlyArray<{ nodeId: string; yandexUnconfirmedFiles: number }> } | null,
+  ids: YandexFolders,
+  nodeId: string,
+): YandexOnDevice {
+  if (safety?.yandexDevices) {
+    const files = safety.yandexDevices.find((d) => d.nodeId === nodeId)?.yandexUnconfirmedFiles ?? 0;
+    return files > 0 ? { notes: [{ name: null, files, unsent: true }], overlap: files, overlapRuled: files } : nothing();
+  }
+  return ids?.size ? { ...nothing(), notes: [{ name: null, files: null }] } : nothing();
+}
+
+/** The same, asked from the hub; for a screen that has no map of its own. Ends within 10 s. */
 export async function readYandexOnDevice(nodeId: string): Promise<YandexOnDevice> {
-  const ids = await readYandexFolders();
-  if (!ids || ids.size === 0) return { unchecked: [], unconfirmed: 0 };
-  const notChecked: YandexOnDevice = { unchecked: [{ name: null, files: null }], unconfirmed: 0 };
-  const asked = driveApi.getStorageMap().then((map) => {
-    const rows = map.folders ?? [];
-    return yandexOnDevice(rows, yandexParts(rows, ids), nodeId);
-  }).catch(() => notChecked);
+  const asked = readYandexFolders().then(async (ids) => {
+    // No connected folders: nothing to name, and the screen does not wait for the map.
+    if (ids && ids.size === 0) return nothing();
+    try {
+      return yandexOnDevice((await driveApi.getStorageMap()).folders ?? [], ids, nodeId);
+    } catch {
+      let safety = null;
+      try { safety = await driveApi.getSafety(); } catch { /* not known */ }
+      return yandexFromSummary(safety, ids, nodeId);
+    }
+  });
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const limit = new Promise<YandexOnDevice>((resolve) => { timer = setTimeout(() => resolve(notChecked), MAP_TIMEOUT_MS); });
+  const limit = new Promise<YandexOnDevice>((resolve) => {
+    timer = setTimeout(() => resolve({ ...nothing(), notes: [{ name: null, files: null }] }), ANSWER_TIMEOUT_MS);
+  });
   return Promise.race([asked, limit]).finally(() => clearTimeout(timer));
 }
 
-export function yandexUncheckedText(
-  list: readonly YandexUnchecked[],
+export function yandexNotesText(
+  list: readonly YandexNote[],
   t: (key: MessageKey) => string,
   locale: string,
 ): string {
   return list
-    .map((f) => (f.name === null || f.files === null
-      ? t('qcYandexUncheckedAny')
-      : t('qcYandexUnchecked').replace('{name}', () => f.name!).replace('{files}', formatFiles(f.files, locale, t))))
+    .map((n) => {
+      if (n.files === null) return t('qcYandexUncheckedAny');
+      const key: MessageKey = n.unsent
+        ? (n.name === null ? 'qcYandexUnsentAny' : 'qcYandexUnsent')
+        : (n.name === null ? 'qcYandexUncheckedAny' : 'qcYandexUnchecked');
+      return t(key).replace('{name}', () => n.name ?? '').replace('{files}', formatFiles(n.files, locale, t));
+    })
     .join(' ');
 }

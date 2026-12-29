@@ -22,7 +22,7 @@ export type SafetyLevel = 'ok' | 'attention' | 'loss';
 
 /** One statement of the "Are my files safe?" block. */
 export interface SafetyNotice {
-  id: 'nowhere' | 'lost' | 'rejected' | 'stalled' | 'notOnHub' | 'uploading' | 'ok' | 'held' | 'below' | 'choice';
+  id: 'yandex' | 'nowhere' | 'lost' | 'rejected' | 'stalled' | 'notOnHub' | 'uploading' | 'ok' | 'held' | 'below' | 'choice';
   level: SafetyLevel;
   title: string;
   /** Muted lines under the title, one sentence or one device per line. */
@@ -158,6 +158,19 @@ function stallHint(device: DriveDevice, ctx: SafetyContext): string {
       .replace('{error}', plainError(device.syncStatus.lastError, t).replace(/[.\s]+$/, ''));
   }
   return t('cupSafetyHintTerminal').replace('{device}', device.name);
+}
+
+/**
+ * Files Yandex holds that Q Hub deliberately does not: the hub leaves them out of «not on the server» and of
+ * the kept-off total, so they are what the other totals do not cover.
+ */
+export function keptOnYandex(safety: DriveSafety): { files: number; bytes: number } {
+  const part = (all: number, onHub: number, missing: number, off: number, confirmed: number | undefined) =>
+    Math.min(confirmed ?? 0, Math.max(0, all - onHub - missing - off));
+  return {
+    files: part(safety.files, safety.onHub.files, safety.notOnHub.files, safety.deviceOnlyFiles ?? 0, safety.yandexConfirmedFiles),
+    bytes: part(safety.bytes, safety.onHub.bytes, safety.notOnHub.bytes, safety.deviceOnlyBytes ?? 0, safety.yandexConfirmedBytes),
+  };
 }
 
 /**
@@ -334,6 +347,22 @@ export function buildSafetyNotices(safety: DriveSafety, ctx: SafetyContext): Saf
     });
   }
 
+  // Files of connected folders that have not reached Yandex: Q Hub has no copy, so never «all safe».
+  const unsent = safety.yandexUnconfirmedFiles ?? 0;
+  if (unsent > 0) {
+    notices.push({
+      id: 'yandex',
+      level: 'attention',
+      title: t('cupSafetyYandex').replace('{files}', sizeOf(unsent, safety.yandexUnconfirmedBytes ?? 0, ctx)),
+      lines: [
+        ...(safety.yandexDevices ?? []).filter((d) => d.yandexUnconfirmedFiles > 0)
+          .map((d) => `${d.name}: ${sizeOf(d.yandexUnconfirmedFiles, d.yandexUnconfirmedBytes, ctx)}`),
+        t('cupSafetyYandexNoCopy'),
+      ],
+      hint: null,
+    });
+  }
+
   // Folders held back and copies short of a rule: neither leaves room for «all files are safe».
   const heldNow = ctx.held ?? [];
   const oneDevice = safety.notOnHub.devices.filter((d) => (d.offHubOnlyHereFiles ?? 0) > 0);
@@ -373,7 +402,8 @@ export function buildSafetyNotices(safety: DriveSafety, ctx: SafetyContext): Saf
       hint: null,
     });
   }
-  const promisesLess = off || notices.length > warnings;
+  const onYandex = keptOnYandex(safety);
+  const promisesLess = off || onYandex.files > 0 || notices.length > warnings;
 
   if (quiet && safety.uploading.files > 0) {
     const left = pick(safety.uploading.files, ctx, 'cupSafetyLeft', 'cupSafetyLeftOne').replace(
@@ -394,12 +424,15 @@ export function buildSafetyNotices(safety: DriveSafety, ctx: SafetyContext): Saf
 
   if (notices.length === 0) {
     // «A copy of each is on the server» is said of the others only.
-    const files = safety.files - (off?.files ?? 0);
-    const bytes = safety.bytes - (off?.bytes ?? 0);
+    const files = safety.files - (off?.files ?? 0) - onYandex.files;
+    const bytes = safety.bytes - (off?.bytes ?? 0) - onYandex.bytes;
     const all = files > 0
       ? pick(files, ctx, 'cupSafetyOkLine', 'cupSafetyOkLineOne').replace('{files}', sizeOf(files, Math.max(0, bytes), ctx))
-      : offLine ? null : t('cupSafetyOkEmpty');
-    const lines = [all, offLine].filter((line): line is string => line !== null);
+      : offLine || onYandex.files ? null : t('cupSafetyOkEmpty');
+    const yandexLine = onYandex.files > 0
+      ? t('cupSafetyYandexKept').replace('{files}', sizeOf(onYandex.files, onYandex.bytes, ctx))
+      : null;
+    const lines = [all, offLine, yandexLine].filter((line): line is string => line !== null);
     notices.push(oneDeviceFiles > 0
       // One copy is enough by the person's choice: no alarm, and not «all safe» for these.
       ? {

@@ -209,6 +209,9 @@ export type DriveDevice = Override<
 };
 
 /** A files-and-bytes pair of the safety summary. */
+/** The numbers for connected (Yandex Disk) folders: absent on a hub without them or with folder rules off. */
+type YandexKey = 'yandexConfirmedFiles' | 'yandexConfirmedBytes' | 'yandexUnconfirmedFiles' | 'yandexUnconfirmedBytes';
+
 export type DriveSafetyCount = HubResponse<'/api/drive/safety', 'get'>['onHub'];
 
 /** A device holding files that the hub has no copy of. */
@@ -221,7 +224,7 @@ export type DriveSafetyDevice = Refine<Omit<GeneratedSafetyDevice, OffHubKey>, {
  * "Are my files safe?" (GET /drive/safety, needs the hub with the safety summary).
  * `notOnHub` includes `nowhere`: files with no live copy anywhere.
  */
-export type DriveSafety = Override<
+type DriveSafetyRequired = Override<
   Refine<
     HubResponse<'/api/drive/safety', 'get'>,
     {
@@ -244,20 +247,28 @@ export type DriveSafety = Override<
   }
 >;
 
+type GeneratedSafety = HubResponse<'/api/drive/safety', 'get'>;
+export type DriveSafety = Omit<DriveSafetyRequired, YandexKey | 'yandexDevices'>
+  & Partial<Pick<GeneratedSafety, YandexKey | 'yandexDevices'>>;
+
 type GeneratedSafetyFolders = HubResponse<'/api/drive/safety/folders', 'get'>;
 type GeneratedSafetyFolder = ItemOf<GeneratedSafetyFolders['folders']>;
 
 /** The two hub-rule counts are optional: an older hub does not send them. */
-export type DriveSafetyFolderItem = Omit<GeneratedSafetyFolder, 'belowRequiredFiles' | 'noDeviceFiles'>
-  & Partial<Pick<GeneratedSafetyFolder, 'belowRequiredFiles' | 'noDeviceFiles'>>;
+type SafetyFolderOptional = 'belowRequiredFiles' | 'noDeviceFiles' | 'externalProvider' | YandexKey;
+export type DriveSafetyFolderItem = Omit<GeneratedSafetyFolder, SafetyFolderOptional>
+  & Partial<Pick<GeneratedSafetyFolder, SafetyFolderOptional>>;
 
 export type DriveSafetyFoldersResponse = Omit<GeneratedSafetyFolders, 'folders'> & { folders: DriveSafetyFolderItem[] };
 
 type GeneratedStorageMap = HubResponse<'/api/drive/storage-map', 'get'>;
 type GeneratedStorageMapFolder = ItemOf<GeneratedStorageMap['folders']>;
-type HubFolderKey = 'parentId' | 'effectiveHubRule' | 'hubRule' | 'belowRequiredFiles' | 'noDeviceFiles';
+type HubFolderKey = 'parentId' | 'effectiveHubRule' | 'hubRule' | 'belowRequiredFiles' | 'noDeviceFiles' | 'externalProvider' | YandexKey;
 /** Without the hub-rule fields: an older hub does not send them, so `DriveStorageMapFolderHubFields` has them optional. */
-export type DriveStorageMapFolder = Omit<GeneratedStorageMapFolder, HubFolderKey>;
+export type DriveStorageMapFolder = Omit<GeneratedStorageMapFolder, HubFolderKey | 'devices'> & {
+  devices: Array<Omit<ItemOf<GeneratedStorageMapFolder['devices']>, YandexKey>
+    & Partial<Pick<ItemOf<GeneratedStorageMapFolder['devices']>, YandexKey>>>;
+};
 /**
  * Extra per-folder fields (optional: older hubs, or the feature is off). Picked from the generated schema, so a
  * rename in the hub breaks the build. Every row carries the counts of its whole subtree; `parentId` is null at top level.
@@ -265,7 +276,9 @@ export type DriveStorageMapFolder = Omit<GeneratedStorageMapFolder, HubFolderKey
 export type DriveStorageMapFolderHubFields = Partial<Pick<GeneratedStorageMapFolder, HubFolderKey>>;
 export type DriveStorageMapAlbum = ItemOf<GeneratedStorageMap['albums']>;
 /** The hub leaves signed-out devices out of the map; a `state: 'logged_out'` here, if ever sent, is read loosely and never counts as a copy. */
-export type DriveStorageMapDevice = ItemOf<DriveStorageMapFolder['devices']> & { state?: string };
+type GeneratedStorageMapDevice = ItemOf<GeneratedStorageMapFolder['devices']>;
+export type DriveStorageMapDevice = Omit<GeneratedStorageMapDevice, YandexKey> & Partial<Pick<GeneratedStorageMapDevice, YandexKey>>
+  & { state?: string };
 
 // Matches the hub (docs/api/hub-rules.md, folder-hub-rule.*.ts).
 export type DriveHubRuleMode = 'keep' | 'device_only';

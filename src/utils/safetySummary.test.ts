@@ -571,3 +571,33 @@ describe('buildSafetyNotices: one copy of files under «не на Q Hub»', () =
     expect(buildSafetyNotices(fine, ctx([], 'ru', { belowRequired: 0 }))[0]!.title).toBe('Все файлы в сохранности');
   });
 });
+
+describe('files of Yandex Disk folders', () => {
+  const nums = (yandexConfirmedFiles: number, yandexUnconfirmedFiles: number) => ({
+    yandexConfirmedFiles, yandexConfirmedBytes: yandexConfirmedFiles * MB,
+    yandexUnconfirmedFiles, yandexUnconfirmedBytes: yandexUnconfirmedFiles * MB,
+  });
+
+  it('are not said to have a copy on the server when they are kept on Yandex only', () => {
+    const list = buildSafetyNotices(safety({ files: 10, bytes: 10 * MB, onHub: { files: 7, bytes: 7 * MB }, ...nums(3, 0), yandexDevices: [] }), ctx([], 'ru'));
+    expect(list).toHaveLength(1);
+    expect(list[0]!.lines).toEqual([
+      '7 файлов (7 MB) — копия каждого хранится на сервере Q Space.',
+      'На Яндекс Диске, без копии на Q Hub: 3 файла (3 MB)',
+    ]);
+  });
+
+  it('that have not reached it are said so, per device, and never «all safe»', () => {
+    const list = buildSafetyNotices(safety({
+      ...nums(0, 2),
+      yandexDevices: [{ nodeId: 'd1', name: 'Work PC', kind: 'pc', ...nums(0, 2) }],
+    }), ctx([], 'ru'));
+    expect(list.map((n) => n.id)).toEqual(['yandex']);
+    expect(list[0]).toMatchObject({ level: 'attention', title: 'Ещё не дошли до Яндекс Диска: 2 файла (2 MB)' });
+    expect(list[0]!.lines).toEqual(['Work PC: 2 файла (2 MB)', 'Копии на Q Hub у этих файлов нет.']);
+  });
+
+  it('change nothing for a hub without the numbers', () => {
+    expect(buildSafetyNotices(safety(), ctx([])).map((n) => n.id)).toEqual(['ok']);
+  });
+});

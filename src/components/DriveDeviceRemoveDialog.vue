@@ -6,7 +6,7 @@ import { useI18n } from '../composables/useI18n';
 import LogoutImpactList from '../desktop/LogoutImpactList.vue';
 import LogoutImpactUnknown from '../desktop/LogoutImpactUnknown.vue';
 import { useLogoutImpact } from '../desktop/logoutIntercept';
-import { readYandexOnDevice, yandexUncheckedText, type YandexOnDevice } from '../storage-control/yandexFolders';
+import { readYandexOnDevice, yandexNotesText, type YandexOnDevice } from '../storage-control/yandexFolders';
 import { formatFiles, formatFilesAndSize } from '../utils/deviceStatus';
 import UiModal from './ui/UiModal.vue';
 
@@ -50,13 +50,16 @@ const title = computed(() => t('cupRemoveTitle').replace('{name}', props.device.
 // Yandex Disk folders of this device; removing waits for the answer, as for the other checks.
 const yandex = ref<YandexOnDevice | null>(null);
 void readYandexOnDevice(props.device.id).then((found) => { yandex.value = found; });
-const yandexText = computed(() => yandexUncheckedText(yandex.value?.unchecked ?? [], t, locale.value));
+const yandexText = computed(() => yandexNotesText(yandex.value?.notes ?? [], t, locale.value));
 const onlyHereText = computed(() => {
-  if (props.onlyHere) {
-    return t('cupRemoveOnlyHere').replace('{files}', formatFilesAndSize(props.onlyHere.files, props.onlyHere.bytes, locale.value, t));
-  }
-  const n = yandex.value?.unconfirmed ?? 0;
-  return n > 0 ? t('cupRemoveOnlyHere').replace('{files}', formatFiles(n, locale.value, t)) : '';
+  if (!props.onlyHere) return '';
+  // Files the Yandex sentence names are not counted here again; their bytes are not known then.
+  const named = yandex.value?.overlap ?? 0;
+  const files = props.onlyHere.files - named;
+  if (files <= 0) return '';
+  return t('cupRemoveOnlyHere').replace('{files}', named > 0
+    ? formatFiles(files, locale.value, t)
+    : formatFilesAndSize(files, props.onlyHere.bytes, locale.value, t));
 });
 
 function close() {

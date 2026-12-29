@@ -8548,7 +8548,19 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** @description The owner's connected folders: what lies in them goes to the provider, never to Q Hub */
+                        cloudFolders: {
+                            folderId: string;
+                            provider: string;
+                            writable: boolean;
+                        }[];
                         etag: string;
+                        /** @description The connected folder the device's root folder is, or lies in */
+                        rootCloudFolder: {
+                            folderId: string;
+                            provider: string;
+                            writable: boolean;
+                        } | null;
                         /** @description Effective rule of the device's root folder, inherited from ancestors */
                         rootRule: {
                             allowSingleCopy: boolean;
@@ -9011,6 +9023,8 @@ export interface operations {
                     "application/json": {
                         belowRequiredAfterFiles: number;
                         bytes: number;
+                        cloudBytes: number;
+                        cloudFiles: number;
                         excludedSubfolders: number;
                         files: number;
                         freeableBytes: number;
@@ -9656,8 +9670,13 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        cloudBytes: number;
+                        /** @description Confirmed at the provider; with mode=device_only not in ready or waiting */
+                        cloudFiles: number;
                         devicesCounted: number;
                         exemptFiles: number;
+                        /** @description The folder is, or lies in, a connected folder */
+                        externalProvider: string | null;
                         onHubBytes: number;
                         onHubFiles: number;
                         readyBytes: number;
@@ -10914,6 +10933,22 @@ export interface operations {
                             bytes: number;
                             files: number;
                         };
+                        yandexConfirmedBytes: number;
+                        /** @description Only with features.rules: files of connected folders whose present content the provider holds */
+                        yandexConfirmedFiles: number;
+                        /** @description Only with features.rules: live devices holding such files */
+                        yandexDevices: {
+                            kind: string;
+                            name: string;
+                            nodeId: string;
+                            yandexConfirmedBytes: number;
+                            yandexConfirmedFiles: number;
+                            yandexUnconfirmedBytes: number;
+                            yandexUnconfirmedFiles: number;
+                        }[];
+                        yandexUnconfirmedBytes: number;
+                        /** @description Same folders, the others without bytes on Q Hub: only on devices or nowhere */
+                        yandexUnconfirmedFiles: number;
                     };
                 };
             };
@@ -10938,6 +10973,8 @@ export interface operations {
                             /** @description Only with features.rules */
                             belowRequiredFiles: number;
                             bytes: number;
+                            /** @description Only with features.rules: the folder is, or lies in, a connected folder */
+                            externalProvider: string | null;
                             files: number;
                             folderId: string | null;
                             name: string | null;
@@ -10945,6 +10982,12 @@ export interface operations {
                             noDeviceFiles: number;
                             onHubBytes: number;
                             onHubFiles: number;
+                            yandexConfirmedBytes: number;
+                            /** @description Only with features.rules: files of connected folders whose present content the provider holds */
+                            yandexConfirmedFiles: number;
+                            yandexUnconfirmedBytes: number;
+                            /** @description Same folders, the others without bytes on Q Hub: only on devices or nowhere */
+                            yandexUnconfirmedFiles: number;
                         }[];
                     };
                 };
@@ -11105,6 +11148,12 @@ export interface operations {
                                 files: number;
                                 nodeId: string;
                                 onlyHereFiles: number;
+                                yandexConfirmedBytes: number;
+                                /** @description Only with features.rules: files of connected folders whose present content the provider holds */
+                                yandexConfirmedFiles: number;
+                                yandexUnconfirmedBytes: number;
+                                /** @description Same folders, the others without bytes on Q Hub: only on devices or nowhere */
+                                yandexUnconfirmedFiles: number;
                             }[];
                             /** @description Nearest rule up the tree; only with features.rules */
                             effectiveHubRule: {
@@ -11113,6 +11162,8 @@ export interface operations {
                                 /** @enum {string} */
                                 mode: "keep" | "device_only";
                             } | null;
+                            /** @description Only with features.rules: the folder is, or lies in, a connected folder */
+                            externalProvider: string | null;
                             files: number;
                             folderId: string | null;
                             /** @description Own rule of the folder; only with features.rules */
@@ -11130,6 +11181,12 @@ export interface operations {
                             parentId: string | null;
                             singleCopyFiles: number;
                             unsafeFiles: number;
+                            yandexConfirmedBytes: number;
+                            /** @description Only with features.rules: files of connected folders whose present content the provider holds */
+                            yandexConfirmedFiles: number;
+                            yandexUnconfirmedBytes: number;
+                            /** @description Same folders, the others without bytes on Q Hub: only on devices or nowhere */
+                            yandexUnconfirmedFiles: number;
                         }[];
                         /** @description Present when nested folders were cut at 5000 rows */
                         foldersTruncated: boolean;

@@ -39,7 +39,7 @@ import {
   type FolderSyncStatus,
   type TopFolderStatus,
 } from '../utils/deviceStatus';
-import { buildSafetyNotices } from '../utils/safetySummary';
+import { buildSafetyNotices, keptOnYandex } from '../utils/safetySummary';
 import { readYandexFolders, type YandexFolders } from '../storage-control/yandexFolders';
 
 const props = defineProps<{
@@ -256,7 +256,7 @@ const notices = computed(() => {
     // Known only on the computer itself; other devices and the web do not learn of it.
     held: heldHere.value,
     belowRequired: safetyFolders.value
-      ? safetyFolders.value.reduce((n, f) => n + (onYandex(f) ? 0 : f.belowRequiredFiles ?? 0), 0)
+      ? safetyFolders.value.reduce((n, f) => n + (f.yandexConfirmedFiles === undefined && onYandex(f) ? 0 : f.belowRequiredFiles ?? 0), 0)
       : null,
   });
 });
@@ -428,8 +428,8 @@ const hubMissing = computed(() => {
   const s = safety.value;
   if (!s) return { files: 0, bytes: 0 };
   return {
-    files: Math.max(0, s.files - s.onHub.files - (s.deviceOnlyFiles ?? 0)),
-    bytes: Math.max(0, s.bytes - s.onHub.bytes - (s.deviceOnlyBytes ?? 0)),
+    files: Math.max(0, s.files - s.onHub.files - (s.deviceOnlyFiles ?? 0) - keptOnYandex(s).files),
+    bytes: Math.max(0, s.bytes - s.onHub.bytes - (s.deviceOnlyBytes ?? 0) - keptOnYandex(s).bytes),
   };
 });
 
@@ -443,9 +443,16 @@ const hubStateText = computed(() => {
     .replace('{size}', formatBytes(bytes));
   const off = safety.value.deviceOnlyFiles ?? 0;
   const offBytes = safety.value.deviceOnlyBytes ?? 0;
-  if (hubIsAllOnServer.value) return off ? words('cupHubStateAllButOff', off, offBytes) : t('cupHubStateAll');
-  const missing = words('cupHubStateMissing', hubMissing.value.files, hubMissing.value.bytes);
-  return off ? `${missing}. ${words('cupHubStateOff', off, offBytes)}` : missing;
+  const kept = keptOnYandex(safety.value);
+  if (hubIsAllOnServer.value) {
+    if (kept.files && !off) return words('cupHubStateAllButYandex', kept.files, kept.bytes);
+    if (!kept.files) return off ? words('cupHubStateAllButOff', off, offBytes) : t('cupHubStateAll');
+  }
+  return [
+    hubIsAllOnServer.value ? '' : words('cupHubStateMissing', hubMissing.value.files, hubMissing.value.bytes),
+    off ? words('cupHubStateOff', off, offBytes) : '',
+    kept.files ? words('cupHubStateYandex', kept.files, kept.bytes) : '',
+  ].filter(Boolean).join('. ');
 });
 
 const sortedHubFolders = computed(() => {
@@ -458,14 +465,18 @@ const sortedHubFolders = computed(() => {
   return root ? [root, ...others] : others;
 });
 
-/** A folder connected to Yandex Disk: its files are stored there. False also when not known. */
+/** A folder connected to Yandex Disk, as the row or the list of connected folders says. False also when not known. */
 function onYandex(folder: DriveSafetyFolderItem): boolean {
+  if (folder.externalProvider !== undefined) return folder.externalProvider === 'yandex';
   return folder.folderId !== null && yandexFolders.value?.has(folder.folderId) === true;
 }
 
 function hubFolderStatusLabel(folder: DriveSafetyFolderItem): string {
   const status = hubFolderStatus(folder);
-  if (onYandex(folder) && (status === 'partial' || status === 'none')) return t('cupHubFolderYandex');
+  // With the hub's numbers only when nothing is left to reach Yandex.
+  const arrived = folder.yandexUnconfirmedFiles === undefined
+    || (folder.yandexUnconfirmedFiles === 0 && (folder.yandexConfirmedFiles ?? 0) > 0);
+  if (onYandex(folder) && arrived && (status === 'partial' || status === 'none')) return t('cupHubFolderYandex');
   switch (status) {
     case 'empty':
       return t('cupHubFolderEmpty');

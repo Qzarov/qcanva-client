@@ -38,7 +38,7 @@ const RANK: Record<DriveStorageMode, number> = { none: 0, on_demand: 1, full: 2 
 function belowRequired(row: StorageRow, placeId: string): boolean {
   const rule = row.hubRule;
   // Files of a Yandex Disk folder are stored there: the rule asks for no device copies of them.
-  if (!rule || rule.mode !== 'device_only' || row.yandex === 'inside') return false;
+  if (!rule || rule.mode !== 'device_only' || (row.yandex === 'inside' && !row.yandexUnsent)) return false;
   const required = rule.requiredCopies ?? (rule.allowSingleCopy ? 1 : 2);
   const target = row.places[placeId];
   if (!target || !isCountingPlace(placeId, target)) return false;

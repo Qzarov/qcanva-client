@@ -15,9 +15,9 @@ const risk = {
   toZero: { files: 1, bytes: 10, sample: [{ fileId: 'i', name: 'a.jpg', path: '/a.jpg', copiesAfter: 0, required: 2 }] },
 };
 const UiModalStub = { template: '<div data-modal><slot /></div>' };
-async function open() {
+async function open(onlyHere: { files: number; bytes: number } | null = null) {
   const w = mount(DriveDeviceRemoveDialog, {
-    props: { device: { id: 'dev', name: 'Phone' } as any, onlyHere: null, online: false },
+    props: { device: { id: 'dev', name: 'Phone' } as any, onlyHere, online: false },
     attachTo: document.body,
     global: { stubs: { UiModal: UiModalStub } },
   });
@@ -100,11 +100,13 @@ describe('removing a device with a Yandex Disk folder', () => {
     expect(w.get('[data-remove-confirm]').text()).toBe('Всё равно удалить');
   });
 
-  it('counts files Yandex has not confirmed as only on this device', async () => {
-    api.getStorageMap = vi.fn(async () => map({ yandexConfirmedFiles: 3, yandexUnconfirmedFiles: 1 }));
-    const w = await open();
-    expect(w.find('[data-remove-yandex]').exists()).toBe(false);
-    expect(w.get('[data-remove-only-here]').text()).toContain('1 файл');
-    expect(w.get('[data-remove-confirm]').text()).toBe('Всё равно удалить');
+  it('mentions a file that has not reached Yandex once', async () => {
+    api.getStorageMap = vi.fn(async () => ({ folders: [{ ...map().folders[0], externalProvider: 'yandex', yandexUnconfirmedFiles: 4, devices: [{ nodeId: 'dev', onlyHereFiles: 4, yandexConfirmedFiles: 0, yandexUnconfirmedFiles: 4 }] }] }));
+    const w = await open({ files: 5, bytes: 500 });
+    expect(w.get('[data-remove-only-here]').text()).toBe('1 файл есть только на этом устройстве. После удаления они не попадут на сервер.');
+    expect(w.get('[data-remove-yandex]').text()).toBe('В папке «Фото» ещё не дошли до Яндекс Диска: 4 файла. Копии на Q Hub у них нет.');
+    const all = await open({ files: 4, bytes: 400 });
+    expect(all.find('[data-remove-only-here]').exists()).toBe(false);
+    expect(all.get('[data-remove-confirm]').text()).toBe('Всё равно удалить');
   });
 });

@@ -80,30 +80,32 @@ describe('the table with a Yandex Disk folder', () => {
   });
 });
 
-describe('the hub\'s two numbers for a Yandex Disk folder', () => {
-  const proven = (confirmed: number, unconfirmed: number) => [{ ...dev(4), yandexConfirmedFiles: confirmed, yandexUnconfirmedFiles: unconfirmed }];
-  const table = (confirmed: number, unconfirmed: number) => buildMatrix({
-    storageMap: { folders: [folder('ya', null, { devices: proven(confirmed, unconfirmed) })], features: { rules: true } } as never,
-    devices: [device], yandexFolderIds: new Set(['ya']),
+describe('a hub that sends the two numbers', () => {
+  const sent = (confirmed: number, unconfirmed: number, over: object = {}) => folder('ya', null, {
+    externalProvider: 'yandex', yandexConfirmedFiles: confirmed, yandexUnconfirmedFiles: unconfirmed,
+    unsafeFiles: unconfirmed, belowRequiredFiles: unconfirmed, ...over,
+  });
+  const table = (row: object) => buildMatrix({
+    storageMap: { folders: [row], features: { rules: true } } as never, devices: [device], yandexFolderIds: null,
   })[0]!;
 
-  it('shows a file not confirmed on Yandex as one copy, the only one on that device', () => {
-    const row = table(3, 1);
-    expect(row.unsafe).toBe(true);
+  it('takes its counts as they are and needs no list of connected folders', () => {
+    const row = table(sent(3, 1));
+    expect(row).toMatchObject({ yandex: 'inside', yandexUnsent: true, unsafe: true, belowRequiredFiles: 1 });
     expect(row.places.n1!.onlyHereYandex).toBeUndefined();
+    expect(row.places.hub!.yandex).toBeUndefined();
   });
 
-  it('claims nothing more when all are confirmed', () => {
-    expect(table(4, 0).unsafe).toBeNull();
+  it('says «on Yandex» only when nothing is left to reach it', () => {
+    const row = table(sent(4, 0));
+    expect(row).toMatchObject({ unsafe: false, belowRequiredFiles: 0 });
+    expect(row.yandexUnsent).toBeUndefined();
+    expect(row.places.hub!.yandex).toBe('only');
   });
 
   it('tells whether Q Hub still has bytes of the Yandex files', () => {
     expect(byId(new Set(['ya'])).ya!.yandexOnHub).toBeUndefined();
-    const held = buildMatrix({
-      storageMap: { folders: [folder('ya', null, { onHubFiles: 2 })], features: { rules: true } } as never,
-      devices: [device], yandexFolderIds: new Set(['ya']),
-    })[0]!;
-    expect(held.yandexOnHub).toBe(true);
+    expect(table(sent(4, 0, { onHubFiles: 2 })).yandexOnHub).toBe(true);
   });
 });
 
@@ -117,6 +119,6 @@ describe('a storage map that never answers', () => {
     let found: unknown;
     void readYandexOnDevice('n1').then((r) => { found = r; });
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(found).toEqual({ unchecked: [{ name: null, files: null }], unconfirmed: 0 });
+    expect(found).toEqual({ notes: [{ name: null, files: null }], overlap: 0, overlapRuled: 0 });
   });
 });

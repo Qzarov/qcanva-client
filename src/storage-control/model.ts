@@ -11,7 +11,7 @@ import {
 } from '../api/drive';
 import { isLoggedOutDevice, rootFilesStatus, syncStateKey, topFolderStatus } from '../utils/deviceStatus';
 import type { StorageTarget } from './policy';
-import { yandexParts, type YandexFolders, type YandexPart } from './yandexFolders';
+import { hubTellsYandex, yandexParts, yandexRowIds, type YandexFolders, type YandexPart } from './yandexFolders';
 
 export const HUB_PLACE_ID = 'hub';
 const HUB_PLACE_NAME = 'Q Hub';
@@ -65,6 +65,8 @@ export interface StorageRow {
   yandex?: 'inside' | 'holds';
   /** Q Hub still has bytes of some of those Yandex Disk files: nothing may say it keeps no copy. */
   yandexOnHub?: boolean;
+  /** The hub says some files of those folders have not reached Yandex. */
+  yandexUnsent?: boolean;
 }
 
 export interface HubFeatures {
@@ -316,6 +318,7 @@ function reuseIfUnchanged(prev: StorageRow | undefined, next: StorageRow): Stora
     prev.noDeviceFiles !== next.noDeviceFiles ||
     prev.yandex !== next.yandex ||
     prev.yandexOnHub !== next.yandexOnHub ||
+    prev.yandexUnsent !== next.yandexUnsent ||
     !sameHubRule(prev.hubRule, next.hubRule)
   ) {
     return next;
@@ -433,6 +436,8 @@ interface RowSpec {
   mapDevices: readonly DriveStorageMapDevice[] | null;
   mapFresh: boolean;
   yandex?: YandexPart;
+  /** From a hub with the numbers: files not known to be on Yandex nor on Q Hub. Unset: it does not say. */
+  unsent?: number;
   hub?: { rule: DriveHubRuleEffective | null; belowRequiredFiles: number; noDeviceFiles: number };
 }
 
@@ -546,7 +551,7 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
     if (ya) {
       const missing = spec.files - spec.onHubFiles;
       const onYandex = ya.files - ya.onHubFiles;
-      if (missing > 0 && (ya.inside || (onYandex > 0 && missing <= onYandex))) {
+      if (missing > 0 && !spec.unsent && (ya.inside || (onYandex > 0 && missing <= onYandex))) {
         places[HUB_PLACE_ID]!.yandex = spec.onHubFiles > 0 ? 'mixed' : 'only';
       }
     }
@@ -615,8 +620,8 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
         name: di.name,
       };
       // The device's own count is left as sent: it still guards removing the copy from this device.
-      // Not so for files the hub says have not reached Yandex: those are the only copy.
-      if (ya && (onlyHereFiles ?? 0) > 0 && onlyHereFiles! <= (ya.onlyHere.get(di.id) ?? 0) && !ya.unconfirmed.get(di.id)) place.onlyHereYandex = true;
+      // A hub with the numbers leaves what Yandex holds out of the count itself.
+      if (ya && spec.unsent === undefined && (onlyHereFiles ?? 0) > 0 && onlyHereFiles! <= (ya.onlyHere.get(di.id) ?? 0)) place.onlyHereYandex = true;
       if (input.releasingKeys?.has(`${di.id}:${spec.id}`)) place.releasing = true;
       if (hasExcludedNested) place.hasExcludedNested = true;
       if (inheritedFrom !== undefined) place.inheritedFrom = inheritedFrom;
@@ -635,6 +640,7 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
     };
     if (ya) candidate.yandex = ya.inside ? 'inside' : 'holds';
     if (ya && ya.onHubFiles > 0) candidate.yandexOnHub = true;
+    if (ya && spec.unsent) candidate.yandexUnsent = true;
     if (hasUnlistedDevice) candidate.hasUnlistedDevice = true;
     if (spec.mapParentId) candidate.mapParentId = spec.mapParentId;
     if (spec.parentId) {
@@ -653,13 +659,14 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
     const map = input.storageMap;
     const mapFresh = input.storageMapFresh !== false;
     const rulesOn = hubFeatures(map).rules;
-    const yandex = yandexParts(map.folders, input.yandexFolderIds ?? null);
+    const known = hubTellsYandex(map.folders);
+    const yandex = yandexParts(map.folders, known ? yandexRowIds(map.folders) : input.yandexFolderIds ?? null);
     for (const { item: f, depth } of treeOrder(map.folders)) {
       const ya = f.folderId === null ? undefined : yandex.get(f.folderId);
       // Files of a Yandex Disk folder are stored there: no claim about their copies, and none below a rule.
       const inside = ya?.inside === true;
-      const others = (count: number, onYandex: number | undefined) => Math.max(0, count - (onYandex ?? 0));
-      const unconfirmed = ya !== undefined && [...ya.unconfirmed.values()].some((n) => n > 0);
+      // A hub without the numbers counts those files like any other; with them its counts are right as sent.
+      const others = (count: number, onYandex: number | undefined) => (known ? count : Math.max(0, count - (onYandex ?? 0)));
       pushRow({
         id: f.folderId === null ? 'root_files' : `folder:${f.folderId}`,
         kind: f.folderId === null ? 'root_files' : 'folder',
@@ -673,9 +680,10 @@ export function buildMatrix(input: BuildMatrixInput): StorageRow[] {
         bytes: f.bytes,
         onHubFiles: f.onHubFiles,
         onHubBytes: f.onHubBytes,
-        hubOnlyHere: mapFresh && !inside ? computeHubOnlyHere(f.onHubFiles, f.singleCopyFiles, f.devices) : null,
+        hubOnlyHere: mapFresh && (known || !inside) ? computeHubOnlyHere(f.onHubFiles, f.singleCopyFiles, f.devices) : null,
         singleCopy: f.singleCopyFiles,
-        unsafe: !mapFresh ? null : unconfirmed ? true : inside ? null : others(f.unsafeFiles, ya?.unsafeFiles) > 0,
+        unsafe: !mapFresh || (inside && !known) ? null : others(f.unsafeFiles, ya?.unsafeFiles) > 0,
+        unsent: known ? f.yandexUnconfirmedFiles : undefined,
         yandex: ya,
         mapDevices: f.devices,
         mapFresh,
