@@ -1,7 +1,9 @@
-export type ThemePalette = 'emerald' | 'twilight' | 'graphite' | 'hearth';
+export type ThemePalette = 'emerald' | 'twilight' | 'graphite' | 'hearth' | 'pulsar';
 export type GraphiteAccent = 'sapphire' | 'emerald' | 'lavender' | 'amber' | 'coral' | 'teal';
 
-export const THEME_PALETTES = ['emerald', 'twilight', 'graphite', 'hearth'] as const;
+const BASE_PALETTES = ['emerald', 'twilight', 'graphite', 'hearth'] as const;
+export const THEME_PALETTES: readonly ThemePalette[] =
+  import.meta.env.VITE_QSPACE_PULSAR_ENABLED === '1' ? [...BASE_PALETTES, 'pulsar'] : BASE_PALETTES;
 export const GRAPHITE_ACCENTS = ['sapphire', 'emerald', 'lavender', 'amber', 'coral', 'teal'] as const;
 
 export const PALETTE_STORAGE_KEY = 'qcanva:palette:v1';
@@ -24,6 +26,7 @@ export const PALETTE_PAGE_COLORS: Record<ThemePalette, { dark: string; light: st
   twilight: { dark: '#0e1326', light: '#e4e6ee' },
   graphite: { dark: '#131417', light: '#e4e5e9' },
   hearth: { dark: '#161413', light: '#e8e4dd' },
+  pulsar: { dark: '#120e24', light: '#eeeafa' },
 };
 
 export const PALETTE_META_THEME_COLORS: Record<ThemePalette, { dark: string; light: string }> = {
@@ -31,6 +34,7 @@ export const PALETTE_META_THEME_COLORS: Record<ThemePalette, { dark: string; lig
   twilight: { dark: '#0c1021', light: '#e4e6ee' },
   graphite: { dark: '#111216', light: '#e4e5e9' },
   hearth: { dark: '#141210', light: '#e8e4dd' },
+  pulsar: { dark: '#100c20', light: '#eeeafa' },
 };
 
 const PALETTE_SET = new Set<string>(THEME_PALETTES);

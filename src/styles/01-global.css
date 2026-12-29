@@ -1057,6 +1057,181 @@ a,
   color-scheme: light;
 }
 
+/* ===== Palette 5: Pulsar («Пульсар») ===== */
+:root[data-palette='pulsar'][data-theme='dark'] {
+  --ui-page: #120e24;
+  --ui-surface: rgba(35, 26, 61, 0.78);
+  --ui-surface-solid: #291f45;
+  --ui-surface-elevated: #1e1634;
+  --ui-surface-subtle: rgba(255, 255, 255, 0.055);
+  --ui-canvas: #100c20;
+  --ui-text: #f7f1ff;
+  --ui-text-secondary: #ddd1ef;
+  --ui-text-muted: #b6a9ce;
+  --ui-border: rgba(255, 255, 255, 0.10);
+  --ui-overlay: rgba(7, 3, 19, 0.68);
+  --ui-shadow: 0 18px 50px rgba(7, 3, 19, 0.46);
+  --ui-glass-bg: rgba(22, 16, 42, 0.84);
+  --ui-glass-tint: linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.005));
+  --ui-glass-accent-tint: linear-gradient(160deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.02));
+  --ui-glass-border: rgba(207, 185, 255, 0.16);
+  --ui-glass-highlight: rgba(255, 255, 255, 0.10);
+  --ui-glass-sheen: rgba(255, 255, 255, 0.08);
+  --ui-glass-shadow: 0 12px 34px rgba(7, 3, 19, 0.50);
+  --ui-glass-focus-glow: rgba(138, 222, 255, 0.24);
+  --ui-glass-btn-bg: rgba(255, 255, 255, 0.055);
+  --ui-glass-btn-hover: rgba(255, 255, 255, 0.11);
+  --ui-glass-accent-bg: rgba(182, 138, 255, 0.20);
+  --ui-glass-accent-border: rgba(138, 222, 255, 0.48);
+  --ui-glass-accent-text: #dfcaff;
+  --ui-glass-accent-glow: inset 0 1px 0 rgba(155, 233, 255, 0.18), 0 3px 14px rgba(139, 66, 250, 0.22);
+  --ui-glass-ambient:
+    radial-gradient(620px 420px at 92% -5%, rgba(92, 181, 255, 0.16), rgba(117, 82, 225, 0.04) 48%, transparent 72%),
+    radial-gradient(980px 600px at 17% -4%, rgba(141, 64, 250, 0.27), transparent 62%);
+  --ui-glass-card-bg: rgba(39, 29, 66, 0.90);
+  --ui-glass-card-hover: #332551;
+  --ui-glass-card-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 8px 26px rgba(7, 3, 19, 0.42);
+  --ui-brand: #bd95ff;
+  --ui-accent-strong: #91e7ff;
+  --ui-brand-on: #18092e;
+  --ui-brand-soft: rgba(182, 138, 255, 0.16);
+  --ui-brand-soft-on: #f7f1ff;
+  --ui-focus: #91e7ff;
+  --ui-focus-on: #18092e;
+
+  --content-document-surface: #211938;
+  --content-document-surface-readonly: #1e1634;
+  --content-document-text: #f7f1ff;
+  --content-document-text-muted: #bcaed2;
+  --content-document-border: rgba(255, 255, 255, 0.10);
+  --content-document-link: #91e7ff;
+  --content-document-slash-query-bg: rgba(182, 138, 255, 0.18);
+  --content-document-slash-query-text: #f7f1ff;
+  --content-canvas-selection: #91e7ff;
+
+  --content-interactive-surface: #211938;
+  --content-interactive-surface-subtle: #291f45;
+  --content-interactive-input: #302649;
+  --content-interactive-border: #4c3c6d;
+  --content-interactive-border-strong: #6f5b98;
+  --content-interactive-text: #f7f1ff;
+  --content-interactive-text-muted: #c7b6df;
+  --content-interactive-accent: #bd95ff;
+  --content-interactive-accent-strong: #91e7ff;
+  --content-interactive-accent-soft: #362456;
+  --content-interactive-shadow: 0 8px 25px rgba(7, 3, 19, 0.36);
+
+  --ui-modal-scrim: rgba(7, 3, 19, 0.68);
+  --ui-modal-surface: #211938;
+  --ui-modal-border: rgba(255, 255, 255, 0.14);
+  --ui-modal-divider: rgba(255, 255, 255, 0.10);
+  --ui-modal-cta-bg: #bd95ff;
+  --ui-modal-cta-on: #18092e;
+  --ui-modal-scrollbar-thumb: rgba(138, 222, 255, 0.34);
+  --ui-modal-scrollbar-thumb-hover: rgba(138, 222, 255, 0.58);
+
+  --winter-snow-top: #f7f3ff;
+  --winter-snow-mid: #d9cafa;
+  --winter-snow-bot: #9173db;
+  --winter-snow-shadow: rgba(18, 6, 36, 0.56);
+  --winter-snow-crest: rgba(246, 240, 255, 0.94);
+  --winter-snow-outline: rgba(190, 172, 255, 0.28);
+  --ui-orb-gradient: radial-gradient(circle at 38% 26%, #99e6ff, #9754de 48%, #36246f 85%, #a58bff);
+  --ui-orb-ring: rgba(201, 239, 255, 0.72);
+  --ui-orb-inset: rgba(138, 222, 255, 0.34);
+  --ui-orb-glow-sm: rgba(182, 138, 255, 0.42);
+  --ui-orb-glow-lg: rgba(132, 75, 245, 0.28);
+  --ui-orb-lamp-glow: rgba(182, 138, 255, 0.32);
+  color-scheme: dark;
+}
+
+:root[data-palette='pulsar'][data-theme='light'] {
+  --ui-page: #eeeafa;
+  --ui-surface: #ffffff;
+  --ui-surface-solid: #ffffff;
+  --ui-surface-elevated: #ffffff;
+  --ui-surface-subtle: #f5f0fb;
+  --ui-canvas: #e7e0f5;
+  --ui-text: #221635;
+  --ui-text-secondary: #493961;
+  --ui-text-muted: #67577b;
+  --ui-border: rgba(49, 24, 93, 0.11);
+  --ui-overlay: rgba(49, 24, 93, 0.36);
+  --ui-shadow: 0 18px 50px rgba(49, 24, 93, 0.10);
+  --ui-glass-bg: rgba(250, 247, 255, 0.88);
+  --ui-glass-tint: linear-gradient(180deg, rgba(255, 255, 255, 0.65), rgba(250, 247, 255, 0.20));
+  --ui-glass-accent-tint: linear-gradient(160deg, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.16));
+  --ui-glass-border: rgba(49, 24, 93, 0.12);
+  --ui-glass-highlight: rgba(255, 255, 255, 0.96);
+  --ui-glass-sheen: rgba(255, 255, 255, 0.62);
+  --ui-glass-shadow: 0 10px 30px rgba(49, 24, 93, 0.08);
+  --ui-glass-focus-glow: rgba(101, 52, 191, 0.18);
+  --ui-glass-btn-bg: rgba(49, 24, 93, 0.045);
+  --ui-glass-btn-hover: rgba(49, 24, 93, 0.085);
+  --ui-glass-accent-bg: rgba(101, 52, 191, 0.12);
+  --ui-glass-accent-border: rgba(101, 52, 191, 0.36);
+  --ui-glass-accent-text: #512299;
+  --ui-glass-accent-glow: 0 4px 14px rgba(101, 52, 191, 0.12);
+  --ui-glass-ambient:
+    radial-gradient(880px 420px at 80% -8%, rgba(74, 188, 254, 0.16), transparent 62%),
+    radial-gradient(720px 360px at 14% -6%, rgba(154, 83, 250, 0.17), transparent 58%);
+  --ui-glass-card-bg: #ffffff;
+  --ui-glass-card-hover: #ffffff;
+  --ui-glass-card-shadow: 0 2px 6px rgba(49, 24, 93, 0.05), 0 10px 24px rgba(49, 24, 93, 0.05);
+  --ui-brand: #6936be;
+  --ui-accent-strong: #5c2ba7;
+  --ui-brand-on: #ffffff;
+  --ui-brand-soft: rgba(101, 52, 191, 0.12);
+  --ui-brand-soft-on: #221635;
+  --ui-focus: #6936be;
+  --ui-focus-on: #ffffff;
+
+  --content-document-surface: #ffffff;
+  --content-document-surface-readonly: #f9f6ff;
+  --content-document-text: #221635;
+  --content-document-text-muted: #67577b;
+  --content-document-border: rgba(49, 24, 93, 0.12);
+  --content-document-link: #5c2ba7;
+  --content-document-slash-query-bg: rgba(101, 52, 191, 0.12);
+  --content-document-slash-query-text: #221635;
+  --content-canvas-selection: #5c2ba7;
+
+  --content-interactive-surface: #ffffff;
+  --content-interactive-surface-subtle: #f5f0ff;
+  --content-interactive-input: #faf8ff;
+  --content-interactive-border: #dcd0f3;
+  --content-interactive-border-strong: #67577b;
+  --content-interactive-text: #221635;
+  --content-interactive-text-muted: #67577b;
+  --content-interactive-accent: #6936be;
+  --content-interactive-accent-strong: #5c2ba7;
+  --content-interactive-accent-soft: #eee4ff;
+  --content-interactive-shadow: 0 8px 25px rgba(49, 24, 93, 0.10);
+
+  --ui-modal-scrim: rgba(49, 24, 93, 0.42);
+  --ui-modal-surface: #ffffff;
+  --ui-modal-border: rgba(49, 24, 93, 0.12);
+  --ui-modal-divider: rgba(49, 24, 93, 0.10);
+  --ui-modal-cta-bg: #6936be;
+  --ui-modal-cta-on: #ffffff;
+  --ui-modal-scrollbar-thumb: rgba(101, 52, 191, 0.28);
+  --ui-modal-scrollbar-thumb-hover: rgba(101, 52, 191, 0.50);
+
+  --winter-snow-top: #ffffff;
+  --winter-snow-mid: #ece6fa;
+  --winter-snow-bot: #a293d5;
+  --winter-snow-shadow: rgba(53, 31, 91, 0.26);
+  --winter-snow-crest: rgba(255, 255, 255, 0.98);
+  --winter-snow-outline: rgba(96, 73, 142, 0.24);
+  --ui-orb-gradient: radial-gradient(circle at 38% 26%, #78c9fa, #8048cb 50%, #41216e 86%, #5463b5);
+  --ui-orb-ring: rgba(220, 236, 255, 0.84);
+  --ui-orb-inset: rgba(138, 222, 255, 0.34);
+  --ui-orb-glow-sm: rgba(101, 52, 191, 0.30);
+  --ui-orb-glow-lg: rgba(101, 52, 191, 0.20);
+  --ui-orb-lamp-glow: rgba(101, 52, 191, 0.26);
+  color-scheme: light;
+}
+
 :root {
   /* Fixed dark preview tokens: board-label card and microcopy previews keep
      a fixed dark palette across both themes (tested in contrast.test.ts). */

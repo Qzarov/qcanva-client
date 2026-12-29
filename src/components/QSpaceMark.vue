@@ -1,7 +1,10 @@
+<script setup lang="ts">
+import { planetEnabled } from '../brand/planet'
+</script>
+
 <template>
-  <!-- The app icon's triangle (public/qcanva-logo.png, the Android launcher) drawn as a vector, so it
-       takes the brand colour of the current palette. -->
-  <svg class="q-mark" viewBox="18 52 476 410" aria-hidden="true">
+  <img v-if="planetEnabled()" src="/q-planet.png" alt="" aria-hidden="true" class="q-mark q-mark-planet" />
+  <svg v-else class="q-mark" viewBox="18 52 476 410" aria-hidden="true">
     <defs>
       <linearGradient id="q-mark-l" x1="256" y1="85" x2="50" y2="434" gradientUnits="userSpaceOnUse">
         <stop class="q-hi" offset="0" /><stop class="q-mid" offset=".34" /><stop class="q-lit" offset=".62" /><stop class="q-low" offset="1" />
@@ -24,6 +27,7 @@
 </template>
 
 <style scoped>
+.q-mark-planet { object-fit: contain; }
 .q-mark {
   --q: var(--ui-brand, #44cf6e);
   display: block;

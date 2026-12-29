@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mount } from '@vue/test-utils';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { GRAPHITE_ACCENTS, THEME_PALETTES } from '../theme/palettes';
 import ResourceLoader from './ResourceLoader.vue';
 
@@ -60,3 +60,28 @@ describe('ResourceLoader', () => {
     expect(source).toContain('@media (prefers-reduced-motion: reduce)');
   });
 });
+
+describe('planet identity', () => {
+  it('switches the loader, compact mark and approval animation together', async () => {
+    vi.stubEnv('VITE_QSPACE_PLANET_ENABLED', '1')
+    try {
+      const mark = (await import('./QSpaceMark.vue')).default
+      const success = (await import('./McpConsentSuccess.vue')).default
+      const loader = mount(ResourceLoader)
+      const badge = mount(mark, { attrs: { class: 'sb-brand-logo' } })
+      const approval = mount(success, { props: { title: 'OK', subtitle: 'Ready' } })
+      const motion = loader.get('picture.startup-planet')
+      expect(motion.get('source').attributes('media')).toBe('(prefers-reduced-motion: no-preference)')
+      expect(motion.get('source').attributes('srcset')).toBe('/q-orbit-motion.webp')
+      expect(motion.get('img').attributes('src')).toBe('/q-orbit.webp')
+      expect(loader.find('.startup-vortex').exists()).toBe(false)
+      expect(loader.get('[role="status"]').attributes('aria-label')).toBeTruthy()
+      expect(badge.get('img.sb-brand-logo').attributes('src')).toBe('/q-planet.png')
+      expect(approval.find('.startup-planet').exists()).toBe(true)
+      expect(approval.find('.facet').exists()).toBe(false)
+      for (const w of [loader, badge, approval]) w.unmount()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})

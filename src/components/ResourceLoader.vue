@@ -11,6 +11,8 @@ function elapsed(root: Element | null) {
 </script>
 
 <script setup lang="ts">
+import { planetEnabled } from '../brand/planet'
+import PlanetMotion from './PlanetMotion.vue'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from '../composables/useI18n'
 
@@ -47,7 +49,8 @@ function onLeft(el: Element) {
 <template>
   <Transition name="q-loading" :appear="!continued" @after-leave="onLeft">
   <div ref="screen" class="q-loading-screen resource-loader" role="status" :aria-label="t('loadingDots')">
-    <div class="startup-mark" aria-hidden="true">
+    <PlanetMotion v-if="planetEnabled()" />
+    <div v-else class="startup-mark" aria-hidden="true">
       <img class="startup-left" src="/qcanva-logo.png" alt="" />
       <img class="startup-right" src="/qcanva-logo.png" alt="" />
       <img class="startup-base" src="/qcanva-logo.png" alt="" />
@@ -147,6 +150,11 @@ function onLeft(el: Element) {
 }
 
 /* Match the seam/fallback PNG mark and letter glow to each palette & accent. */
+:root[data-palette='pulsar'] .q-loading-screen.resource-loader {
+  --loader-img-filter: hue-rotate(130deg);
+  --letter-glow-rgb: 190 146 255;
+}
+
 :root[data-palette='twilight'] .q-loading-screen.resource-loader {
   --loader-img-filter: hue-rotate(92deg) saturate(1.06);
   --letter-glow-rgb: 127 140 255;

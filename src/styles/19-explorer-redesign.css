@@ -331,6 +331,11 @@ body.resizing * {
   flex: none;
 }
 
+.sb-brand-logo.q-mark-planet {
+  width: 100%;
+  margin-top: 0;
+}
+
 .explorer-sidebar .sb-title {
   font-weight: 700;
   font-size: 14.5px;

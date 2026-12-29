@@ -1,6 +1,6 @@
 <template>
   <SharedSidebarShell class="app-sidebar" aria-label="Primary navigation">
-    <div class="sidebar-logo">Canvas<span>.</span></div>
+    <div class="sidebar-logo"><img v-if="planetEnabled()" src="/q-planet.png" class="q-brand-inline" alt="" />Canvas<span>.</span></div>
     <nav class="sidebar-nav" aria-label="Primary navigation">
       <router-link to="/" class="sidebar-item" :class="{ active: active === 'canvases' }">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -59,6 +59,7 @@
 </template>
 
 <script setup lang="ts">
+import { planetEnabled } from '../brand/planet';
 import SharedSidebarShell from './SharedSidebarShell.vue';
 
 withDefaults(defineProps<{

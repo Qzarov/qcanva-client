@@ -11,7 +11,7 @@
         <ArrowLeft :size="18" aria-hidden="true" />
       </router-link>
       <div class="downloads-topbar-brand">
-        <img src="/qcanva-logo.png" alt="QCanva" class="downloads-logo" />
+        <img :src="logoUrl()" alt="QCanva" class="downloads-logo" />
         <h1>{{ t('downloadsPageTitle') }}</h1>
       </div>
       <div class="downloads-topbar-actions">
@@ -291,6 +291,7 @@
 </template>
 
 <script setup lang="ts">
+import { logoUrl } from '../brand/planet';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import {
   ArrowLeft,

@@ -123,6 +123,7 @@ const PALETTE_KEYS: Record<ThemePalette, { label: MessageKey; desc: MessageKey }
   emerald: { label: 'paletteEmerald', desc: 'paletteEmeraldDesc' },
   twilight: { label: 'paletteTwilight', desc: 'paletteTwilightDesc' },
   graphite: { label: 'paletteGraphite', desc: 'paletteGraphiteDesc' },
+  pulsar: { label: 'palettePulsar', desc: 'palettePulsarDesc' },
   hearth: { label: 'paletteHearth', desc: 'paletteHearthDesc' },
 };
 
@@ -271,6 +272,43 @@ const activeAccentLabel = computed(() => t(ACCENT_KEYS[accent.value]));
 .palette-swatch--graphite {
   background: linear-gradient(145deg, #191b22, #4f5769, #dfe4ec);
 }
+
+.palette-swatch--pulsar {
+  background: linear-gradient(130deg, #39276c, #be93ff 58%, #84e4ff);
+}
+
+.palette-option[data-palette-choice="pulsar"] {
+  grid-column: 1 / -1;
+}
+
+.palette-picker--cards .palette-option[data-palette-choice="pulsar"] {
+  display: grid;
+  grid-template-columns: minmax(82px, 30%) minmax(0, 1fr);
+  align-items: end;
+  gap: 4px 12px;
+}
+
+.palette-preview--pulsar {
+  grid-row: 1 / 3;
+  background: radial-gradient(ellipse at top right, #523188, transparent 75%), #120e24;
+}
+
+.palette-option[data-palette-choice="pulsar"] .palette-card-desc { align-self: start; }
+.palette-preview--pulsar .palette-preview-card { min-width: 0; background: #2c214b; border-color: #7662a6; }
+.palette-preview--pulsar .palette-preview-chips { min-width: 0; }
+.palette-preview--pulsar .palette-preview-chip { max-width: 33%; }
+.palette-preview--pulsar .palette-preview-pill { max-width: 49%; }
+.palette-preview--pulsar .palette-preview-bar { background: #f7efff; }
+.palette-preview--pulsar .palette-preview-chip { background: #bc98ff; }
+.palette-preview--pulsar .palette-preview-pill { background: #89e5ff; }
+
+.palette-picker--light .palette-preview--pulsar {
+  background: linear-gradient(135deg, #e2d3ff, #f7f3ff 56%, #c9ecff);
+}
+.palette-picker--light .palette-preview--pulsar .palette-preview-card { background: #fff; border-color: #c1ace5; }
+.palette-picker--light .palette-preview--pulsar .palette-preview-bar { background: #271641; }
+.palette-picker--light .palette-preview--pulsar .palette-preview-chip { background: #6931bd; }
+.palette-picker--light .palette-preview--pulsar .palette-preview-pill { background: #3388bd; }
 
 .palette-swatch--hearth {
   background: linear-gradient(145deg, #241b16, #ba7228, #f5e7d2);
