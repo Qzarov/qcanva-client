@@ -42,6 +42,8 @@ for (const [name, viewport] of [['phone', { width: 360, height: 800 }], ['deskto
 }
 
 test('the fire comes back by itself after the browser takes the WebGL context away', async ({ page }) => {
+  // Force the shader fallback even after the shared flame atlas would have loaded.
+  await page.route('**/bauble-flame*.webp*', route => route.request().resourceType() === 'image' ? route.abort() : route.fallback());
   await page.addInitScript(() => {
     const contexts: WebGLRenderingContext[] = [];
     (window as any).__gl = contexts;
@@ -54,7 +56,7 @@ test('the fire comes back by itself after the browser takes the WebGL context aw
   });
   await open(page, { role: 'owner', viewerMode: 'owner', items: [{ ...BOOKED[1], priority: 'high', fulfilled: false, archivedAt: null, reservations: undefined }] });
   const contexts = () => page.evaluate(() => ((window as any).__gl as WebGLRenderingContext[]).map((gl) => gl.isContextLost()));
-  const flame = () => page.locator('.wl-flame-canvas').evaluate((el) => {
+  const flame = () => page.locator('.wl-card .wl-flame-canvas').evaluate((el) => {
     const canvas = el as HTMLCanvasElement;
     return canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data.some((value, i) => i % 4 === 3 && value > 12);
   });

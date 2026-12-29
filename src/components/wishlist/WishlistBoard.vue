@@ -109,8 +109,10 @@
             :class="{ 'is-active': filter === chip.id }"
             :data-filter="chip.id"
             :aria-pressed="filter === chip.id"
-            @click="filter = chip.id"
+            @click="selectFilter(chip.id)"
+            @pointerenter="chip.id === 'hot' && onHotEnter($event)"
           >
+            <WishlistBaubleIcon v-if="chip.id === 'hot'" />
             {{ chip.label }} <span class="wl-chip-count">{{ chip.count }}</span>
           </button>
         </div>
@@ -262,6 +264,8 @@ import { moveId, placeAt, stepId, type BoardItem, type WishlistRevealView } from
 import WinterGarland from '../dashboard/WinterGarland.vue';
 import WinterSnowfall from '../dashboard/WinterSnowfall.vue';
 import UiAddTile from '../ui/UiAddTile.vue';
+import { isPointerAllowedForElement } from '../../ui/topLayerGuard';
+import WishlistBaubleIcon from './WishlistBaubleIcon.vue';
 import WishlistCard from './WishlistCard.vue';
 import WishlistHeaderModal from './WishlistHeaderModal.vue';
 import WishlistHero from './WishlistHero.vue';
@@ -347,6 +351,18 @@ const poppingIds = ref<Record<string, true>>({});
 const fire = useWishlistFireShader({ isDragging: () => Boolean(dragId.value) });
 provide(WISHLIST_FIRE_KEY, fire);
 
+/** «Оч хочу» answers with the baubles themselves: every lit one flares up, so it is clear what the button means. */
+function onHotEnter(event: PointerEvent) {
+  if (event.pointerType === 'mouse' && isPointerAllowedForElement(event.currentTarget as Element, event)) {
+    fire.flareAll(0.5);
+  }
+}
+
+function selectFilter(id: Filter) {
+  filter.value = id;
+  if (id === 'hot') void nextTick(() => fire.flareAll());
+}
+
 const sorted = computed(() => [...props.items].sort((a, b) => a.order - b.order));
 const removed = computed(() => (props.mode === 'guest' ? sorted.value.filter((i) => i.removedByOwner) : []));
 const live = computed(() => sorted.value.filter((i) => !i.removedByOwner));
@@ -405,6 +421,7 @@ const orderedVisible = computed(() => {
 });
 
 const emptyText = computed(() => {
+  if (filter.value === 'hot' && props.canEdit) return t('wlFilterEmptyHot');
   if (filter.value !== 'all') return t('wlFilterEmpty');
   return props.canEdit ? t('wlEmptyOwner') : t('wlEmptyGuest');
 });

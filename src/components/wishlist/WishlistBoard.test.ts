@@ -47,6 +47,33 @@ afterEach(() => {
 });
 
 describe('WishlistBoard winter theme', () => {
+  it('decorates only lit winter wishes and keeps their branches when filtering', async () => {
+    const { winterEnabled } = useWinterTheme();
+    const initial = winterEnabled.value;
+    winterEnabled.value = true;
+    try {
+      const wrapper = mountBoard(ownerProps([
+        item({ id: 'g0' }),
+        item({ id: 'g1', priority: 'high', order: 1 }),
+        item({ id: 'g2', priority: 'high', order: 2 }),
+      ]));
+      const kinds = () => wrapper.findAll('.wl-card.is-hot').map(card => card.get('.twig-growth').attributes('data-plant'));
+      expect(wrapper.find('[data-filter="hot"] .wl-flame-canvas').exists()).toBe(true);
+      expect(wrapper.find('.wl-card:not(.is-hot) .twig-growth').exists()).toBe(false);
+      expect(wrapper.findAll('.rime-glint')).toHaveLength(2);
+      const plants = kinds();
+      expect(new Set(plants)).toEqual(new Set(['rowan', 'spruce']));
+      await wrapper.get('[data-filter="hot"]').trigger('click');
+      expect(kinds()).toEqual(plants);
+      winterEnabled.value = false;
+      await flushPromises();
+      expect(wrapper.find('.twig-growth, .rime-glint').exists()).toBe(false);
+      expect(wrapper.findAll('.wl-card.is-hot')).toHaveLength(2);
+    } finally {
+      winterEnabled.value = initial;
+    }
+  });
+
   it.each(['owner', 'guest'] as const)('shares the winter setting with the %s and preserves gift cards', async (mode) => {
     const { winterEnabled } = useWinterTheme();
     const initial = winterEnabled.value;

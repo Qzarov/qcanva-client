@@ -1,0 +1,201 @@
+/* The create and edit sheets share one winter treatment. */
+.winter-letter.has-winter-decor {
+  --letter-surface: #1d2a30;
+  --letter-top: #263639;
+  --letter-field: #152126db;
+  --letter-glass: #a9d1d33d;
+  --letter-ice: #ccf1ff93;
+  --letter-warm: #ffbd552a;
+  --letter-snow: #d3ecff20;
+  --letter-ink: #f2f7f4;
+  --letter-mute: #afc3c5;
+  --letter-focus: #95d9ba;
+  --letter-selected: #315649;
+  --letter-active: #deffeb;
+  --letter-gifts: url('../assets/winter/wishes/winter-presents.webp');
+  --letter-mist: #11262ef0;
+  --letter-photo: #f3fafb;
+  --letter-primary: linear-gradient(165deg, #a1e4ba, #77cea4);
+  --letter-primary-ink: #0b3628;
+}
+html[data-theme='light'] .winter-letter.has-winter-decor {
+  --letter-surface: #e7f1f2;
+  --letter-top: #f6f6ef;
+  --letter-field: #ffffffc9;
+  --letter-glass: #476b7354;
+  --letter-ice: #ffffff;
+  --letter-warm: #ffbd5736;
+  --letter-snow: #80bbd640;
+  --letter-ink: #1c3330;
+  --letter-mute: #53686b;
+  --letter-focus: #2d7458;
+  --letter-selected: #d1eddd;
+  --letter-active: #124f38;
+  --letter-mist: #f7fbfbe8;
+  --letter-photo: #1b363c;
+  --letter-primary: linear-gradient(165deg, #237352, #116045);
+  --letter-primary-ink: white;
+}
+.ui-modal-backdrop.wl-modal-backdrop .ui-modal.winter-letter.has-winter-decor {
+  color: var(--letter-ink);
+  border-color: var(--letter-glass);
+  background:
+    radial-gradient(ellipse 60% 145px at 75% 0%, var(--letter-warm), transparent),
+    radial-gradient(ellipse 70% 36% at 0 35%, var(--letter-snow), transparent),
+    radial-gradient(ellipse 78% 39% at 110% 92%, var(--letter-snow), transparent),
+    linear-gradient(158deg, var(--letter-top), var(--letter-surface) 58%);
+  box-shadow:
+    inset 0 1px 1px var(--letter-ice),
+    inset 0 0 28px var(--letter-snow),
+    var(--ui-shadow);
+}
+/* Keep the crystal grain at its original proportions on a tall sheet. */
+.winter-letter.has-winter-decor .winter-dialog-decor::before,
+.winter-letter.has-winter-decor .winter-dialog-decor::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 58%;
+  background: var(--letter-ice);
+  mask:
+    url('../assets/winter/glass-rime.webp') center / 106% 108% no-repeat,
+    linear-gradient(black, #000a 55%, transparent 100%);
+  mask-composite: intersect;
+  opacity: 0.63;
+}
+.winter-letter.has-winter-decor .winter-dialog-decor::after {
+  inset: auto 0 0;
+  transform: rotate(180deg);
+}
+.winter-letter.has-winter-decor .winter-snowfall {
+  opacity: 0.46;
+}
+@media (min-width: 641px) and (min-height: 501px) {
+  .winter-letter.has-winter-decor {
+    --ui-modal-max-height: calc(100dvh - 40px);
+  }
+}
+.wl-addressed-envelope {
+  display: none;
+}
+.winter-letter.has-winter-decor .wl-modal-head {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) 36px;
+  align-items: start;
+  gap: 0;
+}
+.winter-letter.has-winter-decor form {
+  flex: none;
+}
+.winter-letter.has-winter-decor .wl-modal-head h2 {
+  grid-area: 1/1;
+  margin-top: 2px;
+  font-size: 19px;
+  letter-spacing: -0.35px;
+  color: var(--letter-ink);
+}
+/* The title occupies the transparent patch above the left-hand bough.
+   Scale the envelope and the spruce together, preserving the whole painting. */
+.winter-letter.has-winter-decor .wl-addressed-envelope {
+  grid-area: 1/1/2/-1;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+  width: min(396px, 100% - 24px);
+  height: auto;
+  margin: 9px 0 -21px 4px;
+  filter: drop-shadow(0 3px 4px #172c2545);
+}
+.winter-letter.has-winter-decor .wl-modal-head .wl-close-btn {
+  grid-area: 1/2;
+  color: var(--letter-ink);
+}
+.winter-letter.has-winter-decor :is(.wl-field > label, .wl-label) {
+  color: var(--letter-ink);
+}
+.winter-letter.has-winter-decor
+  :is(.wl-field-control, .wl-segment.ui-segmented-control, .wl-actions .ui-button--subtle) {
+  color: var(--letter-ink);
+  background: var(--letter-field);
+  border-color: var(--letter-glass);
+}
+.winter-letter.has-winter-decor .wl-field-control::placeholder {
+  color: var(--letter-mute);
+  opacity: 1;
+}
+.winter-letter.has-winter-decor .wl-field-control:focus:not(.is-invalid) {
+  border-color: var(--letter-focus);
+  outline: 2px solid var(--letter-focus);
+  outline-offset: -1px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--letter-focus) 13%, transparent);
+}
+.winter-letter.has-winter-decor .wl-field-control.is-invalid {
+  border-color: var(--ui-danger);
+  outline-color: var(--ui-danger);
+}
+.winter-letter.has-winter-decor .wl-segment.ui-segmented-control > button {
+  color: var(--letter-ink);
+}
+.winter-letter.has-winter-decor .wl-segment.ui-segmented-control > button.active {
+  color: var(--letter-active);
+  background: var(--letter-selected);
+  border-color: color-mix(in srgb, var(--letter-focus) 60%, transparent);
+}
+.winter-letter.has-winter-decor .wl-photo {
+  background: var(--letter-field);
+  border-color: var(--letter-glass);
+}
+.winter-letter.has-winter-decor .wl-photo img {
+  border: 1px solid var(--letter-glass);
+}
+.winter-letter.has-winter-decor .wl-dropzone {
+  padding-inline: 18px 29%;
+  text-align: left;
+  text-wrap: balance;
+  background:
+    var(--letter-gifts) right 5px center / 28% auto no-repeat,
+    radial-gradient(ellipse 112px 74px at 89% 78%, var(--letter-warm), transparent),
+    var(--letter-mist);
+  border-color: color-mix(in srgb, var(--letter-mute) 78%, transparent);
+  color: var(--letter-photo);
+}
+.winter-letter.has-winter-decor .wl-dropzone:is(:hover, :focus-visible, .is-over) {
+  border-color: var(--letter-focus);
+  box-shadow: inset 0 0 0 1px var(--letter-focus);
+}
+.winter-letter.has-winter-decor .wl-actions .ui-button--primary {
+  color: var(--letter-primary-ink);
+  background: var(--letter-primary);
+  border-color: transparent;
+}
+.winter-letter.has-winter-decor .wl-actions .ui-button:enabled:hover {
+  filter: brightness(1.06);
+  border-color: var(--letter-focus);
+}
+@media (max-width: 640px), (max-height: 500px) and (orientation: landscape) {
+  .winter-letter.has-winter-decor .wl-modal-head h2 {
+    margin-top: 7px;
+    font-size: 17px;
+  }
+  .winter-letter.has-winter-decor .wl-modal-head .wl-close-btn {
+    margin-top: -4px;
+  }
+  .winter-letter.has-winter-decor .wl-addressed-envelope {
+    justify-self: center;
+    width: min(392px, 100% - 6px);
+    margin: 19px 0 -3px;
+  }
+  .winter-letter.has-winter-decor .wl-actions {
+    background: linear-gradient(transparent, var(--letter-surface) 12px);
+  }
+  .winter-letter.has-winter-decor .wl-dropzone {
+    padding: 5px 0 37px;
+    gap: 1px;
+    text-align: center;
+    background:
+      var(--letter-gifts) center bottom 2px / auto 39% no-repeat,
+      radial-gradient(ellipse 58px 42px at 50% 92%, var(--letter-warm), transparent),
+      var(--letter-mist);
+  }
+}
