@@ -1,6 +1,7 @@
 <template>
   <div class="chat-panel">
     <div class="chat-messages" ref="listRef">
+      <slot name="history-start" />
       <div v-for="m in messages" :key="m.id" class="chat-msg" :data-mid="m.id">
         <div v-if="m.replyToId" class="chat-quote" @click="scrollToMessage(m.replyToId)">
           <span class="chat-quote-author">{{ m.replyToAuthor || 'User' }}</span>
@@ -9,7 +10,7 @@
         <div class="chat-msg-head">
           <span class="chat-msg-author">{{ m.authorName || 'User' }}</span>
           <time class="chat-msg-time">{{ formatTime(m.createdAt) }}</time>
-          <button class="chat-reply-btn" title="Ответить" @click="startReply(m)">
+          <button v-if="canPost" class="chat-reply-btn" title="Ответить" @click="startReply(m)">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>
           </button>
         </div>
@@ -24,12 +25,13 @@
           <span class="chat-roll-total">= {{ parseRoll(m).total }}</span>
         </div>
         <div v-else class="chat-msg-text">{{ m.text }}</div>
+        <slot name="attachment" :message="m" />
         <button v-if="showNodeChip(m)" class="chat-node-chip" @click="$emit('jump-node', m.nodeId)" :title="m.nodeLabel || 'Нода'">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6"/><circle cx="18" cy="18" r="3"/></svg>
           <span class="chat-node-chip-label">{{ m.nodeLabel || 'Нода' }}</span>
         </button>
       </div>
-      <div v-if="!messages.length" class="chat-empty">Сообщений пока нет</div>
+      <div v-if="!messages.length" class="chat-empty"><slot name="empty">{{ t('chatNoMessages') }}</slot></div>
     </div>
     <div v-if="canPost" class="chat-compose">
       <div v-if="replyingTo" class="chat-replying">
@@ -52,13 +54,15 @@
         <button class="chat-send" :disabled="!draft.trim()" @click="submit">Отпр.</button>
       </div>
     </div>
-    <div v-else class="chat-readonly">Только для чтения</div>
+    <div v-else class="chat-readonly">{{ t('chatReadOnly') }}</div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, watch, nextTick, computed } from "vue";
-const props = defineProps<{ messages: any[]; canPost: boolean; attachedNode: { id: string; label: string } | null; canAttach: boolean }>();
+import { useI18n } from "../composables/useI18n";
+const { t } = useI18n();
+const props = defineProps<{ messages: any[]; manualScroll?: boolean; canPost: boolean; attachedNode: { id: string; label: string } | null; canAttach: boolean }>();
 const parseRoll = (m: any) => { try { return m.rollData ? JSON.parse(m.rollData) : null; } catch { return null; } };
 // A roll made from a character sheet carries the whole roll in `sheet`
 // (who, what for, every die); plain chat rolls do not.
@@ -131,7 +135,7 @@ const scrollToMessage = (id: string) => {
   setTimeout(() => el.classList.remove("chat-msg-highlight"), 1200);
 };
 const scrollToBottom = () => { nextTick(() => { if (listRef.value) listRef.value.scrollTop = listRef.value.scrollHeight; }); };
-watch(() => props.messages.length, scrollToBottom);
+watch(() => props.messages.length, () => { if (!props.manualScroll) scrollToBottom(); });
 </script>
 
 <style scoped>

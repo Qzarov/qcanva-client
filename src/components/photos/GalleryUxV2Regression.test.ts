@@ -15,6 +15,8 @@ import DashboardView from '../../views/DashboardView.vue';
 import UnifiedSharePanel from '../UnifiedSharePanel.vue';
 import DrivePhotos from './DrivePhotos.vue';
 import drivePhotosSource from './DrivePhotos.vue?raw';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import GallerySidebar from './GallerySidebar.vue';
 import gallerySidebarSource from './GallerySidebar.vue?raw';
 import { useExplorerGroupDnd } from '../../composables/useExplorerGroupDnd';
@@ -1329,13 +1331,15 @@ describe('Gallery UX v2 & B-009/B-011/B-014 regressions', () => {
     expect(scrollerMatch![1]).toContain('padding: var(--dp-top-h, 50px) 4px 48px 2px;');
     expect(scrollerMatch![1]).not.toContain('+ 2px');
 
-    const floatSortMatch = drivePhotosSource.match(/\.dp-float-sort\s*\{([^}]*)\}/);
+    expect(drivePhotosSource).toContain('<style scoped src="./photos-shell.css">');
+    const photosShellSource = readFileSync(resolve(__dirname, 'photos-shell.css'), 'utf8');
+    const floatSortMatch = photosShellSource.match(/\.dp-float-sort\s*\{([^}]*)\}/);
     expect(floatSortMatch).not.toBeNull();
     expect(floatSortMatch![1]).toContain('top: calc(var(--dp-top-h, 50px) + var(--dp-strip-h, 0px) + var(--dp-hero-left, 0px) + 7px);');
     expect(floatSortMatch![1]).toContain('z-index: 12;');
     expect(floatSortMatch![1]).toContain('transition: transform 0.22s ease;');
 
-    const floatSortHiddenMatch = drivePhotosSource.match(/\.dp-float-sort\.is-headroom-hidden\s*\{([^}]*)\}/);
+    const floatSortHiddenMatch = photosShellSource.match(/\.dp-float-sort\.is-headroom-hidden\s*\{([^}]*)\}/);
     expect(floatSortHiddenMatch).not.toBeNull();
     expect(floatSortHiddenMatch![1]).toContain('transform: translateY(calc(var(--dp-hidden-top, 0px)');
 

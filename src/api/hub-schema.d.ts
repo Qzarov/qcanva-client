@@ -2331,6 +2331,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/integrations/telegram": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TelegramCloudController_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/integrations/yandex": {
         parameters: {
             query?: never;
@@ -5880,6 +5896,9 @@ export interface components {
             spaces: components["schemas"]["SpaceOverviewSpaceDto"][];
             /** @description True when more than 500 items matched and the list was cut */
             truncated: boolean;
+        };
+        TelegramCloudAvailabilityDto: {
+            enabled: boolean;
         };
         TelegramCodeDto: {
             code: string;
@@ -11234,6 +11253,25 @@ export interface operations {
                         imageTokenExpiresAt: string;
                         role: string;
                     };
+                };
+            };
+        };
+    };
+    TelegramCloudController_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramCloudAvailabilityDto"];
                 };
             };
         };

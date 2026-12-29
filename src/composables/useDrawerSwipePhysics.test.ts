@@ -68,6 +68,75 @@ describe('useDrawerSwipePhysics', () => {
     scope.stop();
   });
 
+  it('opts into rightward content swipes without taking vertical scroll, opposite gestures or the right edge', () => {
+    const host = document.createElement('div');
+    const tile = document.createElement('button');
+    host.append(tile);
+    const scope = effectScope();
+    const onOpen = vi.fn();
+    const allow = vi.fn(() => false);
+    const swipe = scope.run(() => useDrawerSwipePhysics(ref(host), {
+      isOpen: false, canOpenFromContent: allow, getDrawerWidth: () => 280, onOpen, onClose: vi.fn(),
+    }))!;
+    const drag = (x: number, dx: number, dy = 0) => {
+      fireTouch(tile, 'touchstart', [{ x, y: 100 }]);
+      return fireTouch(tile, 'touchmove', [{ x: x + dx, y: 100 + dy }]);
+    };
+    expect(drag(100, 145).defaultPrevented).toBe(false);
+    fireTouch(tile, 'touchend', []);
+    allow.mockReturnValue(true);
+    expect(drag(100, 8, 60).defaultPrevented).toBe(false);
+    fireTouch(tile, 'touchend', []);
+    expect(drag(220, -90).defaultPrevented).toBe(false);
+    // Returning the finger to the right while closing the chat gesture cannot start a second drawer.
+    expect(fireTouch(tile, 'touchmove', [{ x: 380, y: 100 }]).defaultPrevented).toBe(false);
+    fireTouch(tile, 'touchend', []);
+    expect(drag(window.innerWidth - 20, 16).defaultPrevented).toBe(false);
+    fireTouch(tile, 'touchend', []);
+    expect(onOpen).not.toHaveBeenCalled();
+
+    expect(drag(100, 140, 5).defaultPrevented).toBe(true);
+    expect(swipe.dragTranslateX.value).toBe(-140);
+    fireTouch(tile, 'touchend', []);
+    expect(onOpen).toHaveBeenCalledOnce();
+    scope.stop();
+  });
+
+  it('leaves horizontal scrollers, scrubbers and pinch gestures in charge inside content', () => {
+    const host = document.createElement('div');
+    const rail = document.createElement('div');
+    const tile = document.createElement('span');
+    document.body.append(host);
+    host.append(rail);
+    rail.append(tile);
+    Object.defineProperties(rail, { scrollWidth: { value: 420 }, clientWidth: { value: 200 } });
+    rail.style.overflowX = 'auto';
+    const scope = effectScope();
+    const onOpen = vi.fn();
+    scope.run(() => useDrawerSwipePhysics(ref(host), {
+      isOpen: false, canOpenFromContent: () => true, onOpen, onClose: vi.fn(),
+    }));
+    function swipe(pinch = false) {
+      fireTouch(tile, 'touchstart', [{ x: 95, y: 100 }]);
+      if (pinch) fireTouch(tile, 'touchstart', [{ x: 95, y: 100 }, { x: 60, y: 150 }]);
+      const result = fireTouch(tile, 'touchmove', [{ x: 255, y: 101 }]);
+      fireTouch(tile, 'touchend', []);
+      return result.defaultPrevented;
+    }
+    expect(swipe()).toBe(false);
+    rail.style.overflowX = 'hidden';
+    expect(getComputedStyle(rail).overflowX).toBe('hidden');
+    rail.dataset.testid = 'scrubber';
+    expect(swipe()).toBe(false);
+    delete rail.dataset.testid;
+    expect(swipe(true)).toBe(false);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(swipe()).toBe(true);
+    expect(onOpen).toHaveBeenCalledOnce();
+    scope.stop();
+    host.remove();
+  });
+
   it('tracks 1:1 swipe-left-to-close and snaps open or closed based on velocity / 40% threshold', () => {
     vi.useFakeTimers();
     const el = document.createElement('div');

@@ -54,6 +54,7 @@ import { confirmDialog, promptDialog } from '../../composables/appDialog';
 import { hasDataTransferFiles } from '../../composables/useDriveDropzone';
 import { useExplorerGroupDnd } from '../../composables/useExplorerGroupDnd';
 import { useExplorerLayoutPrefs } from '../../composables/useExplorerLayoutPrefs';
+import { useTelegramOptional } from '../../telegram/context';
 import { useI18n } from '../../composables/useI18n';
 import { useSpaces } from '../../composables/useSpaces';
 import SpaceOwnerMark from '../SpaceOwnerMark.vue';
@@ -134,6 +135,7 @@ const emit = defineEmits<{
   (e: 'album-sources-changed', albumId: string): void;
 }>();
 
+const tg = useTelegramOptional();
 const { t, locale } = useI18n();
 const homeFolderLabel = computed(() => {
   const translated = (t as (key: string) => string)('explorerHomeFolder');
@@ -1563,7 +1565,7 @@ function onSelectFolder(folderId: string): void {
 }
 
 const isLibrarySectionActive = (sec: GallerySection): boolean =>
-  !effectiveActiveAlbumId.value && !props.activeFolderId && !props.activeYandexPath && props.activeSection === sec;
+  !tg?.active && !effectiveActiveAlbumId.value && !props.activeFolderId && !props.activeYandexPath && props.activeSection === sec;
 
 const rowIndent = (depth: number): CSSProperties => ({
   '--gs-depth': Math.max(0, depth),
@@ -1907,7 +1909,7 @@ onBeforeUnmount(() => {
         role="listitem"
         class="gs-row-wrap"
         :class="{
-          active: effectiveActiveAlbumId === alb.id,
+          active: !tg?.active && effectiveActiveAlbumId === alb.id,
           'drag-over': isDropActive('album', alb.id),
           'drop-over': isDropActive('album', alb.id),
         }"
@@ -2034,8 +2036,8 @@ onBeforeUnmount(() => {
           :aria-expanded="homeHasChildren ? openGroups.has('home') : undefined"
           class="gs-row-wrap gs-tree-row"
           :class="{
-            active: isHomeRootActive,
-            'is-highlighted': isHomeRootHighlighted,
+            active: !tg?.active && isHomeRootActive,
+            'is-highlighted': !tg?.active && isHomeRootHighlighted,
             'drag-over': isDropActive('folder', 'root'),
             'drop-over': isDropActive('folder', 'root'),
           }"
@@ -2078,8 +2080,8 @@ onBeforeUnmount(() => {
           :aria-expanded="row.hasChildren ? row.expanded : undefined"
           class="gs-row-wrap gs-tree-row"
           :class="{
-            active: isFolderRowActive(row.folder.id),
-            'is-highlighted': isFolderRowHighlighted(row.folder.id),
+            active: !tg?.active && isFolderRowActive(row.folder.id),
+            'is-highlighted': !tg?.active && isFolderRowHighlighted(row.folder.id),
             'drag-over': isDropActive('folder', row.folder.id),
             'drop-over': isDropActive('folder', row.folder.id),
           }"
@@ -2152,8 +2154,8 @@ onBeforeUnmount(() => {
           role="treeitem"
           class="gs-row gs-tree-row gs-file-row"
           :class="{
-            active: highlightedFileId === row.item.id,
-            'is-highlighted': highlightedFileId === row.item.id,
+            active: !tg?.active && highlightedFileId === row.item.id,
+            'is-highlighted': !tg?.active && highlightedFileId === row.item.id,
           }"
           :style="rowIndent(row.depth)"
           :data-gallery-tree-file="row.item.id"
@@ -2209,8 +2211,8 @@ onBeforeUnmount(() => {
             :aria-expanded="yandexRootExpandable ? yandexRootExpanded : undefined"
             class="gs-row-wrap gs-tree-row"
             :class="{
-              active: isYandexRowActive('/'),
-              'is-highlighted': isYandexRowHighlighted('/'),
+              active: !tg?.active && isYandexRowActive('/'),
+              'is-highlighted': !tg?.active && isYandexRowHighlighted('/'),
               'drag-over': isDropActive('yandex', '/'),
               'drop-over': isDropActive('yandex', '/'),
             }"
@@ -2270,8 +2272,8 @@ onBeforeUnmount(() => {
               :aria-expanded="yrow.hasChildren ? yrow.expanded : undefined"
               class="gs-row-wrap gs-tree-row"
               :class="{
-                active: isYandexRowActive(yrow.path),
-                'is-highlighted': isYandexRowHighlighted(yrow.path),
+                active: !tg?.active && isYandexRowActive(yrow.path),
+                'is-highlighted': !tg?.active && isYandexRowHighlighted(yrow.path),
                 'drag-over': isDropActive('yandex', yrow.path),
                 'drop-over': isDropActive('yandex', yrow.path),
               }"
@@ -2342,8 +2344,8 @@ onBeforeUnmount(() => {
               role="treeitem"
               class="gs-row gs-tree-row gs-file-row"
               :class="{
-                active: highlightedYandexFilePath === normalizeYandexPath(yrow.path),
-                'is-highlighted': highlightedYandexFilePath === normalizeYandexPath(yrow.path),
+                active: !tg?.active && highlightedYandexFilePath === normalizeYandexPath(yrow.path),
+                'is-highlighted': !tg?.active && highlightedYandexFilePath === normalizeYandexPath(yrow.path),
               }"
               :style="rowIndent(yrow.depth)"
               :data-gallery-yandex-file="yrow.path"
@@ -2363,7 +2365,31 @@ onBeforeUnmount(() => {
           </template>
         </template>
 
+        <template v-if="tg?.canConnect">
+          <div key="telegram-root" role="treeitem" class="gs-row-wrap gs-tree-row"
+            :class="{active:tg.active && tg.chat === null}" :style="rowIndent(1)"
+            :aria-expanded="tg.chosen.length ? tg.tree : undefined" data-gallery-cloud="telegram">
+            <button v-if="tg.chosen.length" type="button" class="gs-caret-btn" :class="{'sidebar-motion-arrow':sidebarMotion}"
+              :aria-expanded="tg.tree" :aria-label="tg.tree?t('collapseSubfolders'):t('expandSubfolders')" @click.stop="tg.tree=!tg.tree">
+              <ChevronDown v-if="!sidebarMotion && tg.tree" :size="13"/><ChevronRight v-else :size="13"/>
+            </button>
+            <span v-else class="gs-caret-spacer" aria-hidden="true"></span>
+            <button type="button" class="gs-row gs-row-main" @click="tg.openSource('media')">
+              <span class="gs-icon"><Send :size="15"/></span><span class="gs-name">{{ t('explorerTelegram') }}</span>
+            </button>
+          </div>
+          <template v-if="tg.tree">
+            <div v-for="chat in tg.chosen" :key="'telegram:'+chat.id" role="treeitem" class="gs-row-wrap gs-tree-row"
+              :class="{active:tg.active && tg.chat===chat.id}" :style="rowIndent(2)">
+              <span class="gs-caret-spacer" aria-hidden="true"></span>
+              <button type="button" class="gs-row gs-row-main" @click="tg.openSource('media',chat.id)">
+                <span class="gs-icon"><Send :size="15"/></span><span class="gs-name">{{chat.title}}</span>
+              </button>
+            </div>
+          </template>
+        </template>
         <div
+          v-else
           role="treeitem"
           aria-disabled="true"
           class="gs-row-wrap gs-tree-row gs-row-disabled"

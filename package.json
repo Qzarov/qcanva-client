@@ -53,6 +53,7 @@
     "lowlight": "3.3.0",
     "marked": "^16.4.1",
     "perfect-freehand": "^1.2.3",
+    "qrcode.vue": "3.6.0",
     "socket.io-client": "^4.8.3",
     "thumbhash": "^0.1.1",
     "vue": "^3.5.22",
