@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isPublicSectionEnabled, SHOW_PUBLIC_SECTION } from './publicSectionFlag';
 import {
   buildAlbumPath,
+  resolveSourceFromSegments,
   buildCloudPath,
   buildDirectShareResourceUrl,
   buildExplorerPath,
@@ -112,6 +113,22 @@ describe('resourceUrls hierarchical explorer URLs (T-051)', () => {
     expect(buildFilesMarkdownPath(['folder1', 'folder2'], 'file1')).toBe('/files/folder1/folder2/file1.md');
     expect(buildCloudPath('yandex', 'disk:/Заметки')).toBe('/clouds/yandex/%D0%97%D0%B0%D0%BC%D0%B5%D1%82%D0%BA%D0%B8');
     expect(buildAlbumPath('alb-1', albums, ['Day1'])).toBe('/spaces/Trip~alb1/Day1');
+  });
+
+  it('names a Yandex folder of a Space in its address and finds it back, renamed or not', () => {
+    const sources = [{ id: '3f2a1b00-0000-4000-8000-000000000001', title: 'Лето / море' }, { id: '9c9c9c00-0000-4000-8000-000000000002', title: '' }];
+    const ctx = { albums, sourcesOf: () => sources };
+    const at = (yandexSourceId: string, yandexSubpath: string) => (
+      buildExplorerPath({ kind: 'space', spaceId: 'alb-3', yandexSourceId, yandexSubpath }, ctx));
+    expect(decodeURIComponent(at(sources[0]!.id, ''))).toBe('/spaces/Family/Лето   море~3f2a1b');
+    expect(decodeURIComponent(at(sources[1]!.id, 'a/b'))).toBe('/spaces/Family/Yandex Disk~9c9c9c/a/b');
+    for (const [id, subpath] of [[sources[0]!.id, ''], [sources[0]!.id, 'День 1 /Фото~2026/100%'], [sources[1]!.id, 'a']] as const) {
+      const { segments } = parseExplorerPath(at(id, subpath))!;
+      expect(resolveSourceFromSegments(segments, sources)).toEqual({ yandexSourceId: id, yandexSubpath: subpath });
+    }
+    expect(resolveSourceFromSegments(['Старое имя~3f2a1b', 'x'], sources)).toEqual({ yandexSourceId: sources[0]!.id, yandexSubpath: 'x' });
+    expect(resolveSourceFromSegments(['folder1'], sources)).toBeNull();
+    expect(resolveSourceFromSegments([], sources)).toBeNull();
   });
 
   it('parses all hierarchical explorer namespaces including nested folders and markdown files', () => {

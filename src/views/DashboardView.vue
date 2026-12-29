@@ -1549,6 +1549,7 @@ import {
   rememberHierarchicalDoc,
   resolveAlbumIdFromKey,
   resolveFolderIdFromSegments,
+  resolveSourceFromSegments,
 } from '../navigation/resourceUrls';
 import {
   explorerActions,
@@ -1684,6 +1685,7 @@ import { createUploadWakeLock, runUploadQueue, type UploadJob } from '../dashboa
 import { nativeUploadAvailable } from '../api/native-upload';
 import { adminApi, type PublicResourceType } from '../api/admin';
 import { spacesApi, type SpaceDetails, type SpaceFeedItem, type SpaceMembershipsResponse } from '../api/spaces';
+import { spaceSourcesOf } from '../dashboard/space-sources';
 import {
   partitionDeletableSpaceItems,
   partitionMovableSpaceItems,
@@ -7736,7 +7738,7 @@ export default defineComponent({
     const explorerPathOf = (section: DashboardSection): string => (
       section.kind === 'gallery'
         ? buildMediaPath(galleryAlbumId.value, allSpaces.value)
-        : buildExplorerPath(section, { folders: allResourceFolders.value, albums: allSpaces.value })
+        : buildExplorerPath(section, { folders: allResourceFolders.value, albums: allSpaces.value, sourcesOf: spaceSourcesOf })
     );
 
     // Opening or leaving a Space of «Медиа» changes the address, so Back and reload return to it.
@@ -7870,12 +7872,16 @@ export default defineComponent({
                 // A folder that is not in the user's own list is addressed by its id.
                 ?? (parsed.segments.length === 1 && HUB_ID.test(parsed.segments[0]!) ? parsed.segments[0]! : null)
               : null;
-            // The Spaces come before the folders: the Space opens at once, its folder when the list is here.
-            if (parsed.segments.length && !subFolderId && !foldersLoaded) pendingHierarchicalPath = normalized;
+            const sources = subFolderId ? undefined : spaceSourcesOf(matchedAlbumId);
+            const yandexFolder = sources ? resolveSourceFromSegments(parsed.segments, sources) : null;
+            // The Spaces come before the folders, and the Yandex folders of a Space with the Space itself:
+            // the Space opens at once, its folder when the list is here.
+            if (parsed.segments.length && !subFolderId && !yandexFolder && (!foldersLoaded || !sources)) pendingHierarchicalPath = normalized;
             activeSection.value = {
               kind: 'space',
               spaceId: matchedAlbumId,
               ...(subFolderId ? { folderId: subFolderId } : {}),
+              ...yandexFolder,
             };
             return 'applied';
           }
@@ -11942,7 +11948,7 @@ export default defineComponent({
       { flush: 'sync' },
     );
     watch(
-      () => [allResourceFolders.value.length, allSpaces.value.length] as const,
+      () => [allResourceFolders.value.length, allSpaces.value.length, spaceId.value ? spaceSourcesOf(spaceId.value) : null] as const,
       () => {
         const waiting = takePendingPath();
         if (waiting) void applyHierarchicalRoute(waiting);
