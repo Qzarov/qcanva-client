@@ -554,4 +554,201 @@ describe('SharedView markdown preview (B-072)', () => {
     expect(w.find('.sv-single-meta a[download]').exists()).toBe(true);
     expect(openSpy).not.toHaveBeenCalled();
   });
+
+  it('resolves relative Markdown and Obsidian images via /s/:token/relative-asset inside Q Disk and Yandex shared folders (T-048 7A)', async () => {
+    getPublicMock.mockResolvedValue({
+      locked: null,
+      token: 'share-md-1',
+      targetType: 'folder',
+      targetId: 'fld-1',
+      title: 'Notes',
+      role: 'viewer',
+      viewHint: 'files',
+      expiresAt: null,
+      authRequired: false,
+      downloadUrl: '/api/s/share-md-1/download',
+      items: [
+        {
+          id: 'md-qdisk',
+          origin: 'qspace',
+          kind: 'file',
+          name: 'qdisk.md',
+          mime: 'text/markdown',
+          size: 256,
+        },
+        {
+          id: 'yd-opaque',
+          origin: 'yandex',
+          kind: 'file',
+          name: 'yandex.md',
+          subPath: 'sub/yandex.md',
+          mime: 'text/markdown',
+          size: 256,
+        },
+      ],
+    });
+
+    const mdBody = [
+      '# Shared Note',
+      '',
+      '![Фото](attachments/фото.jpg)',
+      '',
+      '![[diagram.png|640]]',
+      '',
+      '![](../secret.png)',
+      '',
+      '![](attachments/xss.svg)',
+    ].join('\n');
+
+    fetchSpy.mockImplementation(async () =>
+      new Response(mdBody, {
+        status: 200,
+        headers: { 'Content-Type': 'text/markdown; charset=utf-8' },
+      }),
+    );
+
+    const w = mountSharedView();
+    await flushPromises();
+    await settle();
+    const rows = w.findAll('[data-testid="shared-file-row"]');
+
+    // Q Disk .md -> fromFileId
+    await rows[0]!.find('button.sv-row-main').trigger('click');
+    await flushPromises();
+    const qImgs = w.find('[data-testid="shared-markdown-content"]').findAll('img');
+    expect(qImgs).toHaveLength(4);
+    expect(qImgs[0]!.attributes('src')).toBe(
+      'http://localhost:3001/api/s/share-md-1/relative-asset?path=attachments%2F%D1%84%D0%BE%D1%82%D0%BE.jpg&fromFileId=md-qdisk',
+    );
+    expect(qImgs[1]!.attributes('src')).toBe(
+      'http://localhost:3001/api/s/share-md-1/relative-asset?path=diagram.png&fromFileId=md-qdisk',
+    );
+    expect(qImgs[1]!.attributes('width')).toBe('640');
+    expect(qImgs[2]!.attributes('src')).toBeUndefined();
+    expect(qImgs[3]!.attributes('src')).toBeUndefined();
+
+    // Close and open Yandex .md -> fromPath
+    await w.find('[data-testid="shared-lightbox-close"]').trigger('click');
+    await flushPromises();
+    await rows[1]!.find('button.sv-row-main').trigger('click');
+    await flushPromises();
+    const yImgs = w.find('[data-testid="shared-markdown-content"]').findAll('img');
+    expect(yImgs[0]!.attributes('src')).toBe(
+      'http://localhost:3001/api/s/share-md-1/relative-asset?path=attachments%2F%D1%84%D0%BE%D1%82%D0%BE.jpg&fromPath=sub%2Fyandex.md',
+    );
+    expect(yImgs[1]!.attributes('src')).toBe(
+      'http://localhost:3001/api/s/share-md-1/relative-asset?path=diagram.png&fromPath=sub%2Fyandex.md',
+    );
+  });
+
+  it('prefers sourceId + itemId (and preserves sourceId with fromPath) for Space Yandex .md items even when path/subPath is also present', async () => {
+    getPublicMock.mockResolvedValue({
+      locked: null,
+      token: 'share-space-1',
+      targetType: 'space',
+      targetId: 'sp-1',
+      title: 'Shared Space',
+      role: 'viewer',
+      viewHint: 'files',
+      expiresAt: null,
+      authRequired: false,
+      downloadUrl: '/api/s/share-space-1/download',
+      items: [
+        {
+          id: 'src-uuid-1:item-opaque-1',
+          origin: 'yandex',
+          kind: 'file',
+          name: 'note-with-both.md',
+          path: 'sub/note-with-both.md',
+          subPath: 'sub/note-with-both.md',
+          downloadUrl: '/api/s/share-space-1/yandex/download?sourceId=src-uuid-1&itemId=item-opaque-1',
+          mime: 'text/markdown',
+          size: 128,
+        },
+        {
+          id: 'src-uuid-2:only-path',
+          origin: 'yandex',
+          kind: 'file',
+          name: 'note-with-source-path.md',
+          subPath: 'docs/note-with-source-path.md',
+          downloadUrl: '/api/s/share-space-1/yandex/download?sourceId=src-uuid-2',
+          mime: 'text/markdown',
+          size: 128,
+        },
+      ],
+    });
+    mockRoute.params.token = 'share-space-1';
+
+    fetchSpy.mockImplementation(async () =>
+      new Response('![](attachments/pic.png)\n\n![[shot.webp]]', {
+        status: 200,
+        headers: { 'Content-Type': 'text/markdown; charset=utf-8' },
+      }),
+    );
+
+    const w = mountSharedView();
+    await flushPromises();
+    await settle();
+    const rows = w.findAll('[data-testid="shared-file-row"]');
+
+    // Item with sourceId + itemId AND subPath/path -> must pass sourceId & itemId (not bare fromPath)
+    await rows[0]!.find('button.sv-row-main').trigger('click');
+    await flushPromises();
+    const imgs1 = w.find('[data-testid="shared-markdown-content"]').findAll('img');
+    expect(imgs1[0]!.attributes('src')).toBe(
+      'http://localhost:3001/api/s/share-space-1/relative-asset?path=attachments%2Fpic.png&sourceId=src-uuid-1&itemId=item-opaque-1',
+    );
+    expect(imgs1[1]!.attributes('src')).toBe(
+      'http://localhost:3001/api/s/share-space-1/relative-asset?path=shot.webp&sourceId=src-uuid-1&itemId=item-opaque-1',
+    );
+
+    // Item with sourceId + subPath (no itemId) -> must pass sourceId + fromPath
+    await w.find('[data-testid="shared-lightbox-close"]').trigger('click');
+    await flushPromises();
+    await rows[1]!.find('button.sv-row-main').trigger('click');
+    await flushPromises();
+    const imgs2 = w.find('[data-testid="shared-markdown-content"]').findAll('img');
+    expect(imgs2[0]!.attributes('src')).toBe(
+      'http://localhost:3001/api/s/share-space-1/relative-asset?path=attachments%2Fpic.png&fromPath=docs%2Fnote-with-source-path.md&sourceId=src-uuid-2',
+    );
+  });
+
+  it('strips relative image src on single-file .md shares (no folder access)', async () => {
+    getPublicMock.mockResolvedValue({
+      locked: null,
+      token: 'share-md-1',
+      targetType: 'file',
+      targetId: 'md-single',
+      title: 'single.md',
+      role: 'viewer',
+      viewHint: 'files',
+      expiresAt: null,
+      authRequired: false,
+      downloadUrl: '/api/s/share-md-1/download',
+      file: {
+        id: 'md-single',
+        kind: 'file',
+        name: 'single.md',
+        mime: 'text/markdown',
+        size: 128,
+      },
+    });
+
+    fetchSpy.mockResolvedValueOnce(
+      new Response('![](attachments/pic.png)\n\n![[other.jpg]]\n\n![](https://cdn.example/ext.png)', {
+        status: 200,
+        headers: { 'Content-Type': 'text/markdown; charset=utf-8' },
+      }),
+    );
+
+    const w = mountSharedView();
+    await flushPromises();
+    await settle();
+
+    const imgs = w.find('[data-testid="shared-single-markdown"]').findAll('img');
+    expect(imgs).toHaveLength(3);
+    expect(imgs[0]!.attributes('src')).toBeUndefined();
+    expect(imgs[1]!.attributes('src')).toBeUndefined();
+    expect(imgs[2]!.attributes('src')).toBe('https://cdn.example/ext.png');
+  });
 });

@@ -4,6 +4,14 @@ import {
   isCanvasImageUrl,
   resolveResourceImageUrl,
   isResourceImageUrl,
+  isDocumentAttachmentUrl,
+  normalizeSafeRelativeImagePath,
+  isSafeRelativeImagePath,
+  encodeMarkdownImagePath,
+  parseObsidianImageEmbed,
+  isValidRawEmbed,
+  formatClipboardImageFileName,
+  resolveDocumentImageUrl,
   mapHtmlImageUrls,
   unmapResourceImageUrl,
   unmapHtmlImageUrls,
@@ -213,6 +221,141 @@ describe('imageUrls helper', () => {
       const unmapped = unmapHtmlImageUrls(tokenizedHtml);
       expect(unmapped).toContain(`src="http://localhost:3001/api/canvas/files/images/${uuid}.png"`);
       expect(unmapped).toContain('src="https://external.com/cat.png"');
+    });
+  });
+
+  describe('T-048 relative Markdown attachments and Obsidian embeds', () => {
+    it('normalizes and allows safe relative raster image paths (including Cyrillic, spaces, ./, NFC)', () => {
+      expect(normalizeSafeRelativeImagePath('attachments/photo.jpg')).toBe('attachments/photo.jpg');
+      expect(normalizeSafeRelativeImagePath('./attachments/фото.PNG')).toBe('attachments/фото.PNG');
+      expect(normalizeSafeRelativeImagePath('attachments/%D1%84%D0%BE%D1%82%D0%BE%20(1).webp')).toBe('attachments/фото (1).webp');
+      expect(normalizeSafeRelativeImagePath('img/sub/pic.avif')).toBe('img/sub/pic.avif');
+      expect(normalizeSafeRelativeImagePath('diagram.bmp')).toBe('diagram.bmp');
+      expect(normalizeSafeRelativeImagePath('a/b/c/d/e/f/g/h.gif')).toBe('a/b/c/d/e/f/g/h.gif');
+      // NFD Cyrillic (и + combining breve) normalizes to NFC (й)
+      const nfd = 'attachments/фа\u0438\u0306л.png';
+      expect(normalizeSafeRelativeImagePath(nfd)).toBe('attachments/файл.png');
+      expect(isSafeRelativeImagePath('attachments/photo.jpg')).toBe(true);
+      expect(isSafeRelativeImagePath(`/api/canvas/files/images/${uuid}.png`)).toBe(false);
+    });
+
+    it('rejects path traversal, double encoding, backslashes, schemes, SVG XSS, and excessive depth/length', () => {
+      const unsafe = [
+        '',
+        '   ',
+        '../secret.png',
+        'attachments/../secret.png',
+        'attachments/%2e%2e/secret.png',
+        'attachments/%252e%252e/secret.png',
+        'attachments/%2f/secret.png',
+        'attachments/sub%2fphoto.png',
+        'attachments/a%2ejpg',
+        'attachments/%00photo.png',
+        'attachments/a?b/photo.png',
+        'attachments/photo.png?v=1',
+        'attachments/a#b/photo.png',
+        'attachments/photo.png#top',
+        'attachments/%5csecret.png',
+        'attachments\\secret.png',
+        '././attachments/a.png',
+        'attachments/./a.png',
+        'attachments//a.png',
+        'attachments/a.png/',
+        '/attachments/a.png',
+        '//evil.tld/a.png',
+        'http://example.com/a.png',
+        'https://example.com/a.png',
+        'javascript:alert(1).png',
+        'data:image/png;base64,AAAA',
+        'file:///etc/passwd.png',
+        'disk:/attachments/a.png',
+        'C:/attachments/a.png',
+        'attachments/xss.svg',
+        'attachments/page.html',
+        'attachments/.png',
+        'attachments/a.png\0.jpg',
+        'attachments/a\n.png',
+        'a/b/c/d/e/f/g/h/i.png', // 9 segments > 8
+        `attachments/${'a'.repeat(1020)}.png`,
+      ];
+      for (const candidate of unsafe) {
+        expect(normalizeSafeRelativeImagePath(candidate), `should reject: ${JSON.stringify(candidate)}`).toBeNull();
+        expect(isSafeRelativeImagePath(candidate), `isSafeRelativeImagePath(${JSON.stringify(candidate)})`).toBe(false);
+      }
+    });
+
+    it('encodes only spaces and Markdown-sensitive delimiters while keeping Cyrillic readable and idempotent', () => {
+      expect(encodeMarkdownImagePath('attachments/фото.jpg')).toBe('attachments/фото.jpg');
+      expect(encodeMarkdownImagePath('attachments/Схема сети (1).png')).toBe('attachments/Схема%20сети%20%281%29.png');
+      expect(encodeMarkdownImagePath('attachments/Схема%20сети%20%281%29.png')).toBe('attachments/Схема%20сети%20%281%29.png');
+    });
+
+    it('formats generic clipboard screenshot names as image-YYYYMMDD-HHmmss.<ext> and preserves real names', () => {
+      const fixed = new Date(2026, 11, 30, 1, 2, 3);
+      expect(formatClipboardImageFileName({ name: 'image.png', type: 'image/png' }, fixed)).toBe('image-20261230-010203.png');
+      expect(formatClipboardImageFileName({ name: 'blob', type: 'image/jpeg' }, fixed)).toBe('image-20261230-010203.jpg');
+      expect(formatClipboardImageFileName({ name: '', type: 'image/webp' }, fixed)).toBe('image-20261230-010203.webp');
+      expect(formatClipboardImageFileName({ name: 'Схема сети.png', type: 'image/png' }, fixed)).toBe('Схема сети.png');
+      expect(formatClipboardImageFileName({ name: 'image-20260101-101010.png', type: 'image/png' }, fixed)).toBe('image-20260101-101010.png');
+    });
+
+    it('parses Obsidian image embeds and ignores non-image or unsafe embeds', () => {
+      expect(parseObsidianImageEmbed('![[photo.jpg]]')).toEqual({
+        raw: '![[photo.jpg]]',
+        normalizedPath: 'photo.jpg',
+        src: 'photo.jpg',
+        alt: '',
+        width: null,
+        height: null,
+      });
+      expect(parseObsidianImageEmbed('![[attachments/моё фото.png|640]]')).toEqual({
+        raw: '![[attachments/моё фото.png|640]]',
+        normalizedPath: 'attachments/моё фото.png',
+        src: 'attachments/моё%20фото.png',
+        alt: '',
+        width: 640,
+        height: null,
+      });
+      expect(parseObsidianImageEmbed('![[photo.png|300x200]]')).toMatchObject({ alt: '', width: 300, height: 200 });
+      expect(parseObsidianImageEmbed('![[photo.png|Моя подпись]]')).toMatchObject({ alt: 'Моя подпись', width: null, height: null });
+      expect(parseObsidianImageEmbed('![[photo.png|Схема|480]]')).toMatchObject({ alt: 'Схема', width: 480, height: null });
+
+      expect(parseObsidianImageEmbed('![[Другая заметка]]')).toBeNull();
+      expect(parseObsidianImageEmbed('![[Заметка#Заголовок]]')).toBeNull();
+      expect(parseObsidianImageEmbed('![[doc.pdf]]')).toBeNull();
+      expect(parseObsidianImageEmbed('![[../secret.png]]')).toBeNull();
+      expect(parseObsidianImageEmbed('![[xss.svg]]')).toBeNull();
+      expect(parseObsidianImageEmbed('![[https://evil.tld/a.png]]')).toBeNull();
+      expect(isValidRawEmbed('![[photo.png|640]]')).toBe(true);
+      expect(isValidRawEmbed('![[../secret.png]]')).toBe(false);
+    });
+
+    it('resolves document images across relative attachments, legacy S3, snapshotId, and external URLs', () => {
+      const rel = resolveDocumentImageUrl('attachments/фото.jpg', 'doc-1', 'tok-1', { apiBase: 'http://localhost:3001/api' });
+      expect(rel).toBe('http://localhost:3001/api/text-documents/doc-1/attachment?path=attachments%2F%D1%84%D0%BE%D1%82%D0%BE.jpg&t=tok-1');
+      expect(isDocumentAttachmentUrl(rel)).toBe(true);
+
+      // Percent-encoded input must not double-encode
+      const encodedRel = resolveDocumentImageUrl('attachments/%D1%84%D0%BE%D1%82%D0%BE.jpg', 'doc-1', 'tok-1', {
+        apiBase: 'http://localhost:3001/api',
+        snapshotId: 'snap-42',
+      });
+      expect(encodedRel).toBe('http://localhost:3001/api/text-documents/doc-1/attachment?path=attachments%2F%D1%84%D0%BE%D1%82%D0%BE.jpg&t=tok-1&snapshotId=snap-42');
+
+      // Re-tokenizes an already-tokenized attachment URL
+      expect(resolveDocumentImageUrl(rel, 'doc-1', 'tok-2', { apiBase: 'http://localhost:3001/api' }))
+        .toBe('http://localhost:3001/api/text-documents/doc-1/attachment?path=attachments%2F%D1%84%D0%BE%D1%82%D0%BE.jpg&t=tok-2');
+
+      // Missing token or docId returns empty string for relative paths so SPA does not 404
+      expect(resolveDocumentImageUrl('attachments/photo.jpg', 'doc-1', '')).toBe('');
+      expect(resolveDocumentImageUrl('attachments/photo.jpg', '', 'tok-1')).toBe('');
+
+      // Legacy S3 URL still routes to /images/<uuid>.<ext>
+      expect(resolveDocumentImageUrl(`/api/canvas/files/images/${uuid}.png`, 'doc-1', 'tok-1', { apiBase: 'http://localhost:3001/api' }))
+        .toBe(`http://localhost:3001/api/text-documents/doc-1/images/${uuid}.png?t=tok-1`);
+
+      // External URL unchanged
+      expect(resolveDocumentImageUrl('https://cdn.example/a.png', 'doc-1', 'tok-1')).toBe('https://cdn.example/a.png');
     });
   });
 });
