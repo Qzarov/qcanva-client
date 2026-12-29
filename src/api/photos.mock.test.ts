@@ -274,4 +274,18 @@ describe('photos mock', () => {
     expect(url1.startsWith('data:image/svg+xml')).toBe(true);
     expect(urlVideo.startsWith('data:image/svg+xml')).toBe(true);
   });
+
+  it('groups by owner: own first whatever the direction, the owner id is the group key', async () => {
+    const mock = createPhotosMock();
+    for (const desc of [true, false]) {
+      const p: FeedParams = { sort: [{ key: 'owner', desc }], levels: ['owner'], period: 'month', filter: 'all', shared: true };
+      const { groups } = await mock.summary(p);
+      expect(groups.map((g) => [g.key, g.owner?.me])).toEqual([['mock-me', true], ['owner-alex', false]]);
+      const theirs = await mock.items(p, 'owner-alex', null, null, 500);
+      expect(theirs.items.length).toBe(groups[1]!.count);
+      expect(theirs.items.every((it) => it.ownerName === 'Алексей')).toBe(true);
+    }
+    const two = await mock.summary({ sort: [], levels: ['date', 'owner'], period: 'year', filter: 'all', shared: true });
+    expect(two.groups[0]!.subs![0]!.owner).toMatchObject({ id: 'mock-me', me: true });
+  });
 });

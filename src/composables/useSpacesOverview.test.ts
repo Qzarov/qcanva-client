@@ -261,6 +261,9 @@ describe('other people\'s Spaces', () => {
   it('adds the Space with its owner, and gives an object already listed only the extra Space', () => {
     const merged = mergeForeign([], [mine], [entry]);
     expect(merged.spaces[0]).toMatchObject({ id: 'f1', isOwner: false, from: 'Аня', total: 300 });
+    // What its folders hold counts too, when the hub says so.
+    const inFolders = mergeForeign([], [], [{ ...entry, summary: { ...summary, itemCount: 0, totalCount: 3000 } }]);
+    expect(inFolders.spaces[0]).toMatchObject({ total: 3000 });
     expect(merged.items).toHaveLength(2);
     expect(isForeignItem(merged.items[0]!)).toBe(false);
     expect(merged.items[0]!.spaces).toEqual([{ id: 'f1', name: 'Дача' }]);
@@ -303,6 +306,14 @@ describe('other people\'s Spaces', () => {
     // Coming back asks only for what is not there.
     await useForeignSpaces().load();
     expect(get).toHaveBeenCalledTimes(10);
+    // A list that names the owner needs no details at all.
+    get.mockClear();
+    list.mockResolvedValue({ spaces: [{ ...summary, id: 'named', owner: { id: 'u2', name: 'Аня' } }] });
+    resetSpaces();
+    const named = useForeignSpaces();
+    await named.load();
+    expect(named.foreign.value.map((e) => [e.status, e.owner?.name])).toEqual([['ready', 'Аня']]);
+    expect(get).not.toHaveBeenCalled();
     list.mockRestore(); get.mockRestore(); feed.mockRestore();
     localStorage.removeItem('token');
   });
