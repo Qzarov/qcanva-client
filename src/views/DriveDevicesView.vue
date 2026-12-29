@@ -40,6 +40,7 @@ import {
   type TopFolderStatus,
 } from '../utils/deviceStatus';
 import { buildSafetyNotices } from '../utils/safetySummary';
+import { readYandexFolders, type YandexFolders } from '../storage-control/yandexFolders';
 
 const props = defineProps<{
   /** Inside Settings (the Devices section): no page header or scroll of its own. */
@@ -254,7 +255,9 @@ const notices = computed(() => {
     pendingSince: (id) => pendingSeen.get(id)?.since,
     // Known only on the computer itself; other devices and the web do not learn of it.
     held: heldHere.value,
-    belowRequired: safetyFolders.value ? safetyFolders.value.reduce((n, f) => n + (f.belowRequiredFiles ?? 0), 0) : null,
+    belowRequired: safetyFolders.value
+      ? safetyFolders.value.reduce((n, f) => n + (onYandex(f) ? 0 : f.belowRequiredFiles ?? 0), 0)
+      : null,
   });
 });
 
@@ -395,11 +398,14 @@ async function loadSafety() {
 const safetyFolders = ref<DriveSafetyFolderItem[] | null>(null);
 let safetyFoldersMissing = false;
 const hubFoldersExpanded = ref(false);
+const yandexFolders = ref<YandexFolders>(null);
 
 /** Top-level folders and root files status on the hub itself. 404 on older hubs hides the column. */
 async function loadSafetyFolders() {
   if (safetyFoldersMissing) return;
   try {
+    // Not awaited: the page does not wait for it, and until it answers every warning stays.
+    void readYandexFolders().then((ids) => { yandexFolders.value = ids; });
     const res = await driveApi.getSafetyFolders();
     safetyFolders.value = res.folders;
   } catch (err) {
@@ -452,8 +458,14 @@ const sortedHubFolders = computed(() => {
   return root ? [root, ...others] : others;
 });
 
+/** A folder connected to Yandex Disk: its files are stored there. False also when not known. */
+function onYandex(folder: DriveSafetyFolderItem): boolean {
+  return folder.folderId !== null && yandexFolders.value?.has(folder.folderId) === true;
+}
+
 function hubFolderStatusLabel(folder: DriveSafetyFolderItem): string {
   const status = hubFolderStatus(folder);
+  if (onYandex(folder) && (status === 'partial' || status === 'none')) return t('cupHubFolderYandex');
   switch (status) {
     case 'empty':
       return t('cupHubFolderEmpty');

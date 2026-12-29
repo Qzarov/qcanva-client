@@ -9,6 +9,8 @@ type Translate = (key: MessageKey) => string;
 export function placeStateLabel(place: Place | undefined, isHub: boolean, t: Translate): string {
   if (!place) return t('qcModeUnknown');
   if (isHub) {
+    if (place.yandex === 'only') return t('qcModeYandex');
+    if (place.yandex === 'mixed') return t('qcModeYandexMixed');
     if (place.state === 'stored') return t('qcModeStored');
     if (place.state === 'partial') return t('qcModePartial');
     return t('qcModeNo');

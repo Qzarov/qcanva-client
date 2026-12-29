@@ -1082,6 +1082,11 @@ export const driveApi = {
   },
 
   /** Per-folder and per-album verified replica distribution across hub and devices. Rejects 404 on older hubs. */
+  /** Folders connected to an outside storage (Yandex Disk): their files live there, not on Q Hub. */
+  listExternalMounts(): Promise<HubResponse<'/api/external-storage/mounts', 'get'>> {
+    return request<HubResponse<'/api/external-storage/mounts', 'get'>>('/external-storage/mounts');
+  },
+
   getStorageMap(): Promise<DriveStorageMap> {
     return request<DriveStorageMap>('/drive/storage-map');
   },

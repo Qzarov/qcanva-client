@@ -17,6 +17,8 @@ const props = withDefaults(defineProps<{
   preview: DriveHubRulePreview | null;
   /** Size of the folder, for the way back. */
   bytes: number;
+  /** See `StorageRow.yandex`. */
+  yandex?: 'inside' | 'holds';
 }>(), { drop: true });
 const emit = defineEmits<{ cancel: []; go: [] }>();
 
@@ -30,10 +32,13 @@ const offKey = computed(() => {
   if (!p || p.readyBytes > 0) return 'qcHubConfirmOff';
   return p.waitingFiles > 0 ? 'qcHubConfirmOffLater' : 'qcHubConfirmOffNothing';
 });
-const text = computed(() => (off.value
+const onYandex = computed(() => props.yandex === 'inside');
+const text = computed(() => (onYandex.value
+  ? t(off.value ? 'qcHubConfirmOffYandex' : 'qcHubConfirmKeepYandex').replace('{row}', () => props.folder)
+  : off.value
   ? t(offKey.value).replace('{row}', props.folder).replace('{size}', formatBytes(props.preview?.readyBytes ?? 0))
   : t('qcHubConfirmKeep').replace('{row}', props.folder).replace('{size}', formatBytes(props.bytes))));
-const waiting = computed(() => (off.value && props.drop && props.preview && props.preview.waitingFiles > 0
+const waiting = computed(() => (!onYandex.value && off.value && props.drop && props.preview && props.preview.waitingFiles > 0
   ? t('qcHubConfirmWaiting').replace('{n}', formatFiles(props.preview.waitingFiles, locale.value, t))
   : ''));
 
@@ -46,6 +51,7 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.va
       <h2 class="dlg-h">{{ title }}</h2>
       <p class="dlg-t" data-hub-confirm-text>{{ text }}</p>
       <p v-if="waiting" class="dlg-t" data-hub-confirm-waiting>{{ waiting }}</p>
+      <p v-if="off && yandex === 'holds'" class="dlg-t" data-hub-confirm-yandex>{{ t('qcHubYandexInside') }}</p>
       <p v-if="off && allowSingleCopy" class="dlg-w" role="alert" data-hub-confirm-warn>{{ t('qcHubSingleCopyWarn') }}</p>
       <div class="dlg-a">
         <button ref="cancelBtn" type="button" class="btn" data-hub-confirm-cancel @click="emit('cancel')">{{ t('qcConfirmCancel') }}</button>

@@ -27,6 +27,7 @@ import { localLink, type LocalLink } from '../desktop/localLink';
 import { useLocalNode } from '../desktop/useLocalNode';
 import { isLoggedOutDevice, syncStateKey } from '../utils/deviceStatus';
 import { HUB_PLACE_ID, buildMatrix, canRelease, hubFeatures, isCountingPlace, rowTarget, type HubFeatures, type StorageRow } from './model';
+import { readYandexFolders, type YandexFolders } from './yandexFolders';
 import { applyBodyToPolicy, applyTargetMode, effectiveTargetMode } from './policy';
 
 const DEVICES_POLL_MS = 10_000;
@@ -210,6 +211,8 @@ function createStorageControlRuntime() {
   const pendingModeByKey = new Map<string, PendingModeEntry>();
   const releasingCounts = new Map<string, number>();
 
+  const yandexRef = shallowRef<YandexFolders>(null);
+
   let prevRows: StorageRow[] = [];
 
   function syncErrorRef() {
@@ -319,6 +322,7 @@ function createStorageControlRuntime() {
       onlineOverrides: localOnlineOverride.value,
       now: nowRef.value,
       prevRows,
+      yandexFolderIds: yandexRef.value,
     });
     prevRows = next;
     return next;
@@ -354,6 +358,7 @@ function createStorageControlRuntime() {
     prevRows = [];
 
     devicesRef.value = [];
+    yandexRef.value = null;
     storageMapRef.value = null;
     safetyFoldersRef.value = null;
     policiesRef.value = {};
@@ -555,6 +560,7 @@ function createStorageControlRuntime() {
       failedPolicyIds: failed,
       releasingKeys: releasingKeysRef.value,
       now: Date.now(),
+      yandexFolderIds: yandexRef.value,
     });
   }
 
@@ -638,6 +644,7 @@ function createStorageControlRuntime() {
     const myEpoch = accountEpoch;
     lastSlowRefreshAt = Date.now();
     if (isInitial) loadingRef.value = true;
+    void readYandexFolders().then((ids) => { if (myEpoch === accountEpoch) yandexRef.value = ids; });
     try {
       await Promise.all([
         refreshDevicesAndPolicies(true, myEpoch),

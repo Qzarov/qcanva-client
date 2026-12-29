@@ -119,6 +119,7 @@ describe('the warning text when the split is not known', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('promises no upload', async () => {
+    vi.spyOn(driveApi, 'listExternalMounts').mockResolvedValue({ mounts: [] } as never);
     vi.spyOn(driveApi, 'getStorageMap').mockResolvedValue({ folders: [{ folderId: 'a', effectiveHubRule: { mode: 'device_only' }, devices: [{ nodeId: 'n1', onlyHereFiles: 5 }] }] } as never);
     vi.spyOn(driveApi, 'getSafety').mockRejectedValue(new Error('500'));
     useI18n().setLocale('ru');
@@ -191,5 +192,36 @@ describe('the held sentence names folders and files', () => {
     expect(heldOnlyHereText(list, t)).toBe('Служба не отправляет на сервер папку «A», файл «B»: эти файлы могут быть только на этом компьютере.');
     expect(heldNames(list, t, 'nom')).toBe('папка «A», файл «B»');
     setLocale('en');
+  });
+});
+
+describe('«only on this computer» and a connected Yandex Disk folder', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const row = (folderId: string, parentId: string | null, onlyHereFiles: number, mode: string | null) => ({
+    folderId, parentId, effectiveHubRule: mode ? { mode } : null, devices: [{ nodeId: 'n1', onlyHereFiles }],
+  });
+  const mapped = (folders: object[]) => vi.spyOn(driveApi, 'getStorageMap').mockResolvedValue({ folders } as never);
+  const yandex = () => vi.spyOn(driveApi, 'listExternalMounts')
+    .mockResolvedValue({ mounts: [{ provider: 'yandex', folderId: 'ya' }] } as never);
+
+  it('does not count its files, and does not ask about the rule for them', async () => {
+    yandex();
+    mapped([row('top', null, 6, null), row('ya', 'top', 4, 'device_only')]);
+    const summary = vi.spyOn(driveApi, 'getSafety');
+    expect(await readOnlyHere('n1')).toEqual({ files: 2, bytes: null, offHub: 0 });
+    expect(summary).not.toHaveBeenCalled();
+  });
+
+  it('is «nothing» when only its files are counted', async () => {
+    yandex();
+    mapped([row('ya', null, 4, 'device_only')]);
+    expect(await readOnlyHere('n1')).toBeNull();
+  });
+
+  it('counts everything while it is not known which folders are on Yandex', async () => {
+    vi.spyOn(driveApi, 'listExternalMounts').mockRejectedValue(new Error('x'));
+    mapped([row('ya', null, 4, null)]);
+    expect(await readOnlyHere('n1')).toEqual({ files: 4, bytes: null, offHub: 0 });
   });
 });

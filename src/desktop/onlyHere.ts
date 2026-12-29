@@ -1,5 +1,6 @@
 import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue';
 import { driveApi } from '../api/drive';
+import { readYandexFolders, yandexParts } from '../storage-control/yandexFolders';
 import { useI18n } from '../composables/useI18n';
 import { formatFiles, formatFilesAndSize } from '../utils/deviceStatus';
 import { heldOnlyHereText, type HeldFolder } from './heldFolders';
@@ -18,17 +19,22 @@ export const ONLY_HERE_TIMEOUT_MS = 10_000;
 const SPLIT_TIMEOUT_MS = 3_000;
 
 async function fromStorageMap(nodeId: string): Promise<OnlyHereResult> {
-  const map = await driveApi.getStorageMap();
+  const [map, yandexIds] = await Promise.all([driveApi.getStorageMap(), readYandexFolders()]);
   const rows = map.folders ?? [];
+  // Files of a Yandex Disk folder are stored there, not «only here».
+  const yandex = yandexParts(rows, yandexIds);
   // With hub rules the nested folders are rows too, and every row counts its whole subtree.
   let files = 0;
   for (const f of rows) {
     if (f.parentId) continue;
-    for (const d of f.devices ?? []) if (d.nodeId === nodeId) files += d.onlyHereFiles ?? 0;
+    let here = 0;
+    for (const d of f.devices ?? []) if (d.nodeId === nodeId) here += d.onlyHereFiles ?? 0;
+    const onYandex = f.folderId ? yandex.get(f.folderId)?.onlyHere.get(nodeId) ?? 0 : 0;
+    files += Math.max(0, here - onYandex);
   }
   // The map cannot tell the files that are never uploaded (the rule skips some kinds, and a cut map may lack
   // the rule's own row), and counts a hub copy its own way: with a rule in sight the summary is asked too.
-  const ruled = map.foldersTruncated || rows.some((f) => f.effectiveHubRule?.mode === 'device_only');
+  const ruled = map.foldersTruncated || rows.some((f) => f.effectiveHubRule?.mode === 'device_only' && !(f.folderId && yandex.get(f.folderId)?.inside));
   const offOnly = ruled ? await keptOffOnly(nodeId) : 0;
   // No answer is not «none»: with nothing counted by the map, nothing is known.
   if (offOnly === null) return files > 0 ? { files, bytes: null, offHub: null } : 'unknown';

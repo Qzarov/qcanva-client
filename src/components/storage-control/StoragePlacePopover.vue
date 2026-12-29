@@ -92,7 +92,7 @@ const options = computed<Option[]>(() => {
     const isAlbum = props.row.kind === 'album';
     if (check && check.ok === false && check.why === 'last_copy') {
       disabled = true;
-      hint = t('qcOptLast');
+      hint = t(cell.value?.onlyHereYandex ? 'qcOptLastYandex' : 'qcOptLast');
     } else if (isAlbum) {
       // The service does not remove album files at all: no word about freed space.
       hint = t(mode === 'on_demand' ? 'qcOptAlbumOnDemand' : 'qcOptHiddenHint');

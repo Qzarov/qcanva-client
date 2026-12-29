@@ -324,6 +324,7 @@ deviceButton: (placeId: string) =>
               <span v-if="hiddenDiffers(row)" class="part" data-nested-differs> · <i class="dot" aria-hidden="true" />{{ t('qcNestedDiffer') }}</span>
               <span v-if="row.unsafe === true" class="one" data-only-one> · {{ t('qcOnlyOne') }}</span>
               <span v-if="hubOff(row)" :class="{ one: hubWarn(row) }" data-hub-off-tag :data-inherited="hubRuleInherited(row) ? 'true' : undefined"> · {{ hubRuleInherited(row) ? t('qcHubOffInherited').replace('{folder}', parentName(row)) : t('qcHubOffTag') }}</span>
+              <span v-if="hubOff(row) && row.yandex === 'inside'" data-yandex-tag> · {{ t('qcYandexFilesTag') }}</span>
             </small>
           </span>
         </div>

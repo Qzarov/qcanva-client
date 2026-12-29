@@ -146,7 +146,7 @@ export function useStorageFlow() {
           subtitle: t('qcPopTitle').replace('{row}', row?.name ?? '').replace('{place}', place?.name ?? ''),
         });
       } else if ('refuse' in res) {
-        say(refusalText(res.refuse, t));
+        say(refusalText(res.refuse, t, row?.places[placeId]?.onlyHereYandex === true));
       } else {
         if (res.error.code === 'changed_elsewhere') void sc.refresh();
         say(modeErrorText(res.error, t));

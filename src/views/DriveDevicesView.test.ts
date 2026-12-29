@@ -31,6 +31,7 @@ vi.mock('../api/drive', async (importOriginal) => {
       getLostFiles: vi.fn(),
       trashLostFiles: vi.fn(),
       getSafetyFolders: vi.fn(),
+      listExternalMounts: vi.fn(async () => ({ mounts: [] })),
       getLogoutImpact: vi.fn(async () => ({ toZero: { files: 0, bytes: 0, sample: [] }, belowRequired: { files: 0, bytes: 0, sample: [] } })),
     },
   };
@@ -1527,6 +1528,22 @@ describe('DriveDevicesView.vue (Q Control, read-only)', () => {
       expect(rows[3]!.get('[data-hub-folder-status-label]').text()).toBe('Частично: 2 из 5');
       expect(rows[3]!.attributes('data-hub-folder-status')).toBe('partial');
       expect(rows[3]!.find('.st-partial').exists()).toBe(true);
+    });
+
+    it('a connected Yandex Disk folder is «on Yandex», not «not on the server», and is not below the required copies', async () => {
+      setLocale('ru');
+      vi.mocked(driveApi.listExternalMounts).mockResolvedValueOnce({ mounts: [{ provider: 'yandex', folderId: 'f-ya' }] } as never);
+      vi.mocked(driveApi.getSafetyFolders).mockResolvedValue({
+        folders: [{ folderId: 'f-ya', name: 'Ya', files: 4, bytes: 4000, onHubFiles: 0, onHubBytes: 0, belowRequiredFiles: 4 }],
+      });
+
+      const wrapper = mountView();
+      await flushPromises();
+      await wrapper.get('[data-hub-folders-toggle]').trigger('click');
+
+      expect(wrapper.get('[data-hub-folder-status-label]').text()).toBe('На Яндекс Диске');
+      expect(wrapper.text()).not.toContain('меньше, чем требует правило');
+      expect(wrapper.find('[data-safety-notice="below"]').exists()).toBe(false);
     });
 
     it('hub card handles 404 fallback on /safety/folders by showing card without folder column', async () => {

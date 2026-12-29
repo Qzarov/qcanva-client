@@ -576,9 +576,9 @@ describe('ThisComputerPanel: a held file and content that left its folder', () =
 
   it('says why content that left a «не на Q Hub» folder is held; the way out is still to come', () => {
     const w = items({ name: 'a', owner: 'moved', kind: 'folder' });
-    expect(w.get('[data-held-folder]').text()).toBe('Папка «a» не отправляется на сервер: то же содержимое было в папке «не на Q Hub» и оттуда пропало, и служба не может понять, куда оно относится. Файлы остаются на этом компьютере.');
+    expect(w.get('[data-held-folder]').text()).toBe('Папка «a» не отправляется на сервер: то же содержимое было в папке «не на Q Hub» и оттуда пропало, и непонятно, переместили это или скопировали. Файлы остаются на этом компьютере.');
     useI18n().setLocale('en');
-    expect(text({ name: 'a', owner: 'moved', kind: 'file' })).toBe('The file “a” is not being sent to the server: the same content was in a “not on Q Hub” folder and disappeared from there, and the service cannot tell where it belongs. The file stays on this computer.');
+    expect(text({ name: 'a', owner: 'moved', kind: 'file' })).toBe('The file “a” is not being sent to the server: the same content was in a “not on Q Hub” folder and disappeared from there, and it is not clear whether this was moved or copied. The file stays on this computer.');
   });
 
   it('names the block after what is in it', () => {
