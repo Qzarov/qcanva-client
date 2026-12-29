@@ -56,6 +56,7 @@ vi.mock('./qspaceNotificationsNative', () => ({
 
 import { clearToken, setToken } from '../api/client';
 import {
+  onAccessChanged,
   onIncomingMutated,
   resetNotificationsState,
   resolveNotificationRoute,
@@ -181,6 +182,21 @@ describe('useNotifications', () => {
     expect(store.items.value.find((i) => i.id === 'n-2')?.actionState).toBe('accepted');
     expect(store.unreadCount.value).toBe(1);
     expect(mutated).toHaveBeenCalledTimes(2);
+  });
+
+  it('passes on that access changed, for open pages and for lists', async () => {
+    setToken('jwt-1');
+    const changed = vi.fn();
+    const incoming = vi.fn();
+    const stops = [onAccessChanged(changed), onIncomingMutated(incoming)];
+    useNotifications().ensureStarted();
+    await vi.waitFor(() => expect(listMock).toHaveBeenCalledTimes(1));
+    FakeEventSource.instances[0]!.emit('access.changed', { type: 'access.changed' });
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(incoming).toHaveBeenCalledTimes(1);
+    stops.forEach((stop) => stop());
+    FakeEventSource.instances[0]!.emit('access.changed', { type: 'access.changed' });
+    expect(changed).toHaveBeenCalledTimes(1);
   });
 
   it('acts on notification and emits incoming mutation', async () => {

@@ -297,7 +297,7 @@ const fill = (key: MessageKey, value: number, slot = 'n') => t(key).replace(`{${
 const objectsLabel = computed(() => {
   const count = media.value
     ? current.value?.mediaCount ?? summary.value?.mediaCount
-    : current.value?.itemCount ?? summary.value?.itemCount;
+    : current.value?.totalCount ?? summary.value?.totalCount ?? current.value?.itemCount ?? summary.value?.itemCount;
   return typeof count === 'number' ? fill(media.value ? 'spaceInfoMedia' : 'spaceInfoObjects', count) : '';
 });
 

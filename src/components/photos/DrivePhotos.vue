@@ -258,10 +258,6 @@
       @change="onAlbumHeroFileChange"
     />
 
-    <p v-if="ownerFeed.over.value" class="dp-mock dp-owner-limit" role="status" data-owner-limit>
-      {{ fmt('photosOwnerLimit', { max: OWNER_GROUP_LIMIT, n: ownerFeed.over.value }) }}
-    </p>
-
     <ExplorerContextMenu
       v-if="moreAt"
       :open="true"
@@ -405,10 +401,10 @@
         <!-- Continuous edge-to-edge photo wall -->
         <PhotosFeed
           v-else
-          :key="`${isYandexMode ? 'yandex' : (effectiveAlbumId ?? 'feed')}${groupByOwner ? ':owner' : ''}`"
+          :key="`${isYandexMode ? 'yandex' : (effectiveAlbumId ?? 'feed')}${recentByOwner ? ':recent-owner' : ''}`"
           ref="feedRef"
           class="dp-feed"
-          :params="groupByOwner ? ownerParams : feedParams"
+          :params="feedParams"
           :defer-load="deferInitialFeedLoad"
           :caption-on-tile="effectiveCaptionOnTile"
           :tile="view.state.value.tile"
@@ -418,23 +414,23 @@
           :folder-filter-ids="isYandexMode ? null : effectiveAllowedFolderIds"
           :folder-include-root="isYandexMode ? false : externalFolderId === 'root'"
           :people-filter="selectedPeople"
-          :recent-limit="activeSection === 'recent' ? 24 : null"
+          :recent-limit="activeSection === 'recent' ? RECENT_LIMIT : null"
           :headroom-hidden="isTopChromeHidden"
           :lead-height="showAlbumHero ? albumHeroHeight : 0"
           :selected="selected"
           :current="currentId"
           :upload-drop-file-id="galleryDropTarget?.fileId ?? null"
           :upload-drop-folder-label="galleryDropTarget?.label ?? null"
-          :external-items="groupByOwner ? ownerItems : isYandexMode ? yandexFeedItems : null"
-          :external-loading="groupByOwner ? ownerFeed.loading.value : isYandexMode ? yandexLoading : false"
-          :external-has-more="isYandexMode && !groupByOwner ? yandexHasMore : false"
-          :external-loading-more="isYandexMode && !groupByOwner ? yandexLoadingMore : false"
-          :external-feed-key="groupByOwner ? 'owner' : isYandexMode ? props.externalYandexPath : null"
+          :external-items="recentByOwner ? recentOwner.items.value : isYandexMode ? yandexFeedItems : null"
+          :external-loading="recentByOwner ? recentOwner.loading.value : isYandexMode ? yandexLoading : false"
+          :external-has-more="isYandexMode ? yandexHasMore : false"
+          :external-loading-more="isYandexMode ? yandexLoadingMore : false"
+          :external-feed-key="recentByOwner ? 'recent-owner' : isYandexMode ? props.externalYandexPath : null"
           :album-names="albumNames"
           @external-refresh="onExternalRefresh"
-          @external-remove="ownerFeed.remove"
-          @external-patch="ownerFeed.patch"
-          :supplementary-items="groupByOwner ? null : supplementaryFeedItems"
+          @external-remove="recentOwner.remove"
+          @external-patch="recentOwner.patch"
+          :supplementary-items="supplementaryFeedItems"
           :supplementary-loading="(Boolean(effectiveAlbumId) && albumMetaLoading) || (isFavoritesSection && favoriteYandexLoading)"
           :storage-folders="allStorageFolders"
           @open="onOpen"
@@ -993,7 +989,6 @@ import {
   type FeedItem,
   type FeedPeriod,
   type FeedSource,
-  type FeedParams,
   type SortKey,
 } from '../../api/photos';
 import { spacesApi, type SpaceFeedItem } from '../../api/spaces';
@@ -1026,7 +1021,7 @@ import { registerBackHandler } from '../../composables/useBackHandler';
 import { useSpaces } from '../../composables/useSpaces';
 import { useAppBack } from '../../navigation/appBack';
 import SpaceInfoBar from '../dashboard/SpaceInfoBar.vue';
-import { OWNER_GROUP_LIMIT, useOwnerFeed } from './useOwnerFeed';
+import { useRecentOwnerFeed } from './useRecentOwnerFeed';
 import ExplorerContextMenu, { type ExplorerContextMenuViewGroup } from '../dashboard/ExplorerContextMenu.vue';
 import { useToast } from '../../composables/useToast';
 import { useTouchDevice } from '../../composables/useTouchDevice';
@@ -1711,6 +1706,8 @@ function spaceFeedYandexItemToViewerMedia(spaceId: string, item: SpaceFeedItem):
 }
 
 const YANDEX_FOLDER_PAGE_LIMIT = 100;
+/** How many of the newest «Недавние» shows. */
+const RECENT_LIMIT = 24;
 const yandexRawItems = shallowRef<YandexItem[]>([]);
 const yandexLoading = ref(false);
 const yandexLoadingMore = ref(false);
@@ -1749,21 +1746,28 @@ const albumMetaLoading = ref(false);
 const albumYandexRawItems = shallowRef<YandexItem[]>([]);
 const albumYandexSpaceFeedItems = shallowRef<{ spaceId: string; items: SpaceFeedItem[] } | null>(null);
 
+/** The «Владелец» key groups by these; nobody named means the user's own Disk. */
+function withOwner<T extends ViewerMediaItem>(item: T, owner?: { id: string; name: string | null }): T {
+  const me = getCurrentUser();
+  return { ...item, ownerId: owner?.id ?? me?.id, ownerName: owner ? owner.name : me?.name ?? null };
+}
+
 const albumYandexFeedItems = computed<YandexViewerMediaItem[]>(() => {
   const albId = effectiveAlbumId.value;
   if (!albId) return [];
   const byId = new Map<string, YandexViewerMediaItem>();
+  const inSpace = albumYandexSpaceFeedItems.value?.spaceId === albId ? albumYandexSpaceFeedItems.value.items : [];
+  // Whose a file is, the Space says; what it does not list was read from the user's own Disk.
+  const owners = new Map(inSpace.map((it) => [`${YANDEX_ID_PREFIX}${it.path}`, it.owner ?? it.addedBy]));
   for (const raw of albumYandexRawItems.value) {
     const mapped = yandexItemToViewerMedia(raw);
     mapped.albumIds = [albId];
-    byId.set(mapped.fileId, mapped);
+    byId.set(mapped.fileId, withOwner(mapped, owners.get(mapped.fileId)));
   }
-  if (albumYandexSpaceFeedItems.value && albumYandexSpaceFeedItems.value.spaceId === albId) {
-    for (const sItem of albumYandexSpaceFeedItems.value.items) {
-      const mapped = spaceFeedYandexItemToViewerMedia(albId, sItem);
-      if (mapped && !byId.has(mapped.fileId)) {
-        byId.set(mapped.fileId, mapped);
-      }
+  for (const sItem of inSpace) {
+    const mapped = spaceFeedYandexItemToViewerMedia(albId, sItem);
+    if (mapped && !byId.has(mapped.fileId)) {
+      byId.set(mapped.fileId, withOwner(mapped, owners.get(mapped.fileId)));
     }
   }
   return [...byId.values()];
@@ -1914,7 +1918,8 @@ const supplementaryFeedItems = computed<ViewerMediaItem[] | null>(() => {
     return albumYandexFeedItems.value.length > 0 ? albumYandexFeedItems.value : null;
   }
   if (isFavoritesSection.value) {
-    const list = favoriteYandexItems.value.filter((item) => prefs.isFavorite(item.fileId));
+    // Favourites of the user's own Disk.
+    const list = favoriteYandexItems.value.filter((item) => prefs.isFavorite(item.fileId)).map((item) => withOwner(item));
     return list.length > 0 ? list : null;
   }
   return null;
@@ -2160,8 +2165,8 @@ const feedParams = computed(() => {
     isPhotoSectionWithYandex.value && filter !== 'fav' && isYandexAvailable.value
       ? ['qspace', 'yandex']
       : ['qspace'];
-  // The hub does not know «Владелец»; that grouping is done here (see ownerParams).
-  const skip = (key: SortKey) => key === 'owner' || (key === 'album' && Boolean(effectiveAlbumId.value));
+  // A Yandex folder is listed here, not by the hub, and is the user's own: no owners to group by.
+  const skip = (key: SortKey) => (key === 'owner' && isYandexMode.value) || (key === 'album' && Boolean(effectiveAlbumId.value));
   const levels = base.levels.filter((key) => !skip(key));
   return {
     ...base,
@@ -2171,17 +2176,6 @@ const feedParams = computed(() => {
     sort: base.sort.filter((s) => !skip(s.key)),
     levels: levels.length > 0 ? levels : (['date'] as SortKey[]),
     ...(effectiveAlbumId.value ? { albumId: effectiveAlbumId.value } : {}),
-  };
-});
-
-/** The feed's params with «Владелец» back in: for the client-built groups only. */
-const ownerParams = computed<FeedParams>(() => {
-  const base = view.feedParams.value;
-  const skip = (key: SortKey) => key === 'album' && Boolean(effectiveAlbumId.value);
-  return {
-    ...feedParams.value,
-    sort: base.sort.filter((s) => !skip(s.key)),
-    levels: base.levels.filter((key) => !skip(key)),
   };
 });
 
@@ -2758,29 +2752,24 @@ const showPeopleGrid = computed(
     && !searchActive.value,
 );
 
-// ----- «Сортировка → Владелец»: grouped on the client, see useOwnerFeed -----
-const ownerWanted = computed(() => (
-  view.state.value.sort.some((s) => s.key === 'owner')
+// «Недавние» is the newest 24; the hub's owner groups would give the first owner's 24 instead,
+// so under «Владелец» the newest are read here and grouped by the feed.
+const recentByOwner = computed(() => (
+  props.activeSection === 'recent'
+  && !effectiveAlbumId.value
+  && !props.externalFolderId
   && !isYandexMode.value
-  && !searchActive.value
-  && !showPeopleGrid.value
-  && props.activeSection !== 'trash'
+  && feedParams.value.levels.includes('owner')
 ));
-const ownerFeed = useOwnerFeed({
-  active: ownerWanted,
-  params: computed(() => feedParams.value),
-  spaceIds: computed(() => (effectiveAlbumId.value ? [effectiveAlbumId.value] : spaces.value.map((s) => s.id))),
-  extra: supplementaryFeedItems,
-  limit: computed(() => (props.activeSection === 'recent' ? 24 : null)),
+const recentOwner = useRecentOwnerFeed({
+  active: recentByOwner,
+  params: feedParams,
+  limit: RECENT_LIMIT,
   onError: () => toast.show(t('photosOwnerFailed'), 'error'),
 });
-ownerFeed.setMe(getCurrentUser()?.id ?? '');
-const ownerItems = computed(() => ownerFeed.items.value);
-/** Too many to group honestly: the plain feed stays, with a note. */
-const groupByOwner = computed(() => ownerWanted.value && !ownerFeed.over.value);
 const albumNames = computed(() => Object.fromEntries(spaces.value.map((s) => [s.id, s.name])));
 function onExternalRefresh(): void {
-  if (groupByOwner.value && !ownerFeed.loading.value) void ownerFeed.reload();
+  if (recentByOwner.value && !recentOwner.loading.value) void recentOwner.reload();
 }
 
 // Face recognition is not available yet (T-039): people only come from explicit props.
@@ -5037,7 +5026,7 @@ function syncAlbumHeroObservers(): void {
   }
 }
 
-watch([showAlbumHero, effectiveAlbumId, () => groupByOwner.value], () => {
+watch([showAlbumHero, effectiveAlbumId, () => recentByOwner.value], () => {
   void nextTick(syncAlbumHeroObservers);
 }, { immediate: true });
 
