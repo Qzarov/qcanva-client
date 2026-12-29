@@ -14,7 +14,7 @@
     <div class="pam-wrap" data-testid="person-action-modal">
       <div class="pam-head">
         <h3 class="pam-title">{{ modalTitle }}</h3>
-        <button type="button" class="pam-close" :aria-label="t('photosClose')" @click="emit('close')">
+        <button ref="closeBtnRef" type="button" class="pam-close" :aria-label="t('photosClose')" @click="emit('close')">
           <X :size="17" aria-hidden="true" />
         </button>
       </div>
@@ -41,7 +41,7 @@
                   <span class="pam-row-sub">{{ formatCount(s.count) }}</span>
                 </span>
                 <span class="pam-dist-pill" data-testid="merge-similarity-pill">
-                  похоже · d={{ s.distance.toFixed(2) }}
+                  {{ formatSimilarDist(s.distance) }}
                 </span>
               </button>
             </div>
@@ -114,7 +114,7 @@
       <template v-else-if="mode === 'confirm-dup-merge' && dupTarget">
         <div class="pam-body">
           <p class="pam-copy">
-            Человек с именем <strong>«{{ dupTarget.name }}»</strong> уже есть в разделе «Люди». Объединить все фотографии в один профиль?
+            {{ formatDupMergeBody(dupTarget.name) }}
           </p>
         </div>
         <div class="pam-foot">
@@ -134,7 +134,7 @@
 
 <script setup lang="ts">
 import { X } from '@lucide/vue';
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { API_BASE } from '../../api/client';
 import { resolveDownloadUrl } from '../../api/drive';
 import {
@@ -166,18 +166,30 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const closeBtnRef = ref<HTMLButtonElement | null>(null);
 const selectedMergeIds = reactive(new Set<string>());
 const suggestions = ref<PersonMergeSuggestion[]>([]);
 const faces = ref<PersonFaceItem[]>([]);
 const facesLoading = ref(false);
+let modalLoadSeq = 0;
 
 const modalTitle = computed(() => {
   const name = props.targetPerson?.name.trim() || t('galleryPeopleUnnamed');
-  if (props.mode === 'merge') return `${t('galleryPeopleMergeAction')} с «${name}»`;
-  if (props.mode === 'cover') return `${t('galleryPeopleChangeCover')} · ${name}`;
-  if (props.mode === 'confirm-dup-merge') return `${t('galleryPeopleMergeAction')} с «${props.dupTarget?.name ?? ''}»?`;
+  if (props.mode === 'merge') return t('galleryPeopleMergeTitle').replace('{name}', name);
+  if (props.mode === 'cover') return t('galleryPeopleCoverTitle').replace('{name}', name);
+  if (props.mode === 'confirm-dup-merge') {
+    return t('galleryPeopleDupMergeTitle').replace('{name}', props.dupTarget?.name ?? '');
+  }
   return '';
 });
+
+function formatSimilarDist(distance: number): string {
+  return t('galleryPeopleSimilarDist').replace('{d}', distance.toFixed(2));
+}
+
+function formatDupMergeBody(name: string): string {
+  return t('galleryPeopleDupMergeBody').replace('{name}', name);
+}
 
 const suggestedList = computed(() => {
   const liveIds = new Set(props.allPeople.map((p) => p.id));
@@ -214,49 +226,43 @@ function confirmMerge(): void {
   emit('confirm-merge', props.targetPerson.id, [...selectedMergeIds]);
 }
 
-function onWindowKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Escape' && props.mode) {
-    e.preventDefault();
-    emit('close');
-  }
-}
-
 watch(
   () => props.mode,
   (m) => {
-    window.removeEventListener('keydown', onWindowKeydown);
-    if (m) window.addEventListener('keydown', onWindowKeydown);
+    if (m) {
+      void nextTick(() => closeBtnRef.value?.focus({ preventScroll: true }));
+    }
   },
   { immediate: true },
 );
 
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onWindowKeydown);
-});
-
 watch(
   () => [props.mode, props.targetPerson?.id] as const,
   async ([mode, id]) => {
+    const seq = ++modalLoadSeq;
     selectedMergeIds.clear();
     suggestions.value = [];
     faces.value = [];
+    facesLoading.value = false;
     if (!mode || !id) return;
     if (mode === 'merge') {
       try {
         const detail = await photosApi.getPerson(id);
+        if (seq !== modalLoadSeq) return;
         suggestions.value = detail.mergeSuggestions ?? [];
       } catch {
-        suggestions.value = [];
+        if (seq === modalLoadSeq) suggestions.value = [];
       }
     } else if (mode === 'cover') {
       facesLoading.value = true;
       try {
         const res = await photosApi.personFaces(id);
+        if (seq !== modalLoadSeq) return;
         faces.value = res.faces ?? [];
       } catch {
-        faces.value = [];
+        if (seq === modalLoadSeq) faces.value = [];
       } finally {
-        facesLoading.value = false;
+        if (seq === modalLoadSeq) facesLoading.value = false;
       }
     }
   },

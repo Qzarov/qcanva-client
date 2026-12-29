@@ -991,6 +991,8 @@
       @albums-changed="onViewerAlbumsChanged"
       @panel-changed="onPanelChanged"
       @select-tag="onViewerSelectTag"
+      @open-person="onOpenPersonFromPanel"
+      @faces-changed="reloadPeopleLists"
       @transfer-to-qspace="onViewerTransferToQspace"
     />
 
@@ -1055,9 +1057,11 @@
     <Transition name="card-menu-pop">
       <div
         v-if="personCtxMenu"
+        ref="personCtxMenuEl"
         class="dp-ctx-menu"
         :class="{ 'is-sheet': isCompactSheet }"
         role="menu"
+        data-floating-popup
         data-testid="person-context-menu"
         :style="isCompactSheet ? undefined : { left: `${personCtxMenu.x}px`, top: `${personCtxMenu.y}px` }"
         @click.stop
@@ -3022,6 +3026,47 @@ const peopleGridRef = ref<{ startRenameById: (id: string) => void } | null>(null
 const personHeroRef = ref<{ startRename: () => void } | null>(null);
 
 const personCtxMenu = ref<{ person: GalleryPerson; x: number; y: number } | null>(null);
+const personCtxMenuEl = ref<HTMLElement | null>(null);
+
+watch(
+  () => Boolean(personCtxMenu.value),
+  (open, _prev, onCleanup) => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (personCtxMenuEl.value?.contains(target) || target.closest?.('[data-testid="hero-more"]'))) return;
+      personCtxMenu.value = null;
+    };
+    const onKeydown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      personCtxMenu.value = null;
+    };
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && personCtxMenuEl.value?.contains(e.target)) return;
+      personCtxMenu.value = null;
+    };
+    const onBlur = () => {
+      personCtxMenu.value = null;
+    };
+    const offBack = registerBackHandler(() => {
+      personCtxMenu.value = null;
+      return true;
+    });
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('keydown', onKeydown, true);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('blur', onBlur);
+    onCleanup(() => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeydown, true);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('blur', onBlur);
+      offBack();
+    });
+  },
+);
 const personModalMode = ref<PersonModalMode>(null);
 const personModalTarget = ref<PersonSummary | null>(null);
 const dupMergeTarget = ref<PersonSummary | null>(null);
@@ -3216,7 +3261,10 @@ async function onMergePeople(targetId: string, sourceIds: string[]): Promise<voi
     selectedPeople.value = selectedPeople.value
       .map((id) => (removed.has(id) ? targetId : id))
       .filter((id, idx, arr) => arr.indexOf(id) === idx);
-    toast.show(`Объединено в «${res.person.name || t('galleryPeopleUnnamed')}»`, 'success');
+    toast.show(
+      t('galleryPeopleMergedToast').replace('{name}', res.person.name || t('galleryPeopleUnnamed')),
+      'success',
+    );
     reloadPeopleLists();
     feedRef.value?.refresh?.();
   } catch {
@@ -3263,6 +3311,10 @@ async function onPickPersonCover(personId: string, faceId: string): Promise<void
 }
 
 function onPersonContextMenu(event: MouseEvent, person: GalleryPerson): void {
+  if (event.type === 'click' && personCtxMenu.value) {
+    personCtxMenu.value = null;
+    return;
+  }
   const menuW = 236;
   const menuH = 260;
   const trigger = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
@@ -3321,7 +3373,7 @@ watch(
     prefs.setHeadroomHidden(false);
     clearSearch();
     clearSelection();
-    selectedPeople.value = [];
+    selectedPeople.value = sec === 'people' && props.externalPersonId ? [props.externalPersonId] : [];
     if (sec === 'trash') {
       focusedId.value = null;
       focusedItemCache.value = null;
@@ -3336,11 +3388,14 @@ watch(
 
 watch(
   () => effectiveAlbumId.value,
-  (id) => {
+  (id, prev) => {
     searchScopeMode.value = 'current';
     prefs.setHeadroomHidden(false);
     clearSearch();
     clearSelection();
+    if (prev !== undefined && id !== prev && props.activeSection !== 'people') {
+      selectedPeople.value = [];
+    }
     if (!preserveFocusForShowFolder) {
       focusedId.value = null;
       focusedItemCache.value = null;
@@ -3364,11 +3419,14 @@ watch(
 
 watch(
   () => props.externalFolderId,
-  (id) => {
+  (id, prev) => {
     searchScopeMode.value = 'current';
     prefs.setHeadroomHidden(false);
     clearSearch();
     clearSelection();
+    if (prev !== undefined && id !== prev && props.activeSection !== 'people') {
+      selectedPeople.value = [];
+    }
     if (!preserveFocusForShowFolder) {
       focusedId.value = null;
       focusedItemCache.value = null;
@@ -3389,11 +3447,14 @@ watch(
 
 watch(
   () => props.externalYandexPath,
-  (path) => {
+  (path, prev) => {
     searchScopeMode.value = 'current';
     prefs.setHeadroomHidden(false);
     clearSearch();
     clearSelection();
+    if (prev !== undefined && path !== prev && props.activeSection !== 'people') {
+      selectedPeople.value = [];
+    }
     viewer.value = null;
     if (!preserveFocusForShowFolder) {
       focusedId.value = null;
@@ -6148,7 +6209,7 @@ onBeforeUnmount(() => {
   left: 50%;
   bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
-  z-index: 420;
+  z-index: var(--z-floating-dock, 340);
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -6711,7 +6772,7 @@ onBeforeUnmount(() => {
   left: 50%;
   bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
-  z-index: 420;
+  z-index: var(--z-floating-dock, 340);
   display: inline-flex;
   align-items: center;
   gap: 8px;

@@ -756,31 +756,25 @@ export const photosApi: PhotosApi = {
     return isPhotosMock() ? mock().search(query, opts) : hubPhotosApi.search(query, opts);
   },
   listPeople(q) {
-    if (isPhotosMock()) {
-      return Promise.resolve({
-        people: [],
-        indexing: { totalPhotos: 0, scannedPhotos: 0, pendingPhotos: 0, pendingClusterFaces: 0 },
-      });
-    }
-    return hubPhotosApi.listPeople(q);
+    return isPhotosMock() ? mock().listPeople(q) : hubPhotosApi.listPeople(q);
   },
   getPerson(id, opts) {
-    return hubPhotosApi.getPerson(id, opts);
+    return isPhotosMock() ? mock().getPerson(id, opts) : hubPhotosApi.getPerson(id, opts);
   },
   updatePerson(id, patch) {
-    return hubPhotosApi.updatePerson(id, patch);
+    return isPhotosMock() ? mock().updatePerson(id, patch) : hubPhotosApi.updatePerson(id, patch);
   },
   mergePeople(targetId, sourceIds) {
-    return hubPhotosApi.mergePeople(targetId, sourceIds);
+    return isPhotosMock() ? mock().mergePeople(targetId, sourceIds) : hubPhotosApi.mergePeople(targetId, sourceIds);
   },
   splitPerson(id, body) {
-    return hubPhotosApi.splitPerson(id, body);
+    return isPhotosMock() ? mock().splitPerson(id, body) : hubPhotosApi.splitPerson(id, body);
   },
   personFaces(id, opts) {
-    return hubPhotosApi.personFaces(id, opts);
+    return isPhotosMock() ? mock().personFaces(id, opts) : hubPhotosApi.personFaces(id, opts);
   },
   updateFace(faceId, patch) {
-    return hubPhotosApi.updateFace(faceId, patch);
+    return isPhotosMock() ? mock().updateFace(faceId, patch) : hubPhotosApi.updateFace(faceId, patch);
   },
   albums() {
     return isPhotosMock() ? mock().albums() : hubPhotosApi.albums();

@@ -4517,7 +4517,7 @@ onBeforeUnmount(() => {
 }
 .pf-stick {
   position: absolute;
-  top: calc(var(--dp-top-h, 50px) + var(--dp-strip-h, 0px));
+  top: var(--dp-top-h, 50px);
   left: 2px;
   right: 4px;
   height: 56px;
@@ -4538,7 +4538,7 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, var(--ui-page) 86%, transparent);
 }
 .pf.headroom-hidden .pf-stick {
-  transform: translateY(calc(var(--dp-hidden-top, 0px) - var(--dp-top-h, 50px) - var(--dp-strip-h, 0px)));
+  transform: translateY(calc(var(--dp-hidden-top, 0px) - var(--dp-top-h, 50px)));
 }
 .pf-stick-inner {
   position: absolute;

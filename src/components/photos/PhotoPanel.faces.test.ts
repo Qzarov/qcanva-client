@@ -223,4 +223,50 @@ describe('PhotoPanel faces (T-039 3A)', () => {
     expect(wrapper.find('[data-testid="photo-panel-faces"]').exists()).toBe(false);
     expect(wrapper.find('.pp-bbox-layer').exists()).toBe(false);
   });
+
+  it('computes contained bbox coordinates for portrait photos inside 4:3 preview and closes desktop popover on Escape', async () => {
+    vi.stubEnv('VITE_QSPACE_FACES_ENABLED', '1');
+    const portraitFace: PhotoFaceDto = {
+      faceId: 'f-portrait',
+      personId: 'p-anya',
+      personName: 'Аня',
+      personHidden: false,
+      personPhotoCount: 6,
+      // Centered half-width box on a 600x1200 (1:2) portrait photo
+      box: { x1: 150, y1: 300, x2: 450, y2: 600 },
+      imageWidth: 600,
+      imageHeight: 1200,
+      score: 0.96,
+      cropUrl: '/api/photos/faces/f-portrait/crop',
+      source: 'ml',
+    };
+    detailsMock.mockResolvedValueOnce(mkDetails([portraitFace]));
+    const { default: PhotoPanel } = await import('./PhotoPanel.vue');
+
+    wrapper = mount(PhotoPanel, {
+      props: { fileId: 'ph-portrait', item: mkItem({ fileId: 'ph-portrait', width: 600, height: 1200 }) },
+      attachTo: document.body,
+    });
+    await flushPromises();
+
+    // Inside a 4:3 box (ratio 1.3333), a 1:2 portrait (ratio 0.5) occupies drawW/boxW = 0.5 / (4/3) = 37.5%,
+    // offsetX = (100% - 37.5%) / 2 = 31.25%.
+    // Face x1=150/600=25%, width=300/600=50% -> left = 31.25 + 0.25*37.5 = 40.625%, width = 0.5*37.5 = 18.75%.
+    const bboxEl = wrapper.get('[data-bbox-face="f-portrait"]').element as HTMLElement;
+    expect(Number.parseFloat(bboxEl.style.left)).toBeCloseTo(40.625, 2);
+    expect(Number.parseFloat(bboxEl.style.width)).toBeCloseTo(18.75, 2);
+    expect(Number.parseFloat(bboxEl.style.top)).toBeCloseTo(25, 2);
+    expect(Number.parseFloat(bboxEl.style.height)).toBeCloseTo(25, 2);
+
+    // Desktop popover opens with data-floating-popup and closes on document Escape
+    await wrapper.get('[data-panel-face="f-portrait"]').trigger('click');
+    await flushPromises();
+    const pop = document.body.querySelector('[data-testid="photo-face-popover"]');
+    expect(pop).toBeTruthy();
+    expect(pop?.hasAttribute('data-floating-popup')).toBe(true);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await flushPromises();
+    expect(document.body.querySelector('[data-testid="photo-face-popover"]')).toBeNull();
+  });
 });

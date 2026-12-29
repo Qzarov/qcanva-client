@@ -79,12 +79,13 @@
     </div>
 
     <template v-else-if="details || (fallbackMode && item)">
-      <div class="pp-prev" data-panel-preview>
+      <div ref="previewBoxEl" class="pp-prev" data-panel-preview>
         <img
           v-if="previewSrc"
           :referrerpolicy="item?.noReferrer ? 'no-referrer' : undefined"
           :src="previewSrc"
           alt=""
+          @load="onPreviewLoad"
           @error="onPreviewError"
         />
         <span v-else class="pp-prev-ph">{{ t('photosThumbUnavailable') }}</span>
@@ -161,35 +162,126 @@
         </div>
       </section>
 
-      <!-- Anchored Face Popover (Desktop) / Native Bottom Sheet (Mobile 390px) -->
+      <!-- Mobile Face Bottom Sheet built on canonical UiModal (120Hz swipe physics + Back + z-layers) -->
+      <UiModal
+        v-if="popoverFace && isMobileSheet"
+        :teleport="true"
+        :label="popoverFace.personName || t('galleryPeopleWhoIsThis')"
+        :winter-decor="false"
+        backdrop-class="pp-fsheet-modal-backdrop"
+        @close="closeFacePopover"
+      >
+        <div
+          ref="facePopEl"
+          class="pp-fpop-sheet-body"
+          data-testid="photo-face-popover"
+          @click.stop
+        >
+          <div class="pp-fpop-head">
+            <img class="pp-fpop-ava" :src="resolveFaceUrl(popoverFace.cropUrl)" alt="" />
+            <div class="pp-fpop-head-meta">
+              <div class="pp-fpop-title">{{ popoverFace.personName || t('galleryPeopleWhoIsThis') }}</div>
+              <div class="pp-fpop-sub">
+                <template v-if="popoverFace.personId">{{ formatFacePhotoCount(popoverFace.personPhotoCount) }} · </template>
+                {{ Math.round(popoverFace.score * 100) }}%
+              </div>
+            </div>
+            <button type="button" class="pp-x" :aria-label="t('photosClose')" @click="closeFacePopover">
+              <X :size="16" aria-hidden="true" />
+            </button>
+          </div>
+
+          <input
+            ref="faceQueryInput"
+            v-model="faceQuery"
+            type="text"
+            class="pp-fpop-input"
+            :placeholder="t('galleryPeopleSearchPlaceholder')"
+            @keydown.enter.prevent="onFaceQueryEnter"
+          />
+
+          <div class="pp-fpop-list">
+            <button
+              v-if="faceQuery.trim()"
+              type="button"
+              class="pp-fpop-opt is-create"
+              @click="assignNewFacePerson(faceQuery.trim())"
+            >
+              <Plus :size="15" aria-hidden="true" />
+              <span>«{{ faceQuery.trim() }}»</span>
+            </button>
+            <button
+              v-for="cand in filteredFaceCandidates"
+              :key="cand.id"
+              type="button"
+              class="pp-fpop-opt"
+              :data-assign-person="cand.id"
+              @click="assignExistingFacePerson(cand.id)"
+            >
+              <img v-if="cand.thumbUrl" :src="resolveFaceUrl(cand.thumbUrl)" alt="" />
+              <span class="pp-fpop-opt-name">{{ cand.name.trim() || t('galleryPeopleUnnamed') }}</span>
+              <span class="pp-fpop-opt-cnt">{{ cand.count }}</span>
+            </button>
+          </div>
+
+          <div class="pp-fpop-foot">
+            <button
+              v-if="popoverFace.personId"
+              type="button"
+              class="pp-fpop-act is-accent"
+              data-testid="face-pop-goto"
+              @click="goToFacePerson(popoverFace.personId)"
+            >
+              <span>{{ fmtShowAll(popoverFace.personPhotoCount) }}</span>
+              <span>→</span>
+            </button>
+            <button
+              v-if="popoverFace.personId"
+              type="button"
+              class="pp-fpop-act is-danger"
+              data-testid="face-pop-not-person"
+              @click="unassignFace"
+            >
+              <span>{{ fmtNotPerson(popoverFace.personName || t('galleryPeopleUnnamed')) }}</span>
+            </button>
+            <button
+              type="button"
+              class="pp-fpop-act is-danger is-subtle"
+              data-testid="face-pop-dismiss"
+              @click="dismissFace"
+            >
+              <span>{{ t('galleryPeopleDismissFace') }}</span>
+            </button>
+          </div>
+        </div>
+      </UiModal>
+
+      <!-- Desktop Anchored Face Popover -->
       <Teleport to="body">
         <Transition name="pp-fpop-fade">
           <div
-            v-if="popoverFace"
+            v-if="popoverFace && !isMobileSheet"
             class="pp-fpop-backdrop"
-            :class="{ 'is-sheet': isMobileSheet }"
             @click.stop="closeFacePopover"
           ></div>
         </Transition>
-        <Transition :name="isMobileSheet ? 'pp-fsheet-slide' : 'pp-fpop-pop'">
+        <Transition name="pp-fpop-pop">
           <div
-            v-if="popoverFace"
+            v-if="popoverFace && !isMobileSheet"
             ref="facePopEl"
             class="pp-fpop"
-            :class="{ 'is-sheet': isMobileSheet }"
-            :style="isMobileSheet ? undefined : facePopStyle"
+            :style="facePopStyle"
             role="dialog"
+            data-floating-popup
             data-testid="photo-face-popover"
             @click.stop
-            @keydown.esc.stop.prevent="closeFacePopover"
           >
-            <div v-if="isMobileSheet" class="pp-fpop-grabber" aria-hidden="true"></div>
             <div class="pp-fpop-head">
               <img class="pp-fpop-ava" :src="resolveFaceUrl(popoverFace.cropUrl)" alt="" />
               <div class="pp-fpop-head-meta">
                 <div class="pp-fpop-title">{{ popoverFace.personName || t('galleryPeopleWhoIsThis') }}</div>
                 <div class="pp-fpop-sub">
-                  <template v-if="popoverFace.personId">{{ popoverFace.personPhotoCount }} фото · </template>
+                  <template v-if="popoverFace.personId">{{ formatFacePhotoCount(popoverFace.personPhotoCount) }} · </template>
                   {{ Math.round(popoverFace.score * 100) }}%
                 </div>
               </div>
@@ -498,6 +590,7 @@
 <script setup lang="ts">
 import { Check, Download, Heart, Plus, Share2, Trash2, X } from '@lucide/vue';
 import SpaceIcon from '../SpaceIcon.vue';
+import UiModal from '../ui/UiModal.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
 import { API_BASE } from '../../api/client';
 import { downloadDriveFile, formatFileSize, resolveDownloadUrl } from '../../api/drive';
@@ -536,12 +629,14 @@ const props = withDefaults(defineProps<{
   canFavorite?: boolean;
   selectedItems?: readonly FeedItem[];
   hideOpenFolder?: boolean;
+  insideViewer?: boolean;
 }>(), {
   fileId: '',
   item: null,
   canFavorite: true,
   selectedItems: () => [],
   hideOpenFolder: false,
+  insideViewer: false,
 });
 
 const emit = defineEmits<{
@@ -642,6 +737,12 @@ let savedDescription = '';
 
 // ----- T-039 (3A): Faces block, live GPU bbox highlight & anchored popover -----
 const facesEnabled = isFacesEnabled();
+const previewBoxEl = ref<HTMLElement | null>(null);
+const previewBoxSize = ref<{ w: number; h: number }>({ w: 0, h: 0 });
+const previewNaturalSize = ref<{ w: number; h: number }>({ w: 0, h: 0 });
+let previewBoxObserver: ResizeObserver | null = null;
+let faceCandidatesSeq = 0;
+
 const hoveredFaceId = ref<string | null>(null);
 const popoverFace = ref<PhotoFaceDto | null>(null);
 const faceQuery = ref('');
@@ -649,6 +750,39 @@ const faceCandidates = ref<PersonSummary[]>([]);
 const facePopEl = ref<HTMLElement | null>(null);
 const faceQueryInput = ref<HTMLInputElement | null>(null);
 const facePopStyle = ref<Record<string, string>>({});
+
+function syncPreviewBoxSize(el: HTMLElement | null): void {
+  if (!el) return;
+  const w = el.clientWidth;
+  const h = el.clientHeight;
+  if (w !== previewBoxSize.value.w || h !== previewBoxSize.value.h) {
+    previewBoxSize.value = { w, h };
+  }
+}
+
+watch(previewBoxEl, (el, _prev, onCleanup) => {
+  previewBoxObserver?.disconnect();
+  previewBoxObserver = null;
+  if (!el) return;
+  syncPreviewBoxSize(el);
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => syncPreviewBoxSize(el));
+    ro.observe(el);
+    previewBoxObserver = ro;
+    onCleanup(() => {
+      ro.disconnect();
+      if (previewBoxObserver === ro) previewBoxObserver = null;
+    });
+  }
+});
+
+function onPreviewLoad(event: Event): void {
+  const img = event.target as HTMLImageElement | null;
+  if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    previewNaturalSize.value = { w: img.naturalWidth, h: img.naturalHeight };
+  }
+  syncPreviewBoxSize(previewBoxEl.value);
+}
 
 const panelFaces = computed<PhotoFaceDto[]>(() => details.value?.faces ?? []);
 const activeFaceId = computed(() => popoverFace.value?.faceId ?? hoveredFaceId.value);
@@ -667,18 +801,48 @@ function resolveFaceUrl(url: string): string {
 }
 
 function bboxStyle(face: PhotoFaceDto): Record<string, string> {
-  const w = Math.max(1, face.imageWidth || 800);
-  const h = Math.max(1, face.imageHeight || 600);
+  const faceW = Math.max(1, face.imageWidth || previewNaturalSize.value.w || 800);
+  const faceH = Math.max(1, face.imageHeight || previewNaturalSize.value.h || 600);
+  const imgW = previewNaturalSize.value.w > 0 ? previewNaturalSize.value.w : faceW;
+  const imgH = previewNaturalSize.value.h > 0 ? previewNaturalSize.value.h : faceH;
+  const boxW = previewBoxSize.value.w > 0 ? previewBoxSize.value.w : 4;
+  const boxH = previewBoxSize.value.h > 0 ? previewBoxSize.value.h : 3;
+
+  const boxRatio = boxW / boxH;
+  const imgRatio = imgW / imgH;
+  let drawW: number;
+  let drawH: number;
+  let offsetX: number;
+  let offsetY: number;
+  if (imgRatio > boxRatio) {
+    drawW = boxW;
+    drawH = boxW / imgRatio;
+    offsetX = 0;
+    offsetY = (boxH - drawH) / 2;
+  } else {
+    drawH = boxH;
+    drawW = boxH * imgRatio;
+    offsetX = (boxW - drawW) / 2;
+    offsetY = 0;
+  }
+
+  const left = ((offsetX + (face.box.x1 / faceW) * drawW) / boxW) * 100;
+  const top = ((offsetY + (face.box.y1 / faceH) * drawH) / boxH) * 100;
+  const width = (((face.box.x2 - face.box.x1) / faceW) * drawW / boxW) * 100;
+  const height = (((face.box.y2 - face.box.y1) / faceH) * drawH / boxH) * 100;
   return {
-    left: `${(face.box.x1 / w) * 100}%`,
-    top: `${(face.box.y1 / h) * 100}%`,
-    width: `${((face.box.x2 - face.box.x1) / w) * 100}%`,
-    height: `${((face.box.y2 - face.box.y1) / h) * 100}%`,
+    left: `${left}%`,
+    top: `${top}%`,
+    width: `${width}%`,
+    height: `${height}%`,
   };
 }
 
 function fmtFaceCount(n: number): string {
   return t('galleryPeopleOnPhoto').replace('{n}', String(n));
+}
+function formatFacePhotoCount(n: number): string {
+  return t(n === 1 ? 'galleryPeoplePhotoOne' : 'galleryPeoplePhotoMany').replace('{n}', String(n));
 }
 function fmtShowAll(n: number): string {
   return t('galleryPeopleShowAllPhotos').replace('{n}', String(n));
@@ -697,48 +861,109 @@ function onFaceLeave(): void {
   hoveredFaceId.value = null;
 }
 
+function computeDesktopFacePopStyle(
+  anchorRect: DOMRect | undefined,
+  panelRect: DOMRect | undefined,
+  inViewer: boolean,
+  popW: number,
+  popH: number,
+): Record<string, string> {
+  if (!anchorRect) return {};
+  const clampedH = Math.min(popH, window.innerHeight - 24);
+  if (inViewer && panelRect) {
+    const opensAbove = anchorRect.bottom + 8 + clampedH > window.innerHeight - 12;
+    const preferredTop = opensAbove ? anchorRect.top - clampedH - 8 : anchorRect.bottom + 8;
+    const top = Math.max(12, Math.min(window.innerHeight - clampedH - 12, Math.round(preferredTop)));
+    const left = Math.max(12, Math.min(window.innerWidth - popW - 12, Math.round(panelRect.right - popW - 12)));
+    return {
+      top: `${top}px`,
+      left: `${left}px`,
+      transformOrigin: opensAbove ? 'bottom right' : 'top right',
+    };
+  }
+  if (panelRect && panelRect.left >= popW + 24) {
+    const top = Math.max(12, Math.min(window.innerHeight - clampedH - 12, Math.round(anchorRect.top - 56)));
+    return {
+      top: `${top}px`,
+      left: `${Math.round(panelRect.left - popW - 12)}px`,
+      transformOrigin: 'top right',
+    };
+  }
+  const opensAbove = anchorRect.bottom + 8 + clampedH > window.innerHeight - 12;
+  const preferredTop = opensAbove ? anchorRect.top - clampedH - 8 : anchorRect.bottom + 8;
+  const top = Math.max(12, Math.min(window.innerHeight - clampedH - 12, Math.round(preferredTop)));
+  const left = Math.max(12, Math.min(window.innerWidth - popW - 12, Math.round(anchorRect.left - 100)));
+  return {
+    top: `${top}px`,
+    left: `${left}px`,
+    transformOrigin: opensAbove ? 'bottom center' : 'top center',
+  };
+}
+
 async function openFacePopover(event: MouseEvent, face: PhotoFaceDto): Promise<void> {
+  const seq = ++faceCandidatesSeq;
   const trigger = event.currentTarget as HTMLElement | null;
   const anchorRect = trigger?.getBoundingClientRect();
+  const panelRect = (trigger?.closest('.pp') as HTMLElement | null)?.getBoundingClientRect();
+  const inViewer = props.insideViewer || Boolean(trigger?.closest('[data-viewer-side-panel]'));
+
+  if (!isMobileSheet.value) {
+    facePopStyle.value = computeDesktopFacePopStyle(anchorRect, panelRect, inViewer, 304, 380);
+  }
   popoverFace.value = face;
   hoveredFaceId.value = face.faceId;
   faceQuery.value = '';
+
+  await nextTick();
+  if (seq !== faceCandidatesSeq || popoverFace.value?.faceId !== face.faceId) return;
+  if (!isMobileSheet.value) {
+    const popW = facePopEl.value?.offsetWidth || 304;
+    const popH = facePopEl.value?.offsetHeight || 380;
+    facePopStyle.value = computeDesktopFacePopStyle(anchorRect, panelRect, inViewer, popW, popH);
+    faceQueryInput.value?.focus({ preventScroll: true });
+  }
+
   try {
     const res = await photosApi.listPeople({ scope: 'all', includeHidden: false });
+    if (seq !== faceCandidatesSeq || popoverFace.value?.faceId !== face.faceId) return;
     faceCandidates.value = res.people ?? [];
   } catch {
+    if (seq !== faceCandidatesSeq || popoverFace.value?.faceId !== face.faceId) return;
     faceCandidates.value = [];
   }
+
   await nextTick();
-  if (!isMobileSheet.value && anchorRect) {
-    const popH = Math.min(facePopEl.value?.offsetHeight || 420, window.innerHeight - 40);
-    const popW = facePopEl.value?.offsetWidth || 300;
-    const panelRect = (trigger?.closest('.pp') as HTMLElement | null)?.getBoundingClientRect();
-    if (panelRect && panelRect.left >= popW + 24) {
-      const top = Math.max(12, Math.min(window.innerHeight - popH - 12, anchorRect.top - 56));
-      facePopStyle.value = {
-        top: `${top}px`,
-        left: `${Math.round(panelRect.left - popW - 12)}px`,
-        transformOrigin: 'top right',
-      };
-    } else {
-      const opensAbove = anchorRect.bottom + 8 + popH > window.innerHeight - 12;
-      const preferredTop = opensAbove ? anchorRect.top - popH - 8 : anchorRect.bottom + 8;
-      const top = Math.max(12, Math.min(window.innerHeight - popH - 12, preferredTop));
-      const left = Math.max(12, Math.min(window.innerWidth - popW - 12, anchorRect.left - 100));
-      facePopStyle.value = {
-        top: `${top}px`,
-        left: `${left}px`,
-        transformOrigin: opensAbove ? 'bottom center' : 'top center',
-      };
-    }
+  if (seq !== faceCandidatesSeq || popoverFace.value?.faceId !== face.faceId) return;
+  if (!isMobileSheet.value && facePopEl.value) {
+    const popW = facePopEl.value.offsetWidth || 304;
+    const popH = facePopEl.value.offsetHeight || 380;
+    facePopStyle.value = computeDesktopFacePopStyle(anchorRect, panelRect, inViewer, popW, popH);
   }
 }
 
 function closeFacePopover(): void {
+  faceCandidatesSeq++;
   popoverFace.value = null;
   hoveredFaceId.value = null;
 }
+
+function onFacePopoverDocKeydown(e: KeyboardEvent): void {
+  if (e.key !== 'Escape' || !popoverFace.value) return;
+  e.preventDefault();
+  e.stopPropagation();
+  closeFacePopover();
+}
+
+watch(
+  () => Boolean(popoverFace.value) && !isMobileSheet.value,
+  (open, _prev, onCleanup) => {
+    if (!open) return;
+    document.addEventListener('keydown', onFacePopoverDocKeydown, true);
+    onCleanup(() => {
+      document.removeEventListener('keydown', onFacePopoverDocKeydown, true);
+    });
+  },
+);
 
 async function patchCurrentFace(patch: { personId?: string | null; newPersonName?: string; dismissed?: boolean }): Promise<void> {
   if (!popoverFace.value) return;
@@ -1002,6 +1227,8 @@ watch(
   () => [props.fileId, isGroup.value] as const,
   ([fileId, group]) => {
     flushDescription();
+    closeFacePopover();
+    previewNaturalSize.value = { w: 0, h: 0 };
     if (group || !fileId) {
       request++;
       loading.value = false;
@@ -1014,6 +1241,9 @@ watch(
 
 onBeforeUnmount(() => {
   flushDescription();
+  closeFacePopover();
+  previewBoxObserver?.disconnect();
+  previewBoxObserver = null;
   request++;
   previewRequest++;
 });
@@ -1134,6 +1364,12 @@ function onDocPointerDown(e: PointerEvent): void {
 
 function onSheetDocKeydown(e: KeyboardEvent): void {
   if (e.key !== 'Escape' || !isMobileSheet.value) return;
+  if (popoverFace.value) {
+    e.preventDefault();
+    e.stopPropagation();
+    closeFacePopover();
+    return;
+  }
   if (menuOpen.value) {
     e.preventDefault();
     e.stopPropagation();
@@ -1158,6 +1394,10 @@ watch(
     }
     document.addEventListener('keydown', onSheetDocKeydown, true);
     const unregister = registerBackHandler(() => {
+      if (popoverFace.value) {
+        closeFacePopover();
+        return true;
+      }
       if (menuOpen.value) {
         closeMenu(true);
         return true;
@@ -1179,6 +1419,7 @@ onMounted(() => document.addEventListener('pointerdown', onDocPointerDown));
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onDocPointerDown);
   document.removeEventListener('keydown', onSheetDocKeydown, true);
+  document.removeEventListener('keydown', onFacePopoverDocKeydown, true);
   sheetDrag.reset();
   unregisterBack?.();
   unregisterBack = null;
@@ -1800,7 +2041,7 @@ const storageRows = computed<StorageRow[]>(() => {
 .pp-prev img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 /* T-039 live GPU bbox overlay & faces chips inside PhotoPanel */
@@ -2654,20 +2895,34 @@ const storageRows = computed<StorageRow[]>(() => {
 </style>
 
 <style>
-/* Teleported Face Popover / Mobile Bottom Sheet styles */
+/* Mobile Face Bottom Sheet nested above PhotoPanel sheet via UiModal z-layer token */
+.pp-fsheet-modal-backdrop {
+  --ui-modal-z-index: var(--z-modal-nested, 1100);
+}
+
+.pp-fpop-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  color: var(--ui-text);
+}
+
+.pp-fpop-sheet-body .pp-fpop-opt,
+.pp-fpop-sheet-body .pp-fpop-act {
+  min-height: 44px;
+}
+
+/* Teleported Desktop Face Popover styles */
 .pp-fpop-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1290;
+  z-index: calc(var(--z-modal-popover, 10050) - 1);
   background: transparent;
 }
-.pp-fpop-backdrop.is-sheet {
-  background: var(--ui-overlay, rgba(0, 0, 0, 0.45));
-}
 
-.pp-fpop {
+.pp-fpop[data-floating-popup] {
   position: fixed;
-  z-index: 1300;
+  z-index: var(--z-modal-popover, 10050);
   width: min(304px, calc(100vw - 24px));
   padding: 14px;
   border-radius: 18px;
@@ -2680,27 +2935,6 @@ const storageRows = computed<StorageRow[]>(() => {
   display: flex;
   flex-direction: column;
   gap: 11px;
-}
-
-.pp-fpop.is-sheet {
-  left: 0;
-  right: 0;
-  bottom: 0;
-  top: auto;
-  width: 100%;
-  max-width: 100%;
-  border-radius: 20px 20px 0 0;
-  padding: 10px 16px max(16px, env(safe-area-inset-bottom, 0px));
-  box-sizing: border-box;
-}
-
-.pp-fpop-grabber {
-  width: 40px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--ui-text-muted);
-  opacity: 0.45;
-  margin: 0 auto 2px;
 }
 
 .pp-fpop-head {
@@ -2823,25 +3057,16 @@ const storageRows = computed<StorageRow[]>(() => {
 }
 .pp-fpop-act.is-subtle { opacity: 0.84; }
 
-.pp-fpop.is-sheet .pp-fpop-opt,
-.pp-fpop.is-sheet .pp-fpop-act { min-height: 44px; }
-
 .pp-fpop-pop-enter-active { transition: opacity 180ms cubic-bezier(0.23, 1, 0.32, 1), transform 180ms cubic-bezier(0.23, 1, 0.32, 1); }
 .pp-fpop-pop-leave-active { transition: opacity 130ms ease, transform 130ms ease; }
 .pp-fpop-pop-enter-from, .pp-fpop-pop-leave-to { opacity: 0; transform: scale(0.95); }
-
-.pp-fsheet-slide-enter-active { transition: transform 320ms cubic-bezier(0.32, 0.72, 0, 1); }
-.pp-fsheet-slide-leave-active { transition: transform 220ms cubic-bezier(0.4, 0, 0.2, 1); }
-.pp-fsheet-slide-enter-from, .pp-fsheet-slide-leave-to { transform: translateY(100%); }
 
 .pp-fpop-fade-enter-active, .pp-fpop-fade-leave-active { transition: opacity 180ms ease; }
 .pp-fpop-fade-enter-from, .pp-fpop-fade-leave-to { opacity: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   .pp-fpop-pop-enter-active,
-  .pp-fpop-pop-leave-active,
-  .pp-fsheet-slide-enter-active,
-  .pp-fsheet-slide-leave-active {
+  .pp-fpop-pop-leave-active {
     transition: opacity 140ms ease;
     transform: none !important;
   }

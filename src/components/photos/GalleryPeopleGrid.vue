@@ -255,7 +255,7 @@
 
 <script setup lang="ts">
 import { Check, EyeOff, Pencil, Pin, Users, X } from '@lucide/vue';
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { API_BASE } from '../../api/client';
 import { resolveDownloadUrl } from '../../api/drive';
 import { renditionUrl, type PeopleIndexingStatus, type PersonSummary } from '../../api/photos';
@@ -436,6 +436,10 @@ function cancelLongPress(): void {
     longPressTimer = null;
   }
 }
+
+onBeforeUnmount(() => {
+  cancelLongPress();
+});
 
 function onCardClick(e: MouseEvent | KeyboardEvent, person: GalleryPerson): void {
   if (longPressFired || editingPersonId.value === person.id) return;

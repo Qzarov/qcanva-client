@@ -1626,6 +1626,7 @@ import TabsButton from '../components/tabs/TabsButton.vue';
 import { tabsEnabled } from '../tabs/flag';
 import { showTab, tabKeyFor, updateTab } from '../tabs/registry';
 import { photosApi, type FeedItem as PhotoFeedItem } from '../api/photos';
+import { isFacesEnabled } from '../photos/facesFlag';
 import {
   createHeadroomScrollHandler,
   DESKTOP_TILE_COLS_DEFAULT,
@@ -2003,6 +2004,7 @@ export default defineComponent({
     const galleryAlbumId = ref<string | null>(null);
     const galleryFolderId = ref<string | null>(null);
     const galleryPersonId = ref<string | null>(null);
+    const galleryYandexPath = ref<string | null>(null);
     const recordDashboardReturnOrigin = () => {
       if (!isLoggedIn) return;
       const mode = activeSection.value.kind === 'gallery' ? 'media' : 'files';
@@ -7744,7 +7746,7 @@ export default defineComponent({
 
     const explorerPathOf = (section: DashboardSection): string => {
       if (section.kind === 'gallery') {
-        if (gallerySection.value === 'people') {
+        if (gallerySection.value === 'people' && isFacesEnabled()) {
           return galleryPersonId.value
             ? `/media/people/${encodeURIComponent(galleryPersonId.value)}`
             : '/media/people';
@@ -7754,13 +7756,7 @@ export default defineComponent({
       return buildExplorerPath(section, { folders: allResourceFolders.value, albums: allSpaces.value, sourcesOf: spaceSourcesOf });
     };
 
-    // Opening or leaving a Space of «Медиа» changes the address, so Back and reload return to it.
-    watch(() => galleryAlbumId.value, (id) => {
-      if (activeSection.value.kind !== 'gallery') return;
-      // An address that already names this Space (by id, by name) is left as typed.
-      const address = parseExplorerPath(currentRoutePath());
-      const key = address?.namespace === 'media' ? address.albumKey : undefined;
-      if (id && key && (key === id || resolveAlbumIdFromKey(key, allSpaces.value) === id)) return;
+    const scheduleGalleryUrlSync = () => {
       // A phone's drawer closes by popping its own history entry: the new address goes in after that.
       if (!(window.history.state as { __qspaceBackTop?: unknown } | null)?.__qspaceBackTop) {
         syncExplorerUrl({ kind: 'gallery' });
@@ -7773,33 +7769,34 @@ export default defineComponent({
       };
       const fallback = setTimeout(sync, 400);
       window.addEventListener('popstate', sync);
+    };
+
+    // Opening or leaving a Space of «Медиа» changes the address, so Back and reload return to it.
+    watch(() => galleryAlbumId.value, (id) => {
+      if (activeSection.value.kind !== 'gallery') return;
+      // An address that already names this Space (by id, by name) is left as typed.
+      const address = parseExplorerPath(currentRoutePath());
+      const key = address?.namespace === 'media' ? address.albumKey : undefined;
+      if (id && key && (key === id || resolveAlbumIdFromKey(key, allSpaces.value) === id)) return;
+      scheduleGalleryUrlSync();
     });
 
     // Entering/leaving «Люди» or opening a specific person pushes /media/people[/:id],
     // so browser/system Back and sidebar «Люди» return cleanly without a topbar Back button.
-    watch(() => [gallerySection.value, galleryPersonId.value] as const, ([sec, pid]) => {
-      if (activeSection.value.kind !== 'gallery') return;
-      if (sec !== 'people' && !pid) return;
-      const address = parseExplorerPath(currentRoutePath());
-      if (
-        address?.namespace === 'media'
-        && address.mediaSection === 'people'
-        && (address.personId ?? null) === (pid ?? null)
-      ) {
-        return;
-      }
-      if (!(window.history.state as { __qspaceBackTop?: unknown } | null)?.__qspaceBackTop) {
-        syncExplorerUrl({ kind: 'gallery' });
-        return;
-      }
-      const sync = () => {
-        window.removeEventListener('popstate', sync);
-        clearTimeout(fallback);
-        setTimeout(() => { if (activeSection.value.kind === 'gallery') syncExplorerUrl({ kind: 'gallery' }); });
-      };
-      const fallback = setTimeout(sync, 400);
-      window.addEventListener('popstate', sync);
-    });
+    watch(
+      () => [gallerySection.value, galleryPersonId.value, galleryFolderId.value, galleryYandexPath.value] as const,
+      ([sec, pid]) => {
+        if (activeSection.value.kind !== 'gallery') return;
+        const address = parseExplorerPath(currentRoutePath());
+        const urlIsPeople = address?.namespace === 'media' && address.mediaSection === 'people';
+        const wantPeople = sec === 'people' && isFacesEnabled();
+        if (!wantPeople && !urlIsPeople) return;
+        if (wantPeople && urlIsPeople && (address?.personId ?? null) === (pid ?? null)) {
+          return;
+        }
+        scheduleGalleryUrlSync();
+      },
+    );
 
     const syncExplorerUrl = (section: DashboardSection, options: { replace?: boolean } = {}) => {
       if (!isLoggedIn || syncingFromRoute) return;
@@ -7844,8 +7841,13 @@ export default defineComponent({
           if (parsed.mediaSection === 'people') {
             galleryAlbumId.value = null;
             galleryFolderId.value = null;
-            gallerySection.value = 'people';
-            galleryPersonId.value = parsed.personId ?? null;
+            if (isFacesEnabled()) {
+              gallerySection.value = 'people';
+              galleryPersonId.value = parsed.personId ?? null;
+            } else {
+              gallerySection.value = 'library';
+              galleryPersonId.value = null;
+            }
             return 'applied';
           }
           galleryPersonId.value = null;
@@ -11418,7 +11420,6 @@ export default defineComponent({
     };
     const galleryHighlightFolderId = ref<string | null>(null);
     const galleryHighlightFileId = ref<string | null>(null);
-    const galleryYandexPath = ref<string | null>(null);
     const { navDirection } = useDashboardSectionTransition({
       activeSection,
       folders: allResourceFolders,
@@ -11489,9 +11490,6 @@ export default defineComponent({
       galleryFocusedPhoto.value = null;
       mobileSidebarOpen.value = false;
       (galleryViewRef.value as { clearPeopleSelection?: () => void } | null)?.clearPeopleSelection?.();
-      if (activeSection.value.kind === 'gallery') {
-        syncExplorerUrl({ kind: 'gallery' });
-      }
     };
 
     const onGallerySelectPerson = (personId: string) => {
