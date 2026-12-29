@@ -3547,6 +3547,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/s/{token}/relative-asset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["PublicSharesController_getRelativeAsset"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/s/{token}/unlock": {
         parameters: {
             query?: never;
@@ -4189,6 +4205,38 @@ export interface paths {
         put: operations["TextDocumentsController_update"];
         post?: never;
         delete: operations["TextDocumentsController_remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/text-documents/{id}/attachment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["TextDocumentsController_getAttachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/text-documents/{id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["TextDocumentsController_uploadAttachment"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -6093,6 +6141,8 @@ export interface components {
             /** Format: date-time */
             modifiedAt: string;
             name: string;
+            ownerId: string;
+            ownerName: string | null;
             previewSrc?: string;
             processed: boolean;
             share: components["schemas"]["YandexFeedItemShareDto"] | null;
@@ -12573,7 +12623,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description SSE stream emitting snapshot, notification, and notification.updated events */
+            /** @description SSE stream emitting snapshot, notification, notification.updated and access.changed events */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13251,6 +13301,10 @@ export interface operations {
     FeedController_items: {
         parameters: {
             query?: {
+                /** @description Up to two of date, folder, album, size, owner (default: date); non-date keys must be in sort */
+                levels?: unknown;
+                /** @description Comma-separated key:dir[:sub]; keys date, folder, album, size, owner (owner takes no sub: own files first, then by name) */
+                sort?: unknown;
                 /** @description Comma-separated feed sources: qspace, yandex (default: qspace) */
                 sources?: unknown;
             };
@@ -13273,6 +13327,10 @@ export interface operations {
     FeedController_summary: {
         parameters: {
             query?: {
+                /** @description Up to two of date, folder, album, size, owner (default: date); non-date keys must be in sort */
+                levels?: unknown;
+                /** @description Comma-separated key:dir[:sub]; keys date, folder, album, size, owner (owner takes no sub: own files first, then by name) */
+                sort?: unknown;
                 /** @description Set to 1 or true to force a fresh Yandex Disk indexing pass, bypassing error cooldown */
                 retryYandex?: unknown;
                 /** @description Comma-separated feed sources: qspace, yandex (default: qspace) */
@@ -13923,6 +13981,34 @@ export interface operations {
                     "application/json": {
                         ok: boolean;
                     };
+                };
+            };
+        };
+    };
+    PublicSharesController_getRelativeAsset: {
+        parameters: {
+            query: {
+                path: string;
+                fromFileId?: string;
+                fromPath?: string;
+                sourceId?: string;
+                itemId?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                    "image/*": string;
                 };
             };
         };
@@ -14621,6 +14707,8 @@ export interface operations {
                 addedBy?: string;
                 exts?: string;
                 owners?: string;
+                /** @description 1 — only what was added on its own (files, resources, Yandex files, mounts), not the content of source folders */
+                direct?: string;
             };
             header?: never;
             path: {
@@ -15169,6 +15257,68 @@ export interface operations {
                     "application/json": {
                         deleted: boolean;
                         id: string;
+                    };
+                };
+            };
+        };
+    };
+    TextDocumentsController_getAttachment: {
+        parameters: {
+            query: {
+                snapshotId?: string;
+                token?: string;
+                t?: string;
+                path: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                    "image/*": string;
+                };
+            };
+        };
+    };
+    TextDocumentsController_uploadAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        fileName: string;
+                        mime: string;
+                        sizeBytes: number;
+                        src: string;
+                        /** @enum {string} */
+                        storage: "qdisk" | "yandex" | "hub_legacy";
                     };
                 };
             };

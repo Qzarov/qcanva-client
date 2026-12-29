@@ -10,7 +10,7 @@ import { accessRequests, ApiError, isAuthenticated, textDocuments } from "../api
 const push = vi.fn();
 const replace = vi.fn();
 
-const uploadImageMock = vi.hoisted(() => vi.fn());
+const uploadAttachmentMock = vi.hoisted(() => vi.fn());
 const showToastMock = vi.hoisted(() => vi.fn());
 
 const tiptapMock = vi.hoisted(() => ({
@@ -90,7 +90,6 @@ vi.mock("../api/client", () => ({
   getCurrentUser: vi.fn(() => ({ id: "user-1", email: "owner@example.com" })),
   isAuthenticated: vi.fn(() => true),
   setToken: vi.fn(),
-  uploadImage: (...args: unknown[]) => uploadImageMock(...args),
   textDocuments: {
     get: vi.fn().mockResolvedValue({
       document: {
@@ -102,6 +101,7 @@ vi.mock("../api/client", () => ({
       },
       role: "owner",
     }),
+    uploadAttachment: (...args: unknown[]) => uploadAttachmentMock(...args),
     permissions: vi.fn().mockResolvedValue([]),
     getMarkdown: vi.fn().mockResolvedValue({ markdown: "---\nqspace_id: doc-1\n---\n\n# Editable doc\n", revision: 0, title: "Editable doc" }),
   },
@@ -347,27 +347,30 @@ describe("TextDocumentView", () => {
       });
     });
 
-    it("uploads the file and inserts the returned URL, never the local file", async () => {
-      uploadImageMock.mockResolvedValue({
-        key: "images/a.png",
-        url: "/api/canvas/files/images/a.png",
+    it("uploads the file via textDocuments.uploadAttachment and inserts the relative attachments src", async () => {
+      uploadAttachmentMock.mockResolvedValue({
+        src: "attachments/Схема сети (1).png",
+        fileName: "Схема сети (1).png",
+        storage: "qdisk",
+        sizeBytes: 6,
+        mime: "image/png",
       });
       const wrapper = mount(TextDocumentView);
       await flushPromises();
       const chain = attachEditor();
       await nextTick();
 
-      const file = imageFile();
+      const file = imageFile("Схема сети (1).png");
       await (wrapper.vm as any).onEditorPaste({
         clipboardData: { files: [file] },
         preventDefault: vi.fn(),
       });
       await flushPromises();
 
-      expect(uploadImageMock).toHaveBeenCalledWith(file);
+      expect(uploadAttachmentMock).toHaveBeenCalledWith("doc-1", file);
       expect(chain.setImage).toHaveBeenCalledWith({
-        src: "/api/canvas/files/images/a.png",
-        alt: "photo.png",
+        src: "attachments/Схема%20сети%20%281%29.png",
+        alt: "Схема сети (1).png",
       });
       // A collaborator could not resolve a blob: or data: source.
       const src = chain.setImage.mock.calls[0]?.[0]?.src as string;
@@ -375,25 +378,87 @@ describe("TextDocumentView", () => {
       expect(src.startsWith("data:")).toBe(false);
     });
 
-    it("reports an upload failure and inserts nothing", async () => {
-      uploadImageMock.mockRejectedValue(new Error("Файл слишком большой"));
+    it("renames generic clipboard screenshot image.png to image-YYYYMMDD-HHmmss.png before upload", async () => {
+      uploadAttachmentMock.mockImplementation(async (_id: string, uploadedFile: File) => ({
+        src: `attachments/${uploadedFile.name}`,
+        fileName: uploadedFile.name,
+        storage: "qdisk",
+        sizeBytes: 6,
+        mime: "image/png",
+      }));
       const wrapper = mount(TextDocumentView);
       await flushPromises();
       const chain = attachEditor();
       await nextTick();
 
       await (wrapper.vm as any).onEditorPaste({
-        clipboardData: { files: [imageFile()] },
+        clipboardData: { files: [imageFile("image.png")] },
         preventDefault: vi.fn(),
       });
       await flushPromises();
 
-      expect(chain.setImage).not.toHaveBeenCalled();
-      expect(showToastMock).toHaveBeenCalledWith("Файл слишком большой", "error");
+      const sentFile = uploadAttachmentMock.mock.calls[0]?.[1] as File;
+      expect(sentFile.name).toMatch(/^image-\d{8}-\d{6}\.png$/);
+      expect(chain.setImage).toHaveBeenCalledWith({
+        src: `attachments/${sentFile.name}`,
+        alt: sentFile.name,
+      });
     });
 
-    it("treats a missing URL as a failure rather than inserting an empty image", async () => {
-      uploadImageMock.mockResolvedValue({ key: "images/a.png", url: "" });
+    it("supports hub_legacy fallback URLs returned by uploadAttachment for docs without disk files", async () => {
+      uploadAttachmentMock.mockResolvedValue({
+        src: "/api/canvas/files/images/11111111-2222-3333-4444-555555555555.png",
+        fileName: "photo.png",
+        storage: "hub_legacy",
+        sizeBytes: 6,
+        mime: "image/png",
+      });
+      const wrapper = mount(TextDocumentView);
+      await flushPromises();
+      const chain = attachEditor();
+      await nextTick();
+
+      await (wrapper.vm as any).onEditorPaste({
+        clipboardData: { files: [imageFile("photo.png")] },
+        preventDefault: vi.fn(),
+      });
+      await flushPromises();
+
+      expect(chain.setImage).toHaveBeenCalledWith({
+        src: "/api/canvas/files/images/11111111-2222-3333-4444-555555555555.png",
+        alt: "photo.png",
+      });
+    });
+
+    it("reports an upload failure and localized error codes without inserting anything", async () => {
+      useI18n().setLocale("ru");
+      uploadAttachmentMock
+        .mockRejectedValueOnce(new Error("Файл слишком большой"))
+        .mockRejectedValueOnce(new ApiError(409, "disconnected", { code: "yandex_disconnected" }))
+        .mockRejectedValueOnce(new ApiError(507, "quota", { code: "yandex_quota_exceeded" }))
+        .mockRejectedValueOnce(new ApiError(409, "conflict", { code: "attachments_path_is_file" }));
+      const wrapper = mount(TextDocumentView);
+      await flushPromises();
+      const chain = attachEditor();
+      await nextTick();
+
+      for (let i = 0; i < 4; i++) {
+        await (wrapper.vm as any).onEditorPaste({
+          clipboardData: { files: [imageFile()] },
+          preventDefault: vi.fn(),
+        });
+        await flushPromises();
+      }
+
+      expect(chain.setImage).not.toHaveBeenCalled();
+      expect(showToastMock).toHaveBeenNthCalledWith(1, "Файл слишком большой", "error");
+      expect(showToastMock).toHaveBeenNthCalledWith(2, useI18n().t("attachmentYandexDisconnected"), "error");
+      expect(showToastMock).toHaveBeenNthCalledWith(3, useI18n().t("attachmentYandexQuotaExceeded"), "error");
+      expect(showToastMock).toHaveBeenNthCalledWith(4, useI18n().t("attachmentPathIsFile"), "error");
+    });
+
+    it("treats a missing src as a failure rather than inserting an empty image", async () => {
+      uploadAttachmentMock.mockResolvedValue({ src: "", fileName: "a.png", storage: "qdisk", sizeBytes: 1, mime: "image/png" });
       const wrapper = mount(TextDocumentView);
       await flushPromises();
       const chain = attachEditor();
@@ -424,11 +489,17 @@ describe("TextDocumentView", () => {
       await flushPromises();
 
       expect(preventDefault).not.toHaveBeenCalled();
-      expect(uploadImageMock).not.toHaveBeenCalled();
+      expect(uploadAttachmentMock).not.toHaveBeenCalled();
     });
 
     it("uploads images dropped onto the page", async () => {
-      uploadImageMock.mockResolvedValue({ key: "k", url: "/api/img/d.png" });
+      uploadAttachmentMock.mockResolvedValue({
+        src: "attachments/dropped.png",
+        fileName: "dropped.png",
+        storage: "qdisk",
+        sizeBytes: 6,
+        mime: "image/png",
+      });
       const wrapper = mount(TextDocumentView);
       await flushPromises();
       const chain = attachEditor();
@@ -443,15 +514,15 @@ describe("TextDocumentView", () => {
 
       expect(preventDefault).toHaveBeenCalled();
       expect(chain.setImage).toHaveBeenCalledWith({
-        src: "/api/img/d.png",
+        src: "attachments/dropped.png",
         alt: "dropped.png",
       });
     });
 
     it("uploads every selected file when several are picked", async () => {
-      uploadImageMock
-        .mockResolvedValueOnce({ key: "1", url: "/api/img/1.png" })
-        .mockResolvedValueOnce({ key: "2", url: "/api/img/2.png" });
+      uploadAttachmentMock
+        .mockResolvedValueOnce({ src: "attachments/1.png", fileName: "1.png", storage: "qdisk", sizeBytes: 6, mime: "image/png" })
+        .mockResolvedValueOnce({ src: "attachments/2.png", fileName: "2.png", storage: "qdisk", sizeBytes: 6, mime: "image/png" });
       const wrapper = mount(TextDocumentView);
       await flushPromises();
       const chain = attachEditor();
@@ -463,15 +534,37 @@ describe("TextDocumentView", () => {
       });
       await flushPromises();
 
-      expect(uploadImageMock).toHaveBeenCalledTimes(2);
+      expect(uploadAttachmentMock).toHaveBeenCalledTimes(2);
       expect(chain.setImage).toHaveBeenNthCalledWith(1, {
-        src: "/api/img/1.png",
+        src: "attachments/1.png",
         alt: "1.png",
       });
       expect(chain.setImage).toHaveBeenNthCalledWith(2, {
-        src: "/api/img/2.png",
+        src: "attachments/2.png",
         alt: "2.png",
       });
+    });
+
+    it("passes resolvedId and imageToken to TextDocumentHistoryPanel for snapshot image rendering", async () => {
+      vi.mocked(textDocuments.get).mockResolvedValueOnce({
+        document: {
+          id: "doc-1",
+          title: "Editable doc",
+          revision: 2,
+          visibility: "private",
+          listedInPublic: false,
+        },
+        role: "owner",
+        imageToken: "tok-history-123",
+        imageTokenExpiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      });
+      const wrapper = mount(TextDocumentView);
+      await flushPromises();
+
+      const panel = wrapper.findComponent({ name: "TextDocumentHistoryPanel" });
+      expect(panel.exists()).toBe(true);
+      expect(panel.props("documentId")).toBe("doc-1");
+      expect(panel.props("imageToken")).toBe("tok-history-123");
     });
   });
 

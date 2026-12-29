@@ -81,12 +81,11 @@ export type FeedItem = Override<
     dateSource?: HubFeedItemDto['dateSource'];
     previewSrc?: string | null;
     thumbUrl?: string | null;
+    /** Whose file it is (the `owner` key groups by it). */
+    ownerId?: string;
+    ownerName?: string | null;
   }
-> & {
-  /** Whose file it is (the `owner` key groups by it). */
-  ownerId?: string;
-  ownerName?: string | null;
-};
+>;
 
 export interface PhotoMeta {
   cameraMake: string | null;
