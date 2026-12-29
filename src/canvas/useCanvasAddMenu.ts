@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue';
 
 export interface CanvasAddMenuEntry {
-  key: 'text' | 'group' | 'image' | 'canvas' | 'document';
+  key: 'text' | 'group' | 'image' | 'canvas' | 'document' | 'file';
   label: string;
   icon: string;
 }
@@ -15,9 +15,10 @@ interface CanvasAddMenuOptions {
   openImage: () => void;
   openCanvas: () => void;
   openDocument: () => void;
+  file?: { label: string; open: () => void };
 }
 
-const ADD_MENU_ICONS: Record<CanvasAddMenuEntry['key'], string> = {
+const ADD_MENU_ICONS: Record<Exclude<CanvasAddMenuEntry['key'], 'file'>, string> = {
   text: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16"/><path d="M4 12h10"/><path d="M4 18h7"/></svg>',
   group: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 2"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>',
   image: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>',
@@ -34,6 +35,7 @@ export function useCanvasAddMenu(options: CanvasAddMenuOptions) {
     { key: 'image', label: options.t('addImage'), icon: ADD_MENU_ICONS.image },
     { key: 'canvas', label: options.t('addCanvasEmbed'), icon: ADD_MENU_ICONS.canvas },
     { key: 'document', label: options.t('addDocumentEmbed'), icon: ADD_MENU_ICONS.document },
+    ...(options.file ? [{ key: 'file' as const, label: options.file.label, icon: ADD_MENU_ICONS.document }] : []),
   ]);
 
   const closeAddMenu = () => {
@@ -51,6 +53,7 @@ export function useCanvasAddMenu(options: CanvasAddMenuOptions) {
     if (key === 'group') return options.addGroup();
     if (key === 'image') return options.openImage();
     if (key === 'canvas') return options.openCanvas();
+    if (key === 'file') return options.file?.open();
     return options.openDocument();
   };
 

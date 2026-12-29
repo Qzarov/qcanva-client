@@ -123,7 +123,7 @@
         :on-node-drag-start="onNodeDragStart"
         :on-node-context-menu="onNodeContextMenu"
         :on-resize-start="onResizeStart"
-        :get-image-src="getImageSrc"
+        :get-image-src="fileHost ? (file) => fileHost!.image(file ?? '', node.id) : getImageSrc"
         :on-image-error="onImageError"
       />
       <!-- Interactive template nodes -->
@@ -294,6 +294,7 @@ import { useCanvasMinimap } from '../canvas/useCanvasMinimap';
 import { useCanvasEmbeds } from '../canvas/useCanvasEmbeds';
 import { useCanvasDndTemplate } from '../canvas/useCanvasDndTemplate';
 import { useCanvasTemplateNodes } from '../canvas/useCanvasTemplateNodes';
+import type { CanvasFileHost } from '../canvas/fileHost';
 import { useCanvasAddMenu } from '../canvas/useCanvasAddMenu';
 import { getNodeFirstLine, getNodeFirstLineAlignValue, getNodeRestText, groupColorClass, nodeColorClass, nodePosition, nodePresentationClass, renderCanvasMarkdown } from '../canvas/nodePresentation';
 import { useCanvasNodeStyleControls } from '../canvas/useCanvasNodeStyleControls';
@@ -383,6 +384,7 @@ export default defineComponent({
   name: "CanvasLoader",
   components: { CanvasColorMenu, BoardPreview, CanvasRulerOverlay, CanvasNodeLink, CanvasNodeImage, CanvasNodeEmbed, CanvasNodeDocument, CanvasNodeText, CanvasNodeGroup, CanvasNodeTemplate, CanvasMinimap, CanvasContextMenu, CanvasControls, CanvasFullscreenTextEditor, CanvasRemoteCursors, CanvasDrawCapture, CanvasFileInputs, CanvasEdgeLayer, CanvasDrawingLayer },
   props: {
+    fileHost: { type: Object as PropType<CanvasFileHost>, default: undefined },
     textSyncStatus: { type: Object as PropType<{ kind: 'synced' | 'saving' | 'offline' | 'failed'; label: string }>, default: () => ({ kind: 'offline', label: '' }) },
     rulerActive:{type:Boolean,default:false},
     rulerMeasurements:{type:Array as PropType<RulerMeasurement[]>,default:()=>[]},
@@ -432,7 +434,8 @@ export default defineComponent({
     // Phone layout - the same breakpoint that shows .mobile-only UI (style.css).
     // There a text card is never edited inline: only the bottom toolbar's
     // "edit text" action opens it, in a full-screen editor.
-    const isMobileLayout = useMediaQuery(LAYOUT.canvasCompact);
+    const compact = useMediaQuery(LAYOUT.canvasCompact);
+    const isMobileLayout = computed(() => !props.fileHost && compact.value);
     const { enabled: minimapEnabled, size: minimapSize } = useMinimapPreference();
     const viewport = ref<HTMLDivElement | null>(null);
     const viewportSize = reactive({ width: 0, height: 0 });
@@ -641,7 +644,7 @@ export default defineComponent({
       return ids;
     };
 
-    const renderMarkdown = renderCanvasMarkdown;
+    const renderMarkdown = props.fileHost?.markdown ?? renderCanvasMarkdown;
 
     // Editing state
     const editorRefs = ref<HTMLTextAreaElement[]>([]);
@@ -2410,6 +2413,7 @@ export default defineComponent({
     };
 
     const onExportCanvas = () => {
+      if (props.fileHost) return props.fileHost.exportCopy();
       const data = JSON.stringify({ nodes: nodes.value, edges: edges.value }, null, 2);
       const blob = new Blob([data], { type: "application/json" });
       const url = URL.createObjectURL(blob);
@@ -2421,6 +2425,7 @@ export default defineComponent({
     };
 
     const openImagePicker = () => {
+      if (props.fileHost) return props.fileHost.pick('image');
       fileInputs.value?.openImage();
     };
 
@@ -2454,6 +2459,7 @@ export default defineComponent({
     };
 
     const openDndPortraitPicker = (node: CanvasNode) => {
+      if (props.fileHost) return props.fileHost.unavailable();
       dndPortraitNodeId.value = node.id;
       fileInputs.value?.openPortrait();
     };
@@ -2489,8 +2495,9 @@ export default defineComponent({
       addText: addTextNodeCenter,
       addGroup: addGroupCenter,
       openImage: openImagePicker,
-      openCanvas: () => emit('open-embed'),
-      openDocument: () => emit('open-doc-embed'),
+      openCanvas: () => props.fileHost ? props.fileHost.pick('canvas') : emit('open-embed'),
+      openDocument: () => props.fileHost ? props.fileHost.pick('document') : emit('open-doc-embed'),
+      file: props.fileHost ? { label: 'Файл из vault', open: () => props.fileHost?.pick('file') } : undefined,
     });
 
     const { onKeyDown } = useCanvasKeyboardShortcuts({
@@ -2974,6 +2981,13 @@ export default defineComponent({
       applyRemoteData,
       applyRemoteOp,
       getCanvasData,
+      insertFileNode(node: CanvasNode) {
+        if (!props.fileHost || props.readonly || nodes.value.some(n => n.id === node.id)) return;
+        pushUndo();
+        nodes.value.push(node);
+        selectedNodeIds.value = [node.id];
+        scheduleChange(true);
+      },
       duplicateSelection,
       deleteSelection,
       searchNodes,

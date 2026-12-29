@@ -733,6 +733,7 @@ import AccountMenu from '../components/AccountMenu.vue';
 import AccessGate from '../components/AccessGate.vue';
 import { createSyncEventStore, syncReasonLabel, type SyncRejectReason } from '../canvas/syncEvents';
 import { shouldRetryCanvasReject } from '../canvas/syncRetry';
+import { aligns } from '../canvas/textAlignment';
 import { useCanvasSocket } from '../composables/useCanvasSocket';
 import { useCanvasImageTokens } from '../composables/useCanvasImageTokens';
 import {useCanvasRuler} from '../composables/useCanvasRuler';
@@ -759,7 +760,7 @@ import { useLivenessChecks } from '../tabs/useLivenessChecks';
 import WinterSnowfall from '../components/dashboard/WinterSnowfall.vue';
 import { useWinterTheme } from '../composables/useWinterTheme';
 import CanvasLoader from '../components/CanvasLoader.vue';
-import type { CanvasLoaderApi, CanvasTextAlignment } from '../canvas/loaderApi';
+import type { CanvasLoaderApi } from '../canvas/loaderApi';
 import MobileModebar from '../canvas/MobileModebar.vue';
 import MobileNodeToolbar from '../canvas/MobileNodeToolbar.vue';
 import CanvasNodeToolbar from '../canvas/CanvasNodeToolbar.vue';
@@ -892,13 +893,6 @@ export default defineComponent({
         }
       }
     };
-
-    const aligns: { v: CanvasTextAlignment; l: string; icon: string }[] = [
-      { v: 'left', l: 'Left', icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="15" y2="12"/><line x1="3" y1="18" x2="18" y2="18"/></svg>' },
-      { v: 'center', l: 'Center', icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="6" y1="12" x2="18" y2="12"/><line x1="5" y1="18" x2="19" y2="18"/></svg>' },
-      { v: 'right', l: 'Right', icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="6" y1="18" x2="21" y2="18"/></svg>' },
-      { v: 'justify', l: 'Justify', icon: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>' },
-    ];
 
     const loading = ref(true);
     const cacheStatus = ref<{ kind: 'refreshing' | 'success' | 'error'; text: string } | null>(null);

@@ -155,6 +155,34 @@ describe('CanvasLoader add menu', () => {
     expect(wrapper.find('.ctrl-add-menu').exists()).toBe(false);
   });
 
+  it('routes file insertion to the file host and includes it in undo history', async () => {
+    const pick = vi.fn();
+    const wrapper = mount(CanvasLoader, {
+      props: {
+        initialData: { nodes: [], edges: [] },
+        fileHost: {
+          pick, image: () => '', markdown: (text: string) => text,
+          exportCopy: vi.fn(), unavailable: vi.fn(),
+        },
+      },
+    });
+    await flushPromises();
+    await wrapper.find('.ctrl-add-trigger').trigger('click');
+    const choices = wrapper.findAll('.ctrl-add-menu-item');
+    expect(choices.at(-1)!.text()).toBe('Файл из vault');
+    await choices.at(-1)!.trigger('click');
+    expect(pick).toHaveBeenCalledWith('file');
+    const node = { id: 'note', type: 'text', text: '[[./План.md]]', x: 2, y: 4, width: 200, height: 92 };
+    wrapper.vm.insertFileNode(node);
+    wrapper.vm.insertFileNode(node);
+    expect(wrapper.vm.getCanvasData().nodes).toEqual([node]);
+    wrapper.vm.undo();
+    expect(wrapper.vm.getCanvasData().nodes).toHaveLength(0);
+    wrapper.vm.redo();
+    expect(wrapper.vm.getCanvasData().nodes).toEqual([node]);
+    wrapper.unmount();
+  });
+
   it('labels the menu in the selected locale', async () => {
     useI18n().setLocale('en');
     const wrapper = mountLoader();
