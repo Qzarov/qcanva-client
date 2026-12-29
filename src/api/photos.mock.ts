@@ -1,4 +1,4 @@
-import { ApiError } from './client';
+import { ApiError, getCurrentUser } from './client';
 import type {
   Album,
   FeedGroup,
@@ -145,6 +145,9 @@ function inDemoSpace(id: string, fileId: string): boolean {
 }
 
 export function createPhotosMock(): PhotosMockApi {
+  // Own files are the signed-in user's, as the hub answers.
+  const user = typeof localStorage === 'undefined' ? null : getCurrentUser();
+  const me = { ownerId: user?.id ?? 'mock-me', ownerName: user?.name ?? null };
   const albumsList: MockAlbumData[] = INITIAL_ALBUMS.map((a) => ({ ...a }));
   const preferences = new Map<string, unknown>();
   const itemEdits = new Map<string, { description: string | null; rating: number | null }>();
@@ -243,6 +246,7 @@ export function createPhotosMock(): PhotosMockApi {
         albumIds,
         thumbhash,
         share,
+        ...(share ? { ownerId: share.ownerId, ownerName: share.ownerName } : me),
         // The hub always says when a file arrived; unprocessed ones are grouped by it.
         uploadedAt: dateIso,
         modifiedAt: dateIso,
@@ -291,6 +295,7 @@ export function createPhotosMock(): PhotosMockApi {
         albumIds: [],
         thumbhash: null,
         share: null,
+        ...me,
         source: 'yandex',
         previewSrc: svgUrl((idx * 47) % 360, 'YD', 256, 256),
       });
@@ -359,7 +364,12 @@ export function createPhotosMock(): PhotosMockApi {
     if (level === 'album') {
       return item.albumIds.length > 0 ? item.albumIds : ['none'];
     }
+    if (level === 'owner') return [item.ownerId!.toLowerCase()];
     return [getSizeBucket(item.bytes)];
+  }
+
+  function groupOwner(key: string, item: FeedItem): NonNullable<FeedGroup['owner']> {
+    return { id: key, name: item.ownerName ?? '', me: key === me.ownerId.toLowerCase() };
   }
 
   function sortGroups(
@@ -373,6 +383,13 @@ export function createPhotosMock(): PhotosMockApi {
     const sub = spec?.sub ?? 'name';
 
     groups.sort((a, b) => {
+      if (level === 'owner') {
+        // «Вы» first whatever the direction, the unnamed last.
+        const rank = (g: FeedGroup) => (g.owner!.me ? 0 : g.owner!.name ? 1 : 2);
+        return rank(a) - rank(b)
+          || a.owner!.name.localeCompare(b.owner!.name, 'ru') * (dir === 'desc' ? -1 : 1)
+          || a.key.localeCompare(b.key);
+      }
       if (level === 'date') {
         return dir === 'desc' ? b.key.localeCompare(a.key) : a.key.localeCompare(b.key);
       }
@@ -598,6 +615,7 @@ export function createPhotosMock(): PhotosMockApi {
               key: k2,
               count: subItems.length,
               ...(subFolder ? { folder: subFolder } : {}),
+              ...(level2 === 'owner' ? { owner: groupOwner(k2, subItems[0]!) } : {}),
               ...(subAlbum ? { album: subAlbum } : {}),
               ...(hasExplicitSources ? { segments: buildSegments(subItems) } : {}),
             });
@@ -609,6 +627,7 @@ export function createPhotosMock(): PhotosMockApi {
           key: k1,
           count: items.length,
           ...(folder ? { folder } : {}),
+          ...(level1 === 'owner' ? { owner: groupOwner(k1, items[0]!) } : {}),
           ...(album ? { album } : {}),
           ...(subs ? { subs } : {}),
           ...(!level2 && hasExplicitSources ? { segments: buildSegments(items) } : {}),

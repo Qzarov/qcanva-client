@@ -9,7 +9,6 @@ import {
   uploadClientThumbnail,
 } from './clientMediaUpload';
 
-/** `owner` is grouped on the client: the hub does not know the key and must never get it. */
 export type SortKey = 'date' | 'folder' | 'album' | 'size' | 'owner';
 export type FolderAlbumSubKey = 'name' | 'size' | 'created' | 'added';
 export type DateSubKey = 'taken' | 'uploaded' | 'modified';
@@ -49,8 +48,8 @@ export type FeedGroup = {
   count: number;
   folder?: FeedGroupFolder;
   album?: FeedGroupAlbum;
-  /** Client-side grouping by owner only. */
-  owner?: { name: string; me: boolean };
+  /** At the `owner` level; the group key is the owner's id. */
+  owner?: { id: string; name: string; me: boolean };
   subs?: FeedGroup[];
   segments?: FeedGroupSegment[];
 };
@@ -83,7 +82,11 @@ export type FeedItem = Override<
     previewSrc?: string | null;
     thumbUrl?: string | null;
   }
->;
+> & {
+  /** Whose file it is (the `owner` key groups by it). */
+  ownerId?: string;
+  ownerName?: string | null;
+};
 
 export interface PhotoMeta {
   cameraMake: string | null;

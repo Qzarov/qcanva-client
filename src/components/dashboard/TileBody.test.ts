@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { mount } from '@vue/test-utils';
-import { describe, expect, it } from 'vitest';
+import { nextTick } from 'vue';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import TileBody from './TileBody.vue';
 
 describe('TileBody', () => {
@@ -38,5 +39,35 @@ describe('TileBody', () => {
     const w = mount(TileBody, { props: { kind: 'file', name: 'a', preview: '/a' } });
     await w.get('[data-tile-preview]').trigger('error');
     expect(w.emitted('preview-error')).toHaveLength(1);
+  });
+
+  describe('lazy', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('away from the screen keeps only the caption, near it shows everything', async () => {
+      const seen: Array<(near: boolean) => void> = [];
+      vi.stubGlobal('IntersectionObserver', class {
+        private readonly callback: IntersectionObserverCallback;
+        constructor(callback: IntersectionObserverCallback) { this.callback = callback; }
+        observe(target: Element) {
+          seen.push((isIntersecting) => this.callback([{ target, isIntersecting } as IntersectionObserverEntry], this as unknown as IntersectionObserver));
+        }
+        unobserve() {}
+      });
+      const w = mount(TileBody, { props: { kind: 'text-document', name: 'План', meta: 'Аня', lazy: true }, slots: { page: '<i data-page />' } });
+      await nextTick();
+      expect(w.text()).toContain('План');
+      expect(w.text()).toContain('Аня');
+      expect(w.find('[data-page], svg').exists()).toBe(false);
+
+      seen[0]!(false);
+      await nextTick();
+      expect(w.find('[data-page]').exists()).toBe(false);
+
+      seen[0]!(true);
+      await nextTick();
+      expect(w.find('[data-page]').exists()).toBe(true);
+      expect(w.find('.q-tile-kind svg').exists()).toBe(true);
+    });
   });
 });

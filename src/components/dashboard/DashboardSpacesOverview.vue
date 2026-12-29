@@ -82,6 +82,7 @@
           <FeedTreeView
             v-if="viewMode === 'table'"
             :nodes="treeNodes"
+            place-scope="spaces"
             :selected-keys="sel.selection.value"
             :preview-of="treePreviewOf"
             :empty-text="t('noFilterMatches')"
@@ -98,6 +99,7 @@
           <FeedTreeTiles
             v-else
             :nodes="treeNodes"
+            place-scope="spaces"
             :selected-keys="sel.selection.value"
             :preview-of="treePreviewOf"
             :empty-text="t('noFilterMatches')"
@@ -231,8 +233,8 @@
                   <button type="button" class="dash-empty-reset" data-spaces-group-retry @click="retryForeign(group.space.id)">{{ t('retry') }}</button>
                 </p>
                 <!-- As many blanks as the Space holds, so what is below does not move when the tiles come. -->
-                <div v-else-if="group.space?.status === 'loading' && !group.items.length && group.space.itemCount" class="dash-grid q-tile-grid" data-spaces-group-loading aria-busy="true">
-                  <span v-for="n in Math.min(group.space.itemCount, FOREIGN_PAGE)" :key="n" class="q-tile spov-blank" />
+                <div v-else-if="group.space?.status === 'loading' && !group.items.length && holds(group.space)" class="dash-grid q-tile-grid" data-spaces-group-loading aria-busy="true">
+                  <span v-for="n in Math.min(holds(group.space), FOREIGN_PAGE)" :key="n" class="q-tile spov-blank" />
                 </div>
                 <p v-else-if="!group.items.length" class="spov-group-empty" data-spaces-group-empty>{{ t(group.space?.status === 'loading' ? 'loading' : 'spovSpaceEmpty') }}</p>
                 <div v-else class="dash-grid q-tile-grid" data-feed-grid="spaces">
@@ -868,6 +870,9 @@ watch([items, viewMode], ([list, mode]) => mode !== 'table' && loadFolderCovers(
 
 // The overview carries no Space covers; the app's own list of Spaces does.
 const { spaces: knownSpaces, load: loadSpaces } = useSpaces();
+/** How many objects a Space holds, its folders' included; only the list of Spaces counts those. */
+const listedTotals = computed(() => new Map(knownSpaces.value.map((space) => [space.id, space.totalCount])));
+const holds = (space: SpacesSpace): number => listedTotals.value.get(space.id) ?? space.itemCount ?? 0;
 watch(spacesLayout, (layout) => { if (layout === 'tree') void loadSpaces(); }, { immediate: true });
 const coverIdsOfSpace = (spaceId: string) => knownSpaces.value.find((space) => space.id === spaceId)?.coverFileIds?.slice(0, 4) ?? [];
 watch(knownSpaces, (list) => {
@@ -1141,7 +1146,7 @@ const treeNodes = computed<OverviewNode[]>(() => {
       name: space.name,
       isBranch: true,
       heap: true,
-      count: matches ? matches.length : space.itemCount,
+      count: matches ? matches.length : holds(space),
       updatedAt: space.updatedAt,
       meta: spaceAccessLabel(space),
       ...(matches
