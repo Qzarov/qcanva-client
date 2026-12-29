@@ -25,6 +25,7 @@ const loading = ref(false);
 const connected = ref(false);
 
 const incomingListeners = new Set<() => void>();
+const accessListeners = new Set<() => void>();
 
 let eventSource: EventSource | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -48,14 +49,26 @@ export function onIncomingMutated(cb: () => void): () => void {
   };
 }
 
-export function notifyIncomingMutated(): void {
-  for (const listener of incomingListeners) {
+function callAll(listeners: Set<() => void>): void {
+  for (const listener of listeners) {
     try {
       listener();
     } catch {
       // Keep other subscribers running.
     }
   }
+}
+
+export function notifyIncomingMutated(): void {
+  callAll(incomingListeners);
+}
+
+/** The hub says this person can open less than before: whatever is open re-checks itself. */
+export function onAccessChanged(cb: () => void): () => void {
+  accessListeners.add(cb);
+  return () => {
+    accessListeners.delete(cb);
+  };
 }
 
 export function isRegularAuthenticatedSession(): boolean {
@@ -190,6 +203,12 @@ function openStream(token: string): void {
     if (typeof data.unreadCount === 'number') {
       unreadCount.value = data.unreadCount;
     }
+  });
+
+  es.addEventListener('access.changed', () => {
+    if (eventSource !== es) return;
+    callAll(accessListeners);
+    notifyIncomingMutated();
   });
 
   es.onerror = () => {
@@ -341,6 +360,7 @@ export function resetNotificationsState(): void {
   registeredPushToken = null;
   activeRouter = null;
   incomingListeners.clear();
+  accessListeners.clear();
 }
 
 export function useNotifications(router?: Router) {
