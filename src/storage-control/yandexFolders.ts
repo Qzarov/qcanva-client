@@ -6,6 +6,7 @@ import { formatFiles } from '../utils/deviceStatus';
 export type YandexFolders = ReadonlySet<string> | null;
 
 const TIMEOUT_MS = 3_000;
+const MAP_TIMEOUT_MS = 10_000 - TIMEOUT_MS;
 
 export function readYandexFolders(): Promise<YandexFolders> {
   const asked = (async (): Promise<YandexFolders> => {
@@ -144,12 +145,14 @@ export function yandexOnDevice(
 export async function readYandexOnDevice(nodeId: string): Promise<YandexOnDevice> {
   const ids = await readYandexFolders();
   if (!ids || ids.size === 0) return { unchecked: [], unconfirmed: 0 };
-  try {
-    const rows = (await driveApi.getStorageMap()).folders ?? [];
+  const notChecked: YandexOnDevice = { unchecked: [{ name: null, files: null }], unconfirmed: 0 };
+  const asked = driveApi.getStorageMap().then((map) => {
+    const rows = map.folders ?? [];
     return yandexOnDevice(rows, yandexParts(rows, ids), nodeId);
-  } catch {
-    return { unchecked: [{ name: null, files: null }], unconfirmed: 0 };
-  }
+  }).catch(() => notChecked);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<YandexOnDevice>((resolve) => { timer = setTimeout(() => resolve(notChecked), MAP_TIMEOUT_MS); });
+  return Promise.race([asked, limit]).finally(() => clearTimeout(timer));
 }
 
 export function yandexUncheckedText(

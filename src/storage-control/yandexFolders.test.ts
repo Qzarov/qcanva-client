@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { driveApi } from '../api/drive';
 import { checkChange, refusalText } from './changeMode';
 import { buildMatrix } from './model';
-import { readYandexFolders, yandexParts } from './yandexFolders';
+import { readYandexFolders, readYandexOnDevice, yandexParts } from './yandexFolders';
 
 const dev = (onlyHereFiles: number) => ({ nodeId: 'n1', files: onlyHereFiles, bytes: onlyHereFiles, onlyHereFiles });
 /** Counts cover the whole subtree, as the hub sends them. */
@@ -104,5 +104,19 @@ describe('the hub\'s two numbers for a Yandex Disk folder', () => {
       devices: [device], yandexFolderIds: new Set(['ya']),
     })[0]!;
     expect(held.yandexOnHub).toBe(true);
+  });
+});
+
+describe('a storage map that never answers', () => {
+  afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+
+  it('ends as «not checked», so that removing a device is not blocked', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(driveApi, 'listExternalMounts').mockResolvedValue({ mounts: [{ provider: 'yandex', folderId: 'ya' }] } as never);
+    vi.spyOn(driveApi, 'getStorageMap').mockReturnValue(new Promise(() => {}));
+    let found: unknown;
+    void readYandexOnDevice('n1').then((r) => { found = r; });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(found).toEqual({ unchecked: [{ name: null, files: null }], unconfirmed: 0 });
   });
 });
