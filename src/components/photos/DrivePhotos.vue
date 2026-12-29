@@ -1165,6 +1165,7 @@ import {
   type FeedPeriod,
   type FeedSource,
   type PeopleIndexingStatus,
+  type PeopleListSection,
   type PersonSummary,
   type SortKey,
 } from '../../api/photos';
@@ -3050,6 +3051,14 @@ async function loadAllPeople(): Promise<void> {
   }
 }
 
+const VALID_STRIP_SECTIONS: ReadonlySet<string> = new Set<PeopleListSection>([
+  'library',
+  'photos',
+  'favorites',
+  'mine',
+  'recent',
+]);
+
 let stripPeopleSeq = 0;
 async function loadContextStripPeople(): Promise<void> {
   if (!facesEnabled || showPeopleGrid.value || isPersonPage.value || props.activeSection === 'trash' || props.activeSection === 'videos' || isYandexMode.value) {
@@ -3058,11 +3067,15 @@ async function loadContextStripPeople(): Promise<void> {
   }
   const seq = ++stripPeopleSeq;
   try {
+    const folderId = props.externalFolderId && props.externalFolderId !== 'root' ? props.externalFolderId : null;
+    const section = effectiveAlbumId.value || folderId
+      ? null
+      : (VALID_STRIP_SECTIONS.has(props.activeSection) ? (props.activeSection as PeopleListSection) : null);
     const res = await photosApi.listPeople({
       scope: props.activeSection === 'mine' ? 'mine' : 'all',
       spaceId: effectiveAlbumId.value,
-      folderId: props.externalFolderId,
-      section: effectiveAlbumId.value ? null : props.activeSection,
+      folderId,
+      section,
     });
     if (seq !== stripPeopleSeq) return;
     contextStripPeople.value = (res.people ?? []).filter((p) => !p.hidden && p.count > 0);

@@ -1,5 +1,6 @@
 import { API_BASE, ApiError, onAuthCleared, request } from './client';
 import { resolveDownloadUrl } from './drive';
+import type { operations } from './hub-schema';
 import type { HubSchema, Override } from './hub-types';
 import { createPhotosMock, renditionUrlMock, type PhotosMockApi, type PhotosMockDrive } from './photos.mock';
 import {
@@ -150,75 +151,37 @@ export interface PhotoAiDetails {
   source: 'provider' | 'mcp' | 'clip' | null;
 }
 
-export interface PhotoFaceDto {
-  faceId: string;
-  personId: string | null;
-  personName: string | null;
-  personHidden: boolean;
-  personPhotoCount: number;
-  box: { x1: number; y1: number; x2: number; y2: number };
-  imageWidth: number;
-  imageHeight: number;
-  score: number;
-  cropUrl: string;
-  source: 'ml' | 'manual' | 'immich_import';
-}
-
-export interface PersonSummary {
-  id: string;
-  name: string;
-  count: number;
-  ownCount: number;
-  sharedCount: number;
-  pinned: boolean;
-  hidden: boolean;
-  birthDate: string | null;
-  coverFaceId: string | null;
-  thumbUrl: string | null;
-  matchedFileIds?: string[];
-}
-
-export interface PersonMergeSuggestion {
-  personId: string;
-  name: string;
-  thumbUrl: string | null;
-  count: number;
-  distance: number;
-}
-
-export interface PersonDetails extends PersonSummary {
-  mergeSuggestions?: PersonMergeSuggestion[];
-}
-
-export interface PeopleIndexingStatus {
-  totalPhotos: number;
-  scannedPhotos: number;
-  pendingPhotos: number;
-  pendingClusterFaces: number;
-}
-
-export interface PeopleListResponse {
-  people: PersonSummary[];
-  indexing: PeopleIndexingStatus;
-}
-
-export interface PersonFaceItem {
-  faceId: string;
-  fileId: string;
-  hash: string;
-  thumbUrl: string;
-  score: number;
-  takenAt: string | null;
-}
+export type PhotoFaceBox = HubSchema<'FaceBoxDto'>;
+export type PhotoFaceDto = HubSchema<'PhotoFaceDto'>;
+export type PersonSummary = HubSchema<'PersonSummaryDto'>;
+export type PersonMergeSuggestion = HubSchema<'PersonMergeSuggestionDto'>;
+export type PersonDetails = HubSchema<'PersonDetailsDto'>;
+export type PeopleIndexingStatus = HubSchema<'PeopleIndexingStatusDto'>;
+export type PeopleListResponse = Omit<HubSchema<'PeopleListResponseDto'>, 'hiddenCount' | 'unnamedCount'> & {
+  hiddenCount?: number;
+  unnamedCount?: number;
+};
+export type PersonFaceItem = HubSchema<'PersonFaceItemDto'>;
+export type PersonFacesResponse = HubSchema<'PersonFacesResponseDto'>;
+export type MergePeopleResponse = HubSchema<'MergePeopleResponseDto'>;
+export type SplitPersonBody = HubSchema<'SplitPersonBodyDto'>;
+export type SplitPersonResponse = HubSchema<'SplitPersonResponseDto'>;
+export type UpdatePersonPatch = Partial<HubSchema<'UpdatePersonBodyDto'>>;
+export type UpdateFacePatch = Partial<HubSchema<'UpdateFaceBodyDto'>>;
+export type PeopleListSection = NonNullable<
+  NonNullable<operations['PeopleController_list']['parameters']['query']>['section']
+>;
 
 export interface PeopleListQuery {
   scope?: 'all' | 'mine';
   includeHidden?: boolean;
+  includeUnnamed?: boolean;
   search?: string;
   spaceId?: string | null;
   folderId?: string | null;
-  section?: string | null;
+  section?: PeopleListSection | null;
   includeFileIds?: boolean;
+  limit?: number;
 }
 
 export interface PhotoDetails {
@@ -281,16 +244,11 @@ export interface PhotosApi {
   ): Promise<{ items: FeedItem[]; nextCursor: string | null }>;
   listPeople(q?: PeopleListQuery): Promise<PeopleListResponse>;
   getPerson(id: string, opts?: { scope?: 'all' | 'mine' }): Promise<PersonDetails>;
-  updatePerson(
-    id: string,
-    patch: { name?: string; hidden?: boolean; pinned?: boolean; birthDate?: string | null; coverFaceId?: string },
-  ): Promise<PersonSummary>;
-  mergePeople(targetId: string, sourceIds: string[]): Promise<{ person: PersonSummary; mergedCount: number }>;
-  personFaces(id: string): Promise<{ faces: PersonFaceItem[]; nextCursor: string | null }>;
-  updateFace(
-    faceId: string,
-    patch: { personId?: string | null; newPersonName?: string; dismissed?: boolean },
-  ): Promise<PhotoFaceDto>;
+  updatePerson(id: string, patch: UpdatePersonPatch): Promise<PersonSummary>;
+  mergePeople(targetId: string, sourceIds: string[]): Promise<MergePeopleResponse>;
+  splitPerson(id: string, body: SplitPersonBody): Promise<SplitPersonResponse>;
+  personFaces(id: string, opts?: { cursor?: string | null; limit?: number }): Promise<PersonFacesResponse>;
+  updateFace(faceId: string, patch: UpdateFacePatch): Promise<PhotoFaceDto>;
   albums(): Promise<Album[]>;
   createAlbum(name: string): Promise<{ id: string }>;
   renameAlbum(id: string, name: string): Promise<void>;
@@ -484,11 +442,13 @@ export const hubPhotosApi: PhotosApi = {
     const params = new URLSearchParams();
     if (q.scope) params.set('scope', q.scope);
     if (q.includeHidden) params.set('includeHidden', 'true');
+    if (q.includeUnnamed === false) params.set('includeUnnamed', 'false');
     if (q.search) params.set('search', q.search);
     if (q.spaceId) params.set('spaceId', q.spaceId);
-    if (q.folderId) params.set('folderId', q.folderId);
+    if (q.folderId && q.folderId !== 'root') params.set('folderId', q.folderId);
     if (q.section) params.set('section', q.section);
     if (q.includeFileIds) params.set('includeFileIds', '1');
+    if (q.limit !== undefined) params.set('limit', String(q.limit));
     const qs = params.toString();
     return request<PeopleListResponse>(`/photos/people${qs ? `?${qs}` : ''}`);
   },
@@ -498,36 +458,45 @@ export const hubPhotosApi: PhotosApi = {
     return request<PersonDetails>(`/photos/people/${encodeURIComponent(id)}${qs}`);
   },
 
-  updatePerson(
-    id: string,
-    patch: { name?: string; hidden?: boolean; pinned?: boolean; birthDate?: string | null; coverFaceId?: string },
-  ): Promise<PersonSummary> {
+  updatePerson(id: string, patch: UpdatePersonPatch): Promise<PersonSummary> {
     return request<PersonSummary>(`/photos/people/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
     });
   },
 
-  mergePeople(targetId: string, sourceIds: string[]): Promise<{ person: PersonSummary; mergedCount: number }> {
-    return request<{ person: PersonSummary; mergedCount: number }>(
+  mergePeople(targetId: string, sourceIds: string[]): Promise<MergePeopleResponse> {
+    const body: HubSchema<'MergePeopleBodyDto'> = { sourceIds };
+    return request<MergePeopleResponse>(
       `/photos/people/${encodeURIComponent(targetId)}/merge`,
       {
         method: 'POST',
-        body: JSON.stringify({ sourceIds }),
+        body: JSON.stringify(body),
       },
     );
   },
 
-  personFaces(id: string): Promise<{ faces: PersonFaceItem[]; nextCursor: string | null }> {
-    return request<{ faces: PersonFaceItem[]; nextCursor: string | null }>(
-      `/photos/people/${encodeURIComponent(id)}/faces`,
+  splitPerson(id: string, body: SplitPersonBody): Promise<SplitPersonResponse> {
+    return request<SplitPersonResponse>(
+      `/photos/people/${encodeURIComponent(id)}/split`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
     );
   },
 
-  updateFace(
-    faceId: string,
-    patch: { personId?: string | null; newPersonName?: string; dismissed?: boolean },
-  ): Promise<PhotoFaceDto> {
+  personFaces(id: string, opts?: { cursor?: string | null; limit?: number }): Promise<PersonFacesResponse> {
+    const params = new URLSearchParams();
+    if (opts?.cursor) params.set('cursor', opts.cursor);
+    if (opts?.limit !== undefined) params.set('limit', String(opts.limit));
+    const qs = params.toString();
+    return request<PersonFacesResponse>(
+      `/photos/people/${encodeURIComponent(id)}/faces${qs ? `?${qs}` : ''}`,
+    );
+  },
+
+  updateFace(faceId: string, patch: UpdateFacePatch): Promise<PhotoFaceDto> {
     return request<PhotoFaceDto>(`/photos/faces/${encodeURIComponent(faceId)}`, {
       method: 'PATCH',
       body: JSON.stringify(patch),
@@ -804,8 +773,11 @@ export const photosApi: PhotosApi = {
   mergePeople(targetId, sourceIds) {
     return hubPhotosApi.mergePeople(targetId, sourceIds);
   },
-  personFaces(id) {
-    return hubPhotosApi.personFaces(id);
+  splitPerson(id, body) {
+    return hubPhotosApi.splitPerson(id, body);
+  },
+  personFaces(id, opts) {
+    return hubPhotosApi.personFaces(id, opts);
   },
   updateFace(faceId, patch) {
     return hubPhotosApi.updateFace(faceId, patch);

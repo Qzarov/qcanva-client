@@ -882,6 +882,10 @@ export function createPhotosMock(): PhotosMockApi {
       throw new ApiError(404, `Person not found: ${targetId}`);
     },
 
+    async splitPerson(id: string) {
+      throw new ApiError(404, `Person not found: ${id}`);
+    },
+
     async personFaces() {
       return { faces: [], nextCursor: null };
     },
