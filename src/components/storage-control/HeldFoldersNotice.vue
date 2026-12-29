@@ -15,15 +15,15 @@ function reason(f: HeldFolder): string {
   if (f.owner === 'other') return put(t(file ? 'qcHeldOtherFile' : 'qcHeldOther'), '{name}', f.name);
   const key: MessageKey = f.owner === 'own' ? 'qcHeldOwn' : f.owner === 'moved' ? 'qcHeldMoved' : 'qcHeldPlain';
   const item = put(t(file ? 'qcHeldItemFile' : f.kind === 'folder' ? 'qcHeldItemFolder' : 'cupQuotedName'), '{name}', f.name);
+  if (f.owner === 'moved' && f.source) return put(put(t('qcHeldWaits'), '{item}', item), '{source}', f.source);
   return put(put(t(key), '{item}', item), '{rest}', t(file ? 'qcHeldStaysFile' : 'qcHeldStays'));
 }
 
-/** What the person can do; null while nothing certain can be said. */
-function action(f: HeldFolder): MessageKey | null {
-  // TODO(service round 8): the way out for `rule_moved_content` comes with the service's report.
-  if (f.owner === 'moved') return null;
-  if (f.owner === 'other') return f.kind === 'file' ? 'qcHeldActionFile' : 'qcHeldAction';
-  return 'qcHeldActionAny';
+/** What the person can do. */
+function action(f: HeldFolder): string {
+  if (f.owner === 'moved') return f.source ? put(t('qcHeldActionMoved'), '{source}', f.source) : t('qcHeldActionMovedAny');
+  if (f.owner === 'other') return t(f.kind === 'file' ? 'qcHeldActionFile' : 'qcHeldAction');
+  return t('qcHeldActionAny');
 }
 
 const label = computed(() => t(props.folders.some((f) => f.kind === 'file') ? 'qcHeldLabelAny' : 'qcHeldLabel'));
@@ -35,7 +35,7 @@ const label = computed(() => t(props.folders.some((f) => f.kind === 'file') ? 'q
     <ul class="held-list">
       <li v-for="(f, i) in folders" :key="`${f.path}|${f.name}|${i}`" data-held-folder>
         <p class="held-text">{{ reason(f) }}</p>
-        <p v-if="action(f)" class="held-text">{{ t(action(f)!) }}</p>
+        <p class="held-text">{{ action(f) }}</p>
         <p v-if="f.path" class="held-path">{{ f.path }}</p>
       </li>
     </ul>

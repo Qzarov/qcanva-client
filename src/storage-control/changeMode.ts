@@ -38,7 +38,7 @@ const RANK: Record<DriveStorageMode, number> = { none: 0, on_demand: 1, full: 2 
 function belowRequired(row: StorageRow, placeId: string): boolean {
   const rule = row.hubRule;
   // Files of a Yandex Disk folder are stored there: the rule asks for no device copies of them.
-  if (!rule || rule.mode !== 'device_only' || (row.yandex === 'inside' && !row.yandexUnsent)) return false;
+  if (!rule || rule.mode !== 'device_only' || (row.yandex === 'inside' && row.yandexArrived)) return false;
   const required = rule.requiredCopies ?? (rule.allowSingleCopy ? 1 : 2);
   const target = row.places[placeId];
   if (!target || !isCountingPlace(placeId, target)) return false;
@@ -122,7 +122,7 @@ export async function changeMode(
 }
 
 /** The sentence for a refusal. */
-export function refusalText(refuse: 'last_copy' | 'below_required', t: (key: MessageKey) => string, yandex = false): string {
+export function refusalText(refuse: 'last_copy' | 'below_required', t: (key: MessageKey) => string): string {
   if (refuse === 'below_required') return t('qcErrBelowRequired');
-  return t(yandex ? 'qcErrLastYandex' : 'qcErrLast');
+  return t('qcErrLast');
 }

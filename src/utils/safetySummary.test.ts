@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DriveDevice, DriveSafety } from '../api/drive';
 import { useI18n } from '../composables/useI18n';
-import { buildSafetyNotices, etaMs, stalledSince, type SafetyContext } from './safetySummary';
+import { buildSafetyNotices, etaMs, stalledSince, type SafetyContext, keptOnYandex } from './safetySummary';
 
 const { t, setLocale } = useI18n();
 
@@ -579,7 +579,7 @@ describe('files of Yandex Disk folders', () => {
   });
 
   it('are not said to have a copy on the server when they are kept on Yandex only', () => {
-    const list = buildSafetyNotices(safety({ files: 10, bytes: 10 * MB, onHub: { files: 7, bytes: 7 * MB }, ...nums(3, 0), yandexDevices: [] }), ctx([], 'ru'));
+    const list = buildSafetyNotices(safety({ files: 10, bytes: 10 * MB, onHub: { files: 7, bytes: 7 * MB }, ...nums(3, 0), yandexOffHubFiles: 3, yandexOffHubBytes: 3 * MB, yandexDevices: [] }), ctx([], 'ru'));
     expect(list).toHaveLength(1);
     expect(list[0]!.lines).toEqual([
       '7 файлов (7 MB) — копия каждого хранится на сервере Q Space.',
@@ -587,14 +587,25 @@ describe('files of Yandex Disk folders', () => {
     ]);
   });
 
-  it('that have not reached it are said so, per device, and never «all safe»', () => {
-    const list = buildSafetyNotices(safety({
-      ...nums(0, 2),
-      yandexDevices: [{ nodeId: 'd1', name: 'Work PC', kind: 'pc', ...nums(0, 2) }],
-    }), ctx([], 'ru'));
+  it('are counted as kept on Yandex only by the hub\'s own number, and never more than the totals leave', () => {
+    const base = { files: 10, bytes: 10 * MB, onHub: { files: 7, bytes: 7 * MB }, ...nums(3, 0) };
+    expect(keptOnYandex(safety(base))).toEqual({ files: 0, bytes: 0 });
+    // Without a rule the same files are «not on the server» already.
+    const unruled = { ...base, notOnHub: { files: 3, bytes: 3 * MB, devices: [], nowhere: { files: 0, bytes: 0 } }, yandexOffHubFiles: 3, yandexOffHubBytes: 3 * MB };
+    expect(keptOnYandex(safety(unruled))).toEqual({ files: 0, bytes: 0 });
+  });
+
+  it('that have not reached it under the rule are said so, per device, and never «all safe»', () => {
+    const list = buildSafetyNotices(safety(), ctx([device({ id: 'd1', name: 'Work PC' })], 'ru', {
+      ruledYandex: { files: 2, bytes: 2 * MB, devices: [{ nodeId: 'd1', files: 2, bytes: 2 * MB }] },
+    }));
     expect(list.map((n) => n.id)).toEqual(['yandex']);
     expect(list[0]).toMatchObject({ level: 'attention', title: 'Ещё не дошли до Яндекс Диска: 2 файла (2 MB)' });
     expect(list[0]!.lines).toEqual(['Work PC: 2 файла (2 MB)', 'Копии на Q Hub у этих файлов нет.']);
+  });
+
+  it('add nothing without the rule, whatever the summary counts', () => {
+    expect(buildSafetyNotices(safety({ ...nums(0, 2), yandexDevices: [] }), ctx([], 'ru')).map((n) => n.id)).toEqual(['ok']);
   });
 
   it('change nothing for a hub without the numbers', () => {

@@ -65,12 +65,13 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => { if (!impac
       <p v-if="warn.heldText()" id="logout-held" class="warn" role="alert" data-logout-held>{{ warn.heldText() }}</p>
       <LogoutImpactUnknown v-if="unknown" text-id="logout-unknown" :explained-by="warn.unknown.value ? 'logout-only-here' : undefined" :rechecking="rechecking" @recheck="again" />
       </div>
+      <p class="dlg-t dlg-wait" role="status" data-logout-checking>{{ warn.checking.value ? t('qcDialogChecking') : '' }}</p>
       <p v-if="error" class="err" role="alert" data-logout-error>{{ error }}</p>
       <!-- With files at risk, or not known, «Cancel» comes first and has the focus; disconnecting comes last. -->
       <div v-if="impact || unknown" class="dlg-a">
         <button ref="cancelBtn" type="button" class="btn primary" data-logout-cancel :disabled="busy" @click="emit('cancel')">{{ t('qcConfirmCancel') }}</button>
         <button type="button" class="btn" data-logout-keep :disabled="busy" @click="emit('done')">{{ t('dskLogoutKeep') }}</button>
-        <button type="button" class="btn danger" data-logout-anyway :disabled="busy" :aria-busy="busy" @click="stopAndSignOut">
+        <button type="button" class="btn danger" data-logout-anyway :disabled="busy || warn.checking.value" :aria-busy="busy" @click="stopAndSignOut">
           {{ busy ? t('dskLogoutStopping') : t('qcLogoutLosesAnyway') }}
         </button>
       </div>
@@ -90,6 +91,7 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => { if (!impac
 .dlg-h { margin: 0; font-size: 18px; }
 .dlg-main { gap: 12px; }
 .dlg-t { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ui-text-secondary, var(--ui-text-muted)); }
+.dlg-wait:empty { margin-top: -12px; }
 .warn { margin: 0; font-size: 13.5px; color: var(--ui-warning-foreground, var(--ui-warning)); }
 .err { margin: 0; font-size: 13.5px; color: var(--ui-danger-foreground); }
 .dlg-a { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }

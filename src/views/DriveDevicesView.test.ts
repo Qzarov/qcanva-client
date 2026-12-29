@@ -1530,38 +1530,49 @@ describe('DriveDevicesView.vue (Q Control, read-only)', () => {
       expect(rows[3]!.find('.st-partial').exists()).toBe(true);
     });
 
-    it('a connected Yandex Disk folder is «on Yandex», not «not on the server», and is not below the required copies', async () => {
+    it('a connected Yandex Disk folder keeps «Нет на сервере» and its count while the hub has no numbers', async () => {
       setLocale('ru');
-      vi.mocked(driveApi.listExternalMounts).mockResolvedValueOnce({ mounts: [{ provider: 'yandex', folderId: 'f-ya' }] } as never);
       vi.mocked(driveApi.getSafetyFolders).mockResolvedValue({
-        folders: [{ folderId: 'f-ya', name: 'Ya', files: 4, bytes: 4000, onHubFiles: 0, onHubBytes: 0, belowRequiredFiles: 4 }],
+        folders: [
+          { folderId: 'f-ya', name: 'Ya', files: 4, bytes: 4000, onHubFiles: 0, onHubBytes: 0, externalProvider: 'yandex', belowRequiredFiles: 4 },
+          { folderId: 'f-yb', name: 'Yb', files: 10, bytes: 4000, onHubFiles: 3, onHubBytes: 0, externalProvider: 'yandex' },
+        ],
       });
 
       const wrapper = mountView();
       await flushPromises();
       await wrapper.get('[data-hub-folders-toggle]').trigger('click');
 
-      expect(wrapper.get('[data-hub-folder-status-label]').text()).toBe('На Яндекс Диске');
-      expect(wrapper.text()).not.toContain('меньше, чем требует правило');
-      expect(wrapper.find('[data-safety-notice="below"]').exists()).toBe(false);
+      expect(wrapper.findAll('[data-hub-folder-status-label]').map((l) => l.text())).toEqual(['Нет на сервере', 'Частично: 3 из 10']);
+      expect(wrapper.find('[data-safety-notice="below"]').exists()).toBe(true);
     });
 
     it('with the hub\'s numbers: says what is on Yandex, and «Нет на сервере» while it has not reached it', async () => {
       setLocale('ru');
       vi.mocked(driveApi.getSafety).mockResolvedValue({
-        ...safeAll(), files: 10, onHub: { files: 7, bytes: 1024 }, yandexConfirmedFiles: 3, yandexConfirmedBytes: 1, yandexDevices: [],
+        ...safeAll(), files: 10, onHub: { files: 7, bytes: 1024 }, yandexConfirmedFiles: 3, yandexConfirmedBytes: 1, yandexOffHubFiles: 3, yandexOffHubBytes: 1, yandexDevices: [],
       } as never);
       const row = (folderId: string, confirmed: number, unconfirmed: number) => ({
         folderId, name: folderId, files: 4, bytes: 4000, onHubFiles: 0, onHubBytes: 0, externalProvider: 'yandex',
         yandexConfirmedFiles: confirmed, yandexUnconfirmedFiles: unconfirmed, belowRequiredFiles: unconfirmed,
       });
-      vi.mocked(driveApi.getSafetyFolders).mockResolvedValue({ folders: [row('a', 4, 0), row('b', 0, 4)] } as never);
+      vi.mocked(driveApi.getSafetyFolders).mockResolvedValue({ folders: [row('a', 4, 0), row('b', 0, 4), row('c', 4, 0)] } as never);
+      // «a» and «b» are under «не на Q Hub», «c» is not.
+      const mapped = (folderId: string, unconfirmed: number, mode: string | null) => ({
+        folderId, parentId: null, files: 4, onHubFiles: 0, externalProvider: 'yandex', yandexUnconfirmedFiles: unconfirmed,
+        effectiveHubRule: mode ? { mode } : null, devices: [],
+      });
+      (driveApi as { getStorageMap?: unknown }).getStorageMap = vi.fn(async () => ({
+        folders: [mapped('a', 0, 'device_only'), mapped('b', 4, 'device_only'), mapped('c', 0, null)],
+      }));
 
       const wrapper = mountView();
       await flushPromises();
       expect(wrapper.get('[data-hub-card] [data-hub-state]').text()).toContain('кроме лежащих на Яндекс Диске: 3 файла');
       await wrapper.get('[data-hub-folders-toggle]').trigger('click');
-      expect(wrapper.findAll('[data-hub-folder-status-label]').map((l) => l.text())).toEqual(['На Яндекс Диске', 'Нет на сервере']);
+      expect(wrapper.findAll('[data-hub-folder-status-label]').map((l) => l.text())).toEqual(['На Яндекс Диске', 'Нет на сервере', 'Нет на сервере']);
+      expect(wrapper.find('[data-safety-notice="yandex"]').exists()).toBe(true);
+      delete (driveApi as { getStorageMap?: unknown }).getStorageMap;
       expect(wrapper.find('[data-safety-notice="below"]').exists()).toBe(true);
     });
 

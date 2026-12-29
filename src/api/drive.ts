@@ -248,8 +248,8 @@ type DriveSafetyRequired = Override<
 >;
 
 type GeneratedSafety = HubResponse<'/api/drive/safety', 'get'>;
-export type DriveSafety = Omit<DriveSafetyRequired, YandexKey | 'yandexDevices'>
-  & Partial<Pick<GeneratedSafety, YandexKey | 'yandexDevices'>>;
+type SafetyYandexKey = YandexKey | 'yandexOffHubFiles' | 'yandexOffHubBytes' | 'yandexDevices';
+export type DriveSafety = Omit<DriveSafetyRequired, SafetyYandexKey> & Partial<Pick<GeneratedSafety, SafetyYandexKey>>;
 
 type GeneratedSafetyFolders = HubResponse<'/api/drive/safety/folders', 'get'>;
 type GeneratedSafetyFolder = ItemOf<GeneratedSafetyFolders['folders']>;
@@ -449,6 +449,9 @@ export interface DriveFreeUpPreview {
   receivers: DriveFreeUpReceiver[];
   /** Subfolders with their own setting: not part of the estimate, not freed. Absent on a hub that does not count them. */
   excludedSubfolders?: number;
+  /** Stay for lack of device copies though a connected Yandex Disk folder holds them; only with folder rules. */
+  cloudFiles?: number;
+  cloudBytes?: number;
 }
 
 type GeneratedStorageRule = ItemOf<HubResponse<'/api/drive/devices/{id}/policy', 'get'>['rules']>;

@@ -13,6 +13,8 @@ export interface HeldFolder {
   /** Whose shared folder it was moved into; null for a code this client does not know. */
   /** `moved`: its content was in a «не на Q Hub» folder and left it; the service cannot tell where it belongs. */
   owner: 'own' | 'other' | 'moved' | null;
+  /** The «не на Q Hub» folder that is not in its place and makes this one wait; the service does not send it yet. */
+  source?: string;
   /** A held item may be a single file; absent when the service does not say. */
   kind?: 'folder' | 'file';
 }

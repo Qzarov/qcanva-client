@@ -10946,6 +10946,9 @@ export interface operations {
                             yandexUnconfirmedBytes: number;
                             yandexUnconfirmedFiles: number;
                         }[];
+                        yandexOffHubBytes: number;
+                        /** @description Only with features.rules: of yandexConfirmedFiles, those without bytes on Q Hub */
+                        yandexOffHubFiles: number;
                         yandexUnconfirmedBytes: number;
                         /** @description Same folders, the others without bytes on Q Hub: only on devices or nowhere */
                         yandexUnconfirmedFiles: number;

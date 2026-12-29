@@ -40,7 +40,7 @@ import {
   type TopFolderStatus,
 } from '../utils/deviceStatus';
 import { buildSafetyNotices, keptOnYandex } from '../utils/safetySummary';
-import { readYandexFolders, type YandexFolders } from '../storage-control/yandexFolders';
+import { hubTellsYandex, ruledYandex, type RuledYandex } from '../storage-control/yandexFolders';
 
 const props = defineProps<{
   /** Inside Settings (the Devices section): no page header or scroll of its own. */
@@ -256,8 +256,9 @@ const notices = computed(() => {
     // Known only on the computer itself; other devices and the web do not learn of it.
     held: heldHere.value,
     belowRequired: safetyFolders.value
-      ? safetyFolders.value.reduce((n, f) => n + (f.yandexConfirmedFiles === undefined && onYandex(f) ? 0 : f.belowRequiredFiles ?? 0), 0)
+      ? safetyFolders.value.reduce((n, f) => n + (f.belowRequiredFiles ?? 0), 0)
       : null,
+    ruledYandex: ruled.value,
   });
 });
 
@@ -398,16 +399,31 @@ async function loadSafety() {
 const safetyFolders = ref<DriveSafetyFolderItem[] | null>(null);
 let safetyFoldersMissing = false;
 const hubFoldersExpanded = ref(false);
-const yandexFolders = ref<YandexFolders>(null);
+/** Which folders are under «не на Q Hub» and what of theirs has not reached Yandex; null: not known. */
+const ruled = ref<RuledYandex | null>(null);
+
+/** Asked only of a hub that names files of Yandex Disk folders: the rule is in the storage map alone. */
+async function loadRuledYandex(folders: readonly DriveSafetyFolderItem[]) {
+  if (!folders.some((f) => f.yandexConfirmedFiles || f.yandexUnconfirmedFiles)) {
+    ruled.value = null;
+    return;
+  }
+  try {
+    const map = (await driveApi.getStorageMap()).folders ?? [];
+    ruled.value = hubTellsYandex(map) ? ruledYandex(map) : null;
+  } catch {
+    ruled.value = null;
+  }
+}
 
 /** Top-level folders and root files status on the hub itself. 404 on older hubs hides the column. */
 async function loadSafetyFolders() {
   if (safetyFoldersMissing) return;
   try {
-    // Not awaited: the page does not wait for it, and until it answers every warning stays.
-    void readYandexFolders().then((ids) => { yandexFolders.value = ids; });
     const res = await driveApi.getSafetyFolders();
     safetyFolders.value = res.folders;
+    // Not awaited: the page does not wait for it, and until it answers every label stays as before.
+    void loadRuledYandex(res.folders);
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) {
       safetyFoldersMissing = true;
@@ -465,18 +481,15 @@ const sortedHubFolders = computed(() => {
   return root ? [root, ...others] : others;
 });
 
-/** A folder connected to Yandex Disk, as the row or the list of connected folders says. False also when not known. */
-function onYandex(folder: DriveSafetyFolderItem): boolean {
-  if (folder.externalProvider !== undefined) return folder.externalProvider === 'yandex';
-  return folder.folderId !== null && yandexFolders.value?.has(folder.folderId) === true;
+/** «On Yandex Disk»: a connected folder under «не на Q Hub» with nothing left to reach Yandex, as the hub says. */
+function arrivedOnYandex(folder: DriveSafetyFolderItem): boolean {
+  return folder.folderId !== null && ruled.value?.folderIds.has(folder.folderId) === true
+    && folder.externalProvider === 'yandex' && folder.yandexUnconfirmedFiles === 0 && (folder.yandexConfirmedFiles ?? 0) > 0;
 }
 
 function hubFolderStatusLabel(folder: DriveSafetyFolderItem): string {
   const status = hubFolderStatus(folder);
-  // With the hub's numbers only when nothing is left to reach Yandex.
-  const arrived = folder.yandexUnconfirmedFiles === undefined
-    || (folder.yandexUnconfirmedFiles === 0 && (folder.yandexConfirmedFiles ?? 0) > 0);
-  if (onYandex(folder) && arrived && (status === 'partial' || status === 'none')) return t('cupHubFolderYandex');
+  if (arrivedOnYandex(folder) && (status === 'partial' || status === 'none')) return t('cupHubFolderYandex');
   switch (status) {
     case 'empty':
       return t('cupHubFolderEmpty');
@@ -1106,6 +1119,7 @@ onBeforeUnmount(() => {
       :device="removing"
       :only-here="removingOnlyHere"
       :held-text="removingHeldText"
+      :kept-off="safety ? safety.deviceOnlyFiles ?? 0 : null"
       :online="online(removing)"
       @close="closeRemove()"
       @removed="onRemoved"

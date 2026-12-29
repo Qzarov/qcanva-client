@@ -73,6 +73,13 @@ function go() {
 
 /** A Yandex Disk folder: Q Hub keeps no copy of it, so nothing is freed, waited for or uploaded back. */
 const yandex = computed(() => props.row.yandex === 'inside');
+/** Whether changes go to Yandex, or the folder is only read from it; nothing when not known. */
+function withSync(key: MessageKey, inside = false): string {
+  const readOnly = props.row.yandexReadOnly;
+  const said = readOnly === undefined ? ''
+    : t(readOnly ? (inside ? 'qcYandexReadOnlyInside' : 'qcYandexReadOnly') : 'qcYandexSync');
+  return t(key).replace(' {sync}', () => (said ? ` ${said}` : ''));
+}
 /** While Q Hub still has bytes of them, «keeps no copy» is not said. */
 const onHub = computed(() => props.row.yandexOnHub === true);
 const hintKey = computed<MessageKey>(() => (yandex.value ? (onHub.value ? 'qcHubYandexOnHub' : 'qcHubYandex') : props.drop ? 'qcHubOffHint' : 'qcHubOffHintNoDrop'));
@@ -108,7 +115,7 @@ const oldTexts = computed(() => (props.oldDevices ?? []).map((name) => t('qcHubO
       <span class="track" aria-hidden="true"><i /></span>
       <span class="lbl">{{ t('qcHubOff') }}</span>
     </button>
-    <p id="hrs-hint" class="hint">{{ t(hintKey) }}</p>
+    <p id="hrs-hint" class="hint">{{ withSync(hintKey) }}</p>
 
     <label v-if="draftOff && !yandex" class="chk" data-hub-single>
       <input v-model="single" type="checkbox" :disabled="busy" data-hub-single-box @change="onSingle" />
@@ -120,7 +127,7 @@ const oldTexts = computed(() => (props.oldDevices ?? []).map((name) => t('qcHubO
     <p v-if="previewText" class="note" data-hub-preview>{{ previewText }}</p>
     <p v-if="exemptText" class="note" data-hub-exempt>{{ exemptText }}</p>
     <p v-if="draftOff && !yandex" class="note" data-hub-noweb>{{ t('qcHubNoWeb') }}</p>
-    <p v-if="draftOff && row.yandex === 'holds'" class="note" data-hub-yandex>{{ t(onHub ? 'qcHubYandexInsideOnHub' : 'qcHubYandexInside') }}</p>
+    <p v-if="draftOff && row.yandex === 'holds'" class="note" data-hub-yandex>{{ withSync(onHub ? 'qcHubYandexInsideOnHub' : 'qcHubYandexInside', true) }}</p>
     <p v-if="!draftOff && currentOff" class="note" data-hub-keep-note>{{ t(yandex ? (onHub ? 'qcHubYandexKeepNoteOnHub' : 'qcHubYandexKeepNote') : 'qcHubKeepNote') }}</p>
 
     <p v-if="belowText" class="warn" data-hub-below>{{ belowText }}</p>
@@ -144,6 +151,7 @@ const oldTexts = computed(() => (props.oldDevices ?? []).map((name) => t('qcHubO
       :bytes="row.bytes"
       :yandex="row.yandex"
       :yandex-on-hub="row.yandexOnHub"
+      :yandex-read-only="row.yandexReadOnly"
       @cancel="confirming = false"
       @go="go"
     />

@@ -15,9 +15,9 @@ const risk = {
   toZero: { files: 1, bytes: 10, sample: [{ fileId: 'i', name: 'a.jpg', path: '/a.jpg', copiesAfter: 0, required: 2 }] },
 };
 const UiModalStub = { template: '<div data-modal><slot /></div>' };
-async function open(onlyHere: { files: number; bytes: number } | null = null) {
+async function open(onlyHere: { files: number; bytes: number } | null = null, keptOff?: number) {
   const w = mount(DriveDeviceRemoveDialog, {
-    props: { device: { id: 'dev', name: 'Phone' } as any, onlyHere, online: false },
+    props: { device: { id: 'dev', name: 'Phone' } as any, onlyHere, online: false, keptOff },
     attachTo: document.body,
     global: { stubs: { UiModal: UiModalStub } },
   });
@@ -83,7 +83,7 @@ describe('removing a device: files at risk', () => {
 
 describe('removing a device with a Yandex Disk folder', () => {
   const api = h as typeof h & { listExternalMounts?: unknown; getStorageMap?: unknown };
-  const map = (more: object = {}) => ({ folders: [{ folderId: 'ya', name: 'Фото', parentId: null, files: 4, onHubFiles: 0, unsafeFiles: 0, devices: [{ nodeId: 'dev', onlyHereFiles: 4, ...more }] }] });
+  const map = (more: object = {}) => ({ folders: [{ folderId: 'ya', name: 'Фото', parentId: null, effectiveHubRule: { mode: 'device_only' }, files: 4, onHubFiles: 0, unsafeFiles: 0, devices: [{ nodeId: 'dev', onlyHereFiles: 4, ...more }] }] });
   beforeEach(() => {
     vi.clearAllMocks();
     useI18n().setLocale('ru');
@@ -108,5 +108,30 @@ describe('removing a device with a Yandex Disk folder', () => {
     const all = await open({ files: 4, bytes: 400 });
     expect(all.find('[data-remove-only-here]').exists()).toBe(false);
     expect(all.get('[data-remove-confirm]').text()).toBe('Всё равно удалить');
+  });
+
+  it('does not wait for any Yandex check when nothing is kept off Q Hub', async () => {
+    api.getStorageMap = vi.fn(() => new Promise<never>(() => {}));
+    const w = await open(null, 0);
+    expect(w.get('[data-remove-confirm]').attributes('disabled')).toBeUndefined();
+    expect(api.getStorageMap).not.toHaveBeenCalled();
+    expect(api.listExternalMounts).not.toHaveBeenCalled();
+    expect(w.get('[data-remove-checking]').text()).toBe('');
+  });
+
+  it('says that it is checking while the button waits, and announces what it finds', async () => {
+    let answer: (v: unknown) => void = () => {};
+    api.getStorageMap = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+    const w = await open(null, 1);
+    const status = w.get('[data-remove-checking]');
+    expect(status.attributes('role')).toBe('status');
+    expect(status.text()).toBe('Проверяем ваши файлы…');
+    expect(w.get('[data-remove-confirm]').attributes('disabled')).toBeDefined();
+    const live = w.get('[data-remove-warnings]');
+    expect(live.attributes('aria-live')).toBe('polite');
+    answer(map());
+    await flushPromises();
+    expect(status.text()).toBe('');
+    expect(live.find('[data-remove-yandex]').exists()).toBe(true);
   });
 });

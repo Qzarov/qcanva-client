@@ -1,8 +1,7 @@
 import { onBeforeUnmount, onMounted, ref, type Ref } from 'vue';
 import { driveApi } from '../api/drive';
 import {
-  hubTellsYandex, readYandexFolders, yandexFromSummary, yandexNotesText, yandexOnDevice, yandexParts, yandexRowIds,
-  type YandexFolders, type YandexNote,
+  readYandexFolders, yandexFromSummary, yandexIdsFor, yandexNotesText, yandexOnDevice, type YandexNote,
 } from '../storage-control/yandexFolders';
 import { useI18n } from '../composables/useI18n';
 import { formatFiles, formatFilesAndSize } from '../utils/deviceStatus';
@@ -23,12 +22,11 @@ export type OnlyHereResult = OnlyHere | 'unknown' | null;
 export const ONLY_HERE_TIMEOUT_MS = 10_000;
 const SPLIT_TIMEOUT_MS = 3_000;
 
-async function fromStorageMap(nodeId: string, folderIds: Promise<YandexFolders>): Promise<OnlyHereResult> {
-  const [map, yandexIds] = await Promise.all([driveApi.getStorageMap(), folderIds]);
+async function fromStorageMap(nodeId: string): Promise<OnlyHereResult> {
+  const map = await driveApi.getStorageMap();
   const rows = map.folders ?? [];
-  // What has not reached Yandex (or cannot be checked) is named apart, not counted again as «only here».
-  const ya = yandexOnDevice(rows, yandexIds, nodeId);
-  const yandex = yandexParts(rows, hubTellsYandex(rows) ? yandexRowIds(rows) : yandexIds);
+  // Under «не на Q Hub», what has not reached Yandex is named apart, not counted again as «only here».
+  const ya = yandexOnDevice(rows, await yandexIdsFor(rows), nodeId);
   // With hub rules the nested folders are rows too, and every row counts its whole subtree.
   let files = 0;
   for (const f of rows) {
@@ -39,12 +37,11 @@ async function fromStorageMap(nodeId: string, folderIds: Promise<YandexFolders>)
   const extra = ya.notes.length ? { yandex: ya.notes } : {};
   // The map cannot tell the files that are never uploaded (the rule skips some kinds, and a cut map may lack
   // the rule's own row), and counts a hub copy its own way: with a rule in sight the summary is asked too.
-  const ruled = map.foldersTruncated
-    || rows.some((f) => f.effectiveHubRule?.mode === 'device_only' && !(f.folderId && yandex.get(f.folderId)?.inside));
+  const ruled = map.foldersTruncated || rows.some((f) => f.effectiveHubRule?.mode === 'device_only');
   const asked = ruled ? await keptOffOnly(nodeId) : 0;
   // No answer is not «none»: with nothing counted by the map, nothing is known.
   if (asked === null) return files > 0 ? { files, bytes: null, offHub: null, ...extra } : 'unknown';
-  const offOnly = Math.max(0, asked - ya.overlapRuled);
+  const offOnly = Math.max(0, asked - ya.overlap);
   const total = Math.max(files, offOnly);
   // More in the summary than in the map: the two count different files, so what part of all is kept off is not proven.
   const offHub = files > 0 && offOnly > files ? null : offOnly;
@@ -69,36 +66,35 @@ function keptOffOnly(nodeId: string): Promise<number | null> {
   return Promise.race([asked, new Promise<null>((resolve) => setTimeout(() => resolve(null), SPLIT_TIMEOUT_MS))]);
 }
 
-async function fromSafety(nodeId: string, folderIds: Promise<YandexFolders>): Promise<OnlyHere | null> {
+async function fromSafety(nodeId: string): Promise<OnlyHere | null> {
   const safety = await driveApi.getSafety();
   const entry = safety.notOnHub.devices.find((d) => d.nodeId === nodeId);
   // A hub without folder rules sends no such total at all: it keeps nothing off.
   const offHub = offHubOnlyHere(safety, nodeId) ?? (safety.deviceOnlyFiles === undefined ? 0 : null);
   const counted = (entry?.files ?? 0) + (offHub ?? 0);
   if (counted <= 0 && offHub === null) throw new Error('files kept off Q Hub are not counted by device');
-  const ya = yandexFromSummary(safety, await folderIds, nodeId);
-  const files = Math.max(0, counted - ya.overlap);
-  if (files <= 0 && !ya.notes.length) return null;
+  // The list of connected folders is asked only when something is kept off and the summary has no numbers.
+  const ids = safety.deviceOnlyFiles && !safety.yandexDevices ? await readYandexFolders() : null;
+  const ya = yandexFromSummary(safety, ids, nodeId);
+  if (counted <= 0 && !ya.notes.length) return null;
   return {
-    files,
-    // Which of the bytes are named apart is not known.
-    bytes: ya.overlap > 0 || !entry ? null : entry.bytes + (entry.offHubOnlyHereBytes ?? 0),
-    offHub: offHub === null ? null : Math.min(offHub, files),
+    files: counted,
+    bytes: entry ? entry.bytes + (entry.offHubOnlyHereBytes ?? 0) : null,
+    offHub,
     ...(ya.notes.length ? { yandex: ya.notes } : {}),
   };
 }
 
 async function lookup(nodeId: string): Promise<OnlyHereResult> {
   // The storage map counts files whose only verified copy is on this node (`onlyHereFiles`): the exact number.
-  const folderIds = readYandexFolders();
   try {
-    return await fromStorageMap(nodeId, folderIds);
+    return await fromStorageMap(nodeId);
   } catch {
     // No map (old hub, error): the safety summary, the same source as removing a device. It counts files
     // that are not on the hub and are here, which can include files that other devices hold too.
   }
   try {
-    return await fromSafety(nodeId, folderIds);
+    return await fromSafety(nodeId);
   } catch {
     return 'unknown';
   }

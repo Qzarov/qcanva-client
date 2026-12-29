@@ -5,7 +5,7 @@ import { ApiError } from '../../api/client';
 import { driveApi, type DriveFreeUpPreview } from '../../api/drive';
 import { useI18n, type MessageKey } from '../../composables/useI18n';
 import { freeUpPlan, previewStale } from '../../storage-control/freeUpModel';
-import { formatBytes } from '../../utils/deviceStatus';
+import { formatBytes, formatFiles } from '../../utils/deviceStatus';
 
 /**
  * «Освободить место»: asks the hub what would happen, shows it, and only then lets the person act. The answer
@@ -42,7 +42,7 @@ const FAILURES: Record<string, MessageKey> = {
   free_up_preview_timeout: 'qcFreeSlow',
 };
 
-const { t } = useI18n();
+const { t, locale } = useI18n();
 const cancelBtn = ref<HTMLButtonElement | null>(null);
 const preview = shallowRef<DriveFreeUpPreview | null>(null);
 const failed = ref<MessageKey | null>(null);
@@ -127,6 +127,7 @@ onBeforeUnmount(() => { seq += 1; clearTimeout(timer); });
           : t('qcFreeNothing') }}</p>
       </div>
       <p v-if="excluded > 0" class="dlg-t" data-free-excluded>{{ fill('qcFreeExcluded', { n: excluded }) }}</p>
+      <p v-if="preview && (preview.cloudFiles ?? 0) > 0" class="dlg-t" data-free-cloud>{{ fill('qcFreeCloud', { files: formatFiles(preview.cloudFiles!, locale, t), size: formatBytes(preview.cloudBytes ?? 0) }) }}</p>
       <template v-if="preview && plan">
         <p v-if="preview.lastCopyFiles > 0" class="dlg-w" data-free-last>{{ fill('qcFreeLastCopy', { n: preview.lastCopyFiles, size: formatBytes(preview.lastCopyBytes) }) }}</p>
         <p v-if="plan.blockedByRequired" class="dlg-w" data-free-below>{{ fill('qcFreeBelow', { n: preview.belowRequiredAfterFiles, need: preview.requiredCopies }) }}</p>

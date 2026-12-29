@@ -72,7 +72,7 @@ describe('HubRuleSwitch', () => {
   const EXPLAIN = 'Файлы этой папки лежат на Яндекс Диске, Q Hub не хранит их копию. Изменения по-прежнему уходят в Яндекс. Пока правило включено, загрузить в эту папку через веб нельзя.';
 
   it('a Yandex Disk folder is allowed, with the explanation and no promise about device copies', async () => {
-    const w = mountSwitch({ row: row({ yandex: 'inside', belowRequiredFiles: 0 }) });
+    const w = mountSwitch({ row: row({ yandex: 'inside', yandexReadOnly: false, belowRequiredFiles: 0 }) });
     expect(w.find('#hrs-hint').text()).toBe(EXPLAIN);
     await w.find('[data-hub-switch]').trigger('click');
     await w.setProps({ preview: PREVIEW });
@@ -85,7 +85,7 @@ describe('HubRuleSwitch', () => {
   });
 
   it('the way back for a Yandex Disk folder promises no upload to Q Hub', async () => {
-    const w = mountSwitch({ row: row({ yandex: 'inside' }), rule: OFF });
+    const w = mountSwitch({ row: row({ yandex: 'inside', yandexReadOnly: false }), rule: OFF });
     await w.find('[data-hub-switch]').trigger('click');
     expect(w.find('[data-hub-keep-note]').text()).toBe('Файлы этой папки остаются на Яндекс Диске: Q Hub не хранит их копию.');
     await w.find('[data-hub-apply]').trigger('click');
@@ -93,25 +93,25 @@ describe('HubRuleSwitch', () => {
   });
 
   it('does not say Q Hub keeps no copy while it still has one', async () => {
-    const w = mountSwitch({ row: row({ yandex: 'inside', yandexOnHub: true }) });
+    const w = mountSwitch({ row: row({ yandex: 'inside', yandexReadOnly: false, yandexOnHub: true }) });
     expect(w.find('#hrs-hint').text()).toBe('Файлы этой папки лежат на Яндекс Диске. Копия части из них пока остаётся на Q Hub. Изменения по-прежнему уходят в Яндекс. Пока правило включено, загрузить в эту папку через веб нельзя.');
     await w.find('[data-hub-switch]').trigger('click');
     await w.setProps({ preview: PREVIEW });
     await w.find('[data-hub-apply]').trigger('click');
     expect(w.find('[data-hub-confirm-text]').text()).toBe('Папка «Documents»: файлы лежат на Яндекс Диске. Копия части из них пока остаётся на Q Hub. Изменения по-прежнему уходят в Яндекс. Пока правило включено, загрузить в эту папку через веб нельзя.');
-    const back = mountSwitch({ row: row({ yandex: 'inside', yandexOnHub: true }), rule: OFF });
+    const back = mountSwitch({ row: row({ yandex: 'inside', yandexReadOnly: false, yandexOnHub: true }), rule: OFF });
     await back.find('[data-hub-switch]').trigger('click');
     expect(back.find('[data-hub-keep-note]').text()).toBe('Файлы этой папки остаются на Яндекс Диске. Копия части из них пока есть и на Q Hub.');
     await back.find('[data-hub-apply]').trigger('click');
     expect(back.find('[data-hub-confirm-text]').text()).toBe('Папка «Documents»: файлы лежат на Яндекс Диске, копия части из них пока есть и на Q Hub. Без правила в эту папку снова можно загружать через веб.');
-    const holds = mountSwitch({ row: row({ yandex: 'holds', yandexOnHub: true }) });
+    const holds = mountSwitch({ row: row({ yandexReadOnly: false, yandex: 'holds', yandexOnHub: true }) });
     await holds.find('[data-hub-switch]').trigger('click');
-    expect(holds.find('[data-hub-yandex]').text()).toBe('Внутри есть папка с Яндекс Диска. Копия части её файлов пока остаётся на Q Hub, изменения по-прежнему уходят в Яндекс, а загрузить в неё через веб, пока правило включено, нельзя.');
+    expect(holds.find('[data-hub-yandex]').text()).toBe('Внутри есть папка с Яндекс Диска. Копия части её файлов пока остаётся на Q Hub. Изменения по-прежнему уходят в Яндекс. Пока правило включено, загрузить в неё через веб нельзя.');
   });
 
   it('hides the one-copy box and its warning on a Yandex Disk folder only, keeping the saved value', async () => {
     const saved: DriveHubRuleEffective = { ...OFF, allowSingleCopy: true, requiredCopies: 1 };
-    const w = mountSwitch({ row: row({ yandex: 'inside' }), rule: saved });
+    const w = mountSwitch({ row: row({ yandex: 'inside', yandexReadOnly: false }), rule: saved });
     expect(w.find('[data-hub-single]').exists()).toBe(false);
     expect(w.find('[data-hub-single-warn]').exists()).toBe(false);
     // Off and on again in the draft: nothing to apply, the saved value stands.
@@ -128,15 +128,28 @@ describe('HubRuleSwitch', () => {
   });
 
   it('a folder that holds a Yandex Disk folder keeps its texts and adds what is true for that one', async () => {
-    const w = mountSwitch({ row: row({ yandex: 'holds' }) });
+    const w = mountSwitch({ row: row({ yandexReadOnly: false, yandex: 'holds' }) });
     expect(w.find('[data-hub-yandex]').exists()).toBe(false);
     await w.find('[data-hub-switch]').trigger('click');
     await w.setProps({ preview: PREVIEW });
-    const note = 'Внутри есть папка с Яндекс Диска. Q Hub не хранит копию её файлов, изменения по-прежнему уходят в Яндекс, а загрузить в неё через веб, пока правило включено, нельзя.';
+    const note = 'Внутри есть папка с Яндекс Диска. Q Hub не хранит копию её файлов. Изменения по-прежнему уходят в Яндекс. Пока правило включено, загрузить в неё через веб нельзя.';
     expect(w.find('[data-hub-yandex]').text()).toBe(note);
     expect(w.find('[data-hub-preview]').exists()).toBe(true);
     await w.find('[data-hub-apply]').trigger('click');
     expect(w.find('[data-hub-confirm-yandex]').text()).toBe(note);
+  });
+
+  it('for a read-only connection says so, not that changes go to Yandex; says neither when not known', async () => {
+    const w = mountSwitch({ row: row({ yandex: 'inside', yandexReadOnly: true }) });
+    expect(w.find('#hrs-hint').text()).toContain('Эта папка подключена только для чтения.');
+    expect(w.text()).not.toContain('уходят в Яндекс');
+    await w.find('[data-hub-switch]').trigger('click');
+    await w.setProps({ preview: PREVIEW });
+    await w.find('[data-hub-apply]').trigger('click');
+    expect(w.find('[data-hub-confirm-text]').text()).toContain('только для чтения');
+    expect(w.find('[data-hub-confirm-text]').text()).not.toContain('уходят в Яндекс');
+    const unknown = mountSwitch({ row: row({ yandex: 'inside' }) });
+    expect(unknown.find('#hrs-hint').text()).toBe('Файлы этой папки лежат на Яндекс Диске, Q Hub не хранит их копию. Пока правило включено, загрузить в эту папку через веб нельзя.');
   });
 
   it('is a real switch with a label, off by default, unchecked single-copy box', async () => {

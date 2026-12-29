@@ -40,6 +40,8 @@ export interface SafetyContext {
   held?: readonly HeldFolder[];
   /** Files under «не на Q Hub» with fewer copies than their rule requires; null while not known. */
   belowRequired?: number | null;
+  /** What has not reached Yandex under «не на Q Hub»; null or unset: nothing to say. */
+  ruledYandex?: { files: number; bytes: number; devices: readonly { nodeId: string; files: number; bytes: number }[] } | null;
   t: Translate;
   locale: string;
   now: number;
@@ -161,15 +163,16 @@ function stallHint(device: DriveDevice, ctx: SafetyContext): string {
 }
 
 /**
- * Files Yandex holds that Q Hub deliberately does not: the hub leaves them out of «not on the server» and of
- * the kept-off total, so they are what the other totals do not cover.
+ * Files Yandex holds that Q Hub deliberately does not, which «not on the server» and the kept-off total leave
+ * out. The hub's number also counts such files under no rule, and those are in «not on the server» already,
+ * so it is capped by what the other totals leave. Without the number nothing is said.
  */
 export function keptOnYandex(safety: DriveSafety): { files: number; bytes: number } {
-  const part = (all: number, onHub: number, missing: number, off: number, confirmed: number | undefined) =>
-    Math.min(confirmed ?? 0, Math.max(0, all - onHub - missing - off));
+  const part = (all: number, onHub: number, missing: number, off: number, offHubYandex: number | undefined) =>
+    Math.min(offHubYandex ?? 0, Math.max(0, all - onHub - missing - off));
   return {
-    files: part(safety.files, safety.onHub.files, safety.notOnHub.files, safety.deviceOnlyFiles ?? 0, safety.yandexConfirmedFiles),
-    bytes: part(safety.bytes, safety.onHub.bytes, safety.notOnHub.bytes, safety.deviceOnlyBytes ?? 0, safety.yandexConfirmedBytes),
+    files: part(safety.files, safety.onHub.files, safety.notOnHub.files, safety.deviceOnlyFiles ?? 0, safety.yandexOffHubFiles),
+    bytes: part(safety.bytes, safety.onHub.bytes, safety.notOnHub.bytes, safety.deviceOnlyBytes ?? 0, safety.yandexOffHubBytes),
   };
 }
 
@@ -347,16 +350,19 @@ export function buildSafetyNotices(safety: DriveSafety, ctx: SafetyContext): Saf
     });
   }
 
-  // Files of connected folders that have not reached Yandex: Q Hub has no copy, so never «all safe».
-  const unsent = safety.yandexUnconfirmedFiles ?? 0;
-  if (unsent > 0) {
+  // Under «не на Q Hub», files that have not reached Yandex: Q Hub has no copy, so never «all safe». Without the
+  // rule they are in «not on the server» already, and nothing is added.
+  const unsent = ctx.ruledYandex;
+  if (unsent && unsent.files > 0) {
     notices.push({
       id: 'yandex',
       level: 'attention',
-      title: t('cupSafetyYandex').replace('{files}', sizeOf(unsent, safety.yandexUnconfirmedBytes ?? 0, ctx)),
+      title: t('cupSafetyYandex').replace('{files}', sizeOf(unsent.files, unsent.bytes, ctx)),
       lines: [
-        ...(safety.yandexDevices ?? []).filter((d) => d.yandexUnconfirmedFiles > 0)
-          .map((d) => `${d.name}: ${sizeOf(d.yandexUnconfirmedFiles, d.yandexUnconfirmedBytes, ctx)}`),
+        ...unsent.devices.flatMap((d) => {
+          const name = ctx.devices.find((x) => x.id === d.nodeId)?.name;
+          return name ? [`${name}: ${sizeOf(d.files, d.bytes, ctx)}`] : [];
+        }),
         t('cupSafetyYandexNoCopy'),
       ],
       hint: null,

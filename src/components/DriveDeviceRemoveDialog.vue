@@ -18,6 +18,8 @@ const props = defineProps<{
   /** Held folders of this computer, when it is the one being removed; '' otherwise. */
   heldText?: string;
   online: boolean;
+  /** Files kept off Q Hub by a rule, from the safety summary; 0: no Yandex Disk check is needed. Unset: not known. */
+  keptOff?: number | null;
 }>();
 
 const emit = defineEmits<{
@@ -48,8 +50,8 @@ function again() {
 
 const title = computed(() => t('cupRemoveTitle').replace('{name}', props.device.name));
 // Yandex Disk folders of this device; removing waits for the answer, as for the other checks.
-const yandex = ref<YandexOnDevice | null>(null);
-void readYandexOnDevice(props.device.id).then((found) => { yandex.value = found; });
+const yandex = ref<YandexOnDevice | null>(props.keptOff === 0 ? { notes: [], overlap: 0 } : null);
+if (!yandex.value) void readYandexOnDevice(props.device.id).then((found) => { yandex.value = found; });
 const yandexText = computed(() => yandexNotesText(yandex.value?.notes ?? [], t, locale.value));
 const onlyHereText = computed(() => {
   if (!props.onlyHere) return '';
@@ -139,10 +141,14 @@ onBeforeUnmount(() => {
       <h2 id="rd-title" class="rd-title" data-remove-title>{{ title }}</h2>
       <div class="rd-body dlg-fit-scroll">
         <p id="rd-consequences" class="rd-text" data-remove-consequences>{{ t('cupRemoveConsequences') }}</p>
-        <LogoutImpactList v-if="impact" :impact="impact" removing intro-id="rd-impact-intro" />
-        <p v-else-if="onlyHereText" id="rd-only-here" class="rd-warning" data-remove-only-here>{{ onlyHereText }}</p>
-        <p v-if="yandexText" id="rd-yandex" class="rd-warning" data-remove-yandex>{{ yandexText }}</p>
-        <p v-if="heldText" id="rd-held" class="rd-warning" data-remove-held>{{ heldText }}</p>
+        <p class="rd-note rd-live" role="status" data-remove-checking>{{ yandex ? '' : t('qcDialogChecking') }}</p>
+        <!-- The warnings come after the dialog was read out: they are announced. -->
+        <div class="rd-live" aria-live="polite" data-remove-warnings>
+          <LogoutImpactList v-if="impact" :impact="impact" removing intro-id="rd-impact-intro" />
+          <p v-else-if="onlyHereText" id="rd-only-here" class="rd-warning" data-remove-only-here>{{ onlyHereText }}</p>
+          <p v-if="yandexText" id="rd-yandex" class="rd-warning" data-remove-yandex>{{ yandexText }}</p>
+          <p v-if="heldText" id="rd-held" class="rd-warning" data-remove-held>{{ heldText }}</p>
+        </div>
         <LogoutImpactUnknown v-if="unknown" text-id="rd-unknown" :rechecking="rechecking" @recheck="again" />
         <p v-if="online" class="rd-note" data-remove-online>{{ t('cupRemoveOnline') }}</p>
         <p v-if="error" class="rd-error" role="alert" data-remove-error>{{ error }}</p>
@@ -197,6 +203,17 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: 14px;
   line-height: 1.5;
+}
+
+.rd-live {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* An empty live region stays in the page and takes no room. */
+.rd-live:empty {
+  margin-top: -10px;
 }
 
 .rd-note {

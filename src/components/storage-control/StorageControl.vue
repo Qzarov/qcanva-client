@@ -561,7 +561,7 @@ async function onFree(taken: { at: number; stamp: string }, confirmed = false): 
       };
     } else {
       if ('error' in res && res.error.code === 'changed_elsewhere') void sc.refresh();
-      const text = 'refuse' in res ? refusalText(res.refuse, t, onlyYandexLeft(d.rowId, d.placeId)) : modeErrorText(res.error, t);
+      const text = 'refuse' in res ? refusalText(res.refuse, t) : modeErrorText(res.error, t);
       if (mine) d.error = text;
       else say(`«${folder}»: ${text}`);
     }
@@ -595,11 +595,6 @@ async function undoChange(res: Extract<ChangeResult, { ok: true }>, rowId: strin
   }
 }
 
-/** The copy is «the only one» just by Yandex Disk files: the refusal must not say so. */
-function onlyYandexLeft(rowId: string, placeId: string): boolean {
-  return sc.rows.value.find((r) => r.id === rowId)?.places[placeId]?.onlyHereYandex === true;
-}
-
 /** The answer of `changeMode` that is not a success: a question, a refusal or an error. */
 function showAnswer(
   res: Exclude<ChangeResult, { ok: true }>,
@@ -613,7 +608,7 @@ function showAnswer(
     return;
   }
   if ('refuse' in res) {
-    say(refusalText(res.refuse, t, onlyYandexLeft(rowId, placeId)));
+    say(refusalText(res.refuse, t));
     return;
   }
   if (res.error.code === 'changed_elsewhere') void sc.refresh();

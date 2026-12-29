@@ -206,11 +206,16 @@ describe('«only on this computer» and a connected Yandex Disk folder', () => {
   const yandex = () => vi.spyOn(driveApi, 'listExternalMounts')
     .mockResolvedValue({ mounts: [{ provider: 'yandex', folderId: 'ya' }] } as never);
 
-  const named = (folderId: string, parentId: string | null, onlyHereFiles: number, more: object = {}, mode: string | null = null) => ({
+  const noneKeptOff = () => vi.spyOn(driveApi, 'getSafety').mockResolvedValue(safety(0));
+  const kept = (offHubOnlyHereFiles: number, more: object = {}) => vi.spyOn(driveApi, 'getSafety').mockResolvedValue({
+    notOnHub: { devices: [{ nodeId: 'n1', files: 0, bytes: 0, offHubOnlyHereFiles }] }, deviceOnlyFiles: offHubOnlyHereFiles, ...more,
+  } as never);
+
+  const named = (folderId: string, parentId: string | null, onlyHereFiles: number, more: object = {}, mode: string | null = 'device_only') => ({
     ...row(folderId, parentId, onlyHereFiles, mode), name: folderId, devices: [{ nodeId: 'n1', onlyHereFiles, ...more }],
   });
   /** A row of a hub that sends the numbers: the folder's own and this device's. */
-  const sent = (folderId: string | null, parentId: string | null, onlyHere: number, unconfirmed: number, yandexFolder = true, mode: string | null = null) => ({
+  const sent = (folderId: string | null, parentId: string | null, onlyHere: number, unconfirmed: number, yandexFolder = true, mode: string | null = 'device_only') => ({
     ...row(folderId as string, parentId, onlyHere, mode), name: folderId,
     externalProvider: yandexFolder ? 'yandex' : null, yandexConfirmedFiles: 0, yandexUnconfirmedFiles: unconfirmed,
     devices: [{ nodeId: 'n1', onlyHereFiles: onlyHere, yandexConfirmedFiles: 0, yandexUnconfirmedFiles: unconfirmed }],
@@ -218,18 +223,21 @@ describe('«only on this computer» and a connected Yandex Disk folder', () => {
 
   it('says what has not reached Yandex and does not count it again as «only here»', async () => {
     yandex();
+    noneKeptOff();
     mapped([sent('top', null, 3, 4, false), sent('ya', 'top', 1, 4)]);
     expect(await readOnlyHere('n1')).toEqual({ files: 2, bytes: null, offHub: 0, yandex: [{ name: 'ya', files: 4, unsent: true }] });
   });
 
   it('names the outer folder for a file that left the connected one', async () => {
     yandex();
+    noneKeptOff();
     mapped([sent('top', null, 0, 6, false), sent('ya', 'top', 0, 4)]);
-    expect((await readOnlyHere('n1') as { yandex: unknown }).yandex).toEqual([{ name: 'ya', files: 4, unsent: true }, { name: 'top', files: 2, unsent: true }]);
+    expect((await readOnlyHere('n1') as { yandex: unknown }).yandex).toEqual([{ name: 'top', files: 2, unsent: true }, { name: 'ya', files: 4, unsent: true }]);
   });
 
   it('is «nothing» when all have reached Yandex', async () => {
     yandex();
+    noneKeptOff();
     mapped([sent('ya', null, 0, 0)]);
     expect(await readOnlyHere('n1')).toBeNull();
   });
@@ -237,6 +245,7 @@ describe('«only on this computer» and a connected Yandex Disk folder', () => {
   it('writes that sentence without «only on this computer»', async () => {
     useI18n().setLocale('ru');
     yandex();
+    noneKeptOff();
     mapped([sent('ya', null, 4, 4)]);
     let warn!: ReturnType<typeof useOnlyHereWarning>;
     mount(defineComponent({ setup() { warn = useOnlyHereWarning(() => 'n1'); return () => null; } }));
@@ -246,32 +255,40 @@ describe('«only on this computer» and a connected Yandex Disk folder', () => {
     expect(warn.risky()).toBe(true);
   });
 
-  it('uses the summary\'s number for this device when the map cannot be read', async () => {
+  it('adds the summary\'s number for this device when the map cannot be read, taking nothing off the ordinary one', async () => {
     yandex();
     vi.spyOn(driveApi, 'getStorageMap').mockRejectedValue(new Error('no map'));
-    vi.spyOn(driveApi, 'getSafety').mockResolvedValue({
-      notOnHub: { devices: [{ nodeId: 'n1', files: 3, bytes: 9 }] }, deviceOnlyFiles: 0,
-      yandexDevices: [{ nodeId: 'n1', yandexUnconfirmedFiles: 2 }],
-    } as never);
-    expect(await readOnlyHere('n1')).toEqual({ files: 1, bytes: null, offHub: 0, yandex: [{ name: null, files: 2, unsent: true }] });
+    // 3 unsent Yandex files, also on a laptop, and 3 ordinary files under the rule only here.
+    kept(3, { yandexDevices: [{ nodeId: 'n1', yandexUnconfirmedFiles: 3 }] });
+    expect(await readOnlyHere('n1')).toEqual({ files: 3, bytes: 0, offHub: 3, yandex: [{ name: null, files: 3, unsent: true }] });
   });
 
-  it('says Yandex folders were not checked when there is no map to name them', async () => {
+  it('says Yandex folders were not checked when there is no map to name them, only with something kept off', async () => {
     yandex();
     vi.spyOn(driveApi, 'getStorageMap').mockRejectedValue(new Error('no map'));
-    vi.spyOn(driveApi, 'getSafety').mockResolvedValue({ notOnHub: { devices: [] }, deviceOnlyFiles: 0 } as never);
-    expect(await readOnlyHere('n1')).toEqual({ files: 0, bytes: null, offHub: 0, yandex: [{ name: null, files: null }] });
+    kept(2);
+    expect(await readOnlyHere('n1')).toEqual({ files: 2, bytes: 0, offHub: 2, yandex: [{ name: null, files: null }] });
+    noneKeptOff();
+    expect(await readOnlyHere('n1')).toBeNull();
   });
 
-  it('writes the sentence, asks «anyway», and leaves the ordinary warning empty', async () => {
+  it('says nothing apart without the rule, and asks for no list of connected folders', async () => {
+    const list = yandex();
+    mapped([sent('ya', null, 4, 4, true, null)]);
+    expect(await readOnlyHere('n1')).toEqual({ files: 4, bytes: null, offHub: 0 });
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it('writes the sentence, asks «anyway», and keeps the ordinary warning', async () => {
     useI18n().setLocale('ru');
     yandex();
+    noneKeptOff();
     mapped([named('ya', null, 4)]);
     let warn!: ReturnType<typeof useOnlyHereWarning>;
     mount(defineComponent({ setup() { warn = useOnlyHereWarning(() => 'n1'); return () => null; } }));
     await flushPromises();
     expect(warn.yandexText()).toBe('В папке «ya» 4 файла: не удалось проверить, все ли дошли до Яндекс Диска.');
-    expect(warn.text()).toBe('');
+    expect(warn.text()).toContain('4 файла');
     expect(warn.risky()).toBe(true);
   });
 

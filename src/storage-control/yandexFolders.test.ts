@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { driveApi } from '../api/drive';
-import { checkChange, refusalText } from './changeMode';
+import { checkChange } from './changeMode';
 import { buildMatrix } from './model';
-import { readYandexFolders, readYandexOnDevice, yandexParts } from './yandexFolders';
+import { readYandexFolders, readYandexMounts, readYandexOnDevice, ruledYandex, yandexOnDevice, yandexParts } from './yandexFolders';
 
 const dev = (onlyHereFiles: number) => ({ nodeId: 'n1', files: onlyHereFiles, bytes: onlyHereFiles, onlyHereFiles });
 /** Counts cover the whole subtree, as the hub sends them. */
@@ -45,42 +45,32 @@ describe('which folders are on Yandex Disk', () => {
     const parts = yandexParts(folders, new Set(['ya']));
     expect(parts.get('ya')).toMatchObject({ inside: true, files: 4 });
     expect(parts.get('deep')).toMatchObject({ inside: true, files: 1 });
-    expect(parts.get('top')).toMatchObject({ inside: false, files: 4, unsafeFiles: 4, belowRequiredFiles: 4 });
-    expect(parts.get('top')!.onlyHere.get('n1')).toBe(4);
+    expect(parts.get('top')).toMatchObject({ inside: false, files: 4, onHubFiles: 0 });
+  });
+
+  it('knows which of them are connected for reading only', async () => {
+    vi.spyOn(driveApi, 'listExternalMounts').mockResolvedValue({ mounts: [
+      { provider: 'yandex', folderId: 'ya', syncMode: 'read_only' }, { provider: 'yandex', folderId: 'b', syncMode: 'bidirectional' },
+    ] } as never);
+    expect([...(await readYandexMounts())!.readOnly]).toEqual(['ya']);
+    const parts = yandexParts(folders, new Set(['ya']), new Set(['ya']));
+    expect(parts.get('deep')!.readOnly).toBe(true);
+    expect(parts.get('top')!.readOnly).toBe(true);
+    expect(yandexParts(folders, new Set(['ya'])).get('ya')!.readOnly).toBeUndefined();
   });
 });
 
 describe('the table with a Yandex Disk folder', () => {
-  it('claims nothing about its copies: no «one copy», no «below required», Yandex instead of «not on the server»', () => {
-    const { ya, deep, top } = byId(new Set(['ya']));
-    for (const r of [ya!, deep!]) {
-      expect(r).toMatchObject({ yandex: 'inside', unsafe: null, belowRequiredFiles: 0, noDeviceFiles: 0 });
-      expect(r.places.hub).toMatchObject({ yandex: 'only', onlyHereFiles: null });
-      expect(r.places.n1!.onlyHereYandex).toBe(true);
+  it('keeps every label and number while the hub does not say what has reached Yandex', () => {
+    const before = byId(null);
+    const after = byId(new Set(['ya']));
+    for (const id of ['top', 'ya', 'deep']) {
+      const { yandex, yandexOnHub, ...rest } = after[id]!;
+      expect(rest).toEqual(before[id]);
+      expect(yandex).toBeDefined();
     }
-    // The other files of `top` are on the server: what is missing there is on Yandex.
-    expect(top).toMatchObject({ yandex: 'holds', unsafe: false, belowRequiredFiles: 0 });
-    expect(top!.places.hub!.yandex).toBe('mixed');
   });
 
-  it('keeps every warning while it is not known which folders are on Yandex', () => {
-    const { ya } = byId(null);
-    expect(ya).toMatchObject({ unsafe: true, belowRequiredFiles: 4 });
-    expect(ya!.yandex).toBeUndefined();
-    expect(ya!.places.hub!.yandex).toBeUndefined();
-  });
-
-  it('still does not let the device copy go, and says why without «the only copy»', () => {
-    const row = byId(new Set(['ya'])).ya!;
-    row.places.n1!.mode = 'full';
-    expect(checkChange(row, 'n1', 'on_demand')).toEqual({ go: false, refuse: 'last_copy' });
-    const t = (k: string) => k;
-    expect(refusalText('last_copy', t as never, true)).toBe('qcErrLastYandex');
-    expect(refusalText('last_copy', t as never)).toBe('qcErrLast');
-  });
-});
-
-describe('a hub that sends the two numbers', () => {
   const sent = (confirmed: number, unconfirmed: number, over: object = {}) => folder('ya', null, {
     externalProvider: 'yandex', yandexConfirmedFiles: confirmed, yandexUnconfirmedFiles: unconfirmed,
     unsafeFiles: unconfirmed, belowRequiredFiles: unconfirmed, ...over,
@@ -89,23 +79,59 @@ describe('a hub that sends the two numbers', () => {
     storageMap: { folders: [row], features: { rules: true } } as never, devices: [device], yandexFolderIds: null,
   })[0]!;
 
-  it('takes its counts as they are and needs no list of connected folders', () => {
-    const row = table(sent(3, 1));
-    expect(row).toMatchObject({ yandex: 'inside', yandexUnsent: true, unsafe: true, belowRequiredFiles: 1 });
-    expect(row.places.n1!.onlyHereYandex).toBeUndefined();
-    expect(row.places.hub!.yandex).toBeUndefined();
+  it('says «on Yandex» under the rule when nothing is left to reach it', () => {
+    const row = table(sent(4, 0));
+    expect(row).toMatchObject({ yandex: 'inside', yandexArrived: true, unsafe: false, belowRequiredFiles: 0 });
+    expect(row.places.hub!.yandex).toBe('only');
   });
 
-  it('says «on Yandex» only when nothing is left to reach it', () => {
-    const row = table(sent(4, 0));
-    expect(row).toMatchObject({ unsafe: false, belowRequiredFiles: 0 });
-    expect(row.yandexUnsent).toBeUndefined();
-    expect(row.places.hub!.yandex).toBe('only');
+  it('keeps the old labels without the rule, and while something is left', () => {
+    for (const row of [table(sent(4, 0, { effectiveHubRule: null })), table(sent(3, 1))]) {
+      expect(row.yandexArrived).toBeUndefined();
+      expect(row.places.hub!.yandex).toBeUndefined();
+    }
+  });
+
+  it('asks for device copies under the rule unless all is known to be on Yandex', () => {
+    const last = (row: ReturnType<typeof table>) => {
+      row.places.n1 = { ...row.places.n1!, mode: 'full', onlyHereFiles: 0, haveFiles: 4 };
+      row.places.n2 = { ...row.places.n1!, online: true };
+      return checkChange(row, 'n1', 'on_demand');
+    };
+    expect(last(table(sent(3, 1)))).toMatchObject({ go: false, refuse: 'below_required' });
+    expect(last(table(sent(4, 0)))).not.toMatchObject({ refuse: 'below_required' });
   });
 
   it('tells whether Q Hub still has bytes of the Yandex files', () => {
     expect(byId(new Set(['ya'])).ya!.yandexOnHub).toBeUndefined();
     expect(table(sent(4, 0, { onHubFiles: 2 })).yandexOnHub).toBe(true);
+  });
+});
+
+describe('what a device holds of the connected folders', () => {
+  const unsent = (n: number, over: object = {}) => ({
+    externalProvider: 'yandex', yandexUnconfirmedFiles: n, yandexUnconfirmedBytes: n,
+    devices: [{ ...dev(n), yandexUnconfirmedFiles: n, yandexUnconfirmedBytes: n }], ...over,
+  });
+
+  it('is named only under the rule', () => {
+    expect(yandexOnDevice([folder('ya', null, unsent(3, { effectiveHubRule: null }))], null, 'n1')).toEqual({ notes: [], overlap: 0 });
+    expect(yandexOnDevice([folder('ya', null, unsent(3))], null, 'n1')).toEqual({ notes: [{ name: 'ya', files: 3, unsent: true }], overlap: 3 });
+  });
+
+  it('counts a ruled folder inside an unruled connected one, under the connected folder\'s name', () => {
+    const map = [
+      folder('ya', null, unsent(5, { effectiveHubRule: null })),
+      folder('in', 'ya', unsent(2, { externalProvider: null })),
+    ];
+    expect(yandexOnDevice(map, null, 'n1')).toEqual({ notes: [{ name: 'ya', files: 2, unsent: true }], overlap: 2 });
+    expect(ruledYandex(map)).toMatchObject({ files: 2, bytes: 2, devices: [{ nodeId: 'n1', files: 2, bytes: 2 }] });
+    expect([...ruledYandex(map).folderIds]).toEqual(['in']);
+  });
+
+  it('without the numbers is «not checked», with the ordinary counts left whole', () => {
+    expect(yandexOnDevice([folder('ya', null)], new Set(['ya']), 'n1')).toEqual({ notes: [{ name: 'ya', files: 4 }], overlap: 0 });
+    expect(yandexOnDevice([folder('ya', null, { effectiveHubRule: null })], new Set(['ya']), 'n1').notes).toEqual([]);
   });
 });
 
@@ -119,6 +145,6 @@ describe('a storage map that never answers', () => {
     let found: unknown;
     void readYandexOnDevice('n1').then((r) => { found = r; });
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(found).toEqual({ notes: [{ name: null, files: null }], overlap: 0, overlapRuled: 0 });
+    expect(found).toEqual({ notes: [{ name: null, files: null }], overlap: 0 });
   });
 });

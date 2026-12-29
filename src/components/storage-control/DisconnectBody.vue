@@ -38,9 +38,10 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.va
     <p v-if="warn.heldText()" id="pc-disconnect-held" class="dlg-w" role="alert" data-pc-disconnect-held>{{ warn.heldText() }}</p>
     <LogoutImpactUnknown v-if="unknown" text-id="pc-disconnect-unknown" :explained-by="warn.unknown.value ? 'pc-disconnect-only-here' : undefined" :rechecking="rechecking" @recheck="again" />
     </div>
+    <p class="dlg-t dlg-wait" role="status" data-pc-disconnect-checking>{{ warn.checking.value ? t('qcDialogChecking') : '' }}</p>
     <div class="dlg-a">
       <button ref="cancelBtn" type="button" class="btn" data-pc-disconnect-cancel @click="emit('cancel')">{{ t('qcConfirmCancel') }}</button>
-      <button type="button" class="btn primary" data-pc-disconnect-go :disabled="impactChecking || (!impact && warn.checking.value)" @click="emit('go')">
+      <button type="button" class="btn primary" data-pc-disconnect-go :disabled="impactChecking || warn.checking.value" @click="emit('go')">
         {{ impact || unknown || warn.risky() ? t('dskDisconnectAnyway') : t('qcPcDisconnectGo') }}
       </button>
     </div>
@@ -52,6 +53,7 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.va
 .dlg-h { margin: 0; font-size: 18px; }
 .dlg-main { gap: 12px; }
 .dlg-t { margin: 0; font-size: 14px; line-height: 1.5; color: var(--ui-text-secondary, var(--ui-text-muted)); }
+.dlg-wait:empty { margin-top: -12px; }
 .dlg-w { margin: 0; font-size: 13.5px; line-height: 1.45; color: var(--ui-warning-foreground, var(--ui-warning)); }
 .dlg-a { display: flex; justify-content: flex-end; gap: 8px; }
 .btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 14px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--ui-border); background: var(--ui-surface-subtle); color: var(--ui-text); font: inherit; font-size: 14px; cursor: pointer; }

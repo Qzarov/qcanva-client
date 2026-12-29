@@ -43,6 +43,16 @@ afterEach(() => {
 });
 
 describe('FreeUpDialog', () => {
+  it('explains the files that stay although Yandex Disk has them, so that the numbers add up', async () => {
+    vi.spyOn(driveApi, 'getFreeUpPreview').mockResolvedValue(preview({ freeableFiles: 10, cloudFiles: 2, cloudBytes: GB }));
+    await mountDlg();
+    expect(get('[data-free-cloud]').text()).toBe('Останутся на этом устройстве, хотя на Яндекс Диске они есть: 2 файла (1 GB). Другим устройствам не хватает их копий.');
+    document.body.innerHTML = '';
+    vi.spyOn(driveApi, 'getFreeUpPreview').mockResolvedValue(preview());
+    await mountDlg();
+    expect(has('[data-free-cloud]')).toBe(false);
+  });
+
   it('asks the hub for this device and folder and shows the estimate with subfolders', async () => {
     const ask = vi.spyOn(driveApi, 'getFreeUpPreview').mockResolvedValue(preview({ freeableFiles: 10, freeableBytes: 2 * GB }));
     const w = await mountDlg();

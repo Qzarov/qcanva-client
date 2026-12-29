@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue';
 import UiModal from '../ui/UiModal.vue';
-import { useI18n } from '../../composables/useI18n';
+import { useI18n, type MessageKey } from '../../composables/useI18n';
 import type { DriveHubRulePreview } from '../../api/drive';
 import { formatBytes, formatFiles } from '../../utils/deviceStatus';
 
@@ -20,6 +20,8 @@ const props = withDefaults(defineProps<{
   /** See `StorageRow.yandex`. */
   yandex?: 'inside' | 'holds';
   yandexOnHub?: boolean;
+  /** See `StorageRow.yandexReadOnly`; unset: not known. */
+  yandexReadOnly?: boolean;
 }>(), { drop: true });
 const emit = defineEmits<{ cancel: []; go: [] }>();
 
@@ -38,8 +40,14 @@ const yandexKey = computed(() => {
   if (off.value) return props.yandexOnHub ? 'qcHubConfirmOffYandexOnHub' : 'qcHubConfirmOffYandex';
   return props.yandexOnHub ? 'qcHubConfirmKeepYandexOnHub' : 'qcHubConfirmKeepYandex';
 });
+/** Whether changes go to Yandex, or the folder is only read from it; nothing when not known. */
+function withSync(key: MessageKey, inside = false): string {
+  const said = props.yandexReadOnly === undefined ? ''
+    : t(props.yandexReadOnly ? (inside ? 'qcYandexReadOnlyInside' : 'qcYandexReadOnly') : 'qcYandexSync');
+  return t(key).replace(' {sync}', () => (said ? ` ${said}` : ''));
+}
 const text = computed(() => (onYandex.value
-  ? t(yandexKey.value).replace('{row}', () => props.folder)
+  ? withSync(yandexKey.value).replace('{row}', () => props.folder)
   : off.value
   ? t(offKey.value).replace('{row}', props.folder).replace('{size}', formatBytes(props.preview?.readyBytes ?? 0))
   : t('qcHubConfirmKeep').replace('{row}', props.folder).replace('{size}', formatBytes(props.bytes))));
@@ -56,7 +64,7 @@ onMounted(() => { void nextTick().then(() => nextTick()).then(() => cancelBtn.va
       <h2 class="dlg-h">{{ title }}</h2>
       <p class="dlg-t" data-hub-confirm-text>{{ text }}</p>
       <p v-if="waiting" class="dlg-t" data-hub-confirm-waiting>{{ waiting }}</p>
-      <p v-if="off && yandex === 'holds'" class="dlg-t" data-hub-confirm-yandex>{{ t(yandexOnHub ? 'qcHubYandexInsideOnHub' : 'qcHubYandexInside') }}</p>
+      <p v-if="off && yandex === 'holds'" class="dlg-t" data-hub-confirm-yandex>{{ withSync(yandexOnHub ? 'qcHubYandexInsideOnHub' : 'qcHubYandexInside', true) }}</p>
       <p v-if="off && allowSingleCopy && !onYandex" class="dlg-w" role="alert" data-hub-confirm-warn>{{ t('qcHubSingleCopyWarn') }}</p>
       <div class="dlg-a">
         <button ref="cancelBtn" type="button" class="btn" data-hub-confirm-cancel @click="emit('cancel')">{{ t('qcConfirmCancel') }}</button>
