@@ -20,7 +20,7 @@
       :class="{
         'sidebar-collapsed': isLoggedIn && sidebarCollapsed,
         'dashboard-app-shell-public': !isLoggedIn,
-        'is-gallery-mode': isLoggedIn && activeSection.kind === 'gallery',
+        'is-gallery-mode': isLoggedIn && sidebarMode === 'media',
       }"
     >
       <DashboardSidebar
@@ -103,12 +103,21 @@
       </DashboardSidebar>
       <div
         class="dashboard-central-shell"
+        :class="{ 'tg-source': tg.active, 'tg-split': tg.active && tg.split }"
         data-dashboard-dropzone
         @dragenter="onExternalDragEnter"
         @dragover="onExternalDragOver"
         @dragleave="onExternalDragLeave"
         @drop="onExternalDrop"
       >
+      <TelegramLayer v-if="tg.canConnect" :drawer-open="mobileSidebarOpen" />
+      <template v-if="tg.active">
+        <TelegramFiles v-if="tg.host === 'files'" :show-expand="showSidebarExpand" :view-mode="explorerViewMode"
+          @expand="onExpandSidebar" @view-mode="setExplorerViewMode" />
+        <TelegramMedia v-else :show-expand="showSidebarExpand" @expand="onExpandSidebar" />
+        <TelegramViewer v-if="tg.preview" />
+      </template>
+      <template v-else>
       <DriveUploadOverlay
         :active="isExternalDraggingOver && activeSection.kind !== 'gallery'"
         :label="externalDropLabel"
@@ -1336,6 +1345,7 @@
         data-gallery-fab-upload-input
         @change="onGalleryFabUploadInputChange"
       />
+      </template>
       <ExplorerMobileTabBar
         v-if="hasMobileTabbar"
         :active-activity="mobileTabActivity"
@@ -1566,6 +1576,7 @@ import { COARSE_POINTER, LAYOUT, matchesMedia, useMediaQuery } from '../composab
 import { registerBackHandler, useBackHandler } from '../composables/useBackHandler';
 import { isTouchInteraction, useTouchDevice } from '../composables/useTouchDevice';
 import { useDocumentTitle } from '../composables/useDocumentTitle';
+import { provideTelegram } from '../telegram/context';
 import DashboardSidebar, { type ExplorerSidebarMode, type TreeContextMenuPayload } from '../components/dashboard/DashboardSidebar.vue';
 import ExplorerHeadroomBar, { type HeadroomViewToggleMode } from '../components/dashboard/ExplorerHeadroomBar.vue';
 import ExplorerTableView, { type ExplorerSortCol, type ExplorerSortDir, type ExplorerTableRow } from '../components/dashboard/ExplorerTableView.vue';
@@ -1849,6 +1860,10 @@ const RECENT_RESOURCES_LIMIT = 12;
 export default defineComponent({
   directives: { hint: vHint, fileInfo: vFileInfo },
   components: {
+    TelegramLayer: defineAsyncComponent(() => import('../components/telegram/TelegramLayer.vue')),
+    TelegramFiles: defineAsyncComponent(() => import('../components/telegram/TelegramFiles.vue')),
+    TelegramMedia: defineAsyncComponent(() => import('../components/telegram/TelegramMedia.vue')),
+    TelegramViewer: defineAsyncComponent(() => import('../components/telegram/TelegramViewer.vue')),
     DashboardSidebar,
     ExplorerHeadroomBar,
     ExplorerTableView,
@@ -1926,6 +1941,12 @@ export default defineComponent({
     /** Admin shows in the sidebar; checked again with the hub once the dashboard opens. */
     const admin = ref(isAdmin());
     const isLoggedIn = isAuthenticated();
+    const tg = provideTelegram(isLoggedIn && !props.linkShare, () => {
+      mobileSidebarOpen.value = false;
+      clearSelection();
+      closeCardMenu();
+      resetExternalDropzone();
+    });
     const own = ref<CanvasRecord[]>([]);
     const shared = ref<CanvasRecord[]>([]);
     const publicCanvases = ref<CanvasRecord[]>([]);
@@ -2874,6 +2895,7 @@ export default defineComponent({
       return [...base, ...cappedRoot];
     });
     const openSidebarFile = async (file: DashboardFileNavItem) => {
+      if (tg.active) tg.leave();
       if (file.type === 'drive-file' && (file.fileKind === 'image' || file.fileKind === 'video')) {
         mobileSidebarOpen.value = false;
         const pool = file.folderId === 'root'
@@ -4609,13 +4631,22 @@ export default defineComponent({
     const drawerSwipe = useDrawerSwipePhysics(dashboardViewRoot, {
       enabled: () => isLoggedIn && isMobileHeadroom.value,
       isOpen: mobileSidebarOpen,
+      canOpenFromContent: (target) => {
+        if (!tg.canConnect || !tg.phone || !target.closest('main.dashboard')) return false;
+        if (target.closest('header,nav,[contenteditable],[role="slider"],[role="menu"],[role="dialog"],[data-tile-check],.dp-tile-check,[data-no-tab-swipe],.dp-top,.dp-float-sort,.card-manage')) return false;
+        if (document.querySelector('.dashboard-selecting,.dashboard-marquee-active,.s2-pop,.s2-wrap.is-mobile-expanded,.tg-track.is-shown,[data-floating-multiselect-bar]')) return false;
+        return !window.getSelection()?.toString();
+      },
       canOpen: () => (
         !mediaViewer.value
         && !addDialog.value.open
         && !filesPinch.isPinching.value
-        && !explorerCtxMenu.value
+        && !explorerCtxMenu.value.open
+        && !tg.modal && !tg.preview && !tg.panel
         && !propertiesFile.value
-        && (typeof document === 'undefined' || document.documentElement.dataset.viewerFullscreen !== '1')
+        && (typeof document === 'undefined' || (
+          document.documentElement.dataset.viewerFullscreen !== '1' && !document.documentElement.dataset.topOverlay
+        ))
       ),
       onOpen: () => openMobileSidebar(),
       onClose: () => closeMobileSidebar(),
@@ -6146,6 +6177,7 @@ export default defineComponent({
     };
     /** A file of the sidebar's Yandex tree: a picture or a video opens, a Markdown file opens as a document, anything else downloads. */
     const openYandexSidebarFile = (item: YandexItem) => {
+      if (tg.active) tg.leave();
       mobileSidebarOpen.value = false;
       if (isYandexMedia(item)) {
         const siblings = yandexFiles.value.filter(isYandexMedia);
@@ -7131,7 +7163,7 @@ export default defineComponent({
     });
 
     const canDropExternalFiles = computed(() => Boolean(
-      isLoggedIn
+      isLoggedIn && !tg.active
       && !currentUploadConflictDialog.value
       && !addDialog.value.open
       && !templatePickerOpen.value
@@ -7957,6 +7989,7 @@ export default defineComponent({
       section: DashboardSection,
       options: { replaceUrl?: boolean; skipUrlSync?: boolean } = {},
     ) => {
+      if (tg.active) tg.leave();
       clearDashboardReturnOrigin();
       // «Публичные» is a query of the page it is on, and a link's page has none.
       if (props.linkShare && section.kind === 'public') {
@@ -7998,6 +8031,7 @@ export default defineComponent({
 
     const FEED_SIDEBAR_SECTIONS = ['recent', 'interactive'] as const;
     const onSidebarSelect = async (section: DashboardSection) => {
+      if (tg.active) tg.leave();
       if (section.kind === 'drive') {
         router.push('/drive');
         return;
@@ -8072,6 +8106,15 @@ export default defineComponent({
     };
 
     bindDynamicBackHandler(
+      () => tg.active,
+      () => {
+        if (tg.query) tg.query = '';
+        else if (tg.chat !== null) tg.go(null);
+        else tg.leave();
+        return true;
+      },
+    );
+    bindDynamicBackHandler(
       () => mobileSidebarOpen.value,
       () => {
         if (!mobileSidebarOpen.value) return false;
@@ -8104,10 +8147,11 @@ export default defineComponent({
 
     // ----- T-021 / UX v2 Sidebar Mode Switcher, Inline S2 Search, Table, Favorites, Group DnD, Context Menu & Gallery -----
     const sidebarMode = computed<ExplorerSidebarMode>(() => (
-      activeSection.value.kind === 'gallery' ? 'media' : 'files'
+      tg.active ? tg.host : activeSection.value.kind === 'gallery' ? 'media' : 'files'
     ));
 
     const mobileTabActivity = computed<ExplorerMobileTabId>(() => {
+      if (tg.active) return tg.host === 'media' ? 'gallery' : 'explorer';
       if (activeSection.value.kind === 'gallery') return 'gallery';
       if (activeSection.value.kind === 'recent') return 'home';
       return 'explorer';
@@ -8243,6 +8287,7 @@ export default defineComponent({
     };
 
     const onSwitchSidebarMode = (mode: ExplorerSidebarMode) => {
+      if (tg.active) { tg.go(tg.chat, mode); return; }
       if (mode === 'media') {
         if (activeSection.value.kind === 'yandex') {
           galleryYandexPath.value = activeSection.value.path;
@@ -8303,6 +8348,7 @@ export default defineComponent({
     };
 
     const onSelectActivity = (activity: ExplorerMobileTabId) => {
+      if (tg.active && activity !== 'home') { tg.go(tg.chat, activity === 'gallery' ? 'media' : 'files'); return; }
       if (activity === 'home') {
         selectDashboardSection({ kind: 'recent' });
         return;
@@ -8322,6 +8368,7 @@ export default defineComponent({
 
     // Global shortcut: Ctrl/Cmd+K -> Unified S2 Inline Search in Files or Media
     const onExplorerShortcutKeydown = (event: KeyboardEvent) => {
+      if (tg.active || tg.modal) return;
       if (layoutShortcutsEnabled() && (event.altKey || event.shiftKey || event.defaultPrevented)) return;
       if (!isLoggedIn || !(event.ctrlKey || event.metaKey)) return;
       const key = shortcutKey(event);
@@ -11148,6 +11195,7 @@ export default defineComponent({
 
     // Global Escape hierarchy in Files mode (DrivePhotos owns Gallery Escape)
     const onExplorerEscapeKeydown = (event: KeyboardEvent) => {
+      if (tg.active || tg.modal) return;
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (activeSection.value.kind === 'gallery') return;
       if (unifiedMoveModal.value) {
@@ -11321,6 +11369,7 @@ export default defineComponent({
     };
 
     const onExplorerEnterKeydown = (event: KeyboardEvent) => {
+      if (tg.active || tg.modal) return;
       if (event.key !== 'Enter' || event.defaultPrevented) return;
       if (
         !isLoggedIn
@@ -11430,6 +11479,10 @@ export default defineComponent({
     );
 
     const onGallerySelectSection = (section: GallerySection | 'trash') => {
+      if (tg.active) {
+        tg.leave();
+        if (activeSection.value.kind !== 'gallery') selectDashboardSection({ kind: 'gallery' });
+      }
       gallerySection.value = section;
       galleryAlbumId.value = null;
       galleryFolderId.value = null;
@@ -11441,6 +11494,10 @@ export default defineComponent({
     };
 
     const onGalleryOpenTrash = () => {
+      if (tg.active) {
+        tg.leave();
+        if (activeSection.value.kind !== 'gallery') selectDashboardSection({ kind: 'gallery' });
+      }
       gallerySection.value = 'trash';
       galleryAlbumId.value = null;
       galleryFolderId.value = null;
@@ -11452,6 +11509,10 @@ export default defineComponent({
     };
 
     const onGallerySelectAlbum = (albumId: string) => {
+      if (tg.active) {
+        tg.leave();
+        if (activeSection.value.kind !== 'gallery') selectDashboardSection({ kind: 'gallery' });
+      }
       galleryAlbumId.value = albumId;
       galleryFolderId.value = null;
       galleryYandexPath.value = null;
@@ -11467,6 +11528,10 @@ export default defineComponent({
     };
 
     const onGallerySelectYandex = (path: string) => {
+      if (tg.active) {
+        tg.leave();
+        if (activeSection.value.kind !== 'gallery') selectDashboardSection({ kind: 'gallery' });
+      }
       galleryYandexPath.value = path;
       galleryAlbumId.value = null;
       galleryFolderId.value = null;
@@ -11542,6 +11607,10 @@ export default defineComponent({
     };
 
     const onGallerySelectFolder = (folderId: string) => {
+      if (tg.active) {
+        tg.leave();
+        if (activeSection.value.kind !== 'gallery') selectDashboardSection({ kind: 'gallery' });
+      }
       galleryFolderId.value = folderId;
       galleryAlbumId.value = null;
       galleryYandexPath.value = null;
@@ -11567,6 +11636,10 @@ export default defineComponent({
     };
 
     const onGallerySelectFile = (fileId: string, folderId: string | null) => {
+      if (tg.active) {
+        tg.leave();
+        if (activeSection.value.kind !== 'gallery') selectDashboardSection({ kind: 'gallery' });
+      }
       galleryAlbumId.value = null;
       if (fileId.startsWith('yandex:')) {
         galleryFolderId.value = null;
@@ -11937,6 +12010,7 @@ export default defineComponent({
     watch(
       () => currentRoutePath(),
       (nextPath) => {
+        if (tg.active) tg.leave();
         if (!isLoggedIn || !nextPath || nextPath === lastSyncedRoutePath) return;
         if (parseExplorerPath(nextPath)) {
           const outcome = applyHierarchicalRouteSync(nextPath);
@@ -12062,6 +12136,7 @@ export default defineComponent({
       admin,
       t,
       isLoggedIn,
+      tg,
       loading,
       isRefreshing,
       recentResources,

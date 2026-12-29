@@ -28,6 +28,8 @@ const props = defineProps<{
   overlay?: boolean;
   /** Bumped by the feed on every user scroll; wakes the overlay thumb. */
   activity?: number;
+  /** Keep the handle discoverable on touch screens between scrolls. */
+  peek?: boolean;
 }>();
 
 const emit = defineEmits<{ (e: 'jump', key: string, frac: number): void }>();
@@ -258,7 +260,7 @@ function onDown(e: PointerEvent): void {
   if (props.overlay) {
     // Only the visible thumb is grabbable: a tap near the edge must still open the tile under it.
     const onThumb = (e.target as Element | null)?.closest?.('.scrub-thumb');
-    if (!onThumb || !awake.value) return;
+    if (!onThumb || (!awake.value && !props.peek)) return;
     const r = root.value?.getBoundingClientRect();
     const h = r?.height || railHeight.value;
     const centre = h <= THUMB_HALF * 2 ? h / 2 : THUMB_HALF + ((nowTop.value ?? 0) / 100) * usableHeight(h);
@@ -343,7 +345,7 @@ onBeforeUnmount(() => {
   <div
     ref="root"
     class="scrub"
-    :class="{ drag: dragging, 'is-overlay': overlay, 'is-awake': overlay && (awake || dragging) }"
+    :class="{ 'is-peeking': peek, 'near-middle': peek && nowTop !== null && Math.abs(nowTop-47) * Math.max(0, railHeight-44) < 6700, drag: dragging, 'is-overlay': overlay, 'is-awake': overlay && (awake || dragging) }"
     data-testid="scrubber"
     role="slider"
     tabindex="0"

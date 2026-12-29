@@ -124,6 +124,8 @@
         </div>
       </template>
 
+      <template v-else-if="$slots.actions"><slot name="actions" /></template>
+
       <template v-else-if="emptyArea">
         <div
           v-if="hasCreateMenu"
@@ -1342,6 +1344,7 @@ function onRefresh(): void {
   margin-bottom: 2px;
 }
 
+:slotted(.explorer-ctx-item),
 .explorer-ctx-item {
   display: flex;
   align-items: center;
@@ -1357,6 +1360,7 @@ function onRefresh(): void {
   text-align: left;
   cursor: pointer;
 }
+:slotted(.explorer-ctx-item:hover:not(:disabled)),
 .explorer-ctx-item:hover,
 .explorer-ctx-item.is-submenu-open {
   background: var(--ui-glass-btn-hover, var(--ui-surface-subtle));
@@ -1447,6 +1451,7 @@ function onRefresh(): void {
   margin: 3px 6px;
   background: var(--ui-glass-border, var(--ui-border));
 }
+:slotted(.explorer-ctx-item:focus-visible),
 .explorer-ctx-item:focus-visible,
 .explorer-ctx-sub-item:focus-visible,
 .explorer-ctx-back:focus-visible {
@@ -1485,6 +1490,7 @@ function onRefresh(): void {
   backface-visibility: hidden;
 }
 
+.explorer-ctx-menu.is-sheet :slotted(.explorer-ctx-item),
 .explorer-ctx-menu.is-sheet .explorer-ctx-item {
   min-height: 44px;
   font-size: 14px;
@@ -1510,6 +1516,7 @@ function onRefresh(): void {
   border-radius: 18px;
   transform-origin: top right;
 }
+.explorer-ctx-menu.is-dropdown :slotted(.explorer-ctx-item),
 .explorer-ctx-menu.is-dropdown .explorer-ctx-item {
   min-height: 44px;
   padding: 0 12px;
@@ -1612,6 +1619,7 @@ function onRefresh(): void {
   gap: 2px;
 }
 
+:slotted(.explorer-ctx-item),
 .explorer-ctx-item,
 .explorer-ctx-back {
   -webkit-tap-highlight-color: transparent;

@@ -40,7 +40,7 @@
         </div>
 
         <div class="pv-title-center">
-          <div class="pv-meta-line" data-viewer-meta>{{ formattedDate }}</div>
+          <div class="pv-meta-line" data-viewer-meta><template v-if="telegram && item.folderName">{{ item.folderName }} · </template>{{ formattedDate }}</div>
           <div class="pv-sub-line">
             <span class="pv-name" :title="item.name" data-viewer-name>{{ item.name }}</span>
             <template v-if="dimensionsLabel">
@@ -59,6 +59,17 @@
         </div>
 
         <div class="pv-actions" @click.stop>
+          <button
+            v-if="telegram"
+            type="button"
+            class="pv-icon-btn"
+            :aria-label="t('tgViewerInChat')"
+            :title="t('tgViewerInChat')"
+            data-tg-message
+            @click.stop="emit('show-in-chat')"
+          >
+            <MessageCircle :size="18" aria-hidden="true" />
+          </button>
           <button
             v-if="canFavorite"
             type="button"
@@ -207,10 +218,12 @@
 
         <button
           type="button"
+          ref="mobileMoreTrigger"
           class="pv-icon-btn pv-mobile-more-btn"
+          :class="{ 'is-anchored': telegram }"
           :aria-expanded="mobileMoreOpen"
           aria-haspopup="menu"
-          aria-label="Ещё действия"
+          :aria-label="telegram ? t('moreActions') : 'Ещё действия'"
           data-viewer-mobile-more
           @click.stop="toggleMobileMore"
         >
@@ -295,7 +308,7 @@
                   @error="onImgError"
                 />
                 <p role="status">
-                  {{ videoCodecUnsupported ? t('photosVideoUnsupportedCodec') : (videoFailed ? t('photosVideoOffline') : t('photosVideoLoading')) }}
+                  {{ mediaError || (videoCodecUnsupported ? t('photosVideoUnsupportedCodec') : (videoFailed ? t('photosVideoOffline') : t('photosVideoLoading'))) }}
                 </p>
                 <div v-if="videoFailed" class="pv-ph-actions">
                   <button
@@ -341,8 +354,11 @@
             </div>
             <div v-else class="pv-ph" data-viewer-not-processed @click.stop>
               <Hourglass :size="40" aria-hidden="true" />
-              <p>{{ item.processed || hasCustomImageFallback(item) ? t('photosThumbUnavailable') : t('photosNotProcessedHint') }}</p>
+              <p>{{ mediaError || (item.processed || hasCustomImageFallback(item) ? t('photosThumbUnavailable') : t('photosNotProcessedHint')) }}</p>
             </div>
+            <p v-if="mediaError && (videoSrc || (item.kind !== 'video' && imgSrc))" class="pv-media-error" role="status">
+              {{ mediaError }}
+            </p>
             <img
               v-if="item.kind !== 'video' && fullPreloadSrc && fullPreloadSrc !== imgSrc"
               :key="item.fileId"
@@ -384,6 +400,7 @@
       </div>
 
       <div
+        v-if="!telegram"
         class="pv-mobile-capsule-wrap"
         :class="{ 'is-chrome-hidden': chromeHidden, 'is-no-filmstrip': filmstripItems.length === 0 }"
         :style="touchPhysics.chromeStyle.value"
@@ -441,26 +458,39 @@
         <div
           v-if="mobileMoreOpen"
           class="pv-more-backdrop"
+          :class="{ 'is-anchored': telegram }"
+          :style="telegram ? moreAnchor : undefined"
           data-viewer-more-backdrop
           @click.stop="closeMobileMore"
         >
           <div
             class="pv-more-sheet"
             role="menu"
-            aria-label="Ещё действия"
+            :aria-label="telegram ? t('moreActions') : 'Ещё действия'"
             data-viewer-more-sheet
             @click.stop
             @pointerdown.stop
           >
             <div class="pv-more-grabber" aria-hidden="true"></div>
             <div class="pv-more-meta">
-              <div class="pv-more-name">{{ item.name }}</div>
+              <div class="pv-more-name"><template v-if="telegram && item.folderName">{{ item.folderName }} · </template>{{ item.name }}</div>
               <div class="pv-more-sub">
                 <span>{{ formattedDate }}</span>
                 <span v-if="dimensionsLabel"> · {{ dimensionsLabel }}</span>
                 <span v-if="fileSizeLabel"> · {{ fileSizeLabel }}</span>
               </div>
             </div>
+            <button
+              v-if="telegram"
+              type="button"
+              role="menuitem"
+              class="pv-more-item"
+              data-tg-message
+              @click.stop="closeMobileMore(); emit('show-in-chat')"
+            >
+              <MessageCircle :size="18" aria-hidden="true" />
+              <span>{{ t('tgViewerInChat') }}</span>
+            </button>
             <button
               type="button"
               role="menuitem"
@@ -554,15 +584,18 @@
       data-viewer-side-panel
       @click.stop
     >
-      <PhotoPanel
-        :file-id="item.fileId"
-        :item="item"
-        :can-favorite="canFavorite"
-        hide-open-folder
-        @close="closeSideInfo"
-        @changed="emit('panel-changed', $event)"
-        @select-tag="emit('select-tag', $event)"
-      />
+      <slot name="info" :close="closeSideInfo" :date="formattedDate" :size="fileSizeLabel" :preview="imgSrc">
+        <PhotoPanel
+          v-if="!telegram"
+          :file-id="item.fileId"
+          :item="item"
+          :can-favorite="canFavorite"
+          hide-open-folder
+          @close="closeSideInfo"
+          @changed="emit('panel-changed', $event)"
+          @select-tag="emit('select-tag', $event)"
+        />
+      </slot>
     </aside>
   </div>
 </template>
@@ -604,6 +637,7 @@ import {
   Hourglass,
   Image as ImageIcon,
   Info,
+  MessageCircle,
   MoreHorizontal,
   Plus,
   Share2,
@@ -649,6 +683,7 @@ const props = withDefaults(defineProps<{
   canAlbum?: boolean;
   canDelete?: boolean;
   canInfo?: boolean;
+  mediaError?: string;
 }>(), {
   items: undefined,
   canFavorite: true,
@@ -660,6 +695,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   (e: 'close'): void;
+  (e: 'show-in-chat'): void;
   (e: 'prev'): void;
   (e: 'next'): void;
   (e: 'jump', index: number, item: ViewerMediaItem): void;
@@ -683,6 +719,25 @@ const filmstripEl = ref<HTMLElement | null>(null);
 const sideInfoOpen = ref(false);
 const mobileMoreOpen = ref(false);
 const chromeHidden = ref(false);
+const mobileMoreTrigger = ref<HTMLButtonElement | null>(null);
+const moreAnchor = ref<Record<string, string>>({});
+const isTelegram = (item: ViewerMediaItem) => item.fileId.startsWith('telegram:');
+const telegram = computed(() => isTelegram(props.item));
+
+watch(mobileMoreOpen, (open, _, onCleanup) => {
+  if (!open || !telegram.value) return;
+  const align = () => {
+    const rect = mobileMoreTrigger.value?.getBoundingClientRect();
+    if (!rect) return;
+    moreAnchor.value = {
+      '--pv-more-top': Math.round(rect.bottom + 6) + 'px',
+      '--pv-more-right': Math.max(0, Math.round(window.innerWidth - rect.right)) + 'px',
+    };
+  };
+  align();
+  window.addEventListener('resize', align);
+  onCleanup(() => window.removeEventListener('resize', align));
+});
 
 function closeMobileMore(): void {
   mobileMoreOpen.value = false;
@@ -729,9 +784,9 @@ watch(
 );
 
 const filmstripItems = computed<ViewerMediaItem[]>(() => (props.items && props.items.length > 0 ? props.items : [props.item]));
-const FILMSTRIP_WINDOW_THRESHOLD = 300;
-const FILMSTRIP_WINDOW_RADIUS = 150;
-const FILMSTRIP_WINDOW_HYSTERESIS = 40;
+// Telegram thumbnails are device-owned object URLs. A window larger than the cache
+// would continuously evict and re-request thumbnails still rendered in the strip.
+const filmstripRadius = computed(() => telegram.value ? 32 : 150);
 const FILMSTRIP_THUMB_WIDTH = 46;
 const FILMSTRIP_GAP = 6;
 const FILMSTRIP_PITCH = FILMSTRIP_THUMB_WIDTH + FILMSTRIP_GAP;
@@ -743,12 +798,13 @@ const windowAnchorIdx = ref(Math.max(0, props.index));
 
 const filmstripWindow = computed<{ start: number; end: number; windowed: boolean }>(() => {
   const total = filmstripItems.value.length;
-  if (total <= FILMSTRIP_WINDOW_THRESHOLD) {
+  const radius = filmstripRadius.value;
+  if (total <= radius * 2) {
     return { start: 0, end: total, windowed: false };
   }
   const anchor = Math.max(0, Math.min(total - 1, windowAnchorIdx.value));
-  const start = Math.max(0, anchor - FILMSTRIP_WINDOW_RADIUS);
-  const end = Math.min(total, anchor + FILMSTRIP_WINDOW_RADIUS + 1);
+  const start = Math.max(0, anchor - radius);
+  const end = Math.min(total, anchor + radius + 1);
   return { start, end, windowed: true };
 });
 
@@ -781,12 +837,12 @@ const filmstripTrackStyle = computed<Record<string, string>>(() => {
 
 function syncWindowAnchor(targetIdx: number, force = false): void {
   const total = filmstripItems.value.length;
-  if (total <= FILMSTRIP_WINDOW_THRESHOLD) return;
+  if (!filmstripWindow.value.windowed) return;
   const clamped = Math.max(0, Math.min(total - 1, Math.round(targetIdx)));
   const current = windowAnchorIdx.value;
   const { start, end } = filmstripWindow.value;
   const outsideWindow = clamped < start || clamped >= end;
-  if (force || outsideWindow || Math.abs(clamped - current) >= FILMSTRIP_WINDOW_HYSTERESIS) {
+  if (force || outsideWindow || Math.abs(clamped - current) >= (telegram.value ? 8 : 40)) {
     windowAnchorIdx.value = clamped;
   }
 }
@@ -794,7 +850,7 @@ function syncWindowAnchor(targetIdx: number, force = false): void {
 function syncWindowAnchorFromScroll(strip: HTMLElement | null): void {
   if (!strip) return;
   const total = filmstripItems.value.length;
-  if (total <= FILMSTRIP_WINDOW_THRESHOLD) return;
+  if (!filmstripWindow.value.windowed) return;
   const centerPx = strip.scrollLeft + strip.clientWidth / 2 - FILMSTRIP_EDGE_PAD;
   const centerIdx = Math.max(0, Math.min(total - 1, Math.round(centerPx / FILMSTRIP_PITCH)));
   syncWindowAnchor(centerIdx, false);
@@ -1258,6 +1314,7 @@ watch(
   ([entries, activeIdx, anchorIdx]) => {
     for (const entry of entries) {
       const m = entry.item;
+      if (isTelegram(m)) continue;
       const nearby =
         Math.abs(entry.index - activeIdx) <= 12 || Math.abs(entry.index - anchorIdx) <= 12;
       if (m.processed && m.hash && !m.fileId.startsWith('yandex:')) {
@@ -1553,7 +1610,7 @@ let failedImgSteps = new Set<ImageStep>();
 let imgRequest = 0;
 
 function localPreviewForViewerItem(item: ViewerMediaItem) {
-  if (item.kind === 'video') return null;
+  if (item.kind === 'video' || isTelegram(item)) return null;
   return getLocalPreview({
     fileId: item.fileId,
     hash: item.hash,
@@ -1564,7 +1621,7 @@ function localPreviewForViewerItem(item: ViewerMediaItem) {
 
 function canUseRawDownloadForImage(item: ViewerMediaItem): boolean {
   if (item.kind === 'video') return false;
-  if (!item.fileId || item.fileId.startsWith('yandex:') || isPhotosMock()) return false;
+  if (!item.fileId || isTelegram(item) || item.fileId.startsWith('yandex:') || isPhotosMock()) return false;
   if (!item.hash) return true;
   if (item.processed) return false;
   return isBrowserDecodableImage({
@@ -1605,6 +1662,7 @@ const nextItem = computed<ViewerMediaItem | null>(() => {
 
 function resolveSlideCachedSrc(m: ViewerMediaItem | null): string | null {
   if (!m) return null;
+  if (isTelegram(m)) return m.previewSrc || null;
   const local = localPreviewForViewerItem(m);
   if (local?.fullUrl) return local.fullUrl;
   if (local?.thumbUrl) return local.thumbUrl;
@@ -1620,7 +1678,7 @@ const prevSlideSrc = computed<string | null>(() => resolveSlideCachedSrc(prevIte
 const nextSlideSrc = computed<string | null>(() => resolveSlideCachedSrc(nextItem.value));
 
 async function preloadAdjacentSlide(m: ViewerMediaItem | null): Promise<void> {
-  if (!m || m.kind === 'video') return;
+  if (!m || isTelegram(m) || m.kind === 'video') return;
   if (adjacentSrcCache.has(m.fileId) || adjacentPending.has(m.fileId)) return;
   const local = localPreviewForViewerItem(m);
   if (local?.fullUrl || local?.thumbUrl) {
@@ -1669,7 +1727,7 @@ async function resolveOriginalMediaUrl(item: ViewerMediaItem): Promise<string | 
     const url = await item.resolveOriginalUrl();
     return url ? withInlineParam(url) : null;
   }
-  if (!isPhotosMock() && item.fileId) {
+  if (!isTelegram(item) && !isPhotosMock() && item.fileId) {
     const link = await driveApi.getDownloadLink(item.fileId);
     return withInlineParam(resolveDownloadUrl(link.url));
   }
@@ -1680,13 +1738,13 @@ async function loadImage(): Promise<void> {
   const request = ++imgRequest;
   const item = props.item;
   const local = localPreviewForViewerItem(item);
-  const useRenditions = Boolean(item.processed && item.hash && !item.fileId.startsWith('yandex:'));
+  const useRenditions = Boolean(!isTelegram(item) && item.processed && item.hash && !item.fileId.startsWith('yandex:'));
   const allowRawDownload = canUseRawDownloadForImage(item);
   const allowFallback = hasCustomImageFallback(item);
 
   if (!useRenditions && !allowFallback) {
     // Also attempt IDB hydration in case a local thumbnail survived a reload
-    if (item.kind !== 'video') {
+    if (item.kind !== 'video' && !isTelegram(item)) {
       void hydrateLocalPreview({
         fileId: item.fileId,
         hash: item.hash,
@@ -1757,7 +1815,7 @@ async function loadImage(): Promise<void> {
         continue;
       }
       imgSrc.value = url;
-      adjacentSrcCache.set(item.fileId, url);
+      if (!isTelegram(item)) adjacentSrcCache.set(item.fileId, url);
       imgStep = step;
       imgLoading.value = false;
       if (
@@ -1869,6 +1927,7 @@ async function loadVideo(): Promise<void> {
     return;
   }
   if (
+    !isTelegram(item) &&
     item.processed &&
     item.hash &&
     !item.fileId.startsWith('yandex:') &&
@@ -2417,6 +2476,14 @@ function loadItem(): void {
   void loadVideo();
 }
 
+// The Telegram thumbnail may arrive after the original has failed or while a video is loading.
+watch(() => props.item.previewSrc, (url) => {
+  if (telegram.value && url && !imgSrc.value) {
+    imgSrc.value = url;
+    imgStep = 'previewSrc';
+  }
+});
+
 let lastLoadedFileId = props.item.fileId;
 
 watch(
@@ -2508,7 +2575,7 @@ async function downloadCurrent(): Promise<void> {
       await props.item.downloadAction();
       return;
     }
-    await downloadDriveFile(props.item.fileId, props.item.name);
+    if (!isTelegram(props.item)) await downloadDriveFile(props.item.fileId, props.item.name);
   } catch {
     // Ignore transient download errors here
   }
@@ -3112,6 +3179,44 @@ onBeforeUnmount(() => {
   align-items: flex-end;
   justify-content: center;
 }
+.pv-media-error {
+  position: absolute;
+  bottom: 12px;
+  max-width: calc(100% - 24px);
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--pv-menu-bg);
+  color: var(--pv-text);
+}
+.pv-icon-btn.pv-mobile-more-btn.is-anchored {
+  display: none;
+}
+.pv-more-backdrop.is-anchored {
+  align-items: flex-start;
+  justify-content: flex-end;
+  box-sizing: border-box;
+  padding: var(--pv-more-top, 60px) var(--pv-more-right, 12px) 0 0;
+  background: rgb(0 0 0 / 12%);
+  transform-origin: calc(100% - var(--pv-more-right, 12px) - 22px) var(--pv-more-top, 60px);
+}
+.is-anchored .pv-more-sheet {
+  box-sizing: border-box;
+  width: min(264px, calc(100vw - 24px));
+  min-width: 0;
+  max-height: calc(100dvh - var(--pv-more-top, 60px) - 14px - env(safe-area-inset-bottom, 0px));
+  padding: 6px;
+  gap: 1px;
+  border: 1px solid var(--ui-glass-border);
+  border-radius: var(--radius-lg, 16px);
+  box-shadow: var(--ui-glass-surface-shadow, 0 10px 32px rgb(0 0 0 / 25%));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.is-anchored .pv-more-sheet > * { flex: none; }
+.is-anchored .pv-more-grabber { display: none; }
+.is-anchored .pv-more-meta { padding: 7px 10px 10px; }
+.is-anchored .pv-more-item { padding: 10px; border-radius: 10px; }
+.is-anchored .pv-more-item:active, [data-tg-message]:active { transform: scale(.97); }
 .pv-more-sheet {
   width: 100%;
   max-width: 480px;
@@ -3415,6 +3520,7 @@ onBeforeUnmount(() => {
   .pv-mobile-counter {
     display: inline-flex;
   }
+  .pv-icon-btn.pv-mobile-more-btn.is-anchored,
   .pv-mobile-more-btn {
     display: inline-flex;
     width: 44px;

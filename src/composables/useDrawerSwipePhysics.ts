@@ -29,6 +29,8 @@ export interface UseDrawerSwipePhysicsOptions {
   isOpen: MaybeRefOrGetter<boolean>;
   /** Optional predicate to suppress opening when modals, viewers, or pinch are active. */
   canOpen?: () => boolean;
+  /** Opt in to opening from the page body in addition to the left edge. */
+  canOpenFromContent?: (target: Element) => boolean;
   /** Optional drawer width resolver (defaults to querying `.dashboard-sidebar.explorer-sidebar` or min(290, 0.84*vw)). */
   getDrawerWidth?: () => number;
   /** Called when swipe-to-open crosses threshold / velocity. */
@@ -94,9 +96,16 @@ export function useDrawerSwipePhysics(
 
     const openNow = Boolean(toValue(options.isOpen));
     if (!openNow) {
-      if (touch.clientX > DRAWER_EDGE_ZONE_PX) return;
       if (options.canOpen && !options.canOpen()) return;
       if (isIgnoredOpenTarget(event.target)) return;
+      if (touch.clientX > DRAWER_EDGE_ZONE_PX) {
+        const target = event.target;
+        if (touch.clientX >= window.innerWidth - DRAWER_EDGE_ZONE_PX
+          || !(target instanceof Element) || !options.canOpenFromContent?.(target)) return;
+        for (let node: Element | null = target; node && node !== hostRef.value; node = node.parentElement) {
+          if (node.scrollWidth > node.clientWidth + 4 && /^(auto|scroll|overlay)$/.test(getComputedStyle(node).overflowX)) return;
+        }
+      }
       candidateMode = 'open';
     } else {
       candidateMode = 'close';
@@ -130,6 +139,11 @@ export function useDrawerSwipePhysics(
 
     if (!isDragging.value) {
       if (candidateMode === 'open') {
+        // Once the leftward gesture belongs to the other panel, never steal it on reversal.
+        if (dx <= -DRAWER_LOCK_DISTANCE_PX) {
+          resetTracking();
+          return;
+        }
         if (options.canOpen && !options.canOpen()) {
           resetTracking();
           return;

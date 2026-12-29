@@ -94,8 +94,8 @@
             type="button"
             v-if="!sidebarNav"
             class="sb-home-btn"
-            :class="{ active: activeSection.kind === 'recent' }"
-            :aria-current="activeSection.kind === 'recent' ? 'page' : undefined"
+            :class="{ active: !tg?.active && activeSection.kind === 'recent' }"
+            :aria-current="!tg?.active && activeSection.kind === 'recent' ? 'page' : undefined"
             data-sidebar-home-btn
             data-dashboard-section="recent"
             @click="onHomeBtnClick"
@@ -199,7 +199,7 @@
                 <CircleDashed v-else-if="row.key === 'spaces:outside'" :size="15" />
                 <Globe2 v-else-if="row.key === 'qspace:public'" :size="15" />
                 <House v-else-if="row.key === 'qspace:home' || row.key === 'root:recent'" :size="15" />
-                <Send v-else-if="row.key === 'clouds:telegram'" :size="15" />
+                <Send v-else-if="row.kind === 'telegram'" :size="15" />
                 <FolderCog v-else-if="row.kind === 'folder' && row.folderItem?.technical" :size="15" />
                 <Folder v-else-if="row.kind === 'folder' || row.kind === 'yandex-dir' || row.kind === 'album-source' || row.kind === 'album-folder'" :size="15" />
                 <SpaceOwnerMark v-else-if="row.kind === 'album'" :mine="Boolean(row.mine)" :name="row.ownerName" />
@@ -247,13 +247,13 @@
             <div
               role="treeitem"
               class="tree-row"
-              :class="{ active: activeSection.kind === 'trash' }"
+              :class="{ active: !tg?.active && activeSection.kind === 'trash' }"
               style="--depth: 0"
               :tabindex="activeSection.kind === 'trash' ? 0 : undefined"
               data-tree-key="trash"
               data-dashboard-section="trash"
               data-sidebar-trash-btn
-              :aria-current="activeSection.kind === 'trash' ? 'page' : undefined"
+              :aria-current="!tg?.active && activeSection.kind === 'trash' ? 'page' : undefined"
               :aria-label="t('driveTrash')"
               :title="t('driveTrash')"
               @click="onTrashClick"
@@ -381,6 +381,7 @@ import {
   SIDEBAR_MIN_WIDTH,
   useExplorerLayoutPrefs,
 } from '../../composables/useExplorerLayoutPrefs';
+import { useTelegramOptional } from '../../telegram/context';
 import { useI18n } from '../../composables/useI18n';
 import { useSidebarMotion } from '../../composables/useSidebarMotion';
 import { useSpaces } from '../../composables/useSpaces';
@@ -436,6 +437,7 @@ export interface TreeContextMenuPayload {
 }
 
 interface TreeRow {
+  telegramChat?: number;
   key: string;
   parentKey: string | null;
   kind: TreeRowKind;
@@ -548,6 +550,7 @@ const emit = defineEmits<{
   'folder-drop': [event: DragEvent, folderId: string];
 }>();
 
+const tg = useTelegramOptional();
 const { t, locale } = useI18n();
 const prefs = useExplorerLayoutPrefs();
 const dnd = useExplorerGroupDnd();
@@ -1247,13 +1250,20 @@ const visibleRows = computed<TreeRow[]>(() => {
       kind: 'telegram',
       label: t('explorerTelegram'),
       depth: 1,
-      expandable: false,
-      expanded: false,
-      active: false,
+      expandable: Boolean(tg?.chosen.length),
+      expanded: Boolean(tg?.tree),
+      active: Boolean(tg?.active && tg.chat === null),
       draggable: false,
-      disabled: true,
-      soon: true,
+      disabled: !tg?.canConnect,
+      soon: !tg?.canConnect,
     });
+    if (tg?.tree) for (const chat of tg.chosen) {
+      rows.push({
+        key: 'telegram:' + chat.id, parentKey: 'clouds:telegram', kind: 'telegram',
+        label: chat.title, depth: 2, telegramChat: chat.id, expandable: false,
+        expanded: false, active: tg.active && chat.id === tg.chat, draggable: false,
+      });
+    }
   }
 
   // Shared with me: what others gave, next to what is published (Spaces).
@@ -1422,6 +1432,7 @@ const visibleRows = computed<TreeRow[]>(() => {
   }
 
   if (showPublicSection && sidebarNav) rows.push(publicRow);
+  if (tg?.active) for (const row of rows) if (row.kind !== 'telegram') row.active = false;
   return rows;
 });
 
@@ -1670,6 +1681,7 @@ function appendYandexRows(rows: TreeRow[], path: string, parentKey: string, dept
 
 // Toggle expansion
 async function toggleNodeExpanded(row: TreeRow, forceExpand?: boolean) {
+  if (row.kind === 'telegram' && tg) { tg.tree = forceExpand ?? !tg.tree; return; }
   if (row.kind === 'root' || row.key === 'qspace:home') {
     const next = new Set(openRoots.value);
     const shouldOpen = forceExpand ?? !next.has(row.key);
@@ -1784,6 +1796,7 @@ const effectiveHighlightedYandexPath = computed<string | null>(() => {
 });
 
 const highlightedRowKey = computed<string | null>(() => {
+  if (tg?.active) return null;
   if (highlightedFileRowKey.value) return highlightedFileRowKey.value;
   if (effectiveHighlightedFolderId.value) return `folder:${effectiveHighlightedFolderId.value}`;
   if (effectiveHighlightedYandexPath.value) {
@@ -1877,6 +1890,7 @@ function onRowMoreClick(event: MouseEvent, row: TreeRow) {
 }
 
 function activateRow(row: TreeRow) {
+  if (row.kind === 'telegram') { void tg?.openSource('files', row.telegramChat); return; }
   if (row.disabled) return;
   if (row.kind === 'root') {
     if (row.key === 'root:recent') {

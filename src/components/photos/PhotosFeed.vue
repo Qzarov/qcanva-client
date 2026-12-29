@@ -125,6 +125,8 @@ const props = withDefaults(defineProps<{
   /** Height of the `lead` slot under the top chrome: the first title sticks only past it. */
   leadHeight?: number;
   externalItems?: ExternalFeedItem[] | null;
+  /** Device-local, read-only source. No drive lookups, shared preview cache, or drag payload. */
+  localThumbnail?: (item: FeedItem) => string;
   supplementaryItems?: ExternalFeedItem[] | null;
   supplementaryLoading?: boolean;
   /** Names for client-built album groups. */
@@ -1206,6 +1208,11 @@ function hasExplicitPreview(item: FeedItem): boolean {
 }
 
 function requestFolder(id: string): Promise<void> {
+  if (props.localThumbnail) {
+    const label = props.storageFolders.find(f => f.id === id)?.name
+    if (label) folderNames.set(id, label)
+    return Promise.resolve()
+  }
   if (id === '/') {
     const label = t('yandexDisk');
     if (folderNames.get('/') !== label) {
@@ -1246,6 +1253,10 @@ function requestFolder(id: string): Promise<void> {
 }
 
 function requestAlbums(): void {
+  if (props.localThumbnail) {
+    albumNames.value = new Map(Object.entries(props.albumNames ?? {}));
+    return;
+  }
   if (albumsRequested) return;
   albumsRequested = true;
   if (!isPhotosMock()) {
@@ -2544,7 +2555,7 @@ const scrubCurrent = computed(() => {
 });
 
 /** A floating thumb on a feed of two screens or less is noise: plain scrolling is enough. */
-const scrubWorthIt = computed(() => viewportH.value <= 0 || layout.value.totalHeight > viewportH.value * 2.5);
+const scrubWorthIt = computed(() => viewportH.value <= 0 || layout.value.totalHeight > viewportH.value * (props.localThumbnail ? 1 : 2.5));
 
 function hoverLabel(key: string, frac: number): string {
   const base = headInfo.get(key)?.title ?? key;
@@ -2688,6 +2699,7 @@ const rawFallbackThumbs = reactive(new Map<string, string | null>());
 const rawFallbackFetching = new Set<string>();
 
 function localPreviewSrcFor(item: FeedItem): string | null {
+  if (props.localThumbnail) return null;
   const cached = getLocalPreview({
     fileId: item.fileId,
     hash: item.hash,
@@ -2726,6 +2738,7 @@ function rawTileThumbSrc(item: FeedItem): string | null {
 }
 
 function tileThumbSrc(item: FeedItem): string | null {
+  if (props.localThumbnail) return props.localThumbnail(item) || null;
   void thumbGrantVersion.value;
   if (thumbFailed.has(item.fileId)) return null;
   const local = localPreviewSrcFor(item);
@@ -2772,6 +2785,7 @@ function canRequestThumb(item: FeedItem): boolean {
 }
 
 function requestGrantedThumbs(): void {
+  if (props.localThumbnail) return;
   for (const [fileId, item] of visibleTaskItems) {
     if (thumbFailed.has(fileId)) continue;
     if (!thumbScheduler.isGranted(fileId)) continue;
@@ -3894,6 +3908,12 @@ defineExpose({
   loadMore,
   totalCount,
   getScrollTop,
+  setScroll,
+  showTile(fileId: string) {
+    const row = rowWith(fileId);
+    if (row) setScroll(row.top - (viewportH.value - row.height) / 2);
+    return Boolean(row);
+  },
   isPinching: pinchZoom.isPinching,
 });
 
@@ -4035,7 +4055,7 @@ onBeforeUnmount(() => {
                   ),
                 }"
                 :data-file-id="tl.item.fileId"
-                :draggable="!isCoarse"
+                :draggable="!isCoarse && !localThumbnail"
                 tabindex="0"
                 role="button"
                 :aria-label="tileLabel(tl.item)"
@@ -4086,7 +4106,7 @@ onBeforeUnmount(() => {
                   <span v-for="(part, i) in tileCaption(tl.item)" :key="i">{{ part }}</span>
                 </span>
                 <button
-                  v-if="row.height >= 104 || isTileFavorite(tl.item)"
+                  v-if="!localThumbnail && (row.height >= 104 || isTileFavorite(tl.item))"
                   type="button"
                   class="pf-fav-btn"
                   :class="{ 'is-fav': isTileFavorite(tl.item), 'pf-fav': isTileFavorite(tl.item) }"
@@ -4108,6 +4128,7 @@ onBeforeUnmount(() => {
         </template>
       </div>
 
+      <slot name="tail" />
       <div
         v-if="props.externalLoadingMore"
         class="pf-loading-more"
@@ -4143,7 +4164,7 @@ onBeforeUnmount(() => {
         v-else-if="status === 'ready' && !props.supplementaryLoading && !props.externalLoadingMore && !props.externalHasMore && (groups.length === 0 || layout.rows.length === 0)"
         class="pf-state"
       >
-        {{ t('photosFeedEmpty') }}
+        <slot name="empty">{{ t('photosFeedEmpty') }}</slot>
       </div>
     </div>
 
@@ -4167,6 +4188,7 @@ onBeforeUnmount(() => {
       :hover-label="hoverLabel"
       :overlay="scrubOverlay"
       :activity="scrubActivity"
+      :peek="!!localThumbnail"
       @jump="onJump"
     />
 
