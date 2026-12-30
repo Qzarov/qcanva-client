@@ -9,10 +9,14 @@
     twilight: { dark: '#0c1021', light: '#e4e6ee' },
     graphite: { dark: '#111216', light: '#e4e5e9' },
     hearth: { dark: '#141210', light: '#e8e4dd' },
+    pulsar: { dark: '#10101b', light: '#f6f7f9' },
   };
 
   var root = document.documentElement;
   var scriptEl = document.currentScript;
+  if ((scriptEl && scriptEl.getAttribute('data-pulsar') === '1') || root.getAttribute('data-pulsar') === '1') {
+    palettes.pulsar = 1;
+  }
   var multiThemes = Boolean(
     (scriptEl && scriptEl.getAttribute('data-multi-themes') === '1') ||
     root.getAttribute('data-multi-themes') === '1'

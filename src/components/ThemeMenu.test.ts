@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { THEME_PALETTES } from '../theme/palettes';
 import { mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ThemeMenu from './ThemeMenu.vue';
@@ -89,7 +90,7 @@ describe('ThemeMenu', () => {
 
     expect(wrapper.findAll('[role="radio"]')).toHaveLength(3);
     expect(wrapper.get('[data-theme-menu]').classes()).toContain('theme-menu-popover--multi');
-    expect(wrapper.findAll('[data-palette-choice]')).toHaveLength(4);
+    expect(wrapper.findAll('[data-palette-choice]')).toHaveLength(THEME_PALETTES.length);
 
     await wrapper.get('[data-palette-choice="graphite"]').trigger('click');
     expect(useTheme().palette.value).toBe('graphite');

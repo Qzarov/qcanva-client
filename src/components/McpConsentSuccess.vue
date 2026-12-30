@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import { planetEnabled } from '../brand/planet'
+import PlanetMotion from './PlanetMotion.vue'
 defineProps<{ title: string; subtitle: string }>()
 </script>
 
 <template>
   <main class="success" role="status">
     <div class="message">
-      <div class="mark" aria-hidden="true">
+      <PlanetMotion v-if="planetEnabled()" class="success-planet" />
+      <div v-else class="mark" aria-hidden="true">
         <span class="wave"></span>
         <span class="wave echo"></span>
         <i v-for="angle in [12, 48, 96, 128, 173, 215, 246, 295, 321]"
@@ -26,6 +29,15 @@ defineProps<{ title: string; subtitle: string }>()
 </template>
 
 <style scoped>
+.success-planet {
+  display: block;
+  width: min(300px, 80vw, 50vh);
+  margin: -6% auto -3%;
+  aspect-ratio: 1;
+}
+.success:has(.success-planet) {
+  background: radial-gradient(ellipse 500px 380px at 50% 44%, #2b184e, transparent), #0c0a18;
+}
 .success {
   position: fixed;
   inset: 0;

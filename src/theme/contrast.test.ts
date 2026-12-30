@@ -302,3 +302,29 @@ describe('multi-layer palette and accent WCAG AA contrast', () => {
     expect(contrast(modalCtaOn, modalCtaBg)).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe('Pulsar neutral surfaces and snow', () => {
+  for (const mode of ['light', 'dark']) {
+    const root = `:root[data-palette='pulsar'][data-theme='${mode}']`;
+    it(`keeps the ${mode} snow white with cool neutral shadows`, () => {
+      expect(token(root, 'winter-snow-top')).toBe('#ffffff');
+      for (const level of ['mid', 'bot']) {
+        const [r, g, b] = parseRgba(token(root, 'winter-snow-' + level));
+        expect(r).toBeLessThanOrEqual(g);
+        expect(g).toBeLessThanOrEqual(b);
+        expect(b - r).toBeLessThanOrEqual(28);
+      }
+    });
+    it(`keeps real whites and readable text on ${mode} surfaces`, () => {
+      const whites = mode === 'dark'
+        ? ['ui-text', 'content-document-text', 'content-interactive-text']
+        : ['ui-surface', 'ui-modal-surface', 'content-document-surface', 'content-document-surface-readonly', 'content-interactive-input'];
+      for (const key of whites) expect(token(root, key)).toBe('#ffffff');
+      for (const surface of ['ui-page', 'ui-surface-solid', 'ui-modal-surface']) {
+        for (const fg of ['ui-text', 'ui-text-muted', 'ui-text-secondary', 'ui-brand']) {
+          expect(contrast(token(root, fg), token(root, surface)), fg + ' on ' + surface).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    });
+  }
+});

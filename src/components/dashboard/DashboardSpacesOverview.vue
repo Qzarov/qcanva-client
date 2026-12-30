@@ -54,7 +54,7 @@
       <button type="button" class="spov-filter-reset" data-spaces-filter-reset @click="resetAll">{{ t('resetFilters') }}</button>
     </div>
 
-    <div v-if="loading && !items.length && !spaces.length" class="dash-loading" aria-busy="true">{{ t('loading') }}</div>
+    <SectionLoader v-if="loading && !items.length && !spaces.length" class="dash-loading" aria-busy="true">{{ t('loading') }}</SectionLoader>
 
     <div v-else-if="loadError && !items.length && !spaces.length" class="dash-empty" role="alert" data-spaces-error>
       {{ t('spovLoadFailed') }}
@@ -338,6 +338,7 @@
 </template>
 
 <script setup lang="ts">
+import SectionLoader from '../SectionLoader.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { CalendarDays, Check, ChevronRight, ExternalLink, HardDrive, Heart, Inbox, KeyRound, Link2, Share2, Shapes, Users, X } from '@lucide/vue';

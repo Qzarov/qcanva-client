@@ -2,7 +2,7 @@
   <header class="app-header app-header-public">
     <div class="app-header-inner">
       <div class="dashboard-brand">
-        <img src="/qcanva-logo.png" alt="QCanva" />
+        <img :src="logoUrl()" alt="QCanva" />
         <div>
           <h1>QCanva</h1>
           <p class="dash-subtitle">{{ t('publicResources') }}</p>
@@ -33,6 +33,7 @@
 </template>
 
 <script setup lang="ts">
+import { logoUrl } from '../../brand/planet';
 import { Download } from '@lucide/vue';
 import LanguageToggle from '../LanguageToggle.vue';
 import { useI18n } from '../../composables/useI18n';

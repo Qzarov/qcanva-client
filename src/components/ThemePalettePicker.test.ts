@@ -6,6 +6,8 @@ import { useTheme } from '../composables/useTheme';
 import { useI18n } from '../composables/useI18n';
 import { GRAPHITE_ACCENTS, THEME_PALETTES } from '../theme/palettes';
 
+vi.hoisted(() => { vi.stubEnv('VITE_QSPACE_PULSAR_ENABLED', '1'); });
+
 describe('ThemePalettePicker', () => {
   beforeEach(() => {
     vi.unstubAllEnvs();
@@ -25,13 +27,16 @@ describe('ThemePalettePicker', () => {
     vi.unstubAllEnvs();
   });
 
-  it('renders 4 palette buttons inside role="group" without adding role="radio"', () => {
+  it('renders all palette buttons inside role="group" without adding role="radio"', async () => {
     const wrapper = mount(ThemePalettePicker);
     expect(wrapper.findAll('[role="radio"]')).toHaveLength(0);
     expect(wrapper.get('[data-palette-group]').attributes('role')).toBe('group');
 
     const buttons = wrapper.findAll('[data-palette-choice]');
     expect(buttons).toHaveLength(THEME_PALETTES.length);
+    await wrapper.get('[data-palette-choice="pulsar"]').trigger('click');
+    expect(document.documentElement.dataset.palette).toBe('pulsar');
+    await wrapper.get('[data-palette-choice="emerald"]').trigger('click');
     expect(wrapper.get('[data-palette-choice="emerald"]').attributes('aria-pressed')).toBe('true');
     expect(wrapper.get('[data-palette-choice="twilight"]').attributes('aria-pressed')).toBe('false');
     expect(wrapper.find('[data-graphite-accents]').exists()).toBe(false);
@@ -69,7 +74,8 @@ describe('ThemePalettePicker', () => {
     const wrapper = mount(ThemePalettePicker, { props: { variant: 'cards' } });
     expect(wrapper.classes()).toContain('palette-picker--cards');
     expect(wrapper.classes()).toContain('palette-picker--dark');
-    expect(wrapper.findAll('.palette-preview')).toHaveLength(4);
+    expect(wrapper.findAll('.palette-preview')).toHaveLength(THEME_PALETTES.length);
+    expect(wrapper.text()).toContain('Lilac accents and electric blue');
     expect(wrapper.text()).toContain('Signature Q Space look');
     expect(wrapper.text()).toContain('Indigo-lilac dusk with calm cards');
 

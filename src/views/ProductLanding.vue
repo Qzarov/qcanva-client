@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { planetEnabled } from '../brand/planet';
+import QSpaceMark from '../components/QSpaceMark.vue';
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowDown, ArrowRight, Camera, FolderOpen, PanelsTopLeft } from '@lucide/vue'
@@ -80,7 +82,8 @@ onUnmounted(() => {
   <div ref="product" class="product" :class="{ themed: themeEnabled, dark }">
     <header class="wrap mast">
       <RouterLink class="brand" to="/">
-        <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+        <QSpaceMark v-if="planetEnabled()" width="34" height="34" />
+        <svg v-else width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
           <path fill="#178656" fill-rule="evenodd" d="M15 4Q18 -1 21 4L35 29Q37 33 32 33H4Q-1 33 1 29ZM18 13L11 26H25Z"/>
         </svg>QSpace
       </RouterLink>
@@ -247,7 +250,7 @@ footer strong { font-size: 23px; letter-spacing: -.06em; }
   .story img { aspect-ratio: 1.55; height: auto; }
   nav { justify-content: space-between; gap: 0; font-size: clamp(12px, 3.35vw, 15px); }
   .brand { font-size: 21px; gap: 5px; }
-  .brand svg { width: 26px; }
+  .brand :is(svg, .q-mark) { width: 26px; }
   .account { font-size: 13px; gap: 12px; }
   .account .pill { padding: 10px 14px; }
   .actions, .learn, footer { font-size: 14px; }
@@ -261,7 +264,7 @@ footer strong { font-size: 23px; letter-spacing: -.06em; }
 }
 @media (max-width: 350px) {
   .themed .brand { font-size: 18px; gap: 3px; }
-  .themed .brand svg { width: 21px; }
+  .themed .brand :is(svg, .q-mark) { width: 21px; }
   .themed .account { font-size: 12px; gap: 6px; }
 }
 </style>

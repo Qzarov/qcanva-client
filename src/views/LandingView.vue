@@ -1,7 +1,7 @@
 <template>
   <div class="landing">
     <header class="landing-header">
-      <router-link to="/" class="landing-brand"><img class="brand-logo" src="/qcanva-logo.png" alt="QCanva" /><span>QCanva</span></router-link>
+      <router-link to="/" class="landing-brand"><img class="brand-logo" :src="logoUrl()" alt="QCanva" /><span>QCanva</span></router-link>
       <nav class="landing-nav" aria-label="Навигация"><a href="#features">Возможности</a><a href="#use-cases">Сценарии</a><a href="#agents">Для агентов</a><a href="#templates">Примеры</a><router-link to="/downloads" data-landing-downloads>Клиенты</router-link></nav>
       <div class="landing-actions">
         <ThemeMenu class="public-theme-control" />
@@ -20,7 +20,7 @@
           <div class="hero-note"><span class="avatars"><i>Я</i><i>А</i><i>+</i></span> Один контекст для вашей команды, проекта и агентов</div>
         </div>
         <div ref="parallaxBoard" class="hero-visual" aria-label="Пример рабочего пространства QCanva">
-          <div class="visual-toolbar"><img class="visual-logo" src="/qcanva-logo.png" alt="" /><span></span><span></span><span></span><b>Поделиться</b></div>
+          <div class="visual-toolbar"><img class="visual-logo" :src="logoUrl()" alt="" /><span></span><span></span><span></span><b>Поделиться</b></div>
           <div class="canvas-grid"></div>
           <div class="canvas-card card-plan" data-depth="1.1"><small>ПЛАН</small><strong>Запуск проекта</strong><div><i></i><i></i><i></i></div></div>
           <div class="canvas-card card-note" data-depth=".8"><span>✦</span><strong>Идея</strong><p>Собрать всё важное в одном месте</p></div>
@@ -85,6 +85,7 @@
 </template>
 
 <script lang="ts">
+import { logoUrl } from '../brand/planet';
 import { computed, defineComponent, onBeforeUnmount, onMounted, ref } from 'vue';
 import { isAuthenticated } from '../api/client';
 import ThemeMenu from '../components/ThemeMenu.vue';
@@ -135,6 +136,7 @@ export default defineComponent({
       observer?.disconnect();
     });
     return {
+      logoUrl,
       activeCase,
       cases,
       currentCase,

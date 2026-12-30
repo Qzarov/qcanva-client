@@ -2,7 +2,7 @@
   <div class="auth-page">
     <ThemeMenu class="public-theme-control" />
     <div class="auth-card">
-      <h1>Canvas<span class="brand">.</span></h1>
+      <h1><img v-if="planetEnabled()" src="/q-planet.png" class="q-brand-inline" alt="" />Canvas<span class="brand">.</span></h1>
       <form @submit.prevent="onSubmit">
         <input v-model="name" type="text" placeholder="Name" required />
         <input v-model="email" type="email" placeholder="Email" required />
@@ -17,6 +17,7 @@
 </template>
 
 <script lang="ts">
+import { planetEnabled } from '../brand/planet';
 import { switchAuthLink, registrationTarget } from '../landing/intent';
 import { defineComponent, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -48,7 +49,7 @@ export default defineComponent({
       }
     };
 
-    return { switchAuthLink, name, email, password, error, loading, onSubmit };
+    return { planetEnabled, switchAuthLink, name, email, password, error, loading, onSubmit };
   },
 });
 </script>

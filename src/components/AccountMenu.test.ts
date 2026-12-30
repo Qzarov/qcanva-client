@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { THEME_PALETTES } from '../theme/palettes';
 import { enableAutoUnmount, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearToken } from '../api/client';
@@ -191,7 +192,7 @@ describe('AccountMenu', () => {
     await wrapper.get('[data-account-menu-trigger]').trigger('click');
 
     expect(wrapper.findAll('[role="radio"]')).toHaveLength(3);
-    expect(wrapper.findAll('[data-palette-choice]')).toHaveLength(4);
+    expect(wrapper.findAll('[data-palette-choice]')).toHaveLength(THEME_PALETTES.length);
     expect(wrapper.find('[data-graphite-accents]').exists()).toBe(false);
 
     await wrapper.get('[data-palette-choice="twilight"]').trigger('click');

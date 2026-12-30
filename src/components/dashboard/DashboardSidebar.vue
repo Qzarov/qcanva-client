@@ -24,6 +24,7 @@
           <button
             type="button"
             class="sb-brand-mini"
+            :class="{ 'sb-brand-planet': planetEnabled() }"
             aria-label="Q Space"
             :title="`Q Space — ${t('home')}`"
             data-sidebar-brand-home
@@ -406,6 +407,7 @@ import { isPublicSectionEnabled } from '../../navigation/publicSectionFlag';
 import AccountMenu from '../AccountMenu.vue';
 import NotificationBell from '../notifications/NotificationBell.vue';
 import QSpaceMark from '../QSpaceMark.vue';
+import { planetEnabled } from '../../brand/planet';
 import ResourceIcon from '../ResourceIcon.vue';
 import SharedSidebarShell from '../SharedSidebarShell.vue';
 import { markUiTransition } from '../../composables/useUiTransitionLock';

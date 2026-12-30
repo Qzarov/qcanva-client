@@ -144,14 +144,14 @@
         {{ effectiveError }}
         <button type="button" class="dash-empty-reset" @click="reload">{{ t('retry') }}</button>
       </div>
-      <div v-else-if="!space || (folderLoading && !visibleFolders.length && !shown.length)" class="dash-empty">{{ t('driveLoading') }}</div>
+      <SectionLoader v-else-if="!space || (folderLoading && !visibleFolders.length && !shown.length)" class="dash-empty">{{ t('driveLoading') }}</SectionLoader>
       <template v-else>
       <div v-if="showTree" ref="treeRoot" class="space-tree" data-space-tree>
         <div v-if="treeError" class="dash-empty" role="alert" data-space-tree-error>
           {{ treeError }}
           <button type="button" class="dash-empty-reset" @click="treeRevision += 1">{{ t('retry') }}</button>
         </div>
-        <div v-else-if="treeLoading && !treeViewNodes.length" class="dash-empty">{{ t('driveLoading') }}</div>
+        <SectionLoader v-else-if="treeLoading && !treeViewNodes.length" class="dash-empty">{{ t('driveLoading') }}</SectionLoader>
         <FeedTreeView
           v-else-if="isTableView"
           :columns="treeColumns"
@@ -189,7 +189,7 @@
         <FeedScrubber v-if="treeGroups.length > 1" :groups="treeScrubberGroups" :kind="treeGroupKind" :root="treeRoot" />
       </div>
       <div v-else ref="feedRoot" class="space-feed-root">
-        <div v-if="!visibleFolders.length && !shown.length && autoLoading" class="dash-empty">{{ t('driveLoading') }}</div>
+        <SectionLoader v-if="!visibleFolders.length && !shown.length && (autoLoading || (reloading && !effectiveLoaded))" class="dash-empty">{{ t('driveLoading') }}</SectionLoader>
         <div v-else-if="!visibleFolders.length && !shown.length && effectiveLoaded && (filtered || facetActive)" class="dash-empty" data-space-filtered-empty>
           {{ t('noFilterMatches') }}
           <button type="button" class="dash-empty-reset" @click="resetAllFilters">{{ t('resetFilters') }}</button>
@@ -480,6 +480,7 @@
 </template>
 
 <script setup lang="ts">
+import SectionLoader from '../SectionLoader.vue';
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { onAccessChanged } from '../../notifications/useNotifications';
 import { ArrowDownAZ, CalendarDays, ChevronRight, Cloud, Folder, HardDrive, Image as ImageIcon, Plus, Shapes, UserPlus, UserRound, Users, Video, X } from '@lucide/vue';

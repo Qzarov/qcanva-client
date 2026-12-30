@@ -92,7 +92,7 @@
 
     <div class="folder-manager-body">
       <!-- Not set up on this hub / not connected / access revoked -->
-      <div v-if="!status" class="dash-empty" data-yandex-loading>{{ t('driveLoading') }}</div>
+      <SectionLoader v-if="!status" class="dash-empty" data-yandex-loading>{{ t('driveLoading') }}</SectionLoader>
       <div v-else-if="!status.enabled" class="dash-empty" data-yandex-unavailable>{{ t('yandexUnavailable') }}</div>
       <div v-else-if="!connected" class="yandex-connect" data-yandex-connect>
         <Cloud :size="40" class="yandex-connect-icon" aria-hidden="true" />
@@ -107,7 +107,7 @@
           {{ error }}
           <button type="button" class="dash-empty-reset" @click="reload">{{ t('retry') }}</button>
         </div>
-        <div v-else-if="!loaded" class="dash-empty" data-yandex-loading>{{ t('driveLoading') }}</div>
+        <SectionLoader v-else-if="!loaded" class="dash-empty" data-yandex-loading>{{ t('driveLoading') }}</SectionLoader>
         <template v-else>
           <ExplorerTableView
             v-if="isTableMode"
@@ -286,6 +286,7 @@
 </template>
 
 <script setup lang="ts">
+import SectionLoader from '../SectionLoader.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { isDesktop } from '../../desktop/bridge';
 import { watchOAuthWindow } from '../../desktop/oauthWindow';

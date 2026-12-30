@@ -6,7 +6,8 @@
     <header class="sv-topbar" data-testid="shared-topbar">
       <div class="sv-topbar-left">
         <router-link to="/" class="sv-brand" aria-label="Q Space">
-          <span class="sv-brand-dot" aria-hidden="true"></span>
+          <QSpaceMark v-if="planetEnabled()" width="26" height="26" />
+          <span v-else class="sv-brand-dot" aria-hidden="true"></span>
           <span class="sv-brand-name">Q Space</span>
         </router-link>
 
@@ -315,6 +316,8 @@ const SharedLinkGuest = defineAsyncComponent(() => import('../components/sharing
 </script>
 
 <script setup lang="ts">
+import { planetEnabled } from '../brand/planet';
+import QSpaceMark from '../components/QSpaceMark.vue';
 import ResourceLoader from '../components/ResourceLoader.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';

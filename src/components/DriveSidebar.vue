@@ -2,7 +2,8 @@
   <aside class="drive-sidebar" :aria-label="t('driveSidebarSections')">
     <div class="drive-sidebar-brand-row">
       <router-link to="/dashboard" class="drive-brand-link" :title="t('driveBackToDashboard')">
-        <div class="drive-brand-badge">Q</div><span class="drive-brand-name">Q Space</span>
+        <QSpaceMark v-if="planetEnabled()" width="30" height="30" />
+        <div v-else class="drive-brand-badge">Q</div><span class="drive-brand-name">Q Space</span>
       </router-link>
     </div>
     <div v-if="photosEnabled" role="tablist" :aria-label="t('driveTabsAria')" class="drive-sidebar-tabs">
@@ -17,6 +18,8 @@
 </template>
 
 <script setup lang="ts">
+import { planetEnabled } from '../brand/planet';
+import QSpaceMark from './QSpaceMark.vue';
 import { HardDrive, MonitorSmartphone, Trash2 } from '@lucide/vue';
 import type { DriveTab } from '../composables/useDriveNavigation';
 import { useI18n } from '../composables/useI18n';

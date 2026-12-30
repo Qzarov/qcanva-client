@@ -8,13 +8,14 @@ import { describe, expect, it, vi } from 'vitest';
 const bootstrapPath = resolve(process.cwd(), 'public/theme-bootstrap.js');
 const indexPath = resolve(process.cwd(), 'index.html');
 
-function executeBootstrap(browser: Record<string, unknown>, multiThemes = false) {
+function executeBootstrap(browser: Record<string, unknown>, multiThemes = false, pulsar = false) {
   const source = readFileSync(bootstrapPath, 'utf8');
   document.documentElement.removeAttribute('data-theme');
   document.documentElement.removeAttribute('data-palette');
   document.documentElement.removeAttribute('data-accent');
   if (multiThemes) document.documentElement.setAttribute('data-multi-themes', '1');
   else document.documentElement.removeAttribute('data-multi-themes');
+  document.documentElement.setAttribute('data-pulsar', pulsar ? '1' : '0');
   document.documentElement.style.colorScheme = '';
   document.head.innerHTML = '<meta name="theme-color" content="#071307">';
   Function('window', 'document', source)(browser, document);
@@ -48,6 +49,8 @@ describe('synchronous first-paint theme bootstrap', () => {
     ['graphite', 'teal', 'light', '#e4e5e9'],
     ['hearth', 'amber', 'dark', '#141210'],
     ['hearth', 'amber', 'light', '#e8e4dd'],
+    ['pulsar', 'sapphire', 'dark', '#10101b'],
+    ['pulsar', 'sapphire', 'light', '#f6f7f9'],
   ])('applies palette=%s accent=%s theme=%s synchronously', (palette, accent, theme, themeColor) => {
     const store: Record<string, string> = {
       'qcanva:theme:v1': theme,
@@ -57,12 +60,21 @@ describe('synchronous first-paint theme bootstrap', () => {
     executeBootstrap({
       localStorage: { getItem: (key: string) => store[key] ?? null },
       matchMedia: vi.fn(() => ({ matches: false })),
-    }, true);
+    }, true, true);
 
     expect(document.documentElement.dataset.theme).toBe(theme);
     expect(document.documentElement.dataset.palette).toBe(palette);
     expect(document.documentElement.dataset.accent).toBe(accent);
     expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe(themeColor);
+  });
+
+  it('ignores saved Pulsar when only the existing palette set is enabled', () => {
+    executeBootstrap({
+      localStorage: { getItem: (key: string) => key === 'qcanva:palette:v1' ? 'pulsar' : 'dark' },
+      matchMedia: vi.fn(() => ({ matches: true })),
+    }, true, false);
+    expect(document.documentElement.dataset.palette).toBe('emerald');
+    expect(document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content).toBe('#071307');
   });
 
   it('ignores stored non-default palette and accent when experimental multi-themes flag is off', () => {
@@ -123,6 +135,7 @@ describe('synchronous first-paint theme bootstrap', () => {
 
     expect(bootstrap).not.toBeNull();
     expect(bootstrap!.getAttribute('data-multi-themes')).toBe('__QSPACE_MULTI_THEMES_ENABLED__');
+    expect(bootstrap!.getAttribute('data-pulsar')).toBe('__QSPACE_PULSAR_ENABLED__');
     expect(firstStylesheet).not.toBeNull();
     expect(bootstrap!.compareDocumentPosition(firstStylesheet!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
