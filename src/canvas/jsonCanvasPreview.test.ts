@@ -33,11 +33,10 @@ describe('JSON Canvas read-only projection', () => {
     const files = ['qspace/private.md', 'attachments/image.png', '../escape', 'https://example.org/pixel.png'];
     const data = parse({ nodes: files.map((file, i) => ({ ...coords, id: String(i), type: 'file', file, subpath: '#Heading' })) });
     for (const node of data.nodes) {
-      expect(node.type).toBe('text');
-      expect(node.text).toContain('Not available');
+      expect(node).toMatchObject({ type: 'text', text: expect.stringContaining('Not available') });
       expect(node).not.toHaveProperty('file');
     }
-    expect(data.nodes[0]?.text).toContain('#Heading');
+    expect(data.nodes[0]).toMatchObject({ text: expect.stringContaining('#Heading') });
   });
 
   it('preserves typography but does not create any external links or media in Markdown', () => {
