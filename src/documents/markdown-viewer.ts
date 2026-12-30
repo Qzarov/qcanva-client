@@ -1,3 +1,4 @@
+import { snapshotRevisionLine } from './markdown-snapshot';
 import { markdownMetaEnabled } from './markdown-meta-enabled';
 import DOMPurify from 'dompurify';
 import { Marked, type TokensList } from 'marked';
@@ -363,7 +364,9 @@ export function renderMarkdownDocument(
   markdown: string,
   options?: RenderMarkdownOptions,
 ): RenderedMarkdownDocument {
-  const raw = (markdown ?? '').replace(/^\uFEFF/, '');
+  const original = (markdown ?? '').replace(/^\uFEFF/, '');
+  const revisionLine = snapshotRevisionLine(original);
+  const raw = revisionLine ? original.replace(revisionLine, '') : original;
   const tokens = markdownParser.lexer(raw);
   const footer = markdownFooterOffset(raw, tokens);
   if (footer >= 0) tokens.pop();

@@ -17245,6 +17245,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    expectedMetaRevision?: number;
                     expectedRevision?: number;
                     markdown: string;
                 };

@@ -1298,7 +1298,7 @@
         :pulse-token="multiselectPulseToken"
         compact-attr="dashboard"
         :busy="isBusy"
-        :download-busy="Boolean(downloadStatus)"
+        :download-busy="downloadBusy || !selectionDownloadSupported"
         :can-select-all="showMobileSelectionBar"
         :all-on-screen-selected="allOnScreenSelected"
         :can-move="showMobileSelectionBar ? selectionBarCanMove : multiselectCanMove"
@@ -1433,7 +1433,7 @@
       @move-unified="onCtxMenuMoveUnified"
       @export-to-yandex="onCtxExportToYandex"
       @rename="onCtxMenuRename"
-      @download="onCtxMenuDownload"
+      @download="onCtxMenuDownload($event, explorerCtxMenu.incompleteSelection)"
       @properties="onCtxMenuProperties"
       @delete="onCtxMenuDelete"
       @create-folder="onCtxMenuEmptyCreateFolder"
@@ -4886,7 +4886,7 @@ export default defineComponent({
       }
       return archiveFileOf({ type: toFolderResourceType(item.kind), id: item.id, title: item.name } as FolderItem, taken);
     };
-    const { downloadStatus, bulkDownload: runBulkZipDownload } = useDashboardBulkDownload({
+    const { downloadStatus, downloadBusy, bulkDownload: runBulkZipDownload } = useDashboardBulkDownload({
       selectedItems,
       selectedDriveFiles,
       selectedYandexFiles,
@@ -4912,7 +4912,20 @@ export default defineComponent({
         setFeedback('error', err instanceof Error && err.message ? err.message : t('driveDownloadLinkFailed'));
       }
     };
+    // The ZIP collector only handles resolved leaf items. Never silently
+    // drop a folder or a stale selection key from a mixed selection.
+    const canArchiveKey = (key: string) => (
+      itemsBySelectionKey.value.has(key)
+      || driveFilesByKey.value.has(key)
+      || yandexFilesByKey.value.get(key)?.type === 'file'
+      || spaceItemsByKey.value.has(key)
+    );
     const bulkDownload = async () => {
+      if (downloadBusy.value) return;
+      if (!selectedKeys.value.every(canArchiveKey)) {
+        setFeedback('error', t('downloadFailed'));
+        return;
+      }
       if (
         selectedItems.value.length === 1
         && selectedItems.value[0]!.type === 'text-document'
@@ -6685,7 +6698,8 @@ export default defineComponent({
       const status = downloadStatus.value;
       if (status.phase === 'collect') return t('downloadCollecting').replace('{done}', String(status.done)).replace('{total}', String(status.total));
       if (status.phase === 'pack') return t('downloadPacking');
-      if (status.phase === 'done') return status.failed ? t('downloadDonePartly').replace('{n}', String(status.failed)) : t('downloadDone');
+      if (status.phase === 'done') return t('downloadDone');
+      if (status.partialArchiveSaved) return t('downloadDonePartly').replace('{n}', String(status.failed));
       return t('downloadFailed');
     });
     const transferStatusPercent = computed(() => {
@@ -9568,6 +9582,7 @@ export default defineComponent({
       canDelete: boolean;
       canRename: boolean;
       canDownload: boolean;
+      incompleteSelection?: boolean;
       canProperties: boolean;
       deleteLabel: string;
       isFavorite: boolean;
@@ -9949,6 +9964,9 @@ export default defineComponent({
         .map((k) => resolveContextMenuItem(k, clickedItem))
         .filter((item): item is ExplorerContextMenuItem => Boolean(item));
       openContextMenuForItems(x, y, items.length ? items : [clickedItem]);
+      // A vanished selection key must not turn a batch into a smaller ZIP
+      // or an unrelated single-document download.
+      explorerCtxMenu.value.incompleteSelection = items.length !== keys.length;
     };
 
     const resolveEventAnchor = (event: MouseEvent): { x: number; y: number } => {
@@ -10934,7 +10952,11 @@ export default defineComponent({
       }
     };
 
-    const onCtxMenuDownload = async (items: readonly ExplorerContextMenuItem[]) => {
+    const onCtxMenuDownload = async (items: readonly ExplorerContextMenuItem[], incompleteSelection = false) => {
+      if (incompleteSelection) {
+        setFeedback('error', t('downloadFailed'));
+        return;
+      }
       if (items.length && items.every(isAnyYandexContextItem)) {
         for (const item of items) {
           const yPath = yandexPathOfContextItem(item);
@@ -10958,8 +10980,13 @@ export default defineComponent({
           return;
         }
       }
+      if (downloadBusy.value) return;
+      if (!items.every(item => canArchiveKey(item.key))) {
+        setFeedback('error', t('downloadFailed'));
+        return;
+      }
       selectedKeys.value = items.map((i) => i.key);
-      void bulkDownload();
+      await bulkDownload();
     };
 
     const onCtxMenuProperties = (item: ExplorerContextMenuItem) => {
@@ -11223,6 +11250,12 @@ export default defineComponent({
       multiselectItems.value.length > 0
       && multiselectItems.value.every((i) => layoutPrefs.isFavorite(favoriteKeyOfContextItem(i))),
     );
+    const selectionDownloadSupported = computed(() => (
+      selectedKeys.value.every(canArchiveKey)
+      || (!showMobileSelectionBar.value
+        && multiselectItems.value.length === selectedKeys.value.length
+        && multiselectItems.value.every(isAnyYandexContextItem))
+    ));
     const multiselectCanDownload = computed(() =>
       multiselectItems.value.length > 0
       && !multiselectItems.value.every(isSpaceContextItem),
@@ -11255,6 +11288,7 @@ export default defineComponent({
       onCtxMenuToggleFavorite(multiselectItems.value);
     };
     const onMultiselectDownload = () => {
+      if (!selectionDownloadSupported.value || multiselectItems.value.length !== selectedKeys.value.length) return;
       void onCtxMenuDownload(multiselectItems.value);
     };
     const onMultiselectDelete = () => {
@@ -12655,6 +12689,8 @@ export default defineComponent({
       openBulkMoveModal,
       bulkDownload,
       downloadStatus,
+      downloadBusy,
+      selectionDownloadSupported,
       bulkDelete,
       publicOwnerFilterEl,
       openAddFromTile,
