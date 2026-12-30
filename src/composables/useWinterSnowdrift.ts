@@ -5,6 +5,10 @@ import {
   type PointerLikeEvent,
 } from '../ui/topLayerGuard';
 import { useWinterTheme } from './useWinterTheme';
+import {
+  brushSnowBank, clearSnowSlots, layoutSnow, paintPatches, snowTileFor, SNOW_MAX_PILE_PX,
+  type SnowPalette, type SnowTile,
+} from './winterSnowPatches';
 
 export interface SnowdriftThermalState {
   hot: boolean;
@@ -15,7 +19,6 @@ export interface SnowdriftThermalState {
 const SNOW_NODES = 42;
 const SNOW_CANVAS_HEIGHT = 36;
 const SNOW_BASELINE_Y = 22;
-const SNOW_MAX_PILE_PX = 16.5;
 const COOLDOWN_SECONDS = 4.5;
 const COOLDOWN_MS = COOLDOWN_SECONDS * 1000;
 const REGROW_RATE = 0.15;
@@ -33,6 +36,7 @@ interface SnowdriftController {
   el: HTMLElement;
   canvas: HTMLCanvasElement;
   ownedCanvas: boolean;
+  tile: SnowTile | null;
   edge: 'top' | 'bottom' | 'round';
   seed: number;
   base: Float32Array;
@@ -194,17 +198,8 @@ function isLightTheme(): boolean {
   return document.documentElement.dataset.theme === 'light';
 }
 
-interface SnowPaletteTokens {
-  top: string;
-  mid: string;
-  bot: string;
-  shadow: string;
-  crest: string;
-  outline: string;
-}
-
-function readSnowPaletteTokens(isLight: boolean): SnowPaletteTokens {
-  const defaults: SnowPaletteTokens = isLight
+function readSnowPaletteTokens(isLight: boolean): SnowPalette {
+  const defaults: SnowPalette = isLight
     ? {
         top: '#ffffff',
         mid: '#eaf3fc',
@@ -386,10 +381,16 @@ function spawnSnowTapPoofAt(wx: number, wy: number): void {
   }
 }
 
-function spawnMeltingDrop(cardRect: DOMRect, normX: number): void {
-  if (isReducedMotion()) return;
-  const x = cardRect.left + 8 + normX * Math.max(0, cardRect.width - 16);
-  const y = cardRect.top + 2;
+function spawnMeltingDrop(cardRect: DOMRect, ctrl: SnowdriftController, i: number): void {
+  const shape = ctrl.tile?.shape;
+  const rim = shape?.sideNodes?.[i];
+  const scale = shape ? cardRect.width / shape.width : 1;
+  const u = i / (SNOW_NODES - 1);
+  const inset = shape && shape.kind !== 'full' ? 0 : 8;
+  const x = cardRect.left + (rim
+    ? (rim[0] - 6 - rim[2] * 2) * scale
+    : inset + u * Math.max(0, cardRect.width - 2 * inset));
+  const y = cardRect.top + (rim ? (rim[1] - 20 - rim[3] * 2) * scale : 2);
   const willBoilOnCard = Math.random() < 0.48;
   worldParticles.push({
     kind: 'drop',
@@ -457,8 +458,10 @@ function drawSnowdrifts(controllers: readonly SnowdriftController[]): void {
 
 function drawSnowdriftCanvas(ctrl: SnowdriftController, { width: w, cardWidth }: SnowdriftSize): void {
   const { canvas, h: heights } = ctrl;
-  const h = SNOW_CANVAS_HEIGHT;
   if (w <= 12) return;
+  const shape = ctrl.tile ? layoutSnow(ctrl.tile, ctrl, w - 12, createBaseSnowProfile) : null;
+  if (shape && canvas.dataset.cover !== shape.kind) canvas.dataset.cover = shape.kind;
+  const h = shape?.sideNodes ? 78 : SNOW_CANVAS_HEIGHT;
 
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const targetW = Math.floor(w * dpr);
@@ -481,6 +484,11 @@ function drawSnowdriftCanvas(ctrl: SnowdriftController, { width: w, cardWidth }:
     if (hi > maxNode) maxNode = hi;
   }
   if (maxNode < 0.015) return;
+  if (shape && shape.kind !== 'full') {
+    const light = isLightTheme();
+    paintPatches(ctx, shape, ctrl, light, readSnowPaletteTokens(light));
+    return;
+  }
 
   const leftPad = 8;
   const spanW = Math.max(1, w - 16);
@@ -765,7 +773,8 @@ function tick(now: number): void {
   rafId = null;
   if (!isBrowser()) return;
 
-  const dt = Math.min(0.05, Math.max(0.001, (now - lastTick) / 1000));
+  const previousTick = lastTick;
+  const dt = Math.min(0.05, Math.max(0.001, (now - previousTick) / 1000));
   const nowSec = now / 1000;
   lastTick = now;
 
@@ -784,9 +793,9 @@ function tick(now: number): void {
 
     if (winterOn && ctrl.hot) {
       if (!ctrl.waveActive || ctrl.wavePhase > 0.16) {
-        let meltedSum = 0;
         let remaining = false;
         const rect = el.getBoundingClientRect();
+        const canDrip = !reduced && rect.bottom > 0 && rect.top < window.innerHeight;
         for (let i = 0; i < SNOW_NODES; i++) {
           const hi = ctrl.h[i] ?? 0;
           if (hi > 0.005) {
@@ -804,7 +813,14 @@ function tick(now: number): void {
                 ctrl.h[i] = nextH;
                 remaining = true;
               }
-              meltedSum += melt;
+              // Let the node that completes a drop supply its origin, even on the side rim.
+              if (canDrip) {
+                ctrl.dripAccum += melt;
+                if (ctrl.dripAccum >= DRIP_THRESHOLD) {
+                  ctrl.dripAccum -= DRIP_THRESHOLD;
+                  spawnMeltingDrop(rect, ctrl, i);
+                }
+              }
               ctrl.dirtySnow = true;
             }
           } else if (hi > 0) {
@@ -813,14 +829,6 @@ function tick(now: number): void {
           }
         }
         if (remaining) needsAnotherFrame = true;
-        if (meltedSum > 0 && !reduced && rect.bottom > 0 && rect.top < window.innerHeight) {
-          ctrl.dripAccum += meltedSum;
-          while (ctrl.dripAccum >= DRIP_THRESHOLD) {
-            ctrl.dripAccum -= DRIP_THRESHOLD;
-            const nodeIdx = Math.floor(Math.random() * SNOW_NODES);
-            spawnMeltingDrop(rect, nodeIdx / (SNOW_NODES - 1));
-          }
-        }
       }
     } else if (winterOn && !ctrl.hot && !ctrl.waveActive) {
       let regrowing = false;
@@ -840,7 +848,9 @@ function tick(now: number): void {
             if (reduced) {
               ctrl.h[i] = bi;
             } else {
-              const nextH = Math.min(bi, hi + dt * REGROW_RATE);
+              // Particles need a bounded step. Snow recovers with wall time after its cooldown.
+              const elapsed = Math.max(0, now - Math.max(previousTick, regrowAt)) / 1000;
+              const nextH = Math.min(bi, hi + elapsed * REGROW_RATE);
               ctrl.h[i] = nextH;
               if (nextH < bi - 0.004) regrowing = true;
             }
@@ -893,6 +903,8 @@ function attachElement(el: HTMLElement): SnowdriftController | null {
   if (existing) {
     if (existing.edge !== edge) {
       existing.edge = edge;
+      existing.tile = edge === 'top' ? snowTileFor(el) : null;
+      delete existing.canvas.dataset.cover;
       if (edge === 'bottom') existing.canvas.dataset.snowdriftEdge = 'bottom';
       else delete existing.canvas.dataset.snowdriftEdge;
     }
@@ -935,6 +947,7 @@ function attachElement(el: HTMLElement): SnowdriftController | null {
     el,
     canvas,
     ownedCanvas,
+    tile: edge === 'top' ? snowTileFor(el) : null,
     edge,
     seed,
     base,
@@ -971,6 +984,7 @@ function trackElement(el: HTMLElement): void {
 function parkController(ctrl: SnowdriftController): void {
   activeControllers.delete(ctrl);
   parkedControllers.add(ctrl);
+  if (ctrl.tile) ctrl.tile.shape = null;
   ctrl.canvas.width = 0;
   ctrl.canvas.height = 0;
 }
@@ -1164,6 +1178,17 @@ function processBrushMove(
     const stepDist = Math.hypot(x2 - sx1, y2 - sy1);
     if (stepDist < 0.35) continue;
 
+    const shape = ctrl.tile?.shape;
+    if (shape?.sideNodes) {
+      const hit = brushSnowBank(ctrl, shape, rect, sx1, sy1, x2, y2, now + COOLDOWN_MS, isTouch, Math.hypot(effVx, effVy));
+      if (hit) {
+        ctrl.dirtySnow = true;
+        anyHit = true;
+        if (hit.volume > 0.045) spawnSnowBurstAt(hit.x, hit.y, effVx, effVy, Math.min(1.2, hit.volume * 0.32));
+      }
+      continue;
+    }
+
     // The drift band is about 30 px tall: sample often enough not to jump over it.
     const samples = Math.max(3, Math.min(24, Math.ceil(stepDist / 14)));
     const stepNorm = Math.min(1, Math.max(0.14, stepDist / 14));
@@ -1243,6 +1268,17 @@ function processSnowdriftTap(x: number, y: number, guardEvent: PointerLikeEvent)
     if (rect.width <= 12 || rect.height <= 0) continue;
     if (rect.bottom < 0 || rect.top > window.innerHeight + 30) continue;
     if (typeof window.getComputedStyle === 'function' && window.getComputedStyle(canvas).display === 'none') {
+      continue;
+    }
+
+    const shape = ctrl.tile?.shape;
+    if (shape?.sideNodes) {
+      const hit = brushSnowBank(ctrl, shape, rect, x, y, x, y, now + COOLDOWN_MS, true, null);
+      if (hit) {
+        ctrl.dirtySnow = true;
+        anyHit = true;
+        if (hit.volume > 0.02) spawnSnowTapPoofAt(hit.x, hit.y);
+      }
       continue;
     }
 
@@ -1582,6 +1618,7 @@ function stopGlobalSnowdrifts(): void {
   }
   activeControllers.clear();
   parkedControllers.clear();
+  clearSnowSlots();
   worldParticles.length = 0;
   worldHadParticles = false;
   resetBrushState(mouseBrush);
