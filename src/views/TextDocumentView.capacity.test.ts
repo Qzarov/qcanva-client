@@ -236,6 +236,77 @@ describe('TextDocumentView capacity', () => {
     });
   });
 
+  describe('lists at the block ceiling', () => {
+    function seedBlocksEndingWithList(editor: any, listContent: any) {
+      const content = [
+        ...Array.from({ length: MAX_TOP_LEVEL_BLOCKS - 1 }, (_, index) => ({
+          type: 'paragraph',
+          content: [{ type: 'text', text: `block ${index}` }],
+        })),
+        listContent,
+      ];
+      const next = editor.schema.nodeFromJSON({ type: 'doc', content });
+      const tr = editor.state.tr.replaceWith(0, editor.state.doc.content.size, next.content);
+      tr.setMeta(ySyncPluginKey, { isChangeOrigin: true });
+      editor.view.dispatch(tr);
+    }
+
+    it('allows adding items, lifting nested items, lifting a 1-item list, and deleting an empty trailing item via Backspace', async () => {
+      const wrapper = await mountEditableDoc();
+      const editor = (wrapper.vm as any).editor;
+      seedBlocksEndingWithList(editor, {
+        type: 'bulletList',
+        content: [
+          {
+            type: 'listItem',
+            content: [
+              { type: 'paragraph', content: [{ type: 'text', text: 'Parent' }] },
+              {
+                type: 'bulletList',
+                content: [{ type: 'listItem', content: [{ type: 'paragraph' }] }],
+              },
+            ],
+          },
+        ],
+      });
+      expect(editor.state.doc.childCount).toBe(MAX_TOP_LEVEL_BLOCKS);
+
+      // Nested empty item: lifting to level 1 keeps doc.childCount === MAX_TOP_LEVEL_BLOCKS.
+      let nestedEmptyPos = -1;
+      editor.state.doc.descendants((node: any, pos: number) => {
+        if (node.isTextblock && node.textContent === '') nestedEmptyPos = pos + 1;
+      });
+      editor.commands.setTextSelection(nestedEmptyPos);
+      expect(editor.commands.liftListItem('listItem')).toBe(true);
+      expect(editor.state.doc.childCount).toBe(MAX_TOP_LEVEL_BLOCKS);
+      expect(editor.state.doc.lastChild.childCount).toBe(2);
+
+      // Exiting a multi-item list into a new top-level paragraph would create
+      // block MAX_TOP_LEVEL_BLOCKS + 1, so CapacityGuard refuses it with a toast.
+      mocks.showToast.mockClear();
+      editor.commands.liftListItem('listItem');
+      expect(editor.state.doc.childCount).toBe(MAX_TOP_LEVEL_BLOCKS);
+      expect(mocks.showToast).toHaveBeenCalledWith(expect.any(String), 'error');
+
+      // User is not trapped in the empty bullet: Backspace deletes the empty 2nd item.
+      const backspace = new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true });
+      editor.view.someProp('handleKeyDown', (handler: any) => handler(editor.view, backspace));
+      expect(editor.state.doc.childCount).toBe(MAX_TOP_LEVEL_BLOCKS);
+      expect(editor.state.doc.lastChild.childCount).toBe(1);
+
+      // Lifting a 1-item list turns <ul> into <p> (childCount stays MAX_TOP_LEVEL_BLOCKS).
+      let parentPos = -1;
+      editor.state.doc.descendants((node: any, pos: number) => {
+        if (node.isTextblock && node.textContent === 'Parent') parentPos = pos + 1;
+      });
+      editor.commands.setTextSelection(parentPos);
+      expect(editor.commands.liftListItem('listItem')).toBe(true);
+      expect(editor.state.doc.childCount).toBe(MAX_TOP_LEVEL_BLOCKS);
+      expect(editor.state.doc.lastChild.type.name).toBe('paragraph');
+      wrapper.unmount();
+    });
+  });
+
   describe('the notice', () => {
     it('stays out of the way below the warning threshold', async () => {
       const wrapper = await mountEditableDoc();

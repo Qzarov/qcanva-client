@@ -1,5 +1,7 @@
 > Сверено с `fix/tile-previews`, 2026-12-31 (`B-111` Умный Кадр в `TilePicture.vue` / `useSoftPicture.ts` / `larger-picture.ts` / `ResourceThumb.vue` / `PhotosFeed.vue` + `T-045` полнокадровые векторные плитки `FormatPreview.vue`, контурные значки `FileTypeIcon.vue` в плитках и таблицах и дескриптор `entity-preview.ts`).
 >
+> Сверено с `fix/b071-tiptap-lists`, 2026-12-31 (типографика и маркеры списков `ul`/`ol`/`taskList`, клавиатурные границы `list-keymap.ts`, сохранение `undoInputRule` в `block-id.ts`, мобильные стрелки вложенности `list-indent.ts`, специфичность `UiInput` для полей ввода ссылок).
+>
 > Сверено с `feat/t017-p5b-ui`, 2026-12-23 (источник скачивания и отказы правила папки).
 >
 > Сверено с `feat/t048-md-attachments`, 2026-12-30 (фото в `attachments/` рядом с `.md`, Obsidian `![[...]]` с `rawEmbed`, относительные вложения в редакторе, Истории и `/s/:token`); `fix/space-yandex-address`, 2026-12-29 (адрес папки Яндекса внутри Space); `fix/space-invites`, 2026-12-28 (потеря доступа к открытому Space); `fix/space-yandex-perf`, 2026-12-27 (быстрое открытие больших Spaces); `fix/wishlist-guest-badge-fire-recovery`, 2026-12-24 (§9a: плашка «Ваша бронь», восстановление огня); `fix/wishlist-touch-dnd`, 2026-12-24 (§9a: перестановка карточек вишлиста пальцем и мышью).
@@ -199,6 +201,7 @@
 | Разрешение заголовков упоминаний без раскрытия тела документов | в интерфейсе | `src/views/TextDocumentView.vue` | `GET /api/text-documents/:id/mentions` |
 | Панель обратных ссылок (Backlinks) на текущий документ | в интерфейсе | `src/views/TextDocumentView.vue` | `GET /api/text-documents/:id/backlinks` |
 | Плавающее контекстное меню форматирования выделенного текста | в интерфейсе | `src/views/TextDocumentView.vue` | `—` |
+| Маркированные, нумерованные и task-списки (вложенность `Tab`/`Shift+Tab` и мобильные стрелки `list-indent.ts`, предсказуемые `Backspace`/`Delete` на границах списков `list-keymap.ts`, отмена автосписков `- `/`1. `, иерархия маркеров и табличные цифры для многозначных `ol`) | в интерфейсе | `src/views/TextDocumentView.vue`, `src/text-documents/list-keymap.ts`, `src/text-documents/list-indent.ts`, `src/text-documents/block-id.ts`, `src/styles/06-documents.css` | `—` |
 | Работа с таблицами (добавление строк/колонок, ручки перемещения) | в интерфейсе | `src/views/TextDocumentView.vue` | `—` |
 | Блоки с подсветкой синтаксиса кода (lowlight / highlight.js) | в интерфейсе | `src/views/TextDocumentView.vue` | `—` |
 | Сворачиваемые заголовки (Collapsible headings) | в интерфейсе | `src/views/TextDocumentView.vue` | `—` |
