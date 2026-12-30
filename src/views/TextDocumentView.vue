@@ -571,6 +571,8 @@ import { useResourceImageTokens } from '../composables/useResourceImageTokens';
 import { type HeadingCollapseLabels } from '../text-documents/collapsible-heading';
 import { type TableOfContentsLabels, focusHeading } from '../text-documents/table-of-contents';
 import { ensureHeadingIds, findHeadingById, headingIdEntries } from '../text-documents/heading-id';
+import { createDocumentPresence, createLocalAwarenessProvider } from '../text-documents/presence';
+import '../text-documents/presence.css';
 import { createTextDocumentExtensions } from '../text-documents/create-text-document-extensions';
 import { insertMentionAtRange } from '../text-documents/mention-menu';
 import { caretListItem, listIndentState, moveCaretListItem } from '../text-documents/list-indent';
@@ -711,27 +713,6 @@ export default defineComponent({
     });
 
     const ydoc = new Y.Doc();
-    const awarenessStates = new Map<number, Record<string, unknown>>();
-    let localAwarenessState: Record<string, unknown> = {};
-    const awarenessProvider = {
-      awareness: {
-        clientID: ydoc.clientID,
-        states: awarenessStates,
-        getStates: () => awarenessStates,
-        getLocalState: () => localAwarenessState,
-        setLocalState: (state: Record<string, unknown>) => {
-          localAwarenessState = state || {};
-          awarenessStates.set(ydoc.clientID, localAwarenessState);
-        },
-        setLocalStateField: (field: string, value: unknown) => {
-          localAwarenessState = { ...localAwarenessState, [field]: value };
-          awarenessStates.set(ydoc.clientID, localAwarenessState);
-        },
-        on: () => undefined,
-        off: () => undefined,
-      },
-    } as any;
-
     const title = ref('');
     useDocumentTitle(title);
     const savedTitle = ref('');
@@ -868,6 +849,22 @@ export default defineComponent({
     // restore) and can no longer be merged into this ydoc: read-only until reload.
     const replacedOnServer = ref(false);
     const currentUser = computed(() => getCurrentUser());
+    const cursorsEnabled = !isFileMode && import.meta.env.VITE_DOCUMENT_CURSORS_ENABLED === '1';
+    const awarenessProvider = cursorsEnabled ? createDocumentPresence(ydoc, {
+      send: state => sendAwareness(state),
+      canPublish: () => canEditContent.value && !loading.value && !accessDenied.value &&
+        !replacedOnServer.value && tab.active.value && !document.hidden,
+      author(userId, number) {
+        // The gateway vouches for userId. Only use a display name already
+        // returned to this viewer by the hub, never a client's cursor label.
+        const user = currentUser.value?.id === userId ? currentUser.value :
+          permissions.value.find(p => p.user?.id === userId)?.user;
+        const name = typeof user?.name === 'string' ? user.name.trim() : '';
+        if (name && name !== userId && !/[@\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/.test(name))
+          return name.slice(0, 40);
+        return (userId.startsWith('guest:') ? t('guestLabel') : t('authorLabel')) + ' ' + number;
+      },
+    }) : null;
 
     /**
      * SYNC STATUS: one of Synced / Saving… / Offline / Sync failed, never a
@@ -1982,7 +1979,7 @@ export default defineComponent({
         capacityLimit,
         onCapacityBlocked,
         ydoc,
-        awarenessProvider,
+        awarenessProvider: awarenessProvider ?? createLocalAwarenessProvider(ydoc),
         collaborationUser: { name: currentUser.value?.name, email: currentUser.value?.email },
       }),
       onCreate: ({ editor: createdEditor }) => {
@@ -2001,7 +1998,7 @@ export default defineComponent({
       onSelectionUpdate: ({ editor }) => {
         syncActiveOutlineHeading(editor);
         scheduleListArrows();
-        if (!canEditContent.value) return;
+        if (awarenessProvider || !canEditContent.value) return;
         const selection = editor.state.selection;
         sendAwareness({ anchor: selection.anchor, head: selection.head });
       },
@@ -2076,6 +2073,9 @@ export default defineComponent({
       disconnect,
       sendUpdate,
       sendAwareness,
+      onAwareness,
+      onPresenceReset,
+      onAccessRevoked,
       resync,
       halt,
       onRemoteUpdate,
@@ -2086,6 +2086,22 @@ export default defineComponent({
       clearPendingUpdates,
       probe: probeSocket,
     } = useTextDocumentSocket(resolvedId);
+    if (awarenessProvider) {
+      onAwareness?.(awarenessProvider.receive);
+      onPresenceReset?.(awarenessProvider.stop);
+      watch([canEditContent, loading, accessDenied, replacedOnServer, tab.active], awarenessProvider.refresh);
+      watch(resolvedId, awarenessProvider.stop, { flush: 'sync' });
+      document.addEventListener('visibilitychange', awarenessProvider.refresh);
+    }
+    let accessRevoked = false;
+    onAccessRevoked?.(() => {
+      accessRevoked = true;
+      role.value = 'read';
+      accessDenied.value = true;
+      syncIssue.value = 'conflict';
+      editor.value?.setEditable(false);
+    });
+
     // Liveness and the tab's state (docs/app-tabs-plan.md).
     if (!isFileMode) {
       useLivenessChecks(probeSocket);
@@ -2556,7 +2572,10 @@ export default defineComponent({
           // local edits it never acked.
           onRoomState(({ yjsState }) => {
             revision.value = currentRevision.value;
-            if (!yjsState) return;
+            if (!yjsState) {
+              awarenessProvider?.join(resolvedId.value);
+              return;
+            }
             const merged = mergeServerState(ydoc, base64ToUint8Array(yjsState), 'remote');
             if (merged.kind === 'diverged') {
               // Content was replaced server-side (MCP/REST replace or a history
@@ -2568,6 +2587,7 @@ export default defineComponent({
               return;
             }
             if (merged.missing && canEditContent.value) sendUpdate(uint8ArrayToBase64(merged.missing));
+            awarenessProvider?.join(resolvedId.value);
           });
           onAck((ack) => {
             revision.value = ack.revision;
@@ -2840,6 +2860,12 @@ export default defineComponent({
           password,
         });
         setToken(result.token, result.user?.role || 'user', result.user?.accessMode || 'resource-password', result.user);
+        // A revoked session's document and socket are permanently halted.
+        // Start clean after authentication, without replaying stale edits.
+        if (accessRevoked) {
+          window.location.reload();
+          return;
+        }
         loading.value = true;
         await load();
       } catch (e: any) {
@@ -3074,6 +3100,10 @@ export default defineComponent({
     onBeforeUnmount(() => {
       if (cacheStatusTimeout) clearTimeout(cacheStatusTimeout);
       stopExternalSourceRecheck();
+      if (awarenessProvider) {
+        document.removeEventListener('visibilitychange', awarenessProvider.refresh);
+        awarenessProvider.leave();
+      }
       disconnect();
       editor.value?.destroy();
       ydoc.destroy();

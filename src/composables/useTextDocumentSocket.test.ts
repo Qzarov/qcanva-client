@@ -12,6 +12,7 @@ vi.mock('socket.io-client', () => ({
       url,
       options,
       emit: vi.fn(),
+      get volatile() { return this; },
       on: vi.fn((event: string, cb: Function) => {
         handlers.set(event, cb);
       }),
@@ -100,12 +101,90 @@ describe('useTextDocumentSocket', () => {
     textSocket.onAwareness(awareness);
     textSocket.connect();
 
+    sockets[0].trigger('connect');
+    sockets[0].trigger('text-doc-room-state', { documentId: 'doc-1', revision: 5 });
     sockets[0].trigger('text-doc-update', { update: 'remote-update', revision: 6, userId: 'user-2' });
     sockets[0].trigger('awareness-update', { socketId: 'socket-2', userId: 'user-2', state: { cursor: 1 } });
 
     expect(textSocket.currentRevision.value).toBe(6);
     expect(remoteUpdate).toHaveBeenCalledWith('remote-update', 6, 'user-2');
     expect(awareness).toHaveBeenCalledWith({ socketId: 'socket-2', userId: 'user-2', state: { cursor: 1 } });
+  });
+
+  it('limits presence to the current joined room, clears it on disconnect and stops on revocation', () => {
+    const client = useTextDocumentSocket('doc-1');
+    const receive = vi.fn(), revoked = vi.fn(), reset = vi.fn();
+    client.onAwareness(receive);
+    client.onAccessRevoked(revoked);
+    client.onPresenceReset(reset);
+    client.connect();
+    const socket = sockets[0];
+    const event = { socketId: 'other', userId: 'u', state: {} };
+    socket.trigger('connect');
+    client.sendAwareness({});
+    socket.trigger('awareness-update', event);
+    expect(socket.emit).not.toHaveBeenCalledWith('awareness-update', expect.anything());
+    expect(receive).not.toHaveBeenCalled();
+    socket.trigger('text-doc-room-state', { documentId: 'doc-1', revision: 0 });
+    client.sendAwareness({ v: 1 });
+    expect(socket.emit).toHaveBeenCalledWith('awareness-update', { state: { v: 1 } });
+    socket.trigger('awareness-update', { ...event, documentId: 'other' });
+    expect(receive).not.toHaveBeenCalled();
+    socket.trigger('disconnect');
+    expect(reset).toHaveBeenCalled();
+    socket.trigger('connect');
+    socket.trigger('text-doc-room-state', { documentId: 'doc-1', revision: 0 });
+    socket.trigger('text-doc-access-revoked', { documentId: 'other' });
+    expect(revoked).not.toHaveBeenCalled();
+    socket.trigger('text-doc-access-revoked', { documentId: 'doc-1' });
+    expect(revoked).toHaveBeenCalledTimes(1);
+    socket.emit.mockClear();
+    client.sendAwareness({});
+    client.sendUpdate('late');
+    socket.trigger('awareness-update', event);
+    expect(receive).not.toHaveBeenCalled();
+    expect(socket.emit).not.toHaveBeenCalled();
+  });
+
+  it('does not send to the old room when the document changes or reopen it on a late probe', async () => {
+    const id = { value: 'doc-1' };
+    const client = useTextDocumentSocket(id);
+    client.connect();
+    const socket = sockets[0];
+    socket.trigger('connect');
+    socket.trigger('text-doc-room-state', { documentId: id.value, revision: 1 });
+    socket.connected = true;
+    socket.connect = vi.fn();
+    socket.timeout = () => ({ emitWithAck: () => Promise.reject(new Error('late timeout')) });
+    const wait = client.probe();
+    socket.emit.mockClear();
+    id.value = 'doc-2';
+    client.sendAwareness({});
+    client.sendUpdate('late');
+    client.resync();
+    await wait;
+    expect(socket.emit).not.toHaveBeenCalled();
+    expect(socket.connect).not.toHaveBeenCalled();
+  });
+
+  it('never replays an old update against a different document after timeout', () => {
+    vi.useFakeTimers();
+    try {
+      const id = { value: 'doc-1' };
+      const client = useTextDocumentSocket(id);
+      const reject = vi.fn();
+      client.onReject(reject);
+      client.connect();
+      sockets[0].trigger('connect');
+      sockets[0].trigger('text-doc-room-state', { documentId: id.value, revision: 1 });
+      client.sendUpdate('old');
+      id.value = 'doc-2';
+      vi.advanceTimersByTime(60_000);
+      expect(reject).not.toHaveBeenCalled();
+      expect(client.pendingUpdatesCount.value).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not emit updates before the room is joined, and counts them as pending', () => {
@@ -222,17 +301,20 @@ describe('useTextDocumentSocket', () => {
     expect(textSocket.pendingUpdatesCount.value).toBe(0);
   });
 
-  it('hands updates held for a failed join to the REST fallback', () => {
+  it('never replays offline edits over REST when the hub rejects a join', () => {
     const textSocket = useTextDocumentSocket('doc-1');
     const reject = vi.fn();
     textSocket.onReject(reject);
     textSocket.connect();
     sockets[0].trigger('connect');
 
-    const clientUpdateId = textSocket.sendUpdate('held');
+    const revoked = vi.fn();
+    textSocket.onAccessRevoked(revoked);
+    textSocket.sendUpdate('held');
     sockets[0].trigger('error', { message: 'No access to this text document' });
 
-    expect(reject).toHaveBeenCalledWith({ clientUpdateId, reason: 'timeout', pending: { update: 'held' } });
+    expect(reject).not.toHaveBeenCalled();
+    expect(revoked).toHaveBeenCalledOnce();
     expect(textSocket.pendingUpdatesCount.value).toBe(0);
   });
 

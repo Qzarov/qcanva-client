@@ -1,0 +1,29 @@
+.text-doc-paper .ProseMirror .collaboration-cursor__caret {
+  position: relative;
+  border-left: 2px solid;
+  margin-inline: -1px;
+  pointer-events: none;
+  user-select: none;
+  word-break: normal;
+}
+.text-doc-paper .ProseMirror .collaboration-cursor__label {
+  position: absolute;
+  bottom: calc(100% - 1px);
+  left: -2px;
+  max-width: min(160px, 40vw);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 5px 5px 5px 0;
+  padding: 1px 6px;
+  color: white;
+  font: 600 11px/16px system-ui, sans-serif;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .text-doc-paper .ProseMirror .collaboration-cursor__label {
+    animation: text-doc-cursor-appear 140ms cubic-bezier(.23, 1, .32, 1);
+  }
+  @keyframes text-doc-cursor-appear {
+    from { opacity: 0; transform: translateY(2px); }
+  }
+}

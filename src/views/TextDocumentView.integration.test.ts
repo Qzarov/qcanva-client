@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
 
 import { flushPromises, mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import TextDocumentView from './TextDocumentView.vue';
 
 const push = vi.fn();
 const replace = vi.fn();
+const presence = vi.hoisted(() => ({
+  sendAwareness: vi.fn(),
+  onAwareness: vi.fn(),
+  onRoomState: vi.fn(),
+}));
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { id: 'doc-1' }, fullPath: '/docs/doc-1' }),
@@ -48,9 +53,8 @@ vi.mock('../composables/useTextDocumentSocket', () => ({
     connect: vi.fn(),
     disconnect: vi.fn(),
     sendUpdate: vi.fn(),
-    sendAwareness: vi.fn(),
+    ...presence,
     onRemoteUpdate: vi.fn(),
-    onRoomState: vi.fn(),
     resync: vi.fn(),
     halt: vi.fn(),
     onReject: vi.fn(),
@@ -68,6 +72,30 @@ describe('TextDocumentView real editor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each([undefined, '0', '1'])('enables relative presence only for the explicit flag (%s)', async flag => {
+    vi.stubEnv('VITE_DOCUMENT_CURSORS_ENABLED', flag);
+    const wrapper = mount(TextDocumentView, {
+      global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+      attachTo: document.body,
+    });
+    try {
+      await flushPromises();
+      presence.onRoomState.mock.lastCall![0]({ documentId: 'doc-1', revision: 0 });
+      if (flag === '1') {
+        expect(presence.onAwareness).toHaveBeenCalledOnce();
+        expect(presence.sendAwareness).toHaveBeenCalledWith(expect.objectContaining({
+          v: 1, documentId: 'doc-1', request: true, cursor: null,
+        }));
+      } else {
+        expect(presence.onAwareness).not.toHaveBeenCalled();
+        expect(presence.sendAwareness).not.toHaveBeenCalled();
+      }
+    } finally {
+      wrapper.unmount();
+    }
+  });
 
   it('renders a real editable ProseMirror surface for owners', async () => {
     const wrapper = mount(TextDocumentView, {
@@ -84,5 +112,6 @@ describe('TextDocumentView real editor', () => {
     const pm = wrapper.find('.ProseMirror');
     expect(pm.exists()).toBe(true);
     expect(pm.attributes('contenteditable')).toBe('true');
+    wrapper.unmount();
   });
 });
