@@ -80,8 +80,13 @@ function withSync(key: MessageKey, inside = false): string {
     : t(readOnly ? (inside ? 'qcYandexReadOnlyInside' : 'qcYandexReadOnly') : 'qcYandexSync');
   return t(key).replace(' {sync}', () => (said ? ` ${said}` : ''));
 }
-/** While Q Hub still has bytes of them, «keeps no copy» is not said. */
-const onHub = computed(() => props.row.yandexOnHub === true);
+/** The preview counts confirmed cloud copies only. A zero there cannot
+ * cancel copies identified in the map, including nested exceptions. */
+const onHub = computed(() => {
+  if (props.row.yandexOnHub) return true;
+  const preview = draftOff.value && props.preview;
+  return !!preview && ((preview.cloudOnHubFiles ?? 0) > 0 || (yandex.value && preview.onHubFiles > 0));
+});
 const hintKey = computed<MessageKey>(() => (yandex.value ? (onHub.value ? 'qcHubYandexOnHub' : 'qcHubYandex') : props.drop ? 'qcHubOffHint' : 'qcHubOffHintNoDrop'));
 const previewText = computed(() => {
   const p = props.preview;
@@ -150,7 +155,7 @@ const oldTexts = computed(() => (props.oldDevices ?? []).map((name) => t('qcHubO
       :drop="drop"
       :bytes="row.bytes"
       :yandex="row.yandex"
-      :yandex-on-hub="row.yandexOnHub"
+      :yandex-on-hub="onHub"
       :yandex-read-only="row.yandexReadOnly"
       @cancel="confirming = false"
       @go="go"

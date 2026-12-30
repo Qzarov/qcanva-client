@@ -48,6 +48,15 @@ describe('folders the service holds back', () => {
     expect('source' in got[2]!).toBe(false);
   });
 
+  it('retains optional diagnostics only with the expected types', () => {
+    const [item, old] = read([
+      { name: 'a', code: 'rule_moved_content', found_at: 'shared/a', rules_unavailable: true },
+      { name: 'b', found_at: 1, rules_unavailable: 'true' },
+    ]);
+    expect(item).toMatchObject({ foundAt: 'shared/a', rulesUnavailable: true });
+    expect(old).toEqual({ name: 'b', path: '', owner: null });
+  });
+
   it('knows content that left a «не на Q Hub» folder', () => {
     expect(read([{ name: 'a', code: 'rule_moved_content' }])[0]!.owner).toBe('moved');
   });

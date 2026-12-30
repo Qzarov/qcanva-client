@@ -381,8 +381,8 @@ deviceButton: (placeId: string) =>
 .r { display: grid; grid-template-columns: minmax(190px, 1.5fr) repeat(var(--cols), minmax(128px, 1fr)); min-width: min-content; border-bottom: 1px solid var(--ui-border); }
 .r:last-child { border-bottom: 0; }
 .c { padding: 8px 10px; display: flex; align-items: center; min-width: 0; }
-.c.name { position: sticky; left: 0; z-index: var(--z-surface-decor, 7); gap: 10px; background: var(--ui-surface-subtle); border-right: 1px solid var(--ui-border); }
-.r.hd { position: sticky; top: 0; z-index: calc(var(--z-surface-decor, 7) + 1); background: var(--ui-surface-subtle); }
+.c.name { position: sticky; left: 0; z-index: var(--z-surface-decor, 7); gap: 10px; background: linear-gradient(var(--ui-surface-subtle), var(--ui-surface-subtle)) var(--ui-surface-solid); border-right: 1px solid var(--ui-border); }
+.r.hd { position: sticky; top: 0; z-index: calc(var(--z-surface-decor, 7) + 1); background: linear-gradient(var(--ui-surface-subtle), var(--ui-surface-subtle)) var(--ui-surface-solid); }
 .hd .c.name { z-index: calc(var(--z-surface-decor, 7) + 2); }
 .hd .c { padding-top: 10px; padding-bottom: 10px; }
 .twist { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: -4px 0 -4px -6px; border: 0; border-radius: 6px; background: none; color: var(--ui-text-muted); cursor: pointer; }

@@ -15,12 +15,14 @@ function reason(f: HeldFolder): string {
   if (f.owner === 'other') return put(t(file ? 'qcHeldOtherFile' : 'qcHeldOther'), '{name}', f.name);
   const key: MessageKey = f.owner === 'own' ? 'qcHeldOwn' : f.owner === 'moved' ? 'qcHeldMoved' : 'qcHeldPlain';
   const item = put(t(file ? 'qcHeldItemFile' : f.kind === 'folder' ? 'qcHeldItemFolder' : 'cupQuotedName'), '{name}', f.name);
+  if (f.rulesUnavailable) return put(t('qcHeldRulesUnavailable'), '{item}', item);
   if (f.owner === 'moved' && f.source) return put(put(t('qcHeldWaits'), '{item}', item), '{source}', f.source);
   return put(put(t(key), '{item}', item), '{rest}', t(file ? 'qcHeldStaysFile' : 'qcHeldStays'));
 }
 
 /** What the person can do. */
 function action(f: HeldFolder): string {
+  if (f.rulesUnavailable) return t('qcHeldActionRetry');
   if (f.owner === 'moved') return f.source ? put(t('qcHeldActionMoved'), '{source}', f.source) : t('qcHeldActionMovedAny');
   if (f.owner === 'other') return t(f.kind === 'file' ? 'qcHeldActionFile' : 'qcHeldAction');
   return t('qcHeldActionAny');
@@ -37,6 +39,7 @@ const label = computed(() => t(props.folders.some((f) => f.kind === 'file') ? 'q
         <p class="held-text">{{ reason(f) }}</p>
         <p class="held-text">{{ action(f) }}</p>
         <p v-if="f.path" class="held-path">{{ f.path }}</p>
+        <p v-if="f.foundAt" class="held-path">{{ put(t('qcHeldFoundAt'), '{path}', f.foundAt) }}</p>
       </li>
     </ul>
   </section>

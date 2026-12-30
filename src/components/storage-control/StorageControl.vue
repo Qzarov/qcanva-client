@@ -894,7 +894,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', updateNarrow));
 .btn { min-height: 40px; padding: 8px 14px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--ui-border); background: var(--ui-surface-subtle); color: var(--ui-text); font: inherit; font-size: 14px; cursor: pointer; }
 .btn.danger { border-color: var(--ui-danger); color: var(--ui-danger-foreground); }
 .btn:focus-visible { outline: 2px solid var(--ui-focus, currentColor); outline-offset: 2px; }
-.fp { position: fixed; z-index: var(--z-popover, 600); border-radius: var(--radius-md, 12px); border: 1px solid var(--ui-border); background: var(--ui-surface-elevated, var(--ui-surface-subtle)); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.3); color: var(--ui-text); max-height: 80vh; overflow: auto; }
+.fp { position: fixed; z-index: var(--z-popover, 600); border-radius: var(--radius-md, 12px); border: 1px solid var(--ui-border); background: linear-gradient(var(--ui-surface-elevated), var(--ui-surface-elevated)) var(--ui-surface-solid); box-shadow: 0 10px 34px rgba(0, 0, 0, 0.3); color: var(--ui-text); max-height: 80vh; overflow: auto; }
 @media (max-width: 760px) {
   .fp { left: 0 !important; right: 0; top: auto !important; bottom: 0 !important; border-radius: 16px 16px 0 0; }
 }

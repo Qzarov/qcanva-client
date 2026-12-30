@@ -1596,6 +1596,87 @@ describe('DriveDevicesView.vue (Q Control, read-only)', () => {
       const UNKNOWN = 'Пока не известно, все ли файлы из папок Яндекс Диска дошли до него';
       const UNSENT = 'Ещё не дошли до Яндекс Диска';
 
+      const confirmed = (ruled: boolean) => open({
+        files: 2, bytes: 2, onHub: { files: 0, bytes: 0 }, deviceOnlyFiles: 0, deviceOnlyBytes: 0,
+        notOnHub: { ...safeAll().notOnHub, files: ruled ? 1 : 2, bytes: ruled ? 1 : 2 },
+        yandexOffHubFiles: 2, yandexOffHubBytes: 2, yandexConfirmedFiles: 2, yandexConfirmedBytes: 2,
+        yandexUnconfirmedFiles: 0, yandexUnconfirmedBytes: 0, yandexUnconfirmedRuledFiles: 0, yandexUnconfirmedRuledBytes: 0,
+      });
+      const confirmedFolders = ['a', 'b'].map((folderId) => ({
+        folderId, name: folderId, files: 1, bytes: 1, onHubFiles: 0, onHubBytes: 0,
+        externalProvider: 'yandex' as const, yandexConfirmedFiles: 1, yandexUnconfirmedFiles: 0,
+      }));
+      const folderMap = (ruledId: string) => ({
+        folders: confirmedFolders.map((folder) => ({
+          ...folder, parentId: null, devices: [],
+          effectiveHubRule: folder.folderId === ruledId ? { mode: 'device_only' } : null,
+        })),
+      });
+      async function confirmedLabels() {
+        vi.mocked(driveApi.getSafety).mockResolvedValue(confirmed(true));
+        vi.mocked(driveApi.getSafetyFolders).mockResolvedValue({ folders: confirmedFolders });
+        const w = mountView();
+        await flushPromises();
+        await w.get('[data-hub-folders-toggle]').trigger('click');
+        return () => w.findAll('[data-hub-folder-status-label]').map((label) => label.text());
+      }
+      const onDisk = 'На Яндекс Диске';
+      const absent = 'Нет на сервере';
+
+      it('forgets folder labels when the last rule is removed and asks again if it returns', async () => {
+        api.getStorageMap = vi.fn().mockResolvedValueOnce(folderMap('a')).mockResolvedValue(folderMap('b'));
+        const labels = await confirmedLabels();
+        expect(labels()).toEqual([onDisk, absent]);
+        vi.mocked(driveApi.getSafety).mockResolvedValue(confirmed(false));
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(labels()).toEqual([absent, absent]);
+        expect(api.getStorageMap).toHaveBeenCalledTimes(1);
+        vi.mocked(driveApi.getSafety).mockResolvedValue(confirmed(true));
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(labels()).toEqual([absent, onDisk]);
+        expect(api.getStorageMap).toHaveBeenCalledTimes(2);
+      });
+
+      it('expires labels when equal-sized folders trade their rule, even if the next map fails', async () => {
+        api.getStorageMap = vi.fn().mockResolvedValueOnce(folderMap('a')).mockRejectedValueOnce(new Error('offline'))
+          .mockResolvedValue(folderMap('b'));
+        const labels = await confirmedLabels();
+        await vi.advanceTimersByTimeAsync(50_000);
+        expect(labels()).toEqual([onDisk, absent]);
+        expect(api.getStorageMap).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(labels()).toEqual([absent, absent]);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(labels()).toEqual([absent, onDisk]);
+        expect(api.getStorageMap).toHaveBeenCalledTimes(3);
+      });
+
+      it('ignores a pending map after the summary no longer needs folder labels', async () => {
+        let answer!: (map: ReturnType<typeof folderMap>) => void;
+        api.getStorageMap = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+        const labels = await confirmedLabels();
+        vi.mocked(driveApi.getSafety).mockResolvedValue(confirmed(false));
+        await vi.advanceTimersByTimeAsync(10_000);
+        answer(folderMap('a'));
+        await flushPromises();
+        expect(labels()).toEqual([absent, absent]);
+        expect(api.getStorageMap).toHaveBeenCalledTimes(1);
+      });
+
+      it('uses the exact ruled count without the map, including a refresh down to zero', async () => {
+        api.getStorageMap = vi.fn().mockRejectedValue(new Error('map unavailable'));
+        vi.mocked(driveApi.getSafety).mockResolvedValue(open({ yandexUnconfirmedRuledFiles: 1, yandexUnconfirmedRuledBytes: 1 }));
+        const w = mountView();
+        await flushPromises();
+        expect(block(w)).toContain(UNSENT);
+        expect(block(w)).not.toContain(UNKNOWN);
+        vi.mocked(driveApi.getSafety).mockResolvedValue(open({ yandexUnconfirmedRuledFiles: 0, yandexUnconfirmedRuledBytes: 0 }));
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(block(w)).not.toContain(UNSENT);
+        expect(block(w)).not.toContain(UNKNOWN);
+        expect(api.getStorageMap).not.toHaveBeenCalled();
+      });
+
       it('is not «all safe» when the map fails, and a failed refresh keeps the warning shown', async () => {
         api.getStorageMap = vi.fn().mockRejectedValueOnce(new Error('x')).mockImplementationOnce(map(2))
           .mockRejectedValue(new Error('x'));
@@ -1607,6 +1688,23 @@ describe('DriveDevicesView.vue (Q Control, read-only)', () => {
         vi.mocked(driveApi.getSafety).mockResolvedValue(open({ yandexUnconfirmedFiles: 3 }));
         await vi.advanceTimersByTimeAsync(10_000);
         expect(api.getStorageMap).toHaveBeenCalledTimes(3);
+        expect(block(w)).toContain(UNSENT);
+      });
+
+      it('expires an old zero without folder labels, then keeps a positive warning on a failed refresh', async () => {
+        api.getStorageMap = vi.fn().mockImplementationOnce(map(0)).mockRejectedValueOnce(new Error('offline'))
+          .mockImplementationOnce(map(2)).mockRejectedValue(new Error('offline'));
+        const w = mountView();
+        await flushPromises();
+        expect(w.text()).not.toContain(UNKNOWN);
+        expect(w.text()).not.toContain(UNSENT);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(api.getStorageMap).toHaveBeenCalledTimes(2);
+        expect(block(w)).toContain(UNKNOWN);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(block(w)).toContain(UNSENT);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(api.getStorageMap).toHaveBeenCalledTimes(4);
         expect(block(w)).toContain(UNSENT);
       });
 

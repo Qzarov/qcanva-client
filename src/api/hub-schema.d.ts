@@ -9806,6 +9806,8 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** @description The cloud already holds these bytes: nothing is to be sent */
+                        alreadyStored: boolean;
                         directUrl: string | null;
                         expiresAt: string | null;
                         externalPath: string;
@@ -9817,6 +9819,13 @@ export interface operations {
                         provider: string;
                     };
                 };
+            };
+            /** @description external_hash_outdated, external_changed, external_state_unknown: no address is given */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -9986,6 +9995,9 @@ export interface operations {
                         cloudBytes: number;
                         /** @description Confirmed at the provider; with mode=device_only not in ready or waiting */
                         cloudFiles: number;
+                        cloudOnHubBytes: number;
+                        /** @description Of cloudFiles, those with bytes on Q Hub now; the hub drops them once devices prove copies */
+                        cloudOnHubFiles: number;
                         devicesCounted: number;
                         exemptFiles: number;
                         /** @description The folder is, or lies in, a connected folder */
@@ -11265,6 +11277,9 @@ export interface operations {
                         yandexUnconfirmedBytes: number;
                         /** @description Same folders, the others without bytes on Q Hub: only on devices or nowhere */
                         yandexUnconfirmedFiles: number;
+                        yandexUnconfirmedRuledBytes: number;
+                        /** @description Only with features.rules: of yandexUnconfirmedFiles, those under the rule */
+                        yandexUnconfirmedRuledFiles: number;
                     };
                 };
             };

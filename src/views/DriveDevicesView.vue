@@ -405,6 +405,18 @@ const ruled = ref<RuledYandex | null>(null);
 /** The numbers the last answer of the map was asked for. */
 const ruledFor = ref('');
 let ruledSeq = 0;
+// Two equally sized folders can exchange a rule without changing any of the summary's counts.
+const RULE_MAP_TTL_MS = 60_000;
+const ruledMapUntil = ref(0);
+const ruledLabelIds = computed(() => {
+  const ids = new Set<string>();
+  if (!safety.value || !keptOnYandex(safety.value).files) return ids;
+  for (const f of safetyFolders.value ?? []) {
+    if (f.folderId !== null && f.externalProvider === 'yandex' && f.yandexUnconfirmedFiles === 0
+      && (f.yandexConfirmedFiles ?? 0) > 0 && f.onHubFiles < f.files) ids.add(f.folderId);
+  }
+  return ids;
+});
 
 /**
  * The questions the summary leaves to the storage map: how much of what has not reached Yandex is under the
@@ -413,34 +425,51 @@ let ruledSeq = 0;
 const ruledQuestion = computed(() => {
   const s = safety.value;
   if (!s) return '';
-  const unsent = s.deviceOnlyFiles ? s.yandexUnconfirmedFiles ?? 0 : 0;
-  const labels = keptOnYandex(s).files > 0
-    ? (safetyFolders.value ?? []).filter((f) => f.externalProvider === 'yandex' && f.yandexUnconfirmedFiles === 0 && f.onHubFiles < f.files)
-      .map((f) => f.folderId)
-    : [];
+  const unsent = s.deviceOnlyFiles && (s.yandexUnconfirmedRuledFiles == null || s.yandexUnconfirmedRuledBytes == null) ? s.yandexUnconfirmedFiles ?? 0 : 0;
+  const labels = [...ruledLabelIds.value].sort();
   return unsent || labels.length ? JSON.stringify([s.deviceOnlyFiles, unsent, s.yandexOffHubFiles, labels]) : '';
 });
 
-/** Asked once for the same numbers; a failure keeps the last answer and is asked again on the next refresh. */
+/** Keep warnings across failed refreshes, but never use an expired map to promise a cloud copy. */
 async function loadRuledYandex() {
   const question = ruledQuestion.value;
-  if (!question || question === ruledFor.value) return;
+  if (!question) {
+    ++ruledSeq;
+    ruled.value = null;
+    ruledFor.value = '';
+    return;
+  }
+  if (question === ruledFor.value && Date.now() < ruledMapUntil.value) return;
   const seq = ++ruledSeq;
   try {
     const map = (await driveApi.getStorageMap()).folders ?? [];
-    if (seq !== ruledSeq || !hubTellsYandex(map)) return;
+    if (seq !== ruledSeq || question !== ruledQuestion.value || !hubTellsYandex(map)) return;
     ruled.value = ruledYandex(map);
     ruledFor.value = question;
+    ruledMapUntil.value = Date.now() + RULE_MAP_TTL_MS;
   } catch {
-    // The last answer stays.
+    // Try again on the next refresh.
   }
 }
 
 /** What the safety block may use: a warning stays while the map is silent, an old «none» does not. */
 const ruledForNotices = computed(() => {
   const s = safety.value;
+  // Current hubs count the exact intersection. The per-device totals cover
+  // all Yandex folders, so use them only when the two sets coincide.
+  if (s?.yandexUnconfirmedRuledFiles != null && s.yandexUnconfirmedRuledBytes != null) {
+    const files = s.yandexUnconfirmedRuledFiles;
+    const bytes = s.yandexUnconfirmedRuledBytes;
+    const devices = files > 0 && files === s.yandexUnconfirmedFiles
+      ? (s.yandexDevices ?? []).filter((d) => d.yandexUnconfirmedFiles > 0).map((d) => ({
+        nodeId: d.nodeId, files: d.yandexUnconfirmedFiles, bytes: d.yandexUnconfirmedBytes,
+      }))
+      : [];
+    return { files, bytes, devices };
+  }
   if (!s?.deviceOnlyFiles || !s.yandexUnconfirmedFiles) return null;
-  return ruled.value && (ruled.value.files > 0 || ruledFor.value === ruledQuestion.value) ? ruled.value : null;
+  const current = ruledFor.value === ruledQuestion.value && now.value < ruledMapUntil.value;
+  return ruled.value && (ruled.value.files > 0 || current) ? ruled.value : null;
 });
 
 /** Top-level folders and root files status on the hub itself. 404 on older hubs hides the column. */
@@ -509,8 +538,9 @@ const sortedHubFolders = computed(() => {
 
 /** «On Yandex Disk»: a connected folder under «не на Q Hub» with nothing left to reach Yandex, as the hub says. */
 function arrivedOnYandex(folder: DriveSafetyFolderItem): boolean {
-  return folder.folderId !== null && ruled.value?.folderIds.has(folder.folderId) === true
-    && folder.externalProvider === 'yandex' && folder.yandexUnconfirmedFiles === 0 && (folder.yandexConfirmedFiles ?? 0) > 0;
+  return folder.folderId !== null && ruledLabelIds.value.has(folder.folderId)
+    && ruledFor.value === ruledQuestion.value && now.value < ruledMapUntil.value
+    && ruled.value?.folderIds.has(folder.folderId) === true;
 }
 
 function hubFolderStatusLabel(folder: DriveSafetyFolderItem): string {

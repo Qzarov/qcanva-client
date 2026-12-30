@@ -40,6 +40,12 @@ describe('Q Control layout does not widen its parent', () => {
     expect(rule(table, '.hd .c.name')).toMatch(/z-index:/);
   });
 
+  it('keeps scrolling text behind an opaque layer in the table and cell popup', () => {
+    for (const css of [rule(table, '.c.name'), rule(table, '.r.hd'), rule(read('StorageControl.vue'), '.fp')]) {
+      expect(css).toContain('var(--ui-surface-solid)');
+    }
+  });
+
   it('D6: no column is narrower than its content can be cut by the box', () => {
     // each row is as wide as its columns need, so the last column is reachable by scrolling
     expect(rule(table, '.r')).toMatch(/min-width:\s*min-content/);

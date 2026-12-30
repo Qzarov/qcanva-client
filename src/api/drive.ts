@@ -248,7 +248,8 @@ type DriveSafetyRequired = Override<
 >;
 
 type GeneratedSafety = HubResponse<'/api/drive/safety', 'get'>;
-type SafetyYandexKey = YandexKey | 'yandexOffHubFiles' | 'yandexOffHubBytes' | 'yandexDevices';
+type SafetyYandexKey = YandexKey | 'yandexOffHubFiles' | 'yandexOffHubBytes' | 'yandexDevices'
+  | 'yandexUnconfirmedRuledFiles' | 'yandexUnconfirmedRuledBytes';
 export type DriveSafety = Omit<DriveSafetyRequired, SafetyYandexKey> & Partial<Pick<GeneratedSafety, SafetyYandexKey>>;
 
 type GeneratedSafetyFolders = HubResponse<'/api/drive/safety/folders', 'get'>;
@@ -332,6 +333,8 @@ export interface PutHubRuleBody {
 }
 
 export interface DriveHubRulePreview {
+  /** Older hubs omit the number of confirmed cloud files still stored on Q Hub. */
+  cloudOnHubFiles?: HubResponse<'/api/drive/folders/{folderId}/hub-rule/preview', 'get'>['cloudOnHubFiles'];
   totalFiles: number;
   onHubFiles: number;
   onHubBytes: number;

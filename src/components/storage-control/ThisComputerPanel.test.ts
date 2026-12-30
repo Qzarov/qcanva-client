@@ -574,6 +574,13 @@ describe('ThisComputerPanel: a held file and content that left its folder', () =
     expect(got).toContain(action);
   });
 
+  it('distinguishes unavailable rules and shows where content was found', () => {
+    const notice = text({ name: 'Фото', owner: 'moved', kind: 'folder', rulesUnavailable: true, foundAt: 'Общие/Фото' });
+    expect(notice).toContain('Не удалось проверить правила Q Hub');
+    expect(notice).toContain('Общие/Фото');
+    expect(notice).not.toContain('удалите');
+  });
+
   it('says why content that left a «не на Q Hub» folder is held, and the ways out', () => {
     const w = items({ name: 'a', owner: 'moved', kind: 'folder' });
     expect(w.get('[data-held-folder]').text()).toBe('Папка «a» не отправляется на сервер: то же содержимое было в папке «не на Q Hub» и оттуда пропало, и непонятно, переместили это или скопировали. Файлы остаются на этом компьютере.Верните на место папку с «не на Q Hub», снимите с неё «не на Q Hub» или удалите на Q Hub файлы той папки.');

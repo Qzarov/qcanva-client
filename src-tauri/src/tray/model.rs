@@ -104,6 +104,8 @@ pub struct AgentStatus {
     pub held_folders: usize,
     /// Some of them may be single files: the service did not call each a folder.
     pub held_may_be_files: bool,
+    /// A connection setting, not an error or a count of edited files.
+    pub read_only_cloud: bool,
 }
 
 impl AgentStatus {
@@ -155,6 +157,9 @@ impl AgentStatus {
             cleanup_active: false,
             held_folders,
             held_may_be_files,
+            read_only_cloud: obj.get("refused").and_then(Value::as_array).is_some_and(|items| {
+                items.iter().any(|item| item.get("op").and_then(Value::as_str) == Some("ReadOnlyCloud"))
+            }),
         }
     }
 
@@ -965,7 +970,11 @@ pub fn derive(input: &TrayInput) -> TrayView {
     // 7. Idle / synced
     TrayView {
         icon: TrayIcon::Ok,
-        line: synced_line(input.status.held_folders, input.status.held_may_be_files),
+        line: if input.status.held_folders == 0 && input.status.read_only_cloud {
+            "Есть папки только для чтения. Изменения в них остаются на устройстве".to_string()
+        } else {
+            synced_line(input.status.held_folders, input.status.held_may_be_files)
+        },
         pause: PauseItem::Pause,
         open_folder,
     }
@@ -2260,6 +2269,17 @@ mod held_folder_tests {
             let list: Vec<Value> = (0..n).map(|i| json!({ "name": format!("{i}") })).collect();
             assert_eq!(view(json!({ "held": list })).line, line, "{n}");
         }
+    }
+
+    #[test]
+    fn read_only_cloud_is_a_qualification_not_a_sync_error() {
+        let mut status = json!({"refused": [{"op": "ReadOnlyCloud", "path": ""}]});
+        let idle = view(json!({"status": status}));
+        assert_eq!(idle.icon, TrayIcon::Ok);
+        assert_eq!(idle.line, "Есть папки только для чтения. Изменения в них остаются на устройстве");
+        status["held"] = held(1)["held"].clone();
+        assert_eq!(view(status).line, "Синхронизировано, кроме 1 папки");
+        assert_eq!(view(json!({"refused": [{"op": "Other"}]})).line, "Синхронизировано");
     }
 
     #[test]
