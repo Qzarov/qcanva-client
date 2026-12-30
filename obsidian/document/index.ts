@@ -1,5 +1,5 @@
-import { MarkdownView, Modal, Notice, type Plugin, type TFile } from 'obsidian';
-import { css, js } from 'virtual:qspace-document';
+import type { Plugin, TFile } from 'obsidian';
+import { MarkdownView, Modal, Notice, css, js } from './host';
 import { EditorFrame } from '../frame';
 import type { Files } from '../files';
 import { markdownChange, maxLength } from './change';
@@ -45,6 +45,13 @@ export class MarkdownEditors {
     plugin.registerEvent(workspace.on('file-open', check));
     plugin.registerEvent(vault.on('rename', check));
     plugin.registerEvent(vault.on('delete', check));
+    // Reading mode does not emit editor-change. A writable projection
+    // already tracks the editor, including its own debounced autosaves.
+    plugin.registerEvent(vault.on('modify', file => {
+      for (const [view, s] of this.sessions) {
+        if (file === s.file && !s.writable) void this.leave(view, s);
+      }
+    }));
     plugin.registerEvent(workspace.on('editor-change', (editor, info) => {
       if (!(info instanceof MarkdownView)) return;
       const session = this.sessions.get(info);

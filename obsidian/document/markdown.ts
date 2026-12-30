@@ -1,4 +1,5 @@
 import { Fragment, type Node, type Schema } from '@tiptap/pm/model';
+import MarkdownIt from 'markdown-it';
 import {
   MarkdownParser, MarkdownSerializer, defaultMarkdownParser, defaultMarkdownSerializer,
 } from '@tiptap/pm/markdown';
@@ -24,6 +25,23 @@ export function documentExtensions() {
 }
 
 const { nodes, marks } = defaultMarkdownSerializer;
+// CommonMark collapses empty blocks and drops hard breaks at the very
+// end of a paragraph. Both spellings work in Obsidian and our Markdown
+// viewer. Distinguish an empty paragraph from a lone Shift+Enter.
+const emptyParagraph = '<br />';
+const finalBreak = '<br>';
+const tokenizer = new MarkdownIt('commonmark', { html: false }).enable('strikethrough');
+tokenizer.inline.ruler.before('html_inline', 'document_break', (state, silent) => {
+  if (state.src === emptyParagraph && state.pos === 0) {
+    state.pos = state.src.length;
+    return true;
+  }
+  if (!state.src.startsWith(finalBreak, state.pos)) return false;
+  if (!silent) state.push('hardbreak', 'br', 0);
+  state.pos += finalBreak.length;
+  return true;
+});
+
 const serializer = new MarkdownSerializer({
   ...nodes,
   bulletList: (s, n) => s.renderList(n, '  ', () => '- '),
@@ -33,7 +51,14 @@ const serializer = new MarkdownSerializer({
   },
   taskList: (s, n) => s.renderList(n, '  ', i => n.child(i).attrs.checked ? '- [x] ' : '- [ ] '),
   listItem: nodes.list_item, taskItem: nodes.list_item,
-  hardBreak: nodes.hard_break, horizontalRule: nodes.horizontal_rule,
+  paragraph(s, n, parent, index) {
+    if (!n.childCount && (parent.type.name !== 'doc' || parent.childCount > 1)) s.write(emptyParagraph);
+    nodes.paragraph(s, n, parent, index);
+  },
+  hardBreak(s, _n, parent, index) {
+    s.write(index === parent.childCount - 1 ? finalBreak : '\\\n');
+  },
+  horizontalRule: nodes.horizontal_rule,
   codeBlock(s, n) {
     let width = 3;
     for (const [run] of n.textContent.matchAll(/`+/g)) width = Math.max(width, run.length + 1);
@@ -52,7 +77,7 @@ const serializer = new MarkdownSerializer({
 }, {
   ...marks, bold: marks.strong, italic: marks.em,
   strike: { open: '~~', close: '~~', mixable: true, expelEnclosingWhitespace: true },
-}, { hardBreakNodeName: 'hardBreak', strict: true });
+}, { hardBreakNodeName: 'hardBreak', escapeExtraCharacters: /<(?=br(?: \/)?>)/g, strict: true });
 
 function tasks(node: Node): Node {
   if (node.isLeaf) return node;
@@ -72,7 +97,7 @@ function tasks(node: Node): Node {
 }
 
 function parse(text: string, schema: Schema) {
-  const parser = new MarkdownParser(schema, defaultMarkdownParser.tokenizer, {
+  const parser = new MarkdownParser(schema, tokenizer, {
     ...defaultMarkdownParser.tokens,
     image: { ignore: true, noCloseToken: true },
     bullet_list: { block: 'bulletList' },
@@ -81,7 +106,7 @@ function parse(text: string, schema: Schema) {
     code_block: { block: 'codeBlock', noCloseToken: true },
     fence: { block: 'codeBlock', getAttrs: t => ({ language: t.info || null }), noCloseToken: true },
     hr: { node: 'horizontalRule' }, hardbreak: { node: 'hardBreak' },
-    em: { mark: 'italic' }, strong: { mark: 'bold' },
+    em: { mark: 'italic' }, strong: { mark: 'bold' }, s: { mark: 'strike' },
     link: { mark: 'link', getAttrs(t) {
       const href = resolveLinkHref(t.attrGet('href') ?? '');
       if (!href) throw Error('Неподдерживаемая ссылка');
@@ -107,7 +132,7 @@ export function openMarkdown(source: string, schema: Schema) {
     return prefix + separator + body + suffix;
   };
   try {
-    if (/^---(?:\n|$)/.test(rest) && !yaml || /\r|\0|<!--|<\/?[A-Za-z][^>]*>|^\s*\|.*\|\s*$/m.test(text))
+    if (/^---(?:\n|$)/.test(rest) && !yaml || /\r|\0|<!--|<(?!br(?: \/)?>)\/?[A-Za-z][^>]*>|^\s*\|.*\|\s*$/m.test(text))
       throw Error('Разметка Obsidian');
     const doc = parse(text, schema);
     if (print(doc) === source) {

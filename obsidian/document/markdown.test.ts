@@ -1,11 +1,51 @@
 import { describe, expect, it } from 'vitest';
 import { getSchema } from '@tiptap/core';
+import { defaultMarkdownParser } from '@tiptap/pm/markdown';
 import { documentExtensions, openMarkdown } from './markdown';
 import { markdownChange } from './change';
 
 const schema = getSchema(documentExtensions());
 const note = '## Маршрут\n\n- **День 1.** Едем на перевал.\n- **День 2.** Встречаемся утром.\n\n## Вещи\n\n- [x] Палатка\n- [ ] Фонарик';
 describe('local Markdown projection', () => {
+  it('reopens strike formatting without changing the global CommonMark parser', () => {
+    const model = openMarkdown('hi', schema);
+    const marked = schema.node('doc', null, [
+      schema.node('paragraph', null, [schema.text('hi', [schema.mark('strike')])]),
+    ]);
+    const text = model.print(marked);
+    expect(text).toBe('~~hi~~');
+    const restored = openMarkdown(text, schema);
+    expect(restored.editable).toBe(true);
+    expect(restored.doc.eq(marked)).toBe(true);
+    expect(defaultMarkdownParser.parse(text).textContent).toBe(text);
+  });
+
+  it('preserves empty paragraphs and terminal hard breaks on reopen, even around other blocks', () => {
+    const model = openMarkdown('A\n\nB\n', schema);
+    const blank = schema.node('paragraph');
+    const endBreak = schema.node('paragraph', null, [schema.text('B'), schema.node('hardBreak')]);
+    const blankBreak = schema.node('paragraph', null, [schema.node('hardBreak')]);
+    const doc = schema.node('doc', null, [blank, model.doc.firstChild!, blank, blank, endBreak, blankBreak, blank]);
+    const text = model.print(doc);
+    const restored = openMarkdown(text, schema);
+    expect(restored.editable).toBe(true);
+    expect(restored.doc.toJSON()).toEqual(doc.toJSON());
+    expect(restored.print(restored.doc)).toBe(text);
+  });
+
+  it('does not reinterpret literal break syntax or accept HTML with attributes', () => {
+    const literal = schema.node('doc', null, [
+      schema.node('paragraph', null, [schema.text('A<br>')]),
+      schema.node('paragraph', null, [schema.text('<br />')]),
+    ]);
+    const saved = openMarkdown('A', schema).print(literal);
+    const restored = openMarkdown(saved, schema);
+    expect(restored.editable).toBe(true);
+    expect(restored.doc.eq(literal)).toBe(true);
+    expect(openMarkdown('X<br class="other">', schema).editable).toBe(false);
+    expect(openMarkdown('X<br /><b>Y</b>', schema).editable).toBe(false);
+  });
+
   for (const body of [
     note, '# Поход\n\nИдём *пешком* на **Алтай**.\n', 'Привет, мир!', '', '[[Походы/Трек|план]]',
     '3. Первый\n4. Второй', 'Обычная [ссылка](https://example.org)', '> Можно взять ⛺',
